@@ -126,8 +126,8 @@ export { AI_RUNS_SCHEMA, AI_RUNS_TABLES } from "./schema.mjs";
  * R16, R17: the wait source `capture-requests` registers: all synchronous; `configured` may be absent.
  * @typedef {Object} WaitSource
  * @property {() => unknown} tickMs the drain's cadence, in milliseconds
- * @property {(iso: string, limit: number) => unknown} holds the running runs with an outstanding request: `{run, outstanding}` each
- * @property {(limit: number) => unknown} woken the runs with completions not yet woken, by id
+ * @property {(iso: string, limit: number) => RunEntries} holds the running runs with an outstanding request: `{run, outstanding}` each
+ * @property {(limit: number) => RunValue} woken the runs with completions not yet woken, by id
  * @property {(run: string, limit: number) => WaitCompletion[] | null | undefined} completions a run's completions not yet woken
  * @property {(requests: unknown[], iso: string) => unknown} markWoken
  * @property {() => unknown} [configured] whether anything drains at all
@@ -199,7 +199,7 @@ export { AI_RUNS_SCHEMA, AI_RUNS_TABLES } from "./schema.mjs";
 /**
  * The one exit's arguments (R14, R31): what the caller says stopped the run (`offered`), the condition, the instant,
  * whether the lease lapsed, and whether the budget rows are read when nothing is offered.
- * @typedef {{run: string, offered?: unknown, condition?: unknown, at: string, expired?: boolean, derive?: boolean}} TerminateArgs
+ * @typedef {{run: string | null | undefined, offered?: unknown, condition?: string | null, at: string, expired?: boolean, derive?: boolean}} TerminateArgs
  */
 /** R85: one subject a search half names. @typedef {{id: string, extent: string | null, kind: "leg" | "cited"}} RunSubject */
 /** R85: what a run's search should look at. @typedef {{items: RunSubject[], truncated: boolean}} RunSubjects */
@@ -284,14 +284,15 @@ export { AI_RUNS_SCHEMA, AI_RUNS_TABLES } from "./schema.mjs";
  * @property {RunViewer} [viewer]
  * @property {string | null} [at]
  */
-/** A member of a list handed in: its fields where it is an object, else a scalar. @typedef {RunFields | string | number | bigint | boolean | null | undefined} RunItem */
+/** A scalar handed in. @typedef {string | number | bigint | boolean | null | undefined} RunScalar */
+/** A member of a list handed in: its fields where it is an object, else a scalar. @typedef {RunFields | RunScalar} RunItem */
 /** A value handed in and judged where it is read: a list of items, or one item. @typedef {RunItem[] | RunItem} RunValue */
 /** A list of entries handed in, each an object (or none), or any other value, which is judged where it is read. @typedef {(RunFields | null | undefined)[] | RunItem} RunEntries */
 /** One refusal of this module's acts (R35): its code as `reason` and `code`, its row and sentence, and what it names. @typedef {JsonFields & {ok: false, reason: string, code: string, check: string | null, translation: string | null, detail: string}} RunsRefusal */
 /**
  * R52: the account that serves a member's act, as `ai-accounts.accountFor` answers it (its level and kind, the key for the
  * one call it serves, null for a sign-in answered with none, and the owner that pays); or the refusal.
- * @typedef {{level: string, kind: string, key: string | null, owner: string, refusal?: undefined} | {refusal: RunsRefusal | AiAccountsRefusal}} AccountServing
+ * @typedef {{level: string, kind: string, key: string | null, owner: string, refusal?: undefined} | {refusal: RunsRefusal | AiAccountsRefusal | {ok?: undefined, code: string, reason: string}}} AccountServing
  */
 /** What steps' `step` answers (its R2, R4). @typedef {({ok: true} & StepView) | StepsRefusal} StepRead */
 /**
@@ -301,7 +302,170 @@ export { AI_RUNS_SCHEMA, AI_RUNS_TABLES } from "./schema.mjs";
  *   | {ok: true, estimate: unknown, runs: OpenManyRun[]}} OpenManyAnswer
  */
 /** R74: one step of a batch: its run and system step, or its refusal. @typedef {{step: string, run: string, system_step: string | null} | {step: string, refusal: JsonFields}} OpenManyRun */
-/** B2: who holds a running run, for steps' machine arm. @typedef {{enabled_by: string | null, principal: string}} RunHolder */
+/**
+ * `tick`'s arguments (op=airuntick's body, with the control plane's stamps): each judged where it is read.
+ * @typedef {Object} TickArgs
+ * @property {string | null} [run]
+ * @property {RunValue} [state]
+ * @property {RunValue} [consume] a map of bound to figure
+ * @property {RunEntries} [log] the entries observed, each a `RunLogEntry`
+ * @property {unknown} [leaseMs]
+ * @property {string | null} [at]
+ * @property {SegmentEndSent | RunScalar | RunItem[]} [segment_end] R84: how a segment ended
+ * @property {RunValue} [usage] R72: one entry per conversation, `{mode, model, effort?, usage, calls}`
+ * @property {unknown} [actor]
+ * @property {RunViewer} [viewer]
+ * @property {unknown} [caller]
+ */
+/** R84: how a segment ended, as the segment sends it. @typedef {{readonly by?: unknown, readonly done?: unknown, readonly refusals?: RunValue, readonly error?: unknown}} SegmentEndSent */
+/** R84: a segment's end, bounded. @typedef {{by: string | null, done: boolean, refusals: (string | null)[], error: string | null}} SegmentEnd */
+/** R84: what became of a continuation the plane dispatched, or why it was not. @typedef {{dispatched: boolean, state: string, reason?: string | null, says?: string}} SegmentDispatch */
+/** R84: what the tick did with a segment's end. @typedef {{logged: boolean, next: string, dispatch?: SegmentDispatch}} SegmentNext */
+/**
+ * A refused or stated-no-op tick: the run, whether it was found, and the refusal's code, row and sentence (or the
+ * run's status and stopping bound), each a JSON value.
+ * @typedef {JsonFields & {run: string | null | undefined, found: boolean, ticked?: false}} TickRefused
+ */
+/**
+ * A tick that happened (R12): the run's count, status and lease, what was appended and refused, the conversations
+ * counted, the gate's outcome, the segment's end, and the ending a spent bound brought about.
+ * @typedef {Object} TickDone
+ * @property {string | null | undefined} run
+ * @property {true} found
+ * @property {true} ticked
+ * @property {number} ticks
+ * @property {string} status
+ * @property {string} expires
+ * @property {number} appended
+ * @property {ObservationRefusal[]} refused
+ * @property {number} [counted]
+ * @property {GateStated} projectGate
+ * @property {SegmentNext} [segment_end]
+ * @property {TerminateAnswer} [ended]
+ */
+/** `tick`'s answer. @typedef {TickRefused | TickDone} TickAnswer */
+/**
+ * The one exit's answer (R14, R31): an unknown run; a run not ended (already ended, or the ending refused, with the
+ * refusal's fields); or the ending, with what steps was told for a step-run.
+ * @typedef {{run: string | null | undefined, found: false, note: string, terminated?: undefined, bound?: undefined}
+
+ *   | (JsonFields & {run: string | null | undefined, found: true, terminated: false})
+ *   | TerminateDone} TerminateAnswer
+ */
+/**
+ * A run ended through the one exit.
+ * @typedef {Object} TerminateDone
+ * @property {string | null | undefined} run
+ * @property {true} found
+ * @property {true} terminated
+ * @property {string} status
+ * @property {string} bound
+ * @property {string | null} condition
+ * @property {SearchWord} state
+ * @property {string} at
+ * @property {StepEnd} [step_end]
+ */
+/**
+ * `close`'s arguments (op=airunclose's body, with the control plane's stamps).
+ * @typedef {Object} CloseArgs
+ * @property {string | null} [run]
+ * @property {unknown} [bound] the bound or ending that stopped the run
+ * @property {string | null} [condition]
+ * @property {string | null} [at]
+ * @property {unknown} [actor]
+ * @property {RunViewer} [viewer]
+ * @property {unknown} [caller]
+ */
+/**
+ * `close`'s answer: the one exit's, a refusal at the door in its shape, or the ending with the run's cost (ai-use's
+ * figures, whose kinds that module does not yet state) and the bias debt it discharged.
+ * @typedef {TerminateAnswer | (JsonFields & {run: string | null | undefined, terminated: false, found: true, ok: false})
+
+ *   | (TerminateDone & {cost?: unknown, bias_debt?: RerunAnswer})} CloseAnswer
+ */
+/**
+ * A run's row as the wake, the dispatch and the continuation read it.
+ * @typedef {Object} RunHeld
+ * @property {string} run
+ * @property {string} [status]
+ * @property {string | null} [mode]
+ * @property {string} context_type
+ * @property {string} context_id
+ * @property {string} principal_plane
+ * @property {string} principal_claude
+ * @property {string | null} principal_claude_ref
+ * @property {string | null} step
+ * @property {string | null} [project]
+ */
+/**
+ * D-260, R18: one dispatch of a run to `agent-worker`: the run, its context, its paying member, step and project, the
+ * owner it recorded as paying, the account already resolved (when the caller resolved it), and the door's headers.
+ * @typedef {Object} Dispatch
+ * @property {string} run
+ * @property {string} context_id
+ * @property {string | null} payer
+ * @property {string | null} step
+ * @property {string | null} project
+ * @property {string} owner
+ * @property {AccountServing | null} [ref]
+ * @property {{[name: string]: string}} [headers]
+ */
+/**
+ * D-260, R82: how a dispatch went: accepted (`RUNNING`), finished within the wait (`DISPATCHED`), the provider's spent
+ * limit (`LIMIT`), refused, or not answered (`SILENT`); with the entry that could not be written, if any.
+ * @typedef {Object} DispatchOutcome
+ * @property {"REFUSED" | "RUNNING" | "DISPATCHED" | "LIMIT" | "SILENT"} state
+ * @property {number | null} status
+ * @property {string} [reason]
+ * @property {true} [provider_limit]
+ * @property {string} [detail]
+ * @property {ObservationRefusal} [unwritable]
+ */
+/** D-260: who may resume, resolved once per tick. @typedef {{ready: true, stamp: string, tokenId: string, token: string, store: string} | {ready: false, withheld: string | null, tokenId?: string}} Resumer */
+/** R52: an account `accountFor` served, the members a dispatch reads. @typedef {{level: string, kind: string, key: string | null, owner: string}} ServedRef */
+/** D-260: the gate's decision for a woken run, and the sentence its entry carries. @typedef {{dispatch: boolean, withheld: string | null, says: string}} ResumeDecision */
+/**
+ * FL-4: one woken run: its completions by state, whether its entry was written (else the refusal), its new lease, the
+ * resumption's decision and the dispatch's outcome.
+ * @typedef {Object} WakeEntry
+ * @property {string} run
+ * @property {number} completions
+ * @property {number} captured
+ * @property {number} refused
+ * @property {number} expired
+ * @property {boolean} woken
+ * @property {ObservationRefusal} [unwritable]
+ * @property {string} [expires]
+ * @property {string | null} resume
+ * @property {DispatchOutcome} [dispatch]
+ */
+/** FL-4: the wake's tick. @typedef {{at: string, held: number, holds: {run: string, outstanding: number, expires: string}[], woken: number, wakes: WakeEntry[], dispatched: number}} WakeAnswer */
+/**
+ * D-260: an `ai` credential's record row as the resumption reads it (credentials R15's `aiCredentialLook`): found, and
+ * the members read; the kind is credentials', which it does not yet name.
+ * @typedef {{found?: unknown, credential?: {principal: string, tokenId: string, principalKind?: unknown, revoked?: unknown} | null}} CredentialSeen
+ */
+/**
+ * R18: `dispatchMemberRun`'s arguments: the run, the door's stamp of who acts and its sight, the instant, and the door's
+ * trace and member ref.
+ * @typedef {Object} DispatchMemberArgs
+ * @property {string | null} [run]
+ * @property {unknown} [by]
+ * @property {RunViewer} [viewer]
+ * @property {string | null} [at]
+ * @property {unknown} [trace]
+ * @property {unknown} [memberRef]
+ */
+/**
+ * R18: a member's run dispatched at her act: not found; not dispatched (refused, ended, or withheld by name, with the
+ * refusal's fields); or the dispatch's outcome.
+ * @typedef {{run: string | null, found: false, note: string, dispatched?: undefined, dispatch?: undefined, withheld?: undefined, code?: undefined}
+ *   | (JsonFields & {run: string | null, found: true, dispatched: false, dispatch?: undefined})
+ *   | {run: string | null, found: true, dispatched: boolean, status: string | undefined, dispatch: DispatchOutcome, withheld?: undefined, code?: undefined}} DispatchMemberAnswer
+ */
+/** B2: who holds a running run, for steps' machine arm.
+
+ @typedef {{enabled_by: string | null, principal: string}} RunHolder */
 /** R38: this module's tables' figures. @typedef {{aiRuns: number, aiRunBounds: number, inquiryRunSurfacings: number, aiRunLog: number}} RunCounts */
 /**
  * R30: the runs as bias' work products (bias R33).
@@ -765,7 +929,7 @@ export class AiRuns {
    *  on `run` for exactly this reason UNTIL REC-100 (2026-09-18, IC-130): the
    *  rollup ruling gave the run's two rollup writers a referent, and a bare
    *  `run` PRESENT is now refused here like any other — see its catalogue row.
-   *  @param {string} run @param {RunLogEntry | RunFields | null | undefined} entry @param {string} at @param {number} [terminal]
+   *  @param {unknown} run @param {RunLogEntry | RunFields | null | undefined} entry @param {string} at @param {number} [terminal]
    *  @param {string | null} [actor] @param {string | null} [step] @returns {ObservationRefusal | null} */
   #aiRunAppend(run, entry, at, terminal = 0, actor = null, step = null) {
     /* R73: a step-run's entries name its step (observation-log R1, steps R9): its looks, and its wake and terminal
@@ -777,7 +941,7 @@ export class AiRuns {
     return this.#appendAs(run, entry, at, terminal, actor);
   }
 
-  /** @param {string} run @param {RunLogEntry | RunFields | null | undefined} entry @param {string} at @param {number} terminal
+  /** @param {unknown} run @param {RunLogEntry | RunFields | null | undefined} entry @param {string} at @param {number} terminal
    *  @param {string | null} actor @param {string | null} [step] @returns {ObservationRefusal | null} */
   #appendAs(run, entry, at, terminal, actor, step = null) {
     const bad = this.#observations().observe({
@@ -862,13 +1026,13 @@ export class AiRuns {
   /** A non-terminal restatement of the rollup (the wake's entry, a dispatch that did not complete): `NEVER_LOOKED` is
    *  never stored as a look (observation-log R3; only a run's terminal rollup may say it, K148), so a run whose own log
    *  holds no look yet restates LOOKED_INDETERMINATE — what its search established is not yet known from its log.
-   *  @param {string} run @returns {SearchState} */
+   *  @param {unknown} run @returns {SearchState} */
   #aiRunRestatedState(run) {
     const s = this.#aiRunSearchState(run, false);
     return s.state === "NEVER_LOOKED" ? { ...s, state: "LOOKED_INDETERMINATE" } : s;
   }
 
-  /** @param {string} run @param {boolean} stoppedByBound @returns {SearchState} */
+  /** @param {unknown} run @param {boolean} stoppedByBound @returns {SearchState} */
   #aiRunSearchState(run, stoppedByBound) {
     const latest = new Map(/** @type {{state: string | null, seq: number}[]} the observation log's columns */ (this.#rows(
       `SELECT state, MAX(seq) seq FROM observation_log
@@ -908,7 +1072,7 @@ export class AiRuns {
    *      ask: the budget rows and the clock are the only evidence there is, and
    *      `finishedBound` is the one function that reads them.
    */
-  /** @param {TerminateArgs} args */
+  /** @param {TerminateArgs} args @returns {TerminateAnswer} */
   #aiRunTerminate({ run, offered = null, condition = null, at, expired = false, derive = true }) {
     /** @type {RunRow | null} */
     const row = this.#one(`SELECT * FROM ai_runs WHERE run = ?`, run);
@@ -942,6 +1106,7 @@ export class AiRuns {
         WHERE ${AiRuns.#ownRows()} AND terminal = 0
         ORDER BY seq DESC LIMIT 1`, run, run);
 
+    /** @type {TerminateAnswer} */
     const done = this.#transact(() => {
       /* THE TERMINAL ENTRY FIRST, then the status. The order is deliberate: if
          anything could fail it is the append, and a run left `running` with its
@@ -996,7 +1161,7 @@ export class AiRuns {
   }
 
   /** R14 (T47): `credentials.aiRunCredentialsEnd({run})`, told and not listened to: whatever it answers or throws, the
-   *  ending stands as written. @param {string} run @returns {void} */
+   *  ending stands as written. @param {unknown} run @returns {void} */
   #endRunCredentials(run) {
     try {
       const c = credentialsOf(this.ctx);
@@ -1875,7 +2040,7 @@ export class AiRuns {
   /** REC-152 — CAN THIS VIEWER SEE THIS RUN? `aiRunRead`'s own predicate (D-15's `#bundleGate` over the
    *  run's context), asked of one run id, so the tick and the close hide exactly what `op=airun` hides. An
    *  absent stamp fails closed, as it does there. */
-  /** @param {string} run @param {RunViewer} viewer @returns {boolean} */
+  /** @param {unknown} run @param {RunViewer} viewer @returns {boolean} */
   #aiRunInSight(run, viewer) {
     const seen = this.#bundleGate("r.context_id", viewer);
     return !!this.#one(`SELECT 1 AS x FROM ai_runs r WHERE r.run = ? AND ${seen.sql}`, run, ...seen.args);
@@ -1893,7 +2058,8 @@ export class AiRuns {
    *  A tick for a run that has already ended is a STATED no-op rather than a
    *  refusal, following `saveCaptureSession`'s `{ saved: false }` precedent: it
    *  is a fact about the run's state, and a late tick from a straggling
-   *  sub-session must not resurrect a run whose log is already closed. */
+   *  sub-session must not resurrect a run whose log is already closed.
+   *  @param {TickArgs} [args] @returns {TickAnswer} */
   tick({ run, state = null, consume = null, log = null, leaseMs = null, at = null,
               /* R84 (R085-7; agent-worker R91): how a segment ended, `{by, done, refusals, error?}`. */
               segment_end = null,
@@ -1906,6 +2072,7 @@ export class AiRuns {
               caller = null } = {}) {
     const nowMs = at ? Date.parse(at) : Date.now();
     const now = AiRuns.#aiIso(nowMs);
+    /** @type {RunRow | null} */
     const row = this.#one(`SELECT * FROM ai_runs WHERE run = ?`, run);
     if (!row) return { run: run || null, found: false,
       note: word("ai-runs.note.run_either_existed") };
@@ -2008,10 +2175,12 @@ export class AiRuns {
 
     const lease = Number(leaseMs) > 0 ? Number(leaseMs) : this.#leaseMs();
     const seg = AiRuns.#segmentEnd(segment_end);
+    /** @type {ObservationRefusal[]} */
     const refused = [];
     let appended = 0;
     const USAGE_REFUSED = Symbol("usage refused");
-    let usageRefusal = null;
+    /** @type {JsonFields | null} */
+    let usageRefusal = /** @type {JsonFields | null} set by the transaction below */ (null);
     try { this.#transact(() => {
       /* R52, R72: the calls, through ai-use's counter under the run's id, in the tick's own transaction; nothing of them
          reaches the log. */
@@ -2048,7 +2217,7 @@ export class AiRuns {
                           : [now, AiRuns.#aiIso(nowMs + lease), JSON.stringify(state), run]));
     }); } catch (e) {
       if (e !== USAGE_REFUSED) throw e;
-      return { run, ticked: false, found: true, status: row.status, ...AiRuns.#shed(usageRefusal),
+      return { run, ticked: false, found: true, status: row.status, ...AiRuns.#shed(/** @type {JsonFields} the refusal the transaction threw on */ (usageRefusal)),
                note: word("ai-runs.note.conversation_figures_calls") };
     }
 
@@ -2056,6 +2225,7 @@ export class AiRuns {
        just written, so a bound that was ALREADY over before this tick is caught
        too. `finishedBound` answers "completed" when nothing is exhausted, which
        is not a stop — so the run continues and no ending is written. */
+    /** @type {BoundRow[]} */
     const bounds = this.#rows(`SELECT bound, allowed, consumed FROM ai_run_bounds WHERE run = ?`, run);
     const hit = finishedBound(bounds, { expired: false, offered: null });
     const ended = Object.prototype.hasOwnProperty.call(RUN_BOUNDS, hit)
@@ -2065,12 +2235,14 @@ export class AiRuns {
 
     /* R84: a segment that stopped on its own bound with the run not done is to be dispatched again (`tickAndContinue`); one that
        ended in an error is logged with its code and is not (the run then ends on its lease, R83). */
+    /** @type {"ended" | "error" | "done" | "continue" | null} */
     let next = null;
     if (seg && !ended) {
+      /** @type {{status: string} | null} */
       const live = this.#one(`SELECT status FROM ai_runs WHERE run = ?`, run);
       next = !live || live.status !== "running" ? "ended" : seg.error ? "error" : seg.done ? "done" : "continue";
     }
-    const after = this.#one(`SELECT ticks, status, expires FROM ai_runs WHERE run = ?`, run);
+    const after = /** @type {{ticks: number, status: string, expires: string}} the run's row, read just above */ (this.#one(`SELECT ticks, status, expires FROM ai_runs WHERE run = ?`, run));
     return { run, found: true, ticked: true, ticks: after.ticks, status: after.status,
              expires: after.expires, appended, refused, ...(calls.length ? { counted: calls.length } : {}),
              ...AiRuns.#aiRunGateStated(gate),
@@ -2079,9 +2251,11 @@ export class AiRuns {
   }
 
   /** R84's normal form of a tick's `segment_end`: null when none was sent (or it is no object), else `{by, done, refusals,
-   *  error}` with each field bounded and of its own type; a stray field is dropped. */
+   *  error}` with each field bounded and of its own type; a stray field is dropped.
+   *  @param {SegmentEndSent | RunScalar | RunItem[]} x @returns {SegmentEnd | null} */
   static #segmentEnd(x) {
     if (!x || typeof x !== "object" || Array.isArray(x)) return null;
+    /** @param {unknown} v @param {number} n @returns {string | null} */
     const text = (v, n) => (typeof v === "string" && v.trim() ? v.trim().slice(0, n) : null);
     return { by: text(x.by, 80), done: x.done === true,
              refusals: (Array.isArray(x.refusals) ? x.refusals : []).map((c) => text(c, 80)).filter(Boolean).slice(0, 20),
@@ -2092,14 +2266,17 @@ export class AiRuns {
    *  its own bound with the run not done is dispatched again by the plane, with no member's act, on R18's principal rules:
    *  a member's run on her own sign-in as `dispatchMemberRun` does it (a fresh segment credential), a run of the group's
    *  organisation credential as the wake does it. A continuation that is not dispatched appends one entry saying so, and
-   *  the run waits for its principal. */
+   *  the run waits for its principal.
+   *  @param {TickArgs} [args] @returns {Promise<TickAnswer>} */
   async tickAndContinue(args = {}) {
     const out = this.tick(args);
     if (!out || out.ticked !== true || !out.segment_end || out.segment_end.next !== "continue") return out;
+    /** @type {RunHeld | null} */
     const row = this.#one(`SELECT run, status, mode, context_type, context_id, principal_plane, principal_claude,
                                   principal_claude_ref, step FROM ai_runs WHERE run = ?`, out.run);
     if (!row || row.status !== "running") return out;
     const iso = AiRuns.#aiIso(args.at ? Date.parse(args.at) : Date.now());
+    /** @type {SegmentDispatch} */
     let dispatch;
     try {
       const principal = String(row.principal_plane ?? "");
@@ -2113,7 +2290,7 @@ export class AiRuns {
         if (decision.dispatch) {
           const o = await this.#aiRunDispatch({ run: row.run, context_id: row.context_id, payer: AiRuns.#memberOfRun(row),
             step: row.step || null, project: row.context_type === "project" ? row.context_id : null, owner: row.principal_claude },
-            resumer, iso);
+            /** @type {Resumer & {ready: true}} the gate dispatches only on a ready resumer */ (resumer), iso);
           dispatch = { dispatched: o.state === "DISPATCHED" || o.state === "RUNNING", state: o.state };
         } else dispatch = { dispatched: false, state: "WITHHELD", reason: decision.withheld, says: decision.says };
       }
@@ -2138,6 +2315,7 @@ export class AiRuns {
      ADDITIVE ON THE WIRE: the DO's dispatch already `await`s every op, `#aiRunTerminate` is untouched and
      still synchronous, and the REAPER still calls it directly — so a lapsed run is closed by the clock on
      exactly the path it was before, with no member and no discharge. */
+  /** @param {CloseArgs} [args] @returns {Promise<CloseAnswer>} */
   async close({ run, bound = null, condition = null, at = null, actor = null, viewer = null,
                /* REC-152: the caller's PRINCIPAL, stamped server-side — see `aiRunTick`. */
                caller = null } = {}) {
@@ -2156,6 +2334,7 @@ export class AiRuns {
        id exists.
 
        A RELAY, not a governed site — see the note at `aiRunOpen`'s gate. */
+    /** @type {{context_type: string, context_id: string, principal_plane: string} | null} */
     const row = this.#one(`SELECT context_type, context_id, principal_plane FROM ai_runs WHERE run = ?`, run);
     if (row) {
       /* REC-152 — SIGHT FIRST, THEN POSITION, as at the tick. Unseen answers `#aiRunTerminate`'s own
@@ -2185,9 +2364,11 @@ export class AiRuns {
                  translation: gate.translation, detail: gate.detail,
                  note: localize("ai-runs.index.closing_a_run_over", "closing a run over a project is licensed by PARTICIPATION IN THAT PROJECT (DEC-63), and the contribute capability is only the floor beneath that. The run is untouched and is still running") };
     }
+    /** @type {CloseAnswer} */
     let ended = this.#aiRunTerminate({ run, offered: bound, condition, at: now, derive: false });
     /* R76: at close the run answers its actual cost, to its paying account's owners only */
     if (ended && ended.terminated === true) {
+      /** @type {{run: string, status: string} | null} */
       const held = this.#one(`SELECT run, status FROM ai_runs WHERE run = ?`, run);
       const cost = held ? this.#costFor(held, viewer) : null;
       if (cost) ended = { ...ended, cost };
@@ -2210,12 +2391,15 @@ export class AiRuns {
      close uses. That is the structural half of "the real path and the mutated
      path go through ONE function". */
 
+  /** @param {number} now @returns {number} */
   reapDue(now) {
-    return this.#one(`SELECT count(*) c FROM ai_runs WHERE status = 'running' AND expires < ?`,
-      AiRuns.#aiIso(now)).c;
+    return /** @type {{c: number}} `count(*)` answers one row */ (this.#one(`SELECT count(*) c FROM ai_runs WHERE status = 'running' AND expires < ?`,
+      AiRuns.#aiIso(now))).c;
   }
 
+  /** @param {number} now @returns {number | null} */
   reapWake(now) {
+    /** @type {{e: string | null} | null} */
     const r = this.#one(`SELECT MIN(expires) e FROM ai_runs WHERE status = 'running'`);
     if (!r || !r.e) return null;                       // no run in flight: no alarm at all
     const at = Date.parse(r.e);
@@ -2228,11 +2412,14 @@ export class AiRuns {
    *  contributes, and `finishedBound` turns that into `lease` — or into whatever
    *  budget was ALREADY exhausted, because a run that overspent and then died
    *  was stopped by the budget, and reporting the lease there would name the
-   *  symptom and hide the cause. */
+   *  symptom and hide the cause.
+   *  @param {number} now @returns {{at: string, lapsed: number, reaped: {run: string, terminated: boolean, bound: JsonValue}[]}} */
   reap(now) {
     const iso = AiRuns.#aiIso(now);
+    /** @type {{run: string}[]} */
     const lapsed = this.#rows(
       `SELECT run FROM ai_runs WHERE status = 'running' AND expires < ? ORDER BY run`, iso);
+    /** @type {{run: string, terminated: boolean, bound: JsonValue}[]} */
     const reaped = [];
     for (const r of lapsed) {
       const t = this.#aiRunTerminate({ run: r.run, offered: null, condition: null, at: iso, expired: true });
@@ -2273,6 +2460,7 @@ export class AiRuns {
      drain's queue empties, so a zero cadence there is a burst that ends, while
      a hold persists as long as the daemon owes an answer and a zero wake would
      spin an idle-looking instance for as long as that lasts. */
+  /** @returns {number} */
   #aiRunWakeTickMs() {
     return Math.max(1000, Math.min(this.#captureRequestTickMs(),
                                    Math.floor(this.#leaseMs() / 4)));
@@ -2313,19 +2501,21 @@ export class AiRuns {
    *  from being an immortality clause: a request nothing can satisfy stops
    *  holding its run at its own TTL, and the reaper then takes the run with an
    *  honest bound. Removing that predicate is declared control arm (4). */
+  /** @param {string} iso @returns {{run: string, outstanding: number}[]} */
   #aiRunWakeHolds(iso) {
     /* R16: the wait source answers the running runs with an outstanding, unexpired request, at most a batch. */
     if (!this.#captureRequestConfigured()) return [];
-    const held = this.#wait().holds(iso, AiRuns.AI_RUN_WAKE_TICK_BATCH);
+    const held = /** @type {WaitSource} configured, so registered */ (this.#wait()).holds(iso, AiRuns.AI_RUN_WAKE_TICK_BATCH);
     return (Array.isArray(held) ? held : []).slice(0, AiRuns.AI_RUN_WAKE_TICK_BATCH)
       .filter((h) => h && this.#one(`SELECT 1 x FROM ai_runs WHERE run = ? AND status = 'running'`, String(h.run)))
-      .map((h) => ({ run: String(h.run), outstanding: Number(h.outstanding) || 0 }));
+      .map((h) => ({ run: String(/** @type {RunFields} the filter kept it */ (h).run), outstanding: Number(/** @type {RunFields} as above */ (h).outstanding) || 0 }));
   }
 
   /** THE RUNS TO WAKE: a completion the daemon has landed and this run has not
    *  been told about. `captured` and `refused` are BOTH completions — a refusal
    *  is an answer, and a run left waiting on a request that will never be tried
    *  again is a run waiting on nothing. */
+  /** @returns {RunHeld[]} */
   #aiRunWakeRuns() {
     /* D-260: `principal_plane` joins the projection because the resumption's ONE gate compares it — the run's own
        stamp, never a field anybody sent. It is read for that comparison and published nowhere by this path. */
@@ -2333,17 +2523,19 @@ export class AiRuns {
     const w = this.#wait();
     if (!w) return [];
     const ids = w.woken(AiRuns.AI_RUN_WAKE_TICK_BATCH);
-    return (Array.isArray(ids) ? ids : []).slice(0, AiRuns.AI_RUN_WAKE_TICK_BATCH)
-      .map((run) => this.#one(`SELECT run, context_type, context_id, principal_plane, principal_claude, principal_claude_ref, step FROM ai_runs
-                                WHERE run = ? AND status = 'running'`, String(run)))
-      .filter(Boolean);
+    return /** @type {RunHeld[]} `filter(Boolean)` keeps the rows found */ ((Array.isArray(ids) ? ids : []).slice(0, AiRuns.AI_RUN_WAKE_TICK_BATCH)
+      .map((run) => /** @type {RunHeld | null} */ (this.#one(`SELECT run, context_type, context_id, principal_plane, principal_claude, principal_claude_ref, step FROM ai_runs
+                                WHERE run = ? AND status = 'running'`, String(run))))
+      .filter(Boolean));
   }
 
+  /** @param {number} now @returns {number} */
   wakeDue(now) {
     const iso = AiRuns.#aiIso(now);
     return this.#aiRunWakeHolds(iso).length + this.#aiRunWakeRuns().length;
   }
 
+  /** @param {number} now @returns {number | null} */
   wakeWake(now) {
     /* NULL WHEN NOTHING IS SUSPENDED — the self-termination property REC-1
        prized, stated here rather than inherited: an instance with no run
@@ -2369,10 +2561,17 @@ export class AiRuns {
    *  one while the daemon owes it an answer. That is a widening and it is
    *  bounded twice over — by the request's own expiry, and by the fact that
    *  nothing renews it once the request is answered. */
+  /** @param {number} now @returns {Promise<WakeAnswer>} */
   async wake(now) {
     const iso = AiRuns.#aiIso(now);
     const until = AiRuns.#aiIso(now + this.#leaseMs());
-    const holds = [], wakes = [], dispatches = [];
+    /** @type {{run: string, outstanding: number, expires: string}[]} */
+    const holds = [];
+    /** @type {WakeEntry[]} */
+    const wakes = [];
+    /** @type {Dispatch[]} */
+    const dispatches = [];
+
     /* D-260: the resumer is resolved ONCE per tick and only when a run is about to be woken, BEFORE the synchronous
        hold-and-wake section below, so that section stays one uninterrupted read-and-write. */
     const resumer = this.#aiRunWakeRuns().length ? await this.#aiRunResumer() : null;
@@ -2387,7 +2586,7 @@ export class AiRuns {
          the unbounded scan back one level down. Completions past the batch stay
          unstamped, so the run is woken again on the next tick with the rest —
          a completion is DELAYED by a backlog and never dropped by one. */
-      const done = (this.#wait().completions(r.run, AiRuns.AI_RUN_WAKE_TICK_BATCH) || []).slice(0, AiRuns.AI_RUN_WAKE_TICK_BATCH);
+      const done = (/** @type {WaitSource} a run to wake means one is registered */ (this.#wait()).completions(r.run, AiRuns.AI_RUN_WAKE_TICK_BATCH) || []).slice(0, AiRuns.AI_RUN_WAKE_TICK_BATCH);
       if (!done.length) continue;      // the row's own EXISTS already proved otherwise
       /* D-583: `expired` is a completion too (capture-requests R29); each state is counted as itself. */
       const captured = done.filter((q) => q.state === "captured").length;
@@ -2426,7 +2625,7 @@ export class AiRuns {
         }, iso, 0, null, r.step || null);
         if (refusal) return refusal;
         this.sql.exec(`UPDATE ai_runs SET expires = ? WHERE run = ?`, until, r.run);
-        this.#wait().markWoken(done.map((q) => q.request), iso);
+        /** @type {WaitSource} as above */ (this.#wait()).markWoken(done.map((q) => q.request), iso);
         return null;
       });
       wakes.push({ run: r.run, completions: done.length, captured, refused, expired,
@@ -2440,7 +2639,7 @@ export class AiRuns {
        a transaction is impossible, and a wake whose entry and stamp waited on another Worker would put the
        delivery-exactly-once property at the mercy of that Worker's latency. */
     for (const d of dispatches) {
-      const outcome = await this.#aiRunDispatch(d, resumer, iso);
+      const outcome = await this.#aiRunDispatch(d, /** @type {Resumer & {ready: true}} the gate dispatches only on a ready resumer */ (resumer), iso);
       const w = wakes.find((x) => x.run === d.run);
       if (w) w.dispatch = outcome;
     }
@@ -2475,6 +2674,7 @@ export class AiRuns {
    *  it was named by. Null for any other object (a suite's private instance) — the dispatch then says it could
    *  not name the namespace, rather than guessing one: a default here would let a resumed run touch the real
    *  record while the run lived in scratch. */
+  /** @returns {string | null} */
   #ownNamespace() {
     const ns = this.env && this.env.STORE;
     if (!ns || typeof ns.idFromName !== "function" || !this.ctx.id || typeof this.ctx.id.equals !== "function")
@@ -2486,6 +2686,7 @@ export class AiRuns {
   /* R82 (R085-7; WALK-085 F2): the dispatch waits only for `agent-worker` to ACCEPT the segment (its R91 answers 202 at
      once), so ten seconds; the segment then runs on whether or not this call is still connected. */
   static AI_RUN_DISPATCH_WAIT_MS = 10_000;
+  /** @returns {number} */
   #aiRunDispatchWaitMs() {
     const v = Number(this.env && this.env.AI_RUN_DISPATCH_WAIT_MS);
     return Number.isFinite(v) && v > 0 ? v : AiRuns.AI_RUN_DISPATCH_WAIT_MS;
@@ -2495,6 +2696,7 @@ export class AiRuns {
    *  `{ ready: false, withheld }`. `withheld` is a stated reason, never a secret. The credential is resolved the
    *  way the control plane resolves one (`admission`'s `aiCredentialPresented`: `aicredentiallook` against the
    *  `bio` object, which alone holds `ai_credentials`), so a key revoked by a member stops resuming anything the moment the row says so. */
+  /** @returns {Promise<Resumer>} */
   async #aiRunResumer() {
     /** @type {RunsEnv} */
     const env = this.env || {};
@@ -2522,6 +2724,7 @@ export class AiRuns {
   /** An `ai` credential's record row, looked up by its hash (credentials R15) where `ai_credentials` lives: this object
    *  when it is `bio`, else the `bio` object (`aicredentiallook`). `{found, credential}`, or null when the record did not
    *  answer. The value is hashed here and kept nowhere. */
+  /** @param {string} token @param {string} store @returns {Promise<CredentialSeen | null | undefined>} */
   async #credentialLook(token, store) {
     const sha = await sha256hex(token);
     if (store === "bio") {
@@ -2529,7 +2732,7 @@ export class AiRuns {
     }
     try {
       const res = await storeStub(this.env || {}, "bio").fetch(`http://do/aicredentiallook?sha=${sha}`);
-      const out = await res.json().catch(() => null);
+      const out = /** @type {{ok?: unknown, result?: CredentialSeen | null} | null} the `bio` object's `aicredentiallook` answer */ (await res.json().catch(() => null));
       return out && out.ok === true ? out.result : null;
     } catch { return null; }
   }
@@ -2537,6 +2740,7 @@ export class AiRuns {
   /** THE GATE, and the sentence the wake entry carries. `dispatch` is true ONLY on equality of the two stamps. The
    *  sentence (`says`) is served to a member in the run's log (R24), so it calls the group's own Civicsmith "your group's
    *  Civicsmith" (R54, DEC-149); `withheld`'s values are codes and stay. */
+  /** @param {RunHeld} run @param {Resumer | null} resumer @returns {ResumeDecision} */
   #aiRunResumeDecision(run, resumer) {
     const principal = String((run && run.principal_plane) || "");
     /* R52 (K1503, K1755): the run continues only on the account that serves the act of the member who started it (their
@@ -2563,6 +2767,8 @@ export class AiRuns {
 
   /** THE CALL. Bounded, and every way it can fail is a stated outcome carrying no secret. A dispatch that did not
    *  complete appends ONE entry saying so, because the wake entry above it said the run was handed over. */
+  /** @param {Dispatch} d @param {{store: string, token: string, tokenId?: string}} resumer @param {string} iso
+   *  @returns {Promise<DispatchOutcome>} */
   async #aiRunDispatch(d, resumer, iso) {
     /* R52, K1514, K1601, K1755 (agent-worker R6, R10): the body carries `account`, the account `ai-accounts.accountFor`
        answers for the act of the run's member (its R7, R11), `{kind, level, secret, member, suggestions}`: `level` `member`
@@ -2572,7 +2778,10 @@ export class AiRuns {
        answered (the T38 "no secret" sentence retired);
        `member` is the run's account member, `member:<id>`, so agent-worker can check it against the run (its R10). Used
        for this one call and kept nowhere here. The instance Claude account it carried before is retired (K1502). */
-    let outcome, timer;
+    /** @type {DispatchOutcome | undefined} */
+    let outcome;
+    /** @type {NodeTimer | undefined} */
+    let timer;
     /* the account, unless the caller resolved it already (R18's member dispatch judges it before minting) */
     let ref = d.ref !== undefined ? d.ref : await this.#dispatchAccount(d);
     if (!ref || ref.refusal)
@@ -2586,27 +2795,27 @@ export class AiRuns {
     if (!outcome) {
       try {
         const c = this.#aiAccounts();
-        if (ref.level === "group") suggestions = c.groupKeySwitches().suggestions === true;
-        else if (ref.level === "member") {
+        if (/** @type {ServedRef} not refused, so served */ (ref).level === "group") suggestions = c.groupKeySwitches().suggestions === true;
+        else if (/** @type {ServedRef} not refused, so served */ (ref).level === "member") {
           const u = c.accountUses({ owner: `member:${d.payer}`, viewer: `member:${d.payer}` });
-          const acct = u && u.ok === true && u.accounts ? (ref.kind === "signin" ? u.accounts.signin : u.accounts.reference) : null;
+          const acct = u && u.ok === true && u.accounts ? (/** @type {ServedRef} not refused, so served */ (ref).kind === "signin" ? u.accounts.signin : u.accounts.reference) : null;
           suggestions = !!(acct && acct.uses && acct.uses.suggestions === true);
         }
       } catch { suggestions = false; }
     }
     const body = outcome ? null : { run_id: d.run, store: resumer.store, credential: resumer.token,
-                                    account: { kind: ref.kind, level: ref.level,
+                                    account: { kind: /** @type {ServedRef} not refused, so served */ (ref).kind, level: /** @type {ServedRef} not refused, so served */ (ref).level,
                                                /* R79: a sign-in's held token rides as an API key's does */
-                                               ...(typeof ref.key === "string" ? { secret: ref.key } : {}),
+                                               ...(typeof /** @type {ServedRef} not refused, so served */ (ref).key === "string" ? { secret: /** @type {ServedRef} not refused, so served */ (ref).key } : {}),
                                                member: `member:${d.payer}`, suggestions } };
     ref = null; d.ref = null;
     if (body) try {
       const res = await Promise.race([
-        this.env.AGENT_WORKER.fetch("https://agent-worker/run", {
+        /** @type {AgentWorkerBinding} each caller found it bound */ (this.env.AGENT_WORKER).fetch("https://agent-worker/run", {
           method: "POST", headers: { "content-type": "application/json", ...(d.headers || {}) }, body: JSON.stringify(body) }),
-        new Promise((_, no) => { timer = setTimeout(() => no(new Error("dispatch-wait-elapsed")), this.#aiRunDispatchWaitMs()); }),
+        new Promise(/** @param {(value: never) => void} _ @param {(e: Error) => void} no */ (_, no) => { timer = setTimeout(() => no(new Error("dispatch-wait-elapsed")), this.#aiRunDispatchWaitMs()); }),
       ]);
-      const out = await res.json().catch(() => null);
+      const out = /** @type {{reason?: unknown, code?: unknown, type?: unknown, accepted?: unknown, ok?: unknown} | null} agent-worker's answer to this module's own call */ (await res.json().catch(() => null));
       const said = String((out && (out.reason || out.code || out.type)) || `http ${res.status}`);
       /* R82: `agent-worker` R91's acceptance (`202 {accepted: true}`) is RUNNING, the segment under way; an older `200 {ok: true}`
          answer (a segment that ended inside the wait) is DISPATCHED. */
@@ -2622,31 +2831,33 @@ export class AiRuns {
          request carries a credential. */
       /* The sentinel is lowercase and compared on its own line: this outcome is a dispatch STATE, not a refusal
          code, and a code-shaped literal inside a `reason:` expression is read into DEC-49's census as one. */
-      const elapsed = String(e && e.message) === "dispatch-wait-elapsed";
+      const elapsed = String(e && /** @type {{message?: unknown}} the module's own catch */ (e).message) === "dispatch-wait-elapsed";
       /* R82: a worker that has not accepted within the bound is a call that did not complete (B6's "still running" reading
          is retired: the worker now answers at once, so no answer means no acceptance), and it is logged as such below. */
       outcome = { state: "SILENT", status: null,
                   reason: elapsed ? localize("ai-runs.index.no_acceptance_within_the_bound", "no acceptance within the bound") : word("ai-runs.reason.call_did_complete") };
     } finally { clearTimeout(timer); }
-    if (outcome.state === "DISPATCHED" || outcome.state === "RUNNING") {
+    if (/** @type {DispatchOutcome} set above on every path */ (outcome).state === "DISPATCHED" || /** @type {DispatchOutcome} set above on every path */ (outcome).state === "RUNNING") {
       /* R83: an accepted dispatch is a heartbeat, the lease counted from it */
       try { this.#transact(() => { this.sql.exec(`UPDATE ai_runs SET expires = ? WHERE run = ? AND status = 'running'`,
         AiRuns.#aiIso(Date.parse(iso) + this.#leaseMs()), d.run); }); } catch { /* the lease stands as it was */ }
     } else {
       const refusal = this.#transact(() => this.#aiRunAppend(d.run, {
         level: "internet", subject: d.context_id, ...this.#aiRunRestatedState(d.run), governed: false,
-        detail: outcome.state === "LIMIT"
-          ? localize("ai-runs.index.resumption_not_continued_now_detail", "Resumption: not continued now — {detail} The run was woken and is still resumable by its own principal; nothing it established is lost", { detail: String(outcome.detail) })
-          : localize("ai-runs.index.resumption_the_dispatch_to_agent", "Resumption: the dispatch to agent-worker did not complete ({state}: {reason}). The run was woken and is still resumable by its own principal; nothing it established is lost", { state: String(outcome.state), reason: String(outcome.reason) }),
+        detail: /** @type {DispatchOutcome} set above on every path */ (outcome).state === "LIMIT"
+          ? localize("ai-runs.index.resumption_not_continued_now_detail", "Resumption: not continued now — {detail} The run was woken and is still resumable by its own principal; nothing it established is lost", { detail: String(/** @type {DispatchOutcome} set above on every path */ (outcome).detail) })
+          : localize("ai-runs.index.resumption_the_dispatch_to_agent", "Resumption: the dispatch to agent-worker did not complete ({state}: {reason}). The run was woken and is still resumable by its own principal; nothing it established is lost", { state: String(/** @type {DispatchOutcome} set above on every path */ (outcome).state), reason: String(/** @type {DispatchOutcome} set above on every path */ (outcome).reason) }),
       }, iso, 0, null, d.step || null));
-      if (refusal) outcome.unwritable = refusal;
+      if (refusal) /** @type {DispatchOutcome} set above on every path */ (outcome).unwritable = refusal;
     }
-    return outcome;
+    return /** @type {DispatchOutcome} every path above sets it */ (outcome);
   }
 
   /** R87: the headers a member's dispatch adds, `trace` and `memberRef` each only when a non-empty printable string of at
    *  most 200 characters; none handed (or one of another shape) adds none. */
+  /** @param {unknown} trace @param {unknown} memberRef @returns {{[name: string]: string}} */
   static #doorHeaders(trace, memberRef) {
+    /** @type {{[name: string]: string}} */
     const h = {};
     if (typeof trace === "string" && HEADER_VALUE.test(trace)) h[TRACE_HEADER] = trace;
     if (typeof memberRef === "string" && HEADER_VALUE.test(memberRef)) h[MEMBER_REF_HEADER] = memberRef;
@@ -2655,6 +2866,7 @@ export class AiRuns {
 
   /** R52 (T41): the account that serves the run's member now, `ai-accounts.accountFor`'s answer as `#accountFor` reads
    *  it; it must be the one the run recorded as paying (a run never moves to another), else `NO_ACCOUNT`. */
+  /** @param {Dispatch} d @returns {Promise<AccountServing | null>} */
   async #dispatchAccount(d) {
     const ref = d.payer ? await this.#accountFor(d.payer, "run", d.project) : null;
     return ref && !ref.refusal && d.owner && ref.owner !== d.owner ? { refusal: { code: "NO_ACCOUNT", reason: "NO_ACCOUNT" } } : ref;
@@ -2679,10 +2891,12 @@ export class AiRuns {
    *  never answered, logged or written; a later mint for the run revokes it, and the run's end (R14) ends them all.
    *  (T50; R87, R89) `trace` and `memberRef`, the door's strings, ride the call as `x-civicsmith-trace` and
    *  `x-civicsmith-member-ref` and nowhere else; the mint carries the run's `project` when it has one. */
+  /** @param {DispatchMemberArgs} [args] @returns {Promise<DispatchMemberAnswer>} */
   async dispatchMemberRun({ run = null, by = null, viewer = null, at = null, trace = null, memberRef = null } = {}) {
     const iso = AiRuns.#aiIso(at ? Date.parse(at) : Date.now());
     const id = run == null ? "" : String(run).trim();
     const sight = viewer == null || viewer === "" ? by : viewer;
+    /** @type {RunHeld | null} */
     const row = id ? this.#one(`SELECT run, status, mode, context_type, context_id, principal_plane, principal_claude,
                                        principal_claude_ref, step, project FROM ai_runs WHERE run = ?`, id) : null;
     if (!row || !this.#aiRunInSight(id, sight))
@@ -2709,6 +2923,7 @@ export class AiRuns {
                ...AiRuns.#shed(this.#refuse("MEMBER_RUN_MODE_NOT_ADMITTED", localize("ai-runs.index.on_a_members_own_sign", "on a member's own sign-in the assistant runs checks and plans for that member only; this run is in mode '{String}'. Nothing was sent.", { String: String(String(row.mode).slice(0, 40)) }))),
                mode: row.mode };
     /* END DEC-49 REGION is-airun-member-dispatch */
+    /** @param {string} w @param {JsonFields} [extra] @returns {JsonFields & {run: string | null, found: true, dispatched: false}} */
     const withheld = (w, extra = {}) => ({ run, found: true, dispatched: false, status: row.status, withheld: w, ...extra,
                                           note: word("ai-runs.note.sent") });
     /** @type {RunsEnv} */
@@ -2716,6 +2931,7 @@ export class AiRuns {
     if (!env.AGENT_WORKER || typeof env.AGENT_WORKER.fetch !== "function") return withheld("AGENT_WORKER_UNBOUND");
     const store = this.#ownNamespace();
     if (!store) return withheld("NAMESPACE_UNDETERMINED");
+    /** @type {Dispatch} */
     const d = { run: row.run, context_id: row.context_id, payer: AiRuns.#memberOfRun(row), step: row.step || null,
                 project: row.context_type === "project" ? row.context_id : null, owner: row.principal_claude,
                 /* R87: the door's trace and member ref, for the one call's headers; kept nowhere (no row, log or answer) */
