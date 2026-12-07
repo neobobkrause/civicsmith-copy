@@ -30,12 +30,12 @@ test("R9 an institution, body or movement records name, address and contact fact
     assert.deepEqual(read.facts.map((f) => f.kind).sort(), ["address", "contact", "name"], kind);
     assert.equal(read.facts.every((f) => f.member === org), true);
     for (const fk of ["birth", "death", "locality"]) {
-      const before = w.one(`SELECT COUNT(*) AS n FROM person_facts`).n;
+      const before = w.one(`SELECT COUNT(*) AS n FROM person_facts`)?.n;
       const r = w.p.recordPersonFact({ person: org, kind: fk, value: "x", valid, citation: doc(c), by: ANN });
       assert.ok(r && "reason" in r && "entity_id" in r);
       assert.equal(r.reason, "NOT_A_PERSON", `${kind} ${fk}`);
       assert.equal(r.entity_id, org);
-      assert.equal(w.one(`SELECT COUNT(*) AS n FROM person_facts`).n, before, "a refusal writes nothing");
+      assert.equal(w.one(`SELECT COUNT(*) AS n FROM person_facts`)?.n, before, "a refusal writes nothing");
     }
     const addr = read.facts.find((f) => f.kind === "address");
     assert.ok(addr);

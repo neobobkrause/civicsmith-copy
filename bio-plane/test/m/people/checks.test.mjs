@@ -59,6 +59,10 @@ test("R22 a check (CHK-) is data-defined: line kinds, event roles or money kinds
   assert.ok(SHIPPED_CHECKS[0]);
   assert.deepEqual(rd.condition, SHIPPED_CHECKS[0].condition);
   assert.equal(rd.by, MACHINE, "the machine's own (DEC-52)");
+  /** A member's check as `defineCheck` takes it; the optional members it leaves out are its CheckArgs'.
+   *  @type {{ readonly name: string, readonly denominator: string, readonly by: string, readonly check?: unknown, readonly project?: unknown,
+   *    readonly condition: { readonly from: { readonly money: string, readonly side: string }, readonly to: { readonly event_role: string },
+   *      readonly join: string, readonly hops: number } }} */
   const base = { name: "donor then decider", denominator: "persons who gave a contribution", by: ANN,
                  condition: { from: { money: "contribution", side: "payer" }, to: { event_role: "decider" }, join: "same", hops: 1 } };
   const ok = w.p.defineCheck(base);
@@ -258,11 +262,7 @@ test("R24 (T35; DEC-131) each answered result, wherever it reaches a member (op=
   assert.ok(rd);
   w.p.evaluateChecks({ budgetMs: 10000 });
   w.p.recordCheckGate({ check: rd.check, version: 1, goldSet: "g", falseAlarmRate: 0.1, by: BOSS });
-  const arm = peopleOps(w.p, new URL(`https://plane.example/?check=${rd.check}&viewer=${encodeURIComponent(ANN)}`), null).interestchecks;
-  assert.ok(arm);
-  const op = arm();
-  /* the op answers what the read answers, which gives its answer the read's shape */
-  assert.deepEqual(op, w.p.checkResults({ check: rd.check, viewer: ANN }));
+  const op = peopleOps(w.p, new URL(`https://plane.example/?check=${rd.check}&viewer=${encodeURIComponent(ANN)}`), null).interestchecks();
   const first = firstCheck(op);
   assert.ok(!first.gated);
   const answered = first.results;

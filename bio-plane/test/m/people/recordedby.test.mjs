@@ -12,7 +12,7 @@ import { canonicalExtent } from "../../../src/content/index.mjs";
  *  items: ReadonlyArray<RecordedByItem>, truncated: boolean }} RecordedBy */
 /** What the never-an-item test uses of the fixture's world: its people, its held sources, its store's rows, and the
  *  entities and lines it registers; its one-row read as this test asks it, a count. @typedef {{ readonly p: People, readonly S: Set<string>,
- *    one(q: string, ...a: unknown[]): CountRow,
+ *    one(q: string, ...a: unknown[]): CountRow | null,
  *    entity(kind: string, label: string, extra?: { readonly [field: string]: unknown }): string,
  *    line(kind: string, from: string, to: string, valid: Valid, opts?: { capacity?: string, title?: string, fenced?: boolean }): string }} ItemWorld */
 /** A validity as the fixture's `line` takes it. @typedef {{ readonly from?: string | null, readonly to?: string | null,
@@ -21,6 +21,7 @@ import { canonicalExtent } from "../../../src/content/index.mjs";
 /** A `COUNT(*) AS n` row. @typedef {{ n: number }} CountRow */
 
 const valid = { from: "2020-01-01", to: "2030-12-31", precision: "day", zone: "UTC" };
+/** @type {{ readonly kind: string, readonly page: number, readonly ref?: string }} */
 const PAGE0 = { kind: "pdf-page", page: 0 };
 const ITEM_KEYS = ["at", "by", "extent", "field", "kind", "module", "record", "relation", "withdrawn"];
 /* retrieval R73's match: a recording act takes its capture and extent as the citation */
@@ -28,15 +29,15 @@ const ITEM_KEYS = ["at", "by", "extent", "field", "kind", "module", "record", "r
 const found = (c, extent = PAGE0) => ({ kind: "person", words: "Rita Moreno, Port Warden", capture_sha: c.captureSha, extent, origin: "search" });
 /** @param {Captured} c @param {{ readonly kind: string, readonly page?: number }} extent */
 const at = (c, extent) => ({ captureSha: c.captureSha, extent });
-/** @param {{ rows(q: string, ...a: unknown[]): TableRow[], one(q: string, ...a: unknown[]): CountRow }} w the world's store, as this
+/** @param {{ rows(q: string, ...a: unknown[]): TableRow[], one(q: string, ...a: unknown[]): CountRow | null }} w the world's store, as this
  *  read asks it: its tables' names, and each one's count */
 const census = (w) => {
   /** @type {TableRow[]} */
   const tables = w.rows(`SELECT name FROM sqlite_master WHERE type='table' ORDER BY name`);
   return JSON.stringify(tables.map((t) => [t.name, count(w.one(`SELECT COUNT(*) AS n FROM "${t.name}"`))]));
 };
-/** A `COUNT(*) AS n` row's count. @param {CountRow} r */
-const count = (r) => r.n;
+/** A `COUNT(*) AS n` row's count. @param {CountRow | null} r */
+const count = (r) => { assert.ok(r); return r.n; };
 /** A recordedBy read, answered. @param {ShapeRefusal | Refusal | RecordedBy} r @returns {RecordedBy} */
 const answered = (r) => { assert.ok(r.ok); return r; };
 /** A refusal's reason as a plain read gives it: undefined when the answer has none. @param {object} r @returns {unknown} */

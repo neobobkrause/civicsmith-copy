@@ -29,8 +29,8 @@ function pair(w, { ids = ["P001", "P001"], label = "Michael Houston" } = {}) {
   const ca = w.capture(`a-${a}`), cb = w.capture(`b-${b}`);
   return { a, b, ev: { a: doc(ca, "2020-03-01"), b: doc(cb, "2021-06-01"), identifier: { scheme: "ellery_person", id: ids[0] || ids[1] } } };
 }
-/** The claims held. @param {{ one(q: string, ...a: unknown[]): { readonly n: unknown } }} w */
-const count = (w) => w.one(`SELECT COUNT(*) AS n FROM identity_claims`).n;
+/** The claims held. @param {{ one(q: string, ...a: unknown[]): { readonly n: unknown } | null }} w */
+const count = (w) => w.one(`SELECT COUNT(*) AS n FROM identity_claims`)?.n;
 
 test("R1 claimIdentity refuses in order NO_ENDS, SELF_CLAIM, NO_SUCH_ENTITY naming the end, NOT_A_PERSON naming the end, UNKNOWN_CLAIM_KIND naming the three, UNKNOWN_BASIS, NO_EVIDENCE, NO_NOTE, IDENTITY_GRADE_UNEARNED; each writes nothing; otherwise one IDC- claim answered {ok, claim_id, kind, grade, why, at}", () => {
   const w = world();
@@ -160,7 +160,7 @@ test("R3 a machine may record only an identifier claim from source-native data w
   const ok = w.p.claimIdentity({ a, b, kind: "same_as", basis: "identifier", evidence: ev, note: "from the register", by: MACHINE });
   assert.ok("grade" in ok);
   assert.equal(ok.grade, "A");
-  assert.equal(w.one(`SELECT by_actor FROM identity_claims WHERE claim_id=?`, ok.claim_id).by_actor, MACHINE, "named as the machine (DEC-52)");
+  assert.equal(w.one(`SELECT by_actor FROM identity_claims WHERE claim_id=?`, ok.claim_id)?.by_actor, MACHINE, "named as the machine (DEC-52)");
 });
 
 test("R4 a claim is never edited or deleted: withdrawIdentityClaim refuses NO_REASON and NO_SUCH_CLAIM, and NO_BY with no stamp, a repeat answers already, the withdrawn claim links nothing, and no entities row, alias or resolution moves", () => {

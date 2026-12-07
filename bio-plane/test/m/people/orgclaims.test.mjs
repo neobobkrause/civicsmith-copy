@@ -6,8 +6,8 @@ import { world, doc, ANN } from "./fixture.mjs";
 import { CLAIM_ENTITY_KINDS } from "../../../src/people/index.mjs";
 /** @import { ClaimArgs } from '../../../src/people/index.mjs' */
 
-/** The claims held. @param {{ one(q: string, ...a: unknown[]): { readonly n: unknown } }} w */
-const count = (w) => w.one(`SELECT COUNT(*) AS n FROM identity_claims`).n;
+/** The claims held. @param {{ one(q: string, ...a: unknown[]): { readonly n: unknown } | null }} w */
+const count = (w) => w.one(`SELECT COUNT(*) AS n FROM identity_claims`)?.n;
 /** A same_as claim of `a` and `b` on two captured documents, with `over` laid over it.
  *  @param {{ capture(name: string, opts?: { fenced?: boolean }): { readonly captureSha: string } }} w @param {string} a @param {string} b
  *  @param {ClaimArgs} [over] @returns {ClaimArgs} */

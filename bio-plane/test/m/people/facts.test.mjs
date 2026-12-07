@@ -45,7 +45,7 @@ test("R9 recordPersonFact records one PFA- fact (kind closed: name, birth, death
   assert.ok(unknownKind && "detail" in unknownKind && typeof unknownKind.detail === "string");
   assert.match(unknownKind.detail, new RegExp(FACT_KINDS.join(", ")));
   assert.equal(reasonOf(w.p.recordPersonFact({ ...base, by: null })), "NO_BY", "every fact is recorded under its stamped author (N617)");
-  assert.equal(w.one(`SELECT COUNT(*) AS n FROM person_facts`).n, 0);
+  assert.equal(w.one(`SELECT COUNT(*) AS n FROM person_facts`)?.n, 0);
   for (const kind of ["name", "birth", "death", "locality"]) {
     const r = w.p.recordPersonFact({ ...base, kind });
     assert.ok(r);
@@ -81,8 +81,8 @@ test("R10 an address or contact is recorded only by a member's act (a machine wr
   const h = w.p.recordPersonFact({ person: p, kind: "contact", value: "+1 555 0101", valid, citation: doc(fenced), by: ANN });
   assert.ok(a && "value" in a && h && "value" in h);
   assert.equal(a.publishable, false);
-  assert.equal(w.one(`SELECT COUNT(*) AS n FROM person_contacts`).n, 2);
-  assert.equal(w.one(`SELECT COUNT(*) AS n FROM person_facts WHERE kind IN ('address','contact')`).n, 0);
+  assert.equal(w.one(`SELECT COUNT(*) AS n FROM person_contacts`)?.n, 2);
+  assert.equal(w.one(`SELECT COUNT(*) AS n FROM person_facts WHERE kind IN ('address','contact')`)?.n, 0);
   const decl = w.record.declaredTables().find((d) => d.name === "person_contacts");
   assert.ok(decl);
   assert.equal(decl.export, "never");
@@ -108,7 +108,7 @@ test("R11 a wrong fact is corrected forward: withdrawPersonFact refuses NO_REASO
   assert.equal(reasonOf(w.p.withdrawPersonFact({ factId: f.fact_id, reason: "", by: ANN })), "NO_REASON");
   assert.equal(reasonOf(w.p.withdrawPersonFact({ factId: "PFA-2026-none", reason: "x", by: ANN })), "NO_SUCH_FACT");
   for (const by of [null, undefined, " "]) assert.equal(reasonOf(w.p.withdrawPersonFact({ factId: f.fact_id, reason: "x", by })), "NO_BY");
-  assert.equal(w.one(`SELECT withdrawn_at FROM person_facts WHERE fact_id=?`, f.fact_id).withdrawn_at, null, "an unstamped withdrawal writes nothing");
+  assert.equal(w.one(`SELECT withdrawn_at FROM person_facts WHERE fact_id=?`, f.fact_id)?.withdrawn_at, null, "an unstamped withdrawal writes nothing");
   for (const id of [f.fact_id, k.fact_id]) {
     const r = w.p.withdrawPersonFact({ factId: id, reason: "misread the year", by: ANN });
     assert.ok("withdrawn" in r);
@@ -117,7 +117,7 @@ test("R11 a wrong fact is corrected forward: withdrawPersonFact refuses NO_REASO
     assert.ok("already" in again);
     assert.equal(again.already, true);
   }
-  assert.equal(w.one(`SELECT value FROM person_facts WHERE fact_id=?`, f.fact_id).value, "1970-01-01", "kept");
+  assert.equal(w.one(`SELECT value FROM person_facts WHERE fact_id=?`, f.fact_id)?.value, "1970-01-01", "kept");
   const current = w.p.personAt({ entityId: p, at: "2024-01-01", viewer: ANN });
   assert.ok("facts" in current);
   assert.equal(current.facts.length, 0, "a withdrawn fact is not current");
@@ -166,7 +166,7 @@ test("R12 expunge removes the value of a PFA-, IDC-, MTI- or source link and lea
   assert.equal(link.ok, true);
   assert.ok("removed" in link);
   assert.equal(link.removed, 2, "the link and the version it replaced");
-  assert.equal(w.one(`SELECT COUNT(*) AS n FROM source_person_link_history`).n, 0, "no replaced version keeps the removed value");
+  assert.equal(w.one(`SELECT COUNT(*) AS n FROM source_person_link_history`)?.n, 0, "no replaced version keeps the removed value");
   const t = w.record.tombstones({});
   assert.equal(t.tombstones.length, 5);
   for (const s of t.tombstones) { assert.ok(s.ground && s.at && s.by && s.key); }
@@ -201,7 +201,7 @@ test("R33 every table is declared explicitly through record-core's declareTable 
   w.p.claimIdentity({ a: p, b: q, kind: "same_as", basis: "testimony", note: "n", by: ANN, project: w.project() });
   w.p.claimIdentity({ a: p, b: q, kind: "unsure", basis: "testimony", note: "n", by: ANN });
   w.record.purge({ bundleId: w.project() });
-  assert.equal(w.one(`SELECT COUNT(*) AS n FROM identity_claims`).n, 1);
+  assert.equal(w.one(`SELECT COUNT(*) AS n FROM identity_claims`)?.n, 1);
 });
 
 /* retrieval R73's match: what a find answers, a recording act taking its capture and extent as the citation. */
@@ -273,7 +273,7 @@ test("R9 (T35) recordPersonFact takes an optional question, an inquiry the recor
   assert.ok(absent && "detail" in absent && unseen && "detail" in unseen);
   assert.equal(absent.detail, unseen.detail, "an absent and an unseen question answer alike");
   assert.equal(w.p.recordPersonFact({ ...base, question: q, by: null })?.ok, false, "an unstamped act writes nothing");
-  assert.equal(w.one(`SELECT COUNT(*) AS n FROM person_facts`).n, 0);
+  assert.equal(w.one(`SELECT COUNT(*) AS n FROM person_facts`)?.n, 0);
   /* recorded with it, and without one */
   const withQ = w.p.recordPersonFact({ ...base, question: q });
   assert.ok(withQ && "value" in withQ && typeof withQ.fact_id === "string");
@@ -328,7 +328,7 @@ test("R9 (T35) recordPersonFact takes an optional question, an inquiry the recor
   /* unchanged by any later act */
   w.p.withdrawPersonFact({ factId: withQ.fact_id, reason: "a later reading", by: OUT });
   w.p.recordPersonFact({ ...base, question: hidden });
-  assert.equal(w.one(`SELECT question FROM person_facts WHERE fact_id=?`, withQ.fact_id).question, q);
+  assert.equal(w.one(`SELECT question FROM person_facts WHERE fact_id=?`, withQ.fact_id)?.question, q);
   /* a store made before the column gains it in place */
   w.st.sql.exec(`ALTER TABLE person_contacts DROP COLUMN question`);
   w.p.migrate();

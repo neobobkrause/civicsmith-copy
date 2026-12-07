@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { world, ANN, OUT } from "./fixture.mjs";
 import { peopleOps, DIRECTORY_DEFAULT, DIRECTORY_MAX } from "../../../src/people/index.mjs";
-/** @import { People, Refusal, DirectoryEntry, DirectoryPost } from "../../../src/people/index.mjs" */
+/** @import { People, Refusal, DirectoryEntry, DirectoryPost, DirectoryArgs } from "../../../src/people/index.mjs" */
 /** @import { Entities } from "../../../src/entities/index.mjs" */
 /** @import { Captured } from "./fixture.mjs" */
 
@@ -62,7 +62,7 @@ function record() {
 const answered = (r) => { assert.ok(r.ok); return r; };
 /** The row of `id` on a page, which the test holds is there. @param {Directory} r @param {unknown} id */
 const rowOf = (r, id) => { const row = r.rows.find((x) => x.entity === id); assert.ok(row, String(id)); return row; };
-/** @param {{ readonly p: People }} w @param {{ readonly [arg: string]: unknown }} args */
+/** @param {{ readonly p: People }} w @param {DirectoryArgs} args */
 const all = (w, args) => answered(w.p.peopleDirectory({ limit: DIRECTORY_MAX, ...args }));
 /** A person row's posts today. @param {DirectoryEntry} row @returns {DirectoryPost[]} */
 const postsOf = (row) => { assert.ok("posts" in row.today); return row.today.posts; };
@@ -70,7 +70,7 @@ const postsOf = (row) => { assert.ok("posts" in row.today); return row.today.pos
 const orgToday = (row) => { const t = row.today; assert.ok("note_by" in t); return t; };
 /** A refusal's reason as a plain read gives it: undefined when the answer has none. @param {object} r @returns {unknown} */
 const reasonOf = (r) => ("reason" in r ? r.reason : undefined);
-/** The arm of `op` people serves at `url`, run with no body. @param {People} p @param {URL} url @param {string} op */
+/** The arm of `op` people serves at `url`, run with no body. @param {People} p @param {URL} url @param {"peopledirectory"} op */
 const runOp = (p, url, op) => { const arm = peopleOps(p, url, null)[op]; assert.ok(arm, op); return arm(); };
 
 test("R37 peopleDirectory answers the people and organisations the record follows (persons and the organisation kinds; never an office, any other kind or the group's members), each row {entity, kind, name, today, documents, questions, projects, newest_added, mine}", () => {
@@ -124,7 +124,7 @@ test("R37 counts only what the viewer may see: a project hidden from the viewer 
 
 test("R37 each filter: q (a name, a name they are also known by, an office held), show, office (a body), namedIn (any, mine, one project), since (30, 90, 365 days)", () => {
   const { w, chen, works, bayline, ferris, project } = record();
-  /** @param {{ readonly [arg: string]: unknown }} args */
+  /** @param {DirectoryArgs} args */
   const ids = (args) => all(w, { viewer: ANN, ...args }).rows.map((x) => x.entity).sort();
   assert.deepEqual(ids({ q: "lee chen" }), [chen]);
   assert.deepEqual(ids({ q: "L. Chen" }), [chen], "the alias match (R37 q)");
@@ -155,7 +155,7 @@ test("R37 each filter: q (a name, a name they are also known by, an office held)
 
 test("R37 a malformed argument is refused naming it, and nothing is read", () => {
   const { w, director } = record();
-  /** @param {{ readonly [arg: string]: unknown }} args @param {string} argument */
+  /** @param {DirectoryArgs} args @param {string} argument */
   const refused = (args, argument) => {
     const r = w.p.peopleDirectory({ viewer: ANN, ...args });
     assert.deepEqual([r.ok, reasonOf(r), "argument" in r ? r.argument : undefined], [false, "BAD_ARGUMENT", argument], JSON.stringify(args));
@@ -172,7 +172,9 @@ test("R37 a malformed argument is refused naming it, and nothing is read", () =>
   refused({ limit: "x" }, "limit");
   refused({ cursor: "not-a-cursor" }, "cursor");
   /* controls: each at its edge is answered */
-  for (const args of [{ q: "x".repeat(200) }, { limit: 1 }, { limit: "200" }, { since: "30" }, { show: "people" }])
+  /** @type {ReadonlyArray<DirectoryArgs>} */
+  const edges = [{ q: "x".repeat(200) }, { limit: 1 }, { limit: "200" }, { since: "30" }, { show: "people" }];
+  for (const args of edges)
     assert.equal(w.p.peopleDirectory({ viewer: ANN, ...args }).ok, true, JSON.stringify(args));
   assert.equal(answered(w.p.peopleDirectory({ viewer: ANN })).limit, DIRECTORY_DEFAULT);
 });

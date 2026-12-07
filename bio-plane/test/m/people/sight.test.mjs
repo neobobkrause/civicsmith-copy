@@ -9,11 +9,6 @@ import { TIE_KINDS, ATTRIBUTION_LEVELS, peopleOps } from "../../../src/people/in
  *  readonly sight_json: string, readonly by_actor: string | null, readonly replaced_by: string | null }} LinkHistoryRow */
 /** What an answer refuses with: its reason, or undefined when it refuses nothing. @param {object} r @returns {unknown} */
 const reasonOf = (r) => ("reason" in r ? r.reason : undefined);
-/** An op arm's answer as an object, its members read by name: what the arm answers is an object (R27).
- *  @param {unknown} v @returns {object} */
-const answered = (v) => { assert.ok(typeof v === "object" && v !== null); return v; };
-/** The arm of an ops map, present (R27). @param {(() => unknown) | undefined} arm @returns {() => unknown} */
-const armOf = (arm) => { assert.ok(arm); return arm; };
 
 test("R20 a member declares only their own tie (MTI-), to a registered entity, of kind employer, relative, business or other, with a note and the attribution level they choose; by is the stamp and no field names another member; a machine is refused; seen only by its member and administrators, any other viewer answered exactly as for no tie; tiesConcerning answers the member's ties to given entities with their levels", () => {
   const w = world();
@@ -97,8 +92,9 @@ test("R21 a source is linked to a registered person with evidence and a non-empt
     w.p.peopleDirectory({ viewer: ANN })]);
   assert.ok(!reads.includes("SRC-2026-1234abcd") && !/\bsource_link|is a source|as a source\b/i.test(reads), "no person read states it, even to a listed member");
   /* corrected forward: the later link governs; the one it replaced is kept with who replaced it and when */
-  /** @type {LinkRow} */
+  /** @type {LinkRow | null} */
   const first = w.one(`SELECT * FROM source_person_links WHERE person=?`, p);
+  assert.ok(first);
   const again = w.p.linkSourceToPerson({ ...base, sight: ["member:out"], evidence: "a second letter", by: OUT });
   assert.ok("replaced" in again);
   assert.equal(again.ok, true);
@@ -188,22 +184,20 @@ test("R21 (K5148) the read by source takes source_id (source is a door stamp the
   const p = w.person("Quinn Roe");
   w.S.add("SRC-2026-1234abcd");
   assert.equal(w.p.linkSourceToPerson({ source: "SRC-2026-1234abcd", person: p, evidence: "the same handwriting", sight: ["member:ann"], by: ANN }).ok, true);
-  const read = (/** @type {string} */ query) => answered(armOf(peopleOps(w.p, new URL(`https://plane.example/?${query}`), null).sourcepersonlinks)());
+  const read = (/** @type {string} */ query) => peopleOps(w.p, new URL(`https://plane.example/?${query}`), null).sourcepersonlinks();
   /** The count a read answers. @param {object} r @returns {unknown} */
   const countOf = (r) => ("count" in r ? r.count : undefined);
   const listed = read(`source_id=SRC-2026-1234abcd&viewer=${encodeURIComponent(ANN)}`);
   assert.ok("links" in listed);
   assert.equal(countOf(listed), 1);
-  const links = answered(listed.links);
-  assert.ok("0" in links);
-  const link = answered(links[0]);
-  assert.ok("person" in link);
+  const link = listed.links[0];
+  assert.ok(link);
   assert.equal(link.person, p);
   assert.equal(countOf(read(`source_id=SRC-2026-1234abcd&viewer=${encodeURIComponent(OUT)}`)), 0, "control: a member the sight list does not name reads none");
   assert.equal(countOf(read(`person=${p}&viewer=${encodeURIComponent(ANN)}`)), 1, "the read by person is unchanged");
   for (const q of [`viewer=${encodeURIComponent(ANN)}`, `source=SRC-2026-1234abcd&viewer=${encodeURIComponent(ANN)}`]) {
     const r = read(q);
-    assert.ok("ok" in r && "reason" in r && "detail" in r);
+    assert.ok("reason" in r);
     assert.equal(r.ok, false, q);
     assert.equal(r.reason, "NO_LINK_SUBJECT", q);
     assert.ok(typeof r.detail === "string" && r.detail.length > 0);

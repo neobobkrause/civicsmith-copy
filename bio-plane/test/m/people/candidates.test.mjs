@@ -33,10 +33,12 @@ test("R7 candidates share a name's fold or a scheme identifier, are explained fi
   for (const [who, day] of births)
     w.p.recordPersonFact({ person: who, kind: "birth", value: day, valid: { from: day, to: null }, citation: doc(c), by: ANN });
   /** @type {string[]} */
-  const tables = w.rows(`SELECT name FROM sqlite_master WHERE type='table'`).map(/** @param {{ readonly name: string }} t */ (t) => t.name);
+  /** @type {Array<{ readonly name: string }>} */
+  const named = w.rows(`SELECT name FROM sqlite_master WHERE type='table'`);
+  const tables = named.map((t) => t.name);
   /** @type {Array<[string, unknown]>} */
   const before = tables
-    .map(/** @param {string} t @returns {[string, unknown]} */ (t) => [t, w.one(`SELECT COUNT(*) AS n FROM ${t}`).n]);
+    .map(/** @param {string} t @returns {[string, unknown]} */ (t) => [t, w.one(`SELECT COUNT(*) AS n FROM ${t}`)?.n]);
   const r = w.p.samePersonCandidates({ entityId: p, viewer: ANN });
   assert.equal(r.ok, true);
   assert.ok("candidates" in r);
@@ -66,7 +68,7 @@ test("R7 candidates share a name's fold or a scheme identifier, are explained fi
   const none = w.p.samePersonCandidates({ entityId: p, limit: 0, viewer: ANN });
   assert.ok("limit" in none);
   assert.equal(none.limit, 50);
-  const after = before.map(/** @param {[string, unknown]} row @returns {[string, unknown]} */ ([t]) => [t, w.one(`SELECT COUNT(*) AS n FROM ${t}`).n]);
+  const after = before.map(/** @param {[string, unknown]} row @returns {[string, unknown]} */ ([t]) => [t, w.one(`SELECT COUNT(*) AS n FROM ${t}`)?.n]);
   assert.deepEqual(after, before, "it writes nothing");
   /* a fact the viewer may not see is not compared (R31) */
   const hidden = world();

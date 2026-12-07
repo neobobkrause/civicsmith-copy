@@ -49,7 +49,7 @@ export { SHIPPED_CHECKS, HOP_KINDS, HOPS_MAX, conditionError, evaluatePerson } f
 /** @import { Content } from "../content/index.mjs" */
 /** @import { DateTime, Undetermined, Refusal as CivilRefusal } from "../civil-time/kinds.mjs" */
 /** @import { LawfulDemand, IdentifierScheme } from "../../../jurisdictions/types.mjs" */
-/** @import { Readers, Condition, Match } from "./checks.mjs" */
+/** @import { Readers, Condition, Match, Derivation, RowRef } from "./checks.mjs" */
 
 /** A value in one of this module's own SQL rows, as the store hands it over. @typedef {string | number | bigint | null} SqlValue */
 /** One row the store's SQL reads, column name to value. @typedef {{ readonly [column: string]: SqlValue }} SqlRow */
@@ -63,11 +63,13 @@ export { SHIPPED_CHECKS, HOP_KINDS, HOPS_MAX, conditionError, evaluatePerson } f
 /** A provider's instance held directly, or made on first use by calling it. @template T @typedef {T | (() => T)} Lazy */
 /**
  * The services `peopleOf` and the constructor read on the first call (K61, K1563 (1)): each used module's instance, or
- * a function answering it on first use; `registry` (connection-grammar's; the default one when absent) and `now`.
- * @typedef {{ record?: RecordCore, membership?: Membership, entities?: Lazy<Entities> | null,
- *   provenance?: Lazy<ProvenanceService> | null, content?: Lazy<Content> | null, sources?: Lazy<Sources> | null,
- *   events?: Lazy<Events> | null, lines?: Lazy<Lines> | null, money?: Lazy<Money> | null, duties?: Lazy<Duties> | null,
- *   registry?: Registry | null, now?: (() => string) | null }} PeopleDeps
+ * a function answering it on first use; `registry` (connection-grammar's; the default one when absent) and `now`. Only
+ * read.
+ * @typedef {{ readonly record?: RecordCore, readonly membership?: Membership, readonly entities?: Lazy<Entities> | null,
+ *   readonly provenance?: Lazy<ProvenanceService> | null, readonly content?: Lazy<Content> | null,
+ *   readonly sources?: Lazy<Sources> | null, readonly events?: Lazy<Events> | null, readonly lines?: Lazy<Lines> | null,
+ *   readonly money?: Lazy<Money> | null, readonly duties?: Lazy<Duties> | null, readonly registry?: Registry | null,
+ *   readonly now?: (() => string) | null }} PeopleDeps
  */
 /** An object read member by member. @typedef {{ readonly [member: string]: unknown }} Members */
 
@@ -136,6 +138,9 @@ export { SHIPPED_CHECKS, HOP_KINDS, HOPS_MAX, conditionError, evaluatePerson } f
  *  null with why (R15); it carries nothing of the line it is set beside (no `current_through`).
  *  @typedef {{ issuer_identifier: null, issuer_identifier_why: string, current_through?: never }
  *  | { issuer_identifier: IssuerId, issuer_identifiers?: IssuerId[], current_through?: never }} IssuerFields */
+/** An item of `credentialsOf` (R15): a line, and a `credentialed_by` line with its issuer's identifier beside it.
+ *  @typedef {LineItem | (LineItem & { issuer_identifier: null, issuer_identifier_why: string })
+ *    | (LineItem & { issuer_identifier: IssuerId, issuer_identifiers?: IssuerId[] })} CredentialItem */
 /** A statement or act of the cluster's (R16), each member as events answered it.
  *  @typedef {{ event_id: string, kind: unknown, when: unknown, members: string[], as: string[] }} StatementItem */
 /** A money fact of an interest (R15), each member as money answered it. @typedef {{ member: string, side: "payee" | "payer",
@@ -156,7 +161,7 @@ export { SHIPPED_CHECKS, HOP_KINDS, HOPS_MAX, conditionError, evaluatePerson } f
 /** A post a staffing read answers (R18), each member as lines answered it. @typedef {{ unit: string, person: unknown,
  *  line_id: unknown, capacity: unknown, valid: unknown, grade: { assertion: unknown, ends: unknown }, citation: unknown }} StaffItem */
 /** A check's result as `op=interestchecks` answers it and R25's listeners are told it (R24): the machine's, "Noticed".
- *  @typedef {{ result_id: string, check: string, version: number, name: string, project: string | null, derivation: unknown,
+ *  @typedef {{ result_id: string, check: string, version: number, name: string, project: string | null, derivation: StoredDerivation,
  *    denominator: { label: string, counted: number | null }, at: string, by: string, layer: string, label: string,
  *    mark: string, detail: string }} ResultView */
 /** What a `neighbours` read is handed (connection-grammar R6–R8), each member as the walk hands it; `host` the state
@@ -169,8 +174,14 @@ export { SHIPPED_CHECKS, HOP_KINDS, HOPS_MAX, conditionError, evaluatePerson } f
 /** Who withdrew an act, when and why (R4, R11, R20). @typedef {{ by: string | null, at: string, reason: string | null }} Withdrawn */
 /** events R49's two own refusals (K2116): their code, and no catalogue row.
  *  @typedef {{ ok: false, refused: string, code: string, reason: string, why: string }} ShapeRefusal */
+/** A result's derivation as `#recordResult` writes it to `derivation_json` and the read decodes it back (R23): the check,
+ *  its version, the match's derivation and the rows it rests on. @typedef {Derivation & { check: string, version: number,
+ *  rows: RowRef[] }} StoredDerivation */
 /** An item `recordedBy` answers (R36; events R49's shape). @typedef {{ module: string, record: string, kind: string, field: string,
- *  extent: unknown, relation: unknown, by: string | null, at: string, withdrawn: boolean }} RecordedByItem */
+ *  extent: unknown, relation: string | null, by: string | null, at: string, withdrawn: boolean }} RecordedByItem */
+/** What `peopleDirectory` takes (R37, R41), each member as the caller hands it; the read only reads them.
+ *  @typedef {{ readonly q?: unknown, readonly show?: unknown, readonly office?: unknown, readonly namedIn?: unknown,
+ *    readonly since?: unknown, readonly cursor?: unknown, readonly limit?: unknown, readonly viewer?: unknown }} DirectoryArgs */
 /** A row of the directory's page (R37, R41). @typedef {{ entity: string, kind: SqlValue | undefined, name: unknown,
  *  today: DirectoryToday, documents: number, questions: number, projects: number, newest_added: string | null,
  *  mine: boolean, holders?: Holder[] | undefined }} DirectoryEntry */
@@ -179,6 +190,9 @@ export { SHIPPED_CHECKS, HOP_KINDS, HOPS_MAX, conditionError, evaluatePerson } f
 /** A check as `checkResults` answers it (R24): gated with why, or its open results.
  *  @typedef {{ check: string, version: number, name: string, machine: boolean, denominator: string }
  *    & ({ gated: true, reason: string } | { gated: false, results: ResultView[], count: number, truncated: boolean })} CheckResults */
+/** What `defineCheck` takes (R22), each member as the caller hands it; the act only reads them.
+ *  @typedef {{ readonly name?: unknown, readonly condition?: unknown, readonly denominator?: unknown, readonly project?: unknown,
+ *    readonly check?: unknown, readonly by?: unknown }} CheckArgs */
 /** A check as `listChecks` answers it (R22). @typedef {{ check: string, version: number, name: string, condition: unknown,
  *  denominator: string, project: string | null, machine: boolean, by: string | null, at: string, open: boolean }} CheckView */
 /* The rows of this module's own tables (schema.mjs), as its statements read them back. */
@@ -421,8 +435,8 @@ export function peopleOf(ctx, deps = {}) {
 
 /** The options the constructor reads (`peopleOf` makes each when absent): `record`, `membership`, and the `entities`,
  *  `events` and `lines` services this module always reads through, always given.
- *  @typedef {PeopleDeps & { record: RecordCore, membership: Membership, entities: Lazy<Entities>, events: Lazy<Events>,
- *    lines: Lazy<Lines>, money: Lazy<Money> }} PeopleOpts */
+ *  @typedef {PeopleDeps & { readonly record: RecordCore, readonly membership: Membership, readonly entities: Lazy<Entities>,
+ *    readonly events: Lazy<Events>, readonly lines: Lazy<Lines>, readonly money: Lazy<Money> }} PeopleOpts */
 /** A registration of R19's, R25's or R35's: the module, its function and the order it came in. @template F
  *  @typedef {{ module: string, fn: F, seq: number }} Listening */
 /** A roster source (R19): asked with the organisation, date and viewer of a staffing read.
@@ -829,11 +843,13 @@ export class People {
     const out = this.#record.transact(() => {
       const r = this.#record.allocId("IDC", at.slice(0, 4));
       if (!r || ("ok" in r && r.ok === false)) return r;
+      /* allocId's id, text whenever it is not a refusal (record-core R62) */
+      const id = String(r.id);
       this.#sql.exec(`INSERT INTO identity_claims (claim_id,a,b,kind,basis,grade,why,evidence_json,note,project,valid_from,valid_to,by_actor,at)
-                      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, r.id, a, b, kind, basis, grade, sentence,
+                      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, id, a, b, kind, basis, grade, sentence,
                      hasEvidence ? JSON.stringify(evidence) : null, why, filled(project) ? project : null, vf, vt, stamp, at);
       this.#rebuildCluster();
-      return { ok: true, claim_id: r.id, kind, grade, why: sentence, at };
+      return { ok: true, claim_id: id, kind, grade, why: sentence, at };
     });
     return out;
   }
@@ -904,7 +920,7 @@ export class People {
 
   /** R4: a claim withdrawn, never edited or deleted; it links nothing after. No entities row moves (R28).
    *  @param {WithdrawArgs & { claimId?: unknown }} [args]
-   *  @returns {Refusal | { ok: true, already: true, claim_id: unknown, withdrawn: Withdrawn } | { ok: true, claim_id: unknown, withdrawn: Withdrawn }} */
+   *  @returns {Refusal | { ok: true, already: true, claim_id: string, withdrawn: Withdrawn } | { ok: true, claim_id: string, withdrawn: Withdrawn }} */
   withdrawIdentityClaim({ claimId, reason, by = null } = {}) {
     const why = clean(reason);
     if (!why) return refuse("NO_REASON", "a withdrawal says why the claim was wrong; it is kept beside the claim");
@@ -912,13 +928,13 @@ export class People {
     const c = filled(claimId) ? this.#one(`SELECT claim_id, withdrawn_by, withdrawn_at, withdrawn_reason FROM identity_claims WHERE claim_id=?`, claimId) : null;
     if (!c) return refuse("NO_SUCH_CLAIM", "no identity claim with that id is held", { claim_id: claimId ?? null });
     if (c.withdrawn_at)
-      return { ok: true, already: true, claim_id: claimId, withdrawn: { by: c.withdrawn_by, at: c.withdrawn_at, reason: c.withdrawn_reason } };
+      return { ok: true, already: true, claim_id: c.claim_id, withdrawn: { by: c.withdrawn_by, at: c.withdrawn_at, reason: c.withdrawn_reason } };
     if (!filled(by)) return noBy("a withdrawal");
     const at = this.#now(), stamp = String(by);
     return this.#record.transact(() => {
       this.#sql.exec(`UPDATE identity_claims SET withdrawn_by=?, withdrawn_at=?, withdrawn_reason=? WHERE claim_id=?`, stamp, at, why, claimId);
       this.#rebuildCluster();
-      return { ok: true, claim_id: claimId, withdrawn: { by: stamp, at, reason: why } };
+      return { ok: true, claim_id: c.claim_id, withdrawn: { by: stamp, at, reason: why } };
     });
   }
 
@@ -1161,7 +1177,8 @@ export class People {
     if (!filled(person)) return noSuchEntity(person ?? null);
     /* R9: a person or an organisation; an organisation takes only ORGANISATION_FACT_KINDS (C7, K4303) */
     const bad = this.#claimableRefusal(person);
-    if (bad) return bad.reason === "NOT_A_PERSON" ? this.#personRefusal(person) : bad;
+    /* a claimable refusal of NOT_A_PERSON is of an entity no claim joins, which `#personRefusal` refuses too */
+    if (bad) return bad.reason === "NOT_A_PERSON" ? this.#personRefusal(person) ?? bad : bad;
     if (!oneOf(FACT_KINDS, kind)) return refuse("UNKNOWN_FACT_KIND", `a person fact is one of ${FACT_KINDS.join(", ")}`, { kinds: [...FACT_KINDS] });
     if (this.#entity(person)?.kind !== "person" && !oneOf(ORGANISATION_FACT_KINDS, kind))
       return refuse("NOT_A_PERSON", localize("people.index.org_fact_kinds", "{id} is an organisation, which takes a name, address or contact fact; a {kind} fact is a person's", { id: String(person), kind: String(kind) }), { entity_id: person });
@@ -1188,21 +1205,24 @@ export class People {
     return this.#record.transact(() => {
       const r = this.#record.allocId("PFA", at.slice(0, 4));
       if (!r || ("ok" in r && r.ok === false)) return r;
+      /* allocId's id, text whenever it is not a refusal (record-core R62) */
+      const id = String(r.id);
       this.#sql.exec(`INSERT INTO ${table} (fact_id,person,kind,value,valid_json,capture_sha,extent_json,by_actor,at,question)
-                      VALUES (?,?,?,?,?,?,?,?,?,?)`, r.id, person, kind, v, JSON.stringify(vv.valid), cited.captureSha,
+                      VALUES (?,?,?,?,?,?,?,?,?,?)`, id, person, kind, v, JSON.stringify(vv.valid), cited.captureSha,
                      JSON.stringify(cited.extent), stamp, at, asked);
-      return { ok: true, fact_id: r.id, person, kind, value: v, valid: vv.valid, question: asked, at, ...(contact ? { publishable: false } : undefined) };
+      return { ok: true, fact_id: id, person, kind, value: v, valid: vv.valid, question: asked, at, ...(contact ? { publishable: false } : undefined) };
     });
   }
 
   /** R11 (DEC-19): a wrong fact corrected forward: kept, marked withdrawn with who, when and why.
    *  @param {WithdrawArgs & { factId?: unknown }} [args]
-   *  @returns {Refusal | { ok: true, already: true, fact_id: unknown, withdrawn: Withdrawn } | { ok: true, fact_id: unknown, withdrawn: Withdrawn }} */
+   *  @returns {Refusal | { ok: true, already: true, fact_id: string, withdrawn: Withdrawn } | { ok: true, fact_id: string, withdrawn: Withdrawn }} */
   withdrawPersonFact({ factId, reason, by = null } = {}) {
     const why = clean(reason);
     if (!why) return refuse("NO_REASON", "a withdrawal says why the fact was wrong; it is kept beside the fact");
     const table = this.#factTable(factId);
-    if (!table) return refuse("NO_SUCH_FACT", "no person fact with that id is held", { fact_id: factId ?? null });
+    /* `#factTable` answers a table only for a filled id */
+    if (!table || !filled(factId)) return refuse("NO_SUCH_FACT", "no person fact with that id is held", { fact_id: factId ?? null });
     /** @type {FactRow | null} */
     const f = this.#one(`SELECT * FROM ${table} WHERE fact_id=?`, factId);
     if (f?.withdrawn_at)
@@ -1389,11 +1409,12 @@ export class People {
        *  @param {string} at @param {unknown} withdrawn */
       const put = (record, kind, field, given, by, at, withdrawn) => {
         const cited = isObj(given) ? given : { kind: "document" };   /* a citation naming no part is the document (content R5) */
-        /** @type {unknown} */
+        /** @type {string | null} */
         let relation = null;
         if (want !== null) {
-          relation = extentRelation(want, cited);
-          if (!oneOf(RELATIONS, relation)) return;
+          const related = extentRelation(want, cited);
+          if (!oneOf(RELATIONS, related)) return;
+          relation = related;
         }
         const canonical = canonicalExtent(cited);
         items.push({ module: MODULE, record, kind, field, extent: json(canonical), relation, by: by ?? null, at,
@@ -1442,7 +1463,9 @@ export class People {
   #readOpen(entityId, viewer, what) {
     if (!filled(entityId)) return { refusal: noEntity(`${what} is read for one person, by its entity id`) };
     if (this.#denied(viewer)) return { refusal: People.#noViewer() };
-    if (!this.#entities.has(entityId)) return { refusal: { ok: true, found: false, entity_id: entityId } };
+    /** @type {{ ok: true, found: false, entity_id: string }} the person not registered */
+    const absent = { ok: true, found: false, entity_id: entityId };
+    if (!this.#entities.has(entityId)) return { refusal: absent };
     return { refusal: null, entityId };
   }
   /* A line as a read answers it, naming the cluster member it is held on (R13). */
@@ -1552,7 +1575,7 @@ export class People {
     const gone = this.#removedOn(members);
     /* R44 (K5186): the withdrawn facts the viewer may see, kept apart from the standing ones, each marked `withdrawn` (R11) */
     const w = bounded(members.flatMap((m) => this.#factsOf(m, viewer, true)));
-    return { ok: true, found: true, entity_id: entityId, at, cluster, claims: claims.items, claims_truncated: claims.truncated,
+    return { ok: true, found: true, entity_id: o.entityId, at, cluster, claims: claims.items, claims_truncated: claims.truncated,
              names: n.items, facts: f.items, withdrawn_facts: w.items, posts: p.items, duties: d.items, undetermined: u.items, removed: gone.items,
              truncated: { names: n.truncated, facts: f.truncated, posts: p.truncated, duties: d.truncated, undetermined: u.truncated, removed: gone.truncated, withdrawn_facts: w.truncated },
              limit: READ_LIST_MAX,
@@ -1591,7 +1614,7 @@ export class People {
     const { cluster, members } = this.#over(o.entityId, viewer);
     const r = this.#linesOver(members, ["holds"], viewer);
     const c = bounded(People.#byValidity(r.items), READ_LIST_MAX, r.truncated);
-    return { ok: true, found: true, entity_id: entityId, cluster, career: c.items, truncated: c.truncated, limit: READ_LIST_MAX };
+    return { ok: true, found: true, entity_id: o.entityId, cluster, career: c.items, truncated: c.truncated, limit: READ_LIST_MAX };
   }
 
   /** R13, R15: education and credentials, each credential with its issuer's scheme identifier.
@@ -1602,11 +1625,12 @@ export class People {
     const { cluster, members } = this.#over(o.entityId, viewer);
     const r = this.#linesOver(members, ["educated_at", "credentialed_by"], viewer);
     const schemes = this.#view().identifier_schemes;
+    /** @type {CredentialItem[]} */
     const all = r.items.map((l) => (l.kind === "credentialed_by" ? { ...l, ...this.#issuerIdentifier(l.to, schemes) } : l));
     const s = at !== null && at !== undefined && at !== "" ? People.#atDate(all, at) : null;
     const items = s ? s.held : all, undetermined = s ? s.undetermined : [];
     const c = bounded(People.#byValidity(items), READ_LIST_MAX, r.truncated), u = bounded(undetermined);
-    return { ok: true, found: true, entity_id: entityId, cluster, credentials: c.items, undetermined: u.items,
+    return { ok: true, found: true, entity_id: o.entityId, cluster, credentials: c.items, undetermined: u.items,
              truncated: { credentials: c.truncated, undetermined: u.truncated }, limit: READ_LIST_MAX };
   }
 
@@ -1663,7 +1687,7 @@ export class People {
     }
     const l = bounded(People.#byValidity(lines), READ_LIST_MAX, r.truncated), mm = bounded(money, READ_LIST_MAX, moneyTruncated);
     const u = bounded(undetermined);
-    return { ok: true, found: true, entity_id: entityId, cluster, interests: l.items, money: mm.items, undetermined: u.items,
+    return { ok: true, found: true, entity_id: o.entityId, cluster, interests: l.items, money: mm.items, undetermined: u.items,
              truncated: { interests: l.truncated, money: mm.truncated, undetermined: u.truncated }, limit: READ_LIST_MAX,
              detail: "facts as held, each cited; no total is computed" };
   }
@@ -1730,7 +1754,7 @@ export class People {
         unsettled.push({ a: before.event_id, b: after.event_id, why: isObj(s) && answered(s.why) ? s.why : why("people.why.record_settle_order") });
     }
     const b = bounded(items, READ_LIST_MAX, truncated);
-    return { ok: true, found: true, entity_id: entityId, cluster, items: b.items, order_undetermined: unsettled.filter((u) =>
+    return { ok: true, found: true, entity_id: o.entityId, cluster, items: b.items, order_undetermined: unsettled.filter((u) =>
                b.items.some((x) => x.event_id === u.b)), truncated: b.truncated, limit: READ_LIST_MAX,
              detail: "listed in events' order where the record settles it; each pair in order_undetermined is not placed against the other" };
   }
@@ -1743,8 +1767,7 @@ export class People {
 
   /** R37: the directory a member scans before knowing a name. Writes nothing; a malformed argument is refused naming
    *  it; a project the viewer may not see counts as nothing and is never named. */
-  /** @param {{ q?: unknown, show?: unknown, office?: unknown, namedIn?: unknown, since?: unknown, cursor?: unknown,
-   *    limit?: unknown, viewer?: unknown }} [args]
+  /** @param {DirectoryArgs} [args]
    *  @returns {Refusal | { ok: true, following: number, in_your_projects: number, rows: DirectoryEntry[], limit: number,
    *    truncated: boolean, cursor: string | null, detail: string }} */
   peopleDirectory({ q = null, show = null, office = null, namedIn = null, since = null, cursor = null, limit = null, viewer = null } = {}) {
@@ -2011,14 +2034,17 @@ export class People {
     return this.#record.transact(() => {
       const r = this.#record.allocId("MTI", at.slice(0, 4));
       if (!r || ("ok" in r && r.ok === false)) return r;
+      /* allocId's id, text whenever it is not a refusal (record-core R62) */
+      const id = String(r.id);
       this.#sql.exec(`INSERT INTO member_ties (tie_id,member,entity,kind,note,attribution,at) VALUES (?,?,?,?,?,?,?)`,
-                     r.id, member, entity, kind, n, attribution, at);
-      return { ok: true, tie_id: r.id, member, entity, kind, attribution, at };
+                     id, member, entity, kind, n, attribution, at);
+      return { ok: true, tie_id: id, member, entity, kind, attribution, at };
     });
   }
 
   /** R20: a tie withdrawn by its member (or an administrator); kept, marked withdrawn. Another's tie answers as absent.
-   *  @param {WithdrawArgs & { tieId?: unknown }} [args] */
+   *  @param {WithdrawArgs & { tieId?: unknown }} [args]
+   *  @returns {Refusal | { ok: true, already: true, tie_id: string, withdrawn: Withdrawn } | { ok: true, tie_id: string, withdrawn: Withdrawn }} */
   withdrawTie({ tieId, reason, by = null } = {}) {
     const why = clean(reason);
     if (!why) return refuse("NO_REASON", "a withdrawal says why; it is kept beside the tie");
@@ -2026,10 +2052,10 @@ export class People {
     const t = filled(tieId) ? this.#one(`SELECT * FROM member_ties WHERE tie_id=?`, tieId) : null;
     const who = memberOf(by);
     if (!t || !who || (t.member !== who && !this.#isAdmin(who))) return refuse("NO_SUCH_TIE", "no tie of yours answers to that id", { tie_id: tieId ?? null });
-    if (t.withdrawn_at) return { ok: true, already: true, tie_id: tieId, withdrawn: { by: t.withdrawn_by, at: t.withdrawn_at, reason: t.withdrawn_reason } };
+    if (t.withdrawn_at) return { ok: true, already: true, tie_id: t.tie_id, withdrawn: { by: t.withdrawn_by, at: t.withdrawn_at, reason: t.withdrawn_reason } };
     const at = this.#now();
     this.#sql.exec(`UPDATE member_ties SET withdrawn_by=?, withdrawn_at=?, withdrawn_reason=? WHERE tie_id=?`, String(by), at, why, tieId);
-    return { ok: true, tie_id: tieId, withdrawn: { by: String(by), at, reason: why } };
+    return { ok: true, tie_id: t.tie_id, withdrawn: { by: String(by), at, reason: why } };
   }
 
   /* R20: may this viewer read `member`'s ties: that member, or an administrator. */
@@ -2078,6 +2104,7 @@ export class People {
   linkSourceToPerson({ source, person, evidence, sight, by = null } = {}) {
     if (!memberOf(by)) return refuse("MEMBER_ACT_ONLY", "a source is linked to a person only by a member's own act");
     if (!filled(source) || !this.#sourceHeld(source, by)) return refuse("NO_SUCH_SOURCE", "no source with that id is held", { source: source ?? null });
+    if (!filled(person)) return noSuchEntity(person ?? null);
     const bad = this.#personRefusal(person);
     if (bad) return bad;
     const ev = clean(evidence);
@@ -2152,7 +2179,7 @@ export class People {
    * ===================================================================== */
 
   /** R22: a member's own check, a new check or a new version of one.
-   *  @param {{ name?: unknown, condition?: unknown, denominator?: unknown, project?: unknown, check?: unknown, by?: unknown }} [args] */
+   *  @param {CheckArgs} [args] */
   defineCheck({ name, condition, denominator, project = null, check = null, by = null } = {}) {
     const n = clean(name, 200);
     if (!n) return refuse("NO_NAME", "a check carries a name");
@@ -2181,9 +2208,11 @@ export class People {
     const out = this.#record.transact(() => {
       const r = this.#record.allocId("CHK", at.slice(0, 4));
       if (!r || ("ok" in r && r.ok === false)) return r;
+      /* allocId's id, text whenever it is not a refusal (record-core R62) */
+      const id = String(r.id);
       this.#sql.exec(`INSERT INTO interest_checks (check_id,version,name,condition_json,denominator,project,machine,by_actor,at)
-                      VALUES (?,1,?,?,?,?,?,?,?)`, r.id, n, JSON.stringify(condition), den, proj, machine, stamp, at);
-      return { ok: true, check: r.id, version: 1, at };
+                      VALUES (?,1,?,?,?,?,?,?,?)`, id, n, JSON.stringify(condition), den, proj, machine, stamp, at);
+      return { ok: true, check: id, version: 1, at };
     });
     if (out && out.ok) this.#changed(String(out.check), proj);
     return out;
@@ -2335,7 +2364,8 @@ export class People {
   /** @param {ResultRow} r @param {CheckRow} c @returns {ResultView} */
   #resultView(r, c) {
     return { result_id: r.result_id, check: r.check_id, version: Number(r.version), name: c.name, project: r.project ?? null,
-             derivation: json(r.derivation_json), denominator: this.#denominator(r), at: r.at,
+             derivation: /** @type {StoredDerivation} its own column, written by `#recordResult` */ (json(r.derivation_json)),
+             denominator: this.#denominator(r), at: r.at,
              by: "the machine's", layer: "hypothesis", label: "Noticed", mark: HINT_MARK, detail: HINT_DETAIL };
   }
 
@@ -2372,7 +2402,7 @@ export class People {
       const untold = this.#rows(`SELECT result_id FROM interest_check_results WHERE check_id=? AND version=? AND told=0`, check, Number(version));
       for (const r of untold) this.#tell(c, r.result_id);
     }
-    return { ok: true, check, version: Number(version), false_alarm_rate: rate, open, at };
+    return { ok: true, check: c.check_id, version: Number(version), false_alarm_rate: rate, open, at };
   }
 
   /** R24, R25: a check version's results once open, each the machine's, "Noticed", in the hypothesis layer. A result
@@ -2495,11 +2525,38 @@ defaultRegistry.registerOwner({ owner: MODULE, kinds: IDENTITY_KIND_WORDS.map((k
   return p.neighbours(args);
 } });
 
+/** The route arms `peopleOps` answers (R27), by op name: each is stated as the method it calls, whose answer it answers
+ *  exactly; the route calls it with no argument.
+ *  @typedef {{
+ *   readonly identityclaim: typeof People.prototype.claimIdentity,
+ *   readonly identitywithdraw: typeof People.prototype.withdrawIdentityClaim,
+ *   readonly identity: typeof People.prototype.identityOf,
+ *   readonly samepersoncandidates: typeof People.prototype.samePersonCandidates,
+ *   readonly personfact: typeof People.prototype.recordPersonFact,
+ *   readonly personfactwithdraw: typeof People.prototype.withdrawPersonFact,
+ *   readonly personexpunge: typeof People.prototype.expunge,
+ *   readonly person: typeof People.prototype.personAt,
+ *   readonly career: typeof People.prototype.careerOf,
+ *   readonly personcredentials: typeof People.prototype.credentialsOf,
+ *   readonly personinterests: typeof People.prototype.interestsOf,
+ *   readonly personstatements: typeof People.prototype.statementsOf,
+ *   readonly peopledirectory: typeof People.prototype.peopleDirectory,
+ *   readonly staffing: typeof People.prototype.staffingAt,
+ *   readonly membertie: typeof People.prototype.declareTie,
+ *   readonly membertiewithdraw: typeof People.prototype.withdrawTie,
+ *   readonly memberties: typeof People.prototype.tiesOf,
+ *   readonly sourcepersonlink: typeof People.prototype.linkSourceToPerson,
+ *   readonly sourcepersonlinks: typeof People.prototype.sourceLinksOf,
+ *   readonly interestcheckdefine: typeof People.prototype.defineCheck,
+ *   readonly interestcheckswitch: typeof People.prototype.switchCheck,
+ *   readonly interestchecks: typeof People.prototype.checkResults,
+ *   readonly interestcheckgate: typeof People.prototype.recordCheckGate
+ * }} PeopleOpsArms */
 /** R27: the route arms, keyed by op name, each a function of no arguments answering what its service answers; the
  *  stamps (`viewer` in the query, `by` in the body) are the control plane's. Which credential reaches each op is
  *  `op-declarations`'.
  *  @param {People} p @param {URL} url the request's address, its query read by name @param {unknown} body the request's body
- *  @returns {{ readonly [op: string]: () => unknown }} */
+ *  @returns {PeopleOpsArms} each arm called with no argument, as the route calls it */
 export function peopleOps(p, url, body) {
   /** @param {string} k */
   const q = (k) => url.searchParams.get(k);

@@ -7,7 +7,7 @@ import { declaredOpHolds } from "../../declared-ops.mjs";
 import { DECLARED_OPS, peopleOps } from "../../../src/people/index.mjs";
 import { world, ANN, BOSS, doc } from "./fixture.mjs";
 /** @import { OpFields } from "../../declared-ops.mjs" */
-/** @import { People } from "../../../src/people/index.mjs" */
+/** @import { People, PeopleOpsArms } from "../../../src/people/index.mjs" */
 /** @import { Captured } from "./fixture.mjs" */
 /**
  * An op's answer as these helpers read it: an object whose `ok`, `code`, `reason`, `error`, `field`, `argument` and
@@ -63,7 +63,7 @@ const named = (codes, strict = false) =>
 };
 /* the call as the door runs it: the stamps and every field in the address, the fields as the body, the arm asked of a fresh owner */
 /**
- * @param {string} op
+ * @param {keyof PeopleOpsArms} op
  * @param {{ readonly [stamp: string]: string }} [stamps]
  * @param {(() => Promise<Env>) | null} [setup]
  * @param {((url: URL, fields: OpFields, env: Env, op: string) => unknown) | null} [invoke]
@@ -74,7 +74,9 @@ const mk = (op, stamps = {}, setup = null, invoke = null, adapt = null) =>
   async (given) => {
   const env = setup ? await setup() : await (mkWorld());
   const fields = adapt ? adapt(given, env) : given;
-  const q = new URLSearchParams({ op, ...stamps, ...Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, typeof v === "string" ? v : JSON.stringify(v)])) });
+  /** @type {string} the op's name, as the address carries it */
+  const name = op;
+  const q = new URLSearchParams({ op: name, ...stamps, ...Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, typeof v === "string" ? v : JSON.stringify(v)])) });
   const url = new URL("http://x/?" + q);
   if (invoke) return await invoke(url, fields, env, op);
   /* every op these tests ask is an arm people serves */

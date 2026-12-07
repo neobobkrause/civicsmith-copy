@@ -8,7 +8,7 @@
 import { world as dutiesWorld, E as DE } from "../duties/fixture.mjs";
 import { createRegistry } from "../../../src/connection-grammar/index.mjs";
 import { People } from "../../../src/people/index.mjs";
-/** @import { PeopleDeps } from '../../../src/people/index.mjs' */
+/** @import { PeopleDeps, SqlRow } from '../../../src/people/index.mjs' */
 /** @import { Entities } from '../../../src/entities/index.mjs' */
 
 /** A citation of a captured document's first page (content R2's extent).
@@ -70,8 +70,11 @@ export function world({ profiles = null, deps: over = {}, entitiesOver = null } 
   let docs = 0;
   const w = {
     st, host, record, membership, prov, content, entities, real: entities, ev, lines, money, duties, p, deps, registry, S, dw, clock,
-    rows: /** @param {string} q @param {...unknown} a */ (q, ...a) => st.rows(q, ...a),
-    one: /** @param {string} q @param {...unknown} a */ (q, ...a) => st.rows(q, ...a)[0] || null,
+    /** The rows a statement reads, as the row kind the caller reads them as (a test reads them column by column).
+     *  @template [T=SqlRow] @param {string} q @param {...unknown} a @returns {T[]} */
+    rows(q, ...a) { return st.rows(q, ...a); },
+    /** The first row a statement reads, or null. @template [T=SqlRow] @param {string} q @param {...unknown} a @returns {T | null} */
+    one(q, ...a) { return st.rows(q, ...a)[0] || null; },
     /** The fenced project (one per world), owned by ann: `out` sees none of it. @returns {string} */
     project() {
       if (!project) project = dw.project("ann");
@@ -97,21 +100,25 @@ export function world({ profiles = null, deps: over = {}, entitiesOver = null } 
       if (fenced) st.sql.exec(`UPDATE bundles SET project=? WHERE bundle_id=?`, w.project(), id);
       return id;
     },
-    /** A person registered through the real `entities`. Its id. @param {string} label @param {string[]} [aliases] */
+    /** A person registered through the real `entities`. Its id. @param {string} label @param {string[]} [aliases]
+     *  @returns {string} */
     person(label, aliases = []) {
       const r = entities.createEntity({ kind: "person", label, aliases, note: "a person the test registers", declaredBy: ANN });
-      if (!r.ok) fail("person", r);
+      /* entities' answer carries its id as text whenever it is ok (its R1) */
+      if (!r.ok || typeof r.entity_id !== "string") fail("person", r);
       return r.entity_id;
     },
     /** An entity of `kind` registered through the real `entities`, with the fields of `extra`. Its id.
-     *  @param {string} kind @param {string} label @param {{ readonly [field: string]: unknown }} [extra] */
+     *  @param {string} kind @param {string} label @param {{ readonly [field: string]: unknown }} [extra]
+     *  @returns {string} */
     entity(kind, label, extra = {}) {
       const r = entities.createEntity({ kind, label, note: "a subject the test registers", declaredBy: ANN, ...extra });
-      if (!r.ok) fail("entity", r);
+      if (!r.ok || typeof r.entity_id !== "string") fail("entity", r);
       return r.entity_id;
     },
-    /** A scheme identifier held on an entity (entities R43), on a cited register; `valid` its validity.
-     *  @param {string} e @param {string} scheme @param {string} v @param {unknown} [valid] */
+    /** A scheme identifier held on an entity (entities R43), on a cited register; `valid` its validity. Its answer is
+     *  entities' own, which states no kind yet.
+     *  @param {string} e @param {string} scheme @param {string} v @param {unknown} [valid] @returns {unknown} */
     identify(e, scheme, v, valid = null) {
       const r = entities.addIdentifier({ entityId: e, scheme, id: v, valid, basis: "the register the test cites", by: ANN });
       if (!r.ok) fail("identifier", r);
@@ -138,30 +145,33 @@ export function world({ profiles = null, deps: over = {}, entitiesOver = null } 
     /** An event (events R6) attested by ann's testimony, dated `when.start` (a day) or undated, with its participants
      *  `[{entity, role}]` stated by that attestation. Its id.
      *  @param {string} kind @param {{ readonly start?: string } | null | undefined} when
-     *  @param {ReadonlyArray<{ readonly entity: string, readonly role: string }>} [participants] */
+     *  @param {ReadonlyArray<{ readonly entity: string, readonly role: string }>} [participants]
+     *  @returns {string} */
     event(kind, when, participants = []) {
       const r = ev.createEvent({ kind, attestations: [{ testimony: `I saw the ${kind}.`, ...(when && when.start ? { value: when.start } : {}) }],
         participants: participants.map((x) => ({ entityId: x.entity, role: x.role, attestation: 0 })), by: ANN });
-      if (!r.ok) fail("event", r);
+      if (!r.ok || typeof r.event_id !== "string") fail("event", r);
       return r.event_id;
     },
     /** A money fact (money R1) read from a fresh passage: kind, the parties `{entity}`, amount. Its id.
-     *  @param {{ kind: string, from: { readonly entity: string }, to: { readonly entity: string }, amount?: string }} fact */
+     *  @param {{ kind: string, from: { readonly entity: string }, to: { readonly entity: string }, amount?: string }} fact
+     *  @returns {string} */
     fact({ kind, from, to, amount = "100.00" }) {
       const ps = dw.passage();
       const r = money.recordFact({ amount, as_read: `$${amount}`, currency: "USD", sign: "+", precision: "exact", kind, phase: "actual",
         stage: kind === "income" ? "collected" : "paid", basis: "cash",
         period: { from: "2026-01-01", to: "2026-12-31", precision: "day", zone: "UTC" }, from, to,
         source: { capture_sha: ps.capSha, extent: { kind: "pdf-page", page: 0 } }, by: "member:bob" });
-      if (!r.ok) fail("money fact", r);
+      if (!r.ok || typeof r.fact_id !== "string") fail("money fact", r);
       return r.fact_id;
     },
     /** A person's duty (duties R3), declared by bob under a held standard binding them. Its id.
-     *  @param {string} obligor @param {{ readonly [field: string]: unknown }} [over] fields laid over the declaration's */
+     *  @param {string} obligor @param {{ readonly [field: string]: unknown }} [over] fields laid over the declaration's
+     *  @returns {string} */
     duty(obligor, over = {}) {
       const r = dw.declare({ obligor, obligee: DE.group, performance: { act: "file a statement of interests" },
                              source: { ...dw.fields().source, binds: "every filer of a statement of interests" }, ...over });
-      if (!r.ok) fail("duty", r);
+      if (!r.ok || typeof r.duty_id !== "string") fail("duty", r);
       return r.duty_id;
     },
   };

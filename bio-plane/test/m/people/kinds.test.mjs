@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { world, ANN, OUT } from "./fixture.mjs";
 import { DIRECTORY_SHOW, DIRECTORY_MAX, DIRECTORY_HOLDERS_MAX } from "../../../src/people/index.mjs";
-/** @import { People, Refusal, DirectoryEntry } from "../../../src/people/index.mjs" */
+/** @import { People, Refusal, DirectoryEntry, DirectoryArgs } from "../../../src/people/index.mjs" */
 /** @import { Entities } from "../../../src/entities/index.mjs" */
 /** @import { Captured } from "./fixture.mjs" */
 
@@ -19,7 +19,7 @@ import { DIRECTORY_SHOW, DIRECTORY_MAX, DIRECTORY_HOLDERS_MAX } from "../../../s
 const span = (from, to) => ({ from, to });
 /** A directory read, answered. @param {Refusal | Directory} r @returns {Directory} */
 const answered = (r) => { assert.ok(r.ok); return r; };
-/** @param {{ readonly p: People }} w @param {{ readonly [arg: string]: unknown }} args */
+/** @param {{ readonly p: People }} w @param {DirectoryArgs} args */
 const all = (w, args) => answered(w.p.peopleDirectory({ limit: DIRECTORY_MAX, ...args }));
 /** The row of `id` on a page, which the test holds is there. @param {Directory} r @param {unknown} id */
 const rowOf = (r, id) => { const row = r.rows.find((x) => x.entity === id); assert.ok(row, String(id)); return row; };
@@ -76,7 +76,7 @@ function record() {
 
 test("R41 show lists the record's other kinds: a fund, an ordinance and an office each listed under everything with their counts, offices listing only the office with its holder; control: people lists none of them, the office filter lists none, a project hidden from the viewer counts for nothing", () => {
   const { w, chen, works, director, ordinance, fund, project } = record();
-  /** @param {{ readonly [arg: string]: unknown }} args */
+  /** @param {DirectoryArgs} args */
   const ids = (args) => all(w, { viewer: OUT, ...args }).rows.map((x) => x.entity).sort();
   const every = all(w, { show: "everything", viewer: OUT });
   for (const e of [fund, ordinance, director]) assert.ok(rowOf(every, e), `${e} listed under everything`);
@@ -105,13 +105,13 @@ test("R41 show lists the record's other kinds: a fund, an ordinance and an offic
 
 test("R41 each value lists exactly its kinds: ordinances, contracts, funds (fund and program), sources; everything lists every kind of entities R1 but proceeding; q matches a name or a name it is also known by", () => {
   const { w, chen, works, director, ordinance, contract, fund, program, source, parcel, proceeding } = record();
-  /** @param {{ readonly [arg: string]: unknown }} args */
+  /** @param {DirectoryArgs} args */
   const ids = (args) => all(w, { viewer: ANN, ...args }).rows.map((x) => x.entity).sort();
   /** @param {string} show */
   const kindsOf = (show) => [...new Set(all(w, { show, viewer: ANN }).rows.map((r) => r.kind))].sort();
   /* the duties world registers some subjects of its own: each value lists exactly its kinds, among them this record's */
   const mine = [chen, works, director, ordinance, contract, fund, program, source, parcel];
-  /** @param {{ readonly [arg: string]: unknown }} args */
+  /** @param {DirectoryArgs} args */
   const ownIds = (args) => ids(args).filter((e) => mine.includes(e));
   assert.deepEqual([ownIds({ show: "ordinances" }), kindsOf("ordinances")], [[ordinance], ["ordinance"]]);
   assert.deepEqual([ownIds({ show: "contracts" }), kindsOf("contracts")], [[contract], ["contract"]]);

@@ -10,11 +10,6 @@ const SRC = fileURLToPath(new URL("../../../src/people/", import.meta.url));
 
 /** A column as `PRAGMA table_info` reads it back from one of this module's own tables. @typedef {{ readonly name: string }} ColumnRow */
 /** A `SELECT COUNT(*) AS n` row of one of this module's own tables. @typedef {{ readonly n: number }} CountRow */
-/** An op arm's answer as an object, its members read by name: what the arm answers is an object (R27).
- *  @param {unknown} v @returns {object} */
-const answered = (v) => { assert.ok(typeof v === "object" && v !== null); return v; };
-/** The arm of an ops map, present (R27). @param {(() => unknown) | undefined} arm @returns {() => unknown} */
-const armOf = (arm) => { assert.ok(arm); return arm; };
 
 test("R27 peopleOps publishes one route arm per op above, each answering what its service answers, its viewer from the query and its acts' arguments from the body", () => {
   const w = world();
@@ -27,28 +22,19 @@ test("R27 peopleOps publishes one route arm per op above, each answering what it
   assert.deepEqual(Object.keys(ops).sort(), ["career", "identity", "identityclaim", "identitywithdraw", "interestcheckdefine", "interestcheckgate",
     "interestchecks", "interestcheckswitch", "membertie", "membertiewithdraw", "memberties", "person", "personcredentials", "personexpunge",
     "personfact", "personfactwithdraw", "peopledirectory", "personinterests", "personstatements", "samepersoncandidates", "sourcepersonlink", "sourcepersonlinks", "staffing"].sort());
-  const claim = answered(armOf(peopleOps(w.p, url(""), { a: p, b: q, kind: "same_as", basis: "testimony", note: "n", by: ANN }).identityclaim)());
-  assert.ok("ok" in claim && "claim_id" in claim);
+  const claim = peopleOps(w.p, url(""), { a: p, b: q, kind: "same_as", basis: "testimony", note: "n", by: ANN }).identityclaim();
+  assert.ok("claim_id" in claim);
   assert.equal(claim.ok, true);
-  const viaOp = armOf(peopleOps(w.p, url(`id=${p}&viewer=${encodeURIComponent(ANN)}`), null).identity)();
+  const viaOp = peopleOps(w.p, url(`id=${p}&viewer=${encodeURIComponent(ANN)}`), null).identity();
   assert.deepEqual(viaOp, w.p.identityOf({ entityId: p, viewer: ANN }));
-  assert.deepEqual(armOf(peopleOps(w.p, url(`id=${p}&at=2020-01-01&viewer=${encodeURIComponent(ANN)}`), null).person)(),
+  assert.deepEqual(peopleOps(w.p, url(`id=${p}&at=2020-01-01&viewer=${encodeURIComponent(ANN)}`), null).person(),
                    w.p.personAt({ entityId: p, at: "2020-01-01", viewer: ANN }));
-  const career = answered(armOf(peopleOps(w.p, url(`id=${p}`), null).career)());
-  assert.ok("ok" in career);
-  assert.equal(career.ok, false, "no stamped viewer: fails closed");
-  const t = answered(armOf(peopleOps(w.p, url(""), { entity: p, kind: "relative", note: "cousin", attribution: "name", by: ANN }).membertie)());
-  assert.ok("ok" in t);
+  assert.equal(peopleOps(w.p, url(`id=${p}`), null).career().ok, false, "no stamped viewer: fails closed");
+  const t = peopleOps(w.p, url(""), { entity: p, kind: "relative", note: "cousin", attribution: "name", by: ANN }).membertie();
   assert.equal(t.ok, true);
-  const ties = answered(armOf(peopleOps(w.p, url(`viewer=${encodeURIComponent(BOSS)}&member=ann`), null).memberties)());
-  assert.ok("count" in ties);
-  assert.equal(ties.count, 1);
-  const withdrawn = answered(armOf(peopleOps(w.p, url(""), { claimId: claim.claim_id, reason: "no", by: ANN }).identitywithdraw)());
-  assert.ok("ok" in withdrawn);
-  assert.equal(withdrawn.ok, true);
-  const checks = answered(armOf(peopleOps(w.p, url(`viewer=${encodeURIComponent(ANN)}`), null).interestchecks)());
-  assert.ok("ok" in checks);
-  assert.equal(checks.ok, true);
+  assert.equal(peopleOps(w.p, url(`viewer=${encodeURIComponent(BOSS)}&member=ann`), null).memberties().count, 1);
+  assert.equal(peopleOps(w.p, url(""), { claimId: claim.claim_id, reason: "no", by: ANN }).identitywithdraw().ok, true);
+  assert.equal(peopleOps(w.p, url(`viewer=${encodeURIComponent(ANN)}`), null).interestchecks().ok, true);
 });
 
 test("R29 no judgment on a person: no table holds a score, rank, suspicion or conflict field, and no outward text uses 'knows', 'conflict', 'suspicious' or 'most connected'", () => {
@@ -98,8 +84,9 @@ test("R30 one home per fact: this module holds no post, membership, credential, 
   w.fact({ kind: "income", from: { entity: payer }, to: { entity: p }, amount: "5.00" });
   /** @param {string} t @returns {number} */
   const count = (t) => {
-    /** @type {CountRow} */
+    /** @type {CountRow | null} */
     const row = w.one(`SELECT COUNT(*) AS n FROM ${t}`);
+    assert.ok(row);
     return row.n;
   };
   const before = tables.map((t) => count(t));

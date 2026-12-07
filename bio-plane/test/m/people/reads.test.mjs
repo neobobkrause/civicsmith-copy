@@ -296,9 +296,9 @@ test("R18 staffingAt answers, for an organisation and its parts at a date, the p
   w.line("holds", p3, other, span("2019-01-01", "2021-01-01"));
   /* lines' table, counted where it is stored */
   const lineCount = () => {
-    /** @type {CountRow} */
+    /** @type {CountRow | null} */
     const row = w.one(`SELECT COUNT(*) AS n FROM lines`);
-    return row.n;
+    return row?.n;
   };
   const before = lineCount();
   const r = w.p.staffingAt({ organisation: dept, at: "2020-01-01", viewer: ANN });
@@ -365,9 +365,9 @@ test("M-P5 a person read at 50,000 lines answers within the response budget (con
     w.st.sql.exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 25000)
                    INSERT INTO ${t} (line_id, ${cols(t).join(", ")}) SELECT printf('LIN-2026-%d%015d', ${k}, i), ${cols(t).join(", ")}
                    FROM ${t}, n WHERE line_id = ?`, seed);
-  /** @type {CountRow} */
+  /** @type {CountRow | null} */
   const lines = w.one(`SELECT COUNT(*) AS n FROM lines`);
-  assert.equal(lines.n, 50002);
+  assert.equal(lines?.n, 50002);
   const t0 = Date.now();
   const r = w.p.personAt({ entityId: p, at: "2020-01-01", viewer: ANN });
   const ms = Date.now() - t0;
