@@ -308,9 +308,12 @@ export const ENQUIRE_MODE = Object.freeze({
  *  R27 (T45-10): `infractiondraft` and `bearingdraft` read named records through the grant, as an ask does, so they are
  *  `true` whatever `suggestions` while `firsthand` is absent, null or false; `textcheck` reads nothing, so `false`. The
  *  answers for R22's and R25's kinds are unchanged. `statusreport` (R27, T46) and `reading` (R33, T48) read nothing, so
- *  `false`. Pure; never throws. */
+ *  `false`. Pure; never throws.
+ *  @param {unknown} [asked]
+ *  @returns {boolean} */
 export function draftMayRead(asked) {
-  const at = (k) => (own(asked, k) ? asked[k] : null);
+  /** @param {"firsthand" | "kind" | "suggestions"} k @returns {unknown} */
+  const at = (k) => (isObj(asked) && own(asked, k) ? asked[k] : null);
   const firsthand = at("firsthand");
   if (!(firsthand == null || firsthand === false)) return false;
   const kind = at("kind");
@@ -321,10 +324,15 @@ export function draftMayRead(asked) {
  *  name left out taking the value this module holds today, as `deployedModesFor`'s. One of ACTION_DRAFT_KINDS: `true`
  *  only when both flags are exactly `true`. R22's and R25's kinds, T46's `statusreport` and T48's `reading` (R33):
  *  exactly when `draft`'s flag is. A flag marks served code only: whether a deployed kind runs is R29's (`partAdmittedOn`). An unknown kind:
- *  `false`. Own keys only. Pure; never throws. */
+ *  `false`. Own keys only. Pure; never throws.
+ *  @param {unknown} asked
+ *  @returns {boolean} */
 export function draftKindDeployed(asked) {
-  const kind = own(asked, "kind") ? asked.kind : null;
-  const f = own(asked, "flags") && asked.flags != null && typeof asked.flags === "object" ? asked.flags : {};
+  const kind = isObj(asked) && own(asked, "kind") ? asked.kind : null;
+  const flags = isObj(asked) && own(asked, "flags") ? asked.flags : null;
+  /** @type {DeploymentFields} */
+  const f = flags != null && isObj(flags) ? flags : {};
+  /** @param {string} name @param {boolean} held @returns {boolean} */
   const on = (name, held) => (own(f, name) ? f[name] : held) === true;
   if (typeof kind !== "string" || !DRAFT_KINDS.includes(kind)) return false;
   const draft = on(DRAFT_MODE.mode, DRAFT_MODE.deployed);
@@ -337,7 +345,20 @@ export function draftKindDeployed(asked) {
 export const RUN_MODES = Object.freeze([...DEPLOYMENT_SEQUENCE.order]);
 
 const CHAIN = DEPLOYMENT_SEQUENCE.order.filter((m) => !Object.prototype.hasOwnProperty.call(DEPLOYMENT_SEQUENCE.deploys_apart, m));
+/** @param {unknown} o @param {PropertyKey} k @returns {boolean} */
 const own = (o, k) => o != null && typeof o === "object" && Object.prototype.hasOwnProperty.call(o, k);
+/** A value whose members this module reads one by one, each as any value.
+ *  @typedef {{ readonly [key: string]: unknown }} DeploymentFields */
+/** @param {unknown} o @returns {o is DeploymentFields} */
+const isObj = (o) => o != null && typeof o === "object";
+/** A list whose entries this module reads one by one, each as any value.
+ *  @typedef {readonly unknown[]} DeploymentEntries */
+/** @param {unknown} x @returns {x is DeploymentEntries} */
+const isList = (x) => Array.isArray(x);
+/** The flag of a mode that deploys apart, each key of `deploys_apart` written out (S3): a key added there is added here;
+ *  undefined for any other word.
+ *  @param {string} m @returns {boolean | undefined} */
+const apartFlag = (m) => (m === "plan" ? DEPLOYMENT_SEQUENCE.deploys_apart.plan.deployed : undefined);
 
 /** R9, R14, R16, R21, R24 — WHICH MODES ARE DEPLOYED UNDER THESE FLAGS? The one computation DEPLOYED_MODES is, exported
  *  so each flag can be judged on its own. `flags` may name `verification_recorded` (the chain's), `plan` (R14), `ask`
@@ -345,14 +366,18 @@ const own = (o, k) => o != null && typeof o === "object" && Object.prototype.has
  *  `action_drafts` (R27), which names no mode and moves none: the action drafts are kinds of `draft`, answered by
  *  `draftKindDeployed`. The chain's first member deploys
  *  first; its second only once a verification is recorded. A mode that deploys apart is deployed exactly when its own
- *  flag is `true`: no other flag, and no state of the run modes, moves it. Frozen; pure; never throws. */
+ *  flag is `true`: no other flag, and no state of the run modes, moves it. Frozen; pure; never throws.
+ *  @param {unknown} [flags]
+ *  @returns {readonly string[]} */
 export function deployedModesFor(flags) {
-  const f = flags != null && typeof flags === "object" ? flags : {};
+  /** @type {DeploymentFields} */
+  const f = flags != null && isObj(flags) ? flags : {};
   const verified = own(f, "verification_recorded") ? f.verification_recorded : DEPLOYMENT_SEQUENCE.verification_recorded;
+  /** @param {string} m @param {boolean | undefined} held @returns {boolean} */
   const apart = (m, held) => (own(f, m) ? f[m] : held) === true;
   return Object.freeze([
     ...CHAIN.slice(0, verified == null ? 1 : 2),
-    ...DEPLOYMENT_SEQUENCE.order.filter((m) => apart(m, DEPLOYMENT_SEQUENCE.deploys_apart[m]?.deployed)),
+    ...DEPLOYMENT_SEQUENCE.order.filter((m) => apart(m, apartFlag(m))),
     ...(apart(ASK_MODE.mode, ASK_MODE.deployed) ? [ASK_MODE.mode] : []),
     ...(apart(DRAFT_MODE.mode, DRAFT_MODE.deployed) ? [DRAFT_MODE.mode] : []),
     ...(apart(ENQUIRE_MODE.mode, ENQUIRE_MODE.deployed) ? [ENQUIRE_MODE.mode] : []),
@@ -385,9 +410,21 @@ export const VERIFICATION_RECORDED = Object.freeze({
   }),
 });
 
-const blank = (v) => v == null || (typeof v === "string" && v.trim() === "")
-  || (Array.isArray(v) && !v.some((x) => !blank(x)));
+/** `AI_RUN_VERIFICATION_UNFIT` (C-22.20), naming the first unfit field (null when the value is not an object).
+ *  @typedef {Object} VerificationUnfit
+ *  @property {false} ok
+ *  @property {"AI_RUN_VERIFICATION_UNFIT"} code
+ *  @property {string} check
+ *  @property {string} translation
+ *  @property {string} detail
+ *  @property {string | null} field
+ */
 
+/** @param {unknown} v @returns {boolean} */
+const blank = (v) => v == null || (typeof v === "string" && v.trim() === "")
+  || (isList(v) && !v.some((x) => !blank(x)));
+
+/** @param {string | null} field @param {string} detail @returns {VerificationUnfit} */
 function unfit(field, detail) {
   const row = AI_RUN_OWN_CHECKS.AI_RUN_VERIFICATION_UNFIT;
   return { ok: false, code: "AI_RUN_VERIFICATION_UNFIT", check: row.check, translation: row.translation,
@@ -397,9 +434,11 @@ function unfit(field, detail) {
 /** R19 — IS THIS A WELL-FORMED `verification_recorded`? Null when it is; else `AI_RUN_VERIFICATION_UNFIT` (C-22.20)
  *  naming the first unfit field: a value that is not an object; a mode outside `DEPLOYMENT_SEQUENCE.order`; no run; no
  *  `verified_by`, or a machine identity (record-grammar's `isMachineIdentity`: a machine cannot verify its own kind of
- *  work); no evidence (absent, blank, or a list of nothing but blanks). Pure; never throws. */
+ *  work); no evidence (absent, blank, or a list of nothing but blanks). Pure; never throws.
+ *  @param {unknown} v
+ *  @returns {VerificationUnfit | null} */
 export function checkVerification(v) {
-  if (!v || typeof v !== "object" || Array.isArray(v))
+  if (!v || !isObj(v) || Array.isArray(v))
     return unfit(null, "a verification is a record of { mode, run, verified_by, at, evidence }");
   const mode = typeof v.mode === "string" ? v.mode : "";
   if (!DEPLOYMENT_SEQUENCE.order.includes(mode))
@@ -421,14 +460,17 @@ export function checkVerification(v) {
  *  after both. A mode that deploys apart (`plan`, R14; `ask`, R16; `draft`, R21; `enquire`, R24) is never decided by the
  *  chain: its own reviewed flag alone deploys it, so this answers true for it. Any other word is false. This is the chain
  *  alone: R19 as amended (T41-21) adds the test bar, and `partDeployable` (`./test-bar.mjs`) is the gate that reads both.
- *  Pure; never throws. */
+ *  Pure; never throws.
+ *  @param {unknown} mode
+ *  @param {unknown} verifications
+ *  @returns {boolean} */
 export function deployable(mode, verifications) {
   const m = typeof mode === "string" ? mode : "";
   if (m === ASK_MODE.mode || m === DRAFT_MODE.mode || m === ENQUIRE_MODE.mode
       || Object.prototype.hasOwnProperty.call(DEPLOYMENT_SEQUENCE.deploys_apart, m)) return true;
   const at = CHAIN.indexOf(m);
   if (at < 0) return false;
-  const held = new Set((Array.isArray(verifications) ? verifications : [])
-    .filter((v) => checkVerification(v) === null).map((v) => v.mode));
+  const held = new Set(isList(verifications)
+    ? verifications.filter((v) => checkVerification(v) === null).map((v) => (isObj(v) ? v.mode : undefined)) : []);
   return CHAIN.slice(0, at).every((before) => held.has(before));
 }

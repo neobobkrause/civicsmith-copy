@@ -10,8 +10,10 @@ import { TEST_BAR_PARTS, TEST_BAR_RECORD, checkTestBarRecord, testBarHeld, testB
 import { refusal } from "./helpers.mjs";
 
 const SET = Object.freeze({ id: "civicsmith-fixture", version: 3, matters: [{ id: "M1" }] });
+/** @param {string} part @param {object} [extra] */
 const bar = (part, extra = {}) => ({ part, set: SET.id, set_version: SET.version, false_alarm_rate: 0.1, passed: true,
                                      graded_by: "harness", at: "2026-10-09T00:00:00Z", ...extra });
+/** @param {string} mode */
 const ver = (mode) => ({ mode, run: `RUN-${mode}`, verified_by: "member:ann", at: "t", evidence: "op=audit clean" });
 
 test("R19 (T41): TEST_BAR_PARTS names every AI part — each mode, the explorer's use, each draft kind, transcription and reading — and TEST_BAR_RECORD is ai-runs R75's shape; checkTestBarRecord refuses each unfit field (AI_TEST_BAR_UNFIT, C-22.22, naming it); never throws", () => {
@@ -29,6 +31,7 @@ test("R19 (T41): TEST_BAR_PARTS names every AI part — each mode, the explorer'
     assert.equal(checkTestBarRecord(bar("check", extra)), null, JSON.stringify(extra));
   for (const v of [null, undefined, 3, "check", [], [bar("check")]])
     assert.equal(refusal(checkTestBarRecord(v), "AI_TEST_BAR_UNFIT").field, null);
+  /** @type {Array<[string, unknown[]]>} */
   const cases = [
     ["part", [undefined, null, "", "draft", "Check", "draft:", "draft:prose", "explorer", 3]],
     ["set", [undefined, null, "", "  ", 3]],
@@ -65,8 +68,9 @@ test("R19 (T41): Civicsmith's set is frozen data held here, versioned; the bar i
   assert.equal(testBarHeldOn({ ...SET, version: SET.version + 1 }, "check", [bar("check")]), false);
   /* an empty or malformed set holds no bar */
   for (const s of [{ ...SET, matters: [] }, { ...SET, matters: null }, { ...SET, id: "" }, null, 3])
-    assert.equal(testBarHeldOn(s, "check", [bar("check", { set: s?.id ?? SET.id })]), false, JSON.stringify(s));
+    assert.equal(testBarHeldOn(s, "check", [bar("check", { set: s && typeof s === "object" ? s.id : SET.id })]), false, JSON.stringify(s));
   /* Civicsmith's own set: held only for its id and version; while it holds no matter, for no part */
+  /** @param {string} p */
   const own = (p) => bar(p, { set: CIVICSMITH_TEST_SET.id, set_version: CIVICSMITH_TEST_SET.version });
   for (const p of TEST_BAR_PARTS)
     assert.equal(testBarHeld(p, [own(p)]), CIVICSMITH_TEST_SET.matters.length > 0, p);
@@ -74,6 +78,7 @@ test("R19 (T41): Civicsmith's set is frozen data held here, versioned; the bar i
 });
 
 test("R19 (T41): the deploy gate reads the test bar besides the chain — partDeployable answers true only when the bar is held and, for a mode of the order, the chain too (investigate only after check's verification); a part outside the order needs the bar alone; deployable(mode, verifications) stays the chain", () => {
+  /** @param {readonly string[]} parts @param {readonly string[]} [verified] */
   const held = (parts, verified = []) => ({ testBars: parts.map((p) => bar(p)), verifications: verified.map(ver) });
   /* the bar alone does not deploy a chain mode beyond the first */
   assert.equal(partDeployableOn(SET, "check", held(["check"])), true);
@@ -123,9 +128,10 @@ test("R23: RUN_ORIGINS is [member, explore], frozen; a member-origin run is admi
 });
 
 test("B3, B4 (K2482, K2485; ai-runs R73, R75): the rows of ai-runs' T41 acts are held here and read by key — AI_GROUP_TEST_INVALID C-22.24 (groupTestSet), AI_RUN_EXPLORE_NEEDS_STEP C-22.26 (an exploring run's step) and AI_RUN_STEP_UNKNOWN C-22.28 (any run's step, R74's batch included; B6), each minted by ai-runs, with a plain-words translation", () => {
-  const rows = { AI_GROUP_TEST_INVALID: ["C-22.24", /groupTestSet/], AI_RUN_EXPLORE_NEEDS_STEP: ["C-22.26", /open > is-airun-open-step\b.*origin explore$/],
-                 AI_RUN_STEP_UNKNOWN: ["C-22.28", /open > is-airun-open-step\b.*\bopenMany\b/] };
-  for (const [code, [n, site]] of Object.entries(rows)) {
+  /** @type {Array<["AI_GROUP_TEST_INVALID" | "AI_RUN_EXPLORE_NEEDS_STEP" | "AI_RUN_STEP_UNKNOWN", string, RegExp]>} */
+  const rows = [["AI_GROUP_TEST_INVALID", "C-22.24", /groupTestSet/], ["AI_RUN_EXPLORE_NEEDS_STEP", "C-22.26", /open > is-airun-open-step\b.*origin explore$/],
+                ["AI_RUN_STEP_UNKNOWN", "C-22.28", /open > is-airun-open-step\b.*\bopenMany\b/]];
+  for (const [code, n, site] of rows) {
     const row = AI_RUN_CHECKS[code];
     assert.ok(row, code);
     assert.equal(row.check, n, code);
@@ -191,7 +197,9 @@ test("R25: DRAFT_KINDS gains case_account, account_check and bearing_note — ea
   assert.deepEqual(Object.keys(DRAFT_REACH), [...DRAFT_KINDS]);
   assert.deepEqual(Object.fromEntries(Object.entries(DRAFT_REACH).slice(0, 5).map(([k, r]) => [k, r.scope])),
     { own_words: "ask_scope", translation: "none", case_account: "case_record", account_check: "case_record", bearing_note: "source_record" });
-  for (const k of ["case_account", "account_check", "bearing_note"]) {
+  /** @type {Array<"case_account" | "account_check" | "bearing_note">} */
+  const narrowed = ["case_account", "account_check", "bearing_note"];
+  for (const k of narrowed) {
     assert.ok(Object.isFrozen(DRAFT_REACH[k]), k);
     assert.match(DRAFT_REACH[k].means, /^within answers' ASK_SCOPE, narrowed to the (case's|source's) own record/, k);
     /* R21's mode in every other respect: one mode, one flag, no run */

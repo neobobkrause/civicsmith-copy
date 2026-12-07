@@ -10,47 +10,98 @@ import { contentOf } from "../../../src/content/index.mjs";
 import { Citation, citationOf } from "../../../src/citation/index.mjs";
 import { parseFrontmatter } from "../../../src/record-grammar/frontmatter.mjs";
 import { BASIS_ROLES, checkLegExtentGrammar, inquiryOf } from "../../../src/inquiry/index.mjs";
+/** @import { World, Capture, TestStorage } from "../retrieval/fixture.mjs" */
+/** @import { RetrievalDeps } from "../../../src/retrieval/index.mjs" */
+/** @import { FindItem } from "../../../src/retrieval-browse/findin.mjs" */
+/** @import { Content } from "../../../src/content/index.mjs" */
+/** @import { Inquiry } from "../../../src/inquiry/index.mjs" */
+/** @import { PromoteAccepted, PromoteIdempotent } from "../../../src/promotion/index.mjs" */
+/** @import { FrontMap } from "../../../src/record-grammar/frontmatter.mjs" */
+/** @import { InquiryServices, EarnedGrade, Member } from "../../../src/citation/index.mjs" */
+
+/** `world()`'s options: `inquiry` boots the real inquiry first; the rest are handed to retrieval's world.
+ *  @typedef {{inquiry?: boolean, members?: string[], admins?: string[], now?: number, deps?: RetrievalDeps,
+ *             before?: ((w: {readonly st: TestStorage, readonly [member: string]: unknown}) => void) | null}} WorldOptions */
+/** `put`'s options: the captures the bundle registers, its author, its visibility and owner (a project's). @typedef {{captures?: Capture[], author?: string, visibility?: string | undefined, owner?: string | undefined}} PutOptions */
+/** A file a promotion carries forward: inline text, or a blob by its reference. @typedef {{path: string, text: string} | {path: string, blobSha: string | null | undefined, bytes: number | undefined}} CarriedFile */
+/**
+ * `world()`'s answer: retrieval's world, with `content`, the booted `inquiryModule` (null unless asked), the earned
+ * registry a test sets (`earned`) and the calls made of it (`earnedCalls`), the inquiry services handed to citation
+ * (`inq`), the Citation (`cit`), and the helpers a test writes documents through.
+ * @typedef {Omit<World, "project"> & {
+ *   content: Content, inquiryModule: Inquiry | null, earned: {[target: string]: EarnedGrade}, earnedCalls: {subject: string | null, targets: Member[]}[],
+ *   inq: InquiryServices, cit: Citation,
+ *   put: (id: string | null, text: string, options?: PutOptions) => PromoteAccepted | PromoteIdempotent,
+ *   revise: (id: string, text: string) => PromoteAccepted | PromoteIdempotent,
+ *   info: (id: string, options?: {state?: string, captured?: boolean}) => string | null,
+ *   inquiry: (id: string, extra?: string[]) => string,
+ *   find: (id: string, term: string, options?: {pages?: {[capSha: string]: string[]}, viewer?: string}) => FindItem[],
+ *   project: (title?: string, owner?: string, options?: {extra?: string[], body?: string, visibility?: string | undefined}) => string,
+ *   select: (ids: string[], options?: {owner?: string, viewer?: string}) => Promise<string>,
+ *   md: (id: string) => string,
+ *   fm: (id: string) => FrontMap | null,
+ *   snapshot: () => {[table: string]: string},
+ *   withDocument: (id: string, text: string | null) => Citation}} CitationWorld */
 
 export { V, sha, T0 };
 export const NOW = Date.parse("2026-09-28T01:02:03Z");
 export const STAMP = "2026-09-28T01:02:03Z";
 
+/** @param {WorldOptions} [opts] @returns {CitationWorld} */
 export function world(opts = {}) {
-  const w = retrievalWorld({ members: ["ann", "vera", "ivy"], admins: ["adm"], ...opts });
-  const { host, record, membership, promotion, prov, st } = w;
-  w.content = contentOf(host, { record, membership, provenance: prov,
+  const rw = retrievalWorld({ members: ["ann", "vera", "ivy"], admins: ["adm"], ...opts });
+  const { host, record, membership, promotion, prov, st } = rw;
+  const content = contentOf(host, { record, membership, provenance: prov,
     /* With a booted inquiry its write judges a leg's part against the capture's reading (content R7): every capture is
        then read as three pages of its own text layer. */
-    extraction: { readingOf: () => (opts.inquiry ? { chain: [{ step: "layer", tier: 1 }], pageCount: 3, reading: { page_boxes: null },
-                                                      textContainer: null, captureFormat: null } : null), unitsOf: () => ({ units: [], state: null }), capturesReadFor: () => [],
+    extraction: { readingOf: () => {
+                    if (!opts.inquiry) return null;
+                    return { chain: [{ step: "layer", tier: 1 }], pageCount: 3, reading: { page_boxes: null }, textContainer: null, captureFormat: null };
+                  },
+                  unitsOf: () => ({ units: [], state: null }), capturesReadFor: () => [],
                   onReading: () => ({ ok: true }) } });
   /* retrieval's world stands in `inquiry_basis` and `connections` with the columns its reads need; a booted inquiry
      makes the real ones (leg-earning's and connections' schemas), so the stand-ins go first. */
-  if (opts.inquiry) w.st.db.exec("DROP TABLE IF EXISTS inquiry_basis; DROP TABLE IF EXISTS connections;");
+  if (opts.inquiry) rw.st.db.exec("DROP TABLE IF EXISTS inquiry_basis; DROP TABLE IF EXISTS connections;");
   const booted = opts.inquiry
-    ? inquiryOf(host, { record, membership, promotion, content: w.content, provenance: prov, retrieval: w.retrieval }) : null;
+    ? inquiryOf(host, { record, membership, promotion, content, provenance: prov, retrieval: rw.retrieval }) : null;
   /* inquiry's own lazy services and schemas, made and migrated now as the plane's boot does (plane R3), so the tables its
      check and projection read and write exist. */
   if (booted) { booted.connections.migrate(); booted.migrate(); }
-  /* The booted inquiry itself, for a test that registers with it (its R62, `onMachinePassage`). */
-  w.inquiryModule = booted;
-  w.earned = {};                // target → {grade, why}: what inquiry's registry earns for a leg
-  w.earnedCalls = [];
-  w.inq = {
+  /* inquiry's services as citation is handed them: the registry answers what a test sets in `w.earned` (read when asked). */
+  /** @type {InquiryServices} */
+  const inq = {
     earned: (subject, targets) => {
       w.earnedCalls.push({ subject, targets: [...targets] });
+      /** @type {{[target: string]: EarnedGrade}} */
       const connection = {};
-      for (const t of targets) if (w.earned[t]) connection[t] = w.earned[t];
+      for (const t of targets) { const e = w.earned[String(t)]; if (e) connection[String(t)] = e; }
       return { subject_entity: subject, earned: { connection } };
     },
     checkLegExtentGrammar, BASIS_ROLES,
-    ...(booted ? { restingOn: (t) => booted.restingOn(t) } : {}),
   };
-  w.cit = citationOf(host, { record, membership, promotion, content: w.content, retrieval: w.retrieval,
-                              provenance: prov, inquiry: w.inq, now: () => NOW });
+  if (booted) inq.restingOn = (t) => booted.restingOn(t);
+  /* promotion is the host's one instance, which retrieval's world made (`promotionOf` answers it again). */
+  const cit = citationOf(host, { record, membership, content, retrieval: rw.retrieval,
+                                 provenance: prov, inquiry: inq, now: () => NOW });
   let n = 0;
   const key = () => `c${++n}`;
-  Object.assign(w, {
+  /** @param {string} id @returns {string} `bundle.md` as `id` holds it now (inline, as every `bundle.md` is) */
+  const bundleMd = (id) => {
+    const f = record.readFile(id, "bundle.md");
+    if (!f || !("text" in f)) throw new TypeError(`Cannot read properties of ${f === null ? "null" : "a blob"} (reading 'text')`);
+    return f.text;
+  };
+  /** @type {CitationWorld} */
+  const w = {
+    ...rw,
+    content,
+    /* The booted inquiry itself, for a test that registers with it (its R62, `onMachinePassage`). */
+    inquiryModule: booted,
+    earned: {},                // target → {grade, why}: what inquiry's registry earns for a leg
+    earnedCalls: [],
+    inq,
+    cit,
     /** A bundle promoted from its whole `bundle.md` text, with the captures it registers. */
     put(id, text, { captures = [], author = "member:ann", visibility, owner } = {}) {
       const files = [{ path: "bundle.md", text }];
@@ -66,12 +117,17 @@ export function world(opts = {}) {
     },
     /** A revision of `id`'s `bundle.md` to `text`, every other live file carried. */
     revise(id, text) {
+      /** @type {CarriedFile[]} */
       const files = [{ path: "bundle.md", text }];
-      for (const path of record.livePaths(id)) if (path !== "bundle.md") {
+      for (const path of record.livePaths(id) ?? []) if (path !== "bundle.md") {
         const f = record.readFile(id, path);
-        files.push(typeof f.text === "string" ? { path, text: f.text } : { path, blobSha: f.blobSha, bytes: f.bytes });
+        const inline = f && "text" in f && typeof f.text === "string" ? f : null;
+        files.push(inline ? { path, text: inline.text }
+                          : { path, blobSha: f && "blobSha" in f ? f.blobSha : undefined, bytes: f && "bytes" in f ? f.bytes : undefined });
       }
-      const r = promotion.promote({ bundleId: id, base: record.head(id).bundleSha, snapKey: key(), author: "member:ann", files, meta: {} });
+      const head = record.head(id);
+      if (!head) throw new TypeError("Cannot read properties of null (reading 'bundleSha')");
+      const r = promotion.promote({ bundleId: id, base: head.bundleSha, snapKey: key(), author: "member:ann", files, meta: {} });
       if (!r.ok) throw new Error(`fixture revise refused: ${JSON.stringify(r).slice(0, 400)}`);
       return r;
     },
@@ -88,7 +144,9 @@ export function world(opts = {}) {
       for (const [capSha, texts] of Object.entries(pages)) texts.forEach((t, i) => w.unit(capSha, id, i, t));
       const r = w.retrieval.findIn({ scope: { ids: [id] }, kinds: ["term"], term, viewer });
       if (!r.ok) throw new Error(`fixture find refused: ${JSON.stringify(r).slice(0, 400)}`);
-      return r.kinds[0].items;
+      const first = r.kinds[0];
+      if (!first) throw new TypeError("Cannot read properties of undefined (reading 'items')");
+      return first.items;
     },
     /** A project owned by `owner` (joined), hidden unless `visibility` says otherwise. */
     project(title = "The case", owner = "ann", { extra = [], body = "", visibility } = {}) {
@@ -100,29 +158,31 @@ export function world(opts = {}) {
       if (!s.ok) throw new Error(`fixture select refused: ${JSON.stringify(s)}`);
       return s.handle;
     },
-    md: (id) => record.readFile(id, "bundle.md").text,
-    fm: (id) => parseFrontmatter(record.readFile(id, "bundle.md").text).data,
+    md: (id) => bundleMd(id),
+    fm: (id) => parseFrontmatter(bundleMd(id)).data,
     /** Every table's rows, for "nothing was written" and "only these tables moved". */
     snapshot() {
+      /** @type {{[table: string]: string}} */
       const out = {};
       for (const { name } of [...st.sql.exec(`SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE '%fts%' ORDER BY name`)])
-        out[name] = JSON.stringify([...st.sql.exec(`SELECT * FROM "${name}"`)]);
+        out[String(name)] = JSON.stringify([...st.sql.exec(`SELECT * FROM "${name}"`)]);
       return out;
     },
     /** A Citation over the same modules whose record answers `bundle.md` as `text` for `id` (a document shape the
      *  write path would not have admitted). */
     withDocument(id, text) {
       const rec = new Proxy(record, { get(t, k) {
-        if (k === "readFile") return (b, p) => (b === id && p === "bundle.md" ? (text === null ? null : { text, sha256: sha(text ?? "") }) : t.readFile(b, p));
-        const v = t[k]; return typeof v === "function" ? v.bind(t) : v;
+        if (k === "readFile") return (/** @type {string} */ b, /** @type {string} */ p) => (b === id && p === "bundle.md" ? (text === null ? null : { text, sha256: sha(text ?? "") }) : t.readFile(b, p));
+        const v = Reflect.get(t, k); return typeof v === "function" ? v.bind(t) : v;
       } });
       return new Citation({ record: rec, membership, promotion, content: w.content, retrieval: w.retrieval,
                             provenance: prov, inquiry: w.inq, now: () => NOW });
     },
-  });
+  };
   return w;
 }
 
+/** @param {string} id @param {string} type @param {string} [state] @param {string[]} [extra] @returns {string} */
 export function docMd(id, type, state = "collected", extra = []) {
   return ["---", `id: ${id}`, `object_type: ${type}`, `schema: ${type}@1`, `title: "Document ${id}"`,
           `current_state: ${state}`, "prior_state: null", `created: "${T0}"`, `last_updated: "${T0}"`,
@@ -130,6 +190,7 @@ export function docMd(id, type, state = "collected", extra = []) {
           "---", "", "## Summary", "", "A document.", ""].join("\n");
 }
 
+/** @param {string} id @param {string[]} [extra] @returns {string} */
 export function inqMd(id, extra = []) {
   return ["---", `id: ${id}`, "object_type: inquiry", "schema: inquiry@1", `title: "Question ${id}"`,
           "current_state: open", "prior_state: null", `created: "${T0}"`, `last_updated: "${T0}"`, "group: test-group",
@@ -137,12 +198,14 @@ export function inqMd(id, extra = []) {
           "## Question", "", `What happened in ${id}?`, "", "## Session Log", "", "## Review Notes", ""].join("\n");
 }
 
+/** @param {string} title @param {string[]} [extra] @param {string} [body] @returns {string} */
 export function projMd(title, extra = [], body = "") {
   return ["---", "object_type: project", "schema: project@1", `title: "${title}"`, "current_state: forming",
           "prior_state: null", `created: "${T0}"`, `last_updated: "${T0}"`, "group: test-group", "references: []",
           "state_history: []", ...extra, "---", "", "## Objective", "", "Find out.", body, ""].join("\n");
 }
 
+/** @param {string} id @param {string} state @returns {string} */
 export function biasMd(id, state) {
   return ["---", `id: ${id}`, "object_type: bias", "schema: bias@1", 'title: "House lens"', `current_state: ${state}`,
           "prior_state: null", `created: "${T0}"`, `last_updated: "${T0}"`, "group: test-group",

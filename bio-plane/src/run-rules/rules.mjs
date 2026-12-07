@@ -101,7 +101,41 @@ import { word, localize } from "../setup-words/index.mjs";
 /* R11: one map — observation-log's C-22 rows (C-22.1–.4, .6, .9, .10, .17, read from that module since its T18 job holds
    them, no longer from the catalogue) and every row of this module's own table (`./checks.mjs`), the run's C-22 rows and
    the rows of ai-runs' acts. `translationOf` below reads a received code's translation from it. */
-const AI_RUN_CHECKS = Object.freeze({ ...OBSERVATION_LOG_AI_RUN_CHECKS, ...AI_RUNS_CHECKS });
+const RUN_CHECK_ROWS = { ...OBSERVATION_LOG_AI_RUN_CHECKS, ...AI_RUNS_CHECKS };
+const AI_RUN_CHECKS = Object.freeze(RUN_CHECK_ROWS);
+
+/** A code of the one map: a row's key.
+ *  @typedef {keyof typeof AI_RUN_CHECKS} CheckCode */
+/* The one map's rows by code, for a code received as text: its own keys, so `__proto__` and `constructor` are none. */
+const CHECK_ROWS = new Map(Object.entries(AI_RUN_CHECKS));
+
+/** A value whose members this module reads one by one, each as any value.
+ *  @typedef {{ readonly [key: string]: unknown }} Fields */
+/** @param {unknown} o @returns {o is Fields} */
+const isObj = (o) => o != null && typeof o === "object";
+/** Anything whose members can be read as a member access reads them: an object or a function.
+ *  @param {unknown} o @returns {o is Fields} */
+const hasMembers = (o) => o != null && (typeof o === "object" || typeof o === "function");
+/** A list handed in by a caller, its members not yet read.
+ *  @typedef {readonly unknown[]} List */
+/** @param {unknown} v @returns {v is List} */
+const isList = (v) => Array.isArray(v);
+/** A value a destructuring `[k, v] = …` can take apart: one with an iterator.
+ *  @typedef {Iterable<unknown, unknown, undefined>} Entry */
+/** @param {unknown} v @returns {v is Entry} */
+const isEntry = (v) => typeof v === "string"
+  || (hasMembers(v) && Symbol.iterator in v && typeof v[Symbol.iterator] === "function");
+
+/** A refusal built from the one map: the code, its row's check and translation, the sentence naming the offending
+ *  value, and whatever the site adds (`bound`, `origin`, `bytes`, `limit`).
+ *  @typedef {{ ok: false, code: string, check: string, translation: string, detail: string,
+ *              bound?: string | null, origin?: string | null, bytes?: number, limit?: number }} Refusal */
+/** What a site adds to its refusal.
+ *  @typedef {{ bound?: string | null, origin?: string | null, bytes?: number, limit?: number }} RefusalExtra */
+/** A permission where the same answer may instead be a Refusal: `ok: true`, and none of a refusal's members, so a
+ *  reader asks either answer for any of them (absent reads as undefined).
+ *  @typedef {{ ok: true, code?: undefined, check?: undefined, translation?: undefined, detail?: undefined,
+ *              origin?: undefined }} Allowed */
 
 /* N49 (K78 (3)): THE OBSERVATION LOG'S VOCABULARY AND ITS CHECKS ARE observation-log's. They stood here (the four
    levels, D-129's states, coverage, the content axis, the missing-row causes and sidedness, the watermark, the three
@@ -359,7 +393,9 @@ export const RUN_NEVER_STARTED = { "mode-not-deployed": 1 };
  *  `running` is deliberately not reachable from here. It is `aiRunOpen`'s to
  *  write and this function only ever answers about a run that has ENDED — a
  *  terminate path that could return `running` would be a run leaving `running`
- *  by staying in it. */
+ *  by staying in it.
+ *  @param {unknown} bound the ending or bound the run ended on
+ *  @returns {"never-started" | "stopped" | "finished"} */
 export function runStatusFor(bound) {
   const b = bound == null ? "" : String(bound);
   if (Object.prototype.hasOwnProperty.call(RUN_NEVER_STARTED, b)) return "never-started";
@@ -472,6 +508,7 @@ export const RUN_CONTEXTS = {
    check and a separate statement-builder would put the sentence and the verdict
    in two places that can disagree. */
 
+/** @param {CheckCode} key @param {string} detail @param {RefusalExtra | null} [extra] @returns {Refusal} */
 function refusal(key, detail, extra = null) {
   const row = AI_RUN_CHECKS[key];
   return { ok: false, code: key, check: row.check, translation: row.translation, detail,
@@ -481,7 +518,8 @@ function refusal(key, detail, extra = null) {
 /** C-22.5 — THE ITEM'S OWN REFUSAL. A run may not leave `running` without
  *  naming what stopped it. Both vocabularies are legal: a bound that was
  *  reached, or one of the two endings that are not bounds. Anything else, and
- *  anything absent, is refused. */
+ *  anything absent, is refused.
+ *  @param {unknown} bound @returns {Refusal | null} */
 export function checkBound(bound) {
   const b = bound == null ? "" : String(bound);
   if (Object.prototype.hasOwnProperty.call(RUN_BOUNDS, b)) return null;
@@ -533,9 +571,13 @@ export const PLANE_DECIDED_BOUNDS = Object.freeze(["lease"]);
  *  questions); a count moves up by a whole number or not at all. A negative is a REFUND — the run's principal un-spending
  *  what its member allowed it — a fraction and a non-finite are not counts, and a string or `true` was coerced by
  *  `Number(v) || 0` into a figure nobody sent. Refused, never clamped: a clamp answers `ticked: true` over a spend that
- *  did not happen. */
+ *  did not happen.
+ *  @param {unknown} entries @param {unknown} [opts] @returns {Refusal | null}
+ *  @throws {TypeError} when, with neither `map` nor `list`, an entry of `entries` is not a pair it can take apart */
 export function checkConsume(entries, opts) {
-  const { seed = false, allowance = false, map = false, list = false } = opts && typeof opts === "object" ? opts : {};
+  /** @type {Fields} */
+  const given = isObj(opts) ? opts : {};
+  const { seed = false, allowance = false, map = false, list = false } = given;
   /* REC-172 — THE OPEN'S DECLARATION, held to the tick's shape: with `list`, `entries` is `op=airunopen`'s own
      `bounds`, a LIST of `{ bound, allowed, consumed?, unit? }`; absent is a run declaring no bounds, as it always was.
      A map, and an entry that is not an object, are C-22.15 (each was DROPPED silently, so the member got a run without
@@ -546,7 +588,7 @@ export function checkConsume(entries, opts) {
      the rule's refusals sits inside the one governed span its three rows name (DEC-49's `where`). */
   if (list) {
     if (entries == null) return null;
-    if (!Array.isArray(entries))
+    if (!isList(entries))
       return refusal("AI_RUN_BOUND_UNKNOWN",
         `\`bounds\` was ${typeof entries === "object" ? "a map" : `a ${typeof entries}`}: it is a list of `
         + "{ bound, allowed, unit }, one per bound the run is held to (§14b.6). Nothing was written", { bound: null });
@@ -555,9 +597,11 @@ export function checkConsume(entries, opts) {
       return refusal("AI_RUN_BOUND_UNKNOWN",
         `\`bounds[${bad}]\` is ${(JSON.stringify(entries[bad]) ?? String(entries[bad])).slice(0, 60)}, not a `
         + "{ bound, allowed, unit } entry, so it names no bound (§14b.6). Nothing was written", { bound: null });
-    return checkConsume(entries.map((e) => [e.bound == null ? "" : String(e.bound), e.allowed]),
+    /* every entry is an object here (`bad` is -1), so this keeps them all, in order */
+    const declared = entries.filter(isObj);
+    return checkConsume(declared.map((e) => [e.bound == null ? "" : String(e.bound), e.allowed]),
                         { seed: true, allowance: true })
-        || checkConsume(entries.map((e) => [String(e.bound), e.consumed]), { seed: true });
+        || checkConsume(declared.map((e) => [String(e.bound), e.consumed]), { seed: true });
   }
   /* REC-172 — C-22.15 at the TICK: with `map`, `entries` is the tick's own `consume`, a MAP from a bound's name to the
      figure spent on it. Absent (null or undefined) is a tick that spends nothing, as it always was. Anything else that
@@ -567,7 +611,7 @@ export function checkConsume(entries, opts) {
      wrapper, so the refusal sits inside the one governed span (DEC-49's `where`) that already holds this rule. */
   if (map) {
     if (entries == null) return null;
-    if (typeof entries !== "object" || Array.isArray(entries))
+    if (!isObj(entries) || isList(entries))
       return refusal("AI_RUN_BOUND_UNKNOWN",
         localize("run-rules.rules.consume_not_a_map", "`consume` was {what} ({value}): it is a map from a bound's name to the figure spent on it, e.g. {example}, and an array's keys are positions, which name no bound (§14b.6). Nothing was written", {
           what: Array.isArray(entries) ? "an array" : `a ${typeof entries}`,
@@ -576,7 +620,11 @@ export function checkConsume(entries, opts) {
         }), { bound: null });
     entries = Object.entries(entries);
   }
-  for (const [k, v] of Array.isArray(entries) ? entries : []) {
+  /* an index walk over the list is the walk `for…of` makes over it: each position up to its length, read in turn */
+  if (isList(entries)) for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i];
+    if (!isEntry(entry)) throw new TypeError(`${String(entry)} is not iterable`);
+    const [k, v] = entry;
     const b = String(k);
     if (!Object.prototype.hasOwnProperty.call(RUN_BOUNDS, b))
       return refusal("AI_RUN_BOUND_UNKNOWN",
@@ -621,9 +669,11 @@ export const AI_RUN_STATE_MAX_BYTES = 262144;
 /** C-22.18 — MAY THE RUN KEEP THIS STATE? Null when `state` is absent or null (a tick that sends none leaves the held
  *  state standing, R12, and an open that sends none stores the empty work list) or when its JSON is within
  *  AI_RUN_STATE_MAX_BYTES; else the refusal, naming `bytes` and `limit`. The ONE site that mints the code; the open and
- *  the tick relay it. A value JSON cannot hold (no body sent over the wire can carry one) is not measured here. */
+ *  the tick relay it. A value JSON cannot hold (no body sent over the wire can carry one) is not measured here.
+ *  @param {unknown} state @returns {Refusal | null} */
 export function checkRunState(state) {
   if (state == null) return null;
+  /** @type {string | undefined} */
   let json;
   try { json = JSON.stringify(state); } catch { return null; }
   if (typeof json !== "string") return null;
@@ -648,20 +698,23 @@ export const ASK_BOUNDS = Object.freeze({
   reads:   Object.freeze({ default: 40, means: word("run-rules.reads_record_ask") }),
 });
 
-const isCount = (v) => typeof v === "number" && Number.isSafeInteger(v);
+/* ASK_BOUNDS' rows by name, in its order: its own keys, so `__proto__` and `constructor` name no bound. */
+const ASK_BOUND_ROWS = new Map(Object.entries(ASK_BOUNDS));
 
 /** R17 — MAY AN ASK START WITH THESE BOUNDS? `bounds` is a map naming every one of ASK_BOUNDS with a positive whole
  *  figure at most its ceiling. Null when it does; else the refusal for the FIRST fault, R3's codes for R3's faults: a
  *  shape that is not a map, or a name that is not an ask's bound, C-22.15; a bound left out, or a figure absent or zero,
  *  C-22.16; a figure that is not a whole number of one or more, C-22.13; and above the ceiling, C-22.21 (no R3 code says
- *  that truthfully). Names are judged in the order given, then the bounds left out in ASK_BOUNDS' order. Never throws. */
+ *  that truthfully). Names are judged in the order given, then the bounds left out in ASK_BOUNDS' order. Never throws.
+ *  @param {unknown} bounds @returns {Refusal | null} */
 export function checkAskBounds(bounds) {
-  if (bounds == null || typeof bounds !== "object" || Array.isArray(bounds))
+  if (!isObj(bounds) || isList(bounds))
     return refusal("AI_RUN_BOUND_UNKNOWN",
       `an ask's bounds were ${Array.isArray(bounds) ? "an array" : bounds == null ? "absent" : `a ${typeof bounds}`}: they are `
       + `a map naming each of ${Object.keys(ASK_BOUNDS).join(", ")} with its figure. Nothing was asked`, { bound: null });
   for (const [k, v] of Object.entries(bounds)) {
-    if (!Object.prototype.hasOwnProperty.call(ASK_BOUNDS, k))
+    const row = ASK_BOUND_ROWS.get(k);
+    if (row === undefined)
       return refusal("AI_RUN_BOUND_UNKNOWN",
         `'${k === "" ? "(absent)" : k.slice(0, 60)}' is not a bound of an ask. An ask's bounds are `
         + `${Object.keys(ASK_BOUNDS).join(", ")}. Nothing was asked`, { bound: k });
@@ -669,19 +722,19 @@ export function checkAskBounds(bounds) {
       return refusal("AI_RUN_BOUND_NO_ALLOWANCE",
         `'${k}' was given ${v == null ? "no figure" : "a figure of 0"}: an ask states how much of each bound it may use, a `
         + "whole number of one or more. Nothing was asked", { bound: k });
-    if (!(isCount(v) && v > 0))
+    if (!(typeof v === "number" && Number.isSafeInteger(v) && v > 0))
       return refusal("AI_RUN_CONSUME_INVALID",
         `'${k}' was given ${typeof v === "number" ? String(v) : (JSON.stringify(v) ?? String(v)).slice(0, 60)}: an ask's `
         + "bound is a whole number of one or more. Nothing was asked", { bound: k });
-    if (v > ASK_BOUNDS[k].default)
+    if (v > row.default)
       return refusal("AI_ASK_BOUND_ABOVE_CEILING",
-        `'${k}' was given ${v}, above the ${ASK_BOUNDS[k].default} one ask may have (${ASK_BOUNDS[k].means}). Nothing was asked`,
-        { bound: k, limit: ASK_BOUNDS[k].default });
+        `'${k}' was given ${v}, above the ${row.default} one ask may have (${row.means}). Nothing was asked`,
+        { bound: k, limit: row.default });
   }
-  for (const k of Object.keys(ASK_BOUNDS))
+  for (const [k, row] of ASK_BOUND_ROWS)
     if (!Object.prototype.hasOwnProperty.call(bounds, k))
       return refusal("AI_RUN_BOUND_NO_ALLOWANCE",
-        `'${k}' was left out: an ask states each of its bounds when it starts (${ASK_BOUNDS[k].means}). Nothing was asked`,
+        `'${k}' was left out: an ask states each of its bounds when it starts (${row.means}). Nothing was asked`,
         { bound: k });
   return null;
 }
@@ -689,13 +742,17 @@ export function checkAskBounds(bounds) {
 /** R17 — WHICH OF AN ASK'S BOUNDS IS REACHED? The first, in ASK_BOUNDS' order, whose `used` figure is at or past the
  *  figure declared in `bounds`; null when none is. A declared figure that is not a positive whole number at most its
  *  ceiling is read as the ceiling, and a `used` figure that is not a number of zero or more as 0 — so a malformed
- *  declaration never lifts a bound and a malformed count never reaches one. Never throws. */
+ *  declaration never lifts a bound and a malformed count never reaches one. Never throws.
+ *  @param {unknown} bounds @param {unknown} used @returns {string | null} the bound's name, one of ASK_BOUNDS' */
 export function askBoundReached(bounds, used) {
-  const b = bounds && typeof bounds === "object" ? bounds : {};
-  const u = used && typeof used === "object" ? used : {};
+  /** @type {Fields} */
+  const b = isObj(bounds) ? bounds : {};
+  /** @type {Fields} */
+  const u = isObj(used) ? used : {};
   for (const [k, { default: ceiling }] of Object.entries(ASK_BOUNDS)) {
     const declared = Object.prototype.hasOwnProperty.call(b, k) ? b[k] : undefined;
-    const limit = isCount(declared) && declared > 0 && declared <= ceiling ? declared : ceiling;
+    const limit = typeof declared === "number" && Number.isSafeInteger(declared) && declared > 0 && declared <= ceiling
+      ? declared : ceiling;
     const spent = Object.prototype.hasOwnProperty.call(u, k) ? u[k] : undefined;
     if (typeof spent === "number" && spent >= limit) return k;
   }
@@ -711,15 +768,21 @@ export function askBoundReached(bounds, used) {
  *  no member's act a draft is refused whatever `standing` holds, whatever its kind (R22's, R25's and R27's kinds
  *  alike: the detail names no kind); so is the mode `enquire` (R24; T41-21), the interview
  *  and planning, which starts only at the act of the member whose matter it is. Anything else — a token class, the scheduler, a blank
- *  or unrecognised stamp — is `AI_RUN_NOT_A_MEMBER_ACT` (C-22.19): fail closed. Never throws. */
+ *  or unrecognised stamp — is `AI_RUN_NOT_A_MEMBER_ACT` (C-22.19): fail closed. Never throws.
+ *  @param {unknown} [asked] `{ startedBy, mode, standing }`
+ *  @returns {(Allowed & { exception?: "standing_question", author?: string })
+ *            | (Refusal & { exception?: undefined, author?: undefined })} */
 export function startAllowed(asked) {
-  const { startedBy = null, mode = null, standing = null } = asked && typeof asked === "object" ? asked : {};
+  /** @type {Fields} */
+  const given = isObj(asked) ? asked : {};
+  const { startedBy = null, mode = null } = given;
+  /** @param {unknown} who @returns {string} */
   const memberOf = (who) => {
     const p = runPrincipalOf(who);
     return /^member:\S/.test(p) ? p : "";
   };
   if (memberOf(startedBy)) return { ok: true };
-  const author = standing && typeof standing === "object" ? memberOf(standing.author) : "";
+  const author = isObj(asked) && isObj(asked.standing) ? memberOf(asked.standing.author) : "";
   const m = mode == null ? "" : String(mode).trim();
   if (author && m === "ask") return { ok: true, exception: "standing_question", author };
   return refusal("AI_RUN_NOT_A_MEMBER_ACT",
@@ -751,19 +814,27 @@ export const PLAN_ORIGINS = Object.freeze(["member", "reexamination"]);
  *  `investigateDeployable` (`partDeployable("investigate", …)`); exactly `true` admits, anything else is
  *  `AI_RUN_EXPLORE_NOT_DEPLOYABLE` (C-22.27). Any other origin there (`reexamination` included), and an absent one, is
  *  `AI_RUN_ORIGIN_UNKNOWN`: an origin is said, never assumed. The one site that mints both; `ai-runs` R73's and R77's
- *  open relays them (B4, K2485; K2822). Pure; never throws. */
+ *  open relays them (B4, K2485; K2822). Pure; never throws.
+ *  @param {unknown} [asked] `{ origin, mode, investigateDeployable }`
+ *  @returns {Allowed | Refusal} */
 export function originAllowed(asked) {
-  const { origin = null, mode = null, investigateDeployable = false } = asked && typeof asked === "object" ? asked : {};
+  /** @type {Fields} */
+  const given = isObj(asked) ? asked : {};
+  const { origin = null, mode = null, investigateDeployable = false } = given;
   const o = typeof origin === "string" ? origin : "";
-  if (mode === "plan")
-    return PLAN_ORIGINS.includes(o) ? { ok: true } : refusal("AI_RUN_ORIGIN_UNKNOWN",
+  if (mode === "plan") {
+    if (PLAN_ORIGINS.includes(o)) return { ok: true };
+    return refusal("AI_RUN_ORIGIN_UNKNOWN",
       `${JSON.stringify(String(origin ?? "").slice(0, 40))} is not where a planning run comes from: a planning run is `
         + `opened by a member, or by recording a reply (${PLAN_ORIGINS.join(", ")}). Nothing was started`, { origin: o || null });
+  }
   if (o === "member") return { ok: true };
-  if (o === "explore")
-    return investigateDeployable === true ? { ok: true } : refusal("AI_RUN_EXPLORE_NOT_DEPLOYABLE",
+  if (o === "explore") {
+    if (investigateDeployable === true) return { ok: true };
+    return refusal("AI_RUN_EXPLORE_NOT_DEPLOYABLE",
       "an exploring run opens only while investigating is switched on, after it has been checked in real use and has "
         + "passed its test investigations (R19). Nothing was started", { origin: o });
+  }
   return refusal("AI_RUN_ORIGIN_UNKNOWN",
     `${JSON.stringify(String(origin ?? "").slice(0, 40))} is not where a run comes from: a run is opened by a member or `
       + `by the explorer (${RUN_ORIGINS.join(", ")}). Nothing was started`, { origin: o || null });
@@ -774,12 +845,13 @@ export function originAllowed(asked) {
  *  A limit that is on (`on` anything but exactly `false`) and covers the use `read` keeps the document from the AI: the
  *  read is refused `AI_RUN_READ_NO_AI` (C-22.23), whatever the run's `pages` bound allows — the bound is not consulted.
  *  Null otherwise: the bound is then judged by `finishedBound` as every bound is. A limit that is not an object is no
- *  limit; `limits` that is not a list is none. The detail never quotes a limit's reason. Pure; never throws. */
+ *  limit; `limits` that is not a list is none. The detail never quotes a limit's reason. Pure; never throws.
+ *  @param {unknown} [asked] `{ limits }`
+ *  @returns {Refusal | null} */
 export function checkPagesRead(asked) {
-  const { limits = null } = asked && typeof asked === "object" ? asked : {};
-  const keeps = (l) => l != null && typeof l === "object" && !Array.isArray(l) && l.on !== false
-    && (l.uses == null || (Array.isArray(l.uses) && l.uses.includes("read")));
-  if (!(Array.isArray(limits) && limits.some(keeps))) return null;
+  const keeps = isObj(asked) && isList(asked.limits) && asked.limits.some((l) => isObj(l) && !isList(l) && l.on !== false
+    && (l.uses == null || (isList(l.uses) && l.uses.includes("read"))));
+  if (!keeps) return null;
   return refusal("AI_RUN_READ_NO_AI",
     "this document is kept away from the assistant by a limit on its material, so the run may not read inside it, "
       + "whatever its reading bound allows (R26). Nothing was read");
@@ -790,9 +862,12 @@ export function checkPagesRead(asked) {
  *  1 or more: a level with a document in scope was looked at. Otherwise `{holds: false, code, check, translation}`, C-22.31's
  *  row: a level that had no document in scope was not looked at, so no absence is written for it. A scope that is absent,
  *  not an object, or states no whole `documents` (a string, a fraction, a negative, an infinity, one inherited rather than
- *  stated) does not hold: fail closed. `agent-harness` R18 asks it before it composes a candidate. Pure; never throws. */
+ *  stated) does not hold: fail closed. `agent-harness` R18 asks it before it composes a candidate. Pure; never throws.
+ *  @param {unknown} [asked] `{ scope }` */
 export function levelEmptyHolds(asked) {
-  const has = (o, k) => o !== null && typeof o === "object" && Object.prototype.hasOwnProperty.call(o, k);
+  /** @param {unknown} o @param {string} k @returns {o is Fields} */
+  const has = (o, k) => isObj(o) && Object.prototype.hasOwnProperty.call(o, k);
+  /** @type {unknown} */
   let documents = null;
   try {
     if (has(asked, "scope") && has(asked.scope, "documents")) documents = asked.scope.documents;
@@ -847,7 +922,8 @@ export const PROJECT_GATE_GROUNDS = {
  *  *"a project's contents are private to its participants"* (BOB #16). Every other kind names no project.
  *  `RUN_CONTEXTS` holds two kinds; an unvocabularied one (REC-69's delegated asymmetry — the open does
  *  not fence the word) is read as naming none, never as a project the caller did not say, which is how
- *  it was read before this item too (its citers were looked up, and a non-question has none). */
+ *  it was read before this item too (its citers were looked up, and a non-question has none).
+ *  @param {unknown} contextType @returns {boolean} */
 export function runConsultsProjects(contextType) {
   return String(contextType ?? "") === "project";
 }
@@ -919,13 +995,20 @@ export function runConsultsProjects(contextType) {
  *  7.12's skeleton rule means the existence of a project can itself be
  *  something an outsider is not entitled to, and a refusal that leaks the
  *  roster of projects touching a question would be this gate defeating the
- *  visibility rule it sits beside. */
+ *  visibility rule it sits beside.
+ *  @param {unknown} [asked] `{ actor, contextType, contextId, projects, projectsJoined }`
+ *  @returns {{ permitted: true, applied: boolean, ground: "NO_MEMBER_BEHIND_CALLER" | "INQUIRY" | "PARTICIPANT",
+ *              why: string, projects: number,
+ *              ok?: undefined, code?: undefined, check?: undefined, translation?: undefined, detail?: undefined }
+ *            | (Refusal & { permitted?: undefined, applied?: undefined, ground?: undefined, why?: undefined,
+ *                           projects?: undefined })} */
 export function projectGate(asked) {
-  const { actor = null, contextType = null, contextId = null, projects = [], projectsJoined = [] } =
-    asked && typeof asked === "object" ? asked : {};
+  /** @type {Fields} */
+  const given = isObj(asked) ? asked : {};
+  const { actor = null, contextType = null, contextId = null } = given;
   const who = actor == null ? "" : String(actor).trim();
-  const all = Array.isArray(projects) ? projects.map(String) : [];
-  const mine = Array.isArray(projectsJoined) ? projectsJoined.map(String) : [];
+  const all = isObj(asked) && isList(asked.projects) ? asked.projects.map(String) : [];
+  const mine = isObj(asked) && isList(asked.projectsJoined) ? asked.projectsJoined.map(String) : [];
   const label = `${contextType == null ? "" : String(contextType)} ${contextId == null ? "" : String(contextId)}`.trim()
                 || word("run-rules.named_context");
 
@@ -991,9 +1074,13 @@ export function projectGate(asked) {
  *       a question when it is over a project.
  *    4. Otherwise nothing here; `projectGate` then asks participation over a project the caller can SEE.
  *  The refusal for 2 and 3 is built ONLY from what the caller sent, so a mismatch, an absent id and a hidden one
- *  are one object. Rule 1's detail differs from it only by the word the caller sent, which reveals nothing. */
+ *  are one object. Rule 1's detail differs from it only by the word the caller sent, which reveals nothing.
+ *  @param {unknown} [asked] `{ contextType, contextId, found }`
+ *  @returns {Refusal | null} */
 export function checkRunContextKind(asked) {
-  const { contextType = null, contextId = null, found = null } = asked && typeof asked === "object" ? asked : {};
+  /** @type {Fields} */
+  const given = isObj(asked) ? asked : {};
+  const { contextType = null, contextId = null, found = null } = given;
   const said = String(contextType ?? "");
   const id = JSON.stringify(String(contextId ?? "").slice(0, 200));
   if (!Object.prototype.hasOwnProperty.call(RUN_CONTEXTS, said))
@@ -1017,7 +1104,8 @@ export function checkRunContextKind(asked) {
  *  are ONE principal, which is the ruling's parenthesis. A member id carries no `/` (`memberAdd`'s shape),
  *  so the first `/` is the credential's. A principal with NO member behind it — a token class, an
  *  organisation-kind key (`class:ai/<tokenId>`) — is compared WHOLE: an organisation key acts for the group
- *  with nobody individual behind it, so two such keys are two principals, not one. Whitespace is nobody. */
+ *  with nobody individual behind it, so two such keys are two principals, not one. Whitespace is nobody.
+ *  @param {unknown} principal @returns {string} */
 export function runPrincipalOf(principal) {
   const s = principal == null ? "" : String(principal).trim();
   if (!s.startsWith("member:")) return s;
@@ -1038,9 +1126,13 @@ export function runPrincipalOf(principal) {
  *  NO ADMINISTRATOR BYPASS — an administrator SEES every project and DIRECTS none (§4), and ending someone
  *  else's run directs their work. NO EMPTY BYPASS either: a caller the control plane stamped with nothing
  *  matches nobody, which is the fail-closed direction (a run nobody may drive by hand still ends by its own
- *  lease and bounds, through the reaper, which asks nobody). */
+ *  lease and bounds, through the reaper, which asks nobody).
+ *  @param {unknown} [asked] `{ caller, principal, act }`
+ *  @returns {Refusal | null} */
 export function runPrincipalGate(asked) {
-  const { caller = null, principal = null, act = null } = asked && typeof asked === "object" ? asked : {};
+  /** @type {Fields} */
+  const given = isObj(asked) ? asked : {};
+  const { caller = null, principal = null, act = null } = given;
   const who = runPrincipalOf(caller), owner = runPrincipalOf(principal);
   if (who && owner && who === owner) return null;
   /* REC-165 (INVESTIGATIVE-SESSION.md §11 item 5, rule 1, BOB #25): the run's two PRODUCTIONS ask this too, and
@@ -1064,14 +1156,21 @@ export function runPrincipalGate(asked) {
  *  out and then stopped heartbeating was stopped by the budget — reporting the
  *  lease there would name the symptom and hide the cause. Ties are broken by
  *  RUN_BOUNDS' declaration order so the answer is deterministic and a suite can
- *  pin it. */
+ *  pin it.
+ *  @param {unknown} bounds the budget rows
+ *  @param {unknown} [opts] `{ expired, offered }`
+ *  @returns {string} */
 export function finishedBound(bounds, opts) {
-  const { expired = false, offered = null } = opts && typeof opts === "object" ? opts : {};
+  /** @type {Fields} */
+  const given = isObj(opts) ? opts : {};
+  const { expired = false, offered = null } = given;
   if (offered != null && offered !== "") return String(offered);
-  const rows = Array.isArray(bounds) ? bounds : [];
+  const rows = isList(bounds) ? bounds : [];
   const order = Object.keys(RUN_BOUNDS);
+  /* a row that is no object or function has no `allowed` (its `Number` is NaN), so it is never hit */
   const hit = rows
-    .filter((r) => r && Number(r.allowed) > 0 && Number(r.consumed) >= Number(r.allowed))
+    .filter(hasMembers)
+    .filter((r) => Number(r.allowed) > 0 && Number(r.consumed) >= Number(r.allowed))
     .sort((a, b) => order.indexOf(String(a.bound)) - order.indexOf(String(b.bound)))[0];
   if (hit) return String(hit.bound);
   if (expired) return "lease";
@@ -1081,11 +1180,13 @@ export function finishedBound(bounds, opts) {
 /** The DEC-49 translation for a code, read from the one map. Exported so a
  *  surface (and the suite that stands in for one) resolves a code it RECEIVED
  *  rather than computing a refusal — DEC-8 as amended, whose protection is that
- *  the code must be received and never inferred. */
+ *  the code must be received and never inferred.
+ *  @param {unknown} code @returns {string | null} */
 export function translationOf(code) {
   /* An own-property test, so `__proto__` and `constructor` name no code (R11: a code's translation, or null). */
   const key = String(code);
-  return Object.prototype.hasOwnProperty.call(AI_RUN_CHECKS, key) ? AI_RUN_CHECKS[key].translation : null;
+  const row = CHECK_ROWS.get(key);
+  return row === undefined ? null : row.translation;
 }
 
 export { AI_RUN_CHECKS };

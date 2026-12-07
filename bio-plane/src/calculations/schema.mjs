@@ -6,6 +6,24 @@
  * Rows are appended and never rewritten, except a calculation's `recompute_status`, `accepted_*` and its latest
  * results, each change of which is appended to `calc_recomputes` (a version chain). */
 
+/** @import { SqlHandle } from "../record-core/index.mjs" */
+
+/**
+ * R29: one of this module's table declarations, as record-core's `declareTable` takes it.
+ * @typedef {Object} CalcTableDecl
+ * @property {string} name
+ * @property {"clear"} purge
+ * @property {"none"} expunge
+ * @property {"stored"} derive
+ * @property {boolean} version_chain
+ * @property {"yes" | "never" | "admin-only"} export
+ * @property {"source" | "bundle" | "group"} sight
+ * @property {string[]} keys
+ */
+/** What a declaration states beside its name and the classes every one shares.
+ *  @typedef {{ export: "yes" | "never" | "admin-only", sight: "source" | "bundle" | "group", keys: string[], version_chain?: boolean }} DeclExtra */
+
+/** R29: the tables' SQL, each statement ended by `;`. @type {string} */
 export const CALCULATIONS_SCHEMA = `
 -- R1–R3: one row per declared table, keyed by its canonical bytes' sha256 (no id prefix). bundle_id is the source
 -- capture's bundle, whose sight the table takes.
@@ -219,10 +237,11 @@ CREATE TABLE IF NOT EXISTS calc_pattern_cursor (
 );
 `;
 
+/** @param {string} name @param {DeclExtra} extra @returns {Readonly<CalcTableDecl>} */
 const cls = (name, extra) => Object.freeze({ name, purge: "clear", expunge: "none", derive: "stored",
   version_chain: false, ...extra });
 
-/** R29: the declarations, as record-core's `declareTable` takes them. */
+/** R29: the declarations, as record-core's `declareTable` takes them. @type {ReadonlyArray<Readonly<CalcTableDecl>>} */
 export const CALCULATIONS_TABLES = Object.freeze([
   cls("calc_tables", { export: "yes", sight: "source", keys: ["bundle_id"] }),
   cls("calc_table_bytes", { export: "never", sight: "source", keys: ["bundle_id"] }),
@@ -244,13 +263,15 @@ export const CALCULATIONS_TABLES = Object.freeze([
 ]);
 
 /* Columns added to a table after it was first made: [table, column, declaration]. */
+/** @type {ReadonlyArray<readonly [string, string, string]>} */
 const ADDED = Object.freeze([["calculations", "input_shas_json", "TEXT"], ["calc_draws", "question", "TEXT"], ["calc_inputs", "engine_json", "TEXT"],
   /* G55: an ingest over INGEST_INLINE_ROWS runs in slices; a row stored before has none of these and reads as done (R-OLD) */
   ["calc_ingests", "state", "TEXT"], ["calc_ingests", "next_row", "INTEGER"], ["calc_ingests", "attempts", "INTEGER"],
   ["calc_ingests", "rows_total", "INTEGER"], ["calc_ingests", "written_count", "INTEGER"], ["calc_ingests", "not_written_count", "INTEGER"],
   ["calc_ingests", "table_sha", "TEXT"], ["calc_ingests", "stop_reason", "TEXT"], ["calc_ingests", "finished_at", "TEXT"]]);
 
-/** Creates the tables where absent, and adds a column added since a table was made. Idempotent. */
+/** Creates the tables where absent, and adds a column added since a table was made. Idempotent.
+ *  @param {SqlHandle} sql the store's SQL handle @returns {void} */
 export function migrateCalculations(sql) {
   const bare = CALCULATIONS_SCHEMA.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
   for (const s of bare.split(";").map((x) => x.trim()).filter(Boolean)) sql.exec(s);
