@@ -19,21 +19,60 @@ import { biasOf } from "../../../src/bias/index.mjs";
 import { inquiryOf, inquiryFindings } from "../../../src/inquiry/index.mjs";
 import { standardsOf } from "../../../src/standards/index.mjs";
 import { captureOf } from "../../../src/capture/index.mjs";
+/** @import { PromoteAnswer } from "../../../src/promotion/index.mjs" */
+/** @import { FrontMap } from "../../../src/record-grammar/frontmatter.mjs" */
+/** @import { Standards } from "../../../src/standards/index.mjs" */
 
+/** A value node:sqlite binds. @typedef {null | number | bigint | string | Uint8Array} SqlBinding */
+/** A value of the test's tables, none of which holds a blob. @typedef {null | number | bigint | string} ColumnValue */
+/** A row the stand-in's SQL answers, column to value. @typedef {{readonly [column: string]: ColumnValue}} Row */
+/**
+ * The storage stand-in: the node:sqlite database, its SQL (answering an array of rows, a statement with no columns an
+ * empty one) and its transactions (savepoints, rolled back when `fn` throws).
+ * @typedef {{readonly db: DatabaseSync, readonly sql: {readonly exec: (q: string, ...args: unknown[]) => Row[]}, readonly transactionSync: <T>(fn: () => T) => T}} Storage
+ */
+/** A basis leg as `inquiryMd` writes it; every member but `target` absent is not written. @typedef {{target: string, role?: string | undefined, grade?: string | undefined, grade_axis?: string | undefined, grade_source?: string | undefined, ground?: string | undefined, author?: string | undefined, date?: string | undefined, note?: string | undefined, content_id?: string | undefined}} Leg */
+/** A reference as `inquiryMd` writes it (`rel` absent is `cites`, `status` absent is `confirmed`). @typedef {{target: string, rel?: string | undefined, status?: string | undefined, reason?: string | undefined}} Ref */
+/** A ground entry as `inquiryMd` writes it. @typedef {{ground: string, asserted_by: string, at: string}} GroundEntry */
+/**
+ * `inquiryMd`'s options: the question, legs, references (absent: a confirmed `cites` per leg target), state and prior
+ * state, extra front-matter lines, grounds, subject entity, state-history lines (`"[]"` for none), disposition reason
+ * (a YAML scalar as written) and session-log lines; `pkg`, read by `world().inquiry` only, joins the promotion's package.
+ * @typedef {{question?: string, legs?: Leg[], refs?: Ref[] | null, state?: string, prior?: string, extra?: string[],
+ *            grounds?: GroundEntry[] | null, subject?: string | null, history?: string | string[], disposition?: string,
+ *            body?: string[], pkg?: {[member: string]: unknown}}} InquiryOpts
+ */
+/** A capture held as a file of an information bundle. @typedef {{path: string, text: string, sha: string}} Cap */
+/** A project's citation as `projMd` writes it: a target id, or the target with its status. @typedef {string | {target: string, status?: string | undefined}} ProjectCite */
+/** A dependent `onRaised`'s stand-in answers. @typedef {{bundle_id: string, ord: number, target: unknown}} Dependent */
+
+/** @param {string | Uint8Array} s @returns {string} */
 export const sha = (s) => createHash("sha256").update(typeof s === "string" ? Buffer.from(s, "utf8") : s).digest("hex");
-const bind = (v) => (v === undefined ? null : typeof v === "boolean" ? (v ? 1 : 0) : v);
+/* A value read where the code reads a member of it: absent (null or undefined), it throws the TypeError the read itself
+   would throw; present, it is handed back narrowed. No runtime change. */
+/** @template T @param {T | null | undefined} v @param {string} member @returns {T} */
+const present = (v, member) => {
+  if (v === null || v === undefined) throw new TypeError(`Cannot read properties of ${v} (reading '${member}')`);
+  return v;
+};
+/* A binding as node:sqlite takes it; anything else is handed on for SQLite to judge. */
+/** @param {unknown} v @returns {SqlBinding} */
+const bind = (v) => /** @type {SqlBinding} */ (v === undefined ? null : typeof v === "boolean" ? (v ? 1 : 0) : v);
 
+/** @returns {Storage} */
 export function storage() {
   const db = new DatabaseSync(":memory:");
   let n = 0;
   const sql = {
+    /** @param {string} q @param {...unknown} args @returns {Row[]} */
     exec(q, ...args) {
       const st = db.prepare(q);
-      return st.columns().length ? st.all(...args.map(bind)).map((r) => ({ ...r })) : (st.run(...args.map(bind)), []);
+      return st.columns().length ? st.all(...args.map(bind)).map((r) => /** @type {Row} */ ({ ...r })) : (st.run(...args.map(bind)), []);
     },
   };
   return {
     db, sql,
+    /** @template T @param {() => T} fn @returns {T} */
     transactionSync(fn) {
       const sp = `sp${n++}`;
       db.exec(`SAVEPOINT ${sp}`);
@@ -43,14 +82,18 @@ export function storage() {
   };
 }
 
+/** A member's id as the plane writes it. @param {string} id @returns {string} */
 export const V = (id) => `member:${id}`;
+/** @type {string} */
 export const MACHINE = "class:daemon";
+/** @type {string} */
 export const NOW = "2026-09-28T01:00:00Z";
 
 /* The column the store's additive list still creates on record-core's `bundles`, where this module wrote the subject
    entity until T19 (R40; since then it is written to this module's own table, and the column is inert). A store
    written before T18 also held the leg count and the superseded-by index there (`legacyColumns`, R36's move). */
 const BUNDLE_COLUMNS = ["inquiry_subject_entity TEXT"];
+/** @type {string[]} */
 export const LEGACY_BUNDLE_COLUMNS = ["inquiry_basis_count INTEGER", "inquiry_superseded_by TEXT"];
 /* The strength columns as they stood on `bundles` before strength moved them to `strength_cache` (its R23; legacy-store
    added them). No strength module is registered here, so the real retrieval's search reads them where they stand. */
@@ -62,7 +105,12 @@ const STRENGTH_COLUMNS = ["inquiry_capture_strength TEXT", "inquiry_capture_stat
  *  its search), instead of the stand-in whose selections the test controls. `legacyColumns`: `bundles` as a store
  *  written before T18 holds it (R36's move). `bias`: the real bias module over the same storage, migrated, with this
  *  module's findings registered with it as `plane` registers them (R53, `inquiryFindings`). `view`: the active
- *  jurisdiction view the dated waits read their time zone from (R55, R57), a function; absent, the record's own. */
+ *  jurisdiction view the dated waits read their time zone from (R55, R57), a function; absent, the record's own.
+ *  `caseMembers` and `published` answer publication's facts; `group` the producing group; `standards` the real standards
+ *  module (R11); `duties` is handed to inquiry as given. The answer is the world as built here.
+ *  @param {{caseMembers?: Set<unknown>, published?: unknown, group?: string, realRetrieval?: boolean, legacyColumns?: boolean,
+ *           bias?: boolean, view?: unknown, standards?: boolean, duties?: unknown, calculations?: unknown,
+ *           capture?: boolean}} [options] */
 export function world({ caseMembers = new Set(), published = null, group = "test-group", realRetrieval = false,
                         legacyColumns = false, bias: withBias = false, view = undefined, standards: withStandards = false,
                         duties = undefined, calculations = undefined, capture: withCapture = false } = {}) {
@@ -96,17 +144,19 @@ export function world({ caseMembers = new Set(), published = null, group = "test
   connections.migrate();
   /* R20: the selection is retrieval's own, the real one (K4990); `select(name, members)` makes it through `selectionCreate` and
      the test keeps asking by `name`, which is mapped to the handle the real code minted */
+  /** @type {Map<unknown, ColumnValue | undefined>} */
   const selections = new Map();
   const log = observationLogOf(host, { record, membership, provenance: prov, extraction });
   log.migrate();
   const real = retrievalOf(host, { record, membership, promotion, extraction, observation: observationOf(log, st.sql), now: () => Date.parse(clock.now) });
   const retrieval = new Proxy(real, { get: (t, p) => (p === "selectionResolve"
-    ? (args) => t.selectionResolve({ ...args, handle: selections.get(args?.handle) ?? args?.handle })
+    ? (/** @type {{[member: string]: unknown} | undefined} */ args) => t.selectionResolve({ ...args, handle: selections.get(args?.handle) ?? args?.handle })
     : typeof t[p] === "function" ? t[p].bind(t) : t[p]) });
   retrieval.migrate();
   const bias = withBias ? biasOf(host, { record, membership, promotion, entities: null }) : null;
   if (bias) bias.migrate();
   /* R11: the real standards module on the same host, over the test profile (its R1's cite recognition), with no events */
+  /** @type {Standards | null} */
   let standards = null;
   if (withStandards) {
     record.setSetting("jurisdiction_profiles", ["test-port-ellery"], "admin");
@@ -121,22 +171,30 @@ export function world({ caseMembers = new Set(), published = null, group = "test
                               ...(standards ? { standards } : {}), ...(duties !== undefined ? { duties } : {}) });
   k.migrate();
   if (bias) bias.registerWorkProducts("finding", inquiryFindings(host, bias));
+  /** @type {unknown[]} */
   const raisedCalls = [];
   let n = 0;
   const w = {
     st, host, record, membership, promotion, prov, bias, standards, held, extraction, content, entities, connections, retrieval, k, clock, selections, raisedCalls,
     caseMembers, groupRef,
+    /** The first row `q` answers, or null. @param {string} q @param {...unknown} a @returns {Row | null} */
     row: (q, ...a) => st.sql.exec(q, ...a)[0] ?? null,
+    /** Every row `q` answers. @param {string} q @param {...unknown} a @returns {Row[]} */
     rows: (q, ...a) => st.sql.exec(q, ...a),
-    count: (t) => st.sql.exec(`SELECT COUNT(*) AS n FROM ${t}`)[0].n,
+    /* COUNT(*) answers one row always: the stand-in's own statement, read as it answers. */
+    /** The rows table `t` holds. @param {string} t @returns {ColumnValue | undefined} */
+    count: (t) => /** @type {Row} */ (st.sql.exec(`SELECT COUNT(*) AS n FROM ${t}`)[0]).n,
     /** An information bundle registering one capture per text, fetched directly from an address. `chain`, when given
      *  (a text-source chain, null for a reading with none, or a function of the capture's index answering either or
      *  undefined for no reading), gives each capture a reading carrying it, which extraction projects through the
-     *  promotion (its R19, R20). */
+     *  promotion (its R19, R20). `via` (false for none) is the route of each capture's receipt. Answers the captures' digests.
+     *  @param {string} id @param {string[]} [texts]
+     *  @param {{via?: string | false | null, chain?: unknown}} [options] @returns {string[]} */
     doc(id, texts = ["the text of " + id], { via = "direct", chain = undefined } = {}) {
       const caps = texts.map((t, i) => ({ path: `snapshots/c${i}.txt`, text: t, sha: sha(t) }));
       const files = [{ path: "bundle.md", text: infoMd(id) }];
       for (const c of caps) files.push({ path: c.path, text: c.text });
+      /** @param {number} i */
       const readingOf = (i) => {
         const ch = typeof chain === "function" ? chain(i) : chain;
         return ch === undefined ? null
@@ -154,46 +212,59 @@ export function world({ caseMembers = new Set(), published = null, group = "test
                              captureSha: c.sha, retrieved: "2026-09-27T00:00:00Z", via });
       return caps.map((c) => c.sha);
     },
-    /** An inquiry, created through promotion (so inquiry's check and projection run). */
+    /** An inquiry, created through promotion (so inquiry's check and projection run).
+     *  @param {string} id @param {InquiryOpts} [opts] @returns {PromoteAnswer} */
     inquiry(id, opts = {}) {
       const r = w.promote(id, inquiryMd(id, opts), null, opts.pkg);
       if (!r.ok) throw new Error(`fixture inquiry refused: ${JSON.stringify(r).slice(0, 600)}`);
       return r;
     },
-    /** A promotion of `text` as `id`'s bundle.md over its head (or a creation). */
+    /** A promotion of `text` as `id`'s bundle.md over its head (or a creation); `extra` joins the package.
+     *  @param {string} id @param {string} text @param {string | null} [base] @param {{[member: string]: unknown} | undefined} [extra]
+     *  @returns {PromoteAnswer} */
     promote(id, text, base = undefined, extra = {}) {
       const head = record.head(id);
       const b = base === undefined ? (head ? head.bundleSha : null) : base;
       return promotion.promote({ bundleId: id, base: b, snapKey: `k${++n}`, author: "member:alice",
         files: [{ path: "bundle.md", text }], meta: { object_type: "inquiry" }, ...(extra || {}) });
     },
-    text: (id) => record.readFile(id, "bundle.md")?.text ?? null,
+    /** `id`'s bundle.md as stored inline, or null. @param {string} id @returns {string | null} */
+    text: (id) => { const f = record.readFile(id, "bundle.md"); return (f && "text" in f ? f.text : undefined) ?? null; },
+    /** A project titled `title`, owned by `owner`, citing `cites`; answers its id. @param {string} title @param {string} owner
+     *  @param {ProjectCite[]} [cites] @returns {string} */
     project(title, owner, cites = []) {
       const r = promotion.promote({ base: null, snapKey: `k${++n}`, author: `member:${owner}`, ownerMemberId: owner,
         files: [{ path: "bundle.md", text: projMd(title, cites) }], meta: { object_type: "project" } });
       if (!r.ok) throw new Error(`fixture project refused: ${JSON.stringify(r).slice(0, 400)}`);
       return r.bundleId;
     },
+    /** An active member `id`. @param {string} id @param {{role?: string}} [options] */
     member(id, { role = "member" } = {}) {
       st.sql.exec(`INSERT INTO members (member_id, cover, handle, role, status, capabilities, created, updated)
                    VALUES (?, ?, ?, ?, 'active', '["contribute"]', 't', 't')`, id, `Cover ${id}`, `h_${id}`, role);
     },
+    /** A body entity. @param {string} id @param {string} [label] */
     entity(id, label = id) { st.sql.exec(`INSERT OR IGNORE INTO entities (entity_id, kind, label, at) VALUES (?, 'body', ?, ?)`, id, label, clock.now); },
+    /** A resolution of `ref` in a capture to an entity at `grade`. @param {string} capSha @param {string} bundleId
+     *  @param {string} ref @param {string} entityId @param {string} grade */
     resolve(capSha, bundleId, ref, entityId, grade) {
       st.sql.exec(`INSERT OR REPLACE INTO resolutions (capture_sha, bundle_id, ref, entity_id, grade, method, established, at)
                    VALUES (?, ?, ?, ?, ?, 'test', ?, ?)`, capSha, bundleId, ref, entityId, grade,
                   grade === "A" || grade === "B" ? 1 : 0, clock.now);
     },
     listen() {
-      k.onRaised("reevaluation", (a) => { raisedCalls.push(a); return [{ bundle_id: "DEP", ord: 0, target: a.target }]; });
+      k.onRaised("reevaluation", (/** @type {{target: unknown}} */ a) => { raisedCalls.push(a); return [{ bundle_id: "DEP", ord: 0, target: a.target }]; });
     },
-    /** R11: a standard declared by `by` over a document-extent passage of a fresh document, with `fields` over these. */
+    /** R11: a standard declared by `by` over a document-extent passage of a fresh document, with `fields` over these
+     *  (or a function of the passage's content id answering them); answers the standard's id.
+     *  @param {{[field: string]: unknown} | ((contentId: string) => {[field: string]: unknown})} [fields] @param {string} [by] */
     standard(fields = {}, by = "member:bob") {
       const id = `INFO-2026-${String(9000 + ++n)}-law`;
       const [cap] = w.doc(id, [`the text of the bylaw ${n}`]);
-      const m = content.mint({ bundleId: id, captureSha: cap, extent: { kind: "document" }, mintedBy: by });
+      /* `doc` answers one digest per text given: one here */
+      const m = content.mint({ bundleId: id, captureSha: /** @type {string} */ (cap), extent: { kind: "document" }, mintedBy: by });
       if (!m.ok) throw new Error(`fixture mint refused: ${JSON.stringify(m).slice(0, 300)}`);
-      const r = standards.standardDeclare({ cite: "PEBL § 12", kind: "ordinance", issuer: "Port Ellery Selectboard",
+      const r = present(standards, "standardDeclare").standardDeclare({ cite: "PEBL § 12", kind: "ordinance", issuer: "Port Ellery Selectboard",
         reason: "The group holds the selectboard to its own bylaw.", text: [m.content_id],
         period: { from: "2020-01-01", to: "2030-12-31" }, author: by, viewer: by,
         ...(typeof fields === "function" ? fields(m.content_id) : fields) });
@@ -202,16 +273,20 @@ export function world({ caseMembers = new Set(), published = null, group = "test
     },
     /** A real selection named `name`: an enumeration of `members` (visible to the admin, owner "o"), or, for none, a query that
      *  matches nothing (an empty enumeration is not one retrieval makes). With `moved`, the first member is then revised, so the
-     *  set has moved since it was selected (retrieval R20). */
+     *  set has moved since it was selected (retrieval R20).
+     *  @param {string} name @param {string[]} members @param {{moved?: boolean}} [options] */
     select(name, members, { moved = false } = {}) {
       let made = null;
       void retrieval.selectionCreate(members.length ? { owner: "o", viewer: "admin", ids: members }
                                                     : { owner: "o", viewer: "admin", q: "no-bundle-reads-this-words-7f3a" })
-        .then((r) => { made = r; });
+        .then((/** @type {unknown} */ r) => { made = r; });
       const row = st.sql.exec(`SELECT handle FROM selections WHERE owner='o' ORDER BY created DESC, rowid DESC LIMIT 1`)[0];
-      selections.set(name, row.handle);
-      if (moved) w.promote(members[0], `${w.text(members[0])}\nAfter the selection, a note.\n`);
+      selections.set(name, present(row, "handle").handle);
+      /* a moved selection is asked of one with members: the first is there */
+      const first = /** @type {string} */ (members[0]);
+      if (moved) w.promote(first, `${w.text(first)}\nAfter the selection, a note.\n`);
     },
+    /** `id`'s front matter, or null. @param {string} id @returns {FrontMap | null} */
     fm: (id) => parseFm(w.text(id)),
   };
   return w;
@@ -219,13 +294,16 @@ export function world({ caseMembers = new Set(), published = null, group = "test
 
 import { parseFrontmatter } from "../../../src/record-grammar/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
+/** @param {string | null} t @returns {FrontMap | null} */
 const parseFm = (t) => (t ? parseFrontmatter(t).data : null);
 
 /** An inquiry document. `legs`: [{target, role?, grade?, grade_axis?, grade_source?, ground?, author?, date?, note?,
- *  content_id?}]; `refs` defaults to a confirmed `cites` entry per leg target. */
+ *  content_id?}]; `refs` defaults to a confirmed `cites` entry per leg target.
+ *  @param {string} id @param {InquiryOpts} [opts] @returns {string} */
 export function inquiryMd(id, { question = `Is ${id} answered?`, legs = [], refs = null, state = "open",
                                prior = "null", extra = [], grounds = null, subject = null, history = "[]",
                                disposition = '""', body = [] } = {}) {
+  /** @type {Ref[]} */
   const references = refs ?? [...new Set(legs.map((l) => l.target))].map((t) => ({ target: t, rel: "cites" }));
   return ["---", `id: ${id}`, "object_type: inquiry", "schema: inquiry@1", `title: "${question}"`,
     `current_state: ${state}`, `prior_state: ${prior}`, `created: "2026-09-27T00:00:00Z"`,
@@ -249,6 +327,7 @@ export function inquiryMd(id, { question = `Is ${id} answered?`, legs = [], refs
     word("conformance.falsify"), "", "## Session Log", "", ...body, "## Review Notes", ""].join("\n");
 }
 
+/** An information document's bundle.md. @param {string} id @returns {string} */
 export function infoMd(id) {
   return ["---", `id: ${id}`, "object_type: information", "schema: information@1", `title: "Document ${id}"`,
           "current_state: collected", "prior_state: null", `created: "2026-09-27T00:00:00Z"`,
@@ -256,14 +335,17 @@ export function infoMd(id) {
           "---", "", "## Summary", "", "A document.", ""].join("\n");
 }
 
+/** A project's bundle.md citing `cites`. @param {string} title @param {ProjectCite[]} [cites] @returns {string} */
 export function projMd(title, cites = []) {
   return ["---", "object_type: project", "schema: project@1", `title: "${title}"`, "current_state: forming",
           "prior_state: null", `created: "2026-09-27T00:00:00Z"`, `last_updated: "2026-09-27T00:00:00Z"`,
-          ...(cites.length ? ["references:", ...cites.flatMap((c) => [`  - target: ${c.target || c}`, "    rel: cites",
-            `    status: ${c.status || "confirmed"}`])] : ["references: []"]),
+          ...(cites.length ? ["references:", ...cites.flatMap((c) => [`  - target: ${typeof c === "string" ? c : c.target || c}`, "    rel: cites",
+            `    status: ${typeof c === "string" ? "confirmed" : c.status || "confirmed"}`])] : ["references: []"]),
           "state_history: []", "---", "", "## Objective", "", "Find out.", ""].join("\n");
 }
 
+/** A capture's provenance entry, acquired at grade B from the address its path names.
+ *  @param {Cap} c @returns {{[member: string]: unknown}} */
 export function provDoc(c) {
   return {
     file: c.path, locator: `https://example.org/${c.path}`, retrieved: "2026-09-27T00:00:00Z",
