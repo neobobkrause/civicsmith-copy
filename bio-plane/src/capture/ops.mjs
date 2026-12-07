@@ -163,10 +163,12 @@ function putTooLarge(size, request, bound, { storeName, cls }) {
  *  request-body entry of `PLATFORM_FIGURES`) is refused 413 naming its size and the figure before one byte is read, and a body that goes past it while it streams is
  *  refused and cancelled. The body is held ONCE (the old read held the request's buffer and a copy for the digest): its bytes are collected into one buffer as they
  *  arrive, hashed as they arrive, and put; the byte `ledger` (`runtime-limits`; none handed, none counted) counts what is held and is empty again when the put is
- *  answered. `bounds` only lowers the figures (a scaled bound for a test).
+ *  answered. `bounds` only lowers the figures (a scaled bound for a test). Every answer but the object's bytes is what the
+ *  caller's `json` or `storageAbsent` answers, handed back as it is (the control plane's helpers answer a Response).
+ *  @template J, A
  *  @param {Request} req @param {URL} url @param {OpEnv} env
- *  @param {{json: JsonFn, storageAbsent: StorageAbsentFn, requiredArgument: RequiredArgumentFn, key: (sha: string) => string, storeName: string, cls: string, ledger?: Ledger | null, bounds?: Bounds | null}} h
- *  @returns {Promise<Response>} */
+ *  @param {{json: (body: unknown, status?: number) => J, storageAbsent: (op: string, detail: string) => A, requiredArgument: RequiredArgumentFn, key: (sha: string) => string, storeName: string, cls: string, ledger?: Ledger | null, bounds?: Bounds | null}} h
+ *  @returns {Promise<J | A | Response>} */
 export async function captureObjectOp(req, url, env, { json, storageAbsent, requiredArgument, key, storeName, cls, ledger = null, bounds = null }) {
   if (typeof env.CAPTURES?.get !== "function") return storageAbsent("capture", "R2 is not configured on this instance");
   const sha = (url.searchParams.get("sha256") || "").toLowerCase();

@@ -343,7 +343,7 @@ test("R110 (control): an upload that is not an archive registers no `unpack` row
   const r = await up(v.c, z);
   assert.ok(!r.ok && "job" in r);
   const job = r.job;
-  assert.ok(job && typeof job === "object" && !Array.isArray(job));
+  assert.ok(job && typeof job === "object" && !Array.isArray(job) && "kind" in job);
   assert.deepEqual([r.ok, r.reason, job.kind], [false, "JOB_NOT_REGISTERED", "unpack"]);
   assert.deepEqual(tables(v), t0, "nothing filed");
 });
@@ -442,6 +442,15 @@ const door = (b, extra = {}) => ({
   /** @param {string} d */
   key: (d) => `bio/captures/${d}`, storeName: "bio", cls: "member", ...extra,
 });
+/* A put's answer as the door's `json` makes it (every answer of these puts): its status and capture's own answer. */
+/** What these tests read of a put's answer (R21, R111). @typedef {{readonly ok?: unknown, readonly existed?: unknown, readonly bytes?: unknown, readonly reason?: unknown, readonly size?: unknown, readonly bound?: unknown, readonly got?: unknown}} PutBody */
+/** @param {unknown} out @returns {{status: number, body: PutBody}} */
+const answerOf = (out) => {
+  assert.ok(typeof out === "object" && out !== null && "status" in out && "body" in out);
+  const { status, body } = out;
+  assert.ok(typeof status === "number" && typeof body === "object" && body !== null);
+  return { status, body };
+};
 /** @param {Uint8Array} bytes */
 const putUrl = (bytes) => new URL("http://x/capture?sha256=" + digest(bytes));
 
@@ -450,7 +459,7 @@ test("R111 (G124b; R21): a put holds its body once, counted by the byte ledger: 
   const ledger = byteLedger();
   const body = varied(24 * MiB, 2);
   const { req } = putOf(body);
-  const out = await captureObjectOp(req, putUrl(body), { CAPTURES: b }, door(b, { ledger }));
+  const out = answerOf(await captureObjectOp(req, putUrl(body), { CAPTURES: b }, door(b, { ledger })));
   assert.deepEqual([out.status, out.body.ok, out.body.existed, out.body.bytes], [200, true, false, body.length]);
   const stored = b.held.get(`bio/captures/${digest(body)}`);
   assert.ok(stored);
@@ -463,7 +472,7 @@ test("R111 (G124b; R21): a put holds its body once, counted by the byte ledger: 
   const l2 = byteLedger(); const b2 = bucket();
   const { req: r2 } = putOf(body, { declare: false });
   assert.equal(r2.headers.get("content-length"), null, "no length declared");
-  assert.equal((await captureObjectOp(r2, putUrl(body), { CAPTURES: b2 }, door(b2, { ledger: l2 }))).body.ok, true);
+  assert.equal(answerOf(await captureObjectOp(r2, putUrl(body), { CAPTURES: b2 }, door(b2, { ledger: l2 }))).body.ok, true);
   assert.ok(l2.peak() > body.length && l2.peak() <= 2 * body.length, `bounded without a declared length (${l2.peak()})`);
   assert.equal(l2.held(), 0);
   const stored2 = b2.held.get(`bio/captures/${digest(body)}`);
@@ -481,7 +490,7 @@ test("R111 (R21's put refusals): a put declaring more than the request ceiling o
   /* no length declared: refused at the first chunk past the figure, cancelled, nothing written */
   const lie = new Uint8Array(4 * MiB).fill(3);
   const { req: req2, s: s2 } = putOf(lie, { declare: false });
-  const o2 = await captureObjectOp(req2, putUrl(lie), { CAPTURES: b }, door(b, { bounds: { request: 2 * MiB } }));
+  const o2 = answerOf(await captureObjectOp(req2, putUrl(lie), { CAPTURES: b }, door(b, { bounds: { request: 2 * MiB } })));
   assert.equal(o2.status, 413, "past the figure while streaming");
   assert.deepEqual([o2.body.reason, o2.body.size, o2.body.bound, s2.cancelled], ["TOO_LARGE", 3 * MiB, 2 * MiB, true]);
   assert.equal(b.calls.filter((c) => c[0] === "put").length, 0);
@@ -489,25 +498,25 @@ test("R111 (R21's put refusals): a put declaring more than the request ceiling o
   const longer = new Uint8Array(3 * MiB).fill(4);
   const s3 = streamOf(longer, MiB);
   const req3b = new Request("http://x/capture?sha256=" + digest(longer), { method: "PUT", body: s3.stream, headers: { "content-length": String(MiB) }, duplex: "half" });
-  const o3b = await captureObjectOp(req3b, putUrl(longer), { CAPTURES: b }, door(b));
+  const o3b = answerOf(await captureObjectOp(req3b, putUrl(longer), { CAPTURES: b }, door(b)));
   assert.deepEqual([o3b.status, o3b.body.ok, o3b.body.bytes], [200, true, longer.length]);
   /* a wrong digest is INTEGRITY, as before */
   const putsBefore = b.calls.filter((c) => c[0] === "put").length;
   const body = te.encode("some bytes");
   const req3 = new Request("http://x/capture?sha256=" + "0".repeat(64), { method: "PUT", body, headers: { "content-length": String(body.length) } });
-  const o3 = await captureObjectOp(req3, new URL("http://x/capture?sha256=" + "0".repeat(64)), { CAPTURES: b }, door(b));
+  const o3 = answerOf(await captureObjectOp(req3, new URL("http://x/capture?sha256=" + "0".repeat(64)), { CAPTURES: b }, door(b)));
   assert.deepEqual([o3.status, o3.body.reason, o3.body.got], [400, "INTEGRITY", digest(body)]);
   assert.equal(b.calls.filter((c) => c[0] === "put").length, putsBefore, "nothing was stored for a refused put");
   /* an object already held is not rewritten, and the body at a scaled ceiling is accepted */
   const ok = te.encode("exactly at the figure");
   const putsThen = b.calls.filter((c) => c[0] === "put").length;
-  const o4 = await captureObjectOp(putOf(ok).req, putUrl(ok), { CAPTURES: b }, door(b, { bounds: { capture: ok.length } }));
+  const o4 = answerOf(await captureObjectOp(putOf(ok).req, putUrl(ok), { CAPTURES: b }, door(b, { bounds: { capture: ok.length } })));
   assert.deepEqual([o4.status, o4.body.ok, o4.body.existed], [200, true, false]);
-  const o5 = await captureObjectOp(putOf(ok).req, putUrl(ok), { CAPTURES: b }, door(b, { bounds: { capture: ok.length } }));
+  const o5 = answerOf(await captureObjectOp(putOf(ok).req, putUrl(ok), { CAPTURES: b }, door(b, { bounds: { capture: ok.length } })));
   assert.deepEqual([o5.body.existed, b.calls.filter((c) => c[0] === "put").length], [true, putsThen + 1]);
 });
 /** @param {Request} req @param {Uint8Array} big @param {CapturesBucket} b */
-async function captureObjectOf(req, big, b) { return captureObjectOp(req, putUrl(big), { CAPTURES: b }, door(b)); }
+async function captureObjectOf(req, big, b) { return answerOf(await captureObjectOp(req, putUrl(big), { CAPTURES: b }, door(b))); }
 
 test("R111 (the sentences): a refusal carries the key of its sentence and the figure, never a literal of this module's own: the request ceiling's key is this module's stand-in, the capture ceiling's is the table row's", async () => {
   const w = setup();
