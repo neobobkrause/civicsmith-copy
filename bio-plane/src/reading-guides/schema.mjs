@@ -3,6 +3,14 @@
  * proposals, kept apart (R12). No table names a bundle, so record-core's single-bundle purge leaves them and the
  * whole-store purge clears them (R9, K23). Civicsmith's guides are frozen data and in no table (R1). */
 
+/** @import { SqlHandle } from "../membership/index.mjs" */
+
+/**
+ * R9 (record-core R21): one table's declaration, as this module hands it to `declareTable`.
+ * @typedef {{readonly name: string, readonly keys: readonly string[], readonly purge: "clear", readonly expunge: "none",
+ *   readonly export: "admin-only", readonly sight: "group", readonly derive: "stored", readonly version_chain: boolean}} GuideTableClass
+ */
+
 export const READING_GUIDES_SCHEMA = `
 -- R2, R3, R6, R7: one row per group guide, its current state. items_json is the items as R4 passed them (canonical
 -- JSON). based_on is a guide's or proposal's id, or an adopted offer's digest (sha256:<hex>); offered_by the
@@ -49,6 +57,7 @@ CREATE TABLE IF NOT EXISTS reading_guide_proposals (
 
 /** R9 (record-core R21): the tables, declared explicitly. A group guide's sight is the group's (`sight: "group"`); the
  *  history is appended, never overwritten (`version_chain`). */
+/** @param {string} name @param {boolean} version_chain @returns {GuideTableClass} */
 const entry = (name, version_chain) => Object.freeze({
   name, keys: Object.freeze([]), purge: "clear", expunge: "none", export: "admin-only", sight: "group",
   derive: "stored", version_chain,
@@ -56,10 +65,12 @@ const entry = (name, version_chain) => Object.freeze({
 export const READING_GUIDES_TABLE_CLASSES = Object.freeze([
   entry("reading_guides", false), entry("reading_guide_history", true), entry("reading_guide_proposals", false),
 ]);
+/** @type {readonly string[]} */
 export const READING_GUIDES_TABLES = Object.freeze(READING_GUIDES_TABLE_CLASSES.map((e) => e.name));
 
 /** Creates the tables where absent, and adds R13's `purpose` to a store made before it (every guide there a reading
- *  guide). Idempotent. */
+ *  guide). Idempotent.
+ *  @param {SqlHandle} sql @returns {void} */
 export function migrateReadingGuides(sql) {
   const bare = READING_GUIDES_SCHEMA.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
   for (const s of bare.split(";").map((x) => x.trim()).filter(Boolean)) sql.exec(s);

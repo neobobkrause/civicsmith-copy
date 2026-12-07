@@ -49,6 +49,117 @@ import { checkGuide, GUIDE_PURPOSES } from "./check.mjs";
 import { CIVICSMITH_GUIDES, GUIDE_KINDS } from "./library.mjs";
 import { READING_GUIDES_TABLE_CLASSES, migrateReadingGuides } from "./schema.mjs";
 import { word, localize } from "../setup-words/index.mjs";
+/** @import { RecordCore, MintExhausted } from "../record-core/index.mjs" */
+/** @import { Membership, SqlHandle } from "../membership/index.mjs" */
+/** @import { ProposalState } from "../record-grammar/labels.mjs" */
+/** @import { View, GuideItem as ProfileGuideItem } from "../../../jurisdictions/types.mjs" */
+/** @import { GuideRefusal, GuideRefusalCode } from "./checks.mjs" */
+/** @import { GuideItem, ProcedureItem } from "./check.mjs" */
+/** @import { CivicsmithGuide, MeasuredUse } from "./library.mjs" */
+
+/**
+ * The storage a Durable Object hands its modules (`ctx.storage`), the part this module and the providers it builds on
+ * the same storage read: its SQL handle, as membership states it.
+ * @typedef {Object} ReadingGuidesStorage
+ * @property {SqlHandle} sql
+ * @property {<T>(fn: () => T) => T} [transactionSync] the storage's own transaction, where it has one
+ * @property {undefined} [storage] a storage holds no storage of its own
+ */
+/** What `readingGuidesOf` is handed: a Durable Object's context, its storage under `storage`. @typedef {{storage: ReadingGuidesStorage}} ReadingGuidesHost */
+/**
+ * What `readingGuidesOf` and `ReadingGuides` are handed beside the host (the header's `deps`).
+ * @typedef {Object} ReadingGuidesDeps
+ * @property {ReadingGuidesStorage} [storage] the storage; absent, the host's
+ * @property {RecordCore} [record] absent, record-core's on the same host
+ * @property {Membership} [membership] absent, membership's on the same host
+ * @property {(() => string) | null} [now] the module's clock, an ISO instant; absent, the wall clock
+ * @property {(() => string | null) | null} [groupSlug] the group's slug an offer is labeled with (R6)
+ * @property {readonly CivicsmithGuide[]} [civicsmith] Civicsmith's library; absent, `CIVICSMITH_GUIDES`
+ * @property {(() => View) | null} [profileView] the active profiles combined (R13); absent, `combine` over record-core's setting
+ */
+/** `ReadingGuides`' own parts: the storage, record-core and membership it is built on, with the deps beside them. @typedef {ReadingGuidesDeps & {storage: ReadingGuidesStorage, record: RecordCore, membership: Membership}} ReadingGuidesParts */
+/** R13: the active profiles' view where none combines. @typedef {{action_kinds?: undefined, procedure_guides?: undefined}} NoView */
+/** R2, R13: a guide's purpose. @typedef {"reading" | "procedure"} GuidePurpose */
+/** R3: a review's verdict. @typedef {"approve" | "refuse"} GuideVerdict */
+/** An object's fields, read as values of no known kind. @typedef {{readonly [field: string]: unknown}} Fields */
+
+/**
+ * R2, R3, R7, R13: a group guide's row, as this module writes `reading_guides`.
+ * @typedef {Object} GuideRow
+ * @property {string} guide_id
+ * @property {string} kind
+ * @property {string} purpose
+ * @property {string} origin
+ * @property {string} items_json
+ * @property {string} state
+ * @property {string} author
+ * @property {string | null} reviewed_by
+ * @property {string | null} based_on
+ * @property {string | null} offered_by
+ * @property {string} created_at
+ * @property {string} updated_at
+ */
+/** R15: a group guide's row with its first approval. @typedef {GuideRow & {approved_seq: number, approved_at: string}} ApprovedGuideRow */
+/** R3, R7: one row of a guide's history. @typedef {{act: string, state: string, by_member: string, reason: string | null, at: string}} HistoryRow */
+/** R12: a machine proposal's row. @typedef {{proposal_id: string, kind: string, purpose: string, items_json: string, run: string, proposed_by: string, at: string}} ProposalRow */
+/** A held guide's row and an adopted offer's: its id and state. @typedef {{guide_id: string, state: string}} HeldRow */
+
+/** R2, R3, R6, R7: a guide's items as stored (R4 passed them; null where they no longer read as JSON). @typedef {GuideItem[] | ProcedureItem[] | null} StoredItems */
+/**
+ * R5, R8: a group guide as a viewer sees it.
+ * @typedef {Object} GroupGuideView
+ * @property {string} id
+ * @property {string} kind
+ * @property {string} purpose
+ * @property {string} origin
+ * @property {StoredItems} items
+ * @property {string} state
+ * @property {string} author
+ * @property {string | null} reviewed_by
+ * @property {string | null} based_on
+ * @property {string | null} offered_by
+ */
+/**
+ * R1, R5, R8: one of Civicsmith's guides as a viewer sees it.
+ * @typedef {Object} CivicGuideView
+ * @property {string} id
+ * @property {string} kind
+ * @property {"reading"} purpose
+ * @property {"civicsmith"} origin
+ * @property {GuideItem[]} items
+ * @property {string} state
+ * @property {string} author
+ * @property {string} reviewed_by
+ * @property {string | null} based_on
+ * @property {string} approved_by
+ * @property {MeasuredUse} measured_use
+ */
+/** R5, R8: a guide as a viewer sees it. @typedef {GroupGuideView | CivicGuideView} GuideView */
+/** R12: a proposal's label. @typedef {{by: string | null, state: ProposalState, machine_work: boolean, says: string}} GuideProposalLabel */
+
+/** R2, R13: a draft made. @typedef {{ok: true, guide: string, state: "usable_by_author", purpose: GuidePurpose, at: string}} GuideDrafted */
+/** R12, R13: a proposal stored. @typedef {{ok: true, proposal: string, purpose: GuidePurpose, label: GuideProposalLabel, at: string}} GuideProposed */
+/** R12: one proposal as a viewer sees it. @typedef {{proposal: string, kind: string, purpose: string, items: StoredItems, run: string, at: string, label: GuideProposalLabel}} ProposalView */
+/** R12: the proposals the viewer may see. @typedef {{ok: true, proposals: ProposalView[], truncated: boolean}} GuideProposalList */
+/** R3: a review made. @typedef {{ok: true, guide: string, verdict: GuideVerdict, state: string, at: string}} GuideReviewed */
+/** R7: a guide retired. @typedef {{ok: true, guide: string, state: "retired", at: string}} GuideRetired */
+/** R6 (K31): what the channel between groups is handed. @typedef {{format: string, bytes: string, digest: string, group: string, guide: string}} GuideChannelOffer */
+/** R6 (K31): the channel between groups; its answer is reported as it is, its failure changes nothing. @typedef {(offer: GuideChannelOffer) => unknown} GuideChannel */
+/** R6 (K31): a registration taken. @typedef {{ok: true, module: string}} ChannelRegistered */
+/** R6 (K31): a registration refused, a starting module's error with no row. @typedef {{ok: false, reason: "PROVIDER_MALFORMED", detail: string} | {ok: false, reason: "PROVIDER_DECLARED", module: string, detail: string}} ChannelRefused */
+/** R6: what the channel did with an offer: still pending, its answer, or its failure's message. @typedef {{module: string, pending: true} | {module: string, answer: unknown} | {module: string, failed: string}} ChannelReport */
+/** R6: an offer, or a proposal for Civicsmith's library, made. @typedef {{ok: true, guide: string, bytes: string, digest: string, group: string, at: string, channel?: ChannelReport}} GuideExported */
+/** R6, R13: an offer adopted, or the guide already adopted from it (`already`). @typedef {{ok: true, already: true, guide: string, state: string, purpose: GuidePurpose, based_on: string, offered_by: string} | {ok: true, guide: string, state: "draft", purpose: GuidePurpose, based_on: string, offered_by: string, at: string}} GuideAdopted */
+/** R5, R13: a candidate guide passed over because R4 no longer passes it. @typedef {{guide: string, origin: string, reason: GuideRefusalCode, item: number | null}} GuideWithheld */
+/** R5: the reading guide in force for a kind, or none. @typedef {{ok: true, kind: string | null, guide: GuideView | null, origin: string | null, withheld: GuideWithheld[]}} GuideInForce */
+/** R8, R13: the guides the viewer may see. @typedef {{ok: true, guides: GuideView[], truncated: boolean}} GuideList */
+/** R13, R14: the label every procedure-guide answer carries. @typedef {Readonly<{key: string, says: string}>} ProcedureGuideLabel */
+/** R13, R15: the profile's procedure guide for a kind. @typedef {{origin: "profile", items: ProfileGuideItem[], status: string | null, basis: string | null}} ProfileProcedureGuide */
+/** R13, R15: a group's approved procedure guide. @typedef {{guide: string, origin: string, items: StoredItems, approved_by: string | null, approved_at: string}} GroupProcedureGuide */
+/** R13: a procedure guide passed over because R4 no longer passes it. @typedef {{guide: string | null, origin: string, profile: string | null, reason: GuideRefusalCode, item: number | null}} ProcedureWithheld */
+/** R13, R15: the procedure guides for an action kind. @typedef {{ok: true, kind: string | null, guides: (ProfileProcedureGuide | GroupProcedureGuide)[], withheld: ProcedureWithheld[], label: {key: string, says: string}}} ProcedureGuides */
+/** R3, R7: one act of a guide's history. @typedef {{act: string, state: string, by: string, reason: string | null, at: string}} GuideHistoryEntry */
+/** R3, R7: one guide with its history. @typedef {{ok: true, guide: GuideView, history: GuideHistoryEntry[]}} GuideRead */
 
 export { READING_GUIDES_CHECKS, READING_GUIDES_WORDS } from "./checks.mjs";
 export { checkGuide, registerConductCheck, conductCheckHolder, LOOK_FOR_OPENERS, CONDUCT_LISTS, ITEMS_MAX, LABEL_MAX,
@@ -58,9 +169,11 @@ export { CIVICSMITH_GUIDES, GUIDE_KINDS, civicsmithGuideProblems, freezeLibrary 
 export { READING_GUIDES_SCHEMA, READING_GUIDES_TABLES, READING_GUIDES_TABLE_CLASSES } from "./schema.mjs";
 
 /** The terms: a guide's origins and states. */
+/** @type {readonly string[]} */
 export const GUIDE_ORIGINS = Object.freeze(["civicsmith", "group", "adopted"]);
+/** @type {readonly string[]} */
 export const GUIDE_STATES = Object.freeze(["draft", "usable_by_author", "group", "retired"]);
-/** R3: a review's two verdicts. */
+/** R3: a review's two verdicts. @type {readonly string[]} */
 export const GUIDE_VERDICTS = Object.freeze(["approve", "refuse"]);
 /** R8: the most guides one list answers. */
 export const GUIDES_MAX = 200;
@@ -71,7 +184,7 @@ export const GUIDE_OFFER_FORMAT = "bio-reading-guide-offer/1";
 export const GUIDE_LIBRARY_PROPOSAL_FORMAT = "bio-reading-guide-library-proposal/1";
 
 /** R13, R14: the label every procedure-guide answer carries, keyed for the surface, in canon's words (v0.2 rule 11):
- *  `words.json`'s `guide.procedure.legalinfo` (protected), read by that key, never a copy. */
+ *  `words.json`'s `guide.procedure.legalinfo` (protected), read by that key, never a copy. @type {ProcedureGuideLabel} */
 export const PROCEDURE_GUIDE_LABEL = Object.freeze({ key: "guide.procedure.legalinfo",
                                                      says: READING_GUIDES_WORDS["guide.procedure.legalinfo"] });
 
@@ -83,22 +196,52 @@ export const GUIDE_PROPOSAL_STATES = Object.freeze({
   unstated: word("reading-guides.proposed_reading_guide"),
 });
 
-/** R12: a proposal's label, `{by, state, machine_work, says}`. */
+/** R12: a proposal's label, `{by, state, machine_work, says}`. @param {string | null} [proposedBy] @returns {GuideProposalLabel} */
 export function guideProposalLabel(proposedBy) {
   const state = lawProposalState(proposedBy);
   return { by: proposedBy ?? null, state, machine_work: state === "machine_proposed", says: GUIDE_PROPOSAL_STATES[state] };
 }
 
+/** @param {unknown} v @returns {string} */
 const str = (v) => (typeof v === "string" ? v.trim() : "");
+/** @param {unknown} v @returns {v is Fields} */
 const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+/** @param {unknown} v @returns {v is readonly unknown[]} */
+const isList = (v) => Array.isArray(v);
+/** @param {unknown} v @returns {v is string} */
+const isText = (v) => typeof v === "string";
+/** @param {string} s @returns {unknown} */
 const safeJson = (s) => { try { return JSON.parse(s); } catch { return null; } };
+/** @param {unknown} a @returns {Fields} */
 const argsOf = (a) => (isObj(a) ? a : {});
+/** A stored guide's or proposal's items, as this module wrote them (`canonicalJson` of the items R4 passed).
+ *  @param {string} json @returns {StoredItems} */
+const itemsOf = (json) => /** @type {StoredItems} its own table's items_json, written from R4's answer */ (safeJson(json));
+/** R2, R13: one of `GUIDE_PURPOSES`. @param {unknown} v @returns {v is GuidePurpose} */
+const isPurpose = (v) => typeof v === "string" && GUIDE_PURPOSES.includes(v);
+/** R3: one of `GUIDE_VERDICTS`. @param {unknown} v @returns {v is GuideVerdict} */
+const isVerdict = (v) => typeof v === "string" && GUIDE_VERDICTS.includes(v);
+/** R6: the channel's answer as a promise, as `sent && typeof sent.then === "function"` reads it.
+ *  @param {unknown} v @returns {v is {then: (ok: null, failed: () => void) => unknown}} */
+const isThenable = (v) => !!v && (typeof v === "object" || typeof v === "function") && "then" in v && typeof v.then === "function";
+/** R6: a failure that carries a message, as `e && e.message` reads it. @param {unknown} v @returns {v is {message: unknown}} */
+const hasMessage = (v) => !!v && (typeof v === "object" || typeof v === "function") && "message" in v;
+/** R6 (K31): any function may be registered as the channel; what it answers is reported as it is. @param {unknown} v @returns {v is GuideChannel} */
+const isChannel = (v) => typeof v === "function";
 
 export class ReadingGuides {
-  #sql; #record; #membership; #now; #groupSlug; #civicsmith; #profileView; #channel = null;
+  /** @type {SqlHandle} */ #sql;
+  /** @type {RecordCore} */ #record;
+  /** @type {Membership} */ #membership;
+  /** @type {() => string} */ #now;
+  /** @type {() => string | null} */ #groupSlug;
+  /** @type {readonly CivicsmithGuide[]} */ #civicsmith;
+  /** @type {(() => View) | null} */ #profileView;
+  /** @type {{module: string, fn: GuideChannel} | null} */ #channel = null;
 
+  /** @param {ReadingGuidesParts} parts */
   constructor({ storage, record, membership, now = null, groupSlug = null, civicsmith = CIVICSMITH_GUIDES,
-                profileView = null } = {}) {
+                profileView = null }) {
     this.#sql = storage.sql;
     this.#record = record;
     this.#membership = membership;
@@ -109,17 +252,23 @@ export class ReadingGuides {
     migrateReadingGuides(this.#sql);   // the tables exist once the instance does, so no caller migrates
   }
 
-  /** The module's tables, created at construction; kept, idempotent, for the composition root's migration pass. */
+  /** The module's tables, created at construction; kept, idempotent, for the composition root's migration pass. @returns {void} */
   migrate() { migrateReadingGuides(this.#sql); }
 
+  /** Rows of this module's own tables. @param {string} q @param {...unknown} a @returns {unknown[]} */
   #rows(q, ...a) { return [...this.#sql.exec(q, ...a)]; }
+  /** @param {string} q @param {...unknown} a @returns {unknown} */
   #one(q, ...a) { return this.#rows(q, ...a)[0] ?? null; }
+  /** Rows of `reading_guides`, its own table. @param {string} q @param {...unknown} a @returns {GuideRow[]} */
+  #guideRows(q, ...a) { return /** @type {GuideRow[]} its own table, reading_guides */ (this.#rows(q, ...a)); }
+  /** @returns {string} */
   #instant() { return stampInstant("second", Date.parse(this.#now())); }
 
   /* ================================================================ who acts, who sees */
 
   /* The member `who` names when that member is active or an administrator, else null (a machine, a blank stamp, a
      viewer naming no member, a member not active). */
+  /** @param {unknown} who @returns {string | null} */
   #member(who) {
     if (!str(who) || isMachineIdentity(str(who))) return null;
     let m = null;
@@ -134,6 +283,7 @@ export class ReadingGuides {
   }
 
   /* R8, R9: whether `viewer` sees the group's guides and proposals. */
+  /** @param {unknown} viewer @returns {boolean} */
   #seesGroup(viewer) {
     if (viewer === undefined || viewer === null) return true;
     const g = viewerPredicate(viewer);
@@ -142,9 +292,11 @@ export class ReadingGuides {
     return this.#member(viewer) !== null;
   }
 
+  /** @param {unknown} id @returns {CivicsmithGuide | null} */
   #civic(id) { return this.#civicsmith.find((g) => g.id === id) ?? null; }
 
   /* R13: the active profiles combined (`jurisdictions` R12–R16), or an empty view when none is set or none combines. */
+  /** @returns {View | NoView} */
   #view() {
     try {
       if (this.#profileView) { const v = this.#profileView(); return isObj(v) ? v : {}; }
@@ -156,51 +308,67 @@ export class ReadingGuides {
   }
 
   /* R13: the action kinds of the active profiles' view. */
+  /** @param {View | NoView} [view] @returns {string[]} */
   #actionKinds(view = this.#view()) {
-    return Array.isArray(view.action_kinds) ? view.action_kinds.map((k) => (isObj(k) ? k.kind : null)).filter((k) => typeof k === "string") : [];
+    const kinds = view.action_kinds;
+    return isList(kinds) ? kinds.map((k) => (isObj(k) ? k.kind : null)).filter(isText) : [];
   }
 
-  /* R2, R13: `kind`'s refusal for `purpose`, or null when the kind is one of that purpose's. */
-  #kindRefused(kind, purpose) {
-    if (purpose === "reading") return GUIDE_KINDS.includes(kind) ? null : kindRefusal(kind, purpose, GUIDE_KINDS);
-    if (purpose === "procedure") { const k = this.#actionKinds(); return k.includes(kind) ? null : kindRefusal(kind, purpose, k); }
-    return kindRefusal(kind, purpose, null);
+  /* R2, R13: `kind` and `purpose` where the kind is one of that purpose's, or the refusal. */
+  /** @param {unknown} kind @param {unknown} purpose @returns {{refused: GuideRefusal} | {refused: null, kind: string, purpose: GuidePurpose}} */
+  #kindFor(kind, purpose) {
+    if (purpose === "reading")
+      return typeof kind === "string" && GUIDE_KINDS.includes(kind) ? { refused: null, kind, purpose } : { refused: kindRefusal(kind, purpose, GUIDE_KINDS) };
+    if (purpose === "procedure") {
+      const k = this.#actionKinds();
+      return typeof kind === "string" && k.includes(kind) ? { refused: null, kind, purpose } : { refused: kindRefusal(kind, purpose, k) };
+    }
+    return { refused: kindRefusal(kind, purpose, null) };
   }
 
   /* A held group guide's row, or null. */
-  #held(id) { return isGuideId(id) ? this.#one(`SELECT * FROM reading_guides WHERE guide_id=?`, id) : null; }
+  /** @param {unknown} id @returns {GuideRow | null} */
+  #held(id) { return isGuideId(id) ? this.#guideRows(`SELECT * FROM reading_guides WHERE guide_id=?`, id)[0] ?? null : null; }
 
   /* The guide an act names, or its refusal: Civicsmith's are read-only, a retired one is done with. */
+  /** @param {unknown} id @returns {{refused: GuideRefusal, row: null} | {refused: null, row: GuideRow}} */
   #actOn(id) {
-    if (isGuideId(id) && this.#civic(id)) return { refused: readOnly(id) };
+    if (typeof id === "string" && isGuideId(id) && this.#civic(id)) return { refused: readOnly(id), row: null };
     const row = this.#held(id);
-    if (!row) return { refused: noSuchGuide(id) };
-    if (row.state === "retired") return { refused: retiredRefusal(id) };
-    return { row };
+    if (!row) return { refused: noSuchGuide(id), row: null };
+    if (row.state === "retired") return { refused: retiredRefusal(row.guide_id), row: null };
+    return { refused: null, row };
   }
 
+  /** @param {string} id @param {string} act @param {string} state @param {string} by @param {string | null} reason @param {string} at @returns {void} */
   #history(id, act, state, by, reason, at) {
     this.#sql.exec(`INSERT INTO reading_guide_history (guide_id, act, state, by_member, reason, at) VALUES (?,?,?,?,?,?)`,
       id, act, state, by, reason ?? null, at);
   }
 
+  /** @param {string} at @returns {{refused: null, id: string} | {refused: MintExhausted}} */
   #mint(at) {
     const r = this.#record.allocId("GUD", at.slice(0, 4));
-    return r && typeof r.id === "string" ? { id: r.id } : { refused: r };
+    /* record-core's answer is the id, or MINT_EXHAUSTED (its R-stated `{id} | MintExhausted`) */
+    if (r && "ok" in r && r.ok === false) return { refused: r };
+    const id = r.id;
+    if (typeof id !== "string") throw new TypeError("record-core answered a mint with neither an id nor MINT_EXHAUSTED");
+    return { refused: null, id };
   }
 
   /* ================================================================ R2: a member's draft */
 
   /** R2, R13: `{kind, items, purpose?, based_on?, by}`. Usable by its author at once. `purpose` `reading` (the
    *  default) or `procedure`. `based_on`, when given, names a guide the author sees, one of Civicsmith's, or a proposal
-   *  (R12). Answers `{ok, guide, state, purpose}`. */
+   *  (R12). Answers `{ok, guide, state, purpose}`.
+   *  @param {unknown} args @returns {GuideDrafted | GuideRefusal | MintExhausted} */
   guideDraft(args) {
-    const { kind, items, purpose: p, based_on: basedOn, by } = argsOf(args);
+    const { kind: k, items, purpose: p, based_on: basedOn, by } = argsOf(args);
     const member = this.#member(by);
     if (!member) return memberRefusal(localize("reading-guides.index.writing_a_reading_guide", "writing a reading guide"));
-    const purpose = purposeOf(p);
-    const badKind = this.#kindRefused(kind, purpose);
-    if (badKind) return badKind;
+    const kp = this.#kindFor(k, purposeOf(p));
+    if (kp.refused) return kp.refused;
+    const { kind, purpose } = kp;
     const checked = checkGuide(items, purpose);
     if (!checked.ok) return checked;
     const basis = basedOn === undefined || basedOn === null || basedOn === "" ? null : basedOn;
@@ -213,20 +381,23 @@ export class ReadingGuides {
     return this.#record.transact(() => {
       const m = this.#mint(at);
       if (m.refused) return m.refused;
+      /** @type {GuideDrafted} */
+      const drafted = { ok: true, guide: m.id, state: "usable_by_author", purpose, at };
       this.#sql.exec(`INSERT INTO reading_guides (guide_id, kind, purpose, origin, items_json, state, author, reviewed_by,
                         based_on, offered_by, created_at, updated_at) VALUES (?,?,?,'group',?,'usable_by_author',?,NULL,?,NULL,?,?)`,
         m.id, kind, purpose, canonicalJson(checked.items), member, basis, at, at);
       this.#history(m.id, "draft", "usable_by_author", member, null, at);
-      return { ok: true, guide: m.id, state: "usable_by_author", purpose, at };
+      return drafted;
     });
   }
 
   /* ================================================================ R12: a machine's proposal, apart */
 
   /** R12, R13: `{kind, items, purpose?, run, by}`, `by` a machine credential and `run` the run that proposed it. Stored
-   *  apart from the guides, labeled; it is no guide. Answers `{ok, proposal, purpose, label}`. */
+   *  apart from the guides, labeled; it is no guide. Answers `{ok, proposal, purpose, label}`.
+   *  @param {unknown} args @returns {GuideProposed | GuideRefusal | MintExhausted} */
   guidePropose(args) {
-    const { kind, items, purpose: p, run, by } = argsOf(args);
+    const { kind: k, items, purpose: p, run, by } = argsOf(args);
     /* DEC-49 REGION is-guide-machine */
     if (!str(by) || !isMachineIdentity(str(by)))
       return refusal("GUIDE_PROPOSAL_NOT_MACHINE", localize("reading-guides.index.a_proposed_guide_is_a", "a proposed guide is a machine credential's work; a member writes a guide directly. Nothing was written."));
@@ -235,9 +406,9 @@ export class ReadingGuides {
     if (!str(run) || str(run).length > RUN_MAX)
       return refusal("GUIDE_RUN_MISSING", localize("reading-guides.index.a_proposed_guide_names_the", "a proposed guide names the run that proposed it, in at most {RUN_MAX} characters. Nothing was written.", { RUN_MAX: String(RUN_MAX) }));
     /* END DEC-49 REGION is-guide-run */
-    const purpose = purposeOf(p);
-    const badKind = this.#kindRefused(kind, purpose);
-    if (badKind) return badKind;
+    const kp = this.#kindFor(k, purposeOf(p));
+    if (kp.refused) return kp.refused;
+    const { kind, purpose } = kp;
     const checked = checkGuide(items, purpose);
     if (!checked.ok) return checked;
     const at = this.#instant();
@@ -246,21 +417,24 @@ export class ReadingGuides {
       if (m.refused) return m.refused;
       this.#sql.exec(`INSERT INTO reading_guide_proposals (proposal_id, kind, purpose, items_json, run, proposed_by, at)
                       VALUES (?,?,?,?,?,?,?)`, m.id, kind, purpose, canonicalJson(checked.items), str(run), str(by), at);
-      return { ok: true, proposal: m.id, purpose, label: guideProposalLabel(str(by)), at };
+      /** @type {GuideProposed} */
+      const proposed = { ok: true, proposal: m.id, purpose, label: guideProposalLabel(str(by)), at };
+      return proposed;
     });
   }
 
-  /** R12: the proposals the viewer may see, newest first, at most 200 (`truncated`), each with its label. */
+  /** R12: the proposals the viewer may see, newest first, at most 200 (`truncated`), each with its label.
+   *  @param {unknown} args @returns {GuideProposalList} */
   guideProposals(args) {
     try {
       const { kind, viewer, limit } = argsOf(args);
       if (!this.#seesGroup(viewer)) return { ok: true, proposals: [], truncated: false };
       const n = capOf(limit);
-      const rows = kind === undefined || kind === null
+      const rows = /** @type {ProposalRow[]} its own table, reading_guide_proposals */ (kind === undefined || kind === null
         ? this.#rows(`SELECT * FROM reading_guide_proposals ORDER BY at DESC, proposal_id LIMIT ?`, n + 1)
-        : this.#rows(`SELECT * FROM reading_guide_proposals WHERE kind=? ORDER BY at DESC, proposal_id LIMIT ?`, String(kind), n + 1);
+        : this.#rows(`SELECT * FROM reading_guide_proposals WHERE kind=? ORDER BY at DESC, proposal_id LIMIT ?`, String(kind), n + 1));
       return { ok: true, truncated: rows.length > n,
-               proposals: rows.slice(0, n).map((r) => ({ proposal: r.proposal_id, kind: r.kind, purpose: r.purpose, items: safeJson(r.items_json),
+               proposals: rows.slice(0, n).map((r) => ({ proposal: r.proposal_id, kind: r.kind, purpose: r.purpose, items: itemsOf(r.items_json),
                  run: r.run, at: r.at, label: guideProposalLabel(r.proposed_by) })) };
     } catch {
       return { ok: true, proposals: [], truncated: false };
@@ -271,13 +445,15 @@ export class ReadingGuides {
 
   /** R3: `{guide, verdict, reason, by}` by an active member other than the guide's author. `approve` makes it the
    *  group's; `refuse` keeps it as it was (its author's, or an adopted guide still unusable) with the reason, which a
-   *  refusal must give. R4 runs again over its items. Answers `{ok, guide, verdict, state}`. */
+   *  refusal must give. R4 runs again over its items. Answers `{ok, guide, verdict, state}`.
+   *  @param {unknown} args @returns {GuideReviewed | GuideRefusal} */
   guideReview(args) {
     const { guide, verdict, reason, by } = argsOf(args);
     const member = this.#member(by);
     if (!member) return memberRefusal(localize("reading-guides.index.reviewing_a_reading_guide", "reviewing a reading guide"));
-    const { row, refused } = this.#actOn(guide);
-    if (refused) return refused;
+    const acted = this.#actOn(guide);
+    if (acted.refused) return acted.refused;
+    const { row } = acted;
     /* DEC-49 REGION is-guide-reviewable */
     if (row.state !== "usable_by_author" && row.state !== "draft")
       return refusal("GUIDE_NOT_REVIEWABLE", localize("reading-guides.index.guide_id_is_already_the", "{guide_id} is already the team's. Nothing was written.", { guide_id: String(row.guide_id) }), { guide: row.guide_id });
@@ -287,7 +463,7 @@ export class ReadingGuides {
       return refusal("GUIDE_REVIEW_BY_AUTHOR", localize("reading-guides.index.guide_id_was_written_or", "{guide_id} was written or adopted by the member reviewing it. Nothing was written.", { guide_id: String(row.guide_id) }), { guide: row.guide_id });
     /* END DEC-49 REGION is-guide-reviewer */
     /* DEC-49 REGION is-guide-verdict */
-    if (!GUIDE_VERDICTS.includes(verdict))
+    if (!isVerdict(verdict))
       return refusal("GUIDE_VERDICT_UNKNOWN", localize("reading-guides.index.a_reviews_verdict_is_approve", "a review's verdict is approve or refuse. Nothing was written."), { guide: row.guide_id });
     /* END DEC-49 REGION is-guide-verdict */
     const why = str(reason);
@@ -303,7 +479,9 @@ export class ReadingGuides {
       if (verdict === "approve")
         this.#sql.exec(`UPDATE reading_guides SET state='group', reviewed_by=?, updated_at=? WHERE guide_id=?`, member, at, row.guide_id);
       this.#history(row.guide_id, verdict, state, member, why || null, at);
-      return { ok: true, guide: row.guide_id, verdict, state, at };
+      /** @type {GuideReviewed} */
+      const reviewed = { ok: true, guide: row.guide_id, verdict, state, at };
+      return reviewed;
     });
   }
 
@@ -311,13 +489,15 @@ export class ReadingGuides {
 
   /** R7: `{guide, reason, by}`. A guide that is its author's (`usable_by_author`, or an adopted `draft`) is retired by
    *  its author; a group's guide by any active member other than its author (R3's approvers). The guide stays
-   *  readable. Answers `{ok, guide, state: "retired"}`. */
+   *  readable. Answers `{ok, guide, state: "retired"}`.
+   *  @param {unknown} args @returns {GuideRetired | GuideRefusal} */
   guideRetire(args) {
     const { guide, reason, by } = argsOf(args);
     const member = this.#member(by);
     if (!member) return memberRefusal(localize("reading-guides.index.retiring_a_reading_guide", "retiring a reading guide"));
-    const { row, refused } = this.#actOn(guide);
-    if (refused) return refused;
+    const acted = this.#actOn(guide);
+    if (acted.refused) return acted.refused;
+    const { row } = acted;
     const approver = row.state === "group" ? row.author !== member : row.author === member;
     /* DEC-49 REGION is-guide-approver */
     if (!approver)
@@ -331,16 +511,19 @@ export class ReadingGuides {
     return this.#record.transact(() => {
       this.#sql.exec(`UPDATE reading_guides SET state='retired', updated_at=? WHERE guide_id=?`, at, row.guide_id);
       this.#history(row.guide_id, "retire", "retired", member, str(reason), at);
-      return { ok: true, guide: row.guide_id, state: "retired", at };
+      /** @type {GuideRetired} */
+      const retired = { ok: true, guide: row.guide_id, state: "retired", at };
+      return retired;
     });
   }
 
   /* ================================================================ R6: across groups */
 
   /** R6 (K31's pattern): the one channel between groups (`network-notices`, later; BOB's). `fn(offer)` is handed each
-   *  offer and each proposal for Civicsmith's library once made; its answer is reported, its failure changes nothing. */
+   *  offer and each proposal for Civicsmith's library once made; its answer is reported, its failure changes nothing.
+   *  @param {unknown} module @param {unknown} fn @returns {ChannelRegistered | ChannelRefused} */
   registerGuideChannel(module, fn) {
-    if (typeof module !== "string" || !module || typeof fn !== "function")
+    if (typeof module !== "string" || !module || !isChannel(fn))
       return { ok: false, reason: "PROVIDER_MALFORMED", detail: "a channel names the module that registers it and its function" };
     if (this.#channel)
       return { ok: false, reason: "PROVIDER_DECLARED", module, detail: localize("reading-guides.index.module_already_provides_the_channel", "{module} already provides the channel between teams", { module: String(this.#channel.module) }) };
@@ -349,17 +532,21 @@ export class ReadingGuides {
   }
 
   /** R6: `{guide, by}` by an active member: the group's guide as canonical bytes and their digest, labeled with this
-   *  group's slug, for another group to adopt. Answers `{ok, guide, bytes, digest, group, channel?}`. */
+   *  group's slug, for another group to adopt. Answers `{ok, guide, bytes, digest, group, channel?}`.
+   *  @param {unknown} args @returns {GuideExported | GuideRefusal} */
   guideOffer(args) { return this.#export(argsOf(args), GUIDE_OFFER_FORMAT, "offer"); }
 
-  /** R6: the same export, marked as a proposal for Civicsmith's library. Its adoption there is a release's. */
+  /** R6: the same export, marked as a proposal for Civicsmith's library. Its adoption there is a release's.
+   *  @param {unknown} args @returns {GuideExported | GuideRefusal} */
   guideProposeToCivicsmith(args) { return this.#export(argsOf(args), GUIDE_LIBRARY_PROPOSAL_FORMAT, "propose_to_civicsmith"); }
 
+  /** @param {Fields} args @param {string} format @param {string} act @returns {GuideExported | GuideRefusal} */
   #export({ guide, by }, format, act) {
     const member = this.#member(by);
     if (!member) return memberRefusal(localize("reading-guides.index.offering_a_reading_guide", "offering a reading guide"));
-    const { row, refused } = this.#actOn(guide);
-    if (refused) return refused;
+    const acted = this.#actOn(guide);
+    if (acted.refused) return acted.refused;
+    const { row } = acted;
     const off = offerable(row);
     if (off) return off;
     const items = safeJson(row.items_json);
@@ -369,19 +556,22 @@ export class ReadingGuides {
     try { slug = str(this.#groupSlug()); } catch { slug = null; }
     if (!slug) return slugRefusal();
     /* a reading guide's bytes are as before R13; a procedure guide's carry its purpose */
+    /* canonicalJson answers text for every plain value; these bytes are one */
     const bytes = canonicalJson({ format, group: slug, guide: row.guide_id, kind: row.kind, items: checked.items,
-                                  ...(row.purpose === "procedure" ? { purpose: "procedure" } : {}) });
+                                  ...(row.purpose === "procedure" ? { purpose: "procedure" } : {}) }) ?? "";
     const digest = `sha256:${sha256HexSync(bytes)}`;
     const at = this.#instant();
     this.#record.transact(() => { this.#history(row.guide_id, act, row.state, member, null, at); });
+    /** @type {GuideExported} */
     const out = { ok: true, guide: row.guide_id, bytes, digest, group: slug, at };
-    if (this.#channel) {
+    const channel = this.#channel;
+    if (channel) {
       try {
-        const sent = this.#channel.fn({ format, bytes, digest, group: slug, guide: row.guide_id });
-        if (sent && typeof sent.then === "function") { sent.then(null, () => {}); out.channel = { module: this.#channel.module, pending: true }; }
-        else out.channel = { module: this.#channel.module, answer: sent ?? null };
+        const sent = channel.fn({ format, bytes, digest, group: slug, guide: row.guide_id });
+        if (isThenable(sent)) { sent.then(null, () => {}); out.channel = { module: channel.module, pending: true }; }
+        else out.channel = { module: channel.module, answer: sent ?? null };
       } catch (e) {
-        out.channel = { module: this.#channel.module, failed: String(e && e.message ? e.message : e).slice(0, 200) };
+        out.channel = { module: channel.module, failed: String(hasMessage(e) && e.message ? e.message : e).slice(0, 200) };
       }
     }
     return out;
@@ -390,7 +580,8 @@ export class ReadingGuides {
   /** R6, R13: `{bytes, by}`: another group's offer, imported as `adopted`, `based_on` the offer's digest, `draft` until
    *  R3's review here approves it; a procedure guide's kind must be an action kind of this group's view. An offer
    *  already adopted and not retired answers that guide (`already: true`). Answers `{ok, guide, state: "draft",
-   *  purpose, based_on, offered_by}`. */
+   *  purpose, based_on, offered_by}`.
+   *  @param {unknown} args @returns {GuideAdopted | GuideRefusal | MintExhausted} */
   guideAdopt(args) {
     const { bytes, by } = argsOf(args);
     const member = this.#member(by);
@@ -404,14 +595,14 @@ export class ReadingGuides {
     if (!whole)
       return refusal("GUIDE_OFFER_UNREADABLE", localize("reading-guides.index.what_was_given_is_not", "what was given is not another team's offer of a reading guide, byte for byte as offered. Nothing was written."));
     /* END DEC-49 REGION is-guide-offer */
-    const purpose = purposeOf(offer.purpose);
-    const badKind = this.#kindRefused(offer.kind, purpose);
-    if (badKind) return badKind;
+    const kp = this.#kindFor(offer.kind, purposeOf(offer.purpose));
+    if (kp.refused) return kp.refused;
+    const { kind, purpose } = kp;
     const checked = checkGuide(offer.items, purpose);
     if (!checked.ok) return checked;
     const digest = `sha256:${sha256HexSync(bytes)}`;
-    const held = this.#one(`SELECT guide_id, state FROM reading_guides WHERE origin='adopted' AND based_on=? AND state<>'retired'
-                            ORDER BY created_at, guide_id LIMIT 1`, digest);
+    const held = /** @type {HeldRow | null} its own table, reading_guides */ (this.#one(`SELECT guide_id, state FROM reading_guides WHERE origin='adopted' AND based_on=? AND state<>'retired'
+                            ORDER BY created_at, guide_id LIMIT 1`, digest));
     if (held) return { ok: true, already: true, guide: held.guide_id, state: held.state, purpose, based_on: digest, offered_by: str(offer.group) };
     const at = this.#instant();
     return this.#record.transact(() => {
@@ -419,9 +610,11 @@ export class ReadingGuides {
       if (m.refused) return m.refused;
       this.#sql.exec(`INSERT INTO reading_guides (guide_id, kind, purpose, origin, items_json, state, author, reviewed_by,
                         based_on, offered_by, created_at, updated_at) VALUES (?,?,?,'adopted',?,'draft',?,NULL,?,?,?,?)`,
-        m.id, offer.kind, purpose, canonicalJson(checked.items), member, digest, str(offer.group), at, at);
+        m.id, kind, purpose, canonicalJson(checked.items), member, digest, str(offer.group), at, at);
       this.#history(m.id, "adopt", "draft", member, null, at);
-      return { ok: true, guide: m.id, state: "draft", purpose, based_on: digest, offered_by: str(offer.group), at };
+      /** @type {GuideAdopted} */
+      const adopted = { ok: true, guide: m.id, state: "draft", purpose, based_on: digest, offered_by: str(offer.group), at };
+      return adopted;
     });
   }
 
@@ -429,13 +622,17 @@ export class ReadingGuides {
 
   /** R5: the reading guide in force for `kind`: the viewer's own usable guide, else the group's, else Civicsmith's, else none;
    *  each candidate passes R4 again, and one that no longer does is passed over and named in `withheld`. Answers
-   *  `{ok: true, kind, guide, origin, withheld}`, `guide` null with `origin` null for none. Never throws. */
+   *  `{ok: true, kind, guide, origin, withheld}`, `guide` null with `origin` null for none. Never throws.
+   *  @param {unknown} args @returns {GuideInForce} */
   guideFor(args) {
+    /** @param {unknown} kind @param {GuideWithheld[]} [withheld] @returns {GuideInForce} */
     const none = (kind, withheld = []) => ({ ok: true, kind: typeof kind === "string" ? kind : null, guide: null, origin: null, withheld });
     try {
       const { kind, viewer } = argsOf(args);
-      if (!GUIDE_KINDS.includes(kind)) return none(kind);
+      if (!(typeof kind === "string" && GUIDE_KINDS.includes(kind))) return none(kind);
+      /** @type {GuideWithheld[]} */
       const withheld = [];
+      /** @param {GuideView} g @returns {GuideView | null} */
       const pass = (g) => {
         if (!g) return null;
         const c = checkGuide(g.items);
@@ -446,14 +643,14 @@ export class ReadingGuides {
       const sees = this.#seesGroup(viewer);
       const member = viewer === undefined || viewer === null ? null : this.#member(viewer);
       if (sees && member) {
-        for (const r of this.#rows(`SELECT * FROM reading_guides WHERE kind=? AND purpose='reading' AND state='usable_by_author'
+        for (const r of this.#guideRows(`SELECT * FROM reading_guides WHERE kind=? AND purpose='reading' AND state='usable_by_author'
                                      AND author=? ORDER BY updated_at DESC, guide_id`, kind, member)) {
           const g = pass(viewOf(r));
           if (g) return { ok: true, kind, guide: g, origin: g.origin, withheld };
         }
       }
       if (sees) {
-        for (const r of this.#rows(`SELECT * FROM reading_guides WHERE kind=? AND purpose='reading' AND state='group'
+        for (const r of this.#guideRows(`SELECT * FROM reading_guides WHERE kind=? AND purpose='reading' AND state='group'
                                      ORDER BY updated_at DESC, guide_id`, kind)) {
           const g = pass(viewOf(r));
           if (g) return { ok: true, kind, guide: g, origin: g.origin, withheld };
@@ -471,25 +668,31 @@ export class ReadingGuides {
 
   /** R8, R13: `{kind?, state?, purpose?, viewer, limit?}`: the guides the viewer may see, Civicsmith's first, then the
    *  group's in the order made; at most 200 (`limit` may lower it), `truncated` when more were held. `purpose` narrows
-   *  to reading or procedure guides (Civicsmith's are reading guides). Never throws. */
+   *  to reading or procedure guides (Civicsmith's are reading guides). Never throws.
+   *  @param {unknown} args @returns {GuideList} */
   guidesOf(args) {
     try {
       const { kind, state, purpose, viewer, limit } = argsOf(args);
       const n = capOf(limit);
-      const purposeOk = purpose === undefined || purpose === null || GUIDE_PURPOSES.includes(purpose);
+      const purposeOk = purpose === undefined || purpose === null || isPurpose(purpose);
       const kindOk = kind === undefined || kind === null
         || (typeof kind === "string" && (GUIDE_KINDS.includes(kind) || (purpose !== "reading" && this.#actionKinds().includes(kind))));
-      const stateOk = state === undefined || state === null || GUIDE_STATES.includes(state);
+      const stateOk = state === undefined || state === null || (typeof state === "string" && GUIDE_STATES.includes(state));
       if (!kindOk || !stateOk || !purposeOk) return { ok: true, guides: [], truncated: false };
+      /** @type {GuideView[]} */
       const civic = purpose === "procedure" ? []
         : this.#civicsmith.filter((g) => (kind == null || g.kind === kind) && (state == null || g.state === state)).map(civicView);
+      /** @type {GuideView[]} */
       let group = [];
       if (this.#seesGroup(viewer)) {
-        const where = [], a = [];
+        /** @type {string[]} */
+        const where = [];
+        /** @type {unknown[]} */
+        const a = [];
         if (kind != null) { where.push("kind=?"); a.push(kind); }
         if (state != null) { where.push("state=?"); a.push(state); }
         if (purpose != null) { where.push("purpose=?"); a.push(purpose); }
-        group = this.#rows(`SELECT * FROM reading_guides ${where.length ? `WHERE ${where.join(" AND ")}` : ""}
+        group = this.#guideRows(`SELECT * FROM reading_guides ${where.length ? `WHERE ${where.join(" AND ")}` : ""}
                             ORDER BY created_at, guide_id LIMIT ?`, ...a, n + 1).map(viewOf);
       }
       const all = [...civic, ...group];
@@ -506,7 +709,8 @@ export class ReadingGuides {
    *  for the profile's, which has no id (its items as R80 holds them, `after` included); no rank, score or preferred route. Each passes R4's procedure check
    *  again; one that no longer does is passed over and named in `withheld`. Every answer carries `label`
    *  (`PROCEDURE_GUIDE_LABEL`). Answers `{ok: true, kind, guides, withheld, label}`; served by `op=procedureguides`.
-   *  Never throws. */
+   *  Never throws.
+   *  @param {unknown} args @returns {ProcedureGuides} */
   procedureGuidesFor(args) {
     const label = { ...PROCEDURE_GUIDE_LABEL };
     try {
@@ -514,29 +718,34 @@ export class ReadingGuides {
       const view = this.#view();
       if (typeof kind !== "string" || !this.#actionKinds(view).includes(kind))
         return { ok: true, kind: typeof kind === "string" ? kind.slice(0, 100) : null, guides: [], withheld: [], label };
-      const guides = [], withheld = [];
-      const pass = (g, items) => {
+      /** @type {(ProfileProcedureGuide | GroupProcedureGuide)[]} */
+      const guides = [];
+      /** @type {ProcedureWithheld[]} */
+      const withheld = [];
+      /** A guide answered where R4's procedure check still passes its `items`, else named in `withheld` with its id
+       *  (`guide`, null for a profile's) and its profile (null for a group's).
+       *  @param {ProfileProcedureGuide | GroupProcedureGuide} answer @param {unknown} items @param {string | null} guide @param {string | null} profile */
+      const pass = (answer, items, guide, profile) => {
         const c = checkGuide(items, "procedure");
-        const { profile, ...answer } = g;
         if (c.ok) guides.push(answer);
-        else withheld.push({ guide: g.guide ?? null, origin: g.origin, profile: profile ?? null, reason: c.reason, item: c.item ?? null });
+        else withheld.push({ guide, origin: answer.origin, profile, reason: c.reason, item: c.item ?? null });
       };
-      for (const pg of (Array.isArray(view.procedure_guides) ? view.procedure_guides : [])) {
-        if (!isObj(pg) || pg.kind !== kind || !Array.isArray(pg.items)) continue;
-        const items = pg.items.map((it) => (isObj(it) ? { ...it, ...(Array.isArray(it.after) ? { after: [...it.after] } : {}) } : it));
+      for (const pg of (isList(view.procedure_guides) ? view.procedure_guides : [])) {
+        if (!isObj(pg) || pg.kind !== kind || !isList(pg.items)) continue;
+        const items = pg.items.map((it) => (isObj(it) ? { ...it, ...(isList(it.after) ? { after: [...it.after] } : {}) } : it));
         /* R80's `after` (R87 (d)) is the profile's own field, carried as given; the check reads the route's texts */
-        pass({ origin: "profile", items, status: pg.status ?? null, basis: pg.basis ?? null, profile: pg.profile ?? null },
-             items.map((it) => (isObj(it) ? Object.fromEntries(Object.entries(it).filter(([k]) => k !== "after")) : it)));
+        pass({ origin: "profile", items, status: pg.status ?? null, basis: pg.basis ?? null },
+             items.map((it) => (isObj(it) ? withoutAfter(it) : it)), null, pg.profile ?? null);
       }
       if (this.#seesGroup(viewer)) {
-        const rows = this.#rows(`SELECT g.*, a.seq AS approved_seq, h.at AS approved_at FROM reading_guides g
+        const rows = /** @type {ApprovedGuideRow[]} its own tables, reading_guides and reading_guide_history */ (this.#rows(`SELECT g.*, a.seq AS approved_seq, h.at AS approved_at FROM reading_guides g
                                    JOIN (SELECT guide_id, MIN(seq) AS seq FROM reading_guide_history WHERE act='approve' GROUP BY guide_id) a
                                      ON a.guide_id = g.guide_id
                                    JOIN reading_guide_history h ON h.seq = a.seq
-                                 WHERE g.kind=? AND g.purpose='procedure' AND g.state='group' ORDER BY a.seq`, kind);
+                                 WHERE g.kind=? AND g.purpose='procedure' AND g.state='group' ORDER BY a.seq`, kind));
         for (const r of rows) {
           const g = viewOf(r);
-          pass({ guide: g.id, origin: g.origin, items: g.items, approved_by: g.reviewed_by, approved_at: String(r.approved_at).slice(0, 10) }, g.items);
+          pass({ guide: g.id, origin: g.origin, items: g.items, approved_by: g.reviewed_by, approved_at: String(r.approved_at).slice(0, 10) }, g.items, g.id, null);
         }
       }
       return { ok: true, kind, guides, withheld, label };
@@ -546,14 +755,15 @@ export class ReadingGuides {
   }
 
   /** R3, R7: one guide the viewer may see, with its history in the order written (`{act, state, by, reason, at}`), or
-   *  `NO_SUCH_GUIDE`. Civicsmith's carry no history here. */
+   *  `NO_SUCH_GUIDE`. Civicsmith's carry no history here.
+   *  @param {unknown} args @returns {GuideRead | GuideRefusal} */
   guideRead(args) {
     const { guide, viewer } = argsOf(args);
     const c = isGuideId(guide) ? this.#civic(guide) : null;
     if (c) return { ok: true, guide: civicView(c), history: [] };
     const row = this.#seesGroup(viewer) ? this.#held(guide) : null;
     if (!row) return noSuchGuide(guide);
-    const history = this.#rows(`SELECT act, state, by_member, reason, at FROM reading_guide_history WHERE guide_id=? ORDER BY seq`, row.guide_id)
+    const history = /** @type {HistoryRow[]} its own table, reading_guide_history */ (this.#rows(`SELECT act, state, by_member, reason, at FROM reading_guide_history WHERE guide_id=? ORDER BY seq`, row.guide_id))
       .map((h) => ({ act: h.act, state: h.state, by: h.by_member, reason: h.reason ?? null, at: h.at }));
     return { ok: true, guide: viewOf(row), history };
   }
@@ -561,11 +771,13 @@ export class ReadingGuides {
 
 /* ================================================================ views */
 
+/** @param {GuideRow} r @returns {GroupGuideView} */
 function viewOf(r) {
-  return { id: r.guide_id, kind: r.kind, purpose: r.purpose ?? "reading", origin: r.origin, items: safeJson(r.items_json), state: r.state, author: r.author,
+  return { id: r.guide_id, kind: r.kind, purpose: r.purpose ?? "reading", origin: r.origin, items: itemsOf(r.items_json), state: r.state, author: r.author,
            reviewed_by: r.reviewed_by ?? null, based_on: r.based_on ?? null, offered_by: r.offered_by ?? null };
 }
 
+/** @param {CivicsmithGuide} g @returns {CivicGuideView} */
 function civicView(g) {
   return { id: g.id, kind: g.kind, purpose: "reading", origin: "civicsmith", items: g.items.map((it) => ({ ...it })), state: g.state, author: g.author,
            reviewed_by: g.reviewed_by, based_on: g.based_on ?? null, approved_by: g.approved_by,
@@ -573,13 +785,20 @@ function civicView(g) {
 }
 
 /* R13: a guide's purpose as given, `reading` when absent; anything else is kept, for its refusal. */
+/** @param {unknown} p @returns {unknown} */
 const purposeOf = (p) => (p === undefined || p === null || p === "" ? "reading" : p);
 
-const capOf = (limit) => (Number.isInteger(limit) && limit >= 1 && limit < GUIDES_MAX ? limit : GUIDES_MAX);
+/* R13: a profile's procedure item as the check reads it: its fields but R80's `after`. */
+/** @param {Fields} it @returns {Fields} */
+const withoutAfter = (it) => { const { after, ...rest } = it; return rest; };
+
+/** @param {unknown} limit @returns {number} */
+const capOf = (limit) => (typeof limit === "number" && Number.isInteger(limit) && limit >= 1 && limit < GUIDES_MAX ? limit : GUIDES_MAX);
 
 /* ================================================================ refusals minted at one site each (DEC-49) */
 
 /* R2, R3, R6, R7: every act on a guide is an active member's. */
+/** @param {string} act @returns {GuideRefusal} */
 function memberRefusal(act) {
   /* DEC-49 REGION is-guide-member */
   return refusal("GUIDE_MEMBER_ACT", localize("reading-guides.index.act_is_an_active_members", "{act} is an active member's act; an assistant may propose a guide for a member to take up. Nothing was written.", { act: String(act) }));
@@ -587,6 +806,7 @@ function memberRefusal(act) {
 }
 
 /* R2, R13: a kind outside its purpose's kinds (`kinds`), or a purpose outside `GUIDE_PURPOSES` (`kinds` null). */
+/** @param {unknown} kind @param {unknown} purpose @param {readonly string[] | null} kinds @returns {GuideRefusal} */
 function kindRefusal(kind, purpose, kinds) {
   const detail = !kinds ? localize("reading-guides.index.a_guides_purpose_is_reading", "a guide's purpose is reading or procedure. Nothing was written.")
     : purpose === "procedure"
@@ -599,6 +819,7 @@ function kindRefusal(kind, purpose, kinds) {
   /* END DEC-49 REGION is-guide-kind */
 }
 
+/** @param {unknown} id @returns {GuideRefusal} */
 function noSuchGuide(id) {
   /* DEC-49 REGION is-guide-held */
   return refusal("NO_SUCH_GUIDE", localize("reading-guides.index.no_reading_guide_you_can", "no reading guide you can see answers to that id. Nothing was written."),
@@ -606,6 +827,7 @@ function noSuchGuide(id) {
   /* END DEC-49 REGION is-guide-held */
 }
 
+/** @param {string} id @returns {GuideRefusal} */
 function readOnly(id) {
   /* DEC-49 REGION is-guide-ours */
   return refusal("GUIDE_READ_ONLY", localize("reading-guides.index.id_comes_with_every_copy", "{id} comes with every copy of Civicsmith and no team can change it. Nothing was written.", { id: String(id) }),
@@ -613,6 +835,7 @@ function readOnly(id) {
   /* END DEC-49 REGION is-guide-ours */
 }
 
+/** @param {string} id @returns {GuideRefusal} */
 function retiredRefusal(id) {
   /* DEC-49 REGION is-guide-live */
   return refusal("GUIDE_RETIRED", localize("reading-guides.index.id_has_been_retired", "{id} has been retired. Nothing was written.", { id: String(id) }), { guide: id });
@@ -620,6 +843,7 @@ function retiredRefusal(id) {
 }
 
 /* R3, R7: a reason, required for a refusal and a retirement, at most 500 characters wherever given. */
+/** @param {string} why @param {boolean} required @returns {GuideRefusal | null} */
 function reasonRefusal(why, required) {
   /* DEC-49 REGION is-guide-reason */
   if ((required && !why) || why.length > REASON_MAX)
@@ -629,6 +853,7 @@ function reasonRefusal(why, required) {
 }
 
 /* R6: only the group's guide is offered. */
+/** @param {GuideRow} row @returns {GuideRefusal | null} */
 function offerable(row) {
   /* DEC-49 REGION is-guide-offerable */
   if (row.state !== "group")
@@ -637,6 +862,7 @@ function offerable(row) {
   return null;
 }
 
+/** @returns {GuideRefusal} */
 function slugRefusal() {
   /* DEC-49 REGION is-guide-slug */
   return refusal("GUIDE_NO_GROUP_SLUG", localize("reading-guides.index.no_team_slug_is_recorded", "no team slug is recorded, so an offer cannot be labeled. Nothing was sent."));
@@ -646,7 +872,14 @@ function slugRefusal() {
 /** The ops whose handlers are this module's (K3): the control plane routes, authenticates and stamps them (`by` in the
  *  body; `viewer` in the URL, read after the body so a body cannot set it). `plane` composes them, once
  *  `op-declarations` declares them (their L11 jobs). */
+/** @param {ReadingGuides} s @param {URL} url @param {unknown} body
+ *  @returns {{guidedraft: () => GuideDrafted | GuideRefusal | MintExhausted, guidepropose: () => GuideProposed | GuideRefusal | MintExhausted,
+ *    guidereview: () => GuideReviewed | GuideRefusal, guideretire: () => GuideRetired | GuideRefusal, guideoffer: () => GuideExported | GuideRefusal,
+ *    guideadopt: () => GuideAdopted | GuideRefusal | MintExhausted, guideproposetocivicsmith: () => GuideExported | GuideRefusal,
+ *    guidefor: () => GuideInForce, guides: () => GuideList, guide: () => GuideRead | GuideRefusal, guideproposals: () => GuideProposalList,
+ *    procedureguides: () => ProcedureGuides}} */
 export function readingGuidesOps(s, url, body) {
+  /** @param {string} k @returns {string | null} */
   const qp = (k) => url.searchParams.get(k);
   const b = isObj(body) ? body : {};
   return {
@@ -672,13 +905,16 @@ export const DECLARED_OPS = Object.freeze({
     fields: { accepts: ["kind"], requires: [] } },
 });
 
+/** @type {WeakMap<ReadingGuidesHost, ReadingGuides>} */
 const instances = new WeakMap();
 
 /** K61: the one instance per host, created on the first call with `deps`. Its tables are created with it and declared
  *  with their classes (R9, record-core R21). */
+/** @param {ReadingGuidesHost} host @param {ReadingGuidesDeps} [deps] @returns {ReadingGuides} */
 export function readingGuidesOf(host, deps) {
   let s = instances.get(host);
   if (!s) {
+    /** @type {ReadingGuidesDeps} */
     const d = deps || {};
     const storage = d.storage || host.storage;
     const record = d.record || recordOf(host);
