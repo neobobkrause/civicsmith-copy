@@ -3,9 +3,18 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { world, S, WHY } from "./world.mjs";
 import { biasOf, BIAS_COUNT_KEYS } from "../../../src/bias/index.mjs";
+/** @import { Refusal } from "../../../src/record-core/index.mjs" */
 
 const A = "BIAS-2026-0001-a", B = "BIAS-2026-0002-b", P = "PROJ-2026-0001-p";
+/** This module's figures out of a counts answer (record-core's, or this module's own).
+ *  @param {{readonly [figure: string]: number | null}} o */
 const pick = (o) => Object.fromEntries(BIAS_COUNT_KEYS.map((k) => [k, o[k]]));
+/** A registration refused, as the test expects it.
+ *  @param {{ok: true, module: string, keys: string[]} | Refusal} r @returns {Refusal} */
+const refused = (r) => {
+  if (r.ok) throw new Error(`expected the registration refused, got ${JSON.stringify(r)}`);
+  return r;
+};
 
 test("R46: counts(hid) is registered once at start under biasStatements and biasAdoptions; record-core's counts (what op=stats and purge's proof read) answer R42's figures, the hidden bundles passed through, no meaning changed", async () => {
   const w = world();
@@ -26,9 +35,9 @@ test("R46: counts(hid) is registered once at start under biasStatements and bias
   assert.deepEqual(pick(w.record.counts({ sql: "(?, ?)", args: [B, A] })), { biasStatements: 0, biasAdoptions: 0 });
   /* registered once: the same instance is answered again and registers nothing more; the keys are this module's */
   assert.equal(biasOf(w.ctx), w.bias);
-  const again = w.record.registerCounts("bias", [...BIAS_COUNT_KEYS], () => ({}));
+  const again = refused(w.record.registerCounts("bias", [...BIAS_COUNT_KEYS], () => ({})));
   assert.deepEqual([again.ok, again.reason, again.heldBy], [false, "COUNTS_DECLARED", "bias"]);
-  const taken = w.record.registerCounts("someone-else", ["biasAdoptions"], () => ({}));
+  const taken = refused(w.record.registerCounts("someone-else", ["biasAdoptions"], () => ({})));
   assert.deepEqual([taken.ok, taken.reason, taken.key, taken.heldBy], [false, "COUNTS_DECLARED", "biasAdoptions", "bias"]);
   /* a figure that cannot be read is null through record-core too, never zero */
   w.sql.exec(`ALTER TABLE bias_adoptions RENAME TO gone`);

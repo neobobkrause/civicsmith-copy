@@ -3,6 +3,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { world, FM, S, source, WHY } from "./world.mjs";
 import { viewerPredicate } from "../../../src/membership/index.mjs";
+/** @import { SqlRow, SqlValue, BiasEnv, DebtAnswer, SettledView, ResolveArgs, ResolveAnswer, RerunAnswer, Rank, RankItem,
+ *    WorkProductsRegistered, Uncleared, SettledAnswer, DebtListArgs } from "../../../src/bias/index.mjs" */
+/** @import { TestWorkProduct } from "./world.mjs" */
 
 const A = "BIAS-2026-0001-a", P = "PROJ-2026-0001-p", NOW = Date.parse("2026-07-10T00:00:00Z");
 const ADMIN = { reason: WHY, author: "admin", identity: "member:admin", viewer: "admin" };
@@ -10,6 +13,7 @@ const ADMIN = { reason: WHY, author: "admin", identity: "member:admin", viewer: 
 /* A world with an instance lens in force, a project owned by ruth, and the lens's current hash. The project is hidden
    (the world's default), so since D54 (membership R43; K2408) the founder, neither invited nor joined, sees it only at
    EXISTENCE: the lens is read as its owner, and the reads that list every debt use a machine viewer's gate. */
+/** @param {BiasEnv} [env] */
 async function debtWorld(env = {}) {
   const w = world({ env });
   await w.group("alice", "ruth", "cora", "gone");
@@ -17,26 +21,62 @@ async function debtWorld(env = {}) {
   w.membership.projectInvite({ projectId: P, handle: "alice", by: "ruth" });
   w.membership.projectJoin({ projectId: P, by: "alice" });
   w.set(A, [S("s1")], "adopted");
-  w.bias.biasAdopt({ reason: WHY, bundleId: A, ...ADMIN });
-  w.lens = () => w.bias.biasManifest({ scope: "project", scopeId: P, viewer: "member:ruth" }).statements_sha;
-  w.move = (text) => w.promote(A, FM(A, { statements: [S("s1", { text })], current_state: "adopted", prior_state: "proposed" }));
-  return w;
+  w.bias.biasAdopt({ bundleId: A, ...ADMIN });
+  /* the world, with the lens's current hash (`lens`) and a move of the instance lens to a new text (`move`) */
+  const lens = () => w.bias.biasManifest({ scope: "project", scopeId: P, viewer: "member:ruth" }).statements_sha;
+  /** @param {unknown} text */
+  const move = (text) => w.promote(A, FM(A, { statements: [S("s1", { text })], current_state: "adopted", prior_state: "proposed" }));
+  return { ...w, lens, move };
 }
+/** @param {string | null} lensSha @param {TestWorkProduct} [over] @returns {TestWorkProduct} */
 const run = (lensSha, over = {}) => ({ context: { type: "project", id: P }, principal: "alice",
   lens: { basis: "at_open", statements_sha: lensSha }, ranUnder: lensSha, rerunOf: null, ...over });
-const debt = (w, k) => w.row(`SELECT * FROM bias_debts WHERE run=?`, k);
+/** A debt's row, which the test requires held.
+ *  @param {{row: (q: string, ...a: unknown[]) => SqlRow | null}} w @param {string} k @returns {SqlRow} */
+const debt = (w, k) => {
+  const d = w.row(`SELECT * FROM bias_debts WHERE run=?`, k);
+  if (!d) throw new Error(`expected the debt ${k} held, found none`);
+  return d;
+};
+/** A stored list read back (JSON.parse reads its argument as text, as here). @param {SqlValue | undefined} v @returns {unknown} */
+const listed = (v) => JSON.parse(String(v));
+/** A refusal's reason; undefined for an answer that is none.
+ *  @param {WorkProductsRegistered | ResolveAnswer} a */
+const reasonOf = (a) => a.ok ? undefined : a.reason;
+/** A debt found, as the test expects it. @param {DebtAnswer} d */
+const found = (d) => {
+  if (!d.found) throw new Error(`expected the debt found, got ${JSON.stringify(d)}`);
+  return d;
+};
+/** A debt's settled state, settled, as the test expects it. @param {SettledView} s */
+const settledOf = (s) => {
+  if (!s.settled) throw new Error(`expected the debt settled, got ${JSON.stringify(s)}`);
+  return s;
+};
+/** A re-run's answer, which the test requires present. @param {RerunAnswer | null} a @returns {RerunAnswer} */
+const rerun = (a) => {
+  if (!a) throw new Error("expected a re-run's answer, got null");
+  return a;
+};
+/** A re-run's outcome; undefined for a discharge, which has none. @param {RerunAnswer | null} a */
+const outcomeOf = (a) => { const x = rerun(a); return x.discharged ? undefined : x.outcome; };
+/** A list's `undetermined` mark; undefined where the answer carries none. @param {Uncleared | SettledAnswer} a */
+const undeterminedOf = (a) => "undetermined" in a ? a.undetermined : undefined;
+/** A list's `stated`; undefined where the answer carries none. @param {SettledAnswer} a */
+const statedOf = (a) => "stated" in a ? a.stated : undefined;
 
 test("R33: registerWorkProducts takes a later module's work products; a malformed or repeated kind is refused", async () => {
   const w = await debtWorld();
   assert.equal(w.bias.registerWorkProducts("ai-run", source({})).ok, true);
-  assert.equal(w.bias.registerWorkProducts("ai-run", source({})).reason, "WORK_PRODUCTS_DECLARED");
-  assert.equal(w.bias.registerWorkProducts("", source({})).reason, "WORK_PRODUCTS_MALFORMED");
-  assert.equal(w.bias.registerWorkProducts("x", { list: () => [] }).reason, "WORK_PRODUCTS_MALFORMED");
+  assert.equal(reasonOf(w.bias.registerWorkProducts("ai-run", source({}))), "WORK_PRODUCTS_DECLARED");
+  assert.equal(reasonOf(w.bias.registerWorkProducts("", source({}))), "WORK_PRODUCTS_MALFORMED");
+  assert.equal(reasonOf(w.bias.registerWorkProducts("x", { list: () => [] })), "WORK_PRODUCTS_MALFORMED");
 });
 
 test("R33: the sweep compares the lens each work product was made under with the lens in force now, read as a machine viewer (D54: a hidden project's lens too): moved raises, changed restates, not moved settles as lens_returned, undetermined raises and clears nothing", async () => {
   const w = await debtWorld();
   const then = w.lens();
+  /** @type {{[key: string]: TestWorkProduct}} */
   const wps = { "RUN-1": run(then), "RUN-2": run(then, { lens: null }), "RUN-3": run(null, { lens: { basis: "handed", statements_sha: null } }) };
   w.bias.registerWorkProducts("ai-run", source(wps));
   let s = await w.bias.biasDebtSweep(NOW);
@@ -47,7 +87,7 @@ test("R33: the sweep compares the lens each work product was made under with the
   s = await w.bias.biasDebtSweep(NOW + 1000);
   assert.deepEqual([s.raised, s.undetermined], [["RUN-1"], ["RUN-2", "RUN-3"]]);
   const d = debt(w, "RUN-1");
-  assert.deepEqual([d.context_type, d.context_id, d.moved_basis, d.lens_then, d.lens_now, JSON.parse(d.recipients), d.raised, d.cleared_at],
+  assert.deepEqual([d.context_type, d.context_id, d.moved_basis, d.lens_then, d.lens_now, listed(d.recipients), d.raised, d.cleared_at],
     ["project", P, "at_open", then, now1, ["alice", "ruth"], "2026-07-10T00:00:01Z", null]);
   /* D54: the founder, not in the hidden project, reads its lens as none in force, and the sweep raised the debt all
      the same: the lens in force is the scope's, not a viewer's (negative control: made discoverable, the founder
@@ -101,7 +141,7 @@ test("R33: a debt settled by a member's act or a re-run stays settled while its 
   await d.group();
   d.bias.registerWorkProducts("x", source(Object.fromEntries(Array.from({ length: 51 }, (_, i) => [`K-${String(i).padStart(3, "0")}`, run(null, { lens: null })]))));
   d.set(A, [S("s1")], "adopted");
-  d.bias.biasAdopt({ reason: WHY, bundleId: A, ...ADMIN });
+  d.bias.biasAdopt({ bundleId: A, ...ADMIN });
   const s5 = await d.bias.biasDebtSweep(NOW);
   assert.deepEqual([s5.read, s5.batch, s5.complete], [50, 50, false]);
 });
@@ -121,10 +161,10 @@ test("R34: recipients are the member principal and the owners of a project conte
   }));
   w.move("Moved.");
   await w.bias.biasDebtSweep(NOW);
-  assert.deepEqual(JSON.parse(debt(w, "RUN-1").recipients), ["alice", "ruth"]);
-  assert.deepEqual(JSON.parse(debt(w, "RUN-2").recipients), ["cora", "ruth"]);
+  assert.deepEqual(listed(debt(w, "RUN-1").recipients), ["alice", "ruth"]);
+  assert.deepEqual(listed(debt(w, "RUN-2").recipients), ["cora", "ruth"]);
   /* work over an inquiry reads the instance's lens, which moved; it names no member and no owners, and says so */
-  assert.deepEqual([debt(w, "RUN-3").context_type, JSON.parse(debt(w, "RUN-3").recipients)], ["inquiry", []]);
+  assert.deepEqual([debt(w, "RUN-3").context_type, listed(debt(w, "RUN-3").recipients)], ["inquiry", []]);
 });
 
 test("R35: biasDebtResolve refuses in order — no run, no actor, a machine, no reason, a reason over 4,000, no open or visible debt, already settled — and appends a resolved settlement", async () => {
@@ -133,7 +173,9 @@ test("R35: biasDebtResolve refuses in order — no run, no actor, a machine, no 
   w.bias.registerWorkProducts("ai-run", source({ "RUN-1": run(then) }));
   w.move("Moved.");
   await w.bias.biasDebtSweep(NOW);
+  /** @param {ResolveArgs} a */
   const r = (a) => w.bias.biasDebtResolve({ viewer: "member:alice", ...a });
+  /** @param {ResolveArgs} a */
   const code = (a) => { const x = r(a); return x.ok ? "ok" : `${x.reason} ${x.check}`; };
   assert.equal(code({ reason: "x", actor: "alice" }), "BIAS_DEBT_NO_RUN C-26.13");
   assert.equal(code({ run: "RUN-1", reason: "x" }), "BIAS_DEBT_NO_ACTOR C-26.14");
@@ -141,18 +183,20 @@ test("R35: biasDebtResolve refuses in order — no run, no actor, a machine, no 
   assert.equal(code({ run: "RUN-1", reason: "x", actor: "class:daemon" }), "BIAS_DEBT_MACHINE_CANNOT_RESOLVE C-26.15");
   assert.equal(code({ run: "RUN-1", reason: "  ", actor: "alice" }), "BIAS_DEBT_NO_REASON C-26.16");
   const long = r({ run: "RUN-1", reason: "y".repeat(4001), actor: "alice" });
+  if (long.ok || !("limit" in long)) throw new Error(`expected the reason refused as too long, got ${JSON.stringify(long)}`);
   assert.deepEqual([long.reason, long.check, long.limit, long.length], ["BIAS_DEBT_REASON_TOO_LONG", "C-26.17", 4000, 4001]);
   assert.equal(code({ run: "RUN-9", reason: "x", actor: "alice" }), "BIAS_DEBT_NO_SUCH_DEBT C-26.18");
   const unseen = w.bias.biasDebtResolve({ run: "RUN-1", reason: "x", actor: "cora", viewer: "member:cora" });
   const absent = w.bias.biasDebtResolve({ run: "RUN-9", reason: "x", actor: "cora", viewer: "member:cora" });
-  assert.deepEqual([unseen.reason, { ...unseen, run: 0 }], [absent.reason, { ...absent, run: 0 }], "an invisible debt answers as an absent one");
+  assert.deepEqual([reasonOf(unseen), { ...unseen, run: 0 }], [reasonOf(absent), { ...absent, run: 0 }], "an invisible debt answers as an absent one");
   assert.equal(w.count("bias_debt_settlements"), 0, "no refusal wrote");
   const ok = r({ run: "RUN-1", reason: "  The change does not bear on it.  ", actor: "alice", at: "2026-07-11T00:00:00Z" });
   assert.deepEqual(ok, { ok: true, run: "RUN-1", settled: { run: "RUN-1", kind: "resolved", at: "2026-07-11T00:00:00Z", actor: "alice",
     reason: "The change does not bear on it.", by_run: null, lens_then: then, lens_now: w.lens() } });
   const again = r({ run: "RUN-1", reason: "x", actor: "alice" });
-  assert.deepEqual([again.reason, again.check, again.settled.kind], ["BIAS_DEBT_ALREADY_SETTLED", "C-26.19", "resolved"]);
-  assert.match(w.ops("viewer=member:alice", { run: "RUN-1", reason: "x", actor: "alice" }).biasdebtresolve().reason, /ALREADY_SETTLED/);
+  if (again.ok || !("settled" in again)) throw new Error(`expected the debt refused as settled, got ${JSON.stringify(again)}`);
+  assert.deepEqual([again.reason, again.check, settledOf(again.settled).kind], ["BIAS_DEBT_ALREADY_SETTLED", "C-26.19", "resolved"]);
+  assert.match(reasonOf(w.ops("viewer=member:alice", { run: "RUN-1", reason: "x", actor: "alice" }).biasdebtresolve()), /ALREADY_SETTLED/);
 });
 
 test("R36: biasDebt answers a visible debt with its settled state and settlements (at most 50); an invisible one answers as absent; an unattributed settlement reads undetermined", async () => {
@@ -161,7 +205,7 @@ test("R36: biasDebt answers a visible debt with its settled state and settlement
   w.bias.registerWorkProducts("ai-run", source({ "RUN-1": run(then) }));
   w.move("Moved.");
   await w.bias.biasDebtSweep(NOW);
-  const open = w.bias.biasDebt({ run: "RUN-1", viewer: "member:alice" });
+  const open = found(w.bias.biasDebt({ run: "RUN-1", viewer: "member:alice" }));
   assert.deepEqual([open.found, open.open, open.context, open.settled, open.settlements, open.limit, open.truncated],
     [true, true, { type: "project", id: P }, { settled: false }, [], 50, false]);
   const absent = w.bias.biasDebt({ run: "RUN-9", viewer: "member:alice" });
@@ -169,14 +213,14 @@ test("R36: biasDebt answers a visible debt with its settled state and settlement
   assert.deepEqual({ ...unseen, run: 0 }, { ...absent, run: 0 });
   assert.equal(unseen.found, false);
   w.sql.exec(`UPDATE bias_debts SET cleared_at='2026-01-01T00:00:00Z', settled_kind=NULL WHERE run='RUN-1'`);
-  assert.deepEqual(w.bias.biasDebt({ run: "RUN-1", viewer: "member:alice" }).settled.kind_state, "undetermined");
+  assert.deepEqual(settledOf(found(w.bias.biasDebt({ run: "RUN-1", viewer: "member:alice" })).settled).kind_state, "undetermined");
   /* D54: the founder, not in the hidden project, is answered as if no debt were held; a machine viewer sees it */
   assert.deepEqual({ ...w.bias.biasDebt({ run: "RUN-1", viewer: "admin" }), run: 0 }, { ...absent, run: 0 });
   assert.equal(w.bias.biasDebt({ run: "RUN-1", viewer: "class:daemon" }).found, true);
   for (let i = 0; i < 55; i++) w.sql.exec(`INSERT INTO bias_debt_settlements (run, kind, at) VALUES ('RUN-1','resolved',?)`, `t${i}`);
-  const many = w.bias.biasDebt({ run: "RUN-1", viewer: "member:alice", limit: 500 });
-  assert.deepEqual([many.settlements.length, many.limit, many.truncated, many.settlements[0].at], [50, 50, true, "t0"]);
-  assert.equal(w.ops("run=RUN-1&viewer=member:alice&limit=3").biasdebt().settlements.length, 3);
+  const many = found(w.bias.biasDebt({ run: "RUN-1", viewer: "member:alice", limit: 500 }));
+  assert.deepEqual([many.settlements.length, many.limit, many.truncated, many.settlements[0]?.at], [50, 50, true, "t0"]);
+  assert.equal(found(w.ops("run=RUN-1&viewer=member:alice&limit=3").biasdebt()).settlements.length, 3);
 });
 
 test("R37: every settlement is appended, never rewritten; a debt is disclosed and blocks nothing", async () => {
@@ -204,11 +248,12 @@ test("R37: every settlement is appended, never rewritten; a debt is disclosed an
 test("R38: told of a close that re-made another, the debt is discharged only when the lens it ran under equals the lens now in force; otherwise no_open_debt, lens_undetermined or other_lens, and nothing is settled", async () => {
   const w = await debtWorld();
   const then = w.lens();
+  /** @type {{[key: string]: TestWorkProduct}} */
   const wps = { "RUN-1": run(then) };
   w.bias.registerWorkProducts("ai-run", source(wps));
   assert.equal(await w.bias.biasDebtRerun({ kind: "ai-run", key: "RUN-1", at: "t" }), null, "no link to follow");
   wps["RUN-2"] = run(then, { rerunOf: "RUN-1" });
-  assert.equal((await w.bias.biasDebtRerun({ kind: "ai-run", key: "RUN-2" })).outcome, "no_open_debt");
+  assert.equal(outcomeOf(await w.bias.biasDebtRerun({ kind: "ai-run", key: "RUN-2" })), "no_open_debt");
   w.move("Moved.");
   await w.bias.biasDebtSweep(NOW);
   const now = w.lens();
@@ -216,10 +261,11 @@ test("R38: told of a close that re-made another, the debt is discharged only whe
     outcome: "other_lens", lens_ran_under: then, lens_in_force: now,
     stated: "this work was made under a lens other than the one now in force, so it discharges nothing (BOB #32: a re-run under any other lens discharges nothing)" });
   wps["RUN-3"] = run(now, { rerunOf: "RUN-1", ranUnder: null });
-  assert.equal((await w.bias.biasDebtRerun({ kind: "ai-run", key: "RUN-3" })).outcome, "lens_undetermined");
+  assert.equal(outcomeOf(await w.bias.biasDebtRerun({ kind: "ai-run", key: "RUN-3" })), "lens_undetermined");
   assert.equal(w.count("bias_debt_settlements"), 0);
   wps["RUN-4"] = run(now, { rerunOf: "RUN-1" });
-  const ok = await w.bias.biasDebtRerun({ kind: "ai-run", key: "RUN-4", at: "2026-07-12T00:00:00Z" });
+  const ok = rerun(await w.bias.biasDebtRerun({ kind: "ai-run", key: "RUN-4", at: "2026-07-12T00:00:00Z" }));
+  if (!ok.discharged) throw new Error(`expected the debt discharged, got ${JSON.stringify(ok)}`);
   assert.deepEqual([ok.discharged, ok.settled.kind, ok.settled.by_run, ok.settled.lens_now, ok.settled.at],
     [true, "rerun", "RUN-4", now, "2026-07-12T00:00:00Z"]);
   assert.equal(debt(w, "RUN-1").settled_kind, "rerun");
@@ -230,7 +276,7 @@ test("R38: told of a close that re-made another, the debt is discharged only whe
   w.sql.exec(`DELETE FROM bias_adoptions`);
   wps["RUN-5"] = run(now, { rerunOf: "RUN-1" });
   w.sql.exec(`UPDATE bias_debts SET cleared_at=NULL, settled_kind=NULL`);
-  assert.equal((await w.bias.biasDebtRerun({ kind: "ai-run", key: "RUN-5" })).outcome, "lens_undetermined");
+  assert.equal(outcomeOf(await w.bias.biasDebtRerun({ kind: "ai-run", key: "RUN-5" })), "lens_undetermined");
 });
 
 test("R39: a sweep is idempotent by the work product's key — a second sweep over unchanged lenses raises, restates and settles nothing", async () => {
@@ -256,13 +302,14 @@ test("R40: a question's findings made under a project lens are work products too
   w.promote(B, FM(B, { statements: [S("p1", { text: "The project's lens changed." })], current_state: "adopted", prior_state: "proposed" }));
   const s = await w.bias.biasDebtSweep(NOW);
   assert.deepEqual(s.raised, ["RUN-1", "FIND-1"]);
-  assert.deepEqual(JSON.parse(debt(w, "FIND-1").recipients), ["ruth"]);
+  assert.deepEqual(listed(debt(w, "FIND-1").recipients), ["ruth"]);
   assert.equal(w.bias.biasDebtResolve({ run: "FIND-1", reason: "Not bearing.", actor: "ruth", viewer: "member:ruth" }).ok, true);
 });
 
 test("R41: biasDebtDue answers now and biasDebtWake now + the delay while pending, else null; synchronous, writing nothing, never throwing", async () => {
   const w = await debtWorld();
   assert.deepEqual([w.bias.biasDebtDue(NOW), w.bias.biasDebtWake(NOW)], [null, null], "no work product registered");
+  /** @type {{[key: string]: TestWorkProduct}} */
   const wps = {};
   w.bias.registerWorkProducts("ai-run", source(wps));
   assert.equal(w.bias.biasDebtDue(NOW), null, "registered, but none held");
@@ -280,7 +327,9 @@ test("R41: biasDebtDue answers now and biasDebtWake now + the delay while pendin
   v.bias.registerWorkProducts("ai-run", source({ "RUN-1": run(null) }));
   assert.equal(v.bias.biasDebtDue(NOW), null);
   /* the delay binding: a number >= 0, else the default */
-  for (const [binding, delay] of [["0", 0], ["250", 250], [" ", 1000], ["-5", 1000], ["soon", 1000], [null, 1000]]) {
+  /** @type {[string | null, number][]} */
+  const delays = [["0", 0], ["250", 250], [" ", 1000], ["-5", 1000], ["soon", 1000], [null, 1000]];
+  for (const [binding, delay] of delays) {
     const x = await debtWorld({ BIAS_DEBT_DELAY_MS: binding });
     x.bias.registerWorkProducts("ai-run", source({ "RUN-1": run(null) }));
     assert.equal(x.bias.biasDebtWake(NOW), NOW + delay, String(binding));
@@ -294,15 +343,20 @@ test("R41: biasDebtDue answers now and biasDebtWake now + the delay while pendin
 test("R33: given the scheduler's rank, each batch is compared in the rank's order, offered as {kind: bundle, id: context id, waitingSince}; cursor, batch and outcomes unchanged; without rank, or a rank that fails, the cursor's order", async () => {
   const w = await debtWorld({ BIAS_DEBT_BATCH: "3" });
   const then = w.lens();
+  /** @type {{[key: string]: TestWorkProduct}} */
   const wps = { "RUN-1": run(then, { registered: "2026-07-01T00:00:00Z" }), "RUN-2": run(then, { registered: 1000 }),
                 "RUN-3": run(then), "RUN-4": run(then) };
   w.bias.registerWorkProducts("ai-run", source(wps));
   w.move("Moved.");
+  /** @type {{items: unknown[], now: number, keys?: string[][]}[]} */
   const offered = [];
+  /** @type {Rank} */
   const reverse = (items, now) => { offered.push({ items: items.map((x) => JSON.parse(JSON.stringify(x))), now, keys: items.map((x) => Object.keys(x)) }); return [...items].reverse(); };
   const s1 = await w.bias.biasDebtSweep(NOW, reverse);
-  assert.deepEqual(offered[0].keys, [["kind", "id", "waitingSince"], ["kind", "id", "waitingSince"], ["kind", "id", "waitingSince"]]);
-  delete offered[0].keys;
+  const first = offered[0];
+  if (!first) throw new Error("expected the rank offered a batch");
+  assert.deepEqual(first.keys, [["kind", "id", "waitingSince"], ["kind", "id", "waitingSince"], ["kind", "id", "waitingSince"]]);
+  delete first.keys;
   assert.deepEqual(offered, [{ now: NOW, items: [
     { kind: "bundle", id: P, waitingSince: Date.parse("2026-07-01T00:00:00Z") },
     { kind: "bundle", id: P, waitingSince: 1000 }, { kind: "bundle", id: P, waitingSince: null }] }]);
@@ -320,7 +374,9 @@ test("R33: given the scheduler's rank, each batch is compared in the rank's orde
   assert.deepEqual(u.rows(`SELECT ${cols} FROM bias_debts ORDER BY run`).map((r) => ({ ...r, lens_now: 0 })),
     w.rows(`SELECT ${cols} FROM bias_debts ORDER BY run`).map((r) => ({ ...r, lens_now: 0 })));
   /* a rank that throws, answers nothing usable, or drops items: the cursor's order, every item still compared */
-  for (const bad of [() => { throw new Error("down"); }, () => null, (items) => [items[2]], (items) => [{ kind: "bundle" }, ...items]]) {
+  /** @type {Rank[]} */
+  const bads = [() => { throw new Error("down"); }, () => null, (items) => [items[2]], (items) => [{ kind: "bundle" }, ...items]];
+  for (const bad of bads) {
     const x = await debtWorld();
     const t = x.lens();
     x.bias.registerWorkProducts("ai-run", source({ "RUN-1": run(t), "RUN-2": run(t), "RUN-3": run(t) }));
@@ -333,7 +389,7 @@ test("R33: given the scheduler's rank, each batch is compared in the rank's orde
   const t = dropped.lens();
   dropped.bias.registerWorkProducts("ai-run", source({ "RUN-1": run(t), "RUN-2": run(t), "RUN-3": run(t) }));
   dropped.move("Moved.");
-  assert.deepEqual((await dropped.bias.biasDebtSweep(NOW, (items) => [items[2]])).raised, ["RUN-3", "RUN-1", "RUN-2"]);
+  assert.deepEqual((await dropped.bias.biasDebtSweep(NOW, /** @param {RankItem[]} items */ (items) => [items[2]])).raised, ["RUN-3", "RUN-1", "RUN-2"]);
 });
 
 test("R42: counts answers the bias statements and adoptions held; hid leaves out rows naming a hidden bundle (a statement by its bundle, an adoption by its bundle or project); synchronous, writing nothing, never throwing", async () => {
@@ -343,6 +399,7 @@ test("R42: counts answers the bias statements and adoptions held; hid leaves out
   w.bias.biasAdopt({ reason: WHY, bundleId: B, scope: "project", scopeId: P, author: "ruth", identity: "member:ruth", viewer: "member:ruth" });
   const before = w.dump();
   assert.deepEqual(w.bias.counts(), { biasStatements: 3, biasAdoptions: 2 });
+  /** @param {...string} ids */
   const hid = (...ids) => ({ sql: `(${ids.map(() => "?").join(",")})`, args: ids });
   assert.deepEqual(w.bias.counts(hid(B)), { biasStatements: 1, biasAdoptions: 1 });
   assert.deepEqual(w.bias.counts(hid(P)), { biasStatements: 3, biasAdoptions: 1 }, "an adoption naming a hidden project");
@@ -356,6 +413,7 @@ test("R42: counts answers the bias statements and adoptions held; hid leaves out
 test("R43: uncleared answers the open debts the gate admits, newest raised first then by run, with their fields and recipients, at most limit (1–1,000, default 200), truncated by one more; writes nothing, never throws", async () => {
   const w = await debtWorld({ BIAS_DEBT_BATCH: "500" });
   const then = w.lens();
+  /** @type {{[key: string]: TestWorkProduct}} */
   const wps = { "RUN-1": run(then), "RUN-2": run(then), "RUN-3": run(then, { context: { type: "inquiry", id: "INQ-2026-0001-q" }, principal: null }) };
   w.bias.registerWorkProducts("ai-run", source(wps));
   w.move("Moved.");
@@ -368,7 +426,7 @@ test("R43: uncleared answers the open debts the gate admits, newest raised first
   assert.deepEqual([all.limit, all.truncated, all.debts.map((d) => d.run)], [200, false, ["RUN-2", "RUN-1", "RUN-3"]]);
   assert.deepEqual(all.debts[1], { run: "RUN-1", context_type: "project", context_id: P, moved_basis: "at_open", lens_then: then,
     lens_now: now, observed: "2026-07-10T00:00:00Z", raised: "2026-07-10T00:00:00Z", recipients: ["alice", "ruth"] });
-  assert.deepEqual(all.debts[2].recipients, [], "a debt naming nobody carries an empty list");
+  assert.deepEqual(all.debts[2]?.recipients, [], "a debt naming nobody carries an empty list");
   /* the gate: a member outside the project sees the inquiry's debt only (its context is not a held bundle, so it is not
      admitted either); a participant sees the project's; a denied viewer and a malformed gate see none */
   assert.deepEqual(w.bias.uncleared({ gate: viewerPredicate("member:cora") }).debts.map((d) => d.run), []);
@@ -399,12 +457,13 @@ test("R43: uncleared answers the open debts the gate admits, newest raised first
   w.sql.exec(`DROP TABLE bias_debt_settlements`);
   w.sql.exec(`ALTER TABLE bias_debts RENAME TO gone`);
   const failed = w.bias.uncleared({ gate: admin });
-  assert.deepEqual([failed.debts, failed.undetermined], [[], true], "never throws");
+  assert.deepEqual([failed.debts, undeterminedOf(failed)], [[], true], "never throws");
 });
 
 test("R44: settled answers the debts settled at or after since that the gate admits, newest settled first then by run, each with its kind, when, and the settling settlement's actor and reason; a since that is no instant answers none and says so", async () => {
   const w = await debtWorld({ BIAS_DEBT_BATCH: "500" });
   const then = w.lens();
+  /** @type {{[key: string]: TestWorkProduct}} */
   const wps = { "RUN-1": run(then), "RUN-2": run(then), "RUN-3": run(then),
                 "RUN-4": run(then, { context: { type: "inquiry", id: "INQ-2026-0001-q" }, principal: null }) };
   w.bias.registerWorkProducts("ai-run", source(wps));
@@ -415,7 +474,7 @@ test("R44: settled answers the debts settled at or after since that the gate adm
   assert.equal(w.bias.biasDebtResolve({ run: "RUN-1", reason: "The change does not bear on this finding.", actor: "alice",
                                         viewer: "member:alice", at: "2026-07-11T00:00:00Z" }).ok, true);
   wps["RUN-5"] = run(now, { rerunOf: "RUN-2", lens: null });
-  assert.equal((await w.bias.biasDebtRerun({ kind: "ai-run", key: "RUN-5", at: "2026-07-12T00:00:00.700Z" })).discharged, true);
+  assert.equal(rerun(await w.bias.biasDebtRerun({ kind: "ai-run", key: "RUN-5", at: "2026-07-12T00:00:00.700Z" })).discharged, true);
   w.move(S("s1").text);
   const back = await w.bias.biasDebtSweep(NOW + 5000);
   assert.deepEqual(back.cleared, ["RUN-3", "RUN-4"]);
@@ -431,6 +490,7 @@ test("R44: settled answers the debts settled at or after since that the gate adm
       actor: null, reason: null }] }, "newest settled first, ties by run; a lens_returned or rerun settlement has no actor and no reason");
   assert.equal(w.dump(), before, "writes nothing");
   /* since excludes an earlier settlement, compared as an instant: at or after, in either spelling or as ms */
+  /** @param {DebtListArgs} a */
   const runs = (a) => w.bias.settled({ gate: admin, ...a }).debts.map((d) => d.run);
   assert.deepEqual(runs({ since: "2026-07-11T00:00:00Z" }), ["RUN-2", "RUN-1"], "at since is included");
   assert.deepEqual(runs({ since: "2026-07-11T00:00:00.001Z" }), ["RUN-2"]);
@@ -451,7 +511,7 @@ test("R44: settled answers the debts settled at or after since that the gate adm
   for (const since of [null, undefined, "", "  ", "soon", NaN, Infinity, {}, ["2026-07-01T00:00:00Z"]]) {
     const x = w.bias.settled({ gate: admin, since });
     assert.deepEqual([x.debts, x.truncated, x.since, x.limit], [[], false, null, 200], String(since));
-    assert.match(x.stated, /not an instant/);
+    assert.match(statedOf(x), /not an instant/);
     assert.equal("undetermined" in x, false, "a since that is no instant is not a failed read");
   }
   /* a debt settled before the kind was kept: null kind, and no actor or reason attributed to it */
@@ -469,8 +529,8 @@ test("R44: settled answers the debts settled at or after since that the gate adm
   /* never throws: a read that fails answers none, undetermined */
   w.sql.exec(`ALTER TABLE bias_debts RENAME TO gone`);
   const failed = w.bias.settled({ gate: admin, since: "2026-07-01T00:00:00Z" });
-  assert.deepEqual([failed.debts, failed.truncated, failed.undetermined], [[], false, true]);
-  assert.match(failed.stated, /could not be read/);
+  assert.deepEqual([failed.debts, failed.truncated, undeterminedOf(failed)], [[], false, true]);
+  assert.match(statedOf(failed), /could not be read/);
 });
 
 test("R44: at most limit (1–1,000, default 200), truncated measured by reading one more — 201 settlements give truncated", async () => {
