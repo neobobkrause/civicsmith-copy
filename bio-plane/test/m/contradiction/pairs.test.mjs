@@ -6,10 +6,33 @@ import { word } from "../../../src/setup-words/index.mjs";
 import { world, k4World, MACHINE, MEMBER, OUTSIDER } from "./fixture.mjs";
 import { CONTRADICTION_KEYS, CONTRADICTION_ABSENCE, CONTRADICTION_PAIRS_MAX, CONTRADICTION_LABELS,
          CONTRADICTION_PAIR_CHECKS, CONTRADICTION_CANDIDATE_CHECKS } from "../../../src/contradiction/index.mjs";
+/** @import { Contradiction, PairsAnswer, KeyAnswer, Refused } from '../../../src/contradiction/index.mjs' */
+/** @import { WorldOpts, ReadingOpts } from './fixture.mjs' */
 
-const byKey = (r, k) => r.keys.find((x) => x.key === k);
+/** The answer where it is no refusal: a test that reads an answer's members fails on a refusal anyway.
+ *  @template {object} T @param {T | Refused} r @returns {T} */
+const answered = (r) => { if ("code" in r) throw new Error(`refused: ${r.code}`); return r; };
+/** The first of a list, which the test reads on: an empty list fails the test as reading its first would.
+ *  @template T @param {readonly T[]} list @returns {T} */
+const first = (list) => { const x = list[0]; if (x === undefined) throw new Error("an empty list"); return x; };
+/** A value the test reads on: an absent one fails the test as reading it would. @template T @param {T | null | undefined} v @returns {T} */
+const got = (v) => { if (v === null || v === undefined) throw new Error("absent"); return v; };
+/** A key's entry in the pairing read's answer: a key not in it fails the test as reading its entry would.
+ *  @param {PairsAnswer | Refused} r @param {string} k @returns {KeyAnswer} */
+const byKey = (r, k) => got(answered(r).keys.find((x) => x.key === k));
+/** The catalogue fields each key's entry carries. @type {ReadonlyArray<"key" | "name" | "feeds" | "join" | "why">} */
+const KEY_FIELDS = ["key", "name", "feeds", "join", "why"];
+/** The key catalogue, read by a key an answer names. @type {Readonly<Record<string, Readonly<Record<"key" | "name" | "feeds" | "join" | "why", string>>>>} */
+const KEYS = CONTRADICTION_KEYS;
+/** The absence sentences, read by a level an answer names. @type {Readonly<Record<string, string>>} */
+const ABSENCE = CONTRADICTION_ABSENCE;
+/** A list, as `Array.isArray` finds one. @param {unknown} v @returns {v is readonly unknown[]} */
+const isList = (v) => Array.isArray(v);
+/** Any object, as `v && typeof v === "object"` finds one. @param {unknown} v @returns {v is Readonly<Record<string, unknown>>} */
+const isObjectLike = (v) => !!v && typeof v === "object";
 
 /* K1 material: inquiry INQ-1 with a supports and a cuts_against leg, each on a passage. */
+/** @param {WorldOpts} [opts] */
 function k1World(opts) {
   const w = world(opts);
   w.inquiry("INQ-2026-0001");
@@ -28,11 +51,11 @@ test("R5: key is trimmed and upper-cased; absent or blank runs all six keys (K6 
     assert.deepEqual(r.keys.filter((k) => k.ran).map((k) => k.key), ["K1"]);
   }
   for (const key of [null, undefined, "", "   "]) {
-    const r = w.c.pairs({ key, viewer: MACHINE });
+    const r = answered(w.c.pairs({ key, viewer: MACHINE }));
     assert.deepEqual(r.keys.filter((k) => k.ran).map((k) => k.key), ["K1", "K2", "K3", "K4", "K5", "K6"]);
   }
-  assert.deepEqual(w.c.pairs({ key: " k5 ", viewer: MACHINE }).keys.filter((k) => k.ran).map((k) => k.key), ["K5"]);
-  assert.deepEqual(w.c.pairs({ key: "k6", viewer: MACHINE }).keys.filter((k) => k.ran).map((k) => k.key), ["K6"]);
+  assert.deepEqual(answered(w.c.pairs({ key: " k5 ", viewer: MACHINE })).keys.filter((k) => k.ran).map((k) => k.key), ["K5"]);
+  assert.deepEqual(answered(w.c.pairs({ key: "k6", viewer: MACHINE })).keys.filter((k) => k.ran).map((k) => k.key), ["K6"]);
   for (const key of ["K7", "K0", "k 1", "all", 1]) {
     const r = w.c.pairs({ key, viewer: MACHINE });
     const row = CONTRADICTION_PAIR_CHECKS.CONTRADICTION_KEY_UNKNOWN;
@@ -78,18 +101,18 @@ test("R7: each key answers ran, formed, limit, truncated observed past the bound
   assert.ok(Array.isArray(k3.levels) && Array.isArray(k3.notes));
   const at2 = byKey(w.c.pairs({ key: "K1", limit: 2, viewer: MACHINE }), "K1");
   assert.deepEqual([at2.formed, at2.truncated], [2, true]);
-  assert.equal(w.c.pairs({ key: "K1", limit: 2, viewer: MACHINE }).pairs.length, 2);
+  assert.equal(answered(w.c.pairs({ key: "K1", limit: 2, viewer: MACHINE })).pairs.length, 2);
   /* the unnamed keys */
   for (const k of ["K2", "K3", "K4", "K5", "K6"]) {
     const e = byKey(at3, k);
     assert.equal(e.ran, false);
     assert.equal(e.formed, 0);
     assert.equal(e.levels, null);
-    assert.equal(e.absence.level, "not_run");
-    assert.match(e.absence.says, /not run/);
+    assert.equal(e.absence?.level, "not_run");
+    assert.match(got(e.absence).says, /not run/);
   }
   /* every key's catalogue entry travels with it */
-  for (const k of at3.keys) for (const f of ["key", "name", "feeds", "join", "why"]) assert.equal(k[f], CONTRADICTION_KEYS[k.key][f]);
+  for (const k of answered(at3).keys) for (const f of KEY_FIELDS) assert.equal(k[f], KEYS[k.key]?.[f]);
   /* K3's arms, each with its own formed and truncated */
   const w3 = world();
   for (const id of ["INQ-2026-0001", "INQ-2026-0002", "INQ-2026-0003"]) { w3.inquiry(id); w3.version(id, "v1"); }
@@ -113,7 +136,7 @@ test("R8: K1 pairs a supports and a cuts_against leg of one inquiry, each on a p
   w.inquiry("INQ-2026-0003");
   w.leg("INQ-2026-0003", 0, "supports", { content: "gone" });       /* a content row not held */
   w.leg("INQ-2026-0003", 1, "cuts_against", { content: "c1" });
-  const r = w.c.pairs({ key: "K1", viewer: MACHINE });
+  const r = answered(w.c.pairs({ key: "K1", viewer: MACHINE }));
   assert.equal(r.pairs.length, 2);
   const [p, q] = r.pairs;
   assert.deepEqual(p, {
@@ -122,10 +145,10 @@ test("R8: K1 pairs a supports and a cuts_against leg of one inquiry, each on a p
          note: "n0", capture_sha: "cap1", ref: "ref of c1", extent_kind: "pdf-page", stale: false },
     b: { kind: "leg", inquiry: "INQ-2026-0001", ord: 1, role: "cuts_against", target: "INFO-2026-0002", content_id: "c2",
          note: null, capture_sha: "cap2", ref: "ref of c2", extent_kind: "pdf-page", stale: true },
-    why: p.why });
-  assert.equal(q.inquiry, "INQ-2026-0003");
-  assert.deepEqual([q.a.capture_sha, q.a.ref, q.a.extent_kind, q.a.stale], [null, null, null, null]);
-  assert.equal(q.b.capture_sha, "cap1");
+    why: p?.why });
+  assert.equal(q?.inquiry, "INQ-2026-0003");
+  assert.deepEqual([q?.a.capture_sha, q?.a.ref, q?.a.extent_kind, q?.a.stale], [null, null, null, null]);
+  assert.equal(q?.b.capture_sha, "cap1");
 });
 
 test("R8: K2 pairs two inquiries on one subject, each with an accepted, unhidden, claimed version, once and not from each side", () => {
@@ -139,9 +162,9 @@ test("R8: K2 pairs two inquiries on one subject, each with an accepted, unhidden
   w.inquiry("INQ-2026-0003", { subject: "E2" }); w.version("INQ-2026-0003", "v1");
   w.inquiry("INQ-2026-0004", { subject: "" }); w.version("INQ-2026-0004", "v1");
   w.inquiry("INQ-2026-0005", { subject: "" }); w.version("INQ-2026-0005", "v1");
-  const r = w.c.pairs({ key: "K2", viewer: MACHINE });
+  const r = answered(w.c.pairs({ key: "K2", viewer: MACHINE }));
   assert.equal(r.pairs.length, 1);
-  const p = r.pairs[0];
+  const p = first(r.pairs);
   assert.equal(p.key, "K2");
   assert.equal(p.subject_entity, "E1");
   assert.deepEqual(p.a, { kind: "claim", inquiry: "INQ-2026-0001", title: "title of INQ-2026-0001", version: "v1", claim: "up" });
@@ -162,15 +185,15 @@ test("R8: K3 pairs claimed versions of two different inquiries resting on one pa
   w.versionLeg("INQ-2026-0002", "v1", 2, { target: "INQ-2026-0009", type: "inquiry" });
   w.versionLeg("INQ-2026-0001", "v1", 3, { target: "INFO-2026-0008", content: "q" });    /* a passage on one side only */
   w.versionLeg("INQ-2026-0002", "v1", 3, { target: "INFO-2026-0008" });
-  const r = w.c.pairs({ key: "K3", viewer: MACHINE });
+  const r = answered(w.c.pairs({ key: "K3", viewer: MACHINE }));
   const passage = r.pairs.filter((p) => p.referent_grain === "passage");
   const doc = r.pairs.filter((p) => p.referent_grain === "document");
   assert.equal(passage.length, 2);   /* v1 and v2 of INQ-1, each against INQ-2's v1 */
   assert.ok(passage.every((p) => p.content_id === "p" && p.a.inquiry === "INQ-2026-0001" && p.b.inquiry === "INQ-2026-0002"));
   assert.deepEqual(passage.map((p) => p.a.version).sort(), ["v1", "v2"]);
   assert.equal(doc.length, 1);
-  assert.deepEqual([doc[0].content_id, doc[0].document], [null, "INFO-2026-0007"]);
-  assert.deepEqual(doc[0].a, { kind: "claim", inquiry: "INQ-2026-0001", version: "v1", claim: "claim INQ-2026-0001", ord: 1 });
+  assert.deepEqual([doc[0]?.content_id, doc[0]?.document], [null, "INFO-2026-0007"]);
+  assert.deepEqual(doc[0]?.a, { kind: "claim", inquiry: "INQ-2026-0001", version: "v1", claim: "claim INQ-2026-0001", ord: 1 });
 });
 
 test("R8: K4 pairs two cited passages whose captures resolve, established, to one entity, once however often a document names it", () => {
@@ -183,9 +206,9 @@ test("R8: K4 pairs two cited passages whose captures resolve, established, to on
   w.leg("INQ-2026-0001", 5, "supports", { content: "cd" });
   w.resolution("capD", "INFO-2026-0004", "E1", { established: 0 });
   w.reading("capD", "INFO-2026-0004", { contentType: "memo" });
-  const r = w.c.pairs({ key: "K4", viewer: MACHINE });
+  const r = answered(w.c.pairs({ key: "K4", viewer: MACHINE }));
   assert.equal(r.pairs.length, 1);
-  const p = r.pairs[0];
+  const p = first(r.pairs);
   assert.deepEqual([p.key, p.entity_id, p.discriminator], ["K4", "E1", "doctype"]);
   assert.deepEqual(p.a, { kind: "extent", content_id: "ca", capture_sha: "capA", ref: "ref of ca", extent_kind: "pdf-page",
                           doctype: "rule", date: null, read: true });
@@ -197,11 +220,12 @@ test("R8: K4 pairs two cited passages whose captures resolve, established, to on
   v.versionLeg("INQ-2026-0001", "v1", 0, { content: "ca" }); v.versionLeg("INQ-2026-0001", "v1", 1, { content: "cb" });
   v.resolution("capA", "INFO-2026-0001", "E1"); v.resolution("capB", "INFO-2026-0002", "E1");
   v.reading("capA", "INFO-2026-0001", { contentType: "rule" }); v.reading("capB", "INFO-2026-0002", { contentType: "act" });
-  assert.equal(v.c.pairs({ key: "K4", viewer: MACHINE }).pairs.length, 1);
+  assert.equal(answered(v.c.pairs({ key: "K4", viewer: MACHINE })).pairs.length, 1);
 });
 
 test("R9: K4 tells sources apart only by the doctype their readers state and the own dates events holds, compared by civil-time; unstated or unsettled is undetermined, counted and split; agreeing is indistinct", () => {
   const D = { never_read: 0, no_doctype: 0, no_date: 0, order_undetermined: 0 };
+  /** @type {[ReadingOpts, ReadingOpts | null, {formed?: number, disc?: string, order?: string, indistinct?: number, undetermined?: number, detail?: typeof D}][]} */
   const cases = [
     [{ contentType: "rule", date: "2026-01-01" }, { contentType: "act", date: "2026-01-01" }, { formed: 1, disc: "doctype" }],
     [{ contentType: "rule", date: "2026-03-01" }, { contentType: "rule", date: "2026-10-01" }, { formed: 1, disc: "date", order: "a_first" }],
@@ -229,23 +253,24 @@ test("R9: K4 tells sources apart only by the doctype their readers state and the
     const k = byKey(r, "K4");
     const what = JSON.stringify([a, b]);
     assert.equal(k.formed, want.formed || 0, what);
-    if (want.disc) assert.equal(r.pairs[0].discriminator, want.disc, what);
-    if (want.order) assert.equal(r.pairs[0].order, want.order, what);
+    if (want.disc) assert.equal(answered(r).pairs[0]?.discriminator, want.disc, what);
+    if (want.order) assert.equal(answered(r).pairs[0]?.order, want.order, what);
     assert.equal(k.indistinct, want.indistinct || 0, what);
     assert.equal(k.undetermined, want.undetermined || 0, what);
     assert.deepEqual(k.undetermined_detail, want.detail || D, what);
     if (want.undetermined) {
       assert.equal(k.notes.length, 1);
-      assert.match(k.notes[0], /NOT formed/);
-      assert.match(r.says, /NOT formed because a value the record does not hold, or an order it does not settle/);
+      assert.match(got(k.notes[0]), /NOT formed/);
+      assert.match(answered(r).says, /NOT formed because a value the record does not hold, or an order it does not settle/);
     } else assert.deepEqual(k.notes, []);
   }
   /* the side carries the date as stated and its precision and zone */
   const d = k4World({ contentType: "rule", date: "2026-03", precision: "edtf" }, { contentType: "rule", date: "2026-10-01", zone: "America/Halifax" });
-  const p = d.c.pairs({ key: "K4", viewer: MACHINE }).pairs[0];
+  const p = first(answered(d.c.pairs({ key: "K4", viewer: MACHINE })).pairs);
   assert.deepEqual([p.a.date, p.a.date_precision, p.a.date_zone], ["2026-03", "edtf", "UTC"]);
   assert.deepEqual([p.b.date, p.b.date_precision, p.b.date_zone], ["2026-10-01", "day", "America/Halifax"]);
   /* several own dates: they agree, or the reading's stated one settles it; otherwise no date */
+  /** @param {string[]} extra @param {string | null} readingDate */
   const several = (extra, readingDate) => {
     const w = k4World({ contentType: "rule", date: readingDate, dated: false }, { contentType: "rule", date: "2026-12-01" });
     for (const v of extra) w.dated("capA", "INFO-2026-0001", v, { kind: v.endsWith("01") ? "adopted" : "effective" });
@@ -253,23 +278,23 @@ test("R9: K4 tells sources apart only by the doctype their readers state and the
   };
   assert.equal(several(["2026-02-01", "2026-02-01"], "2026-02-01").formed, 1);
   assert.equal(several(["2026-02-01", "2026-02-15"], "2026-02-15").formed, 1);
-  assert.deepEqual([several(["2026-02-01", "2026-02-15"], "2026-02-20").undetermined_detail.no_date,
-                    several(["2026-02-01", "2026-02-15"], null).undetermined_detail.no_date], [1, 1]);
+  assert.deepEqual([several(["2026-02-01", "2026-02-15"], "2026-02-20").undetermined_detail?.no_date,
+                    several(["2026-02-01", "2026-02-15"], null).undetermined_detail?.no_date], [1, 1]);
   /* an "on or before" bound is a bound, not the document's date */
   const ub = k4World({ contentType: "rule" }, { contentType: "rule", date: "2026-12-01" });
   ub.dated("capA", "INFO-2026-0001", "2026-01-01", { kind: "published", upperBound: true });
-  assert.equal(byKey(ub.c.pairs({ key: "K4", viewer: MACHINE }), "K4").undetermined_detail.no_date, 1);
+  assert.equal(byKey(ub.c.pairs({ key: "K4", viewer: MACHINE }), "K4").undetermined_detail?.no_date, 1);
   /* never from the content row's or the capture's own time: those instants differ and no own date is held */
   const w = k4World({ contentType: "rule" }, { contentType: "rule" });
   w.st.sql.exec(`UPDATE content SET at='2020-01-01' WHERE content_id='ca'`);
   const k = byKey(w.c.pairs({ key: "K4", viewer: MACHINE }), "K4");
-  assert.deepEqual([k.formed, k.undetermined, k.undetermined_detail.no_date], [0, 1, 1]);
+  assert.deepEqual([k.formed, k.undetermined, k.undetermined_detail?.no_date], [0, 1, 1]);
   /* an own date held in a bundle the viewer may not see is not a date for that viewer */
   const h = k4World({ contentType: "rule", date: "2026-01-01", dated: false }, { contentType: "rule", date: "2026-10-01" });
   h.inquiry("PROJ-2026-0009", { project: true });
   h.dated("capA", "PROJ-2026-0009", "2026-01-01");
   assert.deepEqual([byKey(h.c.pairs({ key: "K4", viewer: MEMBER }), "K4").formed,
-                    byKey(h.c.pairs({ key: "K4", viewer: OUTSIDER }), "K4").undetermined_detail.no_date], [1, 1]);
+                    byKey(h.c.pairs({ key: "K4", viewer: OUTSIDER }), "K4").undetermined_detail?.no_date], [1, 1]);
 });
 
 test("R10: every side's bundle is one the viewer may see; an absent or unrecognised viewer compares nothing and says it is an outage", () => {
@@ -279,25 +304,25 @@ test("R10: every side's bundle is one the viewer may see; an absent or unrecogni
   w.content("h1", "caph1", "INFO-2026-0003"); w.content("h2", "caph2", "INFO-2026-0004");
   w.leg("PROJ-2026-0001", 0, "supports", { content: "h1" });
   w.leg("PROJ-2026-0001", 1, "cuts_against", { content: "h2" });
-  assert.equal(w.c.pairs({ key: "K1", viewer: MACHINE }).pairs.length, 2);
-  assert.equal(w.c.pairs({ key: "K1", viewer: MEMBER }).pairs.length, 2);     /* a participant */
-  const out = w.c.pairs({ key: "K1", viewer: OUTSIDER });
+  assert.equal(answered(w.c.pairs({ key: "K1", viewer: MACHINE })).pairs.length, 2);
+  assert.equal(answered(w.c.pairs({ key: "K1", viewer: MEMBER })).pairs.length, 2);     /* a participant */
+  const out = answered(w.c.pairs({ key: "K1", viewer: OUTSIDER }));
   assert.deepEqual(out.pairs.map((p) => p.inquiry), ["INQ-2026-0001"]);
   assert.equal(out.viewer_scope, "participant");
   /* K4: a passage filed in a hidden bundle is not a side */
   const k = k4World({ contentType: "rule" }, { contentType: "act" });
   k.inquiry("PROJ-2026-0002", { project: true });
   k.st.sql.exec(`UPDATE content SET bundle_id='PROJ-2026-0002' WHERE content_id='cb'`);
-  assert.equal(k.c.pairs({ key: "K4", viewer: MEMBER }).pairs.length, 1);
-  assert.equal(k.c.pairs({ key: "K4", viewer: OUTSIDER }).pairs.length, 0);
+  assert.equal(answered(k.c.pairs({ key: "K4", viewer: MEMBER })).pairs.length, 1);
+  assert.equal(answered(k.c.pairs({ key: "K4", viewer: OUTSIDER })).pairs.length, 0);
   /* K2, K3: a claim of a hidden inquiry is not a side */
   const c = world();
   c.inquiry("INQ-2026-0001", { subject: "E1" }); c.version("INQ-2026-0001", "v1");
   c.inquiry("PROJ-2026-0003", { subject: "E1", project: true }); c.version("PROJ-2026-0003", "v1");
   c.content("p", "capp", "INFO-2026-0001");
   c.versionLeg("INQ-2026-0001", "v1", 0, { content: "p" }); c.versionLeg("PROJ-2026-0003", "v1", 0, { content: "p" });
-  assert.deepEqual([c.c.pairs({ key: "K2", viewer: MEMBER }).pairs_formed, c.c.pairs({ key: "K3", viewer: MEMBER }).pairs_formed], [1, 1]);
-  assert.deepEqual([c.c.pairs({ key: "K2", viewer: OUTSIDER }).pairs_formed, c.c.pairs({ key: "K3", viewer: OUTSIDER }).pairs_formed], [0, 0]);
+  assert.deepEqual([answered(c.c.pairs({ key: "K2", viewer: MEMBER })).pairs_formed, answered(c.c.pairs({ key: "K3", viewer: MEMBER })).pairs_formed], [1, 1]);
+  assert.deepEqual([answered(c.c.pairs({ key: "K2", viewer: OUTSIDER })).pairs_formed, answered(c.c.pairs({ key: "K3", viewer: OUTSIDER })).pairs_formed], [0, 0]);
   /* no viewer, or one the record does not recognise: nothing compared, every run key's level `viewer` */
   for (const viewer of [null, undefined, "", "somebody", "member:", "class:root"]) {
     const r = w.c.pairs({ viewer });
@@ -306,20 +331,22 @@ test("R10: every side's bundle is one the viewer may see; an absent or unrecogni
     assert.equal(r.pairs_formed, 0);
     assert.deepEqual(r.pairs, []);
     for (const key of r.keys) {
-      assert.equal(key.absence.level, "viewer");
-      assert.equal(key.absence.says, CONTRADICTION_ABSENCE.viewer);
+      assert.equal(key.absence?.level, "viewer");
+      assert.equal(key.absence?.says, CONTRADICTION_ABSENCE.viewer);
       assert.deepEqual(key.levels, [{ level: "viewer", present: false }]);
     }
     assert.match(r.says, /outage and not a statement about the record/);
     const one = w.c.pairs({ key: "K2", viewer });
-    assert.equal(byKey(one, "K2").absence.level, "viewer");
-    assert.equal(byKey(one, "K1").absence.level, "not_run");
+    assert.equal(byKey(one, "K2").absence?.level, "viewer");
+    assert.equal(byKey(one, "K1").absence?.level, "not_run");
   }
 });
 
 test("R11: a key that formed nothing names the first empty rung of its ladder, each rung under the viewer gate, else its own last level", () => {
+  /** @param {{ c: Contradiction }} w @param {string} key @param {string} [viewer] */
   const level = (w, key, viewer = MACHINE) => byKey(w.c.pairs({ key, viewer }), key).absence?.level ?? null;
-  const ladder = (w, key) => byKey(w.c.pairs({ key, viewer: MACHINE }), key).levels.map((l) => l.level);
+  /** @param {{ c: Contradiction }} w @param {string} key */
+  const ladder = (w, key) => got(byKey(w.c.pairs({ key, viewer: MACHINE }), key).levels).map((l) => l.level);
   const w0 = world();
   assert.deepEqual(ladder(w0, "K1"), ["viewer", "inquiry", "leg", "role", "referent"]);
   assert.deepEqual(ladder(w0, "K2"), ["viewer", "inquiry", "subject", "reading", "claim"]);
@@ -428,10 +455,10 @@ test("R11: a key that formed nothing names the first empty rung of its ladder, e
 
   /* every sentence from the one table, and no ran key answers a bare zero */
   for (const w of [w0, a, a3, b, c, d, e, f, g]) for (const viewer of [MACHINE, OUTSIDER, null]) {
-    for (const k of w.c.pairs({ viewer }).keys) {
+    for (const k of answered(w.c.pairs({ viewer })).keys) {
       if (k.formed === 0) {
         assert.ok(k.absence && typeof k.absence.level === "string", `${k.key} bare zero`);
-        assert.equal(k.absence.says, CONTRADICTION_ABSENCE[k.absence.level]);
+        assert.equal(k.absence.says, ABSENCE[k.absence.level]);
       } else assert.equal(k.absence, null);
     }
   }
@@ -449,14 +476,17 @@ test("R12: the answer states wrote false, pairs_formed, the flat pairs, judgemen
   assert.equal(r.pairs_formed, r.keys.reduce((n, k) => n + k.formed, 0));
   assert.equal(r.judgement.state, "HELD_APART");
   assert.equal(r.judgement.read, "candidatesFor");
-  for (const f of ["by", "why"]) assert.equal(typeof r.judgement[f], "string");
+  /** @type {ReadonlyArray<"by" | "why">} */
+  const said = ["by", "why"];
+  for (const f of said) assert.equal(typeof r.judgement[f], "string");
   assert.equal(r.says, word("contradiction.says.candidate_pair_over", { formed: 2, keys: "K1, K2, K3, K4, K5, K6", undetermined_clause: "" }));
   /* no label vocabulary: no list of labels and no field naming one, anywhere in the answer */
+  /** @param {unknown} v @param {(string | number)[]} [path] @returns {void} */
   const walk = (v, path = []) => {
-    if (Array.isArray(v)) {
-      assert.ok(!v.some((x) => CONTRADICTION_LABELS.includes(x)), `a label in a list at ${path.join(".")}`);
+    if (isList(v)) {
+      assert.ok(!v.some((x) => typeof x === "string" && CONTRADICTION_LABELS.includes(x)), `a label in a list at ${path.join(".")}`);
       v.forEach((x, i) => walk(x, [...path, i]));
-    } else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) {
+    } else if (isObjectLike(v)) for (const [k, x] of Object.entries(v)) {
       assert.ok(!/label/i.test(k), `a label field at ${[...path, k].join(".")}`);
       walk(x, [...path, k]);
     }
