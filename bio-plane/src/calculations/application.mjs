@@ -12,7 +12,71 @@ import { evaluate, METHOD } from "../calc-grammar/index.mjs";
 import { normAlias } from "../extraction/index.mjs";
 import { word, localize } from "../setup-words/index.mjs";
 
-/** R32: the columns of a frozen uses table, in order, with their Table Schema types. */
+/** @import { TableField } from "./tables.mjs" */
+
+/* ---- the kinds this file states (S4) ---- */
+
+/** A value read member by member: the member's terms, a row of a bound table, a value handed in whole. @typedef {{ readonly [key: string]: unknown }} Loose */
+/** R32: a kind of direct tie. @typedef {"post" | "employment" | "former_employment" | "contract" | "donation" | "declared"} Tie */
+/** R33-R36: a recipe of application, as data: its inputs and terms, each with the words saying what it is. @typedef {{ recipe: string, inputs: { readonly [input: string]: string }, terms: { readonly [term: string]: string }, says: string }} ApplicationRecipe */
+/** R33-R36: a column a uses recipe may group by. @typedef {"decider" | "decider_kind" | "subject" | "subject_kind" | "subject_sector" | "reason_stated" | "relationships" | "kind" | "provision_standard" | "provision_portion" | "outcome" | "when"} GroupColumn */
+/** R33-R36: a refusal by name, with the members that say more beside. @typedef {{ readonly [key: string]: unknown, ok: false, reason: string, detail: string }} AppRefusal */
+/** A table input as bound: its fields and its rows, as row objects or as a stream of row arrays (calc-grammar's R22).
+ *  @typedef {{ fields: ReadonlyArray<{ readonly name: string }>, rows: ReadonlyArray<Loose> | (() => Iterable<ReadonlyArray<unknown>>) }} BoundTable */
+/** One input a composed recipe names. @typedef {{ name: string, kind: "table" | "figure" }} AppInput */
+/** R33-R36: a composed recipe, in calc-grammar's grammar `bio-calc/1` (its steps are calc-grammar's kind). @typedef {{ method: string, inputs: AppInput[], steps: unknown[], output: string }} AppRecipe */
+/** A condition of a select step. @typedef {{ field: string, test: string, value: unknown }} AppCondition */
+/** A group the rows are selected into, or the whole (`where` null). @typedef {{ label: string | null, where: AppCondition[] | null }} AppGroup */
+/** What a group's share counts. @typedef {{ key: string, where: AppCondition[] }} AppMeasure */
+/** Rows counted apart, the step that counts them, and why. @typedef {{ step?: string, why: string }} Apart */
+/** The steps a share is read from, by its key. @typedef {{ [key: string]: string }} Shares */
+/** One group's steps. @typedef {{ group: string | null, rows: string, shares: Shares }} GroupPlan */
+/** One like-case group's steps (R35). @typedef {{ group: { [key: string]: unknown }, rows: string, most_frequent: unknown, tied?: unknown[], share: string }} LikeGroup */
+/** One period of a target's measure, its steps, and (set by the caller) the target's standing. @typedef {{ from: string | null, to: string | null, value: string, comparison: string, standing?: unknown }} PeriodPlan */
+/** R34: the change before_after reads, as the module read it. @typedef {{ ok?: undefined, date: unknown, rests_on: Loose }} AppChange */
+/** R36: the target target_met reads, as the module read it. @typedef {{ ok?: undefined, standard: unknown, metric: unknown, threshold: Loose, period: unknown, definition: unknown, figure: unknown }} AppTarget */
+/** R37: the provision policy_against_practice reads, as the module read it. @typedef {{ readonly ok?: undefined, readonly [key: string]: unknown }} AppProvision */
+/** The period a calculation states. @typedef {{ readonly from?: string | null, readonly to?: string | null }} AppPeriod */
+/** What the module read for a composition. @typedef {{ change?: AppChange | AppRefusal | null, target?: AppTarget | AppRefusal | null, provision?: AppProvision | AppRefusal | null, period?: AppPeriod | null }} AppCtx */
+/** @typedef {{ groups: GroupPlan[], by: GroupColumn | null | undefined, apart: Apart[], denominator: string, repeated?: undefined, consistency?: undefined, before_after?: undefined, periods?: undefined, provision?: undefined }} GroupedPlan */
+/** @typedef {{ repeated: true, apart: Apart[], denominator: string, groups?: undefined, consistency?: undefined, before_after?: undefined, periods?: undefined, provision?: undefined }} RepeatedPlan */
+/** @typedef {{ consistency: LikeGroup[], keys: readonly string[], apart: Apart[], denominator: string, groups?: undefined, repeated?: undefined, before_after?: undefined, periods?: undefined, provision?: undefined }} ConsistencyPlan */
+/** @typedef {{ before_after: { shares: { before: Shares, after: Shares }, before: string, after: string }, change: AppChange, apart: Apart[], denominator: string, groups?: undefined, repeated?: undefined, consistency?: undefined, periods?: undefined, provision?: undefined }} BeforeAfterPlan */
+/** @typedef {{ target: AppTarget, periods: PeriodPlan[], apart: Apart[], denominator?: undefined, groups?: undefined, repeated?: undefined, consistency?: undefined, before_after?: undefined, provision?: undefined }} TargetPlan */
+/** @typedef {{ provision: AppProvision, apart: Apart[], denominator: string, groups?: undefined, repeated?: undefined, consistency?: undefined, before_after?: undefined, periods?: undefined }} ProvisionPlan */
+/** R33-R36: the plan naming the steps each answer is read from. @typedef {GroupedPlan | RepeatedPlan | ConsistencyPlan | BeforeAfterPlan | TargetPlan | ProvisionPlan} AppPlan */
+/** R33-R36: a composition: the recipe, its plan, and inputs to bind beside the member's. @typedef {{ ok: true, recipe: AppRecipe, plan: AppPlan, extra?: { target_value: unknown } }} AppComposed */
+/** R35, R37: whether a target binds for a period, as `standards.bindsAt` answers. @typedef {{ readonly state?: unknown, readonly why?: unknown, readonly body?: unknown }} Binding */
+/** R33-R36: what the module read for an answer. @typedef {{ population?: unknown, bodyLabel?: unknown, binds?: (to: string | null) => Binding, definitionDiffers?: unknown }} AnswerCtx */
+/** A side of a change: its rows and shares. @typedef {{ rows: unknown, shares: { [key: string]: unknown } }} SideAnswer */
+/**
+ * R33-R36: the answer of a recipe of application. Every number is a step's output, as calc-grammar answered it.
+ * @typedef {Object} AppAnswer
+ * @property {string} recipe
+ * @property {unknown} population
+ * @property {string} derivation
+ * @property {Loose[]} counted_apart
+ * @property {{ rows: unknown, says: string }} [denominator]
+ * @property {GroupColumn | null} [by]
+ * @property {Loose[]} [groups]
+ * @property {string} [people]
+ * @property {unknown} [distinct_reasons]
+ * @property {unknown} [share_repeated]
+ * @property {unknown} [reasons]
+ * @property {string} [says]
+ * @property {readonly string[]} [keys]
+ * @property {unknown} [groups_of_one]
+ * @property {AppChange} [change]
+ * @property {SideAnswer} [before]
+ * @property {SideAnswer} [after]
+ * @property {Loose} [target]
+ * @property {{ says: unknown, by: string }} [definition_differs]
+ * @property {Loose[]} [periods]
+ * @property {AppProvision} [provision]
+ * @property {{ divergence: unknown, rows: unknown, says: string }} [practice]
+ */
+
+/** R32: the columns of a frozen uses table, in order, with their Table Schema types. @type {ReadonlyArray<Readonly<TableField>>} */
 export const USES_FIELDS = Object.freeze([
   { name: "event_id", type: "string" }, { name: "kind", type: "string" },
   { name: "provision_standard", type: "string" }, { name: "provision_portion", type: "string" },
@@ -22,34 +86,37 @@ export const USES_FIELDS = Object.freeze([
   { name: "reason_stated", type: "integer" }, { name: "reason_fold", type: "string" },
   { name: "outcome", type: "string" }, { name: "relationships", type: "string" },
 ].map((f) => Object.freeze(f)));
+/** @type {ReadonlyArray<string>} */
 export const USES_HEADER = Object.freeze(USES_FIELDS.map((f) => f.name));
 
-/** R32: the kinds of direct tie the `relationships` column names. */
+/** R32: the kinds of direct tie the `relationships` column names. @type {ReadonlyArray<Tie>} */
 export const TIES = Object.freeze(["post", "employment", "former_employment", "contract", "donation", "declared"]);
-/** R32: money kinds read as a donation. */
+/** R32: money kinds read as a donation. @type {readonly unknown[]} */
 const DONATION_KINDS = Object.freeze(["contribution", "gift", "behested"]);
-/** R32: how an empty `relationships` cell is read: no tie of these kinds is held, never "none exists". */
+/** R32: how an empty `relationships` cell is read: no tie of these kinds is held, never "none exists". @type {string} */
 export const NONE_HELD = "none held";
 
-/** R32: the tie a connection of `kind` (of `cls`, its registered class) names, or null. `item` the connection. */
+/** R32: the tie a connection of `kind` (of `cls`, its registered class) names, or null. `item` the connection.
+ *  @param {unknown} kind @param {unknown} cls @param {Loose | null} [item] @returns {Tie | null} */
 export function tieOf(kind, cls, item) {
   if (cls === "declared") return "declared";
   if (kind === "line:holds:employee") return "employment";
   if (kind === "line:holds:contractor" || kind === "line:contracts_with") return "contract";
   if (kind === "line:seat_on" || kind === "line:post_in" || (typeof kind === "string" && kind.startsWith("line:holds:"))) return "post";
-  if (kind === "money_flow") return item && item.money && DONATION_KINDS.includes(item.money.kind) ? "donation" : null;
+  if (kind === "money_flow") return item && item.money && DONATION_KINDS.includes(memberOf(item.money, "kind")) ? "donation" : null;
   return null;
 }
 
 /** R32 (extraction's fold, R59 there): the reason's words with `normAlias`'s case and spacing, split on every run of
  *  characters that are neither a letter nor a digit, every term kept in order (two different reasons never fold
- *  equal by dropping a repeated or a 25th term). Empty when there are no words. */
+ *  equal by dropping a repeated or a 25th term). Empty when there are no words.
+ *  @param {unknown} text @returns {string} */
 export function foldReason(text) {
   return normAlias(text).split(/[^\p{L}\p{N}]+/u).filter(Boolean).join(" ");
 }
 
-/** R33–R36: the recipes of application, as data. */
-export const APPLICATION_RECIPES = Object.freeze([
+/** R33–R36: the recipes of application, as written. @type {ApplicationRecipe[]} */
+const RECIPES_WRITTEN = [
   { recipe: "outcome_rate_by", inputs: { uses: "a frozen uses table (R32)" },
     terms: { by: "the column to group by: decider, subject, subject_kind, subject_sector, reason_stated, relationships, kind, provision_standard, or when (with period)",
       period: "for by: when, year or month", outcomes: "optional: the outcomes named; any other is counted apart" },
@@ -71,50 +138,89 @@ export const APPLICATION_RECIPES = Object.freeze([
   { recipe: "policy_against_practice", inputs: { practice: "a table, or a calculation answering a table, of the acts measured" },
     terms: { provision: "{standard, portion?}", departure: "the conditions (calc-grammar's select) a departing act meets, as the member defines departure" },
     says: word("calculations.says.measured_rate_departing") },
-].map((r) => Object.freeze(r)));
+];
+/** R33–R36: the recipes of application, as data. @type {ReadonlyArray<Readonly<ApplicationRecipe>>} */
+export const APPLICATION_RECIPES = Object.freeze(RECIPES_WRITTEN.map((r) => Object.freeze(r)));
+/** @type {ReadonlyArray<string>} */
 export const APPLICATION_KINDS = Object.freeze(APPLICATION_RECIPES.map((r) => r.recipe));
 
-/** The columns a uses recipe may group by. */
+/** The columns a uses recipe may group by. @type {ReadonlyArray<GroupColumn>} */
 const GROUP_COLUMNS = Object.freeze(["decider", "decider_kind", "subject", "subject_kind", "subject_sector", "reason_stated",
   "relationships", "kind", "provision_standard", "provision_portion", "outcome", "when"]);
 const TIME_UNITS = /^(seconds?|minutes?|hours?|days?|weeks?|months?|years?)$/i;
+/** @type {readonly unknown[]} */
+const GROUP_LIST = GROUP_COLUMNS;
+/** @type {readonly unknown[]} */
+const PEOPLE_BY = ["decider", "subject"];
+/** @type {ReadonlyArray<"before" | "after">} */
+const SIDES = ["before", "after"];
 const PEOPLE = "people in a group are named by their entity ids in the record, as K1483 allows; nothing here says why a pattern exists (K1713)";
 
+/** @param {unknown} v @returns {v is Loose} */
 const plain = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+/** @param {unknown} v @returns {v is readonly unknown[]} */
+const isList = (v) => Array.isArray(v);
+/** @param {unknown} v @returns {v is BoundTable} */
+const isTable = (v) => plain(v) && Array.isArray(v.fields);
+/** @param {unknown} v @returns {v is string} */
+const isText = (v) => typeof v === "string";
+/** An outcome named: text with a letter or digit in it. @param {unknown} x @returns {x is string} */
+const isNamed = (x) => typeof x === "string" && !!x.trim();
+/** @param {unknown} v @returns {v is GroupColumn} */
+const isGroupColumn = (v) => GROUP_LIST.includes(v);
+/* `v && v[k]`, for a value handed in whole. */
+/** @param {unknown} v @param {string} k @returns {unknown} */
+const memberOf = (v, k) => v && /** @type {Loose} read as before: a member of any value */ (v)[k];
+/** @param {string} reason @param {string} detail @param {Loose} [extra] @returns {AppRefusal} */
 const no = (reason, detail, extra = {}) => ({ ok: false, reason, detail, ...extra });
+/** @param {AppInput[]} inputs @param {unknown[]} steps @param {string} output @returns {AppRecipe} */
 const recipeOf = (inputs, steps, output) => ({ method: METHOD, inputs, steps, output });
+/** @param {string} s @returns {boolean} */
 const isDate = (s) => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s);
+/** @param {unknown} v @returns {boolean} */
 const lit = (v) => (typeof v === "string" || typeof v === "boolean" || Number.isSafeInteger(v));
 
-/** A bound table's rows as objects (a streamed table, calc-grammar's R22, or row objects). */
+/** A bound table's rows as objects (a streamed table, calc-grammar's R22, or row objects).
+ *  @param {unknown} t @returns {ReadonlyArray<Loose> | null} */
 export function rowsOf(t) {
-  if (!plain(t) || !Array.isArray(t.fields)) return null;
-  if (Array.isArray(t.rows)) return t.rows;
+  if (!isTable(t)) return null;
+  if (isList(t.rows)) return t.rows;
   if (typeof t.rows !== "function") return null;
   const names = t.fields.map((f) => f.name);
+  /** @type {Loose[]} */
   const out = [];
-  for (const r of t.rows()) { const o = {}; names.forEach((n, k) => { o[n] = r[k] ?? ""; }); out.push(o); }
+  for (const r of t.rows()) {
+    /** @type {{ [column: string]: unknown }} */
+    const o = {};
+    names.forEach((n, k) => { o[n] = r[k] ?? ""; });
+    out.push(o);
+  }
   return out;
 }
 
 /* Distinct non-empty values of a column, in first-seen order. */
+/** @param {ReadonlyArray<Loose>} rows @param {string} col @returns {string[]} */
 function distinct(rows, col) {
+  /** @type {Set<string>} */
   const seen = new Set();
   for (const r of rows) { const v = String(r[col] ?? ""); if (v.trim() !== "") seen.add(v); }
   return [...seen];
 }
 
 /* The years or months the rows' `when` covers, each {label, from, to}. */
+/** @param {ReadonlyArray<Loose>} rows @param {"year" | "month"} unit @returns {{ label: string, from: string, to: string }[]} */
 function periodsOf(rows, unit) {
-  const days = rows.flatMap((r) => [r.when_start, r.when_end]).filter(isDate).sort();
+  const days = rows.flatMap((r) => [r.when_start, r.when_end]).filter(isText).filter(isDate).sort();
   if (!days.length) return [];
+  const first = days[0] ?? "", last = days.at(-1) ?? "";   /* the list is not empty */
+  /** @type {{ label: string, from: string, to: string }[]} */
   const out = [];
   if (unit === "year") {
-    for (let y = Number(days[0].slice(0, 4)); y <= Number(days.at(-1).slice(0, 4)); y++)
+    for (let y = Number(first.slice(0, 4)); y <= Number(last.slice(0, 4)); y++)
       out.push({ label: String(y), from: `${y}-01-01`, to: `${y}-12-31` });
   } else {
-    let y = Number(days[0].slice(0, 4)), m = Number(days[0].slice(5, 7));
-    const ey = Number(days.at(-1).slice(0, 4)), em = Number(days.at(-1).slice(5, 7));
+    let y = Number(first.slice(0, 4)), m = Number(first.slice(5, 7));
+    const ey = Number(last.slice(0, 4)), em = Number(last.slice(5, 7));
     while (y < ey || (y === ey && m <= em)) {
       const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
       const mm = String(m).padStart(2, "0");
@@ -126,22 +232,27 @@ function periodsOf(rows, unit) {
 }
 
 /* The uses table's columns are R32's: a recipe of application over another table is refused by name. */
+/** @param {unknown} t @param {ReadonlyArray<string>} [need] @returns {AppRefusal | null} */
 function usesFault(t, need = USES_HEADER) {
-  const names = plain(t) && Array.isArray(t.fields) ? t.fields.map((f) => f.name) : [];
+  const names = isTable(t) ? t.fields.map((f) => f.name) : [];
   const missing = need.filter((n) => !names.includes(n));
   return missing.length ? no("NOT_A_USES_TABLE", localize("calculations.application.a_recipe_of_application_runs", "a recipe of application runs over a frozen uses table (R32), its columns {USES_HEADER}; this input lacks {missing}. Nothing was written.", { USES_HEADER: String(USES_HEADER.join(", ")), missing: String(missing.join(", ")) }), { missing }) : null;
 }
 
 /* Per group (or once, over the whole), the share of rows meeting each of `measures` ({key, where}) among the group's
    rows. Answers the steps and the plan. `base` names the table the groups are selected from. */
+/** @param {string} base @param {AppGroup[]} groups @param {AppMeasure[]} measures @param {unknown[]} steps @returns {GroupPlan[]} */
 function groupedShares(base, groups, measures, steps) {
+  /** @type {GroupPlan[]} */
   const plan = [];
+  /** @type {AppGroup[]} */
   const each = groups.length ? groups : [{ label: null, where: null }];
   each.forEach((g, i) => {
     let whole = base;
     if (g.where) { whole = `g${i}`; steps.push({ op: "select", from: base, where: g.where, as: whole }); }
     const count = `n${i}`;
     steps.push({ op: "count", from: whole, as: count });
+    /** @type {Shares} */
     const shares = {};
     measures.forEach((m, j) => {
       steps.push({ op: "select", from: whole, where: m.where, as: `p${i}_${j}` }, { op: "share", part: `p${i}_${j}`, whole, as: `s${i}_${j}` });
@@ -153,10 +264,11 @@ function groupedShares(base, groups, measures, steps) {
 }
 
 /* The groups of `by`: each value of the column, or each period of `when`. */
+/** @param {ReadonlyArray<Loose>} rows @param {Loose} terms @returns {{ ok?: undefined, by?: GroupColumn, groups: AppGroup[] } | AppRefusal} */
 function groupsOf(rows, terms) {
   const by = terms && terms.by;
   if (by === undefined || by === null) return { groups: [] };
-  if (!GROUP_COLUMNS.includes(by)) return no("BAD_TERMS", `a recipe of application groups by one of ${GROUP_COLUMNS.join(", ")}. Nothing was written.`, { field: "by" });
+  if (!isGroupColumn(by)) return no("BAD_TERMS", `a recipe of application groups by one of ${GROUP_COLUMNS.join(", ")}. Nothing was written.`, { field: "by" });
   if (by === "when") {
     const unit = terms.period;
     if (unit !== "year" && unit !== "month") return no("BAD_TERMS", "grouping by when names its period: year or month. Nothing was written.", { field: "period" });
@@ -168,15 +280,17 @@ function groupsOf(rows, terms) {
 }
 
 /* The outcomes measured, and the select keeping them, when the member names them. */
+/** @param {ReadonlyArray<Loose>} rows @param {Loose} terms @returns {{ ok?: undefined, outcomes: string[], named: string[] | null } | AppRefusal} */
 function outcomesOf(rows, terms) {
   const named = terms && terms.outcomes;
   if (named === undefined || named === null) return { outcomes: distinct(rows, "outcome"), named: null };
-  if (!Array.isArray(named) || !named.length || !named.every((x) => typeof x === "string" && x.trim()))
+  if (!isList(named) || !named.length || !named.every(isNamed))
     return no("BAD_TERMS", "outcomes, when named, is a list of outcome values. Nothing was written.", { field: "outcomes" });
   return { outcomes: [...new Set(named)], named: [...new Set(named)] };
 }
 
 /* Applies `named` outcomes: rows of another outcome are counted apart. Answers the base table's name. */
+/** @param {readonly string[] | null} named @param {unknown[]} steps @param {Apart[]} apart @returns {string} */
 function namedBase(named, steps, apart) {
   if (!named) return "uses";
   steps.push({ op: "select", from: "uses", where: [{ field: "outcome", test: "in", value: named }], as: "named" },
@@ -188,15 +302,23 @@ function namedBase(named, steps, apart) {
 
 /** R33–R36: compose the recipe of application `kind` over `bound` (the bound inputs) with `terms`. `ctx` carries what
  *  the module read for it (a change's date, a target, a provision's state): `{change, target, provision}`. Answers
- *  `{ok: true, recipe, plan, extra?}` (`extra` inputs to bind beside the member's: name → figure) or a refusal. */
+ *  `{ok: true, recipe, plan, extra?}` (`extra` inputs to bind beside the member's: name → figure) or a refusal.
+ *  @param {string} kind @param {unknown} terms @param {Loose} bound the bound inputs, by name @param {AppCtx} [ctx]
+ *  @returns {AppComposed | AppRefusal} */
 export function composeApplication(kind, terms, bound, ctx = {}) {
+  /** @type {Loose} */
   const t = terms && plain(terms) ? terms : {};
-  const steps = [], apart = [];
+  /** @type {unknown[]} */
+  const steps = [];
+  /** @type {Apart[]} */
+  const apart = [];
   if (["outcome_rate_by", "reasons_missing", "reasons_repeated", "waiver_share", "consistency", "before_after"].includes(kind)) {
     const fault = !bound.uses ? no("NO_USES_INPUT", "a recipe of application names its frozen uses table as the input uses. Nothing was written.") : usesFault(bound.uses);
     if (fault) return fault;
   }
-  const rows = bound.uses ? rowsOf(bound.uses) : null;
+  /* read only by the kinds over a uses table, checked above; null there throws as before */
+  const rows = /** @type {ReadonlyArray<Loose>} */ (bound.uses ? rowsOf(bound.uses) : null);
+  /** @type {AppInput[]} */
   const inputs = [{ name: "uses", kind: "table" }];
   if (kind === "outcome_rate_by") {
     if (t.by === undefined) return no("BAD_TERMS", "outcome_rate_by names the column it groups by. Nothing was written.", { field: "by" });
@@ -210,6 +332,7 @@ export function composeApplication(kind, terms, bound, ctx = {}) {
   }
   if (kind === "reasons_missing" || kind === "waiver_share") {
     const g = groupsOf(rows, t); if (g.ok === false) return g;
+    /** @type {AppMeasure} */
     const m = kind === "reasons_missing" ? { key: "no_reason_stated", where: [{ field: "reason_stated", test: "eq", value: 0 }] }
       : { key: "waiver", where: [{ field: "kind", test: "eq", value: "waiver" }] };
     const plan = groupedShares("uses", g.groups, [m], steps);
@@ -227,19 +350,23 @@ export function composeApplication(kind, terms, bound, ctx = {}) {
     return { ok: true, recipe: recipeOf(inputs, steps, "listed"), plan: { repeated: true, apart, denominator: "acts_with_reason" } };
   }
   if (kind === "consistency") {
-    const keys = t.keys;
-    if (!Array.isArray(keys) || !keys.length) return no("NO_LIKE_CASE_KEYS", "consistency names the like-case keys: one or more columns of the uses table. Nothing was written.");
-    const bad = keys.find((k) => typeof k !== "string" || !USES_HEADER.includes(k) || k === "outcome" || k === "event_id");
+    const given = t.keys;
+    if (!isList(given) || !given.length) return no("NO_LIKE_CASE_KEYS", "consistency names the like-case keys: one or more columns of the uses table. Nothing was written.");
+    const bad = given.find((k) => typeof k !== "string" || !USES_HEADER.includes(k) || k === "outcome" || k === "event_id");
     if (bad !== undefined) return no("NO_LIKE_CASE_KEYS", `"${String(bad).slice(0, 64)}" is not a like-case key: a key is a column of the uses table other than outcome and event_id. Nothing was written.`, { key: bad });
+    const keys = /** @type {readonly string[]} the keys just checked */ (given);
     /* the groups the rows hold, and each group's counts by outcome, from calc-grammar */
+    /** @type {{ readonly refused?: string, readonly why?: string, readonly result?: unknown }} */
     const counted = evaluate(recipeOf(inputs, [{ op: "group", from: "uses", by: [...keys, "outcome"], measure: { op: "count" }, as: "c" }], "c"), { uses: bound.uses });
     if (counted.refused) return no(counted.refused, `calc-grammar refused the like-case grouping: ${counted.why}. Nothing was written.`);
+    /** @type {Map<string, { values: unknown[], outcomes: { outcome: unknown, n: number }[] }>} */
     const tally = new Map();
-    for (const r of rowsOf(counted.result)) {
+    for (const r of /** @type {ReadonlyArray<Loose>} calc-grammar's group answers a table */ (rowsOf(counted.result))) {
       const key = JSON.stringify(keys.map((k) => r[k]));
       if (!tally.has(key)) tally.set(key, { values: keys.map((k) => r[k]), outcomes: [] });
-      tally.get(key).outcomes.push({ outcome: r.outcome, n: Number(r.count) });
+      tally.get(key)?.outcomes.push({ outcome: r.outcome, n: Number(r.count) });
     }
+    /** @type {LikeGroup[]} */
     const plan = [];
     let i = 0;
     for (const g of tally.values()) {
@@ -270,9 +397,10 @@ export function composeApplication(kind, terms, bound, ctx = {}) {
       { op: "select", from: base, where: [{ field: "when_start", test: "ge", value: ch.date }], as: "after" },
       { op: "count", from: base, as: "rows_counted" }, { op: "count", from: "before", as: "n_before" }, { op: "count", from: "after", as: "n_after" },
       { op: "difference", a: "rows_counted", b: "n_before", as: "not_before" }, { op: "difference", a: "not_before", b: "n_after", as: "across_change" });
+    /** @type {{ before: Shares, after: Shares }} */
     const shares = { before: {}, after: {} };
     o.outcomes.forEach((x, j) => {
-      for (const side of ["before", "after"]) {
+      for (const side of SIDES) {
         steps.push({ op: "select", from: side, where: [{ field: "outcome", test: "eq", value: x }], as: `${side}_${j}` },
           { op: "share", part: `${side}_${j}`, whole: side, as: `${side}_share_${j}` });
         shares[side][x] = `${side}_share_${j}`;
@@ -287,13 +415,16 @@ export function composeApplication(kind, terms, bound, ctx = {}) {
     if (!tg || tg.ok === false) return tg || no("NO_TARGET", "target_met names the held standard carrying the target. Nothing was written.");
     const m = bound.measure;
     if (m === undefined) return no("NO_MEASURE_INPUT", "target_met names its measure as the input measure. Nothing was written.");
+    /** @type {PeriodPlan[]} */
     const periods = [];
+    /** @type {AppInput[]} */
     const tin = [{ name: "target_value", kind: "figure" }];
-    if (plain(m) && Array.isArray(m.fields)) {
+    if (isTable(m)) {
       const fault = ["from", "to", "value"].filter((n) => !m.fields.some((f) => f.name === n));
       if (fault.length) return no("BAD_MEASURE", `a measure table has from, to and value columns, one row per period; it lacks ${fault.join(", ")}. Nothing was written.`);
+      /** @type {Set<string>} */
       const seen = new Set();
-      for (const r of rowsOf(m)) {
+      for (const r of /** @type {ReadonlyArray<Loose>} rows checked as before */ (rowsOf(m))) {
         const k = `${r.from}/${r.to}`;
         if (seen.has(k)) continue;
         seen.add(k);
@@ -309,16 +440,16 @@ export function composeApplication(kind, terms, bound, ctx = {}) {
       inputs.splice(0, 1, { name: "measure", kind: "figure" });
     }
     if (!periods.length) return no("BAD_MEASURE", "the measure states no period. Nothing was written.");
-    return { ok: true, recipe: recipeOf([...inputs, ...tin], steps, periods.at(-1).comparison),
+    return { ok: true, recipe: recipeOf([...inputs, ...tin], steps, periods.at(-1)?.comparison ?? ""),
       plan: { target: tg, periods, apart }, extra: { target_value: tg.figure } };
   }
   if (kind === "policy_against_practice") {
     const pv = ctx.provision;
     if (!pv || pv.ok === false) return pv || no("NO_PROVISION", "policy_against_practice names its provision, {standard, portion?}. Nothing was written.");
     const p = bound.practice;
-    if (!plain(p) || !Array.isArray(p.fields)) return no("NO_PRACTICE_INPUT", "policy_against_practice names the acts measured as the input practice: a table, or a calculation answering a table. Nothing was written.");
+    if (!isTable(p)) return no("NO_PRACTICE_INPUT", "policy_against_practice names the acts measured as the input practice: a table, or a calculation answering a table. Nothing was written.");
     const dep = t.departure;
-    if (!Array.isArray(dep) || !dep.length || !dep.every((c) => plain(c) && typeof c.field === "string" && typeof c.test === "string" && (lit(c.value) || Array.isArray(c.value))))
+    if (!isList(dep) || !dep.length || !dep.every((c) => plain(c) && typeof c.field === "string" && typeof c.test === "string" && (lit(c.value) || Array.isArray(c.value))))
       return no("BAD_TERMS", "departure is the member's definition of a departing act: one or more conditions {field, test, value} over the practice's columns. Nothing was written.", { field: "departure" });
     steps.push({ op: "select", from: "practice", where: dep, as: "departing" }, { op: "share", part: "departing", whole: "practice", as: "divergence" },
       { op: "count", from: "practice", as: "rows_counted" });
@@ -328,6 +459,7 @@ export function composeApplication(kind, terms, bound, ctx = {}) {
 }
 
 /* The words a comparison of the measured value with a benchmark's threshold reads as (R35, R37; K1723). */
+/** @param {unknown} relation @param {unknown} unit @returns {string | null} */
 function benchmarkWords(relation, unit) {
   if (relation !== "lower" && relation !== "equal" && relation !== "higher") return null;
   if (TIME_UNITS.test(String(unit || "").trim())) return relation === "lower" ? "faster than" : relation === "higher" ? "slower than" : "equal to";
@@ -335,6 +467,7 @@ function benchmarkWords(relation, unit) {
 }
 
 /* Whether a binding target was met, from calc-grammar's relation and the target's comparator. */
+/** @param {unknown} relation @param {unknown} comparator @returns {string} */
 function metOf(relation, comparator) {
   if (relation !== "lower" && relation !== "equal" && relation !== "higher") return "undetermined";
   if (comparator === "at_least") return relation === "lower" ? "not met" : "met";
@@ -343,9 +476,11 @@ function metOf(relation, comparator) {
 
 /** R33–R36: the answer of a recipe of application, read from the evaluator's trace by the plan. `at(step)` answers a
  *  step's output; `ctx` as `composeApplication`'s, with `binds(to)` answering `standards.bindsAt` for a period's end
- *  and `inForce(to)` the target's standing. Every number is a step's output. */
+ *  and `inForce(to)` the target's standing. Every number is a step's output.
+ *  @param {string} kind @param {AppPlan} plan @param {(step: string) => unknown} at @param {AnswerCtx} [ctx] @returns {AppAnswer} */
 export function answerApplication(kind, plan, at, ctx = {}) {
   const population = ctx.population || null;
+  /** @type {AppAnswer} */
   const out = { recipe: kind, population, derivation: "the recipe stored with this calculation, evaluated by calc-grammar (bio-calc/1)",
     counted_apart: plan.apart.map((a) => ({ ...a, ...(a.step ? { rows: at(a.step) } : {}) })) };
   if (plan.denominator) out.denominator = { rows: at(plan.denominator), says: word("calculations.says.rows_counted") };
@@ -353,7 +488,7 @@ export function answerApplication(kind, plan, at, ctx = {}) {
     out.by = plan.by ?? null;
     out.groups = plan.groups.map((g) => ({ group: g.group, rows: at(g.rows),
       shares: Object.fromEntries(Object.entries(g.shares).map(([k, s]) => [k, at(s)])) }));
-    if (["decider", "subject"].includes(plan.by)) out.people = PEOPLE;
+    if (PEOPLE_BY.includes(plan.by)) out.people = PEOPLE;
   }
   if (plan.repeated) {
     out.distinct_reasons = at("distinct_reasons");
@@ -381,7 +516,9 @@ export function answerApplication(kind, plan, at, ctx = {}) {
     out.periods = plan.periods.map((p) => {
       const cmp = at(p.comparison);
       const relation = plain(cmp) ? cmp.relation : null;
+      /** @type {Binding} */
       const b = typeof ctx.binds === "function" ? ctx.binds(p.to) : { state: "undetermined", why: word("calculations.why.standards_module_reachable") };
+      /** @type {{ [key: string]: unknown }} */
       const row = { from: p.from, to: p.to, measured: at(p.value), threshold: tg.threshold, comparison: cmp, bindingness: b,
         ...(p.standing ? { target_standing: p.standing } : {}) };
       if (b.state === "binds") row.met = metOf(relation, tg.threshold.comparator);

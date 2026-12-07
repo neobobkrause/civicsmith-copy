@@ -7,17 +7,20 @@ import assert from "node:assert/strict";
 import { parseFrontmatter } from "../../../src/record-grammar/index.mjs";
 import { basisVersionFindings } from "../../../src/basis-version-grammar/index.mjs";
 import { BUNDLE_CASES, bundleFiles } from "../inquiry-grammar/corpus.mjs";
-import { fm, findingsOf } from "./helper.mjs";
+import { fm, findingsOf, withFields } from "./helper.mjs";
+/** @import { FrontMap, FrontValue } from '../../../src/record-grammar/frontmatter.mjs' */
 
 const THEME = "THEME-2026-0101-abc123";
-const themeLeg = (version, extra = {}) => ({ version, target: THEME, role: "supports", ground: "main", ...extra });
+/** @param {string} version @param {FrontMap} [extra] @returns {FrontMap} */
+const themeLeg = (version, extra = {}) => withFields({ version, target: THEME, role: "supports", ground: "main" }, extra);
+/** @param {FrontValue | undefined} x */
 const themeFindings = (x) => findingsOf(x).filter((y) => y.code === "THEME_NOT_EVIDENCE");
 
 test("R12: a version leg that names a theme raises THEME_NOT_EVIDENCE, and its message names the leg in plain words, never basis_version_legs", () => {
   const found = themeFindings(fm({ legs: [themeLeg("first")] }));
   assert.equal(found.length, 1, "control: the theme refusal is still raised for a version leg");
-  assert.match(found[0].message, /^Leg 1 of version 'first' /, "the label is the leg's place and the version's name");
-  assert.doesNotMatch(found[0].message, /basis_version_legs/, "no field spelling reaches the reader");
+  assert.match(String(found[0]?.message), /^Leg 1 of version 'first' /, "the label is the leg's place and the version's name");
+  assert.doesNotMatch(String(found[0]?.message), /basis_version_legs/, "no field spelling reaches the reader");
 });
 
 test("R12: the place is the leg's position in the version's legs, counted from one, across every version of the block", () => {
@@ -32,7 +35,7 @@ test("R12: the place is the leg's position in the version's legs, counted from o
   });
   const found = themeFindings(block);
   assert.equal(found.length, 1);
-  assert.match(found[0].message, /^Leg 2 of version 'second' /);
+  assert.match(String(found[0]?.message), /^Leg 2 of version 'second' /);
 });
 
 test("R12: over the corpus, no finding that the version block raises names basis_version_legs", async () => {
@@ -52,5 +55,5 @@ test("R12: over the corpus, no finding that the version block raises names basis
 test("R12: a theme leg that cuts against a version gets the same refusal in the same plain words", () => {
   const found = themeFindings(fm({ legs: [themeLeg("first", { role: "cuts_against" })] }));
   assert.equal(found.length, 1);
-  assert.match(found[0].message, /^Leg 1 of version 'first' /);
+  assert.match(String(found[0]?.message), /^Leg 1 of version 'first' /);
 });

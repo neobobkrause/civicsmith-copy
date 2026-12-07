@@ -136,9 +136,9 @@
       "path": "process/decisions/arch.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 5053,
+      "bytes": 5189,
       "header": null,
-      "lines": 48,
+      "lines": 49,
       "last_section": null,
       "homes": [
         {
@@ -362,9 +362,30 @@
           "key": "process/decisions/arch.md§a user states the host its providers accept"
         },
         {
-          "subject": "inquiry's tests pinned to inquiry-grammar's old wording —",
+          "subject": "A conversion leaves unstated what a provider cannot",
           "line": 48,
+          "key": "process/decisions/arch.md§a conversion leaves unstated what a provider cannot"
+        },
+        {
+          "subject": "inquiry's tests pinned to inquiry-grammar's old wording —",
+          "line": 49,
           "key": "process/decisions/arch.md§inquiry s tests pinned to inquiry grammar s"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/a-conversion-leaves-unstated-what-a-provider-cannot-yet-take.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 1856,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "A conversion leaves unstated what a provider cannot yet take",
+          "line": 1,
+          "key": "A conversion leaves unstated what a provider cannot yet take"
         }
       ]
     },
@@ -548,7 +569,7 @@
       "path": "process/decisions/arch/inquiry-s-tests-pinned-to-inquiry-grammar-s-old-wording.md",
       "group": "record-arch",
       "kind": "subject",
-      "bytes": 1461,
+      "bytes": 1922,
       "header": null,
       "lines": 4,
       "last_section": null,
