@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { declaredOpHolds } from "../../declared-ops.mjs";
 import { DECLARED_OPS, conformanceOps } from "../../../src/conformance/index.mjs";
 import { scene, V } from "./fixture.mjs";
-/** @import { Conformance } from "../../../src/conformance/index.mjs" */
+/** @import { Conformance, ConformanceOpsTable } from "../../../src/conformance/index.mjs" */
 /** @import { OpFields } from "../../declared-ops.mjs" */
 /** The scene as these calls read it: the conformance it drives and its valid determination's fields.
  *  @typedef {{w: {c: Conformance}, input: () => OpFields}} Env */
@@ -36,7 +36,7 @@ const named = (codes, strict = false) => (answer, field) => {
   return !strict && new RegExp(`(^|[^\\w])${field}($|[^\\w])`).test([code, detail].map(words).join(" "));
 };
 /* the call as the door runs it: the stamps and every field in the address, the fields as the body, the arm asked of a fresh owner */
-/** @param {string} op @param {{[stamp: string]: string}} [stamps] @param {(() => Promise<Env>) | null} [setup]
+/** @param {keyof ConformanceOpsTable} op @param {{[stamp: string]: string}} [stamps] @param {(() => Promise<Env>) | null} [setup]
  *  @param {((url: unknown, fields: OpFields, env: Env, op: string) => unknown) | null} [invoke]
  *  @param {((given: OpFields, env: Env) => OpFields) | null} [adapt] @returns {(given: OpFields) => Promise<unknown>} */
 const mk = (op, stamps = {}, setup = null, invoke = null, adapt = null) => async (given) => {
