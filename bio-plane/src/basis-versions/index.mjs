@@ -2122,7 +2122,12 @@ export function basisVersionsOps(bv, url, body) {
 /** R57: one op's declaration. @typedef {{readonly classes: readonly string[], readonly mutating: boolean, readonly weight: string,
  *            readonly description: string, readonly fields: {readonly accepts: readonly string[],
  *            readonly requires: readonly (string | readonly string[])[]}}} DeclaredOp */
-/** @type {Readonly<{[op: string]: DeclaredOp}>} */
+/** R57: the ops this module declares, each by its name.
+ *  @typedef {{readonly versionaccept: DeclaredOp, readonly versionreject: DeclaredOp, readonly versionconsider: DeclaredOp,
+ *            readonly versionrevert: DeclaredOp, readonly versioncurrent: DeclaredOp, readonly versionhide: DeclaredOp,
+ *            readonly narrow: DeclaredOp, readonly narrowcandidates: DeclaredOp, readonly conclude: DeclaredOp,
+ *            readonly withdrawconclusion: DeclaredOp}} DeclaredOps */
+/** @type {DeclaredOps} */
 export const DECLARED_OPS = Object.freeze({
   versionaccept: { classes: ["admin","member","probe"], mutating: true, weight: "reversible", description: "act.versionaccept.does",
     fields: { accepts: ["target","version","reason","project","hidden","preview","affirmed"], requires: ["target","version"] } },
