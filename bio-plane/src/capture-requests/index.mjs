@@ -130,25 +130,29 @@ import { word, localize } from "../setup-words/index.mjs";
  * @typedef {Object} AttributionFields
  * @property {string | null} [run]
  * @property {string | null} [target]
- * @property {string | null} [principal_plane]
- * @property {string | null} [principal_claude]
+ * @property {unknown} [principal_plane] read as text, trimmed
+ * @property {unknown} [principal_claude] read as text, trimmed
  */
 /**
  * R10, R56: the daemon's act at a member's own request: her stamp is its one principal.
  * @typedef {{ok: true, actor: string, machine_attributed: true,
  *            at_the_request_of: {member: string, inquiry: string | null, run?: undefined},
- *            principals: {plane: string, claude?: undefined}, statement: string}} MemberAttribution
+ *            principals: {plane: string, claude?: undefined}, statement: string,
+ *            code?: undefined, plane?: undefined, claude?: undefined}} MemberAttribution
  */
 /**
  * R10: the daemon's act at a run's request: the run and both its principals.
  * @typedef {{ok: true, actor: string, machine_attributed: true,
  *            at_the_request_of: {run: string | null | undefined, inquiry: string | null | undefined, member?: undefined},
- *            principals: {plane: string, claude: string}, statement: string}} RunAttribution
+ *            principals: {plane: string, claude: string}, statement: string,
+ *            code?: undefined, plane?: undefined, claude?: undefined}} RunAttribution
  */
 /** R10: an attribution composed. @typedef {MemberAttribution | RunAttribution} Attributed */
 /**
  * R10's attribution, or its refusal when it cannot state both principals.
- * @typedef {Attributed | {ok: false, code: "CAPTURE_ATTRIBUTION_ONE_PRINCIPAL", plane: string | null, claude: string | null}} Attribution
+ * @typedef {Attributed | {ok: false, code: "CAPTURE_ATTRIBUTION_ONE_PRINCIPAL", plane: string | null, claude: string | null,
+ *            actor?: undefined, machine_attributed?: undefined, at_the_request_of?: undefined, principals?: undefined,
+ *            statement?: undefined}} Attribution
  */
 /**
  * R6–R8, R56: a request written, or the standing one answered for the same key.
@@ -174,6 +178,10 @@ import { word, localize } from "../setup-words/index.mjs";
  * @property {{plane: string, claude: string | null}} principals
  * @property {string} [detail]
  * @property {boolean | null} [drains] R56: whether a member's request will be drained
+ * @property {undefined} [reason]
+ * @property {undefined} [code]
+ * @property {undefined} [check]
+ * @property {undefined} [translation]
  */
 /**
  * One request as every read answers it (R24, R25, R40): its fields less the principals, and the attribution.
@@ -236,15 +244,21 @@ import { word, localize } from "../setup-words/index.mjs";
  * @typedef {{mark: string, host: string, kind: string, scope: string, marked_by: string, marked_at: string,
  *            withdrawn_at: string | null, withdrawn_by: string | null}} MarkEntry
  */
+/** The fields R46's MEMBER_CAPTURE_ONLY carries beside its row. @typedef {{route: string, request?: string, site_kind?: string, address?: string}} MemberOnlyFields */
 /**
  * R42: a request back in the queue, or its refusal (C-28.18, or R46's MEMBER_CAPTURE_ONLY).
- * @typedef {(RowRefusal & Extra) | {ok: true, request: string, state: "requested", attempts: number, code: string | null,
- *            source_reason: string | null, expires: string, detail: string}} ReturnOfRetry
+ * @typedef {(RowRefusal & {request: string | null, route?: undefined, site_kind?: undefined}) | (RowRefusal & MemberOnlyFields)
+ *   | {ok: true, request: string, state: "requested", attempts: number, code: string | null, source_reason: string | null,
+ *      expires: string, detail: string, reason?: undefined, check?: undefined, translation?: undefined, route?: undefined,
+ *      site_kind?: undefined}} ReturnOfRetry
  */
-/** R51: a records request opened (or the open one), or why not. @typedef {(RowRefusal & Extra) | StandardsRefused | StandardRefusal | ({ok: true, already: boolean} & RecordsEntry)} ReturnOfOpen */
-/** R52: a records request's answer recorded, or why not. @typedef {(RowRefusal & Extra) | ({ok: true} & RecordsEntry)} ReturnOfAnswer */
-/** R46: a host marked (or its standing mark), or why not. @typedef {(RowRefusal & Extra) | {ok: true, already: boolean, mark: MarkEntry}} ReturnOfMark */
-/** R46: a mark withdrawn, none standing, or why not. @typedef {(RowRefusal & Extra) | {ok: true, already: true, host: string} | {ok: true, already: false, mark: MarkEntry}} ReturnOfUnmark */
+/** The fields a records request's refusal carries beside its row. @typedef {{request?: string | null, standard?: string, held?: string}} RecordsExtra */
+/** A refusal's fields a records request's answer has none of. @typedef {{reason?: undefined, code?: undefined, check?: undefined, translation?: undefined, detail?: undefined}} NoRefusal */
+/** R51: a records request opened (or the open one), or why not. @typedef {(RowRefusal & RecordsExtra) | StandardsRefused | StandardRefusal | ({ok: true, already: boolean} & RecordsEntry & NoRefusal)} ReturnOfOpen */
+/** R52: a records request's answer recorded, or why not. @typedef {(RowRefusal & RecordsExtra) | ({ok: true} & RecordsEntry & NoRefusal)} ReturnOfAnswer */
+/** R46: a mark's refusal (C-28.22). @typedef {RowRefusal & {host?: null, already?: undefined, mark?: undefined}} MarkRefusal */
+/** R46: a host marked (or its standing mark), or why not. @typedef {MarkRefusal | ({ok: true, already: boolean, mark: MarkEntry, host?: undefined} & NoRefusal)} ReturnOfMark */
+/** R46: a mark withdrawn, none standing, or why not. @typedef {MarkRefusal | ({ok: true, already: true, host: string, mark?: undefined} & NoRefusal) | ({ok: true, already: false, mark: MarkEntry, host?: undefined} & NoRefusal)} ReturnOfUnmark */
 /** R40: the source's reason and whether it ends the request. @typedef {{reason: string, terminal: boolean}} SourceReason */
 /**
  * R25: the reason a render was held, read off the family that minted its code.
@@ -334,11 +348,13 @@ import { word, localize } from "../setup-words/index.mjs";
  */
 /**
  * R38: a requested capture's promotion, or the promotion's refusal relayed.
- * @typedef {{ok: true, bundle_id: string} | {ok: false, reason?: unknown, detail: string}} PromoteResult
+ * @typedef {{ok: true, bundle_id: string, reason?: undefined, detail?: undefined}
+ *   | {ok: false, reason?: unknown, detail: string, bundle_id?: undefined}} PromoteResult
  */
 /**
  * R55: a requested capture tied to its step, or why not.
- * @typedef {{ok: true, step: string | null} | {ok: false, step: string | null, reason?: unknown, detail: string}} StepTie
+ * @typedef {{ok: true, step: string | null, reason?: undefined, detail?: undefined}
+ *   | {ok: false, step: string | null, reason?: string | null, detail: string}} StepTie
  */
 /**
  * One row the drain captured (R15, R38, R39, R55).
@@ -989,7 +1005,7 @@ export class CaptureRequests {
   /** R55: the capture a request for a step filed, tied to that step through `steps`' in-process door (its R9,
    *  `recordProduct({step, record: {kind: "capture", id}, by})`, `by` the row's plane principal). Its answer is relayed
    *  and changes nothing of the row; never throws. */
-  /** @param {RequestRow} q @param {string} sha @returns {Promise<{ok: true, step: string | null} | {ok: false, step: string | null, reason?: string | null, detail: string}>} */
+  /** @param {RequestRow} q @param {string} sha @returns {Promise<StepTie>} */
   async #tieToStep(q, sha) {
     try {
       const steps = this.#steps();
@@ -1023,7 +1039,7 @@ export class CaptureRequests {
    *  capture's outbound link with its fragment (capture's `links`, its R27, R57), of a capture the viewer may see
    *  (membership R43 through the register's bundle; a capture filed in no bundle is visible). Candidates are sought on
    *  the indexed `address_norm`, then compared exactly. A read that fails holds nothing (fail closed). Never throws. */
-  /** @param {string} address @param {unknown} viewer @returns {(RowRefusal & Extra) | null} */
+  /** @param {string} address @param {unknown} viewer @returns {(RowRefusal & {bound?: number, length?: number, address?: string}) | null} */
   #addressRefused(address, viewer) {
     const a = String(address ?? "");
     if (a.length > CAPTURE_REQUEST_ADDRESS_MAX)
@@ -1085,13 +1101,15 @@ export class CaptureRequests {
 
   /** R44 (N223, K259): a later module registers once at start for the notice after each request written (R6). Its
    *  refusals are membership's `listenerRefusal` (R81); listeners run in the modules' total order (R83). */
-  /** @param {string} module @param {FiledListener} fn @returns {ListenerRefused | {ok: true, module: string}} */
+  /** @param {unknown} module @param {FiledListener} fn @returns {ListenerRefused | {ok: true, module: string}} */
   onRequestFiled(module, fn) {
     const refused = listenerRefusal(this.#filed, module, fn);
     if (refused) return refused;
-    this.#filed.push({ module, fn, seq: this.#filed.length });
+    /* `listenerRefusal` admits only a non-empty string. */
+    const name = String(module);
+    this.#filed.push({ module: name, fn, seq: this.#filed.length });
     this.#filed.sort((a, b) => (this.#rank(a.module) - this.#rank(b.module)) || (a.seq - b.seq));
-    return { ok: true, module };
+    return { ok: true, module: name };
   }
 
   /** R45 (K1099; K31's pattern, this module being earlier than `link-sweep`, P4): the one scope check, registered once
@@ -1103,12 +1121,14 @@ export class CaptureRequests {
    *  sweep's `sources`, link-sweep R1), which ride the fetch so `acquisition` judges each redirect against them (its
    *  R31); anything else, a throw included, refuses the request (`reason`, one of `unknown`, `unratified`, `held` or
    *  `out-of-scope`, and `detail` are carried into the refusal when given). */
-  /** @param {string} module @param {SweepCheck} fn @returns {ListenerRefused | {ok: true, module: string}} */
+  /** @param {unknown} module @param {SweepCheck} fn @returns {ListenerRefused | {ok: true, module: string}} */
   registerSweepScope(module, fn) {
     const refused = listenerRefusal(this.#sweepScope, module, fn);
     if (refused) return refused;
-    this.#sweepScope = { module, fn };
-    return { ok: true, module };
+    /* `listenerRefusal` admits only a non-empty string. */
+    const name = String(module);
+    this.#sweepScope = { module: name, fn };
+    return { ok: true, module: name };
   }
 
   /* ==================================================================== *
@@ -2267,7 +2287,7 @@ export class CaptureRequests {
     return viewer === "admin" || viewer === "class:admin" ? "admin" : null;
   }
 
-  /** @param {string} detail @param {Extra} [extra] @returns {RowRefusal & Extra} */
+  /** @param {string} detail @param {{host?: null}} [extra] @returns {MarkRefusal} */
   #platformRefused(detail, extra = {}) {
     /* DEC-49 REGION is-capture-platform-mark */
     const row = CAPTURE_REQUEST_CHECKS.CAPTURE_PLATFORM_MARK_REFUSED;
@@ -2391,8 +2411,8 @@ function sweepOutOfScope(detail) {
 
 /** R46: the one site of MEMBER_CAPTURE_ONLY (C-28.20), terminal, routing the page to the members (`route: "member"`);
  *  the door, the drain and the retry each answer through it. `extra` rides beside the refusal's fields. */
-/** @param {Extra} [extra] @returns {RowRefusal & {route: string} & Extra} */
-function memberCaptureOnly(extra = {}) {
+/** @template {Extra} E @param {E} extra @returns {RowRefusal & {route: string} & E} */
+function memberCaptureOnly(extra) {
   /* DEC-49 REGION is-capture-member-only */
   const row = CAPTURE_REQUEST_CHECKS.MEMBER_CAPTURE_ONLY;
   return { ok: false, reason: "MEMBER_CAPTURE_ONLY", code: "MEMBER_CAPTURE_ONLY", check: row.check,
@@ -2403,8 +2423,9 @@ function memberCaptureOnly(extra = {}) {
 
 /** R49 (T35): the one site of C-28.23 and C-28.24, terminal; the door and the drain's conduct both answer through it.
  *  `extra` rides beside the refusal's fields. */
-/** @param {"too-long" | "not-held"} kind @param {string} detail @param {Extra} [extra] @returns {RowRefusal & Extra} */
-function addressRefusal(kind, detail, extra = {}) {
+/** @template {{bound?: number, length?: number, address?: string}} E
+ *  @param {"too-long" | "not-held"} kind @param {string} detail @param {E} extra @returns {E & RowRefusal} */
+function addressRefusal(kind, detail, extra) {
   /* DEC-49 REGION is-capture-address-held */
   const code = kind === "too-long" ? "CAPTURE_REQUEST_ADDRESS_TOO_LONG" : "CAPTURE_REQUEST_ADDRESS_NOT_HELD";
   const row = CAPTURE_REQUEST_CHECKS[code];
@@ -2424,7 +2445,7 @@ function coArchiveRefusal(kind, detail) {
 
 /** R51, R52 (T35): the one site of C-28.27–C-28.33, the records requests' refusals, each code a literal. */
 /** @param {"machine" | "not-cited" | "no-capture" | "no-ground" | "answered" | "unknown-answer" | "unknown-request"} kind
- *  @param {string} detail @param {Extra} [extra] @returns {RowRefusal & Extra} */
+ *  @param {string} detail @param {RecordsExtra} [extra] @returns {RowRefusal & RecordsExtra} */
 function recordsRefusal(kind, detail, extra = {}) {
   /* DEC-49 REGION is-records-request */
   const code = kind === "machine" ? "MACHINE_CANNOT_REQUEST_RECORDS"
