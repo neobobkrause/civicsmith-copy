@@ -73,6 +73,8 @@ import { word, localize } from "../setup-words/index.mjs";
 
 /** A map read member by member: a caller's argument, a proposal a source answers, a front-matter map (R2's own
  *  channel). @typedef {{ readonly [key: string]: unknown }} Obj */
+/** A map this module builds member by member before handing it on (a package for promotion, a run for ai-runs).
+ *  @typedef {{ [key: string]: unknown }} Fields */
 /** A provider handed whole, or a function answering it on first use (K61). @template T @typedef {T | (() => T)} Lazy */
 /** Anything other than the function a registration asks for, which it refuses.
  *  @typedef {string | number | bigint | boolean | symbol | null | undefined | Obj} NotAFunction */
@@ -546,7 +548,7 @@ export class Intent {
   /** @param {string} id @param {string} type @param {string} text @param {string} author @param {Obj} [extra] @returns {PromoteAnswer} */
   #create(id, type, text, author, extra = {}) {
     const fm = parseFm(text) || {};
-    /** @type {Record<string, unknown>} the package, `extra`'s members last, as spreading them reads */
+    /** @type {Fields} the package, `extra`'s members last, as spreading them reads */
     const pkg = { bundleId: id, base: null, snapKey: `${this.#when().replace(/[-:]/g, "")}_${rand(4)}`,
       author, files: [{ path: "bundle.md", text }],
       meta: { object_type: type, title: fm.title, current_state: fm.current_state, created: fm.created,
@@ -566,7 +568,7 @@ export class Intent {
                                         : { path, blobSha: f.blobSha, sha256: f.sha256, bytes: f.bytes };
     });
     const member = this.#memberOf(author);
-    /** @type {Record<string, unknown>} the package, `extra`'s members last, as spreading them reads */
+    /** @type {Fields} the package, `extra`'s members last, as spreading them reads */
     const pkg = { bundleId: d.id, base: d.head.bundleSha,
       snapKey: `${this.#when().replace(/[-:]/g, "")}_${rand(4)}`, author,
       files: [{ path: "bundle.md", text }, ...carried],
@@ -827,7 +829,7 @@ export class Intent {
        it as one) */
     if (c && isObj(c.filter) && "amount" in c.filter) {
       const amount = amountShape(c.filter.amount);
-      if (amount.ok) c.filter = Object.fromEntries([...Object.entries(c.filter), ["amount", amount.amount]]);
+      if (amount.ok) c.filter = { ...c.filter, amount: amount.amount };
     }
     const at = this.#when();
     let text = removeBlock(textOf(p.doc), CONDITION_KEY);
@@ -1895,7 +1897,7 @@ export class Intent {
       word("intent.surfaced_proposal", { key: String(found.key), source: String(found.source), kind: String(found.kind ?? "finding"), basis: String(JSON.stringify(found.basis ?? null)) }),
       "", "## Conclusion", "", word("conformance.falsify"), "", "## Session Log", "",
       `### Session ${at} | Surfaced | ${who}`, word("intent.changes_opened_proposal", { key: String(found.key) }), "", "## Review Notes", ""].join("\n");
-    /** @type {Record<string, unknown>} the package, its members in the order written */
+    /** @type {Fields} the package, its members in the order written */
     const pkg = { bundleId: id, base: null, snapKey: `${at.replace(/[-:]/g, "")}_${rand(4)}`, author: who,
       files: [{ path: "bundle.md", text }],
       meta: { object_type: "inquiry", current_state: "surfaced", created: at, last_updated: at } };
@@ -2045,7 +2047,7 @@ export class Intent {
     const instructions = { objective: p.doc.fm.objective ?? null, condition: (g.ok === true ? g.condition : undefined) ?? null,
                            gaps: (g.ok === true ? g.gaps : undefined) || [], authority: { kind: "objective", ref: p.doc.id }, reason: why };
     /* the caller's run fields, then this act's own, each replacing one of the same name, as spreading them reads */
-    /** @type {Record<string, unknown>} */
+    /** @type {Fields} */
     const args = Object.fromEntries(isObj(run) ? Object.entries(run) : []);
     args.contextType = "project";
     args.contextId = p.doc.id;
