@@ -7,21 +7,34 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { world, OPEN, INQ, ORG, sha, agentWorker, SIGNIN_TOKEN } from "./world.mjs";
+/** @import { World, AgentWorker, AgentRunAccount } from "./world.mjs" */
+
+/**
+ * `credentials`' account delegates (its R72), by name.
+ * @typedef {"accountFor" | "accountReferenceState" | "groupKeyState" | "groupKeySwitches" | "accountUses" | "accountUsesOf"
+ *   | "accountReferenceFor" | "aiKeptAway"} Delegate
+ */
+/** A completion the wait source answers, marked once woken. @typedef {{request: string, state: string, woken?: boolean}} WaitRequest */
 
 const TOKEN = "instance-ai-secret-value-t48";
+/** @type {readonly Delegate[]} */
 const DELEGATES = ["accountFor", "accountReferenceState", "groupKeyState", "groupKeySwitches", "accountUses", "accountUsesOf",
                    "accountReferenceFor", "aiKeptAway"];
 /** `credentials`' account delegates (its R72), each made to throw: a read that still goes through one fails loudly. */
+/** @param {World} w @returns {string[]} */
 function silenceDelegates(w) {
+  /** @type {string[]} */
   const asked = [];
   for (const name of DELEGATES) w.credentials[name] = () => { asked.push(name); throw new Error(`credentials.${name} asked`); };
   return asked;
 }
+/** @param {string} s @returns {number} */
 const at = (s) => Date.parse(`2026-07-01T${s}Z`);
 
 /** An organisation run over INQ, carried by ann's act, woken once through a wait source, with the binding `aw`. */
+/** @param {AgentWorker} aw @param {{account?: string, suggestions?: boolean}} [opts] */
 async function wakeWorld(aw, { account = "apikey", suggestions = false } = {}) {
-  const w = world({ env: { AGENT_WORKER: aw, INSTANCE_AI_TOKEN: TOKEN, STORE: { idFromName: (n) => `id:${n}` },
+  const w = world({ env: { AGENT_WORKER: aw, INSTANCE_AI_TOKEN: TOKEN, STORE: { idFromName: /** @param {string} n */ (n) => `id:${n}` },
                            AI_RUN_DISPATCH_WAIT_MS: "50" } });
   await w.group("ann", account === "apikey" ? {} : { noAccount: ["ann"] });
   if (account === "group") {
@@ -36,7 +49,9 @@ async function wakeWorld(aw, { account = "apikey", suggestions = false } = {}) {
   assert.equal(w.credentials.aiCredentialMint({ who: "admin", tokenId: "tok-org", secretSha: sha(TOKEN), principalKind: "organisation",
     taskScope: "investigative", writes: ["airuntick"], note: "the instance's key" }).ok, true);
   const cred = w.credentials.aiCredentialLook({ secretSha: sha(TOKEN) }).credential;
+  assert.ok(cred);
   const stamp = `${cred.principal}/${cred.tokenId}`;
+  /** @type {[WaitRequest]} the one completion */
   const reqs = [{ request: "q1", state: "captured" }];
   w.runs.registerWaitSource("capture-requests", { tickMs: () => 5000, configured: () => true, holds: () => [],
     woken: () => (reqs[0].woken ? [] : ["R1"]), completions: () => reqs.filter((q) => !q.woken), markWoken: () => { reqs[0].woken = true; } });
@@ -57,7 +72,9 @@ test("R52 (T48; N996 §5): the open asks ai-accounts.accountFor for the act of t
   assert.equal(w.aiAccounts.groupKeySwitch({ on: true, by: "admin" }).ok, true);
   assert.equal(w.aiAccounts.groupKeyNoticeSeen({ member: "member:dan", by: "member:dan" }).ok, true);
   assert.equal((await w.runs.open(OPEN({ run: "D1", principalClaude: "member:dan" }))).started, true);
-  assert.equal(w.row(`SELECT principal_claude FROM ai_runs WHERE run='D1'`).principal_claude, "group");
+  const groupRun = w.row(`SELECT principal_claude FROM ai_runs WHERE run='D1'`);
+  assert.ok(groupRun);
+  assert.equal(groupRun.principal_claude, "group");
   assert.deepEqual(asked, [], "no credentials account delegate was asked");
   /* control: the read is ai-accounts' — made to fail there, ann's open is refused by name and nothing is written */
   w.aiAccounts.accountFor = async () => { throw new Error("ai-accounts unreadable"); };
@@ -68,6 +85,7 @@ test("R52 (T48; N996 §5): the open asks ai-accounts.accountFor for the act of t
 });
 
 test("R18, R52, R79 (T48): the wake's decision and dispatch read ai-accounts alone — the account (its accountFor, a key carried as secret), whether one serves (accountReferenceState, groupKeyState) and the suggestions switch (accountUses, groupKeySwitches); with credentials' delegates silenced each dispatches as before; control: ai-accounts' switch read failing reads as off, and its states failing withholds NO_ACCOUNT", async () => {
+  /** @type {[string, boolean, AgentRunAccount][]} account, suggestions, and the account the dispatch carries */
   const cases = [
     ["apikey", false, { kind: "apikey", level: "member", secret: "secret-of-ann", member: "member:ann", suggestions: false }],
     ["apikey", true, { kind: "apikey", level: "member", secret: "secret-of-ann", member: "member:ann", suggestions: true }],
@@ -80,8 +98,12 @@ test("R18, R52, R79 (T48): the wake's decision and dispatch read ai-accounts alo
     await w.runs.open(OPEN({ principalPlane: stamp }));
     const asked = silenceDelegates(w);
     const k = await w.runs.wake(at("00:00:10"));
-    assert.deepEqual([k.wakes[0].resume, k.wakes[0].dispatch.state], ["DISPATCH", "DISPATCHED"], `${account} ${suggestions}`);
-    assert.deepEqual(aw.calls[0].body.account, want, `${account} ${suggestions}`);
+    const woke = k.wakes[0];
+    assert.ok(woke);
+    assert.deepEqual([woke.resume, woke.dispatch.state], ["DISPATCH", "DISPATCHED"], `${account} ${suggestions}`);
+    const call = aw.calls[0];
+    assert.ok(call);
+    assert.deepEqual(call.body.account, want, `${account} ${suggestions}`);
     assert.deepEqual(asked, [], `${account} ${suggestions}: no credentials account delegate was asked`);
   }
   /* control: the switch read failing in ai-accounts reads as off (anything but an explicit on is off) */
@@ -90,20 +112,24 @@ test("R18, R52, R79 (T48): the wake's decision and dispatch read ai-accounts alo
   await g.w.runs.open(OPEN({ principalPlane: g.stamp }));
   g.w.aiAccounts.groupKeySwitches = () => { throw new Error("ai-accounts unreadable"); };
   await g.w.runs.wake(at("00:00:10"));
-  assert.equal(aw.calls[0].body.account.suggestions, false);
+  const off = aw.calls[0];
+  assert.ok(off);
+  assert.equal(off.body.account.suggestions, false);
   /* control: whether an account serves is ai-accounts' — its two states failing, the woken run is withheld NO_ACCOUNT */
   const aw2 = agentWorker();
   const n = await wakeWorld(aw2);
   await n.w.runs.open(OPEN({ principalPlane: n.stamp }));
   n.w.aiAccounts.accountReferenceState = () => { throw new Error("x"); };
   n.w.aiAccounts.groupKeyState = () => { throw new Error("x"); };
-  assert.equal((await n.w.runs.wake(at("00:00:10"))).wakes[0].resume, "NO_ACCOUNT");
+  const withheld = (await n.w.runs.wake(at("00:00:10"))).wakes[0];
+  assert.ok(withheld);
+  assert.equal(withheld.resume, "NO_ACCOUNT");
   assert.equal(aw2.calls.length, 0);
 });
 
 test("R18, R79, R14 (T48): a member's run dispatched at her act reads her held sign-in from ai-accounts and keeps credentials for the segment's credential alone — minted, and ended with the run; with credentials' account delegates silenced it dispatches and ends as before", async () => {
   const aw = agentWorker();
-  const w = world({ env: { AGENT_WORKER: aw, STORE: { idFromName: (n) => `id:${n}` }, AI_RUN_DISPATCH_WAIT_MS: "50" } });
+  const w = world({ env: { AGENT_WORKER: aw, STORE: { idFromName: /** @param {string} n */ (n) => `id:${n}` }, AI_RUN_DISPATCH_WAIT_MS: "50" } });
   await w.group("ann", { noAccount: ["ann"] });
   await w.signin("ann");
   w.ctx.id = { equals: (x) => x === "id:bio" };
@@ -113,13 +139,18 @@ test("R18, R79, R14 (T48): a member's run dispatched at her act reads her held s
   const asked = silenceDelegates(w);
   const d = await w.runs.dispatchMemberRun({ run: "R1", by: "member:ann" });
   assert.deepEqual([d.dispatched, d.dispatch.state], [true, "DISPATCHED"], JSON.stringify(d).slice(0, 300));
-  assert.deepEqual(aw.calls[0].body.account, { kind: "signin", level: "member", secret: SIGNIN_TOKEN("ann"), member: "member:ann",
+  const sent = aw.calls[0];
+  assert.ok(sent);
+  assert.deepEqual(sent.body.account, { kind: "signin", level: "member", secret: SIGNIN_TOKEN("ann"), member: "member:ann",
                                                suggestions: false });
-  const minted = w.credentials.aiCredentialLook({ secretSha: sha(aw.calls[0].body.credential) }).credential;
+  const minted = w.credentials.aiCredentialLook({ secretSha: sha(sent.body.credential) }).credential;
+  assert.ok(minted);
   assert.deepEqual([minted.run, minted.revoked], ["R1", false], "the segment's credential is credentials'");
   const c = await w.runs.close({ run: "R1", bound: "completed", caller: "member:ann", viewer: "member:ann", actor: "member:ann" });
   assert.equal(c.terminated, true);
-  assert.equal(w.credentials.aiCredentialLook({ secretSha: sha(aw.calls[0].body.credential) }).credential.revoked, true,
+  const ended = w.credentials.aiCredentialLook({ secretSha: sha(sent.body.credential) }).credential;
+  assert.ok(ended);
+  assert.equal(ended.revoked, true,
     "R14: ended with the run, through credentials");
   assert.deepEqual(asked, [], "no credentials account delegate was asked");
   void ORG;

@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 import { world, OPEN, INQ, PROJ, ORG, agentWorker } from "./world.mjs";
 import { stepsWorld } from "../steps/fixtures.mjs";
 import { word, hasWord } from "../../../src/setup-words/index.mjs";
+/** @import { WorldOptions, WorldBody } from "./world.mjs" */
 
 const READS = JSON.parse(readFileSync(new URL("../../../../docs/development/ux-substrate/screens/words-reads.json", import.meta.url), "utf8"))
   .modules["ai-runs"].reads;
@@ -19,6 +20,7 @@ test("R54 (words): every key the module reads is held by setup-words and says te
   for (const key of READS) assert.doesNotMatch(word(key, { mode: "m", deployed: "d", are: "are", token_id: "t", why: "w", withheld: "x" }), /\bgroup\b/i, key);
 });
 
+/** @param {WorldOptions} [opts] */
 async function runWorld(opts = {}) {
   const w = world(opts);
   await w.group("ann"); w.bundle(INQ);
@@ -29,6 +31,7 @@ const mine = { actor: "member:ann", viewer: "member:ann", principalClaude: "memb
 test("R9, R13, R14 (words): the open's, tick's and close's notes are words.json's sentences by key — the refusals the open mints (no context, kind, already open, re-run self, unknown, other context), the tick's (not its principal, ended, figures, state, usage) and the close's (not its principal, already ended)", async () => {
   const w = await runWorld();
   w.bundle("INQ-2026-0002"); w.project(PROJ, "ann");
+  /** @param {{readonly note?: unknown}} r */
   const note = (r) => r.note;
   assert.equal(note(await w.runs.open({})), word("ai-runs.note.run_needs_id"));
   assert.equal(note(await w.runs.open(OPEN({ contextType: "inquiry", contextId: PROJ, viewer: "member:ann" }))), word("ai-runs.note.run_context_kind"));
@@ -39,6 +42,7 @@ test("R9, R13, R14 (words): the open's, tick's and close's notes are words.json'
   assert.equal(note(await w.runs.open(OPEN({ run: "R2", rerunOf: "R1", contextId: "INQ-2026-0002" }))), word("ai-runs.note.re_run_runs"));
   assert.equal(note(await w.runs.open(OPEN({ run: "R2", mode: "plan" }))), word("consequences.nothing"), "a refusal before anything is written");
   /* the tick */
+  /** @param {WorldBody} o */
   const tick = (o) => w.runs.tick({ run: "R1", viewer: "admin", caller: ORG, at: "2026-07-01T00:01:00Z", ...o });
   assert.equal(note(await tick({ caller: "class:ai/other" })), word("ai-runs.note.run_driven_principal"));
   assert.equal(note(await tick({ consume: { fetches: -1 } })), word("ai-runs.note.run_budget_moves"));
@@ -80,7 +84,7 @@ test("R73 (words): a run's step end that steps cannot be told of reads steps is 
 
 test("R18 (words): the member dispatch's notes — not its principal, an ended run, a mode not admitted, a keep-away — are words.json's sentences, and the act it names is words.json's", async () => {
   const aw = agentWorker();
-  const w = world({ env: { AGENT_WORKER: aw, STORE: { idFromName: (n) => `id:${n}` }, AI_RUN_DISPATCH_WAIT_MS: "50" } });
+  const w = world({ env: { AGENT_WORKER: aw, STORE: { idFromName: /** @param {string} n */ (n) => `id:${n}` }, AI_RUN_DISPATCH_WAIT_MS: "50" } });
   await w.group("ann", "bob", { noAccount: ["ann"] });
   await w.signin("ann");
   w.ctx.id = { equals: (x) => x === "id:bio" };
@@ -100,7 +104,7 @@ test("R18 (words): the member dispatch's notes — not its principal, an ended r
   const refused = await w.runs.dispatchMemberRun({ run: "R2", by: "member:ann" });
   assert.equal(refused.note, word("ai-runs.note.sent"));
   /* a dispatch whose call did not complete reads by key */
-  const x = world({ env: { AGENT_WORKER: agentWorker("throw"), STORE: { idFromName: (n) => `id:${n}` }, AI_RUN_DISPATCH_WAIT_MS: "50" } });
+  const x = world({ env: { AGENT_WORKER: agentWorker("throw"), STORE: { idFromName: /** @param {string} n */ (n) => `id:${n}` }, AI_RUN_DISPATCH_WAIT_MS: "50" } });
   await x.group("ann", { noAccount: ["ann"] });
   await x.signin("ann");
   x.ctx.id = { equals: (v) => v === "id:bio" };
@@ -113,11 +117,19 @@ test("R18 (words): the member dispatch's notes — not its principal, an ended r
 test("R20, R23, R27 (words): the lens block's stated absences, the two halves' fences and a surfacing the reader cannot read are words.json's sentences", async () => {
   const w = await runWorld();
   await w.runs.open(OPEN({ biasManifest: "not json at all", bounds: [{ bound: "surfaces", allowed: 1 }] }));
-  assert.equal((await w.runs.read({ run: "R1", viewer: "admin" })).session.bias.stated, word("ai-runs.stated.manifest_recorded_run"));
+  const opened = (await w.runs.read({ run: "R1", viewer: "admin" })).session;
+  assert.ok(opened);
+  assert.equal(opened.bias.stated, word("ai-runs.stated.manifest_recorded_run"));
   w.sql.exec(`UPDATE ai_runs SET lens_at_open = 'not json' WHERE run = 'R1'`);
-  assert.equal((await w.runs.read({ run: "R1", viewer: "admin" })).session.bias.at_open.stated, word("ai-runs.stated.lens_force_run"));
-  assert.equal((await w.runs.spawnPayload({ run: "R1", half: "search", viewer: "admin" })).fence, word("ai-runs.fence.search_half_receives"));
-  assert.equal((await w.runs.spawnPayload({ run: "R1", half: "compose", viewer: "admin" })).fence, word("ai-runs.fence.composing_half_carries"));
+  const unreadable = (await w.runs.read({ run: "R1", viewer: "admin" })).session;
+  assert.ok(unreadable);
+  assert.equal(unreadable.bias.at_open.stated, word("ai-runs.stated.lens_force_run"));
+  const search = await w.runs.spawnPayload({ run: "R1", half: "search", viewer: "admin" });
+  assert.ok("fence" in search);
+  assert.equal(search.fence, word("ai-runs.fence.search_half_receives"));
+  const compose = await w.runs.spawnPayload({ run: "R1", half: "compose", viewer: "admin" });
+  assert.ok("fence" in compose);
+  assert.equal(compose.fence, word("ai-runs.fence.composing_half_carries"));
   /* a question surfaced under a run the reader cannot read */
   const s = w.surface("INQ-2026-0050");
   assert.equal(s.ok, true, JSON.stringify(s));
@@ -130,6 +142,7 @@ test("R25 (words): an assistant's creation under a run it does not hold is refus
   assert.equal((await w.runs.open(OPEN({ bounds: [{ bound: "surfaces", allowed: 2 }] }))).started, true);
   const r = w.surface("INQ-2026-0051", { caller: "class:ai/other" });
   assert.equal(r.ok, false);
+  assert.ok("note" in r && typeof r.detail === "string");
   assert.equal(r.note, word("ai-runs.note.assistant_opens_question"));
   assert.ok(r.detail.includes(word("ai-runs.act.opening_question_under")), r.detail);
 });

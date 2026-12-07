@@ -6,10 +6,19 @@ import assert from "node:assert/strict";
 import { world, OPEN, INQ, PROJ } from "./world.mjs";
 import { migratedSurfacing } from "../inquiry/fixtures.mjs";
 import { AI_RUNS_CHECKS } from "../../../src/run-rules/index.mjs";
+/** @import { WorldOptions, WorldBody } from "./world.mjs" */
+
+/**
+ * The refusal codes these tests expect of an open, each a key of `AI_RUNS_CHECKS`.
+ * @typedef {"AI_RUN_PLAN_REQUIRED" | "AI_RUN_PLAN_NEEDS_PROJECT" | "AI_RUN_PLAN_NEEDS_MEMBER" | "AI_RUN_PLAN_NO_SEARCH"
+ *   | "AI_RUN_PLAN_UNEXPECTED" | "AI_RUN_MODE_NOT_DEPLOYED" | "AI_RUN_MODE_UNCHECKED"} PlanCode
+ */
+/** The members of an open's answer `refused` reads. @typedef {{readonly started?: unknown, readonly code?: unknown, readonly check?: unknown, readonly translation?: unknown}} OpenRefusal */
 
 const PLN = "PLN-2026-0001";
 const BOB = { contextType: "project", contextId: PROJ, actor: "bob", viewer: "member:bob", principalPlane: "member:bob" };
 
+/** @param {WorldOptions} [opts] */
 async function planWorld(opts = {}) {
   const w = world({ deployedModes: ["check", "plan"], ...opts });
   await w.group("ann", "bob");
@@ -17,6 +26,7 @@ async function planWorld(opts = {}) {
   w.project(PROJ, "ann", { joined: ["bob"] });
   return w;
 }
+/** @param {OpenRefusal} r @param {PlanCode} code */
 function refused(r, code) {
   assert.deepEqual([r.started, r.code, r.check, r.translation], [false, code, AI_RUNS_CHECKS[code].check, AI_RUNS_CHECKS[code].translation],
     JSON.stringify(r).slice(0, 200));
@@ -25,6 +35,7 @@ function refused(r, code) {
 test("R46: in mode plan — no plan AI_RUN_PLAN_REQUIRED, a context other than project AI_RUN_PLAN_NEEDS_PROJECT, no member AI_RUN_PLAN_NEEDS_MEMBER, a search allowance AI_RUN_PLAN_NO_SEARCH, in that order, nothing written on any; a plan in any other mode AI_RUN_PLAN_UNEXPECTED", async () => {
   const w = await planWorld();
   const before = w.dump();
+  /** @param {WorldBody} o */
   const open = (o) => w.runs.open(OPEN({ mode: "plan", ...o }));
   /* each refusal, with every later condition also failing, so the order is what decides */
   refused(await open({ contextType: "inquiry", contextId: INQ, bounds: [{ bound: "fetches", allowed: 2 }] }), "AI_RUN_PLAN_REQUIRED");
@@ -65,37 +76,57 @@ test("R46, R40, R78 (T46; run-rules R14, K2892): plan is deployed by its own fla
 
 test("R46, R47: a plan run passing the registered check lands with its plan stored verbatim, answered by read and runFor; no other run carries the key", async () => {
   const w = await planWorld();
+  /** @type {unknown[]} */
   const heard = [];
-  assert.deepEqual(w.runs.registerOpenCheck("action-plans", "plan", (a) => { heard.push(a); return null; }),
+  assert.deepEqual(w.runs.registerOpenCheck("action-plans", "plan", /** @param {unknown} a */ (a) => { heard.push(a); return null; }),
                    { ok: true, module: "action-plans", mode: "plan" });
   const r = await w.runs.open(OPEN({ run: "P1", mode: "plan", plan: PLN, ...BOB, bounds: [{ bound: "proposals", allowed: 5 }] }));
   assert.equal(r.started, true, JSON.stringify(r));
   /* R77 (T45): the check also receives the run's origin, and the response (null but for a re-examination) */
   assert.deepEqual(heard, [{ contextType: "project", contextId: PROJ, plan: PLN, actor: "bob", viewer: "member:bob",
                              origin: "member", response: null }]);
-  assert.equal(w.row(`SELECT plan, mode FROM ai_runs WHERE run='P1'`).plan, PLN);
+  const stored = w.row(`SELECT plan, mode FROM ai_runs WHERE run='P1'`);
+  assert.ok(stored);
+  assert.equal(stored.plan, PLN);
   const s = (await w.runs.read({ run: "P1", viewer: "member:bob" })).session;
+  assert.ok(s);
   assert.deepEqual([s.mode, s.plan], ["plan", PLN]);
   assert.equal(Object.keys(s).at(-1), "plan");
-  assert.equal(w.runs.runFor("P1", "member:bob").plan, PLN);
+  const planRun = w.runs.runFor("P1", "member:bob");
+  assert.ok(planRun);
+  assert.equal(planRun.plan, PLN);
   await w.runs.open(OPEN({ run: "C1" }));
-  assert.equal("plan" in (await w.runs.read({ run: "C1", viewer: "admin" })).session, false);
-  assert.equal("plan" in w.runs.runFor("C1", "admin"), false);
-  assert.equal(w.row(`SELECT plan FROM ai_runs WHERE run='C1'`).plan, null);
+  const checkSession = (await w.runs.read({ run: "C1", viewer: "admin" })).session;
+  assert.ok(checkSession);
+  assert.equal("plan" in checkSession, false);
+  const checkRun = w.runs.runFor("C1", "admin");
+  assert.ok(checkRun);
+  assert.equal("plan" in checkRun, false);
+  const checkRow = w.row(`SELECT plan FROM ai_runs WHERE run='C1'`);
+  assert.ok(checkRow);
+  assert.equal(checkRow.plan, null);
 });
 
 test("R47: registerOpenCheck — malformed LISTENER_MALFORMED, a second by the same module or for a held mode LISTENER_DECLARED; the check's refusal passed on unchanged and nothing written; no check, or one that cannot answer, AI_RUN_MODE_UNCHECKED", async () => {
   const w = await planWorld();
   const ok = () => null;
-  for (const [m, mode, fn] of [["", "plan", ok], [null, "plan", ok], ["action-plans", "plan", 7], ["action-plans", "", ok], ["action-plans", null, ok]])
-    assert.equal(w.runs.registerOpenCheck(m, mode, fn).code, "LISTENER_MALFORMED", `${m} ${mode}`);
+  /** @type {[string | null, string | null, unknown][]} module, mode and check, each registration malformed */
+  const malformed = [["", "plan", ok], [null, "plan", ok], ["action-plans", "plan", 7], ["action-plans", "", ok], ["action-plans", null, ok]];
+  for (const [m, mode, fn] of malformed) {
+    const refusal = w.runs.registerOpenCheck(m, mode, fn);
+    assert.ok("code" in refusal);
+    assert.equal(refusal.code, "LISTENER_MALFORMED", `${m} ${mode}`);
+  }
   const open = () => w.runs.open(OPEN({ mode: "plan", plan: PLN, ...BOB }));
   refused(await open(), "AI_RUN_MODE_UNCHECKED");
   // fixtures-contract: action-plans plan-open-check
   const mine = { ok: false, code: "PLAN_CLOSED", check: "C-124.10", translation: "the plan's own sentence", detail: "d", extra: [1] };
   assert.equal(w.runs.registerOpenCheck("action-plans", "plan", () => mine).ok, true);
-  assert.equal(w.runs.registerOpenCheck("action-plans", "check", ok).code, "LISTENER_DECLARED");
+  const second = w.runs.registerOpenCheck("action-plans", "check", ok);
+  assert.ok("code" in second);
+  assert.equal(second.code, "LISTENER_DECLARED");
   const other = w.runs.registerOpenCheck("someone-else", "plan", ok);
+  assert.ok("code" in other);
   assert.deepEqual([other.code, other.module], ["LISTENER_DECLARED", "action-plans"]);
   const before = w.dump();
   const r = await open();
