@@ -297,12 +297,12 @@ const isTable = (v) => plain(v) && isList(v.fields);
 /** What `money.summable` answers (R12): money's refusal, or the facts summable, with any interfund transfers among them.
  *  @typedef {{ readonly ok: false, readonly reason: string, readonly code: string, readonly refused?: string, readonly detail?: string,
  *    readonly why?: string, readonly facts?: Given } | { readonly ok?: true, readonly interfund?: Given }} SummableAnswer */
-/** R4: what `create` takes. @typedef {{ question?: Given, terms?: GivenRecord | null, period?: Given, inputs?: Given, recipe?: RecipeShape | null,
+/** R4: what `create` takes. @typedef {{ question?: Given, terms?: GivenRecord | null, period?: Given, inputs?: Given, recipe?: Given,
  *    kind?: Given, threshold?: Given, methodNote?: Given, evidences?: Given, project?: Given, column?: Given, part?: Given, by?: Given }} CreateArgs */
 /** R4: what `create` answers: the calculation recorded with its results, or a refusal.
  *  @typedef {Refused | AppRefusal | MintExhausted | { ok: true, reason?: undefined, calc_id: string | null, kind: Given, result_key: string, results: Results, method_version: string,
  *    computed_at: string, recompute_status: "unchecked" }} CreateAnswer */
-/** R7: what `evaluate` takes. @typedef {{ recipe?: RecipeShape | null, inputs?: Given, viewer?: Given, kind?: Given, threshold?: Given, period?: Given,
+/** R7: what `evaluate` takes. @typedef {{ recipe?: Given, inputs?: Given, viewer?: Given, kind?: Given, threshold?: Given, period?: Given,
  *    terms?: GivenRecord | null, column?: Given, part?: Given }} EvaluateArgs */
 /** R7: what `evaluate` answers: what `create` would store, writing nothing; or a refusal (its sentence without "Nothing was written").
  *  @typedef {Refused | AppRefusal | { ok: true, writes: "nothing", result_key: string, results: Results, method_version: string, recipe: RecipeShape }} EvaluateAnswer */
@@ -2377,7 +2377,7 @@ export class Calculations {
   /* R10: may `viewer` see every input (and the project) of this calculation? */
   /* Synchronous, so a registration asked synchronously (duties R12) can use it; a port answering a promise is read as
      not seen (fail closed). */
-  /** @param {CalcRow} c @param {Given} viewer @param {Map<string, boolean>} [memo] @returns {boolean} */
+  /** @param {CalcRow} c @param {unknown} viewer @param {Map<string, boolean>} [memo] @returns {boolean} */
   #visible(c, viewer, memo = new Map()) {
     const known = memo.get(c.calc_id);
     if (known !== undefined) return known;
@@ -2503,7 +2503,7 @@ export class Calculations {
    *  the acceptance is recorded: `{found: true, accepted, capture, inputs, method}`. A calculation not held, one R10
    *  withholds from the viewer, and a call without a viewer each answer `{found: false}`, identically. Recomputes
    *  nothing, writes nothing, never throws. */
-  /** @param {ReadArgs | null} [args] @returns {GradeFactsAnswer} */
+  /** @param {unknown} [args] @returns {GradeFactsAnswer} */
   gradeFactsOf(args = {}) {
     try {
       const { calcId = null, viewer = null } = plain(args) ? args : {};
@@ -2518,7 +2518,7 @@ export class Calculations {
    *  synchronous checks. `visible` is R10's admission of the viewer (false without one); `accepted` is false when not
    *  visible. A caller answers a viewer a calculation not `visible` exactly as one not `held`. Writes nothing; never
    *  throws. */
-  /** @param {ReadArgs | null} [args] @returns {CalcStatus} */
+  /** @param {unknown} [args] @returns {CalcStatus} */
   calcStatusOf(args = {}) {
     try {
       const { calcId = null, viewer = null } = plain(args) ? args : {};
