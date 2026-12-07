@@ -283,11 +283,11 @@ const isTable = (v) => plain(v) && isList(v.fields);
  *  `Data`: kinds its interface files do not name (`recipe.mjs`, `tables.mjs`), so read here as unknown. @typedef {unknown} Computed */
 /** R4–R7, R12, R40: a calculation's results, as `create` stores them and `read` answers them: the output and each step's, the rows set
  *  apart and why, and what its kind adds (a unit, a ranking, periods, an interval, an application's answer).
- *  @typedef {{ output: Computed, steps: { [step: string]: Computed }, undetermined_rows: number, counted_apart: Computed,
+ *  @typedef {{ output, steps: { [step: string]: Computed }, undetermined_rows: number, counted_apart,
  *    withdrawn_apart?: GivenRecord[], out_of_view?: GivenRecord[], interfund?: GivenRecord[], says: string, label?: string, unit?: string,
  *    ranking?: { quantity: string, scope: string, period: Given, could_not_count: number },
- *    periods?: { fiscal_period: Given, adopted: Computed, actual: Computed, difference: Computed, comparison: Computed }[],
- *    bases?: { adopted: Given[], actual: Given[] }, bases_says?: string, share_judged?: Computed, interval?: Computed, estimate_count?: Computed,
+ *    periods?: { fiscal_period: Given, adopted, actual, difference, comparison }[],
+ *    bases?: { adopted: Given[], actual: Given[] }, bases_says?: string, share_judged?, interval?, estimate_count?: Computed,
  *    assumption?: string, application?: AppAnswer, inputs_bound?: { [name: string]: BoundValue | undefined } }} Results */
 /** The arguments of the whole computation (`create`, `evaluate`, a recompute). @typedef {{ kind?: Given, recipe?: RecipeShape | null, inputs?: Given,
  *    threshold?: Given, period?: Period | null, terms?: GivenRecord | null, column?: Given, part?: Given, viewer: Given, requireKind?: boolean,
@@ -302,12 +302,12 @@ const isTable = (v) => plain(v) && isList(v.fields);
 /** R4: what `create` takes. @typedef {{ question?: Given, terms?: GivenRecord | null, period?: Given, inputs?: Given, recipe?,
  *    kind?: Given, threshold?: Given, methodNote?: Given, evidences?: Given, project?: Given, column?: Given, part?: Given, by?: Given }} CreateArgs */
 /** R4: what `create` answers: the calculation recorded with its results, or a refusal.
- *  @typedef {Refused | AppRefusal | MintExhausted | { ok: true, reason?: undefined, calc_id: string | null, kind: Given, result_key: string, results: Results, method_version: string,
+ *  @typedef {Refused | AppRefusal | MintExhausted | { ok: true, reason?: undefined, calc_id: string | null, kind: Given, result_key: string, results, method_version: string,
  *    computed_at: string, recompute_status: "unchecked" }} CreateAnswer */
 /** R7: what `evaluate` takes. @typedef {{ recipe?, inputs?: Given, viewer?: Given, kind?: Given, threshold?: Given, period?: Given,
  *    terms?: GivenRecord | null, column?: Given, part?: Given }} EvaluateArgs */
 /** R7: what `evaluate` answers: what `create` would store, writing nothing; or a refusal (its sentence without "Nothing was written").
- *  @typedef {Refused | AppRefusal | { ok: true, writes: "nothing", result_key: string, results: Results, method_version: string, recipe: RecipeShape }} EvaluateAnswer */
+ *  @typedef {Refused | AppRefusal | { ok: true, writes: "nothing", result_key: string, results, method_version: string, recipe: RecipeShape }} EvaluateAnswer */
 /** R8: where a recompute differs: the first path at which its results differ, or the inputs, with why. @typedef {Difference | { path: string, why: string }} Differing */
 /** R8: a recompute under the machine's view: agreeing or not, its results, and where it differs; or refused, with why.
  *  @typedef {{ agrees: false, results: null, refused: { reason: string, detail: string }, differing: Differing, result_key?: undefined }
