@@ -2,7 +2,7 @@
    and never a finding. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { world, ANN, BOB, BOSS, CAT, DAN, OUT, AI, P1, P2, PH, Q1, Q2, Q3, QH } from "./fixture.mjs";
+import { world, first, nth, found, ANN, BOB, BOSS, CAT, DAN, OUT, AI, P1, P2, PH, Q1, Q2, Q3, QH } from "./fixture.mjs";
 
 test("R1: milestoneSet, by a joined participant, waits on the project's questions and its steps; each refusal writes nothing", () => {
   const w = world();
@@ -32,7 +32,7 @@ test("R1: milestoneSet, by a joined participant, waits on the project's question
   assert.equal(w.snapshot(), before, "no refusal wrote anything");
   const ok = set({ by: BOB });
   assert.equal(ok.ok, true);
-  const m = w.inv.milestonesOf({ project: P1, viewer: ANN }).milestones[0];
+  const m = first(w.inv.milestonesOf({ project: P1, viewer: ANN }).milestones);
   assert.deepEqual(m.items.map((i) => [i.kind, i.ref]), [["question", Q1], ["step", s]]);
   assert.equal(m.by, "bob-h");
   assert.deepEqual(m.history.map((h) => h.act), ["set"]);
@@ -77,7 +77,7 @@ test("R1: a project not at FULL is answered as membership R44 says: at EXISTENCE
   assert.deepEqual(w.inv.milestonesOverdue({ viewer: BOSS, at: "2026-12-05T18:00:00Z" }).due, [], "no notice reaches below FULL");
   assert.equal(w.snapshot(), before, "nothing was written");
   /* the negative control: at FULL, a joined participant reads and acts */
-  assert.equal(w.inv.milestonesOf({ project: P1, viewer: BOB }).milestones[0].name, "Contract in hand");
+  assert.equal(first(w.inv.milestonesOf({ project: P1, viewer: BOB }).milestones).name, "Contract in hand");
   assert.equal(w.inv.milestoneRevise({ milestone: ours, name: "Contract on file", by: BOB }).ok, true);
 });
 
@@ -91,14 +91,14 @@ test("R1: milestoneRevise, milestoneRemove and milestoneItemRemove, each with hi
   assert.equal(w.inv.milestoneRevise({ milestone, name: "B", by: DAN }).code, "NO_SUCH_MILESTONE", "not seen: as absent");
   assert.equal(w.inv.milestoneRevise({ milestone, name: "B", by: OUT }).code, "PROJECT_ACT_NOT_A_PARTICIPANT");
   assert.equal(w.inv.milestoneRevise({ milestone, name: "B", date: "2026-12-01", waitsOn: [s], by: BOB }).ok, true);
-  let m = w.inv.milestonesOf({ project: P1, viewer: ANN }).milestones[0];
+  let m = first(w.inv.milestonesOf({ project: P1, viewer: ANN }).milestones);
   assert.deepEqual([m.name, m.date, m.items.length], ["B", "2026-12-01", 2]);
-  assert.deepEqual(m.history[1].detail, { name: { from: "A", to: "B" }, date: { from: "2026-11-14", to: "2026-12-01" }, added: [{ kind: "step", ref: s }] });
+  assert.deepEqual(nth(m.history, 1).detail, { name: { from: "A", to: "B" }, date: { from: "2026-11-14", to: "2026-12-01" }, added: [{ kind: "step", ref: s }] });
   assert.equal(w.inv.milestoneItemRemove({ milestone, item: Q1, reason: "", by: ANN }).code, "INVESTIGATION_NO_REASON");
   assert.equal(w.inv.milestoneItemRemove({ milestone, item: Q2, reason: "r", by: ANN }).code, "MILESTONE_ITEM_UNKNOWN");
   assert.equal(w.inv.milestoneItemRemove({ milestone, item: Q1, reason: "We set this question aside.", by: ANN }).ok, true);
-  m = w.inv.milestonesOf({ project: P1, viewer: ANN }).milestones[0];
-  assert.deepEqual(m.items.find((i) => i.ref === Q1).removed, { by: "ann-h", at: m.items.find((i) => i.ref === Q1).removed.at, reason: "We set this question aside." });
+  m = first(w.inv.milestonesOf({ project: P1, viewer: ANN }).milestones);
+  assert.deepEqual(found(m.items.find((i) => i.ref === Q1)).removed, { by: "ann-h", at: found(m.items.find((i) => i.ref === Q1)).removed.at, reason: "We set this question aside." });
   assert.equal(w.inv.milestoneRemove({ milestone, reason: "", by: ANN }).code, "INVESTIGATION_NO_REASON");
   assert.equal(w.inv.milestoneRemove({ milestone, reason: "The meeting moved.", by: ANN }).ok, true);
   assert.deepEqual(w.inv.milestonesOf({ project: P1, viewer: ANN }).milestones, []);
@@ -112,7 +112,7 @@ test("R2: met only when each item is done (this project's conclusion; a step end
   w.clock = "2026-11-10T18:00:00.000Z";
   const s = w.step(), t = w.step({ work: "Read the minutes" });
   const { milestone } = w.inv.milestoneSet({ project: P1, name: "M", date: "2026-11-14", waitsOn: [Q1, s], by: ANN });
-  const read = () => w.inv.milestonesOf({ project: P1, viewer: ANN }).milestones.find((m) => m.milestone === milestone);
+  const read = () => found(w.inv.milestonesOf({ project: P1, viewer: ANN }).milestones.find((m) => m.milestone === milestone));
   let m = read();
   assert.deepEqual([m.state, m.nearing, m.overdue], ["open", true, false]);
   /* another project's conclusion does not count */
@@ -135,18 +135,18 @@ test("R2: met only when each item is done (this project's conclusion; a step end
   assert.equal(read().state, "met");
   /* a question this project deferred: its own state, and a registered project disposition */
   const { milestone: m2 } = w.inv.milestoneSet({ project: P1, name: "N", date: "2026-11-01", waitsOn: [Q2], by: ANN });
-  const n = () => w.inv.milestonesOf({ project: P1, viewer: ANN }).milestones.find((x) => x.milestone === m2);
+  const n = () => found(w.inv.milestonesOf({ project: P1, viewer: ANN }).milestones.find((x) => x.milestone === m2));
   assert.deepEqual([n().state, n().overdue, n().nearing], ["open", true, false], "past its date and not met");
   w.inv.registerProjectDisposition("queue", ({ project, question }) => (project === P1 && question === Q2 ? "dismissed" : null));
   assert.deepEqual([n().state, n().stuck_on], ["stuck", [{ kind: "question", ref: Q2, why: "dismissed" }]]);
   const w2 = world();
   const { milestone: m3 } = w2.inv.milestoneSet({ project: P1, name: "D", date: "2026-11-01", waitsOn: [Q2], by: ANN });
   w2.state(Q2, "deferred");
-  assert.deepEqual(w2.inv.milestonesOf({ project: P1, viewer: ANN }).milestones.find((x) => x.milestone === m3).stuck_on, [{ kind: "question", ref: Q2, why: "deferred" }]);
+  assert.deepEqual(found(w2.inv.milestonesOf({ project: P1, viewer: ANN }).milestones.find((x) => x.milestone === m3)).stuck_on, [{ kind: "question", ref: Q2, why: "deferred" }]);
   /* no time zone: nearing and overdue are undetermined, the state stands */
   const w3 = world({ zone: false });
   w3.inv.milestoneSet({ project: P1, name: "Z", date: "2026-11-01", waitsOn: [Q2], by: ANN });
-  const z = w3.inv.milestonesOf({ project: P1, viewer: ANN }).milestones[0];
+  const z = first(w3.inv.milestonesOf({ project: P1, viewer: ANN }).milestones);
   assert.deepEqual([z.state, z.nearing, z.overdue], ["open", null, null]);
 });
 
@@ -158,19 +158,19 @@ test("R3: milestonesOverdue answers each overdue milestone once to each joined p
   const ann = w.inv.milestonesOverdue({ viewer: ANN, at }).due;
   const bob = w.inv.milestonesOverdue({ viewer: BOB, at }).due;
   assert.deepEqual(ann.map((d) => [d.kind, d.milestone]), [["overdue", milestone]]);
-  assert.equal(ann[0].key, bob[0].key, "one key per milestone and date");
+  assert.equal(first(ann).key, first(bob).key, "one key per milestone and date");
   assert.deepEqual(w.inv.milestonesOverdue({ viewer: OUT, at }).due, [], "an invited participant is not told");
   assert.deepEqual(w.inv.milestonesOverdue({ viewer: DAN, at }).due, [], "nor anyone outside");
   assert.deepEqual(w.inv.milestonesOverdue({ viewer: AI, at }).due, []);
   assert.deepEqual(w.inv.milestonesOverdue({ viewer: ANN, at: "2026-10-30T18:00:00Z" }).due, [], "not before its date");
   /* re-dated: a new key, told once more */
   w.inv.milestoneRevise({ milestone, date: "2026-11-02", by: ANN });
-  assert.notEqual(w.inv.milestonesOverdue({ viewer: ANN, at }).due[0].key, ann[0].key);
+  assert.notEqual(first(w.inv.milestonesOverdue({ viewer: ANN, at }).due).key, first(ann).key);
   /* met: not overdue */
   w.drawn.set(P1, [{ inquiry: Q1, stance: "concluded" }, { inquiry: Q2 }]);
   assert.deepEqual(w.inv.milestonesOverdue({ viewer: ANN, at }).due, []);
   /* a reminder: hers alone, on that day only */
-  const late = w.row(`SELECT milestone_id FROM inv_milestones WHERE name = 'Later'`).milestone_id;
+  const late = w.numberAt(`SELECT milestone_id FROM inv_milestones WHERE name = 'Later'`, "milestone_id");
   assert.equal(w.inv.milestoneReminder({ milestone: late, at: "soon", by: BOB }).code, "MILESTONE_BAD_DATE");
   assert.equal(w.inv.milestoneReminder({ milestone: late, at: "2026-11-20", by: AI }).code, "INVESTIGATION_MEMBER_ONLY");
   assert.equal(w.inv.milestoneReminder({ milestone: late, at: "2026-11-20", by: BOB }).ok, true);
@@ -204,9 +204,10 @@ test("R5: a milestone is the group's own date: never a duty, standard, clock or 
   const w = world();
   /** @param {string} t */
   const count = (t) => w.count(`SELECT COUNT(*) AS n FROM ${t}`);
+  /** @type {[string, number][]} */
   const held = ["bundles", "observation_log", "inquiry_basis", "steps"].map((t) => [t, count(t)]);
   const { milestone } = w.inv.milestoneSet({ project: P1, name: "Before the board meeting", date: "2026-11-14", waitsOn: [Q1], by: ANN });
-  const m = w.inv.milestonesOf({ project: P1, viewer: ANN }).milestones[0];
+  const m = first(w.inv.milestonesOf({ project: P1, viewer: ANN }).milestones);
   const words = JSON.stringify(m);
   for (const k of ["duty", "standard", "clock", "finding", "breach", "deadline_basis", "law"]) assert.equal(words.includes(`"${k}`), false, k);
   /* it is held in this module's own tables only: no bundle, no leg, no observation, no promotion was written */

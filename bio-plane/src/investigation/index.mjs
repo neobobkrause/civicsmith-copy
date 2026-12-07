@@ -44,16 +44,16 @@ import { INVESTIGATION_SCHEMA, INVESTIGATION_TABLES } from "./schema.mjs";
 import { INVESTIGATION_CHECKS } from "./checks.mjs";
 import { word, localize } from "../setup-words/index.mjs";
 
-/** @import { RecordCore, SqlValue, MintExhausted } from "../record-core/index.mjs" */
+/** @import { RecordCore, SqlValue, Row, MintExhausted } from "../record-core/index.mjs" */
 /** @import { Acceptance } from "../record-grammar/acceptance.mjs" */
 /** @import { PromoteAnswer } from "../promotion/index.mjs" */
 /** @import { ProposalState } from "../record-grammar/labels.mjs" */
 /** @import { Membership, ExistenceRefusal, NoSuchProjectRefusal, NotTheOwnerRefusal, RowRefusal } from "../membership/index.mjs" */
 /** @import { Steps, StepsRefusal, StepView, StepPage } from "../steps/index.mjs" */
-/** @import { LegEarning, BasisLegRow } from "../leg-earning/index.mjs" */
-/** @import { Inquiry, PersonWarning } from "../inquiry/index.mjs" */
-/** @import { BasisVersions, ProjectQuestion } from "../basis-versions/index.mjs" */
-/** @import { CaptureRequests } from "../capture-requests/index.mjs" */
+/** @import { LegEarning, BasisLegRow, BasisAnswer } from "../leg-earning/index.mjs" */
+/** @import { Inquiry, PersonWarning, QuestionWaits, DocumentWaits } from "../inquiry/index.mjs" */
+/** @import { BasisVersions, ProjectQuestion, ConclusionRecord, ConclusionRecordEntry } from "../basis-versions/index.mjs" */
+/** @import { CaptureRequests, RequestPage } from "../capture-requests/index.mjs" */
 /** @import { Intent } from "../intent/index.mjs" */
 /** @import { InvestigationCode } from "./checks.mjs" */
 
@@ -110,6 +110,7 @@ export { INVESTIGATION_SCHEMA, INVESTIGATION_TABLES, INVESTIGATION_CHECKS };
  * What the class is made with: `investigationOf`'s deps, with the modules reached and the host.
  * @typedef {InvestigationDeps & {record: RecordCore, membership: Membership, promotion: Promotion, host?: InvestigationHost | null}} InvestigationParts
  */
+/** steps R9's read of a step's products and looks, as it answers it. @typedef {{ok: true, step: string, products: {kind: string, id: string, by: string | null, at: string}[], looks: Row[]} | StepsRefusal} ProductsRead */
 /** The modules reached on first use, by name. @typedef {"steps" | "legEarning" | "inquiry" | "basisVersions" | "intent" | "captureRequests" | "provenance"} LazyName */
 
 /* ---- this module's own rows, as its tables hold them (./schema.mjs) ---- */
@@ -498,6 +499,7 @@ export class Investigation {
   #actor(by) {
     if (!filled(by)) return null;
     if (isMachineIdentity(by)) return { machine: true, by, member: null, viewer: by.replace(/\/.*$/, "") };
+    /** @type {string | null} */
     let m = null;
     try { m = this.#membership.positionalMember(by); } catch { m = null; }
     return filled(m) ? { machine: false, by, member: m, viewer: `member:${m}` } : null;
@@ -543,6 +545,7 @@ export class Investigation {
 
   /** @returns {string | null} */
   #zone() {
+    /** @type {ZoneView | null | undefined} */
     let view = null;
     try {
       if (this.#viewFn) view = this.#viewFn();
@@ -552,6 +555,7 @@ export class Investigation {
         view = c && c.ok ? c.view : null;
       }
     } catch { view = null; }
+    /** @type {string | null} */
     let g = null; /* K5292 (jurisdictions R98): the team's governing zone first */
     try { g = governingZone(this.#record.getSetting("jurisdiction_profiles"), this.#record.getSetting("team_time_zone")); } catch { g = null; }
     const z = g || (view && view.time_zone && typeof view.time_zone.value === "string" ? view.time_zone.value : null);
@@ -573,7 +577,9 @@ export class Investigation {
   #questionsOf(project) {
     const bv = this.#basisVersions;
     if (!bv || typeof bv.projectQuestions !== "function") return null;
+    /** @type {ProjectQuestion[]} */
     const out = [];
+    /** @type {string | null} */
     let after = null;
     try {
       for (;;) {
@@ -622,6 +628,7 @@ export class Investigation {
      fails. `question` narrows to one question's. */
   /** @param {string} project @param {Viewer} viewer @param {ProjectQuestion[]} questions @param {string | null} [question] @returns {StepView[] | null} */
   #workSteps(project, viewer, questions, question = null) {
+    /** @type {Map<string, StepView>} */
     const by = new Map();
     const own = question ? [] : this.#allSteps("stepsIn", { project, viewer });
     if (own === null) return null;
@@ -640,7 +647,7 @@ export class Investigation {
      `MILESTONE_ITEM_UNKNOWN`, answered as absent. */
   /** @param {string} project @param {unknown} waitsOn @param {Viewer} viewer @returns {{refusal: InvestigationRefusal, items?: undefined} | {items: Item[], refusal?: undefined}} */
   #items(project, waitsOn, viewer) {
-    if (!Array.isArray(waitsOn) || waitsOn.length === 0)
+    if (!isList(waitsOn) || waitsOn.length === 0)
       return { refusal: refuse("MILESTONE_WAITS_ON_NOTHING", "a milestone names at least one question or step it waits on") };
     const qs = this.#questionsSeen(project, viewer);
     if (qs === null) return { refusal: refuse("MILESTONE_ITEM_UNKNOWN", word("investigation.questions_project_draws")) };
@@ -804,6 +811,7 @@ export class Investigation {
       if (d) return { state: "stuck", why: d };
       return { state: "open", ...(stance === undefined ? { why: word("investigation.why.project_longer_draws") } : {}) };
     }
+    /** @type {({ok: true} & StepView) | StepsRefusal | null} */
     let s = null;
     try { const steps = this.#steps; s = steps ? steps.step({ step: item.ref, viewer }) : null; } catch { s = null; }
     if (!s || s.ok !== true) return { state: "undetermined", why: word("investigation.why.step_see") };
@@ -979,12 +987,14 @@ export class Investigation {
     /* what was found: products of the steps taken or ended since, legs added, the project's conclusions and withdrawals */
     const touched = steps.filter((s) => after(s.at) || ended.includes(s));
     for (const s of touched) {
+      /** @type {ProductsRead | null} */
       let p = null;
       try { const st = this.#steps; p = st ? st.productsOf({ step: s.step, viewer }) : null; } catch { p = null; }
       for (const x of (p && p.ok ? p.products : [])) line("found", word("investigation.step_produced", { work: String(s.work), kind: String(x.kind), id: String(x.id) }), { kind: x.kind, id: x.id, step: s.step });
     }
     const scope = question ? qs.filter((q) => q.inquiry === question) : qs;
     for (const q of scope) {
+      /** @type {BasisAnswer | null} */
       let b = null;
       try { const le = this.#legEarning; b = le ? le.basisFor(q.inquiry) : null; } catch { b = null; }
       for (const l of (b && b.ok ? b.legs : [])) {
@@ -992,6 +1002,7 @@ export class Investigation {
         line("found", word("investigation.leg_added_resting", { role: String(l.role === "cuts_against" ? "cutting against" : "supporting"), inquiry: String(q.inquiry), target_id: String(l.target_id), grade: String(l.grade ? ` at grade ${l.grade}` : "") }),
           { kind: "leg", id: q.inquiry, target: l.target_id });
       }
+      /** @type {ConclusionRecord | null} */
       let rec = null;
       try { const bv = this.#basisVersions; rec = bv ? bv.conclusionRecordOf(project, q.inquiry, viewer) : null; } catch { rec = null; }
       for (const h of (rec && Array.isArray(rec.history) ? rec.history : [])) {
@@ -1011,11 +1022,13 @@ export class Investigation {
       }
     }
     for (const q of scope) {
+      /** @type {QuestionWaits | null} */
       let w = null;
       try { const iq = this.#inquiry; w = iq ? iq.questionWaits({ question: q.inquiry, viewer }) : null; } catch { w = null; }
       for (const x of (w && Array.isArray(w.waits) ? w.waits : []))
         if (x.state !== "ended") line("waiting", `${q.inquiry} waits on ${x.text}${x.date ? ` by ${x.date}` : ""}`, { kind: "wait", id: q.inquiry, index: x.index });
     }
+    /** @type {DocumentWaits | null} */
     let dw = null;
     try { const iq = this.#inquiry; dw = scope.length && iq ? iq.documentWaits({ questions: scope.map((q) => q.inquiry), viewer }) : null; } catch { dw = null; }
     for (const e of (dw && "questions" in dw && Array.isArray(dw.questions) ? dw.questions : []))
@@ -1291,6 +1304,7 @@ export class Investigation {
   /** @param {ClaimRow} c @param {Viewer} viewer @returns {Look} */
   #look(c, viewer) {
     if (!c.find_step) return { state: "not_yet_looked_for" };
+    /** @type {ProductsRead | null} */
     let p = null;
     try { const st = this.#steps; p = st ? st.productsOf({ step: c.find_step, viewer }) : null; } catch { p = null; }
     const absent = (p && p.ok && Array.isArray(p.looks) ? p.looks : []).filter((l) => l.state === "LOOKED_ABSENT" || l.state === "LOOKED_INDETERMINATE");
@@ -1341,6 +1355,7 @@ export class Investigation {
 
   /** @param {Viewer} by @param {unknown} run @returns {string | null} */
   #principal(by, run) {
+    /** @type {unknown} */
     let held = null;
     try { held = this.#runHolder && filled(run) ? this.#runHolder.fn(by, run) : null; } catch { held = null; }
     return isObj(held) && filled(held.principal) ? held.principal : null;
@@ -1463,11 +1478,13 @@ export class Investigation {
     if (arrival && !steps.some((s) => s.at >= arrival.at)) return { quiet: false, why: word("investigation.why.something_arrived_watched"), reopened: true };
     if (steps.some((s) => !STEP_CLOSED.includes(s.state))) return { quiet: false, why: word("investigation.why.step_open") };
     for (const q of qs) {
+      /** @type {QuestionWaits | null} */
       let w = null;
       try { const iq = this.#inquiry; w = iq ? iq.questionWaits({ question: q.inquiry, viewer: PLANE_VIEWER }) : null; } catch { w = null; }
       if (!w || !Array.isArray(w.waits)) return { quiet: false, undetermined: word("investigation.question_waits_read") };
       if (w.waits.some((x) => x.state !== "ended")) return { quiet: false, why: word("investigation.why.dated_wait_awaited") };
       for (const state of ["requested", "draining"]) {
+        /** @type {RequestPage | null} */
         let r = null;
         try { const cr = this.#captureRequests; r = cr ? cr.captureRequests({ target: q.inquiry, state, limit: 1, viewer: PLANE_VIEWER }) : null; } catch { r = null; }
         const rows = r && (Array.isArray(r.requests) ? r.requests : "rows" in r && isList(r.rows) ? r.rows : null);
@@ -1711,7 +1728,7 @@ export class Investigation {
     /** @param {string} key @param {string} value @returns {void} */
     const set = (key, value) => {
       const ls = text.split("\n"); const e = ls.indexOf("---", 1);
-      for (let i = 1; i < e; i++) if (ls[i].startsWith(`${key}:`)) { ls[i] = `${key}: ${value}`; text = ls.join("\n"); return; }
+      for (let i = 1; i < e; i++) if (ls[i]?.startsWith(`${key}:`)) /* each line below the first `---` is held */ { ls[i] = `${key}: ${value}`; text = ls.join("\n"); return; }
       ls.splice(e, 0, `${key}: ${value}`); text = ls.join("\n");
     };
     set("current_state", "closed");
@@ -1723,8 +1740,8 @@ export class Investigation {
     const ls = text.split("\n"); const e = ls.indexOf("---", 1);
     const at0 = ls.findIndex((l, i) => i > 0 && i < e && /^state_history:/.test(l));
     if (at0 === -1) ls.splice(e, 0, "state_history:", ...entry);
-    else if (ls[at0].slice("state_history:".length).trim() === "[]") ls.splice(at0, 1, "state_history:", ...entry);
-    else { let last = at0; for (let i = at0 + 1; i < e && /^\s/.test(ls[i]) && ls[i].trim() !== ""; i++) last = i; ls.splice(last + 1, 0, ...entry); }
+    else if (ls[at0]?.slice("state_history:".length).trim() === "[]") ls.splice(at0, 1, "state_history:", ...entry);
+    else { let last = at0; for (let i = at0 + 1; i < e && /^\s/.test(ls[i] ?? "") && ls[i]?.trim() !== ""; i++) last = i; ls.splice(last + 1, 0, ...entry); }
     text = ls.join("\n");
     const carried = (typeof this.#record.livePaths === "function" ? this.#record.livePaths(project) : []).filter((p) => p !== "bundle.md").map((path) => {
       const x = this.#record.readFile(project, path);
@@ -1754,11 +1771,13 @@ export class Investigation {
     const bar = progress && isObj(progress.condition) && isObj(progress.condition.required) ? progress.condition.required.grade ?? null : null;
     /** @type {StandingQuestion[]} */
     const questions = (qs ?? []).map((q) => {
+      /** @type {BasisAnswer | null} */
       let b = null;
       try { const le = this.#legEarning; b = le ? le.basisFor(q.inquiry) : null; } catch { b = null; }
       const legs = (b && b.ok ? b.legs : []).filter((l) => this.#legSeen(l, viewer))
         .map((l) => ({ target: l.target_id, grade: l.grade ?? null, axis: l.grade_axis ?? null }));
       const roles = (b && b.ok ? b.legs : []).filter((l) => this.#legSeen(l, viewer)).map((l) => l.role);
+      /** @type {ConclusionRecordEntry | null} */
       let stance = null;
       try { const bv = this.#basisVersions; const r = bv ? bv.conclusionRecordOf(project, q.inquiry, viewer) : null; stance = r && r.stance ? r.stance : null; } catch { stance = null; }
       return { question: q.inquiry,

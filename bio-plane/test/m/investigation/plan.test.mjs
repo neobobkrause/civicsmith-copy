@@ -2,9 +2,13 @@
    has a path by hand that needs no AI. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { world, ANN, BOB, CAT, DAN, OUT, AI, P1, PH, Q1, Q3 } from "./fixture.mjs";
+import { world, found, ANN, BOB, CAT, DAN, OUT, AI, P1, PH, Q1, Q3 } from "./fixture.mjs";
 import { INVESTIGATION_CHECKS } from "../../../src/investigation/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
+/** @import { InvestigationCheckRow } from "../../../src/investigation/checks.mjs" */
+
+/** The rows, looked up by any code, so a test may name one the module does not mint. @type {{readonly [code: string]: InvestigationCheckRow}} */
+const CHECKS_BY_CODE = INVESTIGATION_CHECKS;
 
 test("R20: planPropose stores a proposed question or step drawn from a member's words, labelled the system's; never a question or step until accepted", () => {
   const w = world();
@@ -56,7 +60,7 @@ test("R20: planAccept is the member's one accepting act (record-grammar R52): a 
   assert.match(w.docText(r2.made), /surfaced_by: human/);
   const r3 = w.inv.planAccept({ proposal: c, form: "own_instead", text: "Visit the clerk's office", reason: "A call will not get the file.", by: ANN });
   assert.equal(r3.ok, true);
-  const shown = w.inv.planProposals({ project: P1, viewer: ANN }).proposals.find((x) => x.proposal === c);
+  const shown = found(w.inv.planProposals({ project: P1, viewer: ANN }).proposals.find((x) => x.proposal === c));
   assert.deepEqual([shown.status, shown.form, shown.reason, shown.decided_by], ["set_aside", "own_instead", "A call will not get the file.", "ann-h"]);
   assert.equal(w.steps.step({ step: r3.made, viewer: ANN }).work, "Visit the clerk's office");
 });
@@ -101,7 +105,7 @@ test("R23: planAccept refuses a planning proposal absent or unseen with NO_SUCH_
   const before = w.snapshot();
   const row = INVESTIGATION_CHECKS.NO_SUCH_PLANNING_PROPOSAL;
   assert.deepEqual([row.check, row.translation], ["C-146.21", word("refusal.NO_SUCH_PLANNING_PROPOSAL")]);
-  assert.equal(INVESTIGATION_CHECKS.NO_SUCH_PROPOSAL, undefined, "intent's code is not minted here");
+  assert.equal(CHECKS_BY_CODE.NO_SUCH_PROPOSAL, undefined, "intent's code is not minted here");
   const refusals = [
     w.inv.planAccept({ proposal: 999, form: "as_proposed", by: ANN }),          /* absent */
     w.inv.planAccept({ proposal: null, form: "as_proposed", by: ANN }),         /* named by nothing */

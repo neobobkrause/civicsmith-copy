@@ -2,11 +2,15 @@
    interview kept as narrative, a step of the project; read back as the member's own account. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { world, ANN, BOB, DAN, OUT, AI, P1, P2, PH, Q1 } from "./fixture.mjs";
+import { world, first, found, ANN, BOB, DAN, OUT, AI, P1, P2, PH, Q1 } from "./fixture.mjs";
 import { INTAKE_QUESTIONS as SKILLS_QUESTIONS } from "../../../src/skilldoctrine.mjs";
 import { INTAKE_QUESTIONS, INVESTIGATION_CHECKS } from "../../../src/investigation/index.mjs";
 import { inquiryMd } from "../steps/fixture.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
+/** @import { InvestigationCheckRow } from "../../../src/investigation/checks.mjs" */
+
+/** The rows, looked up by any code, so a test may name one the module does not mint. @type {{readonly [code: string]: InvestigationCheckRow}} */
+const CHECKS_BY_CODE = INVESTIGATION_CHECKS;
 
 const SIX = ["The campus closed.", "The school district, at its board.", "Since June.", "One school year, the district said.", "A newsletter.", "The campus reopened."];
 
@@ -86,12 +90,12 @@ test("R12: an interview is never evidence or a leg target: the check registered 
   const ordinary = w.step({ work: "An ordinary step" });
   /** @param {string} target */
   const docFm = (target) => ({ basis: [{ target, role: "supports" }] });
-  const r = w.inv.check({ docFm: docFm(a.step) });
+  const r = found(w.inv.check({ docFm: docFm(a.step) }));
   assert.equal(r.reason, "BASIS_REFUSED");
   assert.deepEqual(r.findings.map((f) => [f.code, f.check, f.target]), [["INTERVIEW_NOT_A_LEG", "C-146.26", a.step]]);
-  assert.equal(r.findings[0].translation, word("refusal.INTERVIEW_NOT_A_LEG"), "its translation kept");
+  assert.equal(first(r.findings).translation, word("refusal.INTERVIEW_NOT_A_LEG"), "its translation kept");
   assert.equal(INVESTIGATION_CHECKS.INTERVIEW_NOT_A_LEG.check, "C-146.26");
-  assert.equal(INVESTIGATION_CHECKS.NARRATIVE_NOT_A_LEG, undefined, "hypotheses' code (a shared note) is not minted here");
+  assert.equal(CHECKS_BY_CODE.NARRATIVE_NOT_A_LEG, undefined, "hypotheses' code (a shared note) is not minted here");
   assert.equal(JSON.stringify(r).includes("NARRATIVE_NOT_A_LEG"), false, "the negative control: the old code is not answered");
   assert.equal(w.inv.check({ docFm: docFm(ordinary) }), null, "the negative control: an ordinary step is steps' own check's (STEP_NOT_A_LEG), not this one");
   assert.equal(w.inv.check({ docFm: docFm(Q1) }), null);
@@ -108,7 +112,7 @@ test("R13: interviewOf answers the project's participants the kept interviews, e
   w.inv.interviewKeep({ project: P1, answers: SIX, by: BOB });
   const r = w.inv.interviewOf({ project: P1, viewer: OUT });
   assert.equal(r.interviews.length, 1);
-  const iv = r.interviews[0];
+  const iv = first(r.interviews);
   assert.equal(iv.author, "bob-h");
   assert.equal(iv.evidence, false);
   assert.match(iv.label, /bob-h's own account/);

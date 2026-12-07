@@ -2,7 +2,7 @@
    firsthand account is provenance's testimony; a person in no public role is warned of, never refused. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { world, ANN, BOB, CAT, DAN, OUT, AI, P1, P2, PH, Q1, Q3, QH } from "./fixture.mjs";
+import { world, first, found, ANN, BOB, CAT, DAN, OUT, AI, P1, P2, PH, Q1, Q3, QH } from "./fixture.mjs";
 
 const SIX = ["The campus closed.", "The school district.", "Since June.", "The district said the campus would be closed for one school year.", "A newsletter.", "Reopen it."];
 
@@ -43,13 +43,13 @@ test("R14: narrativeClaim records a quoted span of an interview answer, or her o
   const p = w.inv.claimFindStep({ claim: third.claim, run: "RUN-1", by: AI });
   assert.deepEqual([p.ok, p.label.machine_work], [true, true]);
   assert.equal(w.count(`SELECT COUNT(*) AS n FROM steps`), steps, "no step until a member accepts it");
-  assert.equal(w.inv.claimsOf({ project: P1, viewer: ANN }).claims.find((x) => x.claim === third.claim).find_proposal, p.proposal);
+  assert.equal(found(w.inv.claimsOf({ project: P1, viewer: ANN }).claims.find((x) => x.claim === third.claim)).find_proposal, p.proposal);
 });
 
 test("R15: a claim reads as_recalled until a member ties a record to its find step and marks it found, then found, naming the record; its look is stated; never shown as what the body said", () => {
   const w = world();
   const c = w.inv.narrativeClaim({ project: P1, source: { own: true }, text: "The district said one school year.", by: ANN });
-  const read = () => w.inv.claimsOf({ project: P1, viewer: BOB }).claims[0];
+  const read = () => first(w.inv.claimsOf({ project: P1, viewer: BOB }).claims);
   let r = read();
   assert.deepEqual([r.stated_as, r.look], ["as_recalled", { state: "not_yet_looked_for" }]);
   assert.match(r.label, /as ann-h recalls it; not what the body said/);
@@ -83,7 +83,7 @@ test("R15: a claim reads as_recalled until a member ties a record to its find st
   const f2 = w.inv.claimFound({ claim: c2.claim, record: QH, by: CAT });
   assert.equal(f2.ok, true, JSON.stringify(f2));
   /** @param {string} viewer */
-  const of = (viewer) => w.inv.claimsOf({ project: P1, viewer }).claims.find((x) => x.claim === c2.claim);
+  const of = (viewer) => found(w.inv.claimsOf({ project: P1, viewer }).claims.find((x) => x.claim === c2.claim));
   assert.deepEqual([of(CAT).stated_as, of(CAT).found.record], ["found", QH], "the negative control: one who sees it reads it found");
   const ann = of(ANN);
   assert.deepEqual([ann.stated_as, ann.found], ["as_recalled", undefined]);
@@ -111,9 +111,9 @@ test("R22: an interview answer or claim naming a person in no public role carrie
   const answers = [...SIX]; answers[1] = "Jane Roe, a neighbour, told me.";
   const iv = w.inv.interviewKeep({ project: P1, answers, by: ANN });
   assert.equal(iv.ok, true, "never refused");
-  assert.equal(iv.warning.code, "PERSON_IN_NO_PUBLIC_ROLE");
-  assert.deepEqual(iv.warning.persons.map((p) => p.label), ["Jane Roe"]);
-  assert.equal(w.inv.interviewOf({ project: P1, viewer: ANN }).interviews[0].warning.code, "PERSON_IN_NO_PUBLIC_ROLE", "her choice recorded with it");
+  assert.equal(found(iv.warning).code, "PERSON_IN_NO_PUBLIC_ROLE");
+  assert.deepEqual(found(iv.warning).persons.map((p) => p.label), ["Jane Roe"]);
+  assert.equal(first(w.inv.interviewOf({ project: P1, viewer: ANN }).interviews).warning.code, "PERSON_IN_NO_PUBLIC_ROLE", "her choice recorded with it");
   const c = w.inv.narrativeClaim({ project: P1, source: { own: true }, text: "Jane Roe said the district lied.", by: ANN });
   assert.deepEqual([c.ok, c.warning.code], [true, "PERSON_IN_NO_PUBLIC_ROLE"]);
   /* the negative control: no such person, no warning */

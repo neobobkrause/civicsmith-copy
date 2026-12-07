@@ -2,7 +2,7 @@
    project page's standing read. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { world, projectMd, keptGaps, answeredWithoutThrowing, ANN, BOB, DAN, OUT, AI, P1, P2, PH, Q1, Q2 } from "./fixture.mjs";
+import { world, first as firstOf, found, projectMd, keptGaps, answeredWithoutThrowing, ANN, BOB, DAN, OUT, AI, P1, P2, PH, Q1, Q2 } from "./fixture.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 
 test("R17: quietState is quiet when every step of the project and its questions is ended or set aside and nothing is awaited; a display, never a stage", () => {
@@ -55,18 +55,18 @@ test("R18: quietPrompts answers once per quiet spell to the joined participants:
   const at = "2026-10-10T00:00:00Z";
   const ann = w.inv.quietPrompts({ viewer: ANN, at }).prompts;
   assert.equal(ann.length, 1);
-  assert.deepEqual([ann[0].project, ann[0].objective, ann[0].condition.required.grade, ann[0].gaps[0].key], [P1, "Know whether the award was proper", "B", "intent::g1"]);
-  assert.deepEqual(ann[0].doors, ["watch", "close_with_gaps", "revise_objective"]);
-  assert.equal(ann[0].progress.satisfied, false);
+  assert.deepEqual([firstOf(ann).project, firstOf(ann).objective, firstOf(ann).condition.required.grade, firstOf(ann).gaps[0].key], [P1, "Know whether the award was proper", "B", "intent::g1"]);
+  assert.deepEqual(firstOf(ann).doors, ["watch", "close_with_gaps", "revise_objective"]);
+  assert.equal(firstOf(ann).progress.satisfied, false);
   const bob = w.inv.quietPrompts({ viewer: BOB, at }).prompts;
-  assert.equal(bob[0].key, ann[0].key, "one spell, one key");
+  assert.equal(firstOf(bob).key, firstOf(ann).key, "one spell, one key");
   assert.deepEqual(w.inv.quietPrompts({ viewer: OUT, at }).prompts, [], "an invited participant is not prompted");
   assert.deepEqual(w.inv.quietPrompts({ viewer: DAN, at }).prompts, []);
   assert.deepEqual(w.inv.quietPrompts({ viewer: AI, at }).prompts, []);
   /* satisfied: the door is writing up and acting; no member act declares it met */
-  w.progress.set(P1, { ...w.progress.get(P1), satisfied: true });
-  assert.deepEqual(w.inv.quietPrompts({ viewer: ANN, at }).prompts[0].doors, ["write_up_and_act"]);
-  w.progress.set(P1, { ...w.progress.get(P1), satisfied: false });
+  w.progress.set(P1, { ...found(w.progress.get(P1)), satisfied: true });
+  assert.deepEqual(firstOf(w.inv.quietPrompts({ viewer: ANN, at }).prompts).doors, ["write_up_and_act"]);
+  w.progress.set(P1, { ...found(w.progress.get(P1)), satisfied: false });
   assert.equal(Object.getOwnPropertyNames(Object.getPrototypeOf(w.inv)).some((n) => /declare|markMet|objectiveMet/i.test(n)), false);
   /* a door taken: nothing more in that spell */
   assert.equal(w.inv.projectWatch({ project: P1, by: AI }).code, "INVESTIGATION_MEMBER_ONLY");
@@ -74,14 +74,14 @@ test("R18: quietPrompts answers once per quiet spell to the joined participants:
   assert.equal(w.inv.projectWatch({ project: P1, by: BOB }).ok, true);
   assert.deepEqual(w.inv.quietPrompts({ viewer: ANN, at }).prompts, []);
   const watched = w.inv.watchedProjects().projects;
-  assert.deepEqual(watched.map((p) => [p.project, p.watch.entities[0]]), [[P1, `ENT-for-${P1}`]], "monitoring reads what intent R7 names");
+  assert.deepEqual(watched.map((p) => [p.project, found(p.watch).entities[0]]), [[P1, `ENT-for-${P1}`]], "monitoring reads what intent R7 names");
   /* the work resumes, then goes quiet again: a new spell, a new prompt */
   const s = w.step({ work: "Something arrived" });
   assert.deepEqual(w.inv.quietPrompts({ viewer: ANN, at }).prompts, []);
   w.end(s);
   const again = w.inv.quietPrompts({ viewer: ANN, at }).prompts;
   assert.equal(again.length, 1);
-  assert.notEqual(again[0].key, ann[0].key);
+  assert.notEqual(firstOf(again).key, firstOf(ann).key);
   /* a door on a project that is not quiet is refused */
   w.step({ work: "Open again" });
   assert.equal(w.inv.projectWatch({ project: P1, by: ANN }).code, "QUIET_NOT_QUIET");
@@ -134,11 +134,11 @@ test("R19: projectStanding answers the objective and condition, progress (or tha
   const r = w.inv.projectStanding({ project: P1, viewer: ANN });
   assert.equal(r.ok, true);
   assert.deepEqual([r.objective, r.condition.required.grade, r.progress.satisfied], ["Know whether the award was proper", "B", false]);
-  const q1 = r.questions.find((q) => q.question === Q1);
+  const q1 = found(r.questions.find((q) => q.question === Q1));
   assert.deepEqual(q1.legs.supporting.map((l) => l.target), [Q2]);
   assert.deepEqual(q1.legs.cutting_against.map((l) => l.target), ["INQ-2026-0003-c"]);
-  assert.deepEqual([q1.conclusion.state, q1.conclusion.claim, q1.bar], ["concluded", "It was proper.", "B"]);
-  assert.equal(r.questions.find((q) => q.question === Q2).conclusion, null);
+  assert.deepEqual([found(q1.conclusion).state, found(q1.conclusion).claim, q1.bar], ["concluded", "It was proper.", "B"]);
+  assert.equal(found(r.questions.find((q) => q.question === Q2)).conclusion, null);
   assert.deepEqual(r.gaps.map((g) => g.key), ["intent::g1"]);
   const words = JSON.stringify(r);
   assert.equal(/"(score|rating|percent|share_of|per_member|by_member|contribution)"/.test(words), false);
@@ -148,7 +148,7 @@ test("R19: projectStanding answers the objective and condition, progress (or tha
   const n = w.inv.projectStanding({ project: P1, viewer: ANN });
   assert.equal(n.progress.computable, false);
   assert.match(n.progress.why, /cannot be computed/);
-  assert.equal(n.questions[0].bar, null);
+  assert.equal(firstOf(n.questions).bar, null);
   assert.equal(w.inv.projectStanding({ project: P1, viewer: DAN }).code, "PROJECT_SEEN_NOT_A_PARTICIPANT");
   assert.equal(w.inv.projectStanding({ project: PH, viewer: ANN }).code, "NO_SUCH_PROJECT");
 });
@@ -156,7 +156,7 @@ test("R19: projectStanding answers the objective and condition, progress (or tha
 test("R18: watchArrival (K2524), for monitoring: something new from a watched project's source reopens its work, so a later quiet spell prompts again; answered with the project's reads; a project not watched is refused, writing nothing", () => {
   const w = quietWorld();
   const at = "2026-10-10T00:00:00Z";
-  const first = w.inv.quietPrompts({ viewer: ANN, at }).prompts[0];
+  const first = firstOf(w.inv.quietPrompts({ viewer: ANN, at }).prompts);
   /* the negative control: not watched, refused, nothing written */
   const before = w.snapshot();
   assert.equal(w.inv.watchArrival({ project: P1, source: "https://example.org/agenda", at }).code, "PROJECT_NOT_WATCHED");
@@ -179,7 +179,7 @@ test("R18: watchArrival (K2524), for monitoring: something new from a watched pr
   w.end(s);
   const again = w.inv.quietPrompts({ viewer: ANN, at }).prompts;
   assert.equal(again.length, 1);
-  assert.notEqual(again[0].key, first.key);
+  assert.notEqual(firstOf(again).key, first.key);
   /* a second member choosing to watch keeps it one watched project */
   w.inv.projectWatch({ project: P1, by: BOB });
   assert.equal(w.inv.watchedProjects().projects.length, 1);
@@ -243,23 +243,23 @@ test("R18 (T42, N846): watchedProjects carries every source intent R7 names for 
   };
   const one = w.inv.watchedProjects().projects;
   assert.equal(one.length, 1);
-  assert.deepEqual(one[0].watch, { entities: [`ENT-for-${P1}`], progressions: ["PRG-1"], captures: ["c1", "c2", "c3", "c4", "c5"], truncated: false, cursor: null },
+  assert.deepEqual(firstOf(one).watch, { entities: [`ENT-for-${P1}`], progressions: ["PRG-1"], captures: ["c1", "c2", "c3", "c4", "c5"], truncated: false, cursor: null },
     "every page, never the first alone");
   assert.deepEqual(asked, [null, "c2", "c4"]);
-  assert.equal(one[0].watch_unread, undefined);
+  assert.equal(firstOf(one).watch_unread, undefined);
   /* the negative control: a page 2 that fails is not answered as a whole set of page 1 */
   pages.c2 = null;
   const two = w.inv.watchedProjects().projects;
-  assert.deepEqual([two[0].project, two[0].watch], [P1, null]);
-  assert.match(two[0].watch_unread, /could not be read/);
+  assert.deepEqual([firstOf(two).project, firstOf(two).watch], [P1, null]);
+  assert.match(found(firstOf(two).watch_unread), /could not be read/);
   /* a page that is not R7's shape, a cursor that does not move, and a measure intent cut are each unread too */
   pages.c2 = { captures: ["c3"], cursor: "c2" };
-  assert.equal(w.inv.watchedProjects().projects[0].watch, null, "a cursor that repeats");
+  assert.equal(firstOf(w.inv.watchedProjects().projects).watch, null, "a cursor that repeats");
   w.intent.watchSet = () => ({ entities: [], progressions: [], captures: "c1" });
-  assert.equal(w.inv.watchedProjects().projects[0].watch, null, "not R7's shape");
+  assert.equal(firstOf(w.inv.watchedProjects().projects).watch, null, "not R7's shape");
   w.intent.watchSet = () => ({ entities: ["E"], progressions: ["P"], captures: [], truncated: false, cursor: null, measure_truncated: true });
-  assert.match(w.inv.watchedProjects().projects[0].watch_unread, /measure/);
+  assert.match(found(firstOf(w.inv.watchedProjects().projects).watch_unread), /measure/);
   /* one page and no condition: whole */
   w.intent.watchSet = () => ({ entities: [], progressions: [], captures: [], limit: 1000, truncated: false, cursor: null });
-  assert.deepEqual(w.inv.watchedProjects().projects[0].watch, { entities: [], progressions: [], captures: [], truncated: false, cursor: null });
+  assert.deepEqual(firstOf(w.inv.watchedProjects().projects).watch, { entities: [], progressions: [], captures: [], truncated: false, cursor: null });
 });

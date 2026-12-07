@@ -2,7 +2,7 @@
    naming no figure about a member, and never required. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { world, ANN, BOB, DAN, OUT, AI, P1, PH, Q1, Q2, Q3 } from "./fixture.mjs";
+import { world, first, nth, ANN, BOB, DAN, OUT, AI, P1, PH, Q1, Q2, Q3 } from "./fixture.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 
 /* A fixed instant, an hour before the fixture's clock (NOW), declared before every test that uses it: no test depends
@@ -92,8 +92,8 @@ test("R7: reportKeep, by a joined participant, kept as she keeps it, dated, with
   const second = w.inv.reportKeep({ project: P1, question: Q1, text: "On Q1: corrected.", corrects: r.report, by: ANN });
   const list = w.inv.reportsOf({ project: P1, viewer: OUT }).reports;
   assert.deepEqual(list.map((x) => [x.report, x.author, x.question]), [[second.report, "ann-h", Q1], [r.report, "bob-h", null]]);
-  assert.equal(list[1].text, text, "kept exactly as she kept it");
-  assert.equal(list[0].corrects, r.report, "a later report corrects; the earlier stands");
+  assert.equal(nth(list, 1).text, text, "kept exactly as she kept it");
+  assert.equal(first(list).corrects, r.report, "a later report corrects; the earlier stands");
   assert.throws(() => w.st.sql.exec(`UPDATE inv_reports SET text = 'changed' WHERE report_id = ?`, r.report), /never edited/);
   assert.equal(w.inv.reportsOf({ project: P1, viewer: DAN }).code, "PROJECT_SEEN_NOT_A_PARTICIPANT");
   assert.equal(w.inv.reportsOf({ project: PH, viewer: ANN }).code, "NO_SUCH_PROJECT");

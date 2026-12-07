@@ -270,6 +270,8 @@ export function world(opts = {}) {
     row: (q, ...a) => { const r = rows(q, ...a)[0]; if (!r) throw new Error(`no row: ${q}`); return r; },
     /** The count a `SELECT COUNT(*) AS n` reads. @param {string} q @param {...unknown} a @returns {number} */
     count: (q, ...a) => { const n = rows(q, ...a)[0]?.n; if (typeof n !== "number") throw new Error(`not a count: ${q}`); return n; },
+    /** The number a statement reads in `column` of its first row (an id). @param {string} q @param {string} column @param {...unknown} a @returns {number} */
+    numberAt: (q, column, ...a) => { const n = rows(q, ...a)[0]?.[column]; if (typeof n !== "number") throw new Error(`not a number: ${q}`); return n; },
     /** A bundle's head, as the record holds it; throws when it is not held. @param {string} id */
     head: (id) => { const h = record.head(id); if (!h) throw new Error(`no bundle ${id}`); return h; },
     /** A bundle's document, as the record holds it inline; throws when it holds none. @param {string} id @returns {string} */
@@ -277,7 +279,7 @@ export function world(opts = {}) {
     /** @param {string} id @param {string} state */
     state: (id, state) => st.sql.exec(`UPDATE bundles SET current_state = ? WHERE bundle_id = ?`, state, id),
     /* a machine holding run RUN-1 for Ann */
-    runs: () => { inv.registerRunHolder("ai-runs", (/** @type {string} */ by, /** @type {string} */ run) => (by === AI && run === "RUN-1" ? { principal: ANN } : null));
+    runs: () => { inv.registerRunHolder("ai-runs", (/** @type {unknown} */ by, /** @type {string} */ run) => (by === AI && run === "RUN-1" ? { principal: ANN } : null));
                   steps.registerRunHolder("ai-runs", (by, run) => (by === AI && run === "RUN-1" ? { enabled_by: "ann-h's assistant", principal: ANN } : null)); },
     /** A step, created by `by` (Ann by default), its id; throws when refused. @param {StepArgs} [args] @returns {string} */
     step: (args = {}) => {
@@ -295,6 +297,23 @@ export function world(opts = {}) {
     /** Every row of every investigation table, for "nothing was written". */
     snapshot: () => JSON.stringify(tables().map((t) => rows(`SELECT * FROM ${t}`))),
   };
+}
+
+/** The entry at `i` of a list a test has just read and holds; throws when the list is shorter.
+ *  @template T @param {readonly T[]} list @param {number} i @returns {T} */
+export function nth(list, i) {
+  const x = list[i];
+  if (x === undefined) throw new Error(`no entry ${i} in a list of ${list.length}`);
+  return x;
+}
+/** The first entry of a list a test has just read and holds; throws when it is empty.
+ *  @template T @param {readonly T[]} list @returns {T} */
+export const first = (list) => nth(list, 0);
+/** A value a test has just read and holds (a `find`'s match, a read that answers null when absent); throws when absent.
+ *  @template T @param {T | null | undefined} x @returns {T} */
+export function found(x) {
+  if (x === null || x === undefined) throw new Error("not found");
+  return x;
 }
 
 /** Runs `fn` under `assert.doesNotThrow` and hands back what it answered (`fn` runs once, there).
