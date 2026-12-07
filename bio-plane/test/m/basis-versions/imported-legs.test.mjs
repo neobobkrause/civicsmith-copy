@@ -57,7 +57,8 @@ function withRefs(name, refs, extra = {}) {
   const b = version(name, [DOC], extra);
   for (const [ref, edition, more] of refs) {
     /** @type {LegRow} */
-    const leg = { version: name, target: ref, target_edition: edition, role: "supports", ground: "main", ...(more || {}) };
+    const leg = { version: name, target: ref, target_edition: edition, role: "supports", ground: "main" };
+    Object.assign(leg, more || {});
     b.legs.push(leg);
   }
   return b;
