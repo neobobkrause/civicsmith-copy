@@ -73,7 +73,7 @@ test("R22 (convert airuns): truncated counts only runs the viewer may see; a joi
   /* a permitted member lists a project's runs; one outside it gets the empty list */
   const bob = await w.runs.listInContext({ contextType: "project", contextId: PROJ, viewer: "member:bob" });
   assert.ok("runs" in bob, JSON.stringify(bob));
-  assert.deepEqual(bob.runs.map((r) => held(r).id), ["P1"]);
+  assert.deepEqual(held(bob.runs).map((r) => held(r).id), ["P1"]);
   const dan = await w.runs.listInContext({ contextType: "project", contextId: PROJ, viewer: "member:dan" });
   assert.ok("count" in dan, JSON.stringify(dan));
   assert.equal(dan.count, 0);
@@ -81,7 +81,7 @@ test("R22 (convert airuns): truncated counts only runs the viewer may see; a joi
   await w.runs.open(OPEN());
   const padded = await w.runs.listInContext({ contextType: "  INQUIRY ", contextId: `  ${INQ}  `, viewer: "admin" });
   assert.ok("runs" in padded, JSON.stringify(padded));
-  assert.deepEqual([padded.ok, padded.context, padded.runs.map((r) => held(r).id)], [true, { type: "inquiry", id: INQ }, ["R1"]]);
+  assert.deepEqual([padded.ok, padded.context, held(padded.runs).map((r) => held(r).id)], [true, { type: "inquiry", id: INQ }, ["R1"]]);
   /* the withheld answer's limit is the clamped one, as the empty answer's */
   for (const [limit, applied] of [[0, 200], [5000, 1000], [3, 3]]) {
     const withheld = await w.runs.listInContext({ contextType: "project", contextId: HIDDEN, viewer: "member:dan", limit });
@@ -132,7 +132,7 @@ test("R16, R18 (convert d260-resume): each withheld resumption's wake entry says
   assert.deepEqual([a1.woken, a1.dispatched, calls.length], [3, 1, 1], "one dispatch over three woken runs, one call at the binding");
   assert.deepEqual([held(calls[0]).method, new URL(held(calls[0]).url).pathname, held(calls[0]).body.run_id, held(calls[0]).body.store], ["POST", "/run", "INST", "bio"]);
   assert.deepEqual(Object.keys(held(calls[0]).body), ["run_id", "store", "credential", "account"], "no instance Claude account (K1514)");
-  assert.deepEqual([wakes.MEM.resume, wakes.OTHER.resume, wakes.INST.resume, wakes.INST.dispatch.state],
+  assert.deepEqual([held(wakes.MEM).resume, held(wakes.OTHER).resume, held(wakes.INST).resume, held(held(wakes.INST).dispatch).state],
                    ["MEMBER_PRINCIPAL_RUN", "NOT_THE_INSTANCE_CREDENTIALS_RUN", "DISPATCH", "DISPATCHED"]);
   /** @param {string} run */
   const wakeEntry = (run) => logOf(w, run).find(/** @returns {e is SaidEntry} */ (e) => typeof e.detail === "string" && /the daemon answered/.test(e.detail));
@@ -161,8 +161,8 @@ test("R16, R18 (convert d260-resume): each withheld resumption's wake entry says
   await w.runs.open(OPEN({ run: "PAYER", principalPlane: stamp }));
   reqs.PAYER = [{ request: "q4", state: "captured" }];
   const a3 = await w.runs.wake(at("00:00:30"));
-  const p = a3.wakes.find((x) => x.run === "PAYER");
-  assert.deepEqual([p.dispatch.state, p.dispatch.reason, p.dispatch.status], ["REFUSED", "RUN_NAMES_A_DIFFERENT_PAYER", 409]);
+  const p = held(held(a3.wakes.find((x) => x.run === "PAYER")).dispatch);
+  assert.deepEqual([p.state, p.reason, p.status], ["REFUSED", "RUN_NAMES_A_DIFFERENT_PAYER", 409]);
   assert.match(said(held(logOf(w, "PAYER").pop()).detail),
     /^Resumption: the dispatch to agent-worker did not complete \(REFUSED: RUN_NAMES_A_DIFFERENT_PAYER\)\. The run was woken and is still resumable/);
   /* neither secret reaches a read, a log or an answer (over a corpus that is not empty) */
@@ -247,8 +247,10 @@ test("R12, R24 (convert observation-log): a run's PRESENT naming nothing is refu
   const t = await w.runs.tick({ run: "R1", viewer: "admin", caller: ORG,
     log: [look("LOOKED_ABSENT"), look("PRESENT"), look("PRESENT", { result_kind: "capture", result_ref: CAP })] });
   assert.ok("appended" in t && "refused" in t, JSON.stringify(t));
+  assert.equal(t.ticked, true, JSON.stringify(t));
   assert.deepEqual([t.ticked, t.appended, t.refused.length], [true, 2, 1]);
-  assert.deepEqual([t.refused[0].code, t.refused[0].check], ["OBS_PRESENT_NO_REFERENT", "C-22.10"]);
+  const refused0 = held(t.refused[0]);
+  assert.deepEqual([refused0.code, refused0.check], ["OBS_PRESENT_NO_REFERENT", "C-22.10"]);
   /* a legacy bare run PRESENT, as stored before C-22.10 reached the run authority */
   w.sql.exec(`INSERT INTO observation_log (at, actor_class, actor, authority_kind, authority, level, subject_kind, subject, state,
               governed, terminal, detail) VALUES (?, 'machine', NULL, 'run', 'R1', 'content', 'unstated', ?, 'PRESENT', 0, 0, 'legacy')`, T0, CAP);
@@ -277,7 +279,9 @@ test("R10, R11, R12 (convert project-disclosure): the stated project count is th
   const w = await base();
   w.cites(PROJ, INQ);
   /** @param {string} viewer @param {string} run */
-  const count = async (viewer, run) => (await w.runs.open(OPEN({ run, viewer, at: T0 }))).projectGate;
+  const count = async (viewer, run) => { const a = await w.runs.open(OPEN({ run, viewer, at: T0 }));
+    assert.equal(a.started, true, JSON.stringify(a));
+    return a.projectGate; };
   /** @param {string} viewer */
   const seen = (viewer) => [PROJ, HIDDEN].filter((p) => w.membership.inSight(p, viewer)).length;
   w.cites(HIDDEN, INQ);
@@ -308,21 +312,28 @@ test("R10, R11, R12 (convert project-disclosure): the stated project count is th
   v.cites(HIDDEN, INQ);
   assert.equal(await open("B2"), before, "the open's answer");
   assert.equal(await tick(), tBefore, "the tick's gate");
-  assert.equal((await v.runs.open(OPEN({ run: "B3", viewer: "member:ann" }))).projectGate.projects, 1, "control: the cite is there");
-  assert.equal((await v.runs.open(OPEN({ run: "B4", viewer: "admin" }))).projectGate.projects, 0, "D54: the founder does not count it");
+  const b3 = await v.runs.open(OPEN({ run: "B3", viewer: "member:ann" }));
+  assert.equal(b3.started, true, JSON.stringify(b3));
+  assert.equal(b3.projectGate.projects, 1, "control: the cite is there");
+  const b4 = await v.runs.open(OPEN({ run: "B4", viewer: "admin" }));
+  assert.equal(b4.started, true, JSON.stringify(b4));
+  assert.equal(b4.projectGate.projects, 0, "D54: the founder does not count it");
 });
 
 test("R9, R40 (convert extractrun, skillpack): the mode refusal echoes the mode asked (cut at 60) and the deployed modes; the skill-version refusal's note quotes the value", async () => {
   const w = world();
   await w.group("ann"); w.bundle(INQ);
   const r = await w.runs.open(OPEN({ mode: "extract" }));
+  assert.ok("mode" in r && "deployed" in r && "note" in r, JSON.stringify(r));
   assert.deepEqual([r.started, r.code, r.mode, r.deployed], [false, "AI_RUN_MODE_NOT_DEPLOYED", "extract", ["check", "plan"]]);
   /* run-rules R14 (T46; K2892): plan deployed by its own flag, its bar held in this world */
   assert.equal(r.note, word("ai-runs.note.mode_deployed_group", { mode: "extract", deployed: "check, plan", are: "are" }));
   const long = await w.runs.open(OPEN({ mode: "m".repeat(80) }));
+  assert.ok("mode" in long, JSON.stringify(long));
   assert.equal(long.mode, "m".repeat(60));
   const s = await w.runs.open(OPEN({ skillVersion: "3" }));
   assert.deepEqual([s.started, s.code], [false, "AI_RUN_SKILL_VERSION_UNNAMED"]);
+  assert.ok("note" in s && typeof s.note === "string", JSON.stringify(s));
   assert.match(s.note, /^'3' names no pack/);
   assert.equal(w.count("ai_runs"), 0);
 });
@@ -353,6 +364,7 @@ test("R54: every member-facing string the sweep names says \"your group's Civics
   const w0 = world();
   await w0.group("ann"); w0.bundle(INQ);
   const m = await w0.runs.open(OPEN({ mode: "extract" }));
+  assert.ok("note" in m && typeof m.note === "string", JSON.stringify(m));
   assert.equal(m.note, word("ai-runs.note.mode_deployed_group", { mode: "extract", deployed: "check, plan", are: "are" }), "index.mjs:895");
   assert.equal(OLD.test(m.note), false, m.note);
   /* :1688, :1694, :1698 */
