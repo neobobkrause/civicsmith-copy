@@ -200,28 +200,15 @@ import { LawRecords, LAW_RELATIONS, COURT_LINKS, TREATMENTS, CONNECTION_KINDS, C
  *  @typedef {{record: string, through: string, source: string, by: string, ref: KnownThrough, says: string}} InForceThrough */
 /** The standard whose portion overrides a version on a date (R38). @typedef {{standard: string, portion: string | null}} OverriddenBy */
 /** One version against a date (R20), as the reads inside this module build it.
- *  @typedef {{state: string, why: Why, period: Period, bound_by: BoundBy[], overridden_by?: OverriddenBy,
- *             in_force_through?: InForceThrough, known_through?: KnownThrough}} VersionState */
+ *  @typedef {Readonly<{state: string, why: Why, period: Period, bound_by: BoundBy[], overridden_by?: OverriddenBy,
+ *             in_force_through?: InForceThrough, known_through?: KnownThrough}>} VersionState */
 /** A version as `inForceAt` names it: the standard, its period and, with a standard asked, the relations bounding it.
  *  @typedef {{standard: string, from: string | null, to: string | null, bound_by?: BoundBy[]}} VersionNamed */
-/**
- * R20's answer (`inForceAt`): the state on the date and why, the version that decides it or null, and with a key the
- * key and portion asked and the versions that leave it undetermined.
- * @typedef {Object} InForceAtAnswer
- * @property {true} ok
- * @property {string} date   the date asked, a calendar date (R1, R7)
- * @property {string} [key]
- * @property {string | null} [portion]
- * @property {string} state
- * @property {Why} why
- * @property {string | null} standard
- * @property {VersionNamed | null} version
- * @property {string[]} [versions]
- * @property {true} [truncated]
- * @property {OverriddenBy} [overridden_by]
- * @property {InForceThrough} [in_force_through]
- * @property {KnownThrough} [known_through]
- */
+/** R20's answer (`inForceAt`): the state on the date (a calendar date, R1, R7) and why, the version that decides it or
+ *  null, and with a key the key and portion asked and the versions that leave it undetermined.
+ *  @typedef {Readonly<{ok: true, date: string, key?: string, portion?: string | null, state: string, why: Why,
+ *            standard: string | null, version: VersionNamed | null, versions?: string[], truncated?: true,
+ *            overridden_by?: OverriddenBy, in_force_through?: InForceThrough, known_through?: KnownThrough}>} InForceAtAnswer */
 /** A reference a reading states (R21), as `extraction`'s `reading_refs` row reads it, and how it names the target.
  *  @typedef {{ref: SqlValue | undefined, label: SqlValue, how: string}} ForReference */
 /** A document whose readings cite a standard or an instrument (R21). @typedef {{capture_sha: SqlValue | undefined, bundle_id: SqlValue | undefined, references: ForReference[]}} ForDocument */
