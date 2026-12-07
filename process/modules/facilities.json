@@ -8,7 +8,173 @@
     "pdf-worker",
     "ocr-worker",
     "sheet-worker",
-    "file-scanner"
+    "file-scanner",
+    "agent-runner"
   ],
-  "facilities": []
+  "facilities": [
+    {
+      "name": "@anthropic-ai/claude-agent-sdk:McpSdkServerConfigWithInstance",
+      "reach": "in"
+    },
+    {
+      "name": "@anthropic-ai/claude-agent-sdk:McpSdkServerConfigWithInstance.instance",
+      "reach": "in"
+    },
+    {
+      "name": "@anthropic-ai/claude-agent-sdk:query",
+      "reach": "out"
+    },
+    {
+      "name": "@cloudflare/containers:Container",
+      "reach": "out"
+    },
+    {
+      "name": "@cloudflare/containers:Container.containerFetch",
+      "reach": "out"
+    },
+    {
+      "name": "@cloudflare/containers:Container.onActivityExpired",
+      "reach": "out"
+    },
+    {
+      "name": "@cloudflare/containers:Container.onStart",
+      "reach": "out"
+    },
+    {
+      "name": "@cloudflare/containers:Container.onStop",
+      "reach": "out"
+    },
+    {
+      "name": "@cloudflare/containers:Container.renewActivityTimeout",
+      "reach": "out"
+    },
+    {
+      "name": "@cloudflare/containers:Container.startAndWaitForPorts",
+      "reach": "out"
+    },
+    {
+      "name": "@cloudflare/containers:ContainerProxy",
+      "reach": "out"
+    },
+    {
+      "name": "@cloudflare/containers:ContainerProxy.fetch",
+      "reach": "out"
+    },
+    {
+      "name": "@cloudflare/containers:OutboundHandlerContext",
+      "reach": "in"
+    },
+    {
+      "name": "@cloudflare/containers:OutboundHandlerContext.containerId",
+      "reach": "in"
+    },
+    {
+      "name": "@cloudflare/containers:StopParams",
+      "reach": "in"
+    },
+    {
+      "name": "@modelcontextprotocol/sdk:CallToolRequestSchema",
+      "reach": "in"
+    },
+    {
+      "name": "@modelcontextprotocol/sdk:CallToolResult",
+      "reach": "in"
+    },
+    {
+      "name": "@modelcontextprotocol/sdk:Client",
+      "reach": "in"
+    },
+    {
+      "name": "@modelcontextprotocol/sdk:Client.callTool",
+      "reach": "out"
+    },
+    {
+      "name": "@modelcontextprotocol/sdk:Client.connect",
+      "reach": "out"
+    },
+    {
+      "name": "@modelcontextprotocol/sdk:Client.listTools",
+      "reach": "out"
+    },
+    {
+      "name": "@modelcontextprotocol/sdk:Client.listTools.tools",
+      "reach": "in"
+    },
+    {
+      "name": "@modelcontextprotocol/sdk:InMemoryTransport",
+      "reach": "in"
+    },
+    {
+      "name": "@modelcontextprotocol/sdk:InMemoryTransport.createLinkedPair",
+      "reach": "in"
+    },
+    {
+      "name": "@modelcontextprotocol/sdk:ListToolsRequestSchema",
+      "reach": "in"
+    },
+    {
+      "name": "@modelcontextprotocol/sdk:McpServer",
+      "reach": "in"
+    },
+    {
+      "name": "@modelcontextprotocol/sdk:McpServer.connect",
+      "reach": "out"
+    },
+    {
+      "name": "@modelcontextprotocol/sdk:McpServer.server",
+      "reach": "in"
+    },
+    {
+      "name": "@modelcontextprotocol/sdk:Protocol.close",
+      "reach": "out"
+    },
+    {
+      "name": "@modelcontextprotocol/sdk:Server.setRequestHandler",
+      "reach": "in"
+    },
+    {
+      "name": "@modelcontextprotocol/sdk:Tool",
+      "reach": "in"
+    },
+    {
+      "name": "@modelcontextprotocol/sdk:arguments",
+      "reach": "in"
+    },
+    {
+      "name": "@modelcontextprotocol/sdk:content",
+      "reach": "in"
+    },
+    {
+      "name": "@modelcontextprotocol/sdk:data",
+      "reach": "in"
+    },
+    {
+      "name": "@modelcontextprotocol/sdk:description",
+      "reach": "in"
+    },
+    {
+      "name": "@modelcontextprotocol/sdk:inputSchema",
+      "reach": "in"
+    },
+    {
+      "name": "@modelcontextprotocol/sdk:isError",
+      "reach": "in"
+    },
+    {
+      "name": "@modelcontextprotocol/sdk:name",
+      "reach": "in"
+    },
+    {
+      "name": "@modelcontextprotocol/sdk:params",
+      "reach": "in"
+    },
+    {
+      "name": "@modelcontextprotocol/sdk:text",
+      "reach": "in"
+    },
+    {
+      "name": "@modelcontextprotocol/sdk:type",
+      "reach": "in"
+    }
+  ]
 }

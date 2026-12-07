@@ -3,12 +3,13 @@
    R44's sight). The project's inputs are written as the record holds them: its document (references, conclusions, a
    close) through promotion, its legs through inquiry's projection, its cases through publication's R21 and R22.
    Copied from publication's `stage.test` with the split (K651), its ids renamed to this module's. */
-import { test } from "node:test";
+import { test, mock } from "node:test";
 import assert from "node:assert/strict";
 import { world, V, NOW, SIG } from "./fixture.mjs";
 import { STAGE_QUESTIONS_MAX, WORK_PRODUCTS_MAX, READINESS_RUNGS, PROJECT_STAGES, STAGE_NEEDS, STAGE_SENTENCES,
          stageSentence, CLOSED_REASONS, CLOSED_RECORDED_MAX } from "../../../src/project-stage/index.mjs";
 import { word, localize } from "../../../src/setup-words/index.mjs";
+/** @import { StageSentenceName } from "../../../src/project-stage/index.mjs" */
 
 const Q1 = "INQ-2026-0001", Q2 = "INQ-2026-0002", DOC = "INFO-2026-0001-minutes";
 /* An inquiry's own (no-project) conclusion, as inquiry R11 accepts it (inquiry-grammar R1; K819): a conclusion and a
@@ -17,6 +18,10 @@ const CONCLUDED = { state: "concluded", extra: ['conclusion: "It is so."', 'fals
 
 /* A project's document: its own title and state, the questions it cites (`severed` marks a severed citation) and its
    conclusion record (`conclusions` rows as basis-versions reads them). */
+/** @typedef {{state?: string, closedReason?: string | null, cites?: string[], severed?: string[],
+ *            conclusions?: Array<{inquiry: string, act?: string, at?: string}>,
+ *            history?: Array<{at: string, from: string, to: string}>}} ProjDocOpts */
+/** @param {string} title @param {ProjDocOpts} [opts] @returns {string} */
 function projDoc(title, { state = "forming", closedReason = null, cites = [], severed = [], conclusions = [], history = [] } = {}) {
   const refs = [...cites.map((t) => ({ t, s: "confirmed" })), ...severed.map((t) => ({ t, s: "severed" }))];
   return ["---", "object_type: project", "schema: project@1", `title: "${title}"`, `current_state: ${state}`,
@@ -40,6 +45,7 @@ function setup() {
   w.member("bob");
   const proj = w.project("Parks", "olive");
   /* written by its owner, as a reopening must be (K362) */
+  /** @param {ProjDocOpts} [opts] */
   const write = (opts) => {
     const r = w.promotion.promote({ bundleId: proj, base: w.head(proj), snapKey: `s${++n}`, author: V("olive"), actorMemberId: "olive",
       files: [{ path: "bundle.md", text: projDoc("Parks", opts) }], meta: { object_type: "project" } });
@@ -49,6 +55,7 @@ function setup() {
   /* A legacy state word (`investigating`, `matured`) held in the project's stored document, as a record written before
      record-grammar R35's form (b) holds it: no act writes one now (only `forming → closed`, `closed → forming` and a
      legacy word's `→ closed` are declared), so it is set in the rows, beside whatever the last write recorded. */
+  /** @param {string} state */
   const legacy = (state) => {
     const f = w.rows(`SELECT content FROM files WHERE bundle_id=? AND path='bundle.md'`, proj)[0];
     assert.match(f.content, /\ncurrent_state: \w+\n/);
@@ -458,22 +465,22 @@ test("R4 R2 R7 a failed question read still asks rule 2's ratified half: a ratif
   const real = w.basisVersions.projectQuestions.bind(w.basisVersions);
   let calls = 0;
   /* the first page reads, the second throws */
-  w.basisVersions.projectQuestions = (a) => {
+  const held = mock.method(w.basisVersions, "projectQuestions", /** @param {{project?: unknown, after?: unknown, limit?: unknown}} [a] */ (a) => {
     if (calls++ % 2) throw new Error(word("case-disclosures.why.read_failed"));
     return { ...real(a), cursor: Q1 };
-  };
+  });
   let s = oneRule(stage());
   assert.deepEqual([s.stage, s.at_least, s.questions.truncated, s.basis], ["undetermined", "investigating", true, null]);
   assert.equal(s.detail, localize("project-stage.stage.questions_unread",
     "the questions this project holds could not all be read, so its stage is undetermined"));
   assert.deepEqual(s.stages.map((x) => x.reached), [true, true, null, null]);
-  w.basisVersions.projectQuestions = () => { throw new Error(word("case-disclosures.why.read_failed")); };
+  held.mock.mockImplementation(() => { throw new Error(word("case-disclosures.why.read_failed")); });
   assert.deepEqual([stage().stage, stage().at_least], ["undetermined", "forming"]);
   aCase(w, proj, "CASE-2026-0001", { sign: true });
   s = oneRule(stage());
   assert.deepEqual([s.stage, s.basis, "at_least" in s],
                    ["matured", { rule: "matured", question: null, case: "CASE-2026-0001", edition: 1 }, false]);
-  delete w.basisVersions.projectQuestions;
+  held.mock.restore();
 });
 
 test("R4 closed: each reason in `closed_reason` and `closed.earned`; the computed stages stated with every `needs` null; reopened, derived again", () => {
@@ -523,10 +530,13 @@ test("R4 an unread document: all four stages undetermined with the answer's deta
 test("R4 R9 fixed text: every `why` is one of the module's fixed sentences with counts filled in, naming no member, question or place", () => {
   const { w, proj, write, stage } = setup();
   /* each sentence's English with its counts as digits: the `why` of a stage is one of these, filled in */
-  const templates = Object.keys(STAGE_SENTENCES).map((name) => {
+  /** @param {string} k @returns {k is StageSentenceName} */
+  const isSentenceName = (k) => k in STAGE_SENTENCES;
+  const templates = Object.keys(STAGE_SENTENCES).filter(isSentenceName).map((name) => {
     const text = stageSentence(name, { read: "#", with_legs: "#", concluded: "#", editions: "#" });
     return new RegExp(`^${text.replace(/[.*+?^$()|[\]\\]/g, "\\$&").replace(/#/g, "\\d+")}$`);
   });
+  /** @type {Array<[string, string]>} */
   const whys = [];
   const take = () => { const s = stage(); for (const x of s.stages) whys.push([x.why, s.detail]); };
   take();
@@ -562,11 +572,11 @@ test("R4 R5 nothing written: every table's rows are the same before and after ea
     w.op("projectstage", { project: proj, viewer: V("olive") });
     assert.deepEqual(w.snapshot(), snap);
   }
-  w.basisVersions.projectQuestions = () => { throw new Error(word("case-disclosures.why.read_failed")); };
+  const held = mock.method(w.basisVersions, "projectQuestions", () => { throw new Error(word("case-disclosures.why.read_failed")); });
   const snap = w.snapshot();
   assert.equal(stage().stage, "undetermined");
   assert.deepEqual(w.snapshot(), snap);
-  delete w.basisVersions.projectQuestions;
+  held.mock.restore();
 });
 
 test("R1 R7 R3 never thrown: the cases the project owns unreadable, the answer is undetermined whole, stated and not filled", () => {

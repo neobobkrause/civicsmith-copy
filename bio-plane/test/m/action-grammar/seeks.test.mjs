@@ -8,6 +8,10 @@ import * as AG from "../../../src/action-grammar/index.mjs";
 import { word, localize } from "../../../src/setup-words/index.mjs";
 import { pushed, ZONE } from "./fixture.mjs";
 import { NOW, TODAY } from "./corpus.mjs";
+/** @import { Finding } from '../../../src/record-grammar/frontmatter.mjs' */
+/** @import { CheckRow } from '../../../src/action-grammar/checks.mjs' */
+/** @import { RowName } from './fixture.mjs' */
+/** @typedef {{[key: string]: unknown}} Members */
 
 const SHA = "a".repeat(64);
 const OFFICE = { state: "named", role: "Clerk", body: "the Board" };
@@ -18,7 +22,9 @@ const base = (o = {}) => ({
 });
 const sent = (o = {}) => ({ direction: "sent", at: "2026-06-01", artifact_sha: SHA, ...o });
 const recv = (o = {}) => ({ direction: "received", at: "2026-06-10", account: "they wrote back", author: "member:a", ...o });
+/** @param {ReadonlyArray<{code?: string}>} list */
 const codes = (list) => list.map((x) => x.code);
+/** @param {unknown} fm */
 const audit = (fm) => pushed((f) => AG.checkActionExtension({ fm, nowMs: NOW, zone: ZONE }, f)).findings;
 
 const ITEM = { progression: "permit-review", entity: "ENT-2026-0001", stage: "inspection" };
@@ -26,7 +32,9 @@ const ITEM2 = { progression: "permit-review", entity: "ENT-2026-0001", stage: "d
 const ITEM3 = { progression: "budget-cycle", entity: "ENT-2026-0002", stage: "adoption" };
 const FACTS = { stages: { "permit-review": ["application", "inspection", "decision"], "budget-cycle": ["proposal", "adoption"] } };
 const ROW = AG.ACTION_CATALOGUE_CHECKS.SEEKS_REFUSED;
+/** @param {unknown} list @param {unknown} [facts] @param {{action_kind?: string | undefined}} [o] */
 const seeks = (list, facts = FACTS, o = {}) => pushed((f) => AG.seeksFindings(base({ seeks: list, ...o }), facts, f));
+/** @param {string} message @param {string[]} [repairs] @returns {Finding} */
 const finding = (message, repairs) => ({ check: "C-117.29", severity: "error", message, repairable: true,
   repairs: repairs ?? ["name each stage sought as {progression, entity, stage}, once each, at most twelve, each stage one its progression declares"],
   code: "SEEKS_REFUSED" });
@@ -43,7 +51,7 @@ test("R13: none_exists is an outcome of a received decision as the others are (R
     assert.deepEqual(AG.lifecycleFindings(entries, 1), [], stage);
     assert.deepEqual(pushed((f) => AG.correspondenceFindings({ correspondence: entries }, f)).findings, [], stage);
     assert.deepEqual(audit(base({ correspondence: entries })), [], stage);
-    assert.equal(AG.requestLifecycleOf(base({ correspondence: entries }), TODAY).entries[1].outcome, "none_exists", stage);
+    assert.equal(AG.requestLifecycleOf(base({ correspondence: entries }), TODAY).entries[1]?.outcome, "none_exists", stage);
     /* the same position for every outcome: none_exists is judged exactly as granted is */
     const granted = [entries[0], { ...entries[1], outcome: "granted" }];
     assert.deepEqual(AG.lifecycleFindings(granted, 1), AG.lifecycleFindings(entries, 1), stage);
@@ -109,6 +117,7 @@ test("R13: seeks on another kind than records_request is one finding, and nothin
 test("R13: seeks that is not a list of 1 to 12 entries is one finding; more than 12 is one finding beside each item's own; negative controls: exactly 1 and exactly 12 are clean", () => {
   const notList = finding("seeks is not a list of 1 to 12 {progression, entity, stage} entries (R13)");
   for (const v of [[], "permit-review", 5, {}, ITEM, true]) assert.deepEqual(seeks(v).findings, [notList], JSON.stringify(v));
+  /** @param {number} k */
   const n = (k) => Array.from({ length: k }, (_, i) => ({ ...ITEM, entity: `ENT-2026-${String(i + 1).padStart(4, "0")}` }));
   assert.deepEqual(seeks(n(1)).findings, []);
   assert.deepEqual(seeks(n(12)).findings, []);
@@ -145,7 +154,9 @@ test("R13: a malformed item is one finding each: not an entry, a key beyond the 
 test("R13: an item repeating an earlier one is one finding each; negative controls: items differing in any one part are distinct", () => {
   assert.deepEqual(seeks([ITEM, ITEM2, { ...ITEM }]).findings, [finding("seeks[2] repeats an earlier entry: each stage sought is named once (R13)")]);
   assert.equal(seeks([ITEM, ITEM, ITEM]).findings.length, 2);
-  for (const k of ["progression", "entity", "stage"]) {
+  /** @type {Array<"progression" | "entity" | "stage">} */
+  const parts = ["progression", "entity", "stage"];
+  for (const k of parts) {
     const other = { ...ITEM, [k]: `${ITEM[k]}-2` };
     const stages = { [ITEM.progression]: [ITEM.stage] };
     stages[other.progression] = [...(stages[other.progression] ?? []), other.stage];
@@ -190,7 +201,10 @@ test("R13: every finding is C-117.29 SEEKS_REFUSED's: the row is held in ACTION_
 });
 
 test("R13, R10: seeksFindings and seeksOf read no record and change nothing: deeply frozen inputs, the same answers each time, never a throw on junk; the audit is not asked (actions R70 asks seeksFindings at its write)", () => {
-  const freeze = (o) => { if (o && typeof o === "object") { Object.values(o).forEach(freeze); Object.freeze(o); } return o; };
+  /** @param {unknown} o @returns {o is Members} */
+  const isObject = (o) => !!o && typeof o === "object";
+  /** @template T @param {T} o @returns {T} */
+  const freeze = (o) => { if (isObject(o)) { Object.values(o).forEach((v) => freeze(v)); Object.freeze(o); } return o; };
   const fm = freeze(base({ seeks: [ITEM, { ...ITEM2, stage: "appeal" }, null, { ...ITEM }] }));
   const facts = freeze(structuredClone(FACTS));
   const first = pushed((f) => AG.seeksFindings(fm, facts, f));
@@ -221,9 +235,12 @@ test("R14: the row C-32.21 MACHINE_CANNOT_STATE_SEEKS is held in RECORDS_LAW_FEN
   /* negative controls */
   assert.equal(F.MACHINE_CANNOT_STATE_RECORDS_LAW.check, "C-32.20");
   assert.equal(F.MACHINE_CANNOT_STATE_RECORDS_LAW.where, "src/actions/index.mjs #machineRecordsLawRefusal > is-machine-state-records-law");
+  /** @type {RowName[]} */
   const tables = ["ACTION_FENCE_CHECKS", "ACTION_ACT_CHECKS", "GOVERNING_LAW_CHECKS", "QUOTE_CHECKS", "LIFECYCLE_CHECKS",
     "RISK_TIER_REVISION_CHECKS", "ACTION_CATALOGUE_CHECKS"];
   for (const t of tables) assert.ok(!("MACHINE_CANNOT_STATE_SEEKS" in AG[t]), t);
-  const holders = [...tables, "RECORDS_LAW_FENCE_CHECKS"].flatMap((t) => Object.entries(AG[t])).filter(([, r]) => r.check === "C-32.21");
+  /** @type {RowName[]} */
+  const all = [...tables, "RECORDS_LAW_FENCE_CHECKS"];
+  const holders = all.flatMap((t) => Object.entries(AG[t])).filter(([, r]) => r.check === "C-32.21");
   assert.deepEqual(holders.map(([c]) => c), ["MACHINE_CANNOT_STATE_SEEKS"]);
 });
