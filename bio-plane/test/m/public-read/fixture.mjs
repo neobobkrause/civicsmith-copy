@@ -10,21 +10,89 @@ import { publicationOps } from "../../../src/publication/index.mjs";
 import { projectRosterOf } from "../../../src/project-roster/index.mjs";
 import { publicReadOf, publicReadOps } from "../../../src/public-read/index.mjs";
 import { caseDocumentRequiresMaterials } from "../../../src/case-grammar/index.mjs";
+/** @import { MembersSource } from "../../../src/public-read/index.mjs" */
 
 export { cursor, V, SIG, NOW, KEY, sha, caseDoc, inquiryMd } from "../publication/fixture.mjs";
+
+/**
+ * A public entry a test places on the stand-in docket (`docketOn`), as the test writes it.
+ * @typedef {Object} PlacedEntry
+ * @property {number} seq
+ * @property {string} date
+ * @property {string} kind
+ * @property {number | "all"} edition `"all"` with `covers`, a withdrawal of every edition it lists
+ * @property {number[]} [covers]
+ * @property {string} [shelf]
+ * @property {string} [reason]
+ * @property {string} [digest]
+ * @property {{sha256: string}} [capture]
+ */
+/** One read the stand-in docket was asked, its name first. @typedef {(string | number | undefined)[]} DocketCall */
+/** What the stand-in's `docketPublic` is handed. @typedef {{case: string, captures?: string}} DocketPublicArg */
+/** The stand-in's answer to `withdrawalOf`.
+ *  @typedef {{seq: number, entry: string, date: string, reason: string | undefined, digest: string | undefined}} StandInWithdrawal */
+/**
+ * One listed entry of the stand-in's `docketPublic` answer.
+ * @typedef {Object} StandInDocketEntry
+ * @property {number} seq
+ * @property {string} entry
+ * @property {string | null} digest
+ * @property {string} json
+ * @property {PlacedEntry} fields
+ * @property {string} signature
+ * @property {string} published_at
+ * @property {null} taken_back
+ */
+/**
+ * The stand-in's `docketPublic` answer.
+ * @typedef {Object} StandInDocket
+ * @property {true} ok
+ * @property {string} case
+ * @property {string} group
+ * @property {StandInDocketEntry[]} entries
+ * @property {{[sha256: string]: string}} captures
+ * @property {boolean} [captures_omitted]
+ * @property {string | null} last_entry
+ * @property {string} feed
+ */
+/**
+ * The stand-in docket `docketOn` hands out.
+ * @typedef {Object} DocketStandIn
+ * @property {Map<string, PlacedEntry[]>} held
+ * @property {DocketCall[]} calls
+ * @property {DocketPublicArg[]} publicAsked
+ * @property {(c: string) => DocketStandIn} hold
+ * @property {(c: string, entry: PlacedEntry) => DocketStandIn} place
+ * @property {(arg: {case: string, edition: number}) => StandInWithdrawal | null} withdrawalOf
+ * @property {(arg: {case: string}) => string | null} lastEntryOf
+ * @property {(arg: DocketPublicArg) => Promise<StandInDocket | null>} docketPublic
+ * @property {(arg: {case: string}) => Promise<string | null>} docketFeed
+ */
 
 /** A docket on its public interface (`docket` R12, R14, R15): `withdrawalOf`, `lastEntryOf`, `docketPublic`, `docketFeed`, over cases
  *  a test declares (`cases`) and the public entries and withdrawals it places (`place`). A case it does not hold answers
  *  null, as an absent one; `calls` records every read, so a test can see what was asked and that nothing was written;
  *  `publicAsked` holds each argument `docketPublic` was handed, whole, so a test sees every key it carried (R25). */
+/** @param {{cases?: string[]}} [given] @returns {DocketStandIn} */
 export function docketOn({ cases = [] } = {}) {
+  /** @type {Map<string, PlacedEntry[]>} */
   const held = new Map(cases.map((c) => [c, []]));
-  const calls = [], publicAsked = [];
+  /** @type {DocketCall[]} */
+  const calls = [];
+  /** @type {DocketPublicArg[]} */
+  const publicAsked = [];
+  /** @type {DocketStandIn} */
   const d = {
     held, calls, publicAsked,
     hold(c) { if (!held.has(c)) held.set(c, []); return d; },
     /* a public entry: `{seq, date, kind, edition, reason, digest}` as `docket` R6 and R12 state them */
-    place(c, entry) { d.hold(c); held.get(c).push({ ...entry }); return d; },
+    place(c, entry) {
+      d.hold(c);
+      const es = held.get(c);
+      if (!es) throw new TypeError(`the stand-in docket holds no ${c}`);
+      es.push({ ...entry });
+      return d;
+    },
     withdrawalOf({ case: c, edition }) {
       calls.push(["withdrawalOf", c, edition]);
       const w = (held.get(c) || []).find((e) => e.kind === "withdrawal"
@@ -35,41 +103,64 @@ export function docketOn({ cases = [] } = {}) {
     lastEntryOf({ case: c }) {
       calls.push(["lastEntryOf", c]);
       const es = held.get(c) || [];
-      return es.length ? es[es.length - 1].date : null;
+      const last = es[es.length - 1];
+      return last ? last.date : null;
     },
     /* async, as `docket` answers it (B3): `{ok, case, group, entries, captures, last_entry, feed}`; each listed entry's
        capture (`capture: {sha256}`) by its hash, unless asked with `captures: "omit"` (`docket` R24): then `captures` is
        `{}` and the answer adds `captures_omitted: true` */
     async docketPublic(arg) {
       publicAsked.push(arg);
-      const { case: c, captures: mode } = arg || {};
+      /** @type {{case?: string, captures?: string}} */
+      const given = arg || {};
+      const { case: c, captures: mode } = given;
       calls.push(["docketPublic", c]);
-      if (!held.has(c)) return null;
+      const held_ = c === undefined ? undefined : held.get(c);
+      if (c === undefined || !held_) return null;
       const omit = mode === "omit";
-      const entries = held.get(c).map((e) => ({ seq: e.seq, entry: `${c}#${e.seq}`, digest: e.digest ?? null,
+      const entries = held_.map((e) => ({ seq: e.seq, entry: `${c}#${e.seq}`, digest: e.digest ?? null,
         json: JSON.stringify(e), fields: { ...e }, signature: "-----BEGIN SSH SIGNATURE-----", published_at: e.date,
         taken_back: null }));
+      /** @type {{[sha256: string]: string}} */
       const captures = {};
-      if (!omit) for (const e of held.get(c)) if (e.shelf === "listed" && e.capture) captures[e.capture.sha256] = `Ynl0ZXM6${e.seq}`;
+      if (!omit) for (const e of held_) if (e.shelf === "listed" && e.capture) captures[e.capture.sha256] = `Ynl0ZXM6${e.seq}`;
       return { ok: true, case: c, group: "parks-group", entries, captures, ...(omit ? { captures_omitted: true } : {}),
-               last_entry: entries.length ? entries[entries.length - 1].fields.date : null,
+               last_entry: lastOf(entries),
                feed: `op=docketfeed&case=${encodeURIComponent(c)}` };
     },
     async docketFeed({ case: c }) {
       calls.push(["docketFeed", c]);
-      if (!held.has(c)) return null;
-      const es = [...held.get(c)].reverse();
+      const held_ = held.get(c);
+      if (!held_) return null;
+      const es = [...held_].reverse();
       return `<?xml version="1.0" encoding="utf-8"?>\n<feed xmlns="http://www.w3.org/2005/Atom"><id>${c}</id>`
         + es.map((e) => `<entry><id>${c}#${e.seq}</id><updated>${e.date}</updated></entry>`).join("") + "</feed>";
     },
   };
   return d;
 }
+/** The last listed entry's date, or null with none listed. @param {StandInDocketEntry[]} entries @returns {string | null} */
+function lastOf(entries) {
+  const last = entries[entries.length - 1];
+  return last ? last.fields.date : null;
+}
 
 /** Court-order stamps through `publication` itself (its R62): `stamp({case, editions, entry, effect, parts?})` posts
  *  the order as `docket` does (R25), its source registered with publication as docket registers it, answering the entry
  *  posted, and stamps the editions with `publication.stampEdition`; the read side is publication's `stampsOf`. */
+/**
+ * A court order a test posts and stamps (`stampsOn`): `entry` is the docket entry's seq, or an entry carrying it.
+ * @typedef {Object} StampArgs
+ * @property {string} case
+ * @property {number[]} editions
+ * @property {number | {seq: number, digest?: string}} entry
+ * @property {string} effect
+ * @property {string[] | null} [parts] absent is null
+ */
+/** A court order as `stampsOn` posted it.
+ *  @typedef {{case: string, seq: number, effect: string, editions: number[], parts: string[] | null}} PostedOrder */
 export function stampsOn(w) {
+  /** @type {PostedOrder[]} */
   const posted = [];
   const reg = w.p.registerOrderSource("docket", { courtOrderOf: (c, entry) => {
     const seq = entry && typeof entry === "object" ? Number(entry.seq) : Number(entry);
@@ -78,6 +169,7 @@ export function stampsOn(w) {
   if (!reg.ok) throw new Error(JSON.stringify(reg));
   return {
     posted,
+    /** @param {StampArgs} args */
     stamp({ case: c, editions, entry, effect, parts = null }) {
       const seq = entry && typeof entry === "object" ? Number(entry.seq) : Number(entry);
       posted.push({ case: c, seq, effect, editions, parts });
@@ -95,6 +187,7 @@ export function stampsOn(w) {
 const FORMAT_LINE = /^format: (\S+)$/m;
 function signAsOfItsFormat(w) {
   const commit = w.signCase.bind(w);
+  /** @param {string} caseId @param {number} edition @param {object} [opts] */
   w.signCase = (caseId, edition, opts = {}) => {
     const d = w.row(`SELECT text FROM case_documents WHERE case_id=? AND edition=?`, caseId, edition);
     const format = d ? (FORMAT_LINE.exec(d.text) || [])[1] : null;
@@ -140,9 +233,11 @@ export function publicationT34(w) {
    member's file (no receipt) is made by a test with `promote` alone. */
 function withReceipts(w) {
   let r = 0;
+  /** @param {string} captureSha @param {string} [via] @param {string | null} [locator] */
   w.receipt = (captureSha, via = "direct", locator = null) =>
     w.prov.recordReceipt({ addressNorm: `e.org/pr${++r}`, captureSha, retrieved: NOW, via, retrievalLocator: locator });
   const doc = w.doc.bind(w);
+  /** @param {string} id @param {unknown[]} rest */
   w.doc = (id, ...rest) => {
     const res = doc(id, ...rest);
     const cap = w.row(`SELECT capture_sha FROM register WHERE bundle_id=?`, id);
@@ -151,6 +246,8 @@ function withReceipts(w) {
   };
 }
 
+/** The parameters of one read, each set on its address unless null or absent. @typedef {{[name: string]: unknown}} Query */
+/** @param {{docket?: DocketStandIn, members?: MembersSource | (() => MembersSource | null) | null}} [opts] */
 function withRead(w, opts = {}) {
   publicationT34(w);
   withReceipts(w);
@@ -161,6 +258,7 @@ function withRead(w, opts = {}) {
   w.roster.migrate();
   w.pr = publicReadOf(w.host, { publication: w.p, docket: w.docket, ...(opts.members ? { members: opts.members } : {}) });
   w.stamps = stampsOn(w);
+  /** @param {string} name @param {Query} [query] */
   w.read = (name, query = {}) => {
     const url = new URL(`http://do/${name}`);
     for (const [k, v] of Object.entries(query)) if (v != null) url.searchParams.set(k, String(v));
@@ -172,6 +270,7 @@ function withRead(w, opts = {}) {
                                   sha256: (url.searchParams.get("sha256") || "").toLowerCase() || null });
     return publicReadOps(w.pr, url)[name]();
   };
+  /** @param {string} name @param {Query} [query] */
   w.readOp = async (name, query = {}) => {
     const url = new URL(`http://do/${name}`);
     for (const [k, v] of Object.entries(query)) if (v != null) url.searchParams.set(k, String(v));
@@ -186,9 +285,19 @@ export const world = (opts = {}) => withRead(planeWorld(opts), opts);
 export const arrayWorld = (opts = {}) => withRead(bareWorld(opts), opts);
 
 /** The plane store's op map, its part here: publication's ops, and this module's beside them (`plane/store.mjs`). */
+/** @param {URL} url @param {unknown} [body] */
 export const storeOps = (w, url, body = null) => ({ ...publicationOps(w.p, url, body), ...publicReadOps(w.pr, url) });
 
 /** The published store's Durable Object: the op map over this world, in the envelope the plane reads. */
+/** A decoded store reply's `ok`, as reading `.ok` of it reads it (undefined where it is no object or has none).
+ *  @param {unknown} v @returns {unknown} */
+export const okOf = (v) => (v && typeof v === "object" && "ok" in v ? v.ok : undefined);
+/** A decoded store reply's `result`, as reading `.result` of it reads it. @param {unknown} v @returns {unknown} */
+export const resultOf = (v) => (v && typeof v === "object" && "result" in v ? v.result : undefined);
+
+/** The published store's stub, as the plane fetches it.
+ *  @typedef {{fetch: (req: string | Request, init?: {method?: string, body?: string}) => Promise<Response>}} Stub */
+/** @param w the world @param {{silent?: boolean}} [how] `silent`: every fetch answers 500 @returns {Stub} */
 export function stubOf(w, { silent = false } = {}) {
   return { async fetch(req, init) {
     if (silent) return new Response("down", { status: 500 });
@@ -202,9 +311,19 @@ export function stubOf(w, { silent = false } = {}) {
   } };
 }
 
-/** The published bucket, in memory. */
+/**
+ * The published bucket, in memory: its objects by key (`m`), and R2's `get`, `head` and `put` over them.
+ * @typedef {Object} Bucket
+ * @property {Map<string, Uint8Array>} m
+ * @property {(k: string) => Promise<{arrayBuffer: () => Promise<ArrayBuffer>} | null>} get
+ * @property {(k: string) => Promise<{} | null>} head
+ * @property {(k: string, v: unknown) => Promise<void>} put a Uint8Array kept as it is, anything else as its text
+ */
+/** The published bucket, in memory. @returns {Bucket} */
 export function bucket() {
-  const m = new Map();
+  /** @type {[string, Uint8Array][]} */
+  const none = [];
+  const m = new Map(none);
   return { m,
     async get(k) { const v = m.get(k); return v ? { arrayBuffer: async () => v.buffer.slice(v.byteOffset, v.byteOffset + v.byteLength) } : null; },
     async head(k) { return m.has(k) ? {} : null; },
@@ -215,6 +334,20 @@ export function bucket() {
  *  and published, its findings' bytes in the published bucket (`env`). `extra` are front-matter lines added to the signed
  *  document (a block in `case-grammar`'s own spelling, `calculationsLines`, `timelineLines`); `opts` reach the world
  *  (`docket`). */
+/**
+ * A `materials:` row as these tests write it into a case document they prepare (`case-grammar`'s spelling, written out).
+ * @typedef {Object} MaterialRow
+ * @property {string} ref
+ * @property {string} kind
+ * @property {string} sha
+ * @property {string | null} text_sha
+ * @property {null} origin
+ * @property {null} archived_copy
+ * @property {boolean} included
+ * @property {string} rests_under
+ * @property {{copy: string, label: string}} [obscured]
+ */
+/** @param {{extra?: string[], edition?: number, docket?: DocketStandIn}} [given] */
 export function publishedSix({ extra = [], edition = 1, ...opts } = {}) {
   const CASE = "CASE-2026-0001", F = "INQ-2026-0001", G = "INQ-2026-0002";
   const w = world(opts);
@@ -222,8 +355,11 @@ export function publishedSix({ extra = [], edition = 1, ...opts } = {}) {
   const proj = w.project("Parks", "olive");
   w.inquiry(F);
   w.inquiry(G);
+  /** each finding's id to its head, the hash its pin names (null where it has none, as `publication`'s world answers)
+   *  @type {{[id: string]: string | null}} */
   const pins = { [F]: w.head(F), [G]: w.head(G) };
   const env = { PUBLISHED: bucket() };
+  /** @param {number} ed @param {string[]} lines */
   const sign = (ed, lines) => {
     const text = caseDoc(CASE, ed, { format: "bio-case-document/6", project: proj,
       method: { grading: "bio-grading/1", checks: "1.57.0" }, materials: [], attestations: [],

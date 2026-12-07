@@ -13,19 +13,52 @@ import { publicReadDoorOp } from "../../../src/public-read/door.mjs";
 import { CIVICSMITH_DESCRIPTION, CIVICSMITH_WHO } from "../../../src/public-read/credit.mjs";
 import { workingOnLines, standingOf, timelineLines, CITATIONS_UNDETERMINED_SENTENCE } from "../../../src/case-grammar/index.mjs";
 import { readContainer, readPart } from "../../../src/ooxml.mjs";
+import { okOf, resultOf } from "./fixture.mjs";
+/** @import { Bucket } from "./fixture.mjs" */
+/** @import { DoorHelpers } from "../../../src/public-read/door.mjs" */
+/** @import { PublishedPlane } from "../../../src/publication/worker.mjs" */
+/** A value past its stated kind, read as it is: a stand-in's reply whose status is the store's body's own, not the number
+ *  `DoorUnanswered` states, its kind left unstated (ARCH: a conversion leaves unstated what a provider cannot yet take). @param v */
+const unstated = (v) => v;
+/** A test world (publication's, with this module on it). @typedef {ReturnType<typeof world>} World */
+/** The Worker's environment as these tests hand it. @typedef {{PUBLISHED?: Bucket}} Env */
+/** A route's query, each parameter set on its address. @typedef {{[param: string]: unknown}} Query */
+/** A bar as the document records it. @typedef {{declared: boolean, capture: string | null, connection: string | null}} Bar */
+/** A row or answer that carries its case edition's two instants. @typedef {{signed_at: unknown, published_at: unknown}} Dated */
+/** A member of the published case as these tests read it.
+ *  @typedef {{bundle_id: unknown, standing: {meets: unknown} | null, delivered_by: {kind: unknown, member: unknown}}} MemberRead */
+/** `publishedcase` as the Worker relays this module's answer, decoded (R2: this module's own answer), the members these
+ *  tests read of it. @typedef {{completeness: {acknowledgements: unknown}, project_reference: unknown, findings: MemberRead[]}} CaseRead */
+/** The case file's manifest, read back as the Worker serves the bytes this module's assembly wrote (R2), the member these
+ *  tests read. @typedef {{parts?: {index: unknown}[]}} ManifestParts */
 
+/* the door's reply; as reading a member of nothing, a TypeError where it answers null */
+/** @param {Response | null} r @returns {Response} */
+const replied = (r) => {
+  if (r === null) throw new TypeError("Cannot read properties of null (reading 'text')");
+  return r;
+};
+/** @param {object} o @param {number} [status] */
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
+/** @type {PublishedPlane & DoorHelpers} */
 const HELPERS = {
   json, STORE_SILENT_REASON: "STORE_DID_NOT_ANSWER", STORE_SILENT_DETAIL: "silent", PUBLISHED_STORE: "bio",
-  doAnswer: async (res) => {
+  doAnswer: unstated(async (res) => {
+    /** @type {unknown} */
     let out = null;
     try { out = await (await res).json(); } catch { out = null; }
-    if (out && out.ok === true) return { answered: true, result: out.result };
-    return out && out.ok === false && out.status && out.status < 500
-      ? { answered: false, refused: true, reply: { body: out, status: out.status } } : { answered: false };
-  },
+    if (okOf(out) === true) return { answered: true, result: resultOf(out) };
+    const body = out && typeof out === "object" ? out : null;
+    const status = body && "status" in body ? body.status : undefined;
+    return body && okOf(body) === false && status && Number(status) < 500
+      ? { answered: false, refused: true, reply: { body, status } } : { answered: false };
+  }),
   storeSilent: (op) => json({ ok: false, reason: "STORE_DID_NOT_ANSWER", op }, 502),
-  storeRefusal: (out) => json(out.reply.body, out.reply.status),
+  storeRefusal: (out) => {
+    /* as reading a member of nothing, a TypeError where the refusal carries no reply */
+    if (!out.reply) throw new TypeError("Cannot read properties of undefined (reading 'body')");
+    return json(out.reply.body, out.reply.status);
+  },
   // fixtures-contract: answer-envelope door-helpers
   requiredArgument: (op, argument, shape, error) => ({ ok: false, reason: "REQUIRED_ARGUMENT_MISSING", op, argument, shape, error }),
 };
@@ -33,11 +66,13 @@ bindPublishedPlane(HELPERS);
 
 const CASE = "CASE-2026-0001", F = "INQ-2026-0001", G = "INQ-2026-0002";
 const FORMATS = [1, 2, 3, 4, 5, 6, 7].map((n) => `bio-case-document/${n}`);
+/** @param {string} f */
 const SIX_UP = (f) => f.endsWith("/6") || f.endsWith("/7");
 const METHOD = { grading: "bio-grading/1", checks: "1.57.0" };
 const NOTICE = "NOTICE-2026-0003";
 
 /* The fixture's document at `format` with `lines` before its closing fence (`opts` reach `caseDoc`). */
+/** @param {number} edition @param {object} opts @param {string} format @param {string[]} [lines] */
 function docWith(edition, opts, format, lines = []) {
   const text = caseDoc(CASE, edition, { ...(SIX_UP(format) ? { method: METHOD, materials: [], attestations: [] } : {}),
                                         ...opts, format });
@@ -46,6 +81,8 @@ function docWith(edition, opts, format, lines = []) {
   return [...all.slice(0, close), ...lines, ...all.slice(close)].join("\n");
 }
 /* CASE edition 1 over F (load-bearing) and G (supporting), signed and published, its document at `format`. */
+/** @param {string} format
+ *  @param {{lines?: string[], citations?: unknown[], completeness?: unknown, bar?: unknown, strength?: unknown[]}} [given] */
 function caseAt(format, { lines = [], citations = [], completeness, bar = null, strength } = {}) {
   const w = world();
   w.member("olive");
@@ -69,13 +106,22 @@ function caseAt(format, { lines = [], citations = [], completeness, bar = null, 
   for (const id of [F, G]) env.PUBLISHED.m.set(`bio/published/${w.head(id)}`, new TextEncoder().encode(w.text(id)));
   return { w, env, pins, proj, text };
 }
+/** @param {World} w @param {Env} env @param {string} op @param {Query} q */
 const worker = async (w, env, op, q) => {
   const url = new URL(`https://plane/?op=${op}`);
   for (const [k, v] of Object.entries(q)) url.searchParams.set(k, String(v));
   return publishedRoutes({ op, url, env, stub: stubOf(w) });
 };
-const workerCase = async (w, env, q = { id: CASE }) => (await worker(w, env, "publishedcase", q)).json();
-const memberOf = (c, id) => c.findings.find((f) => f.bundle_id === id);
+/** @param {World} w @param {Env} env @param {Query} [q] */
+const workerCase = async (w, env, q = { id: CASE }) => /** @type {CaseRead} */ (await (await worker(w, env, "publishedcase", q)).json());
+/* the member `id` of the answer; as reading a member of nothing, a TypeError where it holds none */
+/** @param {{findings: MemberRead[]}} c @param {string} id @returns {MemberRead} */
+const memberOf = (c, id) => {
+  const m = c.findings.find((f) => f.bundle_id === id);
+  if (!m) throw new TypeError(`no member ${id}`);
+  return m;
+};
+/** @param {Bar} bar */
 const barLines = (bar) => ["required_strength:", `  declared: ${bar.declared}`, "  source: project", "  project: PROJ-1",
   `  capture: ${bar.capture ?? "null"}`, `  connection: ${bar.connection ?? "null"}`, '  detail: "the bar"'];
 
@@ -95,7 +141,7 @@ test("R13 (T46) a citation's version in a document older than /4 is stated undet
                          `${format} ${where}: undetermined, stated, never filled from the rows the document carries`);
       } else {
         assert.equal(cit.state, "signed", `${format} ${where}`);
-        assert.deepEqual(cit.rows.map((r) => [r.target, r.version]), [[F, "a".repeat(64)]], `${format} ${where}: as signed`);
+        assert.deepEqual(cit.rows.map(/** @param {{target: unknown, version: unknown}} r */ (r) => [r.target, r.version]), [[F, "a".repeat(64)]], `${format} ${where}: as signed`);
       }
     }
   }
@@ -103,7 +149,9 @@ test("R13 (T46) a citation's version in a document older than /4 is stated undet
 
 test("R13 (T46) an acknowledgement list is answered as recorded: null (a document silent about it) stays null, never [], [] stays [], a list stays the list; by publishedCase, publishedEditions and the Worker", async () => {
   const ACK = [{ by: V("olive"), at: NOW, text: "acknowledged" }];
-  for (const [label, acks] of [["silent", null], ["none", []], ["a list", ACK]]) {
+  /** @type {[string, {by: string, at: string, text: string}[] | null][]} */
+  const lists = [["silent", null], ["none", []], ["a list", ACK]];
+  for (const [label, acks] of lists) {
     const { w, env } = caseAt("bio-case-document/2", {
       completeness: { writer: V("olive"), publisher: V("olive"), acknowledgements: acks, at: NOW } });
     const c = w.read("publishedcase", { id: CASE });
@@ -121,7 +169,7 @@ test("R13 (T46) a deliverer not recorded is undetermined on every surface that s
   for (const recorded of [false, true]) {
     const { w, env } = caseAt("bio-case-document/6");
     if (!recorded) w.st.sql.exec(`UPDATE published_bundles SET delivered_by=NULL`);
-    const rows = [w.read("publishedlist", {}).bundles.find((b) => b.bundle_id === F),
+    const rows = [w.read("publishedlist", {}).bundles.find(/** @param {{bundle_id: unknown}} b */ (b) => b.bundle_id === F),
                   w.read("publishededitions", { id: F }).editions[0],
                   memberOf(w.read("publishedcase", { id: CASE }), F),
                   memberOf(await workerCase(w, env), F)];
@@ -137,7 +185,9 @@ test("R13 (T46) a deliverer not recorded is undetermined on every surface that s
 test("R19 (T46) project_reference at every format: /5, /6 and /7 documents answer the notice working_on names; /1–/4 documents carrying the same line answer null; a document naming none or a malformed value answers null; store and Worker alike", async () => {
   for (const format of FORMATS) {
     const carries = !["1", "2", "3", "4"].includes(format.slice(-1));
-    for (const [lines, want] of [[workingOnLines(NOTICE), carries ? NOTICE : null], [[], null], [["working_on: \"not a notice\""], null]]) {
+    /** @type {[string[], string | null][]} */
+    const asked = [[workingOnLines(NOTICE), carries ? NOTICE : null], [[], null], [["working_on: \"not a notice\""], null]];
+    for (const [lines, want] of asked) {
       const { w, env } = caseAt(format, { lines });
       const s = w.read("publishedcase", { id: CASE });
       assert.equal(s.ok, true, format);
@@ -177,13 +227,17 @@ test("R22 (T46) each member's standing at every format that states member blocks
       assert.deepEqual(memberOf(c, G).standing,
         standingOf({ role: "supporting", bar: { capture: "B", connection: "C" }, pair: { capture: "E", connection: "E" } }),
         `${format} ${where}: G`);
-      assert.equal(memberOf(c, F).standing.meets === true, false, "F falls short on connection");
+      const fStanding = memberOf(c, F).standing;
+      /* as reading a member of nothing, a TypeError where F's standing is null */
+      if (fStanding === null) throw new TypeError("Cannot read properties of null (reading 'meets')");
+      assert.equal(fStanding.meets === true, false, "F falls short on connection");
       for (const k of ["standing", "strength"]) assert.equal(Object.hasOwn(c, k), false, `${format}: no case-level ${k}`);
     }
   }
 });
 
 test("R22 (T46) every bar and pair the text names: a bar with one axis declared, no bar declared, a member missing an axis of its pair, a member meeting the bar", () => {
+  /** @type {[string, Bar, {capture: string | null, connection: string | null} | null, {target: string, axis: string, grade: string}[] | null][]} */
   const cases = [
     ["one axis", { declared: true, capture: "B", connection: null }, { capture: "B", connection: null }, null],
     ["no bar", { declared: false, capture: null, connection: null }, null, null],
@@ -204,14 +258,16 @@ test("R22 (T46) every bar and pair the text names: a bar with one axis declared,
 test("R22 (T46) standing is read from the signed document only: the published roster's role, the live bar and the member's published pair changed after signing change nothing; the answer moves only with another signed document (control)", () => {
   const bar = { declared: true, capture: "B", connection: "C" };
   const { w } = caseAt("bio-case-document/6", { lines: barLines(bar) });
-  const before = w.read("publishedcase", { id: CASE }).findings.map((f) => f.standing);
+  /** @param {{standing: unknown}} f */
+  const standingOfMember = (f) => f.standing;
+  const before = w.read("publishedcase", { id: CASE }).findings.map(standingOfMember);
   w.st.sql.exec(`UPDATE published_case_members SET role='supporting'`);
   w.st.sql.exec(`UPDATE published_cases SET bar=?`, JSON.stringify({ declared: true, capture: "E", connection: "E" }));
   w.st.sql.exec(`UPDATE published_bundles SET strength=?`, JSON.stringify({ capture: "E", connection: "E" }));
-  assert.deepEqual(w.read("publishedcase", { id: CASE }).findings.map((f) => f.standing), before);
+  assert.deepEqual(w.read("publishedcase", { id: CASE }).findings.map(standingOfMember), before);
   /* control: a document with another bar answers another standing */
   const { w: w2 } = caseAt("bio-case-document/6", { lines: barLines({ declared: true, capture: "E", connection: "E" }) });
-  assert.notDeepEqual(w2.read("publishedcase", { id: CASE }).findings.map((f) => f.standing), before);
+  assert.notDeepEqual(w2.read("publishedcase", { id: CASE }).findings.map(standingOfMember), before);
 });
 
 /* ------------------------------------------------------------------------------------------------ R27 */
@@ -227,7 +283,9 @@ const TL = [
     ref: "CASE-2026-0001#3", source: { entry: "CASE-2026-0001#3" } },
   { lane: "we_did", ord: 0, when: { date: "2026", precision: "year" }, label: "We filed a records request",
     ref: "CASE-2026-0001#2", source: { entry: "CASE-2026-0001#2" } }];
+/** @param {{ord: unknown, when: unknown, label: unknown, ref: unknown, source: unknown}} i */
 const pick = (i) => [i.ord, i.when, i.label, i.ref, i.source];
+/** @param {string} lane @param {boolean} nowhere */
 const laneWant = (lane, nowhere) => TL.filter((i) => i.lane === lane && (i.when === "nowhere") === nowhere)
   .sort((a, b) => a.ord - b.ord).map(pick);
 
@@ -241,16 +299,18 @@ test("R27 (T46) every case the text names, in both lanes: a dated item at each p
     }
     const all = [...c.timeline.they_did, ...c.timeline.we_did, ...c.timeline.placed_nowhere.they_did, ...c.timeline.placed_nowhere.we_did];
     assert.equal(all.length, TL.length, `${where}: every item, once`);
-    assert.ok(c.timeline.they_did.every((i) => i.ref.startsWith("EVT-")) && c.timeline.we_did.every((i) => i.ref.startsWith("CASE-")),
+    assert.ok(c.timeline.they_did.every(/** @param {{ref: string}} i */ (i) => i.ref.startsWith("EVT-"))
+              && c.timeline.we_did.every(/** @param {{ref: string}} i */ (i) => i.ref.startsWith("CASE-")),
               `${where}: never interleaved`);
   }
 });
 
 test("R27 (T46) nothing is read from events or any live record: the reader asks publication only for the signed edition, and a timeline row or events table changed after signing changes nothing; a document without the block, and a record in no case, answer both lanes empty", () => {
   const { w } = publishedSix({ extra: timelineLines(TL) });
+  /** @type {string[]} */
   const asked = [];
   const spy = new Proxy(w.p, { get(t, k) { const v = t[k]; return typeof v === "function"
-    ? (...a) => { asked.push(String(k)); return v.apply(t, a); } : v; } });
+    ? /** @param {unknown[]} a */ (...a) => { asked.push(String(k)); return v.apply(t, a); } : v; } });
   const pr = new PublicRead({ storage: w.st, publication: spy, docket: w.docket, record: w.record });
   const before = pr.publishedCase({ id: CASE }).timeline;
   assert.deepEqual(before, w.read("publishedcase", { id: CASE }).timeline);
@@ -276,23 +336,36 @@ test("R27 (T46) nothing is read from events or any live record: the reader asks 
 /* ------------------------------------------------------------------------------------------------ R29 */
 
 const SIGNED = "2031-02-03T04:05:06Z", PUBLISHED = "2032-07-08T09:10:11Z";
+/** @param {World} w @param {number} ed @param {string} signed @param {string} pub */
 const hold = (w, ed, signed, pub) =>
   w.st.sql.exec(`UPDATE published_cases SET signed_at=?, published_at=? WHERE case_id=? AND edition=?`, signed, pub, CASE, ed);
 /* Every file of every part of the case file a stranger downloads, as text. */
+/** @param {World} w @param {{PUBLISHED: Bucket}} env @param {number} ed */
 async function caseFileText(w, env, ed) {
   const out = await assembleCaseContainer({ env, stub: stubOf(w), storeName: "bio", cs: w.p.caseEditionState(CASE, ed, "parks-group"), via: "test" });
-  assert.equal(typeof out.manifest_sha, "string", JSON.stringify(out).slice(0, 300));
-  const mRes = await worker(w, env, "publishedbytes", { sha256: out.manifest_sha });
+  const manifestSha = "manifest_sha" in out ? out.manifest_sha : undefined;
+  assert.equal(typeof manifestSha, "string", JSON.stringify(out).slice(0, 300));
+  const mRes = await worker(w, env, "publishedbytes", { sha256: manifestSha });
   const manifest = new TextDecoder().decode(new Uint8Array(await mRes.arrayBuffer()));
-  const m = JSON.parse(manifest);
+  const m = /** @type {ManifestParts} */ (JSON.parse(manifest));
   const texts = [manifest];
-  for (const p of (m.parts && m.parts.length && m.parts[0].index ? m.parts.map((x) => x.index) : [null])) {
-    const zr = await worker(w, env, "publishedbytes", { sha256: out.manifest_sha, format: "zip", ...(p ? { part: p } : {}) });
+  /* the first part's index; as reading a member of nothing, a TypeError where the first part is none */
+  /** @param {{index: unknown}[]} parts */
+  const firstIndex = (parts) => {
+    const first = parts[0];
+    if (first === undefined) throw new TypeError("Cannot read properties of undefined (reading 'index')");
+    return first.index;
+  };
+  for (const p of (m.parts && m.parts.length && firstIndex(m.parts) ? m.parts.map((x) => x.index) : [null])) {
+    const zr = await worker(w, env, "publishedbytes", { sha256: manifestSha, format: "zip", ...(p ? { part: p } : {}) });
     assert.equal(zr.status, 200);
     const zip = new Uint8Array(await zr.arrayBuffer());
     const zc = readContainer(zip);
     assert.equal(zc.ok, true);
-    for (const e of zc.entries) texts.push(new TextDecoder().decode((await readPart(zip, zc, e.name)).bytes));
+    for (const e of zc.entries) {
+      const part = await readPart(zip, zc, e.name);
+      texts.push(new TextDecoder().decode("bytes" in part ? part.bytes : undefined));
+    }
   }
   return { texts, out, manifest: m };
 }
@@ -310,20 +383,29 @@ test("R29 (T46) signed_at and published_at are never written into the case file'
   }
 });
 
+/** @param {Dated} o */
 const dates = (o) => [o.signed_at, o.published_at];
 
 test("R29 (T46) every surface the text names answers each edition's own two instants exactly as publication holds them: publishedCase's edition and each edition_index entry, publishedList's case rows and publishedEditions, store and Worker; two editions with four distinct instants are never swapped or shared; a finding's own rows carry neither", async () => {
   const { w, env } = publishedSix({ edition: 2 });
+  /** @type {{[edition: number]: [string, string]}} */
   const D = { 1: ["2031-01-01T00:00:01Z", "2031-01-02T00:00:02Z"], 2: ["2031-03-03T00:00:03Z", "2031-04-04T00:00:04Z"] };
-  for (const ed of [1, 2]) hold(w, ed, ...D[ed]);
+  /* an edition's two instants; as spreading nothing, a TypeError where D names none */
+  /** @param {number} ed @returns {[string, string]} */
+  const at = (ed) => {
+    const d = D[ed];
+    if (d === undefined) throw new TypeError(`D[${ed}] is not iterable`);
+    return d;
+  };
+  for (const ed of [1, 2]) hold(w, ed, ...at(ed));
   for (const ed of [1, 2]) {
     for (const c of [w.read("publishedcase", { id: CASE, edition: ed }), await workerCase(w, env, { id: CASE, edition: ed })]) {
       assert.deepEqual(dates(c), D[ed], `edition ${ed}`);
-      assert.deepEqual(c.edition_index.map((e) => [e.edition, ...dates(e)]), [[1, ...D[1]], [2, ...D[2]]]);
+      assert.deepEqual(c.edition_index.map(/** @param {Dated & {edition: unknown}} e */ (e) => [e.edition, ...dates(e)]), [[1, ...at(1)], [2, ...at(2)]]);
     }
   }
   const list = w.read("publishedlist", {});
-  assert.deepEqual(list.cases.map((c) => [c.edition, ...dates(c)]), [[1, ...D[1]], [2, ...D[2]]]);
+  assert.deepEqual(list.cases.map(/** @param {Dated & {edition: unknown}} c */ (c) => [c.edition, ...dates(c)]), [[1, ...at(1)], [2, ...at(2)]]);
   for (const b of list.bundles) assert.equal(Object.hasOwn(b, "signed_at") || Object.hasOwn(b, "published_at"), false, "a finding's row");
   /* publishedEditions: a finding the newest edition pins answers that edition's instants (both editions pin it, so the sole
      case edition is named per row) */
@@ -332,16 +414,17 @@ test("R29 (T46) every surface the text names answers each edition's own two inst
     if (r.case_edition != null) { assert.deepEqual(dates(r), D[r.case_edition]); named++; }
   assert.ok(named > 0, "a row names its case edition, so its instants are checked");
   /* control: swapping the row's instants swaps the answer */
-  hold(w, 1, D[1][1], D[1][0]);
-  assert.deepEqual(dates(w.read("publishedcase", { id: CASE, edition: 1 })), [D[1][1], D[1][0]]);
+  hold(w, 1, at(1)[1], at(1)[0]);
+  assert.deepEqual(dates(w.read("publishedcase", { id: CASE, edition: 1 })), [at(1)[1], at(1)[0]]);
 });
 
 /* ------------------------------------------------------------------------------------------------ R30 */
 
+/** @param {World} w @param {{[param: string]: string}} [q] */
 const creditOf = async (w, q = {}) => {
   const url = new URL("https://plane/?op=credit");
   for (const [k, v] of Object.entries(q)) url.searchParams.set(k, v);
-  const r = await publicReadDoorOp("credit", url, {}, stubOf(w), HELPERS);
+  const r = replied(await publicReadDoorOp("credit", url, {}, stubOf(w), HELPERS));
   return { status: r.status, text: await r.text() };
 };
 
@@ -352,14 +435,18 @@ test("R30 (T46) the credit page is the same bytes for every group's Civicsmith a
   worlds[0].pr.registerGroupIdentity({ identity: () => ({ group: "parks-group", display_name: "Friends of the Parks" }) });
   worlds[1].member("pat");
   worlds[1].pr.registerGroupIdentity({ identity: () => ({ group: "harbour-watch", display_name: "Harbour Watch" }) });
-  const bodies = new Set();
-  for (const w of worlds) for (const q of [{}, { token: "t" }, { viewer: "olive" }, { case: CASE }]) {
+  /** @type {string[]} */
+  const noBodies = [];
+  const bodies = new Set(noBodies);
+  /** @type {{[param: string]: string}[]} */
+  const queries = [{}, { token: "t" }, { viewer: "olive" }, { case: CASE }];
+  for (const w of worlds) for (const q of queries) {
     const r = await creditOf(w, q);
     assert.equal(r.status, 200);
     bodies.add(r.text);
   }
   assert.equal(bodies.size, 1, "one answer, byte for byte");
-  assert.deepEqual(JSON.parse([...bodies][0]), { ok: true, name: "Civicsmith", description: CIVICSMITH_DESCRIPTION, who: CIVICSMITH_WHO });
+  assert.deepEqual(JSON.parse(String([...bodies][0])), { ok: true, name: "Civicsmith", description: CIVICSMITH_DESCRIPTION, who: CIVICSMITH_WHO });
   /* control: the groups do differ where the group is answered */
   assert.notDeepEqual(worlds[0].pr.groupFields(), worlds[1].pr.groupFields());
 });
@@ -370,6 +457,7 @@ async function publicText() {
   const { w, env } = publishedSix({ extra: [...timelineLines(TL), ...workingOnLines(NOTICE),
                                             ...barLines({ declared: true, capture: "B", connection: "C" })] });
   w.record.setSetting(DECLARED_STAKE_SETTING, "We maintain the park.", "olive");
+  /** @type {string[]} */
   const out = [];
   for (const [op, q] of [["publishedcase", { id: CASE }], ["publishedmanifest", {}], ["publishedlist", {}],
                          ["publishededitions", { id: F }], ["publishededitions", {}], ["verify", { sha256: w.head(F) }],
@@ -386,11 +474,13 @@ async function publicText() {
   out.push(await (await worker(w, {}, "publishedbytes", { sha256: w.head(F) })).text());
   const emptyEnv = { PUBLISHED: bucket() };
   out.push(await (await worker(w, emptyEnv, "publishedbytes", { sha256: w.head(F) })).text());
-  for (const [op, q] of [["credit", {}], ["verify", { sha256: "x" }], ["publishedmanifest", {}], ["publicread", { name: "Bad Name" }],
-                         ["docketpublic", {}], ["docketfeed", { case: "NOPE-2026-0001" }]]) {
+  /** @type {[string, {[param: string]: string}][]} */
+  const doorOps = [["credit", {}], ["verify", { sha256: "x" }], ["publishedmanifest", {}], ["publicread", { name: "Bad Name" }],
+                   ["docketpublic", {}], ["docketfeed", { case: "NOPE-2026-0001" }]];
+  for (const [op, q] of doorOps) {
     const url = new URL(`https://plane/?op=${op}`);
     for (const [k, v] of Object.entries(q)) url.searchParams.set(k, v);
-    out.push(await (await publicReadDoorOp(op, url, env, stubOf(w), HELPERS)).text());
+    out.push(await replied(await publicReadDoorOp(op, url, env, stubOf(w), HELPERS)).text());
   }
   out.push(...(await caseFileText(w, env, 1)).texts);
   for (const mod of ["index", "checks", "courtorders", "casefile", "credit", "reads", "door"]) {
@@ -426,7 +516,9 @@ const PLACES = [...STATES, "Oakland", "Alameda", "Berkeley", "San Francisco", "S
 /* Place-shaped words, matched as a name is written (capitalised), so "a state of the record" is not one. */
 const PLACE_SHAPED = ["City of", "County of", "State of", "City Council", "Board of Supervisors"];
 /* A stylesheet names fonts, not places ("Georgia, serif" in case-grammar's complete edition), so it is not read. */
+/** @param {string} text */
 const prose = (text) => text.replace(/<style[^>]*>[\s\S]*?<\/style>/g, "");
+/** @param {string} text */
 const placeIn = (text) => [
   ...PLACES.filter((p) => new RegExp(`(^|[^A-Za-z])${p.replace(/[.]/g, "\\.")}($|[^A-Za-z])`, "i").test(prose(text))),
   ...PLACE_SHAPED.filter((p) => new RegExp(`(^|[^A-Za-z])${p}($|[^A-Za-z])`).test(prose(text)))];

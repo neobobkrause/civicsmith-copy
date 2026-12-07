@@ -10,9 +10,11 @@ import assert from "node:assert/strict";
 import { world, inquiryMd } from "./fixture.mjs";
 
 const F = "INQ-2026-0001", DOC = "INFO-2026-0001-minutes";
+/** A publishedlist row, as these tests read it. @typedef {{bundle_id: unknown, edition: unknown, bundle_sha: unknown, title: unknown}} ListedRow */
 const Q1 = "Did the fund transfer happen?", Q2 = "Did the fund transfer happen twice?", Q3 = "Renamed while working";
 
-/* The frozen title of the bytes at `id`'s head, read as ratification reads it. */
+/** The frozen title of the bytes at `id`'s head, read as ratification reads it.
+ *  @param w the world (publication's fixture world, unstated) @param {string} id */
 const frozenTitle = (w, id) => w.fm(id).title;
 
 function published() {
@@ -48,10 +50,10 @@ test("R2 (publish) every publishedlist row carries the title frozen into its own
   assert.deepEqual([t1, t2, tDoc], [Q1, Q2, "Document " + DOC]);
   const list = w.read("publishedlist");
   /* every published edition is listed, each with a string title equal to what was frozen into that edition */
-  assert.deepEqual(list.bundles.map((b) => [b.bundle_id, b.edition, b.bundle_sha, b.title]),
+  assert.deepEqual(list.bundles.map((/** @type {ListedRow} */ b) => [b.bundle_id, b.edition, b.bundle_sha, b.title]),
                    [[DOC, 1, w.row(`SELECT bundle_sha FROM published_bundles WHERE bundle_id=?`, DOC).bundle_sha, tDoc],
                     [F, 1, pin1, t1], [F, 2, pin2, t2]]);
-  for (const b of list.bundles) assert.equal(typeof b.title, "string");
+  for (const /** @type {ListedRow} */ b of list.bundles) assert.equal(typeof b.title, "string");
   /* the working title of the moved-on record appears on no row */
   assert.equal(JSON.stringify(list).includes(Q3), false);
   /* the method answers the same as the op */
@@ -64,7 +66,7 @@ test("R2 (publish) a row's title is the one committed with that edition, as stor
   w.doc(DOC);
   /* an edition committed with no title answers null, never a title borrowed from the working record */
   assert.equal(w.signFinding(DOC, { title: null }).ok, true);
-  const row = w.read("publishedlist").bundles.find((b) => b.bundle_id === DOC);
+  const row = w.read("publishedlist").bundles.find((/** @type {ListedRow} */ b) => b.bundle_id === DOC);
   assert.equal(row.title, null);
   assert.equal(JSON.stringify(w.read("publishedlist")).includes(`Document ${DOC}`), false);
 });

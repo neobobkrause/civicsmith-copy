@@ -14,16 +14,31 @@ import { calculationsLines, calculationsOf, calculationFileText, provOf, caseFil
 import { parseFrontmatter } from "../../../src/record-grammar/index.mjs";
 import { COMPUTED_FACT, CALC_DISCLOSED_SENTENCE, CALC_UNDISCLOSED_SENTENCE, SHARE_NO_DENOMINATOR_SENTENCE }
   from "../../../src/public-read/index.mjs";
+/** @import { DoorAnswer } from "../../../src/public-read/door.mjs" */
+/** @import { CalculationOutput, OutputValue } from "../../../src/public-read/index.mjs" */
+/** A calculation of the case file's facts, as these tests read it. @typedef {{row: {calc?: unknown}, inputs: {sha?: unknown}[]}} FactsCalculation */
+/** The case file's manifest, decoded, as these tests read it. @typedef {{files: {kind?: unknown, path?: unknown}[]}} ManifestRead */
 
+/** @param {object} o @param {number} [status] */
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
 bindPublishedPlane({
   json, STORE_SILENT_REASON: "STORE_DID_NOT_ANSWER", STORE_SILENT_DETAIL: "silent", PUBLISHED_STORE: "bio",
-  doAnswer: async (res) => { let out = null; try { out = await (await res).json(); } catch { out = null; }
-                             return out && out.ok === true ? { answered: true, result: out.result } : { answered: false }; },
+  /** @param {Promise<Response>} res @returns {Promise<DoorAnswer>} */
+  doAnswer: async (res) => {
+    /** @type {unknown} */
+    let out = null;
+    try { out = await (await res).json(); } catch { out = null; }
+    return out && typeof out === "object" && "ok" in out && out.ok === true
+      ? { answered: true, result: "result" in out ? out.result : undefined } : { answered: false };
+  },
+  /** @param {string} op */
   storeSilent: (op) => json({ ok: false, reason: "STORE_DID_NOT_ANSWER", op }, 502),
+  /** @param {string} op @param {string} argument @param {string} shape @param {string} [error] */
   requiredArgument: (op, argument, shape, error) => ({ ok: false, reason: "REQUIRED_ARGUMENT_MISSING", op, argument, shape, error }),
 });
+/** @param {object[]} rows */
 const line = (rows) => calculationsLines(rows);
+/** @param {string} c */
 const H = (c) => c.repeat(64);
 const RECIPE = { method: "bio-calc/1", inputs: { contracts: "table" }, steps: [{ op: "count", as: "n", from: "contracts" }],
                  output: "n" };
@@ -40,7 +55,9 @@ const UNBOUND = { ...DIFFERS, calc: "CALC-2026-0003", results: { total: "9" }, r
 test("R26 publishedCase answers each calculation the signed document carries: its question, its outputs by key each labeled a computed fact, a share with its numerator and denominator beside it, its method version and recompute status", () => {
   const { w, text } = publishedSix({ extra: line([SHARE]) });
   /* the key the signed document states (case-grammar's writer keys each row, its R18) */
-  const signedKey = calculationsOf(parseFrontmatter(text).data)[0].result_key;
+  const signedRow = calculationsOf(parseFrontmatter(text).data)[0];
+  if (!signedRow) throw new TypeError("Cannot read properties of undefined (reading 'result_key')");
+  const signedKey = signedRow.result_key;
   assert.match(String(signedKey), /^[0-9a-f]{64}$/);
   const c = w.read("publishedcase", { id: "CASE-2026-0001" });
   assert.equal(c.ok, true, JSON.stringify(c).slice(0, 300));
@@ -48,7 +65,7 @@ test("R26 publishedCase answers each calculation the signed document carries: it
   const k = c.calculations[0];
   assert.deepEqual([k.calc, k.question, k.method_version, k.recompute, k.result_key, k.label],
     ["CALC-2026-0001", "How many contracts are at grade B?", "bio-calc/1@1", "agrees", signedKey, COMPUTED_FACT]);
-  assert.deepEqual(k.outputs.map((o) => o.key), ["at_b", "rows"], "every output, by key");
+  assert.deepEqual(k.outputs.map((/** @type {CalculationOutput} */ o) => o.key), ["at_b", "rows"], "every output, by key");
   const share = k.outputs[0];
   assert.deepEqual([share.numerator, share.denominator, share.label], ["41", "58", COMPUTED_FACT],
     "the denominator beside the share, never a share alone");
@@ -65,11 +82,11 @@ test("R26 a differing or unbound calculation is answered with the publisher's di
   const [d, u] = w.read("publishedcase", { id: "CASE-2026-0001" }).calculations;
   assert.deepEqual([d.recompute, d.disclosed, d.disclosure_detail], ["differs", DIFFERS.disclosed, CALC_DISCLOSED_SENTENCE]);
   assert.deepEqual([u.recompute, u.disclosed, u.disclosure_detail], ["unbound", null, CALC_UNDISCLOSED_SENTENCE]);
-  const late = d.outputs.find((o) => o.key === "late");
+  const late = d.outputs.find((/** @type {CalculationOutput} */ o) => o.key === "late");
   assert.deepEqual([late.denominator, late.denominator_detail], [null, SHARE_NO_DENOMINATOR_SENTENCE],
     "a share with no denominator is never served as a bare share");
-  const groups = d.outputs.find((o) => o.key === "by_dept");
-  assert.deepEqual(groups.groups.map((g) => [g.denominator ?? null, g.label]), [["4", COMPUTED_FACT], [null, COMPUTED_FACT]]);
+  const groups = d.outputs.find((/** @type {CalculationOutput} */ o) => o.key === "by_dept");
+  assert.deepEqual(groups.groups.map((/** @type {OutputValue & {label: string}} */ g) => [g.denominator ?? null, g.label]), [["4", COMPUTED_FACT], [null, COMPUTED_FACT]]);
   assert.equal(groups.groups[1].result, "12");
 });
 
@@ -86,13 +103,14 @@ test("R23 the case file's facts carry each calculation the block lists, with eve
   const { w } = publishedSix({ extra: line([SHARE, DIFFERS]) });
   const f = w.read("casefilefacts", { caseId: "CASE-2026-0001", edition: 1 });
   assert.equal(f.ok, true, JSON.stringify(f).slice(0, 300));
-  assert.deepEqual(f.calculations.map((c) => [c.row.calc, c.inputs.map((i) => i.sha).sort()]),
+  assert.deepEqual(f.calculations.map((/** @type {FactsCalculation} */ c) => [c.row.calc, c.inputs.map((i) => i.sha).sort()]),
     [["CALC-2026-0001", [H("a")]], ["CALC-2026-0002", [H("a"), H("b")]]], "every input named, each once");
   const none = publishedSix().w.read("casefilefacts", { caseId: "CASE-2026-0001", edition: 1 });
   assert.deepEqual(none.calculations, []);
 });
 
 test("R23 the case file carries each calculation as its row and, under it, each input at the hash the row states, with the calculations' PROV-O rendering once; an input not held at that hash is named unheld, never carried under a wrong name", async () => {
+  /** @param {string} s */
   const enc = (s) => new TextEncoder().encode(s);
   const A = enc("contract,grade\n1,B\n"), B = enc("payment,date\n1,2026-01-02\n");
   const rows = [{ ...SHARE, inputs: { contracts: sha(A) } },
@@ -104,18 +122,25 @@ test("R23 the case file carries each calculation as its row and, under it, each 
     findings: [], grading: {}, passages: {}, materials: [], attestations: [],
     calculations: rows.map((row) => ({ row, inputs: Object.values(row.inputs).map((s) => ({ sha: s, text: null })) })) };
   const bucket = new Map([[sha(A), A], [sha(B), B], [H("f"), enc("not these bytes")]]);
-  const built = await buildCaseFile({ facts, read: async (s) => bucket.get(s) ?? null });
+  const built = await buildCaseFile({ facts, read: async (/** @type {string} */ s) => bucket.get(s) ?? null });
   assert.equal(built.ok, true, JSON.stringify(built).slice(0, 300));
   const byPath = new Map(built.files.map((f) => [f.path, f]));
+  /* the file at `path`; as reading a member of nothing, a TypeError where there is none */
+  /** @param {string | null} path */
+  const fileAt = (path) => {
+    const f = byPath.get(path);
+    if (!f) throw new TypeError(`Cannot read properties of undefined (reading 'content'): ${path}`);
+    return f;
+  };
   for (const r of rows) {
-    const f = byPath.get(caseFilePath("calculation", r.calc));
+    const f = fileAt(caseFilePath("calculation", r.calc));
     assert.equal(new TextDecoder().decode(f.content), calculationFileText(r), `${r.calc}: the row, in case-grammar's one spelling`);
   }
-  assert.deepEqual([sha(byPath.get(caseFilePath("calculation", [SHARE.calc, sha(A)])).content),
-                    sha(byPath.get(caseFilePath("calculation", [DIFFERS.calc, sha(B)])).content),
-                    sha(byPath.get(caseFilePath("calculation", [DIFFERS.calc, sha(A)])).content)],
+  assert.deepEqual([sha(fileAt(caseFilePath("calculation", [SHARE.calc, sha(A)])).content),
+                    sha(fileAt(caseFilePath("calculation", [DIFFERS.calc, sha(B)])).content),
+                    sha(fileAt(caseFilePath("calculation", [DIFFERS.calc, sha(A)])).content)],
                    [sha(A), sha(B), sha(A)], "each held input under each calculation naming it, at its own hash");
-  assert.equal(new TextDecoder().decode(byPath.get(caseFilePath("calculation", "prov")).content), provOf(rows));
+  assert.equal(new TextDecoder().decode(fileAt(caseFilePath("calculation", "prov")).content), provOf(rows));
   assert.equal(byPath.has(caseFilePath("calculation", [UNBOUND.calc, H("e")])), false);
   assert.equal(byPath.has(caseFilePath("calculation", [UNBOUND.calc, H("f")])), false);
   assert.deepEqual(built.unheld.filter((u) => u.what === "calculation_input").map((u) => [u.ref, u.sha]),
@@ -124,10 +149,12 @@ test("R23 the case file carries each calculation as its row and, under it, each 
   assert.deepEqual(built.manifest.files.map((f) => f.path).sort(), built.files.map((f) => f.path).sort(), "nothing left out");
   /* negative control: no calculations, no calculation file and no PROV-O rendering */
   const none = await buildCaseFile({ facts: { ...facts, calculations: [] }, read: async () => null });
+  if (!("files" in none)) throw new TypeError("Cannot read properties of undefined (reading 'some')");
   assert.equal(none.files.some((f) => f.kind === "calculation"), false);
 });
 
 test("R23 end to end: a published edition's case file, assembled by the Worker, carries its calculations and their held inputs, and its manifest passes case-grammar's check", async () => {
+  /** @param {string} s */
   const enc = (s) => new TextEncoder().encode(s);
   const A = enc("contract,grade\n1,B\n");
   const row = { ...SHARE, inputs: [{ name: "contracts", sha256: sha(A) }] };
@@ -135,11 +162,14 @@ test("R23 end to end: a published edition's case file, assembled by the Worker, 
   s.env.PUBLISHED.m.set(`bio/published/${sha(A)}`, A); /* committed at publish (publication R22, K1632) */
   const out = await assembleCaseContainer({ env: s.env, stub: stubOf(s.w), storeName: "bio",
     cs: s.w.p.caseEditionState("CASE-2026-0001", 1, "parks-group"), via: "test" });
-  assert.equal(typeof out.manifest_sha, "string", JSON.stringify(out).slice(0, 400));
-  assert.deepEqual(out.unheld, []);
+  const manifestSha = "manifest_sha" in out ? out.manifest_sha : undefined;
+  assert.equal(typeof manifestSha, "string", JSON.stringify(out).slice(0, 400));
+  /* `unheld` is answered beside the manifest's hash, though assembleCaseContainer's stated answer leaves it out */
+  assert.deepEqual("unheld" in out ? out.unheld : undefined, []);
   const r = await publishedRoutes({ op: "publishedbytes", env: s.env, stub: stubOf(s.w),
-    url: new URL(`https://plane/?op=publishedbytes&sha256=${out.manifest_sha}`) });
-  const m = JSON.parse(new TextDecoder().decode(new Uint8Array(await r.arrayBuffer())));
+    url: new URL(`https://plane/?op=publishedbytes&sha256=${manifestSha}`) });
+  /* R2: the case file's manifest, this module's own bytes (`buildCaseFile`), decoded */
+  const m = /** @type {ManifestRead} */ (JSON.parse(new TextDecoder().decode(new Uint8Array(await r.arrayBuffer()))));
   assert.deepEqual(caseFileManifestCheck(m), []);
   assert.deepEqual(m.files.filter((f) => f.kind === "calculation").map((f) => f.path).sort(),
     [caseFilePath("calculation", "prov"), caseFilePath("calculation", row.calc), caseFilePath("calculation", [row.calc, sha(A)])].sort());

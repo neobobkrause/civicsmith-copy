@@ -20,11 +20,22 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { Miniflare } from "miniflare";
 import { world, bucket } from "./fixture.mjs";
+/** @import { MaterialRow } from "./fixture.mjs" */
+
+/* What the probe's own Worker (written below) answers each request, as `call` decodes it, with what `call` measures. */
+/** The request's wall time and workerd's CPU, in ms. @typedef {{wall_ms: number, cpu_ms: number}} Timed */
+/** The calls one request made, by name (`r2.get`, `do.fetch`, `do.<op>`, `sha256`). @typedef {{[name: string]: number}} Counts */
+/** `/seed`. @typedef {{ok: true, objects: number}} Seeded */
+/** `/assemble`: the assembly's answer, less its in-band quartet and part addresses, and its counts.
+ *  @typedef {{out: {manifest_sha?: string, format?: string, files?: number, parts?: number, unheld?: unknown[]}, counts: Counts}} Assembled */
+/** `/manifestinfo`. @typedef {{stored: boolean, bytes: number | null, rows: number}} ManifestInfo */
+/** `/serve`. @typedef {{status: number, bytes: number | null, counts: Counts, body: string | null}} Served */
 
 const [dir, kArg] = process.argv.slice(2);
 const K = Number(kArg || 501);
 if (!dir) { console.error("usage: g50-l.probe.mjs <dir> [k]"); process.exit(2); }
 mkdirSync(dir, { recursive: true });
+/** @param {string} p */
 const src = (p) => JSON.stringify(fileURLToPath(new URL(`../../../src/${p}`, import.meta.url)));
 const ENTRY = join(dir, "probe.mjs");
 writeFileSync(ENTRY, `
@@ -134,13 +145,18 @@ const cpuOfWorkerd = () => {
 };
 
 /* ---- the case, made in node by the real fixture, like the k = 501 test of g50-copies.test.mjs */
+/** @param {string} s */
 const enc = (s) => new TextEncoder().encode(s);
+/** @param {Uint8Array} b */
 const hex = (b) => createHash("sha256").update(b).digest("hex");
 const CASE = "CASE-2026-0001", F = "INQ-2026-0001", DOC = "INFO-2026-0001-minutes";
 const w = world(), env = { PUBLISHED: bucket() };
 w.doc(DOC);
+/** @type {{[key: string]: string}} */
 const objects = {};
+/** @param {Uint8Array} bytes */
 const keep = (bytes) => { env.PUBLISHED.m.set(`bio/published/${hex(bytes)}`, bytes); return hex(bytes); };
+/** @type {MaterialRow[]} */
 const rows = [];
 for (let i = 0; i < K; i++) {
   const bytes = i === 0 ? enc(`the text of ${DOC}`) : enc(`capture ${i} of the minutes, kept after the page changed`);
@@ -171,20 +187,28 @@ const mf = new Miniflare({
   durableObjects: { STORE: { className: "Store", useSQLite: true } }, r2Buckets: ["PUBLISHED"],
   durableObjectsPersist: join(persist, "do"), r2Persist: join(persist, "r2"),
 });
-const call = async (path, init) => { const t0 = Date.now(), c0 = cpuOfWorkerd(); const r = await (await mf.dispatchFetch(`http://probe${path}`, init)).json(); return { ...r, wall_ms: Date.now() - t0, cpu_ms: cpuOfWorkerd() - c0 }; };
+/** One request to the probe's own Worker, its answer decoded as that request's (R2: its own channel).
+ *  @template {object} T @param {string} path @param {{method: string, body: string}} [init] @returns {Promise<T & Timed>} */
+const call = async (path, init) => { const t0 = Date.now(), c0 = cpuOfWorkerd(); const r = /** @type {T} */ (await (await mf.dispatchFetch(`http://probe${path}`, init)).json()); return { ...r, wall_ms: Date.now() - t0, cpu_ms: cpuOfWorkerd() - c0 }; };
 try {
+  /** @type {Seeded & Timed} */
   const seeded = await call("/seed", { method: "POST", body: JSON.stringify({ objects, facts }) });
   console.log(`k = ${K}: ${rows.length} rows of one ref; seeded ${seeded.objects} objects in the bucket; facts ${factsBytes} B`);
+  /** @type {Assembled & Timed} */
   const a = await call("/assemble", { method: "POST", body: JSON.stringify(cs) });
   console.log(`assemble: ${a.out.manifest_sha ? "ok" : "FAILED " + JSON.stringify(a.out).slice(0, 300)}; format ${a.out.format}; ${a.out.files} files in ${a.out.parts} part(s); unheld ${(a.out.unheld || []).length};`
     + ` bucket get ${a.counts["r2.get"] || 0}, head ${a.counts["r2.head"] || 0}, put ${a.counts["r2.put"] || 0}; object calls ${a.counts["do.fetch"] || 0} (${Object.entries(a.counts).filter(([k]) => k.startsWith("do.") && k !== "do.fetch").map(([k, v]) => `${k.slice(3)} ${v}`).join(", ")});`
     + ` SHA-256 digests ${a.counts.sha256 ?? "uncounted"}; wall ${a.wall_ms} ms; workerd CPU ${a.cpu_ms} ms`);
+  /** @param {Counts} c */
   const sub = (c) => (c["r2.get"] || 0) + (c["r2.head"] || 0) + (c["r2.put"] || 0) + (c["do.fetch"] || 0);
   console.log(`  subrequests (bucket calls + object calls) in the assembly's invocation: ${sub(a.counts)}`);
   if (a.out.manifest_sha) {
+    /** @type {ManifestInfo & Timed} */
     const info = await call("/manifestinfo");
     console.log(`  the manifest stored in the object: ${info.bytes} B (the value bound is 2,098,176 B), ${info.rows} published_shas rows`);
-    for (let p = 1; p <= a.out.parts; p++) {
+    /* `parts` as a number: none (undefined, NaN) bounds no part */
+    for (let p = 1; p <= Number(a.out.parts); p++) {
+      /** @type {Served & Timed} */
       const s = await call(`/serve?sha256=${a.out.manifest_sha}&part=${p}`);
       console.log(`serve part ${p}: status ${s.status}, ${s.bytes} B; bucket get ${s.counts["r2.get"] || 0}; object calls ${s.counts["do.fetch"] || 0}; SHA-256 digests ${s.counts.sha256 ?? "uncounted"};`
         + ` subrequests ${sub(s.counts)}; wall ${s.wall_ms} ms; workerd CPU ${s.cpu_ms} ms${s.body ? "; " + s.body : ""}`);
