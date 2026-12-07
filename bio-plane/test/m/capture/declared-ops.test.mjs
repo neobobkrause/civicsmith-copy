@@ -83,6 +83,7 @@ const PAGE_BODY = "<!doctype html><html><head><title>t</title></head><body><p>x<
 test("R97 capture declares acquire (K4206): its requires alone raise no refusal naming a field, each missing one is refused naming it, and a field outside accepts (matchedSweep, which the act never reads) is dropped", async () => {
   const net = network({ [PAGE]: () => new Response(PAGE_BODY, { headers: { "content-type": "text/html; charset=utf-8" } }) });
   try {
+    /** @type {{readonly [k: string]: string}} */
     const stamps = { cls: "member", member: "1", sessMember: "member:ann" };
     await declaredOpHolds({ op: "acquire", declaration: DECLARED_OPS["acquire"],
       call: async (given) => { const r = answerOf(await mk("acquire", stamps)(given));
@@ -101,8 +102,11 @@ test("R97 capture declares acquire's `project` (fix round 6; K4208, SCREENS-INTA
   assert.equal(DECLARED_OPS.acquire.fields.requires.flat().includes("project"), false);
   const net = network({ [PAGE]: () => new Response(PAGE_BODY, { headers: { "content-type": "text/html; charset=utf-8" } }) });
   try {
+    /** @type {{readonly [k: string]: string}} */
     const stamps = { cls: "member", member: "1", sessMember: "member:ann" };
-    for (const body of [{ locator: PAGE, project: "PROJ-1" }, { locator: PAGE }]) {
+    /** @type {OpFields[]} */
+    const bodies = [{ locator: PAGE, project: "PROJ-1" }, { locator: PAGE }];
+    for (const body of bodies) {
       const r = answerOf(await mk("acquire", stamps)(body));
       const answered = answerOf("body" in r ? r.body : undefined);
       assert.equal(("argument" in answered ? answered.argument : undefined) === "project" || ("reason" in answered ? answered.reason : undefined) === "REQUIRED_ARGUMENT_MISSING", false, JSON.stringify(body));

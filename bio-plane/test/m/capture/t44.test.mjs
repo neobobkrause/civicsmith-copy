@@ -8,11 +8,12 @@ import assert from "node:assert/strict";
 import { storage, provenance, fresh, bucket, H, unreachedGovernor } from "./fixture.mjs";
 import { Capture, captureOf, captureOps } from "../../../src/capture/index.mjs";
 import { recordOf } from "../../../src/record-core/index.mjs";
+/** @import { SqlHandle } from '../../../src/record-core/index.mjs' */
 
 /* doorbell R25: the tables doorbell creates and declares. */
 const DOORBELL_TABLES = ["inbox", "knock_rate", "knock_key", "knocker_key", "doorbell_tally", "doorbell_limit_last"];
-/** @param {{readonly sql: {exec(q: string, ...args: unknown[]): readonly {readonly [k: string]: unknown}[]}}} s */
-const tablesOf = (s) => s.sql.exec(`SELECT name FROM sqlite_master WHERE type = 'table'`).map((r) => r.name);
+/** @param {{readonly sql: SqlHandle}} s */
+const tablesOf = (s) => [...s.sql.exec(`SELECT name FROM sqlite_master WHERE type = 'table'`)].map((r) => r.name);
 /* Every method of the instance whose name speaks of a fingerprint or a knock, called as the door window would call one. */
 const askEveryFingerprint = async (c) => {
   for (let o = c; o && o !== Object.prototype; o = Object.getPrototypeOf(o))

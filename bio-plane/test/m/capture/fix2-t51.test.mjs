@@ -334,7 +334,9 @@ const batchWorld = (n) => {
   };
   const prov = w.prov;
   assert.ok(prov);
-  const batched = Object.assign(prov, { captureGrade: grades.captureGrade, captureGrades: grades.captureGrades });
+  /** the stand-in, as the batch is laid on it @type {object} */
+  const target = prov;
+  const batched = Object.assign(target, { captureGrade: grades.captureGrade, captureGrades: grades.captureGrades });
   return { ...w, calls, grade, batched };
 };
 

@@ -665,7 +665,7 @@ test("R76 (K2455): a capture whose every receipt is a received route (a pulled k
   const up = await f.c.uploadCapture({ bytes: te.encode("uploaded only"), statement: "mine", by: "m1" });
   assert.ok(up.ok);
   /* a pulled knock's receipt, as provenance R13 records it (the pull is doorbell's, its R13; T42): route DOORBELL_VIA */
-  const prov = f.c.provenance;
+  const prov = f.prov;
   assert.ok(prov);
   /** @param {string} d @param {string} id */
   const doorbell = (d, id) => prov.recordReceipt({ address: `knock:${id}`, addressNorm: `knock:${id}`, captureSha: d,

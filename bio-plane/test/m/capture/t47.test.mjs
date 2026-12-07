@@ -19,13 +19,13 @@ import { word } from "../../../src/setup-words/index.mjs";
 /** @import { RecordCore, BundleGrammar } from '../../../src/record-core/index.mjs' */
 /** @import { FixtureProvenance } from '../acquisition/fixture.mjs' */
 /** @import { AnswerValue, AcquireAnswer } from '../../../src/acquisition/index.mjs' */
-/** @import { SqlRow, FixtureSql } from './fixture.mjs' */
-/** @import { JsonValue } from '../../../src/record-core/index.mjs' */
+/** @import { SqlRow } from './fixture.mjs' */
+/** @import { JsonValue, SqlHandle } from '../../../src/record-core/index.mjs' */
 /** @import { ZipEntry } from '../../make-zip.mjs' */
 /** @import { DatabaseSync } from 'node:sqlite' */
 
 /** The archive world: this module's fixture, and provenance as acquisition's tests stand it in.
- *  @typedef {{readonly s: {readonly db: DatabaseSync, readonly sql: FixtureSql},
+ *  @typedef {{readonly s: {readonly db: DatabaseSync, readonly sql: SqlHandle},
  *             readonly c: Capture, readonly core: RecordCore, readonly prov: FixtureProvenance}} ArchiveWorld */
 /** The held list's rows by document, as a test reads them. @typedef {{readonly ok: true, readonly held: readonly {readonly bundle_id: string}[]} | {readonly ok: false}} HeldPage */
 

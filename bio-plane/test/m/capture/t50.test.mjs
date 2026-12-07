@@ -247,7 +247,7 @@ test("R95 captureGradeOf answers {ok, captureSha, grade}, grade provenance.captu
   const held = await rowsOf(c, "member:m1");
   for (const d of [H("1"), H("3")]) {
     const r = await c.captureGradeOf({ captureSha: d, viewer: "member:m1" });
-    assert.ok(c.provenance);
+    assert.ok(c.provenance && typeof c.provenance.captureGrade === "function");
     assert.deepEqual(r, { ok: true, captureSha: d, grade: c.provenance.captureGrade(d) });
     const doc = d === H("1") ? "INFO-1" : "INFO-2";
     assert.ok(r.ok);
