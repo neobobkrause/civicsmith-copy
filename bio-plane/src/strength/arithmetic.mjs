@@ -35,9 +35,9 @@ import { word, localize } from "../setup-words/index.mjs";
  * @typedef {Object} Member
  * @property {string | null} [bundle_id] the inquiry whose basis holds the leg
  * @property {unknown} [ord] the leg's place in that basis
- * @property {string | null} [target_id] the leg's target
+ * @property {unknown} [target_id] the leg's target
  * @property {unknown} [role] the leg's role (`supports`, `cuts_against`, …)
- * @property {Grade | null} [grade] the grade it counts at; null or absent is inert
+ * @property {unknown} [grade] the grade it counts at (a letter of the vocabulary); null or absent is inert
  * @property {unknown} [grade_source] where the grade came from (`hunch` is inert, R5)
  * @property {unknown} [via] how it became a member: `leg`, `inherited`, `imported` or `derived`
  * @property {unknown} [ground] the ground label the leg belongs to (R4); null or absent is the necessary part
@@ -52,9 +52,9 @@ import { word, localize } from "../setup-words/index.mjs";
  * @typedef {Object} NamedMember
  * @property {string | null | undefined} bundle_id the inquiry whose basis holds the leg
  * @property {unknown} ord the leg's place in that basis
- * @property {string | null | undefined} target_id the leg's target
+ * @property {unknown} target_id the leg's target
  * @property {unknown} role the leg's role
- * @property {Grade | null} grade the grade it counts at, or null
+ * @property {unknown} grade the grade it counts at, or null
  * @property {unknown} grade_source where the grade came from, or null
  * @property {unknown} via how it became a member
  * @property {unknown} [ground] its ground label, when it has one
@@ -69,7 +69,7 @@ import { word, localize } from "../setup-words/index.mjs";
  * @typedef {Object} GroundAnswer
  * @property {unknown} ground the ground's label; null for the unlabelled necessary part
  * @property {string} state `graded`, `unrated` or `undetermined`
- * @property {Grade | null} grade the weakest graded member's grade, or null
+ * @property {unknown} grade the weakest graded member's grade, or null
  * @property {NamedMember | null} weakest the member that sets the grade, or null
  * @property {number} load_bearing how many members carry a grade
  * @property {number} population how many members it has
@@ -81,7 +81,7 @@ import { word, localize } from "../setup-words/index.mjs";
  * @typedef {Object} AxisAnswer
  * @property {Axis} axis the axis answered
  * @property {string} state `graded`, `unrated` or `undetermined`
- * @property {Grade | null} grade the grade, or null when not graded
+ * @property {unknown} grade the grade, or null when not graded
  * @property {boolean} determined whether the axis carries a grade
  * @property {NamedMember | null} weakest the member that sets the grade, or null
  * @property {number} load_bearing how many members carry a grade
@@ -97,7 +97,7 @@ import { word, localize } from "../setup-words/index.mjs";
  * A part of an axis's composition: the unlabelled ground, or the labelled grounds as one part (the strongest).
  * @typedef {Object} AxisPart
  * @property {string} state `graded`, `unrated` or `undetermined`
- * @property {Grade | null} [grade] its grade, when graded
+ * @property {unknown} [grade] its grade, when graded
  * @property {NamedMember | null} [weakest] the member that sets its grade, when graded
  */
 
@@ -123,8 +123,8 @@ export const GRADE_RANK = Object.freeze(Object.fromEntries(BASIS_GRADES.map((g, 
 /* R4, the arithmetic half of DEC-18's two defences: the weakest member of one axis's population. A null grade is the
    absence of a grade, not a weak one, so it is skipped before any rank comparison. A grade outside the vocabulary
    ranks as no number, so no comparison with it holds. */
-/** @param {Grade} g @returns {number} */
-const rankOf = (g) => GRADE_RANK[g] ?? NaN;
+/** @param {unknown} g @returns {number} */
+const rankOf = (g) => GRADE_RANK[String(g)] ?? NaN;
 /** @param {Member[]} members @returns {Member | null} */
 function weakestOf(members) {
   /** @type {Member | null} */

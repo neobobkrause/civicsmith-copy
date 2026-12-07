@@ -20,13 +20,13 @@ import { DERIVED_KINDS, CAPTURE_ONLY_KINDS } from "./legs.mjs";
  * A leg of one basis as the walk composes it (R1–R5): its place, its target, its role, the grade it states, the axis
  * that grade is on, where the grade came from and the ground it belongs to (null for the unlabelled necessary part).
  * @typedef {Object} Leg
- * @property {number} ord the leg's place in its basis
- * @property {string} target_id the leg's target
- * @property {string} role the leg's role (`supports`, `cuts_against`, …)
- * @property {Grade | null} grade the grade it states, or null
- * @property {string | null} grade_axis the axis that grade is on, or null
- * @property {string | null} grade_source where the grade came from (`hunch` is inert, R5), or null
- * @property {string | null} ground its ground label (R4), or null
+ * @property {unknown} [ord] the leg's place in its basis
+ * @property {unknown} [target_id] the leg's target
+ * @property {unknown} [role] the leg's role (`supports`, `cuts_against`, …)
+ * @property {unknown} [grade] the grade it states, or null
+ * @property {unknown} [grade_axis] the axis that grade is on, or null
+ * @property {unknown} [grade_source] where the grade came from (`hunch` is inert, R5), or null
+ * @property {unknown} [ground] its ground label (R4), or null
  */
 /**
  * A per-axis record: one entry for each axis of `STRENGTH_AXES`.
@@ -92,14 +92,14 @@ import { DERIVED_KINDS, CAPTURE_ONLY_KINDS } from "./legs.mjs";
  * @property {boolean} corroborated whether something independent bears it out
  * @property {Corroboration[]} by the legs that bear it out
  */
-/** A leg that bears an anonymous one out (R29, R34). @typedef {{ord: number, target_id: string}} Corroboration */
+/** A leg that bears an anonymous one out (R29, R34). @typedef {{ord: unknown, target_id: unknown}} Corroboration */
 /** R29, R34: one leg credited anonymously. @typedef {AnonymousTestimony | AnonymousEvidence} Anonymous */
 /**
  * What `levelPair` resolves a level's legs by (R1–R5, R29, R33, R34, R36–R38, R42).
  * @template {Leg} L
  * @typedef {Object} LevelOptions
  * @property {(leg: L) => LegKind} kindOf the leg's kind, one of `LEG_KINDS`
- * @property {(leg: L, stated: Grade) => Capped | null} [capCapture] a stated capture letter bounded by what the record
+ * @property {(leg: L, stated: unknown) => Capped | null} [capCapture] a stated capture letter bounded by what the record
  *   earns (R1), or null when it stands; absent is none
  * @property {(leg: L) => Inherited | Stopped | null | undefined} inherit an inheriting leg's target answer, or why the walk
  *   could not finish it; nothing is unknown
@@ -441,7 +441,7 @@ const gradeAxisWhy = (leg) => leg.grade_axis
 /**
  * @template {Leg} L
  * @param {L} leg @param {LegKind} kind @param {Member} site @param {boolean} hunch
- * @param {{capCapture: (leg: L, stated: Grade) => Capped | null,
+ * @param {{capCapture: (leg: L, stated: unknown) => Capped | null,
  *          derive: (leg: L) => Derived | Stopped | null | undefined}} resolve
  * @param {PerAxis<Member[]>} members @param {PerAxis<Member[]>} exhausted
  * @returns {void} */
