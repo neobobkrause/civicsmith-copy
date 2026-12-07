@@ -204,15 +204,15 @@ export function randomPositions(n, size) {
  * @param {ReadonlyMap<number, string>} placed @param {number} size a power of two @param {string} secret
  * @returns {TreeLevels} */
 export function treeOf(placed, size, secret) {
-  /** @type {string[]} */
-  const level = new Array(size);
+  /** @type {string[]} every slot is filled below, in order, as the sized array was */
+  const level = [];
   for (let i = 0; i < size; i++) level[i] = placed.get(i) ?? dummyHash(secret, i);
   const levels = [level];
   for (let cur = level; cur.length > 1;) {
-    /** @type {string[]} */
-    const next = new Array(cur.length / 2);
+    /** @type {string[]} every node is filled below, in order */
+    const next = [];
     /* a level's length is a power of two, so both children are always there */
-    for (let i = 0; i < next.length; i++) next[i] = nodeHash(cur[2 * i] ?? "", cur[2 * i + 1] ?? "");
+    for (let i = 0; i < cur.length / 2; i++) next[i] = nodeHash(cur[2 * i] ?? "", cur[2 * i + 1] ?? "");
     levels.push(next);
     cur = next;
   }
@@ -236,6 +236,8 @@ export function climb(hash, pos, path) {
 }
 
 const HEX64 = /^[0-9a-f]{64}$/;
+/** A list, its items read one by one as they are. @param {unknown} v @returns {v is readonly unknown[]} */
+const isList = (v) => Array.isArray(v);
 /** @type {(s: unknown) => Uint8Array | null} */
 const b64ToBytes = (s) => { try { return Uint8Array.from(atob(String(s)), (c) => c.charCodeAt(0)); } catch { return null; } };
 
@@ -251,11 +253,11 @@ export function verifyOpening(opening) {
     /** @type {OpeningLike | null} */
     const o = opening && typeof opening === "object" ? opening : null;
     /* `RegExp.test` reads any value as its text, as `String` does (a symbol throws there, and answers "not an opening") */
-    if (!o || !HEX64.test(String(o.seal)) || !HEX64.test(String(o.week_root)) || !Array.isArray(o.leaves))
+    if (!o || !HEX64.test(String(o.seal)) || !HEX64.test(String(o.week_root)) || !isList(o.leaves))
       return { ok: false, leaves: false, seal: false, timestamp: "not_bound", detail: "not an opening" };
     const sealHex = String(o.seal);   /* the text `weekLeafHash` hashes, as its template would read it */
     /** @type {(p: unknown, size: unknown) => p is string[]} */
-    const okPath = (p, size) => Array.isArray(p) && 2 ** p.length === size && p.every((x) => HEX64.test(String(x)));
+    const okPath = (p, size) => isList(p) && 2 ** p.length === size && p.every((x) => HEX64.test(String(x)));
     /** @type {readonly unknown[]} */
     const listed = o.leaves;
     const leaves = listed.length > 0 && listed.every((/** @type {unknown} */ item) => {

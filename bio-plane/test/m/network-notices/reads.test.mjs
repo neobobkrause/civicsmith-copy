@@ -7,7 +7,7 @@ import * as nn from "../../../src/network-notices/index.mjs";
 import { Attestation } from "../../../src/attestation/index.mjs";
 import { generateKeyPairSync } from "node:crypto";
 import { word } from "../../../src/setup-words/index.mjs";
-/** @import { Posted, Prepared, Revision, AttestationJson } from "../../../src/network-notices/index.mjs" */
+/** @import { Posted, Prepared, Revision, AttestationJson, PublicItem } from "../../../src/network-notices/index.mjs" */
 /** @import { ProvenanceSeam } from "../../../src/attestation/index.mjs" */
 
 const A = V("alice");
@@ -64,7 +64,9 @@ test("R20 noticesPublic answers every revision and attestation in order of notic
   }
   assert.ok(all.items.some((i) => i.notice === q.notice && /** @type {Revision | AttestationJson} the module's own published JSON */ (i.json).status === "stopped"), "a stopped notice stays served");
   /* paged */
+  /** @type {PublicItem[]} */
   const seen = [];
+  /** @type {string | null} */
   let next = null;
   do { const pg = w.nn.noticesPublic({ after: next, limit: 2 }); seen.push(...pg.items); next = pg.next; assert.ok(pg.items.length <= 2); } while (next);
   assert.deepEqual(seen, all.items);

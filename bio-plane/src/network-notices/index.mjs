@@ -84,7 +84,8 @@ import { word, localize } from "../setup-words/index.mjs";
  * @typedef {{fact: (name: unknown, ...args: unknown[]) => FactAnswer}} NoticesPromotion */
 /** The outbound fetch, used for the timestamp authorities alone (R30).
  * @typedef {(url: string, init: TsaFetchInit) => Promise<Response>} NoticesFetch */
-/** What a timestamp request is fetched with (R15). @typedef {{redirect?: "follow", method: "POST", body: Uint8Array, headers: {"user-agent"?: string, "content-type": string, accept: string}}} TsaFetchInit */
+/** What a timestamp request is fetched with (R15): what host-governor hands the fetch, with the request.
+ * @typedef {FetchInit & {method: "POST", body: Uint8Array, headers: {"content-type": string, accept: string}}} TsaFetchInit */
 /**
  * What `networkNoticesOf` and the class read; each module is reached through its factory on the same host unless given.
  * @typedef {Object} NetworkNoticesDeps
@@ -266,6 +267,8 @@ const tsaUserAgent = (version) => `Civicsmith/${str(version) || "0"} (working-on
 const WELL_FORMED = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
 /** @type {(v: unknown, max: number) => v is string} */
 const oneLine = (v, max) => typeof v === "string" && !!v.trim() && v.length <= max && !/[\n\r]/.test(v) && !WELL_FORMED.test(v);
+/** A list, its items read one by one as they are. @param {unknown} v @returns {v is readonly unknown[]} */
+const isList = (v) => Array.isArray(v);
 /** @type {(s: string) => unknown} */
 const parse = (s) => { try { return JSON.parse(s); } catch { return null; } };
 /** @type {(v: unknown, dflt: number, max: number) => number} */
@@ -306,9 +309,9 @@ const required = (op, argument, shape) => ({
 export class NetworkNotices {
   /** R2, R4: prepared answers, by member and digest, kept in memory: prepare writes nothing.
    * @type {Map<string, {answer: Prepared, expiresMs: number, pid: string, nid: string, n: number, revision: Revision, text: string, digest: string, final: unknown, firstRevision: boolean}>} */
-  #held = new Map();
+  #held = new Map(/** @type {[string, {answer: Prepared, expiresMs: number, pid: string, nid: string, n: number, revision: Revision, text: string, digest: string, final: unknown, firstRevision: boolean}][]} */ ([]));
   /** R2: the notice id a first revision of a project would take, per UTC day. @type {Map<string, {day: string, id: string}>} */
-  #reserved = new Map();
+  #reserved = new Map(/** @type {[string, {day: string, id: string}][]} */ ([]));
   /** the day the attestation tick last looked for closed projects @type {string | null} */
   #closedCheckDay = null;
   /** @type {NetworkNoticesDeps & {host: NoticesHost | null}} */
@@ -862,7 +865,7 @@ export class NetworkNotices {
   #sealNext(nowMs) {
     const from = this.#sealFrom(nowMs), current = weekStartOf(nowMs);
     /** @type {Map<string | null, boolean>} */
-    const projects = new Map();
+    const projects = new Map(/** @type {[string | null, boolean][]} */ ([]));
     /** @type {(pid: string | null) => boolean | undefined} */
     const live = (pid) => {
       if (!projects.has(pid)) projects.set(pid, !!pid && this.#isProject(pid) && !this.#closed(pid));
@@ -894,7 +897,7 @@ export class NetworkNotices {
    * @param {unknown} [now] @returns {Promise<SealTicked>} */
   async sealTick(now = this.#nowMs()) {
     const nowMs = Number(now);
-    /** @type {SealTicked["sealed"]} */
+    /** @type {{week: string, projects: number, timestamped: boolean}[]} */
     const sealed = [];
     for (const start of this.#weeksToSeal(nowMs)) {
       const week = weekLabel(start);
@@ -1090,7 +1093,7 @@ export class NetworkNotices {
     /** @type {{readonly openings?: unknown}} */
     const a = att && typeof att === "object" ? att : {};
     /** @type {readonly {case: SqlValue, edition: SqlValue, week: SqlValue}[]} its own attestation's `openings` (R12) */
-    const refs = /** @type {readonly {case: SqlValue, edition: SqlValue, week: SqlValue}[]} */ (Array.isArray(a.openings) ? a.openings : []);
+    const refs = /** @type {readonly {case: SqlValue, edition: SqlValue, week: SqlValue}[]} */ (isList(a.openings) ? a.openings : []);
     return refs.map((o) => {
       const row = /** @type {{json: string} | null} its own table */ (this.#one(`SELECT json FROM nn_openings WHERE case_id=? AND edition=? AND week=?`, o.case, o.edition, o.week));
       return parse(/** @type {string} `JSON.parse` reads a missing row's `undefined` as text, and refuses it */ (row?.json));
@@ -1103,7 +1106,7 @@ export class NetworkNotices {
     const cap = clamp(limit, PUBLIC_LIMIT, PUBLIC_LIMIT_MAX);
     const cur = parse(typeof after === "string" && after ? safeAtob(after) : "null");
     /** @type {readonly unknown[]} its own cursor (`next` below), read back */
-    const pos = Array.isArray(cur) && cur.length === 4 ? cur : ["", "", -1, -1];
+    const pos = isList(cur) && cur.length === 4 ? cur : ["", "", -1, -1];
     const rows = /** @type {{notice_id: string, published_at: string, tie: number, n: number}[]} its own tables */ (this.#rows(
       `SELECT * FROM (
          SELECT notice_id, published_at, 0 AS tie, revision AS n FROM nn_revisions

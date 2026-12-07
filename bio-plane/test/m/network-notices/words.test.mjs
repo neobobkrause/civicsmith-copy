@@ -14,11 +14,13 @@ import { noKeyInstanceSign } from "../attestation/fixtures.mjs";
 const A = V("alice");
 /* "this/the/your … copy|instance|plane", and "server", as DEC-149's grep reads them (`plan/draft-T34-dec149.md`). */
 const OLD_NAME = /\b(?:this|the|your|our|its)\s+(?:group's\s+)?(?:civicsmith\s+)?(?:copy|instance|plane)\b|\bservers?\b/i;
+/** A list, read item by item. @param {unknown} v @returns {v is readonly unknown[]} */
+const isList = (v) => Array.isArray(v);
 /* every string anywhere in an answer, keys excluded */
 /** @param {unknown} v @param {string[]} [out] @returns {string[]} */
 const strings = (v, out = []) => {
   if (typeof v === "string") out.push(v);
-  else if (Array.isArray(v)) v.forEach((x) => strings(x, out));
+  else if (isList(v)) v.forEach((x) => strings(x, out));
   else if (v && typeof v === "object") Object.values(v).forEach((x) => strings(x, out));
   return out;
 };
