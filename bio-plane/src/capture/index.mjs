@@ -907,10 +907,8 @@ function thrownWords(e) {
  *  @typedef {{host: null, documents: 0, documents_undetermined: 0, assets: SiteChromeAsset[]}
  *    | {host: string, documents: SqlValue, documents_undetermined: SqlValue, threshold: number, assets: SiteChromeAsset[], total: number, limit: number,
  *       truncated: boolean, note: string}} SiteChromeAnswer */
-/** R23: `captureLimit`'s answer: the ceiling's row (the columns of `capture_limits`, in its order), or none observed.
- *  @typedef {{runtime: SqlValue | undefined, observed: SqlValue | undefined, observed_at: SqlValue | undefined, first_seen: SqlValue | undefined,
- *             samples: SqlValue | undefined, since_probe: SqlValue | undefined, previous: SqlValue | undefined, moved_at: SqlValue | undefined,
- *             probeDue: boolean, probeEvery: number}
+/** R23: `captureLimit`'s answer: the ceiling's row, or none observed.
+ *  @typedef {{readonly [column: string]: SqlValue | boolean | undefined, probeDue: boolean, probeEvery: number}
  *    | {runtime: string, observed: null, probeDue: true, probeEvery: number}} SiteCeiling */
 /** R23: what `recordCaptureLimit` is asked. @typedef {{readonly runtime?: string, readonly observed?: SqlValue, readonly at?: string | null}} SiteCeilingAsk */
 /** R23: `recordCaptureLimit`'s answer.
@@ -4665,10 +4663,7 @@ export class Capture {
    *  @param {string} [runtime] @returns {SiteCeiling} */
   captureLimit(runtime = "subrequests") {
     const r = this.#one(`SELECT * FROM capture_limits WHERE runtime = ?`, runtime);
-    /* the row's columns, as `capture_limits` holds them (schema.mjs), then the two this read adds */
-    return r ? { runtime: r.runtime, observed: r.observed, observed_at: r.observed_at, first_seen: r.first_seen, samples: r.samples,
-                 since_probe: r.since_probe, previous: r.previous, moved_at: r.moved_at,
-                 probeDue: Number(r.since_probe) >= PROBE_EVERY, probeEvery: PROBE_EVERY }
+    return r ? { ...r, probeDue: Number(r.since_probe) >= PROBE_EVERY, probeEvery: PROBE_EVERY }
              : { runtime, observed: null, probeDue: true, probeEvery: PROBE_EVERY };
   }
 
