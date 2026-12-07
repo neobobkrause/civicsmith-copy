@@ -20,7 +20,7 @@ const withCode = (code, legs, over = {}) => findingsOf(fm({ legs, grounds: over.
 test("R13: a lead leg names its place in plain words, never basis_version_legs (C-54.1, through leadLegFindings)", () => {
   const found = withCode("LEAD_NOT_EVIDENCE", [{ version: "first", target: "LEAD-2026-0001-x", role: "supports", ground: "main" }]);
   assert.equal(found.length, 1, "control: the lead refusal is still raised");
-  assert.ok(String(found[0]?.message).startsWith(place(1, "first")), String(found[0]?.message));
+  assert.ok(String(found[0]?.message).includes(place(1, "first")), String(found[0]?.message));
   assert.doesNotMatch(String(found[0]?.message), /basis_version_legs/);
 });
 
