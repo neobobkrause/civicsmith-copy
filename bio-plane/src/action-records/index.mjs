@@ -135,7 +135,7 @@ export { ACTION_RECORDS_SCHEMA, ACTION_RECORDS_TABLES } from "./schema.mjs";
 /** R17, R19's refusals worded by key (`refusal.<CODE>`). @template F @typedef {{ok: false, reason: string, code: string, translation: string, detail: string} & F} Worded */
 /**
  * A finding of action-grammar's `seeksFindings` (its R13), as this module reads it.
- * @typedef {{check: string, severity: string, message: string, code: string, repairs?: string[]}} SeeksFinding
+ * @typedef {{check: string, severity: 'error'|'warn'|'info', message: string, code: string, repairs?: string[]}} SeeksFinding
  */
 /**
  * One finding a `SEEKS_REFUSED` refusal carries (R10): its check and detail, its code and repairs where it has them.
