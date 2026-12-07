@@ -1139,9 +1139,9 @@
       "path": "process/decisions/owner.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 2450,
+      "bytes": 2535,
       "header": null,
-      "lines": 26,
+      "lines": 27,
       "last_section": null,
       "homes": [
         {
@@ -1258,6 +1258,11 @@
           "subject": "Keeping case-authoring's session — owner/keeping-case-authoring-s-session.md",
           "line": 26,
           "key": "process/decisions/owner.md§keeping case authoring s session owner keeping case"
+        },
+        {
+          "subject": "Finishing only the named open jobs — owner/finishing-only-the-named-open-jobs.md",
+          "line": 27,
+          "key": "process/decisions/owner.md§finishing only the named open jobs owner finishing"
         }
       ]
     },
@@ -1370,6 +1375,22 @@
           "subject": "Dropping tranche t3, and converting every module",
           "line": 1,
           "key": "Dropping tranche t3, and converting every module"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/owner/finishing-only-the-named-open-jobs.md",
+      "group": "record-owner",
+      "kind": "subject",
+      "bytes": 812,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "Finishing only the named open jobs",
+          "line": 1,
+          "key": "Finishing only the named open jobs"
         }
       ]
     },
