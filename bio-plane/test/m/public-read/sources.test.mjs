@@ -25,6 +25,9 @@ function base() {
   return { w, proj, pin, roles, source };
 }
 /* One disclosure, as a member records it (sources R2), and optionally its consent to the public (R7). */
+/** @param w the world (publication's fixture world, unstated) @param {unknown} source the source's id, as the world's sources answer it
+ *  @param {{kind?: string, attribute?: string, value?: string, how?: string, knownTo?: string, evidence?: string,
+ *    recorded?: boolean, consent?: boolean, claimedBy?: string}} [given] */
 function disclose(w, source, { kind = "attribute", attribute = "employer", value = "the water board", how = "self",
                                knownTo = "group", evidence = "said so at the door", recorded = true, consent = true,
                                claimedBy } = {}) {
@@ -38,6 +41,7 @@ function disclose(w, source, { kind = "attribute", attribute = "employer", value
   return r.entry;
 }
 /* What case-authoring R37 writes for one capture: each entry `publishableAt` answers, or the unnamed statement. */
+/** @param w the world (publication's fixture world, unstated) @param {string} capture @param {unknown} source */
 function statedRows(w, capture, source) {
   const p = w.src.publishableAt({ source, audience: "public", at: w.clock.now });
   assert.equal(p.ok, true);
@@ -45,13 +49,16 @@ function statedRows(w, capture, source) {
   return p.entries.length ? p.entries.map((e) => ({ capture, stated: sourceStatement(e), basis: e.basis }))
                           : [{ capture, stated: unnamedSourceStatement({ capture, received }), basis: null }];
 }
+/** @param {{target: string, version_sha: unknown}[]} roles */
 const roster = (roles) => roles.map((r) => ({ bundle_id: r.target, version_sha: r.version_sha, role: "load_bearing" }));
+/** @param {object} [over] */
 const captureRow = (over = {}) => ({ capture: CAP, member: F, grade: "B", grade_basis: "a knock held under its digest",
   co_attested: false, timestamp_at: null, co_archive: null, late: false, self_attested_only: true,
   acknowledgement: { reason: "the knocker's bytes, no public copy", acknowledged_by: V("olive"), at: NOW,
                      sentence: "Without co-attestation an outsider can verify the copy has not changed since capture." },
   accounts: [{ by: V("olive"), at: NOW, text: "I pulled it from the doorbell.\nThat evening.", signature: SIGNATURE }],
   ...over });
+/** @param w the world (publication's fixture world, unstated) @param {string} iso */
 const tick = (w, iso) => { w.clock.now = iso; };
 
 
