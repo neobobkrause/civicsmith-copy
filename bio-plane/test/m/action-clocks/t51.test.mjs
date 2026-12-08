@@ -7,6 +7,8 @@ import { world, V, CLK } from "./fixture.mjs";
 import * as clocks from "../../../src/action-clocks/index.mjs";
 import * as actions from "../../../src/actions/index.mjs";
 import { combine } from "../../../../jurisdictions/index.mjs";
+/** @import { World } from "./fixture.mjs" */
+/** @import { FrontMap } from "../../../src/record-grammar/frontmatter.mjs" */
 
 /** @typedef {{viewer?: string, action?: string}} OpBody a body an op is handed, its stamps never read from it */
 
@@ -40,7 +42,13 @@ test("R24 clocksRunning counts the pending clock entries of visible open actions
   assert.equal(w.c.clocksRunning({ viewer: null }).total, 0, "no viewer sees no action");
   /* writes nothing: the documents and the module's tables stand as they were. */
   assert.equal(JSON.stringify(w.rows(`SELECT * FROM action_clock_proposals`)), before);
-  assert.equal(w.fm(A).clock[0].status, "pending");
+  const fmA = w.fm(A);
+  assert.ok(fmA, "A's front matter is read");
+  const clock = fmA.clock;
+  assert.ok(Array.isArray(clock), "A's clock is a list");
+  const first = clock[0];
+  assert.ok(first && typeof first === "object" && !Array.isArray(first), "A's first clock entry is a map");
+  assert.equal(first.status, "pending");
 });
 
 test("R24 at most 500 actions are read, and truncated is stated", () => {
@@ -50,7 +58,9 @@ test("R24 at most 500 actions are read, and truncated is stated", () => {
     many.action(id, ["clock:", ...E("2026-10-01", "body")]);
   }
   const r = many.c.clocksRunning({ viewer: M });
-  assert.deepEqual([r.total, r.by_owed.body.count, r.truncated, r.actions_limit], [500, 500, true, 500]);
+  const body = r.by_owed.body;
+  assert.ok(body, "the body's entries are counted");
+  assert.deepEqual([r.total, body.count, r.truncated, r.actions_limit], [500, 500, true, 500]);
   assert.equal(clocks.CLOCKS_RUNNING_ACTIONS_MAX, 500);
 });
 
@@ -66,8 +76,15 @@ test("R24 the op clocksrunning reads the viewer from the query and answers clock
 
 /* R2 (K4227; screens-investigate R59): `NO_SUCH_RULE` also answers the deadlines the profile states for the action's kind. */
 /** @param {string} kind */
-const KINDS = (kind) => combine(["test-port-ellery"]).view.deadlines.filter((d) => d.applies_to === kind);
+const KINDS = (kind) => {
+  const view = combine(["test-port-ellery"]).view;
+  assert.ok(view, "the test profile combines");
+  const deadlines = view.deadlines;
+  assert.ok(deadlines, "the test profile states deadlines");
+  return deadlines.filter((d) => d.applies_to === kind);
+};
 /**
+ * @param {World} w
  * @param {string} id
  * @param {string | null} rule
  */
@@ -115,11 +132,9 @@ const LEVELLED = { records_laws: [{ level: "state", name: "State act", citation:
   deadlines: [{ rule: "state_answer", applies_to: "records_request", citation: "State Code § 7922.535(a)" }, { rule: "local_answer", applies_to: "records_request", citation: "Local Code § 2.20.230" },
     { rule: "federal_answer", applies_to: "records_request", citation: "Fed. Code § 552(a)(6)(A)(i)" }, { rule: "other", applies_to: "other_kind", citation: "Fed. Code § 1" }] };
 /** @typedef {{role?: string, body?: string, level?: string}} Addressee the counterparty's own members a case states */
-/** @typedef {{state: string, kind: string, role?: string, body?: string, level?: string} | {state: string, basis: string}} Counterparty an addressee as a case states it */
-/** @typedef {{action_kind: string, counterparty: Counterparty}} ActionFront the front matter a case hands deadlinesFor */
-/** @param {Addressee} o @returns {ActionFront} */
+/** @param {Addressee} o @returns {FrontMap} the front matter a case hands deadlinesFor */
 const to = (o) => ({ action_kind: "records_request", counterparty: { state: "named", kind: "office", ...o } });
-/** @param {ActionFront | null} fm */
+/** @param {FrontMap | null} fm */
 const rules = (fm) => clocks.deadlinesFor(LEVELLED, "records_request", fm).map((d) => d.rule);
 
 test("R2 (C68): a request to a federal office lists the federal law's deadline first, the others after in the view's order; control: a state office lists the state's first and the federal last", () => {
@@ -145,6 +160,7 @@ test("R26 op=remindersfor answers remindersFor's own answer: a reminder a member
   const op = (qs, body = null) => clocks.actionClocksOps(w.c, new URL(`https://x/?${qs}`), body).remindersfor();
   const r = op(`viewer=${M}&action=${A}`);
   assert.equal(r.ok, true);
+  if (!("reminders" in r)) assert.fail("remindersfor answered no reminders");
   assert.deepEqual(r.reminders.map((x) => [x.entry, x.on, x.set_by, x.state]), [[0, "2026-11-20", M, "waiting"]]);
   assert.deepEqual(r, w.c.remindersFor({ action: A, viewer: M }), "the service's own answer");
   assert.deepEqual(op(`viewer=${M}`, { action: A }), r, "the action from the body when not in the address");
