@@ -136,9 +136,9 @@
       "path": "process/decisions/arch.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 5434,
+      "bytes": 5512,
       "header": null,
-      "lines": 51,
+      "lines": 52,
       "last_section": null,
       "homes": [
         {
@@ -380,6 +380,11 @@
           "subject": "inquiry's tests pinned to inquiry-grammar's old wording —",
           "line": 51,
           "key": "process/decisions/arch.md§inquiry s tests pinned to inquiry grammar s"
+        },
+        {
+          "subject": "A listing the tool cannot write — arch/a-listing-the-tool-cannot-write.md",
+          "line": 52,
+          "key": "process/decisions/arch.md§a listing the tool cannot write arch a"
         }
       ]
     },
@@ -396,6 +401,22 @@
           "subject": "A conversion leaves unstated what a provider cannot yet take",
           "line": 1,
           "key": "A conversion leaves unstated what a provider cannot yet take"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/a-listing-the-tool-cannot-write.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 1767,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "A listing the tool cannot write",
+          "line": 1,
+          "key": "A listing the tool cannot write"
         }
       ]
     },

@@ -49,3 +49,4 @@ Written only by ARCH (Process4 build text 2, section 8). One line per subject be
 - A user states the host its providers accept — arch/a-user-states-the-host-its-providers-accept.md
 - A conversion leaves unstated what a provider cannot yet take — arch/a-conversion-leaves-unstated-what-a-provider-cannot-yet-take.md
 - inquiry's tests pinned to inquiry-grammar's old wording — arch/inquiry-s-tests-pinned-to-inquiry-grammar-s-old-wording.md
+- A listing the tool cannot write — arch/a-listing-the-tool-cannot-write.md
