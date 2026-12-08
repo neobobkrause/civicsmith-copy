@@ -269,9 +269,9 @@ export { CONSEQUENCES_CHECKS, CONSEQUENCES_WORDS, consequencesWords } from "./ch
  *    curesOf?: (args: { determination: string, standard: string, viewer: string }) => Given }} ConformanceReads */
 /** What this module reads of people (its R34), which states no kinds of its own yet. @typedef {{ sourceLinkSight: (person: Given) => Given }} PeopleReads */
 /** What this module calls of case-inputs (its R9): its answer as case-inputs states it.
- *  @typedef {{ carryOutcome: (args: { case: Given, kind: string, text: Given, cites: Cite[], on: Given, by: string | null }) => CarryAnswer }} CaseInputsReads */
+ *  @typedef {{ carryOutcome: (args: { case: Given, kind: string, text: Given, cites: Cite[], on: Given, by: string | null }) => OutcomeCarried }} CaseInputsReads */
 /** case-inputs' `carryOutcome` answer (its R9), as it states it. @typedef {{ok: true, outcome: string} | CaseInputsRefusal | NoSuchCase
- *    | import("../record-core/index.mjs").MintExhausted} CarryAnswer */
+ *    | import("../record-core/index.mjs").MintExhausted} OutcomeCarried */
 /** R2: the text of the passage a content id names: a string, `{text}`, or null for one held in a form not read.
  *  @typedef {(contentId: string) => Given} PassageTextReader */
 /** R19: the reader of the group's own acts `actions` registers: the ids that are its acts. @typedef {(args: { ids: string[], viewer: string }) => Given} OwnActReader */
@@ -1929,7 +1929,7 @@ export class Consequences {
 
   /** R22: `{carry, case, text?, author, viewer}`, `carry` one of `{success: id}`, `{addressed: part}` or
    *  `{cure: {determination, standard}}` (the job's reading, J1). Answers carryOutcome's answer.
-   *  @param {CarryArgs} [args] @returns {Refusal | Given | CarryAnswer} this module's refusal, conformance's passed
+   *  @param {CarryArgs} [args] @returns {Refusal | Given | OutcomeCarried} this module's refusal, conformance's passed
    *  through, or case-inputs' `carryOutcome`'s answer as it states it */
   outcomeCarry({ carry = null, case: caseId = null, text = null, author = null, viewer = null } = {}) {
     if (machine(author))
