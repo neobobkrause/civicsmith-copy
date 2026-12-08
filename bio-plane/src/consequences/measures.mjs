@@ -110,7 +110,9 @@ export function readFigure(text) {
   if (typeof text !== "string" || !fold(text)) return { ok: false, why: word("consequences.why.figure_stated_read") };
   /** @type {FigureRead} */
   const f = parseFigure(text);
-  if (f.refused) return { ok: false, why: f.why };
+  /* calc-grammar's figure reader refuses by one named code ("FIGURE_INVALID"), never an empty one: a refusal is the
+     answer whose `refused` is given. */
+  if (f.refused !== undefined) return { ok: false, why: f.why };
   return { ok: true, figure: f };
 }
 
@@ -144,7 +146,8 @@ export function compute(op, figures) {
   else if (op === "product") r = figures.slice(1).reduce(/** @param {Arithmetic} acc @param {Figure} f @returns {Arithmetic} */ (acc, f) => (acc.refused ? acc : multiply(acc, f)), figures[0]);
   else if (op === "difference") r = subtract(figures[0], figures[1]);
   else r = divide(figures[0], figures[1], RATIO_ROUNDING);
-  if (r.refused) return { ok: false, refused: r.refused, why: r.why };
+  /* calc-grammar's arithmetic refuses by a named code (`UNIT_MISMATCH`, `ROUNDING_UNSTATED`, ...), never an empty one. */
+  if (r.refused !== undefined) return { ok: false, refused: r.refused, why: r.why };
   if (r.undetermined) return { ok: false, code: "not_computable", why: word("consequences.why.calc_grammar_answers", { why: String(r.why) }) };
   return { ok: true, figure: r };
 }
@@ -157,10 +160,12 @@ export function addMeasures(measures) {
   const lows = []; const highs = []; let ranged = false;
   for (const m of measures) {
     if (m.range) ranged = true;
-    lows.push(m.range ? m.range.low : m.value);
-    highs.push(m.range ? m.range.high : m.value);
+    /* Own data: the parts summed are computed or assessed, and each such part's measure holds a value or a range
+       (`#finish`, `#basis`), so each bound is a decimal string. */
+    lows.push(/** @type {string} */ (m.range ? m.range.low : m.value));
+    highs.push(/** @type {string} */ (m.range ? m.range.high : m.value));
   }
-  /** @param {readonly (string | undefined)[]} xs @returns {string} */
+  /** @param {readonly string[]} xs @returns {string} */
   const total = (xs) => {
     /** @type {Arithmetic} */
     let acc = figureOf(xs[0]);

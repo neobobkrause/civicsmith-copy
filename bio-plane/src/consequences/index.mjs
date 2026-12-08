@@ -91,13 +91,13 @@ export { OPS, RATIO_ROUNDING, exactOf } from "./measures.mjs";
 export { CONSEQUENCES_SCHEMA, CONSEQUENCES_TABLES } from "./schema.mjs";
 export { CONSEQUENCES_CHECKS, CONSEQUENCES_WORDS, consequencesWords } from "./checks.mjs";
 
-/** @import { RecordCore, RecordContext, SqlHandle, Row, TableEntry } from "../record-core/index.mjs" */
+/** @import { RecordCore, RecordContext, SqlHandle, Row, TableEntry, MintExhausted } from "../record-core/index.mjs" */
 /** @import { Membership, StoreContext } from "../membership/index.mjs" */
 /** @import { PromoteAnswer } from "../promotion/index.mjs" */
 /** @import { ProvenanceService } from "../provenance/index.mjs" */
 /** @import { Content, ContentHost } from "../content/index.mjs" */
 /** @import { Inquiry, InquiryHost } from "../inquiry/index.mjs" */
-/** @import { Strength } from "../strength/index.mjs" */
+/** @import { Strength, RedactedAxis } from "../strength/index.mjs" */
 /** @import { LegEarningHost } from "../leg-earning/index.mjs" */
 /** @import { Money, Ctx as MoneyHost } from "../money/index.mjs" */
 /** @import { Calculations, CalcHost } from "../calculations/index.mjs" */
@@ -173,8 +173,9 @@ export { CONSEQUENCES_CHECKS, CONSEQUENCES_WORDS, consequencesWords } from "./ch
  *  not applicable (a zero measure, N257). @typedef {"established" | "unproven" | "not_applicable"} CausationState */
 /** R5: a part's causation as recorded: its state, the inquiry named (or null), and the words.
  *  @typedef {{ state: CausationState, inquiry: string | null, why: string }} Causation */
-/** R5, DEC-44: a causation inquiry's strength, per axis, never composed, as strength answers its axes.
- *  @typedef {{ capture: Given, connection: Given, testimony: Given, says: string }} CausationStrength */
+/** R5, DEC-44: a causation inquiry's strength, per axis, never composed, as strength answers its axes (each as strength
+ *  states it, or null where strength gave none).
+ *  @typedef {{ capture: RedactedAxis | null, connection: RedactedAxis | null, testimony: RedactedAxis | null, says: string }} CausationStrength */
 /** R5, R15: a part's causation as answered: its state; the inquiry, words and strength only to a viewer who may see the
  *  inquiry. @typedef {{ state: string, inquiry?: string | null, why?: string, strength?: CausationStrength }} CausationAnswer */
 
@@ -267,8 +268,9 @@ export { CONSEQUENCES_CHECKS, CONSEQUENCES_WORDS, consequencesWords } from "./ch
  *  module's guards. @typedef {{ determinationRead?: (args: { id: Given, viewer: string }) => Given,
  *    curesOf?: (args: { determination: string, standard: string, viewer: string }) => Given }} ConformanceReads */
 /** What this module reads of people (its R34), which states no kinds of its own yet. @typedef {{ sourceLinkSight: (person: Given) => Given }} PeopleReads */
-/** What this module calls of case-inputs (its R9), which states no kinds of its own yet.
- *  @typedef {{ carryOutcome: (args: { case: Given, kind: string, text: Given, cites: Cite[], on: Given, by: string | null }) => Given }} CaseInputsReads */
+/** What this module calls of case-inputs (its R9): its answer read by this module's guards, a value of the request's
+ *  own kinds or record-core's id mint's refusal (`MINT_EXHAUSTED`), which case-inputs' answer may be.
+ *  @typedef {{ carryOutcome: (args: { case: Given, kind: string, text: Given, cites: Cite[], on: Given, by: string | null }) => Given | MintExhausted }} CaseInputsReads */
 /** R2: the text of the passage a content id names: a string, `{text}`, or null for one held in a form not read.
  *  @typedef {(contentId: string) => Given} PassageTextReader */
 /** R19: the reader of the group's own acts `actions` registers: the ids that are its acts. @typedef {(args: { ids: string[], viewer: string }) => Given} OwnActReader */
@@ -308,7 +310,7 @@ export { CONSEQUENCES_CHECKS, CONSEQUENCES_WORDS, consequencesWords } from "./ch
  *    consequencesof: () => PartsAnswer, addressedrecord: () => AddressedRecorded, addressed: () => AddressedState,
  *    successrecord: () => SuccessRecorded | Promise<SuccessRecorded>, successrevise: () => SuccessRecorded | Promise<SuccessRecorded>,
  *    successread: () => { ok: true, success: SuccessAnswer } | Refusal, successrecords: () => SuccessPage,
- *    outcomecarry: () => Refusal | Given }} ConsequencesOpMap */
+ *    outcomecarry: () => Refusal | Given | MintExhausted }} ConsequencesOpMap */
 /** R26: the ops this module declares. @typedef {Readonly<{ consequencerecord: DeclaredOp, consequencerevise: DeclaredOp,
  *    addressedrecord: DeclaredOp, successrecord: DeclaredOp }>} DeclaredOps */
 /** R26: one declared op: its classes, weight, description and the fields its arm reads.
@@ -373,6 +375,10 @@ const INTERNAL = `${MACHINE_CLASS_PREFIX}admin`;
 const str = (v) => (typeof v === "string" && v.trim() ? v.trim() : null);
 /** @param {unknown} v @returns {v is GivenRecord} */
 const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+/** A record another module answers `ok: false` with (one that states no kinds of its own yet), passed through unchanged.
+ *  @typedef {{ readonly ok: false, readonly [extra: string]: Given }} ForeignRefused */
+/** @param {GivenRecord} v @returns {v is ForeignRefused} */
+const isRefused = (v) => v.ok === false;
 /** @param {Given} v @returns {string} */
 const q = (v) => JSON.stringify(v ?? null);
 /** @param {Given} v @returns {string | null} */
@@ -584,7 +590,7 @@ export class Consequences {
   /** @param {ConsequencesDeps} [deps] the store, layer 2's modules, and each module reached (`ConsequencesDeps`) */
   constructor({ storage, record, membership, promotion, host = null, conformance = null, content = null,
                 provenance = null, inquiry = null, strength = null, money = null, calculations = null, entities = null,
-                people = null, caseInputs = null, basisVersions = null, passageText = null, now = null } = {}) {
+                people = null, caseInputs = null, basisVersions = null, passageText = null, now = null } = /** @type {ConsequencesDeps} */ ({})) {
     /** @type {SqlHandle} the store's SQL, this module's own tables */
     this.sql = storage.sql;
     /** @type {RecordCore} */
@@ -599,15 +605,20 @@ export class Consequences {
     this.now = typeof now === "function" ? now : () => stampInstant("second");
   }
 
+  /* The host the four modules below are made on, handed on as given: reached only when no module was given, and a
+     factory fails on a null host, as before the conversion. The cast states that hand-off; it is listed. */
+  /** @returns {ConsequencesHost} */
+  #onHost() { return /** @type {ConsequencesHost} its null left unstated: reached only when no module was given */ (this.#deps.host); }
+
   /* The modules reached lazily: each is created on the same host on first use, unless a test passed its own. */
   /** @returns {Content} */
-  get content() { return this.#deps.content ||= contentOf(this.#deps.host); }
+  get content() { return this.#deps.content ||= contentOf(this.#onHost()); }
   /** @returns {ProvenanceService} */
-  get provenance() { return this.#deps.provenance ||= provenanceOf(this.#deps.host); }
+  get provenance() { return this.#deps.provenance ||= provenanceOf(this.#onHost()); }
   /** @returns {Inquiry} */
-  get inquiry() { return this.#deps.inquiry ||= inquiryOf(this.#deps.host); }
+  get inquiry() { return this.#deps.inquiry ||= inquiryOf(this.#onHost()); }
   /** @returns {Strength} */
-  get strength() { return this.#deps.strength ||= strengthOf(this.#deps.host); }
+  get strength() { return this.#deps.strength ||= strengthOf(this.#onHost()); }
   /** @returns {ConformanceReads | null} null with neither a host nor a `conformance` given (fail closed) */
   get conformance() { return this.#deps.conformance ||= (this.#deps.host ? conformanceOf(this.#deps.host) : null); }
   /** @returns {Money | null} */
@@ -674,12 +685,14 @@ export class Consequences {
     const outcome = (std) => {
       if (Array.isArray(outcomes)) {
         const o = outcomes.find((x) => isObj(x) && (x.standard === std || x.id === std || (isObj(x.standard) && x.standard.id === std)));
-        return o ? o.outcome ?? null : null;
+        /* `o` is a record when found (the test above). */
+        return isObj(o) ? o.outcome ?? null : null;
       }
       if (isObj(outcomes)) { const v = outcomes[/** @type {string} */ (std)]; return isObj(v) ? v.outcome ?? null : v ?? null; }
       return null;
     };
-    const sup = body.superseded_by ?? body.supersededBy ?? body.links?.superseded_by ?? null;
+    /* `links` is read only as a record: no other JSON value holds a `superseded_by`. */
+    const sup = body.superseded_by ?? body.supersededBy ?? (isObj(body.links) ? body.links.superseded_by : undefined) ?? null;
     const live = body.live === false ? false : !(Array.isArray(sup) ? sup.length : sup);
     const supersededBy = (Array.isArray(sup) ? sup[0] : isObj(sup) ? sup.id : sup) ?? null;
     /* conformance R33: a void determination is answered with `void: {causes}`, derived on its every read. */
@@ -771,7 +784,11 @@ export class Consequences {
   #checkPerson(person, who) {
     /** @type {ReadEntityAnswer | null} */
     let e = null;
-    try { e = person.entity ? this.entities.readEntity({ entityId: person.entity, viewer: who }) : null; } catch { e = null; }
+    /* Without entities here, the read fails and is caught, as before: no entity. */
+    try {
+      if (person.entity) { const ents = this.entities; e = ents ? ents.readEntity({ entityId: person.entity, viewer: who }) : null; }
+      else e = null;
+    } catch { e = null; }
     const ent = e && e.ok !== false && e.found !== false ? e.entity : null;
     if (!ent || ent.kind !== "person")
       return refuse("AFFECTED_NOT_A_PERSON", localize("consequences.index.v1_a_harmed_person_is", "{v1}: a harmed person is a registered person entity.{NOTHING}", { v1: String(person.entity ? localize("consequences.index.entity_is_not_a_person", "{entity} is not a person this record holds", { entity: String(person.entity) })
@@ -841,7 +858,9 @@ export class Consequences {
   /** @param {Given} project @param {Author} author @param {string} act @returns {Refusal | null} */
   #participantRefusal(project, author, act) {
     if (!project) return null;
-    const denied = this.membership.projectAuthority(project, str(author), "joined", act);
+    /* conformance's project id as read (conformance states no kinds of its own yet), or a part's own project column:
+       handed on as given, as before the conversion. The cast states that hand-off; it is listed. */
+    const denied = this.membership.projectAuthority(/** @type {string} its other kinds left unstated */ (project), str(author), "joined", act);
     if (!denied) return null;
     return refuse("CONSEQUENCE_NOT_A_PARTICIPANT", localize("consequences.index.acting_on_a_consequence_is", "acting on a consequence is work inside {project}, and {str} has not joined it.{NOTHING}", { project: String(project), str: String(str(author)), NOTHING: String(NOTHING) }), { project });
   }
@@ -993,11 +1012,13 @@ export class Consequences {
     const byMachine = machine(author);
     /* R1, in order: the determination's two conditions answered through conformance's helpers (its R19, R20). */
     const d = this.#determination(determination, who);
-    if (!d || !this.#seesProject(d.project, who)) return noSuchDetermination(determination ?? null);
-    if (!d.live) return determinationSuperseded(d.id, d.supersededBy);
+    /* conformance's answer is a new record, `ok: false` (conformance states no kinds of its own yet): its copy, with
+       the same members in the same order, states that `ok`. */
+    if (!d || !this.#seesProject(d.project, who)) return { ...noSuchDetermination(determination ?? null), ok: false };
+    if (!d.live) return { ...determinationSuperseded(d.id, d.supersededBy), ok: false };
     /* R1 (T45; l9a doubt 8): no new part, nor a revision, on a void determination (conformance R33), answered through
        conformance's one site; the parts already recorded stand and are read as before. */
-    if (d.voided) return determinationVoided(d.id, d.voided);
+    if (d.voided) return { ...determinationVoided(d.id, d.voided), ok: false };
     if (!str(standard) || d.outcome(standard) !== "noncompliant")
       return refuse("CONSEQUENCE_NOT_NONCOMPLIANT", localize("consequences.index.id_s_outcome_for_v1", "{id}'s outcome for {v1} is {v2}, not noncompliant: a consequence is what a breach did.{NOTHING}", { id: String(d.id), v1: String(str(standard) ?? "that standard"), v2: String(d.outcome(standard) ?? "not stated"), NOTHING: String(NOTHING) }),
         { determination: d.id, standard: standard ?? null });
@@ -1124,8 +1145,11 @@ export class Consequences {
       if (!row || !this.membership.inSight(row.bundle_id, who ?? INTERNAL))
         return lacking("not_in_record", word("consequences.lacking.names_content_record"));
       const g = this.provenance.captureGrade(row.capture_sha) || {};
+      /* content states its row's columns as SQLite hands them over: the capture's sha256, a text column, is handed on
+         as read, as before the conversion. The cast states that hand-off; it is listed. */
+      const captureSha = /** @type {string | null | undefined} its other kinds left unstated by content */ (row.capture_sha);
       /** @type {OperandRead} */
-      const out = { ...base, capture_sha: row.capture_sha, grade: g.grade ?? null, route: g.route ?? null,
+      const out = { ...base, capture_sha: captureSha, grade: g.grade ?? null, route: g.route ?? null,
                     determined: !!g.determined, basis: g.basis ?? null };
       if (op === "count") return out;
       if (o.figure == null || !String(o.figure).trim())
@@ -1164,10 +1188,12 @@ export class Consequences {
     /** @type {import("../calculations/index.mjs").GradeFactsAnswer | null} */
     let g = null;
     try { g = /** @type {Calculations} */ (this.calculations).gradeFactsOf({ calcId: o.ref, viewer }); } catch { g = null; }
-    if (!isObj(g) || g.found !== true) return absent();
-    const cap = isObj(g.capture) ? g.capture : {};
+    /* `isObj`'s test, written out so that calculations' two kinds of answer stay apart. */
+    if (g === null || typeof g !== "object" || Array.isArray(g) || g.found !== true) return absent();
+    /* No capture axis reads as no grade and no why, as an empty one did. */
+    const cap = isObj(g.capture) ? g.capture : null;
     /** @type {OperandRead} */
-    const out = { ...base, grade: cap.grade ?? null, route: "calculation", determined: !!cap.grade, basis: cap.why ?? null };
+    const out = { ...base, grade: cap?.grade ?? null, route: "calculation", determined: !!cap?.grade, basis: cap?.why ?? null };
     if (op === "count") return out;
     /** @param {import("../calculations/index.mjs").ReadAnswer | null} r calculations' `read`'s answer @returns {OperandRead} */
     const settle = (r) => {
@@ -1203,7 +1229,10 @@ export class Consequences {
       if ((op === "sum" || op === "difference") && facts.length > 1 && this.money) {
         let s = null;
         try { s = this.money.summable({ factIds: facts, viewer: who ?? INTERNAL }); } catch { s = null; }
-        if (s && s.ok === false) return foreignRefusal(s.code || s.reason, s.detail, { ...(s.facts ? { facts: s.facts } : {}) });
+        /* money's refusals (its `refusal`, `noSuchFact`) are the answers with `ok: false`, and each holds its code (money
+           states no kind for `summable`'s answer); `facts` is read where it is held. */
+        if (s && s.ok === false && "code" in s)
+          return foreignRefusal(s.code || s.reason, s.detail, { ...("facts" in s && s.facts ? { facts: s.facts } : {}) });
       }
       /* Own kinds: with nothing lacking, every operand read holds its figure (`#readOperand`). */
       result = compute(op, operands.map((o) => /** @type {Figure} */ (o.fig)));
@@ -1444,7 +1473,9 @@ export class Consequences {
    *  @param {{ determination?: Given, standard?: Given, viewer?: Viewer }} [args] @returns {PartsAnswer} */
   consequencesOf({ determination = null, standard = null, viewer = null } = {}) {
     const d = this.#determination(determination, viewer);
-    if (!d || !this.#seesProject(d.project, viewer)) return noSuchDetermination(determination ?? null);
+    /* conformance's answer is a new record, `ok: false` (conformance states no kinds of its own yet): its copy, with
+       the same members in the same order, states that `ok`. */
+    if (!d || !this.#seesProject(d.project, viewer)) return { ...noSuchDetermination(determination ?? null), ok: false };
     const rows = this.#liveParts(d.id, str(standard)).filter((r) => this.#seesProject(r.project, viewer));
     const parts = rows.map((r) => this.#answer(r, viewer));
     /** @type {Map<string, PartGroup>} */
@@ -1529,7 +1560,9 @@ export class Consequences {
    *  @param {{ determination?: Given, viewer?: Viewer }} [args] @returns {AddressedState} */
   addressed({ determination = null, viewer = null } = {}) {
     const d = this.#determination(determination, viewer);
-    if (!d || !this.#seesProject(d.project, viewer)) return noSuchDetermination(determination ?? null);
+    /* conformance's answer is a new record, `ok: false` (conformance states no kinds of its own yet): its copy, with
+       the same members in the same order, states that `ok`. */
+    if (!d || !this.#seesProject(d.project, viewer)) return { ...noSuchDetermination(determination ?? null), ok: false };
     const parts = this.#liveParts(d.id).filter((r) => this.#seesProject(r.project, viewer)).map((r) => {
       const a = this.#addressedOf(r.bundle_id);
       return { id: r.bundle_id, standard: r.standard, part_state: r.state, causation: r.causation_state,
@@ -1561,11 +1594,13 @@ export class Consequences {
   /** R19: `actions` registers, once, the reader of the group's own acts: `fn({ids, viewer})` answers the ids that are an
    *  action of this group or the capture of one of its `sent` entries. A second registration, or a malformed one, is
    *  membership's refusal (`listenerRefusal`, K31's pattern).
-   *  @param {OwnActReader} fn @param {string} [module] @returns {OwnActRegistered} */
+   *  @param {OwnActReader | Given} fn the reader; anything else is refused (LISTENER_MALFORMED)
+   *  @param {string} [module] @returns {OwnActRegistered} */
   registerOwnActReader(fn, module = "actions") {
     const refused = listenerRefusal(this.#ownActReader ? { module: this.#ownActReader.module } : null, module, fn);
     if (refused) return refused;
-    this.#ownActReader = { module, fn };
+    /* membership refuses anything but a function first (LISTENER_MALFORMED), so `fn` is one here. */
+    if (typeof fn === "function") this.#ownActReader = { module, fn };
     return { ok: true, module };
   }
 
@@ -1777,7 +1812,8 @@ export class Consequences {
   #mintSuccessId(year) {
     for (let i = 0; i < 64; i++) {
       const got = this.record.allocId(SUCCESS_PREFIX, year);
-      const id = got && got.id;
+      /* record-core answers `{id}`, or its refusal (`ok: false`), which holds no id: then none is drawn. */
+      const id = got && !("ok" in got) ? got.id : null;
       if (!id) return null;
       if (!this.#one(`SELECT 1 AS x FROM success_records WHERE id=?`, id) && !this.record.bundleInfo(id)) return id;
     }
@@ -1926,8 +1962,8 @@ export class Consequences {
 
   /** R22: `{carry, case, text?, author, viewer}`, `carry` one of `{success: id}`, `{addressed: part}` or
    *  `{cure: {determination, standard}}` (the job's reading, J1). Answers carryOutcome's answer.
-   *  @param {CarryArgs} [args] @returns {Refusal | Given} this module's refusal, conformance's passed through, or
-   *  case-inputs' `carryOutcome`'s answer (case-inputs states no kinds of its own yet) */
+   *  @param {CarryArgs} [args] @returns {Refusal | Given | MintExhausted} this module's refusal, conformance's passed
+   *  through, or case-inputs' `carryOutcome`'s answer (its refusal of an id mint among them) */
   outcomeCarry({ carry = null, case: caseId = null, text = null, author = null, viewer = null } = {}) {
     if (machine(author))
       return refuse("MACHINE_CANNOT_CARRY", localize("consequences.index.carrying_an_outcome_into_a", "carrying an outcome into a case's next edition is a member's act.{NOTHING}", { NOTHING: String(NOTHING) }));
@@ -1965,8 +2001,10 @@ export class Consequences {
     const by = memberOf(author);
     const at = this.#when();
     return this.record.transact(() => {
-      const r = ci.carryOutcome({ case: caseId, kind: out.kind, text: out.text, cites: out.cites, on: out.on, by });
-      if (!r || r.ok !== true) return r;
+      /* Own held deps: case-inputs is reached on the host, or given; with neither, reading it fails as it always has. */
+      const r = /** @type {CaseInputsReads} */ (ci).carryOutcome({ case: caseId, kind: out.kind, text: out.text, cites: out.cites, on: out.on, by });
+      /* Only a record answers `ok: true`: anything else passes through unchanged. */
+      if (!isObj(r) || r.ok !== true) return r;
       this.sql.exec(`INSERT INTO consequence_carries (record_id, kind, ref, case_id, outcome, by, at) VALUES (?,?,?,?,?,?,?)`,
                     out.record, out.kind, out.ref, String(caseId), String(r.outcome), str(author), at);
       return r;
@@ -1976,8 +2014,8 @@ export class Consequences {
   /* R22: the standing cure link of a determination and standard (`conformance.curesOf`, its R37), with the curing
      determination's act date and findings (`determinationRead`): `{determination, standard, on, cites}`, conformance's
      refusal passed through, or CARRY_NO_CURE. */
-  /** @param {Given} cure @param {string | null} who @returns {StandingCure | Refusal | GivenRecord} a standing cure, this
-   *  module's refusal, or conformance's passed through (conformance states no kinds of its own yet) */
+  /** @param {Given} cure @param {string | null} who @returns {StandingCure | Refusal | ForeignRefused} a standing cure,
+   *  this module's refusal, or conformance's passed through (conformance states no kinds of its own yet) */
   #standingCure(cure, who) {
     /** @type {GivenRecord} */
     const k = isObj(cure) ? cure : {};
@@ -1989,18 +2027,20 @@ export class Consequences {
     /* Own channel (case 4): the determination and standard the caller names, strings by the checks above. */
     try { res = conf.curesOf({ determination: /** @type {string} */ (k.determination).trim(), standard: /** @type {string} */ (k.standard).trim(), viewer: who ?? INTERNAL }); }
     catch { return noCure(k); }
-    if (isObj(res) && res.ok === false) return res;
+    if (isObj(res) && isRefused(res)) return res;
     const link = standingLink(res, /** @type {string} */ (k.standard).trim());
     if (!link || link.cure_standing === false || !str(link.cure)) return noCure(k);
     /** @type {Given} */
     let d = null;
-    try { d = conf.determinationRead({ id: link.cure, viewer: who ?? INTERNAL }); } catch { d = null; }
+    /* Without a read here, the call fails and is caught, as before: no determination. */
+    try { d = conf.determinationRead ? conf.determinationRead({ id: link.cure, viewer: who ?? INTERNAL }) : null; } catch { d = null; }
     const body = isObj(d) && d.ok !== false ? (isObj(d.determination) ? { ...d, ...d.determination } : d) : null;
     if (!body) return noCure(k);
     const when = isObj(body.act) ? body.act.when : body.when;
     const on = typeof when === "string" ? when : isObj(when) ? when.value ?? null : null;
     const findings = (Array.isArray(body.findings) ? body.findings : [])
-      .map((f) => (typeof f === "string" ? f : isObj(f) ? f.finding ?? f.id ?? null : null)).filter((x) => str(x));
+      .map((f) => (typeof f === "string" ? f : isObj(f) ? f.finding ?? f.id ?? null : null))
+      .filter(/** @param {Given} x @returns {x is string} a finding's id: `str` answers one for a string alone */ (x) => str(x) !== null);
     return { ok: true, determination: /** @type {string} */ (k.determination).trim(), standard: /** @type {string} */ (k.standard).trim(),
              on: typeof on === "string" ? on.slice(0, 10) : null, cites: findings.map((f) => ({ kind: "finding", ref: f })) };
   }
@@ -2046,29 +2086,35 @@ function operandAsGiven(o) {
 
 /** R2: a money fact's amount as held (money R8: unsigned, with its sign; a range's bounds unsigned) as a calc-grammar
    figure in its currency; null when it holds none.
-   @param {GivenRecord} f the fact as money's `readFact` answers it @returns {Figure | null} */
+   Each member is read by the checks here (`str` answers a string alone), as money states no kind for the fact.
+   @param {{ readonly [member: string]: unknown }} f the fact as money's `readFact` answers it @returns {Figure | null} */
 function factFigure(f) {
-  const cur = str(f.currency) ? { currency: f.currency } : {};
+  const currency = f.currency;
+  const cur = typeof currency === "string" && str(currency) ? { currency } : {};
   const neg = f.sign === "-";
   if (isObj(f.amount)) {
     const { low, high } = f.amount;
-    if (!str(low) || !str(high)) return null;
+    if (typeof low !== "string" || typeof high !== "string" || !str(low) || !str(high)) return null;
     return { low: neg ? `-${high}` : low, high: neg ? `-${low}` : high, sign: neg ? "-" : "+", precision: "range", ...cur };
   }
-  if (!str(f.amount)) return null;
-  const precision = ["exact", "rounded", "approximate"].includes(f.precision) ? f.precision : "exact";
-  return { value: f.amount, sign: neg && !isZero(f.amount) ? "-" : "+", precision, ...cur };
+  const amount = f.amount;
+  if (typeof amount !== "string" || !str(amount)) return null;
+  const p = f.precision;
+  const precision = p === "exact" || p === "rounded" || p === "approximate" ? p : "exact";
+  return { value: amount, sign: neg && !isZero(amount) ? "-" : "+", precision, ...cur };
 }
 
 /** R2: a calculation's result named by its key (a step of its results, or `output`) as a calc-grammar figure: a figure,
    or a ratio's value; null when the key names no figure (a table, a comparison, or an undetermined value).
-   @param {Given} results calculations' `read`'s results @param {string | undefined} key @returns {Figure | null} */
+   @param {unknown} results calculations' `read`'s results @param {string | undefined} key @returns {Figure | null} */
 function resultFigure(results, key) {
   if (!isObj(results) || !str(key)) return null;
   const steps = isObj(results.steps) ? results.steps : {};
   let x = key === "output" && !(key in steps) ? results.output : steps[/** @type {string} */ (key)];
   for (let i = 0; i < 3 && isObj(x) && !isFigure(x); i++) x = x.value;
-  return isFigure(x) ? x : null;
+  /* calculations states its results' steps as unknown: a value `isFigure` admits is calc-grammar's figure as
+     calculations computed it, handed on as read, as before the conversion. The cast states that hand-off; it is listed. */
+  return isFigure(x) ? /** @type {Figure} its other kinds left unstated by calculations */ (x) : null;
 }
 /** @param {Given} x @returns {boolean} */
 const isFigure = (x) => isObj(x) && typeof x.precision === "string" && (typeof x.value === "string" || typeof x.low === "string");
@@ -2130,7 +2176,8 @@ function noCure(k) {
 function standingLink(res, standard) {
   const rows = isObj(res) && Array.isArray(res.standards) ? res.standards : [];
   const row = rows.find((x) => isObj(x) && x.standard === standard);
-  return row && isObj(row.link) ? row.link : null;
+  /* `row` is a record when found (the test above). */
+  return isObj(row) && isObj(row.link) ? row.link : null;
 }
 
 /* R22: evidence ids as case-account R5's cites: a passage by its content id, a finding by its id. */
@@ -2148,7 +2195,8 @@ export function isSuccessDate(v) {
   const t = v.trim();
   if (isCalendarDate(t)) return true;
   if (/^\d{4}-\d{2}-\d{2}$/.test(t)) return false;
-  try { const r = parseEdtf(t); return !!r && !r.refused; } catch { return false; }
+  /* Only civil-time's refusal holds `refused`. */
+  try { const r = parseEdtf(t); return !!r && !("refused" in r && r.refused); } catch { return false; }
 }
 
 /** R20: a matter's canonical form, keys sorted, so `{plan, matter}` matches however it was spelled.
@@ -2291,7 +2339,9 @@ export function consequencesModule(host, deps) {
     c = new Consequences({ ...d, host, storage, record, membership, promotion });
     instances.set(host, c);
     c.migrate();
-    record.declarePurge("consequences", CONSEQUENCES_TABLES);
+    /* record-core only reads the list it is handed (its `declarePurge` copies each entry): a copy of the frozen list
+       holds the same entries. */
+    record.declarePurge("consequences", [...CONSEQUENCES_TABLES]);
     /* R24 (N911): the success records held before T46, promoted as their record objects. */
     c.promoteHeldSuccessRecords();
   }

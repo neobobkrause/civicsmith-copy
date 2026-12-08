@@ -9,6 +9,7 @@ import { world, V, MACHINE, inHand, landed, present } from "./fixture.mjs";
 import { CONSEQUENCES_CHECKS, CARRY_KINDS, Consequences } from "../../../src/consequences/index.mjs";
 import { caseInputsOf } from "../../../src/case-inputs/index.mjs";
 /** @import { Given, GivenRecord } from "../../../src/consequences/index.mjs" */
+/** @import { MintExhausted } from "../../../src/record-core/index.mjs" */
 /** @import { ConsequencesCode, CheckRow } from "../../../src/consequences/checks.mjs" */
 
 /** A refusal code a carry is answered with: this module's own, or one of conformance's or case-inputs' it passes through.
@@ -17,7 +18,8 @@ import { caseInputsOf } from "../../../src/case-inputs/index.mjs";
  *  @type {Readonly<{ [code: string]: CheckRow | undefined }>} */
 const CHECKS = CONSEQUENCES_CHECKS;
 /** An answer of `outcomeCarry` (this module's refusal, conformance's, or case-inputs' answer, passed through as JSON
- *  carries it), read as a record: fails the test when it is none, and hands it back. @param {Given} v @returns {GivenRecord} */
+ *  carries it, its id mint's refusal among them), read as a record: fails the test when it is none, and hands it back.
+ *  @param {Given | MintExhausted} v @returns {GivenRecord | MintExhausted} */
 const answer = (v) => {
   if (!v || typeof v !== "object" || Array.isArray(v)) assert.fail(`expected an answer: ${JSON.stringify(v)}`);
   return v;
@@ -168,7 +170,7 @@ test("R22 (T47, N908): carryOutcome is reached on the one case-inputs instance f
   /** @param {Given} carry @param {GivenRecord} [over] */
   const carry = (carry, over = {}) => c.outcomeCarry({ carry, case: CASE, author: V("alice"), ...over });
   /* Its refusals, passed through unchanged: each equals the answer case-inputs gives the same call, and writes nothing. */
-  /** @type {[string, () => Given, GivenRecord][]} */
+  /** @type {[string, () => Given | MintExhausted, GivenRecord][]} */
   const refusals = [
     ["NO_SUCH_CASE", () => carry({ success: w.success.id }, { case: "CASE-2026-0099" }), direct({ case: "CASE-2026-0099" })],
     ["CARRY_NOT_A_PARTICIPANT", () => carry({ success: w.success.id }, { author: V("carol") }), direct({ by: "carol" })],
