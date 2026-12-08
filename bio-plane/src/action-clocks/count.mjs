@@ -20,10 +20,10 @@ import { actionZone } from "../actions/index.mjs";
 import { word, localize } from "../setup-words/index.mjs";
 /** @import { FrontMap, FrontValue } from "../record-grammar/frontmatter.mjs" */
 /** @import { View, VenueOffice } from "../../../jurisdictions/types.mjs" */
-/** @import { View as CivilView, Rule, Office, Due, DateTime, RuleTrace, Reason, HolidayEntry, Refusal as CivilRefusal } from "../civil-time/kinds.mjs" */
+/** @import { View as CivilView, Rule, Office, Due, DateTime, RuleTrace, Reason, HolidayEntry, Refusal as CivilRefusal, RuleDue, RuleUndetermined } from "../civil-time/kinds.mjs" */
 /** @import { StatusResult } from "../local-facts/index.mjs" */
 /** @import { JsonValue } from "../record-core/index.mjs" */
-/** @import { WordError } from "../setup-words/index.mjs" */
+/** @import { WordError, WordVars } from "../setup-words/index.mjs" */
 
 /** A value whose members this file reads one by one, each as any value. @typedef {{ readonly [key: string]: unknown }} Fields */
 /** A list whose entries this file reads one by one, each as any value. @typedef {readonly unknown[]} Items */
@@ -33,7 +33,8 @@ import { word, localize } from "../setup-words/index.mjs";
  * its kind is filed at (`venue`, the action kind).
  * @typedef {{ role: string, body: string | null } | { venue: string }} CountOffice
  */
-/** An office as `officeKey` reads it: a role, a counterparty's office, or a venue. @typedef {string | { readonly venue?: unknown, readonly role?: unknown } | null | undefined} OfficeLike */
+/** An office as `officeKey` reads it: a role, a counterparty's office, or a venue (a holiday entry's `Office`, or a
+ *  count's `OfficeIn`). @typedef {Office | OfficeIn | null | undefined} OfficeLike */
 /** An office as a count's readers take it: `actionOffices`' answer, a named office or a venue. @typedef {{ readonly role?: string, readonly body?: string | null, readonly venue?: string }} OfficeIn */
 /**
  * R11: the office-calendar (or one closure list's) entries a count reads for a year, and the offices no entry covers.
@@ -56,7 +57,6 @@ import { word, localize } from "../setup-words/index.mjs";
  * counterparty's role and body.
  * @typedef {{ profile: string | null, fact: string, office: { venue: string } | { role: string, body: string } }} HoursFact
  */
-/** A rule as the tests of whether it reads closed days read it. @typedef {{ readonly count?: unknown, readonly units?: unknown, readonly roll?: unknown, readonly extension?: unknown }} ClosedReads */
 /**
  * The host `factReader` reads `local-facts`' `factStatus` (its R2) from.
  * @typedef {{ readonly factStatus?: FactStatusFn }} FactStatusHost
@@ -162,11 +162,11 @@ export function actionOffices(fm, view) {
 }
 /** @param {OfficeLike} o @returns {string | null} */
 const officeKey = (o) => (typeof o === "string" ? `role:${o}` : o && typeof o.venue === "string" ? `venue:${o.venue}`
-  : o && typeof o.role === "string" ? `role:${o.role}` : null);
+  : o && "role" in o && typeof o.role === "string" ? `role:${o.role}` : null);
 
 /* The office as `civil-time` names it (its R9): a counterparty's role, or `{venue: <kind>}`; null for none. */
-/** @param {OfficeIn | undefined} o @returns {Office | null} */
-const civilOffice = (o) => (!o ? null : o.venue ? { venue: o.venue } : o.role ?? null);
+/** @param {CountOffice | undefined} o @returns {Office | null} */
+const civilOffice = (o) => (!o ? null : "venue" in o && o.venue ? { venue: o.venue } : "role" in o ? o.role ?? null : null);
 
 /** The local day (`YYYY-MM-DD`) of the instant `ms` in `zone`, through `civil-time.localDay` (its R1); null when the
  *  zone is absent or unknown, never the UTC day.
@@ -204,9 +204,13 @@ export function yearEntries(view, offices, year, list = null) {
 /* R10, R11, R12: the `local-facts` fact of one holiday entry (a closure-list entry's naming its `list`, local-facts R6),
    and those of the offices' `hours` the view holds. */
 /** @type {(h: HolidayRead) => HolidayFact} */
-export const holidayFact = (h) => ({ profile: h.profile ?? null, fact: "holidays", year: Number(h.year),
-                                     ...(Array.isArray(h.offices) ? { offices: h.offices } : {}),
-                                     ...(isListEntry(h) ? { list: h.list } : {}) });
+export const holidayFact = (h) => {
+  /** @type {HolidayFact} */
+  const fact = { profile: h.profile ?? null, fact: "holidays", year: Number(h.year) };
+  if (Array.isArray(h.offices)) fact.offices = h.offices;
+  if (isListEntry(h)) fact.list = h.list;
+  return fact;
+};
 /** @param {View | null | undefined} view the jurisdiction view
  *  @param {readonly OfficeIn[] | null | undefined} offices `actionOffices`' answer
  *  @returns {HoursFact[]} */
@@ -228,7 +232,8 @@ export function officeHours(view, offices) {
 
 /* R2, R11: whether a rule's count reads closed days at all: it skips them (a business count, business hours, or an
    extension counted in business days) or rolls past them. */
-/** @param {ClosedReads} d @returns {boolean} */
+/** @param {{ readonly count?: unknown, readonly units?: unknown, readonly roll?: unknown, readonly extension?: unknown }} d
+ *  a rule, as these tests read it @returns {boolean} */
 const readsClosed = (d) => d.count === "business" || d.units === "business_hours" || d.roll === true
   || (isObj(d.extension) && d.extension.count === "business");
 
@@ -237,7 +242,7 @@ const readsClosed = (d) => d.count === "business" || d.units === "business_hours
 /** @param {unknown} d a rule (`jurisdictions` R26) @returns {boolean} */
 export function readsOfficeCalendar(d) {
   if (!isObj(d) || (typeof d.closures === "string" && d.closures)) return false;
-  return readsClosed(d);
+  return readsClosed({ count: d.count, units: d.units, roll: d.roll, extension: d.extension });
 }
 
 /** R11 (N689; jurisdictions R26, R47): the named closure lists a rule's count reads, each once: its `closures` and its
@@ -245,7 +250,7 @@ export function readsOfficeCalendar(d) {
  *  office calendar); none for a rule that reads no closed day. */
 /** @param {unknown} d a rule (`jurisdictions` R26) @returns {string[]} the lists' names */
 export function closureListsRead(d) {
-  if (!isObj(d) || !readsClosed(d)) return [];
+  if (!isObj(d) || !readsClosed({ count: d.count, units: d.units, roll: d.roll, extension: d.extension })) return [];
   const names = [d.closures, isObj(d.observed) ? d.observed.closures : null];
   return [...new Set(names.flatMap((n) => (typeof n === "string" && n ? [n] : [])))];
 }
@@ -318,9 +323,13 @@ export function factReader(localFacts, viewer) {
    pure caller), `not_read`. */
 /** @param {CalendarCall[]} calls @param {boolean} readable @returns {CalendarStatement} */
 function calendarStated(calls, readable) {
-  const years = calls.map(({ h, f }) => ({ year: Number(h.year), list: isListEntry(h) ? h.list : null,
-    offices: Array.isArray(h.offices) ? h.offices : null, path: f.path ?? null, status: f.status, basis: h.basis ?? null,
-    ...(f.status === "corrected" ? { corrected_by: f.by ?? null, corrected_at: f.at ?? null } : {}) }));
+  const years = calls.map(({ h, f }) => {
+    /** @type {CalendarYear} */
+    const y = { year: Number(h.year), list: isListEntry(h) ? h.list : null,
+      offices: Array.isArray(h.offices) ? h.offices : null, path: f.path ?? null, status: f.status, basis: h.basis ?? null };
+    if (f.status === "corrected") { y.corrected_by = f.by ?? null; y.corrected_at = f.at ?? null; }
+    return y;
+  });
   if (!readable) return { status: "not_read", years, says: [word("action-clocks.says.whether_group_confirmed")] };
   /** @type {string[]} */
   const says = [];
@@ -385,8 +394,8 @@ function startOf(starts, ledger, receipts) {
   const latest = (list) => (list.length ? list[list.length - 1] : null);
   if (starts === "served") {
     const s = latest(recs.filter((x) => x.kind === "service"));
-    return s ? { day: s.at.slice(0, 10), from: "service" }
-      : { why: word("action-clocks.why.service_group_papers") };
+    if (s) return { day: s.at.slice(0, 10), from: "service" };
+    return { why: word("action-clocks.why.service_group_papers") };
   }
   if (firstSent === -1) return { why: starts === "received"
     ? word("action-clocks.why.action_ledger_holds")
@@ -420,6 +429,34 @@ function whyOf(r) {
   return w.replace(/the office calendar/g, "the profile's holiday calendar");
 }
 
+/* What this file reads of civil-time's answer to a count, member by member: each member the answer holds, as reading it
+   there gives it (an absent one reads undefined either way); null for no answer. */
+/** @param {RuleDue | RuleUndetermined | CivilRefusal | null | undefined} x civil-time's answer (`evaluateRule`)
+ *  @returns {CountOutcome | null} */
+function outcomeOf(x) {
+  if (!x) return null;
+  /** @type {CountOutcome} */
+  const o = {};
+  if ("refused" in x) o.refused = x.refused;
+  if ("undetermined" in x) o.undetermined = x.undetermined;
+  if ("code" in x) o.code = x.code;
+  if ("why" in x) o.why = x.why;
+  if ("due" in x) o.due = x.due;
+  if ("trace" in x && x.trace !== undefined) o.trace = x.trace;
+  if ("extension" in x && x.extension !== undefined) o.extension = x.extension;
+  return o;
+}
+
+/* R2 (T45): the head of a count's answer once its start is known: its date, its start, and which event the count
+   started from (`start_from`, and `start_note` when there is one), in that order. */
+/** @param {string | null} date @param {string} start @param {StartFrom} from @returns {CountAnswer} */
+function answerFrom(date, start, from) {
+  /** @type {CountAnswer} */
+  const a = { date, start, start_from: from.from };
+  if (from.note) a.start_note = from.note;
+  return a;
+}
+
 /**
  * R2, R10 (C-1, C-2, C-4; K1444, K1445, K1519): a deadline's date from its profile rule `d` (`jurisdictions` R26),
  * counted by `civil-time.evaluateRule` from the event the rule names (`startOf`): `received` (the counterparty's receipt
@@ -451,46 +488,67 @@ export function computeDeadline(d, fm, view, { factOf = null, receipts = null } 
     if (typeof start !== "string" || !isCalendarDate(start)) return { date: null, start, why: word("action-clocks.why.date_calendar_day", { from: String(from.from === "sent" ? localize("action-clocks.count.sent_entry", "sent entry") : localize("action-clocks.count.recorded_kind", "recorded {kind}", { kind: String(from.from) })), start: String(start) }) };
     /* R2 (T45): which event the count started from, said in the answer and its trace. */
     const said = { start_from: from.from, ...(from.note ? { start_note: from.note } : {}) };
-    if (rule.basis === "UNMEASURED")
-      return { date: null, start, ...said, code: "UNMEASURED", why: localize("action-clocks.index.the_rule_is_not_held", "the rule is not held with a primary source: UNMEASURED is not a basis") };
+    if (rule.basis === "UNMEASURED") {
+      const a = answerFrom(null, start, from);
+      a.code = "UNMEASURED";
+      a.why = localize("action-clocks.index.the_rule_is_not_held", "the rule is not held with a primary source: UNMEASURED is not a basis");
+      return a;
+    }
     const v = view && typeof view === "object" ? view : {};
     const office = civilOffice(actionOffices(fm, v)[0]);
     const zone = actionZone(fm, v) || "UTC";
     const anchor = { value: start, precision: "day", zone };
     const reads = readsClosed(rule);
-    const base = { ...rule, observed: undefined };
+    /** @type {Rule} */
+    const base = { ...rule };
+    base.observed = undefined;
     const cache = new Map(/** @type {Array<[HolidayRead, FactAnswer]>} */ ([]));
     const rec = recorder(factOf, cache);
-    /** @type {CountOutcome} */
+    /** @type {CountOutcome | null} */
     let r;
-    try { r = evaluateRule({ rule: base, anchor, view: v, office, factOf: rec.read }); }
+    try { r = outcomeOf(evaluateRule({ rule: base, anchor, view: v, office, factOf: rec.read })); }
     catch (x) { r = { undetermined: true, code: "RULE_INVALID", why: word("action-clocks.why.rule_cannot_counted", { item: String(textOf(messageOf(x)) || word("action-clocks.why.malformed_rule")) }) }; }
-    const calendar = reads || rec.calls.length ? { calendar: calendarStated(rec.calls, rec.readable) } : {};
+    const calendar = reads || rec.calls.length ? calendarStated(rec.calls, rec.readable) : null;
     if (!r || r.refused || r.undetermined) {
       /* R10: a disputed year names who disputed it and when, as local-facts answered them. */
       const disputed = r && r.code === "FACT_DISPUTED" ? rec.calls.find((c) => c.f.status === "disputed") : null;
       const by = disputed ? `${disputed.f.by ? localize("action-clocks.count.by_who", " by {who}", { who: String(disputed.f.by) }) : ""}${disputed.f.at ? `, ${disputed.f.at}` : ""}` : "";
-      return { date: null, start, ...said, why: `${whyOf(r)}${by}`, code: (r && (r.code || r.refused)) || null, ...calendar };
+      const a = answerFrom(null, start, from);
+      a.why = `${whyOf(r)}${by}`;
+      a.code = (r && (r.code || r.refused)) || null;
+      if (calendar) a.calendar = calendar;
+      return a;
     }
     const due = r.due;
-    /** @type {CountAnswer} */
-    const out = { date: earliestDay(due), start, ...said, due,
-                  ...(due && typeof due === "object" && "candidates" in due && Array.isArray(due.candidates) ? { candidates: due.candidates.map(dayOf) } : {}),
-                  ...(r.extension ? { extension: r.extension } : {}),
-                  trace: isPlain(r.trace) ? { ...r.trace, ...said } : r.trace, ...calendar };
-    if (!out.date) return { date: null, start, why: word("action-clocks.why.count_answered_day"), ...calendar };
+    const out = answerFrom(earliestDay(due), start, from);
+    out.due = due;
+    if (due && typeof due === "object" && "candidates" in due && Array.isArray(due.candidates)) out.candidates = due.candidates.map(dayOf);
+    if (r.extension) out.extension = r.extension;
+    out.trace = isPlain(r.trace) ? { ...r.trace, ...said } : r.trace;
+    if (calendar) out.calendar = calendar;
+    if (!out.date) {
+      /** @type {CountAnswer} */
+      const none = { date: null, start, why: word("action-clocks.why.count_answered_day") };
+      if (calendar) none.calendar = calendar;
+      return none;
+    }
     /* R2 (K1504 (1); civil-time R10): a body's observed practice, counted on its own list and labelled as practice,
        answered beside the rule's date and never as it. */
     const observed = rule.observed;
     if (observed && isPlain(observed) && typeof observed.closures === "string") {
-      /** @type {CountOutcome} */
+      /** @type {Rule} */
+      const practice = { ...base };
+      practice.closures = observed.closures;
+      /** @type {CountOutcome | null} */
       let o;
-      try { o = evaluateRule({ rule: { ...base, closures: observed.closures }, anchor, view: v, office,
-                               factOf: recorder(factOf, cache).read }); }
+      try { o = outcomeOf(evaluateRule({ rule: practice, anchor, view: v, office, factOf: recorder(factOf, cache).read })); }
       catch { o = { undetermined: true, why: word("action-clocks.why.practice_calendar_cannot") }; }
-      out.observed = [{ label: localize("action-clocks.count.observed_practice", "observed practice"), closures: observed.closures, basis: observed.basis ?? null,
-        status: observed.status ?? null, ...(o.refused || o.undetermined ? { date: null, why: whyOf(o) }
-          : { date: earliestDay(o.due), due: o.due }) }];
+      /** @type {ObservedCount} */
+      const seen = { label: localize("action-clocks.count.observed_practice", "observed practice"), closures: observed.closures, basis: observed.basis ?? null,
+        status: observed.status ?? null, date: null };
+      if (!o || o.refused || o.undetermined) seen.why = whyOf(o);
+      else { seen.date = earliestDay(o.due); seen.due = o.due; }
+      out.observed = [seen];
     }
     return out;
   } catch (x) {
@@ -510,6 +568,7 @@ export function traceLine(c) {
   const parts = [];
   const unit = t.units === "days" ? localize("action-clocks.count.count_day_plural", "{count} day{plural}", { count: String(t.count || ""), plural: t.amount === 1 ? "" : "s" }).trim() : String(t.units || "").replace(/_/g, " ");
   if (t.amount !== undefined) {
+    /** @type {WordVars} */
     const vars = { amount: String(t.amount), unit: String(unit), anchor: String(t.anchor_day ?? c.start ?? localize("action-clocks.count.the_start", "the start")) };
     parts.push(t.direction === "backward" ? localize("action-clocks.count.amount_unit_before_anchor", "{amount} {unit} before {anchor}", vars)
                                           : localize("action-clocks.count.amount_unit_after_anchor", "{amount} {unit} after {anchor}", vars));
