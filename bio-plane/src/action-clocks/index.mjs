@@ -702,8 +702,10 @@ export class ActionClocks {
     return c && c.ok ? c.view : null;
   }
 
-  /* The action's document, the authority for its clock. */
-  /** @param {string} id @returns {FrontMap | null} */
+  /* The action's document, the authority for its clock. Its id is unstated (ARCH, 7 Dec 2026): `clockPropose` hands
+     the caller's target as given, which record-core's `readFile` states as a string; it waits on a run-time change
+     (a target checked as a string before it is read), for the purpose that takes flaws. */
+  /** @returns {FrontMap | null} */
   #heldFm(id) {
     const f = this.record.readFile(id, "bundle.md");
     if (!f || !("text" in f) || typeof f.text !== "string") return null;
@@ -1022,8 +1024,10 @@ export class ActionClocks {
    *  entry standing for the step, where every viewer of the step's place sees the action: an action in no project
    *  (every member sees it), or a step placed in the action's own project; else `{entry: "clock"}`, held and unnamed.
    *  Null for none or several. Never throws. */
-  /** @param {{readonly step?: unknown, readonly byWhen?: ByWhen | null, readonly waits?: readonly StepWait[]} | null | undefined} asked what steps tells its due holder
-   *  @returns {{entry: {action: string, position: number} | "clock"} | null} */
+  /* `asked` is unstated (ARCH, 7 Dec 2026): the code takes any value and checks each member, but stating `waits` as
+     what it truly takes would leave `#tiesOf` iterating an unknown; it waits on a run-time change (waits read as a
+     checked list here), for the purpose that takes flaws. */
+  /** @returns {{entry: {action: string, position: number} | "clock"} | null} */
   stepDueHolder(asked) {
     try {
       const { step, byWhen, waits } = asked && typeof asked === "object" ? asked : {};
@@ -1230,7 +1234,7 @@ export class ActionClocks {
 
   /* R2 (T45; actions R80): the receipt and service records `actions` holds for the action, as its read answers them
      (`receipts`, oldest first), or null when none can be read. */
-  /** @param {unknown} target @param {unknown} viewer @returns {unknown[] | null} */
+  /** @param {unknown} target @param {unknown} viewer */
   #receiptsOf(target, viewer) {
     let r = null;
     try { r = this.actions.actionRead({ id: String(target), viewer }); } catch { r = null; }
@@ -1805,7 +1809,7 @@ export class ActionClocks {
     catch { entries = []; }
     for (const m of [...entries].sort((x, y) => (x.seq ?? 0) - (y.seq ?? 0)).slice(0, LATENESS_VERSIONS_MAX)) {
       let files = [];
-      try { files = JSON.parse(im[`_history/promotion_${m.key}.json`] || "{}").files || []; } catch { files = []; }
+      try { files = JSON.parse((im && im[`_history/promotion_${m.key}.json`]) || "{}").files || []; } catch { files = []; }
       const md = files.find((f) => f && f.name === "bundle.md");
       const t = md ? this.record.textAtSha(id, md.sha256) : null;
       if (typeof t !== "string") continue;
@@ -2082,9 +2086,10 @@ export function actionClocksOps(m, url, body) {
 
 /* R25 (T51; K4168; op-declarations R80, op-grades R49): the ops this module serves that the screens send, declared by their owner beside
    the ops map: each row's class, weight and description are the op's existing rows', its fields are what the arm reads. */
-/** R25: an op this module declares beside its ops map: who may send it, whether it writes, its weight, its words and the fields its arm reads.
+/** R25: an op this module declares beside its ops map: who may send it, whether it writes, its weight, its words and the fields its arm reads
+ *  (`Object.freeze` freezes the map alone: the field lists are the arrays written here, as they are).
  *  @typedef {{ readonly classes: readonly string[], readonly machineClasses?: readonly string[], readonly mutating: boolean, readonly weight: string,
- *    readonly description: string, readonly fields: { readonly accepts: readonly string[], readonly requires: readonly (string | readonly string[])[] } }} OpDeclaration */
+ *    readonly description: string, readonly fields: { readonly accepts: string[], readonly requires: (string | string[])[] } }} OpDeclaration */
 /** @type {Readonly<{ reminderset: OpDeclaration, reminderanswer: OpDeclaration, clockadopt: OpDeclaration, remindersfor: OpDeclaration }>} */
 export const DECLARED_OPS = Object.freeze({
   reminderset: { classes: ["admin","member","probe"], mutating: true, weight: "caller-owned", description: localize("action-clocks.declared.reminderset", "a member asks to be reminded of a dated clock entry on a day, or changes or removes their own reminder (action-clocks R4)"),

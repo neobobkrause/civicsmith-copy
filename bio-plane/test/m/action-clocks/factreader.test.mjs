@@ -13,6 +13,9 @@ import { word } from "../../../src/setup-words/index.mjs";
 /** @import { FrontMap } from "../../../src/record-grammar/frontmatter.mjs" */
 /** @import { Rule } from "../../../src/civil-time/kinds.mjs" */
 
+/** A value a negative control hands past a stated kind on purpose, handed as it is: its kind left unstated (ARCH,
+ *  7 Dec 2026: a conversion leaves unstated what a provider cannot yet take; it waits on a run-time change). @param v */
+const unstated = (v) => v;
 /** The value, which the test expects present: a missing one fails the test here, as reading through it would.
  *  @template T @param {T | null | undefined} v @returns {T} */
 const present = (v) => { assert.ok(v !== null && v !== undefined); return v; };
@@ -123,14 +126,14 @@ test("R12 negative controls: an entry naming no local fact, a factStatus that th
   const refused = present(clocks.factReader({ factStatus: () => ({ ok: false, reason: "NO_SUCH_FACT" }) }, M))(CLERK26);
   assert.deepEqual(refused, { path: pathOf(CLERK26), status: "absent", why: "local facts refused the read: NO_SUCH_FACT" });
   for (const ans of [null, undefined, 3, "x"])
-    assert.deepEqual(present(clocks.factReader({ factStatus: () => ans }, M))(CLERK26),
+    assert.deepEqual(present(clocks.factReader(unstated({ factStatus: () => ans }), M))(CLERK26),
       { path: pathOf(CLERK26), status: "absent", why: word("action-clocks.why.local_facts_answer") }, String(ans));
   /* an answer local-facts cannot give: a status outside its vocabulary, none, or a shape that throws when read. */
   for (const status of ["maybe", undefined, 4]) {
-    const r = present(clocks.factReader({ factStatus: () => ({ ok: true, status }) }, M))(CLERK26);
+    const r = present(clocks.factReader(unstated({ factStatus: () => ({ ok: true, status }) }), M))(CLERK26);
     assert.deepEqual([r.status, r.path], ["absent", pathOf(CLERK26)]); assert.equal(r.why, word("action-clocks.why.local_facts_answered", { status: String(status ?? "none") }));
   }
-  const trap = present(clocks.factReader({ factStatus: () => ({ ok: true, status: "confirmed", get governs() { throw new Error("x"); } }) }, M))(CLERK26);
+  const trap = present(clocks.factReader(unstated({ factStatus: () => ({ ok: true, status: "confirmed", get governs() { throw new Error("x"); } }) }), M))(CLERK26);
   assert.deepEqual([trap.status, trap.why], ["absent", word("action-clocks.why.local_facts_answered_shape")]);
   /* each such answer makes a business count undetermined, with why, and nothing is thrown. */
   const n = clocks.computeDeadline(R5, FM, TEST, { factOf: clocks.factReader({ factStatus: () => { throw new Error("storage gone"); } }, M) });
@@ -145,7 +148,7 @@ test("R12 negative controls: an entry naming no local fact, a factStatus that th
 test("R12 factReader answers null when localFacts has no factStatus, and the count then states its calendar not_read, saying so without calling the group's Civicsmith 'this instance' (DEC-149: \"whether your group has confirmed the calendar was not read\")", () => {
   const trap = { get factStatus() { throw new Error("x"); } };
   for (const lf of [null, undefined, {}, { factStatus: "no" }, 3, "x", trap])
-    assert.equal(clocks.factReader(lf, M), null, String(lf));
+    assert.equal(clocks.factReader(unstated(lf), M), null, String(lf));
   const n = clocks.computeDeadline(R5, FM, TEST, { factOf: clocks.factReader({}, M) });
   const ncal = present(n.calendar);
   assert.deepEqual([n.date, ncal.status, ncal.says], ["2026-08-19", "not_read",
@@ -153,13 +156,13 @@ test("R12 factReader answers null when localFacts has no factStatus, and the cou
   assert.ok(!/this instance|this copy|the plane/.test(JSON.stringify(n.calendar)), "DEC-149");
   /* an instance whose local-facts has no factStatus: the count's own path states not_read too, and counts. */
   const w = world({ override: { "test-port-ellery": officeCalendarProfile() } });
-  w.c.localFacts.factStatus = undefined;
+  unstated(w.c.localFacts).factStatus = undefined;
   try {
     w.action(A, CPL);
     w.actions.actionCorrespond({ target: A, direction: "sent", at: "2026-08-12", account: "sent", viewer: M, author: M });
     const p = present(w.c.clockPropose({ target: A, rule: "records_answer", proposer: M, viewer: M }).proposal);
     assert.deepEqual([p.entry.date, present(p.calendar).status, p.undetermined], ["2026-08-19", "not_read", undefined]);
-  } finally { delete w.c.localFacts.factStatus; }
+  } finally { delete unstated(w.c.localFacts).factStatus; }
 });
 
 test("R12 one reader: the same count through factReader and through the count's own path (clockPropose) answers alike, at each status", () => {

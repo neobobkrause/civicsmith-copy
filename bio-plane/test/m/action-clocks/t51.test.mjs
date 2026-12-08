@@ -10,6 +10,9 @@ import { combine } from "../../../../jurisdictions/index.mjs";
 /** @import { World } from "./fixture.mjs" */
 /** @import { FrontMap } from "../../../src/record-grammar/frontmatter.mjs" */
 
+/** A view a case writes with only the members it is about, handed as it is: its kind left unstated until jurisdictions'
+ *  `View` takes it (ARCH, 7 Dec 2026: a conversion leaves unstated what a provider cannot yet take). @param v */
+const unstated = (v) => v;
 /** @typedef {{viewer?: string, action?: string}} OpBody a body an op is handed, its stamps never read from it */
 
 const M = V("alice");
@@ -112,7 +115,7 @@ test("R2 NO_SUCH_RULE answers an empty deadlines list when no deadline applies t
   bare.action(C);
   assert.deepEqual(propose(bare, C, "records_answer").deadlines, [], "no active profile");
   /* a deadline the view gives with a label carries it; one without carries none. */
-  assert.deepEqual(clocks.deadlinesFor({ deadlines: [{ rule: "a", applies_to: "k", citation: "c", label: "L" }, { rule: "b", applies_to: "k" }, { rule: "z", applies_to: "other", citation: "x" }] }, "k"),
+  assert.deepEqual(clocks.deadlinesFor(unstated({ deadlines: [{ rule: "a", applies_to: "k", citation: "c", label: "L" }, { rule: "b", applies_to: "k" }, { rule: "z", applies_to: "other", citation: "x" }] }), "k"),
     [{ rule: "a", label: "L", citation: "c" }, { rule: "b" }]);
   assert.deepEqual(clocks.deadlinesFor(null, "k"), []);
 });
@@ -127,10 +130,10 @@ test("R2 control: a valid rule is unchanged by the deadlines list, the proposal 
 });
 
 /* C68: the deadlines an action's kind offers come in the order of the office's own level, not the view's */
-const LEVELLED = { records_laws: [{ level: "state", name: "State act", citation: "State Code § 7920.000 et seq." }, { level: "federal", name: "Federal act", citation: "Fed. Code § 552" }],
+const LEVELLED = unstated({ records_laws: [{ level: "state", name: "State act", citation: "State Code § 7920.000 et seq." }, { level: "federal", name: "Federal act", citation: "Fed. Code § 552" }],
   counterparties: [{ role: "Registrar", body: "State Registry", level: "state" }, { role: "Records Officer", body: "Federal Agency", level: "federal" }],
   deadlines: [{ rule: "state_answer", applies_to: "records_request", citation: "State Code § 7922.535(a)" }, { rule: "local_answer", applies_to: "records_request", citation: "Local Code § 2.20.230" },
-    { rule: "federal_answer", applies_to: "records_request", citation: "Fed. Code § 552(a)(6)(A)(i)" }, { rule: "other", applies_to: "other_kind", citation: "Fed. Code § 1" }] };
+    { rule: "federal_answer", applies_to: "records_request", citation: "Fed. Code § 552(a)(6)(A)(i)" }, { rule: "other", applies_to: "other_kind", citation: "Fed. Code § 1" }] });
 /** @typedef {{role?: string, body?: string, level?: string}} Addressee the counterparty's own members a case states */
 /** @param {Addressee} o @returns {FrontMap} the front matter a case hands deadlinesFor */
 const to = (o) => ({ action_kind: "records_request", counterparty: { state: "named", kind: "office", ...o } });

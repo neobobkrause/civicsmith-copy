@@ -43,8 +43,12 @@ import { DatabaseSync } from "node:sqlite";
  *  @template T @param {T | null | undefined} v @returns {T} */
 const present = (v) => { if (v === null || v === undefined) throw new TypeError("fixture: a value expected present is missing"); return v; };
 
-/** A value a column of this storage's tables holds, as node:sqlite hands it back.
- *  @typedef {null | number | bigint | string | Uint8Array} StoredValue */
+/** A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
+ *  file hands (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). @param v */
+const unstated = (v) => v;
+
+/** A value a column of this storage's tables holds, as node:sqlite hands it back (no table here holds a blob).
+ *  @typedef {null | number | bigint | string} StoredValue */
 /** A row a statement answers, column to value. @typedef {{readonly [column: string]: StoredValue}} StoredRow */
 /**
  * workerd's cursor over a statement's rows: read by iterating it, by `toArray()` (the rows not yet read) or by `one()`
@@ -77,7 +81,7 @@ const present = (v) => { if (v === null || v === undefined) throw new TypeError(
  * @typedef {{author?: string, extra?: {readonly [member: string]: unknown}, project?: string | null}} PromoteOptions
  */
 /** What actions registers as its facts of an action's bundle.md, as far as the projection step reads them.
- *  @typedef {(md: string | null | undefined, nowMs: number) => {clock_next: string | null} | null} ActionFacts */
+ *  @typedef {(md: unknown, nowMs: number) => {clock_next: string | null} | null} ActionFacts */
 
 const bind = (v) => (v === undefined ? null : typeof v === "boolean" ? (v ? 1 : 0) : v);
 /* workerd's `sql.exec` answers a cursor, never an array, and refuses a LIKE or GLOB pattern over 50 bytes (K313). */
@@ -115,7 +119,7 @@ export function storage() {
       if ([...literal, ...bound].some((p) => Buffer.byteLength(p) > WORKERD_PATTERN_CAP))
         throw new Error("LIKE or GLOB pattern too complex");
       const st = db.prepare(q);
-      return cursor(st.columns().length ? st.all(...args.map(bind)).map((r) => ({ ...r })) : (st.run(...args.map(bind)), []));
+      return cursor(st.columns().length ? /** @type {StoredRow[]} the rows of the tables these tests write, none a blob */ (st.all(...args.map(bind)).map((r) => ({ ...r }))) : (st.run(...args.map(bind)), []));
     },
   };
   return {
@@ -215,7 +219,7 @@ export function world({ profiles = ["test-port-ellery"], override = null, confor
   const membership = membershipOf(host, { record });
   membership.migrate();
   const promotion = promotionOf(host, { record, membership, now: () => new Date(clock.ms).toISOString() });
-  new Retrieval({ storage: st, record, membership, promotion, extraction: {}, observation: {} }).migrate();
+  new Retrieval({ storage: st, record, membership, promotion, extraction: null, observation: null }).migrate();
   /* the group fact, registered as its owner instance-setup does (its R1; promotion R40). */
   promotion.registerFact("producingGroup", "instance-setup", () => "test-group");
   /* provenance, the real one, migrated before `actionsOf`: its `register` (actions' check joins it) and the tables of its
@@ -254,7 +258,7 @@ export function world({ profiles = ["test-port-ellery"], override = null, confor
   for (const m of ["alice", "bob"])
     st.sql.exec(`INSERT INTO members (member_id, cover, handle, role, status, created, updated) VALUES (?, 'c', ?, 'member', 'active', '2026-01-01', '2026-01-01')`, m, `${m}-h`);
   const zoneView = () => { const g = localFacts.governingView(); return g && g.ok ? g.view : null; };
-  const steps = stepsOf(host, { record, membership, promotion, observationLog, legEarning: null, view: zoneView,
+  const steps = stepsOf(host, { record, membership, promotion, observationLog: unstated(observationLog), legEarning: null, view: zoneView,
                                 now: () => new Date(clock.ms).toISOString() });
   const c = actionClocksOf(host, { record, membership, promotion, actions, conformance: conformanceSeam, localFacts, steps, combine: combineOver,
                                    now: () => clock.ms });

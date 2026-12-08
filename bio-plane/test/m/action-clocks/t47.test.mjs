@@ -10,6 +10,10 @@ import { word } from "../../../src/setup-words/index.mjs";
 /** @import { FrontList } from "../../../src/record-grammar/frontmatter.mjs" */
 /** @import { World } from "./fixture.mjs" */
 
+/** A value a negative control hands past a stated kind on purpose, handed as it is: its kind left unstated (ARCH,
+ *  7 Dec 2026: a conversion leaves unstated what a provider cannot yet take; it waits on a run-time change). @param v */
+const unstated = (v) => v;
+
 const M = V("alice");
 const A = "ACTN-2026-0001-a", B = "ACTN-2026-0002-b";
 const key = /** @param {{action: string, ord: number}} x */ (x) => `${x.action}:${x.ord}`;
@@ -35,9 +39,9 @@ test("R22 dueAtOf(entry, zone) is exported and pure: a timed entry with due_zone
   assert.deepEqual(dueAtOf({ due_at: "2026-09-02T17:00:30", due_zone: "UTC" }, "America/Halifax"), { due_at: "2026-09-02T17:00:30", due_zone: "UTC" });
   /* one stating no zone, or an empty one: the action's zone. */
   for (const due_zone of [undefined, null, "", "   ", 7])
-    assert.deepEqual(dueAtOf({ due_at: "2026-09-03T12:00", due_zone }, "America/Halifax"), { due_at: "2026-09-03T12:00", due_zone: "America/Halifax" }, String(due_zone));
+    assert.deepEqual(dueAtOf(unstated({ due_at: "2026-09-03T12:00", due_zone }), "America/Halifax"), { due_at: "2026-09-03T12:00", due_zone: "America/Halifax" }, String(due_zone));
   /* with no action zone held, its zone is null, never UTC. */
-  for (const zone of [null, undefined, "", 3]) assert.deepEqual(dueAtOf({ due_at: "2026-09-03T12:00" }, zone), { due_at: "2026-09-03T12:00", due_zone: null }, String(zone));
+  for (const zone of [null, undefined, "", 3]) assert.deepEqual(dueAtOf({ due_at: "2026-09-03T12:00" }, unstated(zone)), { due_at: "2026-09-03T12:00", due_zone: null }, String(zone));
   /* a function given as zone is asked only when the entry states none. */
   let asked = 0;
   const zf = () => { asked++; return "America/Halifax"; };
@@ -57,7 +61,7 @@ test("R22 dueAtOf(entry, zone) is exported and pure: a timed entry with due_zone
   for (const e of [undefined, null, 0, "2026-09-03T12:00", [], trap, new Proxy({}, { get() { throw new Error("x"); } })])
     assert.deepEqual(dueAtOf(e, "UTC"), NONE);
   assert.deepEqual(dueAtOf({ due_at: "2026-09-03T12:00" }, () => { throw new Error("x"); }), { due_at: "2026-09-03T12:00", due_zone: null });
-  assert.deepEqual(dueAtOf({ due_at: "2026-09-03T12:00", get due_zone() { throw new Error("x"); } }, "UTC"), NONE);
+  assert.deepEqual(dueAtOf(unstated({ due_at: "2026-09-03T12:00", get due_zone() { throw new Error("x"); } }), "UTC"), NONE);
   /* pure: the entry is not changed. */
   const e = { due_at: "2026-09-03T12:00" };
   dueAtOf(e, "UTC");
@@ -128,7 +132,7 @@ test("R23 each overdueClocks item carries venue: an office addressee answers its
   /* the pure read, at its interface. */
   assert.deepEqual(clocks.venueOf({ counterparty: { state: "named", role: " Town Clerk ", body: "City of Port Ellery" } }, null),
     { venue: { kind: "office", role: "Town Clerk", body: "City of Port Ellery" } });
-  for (const x of [null, undefined, 3, {}]) assert.equal(clocks.venueOf(x, x).venue, null);
+  for (const x of [null, undefined, 3, {}]) assert.equal(clocks.venueOf(unstated(x), unstated(x)).venue, null);
   assert.equal(clocks.venueOf({ action_kind: "x" }, { get action_kinds() { throw new Error("x"); } }).venue, null, "never throws");
 });
 
@@ -170,6 +174,7 @@ test("R21 the zone a day is read in is actions.actionZone (its R100), the one sp
   const file = w.c.clocksIcs({ actions: [A], viewer: M });
   if (!("ics" in file)) assert.fail("clocksIcs answered no file");
   const ics = file.ics;
+  if (typeof ics !== "string") assert.fail("clocksIcs answered no file text");
   assert.ok(ics.includes(`TZID:${LA}`) && ics.includes(`X-WR-TIMEZONE:${LA}`) && !ics.includes(`TZID:${HFX}`));
   /* the same action under the test profile alone (control): its office is not given, so the view's own zone, Halifax. */
   const one = world();

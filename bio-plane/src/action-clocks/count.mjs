@@ -63,7 +63,7 @@ import { word, localize } from "../setup-words/index.mjs";
  */
 /**
  * `local-facts`' `factStatus` (its R2), as `factReader` calls it: one path's status, for a viewer.
- * @typedef {(a: { path: string, viewer: string | null }) => StatusResult} FactStatusFn
+ * @typedef {(a: { path: string, viewer: unknown }) => StatusResult} FactStatusFn
  */
 /**
  * R10, R12: one holiday entry's confirmation, as the count reads it (`factReader`): its path (null when the entry
@@ -287,7 +287,7 @@ function factAnswer(path, r) {
  *  `factStatus`: the count then states its calendar `not_read`. Writes nothing; neither it nor the reader it answers
  *  ever throws. */
 /** @param {FactStatusHost | null | undefined} localFacts the host that holds local-facts' `factStatus`
- *  @param {string | null} viewer the member the confirmations are read for
+ *  @param {unknown} viewer the member the confirmations are read for, handed on as given
  *  @returns {FactReader | null} */
 export function factReader(localFacts, viewer) {
   /** @type {FactStatusFn | null | undefined} */
@@ -349,13 +349,15 @@ function calendarStated(calls, readable) {
    correction an answer says governs (N603). Each entry is asked once per count, its answer kept in `cache` (the rule's
    count, its extension and its observed practice read the same entries), and every read is kept, in order, for the
    statement. */
-/** @param {FactReaderIn | null} factOf @param {Map<HolidayRead, FactAnswer>} cache
- *  @returns {{ calls: CalendarCall[], read: (h: HolidayRead) => FactAnswer, readable: boolean }} */
+/* Unstated (ARCH, 7 Dec 2026, "a conversion leaves unstated what a provider cannot yet take"): the answers' kind
+   (`FactAnswer`: a null why or says, a JsonValue value, as a caller's reader hands them and civil-time records them)
+   is wider than civil-time's stated `CalendarFact`; it waits on civil-time stating what its `factOf` takes. */
+/** @param {FactReaderIn | null} factOf */
 function recorder(factOf, cache) {
   /** @type {CalendarCall[]} */
   const calls = [];
   const readable = typeof factOf === "function";
-  /** @param {HolidayRead} h @returns {FactAnswer} */
+  /** @param {HolidayRead} h */
   const read = (h) => {
     let f = cache.get(h);
     if (!f) {
