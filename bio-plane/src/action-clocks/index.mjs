@@ -82,6 +82,7 @@ import { word, localize } from "../setup-words/index.mjs";
 /** @import { Steps, StepsHost, ByWhen, HeldWaitOn, WaitOn, Promotion } from "../steps/index.mjs" */
 /** @import { Actions } from "../actions/index.mjs" */
 /** @import { RuleTrace } from "../civil-time/kinds.mjs" */
+/** @import { TraceLineIn } from "./count.mjs" */
 /** @import { Duties, DutiesHost } from "../duties/index.mjs" */
 /** @import { FrontMap, FrontValue } from "../record-grammar/frontmatter.mjs" */
 /** @import { View, Deadline } from "../../../jurisdictions/types.mjs" */
@@ -120,8 +121,10 @@ import { word, localize } from "../setup-words/index.mjs";
  */
 /**
  * A refusal of this module: `reason` its code, with the catalogue row's `check` and `translation` where the catalogue
- * holds one (`withRow`), and the fields the refusing site adds.
- * @typedef {{ok: false, reason: string, code?: string, check?: string, translation?: string, detail?: string | null, readonly [field: string]: unknown}} ClockRefusal
+ * holds one (`withRow`), and the fields the refusing site adds (those of this module's own sites named).
+ * @typedef {{ok: false, reason: string, code?: string, check?: string, translation?: string, detail?: string | null,
+ *   before?: unknown, target?: unknown, entry?: unknown, proposal?: unknown, why?: unknown, arm?: string | null,
+ *   readonly [field: string]: unknown}} ClockRefusal
  */
 
 export { ACTION_CLOCK_CHECKS } from "./checks.mjs";
@@ -158,7 +161,7 @@ export const BASIS_KINDS = Object.freeze(["rule", "commitment", "dependency", "w
 /** R18 (T45): who owes an entry: the group, the body, or undetermined where the entry does not say (`action-grammar`'s
  *  `CLOCK_OWED_BY`, its R2, R7, read from there once it holds it). Absent reads `undetermined`, never defaulted. */
 /** @type {readonly string[]} */
-export const CLOCK_OWED_BY = Object.freeze(Array.isArray(actionGrammar.CLOCK_OWED_BY) && actionGrammar.CLOCK_OWED_BY.length
+export const CLOCK_OWED_BY = Object.freeze(actionGrammar.CLOCK_OWED_BY.length
   ? [...actionGrammar.CLOCK_OWED_BY] : ["group", "body", "undetermined"]);
 /** R15 (D234; T45): the basis kinds that are the group's own whoever the entry says owes it; every other entry is the
  *  group's own only when it says `owed_by: group`. */
@@ -173,19 +176,20 @@ export const CLOCK_TEXT_MAX = 500;
 /** R16: the viewer this module reads a step with in process (steps' own registration hands it no viewer). */
 const IN_PROCESS = "class:daemon";
 
-/** A front-matter value that is a map: an object, not a list (a list's members are none of an entry's fields).
- *  @param {unknown} v @returns {v is FrontMap} */
-const isMap = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+/** A front-matter value that is a map: an object, not a list (a list's members are none of an entry's fields); null for
+ *  any other value.
+ *  @param {FrontValue | undefined} v @returns {FrontMap | null} */
+const mapOf = (v) => (v && typeof v === "object" && !Array.isArray(v) ? v : null);
 /** R18: who an entry says owes it, `undetermined` when it says nothing this module reads.
  *  @param {FrontValue | undefined} e a clock entry as the action's document holds it @returns {string} */
-export const owedOf = (e) => (isMap(e) && typeof e.owed_by === "string" && CLOCK_OWED_BY.includes(e.owed_by) ? e.owed_by : "undetermined");
+export const owedOf = (e) => { const m = mapOf(e); return m && typeof m.owed_by === "string" && CLOCK_OWED_BY.includes(m.owed_by) ? m.owed_by : "undetermined"; };
 /** R15: whether an entry is one of the group's own deadlines.
  *  @param {FrontValue | undefined} e a clock entry as the action's document holds it @returns {boolean} */
-export const isGroupOwn = (e) => owedOf(e) === "group" || (isMap(e) && typeof e.basis_kind === "string" && GROUP_OWN_KINDS.includes(e.basis_kind));
+export const isGroupOwn = (e) => { if (owedOf(e) === "group") return true; const m = mapOf(e); return !!m && typeof m.basis_kind === "string" && GROUP_OWN_KINDS.includes(m.basis_kind); };
 /* R22: a local date-time, `YYYY-MM-DDTHH:MM` with optional seconds, its hour 00–23 and its minute and second 00–59; its
    day a real calendar day (`civil-time.isCalendarDate`). */
 const DUE_AT_RE = /^(\d{4}-\d{2}-\d{2})T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/;
-/** @param {unknown} v @returns {v is string} */
+/** @param {unknown} v @returns {boolean} */
 const isLocalDateTime = (v) => { const m = typeof v === "string" ? DUE_AT_RE.exec(v) : null; return !!m && isCalendarDate(m[1]); };
 /** R22 (T47; N965; `actions` R98; `monitoring` R34): the one reading of a timed clock entry. For an entry whose `due_at`
  *  is a local date-time (`YYYY-MM-DDTHH:MM`, seconds optional), `{due_at, due_zone}`: `due_at` as stated, and `due_zone`
@@ -200,10 +204,11 @@ export function dueAtOf(entry, zone) {
   /** @type {DueAt} */
   const none = { due_at: null, due_zone: null };
   try {
-    if (!isMap(entry)) return none;
-    const at = entry.due_at;
-    if (!isLocalDateTime(at)) return none;
-    const own = entry.due_zone;
+    const m = mapOf(entry);
+    if (!m) return none;
+    const at = m.due_at;
+    if (typeof at !== "string" || !isLocalDateTime(at)) return none;
+    const own = m.due_zone;
     if (typeof own === "string" && own.trim()) return { due_at: at, due_zone: own };
     /** @type {string | null | undefined | (() => string | null | undefined)} */
     let z = zone;
@@ -246,7 +251,7 @@ export function venueOf(fm, view) {
  *  @returns {string | null} */
 export function officeLevel(fm, view) {
   try {
-    const cp = fm && typeof fm === "object" && fm.counterparty && isMap(fm.counterparty) ? fm.counterparty : null;
+    const cp = fm && typeof fm === "object" ? mapOf(fm.counterparty) : null;
     if (!cp || cp.state !== "named" || !(cp.kind === undefined || cp.kind === null || cp.kind === "office")) return null;
     if (typeof cp.level === "string" && cp.level) return cp.level;
     const role = typeof cp.role === "string" ? cp.role.trim() : "", body = typeof cp.body === "string" ? cp.body.trim() : null;
@@ -281,7 +286,7 @@ export function deadlinesFor(view, kind, fm = null) {
       if (!x || typeof x.rule !== "string" || !x.rule || x.applies_to !== kind) continue;
       const of = level ? deadlineLevel(x, view) : null;
       out.push({ at: out.length, rank: !of ? 1 : of === level ? 0 : 2,
-        d: { rule: x.rule, ...(typeof x.label === "string" && x.label ? { label: x.label } : {}), ...(typeof x.citation === "string" && x.citation ? { citation: x.citation } : {}) } });
+        d: offerOf(x.rule, x.label, x.citation) });
     }
     return out.sort((a, b) => a.rank - b.rank || a.at - b.at).map((x) => x.d);
   } catch { return []; }
@@ -290,6 +295,15 @@ export function deadlinesFor(view, kind, fm = null) {
  * R2: a deadline the view states for an action's kind, as `clockPropose` accepts its `rule`.
  * @typedef {{rule: string, label?: string, citation?: string}} DeadlineOffer
  */
+/* R2: an offer's rule, with its label and citation where the profile states them, in that order. */
+/** @param {string} rule @param {unknown} label @param {unknown} citation @returns {DeadlineOffer} */
+function offerOf(rule, label, citation) {
+  /** @type {DeadlineOffer} */
+  const d = { rule };
+  if (typeof label === "string" && label) d.label = label;
+  if (typeof citation === "string" && citation) d.citation = citation;
+  return d;
+}
 /** R3 (T45; v0.2 rule 6): an overdue item is a question about a date, never a finding. */
 export const OVERDUE_SAYS = word("action-clocks.date_action_clock");
 
@@ -317,7 +331,20 @@ export const CLOSED_ACTION_STATES = Object.freeze(["resolved", "abandoned"]);
 /** A row of an action id this module's own statement selects. @typedef {{bundle_id: string}} IdRow */
 /** R15: one of the group's own entries in the window, as the index counts it.
  *  @typedef {{action: string, ord: number, date?: string, kind: string | null, state: string, days_late: number | null, met_on?: string, met_from?: string}} LatenessRow */
-/** R13, R18: a clock entry as this module writes it, its fields in `spliceClock`'s order. @typedef {{readonly date?: unknown, readonly [field: string]: unknown}} ClockWrite */
+/**
+ * R13, R18: a clock entry as this module writes it, its fields in `spliceClock`'s order: the words a member states, or
+ * those a standing proposal's stored entry holds (R13), and the fields this module adds.
+ * @typedef {{text?: JsonValue | undefined, description?: JsonValue | undefined, date?: JsonValue | undefined,
+ *   basis?: JsonValue | undefined, status?: string, basis_kind?: string, owed_by?: string, due_at?: string, due_zone?: string,
+ *   standard?: string, committed_by?: string, precedes?: string, lead?: string, why?: string, stated_by?: string,
+ *   held_in?: string, trace?: string, proposal?: string, proposed_by?: string, adopted_by?: string, adopted_at?: string,
+ *   amended?: string, adopted_why?: string, entered_by?: string, entered_at?: string}} ClockWrite
+ */
+/** R7, R18: a field of a basis kind's own, as a member states it. @typedef {"committed_by" | "precedes" | "lead" | "why" | "stated_by" | "held_in"} KindField */
+/** A field of a written clock entry, as `spliceClock` orders them.
+ *  @typedef {"text" | "description" | "date" | "basis" | "status" | "basis_kind" | "owed_by" | "due_at" | "due_zone" | "standard"
+ *    | KindField | "trace" | "proposal" | "proposed_by" | "adopted_by" | "adopted_at" | "amended" | "adopted_why" | "entered_by"
+ *    | "entered_at"} ClockField */
 /**
  * R5: one due reminder: its entry as it stands, the day asked, who set it, the action's project, the zone it was judged
  * due in, and the steps standing for its entry (R16).
@@ -329,6 +356,11 @@ export const CLOSED_ACTION_STATES = Object.freeze(["resolved", "abandoned"]);
  *  @typedef {{proposed_by: string, rule: string, date: string | null, basis: string, entry_json: string, why: string | null, proposed_at: string, trace_json: string | null}} ProposalRow */
 /** R2, R13: the JSON this module stores in its own table (a proposal's entry, and the trace R2 kept), read back.
  *  @typedef {{readonly [field: string]: JsonValue | undefined}} StoredJson */
+/** R2, R13: this module's own stored JSON read back (a proposal's entry, the trace R2 kept): any object JSON holds.
+ *  @param {unknown} v a value JSON.parse answered for a column of this module's own table @returns {v is StoredJson} */
+const isStoredJson = (v) => !!v && typeof v === "object";
+/** @param {unknown} v as `isStoredJson` @returns {v is KeptCount} */
+const isKeptCount = (v) => !!v && typeof v === "object";
 /** R13: what clockAdopt reads of the count a standing proposal keeps (this module's own stored JSON, as R2 wrote it).
  *  @typedef {{readonly trace?: RuleTrace | null, readonly start?: string | null, readonly trace_line?: string | null,
  *    readonly due?: JsonValue | null}} KeptCount */
@@ -383,6 +415,54 @@ export const CLOSED_ACTION_STATES = Object.freeze(["resolved", "abandoned"]);
  * @property {(seekId: string | null | undefined, n: number) => IdRow[]} candidates
  * @property {(r: IdRow, i: number, e: FrontValue | undefined, fm: FrontMap) => I | null} item
  */
+/** R4: a member's reminder as R4's read selects it from this module's own table.
+ *  @typedef {{entry: number, day: string, set_by: string, set_at: string, answered_at: string | null}} ReminderRow */
+/** R5: a reminder as R5's page selects it from this module's own table. @typedef {{bundle_id: string, entry: number, day: string, set_by: string}} DueReminderRow */
+/** R4, R6: a standing reminder's id and day in this module's own table. @typedef {{rid: number, day: string}} HeldReminderRow */
+
+/* This module's own statements' rows, read back column by column (R2, R16: the module decodes its own channel): each
+   column as its table holds it (`TEXT`, `INTEGER`; `NOT NULL` where the statement reads it so). A row whose column is
+   not so is passed over; none is, as SQLite stores these columns. */
+/** @param {Row} r a row of a statement selecting `bundle_id` @returns {IdRow[]} the row, or none */
+const idRowOf = (r) => (typeof r.bundle_id === "string" ? [{ bundle_id: r.bundle_id }] : []);
+/** @param {readonly Row[]} rows rows of a statement selecting `bundle_id` @returns {IdRow[]} */
+const idRowsOf = (rows) => rows.flatMap(idRowOf);
+/** @param {Row | null} r @returns {ActionRow | null} */
+const actionRowOf = (r) => {
+  if (!r) return null;
+  const { bundle_id: id, object_type: type, current_state: state } = r;
+  return typeof id === "string" && typeof type === "string" && typeof state === "string"
+    ? { bundle_id: id, object_type: type, current_state: state } : null;
+};
+/** @param {Row | null} r @returns {ProposalRow | null} */
+const proposalRowOf = (r) => {
+  if (!r) return null;
+  const { proposed_by: by, rule, date, basis, entry_json: entry, why, proposed_at: at, trace_json: trace } = r;
+  if (typeof by !== "string" || typeof rule !== "string" || typeof basis !== "string" || typeof entry !== "string"
+      || typeof at !== "string" || !(typeof date === "string" || date === null) || !(typeof why === "string" || why === null)
+      || !(typeof trace === "string" || trace === null)) return null;
+  return { proposed_by: by, rule, date, basis, entry_json: entry, why, proposed_at: at, trace_json: trace };
+};
+/** @param {Row} r @returns {ReminderRow[]} the row, or none */
+const reminderRowOf = (r) => {
+  const { entry, day, set_by: by, set_at: at, answered_at: answered } = r;
+  return typeof entry === "number" && typeof day === "string" && typeof by === "string" && typeof at === "string"
+    && (typeof answered === "string" || answered === null)
+    ? [{ entry, day, set_by: by, set_at: at, answered_at: answered }] : [];
+};
+/** @param {Row} r @returns {DueReminderRow[]} the row, or none */
+const dueReminderRowOf = (r) => {
+  const { bundle_id: id, entry, day, set_by: by } = r;
+  return typeof id === "string" && typeof entry === "number" && typeof day === "string" && typeof by === "string"
+    ? [{ bundle_id: id, entry, day, set_by: by }] : [];
+};
+/** @param {Row} r @returns {HeldReminderRow[]} the row, or none */
+const heldReminderRowOf = (r) => {
+  const { rid, day } = r;
+  return typeof rid === "number" && typeof day === "string" ? [{ rid, day }] : [];
+};
+/** What a refusing site of this module adds beside a refusal's own fields, in this order.
+ *  @typedef {{readonly before?: unknown, readonly target?: unknown, readonly entry?: unknown, readonly proposal?: unknown, readonly why?: unknown}} RefusalExtra */
 /* The catalogue-backed refusals: each carries its code, check and translation (the Provides' "Terms"). */
 /** The catalogue's rows by code, as `withRow` reads one by a refusal's `reason`.
  *  @type {Readonly<Record<string, {readonly check: string, readonly translation: string}>>} */
@@ -397,18 +477,46 @@ export function withRow(r) {
   if (!row) return r;
   return { ...r, code: r.code ?? r.reason, check: r.check ?? row.check, translation: r.translation ?? row.translation };
 }
-/** @param {string} code @param {string} detail @param {Readonly<Record<string, unknown>>} [extra] @returns {ClockRefusal} */
-const refuse = (code, detail, extra) => withRow({ ok: false, reason: code, detail, ...(extra || {}) });
+/* A refusal's fields a site adds, each it carries, in `RefusalExtra`'s order (each site's own). */
+/** @param {ClockRefusal} r @param {RefusalExtra | undefined} extra @returns {ClockRefusal} */
+const withExtra = (r, extra) => {
+  if (!extra) return r;
+  if ("before" in extra) r.before = extra.before;
+  if ("target" in extra) r.target = extra.target;
+  if ("entry" in extra) r.entry = extra.entry;
+  if ("proposal" in extra) r.proposal = extra.proposal;
+  if ("why" in extra) r.why = extra.why;
+  return r;
+};
+/** @param {string} code @param {string} detail @param {RefusalExtra} [extra] @returns {ClockRefusal} */
+const refuse = (code, detail, extra) => withRow(withExtra({ ok: false, reason: code, detail }, extra));
 /* R13, R18: the refusal of an entry's own shape, its `arm` naming the field. */
-/** @param {string} arm @param {string} detail @param {Readonly<Record<string, unknown>>} [extra] @returns {ClockRefusal} */
+/** @param {string} arm @param {string} detail @param {RefusalExtra} [extra] @returns {ClockRefusal} */
 function clockEntryRefused(arm, detail, extra) {
   /* DEC-49 REGION is-clock-entry-refused */
-  return withRow({ ok: false, reason: "CLOCK_ENTRY_REFUSED", detail, ...(extra || {}), arm });
+  const r = withExtra({ ok: false, reason: "CLOCK_ENTRY_REFUSED", detail }, extra);
+  r.arm = arm;
+  return withRow(r);
   /* END DEC-49 REGION is-clock-entry-refused */
 }
 
+/** Whether a value is a list (`Array.isArray`), as a plain answer that narrows nothing.
+ *  @param {unknown} v @returns {boolean} */
+const isList = (v) => Array.isArray(v);
+/** Runs `f`, answering null where it throws: a provider's read this module asks, whose failure reads as no answer.
+ *  @template T @param {() => T} f @returns {T | null} */
+const orNull = (f) => { try { return f(); } catch { return null; } };
+/** R15: one entry of the lateness index as it is answered: its days late only where it is late.
+ *  @typedef {{action: string, ord: number, kind: string | null, state: string, days_late?: number}} LatenessEntry */
+/** @param {LatenessRow} x @returns {LatenessEntry} */
+const latenessEntryOf = (x) => {
+  /** @type {LatenessEntry} */
+  const out = { action: x.action, ord: x.ord, kind: x.kind, state: x.state };
+  if (x.days_late) out.days_late = x.days_late;
+  return out;
+};
 /** A `YYYY-MM-DD` that names a real calendar day (`civil-time.isCalendarDate`, its R6). */
-/** @param {unknown} v @returns {v is string} */
+/** @param {unknown} v @returns {boolean} */
 const isDay = (v) => typeof v === "string" && isCalendarDate(v);
 /** @param {unknown} v @param {number} dflt @param {number} max @returns {number} */
 const clampLimit = (v, dflt, max) => { const n = Math.floor(Number(v)); return Number.isFinite(n) && n > 0 ? Math.min(n, max) : dflt; };
@@ -432,8 +540,13 @@ export function reminderRefused(arm, detail, extra = null) {
   } catch { own = []; }
   /* DEC-49 REGION is-reminder-refused */
   const row = ACTION_CLOCK_CHECKS.REMINDER_REFUSED;
-  return { ok: false, reason: "REMINDER_REFUSED", code: "REMINDER_REFUSED", check: row.check, translation: row.translation,
-           ...Object.fromEntries(own), detail: textOf(detail), arm: textOf(arm) };
+  /** @type {ClockRefusal} */
+  const r = { ok: false, reason: "REMINDER_REFUSED", code: "REMINDER_REFUSED", check: row.check, translation: row.translation };
+  /* The caller's own fields, each defined on the refusal as an object literal defines it, in their order. */
+  for (const [k, v] of own) Object.defineProperty(r, k, { value: v, writable: true, enumerable: true, configurable: true });
+  r.detail = textOf(detail);
+  r.arm = textOf(arm);
+  return r;
   /* END DEC-49 REGION is-reminder-refused */
 }
 
@@ -447,13 +560,19 @@ export class ActionClocks {
   constructor({ storage, record, membership, promotion = null, actions = null, conformance = null, localFacts = null,
                 standards = null, steps = null, duties = null, combine: combineProfiles = combine, host, now = null,
                 env = null }) {
+    /** @type {SqlHandle} */
     this.sql = storage.sql;
+    /** @type {typeof combine} */
     this.combine = typeof combineProfiles === "function" ? combineProfiles : combine;
+    /** @type {RecordCore} */
     this.record = record;
+    /** @type {Membership} */
     this.membership = membership;
     this.#deps = { host, promotion, actions, conformance: conformance ?? undefined, localFacts: localFacts ?? undefined,
                    standards: standards ?? undefined, steps: steps ?? undefined, duties: duties ?? undefined };
+    /** @type {{readonly BIO_NOW_MS?: unknown}} */
     this.env = env && typeof env === "object" ? env : {};
+    /** @type {(() => unknown) | null} */
     this.now = typeof now === "function" ? now : null;
   }
 
@@ -554,9 +673,8 @@ export class ActionClocks {
       says: word("action-clocks.says.date_derived_event") });
     if (kind === "rule" && typeof e.standard === "string" && e.standard) {
       const st = this.standards;
-      let f = null;
-      try { f = st && typeof st.inForceAt === "function" ? st.inForceAt({ standard: e.standard, date: e.date, viewer }) : null; }
-      catch { f = null; }
+      const standard = e.standard;
+      const f = orNull(() => (st && typeof st.inForceAt === "function" ? st.inForceAt({ standard, date: e.date, viewer }) : null));
       out.standard = { id: e.standard, state: f && "state" in f && typeof f.state === "string" ? f.state : "undetermined",
                        why: f && "why" in f && f.why ? String(f.why) : f ? null : word("action-clocks.why.standards_module_cannot") };
     }
@@ -577,9 +695,10 @@ export class ActionClocks {
     let ids = null;
     try { ids = this.record.getSetting("jurisdiction_profiles"); } catch { ids = null; }
     if (typeof ids === "string") { try { ids = JSON.parse(ids); } catch { ids = null; } }
-    if (!Array.isArray(ids) || !ids.length) return null;
-    let c = null;
-    try { c = this.combine(ids); } catch { c = null; }
+    /** @type {readonly unknown[] | null} */
+    const listed = Array.isArray(ids) && ids.length ? ids : null;
+    if (!listed) return null;
+    const c = orNull(() => this.combine(listed));
     return c && c.ok ? c.view : null;
   }
 
@@ -596,7 +715,7 @@ export class ActionClocks {
   /** @param {unknown} id @param {unknown} viewer @returns {ActionRow | null} */
   #visibleAction(id, viewer) {
     const gate = viewerPredicate(viewer);
-    return /** @type {ActionRow | null} the row this module's own statement selects */ (this.#one(`SELECT b.bundle_id, b.object_type, b.current_state FROM bundles b WHERE b.bundle_id=? AND (${gate.sql})`,
+    return actionRowOf(this.#one(`SELECT b.bundle_id, b.object_type, b.current_state FROM bundles b WHERE b.bundle_id=? AND (${gate.sql})`,
                      id, ...gate.args));
   }
   /* R3: the member whose write created the action, from its first manifest entry in write order (record-core R16). */
@@ -620,9 +739,10 @@ export class ActionClocks {
     if (!conf || typeof conf.determinationRead !== "function") return null;
     const basis = fm && fm.action_basis;
     for (const l of (Array.isArray(basis) ? basis : [])) {
-      if (!isMap(l) || l.kind !== "rests_on" || typeof l.target !== "string") continue;
+      const leg = mapOf(l);
+      if (!leg || leg.kind !== "rests_on" || typeof leg.target !== "string") continue;
       let d = null;
-      try { d = conf.determinationRead({ id: l.target, viewer }); } catch { d = null; }
+      try { d = conf.determinationRead({ id: leg.target, viewer }); } catch { d = null; }
       if (d && d.ok !== false && typeof d.project === "string" && d.project) return d.project;
     }
     return null;
@@ -701,13 +821,16 @@ export class ActionClocks {
     };
     const page = this.#entryPage({
       after, max, actionsMax: PENDING_CLOCKS_ACTIONS_MAX,
-      candidates: (seekId, n) => /** @type {IdRow[]} the rows this module's own statement selects */ (this.#rows(`SELECT b.bundle_id FROM bundles b JOIN ${PROJECTION_TABLE} bp ON bp.bundle_id = b.bundle_id
+      candidates: (seekId, n) => idRowsOf(this.#rows(`SELECT b.bundle_id FROM bundles b JOIN ${PROJECTION_TABLE} bp ON bp.bundle_id = b.bundle_id
         WHERE b.object_type='action' AND (${gate.sql}) ${seekId !== null ? "AND b.bundle_id>=?" : ""}
           AND bp.action_clock_next IS NOT NULL AND bp.action_clock_next < ? ORDER BY b.bundle_id LIMIT ?`,
         ...gate.args, ...(seekId !== null ? [seekId] : []), day, n)),
-      item: (r, i, e, fm) => (!isMap(e) || e.status !== "pending" || typeof e.date !== "string" || !(e.date < day)) ? null
-        : { action: r.bundle_id, ord: i, date: e.date, basis: e.basis ?? null, text: e.text ?? null, past: e.date < day,
-            ...dueAtOf(e, () => zoneOf(r.bundle_id, fm)) },
+      item: (r, i, v, fm) => {
+        const e = mapOf(v);
+        return (!e || e.status !== "pending" || typeof e.date !== "string" || !(e.date < day)) ? null
+          : { action: r.bundle_id, ord: i, date: e.date, basis: e.basis ?? null, text: e.text ?? null, past: e.date < day,
+              ...dueAtOf(e, () => zoneOf(r.bundle_id, fm)) };
+      },
     });
     return { ok: true, before: day, items: page.items, limit: max, actions_limit: PENDING_CLOCKS_ACTIONS_MAX,
              truncated: page.truncated, cursor: page.cursor };
@@ -742,13 +865,14 @@ export class ActionClocks {
     let undetermined = 0;
     const page = this.#entryPage({
       after, max, actionsMax: OVERDUE_CLOCKS_ACTIONS_MAX,
-      candidates: (seekId, n) => /** @type {IdRow[]} the rows this module's own statement selects */ (this.#rows(`SELECT b.bundle_id FROM bundles b
+      candidates: (seekId, n) => idRowsOf(this.#rows(`SELECT b.bundle_id FROM bundles b
         WHERE b.object_type='action' AND b.current_state NOT IN (${closed}) AND (${gate.sql})
           ${seekId !== null ? "AND b.bundle_id>=?" : ""} ORDER BY b.bundle_id LIMIT ?`,
         ...CLOSED_ACTION_STATES, ...gate.args, ...(seekId !== null ? [seekId] : []), n)),
       /** @returns {OverdueItem | null} */
-      item: (r, i, e, fm) => {
-        if (!isMap(e)) return null;
+      item: (r, i, v, fm) => {
+        const e = mapOf(v);
+        if (!e) return null;
         let j = judged.get(r.bundle_id);
         if (!j) { j = this.#judged(fm, view, now); judged.set(r.bundle_id, j); }
         const { zone, day: today } = j;
@@ -795,13 +919,14 @@ export class ActionClocks {
     const judged = new Map(/** @type {Array<[string, Judged]>} */ ([]));
     const page = this.#entryPage({
       after, max, actionsMax: OUR_DEADLINES_ACTIONS_MAX,
-      candidates: (seekId, n) => /** @type {IdRow[]} the rows this module's own statement selects */ (this.#rows(`SELECT b.bundle_id FROM bundles b
+      candidates: (seekId, n) => idRowsOf(this.#rows(`SELECT b.bundle_id FROM bundles b
         WHERE b.object_type='action' AND b.current_state NOT IN (${closed}) AND (${gate.sql})
           ${seekId !== null ? "AND b.bundle_id>=?" : ""} ORDER BY b.bundle_id LIMIT ?`,
         ...CLOSED_ACTION_STATES, ...gate.args, ...(seekId !== null ? [seekId] : []), n)),
       /** @returns {OurDeadlineItem | null} */
-      item: (r, i, e, fm) => {
-        if (!isMap(e) || e.status !== "pending" || owedOf(e) !== "group" || !isDay(e.date)) return null;
+      item: (r, i, v, fm) => {
+        const e = mapOf(v);
+        if (!e || e.status !== "pending" || owedOf(e) !== "group" || typeof e.date !== "string" || !isDay(e.date)) return null;
         if ((f0 !== null && e.date < f0) || (t0 !== null && e.date > t0)) return null;
         let j = judged.get(r.bundle_id), w = who.get(r.bundle_id);
         if (!j || !w) {
@@ -827,21 +952,25 @@ export class ActionClocks {
   clocksRunning({ viewer = null } = {}) {
     const gate = viewerPredicate(viewer);
     const closed = CLOSED_ACTION_STATES.map(() => "?").join(",");
-    const rows = /** @type {IdRow[]} the rows this module's own statement selects */ (this.#rows(`SELECT b.bundle_id FROM bundles b
+    const rows = idRowsOf(this.#rows(`SELECT b.bundle_id FROM bundles b
       WHERE b.object_type='action' AND b.current_state NOT IN (${closed}) AND (${gate.sql})
       ORDER BY b.bundle_id LIMIT ?`, ...CLOSED_ACTION_STATES, ...gate.args, CLOCKS_RUNNING_ACTIONS_MAX + 1));
     /** @type {{[owedBy: string]: {count: number, next: string | null}}} */
-    const by_owed = Object.fromEntries(CLOCK_OWED_BY.map((k) => [k, { count: 0, next: null }]));
+    const by_owed = {};
+    for (const k of CLOCK_OWED_BY) by_owed[k] = { count: 0, next: null };
     let total = 0;
     for (const r of rows.slice(0, CLOCKS_RUNNING_ACTIONS_MAX)) {
       /** @type {FrontMap} */
       const fm = this.#heldFm(r.bundle_id) || {};
-      for (const e of Array.isArray(fm.clock) ? fm.clock : []) {
-        if (!isMap(e) || e.status !== "pending") continue;
-        const b = /** @type {{count: number, next: string | null}} one of CLOCK_OWED_BY's, which owedOf answers */ (by_owed[owedOf(e)]);
+      for (const v of Array.isArray(fm.clock) ? fm.clock : []) {
+        const e = mapOf(v);
+        if (!e || e.status !== "pending") continue;
+        const b = by_owed[owedOf(e)];
         total++;
+        /* owedOf answers one of CLOCK_OWED_BY's, each counted above. */
+        if (!b) throw new TypeError(`action-clocks: no count for owed_by ${owedOf(e)}`);
         b.count++;
-        if (isDay(e.date) && (b.next === null || e.date < b.next)) b.next = e.date;
+        if (typeof e.date === "string" && isDay(e.date) && (b.next === null || e.date < b.next)) b.next = e.date;
       }
     }
     return { ok: true, total, by_owed, actions_limit: CLOCKS_RUNNING_ACTIONS_MAX, truncated: rows.length > CLOCKS_RUNNING_ACTIONS_MAX };
@@ -858,12 +987,11 @@ export class ActionClocks {
     /** @type {Map<string, string>} */
     const out = new Map(/** @type {Array<[string, string]>} */ ([]));
     if (st && typeof st.productsOf === "function") {
-      let p = null;
-      try { p = st.productsOf({ step, viewer }); } catch { p = null; }
+      const p = orNull(() => st.productsOf({ step, viewer }));
       for (const x of p && "products" in p && Array.isArray(p.products) ? p.products : [])
         if (x && x.kind === "record" && typeof x.id === "string") out.set(x.id, "product");
     }
-    for (const w of Array.isArray(waits) ? waits : []) {
+    for (const w of isList(waits) && waits ? waits : []) {
       const a = w && w.on && typeof w.on === "object" && "arrival" in w.on && w.on.arrival;
       if (a && typeof a.id === "string" && !out.has(a.id)) out.set(a.id, `wait:${a.kind}`);
     }
@@ -883,8 +1011,9 @@ export class ActionClocks {
       /** @type {FrontMap} */
       const fm = this.#heldFm(id) || {};
       if (by !== "product" && by !== `wait:${fm.action_kind}`) continue;
-      (Array.isArray(fm.clock) ? fm.clock : []).forEach((e, i) => {
-        if (isMap(e) && e.status === "pending" && e.date === day) out.push({ action: id, entry: i, e, by });
+      (Array.isArray(fm.clock) ? fm.clock : []).forEach((v, i) => {
+        const e = mapOf(v);
+        if (e && e.status === "pending" && e.date === day) out.push({ action: id, entry: i, e, by });
       });
     }
     return out;
@@ -893,16 +1022,18 @@ export class ActionClocks {
    *  entry standing for the step, where every viewer of the step's place sees the action: an action in no project
    *  (every member sees it), or a step placed in the action's own project; else `{entry: "clock"}`, held and unnamed.
    *  Null for none or several. Never throws. */
-  /** @param {{step?: unknown, byWhen?: ByWhen | null, waits?: readonly StepWait[]} | null | undefined} asked what steps tells its due holder
+  /** @param {{readonly step?: unknown, readonly byWhen?: ByWhen | null, readonly waits?: readonly StepWait[]} | null | undefined} asked what steps tells its due holder
    *  @returns {{entry: {action: string, position: number} | "clock"} | null} */
   stepDueHolder(asked) {
     try {
       const { step, byWhen, waits } = asked && typeof asked === "object" ? asked : {};
       const day = byWhen && typeof byWhen === "object" ? byWhen.date : null;
       const found = this.#entriesFor(step, day, waits, IN_PROCESS);
-      if (found.length !== 1) return null;
-      const { action, entry, by } = /** @type {{action: string, entry: number, by: string}} the one found */ (found[0]);
-      const project = /** @type {{project?: string | null}} the row this module's own statement selects */ (this.#one(`SELECT project FROM bundles WHERE bundle_id=?`, action) || {}).project || "";
+      const one = found[0];
+      if (found.length !== 1 || !one) return null;
+      const { action, entry, by } = one;
+      const held = this.#one(`SELECT project FROM bundles WHERE bundle_id=?`, action);
+      const project = (held ? held.project : undefined) || "";
       if (!project) return { entry: { action, position: entry } };
       /** @type {{step: string} | null} */
       let placed = null;
@@ -927,8 +1058,9 @@ export class ActionClocks {
       const s = st.step({ step, viewer });
       if (!s || s.ok === false) return null;
       const found = this.#entriesFor(s.step, s.byWhen && s.byWhen.date, s.waits, viewer);
-      if (found.length !== 1) return null;
-      const { action, entry, e } = /** @type {{action: string, entry: number, e: FrontMap}} the one found */ (found[0]);
+      const one = found[0];
+      if (found.length !== 1 || !one) return null;
+      const { action, entry, e } = one;
       return { action, entry, date: e.date, basis: e.basis ?? null };
     } catch { return null; }
   }
@@ -948,8 +1080,7 @@ export class ActionClocks {
     /** @type {string[]} */
     const out = [];
     for (const sid of ids) {
-      let s = null;
-      try { s = st.step({ step: sid, viewer }); } catch { s = null; }
+      const s = orNull(() => st.step({ step: sid, viewer }));
       if (s && s.ok !== false && s.byWhen && s.byWhen.date === e.date) out.push(sid);
     }
     return out.sort();
@@ -965,12 +1096,14 @@ export class ActionClocks {
     try {
       const du = this.duties;
       const cp = fm && fm.counterparty;
-      const office = isMap(cp) && typeof cp.entity_id === "string" ? cp.entity_id : null;
-      if (!du || !office || !e || !isDay(e.date)) return null;
+      const cpm = mapOf(cp);
+      const office = cpm && typeof cpm.entity_id === "string" ? cpm.entity_id : null;
+      if (!du || !office || !e || typeof e.date !== "string" || !isDay(e.date)) return null;
       /** @type {{at: string, ord: number}[]} each `sent` entry's time and its position */
       const sent = [];
-      (Array.isArray(fm.correspondence) ? fm.correspondence : []).forEach((x, ord) => {
-        if (isMap(x) && x.direction === "sent" && typeof x.at === "string" && isDay(x.at.slice(0, 10))) sent.push({ at: x.at, ord });
+      (Array.isArray(fm.correspondence) ? fm.correspondence : []).forEach((v, ord) => {
+        const x = mapOf(v);
+        if (x && x.direction === "sent" && typeof x.at === "string" && isDay(x.at.slice(0, 10))) sent.push({ at: x.at, ord });
       });
       if (!sent.length) return null;
       const refs = new Set(sent.map(({ ord }) => `${id}#correspondence/${ord}`));
@@ -1010,6 +1143,7 @@ export class ActionClocks {
     if (!b) return { ok: false, reason: "NO_SUCH_BUNDLE", target };
     if (normalizeType(b.object_type) !== "action")
       return { ok: false, reason: "NOT_AN_ACTION", target, object_type: b.object_type };
+    /** @type {FrontMap} */
     const fm = this.#heldFm(target) || {};
     const view = this.#view();
     const d = rule ? (view && Array.isArray(view.deadlines) ? view.deadlines : [])
@@ -1028,10 +1162,13 @@ export class ActionClocks {
     const entry = { text: d.rule, description: `${amount} ${unit} ${d.direction === "backward" ? "before" : "from"} ${d.starts}`,
                     date: computed.date, basis, status: "pending", basis_kind: "rule", owed_by: owed };
     const at = stampInstant("second", this.#nowMs(null));
+    /* R2, R13: what `traceLine` reads of the count, its trace as civil-time's (the count's adds the event it started from). */
+    /** @type {TraceLineIn} */
+    const line = { trace: computed.trace, start: computed.start, candidates: computed.candidates, calendar: computed.calendar };
     const kept = { trace: computed.trace ?? null, due: computed.due ?? null, candidates: computed.candidates ?? null,
                    extension: computed.extension ?? null, observed: computed.observed ?? null, calendar: computed.calendar ?? null,
                    start: computed.start ?? null, start_from: computed.start_from ?? null, start_note: computed.start_note ?? null,
-                   trace_line: computed.date ? traceLine(computed) : null };
+                   trace_line: computed.date ? traceLine(line) : null };
     this.sql.exec(`INSERT INTO action_clock_proposals (bundle_id, proposed_by, rule, date, basis, entry_json, why, proposed_at,
         trace_json, adopted_by, adopted_at, adopted_ord)
       VALUES (?,?,?,?,?,?,?,?,?,NULL,NULL,NULL) ON CONFLICT(bundle_id, proposed_by, rule) DO UPDATE SET date=excluded.date,
@@ -1063,19 +1200,24 @@ export class ActionClocks {
   clockProposalsFor({ action = null, viewer = null } = {}) {
     const a = this.#actionFor(action, viewer);
     if (!a) return noSuchAction(action ?? null);
-    const rows = /** @type {ProposalRow[]} this module's own table's rows */ (this.#rows(`SELECT proposed_by, rule, date, basis, entry_json, why, proposed_at, trace_json
+    const rows = this.#rows(`SELECT proposed_by, rule, date, basis, entry_json, why, proposed_at, trace_json
       FROM action_clock_proposals WHERE bundle_id=? AND adopted_at IS NULL ORDER BY rule, proposed_by LIMIT ?`,
-      a.id, CLOCK_PROPOSALS_MAX + 1));
+      a.id, CLOCK_PROPOSALS_MAX + 1).flatMap((r) => { const p = proposalRowOf(r); return p ? [p] : []; });
     /** @param {string | null} t @returns {StoredJson | null} */
-    const parse = (t) => { try { const v = JSON.parse(t || "null"); return v && typeof v === "object" ? /** @type {StoredJson} this module's own stored JSON */ (v) : null; } catch { return null; } };
+    const parse = (t) => { try { const v = JSON.parse(t || "null"); return isStoredJson(v) ? v : null; } catch { return null; } };
     const proposals = rows.slice(0, CLOCK_PROPOSALS_MAX).map((r) => {
       const kept = parse(r.trace_json) || {};
       const dated = typeof r.date === "string" && r.date !== "";
-      return { key: `${r.rule}@${r.proposed_by}`, rule: r.rule, date: dated ? r.date : null,
-               undetermined: dated ? null : (r.why || word("action-clocks.count_undetermined")), basis: r.basis, entry: parse(r.entry_json),
-               trace: kept.trace ?? null, trace_line: kept.trace_line ?? null,
-               ...(Array.isArray(kept.candidates) ? { candidates: kept.candidates } : {}), ...(kept.due ? { due: kept.due } : {}),
-               label: proposalLabelFor(r.proposed_by), proposed_by: r.proposed_by, proposed_at: r.proposed_at };
+      const key = `${r.rule}@${r.proposed_by}`, rule = r.rule, date = dated ? r.date : null;
+      const undetermined = dated ? null : (r.why || word("action-clocks.count_undetermined")), basis = r.basis;
+      const entry = parse(r.entry_json), trace = kept.trace ?? null, line = kept.trace_line ?? null;
+      const candidates = Array.isArray(kept.candidates) ? kept.candidates : null, due = kept.due ? kept.due : null;
+      const label = proposalLabelFor(r.proposed_by), by = r.proposed_by, at = r.proposed_at;
+      /* The candidates and the due instant only where the count kept them, each in its place. */
+      if (candidates && due) return { key, rule, date, undetermined, basis, entry, trace, trace_line: line, candidates, due, label, proposed_by: by, proposed_at: at };
+      if (candidates) return { key, rule, date, undetermined, basis, entry, trace, trace_line: line, candidates, label, proposed_by: by, proposed_at: at };
+      if (due) return { key, rule, date, undetermined, basis, entry, trace, trace_line: line, due, label, proposed_by: by, proposed_at: at };
+      return { key, rule, date, undetermined, basis, entry, trace, trace_line: line, label, proposed_by: by, proposed_at: at };
     });
     return { ok: true, action: a.id, proposals, limit: CLOCK_PROPOSALS_MAX, truncated: rows.length > CLOCK_PROPOSALS_MAX };
   }
@@ -1127,7 +1269,7 @@ export class ActionClocks {
       }
     const gate = viewerPredicate(viewer);
     const closed = CLOSED_ACTION_STATES.map(() => "?").join(",");
-    const rows = business.size ? /** @type {IdRow[]} the rows this module's own statement selects */ (this.#rows(`SELECT b.bundle_id FROM bundles b
+    const rows = business.size ? idRowsOf(this.#rows(`SELECT b.bundle_id FROM bundles b
       WHERE b.object_type='action' AND b.current_state NOT IN (${closed}) AND (${gate.sql}) ORDER BY b.bundle_id LIMIT ?`,
       ...CLOSED_ACTION_STATES, ...gate.args, CALENDAR_FACTS_ACTIONS_MAX + 1)) : [];
     /** @type {Map<string, CalendarFactAction[]>} */
@@ -1150,8 +1292,10 @@ export class ActionClocks {
       const lists = [...(listsOf.get(fm.action_kind) || [])].sort();
       if (calendarKinds.has(fm.action_kind) || lists.length) {
         let y1 = y0 + 1;
-        for (const e of Array.isArray(fm.clock) ? fm.clock : [])
-          if (isMap(e) && e.status === "pending" && isDay(e.date)) y1 = Math.max(y1, Number(e.date.slice(0, 4)));
+        for (const v of Array.isArray(fm.clock) ? fm.clock : []) {
+          const e = mapOf(v);
+          if (e && e.status === "pending" && typeof e.date === "string" && isDay(e.date)) y1 = Math.max(y1, Number(e.date.slice(0, 4)));
+        }
         /* null: the office calendar; a name: that closure list's entries, at their own paths. */
         const reads = [...(calendarKinds.has(fm.action_kind) ? [null] : []), ...lists];
         for (let y = y0; y <= y1; y++)
@@ -1187,13 +1331,17 @@ export class ActionClocks {
   }
   /** @param {unknown} target @returns {number} */
   #standing(target) {
-    return /** @type {{n: number}} the count this module's own statement answers */ (this.#one(`SELECT COUNT(*) AS n FROM action_reminders WHERE bundle_id=? AND answered_at IS NULL
-                       AND removed_at IS NULL`, target)).n;
+    const r = this.#one(`SELECT COUNT(*) AS n FROM action_reminders WHERE bundle_id=? AND answered_at IS NULL
+                       AND removed_at IS NULL`, target);
+    const n = r ? r.n : undefined;
+    if (typeof n !== "number") throw new TypeError("action-clocks: the count of standing reminders answered no number");
+    return n;
   }
   /** @param {unknown} target @param {number} entry @param {string} day @param {string} who @returns {{rid: number, day: string} | null} */
   #held(target, entry, day, who) {
-    return /** @type {{rid: number, day: string} | null} this module's own table's row */ (this.#one(`SELECT rid, day FROM action_reminders WHERE bundle_id=? AND entry=? AND day=? AND set_by=?
-                       AND answered_at IS NULL AND removed_at IS NULL ORDER BY rid LIMIT 1`, target, entry, day, who));
+    const r = this.#one(`SELECT rid, day FROM action_reminders WHERE bundle_id=? AND entry=? AND day=? AND set_by=?
+                       AND answered_at IS NULL AND removed_at IS NULL ORDER BY rid LIMIT 1`, target, entry, day, who);
+    return (r && heldReminderRowOf(r)[0]) || null;
   }
 
   /** R4 (`op=reminderset`; DEC-94, K624 (3)): a member asks to be reminded of the dated clock entry at position `entry`
@@ -1246,8 +1394,8 @@ export class ActionClocks {
     if (!a) return noSuchAction(action ?? null);
     /* R5 (K1444 (iii)): due on the action's local day; with no zone held, a standing reminder's state is undetermined. */
     const today = this.#localToday(this.#heldFm(a.id) || {}, this.#view(), now);
-    const rows = /** @type {{entry: number, day: string, set_by: string, set_at: string, answered_at: string | null}[]} this module's own table's rows */ (this.#rows(`SELECT entry, day, set_by, set_at, answered_at FROM action_reminders
-      WHERE bundle_id=? AND removed_at IS NULL ORDER BY entry, day, set_by, rid LIMIT ?`, a.id, REMINDERS_READ_MAX + 1));
+    const rows = this.#rows(`SELECT entry, day, set_by, set_at, answered_at FROM action_reminders
+      WHERE bundle_id=? AND removed_at IS NULL ORDER BY entry, day, set_by, rid LIMIT ?`, a.id, REMINDERS_READ_MAX + 1).flatMap(reminderRowOf);
     const reminders = rows.slice(0, REMINDERS_READ_MAX).map((r) => ({
       entry: r.entry, on: r.day, set_by: r.set_by, set_at: r.set_at, answered_at: r.answered_at ?? null,
       state: r.answered_at ? "answered" : today === null ? "undetermined" : r.day <= today ? "due" : "waiting" }));
@@ -1297,20 +1445,20 @@ export class ActionClocks {
     /* Read on in order until the page is full or the reminders run out; a due reminder whose entry is no longer
        pending is passed over. Each batch reads one more than the page can still take. */
     for (;;) {
-      const rows = /** @type {{bundle_id: string, entry: number, day: string, set_by: string}[]} this module's own table's rows */ (this.#rows(`SELECT r.bundle_id, r.entry, r.day, r.set_by FROM action_reminders r
+      const rows = this.#rows(`SELECT r.bundle_id, r.entry, r.day, r.set_by FROM action_reminders r
         JOIN bundles b ON b.bundle_id = r.bundle_id
         WHERE r.answered_at IS NULL AND r.removed_at IS NULL AND r.day <= ? AND b.object_type='action'
           AND b.current_state NOT IN (${closed}) AND (${gate.sql}) ${cur.sql}
         ORDER BY r.bundle_id, r.entry, r.day, r.set_by LIMIT ?`,
-        bound, ...CLOSED_ACTION_STATES, ...gate.args, ...cur.args, max + 1));
-      /** @type {{bundle_id: string, entry: number, day: string, set_by: string} | null} */
+        bound, ...CLOSED_ACTION_STATES, ...gate.args, ...cur.args, max + 1).flatMap(dueReminderRowOf);
+      /** @type {DueReminderRow | null} */
       let last = null;
       for (const r of rows) {
         last = r;
         const held = fmOf(r.bundle_id).clock;
         const clock = Array.isArray(held) ? held : [];
-        const e = clock[r.entry];
-        if (!isMap(e) || e.status !== "pending") continue;
+        const e = mapOf(clock[r.entry]);
+        if (!e || e.status !== "pending") continue;
         const { zone, day: local } = judgedOf(r.bundle_id);
         if (local === null || r.day > local) continue;
         if (items.length === max) { truncated = true; break; }
@@ -1342,8 +1490,8 @@ export class ActionClocks {
     const today = this.#localToday(this.#heldFm(a.id) || {}, this.#view(), null);
     const pos = typeof entry === "number" ? entry : /^\d+$/.test(String(entry ?? "").trim()) ? Number(String(entry).trim()) : NaN;
     const due = Number.isInteger(pos) && pos >= 0 && today !== null
-      ? /** @type {{rid: number, day: string}[]} this module's own table's rows */ (this.#rows(`SELECT rid, day FROM action_reminders WHERE bundle_id=? AND entry=? AND set_by=? AND day <= ?
-                      AND answered_at IS NULL AND removed_at IS NULL ORDER BY day, rid`, a.id, pos, who, today)) : [];
+      ? this.#rows(`SELECT rid, day FROM action_reminders WHERE bundle_id=? AND entry=? AND set_by=? AND day <= ?
+                      AND answered_at IS NULL AND removed_at IS NULL ORDER BY day, rid`, a.id, pos, who, today).flatMap(heldReminderRowOf) : [];
     /* DEC-49 REGION is-no-such-reminder */
     if (!due.length)
       return refuse("NO_SUCH_REMINDER", localize("action-clocks.index.no_reminder_of_yours_on", "no reminder of yours on this entry has come due and is waiting for an answer. Nothing was answered."), { target: a.id, entry: Number.isInteger(pos) ? pos : (entry ?? null) });
@@ -1391,7 +1539,7 @@ export class ActionClocks {
     if (!a) return noSuchAction(target ?? null);
     const key = String(proposal ?? "");
     const at = key.indexOf("@");
-    const p = at > 0 ? /** @type {ProposalRow | null} this module's own table's row */ (this.#one(`SELECT * FROM action_clock_proposals WHERE bundle_id=? AND rule=? AND proposed_by=?
+    const p = at > 0 ? proposalRowOf(this.#one(`SELECT * FROM action_clock_proposals WHERE bundle_id=? AND rule=? AND proposed_by=?
                                     AND adopted_at IS NULL`, a.id, key.slice(0, at), key.slice(at + 1))) : null;
     /* DEC-49 REGION is-no-such-clock-proposal */
     if (!p)
@@ -1405,10 +1553,10 @@ export class ActionClocks {
     /* END DEC-49 REGION is-clock-proposal-undetermined */
     /** @type {StoredJson} */
     let entry = {};
-    try { entry = /** @type {StoredJson} this module's own stored JSON */ (JSON.parse(p.entry_json) || {}); } catch { entry = {}; }
+    try { const v = JSON.parse(p.entry_json); entry = isStoredJson(v) ? v : {}; } catch { entry = {}; }
     /** @type {KeptCount} */
     let kept = {};
-    try { kept = /** @type {KeptCount} this module's own stored JSON */ (JSON.parse(p.trace_json || "{}") || {}); } catch { kept = {}; }
+    try { const v = JSON.parse(p.trace_json || "{}"); kept = isKeptCount(v) ? v : {}; } catch { kept = {}; }
     /** @type {{[field: string]: string}} */
     const amend = {};
     if (date !== null && date !== undefined && date !== "") {
@@ -1424,23 +1572,30 @@ export class ActionClocks {
     const std = standard === null || standard === undefined || standard === "" ? null : String(standard).trim();
     if (std) {
       const st = this.standards;
-      let r = null;
-      try { r = st ? st.standardRead({ id: std, viewer: who }) : null; } catch { r = null; }
+      const r = orNull(() => (st ? st.standardRead({ id: std, viewer: who }) : null));
       if (!r || r.ok === false) return noSuchStandard(std, { target: a.id });
     }
     const when = stampInstant("second", this.#nowMs(null));
     /* R3 (T45): a count due at a time of day (civil-time R11, R14) keeps its time and zone, unless the date is amended. */
     const due = kept.due && typeof kept.due === "object" && !Array.isArray(kept.due) ? kept.due : null;
-    const timed = !amend.date && due && isLocalDateTime(due.value) && due.value.slice(0, 10) === entry.date
-      ? { due_at: due.value, ...(typeof due.zone === "string" && due.zone ? { due_zone: due.zone } : {}) } : {};
+    /* The entry's fields in their order, each only where it is carried. */
+    /** @type {ClockWrite} */
     const written = { text: amend.text ?? entry.text, description: amend.description ?? entry.description,
       date: amend.date ?? entry.date, basis: entry.basis, status: "pending", basis_kind: "rule",
-      owed_by: amend.owed_by ?? (typeof entry.owed_by === "string" && CLOCK_OWED_BY.includes(entry.owed_by) ? entry.owed_by : "undetermined"), ...timed,
-      ...(std ? { standard: std } : {}), trace: kept.trace_line || traceLine({ trace: kept.trace, start: kept.start }),
-      proposal: key, proposed_by: p.proposed_by, adopted_by: who, adopted_at: when,
-      ...(Object.keys(amend).filter((k) => k !== "owed_by").length
-        ? { amended: Object.keys(amend).filter((k) => k !== "owed_by").sort().join(",") } : {}),
-      ...(why !== null && why !== undefined && String(why).trim() ? { adopted_why: String(why) } : {}) };
+      owed_by: amend.owed_by ?? (typeof entry.owed_by === "string" && CLOCK_OWED_BY.includes(entry.owed_by) ? entry.owed_by : "undetermined") };
+    if (!amend.date && due && typeof due.value === "string" && isLocalDateTime(due.value) && due.value.slice(0, 10) === entry.date) {
+      written.due_at = due.value;
+      if (typeof due.zone === "string" && due.zone) written.due_zone = due.zone;
+    }
+    if (std) written.standard = std;
+    written.trace = kept.trace_line || traceLine({ trace: kept.trace, start: kept.start });
+    written.proposal = key;
+    written.proposed_by = p.proposed_by;
+    written.adopted_by = who;
+    written.adopted_at = when;
+    const amended = Object.keys(amend).filter((k) => k !== "owed_by");
+    if (amended.length) written.amended = amended.sort().join(",");
+    if (why !== null && why !== undefined && String(why).trim()) written.adopted_why = String(why);
     return this.#reviseClock(a.id, written, who, viewer, when, (ord) => {
       this.sql.exec(`UPDATE action_clock_proposals SET adopted_by=?, adopted_at=?, adopted_ord=? WHERE bundle_id=? AND
                       proposed_by=? AND rule=?`, who, when, ord, a.id, p.proposed_by, p.rule);
@@ -1473,6 +1628,7 @@ export class ActionClocks {
     /* END DEC-49 REGION is-machine-state-clock */
     const a = this.#actionFor(target, viewer);
     if (!a) return noSuchAction(target ?? null);
+    /** @type {RefusalExtra} */
     const ext = { target: a.id };
     /** @param {string} k @param {unknown} v @param {boolean} need @returns {ClockRefusal | null} */
     const words = (k, v, need) => {
@@ -1496,7 +1652,7 @@ export class ActionClocks {
       if (v !== null && v !== undefined && String(v).trim()) own[name] = String(v).trim();
       return null;
     };
-    /** @type {{[kind: string]: [string, unknown, boolean][]}} */
+    /** @type {{[kind: string]: [KindField, unknown, boolean][]}} */
     const fieldsByKind = { commitment: [["committed_by", committedBy, false]], dependency: [["precedes", precedes, true], ["lead", lead, false], ["why", why, false]],
                            stated: [["stated_by", statedBy, true], ["held_in", heldIn, true]] };
     const kindFields = fieldsByKind[k] || [];
@@ -1519,16 +1675,20 @@ export class ActionClocks {
     const std = k === "rule" && standard !== null && standard !== undefined && standard !== "" ? String(standard).trim() : null;
     if (std) {
       const st = this.standards;
-      let r = null;
-      try { r = st ? st.standardRead({ id: std, viewer: who }) : null; } catch { r = null; }
+      const r = orNull(() => (st ? st.standardRead({ id: std, viewer: who }) : null));
       if (!r || r.ok === false) return noSuchStandard(std, { target: a.id });
     }
     const when = stampInstant("second", this.#nowMs(null));
+    /** @type {ClockWrite} */
     const written = { text: String(text).trim(), description: String(description).trim(), date: String(date), basis: String(basis).trim(),
-      status: "pending", basis_kind: k, owed_by: owed, ...(own.due_at ? { due_at: own.due_at } : {}),
-      ...(own.due_zone ? { due_zone: own.due_zone } : {}), ...(std ? { standard: std } : {}),
-      ...Object.fromEntries(Object.entries(own).filter(([n]) => !["due_at", "due_zone"].includes(n))),
-      entered_by: who, entered_at: when };
+      status: "pending", basis_kind: k, owed_by: owed };
+    if (own.due_at) written.due_at = own.due_at;
+    if (own.due_zone) written.due_zone = own.due_zone;
+    if (std) written.standard = std;
+    /* The kind's own fields the member stated, in the kind's order (as `own` holds them). */
+    for (const [name] of kindFields) { const v = own[name]; if (v !== undefined) written[name] = v; }
+    written.entered_by = who;
+    written.entered_at = when;
     return this.#reviseClock(a.id, written, who, viewer, when, (ord) =>
       ({ ok: true, target: a.id, ord, entry: written, says: word("action-clocks.says.deadline_action_clock_stated") }));
   }
@@ -1562,6 +1722,7 @@ export class ActionClocks {
                  detail: localize("action-clocks.index.this_actions_clock_block_is_not", "this action's clock block is not in a shape this grammar can extend in place; appending never rewrites the rest of the document, so nothing was written.") };
       text = setScalar(text, "last_updated", `"${when}"`);
       const bytes = new TextEncoder().encode(text);
+      /** @type {({path: string, text: string, bytes: number, sha256: string} | {path: string, blobSha: string | null | undefined, sha256: string, bytes: number | undefined})[]} */
       const carried = [];
       for (const path of this.record.livePaths(id) || []) {
         if (path === "bundle.md") continue;
@@ -1571,12 +1732,13 @@ export class ActionClocks {
                                                 : { path, blobSha: "blobSha" in c ? c.blobSha : undefined, sha256: c.sha256, bytes: "bytes" in c ? c.bytes : undefined });
       }
       const head = this.record.head(id);
-      const b = /** @type {{current_state?: string}} the row this module's own statement selects */ (this.#one(`SELECT current_state FROM bundles WHERE bundle_id=?`, id) || {});
+      const held = this.#one(`SELECT current_state FROM bundles WHERE bundle_id=?`, id);
+      const heldState = held ? held.current_state : undefined;
       const promoted = this.promotion.promote({
         bundleId: id, base: head ? head.bundleSha : null, snapKey: `${when.replace(/[-:]/g, "")}_clock${ord}`,
         author: who, viewer: viewer ?? who,
         files: [{ path: "bundle.md", text, bytes: bytes.length, sha256: createSha256().update(bytes).hex() }, ...carried],
-        meta: { object_type: fm.object_type ?? "action", title: fm.title, current_state: b.current_state ?? fm.current_state,
+        meta: { object_type: fm.object_type ?? "action", title: fm.title, current_state: heldState ?? fm.current_state,
                 prior_state: fm.prior_state ?? null, created: fm.created, last_updated: when, criticality: fm.criticality ?? null },
       });
       if (!promoted || !promoted.ok) return { ...(promoted || { ok: false, reason: "PROMOTION_FAILED" }), target: id };
@@ -1596,8 +1758,9 @@ export class ActionClocks {
    *  200 actions. Writes nothing. */
   /** @param {{actions?: unknown, viewer?: unknown}} [args] */
   clocksIcs({ actions = null, viewer = null } = {}) {
-    const ids = (Array.isArray(actions) ? actions : String(actions ?? "").split(","))
-      .map((x) => String(x ?? "").trim()).filter(Boolean);
+    /** @type {readonly unknown[]} */
+    const named = Array.isArray(actions) ? actions : String(actions ?? "").split(",");
+    const ids = named.map((x) => String(x ?? "").trim()).filter(Boolean);
     const unique = [...new Set(ids)];
     if (!unique.length || unique.length > CLOCKS_ICS_ACTIONS_MAX)
       return { ok: false, reason: "CLOCKS_ICS_REFUSED", code: "CLOCKS_ICS_REFUSED", max: CLOCKS_ICS_ACTIONS_MAX,
@@ -1612,9 +1775,10 @@ export class ActionClocks {
       /** @type {FrontMap} */
       const fm = this.#heldFm(a.id) || {};
       const zone = actionZone(fm, view);
-      (Array.isArray(fm.clock) ? fm.clock : []).forEach((e, i) => {
-        if (!isMap(e) || e.status !== "pending") return;
-        if (!isDay(e.date)) { undated++; return; }
+      (Array.isArray(fm.clock) ? fm.clock : []).forEach((v, i) => {
+        const e = mapOf(v);
+        if (!e || e.status !== "pending") return;
+        if (typeof e.date !== "string" || !isDay(e.date)) { undated++; return; }
         events.push({ uid: `${a.id}.${i}@civicos`, day: e.date, zone,
                       summary: String(e.text ?? localize("action-clocks.index.deadline", "Deadline")), description: `${basisWords(this.#basisOf(e, viewer))}\n${localize("action-clocks.index.action_id", "Action: {id}", { id: String(a.id) })}` });
       });
@@ -1632,7 +1796,7 @@ export class ActionClocks {
   /** @param {string} id @param {number} ord @param {FrontMap} e @param {string | null} zone
    *  @returns {{day: string, from: string} | null} */
   #metDay(id, ord, e, zone) {
-    if (e && isDay(e.met_on)) return { day: e.met_on, from: "met_on" };
+    if (e && typeof e.met_on === "string" && isDay(e.met_on)) return { day: e.met_on, from: "met_on" };
     /** @type {BundleImage | null} */
     let im = null;
     try { im = this.record.readImage(id); } catch { im = null; }
@@ -1648,8 +1812,8 @@ export class ActionClocks {
       /** @type {FrontMap | null} */
       let fm = null;
       try { fm = parseFrontmatter(t).data; } catch { fm = null; }
-      const x = fm && Array.isArray(fm.clock) ? fm.clock[ord] : null;
-      if (isMap(x) && x.status === "met") {
+      const x = mapOf(fm && Array.isArray(fm.clock) ? fm.clock[ord] : null);
+      if (x && x.status === "met") {
         const lu = fm && typeof fm.last_updated === "string" ? fm.last_updated : null;
         const ms = lu ? Date.parse(lu) : NaN;
         const day = Number.isFinite(ms) && lu !== null && /T/.test(lu) ? localDayOf(ms, zone) : lu && isDay(lu.slice(0, 10)) ? lu.slice(0, 10) : null;
@@ -1675,7 +1839,7 @@ export class ActionClocks {
                detail: localize("action-clocks.index.from_and_to_are_calendar_days", "from= and to= are calendar days written YYYY-MM-DD, from not after to. Nothing was read.") };
     const view = this.#view();
     const gate = viewerPredicate(viewer);
-    const rows = /** @type {IdRow[]} the rows this module's own statement selects */ (this.#rows(`SELECT b.bundle_id FROM bundles b WHERE b.object_type='action' AND (${gate.sql})
+    const rows = idRowsOf(this.#rows(`SELECT b.bundle_id FROM bundles b WHERE b.object_type='action' AND (${gate.sql})
       ORDER BY b.bundle_id LIMIT ?`, ...gate.args, LATENESS_ACTIONS_MAX + 1));
     /** @type {LatenessRow[]} */
     const table = [];
@@ -1687,8 +1851,9 @@ export class ActionClocks {
       if (project !== null && project !== undefined && project !== "" && this.#projectOf(fm, viewer) !== String(project)) continue;
       const zone = actionZone(fm, view);
       const today = localDayOf(this.#nowMs(now), zone);
-      (Array.isArray(fm.clock) ? fm.clock : []).forEach((e, i) => {
-        if (!isMap(e) || !isDay(e.date) || e.date < f0 || e.date > t0) return;
+      (Array.isArray(fm.clock) ? fm.clock : []).forEach((v, i) => {
+        const e = mapOf(v);
+        if (!e || typeof e.date !== "string" || !isDay(e.date) || e.date < f0 || e.date > t0) return;
         const kind = typeof e.basis_kind === "string" && BASIS_KINDS.includes(e.basis_kind) ? e.basis_kind : null;
         const ref = { action: r.bundle_id, ord: i, date: e.date };
         if (!isGroupOwn(e)) {
@@ -1737,7 +1902,7 @@ export class ActionClocks {
              on_time: fact("on_time"), late: { ...fact("late"), days_late_total: fact("days_late"),
                each: table.filter((x) => x.state === "late").map((x) => ({ action: x.action, ord: x.ord, date: x.date, days_late: x.days_late, met_on: x.met_on })) },
              pending_past: fact("pending_past"), denominator: fact("denominator"),
-             entries: table.map((x) => ({ action: x.action, ord: x.ord, kind: x.kind, state: x.state, ...(x.days_late ? { days_late: x.days_late } : {}) })),
+             entries: table.map(latenessEntryOf),
              not_counted: notCounted, actions_limit: LATENESS_ACTIONS_MAX, truncated: rows.length > LATENESS_ACTIONS_MAX,
              method: ev ? { recipe, trace: "trace" in ev ? ev.trace : undefined } : { recipe, trace: [] },
              says: word("action-clocks.says.index_group_deadlines") };
@@ -1777,6 +1942,7 @@ function spliceClock(text, e) {
   if (lines[0] !== "---") return null;
   const end = lines.indexOf("---", 1);
   if (end === -1) return null;
+  /** @type {readonly ClockField[]} */
   const order = ["text", "description", "date", "basis", "status", "basis_kind", "owed_by", "due_at", "due_zone", "standard",
                  "committed_by", "precedes", "lead", "why", "stated_by", "held_in", "trace", "proposal", "proposed_by",
                  "adopted_by", "adopted_at", "amended", "adopted_why", "entered_by", "entered_at"];
@@ -1784,14 +1950,14 @@ function spliceClock(text, e) {
     .map((k) => `${k}: ${TOKEN_KEYS.has(k) && /^[A-Za-z0-9:._-]+$/.test(String(e[k])) ? (QUOTED_TOKENS.has(k) ? `"${e[k]}"` : e[k]) : fmScalar(e[k])}`);
   const block = kv.map((l, i) => (i === 0 ? `  - ${l}` : `    ${l}`));
   let ci = -1;
-  for (let i = 1; i < end; i++) if (/^clock:/.test(/** @type {string} a line within the front matter */ (lines[i]))) { ci = i; break; }
+  for (let i = 1; i < end; i++) if (/^clock:/.test(lines[i] ?? "")) { ci = i; break; }
   if (ci === -1) return [...lines.slice(0, end), "clock:", ...block, ...lines.slice(end)].join("\n");
-  const rest = /** @type {string} the line found above */ (lines[ci]).slice("clock:".length).trim();
+  const rest = (lines[ci] ?? "").slice("clock:".length).trim();
   if (rest === "[]") return [...lines.slice(0, ci), "clock:", ...block, ...lines.slice(ci + 1)].join("\n");
   if (rest !== "") return null;
   let last = ci;
   for (let i = ci + 1; i < end; i++) {
-    const line = /** @type {string} a line within the front matter */ (lines[i]);
+    const line = lines[i] ?? "";
     if (line.trim() === "") continue;
     if (/^\s/.test(line)) { last = i; continue; }
     break;
@@ -1804,7 +1970,7 @@ function setScalar(text, key, value) {
   const lines = String(text).split("\n");
   const end = lines.indexOf("---", 1);
   for (let i = 1; i < (end === -1 ? lines.length : end); i++)
-    if (/** @type {string} a line within the text */ (lines[i]).startsWith(`${key}:`)) { lines[i] = `${key}: ${value}`; return lines.join("\n"); }
+    if ((lines[i] ?? "").startsWith(`${key}:`)) { lines[i] = `${key}: ${value}`; return lines.join("\n"); }
   return text;
 }
 /* R7, R14: the basis of an entry in words, for the calendar file. */
@@ -1858,7 +2024,9 @@ export function actionClocksOf(host, deps) {
     for (const t of ["action_reminders", "action_clock_proposals"]) {
       const entry = ACTION_CLOCKS_TABLE_CLASSES.find((x) => x.name === t);
       if (!entry) throw new Error(`action-clocks: no classes for table ${t}`);
-      record.declareTable("action-clocks", [{ ...entry }]);
+      /* The declaration's own fields, each as `ACTION_CLOCKS_TABLE_CLASSES` holds it, in its order. */
+      record.declareTable("action-clocks", [{ name: entry.name, purge: entry.purge, expunge: entry.expunge, export: entry.export,
+                                              sight: entry.sight, derive: entry.derive, version_chain: entry.version_chain }]);
     }
     /* R16 (T45; steps R29): once, as steps' due holder, so a step whose date an action's clock entry holds is told once,
        as the entry. A host on which steps cannot be created holds none. */
