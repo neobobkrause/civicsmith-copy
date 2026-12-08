@@ -10,6 +10,8 @@ import { combine } from "../../../../jurisdictions/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 /** @import { HolidayYear, View } from "../../../../jurisdictions/types.mjs" */
 /** @import { StoredRow } from "./fixture.mjs" */
+/** @import { FrontMap } from "../../../src/record-grammar/frontmatter.mjs" */
+/** @import { Rule } from "../../../src/civil-time/kinds.mjs" */
 
 /** The value, which the test expects present: a missing one fails the test here, as reading through it would.
  *  @template T @param {T | null | undefined} v @returns {T} */
@@ -28,7 +30,9 @@ const entryOf = (year, offices = null) =>
 const pathOf = (h) => factPath({ profile: h.profile, fact: "holidays", year: h.year, ...(h.offices ? { offices: h.offices } : {}) });
 const ALL26 = present(entryOf(2026)), CLERK26 = present(entryOf(2026, ["Town Clerk"]));
 const CPL = ["counterparty:", "  state: named", "  role: Town Clerk", "  body: City of Port Ellery"];
+/** @type {Rule} */
 const R5 = { rule: "r", days: 5, count: "business", starts: "received", basis: "TEST" };
+/** @type {FrontMap} */
 const FM = { counterparty: { state: "named", role: "Town Clerk", body: "City of Port Ellery" }, action_kind: "records_request",
              correspondence: [{ direction: "sent", at: "2026-08-12" }] };
 /** @param {{rows: (q: string, ...x: unknown[]) => StoredRow[]}} w */
@@ -46,7 +50,7 @@ function setUp() {
     const r = w.localFacts.factConfirm({ path: pathOf(h), act: a, how: "the clerk's published calendar", by: M, viewer: M, ...x });
     assert.equal(r.ok, true, JSON.stringify(r)); return r;
   };
-  const propose = () => w.c.clockPropose({ target: A, rule: "records_answer", proposer: M, viewer: M }).proposal;
+  const propose = () => present(w.c.clockPropose({ target: A, rule: "records_answer", proposer: M, viewer: M }).proposal);
   return { w, act, propose };
 }
 
@@ -75,12 +79,12 @@ test("R12 factReader answers each holiday entry as R10's count reads it, over th
   assert.deepEqual([s.path, s.status, s.by, s.at, s.corrected], [pathOf(ALL26), "disputed", BOB, present(d.at).slice(0, 10), false]);
   /* each as the count reads it: the corrected Clerk's closure is not counted, the disputed year leaves it undetermined. */
   const n = clocks.computeDeadline(R5, FM, TEST, { factOf: read });
-  assert.equal(n.date, null); assert.match(n.why, /disputed in your team's Civicsmith by member:bob/);
+  assert.equal(n.date, null); assert.match(present(n.why), /disputed in your team's Civicsmith by member:bob/);
   /* the reads wrote nothing beyond the members' own acts. */
   const acts = counts(w);
   read(CLERK26); read(ALL26); clocks.computeDeadline(R5, FM, TEST, { factOf: read });
   assert.deepEqual(counts(w), acts, "factReader writes nothing");
-  assert.equal(acts[2] - before[2], 3, "only the three acts the members made");
+  assert.equal(present(acts[2]) - present(before[2]), 3, "only the three acts the members made");
 });
 
 test("R12 a lapsed confirmation is unconfirmed, naming the day it was made; the count says so", () => {
@@ -91,9 +95,10 @@ test("R12 a lapsed confirmation is unconfirmed, naming the day it was made; the 
   assert.deepEqual([r.status, r.last_at], ["unconfirmed", present(c.at).slice(0, 10)]);
   /* the count says so, naming the lapsed confirmation's day beside the year never confirmed. */
   const p = propose();
-  assert.equal(p.calendar.status, "unconfirmed");
-  assert.deepEqual(p.calendar.years.map((/** @type {{readonly path: unknown, readonly status: unknown}} */ y) => [y.path, y.status]), [[pathOf(CLERK26), "unconfirmed"], [pathOf(ALL26), "unconfirmed"]]);
-  assert.deepEqual(p.calendar.says, [`counted on an unconfirmed calendar (TEST, ${present(c.at).slice(0, 10)})`,
+  const cal = present(p.calendar);
+  assert.equal(cal.status, "unconfirmed");
+  assert.deepEqual(cal.years.map((y) => [y.path, y.status]), [[pathOf(CLERK26), "unconfirmed"], [pathOf(ALL26), "unconfirmed"]]);
+  assert.deepEqual(cal.says, [`counted on an unconfirmed calendar (TEST, ${present(c.at).slice(0, 10)})`,
                                      "counted on an unconfirmed calendar (TEST, never confirmed here)"]);
 });
 
@@ -108,7 +113,7 @@ test("R12 negative controls: an entry naming no local fact, a factStatus that th
   }
   /* a fact the active profiles do not hold: local-facts' own answer (refused or absent), absent with why. */
   const gone = read({ ...CLERK26, year: 2031 });
-  assert.equal(gone.status, "absent"); assert.equal(typeof gone.why, "string"); assert.ok(gone.why.length > 0);
+  assert.equal(gone.status, "absent"); assert.equal(typeof gone.why, "string"); assert.ok(present(gone.why).length > 0);
   /* a factStatus that throws. */
   const boom = present(clocks.factReader({ factStatus: () => { throw new Error("storage gone"); } }, M))(CLERK26);
   assert.deepEqual(boom, { path: pathOf(CLERK26), status: "absent", why: "local facts' read failed: storage gone" });
@@ -129,7 +134,7 @@ test("R12 negative controls: an entry naming no local fact, a factStatus that th
   assert.deepEqual([trap.status, trap.why], ["absent", word("action-clocks.why.local_facts_answered_shape")]);
   /* each such answer makes a business count undetermined, with why, and nothing is thrown. */
   const n = clocks.computeDeadline(R5, FM, TEST, { factOf: clocks.factReader({ factStatus: () => { throw new Error("storage gone"); } }, M) });
-  assert.equal(n.date, null); assert.ok(n.why.endsWith(word("action-clocks.why.local_facts_read", { m: ": storage gone" })));
+  assert.equal(n.date, null); assert.ok(present(n.why).endsWith(word("action-clocks.why.local_facts_read", { m: ": storage gone" })));
   /* the viewer is passed through: local-facts reads for the viewer named. */
   /** @type {unknown[]} */
   const seen = [];
@@ -142,7 +147,8 @@ test("R12 factReader answers null when localFacts has no factStatus, and the cou
   for (const lf of [null, undefined, {}, { factStatus: "no" }, 3, "x", trap])
     assert.equal(clocks.factReader(lf, M), null, String(lf));
   const n = clocks.computeDeadline(R5, FM, TEST, { factOf: clocks.factReader({}, M) });
-  assert.deepEqual([n.date, n.calendar.status, n.calendar.says], ["2026-08-19", "not_read",
+  const ncal = present(n.calendar);
+  assert.deepEqual([n.date, ncal.status, ncal.says], ["2026-08-19", "not_read",
     [word("action-clocks.says.whether_group_confirmed")]]);
   assert.ok(!/this instance|this copy|the plane/.test(JSON.stringify(n.calendar)), "DEC-149");
   /* an instance whose local-facts has no factStatus: the count's own path states not_read too, and counts. */
@@ -151,8 +157,8 @@ test("R12 factReader answers null when localFacts has no factStatus, and the cou
   try {
     w.action(A, CPL);
     w.actions.actionCorrespond({ target: A, direction: "sent", at: "2026-08-12", account: "sent", viewer: M, author: M });
-    const p = w.c.clockPropose({ target: A, rule: "records_answer", proposer: M, viewer: M }).proposal;
-    assert.deepEqual([p.entry.date, p.calendar.status, p.undetermined], ["2026-08-19", "not_read", undefined]);
+    const p = present(w.c.clockPropose({ target: A, rule: "records_answer", proposer: M, viewer: M }).proposal);
+    assert.deepEqual([p.entry.date, present(p.calendar).status, p.undetermined], ["2026-08-19", "not_read", undefined]);
   } finally { delete w.c.localFacts.factStatus; }
 });
 
@@ -167,11 +173,11 @@ test("R12 one reader: the same count through factReader and through the count's 
     assert.deepEqual([p.entry.date, p.calendar, p.undetermined], [d.date, d.calendar, d.why]);
     return p;
   };
-  assert.equal(same().calendar.status, "unconfirmed");
+  assert.equal(present(same().calendar).status, "unconfirmed");
   act(ALL26, "confirm"); act(CLERK26, "confirm");
-  assert.equal(same().calendar.status, "confirmed");
+  assert.equal(present(same().calendar).status, "confirmed");
   act(CLERK26, "correct", { by: BOB, viewer: BOB, value: [], source: "the clerk's notice" });
-  assert.deepEqual([same().calendar.status, propose().entry.date], ["corrected", "2026-08-18"]);
+  assert.deepEqual([present(same().calendar).status, propose().entry.date], ["corrected", "2026-08-18"]);
   act(ALL26, "dispute", { by: BOB, viewer: BOB });
   assert.equal(same().entry.date, null);
   /* and for another viewer, the reader reads as that viewer. */
