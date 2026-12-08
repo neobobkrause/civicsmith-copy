@@ -31,7 +31,7 @@ const reasonOf = (r) => { if (!("reason" in r)) assert.fail(`no reason: ${JSON.s
 const armOf = (r) => { if (!("arm" in r)) assert.fail(`no arm: ${JSON.stringify(r)}`); return r.arm; };
 /** The action's reminders as `remindersFor` answers them, which the test expects found.
  *  @param {World} w @param {{action: string, viewer: string, now?: number}} args */
-const remindersOf = (w, args) => { const r = w.c.remindersFor(args); if (!("reminders" in r)) assert.fail(`no reminders: ${JSON.stringify(r)}`); return r; };
+const remindersOf = (w, args) => { const r = w.c.remindersFor(args); if (!("reminders" in r) || r.ok !== true) assert.fail(`no reminders: ${JSON.stringify(r)}`); return r; };
 
 test("R4 reminderSet: a member sets, changes and removes their own reminder; it is a row of this module's table and the action's document is byte-identical before and after", () => {
   const w = setUp();

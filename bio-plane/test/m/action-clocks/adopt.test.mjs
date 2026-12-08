@@ -76,7 +76,7 @@ test("R13 a member adopts a standing proposal in one act: the entry, with its ba
     && Array.isArray(kept.trace.skipped) && kept.trace.skipped.length === 1, "the whole trace stays with the proposal");
   /* actions' read answers it; R1 and R3 read it like any other entry (K1440: tracked and told once, whatever its basis). */
   const read = w.actions.actionRead({ id: A, viewer: M });
-  if (!("clock" in read)) assert.fail(JSON.stringify(read).slice(0, 400));
+  if (!("clock" in read) || !Array.isArray(read.clock)) assert.fail(JSON.stringify(read).slice(0, 400));
   assert.equal(read.clock.length, 1);
   const pending = w.c.pendingClocks({ before: "2026-10-01", viewer: M });
   assert.ok(pending.ok, JSON.stringify(pending).slice(0, 400));

@@ -109,7 +109,7 @@ test("R20 clockProposalsFor answers the standing proposals on a visible action, 
   const p = w.c.clockPropose({ target: A, rule: "records_answer", proposer: MACHINE, viewer: MACHINE });
   if (p.proposal === undefined) assert.fail("the machine's proposal of records_answer was refused");
   const r = w.c.clockProposalsFor({ action: A, viewer: M });
-  if (!("proposals" in r)) assert.fail("clockProposalsFor answered no proposals");
+  if (!("proposals" in r) || !Array.isArray(r.proposals)) assert.fail("clockProposalsFor answered no proposals");
   assert.deepEqual([r.ok, r.action, r.limit, r.truncated], [true, A, 500, false]);
   assert.deepEqual(r.proposals.map((/** @type {{key: string}} */ x) => x.key), [`records_answer@${MACHINE}`, `records_answer@${BOB}`], "in (rule, proposer) order");
   const [mach, mine] = r.proposals;
@@ -130,12 +130,12 @@ test("R20 clockProposalsFor answers the standing proposals on a visible action, 
   /* the key it answers is the one clockadopt takes; once adopted, it no longer stands (control). */
   assert.equal(w.c.clockAdopt({ target: A, proposal: mach.key, author: M, viewer: M }).ok, true);
   const standing = w.c.clockProposalsFor({ action: A, viewer: M });
-  if (!("proposals" in standing)) assert.fail("clockProposalsFor answered no proposals");
+  if (!("proposals" in standing) || !Array.isArray(standing.proposals)) assert.fail("clockProposalsFor answered no proposals");
   assert.deepEqual(standing.proposals.map((/** @type {{key: string}} */ x) => x.key), [u.proposal.key]);
   /* a restatement stands again. */
   w.c.clockPropose({ target: A, rule: "records_answer", proposer: MACHINE, viewer: MACHINE });
   const again = w.c.clockProposalsFor({ action: A, viewer: M });
-  if (!("proposals" in again)) assert.fail("clockProposalsFor answered no proposals");
+  if (!("proposals" in again) || !Array.isArray(again.proposals)) assert.fail("clockProposalsFor answered no proposals");
   assert.equal(again.proposals.length, 2);
   /* absent and invisible alike. */
   assert.deepEqual(w.c.clockProposalsFor({ action: "ACTN-2026-0404-x", viewer: M }), actions.noSuchAction("ACTN-2026-0404-x"));
@@ -156,7 +156,7 @@ test("R20 at most 500 proposals are answered, truncated stated; the op clockprop
   sent(w, A, "2026-09-01");
   for (let i = 0; i < 501; i++) assert.equal(w.c.clockPropose({ target: A, rule: "records_answer", proposer: V(`m${String(i).padStart(3, "0")}`), viewer: M }).ok, true);
   const r = w.c.clockProposalsFor({ action: A, viewer: M });
-  if (!("proposals" in r)) assert.fail("clockProposalsFor answered no proposals");
+  if (!("proposals" in r) || !Array.isArray(r.proposals)) assert.fail("clockProposalsFor answered no proposals");
   assert.deepEqual([r.proposals.length, r.truncated, r.limit, clocks.CLOCK_PROPOSALS_MAX], [500, true, 500, 500]);
   const last = r.proposals[499];
   assert.ok(last, "a 500th proposal is answered");
@@ -164,6 +164,6 @@ test("R20 at most 500 proposals are answered, truncated stated; the op clockprop
   const op = /** @param {string} qs @param {{viewer?: string, action?: string} | null} [body] */ (qs, body = null) => clocks.actionClocksOps(w.c, new URL(`https://x/?${qs}`), body).clockproposals();
   assert.deepEqual(op(`action=${A}`, { viewer: M }), actions.noSuchAction(A), "a viewer in the body is not the stamp");
   const o = op(`viewer=${M}`, { action: A });
-  if (!("proposals" in o)) assert.fail("the op answered no proposals");
+  if (!("proposals" in o) || !Array.isArray(o.proposals)) assert.fail("the op answered no proposals");
   assert.deepEqual([o.ok, o.proposals.length, o.truncated], [true, 500, true]);
 });

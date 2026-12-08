@@ -111,7 +111,7 @@ test("R2 (T45) a received rule counts from the receipt actions records when one 
   receipt(w, A, 0, "receipt", "2026-09-02");
   receipt(w, A, 0, "receipt", "2026-09-03T09:30");
   const read = w.actions.actionRead({ id: A, viewer: M });
-  assert.ok("receipts" in read);
+  if (!("receipts" in read) || !Array.isArray(read.receipts)) assert.fail(JSON.stringify(read).slice(0, 400));
   assert.equal(read.receipts.length, 2, "actions' read answers both");
   const r = P();
   assert.ok(r.trace);
@@ -287,7 +287,7 @@ test("R7 (T45) a fifth basis kind, stated: a deadline the other side stated, nam
                             says: word("action-clocks.says.date_side_stated") });
   assert.deepEqual(by[1], { kind: "rule", citation: "Test Stat. § 1.140" }, "a rule keeps its citation words");
   const cal = w.c.clocksIcs({ actions: [A], viewer: M });
-  assert.ok("ics" in cal);
+  if (!("ics" in cal) || typeof cal.ics !== "string") assert.fail(JSON.stringify(cal).slice(0, 400));
   const ics = cal.ics.replace(/\r\n /g, "");
   assert.ok(ics.includes(icsText(word("action-clocks.basis_date_stated", { stated_by: "the Town Clerk", held_in: localize("action-clocks.index.held_in_place", ", held in {place}", { place: "correspondence 0" }), cite: ": the clerk's letter" }))));
   /* the stated entry's words name who stated it and no law. */

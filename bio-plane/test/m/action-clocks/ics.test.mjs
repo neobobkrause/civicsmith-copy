@@ -60,7 +60,7 @@ test("R14 clocksIcs answers one iCalendar file of the pending dated entries of t
   const docs = [w.text(A), w.text(B)];
   const r = w.c.clocksIcs({ actions: [A, B], viewer: M });
   assert.equal(r.ok, true, JSON.stringify(r).slice(0, 300));
-  if (!("ics" in r)) assert.fail("clocksIcs answered no file");
+  if (!("ics" in r) || typeof r.ics !== "string") assert.fail("clocksIcs answered no file");
   assert.deepEqual([r.filename, r.content_type, r.events, r.left_out], ["deadlines.ics", "text/calendar; charset=utf-8", 3, { undated: 1 }]);
   const lines = unfold(r.ics);
   assert.deepEqual([lines[0], lines[1], lines[lines.length - 1]], ["BEGIN:VCALENDAR", "VERSION:2.0", "END:VCALENDAR"]);
@@ -89,7 +89,7 @@ test("R14 clocksIcs answers one iCalendar file of the pending dated entries of t
   /* stable: a second download names the same events by the same UIDs. */
   w.clock.ms += 86400000;
   const again = w.c.clocksIcs({ actions: `${B},${A}`, viewer: M });
-  if (!("ics" in again)) assert.fail("the second download answered no file");
+  if (!("ics" in again) || typeof again.ics !== "string") assert.fail("the second download answered no file");
   assert.deepEqual(readEvents(unfold(again.ics)).map((e) => e.UID).sort(), ev.map((e) => e.UID).sort());
   assert.deepEqual([w.text(A), w.text(B)], docs, "writes nothing");
 });
@@ -97,7 +97,7 @@ test("R14 clocksIcs answers one iCalendar file of the pending dated entries of t
 test("R14 a one-off file the member saves: no address is published, nothing is pushed; an absent or invisible action answers actions.noSuchAction; at most 200 actions", () => {
   const w = setUp();
   const r = w.c.clocksIcs({ actions: [A], viewer: M });
-  if (!("ics" in r)) assert.fail("clocksIcs answered no file");
+  if (!("ics" in r) || typeof r.ics !== "string") assert.fail("clocksIcs answered no file");
   assert.ok(!/https?:|webcal:|mailto:/i.test(r.ics) && !("url" in r), "no address to subscribe to, no outside channel");
   assert.equal(r.says, word("action-clocks.says.file_save_nothing"));
   assert.deepEqual(w.c.clocksIcs({ actions: [A, "ACTN-2026-0404-x"], viewer: M }), actions.noSuchAction("ACTN-2026-0404-x"));
