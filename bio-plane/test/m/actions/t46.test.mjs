@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { world, V, MACHINE, actionMd, CP } from "./fixture.mjs";
 import * as actions from "../../../src/actions/index.mjs";
+/** @import { ClockItem } from "../../../src/actions/index.mjs" */
 /** @import { PromoteAnswer } from "../../../src/promotion/index.mjs" */
 /** @import { FrontMap } from "../../../src/record-grammar/frontmatter.mjs" */
 
@@ -123,9 +124,13 @@ test("R98 dueInstant reads an entry's time of day as action-clocks' dueAtOf does
   assert.equal(actions.dueInstant(e, "America/Halifax"), Date.parse("2026-09-28T20:00:00Z"));
   assert.equal(actions.dueInstant({ ...e, due_zone: "UTC" }, "America/Halifax"), Date.parse("2026-09-28T17:00:00Z"));
   assert.equal(actions.dueInstant({ ...e, due_at: "2026-09-28T17:00:30" }, "UTC"), Date.parse("2026-09-28T17:00:30Z"), "seconds");
-  for (const none of [[{ date: "2026-09-28" }, "UTC"], [e, null], [{ ...e, due_at: "17:00" }, "UTC"], [{ ...e, due_at: "2026-09-29T17:00" }, "UTC"],
-                      [{ ...e, due_zone: "Mars/Olympus" }, "UTC"], [null, "UTC"]])
-    assert.equal(actions.dueInstant(...none), null, JSON.stringify(none));
+  /** @type {[ClockItem, string | null][]} each entry and zone that has no instant */
+  const nones = [[{ date: "2026-09-28" }, "UTC"], [e, null], [{ ...e, due_at: "17:00" }, "UTC"], [{ ...e, due_at: "2026-09-29T17:00" }, "UTC"],
+                 [{ ...e, due_zone: "Mars/Olympus" }, "UTC"], [null, "UTC"]];
+  for (const none of nones) {
+    const [entry, zone] = none;
+    assert.equal(actions.dueInstant(entry, zone), null, JSON.stringify(none));
+  }
 });
 
 /* ================================================================ R99: the keyed sentences, read by key */

@@ -7,6 +7,11 @@ import { migrateActions } from "../../../src/actions/schema.mjs";
 import * as grammar from "../../../src/action-grammar/index.mjs";
 import { get as profileOf, combine } from "../../../../jurisdictions/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
+
+/* A stand-in short of a provider's stated kind, handed on as it is: its kind left unstated until the provider takes what
+   this test hands it (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). */
+/** @param v */
+const unstated = (v) => v;
 const profile = (/** @type {string} */ id) => combine([id]).view;
 
 const A = "ACTN-2026-0001-a";
@@ -17,7 +22,7 @@ test("R12 actionFacts is pure; null for another type or an unparsable document; 
   const md = actionMd(A, [...CP, "action_kind: other", "risk_tier: 2", "clock:", ...CLK("2026-09-14"), ...CLK("2026-09-10", "met")]);
   const view = profile("test-port-ellery");                 /* America/Halifax, UTC-3 in September */
   /* the place is what the caller hands: a view, a zone, null, or a view holding no zone */
-  const at = (/** @type {string} */ iso, /** @type {object | string | null | undefined} */ place = view) => actions.actionFacts(md, Date.parse(iso), place);
+  const at = (/** @type {string} */ iso, /** @type {object | string | null | undefined} */ place = view) => actions.actionFacts(md, Date.parse(iso), unstated(place));
   /* 23:30 on the 14th in Halifax is 02:30 UTC on the 15th: still met that day */
   assert.deepEqual(at("2026-09-15T02:30:00Z"), { kind: "other", risk_tier: 2, counterparty_state: "named", resolution: null,
                                                  clock_next: "2026-09-14", clock_overdue: false });

@@ -9,6 +9,11 @@ import * as AG from "../../../src/action-grammar/index.mjs";
 import { GOLDEN, ROW_NAMES } from "./fixture.mjs";
 import { ROWS_NOW } from "./t45-rows.mjs";
 
+/* A stand-in short of a provider's stated kind, handed on as it is: its kind left unstated until the provider takes what
+   this test hands it (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). */
+/** @param v */
+const unstated = (v) => v;
+
 /* ------------------------------------------------------------------------------------------------ R27 */
 
 const TODAY = "2026-07-02";
@@ -70,7 +75,7 @@ test("R27: a todayIso that names no day passes no entry, so every change is answ
   assert.deepEqual(moves(held, next, "2026-07-02"), []);
   for (const today of [undefined, null, "", "today", "null", "undefined", "Thu Jul 02 2026", "2026-7-2", 20260702, new Date("2026-07-02T12:00:00Z"), {}, []])
     assert.deepEqual(AG.clockMovesNotMechanical(held, next, today), [{ ord: 0, from: "pending", to: "overdue" }], String(today));
-  assert.deepEqual(AG.clockMovesNotMechanical(held, next), [{ ord: 0, from: "pending", to: "overdue" }], "none handed in");
+  assert.deepEqual(unstated(AG.clockMovesNotMechanical)(held, next), [{ ord: 0, from: "pending", to: "overdue" }], "none handed in");
 });
 
 test("R27, R10: pure: frozen inputs read unchanged, the same answers each time, never a throw on junk", () => {

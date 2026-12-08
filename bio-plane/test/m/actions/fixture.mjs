@@ -214,12 +214,12 @@ export function world({ profiles = ["test-port-ellery"], retrieval = true, confo
     /** @param {unknown} m @param {unknown} fn */
     registerProjectionDecoration: (m, fn) => { assert.ok(typeof fn === "function", "a function registered"); reg.decorations.push({ m, fn }); return registrar.registerProjectionDecoration(m, fn); },
   } : null;
-  const a = actionsOf(host, { record: recordAs ? recordAs(record) : record, membership, promotion, retrieval: retrievalSeam, conformance,
-                              content: { captureFor: (/** @type {string} */ id) => captures.get(id) ?? null,
+  const a = actionsOf(host, { record: recordAs ? recordAs(record) : record, membership, promotion, retrieval: retrievalSeam, conformance: unstated(conformance),
+                              content: unstated({ captureFor: (/** @type {string} */ id) => captures.get(id) ?? null,
                                          /** @param {string} s */
-                                         contentContextFor: (s) => context ?? (realContent ? realContent.contentContextFor(s) : {}),
+                                         contentContextFor: (s) => unstated(context ?? (realContent ? realContent.contentContextFor(s) : {})),
                                          /** @param {object} args what actions hands content's mint */
-                                         mint: (args) => present(realContent, "mint").mint(unstated({ ...args, ...(context ? { context } : {}) })) },
+                                         mint: (args) => present(realContent, "mint").mint(unstated({ ...args, ...(context ? { context } : {}) })) }),
                               now: () => clock.ms, ...deps });
   /* the real conformance (the default dep) brings inquiry onto this host through reevaluation: its tables, as the
      store's boot migrates them. */
