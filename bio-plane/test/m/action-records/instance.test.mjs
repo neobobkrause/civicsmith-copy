@@ -2,23 +2,25 @@
    new R15, `case-account` R12's form). */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { world, storage, V, M, MACHINE, A, B, HIDDEN, INFO, ledger, progressionsStandIn, standardsStandIn } from "./fixture.mjs";
+import { world, storage, V, M, MACHINE, A, B, HIDDEN, INFO, ledger, progressionsStandIn, standardsStandIn, asHost } from "./fixture.mjs";
 import { recordOf, RECORD_SCHEMA } from "../../../src/record-core/index.mjs";
 import * as records from "../../../src/action-records/index.mjs";
+/** @import { World } from "./fixture.mjs" */
 
 const SIX = ["action_law_proposals", "action_risk_proposals", "action_seeks_proposals", "action_receipts", "action_scopes", "action_promises"];
 const SEVEN = [...SIX, "action_stakes"];
 const E1 = "ENT-2026-0001-council";
-/* one row in each of the six tables for `id`, through the acts */
+/** One row in each of the six tables for `id`, through the acts. @param {World} w @param {string} id @returns {void} */
 function fill(w, id) {
+  const ar = w.make();
   const out = [
-    w.r.actionLawsPropose({ target: id, laws: [{ level: "state", citation: "X" }], proposer: MACHINE, viewer: MACHINE }),
-    w.r.actionRiskPropose({ target: id, tier: 2, basis: "b", proposer: MACHINE, viewer: MACHINE }),
-    w.r.actionSeeksPropose({ target: id, seeks: [{ progression: "meeting", entity: E1, stage: "notice" }], proposer: MACHINE, viewer: MACHINE }),
-    w.r.actionReceipt({ target: id, ord: 0, at: "2026-09-03", how: "by hand", account: "handed over", viewer: MACHINE, author: M }),
-    w.r.actionScope({ target: id, confidential: true, reason: "r", viewer: MACHINE, author: M }),
-    w.r.actionPromise({ target: id, kind: "other", text: "t", viewer: MACHINE, author: M }),
-    w.r.actionStake({ target: id, stake: "we are the school's neighbours", viewer: MACHINE, author: M })];
+    ar.actionLawsPropose({ target: id, laws: [{ level: "state", citation: "X" }], proposer: MACHINE, viewer: MACHINE }),
+    ar.actionRiskPropose({ target: id, tier: 2, basis: "b", proposer: MACHINE, viewer: MACHINE }),
+    ar.actionSeeksPropose({ target: id, seeks: [{ progression: "meeting", entity: E1, stage: "notice" }], proposer: MACHINE, viewer: MACHINE }),
+    ar.actionReceipt({ target: id, ord: 0, at: "2026-09-03", how: "by hand", account: "handed over", viewer: MACHINE, author: M }),
+    ar.actionScope({ target: id, confidential: true, reason: "r", viewer: MACHINE, author: M }),
+    ar.actionPromise({ target: id, kind: "other", text: "t", viewer: MACHINE, author: M }),
+    ar.actionStake({ target: id, stake: "we are the school's neighbours", viewer: MACHINE, author: M })];
   for (const r of out) assert.equal(r.ok, true, JSON.stringify(r).slice(0, 200));
 }
 
@@ -38,27 +40,32 @@ test("R11 the seven tables (ACTION_RECORDS_TABLES) are this module's, keyed by b
   fill(w, A); fill(w, B);
   w.record.purge({ bundleId: A });
   for (const t of SEVEN) {
-    assert.equal(w.row(`SELECT COUNT(*) AS n FROM ${t} WHERE bundle_id=?`, A).n, 0, `${t}: the purged action's rows cleared`);
-    assert.equal(w.row(`SELECT COUNT(*) AS n FROM ${t} WHERE bundle_id=?`, B).n, 1, `${t}: another action's rows kept`);
+    assert.equal(w.row(`SELECT COUNT(*) AS n FROM ${t} WHERE bundle_id=?`, A)?.n, 0, `${t}: the purged action's rows cleared`);
+    assert.equal(w.row(`SELECT COUNT(*) AS n FROM ${t} WHERE bundle_id=?`, B)?.n, 1, `${t}: another action's rows kept`);
   }
   w.record.purge({});
-  for (const t of SEVEN) assert.equal(w.row(`SELECT COUNT(*) AS n FROM ${t}`).n, 0, `${t}: the whole-store purge`);
+  for (const t of SEVEN) assert.equal(w.row(`SELECT COUNT(*) AS n FROM ${t}`)?.n, 0, `${t}: the whole-store purge`);
   /* an invisible action is answered exactly as an absent one, by every act */
   const v = world({ deps: { progressions: progressionsStandIn() } });
   v.hidden(HIDDEN, ledger("sent"));
   const ABSENT = "ACTN-2026-0404-none";
+  const vr = v.make();
+  /** @param {string} target */
   const asks = (target) => [
-    v.r.actionLawsPropose({ target, laws: [{ level: "state", citation: "X" }], proposer: M, viewer: M }),
-    v.r.actionRiskPropose({ target, tier: 2, basis: "b", proposer: M, viewer: M }),
-    v.r.actionSeeksPropose({ target, seeks: [{ progression: "meeting", entity: E1, stage: "notice" }], proposer: M, viewer: M }),
-    v.r.actionReceipt({ target, ord: 0, at: "2026-09-03", how: "h", account: "a", viewer: M, author: M }),
-    v.r.actionScope({ target, confidential: true, reason: "r", viewer: M, author: M }),
-    v.r.actionPromise({ target, kind: "other", text: "t", viewer: M, author: M }),
-    v.r.actionStake({ target, stake: "s", viewer: M, author: M })];
+    vr.actionLawsPropose({ target, laws: [{ level: "state", citation: "X" }], proposer: M, viewer: M }),
+    vr.actionRiskPropose({ target, tier: 2, basis: "b", proposer: M, viewer: M }),
+    vr.actionSeeksPropose({ target, seeks: [{ progression: "meeting", entity: E1, stage: "notice" }], proposer: M, viewer: M }),
+    vr.actionReceipt({ target, ord: 0, at: "2026-09-03", how: "h", account: "a", viewer: M, author: M }),
+    vr.actionScope({ target, confidential: true, reason: "r", viewer: M, author: M }),
+    vr.actionPromise({ target, kind: "other", text: "t", viewer: M, author: M }),
+    vr.actionStake({ target, stake: "s", viewer: M, author: M })];
   const hid = asks(HIDDEN), abs = asks(ABSENT);
   hid.forEach((r, i) => assert.deepEqual({ ...r, action: null }, { ...abs[i], action: null }, `act ${i}: invisible as absent`));
-  for (const r of hid) assert.deepEqual([r.reason, r.action], ["NO_SUCH_ACTION", HIDDEN]);
-  for (const t of SEVEN) assert.equal(v.row(`SELECT COUNT(*) AS n FROM ${t}`).n, 0, t);
+  for (const r of hid) {
+    assert.ok("reason" in r && "action" in r);
+    assert.deepEqual([r.reason, r.action], ["NO_SUCH_ACTION", HIDDEN]);
+  }
+  for (const t of SEVEN) assert.equal(v.row(`SELECT COUNT(*) AS n FROM ${t}`)?.n, 0, t);
   fill(v, HIDDEN); /* control: a viewer who sees it (a machine credential, membership R43) */
 });
 
@@ -68,42 +75,44 @@ test("R13 no place is named in this module's behaviour or outward text: with the
   w.action(A, ledger("sent", "received"));
   w.doc(INFO);
   fill(w, A);
+  const ar = w.make();
   const answers = [
-    w.r.lawProposalsFor(A), w.r.riskProposalsFor(A), w.r.seeksProposalsFor(A), w.r.receiptsOf(A), w.r.scopeOf(A), w.r.promisesOf(A),
-    w.r.lawProposalsFor(B), w.r.riskProposalsFor(B), w.r.seeksProposalsFor(B),
-    w.r.lawEntries([]), w.r.lawEntries([{ level: "x" }]), w.r.badRiskTier(A, 9, "the act"), w.r.standardSeen("STD-2026-0404-x", M),
-    w.r.seeksRefusal({ action_kind: "records_request", seeks: [{ progression: "zoning", entity: E1, stage: "x" }] }),
-    w.r.actionLawsPropose({ target: A, laws: [{ level: "state", citation: "Y" }], proposer: M, viewer: M }),
-    w.r.actionRiskPropose({ target: A, tier: 3, basis: "b", proposer: M, viewer: M }),
-    w.r.actionReceipt({ target: A, ord: 1, at: "2026-09-03", how: "h", account: "a", viewer: M, author: M }),
-    w.r.actionReceipt({ target: A, ord: 0, at: "2026-09-03", how: "h", artifactSha: "e".repeat(64), viewer: M, author: M }),
-    w.r.actionScope({ target: A, confidential: false, reason: "r", viewer: M, author: M }),
-    w.r.actionScope({ target: A, confidential: false, reason: "r", viewer: M, author: M }),
-    w.r.actionPromise({ target: A, kind: "x", text: "t", viewer: M, author: M }),
-    w.r.actionPromise({ target: A, kind: "other", text: "t", viewer: MACHINE, author: MACHINE }),
-    w.r.stakeOf(A), w.r.actionStake({ target: A, stake: "s", viewer: M, author: M }),
-    w.r.actionStake({ target: A, stake: "x".repeat(1001), viewer: M, author: M }),
-    w.r.actionStake({ target: A, stake: "s", viewer: M, author: MACHINE })];
+    ar.lawProposalsFor(A), ar.riskProposalsFor(A), ar.seeksProposalsFor(A), ar.receiptsOf(A), ar.scopeOf(A), ar.promisesOf(A),
+    ar.lawProposalsFor(B), ar.riskProposalsFor(B), ar.seeksProposalsFor(B),
+    ar.lawEntries([]), ar.lawEntries([{ level: "x" }]), ar.badRiskTier(A, 9, "the act"), ar.standardSeen("STD-2026-0404-x", M),
+    ar.seeksRefusal({ action_kind: "records_request", seeks: [{ progression: "zoning", entity: E1, stage: "x" }] }),
+    ar.actionLawsPropose({ target: A, laws: [{ level: "state", citation: "Y" }], proposer: M, viewer: M }),
+    ar.actionRiskPropose({ target: A, tier: 3, basis: "b", proposer: M, viewer: M }),
+    ar.actionReceipt({ target: A, ord: 1, at: "2026-09-03", how: "h", account: "a", viewer: M, author: M }),
+    ar.actionReceipt({ target: A, ord: 0, at: "2026-09-03", how: "h", artifactSha: "e".repeat(64), viewer: M, author: M }),
+    ar.actionScope({ target: A, confidential: false, reason: "r", viewer: M, author: M }),
+    ar.actionScope({ target: A, confidential: false, reason: "r", viewer: M, author: M }),
+    ar.actionPromise({ target: A, kind: "x", text: "t", viewer: M, author: M }),
+    ar.actionPromise({ target: A, kind: "other", text: "t", viewer: MACHINE, author: MACHINE }),
+    ar.stakeOf(A), ar.actionStake({ target: A, stake: "s", viewer: M, author: M }),
+    ar.actionStake({ target: A, stake: "x".repeat(1001), viewer: M, author: M }),
+    ar.actionStake({ target: A, stake: "s", viewer: M, author: MACHINE })];
   const text = JSON.stringify(answers);
   for (const place of ["Port Ellery", "Oakland", "Alameda", "California", "Hayward"])
     assert.equal(text.includes(place), false, `no answer names ${place}`);
   /* control: the scan sees a place where one is written (the fixture's counterparty body is in the action's bytes) */
-  assert.equal(w.text(A).includes("Port Ellery"), true);
+  assert.equal(w.text(A)?.includes("Port Ellery"), true);
 });
 
 test("R15 actionRecordsOf answers the one instance per host; its deps reached lazily on the host unless given; at creation it creates its seven tables (the six with actions' DDL), keeping a running store's rows and adding action_law_proposals' standard column where absent", () => {
   const w = world();
-  assert.equal(records.actionRecordsOf(w.host), w.r, "the same instance, whatever deps a later caller gives");
-  assert.equal(records.actionRecordsOf(w.host, { record: null }), w.r);
+  assert.equal(records.actionRecordsOf(asHost(w.host)), w.r, "the same instance, whatever deps a later caller gives");
+  assert.equal(records.actionRecordsOf(asHost(w.host), { record: null }), w.r);
   assert.ok(w.r instanceof records.ActionRecords);
   /* deps not given are reached on the host: the real modules */
-  assert.equal(typeof w.r.membership.memberList, "function", "membership on the host");
-  assert.equal(typeof w.r.progressions.readProgression, "function", "progressions on the host");
-  assert.equal(typeof w.r.standards.standardRead, "function", "standards on the host");
+  assert.equal(typeof w.r.membership?.memberList, "function", "membership on the host");
+  assert.equal(typeof w.r.progressions?.readProgression, "function", "progressions on the host");
+  assert.equal(typeof w.r.standards?.standardRead, "function", "standards on the host");
   /* given deps win */
   const prog = progressionsStandIn(), std = standardsStandIn();
   const g = world({ deps: { progressions: prog, standards: std } });
-  assert.equal(g.r.progressions, prog); assert.equal(g.r.standards, std);
+  const gr = g.make();
+  assert.equal(gr.progressions, prog); assert.equal(gr.standards, std);
   /* a running store's tables, created by actions' DDL before the split and before `standard` existed, keep their rows */
   const st = storage();
   const host = { storage: st };
@@ -117,7 +126,7 @@ test("R15 actionRecordsOf answers the one instance per host; its deps reached la
   st.db.exec(`INSERT INTO action_scopes VALUES ('${A}', 1, 1, 'kept', 'member:alice', '2026-01-01T00:00:00Z')`);
   const record = recordOf(host, { evidence: null });
   record.migrate();
-  const r = records.actionRecordsOf(host, { record });
+  const r = records.actionRecordsOf(asHost(host), { record });
   assert.ok(st.sql.exec(`PRAGMA table_info(action_law_proposals)`).toArray().some((c) => c.name === "standard"), "standard added");
   assert.deepEqual(r.lawProposalsFor(A).proposals.map((p) => p.laws), [[{ level: "state", citation: "Old Act" }]], "rows kept, no data move");
   assert.equal(r.confidential(A), true, "a scope stated before the split stands");
@@ -140,43 +149,59 @@ test("R15 a refused declaration is thrown at creation and no instance is kept; c
 test("R15 actionRecordsOps publishes one route arm per act, each answering exactly what its act answers; the target from the query, else the body; the stamps from the query only; a catalogue-backed refusal with its row", () => {
   const w = world({ deps: { progressions: progressionsStandIn() } });
   w.action(A, ledger("sent"));
-  const ops = (qs, body = null) => records.actionRecordsOps(w.r, new URL(`https://x/?${qs}`), body);
+  const ar = w.make();
+  /** @param {string} qs @param {unknown} [body] */
+  const ops = (qs, body = null) => records.actionRecordsOps(ar, new URL(`https://x/?${qs}`), body);
   /* one arm per act of R1–R6, R17 and R19 */
   const served = Object.keys(ops(""));
   assert.equal(served.length, 8, "one arm per act");
   assert.ok(served.includes("actionstake") && served.includes("actioninquiry"), "R17 and R19 ride on the same map");
-  for (const f of Object.values(ops(""))) assert.equal(typeof f, "function");
+  const arms = ops("");
+  for (const f of [arms.actionlawspropose, arms.actionseekspropose, arms.actionriskpropose, arms.actionreceipt, arms.actionscope,
+    arms.actionpromise, arms.actionstake, arms.actioninquiry]) assert.equal(typeof f, "function");
   /* the stamps are the query's: a body naming another proposer, author or viewer is not read */
   const lp = ops(`target=${A}&viewer=${MACHINE}&proposer=${MACHINE}`, { laws: [{ level: "state", citation: "X" }], proposer: M, viewer: M }).actionlawspropose();
+  assert.ok(lp.ok);
   assert.deepEqual([lp.ok, lp.proposal.by], [true, MACHINE]);
   const noStamp = ops(`target=${A}`, { laws: [{ level: "state", citation: "X" }], proposer: M }).actionlawspropose();
+  assert.ok("reason" in noStamp);
   assert.equal(noStamp.reason, "NO_AUTHOR", "a body's proposer never stamps");
   const sc = ops(`viewer=${M}&author=${M}`, { target: A, confidential: true, reason: "r", author: V("bob") }).actionscope();
+  assert.ok(sc.ok);
   assert.deepEqual([sc.ok, sc.by, sc.target], [true, M, A], "the target from the body when the query has none; the author the query's");
   const scNo = ops(`viewer=${M}`, { target: A, confidential: false, reason: "r", author: M }).actionscope();
+  assert.ok("reason" in scNo);
   assert.equal(scNo.reason, "MACHINE_CANNOT_SET_SCOPE", "a body's author never stamps");
-  assert.ok(scNo.check && scNo.translation, "with its row");
+  assert.ok("check" in scNo && "translation" in scNo && scNo.check && scNo.translation, "with its row");
   /* the query's target wins over the body's */
-  assert.equal(ops(`target=ACTN-2026-0404-x&viewer=${M}&proposer=${M}`, { target: A, tier: 1, basis: "b" }).actionriskpropose().reason, "NO_SUCH_ACTION");
+  const elsewhere = ops(`target=ACTN-2026-0404-x&viewer=${M}&proposer=${M}`, { target: A, tier: 1, basis: "b" }).actionriskpropose();
+  assert.ok("reason" in elsewhere);
+  assert.equal(elsewhere.reason, "NO_SUCH_ACTION");
   /* tier and basis from the query, else the body */
   const rk = ops(`target=${A}&viewer=${M}&proposer=${M}&tier=2`, { tier: 3, basis: "from the body" }).actionriskpropose();
+  assert.ok(rk.ok);
   assert.deepEqual([rk.ok, rk.proposal.tier, rk.proposal.basis], [true, 2, "from the body"]);
   const bt = ops(`target=${A}&viewer=${M}&proposer=${M}&tier=9&basis=b`).actionriskpropose();
+  assert.ok("reason" in bt && "check" in bt);
   assert.deepEqual([bt.reason, bt.check], ["BAD_RISK_TIER", "C-90.2"]);
   /* seeks from the body, else the query */
   const sk = ops(`target=${A}&viewer=${M}&proposer=${M}&seeks=${encodeURIComponent(JSON.stringify([{ progression: "budget", entity: E1, stage: "adopted" }]))}`).actionseekspropose();
+  assert.ok(sk.ok);
   assert.deepEqual([sk.ok, sk.proposal.seeks.map((x) => x.stage)], [true, ["adopted"]]);
   /* receipt and promise: every field from the query, else the body */
   const rc = ops(`target=${A}&viewer=${M}&author=${M}`, { ord: 0, kind: "service", at: "2026-09-03", how: "post", party: "clerk", account: "a" }).actionreceipt();
+  assert.ok(rc.ok);
   assert.deepEqual([rc.ok, rc.kind, rc.party, rc.how], [true, "service", "clerk", "post"]);
   const pm = ops(`target=${A}&viewer=${M}&author=${M}&kind=embargo`, { kind: "other", text: "until the 9th" }).actionpromise();
+  assert.ok(pm.ok);
   assert.deepEqual([pm.ok, pm.kind, pm.text], [true, "embargo", "until the 9th"]);
   const ends = ops(`target=${A}&viewer=${M}&author=${M}&ends=${pm.seq}`, { kind: "embargo", text: "lifted" }).actionpromise();
+  assert.ok(ends.ok && "ends" in ends);
   assert.deepEqual([ends.ok, ends.ends], [true, pm.seq]);
   /* exactly what the act answers: the same call through the act and through the op (on twin worlds) */
   const twin = () => { const t = world(); t.action(A, ledger("sent")); return t; };
   const t1 = twin(), t2 = twin();
-  const viaAct = t1.r.actionPromise({ target: A, kind: "other", text: "t", viewer: M, author: M });
-  const viaOp = records.actionRecordsOps(t2.r, new URL(`https://x/?target=${A}&kind=other&text=t&viewer=${M}&author=${M}`), null).actionpromise();
+  const viaAct = t1.make().actionPromise({ target: A, kind: "other", text: "t", viewer: M, author: M });
+  const viaOp = records.actionRecordsOps(t2.make(), new URL(`https://x/?target=${A}&kind=other&text=t&viewer=${M}&author=${M}`), null).actionpromise();
   assert.deepEqual(viaOp, viaAct);
 });
