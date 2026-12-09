@@ -6,6 +6,7 @@ import * as clocks from "../../../src/action-clocks/index.mjs";
 
 test("R1: pendingClocksRefusal is PENDING_CLOCKS_BAD_BEFORE (C-117.5), echoing the `before` it was given", () => {
   const a = pendingClocksRefusal();
+  if (a.ok) assert.fail("pendingClocks answered a page, not a refusal");
   assert.deepEqual([a.ok, a.reason, a.code, a.check, a.before],
     [false, "PENDING_CLOCKS_BAD_BEFORE", "PENDING_CLOCKS_BAD_BEFORE", "C-117.5", "x"]);
   assert.equal(a.translation, clocks.ACTION_CLOCK_CHECKS.PENDING_CLOCKS_BAD_BEFORE.translation);

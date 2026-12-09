@@ -8,6 +8,26 @@
 
 import { word } from '../setup-words/index.mjs';
 
+/**
+ * One row: its check, the site that mints it, and its translation.
+ * @typedef {{check: string, where: string, translation: string}} ActionClockCheckRow
+ */
+/**
+ * A code this module's rows are keyed by.
+ * @typedef {"PENDING_CLOCKS_BAD_BEFORE" | "MACHINE_CANNOT_SET_REMINDER" | "REMINDER_REFUSED" | "NO_SUCH_REMINDER"
+ *   | "MACHINE_CANNOT_ADOPT_CLOCK" | "NO_SUCH_CLOCK_PROPOSAL" | "CLOCK_PROPOSAL_UNDETERMINED" | "MACHINE_CANNOT_STATE_CLOCK"
+ *   | "CLOCK_ENTRY_REFUSED"} ActionClockCheckCode
+ */
+/**
+ * R1, R4, R6, R13, R18: the module's rows, by code.
+ * @typedef {{PENDING_CLOCKS_BAD_BEFORE: ActionClockCheckRow, MACHINE_CANNOT_SET_REMINDER: ActionClockCheckRow,
+ *   REMINDER_REFUSED: ActionClockCheckRow, NO_SUCH_REMINDER: ActionClockCheckRow,
+ *   MACHINE_CANNOT_ADOPT_CLOCK: ActionClockCheckRow, NO_SUCH_CLOCK_PROPOSAL: ActionClockCheckRow,
+ *   CLOCK_PROPOSAL_UNDETERMINED: ActionClockCheckRow, MACHINE_CANNOT_STATE_CLOCK: ActionClockCheckRow,
+ *   CLOCK_ENTRY_REFUSED: ActionClockCheckRow}} ActionClockChecks
+ */
+
+/** @type {ActionClockChecks} */
 export const ACTION_CLOCK_CHECKS = {
   /* R1: the date the pending-clock read looks before is a date; the condition is this read's own. */
   PENDING_CLOCKS_BAD_BEFORE: {
