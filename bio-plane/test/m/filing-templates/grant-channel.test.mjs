@@ -6,15 +6,27 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { seeded, draft, V, MACHINE, TEXT, secret } from "./fixture.mjs";
 import * as ft from "../../../src/filing-templates/index.mjs";
+/** @import { Seeded } from "./fixture.mjs" */
+/** An op these tests call by its name. @typedef {"templatereviewgrant" | "templatereview" | "templatecomment" | "templatecomments" | "templateread"} OpName */
+/** An internal request's query, name to value. @typedef {{readonly [name: string]: string}} Query */
+/** An internal request's body, as a caller sends it. @typedef {{readonly [field: string]: unknown}} Body */
 
 const A = V("alice"), B = V("bob");
-const row = (c) => ft.FILING_TEMPLATE_CHECKS[c];
+const ROWS = new Map(Object.entries(ft.FILING_TEMPLATE_CHECKS));
+/** The row of code `c` in this module's table. @param {string} c */
+const row = (c) => { const r = ROWS.get(c); assert.ok(r, c); return r; };
+/** @param {Seeded} w @param {OpName} name @param {Query} query @param {Body} [body] */
 const op = (w, name, query, body = {}) =>
   ft.filingTemplatesOps(w.ft, new URL(`https://plane.example/op?${new URLSearchParams(query)}`), body)[name]();
 const dead = JSON.stringify(ft.noTemplateGrant());
+/** A query over another, the second's values winning. @param {Query} a @param {Query} b @returns {Query} */
+const query2 = (a, b) => ({ ...a, ...b });
+/** A body over another, the second's fields winning. @param {Body} a @param {Body} b @returns {Body} */
+const body2 = (a, b) => ({ ...a, ...b });
+/** @param {unknown} a @param {unknown} b @param {string} [msg] */
 const same = (a, b, msg) => assert.equal(JSON.stringify(a), JSON.stringify(b), msg);
 
-/* A draft in P with a live grant opened through the op, its digest in the body. */
+/** A draft in P with a live grant opened through the op, its digest in the body. @param {Seeded} w @param {string} [s] */
 function opened(w, s = "live") {
   const d = draft(w);
   const g = op(w, "templatereviewgrant", { author: A, viewer: A }, { version: d.version, recipient: "Pat Lawyer",
@@ -26,8 +38,9 @@ function opened(w, s = "live") {
 test("R27 templatereviewgrant takes the new grant's secretSha from the body only: a digest only in the query is refused GRANT_NO_SECRET, writing nothing, as a call carrying none; with both, the body's is the grant's; by and viewer stay query stamps", () => {
   const w = seeded();
   const d = draft(w);
-  const ask = (query, body = {}) => op(w, "templatereviewgrant", { author: A, viewer: A, ...query },
-                                       { version: d.version, recipient: "R", organisation: "O", ...body });
+  /** @param {Query} query @param {Body} [body] */
+  const ask = (query, body = {}) => op(w, "templatereviewgrant", query2({ author: A, viewer: A }, query),
+                                       body2({ version: d.version, recipient: "R", organisation: "O" }, body));
   /* only in the query: refused, nothing written, byte-identical to the call with no digest at all */
   const before = w.snapshot();
   const onlyQuery = ask({ secretSha: secret("q") });
@@ -38,7 +51,7 @@ test("R27 templatereviewgrant takes the new grant's secretSha from the body only
   /* negative control: in the body it mints the grant, and that digest opens the door */
   const ok = ask({}, { secretSha: secret("b") });
   assert.equal(ok.ok, true, JSON.stringify(ok));
-  assert.equal(w.rows(`SELECT secret_sha FROM tpl_grants`)[0].secret_sha, secret("b"));
+  assert.equal(w.rows(`SELECT secret_sha FROM tpl_grants`)[0]?.secret_sha, secret("b"));
   assert.equal(w.ft.templateRead({ secretSha: secret("b") }).version.id, d.version);
   /* both: the body's digest is the grant's; the query's is never read and opens nothing */
   const both = ask({ secretSha: secret("q2") }, { secretSha: secret("b2") });
@@ -58,7 +71,8 @@ test("R27 templatereview's grant door takes secretSha from the body only: a live
   const w = seeded();
   const d = opened(w);
   w.ft.templateSubmit({ version: d.version, reviewers: ["frank"], author: A, viewer: A });
-  const rv = (query, body = {}) => op(w, "templatereview", query, { version: d.version, outcome: "no_concerns", scope: "s", ...body });
+  /** @param {Query} query @param {Body} [body] */
+  const rv = (query, body = {}) => op(w, "templatereview", query, body2({ version: d.version, outcome: "no_concerns", scope: "s" }, body));
   /* a stranger with the live digest only in the query: as one with none (unstamped, refused by shape), nothing written */
   const before = w.snapshot();
   const stranger = rv({ secretSha: secret("live") });
@@ -84,7 +98,8 @@ test("R27 templatereview's grant door takes secretSha from the body only: a live
 test("R27 templatecomment's grant door takes secretSha from the body only: a live digest only in the query opens no door and is answered as the call carrying none; with both, the body's decides", () => {
   const w = seeded();
   const d = opened(w);
-  const c = (query, body = {}) => op(w, "templatecomment", query, { template: d.template, version: d.version, text: "note", ...body });
+  /** @param {Query} query @param {Body} [body] */
+  const c = (query, body = {}) => op(w, "templatecomment", query, body2({ template: d.template, version: d.version, text: "note" }, body));
   const before = w.snapshot();
   const stranger = c({ secretSha: secret("live") });
   same(stranger, c({}), "as the call carrying no secretSha");
@@ -107,6 +122,7 @@ test("R27 templatecomments' grant door takes secretSha from the body only, its a
   const w = seeded();
   const d = opened(w);
   w.ft.templateComment({ template: d.template, version: d.version, text: "first", author: B, viewer: B });
+  /** @param {Query} query @param {Body} [body] */
   const cs = (query, body = {}) => op(w, "templatecomments", query, body);
   /* a stranger with the live digest only in the query: as one with none */
   const stranger = cs({ secretSha: secret("live") });
@@ -131,6 +147,7 @@ test("R27 templatecomments' grant door takes secretSha from the body only, its a
 test("R27 templateread's grant door takes secretSha from the body only, its arguments too (control-plane R59's POST): a live digest only in the query opens no door and is answered as the call carrying none; with both, the body's decides", () => {
   const w = seeded();
   const d = opened(w);
+  /** @param {Query} query @param {Body} [body] */
   const rd = (query, body = {}) => op(w, "templateread", query, body);
   const stranger = rd({ secretSha: secret("live") });
   same(stranger, rd({}), "as the call carrying no secretSha");

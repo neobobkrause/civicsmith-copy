@@ -6,12 +6,18 @@ import assert from "node:assert/strict";
 import { seeded, draft, approved, V, MACHINE, TEST, HARBOUR, TEXT, sha, twoProfiles } from "./fixture.mjs";
 import * as ft from "../../../src/filing-templates/index.mjs";
 import * as jurisdictions from "../../../../jurisdictions/index.mjs";
+/** @import { Seeded } from "./fixture.mjs" */
+/** The fields a test sets on a call, over its defaults: any value, a refused one among them. @typedef {{readonly [field: string]: unknown}} Fields */
 
 const A = V("alice");
+/** @param {Seeded} w @param {Fields} [x] */
 const make = (w, x = {}) => w.ft.templateDraft({ project: w.P, kind: "records_request", use: "file", profiles: [TEST],
                                                  name: "Ask", text: TEXT, author: A, viewer: A, ...x });
 const code = (r) => [r.ok, r.reason, r.code, r.check, r.translation];
-const row = (c) => ft.FILING_TEMPLATE_CHECKS[c];
+const ROWS = new Map(Object.entries(ft.FILING_TEMPLATE_CHECKS));
+/** The row of code `c` in this module's table. @param {string} c */
+const row = (c) => { const r = ROWS.get(c); assert.ok(r, c); return r; };
+/** @param {string} c */
 const refused = (r, c) => { assert.deepEqual(code(r), [false, c, c, row(c).check, row(c).translation], JSON.stringify(r).slice(0, 300)); return r; };
 
 test("R1 a template is {id, kind, use, profiles, name, scope, origin, versions}: an opaque TPL- id (never a counter), scope its project, origin group", () => {
@@ -36,7 +42,7 @@ test("R1 the template's own refusals, in order, each with a negative control: ki
   assert.equal(ku.profile, TEST, "naming the profile");
   /* a kind present in one named profile and absent from the other is refused, naming the other */
   const p2 = twoProfiles.get(HARBOUR);
-  assert.ok(p2.action_kinds.some((k) => k.kind === "bylaw_complaint"));
+  assert.ok((p2?.action_kinds ?? []).some((k) => k.kind === "bylaw_complaint"));
   for (const use of ["filing", "", null, "FILE"]) refused(make(w, { use }), "TEMPLATE_USE_REFUSED");
   refused(make(w, { profiles: ["nowhere"] }), "TEMPLATE_PROFILE_UNKNOWN");
   refused(make(w, { profiles: [] }), "TEMPLATE_PROFILE_UNKNOWN");
@@ -213,6 +219,7 @@ test("R21 TEMPLATE_STATES, TEMPLATE_USES and REVIEW_OUTCOMES are exported frozen
 
 test("R3 (C65): a template kept from a filing is accepted for the project's owner and for a joined member, in the project the action belongs to; a member outside it, an invited one and a filing with no project are refused", () => {
   const w = seeded();
+  /** @param {string} who @param {string | null} project @param {string} name */
   const keep = (who, project, name) => w.ft.templateDraft({ project, kind: "records_request", use: "file", profiles: [TEST], name, text: TEXT,
     from: { filing: "FIL-2026-0001", sha: sha(TEXT) }, author: V(who), viewer: V(who) });
   // alice owns P, frank is a joined member of it
