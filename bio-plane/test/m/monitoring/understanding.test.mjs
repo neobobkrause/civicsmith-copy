@@ -68,7 +68,7 @@ function gatheringWorld(requests) {
   return { w, calls };
 }
 /** The object of `[key, value]` pairs, as Object.fromEntries makes it, its values' kind kept.
- *  @template T @param {[string, T][]} pairs @returns {{[key: string]: T}} */
+ *  @template T @param {[string, T][]} pairs */
 const byKey = (pairs) => Object.fromEntries(pairs);
 /** The locator a call was asked through the capture-request arm (every call below is one). @param {AcquireCall} c */
 const locatorOf = (c) => {
@@ -632,7 +632,9 @@ test("R35 when a clock is marked overdue or a response is recorded against an ac
     meta: { object_type: "action", title: "ACTN-2026-0730-esc", current_state: "planned", created: "2026-09-01T00:00:00Z", last_updated: "2026-09-28T12:00:00Z" },
     files: [{ path: "bundle.md", text: withReply, bytes: Buffer.byteLength(withReply), sha256: sha(withReply) }] });
   assert.equal(rr.ok, true, JSON.stringify(rr).slice(0, 300));
-  await new Promise((res) => setTimeout(res, 5));
+  /** @type {Promise<void>} */
+  const settled = new Promise((res) => setTimeout(res, 5));
+  await settled;
   assert.equal(calls.length, 1, "asked once the response was recorded");
   const seen = w.m.escalationsSeen();
   assert.ok(seen, "escalation was asked");
