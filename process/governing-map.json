@@ -136,9 +136,9 @@
       "path": "process/decisions/arch.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 5512,
+      "bytes": 5640,
       "header": null,
-      "lines": 52,
+      "lines": 53,
       "last_section": null,
       "homes": [
         {
@@ -385,6 +385,11 @@
           "subject": "A listing the tool cannot write — arch/a-listing-the-tool-cannot-write.md",
           "line": 52,
           "key": "process/decisions/arch.md§a listing the tool cannot write arch a"
+        },
+        {
+          "subject": "A module's test that walks every other module's",
+          "line": 53,
+          "key": "process/decisions/arch.md§a module s test that walks every other"
         }
       ]
     },
@@ -417,6 +422,22 @@
           "subject": "A listing the tool cannot write",
           "line": 1,
           "key": "A listing the tool cannot write"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/a-module-s-test-that-walks-every-other-module-s-families.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 1439,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "A module's test that walks every other module's families",
+          "line": 1,
+          "key": "A module's test that walks every other module's families"
         }
       ]
     },
@@ -1160,9 +1181,9 @@
       "path": "process/decisions/owner.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 2535,
+      "bytes": 2707,
       "header": null,
-      "lines": 27,
+      "lines": 29,
       "last_section": null,
       "homes": [
         {
@@ -1284,6 +1305,16 @@
           "subject": "Finishing only the named open jobs — owner/finishing-only-the-named-open-jobs.md",
           "line": 27,
           "key": "process/decisions/owner.md§finishing only the named open jobs owner finishing"
+        },
+        {
+          "subject": "The purposes after converting every module — owner/the-purposes-after-converting-every-module.md",
+          "line": 28,
+          "key": "process/decisions/owner.md§the purposes after converting every module owner the"
+        },
+        {
+          "subject": "following's test correction — owner/following-s-test-correction.md",
+          "line": 29,
+          "key": "process/decisions/owner.md§following s test correction owner following s test"
         }
       ]
     },
@@ -1371,9 +1402,9 @@
       "path": "process/decisions/owner/dropping-tranche-t2.md",
       "group": "record-owner",
       "kind": "subject",
-      "bytes": 501,
+      "bytes": 949,
       "header": null,
-      "lines": 5,
+      "lines": 6,
       "last_section": null,
       "homes": [
         {
@@ -1416,6 +1447,22 @@
       ]
     },
     {
+      "path": "process/decisions/owner/following-s-test-correction.md",
+      "group": "record-owner",
+      "kind": "subject",
+      "bytes": 1123,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "following's test correction",
+          "line": 1,
+          "key": "following's test correction"
+        }
+      ]
+    },
+    {
       "path": "process/decisions/owner/halting-development.md",
       "group": "record-owner",
       "kind": "subject",
@@ -1451,9 +1498,9 @@
       "path": "process/decisions/owner/keeping-case-authoring-s-session.md",
       "group": "record-owner",
       "kind": "subject",
-      "bytes": 906,
+      "bytes": 1106,
       "header": null,
-      "lines": 5,
+      "lines": 6,
       "last_section": null,
       "homes": [
         {
@@ -1499,9 +1546,9 @@
       "path": "process/decisions/owner/process-version.md",
       "group": "record-owner",
       "kind": "subject",
-      "bytes": 14446,
+      "bytes": 14657,
       "header": null,
-      "lines": 48,
+      "lines": 49,
       "last_section": null,
       "homes": [
         {
@@ -1547,9 +1594,9 @@
       "path": "process/decisions/owner/slots.md",
       "group": "record-owner",
       "kind": "subject",
-      "bytes": 6569,
+      "bytes": 7350,
       "header": null,
-      "lines": 27,
+      "lines": 29,
       "last_section": null,
       "homes": [
         {
@@ -1636,6 +1683,22 @@
           "subject": "The paused tranche T53",
           "line": 1,
           "key": "The paused tranche T53"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/owner/the-purposes-after-converting-every-module.md",
+      "group": "record-owner",
+      "kind": "subject",
+      "bytes": 2153,
+      "header": null,
+      "lines": 6,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "The purposes after converting every module",
+          "line": 1,
+          "key": "The purposes after converting every module"
         }
       ]
     },
