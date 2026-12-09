@@ -3740,14 +3740,15 @@ export class Filings {
   }
 }
 
-/* The one instance per host. Its kind, and so `filingsOf`'s answer, is left unstated until the services' answers are
-   stated: a stated `Filings` hands each caller the services' answers as the code builds them, whose members its
-   callers read without the run-time check that would tell a union's members apart. */
+/* The one instance per host, and so `filingsOf`'s answer: a `Filings`. Its services' answers are the ones the code
+   builds; a caller reads a union's members after the check that tells them apart. */
+/** @type {WeakMap<FilingsHost, Filings>} */
 const instances = new WeakMap();
 
 /** K61: the one instance per host, created on the first call with `deps`. It creates its tables, declares them to purge
  *  (K23, R19) and registers the available-actions block with `public-read` (its R8, was publication R36; K651; R15).
- *  @param {FilingsHost} host @param {FilingsDeps | null} [deps] read on the first call for that host only */
+ *  @param {FilingsHost} host @param {FilingsDeps | null} [deps] read on the first call for that host only
+ *  @returns {Filings} */
 export function filingsOf(host, deps) {
   let f = instances.get(host);
   if (!f) {
