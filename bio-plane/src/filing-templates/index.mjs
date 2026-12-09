@@ -361,7 +361,7 @@ const itemsOf = (v) => (Array.isArray(v) ? v : null);
 const isBody = (v) => !!v && typeof v === "object";
 /** A value the module's own reads guarantee, or a TypeError where they did not.
  *  @template T @param {T | null | undefined} v @param {string} what @returns {T} */
-const held = (v, what) => { if (v === null || v === undefined) throw new TypeError(`filing-templates: ${what}`); return v; };
+const sure = (v, what) => { if (v === null || v === undefined) throw new TypeError(`filing-templates: ${what}`); return v; };
 /** @param {unknown} v @returns {v is Members} */
 const isMembers = (v) => !!v && typeof v === "object" && !Array.isArray(v);
 /** @param {string} s @returns {number} */
@@ -1880,7 +1880,7 @@ export class FilingTemplates {
     /* the template R25 has just offered this viewer */
     return { ok: true, template: o.template, version: o.version, sha: o.sha, name: o.name, origin: o.origin,
              default: o.default === true, text: o.text, blanks: blanksOf(o.text).blanks,
-             label: this.#labelOf(held(this.#template(o.template, viewer), `the template ${o.template} is no longer read`)) };
+             label: this.#labelOf(sure(this.#template(o.template, viewer), `the template ${o.template} is no longer read`)) };
   }
 
   /** R35 (T51-163, N858 D8; `filings` R65): the profile templates of `kind` in the active view that R15 does not offer
