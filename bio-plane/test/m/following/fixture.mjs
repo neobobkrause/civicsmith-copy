@@ -488,11 +488,14 @@ export function world({ view = testView(), now = T0, realRetrieval = false, door
     deadlineReads: [],
     markReaders };
   /* the stand-ins of action-plans, duties, plan-work, answers, actions, action-clocks and retrieval, held as they come
-     (a test reads their answers as they are, before narrowing them), outside the world's stated kind: duties'
-     `occurrencesOf` answers NO_SUCH_DUTY's refusal beside its occurrences, which a test reads without narrowing, and
-     retrieval is a test's door, the real retrieval or the stand-in, which together read only as an object */
-  Object.assign(w, { actionPlans, duties, planWork, answers, actions, actionClocks, retrieval });
-  return Object.assign(w, { f: followingOf(host, { record, membership, capture, entities: ents, events: ev, monitoring, standards, view: () => view,
+     (a test reads their answers as they are, before narrowing them), in the order they always were. Duties' stand-in
+     is in the world's kind (a test narrows its `occurrencesOf` answer, NO_SUCH_DUTY's refusal or the occurrences); the
+     others are outside it: retrieval is a test's door, the real retrieval or the stand-in, which together read only as
+     an object */
+  Object.assign(w, { actionPlans });
+  const held = Object.assign(w, { duties });
+  Object.assign(w, { planWork, answers, actions, actionClocks, retrieval });
+  return Object.assign(held, { f: followingOf(host, { record, membership, capture, entities: ents, events: ev, monitoring, standards, view: () => view,
                                                     actionPlans, planWork, duties, answers, actions, actionClocks, retrieval, now: () => w.t,
                                                     /** @param {string} s */
                                                     bytes: async (s) => w.store.get(s) || null }),

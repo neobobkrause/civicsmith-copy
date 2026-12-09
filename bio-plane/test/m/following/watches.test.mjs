@@ -532,7 +532,10 @@ test("R25 each kind stopped: a follow ended now with ended_reason answer by the 
   assert.deepEqual(w.addressEnds, [{ address: PAGE, until: "2026-10-06", by: MEMBER }]);
   assert.equal(w.f.dutyWatchEnd("DUT-1"), "2026-10-06");
   assert.equal(w.duties.readDuty({ dutyId: "DUT-1", viewer: MEMBER }).found, true, "the duty stays held");
-  assert.equal(w.duties.occurrencesOf({ dutyId: "DUT-1", asOf: AS_OF, viewer: MEMBER }).occurrences.length, 1, "its occurrences still derived and read");
+  const occurrences = w.duties.occurrencesOf({ dutyId: "DUT-1", asOf: AS_OF, viewer: MEMBER });
+  /* a refusal holds no occurrences: the old read of their count threw there */
+  if (!occurrences.occurrences) assert.fail(`no occurrences read: ${JSON.stringify(occurrences)}`);
+  assert.equal(occurrences.occurrences.length, 1, "its occurrences still derived and read");
   const question = w.questions.get("STQ-2026-0001");
   assert.ok(question);
   assert.notEqual(question.ended, null);

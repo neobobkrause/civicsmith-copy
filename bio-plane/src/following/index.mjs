@@ -1094,7 +1094,9 @@ export class Following {
     this.#endExpired(nowMs);
     const follows = this.#followPlan(nowMs), meetings = this.#meetingPlan(nowMs);
     const due = [], unscheduled = [];
+    /** @type {number | null} */
     let wake = null;
+    /** @param {number} t */
     const consider = (t) => { if (wake === null || t < wake) wake = t; };
     for (const f of follows) {
       if (f.dueMs <= nowMs) due.push(f); else consider(f.dueMs);
@@ -1115,7 +1117,7 @@ export class Following {
 
   /** R12: due while any follow or per-meeting capture is due. @param {unknown} [now] @returns {boolean} */
   followDue(now) { return this.plan(now).due.length > 0; }
-  /** R12: the earliest instant one falls due (now when one is), or null. @param {unknown} [now] */
+  /** R12: the earliest instant one falls due (now when one is), or null. @param {unknown} [now] @returns {number | null} */
   followWake(now) {
     const nowMs = typeof now === "number" && Number.isFinite(now) ? now : this.now();
     const p = this.plan(nowMs);
