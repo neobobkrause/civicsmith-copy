@@ -111,6 +111,133 @@ import { deadlineDate, realDate, COUNTED_FROM } from "./dates.mjs";
 import { keyed, sentencesOf, isQuestion, verdictsOf, asks, askAllowed, disclosureLines, OVERRIDE_HEAD,
          overrideDisclosure, matterWords } from "./outward.mjs";
 import { localize } from "../setup-words/index.mjs";
+/** @import { RecordCore, RecordContext, SqlHandle, Row, SqlValue } from '../record-core/index.mjs' */
+/** @import { Membership, StoreContext } from '../membership/index.mjs' */
+/** @import { Publication, PublicationHost } from '../publication/index.mjs' */
+/** @import { PublicRead, PublicReadHost } from '../public-read/index.mjs' */
+/** @import { InbandQuartet } from '../inband.mjs' */
+/** @import { ProvenanceService } from '../provenance/index.mjs' */
+/** @import { Attestation, AttestationHost } from '../attestation/index.mjs' */
+/** @import { Content, ContentHost } from '../content/index.mjs' */
+/** @import { FactAnswer, PromoteAnswer } from '../promotion/index.mjs' */
+/** @import { Strength } from '../strength/index.mjs' */
+/** @import { Standards } from '../standards/index.mjs' */
+/** @import { Conformance, ConformanceHost } from '../conformance/index.mjs' */
+/** @import { Consequences, ConsequencesHost } from '../consequences/index.mjs' */
+/** @import { Actions, ActionsHost } from '../actions/index.mjs' */
+/** @import { ActionClocks, ActionClocksHost } from '../action-clocks/index.mjs' */
+/** @import { LocalFacts } from '../local-facts/index.mjs' */
+/** @import { Events } from '../events/index.mjs' */
+/** @import { FilingTemplates } from '../filing-templates/index.mjs' */
+/** @import { Docket, DocketHost } from '../docket/index.mjs' */
+/** @import { CaseInputs, CaseInputsHost } from '../case-inputs/index.mjs' */
+/** @import { CaseCheck, CheckHost } from '../case-check/index.mjs' */
+/** @import { AcceptedWorkService } from '../accepted-work/index.mjs' */
+/** @import { ActionHolds, ActionHoldsHost } from '../action-holds/index.mjs' */
+/** @import { ProjectRoster } from '../project-roster/index.mjs' */
+
+/* ------------------------------------------------------------------ the module's shared kinds */
+
+/**
+ * The host an instance is reached on (K61): a Durable Object's state, whose `storage` holds the SQL handle, stated as
+ * the host every provider this module makes on it accepts (ARCH: a user states the host its providers accept). It is
+ * also the key of the one instance per host.
+ * @typedef {RecordContext & StoreContext & PublicationHost & PublicReadHost & AttestationHost & ContentHost
+ *   & ConformanceHost & ConsequencesHost & ActionsHost & ActionClocksHost & DocketHost & CaseInputsHost & CheckHost
+ *   & ActionHoldsHost} FilingsHost
+ */
+/** The storage this module reads its own tables through (`storage.sql`), handed in or the host's own.
+ *  @typedef {{ readonly sql: SqlHandle }} FilingsStorage */
+/** The store's environment as this module reads it: `BIO_NOW_MS`, the instance clock in milliseconds (or its digits),
+ *  when no clock is handed in (`#when`). @typedef {{ readonly BIO_NOW_MS?: string | number | null | undefined }} FilingsEnv */
+/** What this module asks of promotion (its class is not exported): the fact `producingGroup` (its R40; R3) and the one
+ *  write path (its R39; R43's breach revision).
+ *  @typedef {{ fact: (name: unknown, ...args: unknown[]) => FactAnswer, promote: (pkg: unknown) => PromoteAnswer }} FilingsPromotion */
+/** R3 (N331): a producing group handed in: a function answering the group, null when none is recorded, or promotion's
+ *  fact as `fact` answers it. @typedef {() => unknown} ProducingGroup */
+/** R20: the active profiles handed in: a function answering the ids or profile objects to combine.
+ *  @typedef {() => unknown} ProfilesReader */
+/** The clock handed in: an ISO instant, or anything else for none (`#when`). @typedef {() => unknown} FilingsClock */
+/** R38, R39, R43: action-grammar's pure reads (its R18, R19), its module unless a test hands in its own.
+ *  @typedef {typeof actionGrammar} FilingsGrammar */
+/** R34: the sentence judgment, `case-checker.checkAccount` (its R24) unless handed in. @typedef {typeof checkAccount} FilingsAccountCheck */
+/**
+ * The modules this one reaches beyond record-core, each handed in or made on the host at first use (the getters); null
+ * where none was handed and none is made yet.
+ * @typedef {Object} FilingsProviders
+ * @property {FilingsHost | null} host
+ * @property {Membership | null} membership
+ * @property {Publication | null} publication
+ * @property {PublicRead | null} publicRead
+ * @property {ProvenanceService | null} provenance
+ * @property {Attestation | null} attestation
+ * @property {Content | null} content
+ * @property {Actions | null} actions
+ * @property {Conformance | null} conformance
+ * @property {Standards | null} standards
+ * @property {Consequences | null} consequences
+ * @property {FilingsPromotion | null} promotion
+ * @property {Strength | null} strength
+ * @property {ActionClocks | null} actionClocks
+ * @property {LocalFacts | null} localFacts
+ * @property {FilingTemplates | null} filingTemplates
+ * @property {Events | null} events
+ * @property {Docket | null} docket
+ * @property {ProjectRoster | null} projectRoster
+ * @property {ActionHolds | null} actionHolds
+ * @property {CaseCheck | null} caseCheck
+ * @property {AcceptedWorkService | null} acceptedWork
+ */
+/**
+ * What `filingsOf` is handed on its first call (K61): each module it uses, else that module's factory on the same
+ * host. `caseInputs: null` registers no minutes source; with no `caseInputs` and no `env`, none is made here (R64).
+ * Each module handed in is that module's instance (`Membership`, `Publication`, ... as `FilingsProviders` holds it) or,
+ * in a test, a seam answering only the reads this module makes of it, which it checks are functions before most reads;
+ * so each is stated as an object, and held as its module's kind (`#deps`).
+ * @typedef {Object} FilingsDeps
+ * @property {FilingsStorage} [storage]
+ * @property {RecordCore} [record]
+ * @property {object | null} [membership]
+ * @property {object | null} [publication]
+ * @property {object | null} [publicRead]
+ * @property {object | null} [provenance]
+ * @property {object | null} [attestation]
+ * @property {object | null} [content]
+ * @property {object | null} [actions]
+ * @property {object | null} [conformance]
+ * @property {object | null} [standards]
+ * @property {object | null} [consequences]
+ * @property {object | null} [promotion]
+ * @property {object | null} [strength]
+ * @property {object | null} [actionClocks]
+ * @property {object | null} [localFacts]
+ * @property {object | null} [filingTemplates]
+ * @property {object | null} [events]
+ * @property {object | null} [docket]
+ * @property {object | null} [projectRoster]
+ * @property {object | null} [actionHolds]
+ * @property {object | null} [caseCheck]
+ * @property {object | null} [acceptedWork]
+ * @property {object | null} [caseInputs]
+ * @property {FilingsGrammar | null} [grammar]
+ * @property {FilingsAccountCheck | null} [accountCheck]
+ * @property {ProducingGroup | null} [producingGroup]
+ * @property {ProfilesReader | null} [profiles]
+ * @property {FilingsClock | null} [now]
+ * @property {FilingsEnv | null} [env]
+ */
+/**
+ * What the class is built from: `FilingsDeps` with the storage and record-core every instance holds, and its host.
+ * @typedef {Object} FilingsPartsOwn
+ * @property {FilingsStorage} storage
+ * @property {RecordCore} record
+ * @property {FilingsHost | null} [host]
+ */
+/** @typedef {FilingsDeps & FilingsPartsOwn} FilingsParts */
+/** A JSON object as this module reads one, member by member. @typedef {{ readonly [key: string]: unknown }} JsonObject */
+/** R22 (T45): the group's fields the in-band block states: its public identity, the team's stake and the matter's.
+ *  @typedef {{ readonly name?: unknown, readonly domain?: unknown, readonly stake?: unknown, readonly matter_stake?: unknown }} GroupLineFields */
+/** A counsel as R8 names one, as `counselMarking` reads it. @typedef {{ readonly name?: unknown, readonly organisation?: unknown }} CounselNamed */
 
 export { FILINGS_SCHEMA, FILINGS_TABLES } from "./schema.mjs";
 export { FILINGS_CHECKS } from "./checks.mjs";
@@ -121,7 +248,7 @@ export { wordsRead, WORDS_OWED } from "./words.mjs";
 /* R3, R28 (K922 (1)): the blanks, the longest text and `blanksOf` are `filing-templates`' (its R19), read there; this
    module holds no copy. */
 export { FILING_BLANKS, FILING_TEXT_MAX } from "../filing-templates/index.mjs";
-/** R3: the marker a blank the record cannot fill leaves in the text. */
+/** R3: the marker a blank the record cannot fill leaves in the text. @param {string} name the blank @returns {string} */
 export const unfilledMarker = (name) => `[UNFILLED: ${name}]`;
 export const UNFILLED_RE = /\[UNFILLED: [^\]\n]*\]/;
 const BLANK_RE = /\{\{\s*([a-z][a-z0-9_]*)\s*\}\}/g;
@@ -145,7 +272,7 @@ export const SENT_REFERENCE_MAX = 100;
 /** R13: the drafts and the packet versions one `filingsFor` read lists, each; R53: the most `approvedUnsent` lists. */
 export const FILINGS_FOR_MAX = 200;
 /** R10: the marking every section, the packet's head and every export carry; with no counsel named (Tier 1 or 2, K924),
- *  the group's own. */
+ *  the group's own. @param {CounselNamed | null | undefined} counsel @returns {string} */
 export const counselMarking = (counsel) => (counsel && counsel.name
   ? word("filings.prepared_review_legal", { name: counsel.name, organization: counsel.organisation })
   : word("filings.prepared_group_review"));
@@ -174,7 +301,8 @@ export const TEMPLATES_NAMED_MAX = 20;
 export const INBAND_RULE = "---- in-band ----";
 /** R22: the in-band block appended to bytes leaving the instance: the quartet's hash, date, author, both floors and
  *  (T45) the group's public identity and declared stake,
- *  in words and as JSON, so a reader holding only the bytes can re-hash the text above the rule. */
+ *  in words and as JSON, so a reader holding only the bytes can re-hash the text above the rule.
+ *  @param {InbandQuartet<GroupLineFields>} q @returns {string} */
 export function inbandBlock(q) {
   const f = q.floors || {};
   const matter = q.group ? matterWords(q.group.matter_stake, { source: true }) : null;
@@ -185,7 +313,8 @@ export function inbandBlock(q) {
           ...(q.group ? [groupLine(q.group), ...(matter ? [`${matter}.`] : [])] : []),
           JSON.stringify(q), ""].join("\n");
 }
-/** R22 (T45): the group's public identity and declared stake in words, as the in-band block states them. */
+/** R22 (T45): the group's public identity and declared stake in words, as the in-band block states them.
+ *  @param {GroupLineFields} g @returns {string} */
 export function groupLine(g) {
   const who = [g.name, g.domain].filter(Boolean).join(", ");
   return word("filings.group_declared_stake", { who: who || word("filings.public_identity_undetermined"),
@@ -206,12 +335,26 @@ const CLOSED = Object.freeze(["resolved", "abandoned"]);
 const MACHINE_READER = `${MACHINE_CLASS_PREFIX}admin`;
 const DRAFT_SAYS = word("filings.draft_prepared_record");
 
+/** @param {unknown} v @returns {string | null} */
 const str = (v) => (typeof v === "string" && v.trim() ? v.trim() : null);
+/** @param {unknown} v @returns {string} */
 const json = (v) => JSON.stringify(v ?? null);
+/* Decodes one of this module's own JSON columns (R2); left unstated until each column's kind is stated beside its row's. */
 const parse = (s) => { try { return JSON.parse(s); } catch { return null; } };
+/** @param {unknown} v @returns {boolean} */
 const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+/** @param {string} s @returns {number} */
 const utf8 = (s) => new TextEncoder().encode(s).length;
 const WELL_FORMED = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+/* A value handed on or read as it is, its kind left unstated where stating it would refuse what only a provider or a
+   run-time change can clear (ARCH, "A conversion leaves unstated what a provider cannot yet take"): `publicationOf`,
+   `publicReadOf`, `provenanceOf` and `contentOf` are handed the host as this module holds it, null where none was
+   handed, as before; a provider reached lazily is called where the run-time context, not a check in that expression,
+   makes one reachable (in a closure, or with no check at all); and an answer whose members are read without the
+   run-time check that would tell a union's members apart (record-core's `readFile`, record-grammar's front matter,
+   actions' `actionCorrespond`) is read as before. The module's own SQL handle is held so too until each table's row
+   kind is stated (R2). */
+const unstated = (v) => v;
 /* DEC-49: a refusal of this module's own carries its code, its C-115 row and the member's translation; one another
    module answered (actions' correspondence refusals, R7) passes through as it came. */
 const withRowNow = (r) => {
@@ -228,81 +371,120 @@ const SERVICES = Object.freeze(["filingPrepare", "filingApprove", "filingRecordS
                                 "holdNoticePrepare", "templatesForAction", "approvedUnsent", "filingRead", "stakeAtPreparation"]);
 
 export class Filings {
+  /** @type {FilingsProviders} */
   #deps;
   #profilesGiven = false;
 
+  /* `filingsOf` always hands the parts with their storage and record. The default below is the class's from before its
+     kinds were stated: with no parts, `storage.sql` throws, and it stays so that such a call fails as it always has. */
+  /** @param {FilingsParts} [parts] */
   constructor({ storage, record, host = null, membership = null, publication = null, publicRead = null, provenance = null,
                 attestation = null, content = null,
                 actions = null, conformance = null, standards = null, consequences = null, promotion = null, strength = null, actionClocks = null,
                 localFacts = null, filingTemplates = null, events = null, docket = null, projectRoster = null,
                 actionHolds = null, caseCheck = null, acceptedWork = null, grammar = null, accountCheck = null,
-                producingGroup = null, profiles = null, now = null, env = null } = {}) {
-    this.sql = storage.sql;
+                producingGroup = null, profiles = null, now = null, env = null }
+                = /** @type {FilingsParts} none handed */ (/** @type {unknown} */ ({}))) {
+    /* The handle this module's own tables are read and written through (`FilingsStorage`'s `sql`); left unstated here
+       until each table's row kind is stated (R2), as `#rows` and `#one` are. */
+    this.sql = unstated(storage.sql);
+    /** @type {RecordCore} */
     this.record = record;
-    this.#deps = { host, membership, publication, publicRead, provenance, attestation, content, actions, conformance, standards, consequences, promotion, strength, actionClocks, localFacts, filingTemplates, events, docket, projectRoster, actionHolds, caseCheck, acceptedWork };
+    /* each module handed in, held as its module's kind: a test's seam is held as it came (`FilingsDeps`) */
+    this.#deps = unstated({ host, membership, publication, publicRead, provenance, attestation, content, actions, conformance, standards, consequences, promotion, strength, actionClocks, localFacts, filingTemplates, events, docket, projectRoster, actionHolds, caseCheck, acceptedWork });
     /* R38, R39, R43: action-grammar's pure reads (its R18, R19), its module unless a test hands in its own; R34: the
        sentence judgment, `case-checker.checkAccount` (its R24) unless handed in. */
+    /** @type {FilingsGrammar} */
     this.grammar = grammar && typeof grammar === "object" ? grammar : actionGrammar;
+    /** @type {FilingsAccountCheck} */
     this.accountCheck = typeof accountCheck === "function" ? accountCheck : checkAccount;
     /* R3 (N331): the producing group is promotion's fact `producingGroup` (its R40), read as `fact` answers it; a
        function handed in (as the retired legacy store's was) is kept and may answer a value, null, or the fact's answer.
        Absent, `#group` asks promotion itself, and says so when no promotion module is reachable (N355: no refusal code
        of promotion's is spelled here). */
+    /** @type {ProducingGroup | null} */
     this.producingGroup = typeof producingGroup === "function" ? producingGroup : null;
     this.#profilesGiven = typeof profiles === "function";
+    /** @type {ProfilesReader} */
     this.profiles = typeof profiles === "function" ? profiles : () => this.record.getSetting("jurisdiction_profiles");
     /* K5202 (K5132's rule): the clock handed in, else the store's environment (`env.BIO_NOW_MS`, read by `#when`), else the wall clock */
+    /** @type {FilingsClock | null} */
     this.now = typeof now === "function" ? now : null;
+    /** @type {FilingsEnv | null} */
     this.env = env && typeof env === "object" ? env : null;
     for (const m of SERVICES) { const fn = this[m].bind(this); this[m] = (...a) => withRow(fn(...a)); }
   }
 
   /* The earlier modules reached lazily: each is created on the same host on first use, unless a test passed its own. */
+  /** @returns {Membership | null} */
   get membership() { return this.#deps.membership ||= (this.#deps.host ? membershipOf(this.#deps.host, { record: this.record }) : null); }
-  get publication() { return this.#deps.publication ||= publicationOf(this.#deps.host); }
-  get publicRead() { return this.#deps.publicRead ||= publicReadOf(this.#deps.host, { publication: this.publication }); }
-  get provenance() { return this.#deps.provenance ||= provenanceOf(this.#deps.host); }
+  /** @returns {Publication} */
+  get publication() { return this.#deps.publication ||= publicationOf(unstated(this.#deps.host)); }
+  /** @returns {PublicRead} */
+  get publicRead() { return this.#deps.publicRead ||= publicReadOf(unstated(this.#deps.host), { publication: this.publication }); }
+  /** @returns {ProvenanceService} */
+  get provenance() { return this.#deps.provenance ||= provenanceOf(unstated(this.#deps.host)); }
   /* R9, R25: the attestations a capture holds (attestation R7); with no host and none given, absent, and every exhibit's
      attestations are undetermined, said so. */
+  /** @returns {Attestation | null} */
   get attestation() {
     return this.#deps.attestation ||= (this.#deps.host
       ? attestationOf(this.#deps.host, { record: this.record, provenance: this.provenance }) : null);
   }
-  get content() { return this.#deps.content ||= contentOf(this.#deps.host); }
+  /** @returns {Content} */
+  get content() { return this.#deps.content ||= contentOf(unstated(this.#deps.host)); }
+  /** @returns {FilingsPromotion | null} */
   get promotion() { return this.#deps.promotion ||= (this.#deps.host ? promotionOf(this.#deps.host) : null); }
+  /** @returns {Strength | null} */
   get strength() { return this.#deps.strength ||= (this.#deps.host ? strengthOf(this.#deps.host) : null); }
   /* The layer-9 modules, each its own factory on the same host unless given (K253); with no host, absent, and every
      service that needs one refuses (K248). */
-  get standards() { return this.#deps.standards ||= (this.#deps.host ? standardsOf(this.#deps.host) : null); }
+  /** @returns {Standards | null} */
+  get standards() { return this.#deps.standards ||= (this.#deps.host ? standardsOf(this.#deps.host, undefined) : null); }
+  /** @returns {Conformance | null} */
   get conformance() { return this.#deps.conformance ||= (this.#deps.host ? conformanceOf(this.#deps.host) : null); }
+  /** @returns {Consequences | null} */
   get consequences() { return this.#deps.consequences ||= (this.#deps.host ? consequencesModule(this.#deps.host) : null); }
+  /** @returns {Actions | null} */
   get actions() { return this.#deps.actions ||= (this.#deps.host ? actionsOf(this.#deps.host) : null); }
+  /** @returns {ActionClocks | null} */
   get actionClocks() { return this.#deps.actionClocks ||= (this.#deps.host ? actionClocksOf(this.#deps.host) : null); }
   /* R30: local-facts' `factStatus` (its R2), the confirmation of each holiday year a business count reads; with no host
      and none given, absent, and a business count states its calendar `not_read`. */
+  /** @returns {LocalFacts | null} */
   get localFacts() { return this.#deps.localFacts ||= (this.#deps.host ? localFactsOf(this.#deps.host) : null); }
   /* R33: events' timeline (its R28–R30); with no host and none given, absent, and the chronology says it is unread. */
+  /** @returns {Events | null} */
   get events() { return this.#deps.events ||= (this.#deps.host ? eventsOf(this.#deps.host) : null); }
   /* R9 (T45): docket's `legal` marks (its R27), a defence packet's pressure received. */
+  /** @returns {Docket | null} */
   get docket() { return this.#deps.docket ||= (this.#deps.host ? docketOf(this.#deps.host) : null); }
   /* R10, R42 (T45): project-roster's scope (its R23) and second-approval setting (its R24). */
+  /** @returns {ProjectRoster | null} */
   get projectRoster() {
     return this.#deps.projectRoster ||= (this.#deps.host ? projectRosterOf(this.#deps.host, { record: this.record }) : null);
   }
   /* R9, R47 (T45): action-holds' `pressureFor` (its R12) and the hold at a place (its R2), from `actionHoldsOf` on the
      same host unless given; with none, a defence packet's pressure and a hold notice are undetermined, said so (K248). */
+  /** @returns {ActionHolds | null} */
   get actionHolds() { return this.#deps.actionHolds ||= (this.#deps.host ? actionHoldsOf(this.#deps.host) : null); }
   /* R9 (T45; K2858): an unpublished finding's kind read alone: checked for publication and held (`case-check`'s
      `heldFindingVersions`, its R3), or another group's accepted (`accepted-work`'s `acceptedFinding`, its R2). */
+  /** @returns {CaseCheck | null} */
   get caseCheck() { return this.#deps.caseCheck ||= (this.#deps.host ? caseCheckOf(this.#deps.host) : null); }
+  /** @returns {AcceptedWorkService | null} */
   get acceptedWork() { return this.#deps.acceptedWork ||= (this.#deps.host ? acceptedWorkOf(this.#deps.host) : null); }
 
+  /** Creates the tables; idempotent. @returns {void} */
   migrate() { migrateFilings(this.sql); }
 
+  /* This module's own rows (and the read contracts it joins), as its own SQL answers them: left unstated until each
+     table's row kind is stated (R2), since its readers hand a column on where a text is taken. */
   #rows(q, ...a) { return [...this.sql.exec(q, ...a)]; }
   #one(q, ...a) { for (const r of this.sql.exec(q, ...a)) return r; return null; }
   /* K5202 (K5132's rule, as credentials' `#nowMs`): every instant this module records. A handed `now` answers first, then the
      store's `BIO_NOW_MS` (a string or a number of milliseconds), else the wall clock, to the second. */
+  /** @returns {string} */
   #when() {
     const w = this.now ? this.now() : null;
     if (typeof w === "string" && w) return w;
@@ -310,6 +492,10 @@ export class Filings {
     const v = raw === undefined || raw === null || raw === "" ? NaN : Number(raw);
     return Number.isFinite(v) && v >= 0 ? stampInstant("second", v) : stampInstant("second");
   }
+  /* What another module answers through it is left unstated (ARCH, "A conversion leaves unstated what a provider cannot
+     yet take"): its readers here read members its providers do not state, or read a union without the run-time check
+     that would tell its members apart, so stating the answer would refuse what only a provider or a run-time change
+     can clear. */
   #call(fn) { try { return fn(); } catch { return null; } }
 
   /* ---------------------------------------------------------------- the reads of the modules it uses */
@@ -333,7 +519,8 @@ export class Filings {
   #action(id, viewer) {
     const target = str(id);
     if (!target || !this.actions || typeof this.actions.actionRead !== "function") return null;
-    const a = this.#call(() => this.actions.actionRead({ id: target, viewer }));
+    const actions = this.actions;
+    const a = this.#call(() => actions.actionRead({ id: target, viewer }));
     if (!a || a.ok === false) return null;
     const cp = isObj(a.counterparty) ? a.counterparty : null;
     return {
@@ -478,7 +665,8 @@ export class Filings {
      answered without an id (a placeholder) is read the same way, left out. */
   #det(id, viewer) {
     if (!str(id) || !this.conformance || typeof this.conformance.determinationRead !== "function") return null;
-    const d = this.#call(() => this.conformance.determinationRead({ id: str(id), viewer }));
+    const conformance = this.conformance;
+    const d = this.#call(() => conformance.determinationRead({ id: str(id), viewer }));
     if (!d || d.ok === false) return null;
     /* K252: conformance names a finding `finding` and a standard `standard`; each is read here under `id`. */
     const named = (key) => (Array.isArray(d[key]) ? d[key] : [])
@@ -528,7 +716,8 @@ export class Filings {
 
   #standard(id, viewer) {
     if (!str(id) || !this.standards || typeof this.standards.standardRead !== "function") return null;
-    const s = this.#call(() => this.standards.standardRead({ id: str(id), viewer }));
+    const standards = this.standards;
+    const s = this.#call(() => standards.standardRead({ id: str(id), viewer }));
     return s && s.ok !== false ? s : null;
   }
 
@@ -537,7 +726,8 @@ export class Filings {
     if (!date) return { state: "undetermined", why: word("filings.why.act_date_single") };
     if (!this.standards || typeof this.standards.inForce !== "function")
       return { state: "undetermined", why: word("filings.why.module_answers_whether") };
-    const r = this.#call(() => this.standards.inForce(id, date));
+    const standards = this.standards;
+    const r = this.#call(() => standards.inForce(id, date));
     if (typeof r === "string") return { state: r, why: null };
     if (isObj(r) && str(r.state)) return { state: r.state, why: r.why ?? null };
     return { state: "undetermined", why: word("filings.why.whether_standard_force") };
@@ -720,6 +910,7 @@ export class Filings {
   }
 
   /* The module that holds the group's templates (`filing-templates`), on the same host unless given; null with none. */
+  /** @returns {FilingTemplates | null} */
   get filingTemplates() { return this.#deps.filingTemplates ||= (this.#deps.host ? filingTemplatesOf(this.#deps.host) : null); }
 
   /* R28, R31: the version of a named template a filing or briefing may use (`filing-templates.offeredVersion`, its R25),
@@ -1187,12 +1378,12 @@ export class Filings {
      a recorded consequence (its affected part) and a route the profile names (a kind's label). */
   #allowedAsks(det, view, viewer) {
     const out = [];
-    const cdet = det && this.conformance ? this.#call(() => this.conformance.determinationRead({ id: det.id, viewer })) : null;
+    const cdet = det && this.conformance ? this.#call(() => unstated(this.conformance).determinationRead({ id: det.id, viewer })) : null;
     for (const s of cdet && Array.isArray(cdet.standards) ? cdet.standards : [])
       for (const r of Array.isArray(s.rows) ? s.rows : [])
         if (isObj(r) && str(r.requires)) out.push({ what: ASK_WHAT.requirement, words: str(r.requires), source: str(s.standard) });
     const cons = det && this.consequences && typeof this.consequences.consequencesOf === "function"
-      ? this.#call(() => this.consequences.consequencesOf({ determination: det.id, viewer })) : null;
+      ? this.#call(() => unstated(this.consequences).consequencesOf({ determination: det.id, viewer })) : null;
     for (const p of cons && Array.isArray(cons.parts) ? cons.parts : [])
       if (isObj(p.affected) && str(p.affected.description)) out.push({ what: ASK_WHAT.consequence, words: str(p.affected.description), source: p.id });
     for (const k of view && Array.isArray(view.action_kinds) ? view.action_kinds : [])
@@ -1341,7 +1532,7 @@ export class Filings {
     if (!lease || !lease.ok)
       return { ok: false, reason: "LEASE_HELD", target: id, detail: localize("filings.index.another_member_is_writing_to_this", "another member is writing to this action right now; nothing was approved") };
     try {
-      const f = this.record.readFile(id, "bundle.md");
+      const f = unstated(this.record).readFile(id, "bundle.md");
       if (!f || typeof f.text !== "string") return { ok: false, reason: "NO_DOCUMENT", target: id, detail: localize("filings.index.the_action_has_no_readable_document", "the action has no readable bundle.md") };
       const lines = f.text.split("\n");
       const end = lines[0] === "---" ? lines.indexOf("---", 1) : -1;
@@ -1356,11 +1547,11 @@ export class Filings {
       const carried = [];
       for (const path of this.record.livePaths(id) || []) {
         if (path === "bundle.md") continue;
-        const c = this.record.readFile(id, path);
+        const c = unstated(this.record).readFile(id, path);
         if (c) carried.push(typeof c.text === "string" ? { path, text: c.text } : { path, blobSha: c.blobSha, sha256: c.sha256, bytes: c.bytes });
       }
       const head = this.record.head(id);
-      const p = this.promotion.promote({ bundleId: id, base: head ? head.bundleSha : null,
+      const p = unstated(this.promotion).promote({ bundleId: id, base: head ? head.bundleSha : null,
         snapKey: `${when.replace(/[-:]/g, "")}_breach`, author: who, viewer: viewer ?? who,
         files: [{ path: "bundle.md", text }, ...carried],
         meta: { object_type: fm.object_type ?? "action", title: fm.title, current_state: head ? head.currentState : fm.current_state,
@@ -1632,11 +1823,11 @@ export class Filings {
       return this.#noAction(d.action_id);
     const now = this.#when();
     /* R46: a press review copy recorded sent before its release time is recorded as the review copy, saying so */
-    const review = isObj((parse(d.marks) || {}).review_copy) ? parse(d.marks).review_copy : null;
-    const asReview = review && str(review.release_at) && String(at ?? "") < str(review.release_at)
+    const review = isObj((parse(d.marks) || {}).review_copy) ? unstated(parse(d.marks)).review_copy : null;
+    const asReview = review && str(review.release_at) && String(at ?? "") < unstated(str(review.release_at))
       ? { review_copy: true, release_at: review.release_at, says: word("filings.says.recorded_review_copy", { release_at: review.release_at }) } : null;
     const out = this.record.transact(() => {
-      const c = this.actions.actionCorrespond({ target: d.action_id, direction: "sent", at,
+      const c = unstated(this.actions).actionCorrespond({ target: d.action_id, direction: "sent", at,
         ...(medium != null ? { medium } : {}), ...(artifactSha != null ? { artifactSha } : {}),
         ...(account != null ? { account } : {}), viewer, author: who });
       if (!c || c.ok === false) return c || this.#noAction(d.action_id);
@@ -1907,7 +2098,7 @@ export class Filings {
         const cid = str(p.content_id) || str(p.contentId);
         const c = this.content;
         const row = cid && c && typeof c.contentRow === "function" ? c.contentRow(cid) : null;
-        if (row && str(row.bundle_id) && typeof c.sees === "function" && !c.sees(row.bundle_id, viewer)) continue;
+        if (row && str(row.bundle_id) && typeof c.sees === "function" && !c.sees(unstated(row.bundle_id), viewer)) continue;
         const text = row && typeof c.passageText === "function" ? c.passageText(cid) : null;
         if (typeof text !== "string")
           throw new Error(localize("filings.index.the_minutes_passage_could_not_be_read", "the passage of the minutes could not be read"));
@@ -1940,7 +2131,7 @@ export class Filings {
     if (typeof text !== "string")
       return { ...base, claim: { state: "undetermined", why: word("filings.why.finding_published_bytes") }, citations: [] };
     let fm = null;
-    try { fm = parseFrontmatter(text).data; } catch { fm = null; }
+    try { fm = unstated(parseFrontmatter(text)).data; } catch { fm = null; }
     const m = /\n## Conclusion\s*\n([\s\S]*?)(?=\n## |\s*$)/.exec(text);
     const conclusion = m && m[1].trim() ? m[1].trim() : null;
     const legs = fm && Array.isArray(fm.basis) ? fm.basis.filter(isObj) : [];
@@ -1976,7 +2167,7 @@ export class Filings {
     const h = held && held.ok !== false && Array.isArray(held.items) && held.items.length ? held.items[held.items.length - 1] : null;
     const f = this.#call(() => this.record.readFile(target, "bundle.md"));
     const s = this.strength && typeof this.strength.inquiryStrength === "function"
-      ? this.#call(() => this.strength.inquiryStrength({ id: target, viewer })) : null;
+      ? this.#call(() => unstated(this.strength).inquiryStrength({ id: target, viewer })) : null;
     const grade = s && s.ok !== false && (s.capture || s.connection)
       ? { pair: { capture: s.capture ?? null, connection: s.connection ?? null }, source: `strength:${target}` }
       : { state: "undetermined", why: word("filings.why.finding_grade_read") };
@@ -2314,7 +2505,7 @@ export class Filings {
       theory_id: t.theory_id, candidate: true, theory: t.theory, remedy: t.remedy, standards: parse(t.standards) || [],
       why: t.why, label: proposalLabel(t.proposer, "theory"), at: t.at, source: t.theory_id }));
     const cons = det && this.consequences && typeof this.consequences.consequencesOf === "function"
-      ? this.#call(() => this.consequences.consequencesOf({ determination: det.id, viewer })) : null;
+      ? this.#call(() => unstated(this.consequences).consequencesOf({ determination: det.id, viewer })) : null;
     return {
       facts: section(localize("filings.index.facts", "Facts"), facts, det ? (det.withheld ? unseen : {}) : { says: facts.length
         ? word("filings.says.determination_held_matter") : word("filings.says.determination_held_action") }),
@@ -2672,7 +2863,7 @@ export class Filings {
      module answering, none is declared, and `floorsOf` says that is not a floor of zero. */
   #bar(project) {
     if (!str(project) || !this.strength || typeof this.strength.projectBar !== "function") return null;
-    const b = this.#call(() => this.strength.projectBar(str(project)));
+    const b = this.#call(() => unstated(this.strength).projectBar(str(project)));
     return isObj(b) ? b : null;
   }
 
@@ -2862,7 +3053,7 @@ export class Filings {
       .map((s) => String(s ?? "").trim()).filter(Boolean);
     if (!list.length) return { ok: false, reason: "THEORY_NO_STANDARDS", detail: localize("filings.index.a_candidate_theory_names_the_standards", "a candidate theory names the standards it rests on") };
     const reads = this.standards && typeof this.standards.standardRead === "function"
-      ? list.map((s) => this.#call(() => this.standards.standardRead({ id: s, viewer }))) : null;
+      ? list.map((s) => this.#call(() => unstated(this.standards).standardRead({ id: s, viewer }))) : null;
     if (!reads || reads.some((r) => !r))
       return { ok: false, reason: "THEORY_STANDARD_UNREADABLE",
                detail: localize("filings.index.no_module_answers_a_standards_read", "no module answers a standard's read here, so the standards named cannot be read") };
@@ -2987,7 +3178,7 @@ export class Filings {
   availableActions({ determination = null, viewer = null } = {}) {
     /* DEC-49 REGION is-available-actions */
     const raw = this.conformance && typeof this.conformance.determinationRead === "function"
-      ? this.#call(() => this.conformance.determinationRead({ id: str(determination), viewer })) : null;
+      ? this.#call(() => unstated(this.conformance).determinationRead({ id: str(determination), viewer })) : null;
     if (!raw)
       return { ok: false, reason: "DETERMINATION_UNREADABLE", determination: str(determination),
                detail: localize("filings.index.no_module_answers_a_determinations_read", "no module answers a determination's read here, so none is readable") };
@@ -3005,7 +3196,7 @@ export class Filings {
     const seen = new Map();
     if (this.conformance && typeof this.conformance.determinationsFor === "function")
       for (const f of Array.isArray(findings) ? findings : []) {
-        const page = this.#call(() => this.conformance.determinationsFor({ finding: f, live: true, viewer: MACHINE_READER }));
+        const page = this.#call(() => unstated(this.conformance).determinationsFor({ finding: f, live: true, viewer: MACHINE_READER }));
         for (const it of page && page.ok !== false && Array.isArray(page.items) ? page.items : []) {
           const id = str(isObj(it) ? it.id : it);
           if (!id || seen.has(id)) continue;
@@ -3025,10 +3216,14 @@ export class Filings {
   }
 }
 
+/* The one instance per host. Its kind, and so `filingsOf`'s answer, is left unstated until the services' answers are
+   stated: a stated `Filings` hands each caller the services' answers as the code builds them, whose members its
+   callers read without the run-time check that would tell a union's members apart. */
 const instances = new WeakMap();
 
 /** K61: the one instance per host, created on the first call with `deps`. It creates its tables, declares them to purge
- *  (K23, R19) and registers the available-actions block with `public-read` (its R8, was publication R36; K651; R15). */
+ *  (K23, R19) and registers the available-actions block with `public-read` (its R8, was publication R36; K651; R15).
+ *  @param {FilingsHost} host @param {FilingsDeps | null} [deps] read on the first call for that host only */
 export function filingsOf(host, deps) {
   let f = instances.get(host);
   if (!f) {
@@ -3036,24 +3231,28 @@ export function filingsOf(host, deps) {
     const storage = d.storage || host.storage;
     const record = d.record || recordOf(host);
     f = new Filings({ ...d, host, storage, record });
+    const made = f;
     instances.set(host, f);
     f.migrate();
-    record.declarePurge("filings", FILINGS_TABLES);
-    f.publicRead.registerEvidenceBlock("filings", "available_actions", (arg) => f.evidenceBlock(arg));
+    record.declarePurge("filings", unstated(FILINGS_TABLES));
+    f.publicRead.registerEvidenceBlock("filings", "available_actions", (arg) => made.evidenceBlock(arg));
     /* R64 (case-inputs R19; N880 (U4)): once per host, as `action-replies` registers its open requests (case-inputs R8): the
        `case-inputs` handed in, or the host's own when the composition root's environment is handed in. A source already
        held (`PROVIDER_DECLARED`) stands. */
+    /** @type {CaseInputs | null} */
     let ci = null;
     if (d.caseInputs !== null && (d.caseInputs || d.env)) {
-      try { ci = d.caseInputs || caseInputsOf(host); } catch { ci = null; }
+      try { ci = unstated(d.caseInputs) || caseInputsOf(host); } catch { ci = null; }
     }
     if (ci && typeof ci.registerMinutesComparisons === "function")
-      ci.registerMinutesComparisons("filings", { minutesComparisonsOn: (args) => f.minutesComparisonsOn(args || {}) });
+      ci.registerMinutesComparisons("filings", { minutesComparisonsOn: (args) => made.minutesComparisonsOn(args || {}) });
   }
   return f;
 }
 
-/** Which purge declaration names one of this module's tables (record-core R21: each owner declares its own). */
+/** Which purge declaration names one of this module's tables (record-core R21: each owner declares its own).
+ *  @param {string | { readonly name?: unknown } | null | undefined} t a table's name, or a declaration naming one
+ *  @returns {boolean} */
 export function filingsOwns(t) {
   const name = typeof t === "string" ? t : t && t.name;
   return FILINGS_TABLES.some((x) => x.name === name);
@@ -3063,12 +3262,17 @@ export function filingsOwns(t) {
  *  spread (`control-plane/dispatch.mjs`). `viewer` and `author` are the control plane's stamps, read from the query after
  *  the body, so a caller's own copy never wins. */
 /* T45: the marks a member states at preparation, read from the body (R34, R37, R39, R43, R44, R48). */
+/** @param {JsonObject} b the op's request body */
 const marksOf = (b) => ({ voice: b.voice ?? null, audience: b.audience ?? null, language: b.language ?? null,
                           own_doing: b.own_doing ?? null, names_pending: b.names_pending ?? null, textcheck: b.textcheck ?? null });
 
+/** @param {Filings} f @param {URL} url the request, its query carrying the control plane's stamps
+ *  @param {unknown} body the op's request body as sent */
 export function filingsOps(f, url, body) {
+  /** @param {string} k */
   const q = (k) => url.searchParams.get(k);
-  const b = body && typeof body === "object" ? body : {};
+  /** @type {JsonObject} the op's request body, read member by member: this module's own door (R2) */
+  const b = /** @type {JsonObject} */ (body && typeof body === "object" ? body : {});
   return {
     filingprepare: () => f.filingPrepare({ action: b.action ?? q("action"), template: b.template ?? q("template"),
                                            text: b.text ?? null, fills: b.fills ?? null, ...marksOf(b), preparer: q("author"), viewer: q("viewer") }),

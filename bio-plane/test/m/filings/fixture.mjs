@@ -20,11 +20,73 @@ import { projectRosterOf } from "../../../src/project-roster/index.mjs";
 import { FilingTemplates, filingTemplatesOf } from "../../../src/filing-templates/index.mjs";
 import { caseInputsOf } from "../../../src/case-inputs/index.mjs";
 import { get as profileOf, combine } from "../../../../jurisdictions/index.mjs";
+/** @import { FixtureRow, FixtureStorage, FixtureValue } from "../publication/fixture.mjs" */
+/** @import { RecordCore } from "../../../src/record-core/index.mjs" */
+/** @import { Membership } from "../../../src/membership/index.mjs" */
+/** @import { PromoteAnswer } from "../../../src/promotion/index.mjs" */
+/** @import { ProvenanceService } from "../../../src/provenance/index.mjs" */
+/** @import { Actions } from "../../../src/actions/index.mjs" */
+/** @import { Obj } from "../../../src/standards/index.mjs" */
+/** @import { DeterminationInput } from "../../../src/conformance/index.mjs" */
+/** @import { Profile, Template, ActionKind } from "../../../../jurisdictions/types.mjs" */
+
+/** A value an action's bundle.md states in one of its maps or lists, written as quoted text. @typedef {string | number | boolean | null} Scalar */
+/** A map of an action's bundle.md (its counterparty, a partner, its press terms, an override's ground). @typedef {{[field: string]: Scalar}} ScalarMap */
+/** A dated clock entry of an action (actions R18's `clock`). @typedef {{text?: string, description?: string, date?: string, basis?: string, basis_kind?: string, status?: string}} ClockEntry */
+/** A leg of an action's basis. @typedef {{target: string, kind: string}} BasisLeg */
+/** A move of an action's state, as `state_history` holds it. @typedef {{at: string, from: string, to: string, reason?: string, by?: string}} StateMove */
+/** A governing law an action states through actions' R18 act. @typedef {{level: string, citation: string}} GoverningLaw */
+/**
+ * An action as a test writes it: each member of its bundle.md (`actionMd`), and for `x.action` its id and the governing
+ * laws stated after it (`laws: null` states none).
+ * @typedef {Object} ActionDoc
+ * @property {string} [id]
+ * @property {string} [kind]
+ * @property {number | string | null | undefined} [risk_tier]
+ * @property {string | null | undefined} [state]
+ * @property {string | null | undefined} [resolution]
+ * @property {ScalarMap | null | undefined} [counterparty]
+ * @property {ClockEntry[] | undefined} [clock]
+ * @property {BasisLeg[] | undefined} [legs]
+ * @property {string | null | undefined} [law]
+ * @property {ScalarMap[] | undefined} [partners]
+ * @property {ScalarMap | undefined} [press_terms]
+ * @property {boolean | undefined} [breach]
+ * @property {string | null | undefined} [project]
+ * @property {string | null | undefined} [override]
+ * @property {ScalarMap | undefined} [ground]
+ * @property {StateMove[] | undefined} [state_history]
+ * @property {GoverningLaw[] | null | undefined} [laws]
+ */
+/** An active jurisdiction profile as filings is handed one: a held profile's id, or the profile itself. @typedef {string | Profile} ProfileGiven */
+/** A profile reader, as jurisdictions' `get` reads one. @typedef {(id: unknown) => Profile | null} ProfileReader */
+/** The promotion instance as these helpers reach it (promotion exports no kind for its instance): `promote` (its R1). @typedef {{promote: (pkg: unknown) => PromoteAnswer}} PromotionFacade */
+/**
+ * The parts of publication's test world (its fixture's `world`) these helpers read.
+ * @typedef {Object} WorldParts
+ * @property {FixtureStorage} st
+ * @property {{storage: FixtureStorage}} host
+ * @property {RecordCore} record
+ * @property {Membership} membership
+ * @property {{now: string}} clock
+ * @property {PromotionFacade} promotion
+ * @property {ProvenanceService} prov
+ */
+/** One standard a determination weighs, and its outcome (conformance R1). @typedef {{standard: string, outcome: string}} StandardOutcome */
+/** What a test replaces of the fixture's determination: its standards, and any other part of conformance's input as the test sends it. @typedef {{standards?: StandardOutcome[], [part: string]: unknown}} DetermineOver */
+/**
+ * The name of one of filings' ops, as `filingsOps` answers them.
+ * @typedef {"filingprepare" | "communicationprepare" | "templatesave" | "filingapprove" | "filingsecondapprove" | "jointsignatory"
+ *   | "holdnoticeprepare" | "templatesforaction" | "filingsent" | "counselpacket" | "counselpacketread" | "counselpacketexport"
+ *   | "filingsfor" | "filingread" | "stakeatpreparation" | "theorypropose" | "availableactions"} FilingsOpName
+ */
+/** An event a test registers through `x.event` (events R6). @typedef {{kind?: string, value?: string | null, concerns?: string[], capture?: string, by?: string}} EventArgs */
 
 export { V, NOW };
 export const MACHINE = "class:daemon";
 /** A viewer the plane admits to nothing (membership R43): every bundle is invisible to it. */
 export const STRANGER = "stranger";
+/** @param {string} s @returns {string} the SHA-256 of `s` as UTF-8, in hex */
 export const sha = (s) => createHash("sha256").update(s, "utf8").digest("hex");
 export const F = "INQ-2026-0001", DOC = "INFO-2026-0001-minutes", EVID = "INFO-2026-0002-ledger";
 export const CASE = "CASE-2026-0001";
@@ -36,9 +98,11 @@ export const LAW = "P.E.B.L. § 12";
 /** R8 (DEC-88): the author's words on why a packet is assembled, which every packet a test assembles sends. */
 export const WHY = "Counsel is asked whether the works order can be set aside.";
 
+/** @param {Scalar | undefined} v @returns {string} */
 const q = (v) => JSON.stringify(String(v));
 /** An action's bundle.md from `o` (`kind`, `risk_tier`, `state`, `resolution`, `counterparty`, `clock`, `legs`, `law`,
- *  `breach`, `override` (a premise override's reason, actions R8), `state_history`). */
+ *  `breach`, `override` (a premise override's reason, actions R8), `state_history`).
+ *  @param {string} id @param {ActionDoc} o @returns {string} */
 export function actionMd(id, o) {
   const cp = o.counterparty;
   const lines = ["---", `id: ${id}`, "object_type: action", `title: ${id}`, `current_state: ${o.state ?? "active"}`,
@@ -71,10 +135,12 @@ export function actionMd(id, o) {
    complex"), which node:sqlite does not (K313). The world's storage answers as workerd does, so code that indexes a
    cursor or writes a long pattern fails here as it would in the durable object (K316). */
 export const WORKERD_PATTERN_CAP = 50;
+/** @param {FixtureStorage} st */
 function workerdShaped(st) {
   const exec = st.sql.exec.bind(st.sql);
   st.sql.exec = (q, ...args) => {
-    const literal = [...q.matchAll(/\b(?:GLOB|LIKE)\s+'((?:[^']|'')*)'/gi)].map((m) => m[1].replace(/''/g, "'"));
+    /* the pattern's group always takes part in a match, so `?? ""` is never reached (as publication's own fixture reads it) */
+    const literal = [...q.matchAll(/\b(?:GLOB|LIKE)\s+'((?:[^']|'')*)'/gi)].map((m) => (m[1] ?? "").replace(/''/g, "'"));
     const bound = /\b(?:GLOB|LIKE)\s+\?|\b(?:glob|like)\s*\(/i.test(q) ? args.filter((a) => typeof a === "string") : [];
     if ([...literal, ...bound].some((p) => Buffer.byteLength(p) > WORKERD_PATTERN_CAP))
       throw new Error("LIKE or GLOB pattern too complex");
@@ -92,7 +158,11 @@ function workerdShaped(st) {
 /** The world: a project (olive owns it; bo and cy joined; quinn outside) whose published case edition holds F (resting on
  *  DOC), a live determination D of an act against two standards resting on F, the test profile active, and the layer-9
  *  modules, over storage shaped as workerd's (a cursor-answering `sql.exec`). `profiles` replaces the active profile
- *  list filings reads (ids or profile objects); actions reads record-core's setting, the test profile. */
+ *  list filings reads (ids or profile objects); actions reads record-core's setting, the test profile.
+ *  `profiles` (ids or profiles, ProfileGiven) is left unstated under ARCH's decision "A conversion leaves unstated what a
+ *  provider cannot yet take": the tests hand profiles spread from jurisdictions' `get` answer (`Profile | null`), which
+ *  only a run-time check in each test could show to be a profile.
+ *  @param {{profiles?: any, group?: string, signing?: boolean}} [options] */
 export function world({ profiles = undefined, group = "test-group", signing = false } = {}) {
   const w = publicationWorld({ group });
   workerdShaped(w.st);
@@ -114,8 +184,14 @@ export function world({ profiles = undefined, group = "test-group", signing = fa
      `subject_entity`) and another the chronology's set does not hold, through the world's connections (publication's
      fixture), the instance inquiry and events read */
   const ents = w.connections.entities;
+  /* Left unstated under ARCH's decision "A conversion leaves unstated what a provider cannot yet take": connections
+     answers its `entities` as its own EntitiesDep (`has`, `readEntity`), which names no `createEntity`, though the value
+     it holds is entities' own instance. Waits on connections. */
+  /** @type {any} */
+  const registry = ents;
+  /** @param {string} kind @param {string} label @returns {string} the entity's id */
   const entity = (kind, label) => {
-    const r = ents.createEntity({ kind, label, note: "a subject the test registers", declaredBy: V("olive") });
+    const r = registry.createEntity({ kind, label, note: "a subject the test registers", declaredBy: V("olive") });
     if (!r.ok) throw new Error(`fixture entity refused: ${JSON.stringify(r).slice(0, 300)}`);
     return r.entity_id;
   };
@@ -123,10 +199,13 @@ export function world({ profiles = undefined, group = "test-group", signing = fa
   const SUBJECT = entity("fund", "the harbour works fund");
   const ELSEWHERE = entity("place", "the old quay");
   w.inquiry(F, { legs: [{ target: DOC }] });
-  w.promote(F, w.text(F).replace(`id: ${F}\n`, `id: ${F}\nsubject_entity: ${SUBJECT}\n`)
+  const fText = w.text(F);
+  /* the TypeError reading `replace` of a missing text would raise */
+  if (fText === null) throw new TypeError("Cannot read properties of null (reading 'replace')");
+  w.promote(F, fText.replace(`id: ${F}\n`, `id: ${F}\nsubject_entity: ${SUBJECT}\n`)
     .replace("## Conclusion\n", "## Conclusion\n\nThe works order was let without the vote the bylaw requires.\n"));
   const pin = w.head(F);
-  /** Edition `edition` of CASE, owned by the project, pinning F, ratified and published. */
+  /** Edition `edition` of CASE, owned by the project, pinning F, ratified and published. @param {number} edition @returns {void} */
   const publishEdition = (edition) => {
     const roles = [{ target: F, version_sha: pin, edition }];
     w.prepare(CASE, edition, { project: proj, roles });
@@ -143,7 +222,12 @@ export function world({ profiles = undefined, group = "test-group", signing = fa
   standards.migrate();
   /* strength and reevaluation (which filings does not use) are reached through conformance's own factories. */
   const conformance = conformanceOf(w.host, { ...deps, inquiry: w.k, publication: w.p, standards });
-  const consequences = consequencesModule(w.host, { ...deps, conformance, provenance: w.prov, inquiry: w.k });
+  /* Left unstated under ARCH's decision "A conversion leaves unstated what a provider cannot yet take": consequences
+     states the conformance it reads as its ConformanceReads, whose `determinationRead` answers its own Given, which
+     conformance's real answer (a NoSuchDetermination among it) does not meet. Waits on consequences. */
+  /** @type {any} */
+  const conformanceRead = conformance;
+  const consequences = consequencesModule(w.host, { ...deps, conformance: conformanceRead, provenance: w.prov, inquiry: w.k });
   const actions = actionsOf(w.host, { ...deps, retrieval: null, conformance, now: () => Date.parse(w.clock.now) });
   /* the value promotion's fact `producingGroup` answers (publication's world registers its provider) */
   const groupRef = w.groupRef;
@@ -161,6 +245,7 @@ export function world({ profiles = undefined, group = "test-group", signing = fa
                                 ...(profiles !== undefined ? { profiles: () => profiles, localFacts } : {}) });
   const evidenceCid = w.content.mint({ bundleId: EVID, captureSha: sha(`the text of ${EVID}`), extent: { kind: "document" },
                                        mintedBy: V("bo") }).content_id;
+  /** @param {Obj} over the standard's parts, as standards' R1 takes them @returns {string} the standard's id */
   const declare = (over) => {
     /* standards R1 (DEC-88, STANDARD_NO_REASON): the declarer's words on why the group holds its government to it */
     const r = standards.standardDeclare({ text: [evidenceCid], reason: "The group holds the Selectboard to it.", author: V("olive"),
@@ -175,8 +260,9 @@ export function world({ profiles = undefined, group = "test-group", signing = fa
   const events = eventsOf(w.host);
   events.migrate();
   /** An event (events R6) of `kind`, attested by a dated fact `value` read from the capture `capture` (default the
-   *  ledger's), concerning `concerns`; with `value` null, attested by the capture alone and so placed nowhere. */
-  const makeEvent = ({ kind = "meeting", value = null, concerns = [], capture = sha(`the text of ${EVID}`), by = V("olive") } = {}) => {
+   *  ledger's), concerning `concerns`; with `value` null, attested by the capture alone and so placed nowhere.
+   *  @param {EventArgs} [args] @returns {string} the event's id */
+  const makeEvent =({ kind = "meeting", value = null, concerns = [], capture = sha(`the text of ${EVID}`), by = V("olive") } = {}) => {
     const att = value === null ? { captureSha: capture, extent: { kind: "document" } }
       : { datedFactId: events.recordDatedFact({ captureSha: capture, extent: { kind: "document" }, kind: "meeting", value,
                                                 method: "read by a member", by }).dated_fact.dated_fact_id };
@@ -188,13 +274,16 @@ export function world({ profiles = undefined, group = "test-group", signing = fa
   const ACT_EVENT = makeEvent({ kind: "adoption", value: "2026-03-02" });
   const act = { event: ACT_EVENT, actor: { role: "Selectboard", body: "Port Ellery Selectboard" },
                 evidence: [evidenceCid] };
-  /** A determination by olive through conformance's R1 (every field `over` replaces); answers its id. */
+  /** A determination by olive through conformance's R1 (every field `over` replaces); answers its id.
+   *  @param {DetermineOver} [over] @returns {string} */
   const determine = (over = {}) => {
     const stds = over.standards || [{ standard: S1, outcome: "noncompliant" }, { standard: S2, outcome: "compliant" }];
-    const r = conformance.determine({ project: proj, act, findings: [F], standards: stds,
+    /** @type {DeterminationInput} */
+    const input = { project: proj, act, findings: [F], standards: stds,
       rows: stds.map((s) => ({ standard: s.standard, requires: "a vote of the Selectboard", did: "let it without one",
                                reading: s.outcome === "compliant" ? "aligns" : "diverges", content: [evidenceCid] })),
-      author: V("olive"), viewer: V("olive"), ...over });
+      author: V("olive"), viewer: V("olive"), ...over };
+    const r = conformance.determine(input);
     if (!r.ok) throw new Error(`fixture determination refused: ${JSON.stringify(r).slice(0, 500)}`);
     return r.id;
   };
@@ -205,14 +294,28 @@ export function world({ profiles = undefined, group = "test-group", signing = fa
     event: makeEvent, localFacts: f.localFacts, pr: publicReadOf(w.host, { publication: w.p }), proj, pin, actions, conformance, standards, consequences, groupRef, evidenceCid, S1, S2, D, declare,
     determine, publishEdition, act,
     /* the world's own reads, over the cursor */
+    /* Its answer, the first row `sq` reads or else null, is left unstated under ARCH's decision "A conversion leaves
+       unstated what a provider cannot yet take": the tests read a member of the row they know is there, which only a
+       run-time check in each could show. */
+    /** @param {string} sq @param {...unknown} a */
     row: (sq, ...a) => [...w.st.sql.exec(sq, ...a)][0] ?? null,
+    /** @param {string} sq @param {...unknown} a @returns {FixtureRow[]} */
     rows: (sq, ...a) => [...w.st.sql.exec(sq, ...a)],
-    count: (t) => [...w.st.sql.exec(`SELECT COUNT(*) AS n FROM ${t}`)][0].n,
+    /** @param {string} t a table's name @returns {FixtureValue | undefined} its row count */
+    count: (t) => {
+      const first = [...w.st.sql.exec(`SELECT COUNT(*) AS n FROM ${t}`)][0];
+      /* the TypeError reading `n` of no row would raise */
+      if (first === undefined) throw new TypeError("Cannot read properties of undefined (reading 'n')");
+      return first.n;
+    },
+    /** @param {string[]} tables @returns {{[table: string]: string}} each table's rows, as JSON */
     snapshot: (tables) => Object.fromEntries(tables.map((t) => [t, JSON.stringify([...w.st.sql.exec(`SELECT * FROM "${t}"`)])])),
     /** A new action created by a member (throws when refused); answers its id. `o` as `actionMd`'s, over defaults;
-     *  its governing laws are stated through actions' R18 act unless `laws: null`. */
+     *  its governing laws are stated through actions' R18 act unless `laws: null`.
+     *  @param {ActionDoc} [o] @returns {string} */
     action(o = {}) {
       const id = o.id || `ACTN-2026-${String(9000 + ++n)}-x`;
+      /** @type {ActionDoc} */
       const doc = {
         kind: "bylaw_complaint", risk_tier: 1, state: "active",
         counterparty: { state: "named", role: "Selectboard", body: "Port Ellery Selectboard", level: "city" },
@@ -229,21 +332,33 @@ export function world({ profiles = undefined, group = "test-group", signing = fa
       }
       return id;
     },
-    /** A member's revision of an action's bundle.md, `edit` taking and returning its text. */
+    /** A member's revision of an action's bundle.md, `edit` taking and returning its text.
+     *  @param {string} id @param {(text: string) => string} edit @returns {PromoteAnswer} */
     revise(id, edit) {
       const head = w.record.head(id);
-      const r = w.promotion.promote({ bundleId: id, base: head.bundleSha, snapKey: `r${++n}`, author: V("olive"),
-        files: [{ path: "bundle.md", text: edit(w.text(id)) }], meta: { object_type: "action" } });
+      /* the TypeError reading `bundleSha` of a bundle not held would raise */
+      if (head === null) throw new TypeError("Cannot read properties of null (reading 'bundleSha')");
+      const base = head.bundleSha;
+      const text = w.text(id);
+      /* the TypeError `edit` raises reading its text where none is held (every edit replaces in it) */
+      if (text === null) throw new TypeError("Cannot read properties of null (reading 'replace')");
+      const r = w.promotion.promote({ bundleId: id, base, snapKey: `r${++n}`, author: V("olive"),
+        files: [{ path: "bundle.md", text: edit(text) }], meta: { object_type: "action" } });
       if (!r.ok) throw new Error(`fixture revision refused: ${JSON.stringify(r).slice(0, 600)}`);
       return r;
     },
+    /** @param {string} id */
     read: (id) => actions.actionRead({ id, viewer: MACHINE }),
+    /** One of filings' ops (`filingsOps`), as the control plane sends it: its query (each member set as text, null and
+     *  absent ones left out) and body.
+     *  @param {FilingsOpName} name @param {{[param: string]: unknown}} [query] @param {unknown} [body] */
     op(name, query = {}, body = null) {
       const url = new URL(`http://do/${name}`);
       for (const [k, v] of Object.entries(query)) if (v != null) url.searchParams.set(k, String(v));
       return filingsOps(f, url, body)[name]();
     },
-    /** A capture registered in the record (a filing's sent bytes, say), in `project` when one is named: its sha. */
+    /** A capture registered in the record (a filing's sent bytes, say), in `project` when one is named: its sha.
+     *  @param {string} id @param {string} text @param {{project?: string | null, author?: string}} [options] @returns {string} */
     capture(id, text, { project = null, author = V("bo") } = {}) {
       const path = `snapshots/${id}.txt`;
       const res = w.promotion.promote({ bundleId: id, base: null, snapKey: `c-${id}`, author,
@@ -253,9 +368,14 @@ export function world({ profiles = undefined, group = "test-group", signing = fa
       if (!res.ok) throw new Error(`fixture capture refused: ${JSON.stringify(res).slice(0, 300)}`);
       return sha(text);
     },
+    /** @param {string} [id] @returns {Profile | null} */
     profile: (id = PROFILE) => profileOf(id),
     /** A second filings over the same record and modules, `over` replacing any of them (a proxy of conformance or
-     *  membership answering as that module's contract does, say). */
+     *  membership answering as that module's contract does, say); `profiles` as filings reads them, ids or profiles.
+     *  `over` is left unstated under ARCH's decision "A conversion leaves unstated what a provider cannot yet take": the
+     *  tests hand stand-ins and proxies (of conformance, attestation, standards, events, docket, consequences,
+     *  action-holds, public-read) where filings' FilingsDeps states each provider's class, which no stand-in can be.
+     *  @returns {Filings} */
     filingsWith(over = {}) {
       const ps = typeof over.profiles === "function" ? over.profiles() : profiles;
       return new Filings({ storage: w.st, record: w.record, host: w.host, membership: w.membership, publication: w.p,
@@ -268,7 +388,8 @@ export function world({ profiles = undefined, group = "test-group", signing = fa
 }
 
 /** The real local-facts on the world's storage, its active profiles `profiles` (ids or profile objects, as filings is
- *  handed them) in place of record-core's setting. */
+ *  handed them) in place of record-core's setting.
+ *  @param {WorldParts} w @param {ProfileGiven[]} profiles @param {() => string} [now] @returns {LocalFacts} */
 export function localFactsOver(w, profiles, now = () => w.clock.now) {
   const { record, get, own } = over(w, profiles);
   return new LocalFacts({ storage: w.st, record, membership: w.membership, get,
@@ -276,7 +397,9 @@ export function localFactsOver(w, profiles, now = () => w.clock.now) {
 }
 
 /** The real filing-templates on the world's storage (its tables and opaque-id seed made by its factory on the host),
- *  its active profiles `profiles` when given. */
+ *  its active profiles `profiles` when given.
+ *  @param {WorldParts} w @param {ProfileGiven[] | undefined} profiles @param {{reviewed?: boolean}} [options]
+ *  @returns {FilingTemplates} */
 export function templatesOver(w, profiles, { reviewed: rev = true } = {}) {
   filingTemplatesOf(w.host, { record: w.record, membership: w.membership });
   const { record, get } = profiles === undefined ? { record: w.record, get: profileOf } : over(w, profiles);
@@ -290,7 +413,9 @@ export function templatesOver(w, profiles, { reviewed: rev = true } = {}) {
  *  fixture gives them (its `attributed`). `templatesOver(w, p, {reviewed: false})` reads them as they are. */
 export const PRO_REVIEW = Object.freeze({ reviewer: "Dee Example", kind: "professional", organisation: "Marlow Commons Legal Society (test)",
                                           credential: "solicitor (test)", scope: "the whole text", outcome: "no_concerns", at: "2026-08-25" });
+/** @param {ProfileReader} get @returns {ProfileReader} */
 function reviewed(get) {
+  /** @param {Template} t @returns {Template} */
   const fix = (t) => ({ ...t, sources: t.sources && t.sources.length ? t.sources : [{ citation: "P.E.B.L. § 1" }],
                         reviews: [...(t.reviews || []).filter((r) => r.kind !== "professional"), PRO_REVIEW] });
   return (id) => {
@@ -302,23 +427,29 @@ function reviewed(get) {
 }
 
 /* record-core with `profiles` as its active jurisdiction profiles, and the profiles' reader. */
+/** @param {WorldParts} w @param {ProfileGiven[]} profiles */
 function over(w, profiles) {
-  const own = new Map(profiles.filter((p) => p && typeof p === "object").map((p) => [p.id, p]));
+  /* each profile handed as an object, by its id (the same entries a filter of the objects and a map to pairs make) */
+  /** @type {Map<unknown, Profile>} */
+  const own = new Map(profiles.flatMap((p) => (p && typeof p === "object" ? [[p.id, p]] : [])));
   const ids = profiles.map((p) => (typeof p === "string" ? p : p.id));
+  /** @type {ProfileReader} */
   const get = (id) => own.get(id) || profileOf(id);
   const record = new Proxy(w.record, { get: (t, k) => (k === "getSetting"
-    ? (key) => (key === "jurisdiction_profiles" ? ids : t.getSetting(key))
+    ? (/** @type {unknown} */ key) => (key === "jurisdiction_profiles" ? ids : t.getSetting(key))
     : typeof t[k] === "function" ? t[k].bind(t) : t[k]) });
   return { record, get, own };
 }
 
-/** A profile template as `jurisdictions` R40 holds it: attributed, approved by another than its author. */
+/** A profile template as `jurisdictions` R40 holds it: attributed, approved by another than its author.
+ *  @param {string} id @param {string} use @param {string} text @param {{readonly [field: string]: unknown}} [over] members replacing the template's */
 export const attributed = (id, use, text, over = {}) => ({
   id, version: 1, use, text, notes: "A test template.", authored_by: "Ada Example", contributors: [],
   reviews: [{ reviewer: "Dee Example", kind: "member", scope: "the whole text", outcome: "no_concerns", at: "2026-08-21" }],
   approved_by: "Cy Example", approved_at: "2026-09-01", basis: "TEST", ...over });
 
 /* A document whose capture carries an RFC 3161 attestation and a co-archive locator, as `op=attest` records them. */
+/** @param {WorldParts} w @param {string} id @returns {void} */
 function attestedDoc(w, id) {
   const text = `the text of ${id}`, path = `snapshots/${id}.txt`;
   const doc = { ...provDoc(path, text),
@@ -334,6 +465,7 @@ function attestedDoc(w, id) {
                          retrieved: "2026-09-27T00:00:00Z" });
 }
 
+/** @param {string} id @param {string | null} [project] @returns {string} */
 function infoMd(id, project = null) {
   return ["---", `id: ${id}`, "object_type: information", "schema: information@1", `title: "Document ${id}"`,
           ...(project ? [`project: ${project}`] : []),
@@ -342,6 +474,7 @@ function infoMd(id, project = null) {
           "---", "", "## Summary", "", "A document.", ""].join("\n");
 }
 
+/** @param {string} path @param {string} text */
 function provDoc(path, text) {
   return { file: path, locator: `https://example.org/${path}`, retrieved: "2026-09-27T00:00:00Z",
            authority: "the publisher", authority_state: "determined", authority_basis: "named on the document",
@@ -352,6 +485,10 @@ function provDoc(path, text) {
 
 /* actions' read with R75's disclosures, R78's partners and R79's press terms added for the actions named (a stand-in
    until actions' job merges); every other field the real read's. */
+/* `extra` (each action's added fields, by its id) is left unstated under ARCH's decision "A conversion leaves unstated
+   what a provider cannot yet take": actions' `actionRead` states no answer, so the id it is read by is unknown. Waits on
+   actions. */
+/** @param {{actions: Actions}} x @returns {Actions} */
 export function actionsWith(x, extra) {
   const real = x.actions;
   return new Proxy(real, { get: (t, k) => (k === "actionRead"
