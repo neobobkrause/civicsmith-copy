@@ -20,6 +20,11 @@ import { word } from "../setup-words/index.mjs";
  * unchanged (the translation read by key, `FILING_TEMPLATES_WORDS`); its `where` names its one site, `rfcQuotingRefusal`.
  * R32 (K3124): that site is provided, `blankUnknownRefusal` (`filings` R56 calls it). */
 
+/** One catalogue row: its check number, where it is minted, and the member's translation.
+ *  @typedef {{check: string, where: string, translation: string}} CheckRow */
+
+/** A row's `where`: the function of `index.mjs` that mints it, and its region there.
+ *  @param {string} fn @param {string} region @returns {string} */
 const at = (fn, region) => `src/filing-templates/index.mjs ${fn} > ${region}`;
 
 /* R29 (T46; DEC-194, N913): the words of `words.json` (`docs/development/ux-substrate/screens/words.json`) this module's
@@ -218,7 +223,15 @@ export const FILING_TEMPLATE_CHECKS = Object.freeze({
   },
 });
 
-/** The row a code names, or null for a code this module does not answer. */
+/** The rows, read by a code a caller names (the same table, each row a `CheckRow`).
+ *  @type {{readonly [code: string]: CheckRow}} */
+const BY_CODE = FILING_TEMPLATE_CHECKS;
+
+/** The row a code names, or null for a code this module does not answer. The code is read as a property key is
+ *  (`String`, as `hasOwnProperty` reads it), so any value may be asked.
+ *  @param {unknown} code
+ *  @returns {CheckRow | null} */
 export function rowOf(code) {
-  return Object.prototype.hasOwnProperty.call(FILING_TEMPLATE_CHECKS, code) ? FILING_TEMPLATE_CHECKS[code] : null;
+  const key = String(code);
+  return Object.prototype.hasOwnProperty.call(BY_CODE, key) ? BY_CODE[key] ?? null : null;
 }

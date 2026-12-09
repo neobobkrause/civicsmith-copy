@@ -36,9 +36,14 @@ export const FILING_TEXT_MAX = 65536;
 /** A blank as a text writes it: `{{name}}`, spaces allowed inside the braces (filings' pattern, unchanged). */
 export const BLANK_RE = /\{\{\s*([a-z][a-z0-9_]*)\s*\}\}/g;
 
+/** The blanks a text holds: their names, in order of first appearance, and the first outside `FILING_BLANKS`, or null.
+ *  @typedef {{blanks: string[], unknown: string | null}} BlanksHeld */
 /** R19: the blank names `text` holds, in order of first appearance, and the first of them outside `FILING_BLANKS`, or
- *  null. A text that is not a string holds none. Never throws. */
+ *  null. A text that is not a string holds none. Never throws.
+ *  @param {unknown} text any value; only a string holds blanks
+ *  @returns {BlanksHeld} */
 export function blanksOf(text) {
-  const names = typeof text === "string" ? [...new Set([...text.matchAll(BLANK_RE)].map((m) => m[1]))] : [];
+  /* `BLANK_RE`'s one group always takes part in a match, so each name is the group's text as it stands */
+  const names = typeof text === "string" ? [...new Set([...text.matchAll(BLANK_RE)].map((m) => String(m[1])))] : [];
   return { blanks: names, unknown: names.find((n) => !Object.prototype.hasOwnProperty.call(FILING_BLANKS, n)) ?? null };
 }

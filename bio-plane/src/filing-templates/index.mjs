@@ -44,6 +44,122 @@ import { FILING_BLANKS, FILING_TEXT_MAX, blanksOf } from "./blanks.mjs";
 import { word, localize } from "../setup-words/index.mjs";
 import { FILING_TEMPLATE_CHECKS, rowOf } from "./checks.mjs";
 import { FILING_TEMPLATES_TABLES, FILING_TEMPLATES_MINT_SEED, migrateFilingTemplates } from "./schema.mjs";
+/** @import { RecordCore, SqlHandle, SqlValue, Row, MintExhausted } from '../record-core/index.mjs' */
+/** @import { Membership } from '../membership/index.mjs' */
+/** @import { Profile, ActionKind, Template as ProfileTemplate } from '../../../jurisdictions/types.mjs' */
+/** @import { ProposalLabel } from '../record-grammar/labels.mjs' */
+/** @import { BlanksHeld } from './blanks.mjs' */
+
+/* ---------------------------------------------------------------- the kinds this module states */
+
+/** A value as JSON carries it, read back from a JSON column this module wrote (R2: its own channel).
+ *  @typedef {string | number | boolean | null | JsonList | JsonFields} Json */
+/** @typedef {Json[]} JsonList */
+/** A JSON object read back from this module's own columns, member by member. @typedef {{[key: string]: Json}} JsonFields */
+/** An object a caller hands in, read member by member (R2: a caller's argument, guarded here).
+ *  @typedef {{readonly [name: string]: unknown}} Members */
+
+/** A member as an act records them: their id and their name at the time (R16). @typedef {{id: string, name: string}} Who */
+/** A version's state (R21). @typedef {"draft" | "in_review" | "approved" | "updated" | "withdrawn"} VersionState */
+/** A template's tier: the strictest its profiles state for its kind, or `undetermined` (the Terms).
+ *  @typedef {1 | 2 | 3 | "undetermined"} Tier */
+/** A template's profiles: the ids it is written for, or `general` (R1). @typedef {"general" | string[]} Profiles */
+/** A template's scope: its project's, or the group's once widened (R1, R10). @typedef {"group" | {project: string | null}} Scope */
+/** A template's widening or retirement (R10, R11): who and when, with the event's detail as stored (`from`, `reason`).
+ *  @typedef {{[key: string]: Json, by: Who, at: string}} Ending */
+/** A group template, read from its row and its events (R1, R10, R11). Its origin is `group` (`imported` is reserved and
+ *  never written in this version).
+ *  @typedef {{id: string, origin: "group" | "imported", kind: string | null, use: string, profiles: Profiles, name: string,
+ *    project: string | null, bundle_id: string | null, scope: Scope, widened: Ending | null, retired: Ending | null,
+ *    created_at: string, created_by: Who, migrated_from: string | null}} GroupTemplate */
+/** A profile's template, as R15 reads it: an approved version of origin `profile`, scope `group`, read-only.
+ *  @typedef {{id: string, origin: "profile", kind: string, use: string, profiles: string[], name: string, scope: "group",
+ *    project: null, bundle_id: null, widened: null, retired: null, created_at: string, profileTemplate: ProfileTemplate,
+ *    court: boolean, tier: Tier}} ProfileEntry */
+/** A template of either origin. @typedef {GroupTemplate | ProfileEntry} Template */
+/** A version a caller may see: its template and number. @typedef {{t: Template, n: number}} Resolved */
+
+/** One stored event of a template or a version (R7, R10, R11), as this module wrote it.
+ *  @typedef {{version: number | null, event: string, actor: string, actor_name: string, detail: string | null, at: string}} EventRow */
+/** A version's latest revision: its text and sha (R2, R4). @typedef {{text: string, sha: string}} Revision */
+/** A proposal as stored (R6). @typedef {{proposal_id: string, template_id: string | null, kind: string | null, text: string,
+ *    sha: string, why: string, proposer: string, run: string | null, model: string | null, skill_pack: string | null,
+ *    at: string}} ProposalRow */
+/** A review grant as stored (R8). @typedef {{grant_id: string, template_id: string, version: number, bundle_id: string | null,
+ *    recipient: string, organisation: string}} GrantRow */
+/** A grant's open door: the grant, its template and version (R8, R9). @typedef {{grant: GrantRow, t: GroupTemplate, n: number}} Door */
+
+/** R5: one who wrote the version: a member who revised it, or the run whose proposal was adopted.
+ *  @typedef {{kind: "member", member: string, name: string, at: string}
+ *    | {kind: "run", proposal: string, run: string | null, model: string | null, skill_pack: string | null,
+ *       label: ProposalLabel<string>, at: string}} Contributor */
+/** A professional reviewer through a grant (R8, R9): the grant, as the recipient stated themselves.
+ *  @typedef {{grant: string, name: string, organisation: string | null, credential: string | null, credential_says: string}} GrantReviewer */
+/** A member reviewer (R9), with their expertise as recorded at the review. @typedef {{id: string, name: string, expertise: Json}} MemberReviewer */
+/** R9: one review of a group version, marked whether it stands.
+ *  @typedef {{kind: string, outcome: string, scope: string, comment: string | null, sha: string, at: string,
+ *    reviewer: GrantReviewer | MemberReviewer, stands: boolean}} Review */
+/** R15: one review a profile template carries, as the profile states it.
+ *  @typedef {{kind: string, outcome: string, scope: string, comment: null, at: string | null, stands: true,
+ *    reviewer: {name: string, organisation?: string, credential?: string, credential_says?: string}}} ProfileReview */
+/** What `#summary` counts: a review's `kind` and `outcome`, and whether it stands on a sha.
+ *  @typedef {{kind: string, outcome: string, stands: boolean, sha?: string}} Counted */
+/** R9, R10: the standing reviews counted by kind and by outcome; a kind or outcome outside these is counted under its
+ *  own name as well.
+ *  @typedef {{[kindOrOutcome: string]: number, member: number, professional: number, no_concerns: number, concerns: number,
+ *    changes_requested: number}} Summary */
+/** R12: one edit of a draft's notes. @typedef {{text: string, by: {id: string, name: string | null} | null, carried: boolean,
+ *    at: string}} NoteEdit */
+/** R12: a note added after draft. @typedef {{text: string, by: Who, at: string}} NoteAdded */
+/** R12: a version's notes. @typedef {{text: string, carried: boolean, edits: NoteEdit[], added: NoteAdded[]}} Notes */
+/** R10: a group version's approval: who and when, with the approval's detail as stored (tier, tier_words, profiles,
+ *  reason, sha). @typedef {{[key: string]: Json, by: Who, at: string}} Approval */
+/** R11: how a group version ended: withdrawn, or with its retired template.
+ *  @typedef {{ending: "withdrawn", by: Who, at: string, reason: Json} | ({ending: "retired"} & Ending)} Ended */
+/** R7, R20: a member asked to review. @typedef {{member: string, name: string, asked_by: Who, at: string}} Reviewer */
+/** R4: one revision as a version lists it. @typedef {{sha: string, by: Who, adopted?: string, at: string}} RevisionListed */
+/** R2: a group version whole, with its attribution (R5, R9, R10, R12, R16).
+ *  @typedef {{id: string, template: string, version: number, text: string, sha: string, state: string, notes: Notes,
+ *    author: Who, contributors: Contributor[], derived_from: Json, reviews: Review[], reviews_summary: Summary,
+ *    approved: Approval | null, updated_by: string | null, ended: Ended | null, submitted: {by: Who, at: string} | null,
+ *    reviewers: Reviewer[], revisions: RevisionListed[], created_at: string}} GroupVersion */
+/** R15: a profile template's approval, as the profile states it.
+ *  @typedef {{by: {name: string}, at: string | null, tier: Tier, profiles: string[], reason: null, basis: string | null,
+ *    profile: string | undefined}} ProfileApproval */
+/** R15: a profile template as an approved version, with the attribution the profile carries.
+ *  @typedef {{id: string, template: string, version: number, text: string, sha: string, state: "approved", notes: Notes,
+ *    author: {name: string}, contributors: Array<{kind: "member", name: string}>, derived_from: null, reviews: ProfileReview[],
+ *    reviews_summary: Summary, approved: ProfileApproval, updated_by: null, ended: null, submitted: null, reviewers: never[],
+ *    revisions: never[], created_at: string | null, sources: Array<{citation: string}>, purpose: string | null}} ProfileVersion */
+/** A version whole, of either origin. @typedef {GroupVersion | ProfileVersion} VersionView */
+/** R14: a version as a list shows it.
+ *  @typedef {{id: string, version: number, state: string, author: Who | {name: string},
+ *    contributors: Contributor[] | Array<{kind: "member", name: string}>, reviews: Summary,
+ *    approved: {by: Who | {name: string}, at: string | null, tier: Json | undefined, reason: Json} | null, created_at: string | null,
+ *    updated_by?: string, ended?: Ended, default?: true}} Listed */
+/** R14: a template's head, as a list or a read shows it.
+ *  @typedef {{id: string, kind: string | null, use: string, profiles: Profiles, name: string, scope: Scope, origin: string,
+ *    retired?: Ending, written_for?: boolean, versions?: Listed[]}} Head */
+/** What R1's judge is handed: the template's own fields (a proposal for a kind hands its kind alone, R6).
+ *  @typedef {{kind: unknown, use?: unknown, profiles?: Profiles, name?: unknown, project?: string | null}} ShapeArgs */
+/** What a list adds to a template's head. @typedef {{written_for?: boolean, versions?: Listed[]}} HeadExtra */
+
+/** The fields a refusal of this module names beside its code and sentence; a caller of `blankUnknownRefusal` or
+ *  `rfcQuotingRefusal` adds its own among them (`filings` names its `filing`).
+ *  @typedef {{template?: string | null, version?: string, state?: string | null, kind?: string | null,
+ *    profile?: string | null | undefined, name?: string | null, use?: string | null, max?: number, max_bytes?: number,
+ *    blank?: string, blanks?: string[], sentence?: string, key?: string, lacks?: string[], outcomes?: readonly string[],
+ *    states?: readonly string[], sha?: string, tier?: Tier, needs?: string, reviews?: Summary, grant?: string | null,
+ *    reviewer?: string, retired?: Ending | null, ended?: Ended, filing?: string | null}} RefusalFields */
+/** A refusal this module answers: its code, the sentence why, and the fields it names; one of this module's own codes
+ *  carries its `code`, `check` and `translation` (DEC-49, `withRow`).
+ *  @typedef {{ok: false, reason: string, detail: string, code?: string, check?: string, translation?: string}
+ *    & RefusalFields} TemplateRefusal */
+/** R8: the one dead answer through a grant's door.
+ *  @typedef {{ok: false, reason: "NO_TEMPLATE_GRANT", code: "NO_TEMPLATE_GRANT", check: string, translation: string,
+ *    detail: string}} NoTemplateGrant */
+/** A value `withRow` may carry a row onto: an answer of this module's, or a refusal another module or a caller made.
+ *  @typedef {{readonly ok?: boolean, readonly reason?: string, readonly code?: string, readonly check?: string}} Rowable */
 
 export { FILING_BLANKS, FILING_TEXT_MAX, blanksOf } from "./blanks.mjs";
 export { FILING_TEMPLATE_CHECKS, FILING_TEMPLATES_WORDS } from "./checks.mjs";
@@ -84,28 +200,88 @@ const KIND_RE = /^[a-z][a-z0-9_]*$/;
 const SHA_RE = /^[0-9a-f]{64}$/;
 const VERSION_RE = /^(.+)@([1-9][0-9]*)$/;
 const WELL_FORMED = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+/** A text's trimmed words, or null for anything else or a blank. @param {unknown} v @returns {string | null} */
 const str = (v) => (typeof v === "string" && v.trim() ? v.trim() : null);
+/** A value as this module writes it to a JSON column. @param {unknown} v @returns {string} */
 const json = (v) => JSON.stringify(v ?? null);
-const parse = (s) => { try { return JSON.parse(s); } catch { return null; } };
+/** What `JSON.parse` answers is JSON throughout, so only its outermost kind is asked (R2: text this module wrote).
+ *  @param {unknown} v @returns {v is Json} */
+const isJson = (v) => v === null || typeof v === "string" || typeof v === "number" || typeof v === "boolean" || typeof v === "object";
+/** JSON text read back, or null when it is none (a value is read as `JSON.parse` reads it, as text).
+ *  @param {unknown} s @returns {Json} */
+const parse = (s) => { try { const v = JSON.parse(String(s)); return isJson(v) ? v : null; } catch { return null; } };
+/** A JSON object read back, or none: what a JSON column of this module's holds when it holds an object.
+ *  @param {Json} v @returns {JsonFields | null} */
+const fieldsOf = (v) => (v !== null && typeof v === "object" && !Array.isArray(v) ? v : null);
+/** A list a caller hands in, read item by item; null for anything that is not one.
+ *  @param {unknown} v @returns {unknown[] | null} */
+const itemsOf = (v) => (Array.isArray(v) ? v : null);
+/** @param {unknown} v @returns {v is Members} */
+const isMembers = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+/** @param {string} s @returns {number} */
 const utf8 = (s) => new TextEncoder().encode(s).length;
+/** @param {unknown} v @param {number} max @returns {boolean} */
 const oneLine = (v, max) => typeof v === "string" && !!v.trim() && v.trim().length <= max && !/[\n\r]/.test(v) && !WELL_FORMED.test(v);
+/** @param {unknown} v @param {number} max @param {number} [min] @returns {boolean} */
 const textUpTo = (v, max, min = 1) => typeof v === "string" && v.trim().length >= min && v.length <= max && !WELL_FORMED.test(v);
+/** @param {unknown} v @param {number} dflt @param {number} max @returns {number} */
 const clamp = (v, dflt, max) => { const n = Math.floor(Number(v)); return v !== null && v !== undefined && v !== "" && Number.isFinite(n) ? Math.min(Math.max(n, 1), max) : dflt; };
-const listOf = (v) => (Array.isArray(v) ? v : typeof v === "string" ? v.split(",") : []).map((x) => String(x ?? "").trim()).filter(Boolean);
+/** @param {unknown} v @returns {string[]} */
+const listOf = (v) => (itemsOf(v) ?? (typeof v === "string" ? v.split(",") : [])).map((x) => String(x ?? "").trim()).filter(Boolean);
+/** @type {readonly string[]} */
 const OFFERED = Object.freeze(["approved", "updated"]);
+
+/* Readers of this module's own rows (R2: its own tables, as it wrote them). */
+/** A text column written NOT NULL. @param {SqlValue | undefined} v @returns {string} */
+const textOf = (v) => String(v);
+/** A text column that may be null. @param {SqlValue | undefined} v @returns {string | null} */
+const textOrNull = (v) => (v === null || v === undefined ? null : String(v));
+/** An integer column written NOT NULL. @param {SqlValue | undefined} v @returns {number} */
+const numOf = (v) => Number(v);
+/** An integer column that may be null. @param {SqlValue | undefined} v @returns {number | null} */
+const numOrNull = (v) => (v === null || v === undefined ? null : Number(v));
+/** A stored event. @param {Row} r @returns {EventRow} */
+const eventRow = (r) => ({ version: numOrNull(r.version), event: textOf(r.event), actor: textOf(r.actor), actor_name: textOf(r.actor_name),
+                           detail: textOrNull(r.detail), at: textOf(r.at) });
+/** A stored proposal. @param {Row} r @returns {ProposalRow} */
+const proposalRow = (r) => ({ proposal_id: textOf(r.proposal_id), template_id: textOrNull(r.template_id), kind: textOrNull(r.kind),
+                              text: textOf(r.text), sha: textOf(r.sha), why: textOf(r.why), proposer: textOf(r.proposer),
+                              run: textOrNull(r.run), model: textOrNull(r.model), skill_pack: textOrNull(r.skill_pack), at: textOf(r.at) });
+/** A stored grant. @param {Row} r @returns {GrantRow} */
+const grantRow = (r) => ({ grant_id: textOf(r.grant_id), template_id: textOf(r.template_id), version: numOf(r.version),
+                           bundle_id: textOrNull(r.bundle_id), recipient: textOf(r.recipient), organisation: textOf(r.organisation) });
+/** A group template's origin as its row holds it: `group`, or the reserved `imported`.
+ *  @param {SqlValue | undefined} v @returns {"group" | "imported"} */
+const groupOrigin = (v) => (v === "imported" ? "imported" : "group");
+/** A group template's profiles as its row holds them: `general`, or the JSON list of the ids it was written for.
+ *  @param {SqlValue | undefined} v @returns {Profiles} */
+const profilesOf = (v) => {
+  if (v === "general") return "general";
+  const l = parse(v);
+  return Array.isArray(l) && l.every((x) => typeof x === "string") ? l.map(String) : [];
+};
+/** A tier a profile states, when it is one of the three. @param {unknown} v @returns {1 | 2 | 3 | null} */
+const tierIn = (v) => (v === 1 || v === 2 || v === 3 ? v : null);
 
 /* DEC-49: a refusal of this module's own carries its code, its row and the member's translation; one another module
    answered passes through as it came. */
+/** An answer as it came, or, for a refusal of one of this module's codes that carries no `check` yet, the same refusal
+ *  with its `code`, `check` and `translation`.
+ *  @template {Rowable} T
+ *  @param {T} r
+ *  @returns {T} */
 export function withRow(r) {
   if (!r || typeof r !== "object" || r.ok !== false || typeof r.reason !== "string" || r.check) return r;
   const row = rowOf(r.reason);
   return row ? { ...r, code: r.code ?? r.reason, check: row.check, translation: row.translation } : r;
 }
+/** @param {string} code @param {string} detail @param {RefusalFields | null} [extra] @returns {TemplateRefusal} */
 const refuse = (code, detail, extra) => withRow({ ok: false, reason: code, detail, ...(extra || {}) });
 
 /** R8: THE ONE DEAD ANSWER through a grant's door. A secret never issued, one revoked, one whose version left review,
  *  a malformed one, and a live one asked for another version all receive THIS, built from no argument, so its bytes
- *  cannot vary with anything the caller sent or the record holds. Writes nothing and never throws. */
+ *  cannot vary with anything the caller sent or the record holds. Writes nothing and never throws.
+ *  @returns {NoTemplateGrant} */
 export function noTemplateGrant() {
   const row = FILING_TEMPLATE_CHECKS.NO_TEMPLATE_GRANT;
   /* DEC-49 REGION is-no-template-grant */
@@ -118,7 +294,11 @@ export function noTemplateGrant() {
  *  The refusal with its row, naming the first blank of `text` outside FILING_BLANKS (`blanksOf`, R19), `extra`'s fields
  *  merged; or null when every blank `text` names is in FILING_BLANKS. R2's text check (R3, R4, R6) and R15's profile
  *  read answer through it, and `filings` calls it for a member's own words (its R56). `notOffered` says, in the
- *  detail, that the template is not offered (R15's read). Writes nothing and never throws. */
+ *  detail, that the template is not offered (R15's read). Writes nothing and never throws.
+ *  @param {unknown} text any value; only a string holds blanks (`blanksOf`)
+ *  @param {RefusalFields | null} [extra] the caller's own fields; a value that is not an object adds none
+ *  @param {unknown} [notOffered] exactly `true` says the template is not offered
+ *  @returns {TemplateRefusal | null} */
 export function blankUnknownRefusal(text, extra = null, notOffered = false) {
   const { unknown } = blanksOf(text);
   if (!unknown) return null;
@@ -140,7 +320,10 @@ const RFC_KIND = PRODUCT_KINDS.find((k) => k === "request_for_comment");
 
 /** R33 (K231: one code, one site): THE ONE ANSWER of C-115.47 `RFC_QUOTING_MISSING`, a provided service (`filings` R57
  *  asks it). The refusal with its row, `extra`'s fields merged, when `text` does not hold RFC_QUOTING_SENTENCE; null
- *  when it does. Pure: writes nothing and never throws. */
+ *  when it does. Pure: writes nothing and never throws.
+ *  @param {unknown} text any value; only a string can hold the sentence
+ *  @param {RefusalFields | null} [extra] the caller's own fields; a value that is not an object adds none
+ *  @returns {TemplateRefusal | null} */
 export function rfcQuotingRefusal(text, extra = null) {
   if (typeof text === "string" && text.includes(RFC_QUOTING_SENTENCE)) return null;
   /* DEC-49 REGION is-rfc-quoting-missing */
@@ -150,7 +333,9 @@ export function rfcQuotingRefusal(text, extra = null) {
 }
 
 /** R26: a template's handle: its name case-folded, each run of characters other than ASCII letters and digits one `-`,
- *  no `-` at either end ("Records request" → `records-request`); null for a name with no ASCII letter or digit. */
+ *  no `-` at either end ("Records request" → `records-request`); null for a name with no ASCII letter or digit.
+ *  @param {unknown} name any value; only a string has a handle
+ *  @returns {string | null} */
 export function templateHandle(name) {
   if (typeof name !== "string") return null;
   const h = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
@@ -159,52 +344,92 @@ export function templateHandle(name) {
 /** R26: how `name` names a template: `@` and a handle. */
 export const TEMPLATE_NAME_REF_RE = /^@[a-z0-9]+(-[a-z0-9]+)*$/;
 
-/** A version's id, `<template>@<version>` (the Terms). */
+/** A version's id, `<template>@<version>` (the Terms); each part is written as a template literal writes it.
+ *  @param {string} template @param {Json | undefined} version @returns {string} */
 export const versionId = (template, version) => `${template}@${version}`;
-/** The parts of a version id, or null. */
+/** A version id's parts. @typedef {{template: string, version: number}} VersionParts */
+/** The parts of a version id, or null.
+ *  @param {unknown} v any value; only a string names a version
+ *  @returns {VersionParts | null} */
 export function parseVersionId(v) {
   const m = typeof v === "string" ? VERSION_RE.exec(v.trim()) : null;
-  return m ? { template: m[1], version: Number(m[2]) } : null;
+  /* `VERSION_RE`'s two groups always take part in a match */
+  return m ? { template: String(m[1]), version: Number(m[2]) } : null;
 }
 
+/** A Durable Object's storage, as this module reads it: its SQL handle. @typedef {{readonly sql: SqlHandle}} TemplatesStorage */
+/** The instance bindings this module reads: the instance clock, milliseconds, where the environment sets one.
+ *  @typedef {{readonly BIO_NOW_MS?: string | number}} TemplatesEnv */
+/** The host this module is reached on: a Durable Object's state, its storage and bindings.
+ *  @typedef {{readonly storage: TemplatesStorage, readonly env?: TemplatesEnv | null}} TemplatesHost */
+/** The profiles R1 and R15 read, by id (`jurisdictions`' `get`, or a test's own).
+ *  @typedef {{readonly get: (id: string) => Profile | null}} ProfileReader */
+/** What `filingTemplatesOf` is handed beside the host, each reached on the same host unless given.
+ *  @typedef {{readonly storage?: TemplatesStorage, readonly record?: RecordCore, readonly membership?: Membership,
+ *    readonly jurisdictions?: ProfileReader | null, readonly now?: (() => unknown) | null,
+ *    readonly env?: TemplatesEnv | null}} TemplatesDeps */
+/** What `new FilingTemplates` is handed: the storage and the layer-2 services, with the rest of `TemplatesDeps`.
+ *  @typedef {{readonly storage: TemplatesStorage, readonly record: RecordCore, readonly membership: Membership,
+ *    readonly jurisdictions?: ProfileReader | null, readonly now?: (() => unknown) | null,
+ *    readonly env?: TemplatesEnv | null}} TemplatesParts */
+
 export class FilingTemplates {
-  constructor({ storage, record, membership, jurisdictions = null, now = null, env = null } = {}) {
+  /** @param {TemplatesParts} parts */
+  constructor({ storage, record, membership, jurisdictions = null, now = null, env = null }) {
+    /** @type {SqlHandle} */
     this.sql = storage.sql;
+    /** @type {RecordCore} */
     this.record = record;
+    /** @type {Membership} */
     this.membership = membership;
+    /** @type {ProfileReader} */
     this.jur = jurisdictions && typeof jurisdictions === "object" ? jurisdictions : jurisdictionsModule;
+    /** @type {(() => unknown) | null} */
     this.now = typeof now === "function" ? now : null;
+    /** @type {TemplatesEnv} */
     this.env = env && typeof env === "object" ? env : {};
   }
 
+  /** Creates the tables; idempotent. @returns {void} */
   migrate() { migrateFilingTemplates(this.sql); }
 
+  /** @param {string} q @param {...(SqlValue | undefined)} a @returns {Row[]} */
   #rows(q, ...a) { return [...this.sql.exec(q, ...a)]; }
+  /** @param {string} q @param {...(SqlValue | undefined)} a @returns {Row | null} */
   #one(q, ...a) { for (const r of this.sql.exec(q, ...a)) return r; return null; }
-  #call(fn, dflt = null) { try { return fn(); } catch { return dflt; } }
+  /** A provider's answer, or null where it throws. @template T @param {() => T} fn @returns {T | null} */
+  #call(fn) { try { return fn(); } catch { return null; } }
+  /** A provider's answer, or `dflt` where it throws. @template T, D @param {() => T} fn @param {D} dflt @returns {T | D} */
+  #callOr(fn, dflt) { try { return fn(); } catch { return dflt; } }
+  /** @returns {number} */
   #nowMs() {
     if (this.now) { const n = Number(this.now()); if (Number.isFinite(n) && n >= 0) return n; }
     const v = Number(this.env.BIO_NOW_MS);
     return Number.isFinite(v) && v >= 0 ? v : Date.now();
   }
+  /** @returns {string} */
   #when() { return stampInstant("second", this.#nowMs()); }
 
   /* ================================================================ who acts (R16, R22) */
 
   /* The member an identity names (membership R76), or null for a machine, the bare founder or nobody. */
+  /** @param {unknown} identity @returns {string | null} */
   #member(identity) {
     if (!str(identity) || isMachineIdentity(identity)) return null;
     return this.#call(() => this.membership.positionalMember(null, String(identity).trim()));
   }
   /* R16: a member's name at the time of the act, by value: their handle, else their id. */
+  /** @param {string} memberId @returns {string} */
   #nameOf(memberId) {
     const f = this.#call(() => this.membership.memberFacts(memberId));
     return (f && str(f.handle)) || memberId;
   }
+  /** @param {string | null} memberId @returns {Who | null} */
   #who(memberId) { return memberId ? { id: memberId, name: this.#nameOf(memberId) } : null; }
 
   /* R22: a machine, or a call stamped with nobody, is refused by shape before anything else is asked. `act` is the
      fence's family: drafting (R3, R4, R7, R8), reviewing (R9), or approving and ending (R10, R11). */
+  /** @param {"draft" | "review" | "approve"} act @param {unknown} who @returns {TemplateRefusal | null} */
   #machine(act, who) {
     if (str(who) && !isMachineIdentity(who)) return null;
     /* DEC-49 REGION is-template-member */
@@ -219,38 +444,46 @@ export class FilingTemplates {
   /* ================================================================ the one-condition answers */
 
   /* R3, R24, R25: absent and invisible are one answer. */
+  /** @param {unknown} asked @returns {TemplateRefusal} */
   #noTemplate(asked) {
     /* DEC-49 REGION is-no-such-template */
     return refuse("NO_SUCH_TEMPLATE", localize("filing-templates.index.no_template_by_that_id_is_readable_here", "no template by that id is readable here; one you may not see answers the same"),
                   { template: str(typeof asked === "string" ? asked : null) });
     /* END DEC-49 REGION is-no-such-template */
   }
+  /** @param {Template | null} t @param {string} detail @returns {TemplateRefusal} */
   #scope(t, detail) {
     /* DEC-49 REGION is-template-scope */
     return refuse("TEMPLATE_SCOPE_REFUSED", detail, { template: t ? t.id : null });
     /* END DEC-49 REGION is-template-scope */
   }
+  /* Asked only of a retired template. */
+  /** @param {Template} t @returns {TemplateRefusal} */
   #retired(t) {
     /* DEC-49 REGION is-template-retired */
-    return refuse("TEMPLATE_RETIRED", localize("filing-templates.index.the_template_was_retired_reason", "the template was retired: {reason}", { reason: String(t.retired.reason) }),
+    return refuse("TEMPLATE_RETIRED", localize("filing-templates.index.the_template_was_retired_reason", "the template was retired: {reason}", { reason: String(t.retired?.reason) }),
                   { template: t.id, retired: t.retired });
     /* END DEC-49 REGION is-template-retired */
   }
+  /** @param {Template} t @param {number} n @param {string} state @returns {TemplateRefusal} */
   #notADraft(t, n, state) {
     /* DEC-49 REGION is-not-a-draft */
     return refuse("NOT_A_DRAFT", localize("filing-templates.index.the_version_is_state_past", "the version is {state}, past draft: its text is fixed", { state: String(state) }), { version: versionId(t.id, n), state });
     /* END DEC-49 REGION is-not-a-draft */
   }
+  /** @param {Template} t @param {number} n @param {string} state @returns {TemplateRefusal} */
   #notInReview(t, n, state) {
     /* DEC-49 REGION is-not-in-review */
     return refuse("NOT_IN_REVIEW", localize("filing-templates.index.the_version_is_state_not", "the version is {state}, not in review", { state: String(state) }), { version: versionId(t.id, n), state });
     /* END DEC-49 REGION is-not-in-review */
   }
+  /** @param {Template} t @param {string} detail @returns {TemplateRefusal} */
   #notAnApprover(t, detail) {
     /* DEC-49 REGION is-not-an-approver */
     return refuse("NOT_AN_APPROVER", detail, { template: t.id });
     /* END DEC-49 REGION is-not-an-approver */
   }
+  /** @param {string} detail @returns {TemplateRefusal} */
   #fromRefusal(detail) {
     /* DEC-49 REGION is-template-from */
     return refuse("TEMPLATE_FROM_REFUSED", detail);
@@ -259,33 +492,42 @@ export class FilingTemplates {
 
   /* ================================================================ the profiles (R1, R15) */
 
+  /* The active view's profile ids, as record-core holds the setting (a list, or its JSON text). */
+  /** @returns {string[]} */
   #activeIds() {
-    let ids = this.#call(() => this.record.getSetting("jurisdiction_profiles"));
-    if (typeof ids === "string") ids = parse(ids);
-    return Array.isArray(ids) ? ids.filter((x) => typeof x === "string" && x) : [];
+    const held = this.#call(() => this.record.getSetting("jurisdiction_profiles"));
+    const ids = typeof held === "string" ? parse(held) : held;
+    return Array.isArray(ids) ? ids.flatMap((x) => (typeof x === "string" && x ? [x] : [])) : [];
   }
+  /** @param {unknown} id @returns {Profile | null} */
   #profile(id) { return typeof id === "string" ? this.#call(() => this.jur.get(id)) : null; }
+  /** @param {Profile | null} profile @param {unknown} kind @returns {ActionKind | null} */
   #kindIn(profile, kind) {
     return profile && Array.isArray(profile.action_kinds) ? profile.action_kinds.find((k) => k && k.kind === kind) || null : null;
   }
   /* The Terms: the tier of a template's kind, the strictest across the profiles it names (for a `general` one,
      across the active view), undetermined when none states one. */
+  /** @param {unknown} kind @param {Profiles | undefined} profiles @returns {Tier} */
   #tierOf(kind, profiles) {
     /* A general template's profiles are the active ones: the strictest across the view's profiles, which the combined
        view itself would withhold where they disagree (jurisdictions R15) and never read as the lower. */
+    /** @type {Array<1 | 2 | 3>} */
     const tiers = [];
     for (const p of Array.isArray(profiles) ? profiles : this.#activeIds()) {
       const e = this.#kindIn(this.#profile(p), kind);
-      if (e && [1, 2, 3].includes(e.tier)) tiers.push(e.tier);
+      const tier = e ? tierIn(e.tier) : null;
+      if (tier !== null) tiers.push(tier);
     }
-    return tiers.length ? Math.max(...tiers) : "undetermined";
+    return tiers.length ? tiers.reduce((a, b) => (b > a ? b : a)) : "undetermined";
   }
 
   /* R15: the profile's templates, every template each active profile's kinds carry (T45: a kind's `templates`,
      `jurisdictions` R81, or its single `template`, read as that set of one), each an approved version of origin
      `profile`, scope `group`, its profiles the profile it is in. R26 (T45): its name is its own (R87 (b)); a single
      `template` written without one is named by its kind's label, as before T45. */
+  /** @returns {ProfileEntry[]} */
   #profileTemplates() {
+    /** @type {ProfileEntry[]} */
     const out = [];
     for (const pid of this.#activeIds()) {
       const p = this.#profile(pid);
@@ -298,7 +540,7 @@ export class FilingTemplates {
           out.push({ id: t.id, origin: "profile", kind: k.kind, use: t.use, profiles: [pid], name: str(t.name) || str(k.label) || k.kind,
                      scope: "group", project: null, bundle_id: null, widened: null, retired: null,
                      created_at: str(t.approved_at) || "", profileTemplate: t, court: !!(k.venue && k.venue.how === "court"),
-                     tier: [1, 2, 3].includes(k.tier) ? k.tier : "undetermined" });
+                     tier: tierIn(k.tier) ?? "undetermined" });
         }
       }
     }
@@ -306,6 +548,7 @@ export class FilingTemplates {
   }
   /* R28: the first profile, of those a template names (for a `general` one, the active view's), whose venue for the
      kind is filed with a court (`venue.how: court`), or null. */
+  /** @param {unknown} kind @param {Profiles | null | undefined} profiles @returns {string | null} */
   #courtIn(kind, profiles) {
     for (const p of Array.isArray(profiles) ? profiles : this.#activeIds()) {
       const e = this.#kindIn(this.#profile(p), kind);
@@ -313,6 +556,7 @@ export class FilingTemplates {
     }
     return null;
   }
+  /** @param {string | null} kind @param {string | undefined} profile @param {RefusalFields} [extra] @returns {TemplateRefusal} */
   #courtPetition(kind, profile, extra = {}) {
     /* DEC-49 REGION is-court-petition */
     return refuse("TEMPLATE_COURT_PETITION", localize("filing-templates.index.the_kinds_venue_in_the", "the kind's venue in the profile '{String}' is a court: no template the team files in its own name is kept for it until a licensed professional can certify one; a brief template may serve it", { String: String(String(profile).slice(0, 60)) }),
@@ -321,7 +565,9 @@ export class FilingTemplates {
   }
   /* R15 (T45; v0.2 rule 11): what a profile template's attribution lacks of a named writer, the public sources it was
      written from, a professional's review with no concerns, and an approver other than its writer. */
+  /** @param {ProfileTemplate} p @returns {string[]} */
   static #lacks(p) {
+    /** @type {string[]} */
     const out = [];
     const writer = str(p.authored_by);
     if (!writer) out.push("writer");
@@ -333,6 +579,7 @@ export class FilingTemplates {
   }
   /* R15, R28: why a profile template is not offered, as a refusal, or null (a group template: null). In order: a blank
      outside FILING_BLANKS (R30, R32's one site), a file template on a court's kind, an attribution that lacks a part. */
+  /** @param {Template | null} t @returns {TemplateRefusal | null} */
   #profileRefusal(t) {
     if (!t || t.origin !== "profile") return null;
     const blank = blankUnknownRefusal(t.profileTemplate.text, { template: t.id }, true);
@@ -351,26 +598,32 @@ export class FilingTemplates {
 
   /* ================================================================ templates and their sight (R24) */
 
+  /** @param {unknown} id @returns {GroupTemplate | null} */
   #groupTemplate(id) {
     const r = typeof id === "string" ? this.#one(`SELECT * FROM tpl_templates WHERE template_id=?`, id) : null;
     if (!r) return null;
+    /** @param {string} e */
     const ev = (e) => this.#one(`SELECT actor, actor_name, detail, at FROM tpl_events WHERE template_id=? AND version IS NULL
                                   AND event=? ORDER BY eid LIMIT 1`, r.template_id, e);
-    const end = (e) => (e ? { by: { id: e.actor, name: e.actor_name }, at: e.at, ...(parse(e.detail) || {}) } : null);
+    /** @param {Row | null} e @returns {Ending | null} */
+    const end = (e) => (e ? { by: { id: textOf(e.actor), name: textOf(e.actor_name) }, at: textOf(e.at), ...(fieldsOf(parse(e.detail)) || {}) } : null);
     const w = ev("widened"), x = ev("retired");
-    const profiles = r.profiles === "general" ? "general" : parse(r.profiles) || [];
-    return { id: r.template_id, origin: r.origin, kind: r.kind, use: r.use, profiles, name: r.name,
-             project: r.project, bundle_id: r.bundle_id, scope: w ? "group" : { project: r.project },
-             widened: end(w), retired: end(x), created_at: r.created_at,
-             created_by: { id: r.created_by, name: r.created_name }, migrated_from: r.migrated_from ?? null };
+    const profiles = profilesOf(r.profiles);
+    return { id: textOf(r.template_id), origin: groupOrigin(r.origin), kind: textOrNull(r.kind), use: textOf(r.use), profiles,
+             name: textOf(r.name), project: textOrNull(r.project), bundle_id: textOrNull(r.bundle_id),
+             scope: w ? "group" : { project: textOrNull(r.project) },
+             widened: end(w), retired: end(x), created_at: textOf(r.created_at),
+             created_by: { id: textOf(r.created_by), name: textOf(r.created_name) }, migrated_from: textOrNull(r.migrated_from) };
   }
   /* R24: a project's template is seen by whoever may see its project (membership's one rule); a group or profile
      template by every member (a viewer the rule admits to anything). */
+  /** @param {Template | null} t @param {unknown} viewer @returns {boolean} */
   #canSee(t, viewer) {
     if (!t) return false;
     if (t.origin === "profile" || t.widened) return viewerPredicate(viewer).scope !== "DENY";
     return !!t.bundle_id && this.#call(() => this.membership.inSight(t.bundle_id, viewer)) === true;
   }
+  /** @param {unknown} id @param {unknown} viewer @returns {Template | null} */
   #template(id, viewer) {
     const key = str(id);
     if (!key) return null;
@@ -380,17 +633,26 @@ export class FilingTemplates {
 
   /* ================================================================ versions (R2, R5, R9, R10, R12) */
 
-  #events(tid) { return this.#rows(`SELECT * FROM tpl_events WHERE template_id=? ORDER BY eid`, tid); }
+  /** @param {string} tid @returns {EventRow[]} */
+  #events(tid) { return this.#rows(`SELECT * FROM tpl_events WHERE template_id=? ORDER BY eid`, tid).map(eventRow); }
+  /** @param {EventRow[]} events @param {number} n @returns {VersionState} */
   #stateOf(events, n) {
+    /** @param {string} e */
     const has = (e) => events.some((x) => x.version === n && x.event === e);
     return has("withdrawn") ? "withdrawn" : has("updated") ? "updated" : has("approved") ? "approved"
       : has("submitted") ? "in_review" : "draft";
   }
-  #numbers(tid) { return this.#rows(`SELECT version FROM tpl_versions WHERE template_id=? ORDER BY version`, tid).map((r) => r.version); }
+  /** @param {string} tid @returns {number[]} */
+  #numbers(tid) { return this.#rows(`SELECT version FROM tpl_versions WHERE template_id=? ORDER BY version`, tid).map((r) => numOf(r.version)); }
+  /* A group version's latest revision: every version is written with its first, in the same transaction (R2, R4). */
+  /** @param {string} tid @param {number} n @returns {Revision} */
   #latestRevision(tid, n) {
-    return this.#one(`SELECT * FROM tpl_revisions WHERE template_id=? AND version=? ORDER BY rid DESC LIMIT 1`, tid, n);
+    const r = this.#one(`SELECT * FROM tpl_revisions WHERE template_id=? AND version=? ORDER BY rid DESC LIMIT 1`, tid, n);
+    if (!r) throw new TypeError(`filing-templates: the version ${versionId(tid, n)} holds no revision`);
+    return { text: textOf(r.text), sha: textOf(r.sha) };
   }
   /* The version of `t` named by a version id or a number (a profile template's own number), or null. */
+  /** @param {Template} t @param {unknown} asked @returns {number | null} */
   #versionOf(t, asked) {
     const p = parseVersionId(asked);
     const n = p ? (p.template === t.id ? p.version : null) : /^[1-9][0-9]*$/.test(String(asked ?? "").trim()) ? Number(String(asked).trim()) : null;
@@ -399,6 +661,7 @@ export class FilingTemplates {
     return this.#one(`SELECT 1 AS x FROM tpl_versions WHERE template_id=? AND version=?`, t.id, n) ? n : null;
   }
   /* A version id the viewer may see: its template and number, or null. */
+  /** @param {unknown} asked @param {unknown} viewer @returns {Resolved | null} */
   #resolve(asked, viewer) {
     const p = parseVersionId(asked);
     const t = p ? this.#template(p.template, viewer) : null;
@@ -406,91 +669,126 @@ export class FilingTemplates {
     return t && n !== null ? { t, n } : null;
   }
   /* The latest approved version (R14's default), or null. */
+  /** @param {Template} t @param {EventRow[]} events @returns {number | null} */
   #latestApproved(t, events) {
     if (t.origin === "profile") return Number(t.profileTemplate.version);
     const ns = this.#numbers(t.id).filter((n) => this.#stateOf(events, n) === "approved");
-    return ns.length ? ns[ns.length - 1] : null;
+    return ns.length ? ns[ns.length - 1] ?? null : null;
   }
+  /** @param {Template} t @param {EventRow[]} events @returns {number | null} */
   #openVersion(t, events) {
     return this.#numbers(t.id).find((n) => ["draft", "in_review"].includes(this.#stateOf(events, n))) ?? null;
   }
 
   /* R5: every member who revised the version and every adopted proposal's run, in time order, each dated; written by
      R3, R4 and R6's adoption alone (it is read from their rows). */
+  /** @param {string} tid @param {number} n @returns {Contributor[]} */
   #contributors(tid, n) {
-    const out = [], members = new Set();
+    /** @type {Contributor[]} */
+    const out = [];
+    /** @type {Set<string>} */
+    const members = new Set();
     for (const r of this.#rows(`SELECT author, author_name, adopted, at FROM tpl_revisions WHERE template_id=? AND version=?
                                  ORDER BY rid`, tid, n)) {
-      if (!members.has(r.author)) { members.add(r.author); out.push({ kind: "member", member: r.author, name: r.author_name, at: r.at }); }
-      if (r.adopted && !out.some((c) => c.proposal === r.adopted)) {
-        const p = this.#one(`SELECT * FROM tpl_proposals WHERE proposal_id=?`, r.adopted);
+      const author = textOf(r.author), adopted = textOrNull(r.adopted), at = textOf(r.at);
+      if (!members.has(author)) { members.add(author); out.push({ kind: "member", member: author, name: textOf(r.author_name), at }); }
+      if (adopted && !out.some((c) => c.kind === "run" && c.proposal === adopted)) {
+        const row = this.#one(`SELECT * FROM tpl_proposals WHERE proposal_id=?`, adopted);
+        const p = row ? proposalRow(row) : null;
         if (p) out.push({ kind: "run", proposal: p.proposal_id, run: p.run ?? null, model: p.model ?? null,
-                          skill_pack: p.skill_pack ?? null, label: proposalLabel(p.proposer, "template"), at: r.at });
+                          skill_pack: p.skill_pack ?? null, label: proposalLabel(p.proposer, "template"), at });
       }
     }
     return out;
   }
   /* R9: every review of the version, each marked whether it stands (a reviewer's latest of that sha). */
+  /** @param {string} tid @param {number} n @returns {Review[]} */
   #reviews(tid, n) {
     const rows = this.#rows(`SELECT * FROM tpl_reviews WHERE template_id=? AND version=? ORDER BY rvid`, tid, n);
+    /** @type {Map<string, SqlValue | undefined>} */
     const latest = new Map();
     for (const r of rows) latest.set(`${r.kind}|${r.reviewer}|${r.sha}`, r.rvid);
     return rows.map((r) => ({
-      kind: r.kind, outcome: r.outcome, scope: r.scope, comment: r.comment ?? null, sha: r.sha, at: r.at,
+      kind: textOf(r.kind), outcome: textOf(r.outcome), scope: textOf(r.scope), comment: textOrNull(r.comment), sha: textOf(r.sha),
+      at: textOf(r.at),
       reviewer: r.kind === "professional"
-        ? { grant: r.reviewer, name: r.reviewer_name, organisation: r.organisation, credential: r.credential ?? null,
-            credential_says: word("filing-templates.credential_says.reviewer_stated_verified") }
-        : { id: r.reviewer, name: r.reviewer_name, expertise: parse(r.expertise) || [] },
+        ? { grant: textOf(r.reviewer), name: textOf(r.reviewer_name), organisation: textOrNull(r.organisation),
+            credential: textOrNull(r.credential), credential_says: word("filing-templates.credential_says.reviewer_stated_verified") }
+        : { id: textOf(r.reviewer), name: textOf(r.reviewer_name), expertise: parse(r.expertise) || [] },
       stands: latest.get(`${r.kind}|${r.reviewer}|${r.sha}`) === r.rvid }));
   }
+  /* A kind or outcome outside the summary's own is counted under its name, from nothing (NaN), as `+=` counts it. */
+  /** @param {Counted[]} reviews @param {string | null} sha @returns {Summary} */
   static #summary(reviews, sha) {
+    /** @type {Summary} */
     const s = { member: 0, professional: 0, no_concerns: 0, concerns: 0, changes_requested: 0 };
-    for (const r of reviews) if (r.stands && (!sha || r.sha === sha)) { s[r.kind] += 1; s[r.outcome] += 1; }
+    for (const r of reviews) if (r.stands && (!sha || r.sha === sha)) { s[r.kind] = Number(s[r.kind]) + 1; s[r.outcome] = Number(s[r.outcome]) + 1; }
     return s;
   }
   /* R12: a version's notes: the latest edit, every edit with its author and time, and the notes added after draft. */
+  /** @param {string} tid @param {number} n @returns {Notes} */
   #notes(tid, n) {
+    /** @type {NoteEdit[]} */
     const edits = this.#rows(`SELECT text, author, author_name, carried, at FROM tpl_notes WHERE template_id=? AND version=?
                                ORDER BY nid`, tid, n)
-      .map((e) => ({ text: e.text, by: e.author ? { id: e.author, name: e.author_name } : null, carried: e.carried === 1, at: e.at }));
+      .map((e) => ({ text: textOf(e.text), by: e.author ? { id: textOf(e.author), name: textOrNull(e.author_name) } : null,
+                     carried: e.carried === 1, at: textOf(e.at) }));
     const last = edits[edits.length - 1] || null;
-    const added = this.#rows(`SELECT text, author, author_name, at FROM tpl_comments WHERE template_id=? AND version=? AND note=1
-                               ORDER BY cid`, tid, n).map((a) => ({ text: a.text, by: { id: a.author, name: a.author_name }, at: a.at }));
+    const added = this.#added(tid, n);
     return { text: last ? last.text : "", carried: !!(last && last.carried), edits, added };
   }
 
   /* R2: one version whole, with its attribution (R5, R9, R10, R12, R16). */
+  /* R12: the notes added to a version after draft (comments marked `note`). */
+  /** @param {string} tid @param {number} n @returns {NoteAdded[]} */
+  #added(tid, n) {
+    return this.#rows(`SELECT text, author, author_name, at FROM tpl_comments WHERE template_id=? AND version=? AND note=1
+                               ORDER BY cid`, tid, n).map((a) => ({ text: textOf(a.text), by: { id: textOf(a.author), name: textOf(a.author_name) }, at: textOf(a.at) }));
+  }
+
+  /* R2: one version whole, with its attribution (R5, R9, R10, R12, R16). A group version is read only once resolved
+     (its row and its first revision are written together, R2). */
+  /** @param {Template} t @param {number} n @param {EventRow[]} events @returns {VersionView} */
   #versionView(t, n, events) {
     if (t.origin === "profile") return this.#profileVersion(t);
     const v = this.#one(`SELECT * FROM tpl_versions WHERE template_id=? AND version=?`, t.id, n);
     const rev = this.#latestRevision(t.id, n);
+    if (!v) throw new TypeError(`filing-templates: no version ${versionId(t.id, n)} is held`);
     const state = this.#stateOf(events, n);
+    /** @param {string} e */
     const ev = (e) => events.find((x) => x.version === n && x.event === e) || null;
+    /** @param {EventRow} e @returns {Who} */
     const by = (e) => ({ id: e.actor, name: e.actor_name });
     const ap = ev("approved"), up = ev("updated"), wd = ev("withdrawn"), sub = ev("submitted");
     const reviews = this.#reviews(t.id, n);
     return {
       id: versionId(t.id, n), template: t.id, version: n, text: rev.text, sha: rev.sha, state,
-      notes: this.#notes(t.id, n), author: { id: v.author, name: v.author_name },
+      notes: this.#notes(t.id, n), author: { id: textOf(v.author), name: textOf(v.author_name) },
       contributors: this.#contributors(t.id, n), derived_from: parse(v.derived_from), reviews,
       reviews_summary: FilingTemplates.#summary(reviews, rev.sha),
-      approved: ap ? { by: by(ap), at: ap.at, ...(parse(ap.detail) || {}) } : null,
-      updated_by: up ? versionId(t.id, (parse(up.detail) || {}).by) : null,
-      ended: wd ? { ending: "withdrawn", by: by(wd), at: wd.at, reason: (parse(wd.detail) || {}).reason ?? null }
+      approved: ap ? { by: by(ap), at: ap.at, ...(fieldsOf(parse(ap.detail)) || {}) } : null,
+      updated_by: up ? versionId(t.id, fieldsOf(parse(up.detail))?.by) : null,
+      ended: wd ? { ending: "withdrawn", by: by(wd), at: wd.at, reason: fieldsOf(parse(wd.detail))?.reason ?? null }
         : t.retired ? { ending: "retired", ...t.retired } : null,
       submitted: sub ? { by: by(sub), at: sub.at } : null,
       reviewers: this.#rows(`SELECT member, member_name, asked_by, asked_name, at FROM tpl_reviewers WHERE template_id=? AND version=?
                               ORDER BY member`, t.id, n)
-        .map((r) => ({ member: r.member, name: r.member_name, asked_by: { id: r.asked_by, name: r.asked_name }, at: r.at })),
+        .map((r) => ({ member: textOf(r.member), name: textOf(r.member_name), asked_by: { id: textOf(r.asked_by), name: textOf(r.asked_name) },
+                       at: textOf(r.at) })),
       revisions: this.#rows(`SELECT sha, author, author_name, adopted, at FROM tpl_revisions WHERE template_id=? AND version=?
                               ORDER BY rid`, t.id, n)
-        .map((r) => ({ sha: r.sha, by: { id: r.author, name: r.author_name }, ...(r.adopted ? { adopted: r.adopted } : {}), at: r.at })),
-      created_at: v.created_at,
+        .map((r) => {
+          const sha = textOf(r.sha), by = { id: textOf(r.author), name: textOf(r.author_name) }, at = textOf(r.at);
+          return r.adopted ? { sha, by, adopted: textOf(r.adopted), at } : { sha, by, at };
+        }),
+      created_at: textOf(v.created_at),
     };
   }
   /* R15: a profile template as an approved version, with the attribution the profile carries. */
+  /** @param {ProfileEntry} t @returns {ProfileVersion} */
   #profileVersion(t) {
     const p = t.profileTemplate;
+    /** @type {ProfileReview[]} */
     const reviews = (Array.isArray(p.reviews) ? p.reviews : []).map((r) => ({
       kind: r.kind, outcome: r.outcome, scope: r.scope, comment: null, at: r.at ?? null, stands: true,
       reviewer: { name: r.reviewer, ...(r.organisation ? { organisation: r.organisation } : {}),
@@ -499,8 +797,7 @@ export class FilingTemplates {
     return {
       id: versionId(t.id, n), template: t.id, version: n, text: p.text, sha: sha256HexSync(p.text), state: "approved",
       notes: { text: typeof p.notes === "string" ? p.notes : "", carried: false, edits: [],
-               added: this.#rows(`SELECT text, author, author_name, at FROM tpl_comments WHERE template_id=? AND version=? AND note=1
-                                   ORDER BY cid`, t.id, n).map((a) => ({ text: a.text, by: { id: a.author, name: a.author_name }, at: a.at })) },
+               added: this.#added(t.id, n) },
       author: { name: p.authored_by }, contributors: (Array.isArray(p.contributors) ? p.contributors : []).map((c) => ({ kind: "member", name: c })),
       derived_from: null, reviews, reviews_summary: FilingTemplates.#summary(reviews, null),
       approved: { by: { name: p.approved_by }, at: p.approved_at ?? null, tier: t.tier, profiles: t.profiles, reason: null,
@@ -511,6 +808,7 @@ export class FilingTemplates {
     };
   }
   /* R14: a version as a list shows it. */
+  /** @param {VersionView} view @param {boolean} isDefault @returns {Listed} */
   #listed(view, isDefault) {
     return { id: view.id, version: view.version, state: view.state, author: view.author, contributors: view.contributors,
              reviews: view.reviews_summary, approved: view.approved ? { by: view.approved.by, at: view.approved.at,
@@ -518,6 +816,7 @@ export class FilingTemplates {
              created_at: view.created_at, ...(view.updated_by ? { updated_by: view.updated_by } : {}),
              ...(view.ended ? { ended: view.ended } : {}), ...(isDefault ? { default: true } : {}) };
   }
+  /** @param {Template} t @param {HeadExtra} [extra] @returns {Head} */
   static #head(t, extra = {}) {
     return { id: t.id, kind: t.kind, use: t.use, profiles: t.profiles, name: t.name, scope: t.scope, origin: t.origin,
              ...(t.retired ? { retired: t.retired } : {}), ...extra };
@@ -525,12 +824,14 @@ export class FilingTemplates {
 
   /* ================================================================ the judges (R1, R2, R12) */
 
+  /** @param {unknown} v @returns {Profiles} */
   #parseProfiles(v) {
     if (v === "general") return "general";
     const l = listOf(v);
     return l.length === 1 && l[0] === "general" ? "general" : l;
   }
-  /* R1: the template's own fields, in R1's order. */
+  /* R1: the template's own fields, in R1's order. A proposal for a kind asks only the first (R6). */
+  /** @param {ShapeArgs} args @returns {TemplateRefusal | null} */
   #shapeRefusal({ kind, use, profiles, name, project }) {
     /* DEC-49 REGION is-template-shape */
     if (typeof kind !== "string" || !KIND_RE.test(kind))
@@ -542,7 +843,7 @@ export class FilingTemplates {
       if (held && !this.#kindIn(held, kind))
         return refuse("TEMPLATE_KIND_UNKNOWN", localize("filing-templates.index.the_profile_p_holds_no", "the profile '{p}' holds no action kind '{kind}'", { p: String(p), kind: String(kind) }), { kind, profile: p });
     }
-    if (!TEMPLATE_USES.includes(use))
+    if (!(typeof use === "string" && TEMPLATE_USES.includes(use)))
       return refuse("TEMPLATE_USE_REFUSED", localize("filing-templates.index.a_templates_use_is_file_or_brief", "a template's use is file or brief"), { use: typeof use === "string" ? use.slice(0, 20) : null });
     if (profiles !== "general") {
       if (!listed.length) return refuse("TEMPLATE_PROFILE_UNKNOWN", localize("filing-templates.index.a_template_names_the_profiles_it_is_written_for", "a template names the profiles it is written for, or general"), { profile: null });
@@ -553,7 +854,7 @@ export class FilingTemplates {
       return refuse("TEMPLATE_TIER3_FILE", localize("filing-templates.index.the_kinds_tier_is_3_no_file_template_is_kept", "the kind's tier is 3: no file template is kept for it; a brief template may serve it"), { kind });
     const court = use === "file" ? this.#courtIn(kind, profiles) : null;
     if (court) return this.#courtPetition(kind, court);
-    if (!oneLine(name, TEMPLATE_NAME_MAX))
+    if (!oneLine(name, TEMPLATE_NAME_MAX) || typeof name !== "string")
       return refuse("TEMPLATE_NAME_REFUSED", localize("filing-templates.index.a_template_is_named_in", "a template is named in one line of 1 to {TEMPLATE_NAME_MAX} characters", { TEMPLATE_NAME_MAX: String(TEMPLATE_NAME_MAX) }), { max: TEMPLATE_NAME_MAX });
     const taken = this.#rows(`SELECT template_id FROM tpl_templates WHERE project IS ? AND name=?`, project, name.trim())
       .map((r) => this.#groupTemplate(r.template_id)).find((t) => t && !t.retired && !t.widened);
@@ -562,6 +863,7 @@ export class FilingTemplates {
     return null;
   }
   /* R2, R12: a text and any notes. */
+  /** @param {unknown} text @param {unknown} [notes] @returns {TemplateRefusal | null} */
   #textRefusal(text, notes) {
     /* DEC-49 REGION is-template-text */
     if (typeof text !== "string" || !text.trim() || WELL_FORMED.test(text) || utf8(text) > FILING_TEXT_MAX)
@@ -574,6 +876,7 @@ export class FilingTemplates {
     /* END DEC-49 REGION is-template-text */
     return null;
   }
+  /** @param {unknown} notes @returns {TemplateRefusal | null} */
   #notesRefusal(notes) {
     if (notes === undefined || notes === null) return null;
     return this.#textRefusal("x", notes);
@@ -581,17 +884,20 @@ export class FilingTemplates {
 
   /* R3, R4, R6: a proposal the viewer may see (one for a named template is seen as its template; one for a kind by every
      member), or null. */
+  /** @param {unknown} id @param {unknown} viewer @returns {ProposalRow | null} */
   #proposal(id, viewer) {
-    const p = str(id) ? this.#one(`SELECT * FROM tpl_proposals WHERE proposal_id=?`, str(id)) : null;
-    if (!p) return null;
+    const row = str(id) ? this.#one(`SELECT * FROM tpl_proposals WHERE proposal_id=?`, str(id)) : null;
+    if (!row) return null;
+    const p = proposalRow(row);
     if (p.template_id) return this.#template(p.template_id, viewer) ? p : null;
     return viewerPredicate(viewer).scope !== "DENY" ? p : null;
   }
 
   /* Opaque ids (R1, R6, R8): never a counter; one already held here, in `filings`' library or by a profile template is
      drawn again. */
+  /** @param {string} prefix @param {string} year @returns {string | null} */
   #mint(prefix, year) {
-    const filings = this.#call(() => this.#rows(`PRAGMA table_info(filing_templates)`).some((c) => c.name === "template_id"), false);
+    const filings = this.#callOr(() => this.#rows(`PRAGMA table_info(filing_templates)`).some((c) => c.name === "template_id"), false);
     const profileIds = new Set(prefix === "TPL" ? this.#profileTemplates().map((t) => t.id) : []);
     return this.record.mintOpaqueId(prefix, year, "", (id) =>
       profileIds.has(id)
