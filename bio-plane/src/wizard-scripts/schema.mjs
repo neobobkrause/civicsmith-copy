@@ -144,12 +144,15 @@ CREATE INDEX IF NOT EXISTS wiz_refusal_tallies_key ON wiz_refusal_tallies (op, c
  *  whole-store purge only), never expunged, exported to administrators only, stored, never derived. A project's script
  *  rows are seen by the project's sight; grants and tallies are group-wide. Versions and revisions append, never
  *  overwrite. Keying stays R46's: by `bundle_id` where a table has it. */
-export const WIZARD_SCRIPTS_TABLE_CLASSES = Object.freeze([
+/** Each table: its name, its sight and whether its rows form a version chain.
+ *  @type {[string, "bundle" | "group", boolean][]} */
+const TABLE_ROWS = [
   ["wiz_scripts", "bundle", false], ["wiz_versions", "bundle", true], ["wiz_revisions", "bundle", true], ["wiz_events", "bundle", false],
   ["wiz_proposals", "bundle", false], ["wiz_editor_grants", "group", false], ["wiz_editor_revocations", "group", false],
   ["wiz_breaks", "bundle", false], ["wiz_tallies", "group", false], ["wiz_refusal_tallies", "group", false],
   ["wiz_copies", "bundle", false], ["wiz_base_seen", "bundle", false],
-].map(([name, sight, chain]) => Object.freeze({ name, purge: "clear", expunge: "none", export: "admin-only", sight, derive: "stored",
+];
+export const WIZARD_SCRIPTS_TABLE_CLASSES = Object.freeze(TABLE_ROWS.map(([name, sight, chain]) => Object.freeze({ name, purge: "clear", expunge: "none", export: "admin-only", sight, derive: "stored",
                                                 version_chain: chain })));
 
 /** The tables, each keyed to its bundle by `bundle_id` where it has one (record-core R21, R46; K23). */
