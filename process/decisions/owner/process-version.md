@@ -1,5 +1,5 @@
 ### Subject: Process version
-Rule now: civicsmith moves to the latest Process4 version as soon as reevaluation has merged (7 Dec 2026, about 21:30 UTC, typed in the coordinator's session; the latest then read e1d0fb5, which carries the uses-file fix case-authoring waits on); open jobs restart from their branches on the new version. ARCH resolves the latest version and carries out the move per Process4 design part 6, section 7. It does not change whether development runs (it is running), the slot number (8), the stop-after-round-1 note, or acquisition and provenance first.
+Rule now: civicsmith moves to Process4 version 7291056 (the owner's instruction of 9 Dec 2026, about 13:59 UTC, typed in the coordinator's session; passed to ARCH #69 exactly as typed). That version holds the fix for the "Invalid string length" crash that holds conformance and actions; it is named, not "the latest", because the latest refuses every command until the uses data is migrated. ARCH carries out the move per Process4 design part 6, section 7. It does not change whether development runs (not stopped), the slot number (5, fenced to the named jobs), the halt pending on those jobs, the stop-after-round-1 note, or acquisition and provenance first.
 - 22 Nov 2026: "Instruction: move civicsmith to the latest Process4 version"
 - 22 Nov 2026: "Instruction: move civicsmith to the latest Process4 version"
 - 23 Nov 2026: "1. Instruction: move civicsmith to the latest Process4 version"
@@ -39,5 +39,6 @@ Rule now: civicsmith moves to the latest Process4 version as soon as reevaluatio
 - 7 Dec 2026: "Instruction: move civicsmith to the latest Process4 version now, without waiting for the round's end; open jobs push, stop and restart from their branches on the new version." (typed in coordinator #43's session about 20:38 UTC, while development runs; passed to ARCH #67 exactly as typed)
 - 7 Dec 2026: "Instruction: move civicsmith to the latest Process4 version." (typed in coordinator #44's session about 21:20 UTC, while development runs; passed to ARCH #68 exactly as typed)
 - 7 Dec 2026: "Instruction: move civicsmith to the latest Process4 version as soon as reevaluation has merged." (typed in coordinator #44's session about 21:30 UTC, setting the timing of the 21:20 move; passed to ARCH #68 exactly as typed)
+- 9 Dec 2026: "Instruction: move civicsmith to Process4 version 7291056." (typed in coordinator #45's session about 13:59 UTC, on PROCESS #79's advice to name that version; passed to ARCH #69 exactly as typed)
 Shown to the owner: not yet.
 
