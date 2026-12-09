@@ -8,16 +8,31 @@ import { world, sha, infoMd, serve, NOW_MS, DAEMON, V, sweepShare, TERM_ROW } fr
 import { checkGatheringGrammar, monitoringOps, GATHERING_CHECKS, MONITOR_TICK_MS, GATHERING_LANDS_AT }
   from "../../../src/monitoring/index.mjs";
 import { viewerPredicate } from "../../../src/membership/index.mjs";
+/** @import { AcquireAnswer, CaptureDocument } from "../../../src/acquisition/index.mjs" */
+/** @import { GatheringFinding } from "../../../src/monitoring/checks.mjs" */
+/** @import { World, InfoOpts, PromoteFile } from "./fixture.mjs" */
 
 const HOUR = 3600000;
 const ADMIN = "class:admin";
+/** An instant as the module writes it, to the second. @param {number} ms */
 const iso = (ms) => new Date(ms).toISOString().replace(/\.\d+Z$/, "Z");
+/** A `data/gathering.json` carrying `g` (its text, or anything else as JSON). @param {unknown} g @returns {PromoteFile} */
 const gj = (g) => { const t = typeof g === "string" ? g : JSON.stringify(g); return { path: "data/gathering.json", text: t, bytes: Buffer.byteLength(t), sha256: sha(t) }; };
 /* Every table this module or a tick writes, counted, so a call that must write nothing can be shown to. */
 const TABLES = ["monitor_fired", "monitor_tick_epoch", "monitor_address_type", "monitor_address_frequency", "monitor_gathering_run",
                 "observation_log", "manifest", "bundles", "source_reachability", "settings"];
-const state = (w) => JSON.stringify(TABLES.map((t) => { try { return w.rows(`SELECT count(*) c FROM ${t}`)[0].c; } catch { return null; } }));
-const findingsOf = (g, arm) => { const f = []; checkGatheringGrammar({ files: new Map([["data/gathering.json", JSON.stringify(g)]]) }, f, arm); return f; };
+/** Each table's count, null where the table is not there. @param {World} w */
+const state = (w) => JSON.stringify(TABLES.map((t) => { try { return w.rows(`SELECT count(*) c FROM ${t}`)[0]?.c; } catch { return null; } }));
+/** C-18.5's findings for a file carrying `g`, with the sweep arm `arm`. @param {unknown} g */
+const findingsOf = (g, arm) => { /** @type {GatheringFinding[]} */ const f = []; checkGatheringGrammar({ files: new Map([["data/gathering.json", JSON.stringify(g)]]) }, f, arm); return f; };
+/** What the archive tick reads of capture's `acquire` answer, as this stand-in gives it: the body's `ok`, the document's
+ *  grade and its chain; capture's answer carries more.
+ *  @typedef {{status: number, body: {ok: true, document: {capture: {grade: string}, provenance_chain: unknown[]}}}} ArchiveAcquired */
+/** The stand-in's answer, handed on as capture's own kind: it answers only the members the archive tick reads.
+ *  @param {ArchiveAcquired} a @returns {AcquireAnswer} */
+const asAcquired = (a) => /** @type {AcquireAnswer} */ (/** @type {unknown} */ (a));
+/** Promotes `id`, unmonitored, carrying `g` as its gathering file. @param {World} w @param {string} id @param {unknown} g
+ *  @param {InfoOpts} [o] */
 const carry = (w, id, g, o = {}) => w.promote(id, infoMd(id, `https://records.example.org/${id}`, { enabled: false, ...o }), { files: [gj(g)] });
 
 test("R65 sweepHost() answers the same frozen set of services on every call, asking for it writing nothing and never throwing (R77 adds write)", () => {
@@ -27,7 +42,7 @@ test("R65 sweepHost() answers the same frozen set of services on every call, ask
   assert.equal(w.m.sweepHost(), h, "one object");
   assert.ok(Object.isFrozen(h));
   assert.deepEqual(Object.keys(h).sort(), ["claim", "closeEpoch", "gate", "land", "openEpoch", "paused", "ranked", "recheckMs", "running", "write"]);
-  for (const k of Object.keys(h)) if (k !== "running") assert.equal(typeof h[k], "function", k);
+  for (const [k, v] of Object.entries(h)) if (k !== "running") assert.equal(typeof v, "function", k);
   assert.equal(state(w), before, "asking for the host writes nothing");
 });
 
@@ -74,11 +89,12 @@ test("R65 openEpoch, claim and closeEpoch are R21's idempotence key, shared with
   /* one key with the ticks: an epoch opened through the host is the archive tick's own, and its claims hold there */
   const v = world();
   const vh = v.m.sweepHost();
-  v.capture.acquire = async () => ({ status: 200, body: { ok: true, document: { capture: { grade: "C" }, provenance_chain: [] } } });
+  v.capture.acquire = async () => asAcquired({ status: 200, body: { ok: true, document: { capture: { grade: "C" }, provenance_chain: [] } } });
   for (let i = 0; i < 3; i++) await v.capture.recordSourceOutcome({ addressNorm: "https://gone.example.org/k", outcome: "fetch_failed", at: "2026-09-20T00:00:00Z" });
   const ve = vh.openEpoch("archive-monitor", NOW_MS, MONITOR_TICK_MS);
   assert.equal(vh.claim("archive-monitor", "https://gone.example.org/k", ve), true);
   const t = await v.m.archiveTick(NOW_MS + 1000);
+  assert.ok("epoch" in t, "the tick ran");
   assert.deepEqual([t.epoch, t.skipped, t.fired], [ve, ["https://gone.example.org/k"], []], "the tick reuses it and skips the claim");
 });
 
@@ -89,6 +105,7 @@ test("R65 running is R22's guard, the ticks' own: a consumer held there makes it
   assert.equal(h.running.size, 0);
   h.running.add("archive-monitor");
   const busy = await w.m.archiveTick(NOW_MS);
+  assert.ok("busy" in busy, "the busy answer");
   assert.equal(busy.busy, true);
   h.running.delete("archive-monitor");
   assert.equal("busy" in (await w.m.archiveTick(NOW_MS)), false, "removed, the tick runs");
@@ -135,13 +152,17 @@ test("R65 land(request, filed, at, say) is R28's landing: a new Information bund
   const say = { title: "Swept by the minutes sweep", summary: "The document served at the address, brought in by a sweep.",
                 notes: "Brought in by a ratified sweep.", trigger: "ratified sweep" };
   const r = h.land({ id: `${B}#minutes`, bundle: B, locators: [doc.locator], target: "minutes" }, { locator: doc.locator, doc }, at, say);
+  assert.ok(r.ok, "landed");
   assert.deepEqual([r.ok, r.state], [true, GATHERING_LANDS_AT]);
   assert.match(r.bundle_id, /^INFO-2026-\d+-gathered$/);
   const fm = w.fm(r.bundle_id);
+  assert.ok(fm, "the landed bundle's front matter");
   assert.deepEqual([fm.current_state, fm.project, fm.title], ["collected", P, say.title]);
   assert.match(w.text(r.bundle_id), /The document served at the address, brought in by a sweep\./);
   assert.match(w.text(r.bundle_id), /Brought in by a ratified sweep\./);
-  const reg = JSON.parse(w.record.readFile(r.bundle_id, "data/provenance.json").text).documents[0];
+  const held = w.record.readFile(r.bundle_id, "data/provenance.json");
+  assert.ok(held && "text" in held, "the register, held inline");
+  const reg = JSON.parse(held.text).documents[0];
   assert.deepEqual(reg.origin, doc.origin, "the register origin filed carries");
   assert.equal(w.row(`SELECT bundle_id FROM register WHERE capture_sha=?`, cap).bundle_id, r.bundle_id);
   assert.equal(w.rows(`SELECT count(*) c FROM bundles WHERE current_state='verified'`)[0].c, 0, "never verified");
@@ -151,9 +172,14 @@ test("R65 land(request, filed, at, say) is R28's landing: a new Information bund
     { locator: "https://records.example.org/two.txt", doc: { ...doc, file: `snapshots/${cap2.slice(0, 8)}`, locator: "https://records.example.org/two.txt",
       capture: { ...doc.capture, sha256: cap2, bytes: Buffer.byteLength("a second document") } } }, at);
   assert.equal(r2.ok, true);
-  assert.equal(w.fm(r2.bundle_id).title, "Gathered for GATH-2026-0961-x: two");
+  const fm2 = w.fm(r2.bundle_id);
+  assert.ok(fm2, "the landed bundle's front matter");
+  assert.equal(fm2.title, "Gathered for GATH-2026-0961-x: two");
   /* the negative controls: nothing to land, and the promotion's own refusal relayed; never a throw */
-  const bad = h.land({ id: "x", bundle: B, locators: [] }, { locator: doc.locator, doc: { ...doc, file: null } }, at);
+  /* a document filed under no name, handed as capture's kind on purpose: the refusal is what is asked */
+  const unfiled = /** @type {CaptureDocument} */ (/** @type {unknown} */ ({ ...doc, file: null }));
+  const bad = h.land({ id: "x", bundle: B, locators: [] }, { locator: doc.locator, doc: unfiled }, at);
+  assert.ok(!bad.ok, "refused");
   assert.deepEqual([bad.ok, bad.reason, typeof bad.detail], [false, null, "string"]);
   const again = h.land({ id: "y", bundle: B, locators: [doc.locator] }, { locator: doc.locator, doc }, at);
   assert.equal(again.ok, false, "one capture has one home: the promotion's refusal");
@@ -247,7 +273,8 @@ test("R66 with a share registered, R27's check and R42's audit add its findings 
   /* a term finding whose row is not whole cannot be answered as that code: refused GATHERING_REFUSED, never admitted */
   for (const refusal of [undefined, { code: "SWEEP_TERM_REFUSED", check: "C-18.16" }, { code: "OTHER", check: "C-1", translation: "t" }]) {
     const v = world();
-    v.m.registerSweep("link-sweep", { ...sweepShare(), row: refusal });
+    const share = { ...sweepShare(), row: refusal };
+    v.m.registerSweep("link-sweep", share);
     const x = carry(v, "INFO-2026-1000-norow", { sweeps: [{ id: "a", terms: ["/(?=x)/"] }] });
     assert.deepEqual([x.ok, x.reason, x.check], [false, "GATHERING_REFUSED", "C-18.10"], JSON.stringify(refusal));
   }
@@ -277,6 +304,7 @@ test("R66 a registered grammar that throws, or answers no list, fails closed: th
     w.m.registerSweep("link-sweep", s);
     const r = carry(w, "INFO-2026-1010-closed", { sweeps: [{ id: "a" }] });
     assert.deepEqual([r.ok, r.reason, r.check], [false, "GATHERING_REFUSED", "C-18.10"]);
+    assert.ok("findings" in r && Array.isArray(r.findings), "refused with its findings");
     assert.equal(r.findings.length, 1);
     assert.match(r.findings[0].detail, /^gathering\.json sweeps\[0\] could not be checked: the sweep grammar link-sweep registered (failed \(grammar broke\)|answered no list of findings), so the entry is refused, never admitted$/);
     assert.equal(w.record.head("INFO-2026-1010-closed"), null);
@@ -310,13 +338,16 @@ test("R66 the registered fence is asked last, after the grammar admits the file,
     files: [{ path: "bundle.md", text: rmd, bytes: Buffer.byteLength(rmd), sha256: sha(rmd) }, gj({ sweeps: [{ id: "a", title: "fenced" }] })] }).ok, true);
   assert.equal(s.calls.length, n);
   /* fail closed */
-  for (const [fence, why] of [[() => { throw new Error("fence broke"); }, /failed \(fence broke\)/], [() => ({ ok: true }), /answered neither null nor a refusal/],
-                              [() => "no", /answered neither null nor a refusal/]]) {
+  /** @type {[() => unknown, RegExp][]} */
+  const fences = [[() => { throw new Error("fence broke"); }, /failed \(fence broke\)/], [() => ({ ok: true }), /answered neither null nor a refusal/],
+                              [() => "no", /answered neither null nor a refusal/]];
+  for (const [fence, why] of fences) {
     const v = world();
     v.m.registerSweep("link-sweep", { ...sweepShare(), fence });
     const x = carry(v, "INFO-2026-1024-closed", { sweeps: [{ id: "a" }] });
     assert.deepEqual([x.ok, x.reason, x.code, x.check, x.translation],
       [false, "GATHERING_REFUSED", "GATHERING_REFUSED", "C-18.10", GATHERING_CHECKS.GATHERING_REFUSED.translation]);
+    assert.ok("findings" in x && Array.isArray(x.findings), "refused with its findings");
     assert.equal(x.findings.length, 1);
     assert.equal(x.findings[0].check, "C-18.5");
     assert.match(x.findings[0].detail, why);
@@ -346,7 +377,9 @@ test("R66 dueForSlate(now, sees) answers the due sweeps R30's slate lists inside
   /* through the route */
   assert.equal(monitoringOps(w.m, new URL(`http://do/monitorslate?viewer=${encodeURIComponent(V("carol"))}&now=${NOW_MS}`), {}).monitorslate().counts.sweeps, 1);
   /* fails: no sweep, said */
-  for (const [dueForSlate, why] of [[() => { throw new Error("slate broke"); }, /slate broke$/], [() => null, /answered no list$/]]) {
+  /** @type {[() => unknown, RegExp][]} */
+  const dues = [[() => { throw new Error("slate broke"); }, /slate broke$/], [() => null, /answered no list$/]];
+  for (const [dueForSlate, why] of dues) {
     const v = world();
     v.monitored("INFO-2026-1031-due", "https://records.example.org/due", "due v1", { freq: "daily" });
     v.m.registerSweep("link-sweep", { ...sweepShare(), dueForSlate });
