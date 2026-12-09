@@ -1258,9 +1258,12 @@ export class Monitoring {
     let unconfirmed = null;
     /** @type {string | null} */
     let movedTo = null;
-    /** @param {LookArgs} o @returns {LookAnswer} */
-    const monitorLook = (o) => this.recordLook({ bundleId, address: addressNorm, locator,
-      baseline, seen, httpStatus, scope: renderTick ? "frame" : undefined, ...o, actorClass, actor });
+    /* each member of the look named; one the caller leaves out is undefined, which recordLook reads as absent */
+    /** @param {LookArgs} o the look's outcome, reason and reading @param {LookArgs} [filed] the capture it names, or why none
+     *  @returns {LookAnswer} */
+    const monitorLook = (o, filed = {}) => this.recordLook({ bundleId, address: addressNorm, locator,
+      baseline, seen, httpStatus, scope: renderTick ? "frame" : undefined, outcome: o.outcome, reason: o.reason,
+      content: o.content, contentBasis: o.contentBasis, captured: filed.captured, uncaptured: filed.uncaptured, actorClass, actor });
     try {
       /* D-95: a monitor tick is a document fetch and paces like one. A
          governed refusal is a tick outcome with a name, not an error: the
@@ -1589,7 +1592,7 @@ export class Monitoring {
        the look can check the register rather than take the tick's word for it. */
     const lookAfterPromote = !!(monCap && monCap.held);
     let observation = lookAfterPromote ? null
-      : monitorLook(monCap ? { ...lookArgs, uncaptured: monCap.why } : lookArgs);
+      : monitorLook(lookArgs, monCap ? { uncaptured: monCap.why } : {});
     /* R18: a check that found the substance unchanged lengthens the address's run; any other check ends it (a governed
        refusal returned above: it is no check of the source, D-104). After the look, which keeps the address's row. */
     this.#recordRun(addressNorm, lookArgs.outcome === "unchanged" && status === "unchanged" && !renderTick, checked);
@@ -1731,10 +1734,9 @@ export class Monitoring {
           }
         }
       }
-      observation = monitorLook(monCap.registered
-        ? { ...lookArgs, captured: { sha256: monCap.sha256, retrieved: monCap.retrieved,
-                                     retrievalLocator: monCap.fetched_address } }
-        : { ...lookArgs, uncaptured: monCap.why });
+      observation = monitorLook(lookArgs, monCap.registered
+        ? { captured: { sha256: monCap.sha256, retrieved: monCap.retrieved, retrievalLocator: monCap.fetched_address } }
+        : { uncaptured: monCap.why });
       /* The OUTCOME, not the intent: `registered` is what the register check let the
          look name, so a promotion that landed without filing the capture cannot read as filed. */
       if (monCap.registered && !(observation && "captured" in observation && observation.captured === monCap.sha256)) {
