@@ -20,6 +20,12 @@ import { ACTS, CAPTURE_ACTS, PER_ITEM_ACTS, PER_ITEM_MAX, deriveActs, decorate, 
 /* K1601 (SKILLS #12 J1 (1)): `answers`' check family, which skills' `ask` layer carries in the pack. */
 import { ANSWERS_CHECKS } from "../answers/index.mjs";
 import { ACT_HELP } from "./act-help.mjs";
+/** @import { AnswerArgs, AffordancesAnswer, Facts, DoorStub, AffordancesDoor, PublishedAct, DecoratedAct, UnreadList }
+    from "../affordances.mjs" */
+
+/** A list, as the language tells one (`Array.isArray`), its members not yet read.
+ *  @param {unknown} v @returns {v is UnreadList} */
+const isList = (v) => Array.isArray(v);
 
 const CATALOGUE_DETAIL = "pass target=<record id> for the acts available on that object right now; "
   + "rung is the weight ladder (vocabularies.rung_ladder, low to high, IRREVERSIBLE "
@@ -34,11 +40,13 @@ const CATALOGUE_DETAIL = "pass target=<record id> for the acts available on that
 /** R17: the answer, composed. `kinds` is what this instance's `actions` accepts at the call (R26; `vocabulariesFor`
  *  publishes the product's kinds for anything that is not a kind list). With no `target`, the catalogue — the shape a
  *  surface loads once, searchfields' precedent; with one, `facts` is R13–R14's answer for it: a refusal is returned as
- *  given (stated `ok: false`), and otherwise the target's acts (R8–R10) decorated. */
+ *  given (stated `ok: false`), and otherwise the target's acts (R8–R10) decorated.
+ *  @param {AnswerArgs} [args] @returns {AffordancesAnswer} */
 export function affordancesAnswer({ target = null, facts = null, kinds, gate, screens = [], wizard_scripts = [],
                                     writing_help_refused = null, profile = null } = {}) {
   /* R67, R68: `profile` is the store's `affordancevocab` answer, handed to `vocabulariesFor` beside the kinds. */
   const vocabularies = vocabulariesFor(kinds, profile);
+  /** @param {PublishedAct} a @returns {DecoratedAct} */
   const dec = (a) => decorate(a, gate);
   /* REC-38: the SAME block on both arms, and deliberately NOT filtered by a target: a capture act's subject is a capture
      sha, and whether one is attestable turns on the bytes being in the store — a fact `affordanceFacts` does not carry
@@ -58,8 +66,8 @@ export function affordancesAnswer({ target = null, facts = null, kinds, gate, sc
     detail: CATALOGUE_DETAIL,
     /* R37 (DEC-120, DEC-121): the registered screens and the offered wizard scripts, for the pack (`skills` R9, R10),
        each as `wizard-scripts` answered it; a list always, `[]` when none is registered or offered. */
-    screens: Array.isArray(screens) ? screens : [],
-    wizard_scripts: Array.isArray(wizard_scripts) ? wizard_scripts : [],
+    screens: isList(screens) ? screens : [],
+    wizard_scripts: isList(wizard_scripts) ? wizard_scripts : [],
     /* K1601: `answers`' check family `{CODE: {check, translation}}`, the very object its table holds, for the pack. */
     answer_checks: ANSWERS_CHECKS,
     /* R44 (DEC-153; K1861 (1)): the acts on which `wizard-scripts` R24 (item 2) refuses writing help, as that module holds
@@ -77,12 +85,15 @@ export function affordancesAnswer({ target = null, facts = null, kinds, gate, sc
 
 /* The facts' query: each stamp as the control plane handed it in, and a stamp it did not hand in (null or undefined) left
    off, so the facts read it null (R15) — never sent as "", which `actor_is_machine` would read as no identity at all. */
+/** @param {{[stamp: string]: string | null | undefined}} q @returns {string} */
 const stamped = (q) => new URLSearchParams(Object.entries(q).filter(([, v]) => v !== null && v !== undefined)
   .map(([k, v]) => [k, String(v)])).toString();
 
 /** R17 at the door: `op=affordances`. `stub` is the store this request addresses; `json`, `doAnswer`, `storeSilent` and
  *  `storeRefusal` the control plane's envelope and silence answers; `gate` its act gate; `viewer`, `identity`, `author`
- *  and `by` its stamps for this caller (R15). */
+ *  and `by` its stamps for this caller (R15).
+ *  @template R, J, S, F
+ *  @param {URL} url @param {DoorStub<R>} stub @param {AffordancesDoor<R, J, S, F>} door @returns {Promise<J | S | F>} */
 export async function affordancesOp(url, stub, { json, doAnswer, storeSilent, storeRefusal, gate, viewer, identity,
                                                  author, by, storeName, cls }) {
   const target = url.searchParams.get("target");
@@ -105,6 +116,7 @@ export async function affordancesOp(url, stub, { json, doAnswer, storeSilent, st
   if (!kOut.answered) return storeSilent("affordances", kOut.correlation);
   const kinds = kOut.result?.kinds;
   const profile = vOut && vOut.answered && !vOut.refused && vOut.result && vOut.result.ok === true ? vOut.result : null;
+  /** @param {AffordancesAnswer} result @returns {J} */
   const answer = (result) => json({ ok: true, result, store: storeName, tokenClass: cls }, 200);
   /* REC-52: a store silence or refusal is answered as one, never as "no screens" or as "there are no facts about that
      object", which is a claim about the object: what the acts on an object are is the whole of what this op is asked,
