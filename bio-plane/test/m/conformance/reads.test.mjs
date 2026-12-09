@@ -403,7 +403,7 @@ test("R9 R11 R12 R15 (D54): an administrator or the founder neither invited nor 
 test("R1 R9 R11 R12 R18 R21: the ops route to the services, and the author, proposer and viewer are the control plane's stamps, never the body's", () => {
   const { w, proj, input } = scene();
   /** @type {DeterminationInput} */
-  const body = { ...input(), author: V("pat"), viewer: V("pat") };
+  const body = input({ author: V("pat"), viewer: V("pat") });
   delete body.author;
   const machineBody = { ...body, author: V("olive") };
   refused(w.op("determine", { author: MACHINE, viewer: MACHINE }, machineBody), "MACHINE_CANNOT_DETERMINE");

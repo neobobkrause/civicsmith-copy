@@ -40,10 +40,12 @@ function throughScene() {
   /** @param {string} day */
   const actAt = (day) => w.event(s.ev, { date: day });
   /** @param {string} outcome @param {Over} [over] @returns {SceneInput} */
-  const det = (outcome, over = {}) => s.input({
-    standards: [{ standard: open, outcome }],
-    rows: [{ ...s.input().rows[0], standard: open, reading: outcome === "compliant" ? "aligns" : "diverges" }],
-    ...over });
+  const det = (outcome, over = {}) => {
+    /** The standard's outcome and its row, which `over` may replace. @type {Over} */
+    const judged = { standards: [{ standard: open, outcome }],
+                     rows: [{ ...s.input().rows[0], standard: open, reading: outcome === "compliant" ? "aligns" : "diverges" }] };
+    return s.input({ ...judged, ...over });
+  };
   /** @param {string} day @param {string} outcome */
   const at = (day, outcome) => det(outcome, { act: { ...s.input().act, event: day === D ? s.act : actAt(day) } });
   return { ...s, open, portal, rec: rec.record, det, at, actAt };

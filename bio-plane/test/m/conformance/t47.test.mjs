@@ -10,9 +10,16 @@ import { SOURCE_FACTS_UNRECORDED, SOURCE_DECLARATION_SAYS, ACCEPTED_SAYS } from 
 /** @import { Basis } from "../../../src/conformance/index.mjs" */
 
 const IMP = "c".repeat(64);
+/** A `group_fields` answer as the stand-in holds it: case-import's fields by name, and whatever else an answer carries.
+ *  @typedef {{ [member: string]: unknown }} Fields */
+/** The fields of the source group, as case-import answers them.
+ *  @type {{ group: string, name: string, domain: string, domain_verified_at: string, stake: { kind: string, says: string },
+ *    detail: string, read_at: string, [member: string]: unknown }} */
 const FIELDS = { group: "hayward-parents", name: "Hayward Parents for Accountability", domain: "haywardparents.org",
                  domain_verified_at: "2026-09-01T00:00:00Z", stake: { kind: "members", says: "parents of pupils" },
                  detail: "a parents' group", read_at: "2026-09-19T12:00:00Z" };
+/** FIELDS with `over` laid over it. @param {Fields} over @returns {Fields} */
+const fields = (over) => ({ ...FIELDS, ...over });
 
 /* A determination resting on another group's finding accepted at edition 2 of import IMP. */
 function acceptedScene() {
@@ -37,11 +44,11 @@ test("R39 R32: an edition imported with group_fields answers identity {group, na
   assert.match(SOURCE_DECLARATION_SAYS, /never your team's/);
   assert.deepEqual(["identity_says" in b, b.says, b.kind], [false, ACCEPTED_SAYS, "accepted"]);
   /* each field as answered: a null field stays null, and `detail` is no part of the identity */
-  w.imports.editions.set(`${IMP}|2`, { group_fields: { ...FIELDS, domain: null, domain_verified_at: null } });
+  w.imports.editions.set(`${IMP}|2`, { group_fields: fields({ domain: null, domain_verified_at: null }) });
   assert.deepEqual(basis().identity, { group: FIELDS.group, name: FIELDS.name, domain: null, domain_verified_at: null,
                                        read_at: FIELDS.read_at });
   /* the stake "undetermined" (the source could not read it) is answered as given */
-  w.imports.editions.set(`${IMP}|2`, { group_fields: { ...FIELDS, stake: "undetermined" } });
+  w.imports.editions.set(`${IMP}|2`, { group_fields: fields({ stake: "undetermined" }) });
   assert.equal(basis().stake, "undetermined");
   /* a stake not answered at all is undetermined, never defaulted to null (none declared) */
   const { stake: _s, ...noStake } = FIELDS;
@@ -51,7 +58,7 @@ test("R39 R32: an edition imported with group_fields answers identity {group, na
 
 test("R39: an edition imported with stake: null answers stake: null (the source declared none), its identity read, never defaulted to undetermined", () => {
   const { w, basis } = acceptedScene();
-  w.imports.editions.set(`${IMP}|2`, { group_fields: { ...FIELDS, stake: null } });
+  w.imports.editions.set(`${IMP}|2`, { group_fields: fields({ stake: null }) });
   const b = basis();
   assert.deepEqual([b.stake, b.identity.name, "identity_says" in b, b.identity_label], [null, FIELDS.name, false, SOURCE_DECLARATION_SAYS]);
 });
@@ -102,7 +109,7 @@ test("R39 R32 (N995): no key named identity, and no edition_date, is taken from 
   const { w, basis } = acceptedScene();
   /* an answer carrying keys R4 never states, at the edition and in group_fields */
   w.imports.editions.set(`${IMP}|2`, { identity: "a composed identity", stake: "an edition-level stake", edition_date: "2026-09-03",
-                                       group_fields: { ...FIELDS, identity: "composed", edition_date: "2026-09-03" } });
+                                       group_fields: fields({ identity: "composed", edition_date: "2026-09-03" }) });
   const b = basis();
   assert.deepEqual(b.identity, { group: FIELDS.group, name: FIELDS.name, domain: FIELDS.domain,
                                  domain_verified_at: FIELDS.domain_verified_at, read_at: FIELDS.read_at });
@@ -120,7 +127,7 @@ const MATTER = { stake: "the team's members rent in the building", set_by: "memb
 
 test("R41 R32: an edition imported with a matter_stake answers it in the accepted finding's basis exactly as case-import answers it, beside the stake and the identity, under the same label", () => {
   const { w, basis } = acceptedScene();
-  w.imports.editions.set(`${IMP}|2`, { group_fields: { ...FIELDS, matter_stake: MATTER } });
+  w.imports.editions.set(`${IMP}|2`, { group_fields: fields({ matter_stake: MATTER }) });
   const b = basis();
   assert.deepEqual(b.matter_stake, MATTER);
   assert.deepEqual([b.stake, b.identity.name, b.identity_label, "identity_says" in b],
@@ -135,7 +142,7 @@ test("R41: an edition imported without a matter_stake (before T50, or declared n
   const b = basis();
   assert.deepEqual([b.matter_stake, b.stake, b.identity.name], [null, FIELDS.stake, FIELDS.name]);
   assert.equal(Object.hasOwn(b, "matter_stake"), true, "the key is answered, with null");
-  w.imports.editions.set(`${IMP}|2`, { group_fields: { ...FIELDS, matter_stake: null } });
+  w.imports.editions.set(`${IMP}|2`, { group_fields: fields({ matter_stake: null }) });
   assert.equal(basis().matter_stake, null);
 });
 
@@ -146,7 +153,7 @@ test("R41 control: an edition imported with no group_fields (null, unreadable, t
                                              [null, "undetermined", "undetermined", SOURCE_FACTS_UNRECORDED]);
   w.imports.editions.set(`${IMP}|2`, { group_fields: null });
   unrecorded(basis());
-  w.imports.editions.set(`${IMP}|2`, { edition: 3, group_fields: { ...FIELDS, matter_stake: MATTER } });
+  w.imports.editions.set(`${IMP}|2`, { edition: 3, group_fields: fields({ matter_stake: MATTER }) });
   unrecorded(basis());
   w.imports.fail = true;
   unrecorded(basis());
@@ -154,7 +161,7 @@ test("R41 control: an edition imported with no group_fields (null, unreadable, t
 
 test("R41: a published or checked-and-held finding's basis answers no matter_stake, and a list of determinations (R11) answers no basis and so none", () => {
   const { w, d, input } = acceptedScene();
-  w.imports.editions.set(`${IMP}|2`, { group_fields: { ...FIELDS, matter_stake: MATTER } });
+  w.imports.editions.set(`${IMP}|2`, { group_fields: fields({ matter_stake: MATTER }) });
   const own = w.c.determine(input());
   assert.equal(own.ok, true);
   assert.equal(Object.hasOwn(own.findings[0].basis, "matter_stake"), false, "a published finding is this team's own");

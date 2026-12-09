@@ -10,9 +10,12 @@ import { corpusExportOf } from "../../../src/corpus-export/index.mjs";
 
 /** An answer of this module as these tests read a refusal: whether it holds, its code and its row's check.
  *  @typedef {{ok?: unknown, reason?: unknown, check?: unknown}} Answer */
+/** A comparison's input as these tests write it: every part a caller may send, each read and refused as R12 orders.
+ *  @typedef {{project?: unknown, act?: unknown, standards?: unknown, rows?: unknown, questions?: unknown,
+ *    proposer?: unknown, contradiction?: unknown, viewer?: unknown, [key: string]: unknown}} Proposed */
 /** @param {string} code @returns {code is keyof typeof CONFORMANCE_CHECKS} */
 const isCheck = (code) => code in CONFORMANCE_CHECKS;
-/** @param {Answer} r @param {string} code */
+/** @template {Answer} A @param {A} r @param {string} code */
 const refused = (r, code) => {
   assert.equal(r.ok, false, `expected ${code}, got ${JSON.stringify(r).slice(0, 300)}`);
   assert.equal(r.reason, code);
@@ -25,9 +28,9 @@ const LIMIT = new Map(Object.entries(LIMITS));
 
 test("R12: a comparison a machine prepared or a member suggested is stored apart, labelled with who made it and whether it is machine work, and answered with the sentence that it is not a determination", () => {
   const { w, proj, std, input } = scene();
-  const body = { project: proj, act: input().act, standards: [std], rows: input().rows,
-                 questions: [{ question: "Was notice given another way?" }] };
-  const m = w.c.comparisonPropose({ ...body, proposer: MACHINE, viewer: MACHINE });
+  /* the comparison's body, written in place in each proposal with who proposes it and who reads */
+  const act = input().act, standards = [std], rows = input().rows, questions = [{ question: "Was notice given another way?" }];
+  const m = w.c.comparisonPropose({ project: proj, act, standards, rows, questions, proposer: MACHINE, viewer: MACHINE });
   assert.equal(m.ok, true, JSON.stringify(m).slice(0, 300));
   const p = m.proposal;
   assert.deepEqual([p.project, p.proposer, p.machine_work, p.says], [proj, MACHINE, true, PROPOSAL_SAYS]);
@@ -35,9 +38,9 @@ test("R12: a comparison a machine prepared or a member suggested is stored apart
   assert.match(p.label.says, /never determine/);
   assert.deepEqual([p.standards, p.rows.length, p.questions], [[std], 1, [{ question: "Was notice given another way?", inquiry: null }]]);
   assert.equal("outcome" in p || "outcomes" in p, false);
-  const mem = w.c.comparisonPropose({ ...body, proposer: V("pat"), viewer: V("pat") }).proposal;
+  const mem = w.c.comparisonPropose({ project: proj, act, standards, rows, questions, proposer: V("pat"), viewer: V("pat") }).proposal;
   assert.deepEqual([mem.machine_work, mem.label.state], [false, "member_proposed"]);
-  const none = w.c.comparisonPropose({ ...body, proposer: null, viewer: V("pat") }).proposal;
+  const none = w.c.comparisonPropose({ project: proj, act, standards, rows, questions, proposer: null, viewer: V("pat") }).proposal;
   assert.equal(none.label.state, "unstated");
   /* stored apart: never a determination, never listed as one */
   assert.equal(w.count("determinations"), 0);
@@ -47,17 +50,24 @@ test("R12: a comparison a machine prepared or a member suggested is stored apart
 
 test("R12 R18: a proposal naming an outcome anywhere is refused PROPOSAL_CANNOT_DETERMINE; one carrying a significance is refused; the project is seen first", () => {
   const { w, proj, std, input } = scene();
+  /** @type {Proposed} */
   const base = { project: proj, standards: [std], rows: input().rows, proposer: MACHINE, viewer: MACHINE };
-  for (const bad of [{ outcome: "noncompliant" }, { standards: [{ standard: std, outcome: "compliant" }] },
-                     { rows: [{ ...input().rows[0], outcome: "noncompliant" }] }, { outcomes: {} }, { act: { verdict: "x" } }])
+  /** Each naming an outcome somewhere, laid over the base. @type {Proposed[]} */
+  const bads = [{ outcome: "noncompliant" }, { standards: [{ standard: std, outcome: "compliant" }] },
+                { rows: [{ ...input().rows[0], outcome: "noncompliant" }] }, { outcomes: {} }, { act: { verdict: "x" } }];
+  for (const bad of bads)
     refused(nothing(w, () => w.c.comparisonPropose({ ...base, ...bad })), "PROPOSAL_CANNOT_DETERMINE");
-  for (const key of SIGNIFICANCE_KEYS)
-    refused(nothing(w, () => w.c.comparisonPropose({ ...base, rows: [{ ...input().rows[0], [key]: 1 }] })),
-            "SIGNIFICANCE_IS_A_MEMBERS_JUDGMENT");
+  for (const key of SIGNIFICANCE_KEYS) {
+    /** A row carrying the significance, laid over the base. @type {Proposed} */
+    const keyed = { rows: [{ ...input().rows[0], [key]: 1 }] };
+    refused(nothing(w, () => w.c.comparisonPropose({ ...base, ...keyed })), "SIGNIFICANCE_IS_A_MEMBERS_JUDGMENT");
+  }
   const hidden = w.project("Hidden", "olive");
-  refused(w.c.comparisonPropose({ ...base, project: hidden, proposer: V("quinn"), viewer: V("quinn") }), "NO_SUCH_PROJECT");
-  refused(w.c.comparisonPropose({ ...base, project: "PROJ-2026-9999-none" }), "NO_SUCH_PROJECT");
+  /** A project quinn may not see, and one that is not, laid over the base. @type {Proposed[]} */
+  const unseen = [{ project: hidden, proposer: V("quinn"), viewer: V("quinn") }, { project: "PROJ-2026-9999-none" }];
+  for (const elsewhere of unseen) refused(w.c.comparisonPropose({ ...base, ...elsewhere }), "NO_SUCH_PROJECT");
   /* R18: a comparison carries at most what a determination carries, each part named with its cap; at the bound, accepted */
+  /** @type {Proposed} */
   const over = { standards: Array(LIMITS.standards + 1).fill(std), rows: Array(LIMITS.rows + 1).fill(input().rows[0]),
                  questions: Array(LIMITS.questions + 1).fill({ question: "Q?" }),
                  act: { ...input().act, evidence: Array(LIMITS.evidence + 1).fill(input().act.evidence[0]) } };
@@ -67,6 +77,7 @@ test("R12 R18: a proposal naming an outcome anywhere is refused PROPOSAL_CANNOT_
     const named = part === "act" ? "evidence" : part;
     assert.deepEqual([r.part, r.max, r.count], [named, LIMIT.get(named), Number(LIMIT.get(named)) + 1]);
   }
+  /** @type {Proposed} */
   const at = { standards: Array(LIMITS.standards).fill(std), rows: Array(LIMITS.rows).fill(input().rows[0]),
                questions: Array(LIMITS.questions).fill({ question: "Q?" }),
                act: { ...input().act, evidence: Array(LIMITS.evidence).fill(input().act.evidence[0]) } };
