@@ -748,6 +748,361 @@ const HELPERS = Object.freeze({ withSessionEntry, monitorIntervalMs });
  *  @param {unknown} v @param {number} dflt @param {number} max @returns {number} */
 const clampLimit = (v, dflt, max) => { const n = Math.floor(Number(v)); return Number.isFinite(n) && n > 0 ? Math.min(n, max) : dflt; };
 
+/* ---- the kinds the Monitoring class's members take and answer, stated at the module's top level so tests may name them ---- */
+/** @import { Detection } from "../formats.mjs" */
+/** @import { FetchGovernor, AdmitAsk, AdmitAnswer, ReportAsk, ReportAnswer } from "../host-governor/index.mjs" */
+/** @import { Refusal as ObservationRefusal } from "../observation-log/vocabulary.mjs" */
+/** @import { HeaderFields } from "../acquisition/index.mjs" */
+/** @import { InvestigationRefusal, ArrivalAnswer, WatchedProject } from "../investigation/index.mjs" */
+/** @import { TrailEntry, CatalogueEvent, Significance } from "../../../docprofile/registry.mjs" */
+/** R4: what a look was beyond answered: a 404 or 410 not yet confirmed as a removal, or confirmed, with the first
+ *  instant of the run; a redirect that ended at another address; or a refusal, with its words.
+ *  @typedef {{outcome: "unconfirmed_removal" | "removed", since: string} | {outcome: "moved", address: string}
+ *  | {outcome: "refused", reason: string}} MonitorLook */
+/** R11, R12: what a look answers: not written, and why (no record or address, or no capture to refer to); refused by
+ *  observation-log's check; or written, with its row's sequence, instant, state and detail, and on a `changed` look
+ *  the capture it names, or why none. @typedef {{ok: boolean, written: false, why: string}
+ *  | {ok: false, written: false, refusal: ObservationRefusal}
+ *  | {ok: true, written: true, seq: SqlValue, at: string, state: string, detail: string, captured?: string | null,
+ *  uncaptured?: string | null}} LookAnswer */
+/** R70: a watched project a change tick was reported to. @typedef {{project: string, source: string, at: string}} Arrival */
+/** R70: the projects a change tick told, and those a report failed for, with why.
+ *  @typedef {{reported: Arrival[], failed: {project: string, reason: string}[]}} ArrivalsTold */
+/** R70: what the change tick reported, with `unread` when the watched projects could not be read.
+ *  @typedef {ArrivalsTold | {reported: Arrival[], failed: {project: string, reason: string}[], unread: string}} ArrivalsReport */
+/** D-65: `assess`'s verdict as a tick states it: the layered verdict, where reasoning stopped, the trail, the graded
+ *  events, the type and confirmation it read, how many connections it found, and why.
+ *  @typedef {{verdict: string, meaningful: boolean | null, significance: Significance | null, stopped_at: string,
+ *  trail: TrailEntry[], events: CatalogueEvent[], content_type: string | null, confirmation: object | null,
+ *  connections: number, why: string | null}} MonitorAssessment */
+/** D-455: the capture a `changed` tick made of the bytes it fetched, as the answer states it.
+ *  @typedef {{sha256: string, file: string | null, bytes: number, content_type: string | null, retrieved: string,
+ *  fetched_address: string, taken_by: string, held: boolean, existed: boolean | null, registered: boolean,
+ *  why: string | null}} MonitorCaptureView */
+/** R1: a refusal before anything is fetched: no bundle id, a record absent or unseen, one not monitored, or with no
+ *  public https locator. @typedef {{ok: false, reason: "REQUIRED_ARGUMENT_MISSING", op: string, argument: string,
+ *  shape: string, error: string, detail: string} | {ok: false, reason: "ABSENT", bundleId: string}
+ *  | {ok: false, reason: "NOT_MONITORED" | "NO_LOCATOR", detail: string}} MonitorRefusal */
+/** D-472: a Drive address that is no document this tick can watch (a folder, a file of no readable kind, a shape not
+ *  read), with its row. @typedef {{ok: false, reason: "DRIVE_FOLDER_NOT_A_DOCUMENT" | "DRIVE_KIND_UNDETERMINED"
+ *  | "DRIVE_SHAPE_UNRECOGNISED", code: string, check: string, translation: string, op: string, bundleId: string,
+ *  drive: {host: string, shape: string, harvestable: false} | {host: string, shape: string, harvestable: false, file_id: string},
+ *  locator: string, detail: string}} MonitorDriveRefusal */
+/** D-95: the per-host governor held the request; the look is recorded. @typedef {{ok: false, reason: "HOST_COOLING_OFF",
+ *  detail: string, retry_in_ms: number, locator: string, fetched_address?: string, observation: LookAnswer}} MonitorGoverned */
+/** C-48.8: the Drive export declared the application shell as its type.
+ *  @typedef {{ok: false, reason: "DRIVE_TICK_EXPORT_IS_THE_SHELL", code: string, check: string, translation: string, op: string,
+ *  bundleId: string, status: number, locator: string, export_address: string, declared_content_type: string, refused_on: string,
+ *  drive: {host: string, shape: string, kind: string, file_id: string, export_format: string}, observation: LookAnswer,
+ *  detail: string}} MonitorShell */
+/** C-48.9: the Drive export's bytes are the application shell, whatever it declared; with what the bytes were detected as.
+ *  @typedef {{ok: false, reason: "DRIVE_TICK_EXPORT_BYTES_ARE_THE_SHELL", code: string, check: string, translation: string,
+ *  op: string, bundleId: string, status: number, locator: string, export_address: string, declared_content_type: string | null,
+ *  refused_on: string, detected: Detection, drive: {host: string, shape: string, kind: string, file_id: string,
+ *  export_format: string}, observation: LookAnswer, detail: string}} MonitorShellBytes */
+/** What a tick's promotion wrote, or why it was refused, as promotion answers them.
+ *  @typedef {{revision: unknown} | {reason: unknown, detail: unknown}} MonitorPromoted */
+/** R1–R10: the tick: what it checked and found, the comparison it made, `assess`'s verdict, the cadence, the look, the
+ *  capture, the Drive export it fetched, whether a re-evaluation was raised, what the look was, the projects told, and
+ *  the revision the promotion wrote or why it was refused.
+ *  @typedef {{ok: boolean, checked: string, status: string | null, note: string | null, baseline: string | null,
+ *  seen: string | null, compared: string | null, compared_basis: string | null, frame?: string | null,
+ *  content?: "undetermined", undetermined?: string[], assessment: MonitorAssessment | null, assessment_basis: string,
+ *  cadence: Cadence, observation: LookAnswer | null, capture: MonitorCaptureView | null,
+ *  drive?: {document_address: string, export_address: string, kind: string, file_id: string, export_format: string},
+ *  fetched_address?: string, reeval_raised: boolean, look: MonitorLook | null, arrivals: ArrivalsReport | null,
+ *  note2: string} & MonitorPromoted} MonitorTick */
+/** What op=monitor answers with.
+ *  @typedef {MonitorRefusal | MonitorDriveRefusal | MonitorGoverned | MonitorShell | MonitorShellBytes | MonitorTick} MonitorBody */
+/** op=monitor's answer: the HTTP status the control plane answers with, and the body.
+ *  @typedef {{status: number, body: MonitorBody}} MonitorAnswer */
+/** @import { PauseState, NamedRequestArgs, NamedRequestSetAnswer, NamedRequestsAnswer } from "./named-requests.mjs" */
+/** @import { MonitoringRefusal } from "./checks.mjs" */
+/** @import { NotAnAdmin } from "../member-roster/index.mjs" */
+/** @import { PromoteAnswer } from "../promotion/index.mjs" */
+/** @import { Refusal as CaseImportRefusal, DocketRead, DocketReadArgs, DocketReadFailed } from "../case-import/index.mjs" */
+/** R15: a monitored bundle as the plan reads it from the record's tables (`bundles` and the projection), each column
+ *  as the read selects it. @typedef {{bundle_id: string, monitor_frequency: string | null, monitor_last_checked: string | null,
+ *  source_locator: string | null}} MonitoredBundleRow */
+/** R15: one version at an address, as the plan reads the captured locators, the register and the projection.
+ *  @typedef {{address_norm: string, capture_sha: string, first_retrieved: string, address: string, bundle_id: string,
+ *  monitor_enabled: number | null}} ChainRow */
+/** R18: a contract default lengthened by the address's run of unchanged checks, and why.
+ *  @typedef {{unchanged_checks: number, since: string | null, step: number, contract_default: string, frequency: string,
+ *  basis: string}} Volatility */
+/** BOB #31: the versions at an address that author different frequencies, and the one that governs.
+ *  @typedef {{governs: string | null, governed_by: string, authored: {bundle: string, frequency: string | null}[],
+ *  note: string}} Disagreement */
+/** R14, R17, R18, R52: the frequency a row schedules by and which source set it (`unread`, `undetermined`,
+ *  `authored`, `contract` or `address`), with the word its version authored, the contract and content type read, why
+ *  none governs, the address's own setting in force and every one, and a contract default's lengthening.
+ *  @typedef {{monitor_frequency: string | null, frequency_source: string, authored?: string, contract?: string | null,
+ *  content_type?: string | null, why?: string, address_frequency?: SettingView, volatility?: Volatility,
+ *  frequency_settings?: SettingView[]}} PlanCadence */
+/** R15: one subject of the plan: an address with the version it checks (or a bundle scheduled as itself), every
+ *  version it stands for, what governs its frequency (`PlanCadence`), its end dates, the address a setting at it governs
+ *  and the versions that ask there.
+ *  @typedef {{bundle_id: string, monitor_last_checked: string | null, address: string | null, versions: string[],
+ *  address_basis?: string, newer_unmonitored?: string[], end_settings?: EndView[], setting_address: string | null,
+ *  monitored_versions: string[], disagreement?: Disagreement} & PlanCadence} MonitoringSubject */
+/** R15: the plan's subjects, how many bundles ask to be monitored, and how many subjects are addresses.
+ *  @typedef {{rows: MonitoringSubject[], monitored: number, addresses: number}} MonitoringSubjects */
+/** R32: an address's last look when it was not simply answered: its outcome and when, since when it has been absent,
+ *  where it moved to, and why it was refused. @typedef {{outcome: string, at: string, since?: string, address?: string,
+ *  reason?: string}} LastLook */
+/** R16: what every entry of the plan states of its subject: its address and versions, which source set its frequency,
+ *  its last look, the contract and content type read, why it is scheduled as itself, the newer versions that do not
+ *  ask, a disagreement, the address's own setting in force and every one, a contract default's lengthening, and its end
+ *  dates (R17, R18, R32, R52, R71).
+ *  @typedef {{address: string | null, versions: string[], frequency_source: string, last_look?: LastLook,
+ *  contract?: string | null, content_type?: string | null, address_basis?: string, newer_unmonitored?: string[],
+ *  disagreement?: Disagreement, address_frequency?: SettingView, volatility?: Volatility,
+ *  frequency_settings?: SettingView[], end_settings?: EndView[]}} PlanAbout */
+/** R16: a subject due: never checked and nothing read (`due_at` 0, with why), or due by its interval; with R71's
+ *  sentence when its end cannot be read. @typedef {{bundle: string, frequency: string | null, due_at: number,
+ *  interval_ms?: number, end_undetermined?: string, why?: string | undefined} & PlanAbout} PlanDue */
+/** R16: a subject with no interval, and why. @typedef {{bundle: string, frequency: string | null,
+ *  last_checked: string | null, reason: string, end_undetermined?: string} & PlanAbout} PlanUnscheduled */
+/** R16: a subject not yet due, and when it falls due. @typedef {{bundle: string, frequency: string | null, next_at: number,
+ *  interval_ms: number, last_checked: string | null, end_undetermined?: string} & PlanAbout} PlanScheduled */
+/** R71: a subject past its end day, and the versions that still ask there. @typedef {{bundle: string,
+ *  frequency: string | null, last_checked: string | null, until: string, until_set: {by: string, at: string},
+ *  asked_after_end: string[]} & PlanAbout} PlanEnded */
+/** R16: the plan: what is due, the earliest instant a subject not yet due falls due, what has no interval, what is
+ *  scheduled and what is ended, with how many bundles ask and how many subjects are addresses.
+ *  @typedef {{due: PlanDue[], next: number | null, unscheduled: PlanUnscheduled[], scheduled: PlanScheduled[],
+ *  ended: PlanEnded[], monitored: number, addresses: number}} MonitoringPlan */
+/** R30: the pause's answer: a required argument missing, membership's `NOT_AN_ADMIN`, the setting not written (its
+ *  refusal's reason and detail), or the pause as now held.
+ *  @typedef {{ok: false, reason: "REQUIRED_ARGUMENT_MISSING", op: "monitorpause", argument: "by" | "paused", shape: string,
+ *  error: string, detail: string} | NotAnAdmin | {ok: false, reason: string, detail: string | null}
+ *  | ({ok: true} & PauseState)} PauseAnswer */
+/** R52: a setting recorded: the normalised address, the setting in force and every one, and what it now means.
+ *  @typedef {{ok: true, address: string, setting: SettingView, history: SettingView[], says: string}} FrequencySet */
+/** R71: `addressWatchEnd`'s arguments, each as `following` states it. @typedef {{address?: unknown, until?: unknown,
+ *  by?: unknown, viewer?: Viewer}} WatchEndArgs */
+/** R71: an end date recorded: the normalised address, the setting in force and every one, and what it now means.
+ *  @typedef {{ok: true, address: string, setting: EndView, history: EndView[], says: string}} WatchEndSet */
+/** @import { Refusal as PromotionRefusal, StepRefusal } from "../promotion/index.mjs" */
+/** @import { FrontMap } from "../record-grammar/frontmatter.mjs" */
+/** R74: `monitorSet`'s answer: refused with nothing written (R74's own rows, R1's required argument, absent or unseen,
+ *  no locator, or promotion's refusal of the member's revision as it gives it), already in the asked state, or written
+ *  (`revision` the promotion's digest, as it states it).
+ *  @typedef {MonitoringRefusal
+ *  | {ok: false, reason: "REQUIRED_ARGUMENT_MISSING", op: string, argument: string, shape: string, error: string, detail: string}
+ *  | {ok: false, reason: "ABSENT", bundleId: string} | {ok: false, reason: "NO_LOCATOR", bundleId: string, detail: string}
+ *  | PromotionRefusal | StepRefusal | {ok: false, reason: null, detail: string}
+ *  | {ok: true, existed: true, bundleId: string, enabled: boolean, frequency: string | null}
+ *  | {ok: true, bundleId: string, enabled: boolean, frequency: string | null, revision: unknown}} MonitorSetAnswer */
+/** R19, R20 (N224): an entry as the scheduler's rank is offered it: its kind (`address`, `bundle`, ...), its id, since
+ *  when it has waited (ms since the epoch, null when unknown), and its cadence where it has one.
+ *  @typedef {{kind: string, id: string, waitingSince: number | null, cadenceMs?: number}} RankItem */
+/** R19 (scheduler R10): the scheduler's rank: the entries offered, at `now`, in its order; anything but a list is no
+ *  order. @typedef {(items: RankItem[], now: number) => unknown} Rank */
+/** R20: an address the archive tick fired the fallback for: the grade and the hops of the chain capture filed, as
+ *  capture's `acquire` answers them. @typedef {{address: string, grade: unknown, hops: number | null}} ArchiveFired */
+/** R20: an address whose fallback failed, and why, as capture's `acquire` answers it.
+ *  @typedef {{address: string, reason: unknown}} ArchiveFailed */
+/** R20, R22, R30: the archive tick's answer: paused (nothing fetched), busy (another run of it is under way), or the
+ *  tick: how many failing addresses it read, its epoch, the eligible, the fired, the failed and the skipped.
+ *  @typedef {{configured: true, paused: PauseState, at: string, checked: 0, eligible: string[], fired: ArchiveFired[],
+ *  failed: ArchiveFailed[], skipped: string[]}
+ *  | {configured: true, busy: true, paused: PauseState, checked: 0, eligible: string[], fired: ArchiveFired[],
+ *  failed: ArchiveFailed[], skipped: string[]}
+ *  | {configured: true, paused: PauseState, at: string, checked: number, epoch: number, eligible: string[],
+ *  fired: ArchiveFired[], failed: ArchiveFailed[], skipped: string[]}} ArchiveTickAnswer */
+/** R67: a watched docket due a read: its import, address, group and case, its last read, and when it fell due (0 when
+ *  never read). @typedef {{import: string, docket: string | null, group: string | null, case: string | null,
+ *  last_read: LastRead | null, due_at: number}} DocketDue */
+/** R67: the watches in force: those due, the earliest instant one not yet due falls due, how many there are, and why
+ *  they were not all read. @typedef {{due: DocketDue[], next: number | null, watched: number, unread?: string}} DocketWatches */
+/** @import { LastRead } from "../case-import/index.mjs" */
+/** R67: one docket read's answer: governed (the governor's reason and when to retry), failed (case-import's reason, or
+ *  what it threw, with its detail), read (what case-import recorded of it), or unreadable (why).
+ *  @typedef {{kind: "governed", entry: {import: string, docket: string | null, reason: string, retry_in_ms: number}}
+ *  | {kind: "failed", entry: {import: string, docket: string | null, reason: unknown, detail?: string}}
+ *  | {kind: "read", entry: {import: string, docket: string | null, outcome: string | null, new_entries: number,
+ *  new_moves: number, new_refused: number, listeners_failed?: unknown[]}}
+ *  | {kind: "unreadable", entry: {import: string, docket: string | null, reason: string | null}}} DocketReadAnswer */
+/** R19, REC-191: one subject the cadence tick checked: its bundle and frequency, the tick's status and whether it raised
+ *  a re-evaluation, beside the plan's own account of its address, each member as the plan states it.
+ *  @typedef {{readonly bundle: unknown, readonly frequency: unknown, readonly status: unknown, readonly reeval_raised: boolean,
+ *  readonly [member: string]: unknown}} CadenceChecked */
+/** R19: one subject whose tick failed, with why, beside the plan's own account of its address.
+ *  @typedef {{readonly bundle: unknown, readonly frequency: unknown, readonly reason: unknown,
+ *  readonly [member: string]: unknown}} CadenceFailed */
+/** R67 (N534): the watched dockets a cadence tick read, each entry as the docket read states it: how many were due, then
+ *  those read, unreadable, governed (left due) and failed.
+ *  @typedef {{due: number, read: Fields[], unreadable: Fields[], governed: Fields[], failed: Fields[]}} DocketsRead */
+/** R28 (K1096): the named requests a cadence tick gathered: how many were due, the attempts that filed (`captured`, or
+ *  `held` when the record already held the bytes), those that did not, and those skipped with why.
+ *  @typedef {{due: number, captured: GatherEntry[], failed: GatherEntry[], skipped: GatherSkipped[]}} RequestsGathered */
+/** R28, K1102: a request the tick did not try, and why. @typedef {{bundle: string, request: string, reason: string}} GatherSkipped */
+/** R30: the administrator's pause as held (`named-requests.mjs` states it).
+ *  @typedef {import("./named-requests.mjs").PauseState} HeldPause */
+/** R19, R30, R45: the cadence tick's answer: paused, it fetches nothing and states what is due; busy, another run of it
+ *  is under way (R22); else what it checked, skipped, failed and left unscheduled, the dockets it read and the requests
+ *  it gathered.
+ *  @typedef {{configured: true, paused: HeldPause, at: string, candidates: number, ticked: CadenceChecked[],
+ *  skipped: unknown[], failed: CadenceFailed[], unscheduled: readonly Fields[], watched: DocketsRead,
+ *  gathered: RequestsGathered}
+ *  | {configured: true, busy: true, paused: HeldPause, candidates: number, ticked: CadenceChecked[],
+ *  skipped: unknown[], failed: CadenceFailed[], unscheduled: readonly Fields[]}
+ *  | {configured: true, paused: HeldPause, at: string, epoch: number, monitored: number, addresses: number,
+ *  candidates: number, next: number | null, ticked: CadenceChecked[], skipped: unknown[], failed: CadenceFailed[],
+ *  unscheduled: readonly Fields[], watched: DocketsRead, gathered: RequestsGathered}} CadenceTickAnswer */
+/** R28: one open named request as `gathering` reads it from its bundle's `data/gathering.json`: its bundle and id, the
+ *  public https locators it tries in order, its cadence as written, its last attempt that was not governed, its
+ *  target's text, and (K1102) the locators its bundle's daemon block lets one tick try.
+ *  @typedef {{bundle: string, id: string, locators: string[], cadence: unknown, last_attempt: string | null,
+ *  target: string | null}} GatheringRequestRead */
+/** @typedef {GatheringRequestRead | (GatheringRequestRead & {tick_budget: number})} GatheringRequest */
+/** R28: the open named requests: those due (each with the instant it fell due, 0 for never attempted), the earliest
+ *  instant one not yet due falls due, those the daemon does not run and those its bundle's daemon block holds off, each
+ *  with why, and how many were read.
+ *  @typedef {{due: (GatheringRequest & {due_at: number})[], next: number | null,
+ *  unscheduled: (GatheringRequest & {reason: string})[], disabled: (GatheringRequest & {reason: string})[],
+ *  open: number}} GatheringPlan */
+/** R28: one locator an attempt tried: what came of it, the source's status where it answered, and why it failed.
+ *  @typedef {{locator: string, outcome: "held" | "captured" | "governed" | "failed", status: number | null,
+ *  reason: import("../acquisition/index.mjs").AnswerValue}} GatherTry */
+/** R28: one attempt at a named request as the cadence tick states it: its bundle and request, what came of it, each
+ *  locator tried; when one filed, its locator, the capture's digest and grade and whether the record already held it;
+ *  and the landing of new bytes (`#land`).
+ *  @typedef {{bundle: string, request: string, outcome: "held" | "captured" | "governed" | "failed", tried: GatherTry[]}
+ *  | {bundle: string, request: string, outcome: "held" | "captured" | "governed" | "failed", tried: GatherTry[],
+ *  locator: string, sha: string, grade: string | number | boolean | import("../acquisition/index.mjs").AnswerList
+ *  | import("../acquisition/index.mjs").AnswerRecord | null, existed: boolean}
+ *  | {bundle: string, request: string, outcome: "held" | "captured" | "governed" | "failed", tried: GatherTry[],
+ *  locator: string, sha: string, grade: string | number | boolean | import("../acquisition/index.mjs").AnswerList
+ *  | import("../acquisition/index.mjs").AnswerRecord | null, existed: boolean, landed: LandAnswer}} GatherEntry */
+/** R28, R65: the request new bytes land for: its id, its bundle, its locators in order and its target's text.
+ *  @typedef {{readonly id: string, readonly bundle: string, readonly locators: readonly string[],
+ *  readonly target?: string | null | undefined}} LandRequest */
+/** R28, R65: what filed the bytes: the locator, and capture's `document` for it.
+ *  @typedef {{readonly locator: string, readonly doc: import("../acquisition/index.mjs").CaptureDocument}} LandFiled */
+/** R65: the words a sweep's landing gives its bundle in place of a named request's.
+ *  @typedef {{readonly title: string, readonly summary: string, readonly notes: string, readonly trigger: string}} LandSay */
+/** R28, R65: a landing's answer: the bundle landed and its state, or the promotion's refusal relayed (its code, or
+ *  null where it named none) with its detail. @typedef {{ok: true, bundle_id: string, state: string}
+ *  | {ok: false, reason: unknown, detail: string}} LandAnswer */
+/** D-525: what the sweep states of each Drive document it walked: its bundle, address and whether it is monitored, its
+ *  export address and editor kind, read as the projection holds them.
+ *  @typedef {{bundle: SqlValue | undefined, locator: SqlValue | undefined, monitored: boolean, export_address: string,
+ *  kind: string}} DriveShellBase */
+/** D-525: the remedy named for a shell: the re-acquire of the document address, which CAP-8 routes through the export.
+ *  @typedef {{op: "acquire", locator: SqlValue | undefined, fetches: string, files: string, then: string}} DriveReacquire */
+/** D-525: a classified Drive document: `classifyDriveBaseline`'s verdict beside what the sweep states of it, whether its
+ *  retrieval records were cut at their bound, and, for a shell, the remedy.
+ *  @typedef {DriveShellBase & import("../drive.mjs").DriveBaselineVerdict
+ *  & {retrievals_truncated?: true, reacquire?: DriveReacquire}} DriveShellEntry */
+/** D-525: the sweep's answer over one page: the documents by verdict, those whose register could not be read, the
+ *  Drive addresses that are not documents counted by shape, the bound applied and the cursor to continue.
+ *  @typedef {{ok: true, generated: string, swept: number, limit: number, truncated: boolean,
+ *  cursor: SqlValue | null | undefined, drive: number, shells: DriveShellEntry[], export: DriveShellEntry[],
+ *  undetermined: DriveShellEntry[], no_baseline: DriveShellEntry[], unreadable: (DriveShellBase & {reason: string})[],
+ *  not_documents: {[shape: string]: number}, counts: {drive: number, shells: number, export: number,
+ *  undetermined: number, no_baseline: number, unreadable: number}}} DriveShellsAnswer */
+/** R27, R66: the write-time check's refusal: a refused sweep term, answered with the registering module's row; C-18.5's
+ *  findings, or a fence that could not be read, refused GATHERING_REFUSED; or the fence's own refusal, relayed.
+ *  @typedef {{ok: false, reason: "SWEEP_TERM_REFUSED", code: "SWEEP_TERM_REFUSED", check: string, translation: string,
+ *  detail: string, findings: {check: string, detail: string}[]}
+ *  | {ok: false, reason: "GATHERING_REFUSED", code: "GATHERING_REFUSED", check: string, translation: string,
+ *  findings: {check: string, detail: string}[]}
+ *  | Fields} GatheringCheckRefusal */
+/** R65 (R19): an entry as a sweep offers it to the scheduler's rank: its kind, its id, since when it has waited (null
+ *  when unknown), and its cadence where it has one.
+ *  @typedef {{kind: string, id: string, waitingSince: number | null, cadenceMs?: number}} SweepRankItem */
+/** R65: the services a sweep runs under, as listed above.
+ *  @typedef {{readonly paused: () => HeldPause,
+ *  readonly openEpoch: (consumer: string, now: number, staleAfterMs: number) => number,
+ *  readonly claim: (consumer: string, subject: string, epoch: number) => boolean,
+ *  readonly closeEpoch: (consumer: string, epoch: number) => void,
+ *  readonly running: Set<string>,
+ *  readonly ranked: <T>(list: T[], item: (entry: T) => SweepRankItem,
+ *  rank: ((items: SweepRankItem[], now: number) => unknown) | null, now: number) => T[],
+ *  readonly land: (request: LandRequest, filed: LandFiled, at: string, say?: LandSay | null) => LandAnswer,
+ *  readonly gate: (viewer: unknown) => import("../membership/index.mjs").ViewerGate,
+ *  readonly recheckMs: () => number,
+ *  readonly write: (a: import("./named-requests.mjs").GatheringWrite)
+ *  => import("./named-requests.mjs").GatheringWriteAnswer}} SweepHost */
+/** R66: a share's grammar: the C-18.5 findings of one `sweeps[]` entry that is an object.
+ *  @typedef {(entry: Fields, ids: Set<unknown>) => unknown} SweepGrammar */
+/** R66: a share's fence, asked last at the write: null to admit, or a refusal.
+ *  @typedef {(c: import("../promotion/index.mjs").StepContext, nextText: string) => unknown} SweepFence */
+/** R66: a share's due sweeps for R30's slate, through the viewer's sight.
+ *  @typedef {(at: number, sees: (bundleId: unknown) => boolean) => unknown} SweepDueForSlate */
+/** R66: a later module's share as handed in: each member, to be registered, a function.
+ *  @typedef {{grammar?: SweepGrammar, fence?: SweepFence, dueForSlate?: SweepDueForSlate}} SweepShareIn */
+/** R66: the share as held, its module's name with each function bound to the share it came on.
+ *  @typedef {{readonly module: string, readonly grammar: SweepGrammar, readonly fence: SweepFence,
+ *  readonly dueForSlate: SweepDueForSlate}} SweepShare */
+/** R32: what reaches a member of the monitored addresses: each row of the plan the viewer may see, with its state
+ *  (`due`, `scheduled`, `unscheduled` or `ended`), its end and the bundles it names that the viewer sees, as the plan
+ *  states them; the counts of the rows answered by state; the bound applied; and the pause (R45).
+ *  @typedef {{ok: true, as_of: string, configured: boolean, paused: HeldPause, items: Fields[],
+ *  counts: {due: number, scheduled: number, unscheduled: number, ended: number}, limit: number,
+ *  truncated: boolean}} MonitoringRead */
+/** R30: a monitored address now due, as the slate lists it. @typedef {{kind: "monitored-address", bundle: unknown,
+ *  address: unknown, frequency: unknown, due_at: string | null}} SlateAddress */
+/** R30: an open named request as the slate lists it, each field as its bundle's `data/gathering.json` writes it.
+ *  @typedef {{kind: "named-request", bundle: SqlValue | undefined, id: unknown, target: unknown, locators: List,
+ *  authority: unknown, criticality: unknown, cadence: unknown}} SlateRequest */
+/** R30: the due slate: its items (the addresses, the named requests, and each due sweep as the registered share
+ *  answers it), their counts by kind, the bound applied, why the due sweeps could not be read where they could not,
+ *  and the prompt a member runs by hand.
+ *  @typedef {{ok: true, as_of: string, paused: HeldPause, items: (SlateAddress | SlateRequest | Fields)[],
+ *  counts: {addresses: number, requests: number, sweeps: number}, limit: number, truncated: boolean}} SlateHead
+ *  @typedef {(SlateHead & {sweeps_unread: string, prompt: string}) | (SlateHead & {prompt: string})} SlateRead */
+/** R47: an address the archive tick would find eligible: as capture's `source_reachability` holds it, with capture's
+ *  answer. @typedef {{address: SqlValue | undefined, first_failure_since: SqlValue, reachability: Fields}} ArchiveEligibleItem */
+/** R47: what the next archive tick would find eligible, or why it could not be read, with the pause.
+ *  @typedef {{ok: true, at: string, eligible: ArchiveEligibleItem[], limit: number, truncated: boolean, paused: HeldPause}
+ *  | {ok: false, reason: null, at: string, eligible: ArchiveEligibleItem[], limit: number, truncated: false,
+ *  paused: HeldPause, detail: string}} ArchiveEligibleRead */
+/** R48: a monitored document whose last tick flagged it. @typedef {{bundleId: SqlValue | undefined,
+ *  source_status: string | null, since: string | null}} FlaggedItem */
+/** R48: the flagged documents the viewer may see, or why they could not be read.
+ *  @typedef {{ok: true, items: FlaggedItem[], limit: number, truncated: boolean}
+ *  | {ok: false, reason: null, items: FlaggedItem[], limit: number, truncated: false, detail: string}} FlaggedRead */
+/** R33: a capture something of the project rests on: the document holding it, whether that is monitored and its
+ *  address, what rests on it, and the findings that do.
+ *  @typedef {{capture: string, bundle: string | null, monitored: boolean, locator: string | null,
+ *  rests_on: ("objective" | "finding")[], findings?: string[]}} WatchedCapture */
+/** R33: what the project's objectives and findings rest on, or why it could not be read: no intent, or intent's own
+ *  refusal relayed; with why the findings could not be read where they could not.
+ *  @typedef {{ok: true, project: string | null, captures: WatchedCapture[], findings_unread?: unknown}
+ *  | {ok: false, reason: "INTENT_ABSENT", detail: string} | {ok: false, reason: unknown, detail: unknown}} WatchedRead */
+/** R33: one proposal of a document for monitoring, as intent's proposals take a registered source's (its R15): keyed
+ *  by the project and the bundle, its basis the document, its captures, what rests on them and why it is proposed.
+ *  @typedef {{key: string, source: "monitoring", kind: "monitor-source", grade: null, basis: MonitorBasis,
+ *  instances: {bundle: string, documents: string[]}[], surfaced_by: "machine"}} MonitorProposal */
+/** R33: a proposal's basis: the project, the document and its address, its captures, what rests on them, the findings
+ *  that do where any do, and why it is proposed.
+ *  @typedef {{project: string | null, bundle: string, locator: string | null, captures: string[], rests_on: string[],
+ *  says: string} | {project: string | null, bundle: string, locator: string | null, captures: string[],
+ *  rests_on: string[], findings: string[], says: string}} MonitorBasis */
+  /** @typedef {{bundle: string, locator: string | null, captures: string[], rests: Set<string>, findings: Set<string>}} ProposedDocument */
+/** R34: an action whose passed entries were marked: their places in its clock, their dates, and the revision the
+ *  promotion holds.
+ *  @typedef {{action: string, ords: number[],
+ *  dates: (import("../record-grammar/frontmatter.mjs").FrontValue | undefined)[], revision: unknown}} MarkedAction */
+/** R34: an action whose mark did not land, and why: its code (the promotion's, or null where it named none) and the
+ *  detail where it gave one. @typedef {{action: string, reason: string | null} | {action: string, reason: string | null,
+ *  detail: unknown}} FailedMark */
+/** R34, R35: the deadline recheck's answer: with no zone held, nothing marked and why; the pending entries that
+ *  could not be read, and why; else what was marked and what failed, and escalation's answer where one was marked.
+ *  @typedef {{ok: true, at: string, zone: string | null, marked: MarkedAction[], failed: FailedMark[], truncated: false,
+ *  escalations: null, undetermined: string}
+ *  | {ok: false, reason: string, detail: string | null}
+ *  | {ok: true, at: string, zone: string, day: string, marked: MarkedAction[], failed: FailedMark[], truncated: boolean,
+ *  escalations: EscalationsDueAnswer | null}} DeadlineRecheckAnswer */
+/** R35: the latest asking of escalation: when, the action (or actions) that prompted it, and escalation's answer.
+ *  @typedef {{at: string, action: string, answer: EscalationsDueAnswer}} EscalationsAsked */
+/** R35: escalation R16's open edges whose trigger is met, each as escalation answers it, or why none were read.
+ *  @typedef {{ok: boolean, as_of: string, readonly items: readonly Fields[], truncated: boolean, limit: number}
+ *  | {ok: false, reason: "ESCALATION_ABSENT"} | {ok: false, reason: "ESCALATION_UNREAD", detail: string}} EscalationsDueAnswer */
+
 export class Monitoring {
   /** @type {MonitoringReach} */
   #deps;
@@ -1006,73 +1361,6 @@ export class Monitoring {
    *  `viewer` is the caller's (the control plane's stamp; the monitor is a machine caller acting as itself, so it
    *  reads at its own credential's scope, which D-15 deliberately leaves unfiltered); `actorClass` and `actor` are
    *  the look's. Answers `{status, body}`: the HTTP status the control plane answers with, and the answer. */
-  /** @import { Detection } from "../formats.mjs" */
-  /** @import { FetchGovernor, AdmitAsk, AdmitAnswer, ReportAsk, ReportAnswer } from "../host-governor/index.mjs" */
-  /** @import { Refusal as ObservationRefusal } from "../observation-log/vocabulary.mjs" */
-  /** @import { HeaderFields } from "../acquisition/index.mjs" */
-  /** @import { InvestigationRefusal, ArrivalAnswer, WatchedProject } from "../investigation/index.mjs" */
-  /** @import { TrailEntry, CatalogueEvent, Significance } from "../../../docprofile/registry.mjs" */
-  /** R4: what a look was beyond answered: a 404 or 410 not yet confirmed as a removal, or confirmed, with the first
-   *  instant of the run; a redirect that ended at another address; or a refusal, with its words.
-   *  @typedef {{outcome: "unconfirmed_removal" | "removed", since: string} | {outcome: "moved", address: string}
-   *  | {outcome: "refused", reason: string}} MonitorLook */
-  /** R11, R12: what a look answers: not written, and why (no record or address, or no capture to refer to); refused by
-   *  observation-log's check; or written, with its row's sequence, instant, state and detail, and on a `changed` look
-   *  the capture it names, or why none. @typedef {{ok: boolean, written: false, why: string}
-   *  | {ok: false, written: false, refusal: ObservationRefusal}
-   *  | {ok: true, written: true, seq: SqlValue, at: string, state: string, detail: string, captured?: string | null,
-   *  uncaptured?: string | null}} LookAnswer */
-  /** R70: a watched project a change tick was reported to. @typedef {{project: string, source: string, at: string}} Arrival */
-  /** R70: the projects a change tick told, and those a report failed for, with why.
-   *  @typedef {{reported: Arrival[], failed: {project: string, reason: string}[]}} ArrivalsTold */
-  /** R70: what the change tick reported, with `unread` when the watched projects could not be read.
-   *  @typedef {ArrivalsTold | {reported: Arrival[], failed: {project: string, reason: string}[], unread: string}} ArrivalsReport */
-  /** D-65: `assess`'s verdict as a tick states it: the layered verdict, where reasoning stopped, the trail, the graded
-   *  events, the type and confirmation it read, how many connections it found, and why.
-   *  @typedef {{verdict: string, meaningful: boolean | null, significance: Significance | null, stopped_at: string,
-   *  trail: TrailEntry[], events: CatalogueEvent[], content_type: string | null, confirmation: object | null,
-   *  connections: number, why: string | null}} MonitorAssessment */
-  /** D-455: the capture a `changed` tick made of the bytes it fetched, as the answer states it.
-   *  @typedef {{sha256: string, file: string | null, bytes: number, content_type: string | null, retrieved: string,
-   *  fetched_address: string, taken_by: string, held: boolean, existed: boolean | null, registered: boolean,
-   *  why: string | null}} MonitorCaptureView */
-  /** R1: a refusal before anything is fetched: no bundle id, a record absent or unseen, one not monitored, or with no
-   *  public https locator. @typedef {{ok: false, reason: "REQUIRED_ARGUMENT_MISSING", op: string, argument: string,
-   *  shape: string, error: string, detail: string} | {ok: false, reason: "ABSENT", bundleId: string}
-   *  | {ok: false, reason: "NOT_MONITORED" | "NO_LOCATOR", detail: string}} MonitorRefusal */
-  /** D-472: a Drive address that is no document this tick can watch (a folder, a file of no readable kind, a shape not
-   *  read), with its row. @typedef {{ok: false, reason: "DRIVE_FOLDER_NOT_A_DOCUMENT" | "DRIVE_KIND_UNDETERMINED"
-   *  | "DRIVE_SHAPE_UNRECOGNISED", code: string, check: string, translation: string, op: string, bundleId: string,
-   *  drive: {host: string, shape: string, harvestable: false} | {host: string, shape: string, harvestable: false, file_id: string},
-   *  locator: string, detail: string}} MonitorDriveRefusal */
-  /** D-95: the per-host governor held the request; the look is recorded. @typedef {{ok: false, reason: "HOST_COOLING_OFF",
-   *  detail: string, retry_in_ms: number, locator: string, fetched_address?: string, observation: LookAnswer}} MonitorGoverned */
-  /** C-48.8: the Drive export declared the application shell as its type.
-   *  @typedef {{ok: false, reason: "DRIVE_TICK_EXPORT_IS_THE_SHELL", code: string, check: string, translation: string, op: string,
-   *  bundleId: string, status: number, locator: string, export_address: string, declared_content_type: string, refused_on: string,
-   *  drive: {host: string, shape: string, kind: string, file_id: string, export_format: string}, observation: LookAnswer,
-   *  detail: string}} MonitorShell */
-  /** C-48.9: the Drive export's bytes are the application shell, whatever it declared; with what the bytes were detected as.
-   *  @typedef {{ok: false, reason: "DRIVE_TICK_EXPORT_BYTES_ARE_THE_SHELL", code: string, check: string, translation: string,
-   *  op: string, bundleId: string, status: number, locator: string, export_address: string, declared_content_type: string | null,
-   *  refused_on: string, detected: Detection, drive: {host: string, shape: string, kind: string, file_id: string,
-   *  export_format: string}, observation: LookAnswer, detail: string}} MonitorShellBytes */
-  /** What a tick's promotion wrote, or why it was refused, as promotion answers them.
-   *  @typedef {{revision: unknown} | {reason: unknown, detail: unknown}} MonitorPromoted */
-  /** R1–R10: the tick: what it checked and found, the comparison it made, `assess`'s verdict, the cadence, the look, the
-   *  capture, the Drive export it fetched, whether a re-evaluation was raised, what the look was, the projects told, and
-   *  the revision the promotion wrote or why it was refused.
-   *  @typedef {{ok: boolean, checked: string, status: string | null, note: string | null, baseline: string | null,
-   *  seen: string | null, compared: string | null, compared_basis: string | null, frame?: string | null,
-   *  content?: "undetermined", undetermined?: string[], assessment: MonitorAssessment | null, assessment_basis: string,
-   *  cadence: Cadence, observation: LookAnswer | null, capture: MonitorCaptureView | null,
-   *  drive?: {document_address: string, export_address: string, kind: string, file_id: string, export_format: string},
-   *  fetched_address?: string, reeval_raised: boolean, look: MonitorLook | null, arrivals: ArrivalsReport | null,
-   *  note2: string} & MonitorPromoted} MonitorTick */
-  /** What op=monitor answers with.
-   *  @typedef {MonitorRefusal | MonitorDriveRefusal | MonitorGoverned | MonitorShell | MonitorShellBytes | MonitorTick} MonitorBody */
-  /** op=monitor's answer: the HTTP status the control plane answers with, and the body.
-   *  @typedef {{status: number, body: MonitorBody}} MonitorAnswer */
   /** @param {MonitorArgs} [args] @returns {Promise<MonitorAnswer>} */
   async monitor({ bundleId = null, viewer = null, actorClass = "machine", actor = null } = {}) {
     const op = "monitor";
@@ -2042,37 +2330,6 @@ export class Monitoring {
    *
    *  BOUNDED: four linear reads (the monitored bundles, the chain rows at their
    *  addresses, the type readings, the address settings), grouped in memory — no read per row. */
-  /** @import { PauseState, NamedRequestArgs, NamedRequestSetAnswer, NamedRequestsAnswer } from "./named-requests.mjs" */
-  /** @import { MonitoringRefusal } from "./checks.mjs" */
-  /** @import { NotAnAdmin } from "../member-roster/index.mjs" */
-  /** @import { PromoteAnswer } from "../promotion/index.mjs" */
-  /** @import { Refusal as CaseImportRefusal, DocketRead, DocketReadArgs, DocketReadFailed } from "../case-import/index.mjs" */
-  /** R15: a monitored bundle as the plan reads it from the record's tables (`bundles` and the projection), each column
-   *  as the read selects it. @typedef {{bundle_id: string, monitor_frequency: string | null, monitor_last_checked: string | null,
-   *  source_locator: string | null}} MonitoredBundleRow */
-  /** R15: one version at an address, as the plan reads the captured locators, the register and the projection.
-   *  @typedef {{address_norm: string, capture_sha: string, first_retrieved: string, address: string, bundle_id: string,
-   *  monitor_enabled: number | null}} ChainRow */
-  /** R18: a contract default lengthened by the address's run of unchanged checks, and why.
-   *  @typedef {{unchanged_checks: number, since: string | null, step: number, contract_default: string, frequency: string,
-   *  basis: string}} Volatility */
-  /** BOB #31: the versions at an address that author different frequencies, and the one that governs.
-   *  @typedef {{governs: string | null, governed_by: string, authored: {bundle: string, frequency: string | null}[],
-   *  note: string}} Disagreement */
-  /** R14, R17, R18, R52: the frequency a row schedules by and which source set it (`unread`, `undetermined`,
-   *  `authored`, `contract` or `address`), with the word its version authored, the contract and content type read, why
-   *  none governs, the address's own setting in force and every one, and a contract default's lengthening.
-   *  @typedef {{monitor_frequency: string | null, frequency_source: string, authored?: string, contract?: string | null,
-   *  content_type?: string | null, why?: string, address_frequency?: SettingView, volatility?: Volatility,
-   *  frequency_settings?: SettingView[]}} PlanCadence */
-  /** R15: one subject of the plan: an address with the version it checks (or a bundle scheduled as itself), every
-   *  version it stands for, what governs its frequency (`PlanCadence`), its end dates, the address a setting at it governs
-   *  and the versions that ask there.
-   *  @typedef {{bundle_id: string, monitor_last_checked: string | null, address: string | null, versions: string[],
-   *  address_basis?: string, newer_unmonitored?: string[], end_settings?: EndView[], setting_address: string | null,
-   *  monitored_versions: string[], disagreement?: Disagreement} & PlanCadence} MonitoringSubject */
-  /** R15: the plan's subjects, how many bundles ask to be monitored, and how many subjects are addresses.
-   *  @typedef {{rows: MonitoringSubject[], monitored: number, addresses: number}} MonitoringSubjects */
   /** @returns {MonitoringSubjects} */
   subjects() {
     const bundles = /** @type {MonitoredBundleRow[]} reads the record's monitored bundles, as selected */ (this.#rows(
@@ -2276,31 +2533,6 @@ export class Monitoring {
    *  cannot disagree about the same instant. REC-191: over ADDRESSES (`subjects`), one row per address, each row
    *  carrying the version it checks as `bundle` and every version it stands for. Computed whether or not monitoring
    *  is configured; the ticks read `plan`, which is empty unless it is (R19). */
-  /** R32: an address's last look when it was not simply answered: its outcome and when, since when it has been absent,
-   *  where it moved to, and why it was refused. @typedef {{outcome: string, at: string, since?: string, address?: string,
-   *  reason?: string}} LastLook */
-  /** R16: what every entry of the plan states of its subject: its address and versions, which source set its frequency,
-   *  its last look, the contract and content type read, why it is scheduled as itself, the newer versions that do not
-   *  ask, a disagreement, the address's own setting in force and every one, a contract default's lengthening, and its end
-   *  dates (R17, R18, R32, R52, R71).
-   *  @typedef {{address: string | null, versions: string[], frequency_source: string, last_look?: LastLook,
-   *  contract?: string | null, content_type?: string | null, address_basis?: string, newer_unmonitored?: string[],
-   *  disagreement?: Disagreement, address_frequency?: SettingView, volatility?: Volatility,
-   *  frequency_settings?: SettingView[], end_settings?: EndView[]}} PlanAbout */
-  /** R16: a subject due: never checked and nothing read (`due_at` 0, with why), or due by its interval; with R71's
-   *  sentence when its end cannot be read. @typedef {{bundle: string, frequency: string | null, due_at: number,
-   *  interval_ms?: number, end_undetermined?: string, why?: string | undefined} & PlanAbout} PlanDue */
-  /** R16: a subject with no interval, and why. @typedef {{bundle: string, frequency: string | null,
-   *  last_checked: string | null, reason: string, end_undetermined?: string} & PlanAbout} PlanUnscheduled */
-  /** R16: a subject not yet due, and when it falls due. @typedef {{bundle: string, frequency: string | null, next_at: number,
-   *  interval_ms: number, last_checked: string | null, end_undetermined?: string} & PlanAbout} PlanScheduled */
-  /** R71: a subject past its end day, and the versions that still ask there. @typedef {{bundle: string,
-   *  frequency: string | null, last_checked: string | null, until: string, until_set: {by: string, at: string},
-   *  asked_after_end: string[]} & PlanAbout} PlanEnded */
-  /** R16: the plan: what is due, the earliest instant a subject not yet due falls due, what has no interval, what is
-   *  scheduled and what is ended, with how many bundles ask and how many subjects are addresses.
-   *  @typedef {{due: PlanDue[], next: number | null, unscheduled: PlanUnscheduled[], scheduled: PlanScheduled[],
-   *  ended: PlanEnded[], monitored: number, addresses: number}} MonitoringPlan */
   /** @param {number} now ms since the epoch @returns {MonitoringPlan} */
   schedule(now) {
     /** @type {PlanDue[]} */
@@ -2506,11 +2738,6 @@ export class Monitoring {
    *  neither tick fetches anything (monitoring's and the fallback's fetches stop, and so do the docket reads, R67);
    *  `op=monitor` asked by a caller still
    *  answers, since a caller naming one bundle is not the daemon. Answers `{ok, paused, by, at}`. */
-  /** R30: the pause's answer: a required argument missing, membership's `NOT_AN_ADMIN`, the setting not written (its
-   *  refusal's reason and detail), or the pause as now held.
-   *  @typedef {{ok: false, reason: "REQUIRED_ARGUMENT_MISSING", op: "monitorpause", argument: "by" | "paused", shape: string,
-   *  error: string, detail: string} | NotAnAdmin | {ok: false, reason: string, detail: string | null}
-   *  | ({ok: true} & PauseState)} PauseAnswer */
   /** @param {{paused?: unknown, by?: unknown}} [args] `paused` true or false and `by` the stamp, each checked here: any
    *  other is refused @returns {PauseAnswer} */
   pause({ paused = null, by = null } = {}) {
@@ -2585,8 +2812,6 @@ export class Monitoring {
    *  there; a reason that is not a canned key or `custom`, or `custom` without words of 1 to 2,000 characters. A
    *  setting is never edited: a later one replaces it (null returns the address to R14's rule) and every one stays
    *  readable. Answers `{ok, address, setting, history}`. */
-  /** R52: a setting recorded: the normalised address, the setting in force and every one, and what it now means.
-   *  @typedef {{ok: true, address: string, setting: SettingView, history: SettingView[], says: string}} FrequencySet */
   /** @param {AddressFrequencyArgs} [args] @returns {MonitoringRefusal | FrequencySet} */
   addressFrequencySet({ address = null, frequency, reason = null, reasonText = null, author = null, viewer = null } = {}) {
     const who = typeof author === "string" ? author.trim() : "";
@@ -2649,10 +2874,6 @@ export class Monitoring {
    *  and invisible alike, R52's code); `until` neither a calendar day nor null, a day before today, or a day where no
    *  zone is held to read today in (`WATCH_END_REFUSED`). A setting is appended with who and when and never edited; the
    *  latest governs and every one stays readable. Answers `{ok, address, setting, history}`. */
-  /** R71: `addressWatchEnd`'s arguments, each as `following` states it. @typedef {{address?: unknown, until?: unknown,
-   *  by?: unknown, viewer?: Viewer}} WatchEndArgs */
-  /** R71: an end date recorded: the normalised address, the setting in force and every one, and what it now means.
-   *  @typedef {{ok: true, address: string, setting: EndView, history: EndView[], says: string}} WatchEndSet */
   /** @param {WatchEndArgs} [args] @returns {MonitoringRefusal | WatchEndSet} */
   addressWatchEnd({ address = null, until, by = null, viewer = null } = {}) {
     const who = typeof by === "string" ? by.trim() : "";
@@ -2721,17 +2942,6 @@ export class Monitoring {
    *  fields and `last_updated`, with a Session Log entry; every other file carried; promotion's own refusal of the
    *  member's revision is answered as it gives it. It fetches nothing and ticks nothing: `op=monitor` (R1) and the plan
    *  (R15, R16) read the new state from the next read. Answers `{ok: true, bundleId, enabled, frequency, revision}`. */
-  /** @import { Refusal as PromotionRefusal, StepRefusal } from "../promotion/index.mjs" */
-  /** @import { FrontMap } from "../record-grammar/frontmatter.mjs" */
-  /** R74: `monitorSet`'s answer: refused with nothing written (R74's own rows, R1's required argument, absent or unseen,
-   *  no locator, or promotion's refusal of the member's revision as it gives it), already in the asked state, or written
-   *  (`revision` the promotion's digest, as it states it).
-   *  @typedef {MonitoringRefusal
-   *  | {ok: false, reason: "REQUIRED_ARGUMENT_MISSING", op: string, argument: string, shape: string, error: string, detail: string}
-   *  | {ok: false, reason: "ABSENT", bundleId: string} | {ok: false, reason: "NO_LOCATOR", bundleId: string, detail: string}
-   *  | PromotionRefusal | StepRefusal | {ok: false, reason: null, detail: string}
-   *  | {ok: true, existed: true, bundleId: string, enabled: boolean, frequency: string | null}
-   *  | {ok: true, bundleId: string, enabled: boolean, frequency: string | null, revision: unknown}} MonitorSetAnswer */
   /** @param {MonitorSetArgs} [args] @returns {Promise<MonitorSetAnswer>} */
   async monitorSet({ bundleId = null, enabled, frequency = null, author = null, viewer = null } = {}) {
     const op = "monitorset";
@@ -2866,11 +3076,6 @@ export class Monitoring {
    *  cadenceMs?}`) carrying its place under a symbol the rank's copies keep; an entry the rank drops or cannot place
    *  follows in the order read. Without a rank, or when it (or `item`) throws or answers no list, the order read stands.
    *  It never throws (R65's `ranked` is this one). */
-  /** R19, R20 (N224): an entry as the scheduler's rank is offered it: its kind (`address`, `bundle`, ...), its id, since
-   *  when it has waited (ms since the epoch, null when unknown), and its cadence where it has one.
-   *  @typedef {{kind: string, id: string, waitingSince: number | null, cadenceMs?: number}} RankItem */
-  /** R19 (scheduler R10): the scheduler's rank: the entries offered, at `now`, in its order; anything but a list is no
-   *  order. @typedef {(items: RankItem[], now: number) => unknown} Rank */
   /** @template E @param {E[]} list @param {(entry: E) => RankItem} item @param {Rank | null | undefined} rank
    *  @param {number} now @returns {E[]} */
   #ranked(list, item, rank, now) {
@@ -2906,18 +3111,6 @@ export class Monitoring {
       and INVOKES; the counter and the capture stay where they already live.
       `rank` is the scheduler's (its R10, N224): given it, the tick reads at most ten times its batch of failing
       addresses, oldest failing run first, and takes its batch in the rank's order. */
-  /** R20: an address the archive tick fired the fallback for: the grade and the hops of the chain capture filed, as
-   *  capture's `acquire` answers them. @typedef {{address: string, grade: unknown, hops: number | null}} ArchiveFired */
-  /** R20: an address whose fallback failed, and why, as capture's `acquire` answers it.
-   *  @typedef {{address: string, reason: unknown}} ArchiveFailed */
-  /** R20, R22, R30: the archive tick's answer: paused (nothing fetched), busy (another run of it is under way), or the
-   *  tick: how many failing addresses it read, its epoch, the eligible, the fired, the failed and the skipped.
-   *  @typedef {{configured: true, paused: PauseState, at: string, checked: 0, eligible: string[], fired: ArchiveFired[],
-   *  failed: ArchiveFailed[], skipped: string[]}
-   *  | {configured: true, busy: true, paused: PauseState, checked: 0, eligible: string[], fired: ArchiveFired[],
-   *  failed: ArchiveFailed[], skipped: string[]}
-   *  | {configured: true, paused: PauseState, at: string, checked: number, epoch: number, eligible: string[],
-   *  fired: ArchiveFired[], failed: ArchiveFailed[], skipped: string[]}} ArchiveTickAnswer */
   /** @param {number} now ms since the epoch @param {Rank | null} [rank] the scheduler's
    *  @returns {Promise<ArchiveTickAnswer>} */
   async archiveTick(now, rank = null) {
@@ -3016,12 +3209,6 @@ export class Monitoring {
    *  import; each carries `due_at` (0 when never read). `next` is the earliest instant a watch not yet due falls due;
    *  `watched` how many watches are in force. A read that fails or throws answers what it read, with `unread` saying
    *  so. Writes nothing and never throws. */
-  /** R67: a watched docket due a read: its import, address, group and case, its last read, and when it fell due (0 when
-   *  never read). @typedef {{import: string, docket: string | null, group: string | null, case: string | null,
-   *  last_read: LastRead | null, due_at: number}} DocketDue */
-  /** R67: the watches in force: those due, the earliest instant one not yet due falls due, how many there are, and why
-   *  they were not all read. @typedef {{due: DocketDue[], next: number | null, watched: number, unread?: string}} DocketWatches */
-  /** @import { LastRead } from "../case-import/index.mjs" */
   /** @param {unknown} now ms since the epoch; anything else is the clock's @returns {DocketWatches} */
   #watches(now) {
     const nowMs = Number.isFinite(Number(now)) && now !== null && now !== "" ? Number(now) : this.now();
@@ -3061,13 +3248,6 @@ export class Monitoring {
    *  `too_large`, `fetch_failed`). The outcome goes to `caseImport.recordDocketRead`, `answer` the `result`. A governed
    *  refusal records nothing and leaves the watch due. It writes no observation row and no capture reachability (R11,
    *  R25): a docket entry is never evidence. Answers `{kind: "read" | "unreadable" | "governed" | "failed", entry}`. */
-  /** R67: one docket read's answer: governed (the governor's reason and when to retry), failed (case-import's reason, or
-   *  what it threw, with its detail), read (what case-import recorded of it), or unreadable (why).
-   *  @typedef {{kind: "governed", entry: {import: string, docket: string | null, reason: string, retry_in_ms: number}}
-   *  | {kind: "failed", entry: {import: string, docket: string | null, reason: unknown, detail?: string}}
-   *  | {kind: "read", entry: {import: string, docket: string | null, outcome: string | null, new_entries: number,
-   *  new_moves: number, new_refused: number, listeners_failed?: unknown[]}}
-   *  | {kind: "unreadable", entry: {import: string, docket: string | null, reason: string | null}}} DocketReadAnswer */
   /** @param {DocketDue} w @param {string} at @returns {Promise<DocketReadAnswer>} */
   async #readDocket(w, at) {
     const base = { import: w.import, docket: w.docket };
@@ -3142,33 +3322,6 @@ export class Monitoring {
   /** R19: the cadence tick, at most 50 due subjects by R1–R10, called in process (R23). `rank` is the scheduler's (its
    *  R10, N224): given it, the tick reads at most ten times its batch of due subjects in R16's order and checks its
    *  batch in the rank's order. */
-  /** R19, REC-191: one subject the cadence tick checked: its bundle and frequency, the tick's status and whether it raised
-   *  a re-evaluation, beside the plan's own account of its address, each member as the plan states it.
-   *  @typedef {{readonly bundle: unknown, readonly frequency: unknown, readonly status: unknown, readonly reeval_raised: boolean,
-   *  readonly [member: string]: unknown}} CadenceChecked */
-  /** R19: one subject whose tick failed, with why, beside the plan's own account of its address.
-   *  @typedef {{readonly bundle: unknown, readonly frequency: unknown, readonly reason: unknown,
-   *  readonly [member: string]: unknown}} CadenceFailed */
-  /** R67 (N534): the watched dockets a cadence tick read, each entry as the docket read states it: how many were due, then
-   *  those read, unreadable, governed (left due) and failed.
-   *  @typedef {{due: number, read: Fields[], unreadable: Fields[], governed: Fields[], failed: Fields[]}} DocketsRead */
-  /** R28 (K1096): the named requests a cadence tick gathered: how many were due, the attempts that filed (`captured`, or
-   *  `held` when the record already held the bytes), those that did not, and those skipped with why.
-   *  @typedef {{due: number, captured: GatherEntry[], failed: GatherEntry[], skipped: GatherSkipped[]}} RequestsGathered */
-  /** R28, K1102: a request the tick did not try, and why. @typedef {{bundle: string, request: string, reason: string}} GatherSkipped */
-  /** R30: the administrator's pause as held (`named-requests.mjs` states it).
-   *  @typedef {import("./named-requests.mjs").PauseState} HeldPause */
-  /** R19, R30, R45: the cadence tick's answer: paused, it fetches nothing and states what is due; busy, another run of it
-   *  is under way (R22); else what it checked, skipped, failed and left unscheduled, the dockets it read and the requests
-   *  it gathered.
-   *  @typedef {{configured: true, paused: HeldPause, at: string, candidates: number, ticked: CadenceChecked[],
-   *  skipped: unknown[], failed: CadenceFailed[], unscheduled: readonly Fields[], watched: DocketsRead,
-   *  gathered: RequestsGathered}
-   *  | {configured: true, busy: true, paused: HeldPause, candidates: number, ticked: CadenceChecked[],
-   *  skipped: unknown[], failed: CadenceFailed[], unscheduled: readonly Fields[]}
-   *  | {configured: true, paused: HeldPause, at: string, epoch: number, monitored: number, addresses: number,
-   *  candidates: number, next: number | null, ticked: CadenceChecked[], skipped: unknown[], failed: CadenceFailed[],
-   *  unscheduled: readonly Fields[], watched: DocketsRead, gathered: RequestsGathered}} CadenceTickAnswer */
   /** @param {number} now the tick's instant, ms since the epoch; a value that is not a finite number reads the clock
    *  @param {((items: object[], now: number) => unknown) | null} [rank] the scheduler's rank; none keeps the plan's order
    *  @returns {Promise<CadenceTickAnswer>} */
@@ -3290,18 +3443,6 @@ export class Monitoring {
    * Standing intent: the named requests (R28, K1096)
    * ================================================================== */
 
-  /** R28: one open named request as `gathering` reads it from its bundle's `data/gathering.json`: its bundle and id, the
-   *  public https locators it tries in order, its cadence as written, its last attempt that was not governed, its
-   *  target's text, and (K1102) the locators its bundle's daemon block lets one tick try.
-   *  @typedef {{bundle: string, id: string, locators: string[], cadence: unknown, last_attempt: string | null,
-   *  target: string | null}} GatheringRequestRead */
-  /** @typedef {GatheringRequestRead | (GatheringRequestRead & {tick_budget: number})} GatheringRequest */
-  /** R28: the open named requests: those due (each with the instant it fell due, 0 for never attempted), the earliest
-   *  instant one not yet due falls due, those the daemon does not run and those its bundle's daemon block holds off, each
-   *  with why, and how many were read.
-   *  @typedef {{due: (GatheringRequest & {due_at: number})[], next: number | null,
-   *  unscheduled: (GatheringRequest & {reason: string})[], disabled: (GatheringRequest & {reason: string})[],
-   *  open: number}} GatheringPlan */
 
   /** R28: the open named requests of every `data/gathering.json` the record holds (read as the daemon, which D-15
    *  leaves unfiltered: the daemon fetches what store state authorizes, R36), each with when it is due by R14's interval
@@ -3378,19 +3519,6 @@ export class Monitoring {
    *  authority. New bytes land as an Information bundle at `collected` (§2, §4); bytes the record already holds land
    *  nothing. A governed refusal is our pacing: the request is left due, and its mirrors are not tried in its place.
    *  The attempt is recorded. Answers `{spent, entry}`. */
-  /** R28: one locator an attempt tried: what came of it, the source's status where it answered, and why it failed.
-   *  @typedef {{locator: string, outcome: "held" | "captured" | "governed" | "failed", status: number | null,
-   *  reason: import("../acquisition/index.mjs").AnswerValue}} GatherTry */
-  /** R28: one attempt at a named request as the cadence tick states it: its bundle and request, what came of it, each
-   *  locator tried; when one filed, its locator, the capture's digest and grade and whether the record already held it;
-   *  and the landing of new bytes (`#land`).
-   *  @typedef {{bundle: string, request: string, outcome: "held" | "captured" | "governed" | "failed", tried: GatherTry[]}
-   *  | {bundle: string, request: string, outcome: "held" | "captured" | "governed" | "failed", tried: GatherTry[],
-   *  locator: string, sha: string, grade: string | number | boolean | import("../acquisition/index.mjs").AnswerList
-   *  | import("../acquisition/index.mjs").AnswerRecord | null, existed: boolean}
-   *  | {bundle: string, request: string, outcome: "held" | "captured" | "governed" | "failed", tried: GatherTry[],
-   *  locator: string, sha: string, grade: string | number | boolean | import("../acquisition/index.mjs").AnswerList
-   *  | import("../acquisition/index.mjs").AnswerRecord | null, existed: boolean, landed: LandAnswer}} GatherEntry */
   /** @param {GatheringRequest} q @param {number} budget the locators it may try @param {number} nowMs */
   async #gather(q, budget, nowMs) {
     const at = stampInstant("second", nowMs);
@@ -3479,16 +3607,6 @@ export class Monitoring {
    *  the request's id and its bundle named as the authorisation, in the request's bundle's project. `say`, when given
    *  (R65's `land`, for the link sweep), supplies the bundle's `title`, `summary`, `notes` and `trigger`. Answers `{ok:
    *  true, bundle_id, state}`, or `{ok: false, reason, detail}` with the promotion's refusal relayed; never throws. */
-  /** R28, R65: the request new bytes land for: its id, its bundle, its locators in order and its target's text.
-   *  @typedef {{readonly id: string, readonly bundle: string, readonly locators: readonly string[],
-   *  readonly target?: string | null | undefined}} LandRequest */
-  /** R28, R65: what filed the bytes: the locator, and capture's `document` for it.
-   *  @typedef {{readonly locator: string, readonly doc: import("../acquisition/index.mjs").CaptureDocument}} LandFiled */
-  /** R65: the words a sweep's landing gives its bundle in place of a named request's.
-   *  @typedef {{readonly title: string, readonly summary: string, readonly notes: string, readonly trigger: string}} LandSay */
-  /** R28, R65: a landing's answer: the bundle landed and its state, or the promotion's refusal relayed (its code, or
-   *  null where it named none) with its detail. @typedef {{ok: true, bundle_id: string, state: string}
-   *  | {ok: false, reason: unknown, detail: string}} LandAnswer */
   /** @param {LandRequest} q @param {LandFiled} filed @param {string} at @param {LandSay | null} [say]
    *  @returns {LandAnswer} */
   #land(q, filed, at, say = null) {
@@ -3615,23 +3733,6 @@ export class Monitoring {
    *  A Drive address that is not a document (folder, file, published, unknown)
    *  is COUNTED in `not_documents` by shape — CAP-8 refuses to watch those, so
    *  they carry no shell baseline this remedy could fix. */
-  /** D-525: what the sweep states of each Drive document it walked: its bundle, address and whether it is monitored, its
-   *  export address and editor kind, read as the projection holds them.
-   *  @typedef {{bundle: SqlValue | undefined, locator: SqlValue | undefined, monitored: boolean, export_address: string,
-   *  kind: string}} DriveShellBase */
-  /** D-525: the remedy named for a shell: the re-acquire of the document address, which CAP-8 routes through the export.
-   *  @typedef {{op: "acquire", locator: SqlValue | undefined, fetches: string, files: string, then: string}} DriveReacquire */
-  /** D-525: a classified Drive document: `classifyDriveBaseline`'s verdict beside what the sweep states of it, whether its
-   *  retrieval records were cut at their bound, and, for a shell, the remedy.
-   *  @typedef {DriveShellBase & import("../drive.mjs").DriveBaselineVerdict
-   *  & {retrievals_truncated?: true, reacquire?: DriveReacquire}} DriveShellEntry */
-  /** D-525: the sweep's answer over one page: the documents by verdict, those whose register could not be read, the
-   *  Drive addresses that are not documents counted by shape, the bound applied and the cursor to continue.
-   *  @typedef {{ok: true, generated: string, swept: number, limit: number, truncated: boolean,
-   *  cursor: SqlValue | null | undefined, drive: number, shells: DriveShellEntry[], export: DriveShellEntry[],
-   *  undetermined: DriveShellEntry[], no_baseline: DriveShellEntry[], unreadable: (DriveShellBase & {reason: string})[],
-   *  not_documents: {[shape: string]: number}, counts: {drive: number, shells: number, export: number,
-   *  undetermined: number, no_baseline: number, unreadable: number}}} DriveShellsAnswer */
   /** @param {DriveShellsArgs} [args] @returns {DriveShellsAnswer} */
   driveShells({ viewer = null, limit = null, after = null } = {}) {
     const gate = viewerPredicate(viewer);
@@ -3722,13 +3823,6 @@ export class Monitoring {
       narrow by construction: it skips THIS check and nothing else, and it
       cannot hide, because a replayed revision is marked in the history a
       reader can see. */
-  /** R27, R66: the write-time check's refusal: a refused sweep term, answered with the registering module's row; C-18.5's
-   *  findings, or a fence that could not be read, refused GATHERING_REFUSED; or the fence's own refusal, relayed.
-   *  @typedef {{ok: false, reason: "SWEEP_TERM_REFUSED", code: "SWEEP_TERM_REFUSED", check: string, translation: string,
-   *  detail: string, findings: {check: string, detail: string}[]}
-   *  | {ok: false, reason: "GATHERING_REFUSED", code: "GATHERING_REFUSED", check: string, translation: string,
-   *  findings: {check: string, detail: string}[]}
-   *  | Fields} GatheringCheckRefusal */
   /** @param {import("../promotion/index.mjs").StepContext} c the promotion step's argument
    *  @returns {GatheringCheckRefusal | null} */
   gatheringCheck(c) {
@@ -3814,22 +3908,6 @@ export class Monitoring {
    *    write({bundle, mutate, author, viewer, log})  R77: the one writer of `data/gathering.json` (`named-requests.mjs`);
    *                                          `mutate` edits the parsed object in place and returns it, `log` is the Session
    *                                          Log sentence; R27's check and the sweep fence run in the promotion. */
-  /** R65 (R19): an entry as a sweep offers it to the scheduler's rank: its kind, its id, since when it has waited (null
-   *  when unknown), and its cadence where it has one.
-   *  @typedef {{kind: string, id: string, waitingSince: number | null, cadenceMs?: number}} SweepRankItem */
-  /** R65: the services a sweep runs under, as listed above.
-   *  @typedef {{readonly paused: () => HeldPause,
-   *  readonly openEpoch: (consumer: string, now: number, staleAfterMs: number) => number,
-   *  readonly claim: (consumer: string, subject: string, epoch: number) => boolean,
-   *  readonly closeEpoch: (consumer: string, epoch: number) => void,
-   *  readonly running: Set<string>,
-   *  readonly ranked: <T>(list: T[], item: (entry: T) => SweepRankItem,
-   *  rank: ((items: SweepRankItem[], now: number) => unknown) | null, now: number) => T[],
-   *  readonly land: (request: LandRequest, filed: LandFiled, at: string, say?: LandSay | null) => LandAnswer,
-   *  readonly gate: (viewer: unknown) => import("../membership/index.mjs").ViewerGate,
-   *  readonly recheckMs: () => number,
-   *  readonly write: (a: import("./named-requests.mjs").GatheringWrite)
-   *  => import("./named-requests.mjs").GatheringWriteAnswer}} SweepHost */
   /** @returns {SweepHost} */
   sweepHost() {
     /* made once and frozen, then the same object on every call */
@@ -3864,25 +3942,19 @@ export class Monitoring {
    *  answers the due sweeps R30's slate lists, `[{kind: "ratified-sweep", bundle, id, definition}]` (`sees(bundleId)`
    *  the viewer's sight). Answers `{ok: true, module}`; a second registration, or one that is not three functions, is
    *  refused `{ok: false, reason}` in words, keeping the first. */
-  /** R66: a later module's share as handed in: each member, to be registered, a function.
-   *  @typedef {{grammar?: (entry: object, ids: Set<unknown>) => unknown,
-   *  fence?: (c: import("../promotion/index.mjs").StepContext, nextText: string) => unknown,
-   *  dueForSlate?: (at: number, sees: (bundleId: unknown) => boolean) => unknown}} SweepShareIn */
-  /** R66: the share as held, its module's name with each function bound to the share it came on.
-   *  @typedef {{readonly module: string, readonly grammar: (entry: object, ids: Set<unknown>) => unknown,
-   *  readonly fence: (c: import("../promotion/index.mjs").StepContext, nextText: string) => unknown,
-   *  readonly dueForSlate: (at: number, sees: (bundleId: unknown) => boolean) => unknown}} SweepShare */
   /** @param {unknown} module the registering module's name, a non-empty string
-   *  @param {SweepShareIn | null} [share]
+   *  @param {unknown} [share] a `SweepShareIn`; anything else is refused in words
    *  @returns {{ok: true, module: string} | {ok: false, reason: string}} */
   registerSweep(module, share) {
     if (this.#sweepShare)
       return { ok: false, reason: `a sweep share is already registered, by ${this.#sweepShare.module}; the first registration stands` };
     const name = typeof module === "string" ? module.trim() : "";
-    /** @type {SweepShareIn} */
+    /* each member read as the share holds it (`in` reads what destructuring reads); one not a function is refused */
     const given = share && typeof share === "object" ? share : {};
-    const { grammar, fence, dueForSlate } = given;
-    if (!name || typeof grammar !== "function" || typeof fence !== "function" || typeof dueForSlate !== "function")
+    const grammar = "grammar" in given ? given.grammar : undefined;
+    const fence = "fence" in given ? given.fence : undefined;
+    const dueForSlate = "dueForSlate" in given ? given.dueForSlate : undefined;
+    if (!name || !isSweepGrammar(grammar) || !isSweepFence(fence) || !isSweepDueForSlate(dueForSlate))
       return { ok: false, reason: "a sweep share is a module's name and three functions, grammar, fence and dueForSlate; nothing was registered" };
     /* each kept bound to the share it came on, so a share's methods read their own object; held frozen */
     /** @type {SweepShare} */
@@ -3922,12 +3994,6 @@ export class Monitoring {
    *  Every other bundle a row names (`versions`, `newer_unmonitored`, `disagreement.authored`) is answered only when
    *  the viewer sees it, as `op=versionnotice` withholds a version: a withheld one is ABSENT, never a placeholder, and
    *  a list or a disagreement left with nothing the viewer sees is not stated at all (B4, K268). */
-  /** R32: what reaches a member of the monitored addresses: each row of the plan the viewer may see, with its state
-   *  (`due`, `scheduled`, `unscheduled` or `ended`), its end and the bundles it names that the viewer sees, as the plan
-   *  states them; the counts of the rows answered by state; the bound applied; and the pause (R45).
-   *  @typedef {{ok: true, as_of: string, configured: boolean, paused: HeldPause, items: Fields[],
-   *  counts: {due: number, scheduled: number, unscheduled: number, ended: number}, limit: number,
-   *  truncated: boolean}} MonitoringRead */
   /** @param {ReadArgs} [args] @returns {MonitoringRead} */
   monitoring({ viewer = null, now = null, limit = null } = {}) {
     const at = Number.isFinite(Number(now)) && now !== null && now !== "" ? Number(now) : this.now();
@@ -3961,17 +4027,6 @@ export class Monitoring {
    *  prompt a member runs by hand. The store's fields are QUOTED DATA (each item one JSON line between fixed markers)
    *  inside fixed instruction framing, so no field can be read as an instruction. A registered `dueForSlate` that cannot
    *  be read lists no sweep, and the answer says so (`sweeps_unread`). At most MONITORING_READ_MAX items (`truncated`). */
-  /** R30: a monitored address now due, as the slate lists it. @typedef {{kind: "monitored-address", bundle: unknown,
-   *  address: unknown, frequency: unknown, due_at: string | null}} SlateAddress */
-  /** R30: an open named request as the slate lists it, each field as its bundle's `data/gathering.json` writes it.
-   *  @typedef {{kind: "named-request", bundle: SqlValue | undefined, id: unknown, target: unknown, locators: List,
-   *  authority: unknown, criticality: unknown, cadence: unknown}} SlateRequest */
-  /** R30: the due slate: its items (the addresses, the named requests, and each due sweep as the registered share
-   *  answers it), their counts by kind, the bound applied, why the due sweeps could not be read where they could not,
-   *  and the prompt a member runs by hand.
-   *  @typedef {{ok: true, as_of: string, paused: HeldPause, items: (SlateAddress | SlateRequest | Fields)[],
-   *  counts: {addresses: number, requests: number, sweeps: number}, limit: number, truncated: boolean}} SlateHead
-   *  @typedef {(SlateHead & {sweeps_unread: string, prompt: string}) | (SlateHead & {prompt: string})} SlateRead */
   /** @param {ReadArgs} [args] @returns {SlateRead} */
   slate({ viewer = null, now = null, limit = null } = {}) {
     const at = Number.isFinite(Number(now)) && now !== null && now !== "" ? Number(now) : this.now();
@@ -4030,12 +4085,6 @@ export class Monitoring {
    *  first_failure_since, reachability}`. `limit` and `truncated` (more addresses at the floor than were read) and the
    *  pause (R30) are stated beside them; a pause never empties them, since eligibility is capture's fact about our
    *  attempts (K406). Never throws: a read that fails answers `ok: false` saying so in words. */
-  /** R47: an address the archive tick would find eligible: as capture's `source_reachability` holds it, with capture's
-   *  answer. @typedef {{address: SqlValue | undefined, first_failure_since: SqlValue, reachability: Fields}} ArchiveEligibleItem */
-  /** R47: what the next archive tick would find eligible, or why it could not be read, with the pause.
-   *  @typedef {{ok: true, at: string, eligible: ArchiveEligibleItem[], limit: number, truncated: boolean, paused: HeldPause}
-   *  | {ok: false, reason: null, at: string, eligible: ArchiveEligibleItem[], limit: number, truncated: false,
-   *  paused: HeldPause, detail: string}} ArchiveEligibleRead */
   /** @param {unknown} [now] the instant, ms since the epoch; absent, null or empty reads the clock
    *  @returns {ArchiveEligibleRead} */
   archiveEligible(now = null) {
@@ -4070,11 +4119,6 @@ export class Monitoring {
    *  (every version R15 groups into R32's addresses, and a bundle scheduled as itself). Sight is membership's predicate
    *  inside the read, so a document the viewer may not see is never read, listed or counted; `truncated` when more
    *  follow. Writes nothing and never throws. */
-  /** R48: a monitored document whose last tick flagged it. @typedef {{bundleId: SqlValue | undefined,
-   *  source_status: string | null, since: string | null}} FlaggedItem */
-  /** R48: the flagged documents the viewer may see, or why they could not be read.
-   *  @typedef {{ok: true, items: FlaggedItem[], limit: number, truncated: boolean}
-   *  | {ok: false, reason: null, items: FlaggedItem[], limit: number, truncated: false, detail: string}} FlaggedRead */
   /** @param {{viewer?: Viewer, limit?: unknown}} [args] @returns {FlaggedRead} */
   flagged({ viewer = null, limit = null } = {}) {
     const cap = clampLimit(limit, FLAGGED_LIMIT_MAX, FLAGGED_LIMIT_MAX);
@@ -4148,14 +4192,6 @@ export class Monitoring {
    *  ratified finding of the project's rests on (publication R42's `restingCapturesOf`), each followed with its cursor
    *  to the end, and whether each document holding one is monitored. `project` names the objective's or the
    *  finding's project; each capture says what rests on it (`rests_on`: `objective`, `finding`). */
-  /** R33: a capture something of the project rests on: the document holding it, whether that is monitored and its
-   *  address, what rests on it, and the findings that do.
-   *  @typedef {{capture: string, bundle: string | null, monitored: boolean, locator: string | null,
-   *  rests_on: ("objective" | "finding")[], findings?: string[]}} WatchedCapture */
-  /** R33: what the project's objectives and findings rest on, or why it could not be read: no intent, or intent's own
-   *  refusal relayed; with why the findings could not be read where they could not.
-   *  @typedef {{ok: true, project: string | null, captures: WatchedCapture[], findings_unread?: unknown}
-   *  | {ok: false, reason: "INTENT_ABSENT", detail: string} | {ok: false, reason: unknown, detail: unknown}} WatchedRead */
   /** @param {{project?: string | null}} [args] @returns {WatchedRead} */
   watched({ project = null } = {}) {
     const intent = this.intent;
@@ -4240,20 +4276,10 @@ export class Monitoring {
    *  published finding of the project rests on, that is not monitored is proposed for monitoring to the members who
    *  own the objective or finding (the project's, through intent's proposals); the daemon never enables it, and a
    *  member's adoption of the proposal is the ratification. */
-  /** R33: one proposal of a document for monitoring, as intent's proposals take a registered source's (its R15): keyed
-   *  by the project and the bundle, its basis the document, its captures, what rests on them and why it is proposed.
-   *  @typedef {{key: string, source: "monitoring", kind: "monitor-source", grade: null, basis: MonitorBasis,
-   *  instances: {bundle: string, documents: string[]}[], surfaced_by: "machine"}} MonitorProposal */
-  /** R33: a proposal's basis: the project, the document and its address, its captures, what rests on them, the findings
-   *  that do where any do, and why it is proposed.
-   *  @typedef {{project: string | null, bundle: string, locator: string | null, captures: string[], rests_on: string[],
-   *  says: string} | {project: string | null, bundle: string, locator: string | null, captures: string[],
-   *  rests_on: string[], findings: string[], says: string}} MonitorBasis */
   /** @param {{project?: string | null | undefined, viewer?: Viewer}} [args] @returns {MonitorProposal[]} */
   proposals({ project = null, viewer = null } = {}) {
     const w = this.watched({ project });
     if (!w.ok) return [];
-    /** @typedef {{bundle: string, locator: string | null, captures: string[], rests: Set<string>, findings: Set<string>}} ProposedDocument */
     const byBundle = new Map(/** @type {[string, ProposedDocument][]} */ ([]));
     for (const c of w.captures) {
       if (!c.bundle || c.monitored) continue;
@@ -4288,20 +4314,6 @@ export class Monitoring {
    *  R35: then asks `escalation` which stages' triggers are met, so the next stage is proposed; it advances none.
    *  Answers `{ok, at, zone, day, marked: [{action, ords, dates, revision}], failed: [{action, reason}], escalations,
    *  truncated}`; with no zone held, nothing is marked and `undetermined` says why (`DEADLINE_NO_ZONE`). */
-  /** R34: an action whose passed entries were marked: their places in its clock, their dates, and the revision the
-   *  promotion holds.
-   *  @typedef {{action: string, ords: number[],
-   *  dates: (import("../record-grammar/frontmatter.mjs").FrontValue | undefined)[], revision: unknown}} MarkedAction */
-  /** R34: an action whose mark did not land, and why: its code (the promotion's, or null where it named none) and the
-   *  detail where it gave one. @typedef {{action: string, reason: string | null} | {action: string, reason: string | null,
-   *  detail: unknown}} FailedMark */
-  /** R34, R35: the deadline recheck's answer: with no zone held, nothing marked and why; the pending entries that
-   *  could not be read, and why; else what was marked and what failed, and escalation's answer where one was marked.
-   *  @typedef {{ok: true, at: string, zone: string | null, marked: MarkedAction[], failed: FailedMark[], truncated: false,
-   *  escalations: null, undetermined: string}
-   *  | {ok: false, reason: string, detail: string | null}
-   *  | {ok: true, at: string, zone: string, day: string, marked: MarkedAction[], failed: FailedMark[], truncated: boolean,
-   *  escalations: EscalationsDueAnswer | null}} DeadlineRecheckAnswer */
   /** @param {unknown} [now] the instant, ms since the epoch; absent or null reads the clock
    *  @returns {Promise<DeadlineRecheckAnswer>} */
   async deadlineRecheck(now = null) {
@@ -4480,8 +4492,6 @@ export class Monitoring {
   /** R35: an action's promotion committed (promotion R45): a response recorded against it can meet a stage's trigger,
    *  so escalation is asked; its answer is held as the latest one monitoring has seen (`escalationsSeen`). A replay
    *  asks nothing. Asking is a read, so a commit that recorded no response costs one read and changes nothing. */
-  /** R35: the latest asking of escalation: when, the action (or actions) that prompted it, and escalation's answer.
-   *  @typedef {{at: string, action: string, answer: EscalationsDueAnswer}} EscalationsAsked */
   /** @param {{readonly bundleId?: string | null, readonly type?: string | null | undefined, readonly replay?: boolean}} [notice]
    *  promotion's notice of a commit @returns {EscalationsAsked | null} */
   actionCommitted({ bundleId = null, type = null, replay = false } = {}) {
@@ -4496,9 +4506,6 @@ export class Monitoring {
    *  @returns {EscalationsAsked | null} */
   escalationsSeen() { return this.#escalated; }
 
-  /** R35: escalation R16's open edges whose trigger is met, each as escalation answers it, or why none were read.
-   *  @typedef {{ok: boolean, as_of: string, readonly items: readonly Fields[], truncated: boolean, limit: number}
-   *  | {ok: false, reason: "ESCALATION_ABSENT"} | {ok: false, reason: "ESCALATION_UNREAD", detail: string}} EscalationsDueAnswer */
   /** R35: escalation R16's open edges whose trigger is met, read as this module's machine viewer.
    *  @param {unknown} [nowMs] the instant, ms since the epoch; absent or null reads the clock
    *  @returns {EscalationsDueAnswer} */
@@ -4515,6 +4522,15 @@ export class Monitoring {
 }
 
 /** @type {WeakMap<object, Monitoring>} */
+/* R66: a share's member is taken as the function its kind names when it is a function; what it answers is read
+   where it is called. */
+/** @param {unknown} f @returns {f is SweepGrammar} */
+const isSweepGrammar = (f) => typeof f === "function";
+/** @param {unknown} f @returns {f is SweepFence} */
+const isSweepFence = (f) => typeof f === "function";
+/** @param {unknown} f @returns {f is SweepDueForSlate} */
+const isSweepDueForSlate = (f) => typeof f === "function";
+
 const instances = new WeakMap();
 /** A host's storage; a storage handed in bare is its own.
  *  @param {MonitoringHost | MonitoringStorage} host @returns {MonitoringStorage} */

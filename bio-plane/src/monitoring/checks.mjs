@@ -53,7 +53,7 @@ import { word, localize } from '../setup-words/index.mjs';
  * it in a finding. An arm with no grammar is no arm.
  * @typedef {Object} SweepArm
  * @property {unknown} [module]
- * @property {(entry: object, ids: Set<unknown>) => unknown} [grammar]
+ * @property {(entry: {readonly [member: string]: unknown}, ids: Set<unknown>) => unknown} [grammar]
  */
 
 /**
@@ -393,7 +393,7 @@ export function checkGatheringGrammar(ctx, findings, sweepArm = null) {
   const ids = new Set([]);
   for (let i = 0; i < sweeps.length; i++) {
     const s = sweeps[i];
-    if (typeof s !== 'object' || s === null || isList(s)) { findings.push(f('C-18.5', 'error', `gathering.json sweeps[${i}] is not an object`)); continue; }
+    if (!isMembers(s) || isList(s)) { findings.push(f('C-18.5', 'error', `gathering.json sweeps[${i}] is not an object`)); continue; }
     /** @type {unknown} */
     let errs;
     try { errs = sweepArm.grammar(s, ids); } catch (e) { errs = e instanceof Error ? e : new Error(String(e)); }
