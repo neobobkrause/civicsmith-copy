@@ -1927,9 +1927,9 @@ export class ActionPlans {
     const s = typeof starts === "string" ? NO_STARTS : starts;
     const { duty, occurrence } = found(s.when_duty, "Cannot destructure property 'duty' of 's.when_duty' as it is undefined.");
     const asOf = iso(nowMs);
-    const base = { duty, occurrence: occurrence ?? null, state_asked: s.state };
+    /* every answer begins with the duty, the occurrence asked and the state asked */
     /** @param {string} says @returns {DutyStartRead} */
-    const none = (says) => ({ ...base, state: null, holds: false, since: null, says });
+    const none = (says) => ({ duty, occurrence: occurrence ?? null, state_asked: s.state, state: null, holds: false, since: null, says });
     /** @type {OccurrencesAnswer} */
     let r;
     try {
@@ -1958,7 +1958,7 @@ export class ActionPlans {
       if (!Number.isFinite(t) || t > nowMs) t = nowMs;
       since = iso(Math.max(t, msOf(anchor)));
     }
-    return { ...base, occurrence: occ.key, trigger: occ.trigger, due: occ.due, state, read_from: last ? "recorded" : "derived",
+    return { duty, occurrence: occ.key, state_asked: s.state, trigger: occ.trigger, due: occ.due, state, read_from: last ? "recorded" : "derived",
              ...(last ? { transition: { state: last.state, as_of: last.as_of, at: last.at, cause: last.cause, by: last.by } } : {}),
              why: last ? last.cause : occ.why, derivation: occ.derivation, ...(occ.question ? { question: occ.question } : {}),
              holds, since };
@@ -2869,19 +2869,20 @@ function derivedSince(occ, nowMs) {
 function decisionsOf(history) {
   /** @type {Decision[]} */
   const out = [];
+  /* each decision ends with who made it and when (`by`, `at`) */
   for (const h of history) {
-    const base = { by: h.author, at: h.at };
     if (h.kind === "dispose" && (h.disposition === "chosen" || h.disposition === "declined"))
-      out.push({ decision: h.disposition, options: h.options || [], reason: h.reason ?? null, ...base });
+      out.push({ decision: h.disposition, options: h.options || [], reason: h.reason ?? null, by: h.author, at: h.at });
     else if (h.kind === "scenario_set_aside" || h.kind === "scenario_restore")
-      out.push({ decision: h.kind === "scenario_set_aside" ? "set_aside" : "restored", scenario: h.scenario, reason: h.reason ?? null, ...base });
-    else if (h.kind === "pause" || h.kind === "resume")
-      out.push({ decision: h.kind === "pause" ? "paused" : "resumed", reason: h.reason ?? null,
-                 ...(h.kind === "pause" ? { look_again: h.look_again ?? null } : {}), ...base });
+      out.push({ decision: h.kind === "scenario_set_aside" ? "set_aside" : "restored", scenario: h.scenario, reason: h.reason ?? null, by: h.author, at: h.at });
+    else if (h.kind === "pause")
+      out.push({ decision: "paused", reason: h.reason ?? null, look_again: h.look_again ?? null, by: h.author, at: h.at });
+    else if (h.kind === "resume")
+      out.push({ decision: "resumed", reason: h.reason ?? null, by: h.author, at: h.at });
     else if (h.kind === "start" && typeof h.why_first === "string")
-      out.push({ decision: "started_first", option: h.option, reason: h.why_first, ...base });
+      out.push({ decision: "started_first", option: h.option, reason: h.why_first, by: h.author, at: h.at });
     else if (h.kind === "close")
-      out.push({ decision: "closed", reason: h.reason ?? null, ...base });
+      out.push({ decision: "closed", reason: h.reason ?? null, by: h.author, at: h.at });
   }
   return out;
 }
