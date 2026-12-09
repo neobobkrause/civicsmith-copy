@@ -12,48 +12,95 @@
 import { normalizeAddress } from "../subresources.mjs";
 import { word, localize } from "../setup-words/index.mjs";
 
+/** A list of prefixes as a caller hands it, each member not yet read. @typedef {readonly unknown[]} Prefixes */
+/** @param {unknown} v @returns {v is Prefixes} */
+const isList = (v) => Array.isArray(v);
+
 /** R1: whether `address` is in scope of `sources`: its normalised form (`subresources.normalizeAddress`) equals a
- *  prefix's, or continues one at a `/`. The one rule C-18.5, a run, a redirect and R12's check read. */
+ *  prefix's, or continues one at a `/`. The one rule C-18.5, a run, a redirect and R12's check read.
+ *  @param {unknown} address a locator; one that is not a string, or does not normalise, is in no scope
+ *  @param {unknown} sources the prefixes; not a list is none, and an entry that is not a nonempty string, or does not
+ *  normalise, holds nothing
+ *  @returns {boolean} */
 export function inScope(address, sources) {
-  if (typeof address !== "string" || !Array.isArray(sources)) return false;
+  if (typeof address !== "string" || !isList(sources)) return false;
+  /** @type {string} */
   let a;
   try { a = normalizeAddress(address); } catch { return false; }
   return sources.some((p) => {
     if (typeof p !== "string" || !p) return false;
+    /** @type {string} */
     let n;
     try { n = normalizeAddress(p); } catch { return false; }
     return a === n || (a.startsWith(n) && (n.endsWith("/") || a[n.length] === "/"));
   });
 }
 
-/** R2: the longest term, and the most characters of a link's text or decoded address a term reads. */
+/** R2: the longest term.
+ *  @type {number}
+ *  @bound 200 */
 export const TERM_MAX = 200;
+/** R2: the most characters of a link's text or decoded address a term reads.
+ *  @type {number}
+ *  @bound 2048 */
 export const MATCH_TEXT_MAX = 2048;
-/** R2: the most states a compiled term may hold (a counted repetition is expanded), and the largest count. */
+/** R2: the most states a compiled term may hold (a counted repetition is expanded).
+ *  @type {number} */
 export const TERM_PROGRAM_MAX = 4000;
+/** R2: the largest count of a counted repetition.
+ *  @type {number} */
 export const TERM_REPEAT_MAX = 100;
 
+/** @param {string} c @returns {string} */
 const fold = (c) => { const l = c.toLowerCase(); return l.length === 1 ? l : c; };
+/** @param {string} c @returns {string} */
 const unfold = (c) => { const u = c.toUpperCase(); return u.length === 1 ? u : c; };
+/** @param {string | undefined} c @returns {boolean} */
 const isWord = (c) => c !== undefined && /^[A-Za-z0-9_]$/.test(c);
-const CLASS = { d: (c) => c >= "0" && c <= "9", w: isWord, s: (c) => /^\s$/u.test(c) };
+/** A test of one character. @typedef {(c: string) => boolean} CharTest */
+/** The class escapes a term reads, by their lower-case letter. @type {Map<string, CharTest>} */
+const CLASS = new Map([["d", (c) => c >= "0" && c <= "9"], ["w", isWord], ["s", (c) => /^\s$/u.test(c)]]);
+/** The control escapes a term reads, by their letter. @type {Map<string, string>} */
+const CONTROL = new Map([["n", "\n"], ["r", "\r"], ["t", "\t"], ["f", "\f"], ["v", "\v"], ["0", "\0"]]);
 
-class Refused extends Error { constructor(construct, detail) { super(detail); this.construct = construct; } }
+class Refused extends Error {
+  /** @param {string} construct what was refused @param {string} detail why */
+  constructor(construct, detail) {
+    super(detail);
+    /** @type {string} */
+    this.construct = construct;
+  }
+}
 
 /* The parser: alternation of sequences of quantified atoms. Nodes: {t: "char", test}, {t: "assert", k}, {t: "seq", xs},
    {t: "alt", xs}, {t: "rep", x, min, max}. */
+/** @typedef {{t: "char", test: CharTest}} CharNode */
+/** @typedef {{t: "assert", k: string}} AssertNode */
+/** @typedef {{t: "seq", xs: TermNode[]}} SeqNode */
+/** @typedef {{t: "alt", xs: [TermNode, ...TermNode[]]}} AltNode */
+/** @typedef {{t: "rep", x: TermNode, min: number, max: number}} RepNode */
+/** A parsed term. @typedef {CharNode | AssertNode | SeqNode | AltNode | RepNode} TermNode */
+/** What an escape reads as: a class's test, a word-boundary assertion, or one character.
+ *  @typedef {CharTest | {assert: string} | string} Escaped */
+
+/** @param {string} src @returns {TermNode} */
 function parse(src) {
   const cs = Array.from(src);
   let i = 0;
-  const peek = () => cs[i], eat = () => cs[i++];
+  /** @returns {string | undefined} */
+  const peek = () => cs[i];
+  /** @returns {string | undefined} */
+  const eat = () => cs[i++];
+  /** @param {boolean} inClass @returns {Escaped} */
   const escape = (inClass) => {
     const c = eat();
     if (c === undefined) throw new Refused(localize("link-sweep.sweep-match.a_trailing_backslash", "a trailing backslash"), localize("link-sweep.sweep-match.the_expression_ends_with_a", "the expression ends with a backslash"));
     if (/[1-9]/.test(c) || c === "k") throw new Refused(localize("link-sweep.sweep-match.a_backreference", "a backreference"), localize("link-sweep.sweep-match.escape_refers_back_to_a", "\\{c} refers back to a group, and a backreference cannot be matched in linear time", { c }));
     const low = c.toLowerCase();
-    if (CLASS[low]) { const f = CLASS[low]; return c === low ? f : (x) => !f(x); }
+    const f = CLASS.get(low);
+    if (f) return c === low ? f : (x) => !f(x);
     if (!inClass && (c === "b" || c === "B")) return { assert: c };
-    const ctl = { n: "\n", r: "\r", t: "\t", f: "\f", v: "\v", 0: "\0" }[c];
+    const ctl = CONTROL.get(c);
     if (ctl !== undefined) return ctl;
     if (c === "x" || c === "u") {
       const n = c === "x" ? 2 : 4, h = cs.slice(i, i + n).join("");
@@ -64,8 +111,10 @@ function parse(src) {
     if (/[A-Za-z]/.test(c)) throw new Refused(localize("link-sweep.sweep-match.the_escape", "the escape \\{c}", { c }), localize("link-sweep.sweep-match.escape_a_term_reads", "\\{c} is not an escape a term reads", { c }));
     return c;
   };
+  /** @returns {CharNode} */
   const klass = () => {
     const neg = peek() === "^" && !!eat();
+    /** @type {Array<Escaped | [string, string]>} */
     const items = [];
     let first = true;
     for (;;) {
@@ -84,11 +133,12 @@ function parse(src) {
       }
       items.push(lo);
     }
+    /** @param {string} c @returns {boolean} */
     const hit = (c) => items.some((x) => (typeof x === "function" ? x(c) : Array.isArray(x) ? c >= x[0] && c <= x[1] : c === x));
     return { t: "char", test: (c) => (hit(c) || hit(unfold(c)) || hit(fold(c))) !== neg };
   };
-  const atom = () => {
-    const c = eat();
+  /** @param {string} c the atom's first character, eaten by the caller @returns {TermNode} */
+  const atom = (c) => {
     if (c === "(") {
       if (peek() === "?") {
         eat();
@@ -107,16 +157,21 @@ function parse(src) {
     if (c === "^" || c === "$") return { t: "assert", k: c };
     if (c === "\\") {
       const e = escape(false);
-      if (e && e.assert) return { t: "assert", k: e.assert };
+      if (typeof e === "object") return { t: "assert", k: e.assert };
       return typeof e === "function" ? { t: "char", test: e } : lit(e);
     }
     if ("*+?{".includes(c)) throw new Refused(localize("link-sweep.sweep-match.a_quantifier_with_nothing", "a quantifier with nothing to repeat"), localize("link-sweep.sweep-match.c_repeats_nothing", "{c} repeats nothing", { c }));
     if (c === ")") throw new Refused(localize("link-sweep.sweep-match.an_unopened_group", "an unopened group"), localize("link-sweep.sweep-match.a_closes_no_group", "a ) closes no group"));
     return lit(c);
   };
+  /** @param {string} ch @returns {CharNode} */
   const lit = (ch) => { const f = fold(ch); return { t: "char", test: (x) => fold(x) === f }; };
+  /** @param {TermNode} x @returns {TermNode} */
   const quant = (x) => {
-    let min, max;
+    /** @type {number} */
+    let min;
+    /** @type {number} */
+    let max;
     const c = peek();
     if (c === "*") { min = 0; max = Infinity; }
     else if (c === "+") { min = 1; max = Infinity; }
@@ -134,15 +189,20 @@ function parse(src) {
     if (x.t === "assert") throw new Refused(localize("link-sweep.sweep-match.a_repeated_assertion", "a repeated assertion"), localize("link-sweep.sweep-match.an_anchor_or_word", "an anchor or word boundary cannot be repeated"));
     return quant({ t: "rep", x, min, max });
   };
+  /** @returns {SeqNode} */
   const seq = () => {
+    /** @type {TermNode[]} */
     const xs = [];
-    while (peek() !== undefined && peek() !== "|" && peek() !== ")") xs.push(quant(atom()));
+    for (let c = peek(); c !== undefined && c !== "|" && c !== ")"; c = peek()) { eat(); xs.push(quant(atom(c))); }
     return { t: "seq", xs };
   };
+  /** @returns {TermNode} */
   const alt = () => {
-    const xs = [seq()];
+    const first = seq();
+    /** @type {[TermNode, ...TermNode[]]} */
+    const xs = [first];
     while (peek() === "|") { eat(); xs.push(seq()); }
-    return xs.length === 1 ? xs[0] : { t: "alt", xs };
+    return xs.length === 1 ? first : { t: "alt", xs };
   };
   const tree = alt();
   if (i < cs.length) throw new Refused(localize("link-sweep.sweep-match.an_unopened_group", "an unopened group"), localize("link-sweep.sweep-match.a_closes_no_group", "a ) closes no group"));
@@ -150,23 +210,56 @@ function parse(src) {
 }
 
 /* Thompson's construction into a flat program: {op: "char", test, next} | {op: "split", a, b} | {op: "assert", k, next}
-   | {op: "match"}. `emit` answers [entry, holes], where holes are the states whose dangling exit is patched later. */
+   | {op: "match"}. `emit` answers [entry, holes], where holes patch, each, a state's dangling exit later. */
+/** @typedef {{op: "char", test: CharTest, next: number}} CharState */
+/** @typedef {{op: "split", a: number, b: number}} SplitState */
+/** @typedef {{op: "assert", k: string, next: number}} AssertState */
+/** @typedef {{op: "match"}} MatchState */
+/** A state of a compiled term. @typedef {CharState | SplitState | AssertState | MatchState} TermState */
+/** A dangling exit, set to the state it leads to. @typedef {(to: number) => void} Hole */
+/** A compiled piece: its entry, and its dangling exits. @typedef {[number, Hole[]]} Piece */
+/** A compiled term. @typedef {{prog: TermState[], start: number}} TermProgram */
+
+/** @param {TermNode} tree @returns {TermProgram} */
 function compile(tree) {
+  /** @type {TermState[]} */
   const prog = [];
+  /** @param {TermState} s @returns {number} */
   const add = (s) => { if (prog.length >= TERM_PROGRAM_MAX) throw new Refused(localize("link-sweep.sweep-match.an_expression_past_the_bound", "an expression past the bound"), localize("link-sweep.sweep-match.the_term_compiles_to_more", "the term compiles to more than {TERM_PROGRAM_MAX} states", { TERM_PROGRAM_MAX: String(TERM_PROGRAM_MAX) })); prog.push(s); return prog.length - 1; };
-  const patch = (holes, to) => { for (const [s, k] of holes) prog[s][k] = to; };
+  /** @param {Hole[]} holes @param {number} to */
+  const patch = (holes, to) => { for (const set of holes) set(to); };
+  /** @returns {Piece} an empty piece: one split whose two exits both dangle */
+  const empty = () => {
+    /** @type {SplitState} */
+    const st = { op: "split", a: -1, b: -1 };
+    const s = add(st);
+    return [s, [(to) => { st.a = to; }, (to) => { st.b = to; }]];
+  };
+  /** @param {TermNode} n @returns {Piece} */
   const emit = (n) => {
-    if (n.t === "char") { const s = add({ op: "char", test: n.test, next: -1 }); return [s, [[s, "next"]]]; }
-    if (n.t === "assert") { const s = add({ op: "assert", k: n.k, next: -1 }); return [s, [[s, "next"]]]; }
+    if (n.t === "char") {
+      /** @type {CharState} */
+      const st = { op: "char", test: n.test, next: -1 };
+      const s = add(st);
+      return [s, [(to) => { st.next = to; }]];
+    }
+    if (n.t === "assert") {
+      /** @type {AssertState} */
+      const st = { op: "assert", k: n.k, next: -1 };
+      const s = add(st);
+      return [s, [(to) => { st.next = to; }]];
+    }
     if (n.t === "seq") {
-      if (!n.xs.length) { const s = add({ op: "split", a: -1, b: -1 }); return [s, [[s, "a"], [s, "b"]]]; }
-      let [entry, holes] = emit(n.xs[0]);
-      for (const x of n.xs.slice(1)) { const [e, h] = emit(x); patch(holes, e); holes = h; }
+      const [x0, ...rest] = n.xs;
+      if (x0 === undefined) return empty();
+      let [entry, holes] = emit(x0);
+      for (const x of rest) { const [e, h] = emit(x); patch(holes, e); holes = h; }
       return [entry, holes];
     }
     if (n.t === "alt") {
-      let [entry, holes] = emit(n.xs[0]);
-      for (const x of n.xs.slice(1)) {
+      const [x0, ...rest] = n.xs;
+      let [entry, holes] = emit(x0);
+      for (const x of rest) {
         const [e, h] = emit(x);
         entry = add({ op: "split", a: entry, b: e });
         holes = [...holes, ...h];
@@ -174,21 +267,27 @@ function compile(tree) {
       return [entry, holes];
     }
     /* rep: `min` copies, then either `max - min` optional copies or one starred copy. */
+    /** @type {Piece[]} */
     const parts = [];
     for (let k = 0; k < n.min; k++) parts.push(emit(n.x));
     if (n.max === Infinity) {
       const [e, h] = emit(n.x);
-      const s = add({ op: "split", a: e, b: -1 });
+      /** @type {SplitState} */
+      const st = { op: "split", a: e, b: -1 };
+      const s = add(st);
       patch(h, s);
-      parts.push([s, [[s, "b"]]]);
+      parts.push([s, [(to) => { st.b = to; }]]);
     } else for (let k = n.min; k < n.max; k++) {
       const [e, h] = emit(n.x);
-      const s = add({ op: "split", a: e, b: -1 });
-      parts.push([s, [...h, [s, "b"]]]);
+      /** @type {SplitState} */
+      const st = { op: "split", a: e, b: -1 };
+      const s = add(st);
+      parts.push([s, [...h, (to) => { st.b = to; }]]);
     }
-    if (!parts.length) { const s = add({ op: "split", a: -1, b: -1 }); return [s, [[s, "a"], [s, "b"]]]; }
-    let [entry, holes] = parts[0];
-    for (const [e, h] of parts.slice(1)) { patch(holes, e); holes = h; }
+    const [p0, ...more] = parts;
+    if (p0 === undefined) return empty();
+    let [entry, holes] = p0;
+    for (const [e, h] of more) { patch(holes, e); holes = h; }
     return [entry, holes];
   };
   const [start, holes] = emit(tree);
@@ -199,16 +298,17 @@ function compile(tree) {
 /* The simulation: every live state advances on each character together, so no state is visited twice at one position
    and the work is at most the text's length times the program's size. An unanchored search adds the start at every
    position. */
+/** @param {TermProgram} program @param {string[]} chars @returns {boolean} */
 function run({ prog, start }, chars) {
   const mark = new Int32Array(prog.length).fill(-1);
   let gen = 0;
+  /** @param {CharState[]} list @param {number} s @param {number} pos @returns {boolean} */
   const closure = (list, s, pos) => {
     const stack = [s];
-    while (stack.length) {
-      const x = stack.pop();
-      if (x < 0 || mark[x] === gen) continue;
-      mark[x] = gen;
+    for (let x = stack.pop(); x !== undefined; x = stack.pop()) {
       const st = prog[x];
+      if (st === undefined || mark[x] === gen) continue;
+      mark[x] = gen;
       if (st.op === "split") { stack.push(st.b, st.a); continue; }
       if (st.op === "assert") {
         const before = chars[pos - 1], after = chars[pos];
@@ -218,25 +318,36 @@ function run({ prog, start }, chars) {
         continue;
       }
       if (st.op === "match") return true;
-      list.push(x);
+      list.push(st);
     }
     return false;
   };
+  /** @type {CharState[]} */
   let live = [];
   for (let pos = 0; ; pos++) {
     gen++;
+    /** @type {CharState[]} */
     const next = [];
-    for (const s of live) if (closure(next, prog[s].next, pos)) return true;
+    for (const st of live) if (closure(next, st.next, pos)) return true;
     if (closure(next, start, pos)) return true;
-    if (pos >= chars.length) return false;
     const c = chars[pos];
-    live = next.filter((s) => prog[s].test(c));
+    if (c === undefined) return false;
+    live = next.filter((st) => st.test(c));
   }
 }
 
+/** R2: a term compiled: either `{ok: true, kind, test(text)}`, `test` reading at most MATCH_TEXT_MAX characters of
+ *  `text` (a text that is not a string is empty), or `{ok: false, construct, detail}` naming what was refused.
+ *  @typedef {{ok: true, kind: "literal" | "regex", test: (text: unknown) => boolean}
+ *          | {ok: false, construct: string, detail: string}} CompiledTerm */
+
 /** R2: compile one term. A literal is a case-insensitive substring; a term written `/…/` is a regular expression.
  *  Answers `{ok: true, kind, test(text)}`, `test` reading at most MATCH_TEXT_MAX characters, or `{ok: false,
- *  construct, detail}` naming what was refused. Never throws. */
+ *  construct, detail}` naming what was refused. Never throws.
+ *  @param {unknown} term
+ *  @returns {CompiledTerm}
+ *  @bound term: a single line of 1 to TERM_MAX (200) characters, else refused; test reads at most MATCH_TEXT_MAX
+ *  (2,048) characters of a text, the rest unread */
 export function compileTerm(term) {
   if (typeof term !== "string" || !term.length || term.length > TERM_MAX || /[\r\n]/.test(term))
     return { ok: false, construct: word("link-sweep.construct.term"), detail: localize("link-sweep.sweep-match.a_term_is_a_single", "a term is a single line of 1 to {TERM_MAX} characters", { TERM_MAX: String(TERM_MAX) }) };
@@ -250,16 +361,21 @@ export function compileTerm(term) {
     return { ok: true, kind: "regex", test: (text) => run(m, Array.from(cut(text))) };
   } catch (e) {
     if (e instanceof Refused) return { ok: false, construct: e.construct, detail: e.message };
-    return { ok: false, construct: word("link-sweep.construct.expression_compile"), detail: String(e && e.message || e).slice(0, 160) };
+    const message = (typeof e === "object" || typeof e === "function") && e !== null && "message" in e ? e.message : undefined;
+    return { ok: false, construct: word("link-sweep.construct.expression_compile"), detail: String(e && message || e).slice(0, 160) };
   }
 }
 
-/** R2: at most MATCH_TEXT_MAX characters of `text` (code points), the rest unread. */
+/** R2: at most MATCH_TEXT_MAX characters of `text` (code points), the rest unread.
+ *  @param {unknown} text not a string is empty
+ *  @returns {string}
+ *  @bound at most MATCH_TEXT_MAX (2,048) characters */
 export function cut(text) {
   const s = typeof text === "string" ? text : "";
   if (s.length <= MATCH_TEXT_MAX) return s;
   return Array.from(s).slice(0, MATCH_TEXT_MAX).join("");
 }
 
-/** R2: whether `text` is longer than a term reads (the run counts the links it cut). */
+/** R2: whether `text` is longer than a term reads (the run counts the links it cut).
+ *  @type {(text: unknown) => boolean} */
 export const isCut = (text) => typeof text === "string" && text.length > MATCH_TEXT_MAX && Array.from(text).length > MATCH_TEXT_MAX;
