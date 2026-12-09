@@ -1870,7 +1870,7 @@ export class Monitoring {
   /** @import { NotAnAdmin } from "../member-roster/index.mjs" */
   /** @import { PromoteAnswer } from "../promotion/index.mjs" */
   /** @import { AdmitAsk, AdmitAnswer, ReportAsk, ReportAnswer } from "../host-governor/index.mjs" */
-  /** @import { Refusal as CaseImportRefusal, DocketRead, DocketReadFailed } from "../case-import/index.mjs" */
+  /** @import { Refusal as CaseImportRefusal, DocketRead, DocketReadArgs, DocketReadFailed } from "../case-import/index.mjs" */
   /** R15: a monitored bundle as the plan reads it from the record's tables (`bundles` and the projection), each column
    *  as the read selects it. @typedef {{bundle_id: string, monitor_frequency: string | null, monitor_last_checked: string | null,
    *  source_locator: string | null}} MonitoredBundleRow */
@@ -1920,16 +1920,16 @@ export class Monitoring {
         GROUP BY cl.address_norm, cl.capture_sha, r.bundle_id
         ORDER BY cl.address_norm, MIN(cl.first_retrieved), cl.capture_sha, r.bundle_id`));
     /** @type {Map<string, MonitorAddressTypeRow>} */
-    const types = new Map();
+    const types = new Map([]);
     /** @type {Map<string, MonitorAddressTypeRow>} */
-    const typesRaw = new Map();
+    const typesRaw = new Map([]);
     for (const t of /** @type {MonitorAddressTypeRow[]} decodes its own table's rows */ (this.#rows(`SELECT * FROM monitor_address_type`))) {
       types.set(t.address_norm, t);
       typesRaw.set(t.address, t);
     }
     /* R52: every address's settings, oldest first; the last is the one in force (R17). */
     /** @type {Map<string, SettingView[]>} */
-    const settings = new Map();
+    const settings = new Map([]);
     for (const x of /** @type {MonitorAddressFrequencyRow[]} decodes its own table's rows */ (this.#rows(`SELECT * FROM monitor_address_frequency ORDER BY address_norm, seq`))) {
       const held = settings.get(x.address_norm) ?? [];
       if (!settings.has(x.address_norm)) settings.set(x.address_norm, held);
@@ -1937,7 +1937,7 @@ export class Monitoring {
     }
     /* R71: every address's end dates, oldest first; the last is the one in force. */
     /** @type {Map<string, EndView[]>} */
-    const ends = new Map();
+    const ends = new Map([]);
     for (const x of /** @type {MonitorAddressEndRow[]} decodes its own table's rows */ (this.#rows(`SELECT * FROM monitor_address_end ORDER BY address_norm, seq`))) {
       const held = ends.get(x.address_norm) ?? [];
       if (!ends.has(x.address_norm)) ends.set(x.address_norm, held);
@@ -1951,16 +1951,16 @@ export class Monitoring {
     const byId = new Map(bundles.map((b) => [b.bundle_id, b]));
     /* Every address each MONITORED bundle holds a version at, with the raw spelling. */
     /** @type {Map<string, Map<string, string>>} */
-    const addrsOf = new Map();
+    const addrsOf = new Map([]);
     for (const c of chain) {
       if (!byId.has(c.bundle_id)) continue;
       /** @type {Map<string, string>} */
-      const a = addrsOf.get(c.bundle_id) ?? new Map();
+      const a = addrsOf.get(c.bundle_id) ?? new Map([]);
       if (!addrsOf.has(c.bundle_id)) addrsOf.set(c.bundle_id, a);
       a.set(c.address_norm, c.address);
     }
     /** @type {Map<string, string>} */
-    const home = new Map();
+    const home = new Map([]);
     /** @type {{b: MonitoredBundleRow, basis: string | null}[]} */
     const lone = [];
     for (const b of bundles) {
@@ -1999,10 +1999,12 @@ export class Monitoring {
       if (!hasAuthored && type && type.contract == null) return { monitor_frequency: null, frequency_source: "undetermined",
         why: localize("monitoring.why.frequency_authored_content", "no frequency authored, and the content type read at this address on {read_at} is undetermined ({basis})", { read_at: String(type.read_at), basis: String(type.basis || "no basis recorded") }) };
       const c = cadenceFor(authored, type ? { contract: type.contract, content_type: type.content_type } : null);
-      return { monitor_frequency: c.frequency, frequency_source: c.source,
-               ...(hasAuthored && authored !== null ? { authored } : {}),
-               ...(c.source === "contract" ? { contract: c.contract, content_type: c.content_type ?? null } : {}),
-               ...(c.why ? { why: c.why } : {}) };
+      /** @type {PlanCadence} */
+      const out = { monitor_frequency: c.frequency, frequency_source: c.source };
+      if (hasAuthored && authored !== null) out.authored = authored;
+      if (c.source === "contract") { out.contract = c.contract; out.content_type = c.content_type ?? null; }
+      if (c.why) out.why = c.why;
+      return out;
     };
     /* R17 over R14's rule, then R18 over a contract default: what governs at `at` (a setting address or null), given
        R14's answer `c` and the type read there. */
@@ -2010,24 +2012,26 @@ export class Monitoring {
      *  @returns {PlanCadence} */
     const settled = (c, at, type) => {
       const history = at ? settings.get(at) || null : null;
-      const hist = history ? { frequency_settings: history } : {};
       const current = history ? history[history.length - 1] : null;
-      if (current && current.frequency !== null)
-        return { monitor_frequency: current.frequency, frequency_source: "address",
-                 ...(c.authored != null ? { authored: c.authored } : {}), address_frequency: current,
-                 ...(current.frequency === "none"
-                   ? { why: localize("monitoring.why.address_frequency_set", "the address's own frequency, set by a member, is none: it is not checked on a clock") } : {}),
-                 ...hist };
       const contractDefault = c.monitor_frequency;
-      if (c.frequency_source === "contract" && type && contractDefault !== null && VOLATILITY_LADDER.includes(contractDefault)) {
+      /** @type {PlanCadence} */
+      let out;
+      if (current && current.frequency !== null) {
+        out = { monitor_frequency: current.frequency, frequency_source: "address" };
+        if (c.authored != null) out.authored = c.authored;
+        out.address_frequency = current;
+        if (current.frequency === "none")
+          out.why = localize("monitoring.why.address_frequency_set", "the address's own frequency, set by a member, is none: it is not checked on a clock");
+      } else if (c.frequency_source === "contract" && type && contractDefault !== null && VOLATILITY_LADDER.includes(contractDefault)) {
         const run = Number.isInteger(Number(type.unchanged_run)) ? Number(type.unchanged_run) : 0;
         const l = lengthenedFrequency(contractDefault, run);
-        return { ...c, monitor_frequency: l.frequency,
-                 volatility: { unchanged_checks: run, since: type.run_since ?? null, step: l.step,
-                               contract_default: contractDefault, frequency: l.frequency,
-                               basis: localize("monitoring.why.check_row_found", "{run} check{plural} in a row found the substance unchanged; every {volatility_run} move the contract's {monitor_frequency} one step toward monthly, and any change or failed look returns it", { run: String(run), plural: String(run === 1 ? "" : "s"), volatility_run: String(VOLATILITY_RUN), monitor_frequency: String(c.monitor_frequency) }) }, ...hist };
-      }
-      return { ...c, ...hist };
+        out = { ...c, monitor_frequency: l.frequency,
+                volatility: { unchanged_checks: run, since: type.run_since ?? null, step: l.step,
+                              contract_default: contractDefault, frequency: l.frequency,
+                              basis: localize("monitoring.why.check_row_found", "{run} check{plural} in a row found the substance unchanged; every {volatility_run} move the contract's {monitor_frequency} one step toward monthly, and any change or failed look returns it", { run: String(run), plural: String(run === 1 ? "" : "s"), volatility_run: String(VOLATILITY_RUN), monitor_frequency: String(c.monitor_frequency) }) } };
+      } else out = { ...c };
+      if (history) out.frequency_settings = history;
+      return out;
     };
     /** @type {MonitoringSubject[]} */
     const rows = [];
@@ -2051,9 +2055,9 @@ export class Monitoring {
        never looked for again. The groups partition the chain, so the per-address work
        below is linear in it in total. */
     /** @type {Map<string, ChainRow[]>} */
-    const groups = new Map();
+    const groups = new Map([]);
     /** @type {Map<string, number>} */
-    const currentAt = new Map();
+    const currentAt = new Map([]);
     for (const c of chain) {
       const group = groups.get(c.address_norm) ?? [];
       if (!groups.has(c.address_norm)) groups.set(c.address_norm, group);
@@ -2145,26 +2149,33 @@ export class Monitoring {
     const lastLook = (r) => {
       const l = r.setting_address ? looks.get(r.setting_address) : null;
       if (!l) return null;
-      return { outcome: l.outcome, at: l.at,
-               ...(l.absent_since ? { since: l.absent_since } : {}),
-               ...(l.final_address ? { address: l.final_address } : {}),
-               ...(l.reason ? { reason: l.reason } : {}) };
+      /** @type {LastLook} */
+      const look = { outcome: l.outcome, at: l.at };
+      if (l.absent_since) look.since = l.absent_since;
+      if (l.final_address) look.address = l.final_address;
+      if (l.reason) look.reason = l.reason;
+      return look;
     };
     /** @param {MonitoringSubject} r @returns {PlanAbout} */
-    const about = (r) => { const look = lastLook(r); return { address: r.address, versions: r.versions, frequency_source: r.frequency_source,
-      ...(look ? { last_look: look } : {}),
+    const about = (r) => {
+      const look = lastLook(r);
+      /** @type {PlanAbout} */
+      const a = { address: r.address, versions: r.versions, frequency_source: r.frequency_source };
+      if (look) a.last_look = look;
       /* the contract and its content type are set together (R14's rule), so the type is always read with it */
-      ...(r.contract ? { contract: r.contract, content_type: r.content_type ?? null } : {}),
-      ...(r.address_basis ? { address_basis: r.address_basis } : {}),
-      ...(r.newer_unmonitored ? { newer_unmonitored: r.newer_unmonitored } : {}),
-      ...(r.disagreement ? { disagreement: r.disagreement } : {}),
+      if (r.contract) { a.contract = r.contract; a.content_type = r.content_type ?? null; }
+      if (r.address_basis) a.address_basis = r.address_basis;
+      if (r.newer_unmonitored) a.newer_unmonitored = r.newer_unmonitored;
+      if (r.disagreement) a.disagreement = r.disagreement;
       /* R17: the address's own frequency in force and who set it, why and when; R52: every setting at the address;
          R18: a contract default's run of unchanged checks and the step it earned. */
-      ...(r.address_frequency ? { address_frequency: r.address_frequency } : {}),
-      ...(r.volatility ? { volatility: r.volatility } : {}),
-      ...(r.frequency_settings ? { frequency_settings: r.frequency_settings } : {}),
+      if (r.address_frequency) a.address_frequency = r.address_frequency;
+      if (r.volatility) a.volatility = r.volatility;
+      if (r.frequency_settings) a.frequency_settings = r.frequency_settings;
       /* R71: every end date set at the address, oldest first */
-      ...(r.end_settings ? { end_settings: r.end_settings } : {}) }; };
+      if (r.end_settings) a.end_settings = r.end_settings;
+      return a;
+    };
     for (const r of subjects.rows) {
       /* R71: after its end day the address is ended: never due, read by no tick, no look written; the documents that
          still ask to be monitored there are stated, and do not restart it. */
@@ -2324,7 +2335,8 @@ export class Monitoring {
    *  @typedef {{ok: false, reason: "REQUIRED_ARGUMENT_MISSING", op: "monitorpause", argument: "by" | "paused", shape: string,
    *  error: string, detail: string} | NotAnAdmin | {ok: false, reason: string, detail: string | null}
    *  | ({ok: true} & PauseState)} PauseAnswer */
-  /** @param {PauseArgs} [args] @returns {PauseAnswer} */
+  /** @param {{paused?: unknown, by?: unknown}} [args] `paused` true or false and `by` the stamp, each checked here: any
+   *  other is refused @returns {PauseAnswer} */
   pause({ paused = null, by = null } = {}) {
     if (typeof by !== "string" || !by.trim())
       return { ok: false, reason: "REQUIRED_ARGUMENT_MISSING", op: "monitorpause", argument: "by",
@@ -2924,19 +2936,30 @@ export class Monitoring {
     /** @type {CaseImportRefusal | DocketRead | DocketReadFailed} */
     let r;
     try {
-      r = await this.caseImport.recordDocketRead({ import: w.import, docket: w.docket, at, outcome,
-                                                   ...(reason ? { reason } : {}), ...(answer ? { answer } : {}) });
+      /** @type {DocketReadArgs} */
+      const ask = { import: w.import, docket: w.docket, at, outcome };
+      if (reason) ask.reason = reason;
+      if (answer) ask.answer = answer;
+      r = await this.caseImport.recordDocketRead(ask);
     } catch (e) {
-      return { kind: "failed", entry: { ...base, reason: thrownText(e).slice(0, 160) } };
+      return { kind: "failed", entry: { import: base.import, docket: base.docket, reason: thrownText(e).slice(0, 160) } };
     }
     /* a failure record carries no reason and no code */
-    if (!r || r.ok !== true)
-      return { kind: "failed", entry: { ...base, reason: (r && (("reason" in r ? r.reason : undefined) || ("code" in r ? r.code : undefined))) || "case-import gave no answer",
-                                        ...(r && r.detail ? { detail: String(r.detail).slice(0, 300) } : {}) } };
-    if (outcome === "read")
-      return { kind: "read", entry: { ...base, outcome: r.outcome ?? null, new_entries: r.new_entries ?? 0,
-                                      new_moves: r.new_moves ?? 0, new_refused: r.new_refused ?? 0,
-                                      ...(r.listeners_failed ? { listeners_failed: r.listeners_failed } : {}) } };
+    if (!r || r.ok !== true) {
+      /** @type {{import: string, docket: string | null, reason: unknown, detail?: string}} */
+      const failed = { import: base.import, docket: base.docket,
+                       reason: (r && (("reason" in r ? r.reason : undefined) || ("code" in r ? r.code : undefined))) || "case-import gave no answer" };
+      if (r && r.detail) failed.detail = String(r.detail).slice(0, 300);
+      return { kind: "failed", entry: failed };
+    }
+    if (outcome === "read") {
+      /** @type {{import: string, docket: string | null, outcome: string | null, new_entries: number, new_moves: number,
+       *  new_refused: number, listeners_failed?: unknown[]}} */
+      const read = { import: base.import, docket: base.docket, outcome: r.outcome ?? null, new_entries: r.new_entries ?? 0,
+                     new_moves: r.new_moves ?? 0, new_refused: r.new_refused ?? 0 };
+      if (r.listeners_failed) read.listeners_failed = r.listeners_failed;
+      return { kind: "read", entry: read };
+    }
     return { kind: "unreadable", entry: { ...base, reason } };
   }
 
