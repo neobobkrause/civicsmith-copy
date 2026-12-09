@@ -9,7 +9,7 @@ import { scene, V } from "./fixture.mjs";
 /** @import { Conformance, ConformanceOpsTable } from "../../../src/conformance/index.mjs" */
 /** @import { OpFields } from "../../declared-ops.mjs" */
 /** The scene as these calls read it: the conformance it drives and its valid determination's fields.
- *  @typedef {{w: {c: Conformance}, input: (over?: { [field: string]: unknown }) => OpFields}} Env */
+ *  @typedef {{w: {c: Conformance}, readonly input: (over?: { [field: string]: unknown }) => OpFields}} Env */
 /* test-support's `declaredOpHolds` states `same` as `(x: unknown, y: unknown)`, so an answer's `ok` and code are read from
    an unknown: a member present on an object answer, else undefined, as reading it off any other answer gives */
 /** @param {unknown} v @returns {unknown} */

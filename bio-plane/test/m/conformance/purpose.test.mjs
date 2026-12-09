@@ -8,7 +8,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { scene, V, MACHINE, F, DOC, unstated } from "./fixture.mjs";
 import { OUTCOMES } from "../../../src/conformance/index.mjs";
-/** @import { Row } from "./fixture.mjs" */
+/** @import { Row, Over } from "./fixture.mjs" */
 
 /** The answer is the refusal `code`. `r`, the act's answer, is left unstated (the conversion's ARCH rule): its stated
  *  kind allows a Promise (R29) that these tests read without narrowing. @param r @param {string} code */
@@ -113,6 +113,7 @@ test("Purpose (D55) R6 R9: an unclear determination names its open questions and
   assert.deepEqual(held.map((h) => [h.inquiry_id, h.project_id]), read.questions.map((q) => [q.inquiry, proj]));
   assert.equal(new Set(held.map((h) => h.inquiry_id)).size, questions.length);
   /* the negative control: an unclear outcome naming no open question is refused, and opens no inquiry */
+  /** @type {Over} */
   const unclear = { standards: [{ standard: std, outcome: "unclear" }], rows: [{ ...input().rows[0], reading: "open" }] };
   for (const qs of [undefined, [], [{ question: "   " }]])
     refused(nothing(w, () => w.c.determine(input({ ...unclear, questions: qs }))), "UNCLEAR_NO_QUESTION");

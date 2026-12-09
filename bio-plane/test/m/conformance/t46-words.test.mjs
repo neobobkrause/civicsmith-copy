@@ -12,6 +12,8 @@ import { scene, V, MACHINE } from "./fixture.mjs";
 import { CONFORMANCE_CHECKS, CONFORMANCE_WORDS, determinationVoided } from "../../../src/conformance/index.mjs";
 import { canonicalJson, sha256HexSync } from "../../../src/record-grammar/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
+/** @import { Over } from "./fixture.mjs" */
+/** @import { CureLinkInput } from "../../../src/conformance/index.mjs" */
 
 const WORDS = JSON.parse(await readFile(new URL("../../../../docs/development/ux-substrate/screens/words.json",
   import.meta.url), "utf8")).words;
@@ -25,6 +27,7 @@ const en = (key) => {
 /* The six rows R38 re-words, with their numbers and `where`s, which it does not move. */
 /** A row's `where`: the function of index.mjs that holds the region. @param {string} fn @param {string} region @returns {string} */
 const AT = (fn, region) => `src/conformance/index.mjs ${fn} > ${region}`;
+/** @type {{ [code: string]: string[] }} */
 const TAKEN = {
   DETERMINATION_NOT_ADOPTABLE: ["C-113.38", AT("#refuseAdoption", "is-own-determination")],
   MACHINE_CANNOT_LINK_CURE: ["C-113.39", AT("#refuseCureMachine", "is-cure-member")],
@@ -51,6 +54,7 @@ const T45 = {
 };
 /* The three R38 keeps in T46, each with its present translation (returned to BOB until sentence and requirement agree).
    Their sentences are not copied here: the KEPT hash below pins each row's translation as it stood. */
+/** @type {{ [code: string]: string[] }} */
 const KEPT_THREE = {
   FINDING_NOT_PUBLISHED: ["C-113.7", AT("#pinFindings", "is-finding-published")],
   DETERMINATION_VOID: ["C-113.37", AT("determinationVoided", "is-determination-standing")],
@@ -122,8 +126,10 @@ const nothing = (w, fn) => { const before = w.snapshot(); const r = fn(); assert
 
 test("R38 C-113.38: determine naming another group's determination is answered with words.json's refusal.DETERMINATION_NOT_ADOPTABLE, writing nothing; the same call without it lands (control)", () => {
   const { w, input } = scene();
-  for (const over of [{ adopts: "imported:" + "a".repeat(64) + "/CONF-2026-0001-determination" },
-                      { supersedes: "imported:" + "a".repeat(64) + "/CONF-2026-0001-determination", reason: "theirs" }])
+  /** @type {Over[]} */
+  const overs = [{ adopts: "imported:" + "a".repeat(64) + "/CONF-2026-0001-determination" },
+                 { supersedes: "imported:" + "a".repeat(64) + "/CONF-2026-0001-determination", reason: "theirs" }];
+  for (const over of overs)
     answers(nothing(w, () => w.c.determine(input(over))), "DETERMINATION_NOT_ADOPTABLE");
   assert.equal(w.c.determine(input()).ok, true, "the control");
 });
@@ -139,6 +145,7 @@ function cureScene() {
                                            rows: [{ ...input().rows[0], reading: "aligns" }], ...over });
   const cure = w.c.determine(compliant());
   assert.deepEqual([target.ok, cure.ok], [true, true], JSON.stringify(cure).slice(0, 300));
+  /** The link of the cure to the target, with `over` laid over it. @param {CureLinkInput} [over] @returns {CureLinkInput} */
   const link = (over = {}) => ({ determination: target.id, standard: std, cure: cure.id, author: V("olive"), viewer: V("olive"), ...over });
   return { ...s, target, cure, compliant, link };
 }

@@ -12,8 +12,11 @@ import { word } from "../../../src/setup-words/index.mjs";
 /** @import { Membership } from "../../../src/membership/index.mjs" */
 /** @import { Contradiction } from "../../../src/contradiction/index.mjs" */
 /** @import { Content } from "../../../src/content/index.mjs" */
+/** @import { ComparisonInput } from "../../../src/conformance/index.mjs" */
 
 /** One of this module's own rows, by its code. @typedef {keyof typeof CONFORMANCE_CHECKS} CheckCode */
+/** What contradiction's `candidatesFor` takes, as a stand-in for it is handed it.
+ *  @typedef {{ on?: unknown, label?: unknown, weight?: unknown, state?: unknown, after?: unknown, limit?: unknown, viewer?: unknown }} CandidatesQuery */
 /** The answer is the refusal `code`, with its row. `r`, the act's answer, is left unstated (the conversion's ARCH rule):
  *  its stated kind allows a Promise (R29) that these tests read without narrowing. @param r @param {CheckCode} code */
 const refused = (r, code) => {
@@ -36,10 +39,10 @@ const keysOf = (v, out = new Set()) => {
    rules do not reach in one group (membership R43 shows every non-project bundle to a member). It reads and refuses;
    it does not write a determination, whose promotion step is the scene's own instance's (R13). */
 /** @param {World} w @param {{ membership?: Membership, contradiction?: Contradiction, content?: Content }} deps */
-const over = (w, deps) => new Conformance({ storage: w.st, record: w.record, membership: w.membership,
-  promotion: w.promotion, host: w.host, content: w.content, inquiry: w.k, strength: w.strength,
-  reevaluation: w.reevaluation, publication: w.publication, standards: w.standards, contradiction: w.contradiction,
-  now: () => w.clock.now, ...deps });
+const over = (w, { membership = w.membership, contradiction = w.contradiction, content = w.content }) => new Conformance({
+  storage: w.st, record: w.record, membership, promotion: w.promotion, host: w.host, content, inquiry: w.k,
+  strength: w.strength, reevaluation: w.reevaluation, publication: w.publication, standards: w.standards, contradiction,
+  now: () => w.clock.now });
 /** The scene's membership, whose sight rule withholds what `hidden` names. @param {World} w @param {(id: unknown, viewer: unknown) => boolean} hidden */
 const withholding = (w, hidden) => new Proxy(w.membership, { get: (t, p) => (p === "inSight"
   ? (/** @type {unknown} */ id, /** @type {unknown} */ viewer) => (hidden(id, viewer) ? false : t.inSight(id, viewer))
@@ -187,6 +190,7 @@ test("R9 R4: outcomes_differ is true, with its statement and no duty, when the p
 test("R12 R24: a comparison may name the contradiction inquiry it came from; the proposal records the link and still carries no outcome; an absent, invisible or plain inquiry is NO_SUCH_CONTRADICTION_INQUIRY, one answer; a link the viewer may not see is withheld whole", () => {
   const { w, proj, std, input } = scene();
   const x = w.contradicted();
+  /** @type {ComparisonInput} */
   const base = { project: proj, act: input().act, standards: [std], rows: input().rows, proposer: MACHINE, viewer: MACHINE };
   const p = w.c.comparisonPropose({ ...base, contradiction: x.inquiry });
   assert.equal(p.ok, true, JSON.stringify(p).slice(0, 300));
@@ -266,7 +270,7 @@ test("R21: standardSide is named by the member and never defaulted; R12's refusa
   assert.equal(CONFORMANCE_CHECKS.STANDARD_SIDE_UNNAMED.check, "C-113.28");
   const halfSeen = over(w, { contradiction: new Proxy(w.contradiction, { get: (t, p) => (p === "candidatesFor"
     /* contradiction R10, R25: a candidate the viewer sees half is never answered by its candidates read */
-    ? (/** @type {{ viewer?: unknown }} */ a) => (a.viewer === V("quinn") ? { ok: true, candidates: [], empty: { level: "none_judged" } } : t.candidatesFor(a))
+    ? (/** @type {CandidatesQuery} */ a) => (a.viewer === V("quinn") ? { ok: true, candidates: [], empty: { level: "none_judged" } } : t.candidatesFor(a))
     : typeof t[p] === "function" ? t[p].bind(t) : t[p]) }) });
   const hidden = over(w, { membership: withholding(w, (id, viewer) => id === x.inquiry && viewer === V("quinn")) });
   /** @type {unknown[]} */
@@ -336,7 +340,7 @@ test("R21 (N362): each side's text is the passage's words as content.passageText
   const counting = new Proxy(w.content, { get: (t, p) => (p === "passageText" ? (/** @type {unknown} */ id) => { asked.push(id); return t.passageText(id); }
     : typeof t[p] === "function" ? t[p].bind(t) : t[p]) });
   const halfSeen = over(w, { content: counting, contradiction: new Proxy(w.contradiction, { get: (t, p) => (p === "candidatesFor"
-    ? (/** @type {{ viewer?: unknown }} */ a) => (a.viewer === V("quinn") ? { ok: true, candidates: [] } : t.candidatesFor(a))
+    ? (/** @type {CandidatesQuery} */ a) => (a.viewer === V("quinn") ? { ok: true, candidates: [] } : t.candidatesFor(a))
     : typeof t[p] === "function" ? t[p].bind(t) : t[p]) }) });
   refused(facts("a", halfSeen, V("quinn")), "NO_SUCH_CONTRADICTION_INQUIRY");
   refused(halfSeen.comparisonFacts({ contradiction: x.inquiry, standardSide: "c", viewer: V("pat") }), "STANDARD_SIDE_UNNAMED");
