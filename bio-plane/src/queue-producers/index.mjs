@@ -827,19 +827,27 @@ export class QueueProducers {
    *  under, so with no row there is no bundle to ask about and the honest answer
    *  is that this producer could not determine it — which is a different fact
    *  from "it is in no case", and the two must never be published as one word. */
+  /** What the lead's basis absence answers (its `basis_entry`): undetermined, with why, where no bundle can be asked about; else
+   *  the bundle the capture is registered under, its state, and the legs counted in each basis projection.
+   *  @typedef {{state: "undetermined", reason: "no_capture_sha" | "unregistered_capture", bundle_id: null, bundle_state: null,
+   *   basis_legs: null, version_legs: null, detail: string}
+   *  | {state: "absent" | "present", reason: "not_made_part_of_the_case" | "carried_by_a_reading", bundle_id: string,
+   *   bundle_state: string | null, basis_legs: number, version_legs: number, detail: string}} LeadBasisEntry */
+  /** @param {unknown} captureSha @returns {LeadBasisEntry} */
   #leadBasisAbsence(captureSha) {
     const sha = typeof captureSha === "string" ? captureSha.trim() : "";
     if (!sha)
       return { state: "undetermined", reason: "no_capture_sha", bundle_id: null, bundle_state: null,
                basis_legs: null, version_legs: null,
                detail: localize("queue-producers.index.the_request_records_no_capture", "the request records no capture digest, so there is no document to ask about. That this producer could not look is a different fact from the document being part of nothing, and it is reported as the first rather than the second.") };
-    const home = this.#memo.lead.homes.has(sha) ? this.#memo.lead.homes.get(sha) : this.#provenance.homeOf(sha);
+    const home = this.#held.lead.homes.has(sha) ? this.#held.lead.homes.get(sha) : this.#provenance.homeOf(sha);
     const reg = home ? { bundle_id: home.bundleId } : null;
     if (!reg)
       return { state: "undetermined", reason: "unregistered_capture", bundle_id: null, bundle_state: null,
                basis_legs: null, version_legs: null,
                detail: localize("queue-producers.index.no_register_entry_answers_to", "no register entry answers to this capture, so the bytes are not attached to a document this store can name and there is nothing whose place in a case could be asked. Undetermined, and STATED (D-9/D-45's unbacked-register shape).") };
-    const held = this.#leadFacts([reg.bundle_id]).get(reg.bundle_id);
+    const held = /** @type {{state: string | undefined, legs: number, vlegs: number}} the facts `#leadFacts` holds for every bundle it
+                    is asked about, as its statements read them */ (this.#leadFacts([reg.bundle_id]).get(reg.bundle_id));
     const b = held.state === undefined ? null : { current_state: held.state };
     const legs = held.legs;
     const vlegs = held.vlegs;
@@ -858,16 +866,20 @@ export class QueueProducers {
 
   /** R49: what the leads' basis absence asks of each bundle the captures are registered under (its state, and how many legs of the
    *  inquiries' bases and of the proposed readings point at it), every bundle not yet held read at once by three statements. */
+  /** @param {readonly unknown[]} bundleIds @returns {Map<string, LeadFacts>} */
   #leadFacts(bundleIds) {
-    const held = this.#memo.lead.facts;
+    const held = this.#held.lead.facts;
     const todo = QueueProducers.#missing(held, bundleIds);
     if (todo.length) {
       const json = JSON.stringify(todo);
-      const states = new Map(this.#rows(`SELECT bundle_id, current_state FROM bundles WHERE bundle_id IN (SELECT value FROM json_each(?))`, json)
+      const states = new Map(/** @type {{bundle_id: string, current_state: string}[]} the columns this statement reads */
+        (this.#rows(`SELECT bundle_id, current_state FROM bundles WHERE bundle_id IN (SELECT value FROM json_each(?))`, json))
         .map((r) => [r.bundle_id, r.current_state]));
-      const legs = new Map(this.#rows(`SELECT target_id, COUNT(*) AS n FROM inquiry_basis WHERE target_id IN (SELECT value FROM json_each(?)) GROUP BY target_id`, json)
+      const legs = new Map(/** @type {{target_id: string, n: number}[]} the columns this statement reads */
+        (this.#rows(`SELECT target_id, COUNT(*) AS n FROM inquiry_basis WHERE target_id IN (SELECT value FROM json_each(?)) GROUP BY target_id`, json))
         .map((r) => [r.target_id, r.n]));
-      const vlegs = new Map(this.#rows(`SELECT target_id, COUNT(*) AS n FROM inquiry_basis_version_legs WHERE target_id IN (SELECT value FROM json_each(?)) GROUP BY target_id`, json)
+      const vlegs = new Map(/** @type {{target_id: string, n: number}[]} the columns this statement reads */
+        (this.#rows(`SELECT target_id, COUNT(*) AS n FROM inquiry_basis_version_legs WHERE target_id IN (SELECT value FROM json_each(?)) GROUP BY target_id`, json))
         .map((r) => [r.target_id, r.n]));
       for (const id of todo) held.set(id, { state: states.has(id) ? states.get(id) : undefined, legs: legs.get(id) ?? 0, vlegs: vlegs.get(id) ?? 0 });
     }
@@ -922,7 +934,9 @@ export class QueueProducers {
    *  lead a member can act on: the point of D-213's answer is that the DOCUMENT
    *  IS IN THE STORE, and announcing one before the bytes arrive would offer a
    *  member acts over something that may still be refused at the drain. */
+  /** @param {unknown} viewer @param {number} now @returns {QueueItem[]} */
   #findingsOutOfInquiryLead(viewer, now) {
+    /** @type {QueueItem[]} */
     const out = [];
     const seen = this.#bundleRedactor(viewer);
     const leads = this.#captureRequests.leads({ viewer });
@@ -930,12 +944,13 @@ export class QueueProducers {
     /* R49: the sight and titles of the questions the leads name, read at once */
     seen.prefetch(requests.map((r) => r && r.target)); this.#titlesOf(requests.flatMap((r) => (r ? [r.target, r.lead_inquiry] : [])));
     /* and where each capture is registered, and what points at those bundles (R49): the register read for each capture, the legs at once */
+    /** @type {string[]} */
     const registered = [];
     for (const r of requests) {
       const sha = r && r.attribution && r.attribution.ok && typeof r.capture_sha === "string" ? r.capture_sha.trim() : "";
-      if (!sha || this.#memo.lead.homes.has(sha)) continue;
+      if (!sha || this.#held.lead.homes.has(sha)) continue;
       const home = this.#provenance.homeOf(sha);
-      this.#memo.lead.homes.set(sha, home);
+      this.#held.lead.homes.set(sha, home);
       if (home) registered.push(home.bundleId);
     }
     this.#leadFacts(registered);
@@ -952,13 +967,15 @@ export class QueueProducers {
          unreachable CODE costs its family the floor that proves codes fire. */
       if (!attribution.ok) continue;
       const basisEntry = this.#leadBasisAbsence(r.capture_sha);
-      const capturedMs = Date.parse(r.captured_at);
+      /* the stamp as the row states it: an absent one parses to no instant, as it did read directly */
+      const capturedAt = r.captured_at;
+      const capturedMs = Date.parse(capturedAt ?? "");
       out.push({
         id: `FINDING::out-of-inquiry-lead::${r.request}`,
         class: "FINDING",
         kind: "out-of-inquiry-lead",
         /* INQUIRY B'S ANCESTORS. The one line this item exists for. */
-        case: this.#homesOf([r.lead_inquiry]),
+        case: this.#homesOf([/** @type {string} `leads` answers only rows that name a lead (capture-requests R26) */ (r.lead_inquiry)]),
         subject: { kind: "capture_request", id: r.request,
                    inquiry: r.lead_inquiry, address: r.address,
                    capture_sha: r.capture_sha ?? null,
@@ -984,8 +1001,9 @@ export class QueueProducers {
           basis_entry: basisEntry,
           detail: localize("queue-producers.index.both_principals_are_named_dec", "BOTH PRINCIPALS ARE NAMED (DEC-27(b), DEC-55.4) and BOTH QUESTIONS ARE NAMED (D-213): the act is the daemon's, performed at the session's request, and the session was working one question when it met evidence for another. The absence of a basis entry is MEASURED and reported on `basis_entry` rather than left to be inferred from an empty field — absence at one level is not evidence of absence at the next, and which one is true is the answer, not a footnote (CLAUDE.md)."),
         },
-        age: Number.isFinite(capturedMs)
-          ? { state: "determined", since: r.captured_at, ms: Math.max(0, now - capturedMs) }
+        /* an absent stamp is no instant (its parse is not finite), so the first test decides nothing the second did not */
+        age: capturedAt !== null && Number.isFinite(capturedMs)
+          ? { state: "determined", since: capturedAt, ms: Math.max(0, now - capturedMs) }
           : { state: "undetermined", reason: "unparseable_captured_at",
               detail: localize("queue-producers.index.the_request_row_carries_a", "the request row carries a completion stamp this producer cannot read as an instant") },
         assignee: null,
@@ -1090,6 +1108,7 @@ export class QueueProducers {
    *  confirmation and the per-project frontmatter read still run afterwards in
    *  `#projectsDrawingOn` and can still take the real count back below two, in
    *  which case no item is minted. */
+  /** @param {unknown} viewer @returns {SharedList} */
   #queueSharedInquiryCandidates(viewer) {
     const cap = QueueProducers.QUEUE_SHARED_INQUIRIES_MAX;
     const hid = hiddenBundles(viewer);
@@ -1098,13 +1117,12 @@ export class QueueProducers {
        keeps the unfiltered classes measurably unmoved. */
     const where = hid ? ` AND rf.bundle_id NOT IN ${hid.sql} AND rf.target_id NOT IN ${hid.sql}` : "";
     const args = hid ? [...hid.args, ...hid.args] : [];
-    const rows = this.#rows(
+    const rows = /** @type {{target_id: string}[]} the column this statement reads */ (this.#rows(
       `SELECT rf.target_id AS target_id FROM refs rf WHERE rf.kind='cites'${where}
         GROUP BY rf.target_id HAVING COUNT(DISTINCT rf.bundle_id) > 1
-        ORDER BY rf.target_id LIMIT ?`, ...args, cap + 1);
-    const out = rows.slice(0, cap).map((r) => r.target_id);
-    out.truncated = rows.length > cap;
-    out.bound = cap;
+        ORDER BY rf.target_id LIMIT ?`, ...args, cap + 1));
+    /* the list, then whether it cut and its bound, set on it in that order as two assignments did */
+    const out = Object.assign(rows.slice(0, cap).map((r) => r.target_id), { truncated: rows.length > cap, bound: cap });
     return out;
   }
 
@@ -1145,26 +1163,32 @@ export class QueueProducers {
    *  ABOUT is named in its own `summary`, `detail` and `subject` — REC-30's
    *  posture is that an item about a bundle a viewer may not see is withheld
    *  WHOLE, and this is where that happens for these two kinds. */
+  /** @param {string} inquiryId @param {unknown} viewer
+   *  @returns {{bundle_id: string, title: string | null, object_type: string} | null} */
   #queueSharedInquiry(inquiryId, viewer) {
     const gate = this.#bundleGate("bx.bundle_id", viewer);
-    return this.#one(
+    return /** @type {{bundle_id: string, title: string | null, object_type: string} | null} the columns this statement reads */ (this.#one(
       `SELECT bx.bundle_id, bx.title, bx.object_type FROM bundles bx
-        WHERE bx.bundle_id=? AND (${gate.sql})`, inquiryId, ...gate.args) || null;
+        WHERE bx.bundle_id=? AND (${gate.sql})`, inquiryId, ...gate.args)) || null;
   }
 
   /** R49: the shared questions, and each one's row and the projects drawing on it, asked ONCE for the three shared-inquiry kinds
    *  of one read (they walk the same questions), not once for each. */
+  /** @param {unknown} viewer @returns {{list: SharedList, byInq: Map<string, SharedQuestion>}} */
   #shared(viewer) {
-    if (!this.#memo.shared) this.#memo.shared = { list: this.#queueSharedInquiryCandidates(viewer), byInq: new Map() };
-    return this.#memo.shared;
+    if (!this.#held.shared) this.#held.shared = { list: this.#queueSharedInquiryCandidates(viewer), byInq: new Map() };
+    return this.#held.shared;
   }
+  /** @param {string} inq @param {unknown} viewer @returns {SharedQuestion} */
   #sharedQuestion(inq, viewer) {
     const byInq = this.#shared(viewer).byInq;
-    if (!byInq.has(inq)) {
-      const q = this.#queueSharedInquiry(inq, viewer);
-      byInq.set(inq, q ? { q, drawing: this.#projectsDrawingOn(inq, viewer) } : { q: null, drawing: null });
-    }
-    return byInq.get(inq);
+    /* every entry is an object, so an absent one is the one not yet asked */
+    const had = byInq.get(inq);
+    if (had !== undefined) return had;
+    const q = this.#queueSharedInquiry(inq, viewer);
+    const asked = q ? { q, drawing: this.#projectsDrawingOn(inq, viewer) } : { q: null, drawing: null };
+    byInq.set(inq, asked);
+    return asked;
   }
 
   /** `stance-changed-here-not-elsewhere` (PL-13 / IS-3) — ONE ITEM PER
@@ -1200,7 +1224,9 @@ export class QueueProducers {
    *  to know WHICH reading the other team is on to decide whether the
    *  difference matters, and "2 projects differ" is the shape that reads as
    *  disagreement when it may be one project that simply has not caught up. */
+  /** @param {unknown} viewer @param {number} now @returns {QueueItem[]} */
   #findingsStanceDiverged(viewer, now) {
+    /** @type {QueueItem[]} */
     const out = [];
     const shared = this.#shared(viewer).list;
     for (const inq of shared) {
@@ -1210,9 +1236,11 @@ export class QueueProducers {
       const qname = q.title || inq;
       for (const p of drawing) {
         if (!p.current || !p.current.version) continue;
+        /* the stance just tested, held by a const so the test still holds inside the filter below (R19) */
+        const here = p.current;
         const elsewhere = drawing
           .filter((q) => q.id !== p.id
-                      && (!q.current || q.current.version !== p.current.version))
+                      && (!q.current || q.current.version !== here.version))
           .map((q) => ({ project: q.id, title: q.title,
                          version: q.current ? q.current.version : null,
                          at: q.current ? q.current.at : null,
@@ -1268,7 +1296,8 @@ export class QueueProducers {
              clock. A pointer whose date cannot be parsed reports UNDETERMINED
              rather than falling back to now: a stance dated by the reader is a
              fact about the reader. */
-          age: Number.isFinite(movedMs)
+          /* an absent date parses to no instant, so its test decides nothing the parse's did not */
+          age: p.current.at !== null && Number.isFinite(movedMs)
             ? { state: "determined", since: p.current.at, ms: Math.max(0, now - movedMs) }
             : { state: "undetermined", reason: "unparseable_stance_date",
                 detail: localize("queue-producers.index.this_projects_pointer_carries_no", "this project's pointer carries no date this producer can read as an instant, so how long the two teams have stood apart is undetermined and is reported as such rather than measured from this read") },
@@ -1323,7 +1352,10 @@ export class QueueProducers {
    *  HIDDEN VERSIONS ARE INCLUDED AND FLAGGED, NEVER FILTERED (D-214,
    *  DEC-29(b)). Hiding is a display decision one project made; it is not a
    *  reason another project should never learn the reading was proposed. */
+  /** @param {unknown} viewer @param {number} now
+   *  @returns {QueueItem[] & {unattributed: number, unattributed_inquiries: string[]}} the items, carrying D-266's count and its questions */
   #findingsVersionFromAnotherTeam(viewer, now) {
+    /** @type {QueueItem[]} */
     const out = [];
     /* D-266 — THE SILENCE, COUNTED. Not attributed: counted.
      *
@@ -1352,6 +1384,7 @@ export class QueueProducers {
      * stored column of `ai_runs`, which this reader's declared role forbids —
      * so the two are counted together and the answer says they are. */
     let unattributed = 0;
+    /** @type {string[]} */
     const unattributedIn = [];
     const shared = this.#shared(viewer).list;
     for (const inq of shared) {
@@ -1366,7 +1399,8 @@ export class QueueProducers {
          row, so nothing here reaches a member except the number itself. */
       /* basis-versions R8–R9: the question's versions as the viewer may read them, at its largest page. */
       const held = this.#basisVersions.basisVersions({ id: inq, limit: QueueProducers.QUEUE_SHARED_VERSIONS_READ, viewer });
-      const heldVersions = QueueProducers.#answered(held, held?.versions, "basis-versions.basisVersions");
+      /* a refusal's list is never read (`#answered` refuses on its `ok: false` first), so it is handed none */
+      const heldVersions = QueueProducers.#answered(held, held?.ok === false ? null : held?.versions, "basis-versions.basisVersions");
       {
         const n = heldVersions.filter((v) => !(typeof v.run === "string" && v.run)).length;
         if (n > 0) { unattributed += n; if (!unattributedIn.includes(inq)) unattributedIn.push(inq); }
@@ -1413,7 +1447,8 @@ export class QueueProducers {
         const receiving = drawing.filter((p) => p.id !== src);
         if (receiving.length === 0) continue;
         const homes = this.#homesOf([inq]);
-        const kept = homes.ancestors.filter((a) => a.id !== src);
+        const kept = /** @type {HomeAncestor[]} the homes queue's walk states, which this producer has always read as present */ (homes.ancestors)
+          .filter((a) => a.id !== src);
         const arrivedMs = Date.parse(v.at ?? "");
         const srcRow = from;
         out.push({
@@ -1463,7 +1498,8 @@ export class QueueProducers {
             },
             detail: localize("queue-producers.index.d_216_measured_that_one", "D-216 measured that one question sits beneath several projects and that each reads the whole version set (2026-08-08): after two projects diverged, each still saw every version and every leg of the other's. So this item announces an arrival, not a disclosure — the reading was already readable here, and what was missing was anybody being told it had appeared."),
           },
-          age: Number.isFinite(arrivedMs)
+          /* an absent instant parses to none, so its test decides nothing the parse's did not */
+          age: v.at !== null && Number.isFinite(arrivedMs)
             ? { state: "determined", since: v.at, ms: Math.max(0, now - arrivedMs) }
             : { state: "undetermined", reason: "unparseable_version_date",
                 detail: localize("queue-producers.index.the_version_row_carries_no", "the version row carries no authored instant this producer can read, so how long this reading has been standing unanswered is undetermined") },
@@ -1481,10 +1517,8 @@ export class QueueProducers {
     /* D-266 — CARRIED ON THE ARRAY, the way `#projectsDrawingOn` already
        carries `truncated` and `bound`. The producer's contract is its ITEMS;
        this is a fact ABOUT THE READ that has no item to sit on, precisely
-       because the readings it counts minted none. */
-    out.unattributed = unattributed;
-    out.unattributed_inquiries = unattributedIn;
-    return out;
+       because the readings it counts minted none. Set on the array in that order, as two assignments did. */
+    return Object.assign(out, { unattributed, unattributed_inquiries: unattributedIn });
   }
 
   /** `shared-inquiry-concluded-by-another-project` (REC-124 / INVESTIGATIVE-SESSION.md
