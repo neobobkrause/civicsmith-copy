@@ -16,10 +16,11 @@ import { seeded, opened, V } from "../escalation/fixture.mjs";
 const DRIVEN = ["escalationstoppursuing", "escalationreopen"];
 const WHYLESS = [undefined, "", "   "];
 const GIVEN = "the member's own account of why";
+const bob = { author: V("bob"), viewer: V("bob") };
 /** @import { StopAnswer, ReopenAnswer, AppendRefusal } from "../../../src/escalation/index.mjs" */
 /**
  * The storage stand-in's SQL as the test reads it: a statement's rows, column to value.
- * @typedef {{readonly exec: (q: string, ...args: unknown[]) => Iterable<{readonly [column: string]: null | number | bigint | string}>}} Sql
+ * @typedef {{readonly exec: (q: string, ...args: unknown[]) => Iterable<{readonly [column: string]: null | number | bigint | string}, undefined, undefined>}} Sql
  */
 /**
  * A scene: a fresh world (its storage, whose tables are dumped) and the act driven on it, with or without the member's reason.
@@ -55,14 +56,12 @@ test("R19 R52: escalation's escalationstoppursuing and escalationreopen, graded 
   const open = () => { const w = seeded(); opened(w); return w; };
   backed("escalationstoppursuing", "ESCALATION_NO_REASON", () => {
     const w = open();
-    return { w, act: (why) => (why === undefined ? w.esc.escalationStopPursuing({ id: w.E, author: V("bob"), viewer: V("bob") })
-      : w.esc.escalationStopPursuing({ id: w.E, reason: why, author: V("bob"), viewer: V("bob") })) };
+    return { w, act: (why) => (why === undefined ? w.esc.escalationStopPursuing({ id: w.E, author: bob.author, viewer: bob.viewer }) : w.esc.escalationStopPursuing({ id: w.E, reason: why, author: bob.author, viewer: bob.viewer })) };
   });
   backed("escalationreopen", "ESCALATION_NO_REASON", () => {
     const w = open();
-    assert.equal(w.esc.escalationStopPursuing({ id: w.E, reason: "set down for now", author: V("bob"), viewer: V("bob") }).ok, true);
-    return { w, act: (why) => (why === undefined ? w.esc.escalationReopen({ id: w.E, author: V("bob"), viewer: V("bob") })
-      : w.esc.escalationReopen({ id: w.E, reason: why, author: V("bob"), viewer: V("bob") })) };
+    assert.equal(w.esc.escalationStopPursuing({ id: w.E, reason: "set down for now", author: bob.author, viewer: bob.viewer }).ok, true);
+    return { w, act: (why) => (why === undefined ? w.esc.escalationReopen({ id: w.E, author: bob.author, viewer: bob.viewer }) : w.esc.escalationReopen({ id: w.E, reason: why, author: bob.author, viewer: bob.viewer })) };
   });
 });
 
