@@ -1870,7 +1870,7 @@ export class Monitoring {
   /** @import { NotAnAdmin } from "../member-roster/index.mjs" */
   /** @import { PromoteAnswer } from "../promotion/index.mjs" */
   /** @import { AdmitAsk, AdmitAnswer, ReportAsk, ReportAnswer } from "../host-governor/index.mjs" */
-  /** @import { WatchedImport, Refusal as CaseImportRefusal } from "../case-import/index.mjs" */
+  /** @import { Refusal as CaseImportRefusal, DocketRead, DocketReadFailed } from "../case-import/index.mjs" */
   /** R15: a monitored bundle as the plan reads it from the record's tables (`bundles` and the projection), each column
    *  as the read selects it. @typedef {{bundle_id: string, monitor_frequency: string | null, monitor_last_checked: string | null,
    *  source_locator: string | null}} MonitoredBundleRow */
@@ -1954,6 +1954,7 @@ export class Monitoring {
     const addrsOf = new Map();
     for (const c of chain) {
       if (!byId.has(c.bundle_id)) continue;
+      /** @type {Map<string, string>} */
       const a = addrsOf.get(c.bundle_id) ?? new Map();
       if (!addrsOf.has(c.bundle_id)) addrsOf.set(c.bundle_id, a);
       a.set(c.address_norm, c.address);
@@ -2638,9 +2639,11 @@ export class Monitoring {
 
   /** R45 (N222): monitoring runs on every instance where a document asks, so it is configured everywhere: no binding
    *  or credential is a condition of it. Answered to the scheduler, whose R9 arms read it (K260). R24's test (a self
-   *  binding and a bound credential) held only while the ticks went over the instance's Worker (R23). */
+   *  binding and a bound credential) held only while the ticks went over the instance's Worker (R23).
+   *  @returns {boolean} */
   configured() { return true; }
 
+  /** @returns {number} */
   #archiveTickMs() {
     const v = Number(this.env && this.env.MONITOR_TICK_MS);
     return Number.isFinite(v) && v >= 0 ? v : MONITOR_TICK_MS;
@@ -2651,37 +2654,58 @@ export class Monitoring {
      is NOT monitoring work for the archive tick — that is a gap in our own
      attention for the ordinary path to retry, D-104 one level up (the age arm's
      own reasoning in `sourceReachability`), never evidence the source is gone. */
+  /** @returns {number} */
   floor() {
     const TH = this.capture.reachabilityThresholds();
     return Math.max(1, Math.min(TH.failures, TH.minForAge));
   }
   /* Pending monitoring work keeps the one alarm armed; none lets it
      self-terminate on an idle Free-tier instance (the property REC-1 prized). */
+  /** @returns {boolean} */
   archivePending() {
-    return this.#one(`SELECT count(*) c FROM source_reachability WHERE consecutive_failures >= ?`, this.floor()).c > 0;
+    /* a count is always one row */
+    const n = this.#one(`SELECT count(*) c FROM source_reachability WHERE consecutive_failures >= ?`, this.floor());
+    return n !== null && Number(n.c) > 0;
   }
-  /** R20: due on every firing (a paused tick fetches nothing and says so). */
+  /** R20: due on every firing (a paused tick fetches nothing and says so).
+   *  @param {number} now ms since the epoch @returns {number} */
   archiveDue(now) { return now; }
-  /** R20: its wake is now + its interval while some address has at least the floor of failures, else null. */
+  /** R20: its wake is now + its interval while some address has at least the floor of failures, else null.
+   *  @param {number} now ms since the epoch @returns {number | null} */
   archiveWake(now) { return this.archivePending() ? now + this.#archiveTickMs() : null; }
 
   /** R19, R20 (N224): `list` in the rank's order. Each entry is offered as `item(entry)` (`{kind, id, waitingSince,
    *  cadenceMs?}`) carrying its place under a symbol the rank's copies keep; an entry the rank drops or cannot place
    *  follows in the order read. Without a rank, or when it (or `item`) throws or answers no list, the order read stands.
    *  It never throws (R65's `ranked` is this one). */
+  /** R19, R20 (N224): an entry as the scheduler's rank is offered it: its kind (`address`, `bundle`, ...), its id, since
+   *  when it has waited (ms since the epoch, null when unknown), and its cadence where it has one.
+   *  @typedef {{kind: string, id: string, waitingSince: number | null, cadenceMs?: number}} RankItem */
+  /** R19 (scheduler R10): the scheduler's rank: the entries offered, at `now`, in its order; anything but a list is no
+   *  order. @typedef {(items: RankItem[], now: number) => unknown} Rank */
+  /** @template E @param {E[]} list @param {(entry: E) => RankItem} item @param {Rank | null | undefined} rank
+   *  @param {number} now @returns {E[]} */
   #ranked(list, item, rank, now) {
     if (typeof rank !== "function" || !Array.isArray(list) || list.length < 2) return list;
     const PLACE = Symbol("place");
-    let items, answer;
+    /** @type {RankItem[]} */
+    let items;
+    /** @type {unknown} */
+    let answer;
     try { items = list.map((e, i) => ({ ...item(e), [PLACE]: i })); } catch { return list; }
     try { answer = rank(items, now); } catch { return list; }
-    if (!Array.isArray(answer)) return list;
-    const order = [], taken = new Set();
+    if (!isList(answer)) return list;
+    /** @type {E[]} */
+    const order = [];
+    /** @type {Set<number>} */
+    const taken = new Set();
     for (const x of answer) {
-      const i = x && typeof x === "object" ? x[PLACE] : undefined;
-      if (Number.isInteger(i) && !taken.has(i)) { taken.add(i); order.push(list[i]); }
+      const i = x && typeof x === "object" && PLACE in x ? x[PLACE] : undefined;
+      /* a place is the index an entry was offered with, so it names an entry of the list */
+      const e = typeof i === "number" && Number.isInteger(i) && !taken.has(i) ? list[i] : undefined;
+      if (typeof i === "number" && e !== undefined) { taken.add(i); order.push(e); }
     }
-    for (let i = 0; i < list.length; i++) if (!taken.has(i)) order.push(list[i]);
+    for (const [i, e] of list.entries()) if (!taken.has(i)) order.push(e);
     return order;
   }
 
@@ -2694,6 +2718,20 @@ export class Monitoring {
       and INVOKES; the counter and the capture stay where they already live.
       `rank` is the scheduler's (its R10, N224): given it, the tick reads at most ten times its batch of failing
       addresses, oldest failing run first, and takes its batch in the rank's order. */
+  /** R20: an address the archive tick fired the fallback for: the grade and the hops of the chain capture filed, as
+   *  capture's `acquire` answers them. @typedef {{address: string, grade: unknown, hops: number | null}} ArchiveFired */
+  /** R20: an address whose fallback failed, and why, as capture's `acquire` answers it.
+   *  @typedef {{address: string, reason: unknown}} ArchiveFailed */
+  /** R20, R22, R30: the archive tick's answer: paused (nothing fetched), busy (another run of it is under way), or the
+   *  tick: how many failing addresses it read, its epoch, the eligible, the fired, the failed and the skipped.
+   *  @typedef {{configured: true, paused: PauseState, at: string, checked: 0, eligible: string[], fired: ArchiveFired[],
+   *  failed: ArchiveFailed[], skipped: string[]}
+   *  | {configured: true, busy: true, paused: PauseState, checked: 0, eligible: string[], fired: ArchiveFired[],
+   *  failed: ArchiveFailed[], skipped: string[]}
+   *  | {configured: true, paused: PauseState, at: string, checked: number, epoch: number, eligible: string[],
+   *  fired: ArchiveFired[], failed: ArchiveFailed[], skipped: string[]}} ArchiveTickAnswer */
+  /** @param {number} now ms since the epoch @param {Rank | null} [rank] the scheduler's
+   *  @returns {Promise<ArchiveTickAnswer>} */
   async archiveTick(now, rank = null) {
     const pause = this.paused();
     /* R30, R45: a paused tick fetches nothing and says so. */
@@ -2711,27 +2749,34 @@ export class Monitoring {
     const nowMs = Number.isFinite(now) ? now : this.now();
     const nowIso = stampInstant("second", nowMs);
     const ranking = typeof rank === "function";
-    const read = this.#rows(
+    const read = /** @type {{address_norm: string, first_failure_since: string | null}[]} reads capture's failing addresses, as selected */ (this.#rows(
       `SELECT address_norm, first_failure_since FROM source_reachability
         WHERE consecutive_failures >= ? ORDER BY first_failure_since LIMIT ?`,
-      this.floor(), ranking ? MONITOR_TICK_BATCH * MONITOR_RANK_READ : MONITOR_TICK_BATCH);
+      this.floor(), ranking ? MONITOR_TICK_BATCH * MONITOR_RANK_READ : MONITOR_TICK_BATCH));
     const rows = this.#ranked(read, (r) => ({ kind: "address", id: r.address_norm,
-      waitingSince: Number.isFinite(Date.parse(r.first_failure_since)) ? Date.parse(r.first_failure_since) : null }),
+      waitingSince: Number.isFinite(Date.parse(String(r.first_failure_since))) ? Date.parse(String(r.first_failure_since)) : null }),
       rank, nowMs).slice(0, MONITOR_TICK_BATCH);
     /* REC-26 / MACHINE-PROCESSES risk 2. The epoch is opened BEFORE the loop, so
        every address fired in this tick shares one key, and a retry of a tick that
        did not finish reuses it and skips what already landed. */
     const epoch = this.#openTickEpoch("archive-monitor", now, this.#archiveTickMs());
-    const eligible = [], fired = [], failed = [], skipped = [];
+    /** @type {string[]} */
+    const eligible = [];
+    /** @type {ArchiveFired[]} */
+    const fired = [];
+    /** @type {ArchiveFailed[]} */
+    const failed = [];
+    /** @type {string[]} */
+    const skipped = [];
     for (const { address_norm } of rows) {
       const reach = this.capture.sourceReachability({ addressNorm: address_norm, now: nowIso });
       if (!reach.fallback_eligible) continue;   // governed refusals excluded here, in the verdict (D-104)
       eligible.push(address_norm);
       if (!this.#claimFire("archive-monitor", address_norm, epoch)) { skipped.push(address_norm); continue; }
       const r = await this.#fireArchiveFallback(address_norm);
-      (r.ok ? fired : failed).push(r.ok
-        ? { address: address_norm, grade: r.grade, hops: r.hops }
-        : { address: address_norm, reason: r.reason });
+      /* a fired chain's hops are counted, or null */
+      if (r.ok) fired.push({ address: address_norm, grade: r.grade, hops: r.hops ?? null });
+      else failed.push({ address: address_norm, reason: r.reason });
     }
     /* A tick is FINISHED when it accounted for every eligible subject ITSELF:
        nothing failed AND nothing was skipped. Then the epoch closes and the next
@@ -2754,7 +2799,8 @@ export class Monitoring {
   }
 
   /** R19, R68: due while the plan has a due subject, a watched docket is due (R67) or a named request is due (R28);
-   *  never while paused (R30). */
+   *  never while paused (R30).
+   *  @param {number} now ms since the epoch @returns {number | null} */
   cadenceDue(now) {
     if (this.paused().paused) return null;
     return this.plan(now).due.length > 0 || this.#watches(now).due.length > 0 || this.gathering(now).due.length > 0
@@ -2762,13 +2808,14 @@ export class Monitoring {
   }
   /** R19, R68: now + 1 s while one is due, else the earliest of the plan's, the watches' and the requests' `next`, else
    *  null. While paused, the next look at the pause is one archive interval on, so a resumed daemon is back within it and
-   *  a paused one never spins the alarm. */
+   *  a paused one never spins the alarm.
+   *  @param {number} now ms since the epoch @returns {number | null} */
   cadenceWake(now) {
     const g = this.gathering(now), d = this.#watches(now);
     if (this.paused().paused) return this.plan(now).monitored || g.open || d.watched ? now + this.#archiveTickMs() : null;
     const p = this.plan(now);
     if (p.due.length || d.due.length || g.due.length) return now + MONITOR_CADENCE_DELAY_MS;
-    const next = [p.next, d.next, g.next].filter((x) => x !== null);
+    const next = [p.next, d.next, g.next].flatMap((x) => (x !== null ? [x] : []));
     return next.length ? Math.min(...next) : null;
   }
 
@@ -2781,12 +2828,22 @@ export class Monitoring {
    *  import; each carries `due_at` (0 when never read). `next` is the earliest instant a watch not yet due falls due;
    *  `watched` how many watches are in force. A read that fails or throws answers what it read, with `unread` saying
    *  so. Writes nothing and never throws. */
+  /** R67: a watched docket due a read: its import, address, group and case, its last read, and when it fell due (0 when
+   *  never read). @typedef {{import: string, docket: string | null, group: string | null, case: string | null,
+   *  last_read: LastRead | null, due_at: number}} DocketDue */
+  /** R67: the watches in force: those due, the earliest instant one not yet due falls due, how many there are, and why
+   *  they were not all read. @typedef {{due: DocketDue[], next: number | null, watched: number, unread?: string}} DocketWatches */
+  /** @import { LastRead } from "../case-import/index.mjs" */
+  /** @param {unknown} now ms since the epoch; anything else is the clock's @returns {DocketWatches} */
   #watches(now) {
     const nowMs = Number.isFinite(Number(now)) && now !== null && now !== "" ? Number(now) : this.now();
+    /** @type {DocketWatches} */
     const out = { due: [], next: null, watched: 0 };
+    /** @type {CaseImport} */
     let ci;
-    try { ci = this.caseImport; } catch (e) { return { ...out, unread: String(e && e.message || e).slice(0, 160) }; }
+    try { ci = this.caseImport; } catch (e) { return { ...out, unread: thrownText(e).slice(0, 160) }; }
     if (!ci || typeof ci.watchedImports !== "function") return out;
+    /** @type {string | null} */
     let after = null;
     try {
       for (let pages = 0; pages < DOCKET_WATCH_PAGES; pages++) {
@@ -2805,7 +2862,7 @@ export class Monitoring {
         if (!p || !p.cursor) break;
         after = p.cursor;
       }
-    } catch (e) { out.unread = String(e && e.message || e).slice(0, 160); }
+    } catch (e) { out.unread = thrownText(e).slice(0, 160); }
     out.due.sort((a, b) => a.due_at - b.due_at || (a.import < b.import ? -1 : a.import > b.import ? 1 : 0));
     return out;
   }
@@ -2816,9 +2873,21 @@ export class Monitoring {
    *  `too_large`, `fetch_failed`). The outcome goes to `caseImport.recordDocketRead`, `answer` the `result`. A governed
    *  refusal records nothing and leaves the watch due. It writes no observation row and no capture reachability (R11,
    *  R25): a docket entry is never evidence. Answers `{kind: "read" | "unreadable" | "governed" | "failed", entry}`. */
+  /** R67: one docket read's answer: governed (the governor's reason and when to retry), failed (case-import's reason, or
+   *  what it threw, with its detail), read (what case-import recorded of it), or unreadable (why).
+   *  @typedef {{kind: "governed", entry: {import: string, docket: string | null, reason: string, retry_in_ms: number}}
+   *  | {kind: "failed", entry: {import: string, docket: string | null, reason: unknown, detail?: string}}
+   *  | {kind: "read", entry: {import: string, docket: string | null, outcome: string | null, new_entries: number,
+   *  new_moves: number, new_refused: number, listeners_failed?: unknown[]}}
+   *  | {kind: "unreadable", entry: {import: string, docket: string | null, reason: string | null}}} DocketReadAnswer */
+  /** @param {DocketDue} w @param {string} at @returns {Promise<DocketReadAnswer>} */
   async #readDocket(w, at) {
     const base = { import: w.import, docket: w.docket };
-    let outcome = "unreadable", reason = null, answer = null;
+    let outcome = "unreadable";
+    /** @type {string | null} */
+    let reason = null;
+    /** @type {Fields | null} */
+    let answer = null;
     /* R36: only the address case-import holds is fetched, and only a public https one (its R17 stores no other) */
     if (typeof w.docket !== "string" || !isPublicHttpsLocator(w.docket)) reason = "fetch_failed";
     else {
@@ -2826,9 +2895,11 @@ export class Monitoring {
         const gov = this.governor;
         const g = await governedFetch(w.docket, {
           userAgent: civicsmithUserAgent((this.env && this.env.VERSION) || "0.0.0", (this.env && this.env.INSTANCE_NAME) || "unnamed", DOCKET_PURPOSE),
-          fetch: (u, i) => this.#fetch(u, i),
-          governor: gov ? { admit: (q) => gov.governorAdmit(q), report: (q) => gov.governorReport(q) } : null });
-        if (g.refusedByGovernor)
+          fetch: /** @param {string} u @param {FetchInit} i @returns {Promise<Response>} */ (u, i) => this.#fetch(u, i),
+          governor: gov ? {
+            admit: /** @param {AdmitAsk} q @returns {AdmitAnswer | null | Promise<AdmitAnswer | null>} */ (q) => gov.governorAdmit(q),
+            report: /** @param {ReportAsk} q @returns {ReportAnswer | null | Promise<ReportAnswer | null>} */ (q) => gov.governorReport(q) } : null });
+        if ("refusedByGovernor" in g)
           return { kind: "governed", entry: { ...base, reason: g.reason || "governed", retry_in_ms: g.retry_in_ms || 0 } };
         const res = g.res;
         if (!res || res.status !== 200) {
@@ -2838,25 +2909,29 @@ export class Monitoring {
           const body = await readBounded(res, DOCKET_READ_MAX_BYTES);
           if (body === null) reason = "too_large";
           else {
+            /** @type {unknown} */
             let j;
             try { j = JSON.parse(new TextDecoder("utf-8", { fatal: false }).decode(body)); } catch { j = undefined; }
+            /* the answer's `result`, where the answer is an object saying `ok: true` */
+            const result = isFields(j) && j.ok === true ? j.result : undefined;
             if (j === undefined) reason = "not_json";
-            else if (!j || typeof j !== "object" || j.ok !== true || !j.result || typeof j.result !== "object"
-                     || Array.isArray(j.result) || !Array.isArray(j.result.entries)) reason = "not_a_docket";
-            else { outcome = "read"; answer = j.result; }
+            else if (!isFields(result) || isList(result) || !isList(result.entries)) reason = "not_a_docket";
+            else { outcome = "read"; answer = result; }
           }
         }
       } catch { outcome = "unreadable"; reason = "fetch_failed"; answer = null; }
     }
+    /** @type {CaseImportRefusal | DocketRead | DocketReadFailed} */
     let r;
     try {
       r = await this.caseImport.recordDocketRead({ import: w.import, docket: w.docket, at, outcome,
                                                    ...(reason ? { reason } : {}), ...(answer ? { answer } : {}) });
     } catch (e) {
-      return { kind: "failed", entry: { ...base, reason: String(e && e.message || e).slice(0, 160) } };
+      return { kind: "failed", entry: { ...base, reason: thrownText(e).slice(0, 160) } };
     }
+    /* a failure record carries no reason and no code */
     if (!r || r.ok !== true)
-      return { kind: "failed", entry: { ...base, reason: (r && (r.reason || r.code)) || "case-import gave no answer",
+      return { kind: "failed", entry: { ...base, reason: (r && (("reason" in r ? r.reason : undefined) || ("code" in r ? r.code : undefined))) || "case-import gave no answer",
                                         ...(r && r.detail ? { detail: String(r.detail).slice(0, 300) } : {}) } };
     if (outcome === "read")
       return { kind: "read", entry: { ...base, outcome: r.outcome ?? null, new_entries: r.new_entries ?? 0,
