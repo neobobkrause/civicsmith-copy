@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { SCHEDULER_ORDER, SCHEDULER_KEYS, RANKED, DAILY, Scheduler, schedulerOf } from "../../../src/scheduler/index.mjs";
 import { world, storage, NOW, unstated } from "./fixture.mjs";
 import { world as explorerWorld } from "../question-explorer/fixture.mjs";
-/** @import { Fields } from "../../../src/scheduler/index.mjs" */
+/** @import { Fields, List } from "../../../src/scheduler/index.mjs" */
 /** @import { AnswerData } from "./fixture.mjs" */
 
 /** @param {number} ms @returns {string} */
@@ -18,10 +18,12 @@ const isFields = (v) => typeof v === "object" && v !== null;
 /** A consumer's answer under its key (stated `unknown`), or a member of it, asserted an object to read by member.
  *  @param {unknown} x @param {string} what @returns {Fields} */
 const fields = (x, what) => { if (!isFields(x)) assert.fail(`not an object: ${what}`); return x; };
-/** A member of a consumer's answer, asserted a list. @param {unknown} x @param {string} what @returns {readonly unknown[]} */
-const list = (x, what) => { if (!Array.isArray(x)) assert.fail(`not a list: ${what}`); return x; };
+/** Whether `v` is a list. @param {unknown} v @returns {v is List} */
+const isList = (v) => Array.isArray(v);
+/** A member of a consumer's answer, asserted a list. @param {unknown} x @param {string} what @returns {List} */
+const list = (x, what) => { if (!isList(x)) assert.fail(`not a list: ${what}`); return x; };
 /** The runs explore's answer `x` opened (or asked for), read from its member `part`.
- *  @param {unknown} x @param {"opened" | "asked"} part @returns {readonly unknown[]} */
+ *  @param {unknown} x @param {"opened" | "asked"} part @returns {List} */
 const runs = (x, part) => list(fields(x, "explore's answer")[part], `explore's ${part}`);
 
 /* ---- R26: question-explorer's consumer ---- */

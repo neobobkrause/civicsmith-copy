@@ -38,7 +38,7 @@ const gate = () => {
   /** @type {(v?: unknown) => void} */
   let open = () => {};
   /** @type {Promise<unknown>} */
-  const p = new Promise((res) => { open = res; }); return { p, open };
+  const p = new Promise((res) => { open = (v) => res(v); }); return { p, open };
 };
 /** @param {() => boolean} ok */
 const until = async (ok) => { for (let i = 0; i < 400 && !ok(); i++) await pause(5); assert.ok(ok(), "the condition came true"); };
@@ -90,7 +90,7 @@ const fire = (w, now = NOW) => {
 };
 /** A test's context, as `captureLog` uses it: its mock, replacing the console's `log`.
  *  @typedef {{mock: {method: (object: typeof console, methodName: "log", implementation: (l: unknown) => number) => unknown}}} LogContext */
-/** The structured lines the scheduler writes to its operator's log while the test runs, each parsed (its own channel).
+/** The structured lines the scheduler writes to its operator's log while the test `t` runs, each parsed (its own channel).
  *  @param {LogContext} t @returns {() => unknown[]} */
 const captureLog = (t) => {
   /** @type {unknown[]} */

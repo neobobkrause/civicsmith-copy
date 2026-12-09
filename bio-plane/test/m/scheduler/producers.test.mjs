@@ -86,7 +86,9 @@ test("R9: on an idle instance each notice leaves the alarm armed at the consumer
     const wake = NOW + 4321;
     /* The drain's wake is now + its interval while a request is pending (capture-requests R37). */
     /** @type {OwnerAnswers} */
-    const set = cons === "capture-request-drain" ? { due: 1, wake: 4321 } : { wake };
+    let set;
+    if (cons === "capture-request-drain") set = { due: 1, wake: 4321 };
+    else set = { wake };
     const { s, st } = world({ [cons]: set, monitoring: { configured: !opts.unconfigured } });
     const { p, fire } = producers(opts);
     s.listenTo(unstated(p));
