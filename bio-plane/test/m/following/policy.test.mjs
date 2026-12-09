@@ -27,6 +27,9 @@ import { world, sha, MEMBER, BOB, OUTSIDER, MACHINE, T0, DAY } from "./fixture.m
 /** What `readAll` asks of `policyChanges`: since, limit and viewer (the cursor `after` is set by `readAll` over any given).
  *  @typedef {{since?: unknown, limit?: number, viewer?: string, after?: unknown}} ChangesAsk */
 
+/** The reason of an act's answer: a refusal's, none when the act was recorded (read as before: absent is undefined).
+ *  @param {object} r @returns {unknown} */
+const reasonOf = (r) => ("reason" in r ? r.reason : undefined);
 const ADDR = "https://ellery.example/policies/records-retention";
 const HELD = "2026-10-01T00:00:00Z";
 const DUE = Date.parse("2026-10-08T00:00:00Z");
@@ -69,8 +72,8 @@ test("R20 every held policy whose text is from a capture of a public https addre
   assert.equal(w.f.followDue(T0), false);
   assert.equal(w.f.followWake(T0), DUE);
   /* only the policy itself ends it: no member unfollows the group's standing watch */
-  assert.equal(w.f.unfollow({ follow: x.follow, author: MEMBER }).reason, "NOT_THE_AUTHOR");
-  assert.equal(w.f.unfollow({ follow: x.follow, author: MACHINE }).reason, "NOT_THE_AUTHOR");
+  assert.equal(reasonOf(w.f.unfollow({ follow: x.follow, author: MEMBER })), "NOT_THE_AUTHOR");
+  assert.equal(reasonOf(w.f.unfollow({ follow: x.follow, author: MACHINE })), "NOT_THE_AUTHOR");
   assert.equal(watches(w).length, 1, "made once, however often it is read");
 });
 

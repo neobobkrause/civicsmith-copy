@@ -16,6 +16,9 @@ import { eventsAddress, itemsAddress, votesAddress, mattersAddress, matterAddres
  *  @typedef {{body?: unknown, from?: unknown, until?: unknown, cadence?: unknown, home?: unknown, ends?: unknown, author?: unknown,
  *  viewer?: unknown}} FollowExtra */
 
+/** The reason of an act's answer: a refusal's, none when the act was recorded (read as before: absent is undefined).
+ *  @param {object} r @returns {unknown} */
+const reasonOf = (r) => ("reason" in r ? r.reason : undefined);
 /** A member's follow of body `b` from 2026-09-01. @param {FollowingWorld} w @param {unknown} b @param {FollowExtra} [x] */
 const follow = (w, b, x = {}) => w.f.followBody({ body: b, from: "2026-09-01", author: MEMBER, viewer: MEMBER, ...x });
 
@@ -45,18 +48,19 @@ test("R1 followBody refuses, in order and writing nothing, a machine author, a b
     [{ until: "2026-08-01" }, "BAD_PERIOD"],
     [{ cadence: "hourly" }, "BAD_FOLLOW_CADENCE"],
   ];
-  for (const [x, reason] of refused) assert.equal(follow(w, x.body === undefined ? b : x.body, x).reason, reason, JSON.stringify(x));
+  for (const [x, reason] of refused) assert.equal(reasonOf(follow(w, x.body === undefined ? b : x.body, x)), reason, JSON.stringify(x));
   /* the order: a machine author is refused before an absent body, an absent body before a missing id */
-  assert.equal(follow(w, "ENT-2026-0999", { author: MACHINE }).reason, "MACHINE_CANNOT_FOLLOW");
-  assert.equal(follow(w, plain, { from: null }).reason, "NO_LEGISTAR_ID");
+  assert.equal(reasonOf(follow(w, "ENT-2026-0999", { author: MACHINE })), "MACHINE_CANNOT_FOLLOW");
+  assert.equal(reasonOf(follow(w, plain, { from: null })), "NO_LEGISTAR_ID");
   assert.equal(w.rows(`SELECT * FROM follows`).length, 0);
   const r = follow(w, b, { until: "2026-12-31" });
   assert.equal(r.ok, true);
-  assert.equal(w.f.unfollow({ follow: r.follow, author: OUTSIDER }).reason, "NOT_THE_AUTHOR");
-  assert.equal(w.f.unfollow({ follow: 99, author: MEMBER }).reason, "NO_SUCH_FOLLOW");
+  assert.equal(reasonOf(w.f.unfollow({ follow: r.follow, author: OUTSIDER })), "NOT_THE_AUTHOR");
+  assert.equal(reasonOf(w.f.unfollow({ follow: 99, author: MEMBER })), "NO_SUCH_FOLLOW");
   const u = w.f.unfollow({ follow: r.follow, author: MEMBER });
   assert.equal(u.ok, true);
-  assert.equal(w.f.unfollow({ follow: r.follow, author: MEMBER }).already, true);
+  const again = w.f.unfollow({ follow: r.follow, author: MEMBER });
+  assert.equal("already" in again ? again.already : undefined, true);
   assert.equal(w.f.followDue(T0), false, "an ended follow is never read");
 });
 
@@ -181,7 +185,7 @@ test("R18 no place is named in the module's behaviour or outward text: the Legis
   /* with no Legistar system in the view, no body is followable */
   const w = world({ view: testView({ legistar: false }) });
   const b = w.entity("Port Ellery Selectboard");
-  assert.equal(follow(w, b).reason, "NO_LEGISTAR_ID");
+  assert.equal(reasonOf(follow(w, b)), "NO_LEGISTAR_ID");
   /* the client is read from the view: renamed there, the queries follow it */
   const v = testView();
   assert.ok(v && v.systems);

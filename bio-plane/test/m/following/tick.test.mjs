@@ -18,8 +18,8 @@ import { FOLLOWING_TABLES } from "../../../src/following/index.mjs";
 const REG = (n) => `https://registry.ellery.example/r/${n}`;
 /** A member's follow of register `n`. @param {FollowingWorld} w @param {number} n @param {RegisterExtra} [x] */
 const reg = (w, n, x = {}) => w.f.followRegister({ address: REG(n), author: MEMBER, viewer: MEMBER, ...x });
-/** The reason of a registration's answer: a refusal's, none when it was recorded.
- *  @param {ListenerRefused | {ok: boolean, module: string}} r @returns {unknown} */
+/** The reason of an act's answer: a refusal's, none when the act was recorded (read as before: absent is undefined).
+ *  @param {object} r @returns {unknown} */
 const reasonOf = (r) => ("reason" in r ? r.reason : undefined);
 
 test("R12 due while any follow or per_meeting capture is due; wake is the earliest instant one falls due, or null; a follow is due daily from its last read unless it names a longer cadence", async () => {
@@ -161,8 +161,8 @@ test("R17 its tables are declared with their classes; a person query's follow ta
   assert.equal(r.ok, true);
   assert.equal(w.f.follows({ viewer: MEMBER }).items.length, 1);
   assert.equal(w.f.follows({ viewer: OUTSIDER }).items.length, 0, "a member outside the project sees no person query");
-  assert.equal(w.f.followPersonQuery({ register: "ellery.licences", scheme: "ellery_licence", value: "L-00042", address: "https://licences.ellery.example/search?licence=L-00042",
-                                       home: "INFO-2026-0002-a", author: OUTSIDER, viewer: OUTSIDER }).reason, "NO_SUCH_HOME");
+  assert.equal(reasonOf(w.f.followPersonQuery({ register: "ellery.licences", scheme: "ellery_licence", value: "L-00042", address: "https://licences.ellery.example/search?licence=L-00042",
+                                       home: "INFO-2026-0002-a", author: OUTSIDER, viewer: OUTSIDER })), "NO_SUCH_HOME");
   assert.equal(MACHINE, "class:daemon");
 });
 
@@ -192,7 +192,7 @@ test("R19 onFollowed: one registration per module; after a follow is recorded, e
   /* a failed read does not move it: nothing told */
   const g = reg(w, 3);
   await w.f.followTick(T0 + 1000);
-  assert.equal(told.filter((x) => x.follow === g.follow).length, 1, "only its recording");
+  assert.equal(told.filter((x) => x.follow === ("follow" in g ? g.follow : undefined)).length, 1, "only its recording");
   /* ended: no next due */
   w.f.unfollow({ follow: 1, author: MEMBER });
   assert.deepEqual(told.at(-1), { follow: 1, due: null });
