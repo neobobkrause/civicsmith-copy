@@ -74,7 +74,7 @@ import { say, holds, joined, fillWord, reasonWord, dayText, localDayOf, instantT
 /** @import { RecordCore, RecordContext } from "../record-core/index.mjs" */
 /** @import { Membership, StoreContext } from "../membership/index.mjs" */
 /** @import { Credentials, MovedServices } from "../credentials/index.mjs" */
-/** @import { Provenance, Storage as ProvenanceStorage, Home } from "../provenance/index.mjs" */
+/** @import { ProvenanceService, Storage as ProvenanceStorage, Home } from "../provenance/index.mjs" */
 /** @import { CaptureRequests, CaptureRequestsHost } from "../capture-requests/index.mjs" */
 /** @import { BasisVersions, BasisVersionsHost, ProjectsDrawing } from "../basis-versions/index.mjs" */
 /** @import { Progressions, ProgressionsHost } from "../progressions/index.mjs" */
@@ -123,7 +123,7 @@ import { say, holds, joined, fillWord, reasonWord, dayText, localDayOf, instantT
  * @property {Membership} [membership]
  * @property {Membership} [memberRoster] who owes an endorsement and which expertise awaits confirmation (R46, R48): the one membership
  * @property {Credentials & MovedServices} [credentials]
- * @property {Provenance} [provenance]
+ * @property {ProvenanceService} [provenance]
  * @property {CaptureRequests} [captureRequests]
  * @property {BasisVersions} [basisVersions]
  * @property {Progressions} [progressions]
