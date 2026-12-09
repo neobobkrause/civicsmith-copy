@@ -9,8 +9,7 @@ import { world, block, version, merge, V } from "../basis-versions/fixture.mjs";
 import { seeded, V as IV } from "../intent/fixture.mjs";
 import { JUSTIFICATION_REFUSALS, RUNGS, RUNG_ABSENT } from "../../../src/op-grades/index.mjs";
 
-test("R19: narrow, graded `reasoned` (K211), called well-formed but without its account of what changed, is refused "
-   + "with a code in JUSTIFICATION_REFUSALS, and with one it is accepted", () => {
+test("R19: narrow, graded `reasoned` (K211), called well-formed but without its account of what changed, is refused with a code in JUSTIFICATION_REFUSALS, and with one it is accepted", () => {
   const DOC = "INFO-2026-0001-a", Q2 = "INQ-2026-0002-r", Q = "INQ-2026-0001-q";
   const w = world();
   w.doc(DOC);
@@ -26,8 +25,7 @@ test("R19: narrow, graded `reasoned` (K211), called well-formed but without its 
   assert.equal(w.bv.narrow({ ...args, description: "points at page three, where the vote is recorded" }).ok, true);
 });
 
-test("R19: triage, graded `reasoned` (K219), is refused without a reason where it sets a proposal down (defer, dismiss), "
-   + "and adopting — which revises nothing — asks none (K212)", async () => {
+test("R19: triage, graded `reasoned` (K219), is refused without a reason where it sets a proposal down (defer, dismiss), and adopting — which revises nothing — asks none (K212)", async () => {
   const w = seeded();
   w.entity("ENT-1"); w.define();
   await w.thread("ENT-1", { need: "A" });
@@ -65,8 +63,7 @@ const cScene = () => {
 };
 const NO_WHY = [undefined, "", "   "];
 
-test("R19: consequencerevise and addressedrecord, graded `reasoned` (K264), are refused without their reason with a code in "
-   + "JUSTIFICATION_REFUSALS, and accepted with one", () => {
+test("R19: consequencerevise and addressedrecord, graded `reasoned` (K264), are refused without their reason with a code in JUSTIFICATION_REFUSALS, and accepted with one", () => {
   for (const reason of NO_WHY) {
     const w = cScene();
     const rv = w.c.consequenceRevise({ id: w.id, reason, author: CV("alice") });
@@ -81,8 +78,7 @@ test("R19: consequencerevise and addressedrecord, graded `reasoned` (K264), are 
   assert.equal(rv.ok, true, JSON.stringify(rv).slice(0, 300));
 });
 
-test("R19: escalationevaluate, escalationadvance, escalationdecline and escalationsuspend, graded `reasoned`, are "
-   + "refused without their reason with a code in JUSTIFICATION_REFUSALS, and accepted with one", () => {
+test("R19: escalationevaluate, escalationadvance, escalationdecline and escalationsuspend, graded `reasoned`, are refused without their reason with a code in JUSTIFICATION_REFUSALS, and accepted with one", () => {
   const who = { author: EV("bob"), viewer: EV("bob") };
   for (const reason of NO_WHY) {
     const a = escSeeded(); opened(a);
@@ -102,8 +98,7 @@ test("R19: escalationevaluate, escalationadvance, escalationdecline and escalati
   assert.equal(ev.ok, true, JSON.stringify(ev).slice(0, 300));
 });
 
-test("R19: escalationresume, graded `reversible` (K264), is taken back by a published act — a further suspension — and "
-   + "escalationsuspend, which it takes back, is stated at its higher rung `reasoned`", () => {
+test("R19: escalationresume, graded `reversible` (K264), is taken back by a published act — a further suspension — and escalationsuspend, which it takes back, is stated at its higher rung `reasoned`", () => {
   const who = { author: EV("bob"), viewer: EV("bob") };
   const w = escSeeded(); opened(w);
   assert.equal(w.esc.escalationSuspend({ id: w.E, reason: "waiting on counsel", ...who }).ok, true);
@@ -121,8 +116,7 @@ test("R19: escalationresume, graded `reversible` (K264), is taken back by a publ
    (K212); a supersession, which revises what stands, is refused without its reason and accepted with one. */
 import { scene as confScene } from "../conformance/fixture.mjs";
 
-test("R19: determine, graded `reasoned` (N310), superseding a determination without its reason is refused with a code "
-   + "in JUSTIFICATION_REFUSALS, and with one it is accepted; a first determination, which replaces nothing, asks none", () => {
+test("R19: determine, graded `reasoned` (N310), superseding a determination without its reason is refused with a code in JUSTIFICATION_REFUSALS, and with one it is accepted; a first determination, which replaces nothing, asks none", () => {
   assert.equal(RUNGS.determine, "reasoned");
   const { w, input } = confScene();
   const first = w.c.determine(input());
@@ -139,8 +133,7 @@ test("R19: determine, graded `reasoned` (N310), superseding a determination with
    interface over its fixture (a project, a plan over its subjects, options). */
 import { seeded as apSeeded, opened as apOpened, option as apOption, choose as apChoose, by as apBy } from "../action-plans/fixture.mjs";
 
-test("R19: plansubjectadd, plansubjectremove, optionrevise, optiondispose (setting an option down) and planclose, graded "
-   + "`reasoned` (K727), are refused without their reason with a code in JUSTIFICATION_REFUSALS, and accepted with one", () => {
+test("R19: plansubjectadd, plansubjectremove, optionrevise, optiondispose (setting an option down) and planclose, graded `reasoned` (K727), are refused without their reason with a code in JUSTIFICATION_REFUSALS, and accepted with one", () => {
   for (const op of ["plansubjectadd", "plansubjectremove", "optionrevise", "optiondispose", "planclose"])
     assert.equal(RUNGS[op], "reasoned", op);
   const scene = () => { const w = apSeeded(); apOpened(w, [w.SI, w.S1]); w.A = apOption(w); return w; };
@@ -164,8 +157,7 @@ test("R19: plansubjectadd, plansubjectremove, optionrevise, optiondispose (setti
   assert.equal(w.ap.optionDispose({ plan: w.PL, options: [w.A], disposition: "chosen", ...apBy("bob") }).ok, true);
 });
 
-test("R19: scenarioset, graded `reversible` (K727), asks no reason and is taken back by a published act — a further "
-   + "scenarioset replaces it whole, the earlier version kept in history", () => {
+test("R19: scenarioset, graded `reversible` (K727), asks no reason and is taken back by a published act — a further scenarioset replaces it whole, the earlier version kept in history", () => {
   assert.equal(RUNGS.scenarioset, "reversible");
   const w = apSeeded(); apOpened(w); const A = apOption(w); apChoose(w, [A]);
   const phases = [{ id: "ask", name: "Ask", options: [A], starts: "plan_start" }];
@@ -191,8 +183,7 @@ const holdScene = ({ inProject = false } = {}) => {
   return { w, A, M, P };
 };
 const holdsAt = (w, A, M) => w.h.holdsOf({ target: A, ord: 0, viewer: M }).holds.map((h) => h.hold);
-test("R19: actionhold, graded `reasoned` (K918), is refused without its reason on a legal pressure mark, with a code "
-   + "in JUSTIFICATION_REFUSALS, and accepted with one; a later statement corrects it forward, the earlier kept", () => {
+test("R19: actionhold, graded `reasoned` (K918), is refused without its reason on a legal pressure mark, with a code in JUSTIFICATION_REFUSALS, and accepted with one; a later statement corrects it forward, the earlier kept", () => {
   const { w, A, M } = holdScene();
   assert.equal(RUNGS.actionhold, "reasoned");
   for (const reason of [undefined, null, "", "   "]) {
@@ -213,9 +204,7 @@ test("R19: actionhold, graded `reasoned` (K918), is refused without its reason o
    it restarted (what R6's preview answered at that instant, the statement's projects); once released, the hold is not
    released again (HOLD_ALREADY_RELEASED), and the restarted projects stand released — no act takes a release back into
    the same hold: a later `in_place` is a new hold, stated anew, and the release stays in the record. */
-test("R19: actionholdrelease, graded `terminal` (K1134), is refused without its reason (HOLD_REFUSED, in the family) and "
-   + "writes nothing; with one it records what it restarted — R57's answer — and cannot be walked back: released again is "
-   + "refused HOLD_ALREADY_RELEASED, and the release stays in the record under any later hold", () => {
+test("R19: actionholdrelease, graded `terminal` (K1134), is refused without its reason (HOLD_REFUSED, in the family) and writes nothing; with one it records what it restarted — R57's answer — and cannot be walked back: released again is refused HOLD_ALREADY_RELEASED, and the release stays in the record under any later hold", () => {
   assert.equal(RUNGS.actionholdrelease, "terminal");
   const { w, A, M, P } = holdScene({ inProject: true });
   assert.equal(w.h.actionHold({ target: A, ord: 0, hold: "in_place", reason: "preserving the emails", viewer: M, author: M }).ok, true);
@@ -243,8 +232,7 @@ test("R19: actionholdrelease, graded `terminal` (K1134), is refused without its 
 /* R34 (DEC-116, N520): the docket's two reasoned acts and its attested post, driven at docket's interface over its
    fixture (real record-core, membership, credentials, promotion, provenance, publication tables and signatures). */
 import * as dk from "../docket/fixture.mjs";
-test("R19 R34: docketfile and docketdecline, graded `reasoned`, are refused without their reason with DOCKET_NO_REASON "
-   + "(in the family) and write nothing — the filing, its take-back and the manager's decline — and are accepted with one", () => {
+test("R19 R34: docketfile and docketdecline, graded `reasoned`, are refused without their reason with DOCKET_NO_REASON (in the family) and write nothing — the filing, its take-back and the manager's decline — and are accepted with one", () => {
   for (const op of ["docketfile", "docketdecline"]) assert.equal(RUNGS[op], "reasoned", op);
   const bad = [];
   const check = (label, w, act) => {
@@ -272,9 +260,7 @@ test("R19 R34: docketfile and docketdecline, graded `reasoned`, are refused with
   assert.equal(t.ok, true, JSON.stringify(t).slice(0, 300));
 });
 
-test("R19: docketpost, graded `attested` (DEC-116), publishes only under the manager's own registered signature over the "
-   + "prepared statement — another member's key, or a signature over other bytes, is refused DOCKET_SIGNATURE_REFUSED "
-   + "and writes nothing; signed by the manager, it is posted", async () => {
+test("R19: docketpost, graded `attested` (DEC-116), publishes only under the manager's own registered signature over the prepared statement — another member's key, or a signature over other bytes, is refused DOCKET_SIGNATURE_REFUSED and writes nothing; signed by the manager, it is posted", async () => {
   assert.equal(RUNGS.docketpost, "attested");
   const w = dk.seeded();
   const f = dk.file(w);
@@ -298,8 +284,7 @@ import * as ft from "../filing-templates/fixture.mjs";
 import * as lf from "../local-facts/fixture.mjs";
 import { LOCAL_FACT_ACTS } from "../../../src/local-facts/index.mjs";
 
-test("R19 R30: templateretire, graded `reasoned`, is refused without its reason with a code in JUSTIFICATION_REFUSALS "
-   + "— retiring a whole template by an approver, and withdrawing a draft by its author — and accepted with one", () => {
+test("R19 R30: templateretire, graded `reasoned`, is refused without its reason with a code in JUSTIFICATION_REFUSALS — retiring a whole template by an approver, and withdrawing a draft by its author — and accepted with one", () => {
   assert.equal(RUNGS.templateretire, "reasoned");
   for (const reason of [undefined, null, "", "   "]) {
     const w = ft.seeded();
@@ -319,8 +304,7 @@ test("R19 R30: templateretire, graded `reasoned`, is refused without its reason 
   assert.equal(wd.ok, true, JSON.stringify(wd).slice(0, 300));
 });
 
-test("R19 R30: factconfirm, graded `reasoned`, is refused without how the member checked, for each of its three acts, "
-   + "with a code in JUSTIFICATION_REFUSALS, and accepted with it; a later act supersedes it on read", () => {
+test("R19 R30: factconfirm, graded `reasoned`, is refused without how the member checked, for each of its three acts, with a code in JUSTIFICATION_REFUSALS, and accepted with it; a later act supersedes it on read", () => {
   assert.equal(RUNGS.factconfirm, "reasoned");
   const w = lf.world();
   const fields = (act) => (act === "correct" ? { value: w.status(lf.P.tz).profile.value, source: "the office's posted notice" } : {});
@@ -513,8 +497,7 @@ const CODE = { testify: "TESTIMONY_NO_WORDS", transcribe: "TRANSCRIBE_NO_TEXT", 
   declinetoescalate: "ESCALATION_NO_REASON", heldsetaside: "SET_ASIDE_NO_REASON", heldrestore: "SET_ASIDE_NO_REASON",
   addressfrequencyset: "FREQUENCY_NO_REASON" };
 
-test("R19: every op DEC-88 bands `reasoned` and T22's four, called well-formed without its authored reason (or "
-   + "words), is refused with a code in JUSTIFICATION_REFUSALS and writes nothing; given one, it is accepted", async () => {
+test("R19: every op DEC-88 bands `reasoned` and T22's four, called well-formed without its authored reason (or words), is refused with a code in JUSTIFICATION_REFUSALS and writes nothing; given one, it is accepted", async () => {
   const want = [...Object.keys(REASONED_CASES)].sort();
   assert.deepEqual(want, Object.keys(CODE).sort(), "every reasoned op that asks a reason has its case and its code here");
   for (const op of want) assert.equal(RUNGS[op], "reasoned", op);
@@ -541,8 +524,7 @@ test("R19: every op DEC-88 bands `reasoned` and T22's four, called well-formed w
    (credentials R66, admission R25) before it routes the act, and that question is not routed to the store until the
    plane's L11 job; its reason refusal is driven here at membership's own interface (its R7), as the other owners' are. */
 import { world as memWorld } from "../membership/fixture.mjs";
-test("R19: membership's adminremove, graded `reasoned`, is refused without the administrator's reason with NO_REASON "
-   + "(membership R7), in JUSTIFICATION_REFUSALS, writing nothing, and the vote is accepted with it", async () => {
+test("R19: membership's adminremove, graded `reasoned`, is refused without the administrator's reason with NO_REASON (membership R7), in JUSTIFICATION_REFUSALS, writing nothing, and the vote is accepted with it", async () => {
   assert.equal(RUNGS.adminremove, "reasoned");
   /* three administrators (admin, second, third); admin's vote stands, so second's is the one that carries */
   const scene = async () => {
@@ -573,8 +555,7 @@ test("R19: membership's adminremove, graded `reasoned`, is refused without the a
 import * as conFix from "../consequences/fixture.mjs";
 import * as actFix from "../actions/fixture.mjs";
 
-test("R19: resolve is backed by its recorded grounds — each resolution it writes records its `basis` (the matched "
-   + "string) and its `method`, on every tier — and takes no reason", () => {
+test("R19: resolve is backed by its recorded grounds — each resolution it writes records its `basis` (the matched string) and its `method`, on every tier — and takes no reason", () => {
   assert.equal(RUNGS.resolve, "reasoned");
   const w = entFix.world();
   w.e.createEntity({ note: "a subject the test registers", kind: "office", label: "Harbour Office" });
@@ -587,8 +568,7 @@ test("R19: resolve is backed by its recorded grounds — each resolution it writ
   assert.ok(stored.length > 0 && stored.every((x) => typeof x.method === "string" && x.method.length > 10 && typeof x.basis === "string"));
 });
 
-test("R19: actioncorrespond and filingsent are backed by their grounds — refused NEITHER_CAPTURE_NOR_TESTIMONY, nothing "
-   + "written, with neither the bytes nor the member's account — and accepted on an account, with no further reason", async () => {
+test("R19: actioncorrespond and filingsent are backed by their grounds — refused NEITHER_CAPTURE_NOR_TESTIMONY, nothing written, with neither the bytes nor the member's account — and accepted on an account, with no further reason", async () => {
   for (const op of ["actioncorrespond", "filingsent"]) assert.equal(RUNGS[op], "reasoned", op);
   const A = "ACTN-2026-0001-a", M = actFix.V("alice");
   const corr = () => { const w = actFix.world(); w.doc("INFO-2026-0001-d"); w.action(A);
@@ -618,9 +598,7 @@ test("R19: actioncorrespond and filingsent are backed by their grounds — refus
   assert.equal(s.ok, true, JSON.stringify(s).slice(0, 300));
 });
 
-test("R19: consequencerecord is backed by its arms — the assessed arm's absent rationale refused NO_RATIONALE (in the "
-   + "family), nothing written; the computed arm accepted on its operands and the undetermined arm on its stated why, "
-   + "neither asked a further reason", () => {
+test("R19: consequencerecord is backed by its arms — the assessed arm's absent rationale refused NO_RATIONALE (in the family), nothing written; the computed arm accepted on its operands and the undetermined arm on its stated why, neither asked a further reason", () => {
   assert.equal(RUNGS.consequencerecord, "reasoned");
   const S = "STD-2026-0001-law";
   const scene = () => { const w = conFix.world(); const D = w.determination("CONF-2026-0001-act", w.P, { [S]: "noncompliant" });
@@ -652,8 +630,7 @@ test("R19: consequencerecord is backed by its arms — the assessed arm's absent
 
 /* DEC-88's two `terminal` acts: each cannot be walked back — an ended escalation takes no further act and is never
    reopened (escalation R14), and a filing is approved at most once (filings R6, ALREADY_APPROVED). */
-test("R19: escalationend and filingapprove, graded `terminal` (DEC-88), cannot be walked back — a second approval is "
-   + "refused ALREADY_APPROVED, and no act moves an ended escalation", async () => {
+test("R19: escalationend and filingapprove, graded `terminal` (DEC-88), cannot be walked back — a second approval is refused ALREADY_APPROVED, and no act moves an ended escalation", async () => {
   assert.deepEqual([RUNGS.escalationend, RUNGS.filingapprove], ["terminal", "terminal"]);
   const x = filFix.world(); const act = x.action({});
   const d = x.f.filingPrepare({ action: act, text: filFix.WORDS, preparer: filFix.MACHINE, viewer: filFix.MACHINE });
@@ -688,9 +665,7 @@ test("R19: escalationend and filingapprove, graded `terminal` (DEC-88), cannot b
    never erased: a withdrawn acceptance and a cleared flag stay in the record. The two `undetermined` writes ask no reason
    at all: an import and a completion are accepted with none given. */
 import * as ci from "../case-import/fixture.mjs";
-test("R19: importaccept, importacceptwithdraw, importflag and importflagclear, graded `reasoned`, are refused "
-   + "without their account with IMPORT_ACCEPT_NO_REASON or IMPORT_FLAG_NO_ISSUE (in the family) and write nothing, are "
-   + "accepted with it, and are corrected forward: the acceptance and the flag stay in the record", async () => {
+test("R19: importaccept, importacceptwithdraw, importflag and importflagclear, graded `reasoned`, are refused without their account with IMPORT_ACCEPT_NO_REASON or IMPORT_FLAG_NO_ISSUE (in the family) and write nothing, are accepted with it, and are corrected forward: the acceptance and the flag stay in the record", async () => {
   for (const op of ["importaccept", "importacceptwithdraw", "importflag", "importflagclear"]) assert.equal(RUNGS[op], "reasoned", op);
   const scene = async () => {
     const w = ci.seeded();
@@ -738,8 +713,7 @@ test("R19: importaccept, importacceptwithdraw, importflag and importflagclear, g
   assert.equal(s.w.count("case_import_flags"), 1, "the flag stays in the history after its clear");
 });
 
-test("R24: caseimport and caseimportdocument, stated absent (`undetermined`) and never ranked, ask no authored reason — "
-   + "each is accepted with none given", async () => {
+test("R24: caseimport and caseimportdocument, stated absent (`undetermined`) and never ranked, ask no authored reason — each is accepted with none given", async () => {
   const w = ci.seeded();
   const LETTER = ci.bytes("%PDF the letter the case relies on");
   w.script.set(ci.F2, { role: "supporting", result: "recreated_in_part", missing: [{ sha: ci.sha(LETTER), words: "the letter" }],

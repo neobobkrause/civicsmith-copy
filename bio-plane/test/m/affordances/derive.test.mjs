@@ -241,16 +241,13 @@ function checkActs(ids) {
   return { wrong, rows };
 }
 
-test("R51: each act an action offers is returned exactly when its owner's refusal would admit the caller, on every type, "
-   + "state and combination of the action's facts — and a machine is offered none in MACHINE_REFUSALS", () => {
+test("R51: each act an action offers is returned exactly when its owner's refusal would admit the caller, on every type, state and combination of the action's facts — and a machine is offered none in MACHINE_REFUSALS", () => {
   const { wrong, rows } = checkActs(Object.keys(R51));
   assert.ok(rows > 1000, `a real corpus (${rows} rows)`);
   assert.deepEqual(wrong.slice(0, 5), []);
 });
 
-test("R52: escalation's stop and reopening and clockadopt are returned exactly when their owners' refusals would admit the "
-   + "caller, on every type, state and combination of the action's facts; clockadopt once per standing dated proposal, each "
-   + "naming its key, and attachment at stage 7 naming the purposes it admits; a machine is offered none in MACHINE_REFUSALS", () => {
+test("R52: escalation's stop and reopening and clockadopt are returned exactly when their owners' refusals would admit the caller, on every type, state and combination of the action's facts; clockadopt once per standing dated proposal, each naming its key, and attachment at stage 7 naming the purposes it admits; a machine is offered none in MACHINE_REFUSALS", () => {
   const { wrong, rows } = checkActs(Object.keys(R52));
   assert.ok(rows > 1000, `a real corpus (${rows} rows)`);
   assert.deepEqual(wrong.slice(0, 5), []);
@@ -296,8 +293,7 @@ test("R8 R9: the corpus is not degenerate — every act on a bundle is both retu
   assert.deepEqual([...seen.sourceconsent], [false]);
 });
 
-test("R1 R8: sourceconsent, an act on a source's entry, is returned beside no bundle — on every type, state and "
-   + "combination of facts, on all three backgrounds", () => {
+test("R1 R8: sourceconsent, an act on a source's entry, is returned beside no bundle — on every type, state and combination of facts, on all three backgrounds", () => {
   const { wrong, rows } = checkActs(Object.keys(SOURCE));
   assert.ok(rows > 1000, `a real corpus (${rows} rows)`);
   assert.deepEqual(wrong.slice(0, 5), []);
@@ -314,8 +310,7 @@ const NULL_AS = {
   contradiction_sides_seen: true /* N365: only a stated false narrows */,
   legs_in: { live: 0, severed: 0 } /* R55: a null offers neither */,
 };
-test("R10: a null fact never narrows an act, and never widens one: null (or absent) answers exactly as the value "
-   + "that neither narrows nor widens", () => {
+test("R10: a null fact never narrows an act, and never widens one: null (or absent) answers exactly as the value that neither narrows nor widens", () => {
   const wrong = [];
   for (const ts of typestates) for (const [bgName, bg] of BACKGROUNDS.slice(0, 2))
     for (const [k, same] of Object.entries(NULL_AS)) {
@@ -328,8 +323,7 @@ test("R10: a null fact never narrows an act, and never widens one: null (or abse
   assert.deepEqual(wrong.slice(0, 5), []);
 });
 
-test("R10: case membership stated null answers as not a member for the acts it narrows (dispose, publish, divide, "
-   + "group) and does not widen reopen", () => {
+test("R10: case membership stated null answers as not a member for the acts it narrows (dispose, publish, divide, group) and does not widen reopen", () => {
   const wrong = [];
   for (const ts of typestates) for (const [bgName, bg] of BACKGROUNDS.slice(0, 2)) {
     const want = deriveActs(make(ts, bg, { case_member: false })).map((a) => a.id);
@@ -368,8 +362,7 @@ test("R10: actor_is_machine true withholds exactly the acts in MACHINE_REFUSALS;
   }
 });
 
-test("R8 R9: deriveActs returns the catalogue's own act objects, in catalogue order, and never throws on a facts "
-   + "object holding only its type and state", () => {
+test("R8 R9: deriveActs returns the catalogue's own act objects, in catalogue order, and never throws on a facts object holding only its type and state", () => {
   for (const ts of typestates) {
     const got = deriveActs(make(ts, ABSENT, {}));
     for (const a of got) assert.ok(ACTS.includes(a));
@@ -380,8 +373,7 @@ test("R8 R9: deriveActs returns the catalogue's own act objects, in catalogue or
 /* N345 (R8): the contradiction inquiry. On every inquiry type and state, `conclude` and `contradictionresolve` are
    never offered together, `conclude` is never offered on a stated contradiction inquiry, and `contradictionresolve` is
    offered exactly where `conclude`'s state-machine arm would be on one. */
-test("R8: conclude is withheld on a contradiction inquiry, and contradictionresolve is offered exactly where conclude's "
-   + "state-machine arm would be on one — never both", () => {
+test("R8: conclude is withheld on a contradiction inquiry, and contradictionresolve is offered exactly where conclude's state-machine arm would be on one — never both", () => {
   const wrong = [];
   let offeredSomewhere = false;
   for (const ts of typestates) for (const [, bg] of BACKGROUNDS) for (const cfp of B) for (const ci of B) for (const ss of B) {
@@ -403,8 +395,7 @@ test("R8: conclude is withheld on a contradiction inquiry, and contradictionreso
 /* N365 (R8, R10): `contradictionresolve` is withheld where the viewer is STATED not to see both sides of the linked
    candidate, which is exactly where `resolve` refuses NOT_A_CONTRADICTION_INQUIRY (contradiction R36, R56; the
    agreement is driven over contradiction's fixture in contradiction.test.mjs); a null narrows nothing. */
-test("R8 R10: contradictionresolve is withheld on a contradiction inquiry whose linked candidate's sides the viewer is "
-   + "stated not to see, offered where they are seen, and a null sides fact answers as seen", () => {
+test("R8 R10: contradictionresolve is withheld on a contradiction inquiry whose linked candidate's sides the viewer is stated not to see, offered where they are seen, and a null sides fact answers as seen", () => {
   let offered = 0;
   for (const ts of typestates) for (const [, bg] of BACKGROUNDS.slice(0, 2)) {
     const f = make(ts, bg, { contradiction_inquiry: true, actor_is_machine: false });

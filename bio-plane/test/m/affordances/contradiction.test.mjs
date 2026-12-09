@@ -33,8 +33,7 @@ const takenUp = () => {
 };
 const NO_WHY = [undefined, "", "   "];
 
-test("R14: contradiction_inquiry is true on an inquiry whose document carries `contradiction`, false on one whose "
-   + "document does not, and null on a type that is not an inquiry", () => {
+test("R14: contradiction_inquiry is true on an inquiry whose document carries `contradiction`, false on one whose document does not, and null on a type that is not an inquiry", () => {
   const { w, inquiry } = takenUp();
   const a = factsOf(w);
   const taken = a.affordanceFacts({ target: inquiry, viewer: M1, identity: M1, author: M1 });
@@ -55,8 +54,7 @@ test("R14: contradiction_inquiry is true on an inquiry whose document carries `c
   assert.equal(a.affordanceFacts({ target: INFO.a, viewer: M1 }).contradiction_inquiry, null);
 });
 
-test("R8 R18: on a contradiction inquiry the pre-flight offers contradictionresolve and not conclude; the act it offers "
-   + "is accepted well-formed, and the one it withholds is refused (inquiry R47: no kind recorded)", () => {
+test("R8 R18: on a contradiction inquiry the pre-flight offers contradictionresolve and not conclude; the act it offers is accepted well-formed, and the one it withholds is refused (inquiry R47: no kind recorded)", () => {
   const { w, inquiry } = takenUp();
   const f = factsOf(w).affordanceFacts({ target: inquiry, viewer: M1, identity: M1, author: M1 });
   const ids = deriveActs(f).map((a) => a.id);
@@ -78,8 +76,7 @@ test("R8 R18: on a contradiction inquiry the pre-flight offers contradictionreso
   assert.ok(plain.includes("conclude") && !plain.includes("contradictionresolve"));
 });
 
-test("R20 R10: contradictionresolve's method answers a machine author MACHINE_CANNOT_ACT_ON_CANDIDATE, the code "
-   + "MACHINE_REFUSALS maps it to, and a machine is not offered it", () => {
+test("R20 R10: contradictionresolve's method answers a machine author MACHINE_CANNOT_ACT_ON_CANDIDATE, the code MACHINE_REFUSALS maps it to, and a machine is not offered it", () => {
   const { w, inquiry } = takenUp();
   for (const author of ["class:ai", "class:ai/tok1", "token:member"]) {
     const r = w.c.resolve({ inquiry, resolution: { kind: "irreconcilable" }, conclusion: "c", viewer: M1, author });
@@ -90,8 +87,7 @@ test("R20 R10: contradictionresolve's method answers a machine author MACHINE_CA
   assert.ok(!deriveActs(f).some((a) => a.id === "contradictionresolve"));
 });
 
-test("R19: contradictiondismiss, graded `reasoned`, is refused without the lead's reason with a code in "
-   + "JUSTIFICATION_REFUSALS, and accepted with one", () => {
+test("R19: contradictiondismiss, graded `reasoned`, is refused without the lead's reason with a code in JUSTIFICATION_REFUSALS, and accepted with one", () => {
   const w = seeded();
   const lead = cand(w, "K2", "world");
   assert.equal(RUNGS.contradictiondismiss, "reasoned");
@@ -102,8 +98,7 @@ test("R19: contradictiondismiss, graded `reasoned`, is refused without the lead'
   assert.equal(w.c.dismiss({ candidate: lead, reason: "not_same_matter", viewer: M1, author: M1 }).ok, true);
 });
 
-test("R19: contradictionclarify, graded `reasoned`, is refused without its explanation (differs) or without why a side "
-   + "is wrong (one_wrong), each with a code in JUSTIFICATION_REFUSALS, and accepted with one", () => {
+test("R19: contradictionclarify, graded `reasoned`, is refused without its explanation (differs) or without why a side is wrong (one_wrong), each with a code in JUSTIFICATION_REFUSALS, and accepted with one", () => {
   assert.equal(RUNGS.contradictionclarify, "reasoned");
   for (const why of NO_WHY) {
     const w = seeded();
@@ -123,8 +118,7 @@ test("R19: contradictionclarify, graded `reasoned`, is refused without its expla
   assert.equal(wrong.ok, true, JSON.stringify(wrong).slice(0, 300));
 });
 
-test("R19: contradictiontakeup, graded `reasoned`, is refused without the member's question with a code in "
-   + "JUSTIFICATION_REFUSALS, and accepted with one", () => {
+test("R19: contradictiontakeup, graded `reasoned`, is refused without the member's question with a code in JUSTIFICATION_REFUSALS, and accepted with one", () => {
   const w = seeded();
   const duty = cand(w, "K2", "record");
   assert.equal(RUNGS.contradictiontakeup, "reasoned");
@@ -135,8 +129,7 @@ test("R19: contradictiontakeup, graded `reasoned`, is refused without the member
   assert.equal(w.c.takeUp({ candidate: duty, question: "Which holds?", frame: "b", viewer: M1, author: M1 }).ok, true);
 });
 
-test("R19: contradictionresolve, graded `reasoned`, concluding through basis-versions' own `conclude` without its "
-   + "conclusion, is refused with a code in JUSTIFICATION_REFUSALS", () => {
+test("R19: contradictionresolve, graded `reasoned`, concluding through basis-versions' own `conclude` without its conclusion, is refused with a code in JUSTIFICATION_REFUSALS", () => {
   const { w, inquiry } = takenUp();
   /* the real basis-versions over this record answers the conclusion the act delegates (contradiction R36; its R16) */
   const real = basisVersionsOf(w.host, { record: w.record, membership: w.membership, promotion: w.promotion,
@@ -149,8 +142,7 @@ test("R19: contradictionresolve, graded `reasoned`, concluding through basis-ver
   }
 });
 
-test("R19: resolutiondefect, graded `reasoned`, is refused without its reason with a code in JUSTIFICATION_REFUSALS, "
-   + "and accepted with one", () => {
+test("R19: resolutiondefect, graded `reasoned`, is refused without its reason with a code in JUSTIFICATION_REFUSALS, and accepted with one", () => {
   const w = seeded();
   assert.equal(RUNGS.resolutiondefect, "reasoned");
   const args = { captureSha: "capA", ref: "ref:1", entityId: "E1", by: M1 };
@@ -186,8 +178,7 @@ const halfHidden = () => {
   return { w, inquiry: id };
 };
 
-test("R14: contradiction_sides_seen is whether the viewer sees both sides of the linked candidate — contradiction's "
-   + "candidateSidesSeen, asked of `viewer` — and null wherever contradiction_inquiry is not true", () => {
+test("R14: contradiction_sides_seen is whether the viewer sees both sides of the linked candidate — contradiction's candidateSidesSeen, asked of `viewer` — and null wherever contradiction_inquiry is not true", () => {
   const { w, inquiry } = halfHidden();
   const a = factsOf(w);
   const as = (viewer) => a.affordanceFacts({ target: inquiry, viewer, identity: viewer, author: viewer });
@@ -210,8 +201,7 @@ test("R14: contradiction_sides_seen is whether the viewer sees both sides of the
                     a.affordanceFacts({ target: INFO.a, viewer: M1 }).contradiction_sides_seen], [null, null]);
 });
 
-test("R8 R18: contradictionresolve is withheld from a viewer who cannot see both sides, whom resolve refuses "
-   + "NOT_A_CONTRADICTION_INQUIRY, and offered to one who can, whose well-formed resolve is accepted", () => {
+test("R8 R18: contradictionresolve is withheld from a viewer who cannot see both sides, whom resolve refuses NOT_A_CONTRADICTION_INQUIRY, and offered to one who can, whose well-formed resolve is accepted", () => {
   const { w, inquiry } = halfHidden();
   const offered = (v) => deriveActs(factsOf(w).affordanceFacts({ target: inquiry, viewer: v, identity: v, author: v }))
     .map((x) => x.id);
