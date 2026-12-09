@@ -8,6 +8,11 @@ import assert from "node:assert/strict";
 import { world, block, version, merge, V } from "../basis-versions/fixture.mjs";
 import { seeded, V as IV } from "../intent/fixture.mjs";
 import { JUSTIFICATION_REFUSALS, RUNGS, RUNG_ABSENT } from "../../../src/op-grades/index.mjs";
+/** @import { NarrowArgs } from "../../../src/basis-versions/index.mjs" */
+
+/** Whether a refusal's code is one of the justification family's: a code absent, or not a text, is not.
+ *  @param {unknown} code @returns {boolean} */
+const inFamily = (code) => typeof code === "string" && JUSTIFICATION_REFUSALS.includes(code);
 
 test("R19: narrow, graded `reasoned` (K211), called well-formed but without its account of what changed, is refused with a code in JUSTIFICATION_REFUSALS, and with one it is accepted", () => {
   const DOC = "INFO-2026-0001-a", Q2 = "INQ-2026-0002-r", Q = "INQ-2026-0001-q";
@@ -15,13 +20,14 @@ test("R19: narrow, graded `reasoned` (K211), called well-formed but without its 
   w.doc(DOC);
   assert.equal(w.inquiry(Q2, block({})).ok, true);
   assert.equal(w.inquiry(Q, block(merge(version("first", [DOC, Q2], { claim: "the claim" }), { grounds: [], legs: [] }))).ok, true);
+  /** @type {NarrowArgs} */
   const args = { target: Q, version: "first", ord: 0, author: "member:alice", viewer: V("alice"), name: "first narrowed",
                  extent: { extent_kind: "pdf-page", extent_page: "2" } };
   assert.equal(RUNGS.narrow, "reasoned");
   for (const description of [undefined, "", "   "]) {
     const r = w.bv.narrow({ ...args, description });
     if (!("reason" in r)) assert.fail(`${JSON.stringify(description)}: ${JSON.stringify(r).slice(0, 400)}`);
-    assert.ok(JUSTIFICATION_REFUSALS.includes(r.reason), `${JSON.stringify(description)}: ${r.reason}`);
+    assert.ok(inFamily(r.reason), `${JSON.stringify(description)}: ${r.reason}`);
   }
   assert.equal(w.bv.narrow({ ...args, description: "points at page three, where the vote is recorded" }).ok, true);
 });
@@ -36,7 +42,7 @@ test("R19: triage, graded `reasoned` (K219), is refused without a reason where i
   for (const act of ["defer", "dismiss"])
     for (const reason of [undefined, "", "  "]) {
       const r = w.i.triage({ proposal: "monitoring::c-2", act, reason, author: IV("bob") });
-      assert.ok(JUSTIFICATION_REFUSALS.includes(r.reason), `${act} ${JSON.stringify(reason)}: ${r.reason}`);
+      assert.ok(inFamily(r.reason), `${act} ${JSON.stringify(reason)}: ${r.reason}`);
     }
   assert.equal(w.i.triage({ proposal: "monitoring::c-1", act: "adopt", project: w.P, author: IV("bob"), viewer: IV("bob") }).ok, true);
   assert.equal(w.i.triage({ proposal: "monitoring::c-2", act: "defer", reason: "not now", author: IV("bob"), viewer: IV("bob") }).ok, true);
@@ -48,74 +54,73 @@ test("R19: triage, graded `reasoned` (K219), is refused without a reason where i
 import { world as cWorld, V as CV } from "../consequences/fixture.mjs";
 import { seeded as escSeeded, opened, toStage, V as EV } from "../escalation/fixture.mjs";
 
+/* The scene: its world, the consequence recorded (`id`) and the content row its addressing cites as evidence (`cid`). */
 const cScene = () => {
   const S = "STD-2026-0001-law", DOC = "INFO-2026-0001-doc", INQ = "INQ-2026-0001-cause";
   const w = cWorld();
-  w.D = w.determination("CONF-2026-0001-act", w.P, { [S]: "noncompliant" });
-  w.cid = w.figure(DOC, "Restored 100");
+  const D = w.determination("CONF-2026-0001-act", w.P, { [S]: "noncompliant" });
+  const cid = w.figure(DOC, "Restored 100");
   w.inquiryAt(INQ, "open", { target: DOC });
   w.inquiryAt(INQ, "concluded", { target: DOC, prior: "open" });
-  const r = w.c.consequenceRecord({ determination: w.D, standard: S, affected: { kind: "fund", description: "f" },
+  const r = w.c.consequenceRecord({ determination: D, standard: S, affected: { kind: "fund", description: "f" },
     period: { from: "2026-01-01", to: "2026-12-31" }, measure: { unit: "money", value: 10 }, basis: { rationale: "r" },
     causation: INQ, author: CV("alice") });
   assert.ok(!(r instanceof Promise), "consequenceRecord answers at once");
   assert.equal(r.ok, true, JSON.stringify(r));
   if (r.ok !== true) assert.fail(JSON.stringify(r).slice(0, 400));
-  w.id = r.id;
-  return w;
+  return { w, id: r.id, cid };
 };
 const NO_WHY = [undefined, "", "   "];
 
 test("R19: consequencerevise and addressedrecord, graded `reasoned` (K264), are refused without their reason with a code in JUSTIFICATION_REFUSALS, and accepted with one", () => {
   for (const reason of NO_WHY) {
-    const w = cScene();
-    const rv = w.c.consequenceRevise({ id: w.id, reason, author: CV("alice") });
+    const { w, id, cid } = cScene();
+    const rv = w.c.consequenceRevise({ id, reason, author: CV("alice") });
     assert.ok(!(rv instanceof Promise), "consequenceRevise answers at once");
     if (!("reason" in rv)) assert.fail(`revise ${JSON.stringify(reason)}: ${JSON.stringify(rv).slice(0, 200)}`);
-    assert.ok(JUSTIFICATION_REFUSALS.includes(rv.reason), `revise ${JSON.stringify(reason)}: ${JSON.stringify(rv).slice(0, 200)}`);
-    const ad = w.c.addressedRecord({ id: w.id, state: "addressed", evidence: [w.cid], reason, author: CV("alice") });
-    assert.ok(JUSTIFICATION_REFUSALS.includes(ad.reason), `addressed ${JSON.stringify(reason)}: ${JSON.stringify(ad).slice(0, 200)}`);
+    assert.ok(inFamily(rv.reason), `revise ${JSON.stringify(reason)}: ${JSON.stringify(rv).slice(0, 200)}`);
+    const ad = w.c.addressedRecord({ id, state: "addressed", evidence: [cid], reason, author: CV("alice") });
+    assert.ok(inFamily(ad.reason), `addressed ${JSON.stringify(reason)}: ${JSON.stringify(ad).slice(0, 200)}`);
   }
-  const w = cScene();
-  const ad = w.c.addressedRecord({ id: w.id, state: "addressed", evidence: [w.cid], reason: "the fund was restored", author: CV("alice") });
+  const { w, id, cid } = cScene();
+  const ad = w.c.addressedRecord({ id, state: "addressed", evidence: [cid], reason: "the fund was restored", author: CV("alice") });
   assert.equal(ad.ok, true, JSON.stringify(ad));
-  const rv = w.c.consequenceRevise({ id: w.id, reason: "the figure was corrected", author: CV("alice") });
+  const rv = w.c.consequenceRevise({ id, reason: "the figure was corrected", author: CV("alice") });
   assert.ok(!(rv instanceof Promise), "consequenceRevise answers at once");
   assert.equal(rv.ok, true, JSON.stringify(rv).slice(0, 300));
 });
 
 test("R19: escalationevaluate, escalationadvance, escalationdecline and escalationsuspend, graded `reasoned`, are refused without their reason with a code in JUSTIFICATION_REFUSALS, and accepted with one", () => {
-  const who = { author: EV("bob"), viewer: EV("bob") };
   for (const reason of NO_WHY) {
     const a = escSeeded(); opened(a);
-    for (const { op, r } of [{ op: "advance", r: a.esc.escalationAdvance({ id: a.E, to: 2, reason, ...who }) },
-                             { op: "decline", r: a.esc.escalationDecline({ id: a.E, to: 2, reason, ...who }) },
-                             { op: "suspend", r: a.esc.escalationSuspend({ id: a.E, reason, ...who }) }]) {
+    for (const { op, r } of [
+      { op: "advance", r: a.esc.escalationAdvance({ id: a.E, to: 2, reason, author: EV("bob"), viewer: EV("bob") }) },
+      { op: "decline", r: a.esc.escalationDecline({ id: a.E, to: 2, reason, author: EV("bob"), viewer: EV("bob") }) },
+      { op: "suspend", r: a.esc.escalationSuspend({ id: a.E, reason, author: EV("bob"), viewer: EV("bob") }) }]) {
       if (!("reason" in r)) assert.fail(`${op} ${JSON.stringify(reason)}: ${JSON.stringify(r).slice(0, 200)}`);
-      assert.ok(JUSTIFICATION_REFUSALS.includes(r.reason), `${op} ${JSON.stringify(reason)}: ${JSON.stringify(r).slice(0, 200)}`);
+      assert.ok(inFamily(r.reason), `${op} ${JSON.stringify(reason)}: ${JSON.stringify(r).slice(0, 200)}`);
     }
     const e = escSeeded(); toStage(e, 4);
-    const ev = e.esc.escalationEvaluate({ id: e.E, reading: "none", reason, ...who });
-    assert.ok(JUSTIFICATION_REFUSALS.includes(ev.reason), `evaluate ${JSON.stringify(reason)}: ${JSON.stringify(ev).slice(0, 200)}`);
+    const ev = e.esc.escalationEvaluate({ id: e.E, reading: "none", reason, author: EV("bob"), viewer: EV("bob") });
+    assert.ok(inFamily(ev.reason), `evaluate ${JSON.stringify(reason)}: ${JSON.stringify(ev).slice(0, 200)}`);
   }
   const a = escSeeded(); opened(a);
-  assert.equal(a.esc.escalationDecline({ id: a.E, to: 2, reason: "not yet", ...who }).ok, true);
-  assert.equal(a.esc.escalationAdvance({ id: a.E, to: 2, reason: "the notice is due", ...who }).ok, true);
+  assert.equal(a.esc.escalationDecline({ id: a.E, to: 2, reason: "not yet", author: EV("bob"), viewer: EV("bob") }).ok, true);
+  assert.equal(a.esc.escalationAdvance({ id: a.E, to: 2, reason: "the notice is due", author: EV("bob"), viewer: EV("bob") }).ok, true);
   const e = escSeeded(); toStage(e, 4);
-  const ev = e.esc.escalationEvaluate({ id: e.E, reading: "none", reason: "no response came", ...who });
+  const ev = e.esc.escalationEvaluate({ id: e.E, reading: "none", reason: "no response came", author: EV("bob"), viewer: EV("bob") });
   assert.equal(ev.ok, true, JSON.stringify(ev).slice(0, 300));
 });
 
 test("R19: escalationresume, graded `reversible` (K264), is taken back by a published act — a further suspension — and escalationsuspend, which it takes back, is stated at its higher rung `reasoned`", () => {
-  const who = { author: EV("bob"), viewer: EV("bob") };
   const w = escSeeded(); opened(w);
-  assert.equal(w.esc.escalationSuspend({ id: w.E, reason: "waiting on counsel", ...who }).ok, true);
-  assert.equal(w.esc.escalationResume({ id: w.E, ...who }).ok, true);
+  assert.equal(w.esc.escalationSuspend({ id: w.E, reason: "waiting on counsel", author: EV("bob"), viewer: EV("bob") }).ok, true);
+  assert.equal(w.esc.escalationResume({ id: w.E, author: EV("bob"), viewer: EV("bob") }).ok, true);
   assert.equal(w.esc.escalationRead({ id: w.E, viewer: EV("bob") }).state, "open");
-  assert.equal(w.esc.escalationSuspend({ id: w.E, reason: "waiting again", ...who }).ok, true);
+  assert.equal(w.esc.escalationSuspend({ id: w.E, reason: "waiting again", author: EV("bob"), viewer: EV("bob") }).ok, true);
   const state = () => w.esc.escalationRead({ id: w.E, viewer: EV("bob") }).state;
   assert.equal(state(), "suspended");
-  assert.equal(w.esc.escalationResume({ id: w.E, ...who }).ok, true);
+  assert.equal(w.esc.escalationResume({ id: w.E, author: EV("bob"), viewer: EV("bob") }).ok, true);
   assert.equal(state(), "open");
 });
 
