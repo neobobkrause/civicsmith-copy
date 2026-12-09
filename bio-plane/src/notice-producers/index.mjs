@@ -595,7 +595,7 @@ const ageFrom = (since, now, reason, zone = null) => {
  * at most `limit`, and the next cursor.
  * @typedef {(page: {after: string | number | null, limit: number}) => ReadingsEndedAnswer} ReadingsEnded
  */
-/** R29: what `readingsEnded` answers. @typedef {{ok: true, rows: ReadingRow[], next?: string | number | null}} ReadingsEndedAnswer */
+/** R29: what `readingsEnded` answers: its rows and the next cursor, or a refusal. @typedef {{ok: true, rows: ReadingRow[], next?: string | number | null} | {ok: false}} ReadingsEndedAnswer */
 /**
  * R29: one row of the plane's job table, as `readingsEnded` answers it.
  * @typedef {Object} ReadingRow

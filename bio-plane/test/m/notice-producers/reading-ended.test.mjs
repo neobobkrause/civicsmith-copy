@@ -90,7 +90,9 @@ test("R29 R1: a row older than 90 days is not told, the bound and window are sta
   const [ask] = asked;
   assert.ok(ask && ask.limit <= READING_ENDED_MAX);
   assert.deepEqual(r.facts.reading_ended, { bound: READING_ENDED_MAX, days: READING_ENDED_DAYS, truncated: false });
-  for (const readingsEnded of [() => { throw new Error("x"); }, () => ({ ok: false })]) {
+  /** @type {ReadingsEnded[]} a read that throws, and one that refuses */
+  const failing = [() => { throw new Error("x"); }, () => ({ ok: false })];
+  for (const readingsEnded of failing) {
     const bad = setup([], { readingsEnded }).run("m1");
     assert.deepEqual(ofKind(bad, KIND), []);
     assert.ok(bad.facts.failed.includes("readings"));
