@@ -50,3 +50,4 @@ Written only by ARCH (Process4 build text 2, section 8). One line per subject be
 - A conversion leaves unstated what a provider cannot yet take — arch/a-conversion-leaves-unstated-what-a-provider-cannot-yet-take.md
 - inquiry's tests pinned to inquiry-grammar's old wording — arch/inquiry-s-tests-pinned-to-inquiry-grammar-s-old-wording.md
 - A listing the tool cannot write — arch/a-listing-the-tool-cannot-write.md
+- A module's test that walks every other module's families — arch/a-module-s-test-that-walks-every-other-module-s-families.md
