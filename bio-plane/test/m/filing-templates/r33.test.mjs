@@ -5,13 +5,16 @@
    and the profile read, each beside the control the requirement names. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import { seeded, V, TEST, TEXT, PRO_REVIEW, reviewedOf } from "./fixture.mjs";
 import * as ft from "../../../src/filing-templates/index.mjs";
 import * as jurisdictions from "../../../../jurisdictions/index.mjs";
-import { word } from "../../../src/setup-words/index.mjs";
+import { word, WORD_ROWS } from "../../../src/setup-words/index.mjs";
+/** @import { Seeded } from "./fixture.mjs" */
+/** @import { Template } from "../../../../jurisdictions/types.mjs" */
+/** The fields a test sets on a call, over its defaults. @typedef {{readonly [field: string]: unknown}} Fields */
 
-const WORDS = JSON.parse(await readFile(new URL("../../../../docs/development/ux-substrate/screens/words.json", import.meta.url), "utf8")).words;
+/* words.json's own rows, as setup-words' list holds them (origin "design", each key and English as the file gives them) */
+const WORDS = WORD_ROWS.filter((r) => r[5] === "design");
 const A = V("alice"), B = V("bob"), F = V("frank");
 const SENTENCE = word("filing-templates.rfc_quoting_sentence");
 const ROW = ft.FILING_TEMPLATE_CHECKS.RFC_QUOTING_MISSING;
@@ -22,24 +25,34 @@ const BODY = "To the {{counterparty_role}}: {{group}} asks for your comment on {
 
 /* the test profile with a request-for-comment kind at Tier 1 (a file template and a brief one, with and without the
    sentence), handed in as `jurisdictions`; every profile template attributed whole (R15) so only R33 withholds */
+/** @param {string} id @param {string} use @param {string} text @returns {Template} */
 const profileTemplate = (id, use, text) => ({ id, version: 1, use, text, notes: "A made-up template for tests.", authored_by: "Ada Example",
   contributors: [], reviews: [], approved_by: "Cy Example", approved_at: "2026-09-01", basis: "TEST", purpose: "initial", name: id, sources: [] });
 /* attributed whole (R15): reviewedOf attributes before its edit runs, so the edit does it for what it adds */
+/** @param {Template} t @returns {Template} */
 const whole = (t) => ({ ...t, sources: [{ citation: "P.E.B.L. § 1" }], reviews: [PRO_REVIEW] });
 const withRfc = () => reviewedOf(jurisdictions, (p) => {
-  if (p.id !== TEST || p.action_kinds.some((k) => k.kind === RFC)) return;
-  p.action_kinds.push({ kind: RFC, label: word("screen.start-send.kind.request_for_comment"), tier: 1, shape: "recognition", basis: "TEST",
+  if (p.id !== TEST) return;
+  const kinds = p.action_kinds;
+  assert.ok(kinds);
+  if (kinds.some((k) => k.kind === RFC)) return;
+  kinds.push({ kind: RFC, label: word("screen.start-send.kind.request_for_comment"), tier: 1, shape: "recognition", basis: "TEST",
     venue: { name: "the Harbour District office", how: "mail", basis: "TEST" },
     templates: [profileTemplate("TPL-test-rfc-with", "file", `${BODY} ${SENTENCE}`), profileTemplate("TPL-test-rfc-without", "file", BODY),
                 profileTemplate("TPL-test-rfc-brief", "brief", BODY)].map(whole) });
 });
 const world = () => seeded({ jur: withRfc() });
+const ROWS = new Map(Object.entries(ft.FILING_TEMPLATE_CHECKS));
+/** The row of code `c` in this module's table. @param {string} c */
+const row = (c) => { const r = ROWS.get(c); assert.ok(r, c); return r; };
+/** @param {string} c */
 const refused = (r, c) => {
-  assert.deepEqual([r.ok, r.reason, r.code, r.check, r.translation], [false, c, c, ft.FILING_TEMPLATE_CHECKS[c].check, ft.FILING_TEMPLATE_CHECKS[c].translation],
+  assert.deepEqual([r.ok, r.reason, r.code, r.check, r.translation], [false, c, c, row(c).check, row(c).translation],
                    JSON.stringify(r).slice(0, 300));
   return r;
 };
-/* a version of `kind`/`use` carrying `text`, in review, with frank's member review of no concerns (Tier 1 asks no more) */
+/** A version of `kind`/`use` carrying `text`, in review, with frank's member review of no concerns (Tier 1 asks no more).
+ *  @param {Seeded} w @param {{kind?: string, use?: string, text?: string, name?: string, reviewed?: boolean}} [opts] */
 const inReview = (w, { kind = RFC, use = "file", text = BODY, name = `${kind} ${use}`, reviewed = true } = {}) => {
   const d = w.ft.templateDraft({ project: w.P, kind, use, profiles: [TEST], name, text, author: A, viewer: A });
   assert.equal(d.ok, true, JSON.stringify(d));
@@ -47,14 +60,16 @@ const inReview = (w, { kind = RFC, use = "file", text = BODY, name = `${kind} ${
   if (reviewed) assert.equal(w.ft.templateReview({ version: d.version, outcome: "no_concerns", scope: "all", author: F, viewer: F }).ok, true);
   return d;
 };
+/** @param {Seeded} w @param {string} version @param {Fields} [x] */
 const approve = (w, version, x = {}) => w.ft.templateApprove({ version, by: B, viewer: B, ...x });
 
 test("R33 RFC_QUOTING_SENTENCE is the sentence filings held, unchanged (K2953), read by key from words.json's filing-templates.rfc_quoting_sentence (DEC-260)", () => {
   assert.equal(ft.RFC_QUOTING_SENTENCE, SENTENCE);
-  const held = (key) => WORDS.find((x) => x.key === key)?.en;
+  /** @param {string} key */
+  const held = (key) => WORDS.find((x) => x[0] === key)?.[1];
   assert.equal(held("filing-templates.rfc_quoting_sentence"), SENTENCE, "the word the module reads");
   assert.equal(held("refusal.RFC_QUOTING_MISSING"), RFC_TRANSLATION, "the word the row reads");
-  assert.equal(WORDS.some((x) => x.key === "rfc.quoting"), false, "no rfc.quoting: the sentence is not filings' keyed row (DEC-234, K3357)");
+  assert.equal(WORDS.some((x) => x[0] === "rfc.quoting"), false, "no rfc.quoting: the sentence is not filings' keyed row (DEC-234, K3357)");
 });
 
 test("R33 rfcQuotingRefusal answers C-115.47 RFC_QUOTING_MISSING with its row, extra fields merged, when the text lacks the sentence; control: a text holding it answers null", () => {
@@ -145,8 +160,10 @@ test("R33 a profile template of the kind and use lacking the sentence is not off
 test("R33 R15's other reasons come first: a profile template of the kind lacking both a part of its attribution and the sentence reads TEMPLATE_NOT_REVIEWED", () => {
   const w = seeded({ jur: { ...jurisdictions, get: (id) => {
     const p = jurisdictions.get(id);
-    if (p && p.id === TEST && !p.action_kinds.some((k) => k.kind === RFC))
-      p.action_kinds.push({ kind: RFC, label: word("screen.start-send.kind.request_for_comment"), tier: 1, shape: "recognition", basis: "TEST",
+    const kinds = p && p.id === TEST ? p.action_kinds : [];
+    assert.ok(kinds);
+    if (p && p.id === TEST && !kinds.some((k) => k.kind === RFC))
+      kinds.push({ kind: RFC, label: word("screen.start-send.kind.request_for_comment"), tier: 1, shape: "recognition", basis: "TEST",
         venue: { name: "the Harbour District office", how: "mail", basis: "TEST" }, templates: [profileTemplate("TPL-test-rfc-bare", "file", BODY)] });
     return p;
   } } });

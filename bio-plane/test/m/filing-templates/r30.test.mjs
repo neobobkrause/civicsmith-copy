@@ -15,10 +15,13 @@ const ROW = ft.FILING_TEMPLATE_CHECKS.TEMPLATE_BLANK_UNKNOWN;
 const SITE = { fn: "blankUnknownRefusal", region: "is-template-blank" };
 const answered = (r) => [r.ok, r.reason, r.code, r.check, r.translation];
 const BLANK = [false, "TEMPLATE_BLANK_UNKNOWN", "TEMPLATE_BLANK_UNKNOWN", "C-125.4", ROW.translation];
-/* the harbour profile with one template whose text names `text`'s blanks, attributed whole (R15's four parts) */
+/** The harbour profile with one template whose text names `text`'s blanks, attributed whole (R15's four parts).
+ *  @param {string} text */
 const withProfileText = (text) => {
   const p = structuredClone(twoProfiles.get(HARBOUR));
-  p.action_kinds[0].template = { id: "TPL-test-r30", version: 1, use: "file", name: "R30 probe", text, notes: "",
+  const kind = p?.action_kinds?.[0];
+  assert.ok(p && kind);
+  kind.template = { id: "TPL-test-r30", version: 1, use: "file", name: "R30 probe", text, notes: "",
     authored_by: "Ada Example", contributors: [], reviews: [], approved_by: "Cy Example", approved_at: "2026-09-02", basis: "TEST",
     sources: [{ citation: "P.E.B.L. § 1" }] };
   return reviewedOf({ ...twoProfiles, get: (id) => (id === HARBOUR ? structuredClone(p) : twoProfiles.get(id)) });
@@ -26,9 +29,10 @@ const withProfileText = (text) => {
 
 test("R30 C-125.4 TEMPLATE_BLANK_UNKNOWN: a group's draft, revision and proposal naming an unknown blank, and a profile template naming one, each answer the same code, check and translation, naming the first unknown blank; the controls with known blanks are accepted and offered", () => {
   const w = seeded();
+  /** @param {string} text @param {string} name */
   const make = (text, name) => w.ft.templateDraft({ project: w.P, kind: "records_request", use: "file", profiles: [TEST], name, text,
                                                     author: A, viewer: A });
-  const before = w.snapshot();
+  const templatesBefore = w.count("tpl_templates");
   const bad = "To {{counterparty_role}}: {{mayor_name}} and {{zz}} for {{group}}";
   const d = make(bad, "Bad");
   const ok = make(TEXT, "Good");
@@ -42,7 +46,7 @@ test("R30 C-125.4 TEMPLATE_BLANK_UNKNOWN: a group's draft, revision and proposal
   }
   assert.equal(w.ft.templateRevise({ version: ok.version, text: "{{law}} {{date}}", author: B, viewer: B }).ok, true, "control: revision");
   assert.equal(w.ft.templatePropose({ kind: "records_request", text: TEXT, why: "w", proposer: MACHINE, viewer: MACHINE }).ok, true, "control: proposal");
-  assert.equal(w.count("tpl_templates") - JSON.parse(before.tpl_templates).length, 1, "the refused draft wrote no template");
+  assert.equal(w.count("tpl_templates") - templatesBefore, 1, "the refused draft wrote no template");
   /* the profile template naming one: not offered, answering the same row, by id, by name, and in its read */
   const pw = seeded({ profiles: [HARBOUR], jur: withProfileText(bad) });
   const o = pw.ft.offeredVersion({ template: "TPL-test-r30", viewer: A });
@@ -79,8 +83,11 @@ test("R30 the row's where names the one site, blankUnknownRefusal (R32), its reg
   assert.ok(spelled.length >= 1);
   for (const at of spelled) assert.ok(at > i && at < j, `spelled at ${at}, outside the one site`);
   /* every other module file holds the code only as the row's key */
-  for (const f of ["blanks.mjs", "schema.mjs"])
-    assert.ok(!(await readFile(new URL(`../../../src/filing-templates/${f}`, import.meta.url), "utf8")).includes("TEMPLATE_BLANK_UNKNOWN"), f);
+  /** @type {[string, URL][]} */
+  const others = [["blanks.mjs", new URL("../../../src/filing-templates/blanks.mjs", import.meta.url)],
+                  ["schema.mjs", new URL("../../../src/filing-templates/schema.mjs", import.meta.url)]];
+  for (const [f, file] of others)
+    assert.ok(!(await readFile(file, "utf8")).includes("TEMPLATE_BLANK_UNKNOWN"), f);
   /* control: another of this module's rows names its own site, not this one */
   assert.notEqual(ft.FILING_TEMPLATE_CHECKS.TEMPLATE_TEXT_REFUSED.where, ROW.where);
 });

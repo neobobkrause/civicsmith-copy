@@ -5,22 +5,27 @@
    the reads answer it, beside its control, the same template offered once its attribution is whole. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import { seeded, V, TEST, TEXT, reviewedOf, PROFILE_IDS } from "./fixture.mjs";
 import * as ft from "../../../src/filing-templates/index.mjs";
 import * as jurisdictions from "../../../../jurisdictions/index.mjs";
 import { canonicalJson, sha256HexSync } from "../../../src/record-grammar/index.mjs";
-import { word, hasWord } from "../../../src/setup-words/index.mjs";
+import { word, hasWord, WORD_ROWS } from "../../../src/setup-words/index.mjs";
+/** @import { Jurisdictions } from "./fixture.mjs" */
+/** @import { Profile } from "../../../../jurisdictions/types.mjs" */
 
-const WORDS = JSON.parse(await readFile(new URL("../../../../docs/development/ux-substrate/screens/words.json",
-  import.meta.url), "utf8")).words;
+/* words.json's own rows, as setup-words' list holds them (origin "design", each key and English as the file gives them) */
+const WORDS = WORD_ROWS.filter((r) => r[5] === "design");
+/** The English words.json holds for `key`. @param {string} key */
 const en = (key) => {
-  const w = WORDS.find((x) => x.key === key);
+  const w = WORDS.find((x) => x[0] === key);
   assert.ok(w, `words.json holds ${key}`);
-  return w.en;
+  return w[1];
 };
 const A = V("alice");
 const rows = ft.FILING_TEMPLATE_CHECKS;
+const ROWS = new Map(Object.entries(rows));
+/** The row of code `c` in this module's table. @param {string} c */
+const rowOf = (c) => { const r = ROWS.get(c); assert.ok(r, c); return r; };
 /* the RFC row's word, read by key from words.json (DEC-260); pinned as r33.test.mjs pins it */
 const RFC_TRANSLATION = word("refusal.RFC_QUOTING_MISSING");
 const AT = (fn, region) => `src/filing-templates/index.mjs ${fn} > ${region}`;
@@ -34,6 +39,8 @@ const COURT_PETITION = word("refusal.TEMPLATE_COURT_PETITION");
    sha256 of each one's check and where, so none moves. A translation is the list's word, read by key (K3810), never
    pinned here as text. */
 const KEPT = { count: 42, sha256: "7a3cefaa2f6f8e3d279f80546075bd616883b43155a619563651b65872160621" };
+/** The test profile with one edit, handed in as jurisdictions.
+ *  @param {(p: Profile) => void} edit @param {Jurisdictions} [base] @returns {Jurisdictions} */
 const editedOf = (edit, base = jurisdictions) => ({ ...base, get: (id) => { const p = base.get(id); if (p && p.id === TEST) edit(p); return p; } });
 
 test("R29 C-125.33 TEMPLATE_NOT_REVIEWED reads words.json's refusal.TEMPLATE_NOT_REVIEWED by key from FILING_TEMPLATES_WORDS, never a copy; its code, number and where unmoved; T45's words answered no longer", () => {
@@ -65,18 +72,19 @@ test("R29 C-125.34 TEMPLATE_COURT_PETITION reads words.json's refusal.TEMPLATE_C
   assert.deepEqual([Object.keys(kept).length, sha256HexSync(canonicalJson(kept))], [KEPT.count, KEPT.sha256],
     "no other row's check or where moved");
   for (const code of Object.keys(kept)) {
-    assert.ok(!Object.values(ft.FILING_TEMPLATES_WORDS).includes(rows[code].translation), code);
-    if (hasWord(`refusal.${code}`)) assert.equal(rows[code].translation, word(`refusal.${code}`), `${code}: the list's word, by key`);
+    assert.ok(!Object.values(ft.FILING_TEMPLATES_WORDS).includes(rowOf(code).translation), code);
+    if (hasWord(`refusal.${code}`)) assert.equal(rowOf(code).translation, word(`refusal.${code}`), `${code}: the list's word, by key`);
   }
 });
 
 test("R29 the refusal is answered by the reads with words.json's sentence and R15's lacks beside it, behaviour unmoved; the control, the same templates with their attribution whole, are offered", () => {
   const w = seeded();
-  const want = { "TPL-test-records-request": ["sources"], "TPL-test-bylaw-complaint": ["sources", "professional_review"],
-                 "TPL-test-commitment-brief": ["sources", "professional_review"], "TPL-test-recognition": ["professional_review"],
-                 "TPL-test-recognition-follow-up": ["professional_review"] };
+  /** @type {[string, string[]][]} */
+  const want = [["TPL-test-records-request", ["sources"]], ["TPL-test-bylaw-complaint", ["sources", "professional_review"]],
+                ["TPL-test-commitment-brief", ["sources", "professional_review"]], ["TPL-test-recognition", ["professional_review"]],
+                ["TPL-test-recognition-follow-up", ["professional_review"]]];
   const before = w.snapshot();
-  for (const [id, lacks] of Object.entries(want)) {
+  for (const [id, lacks] of want) {
     const o = w.ft.offeredVersion({ template: id, viewer: A });
     assert.deepEqual([o.ok, o.reason, o.code, o.check, o.translation], [false, "TEMPLATE_NOT_REVIEWED", "TEMPLATE_NOT_REVIEWED", "C-125.33",
                                                                          en("refusal.TEMPLATE_NOT_REVIEWED")], id);
@@ -95,7 +103,11 @@ test("R29 the refusal is answered by the reads with words.json's sentence and R1
   const ok = seeded({ jur: reviewedOf() });
   for (const id of PROFILE_IDS) assert.equal(ok.ft.offeredVersion({ template: id, viewer: A }).ok, true, id);
   /* C-125.34, as the draft answers it, keeps its words */
-  const cp = seeded({ jur: editedOf((p) => { p.action_kinds.find((k) => k.kind === "bylaw_complaint").venue.how = "court"; }) });
+  const cp = seeded({ jur: editedOf((p) => {
+    const venue = (p.action_kinds ?? []).find((k) => k.kind === "bylaw_complaint")?.venue;
+    assert.ok(venue);
+    venue.how = "court";
+  }) });
   const c = cp.ft.templateDraft({ project: cp.P, kind: "bylaw_complaint", use: "file", profiles: [TEST], name: "P", text: TEXT, author: A, viewer: A });
   assert.deepEqual([c.reason, c.check, c.translation], ["TEMPLATE_COURT_PETITION", "C-125.34", COURT_PETITION]);
 });
