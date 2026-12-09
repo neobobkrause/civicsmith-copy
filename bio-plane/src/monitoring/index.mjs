@@ -3786,11 +3786,12 @@ export class Monitoring {
                              LEFT JOIN ${PROJECTION_TABLE} bp ON bp.bundle_id = b.bundle_id WHERE r.capture_sha = ?`, sha));
       /* the findings that rest on it, where any do */
       /** @type {WatchedCapture} */
-      const o = findings
-        ? { capture: sha, bundle: r ? r.bundle_id : null, monitored: !!(r && r.monitored === 1),
-            locator: r ? r.locator ?? null : null, rests_on: [rests], findings }
-        : { capture: sha, bundle: r ? r.bundle_id : null, monitored: !!(r && r.monitored === 1),
-            locator: r ? r.locator ?? null : null, rests_on: [rests] };
+      let o;
+      if (findings)
+        o = { capture: sha, bundle: r ? r.bundle_id : null, monitored: !!(r && r.monitored === 1),
+              locator: r ? r.locator ?? null : null, rests_on: [rests], findings };
+      else o = { capture: sha, bundle: r ? r.bundle_id : null, monitored: !!(r && r.monitored === 1),
+                 locator: r ? r.locator ?? null : null, rests_on: [rests] };
       bySha.set(sha, o);
       out.push(o);
     }
