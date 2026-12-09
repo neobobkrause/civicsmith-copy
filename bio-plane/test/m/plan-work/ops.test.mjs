@@ -5,7 +5,6 @@ import assert from "node:assert/strict";
 import { world, V } from "./fixture.mjs";
 import { planWorkOps } from "../../../src/plan-work/index.mjs";
 /** @import { PlanWorkOps } from "../../../src/plan-work/index.mjs" */
-/** @import { PlanWorkWorldParts } from "./fixture.mjs" */
 
 /** The op named, run on the ops as the door builds them. @param {PlanWorkOps} ops @param {string} name @returns {unknown} */
 const run = (ops, name) => {
@@ -35,7 +34,8 @@ const said = (v) => {
 /** A refusal's code (its reason where it carries none), as the fixture's `code` reads it. @param {unknown} v */
 const code = (v) => said(v).code ?? said(v).reason;
 
-/** @param {PlanWorkWorldParts} w @param {string} name @param {{readonly [stamp: string]: string}} query @param {unknown} [body] */
+/** The op named, asked of plan-work's ops over the world `w` (its kind left unstated, as the fixture hands it back).
+ *  @param {string} name @param {{readonly [stamp: string]: string}} query @param {unknown} [body] */
 const op = (w, name, query, body = {}) => {
   const url = new URL(`https://x/?op=${name}&${new URLSearchParams(query)}`);
   return run(planWorkOps(w.pw, url, body), name);

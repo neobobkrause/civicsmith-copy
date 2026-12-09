@@ -143,7 +143,8 @@ export function world(opts = {}) {
     now: () => w.clock.now, ...(opts.deps || {}) });
   let nc = 0;
   /* plan-work's parts, written onto action-plans' world as one object (its kind stated: the hooks are absent until a test
-     sets one) */
+     sets one). The world is handed back with its kind left unstated: it carries action-plans' part, whose kind is
+     action-plans' and unstated until action-plans states its code. */
   const whole = Object.assign(w, /** @type {PlanWorkWorldParts} */ ({ pw, cures, drafts, holds: actionHolds, replies: actionReplies, dutyCalls, transitionCalls, guides, runs,
     /** Start a chosen option addressed to the office and answer its action's id. */
     started: (fields = {}, extra = {}) => {
@@ -161,7 +162,9 @@ export function world(opts = {}) {
      *  `received` one sets off actions' response listener (its R95), plan-work's re-examination among them. */
     correspond: (action, direction, at = "2026-10-02", extra = {}) => {
       const held = extra.artifactSha ? {} : direction === "no_response" ? {} : { account: "told by phone" };
-      const r = w.actions.actionCorrespond({ target: action, direction, at, ...held, author: V("bob"), viewer: V("bob"), ...extra });
+      /* actions' answer, left unstated: its stated kinds do not set its refusal (whose `ok` is any boolean) apart from the
+         entry's answer, which holds the position */
+      const r = /** @type {*} */ (w.actions.actionCorrespond({ target: action, direction, at, ...held, author: V("bob"), viewer: V("bob"), ...extra }));
       if (!r.ok) throw new Error(`fixture correspond refused: ${JSON.stringify(r).slice(0, 300)}`);
       return r.ord;
     },
@@ -177,8 +180,9 @@ export function world(opts = {}) {
       if (!r.ok) throw new Error(`fixture capture refused: ${JSON.stringify(r).slice(0, 300)}`);
       return sha;
     },
-    /** The position the next correspondence entry on an action will take. */
-    nextOrd: (action) => (w.actions.actionRead({ id: action, viewer: V("bob") }).correspondence || []).length,
+    /** The position the next correspondence entry on an action will take (actions' answer read as given, left unstated:
+     *  its stated kind does not set the entries apart as a list). */
+    nextOrd: (action) => (/** @type {*} */ (w.actions.actionRead({ id: action, viewer: V("bob") })).correspondence || []).length,
     /** Let the listener's asynchronous part (the run's opening) finish. */
     settle: async () => { for (let i = 0; i < 5; i++) await new Promise((/** @type {(value: void) => void} */ r) => { setImmediate(r); }); },
     /** What a response set off, per plan, oldest first: `[{plan, marks, run}]`. */
@@ -188,7 +192,7 @@ export function world(opts = {}) {
     /** plan-work's listener called directly, as actions' R95 calls it (for a call actions itself never makes). */
     respond: (action, ord, project = w.P, recorder = V("bob")) => whole.pw.onResponse({ action, ord, project, recorder, at: w.clock.now }),
   }));
-  return whole;
+  return w;
 }
 
 /**

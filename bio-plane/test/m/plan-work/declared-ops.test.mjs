@@ -7,7 +7,7 @@ import { declaredOpHolds } from "../../declared-ops.mjs";
 import { DECLARED_OPS, planWorkOps } from "../../../src/plan-work/index.mjs";
 import { world, by } from "./fixture.mjs";
 /** @import { OpFields, OpDeclaration } from "../../declared-ops.mjs" */
-/** @import { PlanWork, PlanWorkOps } from "../../../src/plan-work/index.mjs" */
+/** @import { PlanWorkOps } from "../../../src/plan-work/index.mjs" */
 /** What an answer says, as `sameCode` compares it: whether it is ok, and its code, else its reason; none of a value that
  *  is no object. @param {unknown} v @returns {[unknown, unknown]} */
 const said = (v) => {
@@ -17,14 +17,14 @@ const said = (v) => {
 };
 /** @param {unknown} x @param {unknown} y */
 const sameCode = (x, y) => x && y && said(x)[0] === said(y)[0] && said(x)[1] === said(y)[1];
-/** What a call is run in: plan-work over the world, and the clock item alice takes up. @typedef {{readonly pw: PlanWork, readonly clockItem: unknown}} Env */
-/* a world with a started action whose first clock entry is the item alice takes up */
+/* a world with a started action whose first clock entry is the item alice takes up: what a call is run in (`env`), its kind
+   left unstated, as the fixture hands the world back (it carries action-plans' part) */
 const mkWorld = () => {
   const w = world();
   const s = w.started({ subjects: [w.S1], dates: [{ date: "2026-11-01", basis: "statute" }] });
   return { ...w, clockItem: { kind: "clock", action: s.action, entry: 0 } };
 };
-/** @param {OpFields} fields @param {Env} env @returns {OpFields} */
+/** @param {OpFields} fields @param {*} env @returns {OpFields} */
 const seeded = (fields, env) => ("item" in fields ? { ...fields, item: env.clockItem } : fields);
 /** The declaration as declared-ops reads it: its fields, copied. @param {{readonly fields: {readonly accepts: readonly string[],
  *  readonly requires: readonly string[]}}} d @returns {OpDeclaration} */
@@ -50,9 +50,9 @@ const run = (ops, op) => {
   }
 };
 /* the call as the door runs it: the stamps and every field in the address, the fields as the body, the arm asked of a fresh owner */
-/** @param {string} op @param {{readonly [stamp: string]: string}} [stamps] @param {(() => Promise<Env>) | null} [setup]
- *  @param {((url: URL, fields: OpFields, env: Env, op: string) => unknown) | null} [invoke]
- *  @param {((given: OpFields, env: Env) => OpFields) | null} [adapt] */
+/** @param {string} op @param {{readonly [stamp: string]: string}} [stamps] @param {(() => Promise<*>) | null} [setup]
+ *  @param {((url: URL, fields: OpFields, env: *, op: string) => unknown) | null} [invoke]
+ *  @param {((given: OpFields, env: *) => OpFields) | null} [adapt] */
 const mk = (op, stamps = {}, setup = null, invoke = null, adapt = null) => /** @param {OpFields} given */ async (given) => {
   const env = setup ? await setup() : await (mkWorld());
   const fields = adapt ? adapt(given, env) : given;

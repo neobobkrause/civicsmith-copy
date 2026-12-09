@@ -8,7 +8,7 @@ import { INTERNAL as DUTIES_INTERNAL } from "../../../src/duties/index.mjs";
 import { escalationRead } from "../escalation/fixtures.mjs";
 import { transitionsUnknownDuty } from "../duties/fixtures.mjs";
 /** @import { PlanWork, DutiesArgs, TakeUpArgs, Fields } from "../../../src/plan-work/index.mjs" */
-/** @import { PlanWorkWorldParts, Started } from "./fixture.mjs" */
+/** @import { Started } from "./fixture.mjs" */
 
 /** A matter's promise-duties; a refusal fails the test (its duties were read). @param {PlanWork} pw @param {DutiesArgs} a */
 const dutiesOf = (pw, a) => { const r = pw.matterPromiseDuties(a); if (!("all_met" in r)) assert.fail(`refused: ${JSON.stringify(r)}`); return r; };
@@ -38,7 +38,8 @@ function setup() {
   assert.equal(h.ok, true, JSON.stringify(h));
   return { w, s };
 }
-/** Each kind of item there is to take up on the world's plan, by its kind. @param {PlanWorkWorldParts} w @param {Started} s
+/** Each kind of item there is to take up on the world's plan, by its kind (the world's kind left unstated, as the
+ *  fixture hands it back). @param {Started} s
  *  @returns {{readonly [kind: string]: Fields}} */
 const ITEMS = (w, s) => ({
   clock: { kind: "clock", action: s.action, entry: 0 },
@@ -105,7 +106,7 @@ test("R11: takeUpsFor pages after a cursor and, for a viewer, lists only items s
   assert.deepEqual(w.pw.takeUpsFor({ viewer: V("dave") }).items, []);
 });
 
-/** The key of the world's matter S1. @param {PlanWorkWorldParts} w */
+/** The key of the world's matter S1 (the world's kind left unstated, as the fixture hands it back). */
 const KEY = (w) => `outcome:${w.D}#STD-2026-0001-a`;
 
 test("R13: matterPromiseDuties reads the adopted duties arising in the captures of the received entries of the plan's actions serving the matter, with all_met and partial", () => {

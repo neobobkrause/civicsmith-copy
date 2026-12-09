@@ -6,7 +6,6 @@ import { noSuchPlan, refusePlanClosed } from "../../../src/action-plans/index.mj
 import { PLAN_WORK_CHECKS } from "../../../src/plan-work/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 /** @import { PlanWork, PlanReadArgs, RhythmArgs, ReviewArgs } from "../../../src/plan-work/index.mjs" */
-/** @import { PlanWorkWorldParts } from "./fixture.mjs" */
 
 /** The plan's timeline; a refusal fails the test (its items were read). @param {PlanWork} pw @param {PlanReadArgs} a */
 const timelineOf = (pw, a) => { const t = pw.planTimeline(a); if (!("items" in t)) assert.fail(`refused: ${JSON.stringify(t)}`); return t; };
@@ -82,7 +81,8 @@ test("R3: what the viewer may not see is withheld whole; an outsider reads the p
 });
 
 const WEEKLY = { rrule: "FREQ=WEEKLY;BYDAY=MO", dtstart: "2026-10-05", zone: "America/Los_Angeles" };
-/** A rhythm set on the world's plan by bob, unless `extra` says who. @param {PlanWorkWorldParts} w @param {unknown} recurrence
+/** A rhythm set on the world's plan by bob, unless `extra` says who (the world's kind left unstated,
+ *  as the fixture hands it back). @param {unknown} recurrence
  *  @param {RhythmArgs} [extra] */
 const rhythm = (w, recurrence, extra = {}) => w.pw.planReviewRhythm({ plan: w.PL, recurrence, author: V("bob"), viewer: V("bob"), ...extra });
 

@@ -9,7 +9,7 @@ import { PLAN_WORK_CHECKS, PLAN_WORK_TABLES, DRAFT_LABEL, planWorkOps, planWorkO
 /** @import { DeclaredTable } from '../../../src/record-core/index.mjs' */
 /** @import { PlanWork, OutcomeArgs, RhythmArgs, ReviewArgs, PrepArgs, CommentArgs, ReportArgs, TakeUpArgs } from '../../../src/plan-work/index.mjs' */
 
-/** A test world. @typedef {ReturnType<typeof world>} World */
+/* A test world (`world()`): its kind left unstated, as the fixture hands it back (it carries action-plans' part). */
 /** An act's arguments, stamped by `author` and `viewer`. @template A @typedef {(author: string | undefined, viewer: string) => A} Stamped */
 /** Each act of the module, with its arguments.
  *  @typedef {{matterOutcomeSet: Stamped<OutcomeArgs>, planReviewRhythm: Stamped<RhythmArgs>, planReviewRecord: Stamped<ReviewArgs>,
@@ -73,7 +73,7 @@ function readOf(pw, name, plan, viewer) {
 }
 
 /* Every act of the module, with arguments that land for bob, each stamped as it is called. */
-/** @param {World} w @returns {Acts} */
+/** @returns {Acts} */
 function acts(w) {
   const s = w.started({ subjects: [w.S1], dates: [{ date: "2026-11-01", basis: "statute" }] });
   const o = option(w, { summary: "Ask again" });
@@ -96,7 +96,8 @@ test("R12: a machine or unstamped author writes nothing here: every act refuses 
   const all = acts(w);
   const rows = w.snapshot();
   for (const name of ACT_NAMES) {
-    for (const author of [MACHINE, "class:ai/tok-1", "", null]) {
+    /* the stamps given on purpose to show the refusal, a missing one among them: left unstated, so not held to `act`'s author */
+    for (const author of /** @type {*[]} */ ([MACHINE, "class:ai/tok-1", "", null])) {
       const r = act(w.pw, all, name, author, author || V("bob"));
       assert.equal(code(r), "MACHINE_CANNOT_PLAN", `${name} by ${author}`);
     }
@@ -153,7 +154,8 @@ test("R12: nothing is reachable from publication or any public read: the only re
     assert.equal(code(readOf(w.pw, read, w.PL, V("dave"))), "NO_SUCH_PLAN", read);
   /* the op map holds no public read: every op takes the control plane's viewer stamp */
   const url = new URL(`https://x/?op=whereitstands&plan=${w.PL}`);
-  assert.equal(code(planWorkOps(w.pw, url, {}).whereitstands()), "NO_SUCH_PLAN", "no viewer stamped, nothing answered");
+  /* the op's answer, of a kind its op leaves unknown: left unstated, so not held to `code`'s stated answer */
+  assert.equal(code(/** @type {*} */ (planWorkOps(w.pw, url, {}).whereitstands())), "NO_SUCH_PLAN", "no viewer stamped, nothing answered");
 });
 
 test("R12: no place is named in the module's outward text", () => {

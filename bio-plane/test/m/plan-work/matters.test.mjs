@@ -10,10 +10,10 @@ import { escalationRead } from "../escalation/fixtures.mjs";
 /** @import { CuresQuery, CuredBy } from '../../../src/conformance/index.mjs' */
 /** @import { Over } from '../conformance/fixture.mjs' */
 
-/** A test world. @typedef {ReturnType<typeof world>} World */
-/** What a test makes of a world before it reads it. @typedef {(w: World) => void} Make */
+/* A test world (`world()`): its kind left unstated, as the fixture hands it back (it carries action-plans' part). */
+/** What a test makes of a world before it reads it (the world left unstated). @typedef {(w: *) => void} Make */
 
-/** @param {World} w @param {OutcomeArgs} [extra] */
+/** @param {OutcomeArgs} [extra] */
 const set = (w, extra = {}) => w.pw.matterOutcomeSet({ plan: w.PL, subject: w.S1, text: "The lights work again", author: V("bob"), viewer: V("bob"), ...extra });
 
 test("R1: matterOutcomeSet's refusals in order: MACHINE_CANNOT_PLAN, NO_SUCH_PLAN, PLAN_CLOSED, MATTER_NOT_OF_PLAN, PLAN_NO_REASON", () => {
@@ -59,12 +59,11 @@ test("R1: a second statement keeps the first in history, each with who and when"
 });
 
 /* R2's fixtures: each state from the record the module reads */
-/** @param {World} w @param {string} state */
+/** @param {string} state */
 const ESC = (w, state) => w.escalations.set(w.D, [{ id: "ESC-2026-0001-e", state, stage: 3, history: [] }]);
-/** @param {World} w */
 const CURE = (w) => w.cures.set(`${w.D}#STD-2026-0001-a`, { link: "CURE-2026-0001", cure: "CONF-2026-0009-determination",
   standard: "STD-2026-0001-a", by: V("bob"), at: "2026-10-01T00:00:00Z", reason: null, cure_standing: true });
-/** The matter `key` of the plan as bob reads it; a refusal fails the test (its matters were read). @param {World} w @param {string} [key] */
+/** The matter `key` of the plan as bob reads it; a refusal fails the test (its matters were read). @param {string} [key] */
 const stateOf = (w, key = `outcome:${w.D}#STD-2026-0001-a`) => {
   const read = w.pw.matters({ plan: w.PL, viewer: V("bob") });
   if (!("matters" in read)) return assert.fail(JSON.stringify(read));

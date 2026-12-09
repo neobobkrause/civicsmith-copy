@@ -5,7 +5,6 @@ import { world, code, by, V, MACHINE, option } from "./fixture.mjs";
 import { noSuchPlan, refusePlanClosed, refuseNoSuchOption, ACTION_PLAN_CHECKS } from "../../../src/action-plans/index.mjs";
 import { PLAN_WORK_CHECKS } from "../../../src/plan-work/index.mjs";
 /** @import { PlanWork, PrepArgs, PrepReadArgs, CommentArgs, CommentsArgs } from "../../../src/plan-work/index.mjs" */
-/** @import { PlanWorkWorldParts } from "./fixture.mjs" */
 
 /** The plan's preparation items; a refusal fails the test (its items were read). @param {PlanWork} pw @param {PrepReadArgs} a */
 const prepItemsOf = (pw, a) => { const r = pw.prepItems(a); if (!("items" in r)) assert.fail(`refused: ${JSON.stringify(r)}`); return r; };
@@ -16,8 +15,8 @@ const checkOf = (r) => ("check" in r ? r.check : undefined);
 /** Whether an answer says some of it is out of the reader's view, none where it says nothing. @template {object} R @param {R} r */
 const outOfViewOf = (r) => ("out_of_view" in r ? r.out_of_view : undefined);
 
-/** An item added to option `O` of the world's plan by bob, unless `extra` says otherwise. @param {PlanWorkWorldParts} w
- *  @param {unknown} O @param {PrepArgs} [extra] */
+/** An item added to option `O` of the world's plan by bob, unless `extra` says otherwise (the world's kind left
+ *  unstated, as the fixture hands it back). @param {unknown} O @param {PrepArgs} [extra] */
 const add = (w, O, extra = {}) => {
   /** @type {PrepArgs} */
   const asked = { plan: w.PL, option: O, text: "Find the 2024 contract", author: V("bob"), viewer: V("bob") };

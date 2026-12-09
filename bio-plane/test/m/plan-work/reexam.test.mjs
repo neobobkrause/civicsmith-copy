@@ -8,7 +8,7 @@ import { REEXAM_SKILL } from "../../../src/plan-work/index.mjs";
 /** @import { Fields, Mark } from '../../../src/plan-work/index.mjs' */
 /** @import { OpenArgs } from '../../../src/ai-runs/index.mjs' */
 
-/** A test world. @typedef {ReturnType<typeof world>} World */
+/* A test world (`world()`): its kind left unstated, as the fixture hands it back (it carries action-plans' part). */
 /** A refusal's code, none where the answer carries none. @param {object} r */
 const codeOf = (r) => ("code" in r ? r.code : undefined);
 /** The plan a re-examination answered, none for one that failed. @param {{readonly plan: string} | {readonly failed: string}} x */
@@ -22,12 +22,10 @@ const boundsOf = (a) => {
 };
 
 /* The tables action-plans holds a plan's decisions in: dispositions, scenarios, judgements and starts. */
-/** @param {World} w */
 const decisions = (w) => Object.fromEntries(["plans", "plan_options", "plan_scenarios", "plan_checkpoints", "plan_history", "plan_subjects"]
   .map((t) => [t, JSON.stringify(w.rows(`SELECT * FROM ${t} ORDER BY 1, 2`))]));
 
 /* A second plan in dave's project Q, with an action started from it. */
-/** @param {World} w */
 function planInQ(w) {
   const inq = w.inquiry([w.Q]);
   const r = w.ap.planOpen({ project: w.Q, subjects: [{ kind: "inquiry", inquiry: inq }], title: "Harbour plan", ...by("dave") });
@@ -40,7 +38,7 @@ function planInQ(w) {
   return { plan: r.id, option: o, action: a.action };
 }
 /** Record a received entry on `action` and let the listener finish; answers the entry's position.
- *  @param {World} w @param {string} action @param {string} [at] @param {Fields} [extra] @returns {Promise<number>} */
+ *  @param {string} action @param {string} [at] @param {Fields} [extra] @returns {Promise<number>} */
 const receive = async (w, action, at = "2026-10-03", extra = {}) => { const ord = w.correspond(action, "received", at, extra); await w.settle(); return ord; };
 
 test("R10: at start the module registers with actions' response listener; a recorded response marks the plan through planMark only", async () => {
