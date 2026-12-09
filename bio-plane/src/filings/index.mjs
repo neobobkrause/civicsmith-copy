@@ -1741,7 +1741,7 @@ export class Filings {
     };
     if (purpose === "chance_to_fix") {
       const allowed = this.#allowedAsks(det, view, viewer);
-      out.asks = sentences.flatMap((s, index) => {
+      out.asks = sentences.flatMap(/** @param {string} s @param {number} index @returns {OutwardAsk[]} */ (s, index) => {
         if (!asks(s)) return [];
         const ok = askAllowed(s, allowed);
         return [ok ? { index, allowed: ok } : { index, pointed: true, says: word("filings.says.sentence_asks_something") }];
@@ -1877,7 +1877,7 @@ export class Filings {
   /* R44: a text prepared as the member's own notes is not the group's act: never approved or recorded as sent. */
   /** @param {DraftHeld} d @returns {(FilingsRefusal & { filing: string, voice: string }) | null} */
   static #notTheGroups(d) {
-    const marks = /** @type {MarksColumn} its own column (R2) */ (parse(d.marks) || {});
+    const marks = /** @type {MarksColumn | null} its own column (R2) */ (parse(d.marks)) || {};
     /* DEC-49 REGION is-not-the-groups-act */
     if (marks.voice === "self")
       return { ok: false, reason: "NOT_THE_GROUPS_ACT", filing: d.filing_id, voice: "self",
@@ -1930,7 +1930,7 @@ export class Filings {
      approving member cannot see is still named. */
   /** @param {DraftHeld} draft @returns {string[]} what changed, by name */
   #staleness(draft) {
-    const was = /** @type {BasisColumn} its own column (R2) */ (parse(draft.basis) || {});
+    const was = /** @type {BasisColumn | null} its own column (R2) */ (parse(draft.basis)) || {};
     const a = this.#action(draft.action_id, MACHINE_READER);
     if (!a) return [word("filings.action_longer_held")];
     const changed = [];
@@ -2026,7 +2026,7 @@ export class Filings {
     /* END DEC-49 REGION is-filing-approve */
     /* T45: the check of the approved text (R34, R38, R39, R43, R48), the marks stated at preparation, and the
        assistant's sentences handed in now (or those handed in at preparation) */
-    const marks = /** @type {MarksColumn} its own column (R2) */ (parse(d.marks) || {});
+    const marks = /** @type {MarksColumn | null} its own column (R2) */ (parse(d.marks)) || {};
     const tc = textcheck != null ? Filings.#marks({ textcheck }) : { ok: true, textcheck: marks.textcheck ?? null };
     if (!tc.ok) return tc;
     /* the action `#draft` read for this viewer, read again: held as it is, since only the run-time context, not a check
@@ -2052,10 +2052,10 @@ export class Filings {
     const face = d.disclosure && !body.startsWith(d.disclosure) ? `${d.disclosure}\n\n${body}` : body;
     const review = isObj(marks.review_copy) ? marks.review_copy : null;
     /* R61: the stamp's team fields are read now, at approval, with the matter's stake (R60) beside the team's */
-    const project = str(a.project) || /** @type {BasisColumn} its own column (R2) */ (parse(d.basis) || {}).project || null;
+    const project = str(a.project) || (/** @type {BasisColumn | null} its own column (R2) */ (parse(d.basis)) || {}).project || null;
     const { bytes, inband } = await this.#stamped(face, {
       what: `the approved ${d.form === "communication" ? "communication" : "filing"} ${d.filing_id}`, date: at, author: who,
-      project: /** @type {BasisColumn} its own column (R2) */ (parse(d.basis) || {}).project ?? null, review, stake: { project, matter: this.#matterStake(a, project) } });
+      project: (/** @type {BasisColumn | null} its own column (R2) */ (parse(d.basis)) || {}).project ?? null, review, stake: { project, matter: this.#matterStake(a, project) } });
     const again = this.#alreadyApproved(d.filing_id);
     if (again) return again;
     const record = { check: checked, released: gate.released, resolutions: gate.resolutions, breach_claim: gate.breach };
@@ -2081,9 +2081,9 @@ export class Filings {
     const d = this.#draft(filing, viewer);
     if (!d) return this.#noFiling(filing);
     const comm = d.form === "communication";
-    const marks = /** @type {MarksColumn} its own column (R2) */ (parse(d.marks) || {});
-    const { notices = [], ...checked } = /** @type {OutwardColumn} its own column (R2) */ (parse(d.outward) || {});
-    const blanks = comm ? (Array.isArray(marks.blanks) ? marks.blanks : []) : /** @type {unknown[]} its own column (R2) */ (parse(d.blanks) || []);
+    const marks = /** @type {MarksColumn | null} its own column (R2) */ (parse(d.marks)) || {};
+    const { notices = [], ...checked } = /** @type {OutwardColumn | null} its own column (R2) */ (parse(d.outward)) || {};
+    const blanks = comm ? (Array.isArray(marks.blanks) ? marks.blanks : []) : /** @type {unknown[] | null} its own column (R2) */ (parse(d.blanks)) || [];
     const own = (/** @type {unknown} */ b) => isObj(b) && isObj(unstated(b).label) && unstated(b).label.kind === "member_fill";
     /** @type {{ approved_by: string, at: string, sha: string, text: string } | null} */
     const ap = this.#one(`SELECT approved_by, at, sha, text FROM filing_approvals WHERE filing_id=?`, d.filing_id);
@@ -2161,7 +2161,7 @@ export class Filings {
       return this.#noAction(d.action_id);
     const now = this.#when();
     /* R46: a press review copy recorded sent before its release time is recorded as the review copy, saying so */
-    const review = isObj(/** @type {MarksColumn} its own column (R2) */ (parse(d.marks) || {}).review_copy) ? unstated(parse(d.marks)).review_copy : null;
+    const review = isObj((/** @type {MarksColumn | null} its own column (R2) */ (parse(d.marks)) || {}).review_copy) ? unstated(parse(d.marks)).review_copy : null;
     const asReview = review && str(review.release_at) && String(at ?? "") < unstated(str(review.release_at))
       ? { review_copy: true, release_at: review.release_at, says: word("filings.says.recorded_review_copy", { release_at: review.release_at }) } : null;
     const out = this.record.transact(() => {
@@ -2218,13 +2218,13 @@ export class Filings {
      (R50: `filingsFor` reads it once for every draft it lists). */
   /** @param {DraftHeld | DraftListed & { action_id: string }} d the draft, or a draft as `filingsFor` lists it
    *  @param {unknown} viewer @param {ActionSeen | null} [read] the action as the plane reads it, read already
-   *  @returns {{ needed: boolean, matched: unknown[] }} */
+   *  @returns {{ needed: boolean, matched: readonly unknown[] }} */
   #secondNeeded(d, viewer, read = undefined) {
     const roster = this.projectRoster;
     const a = read !== undefined ? read : this.#action(d.action_id, MACHINE_READER);
-    const project = (a && a.project) || /** @type {BasisColumn} its own column (R2) */ (parse(d.basis) || {}).project || null;
+    const project = (a && a.project) || (/** @type {BasisColumn | null} its own column (R2) */ (parse(d.basis)) || {}).project || null;
     if (!a || !project || !roster || typeof roster.secondApprovalNeeded !== "function") return { needed: false, matched: [] };
-    const marks = /** @type {MarksColumn} its own column (R2) */ (parse(d.marks) || {});
+    const marks = /** @type {MarksColumn | null} its own column (R2) */ (parse(d.marks)) || {};
     const tier = Number.isInteger(unstated(d).tier) ? unstated(d).tier : this.governingTier(a).tier;
     const r = unstated(this.#call(() => roster.secondApprovalNeeded({ projectId: project, kind: a.kind, tier,
       public: ["public", "broad"].includes(unstated(marks.audience)) || marks.voice === "group" })));
@@ -2448,15 +2448,15 @@ export class Filings {
       for (const it of page.items) {
         const a = this.#action(isObj(it) ? it.id : it, viewer);
         if (!a || !a.legs.some((l) => (!l.kind || ["rests_on", "advances"].includes(unstated(l.kind))) && ids.has(l.target))) continue;
-        const entries = a.correspondence.map((e, i) => /** @type {JsonObject} the entry with its place */ ({ ...e, ord: Number.isInteger(e.ord) ? e.ord : i }))
-          .filter((e) => e.direction === "received" && isObj(e.minutes));
+        const entries = a.correspondence.map((e, i) => ({ ...e, ord: Number.isInteger(e.ord) ? e.ord : i }))
+          .filter((e) => unstated(e).direction === "received" && isObj(unstated(e).minutes));
         const entry = entries.length ? entries.reduce((p, q) => (unstated(q.ord) >= unstated(p.ord) ? q : p)) : null;
         if (!entry) continue;
         /** @type {{ text: string } | null} */
         const sent = this.#one(`SELECT ap.text FROM filing_sendings s JOIN filing_approvals ap ON ap.filing_id=s.filing_id
                                  WHERE s.action_id=? ORDER BY COALESCE(s.ord, -1) DESC, s.recorded_at DESC, s.filing_id DESC LIMIT 1`, a.id);
         if (!sent) continue;
-        const m = unstated(entry.minutes), p = isObj(m.passage) ? m.passage : {};
+        const m = unstated(entry).minutes, p = isObj(m.passage) ? m.passage : {};
         const cid = str(p.content_id) || str(p.contentId);
         const c = this.content;
         const row = cid && c && typeof c.contentRow === "function" ? c.contentRow(cid) : null;
