@@ -78,7 +78,11 @@ test("R15 BAD_DATE refuses a YYYY-MM-DD that names no calendar day (civil-time R
   w.action(A);
   /** @param {string} at */
   const c = (at) => w.a.actionCorrespond({ target: A, direction: "sent", at, account: "asked", viewer: M, author: M });
-  for (const at of ["2026-02-31", "2026-13-01", "2026-02-29", "2026-9-01"]) assert.equal(c(at).reason, "BAD_DATE", at);
+  for (const at of ["2026-02-31", "2026-13-01", "2026-02-29", "2026-9-01"]) {
+    const x = c(at);
+    assert.ok("reason" in x, JSON.stringify(x));
+    assert.equal(x.reason, "BAD_DATE", at);
+  }
   assert.equal(c("2024-02-29").ok, true, "a leap day");
   assert.equal(c("2026-02-28").ok, true);
   assert.equal(listOf(held(w.fm(A)).correspondence).length, 2, "nothing written by a refusal");
@@ -115,6 +119,7 @@ test("R9 R25 the read shows who held the office on the action's date, labelled s
   /* promoted directly, with no entity id: held as written, the bridge read at read time */
   w.action(A);
   let r = w.a.actionRead({ id: A, viewer: M });
+  assert.ok(r.ok === true && r.addressee, JSON.stringify(r));
   assert.deepEqual(r.as_of_date, { date: "2026-09-01", basis: r.as_of_date.basis });
   assert.match(r.as_of_date.basis, /created/);
   assert.deepEqual([r.addressee.role, r.addressee.body, r.addressee.entity_id, r.addressee.filled],
@@ -126,6 +131,7 @@ test("R9 R25 the read shows who held the office on the action's date, labelled s
   /* a sent entry outside the holder's line: the date moves, and no line covers it */
   w.a.actionCorrespond({ target: A, direction: "sent", at: "2027-02-01", account: "asked", viewer: M, author: M });
   r = w.a.actionRead({ id: A, viewer: M });
+  assert.ok(r.ok === true && r.addressee, JSON.stringify(r));
   assert.deepEqual([r.as_of_date.date, r.addressee.holder_on_date.holder, r.addressee.holder_on_date.undetermined,
     r.addressee.holder_on_date.why], ["2027-02-01", null, true, { key: "lines.why.no_line_covers", vars: {} }],
     "lines' reason is passed on by key (lines R11, R24), never as text");
@@ -134,7 +140,9 @@ test("R9 R25 the read shows who held the office on the action's date, labelled s
   assert.equal(w.a.actionRead({ id: B, viewer: M }).addressee, null);
   const old = "ACTN-2026-0005-o";
   w.promote(old, actionMd(old, ["counterparty:", "  state: named", "  name: City Clerk", "action_kind: other"]), { extra: { replay: true } });
-  const o = w.a.actionRead({ id: old, viewer: M }).addressee;
+  const oRead = w.a.actionRead({ id: old, viewer: M });
+  assert.ok(oRead.ok === true && oRead.addressee, JSON.stringify(oRead));
+  const o = oRead.addressee;
   assert.deepEqual([o.role, o.entity_id, o.filled, o.holder_on_date.holder], ["City Clerk", null, "none", null]);
   /* the decoration answers the same keys */
   assert.equal(w.decorate(A, undefined, M).action.addressee.holder_on_date.on, "2027-02-01");
@@ -191,16 +199,23 @@ test("R64 R18 R25 a governing law may name a held standard the viewer may see; t
   assert.deepEqual(listOf(fm.governing_laws).map((l) => [mapOf(l).citation, mapOf(l).standard ?? null]),
     [["Records Act s.3", S1], ["Bylaw 4", S2], ["County Code 9", null]], "the member's citation is kept as stated");
   const read = w.a.actionRead({ id: A, viewer: M });
+  assert.ok(read.ok === true, JSON.stringify(read));
   assert.deepEqual(read.law_standards.map((l) => [l.citation, l.standard, l.in_force.state, l.in_force.on]),
     [["Records Act s.3", S1, "in_force", "2026-09-01"], ["Bylaw 4", S2, "not_in_force", "2026-09-01"]]);
   assert.match(read.law_standards[1].in_force.why, /ended/);
   /* the standard's state follows the action's date */
   w.a.actionCorrespond({ target: A, direction: "sent", at: "2026-05-01", account: "asked", viewer: M, author: M });
-  assert.equal(w.a.actionRead({ id: A, viewer: M }).law_standards[1].in_force.state, "in_force");
+  const moved = w.a.actionRead({ id: A, viewer: M });
+  assert.ok(moved.ok === true, JSON.stringify(moved));
+  assert.equal(moved.law_standards[1].in_force.state, "in_force");
   /* R25: a proposal stored apart (action-records R1) may name one, and the read answers it with it */
   assert.equal(w.a.records.actionLawsPropose({ target: A, laws: [{ level: "state", citation: "Records Act", standard: S1 }],
     proposer: MACHINE, viewer: MACHINE }).ok, true);
-  assert.equal(w.a.actionRead({ id: A, viewer: M }).governing_laws_proposals.proposals[0].laws[0].standard, S1);
+  const proposed = w.a.actionRead({ id: A, viewer: M });
+  assert.ok(proposed.ok === true, JSON.stringify(proposed));
+  const law = proposed.governing_laws_proposals.proposals[0].laws[0];
+  assert.ok("standard" in law, JSON.stringify(law));
+  assert.equal(law.standard, S1);
   assert.equal(listOf(held(w.fm(A)).governing_laws).length, 3, "a proposal never sets the list");
 });
 
@@ -228,7 +243,9 @@ test("R64 (T47) whether a standard is one the viewer may see is action-records.s
   /* the read: a standard the viewer may not see is answered unread */
   const unseen = w.a.actionRead({ id: B, viewer: "nobody" });
   assert.equal(unseen.ok, false, "an action the viewer may not see is not read at all");
-  assert.equal(w.a.actionRead({ id: B, viewer: M }).law_standards[0].in_force.state, "in_force");
+  const seenRead = w.a.actionRead({ id: B, viewer: M });
+  assert.ok(seenRead.ok === true, JSON.stringify(seenRead));
+  assert.equal(seenRead.law_standards[0].in_force.state, "in_force");
 });
 
 test("R64 R5 a records-request law may name a held standard as `law_standard`: a member's statement, of a stated law, the viewer may see", () => {
@@ -242,6 +259,7 @@ test("R64 R5 a records-request law may name a held standard as `law_standard`: a
   assert.equal(w.record.head(A), null, "nothing was written");
   assert.equal(w.promote(A, md(['law: "Records Act s.3"', `law_standard: ${S1}`])).ok, true);
   const r = w.a.actionRead({ id: A, viewer: M });
+  assert.ok(r.ok === true && r.records_law, JSON.stringify(r));
   assert.deepEqual([r.records_law.law, r.law_standards[0].law, r.law_standards[0].standard, r.law_standards[0].in_force.state],
     ["Records Act s.3", "records", S1, "in_force"]);
   assert.equal(w.promote(A, textOf(w.text(A)).replace(S1, S2), { author: MACHINE }).reason, "MACHINE_CANNOT_STATE_RECORDS_LAW", "nor changes one");
@@ -250,6 +268,7 @@ test("R64 R5 a records-request law may name a held standard as `law_standard`: a
   const real = world();
   real.action(A);
   const x = real.a.actionLaws({ target: A, laws: [{ level: "state", citation: "y", standard: "STD-2026-0001-x" }], viewer: M, author: M });
+  assert.ok("check" in x, JSON.stringify(x));
   assert.deepEqual([x.reason, x.check], ["NO_SUCH_STANDARD", noSuchStandard("x").check]);
 });
 
@@ -274,6 +293,7 @@ test("R65 an action may state its proceeding: set and changed by a member, an en
   assert.equal(w.promote(A, md(A, [`proceeding: ${P}`])).ok, true);
   w.action(B);
   const r = w.a.actionRead({ id: A, viewer: M });
+  assert.ok(r.ok === true && r.proceeding, JSON.stringify(r));
   assert.deepEqual([r.proceeding.entity_id, r.proceeding.on, r.proceeding.status.stage], [P, "2026-09-01", "undetermined"]);
   assert.match(r.proceeding.status.why, /no held event/);
   assert.equal(w.a.actionRead({ id: B, viewer: M }).proceeding, null);
