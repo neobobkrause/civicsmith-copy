@@ -444,6 +444,7 @@ export const QUEUE_FINDING_KINDS = {
  * `detail`). A check that reads every exported all-string object as a vocabulary would have counted it as one,
  * whose one term was the token "N-1". So the TABLE stays here, unexported, and what leaves the module is
  * the LOOKUP below, R2's `catalogueIdOf`, which `test/m/queue/catalogue.test.mjs`' R2 test drives. */
+/** @type {Readonly<Record<string, string>>} */
 const QUEUE_KIND_IDS = {
   "export-performed": "N-1",
 };
@@ -451,14 +452,26 @@ const QUEUE_KIND_IDS = {
 /* The catalogue id a kind was allocated, or null for a kind that has none — which is most of them
  * (a kind takes an id when its generator is built). Null is not an error: it says no generator has
  * taken a number, and a producer publishes it as such rather than inventing one. */
+/**
+ * @param {string | null | undefined} kind
+ * @returns {string | null}
+ */
 export function catalogueIdOf(kind) {
-  return Object.prototype.hasOwnProperty.call(QUEUE_KIND_IDS, kind) ? QUEUE_KIND_IDS[kind] : null;
+  if (typeof kind !== "string" || !Object.prototype.hasOwnProperty.call(QUEUE_KIND_IDS, kind)) return null;
+  return QUEUE_KIND_IDS[kind] ?? null;
 }
 
 /* The ONE class lookup. Returns "CONDITION" | "OBLIGATION" | "FINDING", or null
  * for a kind the catalogue does not name — three-valued in the same sense the
  * rest of this record is: unknown is not the same as wrong, and the refusals
  * below say which one happened. */
+/**
+ * @typedef {"CONDITION" | "OBLIGATION" | "FINDING"} ItemClass
+ */
+/**
+ * @param {unknown} kind
+ * @returns {ItemClass | null}
+ */
 export function classOfKind(kind) {
   if (typeof kind !== "string" || !kind) return null;
   if (Object.prototype.hasOwnProperty.call(QUEUE_CONDITION_KINDS, kind)) return "CONDITION";
@@ -494,10 +507,17 @@ export const PERSONALLY_MUTABLE_CLASSES = ["CONDITION", "FINDING"];
  * answers null here and the store asks `tasks` to name it (the refusal must say
  * OBLIGATION, not merely "unknown"). A segment with nothing after it is not an
  * item id. */
+/**
+ * @param {unknown} id
+ * @returns {"FINDING" | "CONDITION" | null}
+ */
 export function itemClassOf(id) {
   if (typeof id !== "string") return null;
   const m = /^(FINDING|CONDITION)::(.+)$/.exec(id.trim());
-  return m && m[2].trim() ? m[1] : null;
+  if (!m) return null;
+  const [, cls, rest] = m;
+  if (!rest || !rest.trim()) return null;
+  return cls === "FINDING" ? "FINDING" : cls === "CONDITION" ? "CONDITION" : null;
 }
 
 /* The ITEM half of the admission decision: is THIS item muted by id for this
@@ -505,9 +525,19 @@ export function itemClassOf(id) {
  * if its id were somehow in the set — the write refuses one, and this read does
  * not trust the column to have been written by that write alone (D-125: an
  * OBLIGATION stays unmutable). Returns true or false. */
+/**
+ * @typedef {Object} MutableItemRef
+ * @property {unknown} [id] the item's published id
+ * @property {unknown} [class] its class
+ */
+/**
+ * @param {MutableItemRef | null | undefined} item
+ * @param {ReadonlySet<string> | null | undefined} itemMutes
+ * @returns {boolean}
+ */
 export function mutedAsItem(item, itemMutes) {
   if (!item || !itemMutes || itemMutes.size === 0) return false;
-  if (!PERSONALLY_MUTABLE_CLASSES.includes(item.class)) return false;
+  if (typeof item.class !== "string" || !PERSONALLY_MUTABLE_CLASSES.includes(item.class)) return false;
   return typeof item.id === "string" && itemMutes.has(item.id);
 }
 
@@ -516,9 +546,17 @@ export function mutedAsItem(item, itemMutes) {
  * suite can compare bytes, comma-separated because every kind is a slug and no
  * kind may contain a comma (the write refuses one). JSON would be the other
  * choice and buys nothing here except a parse that can throw. */
+/**
+ * @param {readonly unknown[] | null | undefined} kinds
+ * @returns {string}
+ */
 export function serializeMutedKinds(kinds) {
-  return [...new Set((kinds || []).filter((k) => typeof k === "string" && k))].sort().join(",");
+  return [...new Set((kinds || []).flatMap((k) => typeof k === "string" && k ? [k] : []))].sort().join(",");
 }
+/**
+ * @param {unknown} text
+ * @returns {string[]}
+ */
 export function parseMutedKinds(text) {
   if (typeof text !== "string" || !text) return [];
   return [...new Set(text.split(",").map((k) => k.trim()).filter(Boolean))].sort();
@@ -527,18 +565,39 @@ export function parseMutedKinds(text) {
 /* R55 (T50; N1094): the instants a case's kinds were muted, stored beside `muted_kinds` as one JSON object, kind to
  * instant. A kind muted before they were kept has no entry, and answers no instant: it is never back-filled. Never
  * throws: text that is no such object reads as none held. */
+/**
+ * @param {unknown} text
+ * @returns {Record<string, string>}
+ */
 export function parseMutedAt(text) {
   if (typeof text !== "string" || !text) return {};
   try {
+    /** @type {unknown} */
     const o = JSON.parse(text);
     if (!o || typeof o !== "object" || Array.isArray(o)) return {};
-    return Object.fromEntries(Object.entries(o).filter(([k, v]) => k && typeof v === "string" && v));
+    /** @type {[string, string][]} */
+    const kept = [];
+    /** @type {Record<string, unknown>} the column's own JSON, decoded here */
+    const held = { ...o };
+    for (const [k, v] of Object.entries(held))
+      if (k && typeof v === "string" && v) kept.push([k, v]);
+    return Object.fromEntries(kept);
   } catch { return {}; }
 }
 /* Sorted by kind, so one set of instants has one representation; null (not "{}") when none is held. */
+/**
+ * @param {Readonly<Record<string, string | undefined>> | null | undefined} at
+ * @returns {string | null}
+ */
 export function serializeMutedAt(at) {
-  const keys = Object.keys(at || {}).filter((k) => typeof at[k] === "string" && at[k]).sort();
-  return keys.length ? JSON.stringify(Object.fromEntries(keys.map((k) => [k, at[k]]))) : null;
+  const held = at || {};
+  /** @type {[string, string][]} */
+  const kept = [];
+  for (const k of Object.keys(held).sort()) {
+    const v = held[k];
+    if (typeof v === "string" && v) kept.push([k, v]);
+  }
+  return kept.length ? JSON.stringify(Object.fromEntries(kept)) : null;
 }
 
 /* THE ADMISSION DECISION, and the ONLY one. Given a queue item (its kind and
@@ -563,14 +622,31 @@ export function serializeMutedAt(at) {
  * mute against, and inventing a pseudo-case for it would be the same invented
  * home REC-20 refuses to give it. Its way out is the ITEM form (`mutedAsItem`
  * above, D-125/D-170), keyed on the item's own id and on no case. */
+/**
+ * @typedef {Object} CaseHome
+ * @property {unknown} [id] the home case's id
+ */
+/**
+ * @typedef {Object} SuppressibleItem
+ * @property {unknown} [kind] the item's kind
+ * @property {{ ancestors?: readonly (CaseHome | null | undefined)[] | null | undefined } | null | undefined} [case]
+ *   the homes REC-20's every-ancestor walk gave it
+ */
+/**
+ * @param {SuppressibleItem | null | undefined} item
+ * @param {ReadonlyMap<string, ReadonlySet<string>> | null | undefined} mutes
+ * @returns {string | null}
+ */
 export function suppressedBy(item, mutes) {
   if (!item || !mutes || mutes.size === 0) return null;
   const kind = item.kind;
   if (typeof kind !== "string" || !kind) return null;
-  const homes = (item.case && Array.isArray(item.case.ancestors)) ? item.case.ancestors : [];
+  const homes = (item.case ? item.case.ancestors : undefined) || [];
   for (const a of homes) {
-    const set = mutes.get(a && a.id);
-    if (set && set.has(kind)) return a.id;
+    const id = a ? a.id : undefined;
+    if (typeof id !== "string") continue;
+    const set = mutes.get(id);
+    if (set && set.has(kind)) return id;
   }
   return null;
 }
