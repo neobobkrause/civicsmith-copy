@@ -467,6 +467,13 @@ export function contactId(v) {
   if (typeof v !== "string" || !v.trim()) return null;
   return v.trim().replace(/^member:/, "");
 }
+/* A value handed on as it is, its kind left unstated where the provider's stated domain cannot yet take what this module
+   holds (ARCH, "A conversion leaves unstated what a provider cannot yet take"): action-records states its `progressions`
+   and `standards` as the whole providers' kinds, where actions holds only the members it uses, and its `badRiskTier` a
+   string target and a `Given` tier, where the act hands on the target and tier its caller sent. */
+/** @param v */
+const unstated = (v) => v;
+
 /** A grammar's findings (record-grammar's `Finding`, or this module's own of that shape), the errors among them listed.
  *  @param {{ check: string, severity: string, message: string, code?: string, repairs?: string[] }[]} list
  *  @returns {ActionFinding[]} */
@@ -700,8 +707,8 @@ export class Actions {
   /** @returns {ActionRecords} */
   get records() {
     return this.#deps.records ||= actionRecordsOf(this.#deps.host, { storage: { sql: this.sql }, record: this.record,
-      membership: this.membership, progressions: this.#deps.progressions || null,
-      standards: this.#deps.standards || null, now: this.now, env: this.env });
+      membership: this.membership, progressions: unstated(this.#deps.progressions || null),
+      standards: unstated(this.#deps.standards || null), now: this.now, env: this.env });
   }
   /** R11, R108: content, handed in or made on the host at first use. @returns {Content} */
   get content() { return this.#deps.content ||= contentOf(this.#deps.host); }
@@ -2973,7 +2980,7 @@ export class Actions {
     const fm = parseFrontmatter(md).data || {};
     /* R64: each named standard is one the author may read (`action-records.standardSeen`, its R9). */
     for (const e of entries) {
-      if (!e.standard) continue;
+      if (!("standard" in e) || !e.standard) continue;
       const r = this.records.standardSeen(e.standard, viewer ?? who);
       if (r) return { ...r, target };
     }
@@ -3100,7 +3107,7 @@ export class Actions {
     const why = typeof reason === "string" ? reason.trim() : "";
     const text0 = Actions.#appendRiskTierHistory(md, null);
     /* R23 (T47; N961): C-90.2 is answered by `action-records.badRiskTier` (its R8), its one site. */
-    if (next !== 1 && next !== 2 && next !== 3) return this.records.badRiskTier(target, tier, "the act");
+    if (next !== 1 && next !== 2 && next !== 3) return this.records.badRiskTier(unstated(target), unstated(tier), "the act");
     /* DEC-49 REGION is-risk-tier-act */
     if (!why || why.length > RISK_TIER_REASON_MAX || /["\\\r\n]/.test(why))
       return { ok: false, reason: "RISK_TIER_REASON_REFUSED", target, max: RISK_TIER_REASON_MAX,
