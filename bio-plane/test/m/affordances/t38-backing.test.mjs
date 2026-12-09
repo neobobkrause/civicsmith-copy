@@ -7,6 +7,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { JUSTIFICATION_REFUSALS, RUNGS } from "../../../src/op-grades/index.mjs";
 import { T38_RUNGS } from "../../../src/op-grades/t38.mjs";
+/* Every op t38.mjs grades, written out so each of its rungs is read by a name the checker reads (S3); the list test
+   holds it to t38.mjs's own keys. */
+/** @type {Array<keyof typeof T38_RUNGS>} */
+const T38_OPS = ["obscuremarkwithdraw", "obscuremark"];
 
 /* Each op driven below, by its owner; the last test holds this list to t38.mjs. */
 const DRIVEN = ["obscuremarkwithdraw"];
@@ -40,6 +44,7 @@ test("R19: case-carriage's obscuremarkwithdraw, graded `reasoned` (op-grades R28
 
 /* ---- the list ---- */
 test("R19: every op op-grades' t38.mjs grades `reasoned` is driven here", () => {
-  const graded = Object.keys(T38_RUNGS).filter((op) => T38_RUNGS[op] === "reasoned").sort();
+  assert.deepEqual(T38_OPS, Object.keys(T38_RUNGS), "every op t38.mjs grades is named here");
+  const graded = T38_OPS.filter((op) => T38_RUNGS[op] === "reasoned").sort();
   assert.deepEqual([...new Set(DRIVEN)].sort(), graded);
 });

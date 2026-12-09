@@ -6,6 +6,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { JUSTIFICATION_REFUSALS, RUNGS } from "../../../src/op-grades/index.mjs";
 import { T36_RUNGS } from "../../../src/op-grades/t36.mjs";
+/* Every op t36.mjs grades, written out so each of its rungs is read by a name the checker reads (S3); the list test
+   holds it to t36.mjs's own keys. */
+/** @type {Array<keyof typeof T36_RUNGS>} */
+const T36_OPS = ["standardinforcethrough", "standardinforcethroughwithdraw", "spotcheckvisit", "releasescanhold",
+  "aikeepaway"];
 
 /* Each op driven below, by its owner; the last test holds this list to t36.mjs. */
 const DRIVEN = { standardinforcethrough: "standards", standardinforcethroughwithdraw: "standards", spotcheckvisit: "calculations",
@@ -30,12 +35,16 @@ test("R19: standards' standardinforcethrough and standardinforcethroughwithdraw,
   const B = stFix.V("bob"), REASON = stFix.REASON;
   const PAGE0 = { kind: "pdf-page", page: 0 };
   const src = w.passage("portal", { address: "https://ex.org/portal", retrieved: "2026-09-01T18:00:00Z" });
-  const standard = w.declare({ period: { from: "2020-01-01", to: null } }).id;
+  const declared = w.declare({ period: { from: "2020-01-01", to: null } });
+  if (declared.ok !== true) assert.fail(JSON.stringify(declared).slice(0, 300));
+  const standard = declared.id;
   const record = (x) => w.s.inForceThroughRecord({ standard, through: "2026-09-01", source: { captureSha: src.capSha, extent: PAGE0 },
                                                    author: B, viewer: B, ...x });
   const rec = record({ reason: REASON });
   backed("standardinforcethrough", "STANDARD_NO_REASON", record({ reason: "  " }), rec);
-  const withdraw = (x) => w.s.inForceThroughWithdraw({ record: rec.record.id, author: B, ...x });
+  if (!("record" in rec)) assert.fail(JSON.stringify(rec).slice(0, 300));
+  const recorded = rec.record;
+  const withdraw = (x) => w.s.inForceThroughWithdraw({ record: recorded.id, author: B, ...x });
   backed("standardinforcethroughwithdraw", "STANDARD_NO_REASON", withdraw({ reason: "" }),
          withdraw({ reason: "The portal page was the draft." }));
 });
@@ -78,6 +87,7 @@ test("R19: ai-accounts' aikeepaway, graded `reasoned` (op-grades R25), is refuse
 
 /* ---- the list ---- */
 test("R19: every op op-grades' t36.mjs grades `reasoned` is driven here", () => {
-  const graded = Object.keys(T36_RUNGS).filter((op) => T36_RUNGS[op] === "reasoned").sort();
+  assert.deepEqual(T36_OPS, Object.keys(T36_RUNGS), "every op t36.mjs grades is named here");
+  const graded = T36_OPS.filter((op) => T36_RUNGS[op] === "reasoned").sort();
   assert.deepEqual(Object.keys(DRIVEN).sort(), graded);
 });

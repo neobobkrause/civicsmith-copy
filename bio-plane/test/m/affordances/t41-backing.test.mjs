@@ -6,6 +6,14 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { JUSTIFICATION_REFUSALS, RUNGS } from "../../../src/op-grades/index.mjs";
 import { T41_RUNGS } from "../../../src/op-grades/t41.mjs";
+/* Every op t41.mjs grades, written out so each of its rungs is read by a name the checker reads (S3); the list test
+   holds it to t41.mjs's own keys. */
+/** @type {Array<keyof typeof T41_RUNGS>} */
+const T41_OPS = ["projectaikeepaway", "milestoneremove", "milestoneitemremove", "projectclosewithgaps",
+  "hypothesissetaside", "guidereview", "guideretire", "stepaccept", "stepcreate", "stepstart", "stepend", "stepwait",
+  "stepwaitremove", "stepcostadd", "stepcostremove", "questionfollow", "stepsrunai", "milestoneset",
+  "milestonerevise", "hypothesistakeup", "noteshare", "noteunshare", "approvalruleset", "actionseekspropose",
+  "stepoutcome", "stepbywhen", "guidepropose"];
 
 /* Each op driven below, by its owner, is recorded as it is driven; the last test holds the set to t41.mjs. */
 const DRIVEN = new Set();
@@ -37,7 +45,9 @@ import * as invFix from "../investigation/fixture.mjs";
 test("R19: investigation's milestoneremove and milestoneitemremove, graded `reasoned` (op-grades R30), are refused without their reason with INVESTIGATION_NO_REASON (investigation R1), in JUSTIFICATION_REFUSALS, and accepted with it", () => {
   const w = invFix.world();
   const { ANN, P1, Q1 } = invFix;
-  const { milestone } = w.inv.milestoneSet({ project: P1, name: "Council vote", date: "2026-11-14", waitsOn: [Q1], by: ANN });
+  const set = w.inv.milestoneSet({ project: P1, name: "Council vote", date: "2026-11-14", waitsOn: [Q1], by: ANN });
+  if (set.ok !== true) assert.fail(JSON.stringify(set).slice(0, 300));
+  const { milestone } = set;
   const item = (x) => w.inv.milestoneItemRemove({ milestone, item: Q1, by: ANN, ...x });
   backed("milestoneitemremove", "INVESTIGATION_NO_REASON", item({ reason: "" }), item({ reason: "We set this question aside." }));
   const remove = (x) => w.inv.milestoneRemove({ milestone, by: ANN, ...x });
@@ -103,7 +113,8 @@ test("R19: steps' stepaccept, graded `reasoned` (op-grades R30), is refused when
 
 /* ---- the list ---- */
 test("R19: every op op-grades' t41.mjs grades `reasoned` is driven here", () => {
-  const graded = Object.keys(T41_RUNGS).filter((op) => T41_RUNGS[op] === "reasoned").sort();
+  assert.deepEqual(T41_OPS, Object.keys(T41_RUNGS), "every op t41.mjs grades is named here");
+  const graded = T41_OPS.filter((op) => T41_RUNGS[op] === "reasoned").sort();
   assert.ok(graded.length > 0);
   assert.deepEqual([...DRIVEN].sort(), graded);
 });
