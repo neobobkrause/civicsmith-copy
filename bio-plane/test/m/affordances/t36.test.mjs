@@ -358,7 +358,7 @@ test("R48 R53 R61 R65: no key is an alias or a retired op; every alias the list 
     assert.equal(Object.hasOwn(OP_ALIASES, k), false, `${k} is no alias`);
     assert.ok(![...WITHDRAWN, ...RETIRED].includes(k), `${k} is not held`);
   }
-  for (const [a, op] of Object.entries(OP_ALIASES))
+  for (const [a, op] of Object.entries(ALIAS_OF))
     if (hasWord(`act.${a}.does`) && !NOT_HELD_READS.includes(`act.${a}.does`)) assert.ok(Object.hasOwn(ACT_HELP, op), `${a} → ${op}`);
   assert.equal(ACT_HELP.identityclaim, word(ACT_HELP_KEYS.identityclaim));
   assert.deepEqual(keys.filter((k) => k.startsWith("owed_")), []);
