@@ -557,15 +557,12 @@ export class Filings {
 
   /* This module's own rows (and the read contracts it joins), as its own SQL answers them: each of the row kind its
      caller names for its statement (`DraftRow`, ... above; R2, its own channel decoded). */
-  /** @template T @param {string} q the statement @param {...unknown} a its bindings
+  /** @template {Row} T @param {string} q the statement @param {...unknown} a its bindings
    *  @returns {T[]} every row, of the kind the caller names */
-  #rows(q, ...a) { return /** @type {T[]} the rows of the caller's statement (R2) */ (/** @type {unknown} */ ([...this.sql.exec(q, ...a)])); }
-  /** @template T @param {string} q the statement @param {...unknown} a its bindings
+  #rows(q, ...a) { return /** @type {T[]} the rows of the caller's statement (R2) */ ([...this.sql.exec(q, ...a)]); }
+  /** @template {Row} T @param {string} q the statement @param {...unknown} a its bindings
    *  @returns {T | null} the first row, of the kind the caller names, or null where none */
-  #one(q, ...a) {
-    for (const r of /** @type {Iterable<T>} the rows of the caller's statement (R2) */ (/** @type {unknown} */ (this.sql.exec(q, ...a)))) return r;
-    return null;
-  }
+  #one(q, ...a) { for (const r of this.sql.exec(q, ...a)) return /** @type {T} a row of the caller's statement (R2) */ (r); return null; }
   /* K5202 (K5132's rule, as credentials' `#nowMs`): every instant this module records. A handed `now` answers first, then the
      store's `BIO_NOW_MS` (a string or a number of milliseconds), else the wall clock, to the second. */
   /** @returns {string} */
@@ -576,10 +573,11 @@ export class Filings {
     const v = raw === undefined || raw === null || raw === "" ? NaN : Number(raw);
     return Number.isFinite(v) && v >= 0 ? stampInstant("second", v) : stampInstant("second");
   }
-  /* What another module answers through it is left unstated (ARCH, "A conversion leaves unstated what a provider cannot
-     yet take"): its readers here read members its providers do not state, or read a union without the run-time check
-     that would tell its members apart, so stating the answer would refuse what only a provider or a run-time change
-     can clear. */
+  /* A provider's answer, or null where it throws. Where its readers here read members its provider does not state, or
+     read a union or a value that may be null without the run-time check that would tell them apart, the call is held
+     through `unstated` (ARCH, "A conversion leaves unstated what a provider cannot yet take"), since stating that
+     answer would refuse what only a provider or a run-time change can clear. */
+  /** @template T @param {() => T} fn the read @returns {T | null} its answer, or null where it threw */
   #call(fn) { try { return fn(); } catch { return null; } }
 
   /* ---------------------------------------------------------------- the reads of the modules it uses */
@@ -593,7 +591,7 @@ export class Filings {
     if (!Array.isArray(ids) || !ids.length)
       return { view: null, conflicts: [], why: word("filings.why.group_civicsmith_active") };
     const lf = this.#profilesGiven ? null : this.localFacts;
-    const c = lf && typeof lf.governingView === "function" ? this.#call(() => lf.governingView()) : combine(ids);
+    const c = lf && typeof lf.governingView === "function" ? unstated(this.#call(() => lf.governingView())) : combine(ids);
     if (!c || !c.ok) return { view: null, conflicts: [], why: word("filings.why.active_jurisdiction_profiles") };
     return { view: c.view, conflicts: c.conflicts || [], why: null };
   }
@@ -604,7 +602,7 @@ export class Filings {
     const target = str(id);
     if (!target || !this.actions || typeof this.actions.actionRead !== "function") return null;
     const actions = this.actions;
-    const a = this.#call(() => actions.actionRead({ id: target, viewer }));
+    const a = unstated(this.#call(() => actions.actionRead({ id: target, viewer })));
     if (!a || a.ok === false) return null;
     const cp = isObj(a.counterparty) ? a.counterparty : null;
     return {
@@ -649,7 +647,7 @@ export class Filings {
     if (!id) return null;
     const unread = { stake: "undetermined", set_by: null, set_at: null, source: "project" };
     const p = this.publicRead;
-    const g = p && typeof p.groupFields === "function" ? this.#call(() => p.groupFields({ project: id })) : null;
+    const g = p && typeof p.groupFields === "function" ? unstated(this.#call(() => p.groupFields({ project: id }))) : null;
     if (!isObj(g)) return unread;
     const m = g.matter_stake;
     if (m == null) return null;
@@ -811,7 +809,7 @@ export class Filings {
     if (!this.standards || typeof this.standards.inForce !== "function")
       return { state: "undetermined", why: word("filings.why.module_answers_whether") };
     const standards = this.standards;
-    const r = this.#call(() => standards.inForce(id, date));
+    const r = unstated(this.#call(() => standards.inForce(id, date)));
     if (typeof r === "string") return { state: r, why: null };
     if (isObj(r) && str(r.state)) return { state: r.state, why: r.why ?? null };
     return { state: "undetermined", why: word("filings.why.whether_standard_force") };
@@ -1441,7 +1439,7 @@ export class Filings {
     const fn = this.grammar && this.grammar.pointOut;
     if (typeof fn !== "function") return { state: "undetermined", why: word("filings.why.module_answers_phrasing") };
     if (!language) return { state: "undetermined", why: "no_list", says: word("filings.says.language_stated_draft") };
-    const r = this.#call(() => fn({ sentences, language, kind, ...(view ? { view } : {}) }));
+    const r = unstated(this.#call(() => fn({ sentences, language, kind, ...(view ? { view } : {}) })));
     return isObj(r) && str(r.state) ? r : { state: "undetermined", why: word("filings.why.phrasing_lists_read") };
   }
 
@@ -1973,8 +1971,8 @@ export class Filings {
     if (!a || !project || !roster || typeof roster.secondApprovalNeeded !== "function") return { needed: false, matched: [] };
     const marks = parse(d.marks) || {};
     const tier = Number.isInteger(d.tier) ? d.tier : this.governingTier(a).tier;
-    const r = this.#call(() => roster.secondApprovalNeeded({ projectId: project, kind: a.kind, tier,
-      public: ["public", "broad"].includes(marks.audience) || marks.voice === "group" }));
+    const r = unstated(this.#call(() => roster.secondApprovalNeeded({ projectId: project, kind: a.kind, tier,
+      public: ["public", "broad"].includes(marks.audience) || marks.voice === "group" })));
     return isObj(r) && r.needed === true ? { needed: true, matched: Array.isArray(r.matched) ? r.matched : [] } : { needed: false, matched: [] };
   }
 
@@ -2068,7 +2066,7 @@ export class Filings {
                                ...(str(place.project) ? { project: str(place.project) } : {}) } : {};
     if (!h || typeof h.holdsOf !== "function")
       return { ...holdNotInPlace(p), why: word("filings.why.module_answers_holds") };
-    const r = this.#call(() => h.holdsOf({ ...p, viewer }));
+    const r = unstated(this.#call(() => h.holdsOf({ ...p, viewer })));
     if (!r || r.ok === false) return r || { ...holdNotInPlace(p), why: word("filings.why.hold_read") };
     /* K4557: the notice speaks for the team, so it is the project's: the place's own, else its target's (an action's) */
     const bar = this.#joinedBar(p.project || this.#bundleProject(p.target), who, "holdnoticeprepare");
@@ -2106,7 +2104,7 @@ export class Filings {
     if (!a) return this.#noAction(action);
     const gov = this.governingTier(a);
     const p = this.publicRead;
-    const g = p && typeof p.groupFields === "function" ? this.#call(() => p.groupFields()) : null;
+    const g = p && typeof p.groupFields === "function" ? unstated(this.#call(() => p.groupFields())) : null;
     /* the project is the action's own record's, else the one of the determination it rests on (as R10 and R42 read it) */
     const project = str(a.project) || (this.#restsOn(a, viewer).det || {}).project || null;
     return { ok: true, action: a.id, higher_stakes: gov.tier !== 1, governing_tier: gov.tier,
@@ -2258,7 +2256,7 @@ export class Filings {
     const cc = this.caseCheck;
     const held = cc && typeof cc.heldFindingVersions === "function" ? this.#call(() => cc.heldFindingVersions({ finding: target })) : null;
     const h = held && held.ok !== false && Array.isArray(held.items) && held.items.length ? held.items[held.items.length - 1] : null;
-    const f = this.#call(() => this.record.readFile(target, "bundle.md"));
+    const f = unstated(this.#call(() => this.record.readFile(target, "bundle.md")));
     const s = this.strength && typeof this.strength.inquiryStrength === "function"
       ? this.#call(() => unstated(this.strength).inquiryStrength({ id: target, viewer })) : null;
     const grade = s && s.ok !== false && (s.capture || s.connection)
@@ -2279,7 +2277,7 @@ export class Filings {
   #acceptedRead(ref, edition, viewer) {
     const w = this.acceptedWork;
     if (!str(ref) || !w || typeof w.acceptedFinding !== "function") return null;
-    const r = this.#call(() => w.acceptedFinding({ ref: str(ref), edition, viewer }));
+    const r = unstated(this.#call(() => w.acceptedFinding({ ref: str(ref), edition, viewer })));
     if (!isObj(r) || r.absent || r.unreadable || !isObj(r.acceptance)) return null;
     return { finding: str(ref), case: r.case ?? null, edition: r.edition ?? edition ?? null, version_sha: null, kind: "accepted",
              accepted: { group: r.group ?? null, import: r.import ?? null, accepted_at: r.acceptance.at ?? null, accepted_by: r.acceptance.by ?? null },
@@ -2370,7 +2368,7 @@ export class Filings {
 
   /* R25: the capture axis for one capture, as provenance answers it (its R24–R27, R51), never computed here. */
   #grade(sha) {
-    const g = this.provenance && typeof this.provenance.captureGrade === "function" ? this.#call(() => this.provenance.captureGrade(sha)) : null;
+    const g = this.provenance && typeof this.provenance.captureGrade === "function" ? unstated(this.#call(() => this.provenance.captureGrade(sha))) : null;
     if (!isObj(g)) return { grade: null, determined: false, why: word("filings.why.capture_grade_read") };
     return { grade: g.grade ?? null, route: g.route ?? null, determined: g.determined === true, basis: g.basis ?? null,
              ...(g.why ? { why: g.why } : {}) };
@@ -2545,7 +2543,7 @@ export class Filings {
      reader may not see is answered as unquoted, naming nothing of it. */
   #quote(cid, viewer) {
     const c = this.content;
-    const row = c && typeof c.contentRow === "function" ? this.#call(() => c.contentRow(cid)) : null;
+    const row = c && typeof c.contentRow === "function" ? unstated(this.#call(() => c.contentRow(cid))) : null;
     if (!row) return { text: null, text_why: word("filings.record_holds_passage") };
     if (str(row.bundle_id) && typeof c.sees === "function" && !this.#call(() => c.sees(row.bundle_id, viewer)))
       return { text: null, text_why: word("filings.passage_see") };
@@ -2564,7 +2562,7 @@ export class Filings {
     if (!body) return { state: "undetermined", why: word("filings.why.determination_names_body") };
     const s = this.standards;
     if (!s || typeof s.editionInForce !== "function") return { state: "undetermined", why: word("filings.why.module_answers_standard") };
-    const e = this.#call(() => s.editionInForce({ standard: id, body, date: day, viewer }));
+    const e = unstated(this.#call(() => s.editionInForce({ standard: id, body, date: day, viewer })));
     if (!isObj(e) || e.ok === false) return { state: "undetermined", why: word("filings.why.adoptions_read") };
     const a = isObj(e.adoption) ? e.adoption : null;
     return { state: e.state ?? "undetermined", body, date: day, edition: e.edition ?? null,
@@ -2648,7 +2646,7 @@ export class Filings {
     const h = this.actionHolds;
     if (h && typeof h.pressureFor === "function") {
       for (const q of [{ action: a.id }, ...(a.project ? [{ project: a.project }] : [])]) {
-        const r = this.#call(() => h.pressureFor({ ...q, limit: PRESSURE_MAX, viewer }));
+        const r = unstated(this.#call(() => h.pressureFor({ ...q, limit: PRESSURE_MAX, viewer })));
         if (!r || r.ok === false) { pressureSays = word("filings.pressure_recorded_read"); continue; }
         for (const x of Array.isArray(r.items) ? r.items : []) {
           const where = isObj(x.arrived) ? x.arrived : {};
@@ -2850,7 +2848,7 @@ export class Filings {
   #counselMatter(project) {
     const r = this.projectRoster;
     if (!str(project) || !r || typeof r.projectScope !== "function") return false;
-    const s = this.#call(() => r.projectScope(str(project)));
+    const s = unstated(this.#call(() => r.projectScope(str(project))));
     return isObj(s) && s.scope === "counsel_matter";
   }
 
@@ -2989,7 +2987,7 @@ export class Filings {
   #groupFields(stake = null) {
     const p = this.publicRead;
     const project = stake && str(stake.project) ? str(stake.project) : null;
-    const g = p && typeof p.groupFields === "function" ? this.#call(() => p.groupFields(project ? { project } : {})) : null;
+    const g = p && typeof p.groupFields === "function" ? unstated(this.#call(() => p.groupFields(project ? { project } : {}))) : null;
     return isObj(g) ? { ...g, matter_stake: stake ? stake.matter ?? null : g.matter_stake ?? null } : null;
   }
 
@@ -3028,7 +3026,7 @@ export class Filings {
   /* R13 (K316): the first `n` rows of `q` (ordered, without LIMIT) whose basis the viewer may see; the others are read
      past, never named or counted. Read a page at a time, each page spread before the next read, so no cursor is left
      open while sight is asked. Its rows are of the kind its caller names (R2), each with the basis sight is asked of. */
-  /** @template {{ readonly basis: string | null }} T @param {number} n @param {string} q @param {...unknown} a
+  /** @template {Row & { readonly basis: string | null }} T @param {number} n @param {string} q @param {...unknown} a
    *  @returns {T[]} */
   #seenRows(n, viewer, q, ...a) {
     /** @type {T[]} */
