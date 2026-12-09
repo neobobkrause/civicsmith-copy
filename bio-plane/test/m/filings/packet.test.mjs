@@ -7,12 +7,15 @@ import { counselMarking, deadlineDate, Filings, INBAND_RULE, FILINGS_CHECKS, PAC
 import { combine } from "../../../../jurisdictions/index.mjs";
 import { word, WORD_ROWS } from "../../../src/setup-words/index.mjs";
 import { attestationsOfBadSha } from "../attestation/fixtures.mjs";
-/** @import { ActionDoc } from "./fixture.mjs" */
+/** @import { ActionDoc, ScalarMap } from "./fixture.mjs" */
 /** @import { Actions } from "../../../src/actions/index.mjs" */
 
 const COUNSEL = { name: "A. Counsel", organisation: "Test Chambers" };
 const MARK = counselMarking(COUNSEL);
-/** @param {{f: Filings, A?: string}} x @param {{readonly [arg: string]: unknown}} [over] what replaces the packet's arguments */
+/** What a test replaces of `counselPacket`'s arguments, each as the test hands it.
+ *  @typedef {{action?: unknown, counsel?: unknown, template?: unknown, reason?: unknown, purpose?: unknown, challenged?: unknown,
+ *    author?: unknown, viewer?: unknown}} PacketOver */
+/** @param {{f: Filings, A?: string}} x @param {PacketOver} [over] */
 const pack = (x, over = {}) => x.f.counselPacket({ reason: WHY, action: x.A, counsel: COUNSEL, author: V("olive"), viewer: V("olive"), ...over });
 /** The version `counselPacketRead` answers, the test failing where it is refused.
  *  @param {Filings} f @param {{id?: unknown, version?: unknown, viewer?: unknown}} args */
@@ -29,7 +32,7 @@ const listOk = (f, args) => {
   return r;
 };
 /** A world whose action `x.A` is of a Tier 3 kind (`o` over it).
- *  @param {ActionDoc} [o] @param {{profiles?: unknown[]}} [opts] the world's */
+ *  @param {ActionDoc} [o] @param {{profiles?: unknown[], group?: string, signing?: boolean}} [opts] the world's */
 function tier3(o = {}, opts = {}) {
   const x = world(opts);
   return Object.assign(x, { A: x.action({ kind: "commitment_claim", ...o }) });
@@ -296,6 +299,7 @@ test("R30 a packet's business-day deadline states the calendar's status as actio
   /* the act on Wednesday 12 August 2026; the Town Clerk's office alone keeps Friday the 14th; only Sunday is the
      test profile's weekend */
   const D = x.determine({ act: { ...x.act, event: x.event({ kind: "adoption", value: "2026-08-12" }) } });
+  /** @type {ScalarMap} */
   const clerk = { state: "named", role: "Town Clerk", body: "City of Port Ellery", level: "city" };
   const A = x.action({ kind: "commitment_claim", legs: [{ target: D, kind: "rests_on" }], counterparty: clerk });
   const B = x.action({ kind: "commitment_claim", legs: [{ target: D, kind: "rests_on" }] });

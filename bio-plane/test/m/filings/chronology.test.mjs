@@ -8,6 +8,8 @@ import { word, localize } from "../../../src/setup-words/index.mjs";
 import { timelineRefusal } from "../events/fixtures.mjs";
 
 const COUNSEL = { name: "A. Counsel", organisation: "Test Chambers" };
+/** @import { ScalarMap } from "./fixture.mjs" */
+/** @type {ScalarMap} */
 const OFFICE_ARM = { state: "named", role: "Selectboard", body: "Port Ellery Selectboard", level: "city" };
 
 /** @param {Filings} f @param {string} action @param {string} [who] */

@@ -521,14 +521,15 @@ export class Filings {
      service that needs one refuses (K248). */
   /** @returns {Standards | null} */
   get standards() { return this.#deps.standards ||= (this.#deps.host ? standardsOf(this.#deps.host, undefined) : null); }
-  /** @returns {Conformance | null} */
-  get conformance() { return this.#deps.conformance ||= (this.#deps.host ? conformanceOf(this.#deps.host) : null); }
+  /* `conformance`, `actions` and `actionClocks` hand back their module's instance (`Conformance`, `Actions`,
+     `ActionClocks`, as `#deps` holds it) through `unstated`, its kind left unstated here: written out through those
+     providers' own kinds, this class's stated kind passes what the tool can write, and `p4 listing filings` fails (ARCH,
+     "A listing the tool cannot write"). */
+  get conformance() { return unstated(this.#deps.conformance ||= (this.#deps.host ? conformanceOf(this.#deps.host) : null)); }
   /** @returns {Consequences | null} */
   get consequences() { return this.#deps.consequences ||= (this.#deps.host ? consequencesModule(this.#deps.host) : null); }
-  /** @returns {Actions | null} */
-  get actions() { return this.#deps.actions ||= (this.#deps.host ? actionsOf(this.#deps.host) : null); }
-  /** @returns {ActionClocks | null} */
-  get actionClocks() { return this.#deps.actionClocks ||= (this.#deps.host ? actionClocksOf(this.#deps.host) : null); }
+  get actions() { return unstated(this.#deps.actions ||= (this.#deps.host ? actionsOf(this.#deps.host) : null)); }
+  get actionClocks() { return unstated(this.#deps.actionClocks ||= (this.#deps.host ? actionClocksOf(this.#deps.host) : null)); }
   /* R30: local-facts' `factStatus` (its R2), the confirmation of each holiday year a business count reads; with no host
      and none given, absent, and a business count states its calendar `not_read`. */
   /** @returns {LocalFacts | null} */
