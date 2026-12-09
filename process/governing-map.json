@@ -136,9 +136,9 @@
       "path": "process/decisions/arch.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 5512,
+      "bytes": 5640,
       "header": null,
-      "lines": 52,
+      "lines": 53,
       "last_section": null,
       "homes": [
         {
@@ -385,6 +385,11 @@
           "subject": "A listing the tool cannot write — arch/a-listing-the-tool-cannot-write.md",
           "line": 52,
           "key": "process/decisions/arch.md§a listing the tool cannot write arch a"
+        },
+        {
+          "subject": "A module's test that walks every other module's",
+          "line": 53,
+          "key": "process/decisions/arch.md§a module s test that walks every other"
         }
       ]
     },
@@ -417,6 +422,22 @@
           "subject": "A listing the tool cannot write",
           "line": 1,
           "key": "A listing the tool cannot write"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/a-module-s-test-that-walks-every-other-module-s-families.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 1439,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "A module's test that walks every other module's families",
+          "line": 1,
+          "key": "A module's test that walks every other module's families"
         }
       ]
     },
