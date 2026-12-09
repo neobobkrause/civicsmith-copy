@@ -8,15 +8,26 @@ import assert from "node:assert/strict";
 import { world, byId, NOW, iso } from "./world.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 
+/** @import { FeedAnswer, QueueItem, JsonValue, JsonList, JsonRecord } from "../../../src/queue-producers/index.mjs" */
+/** @import { StandInsOver } from "./world.mjs" */
+
+/** The value, failing the test when there is none. @template T @param {T | undefined} x @param {string} what @returns {T} */
+const found = (x, what) => { if (x === undefined) assert.fail(`not found: ${what}`); return x; };
+/** A member as a list, failing the test when it is not one. @param {JsonValue | undefined} v @param {string} what @returns {JsonList} */
+const asList = (v, what) => { if (!Array.isArray(v)) assert.fail(`${what} is not a list`); return v; };
+
+/** An arrival instance-setup's read answers, `over` set over it. @param {JsonRecord} [over] */
 const arrival = (over = {}) => ({ name: "Riverton", profile: "us-xx-riverton", profile_name: "City of Riverton",
   covers: ["Riverton", "Riverton County"], found_at: iso(NOW - 7200000), ...over });
 
+/** @param {StandInsOver} [extra] */
 function admins(extra = {}) {
   const w = world(extra);
   w.member("ada", { role: "admin" }); w.member("abe", { role: "admin" }); w.member("bob");
   w.member("old", { role: "admin", status: "left" });
   return w;
 }
+/** @param {FeedAnswer} r @returns {QueueItem[]} */
 const placeItems = (r) => r.items.filter((i) => i.kind === "place-profile-arrived");
 
 test("R38: registerPlaceArrivals takes the read once at start; a second call is refused PLACE_ARRIVALS_REGISTERED, a read that is none PLACE_ARRIVALS_MALFORMED; with none registered no item is raised", () => {
@@ -24,8 +35,9 @@ test("R38: registerPlaceArrivals takes the read once at start; a second call is 
   assert.deepEqual(placeItems(w.read("ada")), [], "none registered: no item");
   assert.equal(w.p.registerPlaceArrivals(null).reason, "PLACE_ARRIVALS_MALFORMED");
   assert.equal(w.p.registerPlaceArrivals({ arrivals: [] }).reason, "PLACE_ARRIVALS_MALFORMED");
+  /** @type {unknown[]} */
   const asked = [];
-  assert.deepEqual(w.p.registerPlaceArrivals((a) => { asked.push(a); return { ok: true, arrivals: [arrival()] }; }), { ok: true });
+  assert.deepEqual(w.p.registerPlaceArrivals((/** @type {unknown} */ a) => { asked.push(a); return { ok: true, arrivals: [arrival()] }; }), { ok: true });
   const again = w.p.registerPlaceArrivals(() => ({ ok: true, arrivals: [arrival({ profile: "other" })] }));
   assert.deepEqual([again.ok, again.reason], [false, "PLACE_ARRIVALS_REGISTERED"]);
   assert.deepEqual(placeItems(w.read("ada")).map((i) => i.id), ["CONDITION::place-profile-arrived::us-xx-riverton"],
@@ -41,7 +53,7 @@ test("R38: one CONDITION place-profile-arrived per arrival, keyed CONDITION::pla
   const w = admins();
   let list = [arrival(), arrival({ profile: "us-xx-riverton" })];
   w.p.registerPlaceArrivals(() => ({ ok: true, arrivals: list }));
-  const it = byId(w.read("ada"))["CONDITION::place-profile-arrived::us-xx-riverton"];
+  const it = found(byId(w.read("ada"))["CONDITION::place-profile-arrived::us-xx-riverton"], "Riverton's arrival");
   assert.equal(placeItems(w.read("ada")).length, 1, "raised once per arrival");
   assert.deepEqual([it.class, it.kind], ["CONDITION", "place-profile-arrived"]);
   assert.equal(it.summary, word("queue.place-profile-arrived.summary", { place: "Riverton", profile: "City of Riverton" }));
@@ -51,7 +63,7 @@ test("R38: one CONDITION place-profile-arrived per arrival, keyed CONDITION::pla
                                  covers: ["Riverton", "Riverton County"], place: "Riverton" });
   assert.deepEqual(it.case.ancestors, [], "no project home"); assert.equal(it.case.ungrouped, true);
   assert.deepEqual(it.options.map((o) => o.id), ["profilesset"], "choosing it under Places (instance-setup R14)");
-  assert.deepEqual(it.recipients.sort(), ["abe", "ada"], "every active administrator");
+  assert.deepEqual(asList(it.recipients, "its recipients").sort(), ["abe", "ada"], "every active administrator");
   assert.deepEqual(it.age, { state: "determined", since: iso(NOW - 7200000), ms: 7200000 });
   assert.equal(placeItems(w.read("abe")).length, 1);
   assert.deepEqual(placeItems(w.read("bob")), [], "a member who is no administrator");
@@ -73,10 +85,11 @@ test("R39: one FINDING wizard-base-updated per entry and recipient baseUpdates a
     entries: [update(), update({ recipients: ["ed", "token:admin"] })] }) } });
   for (const m of ["ed", "eve", "bob"]) w.member(m);
   w.bundle("PRJ-1", "project"); for (const m of ["ed", "eve", "bob"]) w.join("PRJ-1", m);
+  /** @param {string} who @returns {QueueItem[]} */
   const mine = (who) => w.read(who).items.filter((i) => i.kind === "wizard-base-updated");
   const it = mine("ed");
   assert.deepEqual(it.map((i) => i.id), ["FINDING::wizard-base-updated::WIZ-C::WIZ-B@2::ed"], "raised once");
-  const x = it[0];
+  const x = found(it[0], "ed's item");
   assert.deepEqual([x.class, x.kind, x.recipients], ["FINDING", "wizard-base-updated", ["ed"]]);
   assert.deepEqual([x.subject.kind, x.subject.id, x.subject.base_version], ["wizard", "WIZ-C", "WIZ-B@2"], "its subject the copy");
   assert.equal(x.summary, word("queue.wizard-base-updated.summary", { base: "File a records request", version: "WIZ-B@2", name: "File it our way" }));
@@ -100,5 +113,5 @@ test("R39, R11: a copy in a project the viewer may not see yields no item; the r
   assert.deepEqual(r.items.filter((i) => i.kind === "wizard-base-updated").map((i) => i.id),
     ["FINDING::wizard-base-updated::WIZ-G::WIZ-B@2::ed"], "the group copy on the second page; the hidden project's copy withheld");
   assert.ok(!JSON.stringify(r).includes("PRJ-H"));
-  assert.equal(byId(r)["FINDING::wizard-base-updated::WIZ-G::WIZ-B@2::ed"].case.ungrouped, true, "a group copy has no project home");
+  assert.equal(found(byId(r)["FINDING::wizard-base-updated::WIZ-G::WIZ-B@2::ed"], "the group copy's item").case.ungrouped, true, "a group copy has no project home");
 });
