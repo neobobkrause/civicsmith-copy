@@ -244,8 +244,10 @@ import { word, hasWord } from "./setup-words/index.mjs";
  *   | {ok: false, reason: string}} FactsRefusal
  */
 /**
- * What an act expanded by R52 names: a clock proposal's key, or the purposes attachment admits at stage 7, or nothing.
- * @typedef {{proposal: string} | {purposes: readonly string[]} | {}} ActNamed
+ * What an act expanded by R52 names: a clock proposal's key, or the purposes attachment admits at stage 7.
+ * @typedef {Object} ActNamed
+ * @property {string} [proposal]
+ * @property {readonly string[]} [purposes]
  */
 /**
  * An object-directed act (R1, R8–R10): `applies(facts, type)` says whether it exists for an object as it stands, `type`
