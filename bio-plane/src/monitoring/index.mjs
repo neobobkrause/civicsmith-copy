@@ -1592,7 +1592,7 @@ export class Monitoring {
        the look can check the register rather than take the tick's word for it. */
     const lookAfterPromote = !!(monCap && monCap.held);
     let observation = lookAfterPromote ? null
-      : monitorLook(lookArgs, monCap ? { uncaptured: monCap.why } : {});
+      : monitorLook(lookArgs, { uncaptured: monCap ? monCap.why : undefined });
     /* R18: a check that found the substance unchanged lengthens the address's run; any other check ends it (a governed
        refusal returned above: it is no check of the source, D-104). After the look, which keeps the address's row. */
     this.#recordRun(addressNorm, lookArgs.outcome === "unchanged" && status === "unchanged" && !renderTick, checked);
@@ -1734,9 +1734,9 @@ export class Monitoring {
           }
         }
       }
-      observation = monitorLook(lookArgs, monCap.registered
-        ? { captured: { sha256: monCap.sha256, retrieved: monCap.retrieved, retrievalLocator: monCap.fetched_address } }
-        : { uncaptured: monCap.why });
+      observation = monitorLook(lookArgs, {
+        captured: monCap.registered ? { sha256: monCap.sha256, retrieved: monCap.retrieved, retrievalLocator: monCap.fetched_address } : undefined,
+        uncaptured: monCap.registered ? undefined : monCap.why });
       /* The OUTCOME, not the intent: `registered` is what the register check let the
          look name, so a promotion that landed without filing the capture cannot read as filed. */
       if (monCap.registered && !(observation && "captured" in observation && observation.captured === monCap.sha256)) {
