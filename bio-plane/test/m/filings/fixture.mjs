@@ -62,15 +62,10 @@ import { get as profileOf, combine } from "../../../../jurisdictions/index.mjs";
 /** A profile reader, as jurisdictions' `get` reads one. @typedef {(id: unknown) => Profile | null} ProfileReader */
 /** The promotion instance as these helpers reach it (promotion exports no kind for its instance): `promote` (its R1). @typedef {{promote: (pkg: unknown) => PromoteAnswer}} PromotionFacade */
 /**
- * The parts of publication's test world (its fixture's `world`) these helpers read.
- * @typedef {Object} WorldParts
- * @property {FixtureStorage} st
- * @property {{storage: FixtureStorage}} host
- * @property {RecordCore} record
- * @property {Membership} membership
- * @property {{now: string}} clock
- * @property {PromotionFacade} promotion
- * @property {ProvenanceService} prov
+ * The parts of publication's test world (its fixture's `world`) these helpers read, none of which they replace.
+ * @typedef {{readonly st: FixtureStorage, readonly host: {storage: FixtureStorage}, readonly record: RecordCore,
+ *   readonly membership: Membership, readonly clock: {now: string}, readonly promotion: PromotionFacade,
+ *   readonly prov: ProvenanceService}} WorldParts
  */
 /** One standard a determination weighs, and its outcome (conformance R1). @typedef {{standard: string, outcome: string}} StandardOutcome */
 /** What a test replaces of the fixture's determination: its standards, and any other part of conformance's input as the test sends it. @typedef {{standards?: StandardOutcome[], [part: string]: unknown}} DetermineOver */
@@ -221,14 +216,19 @@ export function world({ profiles = undefined, group = "test-group", signing = fa
   const standards = standardsOf(w.host, deps);
   standards.migrate();
   /* strength and reevaluation (which filings does not use) are reached through conformance's own factories. */
-  const conformance = conformanceOf(w.host, { ...deps, inquiry: w.k, publication: w.p, standards });
+  /* `deps`' members written out where they are joined by others (the same members, in the same order, as spreading it) */
+  const conformance = conformanceOf(w.host, { record: deps.record, membership: deps.membership, promotion: deps.promotion,
+                                              content: deps.content, now: deps.now, inquiry: w.k, publication: w.p, standards });
   /* Left unstated under ARCH's decision "A conversion leaves unstated what a provider cannot yet take": consequences
      states the conformance it reads as its ConformanceReads, whose `determinationRead` answers its own Given, which
      conformance's real answer (a NoSuchDetermination among it) does not meet. Waits on consequences. */
   /** @type {any} */
   const conformanceRead = conformance;
-  const consequences = consequencesModule(w.host, { ...deps, conformance: conformanceRead, provenance: w.prov, inquiry: w.k });
-  const actions = actionsOf(w.host, { ...deps, retrieval: null, conformance, now: () => Date.parse(w.clock.now) });
+  const consequences = consequencesModule(w.host, { record: deps.record, membership: deps.membership, promotion: deps.promotion,
+                                                    content: deps.content, now: deps.now, conformance: conformanceRead,
+                                                    provenance: w.prov, inquiry: w.k });
+  const actions = actionsOf(w.host, { record: deps.record, membership: deps.membership, promotion: deps.promotion,
+                                      content: deps.content, retrieval: null, conformance, now: () => Date.parse(w.clock.now) });
   /* the value promotion's fact `producingGroup` answers (publication's world registers its provider) */
   const groupRef = w.groupRef;
   /* R28–R32: filing-templates, and R30: local-facts, over the same profiles filings reads: the real modules, their
@@ -262,7 +262,7 @@ export function world({ profiles = undefined, group = "test-group", signing = fa
   /** An event (events R6) of `kind`, attested by a dated fact `value` read from the capture `capture` (default the
    *  ledger's), concerning `concerns`; with `value` null, attested by the capture alone and so placed nowhere.
    *  @param {EventArgs} [args] @returns {string} the event's id */
-  const makeEvent =({ kind = "meeting", value = null, concerns = [], capture = sha(`the text of ${EVID}`), by = V("olive") } = {}) => {
+  const makeEvent = ({ kind = "meeting", value = null, concerns = [], capture = sha(`the text of ${EVID}`), by = V("olive") } = {}) => {
     const att = value === null ? { captureSha: capture, extent: { kind: "document" } }
       : { datedFactId: events.recordDatedFact({ captureSha: capture, extent: { kind: "document" }, kind: "meeting", value,
                                                 method: "read by a member", by }).dated_fact.dated_fact_id };
@@ -413,9 +413,9 @@ export function templatesOver(w, profiles, { reviewed: rev = true } = {}) {
  *  fixture gives them (its `attributed`). `templatesOver(w, p, {reviewed: false})` reads them as they are. */
 export const PRO_REVIEW = Object.freeze({ reviewer: "Dee Example", kind: "professional", organisation: "Marlow Commons Legal Society (test)",
                                           credential: "solicitor (test)", scope: "the whole text", outcome: "no_concerns", at: "2026-08-25" });
-/** @param {ProfileReader} get @returns {ProfileReader} */
+/** @param {ProfileReader} get */
 function reviewed(get) {
-  /** @param {Template} t @returns {Template} */
+  /** @param {Template} t */
   const fix = (t) => ({ ...t, sources: t.sources && t.sources.length ? t.sources : [{ citation: "P.E.B.L. § 1" }],
                         reviews: [...(t.reviews || []).filter((r) => r.kind !== "professional"), PRO_REVIEW] });
   return (id) => {
