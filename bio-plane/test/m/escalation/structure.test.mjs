@@ -122,7 +122,7 @@ test("R12 an oversight or audit request lands on a line held on the attachment's
   const plain = refusedFor(act(harbour), "audit_request", "no line held on the day");
   assert.equal("undetermined" in plain ? plain.undetermined : undefined, undefined, "nothing undetermined to name");
   /* a line with no stated end is undetermined on the day: named, never read as held */
-  const open = w.say("appoints", harbour, w.clerk, unstated({ from: "2015-01-01" }));
+  const open = w.say("appoints", harbour, w.clerk, { from: "2015-01-01" });
   const doubt = unstated(refusedFor(act(harbour), "oversight_request", "an undetermined line"));
   assert.deepEqual(doubt.undetermined.map((/** @type {{ line: { line_id: unknown, kind: unknown } }} */ u) => [u.line.line_id, u.line.kind]),
                    [[open, "appoints"]]);
@@ -181,7 +181,7 @@ test("R12 the line is judged on the attachment's day: one ending after it lands 
   assert.ok("reason" in lapsed);
   assert.equal(lapsed.reason, "COUNTERPARTY_NOT_OVERSIGHT");
   /* the profile silent: lands; undetermined, with the line undetermined that day */
-  const vague = w.say("oversees", unlisted, w.clerk, unstated({ from: "2025-01-01" }));
+  const vague = w.say("oversees", unlisted, w.clerk, { from: "2025-01-01" });
   const u = act(OFFICE.unlisted, unlisted);
   assert.equal(attach(w, u, { purpose: "audit_request", standards: std }).ok, true);
   /* the profile marks the examiner an oversight body: no line, no key, as before */
@@ -225,7 +225,7 @@ test("R12 at stage 7 the read offers the offices holding an oversees or appoints
   const direct = w.say("oversees", harbour, w.clerk);
   const partOf = w.say("part_of", w.clerk, council);
   const viaCouncil = w.say("appoints", mayor, council);
-  const doubtful = w.say("oversees", auditor, w.clerk, unstated({ from: "2026-01-01" }));
+  const doubtful = w.say("oversees", auditor, w.clerk, { from: "2026-01-01" });
   w.say("oversees", auditor, w.clerk, { from: "2000-01-01", to: "2005-12-31" });        /* out: not offered */
   assert.equal(read(w).targets, undefined, "not at stage 4");
   w.esc.escalationEvaluate({ id: w.E, response: { action: w.N, ord: w.R }, reading: "denied", reason: "No.", author: V("bob"), viewer: V("bob") });
@@ -240,7 +240,7 @@ test("R12 at stage 7 the read offers the offices holding an oversees or appoints
   assert.equal("chosen" in t, false);
   /* a part_of line undetermined on the day: what it leads to is undetermined too */
   const fuzzy = w.ent("body", "Harbour Trust");
-  w.say("part_of", w.clerk, fuzzy, unstated({ from: "2026-01-01" }));
+  w.say("part_of", w.clerk, fuzzy, { from: "2026-01-01" });
   const trustee = w.ent("office", "Trust Chair");
   w.say("oversees", trustee, fuzzy);
   const t2 = read(w, ms("2026-10-01T12:00:00Z")).targets;

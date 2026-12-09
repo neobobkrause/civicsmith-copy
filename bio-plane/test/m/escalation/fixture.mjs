@@ -595,7 +595,7 @@ export function world({ now = NOW, profiles = ["test-port-ellery"], omit = [], s
    * @property {(id: string, by?: string) => void} supersede
    * @property {(args?: ActionArgs) => string} action
    * @property {(kind: string, label: string) => string} ent
-   * @property {(kind: string, from: string, to: string, valid?: {from: string, to: string}) => string} say
+   * @property {(kind: string, from: string, to: string, valid?: {from: string, to?: string}) => string} say
    * @property {(action: string, direction: string, at: string, recordedAt?: string) => number} correspond
    * @property {string} [P] the project `seeded` makes
    * @property {string} [D] the determination `seeded` records

@@ -193,7 +193,7 @@ test("R23 an overridden action with no rests_on leg naming this escalation's det
                                          at: overrideOf(a).at });
   const h = read(w).history.find((x) => x.kind === "attach" && x.action === a);
   assert.ok(h);
-  assert.deepEqual(unstated(h).premise_override, r.premise_override);
+  assert.deepEqual(h.premise_override, r.premise_override);
   /* a ground, as actions R74 shapes it, is shown as the read answers it */
   const g = w.action({ project: w.P, restsOn: [w.D], override: "Irreversible." });
   /** @type {FrontMap} */
