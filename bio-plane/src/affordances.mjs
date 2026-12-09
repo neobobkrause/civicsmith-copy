@@ -141,6 +141,265 @@ import { composedVocabularies, EVENTS_VOCABULARY_KEYS } from "./affordances/word
 /* R62, R64 (K3366; DEC-253): this module holds no member-facing English; every label, prompt and sentence is a key read through `word`. */
 import { word, hasWord } from "./setup-words/index.mjs";
 
+/* ===== The module's kinds (S4): what its items take and hand back, stated once here, its one interface file; its other
+   files bring them in by `@import`. ===== */
+/**
+ * A set-application weight (R1): `refuse` stops the whole set on drift, `report` proceeds and says what moved, `single`
+ * has no set, `per-item` applies each item on its own (D-126).
+ * @typedef {"refuse" | "report" | "single" | "per-item"} Weight
+ */
+/**
+ * A count fact (R14, R16): a number, null where it was not asked, or (a hand-built facts object) the ids it counts, read
+ * as their number. An absent or null count offers nothing that needs one (R10).
+ * @typedef {number | readonly string[] | null} Count
+ */
+/**
+ * The caller's roster position in a project target (R14, R15; D-311): each null where it could not be asked.
+ * @typedef {Object} RosterFacts
+ * @property {boolean | null} [owner] the caller owns this project
+ * @property {string | null} [state] the caller's participation state
+ * @property {boolean | null} [owner_floor_clear] owner-remove's floor
+ * @property {boolean | null} [other_owner_committed] leave's floor
+ * @property {boolean | null} [rescue_open] the owner rescue is open to the caller
+ */
+/**
+ * An action's facts (R14, R51, R52), each asked through the read its act's refusal runs; each null where that read
+ * could not answer.
+ * @typedef {Object} ActionFacts
+ * @property {boolean | null} [closed]
+ * @property {boolean | null} [request_for_comment]
+ * @property {{all?: Count, sent?: Count, received?: Count, received_unmarked?: Count} | null} [entries]
+ * @property {Count} [holds_in_place]
+ * @property {boolean | null} [preparable]
+ * @property {{unapproved?: Count, approved_unsent?: Count} | null} [drafts]
+ * @property {ActionClockFacts | null} [clock]
+ * @property {ActionEscalationFacts | null} [escalation]
+ */
+/**
+ * An action's clock facts (R51, R52): its entries, those dated, whether a reminder has room, and the keys of the standing
+ * dated proposals `clockadopt` takes.
+ * @typedef {Object} ActionClockFacts
+ * @property {Count} [entries]
+ * @property {Count} [dated]
+ * @property {boolean | null} [reminders_room]
+ * @property {readonly string[] | null} [proposals]
+ */
+/**
+ * An action's escalation facts (R51, R52), each null where it could not be asked.
+ * @typedef {Object} ActionEscalationFacts
+ * @property {boolean | null} [openable]
+ * @property {boolean | null} [attachable]
+ * @property {readonly string[] | null} [attach_purposes] at stage 7, the purposes attachment admits
+ * @property {boolean | null} [stoppable]
+ * @property {boolean | null} [reopenable]
+ */
+/**
+ * The facts (R14): one object as it stands and one caller as they are, as `affordanceFacts` answers them. `deriveActs`
+ * reads a facts object defensively, so every member may be absent (a hand-built facts object), and a fact that is null
+ * or absent never narrows an act (R10). Counts, never ids (R16).
+ * @typedef {Object} Facts
+ * @property {true} [ok]
+ * @property {string} [target]
+ * @property {string | null} [object_type] the normalised type, for membership
+ * @property {string | null} [declared_type] the document's own spelling, for the vocabulary (REC-13)
+ * @property {string | null} [current_state]
+ * @property {string | null} [criticality] record-core's `bundles.criticality`
+ * @property {boolean | null} [case_member]
+ * @property {boolean | null} [project_owner]
+ * @property {boolean | null} [project_target_owner]
+ * @property {boolean | null} [project_participant]
+ * @property {RosterFacts | null} [roster]
+ * @property {boolean | null} [actor_is_machine]
+ * @property {boolean | null} [concludes_for_project]
+ * @property {boolean | null} [concluded_for_project]
+ * @property {boolean | null} [edition_warranted_for_project]
+ * @property {Count} [basis_legs]
+ * @property {boolean | null} [contradiction_inquiry]
+ * @property {boolean | null} [contradiction_sides_seen]
+ * @property {{working?: Count, frozen?: Count, severed?: Count} | null} [rested_on]
+ * @property {readonly string[] | null} [basis_version_states]
+ * @property {Count} [basis_versions]
+ * @property {{confirmed?: Count, severed?: Count} | null} [cites_in]
+ * @property {{confirmed?: Count, severed?: Count, severed_reinstatable?: Count} | null} [cites_out]
+ * @property {{confirmed?: Count, severed?: Count} | null} [cited_by_case]
+ * @property {{live?: Count, severed?: Count} | null} [legs_in]
+ * @property {ActionFacts | null} [action]
+ */
+/**
+ * R13's refusal: no target, or a target absent or out of the viewer's sight, alike.
+ * @typedef {Object} FactsRefusal
+ * @property {false} ok
+ * @property {string} reason `NO_TARGET` or `NO_SUCH_BUNDLE`
+ * @property {string} [detail]
+ * @property {string | null} [target]
+ */
+/**
+ * What an act expanded by R52 names: a clock proposal's key, or the purposes attachment admits at stage 7.
+ * @typedef {Object} ActNamed
+ * @property {string} [proposal]
+ * @property {readonly string[]} [purposes]
+ */
+/**
+ * An object-directed act (R1, R8–R10): `applies(facts, type)` says whether it exists for an object as it stands, `type`
+ * being the facts' `object_type` normalised; `prompt` the wording that must accompany it (R5); `expand`, on an act
+ * answered once per thing it names (R52), names each, and an act so answered carries `proposal` or `purposes`.
+ * @typedef {Object} Act
+ * @property {string} id
+ * @property {string} label
+ * @property {Weight} weight
+ * @property {string[]} types
+ * @property {(f: Facts, ty: string | null | undefined) => boolean} applies
+ * @property {string} [prompt]
+ * @property {(f: Facts) => ActNamed[]} [expand]
+ * @property {string} [proposal]
+ * @property {readonly string[]} [purposes]
+ */
+/**
+ * A capture-directed act (REC-38): id, label and, for `attest`, its prompt; never derived against an object.
+ * @typedef {Object} CaptureAct
+ * @property {string} id
+ * @property {string} label
+ * @property {string} [prompt]
+ */
+/**
+ * An act that takes a set under the `per-item` weight (D-126): its set key, identity shapes and shareable fields.
+ * @typedef {Object} PerItemAct
+ * @property {string} id
+ * @property {string} label
+ * @property {"per-item"} weight
+ * @property {string} set_key
+ * @property {string[][]} item_keys
+ * @property {string[]} shared_keys
+ */
+/**
+ * Any act this module publishes, as `decorate` reads it: an act, a capture act or a set act.
+ * @typedef {Object} PublishedAct
+ * @property {string} id
+ * @property {string} label
+ * @property {Weight} [weight]
+ * @property {string} [prompt]
+ * @property {string} [proposal]
+ * @property {readonly string[]} [purposes]
+ */
+/**
+ * The control plane's gate (R11), built from `NEEDS` and `SESSION_OPS`: the capability an op needs, and how it is
+ * reached (`session`, `admin-session` or `machine`).
+ * @typedef {Object} Gate
+ * @property {(op: string) => string | null | undefined} [needs]
+ * @property {(op: string) => string | null | undefined} [mode]
+ */
+/**
+ * A decorated act (R11, R36, R52): every key present, a value the record does not hold a stated null; an act R52
+ * expands also carries what it names.
+ * @typedef {Object} DecoratedAct
+ * @property {string} id
+ * @property {string} label
+ * @property {Weight | null} weight
+ * @property {string | null} needs
+ * @property {string | null} mode
+ * @property {string | null} rung
+ * @property {string | null} rung_absence
+ * @property {string | null} prompt
+ * @property {boolean} phone
+ * @property {string} [proposal]
+ * @property {readonly string[]} [purposes]
+ */
+/**
+ * A value's word as a member sees it (R39, R62, R63): the design's, else the owner's, else one plain word made from the
+ * value and marked provisional.
+ * @typedef {Object} VocabularyWord
+ * @property {string} word
+ * @property {true} [provisional]
+ */
+/**
+ * R39's vocabulary: `values` the very object its owner answers (R4), `words` each value's word.
+ * @typedef {Object} Vocabulary
+ * @property {readonly string[]} values
+ * @property {{[value: string]: VocabularyWord}} words
+ */
+/**
+ * `line_roles` (R39): each line kind's own role list, the very array `lines.roles(kind)` answers, and its words.
+ * @typedef {Object} LineRolesVocabulary
+ * @property {{[kind: string]: readonly string[]}} values
+ * @property {{[kind: string]: {[role: string]: VocabularyWord}}} words
+ */
+/**
+ * A connection kind's word (R39, R59, R60): the members' word, its class, its owner and its design group.
+ * @typedef {Object} ConnectionKindWord
+ * @property {string} word
+ * @property {string} class
+ * @property {string} owner
+ * @property {string | null} group
+ */
+/**
+ * `connection_kinds` (N695): the kind names in `owners()`'s order, and each kind's word.
+ * @typedef {Object} ConnectionKindsVocabulary
+ * @property {string[]} values
+ * @property {{[kind: string]: ConnectionKindWord}} words
+ */
+/**
+ * The five vocabularies of `events` (R39; E14), by key.
+ * @typedef {"event_kinds" | "dated_fact_kinds" | "event_statuses" | "participant_roles" | "event_relation_kinds"} EventsVocabularyKey
+ */
+/**
+ * The five vocabularies of `events`, each present only where its owner is composed (R39).
+ * @typedef {Object} EventsVocabularies
+ * @property {Vocabulary} [event_kinds]
+ * @property {Vocabulary} [dated_fact_kinds]
+ * @property {Vocabulary} [event_statuses]
+ * @property {Vocabulary} [participant_roles]
+ * @property {Vocabulary} [event_relation_kinds]
+ */
+/**
+ * The vocabularies of the composed owners (R39), each present only where its owner is composed; an uncomposed owner's
+ * are absent, never empty.
+ * @typedef {Object} ComposedVocabularies
+ * @property {Vocabulary} [event_kinds]
+ * @property {Vocabulary} [dated_fact_kinds]
+ * @property {Vocabulary} [event_statuses]
+ * @property {Vocabulary} [participant_roles]
+ * @property {Vocabulary} [event_relation_kinds]
+ * @property {Vocabulary} [line_kinds]
+ * @property {Vocabulary} [line_capacities]
+ * @property {LineRolesVocabulary} [line_roles]
+ * @property {Vocabulary} [money_kinds]
+ * @property {Vocabulary} [money_phases]
+ * @property {Vocabulary} [money_stages]
+ * @property {Vocabulary} [money_bases]
+ * @property {Vocabulary} [money_precisions]
+ * @property {Vocabulary} [identity_claim_kinds]
+ * @property {ConnectionKindsVocabulary} [connection_kinds]
+ */
+/**
+ * A proceeding kind of the combined view of the active profiles (R67): the profile's kind, its own label (record data,
+ * not a word of this module's) and its forum kind.
+ * @typedef {Object} ProceedingKind
+ * @property {string} kind
+ * @property {string | null} label
+ * @property {string | null} forum_kind the profile's, or null
+ */
+/**
+ * The store's `affordancevocab` answer (R67, R68; R39 E14): what only the instance's active profiles know, and the
+ * vocabularies of `events` composed where it is registered. A key that could not be read is absent, never empty.
+ * @typedef {Object} ProfileVocabularies
+ * @property {true} [ok]
+ * @property {ProceedingKind[]} [proceeding_kinds]
+ * @property {{[kind: string]: string}} [action_kind_labels]
+ * @property {EventsVocabularies} [events_vocabularies]
+ */
+/**
+ * What the active profiles add to the published vocabularies (R67, R68).
+ * @typedef {Object} ProfiledVocabularies
+ * @property {ProceedingKind[]} [proceeding_kinds]
+ * @property {{[kind: string]: string}} [action_kind_labels]
+ */
+/**
+ * The vocabularies an instance publishes (R4, R26, R39, R67, R68): every key `VOCABULARIES` holds, the very object its
+ * owner refuses against, with `action_kind` the kinds its `actions` accepts at the call, what the active profiles add,
+ * and the composed owners' vocabularies.
+ * @typedef {typeof VOCABULARIES & ProfiledVocabularies & ComposedVocabularies} VocabulariesAnswer
+ */
+
 /* R64: an act's name is `act.<id>.name` (`act.<id>.name.selected` for a set act, which names the act over a selection), read
  * through `word`. An act with no such key fails the load by its id, so the plane never publishes an act it cannot name. */
 export const actName = (id, selected = false) => {
