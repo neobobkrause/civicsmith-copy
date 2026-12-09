@@ -148,6 +148,7 @@ test("R8 a member's premise override stands in for the determination, stamped wh
   const ok = w.promote(A, md(A, [...CP, "breach: true", ...leg, ...ov("the deadline will pass before a determination")]));
   assert.equal(ok.ok, true, JSON.stringify(ok));
   const r = w.a.actionRead({ id: A, viewer: M });
+  assert.ok(r.ok === true && r.premise_override, JSON.stringify(r).slice(0, 300));
   assert.deepEqual(r.premise_override, { ground: { kind: "legal_deadline", citation: "Records Act s.6", date: "2026-10-30" },
     reason: "the deadline will pass before a determination", by: M, at: "2026-09-28T12:00:00Z", says: r.premise_override.says });
   assert.match(r.premise_override.says, /Rests on an unestablished premise/);
@@ -158,7 +159,9 @@ test("R8 a member's premise override stands in for the determination, stamped wh
   assert.equal(w.promote(A, textOf(w.text(A)).replace("An action.", "Revised.")).ok, true, "carried forward lands");
   w.clock.ms += 60000;
   w.promote(A, textOf(w.text(A)).replace("Revised.", "Revised again."));
-  assert.equal(w.a.actionRead({ id: A, viewer: M }).premise_override.at, "2026-09-28T12:00:00Z", "stamped once");
+  const again = w.a.actionRead({ id: A, viewer: M });
+  assert.ok(again.ok === true && again.premise_override, JSON.stringify(again).slice(0, 300));
+  assert.equal(again.premise_override.at, "2026-09-28T12:00:00Z", "stamped once");
   /* only on the write that first marks the action a breach */
   w.action(B, leg);
   const late = w.promote(B, textOf(w.text(B)).replace("action_kind: records_request", 'action_kind: records_request\npremise_override:\n  reason: "later"'));
@@ -234,7 +237,9 @@ test("R47 actionCreate is a promotion of an action document, its id minted; op=a
   const read = actions.actionsOps(w.a, url({ id: opId, viewer: M }), null).action();
   assert.ok("id" in read, JSON.stringify(read));
   assert.deepEqual([read.ok, read.id, read.kind], [true, opId, "other"]);
-  assert.equal(actions.actionsOps(w.a, url({ id: opId, viewer: "nobody" }), null).action().reason, "NO_SUCH_ACTION", "R106: invisible answers as absent, through R43");
+  const unseen = actions.actionsOps(w.a, url({ id: opId, viewer: "nobody" }), null).action();
+  assert.ok("reason" in unseen, JSON.stringify(unseen));
+  assert.equal(unseen.reason, "NO_SUCH_ACTION", "R106: invisible answers as absent, through R43");
   const list = actions.actionsOps(w.a, url({ viewer: M, kind: "other" }), null).actions();
   assert.deepEqual(list.items.map((x) => x.id), [c.id, aud.id, op.id]);
 });
@@ -246,20 +251,25 @@ test("R15 R34 (T45; action-holds R1) a pressure mark stated with a received entr
   const P = { kind: "legal", note: "a letter threatening a suit" };
   /** @param {{pressure: {kind: string, note: string}}} x */
   const c = (x) => w.a.actionCorrespond({ target: A, direction: "received", at: "2026-09-03", artifactSha: s, viewer: M, author: M, ...x });
-  assert.deepEqual([c({ pressure: { kind: "lawsuit", note: "x" } }).reason, c({ pressure: { kind: "legal", note: "" } }).reason,
-    c({ pressure: { kind: "legal", note: 'a"b' } }).reason, c({ pressure: { kind: "legal", note: "x".repeat(501) } }).reason],
+  /** @param {ReturnType<typeof c>} x */
+  const reasonOf = (x) => { assert.ok("reason" in x, JSON.stringify(x)); return x.reason; };
+  assert.deepEqual([reasonOf(c({ pressure: { kind: "lawsuit", note: "x" } })), reasonOf(c({ pressure: { kind: "legal", note: "" } })),
+    reasonOf(c({ pressure: { kind: "legal", note: 'a"b' } })), reasonOf(c({ pressure: { kind: "legal", note: "x".repeat(501) } }))],
     ["PRESSURE_REFUSED", "PRESSURE_REFUSED", "PRESSURE_REFUSED", "PRESSURE_REFUSED"]);
   const sent = w.a.actionCorrespond({ target: A, direction: "sent", at: "2026-09-02", account: "asked", pressure: P, viewer: M, author: M });
+  assert.ok("reason" in sent && "check" in sent, JSON.stringify(sent));
   assert.deepEqual([sent.reason, sent.check], ["PRESSURE_NOT_RECEIVED", "C-117.16"]);
   assert.equal(held(w.fm(A)).correspondence, undefined, "nothing was written");
   w.a.actionCorrespond({ target: A, direction: "sent", at: "2026-09-02", account: "asked", viewer: M, author: M });
   const at = c({ pressure: P });
+  assert.ok(at.ok === true && "ord" in at && "pressure" in at, JSON.stringify(at));
   assert.deepEqual([at.ok, at.ord, at.pressure], [true, 1, P]);
   assert.deepEqual([mapOf(listOf(held(w.fm(A)).correspondence)[1]).pressure_kind, mapOf(listOf(held(w.fm(A)).correspondence)[1]).pressure_note], ["legal", P.note], "on the entry, flat");
   assert.deepEqual(w.a.actionRead({ id: A, viewer: M }).entries.find((e) => e.ord === 1).pressure, P);
   /* the op */
   const op = actions.actionsOps(w.a, new URL(`https://x/?target=${A}&direction=received&at=2026-09-04&artifact_sha=${s}&pressure_kind=other&pressure_note=n&viewer=${M}&author=${M}`), null)
     .actioncorrespond();
+  assert.ok("pressure" in op, JSON.stringify(op));
   assert.deepEqual(op.pressure, { kind: "other", note: "n" });
   /* the act and its table moved (R48 retired here): no op, no table of this module's */
   assert.equal(memberOf(actions.actionsOps(w.a, new URL("https://x/"), null), "actionpressure"), undefined);

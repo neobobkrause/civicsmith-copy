@@ -219,7 +219,8 @@ test("R70 (T47) the seeks judgment is action-records.seeksRefusal (its R10), ask
     const text = md(C, lines);
     const judged = w.a.records.seeksRefusal(fmOf(text));
     const r = w.promote(C, text);
-    assert.deepEqual([r.reason, r.check, findingsOf(r), causeOf(r)], [judged.reason, judged.check, judged.findings, judged.cause],
+    assert.ok(judged, "the judgment refuses");
+    assert.deepEqual([r.reason, r.check, findingsOf(r), causeOf(r)], [judged.reason, judged.check, judged.findings, "cause" in judged ? judged.cause : undefined],
       JSON.stringify(lines).slice(0, 60));
     assert.equal(w.record.head(C), null, "nothing written");
   }
@@ -248,6 +249,7 @@ test("R25 the read lists the proposals of what a request seeks that action-recor
   w.clock.ms += 60000;
   const b = (await import("../../../src/action-records/index.mjs")).actionRecordsOps(w.a.records, new URL(`https://x/?target=${A}&viewer=${BOB}&proposer=${BOB}`), { seeks: JSON.stringify(two) })
     .actionseekspropose();
+  assert.ok(b.ok === true, JSON.stringify(b));
   assert.deepEqual([b.ok, b.proposal.state, b.proposal.seeks], [true, "member_proposed", two]);
   const read = w.a.actionRead({ id: A, viewer: ALICE });
   assert.deepEqual(read.seeks, stated, "seeks as a member stated it");
@@ -256,6 +258,7 @@ test("R25 the read lists the proposals of what a request seeks that action-recor
   /* the control: an action with none answers an empty list and a sentence */
   assert.equal(w.promote(B, md(B, rr())).ok, true);
   const none = w.a.actionRead({ id: B, viewer: ALICE });
+  assert.ok(none.ok === true && none.seeks_proposals, JSON.stringify(none).slice(0, 300));
   assert.deepEqual([none.seeks, none.seeks_proposals.proposals], [[], []]);
   assert.match(none.seeks_proposals.says, /no proposal of what this request seeks/);
 });

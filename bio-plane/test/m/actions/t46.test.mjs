@@ -146,7 +146,8 @@ const T45 = ["This override was stated before a ground was asked for; it reads a
   "This changes what is published from now on; anything already signed and published stays as it was.",
   "This action is not addressed to an office, so no open items with an office are shown.",
   "This recognition rests on no compliant determination or success record: the fix is only promised."];
-/** @param {{key?: unknown, says?: unknown}} x an answer carrying a keyed sentence @param {string} key */
+/** @param {{key?: unknown, says?: unknown} | {readonly [field: string]: unknown}} x an answer carrying a keyed sentence
+ *  (a refusal of actions' carries it among the fields its site adds) @param {string} key */
 const said = (x, key) => {
   assert.deepEqual([x.key, x.says], [key, en(key)], key);
   assert.equal(x.says, ACTIONS_WORDS[key], `${key} read from ACTIONS_WORDS`);
@@ -164,27 +165,37 @@ test("R99 ACTIONS_WORDS holds exactly the four keys this module answers, each wo
 test("R99 R74 an override written before T45 answers ground_not_stated with words.json's words; one stating a ground answers none", () => {
   const w = world({ conformance: { determinationRead: () => ({ ok: false }) } });
   w.promote(A, actionMd(A, [...CP, "action_kind: other", "breach: true", "premise_override:", '  reason: "old"']), { extra: { replay: true } });
-  said(w.a.actionRead({ id: A, viewer: M }).premise_override.ground_not_stated, KEYS[0]);
+  const old = w.a.actionRead({ id: A, viewer: M });
+  assert.ok(old.ok === true && old.premise_override, JSON.stringify(old).slice(0, 300));
+  assert.ok(old.premise_override.ground_not_stated, "a sentence is answered");
+  said(old.premise_override.ground_not_stated, KEYS[0]);
   /* the control: a ground stated, no sentence */
   assert.equal(w.promote(B, actionMd(B, [...CP, "action_kind: other", "breach: true", "premise_override:", '  reason: "r"',
     "  ground_kind: legal_deadline", '  ground_citation: "Records Act s.6"', "  ground_date: 2026-10-30"])).ok, true);
-  assert.equal(w.a.actionRead({ id: B, viewer: M }).premise_override.ground_not_stated, undefined);
+  const grounded = w.a.actionRead({ id: B, viewer: M });
+  assert.ok(grounded.ok === true && grounded.premise_override, JSON.stringify(grounded).slice(0, 300));
+  assert.equal(grounded.premise_override.ground_not_stated, undefined);
 });
 
 test("R99 R82 reply_owed: false answers actions.reply.not_owed with its words, {reason} left for the screen and the member's reason beside it, in the read and beside NO_REPLY_OWED; an owed reply answers none", () => {
   const w = world();
   assert.equal(w.promote(A, actionMd(A, [...CP, "action_kind: other", "reply_owed: false", 'reply_owed_reason: "a public statement"'])).ok, true);
-  const r = w.a.actionRead({ id: A, viewer: M }).reply_owed;
+  const readA = w.a.actionRead({ id: A, viewer: M });
+  assert.ok(readA.ok === true, JSON.stringify(readA).slice(0, 300));
+  const r = readA.reply_owed;
   said(r, KEYS[1]);
   assert.deepEqual([r.owed, r.reason], [false, "a public statement"]);
   assert.match(r.says, /\{reason\}/, "the placeholder is the screen's to fill");
   const refused = w.a.actionCorrespond({ target: A, direction: "no_response", at: "2026-09-20", account: "silence", viewer: M, author: M });
+  assert.ok("reply_owed" in refused && "code" in refused, JSON.stringify(refused));
   assert.deepEqual([refused.reason, refused.code, refused.reply_owed, refused.reply_owed_reason], ["NO_REPLY_OWED", "NO_REPLY_OWED", false,
     "a public statement"]);
   said(refused, KEYS[1]);
   /* the control: absent reads owed, no sentence, and the no_response lands */
   w.action(B);
-  const owed = w.a.actionRead({ id: B, viewer: M }).reply_owed;
+  const readB = w.a.actionRead({ id: B, viewer: M });
+  assert.ok(readB.ok === true, JSON.stringify(readB).slice(0, 300));
+  const owed = readB.reply_owed;
   assert.deepEqual([owed.owed, owed.key, owed.says, owed.reason], [true, undefined, undefined, undefined]);
   assert.equal(w.a.actionCorrespond({ target: B, direction: "no_response", at: "2026-09-20", account: "silence", viewer: M, author: M }).ok, true);
 });
@@ -195,6 +206,7 @@ test("R99 (T47) actions.scope.published_stays moved with R87 to action-records (
   const w = world();
   w.action(A);
   const set = w.a.records.actionScope({ target: A, confidential: true, reason: "a source's safety", viewer: M, author: M });
+  assert.ok(set.ok === true, JSON.stringify(set));
   assert.deepEqual([set.ok, set.published.key, set.published.says], [true, SCOPE_KEY, en(SCOPE_KEY)], "answered by action-records");
   /* the control: no answer of this module carries the key, the read of a confidential action included */
   assert.ok(!JSON.stringify(w.a.actionRead({ id: A, viewer: M })).includes(SCOPE_KEY));
@@ -220,10 +232,17 @@ test("R99 R93 a recognition resting on nothing answers actions.recognition.promi
     'created: "2026-09-01T00:00:00Z"', 'last_updated: "2026-09-01T00:00:00Z"', "---", "", "d", ""].join("\n"), { extra: { replay: true } }).ok, true);
   assert.equal(w.promote(A, actionMd(A, [...CP, "action_kind: recognition_letter"])).ok, true);
   assert.equal(w.promote(B, actionMd(B, [...CP, "action_kind: recognition_letter", "action_basis:", `  - target: ${CO}`, "    kind: rests_on"])).ok, true);
-  const basis = w.a.actionRead({ id: A, viewer: M }).recognition_basis;
+  const onNothing = w.a.actionRead({ id: A, viewer: M });
+  assert.ok(onNothing.ok === true, JSON.stringify(onNothing).slice(0, 300));
+  assert.ok("recognition_basis" in onNothing, JSON.stringify(onNothing).slice(0, 300));
+  const basis = onNothing.recognition_basis;
+  assert.ok(isObj(basis), JSON.stringify(basis));
   assert.equal(basis.basis, "promise_only");
   said(basis, KEYS[3]);
-  assert.deepEqual(w.a.actionRead({ id: B, viewer: M }).recognition_basis, { basis: "compliant" });
+  const onCompliant = w.a.actionRead({ id: B, viewer: M });
+  assert.ok(onCompliant.ok === true, JSON.stringify(onCompliant).slice(0, 300));
+  assert.ok("recognition_basis" in onCompliant, JSON.stringify(onCompliant).slice(0, 300));
+  assert.deepEqual(onCompliant.recognition_basis, { basis: "compliant" });
 });
 
 test("R99 no answer of this module carries the sentences T45 worded", () => {

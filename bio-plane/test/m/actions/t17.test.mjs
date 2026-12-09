@@ -85,6 +85,7 @@ test("R1 R29 a request for comment naming the inquiry it put, with its window, i
   const p = w.promote(RFC, named);
   assert.equal(p.ok, true, JSON.stringify(p).slice(0, 300));
   const a = w.a.actionRead({ id: RFC, viewer: M });
+  assert.ok(a.ok === true, JSON.stringify(a).slice(0, 300));
   assert.deepEqual(a.legs.map((l) => [l.target, l.kind, l.target_type]), [[INQ, "advances", "inquiry"]],
     "'we contacted them' and 'we put this claim to them' are different rows");
   assert.equal(a.kind, "request_for_comment");
@@ -93,7 +94,9 @@ test("R1 R29 a request for comment naming the inquiry it put, with its window, i
   const dropped = w.text(RFC).replace(/action_basis:\n  - target: INQ-2026-0001-transfer\n    kind: advances\n    note: "[^"]*"\n/, "");
   assert.notEqual(dropped, w.text(RFC));
   assert.equal(w.promote(RFC, dropped).reason, "ACTION_BASIS_REFUSED");
-  assert.equal(w.a.actionRead({ id: RFC, viewer: M }).legs.length, 1, "the held version stands");
+  const kept = w.a.actionRead({ id: RFC, viewer: M });
+  assert.ok(kept.ok === true, JSON.stringify(kept).slice(0, 300));
+  assert.equal(kept.legs.length, 1, "the held version stands");
 });
 
 test("R1 R51 a request for comment stating no response window is refused at the write and reported by the audit", () => {
@@ -146,11 +149,15 @@ test("R15 R34 a non-response to a request for comment is recorded with its date,
   assert.equal(sent.ok, true);
   const s = w.doc("INFO-2026-0002-letter");
   const bytes = w.a.actionCorrespond({ target: RFC, direction: "no_response", at: "2026-10-15", artifactSha: s, viewer: M, author: M });
+  assert.ok("reason" in bytes, JSON.stringify(bytes));
   assert.equal(bytes.reason, "NO_RESPONSE_HAS_NO_BYTES", "nothing arrived, so there is nothing to hash");
   const none = w.a.actionCorrespond({ target: RFC, direction: "no_response", at: "2026-10-15", party: "Town Clerk",
     account: "The window closed with no response to the request.", viewer: M, author: M });
+  assert.ok(none.ok === true && "held_as" in none, JSON.stringify(none));
   assert.deepEqual([none.ok, none.direction, none.at, none.held_as, none.author], [true, "no_response", "2026-10-15", "testimony", M]);
-  const ledger = w.a.actionRead({ id: RFC, viewer: M }).correspondence;
+  const read = w.a.actionRead({ id: RFC, viewer: M });
+  assert.ok(read.ok === true, JSON.stringify(read).slice(0, 300));
+  const ledger = read.correspondence;
   assert.deepEqual(ledger.map((e) => [e.ord, e.direction, e.at, e.author]),
     [[0, "sent", "2026-09-28", M], [1, "no_response", "2026-10-15", M]]);
 });
