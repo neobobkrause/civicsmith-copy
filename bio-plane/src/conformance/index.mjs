@@ -1023,10 +1023,10 @@ export class Conformance {
       .filter((i) => {
         let st = null;
         try { st = this.caseCheck.caseCheckOf({ check: i.check }); } catch { st = null; }
-        return isObj(st) && st.state === "held";
+        return isObj(st) && "state" in st && st.state === "held";
       });
     if (!items.length) return null;
-    const pick = items.reduce((best, i) => (!best || instantOrder(i.checked_at, best.checked_at) > 0 ? i : best), null);
+    const pick = items.reduce((best, i) => (instantOrder(i.checked_at, best.checked_at) > 0 ? i : best));
     return { basis: "checked_held", finding: f.finding, case: pick.case, edition: pick.edition,
              version_sha: pick.version_sha ?? null, role: pick.role ?? null, frozen: null, check: pick.check,
              checked_at: pick.checked_at };

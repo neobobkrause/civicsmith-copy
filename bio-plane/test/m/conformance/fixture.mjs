@@ -352,7 +352,10 @@ export function world({ group = "test-group" } = {}) {
     calculationsAtPublication: async () => null,
   };
   /** @type {CaseCheck} */
-  const caseCheck = caseCheckOf(host, { record, publication, caseAuthoring, caseCarriage, now });
+  /* publication and the case-authoring stand-in are left unstated: case-check states it hands `hasCaseStanding` a row,
+     which publication's stated parameter does not take, and the stand-in reads the named fields of what it is handed */
+  const caseCheck = caseCheckOf(host, { record, publication: unstated(publication), caseAuthoring: unstated(caseAuthoring),
+                                        caseCarriage, now });
   /* case-import's R16 functions and R4 read, standing in, over `imports`: `findings` keyed "ref|edition" → {group,
      case, pair, acceptance}; `moves` the publisher moves as accepted-work R8 answers them; `editions` keyed
      "import|edition" → the importedCase edition's facts; `fail` makes every read throw (unreadable) */
@@ -596,9 +599,9 @@ export function world({ group = "test-group" } = {}) {
         roster: [{ bundle_id: finding, version_sha: pin, role }], sigArmored: SIG(edition), attestorKey: KEY,
         attestorMember: "olive", gateVersion: "plane-gate/test", deliveredBy: V("olive"), at: NOW }));
       if (!sc.ok) throw new Error(`fixture case edition refused: ${JSON.stringify(sc)}`);
-      const sf = record.transact(() => publication.commitEdition({ bundleId: finding, bundleSha: pin, edition: undefined,
+      const sf = record.transact(() => publication.commitEdition({ bundleId: finding, bundleSha: unstated(pin), edition: undefined,
         title: `Finding ${finding}`, completeness: null, strength: null, memberCarriesBlocks: false, group: "test-group",
-        edges: [], shas: [{ sha256: pin, path: "bundle.md", kind: "bundle", bytes: 10 }], attestorKey: KEY,
+        edges: [], shas: [{ sha256: unstated(pin), path: "bundle.md", kind: "bundle", bytes: 10 }], attestorKey: KEY,
         attestorMember: "olive", gateVersion: "plane-gate/test", sigArmored: SIG(90 + edition), deliveredBy: V("olive"),
         at: NOW }));
       if (!sf.ok) throw new Error(`fixture finding edition refused: ${JSON.stringify(sf)}`);

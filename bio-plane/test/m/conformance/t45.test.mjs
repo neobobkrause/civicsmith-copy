@@ -62,7 +62,8 @@ test("R2 R31 R14: a finding checked for publication and held unsigned by the pro
   assert.equal(CONFORMANCE_CHECKS.FINDING_NOT_PUBLISHED.check, "C-113.7");
   /* the control: the check voided before determine (a source lapsed) refuses the same finding */
   w.lapse.sources = [{ source: "lapsed" }];
-  assert.equal(w.caseCheck.caseCheckOf({ check: check.check }).state, "void");
+  const stVoid = w.caseCheck.caseCheckOf({ check: check.check });
+  assert.equal("state" in stVoid ? stVoid.state : undefined, "void");
   refused(nothing(w, () => w.c.determine(input({ findings: [H] }))), "FINDING_NOT_PUBLISHED");
   w.lapse.sources = [];
   assert.equal(w.c.determine(input({ findings: [H] })).ok, true);
@@ -229,7 +230,8 @@ test("R34 R2 R14: when the held check's edition is published holding the pinned 
   const d = w.c.determine(input({ findings: [H] }));
   const stored = w.rows(`SELECT * FROM determination_findings WHERE determination_id=?`, d.id);
   w.publish(H, proj, { caseId: "CASE-2026-0101", edition: 1 });
-  assert.equal(w.caseCheck.caseCheckOf({ check: check.check }).state, "published");
+  const stPublished = w.caseCheck.caseCheckOf({ check: check.check });
+  assert.equal("state" in stPublished ? stPublished.state : undefined, "published");
   const [f] = w.c.determinationRead({ id: d.id, viewer: V("pat") }).findings;
   assert.deepEqual(f.basis, { kind: "published", case: "CASE-2026-0101", edition: 1,
                               from_check: { check: check.check, checked_at: check.checked_at } });
