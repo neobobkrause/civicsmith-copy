@@ -39,7 +39,9 @@ test("R58 R51 R18: actionreplyquoting is an ACTS row on an action, offered on a 
   w.rfc(RFC);
   const sent = w.say(RFC, "sent");
   assert.ok(!offered(RFC).includes("actionreplyquoting"), "only sent entries: not offered (control)");
-  assert.equal(w.r.actionReplyQuoting({ target: RFC, ord: sent, quotable: true, author: M, viewer: M }).reason, "QUOTING_NOT_RFC");
+  const onSent = w.r.actionReplyQuoting({ target: RFC, ord: sent, quotable: true, author: M, viewer: M });
+  if (!("reason" in onSent)) assert.fail(JSON.stringify(onSent).slice(0, 300));
+  assert.equal(onSent.reason, "QUOTING_NOT_RFC");
   const got = w.say(RFC, "received");
   const acts = offered(RFC);
   assert.ok(acts.includes("actionreplyquoting"), "a received entry on a request for comment");
@@ -53,7 +55,9 @@ test("R58 R51 R18: actionreplyquoting is an ACTS row on an action, offered on a 
   w.rfc(REQ, { kind: "records_request" });
   const rec = w.say(REQ, "received");
   assert.ok(!offered(REQ).includes("actionreplyquoting"), "not a request for comment (control)");
-  assert.equal(w.r.actionReplyQuoting({ target: REQ, ord: rec, quotable: true, author: M, viewer: M }).reason, "QUOTING_NOT_RFC");
+  const onRequest = w.r.actionReplyQuoting({ target: REQ, ord: rec, quotable: true, author: M, viewer: M });
+  if (!("reason" in onRequest)) assert.fail(JSON.stringify(onRequest).slice(0, 300));
+  assert.equal(onRequest.reason, "QUOTING_NOT_RFC");
 });
 
 test("R58 R10 R20: a machine is offered no actionreplyquoting, which MACHINE_REFUSALS holds under the code its method answers a machine with; a member is offered it", () => {

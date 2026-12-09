@@ -26,9 +26,14 @@ function escScene(w = escSeeded()) {
   const actions = { actionRead: ({ id, viewer }) => {
     const h = w.record.head(id);
     if (!h || !w.membership.inSight(id, viewer)) return { ok: false, reason: "NO_SUCH_BUNDLE" };
-    const fm = parseFrontmatter(w.record.readFile(id, "bundle.md").text).data || {};
+    const file = w.record.readFile(id, "bundle.md");
+    if (!file || !("text" in file)) assert.fail(`${id}: its document is held as text`);
+    const fm = parseFrontmatter(file.text).data || {};
+    const basis = fm.action_basis ?? [];
+    if (!Array.isArray(basis)) assert.fail(`${id}: action_basis is a list`);
     return { ok: true, id, current_state: fm.current_state ?? null, kind: fm.action_kind ?? null, breach: fm.breach === true,
-      legs: (fm.action_basis ?? []).map((l) => ({ target: l.target, kind: l.kind })), correspondence: [], clock: [] };
+      legs: basis.map((l) => (l !== null && typeof l === "object" && !Array.isArray(l) ? { target: l.target, kind: l.kind }
+        : assert.fail(`${id}: each basis leg is a map`))), correspondence: [], clock: [] };
   } };
   const conformance = { determinationRead: ({ id }) => {
     const d = w.determinations.get(id);
@@ -90,18 +95,24 @@ test("R52 R18: at stage 7 attachment is offered only for the purposes attachCond
   const purposesOf = (id) => acts(id).filter((a) => a.id === "escalationattach").map((a) => a.purposes);
   const clerk = w.action({ project: w.P, restsOn: [w.D], counterparty: { state: "named", ...OFFICE.clerk } });
   const board = w.action({ project: w.P, restsOn: [w.D], counterparty: { state: "named", ...OFFICE.board } });
-  const conditions = (id) => w.esc.attachConditions({ id: w.E, action: id, viewer: EV("bob") }).purposes;
+  const conditions = (id) => {
+    const c = w.esc.attachConditions({ id: w.E, action: id, viewer: EV("bob") });
+    if (c.ok !== true) assert.fail(JSON.stringify(c).slice(0, 300));
+    return c.purposes;
+  };
   /* the clerk, not elected: every purpose but the official request (refused); the oversight undetermined, offered */
-  assert.equal(conditions(clerk).official_request.state, "refused");
+  assert.equal(conditions(clerk)?.official_request?.state, "refused");
   assert.deepEqual(purposesOf(clerk), [["oversight_request", "audit_request", "testimony", "enforcing_legislation"]]);
   /* the board, elected: the official request admitted and offered */
-  assert.equal(conditions(board).official_request.state, "admitted");
+  assert.equal(conditions(board)?.official_request?.state, "admitted");
   assert.ok(purposesOf(board)[0].includes("official_request"));
   /* decorated, the act keeps the purposes it names */
   const d = decorate(acts(clerk).find((a) => a.id === "escalationattach"), null);
   assert.deepEqual(d.purposes, purposesOf(clerk)[0]);
   /* R18, driven: the withheld purpose is refused, an offered one accepted */
-  const standards = [w.esc.escalationRead({ id: w.E, viewer: EV("bob") }).standards[0]];
+  const firstStandard = w.esc.escalationRead({ id: w.E, viewer: EV("bob") }).standards?.[0];
+  if (firstStandard === undefined) assert.fail("the escalation names a standard");
+  const standards = [firstStandard];
   assert.equal(w.esc.escalationAttach({ id: w.E, action: clerk, purpose: "official_request", standards, reason: "ask the clerk", ...bob }).reason,
     "COUNTERPARTY_NOT_ELECTED");
   const ok = w.esc.escalationAttach({ id: w.E, action: clerk, purpose: "testimony", standards, reason: "testify", ...bob });
@@ -141,7 +152,8 @@ test("R52 R18: clockadopt is offered once per standing dated proposal action-clo
   assert.equal(w.c.clockAdopt({ target: CA, proposal: "records_answer@nobody", author: M, viewer: M }).reason, "NO_SUCH_CLOCK_PROPOSAL");
   /* undated before anything is sent: standing, but not offered */
   const u = w.c.clockPropose({ target: CA, rule: "records_answer", proposer: CV("bob"), viewer: CV("bob") });
-  assert.equal(w.c.clockProposalsFor({ action: CA, viewer: M }).proposals.length, 1);
+  const proposals = w.c.clockProposalsFor({ action: CA, viewer: M }).proposals;
+  assert.equal(Array.isArray(proposals) ? proposals.length : undefined, 1);
   assert.deepEqual(adopts(), [], "undated: not offered");
   assert.equal(w.c.clockAdopt({ target: CA, proposal: u.proposal.key, author: M, viewer: M }).reason, "CLOCK_PROPOSAL_UNDETERMINED");
   assert.equal(w.actions.actionCorrespond({ target: CA, direction: "sent", at: "2026-09-01", account: "sent", viewer: M, author: M }).ok, true);
@@ -171,7 +183,12 @@ test("R52 R18: filingsent is offered only on an approved draft filings answers s
     escalation: SILENT, conformance: SILENT, actionClocks: SILENT, actionHolds: SILENT });
   const BO = FV("bo");
   const offered = (id) => deriveActs(facts.affordanceFacts({ target: id, viewer: BO, identity: BO, author: BO, by: "bo" })).map((a) => a.id);
-  const prep = (action, text) => f.filingPrepare({ action, text, preparer: BO, viewer: BO, language: "en" }).id;
+  const prep = (action, text) => {
+    const prepared = f.filingPrepare({ action, text, preparer: BO, viewer: BO, language: "en" });
+    const id = "id" in prepared ? prepared.id : undefined;
+    if (typeof id !== "string") assert.fail(JSON.stringify(prepared).slice(0, 300));
+    return id;
+  };
   const send = (id) => f.filingRecordSent({ filing: id, at: "2026-09-29", account: "handed in", author: BO, viewer: BO });
   /* control: no setting names the act */
   const A = x.action();
@@ -189,7 +206,11 @@ test("R52 R18: filingsent is offered only on an approved draft filings answers s
   const B = x.action();
   const d = prep(B, "Two.");
   await f.filingApprove({ filing: d, author: BO, viewer: BO });
-  assert.equal(f.filingsFor({ action: B, viewer: BO }).drafts.find((r) => r.filing === d).second_needed, true);
+  const drafts = f.filingsFor({ action: B, viewer: BO }).drafts;
+  if (!Array.isArray(drafts)) assert.fail(`the action's drafts are a list: ${JSON.stringify(drafts)}`);
+  const draft = drafts.find((r) => r.filing === d);
+  if (!draft) assert.fail(`the draft ${d} is listed`);
+  assert.equal(draft.second_needed, true);
   assert.ok(!offered(B).includes("filingsent"), "waiting for a second approval: no send");
   assert.equal(send(d).reason, "SECOND_APPROVAL_NEEDED");
   assert.equal(f.filingSecondApprove({ filing: d, author: FV("cy"), viewer: FV("cy") }).ok, true);
