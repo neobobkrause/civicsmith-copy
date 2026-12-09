@@ -6,12 +6,19 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, V } from "./fixture.mjs";
 import { DECLARED_OPS } from "../../../src/filings/index.mjs";
+/** @import { ActionDoc } from "./fixture.mjs" */
 
+/** A test world. @typedef {ReturnType<typeof world>} World */
+/** A credential, or members replacing a request's, as an op's query or body carries them (`x.op`). @typedef {{[param: string]: unknown}} OpQuery */
+
+/** @type {OpQuery} */
 const BO = { author: V("bo"), viewer: V("bo") };
 const FLAGGED = "The board acted in breach of the bylaw.";
 const CLAIM = "The works order was let without the vote the bylaw requires.";
 const NEGATED = "The works order was not let without the vote the bylaw requires.";
+/** @param {World} x @param {string} action @param {string} text @param {OpQuery} [over] */
 const prepare = (x, action, text, over = {}) => x.op("filingprepare", BO, { action, text, language: "en", ...over });
+/** @param {keyof typeof DECLARED_OPS} op */
 const accepts = (op) => DECLARED_OPS[op].fields.accepts;
 
 test("R66 approving with the declared resolutions is accepted for a text with a flagged phrase, and without them it is refused ASSERTION_UNRESOLVED (control)", async () => {
@@ -44,6 +51,7 @@ test("R66 a contradicted sentence is approved with release and its reason, and w
   assert.deepEqual(approved.released, [{ ord: 1, reason: "the group states it in its own words" }]);
 });
 
+/** @param {World} x @param {number} tier */
 const approvedAt = async (x, tier) => {
   /* a Tier 2 filing is a records request, whose profile carries the advisory note a Tier 2 filing opens with */
   const A = x.action(tier === 2 ? { kind: "records_request", risk_tier: 2, law: "Test Stat. § 1.100" } : { risk_tier: tier });
@@ -54,12 +62,15 @@ const approvedAt = async (x, tier) => {
   return { A, d };
 };
 /* a template version through submission, a review and approval, as filing-templates' own acts */
+/** @param {World} x @param {unknown} version */
 function pass(x, version) {
   const t = x.f.filingTemplates;
+  assert.ok(t);
   assert.equal(t.templateSubmit({ version, reviewers: ["member:cy"], author: V("bo"), viewer: V("bo") }).ok, true);
   assert.equal(t.templateReview({ version, outcome: "no_concerns", scope: "the whole text", author: V("cy"), viewer: V("cy") }).ok, true);
   assert.equal(t.templateApprove({ version, by: V("olive"), viewer: V("olive") }).ok, true);
 }
+/** @param {World} x @param {string} A @param {number} tier */
 const raise = (x, A, tier) => {
   const r = x.actions.actionRiskTier({ target: A, tier, reason: "this needs counsel first", author: V("olive"), viewer: V("olive") });
   assert.equal(r.ok, true, JSON.stringify(r).slice(0, 300));
@@ -75,6 +86,7 @@ test("R67 a filing that needs counsel first is kept as a template only as a brie
   assert.equal((await x.op("templatesave", BO, { filing: d.id, name: "kept as a file", use: "file" })).reason, "TEMPLATE_TIER3_FILE");
   const brief = await x.op("templatesave", BO, { filing: d.id, name: "kept as a brief", use: "brief" });
   assert.equal(brief.ok, true, JSON.stringify(brief).slice(0, 300));
+  assert.ok(x.f.filingTemplates);
   assert.equal(x.f.filingTemplates.templateRead({ template: brief.template, viewer: V("bo") }).template.use, "brief");
 });
 
@@ -99,6 +111,7 @@ test("R67 control: a Tier 1 or Tier 2 filing keeps as a file, a brief too", asyn
     const { d } = await approvedAt(x, tier);
     const file = await x.op("templatesave", BO, { filing: d.id, name: `kept at ${tier}` });
     assert.equal(file.ok, true, `tier ${tier}: ${JSON.stringify(file).slice(0, 300)}`);
+    assert.ok(x.f.filingTemplates);
     assert.equal(x.f.filingTemplates.templateRead({ template: file.template, viewer: V("bo") }).template.use, "file");
     assert.equal((await x.op("templatesave", BO, { filing: d.id, name: `briefed at ${tier}`, use: "brief" })).ok, true);
   }
@@ -107,7 +120,9 @@ test("R67 control: a Tier 1 or Tier 2 filing keeps as a file, a brief too", asyn
 /* C65 (T51 fix round 2): a new template's scope is the project the request names, else the project the action or its
    filing basis names, as the module's other acts take it. An action resting on no determination has an empty basis
    project, so only the request or the action can name one. */
+/** @param {World} x @param {ActionDoc} [o] */
 const noDetAction = (x, o = {}) => x.action({ legs: [], ...o });
+/** @param {World} x @param {string} A */
 const approvedFor = async (x, A) => {
   const d = await prepare(x, A, "To the {{counterparty_role}}: a letter.");
   assert.equal(d.ok, true, JSON.stringify(d).slice(0, 300));
@@ -124,6 +139,7 @@ test("R32 a template is saved for an action resting on no determination when the
   assert.equal(control.reason, "TEMPLATE_SCOPE_REFUSED");
   const saved = await x.op("templatesave", BO, { filing: d.id, name: "project named", project: x.proj });
   assert.equal(saved.ok, true, JSON.stringify(saved).slice(0, 300));
+  assert.ok(x.f.filingTemplates);
   assert.deepEqual(x.f.filingTemplates.templateRead({ template: saved.template, viewer: V("bo") }).template.scope, { project: x.proj });
 });
 
@@ -132,5 +148,6 @@ test("R32 a template is saved for an action resting on no determination that nam
   const d = await approvedFor(x, noDetAction(x, { project: x.proj }));
   const saved = await x.op("templatesave", BO, { filing: d.id, name: "the action's project" });
   assert.equal(saved.ok, true, JSON.stringify(saved).slice(0, 300));
+  assert.ok(x.f.filingTemplates);
   assert.deepEqual(x.f.filingTemplates.templateRead({ template: saved.template, viewer: V("bo") }).template.scope, { project: x.proj });
 });

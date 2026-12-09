@@ -8,6 +8,10 @@ import * as filingsModule from "../../../src/filings/index.mjs";
 import { FILINGS_CHECKS } from "../../../src/filings/index.mjs";
 import { RFC_QUOTING_SENTENCE, rfcQuotingRefusal } from "../../../src/filing-templates/index.mjs";
 
+/** Asserts `v` holds, as `assert.ok` does, so the checker reads what follows as holding it.
+ *  @param {unknown} v @param {string} [why] @returns {asserts v} */
+function ensure(v, why) { assert.ok(v, why); }
+
 const OUTSIDER = V("quinn");
 const COUNSEL = { name: "A. Counsel", organisation: "Test Chambers" };
 const prep = (f, action, over = {}) => f.filingPrepare({ action, text: "To the {{counterparty_role}}: a letter.", preparer: V("bo"), viewer: V("bo"), language: "en", ...over });
@@ -69,6 +73,7 @@ test("R51 (N1053) NOT_A_PARTNER's translation is words.json's refusal.NOT_A_PART
   const ok = await approve(f, d.id);
   assert.equal(ok.ok, true, JSON.stringify(ok).slice(0, 300));
   const np = f.jointSignatory({ filing: d.id, organisation: "Nobody Ltd", body_sha: ok.body_sha, account: "by letter", author: V("bo"), viewer: V("bo") });
+  ensure("translation" in np, JSON.stringify(np).slice(0, 300));
   assert.deepEqual([np.reason, np.code, np.check, np.translation], ["NOT_A_PARTNER", "NOT_A_PARTNER", "C-115.48", words]);
   assert.equal(f.jointSignatory({ filing: d.id, organisation: "Harbour Watch", body_sha: ok.body_sha, account: "by letter", author: V("bo"), viewer: V("bo") }).ok, true,
                "control: a listed partner lands");
@@ -92,7 +97,9 @@ test("R58 R4 a filing prepared at governing tier 2 answers offers [counsel_packe
   const a = await approve(f, t2.id, { text: "To the Selectboard: a request, signed." });
   assert.equal(a.ok, true, JSON.stringify(a).slice(0, 300));
   assert.equal(f.filingRecordSent({ filing: t2.id, at: "2026-09-29", account: "by hand", author: V("bo"), viewer: V("bo") }).ok, true);
-  assert.equal(f.filingsFor({ action: t2.action, viewer: V("bo") }).packets.length, 0, "no packet was needed");
+  const listed = f.filingsFor({ action: t2.action, viewer: V("bo") });
+  ensure(listed.ok, JSON.stringify(listed).slice(0, 300));
+  assert.equal(listed.packets.length, 0, "no packet was needed");
   const p = f.counselPacket({ action: t2.action, reason: "the group asks counsel's view", author: V("bo"), viewer: V("bo") });
   assert.equal(p.ok, true, "the offer is R8's packet: assembled at Tier 2 with no counsel named");
   /* no sentence of the answer says whether the group should act */
@@ -114,7 +121,10 @@ test("R59 filingRead answers a draft as it was stored: its text, blanks with the
   x.groupRef.value = "a-different-group"; // the record has moved on since preparing
   const r = f.filingRead({ filing: d.id, viewer: V("bo") });
   assert.equal(r.ok, true, JSON.stringify(r).slice(0, 300));
-  for (const k of ["action", "tier", "text", "blanks", "unfilled", "template", "advisory", "offers", "notices", "label", "venue", "evidence"])
+  ensure("text" in r, JSON.stringify(r).slice(0, 300));
+  /** @type {readonly ("action" | "tier" | "text" | "blanks" | "unfilled" | "template" | "advisory" | "offers" | "notices" | "label" | "venue" | "evidence")[]} */
+  const asStored = ["action", "tier", "text", "blanks", "unfilled", "template", "advisory", "offers", "notices", "label", "venue", "evidence"];
+  for (const k of asStored)
     assert.deepEqual(r[k], d[k], `${k}: as filingPrepare answered it`);
   assert.equal(r.filing, d.id);
   assert.ok(r.text.includes("the 2026 minutes") && r.text.includes("test-group") && !r.text.includes("a-different-group"), "not re-filled from the record");
@@ -130,6 +140,7 @@ test("R59 filingRead answers a draft as it was stored: its text, blanks with the
   /* a template-filled draft and its unfilled blanks, with why */
   const u = prep(f, x.action(), { text: "To {{counterparty_role}}: {{records}} {{act}}." });
   const ru = f.filingRead({ filing: u.id, viewer: V("bo") });
+  ensure("text" in ru, JSON.stringify(ru).slice(0, 300));
   assert.deepEqual([ru.text, ru.unfilled, ru.fills, ru.template], [u.text, u.unfilled, [], null]);
   assert.equal("offers" in ru, false, "control: a Tier 1 draft answers no offers");
   assert.equal("advisory" in ru, false);
@@ -141,6 +152,7 @@ test("R59 filingRead answers a draft as it was stored: its text, blanks with the
   const s = f.filingRecordSent({ filing: d.id, at: "2026-09-29", account: "by hand", reference: "REQ-77", author: V("bo"), viewer: V("bo") });
   assert.equal(s.ok, true, JSON.stringify(s).slice(0, 300));
   const done = f.filingRead({ filing: d.id, viewer: V("bo") });
+  ensure("text" in done && done.approval && done.sending, JSON.stringify(done).slice(0, 300));
   assert.deepEqual([done.approval.approved_by, done.approval.sha, done.approval.text], [V("bo"), ap.sha, approved]);
   assert.deepEqual([done.sending.recorded_by, done.sending.reference, done.sending.ord], [V("bo"), "REQ-77", s.ord]);
   assert.equal(done.text, d.text, "the draft's text is as stored, not the approved text");
@@ -154,6 +166,7 @@ test("R59 R23 filingRead answers a communication as stored (its words, the membe
   assert.equal(c.ok, true, JSON.stringify(c).slice(0, 300));
   const r = f.filingRead({ filing: c.id, viewer: V("bo") });
   assert.equal(r.ok, true, JSON.stringify(r).slice(0, 300));
+  ensure("text" in r, JSON.stringify(r).slice(0, 300));
   assert.deepEqual([r.form, r.purpose, r.action, r.text, r.label, r.notices], ["communication", c.purpose, A, c.text, c.label, c.notices]);
   assert.deepEqual(r.fills.map((b) => [b.name, b.value, b.label.kind]), [["records", "the minutes", "member_fill"]]);
   for (const k of ["tier", "advisory", "offers"]) assert.equal(k in r, false, k);
@@ -162,12 +175,14 @@ test("R59 R23 filingRead answers a communication as stored (its words, the membe
   /* absent, invisible: one answer */
   const d = prep(f, A);
   const absent = f.filingRead({ filing: "FIL-2026-9999", viewer: V("bo") });
+  ensure("reason" in absent, JSON.stringify(absent).slice(0, 300));
   assert.equal(absent.reason, "NO_SUCH_FILING");
   assert.equal(x.actions.actionRead({ id: A, viewer: OUTSIDER }).ok, true, "the outsider may see the action");
   const hidden = f.filingRead({ filing: d.id, viewer: OUTSIDER });
   assert.deepEqual({ ...hidden, filing: null }, { ...absent, filing: null }, "a draft on a determination in a project the viewer may not see is absent");
   for (const s of [x.proj, x.D, d.text]) assert.equal(JSON.stringify(hidden).includes(s), false, `names nothing of ${s}`);
   const stranger = f.filingRead({ filing: d.id, viewer: "stranger" });
+  ensure("reason" in stranger, JSON.stringify(stranger).slice(0, 300));
   assert.equal(stranger.reason, "NO_SUCH_FILING", "an action the viewer may not see");
   assert.equal(f.filingRead({ filing: d.id, viewer: V("bo") }).ok, true, "control: a member of the project reads it");
   assert.equal(f.filingRead({ filing: undefined, viewer: V("bo") }).reason, "NO_SUCH_FILING");

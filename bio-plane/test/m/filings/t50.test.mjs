@@ -12,6 +12,10 @@ import { world, V, MACHINE, STRANGER, WHY, actionsWith } from "./fixture.mjs";
 import { groupLine, matterWords } from "../../../src/filings/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 
+/** Asserts `v` holds, as `assert.ok` does, so the checker reads what follows as holding it.
+ *  @param {unknown} v @param {string} [why] @returns {asserts v} */
+function ensure(v, why) { assert.ok(v, why); }
+
 const COUNSEL = { name: "A. Counsel", organisation: "Test Chambers" };
 const TEAM = "residents of the harbour ward";
 const PROJECT_STAKE = "tenants of Block 4 live beside the works";
@@ -150,11 +154,14 @@ test("R61 a counsel packet's export carries both stakes in its stamp, the packet
   const A = x.action({ kind: "commitment_claim" });
   const p = x.f.counselPacket({ reason: WHY, action: A, counsel: COUNSEL, author: V("olive"), viewer: V("olive") });
   const e = await x.f.counselPacketExport({ id: p.id, author: V("olive"), viewer: V("olive") });
+  ensure("bytes" in e && e.inband && e.inband.group && "stake" in e.inband.group && e.inband.group.matter_stake
+         && "stake" in e.inband.group.matter_stake && "source" in e.inband.group.matter_stake, JSON.stringify(e).slice(0, 300));
   assert.deepEqual([e.inband.group.stake, e.inband.group.matter_stake.stake, e.inband.group.matter_stake.source], [TEAM, PROJECT_STAKE, "project"]);
   assert.ok(e.bytes.includes(`${word("stake.inmatter")}: ${PROJECT_STAKE} (`));
   /* the same packet, its project's stake cleared: none, and no line */
   projectStake(x, null);
   const e2 = await x.f.counselPacketExport({ id: p.id, author: V("olive"), viewer: V("olive") });
+  ensure("bytes" in e2 && e2.inband && e2.inband.group, JSON.stringify(e2).slice(0, 300));
   assert.equal(e2.inband.group.matter_stake, null);
   assert.equal(e2.bytes.includes(word("stake.inmatter")), false);
   assert.equal(e2.inband.hash.sha256, e.inband.hash.sha256, "the hash covers the packet's bytes only");
@@ -184,6 +191,7 @@ test("R62 stakeAtPreparation answers what the preparation screen's question read
   const A = x.action({ kind: "party_participation", risk_tier: 2 });
   const r = x.f.stakeAtPreparation({ action: A, viewer: V("bo") });
   assert.equal(r.ok, true, JSON.stringify(r).slice(0, 300));
+  ensure(r.ok && r.matter_stake, JSON.stringify(r).slice(0, 300));
   assert.deepEqual([r.higher_stakes, r.governing_tier, r.group_stake, r.matter_stake.stake, r.project], [true, 2, TEAM, PROJECT_STAKE, x.proj]);
   /* an undetermined tier is never read as Tier 1 */
   const U = x.action({ kind: "party_participation", risk_tier: "undetermined" });
@@ -204,9 +212,11 @@ test("R62 control: a Tier 1 action answers higher_stakes false; an absent or inv
   assert.deepEqual([r.higher_stakes, r.governing_tier, r.matter_stake, r.group_stake], [false, 1, null, null]);
   const gone = x.f.stakeAtPreparation({ action: "ACTN-2026-0000-none", viewer: V("bo") });
   const prepared = x.f.filingPrepare({ action: "ACTN-2026-0000-none", text: "x", preparer: V("bo"), viewer: V("bo") });
+  ensure("reason" in gone, JSON.stringify(gone).slice(0, 300));
   assert.deepEqual([gone.ok, gone.reason], [false, "NO_SUCH_ACTION"]);
   assert.deepEqual([gone.ok, gone.reason], [prepared.ok, prepared.reason]);
   const stranger = x.f.stakeAtPreparation({ action: A, viewer: STRANGER });
+  ensure("reason" in stranger, JSON.stringify(stranger).slice(0, 300));
   assert.deepEqual([stranger.ok, stranger.reason], [false, "NO_SUCH_ACTION"], "one answer for absent and invisible");
   const before = x.snapshot(["filing_drafts", "communication_drafts", "filing_approvals", "filing_sendings"]);
   x.f.stakeAtPreparation({ action: A, viewer: V("bo") });

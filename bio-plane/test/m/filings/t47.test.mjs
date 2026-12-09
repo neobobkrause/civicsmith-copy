@@ -8,6 +8,10 @@ import { FILINGS_CHECKS, FILINGS_FOR_MAX, FILING_BLANKS, unfilledMarker } from "
 import { blankUnknownRefusal, FILING_TEMPLATE_CHECKS } from "../../../src/filing-templates/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 
+/** Asserts `v` holds, as `assert.ok` does, so the checker reads what follows as holding it.
+ *  @param {unknown} v @param {string} [why] @returns {asserts v} */
+function ensure(v, why) { assert.ok(v, why); }
+
 const OUTSIDER = V("quinn");
 const DRAFT_TABLES = ["filing_drafts", "communication_drafts", "filing_approvals", "filing_sendings", "filing_second_approvals"];
 const prep = (x, action, over = {}) => x.f.filingPrepare({ action, preparer: V("bo"), viewer: V("bo"), ...over });
@@ -172,6 +176,7 @@ test("R55 communicationPrepare takes fills for the blanks the member's words nam
   assert.deepEqual([bad.reason, bad.blank, bad.check], ["FILL_UNKNOWN_BLANK", "nope", "C-115.58"]);
   const assembled = x.f.communicationPrepare({ action: A, purpose: "document_infraction", audience: "members", fills: { period: "x" },
                                                preparer: V("bo"), viewer: V("bo") });
+  ensure("reason" in assembled && "blank" in assembled, JSON.stringify(assembled).slice(0, 300));
   assert.deepEqual([assembled.reason, assembled.blank], ["FILL_UNKNOWN_BLANK", "period"], "assembled from the record: no blank to fill");
   assert.deepEqual([comm(x, A, { text, fills: { period: 3 } }).reason], ["TEXT_UNWRITABLE"]);
   assert.equal(x.count("communication_drafts"), n, "nothing written");
@@ -189,8 +194,14 @@ test("R54 filingRecordSent takes the venue's own reference for the sending (one 
   assert.equal((await approve(x, c.id)).ok, true);
   const r = send(x, c.id, { reference: "26-11902" });
   assert.deepEqual([r.ok, r.reference, r.ord], [true, "26-11902", 0], JSON.stringify(r).slice(0, 300));
-  assert.equal(x.f.filingsFor({ action: A, viewer: V("bo") }).drafts[0].sending.reference, "26-11902");
-  assert.deepEqual(x.read(A).correspondence.map((e) => [e.direction, e.account]), [["sent", "handed to the clerk"]], "one sent entry, as R7 writes it");
+  const sent = x.f.filingsFor({ action: A, viewer: V("bo") });
+  ensure(sent.ok, JSON.stringify(sent).slice(0, 300));
+  const [first] = sent.drafts;
+  ensure(first && first.sending);
+  assert.equal(first.sending.reference, "26-11902");
+  const read = x.read(A);
+  ensure(read.ok, JSON.stringify(read).slice(0, 300));
+  assert.deepEqual(read.correspondence.map((e) => [e.direction, e.account]), [["sent", "handed to the clerk"]], "one sent entry, as R7 writes it");
   /* 100 characters, counted in code points, is allowed; through the op */
   const c2 = comm(x, A, { text: "Second." });
   await approve(x, c2.id);
@@ -204,7 +215,12 @@ test("R54 filingRecordSent takes the venue's own reference for the sending (one 
   const c4 = comm(x, A, { text: "Fourth." });
   await approve(x, c4.id);
   assert.equal(send(x, c4.id).reference, null);
-  const listed = Object.fromEntries(x.f.filingsFor({ action: A, viewer: V("bo") }).drafts.map((d) => [d.filing, d.sending.reference]));
+  const all = x.f.filingsFor({ action: A, viewer: V("bo") });
+  ensure(all.ok, JSON.stringify(all).slice(0, 300));
+  const listed = Object.fromEntries(all.drafts.map((d) => {
+    ensure(d.sending, d.filing);
+    return [d.filing, d.sending.reference];
+  }));
   assert.deepEqual(listed, { [c.id]: "26-11902", [c2.id]: wide, [c3.id]: "REQ 7", [c4.id]: null });
 });
 

@@ -7,8 +7,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, V, MACHINE, WHY } from "./fixture.mjs";
+/** @import { ActionDoc } from "./fixture.mjs" */
+/** @import { FilingsRefusal, FilingsOk } from "../../../src/filings/index.mjs" */
 
+/** A test world. @typedef {ReturnType<typeof world>} World */
+/** A credential as an op's query carries it (`x.op`'s query). @typedef {{[param: string]: unknown}} OpQuery */
+
+/** @type {OpQuery} */
 const WALKER = { author: V("walker"), viewer: V("walker") };
+/** @type {OpQuery} */
 const BO = { author: V("bo"), viewer: V("bo") };
 const TEXT = "To the {{counterparty_role}}: a request for the minutes.";
 const CODE = "PROJECT_ACT_NOT_A_PARTICIPANT";
@@ -24,11 +31,14 @@ function invited() {
   assert.equal(x.membership.isJoinedParticipant(x.proj, "walker"), false);
   return x;
 }
+/** @param {World} x */
 const join = (x) => {
   const j = x.membership.projectJoin({ projectId: x.proj, by: "walker", viewer: V("walker") });
   assert.notEqual(j && j.ok, false, JSON.stringify(j));
 };
+/** @param {World} x @param {OpQuery} who @param {string} action @param {{[param: string]: unknown}} [over] */
 const prepare = (x, who, action, over = {}) => x.op("filingprepare", who, { action, text: TEXT, language: "en", ...over });
+/** @param {FilingsRefusal | FilingsOk} r @param {string} label */
 const refused = (r, label) => {
   assert.equal(r.ok, false, `${label}: refused: ${JSON.stringify(r).slice(0, 200)}`);
   assert.equal(r.reason, CODE, `${label}: ${JSON.stringify(r).slice(0, 200)}`);
@@ -63,7 +73,9 @@ test("R69 R23 R37 (K4557) communicationPrepare is refused PROJECT_ACT_NOT_A_PART
 });
 
 test("R69 R6 R7 R42 R36 (K4557) approving, second approving, recording the sending and a partner's signature are refused to a member invited and not joined, writing nothing; the draft is the project's by its action or by its basis", async () => {
-  for (const [label, over] of [["the action's project", { project: "PROJ", legs: [] }], ["the draft's basis project", {}]]) {
+  /** @type {[string, ActionDoc][]} */
+  const cases = [["the action's project", { project: "PROJ", legs: [] }], ["the draft's basis project", {}]];
+  for (const [label, over] of cases) {
     const x = invited();
     const A = x.action({ partners: [{ role: "chair", organisation: "Harbour Watch" }], ...over, ...(over.project ? { project: x.proj } : {}) });
     const d = await prepare(x, BO, A);
@@ -94,6 +106,7 @@ test("R69 R6 R7 R42 R36 (K4557) approving, second approving, recording the sendi
 test("R69 R8 R47 (K4557) a counsel packet and a hold notice are refused to a member invited and not joined, writing nothing, and made by the same member once joined", async () => {
   const x = invited();
   const A = x.action({ project: x.proj, legs: [] });
+  assert.ok(x.f.actionHolds);
   assert.equal(x.f.actionHolds.actionHold({ target: A, hold: "in_place", reason: "a solicitor's letter", author: V("olive"), viewer: V("olive") }).ok, true);
   const before = x.snapshot(WRITTEN);
   refused(x.op("counselpacket", WALKER, { action: A, reason: WHY }), "counselpacket");

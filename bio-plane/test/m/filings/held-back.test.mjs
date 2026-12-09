@@ -11,6 +11,7 @@ import { word } from "../../../src/setup-words/index.mjs";
 
 const COUNSEL = { name: "A. Counsel", organisation: "Test Chambers" };
 const CODE = "INFO-2026-0010-code", ACTS = "INFO-2026-0011-acts";
+/** @type {[string, string, string]} */
 const WORDS = ["4.1 A vote of the board is required before any works order is let.",
                "4.2 The vote is recorded in the minutes of the meeting.",
                "4.3 Nothing in this section limits the board's other powers."];
@@ -22,6 +23,7 @@ const WORDS = ["4.1 A vote of the board is required before any works order is le
 function heldBack() {
   const x = world();
   x.doc(CODE);
+  /** @param {{kind: string, page?: number}} extent @param {string} text */
   const typed = (extent, text) => {
     const t = x.content.transcribe({ bundleId: CODE, extent, text, transcriber: V("bo"), viewer: V("bo") });
     assert.equal(t.ok, true, JSON.stringify(t).slice(0, 300));
@@ -39,11 +41,12 @@ function heldBack() {
   const A = x.action({ kind: "commitment_claim", legs: [{ target: D3, kind: "rests_on" }] });
   const real = x.record;
   const record = new Proxy(real, { get: (t, k) => (k === "textAtSha"
-    ? (id, sha) => { const s = t.textAtSha(id, sha);
+    ? (/** @type {string} */ id, /** @type {string} */ sha) => { const s = t.textAtSha(id, sha);
                      return id === F && typeof s === "string"
                        ? s.replace("basis:\n", `basis:\n  - target: ${CODE}\n    role: supports\n    content_id: ${P1}\n`) : s; }
     : typeof t[k] === "function" ? t[k].bind(t) : t[k]) });
   const f = x.filingsWith({ record });
+  /** @param {{action?: string}} [over] what replaces the packet's arguments @param {Filings} [ff] */
   const pack = (over = {}, ff = f) => ff.counselPacket({ reason: WHY, action: A, counsel: COUNSEL, author: V("olive"), viewer: V("olive"), ...over });
   return { x, f, pack, A, D3, S3, S5, P0, P1, P2, WHOLE, ROW };
 }
@@ -71,16 +74,23 @@ test("R8 a standard whose access is not free is carried by its designation, edit
   /* never the whole text, nor any other passage: P2 is in both standards' text and relied on by nothing */
   const v2 = pack();
   const read = f.counselPacketRead({ id: p.id, version: 1, viewer: V("bo") });
+  if (!read.ok) throw new Error(JSON.stringify(read).slice(0, 300));
   const e = await f.counselPacketExport({ id: p.id, version: 2, author: V("olive"), viewer: V("olive") });
-  for (const [what, bytes] of [["v1", JSON.stringify(p)], ["v2", JSON.stringify(v2)], ["read", JSON.stringify(read)],
-                               ["render", Filings.render(read)], ["export", e.bytes]]) {
+  if (!("bytes" in e)) throw new Error(JSON.stringify(e).slice(0, 300));
+  /** @type {[string, string][]} each carriage named, and its bytes */
+  const carried = [["v1", JSON.stringify(p)], ["v2", JSON.stringify(v2)], ["read", JSON.stringify(read)],
+                   ["render", Filings.render(read)], ["export", e.bytes]];
+  for (const [what, bytes] of carried) {
     assert.equal(bytes.includes(P2), false, `${what}: the passage relied on by nothing is not named`);
     assert.equal(bytes.includes(WORDS[2]), false, `${what}: nor quoted`);
     assert.equal(bytes.includes(WORDS.join("\n")), false, `${what}: the whole text is never carried`);
     assert.ok(bytes.includes(WORDS[0].slice(0, 30)) && bytes.includes(WORDS[1].slice(0, 30)), `${what}: the passages relied on, quoted`);
   }
+  if (!read.sections) throw new Error("no sections read back");
   assert.deepEqual(read.sections.standards, p.sections.standards, "read back as assembled");
-  assert.deepEqual(f.filingsFor({ action: A, viewer: V("bo") }).packets.map((x) => x.version), [1, 2]);
+  const listed = f.filingsFor({ action: A, viewer: V("bo") });
+  if (!listed.ok) throw new Error(JSON.stringify(listed).slice(0, 300));
+  assert.deepEqual(listed.packets.map((x) => x.version), [1, 2]);
   /* through the real filings over the same record (no leg proxy): the row's passage only */
   const plain = pack({}, x.f).sections.standards.items.find((i) => i.standard === S3);
   assert.deepEqual(plain.passages.map((q) => q.content_id), [P0, WHOLE]);
@@ -90,7 +100,9 @@ test("R8 a standard's adoption is the edition the act's body had adopted on the 
   const { x, pack, S3 } = heldBack();
   const none = pack().sections.standards.items.find((i) => i.standard === S3).adoption;
   assert.deepEqual([none.state, none.body, none.date, none.edition], ["undetermined", "Port Ellery Selectboard", "2026-03-02", null]);
-  assert.equal(none.why, x.standards.editionInForce({ standard: S3, body: "Port Ellery Selectboard", date: "2026-03-02", viewer: V("olive") }).why, "standards' own reason");
+  const before = x.standards.editionInForce({ standard: S3, body: "Port Ellery Selectboard", date: "2026-03-02", viewer: V("olive") });
+  if (!before.ok) throw new Error(JSON.stringify(before).slice(0, 300));
+  assert.equal(none.why, before.why, "standards' own reason");
   /* the Selectboard adopts edition 2024 by an ordinance of its own (standards R40) */
   x.doc(ACTS);
   const cite = x.content.transcribe({ bundleId: ACTS, extent: { kind: "pdf-page", page: 0 }, text: "TS 101:2024 is adopted by reference.",
@@ -100,23 +112,30 @@ test("R8 a standard's adoption is the edition the act's body had adopted on the 
   const ad = x.standards.adoptionRecord({ standard: S3, act: ACT, edition: "2024", from: "2025-01-01", mode: "by_reference", citation: cite,
                                           reason: "the board adopted it", author: V("olive"), viewer: V("olive") });
   assert.equal(ad.ok, true, JSON.stringify(ad).slice(0, 300));
+  if (!ad.ok) throw new Error(JSON.stringify(ad).slice(0, 300));
   const got = pack().sections.standards.items.find((i) => i.standard === S3).adoption;
   assert.deepEqual([got.state, got.edition, got.adoption.id, got.adoption.mode, got.adoption.citation, got.source],
                    ["in_force", "2024", ad.adoption.id, "by_reference", cite, ad.adoption.id]);
   const own = x.standards.editionInForce({ standard: S3, body: "Port Ellery Selectboard", date: "2026-03-02", viewer: V("olive") });
+  if (!own.ok || own.state !== "in_force") throw new Error(JSON.stringify(own).slice(0, 300));
   assert.deepEqual([got.state, got.edition, got.why], [own.state, own.edition, own.why], "standards' own answer");
   /* no module answering adoptions: undetermined, said so */
-  const bare = { ...Object.fromEntries(["standardRead", "inForce"].map((k) => [k, x.standards[k].bind(x.standards)])) };
+  /** @type {("standardRead" | "inForce")[]} */
+  const kept = ["standardRead", "inForce"];
+  const bare = { ...Object.fromEntries(kept.map((k) => [k, x.standards[k].bind(x.standards)])) };
   const u = pack({}, x.filingsWith({ standards: bare })).sections.standards.items.find((i) => i.standard === S3).adoption;
   assert.deepEqual([u.state, u.why], ["undetermined", word("filings.why.module_answers_standard")]);
 });
 
 test("R8 R9 access as standards holds it: paywalled and reading-room standards carried with only the passages relied on, in the members' words, a law kind's too; a free standard, and a law kind stating no access (K2019: public law), carried as R9 states (its text content ids, no passages quoted); negative controls", async () => {
   const { x, pack, S3, P0, P1, P2, WHOLE } = heldBack();
+  /** standards answering S3's read with `access` and, when given, its words @param {string} access @param {string} [words] */
   const as = (access, words) => new Proxy(x.standards, { get: (t, k) => (k === "standardRead"
-    ? (a) => { const r = t.standardRead(a); return r.ok && r.id === S3 ? { ...r, access, says: { ...r.says, ...(words ? { access: words } : {}) } } : r; }
+    ? (/** @type {{id?: unknown, viewer?: unknown}} */ a) => { const r = t.standardRead(a); return r.ok && r.id === S3 ? { ...r, access, says: { ...r.says, ...(words ? { access: words } : {}) } } : r; }
     : typeof t[k] === "function" ? t[k].bind(t) : t[k]) });
-  for (const [access, words] of [["paywalled", word("label.standardaccess.paywalled")], ["reading_room", word("label.standardaccess.reading_room")]]) {
+  /** @type {[string, string][]} each access, and its words */
+  const accesses = [["paywalled", word("label.standardaccess.paywalled")], ["reading_room", word("label.standardaccess.reading_room")]];
+  for (const [access, words] of accesses) {
     const s = pack({}, x.filingsWith({ standards: as(access, words) })).sections.standards.items.find((i) => i.standard === S3);
     assert.deepEqual([s.access, s.passages.map((q) => q.content_id), "text" in s], [access, [P0, WHOLE], false], access);
     assert.equal(s.access_says, word("filings.passages_relied_carried", { words: String(words) }));
@@ -130,7 +149,7 @@ test("R8 R9 access as standards holds it: paywalled and reading-room standards c
   for (const id of [x.S1, x.S2]) assert.deepEqual([law[id].access, law[id].text, "passages" in law[id]], [null, [x.evidenceCid], false], id);
   /* a law kind stated paywalled is carried as not free */
   const paid = new Proxy(x.standards, { get: (t, k) => (k === "standardRead"
-    ? (a) => { const r = t.standardRead(a); return r.ok && r.id === x.S1 ? { ...r, access: "paywalled" } : r; }
+    ? (/** @type {{id?: unknown, viewer?: unknown}} */ a) => { const r = t.standardRead(a); return r.ok && r.id === x.S1 ? { ...r, access: "paywalled" } : r; }
     : typeof t[k] === "function" ? t[k].bind(t) : t[k]) });
   const held = pack({ action: T }, x.filingsWith({ standards: paid })).sections.standards.items.find((i) => i.standard === x.S1);
   assert.deepEqual([held.access, "text" in held, held.passages.map((q) => [q.content_id, q.text])], ["paywalled", false, [[x.evidenceCid, null]]],

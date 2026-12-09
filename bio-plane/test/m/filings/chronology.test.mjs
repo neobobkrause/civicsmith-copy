@@ -10,6 +10,7 @@ import { timelineRefusal } from "../events/fixtures.mjs";
 const COUNSEL = { name: "A. Counsel", organisation: "Test Chambers" };
 const OFFICE_ARM = { state: "named", role: "Selectboard", body: "Port Ellery Selectboard", level: "city" };
 
+/** @param {Filings} f @param {string} action @param {string} [who] */
 const pack = (f, action, who = "olive") => f.counselPacket({ reason: WHY, action, counsel: COUNSEL, author: V(who), viewer: V(who) });
 
 test("R33 the chronology is events' timeline over the act's event, the counterparty office entity and the entities the findings concern, from the act's date to the assembly: the world's lane and each registered source's lane apart, never interleaved, each in events' order; an order undetermined shown with its bounds; an item placed nowhere listed apart; each item naming its record source; an event outside the set or the dates left out", async () => {
@@ -23,6 +24,7 @@ test("R33 the chronology is events' timeline over the act's event, the counterpa
   const after = x.event({ value: "2026-10-05", concerns: [x.SUBJECT] });
   const elsewhere = x.event({ value: "2026-03-06", concerns: [x.ELSEWHERE] });
   /* the "what we did" lane: each registered source apart (actions' own registers with its T33-73 job) */
+  /** @type {unknown[]} each query the source was asked */
   const asked = [];
   x.events.registerEventSource("test-ours", (q) => {
     asked.push(q);
@@ -75,13 +77,16 @@ test("R33 the chronology is events' timeline over the act's event, the counterpa
   assert.equal(ledger.cited_by.includes(elsewhere), false);
   /* the export: each lane's items under the chronology, the lane named on each */
   const e = await x.f.counselPacketExport({ id: p.id, author: V("olive"), viewer: V("olive") });
+  if (!("bytes" in e)) throw new Error(JSON.stringify(e).slice(0, 300));
   const lines = e.bytes.split("\n").filter((l) => l.startsWith("- {\"lane\""));
   assert.deepEqual(lines.map((l) => JSON.parse(l.slice(2))).map((i) => [i.lane, i.event_id ?? i.ref ?? i.error]),
                    [...[ACT, e1, e2, e3, nowhere].map((id) => [LANE_WORDS.world, id]),
                     ...ch.lanes.ours.sources.flatMap((s) => (s.error ? [[LANE_WORDS.ours, s.error]] : s.items.map((i) => [LANE_WORDS.ours, i.ref])))]);
   assert.equal(e.bytes.split("\n")[e.bytes.split("\n").indexOf(`## ${localize("filings.index.chronology", "Chronology")}`) + 2], counselMarking(COUNSEL));
   /* read back unchanged */
-  assert.deepEqual(f.counselPacketRead({ id: p.id, version: 1, viewer: V("bo") }).sections.chronology, ch);
+  const back = f.counselPacketRead({ id: p.id, version: 1, viewer: V("bo") });
+  if (!back.ok || !back.sections) throw new Error(JSON.stringify(back).slice(0, 300));
+  assert.deepEqual(back.sections.chronology, ch);
   /* negative control: without an office entity on the addressee or the act, the set is the act's event and the subject */
   const B = x.action({ kind: "commitment_claim" });
   assert.deepEqual(pack(f, B).sections.chronology.set.map((i) => i.id), [ACT, x.SUBJECT]);
@@ -145,10 +150,14 @@ test("R33 the chronology is assembled into the version and kept: a later event c
   const A = x.action({ kind: "commitment_claim", counterparty: { ...OFFICE_ARM, entity_id: x.OFFICE } });
   const v1 = pack(x.f, A);
   const later = x.event({ value: "2026-05-01", concerns: [x.OFFICE] });
-  assert.deepEqual(x.f.counselPacketRead({ id: v1.id, version: 1, viewer: V("olive") }).sections.chronology, v1.sections.chronology);
+  const first = x.f.counselPacketRead({ id: v1.id, version: 1, viewer: V("olive") });
+  if (!first.ok || !first.sections) throw new Error(JSON.stringify(first).slice(0, 300));
+  assert.deepEqual(first.sections.chronology, v1.sections.chronology);
   const v2 = pack(x.f, A);
   assert.deepEqual([v2.version, v2.sections.chronology.lanes.world.items.map((i) => i.event_id)], [2, [x.ACT_EVENT, later]]);
-  assert.ok(Filings.render(x.f.counselPacketRead({ id: v1.id, version: 1, viewer: V("olive") })).includes(later) === false);
+  const again = x.f.counselPacketRead({ id: v1.id, version: 1, viewer: V("olive") });
+  if (!again.ok) throw new Error(JSON.stringify(again).slice(0, 300));
+  assert.ok(Filings.render(again).includes(later) === false);
 });
 
 test("R33 the chronology is one dated timeline read per reader (N602): every read names the act's date and the assembly, and the placed-nowhere items come from that same read, never from a second undated one", async () => {
