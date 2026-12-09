@@ -124,7 +124,9 @@ const TAKEN_BACK_BY = {
   followpersonquery: "unfollow", followportal: "unfollow", unfollow: "followbody", permeetingbody: "permeetingbody",
 };
 /** @type {{[op: string]: string}} */
-const ALL_WRITES = { ...Object.fromEntries(Object.values(T33).flatMap((m) => Object.entries(m.writes))), ...UNROUTED };
+const ALL_WRITES = {};
+for (const writes of [...Object.values(T33).map((m) => m.writes), UNROUTED])
+  for (const [op, grade] of Object.entries(writes)) ALL_WRITES[op] = grade;
 const published = () => new Set([...ACTS, ...CAPTURE_ACTS, ...PER_ITEM_ACTS].map((a) => a.id));
 
 /* K2049 (B4): the ops each of T33's new modules adds in T35, graded by op-grades in its `t35.mjs` (its R22, K2043) and held
@@ -332,8 +334,10 @@ test("R39 R62 R63: each word is the design's, read by key through setup-words (D
     const reg = registeredKind ? kindOf(registeredKind) : null;
     const key = set ? labelKey(set, value) : null;
     /** @type {VocabularyWord} */
-    const want = key && hasWord(key) ? { word: word(key) } : reg ? { word: reg.word }
-      : { word: plainWord(value), provisional: true };
+    let want;
+    if (key && hasWord(key)) want = { word: word(key) };
+    else if (reg) want = { word: reg.word };
+    else want = { word: plainWord(value), provisional: true };
     assert.deepEqual(vocab(k).words[value], want, `${k}.${value}`);
     return key;
   };
@@ -350,7 +354,9 @@ test("R39 R62 R63: each word is the design's, read by key through setup-words (D
     for (const r of rolesOf(k)) {
       const key = labelKey(`lineroles.${k}`, r);
       /** @type {VocabularyWord} */
-      const want = hasWord(key) ? { word: word(key) } : { word: plainWord(r), provisional: true };
+      let want;
+      if (hasWord(key)) want = { word: word(key) };
+      else want = { word: plainWord(r), provisional: true };
       assert.deepEqual(present(lineRoles.words[k], `line_roles.words.${k}`)[r], want, `${k}.${r}`);
       read.push(key);
     }
