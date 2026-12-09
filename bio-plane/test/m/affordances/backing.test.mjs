@@ -9,8 +9,7 @@ import { world, block, version, merge, V } from "../basis-versions/fixture.mjs";
 import { seeded, V as IV } from "../intent/fixture.mjs";
 import { JUSTIFICATION_REFUSALS, RUNGS, RUNG_ABSENT } from "../../../src/op-grades/index.mjs";
 
-test("R19: narrow, graded `reasoned` (K211), called well-formed but without its account of what changed, is refused "
-   + "with a code in JUSTIFICATION_REFUSALS, and with one it is accepted", () => {
+test("R19: narrow, graded `reasoned` (K211), called well-formed but without its account of what changed, is refused with a code in JUSTIFICATION_REFUSALS, and with one it is accepted", () => {
   const DOC = "INFO-2026-0001-a", Q2 = "INQ-2026-0002-r", Q = "INQ-2026-0001-q";
   const w = world();
   w.doc(DOC);
@@ -21,13 +20,13 @@ test("R19: narrow, graded `reasoned` (K211), called well-formed but without its 
   assert.equal(RUNGS.narrow, "reasoned");
   for (const description of [undefined, "", "   "]) {
     const r = w.bv.narrow({ ...args, description });
+    if (!("reason" in r)) assert.fail(`${JSON.stringify(description)}: ${JSON.stringify(r).slice(0, 400)}`);
     assert.ok(JUSTIFICATION_REFUSALS.includes(r.reason), `${JSON.stringify(description)}: ${r.reason}`);
   }
   assert.equal(w.bv.narrow({ ...args, description: "points at page three, where the vote is recorded" }).ok, true);
 });
 
-test("R19: triage, graded `reasoned` (K219), is refused without a reason where it sets a proposal down (defer, dismiss), "
-   + "and adopting — which revises nothing — asks none (K212)", async () => {
+test("R19: triage, graded `reasoned` (K219), is refused without a reason where it sets a proposal down (defer, dismiss), and adopting — which revises nothing — asks none (K212)", async () => {
   const w = seeded();
   w.entity("ENT-1"); w.define();
   await w.thread("ENT-1", { need: "A" });
@@ -59,17 +58,20 @@ const cScene = () => {
   const r = w.c.consequenceRecord({ determination: w.D, standard: S, affected: { kind: "fund", description: "f" },
     period: { from: "2026-01-01", to: "2026-12-31" }, measure: { unit: "money", value: 10 }, basis: { rationale: "r" },
     causation: INQ, author: CV("alice") });
+  assert.ok(!(r instanceof Promise), "consequenceRecord answers at once");
   assert.equal(r.ok, true, JSON.stringify(r));
+  if (r.ok !== true) assert.fail(JSON.stringify(r).slice(0, 400));
   w.id = r.id;
   return w;
 };
 const NO_WHY = [undefined, "", "   "];
 
-test("R19: consequencerevise and addressedrecord, graded `reasoned` (K264), are refused without their reason with a code in "
-   + "JUSTIFICATION_REFUSALS, and accepted with one", () => {
+test("R19: consequencerevise and addressedrecord, graded `reasoned` (K264), are refused without their reason with a code in JUSTIFICATION_REFUSALS, and accepted with one", () => {
   for (const reason of NO_WHY) {
     const w = cScene();
     const rv = w.c.consequenceRevise({ id: w.id, reason, author: CV("alice") });
+    assert.ok(!(rv instanceof Promise), "consequenceRevise answers at once");
+    if (!("reason" in rv)) assert.fail(`revise ${JSON.stringify(reason)}: ${JSON.stringify(rv).slice(0, 200)}`);
     assert.ok(JUSTIFICATION_REFUSALS.includes(rv.reason), `revise ${JSON.stringify(reason)}: ${JSON.stringify(rv).slice(0, 200)}`);
     const ad = w.c.addressedRecord({ id: w.id, state: "addressed", evidence: [w.cid], reason, author: CV("alice") });
     assert.ok(JUSTIFICATION_REFUSALS.includes(ad.reason), `addressed ${JSON.stringify(reason)}: ${JSON.stringify(ad).slice(0, 200)}`);
@@ -78,18 +80,20 @@ test("R19: consequencerevise and addressedrecord, graded `reasoned` (K264), are 
   const ad = w.c.addressedRecord({ id: w.id, state: "addressed", evidence: [w.cid], reason: "the fund was restored", author: CV("alice") });
   assert.equal(ad.ok, true, JSON.stringify(ad));
   const rv = w.c.consequenceRevise({ id: w.id, reason: "the figure was corrected", author: CV("alice") });
+  assert.ok(!(rv instanceof Promise), "consequenceRevise answers at once");
   assert.equal(rv.ok, true, JSON.stringify(rv).slice(0, 300));
 });
 
-test("R19: escalationevaluate, escalationadvance, escalationdecline and escalationsuspend, graded `reasoned`, are "
-   + "refused without their reason with a code in JUSTIFICATION_REFUSALS, and accepted with one", () => {
+test("R19: escalationevaluate, escalationadvance, escalationdecline and escalationsuspend, graded `reasoned`, are refused without their reason with a code in JUSTIFICATION_REFUSALS, and accepted with one", () => {
   const who = { author: EV("bob"), viewer: EV("bob") };
   for (const reason of NO_WHY) {
     const a = escSeeded(); opened(a);
-    for (const [op, r] of [["advance", a.esc.escalationAdvance({ id: a.E, to: 2, reason, ...who })],
-                           ["decline", a.esc.escalationDecline({ id: a.E, to: 2, reason, ...who })],
-                           ["suspend", a.esc.escalationSuspend({ id: a.E, reason, ...who })]])
+    for (const { op, r } of [{ op: "advance", r: a.esc.escalationAdvance({ id: a.E, to: 2, reason, ...who }) },
+                             { op: "decline", r: a.esc.escalationDecline({ id: a.E, to: 2, reason, ...who }) },
+                             { op: "suspend", r: a.esc.escalationSuspend({ id: a.E, reason, ...who }) }]) {
+      if (!("reason" in r)) assert.fail(`${op} ${JSON.stringify(reason)}: ${JSON.stringify(r).slice(0, 200)}`);
       assert.ok(JUSTIFICATION_REFUSALS.includes(r.reason), `${op} ${JSON.stringify(reason)}: ${JSON.stringify(r).slice(0, 200)}`);
+    }
     const e = escSeeded(); toStage(e, 4);
     const ev = e.esc.escalationEvaluate({ id: e.E, reading: "none", reason, ...who });
     assert.ok(JUSTIFICATION_REFUSALS.includes(ev.reason), `evaluate ${JSON.stringify(reason)}: ${JSON.stringify(ev).slice(0, 200)}`);
@@ -102,8 +106,7 @@ test("R19: escalationevaluate, escalationadvance, escalationdecline and escalati
   assert.equal(ev.ok, true, JSON.stringify(ev).slice(0, 300));
 });
 
-test("R19: escalationresume, graded `reversible` (K264), is taken back by a published act — a further suspension — and "
-   + "escalationsuspend, which it takes back, is stated at its higher rung `reasoned`", () => {
+test("R19: escalationresume, graded `reversible` (K264), is taken back by a published act — a further suspension — and escalationsuspend, which it takes back, is stated at its higher rung `reasoned`", () => {
   const who = { author: EV("bob"), viewer: EV("bob") };
   const w = escSeeded(); opened(w);
   assert.equal(w.esc.escalationSuspend({ id: w.E, reason: "waiting on counsel", ...who }).ok, true);
@@ -121,8 +124,7 @@ test("R19: escalationresume, graded `reversible` (K264), is taken back by a publ
    (K212); a supersession, which revises what stands, is refused without its reason and accepted with one. */
 import { scene as confScene } from "../conformance/fixture.mjs";
 
-test("R19: determine, graded `reasoned` (N310), superseding a determination without its reason is refused with a code "
-   + "in JUSTIFICATION_REFUSALS, and with one it is accepted; a first determination, which replaces nothing, asks none", () => {
+test("R19: determine, graded `reasoned` (N310), superseding a determination without its reason is refused with a code in JUSTIFICATION_REFUSALS, and with one it is accepted; a first determination, which replaces nothing, asks none", () => {
   assert.equal(RUNGS.determine, "reasoned");
   const { w, input } = confScene();
   const first = w.c.determine(input());
@@ -139,8 +141,7 @@ test("R19: determine, graded `reasoned` (N310), superseding a determination with
    interface over its fixture (a project, a plan over its subjects, options). */
 import { seeded as apSeeded, opened as apOpened, option as apOption, choose as apChoose, by as apBy } from "../action-plans/fixture.mjs";
 
-test("R19: plansubjectadd, plansubjectremove, optionrevise, optiondispose (setting an option down) and planclose, graded "
-   + "`reasoned` (K727), are refused without their reason with a code in JUSTIFICATION_REFUSALS, and accepted with one", () => {
+test("R19: plansubjectadd, plansubjectremove, optionrevise, optiondispose (setting an option down) and planclose, graded `reasoned` (K727), are refused without their reason with a code in JUSTIFICATION_REFUSALS, and accepted with one", () => {
   for (const op of ["plansubjectadd", "plansubjectremove", "optionrevise", "optiondispose", "planclose"])
     assert.equal(RUNGS[op], "reasoned", op);
   const scene = () => { const w = apSeeded(); apOpened(w, [w.SI, w.S1]); w.A = apOption(w); return w; };
@@ -164,14 +165,15 @@ test("R19: plansubjectadd, plansubjectremove, optionrevise, optiondispose (setti
   assert.equal(w.ap.optionDispose({ plan: w.PL, options: [w.A], disposition: "chosen", ...apBy("bob") }).ok, true);
 });
 
-test("R19: scenarioset, graded `reversible` (K727), asks no reason and is taken back by a published act — a further "
-   + "scenarioset replaces it whole, the earlier version kept in history", () => {
+test("R19: scenarioset, graded `reversible` (K727), asks no reason and is taken back by a published act — a further scenarioset replaces it whole, the earlier version kept in history", () => {
   assert.equal(RUNGS.scenarioset, "reversible");
   const w = apSeeded(); apOpened(w); const A = apOption(w); apChoose(w, [A]);
   const phases = [{ id: "ask", name: "Ask", options: [A], starts: "plan_start" }];
   assert.equal(w.ap.scenarioSet({ plan: w.PL, scenario: 1, name: "First line", phases, ...apBy("bob") }).ok, true);
   assert.equal(w.ap.scenarioSet({ plan: w.PL, scenario: 1, name: "Second line", phases, ...apBy("bob") }).ok, true);
-  const sc = w.ap.planRead({ id: w.PL, nowMs: Date.now(), viewer: "member:bob" }).scenarios.find((s) => s.scenario === 1);
+  const read = w.ap.planRead({ id: w.PL, nowMs: Date.now(), viewer: "member:bob" });
+  if (!("scenarios" in read) || read.ok === false) assert.fail(JSON.stringify(read).slice(0, 300));
+  const sc = read.scenarios.find((s) => s.scenario === 1);
   assert.deepEqual([sc.name, sc.version], ["Second line", 2]);
   assert.ok(sc.history.some((h) => h.name === "First line"), "the earlier version is kept");
 });
@@ -191,8 +193,7 @@ const holdScene = ({ inProject = false } = {}) => {
   return { w, A, M, P };
 };
 const holdsAt = (w, A, M) => w.h.holdsOf({ target: A, ord: 0, viewer: M }).holds.map((h) => h.hold);
-test("R19: actionhold, graded `reasoned` (K918), is refused without its reason on a legal pressure mark, with a code "
-   + "in JUSTIFICATION_REFUSALS, and accepted with one; a later statement corrects it forward, the earlier kept", () => {
+test("R19: actionhold, graded `reasoned` (K918), is refused without its reason on a legal pressure mark, with a code in JUSTIFICATION_REFUSALS, and accepted with one; a later statement corrects it forward, the earlier kept", () => {
   const { w, A, M } = holdScene();
   assert.equal(RUNGS.actionhold, "reasoned");
   for (const reason of [undefined, null, "", "   "]) {
@@ -213,9 +214,7 @@ test("R19: actionhold, graded `reasoned` (K918), is refused without its reason o
    it restarted (what R6's preview answered at that instant, the statement's projects); once released, the hold is not
    released again (HOLD_ALREADY_RELEASED), and the restarted projects stand released — no act takes a release back into
    the same hold: a later `in_place` is a new hold, stated anew, and the release stays in the record. */
-test("R19: actionholdrelease, graded `terminal` (K1134), is refused without its reason (HOLD_REFUSED, in the family) and "
-   + "writes nothing; with one it records what it restarted — R57's answer — and cannot be walked back: released again is "
-   + "refused HOLD_ALREADY_RELEASED, and the release stays in the record under any later hold", () => {
+test("R19: actionholdrelease, graded `terminal` (K1134), is refused without its reason (HOLD_REFUSED, in the family) and writes nothing; with one it records what it restarted — R57's answer — and cannot be walked back: released again is refused HOLD_ALREADY_RELEASED, and the release stays in the record under any later hold", () => {
   assert.equal(RUNGS.actionholdrelease, "terminal");
   const { w, A, M, P } = holdScene({ inProject: true });
   assert.equal(w.h.actionHold({ target: A, ord: 0, hold: "in_place", reason: "preserving the emails", viewer: M, author: M }).ok, true);
@@ -243,8 +242,7 @@ test("R19: actionholdrelease, graded `terminal` (K1134), is refused without its 
 /* R34 (DEC-116, N520): the docket's two reasoned acts and its attested post, driven at docket's interface over its
    fixture (real record-core, membership, credentials, promotion, provenance, publication tables and signatures). */
 import * as dk from "../docket/fixture.mjs";
-test("R19 R34: docketfile and docketdecline, graded `reasoned`, are refused without their reason with DOCKET_NO_REASON "
-   + "(in the family) and write nothing — the filing, its take-back and the manager's decline — and are accepted with one", () => {
+test("R19 R34: docketfile and docketdecline, graded `reasoned`, are refused without their reason with DOCKET_NO_REASON (in the family) and write nothing — the filing, its take-back and the manager's decline — and are accepted with one", () => {
   for (const op of ["docketfile", "docketdecline"]) assert.equal(RUNGS[op], "reasoned", op);
   const bad = [];
   const check = (label, w, act) => {
@@ -268,13 +266,12 @@ test("R19 R34: docketfile and docketdecline, graded `reasoned`, are refused with
   const d = w.docket.docketDecline({ entry: f.entry, reason: "It contains redactions.", by: dk.V("alice"), viewer: dk.V("alice") });
   assert.equal(d.ok, true, JSON.stringify(d).slice(0, 300));
   const g = dk.file(w);
+  if (!("entry" in g)) assert.fail(JSON.stringify(g).slice(0, 300));
   const t = dk.file(w, { takesBack: g.entry, reason: "filed in error" });
   assert.equal(t.ok, true, JSON.stringify(t).slice(0, 300));
 });
 
-test("R19: docketpost, graded `attested` (DEC-116), publishes only under the manager's own registered signature over the "
-   + "prepared statement — another member's key, or a signature over other bytes, is refused DOCKET_SIGNATURE_REFUSED "
-   + "and writes nothing; signed by the manager, it is posted", async () => {
+test("R19: docketpost, graded `attested` (DEC-116), publishes only under the manager's own registered signature over the prepared statement — another member's key, or a signature over other bytes, is refused DOCKET_SIGNATURE_REFUSED and writes nothing; signed by the manager, it is posted", async () => {
   assert.equal(RUNGS.docketpost, "attested");
   const w = dk.seeded();
   const f = dk.file(w);
@@ -284,6 +281,7 @@ test("R19: docketpost, graded `attested` (DEC-116), publishes only under the man
   const before = dump(w.st.sql);
   for (const signature of [dk.sign(p, "bob"), dk.sign({ statement: p.statement + " " }, "alice")]) {
     const r = await w.docket.docketPost({ digest: p.digest, signature, acknowledged: true, by: dk.V("alice"), viewer: dk.V("alice") });
+    if (!("reason" in r)) assert.fail(JSON.stringify(r).slice(0, 300));
     assert.equal(r.reason, "DOCKET_SIGNATURE_REFUSED", JSON.stringify(r).slice(0, 300));
   }
   assert.equal(dump(w.st.sql), before, "nothing written");
@@ -298,16 +296,17 @@ import * as ft from "../filing-templates/fixture.mjs";
 import * as lf from "../local-facts/fixture.mjs";
 import { LOCAL_FACT_ACTS } from "../../../src/local-facts/index.mjs";
 
-test("R19 R30: templateretire, graded `reasoned`, is refused without its reason with a code in JUSTIFICATION_REFUSALS "
-   + "— retiring a whole template by an approver, and withdrawing a draft by its author — and accepted with one", () => {
+test("R19 R30: templateretire, graded `reasoned`, is refused without its reason with a code in JUSTIFICATION_REFUSALS — retiring a whole template by an approver, and withdrawing a draft by its author — and accepted with one", () => {
   assert.equal(RUNGS.templateretire, "reasoned");
   for (const reason of [undefined, null, "", "   "]) {
     const w = ft.seeded();
     const a = ft.approved(w);
     const whole = w.ft.templateRetire({ template: a.template, reason, by: ft.V("bob"), viewer: ft.V("bob") });
+    if (!("reason" in whole)) assert.fail(`retire ${JSON.stringify(reason)}: ${JSON.stringify(whole).slice(0, 200)}`);
     assert.ok(JUSTIFICATION_REFUSALS.includes(whole.reason), `retire ${JSON.stringify(reason)}: ${JSON.stringify(whole).slice(0, 200)}`);
     const d = ft.draft(w, { name: "Another ask" });
     const one = w.ft.templateRetire({ template: d.template, version: d.version, reason, by: ft.V("alice"), viewer: ft.V("alice") });
+    if (!("reason" in one)) assert.fail(`withdraw ${JSON.stringify(reason)}: ${JSON.stringify(one).slice(0, 200)}`);
     assert.ok(JUSTIFICATION_REFUSALS.includes(one.reason), `withdraw ${JSON.stringify(reason)}: ${JSON.stringify(one).slice(0, 200)}`);
   }
   const w = ft.seeded();
@@ -319,11 +318,15 @@ test("R19 R30: templateretire, graded `reasoned`, is refused without its reason 
   assert.equal(wd.ok, true, JSON.stringify(wd).slice(0, 300));
 });
 
-test("R19 R30: factconfirm, graded `reasoned`, is refused without how the member checked, for each of its three acts, "
-   + "with a code in JUSTIFICATION_REFUSALS, and accepted with it; a later act supersedes it on read", () => {
+test("R19 R30: factconfirm, graded `reasoned`, is refused without how the member checked, for each of its three acts, with a code in JUSTIFICATION_REFUSALS, and accepted with it; a later act supersedes it on read", () => {
   assert.equal(RUNGS.factconfirm, "reasoned");
   const w = lf.world();
-  const fields = (act) => (act === "correct" ? { value: w.status(lf.P.tz).profile.value, source: "the office's posted notice" } : {});
+  const fields = (act) => {
+    if (act !== "correct") return {};
+    const profile = w.status(lf.P.tz).profile;
+    assert.ok(profile, "the fixture's office has a profile to correct");
+    return { value: profile.value, source: "the office's posted notice" };
+  };
   for (const act of LOCAL_FACT_ACTS)
     for (const how of [undefined, null, "", "   "]) {
       const r = w.act(lf.P.tz, act, { ...fields(act), how });
@@ -446,7 +449,9 @@ const REASONED_CASES = {
   aspirationdeclare: () => { const w = intentFix.seeded();
     return { w, act: (why) => w.i.declareAspiration({ scope: "member", owner: "bob", statement: why, author: intentFix.V("bob") }) }; },
   aspirationdeadend: () => { const w = intentFix.seeded();
-    const a = w.i.declareAspiration({ scope: "project", owner: w.P, statement: "Name every signatory", author: intentFix.V("bob") }).aspiration;
+    const declared = w.i.declareAspiration({ scope: "project", owner: w.P, statement: "Name every signatory", author: intentFix.V("bob") });
+    if (!("aspiration" in declared)) assert.fail(JSON.stringify(declared).slice(0, 300));
+    const a = declared.aspiration;
     return { w, act: (why) => w.i.recordDeadEnd({ aspiration: a, note: why, author: intentFix.V("bob") }) }; },
   objectivecondition: async () => { const w = await intentMeasured();
     return { w, act: (why) => w.i.setCondition({ project: w.P, condition: intentFix.COND, reason: why, author: intentFix.V("bob"), viewer: intentFix.V("bob") }) }; },
@@ -473,8 +478,10 @@ const REASONED_CASES = {
     return { w, act: (why) => w.s.standardDeclare({ cite: stdFix.BYLAW, kind: "ordinance", issuer: "Port Ellery Selectboard", reason: why,
       text: [p], author: stdFix.V("bob"), viewer: stdFix.V("bob") }) }; },
   standardadopt: () => { const w = stdFix.seeded(); const text = w.passage().contentId;
-    const p = w.s.standardPropose({ cite: stdFix.BYLAW, kind: "ordinance", issuer: "Port Ellery Selectboard", text: [text],
-      why: "It governs the permits named in the act.", proposer: stdFix.V("carol") }).proposal;
+    const proposed = w.s.standardPropose({ cite: stdFix.BYLAW, kind: "ordinance", issuer: "Port Ellery Selectboard", text: [text],
+      why: "It governs the permits named in the act.", proposer: stdFix.V("carol") });
+    if (proposed.ok !== true) assert.fail(JSON.stringify(proposed).slice(0, 300));
+    const p = proposed.proposal;
     return { w, act: (why) => w.s.standardAdopt({ proposal: p.id, reason: why, author: stdFix.V("bob"), viewer: stdFix.V("bob") }) }; },
   counselpacket: () => { const w = filFix.world(); const A = w.action({ kind: "commitment_claim" });
     return { w, act: (why) => w.f.counselPacket({ reason: why, action: A, counsel: { name: "A. Counsel", organisation: "Test Chambers" },
@@ -485,6 +492,7 @@ const REASONED_CASES = {
     return { w, act: (why) => w.esc.escalationAttach({ id: w.E, action: a, reason: why, author: escFix.V("bob"), viewer: escFix.V("bob") }) }; },
   inboxresolve: async () => { const f = dbFix.fresh({ evidence: dbFix.bucket(), env: { INSTANCE_NAME: "inst" } });
     const k = await f.c.knock({ content: "a tip", sourceAddress: "1.1.1.1" });
+    if (!("knockId" in k)) assert.fail(JSON.stringify(k).slice(0, 300));
     return { w: f, act: (why) => f.c.inboxResolve({ knockId: k.knockId, status: "discarded", by: "member:m1", reason: why }) }; },
   /* T22's four */
   declinetoescalate: () => { const w = escFix.seeded();
@@ -512,10 +520,17 @@ const CODE = { testify: "TESTIMONY_NO_WORDS", transcribe: "TRANSCRIBE_NO_TEXT", 
   escalationopen: "ESCALATION_NO_REASON", escalationattach: "ESCALATION_NO_REASON", inboxresolve: "RESOLVE_NO_REASON",
   declinetoescalate: "ESCALATION_NO_REASON", heldsetaside: "SET_ASIDE_NO_REASON", heldrestore: "SET_ASIDE_NO_REASON",
   addressfrequencyset: "FREQUENCY_NO_REASON" };
+/* The reasoned ops the cases above drive, written out so each case and code is named by a name the checker reads (S3). */
+/** @type {Array<keyof typeof REASONED_CASES & keyof typeof CODE>} */
+const REASONED_OPS = ["testify", "transcribe", "transcriptionattest", "attesttext", "lead", "leadlook", "leadshare", "entitycreate",
+  "resolvetestify", "progressiondefine", "biasadopt", "strengthbar", "versionadopt", "goaldeclare", "aspirationdeclare",
+  "aspirationdeadend", "objectivecondition", "workobjective", "attribute", "statementack", "standarddeclare", "standardadopt",
+  "counselpacket", "escalationopen", "escalationattach", "inboxresolve", "declinetoescalate", "heldsetaside", "heldrestore",
+  "addressfrequencyset"];
 
-test("R19: every op DEC-88 bands `reasoned` and T22's four, called well-formed without its authored reason (or "
-   + "words), is refused with a code in JUSTIFICATION_REFUSALS and writes nothing; given one, it is accepted", async () => {
-  const want = [...Object.keys(REASONED_CASES)].sort();
+test("R19: every op DEC-88 bands `reasoned` and T22's four, called well-formed without its authored reason (or words), is refused with a code in JUSTIFICATION_REFUSALS and writes nothing; given one, it is accepted", async () => {
+  const want = [...REASONED_OPS].sort();
+  assert.deepEqual(want, [...Object.keys(REASONED_CASES)].sort(), "every case here is driven");
   assert.deepEqual(want, Object.keys(CODE).sort(), "every reasoned op that asks a reason has its case and its code here");
   for (const op of want) assert.equal(RUNGS[op], "reasoned", op);
   const bad = [];
@@ -541,8 +556,7 @@ test("R19: every op DEC-88 bands `reasoned` and T22's four, called well-formed w
    (credentials R66, admission R25) before it routes the act, and that question is not routed to the store until the
    plane's L11 job; its reason refusal is driven here at membership's own interface (its R7), as the other owners' are. */
 import { world as memWorld } from "../membership/fixture.mjs";
-test("R19: membership's adminremove, graded `reasoned`, is refused without the administrator's reason with NO_REASON "
-   + "(membership R7), in JUSTIFICATION_REFUSALS, writing nothing, and the vote is accepted with it", async () => {
+test("R19: membership's adminremove, graded `reasoned`, is refused without the administrator's reason with NO_REASON (membership R7), in JUSTIFICATION_REFUSALS, writing nothing, and the vote is accepted with it", async () => {
   assert.equal(RUNGS.adminremove, "reasoned");
   /* three administrators (admin, second, third); admin's vote stands, so second's is the one that carries */
   const scene = async () => {
@@ -573,32 +587,34 @@ test("R19: membership's adminremove, graded `reasoned`, is refused without the a
 import * as conFix from "../consequences/fixture.mjs";
 import * as actFix from "../actions/fixture.mjs";
 
-test("R19: resolve is backed by its recorded grounds — each resolution it writes records its `basis` (the matched "
-   + "string) and its `method`, on every tier — and takes no reason", () => {
+test("R19: resolve is backed by its recorded grounds — each resolution it writes records its `basis` (the matched string) and its `method`, on every tier — and takes no reason", () => {
   assert.equal(RUNGS.resolve, "reasoned");
   const w = entFix.world();
   w.e.createEntity({ note: "a subject the test registers", kind: "office", label: "Harbour Office" });
   w.read("INFO-1", entFix.sha("r9"), [{ kind: "doc", key: "9", label: "harbour  OFFICE" }]);
   const r = w.e.resolve({ captureSha: entFix.sha("r9"), resolvedBy: entFix.MACHINE });
   assert.equal(r.ok, true, JSON.stringify(r).slice(0, 300));
+  if (!("resolved" in r)) assert.fail(JSON.stringify(r).slice(0, 300));
   assert.ok(r.resolved.length > 0, "the instrument resolves something");
-  for (const x of r.resolved) assert.ok(typeof x.basis === "string" && x.basis.length > 0 && typeof x.method === "string" && x.method.length > 10, JSON.stringify(x));
+  for (const x of r.resolved) assert.ok("basis" in x && typeof x.basis === "string" && x.basis.length > 0 && "method" in x && typeof x.method === "string" && x.method.length > 10, JSON.stringify(x));
   const stored = w.rows(`SELECT basis, method FROM resolutions`);
   assert.ok(stored.length > 0 && stored.every((x) => typeof x.method === "string" && x.method.length > 10 && typeof x.basis === "string"));
 });
 
-test("R19: actioncorrespond and filingsent are backed by their grounds — refused NEITHER_CAPTURE_NOR_TESTIMONY, nothing "
-   + "written, with neither the bytes nor the member's account — and accepted on an account, with no further reason", async () => {
+test("R19: actioncorrespond and filingsent are backed by their grounds — refused NEITHER_CAPTURE_NOR_TESTIMONY, nothing written, with neither the bytes nor the member's account — and accepted on an account, with no further reason", async () => {
   for (const op of ["actioncorrespond", "filingsent"]) assert.equal(RUNGS[op], "reasoned", op);
   const A = "ACTN-2026-0001-a", M = actFix.V("alice");
   const corr = () => { const w = actFix.world(); w.doc("INFO-2026-0001-d"); w.action(A);
     return { w, c: (x) => w.a.actionCorrespond({ target: A, direction: "sent", at: "2026-09-02", account: "we asked", viewer: M, author: M, ...x }) }; };
   for (const account of [undefined, "", "   "]) {
     const { w, c } = corr(); const before = dump(sqlOf(w));
-    assert.equal(c({ account }).reason, "NEITHER_CAPTURE_NOR_TESTIMONY", JSON.stringify(account));
+    const refused = c({ account });
+    if (!("reason" in refused)) assert.fail(`${JSON.stringify(account)}: ${JSON.stringify(refused).slice(0, 300)}`);
+    assert.equal(refused.reason, "NEITHER_CAPTURE_NOR_TESTIMONY", JSON.stringify(account));
     assert.equal(dump(sqlOf(w)), before, "nothing written");
   }
   const ok = corr().c({});
+  if (!("held_as" in ok)) assert.fail(JSON.stringify(ok).slice(0, 300));
   assert.deepEqual([ok.ok, ok.held_as], [true, "testimony"], JSON.stringify(ok).slice(0, 300));
   const sent = async () => {
     const x = filFix.world(); const act = x.action({});
@@ -618,9 +634,7 @@ test("R19: actioncorrespond and filingsent are backed by their grounds — refus
   assert.equal(s.ok, true, JSON.stringify(s).slice(0, 300));
 });
 
-test("R19: consequencerecord is backed by its arms — the assessed arm's absent rationale refused NO_RATIONALE (in the "
-   + "family), nothing written; the computed arm accepted on its operands and the undetermined arm on its stated why, "
-   + "neither asked a further reason", () => {
+test("R19: consequencerecord is backed by its arms — the assessed arm's absent rationale refused NO_RATIONALE (in the family), nothing written; the computed arm accepted on its operands and the undetermined arm on its stated why, neither asked a further reason", () => {
   assert.equal(RUNGS.consequencerecord, "reasoned");
   const S = "STD-2026-0001-law";
   const scene = () => { const w = conFix.world(); const D = w.determination("CONF-2026-0001-act", w.P, { [S]: "noncompliant" });
@@ -630,6 +644,8 @@ test("R19: consequencerecord is backed by its arms — the assessed arm's absent
   for (const rationale of [undefined, "", "   "]) {
     const { w, base } = scene(); const before = dump(sqlOf(w));
     const r = w.c.consequenceRecord({ ...base, measure: { unit: "time", range: { low: 10, high: 20 } }, basis: { rationale, rests_on: [] } });
+    assert.ok(!(r instanceof Promise), "consequenceRecord answers at once");
+    if (!("reason" in r)) assert.fail(JSON.stringify(r).slice(0, 200));
     assert.equal(r.reason, "NO_RATIONALE", JSON.stringify(r).slice(0, 200));
     assert.ok(JUSTIFICATION_REFUSALS.includes(r.reason));
     assert.equal(dump(sqlOf(w)), before, "nothing written");
@@ -637,26 +653,35 @@ test("R19: consequencerecord is backed by its arms — the assessed arm's absent
   const a = scene();
   const assessed = a.w.c.consequenceRecord({ ...a.base, measure: { unit: "time", range: { low: 10, high: 20 } },
     basis: { rationale: "the schedule shows fewer hours", rests_on: [] } });
+  assert.ok(!(assessed instanceof Promise), "consequenceRecord answers at once");
+  if (assessed.ok !== true) assert.fail(JSON.stringify(assessed).slice(0, 300));
   assert.deepEqual([assessed.ok, assessed.part?.state], [true, "assessed"], JSON.stringify(assessed).slice(0, 300));
   const c = scene();
   const x = c.w.figure("INFO-2026-0003-c", "Rate 0.1"), y = c.w.figure("INFO-2026-0004-d", "Rate 0.2");
   const computed = c.w.c.consequenceRecord({ ...c.base, measure: { unit: "money", currency: "USD" },
     basis: { op: "sum", operands: [{ content: x, figure: "0.1" }, { content: y, figure: "0.2" }] } });
+  assert.ok(!(computed instanceof Promise), "consequenceRecord answers at once");
+  if (computed.ok !== true) assert.fail(JSON.stringify(computed).slice(0, 300));
   assert.deepEqual([computed.ok, computed.part?.state], [true, "computed"], JSON.stringify(computed).slice(0, 300));
+  if (!computed.part.computation) assert.fail(JSON.stringify(computed.part).slice(0, 300));
   assert.equal(computed.part.computation.operands.length, 2, "its grounds are recorded");
   const u = scene();
   const undetermined = u.w.c.consequenceRecord({ ...u.base, measure: { unit: "count" }, basis: { why: "not_in_record" } });
+  assert.ok(!(undetermined instanceof Promise), "consequenceRecord answers at once");
+  if (undetermined.ok !== true) assert.fail(JSON.stringify(undetermined).slice(0, 300));
   assert.deepEqual([undetermined.ok, undetermined.part?.state, undetermined.part?.undetermined?.code], [true, "undetermined", "not_in_record"]);
-  assert.ok(undetermined.part.undetermined.why.length > 10, "its why is stated");
+  const und = undetermined.part.undetermined;
+  if (!und || und.why === null) assert.fail(JSON.stringify(undetermined.part).slice(0, 300));
+  assert.ok(und.why.length > 10, "its why is stated");
 });
 
 /* DEC-88's two `terminal` acts: each cannot be walked back — an ended escalation takes no further act and is never
    reopened (escalation R14), and a filing is approved at most once (filings R6, ALREADY_APPROVED). */
-test("R19: escalationend and filingapprove, graded `terminal` (DEC-88), cannot be walked back — a second approval is "
-   + "refused ALREADY_APPROVED, and no act moves an ended escalation", async () => {
+test("R19: escalationend and filingapprove, graded `terminal` (DEC-88), cannot be walked back — a second approval is refused ALREADY_APPROVED, and no act moves an ended escalation", async () => {
   assert.deepEqual([RUNGS.escalationend, RUNGS.filingapprove], ["terminal", "terminal"]);
   const x = filFix.world(); const act = x.action({});
   const d = x.f.filingPrepare({ action: act, text: filFix.WORDS, preparer: filFix.MACHINE, viewer: filFix.MACHINE });
+  if (!("text" in d)) assert.fail(JSON.stringify(d).slice(0, 300));
   const text = d.text.replace("[UNFILLED: law]", filFix.LAW);
   assert.equal((await x.f.filingApprove({ filing: d.id, text, author: filFix.V("bo"), viewer: filFix.V("bo") })).ok, true);
   const again = await x.f.filingApprove({ filing: d.id, text: text + " Amended.", author: filFix.V("bo"), viewer: filFix.V("bo") });
@@ -674,7 +699,9 @@ test("R19: escalationend and filingapprove, graded `terminal` (DEC-88), cannot b
   const who = { author: escFix.V("bob"), viewer: escFix.V("bob") };
   const end = w.esc.escalationEnd({ id: w.E, ...who });
   assert.deepEqual([end.ok, end.state], [true, "ended"], JSON.stringify(end).slice(0, 300));
-  assert.equal(w.esc.escalationEnd({ id: w.E, ...who }).reason, "ALREADY_ENDED");
+  const endAgain = w.esc.escalationEnd({ id: w.E, ...who });
+  if (!("reason" in endAgain)) assert.fail(JSON.stringify(endAgain).slice(0, 300));
+  assert.equal(endAgain.reason, "ALREADY_ENDED");
   for (const r of [w.esc.escalationResume({ id: w.E, ...who }), w.esc.escalationSuspend({ id: w.E, reason: "again", ...who }),
                    w.esc.escalationAdvance({ id: w.E, to: 2, reason: "again", ...who })])
     assert.notEqual(r.ok, true, JSON.stringify(r).slice(0, 200));
@@ -688,9 +715,7 @@ test("R19: escalationend and filingapprove, graded `terminal` (DEC-88), cannot b
    never erased: a withdrawn acceptance and a cleared flag stay in the record. The two `undetermined` writes ask no reason
    at all: an import and a completion are accepted with none given. */
 import * as ci from "../case-import/fixture.mjs";
-test("R19: importaccept, importacceptwithdraw, importflag and importflagclear, graded `reasoned`, are refused "
-   + "without their account with IMPORT_ACCEPT_NO_REASON or IMPORT_FLAG_NO_ISSUE (in the family) and write nothing, are "
-   + "accepted with it, and are corrected forward: the acceptance and the flag stay in the record", async () => {
+test("R19: importaccept, importacceptwithdraw, importflag and importflagclear, graded `reasoned`, are refused without their account with IMPORT_ACCEPT_NO_REASON or IMPORT_FLAG_NO_ISSUE (in the family) and write nothing, are accepted with it, and are corrected forward: the acceptance and the flag stay in the record", async () => {
   for (const op of ["importaccept", "importacceptwithdraw", "importflag", "importflagclear"]) assert.equal(RUNGS[op], "reasoned", op);
   const scene = async () => {
     const w = ci.seeded();
@@ -713,12 +738,16 @@ test("R19: importaccept, importacceptwithdraw, importflag and importflagclear, g
   /* what each act needs standing before it: a withdrawal an acceptance in force, a clear an open flag */
   const before = { importacceptwithdraw: (s) => assert.equal(s.acts.importaccept({}).ok, true),
                    importflagclear: (s) => { const f = s.acts.importflag({}); assert.equal(f.ok, true); s.w.flag = f.flag; } };
+  /** @type {Array<keyof typeof FIELDS>} */
+  const OPS = ["importaccept", "importacceptwithdraw", "importflag", "importflagclear"];
+  assert.deepEqual(OPS, Object.keys(FIELDS), "every act's fields are withheld in turn");
   const bad = [];
-  for (const [op, fields] of Object.entries(FIELDS))
-    for (const field of fields)
+  for (const op of OPS)
+    for (const field of FIELDS[op])
       for (const why of [undefined, null, "", "   ", "x".repeat(2001)]) {
         const s = await scene();
-        before[op]?.(s);
+        if (op === "importacceptwithdraw") before.importacceptwithdraw(s);
+        else if (op === "importflagclear") before.importflagclear(s);
         const snap = s.w.snapshot();
         const r = s.acts[op]({ [field]: why });
         if (!(r && r.ok !== true && r.reason === CODES[op] && JUSTIFICATION_REFUSALS.includes(r.reason))) bad.push(`${op} ${field}=${JSON.stringify(why)?.slice(0, 20)}: ${JSON.stringify(r).slice(0, 200)}`);
@@ -738,8 +767,7 @@ test("R19: importaccept, importacceptwithdraw, importflag and importflagclear, g
   assert.equal(s.w.count("case_import_flags"), 1, "the flag stays in the history after its clear");
 });
 
-test("R24: caseimport and caseimportdocument, stated absent (`undetermined`) and never ranked, ask no authored reason — "
-   + "each is accepted with none given", async () => {
+test("R24: caseimport and caseimportdocument, stated absent (`undetermined`) and never ranked, ask no authored reason — each is accepted with none given", async () => {
   const w = ci.seeded();
   const LETTER = ci.bytes("%PDF the letter the case relies on");
   w.script.set(ci.F2, { role: "supporting", result: "recreated_in_part", missing: [{ sha: ci.sha(LETTER), words: "the letter" }],

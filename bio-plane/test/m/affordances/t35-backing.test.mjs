@@ -6,6 +6,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { JUSTIFICATION_REFUSALS, RUNGS } from "../../../src/op-grades/index.mjs";
 import { T35_RUNGS } from "../../../src/op-grades/t35.mjs";
+/* Every op t35.mjs grades, written out so each of its rungs is read by a name the checker reads (S3); the list test
+   holds it to t35.mjs's own keys. */
+/** @type {Array<keyof typeof T35_RUNGS>} */
+const T35_OPS = ["coarchiveset", "standardforce", "standardforcewithdraw", "standardrelease", "standardadoption",
+  "standardimpose", "standardbenchmark", "usewithdraw", "uselink", "useunlink"];
 
 /* Each op driven below, by its owner; the last test holds this list to t35.mjs. */
 const DRIVEN = {
@@ -26,10 +31,14 @@ function backed(op, code, refused, accepted) {
 
 /* ---- standards (R35, R37, R40, R43) ---- */
 import * as stFix from "../standards/fixture.mjs";
+/** @import { StandardDeclared } from "../../../src/standards/index.mjs" */
+/** A declared standard's id, the test failing where the declaration was refused. @param {StandardDeclared} d @returns {string} */
+const idOf = (d) => {
+  if (d.ok !== true) assert.fail(JSON.stringify(d).slice(0, 300));
+  return d.id;
+};
 
-test("R19: standards' standardforce (declared and confirmed), standardforcewithdraw, standardrelease, standardadoption, "
-   + "standardimpose and standardbenchmark, graded `reasoned` (op-grades R22), are refused without their reason with "
-   + "STANDARD_NO_REASON, in JUSTIFICATION_REFUSALS, and accepted with it", () => {
+test("R19: standards' standardforce (declared and confirmed), standardforcewithdraw, standardrelease, standardadoption, standardimpose and standardbenchmark, graded `reasoned` (op-grades R22), are refused without their reason with STANDARD_NO_REASON, in JUSTIFICATION_REFUSALS, and accepted with it", () => {
   const B = stFix.V("bob"), REASON = stFix.REASON;
   const policyWith = (w, words, extra = {}) => {
     const t = w.passage("hso", { text: words });
@@ -83,9 +92,9 @@ test("R19: standards' standardforce (declared and confirmed), standardforcewithd
   /* standardadoption */
   {
     const w = stFix.seeded();
-    const std = w.declare({ cite: "MHS 101-2020 edition", kind: "standard", issuer: "MHSI", period: { from: "2020-01-01", to: null } }).id;
+    const std = idOf(w.declare({ cite: "MHS 101-2020 edition", kind: "standard", issuer: "MHSI", period: { from: "2020-01-01", to: null } }));
     const at = w.passage().contentId;
-    const act = w.declare({ text: [at], issuer: "Port Ellery Selectboard" }).id;
+    const act = idOf(w.declare({ text: [at], issuer: "Port Ellery Selectboard" }));
     const call = (x) => w.s.adoptionRecord({ standard: std, act, edition: "2020", from: "2021-07-01", mode: "by_reference",
                                              citation: at, author: B, viewer: B, ...x });
     backed("standardadoption", "STANDARD_NO_REASON", call({ reason: "" }), call({ reason: REASON }));
@@ -95,11 +104,11 @@ test("R19: standards' standardforce (declared and confirmed), standardforcewithd
     const w = stFix.seeded();
     const body = w.entity("Port Ellery Selectboard"), other = w.entity("Marlow Schools Board");
     const lawText = w.passage().contentId;
-    const statute = w.declare({ cite: "Some Code § 4", kind: "statute", issuer: "State", period: { from: "2020-01-01", to: "2040-12-31" } }).id;
-    const law = w.declare({ cite: "PEBL § 70", text: [lawText], issuer: "State", period: { from: "2022-01-01", to: "2040-01-01" } }).id;
+    const statute = idOf(w.declare({ cite: "Some Code § 4", kind: "statute", issuer: "State", period: { from: "2020-01-01", to: "2040-12-31" } }));
+    const law = idOf(w.declare({ cite: "PEBL § 70", text: [lawText], issuer: "State", period: { from: "2022-01-01", to: "2040-01-01" } }));
     const impose = (x) => w.s.impositionRecord({ standard: statute, body, law, citation: lawText, author: B, viewer: B, ...x });
     backed("standardimpose", "STANDARD_NO_REASON", impose({ reason: "" }), impose({ reason: REASON }));
-    const pol = w.declare({ cite: "Board Rule A12", kind: "policy", issuer: other, period: { from: "2020-01-01", to: null } }).id;
+    const pol = idOf(w.declare({ cite: "Board Rule A12", kind: "policy", issuer: other, period: { from: "2020-01-01", to: null } }));
     const bench = (x) => w.s.benchmarkDeclare({ standard: pol, body, author: B, ...x });
     backed("standardbenchmark", "STANDARD_NO_REASON", bench({ reason: "" }), bench({ reason: "We compare against it." }));
   }
@@ -108,8 +117,7 @@ test("R19: standards' standardforce (declared and confirmed), standardforcewithd
 /* ---- events (R45) ---- */
 import * as evFix from "../events/fixture.mjs";
 
-test("R19: events' usewithdraw, graded `reasoned` (op-grades R22), is refused without its reason with NO_REASON, in "
-   + "JUSTIFICATION_REFUSALS, and accepted with it", () => {
+test("R19: events' usewithdraw, graded `reasoned` (op-grades R22), is refused without its reason with NO_REASON, in JUSTIFICATION_REFUSALS, and accepted with it", () => {
   const M = evFix.MEMBER;
   const w = evFix.world();
   const page = (n) => ({ kind: "pdf-page", page: n });
@@ -130,13 +138,14 @@ test("R19: events' usewithdraw, graded `reasoned` (op-grades R22), is refused wi
 /* ---- duties (R27) ---- */
 import * as duFix from "../duties/fixture.mjs";
 
-test("R19: duties' uselink and useunlink, graded `reasoned` (op-grades R22), are refused without their reason with "
-   + "DUTY_NO_REASON, in JUSTIFICATION_REFUSALS, and accepted with it", () => {
+test("R19: duties' uselink and useunlink, graded `reasoned` (op-grades R22), are refused without their reason with DUTY_NO_REASON, in JUSTIFICATION_REFUSALS, and accepted with it", () => {
   const B = duFix.BOB, E = duFix.E, ZONE = duFix.ZONE;
   const w = duFix.world();
   const charter = w.standard({ cite: "Test Code § 502", portion: "s502" });
-  const power = w.declare({ modality: "power", obligee: null, performance: { act: "grant variances" },
-                            source: { kind: "standard", standard: charter, portion: "s502" }, time: { basis: "window" } }).duty_id;
+  const declared = w.declare({ modality: "power", obligee: null, performance: { act: "grant variances" },
+                               source: { kind: "standard", standard: charter, portion: "s502" }, time: { basis: "window" } });
+  const power = "duty_id" in declared ? declared.duty_id : undefined;
+  if (typeof power !== "string") assert.fail(JSON.stringify(declared).slice(0, 300));
   const use = w.use({ decider: E.council, value: { value: "2026-02-15", precision: "day", zone: ZONE } });
   const link = (x) => w.duties.linkUse({ dutyId: power, eventId: use, by: B, ...x });
   backed("uselink", "DUTY_NO_REASON", link({ reason: " " }), link({ reason: "the minutes say it was under s502" }));
@@ -146,6 +155,7 @@ test("R19: duties' uselink and useunlink, graded `reasoned` (op-grades R22), are
 
 /* ---- the list ---- */
 test("R19: every op op-grades' t35.mjs grades `reasoned` is driven here", () => {
-  const graded = Object.keys(T35_RUNGS).filter((op) => T35_RUNGS[op] === "reasoned").sort();
+  assert.deepEqual(T35_OPS, Object.keys(T35_RUNGS), "every op t35.mjs grades is named here");
+  const graded = T35_OPS.filter((op) => T35_RUNGS[op] === "reasoned").sort();
   assert.deepEqual(Object.keys(DRIVEN).sort(), graded);
 });

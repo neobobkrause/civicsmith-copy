@@ -68,11 +68,11 @@ function concludedElsewhere() {
   return { w, a, P, S, O, as, machine };
 }
 
-test("R14 R15 R23 R8: on a question concluded with no project, conclude is offered to an owner and to a joined "
-   + "non-owner of a project that live-cites it, and to nobody else — not the member only invited, the owner of a "
-   + "project that severed or never cited it, an administrator who joined nothing, or a machine", () => {
+test("R14 R15 R23 R8: on a question concluded with no project, conclude is offered to an owner and to a joined non-owner of a project that live-cites it, and to nobody else — not the member only invited, the owner of a project that severed or never cited it, an administrator who joined nothing, or a machine", () => {
   const { w, as, machine } = concludedElsewhere();
-  assert.equal(w.row(`SELECT current_state FROM bundles WHERE bundle_id=?`, Q).current_state, "concluded", "the fixture is real");
+  const bundle = w.row(`SELECT current_state FROM bundles WHERE bundle_id=?`, Q);
+  if (!bundle) assert.fail("the fixture is real");
+  assert.equal(bundle.current_state, "concluded", "the fixture is real");
   const want = { iris: true, jonah: true, vera: false, olga: false, omar: false };
   for (const [m, offered] of Object.entries(want)) {
     const f = as(m);
@@ -88,9 +88,7 @@ test("R14 R15 R23 R8: on a question concluded with no project, conclude is offer
   assert.deepEqual([d.weight, d.rung, d.mode, d.prompt], ["single", "reasoned", "session", null]);
 });
 
-test("R15 R23 (D54): concludes_for_project is asked of who the caller is, over the projects the viewer can see — an "
-   + "administrator's viewer, the founder's included, neither invited nor joined to a hidden project sees it only at "
-   + "EXISTENCE and so lends no sight of it; the same project set discoverable, or the administrator invited, is seen whole", () => {
+test("R15 R23 (D54): concludes_for_project is asked of who the caller is, over the projects the viewer can see — an administrator's viewer, the founder's included, neither invited nor joined to a hidden project sees it only at EXISTENCE and so lends no sight of it; the same project set discoverable, or the administrator invited, is seen whole", () => {
   const { w, a, P } = concludedElsewhere();
   const f = (viewer, identity) => a.affordanceFacts({ target: Q, viewer, identity }).concludes_for_project;
   const sight = (viewer) => w.membership.sight(P, viewer);
@@ -110,8 +108,7 @@ test("R15 R23 (D54): concludes_for_project is asked of who the caller is, over t
   assert.equal(f("admin", V("omar")), false, "still: the administrator's own identity joined nothing");
 });
 
-test("R15 R23 (D54): an administrator invited to a hidden project sees it whole, so its sight serves the caller's "
-   + "identity there; one not invited does not", () => {
+test("R15 R23 (D54): an administrator invited to a hidden project sees it whole, so its sight serves the caller's identity there; one not invited does not", () => {
   const { w, a, P } = concludedElsewhere();
   const f = (viewer, identity) => a.affordanceFacts({ target: Q, viewer, identity }).concludes_for_project;
   assert.equal(w.membership.sight(P, V("omar")), "existence");
@@ -128,8 +125,7 @@ test("R14 R8: on an open question conclude is offered to every person, and withh
   assert.equal(ids(machine(OPENQ)).includes("conclude"), false);
 });
 
-test("R18: the offer and the act agree — each member offered conclude concludes for the citing project, and each "
-   + "member withheld it is refused whichever project they name", () => {
+test("R18: the offer and the act agree — each member offered conclude concludes for the citing project, and each member withheld it is refused whichever project they name", () => {
   const { w, P, S, O, as } = concludedElsewhere();
   const conclude = (m, project) => w.bv.conclude({ target: Q, project, falsifier: "a council minute", author: V(m),
                                                    viewer: V(m), identity: V(m) });
@@ -171,10 +167,7 @@ const GATE = { needs: () => "publish", mode: () => "session" };
    hidden project at EXISTENCE only (membership R44, R77; D54). */
 const POSITION = ["NOT_THE_PROJECT_OWNER", "PROJECT_SEEN_NOT_A_PARTICIPANT"];
 
-test("R8 R10 R14 R15 R18 (D54): publish is offered exactly where publishCase does not refuse the caller on position — the "
-   + "owner offered, a joined participant and an administrator owning nothing withheld — and the table is not uniform; "
-   + "the administrator, neither invited nor joined, is refused at the hidden project's EXISTENCE, and once the project "
-   + "is discoverable, as no owner", () => {
+test("R8 R10 R14 R15 R18 (D54): publish is offered exactly where publishCase does not refuse the caller on position — the owner offered, a joined participant and an administrator owning nothing withheld — and the table is not uniform; the administrator, neither invited nor joined, is refused at the hidden project's EXISTENCE, and once the project is discoverable, as no owner", () => {
   const { w, P, as } = publishable();
   /* the position half of the refusal alone: a ceremony with no statement, so an owner passes the authority fences and
      stops at NO_STATEMENT, and nothing is written */
@@ -200,8 +193,7 @@ test("R8 R10 R14 R15 R18 (D54): publish is offered exactly where publishCase doe
   assert.deepEqual(w.snapshot(), before, "nothing written");
 });
 
-test("R10 R20: a machine is withheld publish by the machine rule — its position fact is null and narrows nothing — and "
-   + "publishCase refuses it the code MACHINE_REFUSALS names", () => {
+test("R10 R20: a machine is withheld publish by the machine rule — its position fact is null and narrows nothing — and publishCase refuses it the code MACHINE_REFUSALS names", () => {
   const { w, P, machine } = publishable();
   const f = machine();
   assert.deepEqual([f.ok, f.project_owner, f.actor_is_machine], [true, null, true]);
@@ -210,8 +202,7 @@ test("R10 R20: a machine is withheld publish by the machine rule — its positio
   assert.equal(w.publish(P, "alice", [F], { author: caFix.MACHINE }).reason, MACHINE_REFUSALS.publish);
 });
 
-test("R5 R21 (DEC-69): a withheld caller's acts carry no publish entry and no narration of the position; the owner's "
-   + "publish carries only R28's self-attested prompt, and no re-confirmation", () => {
+test("R5 R21 (DEC-69): a withheld caller's acts carry no publish entry and no narration of the position; the owner's publish carries only R28's self-attested prompt, and no re-confirmation", () => {
   const { as } = publishable();
   const ruth = deriveActs(as("ruth")).map((x) => decorate(x, GATE));
   assert.equal(ruth.some((x) => x.id === "publish"), false);
@@ -223,8 +214,7 @@ test("R5 R21 (DEC-69): a withheld caller's acts carry no publish entry and no na
   assert.equal(/owner|confirm/i.test(JSON.stringify(pub)), false);
 });
 
-test("R14 R8 R18: case_member is measured after a real publication — publish is withheld and refused "
-   + "ALREADY_A_CASE_MEMBER, reopen is offered and accepted", () => {
+test("R14 R8 R18: case_member is measured after a real publication — publish is withheld and refused ALREADY_A_CASE_MEMBER, reopen is offered and accepted", () => {
   const { w, P, as } = publishable();
   const before = as("alice");
   assert.deepEqual([before.case_member, ids(before).includes("publish"), ids(before).includes("reopen")], [false, true, false]);

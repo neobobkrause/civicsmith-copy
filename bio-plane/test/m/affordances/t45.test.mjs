@@ -55,8 +55,7 @@ test("R51 R14: an action's facts are asked through the reads its acts' refusals 
   assert.equal(doc.action, null);
 });
 
-test("R51 R18: each act the facts offer on an action is accepted from that caller, well-formed, and each withheld is "
-   + "refused by its own state refusal — pressure, hold, release, the hold notice, and action-records' receipt, scope and promise", () => {
+test("R51 R18: each act the facts offer on an action is accepted from that caller, well-formed, and each withheld is refused by its own state refusal — pressure, hold, release, the hold notice, and action-records' receipt, scope and promise", () => {
   const { w, offered } = holdsScene();
   /* before any mark or hold: pressure offered, release and the notice withheld */
   let acts = offered();
@@ -90,8 +89,7 @@ test("R51 R18: each act the facts offer on an action is accepted from that calle
   assert.ok(!offered().includes("actionholdrelease"), "released: no hold stands to release");
 });
 
-test("R51 R10 R20: a machine is offered none of the acts in MACHINE_REFUSALS, and each such act its method refuses "
-   + "with the code MACHINE_REFUSALS names; a member is offered them", () => {
+test("R51 R10 R20: a machine is offered none of the acts in MACHINE_REFUSALS, and each such act its method refuses with the code MACHINE_REFUSALS names; a member is offered them", () => {
   const { w, offered } = holdsScene();
   assert.equal(w.h.actionHold({ target: A, ord: 1, hold: "in_place", reason: "preserving", viewer: ALICE, author: ALICE }).ok, true);
   const member = offered(), machine = offered(MACHINE);
@@ -131,9 +129,14 @@ function escScene() {
   const actions = { actionRead: ({ id, viewer }) => {
     const h = w.record.head(id);
     if (!h || !w.membership.inSight(id, viewer)) return { ok: false, reason: "NO_SUCH_BUNDLE" };
-    const fm = parseFrontmatter(w.record.readFile(id, "bundle.md").text).data || {};
+    const file = w.record.readFile(id, "bundle.md");
+    if (!file || !("text" in file)) assert.fail("the action's document is held as text");
+    const fm = parseFrontmatter(file.text).data || {};
+    const basis = fm.action_basis ?? [];
+    if (!Array.isArray(basis)) assert.fail("the action's action_basis is a list");
     return { ok: true, id, current_state: fm.current_state ?? null, kind: fm.action_kind ?? null, breach: fm.breach === true,
-      legs: (fm.action_basis ?? []).map((l) => ({ target: l.target, kind: l.kind })), correspondence: [], clock: [] };
+      legs: basis.map((l) => (l !== null && typeof l === "object" && !Array.isArray(l) ? { target: l.target, kind: l.kind }
+        : assert.fail("each of the action's basis legs is a map"))), correspondence: [], clock: [] };
   } };
   const conformance = { determinationRead: ({ id }) => {
     const d = w.determinations.get(id);
@@ -148,9 +151,7 @@ function escScene() {
   return { w, offered };
 }
 
-test("R51 R18: on a breach action resting on a noncompliant determination, escalationopen is offered while none is open "
-   + "and accepted; once open, it is withheld (refused ALREADY_OPEN) and the attachment is offered at a stage that takes "
-   + "one; control: an action resting on no determination is offered neither", () => {
+test("R51 R18: on a breach action resting on a noncompliant determination, escalationopen is offered while none is open and accepted; once open, it is withheld (refused ALREADY_OPEN) and the attachment is offered at a stage that takes one; control: an action resting on no determination is offered neither", () => {
   const { w, offered } = escScene();
   const act = w.action({ project: w.P, restsOn: [w.D] });
   const bare = w.action({ project: w.P, restsOn: [] });

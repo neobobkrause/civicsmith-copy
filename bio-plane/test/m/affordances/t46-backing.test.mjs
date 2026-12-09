@@ -7,6 +7,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { JUSTIFICATION_REFUSALS, RUNGS } from "../../../src/op-grades/index.mjs";
 import { T46_RUNGS } from "../../../src/op-grades/t46.mjs";
+/* Every op t46.mjs grades, written out so each of its rungs is read by a name the checker reads (S3); the list test
+   holds it to t46.mjs's own keys. */
+/** @type {Array<keyof typeof T46_RUNGS>} */
+const T46_OPS = ["escalationstoppursuing", "escalationreopen"];
 import { seeded, opened, V } from "../escalation/fixture.mjs";
 
 const DRIVEN = ["escalationstoppursuing", "escalationreopen"];
@@ -17,9 +21,12 @@ const dump = (sql) => JSON.stringify([...sql.exec("SELECT name FROM sqlite_maste
 const reasoned = (why) => (why === undefined ? {} : { reason: why });
 const bob = { author: V("bob"), viewer: V("bob") };
 
+/** @param {string} op the op driven, written out at each call */
 function backed(op, code, scene) {
   assert.ok(DRIVEN.includes(op), op);
-  assert.equal(T46_RUNGS[op], "reasoned", op);
+  const named = T46_OPS.find((o) => o === op);
+  if (named === undefined) assert.fail(`${op} is not an op t46.mjs grades`);
+  assert.equal(T46_RUNGS[named], "reasoned", op);
   assert.equal(RUNGS[op], "reasoned", op);
   for (const why of WHYLESS) {
     const { w, act } = scene();
@@ -36,9 +43,7 @@ function backed(op, code, scene) {
   assert.equal(ok?.ok, true, `${op}: refused with its reason: ${JSON.stringify(ok).slice(0, 300)}`);
 }
 
-test("R19 R52: escalation's escalationstoppursuing and escalationreopen, graded `reasoned` (op-grades R33), are refused "
-   + "without the member's reason with ESCALATION_NO_REASON (escalation R31), in JUSTIFICATION_REFUSALS, writing nothing, "
-   + "and accepted with it", () => {
+test("R19 R52: escalation's escalationstoppursuing and escalationreopen, graded `reasoned` (op-grades R33), are refused without the member's reason with ESCALATION_NO_REASON (escalation R31), in JUSTIFICATION_REFUSALS, writing nothing, and accepted with it", () => {
   const open = () => { const w = seeded(); opened(w); return w; };
   backed("escalationstoppursuing", "ESCALATION_NO_REASON", () => {
     const w = open();
@@ -52,5 +57,6 @@ test("R19 R52: escalation's escalationstoppursuing and escalationreopen, graded 
 });
 
 test("R19: the ops driven here are exactly those op-grades' t46.mjs grades `reasoned`", () => {
-  assert.deepEqual([...DRIVEN].sort(), Object.keys(T46_RUNGS).filter((op) => T46_RUNGS[op] === "reasoned").sort());
+  assert.deepEqual(T46_OPS, Object.keys(T46_RUNGS), "every op t46.mjs grades is named here");
+  assert.deepEqual([...DRIVEN].sort(), T46_OPS.filter((op) => T46_RUNGS[op] === "reasoned").sort());
 });

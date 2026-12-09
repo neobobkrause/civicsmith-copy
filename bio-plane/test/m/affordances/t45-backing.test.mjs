@@ -7,6 +7,13 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { JUSTIFICATION_REFUSALS, RUNGS } from "../../../src/op-grades/index.mjs";
 import { T45_RUNGS } from "../../../src/op-grades/t45.mjs";
+/* Every op t45.mjs grades, written out so each of its rungs is read by a name the checker reads (S3); the list test
+   holds it to t45.mjs's own keys. */
+/** @type {Array<keyof typeof T45_RUNGS>} */
+const T45_OPS = ["publishcheck", "filingsecondapprove", "scenariosetaside", "scenariorestore", "planpause",
+  "planresume", "actionscope", "projectscopeset", "projectapprovalset", "successrevise", "cureunlink", "ruledraft",
+  "rulewithdraw", "followend", "actionpromise", "actionreplybearing", "actionbearingpropose", "curelink",
+  "matteroutcomeset", "plancomment", "declaredstakeset"];
 
 /* Each op driven below, by its owner, is recorded as it is driven; the last test holds the set to the ops t45.mjs grades. */
 const DRIVEN = new Set();
@@ -20,9 +27,12 @@ const dump = (sql) => JSON.stringify([...sql.exec("SELECT name FROM sqlite_maste
 /* The backing of one op: graded `reasoned` in t45.mjs and RUNGS; for each reasonless `why`, over a fresh scene, refused
    with `code`, in the family, writing nothing; over a fresh scene, with a reason, accepted. `scene()` answers
    `{ w, act(why) }`, `act` calling the owner's method with `why` in its reason field (absent when `undefined`). */
+/** @param {string} op the op driven, written out at each call */
 async function backed(op, code, scene, { whys = WHYLESS } = {}) {
   DRIVEN.add(op);
-  assert.equal(T45_RUNGS[op], "reasoned", op);
+  const named = T45_OPS.find((o) => o === op);
+  if (named === undefined) assert.fail(`${op} is not an op t45.mjs grades`);
+  assert.equal(T45_RUNGS[named], "reasoned", op);
   assert.equal(RUNGS[op], "reasoned", op);
   for (const why of whys) {
     const { w, act } = await scene();
@@ -45,9 +55,7 @@ const reasoned = (why) => (why === undefined ? {} : { reason: why });
 /* ---- action-plans (R39, R40) ---- */
 import * as apFix from "../action-plans/fixture.mjs";
 
-test("R19: action-plans' scenariosetaside, scenariorestore, planpause and planresume, graded `reasoned` (op-grades R32), "
-   + "are refused without the member's reason with PLAN_NO_REASON (action-plans R39, R40), in JUSTIFICATION_REFUSALS, "
-   + "writing nothing, and accepted with it", async () => {
+test("R19: action-plans' scenariosetaside, scenariorestore, planpause and planresume, graded `reasoned` (op-grades R32), are refused without the member's reason with PLAN_NO_REASON (action-plans R39, R40), in JUSTIFICATION_REFUSALS, writing nothing, and accepted with it", async () => {
   const { by } = apFix;
   /* a plan bob opened, with scenario 2 in use; `aside` sets it aside first, for its restore */
   const planned = ({ aside = false } = {}) => {
@@ -74,8 +82,7 @@ test("R19: action-plans' scenariosetaside, scenariorestore, planpause and planre
 import * as acFix from "../actions/fixture.mjs";
 import { actionRecordsOf } from "../../../src/action-records/index.mjs";
 
-test("R19: action-records' actionscope (actions' until the split), graded `reasoned` (op-grades R32), is refused without the "
-   + "member's reason with SCOPE_NO_REASON, in JUSTIFICATION_REFUSALS, writing nothing, and accepted with it", async () => {
+test("R19: action-records' actionscope (actions' until the split), graded `reasoned` (op-grades R32), is refused without the member's reason with SCOPE_NO_REASON, in JUSTIFICATION_REFUSALS, writing nothing, and accepted with it", async () => {
   const B = "ACTN-2026-0002-b", M = acFix.V(acFix.ALICE);
   await backed("actionscope", "SCOPE_NO_REASON", () => {
     const w = acFix.world();
@@ -87,9 +94,7 @@ test("R19: action-records' actionscope (actions' until the split), graded `reaso
 /* ---- project-roster (R21, R24) ---- */
 import * as prFix from "../project-roster/fixture.mjs";
 
-test("R19: project-roster's projectscopeset and projectapprovalset, graded `reasoned` (op-grades R32), are refused "
-   + "without the member's reason (null too) with NO_REASON (project-roster R21, R24), in JUSTIFICATION_REFUSALS, "
-   + "writing nothing, and accepted with it", async () => {
+test("R19: project-roster's projectscopeset and projectapprovalset, graded `reasoned` (op-grades R32), are refused without the member's reason (null too) with NO_REASON (project-roster R21, R24), in JUSTIFICATION_REFUSALS, writing nothing, and accepted with it", async () => {
   const hidden = async () => { const w = await prFix.world().group("ann", "bob"); w.owned("PROJ-H", "ann", ["bob"]); return w; };
   const opts = { whys: [...WHYLESS, null] };
   await backed("projectscopeset", "NO_REASON", async () => { const w = await hidden();
@@ -103,8 +108,7 @@ test("R19: project-roster's projectscopeset and projectapprovalset, graded `reas
 /* ---- consequences (R21) ---- */
 import * as csFix from "../consequences/fixture.mjs";
 
-test("R19: consequences' successrevise, graded `reasoned` (op-grades R32), is refused without the member's reason with "
-   + "SUCCESS_NO_REASON (consequences R21), in JUSTIFICATION_REFUSALS, writing nothing, and accepted with it", async () => {
+test("R19: consequences' successrevise, graded `reasoned` (op-grades R32), is refused without the member's reason with SUCCESS_NO_REASON (consequences R21), in JUSTIFICATION_REFUSALS, writing nothing, and accepted with it", async () => {
   const { V } = csFix;
   await backed("successrevise", "SUCCESS_NO_REASON", () => {
     const w = csFix.world();
@@ -112,7 +116,9 @@ test("R19: consequences' successrevise, graded `reasoned` (op-grades R32), is re
     const cid = w.figure("INFO-2026-0001-report", "The City published both reports; restored 1,000");
     const s = w.c.successRecord({ project: w.P, matter: { plan: "PLN-2026-0001", matter: "M1" },
       statement: "The City published both reports", changed_on: "2026-05-14", evidence: [cid], author: V("alice") });
+    assert.ok(!(s instanceof Promise), "successRecord answers at once");
     assert.equal(s.ok, true, JSON.stringify(s).slice(0, 300));
+    if (s.ok !== true) assert.fail(JSON.stringify(s).slice(0, 300));
     return { w, act: (why) => w.c.successRevise({ id: s.id, statement: "restated", ...reasoned(why), author: V("alice") }) };
   });
 });
@@ -120,8 +126,7 @@ test("R19: consequences' successrevise, graded `reasoned` (op-grades R32), is re
 /* ---- conformance (R36) ---- */
 import * as cfFix from "../conformance/fixture.mjs";
 
-test("R19: conformance's cureunlink, graded `reasoned` (op-grades R32), is refused without the member's reason with "
-   + "CONFORMANCE_NO_REASON (conformance R36, as R7's), in JUSTIFICATION_REFUSALS, writing nothing, and accepted with it",
+test("R19: conformance's cureunlink, graded `reasoned` (op-grades R32), is refused without the member's reason with CONFORMANCE_NO_REASON (conformance R36, as R7's), in JUSTIFICATION_REFUSALS, writing nothing, and accepted with it",
 async () => {
   const { V } = cfFix;
   await backed("cureunlink", "CONFORMANCE_NO_REASON", () => {
@@ -141,8 +146,7 @@ async () => {
 /* ---- local-facts (R10, R13) ---- */
 import * as lfFix from "../local-facts/fixture.mjs";
 
-test("R19: local-facts' ruledraft and rulewithdraw, graded `reasoned` (op-grades R32), are refused without the member's "
-   + "reason with RULE_NO_REASON (local-facts R10, R13), in JUSTIFICATION_REFUSALS, writing nothing, and accepted with it",
+test("R19: local-facts' ruledraft and rulewithdraw, graded `reasoned` (op-grades R32), are refused without the member's reason with RULE_NO_REASON (local-facts R10, R13), in JUSTIFICATION_REFUSALS, writing nothing, and accepted with it",
 async () => {
   const { V, sha } = lfFix;
   const DL = { rule: "group_answer", applies_to: "records_request", units: "days", amount: 7, starts: "received", citation: "Test Bylaw § 9", effective_from: "2026-09-01" };
@@ -159,7 +163,8 @@ async () => {
 
 /* ---- the list ---- */
 test("R19: every op op-grades' t45.mjs grades `reasoned` is driven here", () => {
-  const graded = Object.keys(T45_RUNGS).filter((op) => T45_RUNGS[op] === "reasoned").sort();
+  assert.deepEqual(T45_OPS, Object.keys(T45_RUNGS), "every op t45.mjs grades is named here");
+  const graded = T45_OPS.filter((op) => T45_RUNGS[op] === "reasoned").sort();
   assert.ok(graded.length > 0);
   assert.deepEqual([...DRIVEN].sort(), graded);
 });

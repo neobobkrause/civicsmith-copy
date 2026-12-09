@@ -33,16 +33,14 @@ function setup() {
   return { w, rel: rel.relation_id, d1 };
 }
 
-test("R19 R12: connections' stepsource, graded `reasoned` (op-grades R41), is refused without the member's basis, its authored "
-   + "reason, with STEP_SOURCE_NO_BASIS (connections R68), in JUSTIFICATION_REFUSALS, and accepted with it", () => {
+test("R19 R12: connections' stepsource, graded `reasoned` (op-grades R41), is refused without the member's basis, its authored reason, with STEP_SOURCE_NO_BASIS (connections R68), in JUSTIFICATION_REFUSALS, and accepted with it", () => {
   const { w, rel, d1 } = setup();
   const attach = (x) => w.k.attachStepSource({ relation: rel, captureSha: d1, extent: { kind: "pdf-page", page: 3 }, member: "alice",
     viewer: V("alice"), ...x });
   backed("stepsource", "STEP_SOURCE_NO_BASIS", attach({ basis: "  " }), attach({ basis: "Page 3 says the commission sits within the department." }));
 });
 
-test("R19 R12: connections' stepsourcewithdraw, graded `reasoned` (op-grades R41), is refused without a reason with NO_REASON "
-   + "(already in JUSTIFICATION_REFUSALS) and accepted with it; the source stays recorded", () => {
+test("R19 R12: connections' stepsourcewithdraw, graded `reasoned` (op-grades R41), is refused without a reason with NO_REASON (already in JUSTIFICATION_REFUSALS) and accepted with it; the source stays recorded", () => {
   const { w, rel, d1 } = setup();
   const id = w.k.attachStepSource({ relation: rel, captureSha: d1, extent: { kind: "document" }, basis: "b", member: "alice",
     viewer: V("alice") }).step_source.id;

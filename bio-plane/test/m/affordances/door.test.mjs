@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { ACTS, CAPTURE_ACTS, PER_ITEM_ACTS, PER_ITEM_MAX, VOCABULARIES, decorate, deriveActs, vocabulariesFor,
          affordancesAnswer, affordancesOp, ACT_HELP } from "../../../src/affordances.mjs";
 import { PRODUCT_KINDS } from "../../../src/action-grammar/index.mjs";
+import { VOCABULARY_NAMES } from "./vocabulary-names.mjs";
 
 const GATE = { needs: (op) => (op === "attest" ? "attest" : "contribute"), mode: (op) => (op === "adminremove" ? "admin-session" : "session") };
 const KINDS = [...PRODUCT_KINDS, "a_profile_kind"];
@@ -18,8 +19,7 @@ const FACTS = { ok: true, target: "INQ-2026-0001-q", object_type: "inquiry", dec
 const REFUSED = { answered: false, refused: true, result: undefined,
   reply: { status: 400, body: { ok: false, reason: "BAD_JSON", detail: "d" } } }; // fixtures-contract: answer-envelope door-helpers
 
-test("R17 R37: with no target, the catalogue — every act decorated through the gate with appliesTo, the vocabularies for "
-   + "the kinds handed in, the capture acts and the set acts with set_key, item_keys, shared_keys and max_items", () => {
+test("R17 R37: with no target, the catalogue — every act decorated through the gate with appliesTo, the vocabularies for the kinds handed in, the capture acts and the set acts with set_key, item_keys, shared_keys and max_items", () => {
   const r = affordancesAnswer({ kinds: KINDS, gate: GATE });
   assert.deepEqual(Object.keys(r).sort(), ["answer_checks" /* K1601 */, "capture_acts", "catalog", "detail", "screens",
                                            "set_acts", "target", "vocabularies", "wizard_scripts",
@@ -38,7 +38,8 @@ test("R17 R37: with no target, the catalogue — every act decorated through the
                                                           shared_keys: a.shared_keys, max_items: PER_ITEM_MAX })));
   assert.deepEqual(r.vocabularies, vocabulariesFor(KINDS));
   assert.deepEqual(r.vocabularies.action_kind, KINDS);
-  for (const k of Object.keys(VOCABULARIES)) if (k !== "action_kind") assert.equal(r.vocabularies[k], VOCABULARIES[k], k);
+  assert.deepEqual(VOCABULARY_NAMES, Object.keys(VOCABULARIES), "every vocabulary is named");
+  for (const k of VOCABULARY_NAMES) if (k !== "action_kind") assert.equal(r.vocabularies[k], VOCABULARIES[k], k);
   assert.ok(typeof r.detail === "string" && /rung_absence/.test(r.detail) && /set_acts/.test(r.detail));
   /* K899 (1): the text a member reads says "record" where it said "bundle"; the target names a record id */
   assert.match(r.detail, /^pass target=<record id> for /);
@@ -48,8 +49,7 @@ test("R17 R37: with no target, the catalogue — every act decorated through the
   assert.equal(affordancesAnswer({ kinds: undefined, gate: GATE }).vocabularies.action_kind, PRODUCT_KINDS);
 });
 
-test("R17 R11: with a target, its type, state, acts (R8–R10, decorated through the same gate by the one function) and "
-   + "vocabularies, and the capture acts never filtered by the target", () => {
+test("R17 R11: with a target, its type, state, acts (R8–R10, decorated through the same gate by the one function) and vocabularies, and the capture acts never filtered by the target", () => {
   const r = affordancesAnswer({ target: FACTS.target, facts: FACTS, kinds: KINDS, gate: GATE });
   assert.deepEqual(Object.keys(r).sort(), ["acts", "capture_acts", "current_state", "object_type", "target", "vocabularies"]);
   assert.deepEqual([r.target, r.object_type, r.current_state], [FACTS.target, "inquiry", "open"]);
@@ -89,8 +89,7 @@ const door = ({ kinds = { answered: true, result: { kinds: KINDS } }, facts = { 
 };
 const at = (q) => new URL(`http://x/api/?op=affordances${q}`);
 
-test("R17 R37: the door answers the catalogue in the control plane's envelope, having asked the store the kinds and, "
-   + "for the stamped viewer, the screens and offered scripts, which it passes in unchanged", async () => {
+test("R17 R37: the door answers the catalogue in the control plane's envelope, having asked the store the kinds and, for the stamped viewer, the screens and offered scripts, which it passes in unchanged", async () => {
   const { stub, deps, asked } = door();
   const r = await affordancesOp(at(""), stub, deps);
   assert.deepEqual(r, { status: 200, body: { ok: true, result: affordancesAnswer({ kinds: KINDS, gate: GATE,
@@ -111,8 +110,7 @@ test("R17 R37: the door answers the catalogue in the control plane's envelope, h
   }
 });
 
-test("R37: a store silence or refusal on the screens is answered by the control plane's own answers, never as no "
-   + "screens (REC-52)", async () => {
+test("R37: a store silence or refusal on the screens is answered by the control plane's own answers, never as no screens (REC-52)", async () => {
   let d = door({ screens: { answered: false, correlation: "c-2" } });
   assert.deepEqual(await affordancesOp(at(""), d.stub, d.deps), { silent: "affordances", correlation: "c-2" });
   const refused = REFUSED;
@@ -122,8 +120,7 @@ test("R37: a store silence or refusal on the screens is answered by the control 
   assert.deepEqual(await affordancesOp(at(""), d.stub, d.deps), { silent: "affordances", correlation: null });
 });
 
-test("R17 R15: with a target, the door asks the facts with the four stamps exactly as handed in, and answers the "
-   + "target's acts in the envelope", async () => {
+test("R17 R15: with a target, the door asks the facts with the four stamps exactly as handed in, and answers the target's acts in the envelope", async () => {
   const { stub, deps, asked } = door();
   const r = await affordancesOp(at(`&target=${FACTS.target}`), stub, { ...deps, viewer: "member:iris & co",
     identity: "member:pam", author: "token:member", by: "class:member" });
@@ -152,8 +149,7 @@ test("R17 R13: NO_SUCH_BUNDLE answers 404 and any other refusal 400, each as the
   }
 });
 
-test("R17: a store silence or refusal on either question is answered by the control plane's own answers, never as a "
-   + "statement about the object (REC-52)", async () => {
+test("R17: a store silence or refusal on either question is answered by the control plane's own answers, never as a statement about the object (REC-52)", async () => {
   const silent = { answered: false, correlation: "c-1" }, refused = REFUSED;
   let d = door({ kinds: silent });
   assert.deepEqual(await affordancesOp(at(""), d.stub, d.deps), { silent: "affordances", correlation: "c-1" });
@@ -182,8 +178,7 @@ test("R22: the door only reads — it asks the store's four read routes and noth
   assert.equal(JSON.stringify(FACTS), before);
 });
 
-test("R17 R22 (N630, K1717): the door asks its questions together — the second and the profiles' are asked before the kinds have "
-   + "answered — so an answer costs one store round trip, with or without a target", async () => {
+test("R17 R22 (N630, K1717): the door asks its questions together — the second and the profiles' are asked before the kinds have answered — so an answer costs one store round trip, with or without a target", async () => {
   for (const q of ["", `&target=${FACTS.target}`]) {
     const d = door();
     let release;
@@ -200,8 +195,7 @@ test("R17 R22 (N630, K1717): the door asks its questions together — the second
   }
 });
 
-test("R67 R68: both arms of the door answer the profiles' proceeding kinds and action-kind labels as the store gave them, beside "
-   + "`action_kind` unchanged and every other vocabulary the same object; no vocabulary but those three moves with the profiles", async () => {
+test("R67 R68: both arms of the door answer the profiles' proceeding kinds and action-kind labels as the store gave them, beside `action_kind` unchanged and every other vocabulary the same object; no vocabulary but those three moves with the profiles", async () => {
   for (const q of ["", `&target=${FACTS.target}`]) {
     const { stub, deps } = door();
     const v = (await affordancesOp(at(q), stub, deps)).body.result.vocabularies;
@@ -215,8 +209,7 @@ test("R67 R68: both arms of the door answer the profiles' proceeding kinds and a
   }
 });
 
-test("R67 R68: what the profiles add is shaped at `vocabulariesFor`: an entry without a string kind is left out, a label that is not "
-   + "a string is null, a labelled kind with an empty label is left out, and a key not answered as its shape is absent, never empty", () => {
+test("R67 R68: what the profiles add is shaped at `vocabulariesFor`: an entry without a string kind is left out, a label that is not a string is null, a labelled kind with an empty label is left out, and a key not answered as its shape is absent, never empty", () => {
   const v = vocabulariesFor(KINDS, { proceeding_kinds: [{ kind: "a_kind", label: "A", forum_kind: "court" }, { label: "no kind" },
     { kind: 7 }, null, { kind: "b_kind", label: 4, forum_kind: "auditor" }],
   action_kind_labels: { with_label: "Labelled", empty: "", blank: "  ", number: 3 } });
@@ -232,8 +225,7 @@ test("R67 R68: what the profiles add is shaped at `vocabulariesFor`: an entry wi
   }
 });
 
-test("R67 R68: a store that does not answer the profiles' read — a silence, a refusal, an answer of another shape or no answer — leaves "
-   + "those keys out of the answer and answers everything else unchanged, on both arms (never `[]`, never a refusal of the answer)", async () => {
+test("R67 R68: a store that does not answer the profiles' read — a silence, a refusal, an answer of another shape or no answer — leaves those keys out of the answer and answers everything else unchanged, on both arms (never `[]`, never a refusal of the answer)", async () => {
   for (const vocab of [{ answered: false, correlation: "c-9" }, REFUSED, { answered: true, result: null },
                        { answered: true, result: FACTS }, { answered: true, result: { ok: false } }, { answered: true, result: { ok: true } }]) {
     for (const q of ["", `&target=${FACTS.target}`]) {
