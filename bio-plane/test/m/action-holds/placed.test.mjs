@@ -6,6 +6,33 @@ import assert from "node:assert/strict";
 import { docketEntryRead } from "../docket/fixtures.mjs";
 import { world, V, received } from "./fixture.mjs";
 import { actionHoldsOf, actionHoldsOps } from "../../../src/action-holds/index.mjs";
+/** @import { ActionHolds, HoldAnswer, HoldStated, HoldReleased, HoldPreview, HoldsOfAnswer, HoldsRefusal, HoldsDueAnswer, DuePage, DueItem,
+ *    PressureForAnswer, PressurePage, PressureItem, PressureRecordAnswer, PressureRecorded } from "../../../src/action-holds/index.mjs" */
+
+/** A hold act's answer that is not a refusal; a refusal fails the test (its hold was read). @param {HoldAnswer} r
+ *  @returns {HoldStated | HoldReleased | HoldPreview} */
+const answered = (r) => { if (!r.ok) assert.fail(`refused: ${JSON.stringify(r)}`); return r; };
+/** A release preview's answer; any other fails the test (its `restarts` were read). @param {HoldAnswer} r @returns {HoldPreview} */
+const preview = (r) => { if (!r.ok || !("restarts" in r)) assert.fail(`not a preview: ${JSON.stringify(r)}`); return r; };
+/** A release's answer; any other fails the test (its `restarted` was read). @param {HoldAnswer} r @returns {HoldReleased} */
+const released = (r) => { if (!r.ok || !("restarted" in r)) assert.fail(`not a release: ${JSON.stringify(r)}`); return r; };
+/** `holdsOf`'s answer at a place; a refusal fails the test (its hold was read). @param {HoldsRefusal | HoldsOfAnswer} r
+ *  @returns {HoldsOfAnswer} */
+const holdsAt = (r) => { if (!r.ok) assert.fail(`refused: ${JSON.stringify(r)}`); return r; };
+/** A page of what wants a hold; a refusal fails the test (its items were read). @param {HoldsDueAnswer} r @returns {DuePage} */
+const duePage = (r) => { if (!r.ok) assert.fail(`refused: ${JSON.stringify(r)}`); return r; };
+/** A page of pressure; a refusal fails the test (its items were read). @param {PressureForAnswer} r @returns {PressurePage} */
+const pressurePage = (r) => { if (!r.ok) assert.fail(`refused: ${JSON.stringify(r)}`); return r; };
+/** A pressure record written; a refusal fails the test (its name was read). @param {PressureRecordAnswer} r @returns {PressureRecorded} */
+const recorded = (r) => { if (!r.ok) assert.fail(`refused: ${JSON.stringify(r)}`); return r; };
+/** The reason an answer gives, none where it gives none. @param {HoldAnswer | HoldsRefusal | HoldsOfAnswer} r @returns {string | undefined} */
+const reasonOf = (r) => ("reason" in r ? r.reason : undefined);
+/** The docket entry a due item arrived on, none for another. @param {DueItem} i */
+const docketEntryOf = (i) => ("docket_entry" in i.arrived ? i.arrived.docket_entry : undefined);
+/** The pressure record an item arrived as, none for a mark. @param {PressureItem} i */
+const pressureOf = (i) => ("pressure" in i.arrived ? i.arrived.pressure : undefined);
+/** The project a place names, none for an action's. @param {HoldsOfAnswer} r */
+const projectOf = (r) => ("project" in r ? r.project : undefined);
 
 /* docket's published world (a real legal mark on an entry of project P), with this module started on it and no hold placed */
 function docketWorld() {
@@ -14,7 +41,9 @@ function docketWorld() {
                                     docket: w.docket, doorbell: null });
   return { w, h, viewer, entry };
 }
+/** @param {ActionHolds} h @param {string} viewer @param {object} x */
 const hold = (h, viewer, x) => h.actionHold({ hold: "in_place", reason: "keep", viewer, author: viewer, ...x });
+/** @param {ActionHolds} h @param {string} project @param {string} viewer */
 const record = (h, project, viewer) => h.pressureRecord({ project, pressure: { kind: "legal", note: "a letter" }, account: "post", at: "2026-09-20", viewer, author: viewer });
 
 test("R22 holdsPlaced lists a place a hold was stated at, with its latest hold, from, and covered projects; a hold placed from a docket mark is found after holdsDue drops it", () => {
@@ -25,7 +54,7 @@ test("R22 holdsPlaced lists a place a hold was stated at, with its latest hold, 
   assert.equal(r.items.length, 1);
   const [x] = r.items;
   assert.deepEqual([x.place, x.hold, x.by, x.reason, x.from, x.projects], [{ project: w.P }, "in_place", viewer, "keep", [{ docket_entry: entry }], [w.P]]);
-  assert.deepEqual(h.holdsDue({ viewer }).items.map((i) => i.arrived.docket_entry), [], "holdsDue no longer lists it");
+  assert.deepEqual(duePage(h.holdsDue({ viewer })).items.map((i) => docketEntryOf(i)), [], "holdsDue no longer lists it");
   /* served as an op, exactly as the module answers it */
   const op = actionHoldsOps(h, new URL(`https://x/?viewer=${encodeURIComponent(viewer)}&limit=5`), null).holdsplaced();
   assert.deepEqual(op, h.holdsPlaced({ limit: 5, viewer }));
@@ -58,37 +87,38 @@ test("R5 R6 a hold placed from a docket mark is previewed and released with the 
   const { h, w, viewer, entry } = docketWorld();
   const place = { project: w.P, from: { docket_entry: entry } };
   assert.equal(hold(h, viewer, place).ok, true);
-  const pre = h.holdReleasePreview({ ...place, viewer });
+  const pre = preview(h.holdReleasePreview({ ...place, viewer }));
   assert.deepEqual([pre.ok, pre.hold, pre.restarts], [true, "in_place", [w.P]]);
   const via = actionHoldsOps(h, new URL(`https://x/?viewer=${encodeURIComponent(viewer)}`), place).actionholdpreview();
   assert.deepEqual(via, pre, "the door reads the body's from");
   /* controls: a from that names no docket mark you see, at this place, is refused, writing nothing */
   for (const from of [{ docket_entry: "DKT-404" }, { pressure: `${w.P}#pressure/1` }, {}, { mark: { target: "ACTN-1", ord: 0 } }])
     for (const r of [h.holdReleasePreview({ project: w.P, from, viewer }), h.actionHoldRelease({ project: w.P, from, reason: "done", viewer, author: viewer })])
-      assert.equal(r.reason, "HOLD_FROM_REFUSED", JSON.stringify(from));
-  assert.equal(h.holdsOf({ project: w.P, viewer }).hold, "in_place", "the refusals wrote nothing");
-  const rel = h.actionHoldRelease({ ...place, reason: "no longer needed", viewer, author: viewer });
+      assert.equal(reasonOf(r), "HOLD_FROM_REFUSED", JSON.stringify(from));
+  assert.equal(holdsAt(h.holdsOf({ project: w.P, viewer })).hold, "in_place", "the refusals wrote nothing");
+  const rel = released(h.actionHoldRelease({ ...place, reason: "no longer needed", viewer, author: viewer }));
   assert.deepEqual([rel.ok, rel.hold, rel.restarted, rel.from], [true, "released", [w.P], { docket_entry: entry }]);
   assert.equal(h.holdsPlaced({ viewer }).items[0].hold, "released");
-  assert.equal(h.holdsOf({ docket_entry: entry, viewer }).hold, "released");
+  assert.equal(holdsAt(h.holdsOf({ docket_entry: entry, viewer })).hold, "released");
   /* control: a release without from is the project's own place and is already released */
-  assert.equal(h.actionHoldRelease({ project: w.P, reason: "again", viewer, author: viewer }).reason, "HOLD_ALREADY_RELEASED");
+  assert.equal(reasonOf(h.actionHoldRelease({ project: w.P, reason: "again", viewer, author: viewer })), "HOLD_ALREADY_RELEASED");
 });
 
 test("R5 R6 R2 a hold placed from a pressure record: holdsOf takes {pressure}, preview and release take its from, and pressureFor reads its hold released", () => {
   const { h, w, viewer } = docketWorld();
-  const rec = record(h, w.P, viewer);
-  assert.equal(rec.ok, true, JSON.stringify(rec));
+  const given = record(h, w.P, viewer);
+  assert.equal(given.ok, true, JSON.stringify(given));
+  const rec = recorded(given);
   const place = { project: w.P, from: { pressure: rec.pressure } };
   assert.equal(hold(h, viewer, place).ok, true);
-  const by = h.holdsOf({ pressure: rec.pressure, viewer });
-  assert.deepEqual([by.ok, by.project, by.hold, by.holds[0].from], [true, w.P, "in_place", { pressure: rec.pressure }]);
-  assert.equal(h.holdReleasePreview({ ...place, viewer }).hold, "in_place");
+  const by = holdsAt(h.holdsOf({ pressure: rec.pressure, viewer }));
+  assert.deepEqual([by.ok, projectOf(by), by.hold, by.holds[0]?.from], [true, w.P, "in_place", { pressure: rec.pressure }]);
+  assert.equal(answered(h.holdReleasePreview({ ...place, viewer })).hold, "in_place");
   assert.equal(h.actionHoldRelease({ ...place, reason: "done", viewer, author: viewer }).ok, true);
-  assert.equal(h.holdsOf({ pressure: rec.pressure, viewer }).hold, "released");
-  assert.deepEqual(h.pressureFor({ project: w.P, viewer }).items.filter((i) => i.arrived.pressure).map((i) => i.hold), ["released"]);
+  assert.equal(holdsAt(h.holdsOf({ pressure: rec.pressure, viewer })).hold, "released");
+  assert.deepEqual(pressurePage(h.pressureFor({ project: w.P, viewer })).items.filter((i) => pressureOf(i)).map((i) => i.hold), ["released"]);
   /* controls: an unknown record, and two places, are refused; a viewer who cannot see the project is told no such project */
   assert.equal(h.holdsOf({ pressure: `${w.P}#pressure/9`, viewer }).ok, false);
-  assert.equal(h.holdsOf({ pressure: rec.pressure, project: w.P, viewer }).reason, "HOLD_PLACE_REFUSED");
+  assert.equal(reasonOf(h.holdsOf({ pressure: rec.pressure, project: w.P, viewer })), "HOLD_PLACE_REFUSED");
   assert.equal(h.holdsOf({ pressure: rec.pressure, viewer: V("nobody") }).ok, false);
 });

@@ -12,6 +12,12 @@
 
 import { word, localize } from '../setup-words/index.mjs';
 
+/**
+ * R15: the words of `words.json` the C-149 rows translate by, each read by its key, frozen.
+ * @typedef {Readonly<{"refusal.MACHINE_CANNOT_SEND": string}>} ActionHoldsWords
+ */
+
+/** @type {(fn: string, region: string) => string} */
 const at = (fn, region) => `src/action-holds/index.mjs ${fn} > ${region}`;
 
 /* R15 (T46; DEC-194; N913): the words of `words.json` (`docs/development/ux-substrate/screens/words.json`) the C-149 rows
@@ -21,10 +27,13 @@ const at = (fn, region) => `src/action-holds/index.mjs ${fn} > ${region}`;
    sentence says less or other than the requirement it answers (a notice, where R11's `holdNotInPlace` is the one minter
    of a condition its other callers answer too; R2's entry and project places), so both rows keep their own until the
    sentence and the requirement agree (K2953). */
+/** @type {ActionHoldsWords} */
 export const ACTION_HOLDS_WORDS = Object.freeze({
   "refusal.MACHINE_CANNOT_SEND": word("refusal.MACHINE_CANNOT_SEND"),
 });
 
+/* C-149.1–C-149.11, frozen. Its kind is left unstated: a stated kind turns this module's test that C-117.22 has no row here
+   (`holds.test.mjs`, a read of the retired `HOLD_NO_LEGAL_MARK`) into a refusal, which a test change clears. */
 export const ACTION_HOLDS_CHECKS = Object.freeze({
   /* R2 (K899 (7), DEC-61; N-A19): a litigation hold stated at a place, in place or released, with a reason. */
   MACHINE_CANNOT_SET_HOLD: Object.freeze({

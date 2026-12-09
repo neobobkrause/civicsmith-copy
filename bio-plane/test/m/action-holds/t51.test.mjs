@@ -5,13 +5,17 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, V, received } from "./fixture.mjs";
 import * as holds from "../../../src/action-holds/index.mjs";
+/** @import { HoldsDueAnswer, HoldsOfArgs, HoldsOfAnswer, HoldsRefusal } from "../../../src/action-holds/index.mjs" */
+/** @typedef {HoldsOfAnswer | HoldsRefusal} HoldsOfResult `holdsOf`'s answer */
 import { word } from "../../../src/setup-words/index.mjs";
 
 const A = "ACTN-2026-0001-a", B = "ACTN-2026-0002-b", C = "ACTN-2026-0003-c";
 const M = V("alice"), BOB = V("bob");
+/** @param {...unknown} legal_facts */
 const view = (...legal_facts) => ({ ok: true, view: { legal_facts } });
 const FACT = { key: "anti_slapp", trigger: "threat_letter", statement: "a statement", citation: "a citation", status: "researched",
                basis: "a basis", profile: "oakland-alameda" };
+/** @param {typeof FACT} f */
 const asked = (f) => ({ key: f.key, statement: f.statement, citation: f.citation, status: f.status, basis: f.basis, profile: f.profile });
 
 test("R18 pressureFor with an action states the governing view's threat_letter facts for its kind once, each with its source and the label, only when the action holds a legal mark; a retaliation mark alone states none", () => {
@@ -101,17 +105,21 @@ test("R19 holdsDue is served as op=holdsdue and answers exactly what holdsDue an
   w.action(C, [`project: ${w.project("carol")}`, ...received(1)], { author: V("carol") });
   for (const [id, who] of [[A, M], [C, V("carol")]])
     assert.equal(h.actionPressure({ target: id, ord: 0, pressure: { kind: "legal", note: "a suit" }, viewer: who, author: who }).ok, true);
+  /** @param {string} q @param {string} [viewer] */
   const op = (q, viewer = M) => holds.actionHoldsOps(h, new URL(`https://x/?${q}&viewer=${viewer}`), null).holdsdue();
+  /** A page of what still wants a hold, asserted to be one. @param {HoldsDueAnswer} r */
+  const page = (r) => { if (!r.ok) assert.fail(JSON.stringify(r)); return r; };
   assert.deepEqual(op(""), h.holdsDue({ viewer: M }));
   assert.deepEqual(op("limit=1"), h.holdsDue({ limit: 1, viewer: M }));
-  const first = op("limit=1");
-  assert.deepEqual(op(`limit=1&after=${encodeURIComponent(first.cursor)}`), h.holdsDue({ limit: 1, after: first.cursor, viewer: M }));
-  const arrived = (r) => r.items.map((x) => x.arrived);
+  const first = op("limit=1"), cursor = first.ok ? first.cursor : undefined;
+  assert.deepEqual(op(`limit=1&after=${encodeURIComponent(String(cursor))}`), h.holdsDue({ limit: 1, after: cursor, viewer: M }));
+  /** @param {HoldsDueAnswer} r */
+  const arrived = (r) => page(r).items.map((x) => x.arrived);
   assert.deepEqual(arrived(op("")), [{ action: A, ord: 0 }, { docket_entry: "DKT-2026-0001", case: "CASE-2026-0001" }]);
-  for (const x of op("").items) assert.ok("note" in x && "marked_at" in x && "marked_by" in x && "project" in x);
+  for (const x of page(op("")).items) assert.ok("note" in x && "marked_at" in x && "marked_by" in x && "project" in x);
   /* control: carol's action is in no page of alice's, and alice's items are in none of bob's */
   assert.ok(!JSON.stringify(op("")).includes(C));
-  assert.deepEqual(op("", BOB).items, []);
+  assert.deepEqual(page(op("", BOB)).items, []);
   /* a hold placed from the mark takes it off */
   assert.equal(h.actionHold({ project: P, from: { docket_entry: "DKT-2026-0001" }, hold: "in_place", reason: "keep", viewer: M, author: M }).ok, true);
   assert.deepEqual(arrived(op("")), [{ action: A, ord: 0 }]);
@@ -125,16 +133,20 @@ test("R19 holdsOf takes {docket_entry}: the place of a docket legal mark is its 
     { mark: 2, entry: "DKT-2026-0002", case: "CASE-2026-0001", project: P, kind: "retaliation", note: "cut", at: "t" }];
   const h = holds.actionHoldsOf({ storage: w.st }, { record: w.record, membership: w.membership, docket: docketOver(w, marks),
                                                      doorbell: null, ratification: null, now: () => w.clock.ms });
+  /** @param {HoldsOfArgs} x @param {string} [viewer] */
   const of = (x, viewer = M) => h.holdsOf({ viewer, ...x });
+  /** What a refused read answers: its reason and its detail, none where the answer has none. @param {HoldsOfResult} r */
+  const refusal = (r) => [r.ok ? undefined : r.reason, "detail" in r ? r.detail : undefined];
   assert.deepEqual(of({ docket_entry: "DKT-2026-0001" }), { ok: true, project: P, docket_entry: "DKT-2026-0001", holds: [], hold: null, notices: [] });
   assert.equal(h.actionHold({ project: P, from: { docket_entry: "DKT-2026-0001" }, hold: "in_place", reason: "keep", viewer: M, author: M }).ok, true);
-  const after = of({ docket_entry: "DKT-2026-0001" });
-  assert.deepEqual([after.hold, after.holds.length, after.holds[0].from], ["in_place", 1, { docket_entry: "DKT-2026-0001" }]);
-  assert.deepEqual(after.holds, of({ project: P }).holds, "the project's place, read by the entry");
+  const after = of({ docket_entry: "DKT-2026-0001" }), byProject = of({ project: P });
+  if (!after.ok || !byProject.ok) assert.fail(JSON.stringify([after, byProject]));
+  assert.deepEqual([after.hold, after.holds.length, after.holds[0]?.from], ["in_place", 1, { docket_entry: "DKT-2026-0001" }]);
+  assert.deepEqual(after.holds, byProject.holds, "the project's place, read by the entry");
   /* controls */
   const unseen = of({ docket_entry: "DKT-2026-0001" }, BOB), absent = of({ docket_entry: "DKT-404" });
-  assert.deepEqual([unseen.ok, unseen.reason], [false, "NO_SUCH_DOCKET_ENTRY"]);
-  assert.deepEqual([unseen.reason, unseen.detail], [absent.reason, absent.detail], "invisible and absent alike");
-  assert.deepEqual([of({ docket_entry: "DKT-2026-0002" }).reason], ["HOLD_PLACE_REFUSED"]);
-  assert.equal(of({ docket_entry: "DKT-2026-0001", project: P }).reason, "HOLD_PLACE_REFUSED", "two places");
+  assert.deepEqual([unseen.ok, refusal(unseen)[0]], [false, "NO_SUCH_DOCKET_ENTRY"]);
+  assert.deepEqual(refusal(unseen), refusal(absent), "invisible and absent alike");
+  assert.deepEqual([refusal(of({ docket_entry: "DKT-2026-0002" }))[0]], ["HOLD_PLACE_REFUSED"]);
+  assert.equal(refusal(of({ docket_entry: "DKT-2026-0001", project: P }))[0], "HOLD_PLACE_REFUSED", "two places");
 });

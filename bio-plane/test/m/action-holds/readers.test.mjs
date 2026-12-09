@@ -7,6 +7,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, V, actionMd, CP, received } from "./fixture.mjs";
 import { actionHoldsOf } from "../../../src/action-holds/index.mjs";
+/** @import { HoldArgs } from "../../../src/action-holds/index.mjs" */
 import { doorbellOf } from "../../../src/doorbell/index.mjs";
 import * as rat from "../ratification/fixture.mjs";
 import { caseConclusionRowLines } from "../../../src/ratification/index.mjs";
@@ -26,6 +27,7 @@ function ground() {
   for (const [id, ord, kind] of [[A, 0, "legal"], [A, 1, "legal"], [B, 0, "legal"], [B, 1, "retaliation"]]) w.mark(id, ord, kind);
   return { w, P, doorbell: doorbellOf(w.host) };
 }
+/** @param {string} target @param {number} ord @param {string} h @param {string} [author] */
 const hold = (w, target, ord, h, author = M) => assert.equal((h === "released"
   ? w.h.actionHoldRelease({ target, ord, reason: `stated ${h}`, viewer: author, author })
   : w.h.actionHold({ target, ord, hold: h, reason: `stated ${h}`, viewer: author, author })).ok, true);
@@ -104,6 +106,7 @@ test("R4 registered once per host: a second actionHoldsOf registers nothing, and
     assert.deepEqual(calls, [], "a second actionHoldsOf registers nothing");
   } finally { doorbell.registerReader = register; }
   const other = doorbell.registerReader("litigation-hold", "monitoring", () => false);
+  if (other.ok || !("module" in other)) assert.fail(JSON.stringify(other));
   assert.deepEqual([other.ok, other.reason, other.module], [false, "LISTENER_DECLARED", "action-holds"]);
   hold(w, A, 0, "in_place");
   assert.equal(doorbell.mayClearDiscarded().may, false, "still this module's reader that answers");
@@ -112,6 +115,7 @@ test("R4 registered once per host: a second actionHoldsOf registers nothing, and
   const empty = doorbellOf(bare.host).mayClearDiscarded();
   assert.deepEqual([empty.may, empty.basis], [false, word("doorbell.basis.reader_litigation_holds")]);
   /* a reader held by another module is a defect of the wiring: thrown at start */
+  /** @param {string} module */
   const held = (module) => ({ registerReader: () => ({ ok: false, reason: "LISTENER_DECLARED", module }) });
   for (const module of ["action-holds"])
     assert.ok(actionHoldsOf({ storage: w.st }, { record: w.record, membership: w.membership, doorbell: held(module), ratification: null }),
@@ -132,6 +136,7 @@ test("R4 R10 R13 the copy window has ended (reconciliation R19; B5): actions reg
   hold(w, A, 0, "in_place");
   assert.deepEqual([doorbell.mayClearDiscarded().may, w.holdReaders[0].holdsOn({ project: w.h.holdsOf({ target: A, ord: 0, viewer: M }).holds[0].projects[0] }).held],
     [false, true]);
+  /** @param {string} module */
   const held = (module) => ({ registerReader: () => ({ ok: false, reason: "LISTENER_DECLARED", module }) });
   assert.throws(() => actionHoldsOf({ storage: w.st }, { record: w.record, membership: w.membership, doorbell: held("actions"),
     ratification: null }), /held by actions/, "a reader held by actions is no longer the copy window");
@@ -139,6 +144,7 @@ test("R4 R10 R13 the copy window has ended (reconciliation R19; B5): actions reg
 
 test("R4 R9 the whole-store purge answers exactly as the litigation-hold reader, in every hold state and when the holds cannot be read", () => {
   const { w, doorbell } = ground();
+  /** @param {boolean} want @param {string} why */
   const agree = (want, why) => {
     assert.equal(w.h.holdInPlace(), want, why);
     assert.equal(w.h.purgeHeld(), want, why);
@@ -168,8 +174,10 @@ function projects() {
   w.action(B, received(1));
   w.action(C, [`project: ${P3}`, ...received(1)], { author: CAROL });
   for (const [id, who] of [[A, ALICE], [B, ALICE], [C, CAROL]]) w.mark(id, 0, "legal", who);
+  /** @param {string} target @param {string} who @param {HoldArgs} [extra] */
   const h = (target, who, extra = {}) =>
     assert.equal(w.h.actionHold({ target, ord: 0, hold: "in_place", reason: "preserving", viewer: who, author: who, ...extra }).ok, true);
+  /** @param {string} target @param {string} who */
   const release = (target, who) =>
     assert.equal(w.h.actionHoldRelease({ target, ord: 0, reason: "the matter closed", viewer: who, author: who }).ok, true);
   return { w, P1, P2, P3, hold: h, release };
@@ -187,6 +195,7 @@ test("R10 at start this module registers once with ratification.registerHoldRead
 
 test("R10 holdsOn answers R7's answer for one project read as the plane, whatever the viewer: held with since and recorded_by, or false after reading every hold; it names no action, entry or reason", () => {
   const { w, P1, P2, P3, hold, release } = projects();
+  /** @param {string} project */
   const on = (project) => w.holdReaders[0].holdsOn({ project });
   assert.deepEqual([P1, P2, P3].map(on), [{ held: false }, { held: false }, { held: false }], "no hold in place");
   hold(A, ALICE, { projects: [P2] });
@@ -240,6 +249,7 @@ test("R10 holdsOn answers null when it cannot complete the read (no project name
 const Q1 = "INQ-2026-0001-first", CASE = "CASE-2026-0001";
 const OWN = { version: "first", claim: "the council approved it", falsifier: "f", falsifier_override: null,
               by: "member:alice", at: "2026-09-01T00:00:00Z" };
+/** @param {{withHolds: boolean}} given */
 async function signing({ withHolds }) {
   const w = rat.world();
   const key = await rat.newKey();
@@ -284,6 +294,7 @@ test("R10 against ratification R45 (M-T45-7, S1 §D 11): with no reader op=publi
   assert.match(refused.unreadable.map((u) => u.what).join(), /no hold reader is registered/);
   assert.deepEqual(none.scheduled, []);
   const s = await signing({ withHolds: true });
+  assert.ok(s.h, "withHolds starts this module on the host");
   assert.equal(s.w.r.registerHoldReader({ holdsOn: () => ({ held: false }) }).reason, "HOLD_READER_DECLARED", "this module's is held");
   const ok = s.w.op("publishat", {}, s.body);
   assert.deepEqual([ok.ok, ok.state], [true, "waiting"], JSON.stringify(ok));
