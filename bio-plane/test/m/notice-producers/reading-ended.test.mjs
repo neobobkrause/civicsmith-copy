@@ -21,7 +21,7 @@ const row = (c, state, over = {}) => ({ sha: sha(c), kind: "reading", state, why
 function setup(rows, over = {}) {
   const w = world({});
   w.exec(`CREATE TABLE IF NOT EXISTS duties (duty_id TEXT, obligor TEXT)`);
-  /** @type {Parameters<ReadingsEnded>[0][]} */
+  /** @type {{after: string | number | null, limit: number}[]} */
   const asked = [];
   /** @type {ReadingsEnded | undefined} */
   const readingsEnded = "readingsEnded" in over ? over.readingsEnded : (a) => { asked.push(a); return { ok: true, rows, next: null }; };
