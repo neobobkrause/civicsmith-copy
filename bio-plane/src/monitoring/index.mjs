@@ -85,6 +85,152 @@ import { localize, word } from "../setup-words/index.mjs";
 export * from "./checks.mjs";
 export { MONITORING_SCHEMA, MONITORING_TABLES, monitoringOwns } from "./schema.mjs";
 
+/** @import { RecordCore, RecordContext, EvidenceStore } from "../record-core/index.mjs" */
+/** @import { Membership, StoreContext } from "../membership/index.mjs" */
+/** @import { CommittedNotice } from "../promotion/index.mjs" */
+/** @import { HostGovernor, GovernorContext, FetchInit } from "../host-governor/index.mjs" */
+/** @import { ProvenanceService, Storage as ProvenanceStorage } from "../provenance/index.mjs" */
+/** @import { Capture } from "../capture/index.mjs" */
+/** @import { ObservationLog, Storage as ObservationStorage } from "../observation-log/index.mjs" */
+/** @import { Intent, IntentHost } from "../intent/index.mjs" */
+/** @import { ActionClocks, ActionClocksHost, PendingItem } from "../action-clocks/index.mjs" */
+/** @import { Escalation } from "../escalation/index.mjs" */
+/** @import { Publication, PublicationHost } from "../publication/index.mjs" */
+/** @import { CaseImport, CaseImportHost } from "../case-import/index.mjs" */
+/** @import { Investigation, InvestigationHost } from "../investigation/index.mjs" */
+/** @import { CaptureProfile } from "../acquisition/index.mjs" */
+/** @import { View } from "../../../jurisdictions/types.mjs" */
+/** @import { Assessment } from "../../../docprofile/registry.mjs" */
+
+/* ------------------------------------------------------------------ the kinds this module reads and answers */
+
+/** A plain object read member by member: a caller's arguments, a request body, a value decoded from JSON; each member
+ *  is checked where it is read. @typedef {{readonly [member: string]: unknown}} Fields */
+/** Whether `v` is an object whose members can be read by name (null and the other scalars are not).
+ *  @param {unknown} v @returns {v is Fields} */
+const isFields = (v) => typeof v === "object" && v !== null;
+/** A list read item by item, each checked where it is read. @typedef {readonly unknown[]} List */
+/** Whether `v` is a list. @param {unknown} v @returns {v is List} */
+const isList = (v) => Array.isArray(v);
+/** What a caught value says: its message where it carries one, else the value as `String` writes it.
+ *  @param {unknown} e @returns {string} */
+const thrownText = (e) => String(isFields(e) && e.message || e);
+/** Who reads, or who acts: the control plane's stamp (`member:<id>`, `class:<cls>`, `admin`), read here and by
+ *  membership; anything else is no one, and fails closed. @typedef {unknown} Viewer */
+
+/** A column's value as the host's SQL hands it back. @typedef {string | number | bigint | Uint8Array | null} SqlValue */
+/** A row as the host's SQL hands it back, column by name; decoded where this module reads it.
+ *  @typedef {{readonly [column: string]: SqlValue}} MonitoringColumns */
+/** The host's SQL handle, the part this module uses: `exec` runs one statement with its bindings and answers its rows.
+ *  @typedef {{exec: (query: string, ...bindings: unknown[]) => Iterable<MonitoringColumns, undefined, undefined>}} MonitoringSql */
+/** The storage this module's tables live in. @typedef {{readonly sql: MonitoringSql, readonly storage?: undefined}} MonitoringStorage */
+/** The Durable Object state this module is made over, which each module it reaches is made over too: the host every one
+ *  of their factories accepts. @typedef {RecordContext & StoreContext & GovernorContext & {readonly storage: ProvenanceStorage & ObservationStorage}
+ *  & IntentHost & ActionClocksHost & PublicationHost & CaseImportHost & InvestigationHost} MonitoringHost */
+/** The instance's bindings, each by its name (`MONITOR_TICK_MS`, `INSTANCE_NAME`, `VERSION`); a test may set one.
+ *  @typedef {{[binding: string]: unknown}} MonitoringEnv */
+/** The network: the global `fetch` unless one is given, asked as host-governor's `governedFetch` asks it.
+ *  @typedef {(url: string, init?: FetchInit) => Promise<Response>} MonitoringFetch */
+/** The promotion instance `promotionOf` answers. @typedef {ReturnType<typeof promotionOf>} Promotion */
+
+/**
+ * What `monitoringOf` reads on its first call for a host: each module it uses (the one its factory makes on the same
+ * host where none is given; for `intent` and `publication`, null is none), the bindings, the clock and the network.
+ * @typedef {Object} MonitoringDeps
+ * @property {MonitoringStorage} [storage] the storage its tables live in; the host's by default
+ * @property {RecordCore} [record]
+ * @property {Membership} [membership]
+ * @property {Promotion} [promotion]
+ * @property {MonitoringEnv | null} [env]
+ * @property {(() => number) | null} [now] the clock, ms since the epoch
+ * @property {MonitoringFetch | null} [fetch]
+ * @property {HostGovernor | null} [governor]
+ * @property {ProvenanceService | null} [provenance]
+ * @property {Capture | null} [capture]
+ * @property {ObservationLog | null} [observationLog]
+ * @property {Intent | null} [intent]
+ * @property {ActionClocks | null} [actionClocks]
+ * @property {Escalation | null} [escalation]
+ * @property {Publication | null} [publication]
+ * @property {CaseImport | null} [caseImport]
+ * @property {Investigation | null} [investigation]
+ */
+/** What the class is made with: `monitoringOf`'s deps, with the three modules and the storage it always has, and the
+ *  host the others are reached on.
+ *  @typedef {MonitoringDeps & {storage: MonitoringStorage, record: RecordCore, membership: Membership, promotion: Promotion,
+ *  host?: MonitoringHost | null}} MonitoringParts */
+/** The modules the class reaches beyond the three it is made with, each the one given or, once first read, its
+ *  factory's on the host; and the host, the network.
+ *  @typedef {{host: MonitoringHost | null, fetch: MonitoringFetch | null, governor: HostGovernor | null,
+ *  provenance: ProvenanceService | null, capture: Capture | null, observationLog: ObservationLog | null, intent: Intent | null,
+ *  actionClocks: ActionClocks | null, escalation: Escalation | null, publication: Publication | null,
+ *  caseImport: CaseImport | null, investigation: Investigation | null}} MonitoringReach */
+
+/* The rows of this module's own tables (`schema.mjs`), as its own SQL reads them back: decoded where they are read. */
+/** R21: one subject a firing consumer fired in a tick epoch.
+ *  @typedef {{consumer: string, subject: string, epoch: number, fired_at: string}} MonitorFiredRow */
+/** R21: the open tick of a consumer. @typedef {{consumer: string, epoch: number, opened_at: string}} MonitorTickEpochRow */
+/** R13, R18: what a tick last read an address as, and its run of unchanged checks.
+ *  @typedef {{address_norm: string, address: string, content_type: string | null, confidence: string | null,
+ *  contract: string | null, basis: string | null, read_at: string, unchanged_run: number, run_since: string | null}} MonitorAddressTypeRow */
+/** R52: one setting of an address's own frequency, with its reason.
+ *  @typedef {{address_norm: string, seq: number, address: string, frequency: string | null, reason: string,
+ *  reason_text: string | null, author: string, at: string}} MonitorAddressFrequencyRow */
+/** R71: one end date set at an address. @typedef {{address_norm: string, seq: number, address: string,
+ *  until: string | null, set_by: string, at: string}} MonitorAddressEndRow */
+/** R4, R32: an address's last look when it was not simply answered (`unconfirmed_removal`, `removed`, `moved` or `refused`).
+ *  @typedef {{address_norm: string, outcome: string, at: string, absent_since: string | null, final_address: string | null,
+ *  reason: string | null}} MonitorAddressLookRow */
+/** R28: one attempt at a named request; `tried` is its JSON text.
+ *  @typedef {{bundle_id: string, request_id: string, seq: number, at: string, outcome: string, locator: string | null,
+ *  tried: string, capture_sha: string | null, grade: string | null, landed: string | null, detail: string | null}} MonitorGatheringRunRow */
+/** R46: the rows held in three of the tables, null for one that cannot be counted.
+ *  @typedef {{monitorFired: number | null, monitorTickEpoch: number | null, monitorAddressType: number | null}} MonitoringCounts */
+
+/* What more than one member hands on or back. */
+/** R17, R52: one recorded frequency setting, as the plan row and the act state it: a canned reason with its sentence, or
+ *  `custom` with the member's own words. @typedef {{address: string, seq: number, frequency: string | null, reason: string,
+ *  sentence: string | null, author: string, at: string} | {address: string, seq: number, frequency: string | null,
+ *  reason: string, text: string | null, author: string, at: string}} SettingView */
+/** R71: one recorded end date, as the plan row and the act state it. @typedef {{address: string, seq: number,
+ *  until: string | null, by: string, at: string}} EndView */
+/** R71, R32: what a row says of its address's end: the day in force with who set it and when, or none set.
+ *  @typedef {{until: string, until_set: {by: string, at: string}} | {until: null, ends: "none_set"}} EndOf */
+/** D-65 (R11): the observation a look writes, as `monitorObservationFor` maps the tick's outcome: a capture present (the
+ *  record's own, or the one the tick filed), the source gone, nothing determined, or the governor holding the request.
+ *  @typedef {{state: "PRESENT", resultKind: "capture", resultRef: string, detail: string}
+ *  | {state: "LOOKED_ABSENT" | "LOOKED_INDETERMINATE", detail: string}
+ *  | {state: "LOOKED_INDETERMINATE", governed: true, condition: "source-unreachable-governed", detail: string}} MonitorObservation */
+/** C-48: a Drive row the tick answers with: its code, check and canned translation. @typedef {{code: string, check: string,
+ *  translation: string}} DriveRow */
+/** What a tick fetched beside the bytes: the response's headers by lower-case name, the address and the declared type.
+ *  @typedef {{headers: {[name: string]: string}, locator: string, content_type: string | null}} FetchedContext */
+/** D-455 (R9): the copy a `changed` tick files from the bytes it fetched, and how far filing it got.
+ *  @typedef {{sha256: string, file: string, bytes: number, content_type: string | null, retrieved: string,
+ *  fetched_address: string, taken_by: string, held: boolean, existed: boolean | null, registered: boolean, why: string | null,
+ *  profile?: CaptureProfile | null}} MonitorCapture */
+/** What the tick reads of the baseline's entry in the provenance register: its locator, origin and authority.
+ *  @typedef {{readonly locator?: unknown, readonly origin?: unknown, readonly authority?: unknown}} BaselineEntry */
+/** A file of a bundle's image carried into a mechanical promotion: a text, with its size and digest.
+ *  @typedef {{path: string, text: string, bytes: number, sha256: string, blobSha?: undefined}} CarriedText */
+/** A blob of a bundle's image carried by its reference, as the image names it.
+ *  @typedef {{path: string, blobSha: string | null, sha256: string, bytes: number | undefined, text?: undefined}} CarriedBlob */
+/** @typedef {CarriedText | CarriedBlob} CarriedFile */
+
+/* What the routes (`monitoringOps`) hand the members they call: the body's fields as sent, and the control plane's stamps. */
+/** R1: `monitor`'s arguments. @typedef {{bundleId?: unknown, viewer?: Viewer, actorClass?: string, actor?: string | null}} MonitorArgs */
+/** R11, R12: `recordLook`'s arguments, each as the tick or the request states it: `bundleId`, `address`, `outcome`,
+ *  `baseline`, `seen`, `httpStatus`, `reason`, `scope`, `locator`, `content`, `contentBasis`, `captured`, `uncaptured`, and
+ *  the stamps `actorClass` and `actor`. @typedef {Fields} LookArgs */
+/** D-525: `driveShells`' arguments, each as the query hands it. @typedef {{viewer?: Viewer, limit?: unknown, after?: unknown}} DriveShellsArgs */
+/** R32, R30: `monitoring`'s and `slate`'s arguments, each as the query hands it.
+ *  @typedef {{viewer?: Viewer, now?: unknown, limit?: unknown}} ReadArgs */
+/** R30: `pause`'s arguments. @typedef {{paused?: boolean | null, by?: string | null}} PauseArgs */
+/** R74: `monitorSet`'s arguments. @typedef {{bundleId?: unknown, enabled?: unknown, frequency?: unknown, author?: unknown,
+ *  viewer?: Viewer}} MonitorSetArgs */
+/** R52: `addressFrequencySet`'s arguments, each as the request states it: `address`, `frequency`, `reason`, `reasonText`,
+ *  and the stamps `author` and `viewer`. @typedef {Fields} AddressFrequencyArgs */
+
 /* ===========================================================   *  CAP-3: the ARCHIVE-MONITOR consumer (R20).
  *
  *  The decision half and the capture half of the archive fallback both work
@@ -196,13 +342,16 @@ export const VOLATILITY_RUN = 10;
 export const VOLATILITY_LADDER = Object.freeze(["daily", "weekly", "monthly"]);
 
 /** R18: a contract default lengthened by the address's run of unchanged checks: one step up `VOLATILITY_LADDER` per
- *  `VOLATILITY_RUN` checks, never past monthly and never shorter. A default not on the ladder is not lengthened. */
+ *  `VOLATILITY_RUN` checks, never past monthly and never shorter. A default not on the ladder is not lengthened.
+ *  @param {string} contractDefault a frequency word
+ *  @param {unknown} unchangedChecks the run; anything but a whole number above zero is none
+ *  @returns {{frequency: string, step: number}} */
 export function lengthenedFrequency(contractDefault, unchangedChecks) {
   const from = VOLATILITY_LADDER.indexOf(contractDefault);
-  const run = Number.isInteger(unchangedChecks) && unchangedChecks > 0 ? unchangedChecks : 0;
+  const run = typeof unchangedChecks === "number" && Number.isInteger(unchangedChecks) && unchangedChecks > 0 ? unchangedChecks : 0;
   if (from < 0) return { frequency: contractDefault, step: 0 };
   const to = Math.min(VOLATILITY_LADDER.length - 1, from + Math.floor(run / VOLATILITY_RUN));
-  return { frequency: VOLATILITY_LADDER[to], step: to - from };
+  return { frequency: VOLATILITY_LADDER[to] ?? contractDefault, step: to - from };
 }
 
 /* Bounded like TASK_DRAIN_ALARM_BATCH and MONITOR_TICK_BATCH: 50 is the usable
@@ -218,17 +367,30 @@ export const MONITOR_CADENCE_DELAY_MS = 1000;
    it means. A word the catalog does not know has no interval whatever this
    object happens to hold under that key — which also means no inherited
    property and no future rogue key can be read as a cadence. */
+/** @param {unknown} frequency a frequency word; anything else has none @returns {number | null} */
 export function monitorIntervalMs(frequency) {
-  if (!MONITOR_FREQ.includes(frequency)) return null;
-  const v = MONITOR_CADENCE_MS[frequency];
+  if (typeof frequency !== "string" || !MONITOR_FREQ.includes(frequency)) return null;
+  const v = ownKey(MONITOR_CADENCE_MS, frequency) ? MONITOR_CADENCE_MS[frequency] : undefined;
   return typeof v === "number" ? v : null;
 }
 
+/** Whether `key` is one of `table`'s own keys, never an inherited one.
+ *  @template {object} T @param {T} table @param {string} key @returns {key is string & keyof T} */
+function ownKey(table, key) { return Object.prototype.hasOwnProperty.call(table, key); }
+
+/** R14: what a reading of a document says it is: its contract and content type, each absent or null when undetermined.
+ *  @typedef {{contract?: string | null | undefined, content_type?: string | null | undefined}} CadenceReading */
+/** R14: the frequency that governs, which source set it, the contract and content type read, and why when none governs.
+ *  @typedef {{frequency: string | null, source: "authored" | "undetermined" | "contract", contract: string | null,
+ *  content_type: string | null, why?: string}} Cadence */
 /** R14: WHICH FREQUENCY GOVERNS, and WHICH SOURCE SET IT — one rule, which the tick answers with and the plan schedules
  *  by. REC-26's authored `monitoring.frequency` stays the choice when the document states one the catalog knows; an
  *  authored word it does not know is undetermined, stated; a document stating none takes the contract of the content
  *  type the last reading found (`reading`: `{contract, content_type}`); anything else is STATED as undetermined rather
- *  than defaulted. `reading` null means nothing was read. */
+ *  than defaulted. `reading` null means nothing was read.
+ *  @param {unknown} authored the document's `monitoring.frequency`; absent, null or empty is none
+ *  @param {CadenceReading | null | undefined} reading
+ *  @returns {Cadence} */
 export function cadenceFor(authored, reading) {
   const FREQ = MONITOR_FREQ;
   const contract = reading ? reading.contract ?? null : null;
@@ -241,12 +403,14 @@ export function cadenceFor(authored, reading) {
   if (!reading || !contract)
     return { frequency: null, source: "undetermined", contract: null, content_type: null,
              why: localize("monitoring.why.document_states_frequency_fetched", "the document states no frequency and the fetched document's content type could not be determined") };
-  const f = Object.prototype.hasOwnProperty.call(CONTRACT_FREQUENCY, contract) ? CONTRACT_FREQUENCY[contract] : undefined;
+  const f = ownKey(CONTRACT_FREQUENCY, contract) ? CONTRACT_FREQUENCY[contract] : undefined;
   if (f === undefined || (f !== null && !FREQ.includes(f)))
     return { frequency: null, source: "undetermined", contract, content_type: contentType,
              why: localize("monitoring.why.contract_given_frequency", "the contract '{contract}' is given no frequency the catalog knows", { contract: String(contract) }) };
-  return { frequency: f, source: "contract", contract, content_type: contentType,
-           ...(f === null ? { why: localize("monitoring.why.unmonitorable_document_check", "an unmonitorable document has no check clock: its bytes carry no substance to watch") } : {}) };
+  if (f === null)
+    return { frequency: f, source: "contract", contract, content_type: contentType,
+             why: localize("monitoring.why.unmonitorable_document_check", "an unmonitorable document has no check clock: its bytes carry no substance to watch") };
+  return { frequency: f, source: "contract", contract, content_type: contentType };
 }
 
 /** D-525 (R26): the Drive shell sweep's page bounds. A baseline sha's retrieval rows are one per (address, via) it was
@@ -307,20 +471,25 @@ export const MONITOR_AUTHOR = "bio-monitor";
 
 /* The C-48 rows the Drive tick answers with: C-48.2–C-48.4, the shapes a capture and a tick refuse alike, are
    `acquisition`'s (its R29), and C-48.8 and C-48.9, the tick's own, this module's (R42). The code is a STRING LITERAL at
-   each site so the DEC-49 guard can compare it; a code with no sentence throws. */
-const DRIVE_ROWS = Object.freeze({ ...DRIVE_CAPTURE_CHECKS, ...DRIVE_TICK_CHECKS });
+   each site so the DEC-49 guard can compare it; a code with no sentence throws. The tick's own row of a code wins over
+   acquisition's, as the two tables' union always read. */
+/** @param {string} code @returns {DriveRow} @throws {Error} for a code with no Drive row that has a canned translation */
 const driveRow = (code) => {
-  const row = DRIVE_ROWS[code];
+  const row = ownKey(DRIVE_TICK_CHECKS, code) ? DRIVE_TICK_CHECKS[code]
+    : ownKey(DRIVE_CAPTURE_CHECKS, code) ? DRIVE_CAPTURE_CHECKS[code] : undefined;
   if (!row || typeof row.translation !== "string" || !row.translation)
     throw new Error(`driveRow: ${code} has no Drive row with a canned translation (DEC-49).`);
   return { code, check: row.check, translation: row.translation };
 };
 
+/** @param {ArrayBuffer} buf @returns {string} */
 const hex = (buf) => [...new Uint8Array(buf)].map((x) => x.toString(16).padStart(2, "0")).join("");
+/** @param {string | Uint8Array} v @returns {Promise<string>} */
 const sha256Hex = async (v) => hex(await crypto.subtle.digest("SHA-256", typeof v === "string" ? new TextEncoder().encode(v) : v));
 
 /* R67: a response's body, read to at most `max` bytes: the bytes, or null when the answer is longer (its declared length
    or what it streams), the rest cancelled unread. */
+/** @param {Response} res @param {number} max @returns {Promise<Uint8Array | null>} */
 async function readBounded(res, max) {
   const declared = Number(res.headers && typeof res.headers.get === "function" ? res.headers.get("content-length") : NaN);
   if (Number.isFinite(declared) && declared > max) { try { await res.body?.cancel?.(); } catch { /* gone */ } return null; }
@@ -328,7 +497,9 @@ async function readBounded(res, max) {
     const b = new Uint8Array(await res.arrayBuffer());
     return b.length > max ? null : b;
   }
-  const reader = res.body.getReader(), parts = [];
+  const reader = res.body.getReader();
+  /** @type {Uint8Array[]} */
+  const parts = [];
   let n = 0;
   for (;;) {
     const { done, value } = await reader.read();
@@ -347,7 +518,10 @@ async function readBounded(res, max) {
  *  `authority_kind = sweep`, `authority` = the named request or ratified sweep"*. A tick has no capture request; the
  *  cadence it runs under is the one the BUNDLE ratified (`monitoring.enabled`), so the authority is the bundle id —
  *  the "ratified cadence" arm of the `sweep` kind's own definition (`OBSERVATION_AUTHORITY_KINDS.sweep`). The mapping
- *  from the tick's outcome word to a state is this one pure function, so the tick and the suite read the same rule. */
+ *  from the tick's outcome word to a state is this one pure function, so the tick and the suite read the same rule.
+ *  @param {{outcome?: unknown, baseline?: unknown, seen?: unknown, httpStatus?: unknown, reason?: unknown, scope?: unknown,
+ *    captured?: unknown, uncaptured?: unknown}} [look] the tick's outcome word and what it saw; each as the look states it
+ *  @returns {MonitorObservation | null} null where the outcome writes no observation */
 export function monitorObservationFor({ outcome, baseline = null, seen = null, httpStatus = null, reason = null, scope = null,
                                         captured = null, uncaptured = null } = {}) {
   const cap = typeof baseline === "string" && /^[0-9a-f]{64}$/.test(baseline) ? baseline : null;
@@ -359,7 +533,8 @@ export function monitorObservationFor({ outcome, baseline = null, seen = null, h
   switch (outcome) {
     /* The zero-payload revisit: the record's own capture, confirmed at a date. */
     case "unchanged":
-      return cap ? { state: "PRESENT", resultKind: "capture", resultRef: cap, detail: `${frame}unchanged${tail}` } : null;
+      if (!cap) return null;
+      return { state: "PRESENT", resultKind: "capture", resultRef: cap, detail: `${frame}unchanged${tail}` };
     /* The substance moved. D-455, BOB #32's ruling of 2026-09-23 23:08Z: the tick CAPTURES
        the served bytes and `result_ref` names the NEW capture — §4.1's own word. `captured`
        is that capture's sha ONLY when `recordLook` has found it in the register under
@@ -397,20 +572,27 @@ export function monitorObservationFor({ outcome, baseline = null, seen = null, h
 
 /** R34: the document with each named `clock[]` entry's `status: pending` rewritten to `status: overdue`, line by
  *  line, so nothing else can move (a writer that rebuilt the document from a parse would reformat it, and reformatting
- *  is a change). `ords` are the entries' positions in `clock[]`. Null when an entry named is not found pending. */
+ *  is a change). `ords` are the entries' positions in `clock[]`. Null when an entry named is not found pending.
+ *  @param {unknown} text the document, read as `String` writes it
+ *  @param {readonly unknown[]} ords each read as `Number` reads it
+ *  @returns {string | null} */
 export function markOverdue(text, ords) {
   const want = new Set(ords.map(Number));
   const lines = String(text).split("\n");
-  let fence = 0, inClock = false, ord = -1, entryIndent = null;
+  let fence = 0, inClock = false, ord = -1;
+  /** @type {number | null} */
+  let entryIndent = null;
+  /** @type {Set<number>} */
   const hit = new Set();
   for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
+    const line = lines[i] ?? "";
     if (line === "---" && fence < 2) { fence++; inClock = false; continue; }
     if (fence !== 1) continue;
     if (/^[A-Za-z_]/.test(line)) { inClock = /^clock:\s*$/.test(line); ord = -1; entryIndent = null; continue; }
     if (!inClock) continue;
     const item = /^(\s*)-\s+(.*)$/.exec(line);
-    if (item && (entryIndent === null || item[1].length === entryIndent)) { entryIndent = item[1].length; ord++; }
+    const lead = item ? item[1] ?? "" : "";
+    if (item && (entryIndent === null || lead.length === entryIndent)) { entryIndent = lead.length; ord++; }
     if (!want.has(ord)) continue;
     const m = /^(\s*(?:-\s+)?)status:\s*("?)pending\2\s*$/.exec(line);
     if (m) { lines[i] = `${m[1]}status: overdue`; hit.add(ord); }
@@ -420,6 +602,7 @@ export function markOverdue(text, ords) {
 
 /* The Session Log is the one body surface a mechanical writer may add to, and C-13.2 requires an entry whenever
    last_updated moves. */
+/** @param {string} text @param {string} checked @param {string} line @returns {string} */
 function withSessionEntry(text, checked, line) {
   const entry = "### Session " + checked + "\n\n" + line + "\n";
   const at = text.indexOf("## Session Log");
@@ -433,31 +616,38 @@ function withSessionEntry(text, checked, line) {
    `monitoring.frequency` to that word, and `last_updated` to `at`, line by line, so nothing else can move (R34's reason:
    reformatting is a change). A document with no `monitoring` block gains one at the end of its front matter. Null when
    there is no front matter. */
+/** @param {string} text @param {boolean} enabled @param {string | null} frequency @param {string} at @returns {string | null} */
 function withMonitoring(text, enabled, frequency, at) {
   const lines = String(text).split("\n");
   if (lines[0] !== "---") return null;
   const close = lines.indexOf("---", 1);
   if (close < 0) return null;
   const fm = lines.slice(1, close);
+  /** @param {string[]} block @param {string} key @param {string} value @param {string} indent */
   const set = (block, key, value, indent) => {
     const i = block.findIndex((l) => new RegExp(`^\\s+${key}:`).test(l));
-    if (i >= 0) block[i] = `${block[i].match(/^\s+/)[0]}${key}: ${value}`;
+    /* the line found begins with white space, so its lead is always read */
+    const lead = i >= 0 ? (block[i] ?? "").match(/^\s+/) : null;
+    if (i >= 0) block[i] = `${lead ? lead[0] : ""}${key}: ${value}`;
     else block.push(`${indent}${key}: ${value}`);
   };
   let start = fm.findIndex((l) => /^monitoring:/.test(l));
+  /** @type {string[]} */
   let block;
   if (start < 0) { start = fm.length; block = []; fm.push("monitoring:"); }
   else {
     let end = start + 1;
-    while (end < fm.length && (/^\s+\S/.test(fm[end]) || fm[end].trim() === "")) end++;
-    while (end > start + 1 && fm[end - 1].trim() === "") end--;
+    while (end < fm.length && (/^\s+\S/.test(fm[end] ?? "") || (fm[end] ?? "").trim() === "")) end++;
+    while (end > start + 1 && (fm[end - 1] ?? "").trim() === "") end--;
     block = fm.slice(start + 1, end);
     /* a value on the key's own line is no block the record's grammar reads (it reads no inline map): the key is
        written as a block */
     fm[start] = "monitoring:";
     fm.splice(start + 1, end - start - 1);
   }
-  const indent = (block.find((l) => /^\s+\S/.test(l)) || "  x").match(/^\s+/)[0];
+  /* the line chosen begins with white space, so its lead is always read */
+  const lead = (block.find((l) => /^\s+\S/.test(l)) || "  x").match(/^\s+/);
+  const indent = lead ? lead[0] : "  ";
   set(block, "enabled", String(enabled), indent);
   if (frequency != null) set(block, "frequency", frequency, indent);
   fm.splice(start + 1, 0, ...block);
@@ -467,28 +657,40 @@ function withMonitoring(text, enabled, frequency, at) {
 }
 
 /** R17, R52: one recorded setting as the plan row and the act state it: the frequency, the reason (a canned key with
- *  its sentence, or the member's own words), who set it and when. */
+ *  its sentence, or the member's own words), who set it and when. A stored reason is one of the canned keys, as R52's act
+ *  checks before it writes.
+ *  @param {MonitorAddressFrequencyRow} x @returns {SettingView} */
 function settingView(x) {
   const custom = x.reason === CUSTOM_REASON;
+  if (custom)
+    return { address: x.address_norm, seq: Number(x.seq), frequency: x.frequency ?? null, reason: x.reason,
+             text: x.reason_text ?? null, author: x.author, at: x.at };
   return { address: x.address_norm, seq: Number(x.seq), frequency: x.frequency ?? null, reason: x.reason,
-           ...(custom ? { text: x.reason_text ?? null } : { sentence: ADDRESS_FREQUENCY_REASONS[x.reason] ?? null }),
+           sentence: (ownKey(ADDRESS_FREQUENCY_REASONS, x.reason) ? ADDRESS_FREQUENCY_REASONS[x.reason] : undefined) ?? null,
            author: x.author, at: x.at };
 }
 
-/** R71: one recorded end date as the plan row and the act state it: the day (or null), who set it and when. */
+/** R71: one recorded end date as the plan row and the act state it: the day (or null), who set it and when.
+ *  @param {MonitorAddressEndRow} x @returns {EndView} */
 function endView(x) {
   return { address: x.address_norm, seq: Number(x.seq), until: x.until ?? null, by: x.set_by, at: x.at };
 }
 
 /* R71, R32: what a row says of its address's end: `until` the day the latest setting holds, with who set it and when
    (`until_set`), or `until: null` with `ends: "none_set"`. */
+/** @param {{readonly end_settings?: readonly EndView[] | undefined} | null | undefined} row @returns {EndOf} */
 function endOf(row) {
-  const h = Array.isArray(row && row.end_settings) ? row.end_settings : [];
+  const h = row && isList(row.end_settings) ? row.end_settings : [];
   const cur = h.length ? h[h.length - 1] : null;
-  return cur && cur.until ? { until: cur.until, until_set: { by: cur.by, at: cur.at } } : { until: null, ends: "none_set" };
+  if (cur && cur.until) return { until: cur.until, until_set: { by: cur.by, at: cur.at } };
+  return { until: null, ends: "none_set" };
 }
 
+/** What `fn` answers, or null when it throws. @template T @param {() => T} fn @returns {T | null} */
+function orNull(fn) { try { return fn(); } catch { return null; } }
+
 /* R34 (T45): the calendar day `n` days after `day` (YYYY-MM-DD), as a day; null when `day` is not one. */
+/** @param {unknown} day @param {number} n @returns {string | null} */
 function addDays(day, n) {
   if (!isCalendarDate(day)) return null;
   const t = Date.parse(`${day}T00:00:00Z`) + n * 86400000;
@@ -498,14 +700,15 @@ function addDays(day, n) {
 /* R34 (T45; action-clocks' `due_at` rule): the instant, in milliseconds, of an entry's time of day `dueAt`
    (`YYYY-MM-DDTHH:MM[:SS]`) in `zone`; null when it cannot be read, or when that wall time occurs twice or never that
    day in the zone (the entry is then read by its date alone, never marked early). */
+/** @param {unknown} dueAt @param {unknown} zone @returns {number | null} */
 function instantOfDueAt(dueAt, zone) {
   const m = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2})(:\d{2})?$/.exec(String(dueAt || ""));
   if (!m || typeof zone !== "string" || !zone) return null;
   const precision = m[2] ? "second" : "minute";
-  let b = null;
-  try { b = bounds({ value: m[0], precision, zone }); } catch { b = null; }
-  const lo = b && typeof b.earliest === "string" ? Date.parse(b.earliest) : NaN;
-  const hi = b && typeof b.latest === "string" ? Date.parse(b.latest) : NaN;
+  /* civil-time's refusal carries neither instant, so it reads as no bounds */
+  const b = orNull(() => bounds({ value: m[0], precision, zone }));
+  const lo = b && "earliest" in b && typeof b.earliest === "string" ? Date.parse(b.earliest) : NaN;
+  const hi = b && "latest" in b && typeof b.latest === "string" ? Date.parse(b.latest) : NaN;
   if (!Number.isFinite(lo) || !Number.isFinite(hi) || hi - lo !== (precision === "minute" ? 60000 : 1000)) return null;
   return lo;
 }
@@ -515,6 +718,7 @@ function instantOfDueAt(dueAt, zone) {
    (the entry's own zone, else the action's, as that read answers them). Null for a date-only entry (both null), for an
    item naming no zone, and for a wall time the zone skips or repeats that day: the entry is then read by its date alone,
    never marked early. Never throws. */
+/** @param {PendingItem | null | undefined} it @returns {number | null} */
 function dueInstantOf(it) {
   try {
     if (!it || typeof it.date !== "string" || typeof it.due_at !== "string" || !it.due_at.startsWith(`${it.date}T`)) return null;
@@ -523,26 +727,29 @@ function dueInstantOf(it) {
 }
 
 /* R34 (civil-time R1): the local day (`YYYY-MM-DD`) of the instant `ms` in `zone`; null when it cannot be read. */
+/** @param {number} ms @param {string} zone @returns {string | null} */
 function localDayOf(ms, zone) {
-  let d = null;
-  try { d = localDay(stampInstant("second", ms), zone); } catch { d = null; }
+  const d = orNull(() => localDay(stampInstant("second", ms), zone));
   return typeof d === "string" ? d : null;
 }
 /* R50 (civil-time R7): the instant, in milliseconds, the local day after `day` starts in `zone`; null when it cannot be
    read (a day civil-time refuses, an unknown zone). */
+/** @param {string} day @param {string} zone @returns {number | null} */
 function startOfDayAfter(day, zone) {
-  let r = null;
-  try { r = dayRange(day, day, zone); } catch { r = null; }
-  const t = r && typeof r.end === "string" ? Date.parse(r.end) : NaN;
+  const r = orNull(() => dayRange(day, day, zone));
+  const t = r && "end" in r && typeof r.end === "string" ? Date.parse(r.end) : NaN;
   return Number.isFinite(t) ? t : null;
 }
 
 /* R75–R77: what `named-requests.mjs` reads of this file, handed over so it imports nothing from here */
 const HELPERS = Object.freeze({ withSessionEntry, monitorIntervalMs });
 
+/** A read's `limit` as asked: a whole number from 1, at most `max`; anything else is `dflt`.
+ *  @param {unknown} v @param {number} dflt @param {number} max @returns {number} */
 const clampLimit = (v, dflt, max) => { const n = Math.floor(Number(v)); return Number.isFinite(n) && n > 0 ? Math.min(n, max) : dflt; };
 
 export class Monitoring {
+  /** @type {MonitoringReach} */
   #deps;
   /* MEASURED 2026-08-04, and it is the reason the guard below exists: a tick that
      reaches op=acquire over env.SELF re-enters this same Durable Object, and that
@@ -556,37 +763,66 @@ export class Monitoring {
      instance, one isolate, the flag lives exactly as long as the tick does (R22). The ticks now call `monitor` and
      `acquire` in process (R23, N222), so the re-entry through the Worker is gone, but an alarm armed by anything a
      tick does (an in-process acquire enqueueing an inbox task) can still fire underneath it, and the guard stays. */
+  /** @type {Set<string>} the consumers whose tick is running */
   #tickRunning = new Set();
 
+  /* A Monitoring made with nothing (`new Monitoring()`) fails at its storage, as it always has: the default is read as
+     the parts it is not. */
+  /** @param {MonitoringParts} [parts] */
   constructor({ storage, record, membership, promotion, host = null, env = null, now = null, fetch = null,
                 governor = null, provenance = null, capture = null, observationLog = null, intent = null,
-                actionClocks = null, escalation = null, publication = null, caseImport = null, investigation = null } = {}) {
+                actionClocks = null, escalation = null, publication = null, caseImport = null, investigation = null }
+                = /** @type {MonitoringParts} */ ({})) {
+    /** @type {MonitoringSql} */
     this.sql = storage.sql;
+    /** @type {RecordCore} */
     this.record = record;
+    /** @type {Membership} */
     this.membership = membership;
+    /** @type {Promotion} */
     this.promotion = promotion;
+    /** @type {MonitoringEnv} */
     this.env = env && typeof env === "object" ? env : {};
+    /** @type {() => number} the clock, ms since the epoch */
     this.now = typeof now === "function" ? now : () => Date.now();
     this.#deps = { host, fetch, governor, provenance, capture, observationLog, intent, actionClocks, escalation, publication,
                    caseImport, investigation };
   }
 
-  get governor() { return this.#deps.governor ||= governorOf(this.#deps.host, { env: this.env }); }
-  get provenance() { return this.#deps.provenance ||= provenanceOf(this.#deps.host); }
-  get capture() { return this.#deps.capture ||= captureOf(this.#deps.host); }
-  get observationLog() { return this.#deps.observationLog ||= observationLogOf(this.#deps.host); }
-  get intent() { return this.#deps.intent === undefined ? null : (this.#deps.intent ||= intentOf(this.#deps.host)); }
-  get actionClocks() { return this.#deps.actionClocks ||= actionClocksOf(this.#deps.host); }
-  get escalation() { return this.#deps.escalation ||= escalationOf(this.#deps.host); }
-  get publication() { return this.#deps.publication === undefined ? null : (this.#deps.publication ||= publicationOf(this.#deps.host)); }
-  get caseImport() { return this.#deps.caseImport ||= caseImportOf(this.#deps.host); }
-  get investigation() { return this.#deps.investigation ||= investigationOf(this.#deps.host); }
+  /* The host the other modules are reached on. A Monitoring made with no host hands their factories none, which refuse
+     it there, as they always have: the host is read as the one they accept. */
+  /** @returns {MonitoringHost} */
+  #reachHost() { return /** @type {MonitoringHost} */ (this.#deps.host); }
+
+  /** @returns {HostGovernor} */
+  get governor() { return this.#deps.governor ||= governorOf(this.#reachHost(), { env: this.env }); }
+  /** @returns {ProvenanceService} */
+  get provenance() { return this.#deps.provenance ||= provenanceOf(this.#reachHost()); }
+  /** @returns {Capture} */
+  get capture() { return this.#deps.capture ||= captureOf(this.#reachHost()); }
+  /** @returns {ObservationLog} */
+  get observationLog() { return this.#deps.observationLog ||= observationLogOf(this.#reachHost()); }
+  /** @returns {Intent | null} */
+  get intent() { return this.#deps.intent === undefined ? null : (this.#deps.intent ||= intentOf(this.#reachHost())); }
+  /** @returns {ActionClocks} */
+  get actionClocks() { return this.#deps.actionClocks ||= actionClocksOf(this.#reachHost()); }
+  /** @returns {Escalation} */
+  get escalation() { return this.#deps.escalation ||= escalationOf(this.#reachHost()); }
+  /** @returns {Publication | null} */
+  get publication() { return this.#deps.publication === undefined ? null : (this.#deps.publication ||= publicationOf(this.#reachHost())); }
+  /** @returns {CaseImport} */
+  get caseImport() { return this.#deps.caseImport ||= caseImportOf(this.#reachHost()); }
+  /** @returns {Investigation} */
+  get investigation() { return this.#deps.investigation ||= investigationOf(this.#reachHost()); }
   /** R80: the capture's profile, acquisition's own `profileOf` over the bytes the store now holds (the headers the tick saw, the
    *  entry's locator, the file name it ends in, the combined jurisdiction view), so a textual copy is read as text and a copy of any
-   *  other format is known by its bytes. A profile that cannot be made is null: the copy is still filed (R9), without one. */
+   *  other format is known by its bytes. A profile that cannot be made is null: the copy is still filed (R9), without one.
+   *  @param {EvidenceStore} ev @param {MonitorCapture} cap @param {FetchedContext | null} ctx @param {BaselineEntry | null} base
+   *  @param {string} locator @returns {Promise<CaptureProfile | null>} */
   async #copyProfile(ev, cap, ctx, base, locator) {
     try {
       const at = base && typeof base.locator === "string" ? base.locator : locator;
+      /** @type {string | null} */
       let name = null;
       try { const seg = new URL(String(at)).pathname.split("/").pop(); name = seg ? decodeURIComponent(seg) : null; } catch { name = null; }
       return await profileOf({ ev, sha: cap.sha256, ct: cap.content_type, total: cap.bytes, headers: (ctx && ctx.headers) || {},
@@ -597,12 +833,18 @@ export class Monitoring {
 
   /** R79: the register file `file` with a document entry for the copy the tick filed (`cap`): its locator (the baseline entry's, else
    *  `locator`), file, retrieval instant, authority as the baseline entry states it, origin, and the capture block with the content type
-   *  and digest. An entry already naming the digest is left as it is. Never throws: an unreadable register is returned unchanged. */
+   *  and digest. An entry already naming the digest is left as it is. Never throws: an unreadable register is returned unchanged.
+   *  @param {CarriedText} file @param {MonitorCapture} cap @param {BaselineEntry | null} base @param {string} locator
+   *  @returns {Promise<CarriedText>} */
   async #withCopyEntry(file, cap, base, locator) {
+    /** @type {unknown} */
     let reg;
     try { reg = JSON.parse(file.text); } catch { return file; }
-    if (!reg || !Array.isArray(reg.documents) || reg.documents.some((d) => d && d.capture && d.capture.sha256 === cap.sha256)) return file;
-    const kind = base && base.origin && typeof base.origin === "object" ? base.origin.kind : null;
+    if (!isFields(reg) || !isList(reg.documents)
+        || reg.documents.some((d) => isFields(d) && isFields(d.capture) && d.capture.sha256 === cap.sha256)) return file;
+    const documents = reg.documents;
+    const origin = base && isFields(base.origin) ? base.origin : null;
+    const kind = origin ? origin.kind : null;
     const at = base && typeof base.locator === "string" ? base.locator : locator;
     const entry = {
       file: cap.file, locator: at, retrieved: cap.retrieved,
@@ -619,27 +861,34 @@ export class Monitoring {
         evidence: localize("monitoring.index.copy_hop_evidence", "first-party https fetch by the monitor tick, hashed at receipt"),
         bound: false, via: "direct",
       }],
-      origin: kind === "named_request" || kind === "sweep" ? base.origin : { kind: "named_request" },
+      origin: kind === "named_request" || kind === "sweep" ? origin : { kind: "named_request" },
       attestation_attempts: [],
       capture: { method: localize("monitoring.index.copy_method", "bio-plane monitor tick, https fetch, hashed at receipt"),
                  grade: EARNED_CAPTURE_CEILING, actor_class: "daemon", actor: MONITOR_AUTHOR, sha256: cap.sha256, encoding: "binary",
                  bytes: cap.bytes, ...(cap.content_type ? { content_type: cap.content_type } : {}) },
     };
-    const text = JSON.stringify({ ...reg, documents: [...reg.documents, entry] }, null, 2);
+    const text = JSON.stringify({ ...reg, documents: [...documents, entry] }, null, 2);
     return { path: file.path, text, bytes: new TextEncoder().encode(text).length, sha256: await sha256Hex(text) };
   }
 
+  /** @param {string} u @param {FetchInit} [init] @returns {Promise<Response>} */
   #fetch(u, init) { return (this.#deps.fetch || globalThis.fetch)(u, init); }
 
+  /* Rows as the host's SQL answers them; each read decodes the rows of its own tables where it reads them. */
+  /** @param {string} q @param {...unknown} a @returns {MonitoringColumns[]} */
   #rows(q, ...a) { return [...this.sql.exec(q, ...a)]; }
-  #one(q, ...a) { const r = this.#rows(q, ...a); return r.length ? r[0] : null; }
+  /** @param {string} q @param {...unknown} a @returns {MonitoringColumns | null} */
+  #one(q, ...a) { const r = this.#rows(q, ...a); return r[0] ?? null; }
 
+  /** The tables, and the columns added since (R41). @returns {void} */
   migrate() { migrateMonitoring(this.sql); }
 
   /** R46 (N266): the rows held in R41's three tables, whole-store, for `op=stats` (whose wire keys these are), read
    *  through record-core's `counts` since R51 registers it. Synchronous, writes nothing, never throws: a table that
-   *  cannot be counted answers null. */
+   *  cannot be counted answers null.
+   *  @returns {MonitoringCounts} */
   counts() {
+    /** @param {string} t @returns {number | null} */
     const n = (t) => { try { const r = this.#one(`SELECT count(*) c FROM ${t}`); return r ? Number(r.c) : null; } catch { return null; } };
     return { monitorFired: n("monitor_fired"), monitorTickEpoch: n("monitor_tick_epoch"),
              monitorAddressType: n("monitor_address_type") };
@@ -651,7 +900,8 @@ export class Monitoring {
 
   /** N116: the combined view of the instance's active jurisdiction profiles (record-core's `jurisdiction_profiles`,
    *  `jurisdictions.combine`), passed to `identify`, `doctypeFor` and `assess`, as capture R17 passes it. An instance
-   *  that has never set the setting passes none, which is docprofile's own no-view reading. */
+   *  that has never set the setting passes none, which is docprofile's own no-view reading.
+   *  @returns {View | undefined} */
   #view() {
     const ids = typeof this.record.getSetting === "function" ? this.record.getSetting("jurisdiction_profiles") : null;
     if (ids == null) return undefined;
@@ -661,13 +911,15 @@ export class Monitoring {
 
   /** R34, R50 (K1444 (iii)): the zone a clock entry's day is read in, as `actions` R12 and its R33 write bound read it:
    *  the active profiles' combined view's `time_zone`, or null when none is held or the view cannot be read (the
-   *  profiles disagree, so it is withheld). Never the UTC day in its place. Never throws. */
+   *  profiles disagree, so it is withheld). Never the UTC day in its place. Never throws.
+   *  @returns {string | null} */
   #zone() {
     try { /* K5292 (jurisdictions R98): the team's governing zone first */
       const g = typeof this.record.getSetting === "function"
         ? governingZone(this.record.getSetting("jurisdiction_profiles"), this.record.getSetting("team_time_zone")) : null;
       if (g) return g;
     } catch { /* read the view below */ }
+    /** @type {View | undefined} */
     let v;
     try { v = this.#view(); } catch { return null; }
     const tz = v && typeof v === "object" ? v.time_zone : null;
@@ -679,15 +931,19 @@ export class Monitoring {
      the capture store under the one capture key and verified against the baseline sha; each way that fails
      is a named `basis`, never a substitute. `content` is the fetched document's type and
      contract (for the cadence), determined whether or not a comparison could be made. */
+  /** @param {{baseline: string | null, bytes: Uint8Array | null, ctx: FetchedContext | null, beforeAt: string | null,
+   *    afterAt: string, view: View | undefined}} tick */
   async #assess({ baseline, bytes, ctx, beforeAt, afterAt, view }) {
     if (!bytes || !ctx) return { assessment: null, content: null, basis: localize("monitoring.why.source_served_document", "the source served no document to assess") };
     const asText = profilesAsText(ctx.content_type, bytes.length, false);
     if (!asText) return { assessment: null, content: null,
       basis: localize("monitoring.why.fetched_document_read", "the fetched document is not read as text, and assess reads text documents only") };
     const text = new TextDecoder("utf-8", { fatal: false }).decode(bytes);
-    const v = view ? { view } : {};
-    const id = identify({ ...ctx, text, ...v });
-    const dt = doctypeFor({ ...ctx, text, handler: id.handler, kind: id.kind, ...v });
+    /* each context is the fetched one, its members named, with the view where one is held */
+    const { headers, locator, content_type } = ctx;
+    const id = identify(view ? { headers, locator, content_type, text, view } : { headers, locator, content_type, text });
+    const dt = doctypeFor(view ? { headers, locator, content_type, text, handler: id.handler, kind: id.kind, view }
+      : { headers, locator, content_type, text, handler: id.handler, kind: id.kind });
     /* `id.shell` is whether THIS document is an empty frame (a CERTAIN client-rendered match, site-profiles R2, G140);
        `id.handler.shell` is only the handler's class, true of a POSSIBLE or LIKELY match too. */
     const content = { type: id.shell ? null : dt.type.key, confidence: dt.confidence,
@@ -696,21 +952,25 @@ export class Monitoring {
     const store = typeof this.record.evidenceStore === "function" ? this.record.evidenceStore() : null;
     if (!store)
       return { assessment: null, content, basis: "R2 is not configured on this instance, so the baseline's bytes are not reachable" };
+    /** @type {Uint8Array} */
     let before;
     try {
       const o = await store.get(baseline);
       if (!o) return { assessment: null, content, basis: localize("monitoring.why.baseline_bytes_held", "the baseline's bytes are not held under its capture key") };
       before = new Uint8Array(await o.arrayBuffer());
     } catch (e) {
-      return { assessment: null, content, basis: localize("monitoring.why.baseline_bytes_read", "the baseline's bytes could not be read: {baseline}", { baseline: String(String(e && e.message || e).slice(0, 90)) }) };
+      return { assessment: null, content, basis: localize("monitoring.why.baseline_bytes_read", "the baseline's bytes could not be read: {baseline}", { baseline: String(thrownText(e).slice(0, 90)) }) };
     }
     if (createSha256().update(before).hex() !== baseline)
       return { assessment: null, content, basis: localize("monitoring.why.bytes_held_baseline", "the bytes held under the baseline's capture key do not hash to it, so they are not compared") };
+    /** @type {Assessment} */
     let r;
     try {
-      r = await assess(before, bytes, { ...ctx, ...v, sha256: sha256Hex, before_at: beforeAt || null, after_at: afterAt, now: afterAt });
+      r = await assess(before, bytes, view
+        ? { headers, locator, content_type, view, sha256: sha256Hex, before_at: beforeAt || null, after_at: afterAt, now: afterAt }
+        : { headers, locator, content_type, sha256: sha256Hex, before_at: beforeAt || null, after_at: afterAt, now: afterAt });
     } catch (e) {
-      return { assessment: null, content, basis: localize("monitoring.why.assess_run", "assess could not run: {baseline}", { baseline: String(String(e && e.message || e).slice(0, 90)) }) };
+      return { assessment: null, content, basis: localize("monitoring.why.assess_run", "assess could not run: {baseline}", { baseline: String(thrownText(e).slice(0, 90)) }) };
     }
     return { content, basis: localize("monitoring.why.assessed_against_baseline", "assessed against the baseline's own bytes ({baseline}…)", { baseline: String(baseline.slice(0, 12)) }),
       assessment: { verdict: r.verdict, meaningful: r.meaningful ?? null, significance: r.significance ?? null,
@@ -720,7 +980,8 @@ export class Monitoring {
   }
 
   /** R25: the tick's outcome at the document address, recorded with capture's reachability (its R8), so a monitored
-   *  source that stops answering reaches the fallback. A failed record does not fail the tick. */
+   *  source that stops answering reaches the fallback. A failed record does not fail the tick.
+   *  @param {string} addressNorm @param {string} outcome @param {number | null} status @param {string} at */
   async #recordOutcome(addressNorm, outcome, status, at) {
     try {
       const r = await this.capture.recordSourceOutcome({ addressNorm, outcome, status, at });
@@ -3425,18 +3686,27 @@ export class Monitoring {
   }
 }
 
+/** @type {WeakMap<object, Monitoring>} */
 const instances = new WeakMap();
+/** A host's storage; a storage handed in bare is its own.
+ *  @param {MonitoringHost | MonitoringStorage} host @returns {MonitoringStorage} */
+const storageOf = (host) => (host && host.storage ? host.storage : host);
 
-/** K61: the one Monitoring for this object's storage, created on the first call; `deps` is read on that call only. */
+/** K61: the one Monitoring for this object's storage, created on the first call; `deps` is read on that call only.
+ *  @param {MonitoringHost} host the Durable Object's state
+ *  @param {MonitoringDeps | null} [deps]
+ *  @returns {Monitoring} */
 export function monitoringOf(host, deps) {
-  const storage = host && host.storage ? host.storage : host;
+  const storage = storageOf(host);
   let m = instances.get(storage);
   if (!m) {
+    /** @type {MonitoringDeps} */
     const d = deps || {};
     const record = d.record || recordOf(host);
     const membership = d.membership || membershipOf(host, { record });
     const promotion = d.promotion || promotionOf(host, { record, membership });
-    m = new Monitoring({ ...d, host, storage: d.storage || storage, record, membership, promotion });
+    const made = new Monitoring({ ...d, host, storage: d.storage || storage, record, membership, promotion });
+    m = made;
     instances.set(storage, m);
     m.migrate();
     record.declarePurge("monitoring", [...MONITORING_TABLES]);
@@ -3444,13 +3714,14 @@ export function monitoringOf(host, deps) {
        whatever `hid` names: these tables name no bundle. A record with no `registerCounts` (a test's stand-in) is not
        asked. */
     if (typeof record.registerCounts === "function")
-      record.registerCounts("monitoring", [...MONITORING_COUNT_KEYS], () => m.counts());
-    promotion.registerStep("monitoring", { check: (c) => m.gatheringCheck(c) });
-    record.registerAuditCheck("monitoring", (image) => m.audit(image));
-    promotion.onCommitted("monitoring", (n) => m.actionCommitted(n));
-    const intent = d.intent === null ? null : m.intent;
+      record.registerCounts("monitoring", [...MONITORING_COUNT_KEYS], () => made.counts());
+    promotion.registerStep("monitoring", { check: (c) => made.gatheringCheck(c) });
+    record.registerAuditCheck("monitoring", (image) => made.audit(image));
+    promotion.onCommitted("monitoring", (/** @type {CommittedNotice} */ n) => made.actionCommitted(n));
+    const intent = d.intent === null ? null : made.intent;
     if (intent && typeof intent.registerSource === "function")
-      intent.registerSource("monitoring", ({ project, viewer } = {}) => m.proposals({ project, viewer }));
+      intent.registerSource("monitoring",
+        (/** @type {{project?: string | null, viewer?: Viewer}} */ { project, viewer } = {}) => made.proposals({ project, viewer }));
   }
   return m;
 }
@@ -3488,10 +3759,14 @@ export const DECLARED_OPS = Object.freeze({
 });
 
 /** The module's routes in the Durable Object (K3), as entries of the plane's store op map (`plane/store.mjs`). `viewer`, `actorClass`
- *  and `actor` are the control plane's stamps, read from the query, so a caller's own copy never wins. */
+ *  and `actor` are the control plane's stamps, read from the query, so a caller's own copy never wins. The body's
+ *  fields are handed on as sent: each member checks what it reads.
+ *  @param {Monitoring} m @param {URL} url @param {unknown} body the request's body, as parsed */
 export function monitoringOps(m, url, body) {
+  /** @param {string} k @returns {string | null} */
   const q = (k) => url.searchParams.get(k);
-  const b = body && typeof body === "object" ? body : {};
+  /** @type {Fields} */
+  const b = isFields(body) ? body : {};
   return {
     monitor: () => m.monitor({ bundleId: b.bundleId ?? null, viewer: q("viewer"), actorClass: q("actorClass") || "machine",
                                actor: q("actor") || null }),
@@ -3516,6 +3791,22 @@ export function monitoringOps(m, url, body) {
   };
 }
 
+/** What `storeRefusal` is handed (control-plane R23, R25): a refusal (`ok: false` below 500) with the store's reply, or a
+ *  silence with the correlation id of a `STORE_INTERNAL_ERROR` where it gave one.
+ *  @typedef {{refused?: boolean, reply?: {body: object, status: number} | null, correlation?: string | undefined}} StoreRefusal */
+/** What the control plane's envelope reader (`doAnswer`) answers of the Durable Object's reply: whether the store
+ *  answered, and its answer (the `monitor` service's `{status, body}`, read here), beside a refusal's or a silence's parts.
+ *  @typedef {StoreRefusal & {answered?: boolean, result?: unknown}} StoreEnvelope */
+/** What the plane's door hands `monitorOp` (K72 (11)): the control plane's envelope (`json`, `requiredArgument`,
+ *  `storeSilent`, `storeRefusal`, `doAnswer`) and what it decided of the caller (`viaSession` and `sessViewer` for a
+ *  member's session, `cls` for a credential), with the store's name. `R` is what its envelope answers, `P` what the
+ *  store's stub answers, which only `doAnswer` reads.
+ *  @template R, P
+ *  @typedef {{json(body: object, status: number): R, storeSilent(op: string, correlation?: string): R,
+ *  storeRefusal?: ((out: StoreRefusal) => R) | null | undefined,
+ *  requiredArgument(op: string, argument: string, shape: string, error: string): Fields,
+ *  doAnswer?: ((pending: P) => Promise<StoreEnvelope>) | null | undefined, viaSession?: boolean,
+ *  sessViewer?: string | null, storeName?: string, cls?: string}} MonitorDoor */
 /** R1–R10 from the Worker (the plane's door, `plane/door.mjs`, routes `op=monitor` here, K72 (11)): the method check, the required
  *  argument and the envelope are the control plane's (`json`, `requiredArgument`, `storeSilent`, `storeRefusal`, passed in
  *  with what it decided of the caller: `viaSession` and `sessViewer` for a member's session, `cls` for a credential);
@@ -3528,18 +3819,25 @@ export function monitoringOps(m, url, body) {
  *  which it hands in (as it does for `knockOp`, K372), and the answer's verdict is declared as a literal before the
  *  store's body is spread, so the verdict reader classifies it. N313 (K231: one rule, one site): this module holds no
  *  reading of the envelope of its own; a call that hands no `doAnswer` has no way to read the store's answer, so the
- *  store is not asked and its answer is named silent. */
+ *  store is not asked and its answer is named silent.
+ *  @template R, P
+ *  @param {Request} req the caller's request
+ *  @param {{fetch: (req: Request) => P}} store the Durable Object's stub
+ *  @param {MonitorDoor<R, P>} door
+ *  @returns {Promise<R>} */
 export async function monitorOp(req, store, { json, storeSilent, storeRefusal = null, requiredArgument, doAnswer,
                                               viaSession = false, sessViewer = null, storeName, cls }) {
   if (req.method !== "POST") return json({ ok: false, error: "monitor is a POST" }, 405);
+  /** @type {unknown} */
   const body = await req.json().catch(() => null);
-  const bundleId = body?.bundleId;
+  const bundleId = isFields(body) ? body.bundleId : undefined;
   if (typeof bundleId !== "string" || !bundleId)
     return json({ ok: false, ...requiredArgument("monitor", "bundleId",
       "a non-empty string in the POST body", "monitor needs a bundleId") }, 400);
   if (typeof doAnswer !== "function") return storeSilent("monitor");
   const stamp = viaSession ? sessViewer : `${MACHINE_CLASS_PREFIX}${cls}`;
   const qs = new URLSearchParams({ viewer: stamp || "", actorClass: viaSession ? "member" : "machine", actor: stamp || "" });
+  /** @type {StoreEnvelope} */
   let out;
   try {
     out = await doAnswer(store.fetch(new Request(`http://do/monitor?${qs}`, {
@@ -3553,7 +3851,7 @@ export async function monitorOp(req, store, { json, storeSilent, storeRefusal = 
     return typeof storeRefusal === "function" ? storeRefusal(out) : json(out.reply.body, out.reply.status);
   if (!out.answered) return storeSilent("monitor", out.correlation);
   const r = out.result;
-  if (!r || typeof r.status !== "number" || !r.body || typeof r.body !== "object") return storeSilent("monitor");
+  if (!isFields(r) || typeof r.status !== "number" || !isFields(r.body)) return storeSilent("monitor");
   /* The verdict first, as a literal on each branch (D-240): the store's `ok` is carried by the spread, so the two
      cannot disagree. */
   if (r.body.ok === true) return json({ ok: true, ...r.body, store: storeName, tokenClass: cls }, r.status);
