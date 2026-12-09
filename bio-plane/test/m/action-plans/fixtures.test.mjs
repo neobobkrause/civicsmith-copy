@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { planRead } from "./fixtures.mjs";
-import { seeded, opened, V, by } from "./fixture.mjs";
+import { seeded, opened, V, present } from "./fixture.mjs";
 import { noSuchPlan, ACTION_PLAN_CHECKS } from "../../../src/action-plans/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 
@@ -14,7 +14,8 @@ test("R6, R35: the planRead fixture answers a plan a viewer may see, and an unkn
   assert.equal(f.unknownAnswer.ok, false);
   assert.equal(f.unknownAnswer.code, "NO_SUCH_PLAN");
   assert.equal(f.unknownAnswer.check, ACTION_PLAN_CHECKS.NO_SUCH_PLAN.check);
-  assert.equal(f.unseenAnswer.code, "NO_SUCH_PLAN", "a plan the viewer may not see answers as absent (control)");
+  /* the code read only where the answer has one (a read of a member it lacks is undefined) */
+  assert.equal("code" in f.unseenAnswer ? f.unseenAnswer.code : undefined, "NO_SUCH_PLAN", "a plan the viewer may not see answers as absent (control)");
   assert.deepEqual(f.unseenAnswer, noSuchPlan(f.id));
 });
 
@@ -42,18 +43,19 @@ test("R46: the planRead fixture's plansToLookAgain answers nothing before the lo
 test("R30: the plan-mode open check refuses a closed plan with PLAN_CLOSED, check, translation and detail, whole", () => {
   const w = seeded();
   opened(w, [w.SI]);
-  assert.equal(w.ap.planClose({ id: w.PL, reason: "closing", ...by("bob") }).ok, true);
+  assert.equal(w.ap.planClose({ id: w.PL, reason: "closing", author: V("bob"), viewer: V("bob") }).ok, true);
   const contract = { ok: false, reason: "PLAN_CLOSED", code: "PLAN_CLOSED", check: "C-124.10",
                      translation: word("refusal.PLAN_CLOSED"), plan: w.PL };
-  const real = w.reg.checks.find((c) => c.mode === "plan").fn({ contextType: "project", contextId: w.P, plan: w.PL,
-                                                              actor: V("bob"), viewer: V("bob") });
+  const real = present(present(w.reg.checks.find((c) => c.mode === "plan"), "fn").fn({ contextType: "project", contextId: w.P, plan: w.PL,
+                                                              actor: V("bob"), viewer: V("bob") }), "detail");
   assert.equal(typeof real.detail, "string");
-  assert.ok(real.detail.length > 0);
+  /* the detail is a string here (asserted just above), so this asserts its length, as before */
+  assert.ok(typeof real.detail === "string" && real.detail.length > 0);
   const { detail, ...rest } = real;
   assert.deepEqual(rest, contract);
   /* control: the same check passes an open plan, so the refusal is the closing's */
   const open = seeded();
   opened(open, [open.SI]);
-  assert.equal(open.reg.checks.find((c) => c.mode === "plan").fn({ contextType: "project", contextId: open.P, plan: open.PL,
+  assert.equal(present(open.reg.checks.find((c) => c.mode === "plan"), "fn").fn({ contextType: "project", contextId: open.P, plan: open.PL,
                                                                   actor: V("bob"), viewer: V("bob") }), null);
 });
