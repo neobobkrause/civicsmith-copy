@@ -77,7 +77,10 @@ test("R69 R6 R7 R42 R36 (K4557) approving, second approving, recording the sendi
   const cases = [["the action's project", { project: "PROJ", legs: [] }], ["the draft's basis project", {}]];
   for (const [label, over] of cases) {
     const x = invited();
-    const A = x.action({ partners: [{ role: "chair", organisation: "Harbour Watch" }], ...over, ...(over.project ? { project: x.proj } : {}) });
+    /* the action in the world's project where the case names one (each call's literal written out, as one spread with
+       the project or none) */
+    const A = over.project ? x.action({ partners: [{ role: "chair", organisation: "Harbour Watch" }], ...over, project: x.proj })
+      : x.action({ partners: [{ role: "chair", organisation: "Harbour Watch" }], ...over });
     const d = await prepare(x, BO, A);
     assert.equal(d.ok, true, JSON.stringify(d).slice(0, 300));
     /* a draft nobody approved: the invited member may not approve it */
@@ -140,6 +143,7 @@ test("R69 R1 R5 R6 R7 (K4557) controls: an administrator who has not joined is r
   x.member("root", { role: "admin" });
   /* an administrator sees a project's contents only where it is discoverable (membership D54); sight is not position */
   assert.notEqual(x.membership.projectVisibilitySet({ projectId: x.proj, setting: "discoverable", by: "olive", viewer: V("olive") }).ok, false);
+  /** @type {OpQuery} */
   const ADMIN = { author: V("root"), viewer: V("root") };
   refused(prepare(x, ADMIN, A), "the administrator, not joined");
   /* an action in no project and resting on no determination: nothing to join */

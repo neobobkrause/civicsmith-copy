@@ -54,7 +54,7 @@ test("R66 a contradicted sentence is approved with release and its reason, and w
 /** @param {World} x @param {number} tier */
 const approvedAt = async (x, tier) => {
   /* a Tier 2 filing is a records request, whose profile carries the advisory note a Tier 2 filing opens with */
-  const A = x.action(tier === 2 ? { kind: "records_request", risk_tier: 2, law: "Test Stat. § 1.100" } : { risk_tier: tier });
+  const A = tier === 2 ? x.action({ kind: "records_request", risk_tier: 2, law: "Test Stat. § 1.100" }) : x.action({ risk_tier: tier });
   const d = await prepare(x, A, "To the {{counterparty_role}}: a letter.");
   assert.equal(d.ok, true, JSON.stringify(d).slice(0, 300));
   const ap = await x.op("filingapprove", BO, { filing: d.id });

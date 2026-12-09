@@ -115,7 +115,7 @@ test("R22 every counsel-packet export carries the in-band quartet over the packe
   assert.deepEqual(JSON.parse(stored.inband), e.inband);
   x.clock.now = "2026-09-28T05:00:00Z";
   const e2 = await x.f.counselPacketExport({ id: p.id, author: V("bo"), viewer: V("bo") });
-  ensure(e2.ok && "inband" in e2, JSON.stringify(e2).slice(0, 300));
+  ensure(e2.ok && "inband" in e2 && e2.inband, JSON.stringify(e2).slice(0, 300));
   assert.deepEqual([e2.inband.author, e2.inband.date, e2.inband.hash.sha256], [V("bo"), "2026-09-28T05:00:00Z", rehash(face)]);
 });
 
