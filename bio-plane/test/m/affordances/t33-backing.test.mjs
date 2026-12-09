@@ -6,6 +6,18 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { JUSTIFICATION_REFUSALS, RUNGS } from "../../../src/op-grades/index.mjs";
 import { T33_RUNGS } from "../../../src/op-grades/t33.mjs";
+/* Every op t33.mjs grades, written out so each of its rungs is read by a name the checker reads (S3); the list test
+   holds it to t33.mjs's own keys. */
+/** @type {Array<keyof typeof T33_RUNGS>} */
+const T33_OPS = ["eventgovern", "participantcorrect", "eventmerge", "eventsplit", "eventrelate",
+  "eventrelationwithdraw", "linerecord", "linewithdraw", "moneyrecord", "moneywithdraw", "moneysetinclude",
+  "moneysetexclude", "moneydetectorswitch", "dutyadopt", "dutydeclare", "dutyrevise", "dutywithdraw", "dutymatch",
+  "dutytransition", "identityclaim", "identitywithdraw", "personfact", "personfactwithdraw", "personexpunge",
+  "membertie", "membertiewithdraw", "sourcepersonlink", "interestcheckswitch", "hypothesishold", "hypothesisrevise",
+  "hypothesiswithdraw", "moneyingest", "patternswitch", "workbookbind", "workbookunbind", "workbooklintexplain",
+  "workbookmethodnote", "followbody", "followregister", "followpersonquery", "followportal", "unfollow",
+  "permeetingbody", "lawrelate", "lawwithdraw", "courtlink", "courttreat", "entityidentify", "clockpropose",
+  "airunverify", "capturerequestplatformmark", "capturerequestplatformunmark"];
 
 /* Each op driven below, by its owner, is recorded as it is driven; the last test holds the ops driven to those `t33.mjs` grades
    `reasoned`, so no list of them is held here and a new `reasoned` op in the table that no test drives is seen. */
@@ -88,9 +100,11 @@ test("R19: money's moneywithdraw, moneysetinclude and moneysetexclude, graded `r
   }
   for (const [op, act] of [["moneysetinclude", "include"], ["moneysetexclude", "exclude"]]) {
     const s = mnFix.seeded();
-    const set = s.m.createSet({ purpose: "trail", label: "harbour money trail", by: A }).set_id;
+    const created = s.m.createSet({ purpose: "trail", label: "harbour money trail", by: A });
+    if (created.ok !== true) assert.fail(JSON.stringify(created).slice(0, 300));
+    const set = created.set_id;
     const f = s.rec();
-    const call = (x) => s.m[act]({ setId: set, factId: f, by: A, ...x });
+    const call = (x) => (act === "include" ? s.m.include({ setId: set, factId: f, by: A, ...x }) : s.m.exclude({ setId: set, factId: f, by: A, ...x }));
     backed(op, "NO_REASON", call({}), call({ reason: "follows the transfer" }));
   }
 });
@@ -103,13 +117,17 @@ test("R19: duties' dutyrevise, dutywithdraw, dutymatch and dutytransition, grade
   {
     const w = duFix.world();
     const a = w.declare({ trigger: { kind: "recurrence", rrule: "FREQ=MONTHLY;BYMONTHDAY=1", dtstart: "2026-01-01" }, time: { basis: "commitment" } });
-    const call = (x) => w.duties.revise({ dutyId: a.duty_id, performance: { act: "post the minutes" }, by: B, ...x });
+    const dutyId = "duty_id" in a ? a.duty_id : undefined;
+    if (typeof dutyId !== "string") assert.fail(JSON.stringify(a).slice(0, 300));
+    const call = (x) => w.duties.revise({ dutyId, performance: { act: "post the minutes" }, by: B, ...x });
     backed("dutyrevise", "DUTY_NO_REASON", call({}), call({ reason: "the clause says minutes" }));
   }
   {
     const w = duFix.world();
     const a = w.declare({ trigger: { kind: "recurrence", rrule: "FREQ=MONTHLY;BYMONTHDAY=1", dtstart: "2026-01-01" }, time: { basis: "commitment" } });
-    const call = (x) => w.duties.withdraw({ dutyId: a.duty_id, by: B, ...x });
+    const dutyId = "duty_id" in a ? a.duty_id : undefined;
+    if (typeof dutyId !== "string") assert.fail(JSON.stringify(a).slice(0, 300));
+    const call = (x) => w.duties.withdraw({ dutyId, by: B, ...x });
     backed("dutywithdraw", "DUTY_NO_REASON", call({}), call({ reason: "repealed by the council" }));
   }
   {
@@ -117,17 +135,26 @@ test("R19: duties' dutyrevise, dutywithdraw, dutymatch and dutytransition, grade
     const day = (v) => ({ value: v, precision: "day", zone: ZONE });
     const req1 = w.event({ value: day("2026-02-02"), concerns: [E.clerk] });
     const resp1 = w.event({ value: day("2026-02-10"), concerns: [E.group] });
-    const id = w.declare({ trigger: { kind: "event", event_kind: "communication", entity: E.clerk } }).duty_id;
+    const declared = w.declare({ trigger: { kind: "event", event_kind: "communication", entity: E.clerk } });
+    const id = "duty_id" in declared ? declared.duty_id : undefined;
+    if (typeof id !== "string") assert.fail(JSON.stringify(declared).slice(0, 300));
     const occ = w.duties.occurrencesOf({ dutyId: id, asOf: "2026-03-09T12:00:00Z", from: "2026-01-01", to: "2026-03-31", viewer: B });
-    const k = occ.occurrences.find((o) => o.trigger.ref === req1).key;
+    if (!("occurrences" in occ)) assert.fail(JSON.stringify(occ).slice(0, 300));
+    const first = occ.occurrences.find((o) => o.trigger.ref === req1);
+    if (!first) assert.fail(JSON.stringify(occ).slice(0, 300));
+    const k = first.key;
     const call = (x) => w.duties.matchEvent({ dutyId: id, occurrenceKey: k, eventId: resp1, by: B, ...x });
     backed("dutymatch", "DUTY_NO_REASON", call({}), call({ reason: "the response" }));
   }
   {
     const w = duFix.world();
     const a = w.declare({ trigger: { kind: "date", date: "2026-02-02" } });
-    const key = w.duties.occurrencesOf({ dutyId: a.duty_id, asOf: "2026-03-02T00:00:00Z", viewer: B }).occurrences[0].key;
-    const call = (x) => w.duties.recordTransition({ dutyId: a.duty_id, occurrenceKey: key, state: "met", asOf: "2026-03-01T00:00:00Z", by: B, ...x });
+    const dutyId = "duty_id" in a ? a.duty_id : undefined;
+    if (typeof dutyId !== "string") assert.fail(JSON.stringify(a).slice(0, 300));
+    const occ = w.duties.occurrencesOf({ dutyId, asOf: "2026-03-02T00:00:00Z", viewer: B });
+    if (!("occurrences" in occ) || !occ.occurrences[0]) assert.fail(JSON.stringify(occ).slice(0, 300));
+    const key = occ.occurrences[0].key;
+    const call = (x) => w.duties.recordTransition({ dutyId, occurrenceKey: key, state: "met", asOf: "2026-03-01T00:00:00Z", by: B, ...x });
     backed("dutytransition", "NO_CAUSE", call({}), call({ cause: "the clerk's letter of 10 February" }));
   }
 });
@@ -233,7 +260,7 @@ test("R19: calculations' moneyingest, graded `reasoned` (op-grades R13), is refu
   /* named rows ask none */
   const named = await w.c.ingestMoney({ binding: b.binding, rows: [0], by: B });
   assert.equal(named.ok, true, JSON.stringify(named).slice(0, 300));
-  assert.notEqual(named.reason, "NO_REASON");
+  assert.notEqual("reason" in named ? named.reason : undefined, "NO_REASON");
 });
 
 /* ---- workbooks (R3, R9, R10) ---- */
@@ -251,7 +278,7 @@ test("R19: workbooks' workbookunbind, workbooklintexplain and workbookmethodnote
     const w = await wbFix.seeded({}, book);
     const t = await w.table([["amount", "number"], ["note", "string"]], [["1200.50", "a"], ["300", "b"], ["99.5", "c"]]);
     const bound = await w.wb.bind({ ...w.at, range: "Model!B2:B4", input: { table: t, range: "A1:A3" }, by: B });
-    assert.equal(bound.ok, true, JSON.stringify(bound).slice(0, 300));
+    assert.equal("ok" in bound ? bound.ok : undefined, true, JSON.stringify(bound).slice(0, 300));
     const call = (x) => w.wb.unbind({ bindingId: bound.binding.binding_id, by: B, ...x });
     backed("workbookunbind", "NO_REASON", await call({}), await call({ reason: "the wrong year's table" }));
   }
@@ -299,14 +326,23 @@ test("R19: standards' lawrelate, lawwithdraw, courtlink and courttreat, graded `
   {
     const w = stFix.seeded();
     const ct = w.passage().contentId, st = w.passage().contentId;
-    const court = w.declare({ cite: "12 Marlow 340", kind: "court", issuer: "Marlow Court", text: [ct] }).id;
-    const statute = w.declare({ text: [st], portion: { path: "12(a)", content_id: st } }).id;
+    const courtD = w.declare({ cite: "12 Marlow 340", kind: "court", issuer: "Marlow Court", text: [ct] });
+    if (courtD.ok !== true) assert.fail(JSON.stringify(courtD).slice(0, 300));
+    const court = courtD.id;
+    const statuteD = w.declare({ text: [st], portion: { path: "12(a)", content_id: st } });
+    if (statuteD.ok !== true) assert.fail(JSON.stringify(statuteD).slice(0, 300));
+    const statute = statuteD.id;
     const call = (x) => w.s.courtLink({ type: "interprets", from: court, to: { standard: statute, portion: "12(a)" }, citation: ct, ...who, ...x });
     backed("courtlink", "STANDARD_NO_REASON", call({}), call({ reason: REASON }));
   }
   {
     const w = stFix.seeded();
-    const d = (cite, from) => { const t = w.passage().contentId; return { id: w.declare({ cite, kind: "court", issuer: "Court", text: [t], period: { from, to: null } }).id, t }; };
+    const d = (cite, from) => {
+      const t = w.passage().contentId;
+      const declared = w.declare({ cite, kind: "court", issuer: "Court", text: [t], period: { from, to: null } });
+      if (declared.ok !== true) assert.fail(JSON.stringify(declared).slice(0, 300));
+      return { id: declared.id, t };
+    };
     const lower = d("1 Marlow 1", "2010-05-01"), affirm = d("4 Marlow 4", "2011-01-01");
     const call = (x) => w.s.courtTreat({ decision: lower.id, treatment: "affirmed", by_decision: affirm.id, citation: affirm.t, ...who, ...x });
     backed("courttreat", "STANDARD_NO_REASON", call({}), call({ reason: REASON }));
@@ -338,6 +374,7 @@ test("R19: ai-runs' airunverify (verificationRecord), graded `reasoned` (op-grad
 
 /* ---- the list ---- */
 test("R19: every op T33 grades (op-grades R13) `reasoned` is driven here", () => {
-  const graded = Object.keys(T33_RUNGS).filter((op) => T33_RUNGS[op] === "reasoned").sort();
+  assert.deepEqual(T33_OPS, Object.keys(T33_RUNGS), "every op t33.mjs grades is named here");
+  const graded = T33_OPS.filter((op) => T33_RUNGS[op] === "reasoned").sort();
   assert.deepEqual([...DRIVEN].sort(), graded);
 });

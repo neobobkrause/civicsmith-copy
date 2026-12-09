@@ -41,7 +41,7 @@ test("R14: contradiction_inquiry is true on an inquiry whose document carries `c
   const link = w.fm(inquiry)?.contradiction;
   if (!link || typeof link !== "object" || Array.isArray(link)) assert.fail(`the document carries the link: ${JSON.stringify(link)}`);
   const linked = link.candidate;
-  assert.equal(typeof linked === "string" || Array.isArray(linked) ? linked.length : undefined, 64, "the document carries the link");
+  assert.equal(typeof linked === "string" ? linked.length : Array.isArray(linked) ? linked.length : undefined, 64, "the document carries the link");
   assert.equal(taken.contradiction_inquiry, true);
   /* a plain inquiry, promoted through the same door with no `contradiction`: the one the take-up's legs rest on */
   const plainId = "INQ-2026-0009-plain";
