@@ -6,7 +6,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { SCHEDULER_ORDER, SCHEDULER_KEYS, RANKED, rankBy, Scheduler } from "../../../src/scheduler/index.mjs";
-import { world, storage, writes, NOW, pinNow } from "./fixture.mjs";
+import { world, storage, writes, NOW, pinNow, unstated } from "./fixture.mjs";
 import { world as nnWorld, seeded, post, monday, V, WEEK, DAY } from "../network-notices/fixture.mjs";
 import { acquireRefusals } from "../acquisition/fixtures.mjs";
 import { world as lsWorld, infoMd, sweepDef, sha as lsSha } from "../link-sweep/fixture.mjs";
@@ -70,7 +70,7 @@ test("R3: a new consumer whose due, wake or tick throws is answered under its ke
 test("R5: gathering-sweep is link-sweep's: with no link-sweep owner it is absent, monitoring alone does not bring it; with no network-notices owner neither of its consumers", () => {
   const w = world();
   assert.deepEqual(new Scheduler({ storage: storage(), owners: {} }).consumers(), []);
-  const monitoringOnly = new Scheduler({ storage: storage(), owners: { monitoring: () => w.o.monitoring } });
+  const monitoringOnly = new Scheduler({ storage: storage(), owners: unstated({ monitoring: () => w.o.monitoring }) });
   assert.deepEqual(monitoringOnly.consumers(), ["archive-monitor", "monitor-cadence", "deadline-recheck"]);
   const linkSweepOnly = new Scheduler({ storage: storage(), owners: { linkSweep: () => w.o.linkSweep } });
   assert.deepEqual(linkSweepOnly.consumers(), ["gathering-sweep"]);

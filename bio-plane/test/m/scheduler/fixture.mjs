@@ -471,3 +471,8 @@ export const NOW = Date.parse("2026-09-28T12:00:00Z");
  *  these tests seed their alarms and wakes at: an alarm more than a minute behind the clock is spent, not armed (R4, R11).
  *  @param {ClockContext} t */
 export function pinNow(t) { t.mock.method(Date, "now", () => NOW); }
+
+/* A stand-in handed where the scheduler states a provider's class (its owners, `hand`, `listenTo`, `schedulerOf`'s host),
+   left unstated: no stand-in can be a class with private fields, and no provider offers a structural kind of its
+   services (ARCH, "A conversion leaves unstated what a provider cannot yet take"). Answers what it is given. */
+export const unstated = (v) => v;
