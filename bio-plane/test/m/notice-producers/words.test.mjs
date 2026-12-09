@@ -72,7 +72,7 @@ test("R20 every key R20 names is in words.json and held by setup-words, with the
     assert.equal(typeof WORDS[key], "string", `${key} is in words.json`);
     assert.equal(hasWord(key), true, `${key} is held`);
   }
-  const holes = (key) => [...WORDS[key].matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
+  const holes = (/** @type {string} */ key) => [...String(WORDS[key]).matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
   assert.deepEqual(holes("queue.temporal-expectation-due.overdue.detail"), ["basis", "date", "office", "what"]);
   assert.deepEqual(holes("queue.temporal-expectation-due.undetermined.detail"), ["basis", "from", "office", "reason", "to", "what"]);
   assert.deepEqual(holes("queue.inquiry-recheck-due.detail"), ["date", "question", "what", "who"]);
