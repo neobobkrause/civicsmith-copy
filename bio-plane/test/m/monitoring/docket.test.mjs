@@ -43,7 +43,7 @@ const isList = (v) => Array.isArray(v);
 /** What `recordDocketRead` answers. @typedef {Refusal | DocketRead | DocketReadFailed} DocketReadAnswer */
 /** case-import as the spy answers it: the two members monitoring asks, what the spy recorded, and how a test steers it.
  *  @typedef {{ reads: SpiedRead[], pages: PageArgs[], refuse: DocketReadAnswer | null, fail: Error | null,
- *    docketAs?: string | null, watchedImports(q?: PageArgs): WatchedPage | { watches: SpiedWatch[], cursor: string | null },
+ *    docketAs?: string | null, watchedImports(q?: PageArgs): WatchedPage | { watches: readonly SpiedWatch[], cursor: string | null },
  *    recordDocketRead(q: DocketReadArgs): Promise<DocketReadAnswer> }} Spy */
 /** @param {CaseImport} real @returns {Spy} */
 function spy(real) {
@@ -68,8 +68,8 @@ function spy(real) {
 }
 /** The init of the network's last fetch, whose headers a test reads. @param {World} w @returns {FetchInit} */
 const lastInit = (w) => { const init = w.net.inits.at(-1); if (!init) assert.fail("the last fetch was given an init"); return init; };
-/** What the cadence tick reads of a stand-in `monitor`'s answer: its status, and the body's ok and its status or reason.
- *  @typedef {{ status: number, body: { ok: boolean, status?: string, reason?: unknown } }} StandInMonitorAnswer */
+/** What the cadence tick reads of a stand-in `monitor`'s answer: its status, and the body: refused with its reason, or its status.
+ *  @typedef {{ status: number, body: { ok: false, reason: unknown } | { ok: true, status: string } }} StandInMonitorAnswer */
 /** Replaces monitoring's own `monitor` with a stand-in answering only what the cadence tick reads of it.
  *  @param {Monitoring} m @param {(q: MonitorArgs) => Promise<StandInMonitorAnswer>} f */
 const standInMonitor = (m, f) => { m.monitor = /** @type {typeof m.monitor} answers only what the cadence tick reads */ (/** @type {unknown} */ (f)); };
