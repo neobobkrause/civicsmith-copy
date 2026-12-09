@@ -144,6 +144,19 @@ import { say, holds, joined, fillWord, reasonWord, dayText, localDayOf, instantT
  * @property {CaseTensions} [caseTensions]
  * @property {PublishSchedule} [publishSchedule]
  * @property {ProjectRoster} [projectRoster]
+ * @property {unknown} [governor] the moved producers' providers, carried on to machinery-producers and action-producers and not read here
+ * @property {unknown} [capture]
+ * @property {unknown} [linkSweep]
+ * @property {unknown} [networkNotices]
+ * @property {unknown} [actions]
+ * @property {unknown} [actionClocks]
+ * @property {unknown} [escalation]
+ * @property {unknown} [actionPlans]
+ * @property {unknown} [actionHolds]
+ * @property {unknown} [filingTemplates]
+ * @property {unknown} [localFacts]
+ * @property {unknown} [following]
+ * @property {unknown} [planWork]
  */
 /** What `QueueProducers` is made with: the host its providers are reached on, the storage its SQL reads, and its providers.
  *  @typedef {{host: QueueProducersHost, storage: QueueProducersStorage, deps?: QueueProducersDeps}} QueueProducersParts */
@@ -211,7 +224,7 @@ import { say, holds, joined, fillWord, reasonWord, dayText, localDayOf, instantT
  * R49: what one `feedItems` read has asked, so a kind of fact is asked once for every item that names it: each bundle's sight,
  * title, case row, author, capture day and scope; each project's owners and each case's project; each member's name; the lead's
  * homes and facts; queue's walk and options for each set of subjects; and the shared questions.
- * @typedef {{seen: Map<string, boolean>, titles: Map<string, string | null>, cases: Map<string, Row | null>, owners: Map<string, SqlValue[]>,
+ * @typedef {{seen: Map<string, boolean>, titles: Map<string, string | null>, cases: Map<string, Row | null>, owners: Map<string, string[]>,
  *   names: Map<string, string>, caseProject: Map<string, string | null>, scopes: Map<string, SqlValue>, authors: Map<string, SqlValue>,
  *   captured: Map<string, string>, lead: {homes: Map<string, Home | null>, facts: Map<string, LeadFacts>},
  *   homes: Map<string, HomeSet>, options: Map<string, ItemOption[]>, shared: {list: SharedList, byInq: Map<string, SharedQuestion>} | null}} ReadMemo */
