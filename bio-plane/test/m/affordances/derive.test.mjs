@@ -10,15 +10,31 @@ import { deriveActs, decorate, ACTS, REOPENABLE_FROM, DISPOSITIONS } from "../..
 import { MACHINE_REFUSALS } from "../../../src/op-grades/index.mjs";
 import { STATES, normalizeType, vocabFor } from "../../../src/record-grammar/index.mjs";
 import { VERSION_MACHINE } from "../../../src/basis-versions/index.mjs";
+/** @import { Facts, Count, UnreadList } from "../../../src/affordances.mjs" */
+/**
+ * An oracle: whether R8–R10's text offers its act on the facts `f`, their type normalised `t`.
+ * @typedef {(f: Facts, t: string | null | undefined) => boolean} Oracle
+ */
+/** A dimension's or a background's facts, each fact by its name: a value, or `undefined` where it removes the fact.
+ *  @typedef {{[fact: string]: unknown}} FactsBag */
 
 /* ---- the oracle, from R8–R10's text ---- */
-const edges = (f) => vocabFor(STATES, f.declared_type ?? f.object_type)?.edges?.[f.current_state] ?? [];
+/* a state is a member's name as the language names one: a null or absent state reads as the key "null" or "undefined" */
+/** @param {Facts} f @returns {string[]} */
+const edges = (f) => vocabFor(STATES, f.declared_type ?? f.object_type)?.edges?.[String(f.current_state)] ?? [];
+/** @param {Facts} f @param {string} x */
 const edgeTo = (f, x) => edges(f).includes(x);
-const n = (v) => typeof v === "number" ? v : Array.isArray(v) ? v.length : null;   // a count, or unstated
+/** A list, as the language tells one. @param {unknown} v @returns {v is UnreadList} */
+const isList = (v) => Array.isArray(v);
+/* a count, or unstated (null); an unstated count compares as the language compares a null, as 0 */
+/** @param {Count | undefined} v @returns {number | null} */
+const n = (v) => typeof v === "number" ? v : isList(v) ? v.length : null;   // a count, or unstated
+/** @param {Facts} f @param {string} to */
 const readingTo = (f, to) => (f.basis_version_states ?? []).some((s) => (VERSION_MACHINE.edges[s] ?? []).includes(to));
+/** @type {{[act: string]: Oracle}} */
 const R8 = {
   release: (f, t) => t === "information" && edgeTo(f, "verified"),
-  retire: (f, t) => t === "information" && edgeTo(f, "retired") && !(n(f.cites_in?.confirmed) > 0),
+  retire: (f, t) => t === "information" && edgeTo(f, "retired") && !((n(f.cites_in?.confirmed) ?? 0) > 0),
   dispose: (f, t) => t === "inquiry" && f.case_member !== true && DISPOSITIONS.some((d) => edgeTo(f, d)),
   /* N345: withheld on a contradiction inquiry, where contradictionresolve is offered on conclude's state-machine arm
      (J1 item 2: resolve concludes without a project, so it has no project arm) */
@@ -28,12 +44,12 @@ const R8 = {
   contradictionresolve: (f, t) => t === "inquiry" && f.contradiction_inquiry === true && edgeTo(f, "concluded")
     && f.contradiction_sides_seen !== false,
   reopen: (f, t) => t === "inquiry" && edgeTo(f, "open")
-    && (REOPENABLE_FROM.includes(f.current_state) || f.case_member === true),
+    && ((typeof f.current_state === "string" && REOPENABLE_FROM.includes(f.current_state)) || f.case_member === true),
   publish: (f, t) => t === "inquiry" && (f.current_state === "concluded" || f.concluded_for_project === true)
     && (f.case_member !== true || f.edition_warranted_for_project === true) && f.project_owner !== false,
   inquirydivide: (f, t) => t === "inquiry" && edgeTo(f, "divided") && f.case_member !== true
-    && n(f.basis_legs) >= 1 && !(n(f.rested_on?.working) > 0),
-  inquiryground: (f, t) => t === "inquiry" && n(f.basis_legs) >= 1 && f.case_member !== true
+    && (n(f.basis_legs) ?? 0) >= 1 && !((n(f.rested_on?.working) ?? 0) > 0),
+  inquiryground: (f, t) => t === "inquiry" && (n(f.basis_legs) ?? 0) >= 1 && f.case_member !== true
     && f.current_state !== "divided",
   actionmove: (f, t) => t === "action" && edges(f).length > 0,
   actioncorrespond: (f, t) => t === "action",
@@ -45,19 +61,20 @@ const R8 = {
   versionrevert: (f, t) => t === "inquiry" && readingTo(f, "suggested"),
   versioncurrent: (f, t) => t === "inquiry" && (f.basis_version_states ?? []).includes("accepted"),
   withdrawconclusion: (f, t) => t === "inquiry" && (f.basis_version_states ?? []).includes("accepted"),
-  versionhide: (f, t) => t === "inquiry" && n(f.basis_versions) >= 1,
+  versionhide: (f, t) => t === "inquiry" && (n(f.basis_versions) ?? 0) >= 1,
 };
+/** @type {{[act: string]: Oracle}} */
 const R9 = {
   cite: (f, t) => (t === "information" && f.current_state !== "retired")
     || (t === "project" && f.project_participant !== false) || t === "inquiry",
   /* R55: on an information target, also a visible question's own leg, live to sever and severed to reinstate */
-  sever: (f, t) => ((t === "information" || t === "inquiry") && n(f.cited_by_case?.confirmed) > 0)
-    || (t === "information" && n(f.legs_in?.live) > 0)
-    || (t === "project" && n(f.cites_out?.confirmed) > 0 && f.project_participant !== false),
+  sever: (f, t) => ((t === "information" || t === "inquiry") && (n(f.cited_by_case?.confirmed) ?? 0) > 0)
+    || (t === "information" && (n(f.legs_in?.live) ?? 0) > 0)
+    || (t === "project" && (n(f.cites_out?.confirmed) ?? 0) > 0 && f.project_participant !== false),
   reinstate: (f, t) => (((t === "information" && f.current_state !== "retired") || t === "inquiry")
-      && n(f.cited_by_case?.severed) > 0)
-    || (t === "information" && f.current_state !== "retired" && n(f.legs_in?.severed) > 0)
-    || (t === "project" && n(f.cites_out?.severed_reinstatable) > 0 && f.project_participant !== false),
+      && (n(f.cited_by_case?.severed) ?? 0) > 0)
+    || (t === "information" && f.current_state !== "retired" && (n(f.legs_in?.severed) ?? 0) > 0)
+    || (t === "project" && (n(f.cites_out?.severed_reinstatable) ?? 0) > 0 && f.project_participant !== false),
   projectinvite: (f, t) => t === "project" && f.roster?.owner === true,
   projectremove: (f, t) => t === "project" && f.roster?.owner === true,
   projectowneradd: (f, t) => t === "project" && f.roster?.owner === true,
@@ -71,10 +88,13 @@ const R9 = {
 };
 /* N364 (R1, R5, K530): `sourceconsent` is an act on a source's entry, which no bundle's facts describe: never offered
    beside a bundle, on any type, state or fact. */
+/** @type {{[act: string]: Oracle}} */
 const SOURCE = { sourceconsent: () => false };
 /* R51 (T45; v0.2 rule 1): each act an action offers, offered on an action exactly where its own refusal admits the caller,
    read off R14's `action` facts (a stated count above zero, a stated `true` or `false`; an absent `action` offers none). */
-const has = (v) => n(v) !== null && n(v) > 0;
+/** @param {Count | undefined} v */
+const has = (v) => { const c = n(v); return c !== null && c > 0; };
+/** @type {{[act: string]: Oracle}} */
 const R51 = {
   actionhold: (f, t) => t === "action" && !!f.action,
   actionholdrelease: (f, t) => t === "action" && has(f.action?.holds_in_place),
@@ -102,6 +122,7 @@ const R51 = {
 /* R52 (T46): the acts T45 deferred — escalation's stop where one stands open or suspended, its reopening where one
    stopped, and `clockadopt` where a dated proposal stands (one act per proposal, each naming its key); `filingsent` keeps
    R51's oracle over `approved_unsent`, which R52 narrows at the facts (filings R50; the plane's drive, t45). */
+/** @type {{[act: string]: Oracle}} */
 const R52 = {
   escalationstoppursuing: (f, t) => t === "action" && f.action?.escalation?.stoppable === true,
   escalationreopen: (f, t) => t === "action" && f.action?.escalation?.reopenable === true,
@@ -109,10 +130,12 @@ const R52 = {
 };
 const ORACLE = { ...R8, ...R9, ...SOURCE, ...R51, ...R52 };
 /* R10: a machine is withheld what its class is refused, on a stated true only. */
-const expected = (f, id) => ORACLE[id](f, normalizeType(f.object_type))
+/** @param {Facts} f @param {string} id */
+const expected = (f, id) => (ORACLE[id] ?? assert.fail(`no oracle for ${id}`))(f, normalizeType(f.object_type))
   && !(f.actor_is_machine === true && id in MACHINE_REFUSALS);
 
 /* ---- the corpus ---- */
+/** @type {[string, string][]} */
 const TYPES = [["information", "information"], ["inquiry", "inquiry"], ["inquiry", "focus"], ["inquiry", "problem"],
   ["focus", "focus"], ["project", "project"], ["action", "action"], ["bias", "bias"], ["widget", "widget"]];
 const typestates = TYPES.flatMap(([object_type, declared_type]) =>
@@ -135,14 +158,19 @@ const ROSTERS = [null,
 const READINGS = [null, [], ["suggested"], ["considering"], ["accepted"], ["rejected"], ["accepted", "rejected"]];
 /* Each dimension sets one or more keys of the facts object; `undefined` removes a key. */
 /* R51: an action's facts with every act's condition met, with none met, and with every sub-fact null. */
+const ALL_CLOCK = { entries: 1, dated: 1, reminders_room: true, proposals: ["deadline@M-1", "reply@M-2"] };
+const ALL_ESCALATION = { openable: true, attachable: true, attach_purposes: ["testimony"], stoppable: true, reopenable: true };
+/** @type {FactsBag} */
 const ACTION_ALL = { closed: false, request_for_comment: true, entries: { all: 2, sent: 1, received: 1, received_unmarked: 1 },
   holds_in_place: 1, preparable: true, drafts: { unapproved: 1, approved_unsent: 1 },
-  clock: { entries: 1, dated: 1, reminders_room: true, proposals: ["deadline@M-1", "reply@M-2"] },
-  escalation: { openable: true, attachable: true, attach_purposes: ["testimony"], stoppable: true, reopenable: true } };
+  clock: ALL_CLOCK,
+  escalation: ALL_ESCALATION };
+/** @type {FactsBag} */
 const ACTION_NONE = { closed: true, request_for_comment: false, entries: { all: 0, sent: 0, received: 0, received_unmarked: 0 },
   holds_in_place: 0, preparable: false, drafts: { unapproved: 0, approved_unsent: 0 },
   clock: { entries: 0, dated: 0, reminders_room: false, proposals: [] },
   escalation: { openable: false, attachable: false, attach_purposes: null, stoppable: false, reopenable: false } };
+/** @type {FactsBag} */
 const ACTION_NULL = { closed: null, request_for_comment: null, entries: null, holds_in_place: null, preparable: null,
   drafts: null, clock: null, escalation: null };
 /** @type {{ [dim: string]: object[] }} */
@@ -154,14 +182,14 @@ const DIMS = {
   project_owner: B.map((v) => ({ project_owner: v })),
   basis_legs: COUNT_OR_IDS.map((v) => ({ basis_legs: v })),
   rested_on: [...COUNT_OR_IDS.map((w) => ({ rested_on: { working: w, frozen: 0, severed: 0 } })), { rested_on: undefined }],
-  cites_in: [0, 2, [], ["INFO-x"], null].map((c) => ({ cites_in: { confirmed: c, severed: 0 } }))
+  cites_in: [0, 2, [], ["INFO-x"], null].map(/** @returns {object} */ (c) => ({ cites_in: { confirmed: c, severed: 0 } }))
     .concat([{ cites_in: undefined }]),
-  cited_by_case: COUNT_OR_IDS.flatMap((c) => COUNT_OR_IDS.map((s) => ({ cited_by_case: { confirmed: c, severed: s } })))
+  cited_by_case: COUNT_OR_IDS.flatMap((c) => COUNT_OR_IDS.map(/** @returns {object} */ (s) => ({ cited_by_case: { confirmed: c, severed: s } })))
     .concat([{ cited_by_case: undefined }]),
-  cites_out: COUNT.flatMap((c) => COUNT.map((r) => ({ cites_out: { confirmed: c, severed: 1, severed_reinstatable: r } })))
+  cites_out: COUNT.flatMap((c) => COUNT.map(/** @returns {object} */ (r) => ({ cites_out: { confirmed: c, severed: 1, severed_reinstatable: r } })))
     .concat([{ cites_out: undefined }]),
   /* R55: the questions holding a leg on an information target, by status */
-  legs_in: COUNT_OR_IDS.flatMap((l) => COUNT_OR_IDS.map((s) => ({ legs_in: { live: l, severed: s } })))
+  legs_in: COUNT_OR_IDS.flatMap((l) => COUNT_OR_IDS.map(/** @returns {object} */ (s) => ({ legs_in: { live: l, severed: s } })))
     .concat([{ legs_in: undefined }]),
   project_participant: B.map((v) => ({ project_participant: v })),
   project_target_owner: B.map((v) => ({ project_target_owner: v })),
@@ -175,6 +203,7 @@ const DIMS = {
   action: [undefined, null, ...[ACTION_ALL, ACTION_NONE, ACTION_NULL].flatMap((base) => Object.keys(ACTION_ALL)
     .map((k) => ({ ...ACTION_ALL, [k]: base[k] }))), ACTION_NONE, ACTION_NULL].map((action) => ({ action })),
 };
+/** @type {{[act: string]: string[]}} */
 const NAMES = {
   release: [], retire: ["cites_in"], dispose: ["case_member"],
   conclude: ["concludes_for_project", "contradiction_inquiry"],
@@ -195,6 +224,7 @@ const NAMES = {
   sourceconsent: ["contradiction_inquiry", "case_member", "roster"],
   ...Object.fromEntries([...Object.keys(R51), ...Object.keys(R52)].map((id) => [id, ["action"]])),
 };
+/** @type {Facts} */
 const PERMISSIVE = { case_member: false, concludes_for_project: true, concluded_for_project: true,
   edition_warranted_for_project: true, project_owner: true, basis_legs: 2,
   rested_on: { working: 0, frozen: 0, severed: 0 }, cites_in: { confirmed: 0, severed: 0 },
@@ -203,6 +233,7 @@ const PERMISSIVE = { case_member: false, concludes_for_project: true, concluded_
   roster: { owner: true, state: "joined", owner_floor_clear: true, other_owner_committed: true, rescue_open: true },
   basis_version_states: ["suggested", "considering", "accepted", "rejected"], basis_versions: 4, actor_is_machine: false,
   contradiction_inquiry: false, contradiction_sides_seen: true };
+/** @type {Facts} */
 const RESTRICTIVE = { case_member: true, concludes_for_project: false, concluded_for_project: false,
   edition_warranted_for_project: false, project_owner: false, basis_legs: 0,
   rested_on: { working: 3, frozen: 1, severed: 0 }, cites_in: { confirmed: 2, severed: 0 },
@@ -211,29 +242,38 @@ const RESTRICTIVE = { case_member: true, concludes_for_project: false, concluded
   roster: { owner: false, state: null, owner_floor_clear: false, other_owner_committed: false, rescue_open: false },
   basis_version_states: [], basis_versions: 0, actor_is_machine: true, contradiction_inquiry: true,
   contradiction_sides_seen: false };
+/** @type {Facts} */
 const ABSENT = {};
+/** @type {[string, Facts][]} */
 const BACKGROUNDS = [["permissive", PERMISSIVE], ["restrictive", RESTRICTIVE], ["absent", ABSENT]];
 
+/** @param {string[]} dims @returns {Generator<object, void, unknown>} */
 function* cross(dims) {
-  if (!dims.length) { yield {}; return; }
   const [d, ...rest] = dims;
+  if (d === undefined) { yield {}; return; }
   for (const v of DIMS[d] ?? assert.fail(`no dimension ${d}`)) for (const r of cross(rest)) yield { ...v, ...r };
 }
+/** @param {Facts} ts @param {Facts} bg @param {object} over the dimensions' facts, `undefined` where one removes a fact
+ *  @returns {Facts} */
 const make = (ts, bg, over) => {
+  /** @type {Facts} */
   const f = { ok: true, target: "X-1", ...ts, ...bg, ...over };
   for (const k of Object.keys(f)) if (f[k] === undefined) delete f[k];
   return f;
 };
 
+/** @param {string[]} ids */
 function checkActs(ids) {
+  /** @type {object[]} */
   const wrong = [];
   let rows = 0;
   for (const id of ids)
     for (const ts of typestates)
       for (const [bgName, bg] of BACKGROUNDS)
-        for (const over of cross([...NAMES[id], "actor_is_machine"])) {
+        for (const over of cross([...(NAMES[id] ?? assert.fail(`no names for ${id}`)), "actor_is_machine"])) {
           const f = make(ts, bg, over);
           rows++;
+          /** @type {boolean} */
           let got;
           try { got = deriveActs(f).some((a) => a.id === id); }
           catch (e) { wrong.push({ id, bg: bgName, facts: f, threw: String(e) }); continue; }
@@ -260,12 +300,13 @@ test("R52: escalation's stop and reopening and clockadopt are returned exactly w
   /* decorated, each keeps what it names; R11's keys otherwise unchanged */
   const d = acts.filter((a) => a.id === "clockadopt").map((a) => decorate(a, null));
   assert.deepEqual(d.map((x) => x.proposal), ["deadline@M-1", "reply@M-2"]);
-  assert.deepEqual(Object.keys(decorate(acts.find((a) => a.id === "actionhold"), null)).includes("proposal"), false);
+  assert.deepEqual(Object.keys(decorate(acts.find((a) => a.id === "actionhold") ?? assert.fail("actionhold is derived"), null))
+    .includes("proposal"), false);
   /* controls: no proposal standing, none offered; attachment at stages 2 and 5 names no purposes */
-  const none = deriveActs(make(f, {}, { action: { ...ACTION_ALL, clock: { ...ACTION_ALL.clock, proposals: [] },
-    escalation: { ...ACTION_ALL.escalation, attach_purposes: null } } }));
+  const none = deriveActs(make(f, {}, { action: { ...ACTION_ALL, clock: { ...ALL_CLOCK, proposals: [] },
+    escalation: { ...ALL_ESCALATION, attach_purposes: null } } }));
   assert.equal(none.some((a) => a.id === "clockadopt"), false);
-  assert.equal(none.find((a) => a.id === "escalationattach").purposes, undefined);
+  assert.equal((none.find((a) => a.id === "escalationattach") ?? assert.fail("escalationattach is derived")).purposes, undefined);
 });
 
 test("R8 R9 R10 R51 R52: the oracle covers exactly the acts in ACTS", () => {
@@ -286,12 +327,15 @@ test("R9: cite, sever, reinstate and the roster acts are returned exactly when R
 });
 
 test("R8 R9: the corpus is not degenerate — every act on a bundle is both returned and withheld somewhere in it", () => {
-  const seen = Object.fromEntries(ACTS.map((a) => [a.id, new Set()]));
+  /** @returns {Set<boolean>} */
+  const noneSeen = () => new Set();
+  const seen = Object.fromEntries(ACTS.map((a) => [a.id, noneSeen()]));
   for (const a of ACTS) for (const ts of typestates) for (const [, bg] of BACKGROUNDS)
-    for (const over of cross(NAMES[a.id])) seen[a.id].add(deriveActs(make(ts, bg, over)).some((x) => x.id === a.id));
-  assert.deepEqual(ACTS.map((a) => a.id).filter((id) => !(id in SOURCE) && seen[id].size !== 2), []);
+    for (const over of cross(NAMES[a.id] ?? assert.fail(`no names for ${a.id}`)))
+      (seen[a.id] ?? assert.fail(a.id)).add(deriveActs(make(ts, bg, over)).some((x) => x.id === a.id));
+  assert.deepEqual(ACTS.map((a) => a.id).filter((id) => !(id in SOURCE) && (seen[id] ?? assert.fail(id)).size !== 2), []);
   /* and the act on a source's entry is withheld everywhere (the SOURCE oracle, checked row by row below) */
-  assert.deepEqual([...seen.sourceconsent], [false]);
+  assert.deepEqual([...(seen.sourceconsent ?? assert.fail("sourceconsent is seen"))], [false]);
 });
 
 test("R1 R8: sourceconsent, an act on a source's entry, is returned beside no bundle — on every type, state and combination of facts, on all three backgrounds", () => {
@@ -303,6 +347,7 @@ test("R1 R8: sourceconsent, an act on a source's entry, is returned beside no bu
 /* R10, stated as equivalences. A fact the catalogue NARROWS on (a stated count above zero, a stated `false`, a
    stated case membership) answers, when null or absent, exactly as its non-narrowing value does; a fact the
    catalogue WIDENS on (a stated `true`) answers, when null or absent, exactly as its non-widening value does. */
+/** @type {FactsBag} */
 const NULL_AS = {
   project_owner: true, project_participant: true, cites_in: { confirmed: 0, severed: 0 },
   rested_on: { working: 0, frozen: 0, severed: 0 },
@@ -312,6 +357,7 @@ const NULL_AS = {
   legs_in: { live: 0, severed: 0 } /* R55: a null offers neither */,
 };
 test("R10: a null fact never narrows an act, and never widens one: null (or absent) answers exactly as the value that neither narrows nor widens", () => {
+  /** @type {object[]} */
   const wrong = [];
   for (const ts of typestates) for (const [bgName, bg] of BACKGROUNDS.slice(0, 2))
     for (const [k, same] of Object.entries(NULL_AS)) {
@@ -325,6 +371,7 @@ test("R10: a null fact never narrows an act, and never widens one: null (or abse
 });
 
 test("R10: case membership stated null answers as not a member for the acts it narrows (dispose, publish, divide, group) and does not widen reopen", () => {
+  /** @type {object[]} */
   const wrong = [];
   for (const ts of typestates) for (const [bgName, bg] of BACKGROUNDS.slice(0, 2)) {
     const want = deriveActs(make(ts, bg, { case_member: false })).map((a) => a.id);
@@ -339,6 +386,7 @@ test("R10: case membership stated null answers as not a member for the acts it n
 test("R10: a null fact never offers a roster act — with no stated roster or target ownership, no roster act is returned", () => {
   const ROSTER_ACTS = ["projectinvite", "projectjoin", "projectleave", "projectremove", "projectowneradd",
     "projectownerremove", "projectownerrescue", "projectvisibilityset"];
+  /** @type {object[]} */
   const wrong = [];
   for (const ts of typestates) for (const [, bg] of BACKGROUNDS)
     for (const roster of [null, undefined,
@@ -375,6 +423,7 @@ test("R8 R9: deriveActs returns the catalogue's own act objects, in catalogue or
    never offered together, `conclude` is never offered on a stated contradiction inquiry, and `contradictionresolve` is
    offered exactly where `conclude`'s state-machine arm would be on one. */
 test("R8: conclude is withheld on a contradiction inquiry, and contradictionresolve is offered exactly where conclude's state-machine arm would be on one — never both", () => {
+  /** @type {object[]} */
   const wrong = [];
   let offeredSomewhere = false;
   for (const ts of typestates) for (const [, bg] of BACKGROUNDS) for (const cfp of B) for (const ci of B) for (const ss of B) {
@@ -400,6 +449,7 @@ test("R8 R10: contradictionresolve is withheld on a contradiction inquiry whose 
   let offered = 0;
   for (const ts of typestates) for (const [, bg] of BACKGROUNDS.slice(0, 2)) {
     const f = make(ts, bg, { contradiction_inquiry: true, actor_is_machine: false });
+    /** @param {boolean | null} v */
     const on = (v) => deriveActs({ ...f, contradiction_sides_seen: v }).some((a) => a.id === "contradictionresolve");
     assert.equal(on(false), false, JSON.stringify(ts));
     assert.equal(on(null), on(true), JSON.stringify(ts));
