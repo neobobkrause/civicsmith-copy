@@ -632,7 +632,7 @@ export class Filings {
    * @property {ActionOwnStake | undefined} own_stake undefined while the read answers none
    */
   /** R60: the stake shown for an action, and whose it is. @typedef {{ stake: string, set_by: unknown, set_at: unknown, source: "action" | "project" }} StakeShown */
-  /** R3: a blank's value and the source it names (`label`: a member's own fill, R55). @typedef {{ value: unknown, source: unknown, label?: unknown }} BlankValue */
+  /** R3: a blank's value and the source it names (`label`: a member's own fill, R55). @typedef {{ value: unknown, source: unknown } | { value: unknown, source: unknown, label: unknown }} BlankValue */
   /** R3: why a blank has no value; it has none (`value` absent). @typedef {{ why: unknown, value?: undefined, source?: undefined, label?: undefined }} BlankUnread */
   /** R55: the member's fills read, or refused naming the blank. @typedef {(FilingsRefusal & { max_bytes?: number, blank?: unknown,
    *  blanks?: (string | undefined)[] }) | (FilingsOk & { fills: MemberFills | null })} FillsAnswer */
@@ -640,7 +640,8 @@ export class Filings {
    *  @typedef {{ index: number, verdict?: string, by?: string[], pointer?: { key: string, text: string } }} CheckedSentence */
   /** R3: a blank's value, or why it has none. @typedef {BlankValue | BlankUnread} BlankRead */
   /** R3: each blank's value or why, by name. @typedef {{ [blank: string]: BlankRead }} BlankValues */
-  /** R55: the member's own values for blanks, the source each names and its label. @typedef {{ values: Map<string, unknown>, source: string, label: JsonObject }} MemberFills */
+  /** R55: the member's own values for blanks, the source each names and its label. @typedef {{ values: Map<string, unknown>, source: string,
+   *  label: { kind: string, by: string, machine_work: boolean, says: string } }} MemberFills */
   /** R43, R48: one sentence of the assistant's `textcheck` answer. @typedef {{ quote: string, reads_as: string, why?: string }} TextcheckSentence */
   /** T45: the marks a member states at preparation. @typedef {{ voice: unknown, audience: unknown, language: unknown, own_doing: number[], names_pending: boolean }} MarksStated */
   /** T45: the marks a member hands in, each as handed. @typedef {{ voice?: unknown, audience?: unknown, language?: unknown,
