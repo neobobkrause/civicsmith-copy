@@ -77,7 +77,7 @@ import { say, holds, joined, fillWord, reasonWord, dayText, localDayOf, instantT
 /** @import { ProvenanceService, Storage as ProvenanceStorage, Home } from "../provenance/index.mjs" */
 /** @import { CaptureRequests, CaptureRequestsHost } from "../capture-requests/index.mjs" */
 /** @import { BasisVersions, BasisVersionsHost, ProjectsDrawing } from "../basis-versions/index.mjs" */
-/** @import { Progressions, ProgressionsHost } from "../progressions/index.mjs" */
+/** @import { Progressions, ProgressionsHost, FeedDecision } from "../progressions/index.mjs" */
 /** @import { AiRuns, RunsHost } from "../ai-runs/index.mjs" */
 /** @import { BiasService, BiasHost } from "../bias/index.mjs" */
 /** @import { Contradiction, ContradictionHost } from "../contradiction/index.mjs" */
@@ -180,7 +180,7 @@ import { say, holds, joined, fillWord, reasonWord, dayText, localDayOf, instantT
  * of a shared question no team could be read for, the proposals feed's recorded decisions, action-producers' own facts, the feeds
  * that failed (R45, R50) and those with no provider composed, and what each feed read cost (R51).
  * @typedef {{objective_gap: ProjectBound, unattributed: {count: number, inquiries: JsonList}, contradiction: ProjectBound,
- *   dispositions: JsonList, action: JsonRecord, failed: FailedFeed[], absent: FeedId[], ms: {[feed: string]: number}}} FeedFacts */
+ *   dispositions: FeedDecision[], action: JsonRecord, failed: FailedFeed[], absent: FeedId[], ms: {[feed: string]: number}}} FeedFacts */
 /** R8: `feedItems`'s answer. @typedef {{items: QueueItem[], facts: FeedFacts}} FeedAnswer */
 /**
  * R8: what `feedItems` is asked with: the member and viewer (the control plane's stamps), the instant read at (ms since the
@@ -325,7 +325,7 @@ export class QueueProducers {
   /** @param {string} q @param {...unknown} a the bound values @returns {Row[]} */
   #rows(q, ...a) { return [...this.sql.exec(q, ...a)]; }
   /** @param {string} q @param {...unknown} a the bound values @returns {Row | null} */
-  #one(q, ...a) { const r = this.#rows(q, ...a); return r.length ? r[0] : null; }
+  #one(q, ...a) { const r = this.#rows(q, ...a); return r[0] ?? null; }
 
   /* ------------------------------------------------------------------ the viewer gate (membership R43, R80)
      membership offers the ONE predicate (`viewerPredicate`) and the one-id answer (`inSight`), so this module compiles
@@ -612,10 +612,15 @@ export class QueueProducers {
       /* OBLIGATION · R1: the bias debts. */
       add(feed("bias-debts", () => this.#obligationsBiasDebt(viewer, me, at)));
       /* FINDING · R2: the proposals feed, read ONCE (its dispositions are published from this same read). */
+      /** @type {FeedDecision[]} */
       let dispositions = [];
       add(feed("proposals", () => {
         const read = this.#progressions.proposalsFeed(at);
-        if (!read || typeof read !== "object" || read.ok === false || read.state === "undetermined") throw new FeedFail(read && read.state === "undetermined" ? "undetermined" : "refused", "progressions.proposalsFeed", codeOf(read));
+        /* the answer as read, checked for a refusal its stated kind does not name */
+        /** @type {unknown} */
+        const raw = read;
+        const f = isFields(raw) ? raw : null;
+        if (!f || f.ok === false || f.state === "undetermined") throw new FeedFail(f && f.state === "undetermined" ? "undetermined" : "refused", "progressions.proposalsFeed", codeOf(read));
         const findingSeen = this.#bundleGate("pi.bundle_id", viewer);
         /* R49: the bundles behind every instance the feed names, read at once by one statement (the keys and entities named, then
            the pairs asked), not by one for each instance each time it is asked */
@@ -643,6 +648,7 @@ export class QueueProducers {
         return found;
       }));
       /* FINDING · R2: the three shared-inquiry kinds (stance, new reading, concluded elsewhere). */
+      /** @type {{count: number, inquiries: JsonList}} */
       let unattributed = { count: 0, inquiries: [] };
       add(feed("shared-inquiries", () => {
         const stance = this.#findingsStanceDiverged(viewer, at);
@@ -656,6 +662,7 @@ export class QueueProducers {
       add(feed("leads", () => this.#findingsOutOfInquiryLead(viewer, at)));
       add(feed("exports", () => this.#findingsExportPerformed(me, viewer, at)));
       add(feed("references", () => this.#findingsNewerCapture(viewer, at)));
+      /** @type {ProjectBound} */
       let gapFacts = { bound: QueueProducers.QUEUE_OBJECTIVE_GAP_PROJECTS, truncated: false };
       add(feed("objectives", () => {
         const gaps = this.#findingsObjectiveGap(me, viewer, at);
@@ -673,6 +680,7 @@ export class QueueProducers {
         return machinery.items;
       }));
       /* N345 · R4–R7: the contradictions. */
+      /** @type {ProjectBound} */
       let contradictionFacts = { bound: QueueProducers.QUEUE_CONTRADICTION_PROJECTS, truncated: false };
       add(feed("contradictions", () => {
         const scope = this.#contradictionProjects(me, viewer);
@@ -687,6 +695,7 @@ export class QueueProducers {
       add(feed("signing-keys", () => this.#obligationsSignerSelfRegistered(me, viewer, at)));
       /* The Action layer (T45; K2781 (1)): its to-dos are action-producers' (its R1–R12, was this module's R15–R21, R29),
          answered as machinery-producers' are, through the same walk and options this read was handed. */
+      /** @type {JsonRecord} */
       let actionFacts = {};
       add(feed("action", () => {
         const action = this.#actionProducers.actionItems({ member: me, viewer, now: at, homesOf: this.#homesFn ? (x) => this.#homesOf(x) : undefined,
@@ -752,27 +761,35 @@ export class QueueProducers {
    *  one stands at every read, and its basis names every status and fact it stands for); any other item equal to an earlier one in
    *  everything but its id (class, kind, subject, summary, detail and basis) is that item again. Two matters, however alike their words,
    *  are two items: a different subject, or a different basis, is a different matter. */
+  /** @param {readonly QueueItem[]} items @returns {QueueItem[]} */
   static #onePerMatter(items) {
+    /** @param {QueueItem} it @returns {string} */
     const matterOf = (it) => {
       if (it && it.kind === "local-fact-due" && it.subject && typeof it.subject.id === "string" && it.subject.id) return `fact::${it.subject.id}`;
       try { const { id, ...rest } = it; void id; return `same::${canonicalJson([rest.class, rest.kind, rest.subject ?? null, rest.summary ?? null, rest.detail ?? null, rest.basis ?? null])}`; }
       catch { return `id::${it && it.id}`; }
     };
-    const groups = new Map(), order = [];
+    /** @type {Map<string, QueueItem[]>} */
+    const groups = new Map();
+    /** @type {string[]} */
+    const order = [];
     for (const it of items) {
       if (!it || typeof it !== "object") continue;
       const key = matterOf(it);
-      if (!groups.has(key)) { groups.set(key, []); order.push(key); }
-      groups.get(key).push(it);
+      let group = groups.get(key);
+      if (!group) { group = []; groups.set(key, group); order.push(key); }
+      group.push(it);
     }
+    /** @type {QueueItem[]} */
     const out = [];
     for (const key of order) {
-      const g = groups.get(key);
+      const g = groups.get(key) ?? [];
       const seenId = new Set(), unique = g.filter((x) => (seenId.has(x.id) ? false : (seenId.add(x.id), true)));
       const chosen = unique.reduce((a, b) => (String(b.id) < String(a.id) ? b : a));
       if (key.startsWith("fact::")) {
         const basis = chosen.basis && typeof chosen.basis === "object" ? chosen.basis : {};
-        const uniq = (xs) => [...new Set(xs.filter((x) => typeof x === "string" && x))].sort();
+        /** @param {readonly (JsonValue | undefined)[]} xs @returns {string[]} */
+        const uniq = (xs) => [...new Set(xs.filter(/** @returns {x is string} */ (x) => typeof x === "string" && x !== ""))].sort();
         out.push({ ...chosen, basis: { ...basis, statuses: uniq(unique.map((x) => x.basis && x.basis.status)),
                                        paths: uniq(unique.map((x) => x.basis && x.basis.path)) } });
       } else out.push(chosen);
@@ -3604,11 +3621,15 @@ export class QueueProducers {
 
 }
 
+/** @type {WeakMap<object, QueueProducers>} */
 const OF = new WeakMap();
 
-/** The one producers instance for this Durable Object's storage (`ctx`, or the storage itself). It registers nothing. */
+/** The one producers instance for this Durable Object's storage (`ctx`, or the storage itself). It registers nothing.
+ *  @param {QueueProducersHost} ctx the Durable Object's state, whose storage holds the SQL handle
+ *  @param {QueueProducersDeps | null} [deps] read on the first call for that storage only
+ *  @returns {QueueProducers} the same instance for every caller over one storage */
 export function queueProducersOf(ctx, deps = {}) {
-  const storage = ctx && ctx.storage ? ctx.storage : ctx;
+  const storage = /** @type {QueueProducersStorage} the host's storage; a storage handed as the host is its own */ (ctx && ctx.storage ? ctx.storage : ctx);
   let p = OF.get(storage);
   if (!p) {
     p = new QueueProducers({ host: ctx, storage, deps: { ...(deps || {}) } });
