@@ -41,10 +41,13 @@ const present = (v) => { if (v === null || v === undefined) throw new TypeError(
  * @property {DatabaseSync} db
  * @property {TestSql} sql
  * @property {<T>(fn: () => T) => T} transactionSync runs `fn` as one savepoint, rolled back when it throws
+ * @property {undefined} [storage] none: it is the storage itself, not a state holding one
  */
 
 /** @param {Binding} v @returns {null | number | bigint | string} */
 const bind = (v) => (v === undefined ? null : typeof v === "boolean" ? (v ? 1 : 0) : v);
+/** @type {StoredRow} a row with no column, which each row read is built on */
+const NO_COLUMNS = {};
 /** @param {StoredRow[]} rows @returns {Cursor} */
 function cursor(rows) {
   let i = 0;
@@ -73,7 +76,11 @@ export function storage() {
   /** @type {TestSql} */
   const sql = { exec(q, ...args) {
     const st = db.prepare(q);
-    return cursor(st.columns().length ? /** @type {StoredRow[]} the rows of the tables these tests write, none a blob */ (st.all(...args.map(bind)).map((r) => ({ ...r }))) : (st.run(...args.map(bind)), []));
+    /* each row copied as a plain object, column by column; no table these tests write holds a blob */
+    return cursor(st.columns().length ? st.all(...args.map(bind)).map((r) => Object.entries(r).reduce((row, [k, v]) => {
+      if (v instanceof Uint8Array) throw new TypeError(`fixture: column ${k} holds a blob`);
+      return { ...row, [k]: v };
+    }, NO_COLUMNS)) : (st.run(...args.map(bind)), []));
   } };
   return { db, sql,
     /** @template T @param {() => T} fn @returns {T} */
@@ -99,13 +106,9 @@ export const secret = (s) => sha(`secret:${s}`);
 /**
  * A jurisdictions-shaped reader, as `filingTemplatesOf` takes one (`jurisdictions`): a profile by id (null where none
  * is held), the held profiles, and their combination.
- * @typedef {Object} Jurisdictions
- * @property {(id: string) => Profile | null} get
- * @property {() => ProfileSummary[]} list
- * @property {(l: unknown) => Combination} combine
+ * @typedef {{readonly get: (id: string) => Profile | null, readonly list: () => ProfileSummary[],
+ *            readonly combine: (l: (string | Profile)[]) => Combination}} Jurisdictions
  */
-/** Whether `v` is a list, its members not yet read. @param {unknown} v @returns {v is readonly unknown[]} */
-const isList = (v) => Array.isArray(v);
 
 /* A second made-up profile: the test profile under another id, its kinds' templates removed (so each profile template
    id is the test profile's alone) and its records request kind at Tier 1. */
@@ -122,7 +125,7 @@ const harbour = harbourProfile();
 export const twoProfiles = {
   get: (id) => (id === HARBOUR ? structuredClone(harbour) : jurisdictions.get(id)),
   list: () => [...jurisdictions.list(), { id: HARBOUR, name: harbour.name, covers: harbour.covers, test: true }],
-  combine: (l) => jurisdictions.combine(isList(l) ? l.map((x) => (x === HARBOUR ? structuredClone(harbour) : x)) : l),
+  combine: (l) => jurisdictions.combine(Array.isArray(l) ? l.map((x) => (x === HARBOUR ? structuredClone(harbour) : x)) : l),
 };
 
 /**
@@ -145,12 +148,13 @@ export const twoProfiles = {
  * @property {{now: string}} clock
  * @property {(q: string, ...a: Binding[]) => StoredRow[]} rows
  * @property {(t: string) => number} count the rows of table `t`
- * @property {() => {[table: string]: string}} snapshot every `tpl_` table's rows, as JSON, by table
+ * @property {() => Snapshot} snapshot every `tpl_` table's rows, as JSON, by table
  * @property {(id: string, opts?: {role?: string, status?: string}) => void} member
  * @property {(slug: string, owner: string) => string} project a project bundle, `owner` its owner (joined); answers its id
  * @property {(projectId: string, memberId: string, state?: string, owner?: boolean) => void} join
  * @property {(projectId: string) => void} discoverable
  */
+/** Every `tpl_` table's rows, as JSON, by table. @typedef {{[table: string]: string}} Snapshot */
 /** The world with this module over it (`ft`). @typedef {WorldBase & {ft: FilingTemplates}} World */
 /** The common world `seeded` makes: `P` and `Q` its two projects. @typedef {World & {P: string, Q: string}} Seeded */
 
@@ -173,8 +177,11 @@ export function world({ profiles = [TEST], jur = null, before = null } = {}) {
     rows: (q, ...a) => [...st.sql.exec(q, ...a)],
     count: (t) => Number(st.sql.exec(`SELECT COUNT(*) AS n FROM ${t}`).one().n),
     snapshot() {
-      return Object.fromEntries([...st.sql.exec(`SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'tpl_%' ORDER BY name`)]
-        .map(({ name }) => [String(name), JSON.stringify([...st.sql.exec(`SELECT * FROM ${name}`)])]));
+      /** @type {Snapshot} */
+      const none = {};
+      /** @param {Snapshot} out @param {StoredRow} table @returns {Snapshot} */
+      const add = (out, { name }) => ({ ...out, [String(name)]: JSON.stringify([...st.sql.exec(`SELECT * FROM ${name}`)]) });
+      return [...st.sql.exec(`SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'tpl_%' ORDER BY name`)].reduce(add, none);
     },
     member(id, { role = "member", status = "active" } = {}) {
       st.sql.exec(`INSERT INTO members (member_id, cover, handle, role, status, capabilities, created, updated)
@@ -273,8 +280,11 @@ export const PRO_REVIEW = { reviewer: "Dee Example", kind: "professional", organ
 /** The profile, its templates attributed in place. @param {Profile} p @returns {Profile} */
 export function attributed(p) {
   /** @param {Template} t @returns {Template} */
-  const fix = (t) => ({ ...t, sources: t.sources && t.sources.length ? t.sources : [{ citation: "P.E.B.L. § 1" }],
-                        reviews: [...(t.reviews || []).filter((r) => r.kind !== "professional"), PRO_REVIEW] });
+  const fix = (t) => {
+    const given = t.sources ?? [];
+    return { ...t, sources: given.length ? given : [{ citation: "P.E.B.L. § 1" }],
+             reviews: [...(t.reviews || []).filter((r) => r.kind !== "professional"), PRO_REVIEW] };
+  };
   for (const k of p.action_kinds || []) {
     if (k.template) k.template = fix(k.template);
     if (Array.isArray(k.templates)) k.templates = k.templates.map(fix);
@@ -285,7 +295,7 @@ export function attributed(p) {
 export function reviewedOf(base = jurisdictions, edit = null) {
   /** @param {string} id @returns {Profile | null} */
   const get = (id) => { const p = base.get(id); if (!p) return p; attributed(p); if (edit) edit(p); return p; };
-  return { ...base, get, list: () => base.list(), combine: (l) => base.combine(isList(l) ? l.map((x) => (typeof x === "string" ? get(x) || x : x)) : l) };
+  return { ...base, get, list: () => base.list(), combine: (l) => base.combine(Array.isArray(l) ? l.map((x) => (typeof x === "string" ? get(x) || x : x)) : l) };
 }
 /** Every template the test profile carries, by id, read from jurisdictions' own declaration (its R40, R81; N1073). */
 export const PROFILE_IDS = Object.freeze(present(present(jurisdictions.get(TEST)).action_kinds)
