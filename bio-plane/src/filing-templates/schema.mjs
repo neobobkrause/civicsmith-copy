@@ -11,6 +11,8 @@
  * and read only by this module's migration (`migrateFromFilings`, index.mjs). Every name in attribution is held by
  * value beside the id (R16). */
 
+/** @import { SqlHandle } from '../record-core/index.mjs' */
+
 export const FILING_TEMPLATES_SCHEMA = `
 -- R1: A TEMPLATE. scope is its project; widened by a 'widened' event (R10).
 -- profiles is a JSON list of profile ids, or the string general. migrated_from
@@ -183,7 +185,9 @@ export const FILING_TEMPLATES_MINT_SEED = Object.freeze([
   Object.freeze(["TRG", "tpl_grants", "grant_id"]),
 ]);
 
-/** Creates the tables; idempotent. */
+/** Creates the tables; idempotent.
+ *  @param {SqlHandle} sql the storage's SQL handle
+ *  @returns {void} */
 export function migrateFilingTemplates(sql) {
   const bare = FILING_TEMPLATES_SCHEMA.split("\n").filter((l) => !l.trim().startsWith("--"))
     .map((l) => l.replace(/\s--.*$/, "")).join("\n");
