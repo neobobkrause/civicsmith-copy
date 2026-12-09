@@ -605,10 +605,11 @@ const ageFrom = (since, now, reason, zone = null) => {
 /**
  * R17: what one item of `#r17Item` is made from: its homes, due day and instant, the members beside its kind, its fills,
  * subject and basis, and the subjects queue's options are asked for.
- * @typedef {{homes?: string[], due?: string | null, day?: string | null, at?: unknown, extra?: {label?: string, word?: string, mark?: string, by?: string},
+ * @typedef {{homes?: string[], due?: string | null, day?: string | null, at?: unknown, extra?: R17Extra | null,
  *   fills: NoticeFills, subject: NoticeSubject, basis: NoticeBasis, options?: unknown[] | null}} R17Parts
  */
 /** R13–R17: what this module reads of a jurisdiction view (jurisdictions' `View`): its time zone's value. @typedef {{time_zone?: {value?: unknown} | null}} ZoneView */
+/** R17: the members a kind carries beside the rest (R17's find: its label, the key it is read by, its mark and by). @typedef {{label: string, word: string, mark: string, by: string}} R17Extra */
 /**
  * What the class is made with: the host (its kind unstated, above), its storage, and the providers.
  * @typedef {Object} NoticeProducersInit
@@ -1837,22 +1838,28 @@ export class NoticeProducers {
    *  summary and detail `queue.<kind>.summary|detail` with `fills`. `options` names the subjects queue's options are asked
    *  for (the subject's own id when not given). */
   /** @param {string} me @param {string | null} viewer @param {number} now @param {NoticeClass} cls @param {string} kind @param {unknown} key @param {R17Parts} parts @returns {NoticeItem} */
-  #r17Item(me, viewer, now, cls, kind, key, { homes = [], due = null, day = null, at = null, extra = {}, fills, subject, basis, options = null }) {
+  #r17Item(me, viewer, now, cls, kind, key, { homes = [], due = null, day = null, at = null, extra = null, fills, subject, basis, options = null }) {
+    /* the members in the order they have always had (id, class, kind, the kind's own members, case, due where there is
+       one, then the rest), the values read in the order they always were */
     const id = keyed(cls, kind, key);
     const home = homes.length ? this.#homesAt(homes, viewer) : this.#homesOf([]);
     const summary = wordsOf(`queue.${kind}.summary`, fills), detail = wordsOf(`queue.${kind}.detail`, fills);
     const age = day ? ageFrom(day, now, "no_due_day", this.#zone()) : ageFrom(at, now, "no_source_instant");
-    /** @type {NoticeItem} */
-    const item = { id, class: cls, kind, case: home, subject, summary, detail, fills, basis, age,
-                   assignee: null, assignee_role: null, recipients: [me],
-                   options: this.#optionsOf((options ?? [subject.id]).filter(filled)) };
-    /* the members beside its kind (R17's find: its label, word, mark and by), and its due day where it has one */
-    if (extra.label !== undefined) item.label = extra.label;
-    if (extra.word !== undefined) item.word = extra.word;
-    if (extra.mark !== undefined) item.mark = extra.mark;
-    if (extra.by !== undefined) item.by = extra.by;
-    if (due) item.due = due;
-    return item;
+    const opts = this.#optionsOf((options ?? [subject.id]).filter(filled));
+    if (extra && due) {
+      return { id, class: cls, kind, label: extra.label, word: extra.word, mark: extra.mark, by: extra.by, case: home, due, subject,
+               summary, detail, fills, basis, age, assignee: null, assignee_role: null, recipients: [me], options: opts };
+    }
+    if (extra) {
+      return { id, class: cls, kind, label: extra.label, word: extra.word, mark: extra.mark, by: extra.by, case: home, subject,
+               summary, detail, fills, basis, age, assignee: null, assignee_role: null, recipients: [me], options: opts };
+    }
+    if (due) {
+      return { id, class: cls, kind, case: home, due, subject,
+               summary, detail, fills, basis, age, assignee: null, assignee_role: null, recipients: [me], options: opts };
+    }
+    return { id, class: cls, kind, case: home, subject,
+             summary, detail, fills, basis, age, assignee: null, assignee_role: null, recipients: [me], options: opts };
   }
 
   /** R17: a step's work as steps answers it this viewer (`step`, its R4), else the step's id (J1 (4)); one read per step
