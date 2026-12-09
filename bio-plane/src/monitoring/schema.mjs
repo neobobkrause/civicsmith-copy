@@ -7,6 +7,7 @@
  * every attempt at a named request, is declared to purge by the bundle that carries the request. T24 (N506, K1159): the
  * link sweep's `sweep_runs` and `sweep_filed` left with the sweep for `link-sweep`, which creates and declares them. */
 
+/** @type {string} */
 export const MONITORING_SCHEMA = `
 -- REC-26 / MACHINE-PROCESSES.md risk 2: the IDEMPOTENCE KEY for the two periodic
 -- consumers that FIRE something (CAP-3's archive-monitor and REC-26's
@@ -153,12 +154,23 @@ CREATE TABLE IF NOT EXISTS monitor_gathering_run (
 `;
 
 /* R18: the columns `monitor_address_type` gained after it was first created, added to a table that predates them. */
+/** @type {ReadonlyArray<readonly [string, string, string]>} */
 const ADDED_COLUMNS = Object.freeze([
   ["monitor_address_type", "unchanged_run", "INTEGER NOT NULL DEFAULT 0"],
   ["monitor_address_type", "run_since", "TEXT"],
 ]);
 
-/** R41: this module's tables, as record-core's purge declaration names them. */
+/**
+ * R41: one of this module's tables as its purge declaration names it: the table, and the columns keying a row to a
+ * bundle (none: only a whole-store purge clears it).
+ * @typedef {{name: string, keys: string[]}} MonitoringTable
+ */
+/**
+ * What `migrateMonitoring` reads of the store's SQL: `exec` runs one statement and answers its rows, column by column.
+ * @typedef {{exec(query: string, ...bindings: unknown[]): Iterable<{readonly [column: string]: unknown}>}} SqlExec
+ */
+
+/** R41: this module's tables, as record-core's purge declaration names them. @type {ReadonlyArray<MonitoringTable>} */
 export const MONITORING_TABLES = Object.freeze([
   { name: "monitor_fired", keys: ["subject"] },
   { name: "monitor_tick_epoch", keys: [] },
@@ -169,12 +181,18 @@ export const MONITORING_TABLES = Object.freeze([
   { name: "monitor_gathering_run", keys: ["bundle_id"] },
 ]);
 
-/** Which purge declaration names one of this module's tables (record-core R21). */
+/** Which purge declaration names one of this module's tables (record-core R21).
+ *  @param {string | {readonly name?: unknown} | null | undefined} t a table's name, or a declaration naming it
+ *  @returns {boolean} */
 export function monitoringOwns(t) {
   const name = typeof t === "string" ? t : t && t.name;
   return MONITORING_TABLES.some((x) => x.name === name);
 }
 
+/** R41, R18: creates this module's tables where they are not held, and adds the columns a held table predates.
+ *  Idempotent: every boot.
+ *  @param {SqlExec} sql the store's SQL
+ *  @returns {void} */
 export function migrateMonitoring(sql) {
   const bare = MONITORING_SCHEMA.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
   for (const s of bare.split(";").map((x) => x.trim()).filter(Boolean)) sql.exec(s);
