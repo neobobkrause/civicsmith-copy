@@ -1332,8 +1332,8 @@ export class Monitoring {
     /* each context is the fetched one, its members named, with the view where one is held */
     const { headers, locator, content_type } = ctx;
     const id = identify(view ? { headers, locator, content_type, text, view } : { headers, locator, content_type, text });
-    const dt = doctypeFor(view ? { headers, locator, content_type, text, handler: id.handler, kind: id.kind, view }
-      : { headers, locator, content_type, text, handler: id.handler, kind: id.kind });
+    const dt = view ? doctypeFor({ headers, locator, content_type, text, handler: id.handler, kind: id.kind, view })
+      : doctypeFor({ headers, locator, content_type, text, handler: id.handler, kind: id.kind });
     /* `id.shell` is whether THIS document is an empty frame (a CERTAIN client-rendered match, site-profiles R2, G140);
        `id.handler.shell` is only the handler's class, true of a POSSIBLE or LIKELY match too. */
     const content = { type: id.shell ? null : dt.type.key, confidence: dt.confidence,
