@@ -19,7 +19,7 @@ const M = V("alice");
 const F = matterStakeBases();
 const WITH = F.withStake, WITHOUT = F.withoutStake, UNDETERMINED = F.undetermined;
 const MATTER = F.matterStake;
-const conf = { determinationRead: ({ id }) => F.conformance.determinationRead({ id, viewer: F.viewer }) };
+const conf = { determinationRead: (/** @type {{id: unknown}} */ { id }) => F.conformance.determinationRead({ id, viewer: F.viewer }) };
 function grounded() {
   const w = world({ conformance: conf });
   for (const id of [WITH, WITHOUT, UNDETERMINED])
@@ -28,13 +28,17 @@ function grounded() {
       { extra: { replay: true } }).ok, true);
   return w;
 }
+/** @param {string} id @param {unknown} d the determination it rests on */
 const resting = (id, d) => actionMd(id, [...CP, "action_kind: other", "breach: true", "action_basis:", `  - target: ${d}`, "    kind: rests_on"]);
 
 test("R105 actionRead answers own_stake as action-records.stakeOf answers it: the stated stake with who and when; none is null", () => {
   const w = world();
   w.action(A);
   w.action(B);
-  const none = w.a.actionRead({ id: A, viewer: M }).own_stake;
+  const first = w.a.actionRead({ id: A, viewer: M });
+  assert.ok(first.ok);
+  const none = first.own_stake;
+  assert.ok(none);
   assert.equal(none.stake, null, "control: an action stating none answers null (it goes under its project's stake)");
   const set = w.a.records.actionStake({ target: A, stake: "the group rents from this landlord", author: M, viewer: M });
   assert.equal(set.ok, true, JSON.stringify(set));
@@ -44,10 +48,15 @@ test("R105 actionRead answers own_stake as action-records.stakeOf answers it: th
   assert.equal(r.own_stake.set_by, "alice");
   assert.equal(typeof r.own_stake.set_at, "string");
   assert.equal(r.own_stake.history.length, 1);
-  assert.equal(w.a.actionRead({ id: B, viewer: M }).own_stake.stake, null, "another action is unmoved");
+  const other = w.a.actionRead({ id: B, viewer: M });
+  assert.ok(other.ok && other.own_stake);
+  assert.equal(other.own_stake.stake, null, "another action is unmoved");
   assert.deepEqual(w.decorate(A).action.own_stake, r.own_stake, "R25's projection decoration answers it too");
   w.a.records.actionStake({ target: A, stake: null, author: M, viewer: M });
-  const cleared = w.a.actionRead({ id: A, viewer: M }).own_stake;
+  const after = w.a.actionRead({ id: A, viewer: M });
+  assert.ok(after.ok);
+  const cleared = after.own_stake;
+  assert.ok(cleared);
   assert.equal(cleared.stake, null, "clearing answers null");
   assert.equal(cleared.history.length, 2, "and keeps the history");
 });
@@ -56,7 +65,14 @@ test("R105 an accepted disclosure carries matter_stake as the finding's basis an
   const w = grounded();
   assert.equal(w.promote(A, resting(A, WITH)).ok, true);
   assert.equal(w.promote(B, resting(B, WITHOUT)).ok, true);
-  const acc = (id) => w.a.actionRead({ id, viewer: M }).disclosures.find((x) => x.kind === "accepted");
+  /** @param {string} id */
+  const acc = (id) => {
+    const read = w.a.actionRead({ id, viewer: M });
+    assert.ok(read.ok && Array.isArray(read.disclosures));
+    const found = read.disclosures.find((/** @type {{kind: unknown}} */ x) => x.kind === "accepted");
+    assert.ok(found);
+    return found;
+  };
   assert.deepEqual(acc(A).matter_stake, MATTER, "an edition imported with a matter stake carries it");
   assert.equal(acc(B).matter_stake, null, "control: a basis with none answers null");
   assert.ok("matter_stake" in acc(B), "the key is always answered");
@@ -74,11 +90,13 @@ test("R106 actionRead answers an unknown id, a hidden action and a bundle that i
   const hidden = w.a.actionRead({ id: A, viewer: "nobody" });
   const notAction = w.a.actionRead({ id: INFO, viewer: M });
   for (const [r, id] of [[unknown, "ACTN-2026-0404-x"], [hidden, A], [notAction, INFO]]) {
+    assert.ok(typeof r === "object" && !("current_state" in r));
     assert.deepEqual([r.ok, r.reason, r.code, r.action], [false, "NO_SUCH_ACTION", "NO_SUCH_ACTION", id]);
     assert.notEqual(r.reason, "NO_SUCH_BUNDLE");
     assert.notEqual(r.reason, "NOT_AN_ACTION");
     assert.deepEqual(r, actions.noSuchAction(id), "through R43's one site, byte for byte");
   }
+  /** @param {{action?: unknown, [member: string]: unknown}} r */
   const bare = ({ action, ...rest }) => rest;
   assert.deepEqual(bare(unknown), bare(hidden));
   assert.deepEqual(bare(unknown), bare(notAction));

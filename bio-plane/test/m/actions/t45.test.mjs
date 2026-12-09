@@ -16,10 +16,36 @@ import * as conformance from "../../../src/conformance/index.mjs";
 import { combine } from "../../../../jurisdictions/index.mjs";
 import { successRecordRead } from "../consequences/fixtures.mjs";
 import { determinationBothBases, determinationVariants, determinationRead, voidDetermination } from "../conformance/fixtures.mjs";
+/** @import { PromoteAnswer } from "../../../src/promotion/index.mjs" */
+/** @import { FrontMap, FrontValue } from "../../../src/record-grammar/frontmatter.mjs" */
+/** @import { Entities } from "../../../src/entities/index.mjs" */
+/** @import { Membership } from "../../../src/membership/index.mjs" */
 
 const A = "ACTN-2026-0001-a", B = "ACTN-2026-0002-b", C = "ACTN-2026-0003-c", D = "ACTN-2026-0004-d";
 const M = V("alice");
+/** @param {readonly {[member: string]: unknown}[]} list @returns {unknown[]} */
 const reasons = (list) => list.map((r) => r.reason);
+/** Arguments as a test hands them to an act, read member by member. @typedef {{[member: string]: unknown}} Args */
+/* What the write's refusal names beside promotion's own members: this module's step answer as promotion relays it, whose
+   members promotion states no kind for; undefined where it names none. */
+/** @param {PromoteAnswer} r @returns {unknown} */
+const determinationOf = (r) => ("determination" in r ? r.determination : undefined);
+/** @param {PromoteAnswer} r @returns {unknown} */
+const groundsOf = (r) => ("grounds" in r ? r.grounds : undefined);
+/** @param {PromoteAnswer} r @returns {unknown} */
+const quickRouteOf = (r) => ("quick_route" in r ? r.quick_route : undefined);
+/** @param {PromoteAnswer} r @returns {unknown} */
+const entryOf = (r) => ("entry" in r ? r.entry : undefined);
+/** The front matter's list `key`, its entry `i`, as the record holds it.
+ *  @param {FrontMap | null | undefined} fm @param {string} key @param {number} i @returns {FrontMap} */
+const entryAt = (fm, key, i) => {
+  const list = fm ? fm[key] : undefined;
+  const e = Array.isArray(list) ? list[i] : undefined;
+  if (!e || typeof e !== "object" || Array.isArray(e)) assert.fail(`no ${key} entry ${i}`);
+  return e;
+};
+/** A front-matter value's `length`, as the language reads it of that value. @param {FrontValue | undefined} v @returns {unknown} */
+const lengthOf = (v) => (typeof v === "string" || Array.isArray(v) ? v.length : v && typeof v === "object" ? v.length : undefined);
 const SUC_NONE = "SUC-2026-0404";
 /* Each fixture numbers its determinations from 0001, so a world holds only determinations whose ids its fixtures do not share:
    VO (void) and PUB (noncompliant on a published finding, not void) from the void fixture; CO (compliant), SU (superseded by NC)
@@ -30,22 +56,30 @@ const VO = VOIDS.voided, PUB = VOIDS.control;
 const CO = VARIANTS.compliant, SU = VARIANTS.superseded, NC = VARIANTS.live;
 const CAUSES = VOIDS.conformance.determinationRead({ id: VO, viewer: VOIDS.viewer }).void.causes;
 const SEES = VOIDS.viewer;
+/** A conformance fixture, as far as its module's read. @typedef {{conformance: {determinationRead: (args: {id: unknown, viewer: unknown}) => unknown}}} Home */
 /* conformance's `determinationRead` as the participant who sees these reads it, for each id of the fixture it is made in */
-const reader = (homes) => ({ determinationRead: ({ id }) => {
+/** @param {Map<unknown, Home>} homes */
+const reader = (homes) => ({ determinationRead: (/** @type {{id: unknown}} */ { id }) => {
   const home = homes.get(id) || REAL.read;
   return home.conformance.determinationRead({ id, viewer: SEES });
 } });
-const conf = reader(new Map([[VO, VOIDS], [PUB, VOIDS], [CO, VARIANTS], [SU, VARIANTS], [NC, VARIANTS]]));
+/** @type {[unknown, Home][]} */
+const HOMES = [[VO, VOIDS], [PUB, VOIDS], [CO, VARIANTS], [SU, VARIANTS], [NC, VARIANTS]];
+const conf = reader(new Map(HOMES));
 /* consequences' published success record (its R20): its real read of a live record, and the real refusal for one no record
    holds. `registerOwnActReader` (its R19) is a registry double that keeps what actions registers. */
 function consequencesStandIn() {
   const f = successRecordRead();
-  const c = { readers: [], id: f.id,
-    successRecordRead: ({ id }) => (id === f.id ? f.read : f.absent),
-    registerOwnActReader: (fn) => (c.readers.push(fn), { ok: true }) };
+  /** @type {OwnActReader[]} */
+  const readers = [];
+  const c = { readers, id: f.id,
+    successRecordRead: (/** @type {{id: unknown, viewer?: unknown}} */ { id }) => (id === f.id ? f.read : f.absent),
+    registerOwnActReader: (/** @type {OwnActReader} */ fn) => (c.readers.push(fn), { ok: true }) };
   return c;
 }
+/** The reader of the group's own acts actions registers (consequences R19). @typedef {(args: Args) => unknown} OwnActReader */
 /* each determination and success record named by a leg, held as the record's own history */
+/** @param {{conf?: object, deps?: object, world?: {profiles?: string[] | null}, ids?: unknown[]}} [opts] */
 function grounded(opts = {}) {
   const cons = consequencesStandIn();
   const w = world({ conformance: opts.conf || conf, deps: { consequences: cons, ...(opts.deps || {}) }, ...(opts.world || {}) });
@@ -55,19 +89,27 @@ function grounded(opts = {}) {
       { extra: { replay: true } }).ok, true);
   return { w, cons };
 }
+/** @param {...unknown} ids @returns {string[]} */
 const legs = (...ids) => ["action_basis:", ...ids.flatMap((d) => [`  - target: ${d}`, "    kind: rests_on"])];
+/** @param {string} id @param {...unknown} ids */
 const breach = (id, ...ids) => actionMd(id, [...CP, "action_kind: other", "breach: true", ...legs(...ids)]);
 const LEGAL = ["  ground_kind: legal_deadline", '  ground_citation: "Records Act s.6"', "  ground_date: 2026-10-30"];
 const IRREVERSIBLE = ["  ground_kind: irreversible_act", '  ground_what: "the council votes to sell the land"', "  ground_when: 2026-10-14T19:00"];
+/** @param {readonly string[]} ground @param {string} [reason] @returns {string[]} */
 const override = (ground, reason = "the deadline falls first") => ["premise_override:", `  reason: "${reason}"`, ...ground];
+/** @param {readonly string[]} [extra] @returns {string[]} */
 const press = (extra = []) => ["counterparty:", "  state: named", "  kind: press", "  role: City desk reporter",
   "  organisation: Port Ellery Gazette", ...extra];
+/** @param {{membership: Membership}} w @param {...string} ids */
 async function members(w, ...ids) {
   for (const id of ids) assert.equal((await w.membership.memberAdd({ memberId: id, cover: id, role: "admin", by: MACHINE })).ok, true);
 }
+/** @param {{a: {entities: Entities}}} w the world, as far as entities' registry the instance reaches
+ *  @param {string} kind @param {string} label @returns {string | undefined} the entity's id, as entities answers it */
 function entity(w, kind, label) {
   const r = w.a.entities.createEntity({ kind, label, note: `${label}, registered by the test`, declaredBy: M });
   assert.equal(r.ok, true, JSON.stringify(r));
+  if (!r.ok) assert.fail(JSON.stringify(r));
   return r.entity_id;
 }
 
@@ -75,9 +117,10 @@ function entity(w, kind, label) {
 
 test("R8 (T45) (a) a breach action rests on a live determination noncompliant for a standard it names; (b) a void one is refused through conformance R33; asked superseded, void, not noncompliant, per leg", () => {
   const { w } = grounded();
+  /** @param {string} id @param {...unknown} ids */
   const r = (id, ...ids) => w.promote(id, breach(id, ...ids));
   const nn = r(A, CO);
-  assert.deepEqual([nn.ok, nn.reason, nn.code, nn.determination], [false, "DETERMINATION_NOT_NONCOMPLIANT", "DETERMINATION_NOT_NONCOMPLIANT", CO]);
+  assert.deepEqual([nn.ok, nn.reason, nn.code, determinationOf(nn)], [false, "DETERMINATION_NOT_NONCOMPLIANT", "DETERMINATION_NOT_NONCOMPLIANT", CO]);
   const v = r(A, VO);
   assert.equal(v.reason, "DETERMINATION_VOID");
   assert.deepEqual(v, conformance.determinationVoided(VO, CAUSES), "conformance's own answer (its R33)");
@@ -118,12 +161,13 @@ test("R8 (T45) (d) an overridden action may later gain a leg on a live noncompli
 
 test("R74 the override is {ground, reason}: each ground lands; none, or another kind, is OVERRIDE_NO_GROUND with both grounds and the quick route; a malformed ground OVERRIDE_GROUND_REFUSED; a machine states none; one written before T45 reads ground null", () => {
   const { w } = grounded();
+  /** @param {string} id @param {readonly string[]} ground @param {{author: string}} [opts] */
   const ov = (id, ground, opts) => w.promote(id, actionMd(id, [...CP, "action_kind: other", "breach: true", ...override(ground)]), opts);
   /* controls: each ground lands */
   assert.equal(ov(A, LEGAL).ok, true);
   assert.equal(ov(B, IRREVERSIBLE).ok, true);
   const none = ov(C, []);
-  assert.deepEqual([none.ok, none.reason, none.code, none.grounds, none.quick_route],
+  assert.deepEqual([none.ok, none.reason, none.code, groundsOf(none), quickRouteOf(none)],
     [false, "OVERRIDE_NO_GROUND", "OVERRIDE_NO_GROUND", ["legal_deadline", "irreversible_act"], { kind: "one_finding_case" }]);
   assert.equal(ov(C, ["  ground_kind: hunch"]).reason, "OVERRIDE_NO_GROUND", "another kind");
   assert.equal(ov(C, ["  ground_kind: legal_deadline", '  ground_citation: "Act"', "  ground_date: 2026-02-30"]).reason,
@@ -133,7 +177,7 @@ test("R74 the override is {ground, reason}: each ground lands; none, or another 
   /* the read and the disclosure carry ground and reason */
   const r = w.a.actionRead({ id: B, viewer: M });
   assert.deepEqual(r.premise_override.ground, { kind: "irreversible_act", what: "the council votes to sell the land", when: "2026-10-14T19:00" });
-  assert.deepEqual(r.disclosures.map((x) => [x.kind, x.ground && x.ground.kind, x.reason]), [["override", "irreversible_act", "the deadline falls first"]]);
+  assert.deepEqual(r.disclosures.map((/** @type {{kind: unknown, ground?: {kind?: unknown} | null, reason: unknown}} */ x) => [x.kind, x.ground && x.ground.kind, x.reason]), [["override", "irreversible_act", "the deadline falls first"]]);
   /* an override written before T45 reads as written: ground null, the keyed sentence, never re-asked */
   w.promote(D, actionMd(D, [...CP, "action_kind: other", "breach: true", "premise_override:", '  reason: "old"']), { extra: { replay: true } });
   const old = w.a.actionRead({ id: D, viewer: M }).premise_override;
@@ -144,7 +188,9 @@ test("R74 the override is {ground, reason}: each ground lands; none, or another 
 test("R75 the read answers disclosures: one per distinct held check and per distinct accepted source edition, and the override's; published findings carry none", () => {
   /* conformance's both-basis determination (a held check and another group's accepted finding), beside the published one */
   const BOTH = REAL.both.both;
-  const { w } = grounded({ conf: reader(new Map([[BOTH, REAL.both], [PUB, VOIDS]])), ids: [BOTH, PUB] });
+  /** @type {[unknown, Home][]} */
+  const homes = [[BOTH, REAL.both], [PUB, VOIDS]];
+  const { w } = grounded({ conf: reader(new Map(homes)), ids: [BOTH, PUB] });
   assert.equal(w.promote(A, breach(A, BOTH)).ok, true);
   /* the values are conformance's own basis (its R9): this edition was imported without its identity or stake, so they read
      as unknown or undetermined, and the disclosure relays exactly that */
@@ -164,7 +210,7 @@ test("R76 the read and actionsFor (basis_void: true) answer basis_void for each 
   assert.deepEqual(w.a.actionRead({ id: A, viewer: M }).basis_void, [{ determination: VO, causes: CAUSES }]);
   assert.deepEqual(w.a.actionRead({ id: B, viewer: M }).basis_void, [], "control: not void");
   const list = w.a.actionsFor({ viewer: M, basis_void: true });
-  assert.deepEqual(list.items.map((x) => [x.id, x.basis_void]), [[A, [{ determination: VO, causes: CAUSES }]]]);
+  assert.deepEqual(list.items.map((/** @type {{id: unknown, basis_void: unknown}} */ x) => [x.id, x.basis_void]), [[A, [{ determination: VO, causes: CAUSES }]]]);
   assert.equal(actions.actionsOps(w.a, new URL(`https://x/?viewer=${M}&basis_void=true`), null).actions().items.length, 1);
   assert.equal(w.rows(`SELECT COUNT(*) AS n FROM action_field_history WHERE field='basis_void'`)[0].n, 0, "never written");
 });
@@ -192,10 +238,12 @@ test("R9 (T45) a press addressee may carry holder, kept inside the group: the re
 
 test("R77 copied offices: a list lands; the addressee copied is COPIED_IS_ADDRESSEE; a person COUNTERPARTY_REFUSED; a machine MACHINE_CANNOT_SET_COPIED; copied offices are never addressees (R67)", () => {
   const w = world();
+  /** @param {...[string, string]} entries */
   const copied = (...entries) => ["copied:", ...entries.flatMap(([role, body]) => ["  - state: named", `    role: ${role}`, `    body: ${body}`])];
+  /** @param {string} id @param {readonly string[]} lines */
   const md = (id, lines) => actionMd(id, [...CP, "action_kind: records_request", ...lines]);
   assert.equal(w.promote(A, md(A, copied(["Selectboard", "Port Ellery Selectboard"]))).ok, true, "control: another office");
-  assert.deepEqual(w.a.actionRead({ id: A, viewer: M }).copied.map((x) => x.role), ["Selectboard"]);
+  assert.deepEqual(w.a.actionRead({ id: A, viewer: M }).copied.map((/** @type {{role: unknown}} */ x) => x.role), ["Selectboard"]);
   assert.equal(w.promote(B, md(B, copied(["Town Clerk", "Town of Port Ellery"]))).reason, "COPIED_IS_ADDRESSEE");
   const person = entity(w, "person", "A private resident");
   assert.equal(w.promote(B, md(B, ["copied:", "  - state: named", "    role: Clerk", "    body: Town", `    entity_id: ${person}`])).reason,
@@ -213,12 +261,13 @@ test("R77 copied offices: a list lands; the addressee copied is COPIED_IS_ADDRES
 test("R78 partners: organisations by role, stated by a member; an entity naming a person or no organisation PARTNERS_REFUSED; shown in the read; a machine MACHINE_CANNOT_SET_PARTNERS", () => {
   const w = world();
   const org = entity(w, "institution", "Harbour Tenants Union"), person = entity(w, "person", "A private resident");
+  /** @param {string} id @param {string | null | undefined} eid */
   const md = (id, eid) => actionMd(id, [...CP, "action_kind: other", "partners:", "  - role: Coordinator",
     "    organisation: Harbour Tenants Union", ...(eid ? [`    entity_id: ${eid}`] : [])]);
   assert.equal(w.promote(A, md(A, org)).ok, true, "control: an organisation entry lands");
   assert.deepEqual(w.a.actionRead({ id: A, viewer: M }).partners, [{ role: "Coordinator", organisation: "Harbour Tenants Union", entity_id: org }]);
   const p = w.promote(B, md(B, person));
-  assert.deepEqual([p.reason, p.entry], ["PARTNERS_REFUSED", 0]);
+  assert.deepEqual([p.reason, entryOf(p)], ["PARTNERS_REFUSED", 0]);
   assert.equal(w.promote(B, md(B, "ENT-2026-9999")).reason, "PARTNERS_REFUSED", "no entity");
   assert.equal(w.promote(B, md(B, null), { author: MACHINE }).reason, "MACHINE_CANNOT_SET_PARTNERS");
   assert.equal(w.record.head(B), null);
@@ -226,13 +275,14 @@ test("R78 partners: organisations by role, stated by a member; an entity naming 
 
 test("R79 press terms on a press action, stated by a member; each change appended to press_terms_history; on another arm PRESS_TERMS_NOT_PRESS; a machine MACHINE_CANNOT_SET_PRESS_TERMS", () => {
   const w = world();
+  /** @param {string} rec */
   const terms = (rec) => ["press_terms:", `  on_record: ${rec}`, "  embargo_until: 2026-10-01T09:00"];
   assert.equal(w.promote(A, actionMd(A, ["action_kind: other", ...press(), ...terms("background")])).ok, true, "control");
   w.clock.ms += 60000;
   assert.equal(w.promote(A, w.text(A).replace("on_record: background", "on_record: on_record")).ok, true);
   const r = w.a.actionRead({ id: A, viewer: M });
   assert.deepEqual(r.press_terms, { on_record: "on_record", embargo_until: "2026-10-01T09:00" });
-  assert.deepEqual(r.press_terms_history.map((h) => [h.seq, h.value.on_record, h.by, h.at]),
+  assert.deepEqual(r.press_terms_history.map((/** @type {{seq: unknown, value: {on_record: unknown}, by: unknown, at: unknown}} */ h) => [h.seq, h.value.on_record, h.by, h.at]),
     [[1, "background", M, "2026-09-28T12:00:00Z"], [2, "on_record", M, "2026-09-28T12:01:00Z"]]);
   assert.equal(w.promote(B, actionMd(B, ["action_kind: other", ...CP, ...terms("background")])).reason, "PRESS_TERMS_NOT_PRESS");
   assert.equal(w.promote(B, actionMd(B, ["action_kind: other", ...press(), ...terms("background")]), { author: MACHINE }).reason,
@@ -245,14 +295,15 @@ test("R94 a sent entry may state its speaker, a member, stated by a member; seve
   const w = world();
   await members(w, "alice", "carol");
   w.action(A);
+  /** @param {Args} x */
   const c = (x) => w.a.actionCorrespond({ target: A, direction: "sent", at: "2026-09-02", account: "spoke at the sitting", viewer: M, author: M, ...x });
   const one = c({ speaker: "member:alice" }), two = c({ speaker: "carol" });
   assert.deepEqual([one.ok, one.speaker, two.ok, two.speaker], [true, "member:alice", true, "carol"], "control: two speakers");
-  assert.deepEqual(w.a.actionRead({ id: A, viewer: M }).entries.map((e) => [e.ord, e.speaker]), [[0, "member:alice"], [1, "carol"]]);
+  assert.deepEqual(w.a.actionRead({ id: A, viewer: M }).entries.map((/** @type {{ord: unknown, speaker: unknown}} */ e) => [e.ord, e.speaker]), [[0, "member:alice"], [1, "carol"]]);
   const no = c({ speaker: "member:nobody" });
   assert.deepEqual([no.reason, no.check], ["CONTACT_NOT_A_MEMBER", actions.contactNotAMember().check]);
   assert.equal(c({ speaker: "a b" }).reason, "SPEAKER_REFUSED");
-  assert.equal(w.fm(A).correspondence.length, 2, "nothing written by a refusal");
+  assert.equal(lengthOf((w.fm(A) ?? assert.fail(`${A} holds no front matter`)).correspondence), 2, "nothing written by a refusal");
   /* at the write, a machine revision setting a speaker is refused as a contact is */
   const text = w.text(A).replace("    speaker: carol", "    speaker: member:alice");
   assert.equal(w.promote(A, text, { author: MACHINE }).reason, "MACHINE_CANNOT_SET_CONTACT");
@@ -265,6 +316,7 @@ test("R25 the read answers the receipts action-records records (its R4, was R80)
   const s = w.doc("INFO-2026-0001-d");
   w.action(A);
   w.a.actionCorrespond({ target: A, direction: "sent", at: "2026-09-02", account: "asked", viewer: M, author: M });
+  /** @param {Args} x */
   const R = (x) => w.a.records.actionReceipt({ target: A, ord: 0, at: "2026-09-03", how: "stamped by the clerk", account: "I saw the stamp",
     viewer: M, author: M, ...x });
   /* the control: none recorded answers none */
@@ -275,7 +327,7 @@ test("R25 the read answers the receipts action-records records (its R4, was R80)
   assert.equal(R({ kind: "service", party: "the Town Clerk", account: "", artifactSha: s }).ok, true);
   const read = w.a.actionRead({ id: A, viewer: M });
   assert.deepEqual(read.receipts, w.a.records.receiptsOf(A), "read through action-records, unchanged");
-  assert.deepEqual(read.receipts.map((x) => [x.ord, x.seq, x.kind]), [[0, 1, "receipt"], [0, 2, "service"]]);
+  assert.deepEqual(read.receipts.map((/** @type {{ord: unknown, seq: unknown, kind: unknown}} */ x) => [x.ord, x.seq, x.kind]), [[0, 1, "receipt"], [0, 2, "service"]]);
   assert.equal(w.text(A), text, "the entry is never rewritten");
   const op = (await import("../../../src/action-records/index.mjs")).actionRecordsOps(w.a.records, new URL(`https://x/?target=${A}&ord=0&at=2026-09-05&how=post&account=x&viewer=${M}&author=${M}`), null).actionreceipt();
   assert.equal(op.ok, true);
@@ -286,13 +338,14 @@ test("R81 a received entry with an outcome may carry office_status, its status o
   const w = world();
   w.promote(A, actionMd(A, [...CP, "action_kind: bylaw_complaint"]));
   w.a.actionCorrespond({ target: A, direction: "sent", at: "2026-09-02", account: "filed", viewer: M, author: M });
+  /** @param {Args} x */
   const r = (x) => w.a.actionCorrespond({ target: A, direction: "received", at: "2026-09-10", account: "the decision", viewer: M, author: M, ...x });
   const ok = r({ stage: "denial", follows: "0", outcome: "denied", officeStatus: { words: "Not upheld after review", status: "not_upheld" } });
   assert.equal(ok.ok, true, JSON.stringify(ok));
   assert.deepEqual(ok.office_status, { words: "Not upheld after review", status: "not_upheld" });
-  const e = w.a.actionRead({ id: A, viewer: M }).entries.find((x) => x.ord === 1);
+  const e = w.a.actionRead({ id: A, viewer: M }).entries.find((/** @type {{ord: unknown}} */ x) => x.ord === 1);
   assert.deepEqual(e.office_status, { words: "Not upheld after review", status: "not_upheld" });
-  assert.equal(w.fm(A).correspondence[1].outcome, "denied", "the fixed outcome stands");
+  assert.equal(entryAt(w.fm(A), "correspondence", 1).outcome, "denied", "the fixed outcome stands");
   assert.equal(r({ stage: "denial", follows: "0", outcome: "denied", officeStatus: { words: "x", status: "rubber_stamped" } }).reason,
     "OFFICE_STATUS_UNKNOWN");
   assert.equal(r({ officeStatus: { words: "Under review" } }).reason, "OFFICE_STATUS_WITHOUT_OUTCOME");
@@ -300,6 +353,7 @@ test("R81 a received entry with an outcome may carry office_status, its status o
 
 test("R82 reply_owed: false, set by a member with a reason, each change in its history; while false a no_response is NO_REPLY_OWED and the read says so; absent reads owed", () => {
   const w = world();
+  /** @param {string} id */
   const no = (id) => w.a.actionCorrespond({ target: id, direction: "no_response", at: "2026-09-20", account: "the window closed", viewer: M, author: M });
   w.action(B);
   assert.equal(no(B).ok, true, "control: absent reads owed");
@@ -311,7 +365,7 @@ test("R82 reply_owed: false, set by a member with a reason, each change in its h
   const refused = no(A);
   assert.deepEqual([refused.reason, refused.key], ["NO_REPLY_OWED", "actions.reply.not_owed"]);
   const r = w.a.actionRead({ id: A, viewer: M }).reply_owed;
-  assert.deepEqual([r.owed, r.key, r.history.map((h) => [h.value, h.reason, h.by])], [false, "actions.reply.not_owed",
+  assert.deepEqual([r.owed, r.key, r.history.map((/** @type {{value: unknown, reason: unknown, by: unknown}} */ h) => [h.value, h.reason, h.by])], [false, "actions.reply.not_owed",
     [[false, "a public statement", M]]]);
   assert.equal(w.a.actionRead({ id: B, viewer: M }).reply_owed.owed, true);
 });
@@ -320,10 +374,11 @@ test("R83 a received entry may state found_elsewhere, held as a capture: no resp
   const w = world();
   const s = w.doc("INFO-2026-0001-d"), s2 = w.doc("INFO-2026-0002-e");
   w.action(A);
+  /** @param {Args} x */
   const r = (x) => w.a.actionCorrespond({ target: A, direction: "received", at: "2026-09-10", viewer: M, author: M, ...x });
   const fe = r({ artifactSha: s, foundElsewhere: { kind: "press", note: "quoted in the Gazette" } });
   assert.deepEqual([fe.ok, fe.found_elsewhere, fe.responds_to], [true, { kind: "press", note: "quoted in the Gazette" }, undefined]);
-  assert.equal((w.fm("INFO-2026-0001-d").references || []).length, 0, "no edge");
+  assert.equal(lengthOf((w.fm("INFO-2026-0001-d") ?? assert.fail("INFO-2026-0001-d holds no front matter")).references || []), 0, "no edge");
   assert.equal(r({ account: "I read it", foundElsewhere: { kind: "press" } }).reason, "FOUND_ELSEWHERE_NEEDS_CAPTURE");
   assert.equal(r({ artifactSha: s2, foundElsewhere: { kind: "rumour" } }).reason, "FOUND_ELSEWHERE_REFUSED");
   assert.deepEqual(r({ artifactSha: s2 }).responds_to, { bundle_id: "INFO-2026-0002-e", already: false }, "control: a direct reply");
@@ -333,24 +388,26 @@ test("R85 a records request's stage not in its law's listed stages is STAGE_NOT_
   const w = world();
   w.action(A, ['law: "Test Stat. § 1.100"']);
   w.action(B, ['law: "Port Ellery Open Government Bylaw"']);
+  /** @param {string} id @param {Args} x */
   const c = (id, x) => w.a.actionCorrespond({ target: id, direction: "sent", at: "2026-09-02", account: "asked", viewer: M, author: M, ...x });
   assert.equal(c(A, { stage: "request" }).ok, true, "control: a listed stage");
   const out = c(A, { stage: "fee_waiver_request", follows: "0" });
   assert.deepEqual([out.reason, out.stages], ["STAGE_NOT_IN_LAW", ["request", "denial", "appeal", "appeal_decision"]]);
   assert.equal(c(B, { stage: "request" }).ok, true);
   assert.equal(c(B, { stage: "fee_waiver_request", follows: "0" }).ok, true, "no stages listed");
-  assert.deepEqual(w.a.actionRead({ id: B, viewer: M }).entries.map((e) => e.stage_in_law), ["undetermined", "undetermined"]);
-  assert.deepEqual(w.a.actionRead({ id: A, viewer: M }).entries.map((e) => e.stage_in_law), ["in_law"]);
+  assert.deepEqual(w.a.actionRead({ id: B, viewer: M }).entries.map((/** @type {{stage_in_law: unknown}} */ e) => e.stage_in_law), ["undetermined", "undetermined"]);
+  assert.deepEqual(w.a.actionRead({ id: A, viewer: M }).entries.map((/** @type {{stage_in_law: unknown}} */ e) => e.stage_in_law), ["in_law"]);
 });
 
 test("R86 follows_action: stated on creation, naming a visible action other than itself; never changed; the read answers follows_action and followed_by; actionsFor takes follows", () => {
   const w = world();
   w.action(A);
+  /** @param {string} id @param {string} f */
   const md = (id, f) => actionMd(id, [...CP, "action_kind: other", "follows_action:", `  action: ${f}`, "  ord: 0"]);
   assert.equal(w.promote(B, md(B, A)).ok, true, "control: a visible earlier action");
   assert.deepEqual(w.a.actionRead({ id: B, viewer: M }).follows_action, { action: A, ord: 0 });
   assert.deepEqual(w.a.actionRead({ id: A, viewer: M }).followed_by, [{ action: B, ord: 0 }]);
-  assert.deepEqual(w.a.actionsFor({ viewer: M, follows: A }).items.map((x) => x.id), [B]);
+  assert.deepEqual(w.a.actionsFor({ viewer: M, follows: A }).items.map((/** @type {{id: unknown}} */ x) => x.id), [B]);
   assert.equal(w.promote(C, md(C, C)).reason, "FOLLOWS_ACTION_SELF");
   const hidden = w.promote(C, md(C, "ACTN-2026-0404-x"));
   assert.deepEqual(hidden, { ...actions.noSuchAction("ACTN-2026-0404-x") });
@@ -363,11 +420,13 @@ test("R86 follows_action: stated on creation, naming a visible action other than
 test("R95 registerResponseListener: one per module; each listener called once after a received entry is promoted, with the action, entry, project, recorder and date; a throw never undoes it; a sent entry or a refused write calls none", () => {
   const w = world();
   w.action(A);
+  /** @type {unknown[]} */
   const heard = [];
-  assert.deepEqual(w.a.registerResponseListener("plan-work", (x) => heard.push(x)), { ok: true, module: "plan-work" });
+  assert.deepEqual(w.a.registerResponseListener("plan-work", (/** @type {unknown} */ x) => heard.push(x)), { ok: true, module: "plan-work" });
   assert.equal(w.a.registerResponseListener("plan-work", () => {}).reason, "LISTENER_DECLARED");
   assert.equal(w.a.registerResponseListener("", () => {}).reason, "LISTENER_MALFORMED");
   assert.equal(w.a.registerResponseListener("other", () => { throw new Error("boom"); }).ok, true);
+  /** @param {Args} x */
   const c = (x) => w.a.actionCorrespond({ target: A, at: "2026-09-02", account: "x", viewer: M, author: M, ...x });
   assert.equal(c({ direction: "sent" }).ok, true);
   assert.deepEqual(heard, [], "control: a sent entry calls no listener");
@@ -386,6 +445,7 @@ test("R66 R25 R30 (T47) confidential is read through action-records.confidential
   w.promote(B, actionMd(B, ["counterparty:", "  state: named", "  role: Town Clerk", "  body: Town of Port Ellery", `  entity_id: ${office}`,
     "action_kind: other"]));
   w.a.actionCorrespond({ target: B, direction: "sent", at: "2026-09-02", account: "asked", viewer: M, author: M });
+  /** @param {Args} x */
   const S = (x) => w.a.records.actionScope({ target: B, confidential: true, reason: "a source's safety", viewer: M, author: M, ...x });
   const src = () => w.a.eventSource({ set: [office], viewer: M });
   assert.equal(src().length, 1, "control: answered while not confidential");
@@ -394,18 +454,19 @@ test("R66 R25 R30 (T47) confidential is read through action-records.confidential
   assert.equal(w.a.records.confidential(B), true);
   assert.deepEqual(src(), [], "a confidential action is not answered");
   assert.equal(w.a.actionRead({ id: B, viewer: M }).confidential, true, "seen inside the group as before");
-  assert.equal(w.a.actionsFor({ viewer: M }).items.find((x) => x.id === B).confidential, true);
+  assert.equal(w.a.actionsFor({ viewer: M }).items.find((/** @type {{id: unknown}} */ x) => x.id === B).confidential, true);
   assert.equal(S({ confidential: "false", reason: "the source has gone public" }).ok, true);
   assert.equal(src().length, 1, "answered again once removed");
   const read = w.a.actionRead({ id: B, viewer: M });
   assert.deepEqual(read.scope, w.a.records.scopeOf(B), "read through action-records, unchanged");
-  assert.deepEqual(read.scope.statements.map((x) => x.confidential), [true, false]);
-  assert.equal(w.a.actionsFor({ viewer: M }).items.find((x) => x.id === B).confidential, false);
+  assert.deepEqual(read.scope.statements.map((/** @type {{confidential: unknown}} */ x) => x.confidential), [true, false]);
+  assert.equal(w.a.actionsFor({ viewer: M }).items.find((/** @type {{id: unknown}} */ x) => x.id === B).confidential, false);
 });
 
 test("R25 every viewer who sees the action reads the promises action-records records (its R6, was R88), standing apart from ended", () => {
   const w = world();
   w.action(A);
+  /** @param {Args} x */
   const P = (x) => w.a.records.actionPromise({ target: A, kind: "anonymity", text: "we will not name the source", viewer: M, author: M, ...x });
   /* the control: none recorded answers none standing and none ended */
   assert.deepEqual(w.a.actionRead({ id: A, viewer: V("bob") }).promises, { standing: [], ended: [] });
@@ -414,8 +475,8 @@ test("R25 every viewer who sees the action reads the promises action-records rec
   assert.equal(P({ kind: "anonymity", text: "the source asked to be named", ends: 1 }).ok, true);
   const r = w.a.actionRead({ id: A, viewer: V("bob") }).promises;
   assert.deepEqual(r, w.a.records.promisesOf(A), "read through action-records, unchanged");
-  assert.deepEqual(r.standing.map((p) => p.seq), [2]);
-  assert.deepEqual(r.ended.map((p) => [p.seq, p.ended_by.seq, p.ended_by.text]), [[1, 3, "the source asked to be named"]]);
+  assert.deepEqual(r.standing.map((/** @type {{seq: unknown}} */ p) => p.seq), [2]);
+  assert.deepEqual(r.ended.map((/** @type {{seq: unknown, ended_by: {seq: unknown, text: unknown}}} */ p) => [p.seq, p.ended_by.seq, p.ended_by.text]), [[1, 3, "the source asked to be named"]]);
 });
 
 /* ================================================================ guards and recognition: R92, R93 */
@@ -431,10 +492,10 @@ test("R92 openItemsWith: the visible open actions to the same office (entity id,
   w.a.actionCorrespond({ target: A, direction: "sent", at: "2026-09-02", account: "asked", viewer: M, author: M });
   w.a.actionMove({ target: D, to: "abandoned", reason: "dropped", viewer: M, author: M });
   const r = w.a.openItemsWith({ counterparty: { state: "named", role: "Town Clerk", body: "Town of Port Ellery" }, viewer: M });
-  assert.deepEqual(r.items.map((x) => [x.action, x.first_sent, x.clock_overdue]), [[A, "2026-09-02", true], [B, null, false]],
+  assert.deepEqual(r.items.map((/** @type {{action: unknown, first_sent: unknown, clock_overdue: unknown}} */ x) => [x.action, x.first_sent, x.clock_overdue]), [[A, "2026-09-02", true], [B, null, false]],
     "control: C (another office) and D (abandoned) are not listed");
   assert.equal(r.overdue_replies, 1);
-  assert.deepEqual(w.a.openItemsWith({ action: A, viewer: M }).items.map((x) => x.action), [B], "by an action: the others");
+  assert.deepEqual(w.a.openItemsWith({ action: A, viewer: M }).items.map((/** @type {{action: unknown}} */ x) => x.action), [B], "by an action: the others");
   const aud = w.a.openItemsWith({ counterparty: { state: "audience", description: "readers" }, viewer: M });
   assert.deepEqual([aud.items, aud.key], [[], "actions.openitems.not_office"]);
   assert.deepEqual(w.a.openItemsWith({ action: A, viewer: "nobody" }).reason, "NO_SUCH_BUNDLE");
@@ -444,10 +505,12 @@ test("R92 openItemsWith: the visible open actions to the same office (entity id,
 
 test("R93 a recognition (the view's shape: recognition) answers recognition_basis: compliant, success or promise_only with its sentence; nothing is refused for it", () => {
   const { w, cons } = grounded();
+  /** @param {string} id @param {...unknown} ids */
   const rec = (id, ...ids) => w.promote(id, actionMd(id, [...CP, "action_kind: recognition_letter", ...(ids.length ? legs(...ids) : [])]));
   assert.equal(rec(A, CO).ok, true);
   assert.equal(rec(B, cons.id).ok, true);
   assert.equal(rec(C).ok, true, "nothing is refused for its basis");
+  /** @param {string} id */
   const basis = (id) => w.a.actionRead({ id, viewer: M }).recognition_basis;
   assert.deepEqual(basis(A), { basis: "compliant" });
   assert.deepEqual(basis(B), { basis: "success" }, "control: a success-record leg");
@@ -466,7 +529,7 @@ test("R97 at start actions registers once with consequences.registerOwnActReader
   w.a.actionCorrespond({ target: A, direction: "sent", at: "2026-09-02", artifactSha: s, viewer: M, author: M });
   w.a.actionCorrespond({ target: A, direction: "received", at: "2026-09-04", artifactSha: other, viewer: M, author: M });
   assert.equal(cons.readers.length, 1, "registered once");
-  assert.deepEqual(cons.readers[0]({ ids: [A, s, other, "INFO-2026-0001-d", "ACTN-2026-0404-x"], viewer: "nobody" }), [A, s],
+  assert.deepEqual((cons.readers[0] ?? assert.fail("no reader registered"))({ ids: [A, s, other, "INFO-2026-0001-d", "ACTN-2026-0404-x"], viewer: "nobody" }), [A, s],
     "whatever the viewer; a received capture and an id of no action are not answered");
   /* the real standards: actions holds its check */
   assert.equal(w.a.standards.registerOwnSendingCheck("monitoring", () => false).reason, "LISTENER_DECLARED");
@@ -486,18 +549,20 @@ test("R10 the kinds read the group's governing view (local-facts R12): with no g
 
 test("R66 (T45) the event source never answers a confidential act, a counsel matter, an action never sent or a move before its first sending, for any caller; under audience public only the outward acts, each marked public", () => {
   const P = "PROJ-2026-0001-counsel";
-  const roster = { projectScope: (p) => ({ scope: p === P ? "counsel_matter" : "none", since: null, by: null }) };
+  const roster = { projectScope: (/** @type {unknown} */ p) => ({ scope: p === P ? "counsel_matter" : "none", since: null, by: null }) };
   const w = world({ deps: { projectRoster: roster } });
   const office = entity(w, "office", "Town Clerk");
   const cp = ["counterparty:", "  state: named", "  role: Town Clerk", "  body: Town of Port Ellery", `  entity_id: ${office}`];
   for (const id of [A, B, C]) assert.equal(w.promote(id, actionMd(id, [...cp, "action_kind: other"])).ok, true);
-  w.record.bundleInfo = ((orig) => (id) => (id === C ? { ...orig(id), project: P } : orig(id)))(w.record.bundleInfo.bind(w.record));
+  w.record.bundleInfo = ((orig) => (/** @type {string} */ id) => (id === C ? { ...(orig(id) ?? assert.fail(`${C} is held`)), project: P } : orig(id)))(w.record.bundleInfo.bind(w.record));
   w.a.actionMove({ target: A, to: "active", reason: "planned", viewer: M, author: M });
   w.clock.ms = Date.parse("2026-10-01T12:00:00Z");
   for (const [id, d] of [[A, "2026-09-30"], [C, "2026-09-30"]])
     w.a.actionCorrespond({ target: id, direction: "sent", at: d, account: "asked", viewer: M, author: M });
   w.a.actionCorrespond({ target: A, direction: "received", at: "2026-10-01", account: "reply", viewer: M, author: M });
   w.a.actionMove({ target: A, to: "awaiting_response", reason: "sent", viewer: M, author: M });
+  /** An item of the event source, as this test reads it. @typedef {{ref: string, kind?: unknown, public?: unknown}} SourceItem */
+  /** @param {Args} [x] @returns {SourceItem[]} */
   const src = (x) => w.a.eventSource({ set: [office], viewer: M, ...x });
   assert.deepEqual(src().map((i) => [i.ref, i.kind]), [[`${A}#correspondence/0`, "correspondence_sent"],
     [`${A}#correspondence/1`, "correspondence_received"], [`${A}#move/1`, "move"]],
@@ -509,14 +574,15 @@ test("R66 (T45) the event source never answers a confidential act, a counsel mat
   roster.projectScope = () => ({ scope: "none", since: null, by: null });
   assert.ok(src().some((i) => i.ref.startsWith(C)));
   /* through the real events module, as case-authoring asks it */
-  const lane = w.a.events.timeline({ set: [office], viewer: M, audience: "public" }).ours.sources.find((x) => x.source === "actions");
-  assert.ok(lane.items.length && lane.items.every((i) => i.public === true), JSON.stringify(lane));
+  const lane = w.a.events.timeline({ set: [office], viewer: M, audience: "public" }).ours.sources.find((/** @type {{source: unknown}} */ x) => x.source === "actions");
+  assert.ok(lane.items.length && lane.items.every((/** @type {{public: unknown}} */ i) => i.public === true), JSON.stringify(lane));
 });
 
 test("R33 (T45) a machine credential states no override ground, partners, copied offices, press terms, reply_owed or speaker", () => {
   const { w } = grounded();
   w.action(A);
   w.a.actionCorrespond({ target: A, direction: "sent", at: "2026-09-02", account: "asked", viewer: M, author: M });
+  /** @param {readonly string[]} lines */
   const mach = (lines) => w.promote(B, actionMd(B, [...CP, "action_kind: other", ...lines]), { author: MACHINE }).reason;
   assert.deepEqual([mach(["breach: true", ...override(LEGAL)]),
     mach(["partners:", "  - role: Chair", "    organisation: Union"]),
@@ -546,7 +612,7 @@ test("R33 (T47) that a machine never records a receipt, sets a scope or records 
   /* the control: a member records each */
   assert.ok([r.actionScope({ target: A, confidential: true, reason: "r", viewer: M, author: M }),
     r.actionPromise({ target: A, kind: "other", text: "t", viewer: M, author: M }),
-    r.actionReceipt({ target: A, ord: 0, at: "2026-09-03", how: "h", account: "a", viewer: M, author: M })].every((x) => x.ok));
+    r.actionReceipt({ target: A, ord: 0, at: "2026-09-03", how: "h", account: "a", viewer: M, author: M })].every((/** @type {{ok: unknown}} */ x) => x.ok));
 });
 
 test("R36 (T47) this module's tables are action_basis, correspondence, action_quotes, action_overrides and action_field_history; the seven moved are action-records' (T50: action_stakes, its R17), created and declared at this module's creation; each purges with the action", async () => {
@@ -567,6 +633,9 @@ test("R36 (T47) this module's tables are action_basis, correspondence, action_qu
   for (const t of tables) assert.equal(w.rows(`SELECT COUNT(*) AS n FROM ${t} WHERE bundle_id=?`, A)[0].n, 0, t);
 });
 
+/** @template R @param {string} code @param {R} row @returns {[string, R]} */
+const pair = (code, row) => [code, row];
+
 test("R8 R74 R77 R78 R79 R82 R85 R86 (T45) each code this module mints has its row in action-grammar's C-117 (R9), and each row naming this module names a region its source holds", async () => {
   const { readFileSync } = await import("node:fs");
   const src = readFileSync(new URL("../../../src/actions/index.mjs", import.meta.url), "utf8");
@@ -578,14 +647,14 @@ test("R8 R74 R77 R78 R79 R82 R85 R86 (T45) each code this module mints has its r
     const at = new URL(`../../../src/${dir}/`, import.meta.url);
     return readdirSync(at).filter((f) => f.endsWith(".mjs")).map((f) => readFileSync(new URL(f, at), "utf8")).join("\n");
   }).join("\n");
-  const MOVED = { has: (code) => !src.includes(`"${code}"`) && elsewhere.includes(`"${code}"`) };
+  const MOVED = { has: (/** @type {string} */ code) => !src.includes(`"${code}"`) && elsewhere.includes(`"${code}"`) };
   /* K3128 (T48): the rows are read through the census (`test/system/row-census.mjs`, promotion R50), as every module's are,
      not through a table this test names; the regions are then looked up in the file each row's `where` names. */
   const { censusRows } = await import("../../system/row-census.mjs");
   const root = new URL("../../../../", import.meta.url).pathname;
   const rows = (await censusRows(root)).rows
     .filter((r) => typeof r.where === "string" && r.where.startsWith("src/actions/index.mjs ") && !MOVED.has(r.code))
-    .map((r) => [r.code, r]);
+    .map((r) => pair(r.code, r));
   assert.ok(rows.length > 0, "the census holds rows naming this module");
   for (const [code, r] of rows) {
     const [fn, region] = r.where.slice("src/actions/index.mjs ".length).split(" > ");

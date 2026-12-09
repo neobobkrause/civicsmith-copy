@@ -5,24 +5,40 @@ import assert from "node:assert/strict";
 import { world, V, actionMd, CP, realDetermination } from "./fixture.mjs";
 import * as actions from "../../../src/actions/index.mjs";
 import * as grammar from "../../../src/action-grammar/index.mjs";
+/** @import { PromoteAnswer } from "../../../src/promotion/index.mjs" */
+
+/* A stand-in short of a provider's stated kind, handed on as it is: its kind left unstated until the provider takes what
+   this test hands it (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). */
+/** @param v */
+const unstated = (v) => v;
 
 const A = "ACTN-2026-0001-a";
 const M = V("alice");
+/** The bound an ACTION_TOO_LARGE refusal names beside its reason (R3): its part, count and limit, as the answer holds
+ *  them (undefined where it holds none).
+ *  @param {PromoteAnswer} r @returns {unknown[]} */
+const bound = (r) => ["part" in r ? r.part : undefined, "count" in r ? r.count : undefined, "limit" in r ? r.limit : undefined];
+/** @param {unknown} v @returns {v is (...a: unknown[]) => unknown} */
+const callable = (v) => typeof v === "function";
 
 test("R3 an action document holds at most 500 legs and 500 correspondence entries: more is refused ACTION_TOO_LARGE at the write; a replay over the limit is skipped whole", () => {
   const w = world();
   w.doc("INFO-2026-0001-d");
-  const legs = (n) => ["action_basis:", ...Array.from({ length: n }, (_, i) =>
+  /** @param {number} n @returns {string[]} */
+  const legs = (n) => ["action_basis:", ...Array.from({ length: n }, (/** @type {unknown} */ _, i) =>
     ["  - target: INFO-2026-0001-d", "    kind: rests_on", `    note: "leg ${i}"`]).flat()];
-  const ledger = (n) => ["correspondence:", ...Array.from({ length: n }, (_, i) =>
+  /** @param {number} n @returns {string[]} */
+  const ledger = (n) => ["correspondence:", ...Array.from({ length: n }, (/** @type {unknown} */ _, i) =>
     ["  - direction: sent", "    at: 2026-09-02", `    account: "asked ${i}"`, "    author: member:alice"]).flat()];
+  /** @param {string[]} lines @returns {string} */
   const md = (lines) => actionMd(A, [...CP, "action_kind: records_request", ...lines]);
   const big = w.promote(A, md(legs(501)));
-  assert.deepEqual([big.ok, big.reason, big.code, big.check, big.part, big.count, big.limit],
+  assert.deepEqual([big.ok, big.reason, big.code, big.check, ...bound(big)],
     [false, "ACTION_TOO_LARGE", "ACTION_TOO_LARGE", "C-117.3", "action_basis", 501, 500]);
-  assert.ok(big.translation.length > 40);
+  const translation = big.translation;
+  assert.ok(typeof translation === "string" && translation.length > 40);
   const talk = w.promote(A, md(ledger(501)));
-  assert.deepEqual([talk.reason, talk.part, talk.count, talk.limit], ["ACTION_TOO_LARGE", "correspondence", 501, 500]);
+  assert.deepEqual([talk.reason, ...bound(talk)],["ACTION_TOO_LARGE", "correspondence", 501, 500]);
   assert.equal(w.record.head(A), null, "nothing was written");
   /* the limit itself lands, and every entry is projected. */
   const at = w.promote(A, md([...legs(500), ...ledger(500)]));
@@ -30,10 +46,14 @@ test("R3 an action document holds at most 500 legs and 500 correspondence entrie
   assert.equal(w.rows(`SELECT COUNT(*) AS n FROM action_basis WHERE bundle_id=?`, A)[0].n, 500);
   assert.equal(w.rows(`SELECT COUNT(*) AS n FROM correspondence WHERE bundle_id=?`, A)[0].n, 500);
   /* a revision past the limit, as an act would make it: refused, the held rows untouched. */
-  const more = w.promote(A, w.text(A).replace("correspondence:", `correspondence:\n  - direction: sent\n    at: 2026-09-03\n    account: "one more"\n    author: member:alice`));
+  const heldA = w.text(A);
+  assert.ok(heldA !== null, "the action is held");
+  const more = w.promote(A, heldA.replace("correspondence:", `correspondence:\n  - direction: sent\n    at: 2026-09-03\n    account: "one more"\n    author: member:alice`));
+  assert.ok("reason" in more);
   assert.equal(more.reason, "ACTION_TOO_LARGE");
-  assert.equal(w.a.actionCorrespond({ target: A, direction: "sent", at: "2026-09-04", account: "again", viewer: M, author: M }).reason,
-    "ACTION_TOO_LARGE", "the act's promotion refusal, answered as it stands");
+  const again = w.a.actionCorrespond({ target: A, direction: "sent", at: "2026-09-04", account: "again", viewer: M, author: M });
+  assert.ok("reason" in again);
+  assert.equal(again.reason, "ACTION_TOO_LARGE", "the act's promotion refusal, answered as it stands");
   assert.equal(w.rows(`SELECT COUNT(*) AS n FROM correspondence WHERE bundle_id=?`, A)[0].n, 500);
   /* a replayed document over the limit lands (the record's history is holdable verbatim) and is projected not at all. */
   const B = "ACTN-2026-0002-b";
@@ -46,10 +66,13 @@ test("R3 an action document holds at most 500 legs and 500 correspondence entrie
 });
 
 test("R16 actionCorrespond releases its lease through record-core's releaseLease, never a zero-length lease, on every path after taking it", () => {
+  /** @type {unknown[][]} each call through the spy: its method's name, then its arguments */
   const calls = [];
+  /** @template {object} T @param {T} record @returns {T} */
   const spy = (record) => new Proxy(record, { get(t, k) {
-    const v = t[k];
-    return typeof v === "function" ? (...a) => { calls.push([k, ...a]); return v.apply(t, a); } : v;
+    /** @type {unknown} */
+    const v = Reflect.get(t, k);
+    return callable(v) ? (/** @type {unknown[]} */ ...a) => { calls.push([k, ...a]); return v.apply(t, a); } : v;
   } });
   const w = world({ recordAs: spy });
   const s = w.doc("INFO-2026-0001-d");
@@ -62,6 +85,7 @@ test("R16 actionCorrespond releases its lease through record-core's releaseLease
   calls.length = 0;
   const r = w.a.actionCorrespond({ target: A, direction: "received", at: "2026-09-03", artifactSha: s, quoteAmount: "5",
                                    quoteCurrency: "USD", quoteAnswers: "9", viewer: M, author: M });
+  assert.ok("reason" in r);
   assert.equal(r.reason, "QUOTE_ANSWERS_NO_SENT");
   assert.deepEqual(leases(), [["acquireLease", A, M, 30000], ["releaseLease", A, M]]);
   assert.ok(!calls.some((c) => c[0] === "acquireLease" && c[3] === 0), "never a zero-length lease");
@@ -69,7 +93,9 @@ test("R16 actionCorrespond releases its lease through record-core's releaseLease
   /* a lease another member holds is never released by this act. */
   w.record.acquireLease(A, V("carol"), 60000);
   calls.length = 0;
-  assert.equal(w.a.actionCorrespond({ target: A, direction: "sent", at: "2026-09-05", account: "c", viewer: M, author: M }).reason, "LEASE_HELD");
+  const held = w.a.actionCorrespond({ target: A, direction: "sent", at: "2026-09-05", account: "c", viewer: M, author: M });
+  assert.ok("reason" in held);
+  assert.equal(held.reason, "LEASE_HELD");
   assert.ok(!calls.some((c) => c[0] === "releaseLease"));
   assert.equal(w.record.acquireLease(A, V("dave"), 1000).ok, false, "carol's lease stands");
 });
@@ -83,8 +109,10 @@ test("R8 a member's breach action written through op=promote reads the determina
   assert.equal(p.ok, true, JSON.stringify(p));
   const D = "CONF-2026-0001-determination";
   realDetermination(w, D, p.bundleId, { author: M });
+  /** @param {string} x @returns {string} */
   const text = (x) => actionMd(x, [...CP, "action_kind: other", "breach: true", "action_basis:", `  - target: ${D}`, "    kind: rests_on"]);
   /* op=promote as the control plane stamps it for a member's session: the bare member as author, the session's viewer. */
+  /** @param {string} x @param {{actorViewer?: string, viewer?: string}} extra */
   const asSession = (x, extra) => w.promotion.promote({ bundleId: x, base: null, snapKey: `s-${x}`, author: "alice",
     actorMemberId: "alice", files: [{ path: "bundle.md", text: text(x) }], meta: { object_type: "action" }, ...extra });
   const ok = asSession(A, { actorViewer: M });
@@ -96,9 +124,11 @@ test("R8 a member's breach action written through op=promote reads the determina
   assert.equal(asSession("ACTN-2026-0003-c", {}).reason, "ACTION_NO_DETERMINATION");
   /* one site, both causes: a host where no determination can be read says why. */
   const x = world({ conformance: {} });
-  x.promote(D, w.text(D), { extra: { replay: true } });
+  const heldD = w.text(D);
+  assert.ok(heldD !== null, "the determination is held");
+  x.promote(D, heldD, { extra: { replay: true } });
   const u = x.promote(A, text(A));
-  assert.deepEqual([u.reason, u.check, u.cause], ["ACTION_NO_DETERMINATION", "C-117.6", "CONFORMANCE_UNAVAILABLE"]);
+  assert.deepEqual([u.reason, u.check, "cause" in u ? u.cause : undefined], ["ACTION_NO_DETERMINATION", "C-117.6", "CONFORMANCE_UNAVAILABLE"]);
 });
 
 test("R42 kinds() answers the kinds the instance accepts now, over the active profiles' combined view; offered as the read op actionkinds; writes nothing and never throws", () => {
@@ -113,10 +143,13 @@ test("R42 kinds() answers the kinds the instance accepts now, over the active pr
   assert.deepEqual(world({ profiles: null }).a.kinds(), [...grammar.PRODUCT_KINDS], "no profile active: the product's kinds alone");
   const odd = world({ profiles: ["no-such-profile"] });
   assert.deepEqual(odd.a.kinds(), [...grammar.PRODUCT_KINDS], "a view that does not combine");
-  const broken = world({ recordAs: (r) => new Proxy(r, { get(t, key) {
+  /** @template {object} T @param {T} r @returns {T} */
+  const unreadable = (r) => new Proxy(r, { get(t, key) {
     if (key === "getSetting") return () => { throw new Error("storage unavailable"); };
-    const v = t[key]; return typeof v === "function" ? v.bind(t) : v;
-  } }) });
+    /** @type {unknown} */
+    const v = Reflect.get(t, key); return callable(v) ? v.bind(t) : v;
+  } });
+  const broken = world({ recordAs: unreadable });
   assert.deepEqual(broken.a.kinds(), [...grammar.PRODUCT_KINDS], "never throws");
 });
 
@@ -135,5 +168,5 @@ test("R43 noSuchAction answers the one refusal for an action the caller may not 
   const hostile = new Proxy({}, { ownKeys() { throw new Error("no"); } });
   assert.doesNotThrow(() => actions.noSuchAction({ toString() { throw new Error("no"); } }, hostile));
   assert.equal(actions.noSuchAction({ toString() { throw new Error("no"); } }).action, null);
-  assert.deepEqual(actions.noSuchAction("A1", ["x"]), actions.noSuchAction("A1"), "an extra that is not an object adds nothing");
+  assert.deepEqual(actions.noSuchAction("A1", unstated(["x"])), actions.noSuchAction("A1"), "an extra that is not an object adds nothing");
 });
