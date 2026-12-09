@@ -5,17 +5,30 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, serve, infoMd, V, DAEMON, NOW, NOW_MS } from "./fixture.mjs";
 import { MONITOR_TICK_BATCH, FLAGGED_LIMIT_MAX } from "../../../src/monitoring/index.mjs";
+/** @import { World } from "./fixture.mjs" */
+/** @import { AcquireAnswer } from "../../../src/acquisition/index.mjs" */
 
 const ADMIN = "class:admin";
-const iso = (ms) => new Date(ms).toISOString().replace(/\.\d+Z$/, "Z");
+const iso = (/** @type {number} */ ms) => new Date(ms).toISOString().replace(/\.\d+Z$/, "Z");
 /* An address with `n` counted failures, its run starting at `at` (capture's own record, R8). */
+/** @param {World} w @param {string} addr */
 const failing = async (w, addr, n = 3, at = "2026-09-20T00:00:00Z") => {
   for (let i = 0; i < n; i++) await w.capture.recordSourceOutcome({ addressNorm: addr, outcome: "fetch_failed", at });
 };
+/** One tick of `id` by the daemon: monitor's own answer. @param {World} w @param {string} id */
 const tick = (w, id) => w.m.monitor({ bundleId: id, viewer: DAEMON, actorClass: "machine", actor: DAEMON });
 /* What a read must leave as it was. */
-const state = (w) => JSON.stringify(["source_reachability", "monitor_fired", "monitor_tick_epoch", "observation_log", "manifest"]
-  .map((t) => w.rows(`SELECT count(*) c FROM ${t}`)[0].c));
+const state = (/** @type {World} */ w) => JSON.stringify(["source_reachability", "monitor_fired", "monitor_tick_epoch", "observation_log", "manifest"]
+  .map((t) => { const row = w.rows(`SELECT count(*) c FROM ${t}`)[0]; assert.ok(row, "a count"); return row.c; }));
+/** What `read` answers, asserted not to throw. @template T @param {() => T} read @returns {T} */
+const answerOf = (read) => {
+  /** @type {T[]} */
+  const got = [];
+  assert.doesNotThrow(() => { got.push(read()); });
+  const r = got[0];
+  assert.ok(r !== undefined, "an answer");
+  return r;
+};
 
 test("R47 archiveEligible(now): of at most 50 addresses at the floor, oldest failing run first, those capture answers fallback_eligible, each {address, first_failure_since, reachability}, with limit, truncated and paused; the same the next unranked archive tick finds; writes nothing", async () => {
   const w = world();
@@ -37,11 +50,14 @@ test("R47 archiveEligible(now): of at most 50 addresses at the floor, oldest fai
     assert.deepEqual(e.reachability, w.capture.sourceReachability({ addressNorm: e.address, now: iso(NOW_MS) }),
       "capture's own answer, carried whole");
   }
-  assert.equal(r.eligible[0].first_failure_since, "2026-09-01T00:00:00Z");
+  const oldest = r.eligible[0];
+  assert.ok(oldest, "an eligible address");
+  assert.equal(oldest.first_failure_since, "2026-09-01T00:00:00Z");
   assert.deepEqual([r.limit, r.truncated, r.paused], [MONITOR_TICK_BATCH, false, { paused: false }]);
   assert.equal(r.at, iso(NOW_MS));
   /* the same addresses the next unranked archive tick finds eligible */
-  w.capture.acquire = async () => ({ status: 200, body: { ok: true, document: { capture: { grade: "C" }, provenance_chain: [] } } });
+  w.capture.acquire = async () => /** @type {AcquireAnswer} a stand-in of only what the tick reads (its grade) */ (/** @type {unknown} */ (
+    { status: 200, body: { ok: true, document: { capture: { grade: "C" }, provenance_chain: [] } } }));
   const t = await w.m.archiveTick(NOW_MS);
   assert.deepEqual(t.eligible, r.eligible.map((e) => e.address));
 });
@@ -53,7 +69,9 @@ test("R47 a 51st address at the floor gives truncated; the 50 read are the oldes
   const r = w.m.archiveEligible(NOW_MS);
   assert.equal(r.truncated, true);
   assert.equal(r.eligible.length, 50);
-  assert.equal(r.eligible.at(-1).address, "https://gone.example.org/49");
+  const newest = r.eligible.at(-1);
+  assert.ok(newest, "an eligible address");
+  assert.equal(newest.address, "https://gone.example.org/49");
   assert.equal(r.eligible.some((e) => e.address === "https://gone.example.org/50"), false, "the newest run is past the bound");
   /* exactly 50 at the floor is not truncated */
   const x = world();
@@ -76,24 +94,27 @@ test("R47 never throws: a read that fails answers ok false in words, with limit,
   const w = world();
   await failing(w, "https://gone.example.org/t", 3);
   w.capture.sourceReachability = () => { throw new Error("capture unavailable"); };
-  let r;
-  assert.doesNotThrow(() => { r = w.m.archiveEligible(NOW_MS); });
+  const r = answerOf(() => w.m.archiveEligible(NOW_MS));
+  assert.ok(!r.ok, "the read answered that it could not be made");
   assert.equal(r.ok, false);
   assert.equal(r.reason, null, "no bare code of this module's (DEC-49)");
   assert.match(r.detail, /capture unavailable/);
   assert.deepEqual([r.eligible, r.limit, r.truncated, r.paused], [[], MONITOR_TICK_BATCH, false, { paused: false }]);
 });
 
-const LOC = (n) => `https://records.example.org/flag-${n}.txt`;
+const LOC = (/** @type {string | number} */ n) => `https://records.example.org/flag-${n}.txt`;
 /* A monitored document ticked `modified` (flagged by R8), or `removed`. */
+/** @param {World} w @param {string} id @param {number} n */
 async function flaggedDoc(w, id, n, how = "modified") {
   w.monitored(id, LOC(n), `flag v1 ${n}`, { freq: "daily" });
   w.net.routes[LOC(n)] = how === "removed" ? serve("gone", "text/plain", 404) : serve(`flag v2 ${n}`);
   /* R4: a removal is confirmed by a second look 24 hours or more after the first */
   if (how === "removed") { await tick(w, id); w.clock.ms += 24 * 3600e3; }
   const r = await tick(w, id);
-  assert.equal(r.body.reeval_raised, true, `${id} flagged`);
-  return r;
+  const body = r.body;
+  assert.ok("checked" in body, "a tick's answer");
+  assert.equal(body.reeval_raised, true, `${id} flagged`);
+  return { ...r, body };
 }
 
 test("R48 flagged({viewer, limit}): the monitored documents whose last tick flagged them, each {bundleId, source_status, since}, in id order; unflagged and unmonitored documents are not listed; writes nothing", async () => {
@@ -103,7 +124,9 @@ test("R48 flagged({viewer, limit}): the monitored documents whose last tick flag
   /* ticked, unchanged: not flagged */
   w.monitored("INFO-2026-0503-quiet", LOC(3), "quiet", { freq: "daily" });
   w.net.routes[LOC(3)] = serve("quiet");
-  assert.equal((await tick(w, "INFO-2026-0503-quiet")).body.reeval_raised, false);
+  const quiet = (await tick(w, "INFO-2026-0503-quiet")).body;
+  assert.ok("checked" in quiet, "a tick's answer");
+  assert.equal(quiet.reeval_raised, false);
   /* a flag whose source is not the tick's, and a flagged document that is not monitored */
   w.promote("INFO-2026-0504-other", infoMd("INFO-2026-0504-other", LOC(4), {}).replace("  flag: false\n  since: null\n  source: null",
     "  flag: true\n  since: 2026-09-20T00:00:00Z\n  source: annotation"));
@@ -158,7 +181,7 @@ test("R48 a hidden flagged document is neither listed nor counted (K391)", async
 test("R48 a restyled tick is not flagged (R8: a change assess settles raises no flag)", async () => {
   const w = world();
   /* A meeting calendar served by ASP.NET WebForms (a certain stack): only the site header, outside the substance, moves. */
-  const cal = (header) => `<html><head><title>Calendar</title></head><body><form id="aspnetForm"><input type="hidden" name="__VIEWSTATE" id="__VIEWSTATE" value="abc" />
+  const cal = (/** @type {string} */ header) => `<html><head><title>Calendar</title></head><body><form id="aspnetForm"><input type="hidden" name="__VIEWSTATE" id="__VIEWSTATE" value="abc" />
 <div id="ctl00_divTop">${header}</div>
 <main id="mainContent" role="main">
 <input id="ctl00_lstYears_Input" value="This Month" />
@@ -169,21 +192,23 @@ test("R48 a restyled tick is not flagged (R8: a change assess settles raises no 
   const id = "INFO-2026-0531-restyled";
   w.monitored(id, loc, cal("site header"));
   w.net.routes[loc] = () => new Response(cal("new header"), { headers: H });
-  const r = await tick(w, id);
-  assert.deepEqual([r.body.status, r.body.assessment.verdict, r.body.reeval_raised], ["modified", "restyled", false]);
+  const r = (await tick(w, id)).body;
+  assert.ok("checked" in r && r.assessment, "a tick's answer, with its assessment");
+  assert.deepEqual([r.status, r.assessment.verdict, r.reeval_raised], ["modified", "restyled", false]);
   assert.deepEqual(w.m.flagged({ viewer: DAEMON }).items, []);
   /* and the same document, its substance changed, is listed: the negative control */
   w.net.routes[loc] = () => new Response(cal("new header").replace("Harbor Commission", "Harbor Commission - CANCELLED"), { headers: H });
-  const c = await tick(w, id);
-  assert.equal(c.body.reeval_raised, true, c.body.assessment && c.body.assessment.verdict);
+  const c = (await tick(w, id)).body;
+  assert.ok("checked" in c, "a tick's answer");
+  assert.equal(c.reeval_raised, true, c.assessment ? c.assessment.verdict : undefined);
   assert.deepEqual(w.m.flagged({ viewer: DAEMON }).items.map((x) => x.bundleId), [id]);
 });
 
 test("R48 never throws: a read that fails answers ok false in words", () => {
   const w = world();
   w.st.db.exec(`DROP TABLE bundle_projection`);
-  let r;
-  assert.doesNotThrow(() => { r = w.m.flagged({ viewer: DAEMON }); });
+  const r = answerOf(() => w.m.flagged({ viewer: DAEMON }));
+  assert.ok(!r.ok, "the read answered that it could not be made");
   assert.deepEqual([r.ok, r.reason, r.items, r.truncated, r.limit], [false, null, [], false, FLAGGED_LIMIT_MAX]);
   assert.match(r.detail, /could not be read/);
 });

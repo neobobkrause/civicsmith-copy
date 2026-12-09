@@ -7,26 +7,52 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { monitorOp } from "../../../src/monitoring/index.mjs";
+/** @import { Fields, MonitorDoor, StoreEnvelope, StoreRefusal } from "../../../src/monitoring/index.mjs" */
 
-const json = (b, s = 200) => ({ s, b: JSON.parse(JSON.stringify(b)) });
+/** What the stand-in envelope answers: the status and the body as sent. @typedef {{s: number, b: Fields}} Relayed */
+/** Whether `v` is an object whose members can be read by name. @param {unknown} v @returns {v is Fields} */
+const isFields = (v) => typeof v === "object" && v !== null;
+/** @param {object} b @param {number} [s] @returns {Relayed} */
+const json = (b, s = 200) => {
+  const sent = JSON.parse(JSON.stringify(b));
+  assert.ok(isFields(sent), "a body of fields");
+  return { s, b: sent };
+};
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+/** @param {Promise<Response>} res @returns {Promise<StoreEnvelope>} */
 async function doAnswer(res) {
-  let r = null, out = null;
+  /** @type {Response | null} */
+  let r = null;
+  /** @type {unknown} */
+  let out = null;
   try { r = await res; out = await r.json(); } catch { out = null; }
-  if (!out || typeof out !== "object" || Array.isArray(out)) return { answered: false, result: undefined };
+  /* a reply read means the response was had (`r` is set before `out`) */
+  if (!r || !out || !isFields(out) || Array.isArray(out)) return { answered: false, result: undefined };
   const reply = { status: r.status, body: out };
   if (out.ok === true) return { answered: true, result: out.result, reply };
   if (out.ok === false && reply.status < 500) return { answered: false, refused: true, result: undefined, reply };
-  const correlation = out.reason === "STORE_INTERNAL_ERROR" && UUID.test(out.correlation || "") ? out.correlation : undefined;
+  const correlation = out.reason === "STORE_INTERNAL_ERROR" && typeof out.correlation === "string" && UUID.test(out.correlation)
+    ? out.correlation : undefined;
   return correlation ? { answered: false, result: undefined, correlation } : { answered: false, result: undefined };
 }
 let refusals = 0;
-const storeRefusal = (out, extra = {}) => { refusals++; return json({ ...out.reply.body, ...extra }, out.reply.status); };
+/** @param {StoreRefusal} out @param {object} [extra] @returns {Relayed} */
+const storeRefusal = (out, extra = {}) => {
+  refusals++;
+  assert.ok(out.reply, "a refusal carries the store's reply");
+  return json({ ...out.reply.body, ...extra }, out.reply.status);
+};
+/** @param {string} op @param {string} [correlation] @returns {Relayed} */
 const storeSilent = (op, correlation = undefined) =>
   json({ ok: false, reason: "STORE_DID_NOT_ANSWER", op, detail: "the store did not answer", correlation }, 502);
+/** @param {string} op @param {string} argument @returns {Fields} */
 const requiredArgument = (op, argument) => ({ reason: "REQUIRED_ARGUMENT_MISSING", op, argument });
 const req = () => new Request("https://x/?op=monitor", { method: "POST", body: JSON.stringify({ bundleId: "INFO-2026-0001-doc" }) });
+/** A store whose stub answers `body` at `status`. @param {number} status @param {unknown} body
+ *  @returns {{fetch: (req: Request) => Promise<Response>}} */
 const store = (status, body) => ({ fetch: async () => new Response(JSON.stringify(body), { status }) });
+/** The door the plane hands, with `extra` over it. @param {{storeRefusal?: undefined}} [extra]
+ *  @returns {MonitorDoor<Relayed, Promise<Response>>} */
 const H = (extra = {}) => ({ json, storeSilent, storeRefusal, requiredArgument, doAnswer, storeName: "s", cls: "daemon", ...extra });
 const CORR = "0f1e2d3c-4b5a-4968-8776-a5b4c3d2e1f0";
 
