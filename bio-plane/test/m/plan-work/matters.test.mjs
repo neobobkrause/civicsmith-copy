@@ -6,8 +6,15 @@ import { noSuchPlan, refusePlanClosed, ACTION_PLAN_CHECKS } from "../../../src/a
 import { PLAN_WORK_CHECKS, MATTER_STATES } from "../../../src/plan-work/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 import { escalationRead } from "../escalation/fixtures.mjs";
+/** @import { OutcomeArgs } from '../../../src/plan-work/index.mjs' */
+/** @import { CuresQuery, CuredBy } from '../../../src/conformance/index.mjs' */
+/** @import { Over } from '../conformance/fixture.mjs' */
 
-const set = (w, extra = {}) => w.pw.matterOutcomeSet({ plan: w.PL, subject: w.S1, text: "The lights work again", ...by("bob"), ...extra });
+/** A test world. @typedef {ReturnType<typeof world>} World */
+/** What a test makes of a world before it reads it. @typedef {(w: World) => void} Make */
+
+/** @param {World} w @param {OutcomeArgs} [extra] */
+const set = (w, extra = {}) => w.pw.matterOutcomeSet({ plan: w.PL, subject: w.S1, text: "The lights work again", author: V("bob"), viewer: V("bob"), ...extra });
 
 test("R1: matterOutcomeSet's refusals in order: MACHINE_CANNOT_PLAN, NO_SUCH_PLAN, PLAN_CLOSED, MATTER_NOT_OF_PLAN, PLAN_NO_REASON", () => {
   const w = world();
@@ -17,7 +24,7 @@ test("R1: matterOutcomeSet's refusals in order: MACHINE_CANNOT_PLAN, NO_SUCH_PLA
   assert.equal(machine.check, ACTION_PLAN_CHECKS.MACHINE_CANNOT_PLAN.check, "action-plans' row, never minted here");
   assert.equal(code(set(w, { author: "" })), "MACHINE_CANNOT_PLAN", "an unstamped author is refused as a machine");
   assert.deepEqual(set(w, { plan: "PLN-2026-0999-plan", subject: w.S2, text: "" }), noSuchPlan("PLN-2026-0999-plan"));
-  assert.deepEqual(set(w, { ...by("dave") }), noSuchPlan(w.PL), "a plan the author may not see is answered as absent");
+  assert.deepEqual(set(w, { author: V("dave"), viewer: V("dave") }), noSuchPlan(w.PL), "a plan the author may not see is answered as absent");
   const bad = set(w, { subject: w.S2, text: "" });
   assert.equal(code(bad), "MATTER_NOT_OF_PLAN"); assert.equal(bad.check, PLAN_WORK_CHECKS.MATTER_NOT_OF_PLAN.check);
   assert.equal(code(set(w, { subject: "outcome:nothing#here" })), "MATTER_NOT_OF_PLAN");
@@ -39,37 +46,46 @@ test("R1: a second statement keeps the first in history, each with who and when"
   const w = world();
   const a = set(w);
   w.clock.now = "2026-10-05T09:00:00Z";
-  const b = set(w, { text: "The lights work and the yard is safe", ...by("alice") });
+  const b = set(w, { text: "The lights work and the yard is safe", author: V("alice"), viewer: V("alice") });
   assert.deepEqual([a.revision, b.revision], [1, 2]);
-  const m = w.pw.matters({ plan: w.PL, viewer: V("bob") }).matters.find((x) => x.key === `outcome:${w.D}#STD-2026-0001-a`);
+  const read = w.pw.matters({ plan: w.PL, viewer: V("bob") });
+  if (!("matters" in read)) assert.fail(JSON.stringify(read));
+  const m = read.matters.find((/** @type {{readonly key?: unknown}} */ x) => x.key === `outcome:${w.D}#STD-2026-0001-a`);
   assert.deepEqual(m.outcome, { text: "The lights work and the yard is safe", revision: 2, by: V("alice"), at: "2026-10-05T09:00:00Z" });
-  assert.deepEqual(m.history.map((h) => [h.text, h.by, h.at]),
+  assert.deepEqual(m.history.map((/** @type {{readonly text?: unknown, readonly by?: unknown, readonly at?: unknown}} */ h) => [h.text, h.by, h.at]),
     [["The lights work again", V("bob"), "2026-10-01T12:00:00Z"], ["The lights work and the yard is safe", V("alice"), "2026-10-05T09:00:00Z"]]);
   assert.equal(w.count("pw_outcomes"), 2, "appended, never rewritten");
   assert.deepEqual(w.pw.matters({ plan: w.PL, viewer: V("dave") }), noSuchPlan(w.PL), "an outsider reads the plan as absent");
 });
 
 /* R2's fixtures: each state from the record the module reads */
+/** @param {World} w @param {string} state */
 const ESC = (w, state) => w.escalations.set(w.D, [{ id: "ESC-2026-0001-e", state, stage: 3, history: [] }]);
+/** @param {World} w */
 const CURE = (w) => w.cures.set(`${w.D}#STD-2026-0001-a`, { link: "CURE-2026-0001", cure: "CONF-2026-0009-determination",
   standard: "STD-2026-0001-a", by: V("bob"), at: "2026-10-01T00:00:00Z", reason: null, cure_standing: true });
-const stateOf = (w, key = `outcome:${w.D}#STD-2026-0001-a`) =>
-  w.pw.matters({ plan: w.PL, viewer: V("bob") }).matters.find((x) => x.key === key);
+/** The matter `key` of the plan as bob reads it; a refusal fails the test (its matters were read). @param {World} w @param {string} [key] */
+const stateOf = (w, key = `outcome:${w.D}#STD-2026-0001-a`) => {
+  const read = w.pw.matters({ plan: w.PL, viewer: V("bob") });
+  if (!("matters" in read)) return assert.fail(JSON.stringify(read));
+  return read.matters.find((/** @type {{readonly key?: unknown}} */ x) => x.key === key);
+};
 
 test("R2: each state from a fixture: ended, fixed, stopped, acting, fix_offered, documented, none; never a percentage or score", () => {
   assert.deepEqual(MATTER_STATES, ["ended", "fixed", "stopped", "acting", "fix_offered", "documented", "none"]);
-  const cases = {
-    none: () => {},
-    ended: (w) => ESC(w, "ended"),
-    fixed: (w) => CURE(w),
-    stopped: (w) => ESC(w, "stopped_pursuing"),
-    acting: (w) => { const s = w.started({ subjects: [w.S1] }); w.correspond(s.action, "sent"); },
-    fix_offered: (w) => { const s = w.started({ subjects: [w.S1] }); w.correspond(s.action, "sent");
-      w.drafts.set(s.action, [{ filing: "COM-1", purpose: "chance_to_fix", approval: { approved_by: V("bob") }, sending: { ord: 0 } }]); },
-    documented: (w) => { const s = w.started({ subjects: [w.S1] });
-      w.drafts.set(s.action, [{ filing: "COM-2", purpose: "document_infraction", approval: { approved_by: V("bob") }, sending: null }]); },
-  };
-  for (const [want, make] of Object.entries(cases)) {
+  /** @type {Array<[string, Make]>} each state, and what makes it */
+  const cases = [
+    ["none", () => {}],
+    ["ended", (w) => ESC(w, "ended")],
+    ["fixed", (w) => CURE(w)],
+    ["stopped", (w) => ESC(w, "stopped_pursuing")],
+    ["acting", (w) => { const s = w.started({ subjects: [w.S1] }); w.correspond(s.action, "sent"); }],
+    ["fix_offered", (w) => { const s = w.started({ subjects: [w.S1] }); w.correspond(s.action, "sent");
+      w.drafts.set(s.action, [{ filing: "COM-1", purpose: "chance_to_fix", approval: { approved_by: V("bob") }, sending: { ord: 0 } }]); }],
+    ["documented", (w) => { const s = w.started({ subjects: [w.S1] });
+      w.drafts.set(s.action, [{ filing: "COM-2", purpose: "document_infraction", approval: { approved_by: V("bob") }, sending: null }]); }],
+  ];
+  for (const [want, make] of cases) {
     const w = world();
     make(w);
     const m = stateOf(w);
@@ -91,6 +107,7 @@ test("R2: each state from a fixture: ended, fixed, stopped, acting, fix_offered,
 });
 
 test("R2: the order when two hold: the first of ended, fixed, stopped, acting, fix_offered, documented answers", () => {
+  /** @type {Array<[string, Make]>} each state, and what makes it with a later one */
   const pairs = [
     ["ended", (w) => { ESC(w, "ended"); CURE(w); }],
     ["fixed", (w) => { CURE(w); ESC(w, "stopped_pursuing"); }],
@@ -124,14 +141,15 @@ test("R2: fixed read through the real conformance (its R37, K2852): a standing l
   const { w: cw, std, ev, input } = s;
   const target = cw.c.determine(input());
   const later = cw.event(ev, { date: "2026-04-01" });
+  /** @param {Over} [over] */
   const compliant = (over = {}) => input({ act: { ...input().act, event: later }, standards: [{ standard: std, outcome: "compliant" }],
                                            rows: [{ ...input().rows[0], reading: "aligns" }], ...over });
   const cure = cw.c.determine(compliant());
   assert.deepEqual([target.ok, cure.ok], [true, true]);
   /* the plan's matter S1 stands for the conformance world's target and standard: asked and answered in its names */
-  const w = world({ deps: { conformance: { curesOf: ({ standard }) => {
+  const w = world({ deps: { conformance: { curesOf: (/** @type {CuresQuery} */ { standard }) => {
     const r = cw.c.curesOf({ determination: target.id, standard: standard === "STD-2026-0001-a" ? std : standard, viewer: CV("pat") });
-    return r.ok ? { ...r, standards: r.standards.map((x) => (x.standard === std ? { ...x, standard: "STD-2026-0001-a" } : x)) } : r;
+    return r.ok ? { ...r, standards: r.standards.map((/** @type {CuredBy} */ x) => (x.standard === std ? { ...x, standard: "STD-2026-0001-a" } : x)) } : r;
   } } } });
   const read = () => stateOf(w).state;
   assert.equal(read(), "none", "no link");
