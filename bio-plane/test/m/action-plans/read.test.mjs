@@ -1,7 +1,7 @@
 /* action-plans R6–R8, R19: the plan's read, the list, liveness derived on read, and the checks. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { seeded, opened, option, choose, V, by, OFFICE, ms, FIRST, present } from "./fixture.mjs";
+import { seeded, opened, option, choose, V, OFFICE, ms, FIRST, present } from "./fixture.mjs";
 import { noSuchPlan } from "../../../src/action-plans/index.mjs";
 /** @import { Seeded } from "./fixture.mjs" */
 /** @import { Answer, PlanRead } from "../../../src/action-plans/index.mjs" */
@@ -21,14 +21,14 @@ const read = (w, viewer = V("bob"), nowMs) => landed(w.ap.planRead({ id: w.PL, v
 test("R6: planRead answers every named part, with a started option's action state and a subject's escalation stage", async () => {
   const w = seeded();
   opened(w);
-  w.ap.optionAdd({ plan: w.PL, summary: "Sue", category: "legal", subjects: [w.S1], ...by("bob") });
+  w.ap.optionAdd({ plan: w.PL, summary: "Sue", category: "legal", subjects: [w.S1], author: V("bob"), viewer: V("bob") });
   const a = option(w, { addressee: OFFICE });
   choose(w, [a]);
   assert.equal(w.ap.scenarioSet({ plan: w.PL, scenario: 1, name: "S", phases: [{ id: "p", name: "P", options: [a], starts: "plan_start",
     checkpoint: { after_days: 5 }, branches: { not_met: "p2" } }, { id: "p2", name: "P2", options: [], starts: { branch_of: "p", when: "not_met" } }],
-    ...by("bob") }).ok, true);
+    author: V("bob"), viewer: V("bob") }).ok, true);
   await w.ap.optionPropose({ plan: w.PL, summary: "Prop", category: "other", subjects: [w.S1], why: "w", proposer: V("alice"), viewer: V("alice") });
-  const s = present(w.ap.optionStart({ plan: w.PL, option: a, kind: "other", ...by("bob"), ...FIRST }), "ok");
+  const s = present(w.ap.optionStart({ plan: w.PL, option: a, kind: "other", author: V("bob"), viewer: V("bob"), why_first: FIRST.why_first }), "ok");
   assert.equal(s.ok, true);
   w.escalations.set(w.D, [{ id: "ESC-2026-0001-escalation", state: "open", stage: 3, history: [] }]);
   assert.equal(w.reviseProject(w.P, "Budget watch", ["work_kinds: [reporting, legal]"], V("alice")).ok, true);
@@ -57,7 +57,7 @@ test("R7: plansFor lists visible plans in id order, at most 200 a page, truncate
   for (let i = 0; i < 203; i++) {
     const inq = w.inquiry([w.P]);
     subs.push(inq);
-    assert.equal(w.ap.planOpen({ project: w.P, subjects: [{ kind: "inquiry", inquiry: inq }], title: `Plan ${i}`, ...by("bob") }).ok, true);
+    assert.equal(w.ap.planOpen({ project: w.P, subjects: [{ kind: "inquiry", inquiry: inq }], title: `Plan ${i}`, author: V("bob"), viewer: V("bob") }).ok, true);
   }
   const p1 = landed(w.ap.plansFor({ viewer: V("bob"), limit: 500 }));
   assert.equal(p1.items.length, 200); assert.equal(p1.truncated, true); assert.equal(p1.limit, 200, "a limit above 200 is capped");
@@ -107,28 +107,28 @@ test("R19: each check appears with its reason and changes nothing; a plan with n
   const past = option(w, { dates: [{ date: "2026-09-01", basis: "the order" }] });
   assert.deepEqual(ckeys(read(w)), ["date_past"]);
   assert.match(present(read(w).checks[0], "says").says, /has passed/);
-  w.ap.optionDispose({ plan: w.PL, options: [past], disposition: "declined", reason: "too late", ...by("bob") });
+  w.ap.optionDispose({ plan: w.PL, options: [past], disposition: "declined", reason: "too late", author: V("bob"), viewer: V("bob") });
   assert.deepEqual(read(w).checks, []);
   const hyp = option(w, { subjects: [w.SI], addressee: OFFICE });
   assert.deepEqual(ckeys(read(w)), ["outward_on_hypothesis"]);
-  w.ap.optionDispose({ plan: w.PL, options: [hyp], disposition: "declined", reason: "wait", ...by("bob") });
+  w.ap.optionDispose({ plan: w.PL, options: [hyp], disposition: "declined", reason: "wait", author: V("bob"), viewer: V("bob") });
   const lob = option(w, { lobbying: true, enforces: "STD-2026-0001-a" });
   assert.deepEqual(read(w).checks, []);
   w.standard("STD-2026-0001-a", { superseded: true });
   assert.deepEqual(ckeys(read(w)), ["enforces_superseded"]);
   w.standard("STD-2026-0001-a");
-  w.ap.optionDispose({ plan: w.PL, options: [lob], disposition: "declined", reason: "no", ...by("bob") });
+  w.ap.optionDispose({ plan: w.PL, options: [lob], disposition: "declined", reason: "no", author: V("bob"), viewer: V("bob") });
   const dead = option(w, { subjects: [w.SI] });
   w.setInquiryState(w.I, "dismissed");
   assert.deepEqual(ckeys(read(w)), ["subjects_not_live"]);
   w.setInquiryState(w.I, "open");
-  w.ap.optionDispose({ plan: w.PL, options: [dead], disposition: "declined", reason: "no", ...by("bob") });
+  w.ap.optionDispose({ plan: w.PL, options: [dead], disposition: "declined", reason: "no", author: V("bob"), viewer: V("bob") });
   /* a date before the phase that holds it can start; a checkpoint outcome with no branch */
   const late = option(w, { dates: [{ date: "2026-10-05", basis: "the statute" }] });
   choose(w, [late]);
   assert.equal(w.ap.scenarioSet({ plan: w.PL, scenario: 1, name: "S", phases: [
     { id: "a", name: "A", options: [], starts: "plan_start", checkpoint: { after_days: 10 }, branches: { met: "b" } },
-    { id: "b", name: "B", options: [late], starts: { branch_of: "a", when: "met" } }], ...by("bob") }).ok, true);
+    { id: "b", name: "B", options: [late], starts: { branch_of: "a", when: "met" } }], author: V("bob"), viewer: V("bob") }).ok, true);
   const r = read(w);
   assert.deepEqual(ckeys(r), ["date_before_phase", "unbranched"]);
   assert.deepEqual(present(r.checks.find((c) => c.check === "unbranched"), "outcomes").outcomes, ["not_met"]);
@@ -143,7 +143,7 @@ test("R19b: a scenario whose outward options have no branch for a hostile respon
   opened(w);
   const ask = option(w, { addressee: OFFICE });
   choose(w, [ask]);
-  const set = (/** @type {unknown[]} */ phases) => w.ap.scenarioSet({ plan: w.PL, scenario: 1, name: "S", phases, ...by("bob") });
+  const set = (/** @type {unknown[]} */ phases) => w.ap.scenarioSet({ plan: w.PL, scenario: 1, name: "S", phases, author: V("bob"), viewer: V("bob") });
   assert.equal(set([{ id: "ask", name: "Ask", options: [ask], starts: "plan_start" }]).ok, true);
   assert.ok(ckeys(read(w)).includes("no_hostile_branch"));
   assert.equal(set([{ id: "ask", name: "Ask", options: [ask], starts: "plan_start", checkpoint: { after_days: 7 }, branches: { met: "done" } },

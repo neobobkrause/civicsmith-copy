@@ -4,13 +4,13 @@
    triggered 2026-02-02, due 2026-02-12 under the fictional view's rule (duties' fixture). */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { seeded, opened, option, choose, V, MACHINE, by, ms, present } from "./fixture.mjs";
+import { seeded, opened, option, choose, V, MACHINE, ms, present } from "./fixture.mjs";
 import { world as dutiesWorld, BOB, CAROL } from "../duties/fixture.mjs";
 import { noSuchDuty, DUTIES_CHECKS } from "../../../src/duties/index.mjs";
 import { ACTION_PLAN_CHECKS } from "../../../src/action-plans/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 /** @import { Seeded, WorldOptions } from "./fixture.mjs" */
-/** @import { Refusal, RelayedRefusal, ScenarioSetArgs, Checkpoint, Branches, PhaseStart } from "../../../src/action-plans/index.mjs" */
+/** @import { Refusal, RelayedRefusal, Checkpoint, Branches, PhaseStart } from "../../../src/action-plans/index.mjs" */
 /** @import { AdoptAnswer, OccurrencesAnswer } from "../../../src/duties/index.mjs" */
 
 /** The seeded world `setup` builds: its two chosen options A and B, the duty DUT and its occurrence OCC.
@@ -52,8 +52,8 @@ const setup = (opts = {}) => {
   const OCC = present(occurrences(dw.duties.occurrencesOf({ dutyId: DUT, asOf: "2026-03-01T00:00:00Z", viewer: BOB }))[0], "key").key;
   return Object.assign(w, { A, B, dw, DUT, OCC });
 };
-/** @param {Seeded} w @param {unknown[]} phases @param {ScenarioSetArgs} [extra] */
-const set = (w, phases, extra = {}) => w.ap.scenarioSet({ plan: w.PL, scenario: 1, name: "Main line", phases, ...by("bob"), ...extra });
+/** Scenario 1 set with `phases`, by `who` (bob unless named) as author and viewer. @param {Seeded} w @param {unknown[]} phases @param {string} [who] */
+const set = (w, phases, who = V("bob")) => w.ap.scenarioSet({ plan: w.PL, scenario: 1, name: "Main line", phases, author: who, viewer: who });
 /** @param {DutyWorld} w @param {{checkpoint?: Checkpoint, branches?: Branches}} [extra] */
 const ask = (w, extra = {}) => ({ id: "ask", name: "Ask", options: [w.A], starts: "plan_start", ...extra });
 /** @param {DutyWorld} w @param {StartsGiven} [starts] @param {{checkpoint?: Checkpoint}} [extra] */
@@ -94,14 +94,14 @@ test("R14 R38: a phase may start on a duty occurrence's state; the form is check
   assert.deepEqual(set(w, [ask(w), next(w, { when_duty: { duty: fenced, occurrence: w.OCC } })]), noSuchDuty(fenced, { index: 1 }));
   assert.deepEqual(set(w, [next(w, { when_duty: { duty: "DUT-2026-9999", occurrence: w.OCC } })]), noSuchDuty("DUT-2026-9999", { index: 0 }));
   assert.deepEqual({ ...absent, duty_id: null }, { ...unseen, duty_id: null });
-  assert.equal(refused(absent).check, DUTIES_CHECKS.NO_SUCH_DUTY.check); assert.equal(refused(absent).translation, DUTIES_CHECKS.NO_SUCH_DUTY.translation);
+  assert.equal(absent.check, DUTIES_CHECKS.NO_SUCH_DUTY.check); assert.equal(absent.translation, DUTIES_CHECKS.NO_SUCH_DUTY.translation);
   assert.equal("NO_SUCH_DUTY" in ACTION_PLAN_CHECKS, false, "never minted here");
-  assert.equal(Object.values(ACTION_PLAN_CHECKS).some((r) => r.check === refused(absent).check), false);
+  assert.equal(Object.values(ACTION_PLAN_CHECKS).some((r) => r.check === absent.check), false);
   /* negative control: the same phase on bob's own duty lands */
   assert.equal(set(w, [ask(w), next(w)]).ok, true);
   assert.equal(present(landed(w.ap.planRead({ id: w.PL, viewer: V("bob") })).scenarios[0], "version").version, before + 1);
   /* a machine still schedules nothing (R24) */
-  assert.equal(code(set(w, [ask(w), next(w)], { author: MACHINE, viewer: MACHINE })), "MACHINE_CANNOT_SCHEDULE");
+  assert.equal(code(set(w, [ask(w), next(w)], MACHINE)), "MACHINE_CANNOT_SCHEDULE");
 });
 
 test("R14 R38: PHASE_MALFORMED's row, C-124.32, names every form of starts, an obligation's occurrence state among them, in exactly the words worded (K1750)", () => {
@@ -196,7 +196,7 @@ test("R38: occurrence absent names the next one triggered after the phase's pred
   const waiting = phase(w, "2026-03-01T00:00:00Z");
   assert.equal(waiting.started, false); assert.equal(present(waiting.duty_start, "holds").holds, false); assert.equal(present(waiting.duty_start, "state").state, null);
   at(w, "2026-01-25T12:00:00Z");
-  const j = w.ap.checkpointRecord({ plan: w.PL, scenario: 1, phase: "ask", judged: "not_met", note: "no answer yet", ...by("bob") });
+  const j = w.ap.checkpointRecord({ plan: w.PL, scenario: 1, phase: "ask", judged: "not_met", note: "no answer yet", author: V("bob"), viewer: V("bob") });
   assert.equal(j.ok, true, JSON.stringify(j)); assert.deepEqual(j.leads_to, ["next"]);
   const led = phase(w, "2026-03-01T00:00:00Z");
   assert.equal(present(led.duty_start, "occurrence").occurrence, w.OCC); assert.equal(led.started, true); assert.equal(led.started_at, "2026-02-13T00:00:00Z");
@@ -204,7 +204,7 @@ test("R38: occurrence absent names the next one triggered after the phase's pred
   at(w, "2026-01-10T12:00:00Z");
   set(w, [ask(w, { checkpoint: { after_days: 10 }, branches: { not_met: "next" } }), next(w)]);
   at(w, "2026-01-25T12:00:00Z");
-  w.ap.checkpointRecord({ plan: w.PL, scenario: 1, phase: "ask", judged: "met", ...by("bob") });
+  w.ap.checkpointRecord({ plan: w.PL, scenario: 1, phase: "ask", judged: "met", author: V("bob"), viewer: V("bob") });
   assert.equal(phase(w, "2026-03-01T00:00:00Z").started, false);
 });
 
@@ -227,7 +227,7 @@ test("R38 R23: a duty occurrence is the body's, never the group's: a checkpoint 
   const occ = () => JSON.stringify(occurrences(w.dw.duties.occurrencesOf({ dutyId: w.DUT, asOf: "2026-03-01T00:00:00Z", viewer: BOB })).map((o) => [o.key, o.state]));
   const [t0, o0] = [trans(), occ()];
   at(w, "2026-01-25T12:00:00Z");
-  assert.equal(w.ap.checkpointRecord({ plan: w.PL, scenario: 1, phase: "ask", judged: "not_met", ...by("bob") }).ok, true);
+  assert.equal(w.ap.checkpointRecord({ plan: w.PL, scenario: 1, phase: "ask", judged: "not_met", author: V("bob"), viewer: V("bob") }).ok, true);
   assert.equal(trans(), t0); assert.equal(occ(), o0);
   const read = landed(w.ap.planRead({ id: w.PL, nowMs: ms("2026-03-01T00:00:00Z"), viewer: V("bob") }));
   const askPhase = present(present(read.scenarios[0], "phases").phases.find((p) => p.id === "ask"), "judgement");
@@ -262,15 +262,15 @@ test("R38: without the duties provider, a read that needs it answers PLAN_PROVID
   const A = option(w); choose(w, [A]);
   const DUT = dutyOf(dw.declare());
   assert.equal(w.ap.scenarioSet({ plan: w.PL, scenario: 1, name: "M", phases: [
-    { id: "n", name: "N", options: [A], starts: { when_duty: { duty: DUT }, state: "overdue" } }], ...by("bob") }).ok, true);
+    { id: "n", name: "N", options: [A], starts: { when_duty: { duty: DUT }, state: "overdue" } }], author: V("bob"), viewer: V("bob") }).ok, true);
   const bare = seeded({ omit: ["duties"] });
   opened(bare, [bare.SI, bare.S1]);
   const B = option(bare); choose(bare, [B]);
   const r = bare.ap.scenarioSet({ plan: bare.PL, scenario: 1, name: "M", phases: [
-    { id: "n", name: "N", options: [B], starts: { when_duty: { duty: DUT }, state: "overdue" } }], ...by("bob") });
+    { id: "n", name: "N", options: [B], starts: { when_duty: { duty: DUT }, state: "overdue" } }], author: V("bob"), viewer: V("bob") });
   assert.equal(code(r), "PLAN_PROVIDER_UNAVAILABLE"); assert.equal(refused(r).provider, "duties");
   /* a plan with no obligation's phase never asks for it */
   assert.equal(bare.ap.scenarioSet({ plan: bare.PL, scenario: 1, name: "M", phases: [
-    { id: "n", name: "N", options: [B], starts: "plan_start" }], ...by("bob") }).ok, true);
+    { id: "n", name: "N", options: [B], starts: "plan_start" }], author: V("bob"), viewer: V("bob") }).ok, true);
   assert.equal(bare.ap.planRead({ id: bare.PL, viewer: V("bob") }).ok, true);
 });

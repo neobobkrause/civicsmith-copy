@@ -4,8 +4,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { seeded, opened, option, choose, V, by, ms, OFFICE, FIRST, present } from "./fixture.mjs";
+import { seeded, opened, option, choose, V, ms, OFFICE, FIRST, present } from "./fixture.mjs";
 import { ACTION_PLAN_CHECKS, PLAN_WORDS } from "../../../src/action-plans/index.mjs";
+import { isObj, isList } from "../../../src/action-plans/values.mjs";
 /** @import { Seeded } from "./fixture.mjs" */
 /** @import { Answer, PlanRead, OptionStarted, StartPreview, OptionStartArgs, Refusal, RelayedRefusal } from "../../../src/action-plans/index.mjs" */
 
@@ -27,11 +28,11 @@ const previewed = (r) => (r && r.ok === true && "preview" in r ? r : assert.fail
 /* words.json, setup-words' file, read by path (S5: it waits on setup-words' accessor): its list of words. */
 /** @param {unknown} file @returns {readonly unknown[]} */
 const wordsOf = (file) => {
-  const words = typeof file === "object" && file !== null && "words" in file ? file.words : undefined;
-  return Array.isArray(words) ? words : assert.fail("words.json holds no list of words");
+  const words = isObj(file) ? file.words : undefined;
+  return isList(words) ? words : assert.fail("words.json holds no list of words");
 };
 /** A word of words.json as an entry, its key to its English; none where it has no key. @param {unknown} w @returns {[string, unknown][]} */
-const entryOf = (w) => (typeof w === "object" && w !== null && "key" in w && typeof w.key === "string" ? [[w.key, "en" in w ? w.en : undefined]] : []);
+const entryOf = (w) => (isObj(w) && typeof w.key === "string" ? [[w.key, w.en]] : []);
 const WORDS = Object.fromEntries(
   wordsOf(JSON.parse(await readFile(new URL("../../../../docs/development/ux-substrate/screens/words.json", import.meta.url), "utf8")))
     .flatMap(entryOf));
@@ -70,7 +71,7 @@ test("R48: date_past compares a pending option's regulated date with the plan's 
     assert.doesNotMatch(first.says, /has passed \(/);
   }
   /* control: every other check is unchanged, and an option not pending (declined) is asked nothing either way */
-  assert.equal(w.ap.optionDispose({ plan: w.PL, options: [o], disposition: "declined", reason: "Too late", ...by("bob") }).ok, true);
+  assert.equal(w.ap.optionDispose({ plan: w.PL, options: [o], disposition: "declined", reason: "Too late", author: V("bob"), viewer: V("bob") }).ok, true);
   assert.deepEqual(read(w, ms("2027-06-01T12:00:00Z")).checks, []);
   const w2 = seeded({ profiles: null });
   opened(w2);
@@ -90,7 +91,7 @@ test("R48: date_before_phase compares a regulated date with the plan's local day
   const phases = [{ id: "a", name: "A", options: [on, before], starts: "plan_start", checkpoint: { after_days: 3 },
                     branches: { met: "b", not_met: "b" } },
                   { id: "b", name: "B", options: [], starts: { after: "a" } }];
-  assert.equal(w.ap.scenarioSet({ plan: w.PL, scenario: 1, name: "S", phases, ...by("bob") }).ok, true);
+  assert.equal(w.ap.scenarioSet({ plan: w.PL, scenario: 1, name: "S", phases, author: V("bob"), viewer: V("bob") }).ok, true);
   const at = ms("2026-10-15T02:30:00Z");
   const found = of(read(w, at), "date_before_phase");
   assert.deepEqual(found.map((c) => [c.option, c.date, c.state ?? null]), [[before, "2026-10-13", null]],
@@ -105,7 +106,7 @@ test("R48: date_before_phase compares a regulated date with the plan's local day
   assert.deepEqual(none.map((c) => [c.option, c.state]).sort(), [[on, "undetermined"], [before, "undetermined"]].sort());
   for (const c of none) { assert.equal(c.phase, "a"); assert.match(c.says, /no time zone is held/); }
   /* control: a scenario set aside is not checked (R39), zone or none */
-  assert.equal(w.ap.scenarioSetAside({ plan: w.PL, scenario: 1, reason: "Not now", ...by("bob") }).ok, true);
+  assert.equal(w.ap.scenarioSetAside({ plan: w.PL, scenario: 1, reason: "Not now", author: V("bob"), viewer: V("bob") }).ok, true);
   assert.deepEqual(of(read(w, at), "date_before_phase"), []);
 });
 
@@ -120,16 +121,16 @@ test("R49: C-124.63 DOCUMENT_FIRST_NO_REASON is the one code for an absent and a
   opened(w);
   const out = option(w, { addressee: OFFICE });
   choose(w, [out]);
-  const start = (/** @type {OptionStartArgs} */ extra = {}) => w.ap.optionStart({ plan: w.PL, option: out, kind: "other", ...by("bob"), ...extra });
+  const start = (/** @type {OptionStartArgs} */ extra = {}) => w.ap.optionStart({ plan: w.PL, option: out, kind: "other", author: V("bob"), viewer: V("bob"), ...extra });
   /** @type {{[arm: string]: Answer<OptionStarted | StartPreview> | null}} each arm's answer */
   const arms = { absent: start(), empty: start({ why_first: "" }), over: start({ why_first: "x".repeat(501) }),
                  quote: start({ why_first: 'a "q"' }), backslash: start({ why_first: "a\\b" }), linebreak: start({ why_first: "a\nb" }) };
   for (const [arm, r] of Object.entries(arms))
     assert.deepEqual([code(r), refused(present(r, "check")).check, refused(present(r, "translation")).translation], ["DOCUMENT_FIRST_NO_REASON", "C-124.63", WORDS[key]], arm);
-  const preview = previewed(w.ap.optionStartPreview({ plan: w.PL, option: out, kind: "other", ...by("bob") }));
+  const preview = previewed(w.ap.optionStartPreview({ plan: w.PL, option: out, kind: "other", author: V("bob"), viewer: V("bob") }));
   assert.deepEqual([code(preview.refusal), present(preview.refusal, "translation").translation], ["DOCUMENT_FIRST_NO_REASON", WORDS[key]], "the preview answers the same");
   /* control: a well-formed reason lands, and no new code is minted for either arm */
-  assert.equal(present(start(FIRST), "ok").ok, true);
+  assert.equal(present(start({ why_first: FIRST.why_first }), "ok").ok, true);
   assert.equal(Object.values(ACTION_PLAN_CHECKS).filter((r) => r.check === "C-124.63").length, 1);
   assert.equal(Object.keys(ACTION_PLAN_CHECKS).filter((c) => /DOCUMENT_FIRST|WHY_FIRST/.test(c)).length, 1);
 });
@@ -138,10 +139,10 @@ test("R50: planRead answers a closed plan's closed: {at, by, reason, note, summa
   const w = seeded();
   opened(w);
   assert.equal("closed" in read(w), false, "control: an open plan");
-  assert.equal(w.ap.planPause({ id: w.PL, reason: "Waiting", ...by("bob") }).ok, true);
+  assert.equal(w.ap.planPause({ id: w.PL, reason: "Waiting", author: V("bob"), viewer: V("bob") }).ok, true);
   assert.equal("closed" in read(w), false, "control: a paused plan");
   w.clock.now = "2026-10-20T17:45:12Z";
-  const c = w.ap.planClose({ id: w.PL, reason: "Done here", note: "Ask sooner", ...by("bob") });
+  const c = w.ap.planClose({ id: w.PL, reason: "Done here", note: "Ask sooner", author: V("bob"), viewer: V("bob") });
   assert.equal(c.ok, true, JSON.stringify(c));
   w.clock.now = "2026-11-02T09:00:00Z";
   const r = read(w);

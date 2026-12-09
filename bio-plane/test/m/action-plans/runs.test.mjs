@@ -2,7 +2,7 @@
    tray, and that a machine proposes and nothing else. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { seeded, opened, option, choose, V, MACHINE, AGENT, RUN_PRINCIPAL, by, OFFICE, FIRST, present } from "./fixture.mjs";
+import { seeded, opened, option, choose, V, MACHINE, AGENT, RUN_PRINCIPAL, OFFICE, FIRST, present } from "./fixture.mjs";
 import { DISCLOSURE, noSuchPlan, actionPlansOf, actionPlansOps } from "../../../src/action-plans/index.mjs";
 import { localize } from "../../../src/setup-words/index.mjs";
 /** @import { Seeded, OpenRunArgs } from "./fixture.mjs" */
@@ -45,7 +45,7 @@ test("R30: the plan-mode open check: absent and invisible alike, another project
   assert.equal(code(check({ contextId: w.Q })), "PLAN_NOT_OF_PROJECT");
   assert.equal(code(check({ contextType: "inquiry", contextId: w.I })), "PLAN_NOT_OF_PROJECT");
   assert.equal(code(check({ actor: V("carol"), viewer: V("carol") })), "PROJECT_ACT_NOT_A_PARTICIPANT");
-  w.ap.planClose({ id: w.PL, reason: "closing", ...by("bob") });
+  w.ap.planClose({ id: w.PL, reason: "closing", author: V("bob"), viewer: V("bob") });
   assert.equal(code(check({})), "PLAN_CLOSED");
 });
 
@@ -60,7 +60,7 @@ test("R11 R31: a machine's proposal names a running planning run of this plan wh
   present(w.runs.get(run), "status").status = "running";
   const other = openRun(w, { plan: PL, project: w.P, mode: "check" });
   assert.equal(code(await propose(w, other.run)), "PROPOSAL_RUN_OTHER_PLAN", "not mode plan");
-  const plan2 = landed(w.ap.planOpen({ project: w.P, subjects: [w.S2], title: "Other", ...by("bob") })).id;
+  const plan2 = landed(w.ap.planOpen({ project: w.P, subjects: [w.S2], title: "Other", author: V("bob"), viewer: V("bob") })).id;
   const r2 = openRun(w, { plan: plan2, project: w.P });
   assert.equal(code(await propose(w, r2.run)), "PROPOSAL_RUN_OTHER_PLAN", "another plan's run");
   /* N432: the gate compares the principal stamp with the run's principal, never the proposer label */
@@ -116,16 +116,16 @@ test("R32: a machine proposal answers its disclosure, why, sources and work_kind
   const tray = present(present(landed(w.ap.planRead({ id: w.PL, viewer: V("bob") })).planning_runs[0], "proposals").proposals[0], "disclosure");
   assert.equal(tray.disclosure, sentence);
   /* the why is never a member's reason: declining or closing takes the member's own words */
-  const a = w.ap.optionAdopt({ proposal: p.proposal.id, ...by("bob") });
+  const a = w.ap.optionAdopt({ proposal: p.proposal.id, author: V("bob"), viewer: V("bob") });
   assert.equal(a.ok, true);
   assert.equal(a.disclosure, sentence);
   assert.deepEqual(a.origin, { assistant: true, run, proposal: p.proposal.id, adopted_by: V("bob"), adopted_at: w.clock.now });
-  assert.equal(code(w.ap.optionDispose({ plan: w.PL, options: [a.option], disposition: "declined", ...by("bob") })), "PLAN_NO_REASON");
-  assert.equal(code(w.ap.planClose({ id: w.PL, ...by("bob") })), "PLAN_NO_REASON");
+  assert.equal(code(w.ap.optionDispose({ plan: w.PL, options: [a.option], disposition: "declined", author: V("bob"), viewer: V("bob") })), "PLAN_NO_REASON");
+  assert.equal(code(w.ap.planClose({ id: w.PL, author: V("bob"), viewer: V("bob") })), "PLAN_NO_REASON");
   const opt = present(landed(w.ap.planRead({ id: w.PL, viewer: V("bob") })).options[0], "disclosure");
   assert.equal(opt.disclosure, sentence); assert.equal(present(opt.origin, "assistant").assistant, true);
   choose(w, [a.option]);
-  const s = present(w.ap.optionStart({ plan: w.PL, option: a.option, kind: "other", ...by("bob"), ...FIRST }), "ok");
+  const s = present(w.ap.optionStart({ plan: w.PL, option: a.option, kind: "other", author: V("bob"), viewer: V("bob"), why_first: FIRST.why_first }), "ok");
   assert.equal(s.ok, true);
   const text = w.text(started(s).action);
   assert.equal(/assistant|machine work|disclosure|RUN-/.test(String(text)), false, "the disclosure stops at adoption");
@@ -137,32 +137,31 @@ test("R32: a machine proposal answers its disclosure, why, sources and work_kind
 test("R33: every act but optionPropose refuses a machine credential by its code; the same acts by a member land", async () => {
   const w = seeded();
   const { id: PL } = opened(w);
-  const m = { author: MACHINE, viewer: MACHINE };
   const a = option(w, { dates: [{ date: "2026-11-01", basis: "b" }] });
   const p = landed(await w.ap.optionPropose({ plan: w.PL, summary: "s", category: "other", subjects: [w.S1], why: "w", proposer: V("bob"), viewer: V("bob") }));
   /** @type {[string, () => object | null, string][]} each act, as its op names it, and the code it refuses a machine with */
   const acts = [
-    ["optionadd", () => w.ap.optionAdd({ plan: w.PL, summary: "s", category: "other", subjects: [w.S1], ...m }), "MACHINE_CANNOT_ADD_OPTION"],
-    ["optionadopt", () => w.ap.optionAdopt({ proposal: p.proposal.id, ...m }), "MACHINE_CANNOT_ADD_OPTION"],
-    ["optiondispose", () => w.ap.optionDispose({ plan: w.PL, options: [a], disposition: "chosen", ...m }), "MACHINE_CANNOT_DISPOSE"],
-    ["scenarioset", () => w.ap.scenarioSet({ plan: w.PL, scenario: 1, name: "n", phases: [], ...m }), "MACHINE_CANNOT_SCHEDULE"],
-    ["checkpointrecord", () => w.ap.checkpointRecord({ plan: w.PL, scenario: 1, phase: "a", judged: "met", ...m }), "MACHINE_CANNOT_JUDGE"],
-    ["optionstart", () => w.ap.optionStart({ plan: w.PL, option: a, kind: "other", ...m }), "MACHINE_CANNOT_START"],
-    ["planclose", () => w.ap.planClose({ id: w.PL, reason: "r", ...m }), "MACHINE_CANNOT_CLOSE_PLAN"],
+    ["optionadd", () => w.ap.optionAdd({ plan: w.PL, summary: "s", category: "other", subjects: [w.S1], author: MACHINE, viewer: MACHINE }), "MACHINE_CANNOT_ADD_OPTION"],
+    ["optionadopt", () => w.ap.optionAdopt({ proposal: p.proposal.id, author: MACHINE, viewer: MACHINE }), "MACHINE_CANNOT_ADD_OPTION"],
+    ["optiondispose", () => w.ap.optionDispose({ plan: w.PL, options: [a], disposition: "chosen", author: MACHINE, viewer: MACHINE }), "MACHINE_CANNOT_DISPOSE"],
+    ["scenarioset", () => w.ap.scenarioSet({ plan: w.PL, scenario: 1, name: "n", phases: [], author: MACHINE, viewer: MACHINE }), "MACHINE_CANNOT_SCHEDULE"],
+    ["checkpointrecord", () => w.ap.checkpointRecord({ plan: w.PL, scenario: 1, phase: "a", judged: "met", author: MACHINE, viewer: MACHINE }), "MACHINE_CANNOT_JUDGE"],
+    ["optionstart", () => w.ap.optionStart({ plan: w.PL, option: a, kind: "other", author: MACHINE, viewer: MACHINE }), "MACHINE_CANNOT_START"],
+    ["planclose", () => w.ap.planClose({ id: w.PL, reason: "r", author: MACHINE, viewer: MACHINE }), "MACHINE_CANNOT_CLOSE_PLAN"],
   ];
   const before = w.snapshot();
   for (const [op, f, c] of acts) assert.equal(code(f()), c, op);
   assert.deepEqual(w.snapshot(), before, "nothing written");
   /* control: the same acts by a member land */
-  assert.equal(w.ap.optionAdd({ plan: w.PL, summary: "s", category: "other", subjects: [w.S1], ...by("bob") }).ok, true);
-  assert.equal(w.ap.optionAdopt({ proposal: p.proposal.id, ...by("bob") }).ok, true);
-  assert.equal(w.ap.optionDispose({ plan: w.PL, options: [a], disposition: "chosen", ...by("bob") }).ok, true);
+  assert.equal(w.ap.optionAdd({ plan: w.PL, summary: "s", category: "other", subjects: [w.S1], author: V("bob"), viewer: V("bob") }).ok, true);
+  assert.equal(w.ap.optionAdopt({ proposal: p.proposal.id, author: V("bob"), viewer: V("bob") }).ok, true);
+  assert.equal(w.ap.optionDispose({ plan: w.PL, options: [a], disposition: "chosen", author: V("bob"), viewer: V("bob") }).ok, true);
   assert.equal(w.ap.scenarioSet({ plan: w.PL, scenario: 1, name: "n", phases: [{ id: "a", name: "A", options: [a], starts: "plan_start",
-    checkpoint: { after_days: 1 } }], ...by("bob") }).ok, true);
+    checkpoint: { after_days: 1 } }], author: V("bob"), viewer: V("bob") }).ok, true);
   w.clock.now = "2026-10-03T00:00:00Z";
-  assert.equal(w.ap.checkpointRecord({ plan: w.PL, scenario: 1, phase: "a", judged: "met", ...by("bob") }).ok, true);
-  assert.equal(present(w.ap.optionStart({ plan: w.PL, option: a, kind: "other", ...by("bob") }), "ok").ok, true);
-  assert.equal(w.ap.planClose({ id: w.PL, reason: "r", ...by("bob") }).ok, true);
+  assert.equal(w.ap.checkpointRecord({ plan: w.PL, scenario: 1, phase: "a", judged: "met", author: V("bob"), viewer: V("bob") }).ok, true);
+  assert.equal(present(w.ap.optionStart({ plan: w.PL, option: a, kind: "other", author: V("bob"), viewer: V("bob") }), "ok").ok, true);
+  assert.equal(w.ap.planClose({ id: w.PL, reason: "r", author: V("bob"), viewer: V("bob") }).ok, true);
   /* a raw promotion of a plan document by a machine, or outside the acts, is refused */
   const head = w.record.head(PL);
   /** @param {string} author */
@@ -177,11 +176,10 @@ test("R24: a machine proposes and nothing else: optionPropose by a machine lands
   const { id: PL } = opened(w);
   const { run } = openRun(w, { plan: PL, project: w.P });
   assert.equal((await propose(w, run)).ok, true, "optionPropose by a machine lands");
-  const m = { author: MACHINE, viewer: MACHINE };
-  assert.equal(code(w.ap.planOpen({ project: w.P, subjects: [w.S2], title: "t", ...m })), "MACHINE_CANNOT_PLAN");
-  assert.equal(code(w.ap.planSubjectAdd({ plan: w.PL, subject: w.S2, reason: "r", ...m })), "MACHINE_CANNOT_PLAN");
-  assert.equal(code(w.ap.planSubjectRemove({ plan: w.PL, subject: w.S1, reason: "r", ...m })), "MACHINE_CANNOT_PLAN");
-  assert.equal(code(w.ap.optionRevise({ plan: w.PL, option: "opt-1", reason: "r", ...m })), "MACHINE_CANNOT_ADD_OPTION");
+  assert.equal(code(w.ap.planOpen({ project: w.P, subjects: [w.S2], title: "t", author: MACHINE, viewer: MACHINE })), "MACHINE_CANNOT_PLAN");
+  assert.equal(code(w.ap.planSubjectAdd({ plan: w.PL, subject: w.S2, reason: "r", author: MACHINE, viewer: MACHINE })), "MACHINE_CANNOT_PLAN");
+  assert.equal(code(w.ap.planSubjectRemove({ plan: w.PL, subject: w.S1, reason: "r", author: MACHINE, viewer: MACHINE })), "MACHINE_CANNOT_PLAN");
+  assert.equal(code(w.ap.optionRevise({ plan: w.PL, option: "opt-1", reason: "r", author: MACHINE, viewer: MACHINE })), "MACHINE_CANNOT_ADD_OPTION");
   for (const empty of ["", null, undefined, "   "])
     assert.equal(code(w.ap.planClose({ id: w.PL, reason: "r", author: empty, viewer: V("bob") })), "MACHINE_CANNOT_CLOSE_PLAN");
 });
@@ -199,7 +197,7 @@ test("R34: the tray answers every proposal of a planning run, twelve of twelve, 
   const mine = await w.ap.optionPropose({ plan: w.PL, summary: "Mine", category: "other", subjects: [w.S1], why: "w",
     proposer: V("bob"), viewer: V("bob") });
   assert.equal(mine.ok, true);
-  const adopted = w.ap.optionAdopt({ proposal: ids[3], ...by("bob") });
+  const adopted = w.ap.optionAdopt({ proposal: ids[3], author: V("bob"), viewer: V("bob") });
   assert.equal(adopted.ok, true);
   const t = w.ap.planProposals({ plan: w.PL, viewer: V("bob") });
   assert.equal(t.ok, true);
@@ -224,7 +222,8 @@ test("R34: the tray answers every proposal of a planning run, twelve of twelve, 
   /* the same answer when the run is named; the retired cursor is no parameter: it pages nothing and refuses nothing */
   assert.deepEqual(w.ap.planProposals({ plan: w.PL, run, viewer: V("bob") }), t);
   for (const after of [`${run}#5`, "garbage", "RUN-9#5"]) {
-    const retired = { plan: w.PL, after, viewer: V("bob") };   /* the retired cursor, which the read's kind no longer names */
+    /** @type {{plan: unknown, after: string, viewer: string, run?: undefined}} the retired cursor, which the read's kind no longer names */
+    const retired = { plan: w.PL, after, viewer: V("bob") };
     assert.deepEqual(w.ap.planProposals(retired), t, after);
   }
   const opRead = actionPlansOps(w.ap, new URL(`https://x/?op=planproposals&viewer=${encodeURIComponent(V("bob"))}&plan=${w.PL}&after=${run}%235`), {});
@@ -233,7 +232,7 @@ test("R34: the tray answers every proposal of a planning run, twelve of twelve, 
   assert.deepEqual(w.ap.planProposals({ plan: w.PL, viewer: V("dave") }), noSuchPlan(w.PL));
   assert.deepEqual(w.ap.planProposals({ plan: "PLN-2026-0999-plan", viewer: V("bob") }), noSuchPlan("PLN-2026-0999-plan"));
   assert.equal(code(w.ap.planProposals({ plan: w.PL, run: "RUN-404", viewer: V("bob") })), "PROPOSAL_RUN_OTHER_PLAN");
-  const plan2 = landed(w.ap.planOpen({ project: w.P, subjects: [w.S2], title: "Other", ...by("bob") })).id;
+  const plan2 = landed(w.ap.planOpen({ project: w.P, subjects: [w.S2], title: "Other", author: V("bob"), viewer: V("bob") })).id;
   const foreign = openRun(w, { plan: plan2, project: w.P });
   for (let i = 1; i <= 7; i++) assert.equal((await propose(w, foreign.run, { plan: plan2, subjects: [w.S2], summary: `F${i}` })).ok, true);
   assert.equal(code(w.ap.planProposals({ plan: w.PL, run: foreign.run, viewer: V("bob") })), "PROPOSAL_RUN_OTHER_PLAN");
