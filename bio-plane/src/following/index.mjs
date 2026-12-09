@@ -73,8 +73,8 @@ import { followRefusal } from "./checks.mjs";
 /** @import { Standards } from "../standards/index.mjs" */
 /** @import { Duties } from "../duties/index.mjs" */
 /** @import { Answers, AnswersContext } from "../answers/index.mjs" */
-/** @import { Actions, ActionsHost } from "../actions/index.mjs" */
-/** @import { ActionClocks, ActionClocksHost } from "../action-clocks/index.mjs" */
+/** @import { ActionsHost } from "../actions/index.mjs" */
+/** @import { ActionClocksHost } from "../action-clocks/index.mjs" */
 /** @import { Retrieval, RetrievalHost } from "../retrieval/index.mjs" */
 /** @import { View, IdentifierScheme } from "../../../jurisdictions/types.mjs" */
 
@@ -368,9 +368,9 @@ export class Following {
   get duties() { return this.dep.duties(); }
   /** @returns {Answers} */
   get answers() { return this.dep.answers(); }
-  /** @returns {Actions} */
+  /* left unstated: actions' kind, written out through this class, is longer than the listing can write (ARCH: "A listing the tool cannot write") */
   get actions() { return this.dep.actions(); }
-  /** @returns {ActionClocks} */
+  /* left unstated: action-clocks' kind, written out through this class, is longer than the listing can write (ARCH: "A listing the tool cannot write") */
   get actionClocks() { return this.dep.actionClocks(); }
   /** @returns {Retrieval} */
   get retrieval() { return this.dep.retrieval(); }
