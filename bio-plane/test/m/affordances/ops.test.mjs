@@ -8,6 +8,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { seeded, IQ, INFO, M1, M2 } from "../contradiction/seed.mjs";
 import { affordancesOf, affordancesOps } from "../../../src/affordances.mjs";
+/** @import { AffordanceFactsService } from "../../../src/affordances.mjs" */
 
 const NONE = { confirmed: [], severed: [] };
 const world = () => {
@@ -21,11 +22,13 @@ const world = () => {
   });
   return { w, a };
 };
+/** @param {AffordanceFactsService} a @param {{[field: string]: string}} query */
 const route = (a, query) => affordancesOps(a, new URL(`http://do/affordancefacts?${new URLSearchParams(query)}`));
 
 test("R13 R14 R15 R37: the op map holds exactly `affordancefacts`, `affordancescreens` and (R67, R68) `affordancevocab`, and `affordancefacts` it answers affordanceFacts for the query's target, viewer, identity, author and by", () => {
   const { a } = world();
   assert.deepEqual(Object.keys(route(a, {})), ["affordancefacts", "affordancescreens", "affordancevocab"]);
+  /** @type {{[field: string]: string}[]} */
   const asks = [
     { target: IQ.a, viewer: M1, identity: M1, author: M1, by: "m1" },
     { target: IQ.a, viewer: M2, identity: M1, author: "class:ai", by: "class:ai" },
@@ -33,7 +36,7 @@ test("R13 R14 R15 R37: the op map holds exactly `affordancefacts`, `affordancesc
     { target: "INQ-2026-9999-nowhere", viewer: M1, identity: M1, author: M1, by: "m1" },
   ];
   for (const q of asks) assert.deepEqual(route(a, q).affordancefacts(), a.affordanceFacts(q), JSON.stringify(q));
-  const known = route(a, asks[1]).affordancefacts();
+  const known = route(a, asks[1] ?? assert.fail("the second ask")).affordancefacts();
   assert.equal(known.ok, true, JSON.stringify(known).slice(0, 300));
   assert.equal(known.actor_is_machine, true, "author reaches the facts");
 });
@@ -67,12 +70,13 @@ test("R22: answering the route writes nothing — every table's rows are unchang
 test("R14: case_member is case-tensions' caseRelation for the target, asked of it and of no other provider", () => {
   for (const member of [true, false]) {
     const w = seeded();
+    /** @type {string[]} */
     const asked = [];
     const a = affordancesOf(w.host, {
       record: w.record, membership: w.membership, sql: w.st.sql, inquiry: w.k, basisVersions: w.bv, contradiction: w.c,
       connections: { citesInto: () => NONE },
       citation: { retiredNotCitable: () => false },
-      caseTensions: { caseRelation: (id) => { asked.push(id); return { member: member ? ["CASE-1"] : null }; } },
+      caseTensions: { caseRelation: (/** @type {string} */ id) => { asked.push(id); return { member: member ? ["CASE-1"] : null }; } },
       publication: { caseRelation: () => { throw new Error("publication's delegate was asked"); } },
       ratification: { caseConclusionFor: () => ({ state: "none" }), editionsRecordingConclusion: () => ({ same: [] }) },
     });
@@ -81,7 +85,7 @@ test("R14: case_member is case-tensions' caseRelation for the target, asked of i
     assert.equal(f.case_member, member);
     assert.ok(asked.length > 0 && asked.every((id) => id === IQ.a), JSON.stringify(asked));
     /* a target that is not an inquiry is no case member, and case-tensions is not asked of it */
-    asked.length = 0;
+    asked.splice(0);
     const info = a.affordanceFacts({ target: INFO.a, viewer: M1, identity: M1, author: M1, by: "m1" });
     assert.equal(info.case_member, false);
     assert.deepEqual(asked, []);

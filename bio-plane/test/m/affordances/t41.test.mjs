@@ -44,6 +44,7 @@ test("R12 (DEC-188 (8)): the four retired ops are named in no table — no grade
 });
 
 const ROWS_OF = { INVESTIGATION_NO_REASON: { check: "C-146.1", translation: "Say why." } };
+/** @param {string} c */
 const rowOf = (c) => (c === "INVESTIGATION_NO_REASON" ? ROWS_OF.INVESTIGATION_NO_REASON : null);
 test("R41: a refusal of a T41 op is explained with that op's rung or stated absence, never a bare null: milestoneremove's reason refusal at `reasoned`, projectkeyset at its `credential` ground, a read at neither; a retired op explains as an op the catalogue does not grade", () => {
   const e = A.explainRefusal({ op: "milestoneremove", code: "INVESTIGATION_NO_REASON", rowOf });
