@@ -106,13 +106,17 @@ test("R11 (monitoring R31) sweepConditions: each of the five sweep-* kinds arriv
   const c = w.s.sweepConditions({ viewer: "member:alice" }).conditions;
   assert.deepEqual(c.map((x) => x.kind), ["sweep-seed-unreachable", "sweep-redirect-out-of-scope"]);
   assert.ok(c.every((x) => x.sweep === NAME && typeof x.since === "string"));
-  const seeds = nth(c, 0).detail.seeds;
+  const unreachable = nth(c, 0);
+  assert.ok(unreachable.kind === "sweep-seed-unreachable");
+  const seeds = unreachable.detail.seeds;
   assert.ok(isList(seeds), "the condition lists its seeds");
   const seed = nth(seeds, 0);
   assert.ok(isObj(seed), "each seed an object");
   assert.equal(seed.seed, U("gone.html"));
   assert.ok("reachability" in seed);
-  assert.deepEqual(nth(c, 1).detail.redirects, [{ address: U("moved.html"), target: "https://elsewhere.example.org/" }]);
+  const redirect = nth(c, 1);
+  assert.ok(redirect.kind === "sweep-redirect-out-of-scope");
+  assert.deepEqual(redirect.detail.redirects, [{ address: U("moved.html"), target: "https://elsewhere.example.org/" }]);
   /* both leave once a run no longer meets them */
   const fine = { [U("gone.html")]: { body: "back" }, [U("moved.html")]: { body: "here" } };
   await run(1, 2, fine);

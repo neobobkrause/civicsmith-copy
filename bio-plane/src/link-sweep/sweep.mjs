@@ -80,6 +80,17 @@ import { word, localize } from "../setup-words/index.mjs";
  *  last runs. @typedef {{sweep: string, bundle: string, id: string, definition: string, ratified: boolean, ratified_by: unknown,
  *  ratified_at: unknown, due: boolean, why?: string, next: string | null, held: string | null, backlog: unknown,
  *  backlog_limit: number | null, silent: boolean, runs: Run[]}} SweepRead */
+/** R11: what one condition's `detail` carries, by its kind. @typedef {{backlog: unknown, limit: number | null}} HeldDetail */
+/** @typedef {{filed: number, median: number | null}} AnomalyDetail */
+/** @typedef {{seeds: Array<{seed: Json, reachability: unknown}>}} UnreachableDetail */
+/** @typedef {{redirects: readonly Redirect[]}} RedirectDetail */
+/** @typedef {{runs: number}} SilentDetail */
+/** R11: one condition that needs a member's look: the sweep, its kind, since when, and its detail.
+ *  @typedef {{sweep: string, kind: "sweep-held-backlog", since: unknown, detail: HeldDetail}
+ *          | {sweep: string, kind: "sweep-yield-anomaly", since: unknown, detail: AnomalyDetail}
+ *          | {sweep: string, kind: "sweep-seed-unreachable", since: unknown, detail: UnreachableDetail}
+ *          | {sweep: string, kind: "sweep-redirect-out-of-scope", since: unknown, detail: RedirectDetail}
+ *          | {sweep: string, kind: "sweep-silent", since: unknown, detail: SilentDetail}} SweepCondition */
 /** The promotion instance `promotionOf` answers. @typedef {ReturnType<typeof promotionOf>} Promotion */
 /**
  * What the sweep is handed (`index.mjs`): each module's instance on this host, or a test's own; the later services as
@@ -885,21 +896,20 @@ export class LinkSweep {
   #silent(runs, held) { return !held && runs.length >= SILENT_RUNS && runs.slice(0, SILENT_RUNS).every((r) => r.filed === 0); }
 
   /** R11: each sweep's conditions that need a member's look, derived on read and writing nothing.
-   *  @param {{viewer?: unknown, now?: unknown}} [args] */
+   *  @param {{viewer?: unknown, now?: unknown}} [args] @returns {{ok: true, conditions: SweepCondition[]}} */
   sweepConditions({ viewer = null, now = null } = {}) {
-    /** @type {Array<{sweep: string, kind: string, since: unknown, detail: Obj}>} */
+    /** @type {SweepCondition[]} */
     const out = [];
     for (const x of this.sweeps({ viewer, now }).sweeps) {
       if (!x.ratified) continue;
       const last = x.runs[0] || null;
-      /** @param {string} kind @param {unknown} since @param {Obj} detail */
-      const push = (kind, since, detail) => out.push({ sweep: x.sweep, kind, since, detail });
-      if (x.held) push("sweep-held-backlog", last ? last.at : null, { backlog: x.backlog, limit: x.backlog_limit });
-      if (last && last.anomaly) push("sweep-yield-anomaly", last.at, { filed: last.anomaly.filed, median: last.anomaly.median });
+      const sweep = x.sweep;
+      if (x.held) out.push({ sweep, kind: "sweep-held-backlog", since: last ? last.at : null, detail: { backlog: x.backlog, limit: x.backlog_limit } });
+      if (last && last.anomaly) out.push({ sweep, kind: "sweep-yield-anomaly", since: last.at, detail: { filed: last.anomaly.filed, median: last.anomaly.median } });
       const failed = last ? (last.seeds || []).filter((s) => s.outcome === "failed") : [];
-      if (failed.length) push("sweep-seed-unreachable", last?.at, { seeds: failed.map((s) => ({ seed: s.seed, reachability: s.reachability ?? null })) });
-      if (last && (last.redirected || []).length) push("sweep-redirect-out-of-scope", last.at, { redirects: last.redirected });
-      if (x.silent) push("sweep-silent", x.runs[SILENT_RUNS - 1]?.at, { runs: SILENT_RUNS });
+      if (failed.length) out.push({ sweep, kind: "sweep-seed-unreachable", since: last?.at, detail: { seeds: failed.map((s) => ({ seed: s.seed, reachability: s.reachability ?? null })) } });
+      if (last && last.redirected && last.redirected.length) out.push({ sweep, kind: "sweep-redirect-out-of-scope", since: last.at, detail: { redirects: last.redirected } });
+      if (x.silent) out.push({ sweep, kind: "sweep-silent", since: x.runs[SILENT_RUNS - 1]?.at, detail: { runs: SILENT_RUNS } });
     }
     return { ok: true, conditions: out };
   }
