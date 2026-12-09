@@ -17,7 +17,7 @@ const SOURCE_DIR = join(HERE, "source");
 const GEN_DIR = fileURLToPath(new URL("../../../src/wizard-scripts/", import.meta.url));
 const BUILD = fileURLToPath(new URL("../../../src/wizard-scripts/build-data.mjs", import.meta.url));
 /** @param {string} f */
-const sha = (f) => createHash("sha256").update(readFileSync(join(SOURCE_DIR, f), "utf8"), "utf8").digest("hex");
+const sha = (f) => createHash("sha256").update(readFileSync(join(SOURCE_DIR, f), "utf8")).digest("hex");
 /** @param {...string} args */
 const run = (...args) => spawnSync(process.execPath, [BUILD, ...args], { encoding: "utf8" });
 
