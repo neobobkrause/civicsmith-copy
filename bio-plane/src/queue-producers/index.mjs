@@ -91,7 +91,7 @@ import { say, holds, joined, fillWord, reasonWord, dayText, localDayOf, instantT
 /** @import { Docket, DocketHost } from "../docket/index.mjs" */
 /** @import { CaseImport, CaseImportHost } from "../case-import/index.mjs" */
 /** @import { WizardScripts } from "../wizard-scripts/index.mjs" */
-/** @import { ActionProducers } from "../action-producers/index.mjs" */
+/** @import { ActionProducers, ActionProducersDeps } from "../action-producers/index.mjs" */
 /** @import { ProjectRoster } from "../project-roster/index.mjs" */
 
 /* ------------------------------------------------------------------ the kinds this module reads and answers */
@@ -112,14 +112,16 @@ import { say, holds, joined, fillWord, reasonWord, dayText, localDayOf, instantT
  *  their factories accepts.
  *  @typedef {RecordContext & StoreContext & {readonly storage: ProvenanceStorage & QueueProducersStorage} & CaptureRequestsHost
  *  & BasisVersionsHost & ProgressionsHost & RunsHost & BiasHost & ContradictionHost & PublicationHost & CaseTensionsHost
- *  & ScheduleHost & CorpusExportHost & ReevaluationHost & IntentHost & MonitoringHost & DocketHost & CaseImportHost} QueueProducersHost */
+ *  & ScheduleHost & CorpusExportHost & ReevaluationHost & IntentHost & MonitoringHost & DocketHost & CaseImportHost
+ *  & {readonly storage: {transactionSync: <T>(fn: () => T) => T}, readonly env?: {readonly BIO_NOW_MS?: string | number} | null}}
+ *  QueueProducersHost */
 
 /**
  * The providers this module reads (Uses), each the one handed in or, where none is, its module's instance on the same host,
- * made when first asked. The moved producers' own providers (governor, capture, linkSweep, networkNotices, actions,
- * actionClocks, escalation, actionPlans, actionHolds, filingTemplates, localFacts, following, planWork) ride in the same
- * object to `machinery-producers` and `action-producers`, which read them.
- * @typedef {Object} QueueProducersDeps
+ * made when first asked. The moved producers' own providers (governor, capture, linkSweep, networkNotices for
+ * `machinery-producers`; action-producers' own, as its `ActionProducersDeps` states them) ride in the same object to
+ * `machinery-producers` and `action-producers`, which read them.
+ * @typedef {Object} QueueProducersOwnDeps
  * @property {RecordCore} [record]
  * @property {Membership} [membership]
  * @property {Membership} [memberRoster] who owes an endorsement and which expertise awaits confirmation (R46, R48): the one membership
@@ -144,31 +146,25 @@ import { say, holds, joined, fillWord, reasonWord, dayText, localDayOf, instantT
  * @property {CaseTensions} [caseTensions]
  * @property {PublishSchedule} [publishSchedule]
  * @property {ProjectRoster} [projectRoster]
- * @property {unknown} [governor] the moved producers' providers, carried on to machinery-producers and action-producers and not read here
+ * @property {unknown} [governor] machinery-producers' providers, carried on to it and not read here
  * @property {unknown} [capture]
  * @property {unknown} [linkSweep]
  * @property {unknown} [networkNotices]
- * @property {unknown} [actions]
- * @property {unknown} [actionClocks]
- * @property {unknown} [escalation]
- * @property {unknown} [actionPlans]
- * @property {unknown} [actionHolds]
- * @property {unknown} [filingTemplates]
- * @property {unknown} [localFacts]
- * @property {unknown} [following]
- * @property {unknown} [planWork]
  */
+/** The providers, this module's own and those carried on to action-producers (T45). @typedef {QueueProducersOwnDeps & ActionProducersDeps} QueueProducersDeps */
 /** What `QueueProducers` is made with: the host its providers are reached on, the storage its SQL reads, and its providers.
  *  @typedef {{host: QueueProducersHost, storage: QueueProducersStorage, deps?: QueueProducersDeps}} QueueProducersParts */
 
 /** A home queue's R7 walk found: the case's id, and its type and depth as the walk states them. Further fields are carried as handed.
- *  @typedef {{id: string, type?: string, depth?: number, [field: string]: JsonValue | undefined}} HomeAncestor */
+ *  @typedef {{id: string, type: string, depth: number, title?: SqlValue | null, state?: SqlValue | null, terminal?: boolean | null,
+ *   [field: string]: JsonValue | undefined}} HomeAncestor */
 /** queue's R7 walk's answer for a set of subjects (a home set), carried on the item as queue handed it: whether it is determined,
  *  whether it found no home, the homes found, and what the walk states beside them (its reasons, its depth bound, the homes this
  *  module drops as the item's own subject, `excluded`).
- *  @typedef {{state?: string, ungrouped?: boolean, reasons?: JsonList, depth_bound?: number | null, ancestors: HomeAncestor[],
+ *  @typedef {{state: string, ungrouped: boolean, reasons: string[], depth_bound: number | null, ancestors: HomeAncestor[],
  *   [field: string]: JsonValue | undefined}} HomeSet */
-/** One of queue's R12 options, or an act this module offers itself, carried on the item as it stands. @typedef {JsonRecord} ItemOption */
+/** One of queue's R12 options, or an act this module offers itself, carried on the item as it stands: each names its act (`id`).
+ *  @typedef {{id: string, [field: string]: JsonValue | undefined}} ItemOption */
 /** queue's R7 walk, closed over the read's viewer: the home set of a set of subjects. @typedef {(subjectIds: string[]) => HomeSet} HomesOf */
 /** queue's R12 options, closed over the read's viewer and identity: the options on a set of subjects.
  *  @typedef {(subjectIds: string[]) => ItemOption[]} OptionsOf */
@@ -253,6 +249,12 @@ const codeOf = (r) => {
 
 /* The walk queue passes in answers this shape; with none passed, an item is ungrouped rather than given a home. */
 /** @type {Readonly<HomeSet>} */
+/* A value read as it is, its kind left unstated where a provider's stated kind cannot yet carry it (ARCH, "A conversion leaves
+   unstated what a provider cannot yet take"): action-producers' `actionItems` states its `ActionItem`'s `class` a bare string, and
+   its subject's and basis's values (`ItemValue`) may be `unknown` (`HeldVenue.body`, `WatchSeen.kind`, `.ends`), so they cannot
+   stand as this module's `QueueItem`. It waits on action-producers. */
+/** @param v */
+const unstated = (v) => v;
 const UNGROUPED = Object.freeze({ state: "determined", ungrouped: true, reasons: [], depth_bound: null, ancestors: [] });
 
 export class QueueProducers {
@@ -713,8 +715,8 @@ export class QueueProducers {
       /** @type {JsonRecord} */
       let actionFacts = {};
       add(feed("action", () => {
-        const action = this.#actionProducers.actionItems({ member: me, viewer, now: at, homesOf: this.#homesFn ? (x) => this.#homesOf(x) : undefined,
-                                                           optionsOf: this.#optionsFn ? (x) => this.#optionsOf(x) : undefined });
+        const action = unstated(this.#actionProducers.actionItems({ member: me, viewer, now: at, homesOf: this.#homesFn ? (x) => this.#homesOf(x) : undefined,
+                                                                    optionsOf: this.#optionsFn ? (x) => this.#optionsOf(x) : undefined }));
         if (!action || !Array.isArray(action.items)) throw new FeedFail("refused", "action-producers.actionItems");
         actionFacts = action.facts && typeof action.facts === "object" ? action.facts : {};
         if (Array.isArray(actionFacts.failed) && actionFacts.failed.length) failed.push({ feed: "action", reason: "partial" });

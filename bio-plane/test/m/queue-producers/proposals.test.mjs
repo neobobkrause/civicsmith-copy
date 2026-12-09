@@ -131,7 +131,7 @@ function caller(w, { hidden = [], max = 8 } = {}) {
     /** @param {string[]} s @returns {HomeSet} */
     homesOf: (s) => { asked.homes.push([...s]); return { state: "determined", ungrouped: false, reasons: [], depth_bound: 6, ancestors: [], of: [...s] }; },
     /** @param {string[]} s @returns {ItemOption[]} */
-    optionsOf: (s) => { asked.options.push([...s]); return [{ act: "cite", on: [...s] }]; },
+    optionsOf: (s) => { asked.options.push([...s]); return [{ id: "cite", act: "cite", on: [...s] }]; },
     subjectsMax: max } };
 }
 /** The items by id. @param {readonly QueueItem[]} items @returns {{ [id: string]: QueueItem }} */
@@ -195,7 +195,7 @@ test("R8 (N107's share): options are the caller's acts on the item's subjects, a
     // eight is the options' own (the caller's `#queueOptions`), the named bundles are cut at subjectsMax
     assert.deepEqual(asked.homes[i], asked.options[i]);
     assert.deepEqual(it.case.of, asked.homes[i]);
-    assert.deepEqual(it.options, [{ act: "cite", on: asked.options[i] }]);
+    assert.deepEqual(it.options, [{ id: "cite", act: "cite", on: asked.options[i] }]);
     assert.deepEqual(it.subject.bundles, (asked.homes[i] ?? assert.fail("homes asked for each item")).slice(0, 3));
     // the disposition is keyed <progression>::<stage> at instance scope and requires the definition version the
     // item was derived against: the subject carries all three, and the item is a FINDING
