@@ -6,10 +6,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { world, seeded, registration, step, V } from "./fixture.mjs";
+import { world, seeded, registration, step, V, okOf } from "./fixture.mjs";
 import * as wz from "../../../src/wizard-scripts/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
-/** @import { Script, Step, Approval } from "../../../src/wizard-scripts/data.mjs" */
+/** @import { Script, Approval } from "../../../src/wizard-scripts/data.mjs" */
+/** @import { HelpArgs, ScriptsListed, ProposalsListed, WizardEnv, WizardRefusal } from "../../../src/wizard-scripts/index.mjs" */
+/** @import { World, WorldOptions, TestStep } from "./fixture.mjs" */
 
 /** The value, which must be present: the carried data's stated kinds read an index or a find as possibly absent.
  *  @template T
@@ -21,6 +23,9 @@ const present = (v, what) => { if (v === null || v === undefined) assert.fail(wh
  *  @param {Script} e
  *  @param {number} i */
 const earlierAt = (e, i) => present(present(e.earlier, `${e.name}: earlier`).at(i), `${e.name}: earlier version at ${i}`);
+/** `wizards`' list of versions, which the test expects: a list of proposals or a refusal fails here, as reading its
+ *  scripts would. @param {ScriptsListed | ProposalsListed | WizardRefusal} l @returns {ScriptsListed} */
+const scriptsOf = (l) => ("scripts" in l ? l : assert.fail(`not a list of scripts: ${JSON.stringify(l).slice(0, 300)}`));
 
 const F = V("frank"), E = V("erin");
 /** @param {string} f */
@@ -43,7 +48,7 @@ const ON = { on: true, account: { kind: "own", level: "member" } };
 const TEST_ENV = Object.freeze({ CIVICSMITH_TEST_INSTANCE: "biotest1", INSTANCE_NAME: "biotest1" });
 
 /* A world over the carried registry and library (or `library`), every op declared but those `lacking`. */
-/** @param {{lacking?: string[], library?: ReadonlyArray<{id: string, name: string, required: boolean, version: number, author: string, approved: Approval, steps: Step[]}>, templates?: string}} [arg] */
+/** @param {{lacking?: readonly string[], library?: readonly unknown[]} & WorldOptions} [arg] */
 function real({ lacking = [], library = undefined, ...opts } = {}) {
   const w = world({ register: false, ...opts });
   w.member("frank");
@@ -53,13 +58,13 @@ function real({ lacking = [], library = undefined, ...opts } = {}) {
   return w;
 }
 /* op=wizardcheck through the op table, as any credential asks it: each refusal's code and step */
-/** @param {ReadonlyArray<unknown>} steps the request's steps, as a credential would send them */
+/** @param {World} w @param {ReadonlyArray<unknown>} steps the request's steps, as a credential would send them */
 const check = (w, steps) => wz.wizardScriptsOps(w.wz, new URL(`https://x/?viewer=${encodeURIComponent(F)}`), { steps }).wizardcheck()
   .refusals.map((x) => [x.code, x.step]);
 /* a one-off library script, so wizardsAt can be asked what it offers on a screen */
 /** @param {string} id
- *  @param {Step[]} steps
- *  @returns {{id: string, name: string, required: boolean, version: number, author: string, approved: Approval, steps: Step[]}} */
+ *  @param {readonly TestStep[]} steps
+ *  @returns {{id: string, name: string, required: boolean, version: number, author: string, approved: Approval, steps: readonly TestStep[]}} */
 const entry = (id, steps) => ({ id, name: id, required: false, version: 1, author: "civicsmith", approved: { by: "Bob", at: "2026-10-06" }, steps });
 
 test("R31 (T47; N992; DEC-198 (1), DEC-199 (6)) the registry carries DEC-198's and DEC-199's acts: capture lists captureupload; connect lists subscriptionsignin and subscriptiondisconnect beside accountreferenceset and accountreferenceremove; answers lists ask and ruleanswer; matter lists escalationreopen; itemtakeup, actionscope, filingsecondapprove, escalationstoppursuing, infolevelset and subscriptionsignin are declared acts under their own names; control: op=wizardcheck admits captureupload on capture and refuses capture there (WIZARD_ACT_UNKNOWN)", () => {
@@ -87,20 +92,20 @@ test("R31 (T47; N992; DEC-198 (1), DEC-199 (6)) the registry carries DEC-198's a
 test("R35 (K3062, K3127, K3137; DEC-200–DEC-217; amended by R38, R41) the registry as PR #33's head held it, re-taken at the design commit named at T50's START (7be06eb4cb), named as the source: 71 screens, the two remaining dash-* treatments registered (dash-home is gone, R38); the owed acts passwordreset, passwordresetlink, grouplanguagesset, grouplogoset and signrequest registered as those ops once declared, projectaikeepaway as today; wizardsAt(\"group\") and op=wizardcheck admit grouplogoset; control: hostingaccess on setup is refused", () => {
   /* R44 moved the pin on to 8c5e692e19 and its 77 screens; this test's own claim is the registry the file then held, now the carried one */
   assert.deepEqual(wz.SCREEN_REGISTRY_SOURCE, { commit: "b1adf4236d", path: "docs/development/ux-substrate/screens/registry.json",
-                                                sha256: createHash("sha256").update(src("registry.json"), "utf8").digest("hex") });
+                                                sha256: createHash("sha256").update(src("registry.json")).digest("hex") });
   assert.equal(wz.SCREEN_REGISTRY.length, 91);
   assert.deepEqual(wz.SCREEN_REGISTRY.map((s) => s.id), REG_FILE.screens.map((f) => f.id));
   const w = real();
   const registered = new Map(w.wz.registeredScreens().map((s) => [s.id, s.acts]));
-  for (const id of ["dash-action", "dash-project"]) assert.ok(registered.get(id)?.length > 0, `${id}: registered, with its acts`);
+  for (const id of ["dash-action", "dash-project"]) assert.ok((registered.get(id)?.length ?? 0) > 0, `${id}: registered, with its acts`);
   /* each act R35 names: registered as its op once declared, not while the op table lacks it */
   /** @type {Array<[string, string]>} */
   const NAMED = [["reset", "passwordreset"], ["members", "passwordresetlink"], ["group", "grouplanguagesset"], ["group", "grouplogoset"],
                  ["ceremony", "signrequest"], ["projectai", "projectaikeepaway"]];
   for (const [screen, op] of NAMED) {
-    assert.ok(registered.get(screen).includes(op), `${screen}/${op} registered once declared`);
+    assert.ok(present(registered.get(screen)).includes(op), `${screen}/${op} registered once declared`);
     const lacking = real({ lacking: [op] });
-    assert.ok(!lacking.wz.registeredScreens().find((s) => s.id === screen).acts.includes(op), `${screen}/${op} not while undeclared`);
+    assert.ok(!present(lacking.wz.registeredScreens().find((s) => s.id === screen)).acts.includes(op), `${screen}/${op} not while undeclared`);
   }
   /* grouplogoset: offered on group, admitted by op=wizardcheck */
   const steps = [step("group", "grouplogoset"), step("group", null)];
@@ -108,7 +113,8 @@ test("R35 (K3062, K3127, K3137; DEC-200–DEC-217; amended by R38, R41) the regi
   assert.deepEqual(g.wz.wizardsAt({ screen: "group", viewer: F }).scripts.map((x) => x.id), ["WIZ-t47-logo"]);
   assert.deepEqual(check(g, steps), []);
   /* control: setup's act is hostingaccessset (DEC-205 (3)); hostingaccess is refused, and a script walking it withheld */
-  assert.ok(registered.get("setup").includes("hostingaccessset") && !registered.get("setup").includes("hostingaccess"));
+  const setupActs = present(registered.get("setup"), "setup");
+  assert.ok(setupActs.includes("hostingaccessset") && !setupActs.includes("hostingaccess"));
   const bad = [step("setup", "hostingaccess"), step("setup", null)];
   assert.deepEqual(check(g, bad), [["WIZARD_ACT_UNKNOWN", 1]]);
   const h = real({ library: [entry("WIZ-t47-hosting", bad)] });
@@ -132,20 +138,20 @@ test("R32 (T47; N992; DEC-198 (2); K2241) Connect your Claude account's version 
   const w = real();
   assert.deepEqual(w.wz.wizardsAt({ screen: "connect", viewer: F }).scripts.filter((s) => s.id === c.id).map((s) => s.version), [`${c.id}@${c.version}`]);
   assert.equal(c.version, 4);
-  const three = w.wz.wizardRead({ script: c.id, version: `${c.id}@3`, viewer: F });
+  const three = okOf(w.wz.wizardRead({ script: c.id, version: `${c.id}@3`, viewer: F }));
   assert.deepEqual([three.version.state, three.version.updated_by, three.offered], ["updated", `${c.id}@4`, false]);
-  const two = w.wz.wizardRead({ script: c.id, version: `${c.id}@2`, viewer: F });
+  const two = okOf(w.wz.wizardRead({ script: c.id, version: `${c.id}@2`, viewer: F }));
   assert.deepEqual([two.version.state, two.version.updated_by, two.offered], ["updated", `${c.id}@3`, false]);
-  assert.equal(two.version.steps[two.version.steps.length - 1].act, "accountreferenceremove", "control: version 2 ended on accountreferenceremove");
+  assert.equal(present(two.version.steps[two.version.steps.length - 1]).act, "accountreferenceremove", "control: version 2 ended on accountreferenceremove");
   /* no offered version, anywhere, ends on accountreferenceremove */
   const offered = w.wz.wizardRegistry({ viewer: F }).screens.flatMap((s) => s.scripts);
   assert.ok(offered.length >= 20);
-  for (const x of offered) assert.notEqual(x.steps[x.steps.length - 1].act, "accountreferenceremove", x.name);
+  for (const x of offered) assert.notEqual(present(x.steps[x.steps.length - 1]).act, "accountreferenceremove", x.name);
 });
 
 test("R33 (T47; N992; DEC-198 (4); R41) FRONT_DOORS are library.json's doors at the design commit named at T50's START (7be06eb4cb; the same five as at a0fab7abf0), frozen: five, problem, person, money, read and tip, each {door, scripts} naming the file's script ids in its order; with every named script offered startFrom answers the five in that order; with Follow the money withdrawn, money names only Get a record; with Get a record withheld too (no @records-request template offered), money is left out", () => {
   assert.deepEqual(wz.FRONT_DOORS_SOURCE, { commit: "1cc4a957f0", path: "docs/development/ux-substrate/screens/library.json",
-                                            sha256: createHash("sha256").update(src("library-1cc4a957f0.json"), "utf8").digest("hex") });
+                                            sha256: createHash("sha256").update(src("library-1cc4a957f0.json")).digest("hex") });
   assert.deepEqual(wz.FRONT_DOORS, LIB_T50.doors.filter((d) => d.door !== "elsewhere").map((d) => ({ door: d.door, scripts: d.scripts })));
   assert.deepEqual(wz.FRONT_DOORS, LIB_T47A.doors.map((d) => ({ door: d.door, scripts: d.scripts })), "the five are those of a0fab7abf0");
   assert.deepEqual(LIB_T47.doors, LIB_T47A.doors, "the same at PR #33's head");
@@ -184,9 +190,9 @@ test("R33 (T47; N992; DEC-198 (4); R41) FRONT_DOORS are library.json's doors at 
 });
 
 test("R34 (T47; N984; K3027; ai-runs R78, run-rules R29) on a test instance whose own-words part has not passed its bar, writingHelp's answer past every refusal carries untested, the label as ai-runs answers it; the same request off a test instance carries none; no refusal carries it; nothing is written", () => {
-  /** @typedef {{op?: string, field?: string, told?: string, draftHeld?: boolean, assistant?: {on: boolean}, CIVICSMITH_TEST_INSTANCE?: unknown, env?: unknown}} HelpAsk
+  /** @typedef {HelpArgs & {CIVICSMITH_TEST_INSTANCE?: unknown, env?: unknown}} HelpAsk
    *  what a test asks writingHelp beside its usual request: a field to change, or one the module must not read */
-  /** @param {HelpAsk} [x] */
+  /** @param {World} w @param {HelpAsk} [x] */
   const ask = (w, x = {}) => w.wz.writingHelp({ op: "notewrite", field: "text", told: "The gate was locked.", assistant: ON, by: F, viewer: F, ...x });
   const LABEL = { kind: "untested", part: "draft:own_words", set: "civicsmith", set_version: 1, words: "ai.label.untested" };
   assert.equal(wz.WRITING_HELP_PART, "draft:own_words");
@@ -207,8 +213,10 @@ test("R34 (T47; N984; K3027; ai-runs R78, run-rules R29) on a test instance whos
   }
   assert.deepEqual(on.snapshot(), before, "writes nothing");
   /* control: the same request off a test instance (the pair unequal, empty, absent) carries none */
-  for (const env of [{ CIVICSMITH_TEST_INSTANCE: "biotest2", INSTANCE_NAME: "biotest1" }, { CIVICSMITH_TEST_INSTANCE: "", INSTANCE_NAME: "" }, undefined]) {
-    const k = ask(seeded({ env }));
+  /** @type {readonly (WizardEnv | undefined)[]} */
+  const envs = [{ CIVICSMITH_TEST_INSTANCE: "biotest2", INSTANCE_NAME: "biotest1" }, { CIVICSMITH_TEST_INSTANCE: "", INSTANCE_NAME: "" }, undefined];
+  for (const env of envs) {
+    const k = ask(env === undefined ? seeded() : seeded({ env }));
     assert.deepEqual([k.code, "untested" in k], ["ASSISTANT_DRAFT_UNAVAILABLE", false], JSON.stringify(env));
   }
   /* the body never reaches it: a test-instance field sent with the request is not read */
@@ -226,6 +234,7 @@ test("R34 the label follows ai-runs' admission, read at each call: a part the ba
                                      accounts: w.accounts, aiRuns, now: () => Date.parse(w.clock.now) });
     x.migrate();
     x.wizardRegister(registration());
+    /** @param {HelpArgs} [o] */
     return (o = {}) => x.writingHelp({ op: "notewrite", field: "text", told: "The gate was locked.", assistant: ON, by: F, viewer: F, ...o });
   };
   /** @type {{admitted: boolean, untested: object | null}} */
@@ -288,11 +297,11 @@ test("R36 (K2241; DEC-205 (3), DEC-207 (10), DEC-208 (2), DEC-213 (1)) Set up an
   for (const [e, screen] of started) {
     assert.deepEqual(w.wz.wizardsAt({ screen, viewer: F }).scripts.filter((s) => s.id === e.id).map((s) => s.version), [`${e.id}@${e.version}`], e.name);
     for (const [n, next] of successors.filter(([n]) => n < e.version)) {
-      const r = w.wz.wizardRead({ script: e.id, version: `${e.id}@${n}`, viewer: F });
+      const r = okOf(w.wz.wizardRead({ script: e.id, version: `${e.id}@${n}`, viewer: F }));
       assert.deepEqual([r.version.state, r.version.updated_by, r.offered], ["updated", `${e.id}@${next}`, false], `${e.name} v${n}`);
     }
   }
   assert.deepEqual(wz.requiredFailures({ screens: wz.SCREEN_REGISTRY, ops: ALL_OPS, machineRefused: ["publish"], machineDrafts: [],
                                          irreversible: ["publish", "publishat", "publishatmove"], library: wz.CIVICSMITH_LIBRARY }), [], "R14: the required flows pass");
-  assert.equal(w.wz.wizards({ viewer: E }).scripts.find((s) => s.id === setup.id).versions.length, 1, "R10: the offered version alone listed");
+  assert.equal(present(scriptsOf(w.wz.wizards({ viewer: E })).scripts.find((s) => s.id === setup.id)).versions.length, 1, "R10: the offered version alone listed");
 });
