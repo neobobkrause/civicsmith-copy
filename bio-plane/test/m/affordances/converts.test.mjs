@@ -23,8 +23,10 @@ import * as caFix from "../case-authoring/fixture.mjs";
 import { affordancesOf, deriveActs, decorate, SELF_ATTESTED_PROMPT } from "../../../src/affordances.mjs";
 import { MACHINE_REFUSALS } from "../../../src/op-grades/index.mjs";
 import { caseTensionsOf } from "../../../src/case-tensions/index.mjs";
+/** @import { Facts } from "../../../src/affordances.mjs" */
 
 const NOTHING_RESTS = { confirmed: [], frozen: [], severed: [] };
+/** @param {Facts} f */
 const ids = (f) => deriveActs(f).map((a) => a.id);
 
 /* ============================================================ conclude-project-arm's share */
@@ -38,6 +40,7 @@ function concludedElsewhere() {
   w.doc(DOC);
   for (const m of ["iris", "jonah", "vera", "olga"]) w.member(m);
   w.member("omar", { role: "admin" });
+  /** @param {string} id */
   const reading = (id) => bvFix.block(bvFix.merge(bvFix.version(READING, [DOC], { state: "accepted", claim: CLAIM,
     state_by: "member:iris", state_at: T, state_reason: "" }), { basis: [{ target: DOC, role: "supports" }], refs: [DOC] }));
   for (const id of [Q, OPENQ]) assert.equal(w.inquiry(id, reading(id)).ok, true, id);
@@ -62,6 +65,7 @@ function concludedElsewhere() {
     ratification: { caseConclusionFor: () => ({ state: "none" }), editionsRecordingConclusion: () => ({ same: [] }) },
   });
   /* the stamps the control plane sends for a session member, and for a machine credential (`token:` author, `class:` by) */
+  /** @param {string} m @param {string} [target] */
   const as = (m, target = Q) => a.affordanceFacts({ target, viewer: V(m), identity: V(m), author: V(m), by: m });
   const machine = (target = Q) => a.affordanceFacts({ target, viewer: "admin", identity: "class:member",
                                                       author: "token:member", by: "class:member" });
@@ -73,6 +77,7 @@ test("R14 R15 R23 R8: on a question concluded with no project, conclude is offer
   const bundle = w.row(`SELECT current_state FROM bundles WHERE bundle_id=?`, Q);
   if (!bundle) assert.fail("the fixture is real");
   assert.equal(bundle.current_state, "concluded", "the fixture is real");
+  /** @type {{[member: string]: boolean}} whether each member is offered conclude */
   const want = { iris: true, jonah: true, vera: false, olga: false, omar: false };
   for (const [m, offered] of Object.entries(want)) {
     const f = as(m);
@@ -84,13 +89,17 @@ test("R14 R15 R23 R8: on a question concluded with no project, conclude is offer
   assert.deepEqual([m.ok, m.concludes_for_project, m.actor_is_machine], [true, null, true]);
   assert.equal(ids(m).includes("conclude"), false, "a machine is withheld conclude");
   /* the offer is conclude's own entry, decorated as everywhere else */
-  const d = decorate(deriveActs(as("iris")).find((x) => x.id === "conclude"), { needs: () => "contribute", mode: () => "session" });
+  const offer = deriveActs(as("iris")).find((x) => x.id === "conclude");
+  if (!offer) assert.fail("conclude is offered to iris");
+  const d = decorate(offer, { needs: () => "contribute", mode: () => "session" });
   assert.deepEqual([d.weight, d.rung, d.mode, d.prompt], ["single", "reasoned", "session", null]);
 });
 
 test("R15 R23 (D54): concludes_for_project is asked of who the caller is, over the projects the viewer can see — an administrator's viewer, the founder's included, neither invited nor joined to a hidden project sees it only at EXISTENCE and so lends no sight of it; the same project set discoverable, or the administrator invited, is seen whole", () => {
   const { w, a, P } = concludedElsewhere();
+  /** @param {string} viewer @param {string | null} identity */
   const f = (viewer, identity) => a.affordanceFacts({ target: Q, viewer, identity }).concludes_for_project;
+  /** @param {string} viewer */
   const sight = (viewer) => w.membership.sight(P, viewer);
   /* P is hidden (no setting): the founder and omar, an administrator who joined nothing, see it at EXISTENCE only */
   assert.deepEqual([sight("admin"), sight(V("omar"))], ["existence", "existence"]);
@@ -110,6 +119,7 @@ test("R15 R23 (D54): concludes_for_project is asked of who the caller is, over t
 
 test("R15 R23 (D54): an administrator invited to a hidden project sees it whole, so its sight serves the caller's identity there; one not invited does not", () => {
   const { w, a, P } = concludedElsewhere();
+  /** @param {string} viewer @param {string | null} identity */
   const f = (viewer, identity) => a.affordanceFacts({ target: Q, viewer, identity }).concludes_for_project;
   assert.equal(w.membership.sight(P, V("omar")), "existence");
   assert.equal(f(V("omar"), V("jonah")), false);
@@ -127,10 +137,13 @@ test("R14 R8: on an open question conclude is offered to every person, and withh
 
 test("R18: the offer and the act agree — each member offered conclude concludes for the citing project, and each member withheld it is refused whichever project they name", () => {
   const { w, P, S, O, as } = concludedElsewhere();
+  /** @param {string} m @param {string} project */
   const conclude = (m, project) => w.bv.conclude({ target: Q, project, falsifier: "a council minute", author: V(m),
                                                    viewer: V(m), identity: V(m) });
   /* withheld first, so no conclusion moves the record before they are asked */
-  for (const [m, projects] of [["vera", [P]], ["olga", [S, O]], ["omar", [P, S, O]]]) {
+  /** @type {Array<[string, string[]]>} each member withheld conclude, and the projects they name */
+  const withheld = [["vera", [P]], ["olga", [S, O]], ["omar", [P, S, O]]];
+  for (const [m, projects] of withheld) {
     assert.equal(ids(as(m)).includes("conclude"), false, m);
     for (const p of projects) assert.notEqual(conclude(m, p).ok, true, `${m} for ${p}`);
   }
@@ -156,6 +169,7 @@ function publishable() {
     caseTensions: caseTensionsOf(w.host), basisVersions: w.basisVersions, ratification: w.ratification,
     contradiction: w.contradiction, citation: { retiredNotCitable: () => false },
   });
+  /** @param {string} m */
   const as = (m) => a.affordanceFacts({ target: F, viewer: caFix.V(m), identity: caFix.V(m), author: caFix.V(m), by: m });
   const machine = () => a.affordanceFacts({ target: F, viewer: "admin", identity: "class:member", author: "token:member",
                                             by: "class:member" });
@@ -171,14 +185,18 @@ test("R8 R10 R14 R15 R18 (D54): publish is offered exactly where publishCase doe
   const { w, P, as } = publishable();
   /* the position half of the refusal alone: a ceremony with no statement, so an owner passes the authority fences and
      stops at NO_STATEMENT, and nothing is written */
+  /** @param {string} m @returns {string | undefined} the code publishCase refuses the caller with, absent when accepted */
   const probe = (m) => w.publish(P, m, [F], { statement: "" }).reason;
+  /** @typedef {{m: string, owner: boolean | null | undefined, offered: boolean, reason: string | undefined}} Row */
+  /** @returns {Row[]} */
   const table = () => ["alice", "ruth", "omar"].map((m) => {
     const f = as(m);
     return { m, owner: f.project_owner, offered: ids(f).includes("publish"), reason: probe(m) };
   });
+  /** @param {Row[]} rows @param {string} omarReason */
   const check = (rows, omarReason) => {
     assert.deepEqual(rows.map((r) => [r.m, r.owner, r.offered]), [["alice", true, true], ["ruth", false, false], ["omar", false, false]]);
-    for (const r of rows) assert.equal(r.offered, !POSITION.includes(r.reason), `${r.m}: ${r.reason}`);
+    for (const r of rows) assert.equal(r.offered, !(r.reason !== undefined && POSITION.includes(r.reason)), `${r.m}: ${r.reason}`);
     assert.deepEqual(rows.map((r) => r.reason), ["NO_STATEMENT", "NOT_THE_PROJECT_OWNER", omarReason],
       "the one caller past the position fence is stopped by the ceremony, by name");
   };
