@@ -159,6 +159,8 @@ export const ACTION_PLANS_TABLES = Object.freeze([
   { name: "plan_marks", keys: ["plan_id"] },
 ]);
 
+/** @import { SqlHandle } from "../record-core/index.mjs" */
+/** R27: creates the module's tables and indexes; idempotent. @param {SqlHandle} sql @returns {void} */
 export function migrateActionPlans(sql) {
   const bare = ACTION_PLANS_SCHEMA.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
   for (const s of bare.split(";").map((x) => x.trim()).filter(Boolean)) sql.exec(s);
