@@ -4,12 +4,17 @@
    fixture's `offices` map given as `officeEntityOf`. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { scene, storage, V, MACHINE } from "./fixture.mjs";
+/** @import { World, Over } from "./fixture.mjs" */
+/** @import { Events, When } from "../../../src/events/index.mjs" */
+import { scene, storage, V, MACHINE, unstated } from "./fixture.mjs";
 import { Conformance, CONFORMANCE_CHECKS, ACT_ROLES, PARTICIPANTS_SAY, NO_OFFICE_ENTITY, ACTOR_BEFORE_ENTITIES,
          UNALIASED_SAYS } from "../../../src/conformance/index.mjs";
 import { migrateConformance } from "../../../src/conformance/schema.mjs";
 import { noSuchEvent } from "../../../src/events/index.mjs";
 
+/* `r` is left unstated: it takes determine's answer, which conformance leaves unstated until events states its own
+   (the conversion's ARCH rule). */
+/** @param {string} code */
 const refused = (r, code) => {
   assert.equal(r.ok, false, `expected ${code}, got ${JSON.stringify(r).slice(0, 300)}`);
   assert.equal(r.reason, code, JSON.stringify(r).slice(0, 300));
@@ -17,17 +22,25 @@ const refused = (r, code) => {
     assert.deepEqual([r.code, r.check, r.translation], [code, CONFORMANCE_CHECKS[code].check,
       CONFORMANCE_CHECKS[code].translation]);
 };
+/* `fn` and the answer are left unstated: they relay determine's and cureLink's answers, which conformance leaves
+   unstated or a union until their providers state their own (the conversion's ARCH rule). */
+/** `fn`'s answer, asserting it wrote nothing. @param {{ snapshot(tables?: readonly unknown[] | null): unknown }} w */
 const nothing = (w, fn) => { const before = w.snapshot(); const r = fn(); assert.deepEqual(w.snapshot(), before, "nothing written"); return r; };
-/* A Conformance over the scene's modules with `events` replaced, for the arms the real sight rules do not reach in one
-   group (events shows a member every event): it reads and refuses, and never writes a determination. */
+/** A Conformance over the scene's modules with `events` replaced, for the arms the real sight rules do not reach in one
+   group (events shows a member every event): it reads and refuses, and never writes a determination.
+   @param {World} w @param {Events} events @returns {Conformance} */
 const over = (w, events) => new Conformance({ storage: w.st, record: w.record, membership: w.membership,
   promotion: w.promotion, host: w.host, content: w.content, inquiry: w.k, strength: w.strength,
   reevaluation: w.reevaluation, publication: w.publication, standards: w.standards, contradiction: w.contradiction,
   entities: w.entities, events, now: () => w.clock.now });
+/** `t` with the members `overrides` names replaced, its other methods bound to it.
+ *  @template {object} T @param {T} t @param {{[member: string | symbol]: unknown}} overrides @returns {T} */
 const proxied = (t, overrides) => new Proxy(t, { get: (o, p) => (p in overrides ? overrides[p]
   : typeof o[p] === "function" ? o[p].bind(o) : o[p]) });
 
-/* A determination recorded before T33: its act an `ACT-` id with a description, a date and no event (R26). */
+/** A determination recorded before T33: its act an `ACT-` id with a description, a date and no event (R26).
+ *  @param {World} w @param {string} proj
+ *  @param {{content: string}} ev @param {string} std @param {string} [actId] @param {string} [id] @returns {string} */
 function legacy(w, proj, ev, std, actId = "ACT-2025-0001", id = "CONF-2025-0001-determination") {
   w.st.sql.exec(`INSERT INTO determinations (determination_id, project_id, act_id, act_minted, act_description, act_role,
                    act_body, act_at, act_evidence, author, at) VALUES (?,?,?,1,?,?,?,?,?,?,?)`,
@@ -59,7 +72,7 @@ test("R25: NO_SUCH_EVENT for an event absent or one the viewer may not see, one 
   assert.deepEqual(absent, noSuchEvent("EVT-2026-zzzz"));
   assert.equal("NO_SUCH_EVENT" in CONFORMANCE_CHECKS, false, "the code is events', minted at one site");
   /* unseen: events answers the viewer found: false, as it does an absent event */
-  const hidden = over(w, proxied(w.events, { readEvent: (a) => (a.viewer === V("pat") ? { ok: true, found: false, event_id: a.eventId }
+  const hidden = over(w, proxied(w.events, { readEvent: (/** @type {{eventId?: unknown, viewer?: unknown}} */ a) => (a.viewer === V("pat") ? { ok: true, found: false, event_id: a.eventId }
                                                                                      : w.events.readEvent(a)) }));
   const unseen = nothing(w, () => hidden.determine(input({ author: V("pat"), viewer: V("pat") })));
   assert.deepEqual({ ...unseen, event_id: null }, { ...absent, event_id: null }, "absent and unseen alike");
@@ -87,10 +100,10 @@ test("R25: ACTOR_NOT_AN_OFFICE (C-113.30) for an entity_id that is not an office
                                                                    entity_id: office } } }));
   assert.equal(d.ok, true, JSON.stringify(d).slice(0, 300));
   assert.deepEqual(d.act.actor, { role: "Director of Parks", body: "Parks Department", entity_id: office });
-  assert.equal(w.row(`SELECT act_entity FROM determinations WHERE determination_id=?`, d.id).act_entity, office);
+  assert.equal(/** @type {{act_entity: string | null}} */ (w.row(`SELECT act_entity FROM determinations WHERE determination_id=?`, d.id)).act_entity, office);
   /* no determination names a person as its actor */
-  for (const r of w.rows(`SELECT act_entity FROM determinations WHERE act_entity IS NOT NULL`))
-    assert.equal(w.entities.readEntity({ entityId: r.act_entity }).entity.kind, "office");
+  for (const r of /** @type {Array<{act_entity: string}>} */ (w.rows(`SELECT act_entity FROM determinations WHERE act_entity IS NOT NULL`)))
+    assert.equal(unstated(w.entities.readEntity({ entityId: r.act_entity })).entity.kind, "office");
 });
 
 test("R25: an absent entity_id is filled from the office entity seeded for that role and body (the bridge); with none held the actor stands as {role, body, entity_id: null}, stated so", () => {
@@ -107,6 +120,7 @@ test("R25: an absent entity_id is filled from the office entity seeded for that 
   assert.match(w.text(filled.id), new RegExp(office));
   assert.equal(w.c.determinationRead({ id: none.id, viewer: V("olive") }).act.actor.entity_id, null);
   /* another office's role and body is not filled from it (compliant: the standard does not bind that body, R27) */
+  /** @type {Over} */
   const clerk = { act: { ...input().act, actor: { role: "City Clerk", body: "Office of the Clerk" } },
                   standards: [{ standard: std, outcome: "compliant" }] };
   const other = w.c.determine(input(clerk));
@@ -156,7 +170,7 @@ test("R25 R9: determinationRead answers the act's event with its kind, when and 
 test("R25 R24: a participant the viewer may not see is withheld whole, and an event the viewer may not see leaves event null; the read states out_of_view: true and the act stands", () => {
   const { w, act, signer, input } = scene();
   const d = w.c.determine(input());
-  const dropSigner = over(w, proxied(w.events, { readEvent: (a) => {
+  const dropSigner = over(w, proxied(w.events, { readEvent: (/** @type {{eventId?: unknown, viewer?: unknown}} */ a) => {
     const r = w.events.readEvent(a);
     return a.viewer === V("pat") && r.found ? { ...r, event: { ...r.event, participants: r.event.participants.filter((p) => p.entity_id !== signer) } } : r;
   } }));
@@ -166,7 +180,7 @@ test("R25 R24: a participant the viewer may not see is withheld whole, and an ev
   const olive = dropSigner.determinationRead({ id: d.id, viewer: V("olive") });
   assert.deepEqual([olive.event.participants.map((p) => p.entity_id), "out_of_view" in olive], [[signer], false]);
   /* the whole event unseen */
-  const noEvent = over(w, proxied(w.events, { readEvent: (a) => (a.viewer === V("pat") ? { ok: true, found: false, event_id: a.eventId }
+  const noEvent = over(w, proxied(w.events, { readEvent: (/** @type {{eventId?: unknown, viewer?: unknown}} */ a) => (a.viewer === V("pat") ? { ok: true, found: false, event_id: a.eventId }
                                                                                       : w.events.readEvent(a)) }));
   const r = noEvent.determinationRead({ id: d.id, viewer: V("pat") });
   assert.deepEqual([r.event, r.out_of_view, r.act.event, r.act.id], [null, true, act, act], "the act is authored and stands");
@@ -183,7 +197,8 @@ test("R25 R3: the act's date is its event's when: a band read at each end, an ev
   assert.match(d.standards[0].in_force_why, /placed nowhere/);
   assert.match(w.text(d.id), /placed nowhere/);
   /* a when events answers undetermined (its cache stale) and an upper bound, through events' read */
-  const as = (when, why = null) => over(w, proxied(w.events, { readEvent: (a) => {
+  /** @param {When} when @param {string | null} [why] */
+  const as = (when, why = null) => over(w, proxied(w.events, { readEvent: (/** @type {{eventId?: unknown, viewer?: unknown}} */ a) => {
     const r = w.events.readEvent(a);
     return r.found ? { ...r, event: { ...r.event, when, ...(why ? { why } : {}) } } : r;
   } }));
@@ -255,7 +270,7 @@ test("R26 R7 R11: once a member aliases an ACT- id to an event, it answers that 
   refused(w.c.determine(input({ act: { ...input().act, event: w.event(ev) }, supersedes: byEvent.id, reason: "r" })),
           "SUPERSEDES_ANOTHER_ACT");
   /* no ACT- id is minted from T33 on */
-  assert.deepEqual(w.rows(`SELECT DISTINCT act_id FROM determinations WHERE act_id LIKE 'ACT-%'`).map((x) => x.act_id), ["ACT-2025-0001"]);
+  assert.deepEqual(/** @type {Array<{act_id: string}>} */ (w.rows(`SELECT DISTINCT act_id FROM determinations WHERE act_id LIKE 'ACT-%'`)).map((x) => x.act_id), ["ACT-2025-0001"]);
 });
 
 test("R25 R26 R16: a store made before T33 gains the act's columns at migration, its rows kept as written", () => {
@@ -268,7 +283,7 @@ test("R25 R26 R16: a store made before T33 gains the act's columns at migration,
     act_evidence, author, at) VALUES ('CONF-2025-0001-determination','PROJ-1','ACT-2025-0001','d','r','b','[]','member:o','t')`);
   migrateConformance(st.sql);
   migrateConformance(st.sql);
-  const cols = st.sql.exec(`PRAGMA table_info(determinations)`).toArray().map((c) => c.name);
+  const cols = /** @type {Array<{name: string}>} */ (st.sql.exec(`PRAGMA table_info(determinations)`).toArray()).map((c) => c.name);
   for (const c of ["act_event", "act_entity", "act_when"]) assert.ok(cols.includes(c), c);
   assert.deepEqual(st.sql.exec(`SELECT act_id, act_event FROM determinations`).toArray(), [{ act_id: "ACT-2025-0001", act_event: null }]);
 });

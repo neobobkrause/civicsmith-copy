@@ -2,16 +2,24 @@
    drives `conformance` at its interface over the real modules it uses (./fixture.mjs). */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { scene, V, U, MACHINE, F, DOC } from "./fixture.mjs";
+import { scene, V, U, MACHINE, F, DOC, unstated } from "./fixture.mjs";
 import { Conformance, CONFORMANCE_CHECKS, DETERMINATIONS_PAGE_MAX, FLAG_SAYS,
          noSuchDetermination } from "../../../src/conformance/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
+/** @import { World } from "./fixture.mjs" */
+/** @import { DeterminationInput } from "../../../src/conformance/index.mjs" */
 
+/** This module's rows, by code. @type {Map<string, {check: string}>} */
+const ROWS = new Map(Object.entries(CONFORMANCE_CHECKS));
+/** Asserts `r` is the refusal `code`, with its row's number where `code` is this module's.
+ *  @param {{ok: boolean, reason?: unknown, check?: unknown}} r @param {string} code */
 const refused = (r, code) => {
   assert.equal(r.ok, false, `expected ${code}, got ${JSON.stringify(r).slice(0, 300)}`);
   assert.equal(r.reason, code);
-  if (CONFORMANCE_CHECKS[code]) assert.equal(r.check, CONFORMANCE_CHECKS[code].check);
+  const row = ROWS.get(code);
+  if (row) assert.equal(r.check, row.check);
 };
+/** `fn`'s answer, asserting the read wrote nothing. @template T @param {{ snapshot(tables?: readonly unknown[] | null): unknown }} w @param {() => T} fn @returns {T} */
 const quiet = (w, fn) => { const before = w.snapshot(); const r = fn(); assert.deepEqual(w.snapshot(), before, "a read writes nothing"); return r; };
 
 test("R9 R19 R25: determinationRead answers R1's fields, the act's event with who took part, the per-standard outcomes, each finding's pinned edition with its frozen pair beside its live pair per axis (never composed), the author and time, the links and R10's flag", () => {
@@ -52,14 +60,16 @@ test("R9 R19 R25: determinationRead answers R1's fields, the act's event with wh
   assert.deepEqual([f.finding, f.case, f.edition, f.version_sha, f.role], [F, "CASE-2026-0001", 1, pin, "load_bearing"]);
   assert.deepEqual(f.basis, { kind: "published", case: "CASE-2026-0001", edition: 1 });
   assert.deepEqual(f.frozen, { capture: { state: "graded", grade: "B" }, connection: { state: "graded", grade: "C" }, testimony: null });
-  const live = w.strength.inquiryStrength({ id: F, viewer: V("pat") });
+  const live = unstated(w.strength.inquiryStrength({ id: F, viewer: V("pat") }));
   assert.deepEqual(f.live, { capture: { state: live.capture.state, grade: live.capture.grade },
     connection: { state: live.connection.state, grade: live.connection.grade },
     testimony: { state: live.testimony.state, grade: live.testimony.grade } });
   for (const k of ["strength", "grade", "score", "overall", "composed"]) { assert.equal(k in f, false, k); assert.equal(k in r, false, k); }
   assert.deepEqual(r.questions.map((q) => [q.question, q.opened]), [["Was a sign posted?", true]]);
   /* absent and unseen alike: NO_SUCH_DETERMINATION, one answer */
-  for (const [id, viewer] of [["CONF-2026-0099-determination", V("pat")], [d.id, V("quinn")], [d.id, "nobody"], [null, V("pat")]])
+  /** @type {Array<[string | null, string]>} */
+  const unseen = [["CONF-2026-0099-determination", V("pat")], [d.id, V("quinn")], [d.id, "nobody"], [null, V("pat")]];
+  for (const [id, viewer] of unseen)
     refused(w.c.determinationRead({ id, viewer }), "NO_SUCH_DETERMINATION");
   const a = w.c.determinationRead({ id: "CONF-2026-0099-determination", viewer: V("quinn") });
   const b = w.c.determinationRead({ id: d.id, viewer: V("quinn") });
@@ -78,11 +88,12 @@ test("R9 R19 R25: determinationRead answers R1's fields, the act's event with wh
   assert.equal(w.c.determinationRead({ id: d.id, viewer: V("ron") }).ok, true);
 });
 
-/* A Conformance over the scene's modules whose sight withholds what `hidden(id, viewer)` names (membership R43 shows every
-   non-project bundle to a member, so these arms are reached through a sight rule given as this module's membership). */
+/** A Conformance over the scene's modules whose sight withholds what `hidden(id, viewer)` names (membership R43 shows every
+   non-project bundle to a member, so these arms are reached through a sight rule given as this module's membership).
+   @param {World} w @param {(id: string, viewer: unknown) => boolean} hidden @returns {Conformance} */
 const withholding = (w, hidden) => new Conformance({ storage: w.st, record: w.record, promotion: w.promotion, host: w.host,
   membership: new Proxy(w.membership, { get: (t, p) => (p === "inSight"
-    ? (id, viewer) => (hidden(id, viewer) ? false : t.inSight(id, viewer))
+    ? /** @param {string} id @param {unknown} viewer */ (id, viewer) => (hidden(id, viewer) ? false : t.inSight(id, viewer))
     : typeof t[p] === "function" ? t[p].bind(t) : t[p]) }),
   content: w.content, inquiry: w.k, strength: w.strength, reevaluation: w.reevaluation, publication: w.publication,
   standards: w.standards, now: () => w.clock.now });
@@ -232,7 +243,9 @@ test("R10: flagged basis_changed, naming each cause (a finding reopened, superse
   /* a standard superseded */
   w.standard("Parks Code 12.08.030 (amended)", { period: { from: "2026-06-01", to: "2030-12-31" }, supersedes: std });
   /* a newer capture of the act's evidence and of the standard's text, neither carrying the passage */
-  for (const [addr, id] of [["ex.org/notice", "INFO-2026-0500-notice2"], ["ex.org/code", "INFO-2026-0501-code2"]]) {
+  /** @type {Array<[string, string]>} */
+  const newer = [["ex.org/notice", "INFO-2026-0500-notice2"], ["ex.org/code", "INFO-2026-0501-code2"]];
+  for (const [addr, id] of newer) {
     const [b] = w.doc(id, [w.cap(`${id}-0`, `newer bytes of ${addr}`)]);
     w.read(b.sha, [U(0, "page one"), U(1, "something else entirely")]);
     w.at(b.sha, addr, "2026-09-20T00:00:00Z");
@@ -247,7 +260,7 @@ test("R10: flagged basis_changed, naming each cause (a finding reopened, superse
   assert.deepEqual(r.standards.map((s) => s.outcome), ["noncompliant", "noncompliant"]);
   assert.deepEqual(r.findings.map((f) => f.edition), [1, 1]);
   assert.equal(w.text(d.id), docBefore);
-  assert.equal(w.record.head(d.id).rowVersion, 1);
+  assert.equal(unstated(w.record.head(d.id)).rowVersion, 1);
   assert.equal(r.live, true);
   /* a determination resting on none of it is flagged only for what it rests on */
   assert.deepEqual(w.c.determinationRead({ id: control.id, viewer: V("olive") }).basis_changed.causes
@@ -389,7 +402,8 @@ test("R9 R11 R12 R15 (D54): an administrator or the founder neither invited nor 
 
 test("R1 R9 R11 R12 R18 R21: the ops route to the services, and the author, proposer and viewer are the control plane's stamps, never the body's", () => {
   const { w, proj, input } = scene();
-  const body = { ...input(), author: V("pat"), viewer: V("pat") };
+  /** @type {DeterminationInput} */
+  const body = input({ author: V("pat"), viewer: V("pat") });
   delete body.author;
   const machineBody = { ...body, author: V("olive") };
   refused(w.op("determine", { author: MACHINE, viewer: MACHINE }, machineBody), "MACHINE_CANNOT_DETERMINE");
@@ -441,6 +455,7 @@ test("R11 (N841): a page's reads do not grow with its items: supersessions, stan
   assert.equal(b.ok, true, JSON.stringify(b).slice(0, 300));
   /* legacy rows naming three ACT- ids, one aliased to the scene's event, each with standards and findings rows */
   const actIds = ["ACT-2025-0001", "ACT-2025-0002", "ACT-2025-0003"];
+  /** @param {number} from @param {number} n */
   const fill = (from, n) => {
     for (let i = from; i < from + n; i++) {
       const id = `CONF-2027-${String(i).padStart(4, "0")}-determination`;
@@ -456,11 +471,14 @@ test("R11 (N841): a page's reads do not grow with its items: supersessions, stan
   fill(0, 1);
   assert.equal(w.events.aliasAct({ actId: actIds[0], eventId: act, by: V("olive") }).ok, true);
   /* counted: every statement naming this module's determination tables, and every eventForAct */
+  /** @type {{sql: number, alias: unknown[]}} */
   const counts = { sql: 0, alias: [] };
   const exec = w.st.sql.exec;
   w.st.sql.exec = (q, ...args) => { if (/\bdetermination/.test(q)) counts.sql++; return exec.call(w.st.sql, q, ...args); };
   const eventForAct = w.events.eventForAct.bind(w.events);
   w.events.eventForAct = (id) => { counts.alias.push(id); return eventForAct(id); };
+  /** `fn`'s answer, with the statements and eventForAct ids it made. @template T @param {() => T} fn
+   *  @returns {{r: T, sql: number, alias: unknown[]}} */
   const measure = (fn) => { counts.sql = 0; counts.alias = []; const r = fn(); return { r, sql: counts.sql, alias: [...counts.alias] }; };
   const small = measure(() => w.c.determinationsFor({ viewer: V("pat") }));
   assert.equal(small.r.items.length, 3);
@@ -480,9 +498,13 @@ test("R11 (N841): a page's reads do not grow with its items: supersessions, stan
   w.events.eventForAct = eventForAct;
   /* the answer, item for item, is each item read alone (a page of one), for a viewer who sees all and one who does not */
   const c = withholding(w, (id, viewer) => id === std && viewer === V("pat"));
-  for (const [svc, viewer] of [[w.c, V("pat")], [c, V("pat")], [c, V("olive")]]) {
+  /** @type {Array<[Conformance, string]>} */
+  const readers = [[w.c, V("pat")], [c, V("pat")], [c, V("olive")]];
+  for (const [svc, viewer] of readers) {
     const page = svc.determinationsFor({ viewer });
+    /** @type {unknown[]} */
     const alone = [];
+    /** @type {string | null} */
     let after = null;
     for (;;) {
       const one = svc.determinationsFor({ viewer, limit: 1, after });

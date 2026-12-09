@@ -6,13 +6,18 @@
    interface over the real modules it uses (./fixture.mjs). */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { scene, V, MACHINE, F, DOC } from "./fixture.mjs";
+import { scene, V, MACHINE, F, DOC, unstated } from "./fixture.mjs";
 import { OUTCOMES } from "../../../src/conformance/index.mjs";
+/** @import { Row, Over } from "./fixture.mjs" */
 
+/** The answer is the refusal `code`. `r`, the act's answer, is left unstated (the conversion's ARCH rule): its stated
+ *  kind allows a Promise (R29) that these tests read without narrowing. @param r @param {string} code */
 const refused = (r, code) => {
   assert.equal(r.ok, false, `expected ${code}, got ${JSON.stringify(r).slice(0, 300)}`);
   assert.equal(r.reason, code, JSON.stringify(r).slice(0, 300));
 };
+/** The act's answer, the scene's tables unchanged by it.
+ *  @template T @param {{ snapshot(tables?: readonly unknown[] | null): unknown }} w @param {() => T} fn @returns {T} */
 const nothing = (w, fn) => { const before = w.snapshot(); const r = fn(); assert.deepEqual(w.snapshot(), before, "nothing written"); return r; };
 
 test("Purpose (D55) R1 R12 R13 R18: a machine may prepare the structured comparison and never determines: its comparison carries no outcome, and a determination drawing on it is a member's, with the member's own outcome for each standard", () => {
@@ -22,6 +27,7 @@ test("Purpose (D55) R1 R12 R13 R18: a machine may prepare the structured compari
                                     questions: [{ question: "Was notice posted elsewhere?" }], proposer: MACHINE, viewer: MACHINE });
   assert.equal(p.ok, true, JSON.stringify(p).slice(0, 300));
   assert.deepEqual([p.proposal.proposer, p.proposal.label.machine_work], [MACHINE, true]);
+  /** Every key of `v`, at any depth, is neither outcome nor outcomes. @param {unknown} v @returns {void | null} */
   const walk = (v) => Array.isArray(v) ? v.forEach(walk) : v && typeof v === "object"
     ? Object.entries(v).forEach(([k, x]) => { assert.equal(["outcome", "outcomes"].includes(k), false, k); walk(x); }) : null;
   walk(p);
@@ -98,7 +104,7 @@ test("Purpose (D55) R6 R9: an unclear determination names its open questions and
     /* the inquiry it opens is the project's (R6, R15): the record holds it in the project, so who cannot see the project
        cannot see the question (an outsider, and under D54 an administrator or the founder neither invited nor joined);
        a participant and a machine credential see it (negative control) */
-    assert.equal(w.record.bundleInfo(q.inquiry).project, proj);
+    assert.equal(unstated(w.record.bundleInfo(q.inquiry)).project, proj);
     for (const viewer of [V("quinn"), V("ron"), "admin"]) assert.equal(w.membership.inSight(q.inquiry, viewer), false, viewer);
     for (const viewer of [V("pat"), V("olive"), MACHINE]) assert.equal(w.membership.inSight(q.inquiry, viewer), true, viewer);
   }
@@ -107,6 +113,7 @@ test("Purpose (D55) R6 R9: an unclear determination names its open questions and
   assert.deepEqual(held.map((h) => [h.inquiry_id, h.project_id]), read.questions.map((q) => [q.inquiry, proj]));
   assert.equal(new Set(held.map((h) => h.inquiry_id)).size, questions.length);
   /* the negative control: an unclear outcome naming no open question is refused, and opens no inquiry */
+  /** @type {Over} */
   const unclear = { standards: [{ standard: std, outcome: "unclear" }], rows: [{ ...input().rows[0], reading: "open" }] };
   for (const qs of [undefined, [], [{ question: "   " }]])
     refused(nothing(w, () => w.c.determine(input({ ...unclear, questions: qs }))), "UNCLEAR_NO_QUESTION");
@@ -121,12 +128,13 @@ test("Purpose (D55) R2 R5 R9 R10 R11 R17: a compliant determination is recorded 
   /* the same record object: a promoted determination bundle with its history, one version each */
   for (const d of [nc, c]) {
     const fm = w.fm(d.id);
-    assert.deepEqual([fm.object_type, fm.current_state, w.record.head(d.id).rowVersion], ["determination", "recorded", 1]);
+    assert.deepEqual([fm.object_type, fm.current_state, unstated(w.record.head(d.id)).rowVersion], ["determination", "recorded", 1]);
   }
   /* the same rows held, column for column: only the outcome and the row's reading differ */
+  /** The row without the columns in which the two may differ. @param {Row} r */
   const strip = (r) => { const o = { ...r }; for (const k of ["determination_id", "outcome", "reading", "rows", "at", "ord", "disagreement"]) delete o[k]; return o; };
   for (const t of ["determinations", "determination_standards", "determination_findings"]) {
-    const [a, b] = [nc, c].map((d) => w.rows(`SELECT * FROM ${t} WHERE determination_id=?`, d.id));
+    const a = w.rows(`SELECT * FROM ${t} WHERE determination_id=?`, nc.id), b = w.rows(`SELECT * FROM ${t} WHERE determination_id=?`, c.id);
     assert.equal(a.length, b.length, t);
     assert.deepEqual(Object.keys(a[0]).sort(), Object.keys(b[0]).sort(), t);
     assert.deepEqual(b.map((r) => Object.keys(r).filter((k) => r[k] === null).sort()),
@@ -134,7 +142,7 @@ test("Purpose (D55) R2 R5 R9 R10 R11 R17: a compliant determination is recorded 
     if (t !== "determination_standards") assert.deepEqual(b.map(strip), a.map(strip), t);
   }
   /* the same pins and the same reads */
-  const [rn, rc] = [nc, c].map((d) => w.c.determinationRead({ id: d.id, viewer: V("pat") }));
+  const rn = w.c.determinationRead({ id: nc.id, viewer: V("pat") }), rc = w.c.determinationRead({ id: c.id, viewer: V("pat") });
   assert.deepEqual(rc.findings, rn.findings);
   assert.deepEqual(rc.act, rn.act);
   assert.deepEqual(Object.keys(rc).sort(), Object.keys(rn).sort());
@@ -142,6 +150,9 @@ test("Purpose (D55) R2 R5 R9 R10 R11 R17: a compliant determination is recorded 
   /* the same notice when the basis changes: a later edition of the pinned finding flags both alike */
   w.inquiry(F, { legs: [{ target: DOC }], question: "Revised?" });
   w.publish(F, proj, { edition: 2 });
+  /* `d`, an act's answer, is left unstated (the conversion's ARCH rule): its stated kind allows a Promise (R29) that
+     this test reads without narrowing. */
+  /** @param d */
   const causes = (d) => w.c.determinationRead({ id: d.id, viewer: V("pat") }).basis_changed.causes
     .map((x) => `${x.kind}:${x.subject}:${x.source}`);
   assert.deepEqual(causes(c), causes(nc));
