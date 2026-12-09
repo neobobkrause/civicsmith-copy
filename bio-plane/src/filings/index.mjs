@@ -3387,6 +3387,7 @@ export class Filings {
 
   /** R11, R22: hands a member the packet's bytes, carrying the in-band quartet, and records who exported which version,
    *  when and for which counsel, with the digest of the bytes handed over. */
+  /** @param {CounselPacketExportArgs} [args] */
   async counselPacketExport({ id = null, version = null, author = null, viewer = null } = {}) {
     const who = str(author);
     /* DEC-49 REGION is-packet-export */
@@ -3438,6 +3439,7 @@ export class Filings {
    *  version drawing on a determination or consequence in a project the viewer may not see is left out, and nothing of
    *  it is named (K316). R50 (T46): each draft answers `second_needed`, so `affordances` offers `filingsent` only on a
    *  draft that needs no further approval. */
+  /** @param {FilingsForArgs} [args] */
   filingsFor({ action = null, viewer = null } = {}) {
     const a = this.#action(action, viewer);
     if (!a) return this.#noAction(action);
@@ -3500,6 +3502,7 @@ export class Filings {
    *  approval first: `{filing, action, project, approved_by, approved_at}`, `project` the action's (else the one its
    *  draft drew on, else null); at most `FILINGS_FOR_MAX`, `truncated` saying more are held. The read `action-producers`
    *  R25's "request left unsent" item draws on. Writes nothing. */
+  /** @param {ApprovedUnsentArgs} [args] */
   approvedUnsent({ viewer = null } = {}) {
     const items = [];
     let truncated = false;
@@ -3530,6 +3533,7 @@ export class Filings {
   /* ---------------------------------------------------------------- R14: candidate theories */
 
   /** R14: a candidate theory and remedy against named standards, stored apart and labelled; any credential may propose. */
+  /** @param {TheoryProposeArgs} [args] */
   theoryPropose({ packet = null, action = null, theory = null, remedy = null, standards = null, why = null,
                   proposer = null, viewer = null } = {}) {
     const who = str(proposer);
@@ -3582,6 +3586,7 @@ export class Filings {
    *  and answering its answer. A new template's `project` is the one the request names, else the action's, else the project the draft drew on (C65), its `kind` to the
    *  action's, its `use` to `file` and its `profiles` to those that give the action's kind (else `general`); the R26
    *  library is gone (K921), and its rows are `filing-templates`' to migrate (K927). */
+  /** @param {TemplateSaveArgs} [args] */
   templateSave({ filing = null, template = null, project = null, name = null, kind = null, use = null, profiles = null,
                  notes = null, author = null, viewer = null } = {}) {
     const d = this.#draft(filing, viewer);
@@ -3634,6 +3639,7 @@ export class Filings {
   /** R15's block for these live determinations: the kinds of the view against each determination's offices, each with
    *  its tier and words; for Tier 3 kinds the standards, the factual basis, the counsel sentence and the legal
    *  organisations; the risk classification in the metadata. Never a template or packet content. */
+  /** @param {readonly DetSeen[]} dets @param {ViewRead} v */
   #block(dets, v) {
     const kinds = (v.view && Array.isArray(v.view.action_kinds) ? v.view.action_kinds : []).map((k) => {
       const tier = [1, 2, 3].includes(k.tier) ? k.tier : "undetermined";
@@ -3675,6 +3681,7 @@ export class Filings {
   }
 
   /** R21: R15's block for one determination, for `escalation` (its R8). */
+  /** @param {AvailableActionsArgs} [args] */
   availableActions({ determination = null, viewer = null } = {}) {
     /* DEC-49 REGION is-available-actions */
     const raw = this.conformance && typeof this.conformance.determinationRead === "function"
