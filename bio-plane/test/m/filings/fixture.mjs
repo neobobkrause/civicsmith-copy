@@ -27,6 +27,7 @@ import { get as profileOf, combine } from "../../../../jurisdictions/index.mjs";
 /** @import { ProvenanceService } from "../../../src/provenance/index.mjs" */
 /** @import { Actions } from "../../../src/actions/index.mjs" */
 /** @import { Obj } from "../../../src/standards/index.mjs" */
+/** @import { FilingsDeps } from "../../../src/filings/index.mjs" */
 /** @import { DeterminationInput } from "../../../src/conformance/index.mjs" */
 /** @import { Profile, Template, ActionKind } from "../../../../jurisdictions/types.mjs" */
 
@@ -235,14 +236,20 @@ export function world({ profiles = undefined, group = "test-group", signing = fa
      active profiles (and any a test wrote) answered as filings is handed them, so a profile's template and a holiday
      entry's path name what they hold. */
   const filingTemplates = templatesOver(w, profiles);
-  const localFacts = profiles === undefined ? undefined : localFactsOver(w, profiles, now);
+  /* none (null) with no profiles given, when filings is handed none */
+  const localFacts = profiles === undefined ? null : localFactsOver(w, profiles, now);
   /* attestation (layer 3, after provenance), the real one: every attestation a capture holds (its R7), R9's exhibits. */
   const attestation = attestationOf(w.host, { record: w.record, provenance: w.prov });
   /* R64: with `signing`, the host's own case-inputs is handed in, as the composition root's environment would have filings find it */
   const ci = signing ? caseInputsOf(w.host) : null;
-  const f = filingsOf(w.host, { record: w.record, publication: w.p, provenance: w.prov, attestation, content: w.content, now, filingTemplates,
-                                ...(ci ? { caseInputs: ci } : {}),
-                                ...(profiles !== undefined ? { profiles: () => profiles, localFacts } : {}) });
+  /* filings' parts: case-inputs when signing, and the profiles and local-facts when given, each added only then (the same
+     members, in the same order, as spreading each in when present) */
+  /** @type {FilingsDeps} */
+  const filingsDeps = { record: w.record, publication: w.p, provenance: w.prov, attestation, content: w.content, now, filingTemplates };
+  if (ci) filingsDeps.caseInputs = ci;
+  if (profiles !== undefined) { filingsDeps.profiles = () => profiles; filingsDeps.localFacts = localFacts; }
+  const f = filingsOf(w.host, filingsDeps);
+  /** @type {string} content's id of the ledger's capture (content R1) */
   const evidenceCid = w.content.mint({ bundleId: EVID, captureSha: sha(`the text of ${EVID}`), extent: { kind: "document" },
                                        mintedBy: V("bo") }).content_id;
   /** @param {Obj} over the standard's parts, as standards' R1 takes them @returns {string} the standard's id */
@@ -418,11 +425,17 @@ function reviewed(get) {
   /** @param {Template} t */
   const fix = (t) => ({ ...t, sources: t.sources && t.sources.length ? t.sources : [{ citation: "P.E.B.L. § 1" }],
                         reviews: [...(t.reviews || []).filter((r) => r.kind !== "professional"), PRO_REVIEW] });
-  return (id) => {
+  return (/** @type {unknown} */ id) => {
     const p = get(id);
     if (!p || typeof p !== "object") return p;
-    return { ...p, action_kinds: (p.action_kinds || []).map((k) => ({ ...k, ...(k.template ? { template: fix(k.template) } : {}),
-                                                                      ...(Array.isArray(k.templates) ? { templates: k.templates.map(fix) } : {}) })) };
+    /* each kind with its template and templates fixed where it holds them (the same members, in the same order, as
+       spreading each fixed one over the kind) */
+    return { ...p, action_kinds: (p.action_kinds || []).map((k) => {
+      const fixed = { ...k };
+      if (k.template) fixed.template = fix(k.template);
+      if (Array.isArray(k.templates)) fixed.templates = k.templates.map(fix);
+      return fixed;
+    }) };
   };
 }
 

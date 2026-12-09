@@ -239,6 +239,78 @@ import { localize } from "../setup-words/index.mjs";
  *  @typedef {{ readonly name?: unknown, readonly domain?: unknown, readonly stake?: unknown, readonly matter_stake?: unknown }} GroupLineFields */
 /** A counsel as R8 names one, as `counselMarking` reads it. @typedef {{ readonly name?: unknown, readonly organisation?: unknown }} CounselNamed */
 
+/* The rows of this module's own tables (`./schema.mjs`), as SQLite hands them back: TEXT a string, INTEGER a number, a
+   nullable column (and every column added after its table was first created, `FILINGS_COLUMNS`) null where unset. A
+   JSON column is its text, decoded by `parse`. `#rows` and `#one` answer the row kind their caller names (R2: its own
+   channel), as `/** @type {DraftRow | null} *\/ (this.#one(...))` or a `@type` on the const that receives it; a
+   statement that selects only some columns, or joins, names a kind of just those columns. */
+/** R5 (R24, R25, R29, T45): a row of `filing_drafts`, one preparation of a draft.
+ *  @typedef {{ filing_id: string, action_id: string, kind: string, tier: number, governing: string, text: string,
+ *    blanks: string, unfilled: string, advisory: string | null, venue: string | null, preparer: string,
+ *    prepared_at: string, basis: string, exhibits: string | null, venue_standard: string | null,
+ *    disclosure: string | null, template: string | null, outward: string | null, marks: string | null }} DraftRow */
+/** R6 (R22, T45): a row of `filing_approvals`, a member's approval of a draft's text.
+ *  @typedef {{ filing_id: string, action_id: string, text: string, sha: string, approved_by: string, at: string,
+ *    inband: string | null, outward: string | null, body_sha: string | null }} ApprovalRow */
+/** R7 (T45, R54): a row of `filing_sendings`, the sending a member recorded.
+ *  @typedef {{ filing_id: string, action_id: string, ord: number | null, sent_on: string, medium: string | null,
+ *    artifact_sha: string | null, account: string | null, recorded_by: string, recorded_at: string,
+ *    review_copy: string | null, reference: string | null }} SendingRow */
+/** R8–R12 (R24, R31, T45): a row of `counsel_packets`, one version of a counsel packet.
+ *  @typedef {{ packet_id: string, version: number, action_id: string, counsel: string, author: string, at: string,
+ *    sections: string, basis: string, disclosure: string | null, template: string | null, reason: string | null,
+ *    purpose: string | null }} PacketRow */
+/** R11 (R22): a row of `counsel_packet_exports`, who exported which version.
+ *  @typedef {{ export_id: number, packet_id: string, version: number, action_id: string, author: string, at: string,
+ *    counsel: string, sha: string, inband: string | null }} PacketExportRow */
+/** R14: a row of `theory_proposals`, a candidate theory and remedy.
+ *  @typedef {{ theory_id: string, action_id: string, packet_id: string | null, theory: string, remedy: string | null,
+ *    standards: string, why: string, proposer: string, at: string }} TheoryRow */
+/** R23 (T45): a row of `communication_drafts`, a communication prepared from no template.
+ *  @typedef {{ filing_id: string, action_id: string, text: string, purpose: string, disclosure: string | null,
+ *    preparer: string, prepared_at: string, basis: string, outward: string | null, marks: string | null }} CommunicationRow */
+/** R26 (retired, K986): a row of `filing_templates`, written by nothing now.
+ *  @typedef {{ template_id: string, name: string, kind: string | null, text: string, from_filing: string,
+ *    action_id: string, basis: string, author: string, at: string }} TemplateRow */
+/** R36: a row of `joint_signatories`, a partner's signature on a joint text.
+ *  @typedef {{ filing_id: string, action_id: string, organisation: string, role: string | null, body_sha: string,
+ *    account: string, recorded_by: string, at: string }} SignatoryRow */
+/** R42: a row of `filing_second_approvals`, a second member's approval.
+ *  @typedef {{ filing_id: string, action_id: string, approved_by: string, at: string }} SecondApprovalRow */
+/** R47: a row of `filing_hold_notices`, a hold notice's text.
+ *  @typedef {{ notice_id: string, action_id: string | null, place: string, text: string, sources: string,
+ *    preparer: string, prepared_at: string }} HoldNoticeRow */
+/** `SELECT 1 AS x`: a row that says only that one is held. @typedef {{ x: number }} HeldMark */
+/** R13: a draft or communication as `filingsFor` lists it, joined with its approval, sending and second approval (each
+ *  null where none is held); a communication's `tier` and `template` are null, a filing's `purpose` null.
+ *  @typedef {{ filing_id: string, tier: number | null, preparer: string, prepared_at: string, basis: string,
+ *    form: string, purpose: string | null, template: string | null, marks: string | null, approved_by: string | null,
+ *    approved_at: string | null, sha: string | null, ord: number | null, sent_on: string | null,
+ *    recorded_by: string | null, recorded_at: string | null, review_copy: string | null, reference: string | null,
+ *    second_by: string | null, second_at: string | null }} DraftListed */
+/** R53: an approval nobody has recorded sent, with the basis of its draft or communication (null where neither is held).
+ *  @typedef {{ filing_id: string, action_id: string, approved_by: string, at: string, basis: string | null }} UnsentRow */
+
+/* The answers of the services (DEC-49). A refusal is `ok: false` with its code in `reason` and its words in `detail`;
+   `withRowNow` adds the code's C-115 row (`code`, `check`, `translation`) to one of this module's own. A refusal with
+   members of its own states them beside it: `FilingsRefusal & { filing: string | null }`. An answer that is not a
+   refusal is `ok: true` with its members beside it: `FilingsOk & { ... }`, or `FilingsAnswer<{ ... }>` for either. */
+/**
+ * A refusal a service answers (DEC-49): its code, its words, and, once `withRowNow` has read the code's row, the code
+ * again, its C-115 check and the member's translation. One another module answered passes through as it came.
+ * @typedef {Object} FilingsRefusal
+ * @property {false} ok
+ * @property {string} reason the code, as `FILINGS_CHECKS` keys it, or the other module's
+ * @property {string} [detail] the words the member reads
+ * @property {string} [code] DEC-49: the code again, added by `withRowNow`
+ * @property {string} [check] DEC-49: the code's C-115 check
+ * @property {string} [translation] DEC-49: the member's translation
+ */
+/** An answer that is not a refusal: `ok: true`, its members beside it. @typedef {{ ok: true }} FilingsOk */
+/** @template T A service's answer: its members beside `ok: true`, or a refusal. @typedef {(FilingsOk & T) | FilingsRefusal} FilingsAnswer */
+/** Any answer a service hands `withRowNow`: a refusal, or another answer, whose `ok` is not false and whose `reason`
+ *  and `check`, if any, are its own. @typedef {FilingsRefusal | { readonly ok?: true, readonly reason?: unknown, readonly check?: unknown }} FilingsServed */
+
 export { FILINGS_SCHEMA, FILINGS_TABLES } from "./schema.mjs";
 export { FILINGS_CHECKS } from "./checks.mjs";
 export { deadlineDate, COUNTED_FROM } from "./dates.mjs";
