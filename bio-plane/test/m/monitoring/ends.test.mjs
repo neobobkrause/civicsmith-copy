@@ -9,9 +9,12 @@ import { escalationsDue } from "../escalation/fixtures.mjs";
 import { monitoringOps, FREQUENCY_CHECKS, WATCH_END_CHECKS } from "../../../src/monitoring/index.mjs";
 /** @import { World } from "./fixture.mjs" */
 /** @import { FrequencyChecks } from "../../../src/monitoring/checks.mjs" */
-/** @import { ActionClocks } from "../../../src/action-clocks/index.mjs" */
+/** @import { ActionClocks, PendingItem } from "../../../src/action-clocks/index.mjs" */
+/** @import { List } from "../../../src/monitoring/index.mjs" */
+/** @import { Escalation } from "../../../src/escalation/index.mjs" */
 
 /* escalation as its real module answers in a world with no escalation open (its published fixture, R16) */
+/** @returns {Escalation} */
 const emptyEscalation = () => escalationsDue().emptyWorld.esc;
 
 const HOUR = 3600000, DAY = 24 * HOUR;
@@ -54,6 +57,8 @@ const rowOf = (w, addr, viewer = DAEMON, now = NOW_MS) => {
   assert.ok(row, `the row of ${addr}`);
   return row;
 };
+/** Whether a row's member is a list. @param {unknown} v @returns {v is List} */
+const isList = (v) => Array.isArray(v);
 /** The end set, asserted recorded. @param {World} w @param {EndOver} o */
 const endSet = (w, o) => { const r = end(w, o); assert.ok(r.ok, "the end recorded"); return r; };
 
@@ -73,6 +78,7 @@ test("R71 addressWatchEnd refuses, in order, each with its row and nothing writt
   };
   assert.equal(WATCH_END_CHECKS.WATCH_END_REFUSED.check, "C-18.19");
   /* 1: before every other condition (the rest of the request is wrong too) */
+  /** @type {EndOver} */
   const worst = { address: "https://nowhere.example.org/", until: "someday" };
   for (const by of ["", "  ", null, "class:daemon", "token:member", "claude", "class:admin"])
     refused({ ...worst, by }, "MACHINE_CANNOT_SET_FREQUENCY");
@@ -178,8 +184,8 @@ test("R32 every watched address shows its end date: until with who set it and wh
   assert.deepEqual([dave.state, dave.asked_after_end], ["ended", ["INFO-2026-0951-b"]]);
   assert.equal(JSON.stringify(w.m.monitoring({ viewer: V("dave"), now: NOW_MS })).includes("INFO-2026-0950-a"), false);
   const asked = rowOf(w, ADDR, V("carol")).asked_after_end;
-  assert.ok(Array.isArray(asked), "the documents still asking");
-  assert.deepEqual(asked.sort(), ["INFO-2026-0950-a", "INFO-2026-0951-b"]);
+  assert.ok(isList(asked), "the documents still asking");
+  assert.deepEqual([...asked].sort(), ["INFO-2026-0950-a", "INFO-2026-0951-b"]);
 });
 
 test("R71 with no zone held for the instance, today cannot be read: a day is refused WATCH_END_REFUSED (never the UTC day), null is accepted, and a held day is stated undetermined, the address still watched", () => {
@@ -329,7 +335,7 @@ test("R73 R34 a timed entry's instant is read from the pendingClocks item (its d
   assert.ok(asRead, "the entry's item");
   assert.deepEqual([asRead.due_at, asRead.due_zone], [`${TODAY}T12:00`, "America/Halifax"]);
   /* the item stripped of its time of day: the document's due_at is not read in its place */
-  clocks.pendingClocks = (q) => { const p = real(q); assert.ok(p.ok, "action-clocks' answer"); return { ...p, items: p.items.map((x) => ({ ...x, due_at: null, due_zone: null })) }; };
+  clocks.pendingClocks = (q) => { const p = real(q); assert.ok(p.ok, "action-clocks' answer"); return { ...p, items: p.items.map(/** @returns {PendingItem} */ (x) => ({ ...x, due_at: null, due_zone: null })) }; };
   w.clock.ms = NOON + MINUTE;
   assert.deepEqual((await recheck(w, NOON + MINUTE)).marked, [], "a date-only item is not past on its own day");
   assert.equal(w.m.deadlineRecheckWake(NOON + MINUTE), Date.parse(`${TOMORROW}T03:00:00Z`), "its wake is the next local day's start");

@@ -36,7 +36,7 @@ const quietOf = (w, project) => { const q = w.inv.quietState({ project, viewer: 
 
 /** What `intentFor` reads of `watchSetOf`'s answer: the project the fixture made for each name, the sources registered,
  *  and its intent's four reads, each as the fixture answers it.
- *  @typedef {{ projects: {[name: string]: string}, sources: SourceKept[], intent: { watchSet(q?: WatchAsk): WatchSetAnswer,
+ *  @typedef {{ readonly projects: {[name: string]: string}, readonly sources: SourceKept[], readonly intent: { watchSet(q?: WatchAsk): WatchSetAnswer,
  *    gaps(q: ProjectAsk): GapsAnswer, progress(q: ProjectAsk): ProgressAnswer,
  *    registerSource(kind: string, reader: ProposalReader): SourceRegistered } }} WatchFixture */
 /** A watch-set question as this world asks it: its own project id, its cursor. @typedef {{ project: string | undefined, after: unknown }} AskedWatch */
@@ -56,7 +56,7 @@ const quietOf = (w, project) => { const q = w.inv.quietState({ project, viewer: 
 /** @param {WatchFixture} f @returns {IntentStandIn} */
 function intentFor(f) {
   /** @type {Map<string | undefined, string>} */
-  const names = new Map();
+  const names = new Map([]);
   /** @type {Set<string | undefined>} */
   const unreadable = new Set();
   /** @type {AskedWatch[]} */
@@ -104,19 +104,25 @@ async function watchWorld(held) {
   for (const m of ["carol"])
     w.st.sql.exec(`INSERT OR IGNORE INTO members (member_id, cover, handle, role, status, created, updated) VALUES (?, 'c', ?, 'member', 'active', '2026-01-01', '2026-01-01')`, m, `${m}-h`);
   /** @type {Map<string, StandInStep[]>} */
-  const stepsOf = new Map();
+  const stepsOf = new Map([]);
   const steps = {
     /** @param {{ readonly project: string }} q */
     stepsIn: ({ project }) => ({ ok: true, steps: stepsOf.get(project) ?? [{ step: `STEP-${project}`, state: "ended", at: "2026-09-01T00:00:00Z" }], truncated: false }),
     stepsOn: () => ({ ok: true, steps: [], truncated: false }),
   };
-  /* steps, inquiry and capture-requests stand in, answering only the members investigation reads here */
-  const standIns = /** @type {InvestigationDeps} the stand-ins, as investigation asks them */ (/** @type {unknown} */ ({ steps,
+  /* steps, inquiry and capture-requests stand in, answering only the members investigation reads here; the real
+     modules and the rest of what investigation is made with are set on the same object */
+  const deps = /** @type {InvestigationDeps} the stand-ins, as investigation asks them */ (/** @type {unknown} */ ({ steps,
     inquiry: { questionWaits: () => ({ ok: true, waits: [] }), documentWaits: () => ({ ok: true, questions: [] }) },
     captureRequests: { captureRequests: () => ({ requests: [] }) } }));
-  const inv = investigationOf(w.host, { record: w.record, membership: w.membership, promotion: w.promotion, intent, ...standIns,
-    basisVersions: { projectQuestions: () => ({ items: [], cursor: null }), conclusionRecordOf: () => ({ history: [], stance: null }) },
-    view: () => ({ time_zone: { value: "America/Los_Angeles" } }), now: () => new Date(w.clock.ms).toISOString() });
+  deps.record = w.record;
+  deps.membership = w.membership;
+  deps.promotion = w.promotion;
+  deps.intent = intent;
+  deps.basisVersions = { projectQuestions: () => ({ items: [], cursor: null }), conclusionRecordOf: () => ({ history: [], stance: null }) };
+  deps.view = () => ({ time_zone: { value: "America/Los_Angeles" } });
+  deps.now = () => new Date(w.clock.ms).toISOString();
+  const inv = investigationOf(w.host, deps);
   return Object.assign(w, { intent: standIn, stepsOf, inv,
     arrivals: () => w.rows(`SELECT project_id, source, arrived_at FROM inv_watch_arrivals ORDER BY seq`) });
 }
