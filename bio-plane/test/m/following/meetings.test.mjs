@@ -5,6 +5,8 @@ import { world, body, observedMeeting, MEMBER, OUTSIDER, MACHINE, T0 } from "./f
 /** @import { BodyWorld } from "./fixture.mjs" */
 /** @import { Following } from "../../../src/following/index.mjs" */
 /** @import { View } from "../../../../jurisdictions/types.mjs" */
+/** @import { FollowRefusal } from "../../../src/following/checks.mjs" */
+/** @import { MeetingBodyNamed } from "../../../src/following/index.mjs" */
 /**
  * The part of a world these tests use: what `body` uses, a bundle made, the per_meeting subjects monitoring is told it
  * watches, the jurisdiction view, and following itself.
@@ -30,6 +32,12 @@ function watch(w, { notice = "notice_of_sitting", label } = {}) {
 }
 /** @param {MeetingWorld} w */
 const meetingItem = (w) => w.f.follows({ viewer: MEMBER }).items.find((i) => i.kind === "per_meeting");
+/** A per-meeting link's refusal, failing the test where the answer is no refusal: there the read of its reason answers
+ *  undefined, never the reason the test expects. @param {FollowRefusal | MeetingBodyNamed} r @returns {FollowRefusal} */
+function refused(r) {
+  if (!("reason" in r)) assert.fail(`not refused: ${JSON.stringify(r)}`);
+  return r;
+}
 
 test("R4 a per_meeting watch naming its body is captured at each meeting's start less the notice period: the profile's recurrence in the meeting's zone, an observed meeting governing the instance it matches, a cancelled meeting earning none", async () => {
   const w = world();
@@ -77,13 +85,13 @@ test("R4 the link is a member's act on a watched address they may see, naming a 
   const b = body(w);
   w.bundle("INFO-2026-0100-agenda");
   w.watched.push({ bundle: "INFO-2026-0100-agenda", address: AGENDA });
-  assert.equal(w.f.perMeetingBody({ address: AGENDA, body: b, notice: "notice_of_sitting", author: MACHINE }).reason, "MACHINE_CANNOT_FOLLOW");
-  assert.equal(w.f.perMeetingBody({ address: "https://ellery.example/other", body: b, author: MEMBER, viewer: MEMBER }).reason, "NO_SUCH_MEETING_ADDRESS");
-  assert.equal(w.f.perMeetingBody({ address: AGENDA, body: "ENT-2026-9999", author: MEMBER, viewer: MEMBER }).reason, "NO_SUCH_BODY");
+  assert.equal(refused(w.f.perMeetingBody({ address: AGENDA, body: b, notice: "notice_of_sitting", author: MACHINE })).reason, "MACHINE_CANNOT_FOLLOW");
+  assert.equal(refused(w.f.perMeetingBody({ address: "https://ellery.example/other", body: b, author: MEMBER, viewer: MEMBER })).reason, "NO_SUCH_MEETING_ADDRESS");
+  assert.equal(refused(w.f.perMeetingBody({ address: AGENDA, body: "ENT-2026-9999", author: MEMBER, viewer: MEMBER })).reason, "NO_SUCH_BODY");
   /* a watch in a project the viewer is not part of is not theirs to see */
   w.project("PRJ-2026-0001-a");
   w.st.sql.exec(`UPDATE bundles SET project='PRJ-2026-0001-a' WHERE bundle_id='INFO-2026-0100-agenda'`);
-  assert.equal(w.f.perMeetingBody({ address: AGENDA, body: b, notice: "notice_of_sitting", author: OUTSIDER, viewer: OUTSIDER }).reason, "NO_SUCH_MEETING_ADDRESS");
+  assert.equal(refused(w.f.perMeetingBody({ address: AGENDA, body: b, notice: "notice_of_sitting", author: OUTSIDER, viewer: OUTSIDER })).reason, "NO_SUCH_MEETING_ADDRESS");
   assert.equal(w.rows(`SELECT * FROM per_meeting_links`).length, 0);
   assert.equal(w.f.perMeetingBody({ address: AGENDA, body: b, notice: "notice_of_sitting", author: MEMBER, viewer: MEMBER }).ok, true);
 });

@@ -6,6 +6,8 @@ import * as Following from "../../../src/following/index.mjs";
 import { readDataset } from "../../../src/following/snapshot.mjs";
 import { world, MEMBER, T0, DAY } from "./fixture.mjs";
 /** @import { KeyedRow } from "../../../src/following/snapshot.mjs" */
+/** @import { FollowRefusal } from "../../../src/following/checks.mjs" */
+/** @import { FollowRecorded, FollowHeld, Snapshots, SnapshotDiffAnswer } from "../../../src/following/index.mjs" */
 /** What these tests read of one snapshot `snapshots` lists. @typedef {{seq: number, why?: string | undefined}} ListedSnapshot */
 /** A snapshot's pieces as these tests read them back from `portal_snapshot_parts`. @typedef {{parts: {chunk: string}[]}} StoredPieces */
 
@@ -15,6 +17,25 @@ const PART_CHARS = Following.PORTAL_PART_CHARS;
 const MIB = 1024 * 1024;
 const PORTAL = "https://data.ellery.example/resource/permits.csv";
 const HOME = "INFO-2026-0002-a";
+
+/** The follow a portal follow holds, failing the test where it was refused: there no follow is held, and the set-up's
+ *  read of the follows listed fails. @param {FollowRefusal | FollowRecorded | FollowHeld} r @returns {number} */
+function followOf(r) {
+  if (!r.ok) assert.fail(`refused: ${JSON.stringify(r)}`);
+  return r.follow;
+}
+/** A diff's answer, failing the test where it was refused: there the test's reads of what it added, removed, changed
+ *  and left undetermined fail. @param {FollowRefusal | SnapshotDiffAnswer} r @returns {SnapshotDiffAnswer} */
+function diffOf(r) {
+  if (!r.ok) assert.fail(`refused: ${JSON.stringify(r)}`);
+  return r;
+}
+/** A follow's snapshots, failing the test where they were refused: there the test's read of the list fails.
+ *  @param {FollowRefusal | Snapshots} r @returns {Snapshots} */
+function snapshotsOf(r) {
+  if (!r.ok) assert.fail(`refused: ${JSON.stringify(r)}`);
+  return r;
+}
 
 /* the J7 shape: a 1,500,035 B portal CSV of 24,121 rows (the last row's note is padded to land the exact size) */
 /** @param {{rows?: number, size?: number, changed?: boolean}} [options] @returns {string} */
@@ -35,7 +56,7 @@ function setup(address = PORTAL) {
   const w = world();
   w.project("PRJ-2026-0001-a");
   w.bundle(HOME, { project: "PRJ-2026-0001-a" });
-  const follow = w.f.followPortal({ address, key: "id", home: HOME, author: MEMBER, viewer: MEMBER }).follow;
+  const follow = followOf(w.f.followPortal({ address, key: "id", home: HOME, author: MEMBER, viewer: MEMBER }));
   const first = w.f.follows({ viewer: MEMBER }).items[0];
   assert.ok(first);
   const key = first.subject.address;
@@ -70,9 +91,9 @@ test("R10 R11 G46: a 1.5 MB portal CSV (24,121 rows) is snapshotted in pieces wh
   assert.ok(bytesOf(joined(s1)) > INLINE_MAX, "this dataset is above the inline max");
   const t2 = await tick(1, permitsCsv({ changed: true }));
   assert.deepEqual(t2.failed, []);
-  const list = w.f.snapshots({ follow, viewer: MEMBER }).snapshots;
+  const list = snapshotsOf(w.f.snapshots({ follow, viewer: MEMBER })).snapshots;
   assert.deepEqual(list.map(/** @param {ListedSnapshot} x */ (x) => [x.seq, x.why]), [[1, undefined], [2, undefined]], "both listed, neither with a why");
-  const d = w.f.snapshotDiff({ follow, from: 1, to: 2, viewer: MEMBER });
+  const d = diffOf(w.f.snapshotDiff({ follow, from: 1, to: 2, viewer: MEMBER }));
   assert.deepEqual(d.added.map(/** @param {KeyedRow} r */ (r) => r.key), ["99999"]);
   assert.deepEqual(d.removed.map(/** @param {KeyedRow} r */ (r) => r.key), ["00200"]);
   assert.deepEqual(d.changed, [{ key: "00100", field: "status", before: "open", after: "closed" }]);
@@ -121,8 +142,8 @@ test("R10 G46 boundary: a dataset of exactly PORTAL_ROWS_INLINE_MAX bytes of JSO
   assert.equal(big.parts.length, 0);
   assert.ok(big.snap.why.includes(String(PARSE_MAX + 1)) && big.snap.why.includes(String(PARSE_MAX / MIB)), `the why carries the size and the bound: ${big.snap.why}`);
   assert.ok(big.snap.capture_sha, "the capture is held whole and cited");
-  assert.equal(w.f.snapshots({ follow, viewer: MEMBER }).snapshots.at(-1).why, big.snap.why, "snapshots states it");
-  const d = w.f.snapshotDiff({ follow, from: 3, to: 4, viewer: MEMBER });
+  assert.equal(snapshotsOf(w.f.snapshots({ follow, viewer: MEMBER })).snapshots.at(-1).why, big.snap.why, "snapshots states it");
+  const d = diffOf(w.f.snapshotDiff({ follow, from: 3, to: 4, viewer: MEMBER }));
   assert.deepEqual(d.undetermined, [{ key: null, snapshot: 4, why: big.snap.why }], "the diff states it per snapshot");
 });
 
@@ -137,7 +158,7 @@ test("R10 G46: a JSON dataset (features) of the same size is stored in pieces an
   assert.deepEqual(t.failed, []);
   assert.deepEqual(JSON.parse(joined(stored(1))), readDataset(a).rows);
   await tick(1, features(true));
-  assert.deepEqual(w.f.snapshotDiff({ follow, from: 1, to: 2, viewer: MEMBER }).changed, [{ key: "7", field: "status", before: "open", after: "closed" }]);
+  assert.deepEqual(diffOf(w.f.snapshotDiff({ follow, from: 1, to: 2, viewer: MEMBER })).changed, [{ key: "7", field: "status", before: "open", after: "closed" }]);
 });
 
 test("R10 G46: a piece never splits a surrogate pair, and the pieces join to the rows' JSON exactly", async () => {
@@ -190,7 +211,7 @@ test("R10 G46 atomic: a throw while the second piece is written leaves neither t
   const t2 = await tick(1);
   assert.equal(t2.read[0].outcome, "captured", "the capture held without its snapshot is written");
   assert.deepEqual(JSON.parse(joined(stored(1))), readDataset(csv).rows);
-  assert.equal(w.f.snapshots({ follow, viewer: MEMBER }).snapshots.length, 1);
+  assert.equal(snapshotsOf(w.f.snapshots({ follow, viewer: MEMBER })).snapshots.length, 1);
 });
 
 test("R17 G46: the pieces are a table of the follow's class and a purge of the bundle removes them with the snapshot", async () => {
@@ -212,5 +233,5 @@ test("R10 G46: a dataset the parser rejects is stored as before, a why and no ro
   assert.equal(s.snap.rows, null);
   assert.equal(s.snap.why, readDataset("<html>maintenance</html>").why);
   assert.equal(s.parts.length, 0);
-  assert.equal(w.f.snapshots({ follow, viewer: MEMBER }).snapshots[0].why, s.snap.why);
+  assert.equal(snapshotsOf(w.f.snapshots({ follow, viewer: MEMBER })).snapshots[0].why, s.snap.why);
 });
