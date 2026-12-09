@@ -55,9 +55,11 @@ test("R74 control: a member's enabled: true on a bundle with a public locator la
   /* one promotion, authored by the member, never mechanical */
   const m = w.manifest(id);
   assert.equal(m.length, n + 1);
-  assert.equal(m.at(-1).author, ALICE);
-  assert.notEqual(m.at(-1).writer, "mechanical");
-  assert.notEqual(m.at(-1).author, MONITOR_AUTHOR);
+  const last = m.at(-1);
+  assert.ok(last, "the act's promotion is listed");
+  assert.equal(last.author, ALICE);
+  assert.notEqual(last.writer, "mechanical");
+  assert.notEqual(last.author, MONITOR_AUTHOR);
   /* only monitoring.enabled and last_updated moved in the front matter; one Session Log entry added; files carried */
   const fb = parseFrontmatter(before).data, fa = fmOf(w, id);
   assert.ok(fb, "the document before had front matter");
@@ -166,7 +168,9 @@ test("R74 a document already in the asked state answers {ok: true, existed: true
   const id = "INFO-2026-0906-same";
   w.monitored(id, LOC, "s-v1", { freq: "weekly" });
   const before = untouched(w, id);
-  for (const o of [{ enabled: true }, { enabled: true, frequency: "weekly" }, { enabled: true, frequency: null }]) {
+  /** @type {MonitorSetArgs[]} */
+  const asks = [{ enabled: true }, { enabled: true, frequency: "weekly" }, { enabled: true, frequency: null }];
+  for (const o of asks) {
     const r = await set(w, { bundleId: id, ...o });
     assert.ok(r.ok && "existed" in r, JSON.stringify(o));
     assert.deepEqual([r.ok, r.existed], [true, true], JSON.stringify(o));
@@ -177,6 +181,7 @@ test("R74 a document already in the asked state answers {ok: true, existed: true
   assert.deepEqual([f.ok, "existed" in f ? f.existed : undefined, f.frequency], [true, undefined, "daily"]);
   assert.equal(monOf(fmOf(w, id)).frequency, "daily");
   const plan = w.m.schedule(NOW_MS).due.find((d) => d.bundle === id);
+  assert.ok(plan, "the plan lists it due");
   assert.deepEqual([plan.frequency, plan.frequency_source], ["daily", "authored"], "the plan reads the written frequency");
   const off = await set(w, { bundleId: id, enabled: false });
   assert.ok(off.ok, JSON.stringify(off));

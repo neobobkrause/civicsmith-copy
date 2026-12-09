@@ -14,16 +14,26 @@ const REQ = { id: "GATH-2026-0001-minutes", target: { text: "the council minutes
 const OK = { daemon: { enabled: true, tick_budget: 5, sweep_budget: 0 }, requests: [REQ] };
 /** C-18.5's findings on a gathering file of `g` (a text as written, anything else as JSON).
  *  @param {unknown} g @returns {GatheringFinding[]} */
-const findingsOf = (g) => { /** @type {GatheringFinding[]} */ const f = []; checkGatheringGrammar({ files: new Map([["data/gathering.json", typeof g === "string" ? g : JSON.stringify(g)]]) }, f); return f; };
+const findingsOf = (g) => {
+  /** @type {GatheringFinding[]} */
+  const f = [];
+  checkGatheringGrammar({ files: new Map([["data/gathering.json", typeof g === "string" ? g : JSON.stringify(g)]]) }, f);
+  return f;
+};
 /** A promotion's gathering file of `g` (a text as written, anything else as JSON). @param {unknown} g @returns {PromoteFile} */
 const gj = (g) => { const t = typeof g === "string" ? g : JSON.stringify(g); return { path: "data/gathering.json", text: t, bytes: Buffer.byteLength(t), sha256: sha(t) }; };
 
 test("R42 C-18.5: every arm of checkGatheringGrammar finds its violation, and a well-formed queue finds none (the sweep arm, R66's registered one: seam.test.mjs)", () => {
   assert.deepEqual(findingsOf(OK), []);
   assert.deepEqual(findingsOf("{not json"), [], "unparsable JSON is C-14.3's to report");
-  /** @type {Map<string, string>} */
-  const noFiles = new Map();
-  assert.deepEqual((() => { /** @type {GatheringFinding[]} */ const f = []; checkGatheringGrammar({ files: noFiles }, f); return f; })(), [], "no file, not asked");
+  assert.deepEqual((() => {
+    /** @type {GatheringFinding[]} */
+    const f = [];
+    /** @type {Map<string, string>} */
+    const none = new Map([]);
+    checkGatheringGrammar({ files: none }, f);
+    return f;
+  })(), [], "no file, not asked");
   /** @type {[unknown, RegExp][]} each malformed file, and what its finding says */
   const arms = [
     ["[]", /must be a JSON object/],
