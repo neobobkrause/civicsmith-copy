@@ -5,18 +5,36 @@ import assert from "node:assert/strict";
 import { world, sha, infoMd } from "./fixture.mjs";
 import { checkGatheringGrammar, GATHERING_CHECKS, GATH_ID_RE } from "../../../src/monitoring/index.mjs";
 import { idPattern } from "../../../src/record-grammar/index.mjs";
+/** @import { PromoteFile } from "./fixture.mjs" */
+/** @import { GatheringFinding } from "../../../src/monitoring/checks.mjs" */
 
 const REQ = { id: "GATH-2026-0001-minutes", target: { text: "the council minutes", description: "every meeting's minutes" },
               locators: ["https://records.example.org/minutes"], authority: "Town Clerk", criticality: "crucial",
               cadence: "weekly", status: "open", planted: "2026-09-01T00:00:00Z" };
 const OK = { daemon: { enabled: true, tick_budget: 5, sweep_budget: 0 }, requests: [REQ] };
-const findingsOf = (g) => { const f = []; checkGatheringGrammar({ files: new Map([["data/gathering.json", typeof g === "string" ? g : JSON.stringify(g)]]) }, f); return f; };
+/** C-18.5's findings on a gathering file of `g` (a text as written, anything else as JSON).
+ *  @param {unknown} g @returns {GatheringFinding[]} */
+const findingsOf = (g) => {
+  /** @type {GatheringFinding[]} */
+  const f = [];
+  checkGatheringGrammar({ files: new Map([["data/gathering.json", typeof g === "string" ? g : JSON.stringify(g)]]) }, f);
+  return f;
+};
+/** A promotion's gathering file of `g` (a text as written, anything else as JSON). @param {unknown} g @returns {PromoteFile} */
 const gj = (g) => { const t = typeof g === "string" ? g : JSON.stringify(g); return { path: "data/gathering.json", text: t, bytes: Buffer.byteLength(t), sha256: sha(t) }; };
 
 test("R42 C-18.5: every arm of checkGatheringGrammar finds its violation, and a well-formed queue finds none (the sweep arm, R66's registered one: seam.test.mjs)", () => {
   assert.deepEqual(findingsOf(OK), []);
   assert.deepEqual(findingsOf("{not json"), [], "unparsable JSON is C-14.3's to report");
-  assert.deepEqual((() => { const f = []; checkGatheringGrammar({ files: new Map() }, f); return f; })(), [], "no file, not asked");
+  assert.deepEqual((() => {
+    /** @type {GatheringFinding[]} */
+    const f = [];
+    /** @type {Map<string, string>} */
+    const none = new Map([]);
+    checkGatheringGrammar({ files: none }, f);
+    return f;
+  })(), [], "no file, not asked");
+  /** @type {[unknown, RegExp][]} each malformed file, and what its finding says */
   const arms = [
     ["[]", /must be a JSON object/],
     [{ daemon: [] }, /daemon block must be an object/],
@@ -54,6 +72,7 @@ test("R27 a non-replay promotion carrying a malformed gathering queue is refused
   const r = w.promote(id, md, { files: [gj(bad)] });
   assert.equal(r.ok, false);
   assert.equal(r.reason, "GATHERING_REFUSED");
+  assert.ok("findings" in r && typeof r.translation === "string", JSON.stringify(r));
   /* DEC-49 (N242's share): the refusal carries its code, its row and the member's translation */
   assert.deepEqual([r.code, r.check, r.translation],
     ["GATHERING_REFUSED", "C-18.10", GATHERING_CHECKS.GATHERING_REFUSED.translation]);
