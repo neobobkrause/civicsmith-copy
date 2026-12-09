@@ -15,8 +15,7 @@ import { world, V } from "../actions/fixture.mjs";
 const read = (w, deps = {}) => affordancesOf(w.host, { record: w.record, actions: w.a, ...deps }).profileVocabularies();
 const kindsOf = (view, key) => (view[key] || []).map((k) => k.kind);
 
-test("R67: the combined view of the active profiles answers its proceeding kinds as {kind, label, forum_kind}, in its order, every kind "
-   + "once, read at the call; a profile's own label travels as record data", () => {
+test("R67: the combined view of the active profiles answers its proceeding kinds as {kind, label, forum_kind}, in its order, every kind once, read at the call; a profile's own label travels as record data", () => {
   const w = world({ profiles: ["test-port-ellery"] });
   const got = read(w);
   const view = combine(["test-port-ellery"]).view;
@@ -30,8 +29,7 @@ test("R67: the combined view of the active profiles answers its proceeding kinds
   assert.deepEqual(kindsOf(read(w), "proceeding_kinds"), kindsOf(combine(["test-port-ellery", "oakland-alameda"]).view, "proceeding_kinds"));
 });
 
-test("R67: two profiles naming different kinds answer both, a kind both name once, an entry without a string kind left out, a label that "
-   + "is not a string null", () => {
+test("R67: two profiles naming different kinds answer both, a kind both name once, an entry without a string kind left out, a label that is not a string null", () => {
   const w = world({ profiles: ["test-port-ellery"] });
   const stand = (view) => ({ combine: () => ({ ok: true, view }) });
   const got = read(w, stand({ proceeding_kinds: [
@@ -42,8 +40,7 @@ test("R67: two profiles naming different kinds answer both, a kind both name onc
     { kind: "b_inquiry", label: "B inquiry", forum_kind: "commission" }, { kind: "c_matter", label: null, forum_kind: "auditor" }]);
 });
 
-test("R67: with no profile active the kinds are [] (the setting unset, or an empty list); a combined view that cannot be read leaves the key "
-   + "out, never []", () => {
+test("R67: with no profile active the kinds are [] (the setting unset, or an empty list); a combined view that cannot be read leaves the key out, never []", () => {
   for (const profiles of [null, []]) {
     const w = world({ profiles });
     assert.deepEqual(read(w).proceeding_kinds, [], JSON.stringify(profiles));
@@ -60,8 +57,7 @@ test("R67: with no profile active the kinds are [] (the setting unset, or an emp
   assert.equal(Object.hasOwn(read(world({ profiles: null }), { record: { getSetting: () => "not json" } }), "proceeding_kinds"), false);
 });
 
-test("R68: a profile-defined kind with a label answers kind to label and appears in `action_kind`; a product kind appears in `action_kind` "
-   + "and not here; the kinds in `action_kind` are exactly those `actions.kinds()` answers, whatever the labels", () => {
+test("R68: a profile-defined kind with a label answers kind to label and appears in `action_kind`; a product kind appears in `action_kind` and not here; the kinds in `action_kind` are exactly those `actions.kinds()` answers, whatever the labels", () => {
   const w = world({ profiles: ["test-port-ellery"] });
   const got = read(w);
   const kinds = w.a.kinds();
@@ -80,8 +76,7 @@ test("R68: a profile-defined kind with a label answers kind to label and appears
   assert.equal(both.action_kind_labels.grand_jury, combine(["oakland-alameda"]).view.action_kinds.find((k) => k.kind === "grand_jury").label);
 });
 
-test("R68: a kind with no label, or an empty one, is left out of the labels and stays in `action_kind`; a kind a confirmed group rule adds, "
-   + "with a label, appears in both (the governing view, `local-facts` R12)", () => {
+test("R68: a kind with no label, or an empty one, is left out of the labels and stays in `action_kind`; a kind a confirmed group rule adds, with a label, appears in both (the governing view, `local-facts` R12)", () => {
   const group = { ok: true, view: { action_kinds: [{ kind: "group_kind", label: "Group kind label" }, { kind: "no_label_kind" },
     { kind: "empty_label_kind", label: "" }, { kind: "blank_label_kind", label: "   " }, { kind: "number_label_kind", label: 5 },
     { kind: "group_kind", label: "listed twice" }, { kind: "records_request", label: "a product kind relabelled" }] } };
@@ -103,8 +98,7 @@ test("R68: with no profile active the labels are {}; a governing view that canno
   assert.equal(Object.hasOwn(read(throws, { actions: { governingView: () => null } }), "action_kind_labels"), false);
 });
 
-test("R67 R68 R22: the read is the module's own store route `affordancevocab`, answers {ok: true, ...} and writes nothing; no vocabulary "
-   + "other than `action_kind` and these two moves with the profiles", () => {
+test("R67 R68 R22: the read is the module's own store route `affordancevocab`, answers {ok: true, ...} and writes nothing; no vocabulary other than `action_kind` and these two moves with the profiles", () => {
   const w = world({ profiles: ["test-port-ellery"] });
   const facts = affordancesOf(w.host, { record: w.record, actions: w.a });
   const ops = affordancesOps(facts, new URL("http://do/affordancevocab"));

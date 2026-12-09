@@ -8,8 +8,7 @@ import { NON_ACTS, RUNGS, RUNG_ABSENT } from "../../../src/op-grades/index.mjs";
 const KEYS = ["id", "label", "weight", "needs", "mode", "rung", "rung_absence", "prompt", "phone" /* R36 */];
 const gateOf = (needs, modes) => ({ needs: (op) => needs[op], mode: (op) => modes[op] });
 
-test("R11: needs and mode are the gate's answer for the act, rung RUNGS', rung_absence RUNG_ABSENT's ground, and "
-   + "weight and prompt the act's — every key present, a missing value a stated null", () => {
+test("R11: needs and mode are the gate's answer for the act, rung RUNGS', rung_absence RUNG_ABSENT's ground, and weight and prompt the act's — every key present, a missing value a stated null", () => {
   const needs = { conclude: "contribute", cite: "contribute", attest: "attest" };
   const modes = { conclude: "session", cite: "admin-session", attest: "machine" };
   const gate = gateOf(needs, modes);
@@ -35,8 +34,7 @@ test("R11: with no gate, or a gate answering nothing, needs and mode are null an
   }
 });
 
-test("R11: one shape from one function — the same act decorated twice through the same gate is the same object "
-   + "shape, whether it came from deriveActs or from the catalogue", () => {
+test("R11: one shape from one function — the same act decorated twice through the same gate is the same object shape, whether it came from deriveActs or from the catalogue", () => {
   const gate = gateOf({ cite: "contribute" }, { cite: "session" });
   const derived = deriveActs({ object_type: "inquiry", current_state: "open" }).find((a) => a.id === "cite");
   assert.deepEqual(decorate(derived, gate), decorate(ACTS.find((a) => a.id === "cite"), gate));
@@ -60,8 +58,7 @@ test("R12: unranked lists the mutating ops in neither RUNGS nor RUNG_ABSENT, gat
   assert.deepEqual(unaccounted(table).unranked, ["frobnicate", "ungated"]);
 });
 
-test("R12: stale lists the keys of RUNGS and RUNG_ABSENT the table does not carry as mutating, and of NON_ACTS those no row "
-   + "carries at all (K4279: a read the table carries ungated is not stale; one it does not carry is)", () => {
+test("R12: stale lists the keys of RUNGS and RUNG_ABSENT the table does not carry as mutating, and of NON_ACTS those no row carries at all (K4279: a read the table carries ungated is not stale; one it does not carry is)", () => {
   const mutating = new Set(["conclude", "promote"]);
   const table = [...new Set([...Object.keys(RUNGS), ...Object.keys(RUNG_ABSENT), ...Object.keys(NON_ACTS), ...ACTS.map((a) => a.id)])]
     .map((op) => ({ op, mutating: mutating.has(op), gated: op !== "queue" }));

@@ -23,8 +23,7 @@ const world = () => {
 };
 const route = (a, query) => affordancesOps(a, new URL(`http://do/affordancefacts?${new URLSearchParams(query)}`));
 
-test("R13 R14 R15 R37: the op map holds exactly `affordancefacts`, `affordancescreens` and (R67, R68) `affordancevocab`, and `affordancefacts` it answers affordanceFacts for the query's target, "
-   + "viewer, identity, author and by", () => {
+test("R13 R14 R15 R37: the op map holds exactly `affordancefacts`, `affordancescreens` and (R67, R68) `affordancevocab`, and `affordancefacts` it answers affordanceFacts for the query's target, viewer, identity, author and by", () => {
   const { a } = world();
   assert.deepEqual(Object.keys(route(a, {})), ["affordancefacts", "affordancescreens", "affordancevocab"]);
   const asks = [
@@ -39,8 +38,7 @@ test("R13 R14 R15 R37: the op map holds exactly `affordancefacts`, `affordancesc
   assert.equal(known.actor_is_machine, true, "author reaches the facts");
 });
 
-test("R13 R15: an absent stamp reads null — no target is NO_TARGET, and with no author actor_is_machine is null and "
-   + "with no `by` the roster is null", () => {
+test("R13 R15: an absent stamp reads null — no target is NO_TARGET, and with no author actor_is_machine is null and with no `by` the roster is null", () => {
   const { a } = world();
   const none = route(a, { viewer: M1 }).affordancefacts();
   assert.equal(none.reason, "NO_TARGET");
