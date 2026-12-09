@@ -69,7 +69,7 @@
  * @typedef {Object} PhaseTimesArgs
  * @property {string} setAt
  * @property {Map<string, JudgedAt>} judged
- * @property {(starts: PhaseStarts) => string | null} track
+ * @property {(starts: PhaseStarts) => unknown} track the instant, read as an instant only when it is a string
  * @property {(phase: Phase, anchor: string) => string | null} [duty]
  */
 

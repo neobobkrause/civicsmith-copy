@@ -94,8 +94,9 @@ import { localize, word } from "../setup-words/index.mjs";
 /** @import { ActionClocks, ActionClocksHost, ClockRefusal } from "../action-clocks/index.mjs" */
 /** @import { Escalation } from "../escalation/index.mjs" */
 /** @import { Filings } from "../filings/index.mjs" */
-/** @import { Duties } from "../duties/index.mjs" */
-/** @import { AiRuns, RunsHost, RunFacts } from "../ai-runs/index.mjs" */
+/** @import { Duties, OccurrencesAnswer, Occurrence, OccTrigger, OccDue, Derivation } from "../duties/index.mjs" */
+/** @import { Reason } from "../civil-time/kinds.mjs" */
+/** @import { AiRuns, RunsHost, RunFacts, OpenAnswer } from "../ai-runs/index.mjs" */
 /** @import { FrontMap, FrontValue } from "../record-grammar/frontmatter.mjs" */
 /** @import { ProposalLabel } from "../record-grammar/labels.mjs" */
 
@@ -230,7 +231,7 @@ import { localize, word } from "../setup-words/index.mjs";
  * @property {string} [key]
  * @property {Subject} [subject]
  * @property {string} [option]
- * @property {OptionFields} [fields]
+ * @property {SeenFields} [fields] an option's fields (as a viewer reads them, where the history is read)
  * @property {string} [proposal]
  * @property {OfferMade} [offer]
  * @property {string[]} [options]
@@ -300,10 +301,10 @@ import { localize, word } from "../setup-words/index.mjs";
 /** @typedef {{ plan?: unknown, option?: unknown, kind?: unknown, contact?: unknown, breach?: unknown, premise_override?: unknown, why_first?: unknown, author?: unknown, viewer?: PlanViewer | undefined }} OptionStartArgs */
 /** @typedef {{ id?: unknown, plan?: unknown, reason?: unknown, note?: unknown, author?: unknown, viewer?: PlanViewer | undefined }} PlanCloseArgs */
 /** @typedef {{ id?: unknown, plan?: unknown, reason?: unknown, look_again?: unknown, author?: unknown, viewer?: PlanViewer | undefined }} PlanPauseArgs */
-/** @typedef {{ project?: unknown, viewer?: PlanViewer | undefined }} ClosingNotesArgs */
+/** @typedef {{ project?: string | null, viewer?: PlanViewer | undefined }} ClosingNotesArgs */
 /** @typedef {{ plan?: unknown, marks?: unknown, cause?: unknown }} PlanMarkArgs */
-/** @typedef {{ nowMs?: number | null, limit?: unknown }} DueArgs */
-/** @typedef {{ id?: unknown, nowMs?: number | null, viewer?: PlanViewer | undefined }} PlanReadArgs */
+/** @typedef {{ nowMs?: number | null | undefined, limit?: unknown }} DueArgs */
+/** @typedef {{ id?: unknown, nowMs?: number | null | undefined, viewer?: PlanViewer | undefined }} PlanReadArgs */
 /** @typedef {{ project?: unknown, subject?: unknown, state?: unknown, after?: unknown, limit?: unknown, viewer?: PlanViewer | undefined }} PlansForArgs */
 /** @typedef {{ plan?: unknown, run?: unknown, viewer?: PlanViewer | undefined }} PlanProposalsArgs */
 /** @typedef {{ plan?: unknown, author?: unknown, viewer?: PlanViewer | undefined }} PlanAskArgs */
@@ -363,8 +364,12 @@ import { localize, word } from "../setup-words/index.mjs";
  */
 /**
  * R37: what starting the option would do, writing nothing.
- * @typedef {{ ok: true, plan: string, option: string, preview: true, action: PreviewAction, reminders: SetReminder[],
+ * @typedef {{ ok: true, plan: string, option: string, preview: true, action: PreviewAction, reminders: PreviewReminder[],
  *             would_start: boolean, refusal?: Refusal | RelayedRefusal, says: string, out_of_view?: true }} StartPreview
+ */
+/**
+ * R29, R37: a reminder the start would set; `set_by` the member who chose the option, else the author the caller names.
+ * @typedef {{ entry: number, date: string, on: string, set_by: unknown }} PreviewReminder
  */
 /** R20, R44. @typedef {{ ok: true, id: string, state: "closed", reason: string, note: string | null, summary: CloseSummary, closed_by: string, at: string }} PlanClosed */
 /** R20, R50: a closed plan's close. @typedef {{ by: string | null, at: string | null, reason: string | null, note: string | null, summary: CloseSummary }} ClosedView */
@@ -390,6 +395,108 @@ import { localize, word } from "../setup-words/index.mjs";
  *             offered_again?: LaterStep }} StandingOffer
  */
 /** R41: a matter's standing offers. @typedef {{ subject: Subject, key: string, offers: StandingOffer[] }} MatterOffers */
+/** R37: what the preview's transaction answers so that it is rolled back. @typedef {{ ok: false, [PREVIEW]: true }} PreviewRolledBack */
+/* What `planRead` answers (R6, R8, R19, R32, R34, R35, R38–R45). */
+/** R8, R35: a liveness whose successor the viewer may not see; never answered. @typedef {{ state: "superseded", [WITHHELD]: true }} WithheldLiveness */
+/** R5: a determined outcome recorded on a suspected subject's act. @typedef {{ kind: "outcome", determination: string, standard: string, outcome: unknown }} DeterminedSince */
+/**
+ * R6: a determined subject's escalation with its stage, as escalation answers it, or undetermined.
+ * @typedef {{ id: string, state: string, stage: number | null, stage_name: string | null }
+ *         | { state: "undetermined", says: string, id?: undefined, stage?: undefined }} EscalationRead
+ */
+/**
+ * R6, R8: a subject of the plan as the viewer reads it.
+ * @typedef {{ subject: Subject, key: string, support: "established" | "short" | "hypothetical" | "undetermined", why: string, liveness: Liveness, added_by: string, added_at: string,
+ *             determined_since?: DeterminedSince[], escalation?: EscalationRead | null }} SubjectView
+ */
+/** R40: a started option's action that continues while the plan is paused. @typedef {{ option: string, action: string, state: unknown }} RunningAction */
+/** R40: a determined matter's escalation that continues while the plan is paused. @typedef {{ subject: Subject, escalation: string, state: string, stage: number | null | undefined }} RunningEscalation */
+/** R40: what a paused plan set running. @typedef {{ actions: RunningAction[], escalations: RunningEscalation[] }} Running */
+/** R40: a paused plan's pause. @typedef {{ since: string, by: string, reason: string | null, look_again: string | null, running: Running, says: string }} PauseView */
+/** R6, R13: a disposition of the option. @typedef {{ disposition: Disposition | undefined, reason: string | null, author: string, at: string }} DispositionView */
+/** R9: a revision of the option. @typedef {{ rev: number, fields: SeenFields, reason: string | null, author: string, at: string }} RevisionView */
+/** R6, R18: the action a started option created, with its lifecycle state. @typedef {{ id: string, state: unknown, started_by: string | null, started_at: string | null }} ActionView */
+/** R6: what filings makes available for a legal option's determined matter, or undetermined. @typedef {{ determination: string, available?: unknown, state?: "undetermined", says?: string }} AvailableView */
+/**
+ * R6, R8, R35: an option as the viewer reads it.
+ * @typedef {SeenFields & { id: string, disposition: Disposition, dispositions: DispositionView[], revisions: RevisionView[],
+ *             subjects_liveness: { key: string, liveness: Liveness }[], says?: string, added_by: string, added_at: string,
+ *             proposal: string | null, reminders: ChosenReminder[] | null, disclosure?: string, origin?: Origin,
+ *             action?: ActionView | null, available?: AvailableView[] }} OptionView
+ */
+/**
+ * R14–R16, R38: a phase as the viewer reads it, with when it starts and its checkpoint.
+ * @typedef {Phase & { started: boolean, started_at: string | null, earliest: string | null, checkpoint_due: string | null,
+ *             judgement: HeldJudgement | null, leads_to?: string[], duty_start?: DutyStartRead }} PhaseView
+ */
+/** R14: an earlier version of a scenario. @typedef {{ version: number, name: string, set_by: string, set_at: string }} ScenarioVersion */
+/**
+ * R14, R39: a scenario as the viewer reads it.
+ * @typedef {{ scenario: number, version: number, versions: number, name: string, set_by: string, set_at: string,
+ *             set_aside: SetAside | null, phases: PhaseView[], history: ScenarioVersion[] }} ScenarioView
+ */
+/**
+ * R19, R48: a check, with its reason; it informs and changes nothing.
+ * @typedef {{ check: string, option?: string, date?: string, state?: "undetermined", says: string, scenario?: number,
+ *             phase?: string, start?: string | null, outcomes?: Judgement[], informs?: string }} PlanCheck
+ */
+/** R6 (T45): a decision of the plan's history. @typedef {{ decision: string, options?: string[], scenario?: number | undefined, option?: string | undefined, reason: string | null, look_again?: string | null, by: string, at: string }} Decision */
+/**
+ * R6: the plan as the record stands.
+ * @typedef {{ ok: true, id: string, project: string, title: string, state: PlanState, opened_by: string, opened_at: string,
+ *             closed?: ClosedView, close_note_prompt?: { key: string, en: string }, pause: PauseView | null, as_of: string,
+ *             work_kinds: WorkKindsRead, subjects: SubjectView[], removed_subjects: SubjectItem[], offers: MatterOffers[],
+ *             options: OptionView[], proposals: ProposalView[], planning_runs: { run: string, proposals: ProposalView[] }[],
+ *             scenarios: ScenarioView[], checks: PlanCheck[], marks: MarkView[], history: HistoryEntry[], decisions: Decision[],
+ *             out_of_view?: true }} PlanRead
+ */
+/**
+ * R18: what an action document is composed from: the option's fields, the action's kind as asked, the plan's project,
+ * the plan and option, the contact's member id, whether it asserts a breach, the premise override, and the instant.
+ * @typedef {{ fields: OptionFields, kind: unknown, project?: string | null, plan: string, option: string, contact: string | null,
+ *             breach: boolean, override: PremiseOverride | null, at: string }} ActionDocumentArgs
+ */
+/**
+ * The module's ops, by name (K3, K671), each answering its act's or read's answer.
+ * @typedef {Object} ActionPlansOps
+ * @property {() => Answer<PlanOpened>} planopen
+ * @property {() => Answer<SubjectChanged>} plansubjectadd
+ * @property {() => Answer<SubjectChanged>} plansubjectremove
+ * @property {() => Answer<PlanRead>} plan
+ * @property {() => Answer<PlansPage>} plans
+ * @property {() => Answer<OptionAdded>} optionadd
+ * @property {() => Answer<OptionRevised>} optionrevise
+ * @property {() => Promise<Answer<ProposalMade>>} optionpropose
+ * @property {() => Answer<OptionAdded>} optionadopt
+ * @property {() => Answer<OptionsDisposed>} optiondispose
+ * @property {() => Answer<ScenarioSet>} scenarioset
+ * @property {() => Answer<CheckpointRecorded>} checkpointrecord
+ * @property {() => Answer<OptionStarted | StartPreview> | null} optionstart
+ * @property {() => Answer<OptionStarted | StartPreview> | null} optionstartpreview
+ * @property {() => Answer<PlanClosed>} planclose
+ * @property {() => Answer<PlanProposals>} planproposals
+ * @property {() => Answer<ScenarioMoved>} scenariosetaside
+ * @property {() => Answer<ScenarioMoved>} scenariorestore
+ * @property {() => Answer<PlanPaused>} planpause
+ * @property {() => Answer<PlanPaused>} planresume
+ * @property {() => Promise<Answer<PlanAsked> | OpenAnswer>} planask
+ */
+/** R43: the response that caused a mark. @typedef {{ action: string, ord: number }} MarkCause */
+/** R43: a mark as written. @typedef {{ kind: MarkKind, why: string, option?: string, scenario?: number, phase?: string, routes?: string[] }} Mark */
+/** R43: a mark as `normMark` writes it from a mark `markFault` passed, each member as the caller handed it. @typedef {{ kind: unknown, why: unknown, option?: unknown, scenario?: number, phase?: unknown, routes?: unknown[] }} MarkWrite */
+/** R43: a mark's label: machine work, by the plan's re-examination. @typedef {{ machine_work: true, by: string, says: string }} MarkLabel */
+/** R43: a mark as the plan's read answers it. @typedef {Mark & { cause: MarkCause | null, at: string, label: MarkLabel }} MarkView */
+/** R40: a plan's current pause. @typedef {{ seq: number, since: string, by: string, reason: string | null, look_again: string | null }} PauseHeld */
+/** R38: a recorded transition of a duty occurrence, as a phase's start reads it. @typedef {{ state: string, as_of: string, at: string, cause: string, by: string }} DutyTransitionRead */
+/**
+ * R38: what a phase's duty start read: the duty and occurrence asked, the state asked, the occurrence's state, whether
+ * it holds and since when, and, once an occurrence is read, its trigger, due, where its state was read from, the
+ * transition, why, its derivation and question; or what could not be read.
+ * @typedef {{ duty: string, occurrence: string | null, state_asked: DutyState | undefined, state: string | null | undefined,
+ *             holds: boolean, since: string | null, says?: string, trigger?: OccTrigger, due?: OccDue,
+ *             read_from?: "recorded" | "derived", transition?: DutyTransitionRead, why?: string | Reason | undefined,
+ *             derivation?: Derivation | undefined, question?: string }} DutyStartRead
+ */
 
 export { ACTION_PLANS_SCHEMA, ACTION_PLANS_TABLES } from "./schema.mjs";
 export { ACTION_PLAN_CHECKS, PLAN_WORDS } from "./checks.mjs";
@@ -437,6 +544,8 @@ const BAR_AXES = ["capture", "connection"];
 const NO_RANK = "a grade in GRADE_RANK has its rank";
 /* An act of a machine or an unstamped author is refused by its member check, which answers a refusal for every one. */
 const MACHINE_REFUSED = "a machine's act is refused";
+/** A phase's start as an object, read member by member: `plan_start` names none of `PhaseStarts`' members. @type {Readonly<PhaseStarts>} */
+const NO_STARTS = Object.freeze({});
 /** A dispose entry that names no reminders. @type {Readonly<RemindersBy>} */
 const NO_REMINDERS = Object.freeze({});
 /* promotion's step context, read as `c.head.type` and `c.pkg[ACT]` read it: a member of an object or a function, and
@@ -473,7 +582,7 @@ const NO_SQL = "Cannot read properties of undefined (reading 'exec')";
 
 export class ActionPlans {
   /* R44: the one reader of a plan's closing summary, `{module, fn}`. */
-  /** @type {{ module: unknown, fn: CloseReader } | null} */
+  /** @type {{ module: string, fn: CloseReader } | null} */
   #closeHolder = null;
   /* R51: the planning runs being opened by a member's ask right now, by plan, each a promise of its run id (or null), so
      two asks at once open one run. */
@@ -651,7 +760,7 @@ export class ActionPlans {
 
   /** R8: a subject's liveness, derived when read; null for a subject the viewer may not see, which R35 withholds whole.
    *  A successor the viewer may not see is left out, the key with it (R35); `withheld` says so.
-   *  @param {Subject} s @param {PlanViewer | undefined} viewer */
+   *  @param {Subject} s @param {PlanViewer | undefined} viewer @returns {Liveness | WithheldLiveness | null} */
   #liveness(s, viewer) {
     if (s.kind === "inquiry") {
       const f = this.#inquiryFacts(s.inquiry, viewer);
@@ -1792,8 +1901,10 @@ export class ActionPlans {
 
   /* R14–R16, R38: a scenario version's phases with when each starts and its checkpoint, read at `nowMs`; `starts` maps a
      phase started by an obligation to what R38 read of it. */
+  /** @param {PlanHead} p @param {HeldScenario} sc @param {PlanViewer | undefined} viewer @param {number} [nowMs] */
   #timed(p, sc, viewer, nowMs = this.#nowMs()) {
     const judged = this.#judgements(p.id, sc.scenario, sc.version);
+    /** @type {Map<string, DutyStartRead>} */
     const starts = new Map();
     const times = phaseTimes(sc.phases, { setAt: sc.at, judged, track: (s) => this.#track(p, s, viewer),
       duty: (ph, anchor) => { const d = this.#dutyStart(ph.starts, anchor, nowMs, viewer); starts.set(ph.id, d); return d.holds ? d.since : null; } });
@@ -1808,27 +1919,38 @@ export class ActionPlans {
    *  the first triggered on or after `anchor`'s day; its state is its latest transition recorded by the read's instant
    *  (duties R14), else its state derived as of the read (duties R9, R10), as duties answers it: a question with its
    *  derivation, never a violation. `since` is when the state began to hold, never before `anchor` or after the read. */
-  #dutyStart(s, anchor, nowMs, viewer) {
-    const { duty, occurrence } = s.when_duty;
+  /** @param {PhaseStart} starts @param {string} anchor @param {number} nowMs @param {PlanViewer | undefined} viewer
+   *  @returns {DutyStartRead} */
+  #dutyStart(starts, anchor, nowMs, viewer) {
+    /* asked only of a phase started by an obligation */
+    const s = typeof starts === "string" ? NO_STARTS : starts;
+    const { duty, occurrence } = found(s.when_duty, "Cannot destructure property 'duty' of 's.when_duty' as it is undefined.");
     const asOf = iso(nowMs);
     const base = { duty, occurrence: occurrence ?? null, state_asked: s.state };
+    /** @param {string} says @returns {DutyStartRead} */
     const none = (says) => ({ ...base, state: null, holds: false, since: null, says });
+    /** @type {OccurrencesAnswer} */
     let r;
     try {
       r = this.duties.occurrencesOf({ dutyId: duty, asOf, ...(occurrence ? {} : { from: anchor.slice(0, 10) }), viewer: dutyViewer(viewer) });
     } catch (e) { if (e instanceof ProviderAbsent) throw e; return none(localize("action-plans.obligation_occurrences_read", "the obligation's occurrences could not be read")); }
     if (!ok(r)) return none(localize("action-plans.obligation_answer_reader", "the obligation does not answer to this reader"));
     const list = Array.isArray(r.occurrences) ? r.occurrences : [];
+    /* the occurrences sorted each have a trigger day (the filter keeps only those) */
+    /** @param {Occurrence} x @returns {string} */
+    const triggerDay = (x) => dayIn(x.trigger.date) ?? "";
     const occ = occurrence ? list.find((x) => x.key === occurrence)
-      : list.filter((x) => dayIn(x.trigger && x.trigger.date) !== null && dayIn(x.trigger.date) >= anchor.slice(0, 10))
-          .sort((a, b) => (dayIn(a.trigger.date) < dayIn(b.trigger.date) ? -1 : dayIn(a.trigger.date) > dayIn(b.trigger.date) ? 1 : 0))[0];
+      : list.filter((x) => { const d = dayIn(x.trigger && x.trigger.date); return d !== null && d >= anchor.slice(0, 10); })
+          .sort((a, b) => (triggerDay(a) < triggerDay(b) ? -1 : triggerDay(a) > triggerDay(b) ? 1 : 0))[0];
     if (!occ) return none(occurrence ? localize("action-plans.occurrence_obligation_derived", "that occurrence of the obligation is not derived as of this read")
       : localize("action-plans.occurrence_obligation_triggered", "no occurrence of the obligation has been triggered since the phase began to wait"));
-    const recorded = ((this.duties.transitionsOf({ dutyId: duty, occurrenceKey: occ.key, viewer: dutyViewer(viewer) }) || {}).transitions || [])
+    const tr = this.duties.transitionsOf({ dutyId: duty, occurrenceKey: occ.key, viewer: dutyViewer(viewer) });
+    const recorded = ((tr ? tr.transitions : undefined) || [])
       .filter((t) => typeof t.at === "string" && msOf(t.at) <= nowMs);
     const last = recorded.at(-1) || null;
     const state = last ? last.state : occ.state;
     const holds = state === s.state;
+    /** @type {string | null} */
     let since = null;
     if (holds) {
       let t = last ? msOf(last.as_of) : derivedSince(occ, nowMs);
@@ -1843,13 +1965,16 @@ export class ActionPlans {
 
   /** R15: the instant another subject's track met its point (its escalation reached the stage, or the action started
    *  from an option serving it was resolved), from R6's reads; null when it has not, or cannot be read. */
+  /** @param {PlanHead} p @param {PhaseStarts} s @param {PlanViewer | undefined} viewer @returns {FrontValue | null} */
   #track(p, s, viewer) {
-    const subj = s.when_subject;
+    const given = s.when_subject;
     try {
+      const subj = found(given, "Cannot read properties of undefined (reading 'kind')");
       if (s.reaches === "stage") {
         if (subj.kind !== "outcome") return null;
         const l = this.escalation.escalationsFor({ determination: subj.determination, viewer });
         if (!ok(l)) return null;
+        /** @type {string | null} */
         let first = null;
         for (const e of l.items || []) {
           const r = this.escalation.escalationRead({ id: e.id, viewer });
@@ -1860,6 +1985,7 @@ export class ActionPlans {
         return first;
       }
       const key = subjectKey(subj);
+      /** @type {FrontValue | null} */
       let first = null;
       for (const o of this.#options(p.id)) {
         if (!o.action || !(o.fields.subjects || []).some((x) => subjectKey(x) === key)) continue;
@@ -1872,11 +1998,11 @@ export class ActionPlans {
     } catch (e) { if (e instanceof ProviderAbsent) throw e; return null; }
   }
 
-  /** R16: a member's judgement of a due checkpoint. */
+  /** R16: a member's judgement of a due checkpoint. @param {CheckpointRecordArgs} [args] @returns {Answer<CheckpointRecorded>} */
   checkpointRecord(args = {}) {
     const { plan, scenario, phase, judged, note, author, viewer } = args;
     /* DEC-49 REGION is-judge-member */
-    if (isMachine(author))
+    if (!isNamed(author))
       return refusal("MACHINE_CANNOT_JUDGE", "a checkpoint is judged by a named member; the module never judges a "
         + "condition and a machine never does. Nothing was written.");
     /* END DEC-49 REGION is-judge-member */
@@ -1886,16 +2012,16 @@ export class ActionPlans {
     const sc = this.#scenarios(o.p.id).find((x) => x.scenario === n) || null;
     const ph = sc ? sc.phases.find((x) => x.id === phase) : null;
     /* DEC-49 REGION is-checkpoint-named */
-    if (!sc || !ph || !ph.checkpoint || !JUDGEMENTS.includes(judged)
+    if (!sc || !ph || !ph.checkpoint || !isIn(JUDGEMENTS, judged)
         || (note !== undefined && note !== null && (typeof note !== "string" || note.length > NOTE_MAX)))
       return refusal("CHECKPOINT_REFUSED", !sc ? "the plan holds no scenario of that number. Nothing was written."
         : !ph ? "the scenario holds no phase of that id. Nothing was written."
         : !ph.checkpoint ? "that phase has no checkpoint. Nothing was written."
-        : !JUDGEMENTS.includes(judged) ? "a judgement is met or not_met. Nothing was written."
+        : !isIn(JUDGEMENTS, judged) ? "a judgement is met or not_met. Nothing was written."
         : `a note is at most ${NOTE_MAX} characters. Nothing was written.`);
     /* END DEC-49 REGION is-checkpoint-named */
     const { judged: held, times } = this.#timed(o.p, sc, viewer);
-    const t = times.get(ph.id);
+    const t = found(times.get(ph.id), "Cannot read properties of undefined (reading 'due')");
     const nowMs = this.#nowMs();
     const aside = this.#asides(o.p.id).has(sc.scenario);
     /* DEC-49 REGION is-checkpoint-due */
@@ -1905,9 +2031,11 @@ export class ActionPlans {
         : "the phase has not started, so its checkpoint is not due. Nothing was written.", { due: aside ? null : t.due });
     /* END DEC-49 REGION is-checkpoint-due */
     /* DEC-49 REGION is-checkpoint-once */
-    if (held.has(ph.id))
-      return refusal("CHECKPOINT_JUDGED", localize("action-plans.index.that_checkpoint_was_judged_judged", "that checkpoint was judged {judged} by {author}. Nothing was written.", { judged: String(held.get(ph.id).judged), author: String(held.get(ph.id).author) }), { judged: held.get(ph.id).judged });
+    const was = held.get(ph.id);
+    if (held.has(ph.id) && was)
+      return refusal("CHECKPOINT_JUDGED", localize("action-plans.index.that_checkpoint_was_judged_judged", "that checkpoint was judged {judged} by {author}. Nothing was written.", { judged: String(was.judged), author: String(was.author) }), { judged: was.judged });
     /* END DEC-49 REGION is-checkpoint-once */
+    /** @type {LogEntry & { note: string | null }} */
     const entry = { kind: "checkpoint", scenario: sc.scenario, version: sc.version, phase: ph.id, judged,
                     note: typeof note === "string" && note.trim() ? note : null, author, at: this.now() };
     const w = this.#append(o.p, entry, { blurb: "Checkpoint judged" });
@@ -1916,22 +2044,28 @@ export class ActionPlans {
     return { ok: true, plan: o.p.id, scenario: sc.scenario, version: sc.version, phase: ph.id, judged, note: entry.note,
              author, at: entry.at, leads_to: leads };
   }
+  /** @param {Phase} ph @param {Phase[]} phases @param {Judgement} judged @returns {string[]} */
   #leadsTo(ph, phases, judged) {
+    /** @type {Set<string>} */
     const out = new Set();
-    if (ph.branches && ph.branches[judged]) out.add(ph.branches[judged]);
-    for (const o of phases) if (o.starts && o.starts.branch_of === ph.id && o.starts.when === judged) out.add(o.id);
+    const to = ph.branches ? ph.branches[judged] : undefined;
+    if (to) out.add(to);
+    for (const o of phases) if (o.starts && typeof o.starts !== "string" && o.starts.branch_of === ph.id && o.starts.when === judged) out.add(o.id);
     return [...out];
   }
 
   /** R18, R29: start a chosen option: compose its action, promote it, set the reminders asked with the choice, and link
    *  them, in one act; a refusal of either leaves neither. `mode` is this module's own: R37's preview runs this same
-   *  path in a transaction it rolls back. */
+   *  path in a transaction it rolls back.
+   *  @param {OptionStartArgs} [args] @param {unknown} [mode] none for a start; R37's preview hands its own
+   *  @returns {Answer<OptionStarted | StartPreview> | null} */
   optionStart(args = {}, mode = null) {
     const { plan, option, kind, contact, breach, premise_override: override, author, viewer } = args;
     const preview = mode === PREVIEW;
+    /** @param {Refusal | RelayedRefusal | null} r */
     const done = (r) => (preview ? this.#previewOf(args, r) : r);
     /* DEC-49 REGION is-start-member */
-    if (isMachine(author))
+    if (!isNamed(author))
       return done(refusal("MACHINE_CANNOT_START", "an option is started by a named member; a machine never creates an action "
         + "from a plan. Nothing was written."));
     /* END DEC-49 REGION is-start-member */
@@ -1968,15 +2102,16 @@ export class ActionPlans {
     const at = this.now();
     const doc = actionDocument({ fields: opt.fields, kind, project: p.project, plan: p.id, option: opt.id, contact: member,
                                  breach: breach === true, override: overrideOf(override), at });
-    const r = this.record.transact(() => {
+    const r = this.record.transact(/** @returns {{ ok: true, action: string, reminders: SetReminder[] } | PreviewRolledBack | Refusal | RelayedRefusal} */ () => {
       const a = this.actions.actionCreate({ document: doc, author, viewer });
       if (!ok(a)) return a;
       /* R54: the tier the option states is the action's first risk-tier history entry, by the starter, in this transaction */
-      if ([1, 2, 3].includes(opt.fields.tier)) {
+      if (isIn([1, 2, 3], opt.fields.tier)) {
         const t = this.actions.actionRiskTier({ target: a.id, tier: opt.fields.tier, author, viewer,
           reason: localize("action-plans.index.tier_stated_by_the_option", "the tier option {option} of plan {plan} states", { option: String(opt.id), plan: String(p.id) }) });
         if (!ok(t)) return t;
       }
+      /** @type {SetReminder[]} */
       const set = [];
       for (const rem of opt.reminders || []) {
         const entry = (opt.fields.dates || []).findIndex((d) => d.date === rem.date);
@@ -1984,37 +2119,48 @@ export class ActionPlans {
         if (!ok(s)) return s;
         set.push({ entry, date: rem.date, on: rem.on, set_by: opt.chosenBy || author });
       }
-      const w = this.#append(p, { kind: "start", option: opt.id, action: a.id, ...(first.length && givenWhy ? { why_first: whyFirst.trim() } : {}),
+      /* a reason to go first passed R42's text rule above, so it is a line; `str` trims it */
+      const w = this.#append(p, { kind: "start", option: opt.id, action: a.id, ...(first.length && givenWhy ? { why_first: str(whyFirst) } : {}),
                                   author, at }, { blurb: "Option started" });
       if (!w.ok) return w;
       /* R37: the act went through whole; the preview rolls every row of it back, so no id is spent. */
-      if (preview) return { ok: false, [PREVIEW]: true };
-      return { ok: true, action: a.id, reminders: set };
+      if (preview) {
+        /** @type {PreviewRolledBack} */
+        const rolled = { ok: false, [PREVIEW]: true };
+        return rolled;
+      }
+      /** @type {{ ok: true, action: string, reminders: SetReminder[] }} */
+      const started = { ok: true, action: a.id, reminders: set };
+      return started;
     });
-    if (preview) return done(r && r[PREVIEW] ? null : r);
+    /* in a preview the transaction answers its roll-back or a refusal, never a start */
+    if (preview) return done(r && (PREVIEW in r || r.ok === true) ? null : r);
     if (!ok(r)) return r;
     return { ok: true, plan: p.id, option: opt.id, action: r.action, reminders: r.reminders, author, at };
   }
 
   /* R42: the matters of R41 an option going outward would get ahead of: it addresses someone, it is not itself a
      documentation option, and a matter it serves that may be an infraction has no started documentation option. */
+  /** @param {PlanHead} p @param {HeldOption} opt @param {PlanViewer | undefined} viewer @returns {Subject[]} */
   #documentFirst(p, opt, viewer) {
     if (!opt.fields.addressee) return [];
     const offers = this.#offerOptions(p.id);
     const own = offers.get(opt.id);
     if (own && own.kind === "document_infraction") return [];
-    const started = this.#options(p.id).filter((o) => o.action && (offers.get(o.id) || {}).kind === "document_infraction")
-      .map((o) => subjectKey(offers.get(o.id).subject));
+    const started = this.#options(p.id).filter((o) => { const f = offers.get(o.id); return o.action && (f ? f.kind : undefined) === "document_infraction"; })
+      .map((o) => subjectKey(found(offers.get(o.id), "Cannot read properties of undefined (reading 'subject')").subject));
     return (opt.fields.subjects || []).filter((s) => !started.includes(subjectKey(s)) && this.#mayBeInfraction(s, viewer));
   }
 
   /** R37: what `optionStart` (R18) would do with the same arguments, at this instant, writing nothing: R18's own path,
-   *  run in a transaction that is rolled back, so no id is allocated, no reminder set and nothing promoted. */
+   *  run in a transaction that is rolled back, so no id is allocated, no reminder set and nothing promoted.
+   *  @param {OptionStartArgs} [args] @returns {Answer<OptionStarted | StartPreview> | null} */
   optionStartPreview(args = {}) { return this.optionStart(args, PREVIEW); }
 
   /* R37: the preview's answer. `refused` is R18's refusal, or null when the start would land. A plan or option the
      viewer may not see is answered exactly as R18 answers it; otherwise the action R18 would compose, the reminders
      R29 would set, and `would_start` or the refusal. A matter the viewer may not see is withheld whole (R35). */
+  /** @param {OptionStartArgs} args @param {Refusal | RelayedRefusal | null} refused @returns {StartPreview | Refusal | RelayedRefusal | null} */
   #previewOf(args, refused) {
     const { plan, option, kind, contact, breach, premise_override: override, author, viewer } = args;
     const p = this.#plan(plan, viewer);
@@ -2023,6 +2169,7 @@ export class ActionPlans {
     const see = this.#sight(viewer);
     const fields = see.fields(opt.fields);
     const stated = overrideOf(override);
+    /** @type {PreviewLeg[]} */
     const legs = [];
     for (const s of fields.subjects || []) {
       const target = s.kind === "inquiry" ? s.inquiry : s.determination;
@@ -2030,6 +2177,7 @@ export class ActionPlans {
       if (!leg) legs.push(leg = { target, kind: "rests_on", subjects: [] });
       leg.subjects.push({ subject: s, ...this.#support(s, p.project, viewer) });
     }
+    /** @type {PreviewReminder[]} */
     const reminders = (opt.reminders || []).map((rem) => ({ entry: (opt.fields.dates || []).findIndex((d) => d.date === rem.date),
       date: rem.date, on: rem.on, set_by: opt.chosenBy || author }));
     return {
@@ -2043,11 +2191,11 @@ export class ActionPlans {
     };
   }
 
-  /** R20: a member closes a plan, with a reason. */
+  /** R20: a member closes a plan, with a reason. @param {PlanCloseArgs} [args] @returns {Answer<PlanClosed>} */
   planClose(args = {}) {
     const { id, plan, reason, author, viewer } = args;
     /* DEC-49 REGION is-close-member */
-    if (isMachine(author))
+    if (!isNamed(author))
       return refusal("MACHINE_CANNOT_CLOSE_PLAN", "a plan is closed by a named member with a reason; it never closes "
         + "itself. Nothing was written.");
     /* END DEC-49 REGION is-close-member */
@@ -2063,18 +2211,24 @@ export class ActionPlans {
         { max: CLOSE_NOTE_MAX });
     /* END DEC-49 REGION is-close-note */
     const r = this.record.transact(() => {
-      /* R44: the registered reader's answer at the instant of closing, frozen with the plan; never a refusal. */
-      const entry = { kind: "close", reason: reason.trim(), note: noted ? note : null, summary: this.#closeSummary(o.p.id),
+      /* R44: the registered reader's answer at the instant of closing, frozen with the plan; never a refusal. A reason
+         passed R4's text rule above (`str` trims it), and a note given is a string. */
+      /** @type {LogEntry & { reason: string, note: string | null, summary: CloseSummary }} */
+      const entry = { kind: "close", reason: str(reason), note: noted && typeof note === "string" ? note : null, summary: this.#closeSummary(o.p.id),
                       author, at: this.now() };
       const w = this.#append(o.p, entry, { state: "closed", blurb: "Plan closed" });
-      return w.ok ? { ok: true, entry } : w;
+      /** @type {{ ok: true, entry: typeof entry }} */
+      const closed = { ok: true, entry };
+      return w.ok ? closed : w;
     });
     if (!r.ok) return r;
     return { ok: true, id: o.p.id, state: "closed", reason: r.entry.reason, note: r.entry.note, summary: r.entry.summary,
              closed_by: author, at: r.entry.at };
   }
 
-  /** R44: the one reader of a plan's closing summary (`plan-work` R7 fills it). A second registration is refused. */
+  /** R44: the one reader of a plan's closing summary (`plan-work` R7 fills it). A second registration is refused.
+   *  @param {string} module the registering module's name @param {CloseReader} fn the reader
+   *  @returns {Answer<{ ok: true, module: string }>} */
   registerCloseSnapshot(module, fn) {
     const refused = listenerRefusal(this.#closeHolder ? { module: this.#closeHolder.module } : null, module, fn);
     if (refused) return refused;
@@ -2083,32 +2237,34 @@ export class ActionPlans {
   }
   /* R20, R44: the summary the reader answers now, as JSON, or undetermined with why; a throwing reader never undoes the
      close. */
+  /** @param {string} planId @returns {CloseSummary} */
   #closeSummary(planId) {
     const h = this.#closeHolder;
     if (!h) return { state: "undetermined", says: localize("action-plans.says.reader_plan_stands", "no reader of where the plan stands is registered, so no summary was kept") };
     try {
       const v = h.fn({ plan: planId });
       if (v === undefined) throw new Error("no answer");
-      return { state: "stated", by: h.module, value: JSON.parse(JSON.stringify(v)) };
+      return { state: "stated", by: h.module, value: /** @type {JsonValue} JSON this module wrote itself */ (JSON.parse(JSON.stringify(v))) };
     } catch {
       return { state: "undetermined", says: localize("action-plans.says.plan_stands_read", "where the plan stands could not be read at the close, so no summary was kept") };
     }
   }
   /* R20, R50: a closed plan's close: `at` the instant the close was recorded (the one field naming the plan's closing
      instant, which other modules read), who, why, the note and the frozen summary. */
+  /** @param {ClosedHead} p @returns {ClosedView} */
   #closedView(p) {
-    const h = this.#one(`SELECT * FROM plan_history WHERE plan_id=? AND kind='close' ORDER BY seq DESC LIMIT 1`, p.id);
-    const e = h ? unjson(h.entry_json, {}) : {};
-    return { by: p.closedBy, at: p.closedAt, reason: p.closeReason, note: e.note ?? null,
-             summary: e.summary ?? { state: "undetermined", says: localize("action-plans.says.plan_closed_closing", "this plan was closed before closing summaries were kept") } };
+    const h = /** @type {HistoryRow | null} this module's own `plan_history` row */ (this.#one(`SELECT * FROM plan_history WHERE plan_id=? AND kind='close' ORDER BY seq DESC LIMIT 1`, p.id));
+    const e = h ? /** @type {LogEntry} an entry this module wrote */ (unjson(h.entry_json, {})) : null;
+    return { by: p.closedBy, at: p.closedAt, reason: p.closeReason, note: (e ? e.note : undefined) ?? null,
+             summary: (e ? e.summary : undefined) ?? { state: "undetermined", says: localize("action-plans.says.plan_closed_closing", "this plan was closed before closing summaries were kept") } };
   }
 
   /** R45: the closing notes of the project's closed plans the viewer may see, newest first, at most 50; the planning run
-   *  reads them when the group plans again. */
+   *  reads them when the group plans again. @param {ClosingNotesArgs} [args] @returns {Answer<ClosingNotes>} */
   closingNotesOf({ project, viewer } = {}) {
     if (typeof project !== "string" || !project || !this.#sees(project, viewer)) return { ok: true, project: project ?? null, items: [] };
-    const items = this.#rows(`SELECT * FROM plans WHERE project_id=? AND state='closed' ORDER BY closed_at DESC, plan_id DESC LIMIT ?`,
-      project, CLOSING_NOTES_MAX).map((r) => {
+    const items = /** @type {PlanRow[]} this module's own `plans` rows */ (this.#rows(`SELECT * FROM plans WHERE project_id=? AND state='closed' ORDER BY closed_at DESC, plan_id DESC LIMIT ?`,
+      project, CLOSING_NOTES_MAX)).map((r) => {
       const c = this.#closedView({ id: r.plan_id, closedBy: r.closed_by, closedAt: r.closed_at, closeReason: r.close_reason });
       return { plan: r.plan_id, title: r.title, closed_by: c.by, closed_at: c.at, reason: c.reason, note: c.note };
     });
@@ -2118,23 +2274,27 @@ export class ActionPlans {
   /** R43 (in process, for `plan-work` R10 only): write the re-examination's machine marks on a plan, each labelled
    *  machine work with its cause, the response recorded (`{action, ord}`, or `"<action>#<ord>"`). A mark decides
    *  nothing: it never changes a disposition, scenario, judgement or start (R24), and is answered apart. A mark that is
-   *  not one is skipped and named, never written. */
+   *  not one is skipped and named, never written. @param {PlanMarkArgs} [args] @returns {Answer<PlanMarked>} */
   planMark({ plan, marks, cause } = {}) {
     const p = this.#plan(plan, null);
     if (!p) return noSuchPlan(plan);
     if (p.state === "closed") return refusePlanClosed(p.id);
     const c = causeOf(cause);
-    const list = Array.isArray(marks) ? marks.slice(0, MARKS_MAX) : [];
+    const list = isList(marks) ? marks.slice(0, MARKS_MAX) : [];
+    /** @type {MarkSkipped[]} */
     const skipped = [];
+    /** @type {MarkWrite[]} */
     const good = [];
     list.forEach((m, index) => {
       const why = c ? markFault(m) : "a mark names the response that caused it: {action, ord}";
-      if (why) skipped.push({ index, why }); else good.push(normMark(m));
+      /* a mark with no fault is an object (`markFault`) */
+      if (why) skipped.push({ index, why }); else if (isObj(m)) good.push(normMark(m));
     });
-    if (Array.isArray(marks) && marks.length > MARKS_MAX) skipped.push({ index: MARKS_MAX, why: localize("action-plans.why.marks_act", "at most {marks_max} marks in one act", { marks_max: String(MARKS_MAX) }) });
+    if (isList(marks) && marks.length > MARKS_MAX) skipped.push({ index: MARKS_MAX, why: localize("action-plans.why.marks_act", "at most {marks_max} marks in one act", { marks_max: String(MARKS_MAX) }) });
     const at = this.now();
     this.record.transact(() => {
-      let n = (this.#one(`SELECT MAX(n) AS n FROM plan_marks WHERE plan_id=?`, p.id) || {}).n || 0;
+      const held = /** @type {{ n: number | null } | null} this module's own `plan_marks` row */ (this.#one(`SELECT MAX(n) AS n FROM plan_marks WHERE plan_id=?`, p.id));
+      let n = (held ? held.n : undefined) || 0;
       for (const m of good)
         this.#exec(`INSERT INTO plan_marks (plan_id, n, kind, mark_json, cause_json, at) VALUES (?,?,?,?,?,?)`,
           p.id, ++n, m.kind, JSON.stringify(m), JSON.stringify(c), at);
@@ -2143,19 +2303,21 @@ export class ActionPlans {
   }
   /* R43: the plan's marks, apart from what members decided, oldest first; one about an option or a phase the viewer
      reads with the plan. */
+  /** @param {string} planId @returns {MarkView[]} */
   #marksView(planId) {
-    return this.#rows(`SELECT * FROM plan_marks WHERE plan_id=? ORDER BY n`, planId).map((r) => ({
-      ...unjson(r.mark_json, {}), cause: unjson(r.cause_json, null), at: r.at, label: MARK_LABEL }));
+    return /** @type {MarkRow[]} this module's own `plan_marks` rows */ (this.#rows(`SELECT * FROM plan_marks WHERE plan_id=? ORDER BY n`, planId)).map((r) => ({
+      .../** @type {Mark} a mark this module wrote */ (unjson(r.mark_json, {})), cause: /** @type {MarkCause | null} a cause this module wrote */ (unjson(r.cause_json, null)), at: r.at, label: MARK_LABEL }));
   }
 
   /** R40: a member pauses an open plan, with a reason and perhaps a day to look at it again. What the plan set running
-   *  (its actions' clocks, escalations, watches) continues; its own checkpoints are not due (R17). */
+   *  (its actions' clocks, escalations, watches) continues; its own checkpoints are not due (R17).
+   *  @param {PlanPauseArgs} [args] @returns {Answer<PlanPaused>} */
   planPause(args = {}) { return this.#pauseAct("pause", args); }
-  /** R40: a member resumes a paused plan, with a reason. */
+  /** R40: a member resumes a paused plan, with a reason. @param {PlanPauseArgs} [args] @returns {Answer<PlanPaused>} */
   planResume(args = {}) { return this.#pauseAct("resume", args); }
+  /** @param {"pause" | "resume"} kind @param {PlanPauseArgs} [args] @returns {Answer<PlanPaused>} */
   #pauseAct(kind, { id, plan, reason, look_again: lookAgain, author, viewer } = {}) {
-    const m = this.#member(author);
-    if (m) return m;
+    if (!isNamed(author)) return machineCannotPlan();
     const o = this.#openPlan(id ?? plan, author, viewer, kind === "pause" ? "planPause" : "planResume");
     if (o.r) return o.r;
     const bad = refuseReason(reason, true);
@@ -2174,36 +2336,42 @@ export class ActionPlans {
     if (kind === "resume" && o.p.state !== "paused")
       return refusal("PLAN_NOT_PAUSED", `plan ${o.p.id} is ${o.p.state}, not paused. Nothing was written.`, { state: o.p.state });
     /* END DEC-49 REGION is-plan-paused */
-    const entry = { kind, reason: reason.trim(), ...(kind === "pause" ? { look_again: given ? lookAgain : null } : {}),
+    /* a reason passed R4's text rule above (`str` trims it); a day given to a pause passed `isDay` */
+    const lookAt = given && typeof lookAgain === "string" ? lookAgain : null;
+    /** @type {LogEntry & { reason: string }} */
+    const entry = { kind, reason: str(reason), ...(kind === "pause" ? { look_again: lookAt } : {}),
                     author, at: this.now() };
     /* R46 (a): the document's state moves along record-grammar's edge in the same act as its Plan Log entry. */
     const w = this.#append(o.p, entry, { state: kind === "pause" ? "paused" : "open", blurb: kind === "pause" ? "Plan paused" : "Plan resumed" });
     if (!w.ok) return w;
     return { ok: true, id: o.p.id, state: kind === "pause" ? "paused" : "open", reason: entry.reason,
-             ...(kind === "pause" ? { look_again: entry.look_again } : {}), author, at: entry.at };
+             ...(kind === "pause" ? { look_again: lookAt } : {}), author, at: entry.at };
   }
   /* R40: the plan's current pause (the latest pause act, when the plan is paused), else null. */
+  /** @param {PlanHead} p @returns {PauseHeld | null} */
   #pause(p) {
     if (p.state !== "paused") return null;
-    const h = this.#one(`SELECT * FROM plan_history WHERE plan_id=? AND kind='pause' ORDER BY seq DESC LIMIT 1`, p.id);
+    const h = /** @type {HistoryRow | null} this module's own `plan_history` row */ (this.#one(`SELECT * FROM plan_history WHERE plan_id=? AND kind='pause' ORDER BY seq DESC LIMIT 1`, p.id));
     if (!h) return null;
-    const e = unjson(h.entry_json, {});
+    const e = /** @type {LogEntry} an entry this module wrote */ (unjson(h.entry_json, {}));
     return { seq: h.seq, since: h.at, by: h.author, reason: h.reason ?? null, look_again: e.look_again ?? null };
   }
 
   /** R40, R46 (b): each paused plan whose `look_again` day has come at `nowMs`, oldest day first, for `action-producers`
    *  (`plan-look-again`). One item per pause (`pause` names it), so a reader tells it once. The day is `nowMs`'s local
    *  day in the plan's zone (actions' `place()` and `zoneOf`, its R68; K1444 (iii)), never the UTC day; with no zone held
-   *  it is undetermined and no plan is answered due by it. Writes nothing. */
+   *  it is undetermined and no plan is answered due by it. Writes nothing. @param {DueArgs} [args] @returns {Answer<LookAgain>} */
   plansToLookAgain({ nowMs, limit } = {}) {
-    const now = Number.isFinite(nowMs) ? nowMs : this.#nowMs();
-    const cap = Number.isInteger(limit) && limit > 0 ? Math.min(limit, DUE_MAX) : DUE_MAX;
+    const now = typeof nowMs === "number" && Number.isFinite(nowMs) ? nowMs : this.#nowMs();
+    const cap = typeof limit === "number" && Number.isInteger(limit) && limit > 0 ? Math.min(limit, DUE_MAX) : DUE_MAX;
     const today = this.#localDay(now, this.#zone());
     if (today === null)
       return { ok: true, as_of: iso(now), day: { state: "undetermined", says: LOOK_AGAIN_UNDETERMINED }, items: [], truncated: false, limit: cap };
+    /** @type {LookAgainItem[]} */
     const items = [];
-    for (const r of this.#rows(`SELECT plan_id FROM plans WHERE state='paused' ORDER BY plan_id`)) {
-      const p = this.#plan(r.plan_id, null);
+    for (const r of /** @type {{ plan_id: string }[]} this module's own `plans` rows */ (this.#rows(`SELECT plan_id FROM plans WHERE state='paused' ORDER BY plan_id`))) {
+      /* every plan reads for an internal read */
+      const p = found(this.#plan(r.plan_id, null), "Cannot read properties of null (reading 'state')");
       const pz = this.#pause(p);
       if (!pz || !pz.look_again || pz.look_again > today) continue;
       items.push({ plan: p.id, project: p.project, title: p.title, look_again: pz.look_again, paused_by: pz.by,
@@ -2214,15 +2382,19 @@ export class ActionPlans {
   }
   /* R46 (b), R48: the team's governing zone (jurisdictions R98, K5292: its stated `team_time_zone`, else the profiles'), else the
      zone the place states (actions R68), or null when none is held. */
+  /** @returns {string | null} */
   #zone() {
+    /** @type {string | null} */
     let g = null;
     try { g = governingZone(this.record.getSetting("jurisdiction_profiles"), this.record.getSetting("team_time_zone")); } catch { g = null; }
     return g || zoneOf(this.actions.place()) || null;
   }
   /* R46 (b), R48: the local day of `ms` in `zone`, or null when no zone is held or the day cannot be read (K1444 (iii):
      never the UTC day in its place). */
+  /** @param {number} ms @param {string | null} zone @returns {string | null} */
   #localDay(ms, zone) {
     if (!zone || !Number.isFinite(ms)) return null;
+    /** @type {unknown} civil-time's local day */
     let d;
     try { d = localDay(iso(ms), zone); } catch { return null; }
     return typeof d === "string" && isDay(d) ? d : null;
@@ -2233,20 +2405,25 @@ export class ActionPlans {
    * ===================================================================== */
 
   /** R6, R8, R19, R32, R34: the plan as the record stands at `nowMs`; R35: what the viewer may not see withheld whole,
-   *  and `out_of_view: true` when anything was. */
+   *  and `out_of_view: true` when anything was. @param {PlanReadArgs} [args] @returns {Answer<PlanRead>} */
   planRead({ id, nowMs, viewer } = {}) {
     const p = this.#plan(id, viewer);
     if (!p) return noSuchPlan(id);
-    const now = Number.isFinite(nowMs) ? nowMs : this.#nowMs();
+    const now = typeof nowMs === "number" && Number.isFinite(nowMs) ? nowMs : this.#nowMs();
     const see = this.#sight(viewer);
     const all = this.#subjectsOf(p.id, { all: true });
     const current = all.filter((s) => s.removedSeq === null);
     const inPlan = new Set(current.map((s) => s.key));
+    /** @type {Map<string, Liveness>} */
     const live = new Map();
     const subjects = current.filter((s) => see.subject(s.subject)).map((s) => {
-      let lv = this.#liveness(s.subject, viewer);
-      if (lv[WITHHELD]) { see.withheld = true; lv = { state: lv.state }; }
+      /* a subject the viewer sees has a liveness (`#sight` asked the same reads) */
+      const read = found(this.#liveness(s.subject, viewer), "Cannot read properties of null (reading 'Symbol(action-plans withheld)')");
+      /** @type {Liveness} */
+      let lv = read;
+      if (WITHHELD in read) { see.withheld = true; lv = { state: read.state }; }
       live.set(s.key, lv);
+      /** @type {SubjectView} */
       const out = { subject: s.subject, key: s.key, ...this.#support(s.subject, p.project, viewer), liveness: lv,
                     added_by: s.addedBy, added_at: s.addedAt };
       if (s.subject.kind === "inquiry" && s.subject.act) {
@@ -2259,7 +2436,7 @@ export class ActionPlans {
     const held = this.#options(p.id);
     const options = held.map((o) => this.#optionView(p, o, live, viewer, see));
     const scenarios = this.#scenarios(p.id).map((sc) => this.#scenarioView(p, sc, viewer, see, now));
-    const proposals = this.#rows(`SELECT * FROM plan_option_proposals WHERE plan_id=? AND machine=0 ORDER BY n`, p.id)
+    const proposals = /** @type {ProposalRow[]} this module's own `plan_option_proposals` rows */ (this.#rows(`SELECT * FROM plan_option_proposals WHERE plan_id=? AND machine=0 ORDER BY n`, p.id))
       .map((r) => this.#proposalView(r, see, viewer));
     const runs = this.#planRuns(p.id).map((run) => ({ run, proposals: this.#tray(p.id, run, see, viewer) }));
     const removed = all.filter((s) => s.removedSeq !== null && !inPlan.has(s.key) && see.subject(s.subject))
@@ -2281,25 +2458,33 @@ export class ActionPlans {
 
   /* R40: what a paused plan set running and which continues: its started options' actions not yet ended, with their
      states, and its determined matters' escalations not ended. Watches are `plan-work`'s (its R7, R9). */
+  /** @param {OptionView[]} options @param {SubjectView[]} subjects @returns {Running} */
   #running(options, subjects) {
-    const actions = options.filter((o) => o.action && !["resolved", "abandoned"].includes(o.action.state))
-      .map((o) => ({ option: o.id, action: o.action.id, state: o.action.state }));
-    const escalations = subjects.filter((s) => s.escalation && s.escalation.id && s.escalation.state !== "ended")
-      .map((s) => ({ subject: s.subject, escalation: s.escalation.id, state: s.escalation.state, stage: s.escalation.stage }));
+    /** @type {RunningAction[]} */
+    const actions = [];
+    for (const o of options) if (o.action && !isIn(["resolved", "abandoned"], o.action.state))
+      actions.push({ option: o.id, action: o.action.id, state: o.action.state });
+    /** @type {RunningEscalation[]} */
+    const escalations = [];
+    for (const s of subjects) if (s.escalation && s.escalation.id && s.escalation.state !== "ended")
+      escalations.push({ subject: s.subject, escalation: s.escalation.id, state: s.escalation.state, stage: s.escalation.stage });
     return { actions, escalations };
   }
 
   /* R6, R35: the plan's history as the viewer may read it. An act about a subject the viewer may not see leaves the
      list; an unseen subject, action or track leaves the entry that names it. When an act is withheld, no entry carries
      its `seq`, so the gap counts nothing. */
+  /** @param {string} planId @param {Sight} see @returns {HistoryEntry[]} */
   #historyView(planId, see) {
     let dropped = false;
+    /** @type {HistoryEntry[]} */
     const out = [];
     for (const h of this.#history(planId)) {
       if ((h.kind === "subject_add" || h.kind === "subject_remove") && !see.subject(h.subject)) { dropped = true; continue; }
       const e = { ...h };
       if (h.kind === "open" && Array.isArray(h.subjects)) e.subjects = h.subjects.filter((x) => see.subject(x && x.subject));
-      if (h.fields) e.fields = see.fields(h.fields);
+      /* an entry's fields are the fields an act recorded (`OptionFields`) */
+      if (h.fields) e.fields = see.fields(/** @type {OptionFields} an entry this module wrote */ (h.fields));
       if (h.phases) e.phases = see.phases(h.phases);
       if (h.kind === "start" && typeof h.action === "string" && !see.action(h.action)) { delete e.action; see.withheld = true; }
       out.push(e);
@@ -2307,16 +2492,21 @@ export class ActionPlans {
     return dropped ? out.map(({ seq, ...e }) => e) : out;
   }
 
-  /** R21: the project's `work_kinds` as its document states them, or undetermined; it gates, filters and orders nothing. */
+  /** R21: the project's `work_kinds` as its document states them, or undetermined; it gates, filters and orders nothing.
+   *  @param {string} project @returns {WorkKindsRead} */
   #workKinds(project) {
+    /** @type {FrontMap} */
     const fm = parseFm(this.#text(project)) || {};
     return Array.isArray(fm.work_kinds) ? { state: "stated", kinds: fm.work_kinds }
       : { state: "undetermined", says: localize("action-plans.says.project_states_kinds", "the project states no kinds of work") };
   }
 
   /* R5: the outcomes of determinations recorded on a suspected subject's act, beside it; nothing is added without a member. */
+  /** @param {InquirySubject} s @param {Set<string>} inPlan @param {PlanViewer | undefined} viewer @returns {DeterminedSince[]} */
   #determinedSince(s, inPlan, viewer) {
+    /** @type {DeterminedSince[]} */
     const out = [];
+    /** @type {unknown} the page's cursor, as conformance answers it */
     let after = null;
     for (let page = 0; page < 10; page++) {
       const r = this.conformance.determinationsFor({ act: s.act, live: true, after, viewer });
@@ -2325,6 +2515,7 @@ export class ActionPlans {
         for (const o of Array.isArray(d.outcomes) ? d.outcomes : []) {
           if (!o || typeof o.standard !== "string") continue;
           if (s.standards && !s.standards.includes(o.standard)) continue;
+          /** @type {OutcomeSubject} */
           const sub = { kind: "outcome", determination: d.id, standard: o.standard };
           if (!inPlan.has(subjectKey(sub))) out.push({ ...sub, outcome: o.outcome ?? null });
         }
@@ -2336,6 +2527,7 @@ export class ActionPlans {
   }
 
   /* R6: a determined subject's escalation with its stage (escalation R22). */
+  /** @param {OutcomeSubject} s @param {PlanViewer | undefined} viewer @returns {EscalationRead | null} */
   #escalationOf(s, viewer) {
     const l = this.escalation.escalationsFor({ determination: s.determination, viewer });
     if (!ok(l)) return { state: "undetermined", says: localize("action-plans.says.escalations_determination_read", "the escalations of that determination could not be read") };
@@ -2347,16 +2539,20 @@ export class ActionPlans {
   /* R6, R8, R35: one option as the viewer may read it: a subject they may not see leaves its `subjects`,
      `subjects_liveness` and `available`, and an action they may not see leaves the `action` key. Whether every matter it
      serves is no longer live is said only when every one is seen. */
+  /** @param {PlanHead} p @param {HeldOption} o @param {Map<string, Liveness>} live @param {PlanViewer | undefined} viewer
+   *  @param {Sight} see @returns {OptionView} */
   #optionView(p, o, live, viewer, see) {
     const f = see.fields(o.fields);
     const whole = (o.fields.subjects || []).length === (f.subjects || []).length;
+    /** @type {{ key: string, liveness: Liveness }[]} */
     const bound = (f.subjects || []).map((s) => ({ key: subjectKey(s), liveness: live.get(subjectKey(s)) || { state: "subject_removed" } }));
     const anyLive = !whole || bound.some((b) => b.liveness.state === "live");
-    const revisions = this.#rows(`SELECT * FROM plan_option_revisions WHERE plan_id=? AND option_id=? ORDER BY rev`, p.id, o.id)
-      .map((r) => ({ rev: r.rev, fields: see.fields(unjson(r.fields_json, {})), reason: r.reason ?? null, author: r.author, at: r.at }));
-    const dispositions = this.#rows(`SELECT * FROM plan_history WHERE plan_id=? AND kind='dispose' ORDER BY seq`, p.id)
-      .map((h) => ({ ...unjson(h.entry_json, {}), seq: h.seq })).filter((e) => (e.options || []).includes(o.id))
+    const revisions = /** @type {RevisionRow[]} this module's own `plan_option_revisions` rows */ (this.#rows(`SELECT * FROM plan_option_revisions WHERE plan_id=? AND option_id=? ORDER BY rev`, p.id, o.id))
+      .map((r) => ({ rev: r.rev, fields: see.fields(/** @type {OptionFields} the fields this module wrote */ (unjson(r.fields_json, {}))), reason: r.reason ?? null, author: r.author, at: r.at }));
+    const dispositions = /** @type {HistoryRow[]} this module's own `plan_history` rows */ (this.#rows(`SELECT * FROM plan_history WHERE plan_id=? AND kind='dispose' ORDER BY seq`, p.id))
+      .map((h) => ({ .../** @type {LogEntry} an entry this module wrote */ (unjson(h.entry_json, {})), seq: h.seq })).filter((e) => (e.options || []).includes(o.id))
       .map((e) => ({ disposition: e.disposition, reason: e.reason ?? null, author: e.author, at: e.at }));
+    /** @type {OptionView} */
     const out = { id: o.id, ...f, disposition: o.disposition, dispositions, revisions, subjects_liveness: bound,
                   ...(anyLive ? {} : { says: localize("action-plans.says.matter_option_serves", "every matter this option serves is no longer live") }),
                   added_by: o.createdBy, added_at: o.createdAt, proposal: o.proposal,
@@ -2376,6 +2572,8 @@ export class ActionPlans {
     return out;
   }
 
+  /** @param {PlanHead} p @param {HeldScenario} sc @param {PlanViewer | undefined} viewer @param {Sight} see @param {number} now
+   *  @returns {ScenarioView} */
   #scenarioView(p, sc, viewer, see, now) {
     const { judged, times, starts } = this.#timed(p, sc, viewer, now);
     const shown = see.phases(sc.phases);
@@ -2383,26 +2581,31 @@ export class ActionPlans {
     return { scenario: sc.scenario, version: sc.version, versions: sc.versions, name: sc.name, set_by: sc.author, set_at: sc.at,
              set_aside: aside,
              phases: shown.map((ph) => {
-               const t = times.get(ph.id), j = judged.get(ph.id) || null;
+               const t = found(times.get(ph.id), "Cannot read properties of undefined (reading 'started')"), j = judged.get(ph.id) || null;
                /* R38: a duty start with its occurrence, state, derivation and whether it holds; withheld with its duty (R35). */
                const d = isObj(ph.starts) && ph.starts.when_duty ? starts.get(ph.id) : null;
                return { ...ph, started: t.started, started_at: t.at, earliest: t.earliest, checkpoint_due: t.due,
                         judgement: j, ...(j ? { leads_to: this.#leadsTo(ph, sc.phases, j.judged) } : {}), ...(d ? { duty_start: d } : {}) };
              }),
-             history: this.#rows(`SELECT version, name, author, at FROM plan_scenarios WHERE plan_id=? AND scenario=? ORDER BY version`,
-               p.id, sc.scenario).map((r) => ({ version: r.version, name: r.name, set_by: r.author, set_at: r.at })) };
+             history: /** @type {ScenarioRow[]} this module's own `plan_scenarios` rows (four of their columns) */ (this.#rows(`SELECT version, name, author, at FROM plan_scenarios WHERE plan_id=? AND scenario=? ORDER BY version`,
+               p.id, sc.scenario)).map((r) => ({ version: r.version, name: r.name, set_by: r.author, set_at: r.at })) };
   }
 
   /** R19: the checks, each with its reason; derived on read, they refuse and change nothing. */
   /* `held` maps an option to its fields as recorded: whether an option rests only on suspected matters is the plan's own
      fact, asked of every subject it serves, seen or not (R35 withholds the subject, not what the plan says of it). */
+  /** @param {PlanHead} p @param {OptionView[]} options @param {ScenarioView[]} scenarios @param {Map<string, Liveness>} live
+   *  @param {number} now @param {PlanViewer | undefined} viewer @param {Map<string, OptionFields>} held @returns {PlanCheck[]} */
   #checks(p, options, scenarios, live, now, viewer, held) {
+    /** @type {PlanCheck[]} */
     const out = [];
     /* R48: the date checks compare on the plan's local day (R46 (b)'s zone), never the UTC day; with no zone held each is
        answered undetermined with its reason, never computed on the UTC day and never left out. */
     const zone = this.#zone();
     const today = this.#localDay(now, zone);
+    /** @param {OptionView} o @returns {boolean} */
     const outward = (o) => !!o.addressee;
+    /** @param {OptionView} o @returns {boolean} */
     const pending = (o) => !["declined", "done"].includes(o.disposition) && !o.action;
     for (const o of options) {
       /* A declined option is set aside: no check is asked of it. */
@@ -2423,7 +2626,7 @@ export class ActionPlans {
         let superseded = false;
         if (o.enforces.standard) {
           const s = this.standards.standardRead({ id: o.enforces.standard, viewer });
-          superseded = ok(s) && !!(s.superseded_by ?? s.supersededBy);
+          superseded = ok(s) && !!(s.superseded_by ?? ("supersededBy" in s ? s.supersededBy : undefined));
         } else if (o.enforces.subject) {
           const d = this.#determination(o.enforces.subject.determination, viewer);
           superseded = !!d && d.live === false;
@@ -2448,7 +2651,7 @@ export class ActionPlans {
         const miss = unbranched(ph, sc.phases);
         if (miss.length) out.push({ check: "unbranched", scenario: sc.scenario, phase: ph.id, outcomes: miss,
           says: localize("action-plans.says.phase_checkpoint_leads", "phase {id}'s checkpoint leads nowhere when judged {miss}", { id: String(ph.id), miss: String(miss.join(" or ")) }) });
-        const hostile = ph.options.some((x) => byId.get(x) && outward(byId.get(x)));
+        const hostile = ph.options.some((x) => { const bx = byId.get(x); return bx && outward(bx); });
         if (hostile && !(ph.checkpoint && !unbranched(ph, sc.phases).includes("not_met")))
           out.push({ check: "no_hostile_branch", scenario: sc.scenario, phase: ph.id,
             says: localize("action-plans.index.phase_id_addresses_someone_outside", "phase {id} addresses someone outside the team and has no branch for a hostile response (a refusal, obstruction or retaliation): give it a checkpoint whose not_met judgement leads somewhere", { id: String(ph.id) }) });
@@ -2457,25 +2660,30 @@ export class ActionPlans {
     return out.map((c) => ({ ...c, informs: CHECK_SAYS }));
   }
 
-  /** R7: the plans the viewer may see, in id order, at most 200 per page. */
+  /** R7: the plans the viewer may see, in id order, at most 200 per page. @param {PlansForArgs} [args] @returns {Answer<PlansPage>} */
   plansFor({ project = null, subject = null, state = null, after = null, limit = null, viewer } = {}) {
     const cap = Number.isInteger(Number(limit)) && Number(limit) > 0 ? Math.min(Number(limit), PLANS_PAGE_MAX) : PLANS_PAGE_MAX;
+    const ns = normSubject(subject);
     const s = subject === null || subject === undefined || subject === "" ? null
-      : typeof subject === "string" ? subject : (normSubject(subject) ? subjectKey(normSubject(subject)) : "\u0000");
+      : typeof subject === "string" ? subject : (ns ? subjectKey(ns) : "\u0000");
     const see = this.#sight(viewer);
     /* R35: a matter the viewer may not see finds nothing, so a plan's holding it is not told. */
     const asked = s === null ? null : subjectOfKey(s);
     if (asked && !see.subject(asked)) return { ok: true, items: [], truncated: false, cursor: null, limit: cap };
-    const where = [], args = [];
+    /** @type {string[]} */
+    const where = [];
+    /** @type {unknown[]} */
+    const args = [];
     if (project) { where.push("p.project_id=?"); args.push(String(project)); }
     if (state) { where.push("p.state=?"); args.push(String(state)); }
     if (s !== null) { where.push("EXISTS (SELECT 1 FROM plan_subjects x WHERE x.plan_id=p.plan_id AND x.skey=? AND x.removed_seq IS NULL)"); args.push(s); }
     let cursor = after ? String(after) : "";
+    /** @type {PlanListed[]} */
     const items = [];
     let truncated = false;
     for (;;) {
-      const rows = this.#rows(`SELECT * FROM plans p WHERE p.plan_id > ? ${where.length ? `AND ${where.join(" AND ")}` : ""}
-                               ORDER BY p.plan_id LIMIT ?`, cursor, ...args, cap + 1);
+      const rows = /** @type {PlanRow[]} this module's own `plans` rows */ (this.#rows(`SELECT * FROM plans p WHERE p.plan_id > ? ${where.length ? `AND ${where.join(" AND ")}` : ""}
+                               ORDER BY p.plan_id LIMIT ?`, cursor, ...args, cap + 1));
       for (const r of rows) {
         cursor = r.plan_id;
         if (!this.#sees(r.project_id, viewer)) continue;
@@ -2490,21 +2698,24 @@ export class ActionPlans {
       }
       if (truncated || rows.length <= cap) break;
     }
-    return { ok: true, items, truncated, cursor: truncated ? items.at(-1).id : null, limit: cap };
+    return { ok: true, items, truncated, cursor: truncated ? found(items.at(-1), "Cannot read properties of undefined (reading 'id')").id : null, limit: cap };
   }
 
-  /** R17: for open plans, the checkpoints whose day has come and that no member has judged, oldest first. */
+  /** R17: for open plans, the checkpoints whose day has come and that no member has judged, oldest first.
+   *  @param {DueArgs} [args] @returns {Answer<CheckpointsDue>} */
   checkpointsDue({ nowMs, limit } = {}) {
-    const now = Number.isFinite(nowMs) ? nowMs : this.#nowMs();
-    const cap = Number.isInteger(limit) && limit > 0 ? Math.min(limit, DUE_MAX) : DUE_MAX;
+    const now = typeof nowMs === "number" && Number.isFinite(nowMs) ? nowMs : this.#nowMs();
+    const cap = typeof limit === "number" && Number.isInteger(limit) && limit > 0 ? Math.min(limit, DUE_MAX) : DUE_MAX;
+    /** @type {DueCheckpoint[]} */
     const items = [];
-    for (const r of this.#rows(`SELECT plan_id FROM plans WHERE state='open' ORDER BY plan_id`)) {
-      const p = this.#plan(r.plan_id, null);
+    for (const r of /** @type {{ plan_id: string }[]} this module's own `plans` rows */ (this.#rows(`SELECT plan_id FROM plans WHERE state='open' ORDER BY plan_id`))) {
+      /* every plan reads for an internal read */
+      const p = found(this.#plan(r.plan_id, null), "Cannot read properties of null (reading 'id')");
       const asides = this.#asides(p.id);
       for (const sc of this.#scenarios(p.id).filter((x) => !asides.has(x.scenario))) {
         const { judged, times } = this.#timed(p, sc, null, now);
         for (const ph of sc.phases) {
-          const t = times.get(ph.id);
+          const t = found(times.get(ph.id), "Cannot read properties of undefined (reading 'due')");
           if (!t.due || msOf(t.due) > now || judged.has(ph.id)) continue;
           items.push({ plan: p.id, project: p.project, scenario: sc.scenario, version: sc.version, phase: ph.id,
                        set_by: sc.author, due: t.due, days_since_due: Math.floor((now - msOf(t.due)) / DAY_MS) });
@@ -2517,21 +2728,23 @@ export class ActionPlans {
   }
 
   /* R34: the plan's planning runs, oldest first: those recorded at their open, and any that proposed. */
+  /** @param {string} planId @returns {string[]} */
   #planRuns(planId) {
-    const runs = this.#rows(`SELECT run, opened_at FROM plan_runs WHERE plan_id=?`, planId).map((r) => ({ run: r.run, at: r.opened_at }));
-    for (const r of this.#rows(`SELECT run, MIN(at) AS at FROM plan_option_proposals WHERE plan_id=? AND run IS NOT NULL GROUP BY run`, planId))
+    const runs = /** @type {RunRow[]} this module's own `plan_runs` rows (two of their columns) */ (this.#rows(`SELECT run, opened_at FROM plan_runs WHERE plan_id=?`, planId)).map((r) => ({ run: r.run, at: r.opened_at }));
+    for (const r of /** @type {{ run: string, at: string }[]} this module's own `plan_option_proposals` rows */ (this.#rows(`SELECT run, MIN(at) AS at FROM plan_option_proposals WHERE plan_id=? AND run IS NOT NULL GROUP BY run`, planId)))
       if (!runs.some((x) => x.run === r.run)) runs.push({ run: r.run, at: r.at });
     return runs.sort((a, b) => instantOrder(a.at, b.at) || (a.run < b.run ? -1 : 1)).map((r) => r.run);
   }
   /* R34: every proposal of a planning run, in the run's order (R31's submission order, the assistant's order of
      strength, strongest first), with no cut-off and no paging (Actions D17, K2443). */
+  /** @param {string} planId @param {string} run @param {Sight} see @param {PlanViewer | undefined} viewer @returns {ProposalView[]} */
   #tray(planId, run, see, viewer) {
-    return this.#rows(`SELECT * FROM plan_option_proposals WHERE plan_id=? AND run=? ORDER BY run_ord`, planId, run)
+    return /** @type {ProposalRow[]} this module's own `plan_option_proposals` rows */ (this.#rows(`SELECT * FROM plan_option_proposals WHERE plan_id=? AND run=? ORDER BY run_ord`, planId, run))
       .map((r) => this.#proposalView(r, see, viewer));
   }
 
   /** R34: the tray: every proposal of a planning run, in the run's order, strongest first; the order is the only sign
-   *  of strength, and nothing is cut off or paged. */
+   *  of strength, and nothing is cut off or paged. @param {PlanProposalsArgs} [args] @returns {Answer<PlanProposals>} */
   planProposals({ plan, run, viewer } = {}) {
     const p = this.#plan(plan, viewer);
     if (!p) return noSuchPlan(plan);
@@ -2551,13 +2764,14 @@ export class ActionPlans {
    *  `plan-work` opens its re-examination run. While a planning run of this plan is running it opens none and answers
    *  that run (`existed: true`). It records no option, proposal or disposition: a member's own proposal is
    *  `optionPropose` (R11). A refusal of `ai-runs.open` is passed through unchanged. */
+  /** @param {PlanAskArgs} [args] @returns {Promise<Answer<PlanAsked> | OpenAnswer>} */
   async planAsk(args = {}) {
     const { plan, author, viewer } = args;
-    const m = this.#member(author);
-    if (m) return m;
+    if (!isNamed(author)) return machineCannotPlan();
     const p = this.#plan(plan, viewer);
     if (!p) return noSuchPlan(plan);
     if (p.state === "closed") return refusePlanClosed(p.id);
+    /** @type {string | null} */
     let held = this.#runningRun(p.id);
     if (!held && this.#asking.has(p.id)) {
       const run = await this.#asking.get(p.id);
@@ -2574,16 +2788,19 @@ export class ActionPlans {
     const opening = ai.open({ run, contextType: "project", contextId: p.project, mode: "plan", plan: p.id,
       label: localize("action-plans.label.asking_assistant_options", "asking the assistant for options on a plan"), principalPlane: who, principalClaude: who, skillVersion: ASK_SKILL,
       bounds: ASK_BOUNDS.map((b) => ({ ...b })), actor: who, viewer: who });
-    this.#asking.set(p.id, Promise.resolve(opening).then((r) => (r && r.started === true && r.ok !== false ? run : null), () => null));
+    this.#asking.set(p.id, Promise.resolve(opening).then((r) => (r && r.started === true && ("ok" in r ? r.ok : undefined) !== false ? run : null), () => null));
+    /** @type {OpenAnswer} */
     let r;
     try { r = await opening; }
     finally { this.#asking.delete(p.id); }
-    if (!r || r.started !== true || r.ok === false) return r;
+    if (!r || r.started !== true || ("ok" in r ? r.ok : undefined) === false) return r;
     return { ok: true, plan: p.id, run: r.run ?? run, started: true };
   }
   /* R51: a planning run of the plan that is running now (recorded at its open, R32), or null. */
+  /** @param {string} planId @returns {string | null} */
   #runningRun(planId) {
-    for (const r of this.#rows(`SELECT run FROM plan_runs WHERE plan_id=? ORDER BY opened_at DESC, run DESC`, planId)) {
+    for (const r of /** @type {{ run: string }[]} this module's own `plan_runs` rows */ (this.#rows(`SELECT run FROM plan_runs WHERE plan_id=? ORDER BY opened_at DESC, run DESC`, planId))) {
+      /** @type {RunFacts | null} */
       let live = null;
       try { live = this.aiRuns.runFor(r.run, null); } catch (e) { if (e instanceof ProviderAbsent) throw e; }
       if (live && live.status === "running") return r.run;
@@ -2591,7 +2808,8 @@ export class ActionPlans {
     return null;
   }
 
-  /** R30 (fills ai-runs R47): a planning run is opened over an open plan of its project, by a member who has joined it. */
+  /** R30 (fills ai-runs R47): a planning run is opened over an open plan of its project, by a member who has joined it.
+   *  @param {PlanRunCheckArgs} [args] @returns {Refusal | RelayedRefusal | null} */
   planRunCheck({ contextType, contextId, plan, actor, viewer } = {}) {
     const p = this.#plan(plan, viewer);
     if (!p) return noSuchPlan(typeof plan === "string" ? plan : null);
@@ -2604,7 +2822,8 @@ export class ActionPlans {
     return this.membership.projectAuthority(p.project, actor, "joined", "opening a planning run") || null;
   }
 
-  /** R32: a planning run's opening, recorded with the project's `work_kinds` as they stood then (ai-runs R43). */
+  /** R32: a planning run's opening, recorded with the project's `work_kinds` as they stood then (ai-runs R43).
+   *  @param {RunOpenedArgs} [args] @returns {void} */
   runOpened({ run } = {}) {
     try {
       const r = this.aiRuns.runFor(run, null);
@@ -2619,21 +2838,24 @@ export class ActionPlans {
 }
 
 /* R38: duties' reader for a viewer: an internal read (no viewer) is duties' own internal reader. */
+/** @param {PlanViewer | undefined} viewer @returns {string | typeof DUTIES_INTERNAL} */
 const dutyViewer = (viewer) => (viewer === null || viewer === undefined ? DUTIES_INTERNAL : viewer);
 /* R38: the day a civil-time date or due date names (its latest candidate when uncertain), or null. */
+/** @param {unknown} d @returns {string | null} */
 function dayIn(d) {
   if (typeof d === "string") return /^\d{4}-\d{2}-\d{2}/.test(d) ? d.slice(0, 10) : null;
   if (!isObj(d) || d.undetermined) return null;
-  if (Array.isArray(d.candidates) && d.candidates.length) return dayIn(d.candidates[d.candidates.length - 1]);
+  if (isList(d.candidates) && d.candidates.length) return dayIn(d.candidates[d.candidates.length - 1]);
   return dayIn(d.value ?? d.date ?? null);
 }
 /* R38: when a derived state began to hold: overdue the day after the due date (after its latest candidate, K1444 (i)),
    met or met late the matched event's day; otherwise the read itself. */
+/** @param {Occurrence} occ @param {number} nowMs @returns {number} */
 function derivedSince(occ, nowMs) {
-  if (occ.state === "overdue") { const d = dayIn(occ.due && occ.due.date); return d ? Date.parse(`${d}T00:00:00Z`) + DAY_MS : nowMs; }
+  if (occ.state === "overdue") { const d = dayIn(occ.due && "date" in occ.due ? occ.due.date : undefined); return d ? Date.parse(`${d}T00:00:00Z`) + DAY_MS : nowMs; }
   if (occ.state === "met" || occ.state === "met_late") {
-    const ev = (occ.evidence || []).find((e) => e && e.when);
-    const d = ev ? dayIn(ev.when) : null;
+    const ev = (occ.evidence || []).find((e) => e && "when" in e && e.when);
+    const d = ev && "when" in ev ? dayIn(ev.when) : null;
     return d ? Date.parse(`${d}T00:00:00Z`) : nowMs;
   }
   return nowMs;
@@ -2641,7 +2863,9 @@ function derivedSince(occ, nowMs) {
 
 /* R6 (T45): the decision log, from the history as the viewer reads it: each choice and decline, scenario set aside or
    restored, pause and resume, start-first reason and the close, with its reason and date, oldest first. */
+/** @param {HistoryEntry[]} history @returns {Decision[]} */
 function decisionsOf(history) {
+  /** @type {Decision[]} */
   const out = [];
   for (const h of history) {
     const base = { by: h.author, at: h.at };
@@ -2661,30 +2885,36 @@ function decisionsOf(history) {
 }
 
 /* R43: a mark's label: machine work, written by the plan's re-examination; it decides nothing. */
+/** @type {Readonly<MarkLabel>} */
 const MARK_LABEL = Object.freeze({ machine_work: true, by: "plan-work", says: word("action-plans.says.marked_plan_examination") });
 /* R43: the response that caused a mark, `{action, ord}`; null when it is not one. */
+/** @param {unknown} c @returns {MarkCause | null} */
 function causeOf(c) {
-  if (typeof c === "string") { const m = /^([^#\s]{1,120})#(\d{1,6})$/.exec(c); return m ? { action: m[1], ord: Number(m[2]) } : null; }
+  if (typeof c === "string") { const m = /^([^#\s]{1,120})#(\d{1,6})$/.exec(c); return m ? { action: found(m[1], "a matched group is held"), ord: Number(m[2]) } : null; }
   return isObj(c) && isToken(c.action) && Number.isInteger(Number(c.ord)) && Number(c.ord) >= 0 ? { action: c.action, ord: Number(c.ord) } : null;
 }
 /* R43: what is wrong with a mark, or null. */
+/** @param {unknown} m @returns {string | null} */
 function markFault(m) {
-  if (!isObj(m) || !MARK_KINDS.includes(m.kind)) return `a mark's kind is one of ${MARK_KINDS.join(", ")}`;
+  if (!isObj(m) || !isIn(MARK_KINDS, m.kind)) return `a mark's kind is one of ${MARK_KINDS.join(", ")}`;
   if (typeof m.why !== "string" || !m.why.trim() || m.why.length > WHY_MAX) return `a mark says why, in 1 to ${WHY_MAX} characters`;
   if (m.kind === "option_changed" && !isToken(m.option)) return "an option_changed mark names the option";
   if (m.kind === "phase_start_holds" && !(Number.isSafeInteger(Number(m.scenario)) && Number(m.scenario) >= 1 && isToken(m.phase)))
     return "a phase_start_holds mark names the scenario and the phase";
-  if (m.kind === "next_routes" && !(Array.isArray(m.routes) && m.routes.length >= 1 && m.routes.length <= 20 && m.routes.every((r) => isLine(r, 200))))
+  if (m.kind === "next_routes" && !(isList(m.routes) && m.routes.length >= 1 && m.routes.length <= 20 && m.routes.every((r) => isLine(r, 200))))
     return "a next_routes mark names 1 to 20 routes";
   return null;
 }
+/* A next_routes mark that passed `markFault` names its routes in a list. */
+/** @param {ObjRead} m a mark `markFault` passed @returns {MarkWrite} */
 function normMark(m) {
   return { kind: m.kind, why: m.why, ...(m.kind === "option_changed" ? { option: m.option } : {}),
            ...(m.kind === "phase_start_holds" ? { scenario: Number(m.scenario), phase: m.phase } : {}),
-           ...(m.kind === "next_routes" ? { routes: [...m.routes] } : {}) };
+           ...(m.kind === "next_routes" && isList(m.routes) ? { routes: [...m.routes] } : {}) };
 }
 
 /* R7, R35: the subject a key (R3's identity) names; null for a string that is not one. */
+/** @param {string} k @returns {Subject | null} */
 function subjectOfKey(k) {
   const m = /^inquiry:(.+)$/.exec(k) || /^outcome:([^#]+)#(.+)$/.exec(k);
   if (!m) return null;
@@ -2698,6 +2928,7 @@ function subjectOfKey(k) {
 
 /* R18 (actions R74): the member's premise override as given, `{ground, reason}` (a bare string is its reason); null
    when none. The ground is passed to the action as stated: actions judges it (OVERRIDE_NO_GROUND, OVERRIDE_GROUND_REFUSED). */
+/** @param {unknown} o @returns {PremiseOverride | null} */
 function overrideOf(o) {
   if (o === undefined || o === null) return null;
   if (!isObj(o)) return { reason: String(o) };
@@ -2705,7 +2936,9 @@ function overrideOf(o) {
 }
 /* R18: a ground's lines in the action's front matter, as actions writes them (`ground_kind`, `ground_citation`, ...); a
    ground that is not a flat map is written as its kind, for actions to refuse, never dropped. */
+/** @param {unknown} g @returns {string[]} */
 function groundLines(g) {
+  /** @param {unknown} v @returns {string} */
   const word = (v) => q(typeof v === "string" ? v : JSON.stringify(v ?? ""));
   if (!isObj(g)) return [`  ground_kind: ${word(g)}`];
   return Object.entries(g).filter(([k]) => /^[a-z]{1,20}$/.test(k)).map(([k, v]) => `  ground_${k}: ${word(v)}`);
@@ -2715,7 +2948,8 @@ function groundLines(g) {
  *  pending clock entries with their bases, a `rests_on` leg to each subject's inquiry or determination, `plan` and
  *  `option`, `contact`, `breach` and `premise_override` when given; and the plan's `project`, so the action is fenced
  *  by the plan's project's sight (promotion R53; R25, DEC-36; K2851). A machine proposal's disclosure is not carried
- *  (R32): the member's adoption made the option the group's. */
+ *  (R32): the member's adoption made the option the group's.
+ *  @param {ActionDocumentArgs} args @returns {string} */
 export function actionDocument({ fields, kind, project = null, plan, option, contact, breach, override, at }) {
   const legs = [...new Set((fields.subjects || []).map((s) => (s.kind === "inquiry" ? s.inquiry : s.determination)))];
   const a = fields.addressee;
@@ -2893,61 +3127,78 @@ for (const name of ["optionPropose", "planAsk"]) {
   } });
 }
 
+/** @type {WeakMap<ActionPlansHost, ActionPlans>} */
 const instances = new WeakMap();
+
+/** A provider handed in, else its factory, called when it is first needed (`#dep`).
+ *  @template T @param {Given<T> | undefined} given @param {() => T} make @returns {Given<T>} */
+const lazy = (given, make) => (given !== undefined ? given : () => make());
 
 /** K61: the one instance per host, created on the first call with `deps`. It migrates its tables, declares them to
  *  purge (R27), registers its check and projection with promotion (R21, R24, R27), and its planning-run check and run
- *  listener with ai-runs (R30, R32). */
+ *  listener with ai-runs (R30, R32).
+ *  @param {ActionPlansHost} host the Durable Object's state @param {ActionPlansDeps | null} [deps] read on the first call
+ *  for that host only @returns {ActionPlans} the same instance for every caller on one host */
 export function actionPlansOf(host, deps) {
   let i = instances.get(host);
   if (!i) {
+    /** @type {ActionPlansDeps} */
     const d = deps || {};
     const storage = d.storage || host.storage;
     const record = d.record || recordOf(host);
     const membership = d.membership || membershipOf(host, { record });
     const promotion = d.promotion || promotionOf(host, { record, membership });
     const base = { record, membership, promotion };
-    const lazy = (name, make) => (d[name] !== undefined ? d[name] : () => make());
-    i = new ActionPlans({ ...d, storage, record, membership, promotion,
-      legEarning: lazy("legEarning", () => legEarningOf(host, base)),
-      strength: lazy("strength", () => strengthOf(host, base)),
-      basisVersions: lazy("basisVersions", () => basisVersionsOf(host, base)),
-      conformance: lazy("conformance", () => conformanceOf(host, base)),
-      standards: lazy("standards", () => standardsOf(host, base)),
-      actions: lazy("actions", () => actionsOf(host, base)),
-      clocks: lazy("clocks", () => actionClocksOf(host, base)),
-      escalation: lazy("escalation", () => escalationOf(host, base)),
-      filings: lazy("filings", () => filingsOf(host, base)),
-      duties: lazy("duties", () => dutiesOf(host, base)),
-      aiRuns: lazy("aiRuns", () => aiRunsOf(host)) });
-    instances.set(host, i);
-    i.migrate();
+    const made = new ActionPlans({ ...d, storage, record, membership, promotion,
+      legEarning: lazy(d.legEarning, () => legEarningOf(host, base)),
+      strength: lazy(d.strength, () => strengthOf(host, base)),
+      basisVersions: lazy(d.basisVersions, () => basisVersionsOf(host, base)),
+      conformance: lazy(d.conformance, () => conformanceOf(host, base)),
+      standards: lazy(d.standards, () => standardsOf(host, base)),
+      actions: lazy(d.actions, () => actionsOf(host, base)),
+      clocks: lazy(d.clocks, () => actionClocksOf(host, base)),
+      escalation: lazy(d.escalation, () => escalationOf(host, base)),
+      filings: lazy(d.filings, () => filingsOf(host, base)),
+      duties: lazy(d.duties, () => dutiesOf(host, base)),
+      aiRuns: lazy(d.aiRuns, () => aiRunsOf(host)) });
+    i = made;
+    instances.set(host, made);
+    made.migrate();
     record.declarePurge("action-plans", ACTION_PLANS_TABLES);
-    promotion.registerStep("action-plans", { check: (c) => i.check(c), project: (c) => i.project(c) });
+    promotion.registerStep("action-plans", { check: (c) => made.check(c), project: (c) => made.project(c) });
+    /** @type {AiRuns | null} */
     let runs = null;
-    try { runs = i.aiRuns; } catch { runs = null; }
+    try { runs = made.aiRuns; } catch { runs = null; }
     if (runs) {
-      runs.registerOpenCheck("action-plans", "plan", (a) => i.planRunCheck(a));
-      runs.onRunOpened("action-plans", (e) => i.runOpened(e));
+      runs.registerOpenCheck("action-plans", "plan", /** @param {PlanRunCheckArgs} a */ (a) => made.planRunCheck(a));
+      runs.onRunOpened("action-plans", /** @param {RunOpenedArgs} e */ (e) => made.runOpened(e));
     }
   }
   return i;
 }
 
-/** Which purge declaration names one of this module's tables (record-core R21). */
+/** Which purge declaration names one of this module's tables (record-core R21). A table is named by a string or by an
+ *  object's `name`. @param {unknown} t @returns {boolean} */
 export function actionPlansOwns(t) {
-  const name = typeof t === "string" ? t : t && t.name;
+  const name = typeof t === "string" ? t : (typeof t === "object" || typeof t === "function") && t !== null && "name" in t ? t.name : undefined;
   return ACTION_PLANS_TABLES.some((x) => x.name === name);
 }
 
 /** The module's ops (K3, K671), as entries of the plane's op map; `plane`'s store (`src/plane/store.mjs`) spreads them
  *  into its dispatch. `viewer`, `author`, `proposer` and `principal` are the control plane's stamps, read from the
- *  query and set after the body, so a caller's own copy never wins. */
+ *  query and set after the body, so a caller's own copy never wins.
+ *  @param {ActionPlans} m @param {URL} url the request's URL, its query the stamps and named fields @param {unknown} body
+ *  the request's body (this module's own op's request, R2) @returns {ActionPlansOps} */
 export function actionPlansOps(m, url, body) {
+  /** @param {string} k @returns {string | null} */
   const qp = (k) => url.searchParams.get(k);
-  const b = body && typeof body === "object" && !Array.isArray(body) ? body : {};
+  /** @type {ObjRead} */
+  const b = isObj(body) ? body : {};
+  /** @param {string} k @returns {unknown} */
   const pick = (k) => (url.searchParams.has(k) ? qp(k) : b[k] ?? null);
+  /** @param {ObjRead} [extra] */
   const stamped = (extra = {}) => ({ ...b, ...extra, author: qp("author"), viewer: qp("viewer") });
+  /** @returns {number | undefined} */
   const now = () => { const n = Number(qp("now")); return Number.isFinite(n) && qp("now") !== null ? n : undefined; };
   return {
     planopen: () => m.planOpen(stamped({ project: pick("project"), title: pick("title") })),
