@@ -792,7 +792,7 @@ export class Filings {
   }
 
   /* R11, R14, R19: the one answer for a packet (or version) that is absent or whose action the viewer may not see. */
-  /** @param {unknown} id */
+  /** @param {unknown} id @returns {FilingsRefusal & { id: string | null }} */
   #noPacket(id) {
     /* DEC-49 REGION is-no-such-packet */
     return { ok: false, reason: "NO_SUCH_PACKET", id: str(id),
@@ -2506,6 +2506,15 @@ export class Filings {
    *    contestable: VenueGrade[], source: string }} VenueStandard */
   /** R10 (T45): a counsel matter's privilege marking and its warning on sharing outside.
    *  @typedef {{ key: string, text: string, warning: { key: string, text: string } }} PacketPrivileged */
+  /** R33: one lane of the chronology as a packet's `sections` column holds it (its own column, R2), as `render` reads it.
+   *  @typedef {{ readonly label?: unknown, readonly items?: readonly JsonObject[], readonly placed_nowhere?: readonly JsonObject[],
+   *    readonly sources?: readonly { readonly source?: unknown, readonly error?: unknown, readonly items?: readonly JsonObject[] }[] }} LaneColumn */
+  /** R9, R10, R33: one section of a packet as its `sections` column holds it (its own column, R2), as `render` reads it.
+   *  @typedef {{ readonly title?: unknown, readonly marking: string, readonly privileged?: PacketPrivileged | null,
+   *    readonly says?: string, readonly text?: unknown, readonly items?: readonly JsonObject[], readonly undated?: readonly JsonObject[],
+   *    readonly lanes?: { readonly world?: LaneColumn, readonly ours?: LaneColumn } }} SectionColumn */
+  /** R9: a packet's `sections` column decoded: each section by its name, the exhibits (R9, R25) with their items.
+   *  @typedef {{ readonly [name: string]: SectionColumn } & { readonly exhibits?: SectionColumn & { readonly items: readonly JsonObject[] } }} SectionsColumn */
   /** conformance R3, R25: a determination's act as `#det` answers it, member by member.
    *  @typedef {ActRead & { readonly evidence?: unknown, readonly event?: unknown, readonly actor?: unknown }} DetAct */
   /** R8 (K252): a standard a determination names, read under `id`, with its outcome and comparison rows.
@@ -3297,7 +3306,7 @@ export class Filings {
     const counsel = parse(r.counsel);
     const marking = counselMarking(counsel);
     const causes = this.#basisChanged(parse(r.basis) || {}, viewer);
-    const sections = parse(r.sections);
+    const sections = /** @type {SectionsColumn | null} its own column (R2) */ (parse(r.sections));
     /* R10: the privilege marking, as the version was assembled with it (every section carries it) */
     const privileged = Object.values(sections || {}).map((x) => x && x.privileged).find(Boolean) || null;
     return { ok: true, id: r.packet_id, version: Number(r.version), action: r.action_id,
@@ -3323,14 +3332,18 @@ export class Filings {
     return { ...this.#version(r, unstated(rows), viewer), exports };
   }
 
-  /** R10: the packet's bytes: one Markdown document, the marking on its head, every section and its manifest. */
+  /** R10: the packet's bytes: one Markdown document, the marking on its head, every section and its manifest.
+   *  @param {{ readonly disclosure?: string | null, readonly id: string, readonly version: number, readonly marking: string,
+   *    readonly privileged?: PacketPrivileged | null, readonly action: string,
+   *    readonly head: { readonly assembled_by: string, readonly at: string }, readonly sections: SectionsColumn | null }} v
+   *    a version as `counselPacketRead` answers it @returns {string} */
   static render(v) {
     /* R24: the override's disclosure is the first line of the face. */
     /* R10 (T45): a counsel matter's privilege marking and warning beside the marking, on the head and every section */
-    const priv = (p) => (p ? [p.text, p.warning ? p.warning.text : null].filter(Boolean).flatMap((t) => [t, ""]) : []);
+    const priv = (/** @type {PacketPrivileged | null | undefined} */ p) => (p ? [p.text, p.warning ? p.warning.text : null].filter(Boolean).flatMap((t) => [t, ""]) : []);
     const lines = [...(v.disclosure ? [v.disclosure, ""] : []), word("filings.counsel_packet_version", { id: v.id, version: v.version }), "", v.marking, "",
                    ...priv(v.privileged), word("filings.action_assembled", { action: v.action, assembled_by: v.head.assembled_by, at: v.head.at }), ""];
-    const item = (x) => `- ${JSON.stringify(x)}`;
+    const item = (/** @type {unknown} */ x) => `- ${JSON.stringify(x)}`;
     for (const s of Object.values(v.sections || {})) {
       lines.push(`## ${s.title}`, "", s.marking, "", ...priv(s.privileged));
       if (s.says) lines.push(s.says, "");
