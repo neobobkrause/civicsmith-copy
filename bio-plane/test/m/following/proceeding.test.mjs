@@ -173,7 +173,7 @@ test("R29 a read by refreshRegister (an account-gated register) hands its captur
    `HeldAction.proceeding` takes no null, which ACT-4 holds. */
 /** @param {string} id @param proceeding @param {HeldClockEntry[]} clock */
 const act = (id, proceeding, clock) => ({ id, proceeding, clock });
-/** @param {string} date @param {string} [owed_by] @param {string} [status] @param {{basis?: string}} [extra] @returns {HeldClockEntry} */
+/** @param {string} date @param {string} [owed_by] @param {string} [status] @param {{status?: string, owed_by?: string, date?: string, basis?: string | null, text?: string | null}} [extra] @returns {HeldClockEntry} */
 const due = (date, owed_by = "group", status = "pending", extra = {}) => ({ status, owed_by, date, basis: "rule", text: `due ${date}`, ...extra });
 
 test("R30 proceedingDates answers two lanes, never interleaved: the proceeding's own events as events.eventsFor answers them, with today's stage, and the group's own deadlines on its actions (controls: an action of another proceeding adds nothing; a body's pending duty, a met entry are not in group)", () => {
