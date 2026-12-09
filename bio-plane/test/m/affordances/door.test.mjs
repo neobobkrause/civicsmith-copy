@@ -110,12 +110,23 @@ const VOCAB = { answered: true, result: PROFILE };
  * @property {unknown} [screens] `affordancescreens`
  * @property {unknown} [vocab] `affordancevocab`
  */
+/**
+ * The caller's four stamps the control plane hands the door (R15); a stamp not handed in is absent.
+ * @typedef {Object} Stamps
+ * @property {string | null} [viewer]
+ * @property {string | null} [identity]
+ * @property {string | null} [author]
+ * @property {string | null} [by]
+ */
+/** @type {Stamps} */
+const IRIS = { viewer: "member:iris", identity: "member:iris", author: "iris", by: "iris" };
 /** The stand-in envelope reader reads a reply the test wrote, a store's answer as the control plane's reader hands it on.
  *  @param {unknown} v @returns {v is StoreAnswer} */
 const isStoreAnswer = (v) => typeof v === "object" && v !== null;
-/** @param {Replies} [replies] @returns {DoorStandIn} */
+/** @param {Replies} [replies] @param {Stamps} [stamps] the stamps handed in, Iris's unless the test gives others
+ *  @returns {DoorStandIn} */
 const door = ({ kinds = { answered: true, result: { kinds: KINDS } }, facts = { answered: true, result: FACTS },
-                screens = SCREENS, vocab = VOCAB } = {}) => {
+                screens = SCREENS, vocab = VOCAB } = {}, stamps = IRIS) => {
   /** @type {string[]} */
   const asked = [];
   /** @type {DoorStub<unknown>} */
@@ -128,8 +139,12 @@ const door = ({ kinds = { answered: true, result: { kinds: KINDS } }, facts = { 
     doAnswer: async (r) => { const a = await r; if (!isStoreAnswer(a)) assert.fail(`a reply the test wrote: ${String(a)}`); return a; },
     storeSilent: (op, correlation) => ({ silent: op, correlation: correlation ?? null }),
     storeRefusal: (out) => ({ refusal: out }),
-    gate: GATE, viewer: "member:iris", identity: "member:iris", author: "iris", by: "iris", storeName: "bio", cls: "session",
+    gate: GATE, storeName: "bio", cls: "session",
   };
+  if (stamps.viewer !== undefined) deps.viewer = stamps.viewer;
+  if (stamps.identity !== undefined) deps.identity = stamps.identity;
+  if (stamps.author !== undefined) deps.author = stamps.author;
+  if (stamps.by !== undefined) deps.by = stamps.by;
   return { stub, deps, asked };
 };
 /** @param {string} q @returns {URL} */
@@ -179,11 +194,14 @@ test("R17 R37: the door answers the catalogue in the control plane's envelope, h
   assert.ok(!("screens" in tr) && !("wizard_scripts" in tr));
   assert.ok(!t.asked.some((u) => u.includes("affordancescreens")));
   /* R15's reading of an absent stamp: with no viewer stamped, the screens are asked with none, never `viewer=` */
+  /* a stamp not handed in is null or absent (the door's stated kind): undefined is handed in as no viewer at all */
+  /** @type {Stamps} */
+  const nullViewer = { viewer: null, identity: "member:iris", author: "iris", by: "iris" };
+  /** @type {Stamps} */
+  const noViewer = { identity: "member:iris", author: "iris", by: "iris" };
   for (const viewer of [null, undefined]) {
-    const n = door();
-    /* a stamp not handed in is null or absent (the door's stated kind): undefined is handed in as no viewer at all */
-    const { viewer: _stamped, ...unstamped } = n.deps;
-    await affordancesOp(at(""), n.stub, viewer === null ? { ...unstamped, viewer } : unstamped);
+    const n = door({}, viewer === null ? nullViewer : noViewer);
+    await affordancesOp(at(""), n.stub, n.deps);
     assert.deepEqual(n.asked, ["http://do/actionkinds", "http://do/affordancescreens?", "http://do/affordancevocab"], String(viewer));
   }
 });
@@ -210,10 +228,9 @@ test("R17 R15: with a target, the door asks the facts with the four stamps exact
     [FACTS.target, "member:iris & co", "member:pam", "token:member", "class:member"]);
   /* an absent stamp (undefined or null) is left off the query, so the facts read it null (R15): never sent as "", which
      actor_is_machine would read as no identity at all; a stamp handed in, "" included, is sent as given */
-  const b = door();
   /* identity and author not handed in (absent), by handed in null */
-  const { identity: _identity, author: _author, ...bDeps } = b.deps;
-  await affordancesOp(at(`&target=${FACTS.target}`), b.stub, { ...bDeps, by: null });
+  const b = door({}, { viewer: "member:iris", by: null });
+  await affordancesOp(at(`&target=${FACTS.target}`), b.stub, b.deps);
   const q2 = new URL(askedAt(b.asked, 1)).searchParams;
   assert.deepEqual([q2.has("identity"), q2.has("author"), q2.has("by"), q2.get("viewer")], [false, false, false, "member:iris"]);
   const c = door();
@@ -263,9 +280,9 @@ test("R22: the door only reads — it asks the store's four read routes and noth
 test("R17 R22 (N630, K1717): the door asks its questions together — the second and the profiles' are asked before the kinds have answered — so an answer costs one store round trip, with or without a target", async () => {
   for (const q of ["", `&target=${FACTS.target}`]) {
     const d = door();
-    /** @type {(value?: unknown) => void} */
     let release = () => {};
-    const held = new Promise((r) => { release = r; });
+    /** @type {Promise<void>} */
+    const held = new Promise((r) => { release = () => r(); });
     const fetch = d.stub.fetch;
     d.stub.fetch = (u) => (String(u).startsWith("http://do/actionkinds") ? held.then(() => fetch(u)) : fetch(u));
     const pending = affordancesOp(at(q), d.stub, d.deps);
