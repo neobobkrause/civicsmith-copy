@@ -1865,13 +1865,46 @@ export class Monitoring {
    *
    *  BOUNDED: four linear reads (the monitored bundles, the chain rows at their
    *  addresses, the type readings, the address settings), grouped in memory — no read per row. */
+  /** @import { PauseState, NamedRequestArgs, NamedRequestSetAnswer, NamedRequestsAnswer } from "./named-requests.mjs" */
+  /** @import { MonitoringRefusal } from "./checks.mjs" */
+  /** @import { NotAnAdmin } from "../member-roster/index.mjs" */
+  /** @import { PromoteAnswer } from "../promotion/index.mjs" */
+  /** @import { AdmitAsk, AdmitAnswer, ReportAsk, ReportAnswer } from "../host-governor/index.mjs" */
+  /** @import { Refusal as CaseImportRefusal, DocketRead, DocketReadArgs, DocketReadFailed } from "../case-import/index.mjs" */
+  /** R15: a monitored bundle as the plan reads it from the record's tables (`bundles` and the projection), each column
+   *  as the read selects it. @typedef {{bundle_id: string, monitor_frequency: string | null, monitor_last_checked: string | null,
+   *  source_locator: string | null}} MonitoredBundleRow */
+  /** R15: one version at an address, as the plan reads the captured locators, the register and the projection.
+   *  @typedef {{address_norm: string, capture_sha: string, first_retrieved: string, address: string, bundle_id: string,
+   *  monitor_enabled: number | null}} ChainRow */
+  /** R18: a contract default lengthened by the address's run of unchanged checks, and why.
+   *  @typedef {{unchanged_checks: number, since: string | null, step: number, contract_default: string, frequency: string,
+   *  basis: string}} Volatility */
+  /** BOB #31: the versions at an address that author different frequencies, and the one that governs.
+   *  @typedef {{governs: string | null, governed_by: string, authored: {bundle: string, frequency: string | null}[],
+   *  note: string}} Disagreement */
+  /** R14, R17, R18, R52: the frequency a row schedules by and which source set it (`unread`, `undetermined`,
+   *  `authored`, `contract` or `address`), with the word its version authored, the contract and content type read, why
+   *  none governs, the address's own setting in force and every one, and a contract default's lengthening.
+   *  @typedef {{monitor_frequency: string | null, frequency_source: string, authored?: string, contract?: string | null,
+   *  content_type?: string | null, why?: string, address_frequency?: SettingView, volatility?: Volatility,
+   *  frequency_settings?: SettingView[]}} PlanCadence */
+  /** R15: one subject of the plan: an address with the version it checks (or a bundle scheduled as itself), every
+   *  version it stands for, what governs its frequency (`PlanCadence`), its end dates, the address a setting at it governs
+   *  and the versions that ask there.
+   *  @typedef {{bundle_id: string, monitor_last_checked: string | null, address: string | null, versions: string[],
+   *  address_basis?: string, newer_unmonitored?: string[], end_settings?: EndView[], setting_address: string | null,
+   *  monitored_versions: string[], disagreement?: Disagreement} & PlanCadence} MonitoringSubject */
+  /** R15: the plan's subjects, how many bundles ask to be monitored, and how many subjects are addresses.
+   *  @typedef {{rows: MonitoringSubject[], monitored: number, addresses: number}} MonitoringSubjects */
+  /** @returns {MonitoringSubjects} */
   subjects() {
-    const bundles = this.#rows(
+    const bundles = /** @type {MonitoredBundleRow[]} reads the record's monitored bundles, as selected */ (this.#rows(
       `SELECT b.bundle_id AS bundle_id, bp.monitor_frequency AS monitor_frequency,
               bp.monitor_last_checked AS monitor_last_checked, bp.source_locator AS source_locator
          FROM bundles b JOIN ${PROJECTION_TABLE} bp ON bp.bundle_id = b.bundle_id
-        WHERE bp.monitor_enabled = 1`);
-    const chain = this.#rows(
+        WHERE bp.monitor_enabled = 1`));
+    const chain = /** @type {ChainRow[]} reads the record's versions at those addresses, as selected */ (this.#rows(
       `SELECT cl.address_norm AS address_norm, cl.capture_sha AS capture_sha,
               MIN(cl.first_retrieved) AS first_retrieved, MIN(cl.address) AS address,
               r.bundle_id AS bundle_id, bp.monitor_enabled AS monitor_enabled
@@ -1885,43 +1918,65 @@ export class Monitoring {
                   JOIN ${PROJECTION_TABLE} bp2 ON bp2.bundle_id = r2.bundle_id
                  WHERE bp2.monitor_enabled = 1)
         GROUP BY cl.address_norm, cl.capture_sha, r.bundle_id
-        ORDER BY cl.address_norm, MIN(cl.first_retrieved), cl.capture_sha, r.bundle_id`);
-    const types = new Map(), typesRaw = new Map();
-    for (const t of this.#rows(`SELECT * FROM monitor_address_type`)) {
+        ORDER BY cl.address_norm, MIN(cl.first_retrieved), cl.capture_sha, r.bundle_id`));
+    /** @type {Map<string, MonitorAddressTypeRow>} */
+    const types = new Map([]);
+    /** @type {Map<string, MonitorAddressTypeRow>} */
+    const typesRaw = new Map([]);
+    for (const t of /** @type {MonitorAddressTypeRow[]} decodes its own table's rows */ (this.#rows(`SELECT * FROM monitor_address_type`))) {
       types.set(t.address_norm, t);
       typesRaw.set(t.address, t);
     }
     /* R52: every address's settings, oldest first; the last is the one in force (R17). */
-    const settings = new Map();
-    for (const x of this.#rows(`SELECT * FROM monitor_address_frequency ORDER BY address_norm, seq`)) {
-      if (!settings.has(x.address_norm)) settings.set(x.address_norm, []);
-      settings.get(x.address_norm).push(settingView(x));
+    /** @type {Map<string, SettingView[]>} */
+    const settings = new Map([]);
+    for (const x of /** @type {MonitorAddressFrequencyRow[]} decodes its own table's rows */ (this.#rows(`SELECT * FROM monitor_address_frequency ORDER BY address_norm, seq`))) {
+      const held = settings.get(x.address_norm) ?? [];
+      if (!settings.has(x.address_norm)) settings.set(x.address_norm, held);
+      held.push(settingView(x));
     }
     /* R71: every address's end dates, oldest first; the last is the one in force. */
-    const ends = new Map();
-    for (const x of this.#rows(`SELECT * FROM monitor_address_end ORDER BY address_norm, seq`)) {
-      if (!ends.has(x.address_norm)) ends.set(x.address_norm, []);
-      ends.get(x.address_norm).push(endView(x));
+    /** @type {Map<string, EndView[]>} */
+    const ends = new Map([]);
+    for (const x of /** @type {MonitorAddressEndRow[]} decodes its own table's rows */ (this.#rows(`SELECT * FROM monitor_address_end ORDER BY address_norm, seq`))) {
+      const held = ends.get(x.address_norm) ?? [];
+      if (!ends.has(x.address_norm)) ends.set(x.address_norm, held);
+      held.push(endView(x));
     }
-    const endsAt = (at) => (at && ends.has(at) ? { end_settings: ends.get(at) } : {});
+    /** @param {string | null} at @returns {{end_settings: EndView[]} | {}} */
+    const endsAt = (at) => {
+      const e = at ? ends.get(at) : undefined;
+      return e ? { end_settings: e } : {};
+    };
     const byId = new Map(bundles.map((b) => [b.bundle_id, b]));
     /* Every address each MONITORED bundle holds a version at, with the raw spelling. */
-    const addrsOf = new Map();
+    /** @type {Map<string, Map<string, string>>} */
+    const addrsOf = new Map([]);
     for (const c of chain) {
       if (!byId.has(c.bundle_id)) continue;
-      if (!addrsOf.has(c.bundle_id)) addrsOf.set(c.bundle_id, new Map());
-      addrsOf.get(c.bundle_id).set(c.address_norm, c.address);
+      /** @type {Map<string, string>} */
+      const a = addrsOf.get(c.bundle_id) ?? new Map([]);
+      if (!addrsOf.has(c.bundle_id)) addrsOf.set(c.bundle_id, a);
+      a.set(c.address_norm, c.address);
     }
-    const home = new Map(), lone = [];
+    /** @type {Map<string, string>} */
+    const home = new Map([]);
+    /** @type {{b: MonitoredBundleRow, basis: string | null}[]} */
+    const lone = [];
     for (const b of bundles) {
       const a = addrsOf.get(b.bundle_id);
       if (!a || a.size === 0) { lone.push({ b, basis: null }); continue; }
-      if (a.size === 1) { home.set(b.bundle_id, [...a.keys()][0]); continue; }
+      /* a map of one has its one key */
+      const only = a.size === 1 ? [...a.keys()][0] : undefined;
+      if (only !== undefined) { home.set(b.bundle_id, only); continue; }
       const own = [...a].filter(([, raw]) => raw === b.source_locator).map(([norm]) => norm);
-      if (own.length === 1) home.set(b.bundle_id, own[0]);
+      const one = own.length === 1 ? own[0] : undefined;
+      if (one !== undefined) home.set(b.bundle_id, one);
       else lone.push({ b, basis: localize("monitoring.why.captured_addresses_none", "captured at {size} addresses, none of them singly its source.locator, so it is scheduled as itself rather than assigned to one", { size: String(a.size) }) });
     }
+    /** @param {readonly MonitoredBundleRow[]} list @returns {string | null} */
     const last = (list) => {
+      /** @type {number | null} */
       let m = null;
       for (const b of list) {
         const v = b.monitor_last_checked ? Date.parse(b.monitor_last_checked) : NaN;
@@ -1933,48 +1988,59 @@ export class Monitoring {
        states only a plan has: never checked and nothing read (`unread`, due now: the check is what reads the type),
        and checked with nothing read (no interval can be derived, and inventing one to retry on is the guess this
        consumer refuses). */
+    /** @param {string | null} authored @param {MonitorAddressTypeRow | null | undefined} type @param {string | null} checked
+     *  @returns {PlanCadence} */
     const cadence = (authored, type, checked) => {
       const hasAuthored = authored != null && authored !== "";
       if (!hasAuthored && !type && !checked) return { monitor_frequency: null, frequency_source: "unread",
         why: localize("monitoring.why.frequency_authored_tick", "no frequency authored, and no tick has read what the document is: this check reads it") };
       if (!hasAuthored && !type) return { monitor_frequency: null, frequency_source: "undetermined",
         why: localize("monitoring.why.frequency_authored_check", "no frequency authored, and no check has read a document at this address (last checked {checked})", { checked: String(checked) }) };
-      if (!hasAuthored && type.contract == null) return { monitor_frequency: null, frequency_source: "undetermined",
+      if (!hasAuthored && type && type.contract == null) return { monitor_frequency: null, frequency_source: "undetermined",
         why: localize("monitoring.why.frequency_authored_content", "no frequency authored, and the content type read at this address on {read_at} is undetermined ({basis})", { read_at: String(type.read_at), basis: String(type.basis || "no basis recorded") }) };
       const c = cadenceFor(authored, type ? { contract: type.contract, content_type: type.content_type } : null);
-      return { monitor_frequency: c.frequency, frequency_source: c.source,
-               ...(hasAuthored ? { authored } : {}),
-               ...(c.source === "contract" ? { contract: c.contract, content_type: c.content_type ?? null } : {}),
-               ...(c.why ? { why: c.why } : {}) };
+      /** @type {PlanCadence} */
+      const out = { monitor_frequency: c.frequency, frequency_source: c.source };
+      if (hasAuthored && authored !== null) out.authored = authored;
+      if (c.source === "contract") { out.contract = c.contract; out.content_type = c.content_type ?? null; }
+      if (c.why) out.why = c.why;
+      return out;
     };
     /* R17 over R14's rule, then R18 over a contract default: what governs at `at` (a setting address or null), given
        R14's answer `c` and the type read there. */
+    /** @param {PlanCadence} c @param {string | null} at @param {MonitorAddressTypeRow | null | undefined} type
+     *  @returns {PlanCadence} */
     const settled = (c, at, type) => {
       const history = at ? settings.get(at) || null : null;
-      const hist = history ? { frequency_settings: history } : {};
       const current = history ? history[history.length - 1] : null;
-      if (current && current.frequency !== null)
-        return { monitor_frequency: current.frequency, frequency_source: "address",
-                 ...(c.authored != null ? { authored: c.authored } : {}), address_frequency: current,
-                 ...(current.frequency === "none"
-                   ? { why: localize("monitoring.why.address_frequency_set", "the address's own frequency, set by a member, is none: it is not checked on a clock") } : {}),
-                 ...hist };
-      if (c.frequency_source === "contract" && type && VOLATILITY_LADDER.includes(c.monitor_frequency)) {
+      const contractDefault = c.monitor_frequency;
+      /** @type {PlanCadence} */
+      let out;
+      if (current && current.frequency !== null) {
+        out = { monitor_frequency: current.frequency, frequency_source: "address" };
+        if (c.authored != null) out.authored = c.authored;
+        out.address_frequency = current;
+        if (current.frequency === "none")
+          out.why = localize("monitoring.why.address_frequency_set", "the address's own frequency, set by a member, is none: it is not checked on a clock");
+      } else if (c.frequency_source === "contract" && type && contractDefault !== null && VOLATILITY_LADDER.includes(contractDefault)) {
         const run = Number.isInteger(Number(type.unchanged_run)) ? Number(type.unchanged_run) : 0;
-        const l = lengthenedFrequency(c.monitor_frequency, run);
-        return { ...c, monitor_frequency: l.frequency,
-                 volatility: { unchanged_checks: run, since: type.run_since ?? null, step: l.step,
-                               contract_default: c.monitor_frequency, frequency: l.frequency,
-                               basis: localize("monitoring.why.check_row_found", "{run} check{plural} in a row found the substance unchanged; every {volatility_run} move the contract's {monitor_frequency} one step toward monthly, and any change or failed look returns it", { run: String(run), plural: String(run === 1 ? "" : "s"), volatility_run: String(VOLATILITY_RUN), monitor_frequency: String(c.monitor_frequency) }) }, ...hist };
-      }
-      return { ...c, ...hist };
+        const l = lengthenedFrequency(contractDefault, run);
+        out = { ...c, monitor_frequency: l.frequency,
+                volatility: { unchanged_checks: run, since: type.run_since ?? null, step: l.step,
+                              contract_default: contractDefault, frequency: l.frequency,
+                              basis: localize("monitoring.why.check_row_found", "{run} check{plural} in a row found the substance unchanged; every {volatility_run} move the contract's {monitor_frequency} one step toward monthly, and any change or failed look returns it", { run: String(run), plural: String(run === 1 ? "" : "s"), volatility_run: String(VOLATILITY_RUN), monitor_frequency: String(c.monitor_frequency) }) } };
+      } else out = { ...c };
+      if (history) out.frequency_settings = history;
+      return out;
     };
+    /** @type {MonitoringSubject[]} */
     const rows = [];
     for (const { b, basis } of lone) {
       /* A bundle with no locator gives a tick nothing to read (op=monitor refuses it
          NO_LOCATOR), so "unread, check it now" would be a promise nothing can keep. */
       const type = b.source_locator ? typesRaw.get(b.source_locator) : null;
       const at = !basis && b.source_locator ? normalizeAddress(b.source_locator) : null;
+      /** @type {PlanCadence} */
       const c = (b.monitor_frequency == null || b.monitor_frequency === "") && !b.source_locator
         ? { monitor_frequency: null, frequency_source: "undetermined",
             why: localize("monitoring.why.frequency_authored_source", "no frequency authored, and no source.locator to read a content type from") }
@@ -1988,18 +2054,25 @@ export class Monitoring {
        last member seen at an address IS its current version: recorded as the pass goes,
        never looked for again. The groups partition the chain, so the per-address work
        below is linear in it in total. */
-    const groups = new Map(), currentAt = new Map();
+    /** @type {Map<string, ChainRow[]>} */
+    const groups = new Map([]);
+    /** @type {Map<string, number>} */
+    const currentAt = new Map([]);
     for (const c of chain) {
-      if (!groups.has(c.address_norm)) groups.set(c.address_norm, []);
-      groups.get(c.address_norm).push(c);
-      if (home.get(c.bundle_id) === c.address_norm) currentAt.set(c.address_norm, groups.get(c.address_norm).length - 1);
+      const group = groups.get(c.address_norm) ?? [];
+      if (!groups.has(c.address_norm)) groups.set(c.address_norm, group);
+      group.push(c);
+      if (home.get(c.bundle_id) === c.address_norm) currentAt.set(c.address_norm, group.length - 1);
     }
     for (const [addr, versions] of groups) {
-      if (!currentAt.has(addr)) continue;
       const at = currentAt.get(addr);
+      if (at === undefined) continue;
+      /* every version homed at an address is a monitored bundle's, so each is found */
       const members = [...new Set(versions.filter((v) => home.get(v.bundle_id) === addr).map((v) => v.bundle_id))]
-        .map((id) => byId.get(id));
-      const current = byId.get(versions[at].bundle_id);
+        .flatMap((id) => { const m = byId.get(id); return m ? [m] : []; });
+      const atVersion = versions[at];
+      const current = atVersion ? byId.get(atVersion.bundle_id) : undefined;
+      if (!current) continue;
       const newer = [...new Set(versions.slice(at + 1).map((v) => v.bundle_id))]
         .filter((id) => home.get(id) !== addr);
       const authored = members.filter((m) => m.monitor_frequency != null && m.monitor_frequency !== "");
@@ -2027,8 +2100,42 @@ export class Monitoring {
    *  cannot disagree about the same instant. REC-191: over ADDRESSES (`subjects`), one row per address, each row
    *  carrying the version it checks as `bundle` and every version it stands for. Computed whether or not monitoring
    *  is configured; the ticks read `plan`, which is empty unless it is (R19). */
+  /** R32: an address's last look when it was not simply answered: its outcome and when, since when it has been absent,
+   *  where it moved to, and why it was refused. @typedef {{outcome: string, at: string, since?: string, address?: string,
+   *  reason?: string}} LastLook */
+  /** R16: what every entry of the plan states of its subject: its address and versions, which source set its frequency,
+   *  its last look, the contract and content type read, why it is scheduled as itself, the newer versions that do not
+   *  ask, a disagreement, the address's own setting in force and every one, a contract default's lengthening, and its end
+   *  dates (R17, R18, R32, R52, R71).
+   *  @typedef {{address: string | null, versions: string[], frequency_source: string, last_look?: LastLook,
+   *  contract?: string | null, content_type?: string | null, address_basis?: string, newer_unmonitored?: string[],
+   *  disagreement?: Disagreement, address_frequency?: SettingView, volatility?: Volatility,
+   *  frequency_settings?: SettingView[], end_settings?: EndView[]}} PlanAbout */
+  /** R16: a subject due: never checked and nothing read (`due_at` 0, with why), or due by its interval; with R71's
+   *  sentence when its end cannot be read. @typedef {{bundle: string, frequency: string | null, due_at: number,
+   *  interval_ms?: number, end_undetermined?: string, why?: string | undefined} & PlanAbout} PlanDue */
+  /** R16: a subject with no interval, and why. @typedef {{bundle: string, frequency: string | null,
+   *  last_checked: string | null, reason: string, end_undetermined?: string} & PlanAbout} PlanUnscheduled */
+  /** R16: a subject not yet due, and when it falls due. @typedef {{bundle: string, frequency: string | null, next_at: number,
+   *  interval_ms: number, last_checked: string | null, end_undetermined?: string} & PlanAbout} PlanScheduled */
+  /** R71: a subject past its end day, and the versions that still ask there. @typedef {{bundle: string,
+   *  frequency: string | null, last_checked: string | null, until: string, until_set: {by: string, at: string},
+   *  asked_after_end: string[]} & PlanAbout} PlanEnded */
+  /** R16: the plan: what is due, the earliest instant a subject not yet due falls due, what has no interval, what is
+   *  scheduled and what is ended, with how many bundles ask and how many subjects are addresses.
+   *  @typedef {{due: PlanDue[], next: number | null, unscheduled: PlanUnscheduled[], scheduled: PlanScheduled[],
+   *  ended: PlanEnded[], monitored: number, addresses: number}} MonitoringPlan */
+  /** @param {number} now ms since the epoch @returns {MonitoringPlan} */
   schedule(now) {
-    const due = [], unscheduled = [], scheduled = [], ended = [];
+    /** @type {PlanDue[]} */
+    const due = [];
+    /** @type {PlanUnscheduled[]} */
+    const unscheduled = [];
+    /** @type {PlanScheduled[]} */
+    const scheduled = [];
+    /** @type {PlanEnded[]} */
+    const ended = [];
+    /** @type {number | null} */
     let next = null;
     const subjects = this.subjects();
     /* R71: today's local day in the instance's zone (R34's), against which an address's end date is read; null when no
@@ -2036,28 +2143,39 @@ export class Monitoring {
     const zone = this.#zone();
     const today = zone ? localDayOf(Number.isFinite(Number(now)) ? Number(now) : this.now(), zone) : null;
     /* R32 (K5148): each address's last look when it was not simply answered, keyed on the normalised address. */
-    const looks = new Map(this.#rows(`SELECT * FROM monitor_address_look`).map((l) => [l.address_norm, l]));
+    const looks = new Map(/** @type {MonitorAddressLookRow[]} decodes its own table's rows */ (this.#rows(`SELECT * FROM monitor_address_look`))
+      .map((l) => [l.address_norm, l]));
+    /** @param {MonitoringSubject} r @returns {LastLook | null} */
     const lastLook = (r) => {
       const l = r.setting_address ? looks.get(r.setting_address) : null;
       if (!l) return null;
-      return { outcome: l.outcome, at: l.at,
-               ...(l.absent_since ? { since: l.absent_since } : {}),
-               ...(l.final_address ? { address: l.final_address } : {}),
-               ...(l.reason ? { reason: l.reason } : {}) };
+      /** @type {LastLook} */
+      const look = { outcome: l.outcome, at: l.at };
+      if (l.absent_since) look.since = l.absent_since;
+      if (l.final_address) look.address = l.final_address;
+      if (l.reason) look.reason = l.reason;
+      return look;
     };
-    const about = (r) => ({ address: r.address, versions: r.versions, frequency_source: r.frequency_source,
-      ...(lastLook(r) ? { last_look: lastLook(r) } : {}),
-      ...(r.contract ? { contract: r.contract, content_type: r.content_type } : {}),
-      ...(r.address_basis ? { address_basis: r.address_basis } : {}),
-      ...(r.newer_unmonitored ? { newer_unmonitored: r.newer_unmonitored } : {}),
-      ...(r.disagreement ? { disagreement: r.disagreement } : {}),
+    /** @param {MonitoringSubject} r @returns {PlanAbout} */
+    const about = (r) => {
+      const look = lastLook(r);
+      /** @type {PlanAbout} */
+      const a = { address: r.address, versions: r.versions, frequency_source: r.frequency_source };
+      if (look) a.last_look = look;
+      /* the contract and its content type are set together (R14's rule), so the type is always read with it */
+      if (r.contract) { a.contract = r.contract; a.content_type = r.content_type ?? null; }
+      if (r.address_basis) a.address_basis = r.address_basis;
+      if (r.newer_unmonitored) a.newer_unmonitored = r.newer_unmonitored;
+      if (r.disagreement) a.disagreement = r.disagreement;
       /* R17: the address's own frequency in force and who set it, why and when; R52: every setting at the address;
          R18: a contract default's run of unchanged checks and the step it earned. */
-      ...(r.address_frequency ? { address_frequency: r.address_frequency } : {}),
-      ...(r.volatility ? { volatility: r.volatility } : {}),
-      ...(r.frequency_settings ? { frequency_settings: r.frequency_settings } : {}),
+      if (r.address_frequency) a.address_frequency = r.address_frequency;
+      if (r.volatility) a.volatility = r.volatility;
+      if (r.frequency_settings) a.frequency_settings = r.frequency_settings;
       /* R71: every end date set at the address, oldest first */
-      ...(r.end_settings ? { end_settings: r.end_settings } : {}) });
+      if (r.end_settings) a.end_settings = r.end_settings;
+      return a;
+    };
     for (const r of subjects.rows) {
       /* R71: after its end day the address is ended: never due, read by no tick, no look written; the documents that
          still ask to be monitored there are stated, and do not restart it. */
@@ -2114,7 +2232,8 @@ export class Monitoring {
     return { due, next, unscheduled, scheduled, ended, monitored: subjects.monitored, addresses: subjects.addresses };
   }
 
-  /** The plan the cadence tick runs by: `schedule(now)`, on every instance (R19, R45). */
+  /** The plan the cadence tick runs by: `schedule(now)`, on every instance (R19, R45).
+   *  @param {number} now ms since the epoch @returns {MonitoringPlan} */
   plan(now) { return this.schedule(now); }
 
   /* ===========================================================   *  REC-26 (R21): the IDEMPOTENCE KEY, and it is shared by both firing consumers.
@@ -2142,17 +2261,21 @@ export class Monitoring {
    *  that tick's retry; a clean tick deletes it and the next cadence really does
    *  re-check, which is what stops the key from becoming a permanent mute.
    * ================================================================== */
+  /** @param {string} consumer @param {unknown} now the tick's instant, ms since the epoch; anything but a finite number
+   *  is the clock's @param {number} staleAfterMs @returns {number} the epoch */
   #openTickEpoch(consumer, now, staleAfterMs) {
-    const open = this.#one(`SELECT epoch FROM monitor_tick_epoch WHERE consumer=?`, consumer);
+    const open = /** @type {{epoch: number} | null} decodes its own table's row */
+      (this.#one(`SELECT epoch FROM monitor_tick_epoch WHERE consumer=?`, consumer));
     /* An open tick is a RETRY only while it is FRESH. Work that keeps failing
        would otherwise hold the epoch open forever and mute its own successes for
        good — the key would stop being idempotence and start being amnesia. Past
        one whole cadence the epoch is spent and the next fire is a genuinely new
        check. Compared absolutely so a suite driving the clock backwards cannot
        wedge it. */
-    if (open && Math.abs((Number.isFinite(now) ? now : this.now()) - open.epoch) < staleAfterMs)
+    const finite = typeof now === "number" && Number.isFinite(now) ? now : null;
+    if (open && Math.abs((finite !== null ? finite : this.now()) - open.epoch) < staleAfterMs)
       return open.epoch;
-    const epoch = Number.isFinite(now) ? Math.trunc(now) : this.now();
+    const epoch = finite !== null ? Math.trunc(finite) : this.now();
     this.sql.exec(
       `INSERT INTO monitor_tick_epoch (consumer, epoch, opened_at) VALUES (?, ?, ?)
        ON CONFLICT(consumer) DO UPDATE SET epoch=excluded.epoch, opened_at=excluded.opened_at`,
@@ -2164,6 +2287,7 @@ export class Monitoring {
     return epoch;
   }
 
+  /** @param {string} consumer @param {number} epoch @returns {void} */
   #closeTickEpoch(consumer, epoch) {
     this.sql.exec(`DELETE FROM monitor_tick_epoch WHERE consumer=? AND epoch=?`, consumer, epoch);
     this.sql.exec(`DELETE FROM monitor_fired WHERE consumer=? AND epoch=?`, consumer, epoch);
@@ -2173,6 +2297,7 @@ export class Monitoring {
      in the same breath. The read and the write are one statement pair with no
      await between them and the Durable Object serialises, so nothing can slip
      between them; the write lands before the caller does anything expensive. */
+  /** @param {string} consumer @param {string} subject @param {number} epoch @returns {boolean} */
   #claimFire(consumer, subject, epoch) {
     if (this.#one(`SELECT 1 x FROM monitor_fired WHERE consumer=? AND subject=? AND epoch=?`,
                   consumer, subject, epoch)) return false;
@@ -2187,11 +2312,12 @@ export class Monitoring {
    * ================================================================== */
 
   /** R30: the administrator's pause as held (record-core's setting `monitoring_paused`): `{paused: true, by, at}`, or
-   *  `{paused: false}` when never set or resumed. The pause is stated on every tick's answer and in R32's (R45). */
+   *  `{paused: false}` when never set or resumed. The pause is stated on every tick's answer and in R32's (R45).
+   *  @returns {PauseState} */
   paused() {
     const v = typeof this.record.getSetting === "function" ? this.record.getSetting(MONITOR_PAUSE_SETTING) : null;
-    return v && typeof v === "object" && v.paused === true
-      ? { paused: true, by: typeof v.by === "string" ? v.by : null, at: typeof v.at === "string" ? v.at : null }
+    return v && typeof v === "object" && "paused" in v && v.paused === true
+      ? { paused: true, by: "by" in v && typeof v.by === "string" ? v.by : null, at: "at" in v && typeof v.at === "string" ? v.at : null }
       : { paused: false };
   }
 
@@ -2204,6 +2330,13 @@ export class Monitoring {
    *  neither tick fetches anything (monitoring's and the fallback's fetches stop, and so do the docket reads, R67);
    *  `op=monitor` asked by a caller still
    *  answers, since a caller naming one bundle is not the daemon. Answers `{ok, paused, by, at}`. */
+  /** R30: the pause's answer: a required argument missing, membership's `NOT_AN_ADMIN`, the setting not written (its
+   *  refusal's reason and detail), or the pause as now held.
+   *  @typedef {{ok: false, reason: "REQUIRED_ARGUMENT_MISSING", op: "monitorpause", argument: "by" | "paused", shape: string,
+   *  error: string, detail: string} | NotAnAdmin | {ok: false, reason: string, detail: string | null}
+   *  | ({ok: true} & PauseState)} PauseAnswer */
+  /** @param {{paused?: unknown, by?: unknown}} [args] `paused` true or false and `by` the stamp, each checked here: any
+   *  other is refused @returns {PauseAnswer} */
   pause({ paused = null, by = null } = {}) {
     if (typeof by !== "string" || !by.trim())
       return { ok: false, reason: "REQUIRED_ARGUMENT_MISSING", op: "monitorpause", argument: "by",
@@ -2223,7 +2356,8 @@ export class Monitoring {
   }
 
   /** R30 (N314): an administrator here is one membership R64 names (the founder once claimed, an active member with
-   *  role `admin`) or the root of trust's credential. Any other stamp, another machine class included, is not. */
+   *  role `admin`) or the root of trust's credential. Any other stamp, another machine class included, is not.
+   *  @param {string} by @returns {boolean} */
   #administers(by) {
     if (by === MONITOR_ROOT_OF_TRUST) return true;
     return typeof this.membership.isAdministrator === "function" && this.membership.isAdministrator(by) === true;
@@ -2235,7 +2369,8 @@ export class Monitoring {
 
   /** R52 (K1019): the subject rows R15 schedules at the normalised address `norm` (rows `subjects` gives a
    *  `setting_address`), or null when none is there; with the viewer, null too when the viewer sees none of the
-   *  versions they check (R32's rule: an address is seen when the version it checks is). */
+   *  versions they check (R32's rule: an address is seen when the version it checks is).
+   *  @param {string} norm @param {Viewer} viewer @returns {MonitoringSubject[] | null} */
   #subjectsAt(norm, viewer) {
     const rows = this.subjects().rows.filter((r) => r.setting_address === norm);
     const seen = rows.filter((r) => this.membership.inSight(r.bundle_id, viewer));
@@ -2243,7 +2378,8 @@ export class Monitoring {
   }
 
   /** R52: an owner (membership R54) of a project holding a monitored document at the address: a document's project
-   *  is its `project`, or the document itself when it is a project. */
+   *  is its `project`, or the document itself when it is a project.
+   *  @param {readonly MonitoringSubject[]} rows @param {string} member @returns {boolean} */
   #ownsSourceAt(rows, member) {
     const projects = this.#projectsAt(rows);
     if (!projects.length || !member) return false;
@@ -2256,13 +2392,14 @@ export class Monitoring {
   }
 
   /** R52, R72: the projects holding the documents that ask to be monitored at the subject rows `rows` (R15's grouping):
-   *  a document's project is its `project`, or the document itself when it is a project. Sorted, each once. */
+   *  a document's project is its `project`, or the document itself when it is a project. Sorted, each once.
+   *  @param {readonly MonitoringSubject[]} rows @returns {string[]} */
   #projectsAt(rows) {
     const ids = [...new Set(rows.flatMap((r) => r.monitored_versions || []))];
     if (!ids.length) return [];
     const docs = this.#rows(`SELECT bundle_id, object_type, project FROM bundles WHERE bundle_id IN (${ids.map(() => "?").join(", ")})`, ...ids);
     return [...new Set(docs.map((d) => (d.object_type === "project" ? d.bundle_id : d.project))
-      .filter((p) => typeof p === "string" && p))].sort();
+      .flatMap((p) => (typeof p === "string" && p ? [p] : [])))].sort();
   }
 
   /** R52 (K1019; monitoring R17 as Bob agreed it, with his canned or custom reason): a member sets an address's own
@@ -2272,6 +2409,9 @@ export class Monitoring {
    *  there; a reason that is not a canned key or `custom`, or `custom` without words of 1 to 2,000 characters. A
    *  setting is never edited: a later one replaces it (null returns the address to R14's rule) and every one stays
    *  readable. Answers `{ok, address, setting, history}`. */
+  /** R52: a setting recorded: the normalised address, the setting in force and every one, and what it now means.
+   *  @typedef {{ok: true, address: string, setting: SettingView, history: SettingView[], says: string}} FrequencySet */
+  /** @param {AddressFrequencyArgs} [args] @returns {MonitoringRefusal | FrequencySet} */
   addressFrequencySet({ address = null, frequency, reason = null, reasonText = null, author = null, viewer = null } = {}) {
     const who = typeof author === "string" ? author.trim() : "";
     /* DEC-49 REGION is-frequency-member */
@@ -2283,7 +2423,7 @@ export class Monitoring {
     const norm = asked ? normalizeAddress(asked) : null;
     const rows = norm ? this.#subjectsAt(norm, viewer) : null;
     /* DEC-49 REGION is-frequency-address */
-    if (!rows)
+    if (!rows || norm === null)
       return frequencyRefusal("NO_SUCH_ADDRESS", "no monitored document this viewer may see is checked at that address; "
         + "one hidden from the viewer is answered exactly as one that does not exist. Nothing was written.",
         { address: asked });
@@ -2308,11 +2448,15 @@ export class Monitoring {
         .join(", ")), CUSTOM_REASON: String(CUSTOM_REASON), FREQUENCY_REASON_MAX: String(FREQUENCY_REASON_MAX) }));
     /* END DEC-49 REGION is-frequency-reason */
     const at = stampInstant("second", this.now());
-    const seq = this.#one(`SELECT COALESCE(MAX(seq), 0) + 1 AS n FROM monitor_address_frequency WHERE address_norm = ?`, norm).n;
+    const seq = /** @type {{n: number}} decodes its own table's count, always one row */
+      (this.#one(`SELECT COALESCE(MAX(seq), 0) + 1 AS n FROM monitor_address_frequency WHERE address_norm = ?`, norm)).n;
     this.sql.exec(`INSERT INTO monitor_address_frequency (address_norm, seq, address, frequency, reason, reason_text, author, at)
                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, norm, seq, asked, frequency, reason, custom ? words : null, member, at);
-    const history = this.#rows(`SELECT * FROM monitor_address_frequency WHERE address_norm = ? ORDER BY seq`, norm).map(settingView);
-    return { ok: true, address: norm, setting: history[history.length - 1], history,
+    const history = /** @type {MonitorAddressFrequencyRow[]} decodes its own table's rows */
+      (this.#rows(`SELECT * FROM monitor_address_frequency WHERE address_norm = ? ORDER BY seq`, norm)).map(settingView);
+    const setting = history[history.length - 1];
+    if (!setting) throw new TypeError("addressFrequencySet: the setting just written was not read back");
+    return { ok: true, address: norm, setting, history,
              says: frequency === null
                ? localize("monitoring.says.recorded_address_returns", "recorded: the address returns to the frequency its documents set; every earlier setting stays readable")
                : word("monitoring.says.recorded_frequency_governs") };
@@ -2329,6 +2473,11 @@ export class Monitoring {
    *  and invisible alike, R52's code); `until` neither a calendar day nor null, a day before today, or a day where no
    *  zone is held to read today in (`WATCH_END_REFUSED`). A setting is appended with who and when and never edited; the
    *  latest governs and every one stays readable. Answers `{ok, address, setting, history}`. */
+  /** R71: `addressWatchEnd`'s arguments, each as `following` states it. @typedef {{address?: unknown, until?: unknown,
+   *  by?: unknown, viewer?: Viewer}} WatchEndArgs */
+  /** R71: an end date recorded: the normalised address, the setting in force and every one, and what it now means.
+   *  @typedef {{ok: true, address: string, setting: EndView, history: EndView[], says: string}} WatchEndSet */
+  /** @param {WatchEndArgs} [args] @returns {MonitoringRefusal | WatchEndSet} */
   addressWatchEnd({ address = null, until, by = null, viewer = null } = {}) {
     const who = typeof by === "string" ? by.trim() : "";
     if (!who || isMachineIdentity(who))
@@ -2337,7 +2486,7 @@ export class Monitoring {
     const asked = typeof address === "string" && address.trim() ? address.trim() : null;
     const norm = asked ? normalizeAddress(asked) : null;
     const rows = norm ? this.#subjectsAt(norm, viewer) : null;
-    if (!rows)
+    if (!rows || norm === null)
       return frequencyRefusal("NO_SUCH_ADDRESS", "no monitored document this viewer may see is checked at that address; "
         + "one hidden from the viewer is answered exactly as one that does not exist. Nothing was written.",
         { address: asked });
@@ -2355,11 +2504,15 @@ export class Monitoring {
     /* END DEC-49 REGION is-watch-end-day */
     const member = who.startsWith("member:") ? who.slice("member:".length) : who;
     const at = stampInstant("second", this.now());
-    const seq = this.#one(`SELECT COALESCE(MAX(seq), 0) + 1 AS n FROM monitor_address_end WHERE address_norm = ?`, norm).n;
+    const seq = /** @type {{n: number}} decodes its own table's count, always one row */
+      (this.#one(`SELECT COALESCE(MAX(seq), 0) + 1 AS n FROM monitor_address_end WHERE address_norm = ?`, norm)).n;
     this.sql.exec(`INSERT INTO monitor_address_end (address_norm, seq, address, until, set_by, at) VALUES (?, ?, ?, ?, ?, ?)`,
                   norm, seq, asked, until, member, at);
-    const history = this.#rows(`SELECT * FROM monitor_address_end WHERE address_norm = ? ORDER BY seq`, norm).map(endView);
-    return { ok: true, address: norm, setting: history[history.length - 1], history,
+    const history = /** @type {MonitorAddressEndRow[]} decodes its own table's rows */
+      (this.#rows(`SELECT * FROM monitor_address_end WHERE address_norm = ? ORDER BY seq`, norm)).map(endView);
+    const setting = history[history.length - 1];
+    if (!setting) throw new TypeError("addressWatchEnd: the setting just written was not read back");
+    return { ok: true, address: norm, setting, history,
              says: until === null
                ? localize("monitoring.says.recorded_address_end", "recorded: the address has no end date and is watched by its frequency; every earlier setting stays readable")
                : until === today ? localize("monitoring.says.recorded_address_longer", "recorded: the address is no longer watched from today; every earlier setting stays readable")
@@ -2368,7 +2521,8 @@ export class Monitoring {
 
   /** R72: the ids of the projects whose monitored documents ask to be monitored at `address` (R15's grouping, its
    *  normalised form), sorted; `[]` for an address no subject of R15 is at. In process, for `following` R24; never served
-   *  as an op. Writes nothing and never throws. */
+   *  as an op. Writes nothing and never throws.
+   *  @param {unknown} address @returns {string[]} */
   addressWatchers(address) {
     try {
       const norm = typeof address === "string" && address.trim() ? normalizeAddress(address.trim()) : null;
@@ -2391,6 +2545,18 @@ export class Monitoring {
    *  fields and `last_updated`, with a Session Log entry; every other file carried; promotion's own refusal of the
    *  member's revision is answered as it gives it. It fetches nothing and ticks nothing: `op=monitor` (R1) and the plan
    *  (R15, R16) read the new state from the next read. Answers `{ok: true, bundleId, enabled, frequency, revision}`. */
+  /** @import { Refusal as PromotionRefusal, StepRefusal } from "../promotion/index.mjs" */
+  /** @import { FrontMap } from "../record-grammar/frontmatter.mjs" */
+  /** R74: `monitorSet`'s answer: refused with nothing written (R74's own rows, R1's required argument, absent or unseen,
+   *  no locator, or promotion's refusal of the member's revision as it gives it), already in the asked state, or written
+   *  (`revision` the promotion's digest, as it states it).
+   *  @typedef {MonitoringRefusal
+   *  | {ok: false, reason: "REQUIRED_ARGUMENT_MISSING", op: string, argument: string, shape: string, error: string, detail: string}
+   *  | {ok: false, reason: "ABSENT", bundleId: string} | {ok: false, reason: "NO_LOCATOR", bundleId: string, detail: string}
+   *  | PromotionRefusal | StepRefusal | {ok: false, reason: null, detail: string}
+   *  | {ok: true, existed: true, bundleId: string, enabled: boolean, frequency: string | null}
+   *  | {ok: true, bundleId: string, enabled: boolean, frequency: string | null, revision: unknown}} MonitorSetAnswer */
+  /** @param {MonitorSetArgs} [args] @returns {Promise<MonitorSetAnswer>} */
   async monitorSet({ bundleId = null, enabled, frequency = null, author = null, viewer = null } = {}) {
     const op = "monitorset";
     const who = typeof author === "string" ? author.trim() : "";
@@ -2415,12 +2581,17 @@ export class Monitoring {
       return frequencyRefusal("MONITOR_SET_REFUSED", localize("monitoring.index.frequency_when_given_must_be", "'frequency', when given, must be one of {MONITOR_FREQ}. Nothing was written.", { MONITOR_FREQ: String(MONITOR_FREQ.join(", ")) }), { field: "frequency" });
     /* END DEC-49 REGION is-monitor-set-shape */
     const live = img["bundle.md"];
+    /** @type {FrontMap} */
     const fm = parseFrontmatter(live).data || {};
-    const locator = fm.source?.locator;
+    /* a `source` that is not a map has no `locator` */
+    const src = fm.source;
+    const locator = src && typeof src === "object" && !Array.isArray(src) ? src.locator : undefined;
     if (enabled && (typeof locator !== "string" || !isPublicHttpsLocator(locator)))
       return { ok: false, reason: "NO_LOCATOR", bundleId,
                detail: "monitoring needs a public https locator in source.locator. Nothing was written." };
-    const mon = fm.monitoring && typeof fm.monitoring === "object" && !Array.isArray(fm.monitoring) ? fm.monitoring : {};
+    const held = fm.monitoring;
+    /** @type {FrontMap} */
+    const mon = held && typeof held === "object" && !Array.isArray(held) ? held : {};
     const heldFreq = typeof mon.frequency === "string" ? mon.frequency : null;
     if (mon.enabled === enabled && (freq === null || heldFreq === freq))
       return { ok: true, existed: true, bundleId, enabled, frequency: heldFreq };
@@ -2431,6 +2602,7 @@ export class Monitoring {
     /* The written document must say what was asked; a front matter that could not carry it is promotion's to refuse,
        so the unreadable document is sent and its refusal answered (promotion R17). */
     const sent = text ?? live;
+    /** @type {CarriedFile[]} */
     const carried = [];
     for (const [path, v] of Object.entries(img)) {
       if (path === "bundle.md" || path.startsWith("_history/")) continue;
@@ -2450,7 +2622,10 @@ export class Monitoring {
     /* promotion's refusal of the member's revision, answered as it gives it */
     if (!r || r.ok !== true) return r && typeof r === "object" ? r
       : { ok: false, reason: null, detail: "the promotion gave no answer. Nothing was written." };
-    const after = parseFrontmatter(sent).data?.monitoring || {};
+    /* a `monitoring` that is not a map has neither `enabled` nor `frequency` */
+    const written = parseFrontmatter(sent).data?.monitoring;
+    /** @type {FrontMap} */
+    const after = written && typeof written === "object" && !Array.isArray(written) ? written : {};
     return { ok: true, bundleId, enabled: after.enabled === true,
              frequency: typeof after.frequency === "string" ? after.frequency : null, revision: r.bundleSha ?? null };
   }
@@ -2461,11 +2636,13 @@ export class Monitoring {
 
   /** R75 (K4189; UC-035): a member plants one named request in a bundle's `data/gathering.json`, or revises one, by one
    *  promotion authored by the member, through R77's writer (`named-requests.mjs`). Fetches nothing: an open new request
-   *  is due at the next cadence tick (R28). Answers `{ok, bundle, request, status, revision}`. */
+   *  is due at the next cadence tick (R28). Answers `{ok, bundle, request, status, revision}`.
+   *  @param {NamedRequestArgs | null | undefined} a @returns {NamedRequestSetAnswer} */
   namedRequestSet(a) { return namedRequestSet(this, a, HELPERS); }
 
   /** R76 (K4189; UC-034, UC-035): every request of every `data/gathering.json` the viewer may see, with its last attempt
-   *  and when it is next due. Writes nothing and never throws. */
+   *  and when it is next due. Writes nothing and never throws.
+   *  @param {{viewer?: Viewer} | undefined} a @returns {NamedRequestsAnswer} */
   namedRequests(a) { return namedRequests(this, a, HELPERS); }
 
   /* ================================================================== *
@@ -2474,9 +2651,11 @@ export class Monitoring {
 
   /** R45 (N222): monitoring runs on every instance where a document asks, so it is configured everywhere: no binding
    *  or credential is a condition of it. Answered to the scheduler, whose R9 arms read it (K260). R24's test (a self
-   *  binding and a bound credential) held only while the ticks went over the instance's Worker (R23). */
+   *  binding and a bound credential) held only while the ticks went over the instance's Worker (R23).
+   *  @returns {boolean} */
   configured() { return true; }
 
+  /** @returns {number} */
   #archiveTickMs() {
     const v = Number(this.env && this.env.MONITOR_TICK_MS);
     return Number.isFinite(v) && v >= 0 ? v : MONITOR_TICK_MS;
@@ -2487,37 +2666,58 @@ export class Monitoring {
      is NOT monitoring work for the archive tick — that is a gap in our own
      attention for the ordinary path to retry, D-104 one level up (the age arm's
      own reasoning in `sourceReachability`), never evidence the source is gone. */
+  /** @returns {number} */
   floor() {
     const TH = this.capture.reachabilityThresholds();
     return Math.max(1, Math.min(TH.failures, TH.minForAge));
   }
   /* Pending monitoring work keeps the one alarm armed; none lets it
      self-terminate on an idle Free-tier instance (the property REC-1 prized). */
+  /** @returns {boolean} */
   archivePending() {
-    return this.#one(`SELECT count(*) c FROM source_reachability WHERE consecutive_failures >= ?`, this.floor()).c > 0;
+    /* a count is always one row */
+    const n = this.#one(`SELECT count(*) c FROM source_reachability WHERE consecutive_failures >= ?`, this.floor());
+    return n !== null && Number(n.c) > 0;
   }
-  /** R20: due on every firing (a paused tick fetches nothing and says so). */
+  /** R20: due on every firing (a paused tick fetches nothing and says so).
+   *  @param {number} now ms since the epoch @returns {number} */
   archiveDue(now) { return now; }
-  /** R20: its wake is now + its interval while some address has at least the floor of failures, else null. */
+  /** R20: its wake is now + its interval while some address has at least the floor of failures, else null.
+   *  @param {number} now ms since the epoch @returns {number | null} */
   archiveWake(now) { return this.archivePending() ? now + this.#archiveTickMs() : null; }
 
   /** R19, R20 (N224): `list` in the rank's order. Each entry is offered as `item(entry)` (`{kind, id, waitingSince,
    *  cadenceMs?}`) carrying its place under a symbol the rank's copies keep; an entry the rank drops or cannot place
    *  follows in the order read. Without a rank, or when it (or `item`) throws or answers no list, the order read stands.
    *  It never throws (R65's `ranked` is this one). */
+  /** R19, R20 (N224): an entry as the scheduler's rank is offered it: its kind (`address`, `bundle`, ...), its id, since
+   *  when it has waited (ms since the epoch, null when unknown), and its cadence where it has one.
+   *  @typedef {{kind: string, id: string, waitingSince: number | null, cadenceMs?: number}} RankItem */
+  /** R19 (scheduler R10): the scheduler's rank: the entries offered, at `now`, in its order; anything but a list is no
+   *  order. @typedef {(items: RankItem[], now: number) => unknown} Rank */
+  /** @template E @param {E[]} list @param {(entry: E) => RankItem} item @param {Rank | null | undefined} rank
+   *  @param {number} now @returns {E[]} */
   #ranked(list, item, rank, now) {
     if (typeof rank !== "function" || !Array.isArray(list) || list.length < 2) return list;
     const PLACE = Symbol("place");
-    let items, answer;
+    /** @type {RankItem[]} */
+    let items;
+    /** @type {unknown} */
+    let answer;
     try { items = list.map((e, i) => ({ ...item(e), [PLACE]: i })); } catch { return list; }
     try { answer = rank(items, now); } catch { return list; }
-    if (!Array.isArray(answer)) return list;
-    const order = [], taken = new Set();
+    if (!isList(answer)) return list;
+    /** @type {E[]} */
+    const order = [];
+    /** @type {Set<number>} */
+    const taken = new Set();
     for (const x of answer) {
-      const i = x && typeof x === "object" ? x[PLACE] : undefined;
-      if (Number.isInteger(i) && !taken.has(i)) { taken.add(i); order.push(list[i]); }
+      const i = x && typeof x === "object" && PLACE in x ? x[PLACE] : undefined;
+      /* a place is the index an entry was offered with, so it names an entry of the list */
+      const e = typeof i === "number" && Number.isInteger(i) && !taken.has(i) ? list[i] : undefined;
+      if (typeof i === "number" && e !== undefined) { taken.add(i); order.push(e); }
     }
-    for (let i = 0; i < list.length; i++) if (!taken.has(i)) order.push(list[i]);
+    for (const [i, e] of list.entries()) if (!taken.has(i)) order.push(e);
     return order;
   }
 
@@ -2530,6 +2730,20 @@ export class Monitoring {
       and INVOKES; the counter and the capture stay where they already live.
       `rank` is the scheduler's (its R10, N224): given it, the tick reads at most ten times its batch of failing
       addresses, oldest failing run first, and takes its batch in the rank's order. */
+  /** R20: an address the archive tick fired the fallback for: the grade and the hops of the chain capture filed, as
+   *  capture's `acquire` answers them. @typedef {{address: string, grade: unknown, hops: number | null}} ArchiveFired */
+  /** R20: an address whose fallback failed, and why, as capture's `acquire` answers it.
+   *  @typedef {{address: string, reason: unknown}} ArchiveFailed */
+  /** R20, R22, R30: the archive tick's answer: paused (nothing fetched), busy (another run of it is under way), or the
+   *  tick: how many failing addresses it read, its epoch, the eligible, the fired, the failed and the skipped.
+   *  @typedef {{configured: true, paused: PauseState, at: string, checked: 0, eligible: string[], fired: ArchiveFired[],
+   *  failed: ArchiveFailed[], skipped: string[]}
+   *  | {configured: true, busy: true, paused: PauseState, checked: 0, eligible: string[], fired: ArchiveFired[],
+   *  failed: ArchiveFailed[], skipped: string[]}
+   *  | {configured: true, paused: PauseState, at: string, checked: number, epoch: number, eligible: string[],
+   *  fired: ArchiveFired[], failed: ArchiveFailed[], skipped: string[]}} ArchiveTickAnswer */
+  /** @param {number} now ms since the epoch @param {Rank | null} [rank] the scheduler's
+   *  @returns {Promise<ArchiveTickAnswer>} */
   async archiveTick(now, rank = null) {
     const pause = this.paused();
     /* R30, R45: a paused tick fetches nothing and says so. */
@@ -2547,27 +2761,34 @@ export class Monitoring {
     const nowMs = Number.isFinite(now) ? now : this.now();
     const nowIso = stampInstant("second", nowMs);
     const ranking = typeof rank === "function";
-    const read = this.#rows(
+    const read = /** @type {{address_norm: string, first_failure_since: string | null}[]} reads capture's failing addresses, as selected */ (this.#rows(
       `SELECT address_norm, first_failure_since FROM source_reachability
         WHERE consecutive_failures >= ? ORDER BY first_failure_since LIMIT ?`,
-      this.floor(), ranking ? MONITOR_TICK_BATCH * MONITOR_RANK_READ : MONITOR_TICK_BATCH);
+      this.floor(), ranking ? MONITOR_TICK_BATCH * MONITOR_RANK_READ : MONITOR_TICK_BATCH));
     const rows = this.#ranked(read, (r) => ({ kind: "address", id: r.address_norm,
-      waitingSince: Number.isFinite(Date.parse(r.first_failure_since)) ? Date.parse(r.first_failure_since) : null }),
+      waitingSince: Number.isFinite(Date.parse(String(r.first_failure_since))) ? Date.parse(String(r.first_failure_since)) : null }),
       rank, nowMs).slice(0, MONITOR_TICK_BATCH);
     /* REC-26 / MACHINE-PROCESSES risk 2. The epoch is opened BEFORE the loop, so
        every address fired in this tick shares one key, and a retry of a tick that
        did not finish reuses it and skips what already landed. */
     const epoch = this.#openTickEpoch("archive-monitor", now, this.#archiveTickMs());
-    const eligible = [], fired = [], failed = [], skipped = [];
+    /** @type {string[]} */
+    const eligible = [];
+    /** @type {ArchiveFired[]} */
+    const fired = [];
+    /** @type {ArchiveFailed[]} */
+    const failed = [];
+    /** @type {string[]} */
+    const skipped = [];
     for (const { address_norm } of rows) {
       const reach = this.capture.sourceReachability({ addressNorm: address_norm, now: nowIso });
       if (!reach.fallback_eligible) continue;   // governed refusals excluded here, in the verdict (D-104)
       eligible.push(address_norm);
       if (!this.#claimFire("archive-monitor", address_norm, epoch)) { skipped.push(address_norm); continue; }
       const r = await this.#fireArchiveFallback(address_norm);
-      (r.ok ? fired : failed).push(r.ok
-        ? { address: address_norm, grade: r.grade, hops: r.hops }
-        : { address: address_norm, reason: r.reason });
+      /* a fired chain's hops are counted, or null */
+      if (r.ok) fired.push({ address: address_norm, grade: r.grade, hops: r.hops ?? null });
+      else failed.push({ address: address_norm, reason: r.reason });
     }
     /* A tick is FINISHED when it accounted for every eligible subject ITSELF:
        nothing failed AND nothing was skipped. Then the epoch closes and the next
@@ -2590,7 +2811,8 @@ export class Monitoring {
   }
 
   /** R19, R68: due while the plan has a due subject, a watched docket is due (R67) or a named request is due (R28);
-   *  never while paused (R30). */
+   *  never while paused (R30).
+   *  @param {number} now ms since the epoch @returns {number | null} */
   cadenceDue(now) {
     if (this.paused().paused) return null;
     return this.plan(now).due.length > 0 || this.#watches(now).due.length > 0 || this.gathering(now).due.length > 0
@@ -2598,13 +2820,14 @@ export class Monitoring {
   }
   /** R19, R68: now + 1 s while one is due, else the earliest of the plan's, the watches' and the requests' `next`, else
    *  null. While paused, the next look at the pause is one archive interval on, so a resumed daemon is back within it and
-   *  a paused one never spins the alarm. */
+   *  a paused one never spins the alarm.
+   *  @param {number} now ms since the epoch @returns {number | null} */
   cadenceWake(now) {
     const g = this.gathering(now), d = this.#watches(now);
     if (this.paused().paused) return this.plan(now).monitored || g.open || d.watched ? now + this.#archiveTickMs() : null;
     const p = this.plan(now);
     if (p.due.length || d.due.length || g.due.length) return now + MONITOR_CADENCE_DELAY_MS;
-    const next = [p.next, d.next, g.next].filter((x) => x !== null);
+    const next = [p.next, d.next, g.next].flatMap((x) => (x !== null ? [x] : []));
     return next.length ? Math.min(...next) : null;
   }
 
@@ -2617,12 +2840,22 @@ export class Monitoring {
    *  import; each carries `due_at` (0 when never read). `next` is the earliest instant a watch not yet due falls due;
    *  `watched` how many watches are in force. A read that fails or throws answers what it read, with `unread` saying
    *  so. Writes nothing and never throws. */
+  /** R67: a watched docket due a read: its import, address, group and case, its last read, and when it fell due (0 when
+   *  never read). @typedef {{import: string, docket: string | null, group: string | null, case: string | null,
+   *  last_read: LastRead | null, due_at: number}} DocketDue */
+  /** R67: the watches in force: those due, the earliest instant one not yet due falls due, how many there are, and why
+   *  they were not all read. @typedef {{due: DocketDue[], next: number | null, watched: number, unread?: string}} DocketWatches */
+  /** @import { LastRead } from "../case-import/index.mjs" */
+  /** @param {unknown} now ms since the epoch; anything else is the clock's @returns {DocketWatches} */
   #watches(now) {
     const nowMs = Number.isFinite(Number(now)) && now !== null && now !== "" ? Number(now) : this.now();
+    /** @type {DocketWatches} */
     const out = { due: [], next: null, watched: 0 };
+    /** @type {CaseImport} */
     let ci;
-    try { ci = this.caseImport; } catch (e) { return { ...out, unread: String(e && e.message || e).slice(0, 160) }; }
+    try { ci = this.caseImport; } catch (e) { return { ...out, unread: thrownText(e).slice(0, 160) }; }
     if (!ci || typeof ci.watchedImports !== "function") return out;
+    /** @type {string | null} */
     let after = null;
     try {
       for (let pages = 0; pages < DOCKET_WATCH_PAGES; pages++) {
@@ -2641,7 +2874,7 @@ export class Monitoring {
         if (!p || !p.cursor) break;
         after = p.cursor;
       }
-    } catch (e) { out.unread = String(e && e.message || e).slice(0, 160); }
+    } catch (e) { out.unread = thrownText(e).slice(0, 160); }
     out.due.sort((a, b) => a.due_at - b.due_at || (a.import < b.import ? -1 : a.import > b.import ? 1 : 0));
     return out;
   }
@@ -2652,9 +2885,21 @@ export class Monitoring {
    *  `too_large`, `fetch_failed`). The outcome goes to `caseImport.recordDocketRead`, `answer` the `result`. A governed
    *  refusal records nothing and leaves the watch due. It writes no observation row and no capture reachability (R11,
    *  R25): a docket entry is never evidence. Answers `{kind: "read" | "unreadable" | "governed" | "failed", entry}`. */
+  /** R67: one docket read's answer: governed (the governor's reason and when to retry), failed (case-import's reason, or
+   *  what it threw, with its detail), read (what case-import recorded of it), or unreadable (why).
+   *  @typedef {{kind: "governed", entry: {import: string, docket: string | null, reason: string, retry_in_ms: number}}
+   *  | {kind: "failed", entry: {import: string, docket: string | null, reason: unknown, detail?: string}}
+   *  | {kind: "read", entry: {import: string, docket: string | null, outcome: string | null, new_entries: number,
+   *  new_moves: number, new_refused: number, listeners_failed?: unknown[]}}
+   *  | {kind: "unreadable", entry: {import: string, docket: string | null, reason: string | null}}} DocketReadAnswer */
+  /** @param {DocketDue} w @param {string} at @returns {Promise<DocketReadAnswer>} */
   async #readDocket(w, at) {
     const base = { import: w.import, docket: w.docket };
-    let outcome = "unreadable", reason = null, answer = null;
+    let outcome = "unreadable";
+    /** @type {string | null} */
+    let reason = null;
+    /** @type {Fields | null} */
+    let answer = null;
     /* R36: only the address case-import holds is fetched, and only a public https one (its R17 stores no other) */
     if (typeof w.docket !== "string" || !isPublicHttpsLocator(w.docket)) reason = "fetch_failed";
     else {
@@ -2662,9 +2907,11 @@ export class Monitoring {
         const gov = this.governor;
         const g = await governedFetch(w.docket, {
           userAgent: civicsmithUserAgent((this.env && this.env.VERSION) || "0.0.0", (this.env && this.env.INSTANCE_NAME) || "unnamed", DOCKET_PURPOSE),
-          fetch: (u, i) => this.#fetch(u, i),
-          governor: gov ? { admit: (q) => gov.governorAdmit(q), report: (q) => gov.governorReport(q) } : null });
-        if (g.refusedByGovernor)
+          fetch: /** @param {string} u @param {FetchInit} i @returns {Promise<Response>} */ (u, i) => this.#fetch(u, i),
+          governor: gov ? {
+            admit: /** @param {AdmitAsk} q @returns {AdmitAnswer | null | Promise<AdmitAnswer | null>} */ (q) => gov.governorAdmit(q),
+            report: /** @param {ReportAsk} q @returns {ReportAnswer | null | Promise<ReportAnswer | null>} */ (q) => gov.governorReport(q) } : null });
+        if ("refusedByGovernor" in g)
           return { kind: "governed", entry: { ...base, reason: g.reason || "governed", retry_in_ms: g.retry_in_ms || 0 } };
         const res = g.res;
         if (!res || res.status !== 200) {
@@ -2674,30 +2921,45 @@ export class Monitoring {
           const body = await readBounded(res, DOCKET_READ_MAX_BYTES);
           if (body === null) reason = "too_large";
           else {
+            /** @type {unknown} */
             let j;
             try { j = JSON.parse(new TextDecoder("utf-8", { fatal: false }).decode(body)); } catch { j = undefined; }
+            /* the answer's `result`, where the answer is an object saying `ok: true` */
+            const result = isFields(j) && j.ok === true ? j.result : undefined;
             if (j === undefined) reason = "not_json";
-            else if (!j || typeof j !== "object" || j.ok !== true || !j.result || typeof j.result !== "object"
-                     || Array.isArray(j.result) || !Array.isArray(j.result.entries)) reason = "not_a_docket";
-            else { outcome = "read"; answer = j.result; }
+            else if (!isFields(result) || isList(result) || !isList(result.entries)) reason = "not_a_docket";
+            else { outcome = "read"; answer = result; }
           }
         }
       } catch { outcome = "unreadable"; reason = "fetch_failed"; answer = null; }
     }
+    /** @type {CaseImportRefusal | DocketRead | DocketReadFailed} */
     let r;
     try {
-      r = await this.caseImport.recordDocketRead({ import: w.import, docket: w.docket, at, outcome,
-                                                   ...(reason ? { reason } : {}), ...(answer ? { answer } : {}) });
+      /** @type {DocketReadArgs} */
+      const ask = { import: w.import, docket: w.docket, at, outcome };
+      if (reason) ask.reason = reason;
+      if (answer) ask.answer = answer;
+      r = await this.caseImport.recordDocketRead(ask);
     } catch (e) {
-      return { kind: "failed", entry: { ...base, reason: String(e && e.message || e).slice(0, 160) } };
+      return { kind: "failed", entry: { import: base.import, docket: base.docket, reason: thrownText(e).slice(0, 160) } };
     }
-    if (!r || r.ok !== true)
-      return { kind: "failed", entry: { ...base, reason: (r && (r.reason || r.code)) || "case-import gave no answer",
-                                        ...(r && r.detail ? { detail: String(r.detail).slice(0, 300) } : {}) } };
-    if (outcome === "read")
-      return { kind: "read", entry: { ...base, outcome: r.outcome ?? null, new_entries: r.new_entries ?? 0,
-                                      new_moves: r.new_moves ?? 0, new_refused: r.new_refused ?? 0,
-                                      ...(r.listeners_failed ? { listeners_failed: r.listeners_failed } : {}) } };
+    /* a failure record carries no reason and no code */
+    if (!r || r.ok !== true) {
+      /** @type {{import: string, docket: string | null, reason: unknown, detail?: string}} */
+      const failed = { import: base.import, docket: base.docket,
+                       reason: (r && (("reason" in r ? r.reason : undefined) || ("code" in r ? r.code : undefined))) || "case-import gave no answer" };
+      if (r && r.detail) failed.detail = String(r.detail).slice(0, 300);
+      return { kind: "failed", entry: failed };
+    }
+    if (outcome === "read") {
+      /** @type {{import: string, docket: string | null, outcome: string | null, new_entries: number, new_moves: number,
+       *  new_refused: number, listeners_failed?: unknown[]}} */
+      const read = { import: base.import, docket: base.docket, outcome: r.outcome ?? null, new_entries: r.new_entries ?? 0,
+                     new_moves: r.new_moves ?? 0, new_refused: r.new_refused ?? 0 };
+      if (r.listeners_failed) read.listeners_failed = r.listeners_failed;
+      return { kind: "read", entry: read };
+    }
     return { kind: "unreadable", entry: { ...base, reason } };
   }
 
