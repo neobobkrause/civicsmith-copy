@@ -44,7 +44,7 @@ test("R19: case-carriage's obscuremarkwithdraw, graded `reasoned` (op-grades R28
   const m = await w.cc.obscureMark({ captureSha: p, areas: [{ rect: [1, 1, 8, 8], kind: "person" }], by: V("olive") });
   assert.equal(m.ok, true, JSON.stringify(m).slice(0, 300));
   /** @param {{reason: string | undefined}} x the reason as the member gave it */
-  const withdraw = (x) => w.cc.obscureMarkWithdraw({ captureSha: p, mark: m.mark, by: V("ben"), ...x });
+  const withdraw = (x) => w.cc.obscureMarkWithdraw({ captureSha: p, mark: m.mark, by: V("ben"), reason: x.reason });
   const absent = await withdraw({ reason: undefined }), blank = await withdraw({ reason: "   " });
   const accepted = await withdraw({ reason: "it covers the inspector the finding names" });
   backed("obscuremarkwithdraw", "WITHDRAW_NO_REASON", absent, accepted);

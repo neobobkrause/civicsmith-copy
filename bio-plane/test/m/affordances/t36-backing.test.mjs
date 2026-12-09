@@ -48,13 +48,13 @@ test("R19: standards' standardinforcethrough and standardinforcethroughwithdraw,
   const standard = declared.id;
   /** @param {{reason: string}} x the reason as the member gave it */
   const record = (x) => w.s.inForceThroughRecord({ standard, through: "2026-09-01", source: { captureSha: src.capSha, extent: PAGE0 },
-                                                   author: B, viewer: B, ...x });
+                                                   author: B, viewer: B, reason: x.reason });
   const rec = record({ reason: REASON });
   backed("standardinforcethrough", "STANDARD_NO_REASON", record({ reason: "  " }), rec);
   if (!("record" in rec)) assert.fail(JSON.stringify(rec).slice(0, 300));
   const recorded = rec.record;
   /** @param {{reason: string}} x the reason as the member gave it */
-  const withdraw = (x) => w.s.inForceThroughWithdraw({ record: recorded.id, author: B, ...x });
+  const withdraw = (x) => w.s.inForceThroughWithdraw({ record: recorded.id, author: B, reason: x.reason });
   backed("standardinforcethroughwithdraw", "STANDARD_NO_REASON", withdraw({ reason: "" }),
          withdraw({ reason: "The portal page was the draft." }));
 });
@@ -71,7 +71,7 @@ test("R19: calculations' spotcheckvisit, graded `reasoned` (op-grades R23), whos
                                  author: caFix.V("bob") });
   assert.equal(words.ok, true, JSON.stringify(words).slice(0, 300));
   /** @param {{testimony: string | null}} x the visitor's testimony, or none */
-  const visit = (x) => w.c.recordVisit({ draw: d.draw, item: d.sample[0], finding: "yes", by: caFix.V("bob"), ...x });
+  const visit = (x) => w.c.recordVisit({ draw: d.draw, item: d.sample[0], finding: "yes", by: caFix.V("bob"), testimony: x.testimony });
   backed("spotcheckvisit", "NOT_TESTIMONY", visit({ testimony: null }), visit({ testimony: words.capture_sha }));
 });
 
@@ -84,7 +84,7 @@ test("R19: file-safety's releasescanhold, graded `reasoned` (op-grades R24), is 
   const s = await w.capture(fsFix.pdf(false, "h"));
   await w.fs.scanBatch({});
   /** @param {{reason: string}} x the reason as the member gave it */
-  const release = (x) => w.fs.releaseScanHold({ captureSha: s, by: "m1", ...x });
+  const release = (x) => w.fs.releaseScanHold({ captureSha: s, by: "m1", reason: x.reason });
   backed("releasescanhold", "HOLD_NO_REASON", release({ reason: " " }), release({ reason: "read it; a false match" }));
 });
 
@@ -94,7 +94,7 @@ import * as aaFix from "../ai-accounts/fixture.mjs";
 test("R19: ai-accounts' aikeepaway, graded `reasoned` (op-grades R25), is refused when turned on without its reason with AI_KEEP_AWAY_NO_REASON (ai-accounts R20), in JUSTIFICATION_REFUSALS (op-grades, T37-26), and accepted with it", async () => {
   const w = await aaFix.world().group("ann");
   /** @param {{reason: string}} x the reason as the member gave it */
-  const set = (x) => w.a.aiKeepAwaySet({ on: true, by: "admin", ...x });
+  const set = (x) => w.a.aiKeepAwaySet({ on: true, by: "admin", reason: x.reason });
   backed("aikeepaway", "AI_KEEP_AWAY_NO_REASON", set({ reason: "" }), set({ reason: "We hold a source's material under a promise." }));
 });
 
