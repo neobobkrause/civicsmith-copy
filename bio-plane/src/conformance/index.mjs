@@ -108,7 +108,7 @@ export { CONFORMANCE_SCHEMA, CONFORMANCE_TABLES } from "./schema.mjs";
 
 /** An object read member by member: a caller's input, a value this module decoded, or a value it was handed.
  *  @typedef {{[key: string]: unknown}} Obj */
-/** The storage this module keeps its tables in: its SQL, as record-core states the handle. @typedef {{sql: SqlHandle}} ConformanceStorage */
+/** The storage this module keeps its tables in: its SQL, as record-core states the handle. @typedef {{readonly sql: SqlHandle}} ConformanceStorage */
 /** The host one instance is made for (K61, the Durable Object's `ctx`): its storage, as each module reached on it takes it.
  *  @typedef {RecordContext & ContentHost & InquiryHost & ContradictionHost & CalcHost & {storage: EntitiesStorage & ConformanceStorage}} ConformanceHost */
 /** What this module asks of `promotion` (R6, R13, R17): a promotion, and the step it registers.
