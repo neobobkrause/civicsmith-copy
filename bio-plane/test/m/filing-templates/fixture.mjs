@@ -7,62 +7,154 @@
    `filing-templates` at its interface. */
 import { DatabaseSync } from "node:sqlite";
 import { createHash } from "node:crypto";
-import { recordOf, RECORD_SCHEMA } from "../../../src/record-core/index.mjs";
+import { recordOf, RECORD_SCHEMA, EMPTY_STRING_SHA } from "../../../src/record-core/index.mjs";
 import { membershipOf } from "../../../src/membership/index.mjs";
+import { OBJECT_TYPES } from "../../../src/record-grammar/index.mjs";
 import * as jurisdictions from "../../../../jurisdictions/index.mjs";
 import { filingTemplatesOf } from "../../../src/filing-templates/index.mjs";
+/** @import { Profile, ProfileSummary, Combination, Template } from "../../../../jurisdictions/types.mjs" */
+/** @import { RecordCore } from "../../../src/record-core/index.mjs" */
+/** @import { Membership } from "../../../src/membership/index.mjs" */
+/** @import { FilingTemplates } from "../../../src/filing-templates/index.mjs" */
 
+/** The value, which the fixture expects present: a missing one fails here, as reading through it would.
+ *  @template T @param {T | null | undefined} v @returns {T} */
+const present = (v) => { if (v === null || v === undefined) throw new TypeError("fixture: a value expected present is missing"); return v; };
+
+/** A value a column of this storage's tables holds, as node:sqlite hands it back (no table here holds a blob).
+ *  @typedef {null | number | bigint | string} StoredValue */
+/** A row a statement answers, column to value. @typedef {{readonly [column: string]: StoredValue}} StoredRow */
+/** A value a test binds to a statement: a boolean is bound as 1 or 0, an absent value as null.
+ *  @typedef {null | undefined | boolean | number | bigint | string} Binding */
+/**
+ * workerd's cursor over a statement's rows: read by iterating it, by `toArray()` (the rows not yet read) or by `one()`
+ * (the one row left, else it throws).
+ * @typedef {{next: () => IteratorResult<StoredRow, undefined>, [Symbol.iterator]: () => Cursor,
+ *            toArray: () => StoredRow[], one: () => StoredRow}} Cursor
+ */
+/** The storage's SQL: one statement with its bindings, answering a cursor.
+ *  @typedef {{readonly exec: (q: string, ...args: Binding[]) => Cursor}} TestSql */
+/**
+ * The stand-in storage: the node:sqlite database under it (`db`) for a test's own statements, its SQL, and a
+ * transaction as a savepoint.
+ * @typedef {Object} TestStorage
+ * @property {DatabaseSync} db
+ * @property {TestSql} sql
+ * @property {<T>(fn: () => T) => T} transactionSync runs `fn` as one savepoint, rolled back when it throws
+ */
+
+/** @param {Binding} v @returns {null | number | bigint | string} */
 const bind = (v) => (v === undefined ? null : typeof v === "boolean" ? (v ? 1 : 0) : v);
+/** @param {StoredRow[]} rows @returns {Cursor} */
 function cursor(rows) {
   let i = 0;
+  /** @type {Cursor} */
   const c = {
-    next() { return i < rows.length ? { done: false, value: rows[i++] } : { done: true, value: undefined }; },
+    next() {
+      const value = rows[i];
+      if (i < rows.length && value !== undefined) { i++; return { done: false, value }; }
+      return { done: true, value: undefined };
+    },
     [Symbol.iterator]() { return c; },
     toArray() { const out = rows.slice(i); i = rows.length; return out; },
-    one() { const rest = c.toArray(); if (rest.length !== 1) throw new Error(`Expected exactly one result, got ${rest.length}`); return rest[0]; },
+    one() {
+      const rest = c.toArray();
+      const only = rest[0];
+      if (rest.length !== 1 || only === undefined) throw new Error(`Expected exactly one result, got ${rest.length}`);
+      return only;
+    },
   };
   return c;
 }
+/** A Durable Object's storage over an in-memory SQLite database. @returns {TestStorage} */
 export function storage() {
   const db = new DatabaseSync(":memory:");
   let n = 0;
+  /** @type {TestSql} */
   const sql = { exec(q, ...args) {
     const st = db.prepare(q);
-    return cursor(st.columns().length ? st.all(...args.map(bind)).map((r) => ({ ...r })) : (st.run(...args.map(bind)), []));
+    return cursor(st.columns().length ? /** @type {StoredRow[]} the rows of the tables these tests write, none a blob */ (st.all(...args.map(bind)).map((r) => ({ ...r }))) : (st.run(...args.map(bind)), []));
   } };
-  return { db, sql, transactionSync(fn) {
-    const sp = `sp${n++}`;
-    db.exec(`SAVEPOINT ${sp}`);
-    try { const r = fn(); db.exec(`RELEASE ${sp}`); return r; }
-    catch (e) { db.exec(`ROLLBACK TO ${sp}`); db.exec(`RELEASE ${sp}`); throw e; }
-  } };
+  return { db, sql,
+    /** @template T @param {() => T} fn @returns {T} */
+    transactionSync(fn) {
+      const sp = `sp${n++}`;
+      db.exec(`SAVEPOINT ${sp}`);
+      try { const r = fn(); db.exec(`RELEASE ${sp}`); return r; }
+      catch (e) { db.exec(`ROLLBACK TO ${sp}`); db.exec(`RELEASE ${sp}`); throw e; }
+    } };
 }
 
+/** A member's viewer. @param {string} id @returns {string} */
 export const V = (id) => `member:${id}`;
 export const MACHINE = "class:ai";
 export const NOW = "2026-10-01T12:00:00Z";
 export const TEST = "test-port-ellery";
 export const HARBOUR = "test-harbour";
-const EMPTY = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+/** The SHA-256 of `s`'s UTF-8 bytes, as lowercase hex. @param {string} s @returns {string} */
 export const sha = (s) => createHash("sha256").update(s, "utf8").digest("hex");
+/** A grant's secret's digest, made from `s`. @param {string} s @returns {string} */
 export const secret = (s) => sha(`secret:${s}`);
+
+/**
+ * A jurisdictions-shaped reader, as `filingTemplatesOf` takes one (`jurisdictions`): a profile by id (null where none
+ * is held), the held profiles, and their combination.
+ * @typedef {Object} Jurisdictions
+ * @property {(id: string) => Profile | null} get
+ * @property {() => ProfileSummary[]} list
+ * @property {(l: unknown) => Combination} combine
+ */
+/** Whether `v` is a list, its members not yet read. @param {unknown} v @returns {v is readonly unknown[]} */
+const isList = (v) => Array.isArray(v);
 
 /* A second made-up profile: the test profile under another id, its kinds' templates removed (so each profile template
    id is the test profile's alone) and its records request kind at Tier 1. */
+/** @returns {Profile} */
 export function harbourProfile() {
-  const p = jurisdictions.get(TEST);
+  const p = present(jurisdictions.get(TEST));
   p.id = HARBOUR;
   p.name = "Harbour test profile";
-  for (const k of p.action_kinds) { delete k.template; delete k.templates; if (k.kind === "records_request") { k.tier = 1; delete k.advisory; } }
+  for (const k of present(p.action_kinds)) { delete k.template; delete k.templates; if (k.kind === "records_request") { k.tier = 1; delete k.advisory; } }
   return p;
 }
 const harbour = harbourProfile();
+/** @type {Jurisdictions} */
 export const twoProfiles = {
   get: (id) => (id === HARBOUR ? structuredClone(harbour) : jurisdictions.get(id)),
   list: () => [...jurisdictions.list(), { id: HARBOUR, name: harbour.name, covers: harbour.covers, test: true }],
-  combine: (l) => jurisdictions.combine(Array.isArray(l) ? l.map((x) => (x === HARBOUR ? structuredClone(harbour) : x)) : l),
+  combine: (l) => jurisdictions.combine(isList(l) ? l.map((x) => (x === HARBOUR ? structuredClone(harbour) : x)) : l),
 };
 
+/**
+ * What a test hands `world`: the profiles the instance records as active (null: none recorded), a jurisdictions-shaped
+ * reader handed in as `jurisdictions` (null: the module itself), and a step run on the world before this module is
+ * made over it (null: none).
+ * @typedef {Object} WorldOptions
+ * @property {string[] | null} [profiles]
+ * @property {Jurisdictions | null} [jur]
+ * @property {((w: WorldBase) => void) | null} [before]
+ */
+/**
+ * The world before this module is made over it: the storage, the real modules over it, the clock, and helpers that
+ * write membership's rows and record-core's bundles and read the storage back.
+ * @typedef {Object} WorldBase
+ * @property {TestStorage} st
+ * @property {{storage: TestStorage}} host
+ * @property {RecordCore} record
+ * @property {Membership} membership
+ * @property {{now: string}} clock
+ * @property {(q: string, ...a: Binding[]) => StoredRow[]} rows
+ * @property {(t: string) => number} count the rows of table `t`
+ * @property {() => {[table: string]: string}} snapshot every `tpl_` table's rows, as JSON, by table
+ * @property {(id: string, opts?: {role?: string, status?: string}) => void} member
+ * @property {(slug: string, owner: string) => string} project a project bundle, `owner` its owner (joined); answers its id
+ * @property {(projectId: string, memberId: string, state?: string, owner?: boolean) => void} join
+ * @property {(projectId: string) => void} discoverable
+ */
+/** The world with this module over it (`ft`). @typedef {WorldBase & {ft: FilingTemplates}} World */
+/** The common world `seeded` makes: `P` and `Q` its two projects. @typedef {World & {P: string, Q: string}} Seeded */
+
+/** @param {WorldOptions} [options] @returns {World} */
 export function world({ profiles = [TEST], jur = null, before = null } = {}) {
   const st = storage();
   const host = { storage: st };
@@ -75,26 +167,25 @@ export function world({ profiles = [TEST], jur = null, before = null } = {}) {
   membership.migrate();
   if (profiles) record.setSetting("jurisdiction_profiles", profiles, "test");
   let n = 0;
+  /** @type {WorldBase} */
   const w = {
     st, host, record, membership, clock,
     rows: (q, ...a) => [...st.sql.exec(q, ...a)],
-    count: (t) => st.sql.exec(`SELECT COUNT(*) AS n FROM ${t}`).one().n,
+    count: (t) => Number(st.sql.exec(`SELECT COUNT(*) AS n FROM ${t}`).one().n),
     snapshot() {
-      const out = {};
-      for (const { name } of st.sql.exec(`SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'tpl_%' ORDER BY name`))
-        out[name] = JSON.stringify([...st.sql.exec(`SELECT * FROM ${name}`)]);
-      return out;
+      return Object.fromEntries([...st.sql.exec(`SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'tpl_%' ORDER BY name`)]
+        .map(({ name }) => [String(name), JSON.stringify([...st.sql.exec(`SELECT * FROM ${name}`)])]));
     },
     member(id, { role = "member", status = "active" } = {}) {
       st.sql.exec(`INSERT INTO members (member_id, cover, handle, role, status, capabilities, created, updated)
                    VALUES (?, ?, ?, ?, ?, '["contribute"]', 't', 't')`, id, `Cover ${id}`, `h_${id}`, role, status);
     },
-    /** A project bundle, `owner` its owner (joined). */
     project(slug, owner) {
       const id = `PROJ-2026-${String(++n).padStart(4, "0")}-${slug}`;
-      const text = ["---", `id: ${id}`, "object_type: project", `title: "${slug}"`, "current_state: forming", "---", "", "P.", ""].join("\n");
-      record.transact(() => record.commit({ bundleId: id, type: "project", title: slug, project: null, snapKey: `b${n}`, kind: "promotion",
-        base: EMPTY, author: V(owner), writer: null, operation: null,
+      const type = present(OBJECT_TYPES.PROJ);
+      const text = ["---", `id: ${id}`, `object_type: ${type}`, `title: "${slug}"`, "current_state: forming", "---", "", "P.", ""].join("\n");
+      record.transact(() => record.commit({ bundleId: id, type, title: slug, project: null, snapKey: `b${n}`, kind: "promotion",
+        base: EMPTY_STRING_SHA, author: V(owner), writer: null, operation: null,
         files: [{ path: "bundle.md", text, sha256: sha(text), bytes: Buffer.byteLength(text) }], state: "forming", priorState: null,
         group: "test-group", created: clock.now, lastUpdated: clock.now, criticality: null, at: clock.now }));
       w.join(id, owner, "joined", true);
@@ -104,35 +195,53 @@ export function world({ profiles = [TEST], jur = null, before = null } = {}) {
       st.sql.exec(`INSERT OR REPLACE INTO project_participants (project_id, member_id, state, owner, created, updated)
                    VALUES (?, ?, ?, ?, 't', 't')`, projectId, memberId, state, owner ? 1 : 0);
     },
-    /** A project set discoverable, as membership's visibility act leaves its index (`project_sight`, R85); a project
-     *  with no row is hidden. Since D54 an administrator neither invited nor joined sees a hidden project only at
-     *  EXISTENCE, a discoverable one whole (membership R43, R44). */
+    /* A project set discoverable, as membership's visibility act leaves its index (`project_sight`, R85); a project
+       with no row is hidden. Since D54 an administrator neither invited nor joined sees a hidden project only at
+       EXISTENCE, a discoverable one whole (membership R43, R44). */
     discoverable(projectId) {
       st.sql.exec(`INSERT OR REPLACE INTO project_sight (project_id, setting) VALUES (?, 'discoverable')`, projectId);
     },
   };
   if (typeof before === "function") before(w);
-  w.ft = filingTemplatesOf(host, { record, membership, now: () => Date.parse(clock.now), ...(jur ? { jurisdictions: jur } : {}) });
-  return w;
+  /** @type {FilingTemplates} */
+  const ft = filingTemplatesOf(host, { record, membership, now: () => Date.parse(clock.now), ...(jur ? { jurisdictions: jur } : {}) });
+  return Object.assign(w, { ft });
 }
 
 /** The common world: alice and bob joined owners of P; carol invited to P, not joined; dave outside P, owner of Q;
  *  erin an administrator outside P (P hidden, so since D54 erin sees it only at EXISTENCE: none of its templates);
- *  frank joined in P, not an owner. */
+ *  frank joined in P, not an owner.
+ *  @param {WorldOptions} [opts] @returns {Seeded} */
 export function seeded(opts = {}) {
   const w = world(opts);
   for (const m of ["alice", "bob", "carol", "dave", "frank"]) w.member(m);
   w.member("erin", { role: "admin" });
-  w.P = w.project("budget", "alice");
-  w.join(w.P, "bob", "joined", true);
-  w.join(w.P, "frank");
-  w.join(w.P, "carol", "invited");
-  w.Q = w.project("harbour", "dave");
-  return w;
+  const P = w.project("budget", "alice");
+  w.join(P, "bob", "joined", true);
+  w.join(P, "frank");
+  w.join(P, "carol", "invited");
+  const Q = w.project("harbour", "dave");
+  return Object.assign(w, { P, Q });
 }
 
 export const TEXT = "To the {{counterparty_role}}: {{group}} asks under {{law}}.";
-/** A new template's draft in P by alice (records_request, file, the test profile), answering its version id. */
+/**
+ * The fields a test sets on `draft`'s (and `approved`'s) call, over its defaults.
+ * @typedef {Object} DraftFields
+ * @property {string} [project]
+ * @property {string} [kind]
+ * @property {string} [use]
+ * @property {string[] | string} [profiles]
+ * @property {string} [name]
+ * @property {string | undefined} [text]
+ * @property {string} [from]
+ * @property {string} [notes]
+ * @property {string} [template]
+ * @property {string} [author]
+ * @property {string} [viewer]
+ */
+/** A new template's draft in P by alice (records_request, file, the test profile), answering its version id.
+ *  @param {Seeded} w @param {DraftFields} [x] */
 export function draft(w, x = {}) {
   const r = w.ft.templateDraft({ project: w.P, kind: "records_request", use: "file", profiles: [TEST], name: "Records ask",
                                  text: TEXT, author: V("alice"), viewer: V("alice"), ...x });
@@ -140,7 +249,8 @@ export function draft(w, x = {}) {
   return r;
 }
 /** A version taken through a grant, submission, a professional review (the records request kind is Tier 2) and
- *  approval by bob, an owner who is not its author. */
+ *  approval by bob, an owner who is not its author.
+ *  @param {Seeded} w @param {DraftFields} [x] */
 export function approved(w, x = {}) {
   const d = draft(w, x);
   const g = w.ft.templateReviewGrant({ version: d.version, recipient: "Pat Lawyer", organisation: "Legal Aid (test)",
@@ -160,7 +270,9 @@ export function approved(w, x = {}) {
  *  jurisdictions-shaped reader (default the module itself); the profiles are otherwise unchanged. */
 export const PRO_REVIEW = { reviewer: "Dee Example", kind: "professional", organisation: "Marlow Commons Legal Society (test)",
                             credential: "solicitor (test)", scope: "the whole text", outcome: "no_concerns", at: "2026-08-25" };
+/** The profile, its templates attributed in place. @param {Profile} p @returns {Profile} */
 export function attributed(p) {
+  /** @param {Template} t @returns {Template} */
   const fix = (t) => ({ ...t, sources: t.sources && t.sources.length ? t.sources : [{ citation: "P.E.B.L. § 1" }],
                         reviews: [...(t.reviews || []).filter((r) => r.kind !== "professional"), PRO_REVIEW] });
   for (const k of p.action_kinds || []) {
@@ -169,10 +281,12 @@ export function attributed(p) {
   }
   return p;
 }
+/** @param {Jurisdictions} [base] @param {((p: Profile) => void) | null} [edit] @returns {Jurisdictions} */
 export function reviewedOf(base = jurisdictions, edit = null) {
+  /** @param {string} id @returns {Profile | null} */
   const get = (id) => { const p = base.get(id); if (!p) return p; attributed(p); if (edit) edit(p); return p; };
-  return { ...base, get, list: () => base.list(), combine: (l) => base.combine(Array.isArray(l) ? l.map((x) => (typeof x === "string" ? get(x) || x : x)) : l) };
+  return { ...base, get, list: () => base.list(), combine: (l) => base.combine(isList(l) ? l.map((x) => (typeof x === "string" ? get(x) || x : x)) : l) };
 }
 /** Every template the test profile carries, by id, read from jurisdictions' own declaration (its R40, R81; N1073). */
-export const PROFILE_IDS = Object.freeze(jurisdictions.get(TEST).action_kinds
-  .flatMap((k) => [k.template, ...(k.templates ?? [])]).filter(Boolean).map((t) => t.id));
+export const PROFILE_IDS = Object.freeze(present(present(jurisdictions.get(TEST)).action_kinds)
+  .flatMap((k) => [k.template, ...(k.templates ?? [])]).filter((t) => t !== undefined && t !== null).map((t) => t.id));
