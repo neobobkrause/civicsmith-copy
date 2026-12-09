@@ -5,13 +5,19 @@ import assert from "node:assert/strict";
 import { seeded, draft, approved, V, MACHINE, TEST, TEXT, sha, secret } from "./fixture.mjs";
 import * as ft from "../../../src/filing-templates/index.mjs";
 import { proposalLabel } from "../../../src/record-grammar/labels.mjs";
+/** @import { Seeded, DraftFields } from "./fixture.mjs" */
+/** The fields a test sets on a call, over its defaults: any value, a refused one among them. @typedef {{readonly [field: string]: unknown}} Fields */
 
 const A = V("alice"), B = V("bob"), F = V("frank");
 const code = (r) => [r.ok, r.reason, r.code, r.check, r.translation];
-const row = (c) => ft.FILING_TEMPLATE_CHECKS[c];
+const ROWS = new Map(Object.entries(ft.FILING_TEMPLATE_CHECKS));
+/** The row of code `c` in this module's table. @param {string} c */
+const row = (c) => { const r = ROWS.get(c); assert.ok(r, c); return r; };
+/** @param {string} c */
 const refused = (r, c) => { assert.deepEqual(code(r), [false, c, c, row(c).check, row(c).translation], JSON.stringify(r).slice(0, 300)); return r; };
+/** @param {Seeded} w @param {string} version @param {string} [viewer] */
 const read = (w, version, viewer = A) => w.ft.templateRead({ version, template: version.split("@")[0], viewer }).version;
-/* A bylaw complaint (Tier 1 in the test profile). */
+/** A bylaw complaint (Tier 1 in the test profile). @param {Seeded} w @param {DraftFields} [x] */
 const tier1 = (w, x = {}) => draft(w, { kind: "bylaw_complaint", name: "Complaint", text: "{{act}} breaches {{standards}}.", ...x });
 
 test("R4 templateRevise replaces a draft's text by a new revision, every earlier revision kept with its author and time; sha is the latest's; adopt takes a proposal's text", () => {
@@ -37,19 +43,20 @@ test("R4 templateRevise replaces a draft's text by a new revision, every earlier
 test("R4 refusals in order: MACHINE_CANNOT_DRAFT_TEMPLATE, NO_SUCH_TEMPLATE, TEMPLATE_SCOPE_REFUSED, NOT_A_DRAFT, R2's text refusals, TEMPLATE_FROM_REFUSED", () => {
   const w = seeded();
   const d = draft(w);
+  /** @param {Fields} x */
   const rev = (x) => w.ft.templateRevise({ version: d.version, text: "New {{group}}", author: A, viewer: A, ...x });
   for (const author of [MACHINE, "", null]) refused(rev({ author, version: "TPL-2026-0000@1" }), "MACHINE_CANNOT_DRAFT_TEMPLATE");
   refused(rev({ version: "TPL-2026-0000@1" }), "NO_SUCH_TEMPLATE");
   refused(rev({ version: `${d.template}@7` }), "NO_SUCH_TEMPLATE");
-  refused(rev({ author: V("dave"), viewer: V("dave") }), "NO_SUCH_TEMPLATE", "dave cannot see P's template: absent");
-  refused(rev({ author: V("carol"), viewer: V("carol") }), "TEMPLATE_SCOPE_REFUSED", "carol sees it (invited) and is not joined");
+  refused(rev({ author: V("dave"), viewer: V("dave") }), "NO_SUCH_TEMPLATE"); /* dave cannot see P's template: absent */
+  refused(rev({ author: V("carol"), viewer: V("carol") }), "TEMPLATE_SCOPE_REFUSED"); /* carol sees it (invited) and is not joined */
   refused(rev({ version: "TPL-test-records-request@1" }), "TEMPLATE_SCOPE_REFUSED");
   refused(rev({ text: "" }), "TEMPLATE_TEXT_REFUSED");
   refused(rev({ text: "{{nope}}" }), "TEMPLATE_BLANK_UNKNOWN");
-  refused(rev({ text: undefined, adopt: "TPP-2026-0000" }), "TEMPLATE_TEXT_REFUSED", "no text and no proposal to adopt");
+  refused(rev({ text: undefined, adopt: "TPP-2026-0000" }), "TEMPLATE_TEXT_REFUSED"); /* no text and no proposal to adopt */
   refused(rev({ adopt: "TPP-2026-0000" }), "TEMPLATE_FROM_REFUSED");
   w.ft.templateSubmit({ version: d.version, reviewers: ["bob"], author: A, viewer: A });
-  refused(rev({ text: "" }), "NOT_A_DRAFT", "NOT_A_DRAFT before the text's refusals");
+  refused(rev({ text: "" }), "NOT_A_DRAFT"); /* NOT_A_DRAFT before the text's refusals */
 });
 
 test("R5 contributors lists, in time order, every member who revised and every adopted proposal's run (run, model, skill pack version, proposal id), each dated; written by R3, R4 and adoption alone", () => {
@@ -98,6 +105,7 @@ test("R6 templatePropose: any credential proposes, stored apart under an opaque 
 test("R6 refusals in order: TEMPLATE_NO_PROPOSER, NO_SUCH_TEMPLATE, TEMPLATE_KIND_REFUSED (for a kind), R2's text refusals, TEMPLATE_WHY_REFUSED", () => {
   const w = seeded();
   const d = draft(w);
+  /** @param {Fields} x */
   const pr = (x) => w.ft.templatePropose({ template: d.template, text: "Ok {{group}}", why: "why", proposer: MACHINE, viewer: MACHINE, ...x });
   for (const proposer of ["", null, "  "]) refused(pr({ proposer, template: "TPL-2026-0000" }), "TEMPLATE_NO_PROPOSER");
   refused(pr({ template: "TPL-2026-0000", text: "" }), "NO_SUCH_TEMPLATE");
@@ -128,6 +136,7 @@ test("R7 templateSubmit moves a draft to in_review, fixing its text and sha, rec
 test("R7 refusals in order: MACHINE_CANNOT_DRAFT_TEMPLATE, NO_SUCH_TEMPLATE, TEMPLATE_SCOPE_REFUSED, NOT_A_DRAFT, REVIEWER_UNKNOWN (naming the first), NO_REVIEWERS", () => {
   const w = seeded();
   const d = draft(w);
+  /** @param {Fields} x */
   const sub = (x) => w.ft.templateSubmit({ version: d.version, reviewers: ["bob"], author: A, viewer: A, ...x });
   refused(sub({ author: MACHINE, version: "x@1" }), "MACHINE_CANNOT_DRAFT_TEMPLATE");
   refused(sub({ version: "x@1" }), "NO_SUCH_TEMPLATE");
@@ -207,6 +216,7 @@ test("R10 an undetermined tier needs a professional review or a reason; a standi
 test("R10 refusals in order: MACHINE_CANNOT_APPROVE_TEMPLATE, NO_SUCH_TEMPLATE, NOT_IN_REVIEW, NOT_AN_APPROVER, APPROVER_IS_AUTHOR (the sole author refused, a co-contributor's author accepted), REVIEWS_INSUFFICIENT", () => {
   const w = seeded();
   const d = draft(w);
+  /** @param {Fields} x */
   const ap = (x) => w.ft.templateApprove({ version: d.version, by: A, viewer: A, ...x });
   for (const by of [MACHINE, "token:t", "", null]) refused(ap({ by, version: "x@1" }), "MACHINE_CANNOT_APPROVE_TEMPLATE");
   refused(ap({ version: "x@1" }), "NO_SUCH_TEMPLATE");
@@ -216,11 +226,11 @@ test("R10 refusals in order: MACHINE_CANNOT_APPROVE_TEMPLATE, NO_SUCH_TEMPLATE, 
   w.ft.templateSubmit({ version: d.version, reviewers: ["frank"], author: A, viewer: A });
   refused(ap({ by: F, viewer: F }), "NOT_AN_APPROVER");
   /* D54: an administrator neither invited nor joined sees the hidden P only at EXISTENCE: its template is absent */
-  refused(ap({ by: V("erin"), viewer: V("erin") }), "NO_SUCH_TEMPLATE", "D54: P is hidden from erin");
+  refused(ap({ by: V("erin"), viewer: V("erin") }), "NO_SUCH_TEMPLATE"); /* D54: P is hidden from erin */
   w.join(w.P, "erin", "invited");
-  refused(ap({ by: V("erin"), viewer: V("erin") }), "NOT_AN_APPROVER", "an invited administrator sees it, and is not a project owner");
+  refused(ap({ by: V("erin"), viewer: V("erin") }), "NOT_AN_APPROVER"); /* an invited administrator sees it, and is not a project owner */
   refused(ap({}), "APPROVER_IS_AUTHOR");
-  refused(ap({ by: B, viewer: B }), "REVIEWS_INSUFFICIENT", "bob, another owner, passes APPROVER_IS_AUTHOR");
+  refused(ap({ by: B, viewer: B }), "REVIEWS_INSUFFICIENT"); /* bob, another owner, passes APPROVER_IS_AUTHOR */
   /* a co-contributor: alice approves her own version once bob revised it (a run's adoption does not count) */
   const e = draft(w, { name: "Co" });
   const p = w.ft.templatePropose({ template: e.template, text: "M {{group}}", why: "w", proposer: MACHINE, viewer: MACHINE });
@@ -247,6 +257,7 @@ test("R10 the earlier approved version becomes updated, naming its successor, an
   /* widen */
   const before = [read(w, a.version), read(w, two.version)];
   assert.equal(w.ft.templatesFor({ viewer: V("dave") }).templates.some((t) => t.id === a.template), false, "dave cannot see P's template");
+  /** @param {Fields} x */
   const wd = (x) => w.ft.templateApprove({ version: two.version, widen: true, by: V("erin"), viewer: V("erin"), ...x });
   /* D54: P is hidden and erin neither invited nor joined: the template is absent to her, and nothing is written */
   const unseen = w.snapshot();
@@ -255,7 +266,7 @@ test("R10 the earlier approved version becomes updated, naming its successor, an
   /* a discoverable project is seen whole by an administrator, as before D54 */
   w.discoverable(w.P);
   assert.equal(w.ft.templatesFor({ viewer: V("dave") }).templates.some((t) => t.id === a.template), false, "a member outside a discoverable P still sees none of it");
-  refused(wd({ by: B, viewer: B }), "NOT_AN_APPROVER", "an owner is not an administrator");
+  refused(wd({ by: B, viewer: B }), "NOT_AN_APPROVER"); /* an owner is not an administrator */
   const d3 = w.ft.templateDraft({ template: a.template, text: "Three {{group}}", author: A, viewer: A });
   refused(wd({ version: d3.version }), "TEMPLATE_NOT_APPROVED");
   refused(wd({ version: "x@1" }), "NO_SUCH_TEMPLATE");
@@ -272,6 +283,7 @@ test("R10 the earlier approved version becomes updated, naming its successor, an
 test("R11 retiring a whole template: by an approver of its scope, with a reason; none of its versions is offered, each stays readable with the reason, no new version is drafted; nothing deleted", () => {
   const w = seeded();
   const a = approved(w);
+  /** @param {Fields} x */
   const rt = (x) => w.ft.templateRetire({ template: a.template, reason: "law changed", by: A, viewer: A, ...x });
   refused(rt({ by: MACHINE }), "MACHINE_CANNOT_APPROVE_TEMPLATE");
   refused(rt({ template: "TPL-2026-0000" }), "NO_SUCH_TEMPLATE");
@@ -293,7 +305,7 @@ test("R11 retiring a whole template: by an approver of its scope, with a reason;
   assert.equal(w.count("tpl_revisions"), rows, "nothing deleted");
   /* a group-wide template is retired by an administrator (erin invited to the hidden P, so she sees it to widen it, D54) */
   const b = approved(w, { name: "Wide" });
-  refused(w.ft.templateApprove({ version: b.version, widen: true, by: V("erin"), viewer: V("erin") }), "NO_SUCH_TEMPLATE", "D54: P hidden from erin");
+  refused(w.ft.templateApprove({ version: b.version, widen: true, by: V("erin"), viewer: V("erin") }), "NO_SUCH_TEMPLATE"); /* D54: P hidden from erin */
   w.join(w.P, "erin", "invited");
   assert.equal(w.ft.templateApprove({ version: b.version, widen: true, by: V("erin"), viewer: V("erin") }).ok, true);
   refused(w.ft.templateRetire({ template: b.template, reason: "r", by: A, viewer: A }), "NOT_AN_APPROVER");
@@ -303,8 +315,9 @@ test("R11 retiring a whole template: by an approver of its scope, with a reason;
 test("R11 withdrawing a draft or in-review version: by its author, with a reason; an approved or updated version is never withdrawn alone", () => {
   const w = seeded();
   const d = draft(w);
+  /** @param {Fields} x */
   const wd = (x) => w.ft.templateRetire({ template: d.template, version: d.version, reason: "not ready", by: A, viewer: A, ...x });
-  refused(wd({ by: B, viewer: B }), "TEMPLATE_SCOPE_REFUSED", "another owner is not its author");
+  refused(wd({ by: B, viewer: B }), "TEMPLATE_SCOPE_REFUSED"); /* another owner is not its author */
   refused(wd({ version: `${d.template}@4` }), "NO_SUCH_TEMPLATE");
   refused(wd({ reason: "" }), "TEMPLATE_REASON_REFUSED");
   w.ft.templateSubmit({ version: d.version, reviewers: ["frank"], author: A, viewer: A });

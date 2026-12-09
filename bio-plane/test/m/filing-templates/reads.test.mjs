@@ -13,6 +13,8 @@ const code = (r) => [r.ok, r.reason, r.code, r.check, r.translation];
 const ROWS = new Map(Object.entries(ft.FILING_TEMPLATE_CHECKS));
 /** The row of code `c` in this module's table. @param {string} c */
 const row = (c) => { const r = ROWS.get(c); assert.ok(r, c); return r; };
+/** Fields over others, the second's winning. @param {Fields} a @param {Fields} b @returns {Fields} */
+const fields2 = (a, b) => ({ ...a, ...b });
 /** @param {string} c */
 const refused = (r, c) => { assert.deepEqual(code(r), [false, c, c, row(c).check, row(c).translation], JSON.stringify(r).slice(0, 300)); return r; };
 const ids = (r) => r.templates.map((t) => t.id);
@@ -325,6 +327,7 @@ test("R26 offeredVersion takes {name, project?, version?} in place of template: 
   const w = seeded({ jur: reviewed });
   const E = V("erin");
   w.join(w.P, "erin", "invited"); /* D54: the administrator who widens P's templates sees the hidden P as invited */
+  /** @type {Fields} */
   const P = { project: w.P };
   /** @param {string} name @param {Fields} [x] */
   const by = (name, x = {}) => w.ft.offeredVersion({ name, viewer: A, ...x });
@@ -364,7 +367,7 @@ test("R26 offeredVersion takes {name, project?, version?} in place of template: 
   const old = by("@records-request", { ...P, version: own.version });
   same(old, own.template, { version: own.version });
   assert.deepEqual([old.state, old.updated_by], ["updated", two.version]);
-  assert.deepEqual(by("@records-request", { ...P, version: 1 }).version, own.version);
+  assert.deepEqual(by("@records-request", fields2(P, { version: 1 })).version, own.version);
   /* R25's refusals follow the resolution: a template with no approved version */
   draft(w, { name: "Only drafted" });
   refused(by("@only-drafted", P), "TEMPLATE_NOT_OFFERED");
