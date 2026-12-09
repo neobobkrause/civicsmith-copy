@@ -11,5 +11,8 @@ test("fixtures watchedByRefusal: the real watchedBy refuses an id no item of the
   assert.deepEqual([r.ok, r.reason, r.code, r.check, r.translation],
     [false, "MARK_NO_SUCH_ITEM", "MARK_NO_SUCH_ITEM", FOLLOWING_CHECKS.MARK_NO_SUCH_ITEM.check, word("refusal.MARK_NO_SUCH_ITEM")]);
   assert.deepEqual(watchedByRefusal({ item: "OTHER-2026-0001-none" }), r, "the refusal does not depend on the id asked about");
-  assert.equal(world().f.watchedBy("").code, "MARK_NO_SUCH_ITEM", "control: a blank id");
+  const blank = world().f.watchedBy("");
+  /* an answer with no code (an item's watchers) already fails the comparison below */
+  if (!("code" in blank)) assert.fail(`control: a blank id: ${JSON.stringify(blank)}`);
+  assert.equal(blank.code, "MARK_NO_SUCH_ITEM", "control: a blank id");
 });

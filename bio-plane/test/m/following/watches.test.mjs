@@ -13,7 +13,9 @@ import { INTERNAL as DUTIES_INTERNAL } from "../../../src/duties/index.mjs";
 import { standardsIn as standardsInFixture } from "../standards/fixtures.mjs";
 import { AS_OF } from "../duties/fixtures.mjs";
 /** @import { WorldOptions, HeldPolicy, HeldPlan } from "./fixture.mjs" */
-/** @import { Following } from "../../../src/following/index.mjs" */
+/** @import { Following, FollowRecorded } from "../../../src/following/index.mjs" */
+/** @import { FollowRefusal } from "../../../src/following/checks.mjs" */
+/** @import { NoSuchEntityRefusal, NotAProceedingRefusal } from "../../../src/entities/index.mjs" */
 
 /* standards' real answer for a record that holds no standard (its published fixture), the read these worlds stand on */
 const NO_STANDARDS = standardsInFixture();
@@ -29,6 +31,9 @@ const PAGE = "https://ellery.example/clerk/notices";
 const WATCH_KINDS = ["follow", "address", "duty", "question"];
 /** An answer's code, or its reason where it has none. @param {{ok?: unknown, code?: unknown, reason?: unknown} | null | undefined} r */
 const code = (r) => r && (r.code ?? r.reason);
+/** A follow act's follow, read as the act answers it: undefined where it answers none (a refusal names none).
+ *  @param {FollowRefusal | NoSuchEntityRefusal | NotAProceedingRefusal | FollowRecorded} r @returns {unknown} */
+const followOf = (r) => ("follow" in r ? r.follow : undefined);
 
 /* A project (alice its owner, bob joined), a bundle in it, and an open plan PL-1 of that project with one matter. */
 /** @param {WorldOptions} [opts] */
@@ -77,14 +82,23 @@ test("R22 every follow act takes ends, a calendar day after today's local day (i
     for (const r of acts) assert.equal(code(r), "WATCH_END_REFUSED", `${ends}: ${JSON.stringify(r)}`);
     /* monitoring's own row (C-18.19, its R71), minted there once (K2871); none of this module's */
     const row = MONITORING_CHECKS.WATCH_END_REFUSED;
-    for (const r of acts) assert.deepEqual([r.ok, r.check, r.translation], [false, row ? row.check : null, row ? row.translation : null]);
+    for (const r of acts) {
+      /* an answer whose ok is not false already fails the comparison below */
+      if (r.ok !== false) assert.fail(`${ends}: ${JSON.stringify(r)}`);
+      assert.deepEqual([r.ok, r.check, r.translation], [false, row ? row.check : null, row ? row.translation : null]);
+    }
   }
   assert.equal("WATCH_END_REFUSED" in FOLLOWING_CHECKS, false);
   assert.equal(count(w, "follows") + count(w, "follow_ends"), 0, "nothing written");
   /* control: tomorrow, in the instance's zone, and none */
   const r = w.f.followBody({ body: b, from: "2026-09-01", ends: "2026-10-07", author: MEMBER, viewer: MEMBER });
+  /* an answer whose ok is not true already fails the comparison below */
+  if (r.ok !== true) assert.fail(JSON.stringify(r));
   assert.deepEqual([r.ok, r.ends], [true, "2026-10-07"]);
-  assert.equal(w.f.followRegister({ address: REG(2), author: MEMBER, viewer: MEMBER }).ends, null);
+  const none = w.f.followRegister({ address: REG(2), author: MEMBER, viewer: MEMBER });
+  /* an answer with no ends (a refusal) already fails the comparison below */
+  if (!("ends" in none)) assert.fail(JSON.stringify(none));
+  assert.equal(none.ends, null);
   /* at 01:00Z on the 7th it is still the 6th in the zone, so the 7th is still after today */
   w.t = Date.parse("2026-10-07T01:00:00Z");
   assert.equal(w.f.followRegister({ address: REG(3), ends: "2026-10-07", author: MEMBER, viewer: MEMBER }).ok, true);
@@ -95,8 +109,8 @@ test("R22 after its end day a follow is ended by itself, once, ended_by null and
   /** @type {{follow: number | string, due: string | null}[]} what R19's listener is told */
   const told = [];
   w.f.onFollowed("scheduler", (x) => told.push(x));
-  const short = reg(w, 1, { ends: "2026-10-07" }).follow;
-  const long = reg(w, 2, { ends: "2026-10-20" }).follow;
+  const short = followOf(reg(w, 1, { ends: "2026-10-07" }));
+  const long = followOf(reg(w, 2, { ends: "2026-10-20" }));
   w.serve(REG(1), "a"); w.serve(REG(2), "b");
   await w.f.followTick(T0);
   /* the end instant is a wake, so the end is recorded when its day is over (a weekly follow is next read later) */
@@ -108,7 +122,7 @@ test("R22 after its end day a follow is ended by itself, once, ended_by null and
   assert.equal(w0.f.follows({ viewer: MEMBER, now: Date.parse("2026-10-08T02:59:59Z") }).items.length, 1, "not ended before its day is over");
   assert.equal(w0.f.follows({ viewer: MEMBER, now: Date.parse("2026-10-08T03:00:00Z") }).items.length, 0, "ended once it is");
   const b = body(w);
-  const past = w.f.followBody({ body: b, from: "2026-08-01", until: "2026-08-31", author: MEMBER, viewer: MEMBER }).follow;
+  const past = followOf(w.f.followBody({ body: b, from: "2026-08-01", until: "2026-08-31", author: MEMBER, viewer: MEMBER }));
   /* the 7th is still its last day: read */
   const t1 = await w.f.followTick(T0 + DAY);
   assert.ok(t1.read.some((x) => x.follow === short));
@@ -130,18 +144,23 @@ test("R22 after its end day a follow is ended by itself, once, ended_by null and
 
 test("R22 followEnd changes a follow's end date later, by its author, ends null removing it; a policy watch takes no ends", () => {
   const w = planned();
-  const f = reg(w, 1).follow;
+  const f = followOf(reg(w, 1));
   assert.equal(code(w.f.followEnd({ follow: f, ends: "2026-11-01", by: MACHINE })), "MACHINE_CANNOT_FOLLOW");
   assert.equal(code(w.f.followEnd({ follow: 99, ends: "2026-11-01", by: MEMBER })), "NO_SUCH_FOLLOW");
   assert.equal(code(w.f.followEnd({ follow: f, ends: "2026-11-01", by: OUTSIDER })), "NO_SUCH_FOLLOW", "a follow in a project unseen");
   assert.equal(code(w.f.followEnd({ follow: f, ends: "2026-11-01", by: BOB })), "NOT_THE_AUTHOR");
   assert.equal(code(w.f.followEnd({ follow: f, ends: "2026-10-06", by: MEMBER })), "WATCH_END_REFUSED");
   assert.equal(count(w, "follow_ends"), 0);
-  assert.deepEqual(w.f.followEnd({ follow: f, ends: "2026-11-01", by: MEMBER }).ends, "2026-11-01");
+  const moved = w.f.followEnd({ follow: f, ends: "2026-11-01", by: MEMBER });
+  /* an answer with no ends (a refusal) already fails the comparison below */
+  if (!("ends" in moved)) assert.fail(JSON.stringify(moved));
+  assert.deepEqual(moved.ends, "2026-11-01");
   const set = w.f.follows({ viewer: MEMBER }).items[0];
   assert.ok(set && "follow" in set);
   assert.equal(set.ends, "2026-11-01");
   const off = w.f.followEnd({ follow: f, ends: null, by: MEMBER });
+  /* an answer whose ok is not true already fails the comparison below */
+  if (off.ok !== true) assert.fail(JSON.stringify(off));
   assert.deepEqual([off.ok, off.ends, off.ends_state], [true, null, "none_set"]);
   const unset = w.f.follows({ viewer: MEMBER }).items[0], unsetAgain = w.f.follows({ viewer: MEMBER }).items[0];
   assert.ok(unset && "follow" in unset && unsetAgain && "follow" in unsetAgain);
@@ -160,8 +179,8 @@ test("R22 followEnd changes a follow's end date later, by its author, ends null 
 
 test("R14 each follow answers ends or ends null with ends_state none_set, and when ended (listed with ended) its ended_reason: author, ends, answer, or R20's", () => {
   const w = planned();
-  const a = reg(w, 1, { ends: "2026-12-01" }).follow;
-  const b = reg(w, 2).follow;
+  const a = followOf(reg(w, 1, { ends: "2026-12-01" }));
+  const b = followOf(reg(w, 2));
   const items = w.f.follows({ viewer: MEMBER }).items;
   const first = items[0], second = items[1];
   assert.ok(first && "follow" in first);
@@ -190,7 +209,7 @@ test("R14 each follow answers ends or ends null with ends_state none_set, and wh
 
 test("R23 watchLink refuses, in order and writing nothing: a machine author, a plan absent or unseen (NO_SUCH_PLAN, one answer), a closed plan, a kind or watch absent or unseen (NO_SUCH_WATCH), a matter not of the plan, an ended watch; a second link answers existed", () => {
   const w = planned();
-  const f = reg(w, 1).follow;
+  const f = followOf(reg(w, 1));
   const watch = { kind: "follow", id: f };
   w.plan("PL-C", { project: PRJ, state: "closed", closedAt: "2026-10-01T00:00:00Z" });
   w.question("STQ-2026-0001", BOB);
@@ -221,7 +240,7 @@ test("R23 watchLink refuses, in order and writing nothing: a machine author, a p
   /* another member's standing question answers exactly as an absent one */
   assert.deepEqual(link(w, { kind: "question", id: "STQ-2026-0001" }), absentQ);
   /* ended */
-  const g = reg(w, 2).follow;
+  const g = followOf(reg(w, 2));
   w.f.unfollow({ follow: g, author: MEMBER });
   assert.equal(code(link(w, { kind: "follow", id: g })), "WATCH_ENDED");
   assert.equal(count(w, "watch_links"), 0, "nothing written");
@@ -255,7 +274,7 @@ test("R23 a link to a standing question is seen only by that question's author, 
 
 test("R24 a closed plan's link is asked once, cause closed, at the closing instant, with its watch's end, offered keep and stop, to its author", () => {
   const w = planned();
-  const f = reg(w, 1, { ends: "2026-12-01" }).follow;
+  const f = followOf(reg(w, 1, { ends: "2026-12-01" }));
   const l = link(w, { kind: "follow", id: f });
   assert.deepEqual(asked(w), [], "an open plan asks nothing");
   w.close("PL-1", "2026-10-06T10:00:00Z");
@@ -275,7 +294,7 @@ test("R24 a link is asked on promises_met when the second of two adopted promise
   w.duty("DUT-1", { met: ["2026-10-03T09:00:00Z"] });
   w.duty("DUT-2", { met: [null] });
   w.promises.set("PL-1 inquiry:I-1", ["DUT-1", "DUT-2"]);
-  const f = reg(w, 1).follow;
+  const f = followOf(reg(w, 1));
   const l = link(w, { kind: "follow", id: f }, { matters: ["inquiry:I-1"] });
   assert.deepEqual(asked(w), []);
   const second = w.dutiesHeld.get("DUT-2");
@@ -286,7 +305,7 @@ test("R24 a link is asked on promises_met when the second of two adopted promise
   assert.ok(first);
   assert.deepEqual([q.length, first.link, first.cause, first.due_at], [1, l.link, "promises_met", "2026-10-05T14:30:00Z"]);
   /* a link naming no matter covers every matter of the plan: I-2 holds no promise-duty, so it is not asked */
-  link(w, { kind: "follow", id: reg(w, 2).follow });
+  link(w, { kind: "follow", id: followOf(reg(w, 2)) });
   assert.equal(asked(w).length, 1);
   /* an ended watch is never asked */
   w.f.unfollow({ follow: f, author: MEMBER });
@@ -303,9 +322,9 @@ test("R27 promises_met is read from plan-work's matterPromiseDuties alone, with 
   w.duty("DUT-3", { met: [null] });
   w.promises.set("PL-1 inquiry:I-1", ["DUT-1", "DUT-2"]);
   w.promises.set("PL-1 inquiry:I-2", ["DUT-3"]);
-  const f = reg(w, 1).follow;
+  const f = followOf(reg(w, 1));
   const l = link(w, { kind: "follow", id: f });
-  const one = link(w, { kind: "follow", id: reg(w, 2).follow }, { matters: ["inquiry:I-1"] });
+  const one = link(w, { kind: "follow", id: followOf(reg(w, 2)) }, { matters: ["inquiry:I-1"] });
   /* the link naming I-1 is due at its later duty's instant; the link naming none waits on I-2's unmet duty (control) */
   w.promiseReads.length = 0;
   let q = asked(w);
@@ -378,7 +397,7 @@ test("R27 with the real plan-work: a link's question is due on promises_met at t
   const fl = f.followRegister({ address: REG(1), ...by("alice") });
   /* the matter the promises answer: the plan's outcome on S1 (its other matters hold no promise) */
   const S1 = p.ap.planRead({ id: p.PL, viewer: V("alice") }).subjects.find((x) => x.subject.kind === "outcome" && x.subject.standard === p.S1.standard).key;
-  const l = f.watchLink({ plan: p.PL, matters: [S1], watch: { kind: "follow", id: fl.follow }, ...by("alice") });
+  const l = f.watchLink({ plan: p.PL, matters: [S1], watch: { kind: "follow", id: followOf(fl) }, ...by("alice") });
   assert.equal(l.ok, true, JSON.stringify(l));
   const q = f.watchQuestions({ viewer: V("alice") }).questions;
   assert.deepEqual(q.map((x) => [x.link, x.cause, x.due_at]), [[l.link, "promises_met", "2026-10-08T17:30:00Z"]]);
@@ -392,7 +411,7 @@ test("R27 with the real plan-work: a link's question is due on promises_met at t
 test("R24 a watch another open plan links is relied on, offered nothing (control: that plan closed, both offered); an address another project asks for is relied on, naming no project; a policy watch always", () => {
   const w = planned();
   w.plan("PL-2", { project: PRJ });
-  const f = reg(w, 1).follow;
+  const f = followOf(reg(w, 1));
   link(w, { kind: "follow", id: f });
   link(w, { kind: "follow", id: f }, { plan: "PL-2" });
   w.close("PL-1", "2026-10-06T10:00:00Z");
@@ -425,7 +444,7 @@ test("R24 a watch another open plan links is relied on, offered nothing (control
 
 test("R24 recipients: the link's author while an active member who sees the plan; else the project's active owners; else the administrators; a standing question's author alone", () => {
   const w = planned();
-  const l = link(w, { kind: "follow", id: reg(w, 1, { author: BOB, viewer: BOB }).follow }, { author: BOB, viewer: BOB });
+  const l = link(w, { kind: "follow", id: followOf(reg(w, 1, { author: BOB, viewer: BOB })) }, { author: BOB, viewer: BOB });
   w.close("PL-1", "2026-10-06T10:00:00Z");
   assert.deepEqual(firstOf(asked(w)).recipients, [BOB]);
   w.st.sql.exec(`UPDATE members SET status='left' WHERE member_id='bob'`);
@@ -442,8 +461,8 @@ test("R24 recipients: the link's author while an active member who sees the plan
 test("R24 watchQuestions pages in (due instant, link) order after the cursor, at most limit (1–200); it writes nothing", () => {
   const w = planned();
   w.plan("PL-2", { project: PRJ });
-  for (let i = 1; i <= 3; i++) link(w, { kind: "follow", id: reg(w, i).follow });
-  link(w, { kind: "follow", id: reg(w, 4).follow }, { plan: "PL-2" });
+  for (let i = 1; i <= 3; i++) link(w, { kind: "follow", id: followOf(reg(w, i)) });
+  link(w, { kind: "follow", id: followOf(reg(w, 4)) }, { plan: "PL-2" });
   w.close("PL-2", "2026-10-05T00:00:00Z");
   w.close("PL-1", "2026-10-06T00:00:00Z");
   const before = JSON.stringify(w.rows(`SELECT * FROM watch_links`)) + JSON.stringify(w.rows(`SELECT * FROM follows`));
@@ -464,7 +483,7 @@ test("R24 watchQuestions pages in (due instant, link) order after the cursor, at
 /* A closed plan with one linked watch of each kind. */
 function asking() {
   const w = planned();
-  const f = reg(w, 1).follow;
+  const f = followOf(reg(w, 1));
   w.address(PAGE, HOME);
   w.duty("DUT-1", { project: PRJ, met: [null] });
   w.question("STQ-2026-0001", MEMBER);
@@ -518,7 +537,7 @@ test("R25 each kind stopped: a follow ended now with ended_reason answer by the 
   assert.notEqual(question.ended, null);
   /* stopped by a recipient who did not make the follow: the owner, once the author has left */
   const w2 = planned();
-  const g = reg(w2, 1, { author: BOB, viewer: BOB }).follow;
+  const g = followOf(reg(w2, 1, { author: BOB, viewer: BOB }));
   const l2 = link(w2, { kind: "follow", id: g }, { author: BOB, viewer: BOB }).link;
   w2.close("PL-1", "2026-10-06T10:00:00Z");
   w2.st.sql.exec(`UPDATE members SET status='left' WHERE member_id='bob'`);
@@ -564,7 +583,7 @@ test("R25 refusals, in order and writing nothing: a machine author, no such link
   for (const [r, c] of refused) assert.equal(code(r), c, JSON.stringify(r));
   /* an unasked link answers as a non-recipient does */
   w.plan("PL-2", { project: PRJ });
-  const open = link(w, { kind: "follow", id: reg(w, 2).follow }, { plan: "PL-2" }).link;
+  const open = link(w, { kind: "follow", id: followOf(reg(w, 2)) }, { plan: "PL-2" }).link;
   assert.deepEqual(w.f.watchAnswer({ link: open, stop: true, author: MEMBER }), ans({ author: BOB }));
   /* relied on */
   link(w, { kind: "address", id: PAGE }, { plan: "PL-2" });
@@ -636,13 +655,13 @@ test("R26 registered once at start through plan-work's watch-reader door: the re
   assert.deepEqual(w.f.registered, { ok: true, module: "following" });
   assert.deepEqual(w.watchReaders.map((r) => r.module), ["following"]);
   w.plan("PL-2", { project: PRJ });
-  const f = reg(w, 1, { ends: "2026-12-01" }).follow;
+  const f = followOf(reg(w, 1, { ends: "2026-12-01" }));
   w.address(PAGE, HOME);
   w.duty("DUT-1", { project: PRJ, act: "publish the audit" });
   link(w, { kind: "follow", id: f });
   link(w, { kind: "address", id: PAGE });
   link(w, { kind: "duty", id: "DUT-1" });
-  link(w, { kind: "follow", id: reg(w, 2).follow }, { plan: "PL-2" });
+  link(w, { kind: "follow", id: followOf(reg(w, 2)) }, { plan: "PL-2" });
   const read = w.watchReaders[0].fn({ plan: "PL-1", viewer: MEMBER });
   assert.deepEqual(read.map((x) => [x.kind, x.ends ?? x.ends_state, x.ended, x.relied_on]),
                    [["follow", "2026-12-01", false, false], ["address", "none_set", false, false], ["duty", "none_set", false, false]]);
