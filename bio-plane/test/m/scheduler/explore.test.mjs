@@ -4,10 +4,25 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { SCHEDULER_ORDER, SCHEDULER_KEYS, RANKED, DAILY, Scheduler, schedulerOf } from "../../../src/scheduler/index.mjs";
-import { world, storage, NOW } from "./fixture.mjs";
+import { world, storage, NOW, unstated } from "./fixture.mjs";
 import { world as explorerWorld } from "../question-explorer/fixture.mjs";
+/** @import { Fields } from "../../../src/scheduler/index.mjs" */
+/** @import { AnswerData } from "./fixture.mjs" */
 
+/** @param {number} ms @returns {string} */
 const iso = (ms) => new Date(ms).toISOString();
+/** A value the test found, asserted present. @template T @param {T | null | undefined} x @param {string} what @returns {T} */
+const found = (x, what) => { if (x === undefined || x === null) assert.fail(`not found: ${what}`); return x; };
+/** Whether `v` is an object whose members can be read by name. @param {unknown} v @returns {v is Fields} */
+const isFields = (v) => typeof v === "object" && v !== null;
+/** A consumer's answer under its key (stated `unknown`), or a member of it, asserted an object to read by member.
+ *  @param {unknown} x @param {string} what @returns {Fields} */
+const fields = (x, what) => { if (!isFields(x)) assert.fail(`not an object: ${what}`); return x; };
+/** A member of a consumer's answer, asserted a list. @param {unknown} x @param {string} what @returns {readonly unknown[]} */
+const list = (x, what) => { if (!Array.isArray(x)) assert.fail(`not a list: ${what}`); return x; };
+/** The runs explore's answer `x` opened (or asked for), read from its member `part`.
+ *  @param {unknown} x @param {"opened" | "asked"} part @returns {readonly unknown[]} */
+const runs = (x, part) => list(fields(x, "explore's answer")[part], `explore's ${part}`);
 
 /* ---- R26: question-explorer's consumer ---- */
 
@@ -25,6 +40,7 @@ test("R26, R5, R2: question-explore closes the registry after document-copy, ans
 });
 
 test("R26, R1, R2: due now while exploreDue counts a question; the tick is exploreTick, told the firing instant and awaited, its answer under explore; none due, it is absent and wants only exploreWake", async () => {
+  /** @type {AnswerData} */
   const answer = { at: iso(NOW), gate: "open", opened: [{ question: "INQ-2026-0001-q" }], asked: [], refused: 0, considered: 1 };
   const { s, st, calls, set } = world({ "question-explore": { due: 1, wake: NOW, tick: answer } });
   assert.equal(await s.arm(NOW), NOW, "armed now: a question is due");
@@ -33,12 +49,13 @@ test("R26, R1, R2: due now while exploreDue counts a question; the tick is explo
   assert.deepEqual(calls.filter(([m]) => m === "questionExplorer.exploreTick"), [["questionExplorer.exploreTick", NOW]]);
   /* Negative control: nothing due, an Ask's re-check an hour on (its instant text): not ticked, armed then. */
   const RECHECK = NOW + 3_600_000;
-  Object.assign(set["question-explore"], { due: 0, wake: iso(RECHECK) });
+  const mine = found(found(set, "what the test set")["question-explore"], "what the test set for question-explore");
+  Object.assign(mine, { due: 0, wake: iso(RECHECK) });
   const quiet = await s.onAlarm(NOW + 1000);
   assert.equal("explore" in quiet, false, "not due: absent");
   assert.equal(calls.filter(([m]) => m === "questionExplorer.exploreTick").length, 1, "no second tick");
   assert.deepEqual([quiet.nextAt, st.alarm], [RECHECK, RECHECK], "armed at question-explorer's own instant (R7)");
-  set["question-explore"].wake = null;
+  mine.wake = null;
   assert.deepEqual([(await s.onAlarm(RECHECK)).nextAt, st.alarm], [null, null], "nothing wanted: no alarm (R15)");
 });
 
@@ -46,7 +63,7 @@ test("R26, R3: an explore tick that throws is answered under its key, and every 
   const { s } = world({ "question-explore": { due: 1, wake: NOW, throws: "tick" }, "document-copy": { wake: NOW } });
   const r = await s.onAlarm(NOW);
   assert.deepEqual(r.explore, { error: "question-explore tick broke" });
-  assert.equal(r.doccopy.ok, true, "document-copy ticked beside it");
+  assert.equal(fields(r.doccopy, "document-copy's answer").ok, true, "document-copy ticked beside it");
 });
 
 /* ---- R26: investigation's quiet check (its R18) ---- */
@@ -73,7 +90,7 @@ test("R26, R1, R11: against the real question-explorer, a question worth explori
   const s = new Scheduler({ storage: st, owners: { questionExplorer: () => w.p } });
   assert.equal(await s.start(T), T, "the start reads exploreWake: due now");
   const r = await s.onAlarm(T);
-  assert.equal(r.explore.opened.length, 1, JSON.stringify(r.explore).slice(0, 300));
+  assert.equal(runs(r.explore, "opened").length, 1, JSON.stringify(r.explore).slice(0, 300));
   assert.equal(w.calledAs("open").length, 1);
   assert.deepEqual([r.nextAt, st.alarm], [null, null], "explored for the day: no wake (R15)");
   assert.equal("explore" in (await s.onAlarm(T + 1000)), false, "not due again the same day");
@@ -98,15 +115,15 @@ test("R26, R7: against the real question-explorer, an Ask waits for its approval
   const st = storage();
   const s = new Scheduler({ storage: st, owners: { questionExplorer: () => w.p } });
   const first = await s.onAlarm(T);
-  assert.equal(first.explore.opened.length, 0, "nothing runs without approval");
-  assert.equal(first.explore.asked.length, 1);
+  assert.equal(runs(first.explore, "opened").length, 0, "nothing runs without approval");
+  assert.equal(runs(first.explore, "asked").length, 1);
   assert.deepEqual([first.nextAt, st.alarm], [RECHECK, RECHECK], "the re-check is question-explorer's instant, not this module's");
   /* Negative control: a firing before the re-check runs nothing. */
   assert.equal("explore" in (await s.onAlarm(RECHECK - 60_000)), false);
   w.approve("project:PROJ-2026-0001-p");
   w.clock.now = "2026-10-10T10:00:00Z";
   const second = await s.onAlarm(RECHECK);
-  assert.deepEqual(second.explore.opened.map((o) => o.owner), ["project:PROJ-2026-0001-p"]);
+  assert.deepEqual(runs(second.explore, "opened").map((o) => fields(o, "a run opened").owner), ["project:PROJ-2026-0001-p"]);
 });
 
 test("R26, R11: the plane hands question-explorer once it has built it (hand, or schedulerOf's deps.questionExplorer); the scheduler never builds it itself, so an unhanded instance has no question-explore consumer", async () => {
@@ -114,7 +131,7 @@ test("R26, R11: the plane hands question-explorer once it has built it (hand, or
   await w.setExplore("group", "yes");
   const T = Date.parse(w.clock.now);
   /* Negative control: built with its default owners, nothing of question-explorer's is reached. */
-  const ctx = { storage: storage() };
+  const ctx = unstated({ storage: storage() });
   const s = schedulerOf(ctx, null, { owners: {} });
   assert.equal(s.consumers().includes("question-explore"), false, "not handed: absent");
   assert.deepEqual(schedulerOf(ctx, null, { questionExplorer: w.p }).consumers(), ["question-explore"], "handed: present");
@@ -123,6 +140,6 @@ test("R26, R11: the plane hands question-explorer once it has built it (hand, or
   const held = new Scheduler({ storage: storage(), owners: {} });
   assert.deepEqual(held.hand({ questionExplorer: () => w.p }), { ok: true, handed: ["questionExplorer"] });
   assert.deepEqual(held.hand({ questionExplorer: () => null }), { ok: true, handed: [] }, "an owner already held is kept");
-  assert.equal((await held.onAlarm(T)).explore.opened.length, 1);
+  assert.equal(runs((await held.onAlarm(T)).explore, "opened").length, 1);
   assert.deepEqual(held.faults(), [], "no notice to register: no fault");
 });
