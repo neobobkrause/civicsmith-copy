@@ -99,7 +99,7 @@ import { say, holds, joined, fillWord, reasonWord, dayText, localDayOf, instantT
 /** A value as JSON carries it: what an item's subject, basis and the facts beside the items hold.
  *  @typedef {string | number | boolean | null | JsonList | JsonRecord} JsonValue */
 /** @typedef {JsonValue[]} JsonList */
-/** @typedef {{[key: string]: JsonValue}} JsonRecord */
+/** A record as JSON carries it; a member that is `undefined` is left out when it is written. @typedef {{[key: string]: JsonValue | undefined}} JsonRecord */
 /** A plain object read member by member, each member checked where it is read. @typedef {{readonly [member: string]: unknown}} Fields */
 
 /** A column's value as the host's SQL hands it back. @typedef {string | number | bigint | Uint8Array | null} SqlValue */
@@ -148,12 +148,12 @@ import { say, holds, joined, fillWord, reasonWord, dayText, localDayOf, instantT
  *  @typedef {{host: QueueProducersHost, storage: QueueProducersStorage, deps?: QueueProducersDeps}} QueueProducersParts */
 
 /** A home queue's R7 walk found: the case's id, and its type and depth as the walk states them. Further fields are carried as handed.
- *  @typedef {{id: string, type?: string, depth?: number, [field: string]: JsonValue}} HomeAncestor */
+ *  @typedef {{id: string, type?: string, depth?: number, [field: string]: JsonValue | undefined}} HomeAncestor */
 /** queue's R7 walk's answer for a set of subjects (a home set), carried on the item as queue handed it: whether it is determined,
  *  whether it found no home, the homes found, and what the walk states beside them (its reasons, its depth bound, the homes this
  *  module drops as the item's own subject, `excluded`).
  *  @typedef {{state?: string, ungrouped?: boolean, reasons?: JsonList, depth_bound?: number | null, ancestors?: HomeAncestor[],
- *   [field: string]: JsonValue}} HomeSet */
+ *   [field: string]: JsonValue | undefined}} HomeSet */
 /** One of queue's R12 options, or an act this module offers itself, carried on the item as it stands. @typedef {JsonRecord} ItemOption */
 /** queue's R7 walk, closed over the read's viewer: the home set of a set of subjects. @typedef {(subjectIds: string[]) => HomeSet} HomesOf */
 /** queue's R12 options, closed over the read's viewer and identity: the options on a set of subjects.
@@ -167,7 +167,7 @@ import { say, holds, joined, fillWord, reasonWord, dayText, localDayOf, instantT
  * `fills`, ...), each a value as JSON carries it.
  * @typedef {{id: string, class: "OBLIGATION" | "FINDING" | "CONDITION", kind: string, case: HomeSet, subject: JsonRecord,
  *   summary: string, detail: string, basis: JsonRecord, age: ItemAge, options: ItemOption[],
- *   [field: string]: JsonValue}} QueueItem */
+ *   [field: string]: JsonValue | undefined}} QueueItem */
 
 /** R45: a feed's id, a code (never a sentence). @typedef {"bias-debts" | "proposals" | "shared-inquiries" | "leads" | "exports"
  *  | "references" | "objectives" | "sources" | "machinery" | "contradictions" | "signing-keys" | "action" | "attribution"
@@ -201,8 +201,9 @@ import { say, holds, joined, fillWord, reasonWord, dayText, localDayOf, instantT
  *  which asks it of every id a feed is about to name by one statement.
  *  @typedef {((id: string | null | undefined) => string | null | undefined) & {prefetch: (ids: readonly unknown[]) => void}} Redactor */
 /** R49: the shared questions a read walks (the `refs` targets cited by more than one bundle), with the bound and whether it cut.
- *  @typedef {SqlValue[] & {truncated: boolean, bound: number}} SharedList */
-/** R49: a shared question's row as the viewer sees it, and the projects drawing on it. @typedef {{q: Row | null, drawing: ProjectsDrawing | null}} SharedQuestion */
+ *  @typedef {string[] & {truncated: boolean, bound: number}} SharedList */
+/** R49: a shared question's row as the viewer sees it, and the projects drawing on it; or neither, where the viewer does not see it.
+ *  @typedef {{q: {bundle_id: string, title: string | null, object_type: string}, drawing: ProjectsDrawing} | {q: null, drawing: null}} SharedQuestion */
 /** R49: a lead bundle's facts: its state, and how many legs of the inquiries' bases and of the proposed readings point at it.
  *  @typedef {{state: SqlValue | undefined, legs: SqlValue, vlegs: SqlValue}} LeadFacts */
 /**
