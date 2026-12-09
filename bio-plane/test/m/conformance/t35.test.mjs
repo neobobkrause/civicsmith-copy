@@ -7,6 +7,8 @@ import { scene, V, MACHINE, unstated } from "./fixture.mjs";
 import { CONFORMANCE_CHECKS, NONCONFORMING_WORDS, BELOW_BENCHMARK, BINDS_NOT_READ, MEASURE_SAYS, ACTOR_KINDS }
   from "../../../src/conformance/index.mjs";
 import { localize } from "../../../src/setup-words/index.mjs";
+/** @import { Over } from "./fixture.mjs" */
+/** @import { ComparisonInput } from "../../../src/conformance/index.mjs" */
 
 /** The answer is the refusal `code`, with its row where the module has one. `r`, the act's answer, is left unstated (the
  *  conversion's ARCH rule): its stated kind allows a Promise (R29) that these tests read without narrowing.
@@ -105,9 +107,9 @@ test("R27: a row or question of a benchmark that calls the act violated, a viola
   assert.deepEqual(NONCONFORMING_WORDS, ["violated", "violates", "violation", "nonconforming", "non-conforming", "nonconformity", "nonconformance"]);
   for (const word of NONCONFORMING_WORDS)
     for (const cased of [word, word.toUpperCase(), word[0].toUpperCase() + word.slice(1)])
-      for (const [where, over] of [["requires", { rows: [row({ requires: `the guideline is ${cased} here` })] }],
+      for (const [where, over] of /** @type {[string, Over][]} */ ([["requires", { rows: [row({ requires: `the guideline is ${cased} here` })] }],
                                    ["did", { rows: [row({ did: `the department ${cased}.` })] }],
-                                   ["question", { questions: [{ question: `Was it a ${cased}?` }] }]]) {
+                                   ["question", { questions: [{ question: `Was it a ${cased}?` }] }]])) {
         const r = nothing(w, () => w.c.determine(det(over)));
         refused(r, "BENCHMARK_CALLED_NONCONFORMING");
         assert.deepEqual([r.standard, r.body, r.word.toLowerCase()], [bench, "Parks Department", word], where);
@@ -156,7 +158,8 @@ test("R27 R12: a comparison holds each standard's bindingness as read, never as 
 test("R28: a comparison may compare the act of an office or an organisation of any sector, named by entity_id; a person is ACTOR_IS_A_PERSON (C-113.34), any other kind or an entity not held ACTOR_NOT_AN_OFFICE_OR_ORGANISATION (C-113.35), each writing nothing", () => {
   const { w, proj, std, input } = scene();
   assert.deepEqual(ACTOR_KINDS, ["office", "institution", "body", "movement"]);
-  /** A comparison of the scene's act by `actor`. @param {{ entity_id?: string, role?: string, body?: string }} actor */
+  /** A comparison of the scene's act by `actor`. @param {{ entity_id?: string, role?: string, body?: string }} actor
+   *  @returns {ComparisonInput} */
   const cmp = (actor) => ({ project: proj, act: { ...input().act, actor }, standards: [std], rows: input().rows,
                             proposer: V("pat"), viewer: V("pat") });
   for (const [kind, sector] of [["office", null], ["institution", "company"], ["institution", "nonprofit"], ["body", "government"],
@@ -180,6 +183,7 @@ test("R28: a comparison may compare the act of an office or an organisation of a
 
 test("R28 R25: a comparison takes the act as determine does: ACT_NO_EVENT for none, NO_SUCH_EVENT for an event absent; the people who took part are the event's participants; a determination of an organisation's act answers R25's ACTOR_NOT_AN_OFFICE", () => {
   const { w, proj, std, input, signer, act } = scene();
+  /** @type {ComparisonInput} */
   const base = { project: proj, standards: [std], rows: input().rows, proposer: V("pat"), viewer: V("pat") };
   refused(nothing(w, () => w.c.comparisonPropose({ ...base, act: { actor: input().act.actor } })), "ACT_NO_EVENT");
   refused(nothing(w, () => w.c.comparisonPropose(base)), "ACT_NO_EVENT");
@@ -197,7 +201,15 @@ test("R28 R25: a comparison takes the act as determine does: ACT_NO_EVENT for no
 
 /* A calculation of what the office does, as calculations' read answers it: a share with its denominator and its frozen
    uses' population (R32, R36). */
-/** @param {{ [member: string]: unknown }} [over] */
+/** A calculation as calculations' read answers it, with whatever a test's `over` replaces or adds.
+ *  @typedef {{ calculation: { calc_id: string, recipe: { output: string }, method_version: string, result_key: string,
+ *      inputs: { name: string, kind: string, sha: string }[], results: {} },
+ *    result_key: string, method_version: string, computed_at: string,
+ *    results: { output: { numerator: string, denominator: string, value: string },
+ *      application: { recipe: string, derivation: string, denominator: { rows: string, says: string },
+ *        population: { input: string, table: string, filter: { decider: string, from: string }, frozen_by: string, frozen_at: string }[] } },
+ *    [member: string]: unknown }} Measured */
+/** @param {object} [over] @returns {Measured} */
 const measured = (over = {}) => ({
   calculation: { calc_id: "CALC-2026-0001", recipe: { output: "share" }, method_version: "bio-calc/1", result_key: "rk1",
                  inputs: [{ name: "uses", kind: "table", sha: "ab".repeat(32) }], results: {} },

@@ -44,9 +44,9 @@ import { concludeAct } from "../basis-versions/fixtures.mjs";
 /** @import { Inquiry } from "../../../src/inquiry/index.mjs" */
 /** @import { Strength } from "../../../src/strength/index.mjs" */
 /** @import { Standards } from "../../../src/standards/index.mjs" */
-/** @import { Contradiction } from "../../../src/contradiction/index.mjs" */
+/** @import { Contradiction, RunGateAnswer } from "../../../src/contradiction/index.mjs" */
 /** @import { Events } from "../../../src/events/index.mjs" */
-/** @import { Entities } from "../../../src/entities/index.mjs" */
+/** @import { Entities, CreateEntityArgs } from "../../../src/entities/index.mjs" */
 /** @import { AcceptedWorkService } from "../../../src/accepted-work/index.mjs" */
 /** @import { Conformance } from "../../../src/conformance/index.mjs" */
 /** @import { Reevaluation } from "../../../src/reevaluation/index.mjs" */
@@ -61,8 +61,9 @@ import { concludeAct } from "../basis-versions/fixtures.mjs";
 /** The storage's cursor over the rows a statement read, as workerd's `sql.exec` answers one (iterable once).
  *  @typedef {{ next(): IteratorResult<Row, undefined>, [Symbol.iterator](): Cursor, toArray(): Row[], one(): Row }} Cursor */
 /** The SQL handle: `exec` runs a statement over the bindings and answers a cursor. @typedef {{ exec(q: string, ...args: unknown[]): Cursor }} Sql */
-/** A Durable Object storage stand-in over node:sqlite: its database, its SQL handle, and transactions nesting as savepoints.
- *  @typedef {{ db: DatabaseSync, sql: Sql, transactionSync<T>(fn: () => T): T }} Storage */
+/** A Durable Object storage stand-in over node:sqlite: its database, its SQL handle, and transactions nesting as savepoints;
+ *  it holds no `storage` of its own (it is the storage, never a host).
+ *  @typedef {{ db: DatabaseSync, sql: Sql, transactionSync<T>(fn: () => T): T, storage?: undefined }} Storage */
 /** A step of a capture's chain, as extraction's readings hold it.
  *  @typedef {{ step: string, tier: number, container: string, cap: number | null, measured_by: string | null, calibration: string | null }} ChainStep */
 /** A text unit, as extraction's index holds it. @typedef {{ extent: string | undefined, ref: string, text: string, truncated: boolean }} Unit */
@@ -88,7 +89,7 @@ import { concludeAct } from "../basis-versions/fixtures.mjs";
  *  @typedef {{ event: string, actor: { role: string, body: string }, evidence: string[] }} SceneAct */
 /** A row of the scene's determination. @typedef {{ standard: string, requires: string, did: string, reading: string, content: string[] }} SceneRow */
 /** A determination's input as the scene writes it: every field, with whatever a test's `over` replaces or adds.
- *  @typedef {{ project: string, author: string, viewer: string, act: SceneAct, findings: unknown[],
+ *  @typedef {{ project: string, author: string, viewer: string, act: SceneAct, findings: readonly unknown[],
  *    standards: { standard: string, outcome: string }[], rows: SceneRow[],
  *    questions?: unknown, supersedes?: unknown, reason?: unknown, proposal?: unknown, cause?: unknown, [field: string]: unknown }} SceneInput */
 /** What a test lays over the scene's input. @typedef {{ [field: string]: unknown }} Over */
@@ -248,7 +249,8 @@ export function world({ group = "test-group" } = {}) {
   const now = () => clock.now;
   const record = recordOf(host, { evidence: null, evidencePrefix: "bio/captures/" });
   record.migrate();
-  const membership = membershipOf(host, { record });
+  /* membership keys its instance by the storage, so the host is written in place: the same storage, the same instance */
+  const membership = membershipOf({ storage: st }, { record });
   membership.migrate();
   const promotion = promotionOf(host, { record, membership, now });
   promotion.registerFact("producingGroup", "instance-setup", () => group);
@@ -305,8 +307,8 @@ export function world({ group = "test-group" } = {}) {
     extraction: unstated({ readingOf: (s) => ex.provider.readingOf(s) }), inquiry: inquiryServices(host), now });
   contradiction.migrate();
   /* ai-runs' gate, standing in: the one run `RUN` is running, and anyone may propose under it. */
-  contradiction.registerRunGate("test", (id) => (id === RUN ? { found: true, running: true, refusal: null }
-                                                            : { found: false, running: false, refusal: null }));
+  contradiction.registerRunGate("test", (id) => (id === RUN ? /** @type {RunGateAnswer} */ ({ found: true, running: true, refusal: null })
+                                                            : /** @type {RunGateAnswer} */ ({ found: false, running: false, refusal: null })));
   /* the bridge, standing in for instance-setup R50: "role|body" → the office entity seeded for it */
   /** @type {Map<string, string>} */
   const offices = new Map();
@@ -427,7 +429,8 @@ export function world({ group = "test-group" } = {}) {
     op(name, query = {}, body = null) {
       const url = new URL(`http://do/${name}`);
       for (const [key, v] of Object.entries(query)) if (v != null) url.searchParams.set(key, String(v));
-      return conformanceOps(c, url, body)[name]();
+      /* the ops read only the URL's search params, written in place */
+      return conformanceOps(c, { searchParams: url.searchParams }, body)[name]();
     },
     /** A member `id` of the instance. @param {string} id
      *  @param {{ role?: string, handle?: string, cover?: string, status?: string }} [opts] */
@@ -493,7 +496,7 @@ export function world({ group = "test-group" } = {}) {
       w.doc(id, [cp]);
       w.read(cp.sha, [U(0, "page one"), U(1, text)]);
       if (doctype || date) {
-        ex.readings[cp.sha].reading = { page_boxes: null, ...(date ? { date } : {}) };
+        ex.readings[cp.sha].reading = { page_boxes: null, ...(date ? { date } : /** @type {{ date?: string }} */ ({})) };
         st.sql.exec(`INSERT OR REPLACE INTO readings (capture_sha, bundle_id, content_type, reading) VALUES (?,?,?,?)`,
                     cp.sha, id, doctype, JSON.stringify({ content_type: doctype, ...(date ? { date } : {}) }));
       }
@@ -516,7 +519,8 @@ export function world({ group = "test-group" } = {}) {
      *  @param {string} kind @param {string} label @param {string} [sector] @returns {string} */
     entity(kind, label, sector = undefined) {
       const r = entities.createEntity({ kind, label, note: `The ${kind} ${label}, registered for the test.`,
-                                        declaredBy: V("olive"), ...(sector ? { sector } : {}) });
+                                        declaredBy: V("olive"),
+                                        ...(sector ? /** @type {CreateEntityArgs} */ ({ sector }) : /** @type {CreateEntityArgs} */ ({})) });
       if (!r.ok) throw new Error(`fixture entity refused: ${JSON.stringify(r).slice(0, 300)}`);
       return unstated(r.entity_id);
     },

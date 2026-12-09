@@ -109,6 +109,8 @@ export function determinationBothBases() {
 }
 
 const MATTER_STAKE = { stake: "We gain if the contract is voided.", set_by: "alice", set_at: "2026-10-01T10:00:00Z", source: "project" };
+/** The group's fields an edition records (R34's keys and `read_at`), as case-import's `group_fields` holds them.
+ *  @type {{ [member: string]: unknown }} */
 const GROUP_FIELDS = { group: "hayward-parents", name: "Hayward Parents for Accountability", domain: "haywardparents.org",
                        domain_verified_at: "2026-09-01T00:00:00Z", stake: "We campaign for the measure this case examines.",
                        detail: null, read_at: "2026-09-19T12:00:00Z" };
