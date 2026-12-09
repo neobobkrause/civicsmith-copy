@@ -8,11 +8,15 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, byId, NOW, iso, said, atWord, DOCKET } from "./world.mjs";
 
+/** @import { FeedAnswer } from "../../../src/queue-producers/index.mjs" */
+
 const LA = "America/Los_Angeles";
+/** actions R12's place, its zone held or none. @param {string | null} zone */
 const placeOf = (zone) => () => (zone === null ? { time_zone: null } : { time_zone: { value: zone, status: "ruled", basis: "TEST" } });
 
 /* Every producer of this module answering something (its own kinds; machinery-producers', whose days are its R10, answer
    nothing here), and an action-producers item carrying its own `due`. */
+/** @param {string | null} zone */
 function dated(zone) {
   const IMP = "c".repeat(64);
   const w = world({
@@ -51,6 +55,7 @@ function dated(zone) {
   w.run(`INSERT INTO cases (case_id, project_id) VALUES (?, 'PRJ-A')`, DOCKET.case);
   return w;
 }
+/** @param {FeedAnswer} r */
 const ours = (r) => r.items.filter((i) => i.kind !== "action-clock-overdue");
 
 test("R36: this module derives no day of its own: every item it produces is the same whatever zone the instance holds (west of UTC at the day boundary, UTC, none), none counts days, and none is dated at a UTC midnight", () => {
@@ -60,7 +65,7 @@ test("R36: this module derives no day of its own: every item it produces is the 
   assert.deepEqual(ours(none), ours(la), "and with no zone held, nothing is withheld or undetermined for want of one");
   for (const it of ours(la)) {
     assert.equal("days" in (it.age || {}), false, `${it.id}: no day is counted here`);
-    assert.notEqual(it.age.reason, "zone_undetermined", it.id);
+    assert.notEqual("reason" in it.age ? it.age.reason : undefined, "zone_undetermined", it.id);
     if (it.age.state === "determined")
       assert.ok(it.age.since === undefined || !/T00:00:00Z$/.test(it.age.since), `${it.id}: aged from a fact's own instant, never a UTC midnight`);
   }
@@ -68,6 +73,7 @@ test("R36: this module derives no day of its own: every item it produces is the 
   assert.match("2026-08-30T00:00:00Z", /T00:00:00Z$/);
   /* R37: the time is the one set, in the group's zone, never the UTC instant it maps to */
   const sched = byId(la)["CONDITION::edition-scheduled::CASE-SW@1"];
+  assert.ok(sched, "the scheduled edition's item");
   assert.equal(sched.summary, said("queue.edition-scheduled.summary", { when: atWord("2026-09-01", 9, 30), case: "CASE-SW", edition: 1 }));
   assert.doesNotMatch(`${sched.summary} ${sched.detail}`, /4:30 PM|T16|UTC/);
   assert.match(sched.detail, /America\/Los_Angeles/);
@@ -78,6 +84,7 @@ test("R25 (DEC-110 (1); T45): no item this module produces carries `due`; an ite
     const r = dated(zone).read("alice");
     for (const it of ours(r)) assert.equal("due" in it, false, `${zone}: ${it.id} carries no due`);
     const theirs = byId(r)["CONDITION::action-clock-overdue::ACT-1::0"];
+    assert.ok(theirs, "action-producers' item");
     assert.equal(theirs.due, "2026-08-29", "action-producers' own due (its R18), passed through as it answered it");
     assert.deepEqual(theirs.basis.zone, zone, "nothing of it is re-read here");
   }
