@@ -2046,7 +2046,6 @@ export class Monitoring {
   /** @import { MonitoringRefusal } from "./checks.mjs" */
   /** @import { NotAnAdmin } from "../member-roster/index.mjs" */
   /** @import { PromoteAnswer } from "../promotion/index.mjs" */
-  /** @import { AdmitAsk, AdmitAnswer, ReportAsk, ReportAnswer } from "../host-governor/index.mjs" */
   /** @import { Refusal as CaseImportRefusal, DocketRead, DocketReadArgs, DocketReadFailed } from "../case-import/index.mjs" */
   /** R15: a monitored bundle as the plan reads it from the record's tables (`bundles` and the projection), each column
    *  as the read selects it. @typedef {{bundle_id: string, monitor_frequency: string | null, monitor_last_checked: string | null,
