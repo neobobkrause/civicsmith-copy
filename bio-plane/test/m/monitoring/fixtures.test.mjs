@@ -7,6 +7,7 @@ import { FLAGGED_LIMIT_MAX, MONITOR_TICK_BATCH } from "../../../src/monitoring/i
 
 test("R48 flaggedRefusal: the unread answer of flagged, in words, with the default limit and a given one; the same read over a sound world is ok", () => {
   const r = flaggedRefusal();
+  assert.ok(!r.ok, "the unread answer");
   assert.deepEqual([r.ok, r.reason, r.items, r.truncated, r.limit], [false, null, [], false, FLAGGED_LIMIT_MAX]);
   assert.ok(typeof r.detail === "string", "the refusal says why in words");
   assert.match(r.detail, /the flagged monitored documents could not be read/);
@@ -18,12 +19,22 @@ test("R1 R8 R9 R10 monitorAnswer: one real answer per tick of the clock; a modif
   const m = await monitorAnswer({ ticks: 3 });
   assert.equal(m.answers.length, 3);
   assert.equal(m.answer, m.answers[2]);
-  for (const a of m.answers) assert.deepEqual([a.status, a.body.ok, a.body.status], [200, true, "modified"]);
-  const shas = m.answers.map((a) => a.body.capture.sha256);
+  /* each answer's body is a tick's (not a refusal before anything is fetched) */
+  const bodies = m.answers.map((a) => { const b = a.body; assert.ok("checked" in b, "a tick's answer"); return b; });
+  for (const a of m.answers) {
+    const b = a.body;
+    assert.ok("checked" in b, "a tick's answer");
+    assert.deepEqual([a.status, b.ok, b.status], [200, true, "modified"]);
+  }
+  const shas = bodies.map((b) => { assert.ok(b.capture, "a modified tick's capture"); return b.capture.sha256; });
   assert.equal(new Set(shas).size, 3, "a digest for each tick");
-  assert.deepEqual(m.answers.map((a) => a.body.checked), [0, 1, 2].map((i) => new Date(NOW_MS + i * 86400000).toISOString().replace(/\.\d+Z$/, "Z")));
+  assert.deepEqual(bodies.map((b) => b.checked), [0, 1, 2].map((i) => new Date(NOW_MS + i * 86400000).toISOString().replace(/\.\d+Z$/, "Z")));
   const q = await monitorAnswer({ ticks: 2, kind: "unchanged" });
-  for (const a of q.answers) assert.deepEqual([a.status, a.body.ok, a.body.status, a.body.capture], [200, true, "unchanged", null]);
+  for (const a of q.answers) {
+    const b = a.body;
+    assert.ok("checked" in b, "a tick's answer");
+    assert.deepEqual([a.status, b.ok, b.status, b.capture], [200, true, "unchanged", null]);
+  }
   await assert.rejects(monitorAnswer({ kind: "gone" }), /no kind/);
 });
 
