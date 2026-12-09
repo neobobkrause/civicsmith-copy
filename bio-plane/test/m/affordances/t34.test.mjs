@@ -15,14 +15,18 @@ import { hypothesesOps } from "../../../src/hypotheses/index.mjs";
 import { HYPOTHESES_CHECKS } from "../../../src/hypotheses/checks.mjs";
 import { DUTIES_CHECKS } from "../../../src/duties/checks.mjs";
 import * as hyFix from "../hypotheses/fixture.mjs";
+/** @import { StoreAnswer } from "../../../src/affordances.mjs" */
 
 const { ACTS, CAPTURE_ACTS, PER_ITEM_ACTS } = A;
 const { RUNGS, RUNG_ABSENT, NON_ACTS, MACHINE_REFUSALS, JUSTIFICATION_REFUSALS } = G;
 const url = new URL("http://x/");
 const keysOf = (f) => Object.keys(f({}, url, {}));
+/** @param {string} op */
 const gradeOf = (op) => Object.hasOwn(RUNGS, op) ? ["rung", RUNGS[op]]
-  : Object.hasOwn(RUNG_ABSENT, op) ? ["absent", RUNG_ABSENT[op].ground] : null;
+  : Object.hasOwn(RUNG_ABSENT, op) ? ["absent", (RUNG_ABSENT[op] ?? assert.fail(op)).ground] : null;
+/** @param {string} op */
 const published = (op) => [...ACTS, ...CAPTURE_ACTS, ...PER_ITEM_ACTS].some((a) => a.id === op);
+/** @param {string} op */
 const dec = (op) => A.decorate({ id: op, label: "x" }, null);
 
 /* ---- publishing at a set time (op-grades R14) ------------------------------------------------------------------------ */
@@ -108,14 +112,23 @@ test("R21 R4 (DEC-149): the undetermined ground's sentence, served as vocabulari
   assert.match(G.RUNG_ABSENCE_GROUNDS["caller-owned"], /server-side/);
   /* this module's own served text: `answer_checks` is `answers`' family, carried whole for the pack (K1601), and
      `act_help` the design stream's texts, held verbatim (R48), where "this copy" is a captured document's copy */
-  const { answer_checks, act_help, ...own } = A.affordancesAnswer({ kinds: null, gate: null });
+  const answer = A.affordancesAnswer({ kinds: null, gate: null });
+  /** @type {{act_help?: unknown}} `act_help` read as given (its kind is not stated) */
+  const { act_help } = answer;
+  const answer_checks = answer.answer_checks;
+  /* the rest of the served answer: `answer_checks` and `act_help` set aside, as JSON writes no member that is undefined */
+  const own = { ...answer, answer_checks: undefined, act_help: undefined };
+  const { catalog, capture_acts, set_acts } = own;
+  if (!catalog || !capture_acts || !set_acts) assert.fail("the catalogue answers its acts, capture acts and set acts");
   assert.ok(answer_checks && typeof answer_checks === "object");
-  assert.equal(act_help, A.ACT_HELP);
+  /** @type {unknown} `act-help`'s table, the very object (its kind is not stated) */
+  const actHelp = A.ACT_HELP;
+  assert.equal(act_help, actHelp);
   /* R64: an act's label is now the design's `act.<id>.name`, where "this copy" is a captured document's copy, as in R48's texts below;
      the rest of the served answer keeps DEC-149's rule whole */
-  const labels = [...own.catalog, ...own.capture_acts, ...own.set_acts].map((a) => a.label);
-  const served = JSON.stringify({ ...own, catalog: own.catalog.map((a) => ({ ...a, label: "" })),
-    capture_acts: own.capture_acts.map((a) => ({ ...a, label: "" })), set_acts: own.set_acts.map((a) => ({ ...a, label: "" })) });
+  const labels = [...catalog, ...capture_acts, ...set_acts].map((a) => a.label);
+  const served = JSON.stringify({ ...own, catalog: catalog.map((a) => ({ ...a, label: "" })),
+    capture_acts: capture_acts.map((a) => ({ ...a, label: "" })), set_acts: set_acts.map((a) => ({ ...a, label: "" })) });
   const NAMES = /\bthe plane\b|\bthis plane\b|\bthis instance\b|\bthe instance\b|\bthis copy\b|\bserver\b(?!-side)/i;
   assert.equal(NAMES.exec(served), null);
   assert.ok(NAMES.test(served.replace("no refusal establishes", "no refusal in the plane establishes")), "negative control");
@@ -128,26 +141,42 @@ test("R21 R4 (DEC-149): the undetermined ground's sentence, served as vocabulari
 
 /* ---- R44: the no-target answer's writing_help_refused (K1861 (1)) ----------------------------------------------------- */
 import { affordancesOp } from "../../../src/affordances.mjs";
+/** The answer the door handed `json`, read back from the stand-in's envelope.
+ *  @param {{body: object, status: number} | {silent: boolean} | {refusal: StoreAnswer}} r @returns {object} */
+const resultOf = (r) => {
+  if (!("body" in r)) assert.fail(JSON.stringify(r).slice(0, 300));
+  const body = r.body;
+  if (!("result" in body)) assert.fail(JSON.stringify(body).slice(0, 300));
+  const result = body.result;
+  if (!result || typeof result !== "object") assert.fail(JSON.stringify(body).slice(0, 300));
+  return result;
+};
 test("R44 R17 R21: the door passes the screens route's writing_help_refused into the no-target answer unchanged — the same object wizard-scripts answered — and a targeted answer carries no such key", async () => {
   const WHR = { named: Object.freeze(["release", "caseratify", "bootstrap"]), machine_refused: ["publish"],
                 irreversible: ["publish", "publishat", "publishatmove"] };
+  /** @type {{[path: string]: StoreAnswer}} */
   const routes = { "/actionkinds": { answered: true, result: { kinds: ["other"] } },
     "/affordancescreens": { answered: true, result: { ok: true, screens: [], wizard_scripts: [], writing_help_refused: WHR } },
     "/affordancefacts": { answered: true, result: { ok: true, target: "INQ-1", object_type: "inquiry", current_state: "open" } } };
-  const deps = { json: (body, status) => ({ body, status }), doAnswer: async (r) => r,
-    storeSilent: () => ({ silent: true }), storeRefusal: (o) => ({ refusal: o }), gate: null,
+  const deps = { json: (/** @type {object} */ body, /** @type {number} */ status) => ({ body, status }),
+    /* a route the stand-in store does not serve (`affordancevocab`) answers nothing: read as a silence, as the door reads none */
+    doAnswer: async (/** @type {StoreAnswer | undefined} */ r) => r ?? { answered: false },
+    storeSilent: () => ({ silent: true }), storeRefusal: (/** @type {StoreAnswer} */ o) => ({ refusal: o }), gate: null,
     viewer: "member:iris", identity: "member:iris", author: "iris", by: "iris", storeName: "bio", cls: "session" };
-  const stub = { fetch: (u) => {
+  const stub = { fetch: (/** @type {string} */ u) => {
     const path = new URL(u).pathname;
     return path === "/actionkinds" ? routes["/actionkinds"] : path === "/affordancescreens" ? routes["/affordancescreens"]
       : path === "/affordancefacts" ? routes["/affordancefacts"] : undefined;
   } };
   const r = await affordancesOp(new URL("http://x/api/?op=affordances"), stub, deps);
-  assert.equal(r.body.result.writing_help_refused, WHR, "the very object, never a copy");
+  const answered = resultOf(r);
+  assert.equal("writing_help_refused" in answered ? answered.writing_help_refused : undefined, WHR, "the very object, never a copy");
   const t = await affordancesOp(new URL("http://x/api/?op=affordances&target=INQ-1"), stub, deps);
-  assert.ok(!("writing_help_refused" in t.body.result));
+  assert.ok(!("writing_help_refused" in resultOf(t)));
   /* the pure composition: absent where none was handed in, never an invented list */
-  assert.equal(A.affordancesAnswer({ kinds: null, gate: null }).writing_help_refused, null);
+  /** @type {{writing_help_refused?: unknown}} `writing_help_refused` read as given (its kind is `wizard-scripts`', not stated) */
+  const bare = A.affordancesAnswer({ kinds: null, gate: null });
+  assert.equal(bare.writing_help_refused, null);
 });
 
 /* ---- the ops T34 declares (op-grades R17; K1864) ------------------------------------------------------------------- */
@@ -162,6 +191,7 @@ import { T34_RUNGS, T34_RUNG_ABSENT, T34_NON_ACTS, OP_ALIASES } from "../../../s
 const T34_WRITES = [...new Set([...Object.keys(T34_RUNGS), ...Object.keys(T34_RUNG_ABSENT)])];
 const T34_READS = Object.keys(T34_NON_ACTS).filter((op) => !T34_WRITES.includes(op));
 const T34_PUBLIC = T34_WRITES.filter((op) => !Object.hasOwn(T34_NON_ACTS, op));
+/** @param {string} op */
 const ownerOf = (op) => /\((membership|credentials) R\d+/.exec(T34_RUNG_ABSENT[op]?.is ?? "")?.[1] ?? null;
 /* op-grades R30 (DEC-188 (8); K2437, K2445): `groupswitchset`, graded `substrate` here since T34, is retired to
    credentials' `accountusesset` (graded in op-grades' t41.mjs): no grade, no reason, and no owner serves it. */
@@ -205,7 +235,9 @@ test("R1 R12: every op T34 declares in op-declarations R22–R24, R26, R28 and R
 test("R12: with a row for each of op-declarations R21's 27 aliases (K2059: `expunge` dropped, no op since K1901; K2245, DEC-182 (2): `claimidentity` dropped, its text withdrawn), carried mutating exactly where its op is graded, nothing is unaccounted", () => {
   /* op-grades' content its own tests do not yet pin (N877; reported to BOB): personexpunge, a declared op of its own, is
      no alias's op (K2054, K2059) */
-  assert.equal(Object.values(OP_ALIASES).includes("personexpunge"), false);
+  /** @type {readonly string[]} */
+  const aliased = Object.values(OP_ALIASES);
+  assert.equal(aliased.includes("personexpunge"), false);
   const table = Object.entries(OP_ALIASES).map(([a, op]) => ({ op: a, mutating: gradeOf(op) !== null, gated: true }));
   const r = A.unaccounted(table);
   assert.deepEqual([r.unpublished, r.unranked], [[], []]);
