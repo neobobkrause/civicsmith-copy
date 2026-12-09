@@ -601,7 +601,7 @@ export class Filings {
   /** jurisdictions' combined view (its R13). @typedef {import('../../../jurisdictions/types.mjs').View} ProfileView */
   /** A kind the view gives (jurisdictions R25). @typedef {import('../../../jurisdictions/types.mjs').ActionKind} ViewActionKind */
   /** A disagreement of the active profiles (jurisdictions R14). @typedef {import('../../../jurisdictions/types.mjs').Conflict} ViewConflict */
-  /** The profiles' view as `#view` reads it, or none with why. @typedef {{ view: ProfileView | null, conflicts: ViewConflict[], why: string | null }} ViewRead */
+  /** The profiles' view as `#view` reads it, or none with why. @typedef {{ readonly view: ProfileView | null, readonly conflicts: readonly ViewConflict[], readonly why: string | null }} ViewRead */
   /** An action's own stake as its read answers it (`actions` R105), each member as it came, or "undetermined".
    *  @typedef {{ stake: unknown, set_by: unknown, set_at: unknown }} ActionOwnStake */
   /** conformance R3, R25, R26: a determination's act as its day is read, member by member.
@@ -745,7 +745,7 @@ export class Filings {
   }
 
   /* The project of a draft: the action's, else the one its basis records (as R42 reads it). */
-  /** @param {{ readonly action_id: string, readonly basis: string | null }} d a draft's row @returns {unknown} */
+  /** @param {DraftRow | CommunicationRow} d a draft's row @returns {unknown} */
   #draftProject(d) {
     return this.#bundleProject(d.action_id) || (/** @type {JsonObject | null} its own column, `basis` (R2) */ (parse(d.basis)) || {}).project || null;
   }
@@ -1619,6 +1619,15 @@ export class Filings {
    *    no_list?: unknown }} OutwardColumn */
   /** R6: a draft's `basis` column, what it read (`#basisOf`). @typedef {{ tier?: unknown, counterparty?: unknown,
    *    determination?: string | null, project?: string | null, governing_laws?: unknown, premise_override?: unknown }} BasisColumn */
+  /** A deadline the view gives (jurisdictions R27). @typedef {import('../../../jurisdictions/types.mjs').Deadline} ViewDeadline */
+  /** R41: a version of a template, as `filing-templates.templatesFor` lists it, in the members read here.
+   *  @typedef {{ readonly version?: unknown, readonly number?: unknown, readonly state?: unknown,
+   *    readonly approved?: { readonly at?: unknown } | null, readonly approved_at?: unknown, readonly default?: unknown }} TemplateVersionListed */
+  /** R41: a template, as `filing-templates.templatesFor` lists it, in the members read here.
+   *  @typedef {{ readonly id: unknown, readonly name?: unknown, readonly origin?: unknown, readonly profiles?: unknown,
+   *    readonly use?: unknown, readonly versions?: readonly TemplateVersionListed[] }} TemplateListed */
+  /** R41: an offered version, as `templatesForAction` lists it, in the members its order reads.
+   *  @typedef {{ readonly approved_at: unknown, readonly number: unknown }} TemplateOffered */
   /** What `#outward` checks the text against: the action, the findings it rests on, the determination and view, the marks,
    *  the assistant's sentences, the purpose, the form and the reader.
    *  @typedef {{ a: ActionSeen, facts: unknown[], det?: DetHeld | null, view?: ProfileView | null, marks: MarksStated,
@@ -2183,8 +2192,8 @@ export class Filings {
     const next = state === "planned" ? "active" : state === "active" ? "awaiting_response" : null;
     const v = this.#view();
     const rules = v.view && Array.isArray(v.view.deadlines)
-      ? v.view.deadlines.filter((r) => a && r.applies_to === a.kind && (r.starts === "filed" || r.starts === "received")) : [];
-    const clocks = rules.map((r) => {
+      ? v.view.deadlines.filter((/** @type {ViewDeadline} */ r) => a && r.applies_to === a.kind && (r.starts === "filed" || r.starts === "received")) : [];
+    const clocks = rules.map((/** @type {ViewDeadline} */ r) => {
       const c = this.actionClocks;
       const p = c && typeof c.clockPropose === "function"
         ? this.#call(() => c.clockPropose({ target: d.action_id, rule: r.rule, proposer: who, viewer })) : null;
@@ -2254,7 +2263,8 @@ export class Filings {
 
   /* R42, R52 (T46): the sentence a recorded second approval answers, `words.json`'s `filings.secondapproval.given` read by
      key, `{member}` and `{date}` (the day of its instant) filled from the record. */
-  /** @param {string} member the second member @param {string} at the instant @returns {{ key: string, text: string }} */
+  /** @param {string} member the second member @param {string | null} at the instant, if recorded
+   *  @returns {{ key: string, text: string }} */
   static #secondGiven(member, at) {
     return { key: "filings.secondapproval.given",
              text: keyed("filings.secondapproval.given", { member, date: String(at ?? "").slice(0, 10) || word("filings.date_stated") }) };
@@ -2380,25 +2390,26 @@ export class Filings {
     const t = this.filingTemplates;
     /* R65 (T51; N858 D8; DEC-340): a kind whose venue is filed with a court is offered and lists no template (`filing-templates`
        R28); every other kind also answers the templates it holds that are not offered, with what each lacks (its R35) */
-    const entry = (this.#view().view?.action_kinds || []).find((k) => k.kind === a.kind) || null;
+    const entry = (this.#view().view?.action_kinds || []).find((/** @type {ViewActionKind} */ k) => k.kind === a.kind) || null;
     const court = !!(entry && isObj(entry.venue) && entry.venue.how === "court");
     if (court)
       return { ok: true, action: a.id, kind: a.kind, governing: gov, versions: [], not_offered: [], court_petition: true,
                says: word("filings.says.file_templates_offered") };
-    const list = t && typeof t.templatesFor === "function" ? this.#call(() => t.templatesFor({ kind: a.kind, use: "file", viewer })) : null;
+    /* filing-templates states no kind for what `templatesFor` and `unofferedFor` take or answer: handed and read as before */
+    const list = t && typeof t.templatesFor === "function" ? this.#call(() => t.templatesFor(unstated({ kind: a.kind, use: "file", viewer }))) : null;
     if (!list || list.ok === false)
       return { ok: true, action: a.id, kind: a.kind, governing: gov, versions: [], not_offered: [], court_petition: false, read: false,
                says: word("filings.says.group_templates_read") };
-    const un = t && typeof t.unofferedFor === "function" ? this.#call(() => t.unofferedFor({ kind: a.kind, viewer })) : null;
+    const un = t && typeof t.unofferedFor === "function" ? unstated(this.#call(() => t.unofferedFor(unstated({ kind: a.kind, viewer })))) : null;
     const unRows = Array.isArray(un) ? un : isObj(un) && un.ok !== false && Array.isArray(un.templates) ? un.templates : null;
-    const notOffered = (unRows || []).filter(isObj).map((x) => ({ handle: x.handle ?? null, name: x.name ?? null,
+    const notOffered = (unRows || []).filter(isObj).map((/** @type {JsonObject} */ x) => ({ handle: x.handle ?? null, name: x.name ?? null,
                                                                   lacks: Array.isArray(x.lacks) ? x.lacks : [] }));
-    const versions = list.templates.filter((x) => (x.use ?? "file") === "file")
-      .flatMap((x) => (x.versions || []).map((y) => ({ template: x.id, name: x.name ?? null, origin: x.origin ?? null, profiles: x.profiles ?? null,
+    const versions = list.templates.filter((/** @type {TemplateListed} */ x) => (x.use ?? "file") === "file")
+      .flatMap((/** @type {TemplateListed} */ x) => (x.versions || []).map((y) => ({ template: x.id, name: x.name ?? null, origin: x.origin ?? null, profiles: x.profiles ?? null,
                                                        version: y.version ?? null, number: y.number ?? null, state: y.state ?? null,
                                                        approved_at: y.approved ? y.approved.at ?? null : y.approved_at ?? null,
                                                        ...(y.default ? { default: true } : {}) })))
-      .sort((p, q) => String(q.approved_at ?? "").localeCompare(String(p.approved_at ?? "")) || Number(q.number ?? 0) - Number(p.number ?? 0));
+      .sort((/** @type {TemplateOffered} */ p, /** @type {TemplateOffered} */ q) => String(q.approved_at ?? "").localeCompare(String(p.approved_at ?? "")) || Number(q.number ?? 0) - Number(p.number ?? 0));
     return { ok: true, action: a.id, kind: a.kind, governing: gov, versions, not_offered: notOffered, court_petition: false,
              ...(unRows === null ? { not_offered_read: false } : {}), ...(list.truncated ? { truncated: true } : {}),
              says: word("filings.says.file_templates_offered") };
@@ -2426,7 +2437,8 @@ export class Filings {
     const acts = this.actions;
     if (!acts || typeof acts.actionsFor !== "function")
       throw new Error(localize("filings.index.no_module_answers_the_actions_minutes", "no module answers the actions here, so the minutes cannot be compared"));
-    const fold = (t) => String(t).replace(/\s+/g, " ").trim();
+    const fold = (/** @type {string} */ t) => String(t).replace(/\s+/g, " ").trim();
+    /** @type {import('../case-inputs/index.mjs').MinutesRow[]} */
     const out = [];
     let after = null;
     for (;;) {
@@ -2435,16 +2447,16 @@ export class Filings {
         throw new Error(localize("filings.index.the_public_comments_could_not_be_read", "the public comments could not be read"));
       for (const it of page.items) {
         const a = this.#action(isObj(it) ? it.id : it, viewer);
-        if (!a || !a.legs.some((l) => (!l.kind || ["rests_on", "advances"].includes(l.kind)) && ids.has(l.target))) continue;
-        const entries = a.correspondence.map((e, i) => ({ ...e, ord: Number.isInteger(e.ord) ? e.ord : i }))
+        if (!a || !a.legs.some((l) => (!l.kind || ["rests_on", "advances"].includes(unstated(l.kind))) && ids.has(l.target))) continue;
+        const entries = a.correspondence.map((e, i) => /** @type {JsonObject} the entry with its place */ ({ ...e, ord: Number.isInteger(e.ord) ? e.ord : i }))
           .filter((e) => e.direction === "received" && isObj(e.minutes));
-        const entry = entries.length ? entries.reduce((p, q) => (q.ord >= p.ord ? q : p)) : null;
+        const entry = entries.length ? entries.reduce((p, q) => (unstated(q.ord) >= unstated(p.ord) ? q : p)) : null;
         if (!entry) continue;
         /** @type {{ text: string } | null} */
         const sent = this.#one(`SELECT ap.text FROM filing_sendings s JOIN filing_approvals ap ON ap.filing_id=s.filing_id
                                  WHERE s.action_id=? ORDER BY COALESCE(s.ord, -1) DESC, s.recorded_at DESC, s.filing_id DESC LIMIT 1`, a.id);
         if (!sent) continue;
-        const m = entry.minutes, p = isObj(m.passage) ? m.passage : {};
+        const m = unstated(entry.minutes), p = isObj(m.passage) ? m.passage : {};
         const cid = str(p.content_id) || str(p.contentId);
         const c = this.content;
         const row = cid && c && typeof c.contentRow === "function" ? c.contentRow(cid) : null;
