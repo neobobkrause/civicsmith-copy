@@ -9,6 +9,8 @@
  * A Civicsmith script is never a row: it is the library registered at start (R13). A copy's base (R3) and the instant
  * each newer base version was first found (R26) are rows of their own (T34, DEC-158). */
 
+/** @import { SqlHandle } from '../record-core/index.mjs' */
+
 export const WIZARD_SCRIPTS_SCHEMA = `
 -- R1: A SCRIPT of a project; widened by a 'widened' event (R7).
 CREATE TABLE IF NOT EXISTS wiz_scripts (
@@ -160,7 +162,7 @@ export const WIZARD_SCRIPTS_MINT_SEED = Object.freeze([
   Object.freeze(["WEG", "wiz_editor_grants", "grant_id"]),
 ]);
 
-/** Creates the tables; idempotent. */
+/** Creates the tables; idempotent. @param {SqlHandle} sql @returns {void} */
 export function migrateWizardScripts(sql) {
   const bare = WIZARD_SCRIPTS_SCHEMA.split("\n").filter((l) => !l.trim().startsWith("--"))
     .map((l) => l.replace(/\s--.*$/, "")).join("\n");
