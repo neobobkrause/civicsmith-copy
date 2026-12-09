@@ -213,28 +213,38 @@ test("R19: scenarioset, graded `reversible` (K727), asks no reason and is taken 
    it forward, the earlier kept. Since DEC-113 (T27) a release is its own act (op-grades R8, action-holds R5), so
    `actionhold` is driven `in_place` only and the release through `actionHoldRelease`. */
 import { world as hWorld, V as HV, received as hReceived } from "../action-holds/fixture.mjs";
-/* With `inProject`, the action sits in a project alice owns, so a hold covers it (action-holds R2). */
+/** @import { HoldAnswer, HoldsOfAnswer, HoldsRefusal } from "../../../src/action-holds/index.mjs" */
+/* With `inProject`, the action sits in a project alice owns, so a hold covers it (action-holds R2). `holdsAt` answers the
+   holds stated on the action's first entry, in order, as alice reads them. */
 const holdScene = ({ inProject = false } = {}) => {
   const w = hWorld(), A = "ACTN-2026-0001-a", M = HV("alice");
+  /** @type {string | null} the project's id */
   const P = inProject ? w.project("alice") : null;
   w.action(A, [...(P ? [`project: ${P}`] : []), ...hReceived(1)]);
   w.mark(A, 0, "legal", M, "a threatened suit");
-  return { w, A, M, P };
+  const holdsAt = () => {
+    /** @type {HoldsOfAnswer | HoldsRefusal} */
+    const read = w.h.holdsOf({ target: A, ord: 0, viewer: M });
+    if (read.ok !== true) assert.fail(JSON.stringify(read).slice(0, 300));
+    return read.holds.map((h) => h.hold);
+  };
+  return { w, A, M, P, holdsAt };
 };
-const holdsAt = (w, A, M) => w.h.holdsOf({ target: A, ord: 0, viewer: M }).holds.map((h) => h.hold);
 test("R19: actionhold, graded `reasoned` (K918), is refused without its reason on a legal pressure mark, with a code in JUSTIFICATION_REFUSALS, and accepted with one; a later statement corrects it forward, the earlier kept", () => {
-  const { w, A, M } = holdScene();
+  const { w, A, M, holdsAt } = holdScene();
   assert.equal(RUNGS.actionhold, "reasoned");
   for (const reason of [undefined, null, "", "   "]) {
     const before = dump(sqlOf(w));
+    /** @type {HoldAnswer} */
     const r = w.h.actionHold({ target: A, ord: 0, hold: "in_place", reason, viewer: M, author: M });
-    assert.equal(r.reason, "HOLD_REFUSED", JSON.stringify(reason));
-    assert.ok(JUSTIFICATION_REFUSALS.includes(r.reason));
+    const code = "reason" in r ? r.reason : undefined;
+    assert.equal(code, "HOLD_REFUSED", JSON.stringify(reason));
+    assert.ok(inFamily(code));
     assert.equal(dump(sqlOf(w)), before, "nothing written");
   }
   assert.equal(w.h.actionHold({ target: A, ord: 0, hold: "in_place", reason: "preserving the emails", viewer: M, author: M }).ok, true);
   assert.equal(w.h.actionHold({ target: A, ord: 0, hold: "in_place", reason: "and the texts", viewer: M, author: M }).ok, true);
-  assert.deepEqual(holdsAt(w, A, M), ["in_place", "in_place"]);
+  assert.deepEqual(holdsAt(), ["in_place", "in_place"]);
 });
 
 /* op-grades R8 (DEC-113; K1134 (3); action-holds R5, R6, was actions R56, R57): the release, graded `terminal` as a named
@@ -245,27 +255,34 @@ test("R19: actionhold, graded `reasoned` (K918), is refused without its reason o
    the same hold: a later `in_place` is a new hold, stated anew, and the release stays in the record. */
 test("R19: actionholdrelease, graded `terminal` (K1134), is refused without its reason (HOLD_REFUSED, in the family) and writes nothing; with one it records what it restarted — R57's answer — and cannot be walked back: released again is refused HOLD_ALREADY_RELEASED, and the release stays in the record under any later hold", () => {
   assert.equal(RUNGS.actionholdrelease, "terminal");
-  const { w, A, M, P } = holdScene({ inProject: true });
+  const { w, A, M, P, holdsAt } = holdScene({ inProject: true });
   assert.equal(w.h.actionHold({ target: A, ord: 0, hold: "in_place", reason: "preserving the emails", viewer: M, author: M }).ok, true);
   for (const reason of [undefined, null, "", "   "]) {
     const before = dump(sqlOf(w));
+    /** @type {HoldAnswer} */
     const r = w.h.actionHoldRelease({ target: A, ord: 0, reason, viewer: M, author: M });
-    assert.equal(r.reason, "HOLD_REFUSED", JSON.stringify(reason));
-    assert.ok(JUSTIFICATION_REFUSALS.includes(r.reason));
+    const code = "reason" in r ? r.reason : undefined;
+    assert.equal(code, "HOLD_REFUSED", JSON.stringify(reason));
+    assert.ok(inFamily(code));
     assert.equal(dump(sqlOf(w)), before, "nothing written");
   }
+  /** @type {HoldAnswer} */
   const preview = w.h.holdReleasePreview({ target: A, ord: 0, viewer: M });
   assert.equal(preview.ok, true, JSON.stringify(preview).slice(0, 300));
+  if (!("restarts" in preview)) assert.fail(JSON.stringify(preview).slice(0, 300));
+  /** @type {HoldAnswer} */
   const rel = w.h.actionHoldRelease({ target: A, ord: 0, reason: "the claim was withdrawn", viewer: M, author: M });
-  assert.deepEqual([rel.ok, rel.hold], [true, "released"], JSON.stringify(rel).slice(0, 300));
+  assert.deepEqual([rel.ok, "hold" in rel ? rel.hold : undefined], [true, "released"], JSON.stringify(rel).slice(0, 300));
+  if (!("restarted" in rel)) assert.fail(JSON.stringify(rel).slice(0, 300));
   assert.deepEqual(preview.restarts, [P], "the hold covers the action's own project, and nothing else holds it");
   assert.deepEqual(rel.restarted, preview.restarts, "the release records what the preview said it would restart");
   assert.deepEqual(w.h.holdReleasePreview({ target: A, ord: 0, viewer: M }).restarts, [], "released, it restarts nothing more");
+  /** @type {HoldAnswer} */
   const again = w.h.actionHoldRelease({ target: A, ord: 0, reason: "once more", viewer: M, author: M });
-  assert.equal(again.reason, "HOLD_ALREADY_RELEASED", JSON.stringify(again).slice(0, 300));
+  assert.equal("reason" in again ? again.reason : undefined, "HOLD_ALREADY_RELEASED", JSON.stringify(again).slice(0, 300));
   /* a later hold is stated anew; the release stays */
   assert.equal(w.h.actionHold({ target: A, ord: 0, hold: "in_place", reason: "a new threat", viewer: M, author: M }).ok, true);
-  assert.deepEqual(holdsAt(w, A, M), ["in_place", "released", "in_place"]);
+  assert.deepEqual(holdsAt(), ["in_place", "released", "in_place"]);
 });
 
 /* R34 (DEC-116, N520): the docket's two reasoned acts and its attested post, driven at docket's interface over its
