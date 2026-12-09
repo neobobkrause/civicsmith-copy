@@ -6,6 +6,9 @@ import assert from "node:assert/strict";
 import { world, MEMBER, BOB, OUTSIDER, MACHINE, T0 } from "./fixture.mjs";
 import { followingOf, followingOps, FOLLOWING_CHECKS } from "../../../src/following/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
+/** @import { Following } from "../../../src/following/index.mjs" */
+/** @import { DeclaredTable } from "../../../src/record-core/index.mjs" */
+/** @import { WorldOptions } from "./fixture.mjs" */
 
 const PRJ = "PRJ-2026-0001-a";
 const PRIVATE = "INFO-2026-0002-a";      /* a document of PRJ: only alice sees it */
@@ -14,11 +17,14 @@ const QUESTION = "INQ-2026-0004-a";
 const ACTION = "ACT-2026-0005-a";
 const PLAN = "PLN-2026-0006-a";
 const ADMIN = "admin";
+/** An answer's code, else its reason. @param {{code?: string, reason?: string} | null} r @returns {string | null | undefined} */
 const code = (r) => r && (r.code ?? r.reason);
 const MINUTE = 60000;
 
 /* alice owns PRJ (its document her own), bob and the outsider are members of the team who are not in it; the open
-   items are seen by all; alice, bob and the founder have handles. */
+   items are seen by all; alice, bob and the founder have handles. The world's kind is left unstated, as `world` leaves
+   it (ARCH: a conversion leaves unstated what a provider cannot yet take). */
+/** @param {WorldOptions} [opts] */
 function marked(opts) {
   const w = world(opts);
   w.project(PRJ);
@@ -31,13 +37,32 @@ function marked(opts) {
   assert.equal(w.membership.founderHandleSet({ handle: "founder-h", by: ADMIN }).ok, true);
   return w;
 }
+/**
+ * The part of a world the helpers below use: `following` made over it, the reads registered with retrieval's door (held
+ * by the fixture as they came, until retrieval states what a registered read answers) and its rows read by SQL.
+ * @typedef {Object} MarksWorld
+ * @property {Following} f
+ * @property markReaders the registered reads, each `{module, fn}`, as the fixture holds them
+ * @property {(q: string) => {readonly n?: unknown}[]} rows
+ */
+/* The world is left unstated here: stated, `watchItem`'s answer carries `#markRefusal`'s stated `{refusal: object}`
+   (following's index.mjs), which the reads below cannot take until the index states that refusal's kind. */
+/** @param w @param {unknown} item @param {{item?: unknown, on?: unknown, by?: unknown, viewer?: unknown}} [x] */
 const watch = (w, item, x = {}) => w.f.watchItem({ item, by: MEMBER, viewer: MEMBER, ...x });
+/** @param {MarksWorld} w @param {unknown} item @param {unknown} [note] @param {{item?: unknown, note?: unknown, by?: unknown, viewer?: unknown}} [x] */
 const flag = (w, item, note = "look again", x = {}) => w.f.secondLook({ item, note, by: MEMBER, viewer: MEMBER, ...x });
+/** @param {MarksWorld} w @param {{item?: unknown, flag?: unknown, by?: unknown, viewer?: unknown}} [x] */
 const clear = (w, x = {}) => w.f.secondLookClear({ by: BOB, viewer: BOB, ...x });
+/** @param {MarksWorld} w */
 const marks = (w) => w.markReaders[0].fn;
+/** @param {MarksWorld} w @param {unknown} viewer */
 const watched = (w, viewer) => marks(w)({ viewer, only: "watched", limit: 5000 });
+/** @param {MarksWorld} w @param {unknown} viewer */
 const flagged = (w, viewer) => marks(w)({ viewer, only: "flagged", limit: 5000 });
-const count = (w, t) => w.rows(`SELECT count(*) AS n FROM ${t}`)[0].n;
+/** @param {MarksWorld} w @param {string} t */
+const count = (w, t) => found(w.rows(`SELECT count(*) AS n FROM ${t}`)[0]).n;
+/** The value a read answered; a test that reads one that is not there fails. @template T @param {T | undefined} v @returns {T} */
+const found = (v) => { assert.ok(v); return v; };
 
 /* ---------------------------------------------------------------- R32 */
 
@@ -107,7 +132,8 @@ test("R32 refusals in order, each writing nothing: a machine or absent author MA
 
 test("R32 R17 the marks are declared with their classes: watch marks are owner-seen and never exported; flags are bundle-seen", () => {
   const w = marked();
-  const t = (n) => w.record.declaredTables().find((x) => x.name === n);
+  /** @param {string} n @returns {DeclaredTable} */
+  const t = (n) => found(w.record.declaredTables().find((x) => x.name === n));
   assert.deepEqual([t("watch_marks").module, t("watch_marks").sight, t("watch_marks").export], ["following", "owner", "never"]);
   assert.deepEqual([t("second_looks").module, t("second_looks").sight], ["following", "bundle"]);
 });
@@ -214,7 +240,7 @@ test("R34 at start the module registers once with retrieval's browse-marks door;
   assert.throws(() => w.f.registerMarks(), /retrieval refused its marks read: LISTENER_DECLARED/, "a second registration is refused by the door, and reported");
   /* the real retrieval, which following registered with at start: its answer to a second registration is the refusal */
   const real = world({ realRetrieval: true }).retrieval;
-  const refusing = { registerBrowseMarks: (...a) => real.registerBrowseMarks(...a) };
+  const refusing = { registerBrowseMarks: /** @param {...unknown} a */ (...a) => real.registerBrowseMarks(...a) };
   assert.throws(() => world({ door: refusing }), /retrieval refused its marks read: LISTENER_DECLARED/);
   const absent = world({ door: {} });
   assert.deepEqual(absent.f.marksRegistered, { ok: false, reason: "NO_BROWSE_DOOR" });
@@ -312,7 +338,9 @@ test("R35 watchedBy answers each member whose mark is set now with the instant i
 
 test("R35 R32 no op returns another member's mark: the ops answer the caller's own act only, and watchedBy has no op", () => {
   const w = marked();
+  /** @param {string} by */
   const url = (by) => new URL(`http://x/?by=${encodeURIComponent(by)}&viewer=${encodeURIComponent(by)}`);
+  /** @param {string} by @param {object | null} body */
   const ops = (by, body) => followingOps(w.f, url(by), body);
   assert.deepEqual(["watchitem", "secondlook", "secondlookclear"].filter((o) => !(o in ops(MEMBER, null))), []);
   assert.equal("watchedby" in ops(MEMBER, null), false);

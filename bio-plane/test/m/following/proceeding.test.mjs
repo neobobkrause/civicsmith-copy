@@ -7,6 +7,7 @@ import { world, proceedingEvent, MEMBER, BOB, OUTSIDER, MACHINE, T0, DAY } from 
 import { notAProceeding, noSuchEntity } from "../../../src/entities/index.mjs";
 import { FOLLOWING_CHECKS } from "../../../src/following/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
+/** @import { HeldClockEntry } from "./fixture.mjs" */
 
 const REG = "https://dockets.registry.example/case/2";
 const REG2 = "https://dockets.registry.example/case/3";
@@ -16,7 +17,10 @@ const ROWS = [{ entry_id: "1", date: "2026-09-02", text: "Complaint filed" },
               { entry_id: "2", date: "2026-09-15", kind_as_written: "Order", text: "Order granting the motion" },
               { entry_id: null, date: "2026-09-20", text: "A note the register gives no entry id" }];
 
-/* a world whose register addresses serve the docket page and land with its court-doctypes reading */
+/* a world whose register addresses serve the docket page and land with its court-doctypes reading. Its kind is left
+   unstated, as `world` leaves it; what it holds beside a world (`parsed`, `handed`, `override`) carries what
+   `events.followedRegister` answers, a kind not in events' interface files (ARCH: a conversion leaves unstated what a
+   provider cannot yet take). */
 function docketWorld() {
   const w = world();
   const parsed = { rows: ROWS };
@@ -28,7 +32,10 @@ function docketWorld() {
   w.ev.followedRegister = (args) => { const r = w.override ? w.override(args) : real(args); w.handed.push({ args, result: r }); return r; };
   return w;
 }
-const tables = (w) => ["follows", "follow_reads", "follow_ends", "watch_links", "portal_snapshots"].map((t) => w.rows(`SELECT count(*) AS n FROM ${t}`)[0].n);
+/** How many rows each of following's tables holds. @param {{readonly rows: (q: string) => {readonly n?: unknown}[]}} w @returns {unknown[]} */
+const tables = (w) => ["follows", "follow_reads", "follow_ends", "watch_links", "portal_snapshots"].map((t) => found(w.rows(`SELECT count(*) AS n FROM ${t}`)[0]).n);
+/** The value a read answered; a test that reads one that is not there fails. @template T @param {T | undefined} v @returns {T} */
+const found = (v) => { assert.ok(v); return v; };
 
 test("R29 followRegister takes a proceeding: each read of that follow hands its newest capture to events.followedRegister as the machine, and the events written concern that proceeding (control: the same follow without proceeding hands nothing)", async () => {
   const w = docketWorld();
@@ -79,6 +86,7 @@ test("R29 refusals, after R7's and before R22's, each writing nothing: an absent
   const w = docketWorld();
   const proc = w.proceeding("Commitment suit");
   const person = w.entity("A. Person", "person");
+  /** @param {{address?: unknown, render?: unknown, gated?: unknown, cadence?: unknown, home?: unknown, ends?: unknown, proceeding?: unknown, author?: unknown, viewer?: unknown}} x */
   const f = (x) => w.f.followRegister({ address: REG, author: MEMBER, viewer: MEMBER, ...x });
   const absent = f({ proceeding: "ENT-2026-9999" });
   const unseen = f({ proceeding: proc, viewer: "" });
@@ -161,7 +169,11 @@ test("R29 a read by refreshRegister (an account-gated register) hands its captur
 
 /* ---------------------------------------------------------------------------------------------------------------- */
 
+/* An action of a proceeding (null: of none), with its clock. Its proceeding is left unstated: the fixture's
+   `HeldAction.proceeding` takes no null, which ACT-4 holds. */
+/** @param {string} id @param proceeding @param {HeldClockEntry[]} clock */
 const act = (id, proceeding, clock) => ({ id, proceeding, clock });
+/** @param {string} date @param {string} [owed_by] @param {string} [status] @param {{basis?: string}} [extra] @returns {HeldClockEntry} */
 const due = (date, owed_by = "group", status = "pending", extra = {}) => ({ status, owed_by, date, basis: "rule", text: `due ${date}`, ...extra });
 
 test("R30 proceedingDates answers two lanes, never interleaved: the proceeding's own events as events.eventsFor answers them, with today's stage, and the group's own deadlines on its actions (controls: an action of another proceeding adds nothing; a body's pending duty, a met entry are not in group)", () => {
@@ -265,7 +277,9 @@ test("R30 an absent or unseen proceeding answers as R29 refuses (NO_SUCH_ENTITY,
   assert.deepEqual([absent.reason, unseen.reason], ["NO_SUCH_ENTITY", "NO_SUCH_ENTITY"]);
   assert.equal(absent.translation, unseen.translation);
   assert.equal(w.f.proceedingDates({ proceeding: person, viewer: MEMBER }).reason, "NOT_A_PROCEEDING");
-  for (const x of [{ from: "next week" }, { to: "2026-13-40" }, { from: "2026-11-01", to: "2026-10-01" }])
+  /** @type {{proceeding?: unknown, from?: unknown, to?: unknown, viewer?: unknown}[]} days that are refused */
+  const bad = [{ from: "next week" }, { to: "2026-13-40" }, { from: "2026-11-01", to: "2026-10-01" }];
+  for (const x of bad)
     assert.equal(w.f.proceedingDates({ proceeding: proc, viewer: MEMBER, ...x }).reason, "BAD_PROCEEDING_DATES", JSON.stringify(x));
   assert.equal(w.f.proceedingDates({ proceeding: proc, from: "2026-10-01", to: "2026-10-01", viewer: MEMBER }).ok, true);
   assert.deepEqual(tables(w), [0, 0, 0, 0, 0]);
@@ -278,6 +292,7 @@ test("R30 the proceeding's lane is what events.eventsFor answers to the viewer: 
   const seen = proceedingEvent(w, proc, "2026-11-01", "hearing");
   const asBob = w.f.proceedingDates({ proceeding: proc, viewer: BOB });
   const asOutsider = w.f.proceedingDates({ proceeding: proc, viewer: OUTSIDER });
+  /** @param {string} v */
   const direct = (v) => w.ev.eventsFor({ entity: proc, limit: 500, viewer: v });
   for (const [r, v] of [[asBob, BOB], [asOutsider, OUTSIDER]])
     assert.deepEqual(r.lanes.proceeding.items.map((i) => i.event), [...direct(v).events, ...direct(v).placed_nowhere].map((e) => e.event_id));
