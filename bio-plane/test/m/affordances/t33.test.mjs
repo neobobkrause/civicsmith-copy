@@ -6,6 +6,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as A from "../../../src/affordances.mjs";
+import { VOCABULARY_NAMES } from "./vocabulary-names.mjs";
 import * as G from "../../../src/op-grades/index.mjs";
 import { T33_NON_ACTS } from "../../../src/op-grades/t33.mjs";
 import { composedVocabularies, plainWord } from "../../../src/affordances/words.mjs";
@@ -39,6 +40,8 @@ const { ACTS, CAPTURE_ACTS, PER_ITEM_ACTS } = A;
 const { RUNGS, RUNG_ABSENT, NON_ACTS, MACHINE_REFUSALS } = G;
 const url = new URL("http://x/");
 const keysOf = (f) => Object.keys(f({}, url, {}, {}));
+/** A line kind's roles as lines answers them, the test failing where it answers none. @param {string} k */
+const rolesOf = (k) => lines.roles(k) ?? assert.fail(`lines answers no roles for ${k}`);
 const isMutating = (op) => Object.hasOwn(RUNGS, op) || Object.hasOwn(RUNG_ABSENT, op);
 
 /* ---- op-grades R13: each owner's T33 ops, writes with the grade its R3's rule gives them, reads apart ------------------
@@ -112,29 +115,36 @@ const published = () => new Set([...ACTS, ...CAPTURE_ACTS, ...PER_ITEM_ACTS].map
 
 /* K2049 (B4): the ops each of T33's new modules adds in T35, graded by op-grades in its `t35.mjs` (its R22, K2043) and held
    to their owners there; pinned here so the maps stay closed. */
+/** @type {{ [module: string]: string[] }} */
 const T35_ADDS = { events: ["discretionrecord", "assessmentrecord", "usewithdraw", "usesof"],
   duties: ["poweruses", "uselink", "useunlink", "reviewpropose"], hypotheses: ["noterevise", "notedelete"],
   calculations: ["usesfreeze", "applicationrecipes"] };
 /* K2120, K2121 (T36): calculations' spot-check visit and its read (its R38, R39; K2092), graded by op-grades R23 in its
    `t36.mjs`; pinned here so the map stays closed (the grades, the visit `reasoned` and the read none, are op-grades' tests'). */
+/** @type {{ [module: string]: { [op: string]: string | null } }} */
 const T36_ADDS = { calculations: { spotcheckvisit: "reasoned", spotcheck: null } };
 /* T41 (op-declarations R43, K2486; hypotheses R17–R20): the ops hypotheses adds, graded by op-grades R30 in its `t41.mjs`;
    pinned here so the map stays closed (the grades are op-grades' tests'). */
+/** @type {{ [module: string]: { [op: string]: string | null } }} */
 const T41_ADDS = { hypotheses: { hypothesistakeup: "reversible", hypothesissetaside: "reasoned", noteshare: "reversible",
   noteunshare: "reversible", shares: null } };
 /* T45 (op-grades R32; K2817, K2822, K2874): the ops duties (its R30, R31), answers (its R34) and following (its R22–R25)
    add, graded by op-grades in its T45 table; pinned here so each map stays closed (the grades are op-grades' tests'). */
+/** @type {{ [module: string]: string[] }} */
 const T45_ADDS = { duties: ["dutyfromresponse", "dutiesarising"], answers: ["standingendset"],
   following: ["followend", "watchlink", "watchanswer", "watchquestions"] };
 
 /* T47 (K3104, K3112): people's directory read (its R37, DEC-203), graded by op-grades (T47-48) as a read; pinned here so
    people's map stays closed. */
+/** @type {{ [module: string]: string[] }} */
 const T47_ADDS = { people: ["peopledirectory"] };
 /* T48 (op-grades R38; `following` R30, N882): following's read of a proceeding's dates, graded by op-grades as a read; pinned here
    so following's map stays closed. */
+/** @type {{ [module: string]: string[] }} */
 const T48_ADDS = { following: ["proceedingdates"] };
 /* T50 (`following` R32–R34, N1092, DEC-238 S23; K3630): the member marks `watchitem`, `secondlook` and `secondlookclear`, graded by op-grades
    in T50 (T50-18); pinned here so following's map stays closed (the grades are op-grades' tests'). */
+/** @type {{ [module: string]: string[] }} */
 const T50_ADDS = { following: ["watchitem", "secondlook", "secondlookclear"] };
 
 /* The reads are not listed: an owner's reads are the ops of its own op map that no rung or absence grades and that no later
@@ -249,11 +259,11 @@ test("R39 R4: each vocabulary's values are the very objects its owner answers �
     }
   }
   /* line_roles: each kind's own array from roles(kind), and only kinds that take roles */
-  const withRoles = lines.kinds().filter((k) => lines.roles(k).length);
+  const withRoles = lines.kinds().filter((k) => rolesOf(k).length);
   assert.deepEqual(Object.keys(v.line_roles.values), withRoles);
   for (const k of withRoles) {
     assert.equal(v.line_roles.values[k], lines.roles(k), k);
-    assert.deepEqual(Object.keys(v.line_roles.words[k]), [...lines.roles(k)], k);
+    assert.deepEqual(Object.keys(v.line_roles.words[k]), [...rolesOf(k)], k);
   }
   /* connection_kinds (N695, K1864): every kind connection-grammar's owners() lists, carried once: `values` the kind
      names in owners()' order, `words` each kind's registered word, class and owner, and nothing else beside them */
@@ -301,7 +311,7 @@ test("R39 R62 R63: each word is the design's, read by key through setup-words (D
   const read = [];
   for (const k of lines.kinds()) {
     read.push(expect("line_kinds", k, kindOf(`line:${k}`) ? `line:${k}` : null, "linekinds"));
-    for (const r of lines.roles(k)) {
+    for (const r of rolesOf(k)) {
       const key = labelKey(`lineroles.${k}`, r);
       assert.deepEqual(v.line_roles.words[k][r], hasWord(key) ? { word: word(key) } : { word: plainWord(r), provisional: true }, `${k}.${r}`);
       read.push(key);
@@ -364,14 +374,15 @@ test("R63: a connection kind's word is the design's key first (label.linekinds.*
 
 test("R39 R26: vocabulariesFor keeps every fixed vocabulary the same object and adds only R39's", () => {
   const v = A.vocabulariesFor(["x"]);
-  for (const k of Object.keys(A.VOCABULARIES)) if (k !== "action_kind") assert.equal(v[k], A.VOCABULARIES[k], k);
+  assert.deepEqual(VOCABULARY_NAMES, Object.keys(A.VOCABULARIES), "every vocabulary is named");
+  for (const k of VOCABULARY_NAMES) if (k !== "action_kind") assert.equal(v[k], A.VOCABULARIES[k], k);
   assert.deepEqual(Object.keys(composedVocabularies()).filter((k) => !R39_KEYS.includes(k)), []);
 });
 
 /* ---- R41 ---------------------------------------------------------------------------------------------------------- */
 const GATE = { needs: (id) => (id === "conclude" ? "contribute" : null), mode: () => "session" };
 const ROWS = { NO_CONCLUSION: { check: "C-25.3", translation: "A conclusion says what was concluded." } };
-const rowOf = (c) => ROWS[c] ?? null;
+const rowOf = (c) => (c === "NO_CONCLUSION" ? ROWS.NO_CONCLUSION : null);
 const inquiryFacts = { ok: true, target: "INQ-1", object_type: "inquiry", declared_type: "inquiry", current_state: "open",
   case_member: false, project_owner: true, basis_legs: 1, rested_on: { working: 0 }, basis_version_states: [],
   basis_versions: 0, contradiction_inquiry: false, actor_is_machine: false };
