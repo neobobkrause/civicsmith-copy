@@ -1,6 +1,6 @@
 /* Fixtures wizard-scripts publishes (K4990, K5046): each is made by the real code when it is called, never stored. */
 import { seeded, V } from "./fixture.mjs";
-/** @import { ReadAnswer, WizardRefusal, PassedRefusal } from "../../../src/wizard-scripts/index.mjs" */
+/** @import { ReadAnswer, WizardRefusal, PassedRefusal, HelpArgs } from "../../../src/wizard-scripts/index.mjs" */
 
 /** The real NO_SUCH_WIZARD refusal of `wizardRead` for an id no script holds. */
 /** @returns {ReadAnswer | WizardRefusal} */
@@ -13,6 +13,7 @@ export const noSuchWizard = () => seeded().wz.wizardRead({ script: "WIZ-00000000
    `writingHelp` answers that refusal as the door gave it (R27; `screens-inquiry` WITHHELD). */
 const ASSISTANT_ON = { on: true, account: { kind: "own", level: "member" } };
 const ASSISTANT_UNREACHABLE = { on: false, account: null, refusal: { ok: false, code: "AGENT_WORKER_UNBOUND" } };
+/** @type {HelpArgs} */
 const HELP_ASK = { op: "casenote", field: "text", told: "The gate was locked on Tuesday.", by: "member:frank", viewer: "member:frank" };
 
 /** R24, R27: `writinghelp` with a draft held in the field and the assistant reachable: `WRITING_HELP_DRAFT_HELD`, writing nothing. */

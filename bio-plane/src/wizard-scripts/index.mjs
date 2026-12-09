@@ -316,11 +316,13 @@ const parse = (s) => { try { const v = JSON.parse(String(s)); return isJson(v) ?
 const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
 /** A JSON object read back, member by member, or no members (as `(v || {})` reads a JSON column of this module's
  *  holding an object or nothing). @param {Json} v @returns {JsonFields} */
-const fieldsOf = (v) => (isObj(v) ? v : {});
+const fieldsOf = (v) => (isObj(v) ? v : EMPTY_FIELDS);
 /** An object a caller hands in, whose members may be functions (R2: guarded here). @param {unknown} v @returns {v is Members} */
 const isMembers = (v) => !!v && typeof v === "object" && !Array.isArray(v);
 /** A function a caller hands in (K31's pattern). @param {unknown} v @returns {v is (...args: unknown[]) => unknown} */
 const isFn = (v) => typeof v === "function";
+/** A JSON object with no member. @type {JsonFields} */
+const EMPTY_FIELDS = {};
 /** A list, read item by item (`Array.isArray`). @param {unknown} v @returns {v is readonly Json[]} */
 const isList = (v) => Array.isArray(v);
 /** A set (`instanceof Set`). @param {unknown} v @returns {v is ReadonlySet<unknown>} */
@@ -455,7 +457,7 @@ function libraryVersion(v) {
   const a = v.approved;
   return Object.freeze({ version: Number.isFinite(n) && n >= 1 ? n : 1, steps: canonicalSteps(v.steps), author: str(v.author) ?? "civicsmith",
                          approved: isObj(a) ? { by: a.by ?? null, at: a.at ?? null,
-                                                ...(a.ruling ? { ruling: a.ruling } : {}) } : { by: null, at: null } });
+                                                ...(a.ruling ? { ruling: a.ruling } : NOTHING) } : { by: null, at: null } });
 }
 /* A library entry as R1 holds it, or null for one that is not an entry: its latest version (`version`, `steps`,
    `author`, `approved`) and every version, `versions`, oldest first, each earlier one `updated` by the next (R22's
@@ -497,7 +499,7 @@ export function normaliseRegistration({ screens = [], ops = null, machineRefused
                                         library = [], adminActs = [], adminScreens = [] } = {}) {
   const opSet = ops === null || ops === undefined ? null : nameSet(ops);
   /** @type {Map<string, Set<string>>} */
-  const sc = new Map();
+  const sc = emptyMap();
   for (const s of isList(screens) ? screens : []) {
     const id = isObj(s) ? str(s.id) : null;
     if (isObj(s) && id && !sc.has(id)) sc.set(id, screenActs(s, opSet));
@@ -572,11 +574,15 @@ function viaRefusal(via, self, steps, offered) {
 /** @param {unknown} steps @param {CheckOptions} [options] @returns {Checked} */
 export function checkScript(steps, { screens = [], ops = null, machineRefused = [], machineDrafts = [], irreversible = [], offered = [],
                                      templateOffered = null, self = null } = {}) {
+  /** @type {{screens: ScreenActs, ops: ReadonlySet<string> | null, machineRefused: ReadonlySet<string>, machineDrafts: ReadonlySet<string>}} */
   const parts = isScreenActs(screens) ? { screens, ops: isNameSet(ops) || ops === null ? ops : nameSet(ops),
                                           machineRefused: nameSet(machineRefused), machineDrafts: nameSet(machineDrafts) }
     : normaliseRegistration({ screens, ops, machineRefused, machineDrafts, irreversible });
-  const reg = { screens: parts.screens, ops: parts.ops, machineRefused: parts.machineRefused,
-                machineDrafts: parts.ops ? new Set([...parts.machineDrafts].filter((o) => parts.ops?.has(o))) : parts.machineDrafts,   /* R13: once declared */
+  const declared = parts.ops;
+  /** @type {{screens: ScreenActs, ops: ReadonlySet<string> | null, machineRefused: ReadonlySet<string>, machineDrafts: ReadonlySet<string>,
+   *  helpRefused: ReadonlySet<string>}} */
+  const reg = { screens: parts.screens, ops: declared, machineRefused: parts.machineRefused,
+                machineDrafts: declared ? new Set([...parts.machineDrafts].filter((o) => declared.has(o))) : parts.machineDrafts,   /* R13: once declared */
                 helpRefused: helpRefusedActs({ machineRefused: parts.machineRefused, irreversible: isNameSet(irreversible) ? irreversible : nameSet(irreversible) }) };
   /** @type {[string, readonly unknown[]][]} */
   const byId = [];
@@ -646,6 +652,18 @@ function before(a, b) {
   const prim = (v) => (v === null ? 0 : typeof v === "boolean" ? Number(v) : typeof v === "object" ? String(v) : v);
   const x = prim(a), y = prim(b);
   return typeof x === "string" && typeof y === "string" ? x < y : Number(x) < Number(y);
+}
+/** A group version's approval: who and when. @param {Who} by @param {string} at @returns {VersionApproval} */
+function approvalBy(by, at) { return { by, at }; }
+/** An optional member left out: spreading it adds nothing, and its kind says no member it names is present.
+ *  @type {{ruling?: never, widened?: never, retired?: never, project?: never, derived_from?: never, based_on?: never,
+ *    adopted?: never, adopted_base?: never, updated_by?: never, ended?: never, draft?: never, proposal?: never}} */
+const NOTHING = Object.freeze({});
+/** A new, empty map. @template K, V @returns {Map<K, V>} */
+function emptyMap() {
+  /** @type {[K, V][]} */
+  const none = [];
+  return new Map(none);
 }
 /** A value this module's own rows or registration guarantee, or a TypeError where they did not.
  *  @param {string} what @returns {never} */
@@ -867,8 +885,10 @@ export class WizardScripts {
   /** @param {Script} s @param {Ended} ended @param {{version?: string}} [extra] @returns {WizardRefusal} */
   #ended(s, ended, extra) {
     /* DEC-49 REGION is-wizard-ended */
+    /** @type {RefusalFields} */
+    const fields = extra && extra.version !== undefined ? { script: s.id, version: extra.version, ended } : { script: s.id, ended };
     return refuse("WIZARD_ALREADY_ENDED", ended.ending === "retired" ? word("wizard-scripts.refusal.script_already_retired") : word("wizard-scripts.refusal.version_already_withdrawn"),
-                  { script: s.id, ...(extra || {}), ended });
+                  fields);
     /* END DEC-49 REGION is-wizard-ended */
   }
   /** @param {{step: number | null, why: string}} bad @returns {WizardRefusal} */
@@ -1065,7 +1085,7 @@ export class WizardScripts {
       const next = s.entry.versions.find((v) => v.version > n);
       return { id: versionId(s.id, n), script: s.id, version: n, steps: this.#steps(s, n), sha: stepsSha(e.steps), state: WizardScripts.#libState(s, n),
                author: { name: e.author }, contributors: [], derived_from: null,
-               approved: { by: { name: e.approved.by }, at: e.approved.at, ...(e.approved.ruling ? { ruling: e.approved.ruling } : {}) },
+               approved: { by: { name: e.approved.by }, at: e.approved.at, ...(e.approved.ruling ? { ruling: e.approved.ruling } : NOTHING) },
                updated_by: next ? versionId(s.id, next.version) : null, ended: null, submitted: null,
                revisions: [], recorded: null, created_at: e.approved.at, broken: false };
     }
@@ -1079,7 +1099,7 @@ export class WizardScripts {
     return {
       id: versionId(s.id, n), script: s.id, version: n, steps: stepsOf(rev.steps), sha: textOf(rev.sha), state: this.#stateOf(events, n),
       author: { id: textOf(v.author), name: textOf(v.author_name) }, contributors: this.#contributors(s.id, n), derived_from: parse(v.derived_from),
-      approved: ap ? { by: by(ap), at: ap.at } : null,
+      approved: ap ? approvalBy(by(ap), ap.at) : null,
       updated_by: up ? versionId(s.id, String(fieldsOf(parse(up.detail)).by)) : null,
       ended: wd ? { ending: "withdrawn", by: by(wd), at: wd.at, reason: fieldsOf(parse(wd.detail)).reason ?? null }
         : s.retired ? { ending: "retired", ...s.retired } : null,
@@ -1093,7 +1113,7 @@ export class WizardScripts {
   /** @template {object} E @param {Script} s @param {unknown} viewer @param {E} extra @returns {ScriptHead & E} */
   #head(s, viewer, extra) {
     return { id: s.id, origin: s.origin, name: s.name, scope: s.scope, required: s.required, based_on: this.#basedOn(s, viewer),
-             ...(s.widened ? { widened: s.widened } : {}), ...(s.retired ? { retired: s.retired } : {}), ...extra };
+             ...(s.widened ? { widened: s.widened } : NOTHING), ...(s.retired ? { retired: s.retired } : NOTHING), ...extra };
   }
   /* R4: a revision's adoption: a proposal (`adopted`), or a newer version of a copy's base (`adopted_base`). */
   /** @param {string | null} a @returns {{adopted_base?: string, adopted?: string}} */
@@ -1160,10 +1180,10 @@ export class WizardScripts {
     }
     lists.push(...extra);
     /** @type {Map<string, number>} */
-    const allowed = new Map();
+    const allowed = emptyMap();
     for (const l of lists) {
       /** @type {Map<string, number>} */
-      const c = new Map();
+      const c = emptyMap();
       for (const x of l) c.set(pairKey(x), (c.get(pairKey(x)) || 0) + 1);
       for (const [k, m] of c) allowed.set(k, Math.max(allowed.get(k) || 0, m));
     }
@@ -1172,7 +1192,7 @@ export class WizardScripts {
   /** @param {readonly unknown[]} steps @param {ReadonlyMap<string, number>} allowed @returns {boolean} */
   static #within(steps, allowed) {
     /** @type {Map<string, number>} */
-    const c = new Map();
+    const c = emptyMap();
     for (const x of steps) c.set(pairKey(x), (c.get(pairKey(x)) || 0) + 1);
     for (const [k, m] of c) if (m > (allowed.get(k) || 0)) return false;
     return true;
@@ -1195,7 +1215,7 @@ export class WizardScripts {
   #templateOffered(ref, viewer, project = null) {
     const templates = this.templates;
     if (!templates || typeof ref !== "string") return false;
-    const asked = ref.startsWith("@") ? { name: ref, ...(project ? { project } : {}) }
+    const asked = ref.startsWith("@") ? { name: ref, ...(project ? { project } : NOTHING) }
       : ref.includes("@") ? { template: ref.split("@")[0], version: ref.split("@")[1] } : { template: ref, version: null };
     const r = this.#call(() => templates.offeredVersion({ ...asked, viewer }));
     return !!r && r.ok === true;
@@ -1289,7 +1309,7 @@ export class WizardScripts {
     const rows = this.#rows(`SELECT b.*, ${vid} AS vid, v.author FROM wiz_breaks b JOIN wiz_versions v ON v.script_id=b.script_id AND v.version=b.version
                                ${seek.sql} ORDER BY b.at, vid, b.bid`, ...seek.args);
     /** @type {Map<string, Script | null>} */
-    const seen = new Map();
+    const seen = emptyMap();
     /** @type {BreakEntry[]} */
     const entries = [];
     /** @type {string | null} */
@@ -1410,7 +1430,7 @@ export class WizardScripts {
       this.sql.exec(`INSERT INTO wiz_revisions (script_id, version, bundle_id, steps, sha, author, author_name, adopted, at)
                      VALUES (?,?,?,?,?,?,?,?,?)`, sid, n, bundle, json(steps), sha, member, who, source && source.proposal ? source.proposal : null, at);
       return { ok: true, script: sid, version: versionId(sid, n), sha, state: "draft",
-               ...(source && source.derived ? { derived_from: source.derived } : {}), ...(base && source?.copy ? { based_on: source.copy } : {}),
+               ...(source && source.derived ? { derived_from: source.derived } : NOTHING), ...(base && source?.copy ? { based_on: source.copy } : NOTHING),
                says: word("wizard-scripts.says.draft_author_runs") };
     });
   }
@@ -1453,8 +1473,8 @@ export class WizardScripts {
     this.sql.exec(`INSERT INTO wiz_revisions (script_id, version, bundle_id, steps, sha, author, author_name, adopted, at)
                    VALUES (?,?,?,?,?,?,?,?,?)`, s.id, n, s.bundle_id, json(canon), sha, member, who,
                   p ? p.proposal_id : b ? `${BASE_ADOPTION}${b.version}` : null, at);
-    return { ok: true, version: versionId(s.id, n), sha, state: "draft", ...(p ? { adopted: p.proposal_id } : {}),
-             ...(b ? { adopted_base: b.version } : {}),
+    return { ok: true, version: versionId(s.id, n), sha, state: "draft", ...(p ? { adopted: p.proposal_id } : NOTHING),
+             ...(b ? { adopted_base: b.version } : NOTHING),
              revisions: numOf(this.#one(`SELECT COUNT(*) AS c FROM wiz_revisions WHERE script_id=? AND version=?`, s.id, n)?.c) };
   }
 
@@ -1733,8 +1753,8 @@ export class WizardScripts {
   #listed(view, s) {
     return { id: view.id, version: view.version, state: view.state, start: startOf(view.steps), author: view.author,
              contributors: view.contributors, approved: view.approved, created_at: view.created_at,
-             ...(view.updated_by ? { updated_by: view.updated_by } : {}), ...(view.ended ? { ended: view.ended } : {}),
-             broken: view.broken, use: this.#useOf(view.id), ...(s.retired ? { retired: s.retired } : {}) };
+             ...(view.updated_by ? { updated_by: view.updated_by } : NOTHING), ...(view.ended ? { ended: view.ended } : NOTHING),
+             broken: view.broken, use: this.#useOf(view.id), ...(s.retired ? { retired: s.retired } : NOTHING) };
   }
 
   /** R10 (`op=wizards`): newest first, at most 200, with `truncated`. By default every offered version of every script
@@ -1858,14 +1878,14 @@ export class WizardScripts {
   wizardRegistry({ viewer = null } = {}) {
     if (!this.reg) return { ok: true, registered: false, screens: [] };
     /** @type {Map<string | null, RegistryScript[]>} */
-    const byStart = new Map();
+    const byStart = emptyMap();
     for (const x of this.#startable(viewer)) {
       const start = startOf(x.steps);
       let list = byStart.get(start);
       if (!list) { list = []; byStart.set(start, list); }
       list.push({ id: x.s.id, version: versionId(x.s.id, x.n), name: x.s.name, start,
                                 steps: x.steps.map((t) => WizardScripts.#bareStep(t)), origin: x.s.origin, based_on: this.#basedOn(x.s, viewer),
-                                ...(x.draft ? { draft: true } : {}) });
+                                ...(x.draft ? { draft: true } : NOTHING) });
     }
     const screens = this.registeredScreens().map((sc) => ({ ...sc, scripts: byStart.get(sc.id) || [] }));
     return { ok: true, registered: true, screens };
@@ -1876,7 +1896,7 @@ export class WizardScripts {
     const o = s;
     const kind = o.draft !== undefined && o.draft !== null ? Object.keys(canonicalDraft(o.draft) || {})[0] ?? null : null;
     return { screen: o.screen ?? null, act: o.act ?? null, what: o.what ?? "", why: o.why ?? "", via: typeof o.via === "string" ? o.via : null,
-             ...(kind ? { draft: kind } : {}) };
+             ...(kind ? { draft: kind } : NOTHING) };
   }
 
   /* ================================================================ R23: startFrom */
@@ -1923,7 +1943,7 @@ export class WizardScripts {
     const matches = asked && find && viewerPredicate(viewer).scope !== "DENY"
       ? matchesOf(this.#callOr(() => find(asked, viewer), [])) : [];
     return { ok: true, scripts, doors, routes, blank: true, matches,
-             ...(parts !== undefined && parts !== null ? { proposal: proposeStart({ parts }) } : {}) };
+             ...(parts !== undefined && parts !== null ? { proposal: proposeStart({ parts }) } : NOTHING) };
   }
 
   /* ================================================================ R26: baseUpdates */
@@ -2064,21 +2084,24 @@ export class WizardScripts {
     /* R24 item 1 reads `account`; a door refusal of the limit or a switch is not "no account": it is answered later */
     const seen = a && door && !noAccount ? { ...a, account: a.account || { refused: doorCode } } : assistant;
     const at = this.#helpAt({ op, field, draftHeld, assistant: seen }, away);
+    /** @type {RefusalFields & {op: string | null}} */
     const asked = { op: typeof op === "string" ? op.slice(0, 80) : null };
     /* each refusal passed through answers `ok: false` already, in its own place */
-    if (!at.offered && at.code === KEPT_AWAY && isObj(away) && away.ok === false) return { ...away, ok: false, ...asked };
-    if (!at.offered && at.code === "AI_NO_ACCOUNT" && door && noAccount) return { ...door, ok: false, ...asked };
+    if (!at.offered && at.code === KEPT_AWAY && isObj(away) && away.ok === false) return { ...away, ok: false, op: asked.op };
+    if (!at.offered && at.code === "AI_NO_ACCOUNT" && door && noAccount) return { ...door, ok: false, op: asked.op };
     if (!at.offered) return refuse(at.code, word("wizard-scripts.refusal.assistant_no_help_field"), asked);
     const text = typeof told === "string" ? told : isList(told) ? told.filter(isText).join("\n") : "";
     /* DEC-49 REGION is-writing-help-request */
     if (!text.trim() || text.length > TOLD_MAX)
       return refuse("WRITING_HELP_NOTHING_TOLD", word("wizard-scripts.refusal.assistant_tell_length", { max: TOLD_MAX }), { max: TOLD_MAX });
     /* END DEC-49 REGION is-writing-help-request */
-    if (door) return { ...door, ok: false, ...asked };
+    if (door) return { ...door, ok: false, op: asked.op };
     /* DEC-49 REGION is-writing-help-request */
     const untested = this.#untested();
-    return refuse("ASSISTANT_DRAFT_UNAVAILABLE", word("wizard-scripts.refusal.assistant_draft_unavailable"),
-                  { firsthand: FIRSTHAND_ACTS.includes(String(op).trim()), ...(untested ? { untested } : {}) });
+    const firsthand = FIRSTHAND_ACTS.includes(String(op).trim());
+    /** @type {RefusalFields} */
+    const fields = untested ? { firsthand, untested } : { firsthand };
+    return refuse("ASSISTANT_DRAFT_UNAVAILABLE", word("wizard-scripts.refusal.assistant_draft_unavailable"), fields);
     /* END DEC-49 REGION is-writing-help-request */
   }
 
@@ -2135,7 +2158,7 @@ export class WizardScripts {
     const use = [];
     for (const n of numbers) {
       /** @type {Map<string, UseDay>} */
-      const days = new Map();
+      const days = emptyMap();
       for (const r of this.#rows(`SELECT event, step, day, COUNT(*) AS c FROM wiz_tallies WHERE version_id=? GROUP BY event, step, day ORDER BY day`, versionId(s.id, n))) {
         const day = textOf(r.day);
         const d = days.get(day) || { version: versionId(s.id, n), day, start: 0, finish: 0, steps: {} };
@@ -2171,7 +2194,7 @@ export class WizardScripts {
     for (const { s, n, steps } of this.#offeredScripts(viewer)) {
       const vid = versionId(s.id, n);
       /** @type {Map<string, number>} */
-      const count = new Map();
+      const count = emptyMap();
       for (const r of this.#rows(`SELECT event, step, COUNT(*) AS c FROM wiz_tallies WHERE version_id=? GROUP BY event, step`, vid))
         count.set(r.event === "step" ? `step:${r.step}` : textOf(r.event), Number(r.c));
       /** @param {number} i @returns {[string, number]} */
@@ -2314,27 +2337,26 @@ export function wizardScriptsOps(m, url, body) {
   const b = isMembers(body) ? body : {};
   /** @param {string} k @returns {unknown} */
   const pick = (k) => (b[k] !== undefined && b[k] !== null ? b[k] : has(k) ? q(k) : null);
-  const stamps = { viewer: q("viewer") };
-  return {
+    return {
     wizarddraft: () => m.wizardDraft({ project: pick("project"), name: pick("name"), recorded: b.recorded, from: pick("from"),
-      copy: pick("copy"), author: q("author"), ...stamps }),
-    wizardrevise: () => m.wizardRevise({ version: pick("version"), steps: b.steps, adopt: pick("adopt"), author: q("author"), ...stamps }),
-    startfrom: () => m.startFrom({ message: pick("message"), parts: b.parts, ...stamps }),
-    baseupdates: () => m.baseUpdates({ after: q("after"), limit: q("limit"), ...stamps }),
+      copy: pick("copy"), author: q("author"), viewer: q("viewer") }),
+    wizardrevise: () => m.wizardRevise({ version: pick("version"), steps: b.steps, adopt: pick("adopt"), author: q("author"), viewer: q("viewer") }),
+    startfrom: () => m.startFrom({ message: pick("message"), parts: b.parts, viewer: q("viewer") }),
+    baseupdates: () => m.baseUpdates({ after: q("after"), limit: q("limit"), viewer: q("viewer") }),
     wizardpropose: () => m.wizardPropose({ project: pick("project"), script: pick("script"), steps: b.steps, why: b.why ?? null,
-      run: pick("run"), model: pick("model"), proposer: q("author"), ...stamps }),
-    wizardsubmit: () => m.wizardSubmit({ version: pick("version"), author: q("author"), ...stamps }),
-    wizardapprove: () => m.wizardApprove({ version: pick("version"), widen: pick("widen") ?? false, by: q("author"), ...stamps }),
+      run: pick("run"), model: pick("model"), proposer: q("author"), viewer: q("viewer") }),
+    wizardsubmit: () => m.wizardSubmit({ version: pick("version"), author: q("author"), viewer: q("viewer") }),
+    wizardapprove: () => m.wizardApprove({ version: pick("version"), widen: pick("widen") ?? false, by: q("author"), viewer: q("viewer") }),
     wizardeditorgrant: () => m.wizardEditorGrant({ member: pick("member"), by: q("author") }),
     wizardeditorrevoke: () => m.wizardEditorRevoke({ grant: pick("grant"), by: q("author") }),
-    wizardretire: () => m.wizardRetire({ script: pick("script"), version: pick("version"), reason: b.reason ?? null, by: q("author"), ...stamps }),
-    wizards: () => m.wizards({ state: pick("state"), ...stamps }),
-    wizardread: () => m.wizardRead({ script: q("script"), version: q("version"), ...stamps }),
-    wizardsat: () => m.wizardsAt({ screen: q("screen"), ...stamps }),
-    wizardcheck: () => m.wizardCheck({ steps: b.steps, ...stamps }),
-    wizardprogress: () => m.wizardProgress({ script: pick("script"), version: pick("version"), event: pick("event"), step: pick("step"), ...stamps }),
-    wizarduse: () => m.wizardUse({ script: q("script"), ...stamps }),
-    wizardcandidates: () => m.wizardCandidates({ ...stamps }),
+    wizardretire: () => m.wizardRetire({ script: pick("script"), version: pick("version"), reason: b.reason ?? null, by: q("author"), viewer: q("viewer") }),
+    wizards: () => m.wizards({ state: pick("state"), viewer: q("viewer") }),
+    wizardread: () => m.wizardRead({ script: q("script"), version: q("version"), viewer: q("viewer") }),
+    wizardsat: () => m.wizardsAt({ screen: q("screen"), viewer: q("viewer") }),
+    wizardcheck: () => m.wizardCheck({ steps: b.steps, viewer: q("viewer") }),
+    wizardprogress: () => m.wizardProgress({ script: pick("script"), version: pick("version"), event: pick("event"), step: pick("step"), viewer: q("viewer") }),
+    wizarduse: () => m.wizardUse({ script: q("script"), viewer: q("viewer") }),
+    wizardcandidates: () => m.wizardCandidates({ viewer: q("viewer") }),
   };
 }
 
