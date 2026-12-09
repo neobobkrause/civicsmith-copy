@@ -81,7 +81,7 @@ test("R27 templatereview's grant door takes secretSha from the body only: a live
   assert.deepEqual(w.snapshot(), before, "no review recorded");
   /* a member with the live digest only in the query: answered as the member's own call, a member's review */
   const member = okOf(rv({ secretSha: secret("live"), author: B, viewer: B }));
-  assert.deepEqual([member.ok, member.review.kind, member.review.reviewer.id], [true, "member", "bob"]);
+  assert.deepEqual([member.ok, member.review.kind, "id" in member.review.reviewer ? member.review.reviewer.id : undefined], [true, "member", "bob"]);
   const plain = rv({ author: B, viewer: B });
   same({ ...member }, { ...plain }, "the same answer as without it");
   assert.equal(w.rows(`SELECT 1 FROM tpl_reviews WHERE kind='professional'`).length, 0, "the grant reviewed nothing");
@@ -112,7 +112,7 @@ test("R27 templatecomment's grant door takes secretSha from the body only: a liv
   assert.equal(w.rows(`SELECT 1 FROM tpl_comments WHERE kind='grant'`).length, 0, "the grant wrote nothing");
   /* negative control: in the body it is the grant's comment */
   const g = okOf(c({}, { secretSha: secret("live") }));
-  assert.deepEqual([g.ok, g.comment.by.kind, g.comment.by.name], [true, "grant", "Pat Lawyer"]);
+  assert.deepEqual([g.ok, g.comment.by.kind, "name" in g.comment.by ? g.comment.by.name : undefined], [true, "grant", "Pat Lawyer"]);
   same(c({ secretSha: secret("live") }, { secretSha: secret("never") }), JSON.parse(dead));
   assert.equal(okOf(c({ secretSha: secret("never") }, { secretSha: secret("live") })).comment.by.kind, "grant");
   assert.equal(refusalOf(c({ viewer: B }, { author: B })).reason, "COMMENT_REFUSED", "a body's author is never honoured: the call carries nobody");

@@ -24,11 +24,12 @@ test("R16 every name in attribution is held by value beside its id: a later chan
   const v = okOf(w.ft.templateRead({ template: a.template, viewer: A })).version;
   assert.deepEqual(v.author, { id: "alice", name: "h_alice" });
   assert.deepEqual(v.contributors[0], { kind: "member", member: "alice", name: "h_alice", at: "2026-10-01T12:00:00Z" });
-  assert.deepEqual(v.approved.by, { id: "bob", name: "h_bob" });
-  assert.deepEqual(v.reviewers[0].asked_by, { id: "alice", name: "h_alice" });
-  assert.deepEqual(v.reviews[0].reviewer.name, "Pat Lawyer");
-  assert.equal(v.reviews[0].reviewer.organisation, "Legal Aid (test)");
-  assert.deepEqual(okOf(w.ft.templateComments({ template: a.template, viewer: A })).comments[0].by, { kind: "member", id: "frank", name: "h_frank" });
+  assert.deepEqual(v.approved?.by, { id: "bob", name: "h_bob" });
+  assert.deepEqual(v.reviewers[0]?.asked_by, { id: "alice", name: "h_alice" });
+  const reviewer = v.reviews[0]?.reviewer;
+  assert.deepEqual(reviewer?.name, "Pat Lawyer");
+  assert.equal(reviewer && "organisation" in reviewer ? reviewer.organisation : undefined, "Legal Aid (test)");
+  assert.deepEqual(okOf(w.ft.templateComments({ template: a.template, viewer: A })).comments[0]?.by, { kind: "member", id: "frank", name: "h_frank" });
   /* a new act takes the name at its own time */
   const two = w.ft.templateDraft({ template: a.template, text: "x {{group}}", author: A, viewer: A });
   assert.deepEqual(okOf(w.ft.templateRead({ template: a.template, version: two.version, viewer: A })).version.author, { id: "alice", name: "renamed_alice" });
@@ -128,7 +129,7 @@ test("R22 a machine writes only a proposal and a labelled comment: it never draf
       w.ft.templateRetire({ template: d.template, reason: "r", by: who, ...M }),
       w.ft.templateRetire({ template: d.template, version: d.version, reason: "r", by: who, ...M }),
     ];
-    assert.deepEqual(answers.map((r) => r.reason), ["MACHINE_CANNOT_DRAFT_TEMPLATE", "MACHINE_CANNOT_DRAFT_TEMPLATE", "MACHINE_CANNOT_DRAFT_TEMPLATE",
+    assert.deepEqual(answers.map((r) => refusalOf(r).reason), ["MACHINE_CANNOT_DRAFT_TEMPLATE", "MACHINE_CANNOT_DRAFT_TEMPLATE", "MACHINE_CANNOT_DRAFT_TEMPLATE",
       "MACHINE_CANNOT_DRAFT_TEMPLATE", "MACHINE_CANNOT_DRAFT_TEMPLATE", "MACHINE_CANNOT_REVIEW_TEMPLATE", "MACHINE_CANNOT_APPROVE_TEMPLATE",
       "MACHINE_CANNOT_APPROVE_TEMPLATE", "MACHINE_CANNOT_APPROVE_TEMPLATE", "MACHINE_CANNOT_APPROVE_TEMPLATE"], who);
     assert.deepEqual(w.snapshot(), before, `${who}: nothing written`);
@@ -136,7 +137,7 @@ test("R22 a machine writes only a proposal and a labelled comment: it never draf
     const p = okOf(w.ft.templatePropose({ template: d.template, text: "m {{group}}", why: "w", proposer: who, ...M }));
     assert.equal(p.proposal.label.machine_work, true);
     const c = okOf(w.ft.templateComment({ template: d.template, version: d.version, text: "critique", author: who, ...M }));
-    assert.deepEqual([c.ok, c.comment.by.kind, c.comment.by.label.machine_work], [true, "run", true]);
+    assert.deepEqual([c.ok, c.comment.by.kind, "label" in c.comment.by ? c.comment.by.label.machine_work : undefined], [true, "run", true]);
     /* and a machine's comment is never a note */
     assert.equal(refusalOf(w.ft.templateComment({ template: d.template, version: d.version, text: "n", note: true, author: who, ...M })).reason, "TEMPLATE_SCOPE_REFUSED");
   }
@@ -168,7 +169,7 @@ test("R23 each refusal carries its row {check, where, translation} from this mod
     w.ft.templatesFor({ state: "x", viewer: A }), w.ft.offeredVersion({ template: draft(w).template, viewer: A }), ft.noTemplateGrant(),
     w.ft.templatePropose({ proposer: "" }), w.ft.templateGrantRevoke({ grant: "x", by: A, viewer: A }),
     w.ft.offeredVersion({ viewer: A }), w.ft.offeredVersion({ name: "bad", viewer: A })];
-  for (const r of answers) assert.deepEqual([r.code, r.check, r.translation], [r.reason, row(r.reason).check, row(r.reason).translation], r.reason);
+  for (const r of answers.map((x) => refusalOf(x))) assert.deepEqual([r.code, r.check, r.translation], [r.reason, row(r.reason).check, row(r.reason).translation], r.reason);
   /* the moved rows' renamed codes are not filings' old ones */
   assert.equal(ROWS.get("MACHINE_CANNOT_SAVE_TEMPLATE"), undefined);
   assert.equal(ROWS.get("TEMPLATE_KIND_TIER3"), undefined);
@@ -249,7 +250,7 @@ test("the ops map: each op reads the control plane's stamps author and viewer fr
   assert.equal(refusalOf(ops({ secretSha: secret("o") }, { outcome: "no_concerns", scope: "s" }).templatereview()).reason, "MACHINE_CANNOT_REVIEW_TEMPLATE",
                "a live digest in the query alone opens no door: answered as a call carrying none");
   assert.equal(ops({ author: B, viewer: B }, { version: d.version }).templateapprove().ok, true);
-  assert.equal(listedOf(okOf(ops({ viewer: A }).templates())).templates[0].id, d.template);
+  assert.equal(listedOf(ops({ viewer: A }).templates()).templates[0]?.id, d.template);
   assert.equal(okOf(ops({ viewer: A, template: d.template }).templateread()).version.id, d.version);
   assert.equal(ops({ author: A, viewer: A }, { template: d.template, version: d.version, text: "c" }).templatecomment().ok, true);
   assert.equal(okOf(ops({ viewer: A, template: d.template }).templatecomments()).comments.length, 1);
