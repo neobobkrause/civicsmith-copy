@@ -3105,7 +3105,8 @@ export class QueueProducers {
    * Each reads the one fact its owning module offers, derived on read and writing nothing.
    * ====================================================================== */
 
-  /** R32: the item kinds of a break and a return (wizard-scripts R13); R33: the act that answers a submission (its R7). */
+  /** R32: the item kinds of a break and a return (wizard-scripts R13); R33: the act that answers a submission (its R7).
+   *  @type {{readonly [kind: string]: "wizard-withdrawn" | "wizard-restored"}} */
   static WIZARD_BREAK_KINDS = Object.freeze({ withdrawn: "wizard-withdrawn", restored: "wizard-restored" });
   static WIZARD_APPROVE = Object.freeze({ id: "wizardapprove", label: word("queue-producers.label.read_wizard_script"), weight: "single" });
   static WIZARD_READ = Object.freeze({ id: "wizardread", label: word("queue-producers.label.read_wizard_script_2"), weight: "single" });
@@ -3115,7 +3116,8 @@ export class QueueProducers {
    *  to the script's project owners (membership R65) and its version's author, and to nobody else; a group script's
    *  owners are the administrators (membership R86; K1397, as wizard-scripts R17's). Its subject the version, naming its
    *  name and, for a withdrawal, the first refusal by its row's translation. Homed under the script's project (none for a
-   *  group script). Raised once: it leaves when its recipient disposes of it (queue's mint), never by anything here. */
+   *  group script). Raised once: it leaves when its recipient disposes of it (queue's mint), never by anything here.
+   *  @param {string | null} me @param {string | null} viewer @param {number} now @returns {QueueItem[]} */
   #findingsWizardBroken(me, viewer, now) {
     if (!me) return [];
     const page = this.#pages((after) => {
@@ -3123,7 +3125,9 @@ export class QueueProducers {
       return r && Array.isArray(r.entries) ? { ...r, items: r.entries } : r;
     }, "wizard-scripts.brokenScripts");
     const visible = this.#bundleRedactor(viewer);
+    /** @type {Map<string, readonly string[] | undefined>} the project's owners (a group script's: the administrators), by project */
     const owners = new Map();
+    /** @type {QueueItem[]} */
     const out = [];
     /* R49: the projects the items name are read for sight, owners and home at once */
     const named = [...new Set(page.items.map((x) => (x && typeof x.project === "string" && x.project ? x.project : null)).filter(Boolean))];
@@ -3139,7 +3143,7 @@ export class QueueProducers {
       if (!owners.has(key)) owners.set(key, project ? this.#ownersOf([project]).get(project) : this.#activeAdmins());
       const author = typeof x.author === "string" && x.author && !x.author.startsWith(MACHINE_AUTHOR_PREFIX)
         && !x.author.startsWith(MACHINE_CLASS_PREFIX) ? x.author : null;
-      const recipients = [...new Set([...owners.get(key), ...(author ? [author] : [])])];
+      const recipients = [...new Set([...(owners.get(key) ?? []), ...(author ? [author] : [])])];
       if (!recipients.includes(me)) continue;
       const version = `${x.script}@${x.version}`;
       const withdrawn = kind === "wizard-withdrawn";
@@ -3178,7 +3182,8 @@ export class QueueProducers {
    *  `wizard-scripts.submittedFor` answers the viewer, keyed `OBLIGATION::wizard-approval-requested::<script>@<version>::<owner>`,
    *  to that owner and to nobody else; its subject the version, naming its name and author, aged from the
    *  submission, homed under the script's project (none for a group script). It leaves when the version is approved,
-   *  withdrawn or its script retired (the read no longer answers it); raised once (DEC-69, DEC-94). */
+   *  withdrawn or its script retired (the read no longer answers it); raised once (DEC-69, DEC-94).
+   *  @param {string | null} me @param {string | null} viewer @param {number} now @returns {QueueItem[]} */
   #obligationsWizardApproval(me, viewer, now) {
     if (!me) return [];
     const page = this.#pages((after) => {
@@ -3186,6 +3191,7 @@ export class QueueProducers {
       return r && Array.isArray(r.entries) ? { ...r, items: r.entries } : r;
     }, "wizard-scripts.submittedFor");
     const visible = this.#bundleRedactor(viewer);
+    /** @type {QueueItem[]} */
     const out = [];
     /* R49: the projects the items name are read for sight, owners and home at once */
     const named = [...new Set(page.items.map((x) => (x && typeof x.project === "string" && x.project ? x.project : null)).filter(Boolean))];
@@ -3241,10 +3247,11 @@ export class QueueProducers {
   static PUBLISH_AT_MOVE = Object.freeze({ id: "publishatmove", label: word("queue-producers.label.move_time_publishes"), weight: "single" });
   static PUBLISH_AT_CANCEL = Object.freeze({ id: "publishatcancel", label: word("queue-producers.label.cancel_publishing_time"), weight: "single" });
   /** R37: each state's class and kind (publish-schedule R2, R4); a cancelled edition earns no item. */
+  /** @type {{readonly [state: string]: readonly ["CONDITION" | "FINDING", string]}} */
   static SCHEDULED_KINDS = Object.freeze({
-    waiting: Object.freeze(["CONDITION", "edition-scheduled"]),
-    published: Object.freeze(["FINDING", "edition-published-as-scheduled"]),
-    stopped: Object.freeze(["FINDING", "scheduled-edition-stopped"]) });
+    waiting: Object.freeze(/** @satisfies {["CONDITION", string]} */ (["CONDITION", "edition-scheduled"])),
+    published: Object.freeze(/** @satisfies {["FINDING", string]} */ (["FINDING", "edition-published-as-scheduled"])),
+    stopped: Object.freeze(/** @satisfies {["FINDING", string]} */ (["FINDING", "scheduled-edition-stopped"])) });
   /** R38: the act that answers an arrival (instance-setup R14, `op=profilesset`): choosing the profile under Places. */
   static PLACE_CHOOSE = Object.freeze({ id: "profilesset", label: word("queue-producers.label.choose_profile_under"), weight: "single" });
   /** R39: the acts a copy's editors are offered (wizard-scripts R4, R26): seeing what changed (both versions, read), and
@@ -3252,16 +3259,22 @@ export class QueueProducers {
   static WIZARD_BASE_READ = Object.freeze({ id: "wizardread", label: word("queue-producers.label.see_changed_wizard"), weight: "single" });
   static WIZARD_BASE_ADOPT = Object.freeze({ id: "wizardrevise", label: word("queue-producers.label.bring_change_copy"), weight: "single" });
 
-  /** A person's id, never a machine credential's. */
+  /** A person's id, never a machine credential's. @param {unknown} x @returns {boolean} */
   static #person(x) {
     return typeof x === "string" && x.trim() !== "" && !x.startsWith(MACHINE_AUTHOR_PREFIX) && !x.startsWith(MACHINE_CLASS_PREFIX);
   }
 
-  /** An instant's age, or undetermined for `reason`. */
+  /** An instant's age, or undetermined for `reason`.
+   *  @param {unknown} v @param {number} now @param {string} reason @param {string} detail @returns {ItemAge} */
   static #instantAge(v, now, reason, detail) {
-    const ms = typeof v === "string" && v ? Date.parse(v) : NaN;
-    return Number.isFinite(ms) ? { state: "determined", since: v, ms: Math.max(0, now - ms) } : { state: "undetermined", reason, detail };
+    const at = typeof v === "string" && v ? v : null;
+    const ms = at ? Date.parse(at) : NaN;
+    return at !== null && Number.isFinite(ms) ? { state: "determined", since: at, ms: Math.max(0, now - ms) } : { state: "undetermined", reason, detail };
   }
+
+  /** R37: publish-schedule's R4 answer (`scheduledEditions`) as it is read here: its list and cursor, which its refusal does not carry.
+   *  @typedef {import("../publish-schedule/schedule.mjs").EditionsAnswer
+   *   & {readonly editions?: import("../publish-schedule/schedule.mjs").ScheduleEntry[] | undefined, readonly cursor?: string | null | undefined}} ScheduleListed */
 
   /** `edition-scheduled`, `edition-published-as-scheduled` and `scheduled-edition-stopped` (R37; publish-schedule R1–R4;
    *  DEC-147 (2), (3), (5)): for each case edition `publishSchedule.scheduledEditions` answers read as the plane (its R4),
@@ -3278,10 +3291,12 @@ export class QueueProducers {
    *  The two findings are raised once and leave by their recipient's disposition (DEC-69, DEC-70). A cancelled edition
    *  earns no item.
    *  The provider is asked whenever there is a member, never first tested for the read (N823): a provider that lost it
-   *  fails loudly rather than leaving every scheduled item silently unraised. */
+   *  fails loudly rather than leaving every scheduled item silently unraised.
+   *  @param {string | null} me @param {string | null} viewer @param {number} now @returns {QueueItem[]} */
   #scheduledEditionItems(me, viewer, now) {
     if (!me) return [];
     const page = this.#pages((after) => {
+      /** @type {ScheduleListed} */
       const r = this.#publishSchedule.scheduledEditions({ after });
       return r && Array.isArray(r.editions) ? { ...r, items: r.editions, truncated: !!r.cursor } : r;
     }, "publish-schedule.scheduledEditions");
@@ -3289,8 +3304,11 @@ export class QueueProducers {
     /* R49: the projects the items name are read for sight, owners and home at once */
     const named = [...new Set(page.items.map((x) => (x && typeof x.project === "string" && x.project ? x.project : null)).filter(Boolean))];
     visible.prefetch(named); this.#ownersOf(named); this.#caseRows(named, viewer);
+    /** @type {Map<string, readonly string[] | undefined>} the case's project's owners, by project */
     const owners = new Map();
+    /** @type {Set<string>} */
     const seen = new Set();
+    /** @type {QueueItem[]} */
     const out = [];
     for (const e of page.items) {
       const k = e ? QueueProducers.SCHEDULED_KINDS[e.state] : null;
@@ -3300,13 +3318,14 @@ export class QueueProducers {
       const key = project || "";
       if (!owners.has(key)) owners.set(key, project ? this.#ownersOf([project]).get(project) : []);
       const setter = QueueProducers.#person(e.set_by) ? e.set_by : null;
-      const recipients = [...new Set([...(setter ? [setter] : []), ...owners.get(key)])];
+      const recipients = [...new Set([...(setter ? [setter] : []), ...(owners.get(key) ?? [])])];
       if (!recipients.includes(me)) continue;
       const [cls, kind] = k;
       const edition = Number(e.edition);
       const id = `${cls}::${kind}::${e.case}@${edition}`;
       if (seen.has(id)) continue;
       seen.add(id);
+      /** @type {{date?: string, time?: string, zone?: string}} the time as set, or none readable */
       const at = e.at && typeof e.at === "object" ? e.at : {};
       const zone = typeof at.zone === "string" && at.zone ? at.zone : null;
       /* R37, R43: the set time as set, in the group's zone as publish-schedule R4 carries it, never converted (R36); with
@@ -3315,9 +3334,19 @@ export class QueueProducers {
       const when = setText(at.date, at.time, today);
       const caseName = e.case;
       const moves = Array.isArray(e.moves) ? e.moves : [];
-      const reasons = (Array.isArray(e.reasons) ? e.reasons : []).filter((x) => x && typeof x === "object")
+      const reasons = /** @type {import("../record-core/index.mjs").JsonRecord[]} R2's stop entries: those of them the filter keeps, each an object */
+        ((Array.isArray(e.reasons) ? e.reasons : /** @type {import("../record-core/index.mjs").JsonList} */ ([])).filter((x) => x && typeof x === "object"))
         .map((x) => ({ code: x.code ?? null, translation: typeof x.translation === "string" ? x.translation : null }));
-      let summary, detail, age, options, detailKey;
+      /** @type {string} */
+      let summary;
+      /** @type {string} */
+      let detail;
+      /** @type {ItemAge} */
+      let age;
+      /** @type {ItemOption[]} */
+      let options;
+      /** @type {string} */
+      let detailKey;
       const summaryKey = `queue.${kind}.summary`;
       if (kind === "edition-scheduled") {
         summary = say(summaryKey, { when, case: caseName, edition });
@@ -3369,11 +3398,26 @@ export class QueueProducers {
     return out;
   }
 
+  /** R38: a held profile as an arrival names it (instance-setup R62): by its id, or as the profile with its name and coverage.
+   *  @typedef {{readonly id?: string | null, readonly profile?: string | null, readonly name?: string | null,
+   *   readonly covers?: string[] | null}} ArrivedProfile */
+  /** R38: one arrival as the registered read answers it (instance-setup R62): the place the group named, the held profile, its
+   *  name and coverage, and when it was first found. Each member is checked where it is read.
+   *  @typedef {{readonly name?: string | null, readonly profile?: string | ArrivedProfile | null, readonly profile_name?: string | null,
+   *   readonly covers?: string[] | null, readonly found_at?: string | null} | null} PlaceArrival */
+  /** R38: the read `instance-setup` registers (its R62), asked as the plane: its arrivals, as a list or under `arrivals`, or its
+   *  refusal (`ok: false`) or `state: "undetermined"`.
+   *  @typedef {(asked: {viewer: null}) => PlaceArrival[] | {readonly ok?: boolean, readonly state?: string, readonly undetermined?: boolean,
+   *   readonly code?: string, readonly reason?: string, readonly arrivals?: PlaceArrival[] | null} | null | undefined} PlaceArrivalsRead */
+
   /** R38 (DEC-150 (3); instance-setup R62): the one door through which `instance-setup` registers, once at start, its
    *  `placeArrivals` read (a function, or an object offering `placeArrivals`), K31's pattern since it comes later in
    *  layer 11. A second registration is refused `PLACE_ARRIVALS_REGISTERED`, a read that is neither
-   *  `PLACE_ARRIVALS_MALFORMED`: programming errors answered to the caller, never a member's refusal. */
+   *  `PLACE_ARRIVALS_MALFORMED`: programming errors answered to the caller, never a member's refusal.
+   *  @param {PlaceArrivalsRead | {readonly placeArrivals: PlaceArrivalsRead} | null | undefined} read
+   *  @returns {{ok: true} | {ok: false, reason: "PLACE_ARRIVALS_MALFORMED" | "PLACE_ARRIVALS_REGISTERED", detail: string}} */
   registerPlaceArrivals(read) {
+    /** @type {PlaceArrivalsRead | null} */
     const fn = typeof read === "function" ? read
       : read && typeof read === "object" && typeof read.placeArrivals === "function" ? (a) => read.placeArrivals(a) : null;
     if (!fn)
@@ -3388,13 +3432,17 @@ export class QueueProducers {
    *  arrival it answers read as the plane, one CONDITION keyed `CONDITION::place-profile-arrived::<profile>`, to every
    *  active administrator (membership R64, R86) and to nobody else, with no project home. It names the place the group
    *  named and the held profile's name and coverage, and offers choosing it under Places (instance-setup R14). Raised once
-   *  per arrival; it leaves when the arrival leaves (the profile made active, or the name cleared or changed). */
+   *  per arrival; it leaves when the arrival leaves (the profile made active, or the name cleared or changed).
+   *  @param {string | null} me @param {string | null} viewer @param {number} now @returns {QueueItem[]} */
   #conditionsPlaceArrived(me, viewer, now) {
     if (!this.#placeArrivals || !me || !this.#isAdminMember(me)) return [];
     const r = this.#placeArrivals({ viewer: null });
     const list = Array.isArray(r) ? r : QueueProducers.#answered(r, r?.arrivals, "instance-setup.placeArrivals");
+    /** @type {Set<string>} */
     const seen = new Set();
+    /** @type {QueueItem[]} */
     const out = [];
+    /** @type {string[] | null} */
     let admins = null;
     for (const a of list) {
       if (!a || typeof a !== "object") continue;
@@ -3441,7 +3489,8 @@ export class QueueProducers {
    *  recipient and to nobody else: a caller with no member is none of them. Its subject the copy, naming the copy's name,
    *  its base's name and the base's new version, homed under the copy's project, a project this viewer may not see
    *  yielding none (R11); offering to see what changed and to bring it across by the member's own revision (wizard-scripts
-   *  R4's `adopt: {base}`). Raised once and never repeated; it leaves when its recipient disposes of it (DEC-69, DEC-70). */
+   *  R4's `adopt: {base}`). Raised once and never repeated; it leaves when its recipient disposes of it (DEC-69, DEC-70).
+   *  @param {string | null} me @param {string | null} viewer @param {number} now @returns {QueueItem[]} */
   #findingsWizardBaseUpdated(me, viewer, now) {
     if (!me || typeof this.#wizardScripts.baseUpdates !== "function") return [];
     const page = this.#pages((after) => {
@@ -3452,7 +3501,9 @@ export class QueueProducers {
     /* R49: the projects the items name are read for sight, owners and home at once */
     const named = [...new Set(page.items.map((x) => (x && typeof x.project === "string" && x.project ? x.project : null)).filter(Boolean))];
     visible.prefetch(named); this.#ownersOf(named); this.#caseRows(named, viewer);
+    /** @type {Set<string>} */
     const seen = new Set();
+    /** @type {QueueItem[]} */
     const out = [];
     for (const x of page.items) {
       if (!x || typeof x.copy !== "string" || !x.copy || x.base_version === undefined || x.base_version === null
@@ -3506,12 +3557,20 @@ export class QueueProducers {
   /** R41, R42: how many projects each producer asks about (R4's bound). */
   static QUEUE_PROJECT_ITEMS_MAX = 50;
 
+  /** R44: an invitation as `project-roster.projectInvitations` lists it (its R35), as read here: its project, who invited (the
+   *  founder marked as such when the read marks her) and when.
+   *  @typedef {{readonly projectId: string, readonly invited_by: {readonly member: string, readonly handle: string | null,
+   *   readonly founder?: boolean} | null, readonly invited_at: string | null}} ListedInvitation */
+
   /** The member's invitations as `project-roster.projectInvitations` answers them (R44; its R35), keyed by project, following
    *  `next` while it says the page was cut and at most `cap` of them. A read that throws or answers a refusal reads as no
-   *  invitation listed: the items are still raised from `projectList` (R41), their inviter then unnamed. */
+   *  invitation listed: the items are still raised from `projectList` (R41), their inviter then unnamed.
+   *  @param {string | null} viewer @param {number} cap @returns {Map<string, ListedInvitation>} */
   #invitationsOf(viewer, cap) {
+    /** @type {Map<string, ListedInvitation>} */
     const found = new Map();
     try {
+      /** @type {string | null} */
       let after = null;
       for (let page = 0; page < QueueProducers.QUEUE_PAGES && found.size < cap; page += 1) {
         const r = this.#projectRoster.projectInvitations({ viewer, ...(after ? { after } : {}) });
@@ -3530,20 +3589,25 @@ export class QueueProducers {
    *  project and offers `projectjoin`. The inviter and the instant come from `projectInvitations` (R44: the handle, the
    *  founder with no handle as `member.founder.unnamed`, never `admin`); an invitation that read does not list is still
    *  raised, unnamed, aged from her own row's `created` in `projectParticipants` (R1: for an `invited` row, the
-   *  invitation's instant). It leaves when her state changes. */
+   *  invitation's instant). It leaves when her state changes.
+   *  @param {string | null} me @param {string | null} viewer @param {number} now @returns {QueueItem[]} */
   #obligationsProjectInvitation(me, viewer, now) {
     if (!me) return [];
     const list = this.#projectRoster.projectList({ viewer });
-    if (!list || list.ok !== true || !Array.isArray(list.projects)) throw new FeedFail(list && list.state === "undetermined" ? "undetermined" : "refused", "project-roster.projectList", codeOf(list));
+    /** @type {unknown} its answer, read for a `state` its kind does not state */
+    const raw = list;
+    if (!list || list.ok !== true || !Array.isArray(list.projects)) throw new FeedFail(isFields(raw) && raw.state === "undetermined" ? "undetermined" : "refused", "project-roster.projectList", codeOf(list));
     const cap = QueueProducers.QUEUE_PROJECT_ITEMS_MAX;
     const invited = list.projects.filter((p) => p && typeof p.id === "string" && p.id && p.participation === "invited");
     const listed = this.#invitationsOf(viewer, cap);
     const handle = this.#membership.memberFacts(me)?.handle ?? me;
+    /** @type {QueueItem[]} */
     const out = [];
     for (const p of invited.slice(0, cap)) {
       const inv = listed.get(p.id) ?? null;
       const by = inv && inv.invited_by && typeof inv.invited_by === "object" ? inv.invited_by : null;
       const who = !by ? null : by.founder === true && !by.handle ? word("member.founder.unnamed") : (by.handle ?? (by.member ? this.#memberName(by.member) : null));
+      /** @type {{readonly created: string} | null | undefined} her own row, read only when the invitation names no instant */
       let own = null;
       if (!(inv && inv.invited_at)) {
         const roster = this.#projectRoster.projectParticipants({ projectId: p.id, by: me });
@@ -3579,13 +3643,19 @@ export class QueueProducers {
     return out;
   }
 
+  /** R42: project-roster R14's answer (`projectRequests`) as it is read here: the requests it lists, the bound and whether it cut,
+   *  which its refusals do not carry; each request's state, the requester's handle, her comment and when she asked.
+   *  @typedef {{readonly ok?: boolean, readonly requests?: readonly {readonly state: string, readonly handle?: string | null, readonly comment: string | null,
+   *   readonly asked: string}[] | undefined, readonly limit?: number | undefined, readonly truncated?: boolean | undefined}} RequestsListed */
+
   /** `project-request` (R42; DEC-286): for each project the member owns, at most 50 in id order, one OBLIGATION per open
    *  request `projectRequests({projectId})` answers (project-roster R14), keyed
    *  `OBLIGATION::project-request::<project>::<requester>` (the requester by handle), to each owner of the project
    *  (membership R65) and to nobody else, with no project home. The requester is named by handle; her own comment is
    *  carried apart as `quote`, her words and not this module's. It offers `projectrequestanswer` with its two answers.
    *  Aged from the request's `asked`. It leaves for every owner at once when one owner answers it or the requester
-   *  withdraws (the read no longer answers it). */
+   *  withdraws (the read no longer answers it).
+   *  @param {string | null} me @param {string | null} viewer @param {number} now @returns {QueueItem[]} */
   #obligationsProjectRequest(me, viewer, now) {
     if (!me) return [];
     /* A store project-roster has not migrated holds no request (the plane migrates it with every module; a caller's test
@@ -3593,9 +3663,11 @@ export class QueueProducers {
     if (!this.#one(`SELECT 1 AS x FROM sqlite_master WHERE type='table' AND name='project_join_requests'`)) return [];
     const cap = QueueProducers.QUEUE_PROJECT_ITEMS_MAX;
     const scope = this.#ownedProjects(me, viewer, cap);
+    /** @type {QueueItem[]} */
     const out = [];
     this.#titlesOf(scope.projects); this.#ownersOf(scope.projects);
     for (const project of scope.projects) {
+      /** @type {RequestsListed} */
       const r = this.#projectRoster.projectRequests({ projectId: project, by: me, viewer });
       const requests = QueueProducers.#answered(r, r?.requests, "project-roster.projectRequests");
       const owners = this.#ownersOf([project]).get(project);
@@ -3622,7 +3694,7 @@ export class QueueProducers {
           age: QueueProducers.#instantAge(q.asked, now, "no_request_instant", localize("queue-producers.index.the_request_carries_no_instant", "the request carries no instant this producer can read")),
           assignee: null,
           assignee_role: null,
-          recipients: [...owners],
+          recipients: [...(owners ?? [])],
           options: [{ id: "projectrequestanswer", label: word("act.projectrequestanswer.label.queue"), weight: "single",
                       answers: [{ answer: "grant", label: word("screen.home.request.grant") },
                                 { answer: "decline", label: word("screen.home.request.decline") }] }],
@@ -3632,6 +3704,11 @@ export class QueueProducers {
     return out;
   }
 
+  /** R54: project-roster R1's answer (`projectParticipants`) as it is read here: the rows it lists, which its refusal does not
+   *  carry; each row's state, whether she owns, her handle and her note.
+   *  @typedef {{readonly ok?: boolean, readonly participants?: readonly {readonly state: string, readonly owner: number, readonly handle: string | null,
+   *   readonly comment: string | null}[] | undefined}} ParticipantsListed */
+
   /** `project-leave` (R54; K5157; membership R35): for each project the member owns, at most 50 in id order, one OBLIGATION per
    *  participant whose row `projectParticipants` (project-roster R1) answers as `leaving`, keyed
    *  `OBLIGATION::project-leave::<project>::<handle>`, to each owner of the project (membership R65) and to nobody else, with no
@@ -3639,14 +3716,17 @@ export class QueueProducers {
    *  `projectremove`, the owners' act: only an owner removes a participant (membership v2 §7.7). It leaves when an owner removes
    *  her or she withdraws the request (her row is no longer `leaving`). An owner who asks to leave is removed by the owners' vote
    *  (R47), not by this act, so she makes no item here. The project is read only for its owners, who are participants, so a
-   *  hidden project names nothing to anyone else. */
+   *  hidden project names nothing to anyone else.
+   *  @param {string | null} me @param {string | null} viewer @param {number} now @returns {QueueItem[]} */
   #obligationsProjectLeave(me, viewer, now) {
     if (!me) return [];
     const cap = QueueProducers.QUEUE_PROJECT_ITEMS_MAX;
     const scope = this.#ownedProjects(me, viewer, cap);
+    /** @type {QueueItem[]} */
     const out = [];
     this.#titlesOf(scope.projects); this.#ownersOf(scope.projects);
     for (const project of scope.projects) {
+      /** @type {ParticipantsListed} */
       const r = this.#projectRoster.projectParticipants({ projectId: project, by: me });
       const rows = QueueProducers.#answered(r, r?.participants, "project-roster.projectParticipants");
       const owners = this.#ownersOf([project]).get(project);
@@ -3672,7 +3752,7 @@ export class QueueProducers {
           age: QueueProducers.#instantAge(null, now, "no_leave_instant", localize("queue-producers.index.the_row_carries_no_leave_instant", "the participant's row carries no instant for the request that this producer can read")),
           assignee: null,
           assignee_role: null,
-          recipients: [...owners],
+          recipients: [...(owners ?? [])],
           options: [{ id: "projectremove", label: word("act.projectremove.label.project"), weight: "single" }],
         });
       }
@@ -3693,9 +3773,11 @@ export class QueueProducers {
   static OWNER_REMOVE = Object.freeze({ id: "projectownerremove", label: localize("queue-producers.index.agree_to_remove_an_owner", "Agree to remove an owner"), weight: "single" });
   static EXPERTISE_CONFIRM = Object.freeze({ id: "expertiseconfirm", label: word("act.expertiseconfirm.label.queue"), weight: "single" });
 
-  /** The names a member goes by in the reads that name members by handle: her id, her handle, and the founder's held handle. */
+  /** The names a member goes by in the reads that name members by handle: her id, her handle, and the founder's held handle.
+   *  @param {string} me @returns {Set<string>} */
   #namesOf(me) {
     const names = new Set([me]);
+    /** @type {import("../member-roster/index.mjs").MemberFacts | null} */
     let facts = null;
     try { facts = this.#membership.memberFacts(me); } catch { facts = null; }
     if (facts && typeof facts.handle === "string" && facts.handle) names.add(facts.handle);
@@ -3708,11 +3790,13 @@ export class QueueProducers {
   /** `endorsement-owed` on a proposed administrator (R46; member-roster R77): one OBLIGATION for each member `endorsementsOwed({by: member})`
    *  answers, keyed `OBLIGATION::endorsement-owed::admin::<proposed member>::<member>`, to that administrator alone, with no project
    *  home, aged from `proposed_at`, offering `adminendorse` and naming it as its `door`. It leaves when she endorses, the member is no
-   *  longer `proposed`, or the proposal is withdrawn (the read no longer lists it). */
+   *  longer `proposed`, or the proposal is withdrawn (the read no longer lists it).
+   *  @param {string | null} me @param {number} now @returns {QueueItem[]} */
   #obligationsEndorsementOwed(me, now) {
     if (!me) return [];
     const rows = QueueProducers.#via("member-roster.endorsementsOwed", () => this.#memberRoster.endorsementsOwed({ by: me }));
     if (!Array.isArray(rows)) throw new FeedFail("refused", "member-roster.endorsementsOwed", codeOf(rows));
+    /** @type {QueueItem[]} */
     const out = [];
     for (const row of rows.slice(0, QueueProducers.QUEUE_PROJECT_ITEMS_MAX)) {
       if (!row || typeof row.memberId !== "string" || !row.memberId) continue;
@@ -3749,27 +3833,39 @@ export class QueueProducers {
     return out;
   }
 
+  /** R47: project-roster R30's answer (`projectOwnerVotes`) as it is read here: the changes it lists, which its refusals do not
+   *  carry; each change's kind and target, who proposed it and when, and who agrees and who is awaited.
+   *  @typedef {{readonly ok?: boolean, readonly changes?: readonly ({readonly change: string, readonly target: string | null,
+   *   readonly proposed_by: string | null, readonly proposed_at: string, readonly agreed: (string | null)[],
+   *   readonly awaiting: (string | null)[]} | null)[] | undefined}} OwnerVotesListed */
+
   /** `endorsement-owed` on an owner change (R47; project-roster R30): for each project the member owns, at most 50 in id order, one
    *  OBLIGATION for each change `projectOwnerVotes({projectId, viewer})` lists with her among its `awaiting`, keyed
    *  `OBLIGATION::endorsement-owed::owner::<project>::<change>:<target>::<member>`, to her only, with no project home, offering the
    *  change's own act (`projectowneradd` or `projectownerremove`), which is also its `door`. It leaves when she votes or the change
    *  is carried or withdrawn (the read no longer lists it for her). A project whose votes the read answers as absent to this viewer
-   *  has none for her. */
+   *  has none for her.
+   *  @param {string | null} me @param {string | null} viewer @param {number} now @returns {QueueItem[]} */
   #obligationsOwnerVoteOwed(me, viewer, now) {
     if (!me) return [];
     const scope = this.#ownedProjects(me, viewer, QueueProducers.QUEUE_PROJECT_ITEMS_MAX);
     if (!scope.projects.length) return [];
+    /** @type {ReadonlySet<string | null>} */
     const mine = this.#namesOf(me);
     this.#titlesOf(scope.projects);
+    /** @type {QueueItem[]} */
     const out = [];
     for (const project of scope.projects) {
+      /** @type {OwnerVotesListed} */
       const r = QueueProducers.#via("project-roster.projectOwnerVotes", () => this.#projectRoster.projectOwnerVotes({ projectId: project, viewer }));
       if (r && r.ok === false && codeOf(r) === "NO_SUCH_PROJECT") continue;
       const name = this.#nameOf(project);
       for (const c of QueueProducers.#answered(r, r?.changes, "project-roster.projectOwnerVotes")) {
+        /** @type {(string | null)[]} */
         const awaiting = c && Array.isArray(c.awaiting) ? c.awaiting : [];
         if (!c || (c.change !== "add" && c.change !== "remove") || typeof c.target !== "string" || !c.target
             || !awaiting.some((x) => mine.has(x))) continue;
+        /** @type {(string | null)[]} */
         const agreed = Array.isArray(c.agreed) ? c.agreed : [];
         const fills = { who: c.target, project: name, agreed: agreed.length, awaiting: awaiting.length };
         const who = this.#heldHandle(c.target);
@@ -3815,11 +3911,13 @@ export class QueueProducers {
    *  answers, keyed `OBLIGATION::expertise-confirmation-owed::<member declared>::<label>` (the same for every administrator it
    *  reaches, so one confirmation clears it for all), to each active administrator and to nobody else, with no project home, aged from
    *  `declared_at`, offering `expertiseconfirm` as its `door`. It leaves when any administrator confirms, the label is withdrawn or the
-   *  member is no longer active (the read no longer lists it). */
+   *  member is no longer active (the read no longer lists it).
+   *  @param {string | null} me @param {number} now @returns {QueueItem[]} */
   #obligationsExpertiseOwed(me, now) {
     if (!me) return [];
     const rows = QueueProducers.#via("member-roster.expertiseAwaitingConfirmation", () => this.#memberRoster.expertiseAwaitingConfirmation({ by: me }));
     if (!Array.isArray(rows)) throw new FeedFail("refused", "member-roster.expertiseAwaitingConfirmation", codeOf(rows));
+    /** @type {QueueItem[]} */
     const out = [];
     for (const row of rows.slice(0, QueueProducers.QUEUE_PROJECT_ITEMS_MAX)) {
       if (!row || typeof row.memberId !== "string" || !row.memberId || typeof row.label !== "string" || !row.label) continue;
