@@ -7,6 +7,7 @@ import { parseFrontmatter } from "../record-grammar/frontmatter.mjs";
 import { word } from "../setup-words/index.mjs";
 
 /** @import { FrontMap } from "../record-grammar/frontmatter.mjs" */
+/** @import { OverrideShown } from "./index.mjs" */
 
 /**
  * R18: one act's entry as it is written to the Escalation Log: its kind, who acted and when; the act's own fields stand
@@ -40,6 +41,7 @@ import { word } from "../setup-words/index.mjs";
  * @property {{ ids: string[], instant: string }} [trigger]
  * @property {string[]} [compliance]
  * @property {string[]} [consequences]
+ * @property {OverrideShown} [premise_override] an attachment's, where the action states one (R23)
  */
 /**
  * R1, R21: what a new escalation's document states: its id, project, determination, act (null with none), the
