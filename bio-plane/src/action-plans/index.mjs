@@ -77,19 +77,320 @@ import { ACTION_PLANS_TABLES, migrateActionPlans } from "./schema.mjs";
 import { ACTION_PLAN_CHECKS, PLAN_WORDS, refusal } from "./checks.mjs";
 import { CATEGORIES, DISPOSITIONS, NEEDS_REASON, WORK_KINDS, REFUSED_KEYS, TIERS, JUDGEMENTS, TITLE_MAX, REASON_MAX,
          SUMMARY_MAX, DETAIL_MAX, WHY_MAX, NOTE_MAX, SUBJECTS_MAX, DATES_MAX, PLANS_PAGE_MAX, DUE_MAX,
-         SOURCES_MAX, isObj, str, isDay, isLine, isToken, normSubject, subjectKey, addresseeArm, addresseeEmptyFields, addresseeOf,
+         SOURCES_MAX, isObj, isList, isIn, found, str, isDay, isLine, isToken, normSubject, subjectKey, addresseeArm, addresseeEmptyFields, addresseeOf,
          checkPhases, phaseTimes, unbranched, dayOf, DUTY_STATES, OFFER_KINDS, INFRACTION_OUTCOMES, MARK_KINDS, CLOSE_NOTE_MAX,
          CLOSING_NOTES_MAX, MARKS_MAX } from "./values.mjs";
 import { localize, word } from "../setup-words/index.mjs";
+
+/** @import { RecordCore, SqlHandle, Row, JsonValue } from "../record-core/index.mjs" */
+/** @import { Membership } from "../membership/index.mjs" */
+/** @import { PromoteAnswer, StepCheck, StepProjection, StepContext } from "../promotion/index.mjs" */
+/** @import { LegEarning, LegEarningHost } from "../leg-earning/index.mjs" */
+/** @import { Strength } from "../strength/index.mjs" */
+/** @import { BasisVersions, BasisVersionsHost } from "../basis-versions/index.mjs" */
+/** @import { Conformance, ConformanceHost } from "../conformance/index.mjs" */
+/** @import { Standards } from "../standards/index.mjs" */
+/** @import { Actions, ActionsHost } from "../actions/index.mjs" */
+/** @import { ActionClocks, ActionClocksHost } from "../action-clocks/index.mjs" */
+/** @import { Escalation } from "../escalation/index.mjs" */
+/** @import { Filings } from "../filings/index.mjs" */
+/** @import { Duties } from "../duties/index.mjs" */
+/** @import { AiRuns, RunsHost } from "../ai-runs/index.mjs" */
+/** @import { FrontMap, FrontValue } from "../record-grammar/frontmatter.mjs" */
+/** @import { ProposalLabel } from "../record-grammar/labels.mjs" */
+
+/* ------------------------------------------------------------------ the module's own kinds
+ * The kinds of values.mjs and checks.mjs, named here too, so that a user reads every kind of this module's items from
+ * index.mjs. */
+/** @typedef {import("./values.mjs").ObjRead} ObjRead */
+/** @typedef {import("./values.mjs").Category} Category */
+/** @typedef {import("./values.mjs").Disposition} Disposition */
+/** @typedef {import("./values.mjs").WorkKind} WorkKind */
+/** @typedef {import("./values.mjs").Tier} Tier */
+/** @typedef {import("./values.mjs").Judgement} Judgement */
+/** @typedef {import("./values.mjs").PlanState} PlanState */
+/** @typedef {import("./values.mjs").OfferKind} OfferKind */
+/** @typedef {import("./values.mjs").MarkKind} MarkKind */
+/** @typedef {import("./values.mjs").DutyState} DutyState */
+/** @typedef {import("./values.mjs").InquirySubject} InquirySubject */
+/** @typedef {import("./values.mjs").OutcomeSubject} OutcomeSubject */
+/** @typedef {import("./values.mjs").Subject} Subject */
+/** @typedef {import("./values.mjs").Addressee} Addressee */
+/** @typedef {import("./values.mjs").DutyRef} DutyRef */
+/** @typedef {import("./values.mjs").PhaseStarts} PhaseStarts */
+/** @typedef {import("./values.mjs").PhaseStart} PhaseStart */
+/** @typedef {import("./values.mjs").Checkpoint} Checkpoint */
+/** @typedef {import("./values.mjs").Branches} Branches */
+/** @typedef {import("./values.mjs").Phase} Phase */
+/** @typedef {import("./values.mjs").PhaseFault} PhaseFault */
+/** @typedef {import("./values.mjs").PhaseTime} PhaseTime */
+/** @typedef {import("./checks.mjs").Refusal} Refusal */
+/** @typedef {import("./checks.mjs").RefusalFields} RefusalFields */
+/** @typedef {import("./checks.mjs").RefusalValue} RefusalValue */
+
+/**
+ * The host an instance is reached on (K61): a Durable Object's state, stated as the host every provider this module
+ * makes on it accepts (ARCH: a user states the host its providers accept). It is also the key of the one instance per
+ * host.
+ * @typedef {ConformanceHost & LegEarningHost & BasisVersionsHost & ActionsHost & ActionClocksHost & RunsHost} ActionPlansHost
+ */
+/** The storage this module's own tables are read through. @typedef {{ readonly sql: SqlHandle }} PlansStorage */
+/** The instance clock: an instant, an ISO string. @typedef {() => string} PlansClock */
+/**
+ * What this module asks of promotion (its class is not exported): the one write path (promotion R39) and the
+ * registration of this module's check and projection (R21, R24, R27).
+ * @typedef {Object} PlansPromotion
+ * @property {(pkg: unknown) => PromoteAnswer} promote
+ * @property {(module: unknown, step?: { check?: StepCheck | null, project?: StepProjection | null }) => unknown} registerStep
+ */
+/**
+ * A provider as `deps` hands it: the module itself, or its factory, called when it is first needed; null where this
+ * host has none.
+ * @template T
+ * @typedef {T | (() => T) | null} Given
+ */
+/**
+ * What `actionPlansOf` is handed on its first call (K61): each module it uses, else that module's factory on the same
+ * host; `now` the instance clock.
+ * @typedef {Object} ActionPlansDeps
+ * @property {PlansStorage} [storage]
+ * @property {RecordCore} [record]
+ * @property {Membership} [membership]
+ * @property {PlansPromotion} [promotion]
+ * @property {Given<LegEarning>} [legEarning]
+ * @property {Given<Strength>} [strength]
+ * @property {Given<BasisVersions>} [basisVersions]
+ * @property {Given<Conformance>} [conformance]
+ * @property {Given<Standards>} [standards]
+ * @property {Given<Actions>} [actions]
+ * @property {Given<ActionClocks>} [clocks]
+ * @property {Given<Escalation>} [escalation]
+ * @property {Given<Filings>} [filings]
+ * @property {Given<Duties>} [duties]
+ * @property {Given<AiRuns>} [aiRuns]
+ * @property {PlansClock | null} [now]
+ */
+/**
+ * What the class is built from: `ActionPlansDeps` with the three modules every instance holds.
+ * @typedef {Object} ActionPlansParts
+ * @property {PlansStorage} [storage]
+ * @property {RecordCore} record
+ * @property {Membership} membership
+ * @property {PlansPromotion} promotion
+ * @property {Given<LegEarning>} [legEarning]
+ * @property {Given<Strength>} [strength]
+ * @property {Given<BasisVersions>} [basisVersions]
+ * @property {Given<Conformance>} [conformance]
+ * @property {Given<Standards>} [standards]
+ * @property {Given<Actions>} [actions]
+ * @property {Given<ActionClocks>} [clocks]
+ * @property {Given<Escalation>} [escalation]
+ * @property {Given<Filings>} [filings]
+ * @property {Given<Duties>} [duties]
+ * @property {Given<AiRuns>} [aiRuns]
+ * @property {PlansClock | null} [now]
+ */
+
+/* The rows of this module's own tables (schema.mjs), as SQLite reads them back. */
+/** A `plans` row. @typedef {{ plan_id: string, project_id: string, title: string, state: PlanState, opened_by: string, opened_at: string, closed_by: string | null, closed_at: string | null, close_reason: string | null, log_len: number }} PlanRow */
+/** A `plan_subjects` row. @typedef {{ plan_id: string, seq: number, ord: number, skey: string, subject_json: string, added_by: string, added_at: string, removed_seq: number | null }} SubjectRow */
+/** A `plan_options` row. @typedef {{ plan_id: string, option_id: string, ord: number, fields_json: string, disposition: Disposition, reminders_json: string | null, chosen_by: string | null, proposal_id: string | null, created_by: string, created_at: string, action_id: string | null, started_by: string | null, started_at: string | null }} OptionRow */
+/** A `plan_option_revisions` row. @typedef {{ plan_id: string, option_id: string, rev: number, seq: number, fields_json: string, reason: string | null, author: string, at: string }} RevisionRow */
+/** A `plan_option_proposals` row. @typedef {{ proposal_id: string, plan_id: string, n: number, fields_json: string, why: string, proposer: string, machine: number, run: string | null, skill_version: string | null, sources_json: string | null, run_ord: number | null, at: string, adopted_option: string | null, adopted_by: string | null, adopted_at: string | null }} ProposalRow */
+/** A `plan_scenarios` row. @typedef {{ plan_id: string, scenario: number, version: number, seq: number, name: string, phases_json: string, author: string, at: string }} ScenarioRow */
+/** A `plan_checkpoints` row. @typedef {{ plan_id: string, scenario: number, version: number, phase: string, seq: number, judged: Judgement, note: string | null, author: string, at: string }} CheckpointRow */
+/** A `plan_history` row. @typedef {{ plan_id: string, seq: number, kind: string, author: string, at: string, reason: string | null, entry_json: string }} HistoryRow */
+/** A `plan_runs` row. @typedef {{ run: string, plan_id: string, project_id: string | null, work_kinds_json: string | null, opened_at: string }} RunRow */
+/** A `plan_marks` row. @typedef {{ plan_id: string, n: number, kind: MarkKind, mark_json: string, cause_json: string, at: string }} MarkRow */
+/** A count this module asks of its own tables. @typedef {{ n: number }} CountRow */
+
+/* An option and what it carries (R9–R13, R29, R41). */
+/** R9: a regulated date and the statute, order or commitment that sets it. @typedef {{ date: string, basis: string }} RegulatedDate */
+/** R12: what a lobbying option seeks enforced: a determined subject of the plan, or a standard. @typedef {{ subject: OutcomeSubject, standard?: undefined } | { standard: string, subject?: undefined }} Enforces */
+/**
+ * R9: an option's fields, as judged and recorded.
+ * @typedef {{ summary: string, detail: string | null, category: Category, subjects: Subject[], addressee: Addressee | null,
+ *             dates: RegulatedDate[], tier: Tier | null, lobbying: boolean, enforces: Enforces | null }} OptionFields
+ */
+/** R29: a reminder held with a choice: a regulated date of the option and the day to be reminded. @typedef {{ date: string, on: string }} ChosenReminder */
+/** R29: the reminders held with a choice, by option. @typedef {{ [option: string]: ChosenReminder[] }} RemindersBy */
+/** R41: the standing offer an option was adopted from: its matter and kind. @typedef {{ subject: Subject, kind: OfferKind }} OfferMade */
+/** R20, R44: the closing summary frozen with a plan. @typedef {{ state: "stated", by: string, value: JsonValue } | { state: "undetermined", says: string }} CloseSummary */
+/** R1: a subject named by an act, with its R3 key. @typedef {{ subject: Subject, key: string }} SubjectItem */
+/**
+ * R27: an entry of the Plan Log, as an act writes it and the projection reads it back (each act's own members, by `kind`).
+ * @typedef {Object} LogEntry
+ * @property {string} kind
+ * @property {string} author
+ * @property {string} at
+ * @property {string | null} [reason]
+ * @property {string} [project]
+ * @property {string} [title]
+ * @property {SubjectItem[]} [subjects]
+ * @property {string} [key]
+ * @property {Subject} [subject]
+ * @property {string} [option]
+ * @property {OptionFields} [fields]
+ * @property {string} [proposal]
+ * @property {OfferMade} [offer]
+ * @property {string[]} [options]
+ * @property {Disposition} [disposition]
+ * @property {RemindersBy} [reminders]
+ * @property {number} [scenario]
+ * @property {string} [name]
+ * @property {Phase[]} [phases]
+ * @property {number} [version]
+ * @property {string} [phase]
+ * @property {Judgement} [judged]
+ * @property {string | null} [note]
+ * @property {string} [action]
+ * @property {string} [why_first]
+ * @property {CloseSummary} [summary]
+ * @property {string | null} [look_again]
+ */
+/** R27: a Plan Log entry as `logOf` reads it back: its fields with its `seq`. @typedef {LogEntry & { seq: number }} LoggedEntry */
+/** R6: an act of the plan's history: its entry, with its `seq` and reason as the projection recorded them. @typedef {LogEntry & { seq?: number, reason: string | null }} HistoryEntry */
+
+/* The plan's rows, as the reads and acts hold them. */
+/**
+ * A plan the viewer may see (`#plan`).
+ * @typedef {{ id: string, project: string, title: string, state: PlanState, openedBy: string, openedAt: string,
+ *             closedBy: string | null, closedAt: string | null, closeReason: string | null }} PlanHead
+ */
+/** A plan's close, as `#closedView` reads it. @typedef {{ id: string, closedBy: string | null, closedAt: string | null, closeReason: string | null }} ClosedHead */
+/** A subject the plan holds or held (`#subjectsOf`). @typedef {{ key: string, subject: Subject, addedBy: string, addedAt: string, removedSeq: number | null }} HeldSubject */
+/**
+ * An option the plan holds (`#options`).
+ * @typedef {{ id: string, ord: number, fields: OptionFields, disposition: Disposition, reminders: ChosenReminder[] | null,
+ *             chosenBy: string | null, proposal: string | null, createdBy: string, createdAt: string, action: string | null,
+ *             startedBy: string | null, startedAt: string | null }} HeldOption
+ */
+/** A scenario's latest version (`#scenarios`). @typedef {{ scenario: number, version: number, name: string, phases: Phase[], author: string, at: string, versions: number }} HeldScenario */
+/** R16: a phase's judgement (`#judgements`). @typedef {{ judged: Judgement, note: string | null, author: string, at: string }} HeldJudgement */
+/** R39: a scenario set aside, and the act that set it aside. @typedef {{ reason: string | null, by: string, at: string }} SetAside */
+
+/* What the module answers. */
+/** An answer of another module this module passes on as it came: a refusal of the act it asked. @typedef {{ readonly ok: false, readonly [field: string]: unknown }} RelayedRefusal */
+/** Terms: a subject's support, with why. @typedef {{ support: "established" | "short" | "hypothetical" | "undetermined", why: string }} Support */
+/** A subject with its support (R2, R4). @typedef {{ subject: Subject } & Support} SupportedSubject */
+/**
+ * R8: a subject's liveness: live, superseded (with its successor when the viewer may see it), closed (an inquiry, with
+ * its state), or removed from the plan.
+ * @typedef {{ state: "live" } | { state: "superseded", successor?: string | null } | { state: "closed", inquiry_state: string }
+ *         | { state: "subject_removed" }} Liveness
+ */
+/** A reason that is stated, or undetermined with why. @typedef {{ state: "undetermined", says: string }} Undetermined */
+
+/* The acts' arguments: each member as the caller hands it; the act checks each one (R1–R54). */
+/** @typedef {{ project?: unknown, subjects?: unknown, title?: unknown, author?: unknown, viewer?: PlanViewer | undefined }} PlanOpenArgs */
+/** @typedef {{ plan?: unknown, subject?: unknown, reason?: unknown, author?: unknown, viewer?: PlanViewer | undefined }} PlanSubjectArgs */
+/**
+ * R9's fields as handed in: by `optionAdd`, `optionRevise`, `optionPropose` and `optionAdopt`.
+ * @typedef {{ summary?: unknown, detail?: unknown, category?: unknown, subjects?: unknown, addressee?: unknown, dates?: unknown,
+ *             tier?: unknown, lobbying?: unknown, enforces?: unknown, readonly [field: string]: unknown }} OptionFieldArgs
+ */
+/** @typedef {OptionFieldArgs & { plan?: unknown, author?: unknown, viewer?: PlanViewer | undefined }} OptionAddArgs */
+/** @typedef {OptionFieldArgs & { plan?: unknown, option?: unknown, reason?: unknown, author?: unknown, viewer?: PlanViewer | undefined }} OptionReviseArgs */
+/** @typedef {OptionFieldArgs & { plan?: unknown, why?: unknown, run?: unknown, sources?: unknown, proposer?: unknown, principal?: unknown, viewer?: PlanViewer | undefined }} OptionProposeArgs */
+/** @typedef {OptionFieldArgs & { proposal?: unknown, offer?: unknown, plan?: unknown, author?: unknown, viewer?: PlanViewer | undefined }} OptionAdoptArgs */
+/** @typedef {{ plan?: unknown, options?: unknown, disposition?: unknown, reason?: unknown, reminders?: unknown, author?: unknown, viewer?: PlanViewer | undefined, readonly [field: string]: unknown }} OptionDisposeArgs */
+/** @typedef {{ plan?: unknown, scenario?: unknown, name?: unknown, phases?: unknown, author?: unknown, viewer?: PlanViewer | undefined, readonly [field: string]: unknown }} ScenarioSetArgs */
+/** @typedef {{ plan?: unknown, scenario?: unknown, reason?: unknown, author?: unknown, viewer?: PlanViewer | undefined }} ScenarioActArgs */
+/** @typedef {{ plan?: unknown, scenario?: unknown, phase?: unknown, judged?: unknown, note?: unknown, author?: unknown, viewer?: PlanViewer | undefined }} CheckpointRecordArgs */
+/** @typedef {{ plan?: unknown, option?: unknown, kind?: unknown, contact?: unknown, breach?: unknown, premise_override?: unknown, why_first?: unknown, author?: unknown, viewer?: PlanViewer | undefined }} OptionStartArgs */
+/** @typedef {{ id?: unknown, plan?: unknown, reason?: unknown, note?: unknown, author?: unknown, viewer?: PlanViewer | undefined }} PlanCloseArgs */
+/** @typedef {{ id?: unknown, plan?: unknown, reason?: unknown, look_again?: unknown, author?: unknown, viewer?: PlanViewer | undefined }} PlanPauseArgs */
+/** @typedef {{ project?: unknown, viewer?: PlanViewer | undefined }} ClosingNotesArgs */
+/** @typedef {{ plan?: unknown, marks?: unknown, cause?: unknown }} PlanMarkArgs */
+/** @typedef {{ nowMs?: number | null, limit?: unknown }} DueArgs */
+/** @typedef {{ id?: unknown, nowMs?: number | null, viewer?: PlanViewer | undefined }} PlanReadArgs */
+/** @typedef {{ project?: unknown, subject?: unknown, state?: unknown, after?: unknown, limit?: unknown, viewer?: PlanViewer | undefined }} PlansForArgs */
+/** @typedef {{ plan?: unknown, run?: unknown, viewer?: PlanViewer | undefined }} PlanProposalsArgs */
+/** @typedef {{ plan?: unknown, author?: unknown, viewer?: PlanViewer | undefined }} PlanAskArgs */
+/** @typedef {{ contextType?: unknown, contextId?: unknown, plan?: unknown, actor?: unknown, viewer?: PlanViewer | undefined }} PlanRunCheckArgs */
+/** @typedef {{ run?: unknown }} RunOpenedArgs */
+/** R44: the reader of a plan's closing summary, asked at the close. @typedef {(args: { plan: string }) => unknown} CloseReader */
+/** Who reads: the caller's stamp as the door hands it; null or absent for an internal read, which sees every plan. @typedef {string | null} PlanViewer */
+/**
+ * R35: one read's sight of what a plan names, each asked once: whether the viewer may see a subject, an action or a
+ * duty; an option's fields, a list of subjects and a scenario's phases with what the viewer may not see withheld whole;
+ * and whether anything was.
+ * @typedef {Object} Sight
+ * @property {boolean} withheld
+ * @property {(s: Subject | null | undefined) => boolean} subject
+ * @property {(id: string) => boolean} action
+ * @property {(list: Subject[]) => Subject[]} subjects
+ * @property {(f: OptionFields) => SeenFields} fields
+ * @property {(id: string) => boolean} duty
+ * @property {(ps: Phase[]) => Phase[]} phases
+ */
+/** R35: an option's fields as a viewer reads them: an `enforces` naming a subject they may not see is left out. @typedef {{ summary: string, detail: string | null, category: Category, subjects: Subject[], addressee: Addressee | null, dates: RegulatedDate[], tier: Tier | null, lobbying: boolean, enforces?: Enforces | null }} SeenFields */
+/** NO_SUCH_PLAN, PLAN_CLOSED or the joined fence (`#openPlan`), or the plan. @typedef {{ r: Refusal | RelayedRefusal, p?: undefined } | { p: PlanHead, r?: undefined }} OpenPlan */
+
+/* The answers of the acts and reads: each `ok: true` with what it did or read, or a refusal (this module's own, or
+   another module's passed on as it came). */
+/** @template T @typedef {T | Refusal | RelayedRefusal} Answer */
+/** R2. @typedef {{ ok: true, id: string, project: string, title: string, state: "open", opened_by: string, at: string, subjects: SupportedSubject[] }} PlanOpened */
+/** R4. @typedef {{ ok: true, plan: string, added?: Subject, removed?: Subject, reason: string, author: string, at: string, support?: Support, options_marked?: string[] }} SubjectChanged */
+/** R32: an option adopted from a machine proposal: the run, the proposal and its adoption. @typedef {{ assistant: true, run: string | null, proposal: string, adopted_by: string | null, adopted_at: string | null }} Origin */
+/**
+ * R9, R11, R41: an option added or adopted; one adopted from a machine proposal answers its disclosure and origin (R32).
+ * @typedef {{ ok: true, plan: string, option: string, fields: OptionFields, disposition: "open", proposal?: string, offer?: OfferMade,
+ *             author: string, at: string, disclosure?: string, origin?: Origin }} OptionAdded
+ */
+/** R9. @typedef {{ ok: true, plan: string, option: string, fields: OptionFields, reason: string, author: string, at: string }} OptionRevised */
+/** R21, R32: a project's `work_kinds` as stated, or undetermined. @typedef {{ state: "stated", kinds: FrontValue[] } | Undetermined} WorkKindsRead */
+/**
+ * R11, R32: a proposal as answered: its fields (withheld as the viewer reads them), why, label, and a machine's run,
+ * skill version, sources, disclosure and `work_kinds`; whether it was adopted, and as what.
+ * @typedef {SeenFields & { id: string, plan: string, why: string, label: ProposalLabel<string>, run?: string | null,
+ *             skill_version?: string | null, sources?: string[] | null, disclosure?: string, work_kinds?: WorkKindsRead,
+ *             at: string, adopted: boolean, adopted_option?: string, adopted_by?: string | null, adopted_at?: string | null }} ProposalView
+ */
+/** R11. @typedef {{ ok: true, plan: string, proposal: ProposalView, says: string }} ProposalMade */
+/** R13, R29. @typedef {{ ok: true, plan: string, options: string[], disposition: Disposition, reason: string | null, author: string, at: string, reminders?: RemindersBy }} OptionsDisposed */
+/** R14. @typedef {{ ok: true, plan: string, scenario: number, version: number, name: string, phases: Phase[], author: string, at: string }} ScenarioSet */
+/** R39. @typedef {{ ok: true, plan: string, scenario: number, set_aside: boolean, reason: string, author: string, at: string }} ScenarioMoved */
+/** R16. @typedef {{ ok: true, plan: string, scenario: number, version: number, phase: string, judged: Judgement, note: string | null, author: string, at: string, leads_to: string[] }} CheckpointRecorded */
+/** R29: a reminder set (or that would be set) with a start: the date's entry, the date, the day and who chose it. @typedef {{ entry: number, date: string, on: string, set_by: string }} SetReminder */
+/** R18. @typedef {{ ok: true, plan: string, option: string, action: string, reminders: SetReminder[], author: string, at: string }} OptionStarted */
+/** R18 (actions R74): the member's premise override as given: its ground and reason, each as the caller handed it. @typedef {{ ground?: unknown, reason: unknown }} PremiseOverride */
+/** R37: a leg the previewed action would rest on, and the matters it serves there. @typedef {{ target: string, kind: "rests_on", subjects: SupportedSubject[] }} PreviewLeg */
+/**
+ * R37: the action R18 would compose.
+ * @typedef {{ kind: string | null, addressee: Addressee | null, clock: { date: string, basis: string, status: "pending" }[], legs: PreviewLeg[],
+ *             plan: string, option: string, contact: string | null, breach: boolean, premise_override: PremiseOverride | null }} PreviewAction
+ */
+/**
+ * R37: what starting the option would do, writing nothing.
+ * @typedef {{ ok: true, plan: string, option: string, preview: true, action: PreviewAction, reminders: SetReminder[],
+ *             would_start: boolean, refusal?: Refusal | RelayedRefusal, says: string, out_of_view?: true }} StartPreview
+ */
+/** R20, R44. @typedef {{ ok: true, id: string, state: "closed", reason: string, note: string | null, summary: CloseSummary, closed_by: string, at: string }} PlanClosed */
+/** R20, R50: a closed plan's close. @typedef {{ by: string | null, at: string | null, reason: string | null, note: string | null, summary: CloseSummary }} ClosedView */
+/** R45: a closed plan's closing note. @typedef {{ plan: string, title: string, closed_by: string | null, closed_at: string | null, reason: string | null, note: string | null }} ClosingNote */
+/** R45. @typedef {{ ok: true, project: string | null, items: ClosingNote[] }} ClosingNotes */
+/** R43: a mark skipped, and why. @typedef {{ index: number, why: string }} MarkSkipped */
+/** R43. @typedef {{ ok: true, plan: string, written: number, skipped: MarkSkipped[], at: string }} PlanMarked */
+/** R40. @typedef {{ ok: true, id: string, state: "paused" | "open", reason: string, look_again?: string | null, author: string, at: string }} PlanPaused */
+/** R40, R46 (b): a paused plan whose day to look again has come. @typedef {{ plan: string, project: string, title: string, look_again: string, paused_by: string, paused_at: string, reason: string | null, pause: string }} LookAgainItem */
+/** R40, R46 (b). @typedef {{ ok: true, as_of: string, day: string | Undetermined, items: LookAgainItem[], truncated: boolean, limit: number }} LookAgain */
+/** R17: a checkpoint whose day has come. @typedef {{ plan: string, project: string, scenario: number, version: number, phase: string, set_by: string, due: string, days_since_due: number }} DueCheckpoint */
+/** R17. @typedef {{ ok: true, as_of: string, items: DueCheckpoint[], truncated: boolean, limit: number }} CheckpointsDue */
+/** R7: a plan as `plansFor` lists it. @typedef {{ id: string, project: string, title: string, state: PlanState, opened_by: string, opened_at: string, subjects: Subject[], closing_note?: string | null, out_of_view?: true }} PlanListed */
+/** R7. @typedef {{ ok: true, items: PlanListed[], truncated: boolean, cursor: string | null, limit: number }} PlansPage */
+/** R34. @typedef {{ ok: true, plan: string, run: string | null, proposals: ProposalView[], says?: string, out_of_view?: true }} PlanProposals */
+/** R51. @typedef {{ ok: true, plan: string, run: string, started: boolean, existed?: true }} PlanAsked */
 
 export { ACTION_PLANS_SCHEMA, ACTION_PLANS_TABLES } from "./schema.mjs";
 export { ACTION_PLAN_CHECKS, PLAN_WORDS } from "./checks.mjs";
 export { CATEGORIES, DISPOSITIONS, WORK_KINDS, REFUSED_KEYS, TIERS, JUDGEMENTS, DUTY_STATES, PLAN_STATES, OFFER_KINDS,
          MARK_KINDS } from "./values.mjs";
 
-/** R1, R8: an inquiry still open is live; these states are closed. (`published` is read, never entered.) */
+/** R1, R8: an inquiry still open is live; these states are closed. (`published` is read, never entered.) @type {readonly string[]} */
 export const CLOSED_INQUIRY_STATES = Object.freeze(["concluded", "dismissed", "divided", "published"]);
-/** R32: the disclosure every machine proposal, and every option adopted from one, answers. */
+/** R32: the disclosure every machine proposal, and every option adopted from one, answers.
+ *  @param {unknown} run @param {unknown} skill @returns {string} */
 export const DISCLOSURE = (run, skill) => localize("action-plans.suggested_assistant_machine", "Suggested by the assistant (machine work) in run {run}, under skill version {skill}. It is not the team's decision; it becomes an option only when a member adopts it.", { run: String(run), skill: String(skill ?? "undetermined") });
 const PROPOSAL_SAYS = localize("action-plans.proposal_option_stored", "this is a proposal, not an option: it is stored apart from the plan's options and becomes one only when a member adopts it, in their own words for any reason the plan asks.");
 const CHECK_SAYS = localize("action-plans.check_informs_refuses", "a check informs; it never refuses or changes anything.");
@@ -118,102 +419,167 @@ const DAY_MS = 86400000;
 const ACT = Symbol("action-plans act");
 /* R35: marks a liveness whose successor was withheld; never answered. */
 const WITHHELD = Symbol("action-plans withheld");
+/** @type {{ readonly [grade: string]: number }} */
 const GRADE_RANK = Object.freeze({ A: 0, B: 1, C: 2, D: 3 });
+/* Terms: the axes of a project's bar a determined subject's findings are measured on, and the rank a grade `in`
+   GRADE_RANK always has. */
+/** @type {readonly ("capture" | "connection")[]} */
+const BAR_AXES = ["capture", "connection"];
+const NO_RANK = "a grade in GRADE_RANK has its rank";
+/** A dispose entry that names no reminders. @type {Readonly<RemindersBy>} */
+const NO_REMINDERS = Object.freeze({});
+/* promotion's step context, read as `c.head.type` and `c.pkg[ACT]` read it: a member of an object or a function, and
+   nothing of any other value. */
+/** @param {unknown} head promotion's head row of the bundle @returns {unknown} */
+const headTypeOf = (head) => ((typeof head === "object" || typeof head === "function") && head !== null && "type" in head ? head.type : undefined);
+/** @param {unknown} pkg the package as its caller sent it @returns {unknown} */
+const actMarkOf = (pkg) => ((typeof pkg === "object" || typeof pkg === "function") && pkg !== null && ACT in pkg ? pkg[ACT] : undefined);
 
+/** A machine or unstamped author. @param {unknown} who @returns {boolean} */
 const isMachine = (who) => str(who) === "" || isMachineIdentity(str(who));
+/** A named member's stamp: an author that is not a machine's (`!isMachine`), so a non-empty string.
+ *  @param {unknown} who @returns {who is string} */
+const isNamed = (who) => !isMachine(who);
+/** JSON this module wrote into its own tables, read back; `d` when there is none or it does not parse.
+ *  @param {string | null | undefined} s @param {unknown} [d] @returns {unknown} */
 const unjson = (s, d = null) => { try { return s ? JSON.parse(s) : d; } catch { return d; } };
+/** @returns {string} */
 const hex8 = () => { const b = new Uint8Array(4); crypto.getRandomValues(b); return [...b].map((x) => x.toString(16).padStart(2, "0")).join(""); };
+/** @param {unknown} v @returns {number} */
 const msOf = (v) => (typeof v !== "string" || !v ? NaN : /^\d{4}-\d{2}-\d{2}$/.test(v) ? Date.parse(`${v}T00:00:00Z`) : Date.parse(v));
+/** @param {number} ms @returns {string} */
 const iso = (ms) => stampInstant("second", ms);
-const ok = (r) => r && r.ok !== false;
+/** An answer that is not a refusal: a value that is there, with no `ok` of false (`r && r.ok !== false`).
+ *  @param {unknown} r @returns {r is { readonly ok?: true }} */
+const ok = (r) => !!r && (typeof r !== "object" || !("ok" in r) || r.ok !== false);
+/* R1: a subject named by an act, with what its owner answered of it (`#subjects`). */
+/** @param {InquirySubject} s @param {{ state: string }} f @returns {{ kind: "inquiry", s: InquirySubject, f: { state: string } }} */
+const inquiryFact = (s, f) => ({ kind: "inquiry", s, f });
+/** @template D @param {OutcomeSubject} s @param {D} d conformance's answer @returns {{ kind: "outcome", s: OutcomeSubject, d: D }} */
+const outcomeFact = (s, d) => ({ kind: "outcome", s, d });
+/** The SQL handle's `exec`, used where the handle is absent as the code always used it. */
+const NO_SQL = "Cannot read properties of undefined (reading 'exec')";
 
 export class ActionPlans {
   /* R44: the one reader of a plan's closing summary, `{module, fn}`. */
+  /** @type {{ module: unknown, fn: CloseReader } | null} */
   #closeHolder = null;
   /* R51: the planning runs being opened by a member's ask right now, by plan, each a promise of its run id (or null), so
      two asks at once open one run. */
+  /** @type {Map<string, Promise<string | null>>} */
   #asking = new Map();
 
+  /** @param {ActionPlansParts} deps */
   constructor(deps) {
     this.record = deps.record;
     this.membership = deps.membership;
     this.promotion = deps.promotion;
-    this.sql = (deps.storage || {}).sql;
+    /** @type {SqlHandle | undefined} the storage's SQL handle; absent where no storage was handed in */
+    this.sql = deps.storage ? deps.storage.sql : undefined;
     this.deps = deps;
+    /** @type {PlansClock} */
     this.now = deps.now || (() => stampInstant("second"));
   }
 
   /* The providers, reached when first needed (layers 5–9). */
-  get legEarning() { return this.#dep("legEarning"); }
-  get strength() { return this.#dep("strength"); }
-  get basisVersions() { return this.#dep("basisVersions"); }
-  get conformance() { return this.#dep("conformance"); }
-  get standards() { return this.#dep("standards"); }
-  get actions() { return this.#dep("actions"); }
-  get clocks() { return this.#dep("clocks"); }
-  get escalation() { return this.#dep("escalation"); }
-  get filings() { return this.#dep("filings"); }
-  get duties() { return this.#dep("duties"); }
-  get aiRuns() { return this.#dep("aiRuns"); }
-  #dep(name) {
-    const d = this.deps[name];
+  /** @returns {LegEarning} */
+  get legEarning() { return this.#dep(this.deps.legEarning, "legEarning"); }
+  /** @returns {Strength} */
+  get strength() { return this.#dep(this.deps.strength, "strength"); }
+  /** @returns {BasisVersions} */
+  get basisVersions() { return this.#dep(this.deps.basisVersions, "basisVersions"); }
+  /** @returns {Conformance} */
+  get conformance() { return this.#dep(this.deps.conformance, "conformance"); }
+  /** @returns {Standards} */
+  get standards() { return this.#dep(this.deps.standards, "standards"); }
+  /** @returns {Actions} */
+  get actions() { return this.#dep(this.deps.actions, "actions"); }
+  /** @returns {ActionClocks} */
+  get clocks() { return this.#dep(this.deps.clocks, "clocks"); }
+  /** @returns {Escalation} */
+  get escalation() { return this.#dep(this.deps.escalation, "escalation"); }
+  /** @returns {Filings} */
+  get filings() { return this.#dep(this.deps.filings, "filings"); }
+  /** @returns {Duties} */
+  get duties() { return this.#dep(this.deps.duties, "duties"); }
+  /** @returns {AiRuns} */
+  get aiRuns() { return this.#dep(this.deps.aiRuns, "aiRuns"); }
+  /** The provider `deps` holds under `name`, made when it is a factory; `ProviderAbsent` when there is none.
+   *  @template T @param {Given<T> | undefined} d @param {string} name @returns {T} */
+  #dep(d, name) {
+    /** @type {T | null | undefined} */
     let v;
-    try { v = typeof d === "function" ? d() : d; } catch { v = null; }
+    try { v = typeof d === "function" ? /** @type {() => T} a provider's factory, as `deps` hands it */ (d)() : d; } catch { v = null; }
     if (!v) throw new ProviderAbsent(name);
     return v;
   }
 
-  /** R27: the module's tables; run at creation, and safe to run again. */
-  migrate() { migrateActionPlans(this.sql); }
+  /** R27: the module's tables; run at creation, and safe to run again. @returns {void} */
+  migrate() { migrateActionPlans(found(this.sql, NO_SQL)); }
 
-  #rows(qy, ...a) { return [...this.sql.exec(qy, ...a)]; }
+  /** @param {string} qy @param {...unknown} a the bound values @returns {Row[]} */
+  #rows(qy, ...a) { return [...found(this.sql, NO_SQL).exec(qy, ...a)]; }
+  /** @param {string} qy @param {...unknown} a the bound values @returns {Row | null} */
   #one(qy, ...a) { return this.#rows(qy, ...a)[0] || null; }
-  #text(id) { const f = this.record.readFile(id, "bundle.md"); return f && typeof f.text === "string" ? f.text : null; }
+  /** @param {string} qy @param {...unknown} a the bound values @returns {void} */
+  #exec(qy, ...a) { found(this.sql, NO_SQL).exec(qy, ...a); }
+  /** @param {string} id @returns {string | null} */
+  #text(id) { const f = this.record.readFile(id, "bundle.md"); return f && "text" in f && typeof f.text === "string" ? f.text : null; }
+  /** @returns {number} */
   #nowMs() { return msOf(this.now()); }
 
   /* ===================================================================== *
    * READING THE PLAN'S ROWS (R6, R22: absent and unseen are one answer)
    * ===================================================================== */
 
+  /** @param {unknown} project @param {unknown} viewer @returns {boolean} */
   #sees(project, viewer) { return viewer === null || viewer === undefined || this.membership.inSight(project, viewer); }
 
+  /** @param {unknown} id @param {unknown} viewer @returns {PlanHead | null} */
   #plan(id, viewer) {
     if (typeof id !== "string" || !id) return null;
-    const r = this.#one(`SELECT * FROM plans WHERE plan_id=?`, id);
+    const r = /** @type {PlanRow | null} this module's own `plans` row */ (this.#one(`SELECT * FROM plans WHERE plan_id=?`, id));
     if (!r || !this.#sees(r.project_id, viewer)) return null;
     return { id: r.plan_id, project: r.project_id, title: r.title, state: r.state, openedBy: r.opened_by,
              openedAt: r.opened_at, closedBy: r.closed_by ?? null, closedAt: r.closed_at ?? null,
              closeReason: r.close_reason ?? null };
   }
+  /** @param {string} planId @param {{ all?: boolean }} [opts] @returns {HeldSubject[]} */
   #subjectsOf(planId, { all = false } = {}) {
-    return this.#rows(`SELECT * FROM plan_subjects WHERE plan_id=? ${all ? "" : "AND removed_seq IS NULL"} ORDER BY seq, ord`, planId)
-      .map((s) => ({ key: s.skey, subject: unjson(s.subject_json, {}), addedBy: s.added_by, addedAt: s.added_at,
+    return /** @type {SubjectRow[]} this module's own `plan_subjects` rows */ (this.#rows(`SELECT * FROM plan_subjects WHERE plan_id=? ${all ? "" : "AND removed_seq IS NULL"} ORDER BY seq, ord`, planId))
+      .map((s) => ({ key: s.skey, subject: /** @type {Subject} the subject this module wrote */ (unjson(s.subject_json, {})), addedBy: s.added_by, addedAt: s.added_at,
                      removedSeq: s.removed_seq ?? null }));
   }
+  /** @param {string} planId @returns {HeldOption[]} */
   #options(planId) {
-    return this.#rows(`SELECT * FROM plan_options WHERE plan_id=? ORDER BY ord`, planId).map((o) => ({
-      id: o.option_id, ord: o.ord, fields: unjson(o.fields_json, {}), disposition: o.disposition,
-      reminders: unjson(o.reminders_json, null), chosenBy: o.chosen_by ?? null, proposal: o.proposal_id ?? null,
+    return /** @type {OptionRow[]} this module's own `plan_options` rows */ (this.#rows(`SELECT * FROM plan_options WHERE plan_id=? ORDER BY ord`, planId)).map((o) => ({
+      id: o.option_id, ord: o.ord, fields: /** @type {OptionFields} the fields this module wrote */ (unjson(o.fields_json, {})), disposition: o.disposition,
+      reminders: /** @type {ChosenReminder[] | null} the reminders this module wrote */ (unjson(o.reminders_json, null)), chosenBy: o.chosen_by ?? null, proposal: o.proposal_id ?? null,
       createdBy: o.created_by, createdAt: o.created_at, action: o.action_id ?? null, startedBy: o.started_by ?? null,
       startedAt: o.started_at ?? null }));
   }
+  /** @param {string} planId @param {unknown} optionId @returns {HeldOption | null} */
   #option(planId, optionId) {
     return typeof optionId === "string" ? this.#options(planId).find((o) => o.id === optionId) || null : null;
   }
+  /** @param {string} planId @returns {HeldScenario[]} */
   #scenarios(planId) {
-    const rows = this.#rows(`SELECT * FROM plan_scenarios WHERE plan_id=? ORDER BY scenario, version`, planId);
+    const rows = /** @type {ScenarioRow[]} this module's own `plan_scenarios` rows */ (this.#rows(`SELECT * FROM plan_scenarios WHERE plan_id=? ORDER BY scenario, version`, planId));
+    /** @type {Map<number, HeldScenario>} */
     const out = new Map();
     for (const r of rows) out.set(r.scenario, { scenario: r.scenario, version: r.version, name: r.name,
-      phases: unjson(r.phases_json, []), author: r.author, at: r.at, versions: (out.get(r.scenario)?.versions ?? 0) + 1 });
+      phases: /** @type {Phase[]} the phases this module wrote */ (unjson(r.phases_json, [])), author: r.author, at: r.at, versions: (out.get(r.scenario)?.versions ?? 0) + 1 });
     return [...out.values()];
   }
+  /** @param {string} planId @param {number} scenario @param {number} version @returns {Map<string, HeldJudgement>} */
   #judgements(planId, scenario, version) {
-    return new Map(this.#rows(`SELECT * FROM plan_checkpoints WHERE plan_id=? AND scenario=? AND version=?`,
-      planId, scenario, version).map((j) => [j.phase, { judged: j.judged, note: j.note ?? null, author: j.author, at: j.at }]));
+    return new Map(/** @type {CheckpointRow[]} this module's own `plan_checkpoints` rows */ (this.#rows(`SELECT * FROM plan_checkpoints WHERE plan_id=? AND scenario=? AND version=?`,
+      planId, scenario, version)).map((j) => [j.phase, { judged: j.judged, note: j.note ?? null, author: j.author, at: j.at }]));
   }
+  /** @param {string} planId @returns {HistoryEntry[]} */
   #history(planId) {
-    return this.#rows(`SELECT * FROM plan_history WHERE plan_id=? ORDER BY seq`, planId)
-      .map((h) => ({ ...unjson(h.entry_json, {}), seq: h.seq, kind: h.kind, author: h.author, at: h.at, reason: h.reason ?? null }));
+    return /** @type {HistoryRow[]} this module's own `plan_history` rows */ (this.#rows(`SELECT * FROM plan_history WHERE plan_id=? ORDER BY seq`, planId))
+      .map((h) => ({ .../** @type {LogEntry} the entry this module wrote */ (unjson(h.entry_json, {})), seq: h.seq, kind: h.kind, author: h.author, at: h.at, reason: h.reason ?? null }));
   }
 
   /* ===================================================================== *
@@ -221,23 +587,27 @@ export class ActionPlans {
    * ===================================================================== */
 
   /* An inquiry the viewer may see: its state; null when absent, unseen or not an inquiry. */
+  /** @param {unknown} id @param {PlanViewer | undefined} viewer @returns {{ state: string } | null} */
   #inquiryFacts(id, viewer) {
     const h = typeof id === "string" ? this.record.head(id) : null;
     if (!h || normalizeType(h.type) !== "inquiry") return null;
     if (viewer !== null && viewer !== undefined && !this.membership.inSight(id, viewer)) return null;
     return { state: h.currentState };
   }
+  /** @param {string} id @param {string} project @returns {boolean} */
   #inquiryOfProject(id, project) {
     const list = this.legEarning.projectsDrawingOn(id) || [];
     return list.includes(project);
   }
+  /** @param {unknown} id @param {PlanViewer | undefined} viewer */
   #determination(id, viewer) {
     const d = typeof id === "string" && id ? this.conformance.determinationRead({ id, viewer }) : null;
     return ok(d) ? d : null;
   }
 
   /** Terms: a subject's support, with why. `established` and `short` for a determined subject (each finding's frozen
-   *  pair against the project's bar, per declared axis); `hypothetical` for a suspected one. */
+   *  pair against the project's bar, per declared axis); `hypothetical` for a suspected one.
+   *  @param {Subject} s @param {string} project @param {PlanViewer | undefined} viewer @returns {Support} */
   #support(s, project, viewer) {
     /* K5131: a question the plan's project has concluded (its stance there, basis-versions R18, R22; its own state stays open) is still a
        suspected matter, but it is not described as open. */
@@ -251,15 +621,17 @@ export class ActionPlans {
     if (d.out_of_view === true)
       return { support: "short", why: localize("action-plans.why.finding_determination_rests", "a finding the determination rests on is not one you may see, so it is not shown to meet the project's bar") };
     const bar = this.strength.projectBar(project) || {};
-    const axes = ["capture", "connection"].filter((a) => typeof bar[a] === "string" && bar[a] in GRADE_RANK);
+    const axes = BAR_AXES.filter((a) => { const b = bar[a]; return typeof b === "string" && b in GRADE_RANK; });
     if (!axes.length) return { support: "established", why: localize("action-plans.why.determined_project_declares", "determined; the project declares no bar, so nothing is measured against one") };
     const findings = Array.isArray(d.findings) ? d.findings : [];
     for (const f of findings) {
       for (const a of axes) {
-        const g = f && f.frozen && f.frozen[a] ? f.frozen[a].grade : null;
-        if (!(g in GRADE_RANK))
+        const fa = f && f.frozen ? f.frozen[a] : null;
+        const g = fa ? fa.grade : null;
+        /* a grade is a letter; `in` reads the key a string names (no other kind of grade is ever frozen) */
+        if (!(typeof g === "string" && g in GRADE_RANK))
           return { support: "short", why: localize("action-plans.why.finding_grade_graded", "a finding's {first} grade is not graded, so it is not shown to meet the project's bar ({first_2} {bar})", { first: String(a), first_2: String(a), bar: String(bar[a]) }) };
-        if (GRADE_RANK[g] > GRADE_RANK[bar[a]])
+        if (found(GRADE_RANK[g], NO_RANK) > found(GRADE_RANK[String(bar[a])], NO_RANK))
           return { support: "short", why: localize("action-plans.why.finding_grade_short", "a finding's {first} grade {grade} is short of the project's bar ({first_2} {bar})", { first: String(a), grade: String(g), first_2: String(a), bar: String(bar[a]) }) };
       }
     }
@@ -267,7 +639,8 @@ export class ActionPlans {
   }
 
   /** R8: a subject's liveness, derived when read; null for a subject the viewer may not see, which R35 withholds whole.
-   *  A successor the viewer may not see is left out, the key with it (R35); `withheld` says so. */
+   *  A successor the viewer may not see is left out, the key with it (R35); `withheld` says so.
+   *  @param {Subject} s @param {PlanViewer | undefined} viewer */
   #liveness(s, viewer) {
     if (s.kind === "inquiry") {
       const f = this.#inquiryFacts(s.inquiry, viewer);
@@ -285,9 +658,13 @@ export class ActionPlans {
   /* R35: one read's sight of the objects a plan names, asked once each. `subject(s)` and `action(id)` answer whether the
      viewer may see it; `field(f)` is an option's fields with every unseen subject withheld whole (its `subjects`, an
      `enforces` naming one); `phases(ps)` drops a `when_subject` naming one; `withheld` is set whenever anything is. */
+  /** @param {PlanViewer | undefined} viewer @returns {Sight} */
   #sight(viewer) {
+    /** @type {Map<string, boolean>} */
     const memo = new Map();
-    const ask = (k, f) => { if (!memo.has(k)) memo.set(k, !!f()); return memo.get(k); };
+    /** @param {string} k @param {() => unknown} f @returns {boolean} */
+    const ask = (k, f) => { if (!memo.has(k)) memo.set(k, !!f()); return found(memo.get(k), "an answer asked once is held"); };
+    /** @type {Sight} */
     const v = {
       withheld: false,
       subject: (s) => {
@@ -300,6 +677,7 @@ export class ActionPlans {
       subjects: (list) => (Array.isArray(list) ? list.filter((s) => v.subject(s)) : list),
       fields: (f) => {
         if (!isObj(f)) return f;
+        /** @type {SeenFields} */
         const out = { ...f, subjects: v.subjects(f.subjects) };
         if (out.enforces && out.enforces.subject && !v.subject(out.enforces.subject)) delete out.enforces;
         return out;
@@ -330,9 +708,9 @@ export class ActionPlans {
    * THE SHARED REFUSALS OF AN ACT
    * ===================================================================== */
 
-  /** R1, R4, R20, R24: the plan's own acts are a named member's. */
+  /** R1, R4, R20, R24: the plan's own acts are a named member's. @param {unknown} author @returns {Refusal | null} */
   #member(author) { return isMachine(author) ? machineCannotPlan() : null; }
-  /** R9, R11: an option is added, revised or adopted by a named member. */
+  /** R9, R11: an option is added, revised or adopted by a named member. @param {unknown} author @returns {Refusal | null} */
   #optionMember(author) {
     /* DEC-49 REGION is-option-member */
     if (isMachine(author))
@@ -342,6 +720,7 @@ export class ActionPlans {
     return null;
   }
   /* NO_SUCH_PLAN, PLAN_CLOSED and the joined fence, in that order; `{p}` or a refusal. */
+  /** @param {unknown} id @param {unknown} author @param {PlanViewer | undefined} viewer @param {string} act @returns {OpenPlan} */
   #openPlan(id, author, viewer, act) {
     const p = this.#plan(id, viewer);
     if (!p) return { r: noSuchPlan(id) };
@@ -352,71 +731,77 @@ export class ActionPlans {
   }
 
   /** R1, R3, R4: the subjects named, judged stage by stage across the list (malformed, unseen, of the project, live,
-   *  free), so two faults at once answer the earlier code. `{items: [{subject, key}]}` or a refusal. */
+   *  free), so two faults at once answer the earlier code. `{items: [{subject, key}]}` or a refusal.
+   *  @param {string} project @param {unknown} list @param {PlanViewer | undefined} viewer @param {{ plan?: string | null }} [opts] */
   #subjects(project, list, viewer, { plan = null } = {}) {
-    if (!Array.isArray(list) || !list.length || list.length > SUBJECTS_MAX)
+    if (!isList(list) || !list.length || list.length > SUBJECTS_MAX)
       return refuseNoSubject(`a plan is about 1 to ${SUBJECTS_MAX} matters. Nothing was written.`,
-        Array.isArray(list) ? list.length : null);
+        isList(list) ? list.length : null);
+    /** @type {SubjectItem[]} */
     const items = [];
+    /** @type {Set<string>} */
     const keys = new Set();
     for (let i = 0; i < list.length; i++) {
       const s = normSubject(list[i]);
-      const key = s ? subjectKey(s) : null;
-      if (!s || keys.has(key))
-        return refuseMalformed(s ? localize("action-plans.index.matter_named_twice", "matter {i} is named twice. Nothing was written.", { i })
-          : localize("action-plans.index.matter_is_neither", "matter {i} is neither {kind: inquiry, inquiry} nor {kind: outcome, determination, standard}. Nothing was written.", { i }), i);
+      if (!s)
+        return refuseMalformed(localize("action-plans.index.matter_is_neither", "matter {i} is neither {kind: inquiry, inquiry} nor {kind: outcome, determination, standard}. Nothing was written.", { i }), i);
+      const key = subjectKey(s);
+      if (keys.has(key))
+        return refuseMalformed(localize("action-plans.index.matter_named_twice", "matter {i} is named twice. Nothing was written.", { i }), i);
       keys.add(key);
       items.push({ subject: s, key });
     }
+    /* each subject with what its owner answered of it, in the list's order */
     const facts = [];
-    for (let i = 0; i < items.length; i++) {
-      const s = items[i].subject;
+    for (const [i, item] of items.entries()) {
+      const s = item.subject;
       if (s.kind === "inquiry") {
         const f = this.#inquiryFacts(s.inquiry, viewer);
         if (!f) return refuseNoSuchInquiry(s.inquiry, { index: i });
-        facts.push(f);
+        facts.push(inquiryFact(s, f));
       } else {
         const d = this.#determination(s.determination, viewer);
         if (!d) return noSuchDetermination(s.determination, { index: i });
         if (!(Array.isArray(d.outcomes) ? d.outcomes : []).some((o) => o && o.standard === s.standard))
           return refuseMalformed(`matter ${i} names a standard that determination does not measure. Nothing was written.`, i);
-        facts.push(d);
+        facts.push(outcomeFact(s, d));
       }
     }
-    for (let i = 0; i < items.length; i++) {
-      const s = items[i].subject;
-      const mine = s.kind === "inquiry" ? this.#inquiryOfProject(s.inquiry, project) : facts[i].project === project;
+    for (const [i, x] of facts.entries()) {
+      const mine = x.kind === "inquiry" ? this.#inquiryOfProject(x.s.inquiry, project) : x.d.project === project;
       /* DEC-49 REGION is-subject-of-project */
       if (!mine)
-        return refusal("SUBJECT_NOT_OF_PROJECT", s.kind === "inquiry"
+        return refusal("SUBJECT_NOT_OF_PROJECT", x.kind === "inquiry"
           ? `matter ${i}: the project does not draw on that question. Nothing was written.`
           : `matter ${i}: that determination was made by another project. Nothing was written.`, { index: i });
       /* END DEC-49 REGION is-subject-of-project */
     }
-    for (let i = 0; i < items.length; i++) {
-      const s = items[i].subject;
-      const live = s.kind === "inquiry" ? !CLOSED_INQUIRY_STATES.includes(facts[i].state) : facts[i].live === true;
+    for (const [i, x] of facts.entries()) {
+      const live = x.kind === "inquiry" ? !CLOSED_INQUIRY_STATES.includes(x.f.state) : x.d.live === true;
       /* DEC-49 REGION is-subject-live */
       if (!live)
-        return refusal("SUBJECT_NOT_LIVE", s.kind === "inquiry"
-          ? `matter ${i}: the question is ${facts[i].state}, no longer open. Nothing was written.`
+        return refusal("SUBJECT_NOT_LIVE", x.kind === "inquiry"
+          ? `matter ${i}: the question is ${x.f.state}, no longer open. Nothing was written.`
           : `matter ${i}: the determination has been superseded. Nothing was written.`,
-          { index: i, ...(s.kind === "outcome" ? { superseded_by: this.#determination(facts[i].superseded_by, viewer) ? facts[i].superseded_by : null } : {}) });
+          { index: i, ...(x.kind === "outcome" ? { superseded_by: this.#determination(x.d.superseded_by, viewer) ? x.d.superseded_by : null } : {}) });
       /* END DEC-49 REGION is-subject-live */
     }
-    for (let i = 0; i < items.length; i++) {
-      const held = this.#one(`SELECT s.plan_id FROM plan_subjects s JOIN plans p ON p.plan_id = s.plan_id
+    for (const [i, item] of items.entries()) {
+      const held = /** @type {{ plan_id: string } | null} this module's own `plan_subjects` row */ (this.#one(`SELECT s.plan_id FROM plan_subjects s JOIN plans p ON p.plan_id = s.plan_id
                               WHERE s.skey=? AND s.removed_seq IS NULL AND p.project_id=? AND p.state<>'closed'
-                              ORDER BY s.plan_id LIMIT 1`, items[i].key, project);
+                              ORDER BY s.plan_id LIMIT 1`, item.key, project));
       /* DEC-49 REGION is-subject-free */
       if (held)
         return refusal("SUBJECT_IN_ACTIVE_PLAN", localize("action-plans.index.matter_i_is_already_in", "matter {i} is already in the open plan {plan_id} of this project. Nothing was written.", { i: String(i), plan_id: String(held.plan_id) }), { index: i, plan: held.plan_id, ...(plan && held.plan_id === plan ? { this_plan: true } : {}) });
       /* END DEC-49 REGION is-subject-free */
     }
-    return { items };
+    /** @type {{ items: SubjectItem[], ok?: undefined }} */
+    const named = { items };
+    return named;
   }
 
-  /** R9, R10, R12: an option's fields, judged in R9's order after the act's own refusals. `{fields}` or a refusal. */
+  /** R9, R10, R12: an option's fields, judged in R9's order after the act's own refusals. `{fields}` or a refusal.
+   *  @param {OptionFieldArgs} a @param {PlanHead} p @param {PlanViewer | undefined} viewer */
   #optionFields(a, p, viewer) {
     const summary = typeof a.summary === "string" ? a.summary.trim() : "";
     /* DEC-49 REGION is-option-summary */
@@ -431,13 +816,17 @@ export class ActionPlans {
         + `${detail.length}. Nothing was written.`, { max: DETAIL_MAX, length: detail.length });
     /* END DEC-49 REGION is-option-detail */
     /* DEC-49 REGION is-option-category */
-    if (!CATEGORIES.includes(a.category))
+    if (!isIn(CATEGORIES, a.category))
       return refusal("CATEGORY_UNKNOWN", `a category is one of ${CATEGORIES.join(", ")}. Nothing was written.`,
         { categories: CATEGORIES });
     /* END DEC-49 REGION is-option-category */
+    const category = a.category;
+    /** @type {Map<string, Subject>} */
     const held = new Map(this.#subjectsOf(p.id).map((s) => [s.key, s.subject]));
-    const named = Array.isArray(a.subjects) ? a.subjects : [];
+    const named = isList(a.subjects) ? a.subjects : [];
+    /** @type {Subject[]} */
     const subjects = [];
+    /** @type {unknown} */
     let foreign = null;
     for (const x of named) {
       const s = typeof x === "string" ? held.get(x) : normSubject(x);
@@ -449,6 +838,7 @@ export class ActionPlans {
       return refusal("OPTION_NO_SUBJECT", foreign !== null ? "the option names a matter the plan is not about. Nothing was written."
         : "an option serves at least one of the plan's matters. Nothing was written.");
     /* END DEC-49 REGION is-option-subject */
+    /** @type {Addressee | null} */
     let addressee = null;
     if (a.addressee !== undefined && a.addressee !== null) {
       /* DEC-49 REGION is-option-addressee */
@@ -463,26 +853,29 @@ export class ActionPlans {
       /* END DEC-49 REGION is-option-addressee */
       addressee = addresseeOf(a.addressee);
     }
+    /** @type {RegulatedDate[]} */
     const dates = [];
     if (a.dates !== undefined && a.dates !== null) {
-      const list = Array.isArray(a.dates) ? a.dates : null;
+      const list = isList(a.dates) ? a.dates : null;
       const bad = !list || list.length > DATES_MAX
         || list.some((d) => !isObj(d) || !isDay(d.date) || !isLine(d.basis, NOTE_MAX));
       /* DEC-49 REGION is-option-date */
       if (bad)
         return refusal("DATE_REFUSED", localize("action-plans.index.regulated_dates_list", "regulated dates are a list of at most {max} {date: YYYY-MM-DD, basis}, each basis naming the statute, order or commitment that sets it. Nothing was written.", { max: DATES_MAX }));
       /* END DEC-49 REGION is-option-date */
-      for (const d of list) dates.push({ date: d.date, basis: d.basis });
+      /* every date was judged above; each is read as it was judged */
+      for (const d of list) if (isObj(d) && isDay(d.date) && isLine(d.basis, NOTE_MAX)) dates.push({ date: d.date, basis: d.basis });
     }
     const t = a.tier;
     const given = t !== undefined && t !== null;
     const tier = !given ? undefined : /^[123]$/.test(String(t)) ? Number(t) : t;
     /* DEC-49 REGION is-option-tier */
-    if ((given && a.category !== "legal") || (given && !TIERS.includes(tier)))
+    if ((given && a.category !== "legal") || (given && !isIn(TIERS, tier)))
       return refusal("TIER_REFUSED", a.category !== "legal" ? "a tier is stated only on a legal option. Nothing was written."
         : "a tier is 1, 2, 3 or undetermined. Nothing was written.", { tiers: TIERS });
     /* END DEC-49 REGION is-option-tier */
     const lobbying = a.lobbying === true;
+    /** @type {Enforces | null} */
     let enforces = null;
     if (a.enforces !== undefined && a.enforces !== null) enforces = this.#enforces(a.enforces, held, viewer);
     /* DEC-49 REGION is-lobbying-enforces */
@@ -492,12 +885,19 @@ export class ActionPlans {
     /* END DEC-49 REGION is-lobbying-enforces */
     const keys = refuseKeys(a);
     if (keys) return keys;
-    return { fields: { summary, detail, category: a.category, subjects, addressee, dates,
-                       tier: a.category === "legal" ? (given ? tier : "undetermined") : null, lobbying, enforces } };
+    /* a legal option's tier passed the check above when one was given (so it is one of TIERS), else it reads undetermined */
+    /** @type {{ fields: OptionFields, ok?: undefined }} */
+    const judged = { fields: { summary, detail, category, subjects, addressee, dates,
+                               tier: category === "legal" ? (isIn(TIERS, tier) ? tier : "undetermined") : null, lobbying, enforces } };
+    return judged;
   }
   /* R12: `enforces` names a standard the reader can read, or a determined subject of the plan; null otherwise. */
+  /** @param {unknown} x @param {Map<string, Subject>} held @param {PlanViewer | undefined} viewer @returns {Enforces | null} */
   #enforces(x, held, viewer) {
-    if (typeof x === "string" && held.has(x)) return held.get(x).kind === "outcome" ? { subject: held.get(x) } : null;
+    if (typeof x === "string" && held.has(x)) {
+      const h = found(held.get(x), "Cannot read properties of undefined (reading 'kind')");
+      return h.kind === "outcome" ? { subject: h } : null;
+    }
     if (isObj(x)) {
       const s = normSubject(x);
       return s && s.kind === "outcome" && held.has(subjectKey(s)) ? { subject: s } : null;
@@ -511,8 +911,10 @@ export class ActionPlans {
    * THE WRITE (R2, R27): every act is one promotion of the plan's document through `promotion`
    * ===================================================================== */
 
+  /** @returns {string} */
   #snap() { return `${this.now().replace(/[-:]/g, "").replace(/\.\d+/, "")}_${hex8()}`; }
 
+  /** @param {PlanHead} p @param {LogEntry} entry @param {{ state?: PlanState, blurb: string }} how */
   #append(p, entry, { state, blurb }) {
     const head = this.record.head(p.id);
     const text = this.#text(p.id);
@@ -524,26 +926,30 @@ export class ActionPlans {
       return refusal("UNSPLICEABLE_PLAN", "the plan's document cannot be extended in place. Nothing was written.");
     /* END DEC-49 REGION is-plan-spliceable */
     const carried = (this.record.livePaths(p.id) || []).filter((x) => x !== "bundle.md").map((path) => {
-      const f = this.record.readFile(p.id, path);
-      return typeof f.text === "string" ? { path, text: f.text, sha256: f.sha256 }
-                                        : { path, blobSha: f.blobSha, sha256: f.sha256, bytes: f.bytes };
+      const f = found(this.record.readFile(p.id, path), "Cannot read properties of null (reading 'text')");
+      return "text" in f && typeof f.text === "string" ? { path, text: f.text, sha256: f.sha256 }
+        : { path, blobSha: "blobSha" in f ? f.blobSha : undefined, sha256: f.sha256, bytes: "bytes" in f ? f.bytes : undefined };
     });
+    /** @type {FrontMap} */
     const fm = parseFm(next) || {};
     const r = this.promotion.promote({ bundleId: p.id, base: head.bundleSha, snapKey: this.#snap(), author: entry.author,
       files: [{ path: "bundle.md", text: next }, ...carried],
       meta: { object_type: ACTION_PLAN, title: fm.title, current_state: fm.current_state, prior_state: fm.prior_state ?? null,
               created: fm.created, last_updated: fm.last_updated },
       [ACT]: true });
-    return r.ok ? { ok: true, seq } : r;
+    /** @type {{ ok: true, seq: number }} */
+    const appended = { ok: true, seq };
+    return r.ok ? appended : r;
   }
 
   /* ---- the registered step (promotion R39) ---- */
 
   /** R24, R27: a plan's document changes only through this module's acts, never by a machine, and its log only grows;
-   *  a replay restores one as it was. R21: a project's `work_kinds`. */
+   *  a replay restores one as it was. R21: a project's `work_kinds`.
+   *  @param {StepContext} c @returns {Refusal | RelayedRefusal | null} */
   check(c) {
     const type = normalizeType(c.promotedType);
-    const headType = c.head ? normalizeType(c.head.type) : null;
+    const headType = c.head ? normalizeType(headTypeOf(c.head)) : null;
     if (type === "project" || headType === "project") return this.#workKindsCheck(c);
     if (type !== ACTION_PLAN && headType !== ACTION_PLAN) return null;
     if (c.replay) return null;
@@ -553,7 +959,7 @@ export class ActionPlans {
         + "and never acts. Nothing was written.");
     /* END DEC-49 REGION is-plan-doc-member */
     /* DEC-49 REGION is-plan-doc-act */
-    if (!c.pkg || c.pkg[ACT] !== true)
+    if (!c.pkg || actMarkOf(c.pkg) !== true)
       return refusal("PLAN_BY_ACT_ONLY", "an action plan changes only through its acts, so its log and its tables never "
         + "disagree. Nothing was written.");
     /* END DEC-49 REGION is-plan-doc-act */
@@ -569,13 +975,18 @@ export class ActionPlans {
   }
 
   /** R21: a project document's `work_kinds`, from the vocabulary, set or changed by an owner only. A replay is not
-   *  asked; a project's creation is its creator's, who becomes its owner in the same act. */
+   *  asked; a project's creation is its creator's, who becomes its owner in the same act.
+   *  @param {StepContext} c @returns {Refusal | RelayedRefusal | null} */
   #workKindsCheck(c) {
     if (c.replay) return null;
+    const mdFile = (c.files || []).find((f) => f && f.path === "bundle.md");
     const md = c.bundleMd && typeof c.bundleMd.text === "string" ? c.bundleMd.text
-      : ((c.files || []).find((f) => f && f.path === "bundle.md") || {}).text;
+      : mdFile ? mdFile.text : undefined;
+    /** @type {ObjRead} */
     const next = (c.docFm && typeof c.docFm === "object" ? c.docFm : parseFm(md)) || {};
+    /** @type {ObjRead} */
     const heldFm = c.head ? parseFm(this.#text(c.bundleId)) || {} : {};
+    /** @param {unknown} v @returns {string | undefined} */
     const norm = (v) => JSON.stringify(v === undefined || v === null ? null : v);
     if (norm(next.work_kinds) === norm(heldFm.work_kinds)) return null;
     /* DEC-49 REGION is-work-kind-member */
@@ -585,7 +996,7 @@ export class ActionPlans {
     /* END DEC-49 REGION is-work-kind-member */
     const kinds = next.work_kinds;
     const bad = kinds !== undefined && kinds !== null
-      && (!Array.isArray(kinds) || kinds.some((k) => !WORK_KINDS.includes(k)));
+      && (!isList(kinds) || kinds.some((k) => !isIn(WORK_KINDS, k)));
     /* DEC-49 REGION is-work-kind-known */
     if (bad)
       return refusal("WORK_KIND_UNKNOWN", `work_kinds is a list drawn from ${WORK_KINDS.join(", ")}. Nothing was written.`,
@@ -598,80 +1009,87 @@ export class ActionPlans {
     return null;
   }
 
-  /** R27: the tables, projected from the promoted document in the promotion's transaction. */
+  /** R27: the tables, projected from the promoted document in the promotion's transaction.
+   *  @param {StepContext} c @returns {null} */
   project(c) {
     if (normalizeType(c.promotedType) !== ACTION_PLAN || !c.bundleMd || typeof c.bundleMd.text !== "string") return null;
     const id = c.bundleId, text = c.bundleMd.text;
     const log = logOf(text).filter((x) => !x.unreadable);
-    const heldRow = this.#one(`SELECT log_len FROM plans WHERE plan_id=?`, id);
+    const heldRow = /** @type {{ log_len: number } | null} this module's own `plans` row */ (this.#one(`SELECT log_len FROM plans WHERE plan_id=?`, id));
     const from = heldRow ? heldRow.log_len : 0;
-    for (const x of log.filter((y) => y.seq > from)) this.#apply(id, x);
+    /* an entry with no seq reads as seq 0 in the comparison, as `null > from` does */
+    for (const x of log.filter((y) => (y.seq ?? 0) > from)) this.#apply(id, /** @type {LoggedEntry} an entry of this module's own Plan Log */ (x));
+    /** @type {FrontMap} */
     const fm = parseFm(text) || {};
     /* R40, R46 (a): the plan's state is its document's `current_state` (open, paused or closed), which each act writes
        with its Plan Log entry; it is never derived from the log. */
-    this.sql.exec(`UPDATE plans SET state=?, log_len=? WHERE plan_id=?`, String(fm.current_state ?? "open"), log.length, id);
+    this.#exec(`UPDATE plans SET state=?, log_len=? WHERE plan_id=?`, String(fm.current_state ?? "open"), log.length, id);
     return null;
   }
 
+  /** @param {string} id @param {LoggedEntry} x @returns {void} */
   #apply(id, x) {
     const reason = typeof x.reason === "string" ? x.reason : null;
     const { seq, ...body } = x;
-    this.sql.exec(`INSERT OR REPLACE INTO plan_history (plan_id, seq, kind, author, at, reason, entry_json) VALUES (?,?,?,?,?,?,?)`,
+    this.#exec(`INSERT OR REPLACE INTO plan_history (plan_id, seq, kind, author, at, reason, entry_json) VALUES (?,?,?,?,?,?,?)`,
       id, seq, String(x.kind), String(x.author ?? ""), String(x.at ?? ""), reason, JSON.stringify(body));
-    const addSubject = (s, ord) => this.sql.exec(`INSERT OR REPLACE INTO plan_subjects (plan_id, seq, ord, skey, subject_json,
+    /** @param {SubjectItem} s @param {number} ord @returns {void} */
+    const addSubject = (s, ord) => this.#exec(`INSERT OR REPLACE INTO plan_subjects (plan_id, seq, ord, skey, subject_json,
         added_by, added_at, removed_seq) VALUES (?,?,?,?,?,?,?,NULL)`, id, seq, ord, s.key, JSON.stringify(s.subject), x.author, x.at);
     switch (x.kind) {
       case "open":
-        this.sql.exec(`INSERT OR REPLACE INTO plans (plan_id, project_id, title, state, opened_by, opened_at, log_len)
+        this.#exec(`INSERT OR REPLACE INTO plans (plan_id, project_id, title, state, opened_by, opened_at, log_len)
                        VALUES (?,?,?,?,?,?,0)`, id, String(x.project), String(x.title), "open", x.author, x.at);
         (x.subjects || []).forEach((s, i) => addSubject(s, i));
         break;
-      case "subject_add": addSubject({ key: x.key, subject: x.subject }, 0); break;
+      case "subject_add": addSubject(/** @type {SubjectItem} a subject_add entry's own key and subject */ ({ key: x.key, subject: x.subject }), 0); break;
       case "subject_remove":
-        this.sql.exec(`UPDATE plan_subjects SET removed_seq=? WHERE plan_id=? AND skey=? AND removed_seq IS NULL`, seq, id, x.key);
+        this.#exec(`UPDATE plan_subjects SET removed_seq=? WHERE plan_id=? AND skey=? AND removed_seq IS NULL`, seq, id, x.key);
         break;
       case "option_add": {
-        const ord = (this.#one(`SELECT COUNT(*) AS n FROM plan_options WHERE plan_id=?`, id) || { n: 0 }).n;
-        this.sql.exec(`INSERT OR REPLACE INTO plan_options (plan_id, option_id, ord, fields_json, disposition, proposal_id,
+        const ord = (/** @type {CountRow | null} this module's own count */ (this.#one(`SELECT COUNT(*) AS n FROM plan_options WHERE plan_id=?`, id)) || { n: 0 }).n;
+        this.#exec(`INSERT OR REPLACE INTO plan_options (plan_id, option_id, ord, fields_json, disposition, proposal_id,
                        created_by, created_at) VALUES (?,?,?,?,'open',?,?,?)`,
           id, x.option, ord, JSON.stringify(x.fields), x.proposal ?? null, x.author, x.at);
-        this.sql.exec(`INSERT OR REPLACE INTO plan_option_revisions (plan_id, option_id, rev, seq, fields_json, reason, author, at)
+        this.#exec(`INSERT OR REPLACE INTO plan_option_revisions (plan_id, option_id, rev, seq, fields_json, reason, author, at)
                        VALUES (?,?,1,?,?,NULL,?,?)`, id, x.option, seq, JSON.stringify(x.fields), x.author, x.at);
         if (x.proposal)
-          this.sql.exec(`UPDATE plan_option_proposals SET adopted_option=?, adopted_by=?, adopted_at=? WHERE proposal_id=?`,
+          this.#exec(`UPDATE plan_option_proposals SET adopted_option=?, adopted_by=?, adopted_at=? WHERE proposal_id=?`,
             x.option, x.author, x.at, x.proposal);
         break;
       }
       case "option_revise": {
-        const rev = (this.#one(`SELECT MAX(rev) AS r FROM plan_option_revisions WHERE plan_id=? AND option_id=?`, id, x.option) || {}).r || 0;
-        this.sql.exec(`UPDATE plan_options SET fields_json=? WHERE plan_id=? AND option_id=?`, JSON.stringify(x.fields), id, x.option);
-        this.sql.exec(`INSERT OR REPLACE INTO plan_option_revisions (plan_id, option_id, rev, seq, fields_json, reason, author, at)
+        const rr = /** @type {{ r: number | null } | null} this module's own `plan_option_revisions` row */ (this.#one(`SELECT MAX(rev) AS r FROM plan_option_revisions WHERE plan_id=? AND option_id=?`, id, x.option));
+        const rev = (rr ? rr.r : undefined) || 0;
+        this.#exec(`UPDATE plan_options SET fields_json=? WHERE plan_id=? AND option_id=?`, JSON.stringify(x.fields), id, x.option);
+        this.#exec(`INSERT OR REPLACE INTO plan_option_revisions (plan_id, option_id, rev, seq, fields_json, reason, author, at)
                        VALUES (?,?,?,?,?,?,?,?)`, id, x.option, rev + 1, seq, JSON.stringify(x.fields), reason, x.author, x.at);
         break;
       }
       case "dispose":
         for (const o of x.options || []) {
-          const rem = x.disposition === "chosen" ? (x.reminders || {})[o] ?? [] : null;
-          this.sql.exec(`UPDATE plan_options SET disposition=?, reminders_json=?, chosen_by=? WHERE plan_id=? AND option_id=?`,
+          const rem = x.disposition === "chosen" ? (x.reminders || NO_REMINDERS)[o] ?? [] : null;
+          this.#exec(`UPDATE plan_options SET disposition=?, reminders_json=?, chosen_by=? WHERE plan_id=? AND option_id=?`,
             x.disposition, rem === null ? null : JSON.stringify(rem), x.disposition === "chosen" ? x.author : null, id, o);
         }
         break;
       case "scenario_set": {
-        const v = (this.#one(`SELECT MAX(version) AS v FROM plan_scenarios WHERE plan_id=? AND scenario=?`, id, x.scenario) || {}).v || 0;
-        this.sql.exec(`INSERT OR REPLACE INTO plan_scenarios (plan_id, scenario, version, seq, name, phases_json, author, at)
+        const vr = /** @type {{ v: number | null } | null} this module's own `plan_scenarios` row */ (this.#one(`SELECT MAX(version) AS v FROM plan_scenarios WHERE plan_id=? AND scenario=?`, id, x.scenario));
+        const v = (vr ? vr.v : undefined) || 0;
+        this.#exec(`INSERT OR REPLACE INTO plan_scenarios (plan_id, scenario, version, seq, name, phases_json, author, at)
                        VALUES (?,?,?,?,?,?,?,?)`, id, x.scenario, v + 1, seq, x.name, JSON.stringify(x.phases), x.author, x.at);
         break;
       }
       case "checkpoint":
-        this.sql.exec(`INSERT OR REPLACE INTO plan_checkpoints (plan_id, scenario, version, phase, seq, judged, note, author, at)
+        this.#exec(`INSERT OR REPLACE INTO plan_checkpoints (plan_id, scenario, version, phase, seq, judged, note, author, at)
                        VALUES (?,?,?,?,?,?,?,?,?)`, id, x.scenario, x.version, x.phase, seq, x.judged, x.note ?? null, x.author, x.at);
         break;
       case "start":
-        this.sql.exec(`UPDATE plan_options SET action_id=?, started_by=?, started_at=? WHERE plan_id=? AND option_id=?`,
+        this.#exec(`UPDATE plan_options SET action_id=?, started_by=?, started_at=? WHERE plan_id=? AND option_id=?`,
           x.action, x.author, x.at, id, x.option);
         break;
       case "close":
-        this.sql.exec(`UPDATE plans SET closed_by=?, closed_at=?, close_reason=? WHERE plan_id=?`, x.author, x.at, reason, id);
+        this.#exec(`UPDATE plans SET closed_by=?, closed_at=?, close_reason=? WHERE plan_id=?`, x.author, x.at, reason, id);
         break;
       default: break;
     }
@@ -681,61 +1099,69 @@ export class ActionPlans {
    * THE ACTS
    * ===================================================================== */
 
-  /** R1–R3: open a plan in a project, about one or more matters. */
+  /** R1–R3: open a plan in a project, about one or more matters.
+   *  @param {PlanOpenArgs} [args] @returns {Answer<PlanOpened>} */
   planOpen(args = {}) {
     const { project, subjects, title, author, viewer } = args;
-    const m = this.#member(author);
-    if (m) return m;
+    if (!isNamed(author)) return machineCannotPlan();
     /* DEC-49 REGION is-plan-titled */
     if (!isLine(title, TITLE_MAX))
       return refusal("PLAN_NO_TITLE", `a plan's title is 1 to ${TITLE_MAX} characters with no quotation mark, backslash `
         + "or line break. Nothing was written.", { max: TITLE_MAX });
     /* END DEC-49 REGION is-plan-titled */
     const h = typeof project === "string" && project ? this.record.head(project) : null;
-    if (h && normalizeType(h.type) === "project") {
+    /* a head is read only for a project named by a non-empty string */
+    if (h && typeof project === "string" && normalizeType(h.type) === "project") {
       const seen = this.membership.existenceAct(project, viewer);
       if (seen) return seen;
     }
-    if (!h || normalizeType(h.type) !== "project" || !this.#sees(project, viewer))
+    if (typeof project !== "string" || !h || normalizeType(h.type) !== "project" || !this.#sees(project, viewer))
       return noSuchProject(typeof project === "string" && project ? project : null);
     const fence = this.membership.projectAuthority(project, author, "joined", "planOpen");
     if (fence) return fence;
     const s = this.#subjects(project, subjects, viewer);
-    if (!s.items) return s;
+    if (s.ok === false) return s;
     const at = this.now();
     const r = this.record.transact(() => {
       const id = planId(this.record.allocId("PLN", at.slice(0, 4)).id);
+      /** @type {LogEntry} */
       const entry = { kind: "open", project, title: title.trim(), subjects: s.items, author, at };
       const text = planDoc({ id, project, title: title.trim(), author, at, entry });
+      /** @type {FrontMap} */
       const fm = parseFm(text) || {};
       const p = this.promotion.promote({ bundleId: id, base: null, snapKey: this.#snap(), author,
         files: [{ path: "bundle.md", text }],
         meta: { object_type: ACTION_PLAN, title: fm.title, current_state: fm.current_state, created: fm.created,
                 last_updated: fm.last_updated }, [ACT]: true });
-      return p.ok ? { ok: true, id } : p;
+      /** @type {{ ok: true, id: string }} */
+      const made = { ok: true, id };
+      return p.ok ? made : p;
     });
     if (!r.ok) return r;
     return { ok: true, id: r.id, project, title: title.trim(), state: "open", opened_by: author, at,
              subjects: s.items.map((x) => ({ subject: x.subject, ...this.#support(x.subject, project, viewer) })) };
   }
 
-  /** R4: add a matter to an open plan. */
+  /** R4: add a matter to an open plan. @param {PlanSubjectArgs} [args] @returns {Answer<SubjectChanged>} */
   planSubjectAdd(args = {}) { return this.#subjectAct("add", args); }
-  /** R4: remove a matter from an open plan; options serving it keep it and read `subject_removed` (R8). */
+  /** R4: remove a matter from an open plan; options serving it keep it and read `subject_removed` (R8).
+   *  @param {PlanSubjectArgs} [args] @returns {Answer<SubjectChanged>} */
   planSubjectRemove(args = {}) { return this.#subjectAct("remove", args); }
+  /** @param {"add" | "remove"} kind @param {PlanSubjectArgs} [args] @returns {Answer<SubjectChanged>} */
   #subjectAct(kind, { plan, subject, reason, author, viewer } = {}) {
-    const m = this.#member(author);
-    if (m) return m;
+    if (!isNamed(author)) return machineCannotPlan();
     const o = this.#openPlan(plan, author, viewer, kind === "add" ? "planSubjectAdd" : "planSubjectRemove");
     if (o.r) return o.r;
     const p = o.p;
     const bad = refuseReason(reason, true);
     if (bad) return bad;
-    let entry;
+    /** @type {{ kind: string, subject: Subject, key: string }} */
+    let named;
     if (kind === "add") {
       const s = this.#subjects(p.project, [subject], viewer, { plan: p.id });
-      if (!s.items) return s;
-      entry = { kind: "subject_add", subject: s.items[0].subject, key: s.items[0].key };
+      if (s.ok === false) return s;
+      const first = found(s.items[0], "Cannot read properties of undefined (reading 'subject')");
+      named = { kind: "subject_add", subject: first.subject, key: first.key };
     } else {
       const s = normSubject(subject);
       const held = this.#subjectsOf(p.id);
@@ -744,9 +1170,10 @@ export class ActionPlans {
         return refuseMalformed("the plan is not about that matter, so it cannot be removed. Nothing was written.", 0);
       if (held.length === 1)
         return refuseNoSubject(localize("action-plans.index.a_plan_is_about_at", "a plan is about at least one matter, and that is its last. Close the plan instead. Nothing was written."), 0);
-      entry = { kind: "subject_remove", key, subject: held.find((x) => x.key === key).subject };
+      named = { kind: "subject_remove", key, subject: found(held.find((x) => x.key === key), "Cannot read properties of undefined (reading 'subject')").subject };
     }
-    Object.assign(entry, { reason: reason.trim(), author, at: this.now() });
+    /* the reason passed R4's text rule above, so it is a line; `str` trims it */
+    const entry = Object.assign(named, { reason: str(reason), author, at: this.now() });
     const w = this.#append(p, entry, { blurb: kind === "add" ? "Matter added" : "Matter removed" });
     if (!w.ok) return w;
     const served = kind === "remove" ? this.#options(p.id).filter((x) => (x.fields.subjects || []).some((y) => subjectKey(y) === entry.key))
@@ -851,7 +1278,7 @@ export class ActionPlans {
       const n = (this.#one(`SELECT COUNT(*) AS n FROM plan_option_proposals WHERE plan_id=?`, p.id) || { n: 0 }).n + 1;
       const id = `${p.id}/proposal/${n}`;
       const ord = machine ? (this.#one(`SELECT COUNT(*) AS n FROM plan_option_proposals WHERE run=?`, gate.run.run) || { n: 0 }).n + 1 : null;
-      this.sql.exec(`INSERT INTO plan_option_proposals (proposal_id, plan_id, n, fields_json, why, proposer, machine, run,
+      this.#exec(`INSERT INTO plan_option_proposals (proposal_id, plan_id, n, fields_json, why, proposer, machine, run,
                      skill_version, sources_json, run_ord, at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
         id, p.id, n, JSON.stringify(f.fields), why.trim(), who, machine ? 1 : 0, machine ? gate.run.run : null, skill,
         srcs ? JSON.stringify(srcs) : null, ord, at);
@@ -1629,7 +2056,7 @@ export class ActionPlans {
     this.record.transact(() => {
       let n = (this.#one(`SELECT MAX(n) AS n FROM plan_marks WHERE plan_id=?`, p.id) || {}).n || 0;
       for (const m of good)
-        this.sql.exec(`INSERT INTO plan_marks (plan_id, n, kind, mark_json, cause_json, at) VALUES (?,?,?,?,?,?)`,
+        this.#exec(`INSERT INTO plan_marks (plan_id, n, kind, mark_json, cause_json, at) VALUES (?,?,?,?,?,?)`,
           p.id, ++n, m.kind, JSON.stringify(m), JSON.stringify(c), at);
     });
     return { ok: true, plan: p.id, written: good.length, skipped, at };
@@ -2105,7 +2532,7 @@ export class ActionPlans {
       const p = this.#plan(r.plan, null);
       if (!p) return;
       const wk = this.#workKinds(p.project);
-      this.sql.exec(`INSERT OR IGNORE INTO plan_runs (run, plan_id, project_id, work_kinds_json, opened_at) VALUES (?,?,?,?,?)`,
+      this.#exec(`INSERT OR IGNORE INTO plan_runs (run, plan_id, project_id, work_kinds_json, opened_at) VALUES (?,?,?,?,?)`,
         r.run, p.id, p.project, wk.state === "stated" ? JSON.stringify(wk.kinds) : null, this.now());
     } catch { /* a listener never changes the run (ai-runs R43) */ }
   }
@@ -2236,12 +2663,15 @@ const NO_SUCH_PLAN_DETAIL = "no action plan answers to that id here. A plan in a
 const NO_SUCH_PLAN_FIXED = new Set(["ok", "reason", "code", "check", "translation", "plan", "detail"]);
 /** R22: the one answer to "no plan the caller may read answers to this id", in `standards` R17's form. Writes nothing
  *  and never throws. */
+/** @param {unknown} planIdAsked @param {RefusalFields | null} [extra] @returns {Refusal} */
 export function noSuchPlan(planIdAsked, extra = null) {
+  /** @type {[string, RefusalValue][]} */
   let own = [];
   try {
     if (extra && typeof extra === "object" && !Array.isArray(extra))
       own = Object.entries(extra).filter(([k]) => !NO_SUCH_PLAN_FIXED.has(k));
   } catch { own = []; }
+  /** @type {string | null} */
   let plan = null;
   try { plan = planIdAsked === undefined || planIdAsked === null ? null : String(planIdAsked); } catch { plan = null; }
   /* DEC-49 REGION is-plan-seen */
@@ -2253,6 +2683,7 @@ export function noSuchPlan(planIdAsked, extra = null) {
 
 /** R1, R4, R33, R39, R40 (K2851): the one site that mints MACHINE_CANNOT_PLAN (C-124.1, K231): a plan's own acts are a
  *  named member's. `plan-work` answers through it. Writes nothing and never throws. */
+/** @param {RefusalFields | null} [extra] @returns {Refusal} */
 export function machineCannotPlan(extra = null) {
   /* DEC-49 REGION is-plan-member */
   return refusal("MACHINE_CANNOT_PLAN", "an action plan is opened, changed and closed by a named member; a machine "
@@ -2262,6 +2693,7 @@ export function machineCannotPlan(extra = null) {
 }
 
 /** R1: an inquiry absent or unseen is one answer. */
+/** @param {unknown} inquiry @param {RefusalFields | null} [extra] @returns {Refusal} */
 export function refuseNoSuchInquiry(inquiry, extra = null) {
   /* DEC-49 REGION is-inquiry-seen */
   return refusal("NO_SUCH_INQUIRY", "no question answers to that id here; one you may not see is answered exactly as one "
@@ -2270,6 +2702,7 @@ export function refuseNoSuchInquiry(inquiry, extra = null) {
 }
 
 /** R1, R4: a plan is about 1 to 50 matters; `count` is how many the act would leave or name. */
+/** @param {string} detail @param {number | null} [count] @returns {Refusal} */
 export function refuseNoSubject(detail, count) {
   /* DEC-49 REGION is-plan-subjects */
   return refusal("PLAN_NO_SUBJECT", detail || `a plan is about 1 to ${SUBJECTS_MAX} matters. Nothing was written.`,
@@ -2278,6 +2711,7 @@ export function refuseNoSubject(detail, count) {
 }
 
 /** R1, R4: a matter that is not one, named twice, measured by no standard named, or not in the plan. */
+/** @param {string} detail @param {number | null} [index] @returns {Refusal} */
 export function refuseMalformed(detail, index) {
   /* DEC-49 REGION is-subject-shaped */
   return refusal("SUBJECT_MALFORMED", detail || word("refusal.SUBJECT_MALFORMED"), { index: index ?? null });
@@ -2285,6 +2719,7 @@ export function refuseMalformed(detail, index) {
 }
 
 /** R4, R9, R13, R14, R16, R18, R20, R30: a closed plan takes no act. */
+/** @param {string} plan @returns {Refusal} */
 export function refusePlanClosed(plan) {
   /* DEC-49 REGION is-plan-open */
   return refusal("PLAN_CLOSED", "this plan is closed; it stays readable and nothing is added to it. Nothing was written.",
@@ -2294,6 +2729,7 @@ export function refusePlanClosed(plan) {
 
 /** R4's text rule: a reason of 1 to 500 characters with no quote, backslash or line break; `needed` says whether one is
  *  required (one given where it is not is still held to the rule). Null when it passes. */
+/** @param {unknown} reason @param {boolean} needed @returns {Refusal | null} */
 export function refuseReason(reason, needed) {
   const given = reason !== undefined && reason !== null && reason !== "";
   /* DEC-49 REGION is-reason-given */
@@ -2305,6 +2741,7 @@ export function refuseReason(reason, needed) {
 }
 
 /** R26: an input carrying a cost, budget, assignee, hours or significance score is refused; null when it carries none. */
+/** @param {unknown} args @returns {Refusal | null} */
 export function refuseKeys(args) {
   const found = isObj(args) ? REFUSED_KEYS.filter((k) => k in args) : [];
   /* DEC-49 REGION is-no-cost-or-score */
@@ -2316,6 +2753,7 @@ export function refuseKeys(args) {
 }
 
 /** R13, R9, R18: the first option the plan does not hold. */
+/** @param {unknown} option the option as named @returns {Refusal} */
 export function refuseNoSuchOption(option) {
   /* DEC-49 REGION is-option-held */
   return refusal("NO_SUCH_OPTION", `the plan holds no option ${option === null || option === undefined ? "(none named)"
@@ -2324,6 +2762,7 @@ export function refuseNoSuchOption(option) {
 }
 
 /** R11, R41: no proposal, or no standing offer, of a plan the caller may see answers to what was named. */
+/** @param {string} detail @param {RefusalFields | null} [extra] @returns {Refusal} */
 export function refuseNoSuchProposal(detail, extra = null) {
   /* DEC-49 REGION is-proposal-seen */
   return refusal("NO_SUCH_PLAN_PROPOSAL", detail || "no proposal answers to that id in a plan this caller may see. Nothing was "
@@ -2332,6 +2771,7 @@ export function refuseNoSuchProposal(detail, extra = null) {
 }
 
 /** R31, R34: a run that is not a planning run of this plan. */
+/** @param {string | null | undefined} run @returns {Refusal} */
 export function refuseRunOtherPlan(run) {
   /* DEC-49 REGION is-run-of-plan */
   return refusal("PROPOSAL_RUN_OTHER_PLAN", localize("action-plans.index.run_string_is_not_a", "run {String} is not a planning run of this plan. Nothing was written.", { String: String(String(run ?? "").slice(0, 80)) }), { run: run ?? null });
@@ -2340,6 +2780,7 @@ export function refuseRunOtherPlan(run) {
 
 /** K248: a provider this host has not been given. The act or read that needs it refuses, naming it, and never answers
  *  as though its part were empty. */
+/** @param {string} provider @returns {Refusal} */
 export function refuseProviderUnavailable(provider) {
   /* DEC-49 REGION is-provider-present */
   return refusal("PLAN_PROVIDER_UNAVAILABLE", `this answer reads the ${provider} module, which this instance does not have `
@@ -2348,7 +2789,8 @@ export function refuseProviderUnavailable(provider) {
 }
 
 class ProviderAbsent extends Error {
-  constructor(provider) { super(localize("action-plans.index.action_plans_provider_was_not", "action-plans: {provider} was not given", { provider: String(provider) })); this.provider = provider; }
+  /** @param {string} provider */
+  constructor(provider) { super(localize("action-plans.index.action_plans_provider_was_not", "action-plans: {provider} was not given", { provider: String(provider) })); /** @type {string} */ this.provider = provider; }
 }
 
 /* Every service answers PROVIDER_UNAVAILABLE, rather than throwing or answering in part, when a provider it reads is
