@@ -151,6 +151,32 @@ import { followRefusal } from "./checks.mjs";
  * @storedrows portal_snapshots
  */
 /**
+ * R22: an end date setting of a follow, as this module reads `follow_ends`.
+ * @typedef {{seq: number, follow_id: number, ends: string | null, by: string | null, at: string}} FollowEndRow
+ * @storedrows follow_ends
+ */
+/**
+ * R4, R6: a per-meeting capture taken, as this module reads `per_meeting_captures`.
+ * @typedef {{address: string, meeting: string, bundle_id: string, due_at: string, taken_at: string, lateness_ms: number,
+ *   outcome: string}} PerMeetingCaptureRow
+ * @storedrows per_meeting_captures
+ */
+/**
+ * R10 (G46): a piece of a snapshot's rows, as this module reads `portal_snapshot_parts`.
+ * @typedef {{follow_id: number, seq: number, part: number, bundle_id: string | null, chunk: string}} SnapshotPartRow
+ * @storedrows portal_snapshot_parts
+ */
+/**
+ * R20, R21: a version a policy watch has seen, as this module reads `policy_versions`.
+ * @typedef {{change_id: number, follow_id: number, seq: number, capture_sha: string, bundle_id: string | null, at: string}} PolicyVersionRow
+ * @storedrows policy_versions
+ */
+/**
+ * R32: a setting or taking off of a member's watch mark, as this module reads `watch_marks`.
+ * @typedef {{seq: number, item: string, bundle_id: string | null, member: string, on_mark: number, at: string}} WatchMarkRow
+ * @storedrows watch_marks
+ */
+/**
  * R33: a second-look flag, as this module reads `second_looks`.
  * @typedef {{flag_id: number, item: string, bundle_id: string | null, raised_by: string, note: string, at: string,
  *   cleared_by: string | null, cleared_at: string | null}} SecondLookRow
@@ -260,6 +286,13 @@ function watchEndRefusal(detail, extra = {}) {
 }
 /** @param {string | null | undefined} v */
 const json = (v) => { try { return v == null ? null : JSON.parse(v); } catch { return null; } };
+/* This module's own columns read back as it wrote them (`json`'s null for none, or for text it cannot read). */
+/** R1, R7–R10: a follow's subject (`follows.subject`); unreadable, it holds no member. @param {string} v @returns {FollowSubject} */
+const subjectOf = (v) => /** @type {FollowSubject} */ (json(v) || {});
+/** R8: a follow's gate (`follows.gated`), null for a public register. @param {string | null} v @returns {Gate | null} */
+const gateOf = (v) => /** @type {Gate | null} */ (json(v));
+/** G21: how far a body's read has gone (`follows.body_cursor`), null before its first read. @param {string | null} v @returns {BodyCursor | null} */
+const cursorOf = (v) => /** @type {BodyCursor | null} */ (json(v));
 /** @param {string} s */
 const ms = (s) => Date.parse(s);
 /** @param {number} t */
@@ -272,6 +305,29 @@ function wholeSecondFrom(v) {
   if (!Number.isFinite(t)) return null;
   try { return instant(Math.ceil(t / 1000) * 1000); } catch { return null; }
 }
+
+/**
+ * Rows of this module's own tables (R17), read by SQL: `tables` names each table the statement reads (its keys), and
+ * the store runs the statement with its bindings.
+ * @carriestable keys
+ * @param {{[table: string]: true}} tables
+ * @param {SqlHandle} store
+ * @param {string} query
+ * @param {...unknown} bindings
+ * @returns {readonly Row[]}
+ */
+function tableRows(tables, store, query, ...bindings) { return [...store.exec(query, ...bindings)]; }
+/**
+ * The first row a statement reads of this module's own tables (R17), or null: `tables` names each table the statement
+ * reads (its keys).
+ * @carriestable keys
+ * @param {{[table: string]: true}} tables
+ * @param {SqlHandle} store
+ * @param {string} query
+ * @param {...unknown} bindings
+ * @returns {Row | null}
+ */
+function tableRow(tables, store, query, ...bindings) { const r = [...store.exec(query, ...bindings)]; return r[0] ?? null; }
 
 /* ---- the instance (K61) ---- */
 
@@ -448,7 +504,7 @@ export class Following {
   }
   /* G21: a followed body whose read is not yet whole is due again at once. */
   /** @param {FollowRow} f @returns {boolean} */
-  #pending(f) { const c = f.kind === "body" ? /** @type {BodyCursor | null} */ (json(f.body_cursor)) : null; return !!c && !c.done; }
+  #pending(f) { const c = f.kind === "body" ? cursorOf(f.body_cursor) : null; return !!c && !c.done; }
   /* R19: a per-meeting watch's next capture instant, or null when it is unscheduled. */
   /** @param {string} address */
   #meetingDue(address) {
@@ -479,7 +535,7 @@ export class Following {
     this.#sql.exec(`INSERT INTO follows (kind, subject, home, author, from_day, until_day, cadence, gated, at, last_read, last_outcome)
                     VALUES (?,?,?,?,?,?,?,?,?,?,?)`, kind, JSON.stringify(subject), home, author, from, until, cadence,
                    gated ? JSON.stringify(gated) : null, at, lastRead, lastRead ? "held" : null);
-    const id = Number(/** @type {{n: number}} */ (this.#one(`SELECT max(follow_id) AS n FROM follows`)).n);
+    const id = Number(/** @type {{n: number}} */ (tableRow({ follows: true }, this.#sql, `SELECT max(follow_id) AS n FROM follows`)).n);
     if (ends) this.#sql.exec(`INSERT INTO follow_ends (follow_id, ends, by, at) VALUES (?,?,?,?)`, id, ends, author, at);
     this.#tell(id, lastRead ? this.#nextDue(id) : at);
     return { ok: true, follow: id, kind, at, ends: ends || null, ...(kind === "register" && !subject.render ? { form: "static", note: STATIC_ONLY } : {}) };
@@ -498,7 +554,7 @@ export class Following {
   /* R22: a follow's present end date (the latest setting), or null. */
   /** @param {unknown} id @returns {string | null} */
   #endsOf(id) {
-    const r = /** @type {{ends: string | null} | null} */ (this.#one(`SELECT ends FROM follow_ends WHERE follow_id=? ORDER BY seq DESC LIMIT 1`, Number(id)));
+    const r = /** @type {{ends: string | null} | null} */ (tableRow({ follow_ends: true }, this.#sql, `SELECT ends FROM follow_ends WHERE follow_id=? ORDER BY seq DESC LIMIT 1`, Number(id)));
     return r ? r.ends ?? null : null;
   }
   /* R22: the instant a follow's end day is over: the start of the next local day in the instance's zone. */
@@ -509,7 +565,7 @@ export class Following {
   /* R22: every live follow whose end day is over is ended by itself, once, with no one as its ender; its listeners told. */
   /** @param {number} nowMs */
   #endExpired(nowMs) {
-    for (const r of /** @type {{follow_id: number, ends: string}[]} */ (this.#rows(`SELECT f.follow_id, e.ends FROM follows f JOIN follow_ends e ON e.follow_id = f.follow_id
+    for (const r of /** @type {readonly {follow_id: number, ends: string}[]} */ (tableRows({ follows: true, follow_ends: true }, this.#sql, `SELECT f.follow_id, e.ends FROM follows f JOIN follow_ends e ON e.follow_id = f.follow_id
                                 AND e.seq = (SELECT max(seq) FROM follow_ends WHERE follow_id = f.follow_id)
                                 WHERE f.ended_at IS NULL AND e.ends IS NOT NULL`))) {
       const end = this.#endInstant(r.ends);
@@ -598,7 +654,7 @@ export class Following {
     return at;
   }
   /** @param {unknown} id @returns {FollowRow | null} */
-  #follow(id) { const n = Number(id); return Number.isSafeInteger(n) ? /** @type {FollowRow | null} */ (this.#one(`SELECT * FROM follows WHERE follow_id=?`, n)) : null; }
+  #follow(id) { const n = Number(id); return Number.isSafeInteger(n) ? /** @type {FollowRow | null} */ (tableRow({ follows: true }, this.#sql, `SELECT * FROM follows WHERE follow_id=?`, n)) : null; }
 
   /** R7, R8: a member switching a watch on for a register. @param {{address?: unknown, render?: unknown, gated?: unknown, cadence?: unknown, home?: unknown, ends?: unknown, proceeding?: unknown, author?: unknown, viewer?: unknown}} [args] */
   followRegister({ address, render = false, gated = null, cadence = null, home = null, ends = null, proceeding = null, author, viewer = null } = {}) {
@@ -698,7 +754,7 @@ export class Following {
     if (!c) return refuse("BAD_FOLLOW_CADENCE", localize("following.index.a_follow_is_read_daily_4", "a follow is read daily or at a longer cadence: {FOLLOW_CADENCES}", { FOLLOW_CADENCES: String(FOLLOW_CADENCES.join(", ")) }));
     const e = this.#endsGiven(ends);
     if (e.bad) return refuse("WATCH_END_REFUSED", e.bad);
-    const held = /** @type {{follow_id: number, subject: string}[]} */ (this.#rows(`SELECT follow_id, subject FROM follows WHERE kind='portal' AND ended_at IS NULL`))
+    const held = /** @type {readonly {follow_id: number, subject: string}[]} */ (tableRows({ follows: true }, this.#sql, `SELECT follow_id, subject FROM follows WHERE kind='portal' AND ended_at IS NULL`))
       .find((x) => { const s = /** @type {FollowSubject | null} */ (json(x.subject)); return s && s.address === q && s.key === key.trim(); });
     if (held) return { ok: true, already: true, follow: Number(held.follow_id) };
     return this.#insert("portal", { kind: "portal", address: q, key: key.trim() }, { home, author, cadence: c, ends: e.ends });
@@ -737,7 +793,7 @@ export class Following {
     const out = [];
     const view = this.view(), zone = this.zone();
     for (const sub of this.#perMeetingSubjects(nowMs)) {
-      const link = /** @type {PerMeetingLinkRow | null} */ (this.#one(`SELECT * FROM per_meeting_links WHERE address=? ORDER BY seq DESC LIMIT 1`, sub.address));
+      const link = /** @type {PerMeetingLinkRow | null} */ (tableRow({ per_meeting_links: true }, this.#sql, `SELECT * FROM per_meeting_links WHERE address=? ORDER BY seq DESC LIMIT 1`, sub.address));
       const base = { kind: "meeting", address: sub.address, bundle: sub.bundle };
       if (!link || !link.body) { out.push({ ...base, unscheduled: word("following.unscheduled.watch_names_body") }); continue; }
       const n = noticeRule(view, link.notice);
@@ -751,7 +807,7 @@ export class Following {
       if (m.why) { out.push({ ...base, body: link.body, unscheduled: m.why }); continue; }
       let next = null, why = null;
       for (const meeting of m.meetings) {
-        if (this.#one(`SELECT 1 AS x FROM per_meeting_captures WHERE address=? AND meeting=?`, sub.address, meeting.instant)) continue;
+        if (tableRow({ per_meeting_captures: true }, this.#sql, `SELECT 1 AS x FROM per_meeting_captures WHERE address=? AND meeting=?`, sub.address, meeting.instant)) continue;
         const d = dueBefore(meeting, n.rule, view);
         if (d.why) { why = d.why; continue; }
         if (ms(meeting.instant) < since) continue;
@@ -768,7 +824,7 @@ export class Following {
   /* R12: each live follow's next read: due daily (or at its longer cadence) from its last read; never read, now. */
   /** @param {number} nowMs */
   #followPlan(nowMs) {
-    return /** @type {FollowRow[]} */ (this.#rows(`SELECT * FROM follows WHERE ended_at IS NULL ORDER BY follow_id`)).map((f) => {
+    return /** @type {readonly FollowRow[]} */ (tableRows({ follows: true }, this.#sql, `SELECT * FROM follows WHERE ended_at IS NULL ORDER BY follow_id`)).map((f) => {
       const iv = MONITOR_CADENCE_MS[f.cadence] ?? MONITOR_CADENCE_MS.daily;
       const due = f.last_read && !this.#pending(f) ? ms(f.last_read) + iv : null;
       return { kind: "follow", follow: f, id: Number(f.follow_id), due_at: due == null ? null : instant(due), dueMs: due ?? 0 };
@@ -871,9 +927,9 @@ export class Following {
   /* One follow's read, by its kind. */
   /** @param {FollowRow} f @param {number} nowMs */
   async #readFollow(f, nowMs) {
-    const subject = /** @type {FollowSubject} */ (json(f.subject) || {});
+    const subject = subjectOf(f.subject);
     const at = instant(nowMs);
-    const gated = /** @type {Gate | null} */ (json(f.gated));
+    const gated = gateOf(f.gated);
     let r;
     if (f.kind === "policy" && typeof subject.access === "string" && POLICY_GATED_ACCESS.includes(subject.access)) {
       /* R20, R8, R15: a policy behind an account or a fee is never read on the tick, nothing fetched */
@@ -906,7 +962,7 @@ export class Following {
   /** @param {FollowRow} f @param {string | undefined} address @param {number} nowMs @param {{render?: boolean, reading?: ((bytes: Uint8Array, locator: string, at: string) => object | null) | null, member?: string | null, credential?: unknown, notPublic?: boolean, title?: string | null, home?: string | null}} [opts] */
   async #take(f, address, nowMs, { render = false, reading = null, member = null, credential = null, notPublic = false, title = null,
                                    home = f.home } = {}) {
-    const held = /** @type {FollowReadRow | null} */ (this.#one(`SELECT * FROM follow_reads WHERE follow_id=? AND address=?`, f.follow_id, address));
+    const held = /** @type {FollowReadRow | null} */ (tableRow({ follow_reads: true }, this.#sql, `SELECT * FROM follow_reads WHERE follow_id=? AND address=?`, f.follow_id, address));
     const opts = { cls: member ? "member" : "daemon", member: !!member, sessMember: member || null,
       captureRequest: { locator: address, purpose: FOLLOW_PURPOSE, agent: null, render: render === true,
         ...(held ? { heldSha: held.capture_sha } : {}), ...(credential ? { credential } : {}) } };
@@ -979,7 +1035,7 @@ export class Following {
     /** @param {string} address @param {boolean} imports @param {boolean} held */
     const pageOf = async (address, imports, held) => {
       if (held) {
-        const h = /** @type {{capture_sha: string} | null} */ (this.#one(`SELECT capture_sha FROM follow_reads WHERE follow_id=? AND address=?`, f.follow_id, address));
+        const h = /** @type {{capture_sha: string} | null} */ (tableRow({ follow_reads: true }, this.#sql, `SELECT capture_sha FROM follow_reads WHERE follow_id=? AND address=?`, f.follow_id, address));
         const p = h ? parsed(await this.#bytes(h.capture_sha), address) : null;
         if (p) return { ...p, walk: true };
       }
@@ -1033,7 +1089,7 @@ export class Following {
         const m = p.rows[st.idx];
         const key = matterAddress(client, m.ids.MatterId);
         const now = enactmentOf(m);
-        const held = /** @type {{facts: string | null} | null} */ (this.#one(`SELECT facts FROM follow_reads WHERE follow_id=? AND address=?`, f.follow_id, key));
+        const held = /** @type {{facts: string | null} | null} */ (tableRow({ follow_reads: true }, this.#sql, `SELECT facts FROM follow_reads WHERE follow_id=? AND address=?`, f.follow_id, key));
         if (held && JSON.stringify(json(held.facts)) === JSON.stringify(now)) continue;
         const t = await read(key, false);
         if (!t && truncated) break;
@@ -1078,7 +1134,7 @@ export class Following {
     const t = await this.#take(f, s.address, nowMs, { title: word("following.title.portal_snapshot", { address: s.address }) });
     if (t.failed) return { read: { follow: Number(f.follow_id), kind: "portal", outcome: "failed" }, failed: [{ follow: Number(f.follow_id), ...t.failed }], outcome: "failed" };
     /* G46 (R-OLD): a capture held without its snapshot (a read that failed after `#take` held it) is written once, not answered unchanged */
-    if (t.same && this.#one(`SELECT 1 AS n FROM portal_snapshots WHERE follow_id=? AND capture_sha=?`, f.follow_id, t.sha))
+    if (t.same && tableRow({ portal_snapshots: true }, this.#sql, `SELECT 1 AS n FROM portal_snapshots WHERE follow_id=? AND capture_sha=?`, f.follow_id, t.sha))
       return { read: { follow: Number(f.follow_id), kind: "portal", outcome: "unchanged", capture: t.sha }, outcome: "unchanged" };
     const bytes = await this.#bytes(t.sha);
     let ds;
@@ -1091,7 +1147,7 @@ export class Following {
     const stored = ds.rows ? storedRows(ds.rows) : { value: null, pieces: [] };
     /* the snapshot row and its pieces are one write: a throw leaves neither (G46) */
     const write = () => {
-      const seq = Number(/** @type {{n: number}} */ (this.#one(`SELECT COALESCE(max(seq), 0) + 1 AS n FROM portal_snapshots WHERE follow_id=?`, f.follow_id)).n);
+      const seq = Number(/** @type {{n: number}} */ (tableRow({ portal_snapshots: true }, this.#sql, `SELECT COALESCE(max(seq), 0) + 1 AS n FROM portal_snapshots WHERE follow_id=?`, f.follow_id)).n);
       this.#sql.exec(`INSERT INTO portal_snapshots (follow_id, seq, capture_sha, bundle_id, at, rows, why) VALUES (?,?,?,?,?,?,?)`,
                      f.follow_id, seq, t.sha, t.bundle, at, stored.value, ds.why || null);
       stored.pieces.forEach((chunk, part) => this.#sql.exec(`INSERT INTO portal_snapshot_parts (follow_id, seq, part, bundle_id, chunk) VALUES (?,?,?,?,?)`,
@@ -1112,7 +1168,7 @@ export class Following {
     const v = json(snap.rows);
     if (Array.isArray(v)) return v;
     if (!v || typeof v !== "object" || !Number.isInteger(v.parts)) return null;
-    const chunks = /** @type {{chunk: string}[]} */ (this.#rows(`SELECT chunk FROM portal_snapshot_parts WHERE follow_id=? AND seq=? ORDER BY part`, snap.follow_id, snap.seq));
+    const chunks = /** @type {readonly {chunk: string}[]} */ (tableRows({ portal_snapshot_parts: true }, this.#sql, `SELECT chunk FROM portal_snapshot_parts WHERE follow_id=? AND seq=? ORDER BY part`, snap.follow_id, snap.seq));
     if (chunks.length !== v.parts) return null;
     return json(chunks.map((c) => c.chunk).join("")) || null;
   }
@@ -1121,7 +1177,7 @@ export class Following {
   async refreshRegister({ follow, author, credential = null, price = null } = {}) {
     const f = this.#follow(follow);
     if (!f || f.ended_at || !["register", "person-query"].includes(f.kind)) return refuse("NO_SUCH_FOLLOW", localize("following.index.no_live_register_follow", "no live register follow by that id is held"));
-    const gated = /** @type {Gate | null} */ (json(f.gated));
+    const gated = gateOf(f.gated);
     if (!gated) return refuse("NOT_GATED", localize("following.index.public_register_read_tick", "a public register is read on the tick; a member's refresh is for one behind an account or a fee"));
     if (!said(author) || isMachineIdentity(author) || author !== f.author)
       return refuse("NOT_THE_FOLLOWER", localize("following.index.only_follower_refreshes", "only the member who follows this register refreshes it, with their own credential"));
@@ -1129,7 +1185,7 @@ export class Following {
       return refuse("PRICE_FIRST", localize("following.index.this_register_charges_price_the", "this register charges {price}; the refresh runs only once that price is accepted as shown", { price: String(gated.price) }), { price: gated.price });
     if (gated.kind === "account" && (!credential || typeof credential !== "object"))
       return refuse("NO_CREDENTIAL", localize("following.index.account_gated_member_credential", "an account-gated register is read with the member's own credential"));
-    const s = /** @type {FollowSubject} */ (json(f.subject) || {});
+    const s = subjectOf(f.subject);
     const t = await this.#take(f, s.address, this.now(), { render: s.render === true, member: author, credential, notPublic: true,
       title: word("following.title.refreshed_member", { address: s.address }) });
     if (t.failed) return refuse("NOT_READ", t.failed.reason);
@@ -1190,8 +1246,8 @@ export class Following {
     const held = this.#heldPolicies();
     if (!held) return;
     const live = new Map();
-    for (const w of /** @type {{follow_id: number, subject: string}[]} */ (this.#rows(`SELECT follow_id, subject FROM follows WHERE kind='policy' AND ended_at IS NULL`))) {
-      const s = /** @type {FollowSubject} */ (json(w.subject) || {});
+    for (const w of /** @type {readonly {follow_id: number, subject: string}[]} */ (tableRows({ follows: true }, this.#sql, `SELECT follow_id, subject FROM follows WHERE kind='policy' AND ended_at IS NULL`))) {
+      const s = subjectOf(w.subject);
       live.set(`${s.standard}\n${s.address}`, Number(w.follow_id));
     }
     for (const [key, id] of live) {
@@ -1234,7 +1290,7 @@ export class Following {
     const base = { follow: Number(f.follow_id), kind: "policy", standard: s.standard };
     if (t.failed) return { read: { ...base, outcome: "failed" }, failed: [{ ...base, ...t.failed }], outcome: "failed" };
     if (t.same) return { read: { ...base, outcome: "unchanged", capture: t.sha }, outcome: "unchanged" };
-    const prev = /** @type {{seq: number, capture_sha: string, at: string} | null} */ (this.#one(`SELECT seq, capture_sha, at FROM policy_versions WHERE follow_id=? ORDER BY seq DESC LIMIT 1`, f.follow_id));
+    const prev = /** @type {{seq: number, capture_sha: string, at: string} | null} */ (tableRow({ policy_versions: true }, this.#sql, `SELECT seq, capture_sha, at FROM policy_versions WHERE follow_id=? ORDER BY seq DESC LIMIT 1`, f.follow_id));
     const at = instant(nowMs);
     this.#sql.exec(`INSERT INTO policy_versions (follow_id, seq, capture_sha, bundle_id, at) VALUES (?,?,?,?,?)`,
                    f.follow_id, (prev ? Number(prev.seq) : 0) + 1, t.sha, t.bundle, at);
@@ -1265,9 +1321,9 @@ export class Following {
     if (since !== null && since !== undefined && lo === null)
       return { ok: true, changes: [], cursor: null, since_invalid: true,
                note: word("following.note.since_instant_policy") };
-    const from = said(String(after ?? "")) ? /** @type {{change_id: number, at: string} | null} */ (this.#one(`SELECT change_id, at FROM policy_versions WHERE change_id=?`, Number(after))) : null;
+    const from = said(String(after ?? "")) ? /** @type {{change_id: number, at: string} | null} */ (tableRow({ policy_versions: true }, this.#sql, `SELECT change_id, at FROM policy_versions WHERE change_id=?`, Number(after))) : null;
     /* every later capture's `at` is the tick's whole-second stamp (`instant`), so the instants compare as text */
-    const rows = /** @type {{change_id: number, follow_id: number, capture_sha: string, at: string, before_sha: string, before_at: string, subject: string}[]} */ (this.#rows(`SELECT v.change_id, v.follow_id, v.capture_sha, v.at, p.capture_sha AS before_sha, p.at AS before_at, f.subject
+    const rows = /** @type {readonly {change_id: number, follow_id: number, capture_sha: string, at: string, before_sha: string, before_at: string, subject: string}[]} */ (tableRows({ policy_versions: true, follows: true }, this.#sql, `SELECT v.change_id, v.follow_id, v.capture_sha, v.at, p.capture_sha AS before_sha, p.at AS before_at, f.subject
                              FROM policy_versions v JOIN policy_versions p ON p.follow_id = v.follow_id AND p.seq = v.seq - 1
                              JOIN follows f ON f.follow_id = v.follow_id
                              WHERE v.capture_sha <> p.capture_sha ${lo ? "AND v.at >= ?" : ""}
@@ -1277,7 +1333,7 @@ export class Following {
     const changes = [];
     let more = false;
     for (const r of rows) {
-      const s = /** @type {FollowSubject} */ (json(r.subject) || {});
+      const s = subjectOf(r.subject);
       if (!seen.has(s.standard)) seen.set(s.standard, this.#readsPolicy(s.standard, viewer));
       if (!seen.get(s.standard)) continue;
       if (changes.length === n) { more = true; break; }
@@ -1385,7 +1441,7 @@ export class Following {
     if (kind === "follow") {
       const f = this.#follow(id);
       if (!f || (viewer != null && !this.#sees(f, viewer))) return null;
-      const s = /** @type {FollowSubject} */ (json(f.subject) || {});
+      const s = subjectOf(f.subject);
       return { kind, id: String(f.follow_id), words: s, ends: f.kind === "policy" ? null : this.#endsOf(f.follow_id),
                ended: !!f.ended_at, policy: f.kind === "policy" };
     }
@@ -1412,7 +1468,7 @@ export class Following {
   }
 
   /** @param {unknown} id @returns {WatchLinkRow | null} */
-  #link(id) { const n = Number(id); return Number.isSafeInteger(n) ? /** @type {WatchLinkRow | null} */ (this.#one(`SELECT * FROM watch_links WHERE link_id=?`, n)) : null; }
+  #link(id) { const n = Number(id); return Number.isSafeInteger(n) ? /** @type {WatchLinkRow | null} */ (tableRow({ watch_links: true }, this.#sql, `SELECT * FROM watch_links WHERE link_id=?`, n)) : null; }
   /** @param {WatchLinkRow} l */
   #linkView(l) {
     return { link: Number(l.link_id), plan: l.plan, matters: json(l.matters), watch: { kind: l.watch_kind, id: l.watch_id },
@@ -1457,12 +1513,12 @@ export class Following {
     }
     if (w.ended) return refuse("WATCH_ENDED", localize("following.index.watch_already_ended", "that watch has already ended"));
     const id = w.id;
-    const had = /** @type {WatchLinkRow | null} */ (this.#one(`SELECT * FROM watch_links WHERE plan=? AND watch_kind=? AND watch_id=?`, p.id, kind, id));
+    const had = /** @type {WatchLinkRow | null} */ (tableRow({ watch_links: true }, this.#sql, `SELECT * FROM watch_links WHERE plan=? AND watch_kind=? AND watch_id=?`, p.id, kind, id));
     if (had) return { ok: true, existed: true, ...this.#linkView(had) };
     const at = instant(this.now());
     this.#sql.exec(`INSERT INTO watch_links (plan, matters, watch_kind, watch_id, home, author, at) VALUES (?,?,?,?,?,?,?)`,
                    p.id, keys ? JSON.stringify(keys) : null, kind, id, p.project ?? null, author, at);
-    const l = /** @type {WatchLinkRow} */ (this.#one(`SELECT * FROM watch_links WHERE plan=? AND watch_kind=? AND watch_id=?`, p.id, kind, id));
+    const l = /** @type {WatchLinkRow} */ (tableRow({ watch_links: true }, this.#sql, `SELECT * FROM watch_links WHERE plan=? AND watch_kind=? AND watch_id=?`, p.id, kind, id));
     return { ok: true, ...this.#linkView(l) };
   }
 
@@ -1471,7 +1527,7 @@ export class Following {
   /** @param {WatchLinkRow} l @param {WatchView | null} w @param {unknown} project @returns {boolean} */
   #reliedOn(l, w, project) {
     if (w && w.policy) return true;
-    for (const o of /** @type {{plan: string}[]} */ (this.#rows(`SELECT plan FROM watch_links WHERE watch_kind=? AND watch_id=? AND link_id<>?`, l.watch_kind, l.watch_id, l.link_id))) {
+    for (const o of /** @type {readonly {plan: string}[]} */ (tableRows({ watch_links: true }, this.#sql, `SELECT plan FROM watch_links WHERE watch_kind=? AND watch_id=? AND link_id<>?`, l.watch_kind, l.watch_id, l.link_id))) {
       const p = this.#plan(o.plan);
       if (p && p.state !== "closed") return true;
     }
@@ -1533,7 +1589,7 @@ export class Following {
   /* R24: one link's entry when its question is due and unanswered, else null; `viewer` its sight (null: every link). */
   /** @param {WatchLinkRow} l @param {number} nowMs @param {unknown} viewer */
   #question24(l, nowMs, viewer) {
-    if (this.#one(`SELECT 1 AS x FROM watch_answers WHERE link_id=?`, l.link_id)) return null;
+    if (tableRow({ watch_answers: true }, this.#sql, `SELECT 1 AS x FROM watch_answers WHERE link_id=?`, l.link_id)) return null;
     if (viewer !== null && !this.#seesLink(l, viewer)) return null;
     const p = this.#plan(l.plan);
     if (!p) return null;
@@ -1553,7 +1609,7 @@ export class Following {
     const n = Number.isInteger(Number(limit)) && limit !== null && limit !== "" ? Math.min(WATCH_QUESTIONS_MAX, Math.max(1, Number(limit))) : WATCH_QUESTIONS_MAX;
     if (!said(viewer) || viewerPredicate(viewer).scope === "DENY") return { ok: true, questions: [], cursor: null };
     const all = [];
-    for (const l of /** @type {WatchLinkRow[]} */ (this.#rows(`SELECT * FROM watch_links ORDER BY link_id`))) {
+    for (const l of /** @type {readonly WatchLinkRow[]} */ (tableRows({ watch_links: true }, this.#sql, `SELECT * FROM watch_links ORDER BY link_id`))) {
       const e = this.#question24(l, nowMs, viewer);
       if (e) all.push(e);
     }
@@ -1572,7 +1628,7 @@ export class Following {
     const who = viewer ?? author;
     const l = this.#link(link);
     if (!l || !this.#seesLink(l, who)) return refuse("NO_SUCH_WATCH", localize("following.index.no_link_seen", "no link of a watch you may see is held under that id"));
-    const had = /** @type {WatchAnswerRow | null} */ (this.#one(`SELECT * FROM watch_answers WHERE link_id=?`, l.link_id));
+    const had = /** @type {WatchAnswerRow | null} */ (tableRow({ watch_answers: true }, this.#sql, `SELECT * FROM watch_answers WHERE link_id=?`, l.link_id));
     if (had) return { ok: true, existed: true, link: Number(l.link_id), answer: had.answer, until: had.until_day, by: had.author, at: had.at };
     const nowMs = this.now();
     const e = this.#question24(l, nowMs, null);
@@ -1636,7 +1692,7 @@ export class Following {
   /** @param {unknown} duty */
   #dutyEnd(duty) {
     try {
-      const ls = /** @type {{link_id: number, until_day: string | null, at: string | null}[]} */ (this.#rows(`SELECT l.link_id, a.until_day, a.at FROM watch_links l LEFT JOIN watch_answers a ON a.link_id = l.link_id
+      const ls = /** @type {readonly {link_id: number, until_day: string | null, at: string | null}[]} */ (tableRows({ watch_links: true, watch_answers: true }, this.#sql, `SELECT l.link_id, a.until_day, a.at FROM watch_links l LEFT JOIN watch_answers a ON a.link_id = l.link_id
                              WHERE l.watch_kind='duty' AND l.watch_id=?`, String(duty)));
       if (!ls.length || ls.some((x) => x.until_day == null || x.at == null)) return null;
       return { day: ls.map((x) => x.until_day).sort().at(-1), at: ls.map((x) => x.at).sort().at(-1) };
@@ -1651,7 +1707,7 @@ export class Following {
       const p = this.#plan(plan, viewer);
       if (!p) return [];
       const out = [];
-      for (const l of /** @type {WatchLinkRow[]} */ (this.#rows(`SELECT * FROM watch_links WHERE plan=? ORDER BY link_id`, p.id))) {
+      for (const l of /** @type {readonly WatchLinkRow[]} */ (tableRows({ watch_links: true }, this.#sql, `SELECT * FROM watch_links WHERE plan=? ORDER BY link_id`, p.id))) {
         if (l.watch_kind === "question" && (!said(viewer) || viewer !== l.author)) continue;
         const w = this.#watch(l.watch_kind, l.watch_id, l.watch_kind === "question" ? viewer : null);
         if (!w) continue;
@@ -1730,7 +1786,7 @@ export class Following {
     if (m.refusal) return m.refusal;
     const member = this.#memberKey(by);
     const want = !(on === false || on === "false" || on === 0 || on === "0");
-    const cur = /** @type {{on_mark: number, at: string} | null} */ (this.#one(`SELECT on_mark, at FROM watch_marks WHERE item=? AND member=? ORDER BY seq DESC LIMIT 1`, m.item.id, member));
+    const cur = /** @type {{on_mark: number, at: string} | null} */ (tableRow({ watch_marks: true }, this.#sql, `SELECT on_mark, at FROM watch_marks WHERE item=? AND member=? ORDER BY seq DESC LIMIT 1`, m.item.id, member));
     const has = !!cur && Number(cur.on_mark) === 1;
     if (has === want) return { ok: true, existed: true, item: m.item.id, watched: want, ...(cur ? { at: cur.at } : {}) };
     const at = instant(this.now());
@@ -1744,7 +1800,7 @@ export class Following {
              cleared_by: f.cleared_at ? this.#handleOf(f.cleared_by) : null, cleared_at: f.cleared_at ?? null };
   }
   /** @param {string} item */
-  #openFlag(item) { return /** @type {SecondLookRow | null} */ (this.#one(`SELECT * FROM second_looks WHERE item=? AND cleared_at IS NULL ORDER BY flag_id DESC LIMIT 1`, item)); }
+  #openFlag(item) { return /** @type {SecondLookRow | null} */ (tableRow({ second_looks: true }, this.#sql, `SELECT * FROM second_looks WHERE item=? AND cleared_at IS NULL ORDER BY flag_id DESC LIMIT 1`, item)); }
 
   /** R33 (`op=secondlook`): a member raises a flag asking the team to look at an item again, with her note (one line,
    *  at most 500 characters). An item already flagged and not cleared answers `existed: true` with that flag. @param {{item?: unknown, note?: unknown, by?: unknown, viewer?: unknown}} [args] */
@@ -1767,7 +1823,7 @@ export class Following {
     let row = null, named = item;
     if (flag != null && flag !== "") {
       const n = Number(flag);
-      row = Number.isSafeInteger(n) ? /** @type {SecondLookRow | null} */ (this.#one(`SELECT * FROM second_looks WHERE flag_id=?`, n)) : null;
+      row = Number.isSafeInteger(n) ? /** @type {SecondLookRow | null} */ (tableRow({ second_looks: true }, this.#sql, `SELECT * FROM second_looks WHERE flag_id=?`, n)) : null;
       named = row ? row.item : "\u0000";
     }
     const m = this.#markRefusal(by, named, viewer);
@@ -1777,21 +1833,21 @@ export class Following {
     if (!row || row.cleared_at) return refuse("SECOND_LOOK_NOT_OPEN", localize("following.index.no_open_second_look", "the item has no open second look to clear"));
     this.#sql.exec(`UPDATE second_looks SET cleared_by=?, cleared_at=? WHERE flag_id=? AND cleared_at IS NULL`,
                    this.#memberKey(by), instant(this.now()), row.flag_id);
-    return { ok: true, ...this.#flagView(this.#one(`SELECT * FROM second_looks WHERE flag_id=?`, row.flag_id)) };
+    return { ok: true, ...this.#flagView(tableRow({ second_looks: true }, this.#sql, `SELECT * FROM second_looks WHERE flag_id=?`, row.flag_id)) };
   }
 
   /** R33: the flags raised on an item, open and cleared, oldest first, to a viewer who may see the item. Writes nothing. @param {{item?: unknown, viewer?: unknown}} [args] */
   secondLooksOf({ item, viewer = null } = {}) {
     if (!said(item)) return refuse("MARK_NO_ITEM", localize("following.index.second_looks_names_item", "a read of an item's second looks names the item"));
     if (!this.#itemOf(item, viewer)) return refuse("MARK_NO_SUCH_ITEM", localize("following.index.no_item_seen_2", "no item by that id is one you may see"));
-    return { ok: true, item: item.trim(), flags: this.#rows(`SELECT * FROM second_looks WHERE item=? ORDER BY flag_id`, item.trim()).map((f) => this.#flagView(f)) };
+    return { ok: true, item: item.trim(), flags: tableRows({ second_looks: true }, this.#sql, `SELECT * FROM second_looks WHERE item=? ORDER BY flag_id`, item.trim()).map((f) => this.#flagView(f)) };
   }
 
   /* R34: the viewer's own current watch marks, newest set first. */
   /** @param {string | null} member */
   #watchedOf(member) {
     if (!member) return [];
-    return /** @type {{item: string, at: string}[]} */ (this.#rows(`SELECT m.item, m.at FROM watch_marks m WHERE m.member=? AND m.on_mark=1
+    return /** @type {readonly {item: string, at: string}[]} */ (tableRows({ watch_marks: true }, this.#sql, `SELECT m.item, m.at FROM watch_marks m WHERE m.member=? AND m.on_mark=1
                        AND m.seq = (SELECT max(seq) FROM watch_marks WHERE item=m.item AND member=m.member) ORDER BY m.at DESC, m.seq DESC`, member));
   }
 
@@ -1817,7 +1873,7 @@ export class Following {
         const ids = [...new Set(asked.ids.filter((x) => typeof x === "string" && x))].slice(0, BROWSE_IDS_MAX);
         if (!ids.length) return none;
         const mine = new Set(this.#watchedOf(member).map((x) => x.item));
-        const flagged = new Map(this.#rows(`SELECT * FROM second_looks WHERE cleared_at IS NULL`).map((f) => [f.item, f]));
+        const flagged = new Map(tableRows({ second_looks: true }, this.#sql, `SELECT * FROM second_looks WHERE cleared_at IS NULL`).map((f) => [f.item, f]));
         return { watched: ids.filter((id) => mine.has(id) && visible(id)), flagged: ids.filter((id) => flagged.has(id) && visible(id)).map((id) => flag(flagged.get(id))) };
       }
       const cap = Math.max(1, Math.min(BROWSE_MARKS_MAX, Number.isFinite(Number(asked.limit)) && asked.limit != null ? Math.floor(Number(asked.limit)) : BROWSE_MARKS_MAX));
@@ -1830,7 +1886,7 @@ export class Following {
           out.push(x.item);
         }
       } else if (asked.only === "flagged") {
-        for (const f of this.#rows(`SELECT * FROM second_looks WHERE cleared_at IS NULL ORDER BY at DESC, flag_id DESC`)) {
+        for (const f of tableRows({ second_looks: true }, this.#sql, `SELECT * FROM second_looks WHERE cleared_at IS NULL ORDER BY at DESC, flag_id DESC`)) {
           if (!visible(f.item)) continue;
           if (out.length === cap) { truncated = true; break; }
           out.push(flag(f));
@@ -1866,7 +1922,7 @@ export class Following {
         listed = !!(r && r.ok && r.found && r.entity && MARK_ENTITY_KINDS.includes(r.entity.kind));
       }
       if (!listed) return no();
-      return { ok: true, watchers: this.#rows(`SELECT m.member, m.at FROM watch_marks m WHERE m.item=? AND m.on_mark=1
+      return { ok: true, watchers: tableRows({ watch_marks: true }, this.#sql, `SELECT m.member, m.at FROM watch_marks m WHERE m.item=? AND m.on_mark=1
         AND m.seq = (SELECT max(seq) FROM watch_marks WHERE item=m.item AND member=m.member) ORDER BY m.at, m.seq`, id).map((x) => ({ member: x.member, at: x.at })) };
     } catch { return no(); }
   }
@@ -1878,7 +1934,7 @@ export class Following {
   /** @param {FollowRow} f @param {unknown} viewer @returns {boolean} */
   #sees(f, viewer) {
     if (viewerPredicate(viewer).scope === "DENY") return false;
-    if (f.kind === "policy") return this.#readsPolicy((/** @type {FollowSubject} */ (json(f.subject) || {})).standard, viewer);
+    if (f.kind === "policy") return this.#readsPolicy(subjectOf(f.subject).standard, viewer);
     return f.home == null || this.membership.inSight(f.home, viewer);
   }
 
@@ -1971,10 +2027,10 @@ export class Following {
     const f = this.#follow(follow);
     if (!f || f.kind !== "portal" || !this.#sees(f, viewer)) return refuse("NO_SUCH_FOLLOW", localize("following.index.no_portal_follow_seen", "no portal follow by that id you may see"));
     /** @param {unknown} n @returns {SnapshotRow | null} */
-    const snap = (n) => /** @type {SnapshotRow | null} */ (this.#one(`SELECT * FROM portal_snapshots WHERE follow_id=? AND seq=?`, f.follow_id, Number(n)));
+    const snap = (n) => /** @type {SnapshotRow | null} */ (tableRow({ portal_snapshots: true }, this.#sql, `SELECT * FROM portal_snapshots WHERE follow_id=? AND seq=?`, f.follow_id, Number(n)));
     const a = snap(from), b = snap(to);
     if (!a || !b) return refuse("NO_SUCH_SNAPSHOT", localize("following.index.snapshots_same_follow", "both snapshots are of this follow, by their sequence numbers"));
-    const key = (/** @type {FollowSubject} */ (json(f.subject) || {})).key;
+    const key = subjectOf(f.subject).key;
     const base = { ok: true, follow: Number(f.follow_id), key, from: { seq: a.seq, at: a.at, valid: vintage(a.at) }, to: { seq: b.seq, at: b.at, valid: vintage(b.at) },
                    note: word("following.note.difference_between_two_answers") };
     const rowsA = this.#rowsOf(a), rowsB = this.#rowsOf(b);
@@ -1988,7 +2044,7 @@ export class Following {
   snapshots({ follow, at = null, viewer = null } = {}) {
     const f = this.#follow(follow);
     if (!f || f.kind !== "portal" || !this.#sees(f, viewer)) return refuse("NO_SUCH_FOLLOW", localize("following.index.no_portal_follow_seen_2", "no portal follow by that id you may see"));
-    const list = /** @type {{seq: number, capture_sha: string, at: string, why: string | null}[]} */ (this.#rows(`SELECT seq, capture_sha, at, why FROM portal_snapshots WHERE follow_id=? ORDER BY seq`, f.follow_id))
+    const list = /** @type {readonly {seq: number, capture_sha: string, at: string, why: string | null}[]} */ (tableRows({ portal_snapshots: true }, this.#sql, `SELECT seq, capture_sha, at, why FROM portal_snapshots WHERE follow_id=? ORDER BY seq`, f.follow_id))
       .map((x) => ({ seq: Number(x.seq), capture: x.capture_sha, at: x.at, valid: vintage(x.at),
                      ...(at ? { valid_at: validAt({ valid: vintage(x.at) }, at) } : {}), ...(x.why ? { why: x.why } : {}) }));
     return { ok: true, follow: Number(f.follow_id), snapshots: list };
@@ -2012,19 +2068,19 @@ export class Following {
     this.#endExpired(nowMs);
     const plan = this.#followPlan(nowMs);
     if (ended === true || ended === "1" || ended === "true")
-      for (const f of /** @type {FollowRow[]} */ (this.#rows(`SELECT * FROM follows WHERE ended_at IS NOT NULL ORDER BY follow_id`)))
+      for (const f of /** @type {readonly FollowRow[]} */ (tableRows({ follows: true }, this.#sql, `SELECT * FROM follows WHERE ended_at IS NOT NULL ORDER BY follow_id`)))
         plan.push({ kind: "follow", follow: f, id: Number(f.follow_id), due_at: null, ended: true });
     plan.sort((a, b) => a.id - b.id);
     const items = [];
     for (const p of plan) {
       const f = p.follow;
       if (!this.#sees(f, viewer)) continue;
-      const s = /** @type {FollowSubject} */ (json(f.subject) || {});
-      const gated = /** @type {Gate | null} */ (json(f.gated));
+      const s = subjectOf(f.subject);
+      const gated = gateOf(f.gated);
       items.push({ follow: p.id, kind: f.kind, subject: s, author: f.kind === "policy" ? null : f.author, home: f.home,
         period: f.kind === "body" ? { from: f.from_day, until: f.until_day } : null,
         /* G21: how far a body's read has gone: the meetings read of those counted, `more` while the count is not yet known */
-        ...(f.kind === "body" ? { body_read: bodyProgress(/** @type {BodyCursor | null} */ (json(f.body_cursor))) } : {}), cadence: f.cadence, at: f.at,
+        ...(f.kind === "body" ? { body_read: bodyProgress(cursorOf(f.body_cursor)) } : {}), cadence: f.cadence, at: f.at,
         proceeding: f.kind === "register" && s.proceeding ? s.proceeding : null,
         last_read: f.last_read, last_outcome: f.last_outcome, next_due: p.ended ? null : p.due_at ?? instant(nowMs),
         ...this.#endFields(f),
@@ -2037,7 +2093,7 @@ export class Following {
       if (!this.membership.inSight(m.bundle, viewer)) continue;
       items.push({ kind: "per_meeting", subject: { address: m.address, bundle: m.bundle, body: m.body ?? null },
         ...(m.unscheduled ? { unscheduled: m.unscheduled } : { notice: m.notice, meeting: m.meeting, meeting_source: m.meeting_source, next_due: m.due_at }),
-        last_capture: this.#one(`SELECT meeting, due_at, taken_at, lateness_ms FROM per_meeting_captures WHERE address=? ORDER BY taken_at DESC LIMIT 1`, m.address) });
+        last_capture: tableRow({ per_meeting_captures: true }, this.#sql, `SELECT meeting, due_at, taken_at, lateness_ms FROM per_meeting_captures WHERE address=? ORDER BY taken_at DESC LIMIT 1`, m.address) });
     }
     return { ok: true, as_of: instant(nowMs), items };
   }
