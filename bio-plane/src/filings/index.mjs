@@ -596,8 +596,66 @@ export class Filings {
     return { view: c.view, conflicts: c.conflicts || [], why: null };
   }
 
+  /* ---- The kinds of the reads below, `#action` to `#recordCheck`: an action, a stake, a blank's value, the marks a
+     member states, a documenting part and the record check. The profiles' view is jurisdictions' (`#view`). */
+  /** jurisdictions' combined view (its R13). @typedef {import('../../../jurisdictions/types.mjs').View} ProfileView */
+  /** A kind the view gives (jurisdictions R25). @typedef {import('../../../jurisdictions/types.mjs').ActionKind} ViewActionKind */
+  /** A disagreement of the active profiles (jurisdictions R14). @typedef {import('../../../jurisdictions/types.mjs').Conflict} ViewConflict */
+  /** The profiles' view as `#view` reads it, or none with why. @typedef {{ view: ProfileView | null, conflicts: ViewConflict[], why: string | null }} ViewRead */
+  /** An action's own stake as its read answers it (`actions` R105), each member as it came, or "undetermined".
+   *  @typedef {{ stake: unknown, set_by: unknown, set_at: unknown }} ActionOwnStake */
+  /** conformance R3, R25, R26: a determination's act as its day is read, member by member.
+   *  @typedef {{ readonly when?: unknown, readonly at?: unknown, readonly period?: unknown }} ActRead */
+  /** R24: the premise override an action carries, `{reason, by, at, ground}`.
+   *  @typedef {{ reason: string | null, by: string | null, at: string | null, ground: unknown }} PremiseOverride */
+  /**
+   * An action as `#action` reads actions' read (its R29): each member checked here; an object, or a list of objects,
+   * read member by member where it is used.
+   * @typedef {Object} ActionSeen
+   * @property {string} id
+   * @property {string | null} kind
+   * @property {number | "undetermined"} risk_tier 1, 2 or 3, else undetermined
+   * @property {string | null} current_state
+   * @property {JsonObject | null} counterparty
+   * @property {JsonObject[]} clock
+   * @property {JsonObject[]} legs
+   * @property {JsonObject[]} correspondence
+   * @property {JsonObject[] | null} state_history
+   * @property {JsonObject | null} governing_laws
+   * @property {string | null} law
+   * @property {PremiseOverride | null} premise_override
+   * @property {JsonObject[] | null} disclosures
+   * @property {JsonObject[]} partners
+   * @property {JsonObject | null} press_terms
+   * @property {boolean} breach
+   * @property {string | null} project
+   * @property {ActionOwnStake | undefined} own_stake undefined while the read answers none
+   */
+  /** R60: the stake shown for an action, and whose it is. @typedef {{ stake: string, set_by: unknown, set_at: unknown, source: "action" | "project" }} StakeShown */
+  /** R3: a blank's value and the source it names (`label`: a member's own fill, R55). @typedef {{ value: unknown, source: unknown, label?: unknown }} BlankValue */
+  /** R3: why a blank has no value; it has none (`value` absent). @typedef {{ why: unknown, value?: undefined, source?: undefined, label?: undefined }} BlankUnread */
+  /** R55: the member's fills read, or refused naming the blank. @typedef {(FilingsRefusal & { max_bytes?: number, blank?: unknown,
+   *  blanks?: (string | undefined)[] }) | (FilingsOk & { fills: MemberFills | null })} FillsAnswer */
+  /** R34: one sentence's place in the record check: its verdict, the cites that support it and its pointer (R52).
+   *  @typedef {{ index: number, verdict?: string, by?: string[], pointer?: { key: string, text: string } }} CheckedSentence */
+  /** R3: a blank's value, or why it has none. @typedef {BlankValue | BlankUnread} BlankRead */
+  /** R3: each blank's value or why, by name. @typedef {{ [blank: string]: BlankRead }} BlankValues */
+  /** R55: the member's own values for blanks, the source each names and its label. @typedef {{ values: Map<string, unknown>, source: string, label: JsonObject }} MemberFills */
+  /** R43, R48: one sentence of the assistant's `textcheck` answer. @typedef {{ quote: string, reads_as: string, why?: string }} TextcheckSentence */
+  /** T45: the marks a member states at preparation. @typedef {{ voice: unknown, audience: unknown, language: unknown, own_doing: number[], names_pending: boolean }} MarksStated */
+  /** T45: the marks a member hands in, each as handed. @typedef {{ voice?: unknown, audience?: unknown, language?: unknown,
+   *  own_doing?: unknown, names_pending?: unknown, textcheck?: unknown }} MarksAsked */
+  /** T45: the marks read, or refused whole naming the field. @typedef {(FilingsRefusal & { field: string })
+   *  | (FilingsOk & { marks: MarksStated, textcheck: TextcheckSentence[] | null })} MarksAnswer */
+  /** R1–R5: what `filingPrepare` is handed. @typedef {MarksAsked & { action?: unknown, template?: unknown, text?: unknown,
+   *  preparer?: unknown, viewer?: unknown, fills?: unknown }} FilingPrepareArgs */
+  /** R23: what `communicationPrepare` is handed. @typedef {MarksAsked & { action?: unknown, text?: unknown, purpose?: unknown,
+   *  from?: unknown, fills?: unknown, preparer?: unknown, viewer?: unknown }} CommunicationPrepareArgs */
+  /** R37, R38: one part of an assembled communication, naming its source. @typedef {{ part: string, text: string, source: unknown, undetermined?: true }} AssembledPart */
+
   /* An action the viewer may see, as actions' read answers it (its R29), or null: absent, invisible and not an action
      are one answer (R1, R19). */
+  /** @param {unknown} id @param {unknown} viewer @returns {ActionSeen | null} */
   #action(id, viewer) {
     const target = str(id);
     if (!target || !this.actions || typeof this.actions.actionRead !== "function") return null;
@@ -636,6 +694,7 @@ export class Filings {
    *  source: "action" | "project"}` or null. A source that cannot be read answers `{stake: "undetermined", ...}` with its
    *  own `source`, never the other source and never null: an unread stake is not none. `project` is the project the
    *  action's record names, else the one given (the determination's it rests on). This is the only site of the rule. */
+  /** @param {ActionSeen} a @param {unknown} [project] @returns {StakeShown | null} */
   #matterStake(a, project = null) {
     const own = a.own_stake;
     if (own && own.stake !== null) {
@@ -645,6 +704,7 @@ export class Filings {
     }
     const id = str(a.project) || str(project);
     if (!id) return null;
+    /** @type {StakeShown} */
     const unread = { stake: "undetermined", set_by: null, set_at: null, source: "project" };
     const p = this.publicRead;
     const g = p && typeof p.groupFields === "function" ? unstated(this.#call(() => p.groupFields({ project: id }))) : null;
@@ -657,6 +717,7 @@ export class Filings {
 
   /* R10, R42 (T45): the project the action belongs to, as record-core holds it for its bundle (its R34); null when it
      names none, and the project of the determination it rests on is read in its place (`#projectOf`). */
+  /** @param {string} id the action's bundle @returns {string | null} */
   #bundleProject(id) {
     const b = this.#call(() => this.record.bundleInfo(id));
     return b ? str(b.project) : null;
@@ -668,6 +729,7 @@ export class Filings {
      act)`, whose refusal (PROJECT_ACT_NOT_A_PARTICIPANT, which tells the member to join) is relayed as it came. A machine
      credential or an absent identity is not asked (membership's rule); a filing with no project is untouched, and so is
      any act where no membership module answers (nothing else in this module could have read the project's sight either). */
+  /** @param {unknown} project @param {unknown} identity the stamped member @param {string} act the act's op name */
   #joinedBar(project, identity, act) {
     const p = str(project);
     const m = p ? this.membership : null;
@@ -677,17 +739,22 @@ export class Filings {
   /* The project of a filing about to be prepared: the action's own, else the project of the determination it rests on, as
      the preparer reads it: the one the draft's basis will record (`#basisOf`), so a preparer who may not see the
      determination prepares a draft that names no project, and the draft is not associated with one. */
+  /** @param {ActionSeen} a @param {unknown} viewer @returns {unknown} */
   #prepProject(a, viewer) {
     return a.project || (this.#restsOn(a, viewer).det || {}).project || null;
   }
 
   /* The project of a draft: the action's, else the one its basis records (as R42 reads it). */
+  /** @param {{ readonly action_id: string, readonly basis: string | null }} d a draft's row @returns {unknown} */
   #draftProject(d) {
-    return this.#bundleProject(d.action_id) || (parse(d.basis) || {}).project || null;
+    return this.#bundleProject(d.action_id) || (/** @type {JsonObject | null} its own column, `basis` (R2) */ (parse(d.basis)) || {}).project || null;
   }
 
   /* R24: the premise override an action carries (actions R8, shown in its read, R25: `{reason, by, at}`; R74 (T45): its
      `ground`); null when it carries none. */
+  /* `o` is left unstated: it is read member by member once `isObj` holds, which the checker cannot see (ARCH, "A
+     conversion leaves unstated what a provider cannot yet take"). */
+  /** @returns {PremiseOverride | null} */
   static #override(o) {
     if (!isObj(o) || !str(o.reason)) return null;
     return { reason: str(o.reason), by: str(o.by), at: str(o.at), ground: isObj(o.ground) ? o.ground : null };
@@ -695,6 +762,7 @@ export class Filings {
 
   /* R24, R35: what is printed first on everything prepared from the action: every disclosure its read answers, in its
      order, else its override alone; null when there is none. */
+  /** @param {ActionSeen} a @returns {string | null} */
   static #disclosure(a) {
     const lines = disclosureLines(a.disclosures, a.premise_override);
     return lines.length ? lines.map((l) => l.text).join("\n") : null;
@@ -703,12 +771,14 @@ export class Filings {
   /* R1, R8, R13, R14: the one answer for an action that is absent, invisible, not an action, or unreadable because no
      module answers actions' read (K248: refused, never passed). The code is actions' (its R43; N217, K275): its row, its
      fixed sentence; where no module answers the read, `why` says so as an extra field (K351). */
+  /** @param {unknown} id */
   #noAction(id) {
     return noSuchAction(str(id), this.actions && typeof this.actions.actionRead === "function" ? undefined
       : { why: word("filings.why.module_answers_action") });
   }
 
   /* R6, R7, R19: the one answer for a draft that is absent or whose action the viewer may not see. */
+  /** @param {unknown} id */
   #noFiling(id) {
     /* DEC-49 REGION is-no-such-filing */
     return { ok: false, reason: "NO_SUCH_FILING", filing: str(id),
@@ -717,6 +787,7 @@ export class Filings {
   }
 
   /* R11, R14, R19: the one answer for a packet (or version) that is absent or whose action the viewer may not see. */
+  /** @param {unknown} id */
   #noPacket(id) {
     /* DEC-49 REGION is-no-such-packet */
     return { ok: false, reason: "NO_SUCH_PACKET", id: str(id),
@@ -730,6 +801,8 @@ export class Filings {
      the plane reads it. A draft that drew on no determination draws on no project. Fails closed: a project not readable,
      or no membership module to ask, is not seen. membership's `inSight` is the sight conformance R15 and consequences
      R13 withhold by. */
+  /* `basis` is left unstated, as `#override`'s `o` is. */
+  /** @param {unknown} viewer @returns {boolean} */
   #sees(basis, viewer) {
     const det = isObj(basis) ? str(basis.determination) : null;
     if (!det) return true;
@@ -737,6 +810,7 @@ export class Filings {
     return this.#inSight(project, viewer);
   }
 
+  /** @param {unknown} id @param {unknown} viewer @returns {boolean} */
   #inSight(id, viewer) {
     const m = this.membership;
     return !!str(id) && !!m && typeof m.inSight === "function" && this.#call(() => m.inSight(id, viewer)) === true;
@@ -745,6 +819,7 @@ export class Filings {
   /* A determination as conformance's read answers it (its R9), or null. R27 (DEC-36): what conformance withholds from
      `viewer` (its R24: left out, `out_of_view: true`) is carried as `withheld`, and nothing stands in for it; an item
      answered without an id (a placeholder) is read the same way, left out. */
+  /** @param {unknown} id @param {unknown} viewer */
   #det(id, viewer) {
     if (!str(id) || !this.conformance || typeof this.conformance.determinationRead !== "function") return null;
     const conformance = this.conformance;
@@ -768,12 +843,14 @@ export class Filings {
 
   /* The act's day (conformance R3, R25): its event's `when` read as one local day (a value at day precision or finer),
      or a pre-T33 act's stated date (R26); null for a band, an undetermined `when` or an event placed nowhere. */
+  /** @param {ActRead} act @returns {string | null} */
   static #actDay(act) {
     const w = isObj(act.when) ? act.when : null;
     return realDate(act.at) || (w && str(w.value) ? realDate(str(w.value).slice(0, 10)) : null);
   }
 
   /* Why the act has no single day, in words (R3's `act_date`, R9's deadlines). */
+  /** @param {ActRead} act @returns {string} */
   static #actDayWhy(act) {
     const w = act.when;
     if (isObj(act.period)) return word("filings.determination_states_act");
@@ -784,6 +861,7 @@ export class Filings {
 
   /** R3, R8: the live determination the action rests on (its `rests_on` legs, in leg order), with `hidden` true when one
    *  exists that the viewer may not see. */
+  /** @param {ActionSeen} action @param {unknown} viewer */
   #restsOn(action, viewer) {
     let hidden = false;
     for (const l of action.legs) {
@@ -796,6 +874,7 @@ export class Filings {
     return { det: null, hidden };
   }
 
+  /** @param {unknown} id @param {unknown} viewer */
   #standard(id, viewer) {
     if (!str(id) || !this.standards || typeof this.standards.standardRead !== "function") return null;
     const standards = this.standards;
@@ -804,6 +883,7 @@ export class Filings {
   }
 
   /* standards R7, read as `{state, why}` whatever its spelling. */
+  /** @param {unknown} id @param {string | null} date the act's day @returns {{ state: string, why: unknown }} */
   #inForce(id, date) {
     if (!date) return { state: "undetermined", why: word("filings.why.act_date_single") };
     if (!this.standards || typeof this.standards.inForce !== "function")
@@ -817,6 +897,10 @@ export class Filings {
 
   /** The governing tier (Terms, R2; K102): the stricter of the kind's tier in the profile and the action's own;
    *  `undetermined` when the action's is; the action's alone when the profile gives the kind none, stated so. */
+  /* `v` is left as `#view` answers it: stating jurisdictions' view here would refuse the reading of a kind's optional
+     `tier` through `[1, 2, 3].includes`, which only a run-time check could narrow (ARCH, "A conversion leaves unstated
+     what a provider cannot yet take"). */
+  /** @param {ActionSeen} action */
   governingTier(action, v = this.#view()) {
     const entry = v.view && Array.isArray(v.view.action_kinds) ? v.view.action_kinds.find((k) => k.kind === action.kind) : null;
     const kindTier = entry && [1, 2, 3].includes(entry.tier) ? entry.tier : null;
@@ -836,8 +920,15 @@ export class Filings {
 
   /* R3: every blank's value and source, or why it has none. `det` the determination (null), `hidden` whether one the
      viewer may not see exists. */
+  /* `det` is left as `#det` answers it: conformance's read is not stated (its conversion's ARCH rule), and its findings
+     and standards are told from a placeholder only by a run-time check. */
+  /* `entry`, the kind the view gives, is left unstated too: its `profile` is read where only `venue`, read from it,
+     shows it is there. */
+  /** @param {ActionSeen} action @param {boolean} hidden @param {unknown} viewer @param {string} when @returns {BlankValues} */
   #values(action, det, hidden, entry, viewer, when) {
+    /** @type {BlankValues} */
     const out = {};
+    /** @param {unknown} why @returns {BlankUnread} */
     const none = (why) => ({ why });
     /* actions R9: the addressee's arm decides which blanks it holds: an office its role and body, a reporter, an
        organisation or another group its role and organisation, an audience its description. A blank its arm does not
@@ -846,9 +937,10 @@ export class Filings {
     const arm = !cp ? null : cp.state === "named" ? (str(cp.kind) || "office") : str(cp.state);
     const cpWhy = !cp ? word("filings.action_states_counterparty") : cp.state === "undetermined"
       ? word("filings.action_counterparty_undetermined") : word("filings.action_counterparty_names");
-    const notHeld = (part) => none(arm === "audience" ? word("filings.action_addressed_audience", { part })
+    const notHeld = (/** @type {string} */ part) => none(arm === "audience" ? word("filings.action_addressed_audience", { part })
       : arm === "office" ? word("filings.action_addressed_office", { part })
       : cp && cp.state === "named" ? word("filings.action_addressed_arm", { arm, part }) : cpWhy);
+    /** @param {unknown} v @param {string} part @returns {BlankRead} */
     const held = (v, part) => (str(v) ? { value: str(v), source: action.id } : none(word("filings.action_addressee_states", { part })));
     const named = cp && cp.state === "named";
     out.counterparty_role = named ? held(str(cp.role) || str(cp.name), "role") : arm === "audience" ? notHeld("role") : none(cpWhy);
@@ -917,6 +1009,7 @@ export class Filings {
   /* R3's `group` (N331): promotion's fact `producingGroup` (its R40). While no provider answers (promotion's refusal,
      no promotion module reachable, or a reader that throws) the group is undetermined, never unrecorded; a provider
      answering no value says none is recorded. */
+  /** @returns {BlankRead} */
   #group() {
     const SOURCE = "fact:producingGroup";
     const read = this.producingGroup
@@ -936,6 +1029,7 @@ export class Filings {
   }
 
   /* R1, R8, R23: the one answer for an action that is resolved or abandoned: nothing is prepared for it. */
+  /** @param {ActionSeen} a */
   #closed(a) {
     /* DEC-49 REGION is-action-closed */
     if (CLOSED.includes(a.current_state))
@@ -949,6 +1043,7 @@ export class Filings {
      why. A name outside `FILING_BLANKS` (a profile's text `filing-templates` would not offer) is left unfilled too.
      R55 (T47; DEC-209 (3)): a blank the member filled (`fills`, read by `#fills`) takes the member's own value, labelled
      the member's, in place of the record's. */
+  /** @param {string} text @param {BlankValues} values @param {MemberFills | null} [fills] */
   #fill(text, values, fills = null) {
     const names = blanksOf(text).blanks;
     const blanks = [], unfilled = [];
@@ -971,6 +1066,11 @@ export class Filings {
      naming it; a value that is not non-empty UTF-8 text of at most `FILING_TEXT_MAX` bytes `TEXT_UNWRITABLE`, naming its
      blank. Answers `{ok: true, fills}`, `fills` null when none is given: its values by name, the source each filled blank
      names (`fills:<preparer>`: the preparer's own word, never a record id) and its label, the member's own value. */
+  /* `text` and the answer are left unstated (`FillsAnswer` is what it answers): a communication hands its words checked
+     only by a run-time test the checker does not carry in, and reads `fills` in closures (ARCH, "A conversion leaves
+     unstated what a provider cannot yet take"). */
+  /** @param {unknown} fills as the member hands it @param {string} who the preparer
+   *  @param {JsonObject} [extra] the refusal's own members */
   static #fills(fills, text, who, extra = {}) {
     if (fills == null || (isObj(fills) && !Object.keys(fills).length)) return { ok: true, fills: null };
     const named = new Set(blanksOf(text).blanks);
@@ -997,6 +1097,8 @@ export class Filings {
 
   /* R28, R31: the version of a named template a filing or briefing may use (`filing-templates.offeredVersion`, its R25),
      its refusals passed through as that module's; `asked` is `{id, version?}` or a bare id. */
+  /* `asked` is left unstated, as `#override`'s `o` is. */
+  /** @param {unknown} viewer */
   #offered(asked, viewer) {
     const t = this.filingTemplates;
     const id = isObj(asked) ? str(asked.id) : str(asked);
@@ -1008,6 +1110,7 @@ export class Filings {
   }
 
   /* R28, R31: a template of another kind than the action's. */
+  /** @param {{ readonly kind?: unknown, readonly template?: unknown }} v the version offered @param {ActionSeen} a */
   static #kindMismatch(v, a) {
     /* DEC-49 REGION is-template-kind-mismatch */
     if (v.kind && v.kind !== a.kind)
@@ -1018,6 +1121,8 @@ export class Filings {
   }
 
   /* R6, R28: a text that is empty, over `FILING_TEXT_MAX` or not UTF-8 text. */
+  /** @param {unknown} body @param {JsonObject} [extra] the refusal's own members
+   *  @returns {(FilingsRefusal & { max_bytes: number }) | null} */
   static #unwritable(body, extra = {}) {
     /* DEC-49 REGION is-text-unwritable */
     if (typeof body !== "string" || !body.trim() || WELL_FORMED.test(body) || utf8(body) > FILING_TEXT_MAX)
@@ -1028,11 +1133,14 @@ export class Filings {
   }
 
   /* R29: what a draft or packet records of the template it was filled from: `{id, version, sha, origin}`. */
+  /** @param {{ readonly template?: unknown, readonly number?: unknown, readonly sha?: unknown, readonly origin?: unknown }} v the version used */
   static #templateOf(v) { return { id: v.template, version: v.number, sha: v.sha, origin: v.origin }; }
 
   /* R29: the statement a draft or packet carries first (after any advisory) when its template names profiles none of
      which gave the action's kind (its `profile` tag, jurisdictions R13); null for a `general` template or one written
      for the kind's profile. */
+  /* `v` is left unstated: its `profiles` is read in a closure after `Array.isArray`, which the checker does not carry in. */
+  /** @param {ViewActionKind | null} entry @returns {string | null} */
   static #notWrittenFor(v, entry) {
     if (!Array.isArray(v.profiles)) return null;
     const givers = entry ? [entry.profile, ...(Array.isArray(entry.bases) ? entry.bases.map((b) => b.profile) : [])].filter(Boolean) : [];
@@ -1045,6 +1153,8 @@ export class Filings {
   /** R1–R5, R24, R25, R28, R29: a draft pre-filled from the record into an offered version of a template the preparer
    *  names (`filing-templates`, the latest approved by default), into the member's own words (`text`), or, naming
    *  neither, into the latest approved version of the profile's `file` template for the action's kind. */
+  /** @param {FilingPrepareArgs} [args] the action, a template or the member's words, the preparer's stamp, the
+   *  viewer, the marks (T45) and the member's own fills (R55), each as the caller hands it */
   filingPrepare({ action = null, template = null, text = undefined, preparer = null, viewer = null, voice = null, audience = null,
                   language = null, own_doing = null, names_pending = null, textcheck = null, fills = null } = {}) {
     const who = str(preparer);
@@ -1187,6 +1297,9 @@ export class Filings {
    *  version (`purpose: "document_infraction"`, for an `audience`) or a chance-to-fix notice (`"chance_to_fix"`) is
    *  assembled from the record when no words are given. Stored apart, labelled as R5's drafts are; R6's approval and
    *  R7's sending apply to it unchanged. */
+  /* Its argument is left unstated (`CommunicationPrepareArgs` is what it takes): `text` is read as text, and the fills
+     in closures, where only the run-time checks before them, which the checker does not carry in, tell (ARCH, "A
+     conversion leaves unstated what a provider cannot yet take"). */
   communicationPrepare({ action = null, text = null, purpose = null, from = null, audience = null, voice = null, language = null,
                          own_doing = null, names_pending = null, textcheck = null, fills = null, preparer = null, viewer = null } = {}) {
     const who = str(preparer);
@@ -1280,14 +1393,20 @@ export class Filings {
      (the action's own clock entry, its date and basis). R38 (rules 19, 21): a chance-to-fix notice: what correcting the
      act and remedying its harm would look like under the standard, and a time: the law's period (a profile deadline for
      the kind, cited) or the group's window (a clock entry whose basis is the group's own). */
+  /* `det` and `facts` are left as `#det` and the fact reads answer them (see `#values`). */
+  /** @param {string} purpose @param {ActionSeen} a @param {boolean} hidden @param {ViewRead} v @param {MarksStated} marks
+   *  @param {unknown} viewer @param {string} when @returns {AssembledPart[]} */
   #assembled(purpose, a, det, hidden, v, facts, marks, viewer, when) {
     const entry = v.view && Array.isArray(v.view.action_kinds) ? v.view.action_kinds.find((k) => k.kind === a.kind) || null : null;
     const val = this.#values(a, det, hidden, entry, viewer, when);
     /* R37: a part the record cannot give is told in `state.undetermined`'s words, inside the sentence it would have filled */
+    /** @param {BlankUnread} x @returns {string} */
     const unread = (x) => word("state.undetermined", { reason: x.why });
+    /** @param {string} name @param {BlankRead} x @param {(w: unknown, none: boolean) => string} words @returns {AssembledPart} */
     const part = (name, x, words) => ("value" in x ? { part: name, text: words(x.value, false), source: x.source }
       : { part: name, text: words(unread(x), true), source: null, undetermined: true });
     const office = [val.counterparty_role.value, val.counterparty_body.value].filter(Boolean).join(", ");
+    /** @type {AssembledPart[]} */
     const out = [];
     out.push(part(localize("filings.index.the_act", "the act"), val.act, (w, none) => word("filings.act", { words: w, office: office && !none ? localize("filings.index.by_office", ", by {office}", { office }) : "" })));
     out.push(part(localize("filings.index.the_standard", "the standard"), val.standards, (w) => word("filings.standard_measured_against", { words: w })));
@@ -1336,6 +1455,7 @@ export class Filings {
   /* ---------------------------------------------------------------- T45: what an outward text is checked for */
 
   /* R44: a public comment prepared with no voice is the group's act. Another kind states none, as the member leaves it. */
+  /** @param {unknown} voice @param {ActionSeen} a @returns {unknown} */
   static #voiceOf(voice, a) {
     return voice == null && a.kind === PUBLIC_COMMENT ? "group" : voice;
   }
@@ -1345,7 +1465,9 @@ export class Filings {
      member states; never defaulted), `own_doing` (R34, sentence indexes the member marks as about the group's own
      doing), `names_pending` (R39, the text names a pending measure or a candidate), `textcheck` (R43, R48: the
      assistant's `textcheck` answer, handed in by the caller where enabled). */
+  /** @param {MarksAsked} [asked] @returns {MarksAnswer} */
   static #marks({ voice, audience, language, own_doing: ownDoing, names_pending: pending, textcheck } = {}) {
+    /** @param {string} field @param {string} detail @returns {MarksAnswer} */
     const bad = (field, detail) => {
       /* DEC-49 REGION is-filing-mark-refused */
       return { ok: false, reason: "FILING_MARK_REFUSED", field, detail };
@@ -1373,6 +1495,8 @@ export class Filings {
   /* R34: what each sentence is judged against: the findings of R35's three kinds the text rests on (`facts`, each read
      at its pinned bytes by `#fact`, its question and conclusion) and the group's own dated correspondence on the action,
      each a cite as `case-grammar` R23 spells one (a finding, or a material: the entry). */
+  /* `facts` is left as the fact reads answer it (see `#values`), and `a` unstated: an entry's `quote` is read once
+     `isObj` holds, which the checker cannot see. */
   static #recordCited(a, facts) {
     const cited = [], conclusions = [];
     for (const f of facts) {
@@ -1397,9 +1521,12 @@ export class Filings {
      judged by `case-checker.checkAccount` (its R24) against `#recordCited`'s cites: `supported` naming them,
      `unsupported`, or `contradicted` naming what contradicts it. A judgment that throws reads every judged sentence
      undetermined, never supported. */
+  /** @param {string[]} sentences @param {ActionSeen} a @param {number[]} ownDoing the indexes marked the group's own doing */
   #recordCheck(sentences, a, facts, ownDoing) {
     const { cited, conclusions } = Filings.#recordCited(a, facts);
+    /** @type {number[]} */
     const judged = [];
+    /** @type {CheckedSentence[]} */
     const items = sentences.map((text, index) => {
       if (isQuestion(text)) return { index, verdict: "question" };
       if (ownDoing.includes(index)) return { index, verdict: "own_doing" };
@@ -1425,7 +1552,7 @@ export class Filings {
       else if (it.verdict === "unsupported" || it.verdict === "contradicted")
         it.pointer = { key: `pointer.record.${it.verdict}`, text: keyed(`pointer.record.${it.verdict}`) };
     }
-    const count = (k) => items.filter((i) => i.verdict === k).length;
+    const count = (/** @type {string} */ k) => items.filter((i) => i.verdict === k).length;
     return { state: judged.length && (!answer || answer.ok !== true) ? "undetermined" : "read", items, cites: refs.map((c) => c.ref),
              says: word("filings.says.supported_supported_record", {
                supported: count("supported"), unsupported: count("unsupported"), contradicted: count("contradicted"),
@@ -1439,10 +1566,6 @@ export class Filings {
      of its JSON columns as this module wrote them, decoded where read (R2: its own channel). A provider's answer read
      member by member without the run-time check that would tell a union's members apart is read through `unstated`
      (ARCH, "A conversion leaves unstated what a provider cannot yet take"). */
-  /** The active profiles' view, as `jurisdictions.combine` answers it (`#view`).
-   *  @typedef {import('../../../jurisdictions/types.mjs').View} OutwardView */
-  /** R43, R48: a sentence the assistant's `textcheck` names, as `#marks` keeps it.
-   *  @typedef {{ quote: string, reads_as: string, why?: string }} MachineSentence */
   /** R52: the pointer a sentence a reading points out answers: its key in `words.json` and its words.
    *  @typedef {{ key: string, text: string }} SentencePointer */
   /** R43, R48: a sentence the assistant pointed out, matched to R34's split by its quote (`#machine`), labelled machine work.
@@ -1451,7 +1574,7 @@ export class Filings {
    *  @typedef {{ items: MachinePointed[], unmatched: MachinePointed[] }} MachineReading */
   /** R39, R43, R38: a phrasing kind pointed out over the sentences (action-grammar's `pointOut`, its R18), or undetermined
    *  with why (and what it says, for a language not stated).
-   *  @typedef {{ state: "read", language: string, kind: string, pointed: unknown[] } | { state: "undetermined", why: string }
+   *  @typedef {{ state: "read", language: string, kind: string, pointed: { readonly index: number }[] } | { state: "undetermined", why: string }
    *    | { state: "undetermined", why: string, says: string }} PhrasingReading */
   /** R48: the staff the assistant names where its check did not run. @typedef {{ items: never[], ran: false, key: string, says: string }} StaffNotRun */
   /** R38: what a notice or demand may ask for, and where it comes from. @typedef {{ what: string, words: string | null, source: unknown }} AllowedAsk */
@@ -1459,11 +1582,52 @@ export class Filings {
    *  @typedef {{ kind: string, key: string, text: string, fact: unknown, citation: unknown, statement: unknown, source: string }
    *    | { kind: string, key: string, text: string, citation: null, says: string } | { kind: string, key: string, text: string }
    *    | { kind: string, key: unknown, citation: unknown, statement: unknown, source: string }} DraftNotice */
+  /** The determination an action rests on (`#restsOn`), in the members read here. @typedef {{ readonly id: string | null, readonly project?: unknown }} DetHeld */
+  /** R34: a sentence's verdict in the record check, as `#recordCheck` answers it.
+   *  @typedef {{ readonly index: number, readonly verdict?: unknown, readonly contradicted_by?: unknown }} RecordCheckItem */
+  /** R34: the record check, as `#recordCheck` answers it. @typedef {{ readonly items: readonly RecordCheckItem[] }} RecordCheckRead */
+  /** R38: a sentence of a chance-to-fix notice that asks: what allows it, or pointed out.
+   *  @typedef {{ index: number, allowed: unknown } | { index: number, pointed: boolean, says: string }} OutwardAsk */
+  /** R43: the phrasing list stated by none (`phrasing.no_list`). @typedef {{ key: string, text: string, why: string | null }} NoList */
+  /** R38, R39, R43, R48: what the readings point out in an outward text.
+   *  @typedef {{ assertion: PhrasingReading, assertion_machine: MachineReading, own_benefit_ask: PhrasingReading,
+   *    position?: PhrasingReading, staff_named: MachineReading | StaffNotRun }} OutwardPointed */
+  /** R34, R38, R39, R43, R48: an outward text's check (`#outward`): its sentences and record check, and, but for a
+   *  briefing, what the readings point out, the asks of a chance-to-fix notice and the phrasing list stated by none.
+   *  @typedef {{ sentences: string[], record_check: RecordCheckRead, pointed?: OutwardPointed, asks?: OutwardAsk[],
+   *    no_list?: NoList }} OutwardCheck */
+  /** R43: the pointed sentences R19 reads, the phrasing list's and the assistant's.
+   *  @typedef {{ state: string, language: unknown, kind: string, pointed: unknown[] }} AssertionPointed */
+  /** R34, R38, R43: a sentence a refusal of the approved text names, and what contradicts it (R34).
+   *  @typedef {{ index: number, text: string | undefined } | { index: number, text: string | undefined, contradicted_by: unknown }} SentenceNamed */
+  /** R34, R38, R43: the approval's refusal over the check of the approved text, with the findings or the sentences.
+   *  @typedef {FilingsRefusal & ({ filing: string, findings: unknown[] } | { filing: string, sentences: SentenceNamed[] })} TextRefusal */
+  /** R34, R43: the approval's refusal, or the sentences released, the resolutions recorded and whether they claim a breach.
+   *  @typedef {{ refusal: TextRefusal } | { released: { ord: unknown, reason: string }[], resolutions: unknown[] | null,
+   *    breach: boolean }} OutwardGate */
+  /** R46: a press action's review-copy line, its times as actions' terms state them (`#reviewCopy`).
+   *  @typedef {{ embargo_until: string | null, release_at: string | null, key: string, text: string }} ReviewCopyLine */
+  /** R6, R7, R19, R23: a draft or a communication the viewer may see, its row with its form (`#draft`).
+   *  @typedef {(DraftRow & { form: "filing" }) | (CommunicationRow & { form: "communication" })} DraftHeld */
+  /** T45: a draft's `marks` column as the preparation wrote it: the marks stated, the assistant's sentences, the findings
+   *  drawn from, what was printed first, the review copy, whether it is a request for comment and the member's own blanks.
+   *  @typedef {{ voice?: unknown, audience?: string | null, language?: unknown, own_doing?: unknown, names_pending?: unknown,
+   *    textcheck?: TextcheckSentence[] | null, from?: unknown, printed?: unknown, review_copy?: ReviewCopyLine, rfc?: unknown,
+   *    blanks?: unknown }} MarksColumn */
+  /** R34: a draft's `outward` column as the preparation wrote it: its check and its notices, each read as stored.
+   *  @typedef {{ notices?: unknown, sentences?: unknown, record_check?: unknown, pointed?: unknown, asks?: unknown,
+   *    no_list?: unknown }} OutwardColumn */
+  /** R6: a draft's `basis` column, what it read (`#basisOf`). @typedef {{ tier?: unknown, counterparty?: unknown,
+   *    determination?: string | null, project?: string | null, governing_laws?: unknown, premise_override?: unknown }} BasisColumn */
+  /** What `#outward` checks the text against: the action, the findings it rests on, the determination and view, the marks,
+   *  the assistant's sentences, the purpose, the form and the reader.
+   *  @typedef {{ a: ActionSeen, facts: unknown[], det?: DetHeld | null, view?: ProfileView | null, marks: MarksStated,
+   *    textcheck?: readonly TextcheckSentence[] | null, purpose?: unknown, form: string, viewer: unknown }} OutwardArgs */
   /**
    * @param {string[]} sentences R34's split
    * @param {string} kind the phrasing kind
-   * @param {string | null} language the member's language, as stated
-   * @param {OutwardView | null} view the governing view, whose phrasings apply
+   * @param {unknown} language the member's language, as stated
+   * @param {ProfileView | null} view the governing view, whose phrasings apply
    * @returns {PhrasingReading}
    */
   #pointOut(sentences, kind, language, view) {
@@ -1476,11 +1640,13 @@ export class Filings {
 
   /* R43, R48: the assistant's `textcheck` sentences of one reading, each matched to a sentence of R34's split by its
      verbatim `quote` (K2824), never by its index, and labelled machine work; a quote no sentence holds is listed apart. */
-  /** @param {string[]} sentences @param {readonly MachineSentence[] | null} textcheck @param {string} readsAs
+  /** @param {string[]} sentences @param {readonly TextcheckSentence[] | null} textcheck @param {string} readsAs
    *  @returns {MachineReading} */
   static #machine(sentences, textcheck, readsAs) {
     /** @type {MachinePointed[]} */
-    const items = [], unmatched = [];
+    const items = [];
+    /** @type {MachinePointed[]} */
+    const unmatched = [];
     for (const x of textcheck || []) {
       if (x.reads_as !== readsAs) continue;
       const index = sentences.findIndex((s) => s.includes(x.quote));
@@ -1492,7 +1658,10 @@ export class Filings {
 
   /* R38: what a notice or demand may ask for: what a standard requires (the determination's comparison rows), remedy of
      a recorded consequence (its affected part) and a route the profile names (a kind's label). */
+  /** @param {DetHeld | null} det the determination the action rests on @param {ProfileView | null} view
+   *  @param {unknown} viewer @returns {AllowedAsk[]} */
   #allowedAsks(det, view, viewer) {
+    /** @type {AllowedAsk[]} */
     const out = [];
     const cdet = det && this.conformance ? this.#call(() => unstated(this.conformance).determinationRead({ id: det.id, viewer })) : null;
     for (const s of cdet && Array.isArray(cdet.standards) ? cdet.standards : [])
@@ -1511,7 +1680,9 @@ export class Filings {
      candidate the member marks; the governing view's `legal_facts` of trigger `pending_measure_or_candidate`, its
      citation), the recognition reminder (a kind the view marks `shape: recognition`), and each legal fact whose
      `applies_to` names the kind. */
+  /** @param {ActionSeen} a @param {ProfileView | null} view @param {MarksStated} marks @returns {DraftNotice[]} */
   static #notices(a, view, marks) {
+    /** @type {DraftNotice[]} */
     const out = [];
     const facts = view && Array.isArray(view.legal_facts) ? view.legal_facts.filter(isObj) : [];
     if (marks.names_pending) {
@@ -1531,7 +1702,7 @@ export class Filings {
     if (entry && entry.shape === "recognition")
       out.push({ kind: "reminder", key: "recognition.staff_public", text: keyed("recognition.staff_public") });
     for (const f of facts)
-      if (Array.isArray(f.applies_to) && f.applies_to.includes(a.kind))
+      if (Array.isArray(f.applies_to) && f.applies_to.includes(unstated(a.kind)))
         out.push({ kind: "legal_fact", key: f.key ?? null, citation: f.citation ?? null, statement: f.statement ?? null,
                    source: `profile:${f.profile}/legal_facts/${f.key}` });
     return out;
@@ -1542,8 +1713,11 @@ export class Filings {
      labelled), own-benefit asks (R38: every text; a chance-to-fix notice's other asks too), position sentences (R39: a
      text prepared as the group's comment or testimony), the staff the assistant names (R48, or that its check did not
      run); `asks` only for a chance-to-fix notice. `form` is `filing`, `communication` or `briefing` (R34 alone). */
+  /** @param {string} body the text, without what this module printed first @param {OutwardArgs} args
+   *  @returns {OutwardCheck} */
   #outward(body, { a, facts, det = null, view = null, marks, textcheck = null, purpose = null, form, viewer }) {
     const sentences = sentencesOf(body);
+    /** @type {OutwardCheck} */
     const out = { sentences, record_check: this.#recordCheck(sentences, a, facts, marks.own_doing) };
     if (form === "briefing") return out;
     const lang = marks.language;
@@ -1571,45 +1745,55 @@ export class Filings {
   /* R38, R39, R48, R52 (T46): each sentence a reading points out answers its pointer, `words.json`'s words read by key
      (`pointer.selfbenefit`, `pointer.position`, `pointer.staff`), beside what the reading answered of it; a reading not
      read (undetermined) is answered as it came. */
+  /** @template {PhrasingReading | MachineReading} T @param {T} r the reading @param {string} key its pointer's key
+   *  @param {"pointed" | "items"} [list] the member listing its sentences @returns {T} */
   static #pointer(r, key, list = "pointed") {
-    if (!isObj(r) || !Array.isArray(r[list])) return r;
-    return { ...r, [list]: r[list].map((p) => (isObj(p) ? { ...p, pointer: { key, text: keyed(key) } } : p)) };
+    if (!isObj(r) || !Array.isArray(unstated(r)[list])) return r;
+    return { ...r, [list]: unstated(r)[list].map((/** @type {unknown} */ p) => (isObj(p) ? { ...unstated(p), pointer: { key, text: keyed(key) } } : p)) };
   }
 
   /* R43: the pointed sentences R19 reads: the phrasing list's and the assistant's, unioned by sentence. */
+  /** @param {OutwardCheck} o @returns {AssertionPointed | null} */
   static #assertionPointed(o) {
     const list = o.pointed && o.pointed.assertion;
     const machine = (o.pointed && o.pointed.assertion_machine && o.pointed.assertion_machine.items) || [];
     if ((!list || list.state !== "read") && !machine.length) return null;
     const pointed = [...(list && list.state === "read" ? list.pointed || [] : []),
                      ...machine.map((m) => ({ index: m.index, phrase: m.quote, origin: "machine" }))];
-    return { state: "read", language: list && list.language, kind: "assertion", pointed };
+    return { state: "read", language: list && unstated(list).language, kind: "assertion", pointed };
   }
 
   /* R34, R38, R40, R43: the approval's refusals over the check of the approved text, in order after R6's own:
      `ASSERTION_RESOLUTION_REFUSED`, `ASSERTION_UNRESOLVED` (R43), `CONTRADICTED_HELD` unless released (R34),
      `SELF_BENEFIT_ASK` (R38), `RFC_QUOTING_MISSING` (R40, R57: `filing-templates`'). Answers `{refusal}` or `{released, resolutions, breach}`. */
+  /** @param {OutwardCheck} o the check of the approved text
+   *  @param {{ filing: string, release: unknown, resolutions: unknown, rfc: boolean, body: string }} args the draft, the
+   *  member's releases and resolutions, whether it is a request for comment, and the approved text
+   *  @returns {OutwardGate} */
   #outwardRefusal(o, { filing, release, resolutions, rfc, body }) {
     const sentences = o.sentences;
     const pointed = Filings.#assertionPointed(o);
-    let breach = false, recorded = [];
+    let breach = false;
+    /** @type {unknown[] | null} */
+    let recorded = [];
     if (pointed) {
+      /** @type {(import('../record-grammar/frontmatter.mjs').Finding | { detail: string })[]} */
       const findings = [];
       const res = Array.isArray(resolutions) ? resolutions : resolutions == null ? [] : null;
       const g = this.grammar;
       if (res === null) findings.push({ detail: localize("filings.index.resolutions_is_a_list", "resolutions is a list") });
       else if (typeof g.assertionResolutionFindings === "function")
-        this.#call(() => g.assertionResolutionFindings({ sentences, pointed, resolutions: res }, findings));
+        this.#call(() => g.assertionResolutionFindings({ sentences, pointed, resolutions: res }, unstated(findings)));
       /* DEC-49 REGION is-assertion-resolution-refused */
       if (findings.length)
         return { refusal: { ok: false, reason: "ASSERTION_RESOLUTION_REFUSED", filing, findings,
                             detail: localize("filings.index.a_resolution_names_no_pointed_sentence", "a resolution names no pointed sentence, names one twice, or is malformed") } };
       /* END DEC-49 REGION is-assertion-resolution-refused */
-      const u = typeof g.assertionsUnresolved === "function" ? this.#call(() => g.assertionsUnresolved({ sentences, pointed, resolutions: res })) : null;
+      const u = typeof g.assertionsUnresolved === "function" ? unstated(this.#call(() => g.assertionsUnresolved({ sentences, pointed, resolutions: res }))) : null;
       /* DEC-49 REGION is-assertion-unresolved */
       if (u && Array.isArray(u.unresolved) && u.unresolved.length)
         return { refusal: { ok: false, reason: "ASSERTION_UNRESOLVED", filing,
-                            sentences: u.unresolved.map((i) => ({ index: i, text: sentences[i] })),
+                            sentences: u.unresolved.map((/** @type {number} */ i) => ({ index: i, text: sentences[i] })),
                             detail: localize("filings.index.each_sentence_pointed_out_as_asserting", "each sentence pointed out as asserting a breach is resolved: rewritten, said to only ask, or the act treated as a breach claim") } };
       /* END DEC-49 REGION is-assertion-unresolved */
       breach = !!(u && u.breach_claim);
@@ -1635,7 +1819,7 @@ export class Filings {
                           detail: localize("filings.index.rewrite_each_sentence_that_asks_for", "rewrite each sentence that asks for the benefit of the team or its members; there is no override") } };
     /* END DEC-49 REGION is-self-benefit-ask */
     /* R57: the check is `filing-templates`' one (its R33), asked on the approved text and answered with its row */
-    const unquoted = rfc ? rfcQuotingRefusal(String(body ?? ""), { filing }) : null;
+    const unquoted = rfc ? rfcQuotingRefusal(String(body ?? ""), unstated({ filing })) : null;
     if (unquoted) return { refusal: unquoted };
     return { released, resolutions: recorded, breach };
   }
@@ -1643,6 +1827,8 @@ export class Filings {
   /* R43: a `breach_claim` resolution makes the action a breach action through `actions`' revision: its `bundle.md`
      promoted with `breach: true` under a short lease, so `actions`' step judges it (its R1, R8's gate) and its refusals
      pass through as they came. An action already a breach action is left as it is. */
+  /** @param {string} id the action @param {string} who the approving member @param {unknown} viewer
+   *  @param {string} when the approval's instant @returns {FilingsOk | (FilingsRefusal & { target: string })} */
   #breachRevision(id, who, viewer, when) {
     const lease = this.record.acquireLease(id, who, 30000);
     if (!lease || !lease.ok)
@@ -1653,11 +1839,12 @@ export class Filings {
       const lines = f.text.split("\n");
       const end = lines[0] === "---" ? lines.indexOf("---", 1) : -1;
       if (end === -1) return { ok: false, reason: "NO_DOCUMENT", target: id, detail: localize("filings.index.the_actions_document_has_no_front_matter", "the action's bundle.md has no front matter") };
-      const at = lines.findIndex((l, i) => i > 0 && i < end && /^breach:/.test(l));
+      const at = lines.findIndex((/** @type {string} */ l, /** @type {number} */ i) => i > 0 && i < end && /^breach:/.test(l));
       if (at >= 0) lines[at] = "breach: true"; else lines.splice(end, 0, "breach: true");
-      const li = lines.findIndex((l, i) => i > 0 && i < lines.indexOf("---", 1) && /^last_updated:/.test(l));
+      const li = lines.findIndex((/** @type {string} */ l, /** @type {number} */ i) => i > 0 && i < lines.indexOf("---", 1) && /^last_updated:/.test(l));
       if (li >= 0) lines[li] = `last_updated: "${when}"`;
       const text = lines.join("\n");
+      /** @type {import('../record-grammar/frontmatter.mjs').FrontMap} */
       let fm = {};
       try { fm = parseFrontmatter(text).data || {}; } catch { fm = {}; }
       const carried = [];
@@ -1679,8 +1866,9 @@ export class Filings {
   }
 
   /* R44: a text prepared as the member's own notes is not the group's act: never approved or recorded as sent. */
+  /** @param {DraftHeld} d @returns {(FilingsRefusal & { filing: string, voice: string }) | null} */
   static #notTheGroups(d) {
-    const marks = parse(d.marks) || {};
+    const marks = /** @type {MarksColumn} its own column (R2) */ (parse(d.marks) || {});
     /* DEC-49 REGION is-not-the-groups-act */
     if (marks.voice === "self")
       return { ok: false, reason: "NOT_THE_GROUPS_ACT", filing: d.filing_id, voice: "self",
@@ -1692,6 +1880,7 @@ export class Filings {
   /* R44, R52 (T46): whose act a text is, in `words.json`'s words read by key: the voice's name (`voice.group`,
      `voice.self`) and what it means (`voice.group.means`; `voice.self.means`, in place of T45's `filings.voice.self`),
      answered for a text whose voice the member stated; none for a text stating none. */
+  /** @param {unknown} voice the voice the member stated */
   static #voiceSays(voice) {
     if (voice !== "group" && voice !== "self") return {};
     return { voice_says: { key: `voice.${voice}.means`, text: keyed(`voice.${voice}.means`),
@@ -1700,14 +1889,16 @@ export class Filings {
 
   /* R40, R37: whether a text is a request for comment: an action of the product kind `request_for_comment`, or a
      documenting version for the violating party. */
+  /** @param {ActionSeen} a @param {{ readonly audience: unknown }} marks @param {unknown} purpose @returns {boolean} */
   static #isRfc(a, marks, purpose) {
     return a.kind === "request_for_comment" || (purpose === "document_infraction" && marks.audience === "violating_party");
   }
 
   /* R46: a press action's review-copy line (actions R79's terms, as its read answers them), or null for an action that
      is not a press action. */
+  /** @param {ActionSeen} a @returns {ReviewCopyLine | null} */
   static #reviewCopy(a) {
-    const press = isObj(a.counterparty) && a.counterparty.kind === "press";
+    const press = isObj(a.counterparty) && unstated(a.counterparty).kind === "press";
     if (!press) return null;
     const t = a.press_terms;
     const embargo = t && str(t.embargo_until), release = t && str(t.release_at);
@@ -1717,6 +1908,8 @@ export class Filings {
   }
 
   /* R6: what a draft read, so its staleness is stated by name. */
+  /** @param {ActionSeen} a @param {DetHeld | null} det the determination it rests on @param {{ readonly tier: unknown }} gov
+   *  its governing tier */
   #basisOf(a, det, gov) {
     return { tier: gov.tier, counterparty: a.counterparty ?? null, determination: det ? det.id : null,
              project: det ? det.project : null,
@@ -1726,8 +1919,9 @@ export class Filings {
 
   /* R6: what changed since the draft, by name; [] when nothing did. Read as the plane reads it, so a change the
      approving member cannot see is still named. */
+  /** @param {DraftHeld} draft @returns {string[]} what changed, by name */
   #staleness(draft) {
-    const was = parse(draft.basis) || {};
+    const was = /** @type {BasisColumn} its own column (R2) */ (parse(draft.basis) || {});
     const a = this.#action(draft.action_id, MACHINE_READER);
     if (!a) return [word("filings.action_longer_held")];
     const changed = [];
@@ -1747,17 +1941,20 @@ export class Filings {
 
   /* A draft the viewer may see (through its action and the project it draws on), or null (R6, R7, R19; K316). A
      communication (R23) is a draft of the same id space, `form` telling them apart. */
+  /** @param {unknown} id the draft @param {unknown} viewer @returns {DraftHeld | null} */
   #draft(id, viewer) {
     const f = str(id);
     const filing = f ? /** @type {DraftRow | null} */ (this.#one(`SELECT * FROM filing_drafts WHERE filing_id=?`, f)) : null;
+    /** @type {DraftHeld | null} */
     const d = filing ? { ...filing, form: "filing" }
-      : f ? (((c) => (c ? { ...c, form: "communication" } : null))(/** @type {CommunicationRow | null} */ (this.#one(`SELECT * FROM communication_drafts WHERE filing_id=?`, f))))
+      : f ? ((/** @param {CommunicationRow | null} c @returns {DraftHeld | null} */ (c) => (c ? { ...c, form: "communication" } : null))(/** @type {CommunicationRow | null} */ (this.#one(`SELECT * FROM communication_drafts WHERE filing_id=?`, f))))
       : null;
     return d && this.#action(d.action_id, viewer) && this.#sees(parse(d.basis), viewer) ? d : null;
   }
 
   /* R6: a draft is approved at most once; asked before the approval and again as it is written, since computing the
      in-band quartet yields (R22). */
+  /** @param {string} id the draft @returns {(FilingsRefusal & { filing: string, approved_by: string, at: string }) | null} */
   #alreadyApproved(id) {
     /** @type {{ approved_by: string, at: string } | null} */
     const held = this.#one(`SELECT approved_by, at FROM filing_approvals WHERE filing_id=?`, id);
@@ -1772,6 +1969,7 @@ export class Filings {
 
   /* R34, R43: the approved text without what this module printed first on the draft (a disclosure, an advisory, the
      not-written-for statement, a review copy's line), each removed only where it still opens the text as printed. */
+  /** @param {string} body the approved text @param {unknown} printed what was printed first @returns {string} */
   static #content(body, printed) {
     let t = body;
     for (const p of Array.isArray(printed) ? printed : []) {
@@ -1785,7 +1983,10 @@ export class Filings {
    *  resolved (`resolutions`), a contradicted sentence released by name with a reason (`release`), an own-benefit ask
    *  rewritten, a request for comment keeps its quoting sentence. The approved bytes carry R24's disclosure first where
    *  the draft did, and the in-band quartet with the group's public fields (R22), a press review copy's times in its
-   *  subject (R46). A `breach_claim` resolution makes the action a breach action (R43). */
+   *  subject (R46). A `breach_claim` resolution makes the action a breach action (R43).
+   *  @param {{ filing?: unknown, text?: unknown, release?: unknown, resolutions?: unknown, textcheck?: unknown,
+   *    author?: unknown, viewer?: unknown }} [args] the draft, the approved text (absent: the draft's), the contradicted
+   *  sentences released and the assertions resolved, the assistant's sentences, the approving member and the reader */
   async filingApprove({ filing = null, text = undefined, release = null, resolutions = null, textcheck = null, author = null,
                         viewer = null } = {}) {
     const who = str(author);
@@ -1806,7 +2007,8 @@ export class Filings {
     if (changed.length)
       return { ok: false, reason: "FILING_STALE", filing: d.filing_id, changed,
                detail: localize("filings.index.since_the_draft_was_prepared_changed", "since the draft was prepared: {changed} changed. Prepare it again.", { changed: changed.join("; ") }) };
-    const body = text === undefined || text === null ? d.text : text;
+    const body = /** @type {string} the text handed in, refused below unless a text (`#unwritable`; R2, its own item's argument) */ (
+      text === undefined || text === null ? d.text : text);
     if (typeof body === "string" && UNFILLED_RE.test(body))
       return { ok: false, reason: "STILL_UNFILLED", filing: d.filing_id, unfilled: [...body.matchAll(/\[UNFILLED: ([^\]\n]*)\]/g)].map((m) => m[1]),
                detail: localize("filings.index.the_text_still_holds_a_blank", "the text still holds a blank the record could not fill; a member writes it in first") };
@@ -1815,20 +2017,22 @@ export class Filings {
     /* END DEC-49 REGION is-filing-approve */
     /* T45: the check of the approved text (R34, R38, R39, R43, R48), the marks stated at preparation, and the
        assistant's sentences handed in now (or those handed in at preparation) */
-    const marks = parse(d.marks) || {};
+    const marks = /** @type {MarksColumn} its own column (R2) */ (parse(d.marks) || {});
     const tc = textcheck != null ? Filings.#marks({ textcheck }) : { ok: true, textcheck: marks.textcheck ?? null };
     if (!tc.ok) return tc;
-    const a = this.#action(d.action_id, viewer);
+    /* the action `#draft` read for this viewer, read again: held as it is, since only the run-time context, not a check
+       here, tells it is not null */
+    const a = unstated(this.#action(d.action_id, viewer));
     const { det } = this.#restsOn(a, viewer);
     const v = this.#view();
-    const fromFacts = (Array.isArray(marks.from) ? marks.from : []).map((id) => this.#findingRead(id, viewer)).filter(Boolean);
+    const fromFacts = (Array.isArray(marks.from) ? marks.from : []).map((/** @type {unknown} */ id) => this.#findingRead(id, viewer)).filter(Boolean);
     const matters = this.#matterFacts(a, det, viewer).facts;
     const content = Filings.#content(body, marks.printed);
     const checked = this.#outward(content, { a, facts: [...matters, ...fromFacts], det, view: v.view,
       marks: { voice: marks.voice ?? null, audience: marks.audience ?? null, language: marks.language ?? null,
                own_doing: Array.isArray(marks.own_doing) ? marks.own_doing : [], names_pending: marks.names_pending === true },
-      textcheck: tc.textcheck, purpose: d.purpose ?? null, form: d.form, viewer });
-    const gate = this.#outwardRefusal(checked, { filing: d.filing_id, release, resolutions, rfc: marks.rfc === true, body });
+      textcheck: tc.textcheck, purpose: unstated(d).purpose ?? null, form: d.form, viewer });
+    const gate = unstated(this.#outwardRefusal(checked, { filing: d.filing_id, release, resolutions, rfc: marks.rfc === true, body }));
     if (gate.refusal) return gate.refusal;
     const at = this.#when();
     if (gate.breach && !a.breach) {
@@ -1839,10 +2043,10 @@ export class Filings {
     const face = d.disclosure && !body.startsWith(d.disclosure) ? `${d.disclosure}\n\n${body}` : body;
     const review = isObj(marks.review_copy) ? marks.review_copy : null;
     /* R61: the stamp's team fields are read now, at approval, with the matter's stake (R60) beside the team's */
-    const project = str(a.project) || (parse(d.basis) || {}).project || null;
+    const project = str(a.project) || /** @type {BasisColumn} its own column (R2) */ (parse(d.basis) || {}).project || null;
     const { bytes, inband } = await this.#stamped(face, {
       what: `the approved ${d.form === "communication" ? "communication" : "filing"} ${d.filing_id}`, date: at, author: who,
-      project: (parse(d.basis) || {}).project ?? null, review, stake: { project, matter: this.#matterStake(a, project) } });
+      project: /** @type {BasisColumn} its own column (R2) */ (parse(d.basis) || {}).project ?? null, review, stake: { project, matter: this.#matterStake(a, project) } });
     const again = this.#alreadyApproved(d.filing_id);
     if (again) return again;
     const record = { check: checked, released: gate.released, resolutions: gate.resolutions, breach_claim: gate.breach };
@@ -1862,15 +2066,16 @@ export class Filings {
    *  (R55, each labelled the member's), template (R29), exhibits and venue standard (R25), advisory and offers (R4, R58),
    *  notices, label (R5) and action, beside its approval (R6), second approval (R42) and sending (R7) when recorded. Nothing is filled again from the
    *  record and nothing is written; a draft that is absent, or whose action or basis the viewer may not see (R13, R27),
-   *  is `NO_SUCH_FILING`, one answer. */
+   *  is `NO_SUCH_FILING`, one answer.
+   *  @param {{ filing?: unknown, viewer?: unknown }} [args] the draft and the reader */
   filingRead({ filing = null, viewer = null } = {}) {
     const d = this.#draft(filing, viewer);
     if (!d) return this.#noFiling(filing);
     const comm = d.form === "communication";
-    const marks = parse(d.marks) || {};
-    const { notices = [], ...checked } = parse(d.outward) || {};
-    const blanks = comm ? (Array.isArray(marks.blanks) ? marks.blanks : []) : (parse(d.blanks) || []);
-    const own = (b) => isObj(b) && isObj(b.label) && b.label.kind === "member_fill";
+    const marks = /** @type {MarksColumn} its own column (R2) */ (parse(d.marks) || {});
+    const { notices = [], ...checked } = /** @type {OutwardColumn} its own column (R2) */ (parse(d.outward) || {});
+    const blanks = comm ? (Array.isArray(marks.blanks) ? marks.blanks : []) : /** @type {unknown[]} its own column (R2) */ (parse(d.blanks) || []);
+    const own = (/** @type {unknown} */ b) => isObj(b) && isObj(unstated(b).label) && unstated(b).label.kind === "member_fill";
     /** @type {{ approved_by: string, at: string, sha: string, text: string } | null} */
     const ap = this.#one(`SELECT approved_by, at, sha, text FROM filing_approvals WHERE filing_id=?`, d.filing_id);
     /** @type {{ approved_by: string, at: string } | null} */
@@ -1904,7 +2109,10 @@ export class Filings {
   /* ---------------------------------------------------------------- R7: filingRecordSent */
 
   /** R7: records the sending as one `sent` correspondence entry on the action (actions R15, R16), linked to the draft
-   *  both ways. It moves no action state and writes no clock entry: `proposed` carries what a member may choose. */
+   *  both ways. It moves no action state and writes no clock entry: `proposed` carries what a member may choose.
+   *  @param {{ filing?: unknown, at?: unknown, medium?: unknown, artifactSha?: unknown, account?: unknown, reference?: unknown,
+   *    author?: unknown, viewer?: unknown }} [args] the draft; the day it was sent, how, the capture's fingerprint and the
+   *  account it was sent from, as actions' correspondence takes them; the venue's reference (R54); the member and the reader */
   filingRecordSent({ filing = null, at = null, medium = null, artifactSha = null, account = null, reference = null, author = null,
                      viewer = null } = {}) {
     const who = str(author);
@@ -1944,7 +2152,7 @@ export class Filings {
       return this.#noAction(d.action_id);
     const now = this.#when();
     /* R46: a press review copy recorded sent before its release time is recorded as the review copy, saying so */
-    const review = isObj((parse(d.marks) || {}).review_copy) ? unstated(parse(d.marks)).review_copy : null;
+    const review = isObj(/** @type {MarksColumn} its own column (R2) */ (parse(d.marks) || {}).review_copy) ? unstated(parse(d.marks)).review_copy : null;
     const asReview = review && str(review.release_at) && String(at ?? "") < unstated(str(review.release_at))
       ? { review_copy: true, release_at: review.release_at, says: word("filings.says.recorded_review_copy", { release_at: review.release_at }) } : null;
     const out = this.record.transact(() => {
@@ -1968,6 +2176,7 @@ export class Filings {
   /* R7: the next state a member may choose, and the clock entries action-clocks offers for the kind's deadlines that
      start at filing or receipt (its R2, moved from actions R32 by K617), each stored apart there, none written into the
      clock. */
+  /** @param {DraftHeld} d the draft recorded sent @param {string} who the member @param {unknown} viewer */
   #proposed(d, who, viewer) {
     const a = this.#action(d.action_id, viewer);
     const state = a ? a.current_state : null;
@@ -1998,19 +2207,23 @@ export class Filings {
      is public (a text for the public or broadly, or the group's own comment or testimony). With no project or no module
      answering, one approval sends. `read` is the action as the plane reads it, when the caller has read it already
      (R50: `filingsFor` reads it once for every draft it lists). */
+  /** @param {DraftHeld | DraftListed & { action_id: string }} d the draft, or a draft as `filingsFor` lists it
+   *  @param {unknown} viewer @param {ActionSeen | null} [read] the action as the plane reads it, read already
+   *  @returns {{ needed: boolean, matched: unknown[] }} */
   #secondNeeded(d, viewer, read = undefined) {
     const roster = this.projectRoster;
     const a = read !== undefined ? read : this.#action(d.action_id, MACHINE_READER);
-    const project = (a && a.project) || (parse(d.basis) || {}).project || null;
+    const project = (a && a.project) || /** @type {BasisColumn} its own column (R2) */ (parse(d.basis) || {}).project || null;
     if (!a || !project || !roster || typeof roster.secondApprovalNeeded !== "function") return { needed: false, matched: [] };
-    const marks = parse(d.marks) || {};
-    const tier = Number.isInteger(d.tier) ? d.tier : this.governingTier(a).tier;
+    const marks = /** @type {MarksColumn} its own column (R2) */ (parse(d.marks) || {});
+    const tier = Number.isInteger(unstated(d).tier) ? unstated(d).tier : this.governingTier(a).tier;
     const r = unstated(this.#call(() => roster.secondApprovalNeeded({ projectId: project, kind: a.kind, tier,
-      public: ["public", "broad"].includes(marks.audience) || marks.voice === "group" })));
+      public: ["public", "broad"].includes(unstated(marks.audience)) || marks.voice === "group" })));
     return isObj(r) && r.needed === true ? { needed: true, matched: Array.isArray(r.matched) ? r.matched : [] } : { needed: false, matched: [] };
   }
 
-  /** R42: a second member's approval of an approved draft, by a member other than the approver; at most one. */
+  /** R42: a second member's approval of an approved draft, by a member other than the approver; at most one.
+   *  @param {{ filing?: unknown, author?: unknown, viewer?: unknown }} [args] the draft, the second member and the reader */
   filingSecondApprove({ filing = null, author = null, viewer = null } = {}) {
     const who = str(author);
     /* DEC-49 REGION is-second-approve */
@@ -2041,13 +2254,17 @@ export class Filings {
 
   /* R42, R52 (T46): the sentence a recorded second approval answers, `words.json`'s `filings.secondapproval.given` read by
      key, `{member}` and `{date}` (the day of its instant) filled from the record. */
+  /** @param {string} member the second member @param {string} at the instant @returns {{ key: string, text: string }} */
   static #secondGiven(member, at) {
     return { key: "filings.secondapproval.given",
              text: keyed("filings.secondapproval.given", { member, date: String(at ?? "").slice(0, 10) || word("filings.date_stated") }) };
   }
 
   /** R36: a member records that a partner organisation approved the same text in its own copy, by its own act:
-   *  `body_sha` the approved text's fingerprint (SHA-256 over the text without the per-group fields, R22). */
+   *  `body_sha` the approved text's fingerprint (SHA-256 over the text without the per-group fields, R22).
+   *  @param {{ filing?: unknown, organisation?: unknown, body_sha?: unknown, account?: unknown, author?: unknown,
+   *    viewer?: unknown }} [args] the draft, the partner, the fingerprint of its text, how its act is known, the member
+   *  recording it and the reader */
   jointSignatory({ filing = null, organisation = null, body_sha = null, account = null, author = null, viewer = null } = {}) {
     const who = str(author);
     /* DEC-49 REGION is-joint-signatory */
@@ -2088,22 +2305,25 @@ export class Filings {
    *  notice telling members what to keep outside Civicsmith: the place, the reason as stated, the date and what kinds
    *  of material to keep, assembled from the record and labelled as R5's drafts. It names no member as a recipient and
    *  records nothing of any member's compliance; a member sends it by their own hand and records it (`action-holds`
-   *  R11). `HOLD_NOT_IN_PLACE` passed through. */
+   *  R11). `HOLD_NOT_IN_PLACE` passed through.
+   *  @param {{ place?: unknown, preparer?: unknown, viewer?: unknown }} [args] the hold's place (`{target, ord?}` or
+   *  `{project}`), the stamped preparer and the reader */
   holdNoticePrepare({ place = null, preparer = null, viewer = null } = {}) {
     const who = str(preparer);
     /* DEC-49 REGION is-hold-notice-prepare */
     if (!who) return { ok: false, reason: "FILING_NO_PREPARER", detail: localize("filings.index.no_stamped_preparer_a_notice_names", "no stamped preparer: a notice names who prepared it") };
     /* END DEC-49 REGION is-hold-notice-prepare */
     const h = this.actionHolds;
-    const p = isObj(place) ? { ...(str(place.target) ? { target: str(place.target) } : {}),
-                               ...(Number.isInteger(place.ord) ? { ord: place.ord } : {}),
-                               ...(str(place.project) ? { project: str(place.project) } : {}) } : {};
+    /* `place` is the caller's, read member by member once `isObj` has found an object (R2, its own item's argument) */
+    const p = isObj(place) ? { ...(str(/** @type {JsonObject} */ (place).target) ? { target: str(/** @type {JsonObject} */ (place).target) } : {}),
+                               ...(Number.isInteger(/** @type {JsonObject} */ (place).ord) ? { ord: /** @type {JsonObject} */ (place).ord } : {}),
+                               ...(str(/** @type {JsonObject} */ (place).project) ? { project: str(/** @type {JsonObject} */ (place).project) } : {}) } : {};
     if (!h || typeof h.holdsOf !== "function")
       return { ...holdNotInPlace(p), why: word("filings.why.module_answers_holds") };
     const r = unstated(this.#call(() => h.holdsOf({ ...p, viewer })));
     if (!r || r.ok === false) return r || { ...holdNotInPlace(p), why: word("filings.why.hold_read") };
     /* K4557: the notice speaks for the team, so it is the project's: the place's own, else its target's (an action's) */
-    const bar = this.#joinedBar(p.project || this.#bundleProject(p.target), who, "holdnoticeprepare");
+    const bar = this.#joinedBar(p.project || this.#bundleProject(unstated(p.target)), who, "holdnoticeprepare");
     if (bar) return bar;
     const list = Array.isArray(r.statements) ? r.statements : Array.isArray(r.holds) ? r.holds : Array.isArray(r.items) ? r.items : [];
     const latest = list.length ? list[list.length - 1] : null;
@@ -2132,7 +2352,8 @@ export class Filings {
    *  question reads, `{higher_stakes, governing_tier, group_stake, matter_stake, project}`. `higher_stakes` is true when
    *  the governing tier (Terms) is 2 or 3, or is undetermined (never read as Tier 1); `group_stake` is `groupFields()`'s
    *  `stake`; `matter_stake` is R60's answer. It writes nothing and refuses, delays or changes nothing: no preparation,
-   *  approval or sending depends on its answer. `NO_SUCH_ACTION` as R1. */
+   *  approval or sending depends on its answer. `NO_SUCH_ACTION` as R1.
+   *  @param {{ action?: unknown, viewer?: unknown }} [args] the action and the reader */
   stakeAtPreparation({ action = null, viewer = null } = {}) {
     const a = this.#action(action, viewer);
     if (!a) return this.#noAction(action);
@@ -2147,7 +2368,8 @@ export class Filings {
 
   /** R41 (Actions v0.2 rule 11): templates are offered only after the act is chosen: the offered `file` versions
    *  (`filing-templates` R14, R25) for this action's kind at a governing tier of 1 or 2, latest first. It takes an
-   *  action, never a kind alone, and lists no kind or template as a suggestion of what to do. */
+   *  action, never a kind alone, and lists no kind or template as a suggestion of what to do.
+   *  @param {{ action?: unknown, viewer?: unknown }} [args] the action and the reader */
   templatesForAction({ action = null, viewer = null } = {}) {
     const a = this.#action(action, viewer);
     if (!a) return this.#noAction(action);
@@ -2192,7 +2414,10 @@ export class Filings {
    *  action's latest draft or communication recorded sent (R7), `same` true exactly when the two are equal after
    *  whitespace is folded (`case-inputs` R19). An action with no recorded sending or no minutes entry gives no row, and
    *  one whose passage the viewer may not see is left out as absent. It asks no reason, refuses nothing and writes
-   *  nothing; it throws when it cannot read, so `case-inputs` answers `undetermined`. */
+   *  nothing; it throws when it cannot read, so `case-inputs` answers `undetermined`.
+   *  @param {{ case?: unknown, members?: unknown, viewer?: unknown }} [args] the case, its member bundles (ids, or
+   *  `{bundle_id}`) and the reader
+   *  @returns {import('../case-inputs/index.mjs').MinutesRow[]} */
   minutesComparisonsOn({ case: caseId = null, members = [], viewer = null } = {}) {
     void caseId;
     const ids = new Set((Array.isArray(members) ? members : [])
@@ -2250,6 +2475,19 @@ export class Filings {
    *  @typedef {{ readonly id: string, readonly case?: unknown, readonly edition?: unknown,
    *    readonly version_sha?: string | null | undefined, readonly kind?: string | undefined, readonly basis?: unknown,
    *    readonly grade?: FactGrade | undefined }} FactSource */
+  /** R9, R25: what cites a capture: a content id, a bundle, or the capture itself, with the source that cites it.
+   *  @typedef {{ readonly content_id?: string | null | undefined, readonly target?: string | null | undefined,
+   *    readonly capture_sha?: string | null | undefined, readonly source: string | null | undefined }} PacketCite */
+  /** R9: a capture's attestations as `#attestations` answers them, undetermined with why where they cannot be read.
+   *  @typedef {{ items: readonly { readonly kind?: unknown }[], undetermined?: unknown, note?: unknown }} PacketAttestations */
+  /** R25: a capture's grade as `#grade` answers provenance's: the letter, null where none is determined.
+   *  @typedef {{ grade: string | null, route?: unknown, determined: boolean, basis?: unknown, why?: unknown }} PacketGrade */
+  /** R25: one accepted or contestable grade of the venue's standard. @typedef {{ grade: string, coattested?: boolean }} VenueGrade */
+  /** R25: the venue's standard of evidence for a kind, or undetermined with why (`#venueStandard`).
+   *  @typedef {{ state: "undetermined", why: string } | { state: "stated", standard: string, accepts: VenueGrade[],
+   *    contestable: VenueGrade[], source: string }} VenueStandard */
+  /** R10 (T45): a counsel matter's privilege marking and its warning on sharing outside.
+   *  @typedef {{ key: string, text: string, warning: { key: string, text: string } }} PacketPrivileged */
   /* R9's facts: the finding at its pinned bytes (record-core R60): its question, its conclusion and its citations, and
      the entity it concerns (its own `subject_entity`, R33's set). Only a finding `#det` kept is asked (R27: one withheld
      is no item). */
@@ -2324,6 +2562,7 @@ export class Filings {
   /* R9 (T45; K2858): another group's finding a leg names, accepted by this group (`accepted-work.acceptedFinding`, its
      R2, as `viewer` may see it, with an acceptance in force), its kind `accepted`, its grade the pair the source edition
      publishes; null otherwise. */
+  /** @param {unknown} ref the leg's target @param {unknown} edition the edition it names @param {unknown} viewer */
   #acceptedRead(ref, edition, viewer) {
     const w = this.acceptedWork;
     if (!str(ref) || !w || typeof w.acceptedFinding !== "function") return null;
@@ -2374,15 +2613,17 @@ export class Filings {
   /* R9's exhibits: each capture a fact or event cites, with its digest, locator, capture time and attestations; R25:
      its capture grade (provenance's `captureGrade`), whether it is co-attested, and how it reads against `standard`,
      the venue's (`#venueStandard`). */
+  /** @param {readonly PacketCite[]} cites @param {VenueStandard} standard the venue's */
   #exhibits(cites, standard) {
+    /** @type {Map<string, (string | null | undefined)[]>} each capture and the sources citing it */
     const byCapture = new Map();
     for (const c of cites) {
       let sha = str(c.capture_sha);
       if (!sha && str(c.content_id)) { const row = this.#call(() => this.content.contentRow(c.content_id)); sha = row ? str(row.capture_sha) : null; }
-      if (!sha && str(c.target)) sha = str(this.#call(() => this.content.captureFor(c.target)));
+      if (!sha && str(c.target)) sha = str(this.#call(() => this.content.captureFor(unstated(c.target))));
       if (!sha) continue;
       if (!byCapture.has(sha)) byCapture.set(sha, []);
-      byCapture.get(sha).push(c.source);
+      unstated(byCapture.get(sha)).push(c.source);
     }
     return [...byCapture.entries()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([sha, from]) => {
       /* provenance's `register` and `captured_locators` (its R48), read contracts joined here: their rows as record-core
@@ -2407,6 +2648,7 @@ export class Filings {
 
   /* R9: every attestation the record holds for one capture, as `attestation.attestationsOf` answers it (its R7), never
      read from the bundle document here; undetermined, with why, when no module answers it or its read fails. */
+  /** @param {string} sha the capture @returns {PacketAttestations} */
   #attestations(sha) {
     const a = this.attestation;
     if (!a || typeof a.attestationsOf !== "function")
@@ -2417,6 +2659,7 @@ export class Filings {
   }
 
   /* R25: the capture axis for one capture, as provenance answers it (its R24–R27, R51), never computed here. */
+  /** @param {string} sha the capture @returns {PacketGrade} */
   #grade(sha) {
     const g = this.provenance && typeof this.provenance.captureGrade === "function" ? unstated(this.#call(() => this.provenance.captureGrade(sha))) : null;
     if (!isObj(g)) return { grade: null, determined: false, why: word("filings.why.capture_grade_read") };
@@ -2426,6 +2669,7 @@ export class Filings {
 
   /* R25 (`jurisdictions` R39): a capture is co-attested when the record holds both its trusted timestamp (an RFC 3161
      token, or the daemon era's `timestamp`) and its co-archive; undetermined when its attestations cannot be read. */
+  /** @param {PacketAttestations} att @returns {{ coattested: boolean | null, coattested_why?: string }} */
   static #coattested(att) {
     if (att.undetermined) return { coattested: null, coattested_why: word("filings.whether_attested_undetermined", { undetermined: att.undetermined }) };
     const kinds = new Set(att.items.map((x) => x && x.kind));
@@ -2436,27 +2680,30 @@ export class Filings {
   }
 
   /* R25: the venue's standard of evidence for a kind (`jurisdictions` R39), or undetermined with why. */
+  /** @param {ViewRead} v @param {string | null} kind the action's @returns {VenueStandard} */
   #venueStandard(v, kind) {
+    /** @type {(why: string | null) => VenueStandard} */
     const none = (why) => ({ state: "undetermined", why: word("filings.why.venue_standard_undetermined", { why }) });
     if (!v.view) return none(v.why);
     if (v.conflicts.some((c) => c.at === `action_kinds[${kind}].evidence`)) return none(word("filings.active_profiles_give"));
     const entry = Array.isArray(v.view.action_kinds) ? v.view.action_kinds.find((k) => k.kind === kind) : null;
     if (!entry || !isObj(entry.evidence)) return none(word("filings.profile_states_standard"));
-    const ev = entry.evidence;
-    const list = (l) => (Array.isArray(l) ? l.filter(isObj).map((x) => ({ grade: x.grade, ...(x.coattested ? { coattested: true } : {}) })) : []);
+    const ev = unstated(entry.evidence);
+    const list = (/** @type {unknown} */ l) => (Array.isArray(l) ? l.filter(isObj).map((x) => ({ grade: x.grade, ...(x.coattested ? { coattested: true } : {}) })) : []);
     return { state: "stated", standard: ev.standard, accepts: list(ev.accepts), contestable: list(ev.contestable),
              source: `profile:${ev.profile || entry.profile}/action_kinds/${kind}/evidence` };
   }
 
   /* R25: how one exhibit reads against the venue's standard. Never a refusal: `flagged` marks an exhibit below every
      grade the venue accepts, or at a grade the profile marks contestable, so counsel and members can prepare. */
+  /** @param {PacketGrade} grade @param {boolean | null} coattested @param {VenueStandard} standard */
   static #venueReading(grade, coattested, standard) {
     if (standard.state !== "stated") return { state: "undetermined", flagged: false, why: standard.why };
-    const letter = grade.grade;
+    const letter = unstated(grade.grade);
     if (!BASIS_GRADES.includes(letter))
       return { state: "undetermined", flagged: false, why: word("filings.why.exhibit_capture_grade") };
-    const rank = (g) => BASIS_GRADES.indexOf(g);
-    const co = (e) => (!e.coattested ? true : coattested === true ? true : coattested === null ? null : false);
+    const rank = (/** @type {string} */ g) => BASIS_GRADES.indexOf(g);
+    const co = (/** @type {VenueGrade} */ e) => (!e.coattested ? true : coattested === true ? true : coattested === null ? null : false);
     const contest = standard.contestable.find((e) => e.grade === letter && co(e) === true);
     if (contest) return { state: "contestable", flagged: true, at: contest,
                           says: word("filings.says.venue_admits_grade", { letter }) };
@@ -2591,6 +2838,7 @@ export class Filings {
 
   /* R8: one relied-on passage's words (`content.passageText`, its R46), or null with why; a passage whose document the
      reader may not see is answered as unquoted, naming nothing of it. */
+  /** @param {string} cid the passage's content id @param {unknown} viewer */
   #quote(cid, viewer) {
     const c = this.content;
     const row = c && typeof c.contentRow === "function" ? unstated(this.#call(() => c.contentRow(cid))) : null;
@@ -2776,12 +3024,15 @@ export class Filings {
     return causes;
   }
 
+  /** R8: the counsel a member names, each field one line of at most `COUNSEL_FIELD_MAX`, or null. Its fields are read
+   *  as the member handed them, each checked a string by `ok` (unstated: only a run-time check could state it).
+   *  @param {unknown} c @returns {{ name: string, organisation: string, contact?: string } | null} */
   #counsel(c) {
     if (!isObj(c)) return null;
-    const ok = (v) => typeof v === "string" && v.trim() && v.trim().length <= COUNSEL_FIELD_MAX && !/[\n\r]/.test(v);
-    if (!ok(c.name) || !ok(c.organisation)) return null;
-    if (c.contact != null && !ok(c.contact)) return null;
-    return { name: c.name.trim(), organisation: c.organisation.trim(), ...(c.contact != null ? { contact: c.contact.trim() } : {}) };
+    const ok = (/** @type {unknown} */ v) => typeof v === "string" && v.trim() && v.trim().length <= COUNSEL_FIELD_MAX && !/[\n\r]/.test(v);
+    if (!ok(unstated(c).name) || !ok(unstated(c).organisation)) return null;
+    if (unstated(c).contact != null && !ok(unstated(c).contact)) return null;
+    return { name: unstated(c).name.trim(), organisation: unstated(c).organisation.trim(), ...(unstated(c).contact != null ? { contact: unstated(c).contact.trim() } : {}) };
   }
 
   /** R8–R10, R12, R31: a counsel packet, for the counsel a member names or (below Tier 3) for the group's own review,
@@ -2895,6 +3146,7 @@ export class Filings {
 
   /* R10 (T45): whether a project is a counsel matter (`project-roster.projectScope`, its R23); with no project or no
      module answering, it is not read as one. */
+  /** @param {unknown} project @returns {boolean} */
   #counselMatter(project) {
     const r = this.projectRoster;
     if (!str(project) || !r || typeof r.projectScope !== "function") return false;
@@ -2902,6 +3154,11 @@ export class Filings {
     return isObj(s) && s.scope === "counsel_matter";
   }
 
+  /** R8–R10: a version's head.
+   *  @param {unknown} id the packet, as held or as record-core's `allocId` answers it @param {number} version
+   *  @param {string} action @param {CounselNamed | null} counsel
+   *  @param {string} author @param {string} at @param {string} marking @param {string | null} [disclosure]
+   *  @param {PacketPrivileged | null} [privileged] @param {string | null} [purpose] */
   #head(id, version, action, counsel, author, at, marking, disclosure = null, privileged = null, purpose = null) {
     return { packet: id, version, action, counsel: counsel && counsel.name ? counsel : null, assembled_by: author, at,
              ...(disclosure ? { disclosure } : {}), marking, ...(privileged ? { privileged } : {}),
@@ -2912,6 +3169,7 @@ export class Filings {
 
   /* A packet's versions the viewer may see, through its action and the project each version draws on (R11, R19;
      K316): its rows, or null when it may see none. */
+  /** @param {unknown} id the packet @param {unknown} viewer @returns {PacketRow[] | null} */
   #packet(id, viewer) {
     const p = str(id);
     const rows = p ? /** @type {PacketRow[]} */ (this.#rows(`SELECT * FROM counsel_packets WHERE packet_id=? ORDER BY version`, p)) : [];
@@ -2943,6 +3201,7 @@ export class Filings {
              reviews: ver.reviews_summary ?? null, ...(flags.length ? { flags } : {}) };
   }
 
+  /** @param {PacketRow} r the version read @param {readonly PacketRow[]} rows the versions the viewer may see @param {unknown} viewer */
   #version(r, rows, viewer) {
     const counsel = parse(r.counsel);
     const marking = counselMarking(counsel);
@@ -2969,7 +3228,7 @@ export class Filings {
     const exports = /** @type {{ author: string, at: string, counsel: string, sha: string }[]} */ (this.#rows(`SELECT author, at, counsel, sha FROM counsel_packet_exports WHERE packet_id=? AND version=?
                                  ORDER BY export_id`, r.packet_id, r.version))
       .map((e) => ({ exported_by: e.author, at: e.at, counsel: parse(e.counsel), sha: e.sha }));
-    return { ...this.#version(r, rows, viewer), exports };
+    return { ...this.#version(r, unstated(rows), viewer), exports };
   }
 
   /** R10: the packet's bytes: one Markdown document, the marking on its head, every section and its manifest. */
@@ -3007,6 +3266,7 @@ export class Filings {
   /* R22: the two floors the in-band quartet carries: the bar of the project a draft or packet draws on (`strength`
      R14, as `review` and `case-authoring` read it); with no project (an overridden premise, no determination), or no
      module answering, none is declared, and `floorsOf` says that is not a floor of zero. */
+  /** @param {unknown} project */
   #bar(project) {
     if (!str(project) || !this.strength || typeof this.strength.projectBar !== "function") return null;
     const b = this.#call(() => unstated(this.strength).projectBar(str(project)));
@@ -3263,14 +3523,14 @@ export class Filings {
       const read = named ? this.#call(() => t.templateRead({ template, viewer })) : null;
       const kept = named ? (read && read.ok !== false && read.template ? read.template.use : null) : use ?? "file";
       if (kept === "file")
-        return templatesRow({ ok: false, reason: "TEMPLATE_TIER3_FILE", filing: d.filing_id, kind: d.kind || act.kind || null,
+        return templatesRow({ ok: false, reason: "TEMPLATE_TIER3_FILE", filing: d.filing_id, kind: unstated(d).kind || act.kind || null,
                               detail: localize("filings.index.a_filing_that_needs_counsel_first_is_kept_only_as_a_brief",
                                 "this filing needs counsel first (the governing tier is 3): it is kept as a template only as a brief (use: brief)") });
     }
     const defaults = {};
     if (!named) {
       const v = this.#view();
-      const actionKind = d.kind || (this.#action(d.action_id, viewer) || {}).kind || null;
+      const actionKind = unstated(d).kind || (this.#action(d.action_id, viewer) || {}).kind || null;
       const entry = v.view && Array.isArray(v.view.action_kinds) ? v.view.action_kinds.find((k) => k.kind === (kind ?? actionKind)) : null;
       const givers = entry ? [entry.profile, ...(Array.isArray(entry.bases) ? entry.bases.map((b) => b.profile) : [])].filter(Boolean) : [];
       /* C65 (T51): the project the request names, else the action's, else the basis's, as the module's other acts take it
