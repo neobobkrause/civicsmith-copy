@@ -1419,9 +1419,9 @@
       "path": "process/decisions/owner/halting-development.md",
       "group": "record-owner",
       "kind": "subject",
-      "bytes": 4264,
+      "bytes": 4731,
       "header": null,
-      "lines": 23,
+      "lines": 24,
       "last_section": null,
       "homes": [
         {
@@ -1547,9 +1547,9 @@
       "path": "process/decisions/owner/slots.md",
       "group": "record-owner",
       "kind": "subject",
-      "bytes": 6204,
+      "bytes": 6569,
       "header": null,
-      "lines": 26,
+      "lines": 27,
       "last_section": null,
       "homes": [
         {
