@@ -256,6 +256,7 @@ test("R40 a draft or communication for a request for comment carries the sentenc
   assert.ok(d.text.endsWith(RFC_QUOTING_SENTENCE));
   const r = await approve(f, d.id, { text: "Please comment on the works order." });
   assert.deepEqual(r, rfcQuotingRefusal("Please comment on the works order.", { filing: d.id }), "R57: the provider's refusal, as it gives it");
+  ensure(r, "refused");
   assert.deepEqual([r.reason, r.check], ["RFC_QUOTING_MISSING", "C-115.47"]);
   assert.equal((await approve(f, d.id)).ok, true, "control: with it");
   assert.equal(comm(f, x.action(), { text: "A letter." }).text.includes(RFC_QUOTING_SENTENCE), false, "another kind carries none");
@@ -488,6 +489,7 @@ test("R10 a packet for an action of a counsel-matter project carries, beside the
   const x = world();
   const A = x.action({ kind: "commitment_claim" });
   const none = x.f.counselPacket({ reason: WHY, action: A, counsel: COUNSEL, author: V("olive"), viewer: V("olive") });
+  ensure(none.ok, JSON.stringify(none).slice(0, 300));
   assert.equal("privileged" in none, false);
   const noneOut = await x.f.counselPacketExport({ id: none.id, author: V("olive"), viewer: V("olive") });
   ensure("bytes" in noneOut, JSON.stringify(noneOut).slice(0, 300));
@@ -497,6 +499,7 @@ test("R10 a packet for an action of a counsel-matter project carries, beside the
   const set = roster.projectScopeSet({ projectId: x.proj, scope: "counsel_matter", reason: "counsel is briefed", by: "olive", viewer: V("olive") });
   assert.equal(set.ok, true, JSON.stringify(set).slice(0, 300));
   const p = x.f.counselPacket({ reason: WHY, action: A, counsel: COUNSEL, author: V("olive"), viewer: V("olive") });
+  ensure(p.ok && p.privileged && p.head.privileged, JSON.stringify(p).slice(0, 300));
   assert.deepEqual([p.privileged.key, p.privileged.warning.key, p.head.privileged.key, p.marking], ["packet.privileged", "packet.privileged.warning", "packet.privileged", counselMarking(COUNSEL)]);
   for (const s of Object.values(p.sections)) assert.equal(s.privileged && s.privileged.key, "packet.privileged", s.title);
   const e = await x.f.counselPacketExport({ id: p.id, author: V("olive"), viewer: V("olive") });
@@ -512,8 +515,11 @@ test("R28 R41 (K2851) a profile template filing-templates does not offer (no pro
   const bare = x.filingsWith({ filingTemplates: templatesOver(x.w, undefined, { reviewed: false }) });
   const A = x.action();
   const r = bare.filingPrepare({ action: A, preparer: V("bo"), viewer: V("bo") });
+  ensure(!r.ok, JSON.stringify(r).slice(0, 300));
   assert.equal(r.reason, "TEMPLATE_NOT_REVIEWED", JSON.stringify(r).slice(0, 300));
-  assert.equal(bare.filingPrepare({ action: A, template: { id: "TPL-test-bylaw-complaint" }, preparer: V("bo"), viewer: V("bo") }).reason, "TEMPLATE_NOT_REVIEWED");
+  const named = bare.filingPrepare({ action: A, template: { id: "TPL-test-bylaw-complaint" }, preparer: V("bo"), viewer: V("bo") });
+  ensure(!named.ok, JSON.stringify(named).slice(0, 300));
+  assert.equal(named.reason, "TEMPLATE_NOT_REVIEWED");
   assert.equal(bare.templatesForAction({ action: A, viewer: V("bo") }).versions.some((v) => v.template === "TPL-test-bylaw-complaint"), false);
   assert.equal(x.f.filingPrepare({ action: A, preparer: V("bo"), viewer: V("bo") }).ok, true, "control: reviewed, offered");
 });

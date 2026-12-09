@@ -180,6 +180,8 @@ test("R52 control: each keyed sentence of a draft, packet or communication reads
   /* R10's privilege marking */
   assert.equal(roster.projectScopeSet({ projectId: x.proj, scope: "counsel_matter", reason: "counsel is briefed", by: "olive", viewer: V("olive") }).ok, true);
   const p = x.f.counselPacket({ reason: WHY, action: x.action({ kind: "commitment_claim" }), counsel: COUNSEL, author: V("olive"), viewer: V("olive") });
+  ensure(p.ok, JSON.stringify(p).slice(0, 300));
+  ensure(p.privileged, "R10: a counsel matter's packet is marked privileged");
   assert.deepEqual([p.privileged.text, p.privileged.warning.text], [WORDS.get("packet.privileged"), WORDS.get("packet.privileged.warning")]);
 });
 

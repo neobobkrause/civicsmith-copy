@@ -87,7 +87,9 @@ test("R67 a filing that needs counsel first is kept as a template only as a brie
   const brief = await x.op("templatesave", BO, { filing: d.id, name: "kept as a brief", use: "brief" });
   assert.equal(brief.ok, true, JSON.stringify(brief).slice(0, 300));
   assert.ok(x.f.filingTemplates);
-  assert.equal(x.f.filingTemplates.templateRead({ template: brief.template, viewer: V("bo") }).template.use, "brief");
+  const read = x.f.filingTemplates.templateRead({ template: brief.template, viewer: V("bo") });
+  assert.equal(read.ok, true);
+  assert.equal(read.template.use, "brief");
 });
 
 test("R67 a new version of a file template is refused for a filing that needs counsel first; a brief template takes one", async () => {
@@ -112,7 +114,9 @@ test("R67 control: a Tier 1 or Tier 2 filing keeps as a file, a brief too", asyn
     const file = await x.op("templatesave", BO, { filing: d.id, name: `kept at ${tier}` });
     assert.equal(file.ok, true, `tier ${tier}: ${JSON.stringify(file).slice(0, 300)}`);
     assert.ok(x.f.filingTemplates);
-    assert.equal(x.f.filingTemplates.templateRead({ template: file.template, viewer: V("bo") }).template.use, "file");
+    const read = x.f.filingTemplates.templateRead({ template: file.template, viewer: V("bo") });
+    assert.equal(read.ok, true);
+    assert.equal(read.template.use, "file");
     assert.equal((await x.op("templatesave", BO, { filing: d.id, name: `briefed at ${tier}`, use: "brief" })).ok, true);
   }
 });
@@ -140,7 +144,9 @@ test("R32 a template is saved for an action resting on no determination when the
   const saved = await x.op("templatesave", BO, { filing: d.id, name: "project named", project: x.proj });
   assert.equal(saved.ok, true, JSON.stringify(saved).slice(0, 300));
   assert.ok(x.f.filingTemplates);
-  assert.deepEqual(x.f.filingTemplates.templateRead({ template: saved.template, viewer: V("bo") }).template.scope, { project: x.proj });
+  const read = x.f.filingTemplates.templateRead({ template: saved.template, viewer: V("bo") });
+  assert.equal(read.ok, true);
+  assert.deepEqual(read.template.scope, { project: x.proj });
 });
 
 test("R32 a template is saved for an action resting on no determination that names its own project, in the action's project, the request naming none", async () => {
@@ -149,5 +155,7 @@ test("R32 a template is saved for an action resting on no determination that nam
   const saved = await x.op("templatesave", BO, { filing: d.id, name: "the action's project" });
   assert.equal(saved.ok, true, JSON.stringify(saved).slice(0, 300));
   assert.ok(x.f.filingTemplates);
-  assert.deepEqual(x.f.filingTemplates.templateRead({ template: saved.template, viewer: V("bo") }).template.scope, { project: x.proj });
+  const read = x.f.filingTemplates.templateRead({ template: saved.template, viewer: V("bo") });
+  assert.equal(read.ok, true);
+  assert.deepEqual(read.template.scope, { project: x.proj });
 });

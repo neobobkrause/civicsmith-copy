@@ -14,6 +14,13 @@ const OFFICE_ARM = { state: "named", role: "Selectboard", body: "Port Ellery Sel
 
 /** @param {Filings} f @param {string} action @param {string} [who] */
 const pack = (f, action, who = "olive") => f.counselPacket({ reason: WHY, action, counsel: COUNSEL, author: V(who), viewer: V(who) });
+/** The packet `counselPacket` answers, the test failing where it is refused.
+ *  @param {Filings} f @param {string} action @param {string} [who] */
+const packOk = (f, action, who = "olive") => {
+  const r = pack(f, action, who);
+  assert.ok(r.ok, JSON.stringify(r).slice(0, 300));
+  return r;
+};
 
 test("R33 the chronology is events' timeline over the act's event, the counterparty office entity and the entities the findings concern, from the act's date to the assembly: the world's lane and each registered source's lane apart, never interleaved, each in events' order; an order undetermined shown with its bounds; an item placed nowhere listed apart; each item naming its record source; an event outside the set or the dates left out", async () => {
   const x = world();
@@ -37,7 +44,7 @@ test("R33 the chronology is events' timeline over the act's event, the counterpa
   x.events.registerEventSource("test-broken", () => { throw new Error("the source is down"); });
   const A = x.action({ kind: "commitment_claim", counterparty: { ...OFFICE_ARM, entity_id: x.OFFICE } });
   const f = x.f;
-  const p = pack(f, A);
+  const p = packOk(f, A);
   assert.equal(p.ok, true, JSON.stringify(p).slice(0, 300));
   const ch = p.sections.chronology;
   /* the set, each member naming what it is and the record it was read from */
@@ -91,7 +98,7 @@ test("R33 the chronology is events' timeline over the act's event, the counterpa
   assert.deepEqual(back.sections.chronology, ch);
   /* negative control: without an office entity on the addressee or the act, the set is the act's event and the subject */
   const B = x.action({ kind: "commitment_claim" });
-  assert.deepEqual(pack(f, B).sections.chronology.set.map((i) => i.id), [ACT, x.SUBJECT]);
+  assert.deepEqual(packOk(f, B).sections.chronology.set.map((i) => i.id), [ACT, x.SUBJECT]);
 });
 
 test("R33 R27 an event of the set the reader may not see is withheld whole, dated or placed nowhere: left out of the lane, never stood in for, named nowhere, and the lane states out_of_view: true; a reader who sees it gets it, with no such key", async () => {
@@ -102,12 +109,12 @@ test("R33 R27 an event of the set the reader may not see is withheld whole, date
   const hidden = x.event({ value: "2026-03-07", concerns: [x.OFFICE], capture: hiddenCapture, by: V("cy") });
   const hiddenNowhere = x.event({ kind: "statement", concerns: [x.SUBJECT], capture: hiddenCapture, by: V("cy") });
   const A = x.action({ kind: "commitment_claim", counterparty: { ...OFFICE_ARM, entity_id: x.OFFICE } });
-  const olive = pack(x.f, A, "olive");
+  const olive = packOk(x.f, A, "olive");
   const w = olive.sections.chronology.lanes.world;
   assert.deepEqual([w.items.map((i) => i.event_id), w.placed_nowhere, w.out_of_view], [[x.ACT_EVENT, seen], [], true]);
   for (const id of [hidden, hiddenNowhere, hiddenCapture]) assert.equal(JSON.stringify(olive).includes(id), false, `${id} is named nowhere`);
   /* negative control: cy sees the docks' capture */
-  const cy = pack(x.f, A, "cy");
+  const cy = packOk(x.f, A, "cy");
   const wc = cy.sections.chronology.lanes.world;
   assert.deepEqual([wc.items.map((i) => i.event_id), wc.placed_nowhere.map((i) => i.event_id), "out_of_view" in wc],
                    [[x.ACT_EVENT, seen, hidden], [hiddenNowhere], false]);
@@ -122,7 +129,7 @@ test("R33 a truncated lane says so; a set the record cannot name, a timeline no 
     const r = real.timeline(q);
     return { ...r, world: { ...r.world, truncated: true }, ...(r.ours ? { ours: { ...r.ours, sources: r.ours.sources.map((s) => ({ ...s, truncated: true })) } } : {}) };
   }, readEvent: (q) => real.readEvent(q) };
-  const t = pack(x.filingsWith({ events: cut }), A).sections.chronology.lanes;
+  const t = packOk(x.filingsWith({ events: cut }), A).sections.chronology.lanes;
   assert.deepEqual([t.world.truncated, t.world.says], [true, word("filings.says.events_lane_lists", { chronology_max: String(CHRONOLOGY_MAX) })]);
   assert.ok(t.ours.sources.length && t.ours.sources.every((s) => s.truncated && s.says === word("filings.says.acts_source_lists", { chronology_max: String(CHRONOLOGY_MAX) })));
   /* no module answering the timeline, and one refusing */
@@ -130,7 +137,7 @@ test("R33 a truncated lane says so; a set the record cannot name, a timeline no 
   for (const [events, says] of [[{}, word("filings.module_answers_timeline")],
                                 [{ timeline: () => badDate }, word("filings.timeline_read_chronology", { dated: " (BAD_DATE)" })],
                                 [{ timeline: () => { throw new Error("down"); } }, word("filings.timeline_read_chronology", { dated: "" })]]) {
-    const c = pack(x.filingsWith({ events }), A).sections.chronology;
+    const c = packOk(x.filingsWith({ events }), A).sections.chronology;
     assert.deepEqual([c.unread, c.lanes.world.items, c.lanes.ours.sources], [true, [], []]);
     assert.equal(c.says, says);
   }
@@ -138,7 +145,7 @@ test("R33 a truncated lane says so; a set the record cannot name, a timeline no 
   let calls = 0;
   const counting = { timeline: (q) => { calls++; return real.timeline(q); }, readEvent: (q) => real.readEvent(q) };
   const O = x.action({ kind: "commitment_claim", legs: [], breach: true, override: "The act is not yet established." });
-  const c = pack(x.filingsWith({ events: counting }), O).sections.chronology;
+  const c = packOk(x.filingsWith({ events: counting }), O).sections.chronology;
   assert.deepEqual([c.set, c.from, c.lanes.world.items, calls], [[], null, [], 0]);
   assert.equal(c.says, word("filings.record_names_act"));
   assert.equal(c.from_says, word("filings.act_states_date"));
@@ -150,12 +157,12 @@ test("R33 a truncated lane says so; a set the record cannot name, a timeline no 
 test("R33 the chronology is assembled into the version and kept: a later event changes no version already assembled, and the next version reads it", async () => {
   const x = world();
   const A = x.action({ kind: "commitment_claim", counterparty: { ...OFFICE_ARM, entity_id: x.OFFICE } });
-  const v1 = pack(x.f, A);
+  const v1 = packOk(x.f, A);
   const later = x.event({ value: "2026-05-01", concerns: [x.OFFICE] });
   const first = x.f.counselPacketRead({ id: v1.id, version: 1, viewer: V("olive") });
   if (!first.ok || !first.sections) throw new Error(JSON.stringify(first).slice(0, 300));
   assert.deepEqual(first.sections.chronology, v1.sections.chronology);
-  const v2 = pack(x.f, A);
+  const v2 = packOk(x.f, A);
   assert.deepEqual([v2.version, v2.sections.chronology.lanes.world.items.map((i) => i.event_id)], [2, [x.ACT_EVENT, later]]);
   const again = x.f.counselPacketRead({ id: v1.id, version: 1, viewer: V("olive") });
   if (!again.ok) throw new Error(JSON.stringify(again).slice(0, 300));
@@ -169,12 +176,12 @@ test("R33 the chronology is one dated timeline read per reader (N602): every rea
   const reads = [];
   const real = x.events;
   const logged = { timeline: (q) => { reads.push(q); return real.timeline(q); }, readEvent: (q) => real.readEvent(q) };
-  const w = pack(x.filingsWith({ events: logged }), A).sections.chronology.lanes.world;
+  const w = packOk(x.filingsWith({ events: logged }), A).sections.chronology.lanes.world;
   assert.deepEqual(w.placed_nowhere.map((i) => i.event_id), [nowhere]);
   assert.ok(reads.length > 0 && reads.every((q) => q.from === "2026-03-02" && q.to === "2026-09-28"), JSON.stringify(reads));
   assert.deepEqual(reads.map((q) => q.viewer), [V("olive"), "class:admin"], "one read as the reader, one as the plane (R27)");
   /* negative control: a timeline that drops the placed-nowhere items from a dated read (as before N602) leaves none */
   const dropping = { timeline: (q) => { const r = real.timeline(q); return q.from ? { ...r, world: { ...r.world, placed_nowhere: [] } } : r; },
                      readEvent: (q) => real.readEvent(q) };
-  assert.deepEqual(pack(x.filingsWith({ events: dropping }), A).sections.chronology.lanes.world.placed_nowhere, []);
+  assert.deepEqual(packOk(x.filingsWith({ events: dropping }), A).sections.chronology.lanes.world.placed_nowhere, []);
 });

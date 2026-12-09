@@ -42,6 +42,7 @@ test("R57 R40 the quoting sentence a request for comment carries is filing-templ
     const held = x.count("filing_approvals");
     const r = await approve(f, d.id, { text: stripped });
     assert.deepEqual(r, rfcQuotingRefusal(stripped, { filing: d.id }), `${name}: the provider's refusal, field for field`);
+    ensure(r, `${name}: refused`);
     assert.equal(r.reason, "RFC_QUOTING_MISSING");
     assert.equal(r.ok, false);
     assert.equal(x.count("filing_approvals"), held, "nothing written");
@@ -124,8 +125,10 @@ test("R59 filingRead answers a draft as it was stored: its text, blanks with the
   ensure("text" in r, JSON.stringify(r).slice(0, 300));
   /** @type {readonly ("action" | "tier" | "text" | "blanks" | "unfilled" | "template" | "advisory" | "offers" | "notices" | "label" | "venue" | "evidence")[]} */
   const asStored = ["action", "tier", "text", "blanks", "unfilled", "template", "advisory", "offers", "notices", "label", "venue", "evidence"];
+  /** @type {Readonly<Record<string, unknown>>} the read, member by member, each as stored or absent */
+  const stored = r;
   for (const k of asStored)
-    assert.deepEqual(r[k], d[k], `${k}: as filingPrepare answered it`);
+    assert.deepEqual(stored[k], d[k], `${k}: as filingPrepare answered it`);
   assert.equal(r.filing, d.id);
   assert.ok(r.text.includes("the 2026 minutes") && r.text.includes("test-group") && !r.text.includes("a-different-group"), "not re-filled from the record");
   assert.deepEqual(r.fills.map((b) => [b.name, b.value, b.label.kind, b.label.by]), [["records", "the 2026 minutes", "member_fill", V("bo")]], "the member's fills, labelled hers");
@@ -166,7 +169,7 @@ test("R59 R23 filingRead answers a communication as stored (its words, the membe
   assert.equal(c.ok, true, JSON.stringify(c).slice(0, 300));
   const r = f.filingRead({ filing: c.id, viewer: V("bo") });
   assert.equal(r.ok, true, JSON.stringify(r).slice(0, 300));
-  ensure("text" in r, JSON.stringify(r).slice(0, 300));
+  ensure("text" in r && "purpose" in r, JSON.stringify(r).slice(0, 300));
   assert.deepEqual([r.form, r.purpose, r.action, r.text, r.label, r.notices], ["communication", c.purpose, A, c.text, c.label, c.notices]);
   assert.deepEqual(r.fills.map((b) => [b.name, b.value, b.label.kind]), [["records", "the minutes", "member_fill"]]);
   for (const k of ["tier", "advisory", "offers"]) assert.equal(k in r, false, k);
@@ -185,6 +188,8 @@ test("R59 R23 filingRead answers a communication as stored (its words, the membe
   ensure("reason" in stranger, JSON.stringify(stranger).slice(0, 300));
   assert.equal(stranger.reason, "NO_SUCH_FILING", "an action the viewer may not see");
   assert.equal(f.filingRead({ filing: d.id, viewer: V("bo") }).ok, true, "control: a member of the project reads it");
-  assert.equal(f.filingRead({ filing: undefined, viewer: V("bo") }).reason, "NO_SUCH_FILING");
+  const none = f.filingRead({ filing: undefined, viewer: V("bo") });
+  ensure("reason" in none, JSON.stringify(none).slice(0, 300));
+  assert.equal(none.reason, "NO_SUCH_FILING");
   void MACHINE;
 });

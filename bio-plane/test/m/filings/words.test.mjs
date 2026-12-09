@@ -56,12 +56,14 @@ test("R52 the determination's gaps are told by key: no act, an act over a period
   /* an act over a period, stated: its date is the period, the packet's deadline says why no single day starts the count */
   const period = x.filingsWith({ conformance: detOver(x, (d) => ({ ...d, act: { description: "the order", period: { from: "2026-03-01", to: "2026-03-05" } } })) });
   const p = period.counselPacket({ reason: WHY, action: A, counsel: COUNSEL, author: V("olive"), viewer: V("olive") });
+  ensure(p.ok, JSON.stringify(p).slice(0, 300));
   const notice = p.sections.deadlines.items.find((d) => d.rule === "claim_notice");
   assert.equal(notice.start.why, undefined === notice.start.why ? undefined : word("filings.why.record_holds_date"), "a rule that starts from knowledge");
   const actStarts = p.sections.deadlines.items.find((d) => d.starts === "act");
   if (actStarts) assert.equal(actStarts.start.why, word("filings.why.single_day_starts", { act: word("filings.determination_states_act") }));
   /* control: the fixture's own determination states all of them */
   const real = prep(x.filingsWith(), A);
+  ensure(real.ok, JSON.stringify(real).slice(0, 300));
   assert.deepEqual(real.unfilled.filter((u) => ["act", "act_date", "standards", "findings"].includes(u.name)), []);
 });
 
@@ -75,7 +77,9 @@ test("R52 the addressee's gaps are told by key: no counterparty, an undetermined
   assert.equal(why(prep(f, undet, { text: T }), "counterparty_role"), word("filings.action_counterparty_undetermined"));
   assert.equal(why(prep(f, bare, { text: T }), "counterparty_role"), word("filings.action_addressee_states", { part: "role" }));
   /* control: the real addressee is an office with a role and a body */
-  assert.deepEqual(prep(x.filingsWith(), x.action(), { text: T }).unfilled, []);
+  const addressed = prep(x.filingsWith(), x.action(), { text: T });
+  ensure(addressed.ok, JSON.stringify(addressed).slice(0, 300));
+  assert.deepEqual(addressed.unfilled, []);
   const named = x.filingsWith({ actions: actionsWith(x, { [bare]: { counterparty: { state: "named", kind: "reporter", role: "Editor" } } }) });
   assert.equal(why(prep(named, bare, { text: T }), "counterparty_body"), word("filings.action_addressed_arm", { arm: "reporter", part: "body" }));
 });
@@ -109,12 +113,18 @@ test("R52 the notices are told by key, with a fallback where the governing view 
   const noRule = x.filingsWith({ profiles: () => [{ ...x.profile(), legal_facts: [] }] });
   const el = noRule.filingPrepare({ action: x.action(), text: "A letter.", preparer: V("bo"), viewer: V("bo"), language: "en", names_pending: true });
   assert.equal(el.ok, true, JSON.stringify(el).slice(0, 300));
+  ensure(el.ok, JSON.stringify(el).slice(0, 300));
   const n = el.notices.find((q) => q.kind === "election");
+  ensure(n && "text" in n && "says" in n, JSON.stringify(n));
   assert.equal(n.text, word("filings.election.notice", { fact: word("filings.governing_view_holds"), citation: word("filings.citation_undetermined") }));
   assert.equal(n.says, word("filings.says.governing_view_holds"));
   /* control: the fixture profile holds the rule, with its citation */
-  const real = x.f.filingPrepare({ action: x.action(), text: "A letter.", preparer: V("bo"), viewer: V("bo"), language: "en", names_pending: true })
-    .notices.find((q) => q.kind === "election");
+  const held = x.f.filingPrepare({ action: x.action(), text: "A letter.", preparer: V("bo"), viewer: V("bo"), language: "en", names_pending: true });
+  ensure(held.ok, JSON.stringify(held).slice(0, 300));
+  const found = held.notices.find((q) => q.kind === "election");
+  ensure(found, "the election notice");
+  /** @type {Readonly<Record<string, unknown>>} the notice, member by member, each as given or absent */
+  const real = found;
   assert.notEqual(real.text, n.text);
   assert.equal(real.says, undefined);
 });
@@ -178,6 +188,7 @@ test("R52 a defence packet's gaps are told by key: no challenged statement, no p
   assert.equal(defence(x.filingsWith({ consequences: {} })).sections.consequences.says, word("filings.says.consequences_read_undetermined"));
   const none = world({ profiles: [] });
   const d = none.f.counselPacket({ reason: WHY, action: none.action({ kind: "commitment_claim" }), counsel: COUNSEL, purpose: "defence", author: V("olive"), viewer: V("olive") });
+  ensure(d.ok, JSON.stringify(d).slice(0, 300));
   assert.equal(d.sections.defence_deadlines.says, word("filings.says.defense_deadline_known", { why: word("filings.why.group_civicsmith_active") }));
 });
 
@@ -218,6 +229,7 @@ test("R52 the prepared draft's gaps are told by key: a stale draft names what ch
   const MACHINE_READER = "class:admin";
   const f = x.filingsWith({ actions: lost });
   const d2 = f.filingPrepare({ action: x.action(), text: "A letter.", preparer: V("bo"), viewer: V("bo") });
+  ensure(d2.ok, JSON.stringify(d2).slice(0, 300));
   gone = true;
   const stale = await f.filingApprove({ filing: d2.id, author: V("bo"), viewer: V("bo") });
   assert.equal(stale.reason, "FILING_STALE");
@@ -226,6 +238,7 @@ test("R52 the prepared draft's gaps are told by key: a stale draft names what ch
   const y = world();
   const B = y.action();
   const e = y.f.filingPrepare({ action: B, text: "A letter.", preparer: V("bo"), viewer: V("bo") });
+  ensure(e.ok, JSON.stringify(e).slice(0, 300));
   assert.equal(y.actions.actionRiskTier({ target: B, tier: 2, reason: "raised on review", author: V("olive"), viewer: V("olive") }).ok, true);
   const s2 = await y.f.filingApprove({ filing: e.id, author: V("bo"), viewer: V("bo") });
   assert.equal(s2.reason, "FILING_STALE");

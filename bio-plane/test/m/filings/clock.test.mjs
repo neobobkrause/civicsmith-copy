@@ -27,9 +27,10 @@ function drafted(x) {
   const A = x.action({});
   const d = x.f.filingPrepare({ action: A, text: WORDS, preparer: MACHINE, viewer: MACHINE });
   assert.equal(d.ok, true, JSON.stringify(d).slice(0, 300));
+  if (!d.ok) throw new Error(JSON.stringify(d).slice(0, 300));
   return { d, text: d.text.replace("[UNFILLED: law]", LAW) };
 }
-/** @param {Filings} f @param {{id: string}} d @param {string} text */
+/** @param {Filings} f @param {{id: unknown}} d the draft, its id as filingPrepare answers it @param {string} text */
 const approveBy = (f, d, text) => op(f, "filingapprove", { author: V("bo"), viewer: V("bo") }, { filing: d.id, text });
 
 test("R70 (K5202, K5132) an approval recorded under a pinned BIO_NOW_MS, with no clock handed in, stamps the pinned instant", async () => {

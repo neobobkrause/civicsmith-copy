@@ -175,7 +175,9 @@ test("R9 R30 (K3997) an undetermined reason answered as {key, vars}, itself carr
   assert.equal(said({ key: "filings.why.withholds_active_profiles", vars: { why: { key: "civil-time.end_stated", vars: {} } } }),
                word("filings.why.withholds_active_profiles", { why: word("civil-time.end_stated") }));
   assert.deepEqual([said("already said"), said(7), said(null)], ["already said", 7, null]);
-  assert.equal(said({ key: "civil-time.end_stated", vars: {} }).includes("[object Object]"), false);
+  const plain = said({ key: "civil-time.end_stated", vars: {} });
+  assert.ok(typeof plain === "string", "said in words, as above");
+  assert.equal(plain.includes("[object Object]"), false);
 });
 
 test("R59 R25 filingRead answers the exhibits and the venue standard as filingPrepare stored them, in the same order and shape, through the module and the op; a draft stored before they existed answers exhibits [] and venue_standard null, and a communication answers the same empty pair", () => {
@@ -200,5 +202,6 @@ test("R59 R25 filingRead answers the exhibits and the venue standard as filingPr
   const c = f.communicationPrepare({ action: A, text: "A word to the board.", purpose: "a letter", preparer: V("bo"), viewer: V("bo"), language: "en" });
   ensure("id" in c, JSON.stringify(c).slice(0, 300));
   const rc = f.filingRead({ filing: c.id, viewer: V("bo") });
+  assert.ok(rc.ok, JSON.stringify(rc).slice(0, 300));
   assert.deepEqual([rc.exhibits, rc.venue_standard], [[], null]);
 });

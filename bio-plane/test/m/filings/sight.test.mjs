@@ -100,6 +100,7 @@ test("R13 filingsFor leaves out every draft and packet drawing on a determinatio
   const causes = first.basis_changed.causes;
   assert.deepEqual(causes.map((c) => [c.cause, c.determination, "by" in c ? c.by : undefined]), [["determination_superseded", x.D, D2]],
                    "a member reads the supersession by name");
+  assert.ok(typeof d.id === "string" && typeof p.id === "string", "the draft and the packet named by their ids, as listed above");
   for (const out of [x.f.filingsFor({ action: A, viewer: OUTSIDER }), x.op("filingsfor", { action: A, viewer: OUTSIDER })]) {
     assert.equal(out.ok, true);
     assert.deepEqual(out.drafts.map((r) => r.filing), [own.id], "the draft drawing on the hidden determination is left out");
@@ -184,10 +185,12 @@ test("R27 R3 R9 R21 a finding conformance withholds from the reader is withheld 
   }
   /* negative control: the preparer who sees both */
   const c = f.filingPrepare({ action: A, preparer: V("olive"), viewer: V("olive") });
+  assert.ok(c.ok, JSON.stringify(c).slice(0, 300));
   const filled = c.blanks.find((b) => b.name === "findings");
   assert.ok(filled && filled.value.includes(F2) && filled.value.includes("INQ-2026-0001"), JSON.stringify(c.blanks));
   assert.equal(c.unfilled.length, 0);
   const cp = f.counselPacket({ reason: WHY, action: T3, counsel: COUNSEL, author: V("olive"), viewer: V("olive") });
+  assert.ok(cp.ok, JSON.stringify(cp).slice(0, 300));
   assert.deepEqual(cp.sections.facts.items.map((i) => i.finding), ["INQ-2026-0001", F2]);
   for (const s of Object.values(cp.sections)) assert.equal("out_of_view" in s, false, s.title);
   assert.equal("out_of_view" in f.availableActions({ determination: x.D, viewer: V("olive") }).determinations[0], false);

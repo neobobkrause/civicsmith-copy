@@ -32,7 +32,7 @@ function drafted(o = {}) {
   const text = d.text.replace("[UNFILLED: law]", LAW);
   return { x, A, d, text };
 }
-/** @param {{f: Filings}} x @param {string} filing @param {{author?: string, viewer?: string, text?: unknown}} [over] */
+/** @param {{f: Filings}} x @param {unknown} filing the draft's id, as `filingPrepare` answers it @param {{author?: string, viewer?: string, text?: unknown}} [over] */
 const approve = (x, filing, over = {}) => x.f.filingApprove({ filing, author: V("bo"), viewer: V("bo"), ...over });
 /* conformance's R7: a determination of the same act superseding `id`. The world `x` is left unstated under ARCH's
    decision "A conversion leaves unstated what a provider cannot yet take": it reads the act's id from conformance's
@@ -95,6 +95,7 @@ test("R6 a member approves the draft's text or an edited text; the approved text
   assert.deepEqual([again.reason, again.approved_by], ["ALREADY_APPROVED", V("bo")]);
   const B = x.action({ kind: "records_request", risk_tier: 2, law: "Test Stat. § 1.100" });
   const d2 = x.f.filingPrepare({ action: B, preparer: V("bo"), viewer: V("bo") });
+  assert.equal(d2.ok, true, JSON.stringify(d2).slice(0, 300));
   const own = `${d2.text}\n\nThe minutes of the meeting of 2 March.`;
   assert.equal((await approve(x, d2.id, { text: own })).ok, true);
   const kept = x.row(`SELECT text FROM filing_drafts WHERE filing_id=?`, d2.id);
@@ -144,6 +145,7 @@ test("R7 R30 the sending is one `sent` correspondence entry on the action, held 
   /* A records request: its deadline starts at receipt, and action-clocks offers the clock entry (stored apart). */
   const B = x.action({ kind: "records_request", risk_tier: 2, state: "planned", law: "Test Stat. § 1.100" });
   const d2 = x.f.filingPrepare({ action: B, preparer: V("bo"), viewer: V("bo") });
+  assert.equal(d2.ok, true, JSON.stringify(d2).slice(0, 300));
   (await approve(x, d2.id, { text: `${d2.text}\n\nThe minutes.` }));
   const s = x.f.filingRecordSent({ filing: d2.id, at: "2026-09-29", account: "emailed", author: V("bo"), viewer: V("bo") });
   assert.equal(s.held_as, "testimony");
@@ -157,6 +159,7 @@ test("R7 R30 the sending is one `sent` correspondence entry on the action, held 
   assert.equal(x.actions.actionCorrespond({ target: C, direction: "sent", at: "2026-03-12", account: "the request, emailed",
                                             author: V("bo"), viewer: V("bo") }).ok, true);
   const d3 = x.f.filingPrepare({ action: C, preparer: V("bo"), viewer: V("bo") });
+  assert.equal(d3.ok, true, JSON.stringify(d3).slice(0, 300));
   await approve(x, d3.id);
   const s3 = x.f.filingRecordSent({ filing: d3.id, at: "2026-09-29", account: "emailed", author: V("bo"), viewer: V("bo") });
   const offered = s3.proposed.clocks[0].offered.proposal;
@@ -182,6 +185,7 @@ test("R16 nothing a machine writes approves, sends, names counsel or exports; a 
   const counsel = { name: "A. Counsel", organisation: "Test Chambers" };
   assert.equal(x.f.counselPacket({ reason: WHY, action: T3, counsel, author: MACHINE, viewer: MACHINE }).reason, "MACHINE_CANNOT_NAME_COUNSEL");
   const p = x.f.counselPacket({ reason: WHY, action: T3, counsel, author: V("olive"), viewer: V("olive") });
+  assert.equal(p.ok, true, JSON.stringify(p).slice(0, 300));
   assert.equal((await x.f.counselPacketExport({ id: p.id, version: 1, author: MACHINE, viewer: MACHINE })).reason, "MACHINE_CANNOT_EXPORT");
   const t = x.f.theoryPropose({ action: T3, theory: "A breach of the bylaw.", standards: [x.S1],
                                 why: "the determination names it", proposer: MACHINE, viewer: MACHINE });

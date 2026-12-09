@@ -102,6 +102,7 @@ test("R22 every counsel-packet export carries the in-band quartet over the packe
   const x = world();
   const T3 = x.action({ kind: "commitment_claim" });
   const p = x.f.counselPacket({ reason: WHY, action: T3, counsel: COUNSEL, author: V("olive"), viewer: V("olive") });
+  ensure(p.ok, JSON.stringify(p).slice(0, 300));
   const read = x.f.counselPacketRead({ id: p.id, viewer: V("olive") });
   const e = await x.f.counselPacketExport({ id: p.id, author: V("olive"), viewer: V("olive") });
   ensure(read.ok, JSON.stringify(read).slice(0, 300));
@@ -195,6 +196,7 @@ test("R25 every draft and packet shows each exhibit's capture grade (provenance'
   /* the Tier 3 kind's venue states a standard: the packet shows it beside the grades */
   const T3 = x.action({ kind: "commitment_claim" });
   const p = x.f.counselPacket({ reason: WHY, action: T3, counsel: COUNSEL, author: V("olive"), viewer: V("olive") });
+  ensure(p.ok, JSON.stringify(p).slice(0, 300));
   const sec = p.sections.exhibits;
   assert.equal(sec.venue_standard.state, "stated");
   const prof = x.profile();
@@ -239,7 +241,10 @@ test("R25 the venue's standard flags an exhibit below every grade it accepts, on
   const A = x.action();
   const c = x.actions.actionCorrespond({ target: A, direction: "received", at: "2026-03-12", artifactSha: reply, author: V("bo"), viewer: V("bo") });
   assert.equal(c.ok, true, JSON.stringify(c).slice(0, 200));
-  const e = prep(x, A).exhibits.find((i) => i.sha256 === reply);
+  const graded = prep(x, A);
+  ensure(graded.ok, JSON.stringify(graded).slice(0, 300));
+  const e = graded.exhibits.find((i) => i.sha256 === reply);
+  ensure(e, "the reply is an exhibit");
   assert.deepEqual([e.grade.grade, e.coattested, e.venue.state, e.venue.flagged], ["B", false, "below", true]);
   assert.equal(e.venue.says, word("filings.says.venue_accepts_grade"));
   assert.deepEqual(e.cited_by, [`${A}#0`], "the correspondence's capture is an exhibit");

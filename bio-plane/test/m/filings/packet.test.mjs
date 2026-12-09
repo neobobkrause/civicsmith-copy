@@ -17,6 +17,13 @@ const MARK = counselMarking(COUNSEL);
  *    author?: unknown, viewer?: unknown}} PacketOver */
 /** @param {{f: Filings, A?: string}} x @param {PacketOver} [over] */
 const pack = (x, over = {}) => x.f.counselPacket({ reason: WHY, action: x.A, counsel: COUNSEL, author: V("olive"), viewer: V("olive"), ...over });
+/** The packet `counselPacket` answers, the test failing where it is refused.
+ *  @param {{f: Filings, A?: string}} x @param {PacketOver} [over] */
+const packOk = (x, over = {}) => {
+  const r = pack(x, over);
+  assert.ok(r.ok, JSON.stringify(r).slice(0, 300));
+  return r;
+};
 /** The version `counselPacketRead` answers, the test failing where it is refused.
  *  @param {Filings} f @param {{id?: unknown, version?: unknown, viewer?: unknown}} args */
 const readOk = (f, args) => {
@@ -57,7 +64,7 @@ test("R8 refusals in order: MACHINE_CANNOT_NAME_COUNSEL, NO_SUCH_ACTION, NO_COUN
   /* every governing tier gets a packet (K924): Tier 1 and 2 with counsel optional */
   for (const o of [{ kind: "bylaw_complaint", risk_tier: 1 }, { kind: "records_request", risk_tier: 2, law: "Test Stat. § 1.100" }]) {
     const A = x.action(o);
-    const bare = pack(x, { action: A, counsel: null });
+    const bare = packOk(x, { action: A, counsel: null });
     assert.deepEqual([bare.ok, bare.fileable, bare.head.counsel], [true, false, null], `tier ${o.risk_tier}, no counsel`);
     assert.equal(pack(x, { action: A }).ok, true, `tier ${o.risk_tier}, counsel named`);
     for (const c of [{ name: "A. Counsel" }, { organisation: "Test Chambers" }, { name: " ", organisation: "x" }, {}])
@@ -73,18 +80,18 @@ test("R8 refusals in order: MACHINE_CANNOT_NAME_COUNSEL, NO_SUCH_ACTION, NO_COUN
                    { name: "A", organisation: "B", contact: "x".repeat(201) }])
     assert.equal(pack(x, { counsel: c }).reason, "NO_COUNSEL", JSON.stringify(c));
   /* T45 (R8): an action resting on nothing assembles a packet; NO_DETERMINATION is never answered */
-  const bare = pack(x);
+  const bare = packOk(x);
   assert.deepEqual([bare.ok, bare.sections.facts.items], [true, []], "contact is optional; the action rests on nothing");
   assert.equal(pack(x, { action: x.action({ legs: [] }), counsel: null }).ok, true, "at Tier 1 too");
-  const unseen = pack(x, { action: x.action({ kind: "commitment_claim" }), viewer: V("quinn"), author: V("quinn") });
+  const unseen = packOk(x, { action: x.action({ kind: "commitment_claim" }), viewer: V("quinn"), author: V("quinn") });
   assert.deepEqual([unseen.ok, unseen.sections.facts.items], [true, []], "a determination the author may not see sets out nothing of it");
-  const ok = pack(x, { action: x.action({ kind: "bylaw_complaint", risk_tier: 3 }),
+  const ok = packOk(x, { action: x.action({ kind: "bylaw_complaint", risk_tier: 3 }),
                        counsel: { ...COUNSEL, contact: "counsel@example.org" } });
   assert.deepEqual([ok.ok, ok.version, ok.fileable], [true, 1, false], "a Tier 1 kind raised to 3 gets a packet");
   assert.match(ok.id, /^CPK-2026-\d{4}$/);
   const y = tier3();
   supersede(y, y.D);
-  const sup = pack(y);
+  const sup = packOk(y);
   assert.deepEqual([sup.ok, sup.sections.facts.items, sup.basis_changed], [true, [], null], "a superseded determination is not live: nothing of it is set out");
   assert.equal("NO_DETERMINATION" in FILINGS_CHECKS, false, "retired, its number never reused");
 });
@@ -103,6 +110,7 @@ test("R8 PACKET_NO_REASON (C-115.44): a reason absent, not a string, blank or on
   for (const [why, over] of refused) {
     for (const action of [x.A, T1]) {
       const r = pack(x, { action, ...over });
+      assert.ok(!r.ok && "code" in r, JSON.stringify(r).slice(0, 300));
       assert.deepEqual([r.ok, r.reason, r.code, r.check, r.translation],
                        [false, "PACKET_NO_REASON", "PACKET_NO_REASON", "C-115.44", FILINGS_CHECKS.PACKET_NO_REASON.translation], why);
     }
@@ -118,9 +126,9 @@ test("R8 PACKET_NO_REASON (C-115.44): a reason absent, not a string, blank or on
   assert.equal(pack(x, { counsel: null, reason: undefined }).reason, "PACKET_NO_REASON", "before NO_COUNSEL");
   /* reasoned: at Tier 3 and at Tier 1, each version with its own reason, read back as written */
   const long = "y".repeat(PACKET_REASON_MAX), wide = "\u{1F4DC}".repeat(PACKET_REASON_MAX);
-  const v1 = pack(x, { reason: `  ${WHY}  ` });
-  const v2 = pack(x, { reason: long });
-  const t1 = pack(x, { action: T1, counsel: null, reason: wide });
+  const v1 = packOk(x, { reason: `  ${WHY}  ` });
+  const v2 = packOk(x, { reason: long });
+  const t1 = packOk(x, { action: T1, counsel: null, reason: wide });
   assert.deepEqual([v1.ok, v1.version, v1.reason, v2.version, v2.reason, t1.ok, t1.reason], [true, 1, `  ${WHY}  `, 2, long, true, wide],
                    "2,000 characters is allowed, counted in code points, and kept as written");
   const read = (id, version) => x.f.counselPacketRead({ id, version, viewer: V("bo") });
@@ -152,7 +160,7 @@ test("R9 the six sections, each item naming its record source: facts, the chrono
   assert.ok(!(assessed instanceof Promise) && !(undetermined instanceof Promise), "each part is recorded at once");
   assert.deepEqual([assessed.ok, undetermined.ok], [true, true], JSON.stringify([assessed, undetermined]).slice(0, 400));
   assert.ok(assessed.ok && undetermined.ok);
-  const p = pack(x);
+  const p = packOk(x);
   const s = p.sections;
   assert.deepEqual(Object.keys(s), ["facts", "chronology", "exhibits", "standards", "theories", "deadlines", "consequences"]);
   /* facts: the finding at its published edition, its claim and its citations */
@@ -244,6 +252,7 @@ test("R9 an exhibit's attestations are attestation.attestationsOf's answer (its 
   /* a draft's exhibits read the same (R25) */
   const d = x.filingsWith({ attestation: answering((s) => (s === evSha ? { attestations: [other] } : {})) })
     .filingPrepare({ action: x.action(), preparer: V("bo"), viewer: V("bo") });
+  assert.ok(d.ok, JSON.stringify(d).slice(0, 300));
   assert.deepEqual(d.exhibits.find((i) => i.sha256 === evSha).attestations.items, [other]);
 });
 
@@ -260,7 +269,7 @@ test("R9 a claim deadline's date only from a recorded start event and its count:
   };
   const x = tier3({}, { profiles: [prof([{ ...base, days: 11, count: "business", starts: "act" },
                                          { ...base, rule: "claim_filed", count: "calendar", starts: "filed" }])] });
-  const d = Object.fromEntries(pack(x).sections.deadlines.items.map((i) => [i.rule, i]));
+  const d = Object.fromEntries(packOk(x).sections.deadlines.items.map((i) => [i.rule, i]));
   /* 2026-03-02 (a Monday) plus 11 business days on the test profile's calendar, whose weekend is Sunday alone (its
      `weekend`, never code): 3–7, 9–14, so Saturday the 14th. */
   assert.deepEqual([d.claim_act.start.date, d.claim_act.start.source, d.claim_act.date.state, d.claim_act.date.date],
@@ -269,7 +278,7 @@ test("R9 a claim deadline's date only from a recorded start event and its count:
   assert.equal(d.claim_act.source, "profile:test-filings-deadlines/deadlines/claim_act");
   assert.equal(d.claim_filed.date.state, "undetermined", "no sent entry is recorded");
   correspond(x, x.A, { direction: "sent", at: "2026-05-01", account: "letter" });
-  const d2 = Object.fromEntries(pack(x).sections.deadlines.items.map((i) => [i.rule, i]));
+  const d2 = Object.fromEntries(packOk(x).sections.deadlines.items.map((i) => [i.rule, i]));
   assert.deepEqual([d2.claim_filed.date.date, d2.claim_filed.start.source], ["2026-05-11", `${x.A}#0`]);
   const view = combine([PROFILE]).view;
   assert.equal(deadlineDate({ start: "2026-03-13", days: 4, count: "business", view }).date, "2026-03-19",
@@ -303,7 +312,7 @@ test("R30 a packet's business-day deadline states the calendar's status as actio
   const clerk = { state: "named", role: "Town Clerk", body: "City of Port Ellery", level: "city" };
   const A = x.action({ kind: "commitment_claim", legs: [{ target: D, kind: "rests_on" }], counterparty: clerk });
   const B = x.action({ kind: "commitment_claim", legs: [{ target: D, kind: "rests_on" }] });
-  const dl = (id) => Object.fromEntries(x.f.counselPacket({ reason: WHY, action: id, counsel: COUNSEL, author: V("olive"), viewer: V("olive") })
+  const dl = (id) => Object.fromEntries(packOk({ f: x.f, A: id })
     .sections.deadlines.items.map((i) => [i.rule, i]));
   const all = `${PID}/holidays/2026`, office = `${PID}/holidays/2026/role=Town%20Clerk`;
   /* unconfirmed: counted, and said so */
@@ -344,7 +353,7 @@ test("R30 a packet's business-day deadline states the calendar's status as actio
 
 test("R10 every section, the head and every export carry the marking; no caption, venue heading, signature, prayer or template; fileable is false", async () => {
   const x = tier3();
-  const p = pack(x);
+  const p = packOk(x);
   assert.equal(p.marking, MARK);
   assert.equal(p.head.marking, MARK);
   for (const s of Object.values(p.sections)) assert.equal(s.marking, MARK, s.title);
@@ -369,6 +378,7 @@ test("R10 with no counsel named (Tier 1 or 2) every section, the head and every 
   const x = world();
   const A = x.action();
   const p = x.f.counselPacket({ reason: WHY, action: A, author: V("olive"), viewer: V("olive") });
+  assert.ok(p.ok, JSON.stringify(p).slice(0, 300));
   const OWN = word("filings.prepared_group_review");
   assert.deepEqual([p.ok, p.marking, p.head.marking, p.head.counsel, p.fileable], [true, OWN, OWN, null, false]);
   assert.equal(counselMarking(null), OWN);
@@ -383,12 +393,14 @@ test("R10 with no counsel named (Tier 1 or 2) every section, the head and every 
   assert.equal(readOk(x.f, { id: p.id, viewer: V("bo") }).marking, OWN, "read back the same");
   assert.equal(listOk(x.f, { action: A, viewer: V("bo") }).packets[0]?.counsel, null);
   /* negative control: counsel named at Tier 1 carries counsel's marking */
-  assert.equal(x.f.counselPacket({ reason: WHY, action: A, counsel: COUNSEL, author: V("olive"), viewer: V("olive") }).marking, MARK);
+  const named = x.f.counselPacket({ reason: WHY, action: A, counsel: COUNSEL, author: V("olive"), viewer: V("olive") });
+  assert.ok(named.ok, JSON.stringify(named).slice(0, 300));
+  assert.equal(named.marking, MARK);
 });
 
 test("R11 the packet is never published and has no path to publication; it is read only by a member who may see the action (NO_SUCH_PACKET otherwise); an export records who, which version, when and for which counsel; a machine is refused", async () => {
   const x = tier3();
-  const p = pack(x);
+  const p = packOk(x);
   assert.equal(x.f.counselPacketRead({ id: p.id, viewer: V("bo") }).ok, true);
   const hidden = x.f.counselPacketRead({ id: p.id, viewer: STRANGER });
   const absent = x.f.counselPacketRead({ id: "CPK-NONE", viewer: V("bo") });
@@ -416,8 +428,8 @@ test("R11 the packet is never published and has no path to publication; it is re
 
 test("R12 assembling again makes a new version and earlier versions stay readable; a version is flagged basis_changed, naming each cause, and nothing in it changes", async () => {
   const x = tier3();
-  const v1 = pack(x);
-  const v2 = pack(x, { counsel: { name: "B. Counsel", organisation: "Other Chambers" } });
+  const v1 = packOk(x);
+  const v2 = packOk(x, { counsel: { name: "B. Counsel", organisation: "Other Chambers" } });
   assert.deepEqual([v2.id, v2.version], [v1.id, 2]);
   const r1 = readOk(x.f, { id: v1.id, version: 1, viewer: V("olive") });
   assert.deepEqual([r1.version, r1.head.counsel, r1.versions, r1.basis_changed], [1, COUNSEL, [1, 2], null]);
@@ -443,7 +455,7 @@ test("R12 assembling again makes a new version and earlier versions stay readabl
 
 test("R14 any credential may propose a candidate theory and remedy against named standards, stored apart and labelled, why at most 1,000 characters; NO_STANDARDS (THEORY_NO_STANDARDS), NO_SUCH_STANDARD naming it; it enters the next packet version as a candidate", async () => {
   const x = tier3();
-  const v1 = pack(x);
+  const v1 = packOk(x);
   const prop = (over = {}) => x.f.theoryPropose({ packet: v1.id, theory: "The order breached the bylaw's vote requirement.",
     remedy: "Rescission of the order.", standards: [x.S1], why: "the determination finds it noncompliant",
     proposer: V("bo"), viewer: V("bo"), ...over });
@@ -463,7 +475,7 @@ test("R14 any credential may propose a candidate theory and remedy against named
   assert.ok(assembled && assembled.theories && assembled.theories.items);
   assert.equal(assembled.theories.items.length, 0,
                "the version already assembled does not change");
-  const v2 = pack(x);
+  const v2 = packOk(x);
   const items = v2.sections.theories.items;
   assert.equal(items.length, 2);
   for (const t of items) {
@@ -476,7 +488,7 @@ test("R14 any credential may propose a candidate theory and remedy against named
 
 test("R10 R22 the export's bytes are the rendering of the version read, the marking under every heading, then the in-band block", async () => {
   const x = tier3();
-  const p = pack(x);
+  const p = packOk(x);
   const read = readOk(x.f, { id: p.id, viewer: V("olive") });
   const e = await x.f.counselPacketExport({ id: p.id, author: V("olive"), viewer: V("olive") });
   assert.ok("bytes" in e, JSON.stringify(e).slice(0, 300));
@@ -485,7 +497,7 @@ test("R10 R22 the export's bytes are the rendering of the version read, the mark
 
 test("R27 R12 a superseded standard whose successor the reader may not see is named superseded without by, its cause stating out_of_view: true; a successor the reader sees is named by, with no key", async () => {
   const x = tier3();
-  const v1 = pack(x);
+  const v1 = packOk(x);
   const S2b = x.declare({ cite: "MCBC 2025-3A", kind: "commitment", issuer: "Marlow County Commission", supersedes: x.S2 });
   /* membership's sight, as the real one answers it, except that bo may not see the successor */
   const real = x.membership;
@@ -503,7 +515,7 @@ test("R27 R12 a superseded standard whose successor the reader may not see is na
 
 test("R27 R12 a flagged determination's causes are those conformance answers the reader, never read as the machine: a cause naming a finding the reader may not see gives the reader no cause naming it", async () => {
   const x = tier3();
-  const v1 = pack(x);
+  const v1 = packOk(x);
   const HIDDEN = "INQ-2026-0077";
   /* conformance's R24, by a proxy of the real one: D's flag carries a cause about HIDDEN, withheld from bo whole */
   const real = x.conformance;

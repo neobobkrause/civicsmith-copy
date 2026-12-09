@@ -153,6 +153,7 @@ test("R61 a counsel packet's export carries both stakes in its stamp, the packet
   projectStake(x, PROJECT_STAKE);
   const A = x.action({ kind: "commitment_claim" });
   const p = x.f.counselPacket({ reason: WHY, action: A, counsel: COUNSEL, author: V("olive"), viewer: V("olive") });
+  ensure(p.ok, JSON.stringify(p).slice(0, 300));
   const e = await x.f.counselPacketExport({ id: p.id, author: V("olive"), viewer: V("olive") });
   ensure("bytes" in e && e.inband && e.inband.group && "stake" in e.inband.group && e.inband.group.matter_stake
          && "stake" in e.inband.group.matter_stake && "source" in e.inband.group.matter_stake, JSON.stringify(e).slice(0, 300));
@@ -213,6 +214,7 @@ test("R62 control: a Tier 1 action answers higher_stakes false; an absent or inv
   const gone = x.f.stakeAtPreparation({ action: "ACTN-2026-0000-none", viewer: V("bo") });
   const prepared = x.f.filingPrepare({ action: "ACTN-2026-0000-none", text: "x", preparer: V("bo"), viewer: V("bo") });
   ensure("reason" in gone, JSON.stringify(gone).slice(0, 300));
+  ensure("reason" in prepared, JSON.stringify(prepared).slice(0, 300));
   assert.deepEqual([gone.ok, gone.reason], [false, "NO_SUCH_ACTION"]);
   assert.deepEqual([gone.ok, gone.reason], [prepared.ok, prepared.reason]);
   const stranger = x.f.stakeAtPreparation({ action: A, viewer: STRANGER });
@@ -252,7 +254,9 @@ test("R63 an accepted finding's source line prints that source's matter stake af
     + "Its public identity: Hayward Parents, hpa.example. Its declared stake: parents of pupils.");
   const c = comm(f, C);
   assert.equal(c.text.split("\n")[0], `${before} ${word("stake.inmatter")}: the hall's lease renews in March.`);
-  assert.ok(f.counselPacket({ reason: WHY, action: C, author: V("olive"), viewer: V("olive") }).disclosure.includes("In this matter: the hall's lease renews in March."));
+  const cp = f.counselPacket({ reason: WHY, action: C, author: V("olive"), viewer: V("olive") });
+  ensure(cp.ok && cp.disclosure, JSON.stringify(cp).slice(0, 300));
+  assert.ok(cp.disclosure.includes("In this matter: the hall's lease renews in March."));
   /* an unread source stake is told as unread, never dropped as none */
   assert.equal(comm(f, U).text.split("\n")[0], `${before} ${word("stake.inmatter")}: ${word("stake.unreadable")}.`);
   /* no disclosure has no matter line, and nothing is added to the held kind */

@@ -22,12 +22,15 @@ async function busy() {
   const A = x.action();
   const T3 = x.action({ kind: "commitment_claim" });
   const d1 = x.f.filingPrepare({ action: A, preparer: MACHINE, viewer: MACHINE });
+  ensure(d1.ok, JSON.stringify(d1).slice(0, 300));
   x.clock.now = "2026-09-28T02:00:00Z";
   const d2 = x.f.filingPrepare({ action: A, preparer: V("bo"), viewer: V("bo") });
+  ensure(d2.ok, JSON.stringify(d2).slice(0, 300));
   const text = d2.text.replace("[UNFILLED: bylaw]", "P.E.B.L. § 12");
   (await x.f.filingApprove({ filing: d2.id, text, author: V("bo"), viewer: V("bo") }));
   x.f.filingRecordSent({ filing: d2.id, at: "2026-09-29", account: "handed in", author: V("bo"), viewer: V("bo") });
   const p1 = x.f.counselPacket({ reason: WHY, action: T3, counsel: COUNSEL, author: V("olive"), viewer: V("olive") });
+  ensure(p1.ok, JSON.stringify(p1).slice(0, 300));
   (await x.f.counselPacketExport({ id: p1.id, version: 1, author: V("olive"), viewer: V("olive") }));
   x.clock.now = "2026-09-28T03:00:00Z";
   const p2 = x.f.counselPacket({ reason: WHY, action: T3, counsel: { name: "B. Counsel", organisation: "Other Chambers" }, author: V("olive"), viewer: V("olive") });
@@ -146,6 +149,7 @@ test("R21 availableActions answers R15's block for a determination's offices, fr
 test("R18 every filled value, packet item and chronology event names the record source it was read from; an undetermined fact is stated as undetermined, never defaulted", async () => {
   const { x, A, T3, d2 } = (await busy());
   const d = x.f.filingPrepare({ action: A, preparer: V("bo"), viewer: V("bo") });
+  ensure(d.ok, JSON.stringify(d).slice(0, 300));
   for (const b of d.blanks) assert.ok(typeof b.source === "string" && b.source, b.name);
   for (const u of d.unfilled) assert.ok(typeof u.why === "string" && u.why, u.name);
   assert.ok(d2.blanks.length);
@@ -153,6 +157,7 @@ test("R18 every filled value, packet item and chronology event names the record 
   x.event({ value: "2026-04-02", concerns: [x.SUBJECT] });
   x.event({ concerns: [x.SUBJECT] });
   const p3 = x.f.counselPacket({ reason: WHY, action: T3, counsel: COUNSEL, author: V("olive"), viewer: V("olive") });
+  ensure(p3.ok, JSON.stringify(p3).slice(0, 300));
   assert.deepEqual([p3.sections.chronology.lanes.world.items.length, p3.sections.chronology.lanes.world.placed_nowhere.length], [2, 1], "the act's event and the subject's");
   const read = x.f.counselPacketRead({ id: p3.id, viewer: V("olive") });
   ensure(read.ok, JSON.stringify(read).slice(0, 300));
@@ -187,6 +192,7 @@ test("R18 every filled value, packet item and chronology event names the record 
   const Dp = x.determine({ act: { ...x.act, event: x.event({ kind: "adoption" }) }, standards: [{ standard: x.S1, outcome: "compliant" }, { standard: x.S2, outcome: "compliant" }] });  /* conformance R27: no date binds */
   const P = x.action({ kind: "commitment_claim", legs: [{ target: Dp, kind: "rests_on" }] });
   const pp = x.f.counselPacket({ reason: WHY, action: P, counsel: COUNSEL, author: V("olive"), viewer: V("olive") });
+  ensure(pp.ok, JSON.stringify(pp).slice(0, 300));
   assert.deepEqual([pp.sections.chronology.from, pp.sections.chronology.from_says === word("filings.act_states_date")], [null, true]);
   assert.equal(pp.sections.deadlines.items.find((i) => i.starts === "act")?.date.state ?? "undetermined", "undetermined");
 });
@@ -226,6 +232,7 @@ test("R19 drafts, approvals, sendings, packets, exports and proposals are append
                "NO_SUCH_ACTION");
   const B = x.action();
   const d = x.f.filingPrepare({ action: B, preparer: V("bo"), viewer: V("bo") });
+  ensure(d.ok, JSON.stringify(d).slice(0, 300));
   assert.equal((await x.f.filingApprove({ filing: d.id, text: "t", author: V("bo"), viewer: STRANGER })).reason, "NO_SUCH_FILING");
   assert.equal(d1.ok, true);
 });

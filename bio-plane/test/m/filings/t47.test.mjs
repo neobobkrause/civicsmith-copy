@@ -248,6 +248,7 @@ test("R56 a member's own words naming a blank outside FILING_BLANKS are refused 
   const text = "To {{counterparty_role}}: {{nope}} and {{worse}}.";
   const r = prep(x, A, { text });
   const own = blankUnknownRefusal(text, { blanks: Object.keys(FILING_BLANKS) });
+  ensure(own, "the provider refuses");
   assert.deepEqual(r, own, "the provider's answer, as it gives it");
   assert.deepEqual([r.reason, r.blank, r.check, r.translation],
                    [own.reason, "nope", FILING_TEMPLATE_CHECKS[own.reason].check, FILING_TEMPLATE_CHECKS[own.reason].translation]);
