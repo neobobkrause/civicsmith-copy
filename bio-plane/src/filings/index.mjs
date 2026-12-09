@@ -562,7 +562,10 @@ export class Filings {
   #rows(q, ...a) { return /** @type {T[]} the rows of the caller's statement (R2) */ (/** @type {unknown} */ ([...this.sql.exec(q, ...a)])); }
   /** @template T @param {string} q the statement @param {...unknown} a its bindings
    *  @returns {T | null} the first row, of the kind the caller names, or null where none */
-  #one(q, ...a) { for (const r of this.sql.exec(q, ...a)) return /** @type {T} a row of the caller's statement (R2) */ (/** @type {unknown} */ (r)); return null; }
+  #one(q, ...a) {
+    for (const r of /** @type {Iterable<T>} the rows of the caller's statement (R2) */ (/** @type {unknown} */ (this.sql.exec(q, ...a)))) return r;
+    return null;
+  }
   /* K5202 (K5132's rule, as credentials' `#nowMs`): every instant this module records. A handed `now` answers first, then the
      store's `BIO_NOW_MS` (a string or a number of milliseconds), else the wall clock, to the second. */
   /** @returns {string} */
