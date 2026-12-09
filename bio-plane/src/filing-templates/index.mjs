@@ -251,6 +251,21 @@ import { FILING_TEMPLATES_TABLES, FILING_TEMPLATES_MINT_SEED, migrateFilingTempl
  *    asked_at: string}} ReviewAsked */
 /** R20: a page of the reviews asked. @typedef {{ok: true, items: ReviewAsked[], limit: number, truncated: boolean,
  *    cursor: string | null}} ReviewsAsked */
+/** The acts and reads the ops call, as `FilingTemplates` answers them.
+ *  @typedef {{readonly templateDraft: (args?: DraftArgs) => Drafted | TemplateRefusal | MintExhausted,
+ *    readonly templateRevise: (args?: ReviseArgs) => Revised | TemplateRefusal,
+ *    readonly templatePropose: (args?: ProposeArgs) => Proposed | TemplateRefusal | MintExhausted,
+ *    readonly templateSubmit: (args?: SubmitArgs) => Submitted | TemplateRefusal,
+ *    readonly templateReviewGrant: (args?: GrantArgs) => GrantOpened | TemplateRefusal | MintExhausted,
+ *    readonly templateGrantRevoke: (args?: RevokeArgs) => Revoked | TemplateRefusal,
+ *    readonly templateReview: (args?: ReviewArgs) => Reviewed | TemplateRefusal | NoTemplateGrant,
+ *    readonly templateApprove: (args?: ApproveArgs) => Approved | Widened | TemplateRefusal | MintExhausted,
+ *    readonly templateRetire: (args?: RetireArgs) => Retired | Withdrawn | TemplateRefusal,
+ *    readonly templateComment: (args?: CommentArgs) => Commented | TemplateRefusal | NoTemplateGrant,
+ *    readonly templateComments: (args?: CommentsArgs) => CommentsRead | TemplateRefusal | NoTemplateGrant,
+ *    readonly templatesFor: (args?: ListArgs) => TemplatesListed | ProposalsListed | TemplateRefusal,
+ *    readonly templateByHandle: (args?: ByHandleArgs) => ByHandle | TemplateRefusal,
+ *    readonly templateRead: (args?: ReadArgs) => TemplateReadAnswer | TemplateRefusal | NoTemplateGrant}} TemplatesActs */
 /** The ops this module answers, as entries of the plane's one route map.
  *  @typedef {{templatedraft: () => Drafted | TemplateRefusal | MintExhausted,
  *    templaterevise: () => Revised | TemplateRefusal,
@@ -2040,7 +2055,8 @@ export function filingTemplatesOwns(t) {
  *  sent; a `secretSha` in the query is never read, so a digest there alone mints no grant and opens no door (R27;
  *  N761). `op-declarations` declares them (its R8), `control-plane` routes them (its R44, R64) and `plane` composes
  *  them (its R11). A `{filing, sha}` source is refused here (R3). */
-/** @param {FilingTemplates} m @param {URL} url @param {unknown} body the request's body, guarded here (its own door)
+/** @param {TemplatesActs} m the instance (`filingTemplatesOf`), or anything with its acts and reads
+ *  @param {URL} url @param {unknown} body the request's body, guarded here (its own door)
  *  @returns {TemplatesOps} */
 export function filingTemplatesOps(m, url, body) {
   /** @param {string} k */
