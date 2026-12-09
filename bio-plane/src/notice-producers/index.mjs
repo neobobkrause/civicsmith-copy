@@ -389,12 +389,12 @@ import { localize } from "../setup-words/index.mjs";
  * R1's read: the member and viewer it is for, its instant (epoch milliseconds; the clock when absent), and queue's walk
  * and options (both closed over the read's viewer and identity by queue).
  * @typedef {Object} NoticeItemsArgs
- * @property {string | null} [member]
- * @property {string | null} [viewer]
- * @property {number | string | null} [now]
- * @property {string | null} [identity]
- * @property {HomesOf | null} [homesOf]
- * @property {OptionsOf | null} [optionsOf]
+ * @property {string | null | undefined} [member]
+ * @property {string | null | undefined} [viewer]
+ * @property {number | string | null | undefined} [now]
+ * @property {string | null | undefined} [identity]
+ * @property {HomesOf | null | undefined} [homesOf]
+ * @property {OptionsOf | null | undefined} [optionsOf]
  */
 
 /* The walk queue passes in answers this shape; with none passed, an item is ungrouped rather than given a home. */

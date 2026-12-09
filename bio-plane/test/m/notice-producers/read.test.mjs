@@ -105,7 +105,7 @@ test("R1: every item R2–R6, R12–R17 and R24 derive for this member and viewe
     assert.equal("disposition" in it, false, "queue's mint gives the disposition");
   }
   assert.deepEqual(asked.homes.filter((s) => s.includes(P)).length >= 2, true, "the walk asked from the projects");
-  assert.deepEqual(m["FINDING::temporal-expectation-due::DUT-1::OCC-1::overdue"].options, [{ id: "opt", on: ["DUT-1"] }], "queue's options for the subject");
+  assert.deepEqual(m["FINDING::temporal-expectation-due::DUT-1::OCC-1::overdue"].options, [{ id: "opt", label: "opt", weight: "single", on: ["DUT-1"] }], "queue's options for the subject");
   assert.deepEqual(r.facts, { projects: { bound: NOTICE_PROJECTS_MAX, truncated: false }, interest_check: { truncated: false },
     money_detector: { truncated: false }, standing_answer: { bound: 1000, truncated: false },
     temporal_expectation: { bound: DUTIES_MAX, truncated: false }, inquiry_recheck: { truncated: false },
