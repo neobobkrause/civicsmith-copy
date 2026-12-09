@@ -168,6 +168,15 @@ import { followRefusal } from "./checks.mjs";
  * @typedef {{done?: boolean, meetings: number, phase?: string, addr?: string, idx?: number, vi?: number | null, base?: number,
  *   size?: number, got?: boolean, walk?: boolean, more?: boolean}} BodyCursor
  */
+/** R21: a kept capture of a policy's watched address, and when it was taken. @typedef {{capture: string, at: string}} PolicyVersion */
+/**
+ * R21: one change of a watched policy: the two versions whose bytes differ, and whether standards holds an amendment
+ * effective between them.
+ * @typedef {{watch: number, standard: string | undefined, address: string | undefined, before: PolicyVersion, after: PolicyVersion,
+ *   amendment_held: boolean}} PolicyChange
+ */
+/** R21: the policy changes a member reviews, after a cursor. @typedef {{ok: true, changes: PolicyChange[], cursor: string | null,
+ *  since_invalid?: true, note: string}} PolicyChanges */
 /** R34: the answer to this module's registration with retrieval's door. @typedef {{ok: true, module: string}
  *  | {ok: false, reason: "NO_BROWSE_DOOR", detail?: string}} RegisterAnswer */
 /** R32: an item as a viewer may see it. @typedef {{id: string, bundle: string | null}} MarkItem */
@@ -1228,7 +1237,8 @@ export class Following {
    *  with `since`, only those whose later capture's instant is at or after it (T36, N741), the order, `after`, `limit`
    *  and `cursor` unchanged. A `since` that is not an instant answers none and says so (`since_invalid`, as `bias`
    *  R44's). A change in a policy the viewer may not read is left out whole. Writes nothing; says nothing of what a
-   *  change means. @param {{after?: unknown, since?: unknown, limit?: unknown, viewer?: unknown}} [args] */
+   *  change means. @param {{after?: unknown, since?: unknown, limit?: unknown, viewer?: unknown}} [args]
+   *  @returns {PolicyChanges} */
   policyChanges({ after = null, since = null, limit = null, viewer = null } = {}) {
     const n = Number.isInteger(Number(limit)) && limit !== null && limit !== ""
       ? Math.min(POLICY_CHANGES_MAX, Math.max(1, Number(limit))) : POLICY_CHANGES_MAX;
@@ -1597,7 +1607,8 @@ export class Following {
 
   /** R28 (for `notice-producers` R18): null exactly when `dutyWatchEnd` is; else `{day, at}`, `day` its end day and `at`
    *  the recorded instant of the answer that made that end hold: the last of the duty's links' answers to be recorded,
-   *  from which none of its links stood unanswered. Writes nothing; never throws. @param {unknown} duty */
+   *  from which none of its links stood unanswered. Writes nothing; never throws. @param {unknown} duty
+   *  @returns {{day: string | null | undefined, at: string | null | undefined} | null} */
   dutyWatchEndAt(duty) {
     return this.#dutyEnd(duty);
   }
