@@ -128,7 +128,8 @@ import { localize } from "../setup-words/index.mjs";
 /** @import { ActionClocks, ActionClocksHost } from '../action-clocks/index.mjs' */
 /** @import { LocalFacts } from '../local-facts/index.mjs' */
 /** @import { Events } from '../events/index.mjs' */
-/** @import { FilingTemplates } from '../filing-templates/index.mjs' */
+/** @import { FilingTemplates, TemplatesHost } from '../filing-templates/index.mjs' */
+/** @import { MatterStake, OverrideGround } from './outward.mjs' */
 /** @import { Docket, DocketHost } from '../docket/index.mjs' */
 /** @import { CaseInputs, CaseInputsHost } from '../case-inputs/index.mjs' */
 /** @import { CaseCheck, CheckHost } from '../case-check/index.mjs' */
@@ -144,7 +145,7 @@ import { localize } from "../setup-words/index.mjs";
  * also the key of the one instance per host.
  * @typedef {RecordContext & StoreContext & PublicationHost & PublicReadHost & AttestationHost & ContentHost
  *   & ConformanceHost & ConsequencesHost & ActionsHost & ActionClocksHost & DocketHost & CaseInputsHost & CheckHost
- *   & ActionHoldsHost} FilingsHost
+ *   & ActionHoldsHost & TemplatesHost} FilingsHost
  */
 /** The storage this module reads its own tables through (`storage.sql`), handed in or the host's own.
  *  @typedef {{ readonly sql: SqlHandle }} FilingsStorage */
@@ -236,7 +237,7 @@ import { localize } from "../setup-words/index.mjs";
 /** @typedef {FilingsDeps & FilingsPartsOwn} FilingsParts */
 /** A JSON object as this module reads one, member by member. @typedef {{ readonly [key: string]: unknown }} JsonObject */
 /** R22 (T45): the group's fields the in-band block states: its public identity, the team's stake and the matter's.
- *  @typedef {{ readonly name?: unknown, readonly domain?: unknown, readonly stake?: unknown, readonly matter_stake?: unknown }} GroupLineFields */
+ *  @typedef {{ readonly name?: unknown, readonly domain?: unknown, readonly stake?: unknown, readonly matter_stake?: MatterStake | string | null }} GroupLineFields */
 /** A counsel as R8 names one, as `counselMarking` reads it. @typedef {{ readonly name?: unknown, readonly organisation?: unknown }} CounselNamed */
 
 /* The rows of this module's own tables (`./schema.mjs`), as SQLite hands them back: TEXT a string, INTEGER a number, a
@@ -611,7 +612,7 @@ export class Filings {
   /** conformance R3, R25, R26: a determination's act as its day is read, member by member.
    *  @typedef {{ readonly when?: unknown, readonly at?: unknown, readonly period?: unknown }} ActRead */
   /** R24: the premise override an action carries, `{reason, by, at, ground}`.
-   *  @typedef {{ reason: string | null, by: string | null, at: string | null, ground: unknown }} PremiseOverride */
+   *  @typedef {{ reason: string | null, by: string | null, at: string | null, ground: OverrideGround | null }} PremiseOverride */
   /**
    * An action as `#action` reads actions' read (its R29): each member checked here; an object, or a list of objects,
    * read member by member where it is used.
@@ -784,7 +785,7 @@ export class Filings {
   }
 
   /* R6, R7, R19: the one answer for a draft that is absent or whose action the viewer may not see. */
-  /** @param {unknown} id */
+  /** @param {unknown} id @returns {FilingsRefusal & { filing: string | null }} */
   #noFiling(id) {
     /* DEC-49 REGION is-no-such-filing */
     return { ok: false, reason: "NO_SUCH_FILING", filing: str(id),
@@ -1039,7 +1040,7 @@ export class Filings {
   #closed(a) {
     /* DEC-49 REGION is-action-closed */
     if (/** @type {readonly (string | null)[]} */ (CLOSED).includes(a.current_state))
-      return { ok: false, reason: "ACTION_CLOSED", action: a.id, state: a.current_state,
+      return { ok: /** @type {false} */ (false), reason: "ACTION_CLOSED", action: a.id, state: a.current_state,
                detail: localize("filings.index.the_action_is_state_nothing_is", "the action is {state}; nothing is prepared for a closed action", { state: String(a.current_state) }) };
     /* END DEC-49 REGION is-action-closed */
     return null;
@@ -1078,12 +1079,12 @@ export class Filings {
   /** @param {unknown} fills as the member hands it @param {string} who the preparer
    *  @param {JsonObject} [extra] the refusal's own members */
   static #fills(fills, text, who, extra = {}) {
-    if (fills == null || (isObj(fills) && !Object.keys(fills).length)) return { ok: true, fills: null };
+    if (fills == null || (isObj(fills) && !Object.keys(fills).length)) return { ok: /** @type {true} */ (true), fills: null };
     const named = new Set(blanksOf(text).blanks);
     const unknown = !isObj(fills) ? null : Object.keys(fills).find((n) => !named.has(n));
     /* DEC-49 REGION is-fill-unknown-blank */
     if (!isObj(fills) || unknown !== undefined)
-      return { ok: false, reason: "FILL_UNKNOWN_BLANK", ...extra, blank: isObj(fills) ? unknown : null, blanks: [...named],
+      return { ok: /** @type {false} */ (false), reason: "FILL_UNKNOWN_BLANK", ...extra, blank: isObj(fills) ? unknown : null, blanks: [...named],
                detail: isObj(fills) ? localize("filings.index.the_text_names_no_blank", "the text names no blank '{blank}': a member fills only the blanks the text names", { blank: String(unknown) })
                  : localize("filings.index.fills_is_a_map_of_blank_names", "fills is a map of the text's blank names to your own words for each") };
     /* END DEC-49 REGION is-fill-unknown-blank */
@@ -1091,7 +1092,7 @@ export class Filings {
       const bad = Filings.#unwritable(v, { ...extra, blank: n });
       if (bad) return bad;
     }
-    return { ok: true, fills: {
+    return { ok: /** @type {true} */ (true), fills: {
       values: new Map(Object.entries(fills)), source: `fills:${who}`,
       label: { kind: "member_fill", by: who, machine_work: isMachineIdentity(who),
                says: word("filings.says.preparer_value_blank") } } };
@@ -1120,7 +1121,7 @@ export class Filings {
   static #kindMismatch(v, a) {
     /* DEC-49 REGION is-template-kind-mismatch */
     if (v.kind && v.kind !== a.kind)
-      return { ok: false, reason: "TEMPLATE_KIND_MISMATCH", template: v.template, template_kind: v.kind, kind: a.kind,
+      return { ok: /** @type {false} */ (false), reason: "TEMPLATE_KIND_MISMATCH", template: v.template, template_kind: v.kind, kind: a.kind,
                detail: localize("filings.index.the_template_is_written_for_kind", "the template is written for {template_kind}, and this action is {kind}", { template_kind: String(v.kind), kind: String(a.kind) }) };
     /* END DEC-49 REGION is-template-kind-mismatch */
     return null;
@@ -1165,7 +1166,7 @@ export class Filings {
                   language = null, own_doing = null, names_pending = null, textcheck = null, fills = null } = {}) {
     const who = str(preparer);
     /* DEC-49 REGION is-filing-prepare */
-    if (!who) return { ok: false, reason: "FILING_NO_PREPARER", detail: localize("filings.index.no_stamped_preparer_a_draft_names", "no stamped preparer: a draft names who prepared it") };
+    if (!who) return { ok: /** @type {false} */ (false), reason: "FILING_NO_PREPARER", detail: localize("filings.index.no_stamped_preparer_a_draft_names", "no stamped preparer: a draft names who prepared it") };
     const a = this.#action(action, viewer);
     if (!a) return this.#noAction(action);
     const bar = this.#joinedBar(this.#prepProject(a, viewer), who, "filingprepare");
@@ -1175,15 +1176,15 @@ export class Filings {
     const v = this.#view();
     const gov = this.governingTier(a, v);
     if (gov.tier === "undetermined")
-      return { ok: false, reason: "FILING_TIER_UNDETERMINED", action: a.id, governing: gov,
+      return { ok: /** @type {false} */ (false), reason: "FILING_TIER_UNDETERMINED", action: a.id, governing: gov,
                detail: localize("filings.index.the_actions_risk_tier_is_undetermined", "the action's risk tier is undetermined and is never read as 1: a member states it first (op=actionrisktier)") };
     if (gov.tier === 3)
-      return { ok: false, reason: "TIER3_COUNSEL_PACKET", action: a.id, governing: gov,
+      return { ok: /** @type {false} */ (false), reason: "TIER3_COUNSEL_PACKET", action: a.id, governing: gov,
                detail: localize("filings.index.the_governing_tier_is_3_no", "the governing tier is 3: no filing is prepared; a member names counsel and assembles a counsel packet") };
     const named = isObj(template) ? !!str(template.id) || Object.keys(template).length > 0 : template != null && template !== "";
     const own = text !== undefined && text !== null;
     if (named && own)
-      return { ok: false, reason: "TEMPLATE_AND_TEXT", action: a.id,
+      return { ok: /** @type {false} */ (false), reason: "TEMPLATE_AND_TEXT", action: a.id,
                detail: localize("filings.index.name_a_template_or_write_the", "name a template or write the words, not both") };
     /* END DEC-49 REGION is-filing-prepare */
     const entry = v.view && Array.isArray(v.view.action_kinds) ? v.view.action_kinds.find((/** @type {ViewActionKind} */ k) => k.kind === a.kind) || null : null;
@@ -1199,14 +1200,14 @@ export class Filings {
       const profileTpl = entry && isObj(entry.template) && entry.template.use === "file" && str(entry.template.id) ? entry.template : null;
       if (!named && !profileTpl) {
         const t = this.filingTemplates;
-        const list = t && typeof t.templatesFor === "function" ? this.#call(() => t.templatesFor({ kind: a.kind, use: "file", viewer })) : null;
+        const list = t && typeof t.templatesFor === "function" ? unstated(this.#call(() => t.templatesFor({ kind: a.kind, use: "file", viewer }))) : null;
         const offered = list && list.ok ? list.templates.slice(0, TEMPLATES_NAMED_MAX).map((x) => {
           const d = (x.versions || []).find((y) => y.default) || (x.versions || [])[0] || {};
           return { template: x.id, name: x.name, origin: x.origin, profiles: x.profiles, version: d.version ?? null };
         }) : [];
         const conflicted = v.conflicts.some((/** @type {ViewConflict} */ c) => c.at === `action_kinds[${a.kind}].template`);
         /* DEC-49 REGION is-template-not-named */
-        return { ok: false, reason: "TEMPLATE_NOT_NAMED", action: a.id, kind: a.kind, templates: offered,
+        return { ok: /** @type {false} */ (false), reason: "TEMPLATE_NOT_NAMED", action: a.id, kind: a.kind, templates: offered,
                  ...(list && list.ok && list.templates.length > TEMPLATES_NAMED_MAX ? { truncated: true } : {}),
                  detail: localize("filings.index.reason_name_a_template_or_write", "{reason}: name a template{listed} or write the words", {
                    reason: conflicted ? localize("filings.index.the_active_profiles_give_different_templates", "the active profiles give different templates for this kind, so none is given")
@@ -1218,14 +1219,14 @@ export class Filings {
       if (!used || used.ok === false) return used;
       /* DEC-49 REGION is-template-use-brief */
       if (used.use === "brief")
-        return { ok: false, reason: "TEMPLATE_USE_BRIEF", template: used.template, version: used.version,
+        return { ok: /** @type {false} */ (false), reason: "TEMPLATE_USE_BRIEF", template: used.template, version: used.version,
                  detail: localize("filings.index.this_template_is_a_briefing_to", "this template is a briefing to counsel: it serves a counsel packet (op=counselpacket), never a filing") };
       /* END DEC-49 REGION is-template-use-brief */
       const mismatch = Filings.#kindMismatch(used, a);
       if (mismatch) return mismatch;
     }
     /* R55 (T47): the member's own values for the blanks the template or the words name */
-    const mf = Filings.#fills(fills, own ? text : used.text, who, { action: a.id });
+    const mf = Filings.#fills(fills, own ? text : unstated(used).text, who, { action: a.id });
     if (!mf.ok) return mf;
     /* T45: the marks the member states (R34, R39, R43, R44, R48), refused whole when malformed */
     const mk = Filings.#marks({ voice: Filings.#voiceOf(voice, a), audience, language, own_doing, names_pending, textcheck });
@@ -1233,7 +1234,7 @@ export class Filings {
     const when = this.#when();
     const { det, hidden } = this.#restsOn(a, viewer);
     const values = this.#values(a, det, hidden, entry, viewer, when);
-    const filled = this.#fill(own ? text : used.text, values, mf.fills);
+    const filled = this.#fill(own ? text : unstated(used).text, values, mf.fills);
     const { blanks, unfilled } = filled;
     /* R40, R57: a request for comment carries the sentence that the reply may be quoted unless it says otherwise,
        `filing-templates`' (its R33) */
@@ -1282,7 +1283,7 @@ export class Filings {
                      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
         id, a.id, a.kind, gov.tier, json(gov), body, json(blanks), json(unfilled), advisory, json(venue), who, when, json(basis),
         json(exhibits), json(standard), disclosure, json(tpl), json({ ...outward, notices }), json(marks));
-      return { ok: true, id, action: a.id, tier: gov.tier, governing: gov, text: body, blanks, unfilled,
+      return { ok: /** @type {true} */ (true), id, action: a.id, tier: gov.tier, governing: gov, text: body, blanks, unfilled,
                ...(gov.tier === 2 ? { advisory, offers: COUNSEL_OFFER } : {}), venue, template: tpl,
                ...(used ? { template_version: { name: used.name, state: used.state, profiles: used.profiles,
                                                   ...(used.default ? { default: true } : {}),
@@ -1312,7 +1313,7 @@ export class Filings {
     const named = typeof purpose === "string" ? purpose.trim() : "";
     const assembled = COMMUNICATION_PURPOSES.includes(named) && (text === null || text === undefined);
     /* DEC-49 REGION is-communication-prepare */
-    if (!who) return { ok: false, reason: "COMMUNICATION_NO_PREPARER", detail: localize("filings.index.no_stamped_preparer_a_draft_names", "no stamped preparer: a draft names who prepared it") };
+    if (!who) return { ok: /** @type {false} */ (false), reason: "COMMUNICATION_NO_PREPARER", detail: localize("filings.index.no_stamped_preparer_a_draft_names", "no stamped preparer: a draft names who prepared it") };
     const a = this.#action(action, viewer);
     if (!a) return this.#noAction(action);
     const bar = this.#joinedBar(this.#prepProject(a, viewer), who, "communicationprepare");
@@ -1320,27 +1321,27 @@ export class Filings {
     const closed = this.#closed(a);
     if (closed) return closed;
     if (!assembled && (typeof text !== "string" || !text.trim() || WELL_FORMED.test(text) || utf8(text) > FILING_TEXT_MAX))
-      return { ok: false, reason: "COMMUNICATION_TEXT_REFUSED", max_bytes: FILING_TEXT_MAX,
+      return { ok: /** @type {false} */ (false), reason: "COMMUNICATION_TEXT_REFUSED", max_bytes: FILING_TEXT_MAX,
                detail: localize("filings.index.the_communications_words_must_be_non_empty", "the communication's words must be non-empty UTF-8 text of at most {max} bytes", { max: FILING_TEXT_MAX }) };
     const why = named;
     if (!why || why.length > COMMUNICATION_PURPOSE_MAX || WELL_FORMED.test(why))
-      return { ok: false, reason: "COMMUNICATION_PURPOSE_REFUSED", max: COMMUNICATION_PURPOSE_MAX,
+      return { ok: /** @type {false} */ (false), reason: "COMMUNICATION_PURPOSE_REFUSED", max: COMMUNICATION_PURPOSE_MAX,
                detail: localize("filings.index.say_what_the_communication_is_for", "say what the communication is for, in at most {max} characters", { max: COMMUNICATION_PURPOSE_MAX }) };
     /* END DEC-49 REGION is-communication-prepare */
     const mk = Filings.#marks({ voice: Filings.#voiceOf(voice, a), audience, language, own_doing, names_pending, textcheck });
     if (!mk.ok) return mk;
     if (why === "document_infraction" && !mk.marks.audience)
-      return { ok: false, reason: "FILING_MARK_REFUSED", field: "audience",
+      return { ok: /** @type {false} */ (false), reason: "FILING_MARK_REFUSED", field: "audience",
                detail: localize("filings.index.a_documenting_version_names_its_audience", "a documenting version names its audience: one of {audiences}", { audiences: AUDIENCES.join(", ") }) };
     /* R23: the findings and inquiries chosen, each the preparer may see; one not seen answers as one absent */
     const chosen = from == null ? [] : Array.isArray(from) ? from : null;
     if (chosen === null || chosen.length > FROM_MAX || !chosen.every((x) => typeof x === "string" && x.trim()))
-      return { ok: false, reason: "FILING_MARK_REFUSED", field: "from", detail: localize("filings.index.from_lists_at_most_n_finding", "from lists at most {max} finding or inquiry ids", { max: FROM_MAX }) };
+      return { ok: /** @type {false} */ (false), reason: "FILING_MARK_REFUSED", field: "from", detail: localize("filings.index.from_lists_at_most_n_finding", "from lists at most {max} finding or inquiry ids", { max: FROM_MAX }) };
     const fromFacts = [];
     for (const id of [...new Set(chosen.map((x) => x.trim()))]) {
       const f = this.#findingRead(id, viewer);
       /* DEC-49 REGION is-communication-from */
-      if (!f) return { ok: false, reason: "NO_SUCH_BUNDLE", target: id,
+      if (!f) return { ok: /** @type {false} */ (false), reason: "NO_SUCH_BUNDLE", target: id,
                        detail: localize("filings.index.no_finding_or_inquiry_by_that_id", "no finding or inquiry by that id is readable here; one you may not see answers the same") };
       /* END DEC-49 REGION is-communication-from */
       fromFacts.push(f);
@@ -1383,7 +1384,7 @@ export class Filings {
       this.sql.exec(`INSERT INTO communication_drafts (filing_id, action_id, text, purpose, disclosure, preparer, prepared_at, basis,
                        outward, marks) VALUES (?,?,?,?,?,?,?,?,?,?)`, id, a.id, body, why, disclosure, who, when, json(basis),
                     json({ ...outward, notices }), json(marks));
-      return { ok: true, id, action: a.id, form: "communication", text: body, purpose: why, disclosure,
+      return { ok: /** @type {true} */ (true), id, action: a.id, form: "communication", text: body, purpose: why, disclosure,
                addressee: a.counterparty ?? null, label: proposalLabel(who, "communication"), prepared_by: who, at: when,
                from: marks.from, ...(parts ? { parts } : {}), ...(claims ? { claims } : {}), ...(own.length ? { blanks: own } : {}),
                outward, notices, marks: mk.marks,
@@ -1801,13 +1802,13 @@ export class Filings {
         this.#call(() => g.assertionResolutionFindings({ sentences, pointed, resolutions: res }, unstated(findings)));
       /* DEC-49 REGION is-assertion-resolution-refused */
       if (findings.length)
-        return { refusal: { ok: false, reason: "ASSERTION_RESOLUTION_REFUSED", filing, findings,
+        return { refusal: { ok: /** @type {false} */ (false), reason: "ASSERTION_RESOLUTION_REFUSED", filing, findings,
                             detail: localize("filings.index.a_resolution_names_no_pointed_sentence", "a resolution names no pointed sentence, names one twice, or is malformed") } };
       /* END DEC-49 REGION is-assertion-resolution-refused */
       const u = typeof g.assertionsUnresolved === "function" ? unstated(this.#call(() => g.assertionsUnresolved({ sentences, pointed, resolutions: res }))) : null;
       /* DEC-49 REGION is-assertion-unresolved */
       if (u && Array.isArray(u.unresolved) && u.unresolved.length)
-        return { refusal: { ok: false, reason: "ASSERTION_UNRESOLVED", filing,
+        return { refusal: { ok: /** @type {false} */ (false), reason: "ASSERTION_UNRESOLVED", filing,
                             sentences: u.unresolved.map((/** @type {number} */ i) => ({ index: i, text: sentences[i] })),
                             detail: localize("filings.index.each_sentence_pointed_out_as_asserting", "each sentence pointed out as asserting a breach is resolved: rewritten, said to only ask, or the act treated as a breach claim") } };
       /* END DEC-49 REGION is-assertion-unresolved */
@@ -1821,7 +1822,7 @@ export class Filings {
       .filter(Boolean).map((r) => ({ ord: r.ord, reason: r.reason.trim() }));
     /* DEC-49 REGION is-contradicted-held */
     if (released.length < held.length)
-      return { refusal: { ok: false, reason: "CONTRADICTED_HELD", filing,
+      return { refusal: { ok: /** @type {false} */ (false), reason: "CONTRADICTED_HELD", filing,
                           sentences: held.filter((h) => !released.some((r) => r.ord === h.index))
                             .map((h) => ({ index: h.index, text: sentences[h.index], contradicted_by: h.contradicted_by ?? null })),
                           detail: localize("filings.index.a_contradicted_sentence_is_held_back", "a contradicted sentence is held back unless the approval names it with a reason (release: the sentence's number and the reason)") } };
@@ -1829,7 +1830,7 @@ export class Filings {
     const own = o.pointed && o.pointed.own_benefit_ask && o.pointed.own_benefit_ask.state === "read" ? o.pointed.own_benefit_ask.pointed || [] : [];
     /* DEC-49 REGION is-self-benefit-ask */
     if (own.length)
-      return { refusal: { ok: false, reason: "SELF_BENEFIT_ASK", filing,
+      return { refusal: { ok: /** @type {false} */ (false), reason: "SELF_BENEFIT_ASK", filing,
                           sentences: [...new Set(own.map((p) => p.index))].map((i) => ({ index: i, text: sentences[i] })),
                           detail: localize("filings.index.rewrite_each_sentence_that_asks_for", "rewrite each sentence that asks for the benefit of the team or its members; there is no override") } };
     /* END DEC-49 REGION is-self-benefit-ask */
@@ -1847,13 +1848,13 @@ export class Filings {
   #breachRevision(id, who, viewer, when) {
     const lease = this.record.acquireLease(id, who, 30000);
     if (!lease || !lease.ok)
-      return { ok: false, reason: "LEASE_HELD", target: id, detail: localize("filings.index.another_member_is_writing_to_this", "another member is writing to this action right now; nothing was approved") };
+      return { ok: /** @type {false} */ (false), reason: "LEASE_HELD", target: id, detail: localize("filings.index.another_member_is_writing_to_this", "another member is writing to this action right now; nothing was approved") };
     try {
       const f = unstated(this.record).readFile(id, "bundle.md");
-      if (!f || typeof f.text !== "string") return { ok: false, reason: "NO_DOCUMENT", target: id, detail: localize("filings.index.the_action_has_no_readable_document", "the action has no readable bundle.md") };
+      if (!f || typeof f.text !== "string") return { ok: /** @type {false} */ (false), reason: "NO_DOCUMENT", target: id, detail: localize("filings.index.the_action_has_no_readable_document", "the action has no readable bundle.md") };
       const lines = f.text.split("\n");
       const end = lines[0] === "---" ? lines.indexOf("---", 1) : -1;
-      if (end === -1) return { ok: false, reason: "NO_DOCUMENT", target: id, detail: localize("filings.index.the_actions_document_has_no_front_matter", "the action's bundle.md has no front matter") };
+      if (end === -1) return { ok: /** @type {false} */ (false), reason: "NO_DOCUMENT", target: id, detail: localize("filings.index.the_actions_document_has_no_front_matter", "the action's bundle.md has no front matter") };
       const at = lines.findIndex((/** @type {string} */ l, /** @type {number} */ i) => i > 0 && i < end && /^breach:/.test(l));
       if (at >= 0) lines[at] = "breach: true"; else lines.splice(end, 0, "breach: true");
       const li = lines.findIndex((/** @type {string} */ l, /** @type {number} */ i) => i > 0 && i < lines.indexOf("---", 1) && /^last_updated:/.test(l));
@@ -1874,7 +1875,7 @@ export class Filings {
         files: [{ path: "bundle.md", text }, ...carried],
         meta: { object_type: fm.object_type ?? "action", title: fm.title, current_state: head ? head.currentState : fm.current_state,
                 prior_state: fm.prior_state ?? null, created: fm.created, last_updated: when } });
-      return p && p.ok ? { ok: true } : { ...(p || { ok: false, reason: "PROMOTION_FAILED" }), target: id };
+      return p && p.ok ? { ok: /** @type {true} */ (true) } : { ...(p || { ok: /** @type {false} */ (false), reason: "PROMOTION_FAILED" }), target: id };
     } finally {
       try { this.record.releaseLease(id, who); } catch { /* record-core never throws here */ }
     }
@@ -1886,7 +1887,7 @@ export class Filings {
     const marks = /** @type {MarksColumn | null} its own column (R2) */ (parse(d.marks)) || {};
     /* DEC-49 REGION is-not-the-groups-act */
     if (marks.voice === "self")
-      return { ok: false, reason: "NOT_THE_GROUPS_ACT", filing: d.filing_id, voice: "self",
+      return { ok: /** @type {false} */ (false), reason: "NOT_THE_GROUPS_ACT", filing: d.filing_id, voice: "self",
                detail: localize("filings.index.prepared_as_yourself_your_own_notes", "prepared as yourself: your own notes are never approved, stamped or recorded as the team's act") };
     /* END DEC-49 REGION is-not-the-groups-act */
     return null;
@@ -1974,7 +1975,7 @@ export class Filings {
     /** @type {{ approved_by: string, at: string } | null} */
     const held = this.#one(`SELECT approved_by, at FROM filing_approvals WHERE filing_id=?`, id);
     /* DEC-49 REGION is-already-approved */
-    if (held) return { ok: false, reason: "ALREADY_APPROVED", filing: id, approved_by: held.approved_by, at: held.at,
+    if (held) return { ok: /** @type {false} */ (false), reason: "ALREADY_APPROVED", filing: id, approved_by: held.approved_by, at: held.at,
                        detail: localize("filings.index.a_draft_is_approved_at_most", "a draft is approved at most once; prepare a new draft to approve another text") };
     /* END DEC-49 REGION is-already-approved */
     return null;
@@ -2008,7 +2009,7 @@ export class Filings {
     const who = str(author);
     /* DEC-49 REGION is-filing-approve */
     if (!who || isMachineIdentity(who))
-      return { ok: false, reason: "MACHINE_CANNOT_APPROVE",
+      return { ok: /** @type {false} */ (false), reason: "MACHINE_CANNOT_APPROVE",
                detail: who ? localize("filings.index.who_is_a_machine_identity_a_machine", "'{who}' is a machine identity: a machine prepares, and a member approves", { who: who.slice(0, 60) })
                            : localize("filings.index.no_member_is_named_as_the_one", "no member is named as the one approving") };
     const d = this.#draft(filing, viewer);
@@ -2021,12 +2022,12 @@ export class Filings {
     if (held) return held;
     const changed = this.#staleness(d);
     if (changed.length)
-      return { ok: false, reason: "FILING_STALE", filing: d.filing_id, changed,
+      return { ok: /** @type {false} */ (false), reason: "FILING_STALE", filing: d.filing_id, changed,
                detail: localize("filings.index.since_the_draft_was_prepared_changed", "since the draft was prepared: {changed} changed. Prepare it again.", { changed: changed.join("; ") }) };
     const body = /** @type {string} the text handed in, refused below unless a text (`#unwritable`; R2, its own item's argument) */ (
       text === undefined || text === null ? d.text : text);
     if (typeof body === "string" && UNFILLED_RE.test(body))
-      return { ok: false, reason: "STILL_UNFILLED", filing: d.filing_id, unfilled: [...body.matchAll(/\[UNFILLED: ([^\]\n]*)\]/g)].map((m) => m[1]),
+      return { ok: /** @type {false} */ (false), reason: "STILL_UNFILLED", filing: d.filing_id, unfilled: [...body.matchAll(/\[UNFILLED: ([^\]\n]*)\]/g)].map((m) => m[1]),
                detail: localize("filings.index.the_text_still_holds_a_blank", "the text still holds a blank the record could not fill; a member writes it in first") };
     const unwritable = Filings.#unwritable(body, { filing: d.filing_id });
     if (unwritable) return unwritable;
@@ -2034,7 +2035,7 @@ export class Filings {
     /* T45: the check of the approved text (R34, R38, R39, R43, R48), the marks stated at preparation, and the
        assistant's sentences handed in now (or those handed in at preparation) */
     const marks = /** @type {MarksColumn | null} its own column (R2) */ (parse(d.marks)) || {};
-    const tc = textcheck != null ? Filings.#marks({ textcheck }) : { ok: true, textcheck: marks.textcheck ?? null };
+    const tc = textcheck != null ? Filings.#marks({ textcheck }) : { ok: /** @type {true} */ (true), textcheck: marks.textcheck ?? null };
     if (!tc.ok) return tc;
     /* the action `#draft` read for this viewer, read again: held as it is, since only the run-time context, not a check
        here, tells it is not null */
@@ -2068,7 +2069,7 @@ export class Filings {
     const record = { check: checked, released: gate.released, resolutions: gate.resolutions, breach_claim: gate.breach };
     this.sql.exec(`INSERT INTO filing_approvals (filing_id, action_id, text, sha, approved_by, at, inband, outward, body_sha)
                    VALUES (?,?,?,?,?,?,?,?,?)`, d.filing_id, d.action_id, body, sha, who, at, json(inband), json(record), sha);
-    return { ok: true, filing: d.filing_id, action: d.action_id, form: d.form, approved_by: who, at, sha, body_sha: sha,
+    return { ok: /** @type {true} */ (true), filing: d.filing_id, action: d.action_id, form: d.form, approved_by: who, at, sha, body_sha: sha,
              edited: body !== d.text, bytes, inband, disclosure: d.disclosure ?? null,
              check: checked, released: gate.released, resolutions: gate.resolutions, ...(gate.breach ? { breach_claim: true } : {}),
              ...(checked.no_list ? { no_list: checked.no_list } : {}),
@@ -2100,7 +2101,7 @@ export class Filings {
     const sent = this.#one(`SELECT ord, sent_on, recorded_by, recorded_at, review_copy, reference FROM filing_sendings WHERE filing_id=?`, d.filing_id);
     const review = isObj(marks.review_copy) ? marks.review_copy : null;
     return {
-      ok: true, id: d.filing_id, filing: d.filing_id, action: d.action_id, form: d.form,
+      ok: /** @type {true} */ (true), id: d.filing_id, filing: d.filing_id, action: d.action_id, form: d.form,
       ...(comm ? { purpose: d.purpose } : { tier: d.tier, venue: parse(d.venue) }),
       text: d.text, blanks, unfilled: comm ? [] : (parse(d.unfilled) || []), fills: blanks.filter(own),
       template: comm ? null : parse(d.template),
@@ -2134,7 +2135,7 @@ export class Filings {
     const who = str(author);
     /* DEC-49 REGION is-filing-sent */
     if (!who || isMachineIdentity(who))
-      return { ok: false, reason: "MACHINE_CANNOT_FILE",
+      return { ok: /** @type {false} */ (false), reason: "MACHINE_CANNOT_FILE",
                detail: who ? localize("filings.index.who_is_a_machine_identity_only_a", "'{who}' is a machine identity: only a member files and records it", { who: who.slice(0, 60) })
                            : localize("filings.index.no_member_is_named_as_the_one_who_sent", "no member is named as the one who sent it") };
     const d = this.#draft(filing, viewer);
@@ -2144,15 +2145,15 @@ export class Filings {
     const self = Filings.#notTheGroups(d);
     if (self) return self;
     if (!/** @type {HeldMark | null} */ (this.#one(`SELECT 1 AS x FROM filing_approvals WHERE filing_id=?`, d.filing_id)))
-      return { ok: false, reason: "NOT_APPROVED", filing: d.filing_id, detail: localize("filings.index.a_member_approves_the_draft_before", "a member approves the draft before it is recorded as sent") };
+      return { ok: /** @type {false} */ (false), reason: "NOT_APPROVED", filing: d.filing_id, detail: localize("filings.index.a_member_approves_the_draft_before", "a member approves the draft before it is recorded as sent") };
     /** @type {{ ord: number | null, sent_on: string, recorded_by: string } | null} */
     const sent = this.#one(`SELECT ord, sent_on, recorded_by FROM filing_sendings WHERE filing_id=?`, d.filing_id);
-    if (sent) return { ok: false, reason: "ALREADY_SENT", filing: d.filing_id, ord: sent.ord, at: sent.sent_on,
+    if (sent) return { ok: /** @type {false} */ (false), reason: "ALREADY_SENT", filing: d.filing_id, ord: sent.ord, at: sent.sent_on,
                        recorded_by: sent.recorded_by, detail: localize("filings.index.this_draft_is_already_recorded_as_sent", "this draft is already recorded as sent") };
     /* R42: where the project names this act as needing a second member's approval, it is sent only once one is recorded */
     const second = this.#secondNeeded(d, viewer);
     if (second.needed && !/** @type {HeldMark | null} */ (this.#one(`SELECT 1 AS x FROM filing_second_approvals WHERE filing_id=?`, d.filing_id)))
-      return { ok: false, reason: "SECOND_APPROVAL_NEEDED", filing: d.filing_id, matched: second.matched,
+      return { ok: /** @type {false} */ (false), reason: "SECOND_APPROVAL_NEEDED", filing: d.filing_id, matched: second.matched,
                detail: localize("filings.index.your_project_asks_a_second_member", "your project asks a second member to approve this act (op=filingsecondapprove) before it is sent") };
     /* END DEC-49 REGION is-filing-sent */
     /* R54 (T47; DEC-209 (4)): the venue's own number for the sending (a portal's request number), as the member gives it:
@@ -2161,7 +2162,7 @@ export class Filings {
     /* DEC-49 REGION is-sent-reference-malformed */
     if (ref !== null && (typeof ref !== "string" || !ref.trim() || [...ref].length > SENT_REFERENCE_MAX || /[\r\n\u2028\u2029]/.test(ref)
                          || WELL_FORMED.test(ref)))
-      return { ok: false, reason: "SENT_REFERENCE_MALFORMED", filing: d.filing_id, max: SENT_REFERENCE_MAX,
+      return { ok: /** @type {false} */ (false), reason: "SENT_REFERENCE_MALFORMED", filing: d.filing_id, max: SENT_REFERENCE_MAX,
                detail: localize("filings.index.the_venues_reference_is_one_line", "the venue's reference is one line of 1 to {max} characters, as the venue gave it", { max: SENT_REFERENCE_MAX }) };
     /* END DEC-49 REGION is-sent-reference-malformed */
     if (!this.actions || typeof this.actions.actionCorrespond !== "function")
@@ -2180,10 +2181,10 @@ export class Filings {
       this.sql.exec(`INSERT INTO filing_sendings (filing_id, action_id, ord, sent_on, medium, artifact_sha, account,
                        recorded_by, recorded_at, review_copy, reference) VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
         d.filing_id, d.action_id, ord, String(at ?? ""), medium, artifactSha, account, who, now, asReview ? json(asReview) : null, ref);
-      return { ok: true, ord, entry: c };
+      return { ok: /** @type {true} */ (true), ord, entry: c };
     });
     if (!out || out.ok === false) return out;
-    return { ok: true, filing: d.filing_id, action: d.action_id, ord: out.ord, recorded_by: who, at: now,
+    return { ok: /** @type {true} */ (true), filing: d.filing_id, action: d.action_id, ord: out.ord, recorded_by: who, at: now,
              held_as: out.entry.held_as ?? (artifactSha ? "capture" : "testimony"),
              reference: ref, proposed: this.#proposed(d, who, viewer), ...(asReview ? { review_copy: asReview } : {}),
              says: word("filings.says.recorded_sent_member") };
@@ -2205,7 +2206,7 @@ export class Filings {
       const p = c && typeof c.clockPropose === "function"
         ? this.#call(() => c.clockPropose({ target: d.action_id, rule: r.rule, proposer: who, viewer })) : null;
       return { rule: r.rule, starts: r.starts, citation: r.citation ?? null,
-               offered: p ?? { ok: false, reason: "UNAVAILABLE", detail: localize("filings.index.no_module_offers_a_clock_entry", "no module offers a clock entry") } };
+               offered: p ?? { ok: /** @type {false} */ (false), reason: "UNAVAILABLE", detail: localize("filings.index.no_module_offers_a_clock_entry", "no module offers a clock entry") } };
     });
     return {
       next_state: next
@@ -2244,7 +2245,7 @@ export class Filings {
     const who = str(author);
     /* DEC-49 REGION is-second-approve */
     if (!who || isMachineIdentity(who))
-      return { ok: false, reason: "MACHINE_CANNOT_APPROVE",
+      return { ok: /** @type {false} */ (false), reason: "MACHINE_CANNOT_APPROVE",
                detail: who ? localize("filings.index.who_is_a_machine_identity_a_member", "'{who}' is a machine identity: a member approves", { who: who.slice(0, 60) }) : localize("filings.index.no_member_is_named_as_the_one", "no member is named as the one approving") };
     const d = this.#draft(filing, viewer);
     if (!d) return this.#noFiling(filing);
@@ -2252,18 +2253,18 @@ export class Filings {
     if (bar) return bar;
     /** @type {{ approved_by: string } | null} */
     const ap = this.#one(`SELECT approved_by FROM filing_approvals WHERE filing_id=?`, d.filing_id);
-    if (!ap) return { ok: false, reason: "NOT_APPROVED", filing: d.filing_id, detail: localize("filings.index.a_member_approves_the_draft_before_a_second", "a member approves the draft before a second member does") };
+    if (!ap) return { ok: /** @type {false} */ (false), reason: "NOT_APPROVED", filing: d.filing_id, detail: localize("filings.index.a_member_approves_the_draft_before_a_second", "a member approves the draft before a second member does") };
     if (ap.approved_by === who)
-      return { ok: false, reason: "SAME_APPROVER", filing: d.filing_id, approved_by: who,
+      return { ok: /** @type {false} */ (false), reason: "SAME_APPROVER", filing: d.filing_id, approved_by: who,
                detail: localize("filings.index.the_second_approval_is_made_by", "the second approval is made by a member other than the one who approved the text") };
     /* END DEC-49 REGION is-second-approve */
     /** @type {{ approved_by: string, at: string } | null} */
     const held = this.#one(`SELECT approved_by, at FROM filing_second_approvals WHERE filing_id=?`, d.filing_id);
-    if (held) return { ok: false, reason: "ALREADY_APPROVED", filing: d.filing_id, approved_by: held.approved_by, at: held.at,
+    if (held) return { ok: /** @type {false} */ (false), reason: "ALREADY_APPROVED", filing: d.filing_id, approved_by: held.approved_by, at: held.at,
                        detail: localize("filings.index.a_second_member_has_already_approved_this", "a second member has already approved this draft, and that approval stands") };
     const at = this.#when();
     this.sql.exec(`INSERT INTO filing_second_approvals (filing_id, action_id, approved_by, at) VALUES (?,?,?,?)`, d.filing_id, d.action_id, who, at);
-    return { ok: true, filing: d.filing_id, action: d.action_id, second_approved_by: who, at, approved_by: ap.approved_by,
+    return { ok: /** @type {true} */ (true), filing: d.filing_id, action: d.action_id, second_approved_by: who, at, approved_by: ap.approved_by,
              given: Filings.#secondGiven(who, at),
              says: word("filings.says.approved_second_time") };
   }
@@ -2286,7 +2287,7 @@ export class Filings {
     const who = str(author);
     /* DEC-49 REGION is-joint-signatory */
     if (!who || isMachineIdentity(who))
-      return { ok: false, reason: "MACHINE_CANNOT_APPROVE",
+      return { ok: /** @type {false} */ (false), reason: "MACHINE_CANNOT_APPROVE",
                detail: who ? localize("filings.index.who_is_a_machine_identity_a_member_records", "'{who}' is a machine identity: a member records a partner's signature", { who: who.slice(0, 60) }) : localize("filings.index.no_member_is_named", "no member is named") };
     const d = this.#draft(filing, viewer);
     if (!d) return this.#noFiling(filing);
@@ -2294,27 +2295,27 @@ export class Filings {
     if (bar) return bar;
     /** @type {{ sha: string, body_sha: string | null } | null} */
     const ap = this.#one(`SELECT sha, body_sha FROM filing_approvals WHERE filing_id=?`, d.filing_id);
-    if (!ap) return { ok: false, reason: "NOT_APPROVED", filing: d.filing_id, detail: localize("filings.index.a_joint_text_is_approved_here_before", "a joint text is approved here before a partner's signature is recorded") };
+    if (!ap) return { ok: /** @type {false} */ (false), reason: "NOT_APPROVED", filing: d.filing_id, detail: localize("filings.index.a_joint_text_is_approved_here_before", "a joint text is approved here before a partner's signature is recorded") };
     const a = this.#action(d.action_id, viewer);
     const org = str(organisation);
     const partner = a && org ? a.partners.find((p) => str(p.organisation) === org) : null;
     if (!partner)
-      return { ok: false, reason: "NOT_A_PARTNER", filing: d.filing_id, organisation: org,
+      return { ok: /** @type {false} */ (false), reason: "NOT_A_PARTNER", filing: d.filing_id, organisation: org,
                partners: a ? a.partners.map((p) => p.organisation) : [], detail: localize("filings.index.the_organisation_is_not_among_the_actions", "the organisation is not among the action's partners") };
     const fp = ap.body_sha || ap.sha;
     if (str(body_sha) !== fp)
-      return { ok: false, reason: "JOINT_FINGERPRINT_MISMATCH", filing: d.filing_id, organisation: org, body_sha: fp,
+      return { ok: /** @type {false} */ (false), reason: "JOINT_FINGERPRINT_MISMATCH", filing: d.filing_id, organisation: org, body_sha: fp,
                detail: localize("filings.index.the_partners_text_has_another_fingerprint", "the partner's text has another fingerprint: the same text was not approved") };
     /* END DEC-49 REGION is-joint-signatory */
     const how = typeof account === "string" ? account.trim() : "";
     if (!how || how.length > ACCOUNT_MAX || /[\r\n]/.test(how))
-      return { ok: false, reason: "FILING_MARK_REFUSED", field: "account", detail: localize("filings.index.say_how_the_partners_act_is_known", "say how the partner's act is known, on one line of at most {max} characters", { max: ACCOUNT_MAX }) };
+      return { ok: /** @type {false} */ (false), reason: "FILING_MARK_REFUSED", field: "account", detail: localize("filings.index.say_how_the_partners_act_is_known", "say how the partner's act is known, on one line of at most {max} characters", { max: ACCOUNT_MAX }) };
     if (/** @type {HeldMark | null} */ (this.#one(`SELECT 1 AS x FROM joint_signatories WHERE filing_id=? AND organisation=?`, d.filing_id, org)))
-      return { ok: false, reason: "ALREADY_APPROVED", filing: d.filing_id, organisation: org, detail: localize("filings.index.this_partners_signature_is_already_recorded", "this partner's signature is already recorded") };
+      return { ok: /** @type {false} */ (false), reason: "ALREADY_APPROVED", filing: d.filing_id, organisation: org, detail: localize("filings.index.this_partners_signature_is_already_recorded", "this partner's signature is already recorded") };
     const at = this.#when();
     this.sql.exec(`INSERT INTO joint_signatories (filing_id, action_id, organisation, role, body_sha, account, recorded_by, at)
                    VALUES (?,?,?,?,?,?,?,?)`, d.filing_id, d.action_id, org, str(partner.role), fp, how, who, at);
-    return { ok: true, filing: d.filing_id, action: d.action_id, organisation: org, role: str(partner.role), body_sha: fp, account: how,
+    return { ok: /** @type {true} */ (true), filing: d.filing_id, action: d.action_id, organisation: org, role: str(partner.role), body_sha: fp, account: how,
              recorded_by: who, at, says: word("filings.says.partner_approved_text") };
   }
 
@@ -2328,7 +2329,7 @@ export class Filings {
   holdNoticePrepare({ place = null, preparer = null, viewer = null } = {}) {
     const who = str(preparer);
     /* DEC-49 REGION is-hold-notice-prepare */
-    if (!who) return { ok: false, reason: "FILING_NO_PREPARER", detail: localize("filings.index.no_stamped_preparer_a_notice_names", "no stamped preparer: a notice names who prepared it") };
+    if (!who) return { ok: /** @type {false} */ (false), reason: "FILING_NO_PREPARER", detail: localize("filings.index.no_stamped_preparer_a_notice_names", "no stamped preparer: a notice names who prepared it") };
     /* END DEC-49 REGION is-hold-notice-prepare */
     const h = this.actionHolds;
     /* `place` is the caller's, read member by member once `isObj` has found an object (R2, its own item's argument) */
@@ -2360,7 +2361,7 @@ export class Filings {
       const { id } = this.record.allocId("HLN", at.slice(0, 4));
       this.sql.exec(`INSERT INTO filing_hold_notices (notice_id, action_id, place, text, sources, preparer, prepared_at) VALUES (?,?,?,?,?,?,?)`,
                     id, p.target ?? null, json(p), text, json(sources), who, at);
-      return { ok: true, id, place: p, text, sources, label: proposalLabel(who, "communication"), prepared_by: who, at, evidence: false,
+      return { ok: /** @type {true} */ (true), id, place: p, text, sources, label: proposalLabel(who, "communication"), prepared_by: who, at, evidence: false,
                says: word("filings.says.notice_prepared_record") };
     });
   }
@@ -2379,7 +2380,7 @@ export class Filings {
     const g = p && typeof p.groupFields === "function" ? unstated(this.#call(() => p.groupFields())) : null;
     /* the project is the action's own record's, else the one of the determination it rests on (as R10 and R42 read it) */
     const project = str(a.project) || (this.#restsOn(a, viewer).det || {}).project || null;
-    return { ok: true, action: a.id, higher_stakes: gov.tier !== 1, governing_tier: gov.tier,
+    return { ok: /** @type {true} */ (true), action: a.id, higher_stakes: gov.tier !== 1, governing_tier: gov.tier,
              group_stake: isObj(g) ? g.stake ?? null : "undetermined", matter_stake: this.#matterStake(a, project), project: str(project) };
   }
 
@@ -2392,7 +2393,7 @@ export class Filings {
     if (!a) return this.#noAction(action);
     const gov = this.governingTier(a);
     if (gov.tier !== 1 && gov.tier !== 2)
-      return { ok: true, action: a.id, kind: a.kind, governing: gov, versions: [],
+      return { ok: /** @type {true} */ (true), action: a.id, kind: a.kind, governing: gov, versions: [],
                says: gov.tier === 3 ? word("filings.says.governing_tier_file") : word("filings.says.governing_tier_undetermined") };
     const t = this.filingTemplates;
     /* R65 (T51; N858 D8; DEC-340): a kind whose venue is filed with a court is offered and lists no template (`filing-templates`
@@ -2400,12 +2401,12 @@ export class Filings {
     const entry = (this.#view().view?.action_kinds || []).find((/** @type {ViewActionKind} */ k) => k.kind === a.kind) || null;
     const court = !!(entry && isObj(entry.venue) && entry.venue.how === "court");
     if (court)
-      return { ok: true, action: a.id, kind: a.kind, governing: gov, versions: [], not_offered: [], court_petition: true,
+      return { ok: /** @type {true} */ (true), action: a.id, kind: a.kind, governing: gov, versions: [], not_offered: [], court_petition: true,
                says: word("filings.says.file_templates_offered") };
     /* filing-templates states no kind for what `templatesFor` and `unofferedFor` take or answer: handed and read as before */
-    const list = t && typeof t.templatesFor === "function" ? this.#call(() => t.templatesFor(unstated({ kind: a.kind, use: "file", viewer }))) : null;
+    const list = t && typeof t.templatesFor === "function" ? unstated(this.#call(() => t.templatesFor(unstated({ kind: a.kind, use: "file", viewer })))) : null;
     if (!list || list.ok === false)
-      return { ok: true, action: a.id, kind: a.kind, governing: gov, versions: [], not_offered: [], court_petition: false, read: false,
+      return { ok: /** @type {true} */ (true), action: a.id, kind: a.kind, governing: gov, versions: [], not_offered: [], court_petition: false, read: false,
                says: word("filings.says.group_templates_read") };
     const un = t && typeof t.unofferedFor === "function" ? unstated(this.#call(() => t.unofferedFor(unstated({ kind: a.kind, viewer })))) : null;
     const unRows = Array.isArray(un) ? un : isObj(un) && un.ok !== false && Array.isArray(un.templates) ? un.templates : null;
@@ -2417,7 +2418,7 @@ export class Filings {
                                                        approved_at: y.approved ? y.approved.at ?? null : y.approved_at ?? null,
                                                        ...(y.default ? { default: true } : {}) })))
       .sort((/** @type {TemplateOffered} */ p, /** @type {TemplateOffered} */ q) => String(q.approved_at ?? "").localeCompare(String(p.approved_at ?? "")) || Number(q.number ?? 0) - Number(p.number ?? 0));
-    return { ok: true, action: a.id, kind: a.kind, governing: gov, versions, not_offered: notOffered, court_petition: false,
+    return { ok: /** @type {true} */ (true), action: a.id, kind: a.kind, governing: gov, versions, not_offered: notOffered, court_petition: false,
              ...(unRows === null ? { not_offered_read: false } : {}), ...(list.truncated ? { truncated: true } : {}),
              says: word("filings.says.file_templates_offered") };
   }
@@ -3137,7 +3138,7 @@ export class Filings {
     const who = str(author);
     /* DEC-49 REGION is-counsel-packet */
     if (!who || isMachineIdentity(who))
-      return { ok: false, reason: "MACHINE_CANNOT_NAME_COUNSEL",
+      return { ok: /** @type {false} */ (false), reason: "MACHINE_CANNOT_NAME_COUNSEL",
                detail: who ? localize("filings.index.who_is_a_machine_identity", "'{who}' is a machine identity: the team names its counsel", { who: String(who.slice(0, 60)) })
                            : localize("filings.index.no_member_is_named_as_the_one_naming", "no member is named as the one naming counsel") };
     /* R8 (DEC-88, C-115.44): the author's words on why, kept as written. Blank is empty after trim; the bound counts
@@ -3146,7 +3147,7 @@ export class Filings {
     const why = typeof reason === "string" ? reason : null;
     const chars = why == null ? 0 : [...why].length;
     if (why == null || !why.trim() || chars > PACKET_REASON_MAX)
-      return { ok: false, reason: "PACKET_NO_REASON", max: PACKET_REASON_MAX,
+      return { ok: /** @type {false} */ (false), reason: "PACKET_NO_REASON", max: PACKET_REASON_MAX,
                detail: why == null
                  ? (reason === undefined || reason === null ? localize("filings.index.say_in_your_own_words_why_this", "say in your own words why this packet is assembled (reason)")
                    : localize("filings.index.the_reason_must_be_your_words_as", "the reason must be your words, as text; a {sent} was sent", { sent: typeof reason }))
@@ -3162,7 +3163,7 @@ export class Filings {
     const needed = gov.tier === 3 || gov.tier === "undetermined";
     const c = counsel == null && !needed ? null : this.#counsel(counsel);
     if (counsel == null ? needed : !c)
-      return { ok: false, reason: "NO_COUNSEL", max: COUNSEL_FIELD_MAX, action: a.id, governing: gov,
+      return { ok: /** @type {false} */ (false), reason: "NO_COUNSEL", max: COUNSEL_FIELD_MAX, action: a.id, governing: gov,
                detail: localize("filings.index.who_by_a_name_and_an_organisation", "{who} by a name and an organisation (contact optional), each one line of at most {max} characters", {
                    who: needed ? localize("filings.index.at_a_governing_tier_of_tier_counsel", "at a governing tier of {tier} counsel is named", { tier: gov.tier === 3 ? "3" : localize("filings.index.undetermined", "undetermined") })
                      : localize("filings.index.counsel_when_named", "counsel, when named,"), max: COUNSEL_FIELD_MAX }) };
@@ -3174,7 +3175,7 @@ export class Filings {
       if (!used || used.ok === false) return used;
       /* DEC-49 REGION is-template-use-file */
       if (used.use !== "brief")
-        return { ok: false, reason: "TEMPLATE_USE_FILE", template: used.template, version: used.version,
+        return { ok: /** @type {false} */ (false), reason: "TEMPLATE_USE_FILE", template: used.template, version: used.version,
                  detail: localize("filings.index.this_template_is_wording_the_team_files", "this template is wording the team files in its own name: a briefing takes a brief template") };
       /* END DEC-49 REGION is-template-use-file */
       const mismatch = Filings.#kindMismatch(used, a);
@@ -3184,12 +3185,12 @@ export class Filings {
        the member names them. `NO_DETERMINATION` is retired: a packet needs no determination and no override. */
     const goal = purpose == null ? "claim" : purpose;
     if (!PACKET_PURPOSES.includes(unstated(goal)))
-      return { ok: false, reason: "FILING_MARK_REFUSED", field: "purpose", detail: localize("filings.index.purpose_is_one_of", "purpose is one of {purposes}", { purposes: PACKET_PURPOSES.join(", ") }) };
+      return { ok: /** @type {false} */ (false), reason: "FILING_MARK_REFUSED", field: "purpose", detail: localize("filings.index.purpose_is_one_of", "purpose is one of {purposes}", { purposes: PACKET_PURPOSES.join(", ") }) };
     const named = challenged == null ? [] : Array.isArray(challenged) ? challenged : null;
     const okStatement = (x) => isObj(x) && typeof x.statement === "string" && x.statement.trim() && x.statement.length <= 2000
       && (x.findings == null || (Array.isArray(x.findings) && x.findings.length <= FROM_MAX && x.findings.every((f) => typeof f === "string" && f.trim())));
     if (named === null || named.length > CHALLENGED_MAX || !named.every(okStatement) || (named.length && goal !== "defence"))
-      return { ok: false, reason: "FILING_MARK_REFUSED", field: "challenged",
+      return { ok: /** @type {false} */ (false), reason: "FILING_MARK_REFUSED", field: "challenged",
                detail: localize("filings.index.a_defence_packet_names_at_most_n", "a defence packet names at most {max} challenged statements, each with its words and, if you have them, the findings it rests on", { max: CHALLENGED_MAX }) };
     const { det, hidden } = this.#restsOn(a, viewer);
     const marking = counselMarking(c);
@@ -3215,7 +3216,7 @@ export class Filings {
       this.sql.exec(`INSERT INTO counsel_packets (packet_id, version, action_id, counsel, author, at, sections, basis, disclosure,
                        template, reason, purpose) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
                     id, version, a.id, json(c), who, at, json(sections), json(basis), disclosure, json(tpl), why, goal);
-      return { ok: true, id, version, action: a.id, head: this.#head(id, version, a.id, c, who, at, marking, disclosure, privileged, goal),
+      return { ok: /** @type {true} */ (true), id, version, action: a.id, head: this.#head(id, version, a.id, c, who, at, marking, disclosure, privileged, goal),
                sections, marking, ...(privileged ? { privileged } : {}), purpose: goal, disclosure, fileable: false, template: tpl,
                reason: why, basis_changed: null };
     });
@@ -3310,7 +3311,7 @@ export class Filings {
     const sections = /** @type {SectionsColumn | null} its own column (R2) */ (parse(r.sections));
     /* R10: the privilege marking, as the version was assembled with it (every section carries it) */
     const privileged = Object.values(sections || {}).map((x) => x && x.privileged).find(Boolean) || null;
-    return { ok: true, id: r.packet_id, version: Number(r.version), action: r.action_id,
+    return { ok: /** @type {true} */ (true), id: r.packet_id, version: Number(r.version), action: r.action_id,
              head: this.#head(r.packet_id, Number(r.version), r.action_id, counsel, r.author, r.at, marking, r.disclosure ?? null,
                               privileged, r.purpose ?? null),
              sections, marking, ...(privileged ? { privileged } : {}), purpose: r.purpose ?? "claim",
@@ -3416,7 +3417,7 @@ export class Filings {
     const who = str(author);
     /* DEC-49 REGION is-packet-export */
     if (!who || isMachineIdentity(who))
-      return { ok: false, reason: "MACHINE_CANNOT_EXPORT",
+      return { ok: /** @type {false} */ (false), reason: "MACHINE_CANNOT_EXPORT",
                detail: who ? localize("filings.index.who_is_a_machine_identity_only_a_member_hands", "'{who}' is a machine identity: only a member hands a packet to counsel", { who: who.slice(0, 60) })
                            : localize("filings.index.no_member_is_named_as_the_one_exporting", "no member is named as the one exporting") };
     const read = this.counselPacketRead({ id, version, viewer });
@@ -3435,7 +3436,7 @@ export class Filings {
     const sha = sha256HexSync(bytes);
     this.sql.exec(`INSERT INTO counsel_packet_exports (packet_id, version, action_id, author, at, counsel, sha, inband)
                    VALUES (?,?,?,?,?,?,?,?)`, read.id, read.version, read.action, who, at, json(read.head.counsel), sha, json(inband));
-    return { ok: true, id: read.id, version: read.version, action: read.action, format: "text/markdown", bytes, sha, inband,
+    return { ok: /** @type {true} */ (true), id: read.id, version: read.version, action: read.action, format: "text/markdown", bytes, sha, inband,
              counsel: read.head.counsel, exported_by: who, at, marking: read.marking, disclosure: read.disclosure,
              fileable: false };
   }
@@ -3488,7 +3489,7 @@ export class Filings {
     const versions = this.#seenRows(FILINGS_FOR_MAX + 1, viewer,
       `SELECT * FROM counsel_packets WHERE action_id=? ORDER BY at, packet_id, version`, a.id);
     return {
-      ok: true, action: a.id,
+      ok: /** @type {true} */ (true), action: a.id,
       drafts: drafts.slice(0, FILINGS_FOR_MAX).map((d) => ({
         filing: d.filing_id, form: d.form,
         ...(d.form === "communication" ? { purpose: d.purpose } : { tier: d.tier, template: this.#templateShown(parse(d.template), viewer) }),
@@ -3550,7 +3551,7 @@ export class Filings {
       }
       if (page.length < FILINGS_FOR_MAX) break;
     }
-    return { ok: true, items, truncated,
+    return { ok: /** @type {true} */ (true), items, truncated,
              says: items.length ? word("filings.says.approved_recorded_sent") : word("filings.says.approved_draft_communication") };
   }
 
@@ -3562,7 +3563,7 @@ export class Filings {
                   proposer = null, viewer = null } = {}) {
     const who = str(proposer);
     /* DEC-49 REGION is-theory-propose */
-    if (!who) return { ok: false, reason: "THEORY_NO_PROPOSER", detail: localize("filings.index.no_stamped_proposer_a_proposal_names", "no stamped proposer: a proposal names who made it") };
+    if (!who) return { ok: /** @type {false} */ (false), reason: "THEORY_NO_PROPOSER", detail: localize("filings.index.no_stamped_proposer_a_proposal_names", "no stamped proposer: a proposal names who made it") };
     let actionId = str(action), packetId = null;
     if (str(packet)) {
       const rows = this.#packet(packet, viewer);
@@ -3574,29 +3575,29 @@ export class Filings {
     const t = typeof theory === "string" ? theory.trim() : "";
     const rem = remedy == null ? null : String(remedy).trim() || null;
     if (!t || t.length > THEORY_TEXT_MAX || (rem !== null && rem.length > THEORY_TEXT_MAX))
-      return { ok: false, reason: "NO_THEORY", max: THEORY_TEXT_MAX,
+      return { ok: /** @type {false} */ (false), reason: "NO_THEORY", max: THEORY_TEXT_MAX,
                detail: localize("filings.index.state_the_candidate_theory_and_any", "state the candidate theory, and any remedy, each in at most {max} characters", { max: THEORY_TEXT_MAX }) };
     const list = (Array.isArray(standards) ? standards : typeof standards === "string" ? standards.split(",") : [])
       .map((s) => String(s ?? "").trim()).filter(Boolean);
-    if (!list.length) return { ok: false, reason: "THEORY_NO_STANDARDS", detail: localize("filings.index.a_candidate_theory_names_the_standards", "a candidate theory names the standards it rests on") };
+    if (!list.length) return { ok: /** @type {false} */ (false), reason: "THEORY_NO_STANDARDS", detail: localize("filings.index.a_candidate_theory_names_the_standards", "a candidate theory names the standards it rests on") };
     const reads = this.standards && typeof this.standards.standardRead === "function"
       ? list.map((s) => this.#call(() => unstated(this.standards).standardRead({ id: s, viewer }))) : null;
     if (!reads || reads.some((r) => !r))
-      return { ok: false, reason: "THEORY_STANDARD_UNREADABLE",
+      return { ok: /** @type {false} */ (false), reason: "THEORY_STANDARD_UNREADABLE",
                detail: localize("filings.index.no_module_answers_a_standards_read", "no module answers a standard's read here, so the standards named cannot be read") };
     /* standards' own refusal (its NO_SUCH_STANDARD, C-112) passes through as it came, naming the standard. */
     const refused = reads.find((r) => r.ok === false);
     if (refused) return refused;
     const w = typeof why === "string" ? why.trim() : "";
     if (!w || w.length > THEORY_WHY_MAX)
-      return { ok: false, reason: "THEORY_WHY_REFUSED", max: THEORY_WHY_MAX, detail: localize("filings.index.say_why_in_at_most_n_characters", "say why in at most {max} characters", { max: THEORY_WHY_MAX }) };
+      return { ok: /** @type {false} */ (false), reason: "THEORY_WHY_REFUSED", max: THEORY_WHY_MAX, detail: localize("filings.index.say_why_in_at_most_n_characters", "say why in at most {max} characters", { max: THEORY_WHY_MAX }) };
     /* END DEC-49 REGION is-theory-propose */
     const at = this.#when();
     return this.record.transact(() => {
       const { id } = this.record.allocId("THY", at.slice(0, 4));
       this.sql.exec(`INSERT INTO theory_proposals (theory_id, action_id, packet_id, theory, remedy, standards, why, proposer, at)
                      VALUES (?,?,?,?,?,?,?,?,?)`, id, a.id, packetId, t, rem, json([...new Set(list)]), w, who, at);
-      return { ok: true, proposal: { id, action: a.id, packet: packetId, theory: t, remedy: rem, standards: [...new Set(list)],
+      return { ok: /** @type {true} */ (true), proposal: { id, action: a.id, packet: packetId, theory: t, remedy: rem, standards: [...new Set(list)],
                                      why: w, label: proposalLabel(who, "theory"), at },
                evidence: false,
                says: word("filings.says.candidate_theory_remedy_stored") };
@@ -3620,7 +3621,7 @@ export class Filings {
     /** @type {{ text: string, sha: string } | null} */
     const approved = this.#one(`SELECT text, sha FROM filing_approvals WHERE filing_id=?`, d.filing_id);
     /* DEC-49 REGION is-template-save */
-    if (!approved) return { ok: false, reason: "TEMPLATE_FROM_UNAPPROVED", filing: d.filing_id,
+    if (!approved) return { ok: /** @type {false} */ (false), reason: "TEMPLATE_FROM_UNAPPROVED", filing: d.filing_id,
                             detail: localize("filings.index.a_template_is_drafted_from_a_draft", "a template is drafted from a draft a member has approved") };
     /* END DEC-49 REGION is-template-save */
     const t = this.filingTemplates;
@@ -3716,13 +3717,13 @@ export class Filings {
     const raw = this.conformance && typeof this.conformance.determinationRead === "function"
       ? this.#call(() => unstated(this.conformance).determinationRead({ id: str(determination), viewer })) : null;
     if (!raw)
-      return { ok: false, reason: "DETERMINATION_UNREADABLE", determination: str(determination),
+      return { ok: /** @type {false} */ (false), reason: "DETERMINATION_UNREADABLE", determination: str(determination),
                detail: localize("filings.index.no_module_answers_a_determinations_read", "no module answers a determination's read here, so none is readable") };
     /* conformance's own refusal (its NO_SUCH_DETERMINATION) passes through as it came: absent and unseen, one answer. */
     if (raw.ok === false) return raw;
     const d = this.#det(determination, viewer);
     /* END DEC-49 REGION is-available-actions */
-    return { ok: true, determination: d.id, live: d.live, ...this.#block([unstated(d)], this.#view()) };
+    return { ok: /** @type {true} */ (true), determination: d.id, live: d.live, ...this.#block([unstated(d)], this.#view()) };
   }
 
   /** R15: the block `public-read` carries beside a published case edition (its R8, was publication R36; K651): the live determinations of the
