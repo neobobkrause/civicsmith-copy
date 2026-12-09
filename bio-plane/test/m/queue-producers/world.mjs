@@ -93,7 +93,7 @@ import { homeOfEmpty, homeOfHomed, sha } from "../provenance/fixtures.mjs";
 /** publication: a case edition's document facts. The reads it no longer holds (`caseTensions`, N612; `exportLog`, N483) are
  *  absent; a test may set one to see that it is never asked.
  *  @typedef {{ caseDocumentFacts: (caseId: string, edition: number, viewer: Viewer) => unknown,
- *    caseTensions?: BareRead, exportLog?: BareRead }} PublicationStandIn */
+ *    caseTensions?: BareRead, exportLog?: BareRead, scheduledEditions?: (args: AfterArgs) => unknown }} PublicationStandIn */
 /** publish-schedule: the scheduled editions, undefined where a test took the read away (a provider that lost it, R45).
  *  @typedef {{ scheduledEditions: ((args: AfterArgs) => unknown) | undefined }} PublishScheduleStandIn */
 /** case-tensions: a project's published cases' tensions. @typedef {{ caseTensions: (args: ProjectPageArgs) => unknown }} CaseTensionsStandIn */
@@ -154,7 +154,7 @@ import { homeOfEmpty, homeOfHomed, sha } from "../provenance/fixtures.mjs";
  *      conclusionRecordOf?: (projectId: string, inquiryId: string, viewer: Viewer) => unknown, basisVersions?: (args: VersionsArgs) => unknown },
  *    progressions?: { proposalsFeed?: InstantRead }, aiRuns?: { runFor?: (run: string, viewer: Viewer) => unknown },
  *    bias?: { uncleared?: (args: DebtArgs) => unknown },
- *    publication?: { caseDocumentFacts?: (caseId: string, edition: number, viewer: Viewer) => unknown, caseTensions?: BareRead, exportLog?: BareRead },
+ *    publication?: { caseDocumentFacts?: (caseId: string, edition: number, viewer: Viewer) => unknown, caseTensions?: BareRead, exportLog?: BareRead, scheduledEditions?: (args: AfterArgs) => unknown },
  *    publishSchedule?: { scheduledEditions?: ((args: AfterArgs) => unknown) | undefined },
  *    caseTensions?: { caseTensions?: (args: ProjectPageArgs) => unknown }, corpusExport?: { exportLog?: (args: LimitArgs) => unknown },
  *    reevaluation?: { notices?: (args: NoticesArgs) => unknown, correctedDependents?: LimitedPageRead, docketDependents?: LimitedPageRead,
