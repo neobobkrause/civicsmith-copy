@@ -6,12 +6,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { seeded, V, TEST, TEXT, PRO_REVIEW, reviewedOf, okOf, listedOf, refusalOf } from "./fixture.mjs";
+/** @import { ApproveArgs } from "../../../src/filing-templates/index.mjs" */
 import * as ft from "../../../src/filing-templates/index.mjs";
 import * as jurisdictions from "../../../../jurisdictions/index.mjs";
 import { word, WORD_ROWS } from "../../../src/setup-words/index.mjs";
 /** @import { Seeded, Answer } from "./fixture.mjs" */
 /** @import { Template } from "../../../../jurisdictions/types.mjs" */
-/** The fields a test sets on a call, over its defaults. @typedef {{readonly [field: string]: unknown}} Fields */
 
 /* words.json's own rows, as setup-words' list holds them (origin "design", each key and English as the file gives them) */
 const WORDS = WORD_ROWS.filter((r) => r[5] === "design");
@@ -60,7 +60,7 @@ const inReview = (w, { kind = RFC, use = "file", text = BODY, name = `${kind} ${
   if (reviewed) assert.equal(w.ft.templateReview({ version: d.version, outcome: "no_concerns", scope: "all", author: F, viewer: F }).ok, true);
   return d;
 };
-/** @param {Seeded} w @param {string} version @param {Fields} [x] */
+/** @param {Seeded} w @param {string} version @param {ApproveArgs} [x] */
 const approve = (w, version, x = {}) => w.ft.templateApprove({ version, by: B, viewer: B, ...x });
 
 test("R33 RFC_QUOTING_SENTENCE is the sentence filings held, unchanged (K2953), read by key from words.json's filing-templates.rfc_quoting_sentence (DEC-260)", () => {

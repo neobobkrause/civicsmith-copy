@@ -3,12 +3,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { seeded, draft, V, TEST, HARBOUR, TEXT, twoProfiles, reviewedOf, PROFILE_IDS, PRO_REVIEW, okOf, refusalOf, listedOf } from "./fixture.mjs";
-/** @import { TemplatesListed, ProposalsListed, TemplateRefusal } from "../../../src/filing-templates/index.mjs" */
+/** @import { TemplatesListed, ProposalsListed, TemplateRefusal, DraftArgs } from "../../../src/filing-templates/index.mjs" */
 import * as ft from "../../../src/filing-templates/index.mjs";
 import * as jurisdictions from "../../../../jurisdictions/index.mjs";
 /** @import { Jurisdictions, Answer } from "./fixture.mjs" */
 /** @import { Profile, ActionKind, Template, TemplateReview, Venue } from "../../../../jurisdictions/types.mjs" */
-/** The fields a test sets on a call, over its defaults: any value, a refused one among them. @typedef {{readonly [field: string]: unknown}} Fields */
 
 const A = V("alice");
 /** An answer's code and row, as a refusal carries them (an answer carries none).
@@ -149,7 +148,7 @@ test("R28 (T45) no court-petition template: a file template on a kind whose prof
   /* bylaw_complaint (Tier 1) placed with a court in the test profile */
   const courtJur = editedOf((p) => { venueOf(p, "bylaw_complaint").how = "court"; });
   const w = seeded({ jur: courtJur });
-  /** @param {Fields} x */
+  /** @param {DraftArgs} x */
   const make = (x) => w.ft.templateDraft({ project: w.P, kind: "bylaw_complaint", use: "file", profiles: [TEST], name: "Petition",
                                           text: TEXT, author: A, viewer: A, ...x });
   const before = w.snapshot();

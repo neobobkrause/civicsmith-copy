@@ -4,13 +4,13 @@ import { test } from "node:test";
 import { word } from "../../../src/setup-words/index.mjs";
 import assert from "node:assert/strict";
 import { seeded, draft, approved, V, MACHINE, TEST, HARBOUR, TEXT, sha, twoProfiles, okOf, refusalOf, listedOf } from "./fixture.mjs";
+/** @import { DraftArgs } from "../../../src/filing-templates/index.mjs" */
 import * as ft from "../../../src/filing-templates/index.mjs";
 import * as jurisdictions from "../../../../jurisdictions/index.mjs";
 /** @import { Seeded, Answer } from "./fixture.mjs" */
-/** The fields a test sets on a call, over its defaults: any value, a refused one among them. @typedef {{readonly [field: string]: unknown}} Fields */
 
 const A = V("alice");
-/** @param {Seeded} w @param {Fields} [x] */
+/** @param {Seeded} w @param {DraftArgs} [x] */
 const make = (w, x = {}) => w.ft.templateDraft({ project: w.P, kind: "records_request", use: "file", profiles: [TEST],
                                                  name: "Ask", text: TEXT, author: A, viewer: A, ...x });
 /** An answer's code and row, as a refusal carries them (an answer carries none).

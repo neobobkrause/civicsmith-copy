@@ -16,7 +16,7 @@ import { filingTemplatesOf } from "../../../src/filing-templates/index.mjs";
 /** @import { Profile, ProfileSummary, Combination, Template, TemplateReview } from "../../../../jurisdictions/types.mjs" */
 /** @import { RecordCore, MintExhausted } from "../../../src/record-core/index.mjs" */
 /** @import { Membership } from "../../../src/membership/index.mjs" */
-/** @import { FilingTemplates, TemplateRefusal, NoTemplateGrant, TemplatesListed, ProposalsListed } from "../../../src/filing-templates/index.mjs" */
+/** @import { FilingTemplates, TemplateRefusal, NoTemplateGrant, TemplatesListed, ProposalsListed, DraftArgs } from "../../../src/filing-templates/index.mjs" */
 /** @import { SQLInputValue } from "node:sqlite" */
 
 /** Any answer of this module's acts and reads: an answer (`ok: true`), or one of the refusals they answer.
@@ -24,9 +24,14 @@ import { filingTemplatesOf } from "../../../src/filing-templates/index.mjs";
 /** The answer, which the test expects to be no refusal: a refusal fails here, as reading through it would.
  *  @template {{ok: true}} T @param {T | TemplateRefusal | NoTemplateGrant | MintExhausted} r @returns {T} */
 export const okOf = (r) => { if (!r.ok) assert.fail(`refused: ${JSON.stringify(r).slice(0, 300)}`); return r; };
-/** The refusal, which the test expects: an answer fails here, as reading a refusal's fields through it would.
+/** One of this module's refusals, which the test expects: an answer fails here, as reading a refusal's fields through it
+ *  would, and so does the mint running out, which no test expects.
  *  @param {Answer} r @returns {Readonly<TemplateRefusal>} */
-export const refusalOf = (r) => { if (r.ok) assert.fail(`answered: ${JSON.stringify(r).slice(0, 300)}`); return r; };
+export const refusalOf = (r) => {
+  if (r.ok) assert.fail(`answered: ${JSON.stringify(r).slice(0, 300)}`);
+  if (r.reason === "MINT_EXHAUSTED") assert.fail("the mint ran out");
+  return r;
+};
 /** The templates `templatesFor` lists, which the test expects (not its open proposals, not a refusal).
  *  @param {TemplatesListed | ProposalsListed | TemplateRefusal} r @returns {TemplatesListed} */
 export const listedOf = (r) => { const l = okOf(r); if (!("templates" in l)) assert.fail("open proposals, not templates"); return l; };
@@ -164,7 +169,7 @@ export const twoProfiles = {
  * write membership's rows and record-core's bundles and read the storage back.
  * @typedef {Object} WorldBase
  * @property {TestStorage} st
- * @property {{storage: TestStorage}} host
+ * @property {{storage: TestStorage, env?: null}} host
  * @property {RecordCore} record
  * @property {Membership} membership
  * @property {{now: string}} clock
@@ -183,6 +188,7 @@ export const twoProfiles = {
 /** @param {WorldOptions} [options] @returns {World} */
 export function world({ profiles = [TEST], jur = null, before = null } = {}) {
   const st = storage();
+  /** @type {{storage: TestStorage, env?: null}} */
   const host = { storage: st };
   const bare = RECORD_SCHEMA.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
   for (const t of bare.split(";")) if (t.trim()) st.db.exec(t);
@@ -232,8 +238,9 @@ export function world({ profiles = [TEST], jur = null, before = null } = {}) {
     },
   };
   if (typeof before === "function") before(w);
+  const now = () => Date.parse(clock.now);
   /** @type {FilingTemplates} */
-  const ft = filingTemplatesOf(host, { record, membership, now: () => Date.parse(clock.now), ...(jur ? { jurisdictions: jur } : {}) });
+  const ft = filingTemplatesOf(host, jur ? { record, membership, now, jurisdictions: jur } : { record, membership, now });
   return Object.assign(w, { ft });
 }
 
@@ -254,21 +261,7 @@ export function seeded(opts = {}) {
 }
 
 export const TEXT = "To the {{counterparty_role}}: {{group}} asks under {{law}}.";
-/**
- * The fields a test sets on `draft`'s (and `approved`'s) call, over its defaults.
- * @typedef {Object} DraftFields
- * @property {string} [project]
- * @property {string} [kind]
- * @property {string} [use]
- * @property {string[] | string} [profiles]
- * @property {string} [name]
- * @property {string | undefined} [text]
- * @property {string} [from]
- * @property {string} [notes]
- * @property {string} [template]
- * @property {string} [author]
- * @property {string} [viewer]
- */
+/** The fields a test sets on `draft`'s (and `approved`'s) call, over its defaults: `templateDraft`'s own. @typedef {DraftArgs} DraftFields */
 /** A new template's draft in P by alice (records_request, file, the test profile), answering its version id.
  *  @param {Seeded} w @param {DraftFields} [x] */
 export function draft(w, x = {}) {

@@ -2,11 +2,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { seeded, draft, approved, V, MACHINE, TEXT, sha, secret, okOf, refusalOf } from "./fixture.mjs";
+/** @import { GrantArgs, RevokeArgs, ReviewArgs, CommentArgs } from "../../../src/filing-templates/index.mjs" */
 import * as ft from "../../../src/filing-templates/index.mjs";
 import { proposalLabel } from "../../../src/record-grammar/labels.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 /** @import { Seeded, Answer } from "./fixture.mjs" */
-/** The fields a test sets on a call, over its defaults: any value, a refused one among them. @typedef {{readonly [field: string]: unknown}} Fields */
 
 const A = V("alice"), B = V("bob"), F = V("frank");
 /** An answer's code and row, as a refusal carries them (an answer carries none).
@@ -17,7 +17,7 @@ const ROWS = new Map(Object.entries(ft.FILING_TEMPLATE_CHECKS));
 const row = (c) => { const r = ROWS.get(c); assert.ok(r, c); return r; };
 /** The refusal `c`, with its row, which the test expects. @param {Answer} r @param {string} c */
 const refused = (r, c) => { assert.deepEqual(code(r), [false, c, c, row(c).check, row(c).translation], JSON.stringify(r).slice(0, 300)); return refusalOf(r); };
-/** @param {Seeded} w @param {string} version @param {string} s @param {Fields} [x] */
+/** @param {Seeded} w @param {string} version @param {string} s @param {GrantArgs} [x] */
 const grant = (w, version, s, x = {}) => w.ft.templateReviewGrant({ version, recipient: "Pat Lawyer", organisation: "Legal Aid (test)",
                                                                      secretSha: secret(s), by: A, viewer: A, ...x });
 
@@ -56,7 +56,7 @@ test("R8 revocation records the revoker and instant; a second answers existed: t
   const w = seeded();
   const d = draft(w);
   const g = grant(w, d.version, "rv");
-  /** @param {Fields} x */
+  /** @param {RevokeArgs} x */
   const rv = (x) => w.ft.templateGrantRevoke({ grant: g.grant, by: B, viewer: B, ...x });
   refused(rv({ by: MACHINE }), "MACHINE_CANNOT_DRAFT_TEMPLATE");
   refused(rv({ grant: "TRG-2026-0000" }), "NO_SUCH_GRANT");
@@ -125,7 +125,7 @@ test("R9 templateReview records one review against the present sha: a member (wi
 test("R9 refusals in order: MACHINE_CANNOT_REVIEW_TEMPLATE, the dead answer or NO_SUCH_TEMPLATE, NOT_IN_REVIEW, REVIEW_REFUSED, REVIEW_STALE", () => {
   const w = seeded();
   const d = draft(w);
-  /** @param {Fields} x */
+  /** @param {ReviewArgs} x */
   const rv = (x) => w.ft.templateReview({ version: d.version, outcome: "no_concerns", scope: "all", author: F, viewer: F, ...x });
   for (const author of [MACHINE, "token:t", "", null]) refused(rv({ author, version: "x@1" }), "MACHINE_CANNOT_REVIEW_TEMPLATE");
   refused(rv({ version: "x@1", outcome: "bad" }), "NO_SUCH_TEMPLATE");
@@ -133,7 +133,7 @@ test("R9 refusals in order: MACHINE_CANNOT_REVIEW_TEMPLATE, the dead answer or N
   refused(rv({ outcome: "bad" }), "NOT_IN_REVIEW");
   refused(rv({ version: "TPL-test-records-request@1" }), "NOT_IN_REVIEW");
   w.ft.templateSubmit({ version: d.version, reviewers: ["frank"], author: A, viewer: A });
-  /** @type {Fields[]} */
+  /** @type {ReviewArgs[]} */
   const bad = [{ outcome: "fine" }, { outcome: null }, { scope: "" }, { scope: "x".repeat(201) }, { scope: "a\nb" },
                { comment: "x".repeat(4001) }];
   for (const x of bad) refused(rv(x), "REVIEW_REFUSED");
@@ -150,7 +150,7 @@ test("R13 templateComment: 1–4,000 characters, naming its version, attributed 
   const w = seeded();
   const d = draft(w);
   grant(w, d.version, "c");
-  /** @param {Fields} x */
+  /** @param {CommentArgs} x */
   const c = (x) => w.ft.templateComment({ template: d.template, version: d.version, text: "A comment", author: B, viewer: B, ...x });
   const m = okOf(c({}));
   assert.deepEqual([m.ok, m.comment.version, m.comment.by], [true, d.version, { kind: "member", id: "bob", name: "h_bob" }]);

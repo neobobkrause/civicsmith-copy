@@ -114,32 +114,31 @@ test("R22 a machine writes only a proposal and a labelled comment: it never draf
   const [grant] = w.rows(`SELECT grant_id FROM tpl_grants`);
   assert.ok(grant);
   const g = grant.grant_id;
-  const M = { viewer: MACHINE };
   for (const who of [MACHINE, "token:agent", "class:daemon", "daemon"]) {
     const before = w.snapshot();
     const answers = [
-      w.ft.templateDraft({ project: w.P, kind: "records_request", use: "file", profiles: [TEST], name: "m", text: TEXT, author: who, ...M }),
-      w.ft.templateRevise({ version: d.version, text: TEXT, author: who, ...M }),
-      w.ft.templateSubmit({ version: d.version, reviewers: ["bob"], author: who, ...M }),
-      w.ft.templateReviewGrant({ version: d.version, recipient: "R", organisation: "O", secretSha: secret(who), by: who, ...M }),
-      w.ft.templateGrantRevoke({ grant: g, by: who, ...M }),
-      w.ft.templateReview({ version: d.version, outcome: "no_concerns", scope: "s", author: who, ...M }),
-      w.ft.templateApprove({ version: d.version, by: who, ...M }),
-      w.ft.templateApprove({ version: d.version, widen: true, by: who, ...M }),
-      w.ft.templateRetire({ template: d.template, reason: "r", by: who, ...M }),
-      w.ft.templateRetire({ template: d.template, version: d.version, reason: "r", by: who, ...M }),
+      w.ft.templateDraft({ project: w.P, kind: "records_request", use: "file", profiles: [TEST], name: "m", text: TEXT, author: who, viewer: MACHINE }),
+      w.ft.templateRevise({ version: d.version, text: TEXT, author: who, viewer: MACHINE }),
+      w.ft.templateSubmit({ version: d.version, reviewers: ["bob"], author: who, viewer: MACHINE }),
+      w.ft.templateReviewGrant({ version: d.version, recipient: "R", organisation: "O", secretSha: secret(who), by: who, viewer: MACHINE }),
+      w.ft.templateGrantRevoke({ grant: g, by: who, viewer: MACHINE }),
+      w.ft.templateReview({ version: d.version, outcome: "no_concerns", scope: "s", author: who, viewer: MACHINE }),
+      w.ft.templateApprove({ version: d.version, by: who, viewer: MACHINE }),
+      w.ft.templateApprove({ version: d.version, widen: true, by: who, viewer: MACHINE }),
+      w.ft.templateRetire({ template: d.template, reason: "r", by: who, viewer: MACHINE }),
+      w.ft.templateRetire({ template: d.template, version: d.version, reason: "r", by: who, viewer: MACHINE }),
     ];
     assert.deepEqual(answers.map((r) => refusalOf(r).reason), ["MACHINE_CANNOT_DRAFT_TEMPLATE", "MACHINE_CANNOT_DRAFT_TEMPLATE", "MACHINE_CANNOT_DRAFT_TEMPLATE",
       "MACHINE_CANNOT_DRAFT_TEMPLATE", "MACHINE_CANNOT_DRAFT_TEMPLATE", "MACHINE_CANNOT_REVIEW_TEMPLATE", "MACHINE_CANNOT_APPROVE_TEMPLATE",
       "MACHINE_CANNOT_APPROVE_TEMPLATE", "MACHINE_CANNOT_APPROVE_TEMPLATE", "MACHINE_CANNOT_APPROVE_TEMPLATE"], who);
     assert.deepEqual(w.snapshot(), before, `${who}: nothing written`);
     /* what it may write, labelled as machine work */
-    const p = okOf(w.ft.templatePropose({ template: d.template, text: "m {{group}}", why: "w", proposer: who, ...M }));
+    const p = okOf(w.ft.templatePropose({ template: d.template, text: "m {{group}}", why: "w", proposer: who, viewer: MACHINE }));
     assert.equal(p.proposal.label.machine_work, true);
-    const c = okOf(w.ft.templateComment({ template: d.template, version: d.version, text: "critique", author: who, ...M }));
+    const c = okOf(w.ft.templateComment({ template: d.template, version: d.version, text: "critique", author: who, viewer: MACHINE }));
     assert.deepEqual([c.ok, c.comment.by.kind, "label" in c.comment.by ? c.comment.by.label.machine_work : undefined], [true, "run", true]);
     /* and a machine's comment is never a note */
-    assert.equal(refusalOf(w.ft.templateComment({ template: d.template, version: d.version, text: "n", note: true, author: who, ...M })).reason, "TEMPLATE_SCOPE_REFUSED");
+    assert.equal(refusalOf(w.ft.templateComment({ template: d.template, version: d.version, text: "n", note: true, author: who, viewer: MACHINE })).reason, "TEMPLATE_SCOPE_REFUSED");
   }
 });
 

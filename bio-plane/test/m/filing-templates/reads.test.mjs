@@ -2,12 +2,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { seeded, world, draft, approved, V, MACHINE, TEST, HARBOUR, TEXT, sha, secret, twoProfiles, reviewedOf, attributed, PROFILE_IDS, PRO_REVIEW, okOf, refusalOf, listedOf, proposalsOf } from "./fixture.mjs";
-/** @import { TemplatesListed, ProposalsListed, TemplateRefusal, ReviewsAsked } from "../../../src/filing-templates/index.mjs" */
+/** @import { TemplatesListed, ProposalsListed, TemplateRefusal, ReviewsAsked, OfferArgs } from "../../../src/filing-templates/index.mjs" */
 import * as ft from "../../../src/filing-templates/index.mjs";
 import * as jurisdictions from "../../../../jurisdictions/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 /** @import { Jurisdictions, Answer } from "./fixture.mjs" */
-/** The fields a test sets on a call, over its defaults: any value, a refused one among them. @typedef {{readonly [field: string]: unknown}} Fields */
 
 const A = V("alice"), B = V("bob"), F = V("frank"), D = V("dave");
 /** An answer's code and row, as a refusal carries them (an answer carries none).
@@ -16,7 +15,7 @@ const code = (r) => (r.ok ? [r.ok, undefined, undefined, undefined, undefined] :
 const ROWS = new Map(Object.entries(ft.FILING_TEMPLATE_CHECKS));
 /** The row of code `c` in this module's table. @param {string} c */
 const row = (c) => { const r = ROWS.get(c); assert.ok(r, c); return r; };
-/** Fields over others, the second's winning. @param {Fields} a @param {Fields} b @returns {Fields} */
+/** An offer's arguments over others, the second's winning. @param {OfferArgs} a @param {OfferArgs} b @returns {OfferArgs} */
 const fields2 = (a, b) => ({ ...a, ...b });
 /** The refusal `c`, with its row, which the test expects. @param {Answer} r @param {string} c */
 const refused = (r, c) => { assert.deepEqual(code(r), [false, c, c, row(c).check, row(c).translation], JSON.stringify(r).slice(0, 300)); return refusalOf(r); };
@@ -254,16 +253,15 @@ test("R24 a project's template is seen by whoever may see the project; group and
   const a = approved(w);
   w.ft.templatePropose({ template: a.template, text: "p {{group}}", why: "w", proposer: B, viewer: B });
   /* dave sees neither P nor its template */
-  const asD = { viewer: D };
-  assert.equal(ids(w.ft.templatesFor(asD)).includes(a.template), false);
-  assert.deepEqual(ids(w.ft.templatesFor(asD)).sort(), [...PROFILE_IDS].sort());
-  assert.equal(proposalsOf(w.ft.templatesFor({ state: "proposed", ...asD })).proposals.length, 0);
-  for (const r of [w.ft.templateRead({ template: a.template, ...asD }), w.ft.offeredVersion({ template: a.template, ...asD }),
-                   w.ft.templateComments({ template: a.template, ...asD }),
-                   w.ft.templateComment({ template: a.template, version: a.version, text: "x", author: D, ...asD }),
-                   w.ft.templatePropose({ template: a.template, text: "x {{group}}", why: "w", proposer: D, ...asD }),
-                   w.ft.templateDraft({ template: a.template, text: TEXT, author: D, ...asD })])
-    assert.deepEqual(code(r), code(w.ft.templateRead({ template: "TPL-2026-0000", ...asD })), "absent and hidden: one answer");
+  assert.equal(ids(w.ft.templatesFor({ viewer: D })).includes(a.template), false);
+  assert.deepEqual(ids(w.ft.templatesFor({ viewer: D })).sort(), [...PROFILE_IDS].sort());
+  assert.equal(proposalsOf(w.ft.templatesFor({ state: "proposed", viewer: D })).proposals.length, 0);
+  for (const r of [w.ft.templateRead({ template: a.template, viewer: D }), w.ft.offeredVersion({ template: a.template, viewer: D }),
+                   w.ft.templateComments({ template: a.template, viewer: D }),
+                   w.ft.templateComment({ template: a.template, version: a.version, text: "x", author: D, viewer: D }),
+                   w.ft.templatePropose({ template: a.template, text: "x {{group}}", why: "w", proposer: D, viewer: D }),
+                   w.ft.templateDraft({ template: a.template, text: TEXT, author: D, viewer: D })])
+    assert.deepEqual(code(r), code(w.ft.templateRead({ template: "TPL-2026-0000", viewer: D })), "absent and hidden: one answer");
   /* a machine viewer sees it; an unrecognised viewer sees nothing at all */
   assert.equal(ids(w.ft.templatesFor({ viewer: MACHINE })).includes(a.template), true);
   assert.equal(ids(w.ft.templatesFor({ viewer: V("carol") })).includes(a.template), true, "an invited participant sees the project");
@@ -287,12 +285,12 @@ test("R24 a project's template is seen by whoever may see the project; group and
   const oa = approved(open);
   open.discoverable(open.P);
   for (const viewer of [E, "admin"]) assert.equal(ids(open.ft.templatesFor({ viewer })).includes(oa.template), true, `${viewer}: discoverable`);
-  assert.equal(ids(open.ft.templatesFor(asD)).includes(oa.template), false, "a member outside a discoverable project: existence only");
+  assert.equal(ids(open.ft.templatesFor({ viewer: D })).includes(oa.template), false, "a member outside a discoverable project: existence only");
   w.join(w.P, "erin", "invited");
   assert.equal(ids(w.ft.templatesFor({ viewer: E })).includes(a.template), true, "an invited administrator sees it");
   /* once widened, every member */
   assert.equal(w.ft.templateApprove({ version: a.version, widen: true, by: E, viewer: E }).ok, true);
-  assert.equal(ids(w.ft.templatesFor(asD)).includes(a.template), true);
+  assert.equal(ids(w.ft.templatesFor({ viewer: D })).includes(a.template), true);
   assert.deepEqual(listedOf(w.ft.templatesFor({ viewer: "nobody" })).templates, []);
 });
 
@@ -338,11 +336,11 @@ test("R26 offeredVersion takes {name, project?, version?} in place of template: 
   const w = seeded({ jur: reviewed });
   const E = V("erin");
   w.join(w.P, "erin", "invited"); /* D54: the administrator who widens P's templates sees the hidden P as invited */
-  /** @type {Fields} */
+  /** @type {OfferArgs} */
   const P = { project: w.P };
-  /** @param {string} name @param {Fields} [x] */
+  /** @param {string} name @param {OfferArgs} [x] */
   const by = (name, x = {}) => w.ft.offeredVersion({ name, viewer: A, ...x });
-  /** @param {unknown} named @param {string} id @param {Fields} [x] */
+  /** @param {unknown} named @param {string} id @param {OfferArgs} [x] */
   const same = (named, id, x = {}) => assert.deepEqual(named, w.ft.offeredVersion({ template: id, viewer: A, ...x }));
   /* the profile's templates, by their own names' handles (R15, R26: each template's own name; a single template written
      without one, by its kind's label) */
@@ -392,22 +390,23 @@ test("R26 refusals in order, each writing nothing: template and name both or nei
   const w = seeded();
   const a = approved(w, { name: "Records request" });
   const before = w.snapshot();
-  const P = { project: w.P };
-  refused(w.ft.offeredVersion({ template: a.template, name: "@records-request", ...P, viewer: A }), "TEMPLATE_REF_REFUSED");
-  for (const x of [{}, { template: "", name: "" }, { template: null, name: null }, { version: 1 }])
+  refused(w.ft.offeredVersion({ template: a.template, name: "@records-request", project: w.P, viewer: A }), "TEMPLATE_REF_REFUSED");
+  /** @type {OfferArgs[]} */
+  const unnamed = [{}, { template: "", name: "" }, { template: null, name: null }, { version: 1 }];
+  for (const x of unnamed)
     refused(w.ft.offeredVersion({ ...x, viewer: A }), "TEMPLATE_REF_REFUSED");
   for (const name of ["records-request", "@Records-request", "@records--request", "@records request", "@", "@-x", ["@x"], 7])
-    refused(w.ft.offeredVersion({ name, ...P, viewer: A }), "TEMPLATE_REF_REFUSED");
+    refused(w.ft.offeredVersion({ name, project: w.P, viewer: A }), "TEMPLATE_REF_REFUSED");
   /* refused before resolution: a malformed name for a template that exists is not answered as it */
-  assert.equal(w.ft.offeredVersion({ name: "@Records-request", ...P, viewer: A }).template, undefined);
+  assert.equal(w.ft.offeredVersion({ name: "@Records-request", project: w.P, viewer: A }).template, undefined);
   /* absent and hidden: one answer, as R25's for an id */
-  const none = refused(w.ft.offeredVersion({ name: "@nothing-here", ...P, viewer: A }), "NO_SUCH_TEMPLATE");
-  const hidden = refused(w.ft.offeredVersion({ name: "@records-request", ...P, viewer: D }), "NO_SUCH_TEMPLATE");
+  const none = refused(w.ft.offeredVersion({ name: "@nothing-here", project: w.P, viewer: A }), "NO_SUCH_TEMPLATE");
+  const hidden = refused(w.ft.offeredVersion({ name: "@records-request", project: w.P, viewer: D }), "NO_SUCH_TEMPLATE");
   assert.deepEqual(hidden, none);
   assert.deepEqual(code(none), code(w.ft.offeredVersion({ template: "TPL-2026-0000", viewer: A })));
   assert.equal(JSON.stringify(hidden).includes(a.template), false);
   /* negative control: the same name for a viewer who may see it */
-  assert.equal(w.ft.offeredVersion({ name: "@records-request", ...P, viewer: A }).template, a.template);
+  assert.equal(w.ft.offeredVersion({ name: "@records-request", project: w.P, viewer: A }).template, a.template);
   assert.deepEqual(w.snapshot(), before);
   /* ambiguity among the active profiles' templates: two profiles' templates under one label */
   const bad = structuredClone(twoProfiles.get(HARBOUR));
