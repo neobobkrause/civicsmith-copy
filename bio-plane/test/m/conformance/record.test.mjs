@@ -18,7 +18,7 @@ const refused = (r, code) => {
   assert.equal(r.reason, code);
   if (isCheck(code)) assert.equal(r.check, CONFORMANCE_CHECKS[code].check);
 };
-/** @template T @param {{snapshot: () => unknown}} w @param {() => T} fn @returns {T} */
+/** @template T @param {{ snapshot(tables?: readonly unknown[] | null): unknown }} w @param {() => T} fn @returns {T} */
 const nothing = (w, fn) => { const before = w.snapshot(); const r = fn(); assert.deepEqual(w.snapshot(), before, "nothing written"); return r; };
 /** Each part's cap, by the part's name. */
 const LIMIT = new Map(Object.entries(LIMITS));

@@ -19,7 +19,7 @@ const refused = (r, code) => {
   const row = ROWS.get(code);
   if (row) assert.equal(r.check, row.check);
 };
-/** `fn`'s answer, asserting it wrote nothing. @template T @param {{snapshot(): unknown}} w @param {() => T} fn @returns {T} */
+/** `fn`'s answer, asserting it wrote nothing. @template T @param {{ snapshot(tables?: readonly unknown[] | null): unknown }} w @param {() => T} fn @returns {T} */
 const nothing = (w, fn) => { const before = w.snapshot(); const r = fn(); assert.deepEqual(w.snapshot(), before, "nothing written"); return r; };
 
 const D = "2026-03-02";

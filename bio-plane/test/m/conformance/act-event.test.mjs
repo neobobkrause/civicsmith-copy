@@ -24,7 +24,7 @@ const refused = (r, code) => {
 };
 /* `fn` and the answer are left unstated: they relay determine's and cureLink's answers, which conformance leaves
    unstated or a union until their providers state their own (the conversion's ARCH rule). */
-/** `fn`'s answer, asserting it wrote nothing. @param {{snapshot: () => unknown}} w */
+/** `fn`'s answer, asserting it wrote nothing. @param {{ snapshot(tables?: readonly unknown[] | null): unknown }} w */
 const nothing = (w, fn) => { const before = w.snapshot(); const r = fn(); assert.deepEqual(w.snapshot(), before, "nothing written"); return r; };
 /** A Conformance over the scene's modules with `events` replaced, for the arms the real sight rules do not reach in one
    group (events shows a member every event): it reads and refuses, and never writes a determination.

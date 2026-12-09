@@ -89,7 +89,8 @@ import { concludeAct } from "../basis-versions/fixtures.mjs";
 /** A row of the scene's determination. @typedef {{ standard: string, requires: string, did: string, reading: string, content: string[] }} SceneRow */
 /** A determination's input as the scene writes it: every field, with whatever a test's `over` replaces or adds.
  *  @typedef {{ project: string, author: string, viewer: string, act: SceneAct, findings: unknown[],
- *    standards: { standard: string, outcome: string }[], rows: SceneRow[], [field: string]: unknown }} SceneInput */
+ *    standards: { standard: string, outcome: string }[], rows: SceneRow[],
+ *    questions?: unknown, supersedes?: unknown, reason?: unknown, proposal?: unknown, cause?: unknown, [field: string]: unknown }} SceneInput */
 /** What a test lays over the scene's input. @typedef {{ [field: string]: unknown }} Over */
 /** The scene: its world, the project, the act's evidence, the finding's pin, the standard, the input of a valid
  *  determination, the act's event and its signer.

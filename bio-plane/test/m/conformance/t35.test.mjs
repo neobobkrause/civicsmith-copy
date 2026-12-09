@@ -17,10 +17,10 @@ const refused = (r, code) => {
   if (CONFORMANCE_CHECKS[code]) assert.equal(r.check, CONFORMANCE_CHECKS[code].check);
 };
 /** The act's answer, the scene's tables unchanged by it.
- *  @template T @param {{ snapshot(): unknown }} w @param {() => T} fn @returns {T} */
+ *  @template T @param {{ snapshot(tables?: readonly unknown[] | null): unknown }} w @param {() => T} fn @returns {T} */
 const nothing = (w, fn) => { const before = w.snapshot(); const r = fn(); assert.deepEqual(w.snapshot(), before, "nothing written"); return r; };
 /** The act's answer, awaited, the scene's tables unchanged by it.
- *  @template T @param {{ snapshot(): unknown }} w @param {() => T | PromiseLike<T>} fn @returns {Promise<T>} */
+ *  @template T @param {{ snapshot(tables?: readonly unknown[] | null): unknown }} w @param {() => T | PromiseLike<T>} fn @returns {Promise<T>} */
 const nothingAsync = async (w, fn) => { const before = w.snapshot(); const r = await fn(); assert.deepEqual(w.snapshot(), before, "nothing written"); return r; };
 
 /* A scene with a benchmark: a policy another body issued, which nothing puts in force on the Parks Department. */

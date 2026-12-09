@@ -24,7 +24,7 @@ const refused = (r, code) => {
       CONFORMANCE_CHECKS[code].translation]);
 };
 /* Every refusal writes nothing: the tables are byte-identical across it. */
-/** @template T @param {{snapshot: () => unknown}} w @param {() => T} fn @returns {T} */
+/** @template T @param {{ snapshot(tables?: readonly unknown[] | null): unknown }} w @param {() => T} fn @returns {T} */
 const nothing = (w, fn) => { const before = w.snapshot(); const r = fn(); assert.deepEqual(w.snapshot(), before, "nothing written"); return r; };
 
 /** Each part's cap, by the part's name. */

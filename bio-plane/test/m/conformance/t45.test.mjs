@@ -24,7 +24,7 @@ const refused = (r, code) => {
 };
 /* `fn` and the answer are left unstated: they relay determine's and cureLink's answers, which conformance leaves
    unstated or a union until their providers state their own (the conversion's ARCH rule). */
-/** `fn`'s answer, asserting it wrote nothing. @param {{snapshot: () => unknown}} w */
+/** `fn`'s answer, asserting it wrote nothing. @param {{ snapshot(tables?: readonly unknown[] | null): unknown }} w */
 const nothing = (w, fn) => { const before = w.snapshot(); const r = fn(); assert.deepEqual(w.snapshot(), before, "nothing written"); return r; };
 const IMP = "a".repeat(64);
 const H = "INQ-2026-0201-held";

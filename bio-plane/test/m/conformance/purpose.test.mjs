@@ -17,7 +17,7 @@ const refused = (r, code) => {
   assert.equal(r.reason, code, JSON.stringify(r).slice(0, 300));
 };
 /** The act's answer, the scene's tables unchanged by it.
- *  @template T @param {{ snapshot(): unknown }} w @param {() => T} fn @returns {T} */
+ *  @template T @param {{ snapshot(tables?: readonly unknown[] | null): unknown }} w @param {() => T} fn @returns {T} */
 const nothing = (w, fn) => { const before = w.snapshot(); const r = fn(); assert.deepEqual(w.snapshot(), before, "nothing written"); return r; };
 
 test("Purpose (D55) R1 R12 R13 R18: a machine may prepare the structured comparison and never determines: its comparison carries no outcome, and a determination drawing on it is a member's, with the member's own outcome for each standard", () => {

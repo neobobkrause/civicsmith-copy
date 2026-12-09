@@ -19,7 +19,7 @@ const refused = (r, code) => {
   const row = ROWS.get(code);
   if (row) assert.equal(r.check, row.check);
 };
-/** `fn`'s answer, asserting the read wrote nothing. @template T @param {{snapshot(): unknown}} w @param {() => T} fn @returns {T} */
+/** `fn`'s answer, asserting the read wrote nothing. @template T @param {{ snapshot(tables?: readonly unknown[] | null): unknown }} w @param {() => T} fn @returns {T} */
 const quiet = (w, fn) => { const before = w.snapshot(); const r = fn(); assert.deepEqual(w.snapshot(), before, "a read writes nothing"); return r; };
 
 test("R9 R19 R25: determinationRead answers R1's fields, the act's event with who took part, the per-standard outcomes, each finding's pinned edition with its frozen pair beside its live pair per axis (never composed), the author and time, the links and R10's flag", () => {
