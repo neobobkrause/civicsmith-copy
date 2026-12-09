@@ -17,18 +17,23 @@ import { word } from "../setup-words/index.mjs";
 /** R10 (G46): a snapshot's rows as stored: the column's value and the pieces held apart. @typedef {{value: string, pieces: string[]}} StoredRows */
 /** The rows of one snapshot by key, and the keys that are missing or repeated there. @typedef {{by: Map<string, JsonRecord>, repeated: Set<string>, missing: number}} KeyIndex */
 
+/** R10: the parameters of a portal's query given apart as an object, each read by its name. @typedef {{readonly [param: string]: unknown}} QueryParams */
+/** R10: a query given apart is read as parameters when it is an object (`query && typeof query === "object"`).
+ *  @param {unknown} query @returns {query is QueryParams} */
+const isQueryParams = (query) => !!query && typeof query === "object";
+
 /** R10: a portal follow's key: the address with its query parameters (and any given apart) sorted and the host
  *  folded to lower case, so one query written two ways is one follow. Answers null for an address that is no URL.
  *  @param {string} address
- *  @param {string | {readonly [param: string]: unknown} | null} [query] the parameters given apart: an object or a
- *    query string; absent or null is none
+ *  @param {unknown} [query] the parameters given apart: an object or a query string; absent, null or anything else is
+ *    none
  *  @returns {string | null} */
 export function portalKey(address, query = null) {
   /** @type {URL} */
   let u;
   try { u = new URL(String(address)); } catch { return null; }
   const params = Array.from(u.searchParams);
-  if (query && typeof query === "object")
+  if (isQueryParams(query))
     for (const [k, v] of Object.entries(query)) params.push([k, v == null ? "" : String(v)]);
   else if (typeof query === "string" && query) for (const [k, v] of new URLSearchParams(query)) params.push([k, v]);
   params.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0));
@@ -92,14 +97,15 @@ export function readDataset(text) {
 
 /** @param {JsonValue | undefined} a @param {JsonValue | undefined} b @returns {boolean} */
 const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
-/** @param {JsonRecord | undefined} row @param {string} key @returns {string | null} */
+/* An absent key (a follow's subject read back without one) is the field named "undefined", as a property read writes it. */
+/** @param {JsonRecord | undefined} row @param {string | undefined} key @returns {string | null} */
 const keyOf = (row, key) => {
-  const v = row ? row[key] : undefined;
+  const v = row ? row[String(key)] : undefined;
   return v === undefined || v === null || v === "" ? null : String(v);
 };
 
 /* The rows of one snapshot by key, and the keys that are missing or repeated there. */
-/** @param {JsonRecord[]} rows @param {string} key @returns {KeyIndex} */
+/** @param {JsonRecord[]} rows @param {string | undefined} key @returns {KeyIndex} */
 function index(rows, key) {
   /** @type {Map<string, JsonRecord>} */
   const by = new Map(undefined);
@@ -120,7 +126,7 @@ function index(rows, key) {
  *  with its reason, never matched by position.
  *  @param {JsonRecord[]} before the earlier snapshot's rows
  *  @param {JsonRecord[]} after the later snapshot's rows
- *  @param {string} key the field that keys a row
+ *  @param {string | undefined} key the field that keys a row; absent is read as the field named "undefined"
  *  @returns {SnapshotDiff} */
 export function diffRows(before, after, key) {
   const a = index(before, key), b = index(after, key);

@@ -80,38 +80,40 @@ export function legistarBodyId(identifiers, view) {
   return null;
 }
 
-/** @param {string} d @returns {string} */
+/* A follow read back from its row may lack its client, body id or first day: each is written into the address as
+   JavaScript writes it as text (`undefined`, `null`), as `encodeURIComponent` and a template string both do. */
+/** @param {string | null} d @returns {string} */
 const day = (d) => `datetime'${d}'`;
-/** @param {string} s @returns {string} */
-const enc = (s) => encodeURIComponent(s);
+/** @param {string | undefined} s @returns {string} */
+const enc = (s) => encodeURIComponent(`${s}`);
 
 /* A period's bounds on a date field; an open period (no `until`) has no upper bound, so its address is stable. */
-/** @param {string} field @param {string} from @param {string | null} to @returns {string} */
+/** @param {string} field @param {string | null} from @param {string | null} to @returns {string} */
 const within = (field, from, to) => `${field} ge ${day(from)}${to ? ` and ${field} le ${day(to)}` : ""}`;
 /** R2: the events of a body for a period (`to` null when the follow names no end).
- *  @param {string} client
- *  @param {number} bodyId
- *  @param {string} from the period's first day
+ *  @param {string | undefined} client absent is written as `undefined`
+ *  @param {number | undefined} bodyId absent is written as `undefined`
+ *  @param {string | null} from the period's first day; null is written as `null`
  *  @param {string | null} [to] the period's last day; absent or null is none
  *  @returns {string} */
 export function eventsAddress(client, bodyId, from, to = null) {
   return `${API}/${enc(client)}/events?$filter=${enc(`EventBodyId eq ${bodyId} and ${within("EventDate", from, to)}`)}`;
 }
 /** R2: one meeting's items, and one item's votes; an id is written into the address as the reader read it.
- *  @type {(client: string, eventId: unknown) => string} */
+ *  @type {(client: string | undefined, eventId: unknown) => string} */
 export const itemsAddress = (client, eventId) => `${API}/${enc(client)}/events/${eventId}/eventitems`;
-/** @type {(client: string, itemId: unknown) => string} */
+/** @type {(client: string | undefined, itemId: unknown) => string} */
 export const votesAddress = (client, itemId) => `${API}/${enc(client)}/eventitems/${itemId}/votes`;
 /** R2, R3: a body's matters for a period, and one matter's own address (R3's version is captured there).
- *  @param {string} client
- *  @param {number} bodyId
- *  @param {string} from the period's first day
+ *  @param {string | undefined} client absent is written as `undefined`
+ *  @param {number | undefined} bodyId absent is written as `undefined`
+ *  @param {string | null} from the period's first day; null is written as `null`
  *  @param {string | null} [to] the period's last day; absent or null is none
  *  @returns {string} */
 export function mattersAddress(client, bodyId, from, to = null) {
   return `${API}/${enc(client)}/matters?$filter=${enc(`MatterBodyId eq ${bodyId} and ${within("MatterIntroDate", from, to)}`)}`;
 }
-/** @type {(client: string, matterId: unknown) => string} */
+/** @type {(client: string | undefined, matterId: unknown) => string} */
 export const matterAddress = (client, matterId) => `${API}/${enc(client)}/matters/${matterId}`;
 
 /** R3: the enactment record of a matter row as `legistar-reader` reads it (its R10), the three fields compared.

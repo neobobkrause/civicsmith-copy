@@ -67,6 +67,7 @@ import { portalKey, readDataset, diffRows, storedRows } from "./snapshot.mjs";
 import { followRefusal } from "./checks.mjs";
 
 /** @import { RecordCore, Row, SqlHandle } from "../record-core/index.mjs" */
+/** @import { FollowRefusal, RefusalExtra } from "./checks.mjs" */
 /** @import { Membership } from "../membership/index.mjs" */
 /** @import { Entities, EntitiesStorage } from "../entities/index.mjs" */
 /** @import { Events } from "../events/index.mjs" */
@@ -169,7 +170,8 @@ import { followRefusal } from "./checks.mjs";
  *   scheme: unknown, value: string | undefined, person: string | null | undefined, key: string | undefined,
  *   standard: string | undefined, access: string | null | undefined}} FollowSubject
  */
-/** R8: an account or fee gate, as this module writes it in `follows.gated`. @typedef {{kind: string, price?: string}} Gate */
+/** R8: an account or fee gate, as this module writes it in `follows.gated` (`#gated`): a fee gate always with its price.
+ *  @typedef {{kind: "account", price?: undefined} | {kind: "fee", price: string}} Gate */
 /**
  * G21: how far a body's read has gone, as this module writes it in `follows.body_cursor`: the pass under way, or
  * `{done, meetings}` once it is whole.
@@ -247,11 +249,11 @@ const POLICY_PAGE = 200;
 /** @param {unknown} v @returns {v is string} */
 const said = (v) => typeof v === "string" && v.trim() !== "";
 /* every refusal carries its C-137 row (DEC-49; `checks.mjs`) */
-/** @param {string} code @param {string} detail @param {object} [extra] */
+/** @param {string} code @param {string} detail @param {RefusalExtra} [extra] */
 const refuse = (code, detail, extra) => (code === "WATCH_END_REFUSED" ? watchEndRefusal(detail, extra) : followRefusal(code, detail, extra));
 /* R22, R25 (K2871): a watch's end refused with monitoring's own row (C-18.19, its R71), minted there once; this module
    mints none. Answered bare (no row) only on a monitoring that does not hold it. */
-/** @param {string} detail @param {object} [extra] */
+/** @param {string} detail @param {RefusalExtra} [extra] */
 function watchEndRefusal(detail, extra = {}) {
   try { return frequencyRefusal("WATCH_END_REFUSED", detail, extra); }
   catch { return { ok: false, reason: "WATCH_END_REFUSED", code: "WATCH_END_REFUSED", check: null, translation: null, detail, ...extra }; }
@@ -739,7 +741,8 @@ export class Following {
       const base = { kind: "meeting", address: sub.address, bundle: sub.bundle };
       if (!link || !link.body) { out.push({ ...base, unscheduled: word("following.unscheduled.watch_names_body") }); continue; }
       const n = noticeRule(view, link.notice);
-      if (n.why) { out.push({ ...base, body: link.body, unscheduled: n.why }); continue; }
+      /* `noticeRule` answers `{rule}` only with a rule found and `{why}` only with a sentence, so this takes the old `n.why` branch */
+      if (n.why || !n.rule) { out.push({ ...base, body: link.body, unscheduled: n.why }); continue; }
       let label = null, observed = [];
       try { const e = this.entities.readEntity({ entityId: link.body, viewer: MACHINE }); label = e && "entity" in e && e.entity ? e.entity.label : null; } catch { label = null; }
       try { const e = this.events.eventsFor({ entity: link.body, kinds: ["meeting"], viewer: MACHINE, limit: 500 }); observed = e && e.ok ? e.events : []; } catch { observed = []; }
