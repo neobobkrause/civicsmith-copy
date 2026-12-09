@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { planRead } from "./fixtures.mjs";
-import { seeded, opened, V, by } from "./fixture.mjs";
+import { seeded, opened, V, by, present } from "./fixture.mjs";
 import { noSuchPlan, ACTION_PLAN_CHECKS } from "../../../src/action-plans/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 
@@ -45,15 +45,16 @@ test("R30: the plan-mode open check refuses a closed plan with PLAN_CLOSED, chec
   assert.equal(w.ap.planClose({ id: w.PL, reason: "closing", ...by("bob") }).ok, true);
   const contract = { ok: false, reason: "PLAN_CLOSED", code: "PLAN_CLOSED", check: "C-124.10",
                      translation: word("refusal.PLAN_CLOSED"), plan: w.PL };
-  const real = w.reg.checks.find((c) => c.mode === "plan").fn({ contextType: "project", contextId: w.P, plan: w.PL,
-                                                              actor: V("bob"), viewer: V("bob") });
+  const real = present(present(w.reg.checks.find((c) => c.mode === "plan"), "fn").fn({ contextType: "project", contextId: w.P, plan: w.PL,
+                                                              actor: V("bob"), viewer: V("bob") }), "detail");
   assert.equal(typeof real.detail, "string");
-  assert.ok(real.detail.length > 0);
+  /* the detail is a string here (asserted just above), so this asserts its length, as before */
+  assert.ok(typeof real.detail === "string" && real.detail.length > 0);
   const { detail, ...rest } = real;
   assert.deepEqual(rest, contract);
   /* control: the same check passes an open plan, so the refusal is the closing's */
   const open = seeded();
   opened(open, [open.SI]);
-  assert.equal(open.reg.checks.find((c) => c.mode === "plan").fn({ contextType: "project", contextId: open.P, plan: open.PL,
+  assert.equal(present(open.reg.checks.find((c) => c.mode === "plan"), "fn").fn({ contextType: "project", contextId: open.P, plan: open.PL,
                                                                   actor: V("bob"), viewer: V("bob") }), null);
 });
