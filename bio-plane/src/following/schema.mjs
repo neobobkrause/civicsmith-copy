@@ -156,6 +156,16 @@ CREATE TABLE IF NOT EXISTS second_looks (
   cleared_at  TEXT
 );`;
 
+/** @import { SqlHandle } from "../record-core/index.mjs" */
+
+/**
+ * R17: one table's declaration with its classes, as record-core's `declareTable` takes it (its R21, R46).
+ * @typedef {{name: string, keys: string[], purge: string, expunge: string, export: string, sight: string, derive: string,
+ *   version_chain: boolean}} FollowingTable
+ */
+/** The classes a table names beside the common ones. @typedef {{keys: string[], sight: string, version_chain?: boolean, export?: string}} TableClasses */
+
+/** @param {string} name @param {TableClasses} cls @returns {FollowingTable} */
 const t = (name, cls) => ({ name, purge: "clear", expunge: "none", export: "admin-only", derive: "stored", version_chain: false, ...cls });
 
 /** R17: every table with its classes. A follow is seen as its home bundle is (`bundle`), the narrowest sight of its
@@ -177,6 +187,10 @@ export const FOLLOWING_TABLES = Object.freeze([
   t("second_looks", { keys: ["bundle_id"], sight: "bundle" }),
 ]);
 
+/** R17: creates the tables where absent, and adds a column a follows table made before it lacks (`ended_reason`,
+ *  `body_cursor`). Idempotent; never rewrites a row.
+ *  @param {SqlHandle} sql
+ *  @returns {void} */
 export function migrateFollowing(sql) {
   const bare = FOLLOWING_SCHEMA.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
   for (const s of bare.split(";").map((x) => x.trim()).filter(Boolean)) sql.exec(s);
