@@ -8,13 +8,13 @@ import { parseFrontmatter } from "../record-grammar/index.mjs";
 import { found } from "./values.mjs";
 
 /** @import { FrontMap } from "../record-grammar/frontmatter.mjs" */
-/** @import { LogEntry, LoggedEntry } from "./index.mjs" */
+/** @import { EntryHead, LoggedEntry } from "./index.mjs" */
 
 /** R27: an entry of the Plan Log that parsed, as `logOf` reads it back. @typedef {LoggedEntry & { unreadable?: undefined }} ReadEntry */
 /** R27: an entry of the Plan Log that did not parse, kept and marked: its seq when its heading names one, and its first words. @typedef {{ seq: number | null, unreadable: string }} UnreadableEntry */
 /** R27: an entry of the Plan Log as `logOf` reads it back. @typedef {ReadEntry | UnreadableEntry} LogRead */
-/** R2: what a new plan's document is written from. @typedef {{ id: string, project: string, title: string, author: string, at: string, entry: LogEntry }} PlanDocArgs */
-/** R27: what one more log entry is appended with: the entry, its seq, the state it leaves (absent: unchanged), the state it leaves, and the Session Log's blurb. @typedef {{ entry: LogEntry, seq: number, state: string | undefined, fromState: string, blurb: string }} AppendArgs */
+/** R2: what a new plan's document is written from. @typedef {{ id: string, project: string, title: string, author: string, at: string, entry: EntryHead }} PlanDocArgs */
+/** R27: what one more log entry is appended with: the entry, its seq, the state it leaves (absent: unchanged), the state it leaves, and the Session Log's blurb. @typedef {{ entry: EntryHead, seq: number, state: string | undefined, fromState: string, blurb: string }} AppendArgs */
 
 export const ACTION_PLAN = "action_plan";
 export const LOG = "Plan Log";
@@ -50,7 +50,7 @@ export function planDoc({ id, project, title, author, at, entry }) {
     "## Session Log", "", `### Session ${at} | Plan opened | ${author}`, "Changes: plan opened.", ""].join("\n");
 }
 
-/** @param {number} seq @param {LogEntry} entry @returns {string} */
+/** @param {number} seq @param {EntryHead} entry the entry, written whole as JSON @returns {string} */
 const logText = (seq, entry) => `### ${seq} | ${entry.kind} | ${entry.author} | ${entry.at}\n${JSON.stringify(entry)}`;
 
 /** R27: the log's entries, oldest first, each its fields with `seq`; entries that do not parse are kept, marked.

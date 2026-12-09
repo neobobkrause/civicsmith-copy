@@ -250,6 +250,7 @@ import { localize, word } from "../setup-words/index.mjs";
  * @property {string | null} [look_again]
  */
 /** R27: a Plan Log entry as `logOf` reads it back: its fields with its `seq`. @typedef {LogEntry & { seq: number }} LoggedEntry */
+/** R27: what the write reads of an entry it appends: its kind, author and instant (the rest is written as it is). @typedef {{ readonly kind: string, readonly author: string, readonly at: string }} EntryHead */
 /** R6: an act of the plan's history: its entry, with its `seq` and reason as the projection recorded them. @typedef {LogEntry & { seq?: number, reason: string | null }} HistoryEntry */
 
 /* The plan's rows, as the reads and acts hold them. */
@@ -637,7 +638,7 @@ export class ActionPlans {
   /** R27: the module's tables; run at creation, and safe to run again. @returns {void} */
   migrate() { migrateActionPlans(found(this.sql, NO_SQL)); }
 
-  /** @param {string} qy @param {...unknown} a the bound values @returns {Row[]} */
+  /** @param {string} qy @param {...unknown} a the bound values @returns {readonly Row[]} */
   #rows(qy, ...a) { return [...found(this.sql, NO_SQL).exec(qy, ...a)]; }
   /** @param {string} qy @param {...unknown} a the bound values @returns {Row | null} */
   #one(qy, ...a) { return this.#rows(qy, ...a)[0] || null; }
@@ -666,13 +667,13 @@ export class ActionPlans {
   }
   /** @param {string} planId @param {{ all?: boolean }} [opts] @returns {HeldSubject[]} */
   #subjectsOf(planId, { all = false } = {}) {
-    return /** @type {SubjectRow[]} this module's own `plan_subjects` rows */ (this.#rows(`SELECT * FROM plan_subjects WHERE plan_id=? ${all ? "" : "AND removed_seq IS NULL"} ORDER BY seq, ord`, planId))
+    return /** @type {readonly SubjectRow[]} this module's own `plan_subjects` rows */ (this.#rows(`SELECT * FROM plan_subjects WHERE plan_id=? ${all ? "" : "AND removed_seq IS NULL"} ORDER BY seq, ord`, planId))
       .map((s) => ({ key: s.skey, subject: /** @type {Subject} the subject this module wrote */ (unjson(s.subject_json, {})), addedBy: s.added_by, addedAt: s.added_at,
                      removedSeq: s.removed_seq ?? null }));
   }
   /** @param {string} planId @returns {HeldOption[]} */
   #options(planId) {
-    return /** @type {OptionRow[]} this module's own `plan_options` rows */ (this.#rows(`SELECT * FROM plan_options WHERE plan_id=? ORDER BY ord`, planId)).map((o) => ({
+    return /** @type {readonly OptionRow[]} this module's own `plan_options` rows */ (this.#rows(`SELECT * FROM plan_options WHERE plan_id=? ORDER BY ord`, planId)).map((o) => ({
       id: o.option_id, ord: o.ord, fields: /** @type {OptionFields} the fields this module wrote */ (unjson(o.fields_json, {})), disposition: o.disposition,
       reminders: /** @type {ChosenReminder[] | null} the reminders this module wrote */ (unjson(o.reminders_json, null)), chosenBy: o.chosen_by ?? null, proposal: o.proposal_id ?? null,
       createdBy: o.created_by, createdAt: o.created_at, action: o.action_id ?? null, startedBy: o.started_by ?? null,
@@ -684,7 +685,7 @@ export class ActionPlans {
   }
   /** @param {string} planId @returns {HeldScenario[]} */
   #scenarios(planId) {
-    const rows = /** @type {ScenarioRow[]} this module's own `plan_scenarios` rows */ (this.#rows(`SELECT * FROM plan_scenarios WHERE plan_id=? ORDER BY scenario, version`, planId));
+    const rows = /** @type {readonly ScenarioRow[]} this module's own `plan_scenarios` rows */ (this.#rows(`SELECT * FROM plan_scenarios WHERE plan_id=? ORDER BY scenario, version`, planId));
     /** @type {Map<number, HeldScenario>} */
     const out = new Map();
     for (const r of rows) out.set(r.scenario, { scenario: r.scenario, version: r.version, name: r.name,
@@ -693,12 +694,12 @@ export class ActionPlans {
   }
   /** @param {string} planId @param {number} scenario @param {number} version @returns {Map<string, HeldJudgement>} */
   #judgements(planId, scenario, version) {
-    return new Map(/** @type {CheckpointRow[]} this module's own `plan_checkpoints` rows */ (this.#rows(`SELECT * FROM plan_checkpoints WHERE plan_id=? AND scenario=? AND version=?`,
+    return new Map(/** @type {readonly CheckpointRow[]} this module's own `plan_checkpoints` rows */ (this.#rows(`SELECT * FROM plan_checkpoints WHERE plan_id=? AND scenario=? AND version=?`,
       planId, scenario, version)).map((j) => [j.phase, { judged: j.judged, note: j.note ?? null, author: j.author, at: j.at }]));
   }
   /** @param {string} planId @returns {HistoryEntry[]} */
   #history(planId) {
-    return /** @type {HistoryRow[]} this module's own `plan_history` rows */ (this.#rows(`SELECT * FROM plan_history WHERE plan_id=? ORDER BY seq`, planId))
+    return /** @type {readonly HistoryRow[]} this module's own `plan_history` rows */ (this.#rows(`SELECT * FROM plan_history WHERE plan_id=? ORDER BY seq`, planId))
       .map((h) => ({ .../** @type {LogEntry} the entry this module wrote */ (unjson(h.entry_json, {})), seq: h.seq, kind: h.kind, author: h.author, at: h.at, reason: h.reason ?? null }));
   }
 
@@ -1034,7 +1035,7 @@ export class ActionPlans {
   /** @returns {string} */
   #snap() { return `${this.now().replace(/[-:]/g, "").replace(/\.\d+/, "")}_${hex8()}`; }
 
-  /** @param {PlanHead} p @param {LogEntry} entry @param {{ state?: PlanState, blurb: string }} how */
+  /** @param {PlanHead} p @param {EntryHead} entry @param {{ state?: PlanState, blurb: string }} how */
   #append(p, entry, { state, blurb }) {
     const head = this.record.head(p.id);
     const text = this.#text(p.id);
@@ -1244,7 +1245,7 @@ export class ActionPlans {
     const at = this.now();
     const r = this.record.transact(() => {
       const id = planId(this.record.allocId("PLN", at.slice(0, 4)).id);
-      /** @type {LogEntry} */
+      /* an entry of the Plan Log (`LogEntry`), written as `#append` takes it */
       const entry = { kind: "open", project, title: title.trim(), subjects: s.items, author, at };
       const text = planDoc({ id, project, title: title.trim(), author, at, entry });
       /** @type {FrontMap} */
@@ -1318,7 +1319,7 @@ export class ActionPlans {
   #addOption(p, fields, { author, proposal = null, offer = null }) {
     const n = (/** @type {CountRow | null} this module's own count */ (this.#one(`SELECT COUNT(*) AS n FROM plan_options WHERE plan_id=?`, p.id)) || { n: 0 }).n + 1;
     const option = `opt-${n}`;
-    /** @type {LogEntry} */
+    /* an entry of the Plan Log (`LogEntry`) */
     const entry = { kind: "option_add", option, fields, ...(proposal ? { proposal } : {}), ...(offer ? { offer } : {}),
                     author, at: this.now() };
     const w = this.#append(p, entry, { blurb: proposal || offer ? "Option adopted" : "Option added" });
@@ -1352,7 +1353,7 @@ export class ActionPlans {
         : cur.enforces ? (cur.enforces.standard ?? cur.enforces.subject) : undefined };
     const f = this.#optionFields(merged, o.p, viewer);
     if (f.ok === false) return f;
-    /** @type {LogEntry & { reason: string }} the reason passed R4's text rule above; `str` trims it */
+    /* the reason passed R4's text rule above; `str` trims it */
     const entry = { kind: "option_revise", option: held.id, fields: f.fields, reason: str(reason), author, at: this.now() };
     const w = this.#append(o.p, entry, { blurb: "Option revised" });
     if (!w.ok) return w;
@@ -1596,7 +1597,7 @@ export class ActionPlans {
   #offerOptions(planId) {
     /** @type {Map<string | undefined, OfferMade>} */
     const out = new Map();
-    for (const h of /** @type {{ entry_json: string }[]} this module's own `plan_history` rows */ (this.#rows(`SELECT entry_json FROM plan_history WHERE plan_id=? AND kind='option_add' ORDER BY seq`, planId))) {
+    for (const h of /** @type {readonly { entry_json: string }[]} this module's own `plan_history` rows */ (this.#rows(`SELECT entry_json FROM plan_history WHERE plan_id=? AND kind='option_add' ORDER BY seq`, planId))) {
       const e = /** @type {LogEntry} an entry this module wrote */ (unjson(h.entry_json, {}));
       if (isObj(e.offer)) out.set(e.option, e.offer);
     }
@@ -1705,7 +1706,7 @@ export class ActionPlans {
     if (rem.r) return rem.r;
     const keys = refuseKeys(args);
     if (keys) return keys;
-    /** @type {LogEntry} */
+    /* an entry of the Plan Log (`LogEntry`) */
     const entry = { kind: "dispose", options: unique, disposition, reason: str(reason) || null,
                     ...(disposition === "chosen" ? { reminders: rem.by } : {}), author, at: this.now() };
     const w = this.#append(o.p, entry, { blurb: `Options ${disposition}` });
@@ -1776,7 +1777,7 @@ export class ActionPlans {
     if (ph.ok === false) return ph;
     const keys = refuseKeys(args) || (isList(phases) ? phases.map((x) => refuseKeys(x)).find(Boolean) : null);
     if (keys) return keys;
-    /** @type {LogEntry & { name: string }} */
+    /* an entry of the Plan Log (`LogEntry`) */
     const entry = { kind: "scenario_set", scenario: n, name: name.trim(), phases: ph.phases, author, at: this.now() };
     const w = this.#append(o.p, entry, { blurb: `Scenario ${n} set` });
     if (!w.ok) return w;
@@ -1813,7 +1814,7 @@ export class ActionPlans {
     if (kind === "restore" && !aside)
       return refusal("SCENARIO_NOT_SET_ASIDE", `scenario ${n} is in use, not set aside. Nothing was written.`, { scenario: n });
     /* END DEC-49 REGION is-scenario-aside */
-    /** @type {LogEntry & { reason: string }} the reason passed R4's text rule above; `str` trims it */
+    /* the reason passed R4's text rule above; `str` trims it */
     const entry = { kind: kind === "aside" ? "scenario_set_aside" : "scenario_restore", scenario: n, reason: str(reason),
                     author, at: this.now() };
     const w = this.#append(o.p, entry, { blurb: kind === "aside" ? localize("action-plans.blurb.scenario_set_aside", "Scenario {n} set aside", { n: String(n) }) : `Scenario ${n} restored` });
@@ -1825,7 +1826,7 @@ export class ActionPlans {
   #asides(planId) {
     /** @type {Map<number | undefined, SetAside>} */
     const out = new Map();
-    for (const h of /** @type {HistoryRow[]} this module's own `plan_history` rows */ (this.#rows(`SELECT * FROM plan_history WHERE plan_id=? AND kind IN ('scenario_set_aside', 'scenario_restore')
+    for (const h of /** @type {readonly HistoryRow[]} this module's own `plan_history` rows */ (this.#rows(`SELECT * FROM plan_history WHERE plan_id=? AND kind IN ('scenario_set_aside', 'scenario_restore')
                                 ORDER BY seq`, planId))) {
       const e = /** @type {LogEntry} an entry this module wrote */ (unjson(h.entry_json, {}));
       if (h.kind === "scenario_set_aside") out.set(e.scenario, { reason: h.reason ?? null, by: h.author, at: h.at });
@@ -2035,7 +2036,7 @@ export class ActionPlans {
     if (held.has(ph.id) && was)
       return refusal("CHECKPOINT_JUDGED", localize("action-plans.index.that_checkpoint_was_judged_judged", "that checkpoint was judged {judged} by {author}. Nothing was written.", { judged: String(was.judged), author: String(was.author) }), { judged: was.judged });
     /* END DEC-49 REGION is-checkpoint-once */
-    /** @type {LogEntry & { note: string | null }} */
+    /* an entry of the Plan Log (`LogEntry`) */
     const entry = { kind: "checkpoint", scenario: sc.scenario, version: sc.version, phase: ph.id, judged,
                     note: typeof note === "string" && note.trim() ? note : null, author, at: this.now() };
     const w = this.#append(o.p, entry, { blurb: "Checkpoint judged" });
@@ -2120,8 +2121,9 @@ export class ActionPlans {
         set.push({ entry, date: rem.date, on: rem.on, set_by: opt.chosenBy || author });
       }
       /* a reason to go first passed R42's text rule above, so it is a line; `str` trims it */
-      const w = this.#append(p, { kind: "start", option: opt.id, action: a.id, ...(first.length && givenWhy ? { why_first: str(whyFirst) } : {}),
-                                  author, at }, { blurb: "Option started" });
+      const entry = { kind: "start", option: opt.id, action: a.id, ...(first.length && givenWhy ? { why_first: str(whyFirst) } : {}),
+                      author, at };
+      const w = this.#append(p, entry, { blurb: "Option started" });
       if (!w.ok) return w;
       /* R37: the act went through whole; the preview rolls every row of it back, so no id is spent. */
       if (preview) {
@@ -2213,7 +2215,7 @@ export class ActionPlans {
     const r = this.record.transact(() => {
       /* R44: the registered reader's answer at the instant of closing, frozen with the plan; never a refusal. A reason
          passed R4's text rule above (`str` trims it), and a note given is a string. */
-      /** @type {LogEntry & { reason: string, note: string | null, summary: CloseSummary }} */
+      /* an entry of the Plan Log (`LogEntry`) */
       const entry = { kind: "close", reason: str(reason), note: noted && typeof note === "string" ? note : null, summary: this.#closeSummary(o.p.id),
                       author, at: this.now() };
       const w = this.#append(o.p, entry, { state: "closed", blurb: "Plan closed" });
@@ -2263,7 +2265,7 @@ export class ActionPlans {
    *  reads them when the group plans again. @param {ClosingNotesArgs} [args] @returns {Answer<ClosingNotes>} */
   closingNotesOf({ project, viewer } = {}) {
     if (typeof project !== "string" || !project || !this.#sees(project, viewer)) return { ok: true, project: project ?? null, items: [] };
-    const items = /** @type {PlanRow[]} this module's own `plans` rows */ (this.#rows(`SELECT * FROM plans WHERE project_id=? AND state='closed' ORDER BY closed_at DESC, plan_id DESC LIMIT ?`,
+    const items = /** @type {readonly PlanRow[]} this module's own `plans` rows */ (this.#rows(`SELECT * FROM plans WHERE project_id=? AND state='closed' ORDER BY closed_at DESC, plan_id DESC LIMIT ?`,
       project, CLOSING_NOTES_MAX)).map((r) => {
       const c = this.#closedView({ id: r.plan_id, closedBy: r.closed_by, closedAt: r.closed_at, closeReason: r.close_reason });
       return { plan: r.plan_id, title: r.title, closed_by: c.by, closed_at: c.at, reason: c.reason, note: c.note };
@@ -2305,7 +2307,7 @@ export class ActionPlans {
      reads with the plan. */
   /** @param {string} planId @returns {MarkView[]} */
   #marksView(planId) {
-    return /** @type {MarkRow[]} this module's own `plan_marks` rows */ (this.#rows(`SELECT * FROM plan_marks WHERE plan_id=? ORDER BY n`, planId)).map((r) => ({
+    return /** @type {readonly MarkRow[]} this module's own `plan_marks` rows */ (this.#rows(`SELECT * FROM plan_marks WHERE plan_id=? ORDER BY n`, planId)).map((r) => ({
       .../** @type {Mark} a mark this module wrote */ (unjson(r.mark_json, {})), cause: /** @type {MarkCause | null} a cause this module wrote */ (unjson(r.cause_json, null)), at: r.at, label: MARK_LABEL }));
   }
 
@@ -2338,7 +2340,7 @@ export class ActionPlans {
     /* END DEC-49 REGION is-plan-paused */
     /* a reason passed R4's text rule above (`str` trims it); a day given to a pause passed `isDay` */
     const lookAt = given && typeof lookAgain === "string" ? lookAgain : null;
-    /** @type {LogEntry & { reason: string }} */
+    /* an entry of the Plan Log (`LogEntry`) */
     const entry = { kind, reason: str(reason), ...(kind === "pause" ? { look_again: lookAt } : {}),
                     author, at: this.now() };
     /* R46 (a): the document's state moves along record-grammar's edge in the same act as its Plan Log entry. */
@@ -2369,7 +2371,7 @@ export class ActionPlans {
       return { ok: true, as_of: iso(now), day: { state: "undetermined", says: LOOK_AGAIN_UNDETERMINED }, items: [], truncated: false, limit: cap };
     /** @type {LookAgainItem[]} */
     const items = [];
-    for (const r of /** @type {{ plan_id: string }[]} this module's own `plans` rows */ (this.#rows(`SELECT plan_id FROM plans WHERE state='paused' ORDER BY plan_id`))) {
+    for (const r of /** @type {readonly { plan_id: string }[]} this module's own `plans` rows */ (this.#rows(`SELECT plan_id FROM plans WHERE state='paused' ORDER BY plan_id`))) {
       /* every plan reads for an internal read */
       const p = found(this.#plan(r.plan_id, null), "Cannot read properties of null (reading 'state')");
       const pz = this.#pause(p);
@@ -2436,7 +2438,7 @@ export class ActionPlans {
     const held = this.#options(p.id);
     const options = held.map((o) => this.#optionView(p, o, live, viewer, see));
     const scenarios = this.#scenarios(p.id).map((sc) => this.#scenarioView(p, sc, viewer, see, now));
-    const proposals = /** @type {ProposalRow[]} this module's own `plan_option_proposals` rows */ (this.#rows(`SELECT * FROM plan_option_proposals WHERE plan_id=? AND machine=0 ORDER BY n`, p.id))
+    const proposals = /** @type {readonly ProposalRow[]} this module's own `plan_option_proposals` rows */ (this.#rows(`SELECT * FROM plan_option_proposals WHERE plan_id=? AND machine=0 ORDER BY n`, p.id))
       .map((r) => this.#proposalView(r, see, viewer));
     const runs = this.#planRuns(p.id).map((run) => ({ run, proposals: this.#tray(p.id, run, see, viewer) }));
     const removed = all.filter((s) => s.removedSeq !== null && !inPlan.has(s.key) && see.subject(s.subject))
@@ -2547,9 +2549,9 @@ export class ActionPlans {
     /** @type {{ key: string, liveness: Liveness }[]} */
     const bound = (f.subjects || []).map((s) => ({ key: subjectKey(s), liveness: live.get(subjectKey(s)) || { state: "subject_removed" } }));
     const anyLive = !whole || bound.some((b) => b.liveness.state === "live");
-    const revisions = /** @type {RevisionRow[]} this module's own `plan_option_revisions` rows */ (this.#rows(`SELECT * FROM plan_option_revisions WHERE plan_id=? AND option_id=? ORDER BY rev`, p.id, o.id))
+    const revisions = /** @type {readonly RevisionRow[]} this module's own `plan_option_revisions` rows */ (this.#rows(`SELECT * FROM plan_option_revisions WHERE plan_id=? AND option_id=? ORDER BY rev`, p.id, o.id))
       .map((r) => ({ rev: r.rev, fields: see.fields(/** @type {OptionFields} the fields this module wrote */ (unjson(r.fields_json, {}))), reason: r.reason ?? null, author: r.author, at: r.at }));
-    const dispositions = /** @type {HistoryRow[]} this module's own `plan_history` rows */ (this.#rows(`SELECT * FROM plan_history WHERE plan_id=? AND kind='dispose' ORDER BY seq`, p.id))
+    const dispositions = /** @type {readonly HistoryRow[]} this module's own `plan_history` rows */ (this.#rows(`SELECT * FROM plan_history WHERE plan_id=? AND kind='dispose' ORDER BY seq`, p.id))
       .map((h) => ({ .../** @type {LogEntry} an entry this module wrote */ (unjson(h.entry_json, {})), seq: h.seq })).filter((e) => (e.options || []).includes(o.id))
       .map((e) => ({ disposition: e.disposition, reason: e.reason ?? null, author: e.author, at: e.at }));
     /** @type {OptionView} */
@@ -2587,7 +2589,7 @@ export class ActionPlans {
                return { ...ph, started: t.started, started_at: t.at, earliest: t.earliest, checkpoint_due: t.due,
                         judgement: j, ...(j ? { leads_to: this.#leadsTo(ph, sc.phases, j.judged) } : {}), ...(d ? { duty_start: d } : {}) };
              }),
-             history: /** @type {ScenarioRow[]} this module's own `plan_scenarios` rows (four of their columns) */ (this.#rows(`SELECT version, name, author, at FROM plan_scenarios WHERE plan_id=? AND scenario=? ORDER BY version`,
+             history: /** @type {readonly ScenarioRow[]} this module's own `plan_scenarios` rows (four of their columns) */ (this.#rows(`SELECT version, name, author, at FROM plan_scenarios WHERE plan_id=? AND scenario=? ORDER BY version`,
                p.id, sc.scenario)).map((r) => ({ version: r.version, name: r.name, set_by: r.author, set_at: r.at })) };
   }
 
@@ -2682,7 +2684,7 @@ export class ActionPlans {
     const items = [];
     let truncated = false;
     for (;;) {
-      const rows = /** @type {PlanRow[]} this module's own `plans` rows */ (this.#rows(`SELECT * FROM plans p WHERE p.plan_id > ? ${where.length ? `AND ${where.join(" AND ")}` : ""}
+      const rows = /** @type {readonly PlanRow[]} this module's own `plans` rows */ (this.#rows(`SELECT * FROM plans p WHERE p.plan_id > ? ${where.length ? `AND ${where.join(" AND ")}` : ""}
                                ORDER BY p.plan_id LIMIT ?`, cursor, ...args, cap + 1));
       for (const r of rows) {
         cursor = r.plan_id;
@@ -2708,7 +2710,7 @@ export class ActionPlans {
     const cap = typeof limit === "number" && Number.isInteger(limit) && limit > 0 ? Math.min(limit, DUE_MAX) : DUE_MAX;
     /** @type {DueCheckpoint[]} */
     const items = [];
-    for (const r of /** @type {{ plan_id: string }[]} this module's own `plans` rows */ (this.#rows(`SELECT plan_id FROM plans WHERE state='open' ORDER BY plan_id`))) {
+    for (const r of /** @type {readonly { plan_id: string }[]} this module's own `plans` rows */ (this.#rows(`SELECT plan_id FROM plans WHERE state='open' ORDER BY plan_id`))) {
       /* every plan reads for an internal read */
       const p = found(this.#plan(r.plan_id, null), "Cannot read properties of null (reading 'id')");
       const asides = this.#asides(p.id);
@@ -2730,8 +2732,8 @@ export class ActionPlans {
   /* R34: the plan's planning runs, oldest first: those recorded at their open, and any that proposed. */
   /** @param {string} planId @returns {string[]} */
   #planRuns(planId) {
-    const runs = /** @type {RunRow[]} this module's own `plan_runs` rows (two of their columns) */ (this.#rows(`SELECT run, opened_at FROM plan_runs WHERE plan_id=?`, planId)).map((r) => ({ run: r.run, at: r.opened_at }));
-    for (const r of /** @type {{ run: string, at: string }[]} this module's own `plan_option_proposals` rows */ (this.#rows(`SELECT run, MIN(at) AS at FROM plan_option_proposals WHERE plan_id=? AND run IS NOT NULL GROUP BY run`, planId)))
+    const runs = /** @type {readonly RunRow[]} this module's own `plan_runs` rows (two of their columns) */ (this.#rows(`SELECT run, opened_at FROM plan_runs WHERE plan_id=?`, planId)).map((r) => ({ run: r.run, at: r.opened_at }));
+    for (const r of /** @type {readonly { run: string, at: string }[]} this module's own `plan_option_proposals` rows */ (this.#rows(`SELECT run, MIN(at) AS at FROM plan_option_proposals WHERE plan_id=? AND run IS NOT NULL GROUP BY run`, planId)))
       if (!runs.some((x) => x.run === r.run)) runs.push({ run: r.run, at: r.at });
     return runs.sort((a, b) => instantOrder(a.at, b.at) || (a.run < b.run ? -1 : 1)).map((r) => r.run);
   }
@@ -2739,7 +2741,7 @@ export class ActionPlans {
      strength, strongest first), with no cut-off and no paging (Actions D17, K2443). */
   /** @param {string} planId @param {string} run @param {Sight} see @param {PlanViewer | undefined} viewer @returns {ProposalView[]} */
   #tray(planId, run, see, viewer) {
-    return /** @type {ProposalRow[]} this module's own `plan_option_proposals` rows */ (this.#rows(`SELECT * FROM plan_option_proposals WHERE plan_id=? AND run=? ORDER BY run_ord`, planId, run))
+    return /** @type {readonly ProposalRow[]} this module's own `plan_option_proposals` rows */ (this.#rows(`SELECT * FROM plan_option_proposals WHERE plan_id=? AND run=? ORDER BY run_ord`, planId, run))
       .map((r) => this.#proposalView(r, see, viewer));
   }
 
@@ -2799,7 +2801,7 @@ export class ActionPlans {
   /* R51: a planning run of the plan that is running now (recorded at its open, R32), or null. */
   /** @param {string} planId @returns {string | null} */
   #runningRun(planId) {
-    for (const r of /** @type {{ run: string }[]} this module's own `plan_runs` rows */ (this.#rows(`SELECT run FROM plan_runs WHERE plan_id=? ORDER BY opened_at DESC, run DESC`, planId))) {
+    for (const r of /** @type {readonly { run: string }[]} this module's own `plan_runs` rows */ (this.#rows(`SELECT run FROM plan_runs WHERE plan_id=? ORDER BY opened_at DESC, run DESC`, planId))) {
       /** @type {RunFacts | null} */
       let live = null;
       try { live = this.aiRuns.runFor(r.run, null); } catch (e) { if (e instanceof ProviderAbsent) throw e; }
