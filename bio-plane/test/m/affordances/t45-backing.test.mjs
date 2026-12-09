@@ -27,10 +27,12 @@ const dump = (sql) => JSON.stringify([...sql.exec("SELECT name FROM sqlite_maste
 /* The backing of one op: graded `reasoned` in t45.mjs and RUNGS; for each reasonless `why`, over a fresh scene, refused
    with `code`, in the family, writing nothing; over a fresh scene, with a reason, accepted. `scene()` answers
    `{ w, act(why) }`, `act` calling the owner's method with `why` in its reason field (absent when `undefined`). */
-/** @param {keyof typeof T45_RUNGS} op one of t45.mjs's ops, written out at each call */
+/** @param {string} op the op driven, written out at each call */
 async function backed(op, code, scene, { whys = WHYLESS } = {}) {
   DRIVEN.add(op);
-  assert.equal(T45_RUNGS[op], "reasoned", op);
+  const named = T45_OPS.find((o) => o === op);
+  if (named === undefined) assert.fail(`${op} is not an op t45.mjs grades`);
+  assert.equal(T45_RUNGS[named], "reasoned", op);
   assert.equal(RUNGS[op], "reasoned", op);
   for (const why of whys) {
     const { w, act } = await scene();

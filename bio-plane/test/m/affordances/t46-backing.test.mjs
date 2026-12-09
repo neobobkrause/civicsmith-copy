@@ -21,10 +21,12 @@ const dump = (sql) => JSON.stringify([...sql.exec("SELECT name FROM sqlite_maste
 const reasoned = (why) => (why === undefined ? {} : { reason: why });
 const bob = { author: V("bob"), viewer: V("bob") };
 
-/** @param {keyof typeof T46_RUNGS} op one of t46.mjs's ops, written out at each call */
+/** @param {string} op the op driven, written out at each call */
 function backed(op, code, scene) {
   assert.ok(DRIVEN.includes(op), op);
-  assert.equal(T46_RUNGS[op], "reasoned", op);
+  const named = T46_OPS.find((o) => o === op);
+  if (named === undefined) assert.fail(`${op} is not an op t46.mjs grades`);
+  assert.equal(T46_RUNGS[named], "reasoned", op);
   assert.equal(RUNGS[op], "reasoned", op);
   for (const why of WHYLESS) {
     const { w, act } = scene();
