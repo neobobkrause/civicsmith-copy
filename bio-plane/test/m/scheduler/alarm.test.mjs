@@ -4,19 +4,27 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { SCHED_GRACE_MS, ALWAYS_DUE, SCHEDULER_ORDER } from "../../../src/scheduler/index.mjs";
 import { world, consumer, writes, NOW } from "./fixture.mjs";
+/** @import { OwnerCall, OwnerSet, AnswerPart, AnswerData, Handed } from "./fixture.mjs" */
+
+/** A value the test found, asserted present. @template T @param {T | null | undefined} x @param {string} what @returns {T} */
+const found = (x, what) => { if (x === null || x === undefined) assert.fail(`not found: ${what}`); return x; };
+/** The instant a stand-in's service was told, asserted to be one in ms. @param {Handed} now @returns {number} */
+const ms = (now) => { if (typeof now !== "number") assert.fail(`not an instant: ${JSON.stringify(now)}`); return now; };
 
 /* The owners' tick services (the overdue scan's is also its wake, so it is judged by the answer instead). */
 const TICKS = ["retrieval.sweepSelections", "monitoring.archiveTick", "monitoring.cadenceTick", "connections.sweep", "aiRuns.reap", "aiRuns.wake", "captureRequests.drain",
                "calibration.calibrationTick", "bias.biasDebtSweep", "intent.ageSurfaced", "reevaluation.noticeSweep",
                "monitoring.deadlineRecheck"];
+/** @param {OwnerCall[]} calls @returns {string[]} */
 const ticked = (calls) => calls.filter(([m]) => TICKS.includes(m)).map(([m]) => m);
 
 test("R1: it runs, in registry order, the tick of every consumer due at most now + grace, awaiting each, then reconciles over the whole registry", async () => {
+  /** @type {string[]} */
   const order = [];
   const { s, st } = world({
     "ai-run-reap": { due: 1, wake: NOW + 5000, tick: (now) => { order.push("reap"); return { reaped: [] }; } },
     "ai-run-wake": { due: 1, wake: NOW + 9000,
-                     tick: (now) => new Promise((r) => setTimeout(() => { order.push("wake"); r({ woken: [] }); }, 5)) },
+                     tick: (now) => new Promise(/** @param {(v: unknown) => void} r */ (r) => setTimeout(() => { order.push("wake"); r({ woken: [] }); }, 5)) },
     "calibration-reprobe": { due: 1, wake: NOW + 3000, tick: () => { order.push("calibration"); return { due: [] }; } },
     "bias-debt": { due: NOW + SCHED_GRACE_MS, wake: NOW + 4000, tick: () => { order.push("bias"); return {}; } },
     "intent-age": { due: NOW + SCHED_GRACE_MS + 1, wake: NOW + 2000, tick: () => { order.push("intent"); return {}; } },
@@ -43,10 +51,10 @@ test("R1: the reconcile after a firing is authoritative: it sets the fresh earli
 });
 
 test("R1: alarm() is onAlarm at the wall clock", async () => {
-  const { s, st } = world({ "bias-debt": { due: (now) => now, wake: (now) => now + 60000 } });
+  const { s, st } = world({ "bias-debt": { due: (now) => ms(now), wake: (now) => ms(now) + 60000 } });
   const before = Date.now();
   const r = await s.alarm();
-  assert.ok(r.nextAt >= before + 60000 && r.nextAt <= Date.now() + 60000);
+  assert.ok(r.nextAt !== null && r.nextAt >= before + 60000 && r.nextAt <= Date.now() + 60000);
   assert.equal(st.alarm, r.nextAt);
 });
 
@@ -85,11 +93,19 @@ test("R2: the drain's counts when the registered drain ticked, and each register
 });
 
 test("R2: every real consumer's key, when each ticks", async () => {
-  const all = Object.fromEntries(SCHEDULER_ORDER.map((n) => [n, { due: 1, tick: { x: n } }]));
-  for (const n of ["bias-debt", "intent-age", "notice-sweep", "archive-monitor", "monitor-cadence", "deadline-recheck"]) all[n].due = NOW;
+  /** @type {OwnerSet} */
+  const all = {};
+  for (const n of SCHEDULER_ORDER) all[n] = { due: 1, tick: { x: n } };
+  for (const n of ["bias-debt", "intent-age", "notice-sweep", "archive-monitor", "monitor-cadence", "deadline-recheck"]) found(all[n], n).due = NOW;
   const { s } = world(all);
-  for (const [m, n, key] of [["tasks", "task-drain", "drain"], ["queue", "queue-renotify", "queuerenotify"], ["instance-setup", "group-domain-recheck", "groupdomain"]])
-    s.register(m, consumer(n, { key, due: (t) => t, tick: key === "drain" ? { drain: { drained: 0 } } : { [key]: { x: n } } }));
+  /** @type {[string, string, string][]} */
+  const later = [["tasks", "task-drain", "drain"], ["queue", "queue-renotify", "queuerenotify"], ["instance-setup", "group-domain-recheck", "groupdomain"]];
+  for (const [m, n, key] of later) {
+    /** @type {AnswerData} */
+    let tick = { [key]: { x: n } };
+    if (key === "drain") tick = { drain: { drained: 0 } };
+    s.register(m, consumer(n, { key, due: (t) => t, tick }));
+  }
   const r = await s.onAlarm(NOW);
   for (const k of ["monitor", "connderive", "overduescan", "queuerenotify", "monitorcadence", "airunreap", "capturerequests",
                    "airunwake", "calibration", "groupdomain", "biasdebt", "intentage", "noticesweep", "deadlinerecheck"])
@@ -98,7 +114,9 @@ test("R2: every real consumer's key, when each ticks", async () => {
 });
 
 test("R3: a consumer whose due, wake or tick throws is answered under its key as {error}; every other still ticks and the reconcile runs", async () => {
-  for (const what of ["due", "wake", "tick"]) {
+  /** @type {AnswerPart[]} */
+  const parts = ["due", "wake", "tick"];
+  for (const what of parts) {
     const { s, st, calls } = world({
       "ai-run-reap": { due: 1, wake: NOW + 100, throws: what },
       "ai-run-wake": { due: 1, wake: NOW + 500, tick: { woken: ["R"] } },
@@ -129,12 +147,13 @@ test("R3: a drain that throws is answered under its key and its counts read zero
 test("R4: arm reconciles without firing: sets when none is set, pulls earlier, never pushes later, deletes when none wants", async () => {
   const { s, st, calls, set } = world({ "bias-debt": { due: NOW, wake: NOW + 5000 } });
   assert.equal(await s.arm(NOW), NOW + 5000, "none set: set");
-  set["bias-debt"].wake = NOW + 9000;
+  const bias = found(set?.["bias-debt"], "bias-debt's answers");
+  bias.wake = NOW + 9000;
   assert.equal(await s.arm(NOW), NOW + 5000, "a later want never pushes it later");
-  set["bias-debt"].wake = NOW + 1000;
+  bias.wake = NOW + 1000;
   assert.equal(await s.arm(NOW), NOW + 1000, "a sooner want pulls it earlier");
   assert.equal(st.alarm, NOW + 1000);
-  set["bias-debt"].wake = null;
+  bias.wake = null;
   assert.equal(await s.arm(NOW), null, "no consumer wants one: deleted");
   assert.equal(st.alarm, null);
   assert.equal(calls.some(([m]) => m === "bias.biasDebtSweep"), false, "no tick ran, though the consumer was due");
@@ -143,7 +162,7 @@ test("R4: arm reconciles without firing: sets when none is set, pulls earlier, n
 test("R4: arm answers the alarm as it stands and writes nothing but the alarm", async () => {
   const { s, st } = world({ "ai-run-reap": { due: 5, wake: NOW + 10 } });
   st.alarm = NOW + 3;
-  st.log.length = 0;
+  st.log.splice(0);
   assert.equal(await s.arm(NOW), NOW + 3);
   assert.deepEqual(writes(st), [], "the set alarm was already sooner");
 });
@@ -156,6 +175,7 @@ test("R6: the five always-due consumers are due at every firing; every other onl
   const rq = consumer("queue-renotify", { key: "queuerenotify", due: null });
   s.register("queue", rq);
   for (const t of [NOW, NOW + 1, NOW + 777]) await s.onAlarm(t);
+  /** @param {string} m */
   const n = (m) => calls.filter(([x]) => x === m).length;
   assert.deepEqual([n("retrieval.sweepSelections"), n("monitoring.archiveTick"), n("connections.sweep"), drain.ticks.length],
     [3, 3, 3, 3]);
@@ -194,8 +214,8 @@ test("R16: a reconcile weighs every consumer's wake, not only those that ticked,
   const chain = [];
   for (let i = 0; i < 20 && at !== null; i++) { chain.push(at); at = (await s.onAlarm(at)).nextAt; }
   const log = await s.probeLog();
-  assert.deepEqual(log.fast.fires, [NOW + 1000, NOW + 2000, NOW + 3000]);
-  assert.deepEqual(log.slow.fires, [NOW + 2500], "the slow one fired between the fast one's, at its own interval");
+  assert.deepEqual(found(log.fast, "the fast probe").fires, [NOW + 1000, NOW + 2000, NOW + 3000]);
+  assert.deepEqual(found(log.slow, "the slow probe").fires, [NOW + 2500], "the slow one fired between the fast one's, at its own interval");
   assert.deepEqual(chain, [NOW + 1000, NOW + 2000, NOW + 2500, NOW + 3000]);
   assert.deepEqual([at, st.alarm], [null, null], "both idle: the alarm self-terminates");
 });
@@ -204,7 +224,7 @@ test("R17: arm runs no tick and writes no consumer's work: its only writes are t
   const { s, st, calls } = world({ "ai-run-reap": { due: 1, wake: NOW + 9 }, "bias-debt": { due: NOW, wake: NOW + 8 } });
   const c = consumer("later", { key: "l", due: (n) => n, wake: NOW + 7 });
   s.register("m", c);
-  st.log.length = 0;
+  st.log.splice(0);
   await s.arm(NOW);
   assert.deepEqual(ticked(calls), []);
   assert.equal(c.ticks.length, 0);
