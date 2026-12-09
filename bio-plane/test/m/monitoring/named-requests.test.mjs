@@ -9,7 +9,7 @@ import { projectActNotParticipant } from "../promotion/fixtures.mjs";
 import { monitoringOps, NAMED_REQUEST_CHECKS, GATHERING_CHECKS, MONITORING_CHECKS } from "../../../src/monitoring/index.mjs";
 import { parseFrontmatter } from "../../../src/record-grammar/index.mjs";
 /** @import { World, WorldOpts, PromoteFile } from "./fixture.mjs" */
-/** @import { NamedRequestArgs, NamedRequestSetAnswer, GatheringWrite, Members } from "../../../src/monitoring/named-requests.mjs" */
+/** @import { NamedRequestArgs, NamedRequestSetAnswer, GatheringWrite, Members, List } from "../../../src/monitoring/named-requests.mjs" */
 /** @import { NamedRequestChecks } from "../../../src/monitoring/checks.mjs" */
 /** @import { FrontMap } from "../../../src/record-grammar/frontmatter.mjs" */
 /** @import { StepContext } from "../../../src/promotion/index.mjs" */
@@ -36,7 +36,7 @@ const held = (w, id = GB) => {
 };
 /** Whether `v` is an object, its members read one by one. @param {unknown} v @returns {v is Members} */
 const isMembers = (v) => typeof v === "object" && v !== null;
-/** Whether `v` is a list, its items read one by one. @param {unknown} v @returns {v is ReadonlyArray<unknown>} */
+/** Whether `v` is a list, its items read one by one. @param {unknown} v @returns {v is List} */
 const isList = (v) => Array.isArray(v);
 /** The gathering file, asserted held and an object. @param {World} w @param {string} [id] @returns {Members} */
 const file = (w, id = GB) => { const g = held(w, id); assert.ok(isMembers(g), "the gathering file is an object"); return g; };
@@ -78,7 +78,8 @@ const gj = (g) => { const t = typeof g === "string" ? g : JSON.stringify(g); ret
 /** @template T @param {World} w @param {() => Promise<T>} fn @returns {Promise<T>} */
 async function online(w, fn) {
   const was = globalThis.fetch;
-  globalThis.fetch = w.net.fetch;
+  /* the stand-in network takes the init capture sends, a narrower kind than the host's fetch states (R16) */
+  globalThis.fetch = /** @type {typeof fetch} */ (/** @type {unknown} */ (w.net.fetch));
   try { return await fn(); } finally { globalThis.fetch = was; }
 }
 /** The door's routes for `op`, the stamps in the query. @param {World} w @param {string} op
@@ -97,7 +98,9 @@ test("R75 a planted request is one promotion authored by the member, written as 
   /* one promotion, authored by the member, never mechanical; the file written canonically, nothing else of it moved */
   const m = w.manifest(GB);
   assert.equal(m.length, n + 1);
-  assert.deepEqual([lastOf(w, GB).author, lastOf(w, GB).writer], [ALICE, null]);
+  const last = m.at(-1);
+  assert.ok(last, "the act's promotion is listed");
+  assert.deepEqual([last.author, last.writer], [ALICE, null]);
   assert.deepEqual(held(w), { requests: [{ id: r.request, target: { text: "the council minutes" }, locators: [PUB],
     authority: "Town Clerk", criticality: "crucial", cadence: "weekly", status: "open", planted: new Date(NOW_MS).toISOString().replace(/\.\d+Z$/, "Z") }] });
   assert.equal(heldText(w), `${JSON.stringify(held(w), null, 2)}\n`);
