@@ -143,7 +143,7 @@ export function testView({ legistar = true } = {}) {
 /** A standing question a test holds for `answers`' reads. @typedef {{id: string, author: string, question: string, ends: string, ended: {at: string, by: string} | null}} HeldQuestion */
 /** A watched address a test holds for `monitoring`'s reads. @typedef {{address: string, bundle: string, until: string | null, projects: string[]}} HeldAddress */
 /** One entry of an action's clock a test holds. @typedef {{status: string, owed_by: string, date: string, basis?: string | null, text?: string | null}} HeldClockEntry */
-/** An action a test holds for `actions` and `action-clocks`' reads. @typedef {{id: string, proceeding?: string, clock: HeldClockEntry[]}} HeldAction */
+/** An action a test holds for `actions` and `action-clocks`' reads (`proceeding` null or absent: of none). @typedef {{id: string, proceeding?: string | null, clock: HeldClockEntry[]}} HeldAction */
 
 /** A fresh world: the real modules, the injected host, monitoring and capture, and `following` over them. What it hands
  *  back carries monitoring's host and capture's requests as those modules hand them (neither states its types yet), so
@@ -488,7 +488,9 @@ export function world({ view = testView(), now = T0, realRetrieval = false, door
     deadlineReads: [],
     markReaders };
   /* the stand-ins of action-plans, duties, plan-work, answers, actions, action-clocks and retrieval, held as they come
-     (a test reads their answers as they are, before narrowing them) */
+     (a test reads their answers as they are, before narrowing them), outside the world's stated kind: duties'
+     `occurrencesOf` answers NO_SUCH_DUTY's refusal beside its occurrences, which a test reads without narrowing, and
+     retrieval is a test's door, the real retrieval or the stand-in, which together read only as an object */
   Object.assign(w, { actionPlans, duties, planWork, answers, actions, actionClocks, retrieval });
   return Object.assign(w, { f: followingOf(host, { record, membership, capture, entities: ents, events: ev, monitoring, standards, view: () => view,
                                                     actionPlans, planWork, duties, answers, actions, actionClocks, retrieval, now: () => w.t,

@@ -7,7 +7,9 @@ import { world, proceedingEvent, MEMBER, BOB, OUTSIDER, MACHINE, T0, DAY } from 
 import { notAProceeding, noSuchEntity } from "../../../src/entities/index.mjs";
 import { FOLLOWING_CHECKS } from "../../../src/following/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
-/** @import { HeldClockEntry } from "./fixture.mjs" */
+/** @import { HeldClockEntry, HeldAction } from "./fixture.mjs" */
+/** @import { FollowRefusal } from "../../../src/following/checks.mjs" */
+/** @import { NoSuchEntityRefusal, NotAProceedingRefusal } from "../../../src/entities/index.mjs" */
 
 const REG = "https://dockets.registry.example/case/2";
 const REG2 = "https://dockets.registry.example/case/3";
@@ -36,6 +38,15 @@ function docketWorld() {
 const tables = (w) => ["follows", "follow_reads", "follow_ends", "watch_links", "portal_snapshots"].map((t) => found(w.rows(`SELECT count(*) AS n FROM ${t}`)[0]).n);
 /** The value a read answered; a test that reads one that is not there fails. @template T @param {T | undefined} v @returns {T} */
 const found = (v) => { assert.ok(v); return v; };
+/** What following a register for a proceeding refuses: following's own refusals and entities' two (R29, R31).
+ *  @typedef {FollowRefusal | NoSuchEntityRefusal | NotAProceedingRefusal} RegisterRefusal */
+/** The answer of an act that landed. Read only where the test's own reads of that answer already fail it when the act
+ *  is refused (a follow id a refusal does not hold, looked up and read). @template {{ok: true}} T
+ *  @param {T | RegisterRefusal} r @returns {T} */
+const landed = (r) => { if (r.ok === false) assert.fail(JSON.stringify(r)); return r; };
+/** The refusal an act answered. Read only where the test's own reads of that answer already fail it when the act lands
+ *  (its `ok` or `reason` compared with a refusal's). @param {{ok: true} | RegisterRefusal} r @returns {RegisterRefusal} */
+const refused = (r) => { if (r.ok !== false) assert.fail(JSON.stringify(r)); return r; };
 
 test("R29 followRegister takes a proceeding: each read of that follow hands its newest capture to events.followedRegister as the machine, and the events written concern that proceeding (control: the same follow without proceeding hands nothing)", async () => {
   const w = docketWorld();
@@ -72,8 +83,8 @@ test("R29 followRegister takes a proceeding: each read of that follow hands its 
 test("R29 follows answers proceeding per follow, or null; a follow without proceeding is unchanged", () => {
   const w = docketWorld();
   const proc = w.proceeding("Commitment suit");
-  const a = w.f.followRegister({ address: REG, proceeding: proc, author: MEMBER, viewer: MEMBER });
-  const b = w.f.followRegister({ address: REG2, author: MEMBER, viewer: MEMBER });
+  const a = landed(w.f.followRegister({ address: REG, proceeding: proc, author: MEMBER, viewer: MEMBER }));
+  const b = landed(w.f.followRegister({ address: REG2, author: MEMBER, viewer: MEMBER }));
   const items = w.f.follows({ viewer: MEMBER }).items;
   assert.equal(items.find((i) => i.follow === a.follow).proceeding, proc);
   assert.equal(items.find((i) => i.follow === b.follow).proceeding, null);
@@ -88,20 +99,20 @@ test("R29 refusals, after R7's and before R22's, each writing nothing: an absent
   const person = w.entity("A. Person", "person");
   /** @param {{address?: unknown, render?: unknown, gated?: unknown, cadence?: unknown, home?: unknown, ends?: unknown, proceeding?: unknown, author?: unknown, viewer?: unknown}} x */
   const f = (x) => w.f.followRegister({ address: REG, author: MEMBER, viewer: MEMBER, ...x });
-  const absent = f({ proceeding: "ENT-2026-9999" });
-  const unseen = f({ proceeding: proc, viewer: "" });
-  const blank = f({ proceeding: "  " });
+  const absent = refused(f({ proceeding: "ENT-2026-9999" }));
+  const unseen = refused(f({ proceeding: proc, viewer: "" }));
+  const blank = refused(f({ proceeding: "  " }));
   for (const r of [absent, unseen, blank]) assert.deepEqual([r.ok, r.reason, r.code, r.check], [false, "NO_SUCH_ENTITY", "NO_SUCH_ENTITY", noSuchEntity("x").check]);
   assert.equal(unseen.translation, absent.translation, "absent and unseen are one answer");
-  const other = f({ proceeding: person });
+  const other = refused(f({ proceeding: person }));
   assert.deepEqual([other.ok, other.reason, other.code], [false, "NOT_A_PROCEEDING", "NOT_A_PROCEEDING"]);
   assert.deepEqual(tables(w), [0, 0, 0, 0, 0]);
   /* the order: R7's refusals first, then this one, then R22's */
-  assert.equal(f({ proceeding: person, author: MACHINE }).reason, "MACHINE_CANNOT_FOLLOW");
-  assert.equal(f({ proceeding: person, address: "http://insecure.example/x" }).reason, "NO_LOCATOR");
-  assert.equal(f({ proceeding: person, cadence: "hourly" }).reason, "BAD_FOLLOW_CADENCE");
-  assert.equal(f({ proceeding: person, ends: "2020-01-01" }).reason, "NOT_A_PROCEEDING");
-  assert.equal(f({ proceeding: proc, ends: "2020-01-01" }).reason, "WATCH_END_REFUSED");
+  assert.equal(refused(f({ proceeding: person, author: MACHINE })).reason, "MACHINE_CANNOT_FOLLOW");
+  assert.equal(refused(f({ proceeding: person, address: "http://insecure.example/x" })).reason, "NO_LOCATOR");
+  assert.equal(refused(f({ proceeding: person, cadence: "hourly" })).reason, "BAD_FOLLOW_CADENCE");
+  assert.equal(refused(f({ proceeding: person, ends: "2020-01-01" })).reason, "NOT_A_PROCEEDING");
+  assert.equal(refused(f({ proceeding: proc, ends: "2020-01-01" })).reason, "WATCH_END_REFUSED");
   assert.deepEqual(tables(w), [0, 0, 0, 0, 0]);
   assert.equal(f({ proceeding: proc }).ok, true);
 });
@@ -109,9 +120,11 @@ test("R29 refusals, after R7's and before R22's, each writing nothing: an absent
 test("R29 a person entity named as proceeding is refused NOT_A_PROCEEDING; R31 the answer is entities' own, the one site minting it, and this module holds no row of its own for it", () => {
   const w = docketWorld();
   const person = w.entity("A. Person", "person");
-  const r = w.f.followRegister({ address: REG, proceeding: person, author: MEMBER, viewer: MEMBER });
+  const r = refused(w.f.followRegister({ address: REG, proceeding: person, author: MEMBER, viewer: MEMBER }));
   const own = notAProceeding();
   assert.deepEqual([r.ok, r.reason, r.code, r.check, r.translation], [false, "NOT_A_PROCEEDING", "NOT_A_PROCEEDING", own.check, own.translation]);
+  /* the entity named and its kind, which only entities' refusals carry: a refusal without them fails below */
+  if (!("entity_id" in r)) assert.fail(JSON.stringify(r));
   assert.equal(r.entity_id, person);
   assert.equal(r.kind, "person");
   const d = w.f.proceedingDates({ proceeding: person, viewer: MEMBER });
@@ -122,7 +135,7 @@ test("R29 a person entity named as proceeding is refused NOT_A_PROCEEDING; R31 t
 test("R29 a refusal events answers (CAPTURE_NOT_HELD, NOT_A_REGISTER) is counted in the tick's failed with its reason, and the follow stays due", async () => {
   const w = docketWorld();
   const proc = w.proceeding("Commitment suit");
-  const a = w.f.followRegister({ address: REG, proceeding: proc, author: MEMBER, viewer: MEMBER });
+  const a = landed(w.f.followRegister({ address: REG, proceeding: proc, author: MEMBER, viewer: MEMBER }));
   w.override = () => ({ ok: false, reason: "CAPTURE_NOT_HELD", detail: word("events.why.record_holds_capture") });
   const t = await w.f.followTick(T0);
   assert.deepEqual(t.failed.map((x) => [x.follow, x.reason]), [[a.follow, "CAPTURE_NOT_HELD"]]);
@@ -147,7 +160,7 @@ test("R29 a refusal events answers (CAPTURE_NOT_HELD, NOT_A_REGISTER) is counted
 test("R29 a read by refreshRegister (an account-gated register) hands its capture to events too, stating what events answered", async () => {
   const w = docketWorld();
   const proc = w.proceeding("Commitment suit");
-  const g = w.f.followRegister({ address: REG, gated: { kind: "account" }, proceeding: proc, author: MEMBER, viewer: MEMBER });
+  const g = landed(w.f.followRegister({ address: REG, gated: { kind: "account" }, proceeding: proc, author: MEMBER, viewer: MEMBER }));
   const t = await w.f.followTick(T0);
   assert.equal(w.handed.length, 0, "a tick reads nothing gated and hands nothing");
   assert.equal(t.member_act_required.length, 1);
@@ -169,9 +182,8 @@ test("R29 a read by refreshRegister (an account-gated register) hands its captur
 
 /* ---------------------------------------------------------------------------------------------------------------- */
 
-/* An action of a proceeding (null: of none), with its clock. Its proceeding is left unstated: the fixture's
-   `HeldAction.proceeding` takes no null, which ACT-4 holds. */
-/** @param {string} id @param proceeding @param {HeldClockEntry[]} clock */
+/** An action of a proceeding (null: of none), with its clock. @param {string} id @param {string | null | undefined} proceeding
+ *  @param {HeldClockEntry[]} clock @returns {HeldAction} */
 const act = (id, proceeding, clock) => ({ id, proceeding, clock });
 /** @param {string} date @param {string} [owed_by] @param {string} [status] @param {{status?: string, owed_by?: string, date?: string, basis?: string | null, text?: string | null}} [extra] @returns {HeldClockEntry} */
 const due = (date, owed_by = "group", status = "pending", extra = {}) => ({ status, owed_by, date, basis: "rule", text: `due ${date}`, ...extra });
@@ -292,7 +304,7 @@ test("R30 the proceeding's lane is what events.eventsFor answers to the viewer: 
   const seen = proceedingEvent(w, proc, "2026-11-01", "hearing");
   const asBob = w.f.proceedingDates({ proceeding: proc, viewer: BOB });
   const asOutsider = w.f.proceedingDates({ proceeding: proc, viewer: OUTSIDER });
-  /** @param {string} v */
+  /** @param {unknown} v the viewer, as the pairs below hand it */
   const direct = (v) => w.ev.eventsFor({ entity: proc, limit: 500, viewer: v });
   for (const [r, v] of [[asBob, BOB], [asOutsider, OUTSIDER]])
     assert.deepEqual(r.lanes.proceeding.items.map((i) => i.event), [...direct(v).events, ...direct(v).placed_nowhere].map((e) => e.event_id));
