@@ -314,17 +314,17 @@ export function followingOf(host, deps = {}) {
  * @property view the jurisdiction view, or a function answering it (combined here when absent)
  * @property {BytesReader | null} bytes
  * @property capture capture's instance, reached on first use
- * @property {() => Entities} entities
- * @property {() => Events} events
- * @property {() => Standards} standards
+ * @property entities entities' instance, reached on first use
+ * @property events events' instance, reached on first use
+ * @property standards standards' instance, reached on first use
  * @property monitoring monitoring's instance, reached on first use
  * @property actionPlans action-plans' instance, reached on first use
  * @property planWork plan-work's instance, reached on first use
- * @property {() => Duties} duties
- * @property {() => Answers} answers
- * @property {() => Actions} actions
- * @property {() => ActionClocks} actionClocks
- * @property {() => Retrieval} retrieval
+ * @property duties duties' instance, reached on first use
+ * @property answers answers' instance, reached on first use
+ * @property actions actions' instance, reached on first use
+ * @property actionClocks action-clocks' instance, reached on first use
+ * @property retrieval retrieval's instance, reached on first use
  */
 /** R19: a listener told after a follow's act. @typedef {(told: {follow: number | string, due: string | null}) => unknown} FollowListener */
 
@@ -355,16 +355,24 @@ export class Following {
   /** @param {string} q @param {...unknown} a @returns {Row | null} */
   #one(q, ...a) { const r = this.#rows(q, ...a); return r[0] ?? null; }
   get capture() { return this.dep.capture(); }
+  /** @returns {Entities} */
   get entities() { return this.dep.entities(); }
+  /** @returns {Events} */
   get events() { return this.dep.events(); }
+  /** @returns {Standards} */
   get standards() { return this.dep.standards(); }
   get monitoring() { return this.dep.monitoring(); }
   get actionPlans() { return this.dep.actionPlans(); }
   get planWork() { return this.dep.planWork(); }
+  /** @returns {Duties} */
   get duties() { return this.dep.duties(); }
+  /** @returns {Answers} */
   get answers() { return this.dep.answers(); }
+  /** @returns {Actions} */
   get actions() { return this.dep.actions(); }
+  /** @returns {ActionClocks} */
   get actionClocks() { return this.dep.actionClocks(); }
+  /** @returns {Retrieval} */
   get retrieval() { return this.dep.retrieval(); }
   get host() { return this.monitoring.sweepHost(); }
 
