@@ -1435,6 +1435,37 @@ export class Filings {
   /* R39, R43, R38: action-grammar's `pointOut` (its R18) for one phrasing kind over the sentences, in the member's
      language, with the view's phrasings; a read it does not answer, or a language not stated, is undetermined, never
      "nothing found". */
+  /* The kinds of the outward check and the approval (R34, R38, R39, R43, R48), of the draft as `#draft` answers it and
+     of its JSON columns as this module wrote them, decoded where read (R2: its own channel). A provider's answer read
+     member by member without the run-time check that would tell a union's members apart is read through `unstated`
+     (ARCH, "A conversion leaves unstated what a provider cannot yet take"). */
+  /** The active profiles' view, as `jurisdictions.combine` answers it (`#view`).
+   *  @typedef {import('../../../jurisdictions/types.mjs').View} OutwardView */
+  /** R43, R48: a sentence the assistant's `textcheck` names, as `#marks` keeps it.
+   *  @typedef {{ quote: string, reads_as: string, why?: string }} MachineSentence */
+  /** R52: the pointer a sentence a reading points out answers: its key in `words.json` and its words.
+   *  @typedef {{ key: string, text: string }} SentencePointer */
+  /** R43, R48: a sentence the assistant pointed out, matched to R34's split by its quote (`#machine`), labelled machine work.
+   *  @typedef {{ index?: number, quote: string, why?: string, label: { kind: string, machine_work: boolean, says: string } }} MachinePointed */
+  /** R43, R48: the assistant's sentences of one reading: those matched, and those no sentence holds.
+   *  @typedef {{ items: MachinePointed[], unmatched: MachinePointed[] }} MachineReading */
+  /** R39, R43, R38: a phrasing kind pointed out over the sentences (action-grammar's `pointOut`, its R18), or undetermined
+   *  with why (and what it says, for a language not stated).
+   *  @typedef {{ state: "read", language: string, kind: string, pointed: unknown[] } | { state: "undetermined", why: string }
+   *    | { state: "undetermined", why: string, says: string }} PhrasingReading */
+  /** R48: the staff the assistant names where its check did not run. @typedef {{ items: never[], ran: false, key: string, says: string }} StaffNotRun */
+  /** R38: what a notice or demand may ask for, and where it comes from. @typedef {{ what: string, words: string | null, source: unknown }} AllowedAsk */
+  /** R39, R45, R49: a notice shown once with a draft.
+   *  @typedef {{ kind: string, key: string, text: string, fact: unknown, citation: unknown, statement: unknown, source: string }
+   *    | { kind: string, key: string, text: string, citation: null, says: string } | { kind: string, key: string, text: string }
+   *    | { kind: string, key: unknown, citation: unknown, statement: unknown, source: string }} DraftNotice */
+  /**
+   * @param {string[]} sentences R34's split
+   * @param {string} kind the phrasing kind
+   * @param {string | null} language the member's language, as stated
+   * @param {OutwardView | null} view the governing view, whose phrasings apply
+   * @returns {PhrasingReading}
+   */
   #pointOut(sentences, kind, language, view) {
     const fn = this.grammar && this.grammar.pointOut;
     if (typeof fn !== "function") return { state: "undetermined", why: word("filings.why.module_answers_phrasing") };
@@ -1445,7 +1476,10 @@ export class Filings {
 
   /* R43, R48: the assistant's `textcheck` sentences of one reading, each matched to a sentence of R34's split by its
      verbatim `quote` (K2824), never by its index, and labelled machine work; a quote no sentence holds is listed apart. */
+  /** @param {string[]} sentences @param {readonly MachineSentence[] | null} textcheck @param {string} readsAs
+   *  @returns {MachineReading} */
   static #machine(sentences, textcheck, readsAs) {
+    /** @type {MachinePointed[]} */
     const items = [], unmatched = [];
     for (const x of textcheck || []) {
       if (x.reads_as !== readsAs) continue;
@@ -2205,19 +2239,34 @@ export class Filings {
 
   /* ---------------------------------------------------------------- R8–R12: the counsel packet */
 
+  /* The kinds of the counsel packet's assembly (R8–R12), R13's lists and R15's block. A value another module answers is
+     held as that module states it; where it states none, or its members are read without the run-time check that would
+     tell a union's members apart, it is read through `unstated` (ARCH, "A conversion leaves unstated what a provider
+     cannot yet take"). */
+  /** R9, R25: a fact's grade: the pair and where it was read, or undetermined with why.
+   *  @typedef {{ pair: unknown, source: string } | { state: string, why: string }} FactGrade */
+  /** R9 (T45): a finding as `#fact` reads it: one a determination pins, or one `#findingRead` builds with its kind and
+   *  grade. `basis` is conformance's per-finding basis, read member by member.
+   *  @typedef {{ readonly id: string, readonly case?: unknown, readonly edition?: unknown,
+   *    readonly version_sha?: string | null | undefined, readonly kind?: string | undefined, readonly basis?: unknown,
+   *    readonly grade?: FactGrade | undefined }} FactSource */
   /* R9's facts: the finding at its pinned bytes (record-core R60): its question, its conclusion and its citations, and
      the entity it concerns (its own `subject_entity`, R33's set). Only a finding `#det` kept is asked (R27: one withheld
      is no item). */
+  /**
+   * @param {FactSource} f the finding as a determination pins it, or as `#findingRead` builds it
+   * @param {string | null | undefined} [live] its bytes, read by the caller; undefined reads them at `version_sha`
+   */
   #fact(f, live = undefined) {
     const source = f.case ? `${f.id}@${f.case ?? "?"}/${f.edition ?? "?"}` : f.id;
     const text = live !== undefined ? live : f.version_sha ? this.#call(() => this.record.textAtSha(f.id, f.version_sha)) : null;
     /* T45 (R9, R34, R35): the kind of finding it is, as conformance's per-finding `basis` holds it (its R9, R31, R32):
        published, checked for publication and held, or accepted from another group; a finding a determination holds
        before T45 is published (conformance R2 admitted no other) */
-    const kind = f.kind ?? (isObj(f.basis) && ["checked_held", "accepted"].includes(f.basis.kind) ? f.basis.kind : "published");
+    const kind = f.kind ?? (isObj(f.basis) && ["checked_held", "accepted"].includes(unstated(f.basis).kind) ? unstated(f.basis).kind : "published");
     const base = { finding: f.id, case: f.case ?? null, edition: f.edition ?? null, version_sha: f.version_sha ?? null, kind,
-                   ...(isObj(f.basis) && f.basis.kind === "accepted" ? { accepted: { group: f.basis.group ?? null, edition_date: f.basis.edition_date ?? null,
-                                                                                     accepted_at: f.basis.accepted_at ?? null } } : {}),
+                   ...(isObj(f.basis) && unstated(f.basis).kind === "accepted" ? { accepted: { group: unstated(f.basis).group ?? null, edition_date: unstated(f.basis).edition_date ?? null,
+                                                                                     accepted_at: unstated(f.basis).accepted_at ?? null } } : {}),
                    ...(f.grade ? { grade: f.grade } : {}), source };
     if (typeof text !== "string")
       return { ...base, claim: { state: "undetermined", why: word("filings.why.finding_published_bytes") }, citations: [] };
@@ -2239,6 +2288,7 @@ export class Filings {
      `publication.publishedEditionsOf` answers it (its R37), or, never published, at its live bytes with the grade
      `strength.inquiryStrength` answers (its R6), its kind `unpublished`, or `checked_held` when a held check names it
      (case-check R3; K2858), read at the version that check pins. */
+  /** @param {unknown} id the finding or inquiry @param {unknown} viewer who reads */
   #findingRead(id, viewer) {
     const c = this.content;
     const target = str(id);
@@ -2246,7 +2296,7 @@ export class Filings {
     const info = this.#call(() => this.record.bundleInfo(target));
     if (!info || info.type !== "inquiry") return null;
     const e = this.publication && typeof this.publication.publishedEditionsOf === "function"
-      ? this.#call(() => this.publication.publishedEditionsOf({ finding: target })) : null;
+      ? unstated(this.#call(() => this.publication.publishedEditionsOf({ finding: target }))) : null;
     const last = e && e.ok && e.items.length ? e.items[e.items.length - 1] : null;
     if (last)
       return this.#fact({ id: target, case: last.case, edition: last.edition, version_sha: last.version_sha, kind: "published",
