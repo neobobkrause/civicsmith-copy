@@ -143,6 +143,7 @@ import { word, hasWord } from "./setup-words/index.mjs";
 
 /* ===== The module's kinds (S4): what its items take and hand back, stated once here, its one interface file; its other
    files bring them in by `@import`. ===== */
+/** @import { SqlValue } from "./membership/index.mjs" */
 /**
  * A set-application weight (R1): `refuse` stops the whole set on drift, `report` proceeds and says what moved, `single`
  * has no set, `per-item` applies each item on its own (D-126).
@@ -157,7 +158,7 @@ import { word, hasWord } from "./setup-words/index.mjs";
  * The caller's roster position in a project target (R14, R15; D-311): each null where it could not be asked.
  * @typedef {Object} RosterFacts
  * @property {boolean | null} [owner] the caller owns this project
- * @property {string | null} [state] the caller's participation state
+ * @property {SqlValue | undefined} [state] the caller's participation state, as `membership`'s row holds it
  * @property {boolean | null} [owner_floor_clear] owner-remove's floor
  * @property {boolean | null} [other_owner_committed] leave's floor
  * @property {boolean | null} [rescue_open] the owner rescue is open to the caller
@@ -196,10 +197,13 @@ import { word, hasWord } from "./setup-words/index.mjs";
 /**
  * The facts (R14): one object as it stands and one caller as they are, as `affordanceFacts` answers them. `deriveActs`
  * reads a facts object defensively, so every member may be absent (a hand-built facts object), and a fact that is null
- * or absent never narrows an act (R10). Counts, never ids (R16).
+ * or absent never narrows an act (R10). Counts, never ids (R16). `ok` is true on an answer; a facts object not `ok`
+ * is R13's refusal, carried as given (`reason`, `detail`).
  * @typedef {Object} Facts
- * @property {true} [ok]
- * @property {string} [target]
+ * @property {boolean} [ok]
+ * @property {string} [reason] R13's refusal: `NO_TARGET` or `NO_SUCH_BUNDLE`
+ * @property {string} [detail]
+ * @property {string | null} [target]
  * @property {string | null} [object_type] the normalised type, for membership
  * @property {string | null} [declared_type] the document's own spelling, for the vocabulary (REC-13)
  * @property {string | null} [current_state]
@@ -226,12 +230,16 @@ import { word, hasWord } from "./setup-words/index.mjs";
  * @property {ActionFacts | null} [action]
  */
 /**
+ * R14's answer: the facts for one target, every key present.
+ * @typedef {Facts & {ok: true, target: string}} FactsAnswer
+ */
+/**
  * R13's refusal: no target, or a target absent or out of the viewer's sight, alike.
  * @typedef {Object} FactsRefusal
  * @property {false} ok
  * @property {string} reason `NO_TARGET` or `NO_SUCH_BUNDLE`
  * @property {string} [detail]
- * @property {string | null} [target]
+ * @property {string} [target]
  */
 /**
  * What an act expanded by R52 names: a clock proposal's key, or the purposes attachment admits at stage 7.
@@ -260,6 +268,7 @@ import { word, hasWord } from "./setup-words/index.mjs";
  * @property {string} id
  * @property {string} label
  * @property {string} [prompt]
+ * @property {undefined} [weight] a capture act carries no weight
  */
 /**
  * An act that takes a set under the `per-item` weight (D-126): its set key, identity shapes and shareable fields.
@@ -270,14 +279,16 @@ import { word, hasWord } from "./setup-words/index.mjs";
  * @property {string} set_key
  * @property {string[][]} item_keys
  * @property {string[]} shared_keys
+ * @property {undefined} [prompt] a set act carries no prompt
  */
 /**
- * Any act this module publishes, as `decorate` reads it: an act, a capture act or a set act.
+ * Any act this module publishes, as `decorate` reads it: an act, a capture act or a set act; a member it does not
+ * carry reads as null.
  * @typedef {Object} PublishedAct
  * @property {string} id
  * @property {string} label
- * @property {Weight} [weight]
- * @property {string} [prompt]
+ * @property {Weight | undefined} [weight]
+ * @property {string | undefined} [prompt]
  * @property {string} [proposal]
  * @property {readonly string[]} [purposes]
  */
@@ -382,7 +393,7 @@ import { word, hasWord } from "./setup-words/index.mjs";
  * The store's `affordancevocab` answer (R67, R68; R39 E14): what only the instance's active profiles know, and the
  * vocabularies of `events` composed where it is registered. A key that could not be read is absent, never empty.
  * @typedef {Object} ProfileVocabularies
- * @property {true} [ok]
+ * @property {boolean} [ok]
  * @property {ProceedingKind[]} [proceeding_kinds]
  * @property {{[kind: string]: string}} [action_kind_labels]
  * @property {EventsVocabularies} [events_vocabularies]
@@ -399,9 +410,155 @@ import { word, hasWord } from "./setup-words/index.mjs";
  * and the composed owners' vocabularies.
  * @typedef {typeof VOCABULARIES & ProfiledVocabularies & ComposedVocabularies} VocabulariesAnswer
  */
+/** @import { ANSWERS_CHECKS } from "./answers/index.mjs" */
+/**
+ * A catalogue act (R17): an act decorated, with the types it applies to.
+ * @typedef {DecoratedAct & {appliesTo: string[]}} CatalogueAct
+ */
+/**
+ * A set act (R17, D-126): decorated, with its set key, identity shapes, shareable fields and record-core's bound.
+ * @typedef {DecoratedAct & {set_key: string, item_keys: string[][], shared_keys: string[], max_items: number}} SetAct
+ */
+/**
+ * What `affordancesAnswer` composes from (R17): the target and its facts (R13–R14), the kinds the instance's `actions`
+ * accepts (read only as a kind list, R26), the gate (R11), and, with no target, what the store answered of
+ * `wizard-scripts`' registry and offered scripts and of its writing-help refusals (R37, R44: `wizard-scripts`' own, whose
+ * kinds it does not state yet, so they are not stated here), and the active profiles' vocabularies (R67, R68).
+ * @typedef {Object} AnswerArgs
+ * @property {string | null} [target]
+ * @property {Facts | null} [facts]
+ * @property {unknown} [kinds]
+ * @property {Gate | null} [gate]
+ * @property [screens] (unstated: `wizard-scripts`' kind)
+ * @property [wizard_scripts] (unstated: `wizard-scripts`' kind)
+ * @property [writing_help_refused] (unstated: `wizard-scripts`' kind)
+ * @property {ProfileVocabularies | null} [profile]
+ */
+/**
+ * R17's answer. With no target, the catalogue: `target` null, `catalog`, `vocabularies`, `capture_acts`, `set_acts`,
+ * `detail`, and the pack's `screens`, `wizard_scripts`, `answer_checks`, `writing_help_refused` and `act_help`. With a
+ * target, its `object_type`, `current_state`, `acts`, `vocabularies` and `capture_acts`. With a target whose facts are
+ * not `ok`, R13's refusal as given, stated `ok: false`. A member is present only on its arm.
+ * @typedef {Object} AffordancesAnswer
+ * @property {boolean} [ok] false on a refusal; absent on an answer
+ * @property {string} [reason]
+ * @property {string | null | undefined} [target]
+ * @property {string | null | undefined} [object_type]
+ * @property {string | null | undefined} [current_state]
+ * @property {DecoratedAct[]} [acts]
+ * @property {CatalogueAct[]} [catalog]
+ * @property {VocabulariesAnswer} [vocabularies]
+ * @property {DecoratedAct[]} [capture_acts]
+ * @property {SetAct[]} [set_acts]
+ * @property {string} [detail]
+ * @property [screens] `wizard-scripts`' registered screens, as it answers them (unstated: its kind)
+ * @property [wizard_scripts] the offered scripts, as `wizard-scripts` answers them (unstated: its kind)
+ * @property {typeof ANSWERS_CHECKS} [answer_checks] `answers`' check family, the very object
+ * @property [writing_help_refused] `wizard-scripts`' writing-help refusals, or null (unstated: its kind)
+ * @property [act_help] `act-help`'s `ACT_HELP`, the very object (unstated: its kind)
+ */
+/**
+ * What the door reads of the store's answers (R17, R2: this module's own routes `affordancefacts`, `affordancescreens`
+ * and `affordancevocab`, and `actions`' `actionkinds`, read only as a kind list): the facts, or the members of the
+ * other routes' answers.
+ * @typedef {Facts & StoreRoutesAnswer} StoreResult
+ */
+/**
+ * @typedef {Object} StoreRoutesAnswer
+ * @property {unknown} [kinds] `actionkinds`
+ * @property [screens] `affordancescreens`: `wizard-scripts`' registered screens, as it answers them (unstated: its kind)
+ * @property [wizard_scripts] `affordancescreens`: the offered scripts (unstated: its kind)
+ * @property [writing_help_refused] `affordancescreens`: `wizard-scripts`' writing-help refusals (unstated: its kind)
+ * @property {ProceedingKind[]} [proceeding_kinds] `affordancevocab`
+ * @property {{[kind: string]: string}} [action_kind_labels] `affordancevocab`
+ * @property {EventsVocabularies} [events_vocabularies] `affordancevocab`
+ */
+/**
+ * What the control plane's envelope reader (`doAnswer`) answers for one store request: whether the store refused or
+ * answered, the correlation of a silence, and the store's answer.
+ * @typedef {Object} StoreAnswer
+ * @property {boolean} [refused]
+ * @property {boolean} [answered]
+ * @property {string} [correlation]
+ * @property {StoreResult | null} [result]
+ */
+/**
+ * The Durable Object stub the door asks: a GET of a store route's address, whose reply (`R`, a `Promise<Response>` in
+ * the plane) the door hands to the envelope reader unread.
+ * @template R
+ * @typedef {{fetch: (url: string) => R}} DoorStub
+ */
+/**
+ * The control plane's parts the door is handed (R17; K3): its envelope (`J`), silence (`S`) and refusal (`F`) answers,
+ * each a `Response` in the plane and answered as given, its envelope reader of the stub's reply (`R`), the gate, the
+ * caller's four stamps (R15; a stamp not handed in is null or absent), the store's name and the token's class.
+ * @template R, J, S, F
+ * @typedef {Object} AffordancesDoor
+ * @property {(body: object, status: number) => J} json
+ * @property {(reply: R) => Promise<StoreAnswer>} doAnswer
+ * @property {(op: string, correlation?: string) => S} storeSilent
+ * @property {(out: StoreAnswer) => F} storeRefusal
+ * @property {Gate | null} gate
+ * @property {string | null} [viewer]
+ * @property {string | null} [identity]
+ * @property {string | null} [author]
+ * @property {string | null} [by]
+ * @property {string} [storeName]
+ * @property {string} [cls]
+ */
+/**
+ * Who asks the facts (R13–R15): the target, what the caller may see (`viewer`), who it is (`identity`), the stamp an act
+ * would be signed with (`author`) and the roster stamp (`by`); a stamp not sent is null.
+ * @typedef {Object} FactsArgs
+ * @property {string | null} [target]
+ * @property {string | null} [viewer]
+ * @property {string | null} [identity]
+ * @property {string | null} [author]
+ * @property {string | null} [by]
+ */
+/**
+ * What `explainRefusal` is asked at the instance (R41): the refusal, and with a target the caller's stamps, so the facts
+ * are asked as the acts would be.
+ * @typedef {Object} FactsExplainArgs
+ * @property {unknown} [op]
+ * @property {unknown} [code]
+ * @property {string | null} [target]
+ * @property {string | null} [viewer]
+ * @property {string | null} [identity]
+ * @property {string | null} [author]
+ * @property {string | null} [by]
+ * @property {Gate | null} [gate]
+ * @property {((code: string) => CatalogueRow | null | undefined) | null} [rowOf]
+ */
+/**
+ * The store's `affordancescreens` answer (R37, R44): `wizard-scripts`' registered screens, the offered scripts for the
+ * viewer and its writing-help refusals, each as that module answers it (its kinds not stated yet).
+ * @typedef {Object} ScreensAnswer
+ * @property {true} ok
+ * @property screens (unstated: `wizard-scripts`' kind)
+ * @property wizard_scripts (unstated: `wizard-scripts`' kind)
+ * @property writing_help_refused (unstated: `wizard-scripts`' kind)
+ */
+/**
+ * The facts' instance for one host (`affordancesOf`, K61): R13–R16's facts, R67–R68's profile vocabularies, R41's
+ * explanation with a dry run, and R37's screens.
+ * @typedef {Object} AffordanceFactsService
+ * @property {(args?: FactsArgs) => Facts} affordanceFacts R14's facts, or R13's refusal (`ok: false`)
+ * @property {() => ProfileVocabularies} profileVocabularies
+ * @property {(arg?: FactsExplainArgs | null) => ExplainAnswer} explainRefusal
+ * @property {(args?: {viewer?: string | null}) => ScreensAnswer} screens
+ */
+/**
+ * The routes this module answers in the store (N13; R13–R16, R37, R67, R68), as an op map the composition root spreads.
+ * @typedef {Object} AffordancesOps
+ * @property {() => Facts} affordancefacts
+ * @property {() => ScreensAnswer} affordancescreens
+ * @property {() => ProfileVocabularies} affordancevocab
+ */
 
 /* R64: an act's name is `act.<id>.name` (`act.<id>.name.selected` for a set act, which names the act over a selection), read
  * through `word`. An act with no such key fails the load by its id, so the plane never publishes an act it cannot name. */
+/** @param {string} id @param {boolean} [selected] @returns {string} @throws {Error} when the act has no name's key */
 export const actName = (id, selected = false) => {
   const key = `act.${id}.name${selected ? ".selected" : ""}`;
   if (!hasWord(key)) throw new Error(`NO_ACT_NAME: act ${id} has no word ${key}`);
@@ -613,6 +770,12 @@ export const GROUND_PROMPT = word("prompt.inquiryground");
  * failure, not a fallback: the module fails to evaluate and the whole plane
  * fails to start, which is the only honest outcome for a doctrine string whose
  * doctrine has moved out from under it. */
+/**
+ * @param {string | null} ceiling the capture ceiling's grade letter
+ * @param {string | null} unreachable the grade above it
+ * @returns {string}
+ * @throws {Error} when either letter is absent
+ */
 export const attestFence = (ceiling, unreachable) => {
   if (!ceiling || !unreachable)
     throw new Error("the co-attestation fence states a ceiling AND the grade above it (DEC-39); "
@@ -844,6 +1007,14 @@ export const VOCABULARIES = {
   project_scopes: ProjectRoster.PROJECT_SCOPES,
 };
 
+/** A list, as the language tells one (`Array.isArray`), its members not yet read.
+ *  @param {unknown} v @returns {v is readonly unknown[]} */
+const isList = (v) => Array.isArray(v);
+/** A kind list (R26): a list of kind names, at least one, each a non-empty string.
+ *  @typedef {readonly string[]} KindList */
+/** @param {unknown} v @returns {v is KindList} */
+const isKindList = (v) => isList(v) && v.length > 0 && v.every((k) => typeof k === "string" && k.length > 0);
+
 /* R26 (N65 (3)): the vocabularies an instance publishes, with `action_kind` the kinds its `actions` accepts at the
  * moment of the call (actions R10, R40: `actionsOf(host).kinds()`, the product's own and then the active profiles'),
  * and every other key the same object `VOCABULARIES` holds (R4). Pure: the caller asks actions and hands the answer
@@ -854,9 +1025,16 @@ export const VOCABULARIES = {
  * active profiles know: `proceeding_kinds`, a list of `{kind, label, forum_kind}` (an entry without a string `kind` left
  * out), and `action_kind_labels`, an object from a profile-defined kind to its non-empty `label`. A key the store did not
  * answer as that shape is left out of the answer, never answered empty, so a surface can tell "none" from "could not ask". */
+/**
+ * @param {unknown} kinds what the instance's `actions` answered: published only when it is a kind list
+ * @param {ProfileVocabularies | null} [profile] the store's `affordancevocab` answer, or null
+ * @returns {VocabulariesAnswer}
+ */
 export function vocabulariesFor(kinds, profile = null) {
-  const ok = Array.isArray(kinds) && kinds.length > 0 && kinds.every((k) => typeof k === "string" && k.length > 0);
+  const ok = isKindList(kinds);
+  /** @type {ProfileVocabularies} */
   const p = profile && typeof profile === "object" ? profile : {};
+  /** @type {ProfiledVocabularies} */
   const profiled = {};
   if (Array.isArray(p.proceeding_kinds))
     profiled.proceeding_kinds = p.proceeding_kinds.filter((k) => k && typeof k === "object" && typeof k.kind === "string")
@@ -868,7 +1046,9 @@ export function vocabulariesFor(kinds, profile = null) {
   /* R39 (E14): `events` registers in the Durable Object only, so an isolate that has not started it composes none of its
      five; the store's answer carries them, composed where the owner is registered, and fills what this isolate lacks. */
   const composed = composedVocabularies();
+  /** @type {EventsVocabularies} */
   const carried = {};
+  /** @type {EventsVocabularies} */
   const fromStore = p.events_vocabularies && typeof p.events_vocabularies === "object" ? p.events_vocabularies : {};
   for (const k of EVENTS_VOCABULARY_KEYS) {
     const v = fromStore[k];
@@ -940,6 +1120,7 @@ export function vocabulariesFor(kinds, profile = null) {
  * words are Bob's and whose two grade letters are the enforced rule's. Nothing
  * about the RUNGS reasoning changes: `rung` here is still the sourced
  * `attested` and no rung is guessed anywhere in this file. */
+/** @type {CaptureAct[]} */
 export const CAPTURE_ACTS = [
   /* op=attest. The verb is "co-attest" because the group is not the only
      attestor: the plane asks an independent timestamp authority and stores what
@@ -996,14 +1177,18 @@ export const CAPTURE_ACTS = [
  * the store then refuses ILLEGAL_TRANSITION, a pre-flight disagreeing with the
  * refusal it fronts. So the DECLARED type is what reaches the map, and
  * `object_type` (normalized) still answers the membership questions below. */
+/* The state is read as a key as a member access reads it (`String`, record-grammar's `vocabFor` idiom), so a facts object
+   whose state is null or absent reads the same entry it always did. */
+/** @param {Facts} f @returns {readonly string[]} */
 const edgesFrom = (f) =>
-  (vocabFor(STATES, f.declared_type ?? f.object_type)?.edges?.[f.current_state]) || [];
+  (vocabFor(STATES, f.declared_type ?? f.object_type)?.edges?.[String(f.current_state)]) || [];
 
 /* A count fact read as a number (R14, R16: facts are counts). An array — a hand-built facts object may still carry
  * ids — reads as its length; anything else as null, which never narrows an act (R10): `retire`'s "no confirmed
  * citation into it" is withheld only on a stated count above zero, and an act that needs at least one of something
  * is offered only on a stated count. */
-const countOf = (v) => typeof v === "number" && Number.isFinite(v) ? v : Array.isArray(v) ? v.length : null;
+/** @param {unknown} v @returns {number | null} */
+const countOf = (v) => typeof v === "number" && Number.isFinite(v) ? v : isList(v) ? v.length : null;
 
 /* PL-2 / IS-2. `edgesFrom` one construct down: does ANY reading this question
  * holds have a legal move to `to`, according to the SIXTH state machine's own
@@ -1016,6 +1201,7 @@ const countOf = (v) => typeof v === "number" && Number.isFinite(v) ? v : Array.i
  * without promising that this caller's parameters will pass. WHICH reading is
  * the act's own parameter, and the store refuses one that cannot make the move
  * by name (C-25.25), naming the legal set it could have made. */
+/** @param {Facts} f @param {string} to @returns {boolean} */
 const anyVersionEdgeTo = (f, to) =>
   (f.basis_version_states ?? []).some((s) => (VERSION_MACHINE.edges[s] || []).includes(to));
 
@@ -1037,6 +1223,7 @@ const anyVersionEdgeTo = (f, to) =>
  * contradiction_sides_seen (whether the viewer sees both sides of the candidate it names: `contradictionresolve`), and
  * (R55) legs_in {live, severed} (how many questions the viewer may see hold a leg on an information target, by the leg's
  * status: a question's own leg is severed and reinstated by `sever` and `reinstate`, citation R15). */
+/** @type {Act[]} */
 export const ACTS = [
   /* S-11 step 5. collected -> verified is the one legal edge; the named-member
      and entry-requirement guards are act-time refusals the store words itself. */
@@ -1047,7 +1234,7 @@ export const ACTS = [
      is a recorded decision to stop relying, so it does not block. */
   { id: "retire", label: actName("retire"), weight: "refuse", types: ["information"],
     applies: (f, ty) => ty === "information" && edgesFrom(f).includes("retired")
-                     && !(countOf(f.cites_in?.confirmed) > 0) },
+                     && !((countOf(f.cites_in?.confirmed) ?? 0) > 0) },
   /* S-11 step 3. An inquiry (né focus/problem — the type reaches here through
      normalizeType, so all three spellings land on this arm) may be
      dispositioned while the state machine offers a disposition edge; the
@@ -1180,7 +1367,7 @@ export const ACTS = [
      own reason. */
   { id: "reopen", label: actName("reopen"), weight: "single", types: ["inquiry"],
     applies: (f, ty) => ty === "inquiry"
-                     && (REOPENABLE_FROM.includes(f.current_state) || !!f.case_member)
+                     && ((typeof f.current_state === "string" && REOPENABLE_FROM.includes(f.current_state)) || !!f.case_member)
                      && edgesFrom(f).includes("open") },
   /* REC-14. An inquiry whose machine offers the `published` edge — which is
      `concluded` and nothing else, because a material set cannot be asserted
@@ -1354,8 +1541,8 @@ export const ACTS = [
     prompt: DIVIDE_PROMPT,
     applies: (f, ty) => ty === "inquiry" && edgesFrom(f).includes("divided")
                      && !f.case_member
-                     && countOf(f.basis_legs) >= 1
-                     && !(countOf(f.rested_on?.working) > 0) },
+                     && (countOf(f.basis_legs) ?? 0) >= 1
+                     && !((countOf(f.rested_on?.working) ?? 0) > 0) },
   /* REC-45 / DEC-32: AUTHORING THE STRUCTURE. An inquiry that RESTS ON
      something, and whose record is still working.
 
@@ -1408,7 +1595,7 @@ export const ACTS = [
        would then refuse it. That is a pre-flight disagreeing with the refusal it
        fronts, which is DEC-8's headline failure and the one thing this file
        exists to prevent. `divided` is untouched: it is still a state. */
-    applies: (f, ty) => ty === "inquiry" && countOf(f.basis_legs) >= 1
+    applies: (f, ty) => ty === "inquiry" && (countOf(f.basis_legs) ?? 0) >= 1
                      && !f.case_member && f.current_state !== "divided" },
   /* S-10/S-11 step 1: citing. Published for BOTH ends, because the store's own
      guards are type-only on both: any information bundle may be cited (cite
@@ -1499,18 +1686,18 @@ export const ACTS = [
     applies: (f, ty) => ty === "action" && !!f.action },
   /* action-holds R5: released only where a hold is in place (HOLD_ALREADY_RELEASED). */
   { id: "actionholdrelease", label: actName("actionholdrelease"), weight: "single", types: ["action"],
-    applies: (f, ty) => ty === "action" && countOf(f.action?.holds_in_place) > 0 },
+    applies: (f, ty) => ty === "action" && (countOf(f.action?.holds_in_place) ?? 0) > 0 },
   /* action-holds R1: pressure is marked on a received entry not yet marked (PRESSURE_NOT_RECEIVED, PRESSURE_MARKED). */
   { id: "actionpressure", label: actName("actionpressure"), weight: "single", types: ["action"],
-    applies: (f, ty) => ty === "action" && countOf(f.action?.entries?.received_unmarked) > 0 },
+    applies: (f, ty) => ty === "action" && (countOf(f.action?.entries?.received_unmarked) ?? 0) > 0 },
   /* action-holds R11 and filings' hold notice: prepared and recorded sent only where a hold is in place (HOLD_NOT_IN_PLACE). */
   { id: "holdnoticeprepare", label: actName("holdnoticeprepare"), weight: "single", types: ["action"],
-    applies: (f, ty) => ty === "action" && countOf(f.action?.holds_in_place) > 0 },
+    applies: (f, ty) => ty === "action" && (countOf(f.action?.holds_in_place) ?? 0) > 0 },
   { id: "holdnoticesent", label: actName("holdnoticesent"), weight: "single", types: ["action"],
-    applies: (f, ty) => ty === "action" && countOf(f.action?.holds_in_place) > 0 },
+    applies: (f, ty) => ty === "action" && (countOf(f.action?.holds_in_place) ?? 0) > 0 },
   /* actions R80: a receipt is recorded on a sent entry (RECEIPT_NOT_ON_SENT). */
   { id: "actionreceipt", label: actName("actionreceipt"), weight: "single", types: ["action"],
-    applies: (f, ty) => ty === "action" && countOf(f.action?.entries?.sent) > 0 },
+    applies: (f, ty) => ty === "action" && (countOf(f.action?.entries?.sent) ?? 0) > 0 },
   /* actions' scope (confidential set or removed, with a reason) and promise notes: sight only; which direction, and
      whether a promise stands to end, are parameters. */
   { id: "actionscope", label: actName("actionscope"), weight: "single",
@@ -1521,18 +1708,18 @@ export const ACTS = [
      a response's arising matter linked from any received entry (AROSE_FROM_NOT_A_RESPONSE). */
   { id: "actionreplybearing", label: actName("actionreplybearing"), weight: "single", types: ["action"],
     applies: (f, ty) => ty === "action" && f.action?.request_for_comment === true
-                     && countOf(f.action?.entries?.received) > 0 },
+                     && (countOf(f.action?.entries?.received) ?? 0) > 0 },
   { id: "actionbearingpropose", label: actName("actionbearingpropose"), weight: "single", types: ["action"],
     applies: (f, ty) => ty === "action" && f.action?.request_for_comment === true
-                     && countOf(f.action?.entries?.received) > 0 },
+                     && (countOf(f.action?.entries?.received) ?? 0) > 0 },
   /* R58 (action-replies R10): a received reply of a request for comment may be recorded as asking not to be quoted, or the
      record withdrawn (QUOTING_NOT_RFC otherwise): the same facts as the layout, read through `bearingsOf`; a machine is
      refused it (MACHINE_CANNOT_RECORD_QUOTING, `MACHINE_REFUSALS`, `op-grades` R38). Which entry, which words are parameters. */
   { id: "actionreplyquoting", label: actName("actionreplyquoting"), weight: "single", types: ["action"],
     applies: (f, ty) => ty === "action" && f.action?.request_for_comment === true
-                     && countOf(f.action?.entries?.received) > 0 },
+                     && (countOf(f.action?.entries?.received) ?? 0) > 0 },
   { id: "arosefrom", label: actName("arosefrom"), weight: "single", types: ["action"],
-    applies: (f, ty) => ty === "action" && countOf(f.action?.entries?.received) > 0 },
+    applies: (f, ty) => ty === "action" && (countOf(f.action?.entries?.received) ?? 0) > 0 },
   /* escalation R1, R9 (join on override, R23): opened on the determination this action rests on, and the action
      attached to an escalation at a stage that takes one (escalation's `#pursuable` and `escalationAttach`). */
   { id: "escalationopen", label: actName("escalationopen"),
@@ -1542,7 +1729,7 @@ export const ACTS = [
      (never one it refuses), so the purpose is chosen from what the act will accept; at stages 2 and 5 none is asked. */
   { id: "escalationattach", label: actName("escalationattach"), weight: "single",
     types: ["action"], applies: (f, ty) => ty === "action" && f.action?.escalation?.attachable === true,
-    expand: (f) => [Array.isArray(f.action?.escalation?.attach_purposes) ? { purposes: f.action.escalation.attach_purposes } : {}] },
+    expand: (f) => [isList(f.action?.escalation?.attach_purposes) ? { purposes: f.action.escalation.attach_purposes } : {}] },
   /* R52 (escalation R31, R33): the group stops pursuing an escalation open or suspended (NOT_OPEN otherwise), and reopens
      one stopped (NOT_STOPPED otherwise), each with a member's reason; a machine is refused both (MACHINE_CANNOT_STOP). */
   { id: "escalationstoppursuing", label: actName("escalationstoppursuing"), weight: "single",
@@ -1558,15 +1745,17 @@ export const ACTS = [
   /* R52 (action-clocks R13, R20): a standing proposal adopted onto the action's clock, one act per proposal with a
      date, each naming the key `clockadopt` takes as `proposal`; none stands, none is offered. */
   { id: "clockadopt", label: actName("clockadopt"), weight: "single", types: ["action"],
-    applies: (f, ty) => ty === "action" && countOf(f.action?.clock?.proposals) > 0,
-    expand: (f) => f.action.clock.proposals.map((proposal) => ({ proposal })) },
+    applies: (f, ty) => ty === "action" && (countOf(f.action?.clock?.proposals) ?? 0) > 0,
+    /* Reached only where `applies` holds, so the action, its clock and a stated count of proposals are there. */
+    expand: (f) => (f.action && f.action.clock && f.action.clock.proposals
+      ? f.action.clock.proposals.map((proposal) => ({ proposal })) : []) },
   /* filings R6 (with R34, R43: the release of a contradicted sentence and each pointed-out sentence's resolution are its
      parameters, the plan's reconciliation R1): a draft of the group's voice not yet approved; R7: approved, not sent. */
   { id: "filingapprove", label: actName("filingapprove"), weight: "single", types: ["action"],
-    applies: (f, ty) => ty === "action" && countOf(f.action?.drafts?.unapproved) > 0 },
+    applies: (f, ty) => ty === "action" && (countOf(f.action?.drafts?.unapproved) ?? 0) > 0 },
   /* R52 (filings R50): `approved_unsent` counts only drafts answered `second_needed: false` (SECOND_APPROVAL_NEEDED). */
   { id: "filingsent", label: actName("filingsent"), weight: "single", types: ["action"],
-    applies: (f, ty) => ty === "action" && countOf(f.action?.drafts?.approved_unsent) > 0 },
+    applies: (f, ty) => ty === "action" && (countOf(f.action?.drafts?.approved_unsent) ?? 0) > 0 },
   /* filings R11 (claim or defence; T45: no determination needed): sight only, counsel being its parameter. */
   { id: "counselpacket", label: actName("counselpacket"), weight: "single", types: ["action"],
     applies: (f, ty) => ty === "action" && !!f.action },
@@ -1575,10 +1764,10 @@ export const ACTS = [
   { id: "clockstate", label: actName("clockstate"), weight: "single", types: ["action"],
     applies: (f, ty) => ty === "action" && !!f.action },
   { id: "reminderset", label: actName("reminderset"), weight: "single", types: ["action"],
-    applies: (f, ty) => ty === "action" && countOf(f.action?.clock?.dated) > 0 && f.action?.clock?.reminders_room === true },
+    applies: (f, ty) => ty === "action" && (countOf(f.action?.clock?.dated) ?? 0) > 0 && f.action?.clock?.reminders_room === true },
   /* plan-work R11: a member takes up a clock entry or a hold of this action (NO_SUCH_ITEM). */
   { id: "itemtakeup", label: actName("itemtakeup"), weight: "single", types: ["action"],
-    applies: (f, ty) => ty === "action" && (countOf(f.action?.clock?.entries) > 0 || countOf(f.action?.holds_in_place) > 0) },
+    applies: (f, ty) => ty === "action" && ((countOf(f.action?.clock?.entries) ?? 0) > 0 || (countOf(f.action?.holds_in_place) ?? 0) > 0) },
   /* PL-2 / IS-2 — THE SIX MEMBER OPS OF THE SIXTH STATE MACHINE.
    *
    * WHY THEY ARE `ACTS` AND NOT `NON_ACTS`, decided rather than assumed, and the
@@ -1665,7 +1854,7 @@ export const ACTS = [
      does not enforce — the cite precedent. */
   { id: "versionhide", label: actName("versionhide"), weight: "single",
     types: ["inquiry"],
-    applies: (f, ty) => ty === "inquiry" && countOf(f.basis_versions) >= 1 },
+    applies: (f, ty) => ty === "inquiry" && (countOf(f.basis_versions) ?? 0) >= 1 },
   /* REC-134 / C-56: `f.project_participant !== false` on the PROJECT arm of cite, sever and
      reinstate, and only there. Each of the three edits the project's own document, and the
      store now refuses an actor who has not JOINED that project (`#projectAuthority`, §7.5) —
@@ -1728,9 +1917,9 @@ export const ACTS = [
      only, through `countOf`: an absent fact offers nothing (R10). */
   { id: "sever", label: actName("sever"), weight: "refuse",
     types: ["information", "inquiry", "project"],
-    applies: (f, ty) => ((ty === "information" || ty === "inquiry") && countOf(f.cited_by_case?.confirmed) > 0)
-                     || (ty === "information" && countOf(f.legs_in?.live) > 0)
-                     || (ty === "project" && countOf(f.cites_out?.confirmed) > 0 && f.project_participant !== false) },
+    applies: (f, ty) => ((ty === "information" || ty === "inquiry") && (countOf(f.cited_by_case?.confirmed) ?? 0) > 0)
+                     || (ty === "information" && (countOf(f.legs_in?.live) ?? 0) > 0)
+                     || (ty === "project" && (countOf(f.cites_out?.confirmed) ?? 0) > 0 && f.project_participant !== false) },
   /* REC-183 (State Rules §4.1, BOB #30): reinstating an edge onto a RETIRED Information bundle is
      refused RETIRED_NOT_CITABLE for every caller, so the act is not offered on one (DEC-8), as `cite`
      is not.
@@ -1753,9 +1942,9 @@ export const ACTS = [
   { id: "reinstate", label: actName("reinstate"), weight: "refuse",
     types: ["information", "inquiry", "project"],
     applies: (f, ty) => ((ty === "information" || ty === "inquiry")
-                         && (countOf(f.cited_by_case?.severed) > 0 || (ty === "information" && countOf(f.legs_in?.severed) > 0))
+                         && ((countOf(f.cited_by_case?.severed) ?? 0) > 0 || (ty === "information" && (countOf(f.legs_in?.severed) ?? 0) > 0))
                          && !(ty === "information" && f.current_state === "retired"))
-                     || (ty === "project" && countOf(f.cites_out?.severed_reinstatable) > 0
+                     || (ty === "project" && (countOf(f.cites_out?.severed_reinstatable) ?? 0) > 0
                          && f.project_participant !== false) },
   /* ===== D-311, 2026-09-23 · THE SEVEN ROSTER ACTS, FOLDED IN ON THE PER-PAIR FACT ==========
      They sat in NON_ACTS since REC-19 and D-310 decided they STAY there until a per-pair fact
@@ -1857,6 +2046,7 @@ export const ACTS = [
  * R49, N91), whose `perItem` enforces it, re-exported here unchanged (R6), so the number a surface reads is the
  * one the act enforces. */
 export { PER_ITEM_MAX } from "./record-core/index.mjs";
+/** @type {PerItemAct[]} */
 export const PER_ITEM_ACTS = [
   /* REC-205: `item_keys` is the act's three IDENTITY SHAPES and is now ENFORCED as well as published —
      record-core's `perItem` is handed this very array by the acting module (tasks', queue's) and refuses to let a shared value of ONE shape reach an
@@ -1879,10 +2069,12 @@ export const PER_ITEM_ACTS = [
     set_key: "items", item_keys: [["captureSha"], ["captureSha", "ref"]], shared_keys: ["ref"] },
 ];
 
+/** @type {Set<string>} */
 export const ACT_IDS = new Set(ACTS.map((a) => a.id));
 
 /* The derivation: which acts exist for THIS object as it stands. Pure over the
  * facts the store read, so a suite can hold it to the store's own refusals. */
+/** @param {Facts} facts @returns {Act[]} the catalogue's own act objects, in catalogue order (an act R52 expands, a copy naming what it takes) */
 export function deriveActs(facts) {
   const ty = normalizeType(facts.object_type);
   /* D-311: a machine is withheld what its class is refused — on a STATED true only; a null
@@ -1894,6 +2086,7 @@ export function deriveActs(facts) {
 }
 
 /* R52: the keys an expanded act names, carried by `decorate` beside R11's (the act's own parameter names). */
+/** @type {readonly ("proposal" | "purposes")[]} */
 const NAMED_KEYS = ["proposal", "purposes"];
 
 /* R11: one act, decorated for a caller. `gate` is the control plane's, built from the tables that actually gate the
@@ -1902,17 +2095,19 @@ const NAMED_KEYS = ["proposal", "purposes"];
  * option and an `op=affordances` act for the same subject are one shape from one function. `rung_absence` is the
  * ground of a classified absence (FW-14): a null rung beside a stated ground is undetermined STATED (R24). `phone` is
  * R36's, always a boolean. An act R52 expands also carries what it names (`proposal`, `purposes`). */
+/** @param {PublishedAct} act @param {Gate | null} [gate] @returns {DecoratedAct} */
 export function decorate(act, gate) {
   const id = act.id;
   return {
     id, label: act.label, weight: act.weight ?? null,
     needs: gate?.needs?.(id) ?? null,
     mode: gate?.mode?.(id) ?? null,
-    rung: Object.hasOwn(RUNGS, id) ? RUNGS[id] : null,
-    rung_absence: Object.hasOwn(RUNG_ABSENT, id) ? RUNG_ABSENT[id].ground : null,
+    rung: Object.hasOwn(RUNGS, id) ? RUNGS[id] ?? null : null,
+    rung_absence: Object.hasOwn(RUNG_ABSENT, id) ? RUNG_ABSENT[id]?.ground ?? null : null,
     prompt: act.prompt ?? null,
     phone: phoneOf(id),
-    ...Object.fromEntries(NAMED_KEYS.filter((k) => act[k] !== undefined).map((k) => [k, act[k]])),
+    ...Object.fromEntries(NAMED_KEYS.filter((k) => act[k] !== undefined)
+      .map(/** @returns {[string, string | readonly string[] | undefined]} */ (k) => [k, act[k]])),
   };
 }
 
@@ -1924,24 +2119,60 @@ export function decorate(act, gate) {
  * now: `deriveActs` over the facts, nothing performed. So the explanation states what the caller may do instead. A code
  * no row holds answers `translation: null` with `refusal.uncatalogued` in `detail`, read through `word` (R64, R21). Writes
  * nothing (R22) and never throws. `acts` is null with no target, and [] for a target the caller cannot see. */
+/**
+ * A refusal's catalogue row, as the plane's lookup over the owners' check families answers it (R41).
+ * @typedef {Object} CatalogueRow
+ * @property {unknown} [translation]
+ * @property {unknown} [check]
+ */
+/**
+ * What `explainRefusal` is asked (R41): the op and the code it refused with, the target's facts (R13–R14) with a target,
+ * the gate (R11) and the plane's lookup of a code's row; a member not of its stated kind is read as absent.
+ * @typedef {Object} ExplainArgs
+ * @property {unknown} [op]
+ * @property {unknown} [code]
+ * @property {Facts | null} [facts]
+ * @property {Gate | null} [gate]
+ * @property {((code: string) => CatalogueRow | null | undefined) | null} [rowOf]
+ */
+/**
+ * R41's answer.
+ * @typedef {Object} ExplainAnswer
+ * @property {string | null} op
+ * @property {string | null} code
+ * @property {string | null} translation the row's, as its owner holds it
+ * @property {string | null} check
+ * @property {string | null} detail `refusal.uncatalogued`'s words for a code no row holds
+ * @property {string | null} rung
+ * @property {string | null} rung_absence
+ * @property {string | null} prompt
+ * @property {Weight | null} weight
+ * @property {DecoratedAct[] | null} acts null with no target, [] for one the caller cannot see
+ */
+/** @returns {PublishedAct[]} */
 const ALL_PUBLISHED = () => [...ACTS, ...CAPTURE_ACTS, ...PER_ITEM_ACTS];
+/** @param {ExplainArgs | null} [arg] @returns {ExplainAnswer} */
 export function explainRefusal(arg) {
+  /** @type {ExplainArgs} */
   const { op = null, code = null, facts = null, gate = null, rowOf = null } = arg && typeof arg === "object" ? arg : {};
   const id = typeof op === "string" && op ? op : null;
   const c = typeof code === "string" && code ? code : null;
+  /** @type {CatalogueRow | null | undefined} */
   let row = null;
   try { row = c && typeof rowOf === "function" ? rowOf(c) : null; } catch { row = null; }
   const catalogued = !!row && typeof row.translation === "string" && row.translation.length > 0;
+  /** @type {{rung: string | null, rung_absence: string | null, prompt: string | null, weight: Weight | null}} */
   let d = { rung: null, rung_absence: null, prompt: null, weight: null };
   try { if (id) d = decorate(ALL_PUBLISHED().find((a) => a.id === id) ?? { id, label: id }, gate); } catch { /* stated nulls */ }
+  /** @type {DecoratedAct[] | null} */
   let acts = null;
   try {
     if (facts && typeof facts === "object")
       acts = facts.ok === true ? deriveActs(facts).map((a) => decorate(a, gate)) : [];
   } catch { acts = null; }
   return { op: id, code: c,
-           translation: catalogued ? row.translation : null,
-           check: catalogued && typeof row.check === "string" ? row.check : null,
+           translation: catalogued && row && typeof row.translation === "string" ? row.translation : null,
+           check: catalogued && row && typeof row.check === "string" ? row.check : null,
            detail: catalogued ? null : word("refusal.uncatalogued"),
            rung: d.rung, rung_absence: d.rung_absence, prompt: d.prompt, weight: d.weight, acts };
 }
@@ -1954,6 +2185,21 @@ export function explainRefusal(arg) {
  * `stale`: a key of `RUNGS` or `RUNG_ABSENT` the table does not carry as mutating, or of `NON_ACTS` the table does not
  * carry at all (K4279: an owner-declared read the door serves is not stale). An alias of a published act is published (R51). All three empty is the totality; each list is sorted, so
  * an answer names the ops. */
+/**
+ * A row of the control plane's table of ops (R12).
+ * @typedef {Object} OpRow
+ * @property {string} op
+ * @property {boolean} [mutating]
+ * @property {boolean} [gated] absent counts as gated
+ */
+/**
+ * R12's answer: all three empty is the totality.
+ * @typedef {Object} Unaccounted
+ * @property {string[]} unpublished
+ * @property {string[]} unranked
+ * @property {string[]} stale
+ */
+/** @param {OpRow[] | null} [opTable] @returns {Unaccounted} */
 export function unaccounted(opTable) {
   const rows = Array.isArray(opTable) ? opTable.filter((r) => r && typeof r.op === "string") : [];
   const all = new Set(rows.filter((r) => r.gated !== false).map((r) => r.op));
@@ -1963,6 +2209,7 @@ export function unaccounted(opTable) {
   /* T45 (R51): an alias answers as its op (`op-grades` R17, op-declarations R21), so an alias of a published act is
      published with it — `filingrecordsent` with `filingsent`, an act on an action since R51. */
   for (const [alias, op] of Object.entries(OP_ALIASES)) if (published.has(op)) published.add(alias);
+  /** @param {object} o @param {string} k @returns {boolean} */
   const has = (o, k) => Object.hasOwn(o, k);
   const unpublished = [...all].filter((op) => !published.has(op) && !has(NON_ACTS, op));
   const unranked = [...mutating].filter((op) => !has(RUNGS, op) && !has(RUNG_ABSENT, op));

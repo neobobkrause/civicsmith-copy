@@ -56,48 +56,103 @@ import { PRODUCT_KINDS } from "../action-grammar/index.mjs";
 import { combine } from "../../../jurisdictions/index.mjs";
 import { explainRefusal } from "../affordances.mjs";
 import { composedVocabularies, EVENTS_VOCABULARY_KEYS } from "./words.mjs";
+/** @import { Facts, FactsAnswer, FactsRefusal, FactsArgs, FactsExplainArgs, RosterFacts, ActionFacts, ActionEscalationFacts,
+    ProfileVocabularies, ScreensAnswer, ExplainAnswer, AffordanceFactsService, AffordancesOps, EventsVocabularyKey,
+    Vocabulary, ProceedingKind } from "../affordances.mjs" */
+/** @import { RecordCore } from "../record-core/index.mjs" */
+/** @import { Connections } from "../connections/index.mjs" */
+/** @import { Citation } from "../citation/index.mjs" */
+/** @import { Inquiry } from "../inquiry/index.mjs" */
+/** @import { CaseTensions } from "../case-tensions/index.mjs" */
+/** @import { BasisVersions } from "../basis-versions/index.mjs" */
+/** @import { Ratification } from "../ratification/index.mjs" */
+/** @import { Contradiction } from "../contradiction/index.mjs" */
+/** @import { Actions } from "../actions/index.mjs" */
+/** @import { ActionHolds } from "../action-holds/index.mjs" */
+/** @import { Escalation } from "../escalation/index.mjs" */
+/** @import { Conformance } from "../conformance/index.mjs" */
+/** @import { Filings } from "../filings/index.mjs" */
+/** @import { ActionClocks } from "../action-clocks/index.mjs" */
+/** @import { ActionsView } from "../actions/index.mjs" */
+/** @import { View } from "../../../jurisdictions/types.mjs" */
+
+/** A list, as the language tells one (`Array.isArray`), its members not yet read.
+ *  @param {unknown} v @returns {v is readonly unknown[]} */
+const isList = (v) => Array.isArray(v);
+
+/**
+ * One row of record-core's `bundles` read contract (its R37), as the store's SQL reads it.
+ * @typedef {Object} BundleRow
+ * @property {string} bundle_id
+ * @property {string} object_type
+ * @property {string} current_state
+ * @property {string | null} criticality
+ */
 
 /* R15: the `by` a roster position is asked of, or null when none can be: no stamp sent, or a credential's stamp (N874). */
+/** @param {unknown} by @returns {string | null} */
 const rosterActor = (by) => {
   const actor = typeof by === "string" && by.trim() ? by.trim() : null;
   return actor === null || isMachineStamp(actor) ? null : actor;
 };
 
 class AffordanceFacts {
+  /* `host` is the Durable Object's `ctx`, a host value handed on to each module's factory, whose own kind each factory
+     states; `deps` a test's stand-ins, read by the name each replaces. Neither is stated here: no kind of this module's
+     describes the one, and the other is read by a name no stated kind can index (R20). */
   constructor(host, deps) {
     this.host = host;
     const d = deps || {};
+    /** @param {string} name @param make the module's factory (unstated: each states its own host kind) */
     const of = (name, make) => () => d[name] || make(host);
+    /** @type {() => RecordCore} */
     this.record = of("record", recordOf);
+    /** @type {() => Membership} */
     this.membership = of("membership", membershipOf);
+    /** @type {() => Connections} */
     this.connections = of("connections", connectionsOf);
+    /** @type {() => Citation} */
     this.citation = of("citation", citationOf);
+    /** @type {() => Inquiry} */
     this.inquiry = of("inquiry", inquiryOf);
+    /** @type {() => CaseTensions} */
     this.caseTensions = of("caseTensions", caseTensionsOf);
+    /** @type {() => BasisVersions} */
     this.basisVersions = of("basisVersions", basisVersionsOf);
+    /** @type {() => Ratification} */
     this.ratification = of("ratification", ratificationOf);
+    /** @type {() => Contradiction} */
     this.contradiction = of("contradiction", contradictionOf);
     this.wizardScripts = of("wizardScripts", wizardScriptsOf);
+    /** @type {() => Actions} */
     this.actions = of("actions", actionsOf);
+    /** @type {() => ActionHolds} */
     this.actionHolds = of("actionHolds", actionHoldsOf);
+    /** @type {() => Escalation} */
     this.escalation = of("escalation", escalationOf);
+    /** @type {() => Conformance} */
     this.conformance = of("conformance", conformanceOf);
+    /** @type {() => Filings} */
     this.filings = of("filings", filingsOf);
+    /** @type {() => ActionClocks} */
     this.actionClocks = of("actionClocks", actionClocksOf);
     const storage = host && host.storage ? host.storage : host;
     this.sql = d.sql || (storage && storage.sql);
     /* R67: `jurisdictions.combine` of the active profiles, replaced by a test's stand-in through `deps.combine` */
+    /** @type {typeof combine} */
     this.combine = d.combine || combine;
   }
 
   /* One row of record-core's `bundles` read contract (its R37: `bundle_id`, `object_type`, `current_state`,
      `criticality`). */
+  /** @param {string} id @returns {BundleRow | null} */
   #bundle(id) {
     const rows = [...this.sql.exec(
       `SELECT bundle_id, object_type, current_state, criticality FROM bundles WHERE bundle_id=?`, id)];
     return rows.length ? rows[0] : null;
   }
 
+  /** @param {string} id @returns {boolean} */
   #isProject(id) {
     const b = this.#bundle(id);
     return !!b && normalizeType(b.object_type) === "project";
@@ -108,6 +163,7 @@ class AffordanceFacts {
      that no longer draws on the question — the project gate, and C-56's joined rule). A question also writes
      `rel: cites` into its references (REC-37), and a citing question is no project, so the type goes through
      `normalizeType`. R23: asked only for the caller's own member id, over projects the viewer can see. */
+  /** @param {string} inquiryId @param {string | null} viewer @param {string} memberId @returns {string[]} */
   #joinedCitingProjects(inquiryId, viewer, memberId) {
     const m = this.membership();
     return this.connections().citesInto(inquiryId).confirmed
@@ -117,6 +173,7 @@ class AffordanceFacts {
   /* R14, R15 (REC-142 / INVESTIGATIVE-SESSION.md §7.1 item 8): MAY THIS MEMBER CONCLUDE THIS QUESTION FOR SOME PROJECT?
      "Some project", D-310's `ownsAnyProject` shape: the project is `conclude`'s PARAMETER, so the pre-flight narrows
      the act to exactly the class for which NO `project=` could succeed. */
+  /** @param {string} inquiryId @param {string | null} viewer @param {string} memberId @returns {boolean} */
   #concludesForProject(inquiryId, viewer, memberId) {
     return this.#joinedCitingProjects(inquiryId, viewer, memberId).length > 0;
   }
@@ -125,6 +182,7 @@ class AffordanceFacts {
      Asked through `basis-versions.conclusionOf`, the reader `publishCase()`'s own gate runs. A FACT and never a rule: it
      says SOME joined project concluded here, not that this caller may publish for THAT project (D-311's per-pair
      question), and the act still refuses on its own terms. */
+  /** @param {string} inquiryId @param {string | null} viewer @param {string} memberId @returns {boolean} */
   #concludedForProject(inquiryId, viewer, memberId) {
     const bv = this.basisVersions();
     return this.#joinedCitingProjects(inquiryId, viewer, memberId).some((pid) => !!bv.conclusionOf(pid, inquiryId, viewer));
@@ -135,6 +193,8 @@ class AffordanceFacts {
      `publishCase()` asks of the project a caller names, through the SAME two readers (ratification R1): the
      relationship is CONCLUDED, and no edition pinning these bytes already records that conclusion. Only a case member is
      walked: a finding no case pins is offered `publish` by `!case_member` already. */
+  /** @param {string} inquiryId @param {string | null} viewer @param {string} memberId @param {string} currentState
+   *  @returns {boolean} */
   #editionWarrantedForProject(inquiryId, viewer, memberId, currentState) {
     const rel = this.caseTensions().caseRelation(inquiryId);
     if (!rel.member) return false;
@@ -161,6 +221,7 @@ class AffordanceFacts {
      a stamp the control plane mints for a credential (`isMachineStamp`: `class:<cls>` for a bearer, `class:ai` or, since
      control-plane R17, `class:ai/<tokenId>` for an assistant; N874), which no participation row names. Every act these
      facts offer asks a stated `true`, so the null offers nothing, as a stamp's answers did. */
+  /** @param {string} projectId @param {unknown} by @returns {RosterFacts | null} */
   #roster(projectId, by) {
     const actor = rosterActor(by);
     if (actor === null) return null;
@@ -207,7 +268,9 @@ class AffordanceFacts {
                             it rests on standing `open` or `suspended` (stop; NOT_OPEN) or `stopped_pursuing` (reopen;
                             NOT_STOPPED), each read from its state as the viewer sees it
      Never ids (R16). Never writes (R22). */
+  /** @param {string} id @param {string | null} viewer @param {string | null} author @returns {ActionFacts | null} */
   #actionFacts(id, viewer, author) {
+    /** @template T @param {() => T} f @returns {T | null} */
     const ask = (f) => { try { return f(); } catch { return null; } };
     const a = ask(() => this.actions().actionRead({ id, viewer }));
     if (!a || a.ok !== true) return null;
@@ -216,8 +279,9 @@ class AffordanceFacts {
     const h = this.actionHolds();
     const marked = ask(() => {
       const r = h.pressureFor({ action: id, viewer });
-      return r && r.ok === true ? new Set(r.items.map((i) => i?.arrived?.ord)) : null;
+      return r && r.ok === true ? new Set(r.items.map((i) => (i?.arrived && "ord" in i.arrived ? i.arrived.ord : undefined))) : null;
     });
+    /** @param {number | null} ord */
     const inPlace = (ord) => ask(() => { const r = h.holdsOf({ target: id, ...(ord === null ? {} : { ord }), viewer });
       return r && r.ok === true ? r.hold === "in_place" : null; });
     const places = [inPlace(null), ...corr.map((e) => inPlace(e.ord))];
@@ -245,7 +309,7 @@ class AffordanceFacts {
       return r && r.ok === true && Array.isArray(r.proposals)
         ? r.proposals.filter((p) => p && typeof p.key === "string" && typeof p.date === "string" && p.date).map((p) => p.key)
         : null; });
-    return { closed: CLOSED_ACTION_STATES.includes(a.current_state),
+    return { closed: typeof a.current_state === "string" && CLOSED_ACTION_STATES.includes(a.current_state),
              request_for_comment: a.kind === "request_for_comment",
              entries: { all: corr.length, sent: corr.filter((e) => e && e.direction === "sent").length,
                         received: received.length,
@@ -254,7 +318,8 @@ class AffordanceFacts {
              preparable,
              drafts,
              clock: { entries: clock.length,
-                      dated: clock.filter((e) => e && /^\d{4}-\d{2}-\d{2}$/.test(String(e.date ?? ""))).length,
+                      dated: clock.filter((e) => e && typeof e === "object" && !Array.isArray(e)
+                        && /^\d{4}-\d{2}-\d{2}$/.test(String(e.date ?? ""))).length,
                       reminders_room: room, proposals },
              escalation: ask(() => this.#escalationFacts(a, viewer, author))
                ?? { openable: null, attachable: null, attach_purposes: null, stoppable: null, reopenable: null } };
@@ -264,6 +329,8 @@ class AffordanceFacts {
      `escalationStopPursuing`'s or `escalationReopen`'s refusals asked through the read it runs. A determination this
      action rests on that the viewer cannot read may hold an escalation the action is attached to, which no read here may
      name or count (escalation R34), so attachment is then unknown (null) and not offered. */
+  /* `a` is `actions`' read of the action (`actionRead`), whose answer's kind `actions` does not state yet: unstated here. */
+  /** @param a @param {string | null} viewer @param {string | null} author @returns {ActionEscalationFacts | null} */
   #escalationFacts(a, viewer, author) {
     const legs = (Array.isArray(a.legs) ? a.legs : []).filter((l) => l && l.kind === "rests_on" && typeof l.target === "string");
     const who = typeof author === "string" && author.trim() ? author.trim() : null;
@@ -318,6 +385,8 @@ class AffordanceFacts {
      predicate the rescue runs: the pre-flight offers the rescue exactly where the act accepts it (R18) and nothing
      else (R10: a null fact offers nothing). The floors stay null: whether owners are leaving is the project's contents.
      A member at a discoverable project's EXISTENCE, and every NONE, answers null here: R13's NO_SUCH_BUNDLE. */
+  /** @param {string | null} target @param {string | null} viewer @param {string | null} identity
+   *  @param {string | null} author @param {string | null} by @returns {FactsAnswer | null} */
   #existenceFacts(target, viewer, identity, author, by) {
     const m = this.membership();
     if (typeof target !== "string" || m.sight(target, viewer) !== Membership.SIGHT_EXISTENCE
@@ -352,9 +421,11 @@ class AffordanceFacts {
      to it is (inquiry R11), so it is counted in neither: `frozen` legs are not live, and a severed leg's question is
      counted only when no case pins it (`case-tensions.caseRelation`, the predicate inquiry's refusal runs). Counts of
      questions, never ids (R16). */
+  /** @param {string} id @param {string | null} viewer @returns {{live: number, severed: number}} */
   #legsIn(id, viewer) {
     const m = this.membership();
     const rests = this.inquiry().restsOnLive(id);
+    /** @param {string} q @returns {boolean} */
     const seen = (q) => m.inSight(q, viewer);
     const live = new Set(rests.confirmed.map((l) => l.bundle_id).filter(seen));
     const severed = new Set(rests.severed.map((l) => l.bundle_id).filter(seen)
@@ -364,7 +435,8 @@ class AffordanceFacts {
 
   /** R13–R16: the facts for one target as the caller stands. `viewer` is what the caller may see, `identity` who it
    *  is (a session's member; an `ai` credential's member principal), `author` the stamp an act would be signed with,
-   *  `by` the roster stamp. */
+   *  `by` the roster stamp.
+   *  @param {FactsArgs} [args] @returns {FactsAnswer | FactsRefusal} R14's facts, or R13's refusal */
   affordanceFacts({ target, viewer = null, identity = null, author = null, by = null } = {}) {
     if (!target) return { ok: false, reason: "NO_TARGET",
       detail: "affordances are asked of an object: pass target=<record id>" };
@@ -389,7 +461,7 @@ class AffordanceFacts {
     /* The document, for a project's own edge statuses and (REC-13) for the DECLARED object_type: `bundles.object_type`
        is the NORMALIZED type, and the derivation must consult the machine the document was authored under. */
     const md = this.record().readFile(id, "bundle.md");
-    const docFm = md && typeof md.text === "string" ? (parseFrontmatter(md.text).data || {}) : {};
+    const docFm = md && "text" in md && typeof md.text === "string" ? (parseFrontmatter(md.text).data || {}) : {};
 
     /* A project's OWN citation edges by status, and (D-444) how many severed ones could be put back, asked through
        `retiredNotCitable`, the predicate `#edgeTransition` runs. A non-string target cannot be moved by the op, so it
@@ -398,7 +470,7 @@ class AffordanceFacts {
     if (type === "project") {
       const citation = this.citation();
       for (const r of (Array.isArray(docFm.references) ? docFm.references : []))
-        if (r && typeof r === "object" && r.rel === "cites") {
+        if (r && typeof r === "object" && !Array.isArray(r) && r.rel === "cites") {
           if (r.status !== "severed") { citesOut.confirmed++; continue; }
           citesOut.severed++;
           if (typeof r.target === "string" && !citation.retiredNotCitable(r.target)) citesOut.severed_reinstatable++;
@@ -447,8 +519,8 @@ class AffordanceFacts {
                ? null : this.contradiction().candidateSidesSeen({ inquiry: id, viewer }) === true,
              rested_on: { working: rested.confirmed.length, frozen: rested.frozen.length, severed: rested.severed.length },
              /* PL-2 / IS-2: which states this question's readings are in, from the document. */
-             basis_version_states: versions.filter((v) => v && typeof v === "object" && typeof v.state === "string")
-               .map((v) => v.state.trim()),
+             basis_version_states: versions.flatMap((v) => (v && typeof v === "object" && !Array.isArray(v)
+               && typeof v.state === "string" ? [v.state.trim()] : [])),
              basis_versions: versions.filter((v) => v && typeof v === "object").length,
              cites_in: { confirmed: citesIn.confirmed.length, severed: citesIn.severed.length },
              cites_out: citesOut, cited_by_case: citedByCase,
@@ -465,17 +537,22 @@ class AffordanceFacts {
    *  reads (`actions.governingView`, so that this map and `action_kind` cannot disagree), each `action_kinds` entry whose kind is
    *  not among the product's own and whose `label` is a non-empty string, kind to label; `{}` with no profile active. A view that
    *  cannot be read leaves its key out (absent, never empty), so a surface can tell "none" from "could not ask". The label is the
-   *  profile's own text as record data, not a word of this module's. A read: writes nothing (R22) and never throws. */
+   *  profile's own text as record data, not a word of this module's. A read: writes nothing (R22) and never throws.
+   *  @returns {ProfileVocabularies} */
   profileVocabularies() {
-    let ids = null, readable = true;
+    /** @type {unknown} */
+    let ids = null;
+    let readable = true;
     try { ids = this.record().getSetting("jurisdiction_profiles", { strict: true }); } catch { readable = false; }
     if (ids === SETTING_UNREADABLE) readable = false;
     if (typeof ids === "string") { try { ids = JSON.parse(ids); } catch { readable = false; } }
-    const active = !readable ? null : Array.isArray(ids) ? ids : ids === null || ids === undefined ? [] : null;
+    const active = !readable ? null : isList(ids) ? ids : ids === null || ids === undefined ? [] : null;
+    /** @type {ProfileVocabularies} */
     const out = { ok: true };
     if (active !== null) {
       if (!active.length) out.proceeding_kinds = [];
       else {
+        /** @type {View | null | undefined} */
         let view = null;
         try { const c = this.combine(active); view = c && c.ok ? c.view : null; } catch { view = null; }
         if (view) {
@@ -486,6 +563,7 @@ class AffordanceFacts {
         }
       }
     }
+    /** @type {ActionsView | null | undefined} */
     let governing = null;
     try { governing = this.actions().governingView(); } catch { governing = null; }
     if (governing && typeof governing === "object") {
@@ -506,10 +584,12 @@ class AffordanceFacts {
 
   /** R41 (Q1-7): a refusal an op gave, explained from its catalogue row (`rowOf`, handed in) and, with a target, a dry
    *  run of the acts this caller may take on it now: R13–R14's facts asked as the acts would be, `deriveActs` over them,
-   *  nothing performed. Never throws. */
+   *  nothing performed. Never throws.
+   *  @param {FactsExplainArgs | null} [arg] @returns {ExplainAnswer} */
   explainRefusal(arg) {
     const { op = null, code = null, target = null, viewer = null, identity = null, author = null, by = null, gate = null,
             rowOf = null } = arg && typeof arg === "object" ? arg : {};
+    /** @type {FactsAnswer | FactsRefusal | null} */
     let facts = null;
     if (target) {
       try { facts = this.affordanceFacts({ target, viewer, identity, author, by }); }
@@ -520,7 +600,8 @@ class AffordanceFacts {
 
   /** R37 (DEC-120, DEC-121; N528): the screen registry as `wizard-scripts` registered it (its R13, `[]` before
    *  registration) and the offered scripts for `viewer`: for each registered screen in registry order, its R11 answer
-   *  passed in unchanged, the caller's own drafts (`draft: true`) left out — R37 publishes the offered scripts. A read. */
+   *  passed in unchanged, the caller's own drafts (`draft: true`) left out — R37 publishes the offered scripts. A read.
+   *  @param {{viewer?: string | null}} [args] @returns {ScreensAnswer} */
   screens({ viewer = null } = {}) {
     const w = this.wizardScripts();
     const screens = w.registeredScreens();
@@ -535,8 +616,13 @@ class AffordanceFacts {
   }
 }
 
+/** @type {WeakMap<object, AffordanceFacts>} */
 const instances = new WeakMap();
 
+/** K61: the facts' instance for one host, made once.
+ *  @param host the Durable Object's `ctx` (unstated: a host value each factory states its own kind of)
+ *  @param [deps] a test's stand-ins, by the name each replaces (unstated: read by name)
+ *  @returns {AffordanceFactsService} */
 export function affordancesOf(host, deps) {
   let a = instances.get(host);
   if (!a) { a = new AffordanceFacts(host, deps); instances.set(host, a); }
@@ -546,7 +632,9 @@ export function affordancesOf(host, deps) {
 /* N13's share (`legacy-store`'s map §4.1): the route this module answers, `op=affordancefacts` (R13–R16), as an op map
    the composition root spreads into the durable object's one route map, as every other module's is. The stamps arrive
    on the query exactly as the acts receive them; an absent one reads null (R15). */
+/** @param {AffordanceFactsService} a @param {URL} url @returns {AffordancesOps} */
 export function affordancesOps(a, url) {
+  /** @param {string} k @returns {string | null} */
   const q = (k) => url.searchParams.get(k);
   return {
     affordancefacts: () => a.affordanceFacts({ target: q("target"), viewer: q("viewer"), identity: q("identity"),
