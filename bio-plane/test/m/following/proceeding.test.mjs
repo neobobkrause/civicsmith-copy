@@ -52,6 +52,8 @@ const refused = (r) => { if (r.ok !== false) assert.fail(JSON.stringify(r)); ret
    absent is undefined). */
 /** @param {TickRead} x @returns {number | undefined} */
 const readFollowOf = (x) => ("follow" in x ? x.follow : undefined);
+/** The read a tick found; a test that reads one that is not there fails. @param {TickRead | undefined} r @returns {TickRead} */
+const foundRead = (r) => { assert.ok(r); return r; };
 /** @param {TickCapture} x @returns {number | undefined} */
 const capturedFollowOf = (x) => ("follow" in x ? x.follow : undefined);
 /** @param {TickFailure} x @returns {number | undefined} */
@@ -90,12 +92,12 @@ test("R29 followRegister takes a proceeding: each read of that follow hands its 
     assert.ok(["filing", "order"].includes(v.kind));
     assert.deepEqual(v.concerns, [proc]);
   }
-  assert.equal(entriesOf(found(t.read.find((x) => readFollowOf(x) === withP.follow))), numbered.length);
-  assert.equal(entriesOf(found(t.read.find((x) => readFollowOf(x) === without.follow))), undefined);
+  assert.equal(entriesOf(foundRead(t.read.find((x) => readFollowOf(x) === withP.follow))), numbered.length);
+  assert.equal(entriesOf(foundRead(t.read.find((x) => readFollowOf(x) === without.follow))), undefined);
   /* the next day the same bytes are read again and handed again; events writes each entry once */
   const t2 = await w.f.followTick(T0 + DAY);
   assert.equal(w.handed.length, 2);
-  assert.equal(found(t2.read.find((x) => readFollowOf(x) === withP.follow)).outcome, "unchanged");
+  assert.equal(foundRead(t2.read.find((x) => readFollowOf(x) === withP.follow)).outcome, "unchanged");
   assert.deepEqual(w.handed[1].result.written, []);
   assert.equal(w.handed[1].args.captureSha, args.captureSha);
 });
@@ -159,7 +161,7 @@ test("R29 a refusal events answers (CAPTURE_NOT_HELD, NOT_A_REGISTER) is counted
   w.override = () => ({ ok: false, reason: "CAPTURE_NOT_HELD", detail: word("events.why.record_holds_capture") });
   const t = await w.f.followTick(T0);
   assert.deepEqual(t.failed.map((x) => [failedFollowOf(x), x.reason]), [[a.follow, "CAPTURE_NOT_HELD"]]);
-  assert.equal(found(t.read.find((x) => readFollowOf(x) === a.follow)).outcome, "failed");
+  assert.equal(foundRead(t.read.find((x) => readFollowOf(x) === a.follow)).outcome, "failed");
   assert.equal(w.f.followDue(T0), true, "not read: still due");
   assert.equal(lastReadOf(found(w.f.follows({ viewer: MEMBER }).items.find((i) => listedFollowOf(i) === a.follow))), null);
   /* a capture that is no court register: the real events refuses NOT_A_REGISTER */
