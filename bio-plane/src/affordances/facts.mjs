@@ -336,6 +336,7 @@ class AffordanceFacts {
     const who = typeof author === "string" && author.trim() ? author.trim() : null;
     const m = this.membership(), esc = this.escalation(), conf = this.conformance();
     let openable = false, attachedAnywhere = false, unseen = false, stoppable = false, reopenable = false, early = false;
+    /** @type {Set<string>} */
     const purposes = new Set();
     for (const leg of new Set(legs.map((l) => l.target))) {
       let d = null;
@@ -556,6 +557,7 @@ class AffordanceFacts {
         let view = null;
         try { const c = this.combine(active); view = c && c.ok ? c.view : null; } catch { view = null; }
         if (view) {
+          /** @type {Set<string>} */
           const seen = new Set();
           out.proceeding_kinds = (Array.isArray(view.proceeding_kinds) ? view.proceeding_kinds : [])
             .filter((k) => k && typeof k.kind === "string" && !seen.has(k.kind) && seen.add(k.kind))
