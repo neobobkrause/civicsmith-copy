@@ -15,6 +15,8 @@ import { Connections } from "../../../src/connections/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 /** @import { TaskEvent, LabelHomes } from "./world.mjs" */
 /** @import { Membership } from "../../../src/membership/index.mjs" */
+/** @import { TaskForwardAnswer, TaskResolveAnswer, InboxRefused } from "../../../src/tasks/index.mjs" */
+/** @import { InboxFinding } from "../../../src/tasks/checks.mjs" */
 /** What a routing test's setting does to the world: its joins, its writes and membership's acts.
  *  @typedef {{readonly join: (project: string, member: string, opts?: {owner?: boolean, state?: string}) => void, readonly run: (s: string, ...a: unknown[]) => unknown, readonly membership: Membership}} Setting */
 
@@ -23,6 +25,50 @@ import { word } from "../../../src/setup-words/index.mjs";
    a conversion leaves unstated what a provider cannot yet take). */
 /** @param v */
 const unstated = (v) => v;
+
+/* The acts' stated answers, narrowed as a reader narrows them before reading an arm's members: each hands back the arm the
+   test reads and fails, naming the answer, where it is another arm (where the test's own reading of it would fail too). */
+/** A refusal (`ok` false). @param {TaskForwardAnswer | TaskResolveAnswer} r */
+const refusalOf = (r) => {
+  if (r.ok) assert.fail(`a refusal, not ${JSON.stringify(r)}`);
+  return r;
+};
+/** A refusal under its row: its `code`, `check` and `translation`. @param {TaskForwardAnswer | TaskResolveAnswer | InboxRefused | null} r */
+const rowOf = (r) => {
+  if (r === null || r.ok || !("code" in r)) assert.fail(`a refusal under its row, not ${JSON.stringify(r)}`);
+  return r;
+};
+/** The task-actor fence's refusal, naming who holds the task (C-76.1). @param {TaskForwardAnswer | TaskResolveAnswer} r */
+const notYoursOf = (r) => {
+  if (r.ok || r.reason !== "TASK_NOT_YOURS" || !("assignee" in r)) assert.fail(`TASK_NOT_YOURS, not ${JSON.stringify(r)}`);
+  return r;
+};
+/** A task forwarded (R3). @param {TaskForwardAnswer} r */
+const forwardedOf = (r) => {
+  if (!r.ok || !("at" in r)) assert.fail(`a forward, not ${JSON.stringify(r)}`);
+  return r;
+};
+/** A task resolved, now or already (R3). @param {TaskResolveAnswer} r */
+const resolvedOf = (r) => {
+  if (!r.ok || !("resolved_at" in r)) assert.fail(`a resolve, not ${JSON.stringify(r)}`);
+  return r;
+};
+/** A task already resolved, answered and not written (R3). @param {TaskResolveAnswer} r */
+const alreadyOf = (r) => {
+  if (!r.ok || !("already" in r)) assert.fail(`already resolved, not ${JSON.stringify(r)}`);
+  return r;
+};
+/** A set applied whole under the PER-ITEM weight (record-core's perItem). @param {TaskForwardAnswer | TaskResolveAnswer} r */
+const setAppliedOf = (r) => {
+  if (!r.ok || !("weight" in r)) assert.fail(`a set applied, not ${JSON.stringify(r)}`);
+  return r;
+};
+/** A set refused with items retained, each item's answer beside its outcome (record-core's perItem); never a single
+ *  act's NO_SUCH_MEMBER, which names its member. @param {TaskForwardAnswer | TaskResolveAnswer} r */
+const setRetainedOf = (r) => {
+  if (r.ok || !("weight" in r) || "member" in r) assert.fail(`a set with items retained, not ${JSON.stringify(r)}`);
+  return r;
+};
 
 const DOC = "INFO-2026-0001-doc", DOC2 = "INFO-2026-0002-other", DOC3 = "INFO-2026-0003-third";
 const TEAM = projectOf("Team", ["a2"]);   // a2 is registered in the project the record mints, by provenance's real creation
@@ -41,7 +87,7 @@ test("R1: drain takes queued events in order; unfiled waits, a live task folds, 
   const r = w.t.taskDrain({ limit: 10, actor: "alarm" });
   assert.equal(r.ok, true); assert.equal(r.drained, 3); assert.equal(r.limit, 10); assert.equal(r.remaining, 1);
   assert.deepEqual(r.waiting.map((x) => [x.captureSha, x.attempts]), [["zz", 1]]);
-  assert.equal(r.waiting[0].detail, "the capture is not yet filed in any record; the event is kept, not dropped");
+  assert.equal(first(r.waiting, "detail").detail, "the capture is not yet filed in any record; the event is kept, not dropped");
   assert.deepEqual(w.log.filter(([k]) => k === "attempt"), [["attempt", "zz"]], "the unfiled event's attempt is counted, not removed");
   const route = Object.fromEntries(r.created.map((c) => [c.refers_to, [c.assignee, c.assignee_role, c.basis]]));
   assert.deepEqual(route[PRJ], ["olga", "project-manager", word("tasks.why.owner_referred_project")], "an active owner of the project itself");
@@ -51,7 +97,7 @@ test("R1: drain takes queued events in order; unfiled waits, a live task folds, 
     "the earliest active administrator");
   for (const c of r.created) assert.match(c.id, /^TASK-2026-\d{4}-subject$/);
   // the stored task is the grammar's
-  const stored = w.t.taskList({ viewer: "class:admin" }).tasks.find((x) => x.refers_to === DOC);
+  const stored = present(w.t.taskList({ viewer: "class:admin" }).tasks.find((x) => x.refers_to === DOC), "status");
   assert.deepEqual([stored.status, stored.subject, stored.locators, stored.history.map((h) => [h.event, h.actor])],
     ["open", { text: "subject" }, ["https://x.example/d"], [["created", "alarm"]]]);
   // a second capture of the same kind on DOC folds into its live task, forwarded or open
@@ -78,7 +124,7 @@ test("R1: drain takes queued events in order; unfiled waits, a live task folds, 
   // an ungrammatical task is dropped and reported under refused (C-19.1)
   const w3 = box([ev("a3", "x".repeat(300))]); w3.bundle(DOC2);
   const bad = w3.t.taskDrain({});
-  assert.equal(bad.refused.length, 1); assert.equal(bad.refused[0].findings[0].check, "C-19.1");
+  assert.equal(bad.refused.length, 1); assert.equal(first(first(bad.refused, "findings").findings, "check").check, "C-19.1");
   assert.equal(w3.queue.length, 0); assert.equal(first(w3.all(`SELECT count(*) c FROM tasks`), "c").c, 0);
   // limit 1–500, default 50
   for (const [asked, got] of [[0, 1], [9999, 500], [null, 50], ["", 50], ["x", 50]]) assert.equal(box().t.taskDrain({ limit: asked }).limit, got);
@@ -130,7 +176,7 @@ test("R1 (d280-strengthbar §5): with connections' own edgeSevered over real cit
   const made = w.t.taskDrain({ actor: "consumer", now: iso(NOW) }).created;
   assert.deepEqual(made.map((c) => [c.refers_to, c.assignee, c.assignee_role]), [[DOC, "dave", "project-manager"]],
     "not carol, whose project withdrew, though it sorts first");
-  assert.equal(made[0].basis, word("tasks.why.owner_cites_record", { cite: String(HERE) }), "the basis names the project used, never the withdrawn one");
+  assert.equal(first(made, "basis").basis, word("tasks.why.owner_cites_record", { cite: String(HERE) }), "the basis names the project used, never the withdrawn one");
   // with both withdrawn, no citer routes: the administrator fallback
   const w2 = box([ev("a1")]);
   const real2 = new Connections(unstated({ storage: w2.host.storage, record: w2.record, membership: w2.membership }));
@@ -144,15 +190,17 @@ test("R1 (d280-strengthbar §5): with connections' own edgeSevered over real cit
 test("R1, R3 (queue suite's share): a task routed with no manager and no administrator is unassigned, and any member may resolve it, once, attributed; a body's other fields write nothing", () => {
   const w = box([ev("a3")]);
   w.bundle(DOC2);
-  const made = w.t.taskDrain({ actor: "consumer", now: iso(NOW) }).created[0];
+  const made = first(w.t.taskDrain({ actor: "consumer", now: iso(NOW) }).created, "assignee");
   assert.deepEqual([made.assignee, made.assignee_role], ["unassigned", "group-admin"]);
   w.member("dave");
-  const r = w.t.taskResolve({ id: made.id, actor: "dave", note: "checked; unchanged", now: iso(NOW + 1000) });
+  /* the body as a caller sends it, with a field the act does not take */
+  const asked = { id: made.id, actor: "dave", note: "checked; unchanged", now: iso(NOW + 1000) };
+  const r = w.t.taskResolve(asked);
   assert.deepEqual(r, { ok: true, id: made.id, status: "resolved", resolved_at: iso(NOW + 1000) });
   const row = first(w.all(`SELECT * FROM tasks WHERE id=?`, made.id), "history");
   assert.deepEqual(historyOf(row.history).map((h) => [h.event, h.actor]), [["created", "consumer"], ["resolved_undecided", "dave"]]); // R21: an authority task put aside
   assert.equal(JSON.stringify(row).includes("checked"), false, "the note is not stored");
-  assert.equal(w.t.taskResolve({ id: made.id, actor: "dave" }).already, true, "resolved once");
+  assert.equal(alreadyOf(w.t.taskResolve({ id: made.id, actor: "dave" })).already, true, "resolved once");
 });
 
 test("R1 (N329): with no project manager the task goes to the earliest active administrator, the first of activeAdmins after the founder (membership R86)", async () => {
@@ -217,13 +265,13 @@ test("R1, R3: an act given no instant stamps the instance's clock, not the wall'
   w.member("alice"); w.bundle(DOC2);
   w.now = Date.parse("2031-03-04T05:06:07Z");
   const r = w.t.taskDrain({ actor: "alarm" });
-  assert.match(r.created[0].id, /^TASK-2031-\d{4}-subject$/);
+  assert.match(first(r.created, "id").id, /^TASK-2031-\d{4}-subject$/);
   assert.deepEqual(first(historyOf(first(w.all(`SELECT history FROM tasks`), "history").history), "at").at, "2031-03-04T05:06:07Z");
-  const id = r.created[0].id;
+  const id = first(r.created, "id").id;
   w.now += 1000;
-  assert.equal(w.t.taskForward({ id, to: "alice", actor: "alice" }).at, "2031-03-04T05:06:08Z");
+  assert.equal(forwardedOf(w.t.taskForward({ id, to: "alice", actor: "alice" })).at, "2031-03-04T05:06:08Z");
   w.now += 1000;
-  assert.equal(w.t.taskResolve({ id, actor: "alice" }).resolved_at, "2031-03-04T05:06:09Z");
+  assert.equal(resolvedOf(w.t.taskResolve({ id, actor: "alice" })).resolved_at, "2031-03-04T05:06:09Z");
   // the instance binding, when no clock is given
   const h = host();
   const t = tasksOf(h.host, { record: h.record, membership: h.membership, start: false, env: { BIO_NOW_MS: String(Date.parse("2030-01-02T03:04:05Z")) },
@@ -232,7 +280,7 @@ test("R1, R3: an act given no instant stamps the instance's clock, not the wall'
   t.migrate();
   h.db.prepare(`INSERT INTO bundles (bundle_id, object_type, group_id, title, current_state, created, last_updated, bundle_sha)
                 VALUES (?,?,?,?,?,?,?,?)`).run(DOC2, "information", "g", "t", "collected", iso(NOW), iso(NOW), "sha");
-  assert.match(t.taskDrain({}).created[0].id, /^TASK-2030-/);
+  assert.match(first(t.taskDrain({}).created, "id").id, /^TASK-2030-/);
 });
 
 test("R1: the task-drain consumer is due every firing, wakes at the delay while events wait (backstop after an idle tick), and drains", async () => {
@@ -316,6 +364,7 @@ test("R18 (K2038): after a tick that drains nothing the wake backs off by each e
   assert.deepEqual([TASK_DRAIN_BACKSTOP_MS, TASK_DRAIN_RETRY_LIMIT], [60000, 8], "exported by name");
   assert.deepEqual([Tasks.TASK_DRAIN_BACKSTOP_MS, Tasks.TASK_DRAIN_RETRY_LIMIT], [TASK_DRAIN_BACKSTOP_MS, TASK_DRAIN_RETRY_LIMIT]);
   let t = NOW;
+  /** @type {number[]} */
   const wakes = [];
   for (let a = 1; a <= Tasks.TASK_DRAIN_RETRY_LIMIT; a++) {
     w.now = t;
@@ -361,7 +410,9 @@ test("R25 (K4488): an event whose capture is filed after its eighth try is run a
   for (let a = 1; a <= Tasks.TASK_DRAIN_RETRY_LIMIT; a++) {
     w.now = t;
     c.tick(t);
-    t = c.wake(t);
+    const next = c.wake(t);
+    if (next === null) assert.fail("still queued: a wake remains, however many tries it has had");
+    t = next;
   }
   assert.equal(present(w.queue[0], "attempts").attempts, Tasks.TASK_DRAIN_RETRY_LIMIT, "eight tries came back unfiled");
   assert.notEqual(t, null, "still queued: a wake remains, however many tries it has had");
@@ -526,20 +577,20 @@ test("R3: taskForward's refusals in order, then forwarded with its history; task
   w.task("TASK-2026-0003-c", DOC3, { status: "resolved", resolvedAt: iso(NOW) });
   /** @param {object} a */
   const fwd = (a) => w.t.taskForward(a);
-  assert.equal(fwd({ id: "TASK-2026-0001-a", to: "bob" }).reason, "NO_ACTOR");
-  const m = fwd({ id: "TASK-2026-0001-a", to: "bob", actor: "token:daemon" });
+  assert.equal(refusalOf(fwd({ id: "TASK-2026-0001-a", to: "bob" })).reason, "NO_ACTOR");
+  const m = rowOf(fwd({ id: "TASK-2026-0001-a", to: "bob", actor: "token:daemon" }));
   assert.deepEqual([m.reason, m.code, m.check, m.translation],
     ["MACHINE_CANNOT_FORWARD", "MACHINE_CANNOT_FORWARD", "C-32.10", QUEUE_MACHINE_CHECKS.MACHINE_CANNOT_FORWARD.translation]);
-  assert.equal(fwd({ id: "TASK-NONE", to: "bob", actor: "token:daemon" }).reason, "MACHINE_CANNOT_FORWARD", "asked before the row is read");
-  assert.equal(fwd({ id: "TASK-NONE", to: "bob", actor: "alice" }).reason, "NO_SUCH_TASK");
-  assert.equal(fwd({ id: "TASK-2026-0003-c", to: "bob", actor: "alice" }).reason, "ALREADY_RESOLVED");
-  const ny = fwd({ id: "TASK-2026-0001-a", to: "bob", actor: "bob" });
+  assert.equal(refusalOf(fwd({ id: "TASK-NONE", to: "bob", actor: "token:daemon" })).reason, "MACHINE_CANNOT_FORWARD", "asked before the row is read");
+  assert.equal(refusalOf(fwd({ id: "TASK-NONE", to: "bob", actor: "alice" })).reason, "NO_SUCH_TASK");
+  assert.equal(refusalOf(fwd({ id: "TASK-2026-0003-c", to: "bob", actor: "alice" })).reason, "ALREADY_RESOLVED");
+  const ny = notYoursOf(fwd({ id: "TASK-2026-0001-a", to: "bob", actor: "bob" }));
   assert.deepEqual([ny.reason, ny.code, ny.check, ny.translation, ny.assignee, ny.assignee_role],
     ["TASK_NOT_YOURS", "TASK_NOT_YOURS", "C-76.1", TASK_ACTOR_CHECKS.TASK_NOT_YOURS.translation, "alice", "project-manager"]);
-  assert.equal(fwd({ id: "TASK-2026-0001-a", to: "gone", actor: "alice" }).reason, "NO_SUCH_MEMBER");
-  assert.equal(fwd({ id: "TASK-2026-0001-a", to: "nobody", actor: "alice" }).reason, "NO_SUCH_MEMBER");
-  assert.equal(fwd({ id: "TASK-2026-0001-a", to: "alice", actor: "alice" }).reason, "ALREADY_THEIRS");
-  const ok = fwd({ id: "TASK-2026-0001-a", to: "bob", actor: "ada", now: iso(NOW) });
+  assert.equal(refusalOf(fwd({ id: "TASK-2026-0001-a", to: "gone", actor: "alice" })).reason, "NO_SUCH_MEMBER");
+  assert.equal(refusalOf(fwd({ id: "TASK-2026-0001-a", to: "nobody", actor: "alice" })).reason, "NO_SUCH_MEMBER");
+  assert.equal(refusalOf(fwd({ id: "TASK-2026-0001-a", to: "alice", actor: "alice" })).reason, "ALREADY_THEIRS");
+  const ok = forwardedOf(fwd({ id: "TASK-2026-0001-a", to: "bob", actor: "ada", now: iso(NOW) }));
   assert.deepEqual([ok.ok, ok.id, ok.assignee, ok.assignee_role, ok.from, ok.at], [true, "TASK-2026-0001-a", "bob", "member", "alice", iso(NOW)]);
   const row = first(w.all(`SELECT * FROM tasks WHERE id='TASK-2026-0001-a'`), "status");
   assert.deepEqual([row.status, row.assignee, row.assignee_role], ["forwarded", "bob", "member"]);
@@ -549,15 +600,15 @@ test("R3: taskForward's refusals in order, then forwarded with its history; task
   assert.equal(fwd({ id: "TASK-2026-0001-a", to: "alice", actor: "bob" }).ok, true, "the assignee may");
   /** @param {object} a */
   const res = (a) => w.t.taskResolve(a);
-  assert.equal(res({ id: "TASK-2026-0001-a" }).reason, "NO_ACTOR");
-  const mr = res({ id: "TASK-2026-0001-a", actor: "token:probe" });
+  assert.equal(refusalOf(res({ id: "TASK-2026-0001-a" })).reason, "NO_ACTOR");
+  const mr = rowOf(res({ id: "TASK-2026-0001-a", actor: "token:probe" }));
   assert.deepEqual([mr.reason, mr.code, mr.check, mr.translation],
     ["MACHINE_CANNOT_RESOLVE", "MACHINE_CANNOT_RESOLVE", "C-32.11", QUEUE_MACHINE_CHECKS.MACHINE_CANNOT_RESOLVE.translation]);
-  assert.equal(res({ id: "TASK-NONE", actor: "bob" }).reason, "NO_SUCH_TASK");
+  assert.equal(refusalOf(res({ id: "TASK-NONE", actor: "bob" })).reason, "NO_SUCH_TASK");
   const before = w.all(`SELECT * FROM tasks WHERE id='TASK-2026-0003-c'`)[0];
   assert.deepEqual(res({ id: "TASK-2026-0003-c", actor: "bob" }), { ok: true, id: "TASK-2026-0003-c", already: true, resolved_at: iso(NOW) });
   assert.deepEqual(w.all(`SELECT * FROM tasks WHERE id='TASK-2026-0003-c'`)[0], before, "an already resolved task writes nothing");
-  const nyr = res({ id: "TASK-2026-0001-a", actor: "bob" });
+  const nyr = notYoursOf(res({ id: "TASK-2026-0001-a", actor: "bob" }));
   assert.deepEqual([nyr.ok, nyr.reason, nyr.code, nyr.check, nyr.translation, nyr.assignee],
     [false, "TASK_NOT_YOURS", "TASK_NOT_YOURS", "C-76.1", TASK_ACTOR_CHECKS.TASK_NOT_YOURS.translation, "alice"]);
   const done = res({ id: "TASK-2026-0001-a", actor: "alice", now: iso(NOW) });
@@ -566,14 +617,14 @@ test("R3: taskForward's refusals in order, then forwarded with its history; task
   assert.deepEqual([r2.status, r2.resolved_at, historyOf(r2.history).at(-1)], ["resolved", iso(NOW), { at: iso(NOW), event: "resolved_undecided", actor: "alice" }]); // R21
   // the set form, each item on its own through record-core's perItem, the actor forced on every item
   w.task("TASK-2026-0005-e", DOC3);
-  const set = w.t.taskResolve({ items: [{ id: "TASK-2026-0005-e", actor: "token:daemon" }, { id: "TASK-NONE" }], actor: "bob" });
+  const set = setRetainedOf(w.t.taskResolve({ items: [{ id: "TASK-2026-0005-e", actor: "token:daemon" }, { id: "TASK-NONE" }], actor: "bob" }));
   assert.equal(set.weight, "per-item"); assert.equal(set.count, 2); assert.equal(set.applied, 1);
-  assert.deepEqual(set.items.map((i) => i.outcome), ["applied", "retained"]);
+  assert.deepEqual(present(set.items, "map").map((i) => i.outcome), ["applied", "retained"]);
   assert.equal(present(historyOf(first(w.all(`SELECT history FROM tasks WHERE id='TASK-2026-0005-e'`), "history").history).at(-1), "actor").actor, "bob");
   w.task("TASK-2026-0006-f", DOC3);
-  const fs = w.t.taskForward({ items: [{ id: "TASK-2026-0006-f" }], to: "alice", actor: "bob" });
+  const fs = setAppliedOf(w.t.taskForward({ items: [{ id: "TASK-2026-0006-f" }], to: "alice", actor: "bob" }));
   assert.deepEqual([fs.weight, fs.applied], ["per-item", 1]);
-  assert.equal(w.t.taskForward({ items: [], actor: "bob" }).reason, "SET_NO_ITEMS");
+  assert.equal(refusalOf(w.t.taskForward({ items: [], actor: "bob" })).reason, "SET_NO_ITEMS");
   assert.equal(Tasks.PER_ITEM_MAX > 0, true);
 });
 
@@ -599,12 +650,12 @@ test("R3 (T38, N793; K231): taskForward to no active member answers NO_SUCH_MEMB
     }
   assert.deepEqual(rows(), before, "nothing was written");
   // its place in R3's order: after TASK_NOT_YOURS, before ALREADY_THEIRS
-  assert.equal(w.t.taskForward({ id: "TASK-2026-0001-a", to: "nobody", actor: "bob" }).code, "TASK_NOT_YOURS");
-  assert.equal(w.t.taskForward({ id: "TASK-2026-0001-a", to: "alice", actor: "alice" }).reason, "ALREADY_THEIRS");
+  assert.equal(rowOf(w.t.taskForward({ id: "TASK-2026-0001-a", to: "nobody", actor: "bob" })).code, "TASK_NOT_YOURS");
+  assert.equal(refusalOf(w.t.taskForward({ id: "TASK-2026-0001-a", to: "alice", actor: "alice" })).reason, "ALREADY_THEIRS");
   // the set form carries the same answer per item
-  const set = w.t.taskForward({ items: [{ id: "TASK-2026-0002-b" }], to: "gone", actor: "bob" });
-  assert.deepEqual([set.applied, set.items[0].outcome], [0, "retained"]);
-  const { index, outcome, asked: a, ...answer } = set.items[0];
+  const set = setRetainedOf(w.t.taskForward({ items: [{ id: "TASK-2026-0002-b" }], to: "gone", actor: "bob" }));
+  assert.deepEqual([set.applied, first(present(set.items, "0"), "outcome").outcome], [0, "retained"]);
+  const { index, outcome, asked: a, ...answer } = first(present(set.items, "0"), "index");
   assert.deepEqual(answer, noSuchMember("gone"));
   assert.deepEqual(rows(), before);
 });
@@ -615,7 +666,7 @@ test("R3: an administrator resolves another member's task; the founder's session
   w.task("TASK-2026-0001-a", DOC, { assignee: "alice", role: "project-manager" });
   w.task("TASK-2026-0002-b", DOC2, { assignee: "alice", role: "member", status: "forwarded" });
   assert.equal(w.t.taskResolve({ id: "TASK-2026-0001-a", actor: "ada" }).ok, true);
-  assert.equal(w.t.taskResolve({ id: "TASK-2026-0002-b", actor: "admin" }).reason, "TASK_NOT_YOURS", "an unclaimed founder is no administrator");
+  assert.equal(refusalOf(w.t.taskResolve({ id: "TASK-2026-0002-b", actor: "admin" })).reason, "TASK_NOT_YOURS", "an unclaimed founder is no administrator");
   assert.equal((await w.credentials.claim({ password: "a founder's password", tokenFp: "fp" })).ok, true);
   assert.equal(w.t.taskResolve({ id: "TASK-2026-0002-b", actor: "admin" }).ok, true, "the bare `admin` is not a machine stamp");
 });
@@ -635,13 +686,17 @@ test("R3, R7 (N382): the task-actor fence answers its own code, TASK_NOT_YOURS, 
     w.t.taskResolve({ id: "TASK-2026-0001-a", actor: "token:daemon" }),
     w.t.inboxCheck({ files: [{ path: "data/inbox.json", text: "[]" }] }),
   ];
-  for (const r of refusals) {
+  /* each row by its code, as the refusal names it */
+  const rowByCode = new Map(Object.entries(rows));
+  for (const answer of refusals) {
+    const r = rowOf(answer);
     assert.equal(r.ok, false);
     assert.equal(r.reason, r.code, "the code a door reads first is the row's code");
-    assert.ok(rows[r.code], `${r.code} keys a row of this module`);
-    assert.deepEqual([r.check, r.translation], [rows[r.code].check, rows[r.code].translation]);
+    const row = rowByCode.get(r.code);
+    assert.ok(row, `${r.code} keys a row of this module`);
+    assert.deepEqual([r.check, r.translation], [row.check, row.translation]);
   }
-  assert.deepEqual(refusals.slice(0, 3).map((r) => r.code), ["TASK_NOT_YOURS", "TASK_NOT_YOURS", "TASK_NOT_YOURS"]);
+  assert.deepEqual(refusals.slice(0, 3).map((r) => rowOf(r).code), ["TASK_NOT_YOURS", "TASK_NOT_YOURS", "TASK_NOT_YOURS"]);
   // the set form carries the same refusal per item
   const set = w.t.taskResolve({ items: [{ id: "TASK-2026-0001-a" }], actor: "bob" });
   assert.equal(JSON.stringify(set).includes('"TASK_NOT_YOURS"'), true);
@@ -665,6 +720,7 @@ test("R7: the moved checks carry their ids and words: C-19.1 and its C-19.2, C-3
     assert.match(src, new RegExp(`DEC-49 REGION ${region}\\b[\\s\\S]*?END DEC-49 REGION ${region}`), region);
   }
   // C-19.1 is this module's own function: its findings carry C-19.1
+  /** @type {InboxFinding[]} */
   const f = []; checkInboxGrammar({ files: new Map([["data/inbox.json", "[]"]]) }, f);
   assert.deepEqual(f, [{ check: "C-19.1", severity: "error", message: "data/inbox.json must be a JSON object" }]);
 });
@@ -712,7 +768,8 @@ test("R8: while another module holds the table (as queue did in N363's coexisten
   /** @type {string[]} */
   const steps = [];
   const t = tasksOf(h.host, { record: h.record, membership: h.membership,
-    promotion: { registerStep: (/** @type {string} */ m) => { steps.push(m); return { ok: true }; } },
+    promotion: { registerStep: (/** @type {string} */ m) => { steps.push(m); return { ok: true }; },
+                 onCommitted: () => assert.fail("no commit notice is registered under tasks") },
     scheduler: { register: (/** @type {string} */ m, /** @type {{name: string}} */ c) => { regs.push(c.name); return { ok: true }; } },
     capture: { on: (/** @type {string} */ e) => { listeners.push(e); return { ok: true }; }, taskEventCount: () => 0 } });
   assert.deepEqual([regs, listeners, steps], [[], [], []]);
@@ -778,7 +835,9 @@ test("R9 (D54; K2408, K2442): an administrator neither invited nor joined to a h
 test("R10: the viewer comes only from the control plane's stamp in the URL, never from a body; the acts take the body the control plane stamped", () => {
   /** @type {[string | symbol, {by?: unknown, viewer?: unknown}][]} */
   const seen = [];
-  const t = new Proxy({}, { get: (_, k) => (/** @type {{by?: unknown, viewer?: unknown}} */ a) => { seen.push([k, a]); return { ok: true }; } });
+  /* a recorder in the place of the instance: `Tasks` keeps private fields, so no stand-in is one, and it is handed on
+     unstated (ARCH, a conversion leaves unstated what a provider cannot yet take) */
+  const t = unstated(new Proxy({}, { get: (_, k) => (/** @type {{by?: unknown, viewer?: unknown}} */ a) => { seen.push([k, a]); return { ok: true }; } }));
   const url = new URL("http://do/x?viewer=member%3Aalice&assignee=alice&status=open&refers=D&limit=5");
   const body = { viewer: "class:admin", actor: "alice", id: "TASK-1", to: "bob", limit: 3 };
   const ops = tasksOps(t, url, body);
@@ -874,11 +933,11 @@ test("R3 (K2575, D54; membership R60, R80): an administrator's override holds on
     assert.deepEqual(w.t.taskResolve({ id: "TASK-2026-9999-none", actor }), none, "alike to a task that does not exist");
     assert.equal(JSON.stringify([f, r]).includes("alice") || JSON.stringify([f, r]).includes("olga"), false, "the assignee is never named");
   }
-  const set = w.t.taskResolve({ items: [{ id: "TASK-2026-0001-a" }], actor: "ada" });
-  assert.deepEqual([set.applied, set.items[0].reason], [0, "NO_SUCH_TASK"]);
+  const set = setRetainedOf(w.t.taskResolve({ items: [{ id: "TASK-2026-0001-a" }], actor: "ada" }));
+  assert.deepEqual([set.applied, first(present(set.items, "0"), "reason").reason], [0, "NO_SUCH_TASK"]);
   assert.deepEqual(rows(), before, "nothing was written");
   // a member who is not the assignee is still told TASK_NOT_YOURS (the override alone is gated)
-  assert.equal(w.t.taskResolve({ id: "TASK-2026-0001-a", actor: "olga" }).code, "TASK_NOT_YOURS");
+  assert.equal(rowOf(w.t.taskResolve({ id: "TASK-2026-0001-a", actor: "olga" })).code, "TASK_NOT_YOURS");
   // negative controls: a subject in no project; the project discoverable; the administrator invited, the founder joined
   assert.equal(w.t.taskResolve({ id: "TASK-2026-0003-c", actor: "ada", now: iso(NOW) }).ok, true, "a subject every administrator sees");
   assert.equal(w.membership.projectVisibilitySet({ projectId: PRJ, setting: "discoverable", by: "olga", viewer: "member:olga" }).ok, true);
