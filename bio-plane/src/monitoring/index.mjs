@@ -4569,7 +4569,6 @@ export class Monitoring {
   }
 }
 
-/** @type {WeakMap<object, Monitoring>} */
 /* R66: a share's member is taken as the function its kind names when it is a function; what it answers is read
    where it is called. */
 /** @param {unknown} f @returns {f is SweepGrammar} */
@@ -4579,7 +4578,8 @@ const isSweepFence = (f) => typeof f === "function";
 /** @param {unknown} f @returns {f is SweepDueForSlate} */
 const isSweepDueForSlate = (f) => typeof f === "function";
 
-const instances = new WeakMap();
+/** @type {WeakMap<object, Monitoring>} */
+const instances = new WeakMap(/** @type {[object, Monitoring][]} */ ([]));
 /** A host's storage; a storage handed in bare is its own.
  *  @param {MonitoringHost | MonitoringStorage} host @returns {MonitoringStorage} */
 const storageOf = (host) => (host && host.storage ? host.storage : host);
@@ -4606,7 +4606,11 @@ export function monitoringOf(host, deps) {
        whatever `hid` names: these tables name no bundle. A record with no `registerCounts` (a test's stand-in) is not
        asked. */
     if (typeof record.registerCounts === "function")
-      record.registerCounts("monitoring", [...MONITORING_COUNT_KEYS], () => made.counts());
+      record.registerCounts("monitoring", [...MONITORING_COUNT_KEYS], () => {
+        /* the figures, each named, as counts() answers them */
+        const c = made.counts();
+        return { monitorFired: c.monitorFired, monitorTickEpoch: c.monitorTickEpoch, monitorAddressType: c.monitorAddressType };
+      });
     promotion.registerStep("monitoring", { check: (c) => made.gatheringCheck(c) });
     record.registerAuditCheck("monitoring", (image) => made.audit(image));
     promotion.onCommitted("monitoring", (/** @type {CommittedNotice} */ n) => made.actionCommitted(n));
@@ -4650,11 +4654,17 @@ export const DECLARED_OPS = Object.freeze({
     fields: { accepts: [], requires: [] } },
 });
 
+/** The module's routes, each answering as the member it calls.
+ *  @typedef {{monitor: () => Promise<MonitorAnswer>, monitorlook: () => LookAnswer, driveshells: () => DriveShellsAnswer,
+ *  monitoring: () => MonitoringRead, monitorpause: () => PauseAnswer, monitorslate: () => SlateRead,
+ *  monitorset: () => Promise<MonitorSetAnswer>, addressfrequencyset: () => MonitoringRefusal | FrequencySet,
+ *  namedrequestset: () => NamedRequestSetAnswer, namedrequests: () => NamedRequestsAnswer}} MonitoringOps */
 /** The module's routes in the Durable Object (K3), as entries of the plane's store op map (`plane/store.mjs`). `viewer`, `actorClass`
  *  and `actor` are the control plane's stamps, read from the query, so a caller's own copy never wins. The body's
  *  fields each member reads are handed on as sent, each named (one the body lacks is undefined, which the member reads as
  *  absent): each member checks what it reads.
- *  @param {Monitoring} m @param {URL} url @param {unknown} body the request's body, as parsed */
+ *  @param {Monitoring} m @param {URL} url @param {unknown} body the request's body, as parsed
+ *  @returns {MonitoringOps} */
 export function monitoringOps(m, url, body) {
   /** @param {string} k @returns {string | null} */
   const q = (k) => url.searchParams.get(k);

@@ -41,7 +41,7 @@ import { localize } from "../setup-words/index.mjs";
  */
 /** A JSON object's members, each unknown until read; the parsed gathering file is one. @typedef {{[member: string]: unknown}} Members */
 /** A JSON list, its items unknown until read. @typedef {ReadonlyArray<unknown>} List */
-/** A refusal as `mutate` answers it, relayed unchanged. @typedef {{readonly ok: false, readonly reason: string, readonly [member: string]: unknown}} MutateRefusal */
+/** A refusal as `mutate` answers it, relayed unchanged. @typedef {{ok: false, reason: string, [member: string]: unknown}} MutateRefusal */
 /**
  * R77: what `writeGathering` takes: the bundle, the change to the parsed file, the member, the viewer and the Session
  * Log sentence; each is checked, and an absent or malformed one is refused.
