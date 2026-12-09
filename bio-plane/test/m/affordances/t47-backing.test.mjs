@@ -8,6 +8,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { JUSTIFICATION_REFUSALS, RUNGS } from "../../../src/op-grades/index.mjs";
 import { T47_RUNGS } from "../../../src/op-grades/t47.mjs";
+/* Every op t47.mjs grades, written out so each of its rungs is read by a name the checker reads (S3); the list test
+   holds it to t47.mjs's own keys. */
+/** @type {Array<keyof typeof T47_RUNGS>} */
+const T47_OPS = ["drawquestion", "projectbarset", "monitorset", "grouplogoset", "grouplanguagesset", "signrequest"];
 import { recordOf, RECORD_SCHEMA } from "../../../src/record-core/index.mjs";
 import { membershipOf } from "../../../src/membership/index.mjs";
 import { promotionOf } from "../../../src/promotion/index.mjs";
@@ -22,6 +26,7 @@ const dump = (sql) => JSON.stringify([...sql.exec("SELECT name FROM sqlite_maste
   .map(({ name }) => [name, [...sql.exec(`SELECT * FROM "${name}"`)]]));
 const reasoned = (why) => (why === undefined ? {} : { reason: why });
 
+/** @param {keyof typeof T47_RUNGS} op one of t47.mjs's ops, written out at each call */
 function backed(op, code, scene) {
   assert.ok(DRIVEN.includes(op), op);
   assert.equal(T47_RUNGS[op], "reasoned", op);
@@ -78,5 +83,6 @@ test("R19: strength's projectbarset, graded `reasoned` (op-grades R36), is refus
 });
 
 test("R19: the ops driven here are exactly those op-grades' t47.mjs grades `reasoned`", () => {
-  assert.deepEqual([...DRIVEN].sort(), Object.keys(T47_RUNGS).filter((op) => T47_RUNGS[op] === "reasoned").sort());
+  assert.deepEqual(T47_OPS, Object.keys(T47_RUNGS), "every op t47.mjs grades is named here");
+  assert.deepEqual([...DRIVEN].sort(), T47_OPS.filter((op) => T47_RUNGS[op] === "reasoned").sort());
 });

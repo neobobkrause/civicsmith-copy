@@ -7,6 +7,13 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { JUSTIFICATION_REFUSALS, RUNGS } from "../../../src/op-grades/index.mjs";
 import { T45_RUNGS } from "../../../src/op-grades/t45.mjs";
+/* Every op t45.mjs grades, written out so each of its rungs is read by a name the checker reads (S3); the list test
+   holds it to t45.mjs's own keys. */
+/** @type {Array<keyof typeof T45_RUNGS>} */
+const T45_OPS = ["publishcheck", "filingsecondapprove", "scenariosetaside", "scenariorestore", "planpause",
+  "planresume", "actionscope", "projectscopeset", "projectapprovalset", "successrevise", "cureunlink", "ruledraft",
+  "rulewithdraw", "followend", "actionpromise", "actionreplybearing", "actionbearingpropose", "curelink",
+  "matteroutcomeset", "plancomment", "declaredstakeset"];
 
 /* Each op driven below, by its owner, is recorded as it is driven; the last test holds the set to the ops t45.mjs grades. */
 const DRIVEN = new Set();
@@ -20,6 +27,7 @@ const dump = (sql) => JSON.stringify([...sql.exec("SELECT name FROM sqlite_maste
 /* The backing of one op: graded `reasoned` in t45.mjs and RUNGS; for each reasonless `why`, over a fresh scene, refused
    with `code`, in the family, writing nothing; over a fresh scene, with a reason, accepted. `scene()` answers
    `{ w, act(why) }`, `act` calling the owner's method with `why` in its reason field (absent when `undefined`). */
+/** @param {keyof typeof T45_RUNGS} op one of t45.mjs's ops, written out at each call */
 async function backed(op, code, scene, { whys = WHYLESS } = {}) {
   DRIVEN.add(op);
   assert.equal(T45_RUNGS[op], "reasoned", op);
@@ -106,7 +114,9 @@ test("R19: consequences' successrevise, graded `reasoned` (op-grades R32), is re
     const cid = w.figure("INFO-2026-0001-report", "The City published both reports; restored 1,000");
     const s = w.c.successRecord({ project: w.P, matter: { plan: "PLN-2026-0001", matter: "M1" },
       statement: "The City published both reports", changed_on: "2026-05-14", evidence: [cid], author: V("alice") });
+    assert.ok(!(s instanceof Promise), "successRecord answers at once");
     assert.equal(s.ok, true, JSON.stringify(s).slice(0, 300));
+    if (s.ok !== true) assert.fail(JSON.stringify(s).slice(0, 300));
     return { w, act: (why) => w.c.successRevise({ id: s.id, statement: "restated", ...reasoned(why), author: V("alice") }) };
   });
 });
@@ -151,7 +161,8 @@ async () => {
 
 /* ---- the list ---- */
 test("R19: every op op-grades' t45.mjs grades `reasoned` is driven here", () => {
-  const graded = Object.keys(T45_RUNGS).filter((op) => T45_RUNGS[op] === "reasoned").sort();
+  assert.deepEqual(T45_OPS, Object.keys(T45_RUNGS), "every op t45.mjs grades is named here");
+  const graded = T45_OPS.filter((op) => T45_RUNGS[op] === "reasoned").sort();
   assert.ok(graded.length > 0);
   assert.deepEqual([...DRIVEN].sort(), graded);
 });
