@@ -3,14 +3,30 @@
    hand-building monitoring's answer (an unread flagged read, a tick's answer, the plan and queue reads). Each is checked by
    `fixtures.test.mjs`, which calls it and compares the real answer. */
 import { world, serve, DAEMON, NOW_MS } from "./fixture.mjs";
+/** @import { World } from "./fixture.mjs" */
+
+/* Each fixture hands back what monitoring's own members answer (`flagged`, `monitor`, and the reads below), read as the
+   member gives it until the member states its answer. */
 
 const DAY = 24 * 3600000;
+/** An instant as the record writes it, to the second. @param {number} ms @returns {string} */
 const iso = (ms) => new Date(ms).toISOString().replace(/\.\d+Z$/, "Z");
+/** One tick of `id` by the daemon: monitor's own answer. @param {World} w @param {string} id */
 const tick = (w, id) => w.m.monitor({ bundleId: id, viewer: DAEMON, actorClass: "machine", actor: DAEMON });
+/** The source address of a fixture's document. @param {string} n @returns {string} */
 const LOC = (n) => `https://records.example.org/fx-${n}.txt`;
+/** `step(1)` to `step(n)`, each after the last has answered, and their answers in order.
+ *  @template T @param {number} n @param {(i: number) => Promise<T>} step @returns {Promise<T[]>} */
+async function inTurn(n, step) {
+  /** @type {T[]} */
+  const out = [];
+  for (let i = 1; i <= n; i++) out.push(await step(i));
+  return out;
+}
 
 /** R48: `flagged({viewer, limit})` as it answers when the read cannot be made (the projection it reads is gone): `{ok: false,
- *  reason: null, items: [], limit, truncated: false, detail}`, the detail in words, never a throw. */
+ *  reason: null, items: [], limit, truncated: false, detail}`, the detail in words, never a throw.
+ *  @param {{ limit?: number | null }} [opts] null or absent asks the default limit */
 export function flaggedRefusal({ limit = null } = {}) {
   const w = world();
   w.st.db.exec(`DROP TABLE bundle_projection`);
@@ -20,22 +36,23 @@ export function flaggedRefusal({ limit = null } = {}) {
 /** R1–R10: the real `monitor({bundleId})` answer `{status, body}` of a monitored document ticked `ticks` times, one tick a
  *  day of the test's clock (the first at `NOW_MS`). `kind` is `modified` (the source serves new bytes at every tick: the
  *  answer is `modified` and carries `capture.sha256`, a distinct digest for each tick) or `unchanged` (the source serves
- *  the captured bytes: `capture` is null). `answers` has one entry per tick; `answer` is the last. */
+ *  the captured bytes: `capture` is null). `answers` has one entry per tick; `answer` is the last.
+ *  @param {{ ticks?: number, kind?: string }} [opts] any other kind throws */
 export async function monitorAnswer({ ticks = 1, kind = "modified" } = {}) {
   if (kind !== "modified" && kind !== "unchanged") throw new Error(`monitorAnswer: no kind "${kind}"`);
   const w = world();
   const id = "INFO-2026-0601-tick", loc = LOC("tick");
   w.monitored(id, loc, "tick v0", { freq: "daily" });
-  const answers = [];
-  for (let i = 1; i <= ticks; i++) {
+  const answers = await inTurn(ticks, (i) => {
     w.clock.ms = NOW_MS + (i - 1) * DAY;
     w.net.routes[loc] = serve(kind === "modified" ? `tick v${i}` : "tick v0");
-    answers.push(await tick(w, id));
-  }
+    return tick(w, id);
+  });
   return { world: w, bundleId: id, locator: loc, kind, answers, answer: answers[ticks - 1] };
 }
 
 /* The reads queue-producers, machinery-producers, queue and scheduler make of monitoring over one world, at `now`. */
+/** @param {World} w @param {string} viewer @param {number} now */
 const readsOf = (w, viewer, now) => ({
   monitoring: w.m.monitoring({ viewer, now }),
   archiveEligible: w.m.archiveEligible(now),
@@ -70,7 +87,9 @@ export async function monitoringReads() {
   w.clock.ms = now - 25 * 3600e3;
   await tick(w, ids.removed);
   w.clock.ms = now;
-  for (const k of ["modified", "removed", "quiet"]) await tick(w, ids[k]);
+  /** @type {("modified" | "removed" | "quiet")[]} */
+  const ticked = ["modified", "removed", "quiet"];
+  for (const k of ticked) await tick(w, ids[k]);
   w.monitored(ids.due, LOC("due"), "due v1", { freq: "daily" });
   const at = "2026-09-20T00:00:00Z";
   const addresses = { gone: "https://gone.example.org/fx-gone", young: "https://gone.example.org/fx-young" };
