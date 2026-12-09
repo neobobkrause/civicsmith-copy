@@ -2704,6 +2704,36 @@ export class Monitoring {
   /** R19: the cadence tick, at most 50 due subjects by R1–R10, called in process (R23). `rank` is the scheduler's (its
    *  R10, N224): given it, the tick reads at most ten times its batch of due subjects in R16's order and checks its
    *  batch in the rank's order. */
+  /** R19, REC-191: one subject the cadence tick checked: its bundle and frequency, the tick's status and whether it raised
+   *  a re-evaluation, beside the plan's own account of its address, each member as the plan states it.
+   *  @typedef {{readonly bundle: unknown, readonly frequency: unknown, readonly status: unknown, readonly reeval_raised: boolean,
+   *  readonly [member: string]: unknown}} CadenceChecked */
+  /** R19: one subject whose tick failed, with why, beside the plan's own account of its address.
+   *  @typedef {{readonly bundle: unknown, readonly frequency: unknown, readonly reason: unknown,
+   *  readonly [member: string]: unknown}} CadenceFailed */
+  /** R67 (N534): the watched dockets a cadence tick read, each entry as the docket read states it: how many were due, then
+   *  those read, unreadable, governed (left due) and failed.
+   *  @typedef {{due: number, read: Fields[], unreadable: Fields[], governed: Fields[], failed: Fields[]}} DocketsRead */
+  /** R28 (K1096): the named requests a cadence tick gathered: how many were due, the attempts that filed (`captured`, or
+   *  `held` when the record already held the bytes), those that did not, and those skipped with why.
+   *  @typedef {{due: number, captured: GatherEntry[], failed: GatherEntry[], skipped: GatherSkipped[]}} RequestsGathered */
+  /** R28, K1102: a request the tick did not try, and why. @typedef {{bundle: string, request: string, reason: string}} GatherSkipped */
+  /** R19, R30, R45: the cadence tick's answer: paused, it fetches nothing and states what is due; busy, another run of it
+   *  is under way (R22); else what it checked, skipped, failed and left unscheduled, the dockets it read and the requests
+   *  it gathered.
+   *  @typedef {{configured: true, paused: PauseState, at: string, candidates: number, ticked: CadenceChecked[],
+   *  skipped: unknown[], failed: CadenceFailed[], unscheduled: readonly Fields[], watched: DocketsRead,
+   *  gathered: RequestsGathered}
+   *  | {configured: true, busy: true, paused: PauseState, candidates: number, ticked: CadenceChecked[], skipped: unknown[],
+   *  failed: CadenceFailed[], unscheduled: readonly Fields[]}
+   *  | {configured: true, paused: PauseState, at: string, epoch: number, monitored: number, addresses: number,
+   *  candidates: number, next: number | null, ticked: CadenceChecked[], skipped: unknown[], failed: CadenceFailed[],
+   *  unscheduled: readonly Fields[], watched: DocketsRead, gathered: RequestsGathered}} CadenceTickAnswer */
+  /** @import { PauseState } from "./named-requests.mjs" */
+  /** @import { AcquireBody, AnswerValue, CaptureDocument } from "../acquisition/index.mjs" */
+  /** @param {number} now the tick's instant, ms since the epoch; a value that is not a finite number reads the clock
+   *  @param {((items: object[], now: number) => unknown) | null} [rank] the scheduler's rank; none keeps the plan's order
+   *  @returns {Promise<CadenceTickAnswer>} */
   async cadenceTick(now, rank = null) {
     const pause = this.paused();
     const at = stampInstant("second", Number.isFinite(now) ? now : this.now());
@@ -2733,7 +2763,12 @@ export class Monitoring {
     const batch = this.#ranked(read, (d) => ({ kind: d.address ? "address" : "bundle", id: d.address || d.bundle,
       waitingSince: d.due_at > 0 ? d.due_at : null, ...(d.interval_ms ? { cadenceMs: d.interval_ms } : {}) }),
       rank, nowMs).slice(0, MONITOR_CADENCE_BATCH);
-    const ticked = [], skipped = [], failed = [];
+    /** @type {CadenceChecked[]} */
+    const ticked = [];
+    /** @type {unknown[]} */
+    const skipped = [];
+    /** @type {CadenceFailed[]} */
+    const failed = [];
     let claimSkipped = 0;
     for (const d of batch) {
       if (!this.#claimFire("monitor-cadence", d.bundle, epoch)) { skipped.push(d.bundle); continue; }
@@ -2741,9 +2776,8 @@ export class Monitoring {
       /* REC-191: each entry carries the plan's whole account of its ADDRESS — the
          versions it stands for, which source set its frequency, and anything stated. */
       const { bundle: _b, frequency: _f, due_at: _d, why: _w, interval_ms: _i, ...of } = d;
-      (r.ok ? ticked : failed).push(r.ok
-        ? { bundle: d.bundle, frequency: d.frequency, status: r.status, reeval_raised: r.reeval, ...of }
-        : { bundle: d.bundle, frequency: d.frequency, reason: r.reason, ...of });
+      if (r.ok) ticked.push({ bundle: d.bundle, frequency: d.frequency, status: r.status, reeval_raised: r.reeval, ...of });
+      else failed.push({ bundle: d.bundle, frequency: d.frequency, reason: r.reason, ...of });
     }
     /* R67, R68 (N534): the due watched dockets, after the batch's addresses and before the named requests, within the
        same budget of 50 fetches, oldest due first (or in the rank's order, each offered as a docket); each read attempted
@@ -2751,6 +2785,7 @@ export class Monitoring {
        A read case-import refused or that threw keeps the epoch open (R21). */
     let budget = MONITOR_CADENCE_BATCH - batch.length;
     const dockets = this.#watches(nowMs);
+    /** @type {DocketsRead} */
     const watched = { due: dockets.due.length, read: [], unreadable: [], governed: [], failed: [] };
     const dueWatches = this.#ranked(typeof rank === "function" ? dockets.due.slice(0, MONITOR_CADENCE_BATCH * MONITOR_RANK_READ) : dockets.due,
       (x) => ({ kind: "docket", id: x.import, waitingSince: x.due_at > 0 ? x.due_at : null }), rank, nowMs);
@@ -2759,7 +2794,11 @@ export class Monitoring {
       if (!this.#claimFire("monitor-cadence", `docket:${x.import}`, epoch)) { claimSkipped++; continue; }
       budget--;
       const r = await this.#readDocket(x, at);
-      watched[r.kind].push(r.entry);
+      /* each of the four kinds the read answers, by name */
+      if (r.kind === "read") watched.read.push(r.entry);
+      else if (r.kind === "unreadable") watched.unreadable.push(r.entry);
+      else if (r.kind === "governed") watched.governed.push(r.entry);
+      else watched.failed.push(r.entry);
     }
     /* R28 (K1096): the due named requests, after the batch's addresses and the dockets, within the same budget of 50
        fetches; each locator a request tries spends one. A request claimed by an unfinished tick is skipped as an address
@@ -2767,8 +2806,10 @@ export class Monitoring {
     const g = this.gathering(nowMs);
     /* K1102: a bundle whose daemon block says enabled: false runs none of its requests, each stated as skipped with the
        reason; a bundle's tick_budget bounds the locators tried for it in this tick, within the 50. */
+    /** @type {RequestsGathered} */
     const gathered = { due: g.due.length, captured: [], failed: [],
                        skipped: g.disabled.map((q) => ({ bundle: q.bundle, request: q.id, reason: q.reason })) };
+    /** @type {Map<string, number>} the locators tried for each bundle in this tick */
     const spentBy = new Map();
     for (const q of g.due) {
       if (budget <= 0) break;
@@ -2807,6 +2848,18 @@ export class Monitoring {
    * Standing intent: the named requests (R28, K1096)
    * ================================================================== */
 
+  /** R28: one open named request as `gathering` reads it from its bundle's `data/gathering.json`: its bundle and id, the
+   *  public https locators it tries in order, its cadence as written, its last attempt that was not governed, its
+   *  target's text, and (K1102) the locators its bundle's daemon block lets one tick try.
+   *  @typedef {{bundle: string, id: string, locators: string[], cadence: unknown, last_attempt: string | null,
+   *  target: string | null, tick_budget?: number}} GatheringRequest */
+  /** R28: the open named requests: those due (each with the instant it fell due, 0 for never attempted), the earliest
+   *  instant one not yet due falls due, those the daemon does not run and those its bundle's daemon block holds off, each
+   *  with why, and how many were read.
+   *  @typedef {{due: (GatheringRequest & {due_at: number})[], next: number | null,
+   *  unscheduled: (GatheringRequest & {reason: string})[], disabled: (GatheringRequest & {reason: string})[],
+   *  open: number}} GatheringPlan */
+
   /** R28: the open named requests of every `data/gathering.json` the record holds (read as the daemon, which D-15
    *  leaves unfiltered: the daemon fetches what store state authorizes, R36), each with when it is due by R14's interval
    *  from its last attempt: never attempted, due now; no cadence, once; `none`, never (stated in `unscheduled`).
@@ -2814,32 +2867,49 @@ export class Monitoring {
    *  not yet due falls due; `open` how many open requests were read. The bundle's own `daemon` block governs its
    *  requests (K1102): `enabled: false` runs none of them (each in `disabled`, never due); `tick_budget`, a
    *  non-negative integer, is carried on each request as `tick_budget`, the locators the tick may try for that bundle.
-   *  Writes nothing. */
+   *  Writes nothing.
+   *  @param {unknown} [now] the instant, ms since the epoch; absent, null or empty reads the clock
+   *  @returns {GatheringPlan} */
   gathering(now = null) {
     const nowMs = Number.isFinite(Number(now)) && now !== null && now !== "" ? Number(now) : this.now();
-    const files = this.#rows(`SELECT f.bundle_id AS bundle_id, f.content AS content FROM files f
-                               WHERE f.path = 'data/gathering.json' ORDER BY f.bundle_id`);
+    const files = /** @type {{bundle_id: string, content: SqlValue}[]} record-core's `files` rows, as its schema holds them */ (
+      this.#rows(`SELECT f.bundle_id AS bundle_id, f.content AS content FROM files f
+                               WHERE f.path = 'data/gathering.json' ORDER BY f.bundle_id`));
+    /** @type {Map<string, string>} each request's last attempt that was not governed */
     const last = new Map();
-    for (const r of this.#rows(`SELECT bundle_id, request_id, MAX(at) AS at FROM monitor_gathering_run
-                                 WHERE outcome <> 'governed' GROUP BY bundle_id, request_id`))
+    for (const r of /** @type {{bundle_id: string, request_id: string, at: string}[]} decodes its own table's rows */ (
+      this.#rows(`SELECT bundle_id, request_id, MAX(at) AS at FROM monitor_gathering_run
+                                 WHERE outcome <> 'governed' GROUP BY bundle_id, request_id`)))
       last.set(`${r.bundle_id}#${r.request_id}`, r.at);
-    const due = [], unscheduled = [], disabled = [];
-    let next = null, open = 0;
+    /** @type {(GatheringRequest & {due_at: number})[]} */
+    const due = [];
+    /** @type {(GatheringRequest & {reason: string})[]} */
+    const unscheduled = [];
+    /** @type {(GatheringRequest & {reason: string})[]} */
+    const disabled = [];
+    /** @type {number | null} */
+    let next = null;
+    let open = 0;
     for (const f of files) {
+      /** @type {unknown} */
       let g = null;
       try { g = typeof f.content === "string" ? JSON.parse(f.content) : null; } catch { g = null; }
-      if (!g || typeof g !== "object") continue;
-      const daemon = g.daemon && typeof g.daemon === "object" && !Array.isArray(g.daemon) ? g.daemon : null;
+      if (!isFields(g)) continue;
+      const daemon = isFields(g.daemon) && !Array.isArray(g.daemon) ? g.daemon : null;
       const off = !!daemon && daemon.enabled === false;
-      const tickBudget = daemon && Number.isInteger(daemon.tick_budget) && daemon.tick_budget >= 0 ? daemon.tick_budget : null;
-      for (const r of Array.isArray(g.requests) ? g.requests : []) {
-        if (!r || typeof r !== "object" || r.status !== "open" || typeof r.id !== "string" || !r.id) continue;
-        const locators = (Array.isArray(r.locators) ? r.locators : []).filter((l) => typeof l === "string" && isPublicHttpsLocator(l));
+      const tickBudget = daemon && typeof daemon.tick_budget === "number" && Number.isInteger(daemon.tick_budget)
+        && daemon.tick_budget >= 0 ? daemon.tick_budget : null;
+      for (const r of isList(g.requests) ? g.requests : []) {
+        if (!isFields(r) || r.status !== "open" || typeof r.id !== "string" || !r.id) continue;
+        /* the public https locators, in the request's order */
+        const locators = (isList(r.locators) ? r.locators : [])
+          .flatMap((l) => (typeof l === "string" && isPublicHttpsLocator(l) ? [l] : []));
         if (!locators.length) continue;
         open++;
         const at = last.get(`${f.bundle_id}#${r.id}`) ?? null;
+        /** @type {GatheringRequest} */
         const q = { bundle: f.bundle_id, id: r.id, locators, cadence: r.cadence ?? null, last_attempt: at,
-                    target: r.target && typeof r.target.text === "string" ? r.target.text : null,
+                    target: isFields(r.target) && typeof r.target.text === "string" ? r.target.text : null,
                     ...(tickBudget !== null ? { tick_budget: tickBudget } : {}) };
         if (off) { disabled.push({ ...q, reason: localize("monitoring.bundle_daemon_block", "its bundle's daemon block says enabled: false, so the daemon runs none of its requests") }); continue; }
         if (r.cadence === "none") { unscheduled.push({ ...q, reason: localize("monitoring.cadence_none_daemon", "its cadence is none: the daemon does not run it") }); continue; }
@@ -2864,23 +2934,38 @@ export class Monitoring {
    *  authority. New bytes land as an Information bundle at `collected` (§2, §4); bytes the record already holds land
    *  nothing. A governed refusal is our pacing: the request is left due, and its mirrors are not tried in its place.
    *  The attempt is recorded. Answers `{spent, entry}`. */
+  /** R28: one locator an attempt tried: what came of it, the source's status where it answered, and why it failed.
+   *  @typedef {{locator: string, outcome: "held" | "captured" | "governed" | "failed", status: number | null,
+   *  reason: AnswerValue}} GatherTry */
+  /** R28: one attempt at a named request as the cadence tick states it: its bundle and request, what came of it, each
+   *  locator tried; when one filed, its locator, the capture's digest and grade and whether the record already held it;
+   *  and the landing of new bytes (`#land`).
+   *  @typedef {{bundle: string, request: string, outcome: "held" | "captured" | "governed" | "failed", tried: GatherTry[],
+   *  locator?: string, sha?: string, grade?: AnswerValue, existed?: boolean, landed?: LandAnswer}} GatherEntry */
+  /** @param {GatheringRequest} q @param {number} budget the locators it may try @param {number} nowMs */
   async #gather(q, budget, nowMs) {
     const at = stampInstant("second", nowMs);
+    /** @type {GatherTry[]} */
     const tried = [];
-    let spent = 0, filed = null, governed = false;
+    let spent = 0, governed = false;
+    /** @type {{locator: string, doc: CaptureDocument, existed: boolean} | null} the locator that filed */
+    let filed = null;
     for (const locator of q.locators) {
       if (spent >= budget) break;
       spent++;
-      let out = null, status = null;
+      /** @type {AcquireBody | null} */
+      let out = null;
+      /** @type {number | null} */
+      let status = null;
       try {
         const r = await this.capture.acquire({}, { cls: "daemon", member: false, captureRequest: {
           locator, purpose: GATHERING_PURPOSE, agent: null, render: false } });
         out = r && r.body;
         status = r && Number.isFinite(Number(r.status)) ? Number(r.status) : null;
-      } catch (e) { out = { ok: false, reason: String(e && e.message || e).slice(0, 160) }; }
+      } catch (e) { out = { ok: false, reason: thrownText(e).slice(0, 160) }; }
       const doc = out && out.ok && out.document;
       if (doc && doc.capture && /^[0-9a-f]{64}$/.test(String(doc.capture.sha256 || ""))) {
-        filed = { locator, doc, existed: out.existed === true };
+        filed = { locator, doc, existed: !!out && out.existed === true };
         tried.push({ locator, outcome: filed.existed ? "held" : "captured", status: null, reason: null });
         this.#gatheringLook(q, locator, { state: "PRESENT", resultKind: "capture", resultRef: doc.capture.sha256,
           detail: filed.existed ? `gathered for ${q.id}; the bytes served are a capture the record already holds`
@@ -2896,37 +2981,45 @@ export class Monitoring {
         break;
       }
       tried.push({ locator, outcome: "failed", status: srcStatus, reason });
-      this.#gatheringLook(q, locator, monitorObservationFor(srcStatus === 404 || srcStatus === 410
-        ? { outcome: "removed", httpStatus: srcStatus }
-        : { outcome: "unreachable", reason: srcStatus != null ? `the source answered ${srcStatus}` : reason }), at);
+      this.#gatheringLook(q, locator, srcStatus === 404 || srcStatus === 410
+        ? monitorObservationFor({ outcome: "removed", httpStatus: srcStatus })
+        : monitorObservationFor({ outcome: "unreachable", reason: srcStatus != null ? `the source answered ${srcStatus}` : reason }), at);
     }
+    /** @type {LandAnswer | null} */
     let landed = null;
     if (filed && !filed.existed) landed = this.#land(q, filed, at);
     const outcome = filed ? (filed.existed ? "held" : "captured") : governed ? "governed" : "failed";
     const cap = filed ? filed.doc.capture : null;
     try {
-      const seq = this.#one(`SELECT COALESCE(MAX(seq), 0) + 1 AS n FROM monitor_gathering_run WHERE bundle_id = ? AND request_id = ?`,
-                            q.bundle, q.id).n;
+      const seq = /** @type {{n: number}} its own table's one row */ (
+        this.#one(`SELECT COALESCE(MAX(seq), 0) + 1 AS n FROM monitor_gathering_run WHERE bundle_id = ? AND request_id = ?`,
+                  q.bundle, q.id)).n;
       this.sql.exec(`INSERT INTO monitor_gathering_run (bundle_id, request_id, seq, at, outcome, locator, tried, capture_sha, grade,
                      landed, detail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, q.bundle, q.id, seq, at, outcome,
                     filed ? filed.locator : null, JSON.stringify(tried), cap ? cap.sha256 : null, cap && cap.grade != null ? String(cap.grade) : null,
                     landed && landed.ok ? landed.bundle_id : null, landed && !landed.ok ? landed.detail ?? null : null);
     } catch { /* an unrecorded attempt is asked again: the request stays due */ }
     if (spent === 0) return { spent, entry: null };
-    return { spent, entry: { bundle: q.bundle, request: q.id, outcome, tried,
-      ...(filed ? { locator: filed.locator, sha: cap.sha256, grade: cap.grade ?? null, existed: filed.existed } : {}),
-      ...(landed ? { landed } : {}) } };
+    /** @type {GatherEntry} */
+    const entry = { bundle: q.bundle, request: q.id, outcome, tried,
+      /* the capture is the filed document's (`cap`) */
+      ...(filed ? { locator: filed.locator, sha: filed.doc.capture.sha256, grade: filed.doc.capture.grade ?? null,
+                    existed: filed.existed } : {}),
+      ...(landed ? { landed } : {}) };
+    return { spent, entry };
   }
 
   /** R28: one look of the request's attempt at a locator, through observation-log's one append: authority the request
-   *  (`sweep`, OBSERVATION-LOG-DESIGN.md §4.1), level document, subject the locator's normalised address. */
+   *  (`sweep`, OBSERVATION-LOG-DESIGN.md §4.1), level document, subject the locator's normalised address.
+   *  @param {GatheringRequest} q @param {string} locator @param {MonitorObservation | null} row @param {string} at */
   #gatheringLook(q, locator, row, at) {
     if (!row) return;
     try {
       this.observationLog.observe({ actorClass: "plane", actor: null, authorityKind: "sweep", authority: q.id,
         level: "document", subjectKind: "address", subject: normalizeAddress(locator), state: row.state,
-        governed: row.governed === true, condition: row.condition || null, resultKind: row.resultKind || null,
-        resultRef: row.resultRef || null, detail: row.detail }, at);
+        governed: "governed" in row && row.governed === true, condition: ("condition" in row && row.condition) || null,
+        resultKind: ("resultKind" in row && row.resultKind) || null, resultRef: ("resultRef" in row && row.resultRef) || null,
+        detail: row.detail }, at);
     } catch { /* a look that could not be written does not undo the attempt */ }
   }
 
@@ -2935,11 +3028,24 @@ export class Monitoring {
    *  the request's id and its bundle named as the authorisation, in the request's bundle's project. `say`, when given
    *  (R65's `land`, for the link sweep), supplies the bundle's `title`, `summary`, `notes` and `trigger`. Answers `{ok:
    *  true, bundle_id, state}`, or `{ok: false, reason, detail}` with the promotion's refusal relayed; never throws. */
+  /** R28, R65: the request new bytes land for: its id, its bundle, its locators in order and its target's text.
+   *  @typedef {{readonly id: string, readonly bundle: string, readonly locators: readonly string[],
+   *  readonly target: string | null}} LandRequest */
+  /** R28, R65: what filed the bytes: the locator, and capture's `document` for it.
+   *  @typedef {{readonly locator: string, readonly doc: CaptureDocument}} LandFiled */
+  /** R65: the words a sweep's landing gives its bundle in place of a named request's.
+   *  @typedef {{readonly title: string, readonly summary: string, readonly notes: string, readonly trigger: string}} LandSay */
+  /** R28, R65: a landing's answer: the bundle landed and its state, or the promotion's refusal relayed (its code, or
+   *  null where it named none) with its detail. @typedef {{ok: true, bundle_id: string, state: string}
+   *  | {ok: false, reason: unknown, detail: string}} LandAnswer */
+  /** @param {LandRequest} q @param {LandFiled} filed @param {string} at @param {LandSay | null} [say]
+   *  @returns {LandAnswer} */
   #land(q, filed, at, say = null) {
     try {
       const doc = filed.doc, cap = doc.capture;
       if (typeof doc.file !== "string" || !Number.isSafeInteger(cap.bytes))
         return { ok: false, reason: null, detail: "capture's answer named no primary file and size to land" };
+      /** @param {string} t */
       const enc = (t) => { const b = new TextEncoder().encode(t); return { text: t, bytes: b.length, sha256: createSha256().update(b).hex() }; };
       const home = this.#one(`SELECT project FROM bundles WHERE bundle_id = ?`, q.bundle);
       const project = home && typeof home.project === "string" && home.project ? home.project : null;
@@ -2966,10 +3072,14 @@ export class Monitoring {
           `Trigger: ${say ? say.trigger : `named request ${q.id} (${q.bundle})`}`,
           localize("monitoring.changes_created_daemon", "Changes: created from the daemon's capture for the named request."), "",
           "## Review Notes", ""].join("\n");
-        const blob = (f) => (f && typeof f.file === "string" && /^[0-9a-f]{64}$/.test(String(f.sha256 || ""))
+        /* a file of capture's answer (an object, never a list) carried by its blob */
+        /** @param {AnswerValue} f */
+        const blob = (f) => (f && typeof f === "object" && !Array.isArray(f) && typeof f.file === "string"
+          && /^[0-9a-f]{64}$/.test(String(f.sha256 || ""))
           && Number.isSafeInteger(f.bytes) ? { path: f.file, blobSha: f.sha256, sha256: f.sha256, bytes: f.bytes } : null);
         const blobs = [blob({ file: doc.file, sha256: cap.sha256, bytes: cap.bytes }), blob(doc.shell),
-                       ...(Array.isArray(doc.parts) ? doc.parts.map(blob) : [])].filter(Boolean);
+                       ...(Array.isArray(doc.parts) ? doc.parts.map(blob) : [])].filter((f) => f !== null);
+        /** @type {Set<string>} */
         const seen = new Set();
         const files = [{ path: "bundle.md", ...enc(md) },
                        { path: "data/provenance.json", ...enc(JSON.stringify({ documents: [doc] }, null, 2)) },
@@ -2996,6 +3106,7 @@ export class Monitoring {
      flag; what a change MEANS is not a mechanical judgement") all run once, in one path that cannot drift. This
      consumer supplies only a bundle id — every judgement in the tick is `monitor`'s (R36) — and reads as this module's
      machine viewer, which D-15 leaves unfiltered. No credential is spent: nothing leaves the Durable Object. */
+  /** @param {unknown} bundleId the plan's version, handed to `monitor` as read */
   async #fireMonitorTick(bundleId) {
     try {
       const r = await this.monitor({ bundleId, viewer: MONITOR_VIEWER, actorClass: "machine", actor: MONITOR_VIEWER });
@@ -3003,7 +3114,7 @@ export class Monitoring {
       if (out && out.ok) return { ok: true, status: out.status ?? null, reeval: !!out.reeval_raised };
       return { ok: false, reason: (out && (out.reason || out.error)) || `status ${r && r.status}` };
     } catch (e) {
-      return { ok: false, reason: String(e && e.message || e) };
+      return { ok: false, reason: thrownText(e) };
     }
   }
 
@@ -3011,6 +3122,7 @@ export class Monitoring {
      the chain is built once. A caller supplies no hop, no replay URL and no CDX evidence: acquire re-checks
      eligibility and builds the archive hop from the record IT fetched, which is exactly why the invocation names
      only the document address (R36). The daemon class is the one the archive arm admits for a monitoring path. */
+  /** @param {unknown} address the document address, handed to `acquire` as read */
   async #fireArchiveFallback(address) {
     try {
       const r = await this.capture.acquire({ via: "archive.org", address }, { cls: "daemon" });
@@ -3022,7 +3134,7 @@ export class Monitoring {
         sha: doc.capture && doc.capture.sha256 };
       return { ok: false, reason: (out && (out.reason || out.error)) || `status ${r && r.status}` };
     } catch (e) {
-      return { ok: false, reason: String(e && e.message || e) };
+      return { ok: false, reason: thrownText(e) };
     }
   }
 
@@ -3046,6 +3158,24 @@ export class Monitoring {
    *  A Drive address that is not a document (folder, file, published, unknown)
    *  is COUNTED in `not_documents` by shape — CAP-8 refuses to watch those, so
    *  they carry no shell baseline this remedy could fix. */
+  /** @import { DriveBaselineVerdict, DriveRegisterRows } from "../drive.mjs" */
+  /** D-525: what the sweep states of each Drive document it walked: its bundle, address and whether it is monitored, its
+   *  export address and editor kind, read as the projection holds them.
+   *  @typedef {{bundle: SqlValue | undefined, locator: SqlValue | undefined, monitored: boolean, export_address: string,
+   *  kind: string}} DriveShellBase */
+  /** D-525: the remedy named for a shell: the re-acquire of the document address, which CAP-8 routes through the export.
+   *  @typedef {{op: "acquire", locator: SqlValue | undefined, fetches: string, files: string, then: string}} DriveReacquire */
+  /** D-525: a classified Drive document: `classifyDriveBaseline`'s verdict beside what the sweep states of it, whether its
+   *  retrieval records were cut at their bound, and, for a shell, the remedy.
+   *  @typedef {DriveShellBase & DriveBaselineVerdict & {retrievals_truncated?: true, reacquire?: DriveReacquire}} DriveShellEntry */
+  /** D-525: the sweep's answer over one page: the documents by verdict, those whose register could not be read, the
+   *  Drive addresses that are not documents counted by shape, the bound applied and the cursor to continue.
+   *  @typedef {{ok: true, generated: string, swept: number, limit: number, truncated: boolean,
+   *  cursor: SqlValue | null | undefined, drive: number, shells: DriveShellEntry[], export: DriveShellEntry[],
+   *  undetermined: DriveShellEntry[], no_baseline: DriveShellEntry[], unreadable: (DriveShellBase & {reason: string})[],
+   *  not_documents: {[shape: string]: number}, counts: {drive: number, shells: number, export: number,
+   *  undetermined: number, no_baseline: number, unreadable: number}}} DriveShellsAnswer */
+  /** @param {DriveShellsArgs} [args] @returns {DriveShellsAnswer} */
   driveShells({ viewer = null, limit = null, after = null } = {}) {
     const gate = viewerPredicate(viewer);
     /* PAGED, op=projection's envelope: the per-bundle reads below run once per row, so the row source is
@@ -3063,7 +3193,18 @@ export class Monitoring {
     /* One row past the bound, so `truncated` says MORE EXIST rather than "the page happened to be full". */
     const truncated = raw.length > cap;
     const rows = truncated ? raw.slice(0, cap) : raw;
-    const shells = [], exported = [], undetermined = [], noBaseline = [], unreadable = [], notDocuments = {};
+    /** @type {DriveShellEntry[]} */
+    const shells = [];
+    /** @type {DriveShellEntry[]} */
+    const exported = [];
+    /** @type {DriveShellEntry[]} */
+    const undetermined = [];
+    /** @type {DriveShellEntry[]} */
+    const noBaseline = [];
+    /** @type {(DriveShellBase & {reason: string})[]} */
+    const unreadable = [];
+    /** @type {{[shape: string]: number}} */
+    const notDocuments = {};
     let driveLinked = 0;
     for (const r of rows) {
       const drive = readDriveAddress(r.locator);
@@ -3071,19 +3212,23 @@ export class Monitoring {
       driveLinked++;
       if (!drive.harvestable) { notDocuments[drive.shape] = (notDocuments[drive.shape] || 0) + 1; continue; }
       const f = this.#one(`SELECT content FROM files WHERE bundle_id=? AND path='data/provenance.json'`, r.id);
+      /** @type {DriveShellBase} */
       const base = { bundle: r.id, locator: r.locator, monitored: r.monitored === 1,
                      export_address: drive.exportAddress, kind: drive.kind };
+      /** @type {unknown} */
       let reg = null;
       if (f && typeof f.content === "string") { try { reg = JSON.parse(f.content); } catch { reg = null; } }
       else if (f) { unreadable.push({ ...base, reason: localize("monitoring.register_held_inline", "the register is not held inline") }); continue; }
       if (f && !reg) { unreadable.push({ ...base, reason: localize("monitoring.register_parsable_json", "the register is not parsable JSON") }); continue; }
-      const docs = reg && Array.isArray(reg.documents) ? reg.documents : [];
+      const docs = /** @type {DriveRegisterRows} the register's documents, as provenance writes them */ (
+        isFields(reg) && isList(reg.documents) ? reg.documents : []);
       const row = driveBaselineRow(docs, drive, r.locator);
       const sha = row && row.capture && typeof row.capture.sha256 === "string" ? row.capture.sha256 : null;
       const retrievals = sha ? this.#rows(
         `SELECT address, via, retrieval_locator FROM captured_locators WHERE capture_sha=?
            ORDER BY address_norm, via LIMIT ?`, sha, DRIVE_SHELLS_RETRIEVALS_MAX) : [];
       const c = classifyDriveBaseline({ drive, locator: r.locator, rows: docs, retrievals });
+      /** @type {DriveShellEntry} */
       const entry = { ...base, ...c,
         ...(retrievals.length === DRIVE_SHELLS_RETRIEVALS_MAX ? { retrievals_truncated: true } : {}) };
       if (c.verdict === "shell")
@@ -3094,7 +3239,8 @@ export class Monitoring {
     }
     return { ok: true, generated: stampInstant("second", this.now()),
              swept: rows.length, limit: cap, truncated,
-             cursor: truncated ? rows[rows.length - 1].id : null,
+             /* a truncated page holds its bound of rows, so its last one is read */
+             cursor: truncated ? rows[rows.length - 1]?.id : null,
              drive: driveLinked, shells, export: exported, undetermined, no_baseline: noBaseline, unreadable,
              not_documents: notDocuments,
              counts: { drive: driveLinked, shells: shells.length, export: exported.length, undetermined: undetermined.length,
@@ -3119,11 +3265,22 @@ export class Monitoring {
       narrow by construction: it skips THIS check and nothing else, and it
       cannot hide, because a replayed revision is marked in the history a
       reader can see. */
+  /** @import { StepContext } from "../promotion/index.mjs" */
+  /** @import { GatheringFinding } from "./checks.mjs" */
+  /** R27, R66: the write-time check's refusal: a refused sweep term, answered with the registering module's row; C-18.5's
+   *  findings, or a fence that could not be read, refused GATHERING_REFUSED; or the fence's own refusal, relayed.
+   *  @typedef {{ok: false, reason: "SWEEP_TERM_REFUSED", code: "SWEEP_TERM_REFUSED", check: string, translation: string,
+   *  detail: string, findings: {check: string, detail: string}[]}
+   *  | {ok: false, reason: "GATHERING_REFUSED", code: "GATHERING_REFUSED", check: string, translation: string,
+   *  findings: {check: string, detail: string}[]}
+   *  | Fields} GatheringCheckRefusal */
+  /** @param {StepContext} c the promotion step's argument @returns {GatheringCheckRefusal | null} */
   gatheringCheck(c) {
     const pkg = c && c.pkg ? c.pkg : {};
     const files = Array.isArray(c && c.files) ? c.files : [];
     const gj = pkg.replay ? null : files.find((f) => f.path === "data/gathering.json");
     if (!gj || typeof gj.text !== "string") return null;
+    /** @type {GatheringFinding[]} */
     const gf = [];
     checkGatheringGrammar({ files: new Map([["data/gathering.json", gj.text]]) }, gf, this.#sweepShare);
     const errs = gf.filter((x) => x.severity === "error");
@@ -3131,8 +3288,10 @@ export class Monitoring {
        carries (`refusal`, the registering module's, which mints the code; DEC-49). A term finding whose row is not whole
        cannot be answered as that code, so the file is refused GATHERING_REFUSED below, never admitted. */
     const term = errs.filter((x) => x.code === "SWEEP_TERM_REFUSED");
-    const row = term.map((x) => x.refusal).find((r) => r && typeof r === "object" && r.code === "SWEEP_TERM_REFUSED"
-      && typeof r.check === "string" && r.check && typeof r.translation === "string" && r.translation);
+    const row = term.map((x) => x.refusal).find(
+      /** @param {object | undefined} r @returns {r is {code: "SWEEP_TERM_REFUSED", check: string, translation: string}} */
+      (r) => isFields(r) && r.code === "SWEEP_TERM_REFUSED"
+        && typeof r.check === "string" && !!r.check && typeof r.translation === "string" && !!r.translation);
     if (row)
       return { ok: false, reason: row.code, code: row.code, check: row.check, translation: row.translation,
                detail: term.map((x) => x.message).join("; "), findings: errs.map((x) => ({ check: x.check, detail: x.message })) };
@@ -3147,12 +3306,15 @@ export class Monitoring {
        refused as by a finding of C-18.5. */
     const share = this.#sweepShare;
     if (!share) return null;
-    let fenced, why = null;
+    /** @type {unknown} */
+    let fenced;
+    /** @type {string | null} */
+    let why = null;
     try { fenced = share.fence(c, gj.text); }
-    catch (e) { why = `failed (${String(e && e.message || e).slice(0, 120)})`; }
+    catch (e) { why = `failed (${thrownText(e).slice(0, 120)})`; }
     if (why === null) {
       if (fenced === null || fenced === undefined) return null;
-      if (typeof fenced === "object" && fenced.ok === false) return fenced;
+      if (isFields(fenced) && fenced.ok === false) return fenced;
       why = localize("monitoring.why.answered_null_refusal", "answered neither null nor a refusal");
     }
     const finding = { check: "C-18.5", detail: `gathering.json could not be fenced: the sweep fence ${share.module} registered `
@@ -3162,10 +3324,13 @@ export class Monitoring {
              findings: [finding] };
   }
 
-  /** R42: C-18.5 in the audit over one bundle image (record-core R59), as `checkBundle` ran it. */
+  /** @import { AuditImage } from "../record-core/index.mjs" */
+  /** R42: C-18.5 in the audit over one bundle image (record-core R59), as `checkBundle` ran it.
+   *  @param {AuditImage} image @returns {GatheringFinding[]} */
   audit(image) {
     const files = image && image.files instanceof Map ? image.files : null;
     if (!files) return [];
+    /** @type {GatheringFinding[]} */
     const findings = [];
     checkGatheringGrammar({ files }, findings, this.#sweepShare);
     return findings;
@@ -3193,20 +3358,43 @@ export class Monitoring {
    *    write({bundle, mutate, author, viewer, log})  R77: the one writer of `data/gathering.json` (`named-requests.mjs`);
    *                                          `mutate` edits the parsed object in place and returns it, `log` is the Session
    *                                          Log sentence; R27's check and the sweep fence run in the promotion. */
+  /** @import { ViewerGate } from "../membership/index.mjs" */
+  /** @import { GatheringWrite, GatheringWriteAnswer } from "./named-requests.mjs" */
+  /** R65: the services a sweep runs under, as listed above.
+   *  @typedef {{readonly paused: () => PauseState,
+   *  readonly openEpoch: (consumer: string, now: number, staleAfterMs: number) => number,
+   *  readonly claim: (consumer: string, subject: string, epoch: number) => boolean,
+   *  readonly closeEpoch: (consumer: string, epoch: number) => void,
+   *  readonly running: Set<string>,
+   *  readonly ranked: <T>(list: T[], item: (entry: T) => object, rank: ((items: object[], now: number) => unknown) | null,
+   *  now: number) => T[],
+   *  readonly land: (request: LandRequest, filed: LandFiled, at: string, say?: LandSay | null) => LandAnswer,
+   *  readonly gate: (viewer: unknown) => ViewerGate,
+   *  readonly recheckMs: () => number,
+   *  readonly write: (a: GatheringWrite) => GatheringWriteAnswer}} SweepHost */
+  /** @returns {SweepHost} */
   sweepHost() {
-    return this.#host ||= Object.freeze({
-      paused: () => this.paused(),
-      openEpoch: (consumer, now, staleAfterMs) => this.#openTickEpoch(consumer, now, staleAfterMs),
-      claim: (consumer, subject, epoch) => this.#claimFire(consumer, subject, epoch),
-      closeEpoch: (consumer, epoch) => { this.#closeTickEpoch(consumer, epoch); },
-      running: this.#tickRunning,
-      ranked: (list, item, rank, now) => this.#ranked(list, item, rank, now),
-      land: (request, filed, at, say = null) => this.#land(request, filed, at, say),
-      gate: (viewer) => viewerPredicate(viewer),
-      recheckMs: () => this.#archiveTickMs(),
-      write: (a) => writeGathering(this, a, HELPERS),
-    });
+    /* made once and frozen, then the same object on every call */
+    if (!this.#host) {
+      /** @type {SweepHost} */
+      const host = {
+        paused: () => this.paused(),
+        openEpoch: (consumer, now, staleAfterMs) => this.#openTickEpoch(consumer, now, staleAfterMs),
+        claim: (consumer, subject, epoch) => this.#claimFire(consumer, subject, epoch),
+        closeEpoch: (consumer, epoch) => { this.#closeTickEpoch(consumer, epoch); },
+        running: this.#tickRunning,
+        ranked: (list, item, rank, now) => this.#ranked(list, item, rank, now),
+        land: (request, filed, at, say = null) => this.#land(request, filed, at, say),
+        gate: (viewer) => viewerPredicate(viewer),
+        recheckMs: () => this.#archiveTickMs(),
+        write: (a) => writeGathering(this, a, HELPERS),
+      };
+      Object.freeze(host);
+      this.#host = host;
+    }
+    return this.#host;
   }
+  /** @type {SweepHost | null} */
   #host = null;
 
   /** R66: takes, once, at composition, a later module's share of the gathering grammar and of the slate: `grammar(entry,
@@ -3218,31 +3406,49 @@ export class Monitoring {
    *  answers the due sweeps R30's slate lists, `[{kind: "ratified-sweep", bundle, id, definition}]` (`sees(bundleId)`
    *  the viewer's sight). Answers `{ok: true, module}`; a second registration, or one that is not three functions, is
    *  refused `{ok: false, reason}` in words, keeping the first. */
+  /** R66: a later module's share as handed in: each member, to be registered, a function.
+   *  @typedef {{grammar?: (entry: object, ids: Set<unknown>) => unknown, fence?: (c: StepContext, nextText: string) => unknown,
+   *  dueForSlate?: (at: number, sees: (bundleId: unknown) => boolean) => unknown}} SweepShareIn */
+  /** R66: the share as held, its module's name with each function bound to the share it came on.
+   *  @typedef {{readonly module: string, readonly grammar: (entry: object, ids: Set<unknown>) => unknown,
+   *  readonly fence: (c: StepContext, nextText: string) => unknown,
+   *  readonly dueForSlate: (at: number, sees: (bundleId: unknown) => boolean) => unknown}} SweepShare */
+  /** @param {unknown} module the registering module's name, a non-empty string
+   *  @param {SweepShareIn | null} [share]
+   *  @returns {{ok: true, module: string} | {ok: false, reason: string}} */
   registerSweep(module, share) {
     if (this.#sweepShare)
       return { ok: false, reason: `a sweep share is already registered, by ${this.#sweepShare.module}; the first registration stands` };
     const name = typeof module === "string" ? module.trim() : "";
-    const { grammar, fence, dueForSlate } = share && typeof share === "object" ? share : {};
+    /** @type {SweepShareIn} */
+    const given = share && typeof share === "object" ? share : {};
+    const { grammar, fence, dueForSlate } = given;
     if (!name || typeof grammar !== "function" || typeof fence !== "function" || typeof dueForSlate !== "function")
       return { ok: false, reason: "a sweep share is a module's name and three functions, grammar, fence and dueForSlate; nothing was registered" };
-    /* each kept bound to the share it came on, so a share's methods read their own object */
-    this.#sweepShare = Object.freeze({ module: name, grammar: grammar.bind(share), fence: fence.bind(share),
-                                       dueForSlate: dueForSlate.bind(share) });
+    /* each kept bound to the share it came on, so a share's methods read their own object; held frozen */
+    /** @type {SweepShare} */
+    const held = { module: name, grammar: grammar.bind(share), fence: fence.bind(share),
+                   dueForSlate: dueForSlate.bind(share) };
+    Object.freeze(held);
+    this.#sweepShare = held;
     return { ok: true, module: name };
   }
+  /** @type {SweepShare | null} */
   #sweepShare = null;
 
   /** R30, R66: the registered share's due sweeps for the slate, or none, stated: nothing registered lists none; a
-   *  `dueForSlate` that throws, or answers no list, lists none and says so (`sweeps_unread`). */
+   *  `dueForSlate` that throws, or answers no list, lists none and says so (`sweeps_unread`).
+   *  @param {number} at @param {(bundleId: unknown) => boolean} sees the viewer's sight
+   *  @returns {{items: Fields[], unread?: string}} */
   #dueSweeps(at, sees) {
     const share = this.#sweepShare;
     if (!share) return { items: [] };
     try {
       const items = share.dueForSlate(at, sees);
-      if (Array.isArray(items)) return { items: items.filter((x) => x && typeof x === "object" && !Array.isArray(x)) };
+      if (isList(items)) return { items: items.flatMap((x) => (isFields(x) && !Array.isArray(x) ? [x] : [])) };
       return { items: [], unread: `the due sweeps ${share.module} registered could not be read: it answered no list` };
     } catch (e) {
-      return { items: [], unread: `the due sweeps ${share.module} registered could not be read: ${String(e && e.message || e).slice(0, 120)}` };
+      return { items: [], unread: `the due sweeps ${share.module} registered could not be read: ${thrownText(e).slice(0, 120)}` };
     }
   }
 
@@ -3257,12 +3463,24 @@ export class Monitoring {
    *  Every other bundle a row names (`versions`, `newer_unmonitored`, `disagreement.authored`) is answered only when
    *  the viewer sees it, as `op=versionnotice` withholds a version: a withheld one is ABSENT, never a placeholder, and
    *  a list or a disagreement left with nothing the viewer sees is not stated at all (B4, K268). */
+  /** R32: what reaches a member of the monitored addresses: each row of the plan the viewer may see, with its state
+   *  (`due`, `scheduled`, `unscheduled` or `ended`), its end and the bundles it names that the viewer sees, as the plan
+   *  states them; the counts of the rows answered by state; the bound applied; and the pause (R45).
+   *  @typedef {{ok: true, as_of: string, configured: boolean, paused: PauseState, items: Fields[],
+   *  counts: {due: number, scheduled: number, unscheduled: number, ended: number}, limit: number,
+   *  truncated: boolean}} MonitoringRead */
+  /** @param {ReadArgs} [args] @returns {MonitoringRead} */
   monitoring({ viewer = null, now = null, limit = null } = {}) {
     const at = Number.isFinite(Number(now)) && now !== null && now !== "" ? Number(now) : this.now();
     const cap = clampLimit(limit, MONITORING_READ_MAX, MONITORING_READ_MAX);
     const s = this.schedule(at);
+    /** @type {Map<unknown, boolean>} */
     const sight = new Map();
-    const sees = (id) => { if (!sight.has(id)) sight.set(id, this.membership.inSight(id, viewer)); return sight.get(id); };
+    /** @param {unknown} id the bundle */
+    const sees = (id) => {
+      if (!sight.has(id)) sight.set(id, this.membership.inSight(id, viewer));
+      return sight.get(id) ?? false;   /* always held by now */
+    };
     const all = [
       ...s.due.map((d) => ({ state: "due", ...d, due_at: d.due_at ? stampInstant("second", d.due_at) : null })),
       ...s.scheduled.map((d) => ({ state: "scheduled", ...d, next_at: stampInstant("second", d.next_at) })),
@@ -3284,11 +3502,29 @@ export class Monitoring {
    *  prompt a member runs by hand. The store's fields are QUOTED DATA (each item one JSON line between fixed markers)
    *  inside fixed instruction framing, so no field can be read as an instruction. A registered `dueForSlate` that cannot
    *  be read lists no sweep, and the answer says so (`sweeps_unread`). At most MONITORING_READ_MAX items (`truncated`). */
+  /** R30: a monitored address now due, as the slate lists it. @typedef {{kind: "monitored-address", bundle: unknown,
+   *  address: unknown, frequency: unknown, due_at: string | null}} SlateAddress */
+  /** R30: an open named request as the slate lists it, each field as its bundle's `data/gathering.json` writes it.
+   *  @typedef {{kind: "named-request", bundle: SqlValue | undefined, id: unknown, target: unknown, locators: List,
+   *  authority: unknown, criticality: unknown, cadence: unknown}} SlateRequest */
+  /** R30: the due slate: its items (the addresses, the named requests, and each due sweep as the registered share
+   *  answers it), their counts by kind, the bound applied, why the due sweeps could not be read where they could not,
+   *  and the prompt a member runs by hand.
+   *  @typedef {{ok: true, as_of: string, paused: PauseState, items: (SlateAddress | SlateRequest | Fields)[],
+   *  counts: {addresses: number, requests: number, sweeps: number}, limit: number, truncated: boolean,
+   *  sweeps_unread?: string, prompt: string}} SlateRead */
+  /** @param {ReadArgs} [args] @returns {SlateRead} */
   slate({ viewer = null, now = null, limit = null } = {}) {
     const at = Number.isFinite(Number(now)) && now !== null && now !== "" ? Number(now) : this.now();
     const cap = clampLimit(limit, MONITORING_READ_MAX, MONITORING_READ_MAX);
+    /** @type {Map<unknown, boolean>} */
     const sight = new Map();
-    const sees = (id) => { if (!sight.has(id)) sight.set(id, this.membership.inSight(id, viewer)); return sight.get(id); };
+    /** @param {unknown} id the bundle */
+    const sees = (id) => {
+      if (!sight.has(id)) sight.set(id, this.membership.inSight(id, viewer));
+      return sight.get(id) ?? false;   /* always held by now */
+    };
+    /** @type {(SlateAddress | SlateRequest | Fields)[]} */
     const items = [];
     for (const d of this.schedule(at).due) {
       if (!sees(d.bundle)) continue;
@@ -3302,13 +3538,15 @@ export class Monitoring {
       ...gate.args, MONITORING_READ_MAX + 1);
     let unread = files.length > MONITORING_READ_MAX;
     for (const f of files.slice(0, MONITORING_READ_MAX)) {
+      /** @type {unknown} */
       let g = null;
       try { g = typeof f.content === "string" ? JSON.parse(f.content) : null; } catch { g = null; }
-      if (!g || typeof g !== "object") continue;
-      for (const r of Array.isArray(g.requests) ? g.requests : [])
-        if (r && typeof r === "object" && r.status === "open")
-          items.push({ kind: "named-request", bundle: f.bundle_id, id: r.id ?? null, target: r.target?.text ?? null,
-                       locators: Array.isArray(r.locators) ? r.locators : [], authority: r.authority ?? null,
+      if (!isFields(g)) continue;
+      for (const r of isList(g.requests) ? g.requests : [])
+        if (isFields(r) && r.status === "open")
+          items.push({ kind: "named-request", bundle: f.bundle_id, id: r.id ?? null,
+                       target: isFields(r.target) ? r.target.text ?? null : null,
+                       locators: isList(r.locators) ? r.locators : [], authority: r.authority ?? null,
                        criticality: r.criticality ?? null, cadence: r.cadence ?? null });
     }
     /* R66: each due sweep the registered share answers (link-sweep R9), its definition quoted data like every other field. */
@@ -3330,9 +3568,18 @@ export class Monitoring {
    *  first_failure_since, reachability}`. `limit` and `truncated` (more addresses at the floor than were read) and the
    *  pause (R30) are stated beside them; a pause never empties them, since eligibility is capture's fact about our
    *  attempts (K406). Never throws: a read that fails answers `ok: false` saying so in words. */
+  /** R47: an address the archive tick would find eligible: as capture's `source_reachability` holds it, with capture's
+   *  answer. @typedef {{address: SqlValue | undefined, first_failure_since: SqlValue, reachability: Fields}} ArchiveEligibleItem */
+  /** R47: what the next archive tick would find eligible, or why it could not be read, with the pause.
+   *  @typedef {{ok: true, at: string, eligible: ArchiveEligibleItem[], limit: number, truncated: boolean, paused: PauseState}
+   *  | {ok: false, reason: null, at: string, eligible: ArchiveEligibleItem[], limit: number, truncated: false,
+   *  paused: PauseState, detail: string}} ArchiveEligibleRead */
+  /** @param {unknown} [now] the instant, ms since the epoch; absent, null or empty reads the clock
+   *  @returns {ArchiveEligibleRead} */
   archiveEligible(now = null) {
     const nowMs = Number.isFinite(Number(now)) && now !== null && now !== "" ? Number(now) : this.now();
     const limit = MONITOR_TICK_BATCH;
+    /** @type {PauseState} */
     let paused = { paused: false };
     try {
       paused = this.paused();
@@ -3341,6 +3588,7 @@ export class Monitoring {
       const read = this.#rows(
         `SELECT address_norm, first_failure_since FROM source_reachability
           WHERE consecutive_failures >= ? ORDER BY first_failure_since LIMIT ?`, this.floor(), limit + 1);
+      /** @type {ArchiveEligibleItem[]} */
       const eligible = [];
       for (const r of read.slice(0, limit)) {
         const reach = this.capture.sourceReachability({ addressNorm: r.address_norm, now: nowIso });
@@ -3350,7 +3598,7 @@ export class Monitoring {
       return { ok: true, at: nowIso, eligible, limit, truncated: read.length > limit, paused };
     } catch (e) {
       return { ok: false, reason: null, at: stampInstant("second", nowMs), eligible: [], limit, truncated: false, paused,
-               detail: localize("monitoring.index.the_addresses_the_archive_tick", "the addresses the archive tick would find eligible could not be read: {String}", { String: String(String(e && e.message || e).slice(0, 160)) }) };
+               detail: localize("monitoring.index.the_addresses_the_archive_tick", "the addresses the archive tick would find eligible could not be read: {String}", { String: String(thrownText(e).slice(0, 160)) }) };
     }
   }
 
@@ -3360,12 +3608,22 @@ export class Monitoring {
    *  (every version R15 groups into R32's addresses, and a bundle scheduled as itself). Sight is membership's predicate
    *  inside the read, so a document the viewer may not see is never read, listed or counted; `truncated` when more
    *  follow. Writes nothing and never throws. */
+  /** @import { FrontMap } from "../record-grammar/frontmatter.mjs" */
+  /** R48: a monitored document whose last tick flagged it. @typedef {{bundleId: SqlValue | undefined,
+   *  source_status: string | null, since: string | null}} FlaggedItem */
+  /** R48: the flagged documents the viewer may see, or why they could not be read.
+   *  @typedef {{ok: true, items: FlaggedItem[], limit: number, truncated: boolean}
+   *  | {ok: false, reason: null, items: FlaggedItem[], limit: number, truncated: false, detail: string}} FlaggedRead */
+  /** @param {{viewer?: Viewer, limit?: unknown}} [args] @returns {FlaggedRead} */
   flagged({ viewer = null, limit = null } = {}) {
     const cap = clampLimit(limit, FLAGGED_LIMIT_MAX, FLAGGED_LIMIT_MAX);
     try {
       const gate = viewerPredicate(viewer);
+      /** @type {FlaggedItem[]} */
       const items = [];
-      let after = null, more = false;
+      /** @type {SqlValue | undefined} the last bundle read, null before the first page */
+      let after = null;
+      let more = false;
       /* Pages of the monitored documents the viewer sees, in id order, until one past the bound is found flagged. */
       for (;;) {
         const page = this.#rows(
@@ -3375,38 +3633,45 @@ export class Monitoring {
             WHERE bp.monitor_enabled = 1 AND (${gate.sql})${after !== null ? " AND b.bundle_id > ?" : ""}
             ORDER BY b.bundle_id LIMIT ?`, ...gate.args, ...(after !== null ? [after] : []), FLAGGED_PAGE);
         for (const r of page) {
+          /** @type {FrontMap | null} */
           let fm = null;
           try { fm = typeof r.content === "string" ? parseFrontmatter(r.content).data : null; } catch { fm = null; }
-          const re = fm && fm.reeval_pending && typeof fm.reeval_pending === "object" ? fm.reeval_pending : null;
-          if (!re || re.flag !== true || re.source !== "source_status") continue;
+          /* a block, never a list: a list holds no `flag` */
+          const re = fm && fm.reeval_pending && typeof fm.reeval_pending === "object" && !Array.isArray(fm.reeval_pending)
+            ? fm.reeval_pending : null;
+          if (!fm || !re || re.flag !== true || re.source !== "source_status") continue;
           if (items.length === cap) { more = true; break; }
           items.push({ bundleId: r.id, source_status: typeof fm.source_status === "string" ? fm.source_status : null,
                        since: re.since == null ? null : String(re.since) });
         }
         if (more || page.length < FLAGGED_PAGE) break;
-        after = page[page.length - 1].id;
+        /* a full page, so its last row is read */
+        after = page[page.length - 1]?.id;
       }
       return { ok: true, items, limit: cap, truncated: more };
     } catch (e) {
       return { ok: false, reason: null, items: [], limit: cap, truncated: false,
-               detail: localize("monitoring.index.the_flagged_monitored_documents_could", "the flagged monitored documents could not be read: {String}", { String: String(String(e && e.message || e).slice(0, 160)) }) };
+               detail: localize("monitoring.index.the_flagged_monitored_documents_could", "the flagged monitored documents could not be read: {String}", { String: String(thrownText(e).slice(0, 160)) }) };
     }
   }
 
   /** R32: one plan row with every bundle the viewer does not see removed from it. `versions` keeps the seen ones;
    *  `newer_unmonitored` keeps the seen ones, or is dropped; a disagreement is restated over the authored words of
    *  the versions the viewer sees (`subjects`' own test), and dropped when those do not disagree, since a
-   *  disagreement only a hidden version makes would say that version exists. */
+   *  disagreement only a hidden version makes would say that version exists. The plan writes each of them as a list.
+   *  @param {Fields} row @param {(bundleId: unknown) => boolean} sees @returns {Fields} */
   #withheld(row, sees) {
     const { versions, newer_unmonitored: newer, disagreement, asked_after_end: asked, ...rest } = row;
+    /** @type {{[member: string]: unknown}} */
     const out = { ...rest };
-    if (Array.isArray(versions)) out.versions = versions.filter(sees);
+    if (isList(versions)) out.versions = versions.filter(sees);
     /* R71: the documents still asking at an ended address, the seen ones */
-    if (Array.isArray(asked)) out.asked_after_end = asked.filter(sees);
-    const newerSeen = Array.isArray(newer) ? newer.filter(sees) : [];
+    if (isList(asked)) out.asked_after_end = asked.filter(sees);
+    const newerSeen = isList(newer) ? newer.filter(sees) : [];
     if (newerSeen.length) out.newer_unmonitored = newerSeen;
-    if (disagreement && typeof disagreement === "object") {
-      const authored = (disagreement.authored || []).filter((a) => a && sees(a.bundle));
+    if (isFields(disagreement)) {
+      const authored = (isList(disagreement.authored) ? disagreement.authored : [])
+        .flatMap((a) => (isFields(a) && sees(a.bundle) ? [a] : []));
       const words = new Set(authored.map((a) => a.frequency));
       if (words.size > 1 || (words.size === 1 && disagreement.governs !== [...words][0]))
         out.disagreement = { ...disagreement, authored };
@@ -3422,15 +3687,30 @@ export class Monitoring {
    *  ratified finding of the project's rests on (publication R42's `restingCapturesOf`), each followed with its cursor
    *  to the end, and whether each document holding one is monitored. `project` names the objective's or the
    *  finding's project; each capture says what rests on it (`rests_on`: `objective`, `finding`). */
+  /** R33: a capture something of the project rests on: the document holding it, whether that is monitored and its
+   *  address, what rests on it, and the findings that do.
+   *  @typedef {{capture: string, bundle: string | null, monitored: boolean, locator: string | null,
+   *  rests_on: ("objective" | "finding")[], findings?: string[]}} WatchedCapture */
+  /** R33: what the project's objectives and findings rest on, or why it could not be read: no intent, or intent's own
+   *  refusal relayed; with why the findings could not be read where they could not.
+   *  @typedef {{ok: true, project: string | null, captures: WatchedCapture[], findings_unread?: unknown}
+   *  | {ok: false, reason: "INTENT_ABSENT", detail: string} | {ok: false, reason: unknown, detail: unknown}} WatchedRead */
+  /** @param {{project?: string | null}} [args] @returns {WatchedRead} */
   watched({ project = null } = {}) {
     const intent = this.intent;
     if (!intent || typeof intent.watchSet !== "function")
       return { ok: false, reason: "INTENT_ABSENT", detail: "no intent module is present to name what objectives rest on" };
+    /** @type {{c: unknown, rests: "objective" | "finding", findings?: string[]}[]} */
     const captures = [];
-    let after = null, pages = 0;
+    /** @type {unknown} intent's cursor, handed back as it came */
+    let after = null;
+    let pages = 0;
     for (;;) {
       const w = intent.watchSet({ project, after });
-      if (!w || w.ok === false) return { ok: false, reason: w?.reason ?? "WATCHSET_UNREAD", detail: w?.detail ?? null };
+      /* intent states no refusal of `watchSet`; one it answers is relayed as it came */
+      if (!w || ("ok" in w && w.ok === false))
+        return { ok: false, reason: (w && "reason" in w ? w.reason : undefined) ?? "WATCHSET_UNREAD",
+                 detail: (w && "detail" in w ? w.detail : undefined) ?? null };
       for (const c of w.captures || []) captures.push({ c, rests: "objective" });
       pages++;
       if (!w.cursor || pages > 1000) break;
@@ -3439,15 +3719,19 @@ export class Monitoring {
     /* N230: the published-finding half. `restingCapturesOf` answers every resting capture with its findings and their
        projects; this project's are kept. A publication that cannot be read leaves the objective half standing and says
        so (`findings_unread`). */
+    /** @type {unknown} */
     let findingsUnread = null;
     const pub = this.publication;
     if (!pub || typeof pub.restingCapturesOf !== "function") findingsUnread = "no publication module is present";
     else {
-      let cursor = null, n = 0;
+      /** @type {string | null} */
+      let cursor = null;
+      let n = 0;
       try {
         for (;;) {
           const r = pub.restingCapturesOf({ after: cursor });
-          if (!r || r.ok === false) { findingsUnread = r?.reason ?? "RESTING_CAPTURES_UNREAD"; break; }
+          /* publication states no `reason` on its answer; one it carries is relayed as it came */
+          if (!r || r.ok === false) { findingsUnread = (r && "reason" in r ? r.reason : undefined) ?? "RESTING_CAPTURES_UNREAD"; break; }
           for (const x of r.captures || []) {
             const mine = (x.findings || []).filter((f) => (f.projects || []).includes(project)).map((f) => f.bundle_id);
             if (mine.length) captures.push({ c: x.capture_sha, rests: "finding", findings: mine });
@@ -3456,22 +3740,28 @@ export class Monitoring {
           if (!r.cursor || n > 1000) break;
           cursor = r.cursor;
         }
-      } catch (e) { findingsUnread = String(e && e.message || e).slice(0, 160); }
+      } catch (e) { findingsUnread = thrownText(e).slice(0, 160); }
     }
+    /** @type {WatchedCapture[]} */
     const out = [];
+    /** @type {Map<string, WatchedCapture>} */
     const bySha = new Map();
     for (const { c, rests, findings } of captures) {
-      const sha = typeof c === "string" ? c : c && (c.capture_sha || c.sha256 || c.capture);
+      /* a capture is named by its digest, or (an object) by its `capture_sha`, `sha256` or `capture` */
+      const sha = typeof c === "string" ? c : isFields(c) ? c.capture_sha || c.sha256 || c.capture : undefined;
       if (typeof sha !== "string") continue;
-      if (bySha.has(sha)) {
-        const o = bySha.get(sha);
-        if (!o.rests_on.includes(rests)) o.rests_on.push(rests);
-        if (findings) o.findings = [...new Set([...(o.findings || []), ...findings])];
+      const had = bySha.get(sha);
+      if (had) {
+        if (!had.rests_on.includes(rests)) had.rests_on.push(rests);
+        if (findings) had.findings = [...new Set([...(had.findings || []), ...findings])];
         continue;
       }
-      const r = this.#one(`SELECT r.bundle_id AS bundle_id, bp.monitor_enabled AS monitored, bp.source_locator AS locator
+      const r = /** @type {{bundle_id: string, monitored: number | null, locator: string | null} | null} provenance's
+        `register` row with retrieval's projection columns, as their schemas hold them */ (
+        this.#one(`SELECT r.bundle_id AS bundle_id, bp.monitor_enabled AS monitored, bp.source_locator AS locator
                              FROM register r JOIN bundles b ON b.bundle_id = r.bundle_id
-                             LEFT JOIN ${PROJECTION_TABLE} bp ON bp.bundle_id = b.bundle_id WHERE r.capture_sha = ?`, sha);
+                             LEFT JOIN ${PROJECTION_TABLE} bp ON bp.bundle_id = b.bundle_id WHERE r.capture_sha = ?`, sha));
+      /** @type {WatchedCapture} */
       const o = { capture: sha, bundle: r ? r.bundle_id : null, monitored: !!(r && r.monitored === 1),
                   locator: r ? r.locator ?? null : null, rests_on: [rests], ...(findings ? { findings } : {}) };
       bySha.set(sha, o);
@@ -3484,15 +3774,22 @@ export class Monitoring {
    *  published finding of the project rests on, that is not monitored is proposed for monitoring to the members who
    *  own the objective or finding (the project's, through intent's proposals); the daemon never enables it, and a
    *  member's adoption of the proposal is the ratification. */
+  /** R33: one proposal of a document for monitoring, as intent's proposals take a registered source's (its R15): keyed
+   *  by the project and the bundle, its basis the document, its captures, what rests on them and why it is proposed.
+   *  @typedef {{key: string, source: "monitoring", kind: "monitor-source", grade: null, basis: {project: string | null,
+   *  bundle: string, locator: string | null, captures: string[], rests_on: string[], findings?: string[], says: string},
+   *  instances: {bundle: string, documents: string[]}[], surfaced_by: "machine"}} MonitorProposal */
+  /** @param {{project?: string | null | undefined, viewer?: Viewer}} [args] @returns {MonitorProposal[]} */
   proposals({ project = null, viewer = null } = {}) {
     const w = this.watched({ project });
     if (!w.ok) return [];
+    /** @type {Map<string, {bundle: string, locator: string | null, captures: string[], rests: Set<string>, findings: Set<string>}>} */
     const byBundle = new Map();
     for (const c of w.captures) {
       if (!c.bundle || c.monitored) continue;
       if (!this.membership.inSight(c.bundle, viewer)) continue;
-      if (!byBundle.has(c.bundle)) byBundle.set(c.bundle, { bundle: c.bundle, locator: c.locator, captures: [], rests: new Set(), findings: new Set() });
-      const e = byBundle.get(c.bundle);
+      let e = byBundle.get(c.bundle);
+      if (!e) { e = { bundle: c.bundle, locator: c.locator, captures: [], rests: new Set(), findings: new Set() }; byBundle.set(c.bundle, e); }
       e.captures.push(c.capture);
       for (const k of c.rests_on || []) e.rests.add(k);
       for (const f of c.findings || []) e.findings.add(f);
@@ -3515,6 +3812,20 @@ export class Monitoring {
    *  R35: then asks `escalation` which stages' triggers are met, so the next stage is proposed; it advances none.
    *  Answers `{ok, at, zone, day, marked: [{action, ords, dates, revision}], failed: [{action, reason}], escalations,
    *  truncated}`; with no zone held, nothing is marked and `undetermined` says why (`DEADLINE_NO_ZONE`). */
+  /** @import { FrontValue } from "../record-grammar/frontmatter.mjs" */
+  /** R34: an action whose passed entries were marked: their places in its clock, their dates, and the revision the
+   *  promotion holds. @typedef {{action: string, ords: number[], dates: (FrontValue | undefined)[], revision: unknown}} MarkedAction */
+  /** R34: an action whose mark did not land, and why: its code (the promotion's, or null where it named none) and the
+   *  detail. @typedef {{action: string, reason: string | null, detail?: unknown}} FailedMark */
+  /** R34, R35: the deadline recheck's answer: with no zone held, nothing marked and why; the pending entries that
+   *  could not be read, and why; else what was marked and what failed, and escalation's answer where one was marked.
+   *  @typedef {{ok: true, at: string, zone: string | null, marked: MarkedAction[], failed: FailedMark[], truncated: false,
+   *  escalations: null, undetermined: string}
+   *  | {ok: false, reason: string, detail: string | null}
+   *  | {ok: true, at: string, zone: string, day: string, marked: MarkedAction[], failed: FailedMark[], truncated: boolean,
+   *  escalations: EscalationsDueAnswer | null}} DeadlineRecheckAnswer */
+  /** @param {unknown} [now] the instant, ms since the epoch; absent or null reads the clock
+   *  @returns {Promise<DeadlineRecheckAnswer>} */
   async deadlineRecheck(now = null) {
     const nowMs = Number.isFinite(Number(now)) && now !== null ? Number(now) : this.now();
     const at = stampInstant("second", nowMs);
@@ -3522,9 +3833,12 @@ export class Monitoring {
        day; with no zone held no entry has passed (actions R33), and that is said. */
     const zone = this.#zone();
     const today = zone ? localDayOf(nowMs, zone) : null;
-    if (!today)
+    /* a day is read only in a zone */
+    if (!zone || !today)
       return { ok: true, at, zone, marked: [], failed: [], truncated: false, escalations: null, undetermined: DEADLINE_NO_ZONE };
-    let items = [], truncated = false;
+    /** @type {PendingItem[]} */
+    let items = [];
+    let truncated = false;
     /* R34 (T45), R73: an entry with a time of day is past at that instant, so entries dated today are read too, and the
        day after for a `due_zone` east of the jurisdiction's; a date-only entry is past from the local day after its date. */
     try {
@@ -3532,23 +3846,28 @@ export class Monitoring {
       if (p && p.ok !== false) { items = Array.isArray(p.items) ? p.items : []; truncated = !!p.truncated; }
       else return { ok: false, reason: p?.reason ?? "PENDING_CLOCKS_UNREAD", detail: p?.detail ?? null };
     } catch (e) {
-      return { ok: false, reason: "PENDING_CLOCKS_UNREAD", detail: String(e && e.message || e).slice(0, 160) };
+      return { ok: false, reason: "PENDING_CLOCKS_UNREAD", detail: thrownText(e).slice(0, 160) };
     }
     /* A deadline of the 14th is met by anything on the 14th: only an entry dated before today is past, unless it carries a
        time of day, which is past from that instant in its zone (T45; R73: `actions` R98 admits the move then). */
+    /** @type {Map<string, PendingItem[]>} */
     const byAction = new Map();
     for (const it of items) {
       if (!it || typeof it.date !== "string") continue;
       const timed = dueInstantOf(it);
       if (!(timed !== null ? nowMs >= timed : it.date < today)) continue;
-      if (!byAction.has(it.action)) byAction.set(it.action, []);
-      byAction.get(it.action).push(it);
+      let held = byAction.get(it.action);
+      if (!held) { held = []; byAction.set(it.action, held); }
+      held.push(it);
     }
-    const marked = [], failed = [];
+    /** @type {MarkedAction[]} */
+    const marked = [];
+    /** @type {FailedMark[]} */
+    const failed = [];
     for (const [action, entries] of byAction) {
       const r = await this.#markOverdue(action, entries, at);
-      (r.ok ? marked : failed).push(r.ok ? { action, ords: r.ords, dates: r.dates, revision: r.revision }
-                                         : { action, reason: r.reason, ...(r.detail ? { detail: r.detail } : {}) });
+      if (r.ok) marked.push({ action, ords: r.ords, dates: r.dates, revision: r.revision });
+      else failed.push({ action, reason: r.reason, ...(r.detail ? { detail: r.detail } : {}) });
       /* R50 (N429): a failed mark holds its action's entries out of the wake until the start of the local day after
          the failure (civil-time R7); a mark that lands releases them. */
       if (r.ok) this.#markFailed.delete(action);
@@ -3572,13 +3891,20 @@ export class Monitoring {
    *  the local day after the failure, and holds the wake no earlier than that instant, so a mark that keeps failing is
    *  asked again once a day and never holds the wake in the past for the entries that can be marked. What failed is
    *  held in memory, for the life of this instance: a restarted instance asks such an entry again at once, one more
-   *  re-check, never a loop. */
+   *  re-check, never a loop.
+   *  @param {unknown} [now] the instant, ms since the epoch; absent or null reads the clock @returns {number | null} */
   deadlineRecheckWake(now = null) {
     const nowMs = Number.isFinite(Number(now)) && now !== null ? Number(now) : this.now();
     const zone = this.#zone();
     if (!zone) return null;
-    const dayAfter = new Map(), all = [];
-    let wake = null, after = null;
+    /** @type {Map<string, number | null>} the start of the local day after each date */
+    const dayAfter = new Map();
+    /** @type {PendingItem[]} */
+    const all = [];
+    /** @type {number | null} */
+    let wake = null;
+    /** @type {string | null} */
+    let after = null;
     try {
       for (let pages = 0; pages < DEADLINE_RECHECK_PAGES; pages++) {
         const p = this.actionClocks.pendingClocks({ before: PENDING_ANY_DATE, limit: DEADLINE_RECHECK_MAX, after,
@@ -3595,7 +3921,7 @@ export class Monitoring {
         let at = dueInstantOf(it);
         if (at === null) {
           if (!dayAfter.has(it.date)) dayAfter.set(it.date, startOfDayAfter(it.date, zone));
-          at = dayAfter.get(it.date);
+          at = dayAfter.get(it.date) ?? null;   /* held by now */
         }
         if (at === null) continue;
         const held = this.#markFailed.get(it.action);
@@ -3606,7 +3932,8 @@ export class Monitoring {
     return wake;
   }
 
-  /** R50: the instant `deadlineRecheckWake` answers when it is at or before `now`, else null. */
+  /** R50: the instant `deadlineRecheckWake` answers when it is at or before `now`, else null.
+   *  @param {unknown} [now] the instant, ms since the epoch; absent or null reads the clock @returns {number | null} */
   deadlineRecheckDue(now = null) {
     const nowMs = Number.isFinite(Number(now)) && now !== null ? Number(now) : this.now();
     const at = this.deadlineRecheckWake(nowMs);
@@ -3614,27 +3941,37 @@ export class Monitoring {
   }
 
   /* R50 (N429): each action whose last R34 mark failed, with the start of the local day after the failure. */
+  /** @type {Map<string, number>} */
   #markFailed = new Map();
 
+  /** @param {string} action @param {PendingItem[]} entries its passed entries @param {string} at
+   *  @returns {Promise<{ok: true, ords: number[], dates: (FrontValue | undefined)[], revision: unknown}
+   *  | {ok: false, reason: string | null, detail?: unknown}>} */
   async #markOverdue(action, entries, at) {
     const img = this.record.readImage(action);
     const live = img && typeof img["bundle.md"] === "string" ? img["bundle.md"] : null;
-    if (!live) return { ok: false, reason: "ABSENT" };
+    if (!img || !live) return { ok: false, reason: "ABSENT" };
+    /** @type {FrontMap | null} */
     let fm = null;
     try { fm = parseFrontmatter(live).data; } catch { fm = null; }
     const clock = fm && Array.isArray(fm.clock) ? fm.clock : [];
+    /* the clock entry at `o` when it is a block (a list or a scalar holds no `status`) */
+    /** @param {number} o */
+    const entryAt = (o) => { const x = clock[o]; return x && typeof x === "object" && !Array.isArray(x) ? x : null; };
     /* R44: only an entry the document itself still holds as `pending` with the date the read answered moves. */
     const ords = entries.map((e) => Number(e.ord)).filter((o) => Number.isInteger(o) && o >= 0 && o < clock.length
-      && clock[o] && clock[o].status === "pending" && entries.some((e) => Number(e.ord) === o && e.date === clock[o].date));
-    if (!ords.length) return { ok: false, reason: "NOTHING_PENDING", detail: "no entry named is still pending in the document" };
+      && entryAt(o)?.status === "pending" && entries.some((e) => Number(e.ord) === o && e.date === entryAt(o)?.date));
+    /* with no front matter no entry is pending */
+    if (!fm || !ords.length) return { ok: false, reason: "NOTHING_PENDING", detail: "no entry named is still pending in the document" };
     let text = markOverdue(live, ords);
     if (text === null) return { ok: false, reason: "UNSPLICEABLE_CLOCK", detail: "a pending entry's status line could not be found" };
     text = text.split("\n").map((l, i, a) => (/^last_updated:/.test(l) && a.slice(0, i).filter((x) => x === "---").length === 1
       ? "last_updated: " + at : l)).join("\n");
-    const dates = ords.map((o) => clock[o].date);
+    const dates = ords.map((o) => entryAt(o)?.date);
     text = withSessionEntry(text, at, `Deadline recheck: ${ords.length === 1 ? "the clock entry" : "the clock entries"} `
       + `dated ${dates.join(", ")} passed while pending and ${ords.length === 1 ? "is" : "are"} marked overdue `
       + "(a mechanical mark; nothing else moved)");
+    /** @type {CarriedFile[]} */
     const carried = [];
     for (const [path, v] of Object.entries(img)) {
       if (path === "bundle.md" || path.startsWith("_history/")) continue;
@@ -3663,17 +4000,28 @@ export class Monitoring {
   /** R35: an action's promotion committed (promotion R45): a response recorded against it can meet a stage's trigger,
    *  so escalation is asked; its answer is held as the latest one monitoring has seen (`escalationsSeen`). A replay
    *  asks nothing. Asking is a read, so a commit that recorded no response costs one read and changes nothing. */
+  /** R35: the latest asking of escalation: when, the action (or actions) that prompted it, and escalation's answer.
+   *  @typedef {{at: string, action: string, answer: EscalationsDueAnswer}} EscalationsAsked */
+  /** @param {{readonly bundleId?: string | null, readonly type?: string | null | undefined, readonly replay?: boolean}} [notice]
+   *  promotion's notice of a commit @returns {EscalationsAsked | null} */
   actionCommitted({ bundleId = null, type = null, replay = false } = {}) {
     if (replay || type !== "action" || !bundleId) return null;
     const answer = this.escalationsDue(this.now());
     this.#escalated = { at: stampInstant("second", this.now()), action: bundleId, answer };
     return this.#escalated;
   }
+  /** @type {EscalationsAsked | null} */
   #escalated = null;
-  /** R35: the latest answer escalation gave monitoring, and when and why it asked; null before any. */
+  /** R35: the latest answer escalation gave monitoring, and when and why it asked; null before any.
+   *  @returns {EscalationsAsked | null} */
   escalationsSeen() { return this.#escalated; }
 
-  /** R35: escalation R16's open edges whose trigger is met, read as this module's machine viewer. */
+  /** R35: escalation R16's open edges whose trigger is met, each as escalation answers it, or why none were read.
+   *  @typedef {{ok: boolean, as_of: string, items: Fields[], truncated: boolean, limit: number}
+   *  | {ok: false, reason: "ESCALATION_ABSENT"} | {ok: false, reason: "ESCALATION_UNREAD", detail: string}} EscalationsDueAnswer */
+  /** R35: escalation R16's open edges whose trigger is met, read as this module's machine viewer.
+   *  @param {unknown} [nowMs] the instant, ms since the epoch; absent or null reads the clock
+   *  @returns {EscalationsDueAnswer} */
   escalationsDue(nowMs = null) {
     try {
       const e = this.escalation;
@@ -3681,7 +4029,7 @@ export class Monitoring {
       return e.escalationsDue({ nowMs: Number.isFinite(Number(nowMs)) && nowMs !== null ? Number(nowMs) : this.now(),
                                 viewer: MONITOR_VIEWER });
     } catch (err) {
-      return { ok: false, reason: "ESCALATION_UNREAD", detail: String(err && err.message || err).slice(0, 160) };
+      return { ok: false, reason: "ESCALATION_UNREAD", detail: thrownText(err).slice(0, 160) };
     }
   }
 }
