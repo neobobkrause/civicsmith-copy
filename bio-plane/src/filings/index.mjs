@@ -417,8 +417,11 @@ const json = (v) => JSON.stringify(v ?? null);
    would refuse each read whose narrowing only a run-time check could give. */
 /** @param {string | null} s the column's text */
 const parse = (s) => { try { return JSON.parse(/** @type {string} JSON.parse reads null as the text "null" */ (s)); } catch { return null; } };
-/** @param {unknown} v @returns {boolean} */
+/** A JSON object of this module's own reading (R3): not null, not an array. @param {unknown} v @returns {v is JsonObject} */
 const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+/** The same check, giving its value no shape: for a value of a provider's kind (R3), or one of kind unknown another
+ *  module answered that is read on through `unstated` (R2), each left as it was. @type {(v: unknown) => boolean} */
+const isObjUnshaped = isObj;
 /** @param {string} s @returns {number} */
 const utf8 = (s) => new TextEncoder().encode(s).length;
 const WELL_FORMED = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
@@ -632,7 +635,7 @@ export class Filings {
    * @property {ActionOwnStake | undefined} own_stake undefined while the read answers none
    */
   /** R60: the stake shown for an action, and whose it is. @typedef {{ stake: string, set_by: unknown, set_at: unknown, source: "action" | "project" }} StakeShown */
-  /** R3: a blank's value and the source it names (`label`: a member's own fill, R55). @typedef {{ value: unknown, source: unknown } | { value: unknown, source: unknown, label: unknown }} BlankValue */
+  /** R3: a blank's value and the source it names (`label`: a member's own fill, R55). @typedef {{ value: unknown, source: unknown, label?: undefined } | { value: unknown, source: unknown, label: unknown }} BlankValue */
   /** R3: why a blank has no value; it has none (`value` absent). @typedef {{ why: unknown, value?: undefined, source?: undefined, label?: undefined }} BlankUnread */
   /** R55: the member's fills read, or refused naming the blank. @typedef {(FilingsRefusal & { max_bytes?: number, blank?: unknown,
    *  blanks?: (string | undefined)[] }) | (FilingsOk & { fills: MemberFills | null })} FillsAnswer */
@@ -829,17 +832,17 @@ export class Filings {
     if (!d || d.ok === false) return null;
     /* K252: conformance names a finding `finding` and a standard `standard`; each is read here under `id`. */
     const named = (key) => (Array.isArray(d[key]) ? d[key] : [])
-      .map((x) => (isObj(x) ? { ...x, id: str(key === "findings" ? x.finding : x.standard) || str(x.id) } : null));
+      .map((x) => (isObjUnshaped(x) ? { ...x, id: str(key === "findings" ? x.finding : x.standard) || str(x.id) } : null));
     const findings = named("findings"), standards = named("standards");
     const seen = (/** @type {{ readonly id?: unknown } | null} */ x) => !!(x && x.id);
     return {
-      id: str(d.id) || str(id), project: str(d.project), act: isObj(d.act) ? d.act : {},
+      id: str(d.id) || str(id), project: str(d.project), act: isObjUnshaped(d.act) ? d.act : {},
       /* conformance R25: the act's event as the viewer reads it (null when withheld or when a pre-T33 act names none) */
-      event: isObj(d.event) ? d.event : null,
+      event: isObjUnshaped(d.event) ? d.event : null,
       findings: findings.filter(seen), standards: standards.filter(seen),
       withheld: d.out_of_view === true || !findings.every(seen) || !standards.every(seen),
       live: d.live !== false && !str(d.superseded_by), superseded_by: str(d.superseded_by),
-      basis_changed: isObj(d.basis_changed) ? d.basis_changed : /** @type {unknown} a flag conformance may answer bare */ (d.basis_changed) === true ? { causes: [] } : null,
+      basis_changed: isObjUnshaped(d.basis_changed) ? d.basis_changed : /** @type {unknown} a flag conformance may answer bare */ (d.basis_changed) === true ? { causes: [] } : null,
     };
   }
 
@@ -893,7 +896,7 @@ export class Filings {
     const standards = this.standards;
     const r = unstated(this.#call(() => standards.inForce(id, date)));
     if (typeof r === "string") return { state: r, why: null };
-    if (isObj(r) && str(r.state)) return { state: r.state, why: r.why ?? null };
+    if (isObjUnshaped(r) && str(r.state)) return { state: r.state, why: r.why ?? null };
     return { state: "undetermined", why: word("filings.why.whether_standard_force") };
   }
 
@@ -1104,7 +1107,7 @@ export class Filings {
   #offered(asked, viewer) {
     const t = this.filingTemplates;
     const id = isObj(asked) ? str(asked.id) : str(asked);
-    const version = isObj(asked) && asked.version != null && asked.version !== "" ? asked.version : null;
+    const version = isObjUnshaped(asked) && asked.version != null && asked.version !== "" ? asked.version : null;
     if (!t || typeof t.offeredVersion !== "function")
       return templatesRow({ ok: false, reason: "NO_SUCH_TEMPLATE", template: id,
                             detail: localize("filings.index.no_module_answers_the_templates_readable", "no module answers the team's templates here, so none is readable") });
@@ -1646,7 +1649,7 @@ export class Filings {
     if (typeof fn !== "function") return { state: "undetermined", why: word("filings.why.module_answers_phrasing") };
     if (!language) return { state: "undetermined", why: "no_list", says: word("filings.says.language_stated_draft") };
     const r = unstated(this.#call(() => fn({ sentences, language, kind, ...(view ? { view } : {}) })));
-    return isObj(r) && str(r.state) ? r : { state: "undetermined", why: word("filings.why.phrasing_lists_read") };
+    return isObjUnshaped(r) && str(r.state) ? r : { state: "undetermined", why: word("filings.why.phrasing_lists_read") };
   }
 
   /* R43, R48: the assistant's `textcheck` sentences of one reading, each matched to a sentence of R34's split by its
@@ -1760,7 +1763,7 @@ export class Filings {
    *  @param {"pointed" | "items"} [list] the member listing its sentences @returns {T} */
   static #pointer(r, key, list = "pointed") {
     if (!isObj(r) || !Array.isArray(unstated(r)[list])) return r;
-    return { ...r, [list]: unstated(r)[list].map((/** @type {unknown} */ p) => (isObj(p) ? { ...unstated(p), pointer: { key, text: keyed(key) } } : p)) };
+    return { ...r, [list]: unstated(r)[list].map((/** @type {unknown} */ p) => (isObjUnshaped(p) ? { ...unstated(p), pointer: { key, text: keyed(key) } } : p)) };
   }
 
   /* R43: the pointed sentences R19 reads: the phrasing list's and the assistant's, unioned by sentence. */
@@ -2087,7 +2090,7 @@ export class Filings {
     const marks = /** @type {MarksColumn | null} its own column (R2) */ (parse(d.marks)) || {};
     const { notices = [], ...checked } = /** @type {OutwardColumn | null} its own column (R2) */ (parse(d.outward)) || {};
     const blanks = comm ? (Array.isArray(marks.blanks) ? marks.blanks : []) : /** @type {unknown[] | null} its own column (R2) */ (parse(d.blanks)) || [];
-    const own = (/** @type {unknown} */ b) => isObj(b) && isObj(unstated(b).label) && unstated(b).label.kind === "member_fill";
+    const own = (/** @type {unknown} */ b) => isObjUnshaped(b) && isObj(unstated(b).label) && unstated(b).label.kind === "member_fill";
     /** @type {{ approved_by: string, at: string, sha: string, text: string } | null} */
     const ap = this.#one(`SELECT approved_by, at, sha, text FROM filing_approvals WHERE filing_id=?`, d.filing_id);
     /** @type {{ approved_by: string, at: string } | null} */
@@ -2449,7 +2452,7 @@ export class Filings {
       if (!page || page.ok === false || !Array.isArray(page.items))
         throw new Error(localize("filings.index.the_public_comments_could_not_be_read", "the public comments could not be read"));
       for (const it of page.items) {
-        const a = this.#action(isObj(it) ? it.id : it, viewer);
+        const a = this.#action(isObjUnshaped(it) ? it.id : it, viewer);
         if (!a || !a.legs.some((l) => (!l.kind || ["rests_on", "advances"].includes(unstated(l.kind))) && ids.has(l.target))) continue;
         const entries = a.correspondence.map((e, i) => ({ ...e, ord: Number.isInteger(e.ord) ? e.ord : i }))
           .filter((e) => unstated(e).direction === "received" && isObj(unstated(e).minutes));
@@ -2557,9 +2560,9 @@ export class Filings {
     /* T45 (R9, R34, R35): the kind of finding it is, as conformance's per-finding `basis` holds it (its R9, R31, R32):
        published, checked for publication and held, or accepted from another group; a finding a determination holds
        before T45 is published (conformance R2 admitted no other) */
-    const kind = f.kind ?? (isObj(f.basis) && ["checked_held", "accepted"].includes(unstated(f.basis).kind) ? unstated(f.basis).kind : "published");
+    const kind = f.kind ?? (isObjUnshaped(f.basis) && ["checked_held", "accepted"].includes(unstated(f.basis).kind) ? unstated(f.basis).kind : "published");
     const base = { finding: f.id, case: f.case ?? null, edition: f.edition ?? null, version_sha: f.version_sha ?? null, kind,
-                   ...(isObj(f.basis) && unstated(f.basis).kind === "accepted" ? { accepted: { group: unstated(f.basis).group ?? null, edition_date: unstated(f.basis).edition_date ?? null,
+                   ...(isObjUnshaped(f.basis) && unstated(f.basis).kind === "accepted" ? { accepted: { group: unstated(f.basis).group ?? null, edition_date: unstated(f.basis).edition_date ?? null,
                                                                                      accepted_at: unstated(f.basis).accepted_at ?? null } } : {}),
                    ...(f.grade ? { grade: f.grade } : {}), source };
     if (typeof text !== "string")
@@ -2721,7 +2724,7 @@ export class Filings {
   /** @param {string} sha the capture @returns {PacketGrade} */
   #grade(sha) {
     const g = this.provenance && typeof this.provenance.captureGrade === "function" ? unstated(this.#call(() => this.provenance.captureGrade(sha))) : null;
-    if (!isObj(g)) return { grade: null, determined: false, why: word("filings.why.capture_grade_read") };
+    if (!isObjUnshaped(g)) return { grade: null, determined: false, why: word("filings.why.capture_grade_read") };
     return { grade: g.grade ?? null, route: g.route ?? null, determined: g.determined === true, basis: g.basis ?? null,
              ...(g.why ? { why: g.why } : {}) };
   }
@@ -2746,9 +2749,9 @@ export class Filings {
     if (!v.view) return none(v.why);
     if (v.conflicts.some((c) => c.at === `action_kinds[${kind}].evidence`)) return none(word("filings.active_profiles_give"));
     const entry = Array.isArray(v.view.action_kinds) ? v.view.action_kinds.find((k) => k.kind === kind) : null;
-    if (!entry || !isObj(entry.evidence)) return none(word("filings.profile_states_standard"));
+    if (!entry || !isObjUnshaped(entry.evidence)) return none(word("filings.profile_states_standard"));
     const ev = unstated(entry.evidence);
-    const list = (/** @type {unknown} */ l) => (Array.isArray(l) ? l.filter(isObj).map((x) => ({ grade: x.grade, ...(x.coattested ? { coattested: true } : {}) })) : []);
+    const list = (/** @type {unknown} */ l) => (Array.isArray(l) ? l.filter(isObjUnshaped).map((x) => ({ grade: x.grade, ...(x.coattested ? { coattested: true } : {}) })) : []);
     return { state: "stated", standard: ev.standard, accepts: list(ev.accepts), contestable: list(ev.contestable),
              source: `profile:${ev.profile || entry.profile}/action_kinds/${kind}/evidence` };
   }
@@ -2824,12 +2827,12 @@ export class Filings {
     const set = [];
     /** @type {(id: string | null | undefined, is: string, source: unknown) => void} */
     const add = (id, is, source) => { if (id && !set.some((x) => x.id === id)) set.push({ id, is, source }); };
-    add(isObj(act.event) ? str(unstated(act.event).event_id) || str(unstated(act.event).id) : str(act.event), word("filings.the_act_s_event"), det && det.id);
+    add(isObjUnshaped(act.event) ? str(unstated(act.event).event_id) || str(unstated(act.event).id) : str(act.event), word("filings.the_act_s_event"), det && det.id);
     const cp = isObj(a.counterparty) ? str(unstated(a.counterparty).entity_id) : null;
-    const actor = isObj(act.actor) ? str(unstated(act.actor).entity_id) : null;
+    const actor = isObjUnshaped(act.actor) ? str(unstated(act.actor).entity_id) : null;
     add(cp || actor, word("filings.counterparty_office"), cp ? a.id : det && det.id);
     for (const f of facts) add(f.subject_entity, word("filings.entity_finding_concerns"), f.source);
-    const from = Filings.#actDay(act) || (isObj(act.period) ? realDate(unstated(act.period).from) : null);
+    const from = Filings.#actDay(act) || (isObjUnshaped(act.period) ? realDate(unstated(act.period).from) : null);
     const to = at.slice(0, 10);
     const base = { title: localize("filings.index.chronology", "Chronology"), marking, set, from, to,
                    ...(from ? {} : { from_says: word("filings.act_states_date") }) };
@@ -2891,7 +2894,7 @@ export class Filings {
       if (str(c.content_id) && textIds.has(str(c.content_id))) rely(str(c.content_id), { finding_leg: c.target ?? null, source: f.source });
     const passages = [...relied.entries()].map(([cid, by]) => ({ content_id: cid, ...this.#quote(cid, viewer), relied_on_by: by }));
     const access = str(r.access) || "undetermined";
-    const words = isObj(r.says) && str(unstated(r.says).access);
+    const words = isObjUnshaped(r.says) && str(unstated(r.says).access);
     return {
       designation: str(r.designation), edition: str(r.edition),
       ...(str(r.edition) ? {} : { edition_says: word("filings.record_states_edition") }),
@@ -2922,7 +2925,7 @@ export class Filings {
   /** @param {unknown} id the standard @param {DetAct} act @param {unknown} viewer */
   #adoption(id, act, viewer) {
     const day = Filings.#actDay(act);
-    const body = isObj(act.actor) ? str(unstated(act.actor).body) : null;
+    const body = isObjUnshaped(act.actor) ? str(unstated(act.actor).body) : null;
     if (!day) return { state: "undetermined", why: word("filings.why.act_single_day") };
     if (!body) return { state: "undetermined", why: word("filings.why.determination_names_body") };
     const s = this.standards;
@@ -3271,7 +3274,7 @@ export class Filings {
      run-time guard could narrow, and both are handed on to `filing-templates`' unstated `templateRead` (ARCH, "A
      conversion leaves unstated what a provider cannot yet take"). */
   #templateShown(stored, viewer) {
-    if (!isObj(stored) || !str(stored.id) || stored.version == null) return stored ?? null;
+    if (!isObjUnshaped(stored) || !str(stored.id) || stored.version == null) return stored ?? null;
     const t = this.filingTemplates;
     const r = t && typeof t.templateRead === "function"
       ? this.#call(() => t.templateRead({ template: stored.id, version: stored.version, viewer })) : null;
