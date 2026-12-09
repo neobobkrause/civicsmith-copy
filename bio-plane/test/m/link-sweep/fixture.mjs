@@ -355,7 +355,7 @@ export const doorQuery = (op, who) => {
 export const U = (p) => `https://records.example.org/council/${p}`;
 /** @param {ReadonlyArray<ReadonlyArray<string>>} links each `[href, text]` @returns {string} */
 export const page = (links) => `<html><body>${links.map(([href, text]) => `<a href="${href}">${text}</a>`).join("\n")}</body></html>`;
-/** @param {{rows: (q: string) => StoredRow[]}} w @returns {RunRow[]} */
+/** @param {{rows: (q: string, ...args: unknown[]) => StoredRow[]}} w @returns {RunRow[]} */
 export const runsOf = (w) => w.rows(`SELECT * FROM sweep_runs ORDER BY sweep, seq`).map((r) => ({ ...r, detail: /** @type {RunDetail} the module's own row, decoded */ (JSON.parse(String(r.detail))) }));
-/** @param {{rows: (q: string) => StoredRow[]}} w @returns {StoredRow[]} */
+/** @param {{rows: (q: string, ...args: unknown[]) => StoredRow[]}} w @returns {StoredRow[]} */
 export const filedBundles = (w) => w.rows(`SELECT b.bundle_id, b.current_state, b.project FROM bundles b WHERE b.bundle_id LIKE 'INFO-%-gathered' ORDER BY b.bundle_id`);
