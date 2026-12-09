@@ -27,9 +27,7 @@ const dec = (op) => A.decorate({ id: op, label: "x" }, null);
 
 /* ---- publishing at a set time (op-grades R14) ------------------------------------------------------------------------ */
 const SCHEDULE_WRITES = ["publishat", "publishatmove", "publishatcancel"];
-test("R1 R12 R36: publishat, publishatmove and publishatcancel — ratification and publish-schedule serve them (and "
-   + "caseratify, which signs a cancel back), publication no longer — decorate with phone false, false and true, none "
-   + "is an act, and with op-declarations R25's rows nothing is unaccounted", () => {
+test("R1 R12 R36: publishat, publishatmove and publishatcancel — ratification and publish-schedule serve them (and caseratify, which signs a cancel back), publication no longer — decorate with phone false, false and true, none is an act, and with op-declarations R25's rows nothing is unaccounted", () => {
   assert.ok(keysOf(ratificationOps).includes("publishat"), "ratification serves publishat");
   /* N823 (K2438): publishing at a set time left publication for publish-schedule, which serves the other three now */
   const pub = keysOf(publicationOps), sched = keysOf(publishScheduleOps);
@@ -54,8 +52,7 @@ test("R1 R12 R36: publishat, publishatmove and publishatcancel — ratification 
 });
 
 /* ---- a member's own notes (op-grades R15) ---------------------------------------------------------------------------- */
-test("R1 R12 R36: notewrite and noteturn — hypotheses' op map holds them and the read notes, each decorates with phone "
-   + "true, none is an act — and with the control plane's rows nothing is unaccounted", () => {
+test("R1 R12 R36: notewrite and noteturn — hypotheses' op map holds them and the read notes, each decorates with phone true, none is an act — and with the control plane's rows nothing is unaccounted", () => {
   const ops = keysOf(hypothesesOps);
   for (const op of ["notewrite", "noteturn", "notes"]) assert.ok(ops.includes(op), op);
   for (const op of ["notewrite", "noteturn"]) {
@@ -69,8 +66,7 @@ test("R1 R12 R36: notewrite and noteturn — hypotheses' op map holds them and t
   assert.deepEqual(r.stale.filter((op) => table.some((t) => t.op === op)), []);
 });
 
-test("R20: hypotheses refuses a machine at both note ops by its own code, MACHINE_CANNOT_NOTE, which no ACTS row "
-   + "carries, so MACHINE_REFUSALS gains nothing", () => {
+test("R20: hypotheses refuses a machine at both note ops by its own code, MACHINE_CANNOT_NOTE, which no ACTS row carries, so MACHINE_REFUSALS gains nothing", () => {
   const w = hyFix.world();
   assert.equal(w.h.noteWrite({ text: "a thing I saw", by: "" }).reason, "MACHINE_CANNOT_NOTE");
   const n = w.h.noteWrite({ text: "a thing I saw", by: hyFix.ANN });
@@ -86,8 +82,7 @@ test("R19: HYPOTHESIS_NO_REASON and DUTY_NO_REASON are each a row of its owner's
 });
 
 /* ---- the assistant's two labelled drafts (op-grades R16) and baseupdates (op-grades R11) ---------------------------- */
-test("R1 R12: groupdescriptiondraft and writinghelp are no act; with the control plane's rows (gated, not mutating) for "
-   + "them and baseupdates nothing is unaccounted, and carried as mutating each would read unranked", () => {
+test("R1 R12: groupdescriptiondraft and writinghelp are no act; with the control plane's rows (gated, not mutating) for them and baseupdates nothing is unaccounted, and carried as mutating each would read unranked", () => {
   for (const op of ["groupdescriptiondraft", "writinghelp"]) assert.ok(!published(op), op);
   const OPS = ["groupdescriptiondraft", "writinghelp", "baseupdates"];
   /* K4247 (op-grades R39 as amended): `groupdescriptiondraft` is a read, its NON_ACTS reason its owner's word, and holds no row, so
@@ -102,9 +97,7 @@ test("R1 R12: groupdescriptiondraft and writinghelp are no act; with the control
 });
 
 /* ---- DEC-149 (T34-87; K1849 (7)) ----------------------------------------------------------------------------------- */
-test("R21 R4 (DEC-149): the undetermined ground's sentence, served as vocabularies.rung_absence_grounds, names no "
-   + "Civicsmith ('no refusal establishes one'), and no sentence this module serves in the catalogue calls it the plane, this "
-   + "instance, this copy or the server; 'server-side' stays", () => {
+test("R21 R4 (DEC-149): the undetermined ground's sentence, served as vocabularies.rung_absence_grounds, names no Civicsmith ('no refusal establishes one'), and no sentence this module serves in the catalogue calls it the plane, this instance, this copy or the server; 'server-side' stays", () => {
   const u = G.RUNG_ABSENCE_GROUNDS.undetermined;
   assert.match(u, /^THIS IS A REAL ACT ON THE RECORD AND IT HAS NO RUNG\. No document assigns one and no refusal establishes one, so the honest answer is that it is UNDETERMINED/);
   assert.doesNotMatch(u, /plane/);
@@ -131,8 +124,7 @@ test("R21 R4 (DEC-149): the undetermined ground's sentence, served as vocabulari
 
 /* ---- R44: the no-target answer's writing_help_refused (K1861 (1)) ----------------------------------------------------- */
 import { affordancesOp } from "../../../src/affordances.mjs";
-test("R44 R17 R21: the door passes the screens route's writing_help_refused into the no-target answer unchanged — the "
-   + "same object wizard-scripts answered — and a targeted answer carries no such key", async () => {
+test("R44 R17 R21: the door passes the screens route's writing_help_refused into the no-target answer unchanged — the same object wizard-scripts answered — and a targeted answer carries no such key", async () => {
   const WHR = { named: Object.freeze(["release", "caseratify", "bootstrap"]), machine_refused: ["publish"],
                 irreversible: ["publish", "publishat", "publishatmove"] };
   const routes = { "/actionkinds": { answered: true, result: { kinds: ["other"] } },
@@ -168,9 +160,7 @@ const ownerOf = (op) => /\((membership|credentials) R\d+/.exec(T34_RUNG_ABSENT[o
 const T34_RETIRED = ["groupswitchset"];
 /* ungated plain reads of membership (op-declarations R22; `courtnotice` a plain read, K1883 (1)): graded nowhere, named in no NON_ACTS (R12) */
 const UNGATED_READS = ["groupdescription", "courtnotice"];
-test("R1 R12: every op T34 declares in op-declarations R22–R24, R26, R28 and R15 that membership and credentials serve "
-   + "is in its owner's map, the retired groupswitchset in none, no op is an act — and with their rows nothing is "
-   + "unaccounted; an ungated read carried gated is seen", () => {
+test("R1 R12: every op T34 declares in op-declarations R22–R24, R26, R28 and R15 that membership and credentials serve is in its owner's map, the retired groupswitchset in none, no op is an act — and with their rows nothing is unaccounted; an ungated read carried gated is seen", () => {
   const maps = { membership: keysOf(membershipOps), credentials: keysOf(credentialsOps) };
   assert.ok(T34_WRITES.length > 0 && T34_READS.length > 0 && T34_PUBLIC.length > 0);
   for (const op of T34_WRITES) {
@@ -204,9 +194,7 @@ test("R1 R12: every op T34 declares in op-declarations R22–R24, R26, R28 and R
     assert.ok(A.unaccounted([{ op, mutating: true, gated: true }]).unpublished.includes(op), `${op}, carried gated, is seen`);
 });
 
-test("R12: with a row for each of op-declarations R21's 27 aliases (K2059: `expunge` dropped, no op since K1901; K2245, "
-   + "DEC-182 (2): `claimidentity` dropped, its text withdrawn), carried mutating exactly where its op is graded, nothing "
-   + "is unaccounted", () => {
+test("R12: with a row for each of op-declarations R21's 27 aliases (K2059: `expunge` dropped, no op since K1901; K2245, DEC-182 (2): `claimidentity` dropped, its text withdrawn), carried mutating exactly where its op is graded, nothing is unaccounted", () => {
   /* op-grades' content its own tests do not yet pin (N877; reported to BOB): personexpunge, a declared op of its own, is
      no alias's op (K2054, K2059) */
   assert.equal(Object.values(OP_ALIASES).includes("personexpunge"), false);

@@ -98,10 +98,7 @@ const meetsR48 = (table) => {
   } catch { return false; }
 };
 
-test("R48 R53 R54 R56 R57 R61 R62: ACT_HELP is a frozen module constant holding exactly the ops the design's reads list explains, each "
-   + "under the key R48 reads it by, once per op: aliases under their op, every owed act under its op and no key starting owed_, "
-   + "handlechange as membership's refusal and never the design's text of a change; the withdrawn texts, the retired ops and the texts "
-   + "the design dropped nowhere; a table departing from any of these is seen (K874)", () => {
+test("R48 R53 R54 R56 R57 R61 R62: ACT_HELP is a frozen module constant holding exactly the ops the design's reads list explains, each under the key R48 reads it by, once per op: aliases under their op, every owed act under its op and no key starting owed_, handlechange as membership's refusal and never the design's text of a change; the withdrawn texts, the retired ops and the texts the design dropped nowhere; a table departing from any of these is seen (K874)", () => {
   assert.ok(Object.isFrozen(ACT_HELP));
   assert.ok(meetsR48(ACT_HELP));
   for (const t of Object.values(ACT_HELP)) assert.ok(typeof t === "string" && t.trim().length > 0);
@@ -168,10 +165,7 @@ test("R48 R53 R54 R56 R57 R61 R62: ACT_HELP is a frozen module constant holding 
   for (const [what, table] of Object.entries(variants)) assert.equal(meetsR48(table), false, what);
 });
 
-test("R65 R66 R64 (T50; N1147; DEC-264, DEC-309 (5); K3745): the five owed acts (watchitem, secondlook, projectstakeset, actionstake, "
-   + "actioninquiry), secondlookclear, the five acts the design now explains (aliaswithdraw, factconfirm, projectrequest, "
-   + "projectrequestwithdraw, projectrequestanswer) and reauth are each held under their op, answering their `does` word; no key "
-   + "starts owed_; an op in neither ACT_HELP nor the reads of op-declarations' ACT_HELP_ABSENT fails the partition", () => {
+test("R65 R66 R64 (T50; N1147; DEC-264, DEC-309 (5); K3745): the five owed acts (watchitem, secondlook, projectstakeset, actionstake, actioninquiry), secondlookclear, the five acts the design now explains (aliaswithdraw, factconfirm, projectrequest, projectrequestwithdraw, projectrequestanswer) and reauth are each held under their op, answering their `does` word; no key starts owed_; an op in neither ACT_HELP nor the reads of op-declarations' ACT_HELP_ABSENT fails the partition", () => {
   for (const op of OWED_NOW_T50) {
     assert.equal(ACT_HELP_KEYS[op], `act.owed_${op}.does`, `R65: ${op} is read from its owed_ word`);
     assert.equal(ACT_HELP[op], word(`act.owed_${op}.does`), op);
@@ -195,8 +189,7 @@ test("R65 R66 R64 (T50; N1147; DEC-264, DEC-309 (5); K3745): the five owed acts 
   assert.equal(meetsR48({ ...without("watchitem"), owed_watchitem: ACT_HELP.watchitem }), false);
 });
 
-test("R62 R65: the keys the design's reads list gives this module are all words; every `does` word of it is held here but the seven named "
-   + "(QUESTION J2), and every held op's key is one of them", () => {
+test("R62 R65: the keys the design's reads list gives this module are all words; every `does` word of it is held here but the seven named (QUESTION J2), and every held op's key is one of them", () => {
   const does = READS.reads.filter((k) => readsHeld(k) || NOT_HELD_READS.includes(k));
   for (const k of READS.reads) assert.ok(hasWord(k), `${k} is a word`);
   const held = new Set(Object.values(ACT_HELP_KEYS));
@@ -205,9 +198,7 @@ test("R62 R65: the keys the design's reads list gives this module are all words;
   for (const k of NOT_HELD_READS) assert.equal(Object.hasOwn(ACT_HELP, opOf(k) ?? k), k === "act.handlechange.does", k);
 });
 
-test("R61 R62 (T51, B14; K4376): the ops op-declarations' registration leaves without an explanation are held under their ops: the owed "
-   + "texts under their own ops, `contradictionflag` under its word-list key, and the nine with no word-list sentence under their own "
-   + "stand-in keys, each answering its plain default; a table dropping any of them departs", () => {
+test("R61 R62 (T51, B14; K4376): the ops op-declarations' registration leaves without an explanation are held under their ops: the owed texts under their own ops, `contradictionflag` under its word-list key, and the nine with no word-list sentence under their own stand-in keys, each answering its plain default; a table dropping any of them departs", () => {
   for (const op of T51_OWED_OPS) assert.equal(ACT_HELP[op], word(`act.owed_${op}.does`), op);
   assert.equal(ACT_HELP.contradictionflag, word("act.contradictionflag.does"));
   for (const op of T51_STANDIN_OPS) {
@@ -221,8 +212,7 @@ test("R61 R62 (T51, B14; K4376): the ops op-declarations' registration leaves wi
   for (const op of [...T51_OWED_OPS, ...T51_LIST_ONLY_OPS, ...T51_STANDIN_OPS]) assert.equal(meetsR48(without(op)), false, op);
 });
 
-test("R48 R34 R61 (T51, K5164): `authority` (provenance's read, R80) and `ruleservicesstate` (answers' read) are explained in ACT_HELP under their own "
-   + "names, each its stand-in sentence under `act.<op>.does`, so op-declarations' R34 finds neither unexplained; a table dropping either departs", () => {
+test("R48 R34 R61 (T51, K5164): `authority` (provenance's read, R80) and `ruleservicesstate` (answers' read) are explained in ACT_HELP under their own names, each its stand-in sentence under `act.<op>.does`, so op-declarations' R34 finds neither unexplained; a table dropping either departs", () => {
   for (const op of ["authority", "ruleservicesstate"]) {
     assert.ok(T51_STANDIN_OPS.includes(op), op);
     assert.equal(ACT_HELP[op], T51_STANDIN_HELP[op], op);
@@ -233,9 +223,7 @@ test("R48 R34 R61 (T51, K5164): `authority` (provenance's read, R80) and `rulese
   }
 });
 
-test("R48 R62 (T51, K4900, K4968; capture R113): the four steps of a file sent in parts are member ops this table explains under their own names, "
-   + "each a sentence read from the design's row for its own key (DEC-431) and none shared; a table dropping any of them, or giving two the one "
-   + "sentence, departs", () => {
+test("R48 R62 (T51, K4900, K4968; capture R113): the four steps of a file sent in parts are member ops this table explains under their own names, each a sentence read from the design's row for its own key (DEC-431) and none shared; a table dropping any of them, or giving two the one sentence, departs", () => {
   const parts = ["captureuploadbegin", "captureuploadpart", "captureuploadcomplete", "captureuploadabort"];
   assert.deepEqual(parts.filter((op) => T51_STANDIN_OPS.includes(op)), [], "the design gave the rows: no captureupload step is a stand-in");
   for (const op of parts) {
@@ -253,8 +241,7 @@ test("R48 R62 (T51, K4900, K4968; capture R113): the four steps of a file sent i
   assert.equal(meetsR48({ ...ACT_HELP, captureuploadpart: ACT_HELP.captureuploadbegin }), false, "a shared sentence is seen");
 });
 
-test("R61: the 13 ops op-declarations' ACT_HELP_ABSENT named for want of text have it, each answering its own word; `founderhandleset` is held "
-   + "and `projectownervotes` is not", () => {
+test("R61: the 13 ops op-declarations' ACT_HELP_ABSENT named for want of text have it, each answering its own word; `founderhandleset` is held and `projectownervotes` is not", () => {
   for (const op of ["readtranslate", "planask", "stepsource", "stepsourcewithdraw", "actionreplyquoting", "lookedsince", "proceedingdates",
                     "updatenotice", "aiuseovertime", "exploregraph", "standardproposals", "filingread", "pressurefor"]) {
     assert.ok(Object.hasOwn(ACT_HELP, op), `${op} is held`);
@@ -266,9 +253,7 @@ test("R61: the 13 ops op-declarations' ACT_HELP_ABSENT named for want of text ha
   for (const op of OWED_NOW) assert.equal(Object.hasOwn(ACT_HELP, `owed_${op}`), false, op);
 });
 
-test("R62: ACT_HELP holds its sentences as keys read through setup-words: every key it reads is a word (hasWord), each op's help is "
-   + "exactly word(key) for its key, a key the word list lacks is not answered, and every key the design's reads list gives this "
-   + "module is a word", () => {
+test("R62: ACT_HELP holds its sentences as keys read through setup-words: every key it reads is a word (hasWord), each op's help is exactly word(key) for its key, a key the word list lacks is not answered, and every key the design's reads list gives this module is a word", () => {
   assert.ok(Object.isFrozen(ACT_HELP_KEYS));
   const ops = Object.keys(ACT_HELP).filter((op) => op !== "handlechange");
   assert.deepEqual(Object.keys(ACT_HELP_KEYS), ops, "a key for every held op but handlechange, in order");
@@ -289,9 +274,7 @@ test("R62: ACT_HELP holds its sentences as keys read through setup-words: every 
   assert.equal(Object.values(ACT_HELP).includes(word("act.handlechange.does")), false);
 });
 
-test("R48 (T43-17, T44-9; DEC-190, DEC-191): transcribe and pagetranscribe, both declared since T42, are held under their ops, read by "
-   + "key: act.transcribe.does and act.pagetranscribe.does; the design keys neither as owed_; an op the design gives no help is absent, "
-   + "never guessed", () => {
+test("R48 (T43-17, T44-9; DEC-190, DEC-191): transcribe and pagetranscribe, both declared since T42, are held under their ops, read by key: act.transcribe.does and act.pagetranscribe.does; the design keys neither as owed_; an op the design gives no help is absent, never guessed", () => {
   for (const op of ["transcribe", "pagetranscribe"]) assert.ok(gradedOrPublished(op), `${op} is declared and graded`);
   assert.equal(hasWord("act.owed_pagetranscribe.does"), false);
   assert.equal(ACT_HELP_KEYS.transcribe, "act.transcribe.does");
@@ -316,9 +299,7 @@ test("R48 (T43-17, T44-9; DEC-190, DEC-191): transcribe and pagetranscribe, both
   for (const [what, table] of Object.entries(variants)) assert.equal(meetsR48(table), false, what);
 });
 
-test("R48 R53 R61 R65: no key is an alias or a retired op; every alias the list explains is answered by its op's entry; no key starts "
-   + "owed_; every key is an op op-grades grades or names, or one of the design's ungated ops, or one op-declarations R71 declares in T49 "
-   + "(founderhandleset) or R73 declares in T50", () => {
+test("R48 R53 R61 R65: no key is an alias or a retired op; every alias the list explains is answered by its op's entry; no key starts owed_; every key is an op op-grades grades or names, or one of the design's ungated ops, or one op-declarations R71 declares in T49 (founderhandleset) or R73 declares in T50", () => {
   const keys = Object.keys(ACT_HELP);
   for (const k of keys) {
     assert.equal(Object.hasOwn(OP_ALIASES, k), false, `${k} is no alias`);
@@ -342,8 +323,7 @@ test("R48 R53 R61 R65: no key is an alias or a retired op; every alias the list 
 const gate = { needs: () => null, mode: () => "session" };
 const facts = { ok: true, target: "inquiry-1", object_type: "inquiry", declared_type: "inquiry", current_state: "open" };
 
-test("R49: the answer with no target carries act_help, ACT_HELP itself (the same reference, never a copy); a targeted "
-   + "answer and a refusal do not carry it", () => {
+test("R49: the answer with no target carries act_help, ACT_HELP itself (the same reference, never a copy); a targeted answer and a refusal do not carry it", () => {
   const none = affordancesAnswer({ kinds: [], gate });
   assert.equal(none.target, null);
   assert.equal(none.act_help, ACT_HELP);
@@ -373,9 +353,7 @@ test("R49 at the door: op=affordances with no target answers act_help as ACT_HEL
   assert.equal(Object.hasOwn(b.body.result, "act_help"), false);
 });
 
-test("R57 R61: ACT_HELP holds the design in DEC-221's American spelling, no held text containing \"labelled\"; peopledirectory held, "
-   + "selftest held under its own word (the design's reads list gives it, K4248; U421), "
-   + "a table with the old spelling is seen", () => {
+test("R57 R61: ACT_HELP holds the design in DEC-221's American spelling, no held text containing \"labelled\"; peopledirectory held, selftest held under its own word (the design's reads list gives it, K4248; U421), a table with the old spelling is seen", () => {
   for (const [k, t] of Object.entries(ACT_HELP)) assert.doesNotMatch(t, /labelled/i, k);
   assert.equal(ACT_HELP.peopledirectory, word("act.peopledirectory.does"));
   /* selftest: its word is among the keys this module reads (R62), so it is held under its own name */
@@ -388,9 +366,7 @@ test("R57 R61: ACT_HELP holds the design in DEC-221's American spelling, no held
   assert.equal(meetsR48(Object.fromEntries(Object.entries(ACT_HELP).filter(([k]) => k !== "selftest"))), false);
 });
 
-test("R69: the seven browser acts (revisioncompare, hashcopy, linkopen, pubfloorset, pubfloorclear, pubprint, reviewexport) are held in ACT_HELP "
-   + "under their own names, each answering the design's `act.owed_<name>.does` word; none is an act or a graded op, so the catalogue and R12's "
-   + "three lists neither carry nor miss one; BROWSER_ACTS names exactly the seven", () => {
+test("R69: the seven browser acts (revisioncompare, hashcopy, linkopen, pubfloorset, pubfloorclear, pubprint, reviewexport) are held in ACT_HELP under their own names, each answering the design's `act.owed_<name>.does` word; none is an act or a graded op, so the catalogue and R12's three lists neither carry nor miss one; BROWSER_ACTS names exactly the seven", () => {
   assert.deepEqual([...BROWSER_ACTS], R69_ACTS);
   assert.ok(Object.isFrozen(BROWSER_ACTS));
   for (const name of R69_ACTS) {
@@ -417,9 +393,7 @@ test("R69: the seven browser acts (revisioncompare, hashcopy, linkopen, pubfloor
   assert.equal(meetsR48({ ...ACT_HELP, eighthbrowseract: ACT_HELP.hashcopy }), false);
 });
 
-test("R70: ACT_HELP is re-generated at the design commit `8c5e692e19`: actionhold and holdnoticesent are held with the design's texts, "
-   + "holdnoticeprepare and counselpacket are new entries, each answering its `act.<op>.does` word and the text of mock-acts.js at that commit; "
-   + "R62's four more (noticeprepare, noticepost, signeradd, versionnotice) are held under their own names", () => {
+test("R70: ACT_HELP is re-generated at the design commit `8c5e692e19`: actionhold and holdnoticesent are held with the design's texts, holdnoticeprepare and counselpacket are new entries, each answering its `act.<op>.does` word and the text of mock-acts.js at that commit; R62's four more (noticeprepare, noticepost, signeradd, versionnotice) are held under their own names", () => {
   const FILE = readFileSync(new URL("mock-acts.js", SCREENS), "utf8");
   /* the file's entry for an op: `  <op>: '<text>',` with the quote escaped as in a JavaScript string */
   const fileText = (op) => {
@@ -445,9 +419,7 @@ test("R70: ACT_HELP is re-generated at the design commit `8c5e692e19`: actionhol
   assert.equal(meetsR48({ ...ACT_HELP, afifthentry: ACT_HELP.actionhold }), false);
 });
 
-test("B12 (T51, K4258; R48, R62): `strengthbarset`, the op strength declares and screens-settings sends, is held under its own name from "
-   + "`act.strengthbarset.does`; `strengthbar`, whose text the design does not give and which no screen sends, is held none; "
-   + "each other entry is as before, and the table departs from R48 with either change left out", () => {
+test("B12 (T51, K4258; R48, R62): `strengthbarset`, the op strength declares and screens-settings sends, is held under its own name from `act.strengthbarset.does`; `strengthbar`, whose text the design does not give and which no screen sends, is held none; each other entry is as before, and the table departs from R48 with either change left out", () => {
   assert.ok(READS.reads.includes("act.strengthbarset.does"), "the reads list gives the text");
   assert.ok(T51_DESIGN_OPS.includes("strengthbarset"), "strengthbarset is one of the declared ops the reads list explains (K4248)");
   assert.equal(ACT_HELP_KEYS.strengthbarset, "act.strengthbarset.does");

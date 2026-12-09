@@ -25,8 +25,7 @@ function backed(op, code, refused, accepted) {
 /* ---- standards (R50) ---- */
 import * as stFix from "../standards/fixture.mjs";
 
-test("R19: standards' standardinforcethrough and standardinforcethroughwithdraw, graded `reasoned` (op-grades R23), are "
-   + "refused without their reason with STANDARD_NO_REASON, in JUSTIFICATION_REFUSALS, and accepted with it", () => {
+test("R19: standards' standardinforcethrough and standardinforcethroughwithdraw, graded `reasoned` (op-grades R23), are refused without their reason with STANDARD_NO_REASON, in JUSTIFICATION_REFUSALS, and accepted with it", () => {
   const w = stFix.seeded();
   const B = stFix.V("bob"), REASON = stFix.REASON;
   const PAGE0 = { kind: "pdf-page", page: 0 };
@@ -44,8 +43,7 @@ test("R19: standards' standardinforcethrough and standardinforcethroughwithdraw,
 /* ---- calculations (R38) ---- */
 import * as caFix from "../calculations/fixture.mjs";
 
-test("R19: calculations' spotcheckvisit, graded `reasoned` (op-grades R23), whose reason is the visitor's own testimony "
-   + "(as testify's words are), is refused without it with NOT_TESTIMONY, in JUSTIFICATION_REFUSALS, and accepted with it", async () => {
+test("R19: calculations' spotcheckvisit, graded `reasoned` (op-grades R23), whose reason is the visitor's own testimony (as testify's words are), is refused without it with NOT_TESTIMONY, in JUSTIFICATION_REFUSALS, and accepted with it", async () => {
   const w = caFix.seeded();
   const t = await w.table(`site\n${Array.from({ length: 20 }, (_, i) => `bench-${i}`).join("\n")}\n`, [{ name: "site", type: "string" }]);
   const d = w.c.draw({ set: t.sha, n: 6, seed: "spot", question: "Is the bench at this site repaired and usable?", by: caFix.V("bob") });
@@ -60,8 +58,7 @@ test("R19: calculations' spotcheckvisit, graded `reasoned` (op-grades R23), whos
 /* ---- file-safety (R17) ---- */
 import * as fsFix from "../file-safety/fixture.mjs";
 
-test("R19: file-safety's releasescanhold, graded `reasoned` (op-grades R24), is refused without its reason with "
-   + "HOLD_NO_REASON, in JUSTIFICATION_REFUSALS, and accepted with it", async () => {
+test("R19: file-safety's releasescanhold, graded `reasoned` (op-grades R24), is refused without its reason with HOLD_NO_REASON, in JUSTIFICATION_REFUSALS, and accepted with it", async () => {
   const held = fsFix.sha(fsFix.pdf(false, "h"));
   const w = fsFix.world({ scan: { clamav: (s) => (s === held ? { result: "found", findings: ["Doc.Dropper.Agent-1"] } : { result: "clean" }) } });
   const s = await w.capture(fsFix.pdf(false, "h"));
@@ -73,8 +70,7 @@ test("R19: file-safety's releasescanhold, graded `reasoned` (op-grades R24), is 
 /* ---- ai-accounts (R20; was credentials R51: the account ops moved with the split, N996) ---- */
 import * as aaFix from "../ai-accounts/fixture.mjs";
 
-test("R19: ai-accounts' aikeepaway, graded `reasoned` (op-grades R25), is refused when turned on without its reason with "
-   + "AI_KEEP_AWAY_NO_REASON (ai-accounts R20), in JUSTIFICATION_REFUSALS (op-grades, T37-26), and accepted with it", async () => {
+test("R19: ai-accounts' aikeepaway, graded `reasoned` (op-grades R25), is refused when turned on without its reason with AI_KEEP_AWAY_NO_REASON (ai-accounts R20), in JUSTIFICATION_REFUSALS (op-grades, T37-26), and accepted with it", async () => {
   const w = await aaFix.world().group("ann");
   const set = (x) => w.a.aiKeepAwaySet({ on: true, by: "admin", ...x });
   backed("aikeepaway", "AI_KEEP_AWAY_NO_REASON", set({ reason: "" }), set({ reason: "We hold a source's material under a promise." }));

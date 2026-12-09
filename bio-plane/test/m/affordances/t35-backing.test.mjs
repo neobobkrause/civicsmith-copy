@@ -27,9 +27,7 @@ function backed(op, code, refused, accepted) {
 /* ---- standards (R35, R37, R40, R43) ---- */
 import * as stFix from "../standards/fixture.mjs";
 
-test("R19: standards' standardforce (declared and confirmed), standardforcewithdraw, standardrelease, standardadoption, "
-   + "standardimpose and standardbenchmark, graded `reasoned` (op-grades R22), are refused without their reason with "
-   + "STANDARD_NO_REASON, in JUSTIFICATION_REFUSALS, and accepted with it", () => {
+test("R19: standards' standardforce (declared and confirmed), standardforcewithdraw, standardrelease, standardadoption, standardimpose and standardbenchmark, graded `reasoned` (op-grades R22), are refused without their reason with STANDARD_NO_REASON, in JUSTIFICATION_REFUSALS, and accepted with it", () => {
   const B = stFix.V("bob"), REASON = stFix.REASON;
   const policyWith = (w, words, extra = {}) => {
     const t = w.passage("hso", { text: words });
@@ -108,8 +106,7 @@ test("R19: standards' standardforce (declared and confirmed), standardforcewithd
 /* ---- events (R45) ---- */
 import * as evFix from "../events/fixture.mjs";
 
-test("R19: events' usewithdraw, graded `reasoned` (op-grades R22), is refused without its reason with NO_REASON, in "
-   + "JUSTIFICATION_REFUSALS, and accepted with it", () => {
+test("R19: events' usewithdraw, graded `reasoned` (op-grades R22), is refused without its reason with NO_REASON, in JUSTIFICATION_REFUSALS, and accepted with it", () => {
   const M = evFix.MEMBER;
   const w = evFix.world();
   const page = (n) => ({ kind: "pdf-page", page: n });
@@ -130,8 +127,7 @@ test("R19: events' usewithdraw, graded `reasoned` (op-grades R22), is refused wi
 /* ---- duties (R27) ---- */
 import * as duFix from "../duties/fixture.mjs";
 
-test("R19: duties' uselink and useunlink, graded `reasoned` (op-grades R22), are refused without their reason with "
-   + "DUTY_NO_REASON, in JUSTIFICATION_REFUSALS, and accepted with it", () => {
+test("R19: duties' uselink and useunlink, graded `reasoned` (op-grades R22), are refused without their reason with DUTY_NO_REASON, in JUSTIFICATION_REFUSALS, and accepted with it", () => {
   const B = duFix.BOB, E = duFix.E, ZONE = duFix.ZONE;
   const w = duFix.world();
   const charter = w.standard({ cite: "Test Code § 502", portion: "s502" });
