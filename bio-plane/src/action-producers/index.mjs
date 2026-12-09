@@ -106,7 +106,7 @@ export { ACTION_KEYS, WORDS_CANON, KEPT } from "./words.mjs";
 /**
  * R20: an item's age: `determined` from `since` (a day's first local instant, or the fact's own instant), `ms` since
  * then and, counted on local days, `days` (null when not counted); else `undetermined`, for the `reason` its `detail` says.
- * @typedef {{state: "determined", since: string, ms: number, days?: number | null}
+ * @typedef {{state: "determined", since: string, ms: number} | {state: "determined", since: string, ms: number, days: number | null}
  *   | {state: "undetermined", reason: string, detail: string}} Age
  */
 /** @import { Participation } from "../membership/index.mjs" */
@@ -122,8 +122,8 @@ export { ACTION_KEYS, WORDS_CANON, KEPT } from "./words.mjs";
  * `cursor` and whether it was cut (`truncated`), and the entries it left out for want of a zone (action-clocks R3); a
  * refusal (`ok: false`) ends the reading.
  * @template T
- * @typedef {{ok?: boolean, items?: T[], questions?: T[], cursor?: string | null, truncated?: boolean,
- *   zone_undetermined?: number}} Page
+ * @typedef {{readonly ok?: boolean, readonly items?: readonly T[], readonly questions?: readonly T[],
+ *   readonly cursor?: string | null, readonly truncated?: boolean, readonly zone_undetermined?: number}} Page
  */
 /**
  * The pages one read followed: their entries, whether `QUEUE_ACTION_PAGES` cut them, and the entries they left out for
@@ -150,9 +150,13 @@ export { ACTION_KEYS, WORDS_CANON, KEPT } from "./words.mjs";
  * A producer's bound, as `facts[<kind>]` states it: whether it cut (`truncated`), and the bound it read under: the pages
  * followed (`pages_bound`, with the entries no zone dated, `zone_undetermined`), the provider's `limit` or
  * `actions_limit`, or the most items one finding names (`items_max`).
- * @typedef {{truncated: boolean, pages_bound?: number, zone_undetermined?: number, limit?: number | null,
- *   actions_limit?: number | null, items_max?: number}} Bound
+ * @typedef {PagesBound | ClockPagesBound | LimitBound | ActionsLimitBound | ItemsBound} Bound
  */
+/** @typedef {{pages_bound: number, truncated: boolean}} PagesBound */
+/** @typedef {{pages_bound: number, truncated: boolean, zone_undetermined: number}} ClockPagesBound */
+/** @typedef {{limit: number | null, truncated: boolean}} LimitBound */
+/** @typedef {{actions_limit: number | null, truncated: boolean}} ActionsLimitBound */
+/** @typedef {{items_max: number, truncated: boolean}} ItemsBound */
 /** R13: the producers' kinds, each a kind of item. @typedef {"action-clock-overdue" | "plan-checkpoint-due" | "escalation-stage-proposed" | "action-reminder" | "litigation-hold" | "litigation-hold-released" | "template-review-requested" | "local-fact-due" | "member-left-items" | "watch-keep-or-stop" | "plan-review-due" | "plan-look-again" | "request-unsent"} ProducerKind */
 /** R13: each producer's bound by its kind (absent where it threw), and the producers that threw (`failed`).
  *  @typedef {{failed: ProducerKind[], "action-clock-overdue"?: Bound, "plan-checkpoint-due"?: Bound, "escalation-stage-proposed"?: Bound, "action-reminder"?: Bound, "litigation-hold"?: Bound, "litigation-hold-released"?: Bound, "template-review-requested"?: Bound, "local-fact-due"?: Bound, "member-left-items"?: Bound, "watch-keep-or-stop"?: Bound, "plan-review-due"?: Bound, "plan-look-again"?: Bound, "request-unsent"?: Bound}} ActionFacts */
@@ -187,7 +191,7 @@ export { ACTION_KEYS, WORDS_CANON, KEPT } from "./words.mjs";
  * @property {null} assignee
  * @property {null} assignee_role
  * @property {string[]} recipients
- * @property {ItemOption[]} options
+ * @property {readonly ItemOption[]} options
  */
 /** R1's rule: the members an item goes to, and the arm that chose them. @typedef {{rule: string, members: string[]}} Recipients */
 /** plan-work R11: a take-up's item, as this module reads it to key it. @typedef {{readonly kind?: unknown, readonly action?: unknown,
@@ -829,6 +833,7 @@ export class ActionProducers {
    *  entry is met or waived, or the action is resolved or abandoned, and then the read no longer answers it. */
   /** @param {string | null} me @param {string | null} viewer @param {number} now @returns {Produced} */
   #conditionsActionClockOverdue(me, viewer, now) {
+    /** @type {ClockPagesBound} */
     const bound = { pages_bound: ActionProducers.QUEUE_ACTION_PAGES, truncated: false, zone_undetermined: 0 };
     if (!me) return { items: [], bound };
     const page = this.#overdueClocks(viewer, now);
@@ -902,6 +907,7 @@ export class ActionProducers {
    *  R23). It leaves when a member judges the checkpoint or closes the plan. */
   /** @param {string | null} me @param {string | null} viewer @param {number} now @returns {Produced} */
   #obligationsPlanCheckpointDue(me, viewer, now) {
+    /** @type {LimitBound} */
     const bound = { limit: null, truncated: false };
     if (!me) return { items: [], bound };
     const r = this.#checkpointsDue(now);
@@ -953,6 +959,7 @@ export class ActionProducers {
    *  a `stopped_pursuing` escalation proposes nothing (escalation R16, R31), and none is answered here. */
   /** @param {string | null} me @param {string | null} viewer @param {number} now @returns {Produced} */
   #obligationsEscalationStageProposed(me, viewer, now) {
+    /** @type {LimitBound} */
     const bound = { limit: null, truncated: false };
     if (!me) return { items: [], bound };
     const r = this.#escalationsDue(viewer, now);
@@ -1000,6 +1007,7 @@ export class ActionProducers {
    *  Nothing reminds that no member asked for (DEC-69). */
   /** @param {string | null} me @param {string | null} viewer @param {number} now @returns {Produced} */
   #obligationsActionReminder(me, viewer, now) {
+    /** @type {PagesBound} */
     const bound = { pages_bound: ActionProducers.QUEUE_ACTION_PAGES, truncated: false };
     if (!me) return { items: [], bound };
     const page = this.#pages((after) => this.#actionClocks.remindersDue({ nowMs: now, after, viewer }));
@@ -1046,6 +1054,7 @@ export class ActionProducers {
    *  active member; to nobody else. Aged from the mark's instant; raised once; it leaves when a hold is stated on it. */
   /** @param {string | null} me @param {string | null} viewer @param {number} now @returns {Produced} */
   #obligationsLitigationHold(me, viewer, now) {
+    /** @type {PagesBound} */
     const bound = { pages_bound: ActionProducers.QUEUE_ACTION_PAGES, truncated: false };
     const admin = me ? this.#membership.isAdministrator(me) : viewer === `${MACHINE_CLASS_PREFIX}admin`;
     if (!me && !admin) return { items: [], bound };
@@ -1126,6 +1135,7 @@ export class ActionProducers {
    *  release. Raised once and never repeated: it leaves when its recipient disposes of it (queue's disposition). */
   /** @param {string | null} me @param {string | null} viewer @param {number} now @returns {Produced} */
   #findingsHoldReleased(me, viewer, now) {
+    /** @type {PagesBound} */
     const bound = { pages_bound: ActionProducers.QUEUE_ACTION_PAGES, truncated: false };
     const admin = me ? this.#membership.isAdministrator(me) : viewer === `${MACHINE_CLASS_PREFIX}admin`;
     if (!me && !admin) return { items: [], bound };
@@ -1199,6 +1209,7 @@ export class ActionProducers {
    *  queue's walk (R7); a `group` template's item (project null) has no project to be homed under and is ungrouped. */
   /** @param {string | null} me @param {string | null} viewer @param {number} now @returns {Produced} */
   #obligationsTemplateReview(me, viewer, now) {
+    /** @type {PagesBound} */
     const bound = { pages_bound: ActionProducers.QUEUE_ACTION_PAGES, truncated: false };
     if (!me) return { items: [], bound };
     const page = this.#pages((after) => this.#filingTemplates.reviewsRequested({ after, viewer }));
@@ -1246,6 +1257,7 @@ export class ActionProducers {
    *  live action reads it (either read no longer answers it). Each reading action is `{action, project, created_by}`. */
   /** @param {string | null} me @param {string | null} viewer @param {number} now @returns {Produced} */
   #obligationsLocalFactDue(me, viewer, now) {
+    /** @type {ActionsLimitBound} */
     const bound = { actions_limit: null, truncated: false };
     if (!me) return { items: [], bound };
     const read = this.#actionClocks.calendarFactsRead({ viewer, now });
@@ -1444,6 +1456,7 @@ export class ActionProducers {
    *  undetermined: membership answers no departure instant. Raised once; it leaves when its recipient disposes of it. */
   /** @param {string | null} me @param {string | null} viewer @param {number} now @returns {Produced} */
   #findingsMemberLeft(me, viewer, now) {
+    /** @type {ItemsBound} */
     const bound = { items_max: ActionProducers.MEMBER_LEFT_ITEMS_MAX, truncated: false };
     if (!me) return { items: [], bound };
     const visible = this.#bundleRedactor(viewer);
@@ -1522,6 +1535,7 @@ export class ActionProducers {
    *  watch ends (the read no longer answers it). */
   /** @param {string | null} me @param {string | null} viewer @param {number} now @returns {Produced} */
   #obligationsWatchKeepOrStop(me, viewer, now) {
+    /** @type {PagesBound} */
     const bound = { pages_bound: ActionProducers.QUEUE_ACTION_PAGES, truncated: false };
     if (!me) return { items: [], bound };
     const page = this.#pages((after) => this.#following.watchQuestions({ after, viewer, now }), "questions");
@@ -1595,6 +1609,7 @@ export class ActionProducers {
    *  zone. Raised once per day reached; it leaves when a review entry is recorded or the plan is closed. */
   /** @param {string | null} me @param {string | null} viewer @param {number} now @returns {Produced} */
   #obligationsPlanReviewDue(me, viewer, now) {
+    /** @type {LimitBound} */
     const bound = { limit: null, truncated: false };
     if (!me) return { items: [], bound };
     const r = this.#planWork.planReviewsDue({ nowMs: now });
@@ -1694,6 +1709,7 @@ export class ActionProducers {
    *  resolved or abandoned. Aged from the approval. */
   /** @param {string | null} me @param {string | null} viewer @param {number} now @returns {Produced} */
   #conditionsRequestUnsent(me, viewer, now) {
+    /** @type {LimitBound} */
     const bound = { limit: null, truncated: false };
     if (!me) return { items: [], bound };
     const r = this.#filings.approvedUnsent({ viewer });
@@ -1760,6 +1776,7 @@ export class ActionProducers {
    *  Raised once; it leaves when the plan is resumed or closed. */
   /** @param {string | null} me @param {string | null} viewer @param {number} now @returns {Produced} */
   #obligationsPlanLookAgain(me, viewer, now) {
+    /** @type {LimitBound} */
     const bound = { limit: null, truncated: false };
     if (!me) return { items: [], bound };
     const r = this.#actionPlans.plansToLookAgain({ nowMs: now });
