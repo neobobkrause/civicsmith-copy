@@ -94,6 +94,7 @@ import { localize } from "../setup-words/index.mjs";
 /** @import { OccDue, OccTrigger, Derivation as DutyDerivation } from "../duties/index.mjs" */
 /** @import { PolicyVersion } from "../following/index.mjs" */
 /** @import { Range } from "../ai-use/index.mjs" */
+/** @import { BrowseAnswer } from "../retrieval/index.mjs" */
 /** @import { Totals } from "../steps/index.mjs" */
 /** @import { DateTime, Reason } from "../civil-time/kinds.mjs" */
 
@@ -237,7 +238,7 @@ import { localize } from "../setup-words/index.mjs";
  * @property {string | DateTime | {candidates: DateTime[]} | null} [due] R5: the occurrence's due date, as duties answers it
  * @property {string | null} [basis_kind] R5
  * @property {DutyDerivation | null} [derivation] R5
- * @property {string | null} [state] R5, R28, R29
+ * @property {string | null | undefined} [state] R5, R28, R29
  * @property {string | null} [date] R6, R17
  * @property {NoticeWait[]} [waits] R6
  * @property {string} [episode] R12
@@ -305,7 +306,7 @@ import { localize } from "../setup-words/index.mjs";
  * @property [withheld] R4
  * @property {string} [duty] R5
  * @property {string} [occurrence] R5
- * @property {string | null} [state] R5, R15, R17, R28, R29
+ * @property {string | null | undefined} [state] R5, R15, R17, R28, R29
  * @property {string | Reason | null} [why] R5, R29
  * @property {OccTrigger | null} [trigger] R5
  * @property {OccDue | null} [due] R5
@@ -520,6 +521,8 @@ const NO_REASON_CLAUSE = /,\s*because\s+(?=\.)/;
 const attempt = (fn) => { try { return fn(); } catch { return null; } };
 /** What `fn` answers; where it throws, the failure of `provider` (R1). @template T @param {string} provider @param {() => T} fn @returns {T} */
 const orFail = (provider, fn) => { try { return fn(); } catch { throw failure(provider); } };
+/** Whether `v` is `false` itself: a read's refusal, as a provider whose stated answer never refuses may still answer. @param {unknown} v @returns {boolean} */
+const isFalse = (v) => v === false;
 /** Whether `v` is a string with more than blanks. @param {unknown} v @returns {v is string} */
 const filled = (v) => typeof v === "string" && v.trim() !== "";
 /* R16, R17: an item's key: `<CLASS>::<kind>::` and its source's own key, as given (a key already of that form is used whole). */
@@ -529,7 +532,7 @@ const keyed = (cls, kind, key) => (String(key).startsWith(`${cls}::${kind}::`) ?
 /** @template T @param {T[]} list @param {number} bound @returns {{list: T[], truncated: boolean}} */
 const cut = (list, bound) => ({ list: list.slice(0, bound), truncated: list.length > bound });
 /** A member named bare or as `member:<id>`, as its id; null for none. @param {unknown} m @returns {string | null} */
-const bare = (m) => { const t = typeof m === "string" ? m.trim() : ""; const x = /^member:(.+)$/.exec(t); return x ? x[1] : t || null; };
+const bare = (m) => { const t = typeof m === "string" ? m.trim() : ""; const x = /^member:(.+)$/.exec(t); return x ? x[1] ?? null : t || null; };
 /** Whether `m` is a machine's stamp (record-grammar's actors). @param {unknown} m @returns {boolean} */
 const isMachine = (m) => typeof m === "string" && (m.startsWith(MACHINE_AUTHOR_PREFIX) || m.startsWith(MACHINE_CLASS_PREFIX));
 /** An instant in ms as whole-second ISO UTC. @param {number} ms @returns {string} */
@@ -584,7 +587,7 @@ const ageFrom = (since, now, reason, zone = null) => {
  * @property [questionExplorer] question-explorer's instance
  * @property [investigation] investigation's instance
  * @property [review] review's instance
- * @property [view] the jurisdiction view, or a function answering it
+ * @property {ZoneView | (() => ZoneView | null | undefined) | null} [view] the jurisdiction view, or a function answering it
  * @property {ReadingsEnded | null} [readingsEnded] R29
  */
 /**
@@ -621,6 +624,7 @@ const ageFrom = (since, now, reason, zone = null) => {
  * @typedef {{homes?: string[], due?: string | null, day?: string | null, at?: unknown, extra?: {label?: string, word?: string, mark?: string, by?: string},
  *   fills: NoticeFills, subject: NoticeSubject, basis: NoticeBasis, options?: unknown[] | null}} R17Parts
  */
+/** R13–R17: what this module reads of a jurisdiction view (jurisdictions' `View`): its time zone's value. @typedef {{time_zone?: {value?: unknown} | null}} ZoneView */
 /** What the class is made with. @typedef {{host: NoticeHost, storage: NoticeStorage, deps?: NoticeProducersDeps | null}} NoticeProducersInit */
 
 export class NoticeProducers {
@@ -824,7 +828,9 @@ export class NoticeProducers {
   #interestChecks(me, projects, viewer, now) {
     const byKey = new Map();
     let truncated = false;
+    /** @type {Map<string, unknown> | null} */
     let conditions = null;
+    /** @param {unknown} check @param {unknown} version @returns {unknown} */
     const conditionOf = (check, version) => {
       if (conditions === null) {
         conditions = new Map();
@@ -902,7 +908,8 @@ export class NoticeProducers {
     }
     /** @type {NoticeItem[]} */
     const items = [];
-    const figure = (f) => (f && typeof f === "object" ? f.value ?? null : f ?? null);
+    /** @param {Json | undefined} f @returns {Json} */
+    const figure = (f) => (f && typeof f === "object" ? ("value" in f ? f.value ?? null : null) : f ?? null);
     for (const [id, { projects: ps, x }] of byKey) {
       items.push({
         id, class: "FINDING", kind: "money-detector-noticed",
@@ -939,7 +946,7 @@ export class NoticeProducers {
     for (let page = 0; ; page += 1) {
       if (page === STANDING_PAGES_MAX) { truncated = true; break; }
       const r = this.#answers.standingAnswersFor({ member: `member:${me}`, after });
-      if (!r || r.ok === false || !Array.isArray(r.entries)) break;
+      if (!r || isFalse(r.ok) || !Array.isArray(r.entries)) break;
       entries.push(...r.entries);
       if (r.cursor === null || r.cursor === undefined) break;
       after = r.cursor;
@@ -951,9 +958,12 @@ export class NoticeProducers {
       if (!q || e.run === undefined || e.run === null) continue;
       const finds = e.finds ?? null;
       const answered = e.answer !== null && e.answer !== undefined;
-      const sentences = answered && Array.isArray(e.answer.sentences)
-        ? e.answer.sentences.filter((s) => s && filled(s.text)).map((s) => s.text) : [];
-      const n = finds && Array.isArray(finds.ids) ? finds.ids.length : null;
+      /** @type {string[]} */
+      const sentences = [];
+      if (answered && e.answer && typeof e.answer === "object" && "sentences" in e.answer && Array.isArray(e.answer.sentences)) {
+        for (const x of e.answer.sentences) if (x && typeof x === "object" && "text" in x && filled(x.text)) sentences.push(x.text);
+      }
+      const n = finds && typeof finds === "object" && "ids" in finds && Array.isArray(finds.ids) ? finds.ids.length : null;
       items.push({
         id: `FINDING::standing-answer::${q.id}::${e.run}`, class: "FINDING", kind: "standing-answer",
         label: e.label ?? localize("answers.machine_work_standing", "machine work, from your standing question"), by: "the assistant's",
@@ -1163,24 +1173,26 @@ export class NoticeProducers {
   /** @param {string} me @param {string | null} viewer @param {number} now @returns {ProducerAnswer} */
   #waitsDue(me, viewer, now) {
     const r = this.#inquiry.datedWaits({ member: `member:${me}`, asOf: instantOf(now), viewer });
-    if (!r || r.ok === false || !Array.isArray(r.waits)) return { items: [], facts: {} };
+    if (!r || isFalse(r.ok) || !Array.isArray(r.waits)) return { items: [], facts: {} };
     /** @type {Map<string, DatedWait[]>} */
     const byKey = new Map();
     for (const w of r.waits) {
       if (!w || w.state !== "due" || !filled(w.inquiry) || !dayOf(w.date) || bare(w.set_by) !== me) continue;
       const id = `OBLIGATION::inquiry-recheck-due::${w.inquiry}::${w.date}`;
-      if (!byKey.has(id)) byKey.set(id, []);
-      byKey.get(id).push(w);
+      const list = byKey.get(id);
+      if (list) list.push(w); else byKey.set(id, [w]);
     }
     /** @type {NoticeItem[]} */
     const items = [];
     const today = NoticeProducers.#localDay(now, filled(r.zone) ? r.zone : this.#zone());
     for (const [id, ws] of byKey) {
       const w = ws[0];
+      if (!w) continue;                                     /* each list holds its first wait */
       /* R20 (T47; DEC-198 (3)): the sentences by key; `{what}` each wait's text and `{who}` its description, as inquiry
          answers them (its R55: what, and from whom, DEC-98), a description's own leading "from" left to the sentence, a wait
          with no description naming its text; `{date}` its day */
       const what = [...new Set(ws.map((x) => x.text).filter(filled))].join("; ");
+      /** @param {DatedWait} x @returns {string} */
       const whom = (x) => (filled(x.description) ? x.description.trim().replace(/^from\s+/i, "") : x.text);   /* the sentence says "from" */
       const who = [...new Set(ws.map(whom).filter(filled))].join("; ");
       /** @type {NoticeFills} */
@@ -1216,7 +1228,7 @@ export class NoticeProducers {
     const admins = orFail("membership", () => (this.#membership.activeAdmins() || []).map(bare));
     if (!admins.includes(me)) return { items: [], facts: {} };
     const lv = this.#credentials.securityLevel();
-    if (!lv || typeof lv !== "object" || !SECURITY_LEVELS.includes(lv.level)) throw failure("credentials");
+    if (!lv || typeof lv !== "object" || !(typeof lv.level === "string" && SECURITY_LEVELS.includes(lv.level))) throw failure("credentials");
     if (lv.level !== "High") return { items: [], facts: {} };
     const { start, through, truncated } = this.#episode(me, now);
     const from = instantOf(start), to = instantOf(now);
@@ -1267,10 +1279,14 @@ export class NoticeProducers {
       lo = fromH;
       return true;
     };
+    /** @typedef {{through: number, total: number, usual: number}} HourCounts */
+    /** @param {number} h @returns {HourCounts | null} */
     const at = (h) => { while (h < lo) if (!load()) return null; return hours.get(h) ?? { through: 0, total: 0, usual: 0 }; };
+    /** @param {HourCounts} x @returns {boolean} */
     const unusual = (x) => x.total >= SECURITY_THRESHOLD.atLeast
       && x.total > (x.usual === 0 ? SECURITY_THRESHOLD.times : SECURITY_THRESHOLD.times * x.usual);
     /* credentials R45's rule at the end of hour h: a `through` in the 24 hours ending then, or the hour unusual */
+    /** @param {number} h @returns {boolean | null} */
     const highAt = (h) => {
       const x = at(h);
       if (!x) return null;
@@ -1307,7 +1323,7 @@ export class NoticeProducers {
     for (;;) {
       if (read >= POLICY_CHANGES_MAX) { truncated = true; break; }
       const r = this.#following.policyChanges({ since, after, limit: Math.min(POLICY_CHANGES_PAGE, POLICY_CHANGES_MAX - read), viewer });
-      if (!r || r.ok === false || r.since_invalid === true || !Array.isArray(r.changes)) throw failure("following");
+      if (!r || isFalse(r.ok) || r.since_invalid === true || !Array.isArray(r.changes)) throw failure("following");
       read += r.changes.length;
       for (const c of r.changes) if (c && c.after && c.amendment_held === false) changes.push(c);
       if (r.cursor === null || r.cursor === undefined || r.changes.length === 0) break;
@@ -1315,6 +1331,7 @@ export class NoticeProducers {
     }
     if (!changes.length) return { items: [], facts: { truncated } };
     const recipientOf = new Map();
+    /** @type {(string | null)[] | null} */
     let admins = null;
     const adminsNow = () => {
       if (admins === null) { try { admins = (this.#membership.activeAdmins() || []).map(bare); } catch { throw failure("membership"); } }
@@ -1379,7 +1396,9 @@ export class NoticeProducers {
     if (!this.#active(me)) return { items: [], facts: {} };
     const since = now - SCAN_FINDINGS_DAYS * DAY_MS;       /* an instant, in ms (file-safety R15: notes at or after it) */
     const found = [];
-    let after = null, read = 0, truncated = false;
+    /** @type {unknown} file-safety's cursor */
+    let after = null;
+    let read = 0, truncated = false;
     for (;;) {
       if (read >= SCAN_FINDINGS_MAX) { truncated = true; break; }
       const r = this.#fileSafety.scanFindings({ since, after, limit: Math.min(FILE_SAFETY_PAGE, SCAN_FINDINGS_MAX - read), viewer });
@@ -1399,11 +1418,11 @@ export class NoticeProducers {
       try { const h = this.#provenance.homeOf(f.captureSha); home = h && filled(h.bundleId) ? h.bundleId : null; path = h && filled(h.path) ? h.path : null; }
       catch { throw failure("provenance"); }
       const names = (Array.isArray(f.findings) ? f.findings : []).filter(filled);
-      const explained = names.map((n) => ({ name: n, ...findingKind(n) }));
+      const explained = names.map((/** @type {string} */ n) => ({ name: n, ...findingKind(n) }));
       /* R20 (T47; DEC-198 (3)): the sentences by key; `{document}` the title of the document the file is held in (its home,
          as this viewer sees it), else its registered path's last part (provenance R11), else the capture; `{engine}` the engine, else the tool, as named (a name is data); `{meanings}` each name in findingKind's words (its
          R38), named before its words when there are several; `{date}` the note's local day */
-      const meanings = explained.map((k) => (explained.length > 1 ? `${k.name}: ` : "") + String(k.words || "").replace(/\.\s*$/, ""));
+      const meanings = explained.map((/** @type {{name: string, words: string}} */ k) => (explained.length > 1 ? `${k.name}: ` : "") + String(k.words || "").replace(/\.\s*$/, ""));
       /** @type {NoticeFills} */
       const fills = { document: (home && this.#titleOf(home, viewer)) || (path && path.split("/").filter(filled).at(-1)) || f.captureSha,
                       engine: filled(f.engine) ? f.engine : filled(f.tool) ? f.tool : "", names: names.join(", "),
@@ -1437,7 +1456,9 @@ export class NoticeProducers {
     const admins = orFail("membership", () => (this.#membership.activeAdmins() || []).map(bare));
     if (!admins.includes(me)) return { items: [], facts: {} };
     const events = [];
-    let after = null, read = 0, truncated = false;
+    /** @type {unknown} file-safety's cursor */
+    let after = null;
+    let read = 0, truncated = false;
     for (;;) {
       if (read >= TOOL_EVENTS_MAX) { truncated = true; break; }
       const r = this.#fileSafety.securityToolEvents({ after, limit: Math.min(FILE_SAFETY_PAGE, TOOL_EVENTS_MAX - read), viewer });
@@ -1451,7 +1472,8 @@ export class NoticeProducers {
     if (!offs.length) return { items: [], facts: { truncated } };
     const t = this.#fileSafety.securityTools({ viewer });
     if (!t || t.ok !== true || !Array.isArray(t.tools)) throw failure("file-safety");
-    const tools = new Map(t.tools.filter((x) => x && filled(x.tool_id)).map((x) => [x.tool_id, x]));
+    /* file-safety states no kind for its tools (its answer is read as it hands it) */
+    const tools = new Map(t.tools.filter((/** @type {any} */ x) => x && filled(x.tool_id)).map((/** @type {any} */ x) => [x.tool_id, x]));
     const zone = this.#zone();
     /** @type {NoticeItem[]} */
     const items = [];
@@ -1604,7 +1626,7 @@ export class NoticeProducers {
     const s = typeof owner === "string" ? owner.trim() : "";
     if (s === "group") return { kind: "group", ref: "group", project: null, name: null, owner: wordsOf("ai.owner.group") };
     const p = /^project:(.+)$/.exec(s);
-    if (p) {
+    if (p && p[1] !== undefined) {
       const name = this.#titleOf(p[1], viewer) ?? p[1];
       return { kind: "project", ref: `project:${p[1]}`, project: p[1], name, owner: name };
     }
@@ -1649,16 +1671,17 @@ export class NoticeProducers {
     const items = c.list.map((f) => {
       /* D64 (K2484; DEC-189 (7)): which account paid is answered only to its owners (question-explorer R5): only then the
          label names it, `{owner}` from ai-use R6's `enabled_by`; every other viewer's label names no account or person */
-      const owned = filled(f.enabled_by);
+      const enabledBy = filled(f.enabled_by) ? f.enabled_by : null;
+      const owned = enabledBy !== null;
       const word = owned ? "ai.label.explored" : "ai.label.explored.member";
       const label = wordsOf(word, owned ? { owner: this.#owner(f.enabled_by, viewer).owner } : {});
       const detail = localize("notice-producers.index.a_find_is_the_systems", "a find is the system's work (question-explorer R5), offered once to each of the question's recipients who may see it; it is not evidence until a member takes it in.");
       /* `enabled_by` only for the paying account's owners (D64) */
       /** @type {NoticeBasis} */
-      const basis = owned
+      const basis = enabledBy !== null
         ? { source: "question-explorer.findsFor", key: f.key, find: f.find ?? null, question: f.question,
             bearing: f.bearing ?? null, how: f.how ?? null, false_alarm_rate: f.false_alarm_rate ?? null,
-            gold_set: f.gold_set ?? null, enabled_by: f.enabled_by, detail }
+            gold_set: f.gold_set ?? null, enabled_by: enabledBy, detail }
         : { source: "question-explorer.findsFor", key: f.key, find: f.find ?? null, question: f.question,
             bearing: f.bearing ?? null, how: f.how ?? null, false_alarm_rate: f.false_alarm_rate ?? null,
             gold_set: f.gold_set ?? null, detail };
@@ -1852,7 +1875,7 @@ export class NoticeProducers {
       const s = typeof steps.step === "function" ? orFail("steps", () => steps.step({ step, viewer })) : null;
       this.#works.set(step, s && s.ok !== false && "work" in s && filled(s.work) ? s.work : step);
     }
-    return this.#works.get(step);
+    return this.#works.get(step) ?? step;
   }
 
   /* ================================================================== R24 · a watched item that changed
@@ -1866,11 +1889,16 @@ export class NoticeProducers {
   /** @param {string} me @param {string | null} viewer @param {number} now @returns {ProducerAnswer} */
   #watchedChanged(me, viewer, now) {
     const watched = [];
-    let after = null, truncated = false;
+    /** @type {string | null} retrieval's `next` */
+    let after = null;
+    let truncated = false;
     for (;;) {
       if (watched.length >= WATCHED_ITEMS_MAX) { truncated = true; break; }
-      const limit = Math.min(WATCHED_PAGE, WATCHED_ITEMS_MAX - watched.length), from = after;
-      const r = orFail("retrieval", () => (from ? this.#retrieval.browse({ only: "watched", viewer, limit, after: from })
+      const limit = Math.min(WATCHED_PAGE, WATCHED_ITEMS_MAX - watched.length);
+      /** @type {string | null} */
+      const from = after;
+      /** @type {BrowseAnswer} */
+      const r = orFail("retrieval", /** @returns {BrowseAnswer} */ () => (from ? this.#retrieval.browse({ only: "watched", viewer, limit, after: from })
         : this.#retrieval.browse({ only: "watched", viewer, limit })));
       if (!r || r.ok !== true || r.undetermined || !Array.isArray(r.items)) throw failure("retrieval");
       watched.push(...r.items);
@@ -1887,6 +1915,7 @@ export class NoticeProducers {
       const who = orFail("following", () => this.#following.watchedBy(w.id));
       if (!who || who.ok !== true || ("undetermined" in who && who.undetermined) || !("watchers" in who) || !Array.isArray(who.watchers)) throw failure("following");
       const mark = who.watchers.find((x) => x && bare(x.member) === me);
+      if (!mark) continue;                                  /* no mark of hers: nothing is told */
       const set = mark && typeof mark.at === "string" && INSTANT.test(mark.at) ? Date.parse(mark.at) : NaN;
       if (!Number.isFinite(set) || !(changed > set)) continue;
       /** @type {NoticeFills} */
@@ -1920,7 +1949,9 @@ export class NoticeProducers {
     if (!this.#active(me)) return { items: [], facts: {} };
     const since = now - FETCH_DONE_DAYS * DAY_MS;
     const done = [];
-    let after = null, read = 0, truncated = false;
+    /** @type {unknown} capture's cursor */
+    let after = null;
+    let read = 0, truncated = false;
     for (;;) {
       if (read >= FETCH_DONE_MAX) { truncated = true; break; }
       const r = this.#capture.fetchesDone({ after, limit: Math.min(FETCH_DONE_PAGE, FETCH_DONE_MAX - read) });
@@ -1987,8 +2018,8 @@ export class NoticeProducers {
     /** @type {Set<string>} */
     const seen = new Set();
     for (const g of done) {
-      if (!g || !filled(g.ingest) || !INGEST_STATES.includes(g.state) || seen.has(g.ingest)) continue;
-      const when = Date.parse(g.finished_at);
+      if (!g || !filled(g.ingest) || !(typeof g.state === "string" && INGEST_STATES.includes(g.state)) || seen.has(g.ingest)) continue;
+      const when = typeof g.finished_at === "string" ? Date.parse(g.finished_at) : NaN;
       if (!(Number.isFinite(when) && when >= since)) continue;      /* the window is the item's life, as R27's */
       seen.add(g.ingest);
       const kind = `ingest-${g.state}`;
@@ -2054,8 +2085,8 @@ export class NoticeProducers {
     /** @param {unknown} v @returns {number} */
     const count = (v) => (typeof v === "number" && Number.isSafeInteger(v) && v >= 0 ? v : 0);
     for (const g of rows) {
-      if (!g || g.kind !== READING_JOB_KIND || !filled(g.sha) || !READING_ENDED_STATES.includes(g.state) || bare(g.member) !== me) continue;
-      const when = typeof g.ended_at === "number" ? g.ended_at : Date.parse(g.ended_at);
+      if (!g || g.kind !== READING_JOB_KIND || !filled(g.sha) || !(typeof g.state === "string" && READING_ENDED_STATES.includes(g.state)) || bare(g.member) !== me) continue;
+      const when = typeof g.ended_at === "number" ? g.ended_at : typeof g.ended_at === "string" ? Date.parse(g.ended_at) : NaN;
       if (!(Number.isFinite(when) && when >= since)) continue;      /* the window is the item's life, as R27's */
       const id = `FINDING::reading-ended::${g.sha}::${g.state}`;
       if (seen.has(id)) continue;
@@ -2110,13 +2141,14 @@ export class NoticeProducers {
   #readZone() {
     try {
       /* K5292 (jurisdictions R98): the team's governing zone (its stated `team_time_zone`, else the profiles') first */
-      const held = (name) => { const row = this.#rows(`SELECT value FROM settings WHERE name=? ORDER BY rowid DESC LIMIT 1`, name)[0]; return row ? JSON.parse(row.value) : null; };
+      /** @param {string} name @returns {unknown} */
+      const held = (name) => { const row = this.#rows(`SELECT value FROM settings WHERE name=? ORDER BY rowid DESC LIMIT 1`, name)[0]; return row ? JSON.parse(String(row.value)) : null; };
       try { const g = governingZone(held("jurisdiction_profiles"), held("team_time_zone")); if (g && typeof localDay("2026-01-01T00:00:00Z", g) === "string") return g; } catch { /* read the view below */ }
       let view = this.#deps.view;
       if (typeof view === "function") view = view();
       if (!view) {
         const row = this.#rows(`SELECT value FROM settings WHERE name='jurisdiction_profiles' ORDER BY rowid DESC LIMIT 1`)[0];
-        const ids = row ? JSON.parse(row.value) : null;
+        const ids = row ? JSON.parse(String(row.value)) : null;
         const c = Array.isArray(ids) && ids.length ? combineProfiles(ids) : null;
         view = c && c.ok ? c.view : null;
       }
