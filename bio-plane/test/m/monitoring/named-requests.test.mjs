@@ -12,7 +12,6 @@ import { parseFrontmatter } from "../../../src/record-grammar/index.mjs";
 /** @import { NamedRequestArgs, NamedRequestSetAnswer, GatheringWrite, Members, List } from "../../../src/monitoring/named-requests.mjs" */
 /** @import { NamedRequestChecks } from "../../../src/monitoring/checks.mjs" */
 /** @import { FrontMap } from "../../../src/record-grammar/frontmatter.mjs" */
-/** @import { StepContext } from "../../../src/promotion/index.mjs" */
 /** @import { SweepShare } from "./fixture.mjs" */
 
 const DAY = 86400000;
@@ -54,12 +53,6 @@ const textOf = (w, id) => { const t = w.text(id); assert.ok(t !== null, `${id} i
 const fmOf = (w, id) => { const fm = w.fm(id); assert.ok(fm, `${id} has front matter`); return fm; };
 /** The bundle's last promotion, asserted listed. @param {World} w @param {string} id */
 const lastOf = (w, id) => { const m = w.manifest(id).at(-1); assert.ok(m, `${id} has a promotion`); return m; };
-/** A sweep share as `registerSweep` takes it (`index.mjs`'s SweepShareIn, stated in its class, which no file can name).
- *  @typedef {{grammar?: (entry: object, ids: Set<unknown>) => unknown, fence?: (c: StepContext, nextText: string) => unknown,
- *    dueForSlate?: (at: number, sees: (bundleId: unknown) => boolean) => unknown}} ShareIn */
-/** The stand-in share, handed as registerSweep takes one: its grammar reads an entry's members, where the share as taken
- *  states an entry only an object, so it converts through unknown (R16). @param {SweepShare} s @returns {ShareIn} */
-const asShareIn = (s) => /** @type {ShareIn} */ (/** @type {unknown} */ (s));
 /** The number a minted id counts. @param {string} id */
 const counterOf = (id) => { const m = /GATH-2026-(\d+)-/.exec(id); assert.ok(m, id); return Number(m[1]); };
 /* what a refusal must leave untouched: the bundle's manifest, its document and its gathering file */
@@ -456,7 +449,7 @@ test("R77 sweepHost().write({bundle, mutate, author, viewer, log}): a request wr
   const share = sweepShare();
   for (const requestFirst of [true, false]) {
     const w = gatheringWorld();
-    assert.deepEqual(w.m.registerSweep("link-sweep", asShareIn(share)), { ok: true, module: "link-sweep" });
+    assert.deepEqual(w.m.registerSweep("link-sweep", share), { ok: true, module: "link-sweep" });
     const host = w.m.sweepHost();
     assert.equal(typeof host.write, "function");
     /** A sweep's write. @param {string} id @param {string} title */
@@ -488,7 +481,7 @@ test("R77 sweepHost().write({bundle, mutate, author, viewer, log}): a request wr
 
 test("R77 the write relays the sweep fence's and promotion's refusals unchanged, writing nothing; a refusal from mutate is relayed and takes its minted id back; a mutate that changes nothing writes nothing", async () => {
   const w = gatheringWorld();
-  w.m.registerSweep("link-sweep", asShareIn(sweepShare()));
+  w.m.registerSweep("link-sweep", sweepShare());
   const host = w.m.sweepHost();
   /** The write with `mutate`, over the members the test states. @param {((g: Members) => unknown) | null} mutate @param {GatheringWrite} [o] */
   const call = (mutate, o = {}) => host.write({ bundle: GB, author: ALICE, viewer: ALICE, log: "Changed for the test.", mutate, ...o });

@@ -51,9 +51,8 @@ import { word, localize } from '../setup-words/index.mjs';
  * R66: the share of C-18.5 a later module registered: `grammar(entry, ids)` answers the findings of one `sweeps[]` entry
  * that is an object (a list; anything else, or a throw, fails closed), `ids` collecting the file's ids; `module` names
  * it in a finding. An arm with no grammar is no arm.
- * @typedef {Object} SweepArm
- * @property {unknown} [module]
- * @property {(entry: {readonly [member: string]: unknown}, ids: Set<unknown>) => unknown} [grammar]
+ * @typedef {{readonly module?: unknown,
+ *   readonly grammar?: (entry: {readonly [member: string]: unknown}, ids: Set<unknown>) => unknown}} SweepArm
  */
 
 /**
@@ -88,9 +87,9 @@ function asText(v) {
   return new TextDecoder().decode(v);
 }
 
-/* A table frozen as `Object.freeze` freezes it, under the kind it is stated by. */
+/* A table frozen in place, as `Object.freeze` freezes it, and handed back as the same object under the kind it is stated by. */
 /** @template T @param {T} table @returns {T} */
-const frozen = (table) => Object.freeze(table);
+const frozen = (table) => { Object.freeze(table); return table; };
 
 /** @param {string} fn @param {string} region @returns {string} */
 const at = (fn, region) => `src/monitoring/index.mjs ${fn} > ${region}`;

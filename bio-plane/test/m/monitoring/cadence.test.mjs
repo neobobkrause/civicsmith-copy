@@ -176,6 +176,7 @@ test("R52 addressFrequencySet refuses, in order, each with its row and nothing w
     return r;
   };
   /* 1: an empty or machine author, before every other condition (the rest of the request is wrong too) */
+  /** @type {AddressFrequencyArgs} */
   const worst = { address: "https://nowhere.example.org/", frequency: "fortnightly", reason: "because" };
   for (const author of ["", "   ", null, "class:daemon", "token:member", "claude", "daemon", "class:admin"])
     refused({ ...worst, author }, "MACHINE_CANNOT_SET_FREQUENCY");
@@ -199,8 +200,10 @@ test("R52 addressFrequencySet refuses, in order, each with its row and nothing w
      a member of none */
   for (const author of ["dave", "erin", "zed"]) refused({ author, viewer: V("carol"), reason: "because" }, "NOT_A_SOURCE_OWNER");
   /* 5: no reason, an unknown key, custom with no words, blank words or more than 2,000 characters */
-  for (const o of [{ reason: null }, { reason: "because" }, { reason: "custom" }, { reason: "custom", reasonText: "   " },
-                   { reason: "custom", reasonText: "x".repeat(FREQUENCY_REASON_MAX + 1) }, { reason: "custom", reasonText: 42 }])
+  /** @type {AddressFrequencyArgs[]} */
+  const noReason = [{ reason: null }, { reason: "because" }, { reason: "custom" }, { reason: "custom", reasonText: "   " },
+                    { reason: "custom", reasonText: "x".repeat(FREQUENCY_REASON_MAX + 1) }, { reason: "custom", reasonText: 42 }];
+  for (const o of noReason)
     refused(o, "FREQUENCY_NO_REASON");
   assert.equal(settings(w), 0);
   /* negative controls: each condition met, it records */

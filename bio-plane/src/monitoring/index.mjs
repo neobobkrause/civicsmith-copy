@@ -219,17 +219,19 @@ const thrownText = (e) => String(isFields(e) && e.message || e);
 
 /* What the routes (`monitoringOps`) hand the members they call: the body's fields as sent, and the control plane's stamps. */
 /** R1: `monitor`'s arguments. @typedef {{bundleId?: unknown, viewer?: Viewer, actorClass?: string, actor?: string | null}} MonitorArgs */
-/** R11, R12: `recordLook`'s arguments, each as the tick or the request states it: `bundleId`, `address`, `outcome`,
- *  `baseline`, `seen`, `httpStatus`, `reason`, `scope`, `locator`, `content`, `contentBasis`, `captured`, `uncaptured`, and
- *  the stamps `actorClass` and `actor`. @typedef {Fields} LookArgs */
+/** R11, R12: `recordLook`'s arguments, each as the tick or the request states it, and the stamps `actorClass` and `actor`.
+ *  @typedef {{bundleId?: unknown, address?: unknown, outcome?: unknown, baseline?: unknown, seen?: unknown,
+ *  httpStatus?: unknown, reason?: unknown, scope?: unknown, locator?: unknown, content?: unknown, contentBasis?: unknown,
+ *  captured?: unknown, uncaptured?: unknown, actorClass?: unknown, actor?: unknown}} LookArgs */
 /** D-525: `driveShells`' arguments, each as the query hands it. @typedef {{viewer?: Viewer, limit?: unknown, after?: unknown}} DriveShellsArgs */
 /** R32, R30: `monitoring`'s and `slate`'s arguments, each as the query hands it.
  *  @typedef {{viewer?: Viewer, now?: unknown, limit?: unknown}} ReadArgs */
 /** R30: `pause`'s arguments. @typedef {{paused?: boolean | null, by?: string | null}} PauseArgs */
 /** R74: `monitorSet`'s arguments. @typedef {{bundleId?: unknown, enabled?: unknown, frequency?: unknown, author?: unknown,
  *  viewer?: Viewer}} MonitorSetArgs */
-/** R52: `addressFrequencySet`'s arguments, each as the request states it: `address`, `frequency`, `reason`, `reasonText`,
- *  and the stamps `author` and `viewer`. @typedef {Fields} AddressFrequencyArgs */
+/** R52: `addressFrequencySet`'s arguments, each as the request states it, and the stamps `author` and `viewer`.
+ *  @typedef {{address?: unknown, frequency?: unknown, reason?: unknown, reasonText?: unknown, author?: unknown,
+ *  viewer?: Viewer}} AddressFrequencyArgs */
 
 /* ===========================================================   *  CAP-3: the ARCHIVE-MONITOR consumer (R20).
  *
@@ -741,8 +743,9 @@ function startOfDayAfter(day, zone) {
   return Number.isFinite(t) ? t : null;
 }
 
-/* R75–R77: what `named-requests.mjs` reads of this file, handed over so it imports nothing from here */
-const HELPERS = Object.freeze({ withSessionEntry, monitorIntervalMs });
+/* R75–R77: what `named-requests.mjs` reads of this file, handed over so it imports nothing from here; frozen in place */
+const HELPERS = { withSessionEntry, monitorIntervalMs };
+Object.freeze(HELPERS);
 
 /** A read's `limit` as asked: a whole number from 1, at most `max`; anything else is `dflt`.
  *  @param {unknown} v @param {number} dflt @param {number} max @returns {number} */
@@ -4604,7 +4607,8 @@ export const DECLARED_OPS = Object.freeze({
 
 /** The module's routes in the Durable Object (K3), as entries of the plane's store op map (`plane/store.mjs`). `viewer`, `actorClass`
  *  and `actor` are the control plane's stamps, read from the query, so a caller's own copy never wins. The body's
- *  fields are handed on as sent: each member checks what it reads.
+ *  fields each member reads are handed on as sent, each named (one the body lacks is undefined, which the member reads as
+ *  absent): each member checks what it reads.
  *  @param {Monitoring} m @param {URL} url @param {unknown} body the request's body, as parsed */
 export function monitoringOps(m, url, body) {
   /** @param {string} k @returns {string | null} */
@@ -4614,7 +4618,10 @@ export function monitoringOps(m, url, body) {
   return {
     monitor: () => m.monitor({ bundleId: b.bundleId ?? null, viewer: q("viewer"), actorClass: q("actorClass") || "machine",
                                actor: q("actor") || null }),
-    monitorlook: () => m.recordLook({ ...b, actorClass: q("actorClass") || "plane", actor: q("actor") || null }),
+    monitorlook: () => m.recordLook({ bundleId: b.bundleId, address: b.address, outcome: b.outcome, baseline: b.baseline,
+      seen: b.seen, httpStatus: b.httpStatus, reason: b.reason, scope: b.scope, locator: b.locator, content: b.content,
+      contentBasis: b.contentBasis, captured: b.captured, uncaptured: b.uncaptured,
+      actorClass: q("actorClass") || "plane", actor: q("actor") || null }),
     driveshells: () => m.driveShells({ viewer: q("viewer"), limit: q("limit"), after: q("after") }),
     monitoring: () => m.monitoring({ viewer: q("viewer"), now: q("now"), limit: q("limit") }),
     /* R30: the administrator's pause, `by` the control plane's stamp; and the due slate through the viewer's sight. */
@@ -4625,7 +4632,8 @@ export function monitoringOps(m, url, body) {
     monitorset: () => m.monitorSet({ bundleId: b.bundleId ?? null, enabled: b.enabled, frequency: b.frequency ?? null,
                                      author: q("author"), viewer: q("viewer") }),
     /* R52: the body's fields, then the control plane's `author` and `viewer` stamps, so a body never supplies them. */
-    addressfrequencyset: () => m.addressFrequencySet({ ...b, author: q("author"), viewer: q("viewer") }),
+    addressfrequencyset: () => m.addressFrequencySet({ address: b.address, frequency: b.frequency, reason: b.reason,
+                                                       reasonText: b.reasonText, author: q("author"), viewer: q("viewer") }),
     /* R75, R76 (T51; K4189): a member's act planting or revising one named request, and the read of them; the body's
        fields, then the stamps. */
     namedrequestset: () => m.namedRequestSet({ bundle: b.bundle ?? null, request: b.request ?? null, target: b.target,
