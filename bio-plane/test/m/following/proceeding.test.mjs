@@ -10,7 +10,7 @@ import { word } from "../../../src/setup-words/index.mjs";
 /** @import { HeldClockEntry, HeldAction } from "./fixture.mjs" */
 /** @import { FollowRefusal } from "../../../src/following/checks.mjs" */
 /** @import { NoSuchEntityRefusal, NotAProceedingRefusal } from "../../../src/entities/index.mjs" */
-/** @import { TickRead, TickCapture, TickFailure } from "../../../src/following/index.mjs" */
+/** @import { TickRead, TickCapture, TickFailure, FollowItem, MeetingItem } from "../../../src/following/index.mjs" */
 
 const REG = "https://dockets.registry.example/case/2";
 const REG2 = "https://dockets.registry.example/case/3";
@@ -48,9 +48,15 @@ const landed = (r) => { if (r.ok === false) assert.fail(JSON.stringify(r)); retu
 /** The refusal an act answered. Read only where the test's own reads of that answer already fail it when the act lands
  *  (its `ok` or `reason` compared with a refusal's). @param {{ok: true} | RegisterRefusal} r @returns {RegisterRefusal} */
 const refused = (r) => { if (r.ok !== false) assert.fail(JSON.stringify(r)); return r; };
-/** The follow a tick's entry names, none for a per-meeting one (read as before: absent is undefined).
- *  @param {TickRead | TickCapture | TickFailure} x @returns {number | undefined} */
+/** The follow a tick's entry or a listed watch names, none for a per-meeting one (read as before: absent is undefined).
+ *  @param {TickRead | TickCapture | TickFailure | FollowItem | MeetingItem} x @returns {number | undefined} */
 const followOf = (x) => ("follow" in x ? x.follow : undefined);
+/** A listed watch's proceeding, none for a per-meeting watch (read as before: absent is undefined).
+ *  @param {FollowItem | MeetingItem} i @returns {string | null | undefined} */
+const proceedingOf = (i) => ("proceeding" in i ? i.proceeding : undefined);
+/** A listed watch's last read, none for a per-meeting watch (read as before: absent is undefined).
+ *  @param {FollowItem | MeetingItem} i @returns {string | null | undefined} */
+const lastReadOf = (i) => ("last_read" in i ? i.last_read : undefined);
 /** The entries events wrote of a register's read, none for any other read (read as before: absent is undefined).
  *  @param {TickRead} r @returns {number | undefined} */
 const entriesOf = (r) => ("entries_written" in r ? r.entries_written : undefined);
@@ -93,9 +99,9 @@ test("R29 follows answers proceeding per follow, or null; a follow without proce
   const a = landed(w.f.followRegister({ address: REG, proceeding: proc, author: MEMBER, viewer: MEMBER }));
   const b = landed(w.f.followRegister({ address: REG2, author: MEMBER, viewer: MEMBER }));
   const items = w.f.follows({ viewer: MEMBER }).items;
-  assert.equal(items.find((i) => i.follow === a.follow).proceeding, proc);
-  assert.equal(items.find((i) => i.follow === b.follow).proceeding, null);
-  assert.deepEqual(items.find((i) => i.follow === b.follow).subject, { kind: "register", address: REG2, render: false });
+  assert.equal(proceedingOf(found(items.find((i) => followOf(i) === a.follow))), proc);
+  assert.equal(proceedingOf(found(items.find((i) => followOf(i) === b.follow))), null);
+  assert.deepEqual(found(items.find((i) => followOf(i) === b.follow)).subject, { kind: "register", address: REG2, render: false });
   w.f.followBody; /* a body follow answers null too */
   assert.ok(items.every((i) => "proceeding" in i));
 });
@@ -148,7 +154,7 @@ test("R29 a refusal events answers (CAPTURE_NOT_HELD, NOT_A_REGISTER) is counted
   assert.deepEqual(t.failed.map((x) => [followOf(x), x.reason]), [[a.follow, "CAPTURE_NOT_HELD"]]);
   assert.equal(found(t.read.find((x) => followOf(x) === a.follow)).outcome, "failed");
   assert.equal(w.f.followDue(T0), true, "not read: still due");
-  assert.equal(w.f.follows({ viewer: MEMBER }).items.find((i) => i.follow === a.follow).last_read, null);
+  assert.equal(lastReadOf(found(w.f.follows({ viewer: MEMBER }).items.find((i) => followOf(i) === a.follow))), null);
   /* a capture that is no court register: the real events refuses NOT_A_REGISTER */
   w.override = null;
   w.readings.delete(REG);
@@ -176,15 +182,17 @@ test("R29 a read by refreshRegister (an account-gated register) hands its captur
   assert.equal(r.ok, true);
   assert.equal(w.handed.length, 1);
   assert.deepEqual([w.handed[0].args.proceeding, w.handed[0].args.captureSha, w.handed[0].args.by], [proc, r.capture, MACHINE]);
-  assert.equal(r.register_import.ok, true);
-  assert.equal(r.register_import.written, w.parsed.rows.filter((x) => x.entry_id != null).length);
+  const imported = found(r.register_import);
+  assert.equal(imported.ok, true);
+  assert.equal(imported.written, w.parsed.rows.filter((x) => x.entry_id != null).length);
   assert.equal(r.proceeding, proc);
   /* control: an events refusal is stated beside the capture, which is still answered */
   w.override = () => ({ ok: false, reason: "NOT_A_REGISTER", detail: "x" });
   w.serve(REG, `${page}<!-- changed -->`);
   const r2 = await w.f.refreshRegister({ follow: g.follow, author: MEMBER, credential: cred });
   assert.equal(r2.ok, true);
-  assert.deepEqual([r2.register_import.ok, r2.register_import.reason], [false, "NOT_A_REGISTER"]);
+  const notImported = found(r2.register_import);
+  assert.deepEqual([notImported.ok, "reason" in notImported ? notImported.reason : undefined], [false, "NOT_A_REGISTER"]);
 });
 
 /* ---------------------------------------------------------------------------------------------------------------- */

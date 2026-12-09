@@ -426,6 +426,58 @@ import { followRefusal } from "./checks.mjs";
  * @property {true} [busy]
  * @property {string[]} [skipped]
  */
+/**
+ * R29: a register's capture events refused, stated beside the capture: its reason and detail as events answers them.
+ * @typedef {Object} RegisterImportRefused
+ * @property {false} ok
+ * @property reason events' reason, as events answers it
+ * @property [detail] what events said beside it, as it answers it
+ */
+/** R29: the entries events wrote of a register's capture. @typedef {{ok: true, written: number}} RegisterImported */
+/**
+ * R8, R29: a gated register refreshed by its member's own act: the capture, whether it was unchanged, marked not
+ * reproducible by the public; for a register followed for a proceeding, what events answered of it.
+ * @typedef {Object} RegisterRefreshed
+ * @property {true} ok
+ * @property {number} follow
+ * @property capture the capture's digest as capture answers it
+ * @property {boolean} unchanged
+ * @property {false} reproducible_by_public
+ * @property {string} note
+ * @property {string | undefined} [proceeding]
+ * @property {RegisterImportRefused | RegisterImported} [register_import]
+ */
+/**
+ * R14, R22, G21: one follow as `follows` lists it: its subject, author, period, cadence, last read, next due and end;
+ * when ended, when, by whom and why; a gated one's or a policy behind an account's unscheduled reason; a policy watch's
+ * word; a register followed in its static form says so.
+ * @typedef {{follow: number, kind: string, subject: FollowSubject, author: string | null, home: string | null,
+ *   period: {from: string | null, until: string | null} | null, body_read?: BodyProgress | null, cadence: string, at: string,
+ *   proceeding: string | null, last_read: string | null, last_outcome: string | null, next_due: string | null,
+ *   ends: string | null, ends_state?: string, ended_at?: string, ended_by?: string | null, ended_reason?: string | null,
+ *   gated?: Gate, unscheduled?: string, watch?: string, form?: string, note?: string}} FollowItem
+ */
+/**
+ * R4, R14: what a per-meeting watch watches: the address and its bundle as monitoring holds them, and the body named.
+ * @typedef {Object} MeetingSubject
+ * @property address the watched address, as monitoring holds it
+ * @property bundle the watch's bundle, as monitoring holds it
+ * @property {string | null} body
+ */
+/**
+ * R4, R5, R14: a per-meeting watch as `follows` lists it: its next capture (the meeting, its source, the notice rule and
+ * the instant due), or why none is scheduled; and its last capture.
+ * @typedef {Object} MeetingItem
+ * @property {"per_meeting"} kind
+ * @property {MeetingSubject} subject
+ * @property {string} [unscheduled]
+ * @property {string} [notice]
+ * @property {string} [meeting]
+ * @property {string} [meeting_source]
+ * @property {string} [next_due]
+ * @property {Row | null} last_capture
+ */
+/** R14: what `follows` lists, by kind. @typedef {{ok: true, as_of: string, items: (FollowItem | MeetingItem)[]}} FollowsList */
 
 export { FOLLOWING_SCHEMA, FOLLOWING_TABLES, migrateFollowing } from "./schema.mjs";
 export { legistarSystems, bodySchemes, legistarBodyId } from "./legistar.mjs";
@@ -1385,7 +1437,7 @@ export class Following {
     return json(chunks.map((c) => c.chunk).join("")) || null;
   }
 
-  /** R8: a register behind an account or a fee, refreshed only by the act of the member whose credential it uses. @param {{follow?: unknown, author?: unknown, credential?: unknown, price?: unknown}} [args] */
+  /** R8: a register behind an account or a fee, refreshed only by the act of the member whose credential it uses. @param {{follow?: unknown, author?: unknown, credential?: unknown, price?: unknown}} [args] @returns {Promise<(FollowRefusal & RefusalExtra) | RegisterRefreshed>} */
   async refreshRegister({ follow, author, credential = null, price = null } = {}) {
     const f = this.#follow(follow);
     if (!f || f.ended_at || !["register", "person-query"].includes(f.kind)) return refuse("NO_SUCH_FOLLOW", localize("following.index.no_live_register_follow", "no live register follow by that id is held"));
@@ -2276,7 +2328,7 @@ export class Following {
   }
 
   /** R14: every follow the viewer may see, and every per-meeting watch, with what is not being read and why; each
-   *  follow with its end date (R22). Ended follows are listed too when `ended` is set, each with when and why. @param {{viewer?: unknown, now?: unknown, ended?: unknown}} [args] */
+   *  follow with its end date (R22). Ended follows are listed too when `ended` is set, each with when and why. @param {{viewer?: unknown, now?: unknown, ended?: unknown}} [args] @returns {FollowsList} */
   follows({ viewer = null, now = null, ended = false } = {}) {
     const nowMs = Number.isFinite(Number(now)) && now !== null && now !== "" ? Number(now) : this.now();
     this.#syncPolicies(nowMs);
@@ -2286,6 +2338,7 @@ export class Following {
       for (const f of /** @type {readonly FollowRow[]} */ (tableRows({ follows: true }, this.#sql, `SELECT * FROM follows WHERE ended_at IS NOT NULL ORDER BY follow_id`)))
         plan.push({ kind: "follow", follow: f, id: Number(f.follow_id), due_at: null, ended: true });
     plan.sort((a, b) => a.id - b.id);
+    /** @type {(FollowItem | MeetingItem)[]} */
     const items = [];
     for (const p of plan) {
       const f = p.follow;
