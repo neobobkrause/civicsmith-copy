@@ -3414,12 +3414,15 @@ export class QueueProducers {
    *  `placeArrivals` read (a function, or an object offering `placeArrivals`), K31's pattern since it comes later in
    *  layer 11. A second registration is refused `PLACE_ARRIVALS_REGISTERED`, a read that is neither
    *  `PLACE_ARRIVALS_MALFORMED`: programming errors answered to the caller, never a member's refusal.
-   *  @param {PlaceArrivalsRead | {readonly placeArrivals: PlaceArrivalsRead} | null | undefined} read
+   *  @param {unknown} read the read (a `PlaceArrivalsRead`), or an object offering it as `placeArrivals`; anything else is refused
    *  @returns {{ok: true} | {ok: false, reason: "PLACE_ARRIVALS_MALFORMED" | "PLACE_ARRIVALS_REGISTERED", detail: string}} */
   registerPlaceArrivals(read) {
+    /* the caller's value, guarded here (a function, or an object whose `placeArrivals` is one) and shaped as the read it offers */
+    const offer = isFields(read) && typeof read.placeArrivals === "function"
+      ? /** @type {{readonly placeArrivals: PlaceArrivalsRead}} an object offering the read */ (read) : null;
     /** @type {PlaceArrivalsRead | null} */
-    const fn = typeof read === "function" ? read
-      : read && typeof read === "object" && typeof read.placeArrivals === "function" ? (a) => read.placeArrivals(a) : null;
+    const fn = typeof read === "function" ? /** @type {PlaceArrivalsRead} the read handed in */ (read)
+      : offer ? (a) => offer.placeArrivals(a) : null;
     if (!fn)
       return { ok: false, reason: "PLACE_ARRIVALS_MALFORMED", detail: localize("queue-producers.index.the_registered_read_is_placearrivals", "the registered read is placeArrivals, a function") };
     if (this.#placeArrivals)

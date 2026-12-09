@@ -30,16 +30,20 @@ function admins(extra = {}) {
 /** @param {FeedAnswer} r @returns {QueueItem[]} */
 const placeItems = (r) => r.items.filter((i) => i.kind === "place-profile-arrived");
 
+/** A registration's refusal reason, absent on its `ok: true` answer.
+ *  @param {{ok: true} | {ok: false, reason: string}} r @returns {string | undefined} */
+const reasonOf = (r) => ("reason" in r ? r.reason : undefined);
+
 test("R38: registerPlaceArrivals takes the read once at start; a second call is refused PLACE_ARRIVALS_REGISTERED, a read that is none PLACE_ARRIVALS_MALFORMED; with none registered no item is raised", () => {
   const w = admins();
   assert.deepEqual(placeItems(w.read("ada")), [], "none registered: no item");
-  assert.equal(w.p.registerPlaceArrivals(null).reason, "PLACE_ARRIVALS_MALFORMED");
-  assert.equal(w.p.registerPlaceArrivals({ arrivals: [] }).reason, "PLACE_ARRIVALS_MALFORMED");
+  assert.equal(reasonOf(w.p.registerPlaceArrivals(null)), "PLACE_ARRIVALS_MALFORMED");
+  assert.equal(reasonOf(w.p.registerPlaceArrivals({ arrivals: [] })), "PLACE_ARRIVALS_MALFORMED");
   /** @type {unknown[]} */
   const asked = [];
   assert.deepEqual(w.p.registerPlaceArrivals((/** @type {unknown} */ a) => { asked.push(a); return { ok: true, arrivals: [arrival()] }; }), { ok: true });
   const again = w.p.registerPlaceArrivals(() => ({ ok: true, arrivals: [arrival({ profile: "other" })] }));
-  assert.deepEqual([again.ok, again.reason], [false, "PLACE_ARRIVALS_REGISTERED"]);
+  assert.deepEqual([again.ok, reasonOf(again)], [false, "PLACE_ARRIVALS_REGISTERED"]);
   assert.deepEqual(placeItems(w.read("ada")).map((i) => i.id), ["CONDITION::place-profile-arrived::us-xx-riverton"],
     "the first registration stands; the refused one changed nothing");
   assert.deepEqual(asked[0], { viewer: null }, "read as the plane (instance-setup R62)");
