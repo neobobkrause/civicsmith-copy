@@ -5,6 +5,9 @@ import { seeded, opened, V, ms } from "./fixture.mjs";
 
 const UNKNOWN = "ESC-2026-0404-x", NO_DETERMINATION = "CONF-2026-0404-determination";
 
+/* Each fixture's answer is told by the value: it holds a world, whose promotion instance's kind promotion's interface
+   files do not yet name (S5; see ./fixture.mjs `World`). */
+
 /** R2, R22: `escalationRead` as it answers an escalation a viewer may see, an unknown id and one the viewer may not see
  *  (R3's `NO_SUCH_ESCALATION`, the same answer for both); `escalationsFor` as it answers a determination with an
  *  escalation, one with none and one that is unknown or unseen (`NO_SUCH_DETERMINATION`). */
