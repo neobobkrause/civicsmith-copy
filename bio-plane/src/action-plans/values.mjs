@@ -318,7 +318,7 @@ export function checkPhases(phases, { chosen, subjects }) {
   }
   /* A phase depends on the phase it starts after or branches from; a branch makes its target depend on its phase. */
   /** @type {Map<string, Set<string>>} */
-  const deps = new Map();
+  const deps = new Map(/** @type {[string, Set<string>][]} none yet */ ([]));
   for (const p of out) deps.set(p.id, new Set());
   for (const p of out) {
     const s = startsOf(p.starts);
@@ -327,7 +327,7 @@ export function checkPhases(phases, { chosen, subjects }) {
     for (const v of Object.values(p.branches || NO_BRANCHES)) found(deps.get(v), "Cannot read properties of undefined (reading 'add')").add(p.id);
   }
   /** @type {Map<string, number>} */
-  const state = new Map();
+  const state = new Map(/** @type {[string, number][]} none yet */ ([]));
   /** @param {string} id @returns {string | null} */
   const walk = (id) => {
     if (state.get(id) === 1) return id;
@@ -364,7 +364,7 @@ export function phaseTimes(phases, { setAt, judged, track, duty = () => null }) 
   /** @type {Map<string, Phase>} */
   const byId = new Map(phases.map((p) => [p.id, p]));
   /** @type {Map<string, PhaseTime>} */
-  const memo = new Map();
+  const memo = new Map(/** @type {[string, PhaseTime][]} none yet */ ([]));
   /** @param {string} id @returns {PhaseTime} */
   const ofPhase = (id) => {
     const had = memo.get(id);

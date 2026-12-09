@@ -84,7 +84,7 @@ import { localize, word } from "../setup-words/index.mjs";
 
 /** @import { RecordCore, SqlHandle, Row, JsonValue } from "../record-core/index.mjs" */
 /** @import { Membership } from "../membership/index.mjs" */
-/** @import { PromoteAnswer, StepCheck, StepProjection, StepContext } from "../promotion/index.mjs" */
+/** @import { PromoteAnswer, StepCheck, StepProjection, StepContext, Obj } from "../promotion/index.mjs" */
 /** @import { LegEarning, LegEarningHost } from "../leg-earning/index.mjs" */
 /** @import { Strength } from "../strength/index.mjs" */
 /** @import { BasisVersions, BasisVersionsHost } from "../basis-versions/index.mjs" */
@@ -588,7 +588,7 @@ export class ActionPlans {
   /* R51: the planning runs being opened by a member's ask right now, by plan, each a promise of its run id (or null), so
      two asks at once open one run. */
   /** @type {Map<string, Promise<string | null>>} */
-  #asking = new Map();
+  #asking = new Map(/** @type {[string, Promise<string | null>][]} none yet */ ([]));
 
   /** @param {ActionPlansParts} deps */
   constructor(deps) {
@@ -687,7 +687,7 @@ export class ActionPlans {
   #scenarios(planId) {
     const rows = /** @type {readonly ScenarioRow[]} this module's own `plan_scenarios` rows */ (this.#rows(`SELECT * FROM plan_scenarios WHERE plan_id=? ORDER BY scenario, version`, planId));
     /** @type {Map<number, HeldScenario>} */
-    const out = new Map();
+    const out = new Map(/** @type {[number, HeldScenario][]} none yet */ ([]));
     for (const r of rows) out.set(r.scenario, { scenario: r.scenario, version: r.version, name: r.name,
       phases: /** @type {Phase[]} the phases this module wrote */ (unjson(r.phases_json, [])), author: r.author, at: r.at, versions: (out.get(r.scenario)?.versions ?? 0) + 1 });
     return [...out.values()];
@@ -782,7 +782,7 @@ export class ActionPlans {
   /** @param {PlanViewer | undefined} viewer @returns {Sight} */
   #sight(viewer) {
     /** @type {Map<string, boolean>} */
-    const memo = new Map();
+    const memo = new Map(/** @type {[string, boolean][]} none yet */ ([]));
     /** @param {string} k @param {() => unknown} f @returns {boolean} */
     const ask = (k, f) => { if (!memo.has(k)) memo.set(k, !!f()); return found(memo.get(k), "an answer asked once is held"); };
     /** @type {Sight} */
@@ -1103,9 +1103,9 @@ export class ActionPlans {
     const mdFile = (c.files || []).find((f) => f && f.path === "bundle.md");
     const md = c.bundleMd && typeof c.bundleMd.text === "string" ? c.bundleMd.text
       : mdFile ? mdFile.text : undefined;
-    /** @type {ObjRead} */
+    /** @type {Obj | FrontMap} promotion's parsed front matter, or the document's own as record-grammar parses it */
     const next = (c.docFm && typeof c.docFm === "object" ? c.docFm : parseFm(md)) || {};
-    /** @type {ObjRead} */
+    /** @type {FrontMap} */
     const heldFm = c.head ? parseFm(this.#text(c.bundleId)) || {} : {};
     /** @param {unknown} v @returns {string | undefined} */
     const norm = (v) => JSON.stringify(v === undefined || v === null ? null : v);
@@ -1596,7 +1596,7 @@ export class ActionPlans {
   /** @param {string} planId @returns {Map<string | undefined, OfferMade>} */
   #offerOptions(planId) {
     /** @type {Map<string | undefined, OfferMade>} */
-    const out = new Map();
+    const out = new Map(/** @type {[string | undefined, OfferMade][]} none yet */ ([]));
     for (const h of /** @type {readonly { entry_json: string }[]} this module's own `plan_history` rows */ (this.#rows(`SELECT entry_json FROM plan_history WHERE plan_id=? AND kind='option_add' ORDER BY seq`, planId))) {
       const e = /** @type {LogEntry} an entry this module wrote */ (unjson(h.entry_json, {}));
       if (isObj(e.offer)) out.set(e.option, e.offer);
@@ -1825,7 +1825,7 @@ export class ActionPlans {
   /** @param {string} planId @returns {Map<number | undefined, SetAside>} */
   #asides(planId) {
     /** @type {Map<number | undefined, SetAside>} */
-    const out = new Map();
+    const out = new Map(/** @type {[number | undefined, SetAside][]} none yet */ ([]));
     for (const h of /** @type {readonly HistoryRow[]} this module's own `plan_history` rows */ (this.#rows(`SELECT * FROM plan_history WHERE plan_id=? AND kind IN ('scenario_set_aside', 'scenario_restore')
                                 ORDER BY seq`, planId))) {
       const e = /** @type {LogEntry} an entry this module wrote */ (unjson(h.entry_json, {}));
@@ -1906,7 +1906,7 @@ export class ActionPlans {
   #timed(p, sc, viewer, nowMs = this.#nowMs()) {
     const judged = this.#judgements(p.id, sc.scenario, sc.version);
     /** @type {Map<string, DutyStartRead>} */
-    const starts = new Map();
+    const starts = new Map(/** @type {[string, DutyStartRead][]} none yet */ ([]));
     const times = phaseTimes(sc.phases, { setAt: sc.at, judged, track: (s) => this.#track(p, s, viewer),
       duty: (ph, anchor) => { const d = this.#dutyStart(ph.starts, anchor, nowMs, viewer); starts.set(ph.id, d); return d.holds ? d.since : null; } });
     for (const ph of sc.phases)
@@ -2417,7 +2417,7 @@ export class ActionPlans {
     const current = all.filter((s) => s.removedSeq === null);
     const inPlan = new Set(current.map((s) => s.key));
     /** @type {Map<string, Liveness>} */
-    const live = new Map();
+    const live = new Map(/** @type {[string, Liveness][]} none yet */ ([]));
     const subjects = current.filter((s) => see.subject(s.subject)).map((s) => {
       /* a subject the viewer sees has a liveness (`#sight` asked the same reads) */
       const read = found(this.#liveness(s.subject, viewer), "Cannot read properties of null (reading 'Symbol(action-plans withheld)')");
