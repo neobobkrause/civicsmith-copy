@@ -1,5 +1,5 @@
 ### Subject: Halting development
-Rule now: development is STOPPED for an account switch — the owner stopped it in the coordinator's session (7 Dec 2026, about 14:02 UTC; see "Stopping for an account switch"); the stop record is stopped=true, confirmed by read-back. It stands until the owner lifts it after the restart under the new account. The stop-after-round-1 note (3 Dec 2026, 18:03 UTC) remains armed.
+Rule now: development is RUNNING. The owner lifted his stop in the coordinator's session (9 Dec 2026, about 18:03 UTC), together with setting the slots to 6 (see "Slots"); the stop record is stopped=false, confirmed by read-back. The stop had stood since 14:38 UTC on 9 Dec, when his halt of 7 Dec fired (see "Finishing only the named open jobs"). The stop-after-round-1 note (3 Dec 2026, 18:03 UTC) remains armed, and acquisition and provenance stay first.
 - 23 Nov 2026: "Instruction: halt civicsmith development"
 - 24 Nov 2026: "Decision: left the half" (the coordinator asked what he meant; the next line is his answer)
 - 24 Nov 2026: "Instruction: lift the halt once ARCH has opened the refactoring tranche with its scope"
@@ -19,5 +19,6 @@ Rule now: development is STOPPED for an account switch — the owner stopped it 
 - 4 Dec 2026: "Instruction: stop all civicsmith development for the account switch" (typed in coordinator #34's own session about 23:39 UTC, the sanctioned path for a stop; the stop record was set stopped=true, confirmed by read-back, naming the current account; ARCH interrupts all development sessions to quiescence and starts nothing; every started job's work is saved on its branch and carries past the switch; the stop stands until the owner lifts it)
 - 6 Dec 2026: "Instruction: set civicsmith job slots to 2, the lift the stop on civicsmith development." (typed in coordinator #37's session about 21:39 UTC, the sanctioned lift path; the slot-number note was set to 2 first, then the stop record was set stopped=false, both confirmed by read-back)
 - 7 Dec 2026: "Instruction: stop civicsmith development for an account switch" (typed in coordinator #40's session about 14:02 UTC; stop record written and read back)
+- 9 Dec 2026: "Instruction: lift the stop on civicsmith development and set civicsmith job slots to 6." (typed in coordinator #48's session about 18:03 UTC, after the uses migration was recorded and while the move to Process4 c977775 was under way; the slot-number note was set to 6 and the stop record to stopped=false, both confirmed by read-back; passed to ARCH #71 exactly as typed)
 Shown to the owner: not yet.
 
