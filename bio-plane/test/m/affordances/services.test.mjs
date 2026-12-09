@@ -9,7 +9,9 @@ const KEYS = ["id", "label", "weight", "needs", "mode", "rung", "rung_absence", 
 const gateOf = (needs, modes) => ({ needs: (op) => needs[op], mode: (op) => modes[op] });
 
 test("R11: needs and mode are the gate's answer for the act, rung RUNGS', rung_absence RUNG_ABSENT's ground, and weight and prompt the act's — every key present, a missing value a stated null", () => {
+  /** @type {{ [act: string]: string }} */
   const needs = { conclude: "contribute", cite: "contribute", attest: "attest" };
+  /** @type {{ [act: string]: string }} */
   const modes = { conclude: "session", cite: "admin-session", attest: "machine" };
   const gate = gateOf(needs, modes);
   for (const a of [...ACTS, ...CAPTURE_ACTS, ...PER_ITEM_ACTS]) {
