@@ -24,8 +24,7 @@ function backed(op, code, refused, accepted) {
 /* ---- ai-accounts (its R20, R22; was credentials R57: the account ops moved with the split, N996) ---- */
 import * as aaFix from "../ai-accounts/fixture.mjs";
 
-test("R19: ai-accounts' projectaikeepaway, graded `reasoned` (op-grades R30), is refused when turned on without its "
-   + "reason with AI_KEEP_AWAY_NO_REASON (ai-accounts R22, R20's rule), in JUSTIFICATION_REFUSALS, and accepted with it", async () => {
+test("R19: ai-accounts' projectaikeepaway, graded `reasoned` (op-grades R30), is refused when turned on without its reason with AI_KEEP_AWAY_NO_REASON (ai-accounts R22, R20's rule), in JUSTIFICATION_REFUSALS, and accepted with it", async () => {
   const w = await aaFix.world().group("ann", "bob");
   w.project("P", "ann");
   const set = (x) => w.a.projectAiKeepAwaySet({ project: "P", on: true, by: "ann", ...x });
@@ -35,8 +34,7 @@ test("R19: ai-accounts' projectaikeepaway, graded `reasoned` (op-grades R30), is
 /* ---- investigation (R1, R18) ---- */
 import * as invFix from "../investigation/fixture.mjs";
 
-test("R19: investigation's milestoneremove and milestoneitemremove, graded `reasoned` (op-grades R30), are refused "
-   + "without their reason with INVESTIGATION_NO_REASON (investigation R1), in JUSTIFICATION_REFUSALS, and accepted with it", () => {
+test("R19: investigation's milestoneremove and milestoneitemremove, graded `reasoned` (op-grades R30), are refused without their reason with INVESTIGATION_NO_REASON (investigation R1), in JUSTIFICATION_REFUSALS, and accepted with it", () => {
   const w = invFix.world();
   const { ANN, P1, Q1 } = invFix;
   const { milestone } = w.inv.milestoneSet({ project: P1, name: "Council vote", date: "2026-11-14", waitsOn: [Q1], by: ANN });
@@ -46,8 +44,7 @@ test("R19: investigation's milestoneremove and milestoneitemremove, graded `reas
   backed("milestoneremove", "INVESTIGATION_NO_REASON", remove({ reason: " " }), remove({ reason: "The meeting moved." }));
 });
 
-test("R19: investigation's projectclosewithgaps, graded `reasoned` (op-grades R30), is refused without its enumerated "
-   + "reason with CLOSE_BAD_REASON (investigation R18), in JUSTIFICATION_REFUSALS, and accepted with one", () => {
+test("R19: investigation's projectclosewithgaps, graded `reasoned` (op-grades R30), is refused without its enumerated reason with CLOSE_BAD_REASON (investigation R18), in JUSTIFICATION_REFUSALS, and accepted with one", () => {
   const { ANN, P1, Q1, projectMd } = invFix;
   const w = invFix.world();
   w.end(w.step());
@@ -69,8 +66,7 @@ test("R19: investigation's projectclosewithgaps, graded `reasoned` (op-grades R3
 /* ---- hypotheses (R18) ---- */
 import * as hyFix from "../hypotheses/fixture.mjs";
 
-test("R19: hypotheses' hypothesissetaside, graded `reasoned` (op-grades R30), is refused without the member's reason "
-   + "with PROPOSAL_NO_REASON (hypotheses R18), in JUSTIFICATION_REFUSALS, and accepted with it", () => {
+test("R19: hypotheses' hypothesissetaside, graded `reasoned` (op-grades R30), is refused without the member's reason with PROPOSAL_NO_REASON (hypotheses R18), in JUSTIFICATION_REFUSALS, and accepted with it", () => {
   const w = hyFix.world();
   w.bundle(hyFix.INQ);
   const p = w.h.hypothesisPropose({ inquiry: hyFix.INQ, kind: "relation", statement: "E1 and E2 share an officer.",
@@ -83,8 +79,7 @@ test("R19: hypotheses' hypothesissetaside, graded `reasoned` (op-grades R30), is
 /* ---- reading-guides (R3, R7) ---- */
 import * as rgFix from "../reading-guides/fixture.mjs";
 
-test("R19: reading-guides' guidereview and guideretire, graded `reasoned` (op-grades R30), are refused without their "
-   + "reason with GUIDE_REASON_MISSING (reading-guides R3, R7), in JUSTIFICATION_REFUSALS, and accepted with it", () => {
+test("R19: reading-guides' guidereview and guideretire, graded `reasoned` (op-grades R30), are refused without their reason with GUIDE_REASON_MISSING (reading-guides R3, R7), in JUSTIFICATION_REFUSALS, and accepted with it", () => {
   const w = rgFix.world();
   const id = w.draft();
   const review = (x) => w.g.guideReview({ guide: id, verdict: "refuse", by: rgFix.BOB, ...x });
@@ -97,9 +92,7 @@ test("R19: reading-guides' guidereview and guideretire, graded `reasoned` (op-gr
 /* ---- steps (R24) ---- */
 import * as stepsFix from "../steps/fixture.mjs";
 
-test("R19: steps' stepaccept, graded `reasoned` (op-grades R30), is refused when a proposal is set aside for the member's "
-   + "own step without her reason with STEP_BAD_TEXT (steps R24, triage's shape), in JUSTIFICATION_REFUSALS, and accepted "
-   + "with it", () => {
+test("R19: steps' stepaccept, graded `reasoned` (op-grades R30), is refused when a proposal is set aside for the member's own step without her reason with STEP_BAD_TEXT (steps R24, triage's shape), in JUSTIFICATION_REFUSALS, and accepted with it", () => {
   const w = stepsFix.world();
   w.runs();
   const proposal = w.s.stepPropose({ place: { questions: [stepsFix.Q] }, work: "Call the vendor", why: "y", run: "RUN-1",

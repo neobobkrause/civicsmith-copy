@@ -45,9 +45,7 @@ const reasoned = (why) => (why === undefined ? {} : { reason: why });
 /* ---- action-plans (R39, R40) ---- */
 import * as apFix from "../action-plans/fixture.mjs";
 
-test("R19: action-plans' scenariosetaside, scenariorestore, planpause and planresume, graded `reasoned` (op-grades R32), "
-   + "are refused without the member's reason with PLAN_NO_REASON (action-plans R39, R40), in JUSTIFICATION_REFUSALS, "
-   + "writing nothing, and accepted with it", async () => {
+test("R19: action-plans' scenariosetaside, scenariorestore, planpause and planresume, graded `reasoned` (op-grades R32), are refused without the member's reason with PLAN_NO_REASON (action-plans R39, R40), in JUSTIFICATION_REFUSALS, writing nothing, and accepted with it", async () => {
   const { by } = apFix;
   /* a plan bob opened, with scenario 2 in use; `aside` sets it aside first, for its restore */
   const planned = ({ aside = false } = {}) => {
@@ -74,8 +72,7 @@ test("R19: action-plans' scenariosetaside, scenariorestore, planpause and planre
 import * as acFix from "../actions/fixture.mjs";
 import { actionRecordsOf } from "../../../src/action-records/index.mjs";
 
-test("R19: action-records' actionscope (actions' until the split), graded `reasoned` (op-grades R32), is refused without the "
-   + "member's reason with SCOPE_NO_REASON, in JUSTIFICATION_REFUSALS, writing nothing, and accepted with it", async () => {
+test("R19: action-records' actionscope (actions' until the split), graded `reasoned` (op-grades R32), is refused without the member's reason with SCOPE_NO_REASON, in JUSTIFICATION_REFUSALS, writing nothing, and accepted with it", async () => {
   const B = "ACTN-2026-0002-b", M = acFix.V(acFix.ALICE);
   await backed("actionscope", "SCOPE_NO_REASON", () => {
     const w = acFix.world();
@@ -87,9 +84,7 @@ test("R19: action-records' actionscope (actions' until the split), graded `reaso
 /* ---- project-roster (R21, R24) ---- */
 import * as prFix from "../project-roster/fixture.mjs";
 
-test("R19: project-roster's projectscopeset and projectapprovalset, graded `reasoned` (op-grades R32), are refused "
-   + "without the member's reason (null too) with NO_REASON (project-roster R21, R24), in JUSTIFICATION_REFUSALS, "
-   + "writing nothing, and accepted with it", async () => {
+test("R19: project-roster's projectscopeset and projectapprovalset, graded `reasoned` (op-grades R32), are refused without the member's reason (null too) with NO_REASON (project-roster R21, R24), in JUSTIFICATION_REFUSALS, writing nothing, and accepted with it", async () => {
   const hidden = async () => { const w = await prFix.world().group("ann", "bob"); w.owned("PROJ-H", "ann", ["bob"]); return w; };
   const opts = { whys: [...WHYLESS, null] };
   await backed("projectscopeset", "NO_REASON", async () => { const w = await hidden();
@@ -103,8 +98,7 @@ test("R19: project-roster's projectscopeset and projectapprovalset, graded `reas
 /* ---- consequences (R21) ---- */
 import * as csFix from "../consequences/fixture.mjs";
 
-test("R19: consequences' successrevise, graded `reasoned` (op-grades R32), is refused without the member's reason with "
-   + "SUCCESS_NO_REASON (consequences R21), in JUSTIFICATION_REFUSALS, writing nothing, and accepted with it", async () => {
+test("R19: consequences' successrevise, graded `reasoned` (op-grades R32), is refused without the member's reason with SUCCESS_NO_REASON (consequences R21), in JUSTIFICATION_REFUSALS, writing nothing, and accepted with it", async () => {
   const { V } = csFix;
   await backed("successrevise", "SUCCESS_NO_REASON", () => {
     const w = csFix.world();
@@ -120,8 +114,7 @@ test("R19: consequences' successrevise, graded `reasoned` (op-grades R32), is re
 /* ---- conformance (R36) ---- */
 import * as cfFix from "../conformance/fixture.mjs";
 
-test("R19: conformance's cureunlink, graded `reasoned` (op-grades R32), is refused without the member's reason with "
-   + "CONFORMANCE_NO_REASON (conformance R36, as R7's), in JUSTIFICATION_REFUSALS, writing nothing, and accepted with it",
+test("R19: conformance's cureunlink, graded `reasoned` (op-grades R32), is refused without the member's reason with CONFORMANCE_NO_REASON (conformance R36, as R7's), in JUSTIFICATION_REFUSALS, writing nothing, and accepted with it",
 async () => {
   const { V } = cfFix;
   await backed("cureunlink", "CONFORMANCE_NO_REASON", () => {
@@ -141,8 +134,7 @@ async () => {
 /* ---- local-facts (R10, R13) ---- */
 import * as lfFix from "../local-facts/fixture.mjs";
 
-test("R19: local-facts' ruledraft and rulewithdraw, graded `reasoned` (op-grades R32), are refused without the member's "
-   + "reason with RULE_NO_REASON (local-facts R10, R13), in JUSTIFICATION_REFUSALS, writing nothing, and accepted with it",
+test("R19: local-facts' ruledraft and rulewithdraw, graded `reasoned` (op-grades R32), are refused without the member's reason with RULE_NO_REASON (local-facts R10, R13), in JUSTIFICATION_REFUSALS, writing nothing, and accepted with it",
 async () => {
   const { V, sha } = lfFix;
   const DL = { rule: "group_answer", applies_to: "records_request", units: "days", amount: 7, starts: "received", citation: "Test Bylaw § 9", effective_from: "2026-09-01" };

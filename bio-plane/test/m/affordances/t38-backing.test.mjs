@@ -25,8 +25,7 @@ function backed(op, code, refused, accepted) {
 /* ---- case-carriage (R14) ---- */
 import { world, makePng, V } from "../case-carriage/fixture.mjs";
 
-test("R19: case-carriage's obscuremarkwithdraw, graded `reasoned` (op-grades R28), is refused without its reason (absent, "
-   + "blank) with WITHDRAW_NO_REASON (case-carriage R14, C-141.10), in JUSTIFICATION_REFUSALS, and accepted with it", async () => {
+test("R19: case-carriage's obscuremarkwithdraw, graded `reasoned` (op-grades R28), is refused without its reason (absent, blank) with WITHDRAW_NO_REASON (case-carriage R14, C-141.10), in JUSTIFICATION_REFUSALS, and accepted with it", async () => {
   const w = world();
   for (const m of ["olive", "ben"]) w.member(m);
   const p = w.photo("INFO-2026-0020-photo", makePng(40, 30));
