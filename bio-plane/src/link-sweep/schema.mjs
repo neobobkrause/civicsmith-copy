@@ -36,6 +36,11 @@ export const LINK_SWEEP_TABLES = Object.freeze([
   Object.freeze({ name: "sweep_filed", keys: Object.freeze(["bundle_id"]) }),
 ]);
 
+/** What `migrateLinkSweep` asks of the store's SQL handle: to run one statement. @typedef {{exec: (query: string, ...bindings: unknown[]) => unknown}} LinkSweepSql */
+
+/** Creates this module's tables where they are missing, one statement at a time, in the order written.
+ *  @param {LinkSweepSql} sql
+ *  @returns {void} */
 export function migrateLinkSweep(sql) {
   const bare = LINK_SWEEP_SCHEMA.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
   for (const s of bare.split(";").map((x) => x.trim()).filter(Boolean)) sql.exec(s);
