@@ -29,7 +29,7 @@ const cursorOf = (row) => `${row.ended_at}\u0001${row.sha}\u0001${row.kind}`;
 function setup(rows) {
   const w = world({});
   w.exec(`CREATE TABLE IF NOT EXISTS duties (duty_id TEXT, obligor TEXT)`);
-  /** @type {Parameters<ReadingsEnded>[0][]} */
+  /** @type {{after: string | number | null, limit: number}[]} */
   const asked = [];
   /** @type {ReadingsEnded} */
   const readingsEnded = ({ after, limit }) => {

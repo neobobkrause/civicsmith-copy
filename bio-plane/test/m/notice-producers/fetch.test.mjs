@@ -9,10 +9,11 @@ import { fresh, reader, ofKind } from "./fixture.mjs";
 import { NOTICE_KINDS, FETCH_DONE_MAX, FETCH_DONE_DAYS } from "../../../src/notice-producers/index.mjs";
 
 const KIND = "fetch-done";
-/** a `fetch_done` record as capture's `fetchesDone` lists it (its R104) @param {string} session @param {string} opener @param {{at?: string}} [over] */
+/** a `fetch_done` record as capture's `fetchesDone` lists it (its R104) @typedef {{session: string, document: string, opener: string, project: string, at: string}} FetchRecord */
+/** @param {string} session @param {string} opener @param {{at?: string}} [over] @returns {FetchRecord} */
 const rec = (session, opener, over = {}) => ({ session, document: `INFO-${session}`, opener, project: "PROJ-1", at: "2026-10-20T10:00:00Z", ...over });
 
-/** @param {ReturnType<typeof rec>[]} records @param {{capture?: {fetchesDone: (a: {after?: unknown, limit: number}) => unknown}}} [over] */
+/** @param {FetchRecord[]} records @param {{capture?: {fetchesDone: (a: {after?: unknown, limit: number}) => unknown}}} [over] */
 function setup(records, over = {}) {
   const w = world({});
   w.exec(`CREATE TABLE IF NOT EXISTS duties (duty_id TEXT, obligor TEXT)`);
