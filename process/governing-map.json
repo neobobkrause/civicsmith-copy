@@ -1181,9 +1181,9 @@
       "path": "process/decisions/owner.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 2636,
+      "bytes": 2707,
       "header": null,
-      "lines": 28,
+      "lines": 29,
       "last_section": null,
       "homes": [
         {
@@ -1310,6 +1310,11 @@
           "subject": "The purposes after converting every module — owner/the-purposes-after-converting-every-module.md",
           "line": 28,
           "key": "process/decisions/owner.md§the purposes after converting every module owner the"
+        },
+        {
+          "subject": "following's test correction — owner/following-s-test-correction.md",
+          "line": 29,
+          "key": "process/decisions/owner.md§following s test correction owner following s test"
         }
       ]
     },
@@ -1438,6 +1443,22 @@
           "subject": "Finishing only the named open jobs",
           "line": 1,
           "key": "Finishing only the named open jobs"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/owner/following-s-test-correction.md",
+      "group": "record-owner",
+      "kind": "subject",
+      "bytes": 1123,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "following's test correction",
+          "line": 1,
+          "key": "following's test correction"
         }
       ]
     },
