@@ -279,6 +279,9 @@ export class LinkSweep {
     this.promotion = d.promotion;
     /** @type {() => number} the instance clock in milliseconds */
     this.now = typeof d.now === "function" ? d.now : () => Date.now();
+    /** monitoring's answer to this module's registration (its R66), which `linkSweepOf` sets at creation; declared here,
+     *  not assigned, so the instance holds it only once it is set. @type {unknown} */
+    this.registration;
   }
   get capture() { return this.#d.capture(); }
   get observationLog() { return this.#d.observationLog(); }

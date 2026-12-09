@@ -229,7 +229,7 @@ export function world({ evidence = true, captureRequests = undefined } = {}) {
      kind is left unstated where it is handed (ARCH, PR 2039) */
   /** @type {LinkSweep} */
   const s = linkSweepOf(host, { record, membership, promotion, capture, observationLog: obs, projectStage: unstated(projectStage), monitoring: mon,
-    ...(cr ? { captureRequests: unstated(cr) } : {}), now: () => clock.ms });
+    captureRequests: cr ? unstated(cr) : undefined, now: () => clock.ms });
   let n = 0;
   const w = {
     st, host, record, membership, promotion, capture, obs, gov, bkt, s, mon, clock, stages, projectStage, captureRequests: cr,
