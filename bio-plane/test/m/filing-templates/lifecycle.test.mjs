@@ -3,6 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { seeded, draft, approved, V, MACHINE, TEST, TEXT, sha, secret, okOf, refusalOf, listedOf, proposalsOf } from "./fixture.mjs";
+/** @import { GroupVersion } from "../../../src/filing-templates/index.mjs" */
 import * as ft from "../../../src/filing-templates/index.mjs";
 import { proposalLabel } from "../../../src/record-grammar/labels.mjs";
 /** @import { Seeded, DraftFields, Answer } from "./fixture.mjs" */
@@ -17,8 +18,12 @@ const ROWS = new Map(Object.entries(ft.FILING_TEMPLATE_CHECKS));
 const row = (c) => { const r = ROWS.get(c); assert.ok(r, c); return r; };
 /** The refusal `c`, with its row, which the test expects. @param {Answer} r @param {string} c */
 const refused = (r, c) => { assert.deepEqual(code(r), [false, c, c, row(c).check, row(c).translation], JSON.stringify(r).slice(0, 300)); return refusalOf(r); };
-/** @param {Seeded} w @param {string} version @param {string} [viewer] */
-const read = (w, version, viewer = A) => okOf(w.ft.templateRead({ version, template: version.split("@")[0], viewer })).version;
+/** A group version whole, which the test reads. @param {Seeded} w @param {string} version @param {string} [viewer] @returns {GroupVersion} */
+const read = (w, version, viewer = A) => {
+  const v = okOf(w.ft.templateRead({ version, template: version.split("@")[0], viewer })).version;
+  if ("sources" in v) assert.fail("a profile's version, not a group's");
+  return v;
+};
 /** A bylaw complaint (Tier 1 in the test profile). @param {Seeded} w @param {DraftFields} [x] */
 const tier1 = (w, x = {}) => draft(w, { kind: "bylaw_complaint", name: "Complaint", text: "{{act}} breaches {{standards}}.", ...x });
 
@@ -75,12 +80,14 @@ test("R5 contributors lists, in time order, every member who revised and every a
   w.ft.templateComment({ template: d.template, version: d.version, text: "hm", author: V("carol"), viewer: V("carol") });
   w.ft.templatePropose({ template: d.template, text: "P2 {{law}}", why: "w", proposer: B, viewer: B });
   const c = read(w, d.version).contributors;
-  assert.deepEqual(c.map((x) => [x.kind, x.member ?? x.proposal, x.at]), [
+  assert.deepEqual(c.map((x) => [x.kind, x.kind === "member" ? x.member : x.proposal, x.at]), [
     ["member", "alice", "2026-10-01T12:00:00Z"], ["run", p0.proposal.id, "2026-10-01T12:00:00Z"],
     ["member", "bob", "2026-10-03T00:00:00Z"], ["member", "frank", "2026-10-03T00:00:00Z"], ["run", p1.proposal.id, "2026-10-03T00:00:00Z"]]);
-  assert.deepEqual([c[1].run, c[1].model, c[1].skill_pack, c[1].label.machine_work], ["RUN-1", "model-x", "drafting@3", true]);
-  assert.deepEqual([c[4].run, c[4].model, c[4].skill_pack], ["RUN-2", null, null]);
-  assert.equal(c[0].name, "h_alice");
+  const [c0, c1, , , c4] = c;
+  assert.ok(c0?.kind === "member" && c1?.kind === "run" && c4?.kind === "run", "as listed above");
+  assert.deepEqual([c1.run, c1.model, c1.skill_pack, c1.label.machine_work], ["RUN-1", "model-x", "drafting@3", true]);
+  assert.deepEqual([c4.run, c4.model, c4.skill_pack], ["RUN-2", null, null]);
+  assert.equal(c0.name, "h_alice");
 });
 
 test("R6 templatePropose: any credential proposes, stored apart under an opaque TPP- id, labelled proposalLabel(proposer, \"template\"); it is no template's text until adopted", () => {
@@ -172,9 +179,10 @@ test("R10 a full lifecycle at Tier 1: one member review with no concerns; the ap
   w.clock.now = "2026-10-05T10:00:00Z";
   const a = okOf(ap());
   assert.equal(a.ok, true, JSON.stringify(a));
+  assert.ok("approved" in a, "an approval, not a widening");
   assert.deepEqual([a.state, a.approved.by, a.approved.at, a.approved.tier, a.approved.profiles, a.approved.reason, a.updated],
                    ["approved", { id: "bob", name: "h_bob" }, "2026-10-05T10:00:00Z", 1, [TEST], null, null]);
-  assert.deepEqual(read(w, d.version).approved.by, { id: "bob", name: "h_bob" });
+  assert.deepEqual(read(w, d.version).approved?.by, { id: "bob", name: "h_bob" });
 });
 
 test("R10 at Tier 2 a professional review, or in its place the approver's reason of 1–1,000 characters, shown wherever the version is", () => {
@@ -185,13 +193,14 @@ test("R10 at Tier 2 a professional review, or in its place the approver's reason
   refused(w.ft.templateApprove({ version: d.version, by: B, viewer: B }), "REVIEWS_INSUFFICIENT");
   refused(w.ft.templateApprove({ version: d.version, reason: "x".repeat(1001), by: B, viewer: B }), "REVIEWS_INSUFFICIENT");
   const a = okOf(w.ft.templateApprove({ version: d.version, reason: "No lawyer available; plain request", by: B, viewer: B }));
+  assert.ok("approved" in a, "an approval, not a widening");
   assert.deepEqual([a.ok, a.approved.tier, a.approved.reason], [true, 2, "No lawyer available; plain request"]);
-  assert.equal(read(w, d.version).approved.reason, "No lawyer available; plain request");
-  const listed = listedOf(w.ft.templatesFor({ viewer: A })).templates.find((t) => t.id === d.template).versions[0];
-  assert.equal(listed.approved.reason, "No lawyer available; plain request");
+  assert.equal(read(w, d.version).approved?.reason, "No lawyer available; plain request");
+  const listed = listedOf(w.ft.templatesFor({ viewer: A })).templates.find((t) => t.id === d.template)?.versions?.[0];
+  assert.equal(listed?.approved?.reason, "No lawyer available; plain request");
   /* with a professional review, approved with no reason (the fixture's path) */
   const e = approved(w, { name: "Pro" });
-  assert.equal(read(w, e.version).approved.reason, null);
+  assert.equal(read(w, e.version).approved?.reason, null);
   /* a brief on a Tier 3 kind needs the same */
   const br = draft(w, { kind: "commitment_claim", use: "brief", name: "Brief", text: "{{act}} {{findings}}" });
   w.ft.templateSubmit({ version: br.version, reviewers: ["frank"], author: A, viewer: A });
@@ -249,14 +258,14 @@ test("R10 refusals in order: MACHINE_CANNOT_APPROVE_TEMPLATE, NO_SUCH_TEMPLATE, 
 test("R10 the earlier approved version becomes updated, naming its successor, and stays offered; widen makes a project template group-wide, by an administrator, changing no version", () => {
   const w = seeded();
   const a = approved(w);
-  const two = w.ft.templateDraft({ template: a.template, text: "Two {{group}}", author: A, viewer: A });
+  const two = okOf(w.ft.templateDraft({ template: a.template, text: "Two {{group}}", author: A, viewer: A }));
   w.ft.templateSubmit({ version: two.version, reviewers: ["frank"], author: A, viewer: A });
   const r = okOf(w.ft.templateApprove({ version: two.version, reason: "same review standing", by: B, viewer: B }));
   assert.ok("updated" in r, "an approval, not a widening");
   assert.deepEqual([r.ok, r.updated], [true, a.version]);
   assert.deepEqual([read(w, a.version).state, read(w, a.version).updated_by], ["updated", two.version]);
   const listed = listedOf(w.ft.templatesFor({ viewer: A })).templates.find((t) => t.id === a.template);
-  assert.deepEqual(listed.versions.map((v) => [v.id, v.state, v.default ?? false]), [[two.version, "approved", true], [a.version, "updated", false]]);
+  assert.deepEqual(listed?.versions?.map((v) => [v.id, v.state, v.default ?? false]), [[two.version, "approved", true], [a.version, "updated", false]]);
   /* widen */
   const before = [read(w, a.version), read(w, two.version)];
   assert.equal(listedOf(w.ft.templatesFor({ viewer: V("dave") })).templates.some((t) => t.id === a.template), false, "dave cannot see P's template");
@@ -278,7 +287,9 @@ test("R10 the earlier approved version becomes updated, naming its successor, an
   const ok = okOf(wd({}));
   assert.ok("widened" in ok, "a widening, not an approval");
   assert.deepEqual([ok.ok, ok.scope, ok.existed, ok.widened.by.id, ok.widened.at], [true, "group", false, "erin", "2026-10-09T00:00:00Z"]);
-  assert.equal(okOf(wd({})).existed, true, "a second widening answers the first");
+  const again = okOf(wd({}));
+  assert.ok("existed" in again, "a widening, not an approval");
+  assert.equal(again.existed, true, "a second widening answers the first");
   assert.deepEqual([read(w, a.version), read(w, two.version)], before, "no version changed");
   assert.deepEqual(okOf(w.ft.templateRead({ template: a.template, viewer: V("dave") })).template.scope, "group");
   assert.equal(listedOf(w.ft.templatesFor({ viewer: V("dave") })).templates.some((t) => t.id === a.template), true, "now every member sees it");
@@ -300,13 +311,13 @@ test("R11 retiring a whole template: by an approver of its scope, with a reason;
   assert.ok("retired" in r, "a template retired, not a version withdrawn");
   assert.deepEqual([r.ok, r.retired.reason, r.retired.by.id, r.retired.at], [true, "law changed", "alice", "2026-10-07T00:00:00Z"]);
   const again = refused(rt({ reason: "again" }), "TEMPLATE_ALREADY_ENDED");
-  assert.equal(again.ended.reason, "law changed", "answered with the first ending");
+  assert.equal(again.ended?.reason, "law changed", "answered with the first ending");
   assert.equal(listedOf(w.ft.templatesFor({ viewer: A })).templates.some((t) => t.id === a.template), false, "not offered");
   assert.equal(refusalOf(w.ft.offeredVersion({ template: a.template, viewer: A })).reason, "TEMPLATE_RETIRED");
   const v = read(w, a.version);
-  assert.deepEqual([v.state, v.ended.ending, v.ended.reason, v.text], ["approved", "retired", "law changed", TEXT]);
+  assert.deepEqual([v.state, v.ended?.ending, v.ended?.reason, v.text], ["approved", "retired", "law changed", TEXT]);
   const listed = listedOf(w.ft.templatesFor({ state: "retired", viewer: A })).templates.find((t) => t.id === a.template);
-  assert.equal(listed.retired.reason, "law changed");
+  assert.equal(listed?.retired?.reason, "law changed");
   assert.equal(w.count("tpl_revisions"), rows, "nothing deleted");
   /* a group-wide template is retired by an administrator (erin invited to the hidden P, so she sees it to widen it, D54) */
   const b = approved(w, { name: "Wide" });
@@ -329,7 +340,7 @@ test("R11 withdrawing a draft or in-review version: by its author, with a reason
   const r = okOf(wd({}));
   assert.ok("withdrawn" in r, "a version withdrawn, not a template retired");
   assert.deepEqual([r.ok, r.state, r.withdrawn.reason], [true, "withdrawn", "not ready"]);
-  assert.equal(read(w, d.version).ended.ending, "withdrawn");
+  assert.equal(read(w, d.version).ended?.ending, "withdrawn");
   refused(wd({ reason: "twice" }), "TEMPLATE_ALREADY_ENDED");
   assert.deepEqual(listedOf(w.ft.templatesFor({ state: "withdrawn", viewer: A })).templates.map((t) => t.id), [d.template]);
   /* the template is then free for a new draft */
@@ -350,7 +361,7 @@ test("R12 notes: at most 8,000 characters, each edit kept with author and time, 
   assert.equal(w.ft.templateRevise({ version: d.version, notes: "x".repeat(8000), author: A, viewer: A }).ok, true);
   w.ft.templateRevise({ version: d.version, notes: "Use for first requests only.", author: A, viewer: A });
   let n = read(w, d.version).notes;
-  assert.deepEqual(n.edits.map((e) => [e.by.id, e.at, e.carried]), [["alice", "2026-10-01T12:00:00Z", false],
+  assert.deepEqual(n.edits.map((e) => [e.by?.id, e.at, e.carried]), [["alice", "2026-10-01T12:00:00Z", false],
     ["bob", "2026-10-02T00:00:00Z", false], ["alice", "2026-10-02T00:00:00Z", false], ["alice", "2026-10-02T00:00:00Z", false]]);
   assert.equal(n.text, "Use for first requests only.");
   /* a note on a draft is an edit, not an added note */
@@ -364,12 +375,12 @@ test("R12 notes: at most 8,000 characters, each edit kept with author and time, 
   assert.deepEqual([n.text, n.added.map((a) => [a.text, a.by.id])], ["Use for first requests only.", [["Counsel prefers 'records'.", "bob"]]]);
   /* the next version starts with the predecessor's notes, carried */
   w.ft.templateRetire({ template: d.template, version: d.version, reason: "redo", by: A, viewer: A });
-  const two = w.ft.templateDraft({ template: d.template, text: "Two {{group}}", author: F, viewer: F });
+  const two = okOf(w.ft.templateDraft({ template: d.template, text: "Two {{group}}", author: F, viewer: F }));
   const n2 = read(w, two.version).notes;
-  assert.deepEqual([n2.text, n2.carried, n2.edits.length, n2.edits[0].carried], ["Use for first requests only.", true, 1, true]);
+  assert.deepEqual([n2.text, n2.carried, n2.edits.length, n2.edits[0]?.carried], ["Use for first requests only.", true, 1, true]);
   const three = w.ft.templateRetire({ template: d.template, version: two.version, reason: "r", by: F, viewer: F });
   assert.equal(three.ok, true);
-  const v3 = w.ft.templateDraft({ template: d.template, text: "Three {{group}}", notes: "Fresh notes.", author: A, viewer: A });
+  const v3 = okOf(w.ft.templateDraft({ template: d.template, text: "Three {{group}}", notes: "Fresh notes.", author: A, viewer: A }));
   const n3 = read(w, v3.version).notes;
   assert.deepEqual([n3.text, n3.carried, n3.edits.map((e) => e.carried)], ["Fresh notes.", false, [true, false]]);
 });
