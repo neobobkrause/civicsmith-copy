@@ -17,12 +17,16 @@ const HERE = fileURLToPath(new URL(".", import.meta.url));
 const SOURCE_DIR = join(HERE, "source");
 const GEN_DIR = fileURLToPath(new URL("../../../src/wizard-scripts/", import.meta.url));
 const BUILD = fileURLToPath(new URL("../../../src/wizard-scripts/build-data.mjs", import.meta.url));
+/** @param {string} f */
 const sha = (f) => createHash("sha256").update(readFileSync(join(SOURCE_DIR, f), "utf8"), "utf8").digest("hex");
+/** @param {string} f */
 const at = (f) => JSON.parse(readFileSync(join(SOURCE_DIR, f), "utf8"));
+/** @param {...string} args */
 const run = (...args) => spawnSync(process.execPath, [BUILD, ...args], { encoding: "utf8" });
 
 const file = at("registry.json");
 const acts = file.screens.flatMap((s) => s.acts);
+/** @param {string} status */
 const count = (status) => acts.filter((a) => a.status === status).length;
 
 test("R49 (T51 fix round 3; C64; DEC-401, DEC-402; K4356; amends R47, R48) the registry is re-taken at 43379a1a44: SCREEN_REGISTRY_SOURCE names that commit and the file's sha256, with 83 screens and 564 acts (435 declared, 83 function, 46 owed; 42 owed ops); request registers entitycreate; build-data.mjs --check passes on the committed files", () => {
@@ -31,6 +35,7 @@ test("R49 (T51 fix round 3; C64; DEC-401, DEC-402; K4356; amends R47, R48) the r
   assert.deepEqual([wz.SCREEN_REGISTRY.length, acts.length, count("declared"), count("function"), count("owed")], [91, 656, 452, 83, 121]);
   assert.equal(new Set(acts.filter((a) => a.status === "owed").map((a) => a.op)).size, 105, "the owed ops at b1adf4236d (42 at 43379a1a44)");
   const request = wz.SCREEN_REGISTRY.find((s) => s.id === "request");
+  assert.ok(request, "request: in SCREEN_REGISTRY");
   assert.ok(request.acts.includes("entitycreate"), "DEC-402: a member names a federal office from the records request");
   assert.equal(run("--check").status, 0, "the carried generated files are what their sources give");
 });
@@ -41,7 +46,9 @@ test("R49 control: the earlier registry, kept whole beside the carried one at 65
   const before = earlier.screens.find((s) => s.id === "request").acts.map((a) => a.op);
   assert.ok(!before.includes("entitycreate") || earlier.screens.find((s) => s.id === "request").acts.find((a) => a.op === "entitycreate").status === "owed",
     "control: the earlier file did not draw the act on request");
-  const now = wz.SCREEN_REGISTRY.find((s) => s.id === "request").acts;
+  const request = wz.SCREEN_REGISTRY.find((s) => s.id === "request");
+  assert.ok(request, "request: in SCREEN_REGISTRY");
+  const now = request.acts;
   for (const op of before) assert.ok(now.includes(op), `${op}: still on request`);
 
   const dir = mkdtempSync(join(tmpdir(), "wz-r49-"));
