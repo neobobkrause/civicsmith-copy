@@ -1160,9 +1160,9 @@
       "path": "process/decisions/owner.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 2535,
+      "bytes": 2636,
       "header": null,
-      "lines": 27,
+      "lines": 28,
       "last_section": null,
       "homes": [
         {
@@ -1284,6 +1284,11 @@
           "subject": "Finishing only the named open jobs — owner/finishing-only-the-named-open-jobs.md",
           "line": 27,
           "key": "process/decisions/owner.md§finishing only the named open jobs owner finishing"
+        },
+        {
+          "subject": "The purposes after converting every module — owner/the-purposes-after-converting-every-module.md",
+          "line": 28,
+          "key": "process/decisions/owner.md§the purposes after converting every module owner the"
         }
       ]
     },
@@ -1636,6 +1641,22 @@
           "subject": "The paused tranche T53",
           "line": 1,
           "key": "The paused tranche T53"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/owner/the-purposes-after-converting-every-module.md",
+      "group": "record-owner",
+      "kind": "subject",
+      "bytes": 2153,
+      "header": null,
+      "lines": 6,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "The purposes after converting every module",
+          "line": 1,
+          "key": "The purposes after converting every module"
         }
       ]
     },
