@@ -13,7 +13,8 @@ import { monitoringOps, MONITOR_CADENCE_DELAY_MS, MONITOR_TICK_MS, MONITOR_CADEN
 import { notAnAdmin, MEMBERSHIP_CHECKS } from "../../../src/membership/index.mjs";
 /** @import { Monitoring, MonitorArgs } from "../../../src/monitoring/index.mjs" */
 /** @import { AcquireAnswer } from "../../../src/acquisition/index.mjs" */
-/** @import { World, Route } from "./fixture.mjs" */
+/** @import { World, Route, SweepDefOver } from "./fixture.mjs" */
+/** @import { Hid } from "../../../src/record-core/index.mjs" */
 
 const HOUR = 3600000, DAY = 24 * HOUR;
 const ADMIN = "class:admin";
@@ -266,9 +267,8 @@ test("R21 a retry never fires a subject twice; an open epoch is reused while fre
 
 test("R22 a tick is not re-entrant: one called while the same tick runs answers busy and does nothing", async () => {
   const w = world();
-  /** @type {(value?: unknown) => void} */
   let release = () => {};
-  const hold = { promise: new Promise((r) => { release = r; }) };
+  const hold = { promise: new Promise((r) => { release = () => r(undefined); }) };
   const calls = acquirer(w, { hold });
   await failing(w, "https://gone.example.org/a", 3);
   const first = w.m.archiveTick(NOW_MS);
@@ -467,6 +467,7 @@ test("R30 R66 the due slate: every monitored address due, open named request and
         criticality: "supporting", status: "captured" }] });
   /* R66: the due sweeps are the registered share's (link-sweep R9), listed through the viewer's sight */
   const share = sweepShare();
+  /** @type {SweepDefOver} */
   const S1 = { id: "s1", title: "Council minutes", ratified: true, sources: ["https://records.example.org/council"] };
   share.due.push({ kind: "ratified-sweep", bundle: "INFO-2026-0339-gath", id: "s1", definition: S1 });
   assert.deepEqual(w.m.registerSweep("link-sweep", share), { ok: true, module: "link-sweep" });
@@ -592,6 +593,7 @@ test("R51 R46's counts() is registered once at start through record-core's regis
   assert.deepEqual(w.m.counts(), whole);
   assert.deepEqual(pick(w.record.counts()), whole);
   /* whole-store whatever `hid` names: the tables name no bundle */
+  /** @type {Hid} */
   const hid = { sql: "(?)", args: ["INFO-2026-0346-r51"] };
   assert.deepEqual(pick(w.record.counts(hid)), whole);
   /* once: a second reach of the module registers nothing more, and the keys are held by monitoring */
