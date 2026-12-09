@@ -1,20 +1,22 @@
 /* filing-templates: review grants, reviews and comments (R8, R9, R13), at the module's interface. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { seeded, draft, approved, V, MACHINE, TEXT, sha, secret } from "./fixture.mjs";
+import { seeded, draft, approved, V, MACHINE, TEXT, sha, secret, okOf, refusalOf } from "./fixture.mjs";
 import * as ft from "../../../src/filing-templates/index.mjs";
 import { proposalLabel } from "../../../src/record-grammar/labels.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
-/** @import { Seeded } from "./fixture.mjs" */
+/** @import { Seeded, Answer } from "./fixture.mjs" */
 /** The fields a test sets on a call, over its defaults: any value, a refused one among them. @typedef {{readonly [field: string]: unknown}} Fields */
 
 const A = V("alice"), B = V("bob"), F = V("frank");
-const code = (r) => [r.ok, r.reason, r.code, r.check, r.translation];
+/** An answer's code and row, as a refusal carries them (an answer carries none).
+ *  @param {Answer} r @returns {[boolean, string | undefined, string | undefined, string | undefined, string | undefined]} */
+const code = (r) => (r.ok ? [r.ok, undefined, undefined, undefined, undefined] : [r.ok, r.reason, r.code, r.check, r.translation]);
 const ROWS = new Map(Object.entries(ft.FILING_TEMPLATE_CHECKS));
 /** The row of code `c` in this module's table. @param {string} c */
 const row = (c) => { const r = ROWS.get(c); assert.ok(r, c); return r; };
-/** @param {string} c */
-const refused = (r, c) => { assert.deepEqual(code(r), [false, c, c, row(c).check, row(c).translation], JSON.stringify(r).slice(0, 300)); return r; };
+/** The refusal `c`, with its row, which the test expects. @param {Answer} r @param {string} c */
+const refused = (r, c) => { assert.deepEqual(code(r), [false, c, c, row(c).check, row(c).translation], JSON.stringify(r).slice(0, 300)); return refusalOf(r); };
 /** @param {Seeded} w @param {string} version @param {string} s @param {Fields} [x] */
 const grant = (w, version, s, x = {}) => w.ft.templateReviewGrant({ version, recipient: "Pat Lawyer", organisation: "Legal Aid (test)",
                                                                      secretSha: secret(s), by: A, viewer: A, ...x });
@@ -47,7 +49,7 @@ test("R8 refusals in order: MACHINE_CANNOT_DRAFT_TEMPLATE, NO_SUCH_TEMPLATE, TEM
   assert.equal(grant(w, d.version, "a").ok, true);
   refused(grant(w, d.version, "a"), "GRANT_NO_SECRET"); /* a digest already held is no fresh secret */
   const a = approved(w, { name: "Done" });
-  assert.equal(grant(w, a.version, "late").reason, "NOT_IN_REVIEW");
+  assert.equal(refusalOf(grant(w, a.version, "late")).reason, "NOT_IN_REVIEW");
 });
 
 test("R8 revocation records the revoker and instant; a second answers existed: true with the first; every caller with a secret not live receives one byte-identical dead answer", () => {
@@ -103,13 +105,13 @@ test("R9 templateReview records one review against the present sha: a member (wi
   const p = w.ft.templateReview({ outcome: "no_concerns", scope: "legal sufficiency", credential: "bar no. 123 (test)", secretSha: secret("pro") });
   assert.deepEqual([p.review.kind, p.review.reviewer.name, p.review.reviewer.organisation, p.review.reviewer.credential, p.review.reviewer.credential_says],
                    ["professional", "Pat Lawyer", "Legal Aid (test)", "bar no. 123 (test)", word("filing-templates.credential_says.stated_verified")]);
-  const v = w.ft.templateRead({ version: d.version, template: d.template, viewer: A }).version;
+  const v = okOf(w.ft.templateRead({ version: d.version, template: d.template, viewer: A })).version;
   assert.deepEqual(v.reviews.map((r) => [r.kind, r.outcome, r.scope, r.stands]),
                    [["member", "concerns", "plain language", true], ["professional", "no_concerns", "legal sufficiency", true]]);
   assert.deepEqual(v.reviews_summary, { member: 1, professional: 1, no_concerns: 1, concerns: 1, changes_requested: 0 });
   /* a later review of the same sha stands in place of the earlier, which is kept */
   w.ft.templateReview({ version: d.version, outcome: "no_concerns", scope: "plain language", author: F, viewer: F });
-  const v2 = w.ft.templateRead({ version: d.version, template: d.template, viewer: A }).version;
+  const v2 = okOf(w.ft.templateRead({ version: d.version, template: d.template, viewer: A })).version;
   assert.equal(v2.reviews.length, 3);
   assert.deepEqual(v2.reviews.map((r) => r.stands), [false, true, true]);
   assert.deepEqual(v2.reviews_summary, { member: 1, professional: 1, no_concerns: 2, concerns: 0, changes_requested: 0 });
@@ -167,13 +169,13 @@ test("R13 templateComment: 1–4,000 characters, naming its version, attributed 
   const cut = w.ft.templateComments({ template: d.template, limit: 2, viewer: A });
   assert.deepEqual([cut.comments.length, cut.truncated], [2, true]);
   for (const [limit, want] of [[0, 1], [-5, 1], [900, 500], ["x", 500], [null, 500]])
-    assert.equal(w.ft.templateComments({ template: d.template, limit, viewer: A }).limit, want, String(limit));
+    assert.equal(okOf(w.ft.templateComments({ template: d.template, limit, viewer: A })).limit, want, String(limit));
   /* a grant's door reaches only its own version's comments */
   const two = w.ft.templateRetire({ template: d.template, version: d.version, reason: "r", by: A, viewer: A });
   assert.equal(two.ok, true);
   const v2 = w.ft.templateDraft({ template: d.template, text: "v2 {{group}}", author: A, viewer: A });
   w.ft.templateComment({ template: d.template, version: v2.version, text: "on v2", author: B, viewer: B });
-  assert.equal(w.ft.templateComments({ template: d.template, viewer: A }).comments.length, 8);
+  assert.equal(okOf(w.ft.templateComments({ template: d.template, viewer: A })).comments.length, 8);
   assert.equal(JSON.stringify(w.ft.templateComments({ secretSha: secret("c") })), JSON.stringify(ft.noTemplateGrant()),
                "its version was withdrawn, so its door is dead");
   const v2g = grant(w, v2.version, "v2");

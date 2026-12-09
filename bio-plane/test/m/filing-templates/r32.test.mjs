@@ -12,13 +12,14 @@ const A = V("alice");
 
 test("R32 blankUnknownRefusal answers C-125.4 with its row, naming the first blank outside FILING_BLANKS, extra fields merged; control: a text of known blanks answers null", () => {
   const r = ft.blankUnknownRefusal("To {{group}}: {{mayor_name}} and {{zz}}", { action: "ACTN-1", blanks: Object.keys(ft.FILING_BLANKS) });
+  assert.ok(r);
   assert.deepEqual([r.ok, r.reason, r.code, r.check, r.translation, r.blank], [false, "TEMPLATE_BLANK_UNKNOWN", "TEMPLATE_BLANK_UNKNOWN",
     "C-125.4", ROW.translation, "mayor_name"]);
   assert.deepEqual([r.action, r.blanks], ["ACTN-1", Object.keys(ft.FILING_BLANKS)], "extra merged");
   assert.equal(r.detail, localize("filing-templates.index.blank_is_not_a_blank_filings_fill", "{{{blank}}} is not a blank filings fill", { blank: "mayor_name" }));
-  assert.equal(ft.blankUnknownRefusal("{{x}}").blank, "x", "extra may be absent");
+  assert.equal(ft.blankUnknownRefusal("{{x}}")?.blank, "x", "extra may be absent");
   /* the named blank is the refusal's own, never one extra sends */
-  assert.equal(ft.blankUnknownRefusal("{{x}}", { blank: "other" }).blank, "x");
+  assert.equal(ft.blankUnknownRefusal("{{x}}", { blank: "other" })?.blank, "x");
   /* controls: known blanks only, no blanks, not a string */
   for (const text of [TEXT, "{{records}} {{ period }} {{form}} {{cost_limit}}", "no blanks", "", null, 7])
     assert.equal(ft.blankUnknownRefusal(text, { action: "ACTN-1" }), null, JSON.stringify(text));

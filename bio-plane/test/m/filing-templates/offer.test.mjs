@@ -2,21 +2,25 @@
    module's interface, under the test profile and copies of it handed in as `jurisdictions`. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { seeded, draft, V, TEST, HARBOUR, TEXT, twoProfiles, reviewedOf, PROFILE_IDS, PRO_REVIEW } from "./fixture.mjs";
+import { seeded, draft, V, TEST, HARBOUR, TEXT, twoProfiles, reviewedOf, PROFILE_IDS, PRO_REVIEW, okOf, refusalOf, listedOf } from "./fixture.mjs";
+/** @import { TemplatesListed, ProposalsListed, TemplateRefusal } from "../../../src/filing-templates/index.mjs" */
 import * as ft from "../../../src/filing-templates/index.mjs";
 import * as jurisdictions from "../../../../jurisdictions/index.mjs";
-/** @import { Jurisdictions } from "./fixture.mjs" */
+/** @import { Jurisdictions, Answer } from "./fixture.mjs" */
 /** @import { Profile, ActionKind, Template, TemplateReview, Venue } from "../../../../jurisdictions/types.mjs" */
 /** The fields a test sets on a call, over its defaults: any value, a refused one among them. @typedef {{readonly [field: string]: unknown}} Fields */
 
 const A = V("alice");
-const code = (r) => [r.ok, r.reason, r.code, r.check, r.translation];
+/** An answer's code and row, as a refusal carries them (an answer carries none).
+ *  @param {Answer} r @returns {[boolean, string | undefined, string | undefined, string | undefined, string | undefined]} */
+const code = (r) => (r.ok ? [r.ok, undefined, undefined, undefined, undefined] : [r.ok, r.reason, r.code, r.check, r.translation]);
 const ROWS = new Map(Object.entries(ft.FILING_TEMPLATE_CHECKS));
 /** The row of code `c` in this module's table. @param {string} c */
 const row = (c) => { const r = ROWS.get(c); assert.ok(r, c); return r; };
-/** @param {string} c */
-const refused = (r, c) => { assert.deepEqual(code(r), [false, c, c, row(c).check, row(c).translation], JSON.stringify(r).slice(0, 300)); return r; };
-const ids = (r) => r.templates.map((t) => t.id);
+/** The refusal `c`, with its row, which the test expects. @param {Answer} r @param {string} c */
+const refused = (r, c) => { assert.deepEqual(code(r), [false, c, c, row(c).check, row(c).translation], JSON.stringify(r).slice(0, 300)); return refusalOf(r); };
+/** The ids of the templates listed. @param {TemplatesListed | ProposalsListed | TemplateRefusal} r */
+const ids = (r) => listedOf(r).templates.map((t) => t.id);
 /** The test profile with one edit, handed in as jurisdictions (its templates otherwise as the profile holds them).
  *  @param {(p: Profile) => void} edit @param {Jurisdictions} [base] @returns {Jurisdictions} */
 const editedOf = (edit, base = jurisdictions) => ({ ...base, get: (id) => { const p = base.get(id); if (p && p.id === TEST) edit(p); return p; } });
@@ -45,18 +49,18 @@ test("R15 (T45) a profile template is offered only when its attribution names it
   for (const [id, lacks] of want) {
     const o = refused(w.ft.offeredVersion({ template: id, viewer: A }), "TEMPLATE_NOT_REVIEWED");
     assert.deepEqual([o.template, o.lacks], [id, lacks], id);
-    const r = w.ft.templateRead({ template: id, viewer: A });
-    assert.deepEqual([r.ok, r.offered, r.not_offered.reason, r.not_offered.lacks, r.version.state], [true, false, "TEMPLATE_NOT_REVIEWED", lacks, "approved"], id);
+    const r = okOf(w.ft.templateRead({ template: id, viewer: A }));
+    assert.deepEqual([r.ok, r.offered, r.not_offered?.reason, r.not_offered?.lacks, r.version.state], [true, false, "TEMPLATE_NOT_REVIEWED", lacks, "approved"], id);
   }
   /* control: the same templates, each with sources and a professional review with no concerns, are offered */
   const ok = seeded({ jur: reviewedOf() });
   assert.deepEqual(ids(ok.ft.templatesFor({ viewer: A })).sort(), [...PROFILE_IDS].sort());
   for (const id of PROFILE_IDS) {
-    const o = ok.ft.offeredVersion({ template: id, viewer: A });
+    const o = okOf(ok.ft.offeredVersion({ template: id, viewer: A }));
     assert.deepEqual([o.ok, o.template, o.origin, o.state, o.default], [true, id, "profile", "approved", true], id);
-    const r = ok.ft.templateRead({ template: id, viewer: A });
+    const r = okOf(ok.ft.templateRead({ template: id, viewer: A }));
     assert.deepEqual([r.offered, r.not_offered], [true, undefined], id);
-    assert.ok(r.version.sources.length >= 1, "its sources read with its attribution");
+    assert.ok("sources" in r.version && r.version.sources.length >= 1, "its sources read with its attribution");
   }
 });
 
@@ -84,7 +88,7 @@ test("R15 (T45) each of the four parts, missing alone, withholds the template an
   const w = withT((t) => ({ ...t, reviews: noReviews() }));
   assert.equal(ids(w.ft.templatesFor({ viewer: A })).includes(ID), false);
   refused(w.ft.offeredVersion({ name: "@request-under-the-records-act", viewer: A }), "TEMPLATE_NOT_REVIEWED");
-  assert.equal(w.ft.templateRead({ template: ID, viewer: A }).offered, false);
+  assert.equal(okOf(w.ft.templateRead({ template: ID, viewer: A })).offered, false);
 });
 
 test("R15 (T45; K2781 (6)) @records-request stays unresolved until a named writer and a professional review exist: with no such template it is absent; without the review it reads TEMPLATE_NOT_REVIEWED; with it, it is offered", () => {
@@ -106,7 +110,7 @@ test("R15 (T45; K2781 (6)) @records-request stays unresolved until a named write
   assert.deepEqual(o.lacks, ["professional_review"]);
   /* control: with a professional's review with no concerns */
   const withR = seeded({ jur: rr([PRO_REVIEW]) });
-  const ok = withR.ft.offeredVersion({ name: "@records-request", viewer: A });
+  const ok = okOf(withR.ft.offeredVersion({ name: "@records-request", viewer: A }));
   assert.deepEqual([ok.ok, ok.template, ok.name, ok.origin], [true, "TPL-test-records-request", "Records request", "profile"]);
 });
 
@@ -136,7 +140,7 @@ test("R26 (T45) a handle is resolved over each profile template's own name, so t
   refused(relabelled.ft.offeredVersion({ name: "@thanks-to-an-office", viewer: A }), "NO_SUCH_TEMPLATE");
   assert.equal(relabelled.ft.offeredVersion({ name: "@letter-of-recognition", viewer: A }).template, "TPL-test-recognition");
   /* each named template is listed under its own name */
-  const listed = seeded({ jur: reviewedOf() }).ft.templatesFor({ kind: "recognition_letter", viewer: A }).templates;
+  const listed = listedOf(seeded({ jur: reviewedOf() }).ft.templatesFor({ kind: "recognition_letter", viewer: A })).templates;
   assert.deepEqual(listed.map((t) => [t.id, t.name]).sort(), [["TPL-test-recognition", "Letter of recognition"],
     ["TPL-test-recognition-follow-up", "Follow-up letter of recognition"]]);
 });
@@ -177,8 +181,8 @@ test("R28 (T45) a profile template on a court's kind is not offered and reads TE
   const o = refused(w.ft.offeredVersion({ template: ID, viewer: A }), "TEMPLATE_COURT_PETITION");
   assert.deepEqual([o.template, o.kind, o.profile], [ID, "bylaw_complaint", TEST]);
   assert.equal(ids(w.ft.templatesFor({ viewer: A })).includes(ID), false);
-  const r = w.ft.templateRead({ template: ID, viewer: A });
-  assert.deepEqual([r.offered, r.not_offered.reason], [false, "TEMPLATE_COURT_PETITION"]);
+  const r = okOf(w.ft.templateRead({ template: ID, viewer: A }));
+  assert.deepEqual([r.offered, r.not_offered?.reason], [false, "TEMPLATE_COURT_PETITION"]);
   /* a brief template on a court's kind (commitment_claim, filed with a court) is offered */
   assert.equal(w.ft.offeredVersion({ template: "TPL-test-commitment-brief", viewer: A }).ok, true);
   /* control: its own venue */
@@ -191,9 +195,9 @@ test("R23 (T45) rows TEMPLATE_NOT_REVIEWED and TEMPLATE_COURT_PETITION join this
   assert.match(rows.TEMPLATE_NOT_REVIEWED.where, /#profileRefusal > is-profile-offered$/);
   assert.match(rows.TEMPLATE_COURT_PETITION.where, /#courtPetition > is-court-petition$/);
   const w = seeded();
-  const nr = w.ft.offeredVersion({ template: "TPL-test-records-request", viewer: A });
+  const nr = refusalOf(w.ft.offeredVersion({ template: "TPL-test-records-request", viewer: A }));
   const cp = seeded({ jur: editedOf((p) => { venueOf(p, "bylaw_complaint").how = "court"; }) });
-  const cr = cp.ft.templateDraft({ project: cp.P, kind: "bylaw_complaint", use: "file", profiles: [TEST], name: "P", text: TEXT, author: A, viewer: A });
+  const cr = refusalOf(cp.ft.templateDraft({ project: cp.P, kind: "bylaw_complaint", use: "file", profiles: [TEST], name: "P", text: TEXT, author: A, viewer: A }));
   for (const r of [nr, cr]) assert.deepEqual([r.code, r.check, r.translation], [r.reason, row(r.reason).check, row(r.reason).translation], r.reason);
   /* the translations name no place, venue or law */
   for (const c of ["TEMPLATE_NOT_REVIEWED", "TEMPLATE_COURT_PETITION"]) assert.ok(row(c).translation.length > 20, c);

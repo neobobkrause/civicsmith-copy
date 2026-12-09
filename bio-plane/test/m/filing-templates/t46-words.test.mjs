@@ -5,7 +5,7 @@
    the reads answer it, beside its control, the same template offered once its attribution is whole. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { seeded, V, TEST, TEXT, reviewedOf, PROFILE_IDS } from "./fixture.mjs";
+import { seeded, V, TEST, TEXT, reviewedOf, PROFILE_IDS, listedOf, okOf, refusalOf } from "./fixture.mjs";
 import * as ft from "../../../src/filing-templates/index.mjs";
 import * as jurisdictions from "../../../../jurisdictions/index.mjs";
 import { canonicalJson, sha256HexSync } from "../../../src/record-grammar/index.mjs";
@@ -86,17 +86,17 @@ test("R29 the refusal is answered by the reads with words.json's sentence and R1
                 ["TPL-test-recognition-follow-up", ["professional_review"]]];
   const before = w.snapshot();
   for (const [id, lacks] of want) {
-    const o = w.ft.offeredVersion({ template: id, viewer: A });
+    const o = refusalOf(w.ft.offeredVersion({ template: id, viewer: A }));
     assert.deepEqual([o.ok, o.reason, o.code, o.check, o.translation], [false, "TEMPLATE_NOT_REVIEWED", "TEMPLATE_NOT_REVIEWED", "C-125.33",
                                                                          en("refusal.TEMPLATE_NOT_REVIEWED")], id);
     assert.deepEqual([o.template, o.lacks], [id, lacks], `${id}: what fills {missing}, beside it`);
-    const r = w.ft.templateRead({ template: id, viewer: A });
-    assert.deepEqual([r.offered, r.not_offered.translation, r.not_offered.lacks], [false, en("refusal.TEMPLATE_NOT_REVIEWED"), lacks], id);
+    const r = okOf(w.ft.templateRead({ template: id, viewer: A }));
+    assert.deepEqual([r.offered, r.not_offered?.translation, r.not_offered?.lacks], [false, en("refusal.TEMPLATE_NOT_REVIEWED"), lacks], id);
   }
-  assert.deepEqual(w.ft.templatesFor({ viewer: A }).templates, [], "none listed");
+  assert.deepEqual(listedOf(w.ft.templatesFor({ viewer: A })).templates, [], "none listed");
   assert.deepEqual(w.snapshot(), before, "the reads write nothing");
   /* by name too */
-  const named = w.ft.offeredVersion({ name: "@request-under-the-records-act", viewer: A });
+  const named = refusalOf(w.ft.offeredVersion({ name: "@request-under-the-records-act", viewer: A }));
   assert.deepEqual([named.reason, named.translation, named.lacks], ["TEMPLATE_NOT_REVIEWED", en("refusal.TEMPLATE_NOT_REVIEWED"), ["sources"]]);
   /* no answer carries T45's words */
   assert.ok(!JSON.stringify([named, ...PROFILE_IDS.map((id) => w.ft.offeredVersion({ template: id, viewer: A }))]).includes(T45_NOT_REVIEWED));
@@ -109,6 +109,6 @@ test("R29 the refusal is answered by the reads with words.json's sentence and R1
     assert.ok(venue);
     venue.how = "court";
   }) });
-  const c = cp.ft.templateDraft({ project: cp.P, kind: "bylaw_complaint", use: "file", profiles: [TEST], name: "P", text: TEXT, author: A, viewer: A });
+  const c = refusalOf(cp.ft.templateDraft({ project: cp.P, kind: "bylaw_complaint", use: "file", profiles: [TEST], name: "P", text: TEXT, author: A, viewer: A }));
   assert.deepEqual([c.reason, c.check, c.translation], ["TEMPLATE_COURT_PETITION", "C-125.34", COURT_PETITION]);
 });

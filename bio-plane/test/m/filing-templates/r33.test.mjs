@@ -5,7 +5,7 @@
    and the profile read, each beside the control the requirement names. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { seeded, V, TEST, TEXT, PRO_REVIEW, reviewedOf } from "./fixture.mjs";
+import { seeded, V, TEST, TEXT, PRO_REVIEW, reviewedOf, okOf, listedOf } from "./fixture.mjs";
 import * as ft from "../../../src/filing-templates/index.mjs";
 import * as jurisdictions from "../../../../jurisdictions/index.mjs";
 import { word, WORD_ROWS } from "../../../src/setup-words/index.mjs";
@@ -107,7 +107,7 @@ test("R33 templateApprove refuses a file version of the request-for-comment kind
   const r = refused(approve(w, d.version), "RFC_QUOTING_MISSING");
   assert.deepEqual([r.version, r.sentence, r.key], [d.version, SENTENCE, "filing-templates.rfc_quoting_sentence"]);
   assert.deepEqual(w.snapshot(), before, "nothing written");
-  assert.equal(w.ft.templateRead({ template: d.template, version: d.version, viewer: A }).version.state, "in_review");
+  assert.equal(okOf(w.ft.templateRead({ template: d.template, version: d.version, viewer: A })).version.state, "in_review");
   refused(w.ft.offeredVersion({ template: d.template, viewer: A }), "TEMPLATE_NOT_OFFERED");
   /* the answer is the export's, for the version's text */
   assert.deepEqual(r, ft.rfcQuotingRefusal(BODY, { version: d.version }));
@@ -141,7 +141,7 @@ test("R33 a profile template of the kind and use lacking the sentence is not off
   const read = w.ft.templateRead({ template: "TPL-test-rfc-without", viewer: A });
   assert.deepEqual([read.ok, read.offered, read.not_offered.reason, read.not_offered.check, read.version.state],
                    [true, false, "RFC_QUOTING_MISSING", "C-115.47", "approved"]);
-  const listed = w.ft.templatesFor({ viewer: A }).templates.map((t) => t.id);
+  const listed = listedOf(w.ft.templatesFor({ viewer: A })).templates.map((t) => t.id);
   assert.ok(!listed.includes("TPL-test-rfc-without"), "not listed");
   const before = w.snapshot();
   w.ft.offeredVersion({ template: "TPL-test-rfc-without", viewer: A });
@@ -153,7 +153,7 @@ test("R33 a profile template of the kind and use lacking the sentence is not off
     const o = w.ft.offeredVersion({ template: id, viewer: A });
     assert.deepEqual([o.ok, o.template, o.origin], [true, id, "profile"], id);
     assert.ok(listed.includes(id), `${id} listed`);
-    assert.equal(w.ft.templateRead({ template: id, viewer: A }).offered, true, id);
+    assert.equal(okOf(w.ft.templateRead({ template: id, viewer: A })).offered, true, id);
   }
 });
 

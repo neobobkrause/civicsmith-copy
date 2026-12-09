@@ -2,7 +2,7 @@
    module's interface. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { seeded, world, draft, approved, V, MACHINE, TEST, TEXT, sha, secret } from "./fixture.mjs";
+import { seeded, world, draft, approved, V, MACHINE, TEST, TEXT, sha, secret, okOf, refusalOf, listedOf } from "./fixture.mjs";
 import * as ft from "../../../src/filing-templates/index.mjs";
 import * as jurisdictions from "../../../../jurisdictions/index.mjs";
 import { word, localize } from "../../../src/setup-words/index.mjs";
@@ -21,17 +21,17 @@ test("R16 every name in attribution is held by value beside its id: a later chan
   const a = approved(w);
   w.ft.templateComment({ template: a.template, version: a.version, text: "c", author: F, viewer: F });
   w.st.sql.exec(`UPDATE members SET handle='renamed_' || member_id WHERE member_id IN ('alice','bob','frank')`);
-  const v = w.ft.templateRead({ template: a.template, viewer: A }).version;
+  const v = okOf(w.ft.templateRead({ template: a.template, viewer: A })).version;
   assert.deepEqual(v.author, { id: "alice", name: "h_alice" });
   assert.deepEqual(v.contributors[0], { kind: "member", member: "alice", name: "h_alice", at: "2026-10-01T12:00:00Z" });
   assert.deepEqual(v.approved.by, { id: "bob", name: "h_bob" });
   assert.deepEqual(v.reviewers[0].asked_by, { id: "alice", name: "h_alice" });
   assert.deepEqual(v.reviews[0].reviewer.name, "Pat Lawyer");
   assert.equal(v.reviews[0].reviewer.organisation, "Legal Aid (test)");
-  assert.deepEqual(w.ft.templateComments({ template: a.template, viewer: A }).comments[0].by, { kind: "member", id: "frank", name: "h_frank" });
+  assert.deepEqual(okOf(w.ft.templateComments({ template: a.template, viewer: A })).comments[0].by, { kind: "member", id: "frank", name: "h_frank" });
   /* a new act takes the name at its own time */
   const two = w.ft.templateDraft({ template: a.template, text: "x {{group}}", author: A, viewer: A });
-  assert.deepEqual(w.ft.templateRead({ template: a.template, version: two.version, viewer: A }).version.author, { id: "alice", name: "renamed_alice" });
+  assert.deepEqual(okOf(w.ft.templateRead({ template: a.template, version: two.version, viewer: A })).version.author, { id: "alice", name: "renamed_alice" });
 });
 
 test("R17 nothing is deleted or rewritten: every act appends to this module's own tables, each declared to purge, cleared with its project's bundle", () => {
@@ -138,7 +138,7 @@ test("R22 a machine writes only a proposal and a labelled comment: it never draf
     const c = w.ft.templateComment({ template: d.template, version: d.version, text: "critique", author: who, ...M });
     assert.deepEqual([c.ok, c.comment.by.kind, c.comment.by.label.machine_work], [true, "run", true]);
     /* and a machine's comment is never a note */
-    assert.equal(w.ft.templateComment({ template: d.template, version: d.version, text: "n", note: true, author: who, ...M }).reason, "TEMPLATE_SCOPE_REFUSED");
+    assert.equal(refusalOf(w.ft.templateComment({ template: d.template, version: d.version, text: "n", note: true, author: who, ...M })).reason, "TEMPLATE_SCOPE_REFUSED");
   }
 });
 
@@ -203,7 +203,7 @@ test("K927 the migration takes each template filings R26 saved as a draft of ori
   assert.deepEqual([t.version.state, t.offered, t.version.author, t.version.derived_from, t.version.notes.text, t.version.notes.carried],
                    ["draft", false, { id: "alice", name: "h_alice" }, { filing: "FIL-2026-0001", sha: sha("Kept {{group}} Kept one") },
                     ft.MIGRATED_NOTE, true]);
-  assert.deepEqual(w.ft.templatesFor({ viewer: A }).templates.filter((x) => x.origin === "group"), [], "not offered");
+  assert.deepEqual(listedOf(w.ft.templatesFor({ viewer: A })).templates.filter((x) => x.origin === "group"), [], "not offered");
   /* idempotent: a second run, or a second boot, adds nothing */
   assert.deepEqual(w.ft.migrateFromFilings(), { migrated: 0 });
   assert.equal(w.count("tpl_templates"), 2);
@@ -220,10 +220,11 @@ test("K927 the migration takes each template filings R26 saved as a draft of ori
 
 test("the ops map: each op reads the control plane's stamps author and viewer from the query, never the body, and secretSha from the body, never the query (R27); a filing source through templatedraft is refused", () => {
   const w = seeded();
-  /** @param {OpName} name @param {{readonly [name: string]: string}} query @param {{readonly [field: string]: unknown}} [body] */
-  const op = (name, query, body = {}) => {
+  /** The module's ops over an internal request with this query and body; a test calls the one it names.
+   *  @param {{readonly [name: string]: string}} query @param {{readonly [field: string]: unknown}} [body] */
+  const ops = (query, body = {}) => {
     const url = new URL(`https://plane.example/op?${new URLSearchParams(query)}`);
-    return ft.filingTemplatesOps(w.ft, url, body)[name]();
+    return ft.filingTemplatesOps(w.ft, url, body);
   };
   /* the map's keys are counted and spot-read, never hand-listed (K3268): each key is an op served by a function of the module */
   const served = ft.filingTemplatesOps(w.ft, new URL("https://x.example/"), {});
@@ -232,32 +233,32 @@ test("the ops map: each op reads the control plane's stamps author and viewer fr
   const spot = ["templatedraft", "templates", "templatebyhandle"];
   for (const k of spot) assert.equal(typeof served[k], "function", k);
   for (const [k, fn] of Object.entries(served)) assert.ok(typeof fn === "function" && /^[a-z]+$/.test(k), k);
-  const d = op("templatedraft", { author: A, viewer: A }, { project: w.P, kind: "records_request", use: "file", profiles: [TEST],
-                                                           name: "Op", text: TEXT, author: MACHINE });
+  const d = ops({ author: A, viewer: A }, { project: w.P, kind: "records_request", use: "file", profiles: [TEST],
+                                                           name: "Op", text: TEXT, author: MACHINE }).templatedraft();
   assert.equal(d.ok, true, JSON.stringify(d));
-  assert.equal(op("templatedraft", { author: MACHINE, viewer: MACHINE }, { author: A }).reason, "MACHINE_CANNOT_DRAFT_TEMPLATE",
+  assert.equal(refusalOf(ops({ author: MACHINE, viewer: MACHINE }, { author: A }).templatedraft()).reason, "MACHINE_CANNOT_DRAFT_TEMPLATE",
                "the body's author is never honoured");
-  assert.equal(op("templatedraft", { author: A, viewer: A }, { project: w.P, kind: "records_request", use: "file", profiles: [TEST],
-                                                              name: "F", text: TEXT, from: { filing: "FIL-1", sha: sha(TEXT) } }).reason, "TEMPLATE_FROM_REFUSED");
-  assert.equal(op("templaterevise", { author: B, viewer: B }, { version: d.version, text: "r {{group}}" }).ok, true);
+  assert.equal(refusalOf(ops({ author: A, viewer: A }, { project: w.P, kind: "records_request", use: "file", profiles: [TEST],
+                                                              name: "F", text: TEXT, from: { filing: "FIL-1", sha: sha(TEXT) } }).templatedraft()).reason, "TEMPLATE_FROM_REFUSED");
+  assert.equal(ops({ author: B, viewer: B }, { version: d.version, text: "r {{group}}" }).templaterevise().ok, true);
   /* R27: the grant's digest is read from the body only; the query's is never read */
-  assert.equal(op("templatereviewgrant", { author: A, viewer: A, secretSha: secret("query") }, { version: d.version, recipient: "R", organisation: "O",
-                                                                                              secretSha: secret("o") }).ok, true);
-  assert.equal(op("templatesubmit", { author: A, viewer: A }, { version: d.version, reviewers: ["frank"] }).ok, true);
-  assert.equal(op("templatereview", { secretSha: secret("query") }, { outcome: "no_concerns", scope: "s", secretSha: secret("o") }).ok, true);
-  assert.equal(op("templatereview", { secretSha: secret("o") }, { outcome: "no_concerns", scope: "s" }).reason, "MACHINE_CANNOT_REVIEW_TEMPLATE",
+  assert.equal(ops({ author: A, viewer: A, secretSha: secret("query") }, { version: d.version, recipient: "R", organisation: "O",
+                                                                                              secretSha: secret("o") }).templatereviewgrant().ok, true);
+  assert.equal(ops({ author: A, viewer: A }, { version: d.version, reviewers: ["frank"] }).templatesubmit().ok, true);
+  assert.equal(ops({ secretSha: secret("query") }, { outcome: "no_concerns", scope: "s", secretSha: secret("o") }).templatereview().ok, true);
+  assert.equal(refusalOf(ops({ secretSha: secret("o") }, { outcome: "no_concerns", scope: "s" }).templatereview()).reason, "MACHINE_CANNOT_REVIEW_TEMPLATE",
                "a live digest in the query alone opens no door: answered as a call carrying none");
-  assert.equal(op("templateapprove", { author: B, viewer: B }, { version: d.version }).ok, true);
-  assert.equal(op("templates", { viewer: A }).templates[0].id, d.template);
-  assert.equal(op("templateread", { viewer: A, template: d.template }).version.id, d.version);
-  assert.equal(op("templatecomment", { author: A, viewer: A }, { template: d.template, version: d.version, text: "c" }).ok, true);
-  assert.equal(op("templatecomments", { viewer: A, template: d.template }).comments.length, 1);
-  assert.equal(op("templatepropose", { author: MACHINE, viewer: MACHINE }, { kind: "records_request", text: "p {{law}}", why: "w" }).ok, true);
+  assert.equal(ops({ author: B, viewer: B }, { version: d.version }).templateapprove().ok, true);
+  assert.equal(listedOf(okOf(ops({ viewer: A }).templates())).templates[0].id, d.template);
+  assert.equal(okOf(ops({ viewer: A, template: d.template }).templateread()).version.id, d.version);
+  assert.equal(ops({ author: A, viewer: A }, { template: d.template, version: d.version, text: "c" }).templatecomment().ok, true);
+  assert.equal(okOf(ops({ viewer: A, template: d.template }).templatecomments()).comments.length, 1);
+  assert.equal(ops({ author: MACHINE, viewer: MACHINE }, { kind: "records_request", text: "p {{law}}", why: "w" }).templatepropose().ok, true);
   const [grant] = w.rows(`SELECT grant_id FROM tpl_grants`);
   assert.ok(grant);
   const g = grant.grant_id;
-  assert.equal(op("templategrantrevoke", { author: A, viewer: A }, { grant: g }).existed, false);
-  assert.equal(op("templateretire", { author: A, viewer: A }, { template: d.template, reason: "r" }).ok, true);
+  assert.equal(okOf(ops({ author: A, viewer: A }, { grant: g }).templategrantrevoke()).existed, false);
+  assert.equal(ops({ author: A, viewer: A }, { template: d.template, reason: "r" }).templateretire().ok, true);
 });
 
 test("R23 (DEC-149) a member reads the group's Civicsmith by its name: C-125.3 TEMPLATE_PROFILE_UNKNOWN and C-125.15 GRANT_NO_SECRET say \"your group's Civicsmith\", and no row's translation or answered refusal calls it this or the instance, copy or plane", () => {

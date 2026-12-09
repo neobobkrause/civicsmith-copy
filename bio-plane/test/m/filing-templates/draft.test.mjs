@@ -3,36 +3,38 @@
 import { test } from "node:test";
 import { word } from "../../../src/setup-words/index.mjs";
 import assert from "node:assert/strict";
-import { seeded, draft, approved, V, MACHINE, TEST, HARBOUR, TEXT, sha, twoProfiles } from "./fixture.mjs";
+import { seeded, draft, approved, V, MACHINE, TEST, HARBOUR, TEXT, sha, twoProfiles, okOf, refusalOf, listedOf } from "./fixture.mjs";
 import * as ft from "../../../src/filing-templates/index.mjs";
 import * as jurisdictions from "../../../../jurisdictions/index.mjs";
-/** @import { Seeded } from "./fixture.mjs" */
+/** @import { Seeded, Answer } from "./fixture.mjs" */
 /** The fields a test sets on a call, over its defaults: any value, a refused one among them. @typedef {{readonly [field: string]: unknown}} Fields */
 
 const A = V("alice");
 /** @param {Seeded} w @param {Fields} [x] */
 const make = (w, x = {}) => w.ft.templateDraft({ project: w.P, kind: "records_request", use: "file", profiles: [TEST],
                                                  name: "Ask", text: TEXT, author: A, viewer: A, ...x });
-const code = (r) => [r.ok, r.reason, r.code, r.check, r.translation];
+/** An answer's code and row, as a refusal carries them (an answer carries none).
+ *  @param {Answer} r @returns {[boolean, string | undefined, string | undefined, string | undefined, string | undefined]} */
+const code = (r) => (r.ok ? [r.ok, undefined, undefined, undefined, undefined] : [r.ok, r.reason, r.code, r.check, r.translation]);
 const ROWS = new Map(Object.entries(ft.FILING_TEMPLATE_CHECKS));
 /** The row of code `c` in this module's table. @param {string} c */
 const row = (c) => { const r = ROWS.get(c); assert.ok(r, c); return r; };
-/** @param {string} c */
-const refused = (r, c) => { assert.deepEqual(code(r), [false, c, c, row(c).check, row(c).translation], JSON.stringify(r).slice(0, 300)); return r; };
+/** The refusal `c`, with its row, which the test expects. @param {Answer} r @param {string} c */
+const refused = (r, c) => { assert.deepEqual(code(r), [false, c, c, row(c).check, row(c).translation], JSON.stringify(r).slice(0, 300)); return refusalOf(r); };
 
 test("R1 a template is {id, kind, use, profiles, name, scope, origin, versions}: an opaque TPL- id (never a counter), scope its project, origin group", () => {
   const w = seeded();
-  const ids = [make(w, { name: "a" }), make(w, { name: "b" }), make(w, { name: "c" })].map((r) => r.template);
+  const ids = [make(w, { name: "a" }), make(w, { name: "b" }), make(w, { name: "c" })].map((r) => okOf(r).template);
   for (const id of ids) assert.match(id, /^TPL-2026-\d{4}$/);
   assert.equal(new Set(ids).size, 3);
-  assert.ok(!ids.every((id, i) => i === 0 || Number(id.slice(-4)) === Number(ids[i - 1].slice(-4)) + 1) || ids.length < 2,
+  assert.ok(!ids.every((id, i) => i === 0 || Number(id.slice(-4)) === Number(ids[i - 1]?.slice(-4)) + 1) || ids.length < 2,
             "not a counter's run (a run of three consecutive draws is vanishingly unlikely)");
-  const r = w.ft.templateRead({ template: ids[0], viewer: A });
+  const r = okOf(w.ft.templateRead({ template: ids[0], viewer: A }));
   assert.deepEqual(Object.keys(r.template).sort(), ["id", "kind", "name", "origin", "profiles", "scope", "use"]);
   assert.deepEqual({ ...r.template }, { id: ids[0], kind: "records_request", use: "file", profiles: [TEST], name: "a",
                                         scope: { project: w.P }, origin: "group" });
   /* versions: the template's version list, as R14 reads it */
-  assert.equal(w.ft.templatesFor({ state: "draft", viewer: A }).templates.find((t) => t.id === ids[0]).versions.length, 1);
+  assert.equal(listedOf(w.ft.templatesFor({ state: "draft", viewer: A })).templates.find((t) => t.id === ids[0])?.versions?.length, 1);
 });
 
 test("R1 the template's own refusals, in order, each with a negative control: kind, kind of every named profile, use, profiles held, Tier 3 file, name, name taken", () => {
@@ -46,7 +48,7 @@ test("R1 the template's own refusals, in order, each with a negative control: ki
   for (const use of ["filing", "", null, "FILE"]) refused(make(w, { use }), "TEMPLATE_USE_REFUSED");
   refused(make(w, { profiles: ["nowhere"] }), "TEMPLATE_PROFILE_UNKNOWN");
   refused(make(w, { profiles: [] }), "TEMPLATE_PROFILE_UNKNOWN");
-  assert.equal(make(w, { profiles: [TEST, "nowhere"] }).reason, "TEMPLATE_PROFILE_UNKNOWN");
+  assert.equal(refusalOf(make(w, { profiles: [TEST, "nowhere"] })).reason, "TEMPLATE_PROFILE_UNKNOWN");
   /* Tier 3 (commitment_claim in the test profile): file refused; brief accepted (negative control) */
   refused(make(w, { kind: "commitment_claim", name: "c3" }), "TEMPLATE_TIER3_FILE");
   assert.equal(make(w, { kind: "commitment_claim", use: "brief", name: "c3" }).ok, true);
@@ -61,8 +63,8 @@ test("R1 the template's own refusals, in order, each with a negative control: ki
   w.join(w.Q, "alice");
   assert.equal(make(w, { project: w.Q, name: "Taken" }).ok, true);
   /* order: a bad kind is answered before a bad use, a bad use before a bad name */
-  assert.equal(make(w, { kind: "X", use: "nope", name: "" }).reason, "TEMPLATE_KIND_REFUSED");
-  assert.equal(make(w, { use: "nope", name: "" }).reason, "TEMPLATE_USE_REFUSED");
+  assert.equal(refusalOf(make(w, { kind: "X", use: "nope", name: "" })).reason, "TEMPLATE_KIND_REFUSED");
+  assert.equal(refusalOf(make(w, { use: "nope", name: "" })).reason, "TEMPLATE_USE_REFUSED");
 });
 
 test("R1 a name held by a retired template is free again in its scope; a general template is offered under every profile and its tier is the active view's", () => {
@@ -75,7 +77,7 @@ test("R1 a name held by a retired template is free again in its scope; a general
   const g = make(w, { name: "Gen", profiles: "general" });
   w.ft.templateSubmit({ version: g.version, reviewers: ["bob"], author: A, viewer: A });
   w.ft.templateReview({ version: g.version, outcome: "no_concerns", scope: "all", author: V("bob"), viewer: V("bob") });
-  const r = w.ft.templateApprove({ version: g.version, by: V("bob"), viewer: V("bob") });
+  const r = refusalOf(w.ft.templateApprove({ version: g.version, by: V("bob"), viewer: V("bob") }));
   assert.equal(r.reason, "REVIEWS_INSUFFICIENT");
   assert.equal(r.tier, 2);
   assert.equal(r.needs, "professional");
@@ -84,7 +86,7 @@ test("R1 a name held by a retired template is free again in its scope; a general
 test("R2 a version is {template, version, text, sha, state, notes, author, contributors, derived_from, reviews, approved, ended}; version counts from 1; sha is SHA-256 of text; text and sha fixed once past draft", () => {
   const w = seeded();
   const d = draft(w);
-  const v = w.ft.templateRead({ template: d.template, version: d.version, viewer: A }).version;
+  const v = okOf(w.ft.templateRead({ template: d.template, version: d.version, viewer: A })).version;
   for (const k of ["template", "version", "text", "sha", "state", "notes", "author", "contributors", "derived_from", "reviews", "approved", "ended"])
     assert.ok(k in v, k);
   assert.equal(v.version, 1);
@@ -97,8 +99,8 @@ test("R2 a version is {template, version, text, sha, state, notes, author, contr
   assert.deepEqual(v.author, { id: "alice", name: "h_alice" });
   /* past draft: revising is refused, so the text and sha stay */
   w.ft.templateSubmit({ version: d.version, reviewers: ["bob"], author: A, viewer: A });
-  assert.equal(w.ft.templateRevise({ version: d.version, text: "Other {{group}}", author: A, viewer: A }).reason, "NOT_A_DRAFT");
-  const after = w.ft.templateRead({ template: d.template, version: d.version, viewer: A }).version;
+  assert.equal(refusalOf(w.ft.templateRevise({ version: d.version, text: "Other {{group}}", author: A, viewer: A })).reason, "NOT_A_DRAFT");
+  const after = okOf(w.ft.templateRead({ template: d.template, version: d.version, viewer: A })).version;
   assert.deepEqual([after.text, after.sha, after.state], [TEXT, sha(TEXT), "in_review"]);
 });
 
@@ -119,20 +121,20 @@ test("R3 templateDraft: a new version of a named template keeps its kind, use, p
   assert.equal(n2.ok, true, JSON.stringify(n2));
   assert.equal(n2.version, `${a.template}@2`);
   assert.deepEqual(n2.derived_from, { version: a.version });
-  const head = w.ft.templateRead({ template: a.template, version: n2.version, viewer: A }).template;
+  const head = okOf(w.ft.templateRead({ template: a.template, version: n2.version, viewer: A })).template;
   assert.deepEqual([head.kind, head.use, head.profiles, head.name, head.scope], ["records_request", "file", [TEST], "Records ask", { project: w.P }]);
   /* from a proposal: its text when none is given */
-  const p = w.ft.templatePropose({ kind: "records_request", text: "Proposed {{law}}", why: "plainer", proposer: MACHINE, viewer: MACHINE });
-  const fromP = make(w, { name: "fromP", text: undefined, from: p.proposal.id });
+  const p = okOf(w.ft.templatePropose({ kind: "records_request", text: "Proposed {{law}}", why: "plainer", proposer: MACHINE, viewer: MACHINE }));
+  const fromP = okOf(make(w, { name: "fromP", text: undefined, from: p.proposal.id }));
   assert.deepEqual(fromP.derived_from, { proposal: p.proposal.id });
-  assert.equal(w.ft.templateRead({ template: fromP.template, viewer: A }).version.text, "Proposed {{law}}");
+  assert.equal(okOf(w.ft.templateRead({ template: fromP.template, viewer: A })).version.text, "Proposed {{law}}");
   /* from a filing, in-process (filings' own service, its R32) */
-  const f = make(w, { name: "fromF", from: { filing: "FIL-2026-0001", sha: sha(TEXT) } });
+  const f = okOf(make(w, { name: "fromF", from: { filing: "FIL-2026-0001", sha: sha(TEXT) } }));
   assert.deepEqual(f.derived_from, { filing: "FIL-2026-0001", sha: sha(TEXT) });
   /* from the profile's template: a derivative, the group's own */
   const der = make(w, { name: "derived", text: undefined, from: "TPL-test-records-request@1" });
   assert.equal(der.ok, true);
-  assert.match(w.ft.templateRead({ template: der.template, viewer: A }).version.text, /under \{\{law\}\}/);
+  assert.match(okOf(w.ft.templateRead({ template: der.template, viewer: A })).version.text, /under \{\{law\}\}/);
 });
 
 test("R3 refusals in order: MACHINE_CANNOT_DRAFT_TEMPLATE, NO_SUCH_TEMPLATE, TEMPLATE_SCOPE_REFUSED, TEMPLATE_DRAFT_OPEN, TEMPLATE_RETIRED, R1's, R2's, TEMPLATE_FROM_REFUSED", () => {
@@ -153,10 +155,10 @@ test("R3 refusals in order: MACHINE_CANNOT_DRAFT_TEMPLATE, NO_SUCH_TEMPLATE, TEM
   w.ft.templateRetire({ template: d.template, version: d.version, reason: "not now", by: A, viewer: A });
   w.ft.templateRetire({ template: d.template, reason: "gone", by: A, viewer: A });
   const ret = refused(w.ft.templateDraft({ template: d.template, text: TEXT, author: A, viewer: A }), "TEMPLATE_RETIRED");
-  assert.equal(ret.retired.reason, "gone");
+  assert.equal(ret.retired?.reason, "gone");
   /* R1's before R2's, R2's before from */
-  assert.equal(make(w, { kind: "BAD", text: "" }).reason, "TEMPLATE_KIND_REFUSED");
-  assert.equal(make(w, { name: "z", text: "", from: "TPP-2026-0000" }).reason, "TEMPLATE_TEXT_REFUSED");
+  assert.equal(refusalOf(make(w, { kind: "BAD", text: "" })).reason, "TEMPLATE_KIND_REFUSED");
+  assert.equal(refusalOf(make(w, { name: "z", text: "", from: "TPP-2026-0000" })).reason, "TEMPLATE_TEXT_REFUSED");
   for (const from of ["TPP-2026-0000", "TPL-2026-0000@1", "TPL-test-records-request@9", { filing: "", sha: "x" }, ["a"], 7])
     refused(make(w, { name: `f${JSON.stringify(from).length}`, from }), "TEMPLATE_FROM_REFUSED");
   /* a version the author may not see: dave's project's template */
@@ -213,7 +215,7 @@ test("R21 TEMPLATE_STATES, TEMPLATE_USES and REVIEW_OUTCOMES are exported frozen
   const a = approved(w);
   const two = w.ft.templateDraft({ template: a.template, text: "v2 {{group}}", author: A, viewer: A });
   w.ft.templateSubmit({ version: two.version, reviewers: ["bob"], author: A, viewer: A });
-  const seen = new Set(w.ft.templatesFor({ state: "in_review", viewer: A }).templates.flatMap((t) => t.versions.map((v) => v.state)));
+  const seen = new Set(listedOf(w.ft.templatesFor({ state: "in_review", viewer: A })).templates.flatMap((t) => { assert.ok(t.versions); return t.versions.map((v) => v.state); }));
   for (const s of seen) assert.ok(ft.TEMPLATE_STATES.includes(s));
 });
 
@@ -226,7 +228,7 @@ test("R3 (C65): a template kept from a filing is accepted for the project's owne
   for (const who of ["alice", "bob", "frank"]) {
     const r = keep(who, w.P, `kept by ${who}`);
     assert.equal(r.ok, true, `${who}: ${JSON.stringify(r).slice(0, 200)}`);
-    assert.deepEqual(w.ft.templateRead({ template: r.template, viewer: V(who) }).template.scope, { project: w.P });
+    assert.deepEqual(okOf(w.ft.templateRead({ template: r.template, viewer: V(who) })).template.scope, { project: w.P });
   }
   // control: dave is outside P, carol is invited and not joined, and a filing that names no project has no scope at all
   for (const who of ["dave", "carol"]) refused(keep(who, w.P, `by ${who}`), "TEMPLATE_SCOPE_REFUSED");

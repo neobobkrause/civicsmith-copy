@@ -5,6 +5,7 @@
    test profile (`build/layers.md`, "No jurisdiction in the product", rule 3) and, where a test needs a second profile,
    a made-up copy of it under another id (`test-harbour`), handed in as `jurisdictions`. Every test drives
    `filing-templates` at its interface. */
+import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { createHash } from "node:crypto";
 import { recordOf, RECORD_SCHEMA, EMPTY_STRING_SHA } from "../../../src/record-core/index.mjs";
@@ -13,9 +14,25 @@ import { OBJECT_TYPES } from "../../../src/record-grammar/index.mjs";
 import * as jurisdictions from "../../../../jurisdictions/index.mjs";
 import { filingTemplatesOf } from "../../../src/filing-templates/index.mjs";
 /** @import { Profile, ProfileSummary, Combination, Template, TemplateReview } from "../../../../jurisdictions/types.mjs" */
-/** @import { RecordCore } from "../../../src/record-core/index.mjs" */
+/** @import { RecordCore, MintExhausted } from "../../../src/record-core/index.mjs" */
 /** @import { Membership } from "../../../src/membership/index.mjs" */
-/** @import { FilingTemplates } from "../../../src/filing-templates/index.mjs" */
+/** @import { FilingTemplates, TemplateRefusal, NoTemplateGrant, TemplatesListed, ProposalsListed } from "../../../src/filing-templates/index.mjs" */
+/** @import { SQLInputValue } from "node:sqlite" */
+
+/** Any answer of this module's acts and reads: an answer (`ok: true`), or one of the refusals they answer.
+ *  @typedef {{ok: true} | TemplateRefusal | NoTemplateGrant | MintExhausted} Answer */
+/** The answer, which the test expects to be no refusal: a refusal fails here, as reading through it would.
+ *  @template {{ok: true}} T @param {T | TemplateRefusal | NoTemplateGrant | MintExhausted} r @returns {T} */
+export const okOf = (r) => { if (!r.ok) assert.fail(`refused: ${JSON.stringify(r).slice(0, 300)}`); return r; };
+/** The refusal, which the test expects: an answer fails here, as reading a refusal's fields through it would.
+ *  @param {Answer} r @returns {Readonly<TemplateRefusal>} */
+export const refusalOf = (r) => { if (r.ok) assert.fail(`answered: ${JSON.stringify(r).slice(0, 300)}`); return r; };
+/** The templates `templatesFor` lists, which the test expects (not its open proposals, not a refusal).
+ *  @param {TemplatesListed | ProposalsListed | TemplateRefusal} r @returns {TemplatesListed} */
+export const listedOf = (r) => { const l = okOf(r); if (!("templates" in l)) assert.fail("open proposals, not templates"); return l; };
+/** The open proposals `templatesFor` lists for `state: "proposed"`, which the test expects.
+ *  @param {TemplatesListed | ProposalsListed | TemplateRefusal} r @returns {ProposalsListed} */
+export const proposalsOf = (r) => { const l = okOf(r); if (!("proposals" in l)) assert.fail("templates, not open proposals"); return l; };
 
 /** The value, which the fixture expects present: a missing one fails here, as reading through it would.
  *  @template T @param {T | null | undefined} v @returns {T} */
@@ -24,8 +41,6 @@ const present = (v) => { if (v === null || v === undefined) throw new TypeError(
 /** A value a column of this storage's tables holds, as node:sqlite hands it back (no table here holds a blob).
  *  @typedef {null | number | bigint | string} StoredValue */
 /** A row a statement answers, column to value. @typedef {{readonly [column: string]: StoredValue}} StoredRow */
-/** A value a test binds to a statement: a boolean is bound as 1 or 0, an absent value as null.
- *  @typedef {null | undefined | boolean | number | bigint | string} Binding */
 /**
  * workerd's cursor over a statement's rows: read by iterating it, by `toArray()` (the rows not yet read) or by `one()`
  * (the one row left, else it throws).
@@ -33,7 +48,7 @@ const present = (v) => { if (v === null || v === undefined) throw new TypeError(
  *            toArray: () => StoredRow[], one: () => StoredRow}} Cursor
  */
 /** The storage's SQL: one statement with its bindings, answering a cursor.
- *  @typedef {{readonly exec: (q: string, ...args: Binding[]) => Cursor}} TestSql */
+ *  @typedef {{readonly exec: (q: string, ...args: unknown[]) => Cursor}} TestSql */
 /**
  * The stand-in storage: the node:sqlite database under it (`db`) for a test's own statements, its SQL, and a
  * transaction as a savepoint.
@@ -44,8 +59,15 @@ const present = (v) => { if (v === null || v === undefined) throw new TypeError(
  * @property {undefined} [storage] none: it is the storage itself, not a state holding one
  */
 
-/** @param {Binding} v @returns {null | number | bigint | string} */
-const bind = (v) => (v === undefined ? null : typeof v === "boolean" ? (v ? 1 : 0) : v);
+/** A value bound to a statement: a boolean as 1 or 0, an absent value as null, the rest as node:sqlite takes them; any
+ *  other value node:sqlite cannot bind is refused here, as it would refuse it.
+ *  @param {unknown} v @returns {SQLInputValue} */
+const bind = (v) => {
+  if (v === undefined) return null;
+  if (typeof v === "boolean") return v ? 1 : 0;
+  if (v === null || typeof v === "number" || typeof v === "bigint" || typeof v === "string" || v instanceof Uint8Array) return v;
+  throw new TypeError("fixture: a value SQLite cannot bind");
+};
 /** @type {StoredRow} a row with no column, which each row read is built on */
 const NO_COLUMNS = {};
 /** @param {StoredRow[]} rows @returns {Cursor} */
@@ -146,7 +168,7 @@ export const twoProfiles = {
  * @property {RecordCore} record
  * @property {Membership} membership
  * @property {{now: string}} clock
- * @property {(q: string, ...a: Binding[]) => StoredRow[]} rows
+ * @property {(q: string, ...a: unknown[]) => StoredRow[]} rows
  * @property {(t: string) => number} count the rows of table `t`
  * @property {() => Snapshot} snapshot every `tpl_` table's rows, as JSON, by table
  * @property {(id: string, opts?: {role?: string, status?: string}) => void} member

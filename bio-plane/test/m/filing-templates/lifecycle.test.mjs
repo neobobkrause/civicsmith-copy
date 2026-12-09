@@ -2,21 +2,23 @@
    R6, R7, R10, R11, R12), at the module's interface, under the test profile. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { seeded, draft, approved, V, MACHINE, TEST, TEXT, sha, secret } from "./fixture.mjs";
+import { seeded, draft, approved, V, MACHINE, TEST, TEXT, sha, secret, okOf, refusalOf, listedOf, proposalsOf } from "./fixture.mjs";
 import * as ft from "../../../src/filing-templates/index.mjs";
 import { proposalLabel } from "../../../src/record-grammar/labels.mjs";
-/** @import { Seeded, DraftFields } from "./fixture.mjs" */
+/** @import { Seeded, DraftFields, Answer } from "./fixture.mjs" */
 /** The fields a test sets on a call, over its defaults: any value, a refused one among them. @typedef {{readonly [field: string]: unknown}} Fields */
 
 const A = V("alice"), B = V("bob"), F = V("frank");
-const code = (r) => [r.ok, r.reason, r.code, r.check, r.translation];
+/** An answer's code and row, as a refusal carries them (an answer carries none).
+ *  @param {Answer} r @returns {[boolean, string | undefined, string | undefined, string | undefined, string | undefined]} */
+const code = (r) => (r.ok ? [r.ok, undefined, undefined, undefined, undefined] : [r.ok, r.reason, r.code, r.check, r.translation]);
 const ROWS = new Map(Object.entries(ft.FILING_TEMPLATE_CHECKS));
 /** The row of code `c` in this module's table. @param {string} c */
 const row = (c) => { const r = ROWS.get(c); assert.ok(r, c); return r; };
-/** @param {string} c */
-const refused = (r, c) => { assert.deepEqual(code(r), [false, c, c, row(c).check, row(c).translation], JSON.stringify(r).slice(0, 300)); return r; };
+/** The refusal `c`, with its row, which the test expects. @param {Answer} r @param {string} c */
+const refused = (r, c) => { assert.deepEqual(code(r), [false, c, c, row(c).check, row(c).translation], JSON.stringify(r).slice(0, 300)); return refusalOf(r); };
 /** @param {Seeded} w @param {string} version @param {string} [viewer] */
-const read = (w, version, viewer = A) => w.ft.templateRead({ version, template: version.split("@")[0], viewer }).version;
+const read = (w, version, viewer = A) => okOf(w.ft.templateRead({ version, template: version.split("@")[0], viewer })).version;
 /** A bylaw complaint (Tier 1 in the test profile). @param {Seeded} w @param {DraftFields} [x] */
 const tier1 = (w, x = {}) => draft(w, { kind: "bylaw_complaint", name: "Complaint", text: "{{act}} breaches {{standards}}.", ...x });
 
@@ -96,7 +98,7 @@ test("R6 templatePropose: any credential proposes, stored apart under an opaque 
   const k = w.ft.templatePropose({ kind: "bylaw_complaint", text: "For a kind {{act}}", why: "new", proposer: MACHINE, viewer: MACHINE });
   assert.deepEqual([k.proposal.template, k.proposal.kind], [null, "bylaw_complaint"]);
   /* listed as open proposals (R14's `proposed`), and gone from that list once adopted */
-  const open = () => w.ft.templatesFor({ state: "proposed", viewer: A }).proposals.map((x) => x.id);
+  const open = () => proposalsOf(w.ft.templatesFor({ state: "proposed", viewer: A })).proposals.map((x) => x.id);
   assert.equal(open().length, 4);
   w.ft.templateRevise({ version: d.version, adopt: open()[3], author: A, viewer: A });
   assert.equal(open().length, 3);
@@ -185,7 +187,7 @@ test("R10 at Tier 2 a professional review, or in its place the approver's reason
   const a = w.ft.templateApprove({ version: d.version, reason: "No lawyer available; plain request", by: B, viewer: B });
   assert.deepEqual([a.ok, a.approved.tier, a.approved.reason], [true, 2, "No lawyer available; plain request"]);
   assert.equal(read(w, d.version).approved.reason, "No lawyer available; plain request");
-  const listed = w.ft.templatesFor({ viewer: A }).templates.find((t) => t.id === d.template).versions[0];
+  const listed = listedOf(w.ft.templatesFor({ viewer: A })).templates.find((t) => t.id === d.template).versions[0];
   assert.equal(listed.approved.reason, "No lawyer available; plain request");
   /* with a professional review, approved with no reason (the fixture's path) */
   const e = approved(w, { name: "Pro" });
@@ -252,11 +254,11 @@ test("R10 the earlier approved version becomes updated, naming its successor, an
   const r = w.ft.templateApprove({ version: two.version, reason: "same review standing", by: B, viewer: B });
   assert.deepEqual([r.ok, r.updated], [true, a.version]);
   assert.deepEqual([read(w, a.version).state, read(w, a.version).updated_by], ["updated", two.version]);
-  const listed = w.ft.templatesFor({ viewer: A }).templates.find((t) => t.id === a.template);
+  const listed = listedOf(w.ft.templatesFor({ viewer: A })).templates.find((t) => t.id === a.template);
   assert.deepEqual(listed.versions.map((v) => [v.id, v.state, v.default ?? false]), [[two.version, "approved", true], [a.version, "updated", false]]);
   /* widen */
   const before = [read(w, a.version), read(w, two.version)];
-  assert.equal(w.ft.templatesFor({ viewer: V("dave") }).templates.some((t) => t.id === a.template), false, "dave cannot see P's template");
+  assert.equal(listedOf(w.ft.templatesFor({ viewer: V("dave") })).templates.some((t) => t.id === a.template), false, "dave cannot see P's template");
   /** @param {Fields} x */
   const wd = (x) => w.ft.templateApprove({ version: two.version, widen: true, by: V("erin"), viewer: V("erin"), ...x });
   /* D54: P is hidden and erin neither invited nor joined: the template is absent to her, and nothing is written */
@@ -265,7 +267,7 @@ test("R10 the earlier approved version becomes updated, naming its successor, an
   assert.deepEqual(w.snapshot(), unseen);
   /* a discoverable project is seen whole by an administrator, as before D54 */
   w.discoverable(w.P);
-  assert.equal(w.ft.templatesFor({ viewer: V("dave") }).templates.some((t) => t.id === a.template), false, "a member outside a discoverable P still sees none of it");
+  assert.equal(listedOf(w.ft.templatesFor({ viewer: V("dave") })).templates.some((t) => t.id === a.template), false, "a member outside a discoverable P still sees none of it");
   refused(wd({ by: B, viewer: B }), "NOT_AN_APPROVER"); /* an owner is not an administrator */
   const d3 = w.ft.templateDraft({ template: a.template, text: "Three {{group}}", author: A, viewer: A });
   refused(wd({ version: d3.version }), "TEMPLATE_NOT_APPROVED");
@@ -274,10 +276,10 @@ test("R10 the earlier approved version becomes updated, naming its successor, an
   w.clock.now = "2026-10-09T00:00:00Z";
   const ok = wd({});
   assert.deepEqual([ok.ok, ok.scope, ok.existed, ok.widened.by.id, ok.widened.at], [true, "group", false, "erin", "2026-10-09T00:00:00Z"]);
-  assert.equal(wd({}).existed, true, "a second widening answers the first");
+  assert.equal(okOf(okOf(okOf(wd({})))).existed, true, "a second widening answers the first");
   assert.deepEqual([read(w, a.version), read(w, two.version)], before, "no version changed");
-  assert.deepEqual(w.ft.templateRead({ template: a.template, viewer: V("dave") }).template.scope, "group");
-  assert.equal(w.ft.templatesFor({ viewer: V("dave") }).templates.some((t) => t.id === a.template), true, "now every member sees it");
+  assert.deepEqual(okOf(w.ft.templateRead({ template: a.template, viewer: V("dave") })).template.scope, "group");
+  assert.equal(listedOf(w.ft.templatesFor({ viewer: V("dave") })).templates.some((t) => t.id === a.template), true, "now every member sees it");
 });
 
 test("R11 retiring a whole template: by an approver of its scope, with a reason; none of its versions is offered, each stays readable with the reason, no new version is drafted; nothing deleted", () => {
@@ -296,11 +298,11 @@ test("R11 retiring a whole template: by an approver of its scope, with a reason;
   assert.deepEqual([r.ok, r.retired.reason, r.retired.by.id, r.retired.at], [true, "law changed", "alice", "2026-10-07T00:00:00Z"]);
   const again = refused(rt({ reason: "again" }), "TEMPLATE_ALREADY_ENDED");
   assert.equal(again.ended.reason, "law changed", "answered with the first ending");
-  assert.equal(w.ft.templatesFor({ viewer: A }).templates.some((t) => t.id === a.template), false, "not offered");
-  assert.equal(w.ft.offeredVersion({ template: a.template, viewer: A }).reason, "TEMPLATE_RETIRED");
+  assert.equal(listedOf(w.ft.templatesFor({ viewer: A })).templates.some((t) => t.id === a.template), false, "not offered");
+  assert.equal(refusalOf(w.ft.offeredVersion({ template: a.template, viewer: A })).reason, "TEMPLATE_RETIRED");
   const v = read(w, a.version);
   assert.deepEqual([v.state, v.ended.ending, v.ended.reason, v.text], ["approved", "retired", "law changed", TEXT]);
-  const listed = w.ft.templatesFor({ state: "retired", viewer: A }).templates.find((t) => t.id === a.template);
+  const listed = listedOf(w.ft.templatesFor({ state: "retired", viewer: A })).templates.find((t) => t.id === a.template);
   assert.equal(listed.retired.reason, "law changed");
   assert.equal(w.count("tpl_revisions"), rows, "nothing deleted");
   /* a group-wide template is retired by an administrator (erin invited to the hidden P, so she sees it to widen it, D54) */
@@ -325,7 +327,7 @@ test("R11 withdrawing a draft or in-review version: by its author, with a reason
   assert.deepEqual([r.ok, r.state, r.withdrawn.reason], [true, "withdrawn", "not ready"]);
   assert.equal(read(w, d.version).ended.ending, "withdrawn");
   refused(wd({ reason: "twice" }), "TEMPLATE_ALREADY_ENDED");
-  assert.deepEqual(w.ft.templatesFor({ state: "withdrawn", viewer: A }).templates.map((t) => t.id), [d.template]);
+  assert.deepEqual(listedOf(w.ft.templatesFor({ state: "withdrawn", viewer: A })).templates.map((t) => t.id), [d.template]);
   /* the template is then free for a new draft */
   assert.equal(w.ft.templateDraft({ template: d.template, text: "again {{group}}", author: A, viewer: A }).ok, true);
   const a = approved(w, { name: "Approved" });

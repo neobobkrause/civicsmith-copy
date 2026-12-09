@@ -3,10 +3,10 @@
    each lacks. At the interface, under the test profile and copies of it handed in as `jurisdictions`. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { seeded, draft, approved, V, TEST, secret, sha, reviewedOf, PRO_REVIEW } from "./fixture.mjs";
+import { seeded, draft, approved, V, TEST, secret, sha, reviewedOf, PRO_REVIEW, okOf } from "./fixture.mjs";
 import * as ft from "../../../src/filing-templates/index.mjs";
 import * as jurisdictions from "../../../../jurisdictions/index.mjs";
-/** @import { Seeded, Jurisdictions } from "./fixture.mjs" */
+/** @import { Seeded, Jurisdictions, Answer } from "./fixture.mjs" */
 /** @import { Profile, ActionKind, Template, TemplateReview } from "../../../../jurisdictions/types.mjs" */
 /** An internal request's query, name to value. @typedef {{readonly [name: string]: string}} Query */
 /** An internal request's body, as a caller sends it. @typedef {{readonly [field: string]: unknown}} Body */
@@ -31,8 +31,8 @@ const offeredWorld = () => seeded({ jur: reviewedOf(jurisdictions, renamed) });
 const ROWS = new Map(Object.entries(ft.FILING_TEMPLATE_CHECKS));
 /** The row of code `c` in this module's table. @param {string} c */
 const row = (c) => { const r = ROWS.get(c); assert.ok(r, c); return r; };
-/** @param {string} code */
-const refusal = (r, code) => assert.deepEqual([r.ok, r.reason, r.code, r.check, r.translation, "text" in r],
+/** The refusal `code`, with its row and no text, which the test expects. @param {Answer} r @param {string} code */
+const refusal = (r, code) => assert.deepEqual([r.ok, ...(r.ok ? [undefined, undefined, undefined, undefined] : [r.reason, r.code, r.check, r.translation]), "text" in r],
   [false, code, code, row(code).check, row(code).translation, false], JSON.stringify(r).slice(0, 300));
 
 test("R34 templateByHandle answers the text of the version a handle names for a member: @records-request over the test profile's template answers its text, blanks in order, sha and kind of draft", () => {
@@ -54,8 +54,8 @@ test("R34 templateByHandle answers the text of the version a handle names for a 
   /* the group's own approved template, named in its project, answers as R26 resolves it */
   const g = seeded();
   const a = approved(g, { name: "Records ask here" });
-  const own = g.ft.templateByHandle({ name: "@records-ask-here", project: g.P, viewer: A });
-  assert.deepEqual([own.ok, own.template, own.version, own.origin, own.default, own.text], [true, a.template, a.version, "group", true, g.ft.offeredVersion({ template: a.template, viewer: A }).text]);
+  const own = okOf(g.ft.templateByHandle({ name: "@records-ask-here", project: g.P, viewer: A }));
+  assert.deepEqual([own.ok, own.template, own.version, own.origin, own.default, own.text], [true, a.template, a.version, "group", true, okOf(g.ft.offeredVersion({ template: a.template, viewer: A })).text]);
   assert.equal(g.ft.templateByHandle({ name: "@records-ask-here", project: g.P, version: a.version, viewer: A }).version, a.version, "a named version");
 });
 
