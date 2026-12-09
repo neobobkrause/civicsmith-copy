@@ -30,8 +30,7 @@ test("R71: the answer with no target explains each of the five Standard acts (DE
   }
 });
 
-test("R71: `leggrade` (citation R24, merged) is explained under `act.leggrade.does`: the word list's sentence once it holds one, until then a "
-   + "plain default that names the grade, its ceiling and its reason", () => {
+test("R71: `leggrade` (citation R24, merged) is explained under `act.leggrade.does`: the word list's sentence once it holds one, until then a plain default that names the grade, its ceiling and its reason", () => {
   const help = answered();
   assert.equal(A.ACT_HELP_KEYS[LEG], key(LEG));
   assert.ok(typeof help[LEG] === "string" && help[LEG].trim().length > 0);
@@ -45,8 +44,7 @@ test("R71: `leggrade` (citation R24, merged) is explained under `act.leggrade.do
   assert.ok(Object.hasOwn(CITATION_OPS, LEG) && CITATION_OPS[LEG].classes.includes("member"), "citation declares op=leggrade, a member's act");
 });
 
-test("R71: `signerknown` (credentials R83, merged) is explained under `act.signerknown.does`: the word list's sentence once it holds one, until then "
-   + "a plain default naming the administrator, the self-registered key and that nothing else changes", () => {
+test("R71: `signerknown` (credentials R83, merged) is explained under `act.signerknown.does`: the word list's sentence once it holds one, until then a plain default naming the administrator, the self-registered key and that nothing else changes", () => {
   const help = answered();
   assert.ok(Object.hasOwn(CREDENTIAL_OPS, SIGNER), "credentials declares op=signerknown");
   assert.equal(A.ACT_HELP_KEYS[SIGNER], key(SIGNER));

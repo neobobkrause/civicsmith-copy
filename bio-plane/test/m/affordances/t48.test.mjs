@@ -30,9 +30,7 @@ function scene() {
   return { w, offered };
 }
 
-test("R58 R51 R18: actionreplyquoting is an ACTS row on an action, offered on a request for comment with a received entry and "
-   + "accepted from that caller (the quoting record and its withdrawal), withheld where action-replies R10 refuses; an action with "
-   + "only sent entries, and an action of another kind with a received entry, do not offer it and refuse it QUOTING_NOT_RFC", () => {
+test("R58 R51 R18: actionreplyquoting is an ACTS row on an action, offered on a request for comment with a received entry and accepted from that caller (the quoting record and its withdrawal), withheld where action-replies R10 refuses; an action with only sent entries, and an action of another kind with a received entry, do not offer it and refuse it QUOTING_NOT_RFC", () => {
   const act = ACTS.find((a) => a.id === "actionreplyquoting");
   assert.ok(act, "an ACTS row");
   assert.deepEqual(act.types, ["action"]);
@@ -58,8 +56,7 @@ test("R58 R51 R18: actionreplyquoting is an ACTS row on an action, offered on a 
   assert.equal(w.r.actionReplyQuoting({ target: REQ, ord: rec, quotable: true, author: M, viewer: M }).reason, "QUOTING_NOT_RFC");
 });
 
-test("R58 R10 R20: a machine is offered no actionreplyquoting, which MACHINE_REFUSALS holds under the code its method answers a "
-   + "machine with; a member is offered it", () => {
+test("R58 R10 R20: a machine is offered no actionreplyquoting, which MACHINE_REFUSALS holds under the code its method answers a machine with; a member is offered it", () => {
   const { w, offered } = scene();
   w.rfc(RFC);
   const got = w.say(RFC, "received");
@@ -75,8 +72,7 @@ test("R58 R10 R20: a machine is offered no actionreplyquoting, which MACHINE_REF
    at its creation */
 const compose = () => { eventsWorld().ev.start(); dutiesWorld(); };
 
-test("R59 R60 R39: each connection kind's `group` in the vocabulary is one of the design's six (pos, part, money, ment, same, step_source), from a "
-   + "frozen map covering every kind the connection registry holds, and the map names no kind the registry lacks; each group is used", () => {
+test("R59 R60 R39: each connection kind's `group` in the vocabulary is one of the design's six (pos, part, money, ment, same, step_source), from a frozen map covering every kind the connection registry holds, and the map names no kind the registry lacks; each group is used", () => {
   compose();
   assert.deepEqual([...CONNECTION_GROUP_NAMES], ["pos", "part", "money", "ment", "same", "step_source"]);
   assert.ok(Object.isFrozen(CONNECTION_GROUPS));
@@ -101,8 +97,7 @@ test("R59 R60 R39: each connection kind's `group` in the vocabulary is one of th
   assert.deepEqual(unmapped, ["money_flow"]);
 });
 
-test("R60: `step_source` is answered in its own group, `step_source`, and in none of the other five; R59's groups are six, each used; "
-   + "control: a map giving it `ment` is seen by the same check, and no kind in `ment` is a `step_source`", () => {
+test("R60: `step_source` is answered in its own group, `step_source`, and in none of the other five; R59's groups are six, each used; control: a map giving it `ment` is seen by the same check, and no kind in `ment` is a `step_source`", () => {
   compose();
   const v = vocabulariesFor(null).connection_kinds;
   const registry = owners().flatMap((o) => o.kinds.map((k) => k.kind));
@@ -151,9 +146,7 @@ const T48 = {
 const AI_USE_READ = "aiuseovertime";
 const ACT_ROWS = ["actionreplyquoting"];
 
-test("R12 R24 R58: T48's ops — each owner's map holds them; each write decorates with a rung or a stated absence, never both; "
-   + "actionreplyquoting is an act (R58) and never a non-act, every other write a non-act (planask: a plan's, not an action's, "
-   + "K3278), each read a non-act; with the control plane's rows nothing is unaccounted; one left out is seen", () => {
+test("R12 R24 R58: T48's ops — each owner's map holds them; each write decorates with a rung or a stated absence, never both; actionreplyquoting is an act (R58) and never a non-act, every other write a non-act (planask: a plan's, not an action's, K3278), each read a non-act; with the control plane's rows nothing is unaccounted; one left out is seen", () => {
   for (const [owner, { map, writes, reads }] of Object.entries(T48))
     assert.deepEqual([...writes, ...reads].filter((op) => !keysOf(map).includes(op)), [], owner);
   const acts = new Set(ACTS.map((a) => a.id));
@@ -177,9 +170,7 @@ test("R12 R24 R58: T48's ops — each owner's map holds them; each write decorat
   assert.deepEqual([left.unpublished, left.unranked], [["planunnamed"], ["planunnamed"]]);
 });
 
-test("R12 R39: an op op-grades holds `caller-owned` without a rung is accounted for carried as a gated read as well as as a write, "
-   + "each read from op-grades' RUNG_ABSENT, never a hand list (K3268); carried by no row it reads stale; any other absence ground, "
-   + "and any ranked op, still wants the mutating row (controls)", () => {
+test("R12 R39: an op op-grades holds `caller-owned` without a rung is accounted for carried as a gated read as well as as a write, each read from op-grades' RUNG_ABSENT, never a hand list (K3268); carried by no row it reads stale; any other absence ground, and any ranked op, still wants the mutating row (controls)", () => {
   const callerOwned = Object.keys(RUNG_ABSENT).filter((op) => RUNG_ABSENT[op].ground === "caller-owned");
   assert.ok(callerOwned.length > 0, "op-grades holds caller-owned absences");
   for (const op of callerOwned) {
