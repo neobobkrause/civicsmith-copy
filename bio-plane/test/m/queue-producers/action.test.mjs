@@ -141,8 +141,9 @@ test("R8 (T45; K2888): handed no action-producers, feedItems builds the real one
   const { actionProducers, ...ours } = w.fakes;
   void actionProducers;
   const moved = theirs();
-  moved.actionClocks.overdueClocks = () => page([{ action: "ACT-1", ord: 0, date: "2026-08-20", basis: "b", text: "t",
-    status: "pending", past: true, project: "PRJ-1", created_by: "alice" }]);
+  /* the page `page()` makes, written out: action-producers' stand-in (unconverted) states no kind for it to meet */
+  moved.actionClocks.overdueClocks = () => ({ ok: true, items: [{ action: "ACT-1", ord: 0, date: "2026-08-20", basis: "b", text: "t",
+    status: "pending", past: true, project: "PRJ-1", created_by: "alice" }], limit: 500, truncated: false, cursor: null });
   const p = new QueueProducers({ host: w.host, storage: w.host.storage,
     deps: { ...providers({ ...ours, ...moved }), record: w.record, membership: w.membership, credentials: w.credentials } });
   /** @type {string[][]} */
