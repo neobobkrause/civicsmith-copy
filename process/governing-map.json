@@ -136,9 +136,9 @@
       "path": "process/decisions/arch.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 5434,
+      "bytes": 5512,
       "header": null,
-      "lines": 51,
+      "lines": 52,
       "last_section": null,
       "homes": [
         {
@@ -380,6 +380,11 @@
           "subject": "inquiry's tests pinned to inquiry-grammar's old wording —",
           "line": 51,
           "key": "process/decisions/arch.md§inquiry s tests pinned to inquiry grammar s"
+        },
+        {
+          "subject": "A listing the tool cannot write — arch/a-listing-the-tool-cannot-write.md",
+          "line": 52,
+          "key": "process/decisions/arch.md§a listing the tool cannot write arch a"
         }
       ]
     },
@@ -396,6 +401,22 @@
           "subject": "A conversion leaves unstated what a provider cannot yet take",
           "line": 1,
           "key": "A conversion leaves unstated what a provider cannot yet take"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/a-listing-the-tool-cannot-write.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 1767,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "A listing the tool cannot write",
+          "line": 1,
+          "key": "A listing the tool cannot write"
         }
       ]
     },
@@ -1139,9 +1160,9 @@
       "path": "process/decisions/owner.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 2450,
+      "bytes": 2535,
       "header": null,
-      "lines": 26,
+      "lines": 27,
       "last_section": null,
       "homes": [
         {
@@ -1258,6 +1279,11 @@
           "subject": "Keeping case-authoring's session — owner/keeping-case-authoring-s-session.md",
           "line": 26,
           "key": "process/decisions/owner.md§keeping case authoring s session owner keeping case"
+        },
+        {
+          "subject": "Finishing only the named open jobs — owner/finishing-only-the-named-open-jobs.md",
+          "line": 27,
+          "key": "process/decisions/owner.md§finishing only the named open jobs owner finishing"
         }
       ]
     },
@@ -1374,6 +1400,22 @@
       ]
     },
     {
+      "path": "process/decisions/owner/finishing-only-the-named-open-jobs.md",
+      "group": "record-owner",
+      "kind": "subject",
+      "bytes": 1377,
+      "header": null,
+      "lines": 5,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "Finishing only the named open jobs",
+          "line": 1,
+          "key": "Finishing only the named open jobs"
+        }
+      ]
+    },
+    {
       "path": "process/decisions/owner/halting-development.md",
       "group": "record-owner",
       "kind": "subject",
@@ -1457,9 +1499,9 @@
       "path": "process/decisions/owner/process-version.md",
       "group": "record-owner",
       "kind": "subject",
-      "bytes": 12211,
+      "bytes": 12532,
       "header": null,
-      "lines": 43,
+      "lines": 44,
       "last_section": null,
       "homes": [
         {
@@ -1505,9 +1547,9 @@
       "path": "process/decisions/owner/slots.md",
       "group": "record-owner",
       "kind": "subject",
-      "bytes": 5875,
+      "bytes": 6204,
       "header": null,
-      "lines": 25,
+      "lines": 26,
       "last_section": null,
       "homes": [
         {
