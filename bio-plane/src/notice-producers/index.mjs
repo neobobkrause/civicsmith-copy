@@ -90,6 +90,12 @@ import { localize } from "../setup-words/index.mjs";
 /** @import { NoticedItem } from "../money-checks/index.mjs" */
 /** @import { DatedWait } from "../inquiry/index.mjs" */
 /** @import { IngestNotice14 } from "../calculations/index.mjs" */
+/** @import { Json, StoredInput } from "../money-checks/index.mjs" */
+/** @import { OccDue, OccTrigger, Derivation as DutyDerivation } from "../duties/index.mjs" */
+/** @import { PolicyVersion } from "../following/index.mjs" */
+/** @import { Range } from "../ai-use/index.mjs" */
+/** @import { Totals } from "../steps/index.mjs" */
+/** @import { DateTime, Reason } from "../civil-time/kinds.mjs" */
 
 /** @import { StoreContext } from "../membership/index.mjs" */
 /** @import { StoreContext as CredentialsContext } from "../credentials/index.mjs" */
@@ -221,57 +227,57 @@ import { localize } from "../setup-words/index.mjs";
  * @property {string | null} kind
  * @property {string | number | null} id
  * @property {string} [check] R2
- * @property [version] R2, R3: the check's or detector's version, as its source answers it
+ * @property {number} [version] R2, R3: the check's or detector's version
  * @property {string | null} [name] R2, R17
- * @property [detector] R3
- * @property [about] R3: the detector result's subject
+ * @property {string} [detector] R3
+ * @property {Json} [about] R3: the detector result's subject
  * @property {string | null} [question] R4, R17
- * @property [run] R4: the standing question's run
- * @property [occurrence] R5: the occurrence's key
- * @property [due] R5: the occurrence's due date, as duties answers it
- * @property [basis_kind] R5
- * @property [derivation] R5
+ * @property {number} [run] R4: the standing question's run
+ * @property {string} [occurrence] R5: the occurrence's key
+ * @property {string | DateTime | {candidates: DateTime[]} | null} [due] R5: the occurrence's due date, as duties answers it
+ * @property {string | null} [basis_kind] R5
+ * @property {DutyDerivation | null} [derivation] R5
  * @property {string | null} [state] R5, R28, R29
- * @property [date] R6, R17
+ * @property {string | null} [date] R6, R17
  * @property {NoticeWait[]} [waits] R6
  * @property {string} [episode] R12
  * @property [cite] R13
- * @property [address] R13
- * @property [watch] R13
- * @property [before] R13: the earlier capture
- * @property [after] R13: the later capture
+ * @property {string | null} [address] R13
+ * @property {number} [watch] R13
+ * @property {{capture: string, at: string}} [before] R13: the earlier capture
+ * @property {{capture: string, at: string}} [after] R13: the later capture
  * @property [capture] R14
  * @property [note] R14
  * @property [tool] R15
  * @property [provider] R15
- * @property [day] R16
+ * @property {string | null} [day] R16
  * @property {unknown[]} [questions] R16 (as ai-use states its Ask's `what`), R17
- * @property [scope] R16
- * @property [unit] R16
- * @property [period] R16
- * @property [period_start] R16
- * @property [since] R16
- * @property [ref] R17
- * @property [find_kind] R17
- * @property [look] R17
- * @property [observation] R17
- * @property [work] R17
- * @property [totals] R17
+ * @property {string} [scope] R16
+ * @property {string | null} [unit] R16
+ * @property {string} [period] R16
+ * @property {string | null} [period_start] R16
+ * @property {string | null} [since] R16
+ * @property {string | null} [ref] R17
+ * @property {string | null} [find_kind] R17
+ * @property {number | null} [look] R17
+ * @property {number | null} [observation] R17
+ * @property {string | null} [work] R17
+ * @property {Totals} [totals] R17
  * @property {{id: string, name: string | null}[]} [projects] R17
- * @property [message] R17
- * @property [project] R17, R27
- * @property [spell] R17
- * @property [objective] R17
- * @property [condition] R17
+ * @property {number} [message] R17
+ * @property {string | null} [project] R17, R27
+ * @property {number | null} [spell] R17
+ * @property {{} | null} [objective] R17
+ * @property {{} | null} [condition] R17
  * @property [gaps] R17
- * @property [doors] R17
- * @property [edition] R17
- * @property [comments] R17
+ * @property {string[]} [doors] R17
+ * @property {number | null} [edition] R17
+ * @property {number[]} [comments] R17
  * @property [title] R24
  * @property [last_changed] R24
  * @property [session] R27
- * @property [binding] R28
- * @property [sha] R29
+ * @property {string | null} [binding] R28
+ * @property {string} [sha] R29
  */
 /** R6: one wait an item names, as inquiry answers it. @typedef {{index: number | null, text: string, description: string | null, set_at: string | null}} NoticeWait */
 /**
@@ -281,46 +287,46 @@ import { localize } from "../setup-words/index.mjs";
  * @property {string} source the provider's read, `<module>.<read>`
  * @property {string} detail
  * @property [check] R2
- * @property [version] R2, R3
- * @property [result] R2, R3
+ * @property {number} [version] R2, R3
+ * @property {string} [result] R2, R3
  * @property [condition] R2: the check's data-defined condition
- * @property [denominator] R2, R3
- * @property [derivation] R2, R3, R5
- * @property [gate] R2 ("open"), R3 (the detector's recorded gate)
+ * @property {Json} [denominator] R2, R3
+ * @property {Json | DutyDerivation | null} [derivation] R2, R3, R5
+ * @property {"open" | {gold_set: string, false_alarm_rate: string}} [gate] R2 ("open"), R3 (the detector's recorded gate)
  * @property {string[]} [projects] R2, R3, R17
- * @property [detector] R3
- * @property [numerator] R3
- * @property [inputs] R3
- * @property [question] R4, R17
- * @property [run] R4
- * @property [finds] R4
- * @property [answer] R4
- * @property [held_back] R4
+ * @property {string} [detector] R3
+ * @property {Json} [numerator] R3
+ * @property {StoredInput[]} [inputs] R3
+ * @property {string} [question] R4, R17
+ * @property {number} [run] R4
+ * @property {{} | null} [finds] R4
+ * @property {{} | null} [answer] R4
+ * @property {{} | null} [held_back] R4
  * @property [withheld] R4
- * @property [duty] R5
- * @property [occurrence] R5
- * @property [state] R5, R15, R17, R28, R29
- * @property [why] R5, R29
- * @property [trigger] R5
- * @property [due] R5
+ * @property {string} [duty] R5
+ * @property {string} [occurrence] R5
+ * @property {string | null} [state] R5, R15, R17, R28, R29
+ * @property {string | Reason | null} [why] R5, R29
+ * @property {OccTrigger | null} [trigger] R5
+ * @property {OccDue | null} [due] R5
  * @property {string} [as_of] R5
  * @property {string} [recipients_rule] R5, R13
  * @property {{day: string, at: string, told_before: true}} [watch_end] R18, R21
- * @property [inquiry] R6
- * @property [date] R6, R17
- * @property [set_by] R6
+ * @property {string} [inquiry] R6
+ * @property {string | null} [date] R6, R17
+ * @property {string | null} [set_by] R6
  * @property {string | null} [zone] R6, R13–R16, R24
- * @property [waits] R6: each wait's index
- * @property [level] R12
- * @property [level_at] R12
+ * @property {(number | null)[]} [waits] R6: each wait's index
+ * @property {"High"} [level] R12
+ * @property {string | null} [level_at] R12
  * @property {{from: string, to: string}} [episode] R12
  * @property {number} [through] R12
- * @property [threshold] R12
- * @property [standard] R13
- * @property [watch] R13
- * @property [address] R13
- * @property [before] R13
- * @property [after] R13
+ * @property {{atLeast: number, times: number, usualDays: number}} [threshold] R12
+ * @property {string} [standard] R13
+ * @property {number} [watch] R13
+ * @property {string | null} [address] R13
+ * @property {PolicyVersion} [before] R13
+ * @property {PolicyVersion} [after] R13
  * @property {false} [amendment_held] R13
  * @property [capture] R14
  * @property [note] R14
@@ -331,52 +337,52 @@ import { localize } from "../setup-words/index.mjs";
  * @property {string | null} [home] R14
  * @property [event] R15
  * @property [off_reason] R15
- * @property [key] R16, R17
+ * @property {string} [key] R16, R17
  * @property {string} [owner] R16
- * @property [day] R16
- * @property [asked_at] R16
- * @property [estimate] R16
- * @property [scope] R16
- * @property [unit] R16
- * @property [period] R16
- * @property [period_start] R16
- * @property [reached_at] R16
- * @property [project] R16, R17, R27
- * @property [since] R16
- * @property [find] R17
- * @property [bearing] R17
- * @property [how] R17
- * @property [false_alarm_rate] R17
- * @property [gold_set] R17
- * @property [enabled_by] R17
- * @property [step] R17
- * @property [look] R17
- * @property [observation] R17
- * @property [looked_at] R17
- * @property [kind] R17
- * @property [totals] R17
- * @property [message] R17
- * @property [milestone] R17
- * @property [spell] R17
- * @property [progress] R17
- * @property [case] R17
- * @property [edition] R17
- * @property [left_out] R17
+ * @property {string | null} [day] R16
+ * @property {string | null} [asked_at] R16
+ * @property {Range | string | null} [estimate] R16
+ * @property {string} [scope] R16
+ * @property {string | null} [unit] R16
+ * @property {string} [period] R16
+ * @property {string | null} [period_start] R16
+ * @property {string | null} [reached_at] R16
+ * @property {string | null} [project] R16, R17, R27
+ * @property {string | null} [since] R16
+ * @property {string | null} [find] R17
+ * @property {string | null} [bearing] R17
+ * @property {string | null} [how] R17
+ * @property {number | null} [false_alarm_rate] R17
+ * @property {string | null} [gold_set] R17
+ * @property {string} [enabled_by] R17
+ * @property {string} [step] R17
+ * @property {number | null} [look] R17
+ * @property {number | null} [observation] R17
+ * @property {string | null} [looked_at] R17
+ * @property {string} [kind] R17
+ * @property {Totals} [totals] R17
+ * @property {number} [message] R17
+ * @property {number | null} [milestone] R17
+ * @property {number | null} [spell] R17
+ * @property {{} | null} [progress] R17
+ * @property {string} [case] R17
+ * @property {number | null} [edition] R17
+ * @property {number | null} [left_out] R17
  * @property [item] R24
  * @property [last_changed] R24
- * @property [marked_at] R24
+ * @property {string} [marked_at] R24
  * @property [session] R27
  * @property [document] R27
- * @property [ingest] R28
- * @property [binding] R28
- * @property [finished_at] R28
- * @property [reason] R28
- * @property [sha] R29
- * @property [written] R29
- * @property [skipped] R29
- * @property [owed] R29
- * @property [failed] R29
- * @property [ended_at] R29
+ * @property {string} [ingest] R28
+ * @property {string | null} [binding] R28
+ * @property {string | null} [finished_at] R28
+ * @property {string | null} [reason] R28
+ * @property {string} [sha] R29
+ * @property {number | null} [written] R29
+ * @property {number | null} [skipped] R29
+ * @property {number | null} [owed] R29
+ * @property {number | null} [failed] R29
+ * @property {string | number | null} [ended_at] R29
  */
 /**
  * R1's read: the member and viewer it is for, its instant (epoch milliseconds; the clock when absent), and queue's walk
@@ -1056,9 +1062,9 @@ export class NoticeProducers {
   /** @param {NoticeItem} item @param {WatchEnd} ends @returns {boolean} */
   static #toldBefore(item, ends) {
     const due = item && item.subject ? item.subject.due : null;
-    const first = due && Array.isArray(due.candidates) ? due.candidates[0] : due;
-    const day = first && typeof first === "object" ? dayOf(first.value) : null;
-    const zone = first && typeof first === "object" && filled(first.zone) ? first.zone : null;
+    const first = due && typeof due === "object" && "candidates" in due && Array.isArray(due.candidates) ? due.candidates[0] : due;
+    const day = first && typeof first === "object" && "value" in first ? dayOf(first.value) : null;
+    const zone = first && typeof first === "object" && "zone" in first && filled(first.zone) ? first.zone : null;
     if (!day || !zone) return false;
     try {
       const range = dayRange(day, day, zone);
