@@ -33,8 +33,12 @@ const at = (w, iso) => { w.clock.now = iso; };
 const read = (w, viewer = V("bob"), nowMs) => landed(w.ap.planRead({ id: w.PL, viewer, nowMs }));
 /** @param {string} id @param {ObjRead} [extra] */
 const phase = (id, extra = {}) => ({ id, name: id.toUpperCase(), options: [], starts: "plan_start", checkpoint: { after_days: 3 }, ...extra });
-/** @param {Seeded} w @param {number} n @param {ScenarioSetArgs} [extra] */
-const scenario = (w, n, extra = {}) => w.ap.scenarioSet({ plan: w.PL, scenario: n, name: `S${n}`, phases: [phase(`p${n}`)], author: V("bob"), viewer: V("bob"), ...extra });
+/** bob's scenario `n` of one phase in the seeded plan, `extra` over it. @param {Seeded} w @param {number} n @param {ScenarioSetArgs} [extra] */
+const scenario = (w, n, extra = {}) => {
+  /** @type {ScenarioSetArgs} */
+  const set = { plan: w.PL, scenario: n, name: `S${n}`, phases: [phase(`p${n}`)], author: V("bob"), viewer: V("bob") };
+  return w.ap.scenarioSet({ ...set, ...extra });
+};
 /** @param {Seeded} w @param {ScenarioActArgs} [extra] */
 const aside = (w, extra = {}) => w.ap.scenarioSetAside({ plan: w.PL, scenario: 2, reason: "We went another way", author: V("bob"), viewer: V("bob"), ...extra });
 /** @param {Seeded} w @param {ScenarioActArgs} [extra] */
@@ -401,8 +405,10 @@ test("R31 (T45; v0.2 rule 9): the planning run never suggests advocacy: a machin
   const w = seeded();
   opened(w);
   w.standard("STD-2026-0001-a");
-  const { run } = present(w.openRun({ plan: present(w.PL, "PL"), project: w.P }), "run");
-  if (typeof run !== "string") assert.fail(`no run opened: ${JSON.stringify(run)}`);
+  const opening = w.openRun({ plan: present(w.PL, "PL"), project: w.P });
+  if (!opening) assert.fail("no run opened");
+  const { run } = opening;
+  if (typeof run !== "string") assert.fail(`no run opened: ${JSON.stringify(opening)}`);
   /** @param {OptionProposeArgs} extra */
   const propose = (extra) => w.ap.optionPropose({ plan: w.PL, summary: "Lobby", category: "awareness", subjects: [w.S1], why: "w", run,
     sources: [w.D], proposer: "class:ai/tok-1", principal: "member:bob/tok-1", viewer: MACHINE, ...extra });
@@ -433,9 +439,9 @@ test("R33 (K2851): machineCannotPlan is the one site minting MACHINE_CANNOT_PLAN
   const one = machineCannotPlan();
   assert.deepEqual([one.code, one.check, one.translation], ["MACHINE_CANNOT_PLAN", "C-124.1", ACTION_PLAN_CHECKS.MACHINE_CANNOT_PLAN.translation]);
   assert.deepEqual(machineCannotPlan({ plan: "x", ok: true, reason: "y" }), { ...one, plan: "x" }, "a caller's fields join, never override");
-  const m = { author: MACHINE, viewer: MACHINE };
-  for (const r of [w.ap.planOpen({ project: w.P, subjects: [w.S2], title: "t", ...m }), w.ap.planPause({ id: w.PL, reason: "r", ...m }),
-                   w.ap.scenarioSetAside({ plan: w.PL, scenario: 1, reason: "r", ...m })])
+  for (const r of [w.ap.planOpen({ project: w.P, subjects: [w.S2], title: "t", author: MACHINE, viewer: MACHINE }),
+                   w.ap.planPause({ id: w.PL, reason: "r", author: MACHINE, viewer: MACHINE }),
+                   w.ap.scenarioSetAside({ plan: w.PL, scenario: 1, reason: "r", author: MACHINE, viewer: MACHINE })])
     assert.deepEqual(r, one);
   assert.equal(w.ap.planPause({ id: w.PL, reason: "r", author: V("bob"), viewer: V("bob") }).ok, true, "control: a member's act lands");
 });
