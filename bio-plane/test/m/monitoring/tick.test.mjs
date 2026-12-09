@@ -283,7 +283,7 @@ test("R3 the tick's Drive export row, else locator row, is the row capture-sourc
   const exportOf = (n) => `https://docs.google.com/document/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789ab${n}/export?format=odt`;
   /** A register row as these cases build it, with an archive hop's chain where it has one.
    *  @typedef {{file: string, locator: string, retrieved: string, authority: string, origin: {kind: string},
-   *  attestation_attempts: string[], capture: {sha256: string, method: string, grade: string, actor_class: string,
+   *  attestation_attempts: readonly string[], capture: {sha256: string, method: string, grade: string, actor_class: string,
    *  encoding: string, bytes: number, content_type: string}, provenance_chain?: {via: string, document_address: string}[]}} RegRow */
   /** @param {string} locator @param {string} cap @param {{provenance_chain?: {via: string, document_address: string}[]}} [extra] @returns {RegRow} */
   const row = (locator, cap, extra = {}) => ({ file: `snapshots/${cap.slice(0, 8)}`, locator, retrieved: "2026-09-20T00:00:00Z",
@@ -425,6 +425,7 @@ test("R5 comparison: rendered frame, no baseline, evidentiary only when both sid
   const aloc = "https://agendas.example.org/Agenda.aspx";
   /** @param {string} vs @param {string} body */
   const page = (vs, body) => `<!DOCTYPE html><html><head><title>Agenda</title></head><body><form method="post" action="./Agenda.aspx" id="form1"><input type="hidden" name="__VIEWSTATE" id="__VIEWSTATE" value="${vs}" /><input type="hidden" name="__EVENTVALIDATION" id="__EVENTVALIDATION" value="${vs}x" /><div id="content"><h1>Agenda</h1><p>${body}</p></div></form></body></html>`;
+  /** @type {{[name: string]: string}} */
   const H = { "content-type": "text/html; charset=utf-8", "x-aspnet-version": "4.0.30319", "x-powered-by": "ASP.NET" };
   /** @param {string} t */
   const profileOf = async (t) => {
@@ -609,6 +610,7 @@ test("R8 a change assess settles as routine or restyled raises no flag", async (
   const aloc = "https://agendas.example.org/List.aspx";
   /** @param {string} vs @param {string} extra */
   const page = (vs, extra) => `<!DOCTYPE html><html><head><title>Agenda</title></head><body><form method="post" action="./List.aspx" id="form1"><input type="hidden" name="__VIEWSTATE" id="__VIEWSTATE" value="${vs}" /><div id="content"><h1>Agenda</h1><p>Item one</p></div>${extra}</form></body></html>`;
+  /** @type {{[name: string]: string}} */
   const H = { "content-type": "text/html; charset=utf-8", "x-aspnet-version": "4.0.30319", "x-powered-by": "ASP.NET" };
   const id = "INFO-2026-0072-settled";
   w.monitored(id, aloc, page("AAAA", ""));
