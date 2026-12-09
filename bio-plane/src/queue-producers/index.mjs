@@ -213,7 +213,7 @@ import { say, holds, joined, fillWord, reasonWord, dayText, localDayOf, instantT
  *  readonly cursor?: string | null | undefined}} PagedAnswer */
 /** R49: the one-id sight question of a read (`#bundleRedactor`): the id when the viewer sees it, else null; and `prefetch`,
  *  which asks it of every id a feed is about to name by one statement.
- *  @typedef {((id: string | null | undefined) => string | null | undefined) & {prefetch: (ids: readonly unknown[]) => void}} Redactor */
+ *  @typedef {((id: string | null | undefined) => string | null) & {prefetch: (ids: readonly unknown[]) => void}} Redactor */
 /** R49: the shared questions a read walks (the `refs` targets cited by more than one bundle), with the bound and whether it cut.
  *  @typedef {string[] & {truncated: boolean, bound: number}} SharedList */
 /** R49: a shared question's row as the viewer sees it, and the projects drawing on it; or neither, where the viewer does not see it.
@@ -312,7 +312,7 @@ export class QueueProducers {
      founder is among the administrators (a second `membersOf` instance is never told, and drops her). */
   get #memberRoster() { const d = this.#deps; if (d.memberRoster === undefined) d.memberRoster = this.#membership; return d.memberRoster; }
   /* R38: the read instance-setup registers at start (its R62), or null while none is. */
-  #placeArrivals = null;
+  /** @type {PlaceArrivalsRead | null} */ #placeArrivals = null;
   /* R43: this read's clock, the group's zone and the current local day in it, held for the length of one `feedItems` call, so a
      date inside a sentence is read in the zone the group keeps (civil-time) and names its year only when it is not this one. */
   /** @type {number} */ #nowMs = Date.now();
@@ -2254,7 +2254,7 @@ export class QueueProducers {
 
   /** R49: the owners of `projects` (membership R65: `owner` in R120's `project_participants`, in the order they became owners), each
    *  project not yet held read at once by one statement.
-   *  @param {readonly unknown[] | null | undefined} projects @returns {Map<string, SqlValue[]>} */
+   *  @param {readonly unknown[] | null | undefined} projects @returns {Map<string, string[]>} */
   #ownersOf(projects) {
     const held = this.#held.owners;
     const todo = QueueProducers.#missing(held, projects);
