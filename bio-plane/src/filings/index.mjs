@@ -3261,6 +3261,8 @@ export class Filings {
      `filing-templates` reads it now (`templateRead`, its R14), and flagged when that version was since updated or its
      template retired. Nothing in the draft or packet changes, and no approval is refused for it. A draft filled from
      the member's own words recorded `template: null`; one stored before T21 recorded no version, and is shown as stored. */
+  /** @param {{ readonly id?: unknown, readonly version?: unknown } | null} stored its own `template` column, as
+   *  `#templateOf` wrote it (R2) @param {unknown} viewer */
   #templateShown(stored, viewer) {
     if (!isObj(stored) || !str(stored.id) || stored.version == null) return stored ?? null;
     const t = this.filingTemplates;
@@ -3300,6 +3302,7 @@ export class Filings {
 
   /** R11, R12: a packet's version (the latest the viewer may see unless one is named), read only by a member who may see
    *  the action and the project of every determination and consequence it draws on (K316). */
+  /** @param {CounselPacketReadArgs} [args] */
   counselPacketRead({ id = null, version = null, viewer = null } = {}) {
     const rows = this.#packet(id, viewer);
     const r = rows ? (version == null || version === "" ? rows[rows.length - 1] : rows.find((x) => Number(x.version) === Number(version))) : null;
@@ -3354,6 +3357,7 @@ export class Filings {
 
   /* R22: bytes leaving the instance: `face` (the text a member approved or the packet's rendering, R24's disclosure
      first where it applies), then the in-band block, its hash over `face` by the one hasher (`inbandQuartet`). */
+  /** @param {string} face @param {StampAsk} ask */
   async #stamped(face, { what, date, author, project, review = null, stake = null }) {
     /* R46 (K2832): a press review copy's embargo and release times ride in the stamp's subject content beside the text */
     const subject = review ? { text: face, embargo_until: review.embargo_until ?? null, release_at: review.release_at ?? null } : face;
@@ -3373,6 +3377,7 @@ export class Filings {
      fingerprint, R36, is computed without them). `stake` is {project, matter}: the action's project and R60's answer,
      which stands as `matter_stake` beside the team's own `stake`, never in its place. With no module answering, null,
      and the quartet carries no group. */
+  /** @param {GroupStake | null} [stake] */
   #groupFields(stake = null) {
     const p = this.publicRead;
     const project = stake && str(stake.project) ? str(stake.project) : null;
