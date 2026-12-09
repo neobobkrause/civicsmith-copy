@@ -68,10 +68,14 @@ test("R1 R12 R36: notewrite and noteturn — hypotheses' op map holds them and t
 
 test("R20: hypotheses refuses a machine at both note ops by its own code, MACHINE_CANNOT_NOTE, which no ACTS row carries, so MACHINE_REFUSALS gains nothing", () => {
   const w = hyFix.world();
-  assert.equal(w.h.noteWrite({ text: "a thing I saw", by: "" }).reason, "MACHINE_CANNOT_NOTE");
+  const written = w.h.noteWrite({ text: "a thing I saw", by: "" });
+  if (!("reason" in written)) assert.fail(JSON.stringify(written).slice(0, 300));
+  assert.equal(written.reason, "MACHINE_CANNOT_NOTE");
   const n = w.h.noteWrite({ text: "a thing I saw", by: hyFix.ANN });
   assert.equal(n.ok, true, JSON.stringify(n).slice(0, 300));
-  assert.equal(w.h.noteTurn({ note: n.note, into: "question", by: "" }).reason, "MACHINE_CANNOT_NOTE");
+  const turned = w.h.noteTurn({ note: n.note, into: "question", by: "" });
+  if (!("reason" in turned)) assert.fail(JSON.stringify(turned).slice(0, 300));
+  assert.equal(turned.reason, "MACHINE_CANNOT_NOTE");
   assert.ok(!Object.values(MACHINE_REFUSALS).includes("MACHINE_CANNOT_NOTE"));
 });
 
@@ -133,7 +137,11 @@ test("R44 R17 R21: the door passes the screens route's writing_help_refused into
   const deps = { json: (body, status) => ({ body, status }), doAnswer: async (r) => r,
     storeSilent: () => ({ silent: true }), storeRefusal: (o) => ({ refusal: o }), gate: null,
     viewer: "member:iris", identity: "member:iris", author: "iris", by: "iris", storeName: "bio", cls: "session" };
-  const stub = { fetch: (u) => routes[new URL(u).pathname] };
+  const stub = { fetch: (u) => {
+    const path = new URL(u).pathname;
+    return path === "/actionkinds" ? routes["/actionkinds"] : path === "/affordancescreens" ? routes["/affordancescreens"]
+      : path === "/affordancefacts" ? routes["/affordancefacts"] : undefined;
+  } };
   const r = await affordancesOp(new URL("http://x/api/?op=affordances"), stub, deps);
   assert.equal(r.body.result.writing_help_refused, WHR, "the very object, never a copy");
   const t = await affordancesOp(new URL("http://x/api/?op=affordances&target=INQ-1"), stub, deps);
@@ -165,7 +173,7 @@ test("R1 R12: every op T34 declares in op-declarations R22–R24, R26, R28 and R
   assert.ok(T34_WRITES.length > 0 && T34_READS.length > 0 && T34_PUBLIC.length > 0);
   for (const op of T34_WRITES) {
     const o = ownerOf(op);
-    if (o) assert.ok(maps[o].includes(op), `${o} serves ${op}`);
+    if (o) assert.ok((o === "membership" ? maps.membership : maps.credentials).includes(op), `${o} serves ${op}`);
   }
   assert.ok(T34_WRITES.some((op) => ownerOf(op) === "membership") && T34_WRITES.some((op) => ownerOf(op) === "credentials"));
   for (const op of UNGATED_READS) assert.ok(maps.membership.includes(op), `membership serves ${op}`);

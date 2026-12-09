@@ -74,6 +74,10 @@ const OWED_HELD = [...OWED_NOW, ...OWED_NOW_T50, "aliaswithdraw", ...R69_ACTS, .
    does not give; `T51_STANDIN_OPS` reads a `localize` default, the word list holding no sentence for them yet (one QUESTION to BOB). */
 /* R71 (K5303): the five Standard acts, words the list holds that its reads list (a generation behind) does not yet give */
 const B14_KEYS = [...T51_LIST_ONLY_OPS, ...T51_STANDIN_OPS, ...T51_STANDARD_OPS].map((op) => `act.${op}.does`);
+/* T51_STANDIN_OPS written out, so each stand-in sentence is read by a name the checker reads (S3); the R61 R62 test holds it
+   to T51_STANDIN_OPS. */
+/** @type {Array<keyof typeof T51_STANDIN_HELP>} */
+const STANDIN = ["authority", "leggrade", "signerknown", "ruleservicesstate"];
 /* the reads list's act keys this module holds */
 const readsHeld = (key) => /^act\.[^.]+\.does$/.test(key) && !NOT_HELD_READS.includes(key)
   && !(key.startsWith("act.owed_") && !OWED_HELD.includes(key.slice("act.owed_".length, -".does".length)));
@@ -84,7 +88,7 @@ const expected = () => {
     if (!out.has(op)) out.set(op, word(key));
   }
   for (const op of [...T51_LIST_ONLY_OPS, ...T51_STANDARD_OPS]) out.set(op, word(`act.${op}.does`));
-  for (const op of T51_STANDIN_OPS) out.set(op, T51_STANDIN_HELP[op]);
+  for (const op of STANDIN) out.set(op, T51_STANDIN_HELP[op]);
   out.set("handlechange", HANDLE_REFUSAL);
   return out;
 };
@@ -201,7 +205,8 @@ test("R62 R65: the keys the design's reads list gives this module are all words;
 test("R61 R62 (T51, B14; K4376): the ops op-declarations' registration leaves without an explanation are held under their ops: the owed texts under their own ops, `contradictionflag` under its word-list key, and the nine with no word-list sentence under their own stand-in keys, each answering its plain default; a table dropping any of them departs", () => {
   for (const op of T51_OWED_OPS) assert.equal(ACT_HELP[op], word(`act.owed_${op}.does`), op);
   assert.equal(ACT_HELP.contradictionflag, word("act.contradictionflag.does"));
-  for (const op of T51_STANDIN_OPS) {
+  assert.deepEqual(STANDIN, [...T51_STANDIN_OPS], "the stand-in ops this file names are T51_STANDIN_OPS");
+  for (const op of STANDIN) {
     assert.equal(ACT_HELP[op], T51_STANDIN_HELP[op], op);
     // a stand-in is read under its key: while the list holds no design row it is the code's default (source "code"); once the design
     // row lands (readheld, DEC-413) the key reads the design's sentence and the table answers `word(key)`
@@ -213,7 +218,9 @@ test("R61 R62 (T51, B14; K4376): the ops op-declarations' registration leaves wi
 });
 
 test("R48 R34 R61 (T51, K5164): `authority` (provenance's read, R80) and `ruleservicesstate` (answers' read) are explained in ACT_HELP under their own names, each its stand-in sentence under `act.<op>.does`, so op-declarations' R34 finds neither unexplained; a table dropping either departs", () => {
-  for (const op of ["authority", "ruleservicesstate"]) {
+  /** @type {Array<keyof typeof T51_STANDIN_HELP>} */
+  const named = ["authority", "ruleservicesstate"];
+  for (const op of named) {
     assert.ok(T51_STANDIN_OPS.includes(op), op);
     assert.equal(ACT_HELP[op], T51_STANDIN_HELP[op], op);
     assert.equal(ACT_HELP_KEYS[op], `act.${op}.does`, op);
@@ -258,7 +265,8 @@ test("R62: ACT_HELP holds its sentences as keys read through setup-words: every 
   const ops = Object.keys(ACT_HELP).filter((op) => op !== "handlechange");
   assert.deepEqual(Object.keys(ACT_HELP_KEYS), ops, "a key for every held op but handlechange, in order");
   for (const [op, key] of Object.entries(ACT_HELP_KEYS)) {
-    if (T51_STANDIN_OPS.includes(op)) { assert.equal(ACT_HELP[op], T51_STANDIN_HELP[op], op); continue; }
+    const standin = STANDIN.find((s) => s === op);
+    if (standin) { assert.equal(ACT_HELP[op], T51_STANDIN_HELP[standin], op); continue; }
     assert.ok(hasWord(key), `${op}: ${key} is a word`);
     assert.equal(ACT_HELP[op], word(key), op);
   }
