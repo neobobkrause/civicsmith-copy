@@ -3,6 +3,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { scene, V, MACHINE, F, DOC, unstated } from "./fixture.mjs";
+/** @import { Over } from "./fixture.mjs" */
+/** @import { DeterminationInput, ComparisonInput } from "../../../src/conformance/index.mjs" */
 import { CONFORMANCE_CHECKS, OUTCOMES, SIGNIFICANCE_KEYS, REASON_MAX, LIMITS, noSuchDetermination,
          determinationSuperseded } from "../../../src/conformance/index.mjs";
 import { noSuchProject } from "../../../src/membership/index.mjs";
@@ -12,7 +14,7 @@ import { noSuchStandard } from "../../../src/standards/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 
 /** An answer of this module as these tests read a refusal: whether it holds, its code, and its row's code, check and
- *  translation. @typedef {{ok?: unknown, reason?: unknown, code?: unknown, check?: unknown, translation?: unknown}} Answer */
+ *  translation, each read by name. @typedef {{[member: string]: unknown}} Answer */
 /** @param {string} code @returns {code is keyof typeof CONFORMANCE_CHECKS} */
 const isCheck = (code) => code in CONFORMANCE_CHECKS;
 /** @param {Answer} r @param {string} code */
@@ -46,9 +48,10 @@ test("R1 R25: refusals in R1's order, each asked only once the ones before it pa
   const unpublished = "INQ-2026-0002-unpublished";
   w.inquiry(unpublished);
   /* every part wrong at once; each step mends the one refused, so the next in R1's order answers */
+  /** @type {DeterminationInput} */
   const bad = { author: MACHINE, viewer: V("olive"), project: "PROJ-2026-9999-none", act: {}, findings: [],
                 standards: [], rows: [], score: 3 };
-  /** Each refusal in R1's order, and the parts that mend it. @type {Array<[string, {[part: string]: unknown}]>} */
+  /** Each refusal in R1's order, and the parts that mend it. @type {Array<[string, DeterminationInput]>} */
   const steps = [
     ["MACHINE_CANNOT_DETERMINE", { author: V("olive") }],
     ["NO_SUCH_PROJECT", { project: proj }],
@@ -65,7 +68,7 @@ test("R1 R25: refusals in R1's order, each asked only once the ones before it pa
     ["UNCLEAR_NO_QUESTION", { questions: [{ question: "Was notice posted elsewhere?" }] }],
     ["SIGNIFICANCE_IS_A_MEMBERS_JUDGMENT", { score: undefined }],
   ];
-  /** @type {{[part: string]: unknown}} */
+  /** @type {DeterminationInput} */
   let cur = { ...bad };
   for (const [code, mend] of steps) {
     refused(nothing(w, () => w.c.determine(cur)), code);
@@ -77,10 +80,14 @@ test("R1 R25: refusals in R1's order, each asked only once the ones before it pa
      joined (D54: an administrator neither invited nor joined sees this hidden project only at EXISTENCE, so it is no
      longer the case that reaches here) */
   w.membership.projectInvite({ projectId: proj, handle: "h_sam", by: "olive", viewer: V("olive") });
-  refused(w.c.determine({ ...bad, author: V("sam"), viewer: V("sam"), project: proj }), "DETERMINATION_NOT_A_PARTICIPANT");
+  /** @type {DeterminationInput} */
+  const sam = { author: V("sam"), viewer: V("sam"), project: proj };
+  refused(w.c.determine({ ...bad, ...sam }), "DETERMINATION_NOT_A_PARTICIPANT");
   /* STANDARD_NOT_IN_FORCE sits between NO_SUCH_STANDARD and ROWS_INCOMPLETE */
   const old = w.standard("Repealed Code 1", { period: { from: "2001-01-01", to: "2010-12-31" } });
-  refused(w.c.determine({ ...cur, standards: [{ standard: old, outcome: "compliant" }], rows: [] }), "STANDARD_NOT_IN_FORCE");
+  /** @type {DeterminationInput} */
+  const repealed = { standards: [{ standard: old, outcome: "compliant" }], rows: [] };
+  refused(w.c.determine({ ...cur, ...repealed }), "STANDARD_NOT_IN_FORCE");
 });
 
 test("R1: NO_SUCH_PROJECT for an absent id, a bundle that is not a project and a project not seen, one answer; membership's existence answer for a discoverable one", () => {
@@ -283,9 +290,13 @@ test("R1: ROWS_INCOMPLETE for a standard with no row or a row missing what it re
                            [{ standard: std, outcome: "compliant" }, { standard: std, outcome: "noncompliant" }]])
     refused(nothing(w, () => w.c.determine(input({ standards }))), "OUTCOME_UNKNOWN");
   assert.deepEqual(OUTCOMES, ["compliant", "noncompliant", "unclear"]);
-  for (const outcome of OUTCOMES)
-    assert.equal(w.c.determine(input({ standards: [{ standard: std, outcome }],
-      ...(outcome === "unclear" ? { questions: [{ question: "Open?" }] } : {}) })).ok, true, outcome);
+  /** @type {Over} */
+  const open = { questions: [{ question: "Open?" }] };
+  for (const outcome of OUTCOMES) {
+    /** @type {Over} */
+    const given = { standards: [{ standard: std, outcome }] };
+    assert.equal(w.c.determine(input({ ...given, ...(outcome === "unclear" ? open : {}) })).ok, true, outcome);
+  }
 });
 
 test("R4: the outcome is given per standard and never composed; a disagreement with the rows is accepted and stated beside it, never corrected", () => {
@@ -481,14 +492,15 @@ test("R8: no input carries a significance, severity, priority, urgency, rank or 
   assert.deepEqual(SIGNIFICANCE_KEYS, ["significance", "severity", "priority", "urgency", "rank", "score"]);
   for (const key of SIGNIFICANCE_KEYS) {
     const base = input();
+    /** @type {DeterminationInput[]} */
     const places = [
       { ...base, [key]: "high" },
       { ...base, [key.toUpperCase()]: 1 },
-      { ...base, act: { ...base.act, [key]: 2 } },
-      { ...base, rows: [{ ...base.rows[0], [key]: "low" }] },
-      { ...base, standards: [{ ...base.standards[0], [key]: 5 }] },
-      { ...base, findings: [{ finding: F, [key]: 1 }] },
-      { ...base, questions: [{ question: "Q?", meta: { [key]: 1 } }] },
+      { ...base, .../** @type {Over} */ ({ act: { ...base.act, [key]: 2 } }) },
+      { ...base, .../** @type {Over} */ ({ rows: [{ ...base.rows[0], [key]: "low" }] }) },
+      { ...base, .../** @type {Over} */ ({ standards: [{ ...base.standards[0], [key]: 5 }] }) },
+      { ...base, .../** @type {Over} */ ({ findings: [{ finding: F, [key]: 1 }] }) },
+      { ...base, .../** @type {Over} */ ({ questions: [{ question: "Q?", meta: { [key]: 1 } }] }) },
     ];
     for (const inp of places) {
       const r = nothing(w, () => w.c.determine(inp));
@@ -508,6 +520,7 @@ test("R8: no input carries a significance, severity, priority, urgency, rank or 
 
 test("R1 R18: a determination carries at most the bounded number of findings, standards, rows, questions and evidence ids", () => {
   const { w, input, std, ev } = scene();
+  /** @type {{[part: string]: unknown[]}} */
   const over = {
     findings: Array(LIMITS.findings + 1).fill(F),
     standards: Array(LIMITS.standards + 1).fill({ standard: std, outcome: "noncompliant" }),
@@ -613,7 +626,7 @@ test("R30: determine and comparisonPropose ask every refusal that needs no measu
     assert.deepEqual(r, w.c.determine(make([words])), `${code}: the same answer as with no measure`);
   }
   /* a comparison: the project unseen and the cap */
-  /** @param {object} over */
+  /** @param {object} over @returns {ComparisonInput} */
   const cmp = (over) => ({ project: proj, act: input().act, standards: [std], rows: [measure], proposer: V("olive"),
                            viewer: V("olive"), ...over });
   for (const [code, over] of /** @satisfies {Array<[string, object]>} */ ([["NO_SUCH_PROJECT", { project: hidden, proposer: V("quinn"), viewer: V("quinn") }],

@@ -12,6 +12,7 @@ import { Conformance, CONFORMANCE_CHECKS, FINDING_KINDS, ADOPTION_KEYS, ACCEPTED
 import { ACCEPTED_WORK_CHECKS } from "../../../src/accepted-work/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 import { caseCheckOfNoSuchCase } from "../case-check/fixtures.mjs";
+/** @import { CureLinkInput } from "../../../src/conformance/index.mjs" */
 
 /* `r` is left unstated: it takes determine's answer, which conformance leaves unstated until events states its own
    (the conversion's ARCH rule). */
@@ -271,10 +272,12 @@ function cureScene() {
   const { w, std, ev, input } = s;
   const target = w.c.determine(input());
   const later = w.event(ev, { date: "2026-04-01" });
+  /** @param {object} [over] */
   const compliant = (over = {}) => input({ act: { ...input().act, event: later }, standards: [{ standard: std, outcome: "compliant" }],
                                            rows: [{ ...input().rows[0], reading: "aligns" }], ...over });
   const cure = w.c.determine(compliant());
   assert.deepEqual([target.ok, cure.ok], [true, true], JSON.stringify(cure).slice(0, 300));
+  /** @param {object} [over] @returns {CureLinkInput} */
   const link = (over = {}) => ({ determination: target.id, standard: std, cure: cure.id, author: V("olive"), viewer: V("olive"), ...over });
   return { ...s, target, cure, later, compliant, link };
 }

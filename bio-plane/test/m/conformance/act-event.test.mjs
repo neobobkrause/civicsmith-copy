@@ -4,7 +4,7 @@
    fixture's `offices` map given as `officeEntityOf`. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-/** @import { World } from "./fixture.mjs" */
+/** @import { World, Over } from "./fixture.mjs" */
 /** @import { Events, When } from "../../../src/events/index.mjs" */
 import { scene, storage, V, MACHINE, unstated } from "./fixture.mjs";
 import { Conformance, CONFORMANCE_CHECKS, ACT_ROLES, PARTICIPANTS_SAY, NO_OFFICE_ENTITY, ACTOR_BEFORE_ENTITIES,
@@ -120,6 +120,7 @@ test("R25: an absent entity_id is filled from the office entity seeded for that 
   assert.match(w.text(filled.id), new RegExp(office));
   assert.equal(w.c.determinationRead({ id: none.id, viewer: V("olive") }).act.actor.entity_id, null);
   /* another office's role and body is not filled from it (compliant: the standard does not bind that body, R27) */
+  /** @type {Over} */
   const clerk = { act: { ...input().act, actor: { role: "City Clerk", body: "Office of the Clerk" } },
                   standards: [{ standard: std, outcome: "compliant" }] };
   const other = w.c.determine(input(clerk));
