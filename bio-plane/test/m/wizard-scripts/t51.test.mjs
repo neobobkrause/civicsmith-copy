@@ -16,10 +16,13 @@ const HERE = fileURLToPath(new URL(".", import.meta.url));
 const SOURCE_DIR = join(HERE, "source");
 const GEN_DIR = fileURLToPath(new URL("../../../src/wizard-scripts/", import.meta.url));
 const BUILD = fileURLToPath(new URL("../../../src/wizard-scripts/build-data.mjs", import.meta.url));
+/** @param {string} f */
 const sha = (f) => createHash("sha256").update(readFileSync(join(SOURCE_DIR, f), "utf8"), "utf8").digest("hex");
+/** @param {...string} args */
 const run = (...args) => spawnSync(process.execPath, [BUILD, ...args], { encoding: "utf8" });
 
 test("R44 (T51; N1184, N858, N1046; DEC-340, U366; K3935; amends R41) the registry as re-taken at 8c5e692e19 held 77 screens, the four new being grouprules, counsel, hold and holdnotice, whose acts include writinghelp; the vendored copy of that commit's file and of 2a64c5ae77's are kept beside the current one, each older than it", () => {
+  /** @param {string} f */
   const at = (f) => JSON.parse(readFileSync(join(SOURCE_DIR, f), "utf8"));
   const earlier = at("registry-8c5e692e19.json");
   assert.equal(earlier.screens.length, 77);
@@ -38,12 +41,15 @@ test("R45 (T51 fix round; K4196, K4197; DEC-374 to DEC-384; K2241; amends R44) t
   assert.equal(SOURCES.registry.commit, "b1adf4236d");
   const file = JSON.parse(readFileSync(join(SOURCE_DIR, "registry.json"), "utf8"));
   const acts = file.screens.flatMap((s) => s.acts);
+  /** @param {string} status */
   const count = (status) => acts.filter((a) => a.status === status).length;
   assert.deepEqual([wz.SCREEN_REGISTRY.length, acts.length, count("declared"), count("function"), count("owed")], [91, 656, 452, 83, 121]);
   assert.equal(wz.SCREEN_REGISTRY.reduce((n, s) => n + s.acts.length, 0), file.screens.reduce((n, s) => n + new Set(s.acts.filter((a) => a.status !== "owed").map((a) => a.op)).size, 0),
     "registered acts are the declared and function acts, an op two acts of a screen share counted once (members: expertiseconfirm); the owed ones wait for their ops");
   assert.equal(new Set(file.screens.find((s) => s.id === "members").acts.map((a) => a.op)).size, file.screens.find((s) => s.id === "members").acts.length, "FR-49: the file at aa8bdcd0b4 lists expertiseconfirm once on members (the duplicate B9 reported is gone)");
-  assert.equal(wz.SCREEN_REGISTRY.find((s) => s.id === "members").acts.filter((op) => op === "expertiseconfirm").length, 1, "and the registry carries it once, so the release suite finds no repeated act");
+  const carried = wz.SCREEN_REGISTRY.find((s) => s.id === "members");
+  assert.ok(carried, "members: in SCREEN_REGISTRY");
+  assert.equal(carried.acts.filter((op) => op === "expertiseconfirm").length, 1, "and the registry carries it once, so the release suite finds no repeated act");
   assert.equal(wz.SCREEN_REGISTRY.reduce((n, s) => n + s.owed.length, 0), count("owed"), "every owed act is carried apart (R13)");
   for (const id of ["bias", "contradiction", "objective", "about-knocker", "leads", "watching"]) {
     const f = file.screens.find((s) => s.id === id);
@@ -64,9 +70,12 @@ test("R45 (T51 fix round; K4196, K4197; DEC-374 to DEC-384; K2241; amends R44) t
   const changed = lib.scripts.filter((k) => JSON.stringify(k.versions) !== JSON.stringify(before.scripts.find((x) => x.id === k.id).versions) || k.name !== before.scripts.find((x) => x.id === k.id).name).map((k) => k.id);
   assert.deepEqual(changed, ["WIZ-7db08189cc0e58c3"], "only the welcome wizard changed (DEC-384)");
   const welcome = wz.CIVICSMITH_LIBRARY.find((e) => e.id === "WIZ-7db08189cc0e58c3");
+  assert.ok(welcome, "the welcome wizard is in the library");
   assert.deepEqual([welcome.version, welcome.source, welcome.approved], [3, "1cc4a957f0", { by: "BOB", at: "2026-10-20", ruling: "K2241" }]);
-  assert.deepEqual(welcome.earlier.map((v) => v.version), [1, 2], "its earlier versions kept whole");
-  assert.notDeepEqual(welcome.earlier.at(-1).steps, welcome.steps, "control: version 3 differs from version 2");
+  assert.deepEqual(welcome.earlier?.map((v) => v.version), [1, 2], "its earlier versions kept whole");
+  const previous = welcome.earlier?.at(-1);
+  assert.ok(previous, "version 2 is kept");
+  assert.notDeepEqual(previous.steps, welcome.steps, "control: version 3 differs from version 2");
   for (const e of wz.CIVICSMITH_LIBRARY.filter((x) => x.id !== welcome.id)) assert.notEqual(e.source, "1cc4a957f0", `${e.id}: not re-taken`);
 
   const ok = run("--check");
@@ -92,6 +101,7 @@ test("R45 amended (T51 FR-49; K4204; DEC-386; amends R45) the registry is re-tak
   assert.deepEqual(wz.SCREEN_REGISTRY_SOURCE, { commit: "b1adf4236d", path: "docs/development/ux-substrate/screens/registry.json", sha256: sha("registry.json") });
   assert.notEqual(wz.SCREEN_REGISTRY_SOURCE.commit, "1cc4a957f0", "control: the previous pin is replaced");
   const members = wz.SCREEN_REGISTRY.find((s) => s.id === "members");
+  assert.ok(members, "members: in SCREEN_REGISTRY");
   assert.ok(members.owed.some((o) => o.op === "expertisewithdraw"), "members owes expertisewithdraw (DEC-386)");
   assert.ok(!members.acts.includes("expertisewithdraw"), "owed, never served as an op before its declaration");
 });
@@ -99,9 +109,12 @@ test("R45 amended (T51 FR-49; K4204; DEC-386; amends R45) the registry is re-tak
 test("R47 (T51 fix round 2; K4311; DEC-394; amends R45; amended by R48) the registry was re-taken at 0310c4953d: that file, kept whole beside the carried one, holds 83 screens and 563 acts (433 declared, 83 function, 47 owed); the acts DEC-394 draws are registered on their screens (casedrafts on case-editor, ceremony and review-copy; heldcaptures on project; capturerequests on capture; resolvetestify on document); its owed contradictionflag is carried apart on document (R13); capture's three owed capturecredential acts stay owed (R13); the vendored copy at 09fbb247eb is kept whole (556 acts); control: the carried pin has moved on from 0310c4953d (R48)", () => {
   const earlier = JSON.parse(readFileSync(join(SOURCE_DIR, "registry-0310c4953d.json"), "utf8"));
   const acts = earlier.screens.flatMap((s) => s.acts);
+  /** @param {string} status */
   const count = (status) => acts.filter((a) => a.status === status).length;
   assert.deepEqual([earlier.screens.length, acts.length, count("declared"), count("function"), count("owed")], [83, 563, 433, 83, 47]);
+  /** @param {string} id */
   const screen = (id) => earlier.screens.find((s) => s.id === id);
+  /** @param {string} id @param {string} op */
   const served = (id, op) => screen(id).acts.some((a) => a.op === op && a.status !== "owed");
   for (const id of ["case-editor", "ceremony", "review-copy"]) assert.ok(served(id, "casedrafts"), `${id}: casedrafts is registered (DEC-394)`);
   assert.ok(served("project", "heldcaptures"), "project: heldcaptures is registered (DEC-394)");
@@ -120,10 +133,12 @@ test("R48 (T51 fix round 2; U431, DEC-396; amends R47) the registry is re-taken 
   assert.equal(SOURCES.registry.commit, "b1adf4236d");
   const file = JSON.parse(readFileSync(join(SOURCE_DIR, "registry.json"), "utf8"));
   const acts = file.screens.flatMap((s) => s.acts);
+  /** @param {string} status */
   const count = (status) => acts.filter((a) => a.status === status).length;
   assert.deepEqual([wz.SCREEN_REGISTRY.length, acts.length, count("declared"), count("function"), count("owed")], [91, 656, 452, 83, 121]);
   assert.equal(new Set(acts.filter((a) => a.status === "owed").map((a) => a.op)).size, 105, "105 owed ops at b1adf4236d");
-  const screen = (id) => wz.SCREEN_REGISTRY.find((s) => s.id === id);
+  /** @param {string} id */
+  const screen = (id) => { const s = wz.SCREEN_REGISTRY.find((x) => x.id === id); assert.ok(s, `${id}: in SCREEN_REGISTRY`); return s; };
   assert.ok(screen("document").acts.includes("contradictionflag"), "document: contradictionflag is a registered act (DEC-396)");
   assert.ok(!screen("document").owed.some((o) => o.op === "contradictionflag"), "document: contradictionflag is no longer carried as owed");
   assert.ok(!wz.SCREEN_REGISTRY.some((s) => s.owed.some((o) => /contradictionflag/.test(o.op))), "control: no owed row names contradictionflag under any prefix");

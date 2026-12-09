@@ -18,6 +18,7 @@ const F = V("frank"), G = V("gwen"), A = V("alice"), E = V("erin"), D = V("dave"
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 const SOURCE_DIR = join(HERE, "source");
 const GEN_DIR = fileURLToPath(new URL("../../../src/wizard-scripts/", import.meta.url));
+/** @param {string} f */
 const src = (f) => readFileSync(join(SOURCE_DIR, f), "utf8");
 const REG_FILE = JSON.parse(src("registry.json")), LIB_T50 = JSON.parse(src("library-7be06eb4cb.json"));
 const COMMIT = "2a64c5ae77";
@@ -36,19 +37,25 @@ const OWED_NOW = OWED_OPS.filter((op) => !INSTALL.includes(op));
 /* every declared and function act of the file: the member op table once the owed acts are not yet declared */
 const DECLARED_OPS = [...new Set(REG_FILE.screens.flatMap((f) => f.acts.filter((a) => a.status !== "owed").map((a) => a.op)))];
 const ALL_OPS = [...DECLARED_OPS, ...OWED_OPS];
+/** @param {string} n */
 const by = (n) => wz.CIVICSMITH_LIBRARY.find((e) => e.name === n);
 
+/** @param {...string} args */
 const run = (...args) => spawnSync(process.execPath, [join(GEN_DIR, "build-data.mjs"), ...args], { encoding: "utf8" });
+/** @param {string} text */
 const flip = (text) => { const i = Math.floor(text.length / 2); return text.slice(0, i) + (text[i] === "a" ? "b" : "a") + text.slice(i + 1); };
+/** @param {(dir: string) => void} fn */
 function scratch(fn) {
   const dir = mkdtempSync(join(tmpdir(), "wizard-scripts-"));
   try { return fn(dir); } finally { rmSync(dir, { recursive: true, force: true }); }
 }
+/** @param {string} from @param {string} to @param {ReadonlyArray<string>} names */
 const copy = (from, to, names) => { for (const n of names) copyFileSync(join(from, n), join(to, n)); };
 
 /* A world over the carried registry and library, with the ops of `ops` declared. */
-function real({ ops = ALL_OPS, ...opts } = {}) {
-  const w = world({ register: false, ...opts });
+/** @param {{ops?: ReadonlyArray<string>}} [arg] */
+function real({ ops = ALL_OPS } = {}) {
+  const w = world({ register: false });
   w.member("frank");
   w.member("erin", { role: "admin" });
   const r = w.wz.wizardRegister({ ops });
@@ -88,7 +95,9 @@ test("R41 (T50; N1130; DEC-266, DEC-279, DEC-281; K2241) build-data.mjs --check 
     assert.equal(reg.status, 1);
     assert.ok(reg.stderr.includes("screen-registry.mjs") || /not valid JSON|JSON/.test(reg.stderr), reg.stderr.slice(0, 200));
     copyFileSync(join(SOURCE_DIR, SOURCES.registry.file), join(from, SOURCES.registry.file));
-    const newest = SOURCES.newer.at(-1).file;
+    const last = SOURCES.newer.at(-1);
+    assert.ok(last);
+    const newest = last.file;
     writeFileSync(join(from, newest), src(newest).replace("Check you have what is needed", "Check you have what is neededs"));
     const lib = run("--check", "--from", from);
     assert.equal(lib.status, 1, "the library re-taken from the design commit, one byte changed");
@@ -101,6 +110,7 @@ test("R41 (T50; N1130; DEC-266, DEC-279, DEC-281; K2241) build-data.mjs --check 
     for (const name of GENERATED) assert.equal(readFileSync(join(out, name), "utf8"), readFileSync(join(GEN_DIR, name), "utf8"), `${name}: what the command writes is what is committed`);
   });
   /* each generated file names the source it comes from: the commit, the path and the file's SHA-256 */
+  /** @param {string} f */
   const sha = (f) => createHash("sha256").update(src(f), "utf8").digest("hex");
   assert.deepEqual(wz.SCREEN_REGISTRY_SOURCE, { commit: REG_COMMIT, path: "docs/development/ux-substrate/screens/registry.json", sha256: sha("registry.json") });
   assert.deepEqual(wz.FRONT_DOORS_SOURCE, { commit: FIX, path: "docs/development/ux-substrate/screens/library.json", sha256: sha("library-1cc4a957f0.json") });
@@ -118,6 +128,7 @@ test("R41 (T50; DEC-266, DEC-279, DEC-281) SCREEN_REGISTRY is the registry at th
   assert.equal(OWED_OPS.length, 105, "121 owed acts name 105 ops: updatelater, taskdecide and others are owed on more than one screen");
   REG_FILE.screens.forEach((f, i) => {
     const s = wz.SCREEN_REGISTRY[i];
+    assert.ok(s, f.id);
     assert.deepEqual([s.id, s.name, s.purpose], [f.id, f.name, f.purpose], f.id);
     assert.deepEqual(s.acts, [...new Set(f.acts.filter((a) => a.status !== "owed").map((a) => a.op))], `${f.id}: its declared and function acts, in the file's order`);
     assert.deepEqual(s.owed.map((o) => o.op), f.acts.filter((a) => a.status === "owed").map((a) => OWED.exec(a.op)[1]), `${f.id}: its owed acts`);
@@ -163,6 +174,7 @@ test("R41 (T50; N1130; K3674) the check that every registry act has a declaratio
 });
 
 test("R41 (T50; N1130; R13) each of the owed acts the file names is registered as its op once the op table declares it, at its place in the file's order, and not before: watchitem, secondlook, projectstakeset, actionstake and actioninquiry, with aliaswithdraw, updatestart, updatelater, updateskip, founderhandleset and passwordresetlink; the installer's four are registered only if a table were to declare them", () => {
+  /** @param {string} op */
   const where = (op) => status("owed").filter(([, o]) => OWED.exec(o)[1] === op).map(([screen]) => screen);
   const base = real({ ops: DECLARED_OPS });
   const none = new Map(base.wz.registeredScreens().map((s) => [s.id, s.acts]));
@@ -207,7 +219,9 @@ test("R41 (T50; N1130; R37) the front doors are regenerated from the file's door
   scratch((from) => {
     copy(SOURCE_DIR, from, readdirSync(SOURCE_DIR));
     const without = { ...LIB_T50, doors: LIB_T50.doors.filter((d) => d.door !== "elsewhere") };
-    writeFileSync(join(from, SOURCES.newer.at(-1).file), JSON.stringify(without));
+    const last = SOURCES.newer.at(-1);
+    assert.ok(last);
+    writeFileSync(join(from, last.file), JSON.stringify(without));
     scratch((out) => {
       assert.equal(run("--from", from, "--out", out).status, 0);
       const text = readFileSync(join(out, "front-doors.mjs"), "utf8");
@@ -227,6 +241,7 @@ test("R42 (T50; N1130; DEC-266, DEC-279, DEC-281; K2241) the library is re-taken
   assert.deepEqual(LIB_T50.scripts.map((k) => k.versions.length), LIB_T50.scripts.map(() => 1), "one version in the file each");
   LIB_R45.scripts.forEach((k, i) => {
     const e = wz.CIVICSMITH_LIBRARY[i];
+    assert.ok(e, k.name);
     assert.deepEqual([e.id, e.name, e.start, e.steps], [k.id, k.name, k.start, fileSteps(k)], `${k.name}: the latest version is the file's, step by step`);
   });
   const gained = wz.CIVICSMITH_LIBRARY.filter((e) => e.source === COMMIT), same = wz.CIVICSMITH_LIBRARY.filter((e) => e.source !== COMMIT && e.source !== FIX);
@@ -235,14 +250,16 @@ test("R42 (T50; N1130; DEC-266, DEC-279, DEC-281; K2241) the library is re-taken
   assert.deepEqual(same.map((e) => e.name).sort(), ["Build a timeline", "Check a claim", "Follow a proceeding", "Follow the money", "Keep asking this", "Pick up a plan", "Your first question"]);
   for (const e of gained) {
     assert.deepEqual([e.author, e.approved, e.origin, e.scope], ["civicsmith", { by: "BOB", at: "2026-10-17", ruling: "K2241" }, "civicsmith", "group"], e.name);
-    assert.ok(e.earlier.length >= 1 && e.earlier.at(-1).version === e.version - 1, `${e.name}: the version it follows kept`);
-    assert.notDeepEqual(e.earlier.at(-1).steps, e.steps, `${e.name}: it differs from the one it follows`);
+    const last = e.earlier?.at(-1);
+    assert.ok(last && last.version === e.version - 1, `${e.name}: the version it follows kept`);
+    assert.notDeepEqual(last.steps, e.steps, `${e.name}: it differs from the one it follows`);
   }
   for (const e of same) assert.deepEqual([e.source === COMMIT, e.approved.at === "2026-10-17"], [false, false], `${e.name}: kept as it was`);
   /* the four renamed scripts */
-  const renamed = { "Say who your team is": "Say who your group is", "Update your team's Civicsmith": "Update your group's Civicsmith",
-                    "Use another team's case": "Use another group's case", "Comment for the team": "Comment for the group" };
-  for (const [now, was] of Object.entries(renamed)) {
+  /** @type {ReadonlyArray<[string, string]>} */
+  const renamed = [["Say who your team is", "Say who your group is"], ["Update your team's Civicsmith", "Update your group's Civicsmith"],
+                   ["Use another team's case", "Use another group's case"], ["Comment for the team", "Comment for the group"]];
+  for (const [now, was] of renamed) {
     const e = by(now);
     assert.ok(e && gained.includes(e), `${now}: carried under the file's name and gained a version`);
     assert.ok(!wz.CIVICSMITH_LIBRARY.some((x) => x.name === was), `${was}: no longer a name in the library`);
@@ -271,6 +288,8 @@ test("R42 control: a step naming an op that is neither declared nor owed fails R
   assert.deepEqual(wz.requiredFailures({ screens: wz.SCREEN_REGISTRY, ops: ALL_OPS, machineRefused: ["publish"], machineDrafts: [],
                                          irreversible: ["publish", "publishat", "publishatmove"], library: wz.CIVICSMITH_LIBRARY }), []);
   const setup = by("Set up and claim");
+  assert.ok(setup);
+  /** @param {string} id @param {ReadonlyArray<unknown>} steps */
   const broken = (id, steps) => wz.CIVICSMITH_LIBRARY.map((e) => (e.id === id ? { ...e, steps } : e));
   const bad = [...setup.steps.slice(0, 4), step("install", "nosuchop"), ...setup.steps.slice(4)];
   const fails = wz.requiredFailures({ screens: wz.SCREEN_REGISTRY, ops: ALL_OPS, machineRefused: ["publish"], machineDrafts: [],
@@ -278,6 +297,7 @@ test("R42 control: a step naming an op that is neither declared nor owed fails R
   assert.deepEqual(fails.map((f) => [f.name, f.refusal.code, f.refusal.step]), [["Set up and claim", "WIZARD_ACT_UNKNOWN", 5]]);
   /* an op owed and not yet declared is no better: the update script's step on updatestart fails R12 until it is declared, and, being optional, blocks no release */
   const update = by("Update your team's Civicsmith");
+  assert.ok(update);
   assert.deepEqual(wz.requiredFailures({ screens: wz.SCREEN_REGISTRY, ops: DECLARED_OPS, machineRefused: [], machineDrafts: [], irreversible: [], library: wz.CIVICSMITH_LIBRARY }), [],
                    "the required flows walk no owed op");
   assert.deepEqual(wz.checkScript(update.steps, { screens: wz.SCREEN_REGISTRY, ops: DECLARED_OPS, offered: [] }).refusals.map((f) => [f.code, f.step]), [["WIZARD_ACT_UNKNOWN", 2]]);
@@ -285,14 +305,17 @@ test("R42 control: a step naming an op that is neither declared nor owed fails R
   /* offered: the group's world withholds the script with the unknown op */
   const w = world({ register: false });
   w.member("frank");
-  w.wz.wizardRegister({ ops: ALL_OPS, library: broken(by("Your ties").id, [step("ties", "nosuchop"), step("ties", null)]) });
-  assert.ok(!w.wz.wizardsAt({ screen: "ties", viewer: F }).scripts.some((s) => s.id === by("Your ties").id), "withheld");
+  const ties = by("Your ties");
+  assert.ok(ties);
+  w.wz.wizardRegister({ ops: ALL_OPS, library: broken(ties.id, [step("ties", "nosuchop"), step("ties", null)]) });
+  assert.ok(!w.wz.wizardsAt({ screen: "ties", viewer: F }).scripts.some((s) => s.id === ties.id), "withheld");
 });
 
 test("R43 (T50; N1194; amends R10) a saved draft is listed: wizards({state: \"draft\"}) lists it to its author, to the owners of its project and to administrators who may see the project, and to no other member; controls: a second member of the project does not list it, a member outside the project does not, an administrator neither invited nor joined to a hidden project does not (D54), and a draft never saved (a refused start, a refused revision) lists to no one", () => {
   const w = seeded();
   w.member("gwen"); w.join(w.P, "gwen");
   w.join(w.P, "erin", "invited");   /* D54: the administrator is invited, so she may see the hidden project */
+  /** @param {string} viewer */
   const ids = (viewer) => w.wz.wizards({ state: "draft", viewer }).scripts.map((s) => s.id);
   /* she saves a draft: a recording, then a revision of its steps */
   const saved = draft(w, { who: "frank", name: "Frank's saved draft" });
@@ -320,8 +343,10 @@ test("R43 (T50; N1194; amends R10) a saved draft is listed: wizards({state: \"dr
   assert.deepEqual([blank.ok, blank.code], [false, "WIZARD_EDITOR_NOT_GRANTED"]);
   const carried = w.wz.wizardDraft({ project: w.P, name: "Never saved either", recorded: [{ screen: "case-home", act: "casenote", text: "typed" }], author: G, viewer: G });
   assert.deepEqual([carried.ok, carried.code], [false, "WIZARD_RECORDING_CARRIES_VALUES"]);
-  const mine = draft(w, { who: "gwen", name: "Gwen's saved draft", steps: [STEPS[0]] });
-  const added = w.wz.wizardRevise({ version: mine.version, steps: [STEPS[0], step("publish", "publish")], author: G, viewer: G });
+  const first = STEPS[0];
+  assert.ok(first);
+  const mine = draft(w, { who: "gwen", name: "Gwen's saved draft", steps: [first] });
+  const added = w.wz.wizardRevise({ version: mine.version, steps: [first, step("publish", "publish")], author: G, viewer: G });
   assert.deepEqual([added.ok, added.code], [false, "WIZARD_EDITOR_NOT_GRANTED"]);
   assert.deepEqual(ids(G), [mine.script], "gwen lists only the draft she saved");
   assert.deepEqual(ids(A).sort(), [saved.script, mine.script].sort(), "the owner lists both saved drafts and nothing of the refused starts");
