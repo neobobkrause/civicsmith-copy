@@ -13,7 +13,7 @@ import { INTERNAL as DUTIES_INTERNAL } from "../../../src/duties/index.mjs";
 import { standardsIn as standardsInFixture } from "../standards/fixtures.mjs";
 import { AS_OF } from "../duties/fixtures.mjs";
 /** @import { WorldOptions, HeldPolicy, HeldPlan } from "./fixture.mjs" */
-/** @import { Following, FollowRecorded } from "../../../src/following/index.mjs" */
+/** @import { Following, FollowRecorded, TickRead } from "../../../src/following/index.mjs" */
 /** @import { FollowRefusal } from "../../../src/following/checks.mjs" */
 /** @import { NoSuchEntityRefusal, NotAProceedingRefusal } from "../../../src/entities/index.mjs" */
 
@@ -31,8 +31,9 @@ const PAGE = "https://ellery.example/clerk/notices";
 const WATCH_KINDS = ["follow", "address", "duty", "question"];
 /** An answer's code, or its reason where it has none. @param {{ok?: unknown, code?: unknown, reason?: unknown} | null | undefined} r */
 const code = (r) => r && (r.code ?? r.reason);
-/** A follow act's follow, read as the act answers it: undefined where it answers none (a refusal names none).
- *  @param {FollowRefusal | NoSuchEntityRefusal | NotAProceedingRefusal | FollowRecorded} r @returns {unknown} */
+/** A follow act's follow, or the follow a tick's read names, read as the act or the tick answers it: undefined where it
+ *  answers none (a refusal, or a per-meeting capture's read, names none).
+ *  @param {FollowRefusal | NoSuchEntityRefusal | NotAProceedingRefusal | FollowRecorded | TickRead} r @returns {unknown} */
 const followOf = (r) => ("follow" in r ? r.follow : undefined);
 
 /* A project (alice its owner, bob joined), a bundle in it, and an open plan PL-1 of that project with one matter. */
@@ -125,12 +126,12 @@ test("R22 after its end day a follow is ended by itself, once, ended_by null and
   const past = followOf(w.f.followBody({ body: b, from: "2026-08-01", until: "2026-08-31", author: MEMBER, viewer: MEMBER }));
   /* the 7th is still its last day: read */
   const t1 = await w.f.followTick(T0 + DAY);
-  assert.ok(t1.read.some((x) => x.follow === short));
+  assert.ok(t1.read.some((x) => followOf(x) === short));
   w.t = T0 + 2 * DAY;
   const t2 = await w.f.followTick(w.t);
-  assert.equal(t2.read.some((x) => x.follow === short), false, "ended: read no more");
-  assert.ok(t2.read.some((x) => x.follow === long), "control: a later end is still read");
-  assert.ok(t2.read.some((x) => x.follow === past), "a body's past read period, with no ends, is still due");
+  assert.equal(t2.read.some((x) => followOf(x) === short), false, "ended: read no more");
+  assert.ok(t2.read.some((x) => followOf(x) === long), "control: a later end is still read");
+  assert.ok(t2.read.some((x) => followOf(x) === past), "a body's past read period, with no ends, is still due");
   const ended = w.f.follows({ viewer: MEMBER, ended: true }).items.find((i) => ("follow" in i ? i.follow : undefined) === short);
   assert.ok(ended && "follow" in ended);
   assert.deepEqual([ended.ends, ended.ended_at, ended.ended_by, ended.ended_reason, ended.next_due],

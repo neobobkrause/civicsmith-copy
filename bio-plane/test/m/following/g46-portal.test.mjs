@@ -7,7 +7,7 @@ import { readDataset } from "../../../src/following/snapshot.mjs";
 import { world, MEMBER, T0, DAY } from "./fixture.mjs";
 /** @import { KeyedRow } from "../../../src/following/snapshot.mjs" */
 /** @import { FollowRefusal } from "../../../src/following/checks.mjs" */
-/** @import { FollowRecorded, FollowHeld, Snapshots, SnapshotDiffAnswer } from "../../../src/following/index.mjs" */
+/** @import { FollowRecorded, FollowHeld, Snapshots, SnapshotDiffAnswer, TickRead, TickCapture } from "../../../src/following/index.mjs" */
 /** What these tests read of one snapshot `snapshots` lists. @typedef {{seq: number, why?: string | undefined}} ListedSnapshot */
 /** A snapshot's pieces as these tests read them back from `portal_snapshot_parts`. @typedef {{parts: {chunk: string}[]}} StoredPieces */
 
@@ -36,6 +36,21 @@ function snapshotsOf(r) {
   if (!r.ok) assert.fail(`refused: ${JSON.stringify(r)}`);
   return r;
 }
+/** A list's first entry, read only where one is listed (the test fails where none is, as a read of its member would).
+ *  @template T @param {T[]} list @returns {T} */
+function firstOf(list) {
+  const x = list[0];
+  assert.ok(x !== undefined, "an entry is listed");
+  return x;
+}
+/** The snapshot a tick's capture wrote, failing the test where it is no portal's capture: there the old read answered
+ *  undefined, never the snapshot the test expects. @param {TickCapture} c @returns {number} */
+function snapshotOf(c) {
+  if (!("snapshot" in c)) assert.fail(`no snapshot captured: ${JSON.stringify(c)}`);
+  return c.snapshot;
+}
+/** The first subject's read of a tick. @param {{read: TickRead[]}} t @returns {TickRead} */
+const firstRead = (t) => firstOf(t.read);
 
 /* the J7 shape: a 1,500,035 B portal CSV of 24,121 rows (the last row's note is padded to land the exact size) */
 /** @param {{rows?: number, size?: number, changed?: boolean}} [options] @returns {string} */
@@ -81,7 +96,7 @@ test("R10 R11 G46: a 1.5 MB portal CSV (24,121 rows) is snapshotted in pieces wh
   assert.equal(Buffer.byteLength(csv), 1_500_035);
   const t1 = await tick(0, csv);
   assert.deepEqual(t1.failed, [], "the tick is not failed by a value over the platform's bound");
-  assert.equal(t1.captured[0].snapshot, 1);
+  assert.equal(snapshotOf(firstOf(t1.captured)), 1);
   const s1 = stored(1);
   const want = readDataset(csv).rows;
   assert.ok(want);
@@ -102,7 +117,7 @@ test("R10 R11 G46: a 1.5 MB portal CSV (24,121 rows) is snapshotted in pieces wh
   assert.ok(biggest < MIB, `the largest bound value is ${biggest} B, under 1 MiB`);
   /* the same capture read again lands nothing new */
   const t3 = await tick(2);
-  assert.equal(t3.read[0].outcome, "unchanged");
+  assert.equal(firstRead(t3).outcome, "unchanged");
   assert.equal(w.rows(`SELECT 1 FROM portal_snapshots`).length, 2);
 });
 
@@ -188,11 +203,11 @@ test("R10 G46 repair: a capture held without its snapshot is written once on the
   /* the stored state of a follow failed for this cause: the capture held, no snapshot */
   w.st.sql.exec(`DELETE FROM portal_snapshots WHERE follow_id=?`, follow);
   const t2 = await tick(1);
-  assert.equal(t2.read[0].outcome, "captured");
-  assert.equal(t2.captured[0].snapshot, 1);
+  assert.equal(firstRead(t2).outcome, "captured");
+  assert.equal(snapshotOf(firstOf(t2.captured)), 1);
   assert.equal(stored(1).snap.rows, JSON.stringify(readDataset(csv).rows));
   const t3 = await tick(2);
-  assert.equal(t3.read[0].outcome, "unchanged");
+  assert.equal(firstRead(t3).outcome, "unchanged");
   assert.equal(w.rows(`SELECT 1 FROM portal_snapshots`).length, 1, "nothing written twice");
 });
 
@@ -209,7 +224,7 @@ test("R10 G46 atomic: a throw while the second piece is written leaves neither t
   assert.equal(w.rows(`SELECT 1 FROM portal_snapshots`).length, 0, "no snapshot row");
   assert.equal(w.rows(`SELECT 1 FROM portal_snapshot_parts`).length, 0, "no piece");
   const t2 = await tick(1);
-  assert.equal(t2.read[0].outcome, "captured", "the capture held without its snapshot is written");
+  assert.equal(firstRead(t2).outcome, "captured", "the capture held without its snapshot is written");
   assert.deepEqual(JSON.parse(joined(stored(1))), readDataset(csv).rows);
   assert.equal(snapshotsOf(w.f.snapshots({ follow, viewer: MEMBER })).snapshots.length, 1);
 });

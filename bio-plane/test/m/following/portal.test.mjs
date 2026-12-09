@@ -54,7 +54,10 @@ test("R10 followPortal follows a dataset keyed to its normalised query with a de
   w.serve(keyed, [{ id: "1", status: "open" }, { id: "2", status: "open" }]);
   const t = await w.f.followTick(T0);
   const c = t.captured[0];
+  assert.ok(c);
   assert.equal(c.kind, "portal");
+  /* a capture with no snapshot fails the comparison below, as its undefined `snapshot` would */
+  if (!("snapshot" in c)) assert.fail(`no snapshot captured: ${JSON.stringify(c)}`);
   assert.equal(c.snapshot, 1);
   assert.deepEqual(c.valid, { from: "2026-10-06T12:00:00", to: "2026-10-06T12:00:00", precision: "second", zone: "UTC" });
   assert.equal(validAt({ valid: c.valid }, { value: "2026-10-06T12:00:00", precision: "second", zone: "UTC" }), "in");

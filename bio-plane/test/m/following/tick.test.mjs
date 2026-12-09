@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, body, MEMBER, OUTSIDER, MACHINE, T0, DAY } from "./fixture.mjs";
 import { FOLLOWING_TABLES } from "../../../src/following/index.mjs";
-/** @import { Following, FollowListener } from "../../../src/following/index.mjs" */
+/** @import { Following, FollowListener, TickRead } from "../../../src/following/index.mjs" */
 /** @import { ListenerRefused } from "../../../src/member-roster/index.mjs" */
 
 /** The part of a world the helpers use: following over it. @typedef {{readonly f: Following}} FollowingWorld */
@@ -21,6 +21,12 @@ const reg = (w, n, x = {}) => w.f.followRegister({ address: REG(n), author: MEMB
 /** The reason of an act's answer: a refusal's, none when the act was recorded (read as before: absent is undefined).
  *  @param {object} r @returns {unknown} */
 const reasonOf = (r) => ("reason" in r ? r.reason : undefined);
+/** The follow a tick's read names, failing the test where it names none (a per-meeting capture's read): there the old
+ *  read answered undefined, which none of the follows the test expects is. @param {TickRead} r @returns {number} */
+const followOfRead = (r) => {
+  if (!("follow" in r)) assert.fail(`no follow read: ${JSON.stringify(r)}`);
+  return r.follow;
+};
 
 test("R12 due while any follow or per_meeting capture is due; wake is the earliest instant one falls due, or null; a follow is due daily from its last read unless it names a longer cadence", async () => {
   const w = world();
@@ -55,21 +61,21 @@ test("R13 a tick reads at most 50 due subjects, oldest due first or in the rank'
   assert.deepEqual(Object.keys(t).sort(), ["at", "captured", "configured", "epoch", "failed", "member_act_required", "paused", "read", "unscheduled"].sort());
   assert.equal(t.configured, true);
   assert.equal(t.read.length, 50);
-  assert.deepEqual(t.read.map((r) => r.follow), Array.from({ length: 50 }, (_, i) => i + 1), "never read, then by id");
+  assert.deepEqual(t.read.map(followOfRead), Array.from({ length: 50 }, (_, i) => i + 1), "never read, then by id");
   /* the five left over are the oldest due on the next tick */
   const t2 = await w.f.followTick(T0 + 1000);
-  assert.deepEqual(t2.read.map((r) => r.follow), [51, 52, 53, 54, 55]);
+  assert.deepEqual(t2.read.map(followOfRead), [51, 52, 53, 54, 55]);
   /* the rank's order, offered as {kind, id, waitingSince} */
   let offered = null;
   const rank = (items) => { offered = items; return [...items].reverse(); };
   const t3 = await w.f.followTick(T0 + DAY + 5000, rank);
   assert.equal(offered.length, 55);
   assert.deepEqual([offered[0].kind, offered[0].id, offered[0].waitingSince], ["follow:register", "follow:1", T0 + DAY]);
-  assert.deepEqual(t3.read.slice(0, 3).map((r) => r.follow), [55, 54, 53]);
+  assert.deepEqual(t3.read.slice(0, 3).map(followOfRead), [55, 54, 53]);
   /* a throwing rank leaves the order read */
   const t4 = await w.f.followTick(T0 + 3 * DAY, () => { throw new Error("x"); });
   assert.ok(t4.read[0]);
-  assert.equal(t4.read[0].follow, 1);
+  assert.equal(followOfRead(t4.read[0]), 1);
   /* a retry under an open epoch reads no subject twice: one failed, so the epoch stays open */
   const w2 = world();
   reg(w2, 1); reg(w2, 2);

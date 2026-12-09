@@ -86,7 +86,7 @@ test("R20 the tick reads a watch every 7 days as a capture through acquire attri
   assert.equal(w.fetches.length, 0);
   w.t = DUE;
   const t1 = await w.f.followTick(w.t);
-  assert.deepEqual(t1.read.map((r) => [r.kind, r.outcome]), [["policy", "unchanged"]]);
+  assert.deepEqual(t1.read.map((r) => ["kind" in r ? r.kind : undefined, r.outcome]), [["policy", "unchanged"]]);
   const o = w.fetches[0];
   assert.deepEqual([o.cls, o.captureRequest.locator, o.captureRequest.purpose, o.captureRequest.heldSha, o.captureRequest.credential],
                    ["daemon", ADDR, "following", sha(V1), undefined], "a daemon read, conditional on the bytes held, with no credential");
@@ -98,7 +98,10 @@ test("R20 the tick reads a watch every 7 days as a capture through acquire attri
   const t2 = await w.f.followTick(w.t);
   assert.equal(t2.captured.length, 1);
   assert.ok(t2.captured[0]);
-  assert.deepEqual([t2.captured[0].standard, t2.captured[0].capture, t2.captured[0].before.capture], ["STD-2026-0001-policy", sha(V2), sha(V1)]);
+  const c2 = t2.captured[0];
+  /* only a policy's new version holds the one before it: without it, the old read of its capture threw */
+  if (!("before" in c2) || !c2.before) assert.fail(`no version before: ${JSON.stringify(c2)}`);
+  assert.deepEqual([c2.standard, c2.capture, c2.before.capture], ["STD-2026-0001-policy", sha(V2), sha(V1)]);
   assert.equal(w.landed.length, 1);
   assert.equal(w.landed[0].request.target, null, "a new capture, never replacing the earlier one");
   assert.ok(w.landed[0].say.notes.includes(word("following.text.group_standing_watch")));
@@ -124,8 +127,9 @@ test("R20 an address that does not answer is recorded failed with its reason and
   const t = await w.f.followTick(w.t);
   assert.equal(t.failed.length, 1);
   assert.ok(t.failed[0]);
-  assert.deepEqual([t.failed[0].standard, t.failed[0].reason], ["STD-2026-0001-policy", "FETCH_FAILED"]);
-  assert.deepEqual(t.member_act_required.map((m) => [m.standard, m.gate]).sort(), [["STD-2026-0002-policy", "paywalled"], ["STD-2026-0003-policy", "reading_room"]]);
+  const f0 = t.failed[0];
+  assert.deepEqual(["standard" in f0 ? f0.standard : undefined, f0.reason], ["STD-2026-0001-policy", "FETCH_FAILED"]);
+  assert.deepEqual(t.member_act_required.map((m) => ["standard" in m ? m.standard : undefined, m.gate]).sort(), [["STD-2026-0002-policy", "paywalled"], ["STD-2026-0003-policy", "reading_room"]]);
   assert.deepEqual(w.fetches.map((o) => o.captureRequest.locator), [ADDR], "nothing gated is fetched");
   const listed = watches(w);
   assert.equal(listed.length, 3, "still watched");
@@ -138,7 +142,7 @@ test("R20 an address that does not answer is recorded failed with its reason and
   assert.equal(w.f.followDue(w.t + 1000), false, "a failed read is not retried before 7 days");
   w.serve(ADDR, V1);
   w.t = DUE + 7 * DAY;
-  assert.deepEqual((await w.f.followTick(w.t)).read.find((r) => r.standard === "STD-2026-0001-policy").outcome, "unchanged");
+  assert.deepEqual((await w.f.followTick(w.t)).read.find((r) => ("standard" in r ? r.standard : undefined) === "STD-2026-0001-policy").outcome, "unchanged");
 });
 
 test("R20 a watch ends when its policy is superseded, its listeners told; each capture takes the sight of the policy it watches", async () => {

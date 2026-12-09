@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, MEMBER, BOB, OUTSIDER, MACHINE, T0, DAY } from "./fixture.mjs";
 /** @import { FollowRefusal } from "../../../src/following/checks.mjs" */
-/** @import { FollowRecorded } from "../../../src/following/index.mjs" */
+/** @import { FollowRecorded, TickRead, MemberActRequired } from "../../../src/following/index.mjs" */
 /** @import { NoSuchEntityRefusal, NotAProceedingRefusal } from "../../../src/entities/index.mjs" */
 
 const REG = "https://registry.ellery.example/permits";
@@ -28,6 +28,13 @@ function followOf(r) {
   if (!r.ok) assert.fail(`refused: ${JSON.stringify(r)}`);
   return r.follow;
 }
+/** The follow a tick's read names, none for a per-meeting capture's (read as before: absent is undefined).
+ *  @param {TickRead} x @returns {number | undefined} */
+const followRead = (x) => ("follow" in x ? x.follow : undefined);
+/** The price a follow left to its member's act states, none for a policy's (read as before: absent is undefined); the
+ *  test fails where no such follow is listed, as the old read of its price threw. @param {MemberActRequired | undefined} m
+ *  @returns {string | undefined} */
+const priceOf = (m) => { assert.ok(m); return "price" in m ? m.price : undefined; };
 
 test("R7 followRegister records a member switching a watch on; refusals as R1's and NO_LOCATOR; the tick re-reads a static register, re-renders through capture's render path when render is set, and otherwise says only its static form is followed", async () => {
   const w = world();
@@ -50,7 +57,9 @@ test("R7 followRegister records a member switching a watch on; refusals as R1's 
   const opts = /** @param {string} a */ (a) => w.fetches.find((o) => o.captureRequest.locator === a).captureRequest;
   assert.equal(opts(REG).render, false);
   assert.equal(opts(`${REG}/rendered`).render, true);
-  const stat = t.read.find((x) => x.follow === s.follow);
+  const stat = t.read.find((x) => followRead(x) === s.follow);
+  /* a read with no form, or no note, fails the comparisons below, as their undefined reads would */
+  assert.ok(stat && "form" in stat && stat.note !== undefined, JSON.stringify(stat));
   assert.equal(stat.form, "static");
   assert.match(stat.note, /only its static form is followed/);
   const listed = w.f.follows({ viewer: MEMBER }).items.find((i) => "follow" in i && i.follow === s.follow);
@@ -60,7 +69,7 @@ test("R7 followRegister records a member switching a watch on; refusals as R1's 
   w.serve(REG, "<table><tr><td>P-1</td></tr><tr><td>P-2</td></tr></table>");
   const t2 = await w.f.followTick(T0 + DAY);
   assert.deepEqual(t2.captured.map((c) => c.address), [REG]);
-  assert.equal(t2.read.find((x) => x.follow === r.follow).outcome, "unchanged");
+  assert.equal(t2.read.find((x) => followRead(x) === r.follow).outcome, "unchanged");
 });
 
 test("R8 a register behind an account, or fee-bearing, is never read on the tick (member_act_required, nothing fetched); refreshRegister is its member's own act, price shown first, what it brings marked not reproducible by the public", async () => {
@@ -74,7 +83,7 @@ test("R8 a register behind an account, or fee-bearing, is never read on the tick
   w.serve(`${REG}/open`, "open page");
   const t = await w.f.followTick(T0);
   assert.deepEqual(t.member_act_required.map((m) => [m.follow, m.gate]).sort(), [[acc, "account"], [fee, "fee"]]);
-  assert.equal(t.member_act_required.find((m) => m.follow === fee).price, "$4.00 per search");
+  assert.equal(priceOf(t.member_act_required.find((m) => m.follow === fee)), "$4.00 per search");
   assert.deepEqual(w.fetches.map((o) => o.captureRequest.locator), [`${REG}/open`], "nothing gated is fetched");
   const accItem = w.f.follows({ viewer: MEMBER }).items.find((i) => "follow" in i && i.follow === acc);
   assert.ok(accItem && "unscheduled" in accItem);

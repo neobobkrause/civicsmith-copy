@@ -6,7 +6,7 @@ import { world, body, observedMeeting, MEMBER, OUTSIDER, MACHINE, T0 } from "./f
 /** @import { Following } from "../../../src/following/index.mjs" */
 /** @import { View } from "../../../../jurisdictions/types.mjs" */
 /** @import { FollowRefusal } from "../../../src/following/checks.mjs" */
-/** @import { MeetingBodyNamed } from "../../../src/following/index.mjs" */
+/** @import { MeetingBodyNamed, TickCapture, MeetingCapture } from "../../../src/following/index.mjs" */
 /**
  * The part of a world these tests use: what `body` uses, a bundle made, the per_meeting subjects monitoring is told it
  * watches, the jurisdiction view, and following itself.
@@ -38,6 +38,14 @@ function refused(r) {
   if (!("reason" in r)) assert.fail(`not refused: ${JSON.stringify(r)}`);
   return r;
 }
+/** A tick's first capture, failing the test where it captured none or no per-meeting capture: there the old reads of
+ *  its meeting, instants and lateness threw or answered undefined, which none of the values the test expects is.
+ *  @param {{captured: TickCapture[]}} t @returns {MeetingCapture} */
+function meetingCaptured(t) {
+  const c = t.captured[0];
+  if (!c || !("meeting" in c)) assert.fail(`no per-meeting capture: ${JSON.stringify(t.captured)}`);
+  return c;
+}
 
 test("R4 a per_meeting watch naming its body is captured at each meeting's start less the notice period: the profile's recurrence in the meeting's zone, an observed meeting governing the instance it matches, a cancelled meeting earning none", async () => {
   const w = world();
@@ -59,7 +67,7 @@ test("R4 a per_meeting watch naming its body is captured at each meeting's start
   let tick = await w.f.followTick(w.t);
   assert.deepEqual(w.monitored.map((x) => x.bundleId), ["INFO-2026-0100-agenda"]);
   assert.equal(tick.captured.length, 1);
-  assert.equal(tick.captured[0].meeting, "2026-10-13T22:00:00Z");
+  assert.equal(meetingCaptured(tick).meeting, "2026-10-13T22:00:00Z");
   /* the observed time governs November's instance (18:00 AST is 22:00Z; 36 h before) */
   m = meetingItem(w);
   assert.ok(m && "meeting" in m);
@@ -68,7 +76,7 @@ test("R4 a per_meeting watch naming its body is captured at each meeting's start
   assert.equal(m.next_due, "2026-11-09T10:00:00Z");
   w.t = at("2026-11-09T10:00:00Z");
   tick = await w.f.followTick(w.t);
-  assert.equal(tick.captured[0].meeting, "2026-11-10T22:00:00Z");
+  assert.equal(meetingCaptured(tick).meeting, "2026-11-10T22:00:00Z");
   /* December's meeting is cancelled: no capture is due before it; January's recurrence is next */
   m = meetingItem(w);
   assert.ok(m && "meeting" in m);
@@ -131,18 +139,18 @@ test("R6 each per_meeting capture states the alarm's lateness, the instant taken
   watch(w);
   w.t = at("2026-10-12T10:05:00Z");
   let tick = await w.f.followTick(w.t);
-  assert.equal(tick.captured[0].due_at, "2026-10-12T10:00:00Z");
-  assert.equal(tick.captured[0].taken_at, "2026-10-12T10:05:00Z");
-  assert.equal(tick.captured[0].lateness_ms, 300000);
-  assert.equal(tick.captured[0].after_meeting_began, false);
+  assert.equal(meetingCaptured(tick).due_at, "2026-10-12T10:00:00Z");
+  assert.equal(meetingCaptured(tick).taken_at, "2026-10-12T10:05:00Z");
+  assert.equal(meetingCaptured(tick).lateness_ms, 300000);
+  assert.equal(meetingCaptured(tick).after_meeting_began, false);
   const taken = meetingItem(w);
   assert.ok(taken && "last_capture" in taken && taken.last_capture);
   assert.equal(taken.last_capture.lateness_ms, 300000);
   /* an alarm that fires after the next meeting began says so */
   w.t = at("2026-11-10T23:30:00Z");
   tick = await w.f.followTick(w.t);
-  assert.equal(tick.captured[0].meeting, "2026-11-10T23:00:00Z");
-  assert.equal(tick.captured[0].lateness_ms, at("2026-11-10T23:30:00Z") - at("2026-11-09T11:00:00Z"));
-  assert.equal(tick.captured[0].after_meeting_began, true);
-  assert.equal(iso(at(tick.captured[0].taken_at)), "2026-11-10T23:30:00Z");
+  assert.equal(meetingCaptured(tick).meeting, "2026-11-10T23:00:00Z");
+  assert.equal(meetingCaptured(tick).lateness_ms, at("2026-11-10T23:30:00Z") - at("2026-11-09T11:00:00Z"));
+  assert.equal(meetingCaptured(tick).after_meeting_began, true);
+  assert.equal(iso(at(meetingCaptured(tick).taken_at)), "2026-11-10T23:30:00Z");
 });

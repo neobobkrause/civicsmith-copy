@@ -70,6 +70,7 @@ import { followRefusal } from "./checks.mjs";
 /** @import { FollowRefusal, RefusalExtra } from "./checks.mjs" */
 /** @import { LegistarBodyId } from "./legistar.mjs" */
 /** @import { KeyedRow, FieldChange, DiffUndetermined } from "./snapshot.mjs" */
+/** @import { JsonObject } from "../../../legistar-reader/index.mjs" */
 /** @import { NoSuchEntityRefusal, NotAProceedingRefusal } from "../entities/index.mjs" */
 /** @import { Undetermined, Refusal as CivilRefusal } from "../civil-time/kinds.mjs" */
 /** @import { Membership } from "../membership/index.mjs" */
@@ -257,6 +258,174 @@ import { followRefusal } from "./checks.mjs";
 /** R33: the flags raised on an item. @typedef {{ok: true, item: string, flags: FlagView[]}} FlagsOf */
 /** R35: each member whose watch mark on the item is set now, and when it was last set. @typedef {{ok: true,
  *  watchers: {member: string, at: string}[]}} ItemWatchers */
+
+/** G21: how far a followed body's read has gone, as `bodyProgress` says it. @typedef {{read: number, total: number,
+ *  more: boolean, whole: boolean, phase: string}} BodyProgress */
+/** R4, R6, R13: a per-meeting capture's read on the tick, by its subject, with its lateness once captured.
+ *  @typedef {{subject: string, outcome: string, lateness_ms?: number}} MeetingRead */
+/** R2, R3, R13 (G21): a followed body's read on the tick: the fetches it made, the captures handed to events, how far the
+ *  read has gone, and `truncated` where the tick's bound stopped it. @typedef {{follow: number, kind: "body",
+ *  outcome: string, fetches: number, imported: number, meetings: BodyProgress | null, truncated?: true}} BodyRead */
+/**
+ * R7, R9, R13, R29: a register's (or a person query's) read on the tick: what events wrote of a register followed for a
+ * proceeding, and the static form a register followed so is read in.
+ * @typedef {Object} RegisterRead
+ * @property {number} follow
+ * @property {string} kind
+ * @property {string} outcome
+ * @property [capture] the capture's digest as capture answers it; absent when the read failed
+ * @property {number} [entries_written]
+ * @property {string} [form]
+ * @property {string} [note]
+ */
+/**
+ * R10, R13: a portal's read on the tick, with the snapshot it wrote.
+ * @typedef {Object} PortalRead
+ * @property {number} follow
+ * @property {"portal"} kind
+ * @property {string} outcome
+ * @property [capture] the capture's digest as capture answers it; absent when the read failed
+ * @property {number} [snapshot]
+ */
+/**
+ * R20, R13: a watched policy's read on the tick.
+ * @typedef {Object} PolicyRead
+ * @property {number} follow
+ * @property {"policy"} kind
+ * @property {string | undefined} standard
+ * @property {string} outcome
+ * @property [capture] the capture's digest as capture answers it; absent when the read failed
+ */
+/** R13: one subject's read, as the tick lists it in `read`. @typedef {MeetingRead | BodyRead | RegisterRead | PortalRead
+ *  | PolicyRead} TickRead */
+/**
+ * R4, R6: a per-meeting capture taken before its meeting, with its lateness and whether the meeting had begun.
+ * @typedef {Object} MeetingCapture
+ * @property {"per_meeting"} kind
+ * @property {string} address
+ * @property {string} bundle
+ * @property {string} meeting
+ * @property {string} due_at
+ * @property {string} taken_at
+ * @property {number} lateness_ms
+ * @property {boolean} after_meeting_began
+ * @property [capture] the capture's digest as monitoring's check answers it
+ */
+/**
+ * R2, R3: a page of a body's Legistar records captured anew, with a matter's enactment record where it moved.
+ * @typedef {Object} BodyCapture
+ * @property {"legistar"} kind
+ * @property {number} follow
+ * @property {string} address
+ * @property capture the capture's digest as capture answers it
+ * @property bundle the bundle it landed in, as the host answers it
+ * @property {JsonObject} [enactment]
+ */
+/**
+ * R7, R9: a register (or a person query) captured anew.
+ * @typedef {Object} RegisterCapture
+ * @property {string} kind
+ * @property {number} follow
+ * @property {string | undefined} address
+ * @property capture the capture's digest as capture answers it
+ * @property bundle the bundle it landed in, as the host answers it
+ */
+/**
+ * R10: a portal's answer captured anew, as a snapshot valid at its capture instant.
+ * @typedef {Object} PortalCapture
+ * @property {"portal"} kind
+ * @property {number} follow
+ * @property {string | undefined} address
+ * @property capture the capture's digest as capture answers it
+ * @property bundle the bundle it landed in, as the host answers it
+ * @property {number} snapshot
+ * @property {Vintage} valid
+ */
+/**
+ * R20, R21: a watched policy's new version, with the version before it where one was kept.
+ * @typedef {Object} PolicyCapture
+ * @property {number} follow
+ * @property {"policy"} kind
+ * @property {string | undefined} standard
+ * @property {string | undefined} address
+ * @property capture the capture's digest as capture answers it
+ * @property bundle the bundle it landed in, as the host answers it
+ * @property {PolicyVersion} [before]
+ */
+/** R13: what one tick captured, by its kind. @typedef {MeetingCapture | BodyCapture | RegisterCapture | PortalCapture
+ *  | PolicyCapture} TickCapture */
+/**
+ * R4, R6: a per-meeting capture whose check did not answer it, with its lateness.
+ * @typedef {Object} MeetingFailure
+ * @property {string} address
+ * @property {string} bundle
+ * @property {string} meeting
+ * @property {string} due_at
+ * @property {string} taken_at
+ * @property {number} lateness_ms
+ * @property {boolean} after_meeting_began
+ * @property [capture] the capture's digest as monitoring's check answers it
+ * @property reason why, as monitoring's check answers it, else this module's sentence
+ */
+/**
+ * R2, R3, R7, R9, R10, R29: an address of a follow that was not read, or a read events refused (`by: "events"`).
+ * @typedef {Object} FollowFailure
+ * @property {number} follow
+ * @property {string | undefined} address
+ * @property reason why, as capture (or events) answers it, else this module's sentence
+ * @property {"events"} [by]
+ * @property [detail] what events said beside its refusal, as it answers it
+ */
+/**
+ * R20: a watched policy's address that was not read.
+ * @typedef {Object} PolicyFailure
+ * @property {number} follow
+ * @property {"policy"} kind
+ * @property {string | undefined} standard
+ * @property {string | undefined} address
+ * @property reason why, as capture answers it, else this module's sentence
+ */
+/** R13: a subject whose read threw, by its key, with the error's words. @typedef {{subject: string, reason: string}} SubjectThrew */
+/** R13: what failed on one tick, by its kind. @typedef {MeetingFailure | FollowFailure | PolicyFailure | SubjectThrew} TickFailure */
+/** R20, R15: a policy behind an account or a fee, read only by a member's own act. @typedef {{follow: number, kind: string,
+ *  standard: string | undefined, gate: string, why: string}} PolicyActRequired */
+/** R8, R15: a register behind an account or a fee, read only by its member's own act, with the fee's price.
+ *  @typedef {{follow: number, kind: string, gate: "account" | "fee", price?: string, why: string}} RegisterActRequired */
+/** R8, R15, R20: a follow the tick does not read, since only a member's own act reads it. @typedef {PolicyActRequired
+ *  | RegisterActRequired} MemberActRequired */
+/**
+ * R4, R5: a per-meeting watch with no capture scheduled, and why.
+ * @typedef {Object} TickUnscheduled
+ * @property address the watched address, as monitoring holds it
+ * @property bundle the watch's bundle, as monitoring holds it
+ * @property {string} [body]
+ * @property {string | undefined} reason
+ */
+/**
+ * R13: what one subject's read hands the tick: its read, what it captured and what failed, the follow's outcome, and
+ * whether a body's read goes on (`pending`); or that only a member's own act reads it.
+ * @typedef {{read: TickRead, captured?: TickCapture[], failed?: TickFailure[], outcome?: string, pending?: boolean,
+ *   member_act_required?: undefined} | {member_act_required: MemberActRequired, outcome: string, read?: undefined,
+ *   captured?: undefined, failed?: undefined, pending?: undefined}} SubjectRead
+ */
+/**
+ * R13: a tick's answer: what it read, captured, found unscheduled, left to a member's act, and what failed, under the
+ * epoch it opened; `note` while the daemon is paused, `busy` while another tick runs, `skipped` the subjects another
+ * epoch holds.
+ * @typedef {Object} TickAnswer
+ * @property {true} configured
+ * @property {string} at
+ * @property epoch the epoch monitoring's host opened, as it hands it; null before one is opened
+ * @property {TickRead[]} read
+ * @property {TickCapture[]} captured
+ * @property {TickUnscheduled[]} unscheduled
+ * @property {MemberActRequired[]} member_act_required
+ * @property {TickFailure[]} failed
+ * @property paused whether the daemon is paused, as monitoring's host hands it
+ * @property {string} [note]
+ * @property {true} [busy]
+ * @property {string[]} [skipped]
+ */
 
 export { FOLLOWING_SCHEMA, FOLLOWING_TABLES, migrateFollowing } from "./schema.mjs";
 export { legistarSystems, bodySchemes, legistarBodyId } from "./legistar.mjs";
@@ -905,11 +1074,12 @@ export class Following {
    * THE TICK (R13), and each subject's read (R2, R3, R4, R6–R10).
    * ===================================================================== */
 
-  /** R13: at most 50 due subjects, oldest due first or in the rank's order, each claimed under the host's epoch. @param {unknown} [now] @param {unknown} [rank] */
+  /** R13: at most 50 due subjects, oldest due first or in the rank's order, each claimed under the host's epoch. @param {unknown} [now] @param {unknown} [rank] @returns {Promise<TickAnswer>} */
   async followTick(now, rank = null) {
     const h = this.host;
     const nowMs = typeof now === "number" && Number.isFinite(now) ? now : this.now();
     const at = instant(nowMs);
+    /** @type {TickAnswer} */
     const answer = { configured: true, at, epoch: null, read: [], captured: [], unscheduled: [], member_act_required: [], failed: [], paused: h.paused() };
     if (answer.paused.paused) return { ...answer, note: word("following.note.daemon_paused_administrator") };
     if (h.running.has(FOLLOW_CONSUMER)) return { ...answer, busy: true };
@@ -943,7 +1113,7 @@ export class Following {
   #subjectKey(x) { return x.kind === "meeting" ? `meeting:${x.address}@${x.meeting}` : `follow:${x.id}`; }
 
   /* R4, R6: the watch's capture before its meeting, through monitoring's own check of the document, with the lateness. */
-  /** @param {{address: string, bundle: string, meeting: string, due_at: string}} x @param {number} nowMs */
+  /** @param {{address: string, bundle: string, meeting: string, due_at: string}} x @param {number} nowMs @returns {Promise<SubjectRead>} */
   async #readMeeting(x, nowMs) {
     const r = await this.monitoring.monitor({ bundleId: x.bundle, viewer: MACHINE, actorClass: "machine", actor: MACHINE });
     const b = (r && r.body) || {};
@@ -960,11 +1130,12 @@ export class Following {
   }
 
   /* One follow's read, by its kind. */
-  /** @param {FollowRow} f @param {number} nowMs */
+  /** @param {FollowRow} f @param {number} nowMs @returns {Promise<SubjectRead>} */
   async #readFollow(f, nowMs) {
     const subject = subjectOf(f.subject);
     const at = instant(nowMs);
     const gated = gateOf(f.gated);
+    /** @type {SubjectRead} */
     let r;
     if (f.kind === "policy" && typeof subject.access === "string" && POLICY_GATED_ACCESS.includes(subject.access)) {
       /* R20, R8, R15: a policy behind an account or a fee is never read on the tick, nothing fetched */
@@ -1032,12 +1203,16 @@ export class Following {
   /* R2, R3: a body's Legistar records for its followed period, each read handed to `legistar-reader` and to events.
      G21 (K4571): one pass reads every page of the meetings and of the matters; a tick that reaches BODY_READ_FETCHES
      keeps where it stopped (`follows.body_cursor`) and the next tick goes on from there, until the pass is whole. */
-  /** @param {FollowRow} f @param {FollowSubject} s @param {number} nowMs */
+  /** @param {FollowRow} f @param {FollowSubject} s @param {number} nowMs @returns {Promise<SubjectRead>} */
   async #readBody(f, s, nowMs) {
     const { client, id } = s.legistar || {};
     const to = f.until_day || null;
     const period = { from: f.from_day, to: f.until_day };
-    const captured = [], failed = [], imported = [];
+    /** @type {BodyCapture[]} */
+    const captured = [];
+    /** @type {FollowFailure[]} */
+    const failed = [];
+    const imported = [];
     let fetches = 0, truncated = false;
     /** @param {Uint8Array} bytes @param {string} locator @param {string} at */
     const legistarReading = (bytes, locator, at) => {
@@ -1143,7 +1318,7 @@ export class Following {
   }
 
   /* R7, R9: a public register (or a person query on one), re-read, or re-rendered when the follow says so. */
-  /** @param {FollowRow} f @param {FollowSubject} s @param {number} nowMs */
+  /** @param {FollowRow} f @param {FollowSubject} s @param {number} nowMs @returns {Promise<SubjectRead>} */
   async #readRegister(f, s, nowMs) {
     const t = await this.#take(f, s.address, nowMs, { render: s.render === true, title: word("following.title.followed_register", { address: s.address }) });
     const form = f.kind === "register" && !s.render ? { form: "static", note: STATIC_ONLY } : {};
@@ -1152,7 +1327,9 @@ export class Following {
     const captured = t.same ? [] : [{ kind: f.kind, follow: Number(f.follow_id), address: s.address, capture: t.sha, bundle: t.bundle }];
     /* R29: each read of a register followed for a proceeding hands its newest capture to events (an unchanged read too,
        so an import events refused is asked again); a refusal is a failure of this read and the follow stays due */
-    let handed = {}, failed;
+    let handed = {};
+    /** @type {FollowFailure[] | undefined} */
+    let failed;
     if (f.kind === "register" && s.proceeding) {
       const imp = this.#handRegister(t.sha, s.proceeding);
       if (imp.ok === false) {
@@ -1164,7 +1341,7 @@ export class Following {
   }
 
   /* R10: a portal's answer as a snapshot, a vintage valid at its capture instant. */
-  /** @param {FollowRow} f @param {FollowSubject} s @param {number} nowMs */
+  /** @param {FollowRow} f @param {FollowSubject} s @param {number} nowMs @returns {Promise<SubjectRead>} */
   async #readPortal(f, s, nowMs) {
     const t = await this.#take(f, s.address, nowMs, { title: word("following.title.portal_snapshot", { address: s.address }) });
     if (t.failed) return { read: { follow: Number(f.follow_id), kind: "portal", outcome: "failed" }, failed: [{ follow: Number(f.follow_id), ...t.failed }], outcome: "failed" };
@@ -1314,7 +1491,7 @@ export class Following {
 
   /* R20: one policy watch's read: its address, compared with the last version seen; bytes that differ are kept as a new
      version beside every earlier one, landed with the policy's sight. */
-  /** @param {FollowRow} f @param {FollowSubject} s @param {number} nowMs */
+  /** @param {FollowRow} f @param {FollowSubject} s @param {number} nowMs @returns {Promise<SubjectRead>} */
   async #readPolicy(f, s, nowMs) {
     let home = f.home;
     try {
@@ -1322,6 +1499,7 @@ export class Following {
       if (a && a.ok !== false && a.sight && a.sight.class !== "bundle") home = null;   /* released (standards R37) */
     } catch { /* keep the watch's own home */ }
     const t = await this.#take(f, s.address, nowMs, { home, title: word("following.title.policy_watched", { address: s.address }) });
+    /** @type {{follow: number, kind: "policy", standard: string | undefined}} */
     const base = { follow: Number(f.follow_id), kind: "policy", standard: s.standard };
     if (t.failed) return { read: { ...base, outcome: "failed" }, failed: [{ ...base, ...t.failed }], outcome: "failed" };
     if (t.same) return { read: { ...base, outcome: "unchanged", capture: t.sha }, outcome: "unchanged" };
@@ -2137,7 +2315,7 @@ export class Following {
 }
 
 /** G21: how far a followed body's read has gone, as the cursor says it: the meetings read of those counted so far, `more`
- *  while a page of meetings is not yet taken (the total is not known), `whole` once the read has finished, and its phase. @param {BodyCursor | null | undefined} c @returns {{read: number, total: number, more: boolean, whole: boolean, phase: string} | null} */
+ *  while a page of meetings is not yet taken (the total is not known), `whole` once the read has finished, and its phase. @param {BodyCursor | null | undefined} c @returns {BodyProgress | null} */
 export function bodyProgress(c) {
   if (!c) return null;
   if (c.done) return { read: c.meetings, total: c.meetings, more: false, whole: true, phase: "done" };

@@ -168,6 +168,8 @@ test("R3 a matter whose enactment record differs from its last capture is captur
   const t = await w.f.followTick(T0 + 2 * DAY);
   const v = t.captured.find((c) => c.address === at900);
   assert.ok(v);
+  /* only a body's capture holds an enactment: any other answers undefined, never the record the test expects */
+  assert.ok("enactment" in v, JSON.stringify(v));
   assert.deepEqual(v.enactment, { enactment_number: "O-2026-14", enactment_date: "2026-10-07", status: "Adopted" });
   assert.equal(w.landed.filter((l) => l.request.locators[0] === at900).length, 2);
   assert.equal(w.landed.at(-1).filed.locator, at900);
@@ -235,6 +237,7 @@ test("R2 (G21) a body of 120 meetings and 1,500 matters is read whole across tic
   let t = await w.f.followTick(T0);
   assert.equal(t.failed.length, 0, JSON.stringify(t.failed));
   assert.ok(t.read[0]);
+  assert.ok("truncated" in t.read[0], "the tick's own bound is said");
   assert.equal(t.read[0].truncated, true, "the tick's own bound is said");
   const first = progress();
   assert.equal(first.whole, false);
@@ -276,6 +279,7 @@ test("R2 (G21) one meeting whose items need more fetches than a tick makes is re
   };
   let t = await w.f.followTick(T0);
   assert.ok(t.read[0]);
+  assert.ok("truncated" in t.read[0], JSON.stringify(t.read[0]));
   assert.equal(t.read[0].truncated, true);
   assert.equal(status().whole, false);
   assert.equal(status().more, false);
