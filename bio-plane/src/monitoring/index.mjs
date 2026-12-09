@@ -1006,8 +1006,77 @@ export class Monitoring {
    *  `viewer` is the caller's (the control plane's stamp; the monitor is a machine caller acting as itself, so it
    *  reads at its own credential's scope, which D-15 deliberately leaves unfiltered); `actorClass` and `actor` are
    *  the look's. Answers `{status, body}`: the HTTP status the control plane answers with, and the answer. */
+  /** @import { Detection } from "../formats.mjs" */
+  /** @import { FetchGovernor, AdmitAsk, AdmitAnswer, ReportAsk, ReportAnswer } from "../host-governor/index.mjs" */
+  /** @import { Refusal as ObservationRefusal } from "../observation-log/vocabulary.mjs" */
+  /** @import { HeaderFields } from "../acquisition/index.mjs" */
+  /** @import { InvestigationRefusal, ArrivalAnswer, WatchedProject } from "../investigation/index.mjs" */
+  /** @import { TrailEntry, CatalogueEvent, Significance } from "../../../docprofile/registry.mjs" */
+  /** R4: what a look was beyond answered: a 404 or 410 not yet confirmed as a removal, or confirmed, with the first
+   *  instant of the run; a redirect that ended at another address; or a refusal, with its words.
+   *  @typedef {{outcome: "unconfirmed_removal" | "removed", since: string} | {outcome: "moved", address: string}
+   *  | {outcome: "refused", reason: string}} MonitorLook */
+  /** R11, R12: what a look answers: not written, and why (no record or address, or no capture to refer to); refused by
+   *  observation-log's check; or written, with its row's sequence, instant, state and detail, and on a `changed` look
+   *  the capture it names, or why none. @typedef {{ok: boolean, written: false, why: string}
+   *  | {ok: false, written: false, refusal: ObservationRefusal}
+   *  | {ok: true, written: true, seq: SqlValue, at: string, state: string, detail: string, captured?: string | null,
+   *  uncaptured?: string | null}} LookAnswer */
+  /** R70: a watched project a change tick was reported to. @typedef {{project: string, source: string, at: string}} Arrival */
+  /** R70: the projects a change tick told, and those a report failed for, with why.
+   *  @typedef {{reported: Arrival[], failed: {project: string, reason: string}[]}} ArrivalsTold */
+  /** R70: what the change tick reported, with `unread` when the watched projects could not be read.
+   *  @typedef {ArrivalsTold | {reported: Arrival[], failed: {project: string, reason: string}[], unread: string}} ArrivalsReport */
+  /** D-65: `assess`'s verdict as a tick states it: the layered verdict, where reasoning stopped, the trail, the graded
+   *  events, the type and confirmation it read, how many connections it found, and why.
+   *  @typedef {{verdict: string, meaningful: boolean | null, significance: Significance | null, stopped_at: string,
+   *  trail: TrailEntry[], events: CatalogueEvent[], content_type: string | null, confirmation: object | null,
+   *  connections: number, why: string | null}} MonitorAssessment */
+  /** D-455: the capture a `changed` tick made of the bytes it fetched, as the answer states it.
+   *  @typedef {{sha256: string, file: string | null, bytes: number, content_type: string | null, retrieved: string,
+   *  fetched_address: string, taken_by: string, held: boolean, existed: boolean | null, registered: boolean,
+   *  why: string | null}} MonitorCaptureView */
+  /** R1: a refusal before anything is fetched: no bundle id, a record absent or unseen, one not monitored, or with no
+   *  public https locator. @typedef {{ok: false, reason: "REQUIRED_ARGUMENT_MISSING", op: string, argument: string,
+   *  shape: string, error: string, detail: string} | {ok: false, reason: "ABSENT", bundleId: string}
+   *  | {ok: false, reason: "NOT_MONITORED" | "NO_LOCATOR", detail: string}} MonitorRefusal */
+  /** D-472: a Drive address that is no document this tick can watch (a folder, a file of no readable kind, a shape not
+   *  read), with its row. @typedef {{ok: false, reason: "DRIVE_FOLDER_NOT_A_DOCUMENT" | "DRIVE_KIND_UNDETERMINED"
+   *  | "DRIVE_SHAPE_UNRECOGNISED", code: string, check: string, translation: string, op: string, bundleId: string,
+   *  drive: {host: string, shape: string, harvestable: false} | {host: string, shape: string, harvestable: false, file_id: string},
+   *  locator: string, detail: string}} MonitorDriveRefusal */
+  /** D-95: the per-host governor held the request; the look is recorded. @typedef {{ok: false, reason: "HOST_COOLING_OFF",
+   *  detail: string, retry_in_ms: number, locator: string, fetched_address?: string, observation: LookAnswer}} MonitorGoverned */
+  /** C-48.8: the Drive export declared the application shell as its type.
+   *  @typedef {{ok: false, reason: "DRIVE_TICK_EXPORT_IS_THE_SHELL", code: string, check: string, translation: string, op: string,
+   *  bundleId: string, status: number, locator: string, export_address: string, declared_content_type: string, refused_on: string,
+   *  drive: {host: string, shape: string, kind: string, file_id: string, export_format: string}, observation: LookAnswer,
+   *  detail: string}} MonitorShell */
+  /** C-48.9: the Drive export's bytes are the application shell, whatever it declared; with what the bytes were detected as.
+   *  @typedef {{ok: false, reason: "DRIVE_TICK_EXPORT_BYTES_ARE_THE_SHELL", code: string, check: string, translation: string,
+   *  op: string, bundleId: string, status: number, locator: string, export_address: string, declared_content_type: string | null,
+   *  refused_on: string, detected: Detection, drive: {host: string, shape: string, kind: string, file_id: string,
+   *  export_format: string}, observation: LookAnswer, detail: string}} MonitorShellBytes */
+  /** What a tick's promotion wrote, or why it was refused, as promotion answers them.
+   *  @typedef {{revision: unknown} | {reason: unknown, detail: unknown}} MonitorPromoted */
+  /** R1–R10: the tick: what it checked and found, the comparison it made, `assess`'s verdict, the cadence, the look, the
+   *  capture, the Drive export it fetched, whether a re-evaluation was raised, what the look was, the projects told, and
+   *  the revision the promotion wrote or why it was refused.
+   *  @typedef {{ok: boolean, checked: string, status: string | null, note: string | null, baseline: string | null,
+   *  seen: string | null, compared: string | null, compared_basis: string | null, frame?: string | null,
+   *  content?: "undetermined", undetermined?: string[], assessment: MonitorAssessment | null, assessment_basis: string,
+   *  cadence: Cadence, observation: LookAnswer | null, capture: MonitorCaptureView | null,
+   *  drive?: {document_address: string, export_address: string, kind: string, file_id: string, export_format: string},
+   *  fetched_address?: string, reeval_raised: boolean, look: MonitorLook | null, arrivals: ArrivalsReport | null,
+   *  note2: string} & MonitorPromoted} MonitorTick */
+  /** What op=monitor answers with.
+   *  @typedef {MonitorRefusal | MonitorDriveRefusal | MonitorGoverned | MonitorShell | MonitorShellBytes | MonitorTick} MonitorBody */
+  /** op=monitor's answer: the HTTP status the control plane answers with, and the body.
+   *  @typedef {{status: number, body: MonitorBody}} MonitorAnswer */
+  /** @param {MonitorArgs} [args] @returns {Promise<MonitorAnswer>} */
   async monitor({ bundleId = null, viewer = null, actorClass = "machine", actor = null } = {}) {
     const op = "monitor";
+    /** @param {MonitorBody} body @param {number} [status] @returns {MonitorAnswer} */
     const answer = (body, status = 200) => ({ status, body });
     if (typeof bundleId !== "string" || !bundleId)
       return answer({ ok: false, reason: "REQUIRED_ARGUMENT_MISSING", op, argument: "bundleId",
@@ -1021,10 +1090,13 @@ export class Monitoring {
       return answer({ ok: false, reason: "ABSENT", bundleId }, 404);
     const live = img["bundle.md"];
     const fm = parseFrontmatter(live).data || {};
-    if (!fm.monitoring || fm.monitoring.enabled !== true)
+    /* a block the front matter holds as a list, or a scalar, names no member, as it never did */
+    const mon = fm.monitoring;
+    if (!mon || typeof mon !== "object" || Array.isArray(mon) || mon.enabled !== true)
       return answer({ ok: false, reason: "NOT_MONITORED",
                       detail: "this record does not ask to be monitored" }, 409);
-    const locator = fm.source?.locator;
+    const src = fm.source;
+    const locator = src && typeof src === "object" && !Array.isArray(src) ? src.locator : undefined;
     if (typeof locator !== "string" || !isPublicHttpsLocator(locator))
       return answer({ ok: false, reason: "NO_LOCATOR",
                       detail: "monitoring needs a public https locator in source.locator" }, 409);
@@ -1053,25 +1125,27 @@ export class Monitoring {
      * in order to be LEFT ALONE: it serves static HTML that is already an honest
      * document, so it takes the ordinary path here as it does in acquire. */
     const driveTick = readDriveAddress(locator);
+    /* the verdict's `why` and `fileId` are read where it states them (a harvestable verdict's shape is its kind) */
     if (driveTick && driveTick.shape === "folder")
       return answer({ ok: false, reason: "DRIVE_FOLDER_NOT_A_DOCUMENT",
         ...driveRow("DRIVE_FOLDER_NOT_A_DOCUMENT"), op, bundleId,
         drive: { host: driveTick.host, shape: driveTick.shape, harvestable: false },
         locator: driveTick.address,
-        detail: localize("monitoring.index.why_watching_it_is_the", "{why} Watching it is the same question one step on: a tick would compare Google's listing page, whose bytes are rebuilt on every render, and report a change nobody made.", { why: String(driveTick.why) }) }, 422);
+        detail: localize("monitoring.index.why_watching_it_is_the", "{why} Watching it is the same question one step on: a tick would compare Google's listing page, whose bytes are rebuilt on every render, and report a change nobody made.", { why: String("why" in driveTick ? driveTick.why : undefined) }) }, 422);
     if (driveTick && driveTick.shape === "file")
       return answer({ ok: false, reason: "DRIVE_KIND_UNDETERMINED",
         ...driveRow("DRIVE_KIND_UNDETERMINED"), op, bundleId,
-        drive: { host: driveTick.host, shape: driveTick.shape, harvestable: false,
-                 ...(driveTick.fileId ? { file_id: driveTick.fileId } : {}) },
+        drive: "fileId" in driveTick && driveTick.fileId
+          ? { host: driveTick.host, shape: driveTick.shape, harvestable: false, file_id: driveTick.fileId }
+          : { host: driveTick.host, shape: driveTick.shape, harvestable: false },
         locator: driveTick.address,
-        detail: localize("monitoring.index.why_no_export_address_can", "{why} No export address can be composed, so there is nothing this tick could compare but the application page.", { why: String(driveTick.why) }) }, 422);
+        detail: localize("monitoring.index.why_no_export_address_can", "{why} No export address can be composed, so there is nothing this tick could compare but the application page.", { why: String("why" in driveTick ? driveTick.why : undefined) }) }, 422);
     if (driveTick && driveTick.shape === "unknown")
       return answer({ ok: false, reason: "DRIVE_SHAPE_UNRECOGNISED",
         ...driveRow("DRIVE_SHAPE_UNRECOGNISED"), op, bundleId,
         drive: { host: driveTick.host, shape: driveTick.shape, harvestable: false },
         locator: driveTick.address,
-        detail: localize("monitoring.index.why_a_shape_your_teams", "{why} A shape your team's Civicsmith cannot read is a shape it cannot promise to be watching.", { why: String(driveTick.why) }) }, 422);
+        detail: localize("monitoring.index.why_a_shape_your_teams", "{why} A shape your team's Civicsmith cannot read is a shape it cannot promise to be watching.", { why: String("why" in driveTick ? driveTick.why : undefined) }) }, 422);
     /* The address the tick FETCHES, which is the export for a harvestable Drive
        document and the locator itself for everything else. The document address
        stays `locator` throughout — the baseline, the observation log's subject
@@ -1082,10 +1156,23 @@ export class Monitoring {
     /* The baseline is whatever the provenance register says was captured from
        this locator (R3). Without one there is nothing to compare against, and the
        tick says so rather than guessing at a status. */
-    let baseline = null, baselineProfile = null, baselineAt = null, baselineRow = null, renderTick = false;
+    /** @type {string | null} */
+    let baseline = null;
+    /** @type {Fields | null} the baseline row's profile */
+    let baselineProfile = null;
+    /** @type {string | null} */
+    let baselineAt = null;
+    /** @type {BaselineEntry | null} */
+    let baselineRow = null;
+    let renderTick = false;
     try {
-      const reg = JSON.parse(img["data/provenance.json"] || "{}");
-      const rows = (reg.documents || []).filter((d) => d && typeof d.locator === "string");
+      /* a register held as a blob is no text JSON can read, as JSON.parse refused it */
+      const held = img["data/provenance.json"] || "{}";
+      if (typeof held !== "string") throw new TypeError("the register is held as a blob");
+      const reg = JSON.parse(held);
+      /* a register with no list of documents holds no row */
+      const rows = (isFields(reg) && isList(reg.documents) ? reg.documents : []).filter(isFields)
+        .filter((d) => typeof d.locator === "string");
       /* D-472, AND IT IS A MEASURED PROPERTY OF THE REGISTER RATHER THAN A
          GUESS. `op=acquire` answers `document.locator` as the address it
          FETCHED — for a Drive capture the export address it composed, the same
@@ -1108,12 +1195,15 @@ export class Monitoring {
          comparison is in `normalizeAddress`'s form, the form the capture was
          filed under. Scoped to the archive hop: a Drive row is D-472's clause
          above, and D-525's pre-CAP-8 shells are rows at `locator` itself. */
-      const namesThis = (d) => Array.isArray(d.provenance_chain) && d.provenance_chain.some((h) =>
-        h && h.via === "archive.org" && typeof h.document_address === "string"
+      /** @param {Fields} d @returns {boolean} */
+      const namesThis = (d) => isList(d.provenance_chain) && d.provenance_chain.some((h) =>
+        isFields(h) && h.via === "archive.org" && typeof h.document_address === "string"
           && normalizeAddress(h.document_address) === addressNorm);
       /* R3's first two arms are capture-sources R45's (`driveBaselineRow`), the rule the Drive shell sweep (R26)
-         classifies by, so the tick and the sweep choose one row (K949); the archive hop is this module's fallback. */
-      const match = driveBaselineRow(rows, driveTick, locator) || rows.find(namesThis);
+         classifies by, so the tick and the sweep choose one row (K949); the archive hop is this module's fallback.
+         The row it picks is one of `rows`, read here as this tick read it. */
+      const picked = driveBaselineRow([...rows], driveTick, locator);
+      const match = rows.find((d) => d === picked) || rows.find(namesThis);
       /* D-567 — A RENDERED CAPTURE IS WATCHED BY ITS SHELL, NEVER BY ITS RENDERED PRIMARY
        * (CLIENT-RENDERED.md, "RULED 2026-09-25 by BOB #34"). This tick fetches the
        * SERVED document and cannot render, so on a render:true capture what it holds is
@@ -1124,37 +1214,75 @@ export class Monitoring {
        * baseline, stated, and never falls back to the rendered digest. The profile is
        * the rendered document's, so it is not carried: D-60's evidentiary comparison
        * does not apply to a shell. */
-      renderTick = !!match && ((match.pair && typeof match.pair === "object" && match.pair.primary === "rendered")
-        || (match.capture && match.capture.method === RENDERED_METHOD));
+      const pair = match && isFields(match.pair) ? match.pair : null;
+      const capture = match && isFields(match.capture) ? match.capture : null;
+      renderTick = !!match && ((!!pair && pair.primary === "rendered") || (!!capture && capture.method === RENDERED_METHOD));
       if (renderTick) {
-        const shellSha = match.pair && match.pair.shell && match.pair.shell.sha256;
+        const shellSha = pair && isFields(pair.shell) ? pair.shell.sha256 : undefined;
         baseline = typeof shellSha === "string" && /^[0-9a-f]{64}$/.test(shellSha) ? shellSha : null;
-      } else baseline = match?.capture?.sha256 || null;
-      baselineAt = typeof match?.retrieved === "string" ? match.retrieved : null;
-      baselineRow = match || null;
-      baselineProfile = !renderTick && match && match.profile && typeof match.profile === "object" ? match.profile : null;
+      } else baseline = /** @type {string | null} the register's digest, as provenance's register states it */ (capture && capture.sha256 || null);
+      baselineAt = match && typeof match.retrieved === "string" ? match.retrieved : null;
+      baselineRow = match ? { locator: match.locator, origin: match.origin, authority: match.authority } : null;
+      baselineProfile = !renderTick && match && isFields(match.profile) ? match.profile : null;
     } catch { /* C-14.3 reports unparsable JSON; monitoring just has no baseline */ }
 
     const checked = stampInstant("second", this.now());
     const view = this.#view();
-    let status = null, note = null, seen = null, compared = null, comparedBasis = null, frame = null;
+    /** @type {string | null} */
+    let status = null;
+    /** @type {string | null} */
+    let note = null;
+    /** @type {string | null} */
+    let seen = null;
+    /** @type {string | null} */
+    let compared = null;
+    /** @type {string | null} */
+    let comparedBasis = null;
+    /** @type {string | null} */
+    let frame = null;
     /* D-65 — what `assess` said, the type the fetched document reads as, and the look. */
-    let httpStatus = null, fetchedBytes = null, fetchedCtx = null, unreachable = null, outcomeRecorded = false;
+    /** @type {number | null} */
+    let httpStatus = null;
+    /** @type {Uint8Array | null} */
+    let fetchedBytes = null;
+    /** @type {FetchedContext | null} */
+    let fetchedCtx = null;
+    /** @type {string | null} */
+    let unreachable = null;
+    let outcomeRecorded = false;
     /* R4 (K5148): what this look was beyond answered or not: `unconfirmed_removal`, `removed`, `moved` or `refused`, with
        its facts, kept at the address (monitor_address_look) and stated on the answer as `look`. */
-    let look = null, unconfirmed = null, movedTo = null;
-    const monitorLook = (o) => this.recordLook({ bundleId, address: addressNorm, locator,
-      baseline, seen, httpStatus, ...(renderTick ? { scope: "frame" } : {}), ...o, actorClass, actor });
+    /** @type {MonitorLook | null} */
+    let look = null;
+    /** @type {string | null} */
+    let unconfirmed = null;
+    /** @type {string | null} */
+    let movedTo = null;
+    /* each member of the look named; one the caller leaves out is undefined, which recordLook reads as absent */
+    /** @param {LookArgs} o the look's outcome, reason and reading @param {LookArgs} [filed] the capture it names, or why none
+     *  @returns {LookAnswer} */
+    const monitorLook = (o, filed = {}) => this.recordLook({ bundleId, address: addressNorm, locator,
+      baseline, seen, httpStatus, scope: renderTick ? "frame" : undefined, outcome: o.outcome, reason: o.reason,
+      content: o.content, contentBasis: o.contentBasis, captured: filed.captured, uncaptured: filed.uncaptured, actorClass, actor });
     try {
       /* D-95: a monitor tick is a document fetch and paces like one. A
          governed refusal is a tick outcome with a name, not an error: the
          check simply did not run, and saying so beats a fabricated status. */
       const gov = this.governor;
+      /** @param {string} u @param {FetchInit} i @returns {Promise<Response>} */
+      const fetchVia = (u, i) => this.#fetch(u, i);
+      /* the governor in process, asked what `governedFetch` asks: the host and the longest wait */
+      /** @type {FetchGovernor | null} */
+      const asked = gov ? {
+        admit: /** @param {AdmitAsk} q @returns {AdmitAnswer | null | Promise<AdmitAnswer | null>} */
+          (q) => gov.governorAdmit({ host: q.host, maxWaitMs: q.maxWaitMs }),
+        report: /** @param {ReportAsk} q @returns {ReportAnswer | null | Promise<ReportAnswer | null>} */
+          (q) => gov.governorReport(q) } : null;
       const g = await governedFetch(tickAddress, {
         userAgent: civicsmithUserAgent((this.env && this.env.VERSION) || "0.0.0", (this.env && this.env.INSTANCE_NAME) || "unnamed", "monitor"),
-        fetch: (u, i) => this.#fetch(u, i),
-        governor: gov ? { admit: (q) => gov.governorAdmit(q), report: (q) => gov.governorReport(q) } : null });
-      if (g.refusedByGovernor) {
+        fetch: fetchVia,
+        governor: asked });
+      if ("refusedByGovernor" in g) {
         /* D-65: a governed tick is still a look, and §4.1 says so with `governed = 1`. R25, R39: it is recorded apart
            and never counts as the source failing. */
         const observation = monitorLook({ outcome: "governed", reason: g.reason });
@@ -1175,7 +1303,7 @@ export class Monitoring {
       /* R25: what the source did, recorded against the document address as acquire records it, once per tick. A
          harvestable Drive export that answers is recorded once its answer is known to be the document: one that
          serves the application shell instead is `source_refused`, as acquire records the same answer. */
-      const outcome = async (o) => { outcomeRecorded = true; await this.#recordOutcome(addressNorm, o, res.status, checked); };
+      const outcome = async (/** @type {string} */ o) => { outcomeRecorded = true; await this.#recordOutcome(addressNorm, o, res.status, checked); };
       if (!res.ok) await outcome("source_refused");
       else if (!(driveTick && driveTick.harvestable)) await outcome("success");
       /* D-472: WHICH ADDRESS ANSWERED. For a Drive document that is the export
@@ -1204,7 +1332,7 @@ export class Monitoring {
       if (driveTick && driveTick.harvestable && res.ok) {
         /* The predicate is this tick's own, named here rather than copied from `op=acquire`'s check
            (acquisition's C-48 arm); R4's test drives it (`tick.test.mjs`). */
-        const declaredType = (res.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+        const declaredType = ((res.headers.get("content-type") || "").split(";")[0] ?? "").trim().toLowerCase();
         const servedAsPage = declaredType === "text/html" || declaredType === "application/xhtml+xml";
         if (servedAsPage) {
           await outcome("source_refused");
@@ -1231,7 +1359,8 @@ export class Monitoring {
       if (res.status === 404 || res.status === 410) {
         /* R4: one 404 or 410 is not a removal. It is confirmed only by a look at least REMOVAL_WINDOW_MS after the first of
            the run still unanswered; a look the source answered clears the run (below). */
-        const held = this.#one(`SELECT absent_since FROM monitor_address_look WHERE address_norm = ?`, addressNorm);
+        const held = /** @type {{absent_since: string | null} | null} decodes its own table's row */
+          (this.#one(`SELECT absent_since FROM monitor_address_look WHERE address_norm = ?`, addressNorm));
         const since = held && held.absent_since ? held.absent_since : checked;
         if (Date.parse(checked) - Date.parse(since) >= REMOVAL_WINDOW_MS) {
           status = "removed";
@@ -1256,9 +1385,10 @@ export class Monitoring {
          * are drivable — the declared-type one from the header, this one from the
          * first kibibyte — which is the whole of PL-4's rule. */
         if (driveTick && driveTick.harvestable) {
+          /* handed bytes, the registry answers at once; a promise names no format */
           const sniffed = detectFormat(bytes.subarray(0, Math.min(bytes.length, 1024)), null);
-          const servedType = (res.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
-          if (sniffed.format === "html") {
+          const servedType = ((res.headers.get("content-type") || "").split(";")[0] ?? "").trim().toLowerCase();
+          if ("format" in sniffed && sniffed.format === "html") {
             await outcome("source_refused");
             const observation = monitorLook({ outcome: "unreachable",
               reason: localize("monitoring.index.the_drive_export_address_served", "the Drive export address served HTML under `{v1}`", { v1: String(servedType || word("monitoring.content_type")) }) });
@@ -1282,7 +1412,10 @@ export class Monitoring {
         if (!outcomeRecorded) await outcome("success");
         seen = await sha256Hex(bytes);
         fetchedBytes = bytes;
-        { const hh = {}; for (const [hk, hv] of res.headers) hh[hk.toLowerCase()] = hv;
+        {
+          /** @type {{[name: string]: string}} */
+          const hh = {};
+          for (const [hk, hv] of res.headers) hh[hk.toLowerCase()] = hv;
           fetchedCtx = { headers: hh, locator, content_type: res.headers.get("content-type") || null }; }
         if (renderTick) {
           /* D-567 / BOB #34 (b): the FRAME is compared, raw, with the pair's shell digest,
@@ -1313,14 +1446,16 @@ export class Monitoring {
              failure asymmetry requires, and the answer says which comparison it made
              and why. */
           const bd = baselineProfile && baselineProfile.digests;
-          if (!bd || bd.determined !== true || typeof bd.evidentiary !== "string" || !bd.evidentiary)
+          if (!baselineProfile || !isFields(bd) || bd.determined !== true || typeof bd.evidentiary !== "string" || !bd.evidentiary)
             comparedBasis = localize("monitoring.captured_baseline_recorded", "the captured baseline recorded no determined evidentiary digest, so the raw bytes were compared");
           else {
             const ct = res.headers.get("content-type");
             const asText = profilesAsText(ct, bytes.length, false);
+            /** @type {HeaderFields} */
             const headers = {};
             for (const [hk, hv] of res.headers) headers[hk.toLowerCase()] = hv;
-            const profCtx = { headers, locator, content_type: ct || null,
+            /* no content type is handed as absent, which the recognisers read as they read null */
+            const profCtx = { headers, locator, content_type: ct || undefined,
                               text: asText ? new TextDecoder("utf-8", { fatal: false }).decode(bytes) : "",
                               ...(view ? { view } : {}) };
             const stackId = identify(profCtx);
@@ -1356,7 +1491,7 @@ export class Monitoring {
         }
       }
     } catch (e) {
-      note = localize("monitoring.note.source_reached", "the source could not be reached: {value}", { value: String(String(e && e.message || e).slice(0, 90)) });
+      note = localize("monitoring.note.source_reached", "the source could not be reached: {value}", { value: String(thrownText(e).slice(0, 90)) });
       unreachable = note;
       /* R25: a fetch that failed is the source failing (a governed refusal returned above). A throw after the outcome
          was recorded is not a second outcome; a Drive export whose bytes could not be read is a failed fetch. */
@@ -1374,7 +1509,7 @@ export class Monitoring {
        from the shared catalogue. Absent bytes are STATED, never approximated. */
     const graded = await this.#assess({ baseline, bytes: fetchedBytes, ctx: fetchedCtx,
       beforeAt: baselineAt, afterAt: checked, view });
-    const cadence = cadenceFor(fm.monitoring.frequency, graded.content
+    const cadence = cadenceFor(mon.frequency, graded.content
       ? { contract: graded.content.contract, content_type: graded.content.type } : null);
 
     /* D-338 — AN UNMONITORABLE DOCUMENT GRADES NO CHANGE (R7; BIO_Content_Framework §6: `unmonitorable`
@@ -1406,13 +1541,14 @@ export class Monitoring {
        Every way that fails is STATED on the look and in the answer, and the look then falls back
        to D-65's form (the baseline, the served sha in `detail`): an uncaptured sha is never named
        as a capture. */
+    /** @type {MonitorCapture | null} */
     let monCap = null;
     /* CONDUCT #22 (c22-batch29), composing D-455 with D-567: a RENDERED capture's tick fetched the
        SHELL, and its `modified` is about the frame only (BOB #34 (b)); filing that shell as the
        monitor's new capture would have the look name a new version of a document the tick never
        rendered. So a render tick captures nothing and keeps D-567's frame form. */
     if (status === "modified" && !renderTick && fetchedBytes && seen && seen !== baseline) {
-      const leaf = (locator.split("?")[0].split("/").pop() || "capture").replace(/[^A-Za-z0-9._-]/g, "-").slice(0, 80) || "capture";
+      const leaf = ((locator.split("?")[0] ?? "").split("/").pop() || "capture").replace(/[^A-Za-z0-9._-]/g, "-").slice(0, 80) || "capture";
       monCap = { sha256: seen, file: `snapshots/monitor-${seen.slice(0, 12)}-${leaf}`, bytes: fetchedBytes.length,
                  content_type: fetchedCtx?.content_type || null, retrieved: checked, fetched_address: tickAddress,
                  taken_by: "op=monitor, from the bytes this tick fetched through the per-host governor",
@@ -1427,12 +1563,14 @@ export class Monitoring {
           monCap.held = true;
           monCap.profile = await this.#copyProfile(store, monCap, fetchedCtx, baselineRow, locator);
         } catch (e) {
-          monCap.why = localize("monitoring.index.the_served_bytes_could_not", "the served bytes could not be written to R2: {String}", { String: String(String(e && e.message || e).slice(0, 90)) });
+          monCap.why = localize("monitoring.index.the_served_bytes_could_not", "the served bytes could not be written to R2: {String}", { String: String(thrownText(e).slice(0, 90)) });
         }
       }
     }
 
     /* THE LOOK, written to the observation log (OBSERVATION-LOG-DESIGN.md §4.1). */
+    /* recordLook reads a member left undefined as it reads one absent */
+    /** @type {LookArgs} */
     const lookArgs = {
       outcome: unmonitorable ? "unmonitorable"
              : status === "unchanged" || frame === "unchanged" ? "unchanged" : status === "modified" ? "changed"
@@ -1440,20 +1578,21 @@ export class Monitoring {
       reason: unreachable || unconfirmed,
       /* REC-191: only a look that READ a document says what the document is; an
          unreachable or gone source leaves the address's reading as it was. */
-      ...(fetchedBytes ? { content: graded.content, contentBasis: graded.basis } : {}) };
+      content: fetchedBytes ? graded.content : undefined, contentBasis: fetchedBytes ? graded.basis : undefined };
     /* R4, R32: the look's outcome kept at the address; a look the source answered at the address itself clears it, a fetch
        that failed outright leaves what was held (it neither confirms a removal nor answers). */
     if (look) this.sql.exec(`INSERT INTO monitor_address_look (address_norm, outcome, at, absent_since, final_address, reason)
                               VALUES (?, ?, ?, ?, ?, ?)
                               ON CONFLICT(address_norm) DO UPDATE SET outcome=excluded.outcome, at=excluded.at,
                                 absent_since=excluded.absent_since, final_address=excluded.final_address, reason=excluded.reason`,
-      addressNorm, look.outcome, checked, look.since ?? null, look.address ?? null, look.reason ?? null);
+      addressNorm, look.outcome, checked, "since" in look ? look.since : null, "address" in look ? look.address : null,
+      "reason" in look ? look.reason : null);
     else if (httpStatus != null && !unreachable) this.sql.exec(`DELETE FROM monitor_address_look WHERE address_norm = ?`, addressNorm);
     /* D-455: a look that captured is written AFTER the promotion that registers the capture, so
        the look can check the register rather than take the tick's word for it. */
     const lookAfterPromote = !!(monCap && monCap.held);
     let observation = lookAfterPromote ? null
-      : monitorLook(monCap ? { ...lookArgs, uncaptured: monCap.why } : lookArgs);
+      : monitorLook(lookArgs, { uncaptured: monCap ? monCap.why : undefined });
     /* R18: a check that found the substance unchanged lengthens the address's run; any other check ends it (a governed
        refusal returned above: it is no check of the source, D-104). After the look, which keeps the address's row. */
     this.#recordRun(addressNorm, lookArgs.outcome === "unchanged" && status === "unchanged" && !renderTick, checked);
@@ -1469,6 +1608,7 @@ export class Monitoring {
     const settledQuiet = !!graded.assessment
       && ["identical", "unchanged", "restyled", "routine"].includes(graded.assessment.verdict);
     const flags = status === "removed" || (status === "modified" && !settledQuiet);
+    /** @type {string[]} */
     const out = [];
     let fence = 0, inMon = false, inRe = false;
     for (const line of live.split("\n")) {
@@ -1493,6 +1633,7 @@ export class Monitoring {
        composed once per promotion ATTEMPT, because it says whether the served bytes
        were filed, and a promotion retried without the capture must not say they were. */
     const head = text;
+    /** @param {string | null} capLine @returns {string} */
     const withEntry = (capLine) => withSessionEntry(head, checked, "Monitor tick: " + (note || "checked")
       + (compared ? ` (compared ${compared})` : "")
       /* D-472: the durable record says WHICH bytes were compared. A Drive tick
@@ -1502,6 +1643,7 @@ export class Monitoring {
           ? localize("monitoring.index.fetched_the_opendocument_export", " — fetched {exportAddress}, the OpenDocument export composed from the Drive {kind} in {address}", { exportAddress: String(driveTick.exportAddress), kind: String(driveTick.kind), address: String(driveTick.address) })
           : "") + (capLine ? ` — ${capLine}` : ""));
 
+    /** @type {CarriedFile[]} */
     const carried = [];
     for (const [path, v] of Object.entries(img)) {
       if (path === "bundle.md" || path.startsWith("_history/")) continue;
@@ -1516,16 +1658,19 @@ export class Monitoring {
     /* D-455: the capture joins the image as a blob under `snapshots/` with its register row,
        unless the image already carries those bytes (a later tick seeing the same new bytes), in
        which case the bundle already holds and registers them and nothing is added twice. */
-    const capCarried = !!(lookAfterPromote && carried.some((f) => f.sha256 === monCap.sha256));
+    const capCarried = !!(lookAfterPromote && monCap && carried.some((f) => f.sha256 === monCap.sha256));
+    /** @param {boolean} withCap @returns {boolean} */
     const copyFiled = (withCap) => withCap && !capCarried;
+    /** @param {boolean} withCap */
     const promoteWith = async (withCap) => {
       const text2 = withEntry(!monCap ? null
         : withCap ? `the served bytes were captured as ${monCap.file} (sha256 ${monCap.sha256})`
         : `the served bytes (sha256 ${monCap.sha256}) were not filed: ${monCap.why}`);
-      const addCap = copyFiled(withCap);
+      /* the capture this attempt files: one is held whenever an attempt files one */
+      const addCap = copyFiled(withCap) ? monCap : null;
       /* R79: the copy is filed with its provenance document entry, so a read of its digest finds the document */
       const filedFiles = addCap ? await Promise.all(carried.map((f) => (f.path === "data/provenance.json" && typeof f.text === "string"
-        ? this.#withCopyEntry(f, monCap, baselineRow, locator) : f))) : carried;
+        ? this.#withCopyEntry(f, addCap, baselineRow, locator) : f))) : carried;
       return await this.promotion.promote({
         bundleId, base: liveSha, snapKey: stamp, author: MONITOR_AUTHOR,
         writer: "mechanical", operation: "monitor-tick",
@@ -1543,15 +1688,15 @@ export class Monitoring {
         files: [
           { path: "bundle.md", text: text2, bytes: new TextEncoder().encode(text2).length, sha256: await sha256Hex(text2) },
           ...filedFiles,
-          ...(addCap ? [{ path: monCap.file, blobSha: monCap.sha256, sha256: monCap.sha256, bytes: monCap.bytes }] : []),
+          ...(addCap ? [{ path: addCap.file, blobSha: addCap.sha256, sha256: addCap.sha256, bytes: addCap.bytes }] : []),
         ],
-        register: addCap ? [{ sha256: monCap.sha256, path: monCap.file, encoding: "binary", bytes: monCap.bytes }] : [],
+        register: addCap ? [{ sha256: addCap.sha256, path: addCap.file, encoding: "binary", bytes: addCap.bytes }] : [],
       });
     };
     /* D-455: the FIRST attempt is its own name, and `promoted` is only ever the attempt that stands. */
     const first = await promoteWith(lookAfterPromote);
     let promoted = first;
-    if (lookAfterPromote) {
+    if (lookAfterPromote && monCap) {
       /* A promotion REFUSED with the capture in it is retried once without it, so the tick is still
          recorded; the refusal is kept as the reason the bytes were not filed. The one refusal this is
          for is D-179's (C-53.13): those bytes are already another bundle's capture, and one capture
@@ -1565,11 +1710,23 @@ export class Monitoring {
            the registrar will not take is stated in the note, never swallowed */
         if (!capCarried) {
           const reg = this.capture;
+          /* the registrar and its armer are the composition root's, added to the capture it hands in; capture states
+             neither, so each is read as the function this tick found */
+          /** @type {{readonly ok?: unknown, readonly reason?: unknown} | null} */
           let owed;
           /* a host with no owed-work ledger (no registrar) has no job to owe */
-          try { owed = typeof reg.registerJob === "function" ? reg.registerJob({ kind: "reading", sha: monCap.sha256, carrier: monCap.file }) : null; }
+          try {
+            owed = "registerJob" in reg && typeof reg.registerJob === "function"
+              ? /** @type {{registerJob: (entry: {kind: string, sha: string, carrier: string}) => {readonly ok?: unknown, readonly reason?: unknown} | null}} the member just found a function */ (reg)
+                .registerJob({ kind: "reading", sha: monCap.sha256, carrier: monCap.file }) : null;
+          }
           catch { owed = { ok: false, reason: "REGISTRAR_THREW" }; }
-          if (owed && owed.ok === true) { try { if (typeof reg.armJobs === "function") await reg.armJobs(); } catch { /* the next alarm arms it */ } }
+          if (owed && owed.ok === true) {
+            try {
+              if ("armJobs" in reg && typeof reg.armJobs === "function")
+                await /** @type {{armJobs: () => unknown}} the member just found a function */ (reg).armJobs();
+            } catch { /* the next alarm arms it */ }
+          }
           else if (owed) {
             const why = String((owed && owed.reason) || "REGISTRAR_REFUSED").slice(0, 80);
             note = note ? localize("monitoring.note.reading_not_owed", "{note}; the reading this copy owes could not be registered ({reason})", { note: String(note), reason: why })
@@ -1577,15 +1734,14 @@ export class Monitoring {
           }
         }
       }
-      observation = monitorLook(monCap.registered
-        ? { ...lookArgs, captured: { sha256: monCap.sha256, retrieved: monCap.retrieved,
-                                     retrievalLocator: monCap.fetched_address } }
-        : { ...lookArgs, uncaptured: monCap.why });
+      observation = monitorLook(lookArgs, {
+        captured: monCap.registered ? { sha256: monCap.sha256, retrieved: monCap.retrieved, retrievalLocator: monCap.fetched_address } : undefined,
+        uncaptured: monCap.registered ? undefined : monCap.why });
       /* The OUTCOME, not the intent: `registered` is what the register check let the
          look name, so a promotion that landed without filing the capture cannot read as filed. */
-      if (monCap.registered && !(observation && observation.captured === monCap.sha256)) {
+      if (monCap.registered && !(observation && "captured" in observation && observation.captured === monCap.sha256)) {
         monCap.registered = false;
-        monCap.why = (observation && observation.uncaptured) || localize("monitoring.observation_log_name", "the observation log did not name the capture");
+        monCap.why = (observation && "uncaptured" in observation && observation.uncaptured) || localize("monitoring.observation_log_name", "the observation log did not name the capture");
       }
     }
 
@@ -1595,6 +1751,7 @@ export class Monitoring {
       ? this.#reportArrivals({ bundleId, address: addressNorm, at: checked }) : null;
     /* The answer names only the projects the caller may see (a member's session reaches `op=monitor`); a hidden one is
        reported to all the same, and never named or counted here (K391's rule). */
+    /** @param {{project: string}} x @returns {boolean} */
     const sees = (x) => { try { return this.membership.inSight(x.project, viewer) === true; } catch { return false; } };
     const arrivals = reached ? { ...reached, reported: reached.reported.filter(sees), failed: reached.failed.filter(sees) } : null;
 
@@ -1644,7 +1801,8 @@ export class Monitoring {
    * ================================================================== */
 
   /** R11, R12: the look, one observation row through observation-log's one append. `actorClass`/`actor` are the
-   *  caller's, as the control plane stamped them. */
+   *  caller's, as the control plane stamped them.
+   *  @param {LookArgs} [args] @returns {LookAnswer} */
   recordLook({ bundleId = null, address = null, outcome = null, baseline = null, seen = null,
                httpStatus = null, reason = null, scope = null, actorClass = "plane", actor = null,
                locator = null, content = undefined, contentBasis = null,
@@ -1659,8 +1817,10 @@ export class Monitoring {
        them only when the REGISTER holds that sha under THIS bundle — the one fact the caller
        cannot have produced by saying so — and it is the sha the tick saw. A capture that does
        not resolve is not named, and the reason is stated on the row. */
-    let capturedSha = null, uncapturedWhy = uncaptured ? String(uncaptured) : null;
-    if (outcome === "changed" && captured && typeof captured === "object") {
+    /** @type {string | null} */
+    let capturedSha = null;
+    let uncapturedWhy = uncaptured ? String(uncaptured) : null;
+    if (outcome === "changed" && isFields(captured)) {
       const s = typeof captured.sha256 === "string" ? captured.sha256 : "";
       const home = /^[0-9a-f]{64}$/.test(s) ? this.#one(`SELECT bundle_id FROM register WHERE capture_sha = ?`, s) : null;
       if (s !== seen) uncapturedWhy = localize("monitoring.capture_offered_sha", "the capture offered is not the sha this tick saw");
@@ -1690,12 +1850,14 @@ export class Monitoring {
       actorClass: cls, actor: cls === "plane" ? null : actor,
       authorityKind: "sweep", authority: String(bundleId),
       level: "document", subjectKind: "address", subject: String(address),
-      state: row.state, governed: row.governed === true, condition: row.condition || null,
-      resultKind: row.resultKind || null, resultRef: row.resultRef || null, detail: row.detail,
+      state: row.state, governed: "governed" in row && row.governed === true, condition: ("condition" in row && row.condition) || null,
+      resultKind: ("resultKind" in row && row.resultKind) || null, resultRef: ("resultRef" in row && row.resultRef) || null,
+      detail: row.detail,
     }, now);
     if (bad) return { ok: false, written: false, refusal: bad };
     const top = this.#one(`SELECT MAX(seq) m FROM observation_log`);
-    return { ok: true, written: true, seq: top ? top.m : null, at: now, state: row.state, detail: row.detail,
+    /* the row holds its one column `m` */
+    return { ok: true, written: true, seq: top ? top.m ?? null : null, at: now, state: row.state, detail: row.detail,
              /* D-455: the capture the row NAMES, which is the register's answer and not the caller's;
                 null with the reason when a `changed` look could not name one. */
              ...(outcome === "changed" ? { captured: capturedSha, uncaptured: capturedSha ? null : uncapturedWhy } : {}) };
@@ -1708,11 +1870,12 @@ export class Monitoring {
      checked against CONTRACT_FREQUENCY's keys here, once: a word this plane gives no
      meaning is kept as UNDETERMINED with its word in the basis, never stored as a
      contract the plan would then have to second-guess. */
+  /** @param {unknown} addressNorm @param {unknown} locator @param {unknown} content the reading, `{type, confidence, contract}`
+   *  @param {unknown} basis why the reading says what it says @returns {void} */
   #recordAddressType(addressNorm, locator, content, basis) {
     const at = stampInstant("second", this.now());
-    const c = content && typeof content === "object" ? content : null;
-    const known = c && typeof c.contract === "string"
-      && Object.prototype.hasOwnProperty.call(CONTRACT_FREQUENCY, c.contract);
+    const c = isFields(content) ? content : null;
+    const known = !!c && typeof c.contract === "string" && ownKey(CONTRACT_FREQUENCY, c.contract);
     const why = known ? null
       : c && c.contract != null ? localize("monitoring.tick_read_contract", "the tick read the contract '{contract}', which this plane gives no frequency", { contract: String(String(c.contract).slice(0, 40)) })
       : String(basis || localize("monitoring.tick_determine_document", "the tick could not determine the document's content type")).slice(0, 240);
@@ -1724,13 +1887,14 @@ export class Monitoring {
          contract=excluded.contract, basis=excluded.basis, read_at=excluded.read_at
        WHERE excluded.contract IS NOT NULL OR monitor_address_type.contract IS NULL`,
       String(addressNorm), String(locator || addressNorm),
-      known && typeof c.type === "string" ? c.type : null,
-      known && c.confidence != null ? String(c.confidence) : null,
-      known ? c.contract : null, why, at);
+      known && c && typeof c.type === "string" ? c.type : null,
+      known && c && c.confidence != null ? String(c.confidence) : null,
+      known && c ? c.contract : null, why, at);
   }
 
   /* R18 (K1051): the address's run of checks that found the substance unchanged, kept on its R13 row. An unchanged
      check adds one (a row exists: the look that read the document wrote it); any other check returns the run to 0. */
+  /** @param {string} addressNorm @param {boolean} unchanged @param {string} at @returns {void} */
   #recordRun(addressNorm, unchanged, at) {
     if (unchanged)
       this.sql.exec(`UPDATE monitor_address_type SET unchanged_run = unchanged_run + 1, run_since = COALESCE(run_since, ?)
@@ -1751,18 +1915,25 @@ export class Monitoring {
      projects are read afresh on every change tick, so a project no longer watched is no longer reported. Answers
      `{reported: [{project, source, at}], failed: [{project, reason}]}`, with `unread` saying why when the watched
      projects could not be read. Never throws: a report that fails does not fail the tick. */
+  /** @param {{bundleId: string, address: string, at: string}} tick @returns {ArrivalsReport} */
   #reportArrivals({ bundleId, address, at }) {
+    /** @type {ArrivalsTold} */
     const out = { reported: [], failed: [] };
-    let inv = null, list = null;
+    /** @type {Investigation | null} */
+    let inv = null;
+    /** @type {WatchedProject[] | null} */
+    let list = null;
     try { inv = this.investigation; } catch { inv = null; }
     if (!inv || typeof inv.watchedProjects !== "function")
       return { ...out, unread: "no investigation module is present to name the watched projects" };
     try {
       const w = inv.watchedProjects();
-      list = w && w.ok !== false && Array.isArray(w.projects) ? w.projects : null;
+      /* its `ok` is read as any answer's may be, true or not */
+      list = w && /** @type {boolean} */ (w.ok) !== false && Array.isArray(w.projects) ? w.projects : null;
     } catch { list = null; }
     if (!list) return { ...out, unread: localize("monitoring.watched_projects_read", "the watched projects could not be read") };
     if (!list.length) return out;
+    /** @type {Set<SqlValue | undefined>} the captures of this source, as provenance's tables hold them */
     let mine;
     try {
       mine = new Set([...this.#rows(`SELECT capture_sha FROM captured_locators WHERE address_norm = ?`, String(address)),
@@ -1775,27 +1946,33 @@ export class Monitoring {
       const hit = this.#watchesAny(project, mine);
       if (hit === null) { out.failed.push({ project, reason: "the sources intent R7 names for it could not be read" }); continue; }
       if (!hit) continue;
+      /** @type {InvestigationRefusal | ArrivalAnswer | {ok: false, reason: string}} */
       let r;
       try { r = inv.watchArrival({ project, source: String(address), at }); }
-      catch (e) { r = { ok: false, reason: String(e && e.message || e).slice(0, 160) }; }
+      catch (e) { r = { ok: false, reason: thrownText(e).slice(0, 160) }; }
       if (r && r.ok === true) out.reported.push({ project, source: String(address), at });
-      else out.failed.push({ project, reason: (r && (r.code || r.reason)) || "investigation gave no answer" });
+      else out.failed.push({ project, reason: (r && (("code" in r && r.code) || r.reason)) || "investigation gave no answer" });
     }
     return out;
   }
 
   /* R70: whether intent R7's `watchSet` for `project`, followed by its cursor to the end, names a capture in `shas`;
      null when it cannot be read. */
+  /** @param {string} project @param {Set<SqlValue | undefined>} shas @returns {boolean | null} */
   #watchesAny(project, shas) {
     const intent = this.intent;
     if (!intent || typeof intent.watchSet !== "function" || !shas.size) return shas.size ? null : false;
+    /** @type {unknown} the cursor intent answered */
     let after = null;
     try {
       for (let pages = 0; pages < WATCH_SET_PAGES; pages++) {
         const w = intent.watchSet({ project, after });
-        if (!w || w.ok === false || !Array.isArray(w.captures)) return null;
+        if (!w || ("ok" in w && w.ok === false) || !Array.isArray(w.captures)) return null;
         for (const c of w.captures) {
-          const sha = typeof c === "string" ? c : c && (c.capture_sha || c.sha256 || c.capture);
+          /* a capture named as an entry is read by the member that names it */
+          const sha = typeof c === "string" ? c
+            : c && typeof c === "object" ? ("capture_sha" in c && c.capture_sha) || ("sha256" in c && c.sha256) || ("capture" in c && c.capture)
+            : undefined;
           if (typeof sha === "string" && shas.has(sha)) return true;
         }
         if (!w.cursor) return false;
