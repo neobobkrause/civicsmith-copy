@@ -12,7 +12,7 @@ import { membershipOf } from "../../../src/membership/index.mjs";
 import { OBJECT_TYPES } from "../../../src/record-grammar/index.mjs";
 import * as jurisdictions from "../../../../jurisdictions/index.mjs";
 import { filingTemplatesOf } from "../../../src/filing-templates/index.mjs";
-/** @import { Profile, ProfileSummary, Combination, Template } from "../../../../jurisdictions/types.mjs" */
+/** @import { Profile, ProfileSummary, Combination, Template, TemplateReview } from "../../../../jurisdictions/types.mjs" */
 /** @import { RecordCore } from "../../../src/record-core/index.mjs" */
 /** @import { Membership } from "../../../src/membership/index.mjs" */
 /** @import { FilingTemplates } from "../../../src/filing-templates/index.mjs" */
@@ -275,6 +275,7 @@ export function approved(w, x = {}) {
 /** R15 (T45): the profile's templates as v0.2 rule 11 offers them: each given the public sources it was written from
  *  and a professional's review with no concerns, so every one of `base`'s profile templates is offered. `base` is a
  *  jurisdictions-shaped reader (default the module itself); the profiles are otherwise unchanged. */
+/** @type {TemplateReview} */
 export const PRO_REVIEW = { reviewer: "Dee Example", kind: "professional", organisation: "Marlow Commons Legal Society (test)",
                             credential: "solicitor (test)", scope: "the whole text", outcome: "no_concerns", at: "2026-08-25" };
 /** The profile, its templates attributed in place. @param {Profile} p @returns {Profile} */

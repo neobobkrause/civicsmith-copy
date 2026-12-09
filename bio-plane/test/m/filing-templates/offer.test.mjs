@@ -26,6 +26,8 @@ const kindOf = (p, kind) => { const k = (p.action_kinds ?? []).find((x) => x.kin
 const venueOf = (p, kind) => { const v = kindOf(p, kind).venue; assert.ok(v, kind); return v; };
 /** @param {ActionKind} k */
 const templatesOf = (k) => k.templates || [k.template];
+/** No review. @returns {TemplateReview[]} */
+const noReviews = () => [];
 /** The attribution v0.2 rule 11 asks, on one template. @param {Template} t @returns {Template} */
 const whole = (t) => ({ ...t, sources: [{ citation: "P.E.B.L. § 1" }], reviews: [PRO_REVIEW] });
 /** The single template of the profile's kind of that name, which the test expects present. @param {ActionKind} k @returns {Template} */
@@ -70,16 +72,16 @@ test("R15 (T45) each of the four parts, missing alone, withholds the template an
   assert.deepEqual(lacks((t) => ({ ...t, sources: [] })), ["sources"]);
   assert.deepEqual(lacks((t) => ({ ...t, sources: [{ citation: "" }] })), ["sources"]);
   assert.deepEqual(lacks((t) => { const { sources, ...rest } = t; return rest; }), ["sources"]);
-  assert.deepEqual(lacks((t) => ({ ...t, reviews: [] })), ["professional_review"]);
+  assert.deepEqual(lacks((t) => ({ ...t, reviews: noReviews() })), ["professional_review"]);
   assert.deepEqual(lacks((t) => ({ ...t, reviews: [{ ...PRO_REVIEW, outcome: "concerns" }] })), ["professional_review"]);
   assert.deepEqual(lacks((t) => ({ ...t, reviews: [{ ...PRO_REVIEW, outcome: "changes_requested" }] })), ["professional_review"]);
   assert.deepEqual(lacks((t) => ({ ...t, reviews: [{ ...PRO_REVIEW, kind: "member" }] })), ["professional_review"]);
   assert.deepEqual(lacks((t) => ({ ...t, approved_by: "" })), ["approver"]);
   assert.deepEqual(lacks((t) => ({ ...t, approved_by: t.authored_by })), ["approver"]);
-  assert.deepEqual(lacks((t) => ({ ...t, authored_by: "", sources: [], reviews: [], approved_by: "" })),
+  assert.deepEqual(lacks((t) => ({ ...t, authored_by: "", sources: [], reviews: noReviews(), approved_by: "" })),
                    ["writer", "sources", "professional_review", "approver"], "every part lacking, each named, in order");
   /* not offered anywhere: not listed, refused by offeredVersion and by name, read with offered false; still readable */
-  const w = withT((t) => ({ ...t, reviews: [] }));
+  const w = withT((t) => ({ ...t, reviews: noReviews() }));
   assert.equal(ids(w.ft.templatesFor({ viewer: A })).includes(ID), false);
   refused(w.ft.offeredVersion({ name: "@request-under-the-records-act", viewer: A }), "TEMPLATE_NOT_REVIEWED");
   assert.equal(w.ft.templateRead({ template: ID, viewer: A }).offered, false);

@@ -28,6 +28,7 @@ const ROWS = new Map(Object.entries(rows));
 const rowOf = (c) => { const r = ROWS.get(c); assert.ok(r, c); return r; };
 /* the RFC row's word, read by key from words.json (DEC-260); pinned as r33.test.mjs pins it */
 const RFC_TRANSLATION = word("refusal.RFC_QUOTING_MISSING");
+/** @param {string} fn @param {string} region */
 const AT = (fn, region) => `src/filing-templates/index.mjs ${fn} > ${region}`;
 /* C-125.33 as T45 worded it: answered no longer. */
 const T45_NOT_REVIEWED = "This template from the jurisdiction profile is not offered yet. A profile's template is offered only "

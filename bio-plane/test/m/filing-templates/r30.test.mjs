@@ -83,11 +83,8 @@ test("R30 the row's where names the one site, blankUnknownRefusal (R32), its reg
   assert.ok(spelled.length >= 1);
   for (const at of spelled) assert.ok(at > i && at < j, `spelled at ${at}, outside the one site`);
   /* every other module file holds the code only as the row's key */
-  /** @type {[string, URL][]} */
-  const others = [["blanks.mjs", new URL("../../../src/filing-templates/blanks.mjs", import.meta.url)],
-                  ["schema.mjs", new URL("../../../src/filing-templates/schema.mjs", import.meta.url)]];
-  for (const [f, file] of others)
-    assert.ok(!(await readFile(file, "utf8")).includes("TEMPLATE_BLANK_UNKNOWN"), f);
+  assert.ok(!(await readFile(new URL("../../../src/filing-templates/blanks.mjs", import.meta.url), "utf8")).includes("TEMPLATE_BLANK_UNKNOWN"), "blanks.mjs");
+  assert.ok(!(await readFile(new URL("../../../src/filing-templates/schema.mjs", import.meta.url), "utf8")).includes("TEMPLATE_BLANK_UNKNOWN"), "schema.mjs");
   /* control: another of this module's rows names its own site, not this one */
   assert.notEqual(ft.FILING_TEMPLATE_CHECKS.TEMPLATE_TEXT_REFUSED.where, ROW.where);
 });

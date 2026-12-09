@@ -5,10 +5,15 @@ import { seeded, world, draft, approved, V, MACHINE, TEST, HARBOUR, TEXT, sha, s
 import * as ft from "../../../src/filing-templates/index.mjs";
 import * as jurisdictions from "../../../../jurisdictions/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
+/** @import { Jurisdictions } from "./fixture.mjs" */
+/** The fields a test sets on a call, over its defaults: any value, a refused one among them. @typedef {{readonly [field: string]: unknown}} Fields */
 
 const A = V("alice"), B = V("bob"), F = V("frank"), D = V("dave");
 const code = (r) => [r.ok, r.reason, r.code, r.check, r.translation];
-const row = (c) => ft.FILING_TEMPLATE_CHECKS[c];
+const ROWS = new Map(Object.entries(ft.FILING_TEMPLATE_CHECKS));
+/** The row of code `c` in this module's table. @param {string} c */
+const row = (c) => { const r = ROWS.get(c); assert.ok(r, c); return r; };
+/** @param {string} c */
 const refused = (r, c) => { assert.deepEqual(code(r), [false, c, c, row(c).check, row(c).translation], JSON.stringify(r).slice(0, 300)); return r; };
 const ids = (r) => r.templates.map((t) => t.id);
 /* R15 (T45): the test profile's templates as v0.2 rule 11 offers them, each with sources and a professional review */
@@ -46,6 +51,7 @@ test("R14 filters: kind, use, profile (templates naming it and the general ones,
   w.ft.templateSubmit({ version: har.version, reviewers: ["frank"], author: A, viewer: A });
   w.ft.templateReview({ version: har.version, outcome: "no_concerns", scope: "s", author: F, viewer: F });
   assert.equal(w.ft.templateApprove({ version: har.version, by: B, viewer: B }).ok, true, "Tier 1 under the harbour profile");
+  /** @param {string} p */
   const under = (p) => w.ft.templatesFor({ profile: p, viewer: A }).templates.map((t) => [t.id, t.written_for]);
   assert.deepEqual(under(TEST).filter(([id]) => !id.startsWith("TPL-test")), [[gen.template, false]]);
   assert.deepEqual(under(TEST).filter(([id]) => id.startsWith("TPL-test")).map(([, f]) => f), PROFILE_IDS.map(() => true));
@@ -59,6 +65,7 @@ test("R14 filters: kind, use, profile (templates naming it and the general ones,
   const x = draft(w, { name: "X1" });
   w.ft.templateRetire({ template: x.template, version: x.version, reason: "dropped", by: A, viewer: A });
   w.ft.templateRetire({ template: gen.template, reason: "too broad", by: A, viewer: A });
+  /** @param {string} s */
   const st = (s) => w.ft.templatesFor({ state: s, viewer: A });
   assert.deepEqual(ids(st("draft")), [d.template]);
   assert.deepEqual(ids(st("in_review")), [e.template]);
@@ -106,7 +113,8 @@ test("R14 templateRead answers one version (the latest approved by default) with
 test("R15 the profile's templates are read as approved versions of origin profile, scope group, their profiles the profile they are in, with the attribution it carries; derivable and commentable, never revised, reviewed, approved or retired", () => {
   const w = seeded();
   const r = w.ft.templateRead({ template: "TPL-test-records-request", viewer: D });
-  const pt = jurisdictions.get(TEST).action_kinds.find((k) => k.kind === "records_request").template;
+  const pt = jurisdictions.get(TEST)?.action_kinds?.find((k) => k.kind === "records_request")?.template;
+  assert.ok(pt);
   assert.deepEqual({ ...r.template }, { id: pt.id, kind: "records_request", use: "file", profiles: [TEST], name: "request under the records act",
                                         scope: "group", origin: "profile" });
   const v = r.version;
@@ -135,8 +143,11 @@ test("R15 the profile's templates are read as approved versions of origin profil
 
 test("R15 a profile template whose text names a blank outside FILING_BLANKS is not offered and reads TEMPLATE_BLANK_UNKNOWN", () => {
   const bad = structuredClone(twoProfiles.get(HARBOUR));
+  /** @type {Jurisdictions} */
   const jur = { ...twoProfiles, get: (id) => (id === HARBOUR ? structuredClone(bad) : twoProfiles.get(id)) };
-  bad.action_kinds[0].template = { id: "TPL-test-bad-blank", version: 2, use: "file", text: "To {{mayor_name}}: {{group}}",
+  const first = bad?.action_kinds?.[0];
+  assert.ok(first);
+  first.template = { id: "TPL-test-bad-blank", version: 2, use: "file", text: "To {{mayor_name}}: {{group}}",
     notes: "", authored_by: "Ada Example", contributors: [], reviews: [], approved_by: "Cy Example", approved_at: "2026-09-02", basis: "TEST" };
   const w = seeded({ profiles: [HARBOUR], jur });
   assert.equal(w.ft.templatesFor({ viewer: A }).templates.some((t) => t.id === "TPL-test-bad-blank"), false);
@@ -160,16 +171,19 @@ test("R20 reviewsRequested lists every (version, member) pair asked, in review, 
   const want = [[a.version, "carol"], [a.version, "frank"], [b.version, "frank"]].sort((x, y) => (x[0] + "#" + x[1] < y[0] + "#" + y[1] ? -1 : 1));
   assert.deepEqual(r.items.map((i) => [i.version, i.member]), want);
   const i = r.items.find((x) => x.member === "carol");
+  assert.ok(i);
   assert.deepEqual([i.template, i.name, i.kind, i.project, i.member_name, i.asked_by, i.asked_at],
                    [a.template, "A", "records_request", w.P, "h_carol", { id: "alice", name: "h_alice" }, "2026-10-01T12:00:00Z"]);
   assert.deepEqual(r.items.map((x) => x.project), [w.P, w.P, w.P], "every item names its template's project");
   assert.deepEqual([r.truncated, r.cursor, r.limit], [false, null, 500]);
   /* paging through cursor */
+  const [first, second, third] = want;
+  assert.ok(first && second && third);
   const p1 = w.ft.reviewsRequested({ limit: 2, viewer: MACHINE });
-  assert.deepEqual([p1.items.length, p1.truncated, p1.cursor], [2, true, `${want[1][0]}#${want[1][1]}`]);
+  assert.deepEqual([p1.items.length, p1.truncated, p1.cursor], [2, true, `${second[0]}#${second[1]}`]);
   const p2 = w.ft.reviewsRequested({ limit: 2, after: p1.cursor, viewer: MACHINE });
-  assert.deepEqual([p2.items.map((x) => [x.version, x.member]), p2.truncated, p2.cursor], [[want[2]], false, null]);
-  assert.deepEqual(w.ft.reviewsRequested({ after: want[0][0], viewer: MACHINE }).items.map((x) => x.version).every((v) => v > want[0][0]), true);
+  assert.deepEqual([p2.items.map((x) => [x.version, x.member]), p2.truncated, p2.cursor], [[third], false, null]);
+  assert.deepEqual(w.ft.reviewsRequested({ after: first[0], viewer: MACHINE }).items.map((x) => x.version).every((v) => v > first[0]), true);
   /* a viewer who may not see the template is not shown its pairs */
   assert.equal(w.ft.reviewsRequested({ viewer: D }).items.length, 0);
   /* approval and withdrawal end the requests */
@@ -180,7 +194,9 @@ test("R20 reviewsRequested lists every (version, member) pair asked, in review, 
 test("R20 each item names the template's project, its scope's (R1): a project template its project, a group template null; a template widened (R10) after the request answers null, never its old project; a template the viewer may not see is left out and names no project", () => {
   const w = seeded();
   const E = V("erin");
+  /** @param {string} [viewer] */
   const page = (viewer = MACHINE) => w.ft.reviewsRequested({ viewer });
+  /** @param {string} version */
   const of = (r, version) => r.items.filter((x) => x.version === version);
   /* a project template in review: its project */
   const p = draft(w, { name: "Scoped" });
@@ -213,7 +229,7 @@ test("R20 each item names the template's project, its scope's (R1): a project te
   assert.deepEqual(r.items.map((i) => `${i.version}#${i.member}`), [...r.items.map((i) => `${i.version}#${i.member}`)].sort());
   assert.deepEqual([r.items.length, r.limit, r.truncated, r.cursor], [4, 500, false, null]);
   const p1 = w.ft.reviewsRequested({ limit: 1, viewer: MACHINE });
-  assert.deepEqual([p1.items.length, p1.truncated, p1.cursor], [1, true, `${r.items[0].version}#${r.items[0].member}`]);
+  assert.deepEqual([p1.items.length, p1.truncated, p1.cursor], [1, true, `${r.items[0]?.version}#${r.items[0]?.member}`]);
   /* dave may not see the project: its template's item is left out, and nothing he is answered names the project */
   const d = page(D);
   assert.deepEqual(d.items.map((i) => [i.version, i.project]).sort(), [[g2.version, null], [g2.version, null], [x2.version, null]].sort());
@@ -310,13 +326,16 @@ test("R26 offeredVersion takes {name, project?, version?} in place of template: 
   const E = V("erin");
   w.join(w.P, "erin", "invited"); /* D54: the administrator who widens P's templates sees the hidden P as invited */
   const P = { project: w.P };
+  /** @param {string} name @param {Fields} [x] */
   const by = (name, x = {}) => w.ft.offeredVersion({ name, viewer: A, ...x });
+  /** @param {unknown} named @param {string} id @param {Fields} [x] */
   const same = (named, id, x = {}) => assert.deepEqual(named, w.ft.offeredVersion({ template: id, viewer: A, ...x }));
   /* the profile's templates, by their own names' handles (R15, R26: each template's own name; a single template written
      without one, by its kind's label) */
-  const pt = jurisdictions.get(TEST).action_kinds;
+  const pt = jurisdictions.get(TEST)?.action_kinds;
+  assert.ok(pt);
   for (const k of pt)
-    for (const t of k.templates || [k.template]) same(by(`@${ft.templateHandle(t.name || k.label)}`), t.id);
+    for (const t of k.templates || [k.template]) { assert.ok(t, k.kind); same(by(`@${ft.templateHandle(t.name || k.label)}`), t.id); }
   same(by("@request-under-the-records-act", P), "TPL-test-records-request");
   /* two project templates whose names share a handle, then one widened: project first when given, else the group's */
   const wide = approved(w, { name: "Records request" });
@@ -324,13 +343,13 @@ test("R26 offeredVersion takes {name, project?, version?} in place of template: 
   const own = approved(w, { name: "Records-request" });
   const amb = refused(by("@records-request", P), "TEMPLATE_NAME_AMBIGUOUS");
   for (const id of [wide.template, own.template]) assert.equal(JSON.stringify(amb).includes(id), false, "naming neither");
-  refused(by("@records-request"), "NO_SUCH_TEMPLATE", "a project's templates are asked only when the project is given");
+  refused(by("@records-request"), "NO_SUCH_TEMPLATE"); /* a project's templates are asked only when the project is given */
   assert.equal(w.ft.templateApprove({ version: wide.version, widen: true, by: E, viewer: E }).ok, true);
   const p1 = by("@records-request", P);
   same(p1, own.template);
   assert.deepEqual([p1.ok, p1.template, p1.version, p1.default, p1.origin], [true, own.template, own.version, true, "group"]);
   same(by("@records-request"), wide.template);
-  same(by("@records-request", { project: w.Q }), wide.template, "another project holds none: the group's answers");
+  same(by("@records-request", { project: w.Q }), wide.template); /* another project holds none: the group's answers */
   /* the group's before the profile's */
   const shadow = approved(w, { name: "Request under the records act" });
   w.ft.templateApprove({ version: shadow.version, widen: true, by: E, viewer: E });
@@ -378,8 +397,10 @@ test("R26 refusals in order, each writing nothing: template and name both or nei
   assert.deepEqual(w.snapshot(), before);
   /* ambiguity among the active profiles' templates: two profiles' templates under one label */
   const bad = structuredClone(twoProfiles.get(HARBOUR));
-  bad.action_kinds.find((k) => k.kind === "records_request").template = { ...structuredClone(jurisdictions.get(TEST).action_kinds[0].template),
-    id: "TPL-test-harbour-records" };
+  const badKind = bad?.action_kinds?.find((k) => k.kind === "records_request");
+  const testTemplate = jurisdictions.get(TEST)?.action_kinds?.[0]?.template;
+  assert.ok(badKind && testTemplate);
+  badKind.template = { ...structuredClone(testTemplate), id: "TPL-test-harbour-records" };
   const jur = reviewedOf({ ...twoProfiles, get: (id) => (id === HARBOUR ? structuredClone(bad) : twoProfiles.get(id)) });
   const w2 = seeded({ profiles: [TEST, HARBOUR], jur });
   refused(w2.ft.offeredVersion({ name: "@request-under-the-records-act", viewer: A }), "TEMPLATE_NAME_AMBIGUOUS");
