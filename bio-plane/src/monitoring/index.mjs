@@ -2718,19 +2718,19 @@ export class Monitoring {
    *  `held` when the record already held the bytes), those that did not, and those skipped with why.
    *  @typedef {{due: number, captured: GatherEntry[], failed: GatherEntry[], skipped: GatherSkipped[]}} RequestsGathered */
   /** R28, K1102: a request the tick did not try, and why. @typedef {{bundle: string, request: string, reason: string}} GatherSkipped */
+  /** R30: the administrator's pause as held (`named-requests.mjs` states it).
+   *  @typedef {import("./named-requests.mjs").PauseState} HeldPause */
   /** R19, R30, R45: the cadence tick's answer: paused, it fetches nothing and states what is due; busy, another run of it
    *  is under way (R22); else what it checked, skipped, failed and left unscheduled, the dockets it read and the requests
    *  it gathered.
-   *  @typedef {{configured: true, paused: PauseState, at: string, candidates: number, ticked: CadenceChecked[],
+   *  @typedef {{configured: true, paused: HeldPause, at: string, candidates: number, ticked: CadenceChecked[],
    *  skipped: unknown[], failed: CadenceFailed[], unscheduled: readonly Fields[], watched: DocketsRead,
    *  gathered: RequestsGathered}
-   *  | {configured: true, busy: true, paused: PauseState, candidates: number, ticked: CadenceChecked[], skipped: unknown[],
-   *  failed: CadenceFailed[], unscheduled: readonly Fields[]}
-   *  | {configured: true, paused: PauseState, at: string, epoch: number, monitored: number, addresses: number,
+   *  | {configured: true, busy: true, paused: HeldPause, candidates: number, ticked: CadenceChecked[],
+   *  skipped: unknown[], failed: CadenceFailed[], unscheduled: readonly Fields[]}
+   *  | {configured: true, paused: HeldPause, at: string, epoch: number, monitored: number, addresses: number,
    *  candidates: number, next: number | null, ticked: CadenceChecked[], skipped: unknown[], failed: CadenceFailed[],
    *  unscheduled: readonly Fields[], watched: DocketsRead, gathered: RequestsGathered}} CadenceTickAnswer */
-  /** @import { PauseState } from "./named-requests.mjs" */
-  /** @import { AcquireBody, AnswerList, AnswerRecord, AnswerValue, CaptureDocument } from "../acquisition/index.mjs" */
   /** @param {number} now the tick's instant, ms since the epoch; a value that is not a finite number reads the clock
    *  @param {((items: object[], now: number) => unknown) | null} [rank] the scheduler's rank; none keeps the plan's order
    *  @returns {Promise<CadenceTickAnswer>} */
@@ -2938,27 +2938,30 @@ export class Monitoring {
    *  The attempt is recorded. Answers `{spent, entry}`. */
   /** R28: one locator an attempt tried: what came of it, the source's status where it answered, and why it failed.
    *  @typedef {{locator: string, outcome: "held" | "captured" | "governed" | "failed", status: number | null,
-   *  reason: AnswerValue}} GatherTry */
+   *  reason: import("../acquisition/index.mjs").AnswerValue}} GatherTry */
   /** R28: one attempt at a named request as the cadence tick states it: its bundle and request, what came of it, each
    *  locator tried; when one filed, its locator, the capture's digest and grade and whether the record already held it;
    *  and the landing of new bytes (`#land`).
    *  @typedef {{bundle: string, request: string, outcome: "held" | "captured" | "governed" | "failed", tried: GatherTry[]}
    *  | {bundle: string, request: string, outcome: "held" | "captured" | "governed" | "failed", tried: GatherTry[],
-   *  locator: string, sha: string, grade: string | number | boolean | AnswerList | AnswerRecord | null, existed: boolean}
+   *  locator: string, sha: string, grade: string | number | boolean | import("../acquisition/index.mjs").AnswerList
+   *  | import("../acquisition/index.mjs").AnswerRecord | null, existed: boolean}
    *  | {bundle: string, request: string, outcome: "held" | "captured" | "governed" | "failed", tried: GatherTry[],
-   *  locator: string, sha: string, grade: string | number | boolean | AnswerList | AnswerRecord | null, existed: boolean, landed: LandAnswer}} GatherEntry */
+   *  locator: string, sha: string, grade: string | number | boolean | import("../acquisition/index.mjs").AnswerList
+   *  | import("../acquisition/index.mjs").AnswerRecord | null, existed: boolean, landed: LandAnswer}} GatherEntry */
   /** @param {GatheringRequest} q @param {number} budget the locators it may try @param {number} nowMs */
   async #gather(q, budget, nowMs) {
     const at = stampInstant("second", nowMs);
     /** @type {GatherTry[]} */
     const tried = [];
     let spent = 0, governed = false;
-    /** @type {{locator: string, doc: CaptureDocument, existed: boolean} | null} the locator that filed */
+    /** @type {{locator: string, doc: import("../acquisition/index.mjs").CaptureDocument, existed: boolean} | null}
+     *  the locator that filed */
     let filed = null;
     for (const locator of q.locators) {
       if (spent >= budget) break;
       spent++;
-      /** @type {AcquireBody | null} */
+      /** @type {import("../acquisition/index.mjs").AcquireBody | null} */
       let out = null;
       /** @type {number | null} */
       let status = null;
@@ -3038,7 +3041,7 @@ export class Monitoring {
    *  @typedef {{readonly id: string, readonly bundle: string, readonly locators: readonly string[],
    *  readonly target?: string | null | undefined}} LandRequest */
   /** R28, R65: what filed the bytes: the locator, and capture's `document` for it.
-   *  @typedef {{readonly locator: string, readonly doc: CaptureDocument}} LandFiled */
+   *  @typedef {{readonly locator: string, readonly doc: import("../acquisition/index.mjs").CaptureDocument}} LandFiled */
   /** R65: the words a sweep's landing gives its bundle in place of a named request's.
    *  @typedef {{readonly title: string, readonly summary: string, readonly notes: string, readonly trigger: string}} LandSay */
   /** R28, R65: a landing's answer: the bundle landed and its state, or the promotion's refusal relayed (its code, or
@@ -3079,7 +3082,7 @@ export class Monitoring {
           localize("monitoring.changes_created_daemon", "Changes: created from the daemon's capture for the named request."), "",
           "## Review Notes", ""].join("\n");
         /* a file of capture's answer (an object, never a list) carried by its blob */
-        /** @param {AnswerValue} f */
+        /** @param {import("../acquisition/index.mjs").AnswerValue} f */
         const blob = (f) => (f && typeof f === "object" && !Array.isArray(f) && typeof f.file === "string"
           && /^[0-9a-f]{64}$/.test(String(f.sha256 || ""))
           && Number.isSafeInteger(f.bytes) ? { path: f.file, blobSha: f.sha256, sha256: f.sha256, bytes: f.bytes } : null);
@@ -3115,13 +3118,16 @@ export class Monitoring {
      flag; what a change MEANS is not a mechanical judgement") all run once, in one path that cannot drift. This
      consumer supplies only a bundle id — every judgement in the tick is `monitor`'s (R36) — and reads as this module's
      machine viewer, which D-15 leaves unfiltered. No credential is spent: nothing leaves the Durable Object. */
-  /** @param {unknown} bundleId the plan's version, handed to `monitor` as read */
+  /** @param {unknown} bundleId the plan's version, handed to `monitor` as read
+   *  @returns {Promise<{ok: true, status: unknown, reeval: boolean} | {ok: false, reason: unknown}>} */
   async #fireMonitorTick(bundleId) {
     try {
       const r = await this.monitor({ bundleId, viewer: MONITOR_VIEWER, actorClass: "machine", actor: MONITOR_VIEWER });
       const out = r && r.body;
       if (out && out.ok) return { ok: true, status: out.status ?? null, reeval: !!out.reeval_raised };
-      return { ok: false, reason: (out && (out.reason || out.error)) || `status ${r && r.status}` };
+      /* the refusal's code, or its error, where the answer carries one */
+      return { ok: false, reason: (out && (("reason" in out && out.reason) || ("error" in out && out.error)))
+                                  || `status ${r && r.status}` };
     } catch (e) {
       return { ok: false, reason: thrownText(e) };
     }
@@ -3167,7 +3173,6 @@ export class Monitoring {
    *  A Drive address that is not a document (folder, file, published, unknown)
    *  is COUNTED in `not_documents` by shape — CAP-8 refuses to watch those, so
    *  they carry no shell baseline this remedy could fix. */
-  /** @import { DriveBaselineVerdict, DriveRegisterRows } from "../drive.mjs" */
   /** D-525: what the sweep states of each Drive document it walked: its bundle, address and whether it is monitored, its
    *  export address and editor kind, read as the projection holds them.
    *  @typedef {{bundle: SqlValue | undefined, locator: SqlValue | undefined, monitored: boolean, export_address: string,
@@ -3176,7 +3181,8 @@ export class Monitoring {
    *  @typedef {{op: "acquire", locator: SqlValue | undefined, fetches: string, files: string, then: string}} DriveReacquire */
   /** D-525: a classified Drive document: `classifyDriveBaseline`'s verdict beside what the sweep states of it, whether its
    *  retrieval records were cut at their bound, and, for a shell, the remedy.
-   *  @typedef {DriveShellBase & DriveBaselineVerdict & {retrievals_truncated?: true, reacquire?: DriveReacquire}} DriveShellEntry */
+   *  @typedef {DriveShellBase & import("../drive.mjs").DriveBaselineVerdict
+   *  & {retrievals_truncated?: true, reacquire?: DriveReacquire}} DriveShellEntry */
   /** D-525: the sweep's answer over one page: the documents by verdict, those whose register could not be read, the
    *  Drive addresses that are not documents counted by shape, the bound applied and the cursor to continue.
    *  @typedef {{ok: true, generated: string, swept: number, limit: number, truncated: boolean,
@@ -3229,7 +3235,7 @@ export class Monitoring {
       if (f && typeof f.content === "string") { try { reg = JSON.parse(f.content); } catch { reg = null; } }
       else if (f) { unreadable.push({ ...base, reason: localize("monitoring.register_held_inline", "the register is not held inline") }); continue; }
       if (f && !reg) { unreadable.push({ ...base, reason: localize("monitoring.register_parsable_json", "the register is not parsable JSON") }); continue; }
-      const docs = /** @type {DriveRegisterRows} the register's documents, as provenance writes them */ (
+      const docs = /** @type {import("../drive.mjs").DriveRegisterRows} the register's documents, as provenance writes them */ (
         isFields(reg) && isList(reg.documents) ? reg.documents : []);
       const row = driveBaselineRow(docs, drive, r.locator);
       const sha = row && row.capture && typeof row.capture.sha256 === "string" ? row.capture.sha256 : null;
@@ -3274,8 +3280,6 @@ export class Monitoring {
       narrow by construction: it skips THIS check and nothing else, and it
       cannot hide, because a replayed revision is marked in the history a
       reader can see. */
-  /** @import { StepContext } from "../promotion/index.mjs" */
-  /** @import { GatheringFinding } from "./checks.mjs" */
   /** R27, R66: the write-time check's refusal: a refused sweep term, answered with the registering module's row; C-18.5's
    *  findings, or a fence that could not be read, refused GATHERING_REFUSED; or the fence's own refusal, relayed.
    *  @typedef {{ok: false, reason: "SWEEP_TERM_REFUSED", code: "SWEEP_TERM_REFUSED", check: string, translation: string,
@@ -3283,13 +3287,14 @@ export class Monitoring {
    *  | {ok: false, reason: "GATHERING_REFUSED", code: "GATHERING_REFUSED", check: string, translation: string,
    *  findings: {check: string, detail: string}[]}
    *  | Fields} GatheringCheckRefusal */
-  /** @param {StepContext} c the promotion step's argument @returns {GatheringCheckRefusal | null} */
+  /** @param {import("../promotion/index.mjs").StepContext} c the promotion step's argument
+   *  @returns {GatheringCheckRefusal | null} */
   gatheringCheck(c) {
     const pkg = c && c.pkg ? c.pkg : {};
     const files = Array.isArray(c && c.files) ? c.files : [];
     const gj = pkg.replay ? null : files.find((f) => f.path === "data/gathering.json");
     if (!gj || typeof gj.text !== "string") return null;
-    /** @type {GatheringFinding[]} */
+    /** @type {import("./checks.mjs").GatheringFinding[]} */
     const gf = [];
     checkGatheringGrammar({ files: new Map([["data/gathering.json", gj.text]]) }, gf, this.#sweepShare);
     const errs = gf.filter((x) => x.severity === "error");
@@ -3335,11 +3340,11 @@ export class Monitoring {
 
   /** R42: C-18.5 in the audit over one bundle image (record-core R59), as `checkBundle` ran it.
    *  @param {{readonly files: Map<string, string>}} image its files by path, as record-core's audit image carries them
-   *  @returns {GatheringFinding[]} */
+   *  @returns {import("./checks.mjs").GatheringFinding[]} */
   audit(image) {
     const files = image && image.files instanceof Map ? image.files : null;
     if (!files) return [];
-    /** @type {GatheringFinding[]} */
+    /** @type {import("./checks.mjs").GatheringFinding[]} */
     const findings = [];
     checkGatheringGrammar({ files }, findings, this.#sweepShare);
     return findings;
@@ -3367,20 +3372,22 @@ export class Monitoring {
    *    write({bundle, mutate, author, viewer, log})  R77: the one writer of `data/gathering.json` (`named-requests.mjs`);
    *                                          `mutate` edits the parsed object in place and returns it, `log` is the Session
    *                                          Log sentence; R27's check and the sweep fence run in the promotion. */
-  /** @import { ViewerGate } from "../membership/index.mjs" */
-  /** @import { GatheringWrite, GatheringWriteAnswer } from "./named-requests.mjs" */
+  /** R65 (R19): an entry as a sweep offers it to the scheduler's rank: its kind, its id, since when it has waited (null
+   *  when unknown), and its cadence where it has one.
+   *  @typedef {{kind: string, id: string, waitingSince: number | null, cadenceMs?: number}} SweepRankItem */
   /** R65: the services a sweep runs under, as listed above.
-   *  @typedef {{readonly paused: () => PauseState,
+   *  @typedef {{readonly paused: () => HeldPause,
    *  readonly openEpoch: (consumer: string, now: number, staleAfterMs: number) => number,
    *  readonly claim: (consumer: string, subject: string, epoch: number) => boolean,
    *  readonly closeEpoch: (consumer: string, epoch: number) => void,
    *  readonly running: Set<string>,
-   *  readonly ranked: <T>(list: T[], item: (entry: T) => object, rank: ((items: object[], now: number) => unknown) | null,
-   *  now: number) => T[],
+   *  readonly ranked: <T>(list: T[], item: (entry: T) => SweepRankItem,
+   *  rank: ((items: SweepRankItem[], now: number) => unknown) | null, now: number) => T[],
    *  readonly land: (request: LandRequest, filed: LandFiled, at: string, say?: LandSay | null) => LandAnswer,
-   *  readonly gate: (viewer: unknown) => ViewerGate,
+   *  readonly gate: (viewer: unknown) => import("../membership/index.mjs").ViewerGate,
    *  readonly recheckMs: () => number,
-   *  readonly write: (a: GatheringWrite) => GatheringWriteAnswer}} SweepHost */
+   *  readonly write: (a: import("./named-requests.mjs").GatheringWrite)
+   *  => import("./named-requests.mjs").GatheringWriteAnswer}} SweepHost */
   /** @returns {SweepHost} */
   sweepHost() {
     /* made once and frozen, then the same object on every call */
@@ -3416,11 +3423,12 @@ export class Monitoring {
    *  the viewer's sight). Answers `{ok: true, module}`; a second registration, or one that is not three functions, is
    *  refused `{ok: false, reason}` in words, keeping the first. */
   /** R66: a later module's share as handed in: each member, to be registered, a function.
-   *  @typedef {{grammar?: (entry: object, ids: Set<unknown>) => unknown, fence?: (c: StepContext, nextText: string) => unknown,
+   *  @typedef {{grammar?: (entry: object, ids: Set<unknown>) => unknown,
+   *  fence?: (c: import("../promotion/index.mjs").StepContext, nextText: string) => unknown,
    *  dueForSlate?: (at: number, sees: (bundleId: unknown) => boolean) => unknown}} SweepShareIn */
   /** R66: the share as held, its module's name with each function bound to the share it came on.
    *  @typedef {{readonly module: string, readonly grammar: (entry: object, ids: Set<unknown>) => unknown,
-   *  readonly fence: (c: StepContext, nextText: string) => unknown,
+   *  readonly fence: (c: import("../promotion/index.mjs").StepContext, nextText: string) => unknown,
    *  readonly dueForSlate: (at: number, sees: (bundleId: unknown) => boolean) => unknown}} SweepShare */
   /** @param {unknown} module the registering module's name, a non-empty string
    *  @param {SweepShareIn | null} [share]
@@ -3475,7 +3483,7 @@ export class Monitoring {
   /** R32: what reaches a member of the monitored addresses: each row of the plan the viewer may see, with its state
    *  (`due`, `scheduled`, `unscheduled` or `ended`), its end and the bundles it names that the viewer sees, as the plan
    *  states them; the counts of the rows answered by state; the bound applied; and the pause (R45).
-   *  @typedef {{ok: true, as_of: string, configured: boolean, paused: PauseState, items: Fields[],
+   *  @typedef {{ok: true, as_of: string, configured: boolean, paused: HeldPause, items: Fields[],
    *  counts: {due: number, scheduled: number, unscheduled: number, ended: number}, limit: number,
    *  truncated: boolean}} MonitoringRead */
   /** @param {ReadArgs} [args] @returns {MonitoringRead} */
@@ -3519,7 +3527,7 @@ export class Monitoring {
   /** R30: the due slate: its items (the addresses, the named requests, and each due sweep as the registered share
    *  answers it), their counts by kind, the bound applied, why the due sweeps could not be read where they could not,
    *  and the prompt a member runs by hand.
-   *  @typedef {{ok: true, as_of: string, paused: PauseState, items: (SlateAddress | SlateRequest | Fields)[],
+   *  @typedef {{ok: true, as_of: string, paused: HeldPause, items: (SlateAddress | SlateRequest | Fields)[],
    *  counts: {addresses: number, requests: number, sweeps: number}, limit: number, truncated: boolean}} SlateHead
    *  @typedef {(SlateHead & {sweeps_unread: string, prompt: string}) | (SlateHead & {prompt: string})} SlateRead */
   /** @param {ReadArgs} [args] @returns {SlateRead} */
@@ -3583,15 +3591,15 @@ export class Monitoring {
   /** R47: an address the archive tick would find eligible: as capture's `source_reachability` holds it, with capture's
    *  answer. @typedef {{address: SqlValue | undefined, first_failure_since: SqlValue, reachability: Fields}} ArchiveEligibleItem */
   /** R47: what the next archive tick would find eligible, or why it could not be read, with the pause.
-   *  @typedef {{ok: true, at: string, eligible: ArchiveEligibleItem[], limit: number, truncated: boolean, paused: PauseState}
+   *  @typedef {{ok: true, at: string, eligible: ArchiveEligibleItem[], limit: number, truncated: boolean, paused: HeldPause}
    *  | {ok: false, reason: null, at: string, eligible: ArchiveEligibleItem[], limit: number, truncated: false,
-   *  paused: PauseState, detail: string}} ArchiveEligibleRead */
+   *  paused: HeldPause, detail: string}} ArchiveEligibleRead */
   /** @param {unknown} [now] the instant, ms since the epoch; absent, null or empty reads the clock
    *  @returns {ArchiveEligibleRead} */
   archiveEligible(now = null) {
     const nowMs = Number.isFinite(Number(now)) && now !== null && now !== "" ? Number(now) : this.now();
     const limit = MONITOR_TICK_BATCH;
-    /** @type {PauseState} */
+    /** @type {HeldPause} */
     let paused = { paused: false };
     try {
       paused = this.paused();
@@ -3620,7 +3628,6 @@ export class Monitoring {
    *  (every version R15 groups into R32's addresses, and a bundle scheduled as itself). Sight is membership's predicate
    *  inside the read, so a document the viewer may not see is never read, listed or counted; `truncated` when more
    *  follow. Writes nothing and never throws. */
-  /** @import { FrontMap } from "../record-grammar/frontmatter.mjs" */
   /** R48: a monitored document whose last tick flagged it. @typedef {{bundleId: SqlValue | undefined,
    *  source_status: string | null, since: string | null}} FlaggedItem */
   /** R48: the flagged documents the viewer may see, or why they could not be read.
@@ -3645,7 +3652,7 @@ export class Monitoring {
             WHERE bp.monitor_enabled = 1 AND (${gate.sql})${after !== null ? " AND b.bundle_id > ?" : ""}
             ORDER BY b.bundle_id LIMIT ?`, ...gate.args, ...(after !== null ? [after] : []), FLAGGED_PAGE);
         for (const r of page) {
-          /** @type {FrontMap | null} */
+          /** @type {import("../record-grammar/frontmatter.mjs").FrontMap | null} */
           let fm = null;
           try { fm = typeof r.content === "string" ? parseFrontmatter(r.content).data : null; } catch { fm = null; }
           /* a block, never a list: a list holds no `flag` */
@@ -3834,9 +3841,10 @@ export class Monitoring {
    *  R35: then asks `escalation` which stages' triggers are met, so the next stage is proposed; it advances none.
    *  Answers `{ok, at, zone, day, marked: [{action, ords, dates, revision}], failed: [{action, reason}], escalations,
    *  truncated}`; with no zone held, nothing is marked and `undetermined` says why (`DEADLINE_NO_ZONE`). */
-  /** @import { FrontValue } from "../record-grammar/frontmatter.mjs" */
   /** R34: an action whose passed entries were marked: their places in its clock, their dates, and the revision the
-   *  promotion holds. @typedef {{action: string, ords: number[], dates: (FrontValue | undefined)[], revision: unknown}} MarkedAction */
+   *  promotion holds.
+   *  @typedef {{action: string, ords: number[],
+   *  dates: (import("../record-grammar/frontmatter.mjs").FrontValue | undefined)[], revision: unknown}} MarkedAction */
   /** R34: an action whose mark did not land, and why: its code (the promotion's, or null where it named none) and the
    *  detail where it gave one. @typedef {{action: string, reason: string | null} | {action: string, reason: string | null,
    *  detail: unknown}} FailedMark */
@@ -3969,13 +3977,14 @@ export class Monitoring {
   #markFailed = new Map(/** @type {[string, number][]} */ ([]));
 
   /** @param {string} action @param {PendingItem[]} entries its passed entries @param {string} at
-   *  @returns {Promise<{ok: true, ords: number[], dates: (FrontValue | undefined)[], revision: unknown}
+   *  @returns {Promise<{ok: true, ords: number[],
+   *  dates: (import("../record-grammar/frontmatter.mjs").FrontValue | undefined)[], revision: unknown}
    *  | {ok: false, reason: string | null} | {ok: false, reason: string | null, detail: unknown}>} */
   async #markOverdue(action, entries, at) {
     const img = this.record.readImage(action);
     const live = img && typeof img["bundle.md"] === "string" ? img["bundle.md"] : null;
     if (!img || !live) return { ok: false, reason: "ABSENT" };
-    /** @type {FrontMap | null} */
+    /** @type {import("../record-grammar/frontmatter.mjs").FrontMap | null} */
     let fm = null;
     try { fm = parseFrontmatter(live).data; } catch { fm = null; }
     const clock = fm && Array.isArray(fm.clock) ? fm.clock : [];
