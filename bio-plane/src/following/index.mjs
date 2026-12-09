@@ -68,6 +68,10 @@ import { followRefusal } from "./checks.mjs";
 
 /** @import { RecordCore, Row, SqlHandle } from "../record-core/index.mjs" */
 /** @import { FollowRefusal, RefusalExtra } from "./checks.mjs" */
+/** @import { LegistarBodyId } from "./legistar.mjs" */
+/** @import { KeyedRow, FieldChange, DiffUndetermined } from "./snapshot.mjs" */
+/** @import { NoSuchEntityRefusal, NotAProceedingRefusal } from "../entities/index.mjs" */
+/** @import { Undetermined, Refusal as CivilRefusal } from "../civil-time/kinds.mjs" */
 /** @import { Membership } from "../membership/index.mjs" */
 /** @import { Entities, EntitiesStorage } from "../entities/index.mjs" */
 /** @import { Events } from "../events/index.mjs" */
@@ -184,14 +188,14 @@ import { followRefusal } from "./checks.mjs";
  */
 /**
  * What a follow follows, as this module writes it in `follows.subject` (each kind's own members).
- * @typedef {{kind?: string, id?: string, legistar?: {scheme: string, id: number, client: string} | null, address?: string, render?: boolean,
+ * @typedef {{kind?: string, id?: string, legistar?: LegistarBodyId | null, address?: string, render?: boolean,
  *   proceeding?: string, register?: string, scheme?: unknown, value?: string, person?: string | null, key?: string,
  *   standard?: string, access?: string | null}} SubjectWritten
  */
 /**
  * What a follow follows, as this module reads `follows.subject` back: each member another kind's follow does not hold
  * reads as undefined.
- * @typedef {{kind: string | undefined, id: string | undefined, legistar: {scheme: string, id: number, client: string} | null | undefined,
+ * @typedef {{kind: string | undefined, id: string | undefined, legistar: LegistarBodyId | null | undefined,
  *   address: string | undefined, render: boolean | undefined, proceeding: string | undefined, register: string | undefined,
  *   scheme: unknown, value: string | undefined, person: string | null | undefined, key: string | undefined,
  *   standard: string | undefined, access: string | null | undefined}} FollowSubject
@@ -222,6 +226,37 @@ import { followRefusal } from "./checks.mjs";
  *  translation: string, detail: string, refusal?: undefined, item?: undefined}} MarkRefused */
 /** R23–R26: one watch as a viewer sees it, in its owner's terms. @typedef {{kind: unknown, id: string, words: unknown,
  *  ends: unknown, ended: boolean, policy?: boolean}} WatchView */
+
+/** R1, R7–R10: a follow recorded: its id, kind, instant and end date (null: none); a register followed in its static
+ *  form says so (`form`, `note`). @typedef {{ok: true, follow: number, kind: string, at: string, ends: string | null,
+ *  form?: string, note?: string}} FollowRecorded */
+/** R10: a portal's query already followed, answered with its follow. @typedef {{ok: true, already: true, follow: number}} FollowHeld */
+/** R1: a follow ended by its author now, or already ended (`already`). @typedef {{ok: true, already?: true, follow: number,
+ *  ended_at: string}} FollowEnded */
+/** R22, R25: a follow's end date set: `ends` null or absent is none, said by `ends_state`. @typedef {{ok: true, follow: number,
+ *  ends: string | null | undefined, ends_state?: string, at: string}} EndsSet */
+/** R4: the body and notice period named for a per-meeting watch. @typedef {{ok: true, address: string, body: string,
+ *  notice: string | null, at: string}} MeetingBodyNamed */
+/** R10: a snapshot's validity: its capture instant at second precision. @typedef {{from: string, to: string, precision: string,
+ *  zone: string}} Vintage */
+/** R10: one snapshot of a portal follow, a vintage, with whether it is valid at a date asked (`civil-time` `validAt`) and why
+ *  it holds no rows. @typedef {{seq: number, capture: string, at: string, valid: Vintage,
+ *  valid_at?: "in" | "out" | Undetermined | CivilRefusal, why?: string}} SnapshotEntry */
+/** R10: a portal follow's snapshots. @typedef {{ok: true, follow: number, snapshots: SnapshotEntry[]}} Snapshots */
+/** R11: a snapshot a diff names. @typedef {{seq: number, at: string, valid: Vintage}} SnapshotAt */
+/** R11: a snapshot whose rows cannot be read, in a diff. @typedef {{key: null, snapshot: number, why: string}} SnapshotUnread */
+/** R11: the two snapshots of one portal follow a diff compares, and the key it compares them by. @typedef {{ok: true,
+ *  follow: number, key: string | undefined, from: SnapshotAt, to: SnapshotAt, note: string}} SnapshotPair */
+/** R11: what two snapshots of one portal follow say apart, by key. @typedef {SnapshotPair & {added: KeyedRow[],
+ *  removed: KeyedRow[], changed: FieldChange[], undetermined: (DiffUndetermined | SnapshotUnread)[]}} SnapshotDiffAnswer */
+/** R32: a member's watch mark on an item set or taken off, or already so (`existed`). @typedef {{ok: true, existed?: true,
+ *  item: string, watched: boolean, at?: string}} ItemWatched */
+/** R33: a second-look flag as a reader sees it: who raised it and who cleared it as handles. @typedef {{flag: number, item: string,
+ *  by: string | null, at: string, note: string, cleared_by: string | null, cleared_at: string | null}} FlagView */
+/** R33: a flag raised or cleared, or already open (`existed`). @typedef {FlagView & {ok: true, existed?: true}} FlagAnswer */
+/** R33: the flags raised on an item. @typedef {{ok: true, item: string, flags: FlagView[]}} FlagsOf */
+/** R35: each member whose watch mark on the item is set now, and when it was last set. @typedef {{ok: true,
+ *  watchers: {member: string, at: string}[]}} ItemWatchers */
 
 export { FOLLOWING_SCHEMA, FOLLOWING_TABLES, migrateFollowing } from "./schema.mjs";
 export { legistarSystems, bodySchemes, legistarBodyId } from "./legistar.mjs";
@@ -275,7 +310,7 @@ const POLICY_PAGE = 200;
 /** @param {unknown} v @returns {v is string} */
 const said = (v) => typeof v === "string" && v.trim() !== "";
 /* every refusal carries its C-137 row (DEC-49; `checks.mjs`) */
-/** @param {string} code @param {string} detail @param {RefusalExtra} [extra] */
+/** @param {string} code @param {string} detail @param {RefusalExtra} [extra] @returns {FollowRefusal & RefusalExtra} */
 const refuse = (code, detail, extra) => (code === "WATCH_END_REFUSED" ? watchEndRefusal(detail, extra) : followRefusal(code, detail, extra));
 /* R22, R25 (K2871): a watch's end refused with monitoring's own row (C-18.19, its R71), minted there once; this module
    mints none. Answered bare (no row) only on a monitoring that does not hold it. */
@@ -517,7 +552,7 @@ export class Following {
    * ===================================================================== */
 
   /* R1: the refusals every follow shares: a machine (or absent) author, and a home the author may not see. */
-  /** @param {unknown} author @param {unknown} viewer @param {unknown} home */
+  /** @param {unknown} author @param {unknown} viewer @param {unknown} home @returns {FollowRefusal | null} */
   #actorRefusal(author, viewer, home) {
     if (!said(author) || isMachineIdentity(author))
       return refuse("MACHINE_CANNOT_FOLLOW", localize("following.index.follow_is_member_act", "a follow is a member's own act; the machine follows nothing of its own accord"));
@@ -528,7 +563,7 @@ export class Following {
   /** @param {unknown} c @returns {string | null} */
   #cadence(c) { return c == null || c === "" ? "daily" : typeof c === "string" && FOLLOW_CADENCES.includes(c) ? c : null; }
   /* `lastRead`: R20's watch counts its policy's own text capture as its first read, so it is next due 7 days after it. */
-  /** @param {string} kind @param {SubjectWritten} subject @param {{home?: unknown, author: unknown, from?: string | null, until?: string | null, cadence?: string, gated?: Gate | null | undefined, at?: string | null, lastRead?: string | null, ends?: string | null | undefined}} opts */
+  /** @param {string} kind @param {SubjectWritten} subject @param {{home?: unknown, author: unknown, from?: string | null, until?: string | null, cadence?: string, gated?: Gate | null | undefined, at?: string | null, lastRead?: string | null, ends?: string | null | undefined}} opts @returns {FollowRecorded} */
   #insert(kind, subject, { home = null, author, from = null, until = null, cadence = "daily", gated = null, at: given = null,
                            lastRead = null, ends = null }) {
     const at = given || instant(this.now());
@@ -584,7 +619,7 @@ export class Following {
     return { bad: word("following.bad.fee_bearing_register") };
   }
 
-  /** R1: a member's follow of a body for a period. @param {{body?: unknown, from?: unknown, until?: unknown, cadence?: unknown, home?: unknown, ends?: unknown, author?: unknown, viewer?: unknown}} [args] */
+  /** R1: a member's follow of a body for a period. @param {{body?: unknown, from?: unknown, until?: unknown, cadence?: unknown, home?: unknown, ends?: unknown, author?: unknown, viewer?: unknown}} [args] @returns {FollowRefusal | FollowRecorded} */
   followBody({ body, from, until = null, cadence = null, home = null, ends = null, author, viewer = null } = {}) {
     const r = this.#actorRefusal(author, viewer, home);
     if (r) return r;
@@ -609,7 +644,7 @@ export class Following {
     return legistarBodyId(ids && ids.ok ? ids.identifiers : [], this.view());
   }
 
-  /** R1: a follow ends only by its author's act. @param {{follow?: unknown, author?: unknown}} [args] */
+  /** R1: a follow ends only by its author's act. @param {{follow?: unknown, author?: unknown}} [args] @returns {FollowRefusal | FollowEnded} */
   unfollow({ follow, author } = {}) {
     const row = this.#follow(follow);
     if (!row) return refuse("NO_SUCH_FOLLOW", localize("following.index.no_follow_held", "no follow by that id is held"));
@@ -622,7 +657,7 @@ export class Following {
   }
 
   /** R22: a follow's end date changed later, by its author (or by R25's answer, `#setEnds`); `ends: null` removes it.
-   *  A policy watch takes none (R20). @param {{follow?: unknown, ends?: unknown, by?: unknown, viewer?: unknown}} [args] */
+   *  A policy watch takes none (R20). @param {{follow?: unknown, ends?: unknown, by?: unknown, viewer?: unknown}} [args] @returns {FollowRefusal | EndsSet} */
   followEnd({ follow, ends, by, viewer = null } = {}) {
     if (!said(by) || isMachineIdentity(by))
       return refuse("MACHINE_CANNOT_FOLLOW", localize("following.index.end_date_member_act", "a follow's end date is set by a member's own act"));
@@ -638,7 +673,7 @@ export class Following {
     return this.#setEnds(row, e.ends, by);
   }
   /* R22, R25: append an end date setting and tell the listeners (the next due is unchanged; the follow's end moved). */
-  /** @param {FollowRow} row @param {string | null | undefined} ends @param {unknown} by */
+  /** @param {FollowRow} row @param {string | null | undefined} ends @param {unknown} by @returns {EndsSet} */
   #setEnds(row, ends, by) {
     const at = instant(this.now());
     this.#sql.exec(`INSERT INTO follow_ends (follow_id, ends, by, at) VALUES (?,?,?,?)`, Number(row.follow_id), ends, by, at);
@@ -656,7 +691,7 @@ export class Following {
   /** @param {unknown} id @returns {FollowRow | null} */
   #follow(id) { const n = Number(id); return Number.isSafeInteger(n) ? /** @type {FollowRow | null} */ (tableRow({ follows: true }, this.#sql, `SELECT * FROM follows WHERE follow_id=?`, n)) : null; }
 
-  /** R7, R8: a member switching a watch on for a register. @param {{address?: unknown, render?: unknown, gated?: unknown, cadence?: unknown, home?: unknown, ends?: unknown, proceeding?: unknown, author?: unknown, viewer?: unknown}} [args] */
+  /** R7, R8: a member switching a watch on for a register. @param {{address?: unknown, render?: unknown, gated?: unknown, cadence?: unknown, home?: unknown, ends?: unknown, proceeding?: unknown, author?: unknown, viewer?: unknown}} [args] @returns {FollowRefusal | NoSuchEntityRefusal | NotAProceedingRefusal | FollowRecorded} */
   followRegister({ address, render = false, gated = null, cadence = null, home = null, ends = null, proceeding = null, author, viewer = null } = {}) {
     const r = this.#actorRefusal(author, viewer, home);
     if (r) return r;
@@ -700,7 +735,7 @@ export class Following {
     } catch (e) { return { ok: false, reason: String((e && e.message) || e).slice(0, 160) }; }
   }
 
-  /** R9: a register's own query for one identifier a member names for a person. @param {{register?: unknown, scheme?: unknown, value?: unknown, address?: unknown, person?: unknown, gated?: unknown, cadence?: unknown, home?: unknown, ends?: unknown, author?: unknown, viewer?: unknown}} [args] */
+  /** R9: a register's own query for one identifier a member names for a person. @param {{register?: unknown, scheme?: unknown, value?: unknown, address?: unknown, person?: unknown, gated?: unknown, cadence?: unknown, home?: unknown, ends?: unknown, author?: unknown, viewer?: unknown}} [args] @returns {FollowRefusal | FollowRecorded} */
   followPersonQuery({ register, scheme, value, address, person = null, gated = null, cadence = null, home = null, ends = null, author, viewer = null } = {}) {
     const r = this.#actorRefusal(author, viewer, home);
     if (r) return r;
@@ -742,7 +777,7 @@ export class Following {
     });
   }
 
-  /** R10: a portal's dataset, keyed to its query, with a declared key field. @param {{address?: unknown, query?: unknown, key?: unknown, cadence?: unknown, home?: unknown, ends?: unknown, author?: unknown, viewer?: unknown}} [args] */
+  /** R10: a portal's dataset, keyed to its query, with a declared key field. @param {{address?: unknown, query?: unknown, key?: unknown, cadence?: unknown, home?: unknown, ends?: unknown, author?: unknown, viewer?: unknown}} [args] @returns {FollowRefusal | FollowHeld | FollowRecorded} */
   followPortal({ address, query = null, key, cadence = null, home = null, ends = null, author, viewer = null } = {}) {
     const r = this.#actorRefusal(author, viewer, home);
     if (r) return r;
@@ -760,7 +795,7 @@ export class Following {
     return this.#insert("portal", { kind: "portal", address: q, key: key.trim() }, { home, author, cadence: c, ends: e.ends });
   }
 
-  /** R4 (K1505 (15)): the body and notice period of a `per_meeting` watch. @param {{address?: unknown, body?: unknown, notice?: unknown, author?: unknown, viewer?: unknown}} [args] */
+  /** R4 (K1505 (15)): the body and notice period of a `per_meeting` watch. @param {{address?: unknown, body?: unknown, notice?: unknown, author?: unknown, viewer?: unknown}} [args] @returns {FollowRefusal | MeetingBodyNamed} */
   perMeetingBody({ address, body, notice = null, author, viewer = null } = {}) {
     if (!said(author) || isMachineIdentity(author))
       return refuse("MACHINE_CANNOT_FOLLOW", localize("following.index.watch_body_member_act", "naming a watch's body is a member's own act"));
@@ -1766,7 +1801,7 @@ export class Following {
     } catch { return null; }
   }
   /* R32: the refusals every mark act shares, in order: a machine (or absent) author, an item not named, one not seen. */
-  /** @param {unknown} by @param {unknown} item @param {unknown} viewer @returns {MarkRefused | {refusal: object, ok?: undefined, item?: undefined} | {item: MarkItem, ok?: undefined, refusal?: undefined}} */
+  /** @param {unknown} by @param {unknown} item @param {unknown} viewer @returns {MarkRefused | {refusal: FollowRefusal, ok?: undefined, item?: undefined} | {item: MarkItem, ok?: undefined, refusal?: undefined}} */
   #markRefusal(by, item, viewer) {
     if (!said(by) || isMachineIdentity(by) || !this.#memberKey(by))
       return { ok: false, reason: "MACHINE_CANNOT_MARK", code: "MACHINE_CANNOT_MARK", check: null, translation: word("refusal.MACHINE_CANNOT_MARK"),
@@ -1779,7 +1814,7 @@ export class Following {
 
   /** R32 (`op=watchitem`): a member puts an item on her own watch list, or takes it off with `on: false`. Setting what is
    *  set, or taking off what is not, answers `existed: true` and writes nothing. Each setting and taking off is kept
-   *  with its instant. A mark is read back only to the member who set it (R34, R35). @param {{item?: unknown, on?: unknown, by?: unknown, viewer?: unknown}} [args] */
+   *  with its instant. A mark is read back only to the member who set it (R34, R35). @param {{item?: unknown, on?: unknown, by?: unknown, viewer?: unknown}} [args] @returns {FollowRefusal | ItemWatched} */
   watchItem({ item, on = true, by, viewer = null } = {}) {
     const m = this.#markRefusal(by, item, viewer);
     if (m.ok === false) return m;
@@ -1795,6 +1830,7 @@ export class Following {
   }
 
   /* R33: one flag as a reader sees it: who raised it and who cleared it as handles, never as internal ids. */
+  /** @returns {FlagView} */
   #flagView(f) {
     return { flag: Number(f.flag_id), item: f.item, by: this.#handleOf(f.raised_by), at: f.at, note: f.note,
              cleared_by: f.cleared_at ? this.#handleOf(f.cleared_by) : null, cleared_at: f.cleared_at ?? null };
@@ -1803,7 +1839,7 @@ export class Following {
   #openFlag(item) { return /** @type {SecondLookRow | null} */ (tableRow({ second_looks: true }, this.#sql, `SELECT * FROM second_looks WHERE item=? AND cleared_at IS NULL ORDER BY flag_id DESC LIMIT 1`, item)); }
 
   /** R33 (`op=secondlook`): a member raises a flag asking the team to look at an item again, with her note (one line,
-   *  at most 500 characters). An item already flagged and not cleared answers `existed: true` with that flag. @param {{item?: unknown, note?: unknown, by?: unknown, viewer?: unknown}} [args] */
+   *  at most 500 characters). An item already flagged and not cleared answers `existed: true` with that flag. @param {{item?: unknown, note?: unknown, by?: unknown, viewer?: unknown}} [args] @returns {FollowRefusal | FlagAnswer} */
   secondLook({ item, note, by, viewer = null } = {}) {
     const m = this.#markRefusal(by, item, viewer);
     if (m.ok === false) return m;
@@ -1818,7 +1854,7 @@ export class Following {
   }
 
   /** R33 (`op=secondlookclear`): any member who may see the item clears its open flag, no reason required; the flag stays
-   *  in the history with who cleared it and when. @param {{item?: unknown, flag?: unknown, by?: unknown, viewer?: unknown}} [args] */
+   *  in the history with who cleared it and when. @param {{item?: unknown, flag?: unknown, by?: unknown, viewer?: unknown}} [args] @returns {FollowRefusal | FlagAnswer} */
   secondLookClear({ item = null, flag = null, by, viewer = null } = {}) {
     let row = null, named = item;
     if (flag != null && flag !== "") {
@@ -1836,7 +1872,7 @@ export class Following {
     return { ok: true, ...this.#flagView(tableRow({ second_looks: true }, this.#sql, `SELECT * FROM second_looks WHERE flag_id=?`, row.flag_id)) };
   }
 
-  /** R33: the flags raised on an item, open and cleared, oldest first, to a viewer who may see the item. Writes nothing. @param {{item?: unknown, viewer?: unknown}} [args] */
+  /** R33: the flags raised on an item, open and cleared, oldest first, to a viewer who may see the item. Writes nothing. @param {{item?: unknown, viewer?: unknown}} [args] @returns {FollowRefusal | FlagsOf} */
   secondLooksOf({ item, viewer = null } = {}) {
     if (!said(item)) return refuse("MARK_NO_ITEM", localize("following.index.second_looks_names_item", "a read of an item's second looks names the item"));
     if (!this.#itemOf(item, viewer)) return refuse("MARK_NO_SUCH_ITEM", localize("following.index.no_item_seen_2", "no item by that id is one you may see"));
@@ -1909,7 +1945,7 @@ export class Following {
 
   /** R35 (for `notice-producers` alone; no op serves it): each member whose watch mark on the item is set now, `member`
    *  her id and `at` the instant that mark was last set, oldest first; `MARK_NO_SUCH_ITEM` for what is no item R32 lists.
-   *  Writes nothing; never throws. @param {unknown} item */
+   *  Writes nothing; never throws. @param {unknown} item @returns {FollowRefusal | ItemWatchers} */
   watchedBy(item) {
     const no = () => refuse("MARK_NO_SUCH_ITEM", localize("following.index.no_item_marks_list", "no item by that id is one the marks list"));
     try {
@@ -1922,8 +1958,8 @@ export class Following {
         listed = !!(r && r.ok && r.found && r.entity && MARK_ENTITY_KINDS.includes(r.entity.kind));
       }
       if (!listed) return no();
-      return { ok: true, watchers: tableRows({ watch_marks: true }, this.#sql, `SELECT m.member, m.at FROM watch_marks m WHERE m.item=? AND m.on_mark=1
-        AND m.seq = (SELECT max(seq) FROM watch_marks WHERE item=m.item AND member=m.member) ORDER BY m.at, m.seq`, id).map((x) => ({ member: x.member, at: x.at })) };
+      return { ok: true, watchers: /** @type {readonly {member: string, at: string}[]} */ (tableRows({ watch_marks: true }, this.#sql, `SELECT m.member, m.at FROM watch_marks m WHERE m.item=? AND m.on_mark=1
+        AND m.seq = (SELECT max(seq) FROM watch_marks WHERE item=m.item AND member=m.member) ORDER BY m.at, m.seq`, id)).map((x) => ({ member: x.member, at: x.at })) };
     } catch { return no(); }
   }
 
@@ -2022,7 +2058,7 @@ export class Following {
     return lane;
   }
 
-  /** R11: between two snapshots of one portal follow, what was added, removed and changed by key. Writes nothing. @param {{follow?: unknown, from?: unknown, to?: unknown, viewer?: unknown}} [args] */
+  /** R11: between two snapshots of one portal follow, what was added, removed and changed by key. Writes nothing. @param {{follow?: unknown, from?: unknown, to?: unknown, viewer?: unknown}} [args] @returns {FollowRefusal | SnapshotDiffAnswer} */
   snapshotDiff({ follow, from, to, viewer = null } = {}) {
     const f = this.#follow(follow);
     if (!f || f.kind !== "portal" || !this.#sees(f, viewer)) return refuse("NO_SUCH_FOLLOW", localize("following.index.no_portal_follow_seen", "no portal follow by that id you may see"));
@@ -2031,6 +2067,7 @@ export class Following {
     const a = snap(from), b = snap(to);
     if (!a || !b) return refuse("NO_SUCH_SNAPSHOT", localize("following.index.snapshots_same_follow", "both snapshots are of this follow, by their sequence numbers"));
     const key = subjectOf(f.subject).key;
+    /** @type {SnapshotPair} */
     const base = { ok: true, follow: Number(f.follow_id), key, from: { seq: a.seq, at: a.at, valid: vintage(a.at) }, to: { seq: b.seq, at: b.at, valid: vintage(b.at) },
                    note: word("following.note.difference_between_two_answers") };
     const rowsA = this.#rowsOf(a), rowsB = this.#rowsOf(b);
@@ -2040,7 +2077,7 @@ export class Following {
     return { ...base, ...diffRows(rowsA, rowsB, key) };
   }
 
-  /** R10: a portal's snapshots, each a vintage whose validity is its capture instant (`civil-time` `validAt`). @param {{follow?: unknown, at?: unknown, viewer?: unknown}} [args] */
+  /** R10: a portal's snapshots, each a vintage whose validity is its capture instant (`civil-time` `validAt`). @param {{follow?: unknown, at?: unknown, viewer?: unknown}} [args] @returns {FollowRefusal | Snapshots} */
   snapshots({ follow, at = null, viewer = null } = {}) {
     const f = this.#follow(follow);
     if (!f || f.kind !== "portal" || !this.#sees(f, viewer)) return refuse("NO_SUCH_FOLLOW", localize("following.index.no_portal_follow_seen_2", "no portal follow by that id you may see"));
@@ -2108,7 +2145,7 @@ export function bodyProgress(c) {
   return { read: c.base + c.idx, total: c.base + c.size, more: !!c.more, whole: false, phase: "meetings" };
 }
 
-/** R10: a snapshot's validity: the capture instant, at second precision (`civil-time`'s value). @param {unknown} at @returns {{from: string, to: string, precision: string, zone: string}} */
+/** R10: a snapshot's validity: the capture instant, at second precision (`civil-time`'s value). @param {unknown} at @returns {Vintage} */
 export function vintage(at) { const v = String(at).slice(0, 19); return { from: v, to: v, precision: "second", zone: "UTC" }; }
 
 /** The module's ops (K3), spread into the plane's op map. `viewer` and `by` are the control plane's stamps, read from
