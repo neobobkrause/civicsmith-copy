@@ -51,9 +51,10 @@ const req = () => new Request("https://x/?op=monitor", { method: "POST", body: J
 /** A store whose stub answers `body` at `status`. @param {number} status @param {unknown} body
  *  @returns {{fetch: (req: Request) => Promise<Response>}} */
 const store = (status, body) => ({ fetch: async () => new Response(JSON.stringify(body), { status }) });
-/** The door the plane hands, with `extra` over it. @param {{storeRefusal?: undefined}} [extra]
+/** The door the plane hands, its `storeRefusal` as `extra` gives it where it names one. @param {{storeRefusal?: undefined}} [extra]
  *  @returns {MonitorDoor<Relayed, Promise<Response>>} */
-const H = (extra = {}) => ({ json, storeSilent, storeRefusal, requiredArgument, doAnswer, storeName: "s", cls: "daemon", ...extra });
+const H = (extra = {}) => ({ json, storeSilent, storeRefusal: "storeRefusal" in extra ? extra.storeRefusal : storeRefusal, requiredArgument,
+                             doAnswer, storeName: "s", cls: "daemon" });
 const CORR = "0f1e2d3c-4b5a-4968-8776-a5b4c3d2e1f0";
 
 test("R49 a store refusal (ok false below 500) behind the monitor relay is answered with the store's status, code and sentence through storeRefusal", async () => {

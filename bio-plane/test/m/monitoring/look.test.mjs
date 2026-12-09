@@ -58,10 +58,10 @@ test("R11 one observation row per look, authority sweep naming the bundle, level
   assert.deepEqual([other.written, other.why], [false, "no observation is recorded for the outcome 'unbaselined'"]);
   assert.equal(w.looks().length, n0 + 6);
   /* a look naming no bundle or no address writes nothing and says why, in member-read words (K899 (1)) */
-  /** @type {LookArgs[]} */
-  const misses = [{ bundleId: null }, { address: null }];
+  /** @type {LookArgs[]} a look naming no bundle, and one naming no address */
+  const misses = [{ bundleId: null, address: ADDR, outcome: "removed" }, { bundleId: id, address: null, outcome: "removed" }];
   for (const missing of misses)
-    assert.deepEqual(w.m.recordLook({ bundleId: id, address: ADDR, outcome: "removed", ...missing }),
+    assert.deepEqual(w.m.recordLook(missing),
                      { ok: false, written: false, why: word("monitoring.why.monitor_look_needs") });
   assert.equal(w.looks().length, n0 + 6);
   /* a rendered tick's detail says frame and that the content is undetermined */

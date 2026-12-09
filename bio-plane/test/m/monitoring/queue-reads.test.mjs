@@ -188,6 +188,7 @@ test("R48 a restyled tick is not flagged (R8: a change assess settles raises no 
 <table><tr><td><a href="MeetingDetail.aspx?ID=1&amp;GUID=x">Harbor Commission</a></td><td>3/3/2026</td><td>Not available</td><td>Not available</td></tr></table>
 </main></form></body></html>`;
   const loc = "https://agendas.example.org/Calendar.aspx";
+  /** @type {{[name: string]: string}} */
   const H = { "content-type": "text/html; charset=utf-8", "x-aspnet-version": "4.0.30319", "x-powered-by": "ASP.NET" };
   const id = "INFO-2026-0531-restyled";
   w.monitored(id, loc, cal("site header"));
