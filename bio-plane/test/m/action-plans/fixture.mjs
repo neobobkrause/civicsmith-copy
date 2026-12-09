@@ -32,7 +32,8 @@ import { actionRegistrar } from "../retrieval/fixtures.mjs";
 /** @import { PromoteAnswer, ReopenArgs, ReopenAnswer, StepCheck, StepProjection, FactAnswer, CommittedNotice } from "../../../src/promotion/index.mjs" */
 /** @import { Actions } from "../../../src/actions/index.mjs" */
 /** @import { ActionClocks } from "../../../src/action-clocks/index.mjs" */
-/** @import { ActionPlans } from "../../../src/action-plans/index.mjs" */
+/** @import { ActionPlans, ActionPlansDeps, OptionDisposeArgs } from "../../../src/action-plans/index.mjs" */
+/** @import { Duties } from "../../../src/duties/index.mjs" */
 /** @import { BasisVersions } from "../../../src/basis-versions/index.mjs" */
 /** @import { LegEarning } from "../../../src/leg-earning/index.mjs" */
 /** @import { OpenCheckAnswer } from "../../../src/ai-runs/index.mjs" */
@@ -87,13 +88,19 @@ export const present = (v, member) => {
  * @property {BasisVersions} bv
  */
 /**
+ * A dependency of the plan a test may hand as null (`omit`), by its name in the plan's deps: a stand-in, or a provider
+ * the world builds.
+ * @typedef {"legEarning" | "basisVersions" | "strength" | "conformance" | "standards" | "escalation" | "filings" | "aiRuns"
+ *   | "actions" | "clocks" | "duties"} PlanDep
+ */
+/**
  * What a test hands `world`: the profiles the instance records as active (null: none recorded), the stand-ins and
  * providers handed as null (`omit`, each by its dependency's name), the real duties module (a duties test world's), and
  * a basis-versions test world to build on (`on`).
  * @typedef {Object} WorldOptions
  * @property {string[] | null} [profiles]
- * @property {string[]} [omit]
- * @property {unknown} [duties]
+ * @property {PlanDep[]} [omit]
+ * @property {Duties} [duties]
  * @property {OnWorld} [on]
  */
 /** A stamp a stand-in is asked for (absent or null: any viewer, who sees everything). @typedef {string | null | undefined} StandViewer */
@@ -188,7 +195,6 @@ export const present = (v, member) => {
  * @property {(run: string, bound: string, n: number) => null} consumeBound
  */
 /** The stand-ins the plan is handed, by its dependency's name. @typedef {{strength: StrengthStandIn, conformance: ConformanceStandIn, standards: StandardsStandIn, escalation: EscalationStandIn, filings: FilingsStandIn, aiRuns: AiRunsStandIn}} Stand */
-/** A stand-in or provider handed to the plan, or null for one a test omits. @typedef {StrengthStandIn | ConformanceStandIn | StandardsStandIn | EscalationStandIn | FilingsStandIn | AiRunsStandIn | null} Given */
 /** ai-runs' stand-in's registrations: each check with its module and mode, and each listener with its module. @typedef {{checks: {module: unknown, mode: unknown, fn: StandCheck}[], listeners: {module: unknown, fn: StandListener}[]}} Registrations */
 /** The opens ai-runs' stand-in was asked (`opens`), and the code it refuses the next opens with (null: none). @typedef {{opens: OpenAsked[], refuse: string | null}} OpenControl */
 /** The projects drawing on an inquiry (leg-earning R7), as the world reads them. @typedef {{projectsDrawingOn: (id: string) => unknown[]}} DrawingOn */
@@ -316,8 +322,6 @@ const EMPTY = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 /** A module made on this host, its tables migrated (idempotent) before it is used.
  *  @template {{migrate: () => unknown}} M @param {M} m @returns {M} */
 const migrated = (m) => { m.migrate(); return m; };
-/** The stand-ins' names, in the order the world hands them. @type {(keyof Stand)[]} */
-const STAND_DEPS = ["strength", "conformance", "standards", "escalation", "filings", "aiRuns"];
 
 /** `on`: a basis-versions test world (its `world()`, with `st`, `host`, `record`, `membership`, `promotion` and `clock`), so the plan's
  *  host holds the real basis-versions instance and its project records (K5131: a stance is read through basis-versions' own answer).
@@ -471,10 +475,6 @@ export function world({ profiles = ["test-port-ellery"], omit = [], duties, on }
   const steps = { registerDueHolder: () => ({ ok: true }), productsOf: () => ({ ok: true, steps: [] }),
                   stepsOf: () => ({ ok: true, steps: [] }), stepsWaitingOn: () => ({ ok: true, steps: [] }), step: () => null };
   const clocks = actionClocksOf(host, { record, membership, actions, conformance, steps: unstated(steps), now: nowMs });
-  /** @type {{[dep: string]: Given}} */
-  const given = {};
-  for (const k of STAND_DEPS) if (!omit.includes(k)) given[k] = stand[k];
-  for (const k of omit) given[k] = null;
   /* an action the viewer may not see: actions' own answer to a viewer it withholds the action from (its published fixture). */
   let realActions = null;
   /** @param {unknown} id */
@@ -491,9 +491,21 @@ export function world({ profiles = ["test-port-ellery"], omit = [], duties, on }
   const basisVersions = on ? on.bv : migrated(basisVersionsOf(host, { record, membership, promotion, content: unstated({}), now: () => clock.now,
     inquiry: { earned: () => ({ earned: { capture: {} } }), legCapped: () => null, cyclePath: () => null, basisFor: () => ({ ok: true, legs: [] }) },
     acceptedWork: { acceptedLegRefusals: () => [] } }));
-  const ap = actionPlansOf(host, { record, membership: sight, promotion, legEarning, basisVersions, ...given, actions: omit.includes("actions") ? null : seenActions,
-                                   clocks: omit.includes("clocks") ? null : clocks,
-                                   ...(omit.includes("duties") ? { duties: null } : duties !== undefined ? { duties } : {}), now: () => clock.now });
+  /* The plan's deps, each by its name: null where the test omits it (`omit`); the stand-ins, and leg-earning's
+     `projectsDrawingOn` on a basis-versions world's host, handed unstated (above); duties only where a test hands it. */
+  /** The dependency `name`: null where the test omits it, else `made`.
+   *  @template T @param {PlanDep} name @param {T} made @returns {T | null} */
+  const unlessOmitted = (name, made) => (omit.includes(name) ? null : made);
+  /** @type {ActionPlansDeps} */
+  const deps = { record, membership: sight, promotion, legEarning: unlessOmitted("legEarning", unstated(legEarning)),
+    basisVersions: unlessOmitted("basisVersions", basisVersions), strength: unlessOmitted("strength", unstated(strength)),
+    conformance: unlessOmitted("conformance", unstated(conformance)), standards: unlessOmitted("standards", unstated(standards)),
+    escalation: unlessOmitted("escalation", unstated(escalation)), filings: unlessOmitted("filings", unstated(filings)),
+    aiRuns: unlessOmitted("aiRuns", unstated(aiRuns)), actions: unlessOmitted("actions", seenActions),
+    clocks: unlessOmitted("clocks", clocks), now: () => clock.now };
+  if (omit.includes("duties")) deps.duties = null;
+  else if (duties !== undefined) deps.duties = duties;
+  const ap = actionPlansOf(host, deps);
 
   let n = 0, nd = 0, ni = 0, nr = 0;
   /** @param {string} id @param {string} type @param {string} text @param {string} state */
@@ -638,9 +650,11 @@ export function option(w, fields = {}) {
   return r.option;
 }
 
-/** Choose options by bob; throws on refusal. @param {Seeded} w @param {unknown[]} options @param {{readonly [field: string]: unknown}} [extra] */
+/** Choose options by bob; throws on refusal. @param {Seeded} w @param {unknown[]} options @param {OptionDisposeArgs} [extra] */
 export function choose(w, options, extra = {}) {
-  const r = w.ap.optionDispose({ plan: w.PL, options, disposition: "chosen", author: V("bob"), viewer: V("bob"), ...extra });
+  /** @type {OptionDisposeArgs} */
+  const choice = { plan: w.PL, options, disposition: "chosen", author: V("bob"), viewer: V("bob") };
+  const r = w.ap.optionDispose({ ...choice, ...extra });
   if (!r.ok) throw new Error(`fixture choose refused: ${JSON.stringify(r).slice(0, 400)}`);
   return r;
 }
