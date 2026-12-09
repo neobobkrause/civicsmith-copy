@@ -7,13 +7,20 @@ import assert from "node:assert/strict";
 import { world, V, PROFILE, attributed, WHY } from "./fixture.mjs";
 import { FILING_BLANKS, OVERRIDE_HEAD, INBAND_RULE, unfilledMarker, overrideDisclosure } from "../../../src/filings/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
+/** @import { ScalarMap } from "./fixture.mjs" */
+
+/** A test world. @typedef {ReturnType<typeof world>} World */
 
 const COUNSEL = { name: "A. Counsel", organisation: "Test Chambers" };
 const REASON = "the clerk refused to produce the minutes the finding needs";
+/** @param {World} x @param {string} action @param {{[arg: string]: unknown}} [over] */
 const prep = (x, action, over = {}) => x.f.filingPrepare({ action, preparer: V("bo"), viewer: V("bo"), ...over });
 /* The test profile with `bylaw_complaint`'s template naming every blank filings fills. */
+/** @param {World} x */
 function everyBlank(x) {
   const p = x.profile(PROFILE);
+  assert.ok(p);
+  assert.ok(p.action_kinds);
   return { ...p, id: "test-filings-blanks", action_kinds: p.action_kinds.map((k) => (k.kind === "bylaw_complaint"
     ? { ...k, template: attributed("TPL-test-every-blank", "file", Object.keys(FILING_BLANKS).map((n) => `${n}={{${n}}}`).join(" | ")) }
     : k)) };
@@ -22,6 +29,7 @@ function everyBlank(x) {
 test("R3 the addressee's blanks follow its arm (actions R9): an office fills role and body, a reporter, organisation or group role and organisation, an audience its description; a blank its arm does not hold is left unfilled, saying which arm", () => {
   const x0 = world();
   const x = world({ profiles: [everyBlank(x0)] });
+  /** @type {{[arm: string]: [ScalarMap, {[blank: string]: string}, string[]]}} each arm's counterparty, the blanks it fills and those it leaves */
   const arms = {
     office: [{ state: "named", role: "Selectboard", body: "Port Ellery Selectboard", level: "city" },
              { counterparty_role: "Selectboard", counterparty_body: "Port Ellery Selectboard" }, ["counterparty_organisation", "counterparty_description"]],
@@ -51,7 +59,9 @@ test("R3 the addressee's blanks follow its arm (actions R9): an office fills rol
   }
   /* undetermined: every addressee blank unfilled as undetermined, never defaulted */
   const U = x.action({ counterparty: { state: "undetermined", basis: "not yet known" } });
-  const u = Object.fromEntries(prep(x, U).unfilled.map((b) => [b.name, b.why]));
+  const ur = prep(x, U);
+  assert.equal(ur.ok, true, JSON.stringify(ur).slice(0, 300));
+  const u = Object.fromEntries(ur.unfilled.map((b) => [b.name, b.why]));
   for (const n of ["counterparty_role", "counterparty_body", "counterparty_organisation", "counterparty_description"])
     assert.equal(u[n], word("filings.action_counterparty_undetermined"), n);
 });
@@ -60,14 +70,20 @@ test("R8 an action stating a premise override and no live determination gets a c
   const x = world();
   const bare = x.action({ kind: "commitment_claim", legs: [] });
   const plain = x.f.counselPacket({ reason: WHY, action: bare, counsel: COUNSEL, author: V("olive"), viewer: V("olive") });
+  assert.equal(plain.ok, true, JSON.stringify(plain).slice(0, 300));
   assert.deepEqual([plain.ok, plain.disclosure], [true, null]);
   assert.equal(plain.sections.facts.says, word("filings.says.determination_held_action"));
   const O = x.action({ kind: "commitment_claim", legs: [], breach: true, override: REASON });
-  const o = x.read(O).premise_override;
+  const read = x.read(O);
+  assert.ok(read.ok);
+  const o = read.premise_override;
+  assert.ok(o);
   assert.equal(o.reason, REASON, "actions holds the override");
   const p = x.f.counselPacket({ reason: WHY, action: O, counsel: COUNSEL, author: V("olive"), viewer: V("olive") });
   assert.equal(p.ok, true, JSON.stringify(p).slice(0, 300));
-  const line = overrideDisclosure(o);
+  /* actions states its read's ground as unknown; the line below expects one stated, an object */
+  assert.ok(o.ground && typeof o.ground === "object");
+  const line = overrideDisclosure({ ...o, ground: o.ground });
   assert.equal(line, word("filings.stated_by_at", { override_head: OVERRIDE_HEAD, reason: REASON,
     grade: word("filings.ground", { grade: word("filings.legal_deadline_falling", { citation: "Test Stat. § 9.20", date: "2026-04-01" }) }), by: o.by, at: o.at }),
                "its reason, its ground (actions R74), who and when");
@@ -78,8 +94,12 @@ test("R8 an action stating a premise override and no live determination gets a c
   assert.equal(p.sections.chronology.set.some((e) => e.is === word("filings.the_act_s_event")), false, "no act is set out (R33)");
   assert.equal(p.fileable, false);
   /* nothing drawn from a determination can change: no basis_changed */
-  assert.equal(x.f.counselPacketRead({ id: p.id, viewer: V("bo") }).basis_changed, null);
+  const seen = x.f.counselPacketRead({ id: p.id, viewer: V("bo") });
+  assert.ok(seen.ok);
+  assert.equal(seen.basis_changed, null);
   const e = await x.f.counselPacketExport({ id: p.id, author: V("olive"), viewer: V("olive") });
+  /* the export's answer, not a refusal and not a packet's read (filings answers either through it) */
+  assert.ok(e.ok && "bytes" in e && e.bytes !== undefined);
   assert.ok(e.bytes.startsWith(`${line}\n`), "first on the export's face");
   assert.deepEqual([e.inband.floors.declared], [false], "no project is drawn on, so no floor is declared");
 });
@@ -87,9 +107,14 @@ test("R8 an action stating a premise override and no live determination gets a c
 test("R24 a draft, packet or communication prepared from an action carrying a premise override carries, first on its face and in every export and approved bytes, \"Rests on an unestablished premise:\" with the override's reason, author and time; one prepared from an action without one carries none", async () => {
   const x = world();
   const O = x.action({ breach: true, override: REASON });
-  const o = x.read(O).premise_override;
+  const read = x.read(O);
+  assert.ok(read.ok);
+  const o = read.premise_override;
+  assert.ok(o);
   assert.deepEqual([typeof o.by, typeof o.at], ["string", "string"], "stamped by actions with who and when");
-  const line = overrideDisclosure(o);
+  /* actions states its read's ground as unknown; the line below expects one stated, an object */
+  assert.ok(o.ground && typeof o.ground === "object");
+  const line = overrideDisclosure({ ...o, ground: o.ground });
   assert.equal(line, word("filings.stated_by_at", { override_head: OVERRIDE_HEAD, reason: REASON,
     grade: word("filings.ground", { grade: word("filings.legal_deadline_falling", { citation: "Test Stat. § 9.20", date: "2026-04-01" }) }), by: o.by, at: o.at }),
                "its reason, its ground (actions R74), who and when");
@@ -104,30 +129,41 @@ test("R24 a draft, packet or communication prepared from an action carrying a pr
   const ap = await x.f.filingApprove({ filing: d.id, text: own, author: V("bo"), viewer: V("bo") });
   assert.equal(ap.ok, true);
   assert.ok(ap.bytes.startsWith(`${line}\n\n${own}\n${INBAND_RULE}\n`));
-  const ap2 = await x.f.filingApprove({ filing: prep(x, O).id, text: `${line}\n\n${own}`, author: V("bo"), viewer: V("bo") });
+  const again = prep(x, O);
+  assert.equal(again.ok, true, JSON.stringify(again).slice(0, 300));
+  const ap2 = await x.f.filingApprove({ filing: again.id, text: `${line}\n\n${own}`, author: V("bo"), viewer: V("bo") });
   assert.ok(ap2.bytes.startsWith(`${line}\n\n${own}\n${INBAND_RULE}`), "not twice");
   /* a Tier 2 draft: the disclosure first, the advisory after it */
   const T2 = x.action({ kind: "records_request", risk_tier: 2, breach: true, override: REASON, law: "Test Stat. § 1.100" });
   const t2 = prep(x, T2);
+  assert.equal(t2.ok, true, JSON.stringify(t2).slice(0, 300));
   assert.ok(t2.text.startsWith(`${OVERRIDE_HEAD} `) && t2.text.split("\n\n")[1] === t2.advisory);
   /* a communication */
   const c = x.f.communicationPrepare({ action: O, text: "A statement.", purpose: "statement", preparer: V("bo"), viewer: V("bo") });
+  /* the communication prepared, not a refusal */
+  assert.ok(c.ok && "disclosure" in c);
   assert.deepEqual([c.disclosure, c.text], [line, `${line}\n\nA statement.`]);
   const ca = await x.f.filingApprove({ filing: c.id, author: V("bo"), viewer: V("bo") });
   assert.ok(ca.bytes.startsWith(`${line}\n\nA statement.\n${INBAND_RULE}`));
   /* a packet on a determined action that also carries one: the disclosure beside the facts */
   const T3 = x.action({ kind: "commitment_claim", breach: true, override: REASON });
   const p = x.f.counselPacket({ reason: WHY, action: T3, counsel: COUNSEL, author: V("olive"), viewer: V("olive") });
+  assert.equal(p.ok, true, JSON.stringify(p).slice(0, 300));
   assert.ok(p.disclosure.startsWith(`${OVERRIDE_HEAD} ${REASON}`));
   assert.equal(p.sections.facts.items.length, 1, "the live determination's facts are still set out");
   /* none without an override */
   const N = x.action();
   const n = prep(x, N);
+  assert.equal(n.ok, true, JSON.stringify(n).slice(0, 300));
   assert.equal(n.disclosure, null);
   assert.equal(n.text.includes(OVERRIDE_HEAD), false);
   const nc = x.f.communicationPrepare({ action: N, text: "Words.", purpose: "p", preparer: V("bo"), viewer: V("bo") });
+  assert.ok(nc.ok && "disclosure" in nc);
   assert.deepEqual([nc.disclosure, nc.text], [null, "Words."]);
   const np = x.f.counselPacket({ reason: WHY, action: x.action({ kind: "commitment_claim" }), counsel: COUNSEL, author: V("olive"), viewer: V("olive") });
+  assert.equal(np.ok, true, JSON.stringify(np).slice(0, 300));
   assert.equal(np.disclosure, null);
-  assert.equal((await x.f.counselPacketExport({ id: np.id, author: V("olive"), viewer: V("olive") })).bytes.includes(OVERRIDE_HEAD), false);
+  const ne = await x.f.counselPacketExport({ id: np.id, author: V("olive"), viewer: V("olive") });
+  assert.ok(ne.ok && "bytes" in ne && ne.bytes !== undefined);
+  assert.equal(ne.bytes.includes(OVERRIDE_HEAD), false);
 });

@@ -20,6 +20,13 @@
 
 import { word } from "./words.mjs";
 
+/**
+ * One row of the C-115 catalogue: the check's id, where in this module the refusal is raised, and the member's
+ * translation (`words.json`'s `refusal.<CODE>`).
+ * @typedef {{ check: string, where: string, translation: string }} FilingsCheckRow
+ */
+
+/** @param {string} fn @param {string} region @returns {string} */
 const at = (fn, region) => `src/filings/index.mjs ${fn} > ${region}`;
 
 /* T50 (N1116, N1132; DEC-259, DEC-260): every row's translation is the English `words.json` holds for `refusal.<CODE>`, read by
@@ -226,7 +233,15 @@ export const FILINGS_CHECKS = Object.freeze({
   },
 });
 
-/** The row a code names, or null for a code this module does not answer. */
+/** A code this module's catalogue holds. @typedef {keyof typeof FILINGS_CHECKS} FilingsCheckCode */
+
+/**
+ * The row a code names, or null for a code this module does not answer (an absent code among them, which the
+ * own-property test reads as the key `undefined`, one this catalogue never holds).
+ * @param {string | undefined} code
+ * @returns {FilingsCheckRow | null}
+ */
 export function rowOf(code) {
-  return Object.prototype.hasOwnProperty.call(FILINGS_CHECKS, code) ? FILINGS_CHECKS[code] : null;
+  return Object.prototype.hasOwnProperty.call(FILINGS_CHECKS, /** @type {string} a code, or absent, which the test reads as the key `undefined` */ (code))
+    ? FILINGS_CHECKS[/** @type {FilingsCheckCode} the code this catalogue holds, as the own-property test above found */ (code)] : null;
 }

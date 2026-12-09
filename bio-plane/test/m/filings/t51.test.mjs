@@ -12,6 +12,10 @@ import { word } from "../../../src/setup-words/index.mjs";
 import { caseInputsOf } from "../../../src/case-inputs/index.mjs";
 import { validate } from "../../../../jurisdictions/index.mjs";
 
+/** Asserts `v` holds, as `assert.ok` does, so the checker reads what follows as holding it.
+ *  @param {unknown} v @param {string} [why] @returns {asserts v} */
+function ensure(v, why) { assert.ok(v, why); }
+
 const COMMENT = "The Selectboard met on 2 March to consider the works order.";
 const MEETING = "Selectboard, regular meeting of 6 April";
 
@@ -67,6 +71,7 @@ test("R64 a public comment sent, with a received entry holding the minutes' pass
                     [MEETING, "2026-04-06", "A  second\nword to the   board.", "A second word to the board.", true]]);
   /* a later sending is the one compared: the action's latest communication recorded sent */
   const d2 = x.f.communicationPrepare({ action: a.A, text: "Our later word.", purpose: "public comment", preparer: V("bo"), viewer: V("bo"), language: "en" });
+  ensure("id" in d2, JSON.stringify(d2).slice(0, 300));
   assert.equal((await x.f.filingApprove({ filing: d2.id, author: V("bo"), viewer: V("bo") })).ok, true);
   assert.equal(x.f.filingRecordSent({ filing: d2.id, at: "2026-04-02", account: "emailed", author: V("bo"), viewer: V("bo") }).ok, true);
   assert.equal(on(g, x)[0].filed, "Our later word.");
@@ -98,7 +103,10 @@ test("R64 at start filings registers the minutes source once with case-inputs (R
   const x = world({ signing: true });
   assert.equal(x.ci, caseInputsOf(x.host), "the host's one case-inputs");
   assert.deepEqual(x.ci.minutesComparisonsSource(), { registered: true, module: "filings" });
-  assert.equal(x.ci.registerMinutesComparisons("filings", { minutesComparisonsOn: () => [] }).reason, "PROVIDER_DECLARED");
+  ensure(x.ci, "the host's one case-inputs");
+  const again = x.ci.registerMinutesComparisons("filings", { minutesComparisonsOn: () => [] });
+  ensure("reason" in again, JSON.stringify(again));
+  assert.equal(again.reason, "PROVIDER_DECLARED");
   assert.deepEqual(x.ci.minutesComparisonsOn({ case: "CASE-2026-0001", members: members(x), viewer: V("bo") }), { ok: true, rows: [] });
   assert.equal(x.ci.minutesComparisonsOn({ case: "CASE-2026-0001", members: members(x), viewer: V("bo") }).ok, true);
   const bare = world();
@@ -115,15 +123,20 @@ test("R65 templatesForAction also answers not_offered, each template the kind ho
   assert.deepEqual(r.not_offered, lacking);
   assert.equal(r.court_petition, false);
   assert.equal(r.versions.some((v) => v.template === "TPL-test-bylaw-complaint"), true, "the offered ones are listed as before");
-  assert.equal(r.not_offered_read, undefined);
+  assert.equal("not_offered_read" in r ? r.not_offered_read : undefined, undefined);
   /* control: a template that is offered is not listed as not offered */
   assert.deepEqual(x.filingsWith({ filingTemplates: un([]) }).templatesForAction({ action: A, viewer: V("bo") }).not_offered, []);
   /* a provider that cannot answer is said so, never read as none */
   const mute = x.filingsWith({ filingTemplates: new Proxy(x.f.filingTemplates, { get: (t, k) => (k === "unofferedFor" ? () => { throw new Error("down"); }
     : typeof t[k] === "function" ? t[k].bind(t) : t[k]) }) }).templatesForAction({ action: A, viewer: V("bo") });
+  ensure("not_offered_read" in mute, JSON.stringify(mute).slice(0, 300));
   assert.deepEqual([mute.ok, mute.not_offered, mute.not_offered_read], [true, [], false]);
-  assert.equal(x.f.templatesForAction({ viewer: V("bo") }).reason, "NO_SUCH_ACTION", "no action");
-  assert.equal(x.f.templatesForAction({ action: "bylaw_complaint", viewer: V("bo") }).reason, "NO_SUCH_ACTION", "a kind is no action");
+  const none = x.f.templatesForAction({ viewer: V("bo") });
+  ensure("reason" in none, "no action");
+  assert.equal(none.reason, "NO_SUCH_ACTION", "no action");
+  const kind = x.f.templatesForAction({ action: "bylaw_complaint", viewer: V("bo") });
+  ensure("reason" in kind, "a kind is no action");
+  assert.equal(kind.reason, "NO_SUCH_ACTION", "a kind is no action");
 });
 
 test("R65 over filing-templates R35: a profile template with no professional review answers not_offered with professional_review in lacks and is absent from the offered list; control: reviewed, it is offered and not listed", async () => {
@@ -138,12 +151,13 @@ test("R65 over filing-templates R35: a profile template with no professional rev
   const reviewed = x.f.templatesForAction({ action: A, viewer: V("bo") });
   assert.deepEqual(reviewed.not_offered, [], "control: the reviewed template is offered, never listed as not offered");
   assert.equal(reviewed.versions.some((v) => v.name === lacking.name), true);
-  assert.equal(reviewed.not_offered_read, undefined);
+  assert.equal("not_offered_read" in reviewed ? reviewed.not_offered_read : undefined, undefined);
 });
 
 test("R65 a kind whose venue is filed with a court answers court_petition: true and no template, offered or listed; a kind filed otherwise does not", async () => {
   const x0 = world();
   const p = x0.profile(PROFILE);
+  ensure(p && p.action_kinds, "the test profile, with its kinds");
   const court = { ...p, id: "test-filings-court", action_kinds: p.action_kinds.map((k) => (k.kind === "bylaw_complaint"
     ? Object.fromEntries(Object.entries({ ...k, venue: { name: "the Borough Court", how: "court", basis: "TEST" }, template: undefined }).filter(([, v]) => v !== undefined)) : k)) };
   assert.equal(validate(court).ok, true, JSON.stringify(validate(court).errors));
@@ -161,7 +175,9 @@ test("R9 R30 (K3997) an undetermined reason answered as {key, vars}, itself carr
   assert.equal(said({ key: "filings.why.withholds_active_profiles", vars: { why: { key: "civil-time.end_stated", vars: {} } } }),
                word("filings.why.withholds_active_profiles", { why: word("civil-time.end_stated") }));
   assert.deepEqual([said("already said"), said(7), said(null)], ["already said", 7, null]);
-  assert.equal(said({ key: "civil-time.end_stated", vars: {} }).includes("[object Object]"), false);
+  const plain = said({ key: "civil-time.end_stated", vars: {} });
+  assert.ok(typeof plain === "string", "said in words, as above");
+  assert.equal(plain.includes("[object Object]"), false);
 });
 
 test("R59 R25 filingRead answers the exhibits and the venue standard as filingPrepare stored them, in the same order and shape, through the module and the op; a draft stored before they existed answers exhibits [] and venue_standard null, and a communication answers the same empty pair", () => {
@@ -184,6 +200,8 @@ test("R59 R25 filingRead answers the exhibits and the venue standard as filingPr
   assert.deepEqual([old.exhibits, old.venue_standard], [[], null]);
   assert.equal(old.text, d.text, "the rest is as stored");
   const c = f.communicationPrepare({ action: A, text: "A word to the board.", purpose: "a letter", preparer: V("bo"), viewer: V("bo"), language: "en" });
+  ensure("id" in c, JSON.stringify(c).slice(0, 300));
   const rc = f.filingRead({ filing: c.id, viewer: V("bo") });
+  assert.ok(rc.ok, JSON.stringify(rc).slice(0, 300));
   assert.deepEqual([rc.exhibits, rc.venue_standard], [[], null]);
 });

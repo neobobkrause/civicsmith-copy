@@ -8,6 +8,10 @@ import assert from "node:assert/strict";
 import { world, V, MACHINE, attributed, WHY } from "./fixture.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 
+/** @import { DeterminationsQuery, ReadQuery } from "../../../src/conformance/index.mjs" */
+
+/** A test world. @typedef {ReturnType<typeof world>} World */
+
 const COUNSEL = { name: "A. Counsel", organisation: "Test Chambers" };
 /* quinn is a member outside the project (the fixture's); bo and cy are joined in it. */
 const OUTSIDER = V("quinn");
@@ -20,6 +24,8 @@ function hidden() {
     affected: { kind: "fund", description: "the hauling reserve fund" }, period: { from: "2026-01-01", to: "2026-12-31" },
     measure: { unit: "money", value: 10 }, basis: { rationale: "the ledger shows the transfer" }, author: V("olive"),
     viewer: V("olive") });
+  /* consequences answers a promise only where the basis names a calculation operand; this one names none */
+  assert.ok(!(cons instanceof Promise));
   assert.equal(cons.ok, true, JSON.stringify(cons).slice(0, 300));
   const A = x.action();
   const T3 = x.action({ kind: "commitment_claim" });
@@ -31,6 +37,7 @@ function hidden() {
 }
 
 /* Nothing of the hidden project in `answer`: its id, its determinations, the act's words, its consequences. */
+/** @param {World} x @param {unknown} answer @param {string[]} [extra] */
 function namesNothing(x, answer, extra = []) {
   const bytes = JSON.stringify(answer);
   for (const s of [x.proj, x.D, "the adoption recorded as", "CONS-", "the hauling reserve fund", ...extra])
@@ -80,14 +87,20 @@ test("R13 filingsFor leaves out every draft and packet drawing on a determinatio
   assert.equal(own.ok, true);
   namesNothing(x, own);
   /* the determination superseded: the packet's and the draft's basis changed */
-  const D2 = x.determine({ supersedes: x.D, reason: "corrected",
-                           act: { ...x.act, id: x.conformance.determinationRead({ id: x.D, viewer: MACHINE }).act.id } });
+  const read = x.conformance.determinationRead({ id: x.D, viewer: MACHINE });
+  assert.ok(read.ok);
+  const D2 = x.determine({ supersedes: x.D, reason: "corrected", act: { ...x.act, id: read.act.id } });
   const member = { drafts: x.f.filingsFor({ action: A, viewer: V("bo") }), packets: x.f.filingsFor({ action: T3, viewer: V("bo") }) };
+  assert.ok(member.drafts.ok);
+  assert.ok(member.packets.ok);
   assert.deepEqual(member.drafts.drafts.map((r) => r.filing), [d.id, own.id]);
   assert.deepEqual(member.packets.packets.map((r) => [r.packet, r.version]), [[p.id, 1]]);
-  const causes = member.packets.packets[0].basis_changed.causes;
-  assert.deepEqual(causes.map((c) => [c.cause, c.determination, c.by]), [["determination_superseded", x.D, D2]],
+  const first = member.packets.packets[0];
+  assert.ok(first && first.basis_changed);
+  const causes = first.basis_changed.causes;
+  assert.deepEqual(causes.map((c) => [c.cause, c.determination, "by" in c ? c.by : undefined]), [["determination_superseded", x.D, D2]],
                    "a member reads the supersession by name");
+  assert.ok(typeof d.id === "string" && typeof p.id === "string", "the draft and the packet named by their ids, as listed above");
   for (const out of [x.f.filingsFor({ action: A, viewer: OUTSIDER }), x.op("filingsfor", { action: A, viewer: OUTSIDER })]) {
     assert.equal(out.ok, true);
     assert.deepEqual(out.drafts.map((r) => r.filing), [own.id], "the draft drawing on the hidden determination is left out");
@@ -103,8 +116,9 @@ test("R13 filingsFor leaves out every draft and packet drawing on a determinatio
 test("R6 R7 R19 a draft drawing on a determination in a project the viewer may not see answers as absent to approval and to recording it sent", async () => {
   const { x, d } = hidden();
   const absent = (await x.f.filingApprove({ filing: "FIL-2026-9999", text: "t", author: OUTSIDER, viewer: OUTSIDER }));
-  x.determine({ supersedes: x.D, reason: "corrected",
-                act: { ...x.act, id: x.conformance.determinationRead({ id: x.D, viewer: MACHINE }).act.id } });
+  const read = x.conformance.determinationRead({ id: x.D, viewer: MACHINE });
+  assert.ok(read.ok);
+  x.determine({ supersedes: x.D, reason: "corrected", act: { ...x.act, id: read.act.id } });
   const r = (await x.f.filingApprove({ filing: d.id, text: "t", author: OUTSIDER, viewer: OUTSIDER }));
   assert.equal(r.reason, "NO_SUCH_FILING", "not FILING_STALE naming the hidden determination");
   assert.deepEqual({ ...r, filing: null }, { ...absent, filing: null });
@@ -118,10 +132,13 @@ test("R6 R7 R19 a draft drawing on a determination in a project the viewer may n
 /* conformance's R24 (DEC-36), answered by a proxy of the real conformance: the fixture's determination D read as resting
    on two findings, F and F2, where F2 is withheld whole from `hiddenFrom` (left out, `out_of_view: true`). */
 const F2 = "INQ-2026-0042";
+/** @param {World} x @param {string} hiddenFrom */
 function twoFindings(x, hiddenFrom) {
   const real = x.conformance;
   return {
+    /** @param {DeterminationsQuery} a */
     determinationsFor: (a) => real.determinationsFor(a),
+    /** @param {ReadQuery} a */
     determinationRead(a) {
       const d = real.determinationRead(a);
       if (!d || d.ok === false || d.id !== x.D) return d;
@@ -131,8 +148,11 @@ function twoFindings(x, hiddenFrom) {
   };
 }
 /* The test profile with `bylaw_complaint`'s template naming the findings and standards blanks. */
+/** @param {World} x */
 function listsProfile(x) {
   const p = x.profile();
+  assert.ok(p);
+  assert.ok(p.action_kinds);
   return { ...p, id: "test-filings-lists", action_kinds: p.action_kinds.map((k) => (k.kind === "bylaw_complaint"
     ? { ...k, template: attributed("TPL-test-lists", "file", "Findings: {{findings}}. Standards: {{standards}}.") } : k)) };
 }
@@ -165,10 +185,12 @@ test("R27 R3 R9 R21 a finding conformance withholds from the reader is withheld 
   }
   /* negative control: the preparer who sees both */
   const c = f.filingPrepare({ action: A, preparer: V("olive"), viewer: V("olive") });
+  assert.ok(c.ok, JSON.stringify(c).slice(0, 300));
   const filled = c.blanks.find((b) => b.name === "findings");
   assert.ok(filled && filled.value.includes(F2) && filled.value.includes("INQ-2026-0001"), JSON.stringify(c.blanks));
   assert.equal(c.unfilled.length, 0);
   const cp = f.counselPacket({ reason: WHY, action: T3, counsel: COUNSEL, author: V("olive"), viewer: V("olive") });
+  assert.ok(cp.ok, JSON.stringify(cp).slice(0, 300));
   assert.deepEqual(cp.sections.facts.items.map((i) => i.finding), ["INQ-2026-0001", F2]);
   for (const s of Object.values(cp.sections)) assert.equal("out_of_view" in s, false, s.title);
   assert.equal("out_of_view" in f.availableActions({ determination: x.D, viewer: V("olive") }).determinations[0], false);

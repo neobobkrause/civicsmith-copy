@@ -12,11 +12,18 @@ import { wordsRead, WORDS_OWED, CHRONOLOGY_MAX, PRESSURE_MAX } from "../../../sr
 import { word, hasWord, localize } from "../../../src/setup-words/index.mjs";
 import { timelineRefusal } from "../events/fixtures.mjs";
 import { pressureMarks } from "../docket/fixtures.mjs";
+/** @import { Filings } from "../../../src/filings/index.mjs" */
+
+/** Asserts `v` holds, as `assert.ok` does, so the checker reads what follows as holding it.
+ *  @param {unknown} v @param {string} [why] @returns {asserts v} */
+function ensure(v, why) { assert.ok(v, why); }
 
 const COUNSEL = { name: "A. Counsel", organisation: "Test Chambers" };
 const READS = async () => JSON.parse(await readFile(new URL("../../../../docs/development/ux-substrate/screens/words-reads.json", import.meta.url), "utf8")).modules.filings.reads;
 const BLANKS = "{{act}} | {{act_date}} | {{standards}} | {{findings}}";
+/** @param {Filings} f @param {string} action @param {{text?: string}} [over] */
 const prep = (f, action, over = {}) => f.filingPrepare({ action, text: BLANKS, preparer: V("bo"), viewer: V("bo"), language: "en", ...over });
+/** @param {Filings} f @param {string} action */
 const comm = (f, action, over = {}) => f.communicationPrepare({ action, text: "A word.", purpose: "a letter", preparer: V("bo"), viewer: V("bo"), language: "en", ...over });
 const why = (r, name) => (r.unfilled.find((u) => u.name === name) || {}).why;
 /** conformance answering the determination as `edit` rewrites it, every other read the real one's */
@@ -27,6 +34,7 @@ const detOver = (x, edit) => new Proxy(x.conformance, { get: (t, k) => (k === "d
 test("R52 the determination's gaps are told by key: no act, an act over a period, an event dated only within a band, undetermined or placed nowhere, one the reader may not see; a determination naming no standard or no finding", async () => {
   const x = world();
   const A = x.action();
+  /** @type {[object, {[blank: string]: string}][]} each edit of the determination, and the sentence each blank answers */
   const cases = [
     [{ act: {}, event: null }, { act: word("filings.the_determination_states_no_act") }],
     [{ act: { period: { from: "2026-03-01", to: "2026-03-05" } }, event: null },
@@ -48,12 +56,14 @@ test("R52 the determination's gaps are told by key: no act, an act over a period
   /* an act over a period, stated: its date is the period, the packet's deadline says why no single day starts the count */
   const period = x.filingsWith({ conformance: detOver(x, (d) => ({ ...d, act: { description: "the order", period: { from: "2026-03-01", to: "2026-03-05" } } })) });
   const p = period.counselPacket({ reason: WHY, action: A, counsel: COUNSEL, author: V("olive"), viewer: V("olive") });
+  ensure(p.ok, JSON.stringify(p).slice(0, 300));
   const notice = p.sections.deadlines.items.find((d) => d.rule === "claim_notice");
   assert.equal(notice.start.why, undefined === notice.start.why ? undefined : word("filings.why.record_holds_date"), "a rule that starts from knowledge");
   const actStarts = p.sections.deadlines.items.find((d) => d.starts === "act");
   if (actStarts) assert.equal(actStarts.start.why, word("filings.why.single_day_starts", { act: word("filings.determination_states_act") }));
   /* control: the fixture's own determination states all of them */
   const real = prep(x.filingsWith(), A);
+  ensure(real.ok, JSON.stringify(real).slice(0, 300));
   assert.deepEqual(real.unfilled.filter((u) => ["act", "act_date", "standards", "findings"].includes(u.name)), []);
 });
 
@@ -67,7 +77,9 @@ test("R52 the addressee's gaps are told by key: no counterparty, an undetermined
   assert.equal(why(prep(f, undet, { text: T }), "counterparty_role"), word("filings.action_counterparty_undetermined"));
   assert.equal(why(prep(f, bare, { text: T }), "counterparty_role"), word("filings.action_addressee_states", { part: "role" }));
   /* control: the real addressee is an office with a role and a body */
-  assert.deepEqual(prep(x.filingsWith(), x.action(), { text: T }).unfilled, []);
+  const addressed = prep(x.filingsWith(), x.action(), { text: T });
+  ensure(addressed.ok, JSON.stringify(addressed).slice(0, 300));
+  assert.deepEqual(addressed.unfilled, []);
   const named = x.filingsWith({ actions: actionsWith(x, { [bare]: { counterparty: { state: "named", kind: "reporter", role: "Editor" } } }) });
   assert.equal(why(prep(named, bare, { text: T }), "counterparty_body"), word("filings.action_addressed_arm", { arm: "reporter", part: "body" }));
 });
@@ -86,6 +98,7 @@ test("R52 what is printed first on everything prepared from an action is told by
     + word("filings.public_identity_declared", { name: "undetermined", stake: "none declared" }));
   assert.equal(held, word("prepared.rests.held", { date: word("filings.date_stated") }));
   assert.equal(other, word("filings.disclosed", { date: JSON.stringify({ kind: "mystery", n: 1 }) }));
+  /** @param {string} ground */
   const gap = (ground) => word("filings.stated_by_at", { override_head: word("filings.rests_unestablished_premise"), reason: "the deadline",
     grade: word("filings.ground", { grade: ground }), by: word("filings.author_record_name"), at: word("filings.date_record_state") });
   assert.equal(first(comm(f, B))[0], gap(word("filings.legal_deadline_falling", { citation: word("filings.citation_stated"), date: word("filings.date_stated") })));
@@ -100,12 +113,18 @@ test("R52 the notices are told by key, with a fallback where the governing view 
   const noRule = x.filingsWith({ profiles: () => [{ ...x.profile(), legal_facts: [] }] });
   const el = noRule.filingPrepare({ action: x.action(), text: "A letter.", preparer: V("bo"), viewer: V("bo"), language: "en", names_pending: true });
   assert.equal(el.ok, true, JSON.stringify(el).slice(0, 300));
+  ensure(el.ok, JSON.stringify(el).slice(0, 300));
   const n = el.notices.find((q) => q.kind === "election");
+  ensure(n && "text" in n && "says" in n, JSON.stringify(n));
   assert.equal(n.text, word("filings.election.notice", { fact: word("filings.governing_view_holds"), citation: word("filings.citation_undetermined") }));
   assert.equal(n.says, word("filings.says.governing_view_holds"));
   /* control: the fixture profile holds the rule, with its citation */
-  const real = x.f.filingPrepare({ action: x.action(), text: "A letter.", preparer: V("bo"), viewer: V("bo"), language: "en", names_pending: true })
-    .notices.find((q) => q.kind === "election");
+  const held = x.f.filingPrepare({ action: x.action(), text: "A letter.", preparer: V("bo"), viewer: V("bo"), language: "en", names_pending: true });
+  ensure(held.ok, JSON.stringify(held).slice(0, 300));
+  const found = held.notices.find((q) => q.kind === "election");
+  ensure(found, "the election notice");
+  /** @type {Readonly<Record<string, unknown>>} the notice, member by member, each as given or absent */
+  const real = found;
   assert.notEqual(real.text, n.text);
   assert.equal(real.says, undefined);
 });
@@ -116,12 +135,14 @@ test("R52 a documenting version and a chance-to-fix notice are assembled in the 
   const f = x.filingsWith();
   const doc = f.communicationPrepare({ action: bare, purpose: "document_infraction", audience: "violating_party", preparer: V("bo"), viewer: V("bo"), language: "en" });
   assert.equal(doc.ok, true, JSON.stringify(doc).slice(0, 300));
+  ensure(doc.ok && "parts" in doc && Array.isArray(doc.parts), JSON.stringify(doc).slice(0, 300));
   const by = Object.fromEntries(doc.parts.map((p) => [p.part, p.text]));
   assert.equal(by["still uncertain"], word("filings.uncertain_nothing_record"));
   assert.equal(by[localize("filings.time_review_response", "a time for review and response")], word("filings.time_review_response_undetermined"));
   assert.equal(by["the act"], word("filings.act", { words: word("state.undetermined", { reason: word("filings.action_rests_live") }), office: "" }));
   assert.equal(by["the standard"], word("filings.standard_measured_against", { words: word("state.undetermined", { reason: word("filings.action_rests_live") }) }));
   const fix = f.communicationPrepare({ action: bare, purpose: "chance_to_fix", preparer: V("bo"), viewer: V("bo"), language: "en" });
+  ensure(fix.ok && "parts" in fix && Array.isArray(fix.parts), JSON.stringify(fix).slice(0, 300));
   const parts = Object.fromEntries(fix.parts.map((p) => [p.part, p.text]));
   assert.equal(parts[localize("filings.correcting_act", "correcting the act")], word("filings.correcting_act_undetermined"));
   assert.equal(parts[localize("filings.remedying_harm", "remedying the harm")], word("filings.remedying_harm_consequence"));
@@ -130,10 +151,16 @@ test("R52 a documenting version and a chance-to-fix notice are assembled in the 
   const win = x.action({ kind: "recognition_letter", legs: [], clock: [] });
   const g = x.filingsWith({ actions: actionsWith(x, { [win]: { clock: [{ date: "2026-05-01", basis: "our own window", basis_kind: "window", status: "pending" }] } }) });
   const w = g.communicationPrepare({ action: win, purpose: "chance_to_fix", preparer: V("bo"), viewer: V("bo"), language: "en" });
-  assert.equal(w.parts.find((p) => p.part === "a time").text, word("filings.time_set", { date: "2026-05-01", basis: "our own window" }));
+  ensure(w.ok && "parts" in w && Array.isArray(w.parts), JSON.stringify(w).slice(0, 300));
+  const time = w.parts.find((p) => p.part === "a time");
+  ensure(time, "a time");
+  assert.equal(time.text, word("filings.time_set", { date: "2026-05-01", basis: "our own window" }));
   /* the fixture's own action: an uncertain point and a recorded time */
   const real = f.communicationPrepare({ action: x.action(), purpose: "document_infraction", audience: "violating_party", preparer: V("bo"), viewer: V("bo"), language: "en" });
-  assert.equal(real.parts.find((p) => p.part === word("filings.time_review_response")).text.startsWith(word("filings.invite_review_response", { date: "2026-04-01", basis: "P.E.B.L. § 4" })), true);
+  ensure(real.ok && "parts" in real && Array.isArray(real.parts), JSON.stringify(real).slice(0, 300));
+  const review = real.parts.find((p) => p.part === word("filings.time_review_response"));
+  ensure(review, "a time for review and response");
+  assert.equal(review.text.startsWith(word("filings.invite_review_response", { date: "2026-04-01", basis: "P.E.B.L. § 4" })), true);
 });
 
 test("R52 a defence packet's gaps are told by key: no challenged statement, no pressure, a docket or pressure read that cannot be read or is not answered, a truncated pressure list; no consequences read", async () => {
@@ -161,6 +188,7 @@ test("R52 a defence packet's gaps are told by key: no challenged statement, no p
   assert.equal(defence(x.filingsWith({ consequences: {} })).sections.consequences.says, word("filings.says.consequences_read_undetermined"));
   const none = world({ profiles: [] });
   const d = none.f.counselPacket({ reason: WHY, action: none.action({ kind: "commitment_claim" }), counsel: COUNSEL, purpose: "defence", author: V("olive"), viewer: V("olive") });
+  ensure(d.ok, JSON.stringify(d).slice(0, 300));
   assert.equal(d.sections.defence_deadlines.says, word("filings.says.defense_deadline_known", { why: word("filings.why.group_civicsmith_active") }));
 });
 
@@ -201,6 +229,7 @@ test("R52 the prepared draft's gaps are told by key: a stale draft names what ch
   const MACHINE_READER = "class:admin";
   const f = x.filingsWith({ actions: lost });
   const d2 = f.filingPrepare({ action: x.action(), text: "A letter.", preparer: V("bo"), viewer: V("bo") });
+  ensure(d2.ok, JSON.stringify(d2).slice(0, 300));
   gone = true;
   const stale = await f.filingApprove({ filing: d2.id, author: V("bo"), viewer: V("bo") });
   assert.equal(stale.reason, "FILING_STALE");
@@ -209,6 +238,7 @@ test("R52 the prepared draft's gaps are told by key: a stale draft names what ch
   const y = world();
   const B = y.action();
   const e = y.f.filingPrepare({ action: B, text: "A letter.", preparer: V("bo"), viewer: V("bo") });
+  ensure(e.ok, JSON.stringify(e).slice(0, 300));
   assert.equal(y.actions.actionRiskTier({ target: B, tier: 2, reason: "raised on review", author: V("olive"), viewer: V("olive") }).ok, true);
   const s2 = await y.f.filingApprove({ filing: e.id, author: V("bo"), viewer: V("bo") });
   assert.equal(s2.reason, "FILING_STALE");
