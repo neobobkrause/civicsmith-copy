@@ -9,15 +9,21 @@ import { world, V, MACHINE, STRANGER, PROFILE, WORDS, LAW, sha, WHY } from "./fi
 import { filingsOps, counselMarking, TEMPLATES_NAMED_MAX } from "../../../src/filings/index.mjs";
 import { word, localize } from "../../../src/setup-words/index.mjs";
 
+/** A test world. @typedef {ReturnType<typeof world>} World */
+/** What a test replaces of `approved`'s template. @typedef {{kind?: string, use?: string, profiles?: string | string[], name?: string, text?: string, reason?: string}} TemplateOver */
+
 const COUNSEL = { name: "A. Counsel", organisation: "Test Chambers" };
+/** @param {World} x @param {string} action @param {{[arg: string]: unknown}} [over] */
 const prep = (x, action, over = {}) => x.f.filingPrepare({ action, preparer: V("bo"), viewer: V("bo"), ...over });
 const PROFILE_TPL = "TPL-test-bylaw-complaint";
 const BRIEF_TPL = "TPL-test-commitment-brief";
 
 /* A group template approved through filing-templates' acts: bo drafts it in the project, cy reviews it, olive (an owner,
    not its author) approves it. `o` over { kind, use, profiles, name, text, reason }; answers its id. */
+/** @param {World} x @param {TemplateOver} [o] */
 function approved(x, o = {}) {
   const t = x.f.filingTemplates;
+  assert.ok(t);
   const d = t.templateDraft({ project: x.proj, kind: "bylaw_complaint", use: "file", profiles: [PROFILE], name: `template ${Math.random()}`,
                               text: "To the {{counterparty_role}} ({{counterparty_body}}): {{act}} on {{act_date}}.",
                               author: V("bo"), viewer: V("bo"), ...o, reason: undefined });
@@ -25,8 +31,10 @@ function approved(x, o = {}) {
   return pass(x, d.version, o.reason) && d.template;
 }
 /* A version through review to approval (R7, R9, R10). */
+/** @param {World} x @param {unknown} version @param {string} [reason] */
 function pass(x, version, reason = undefined) {
   const t = x.f.filingTemplates;
+  assert.ok(t);
   const s = t.templateSubmit({ version, reviewers: ["member:cy"], author: V("bo"), viewer: V("bo") });
   assert.equal(s.ok, true, JSON.stringify(s).slice(0, 300));
   const r = t.templateReview({ version, outcome: "no_concerns", scope: "the whole text", author: V("cy"), viewer: V("cy") });
@@ -36,13 +44,17 @@ function pass(x, version, reason = undefined) {
   return true;
 }
 /* A second version of template `id`, approved: the first becomes `updated` (filing-templates R10). */
+/** @param {World} x @param {string} id @param {string} text */
 function update(x, id, text) {
+  assert.ok(x.f.filingTemplates);
   const d = x.f.filingTemplates.templateDraft({ template: id, text, author: V("bo"), viewer: V("bo") });
   assert.equal(d.ok, true, JSON.stringify(d).slice(0, 300));
   pass(x, d.version);
   return d.version;
 }
+/** @param {World} x @param {string} template @param {string} reason */
 const retire = (x, template, reason) => {
+  assert.ok(x.f.filingTemplates);
   const r = x.f.filingTemplates.templateRetire({ template, reason, by: V("olive"), viewer: V("olive") });
   assert.equal(r.ok, true, JSON.stringify(r).slice(0, 300));
 };
@@ -52,7 +64,11 @@ test("R28 R3 a filing takes at most one of template and text: the profile's file
   const A = x.action();
   /* neither named: the profile's file template for the kind */
   const p = prep(x, A);
-  const profileText = x.profile().action_kinds.find((k) => k.kind === "bylaw_complaint").template.text;
+  const prof = x.profile();
+  assert.ok(prof && prof.action_kinds);
+  const complaint = prof.action_kinds.find((k) => k.kind === "bylaw_complaint");
+  assert.ok(complaint && complaint.template);
+  const profileText = complaint.template.text;
   assert.equal(p.ok, true, JSON.stringify(p).slice(0, 300));
   assert.deepEqual(p.template, { id: PROFILE_TPL, version: 1, sha: sha(profileText), origin: "profile" });
   assert.equal(p.text, `To the Selectboard: the adoption recorded as ${x.ACT_EVENT} does not conform to P.E.B.L. § 12; MCBC 2025-3.`);
@@ -94,6 +110,7 @@ test("R28 the template's refusals in order, filing-templates' passed through as 
   assert.equal(absent.reason, "NO_SUCH_TEMPLATE");
   assert.deepEqual([hidden.reason, hidden.detail], [absent.reason, absent.detail], "a project template quinn may not see answers as absent");
   /* a draft version is not offered */
+  assert.ok(x.f.filingTemplates);
   const d3 = x.f.filingTemplates.templateDraft({ template: T, text: "A draft {{act}}.", author: V("bo"), viewer: V("bo") });
   assert.equal(prep(x, A, { template: { id: T, version: 2 } }).reason, "TEMPLATE_NOT_OFFERED");
   assert.equal(d3.ok, true);
@@ -126,10 +143,12 @@ test("R28 naming neither, with no profile file template for the kind: TEMPLATE_N
   assert.deepEqual([none.reason, none.templates], ["TEMPLATE_NOT_NAMED", []]);
   assert.equal(none.detail, localize("filings.index.reason_name_a_template_or_write", "{reason}: name a template{listed} or write the words", {
     reason: localize("filings.index.the_profile_holds_no_file_template", "the profile holds no file template for this kind"), listed: "" }));
+  /** @type {unknown[]} each template made, by its id */
   const made = [];
   for (let i = 0; i < TEMPLATES_NAMED_MAX + 1; i++)
     made.push(approved(x, { kind: "other", profiles: "general", name: `other ${i}`, text: `Letter ${i}: {{act}}.`, reason: "a test kind" }));
   approved(x, { kind: "other", profiles: "general", use: "brief", name: "a brief", text: "Brief {{act}}.", reason: "a test kind" });
+  assert.ok(x.f.filingTemplates);
   x.f.filingTemplates.templateDraft({ project: x.proj, kind: "other", use: "file", profiles: "general", name: "a draft",
                                       text: "Draft {{act}}.", author: V("bo"), viewer: V("bo") });
   const r = prep(x, O);
@@ -145,7 +164,9 @@ test("R29 every draft records template {id, version, sha, origin}, or null for t
   /* the action's kind comes from `test-filings-alt` (a copy of the test profile); a template written for the test profile
      names a profile that did not give it */
   const x0 = world();
-  const alt = { ...x0.profile(PROFILE), id: "test-filings-alt", action_kinds: x0.profile(PROFILE).action_kinds.map((k) => ({ ...k,
+  const base = x0.profile(PROFILE);
+  assert.ok(base && base.action_kinds);
+  const alt = { ...base, id: "test-filings-alt", action_kinds: base.action_kinds.map((k) => ({ ...k,
     ...(k.template ? { template: { ...k.template, id: `${k.template.id}-alt` } } : {}) })) };
   const x = world({ profiles: [alt] });
   const R = x.action({ kind: "records_request", risk_tier: 2, law: "Test Stat. § 1.100" });
@@ -153,10 +174,13 @@ test("R29 every draft records template {id, version, sha, origin}, or null for t
                           text: "Under {{law}}, please send the records.", reason: "no professional to hand" });
   const d = prep(x, R, { template: { id: T } });
   assert.equal(d.ok, true, JSON.stringify(d).slice(0, 300));
+  assert.ok(x.f.filingTemplates);
   const rec = x.f.filingTemplates.templateRead({ template: T, viewer: V("bo") }).version;
   assert.deepEqual(d.template, { id: T, version: 1, sha: rec.sha, origin: "group" });
   assert.deepEqual(JSON.parse(x.row(`SELECT template FROM filing_drafts WHERE filing_id=?`, d.id).template), d.template, "stored as answered");
-  const advisory = alt.action_kinds.find((k) => k.kind === "records_request").advisory;
+  const records = alt.action_kinds.find((k) => k.kind === "records_request");
+  assert.ok(records);
+  const advisory = records.advisory;
   const [first, second, third] = d.text.split("\n\n");
   assert.equal(first, advisory, "the advisory first");
   assert.equal(second, word("filings.template_written_jurisdiction", { givers: "test-filings-alt", profiles: "test-port-ellery" }));
@@ -179,7 +203,13 @@ test("R29 filingsFor shows each draft's template with the version's state, appro
   const A = x.action();
   const T = approved(x, { name: "flagged", text: "To the {{counterparty_role}}: {{act}}, under {{law}}." });
   const d = prep(x, A, { template: { id: T } });
-  const shown = () => x.f.filingsFor({ action: A, viewer: V("bo") }).drafts.find((r) => r.filing === d.id).template;
+  const shown = () => {
+    const listed = x.f.filingsFor({ action: A, viewer: V("bo") });
+    assert.ok(listed.ok);
+    const row = listed.drafts.find((r) => r.filing === d.id);
+    assert.ok(row && "template" in row);
+    return row.template;
+  };
   let t = shown();
   assert.deepEqual([t.id, t.version, t.origin, t.state, t.approved.by.id, t.reviews.member, t.reviews.no_concerns, "flags" in t],
                    [T, 1, "group", "approved", "olive", 1, 1, false]);
@@ -198,8 +228,13 @@ test("R29 filingsFor shows each draft's template with the version's state, appro
   /* the profile's template, and the member's words */
   const p = prep(x, A);
   const w = prep(x, A, { text: WORDS });
-  const l = x.f.filingsFor({ action: A, viewer: V("bo") }).drafts;
-  assert.deepEqual([l.find((r) => r.filing === p.id).template.state, l.find((r) => r.filing === w.id).template], ["approved", null]);
+  const listed = x.f.filingsFor({ action: A, viewer: V("bo") });
+  assert.ok(listed.ok);
+  const l = listed.drafts;
+  const fromProfile = l.find((r) => r.filing === p.id);
+  const fromWords = l.find((r) => r.filing === w.id);
+  assert.ok(fromProfile && fromWords && "template" in fromProfile && "template" in fromWords);
+  assert.deepEqual([fromProfile.template.state, fromWords.template], ["approved", null]);
 });
 
 test("R31 counselPacket takes a brief template at every tier: its text filled from the record (each blank naming its source, [UNFILLED] where none) is the seventh section, briefing, after the six, carrying R10's marking; the packet records the template and is flagged as R29 flags a draft; without one there is no briefing", async () => {
@@ -214,10 +249,13 @@ test("R31 counselPacket takes a brief template at every tier: its text filled fr
   assert.equal(b.text, `For counsel: the adoption recorded as ${x.ACT_EVENT} (2026-03-02) breaches P.E.B.L. § 12; MCBC 2025-3, under [UNFILLED: law].`);
   assert.deepEqual(b.items.map((i) => [i.name, i.source]), [["act", x.ACT_EVENT], ["act_date", x.ACT_EVENT], ["standards", `${x.S1}, ${x.S2}`]]);
   assert.deepEqual(b.unfilled.map((u) => u.name), ["law"]);
+  assert.ok(x.f.filingTemplates);
   const rec = x.f.filingTemplates.templateRead({ template: B, viewer: V("olive") }).version;
   assert.deepEqual([p.template, b.template], [{ id: B, version: 1, sha: rec.sha, origin: "group" }, { id: B, version: 1, sha: rec.sha, origin: "group" }]);
   /* exported: the briefing's words under its heading and the marking */
   const e = await x.f.counselPacketExport({ id: p.id, author: V("olive"), viewer: V("olive") });
+  /* the export's answer, not a refusal and not a packet's read (filings answers either through it) */
+  assert.ok(e.ok && "bytes" in e && e.bytes !== undefined);
   const at = e.bytes.indexOf(`## ${localize("filings.index.briefing", "Briefing")}`);
   assert.ok(at > e.bytes.indexOf(`## ${word("filings.consequences_breach")}`), "after the six");
   assert.equal(e.bytes.slice(at).split("\n")[2], counselMarking(null));
@@ -225,9 +263,14 @@ test("R31 counselPacket takes a brief template at every tier: its text filled fr
   /* flagged as R29 flags a draft, nothing in the version changing */
   const v2 = update(x, B, "Newer brief: {{act}}.");
   const read = x.f.counselPacketRead({ id: p.id, viewer: V("olive") });
+  assert.ok(read.ok);
   assert.deepEqual(read.template.flags.map((f) => [f.flag, f.by]), [["updated", v2]]);
   assert.deepEqual(read.sections, p.sections);
-  assert.deepEqual(x.f.filingsFor({ action: A, viewer: V("bo") }).packets[0].template.flags.map((f) => f.flag), ["updated"]);
+  const listed = x.f.filingsFor({ action: A, viewer: V("bo") });
+  assert.ok(listed.ok);
+  const packet = listed.packets[0];
+  assert.ok(packet);
+  assert.deepEqual(packet.template.flags.map((f) => f.flag), ["updated"]);
   /* at Tier 3: counsel required; the profile's brief template; its refusals as R28's */
   const T3 = x.action({ kind: "commitment_claim" });
   assert.equal(x.f.counselPacket({ reason: WHY, action: T3, template: { id: BRIEF_TPL }, author: V("olive"), viewer: V("olive") }).reason, "NO_COUNSEL",
@@ -235,6 +278,7 @@ test("R31 counselPacket takes a brief template at every tier: its text filled fr
   const t3 = x.f.counselPacket({ reason: WHY, action: T3, counsel: COUNSEL, template: { id: BRIEF_TPL }, author: V("olive"), viewer: V("olive") });
   assert.deepEqual([t3.ok, t3.template.origin, t3.sections.briefing.marking], [true, "profile", counselMarking(COUNSEL)]);
   assert.match(t3.sections.briefing.text, /^For counsel: test-group asks whether the adoption recorded as EVT-/);
+  /** @param {string} action @param {{id: string} | null} template */
   const pk = (action, template) => x.f.counselPacket({ reason: WHY, action, counsel: COUNSEL, template, author: V("olive"), viewer: V("olive") });
   assert.equal(pk(A, { id: PROFILE_TPL }).reason, "TEMPLATE_USE_FILE", "a file template is no briefing");
   assert.equal(pk(A, { id: BRIEF_TPL }).reason, "TEMPLATE_KIND_MISMATCH", "the commitment claim's brief on a bylaw complaint");
@@ -267,6 +311,7 @@ test("R32 templateSave hands an approved draft's text and from: {filing, sha} to
   assert.equal(save({ name: "a\nb" }).reason, "TEMPLATE_NAME_REFUSED");
   const s = save();
   assert.deepEqual([s.ok, s.state, s.derived_from], [true, "draft", { filing: d.id, sha: ap.sha }], JSON.stringify(s).slice(0, 300));
+  assert.ok(x.f.filingTemplates);
   const read = x.f.filingTemplates.templateRead({ template: s.template, viewer: V("bo") });
   assert.deepEqual([read.version.text, read.version.derived_from, read.template.kind, read.template.use, read.template.profiles,
                     read.template.scope], [text, { filing: d.id, sha: ap.sha }, "bylaw_complaint", "file", [PROFILE], { project: x.proj }],

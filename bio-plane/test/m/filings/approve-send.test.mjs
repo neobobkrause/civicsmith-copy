@@ -6,11 +6,24 @@ import { world, V, MACHINE, STRANGER, WORDS, LAW, WHY } from "./fixture.mjs";
 import { FILING_TEXT_MAX } from "../../../src/filings/index.mjs";
 import { createHash } from "node:crypto";
 import { word } from "../../../src/setup-words/index.mjs";
+/** @import { Filings } from "../../../src/filings/index.mjs" */
+/** @import { Actions } from "../../../src/actions/index.mjs" */
+/** @import { PromoteAnswer } from "../../../src/promotion/index.mjs" */
+/** @import { ActionDoc, DetermineOver } from "./fixture.mjs" */
+/** The parts of the fixture's world a change R6 names reaches: actions' acts, a revision, a determination and D.
+ *  @typedef {{actions: Actions, revise: (id: string, edit: (text: string) => string) => PromoteAnswer,
+ *    determine: (over?: DetermineOver) => string, D: string}} Changing */
 
+/** Asserts `v` holds, as `assert.ok` does, so the checker reads what follows as holding it.
+ *  @param {unknown} v @param {string} [why] @returns {asserts v} */
+function ensure(v, why) { assert.ok(v, why); }
+
+/** @param {string} s @returns {string} */
 const sha = (s) => createHash("sha256").update(s, "utf8").digest("hex");
 
 /* A Tier 1 draft in the member's own words (R28), prepared by a machine, with its one unfillable blank written in by
    the approving member. */
+/** @param {ActionDoc} [o] */
 function drafted(o = {}) {
   const x = world();
   const A = x.action(o);
@@ -19,8 +32,12 @@ function drafted(o = {}) {
   const text = d.text.replace("[UNFILLED: law]", LAW);
   return { x, A, d, text };
 }
+/** @param {{f: Filings}} x @param {string} filing @param {{author?: string, viewer?: string, text?: unknown}} [over] */
 const approve = (x, filing, over = {}) => x.f.filingApprove({ filing, author: V("bo"), viewer: V("bo"), ...over });
-/* conformance's R7: a determination of the same act superseding `id`. */
+/* conformance's R7: a determination of the same act superseding `id`. The world `x` is left unstated under ARCH's
+   decision "A conversion leaves unstated what a provider cannot yet take": it reads the act's id from conformance's
+   `determinationRead`, whose answer conformance leaves unstated. */
+/** @param {string} id */
 const supersede = (x, id) => x.determine({ supersedes: id, reason: "corrected",
   act: { ...x.act, id: x.conformance.determinationRead({ id, viewer: MACHINE }).act.id } });
 
@@ -44,6 +61,7 @@ test("R6 refusals in order: MACHINE_CANNOT_APPROVE, NO_SUCH_FILING (absent and i
 });
 
 test("R6 FILING_STALE names each change since the draft: the tier, the counterparty, the determination, the governing laws, a superseded determination", async () => {
+  /** @type {[string, (x: Changing, A: string) => {readonly ok?: unknown} | void][]} */
   const cases = [
     ["the governing tier", (x, A) => x.actions.actionRiskTier({ target: A, tier: 2, reason: "raised on review", author: V("olive"), viewer: V("olive") })],
     ["the counterparty", (x, A) => x.revise(A, (t) => t.replace('role: "Selectboard"', 'role: "Town Clerk"')
@@ -79,7 +97,9 @@ test("R6 a member approves the draft's text or an edited text; the approved text
   const d2 = x.f.filingPrepare({ action: B, preparer: V("bo"), viewer: V("bo") });
   const own = `${d2.text}\n\nThe minutes of the meeting of 2 March.`;
   assert.equal((await approve(x, d2.id, { text: own })).ok, true);
-  assert.equal(x.row(`SELECT text FROM filing_drafts WHERE filing_id=?`, d2.id).text, d2.text, "the draft is never edited");
+  const kept = x.row(`SELECT text FROM filing_drafts WHERE filing_id=?`, d2.id);
+  ensure(kept, "the draft is never edited");
+  assert.equal(kept.text, d2.text, "the draft is never edited");
 });
 
 test("R7 refusals: MACHINE_CANNOT_FILE, NO_SUCH_FILING, NOT_APPROVED, ALREADY_SENT, then actions' own refusals; nothing is recorded on a refusal", async () => {
@@ -110,10 +130,13 @@ test("R7 R30 the sending is one `sent` correspondence entry on the action, held 
   const r = x.f.filingRecordSent({ filing: d.id, at: "2026-09-29", medium: "mail", artifactSha: bytes, author: V("bo"), viewer: V("bo") });
   assert.deepEqual([r.ok, r.filing, r.action, r.ord, r.held_as], [true, d.id, A, 0, "capture"]);
   const after = x.read(A);
+  ensure(after.ok && Array.isArray(after.correspondence), JSON.stringify(after).slice(0, 300));
   assert.deepEqual(after.correspondence.map((e) => [e.ord, e.direction, e.at, e.medium, e.artifact_sha, e.author]),
                    [[0, "sent", "2026-09-29", "mail", bytes, V("bo")]], "one sent entry, held as the capture of the bytes");
   assert.deepEqual([after.current_state, after.clock], [before.current_state, before.clock], "no state moved, no clock entry written");
-  assert.equal(x.f.filingsFor({ action: A, viewer: V("bo") }).drafts[0].sending.ord, 0, "the draft names the entry");
+  const listed = x.f.filingsFor({ action: A, viewer: V("bo") });
+  ensure(listed.ok && Array.isArray(listed.drafts) && listed.drafts[0] && listed.drafts[0].sending, "the draft names the entry");
+  assert.equal(listed.drafts[0].sending.ord, 0, "the draft names the entry");
   assert.deepEqual(x.row(`SELECT filing_id FROM filing_sendings WHERE action_id=? AND ord=?`, A, 0), { filing_id: d.id },
                    "the entry names the draft");
   assert.deepEqual([r.proposed.next_state.from, r.proposed.next_state.to], ["active", "awaiting_response"]);
@@ -139,7 +162,13 @@ test("R7 R30 the sending is one `sent` correspondence entry on the action, held 
   const offered = s3.proposed.clocks[0].offered.proposal;
   assert.deepEqual([offered.entry.date, offered.calendar.status], ["2026-03-19", "unconfirmed"],
                    "from Thursday 12 March, five business days on the profile's calendar (only Sunday is the weekend): 13, 14, 16, 18 and 19, the 17th a holiday; no member confirmed 2026");
-  assert.deepEqual(x.read(B).clock, x.read(B).clock.filter((c) => c.text !== "records_answer"), "the offer is not on the clock");
+  const held = x.read(B).clock;
+  const again = x.read(B);
+  ensure(again.ok && Array.isArray(again.clock), "the offer is not on the clock");
+  assert.deepEqual(held, again.clock.filter((c) => {
+    ensure(c !== null && typeof c === "object" && !Array.isArray(c), "a clock entry");
+    return c.text !== "records_answer";
+  }), "the offer is not on the clock");
 });
 
 test("R16 nothing a machine writes approves, sends, names counsel or exports; a machine prepares drafts and proposals, each labelled", async () => {

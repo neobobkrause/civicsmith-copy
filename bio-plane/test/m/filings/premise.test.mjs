@@ -93,7 +93,8 @@ test("R8 an action stating a premise override and no live determination gets a c
   assert.ok(seen.ok);
   assert.equal(seen.basis_changed, null);
   const e = await x.f.counselPacketExport({ id: p.id, author: V("olive"), viewer: V("olive") });
-  assert.ok(e.ok);
+  /* the export's answer, not a refusal and not a packet's read (filings answers either through it) */
+  assert.ok(e.ok && "bytes" in e && e.bytes !== undefined);
   assert.ok(e.bytes.startsWith(`${line}\n`), "first on the export's face");
   assert.deepEqual([e.inband.floors.declared], [false], "no project is drawn on, so no floor is declared");
 });
@@ -129,7 +130,8 @@ test("R24 a draft, packet or communication prepared from an action carrying a pr
   assert.ok(t2.text.startsWith(`${OVERRIDE_HEAD} `) && t2.text.split("\n\n")[1] === t2.advisory);
   /* a communication */
   const c = x.f.communicationPrepare({ action: O, text: "A statement.", purpose: "statement", preparer: V("bo"), viewer: V("bo") });
-  assert.ok(c.ok);
+  /* the communication prepared, not a refusal */
+  assert.ok(c.ok && "disclosure" in c);
   assert.deepEqual([c.disclosure, c.text], [line, `${line}\n\nA statement.`]);
   const ca = await x.f.filingApprove({ filing: c.id, author: V("bo"), viewer: V("bo") });
   assert.ok(ca.bytes.startsWith(`${line}\n\nA statement.\n${INBAND_RULE}`));
@@ -144,11 +146,11 @@ test("R24 a draft, packet or communication prepared from an action carrying a pr
   assert.equal(n.disclosure, null);
   assert.equal(n.text.includes(OVERRIDE_HEAD), false);
   const nc = x.f.communicationPrepare({ action: N, text: "Words.", purpose: "p", preparer: V("bo"), viewer: V("bo") });
-  assert.ok(nc.ok);
+  assert.ok(nc.ok && "disclosure" in nc);
   assert.deepEqual([nc.disclosure, nc.text], [null, "Words."]);
   const np = x.f.counselPacket({ reason: WHY, action: x.action({ kind: "commitment_claim" }), counsel: COUNSEL, author: V("olive"), viewer: V("olive") });
   assert.equal(np.disclosure, null);
   const ne = await x.f.counselPacketExport({ id: np.id, author: V("olive"), viewer: V("olive") });
-  assert.ok(ne.ok);
+  assert.ok(ne.ok && "bytes" in ne && ne.bytes !== undefined);
   assert.equal(ne.bytes.includes(OVERRIDE_HEAD), false);
 });

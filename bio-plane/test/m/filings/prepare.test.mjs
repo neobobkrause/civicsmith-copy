@@ -8,13 +8,20 @@ import { promotionOf } from "../../../src/promotion/index.mjs";
 import { validate } from "../../../../jurisdictions/index.mjs";
 import { word, localize } from "../../../src/setup-words/index.mjs";
 import { proposalLabel } from "../../../src/record-grammar/labels.mjs";
+/** @import { Profile } from "../../../../jurisdictions/types.mjs" */
+/** @import { ProducingGroup } from "../../../src/filings/index.mjs" */
 
+/** A test world. @typedef {ReturnType<typeof world>} World */
+
+/** @param {World} x @param {string} action @param {{[arg: string]: unknown}} [over] */
 const prep = (x, action, over = {}) => x.f.filingPrepare({ action, preparer: V("bo"), viewer: V("bo"), ...over });
 
 /* A second test profile, its own words throughout: `bylaw_complaint`'s template names every blank, `records_request`
    (Tier 2) has no advisory note. Its kinds are the test profile's, so actions (reading the test profile) accepts them. */
+/** @param {World} x @param {{[member: string]: unknown}} [over] members replacing the profile's @returns {Profile} */
 export function otherProfile(x, over = {}) {
   const p = x.profile(PROFILE);
+  assert.ok(p);
   return { ...p, id: "test-filings-other", name: "Other Test Borough (test)", covers: ["Other Test Borough"],
     action_kinds: [
       { kind: "bylaw_complaint", label: "notice of breach", tier: 1,
@@ -30,8 +37,10 @@ export function otherProfile(x, over = {}) {
 }
 
 /* The test profile under another id, its `bylaw_complaint` kind changed by `patch` (a key set to undefined dropped). */
+/** @param {World} x @param {string} id @param {{[member: string]: unknown}} patch */
 function rekind(x, id, patch) {
   const p = x.profile(PROFILE);
+  assert.ok(p && p.action_kinds);
   return { ...p, id, action_kinds: p.action_kinds.map((k) => (k.kind === "bylaw_complaint"
     ? Object.fromEntries(Object.entries({ ...k, ...patch }).filter(([, v]) => v !== undefined)) : k)) };
 }
@@ -177,7 +186,9 @@ test("R3 the producing group is read through promotion's fact producingGroup (N3
   /* registered: filled from the fact, naming it as the source */
   const reg = group(prep(x, A));
   assert.deepEqual([reg.blank.value, reg.blank.source, reg.unfilled], ["test-group", "fact:producingGroup", null]);
-  assert.equal(x.promotion.fact("producingGroup").value, "test-group", "the value filings filled is the fact's");
+  const fact = x.promotion.fact("producingGroup");
+  assert.ok(fact.ok);
+  assert.equal(fact.value, "test-group", "the value filings filled is the fact's");
   /* the provider answers no group: unrecorded, said so */
   x.groupRef.value = null;
   const none = group(prep(x, A));
@@ -185,7 +196,9 @@ test("R3 the producing group is read through promotion's fact producingGroup (N3
   assert.equal(none.unfilled.why, word("filings.why.producing_group_recorded"));
   /* the provider fails (promotion answers FACT_FAILED): undetermined, never unrecorded */
   Object.defineProperty(x.groupRef, "value", { get() { throw new Error("the group's store is unreadable"); }, configurable: true });
-  assert.equal(x.promotion.fact("producingGroup").reason, "FACT_FAILED");
+  const failing = x.promotion.fact("producingGroup");
+  assert.ok(!failing.ok);
+  assert.equal(failing.reason, "FACT_FAILED");
   const failed = prep(x, A);
   const fg = group(failed);
   assert.equal(fg.blank, null);
@@ -195,7 +208,9 @@ test("R3 the producing group is read through promotion's fact producingGroup (N3
   Object.defineProperty(x.groupRef, "value", { value: "test-group", writable: true, configurable: true });
   /* no provider at all: a real promotion on which no module registered the fact (FACT_UNAVAILABLE) */
   const bare = promotionOf({ storage: x.st }, { record: x.record, membership: x.membership });
-  assert.equal(bare.fact("producingGroup").reason, "FACT_UNAVAILABLE");
+  const unavailable = bare.fact("producingGroup");
+  assert.ok(!unavailable.ok);
+  assert.equal(unavailable.reason, "FACT_UNAVAILABLE");
   const filingTemplates = templatesOver(x.w, [other]);
   const f2 = new Filings({ storage: x.st, record: x.record, host: x.host, promotion: bare, publication: x.p, filingTemplates,
                            provenance: x.prov, content: x.content, profiles: () => [other], now: () => x.clock.now });
@@ -221,6 +236,7 @@ test("R3 the producing group is read through promotion's fact producingGroup (N3
   assert.doesNotMatch(JSON.stringify(np), /FACT_UNAVAILABLE/);
   assert.ok(np.text.includes(unfilledMarker("group")));
   /* a reader handed in (as the retired legacy store's was) still works: a value, or the fact's own answer */
+  /** @param {ProducingGroup} fn */
   const handed = (fn) => group(new Filings({ storage: x.st, record: x.record, host: x.host, producingGroup: fn, filingTemplates,
     publication: x.p, provenance: x.prov, content: x.content, profiles: () => [other], now: () => x.clock.now })
     .filingPrepare({ action: A, preparer: V("bo"), viewer: V("bo") }));
@@ -233,7 +249,11 @@ test("R3 the producing group is read through promotion's fact producingGroup (N3
 test("R4 a Tier 2 draft carries the profile's advisory note first in the text and as advisory; Tier 1 carries none; with no note it is an unfilled blank", async () => {
   const x = world();
   const r = prep(x, x.action({ kind: "records_request", risk_tier: 2 }));
-  const note = x.profile().action_kinds.find((k) => k.kind === "records_request").advisory;
+  const prof = x.profile();
+  assert.ok(prof && prof.action_kinds);
+  const records = prof.action_kinds.find((k) => k.kind === "records_request");
+  assert.ok(records);
+  const note = records.advisory;
   assert.equal(r.advisory, note);
   assert.ok(r.text.startsWith(`${note}\n\n`));
   const t1 = prep(x, x.action());
@@ -276,9 +296,14 @@ test("R17 a Tier 3 governing tier never yields a template, a pre-filled filing o
   assert.equal(x.count("filing_drafts"), 0);
   const p = x.f.counselPacket({ reason: WHY, action: A, counsel: { name: "A. Counsel", organisation: "Test Chambers" }, author: V("olive"), viewer: V("olive") });
   assert.equal(p.fileable, false);
-  const template = x.profile().action_kinds.find((k) => k.kind === "bylaw_complaint").template;
+  const prof = x.profile();
+  assert.ok(prof && prof.action_kinds);
+  const complaint = prof.action_kinds.find((k) => k.kind === "bylaw_complaint");
+  assert.ok(complaint && complaint.template);
+  const template = complaint.template;
   assert.equal(JSON.stringify(p).includes(template.text.slice(0, 18)), false, "no file template's text in the packet");
   const bad = { ...x.profile(), id: "test-tier3-template" };
+  assert.ok(bad.action_kinds);
   bad.action_kinds = bad.action_kinds.map((k) => (k.tier === 3 ? { ...k, template: attributed("TPL-tier3", "file", "{{act}}") } : k));
   assert.ok(validate(bad).errors.some((e) => e.code === "TEMPLATE_TIER3"));
 });
@@ -286,7 +311,11 @@ test("R17 a Tier 3 governing tier never yields a template, a pre-filled filing o
 test("R17 the brief arm: a brief template yields only a packet's briefing section, never a filing draft, at any tier; a Tier 3 kind's brief template is no filing even when named", async () => {
   const x = world();
   const BRIEF = { id: "TPL-test-commitment-brief" };
-  const brief = x.profile().action_kinds.find((k) => k.kind === "commitment_claim").template;
+  const prof = x.profile();
+  assert.ok(prof && prof.action_kinds);
+  const claim = prof.action_kinds.find((k) => k.kind === "commitment_claim");
+  assert.ok(claim && claim.template);
+  const brief = claim.template;
   assert.equal(brief.use, "brief");
   const T3 = x.action({ kind: "commitment_claim" });
   assert.equal(prep(x, T3, { template: BRIEF }).reason, "TIER3_COUNSEL_PACKET", "Tier 3: no filing, whatever is named");
@@ -299,6 +328,7 @@ test("R17 the brief arm: a brief template yields only a packet's briefing sectio
   assert.equal(p.ok, true, JSON.stringify(p).slice(0, 300));
   assert.equal(p.fileable, false);
   const head = brief.text.split("{{")[0];
+  assert.ok(head !== undefined);
   for (const [name, sec] of Object.entries(p.sections))
     assert.equal(JSON.stringify(sec).includes(head), name === "briefing", `${name}: the brief's words only in the briefing`);
 });
@@ -310,7 +340,9 @@ test("R20 no place, law, venue or template is named in behaviour or outward text
     const x = world({ profiles });
     const r = prep(x, x.action());
     const prof = typeof profiles[0] === "string" ? x.profile(profiles[0]) : profiles[0];
+    assert.ok(prof && prof.action_kinds);
     const kind = prof.action_kinds.find((k) => k.kind === "bylaw_complaint");
+    assert.ok(kind && kind.venue && kind.template);
     assert.equal(r.venue.name, kind.venue.name);
     assert.ok(r.text.startsWith(kind.template.text.split("{{")[0]), "the text is the profile's template");
     outputs.push(r.text);

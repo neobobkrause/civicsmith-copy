@@ -8,15 +8,14 @@ import { COUNSEL_SENTENCE, TIER_WORDS, filingsOf } from "../../../src/filings/in
 import { combine } from "../../../../jurisdictions/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 /** @import { DetermineOver } from "./fixture.mjs" */
-/** @import { Conformance } from "../../../src/conformance/index.mjs" */
-/** The parts of the fixture's world `supersede` reads: its determination maker, its act and conformance.
- *  @typedef {{determine: (over?: DetermineOver) => string, act: object, conformance: Conformance}} Superseding */
 
 /** Asserts `v` holds, as `assert.ok` does, so the checker reads what follows as holding it.
  *  @param {unknown} v @param {string} [why] @returns {asserts v} */
 function ensure(v, why) { assert.ok(v, why); }
 
 const COUNSEL = { name: "A. Counsel", organisation: "Test Chambers" };
+/** R15's tier words, read by a kind's numeric tier. @type {Readonly<{[tier: number]: string}>} */
+const TIER_BY_NUMBER = TIER_WORDS;
 
 async function busy() {
   const x = world();
@@ -40,7 +39,7 @@ test("R13 filingsFor lists the action's drafts (tier, label, approval, sending) 
   const { x, A, T3, d1, d2, p1 } = await busy();
   const r = x.f.filingsFor({ action: A, viewer: V("bo") });
   ensure(r.ok && Array.isArray(r.drafts), JSON.stringify(r).slice(0, 300));
-  assert.deepEqual(r.drafts.map((d) => [d.filing, d.tier, d.label.state]), [[d1.id, 1, "machine_proposed"], [d2.id, 1, "member_proposed"]]);
+  assert.deepEqual(r.drafts.map((d) => [d.filing, "tier" in d ? d.tier : undefined, d.label.state]), [[d1.id, 1, "machine_proposed"], [d2.id, 1, "member_proposed"]]);
   ensure(r.drafts[0] && r.drafts[1], "two drafts");
   assert.equal(r.drafts[0].approval, null);
   assert.equal(r.drafts[0].sending, null);
@@ -61,11 +60,15 @@ test("R13 filingsFor lists the action's drafts (tier, label, approval, sending) 
   assert.equal(x.op("filingsfor", { action: A, viewer: V("olive") }).drafts.length, 2, "the op answers the same read");
 });
 
-/** conformance's R7: a determination of the same act superseding `id` (`over` its other fields); answers its id.
- *  @param {Superseding} x @param {string} id @param {DetermineOver} [over] */
+/* conformance's R7: a determination of the same act superseding `id` (`over` its other fields); answers its id. The
+   world `x` is left unstated under ARCH's decision "A conversion leaves unstated what a provider cannot yet take":
+   it reads the act's id from conformance's `determinationRead`, whose answer conformance leaves unstated. */
+/** @param {string} id @param {DetermineOver} [over] */
 const supersede = (x, id, over = {}) => x.determine({ supersedes: id, reason: "corrected",
   act: { ...x.act, id: x.conformance.determinationRead({ id, viewer: MACHINE }).act.id }, ...over });
 
+/* R15's block as publication serves it. The world `x` is left unstated under ARCH's decision "A conversion leaves
+   unstated what a provider cannot yet take": public-read's `publishedCase` states its evidence package as unknown. */
 function block(x) {
   const c = x.pr.publishedCase({ caseId: CASE });
   return c.evidence_package.blocks.available_actions;
@@ -77,7 +80,7 @@ test("R15 the available-actions block of a published case a live determination r
   const view = combine([PROFILE]).view;
   ensure(view && view.action_kinds && view.legal_organisations, "the test profile's view");
   assert.deepEqual(b.kinds.map((k) => [k.kind, k.label, k.tier, k.words]),
-                   view.action_kinds.map((k) => [k.kind, k.label, k.tier, k.tier === undefined ? undefined : TIER_WORDS[k.tier]]));
+                   view.action_kinds.map((k) => [k.kind, k.label, k.tier, k.tier === undefined ? undefined : TIER_BY_NUMBER[k.tier]]));
   assert.deepEqual(b.metadata.risk_classification, Object.fromEntries(view.action_kinds.map((k) => [k.kind, k.tier])));
   const t3 = b.kinds.find((k) => k.kind === "commitment_claim");
   assert.equal(t3.counsel, COUNSEL_SENTENCE);
@@ -154,18 +157,29 @@ test("R18 every filled value, packet item and chronology event names the record 
   const read = x.f.counselPacketRead({ id: p3.id, viewer: V("olive") });
   ensure(read.ok, JSON.stringify(read).slice(0, 300));
   const s = read.sections;
+  ensure(s, "the packet's sections");
   for (const [name, sec] of Object.entries(s)) {
     /* R33: the chronology's items are its lanes' */
-    const items = name === "chronology"
-      ? [...sec.lanes.world.items, ...sec.lanes.world.placed_nowhere, ...sec.lanes.ours.sources.flatMap((o) => o.items || [])]
-      : sec.items;
+    let items = sec.items;
+    if (name === "chronology") {
+      const worldLane = sec.lanes && sec.lanes.world, oursLane = sec.lanes && sec.lanes.ours;
+      ensure(worldLane && worldLane.items && worldLane.placed_nowhere && oursLane && oursLane.sources, `${name}: its lanes`);
+      items = [...worldLane.items, ...worldLane.placed_nowhere, ...oursLane.sources.flatMap((o) => o.items || [])];
+    }
+    ensure(items, `${name}: its items`);
     for (const item of items) {
-      if (name === "exhibits") assert.ok(item.cited_by.length && item.sha256, name);
+      if (name === "exhibits") {
+        ensure(Array.isArray(item.cited_by), name);
+        assert.ok(item.cited_by.length && item.sha256, name);
+      }
       else assert.ok(typeof item.source === "string" && item.source, `${name}: ${JSON.stringify(item).slice(0, 80)}`);
     }
     for (const u of sec.undated || []) assert.ok(u.source && u.why);
   }
-  const dl = s.deadlines.items[0];
+  const deadlines = s.deadlines;
+  ensure(deadlines && deadlines.items, "the deadlines section's items");
+  const dl = deadlines.items[0];
+  ensure(dl && typeof dl.date === "object" && dl.date !== null && "state" in dl.date && "why" in dl.date, "the first deadline's date");
   assert.equal(dl.date.state, "undetermined");
   assert.ok(dl.date.why);
   /* an act whose event is placed nowhere starts no single day: the chronology reads from the earliest event (R33), and

@@ -10,11 +10,18 @@ import { noSuchAction } from "../../../src/actions/index.mjs";
 import { FILING_TEMPLATE_CHECKS, rfcQuotingRefusal } from "../../../src/filing-templates/index.mjs";
 import { word, localize } from "../../../src/setup-words/index.mjs";
 
+/** Asserts `v` holds, as `assert.ok` does, so the checker reads what follows as holding it.
+ *  @param {unknown} v @param {string} [why] @returns {asserts v} */
+function ensure(v, why) { assert.ok(v, why); }
+/** A refusal as `expect` reads it: its code, its C-115 check and translation, each as the answer carries it.
+ *  @typedef {{readonly ok?: unknown, readonly reason?: unknown, readonly code?: unknown, readonly check?: unknown, readonly translation?: unknown}} Refused */
+
 test("R1 R6 R7 R8 R11 R13 R14 R21 R23 R28 R31 R32 R34 R36 R38 R40 R42 R43 R44 R54 R55 R57 each refusal of this module carries its code, its C-115 row and translation; one actions answered passes through as it came", async () => {
   const x = world();
   const A = x.action();
   const T3 = x.action({ kind: "commitment_claim" });
   const seen = new Set();
+  /** @param {Refused} r @param {keyof typeof FILINGS_CHECKS} code */
   const expect = (r, code) => {
     assert.equal(r.ok, false);
     assert.equal(r.reason, code);
@@ -109,12 +116,14 @@ test("R1 R6 R7 R8 R11 R13 R14 R21 R23 R28 R31 R32 R34 R36 R38 R40 R42 R43 R44 R5
          "ASSERTION_RESOLUTION_REFUSED");
   expect(gp("Words.", { voice: "loud" }), "FILING_MARK_REFUSED");
   const self = g.communicationPrepare({ action: P, text: "My notes.", purpose: "notes", voice: "self", preparer: V("bo"), viewer: V("bo") });
+  ensure(self.ok && "id" in self, JSON.stringify(self).slice(0, 300));
   expect(await g.filingApprove({ filing: self.id, author: V("bo"), viewer: V("bo") }), "NOT_THE_GROUPS_ACT");
   expect(g.communicationPrepare({ action: P, text: "A word.", purpose: "a word", from: ["INQ-2026-0999"], preparer: V("bo"), viewer: V("bo") }), "NO_SUCH_BUNDLE");
   const Q = "INQ-2026-0002-quay";
   x.inquiry(Q, { legs: [{ target: "INFO-2026-0001-minutes" }] });
   const rfc = g.communicationPrepare({ action: x.action({ kind: "request_for_comment", legs: [{ target: Q, kind: "advances" }] }), text: "Please comment.",
                                        purpose: "comment", preparer: V("bo"), viewer: V("bo") });
+  ensure(rfc.ok && "id" in rfc, JSON.stringify(rfc).slice(0, 300));
   /* R57: C-115.47 is filing-templates' row, answered as its provider gives it (not one of this family's) */
   assert.deepEqual(await g.filingApprove({ filing: rfc.id, text: "Please comment.", author: V("bo"), viewer: V("bo") }),
                    rfcQuotingRefusal("Please comment.", { filing: rfc.id }));

@@ -7,17 +7,35 @@ import { counselMarking, deadlineDate, Filings, INBAND_RULE, FILINGS_CHECKS, PAC
 import { combine } from "../../../../jurisdictions/index.mjs";
 import { word, WORD_ROWS } from "../../../src/setup-words/index.mjs";
 import { attestationsOfBadSha } from "../attestation/fixtures.mjs";
+/** @import { ActionDoc } from "./fixture.mjs" */
+/** @import { Actions } from "../../../src/actions/index.mjs" */
 
 const COUNSEL = { name: "A. Counsel", organisation: "Test Chambers" };
 const MARK = counselMarking(COUNSEL);
+/** @param {{f: Filings, A?: string}} x @param {{readonly [arg: string]: unknown}} [over] what replaces the packet's arguments */
 const pack = (x, over = {}) => x.f.counselPacket({ reason: WHY, action: x.A, counsel: COUNSEL, author: V("olive"), viewer: V("olive"), ...over });
-/* A world whose action `x.A` is of a Tier 3 kind (`o` over it). */
+/** The version `counselPacketRead` answers, the test failing where it is refused.
+ *  @param {Filings} f @param {{id?: unknown, version?: unknown, viewer?: unknown}} args */
+const readOk = (f, args) => {
+  const r = f.counselPacketRead(args);
+  assert.ok(r.ok, JSON.stringify(r).slice(0, 300));
+  return r;
+};
+/** The drafts and packets `filingsFor` answers, the test failing where it is refused.
+ *  @param {Filings} f @param {{action?: unknown, viewer?: unknown}} args */
+const listOk = (f, args) => {
+  const r = f.filingsFor(args);
+  assert.ok(r.ok, JSON.stringify(r).slice(0, 300));
+  return r;
+};
+/** A world whose action `x.A` is of a Tier 3 kind (`o` over it).
+ *  @param {ActionDoc} [o] @param {{profiles?: unknown[]}} [opts] the world's */
 function tier3(o = {}, opts = {}) {
   const x = world(opts);
-  x.A = x.action({ kind: "commitment_claim", ...o });
-  return x;
+  return Object.assign(x, { A: x.action({ kind: "commitment_claim", ...o }) });
 }
-/* actions' R15: a member's correspondence entry on `id`. */
+/** actions' R15: a member's correspondence entry on `id`.
+ *  @param {{actions: Actions}} x @param {string} id @param {{readonly [field: string]: unknown}} e */
 const correspond = (x, id, e) => {
   const r = x.actions.actionCorrespond({ target: id, author: V("bo"), viewer: V("bo"), ...e });
   assert.equal(r.ok, true, JSON.stringify(r).slice(0, 300));
@@ -74,10 +92,12 @@ test("R8 PACKET_NO_REASON (C-115.44): a reason absent, not a string, blank or on
   const tables = ["counsel_packets", "counsel_packet_exports", "theory_proposals"];
   const before = x.snapshot(tables);
   const ids = JSON.stringify(x.rows(`SELECT scope, next FROM seq ORDER BY scope`));
-  for (const [why, over] of [["absent", { reason: undefined }], ["null", { reason: null }], ["a number", { reason: 42 }],
-                             ["an object", { reason: { text: "why" } }], ["empty", { reason: "" }], ["blank", { reason: "   \n\t " }],
-                             ["2,001 characters", { reason: "x".repeat(PACKET_REASON_MAX + 1) }],
-                             ["2,001 code points", { reason: "\u{1F4DC}".repeat(PACKET_REASON_MAX + 1) }]]) {
+  /** @type {[string, {reason?: unknown}][]} each reason refused, named */
+  const refused = [["absent", { reason: undefined }], ["null", { reason: null }], ["a number", { reason: 42 }],
+                   ["an object", { reason: { text: "why" } }], ["empty", { reason: "" }], ["blank", { reason: "   \n\t " }],
+                   ["2,001 characters", { reason: "x".repeat(PACKET_REASON_MAX + 1) }],
+                   ["2,001 code points", { reason: "\u{1F4DC}".repeat(PACKET_REASON_MAX + 1) }]];
+  for (const [why, over] of refused) {
     for (const action of [x.A, T1]) {
       const r = pack(x, { action, ...over });
       assert.deepEqual([r.ok, r.reason, r.code, r.check, r.translation],
@@ -105,7 +125,9 @@ test("R8 PACKET_NO_REASON (C-115.44): a reason absent, not a string, blank or on
                    [`  ${WHY}  `, long, long, wide], "each version reads back its own reason");
   assert.deepEqual(x.rows(`SELECT version, reason FROM counsel_packets WHERE packet_id=? ORDER BY version`, v1.id),
                    [{ version: 1, reason: `  ${WHY}  ` }, { version: 2, reason: long }], "stored on each version row");
-  assert.deepEqual(x.f.filingsFor({ action: x.A, viewer: V("bo") }).packets.map((p) => [p.version, p.reason]), [[1, `  ${WHY}  `], [2, long]]);
+  const listed = x.f.filingsFor({ action: x.A, viewer: V("bo") });
+  assert.ok(listed.ok, JSON.stringify(listed).slice(0, 300));
+  assert.deepEqual(listed.packets.map((p) => [p.version, p.reason]), [[1, `  ${WHY}  `], [2, long]]);
   /* through the op: the reason from the body, never the query */
   const op = (query, body) => x.op("counselpacket", { author: V("olive"), viewer: V("olive"), ...query }, { action: x.A, counsel: COUNSEL, ...body });
   assert.equal(op({ reason: WHY }, {}).reason, "PACKET_NO_REASON", "a reason in the query is not read");
@@ -124,7 +146,9 @@ test("R9 the six sections, each item naming its record source: facts, the chrono
   const assessed = part({ measure: { unit: "money", currency: "USD", value: 1000 },
                           basis: { rationale: "the order's own figure", rests_on: [] } });
   const undetermined = part({ basis: { why: "not_in_record" } });
+  assert.ok(!(assessed instanceof Promise) && !(undetermined instanceof Promise), "each part is recorded at once");
   assert.deepEqual([assessed.ok, undetermined.ok], [true, true], JSON.stringify([assessed, undetermined]).slice(0, 400));
+  assert.ok(assessed.ok && undetermined.ok);
   const p = pack(x);
   const s = p.sections;
   assert.deepEqual(Object.keys(s), ["facts", "chronology", "exhibits", "standards", "theories", "deadlines", "consequences"]);
@@ -145,7 +169,9 @@ test("R9 the six sections, each item naming its record source: facts, the chrono
   assert.deepEqual(ex[evSha].cited_by, [x.D, x.ACT_EVENT].sort(), "the act's evidence and the act's event (R33) cite it");
   assert.equal(ex[evSha].locator, "https://example.org/snapshots/INFO-2026-0002-ledger.txt");
   assert.equal(ex[evSha].captured_at, "2026-09-27T00:00:00Z");
-  assert.deepEqual(ex[evSha].attestations.items, x.attestation.attestationsOf(evSha).attestations, "attestation's attestationsOf, never the bundle document");
+  const attested = x.attestation.attestationsOf(evSha);
+  assert.ok(attested.ok, JSON.stringify(attested).slice(0, 300));
+  assert.deepEqual(ex[evSha].attestations.items, attested.attestations, "attestation's attestationsOf, never the bundle document");
   assert.deepEqual(ex[evSha].attestations.items.map((a) => a.kind), ["rfc3161", "co_archive"]);
   assert.deepEqual(ex[docSha].attestations.items, []);
   /* standards: citation, kind, issuer, text content ids, in force at the act's date */
@@ -157,7 +183,9 @@ test("R9 the six sections, each item naming its record source: facts, the chrono
   assert.deepEqual(s.theories.items, []);
   assert.equal(s.theories.says, word("filings.says.candidate_theory_remedy"));
   /* deadlines: every profile deadline that applies to a claim (a defence deadline, `defends: true`, is no claim's) */
-  const claimRules = combine([PROFILE]).view.deadlines.filter((r) => r.applies_to === "claim" && r.defends !== true).map((r) => r.rule);
+  const claimView = combine([PROFILE]).view;
+  assert.ok(claimView && claimView.deadlines);
+  const claimRules = claimView.deadlines.filter((r) => r.applies_to === "claim" && r.defends !== true).map((r) => r.rule);
   assert.deepEqual(s.deadlines.items.map((d) => d.rule), claimRules);
   assert.ok(claimRules.length >= 1 && !claimRules.includes("defence_filing"));
   const notice = s.deadlines.items.find((d) => d.rule === "claim_notice");
@@ -166,6 +194,7 @@ test("R9 the six sections, each item naming its record source: facts, the chrono
   /* consequences as recorded, states kept apart */
   const rec = s.consequences.items[0].recorded;
   assert.deepEqual(rec, x.consequences.consequencesOf({ determination: x.D, viewer: V("olive") }), "whole, as recorded");
+  assert.ok(rec.ok && rec.parts && rec.totals);
   assert.deepEqual(rec.parts.map((c) => [c.id, c.state]), [[assessed.id, "assessed"], [undetermined.id, "undetermined"]]);
   assert.deepEqual(rec.undetermined, [undetermined.id]);
   assert.ok(rec.totals.every((t) => t.state === "assessed"), "totals kept within one state");
@@ -184,10 +213,12 @@ test("R9 an exhibit's attestations are attestation.attestationsOf's answer (its 
   /* the real module: every attestation it answers, with its note, for each exhibit */
   for (const s of [evSha, docSha]) {
     const a = real.attestationsOf(s);
+    assert.ok(a.ok, JSON.stringify(a).slice(0, 300));
     assert.deepEqual(exhibit(real, s).attestations, { items: a.attestations, note: a.note }, s);
   }
   /* a stand-in answering what the bundle document does not hold: the exhibit shows the module's answer, so nothing is
      parsed beside it */
+  /** @type {unknown[]} each capture the stand-in was asked about */
   const asked = [];
   const other = { kind: "co_archive", service: "elsewhere.example", locator: "https://elsewhere.example/y", bundle: "INFO-X", path: "data/provenance.json" };
   const answering = (over) => ({ attestationsOf: (s) => { asked.push(s); return { ...real.attestationsOf(s), ...over(s) }; } });
@@ -220,6 +251,7 @@ test("R9 a claim deadline's date only from a recorded start event and its count:
     /* the records-request windows stay, since the profile's records law names one as its first-request window
        (jurisdictions R96) */
     const p0 = x0.profile(PROFILE);
+    assert.ok(p0);
     return { ...p0, id: "test-filings-deadlines",
              deadlines: [...(p0.deadlines || []).filter((d) => d.applies_to === "records_request"), ...deadlines] };
   };
@@ -255,6 +287,7 @@ test("R30 a packet's business-day deadline states the calendar's status as actio
   const x0 = world();
   const PID = "test-filings-r30";
   const p0 = x0.profile(PROFILE);
+  assert.ok(p0);
   const p = { ...p0, id: PID,
               deadlines: [...(p0.deadlines || []).filter((d) => d.applies_to === "records_request"), /* jurisdictions R96 */
                           { rule: "claim_act", applies_to: "claim", days: 2, count: "business", starts: "act", citation: "Test Stat. § 9.30", basis: "TEST", status: "researched" },
@@ -276,10 +309,14 @@ test("R30 a packet's business-day deadline states the calendar's status as actio
   assert.equal(a.date.calendar.status, "unconfirmed");
   assert.deepEqual(a.date.calendar.years.map((y) => y.path).sort(), [all, office].sort(), "the entries for all offices and the office's own");
   assert.deepEqual(b.date.calendar.years.map((y) => y.path), [all]);
-  assert.ok(a.date.calendar.says.every((s) => s.startsWith(WORD_ROWS.find((r) => r[0] === "action-clocks.counted_unconfirmed_calendar")[1].split("{")[0])));
+  const counted = WORD_ROWS.find((r) => r[0] === "action-clocks.counted_unconfirmed_calendar");
+  assert.ok(counted);
+  assert.ok(a.date.calendar.says.every((s) => s.startsWith(counted[1].split("{")[0])));
   assert.equal(dl(A).claim_cal.date.calendar, undefined, "a calendar count reads no holiday and states none");
   /* confirmed: counted as today */
-  const act = (path, o) => assert.equal(x.localFacts.factConfirm({ path, how: "the clerk's published calendar", by: V("olive"),
+  const facts = x.localFacts;
+  assert.ok(facts);
+  const act = (path, o) => assert.equal(facts.factConfirm({ path, how: "the clerk's published calendar", by: V("olive"),
                                                                    viewer: V("olive"), ...o }).ok, true);
   act(all, { act: "confirm" });
   act(office, { act: "confirm" });
@@ -309,13 +346,15 @@ test("R10 every section, the head and every export carry the marking; no caption
   for (const s of Object.values(p.sections)) assert.equal(s.marking, MARK, s.title);
   assert.equal(p.fileable, false);
   const e = (await x.f.counselPacketExport({ id: p.id, version: 1, author: V("olive"), viewer: V("olive") }));
+  assert.ok("bytes" in e, JSON.stringify(e).slice(0, 300));
   assert.equal(e.fileable, false);
   const heads = e.bytes.split("\n").map((l, i, all) => (l.startsWith("#") ? all[i + 2] : null)).filter((l) => l !== null);
   assert.ok(heads.length >= 8);
   for (const h of heads) assert.equal(h, MARK, "the line under every heading is the marking");
   const view = combine([PROFILE]).view;
+  assert.ok(view && view.action_kinds);
   for (const k of view.action_kinds) {
-    if (k.template) assert.equal(e.bytes.includes(k.template.text.split("{{")[0].trim()), false, `no template of ${k.kind}`);
+    if (k.template) assert.equal(e.bytes.includes((k.template.text.split("{{")[0] ?? "").trim()), false, `no template of ${k.kind}`);
     if (k.venue) assert.equal(e.bytes.includes(k.venue.name), false, `no venue of ${k.kind}`);
   }
   for (const word of [/\bplaintiff\b/i, /\bdefendant\b/i, /\bprayer\b/i, /\bsigned\b/i, /\bcomes now\b/i, /\bv\.\s/])
@@ -331,13 +370,14 @@ test("R10 with no counsel named (Tier 1 or 2) every section, the head and every 
   assert.equal(counselMarking(null), OWN);
   for (const s of Object.values(p.sections)) assert.equal(s.marking, OWN, s.title);
   const e = await x.f.counselPacketExport({ id: p.id, author: V("olive"), viewer: V("olive") });
+  assert.ok("bytes" in e, JSON.stringify(e).slice(0, 300));
   assert.equal(e.counsel, null);
   const heads = e.bytes.split("\n").map((l, i, all) => (l.startsWith("#") ? all[i + 2] : null)).filter((l) => l !== null);
   assert.ok(heads.length >= 8);
   for (const h of heads) assert.equal(h, OWN, "the line under every heading is the group's marking");
   assert.equal(e.bytes.includes(counselMarking(COUNSEL)), false, "counsel's marking is not on a packet naming none");
-  assert.equal(x.f.counselPacketRead({ id: p.id, viewer: V("bo") }).marking, OWN, "read back the same");
-  assert.equal(x.f.filingsFor({ action: A, viewer: V("bo") }).packets[0].counsel, null);
+  assert.equal(readOk(x.f, { id: p.id, viewer: V("bo") }).marking, OWN, "read back the same");
+  assert.equal(listOk(x.f, { action: A, viewer: V("bo") }).packets[0]?.counsel, null);
   /* negative control: counsel named at Tier 1 carries counsel's marking */
   assert.equal(x.f.counselPacket({ reason: WHY, action: A, counsel: COUNSEL, author: V("olive"), viewer: V("olive") }).marking, MARK);
 });
@@ -348,14 +388,17 @@ test("R11 the packet is never published and has no path to publication; it is re
   assert.equal(x.f.counselPacketRead({ id: p.id, viewer: V("bo") }).ok, true);
   const hidden = x.f.counselPacketRead({ id: p.id, viewer: STRANGER });
   const absent = x.f.counselPacketRead({ id: "CPK-NONE", viewer: V("bo") });
+  assert.ok(!("sections" in hidden) && !("sections" in absent), "neither is a version");
   assert.deepEqual([hidden.reason, hidden.detail], [absent.reason, absent.detail]);
   assert.equal(hidden.reason, "NO_SUCH_PACKET");
   assert.equal((await x.f.counselPacketExport({ id: p.id, author: V("bo"), viewer: STRANGER })).reason, "NO_SUCH_PACKET");
   assert.equal((await x.f.counselPacketExport({ id: p.id, author: MACHINE, viewer: MACHINE })).reason, "MACHINE_CANNOT_EXPORT");
   const e = (await x.f.counselPacketExport({ id: p.id, version: 1, author: V("olive"), viewer: V("olive") }));
+  assert.ok("bytes" in e, JSON.stringify(e).slice(0, 300));
   assert.deepEqual([e.ok, e.id, e.version, e.exported_by, e.at, e.counsel, e.format], [true, p.id, 1, V("olive"), "2026-09-28T01:00:00Z", COUNSEL, "text/markdown"]);
+  assert.ok(typeof e.bytes === "string");
   assert.equal(e.sha, sha(e.bytes));
-  assert.deepEqual(x.f.counselPacketRead({ id: p.id, viewer: V("olive") }).exports,
+  assert.deepEqual(readOk(x.f, { id: p.id, viewer: V("olive") }).exports,
                    [{ exported_by: V("olive"), at: "2026-09-28T01:00:00Z", counsel: COUNSEL, sha: e.sha }]);
   /* No path to publication: none of its public reads knows the packet, its bytes or its digest. */
   assert.equal(x.pr.verifySha(e.sha).published, false);
@@ -372,21 +415,23 @@ test("R12 assembling again makes a new version and earlier versions stay readabl
   const v1 = pack(x);
   const v2 = pack(x, { counsel: { name: "B. Counsel", organisation: "Other Chambers" } });
   assert.deepEqual([v2.id, v2.version], [v1.id, 2]);
-  const r1 = x.f.counselPacketRead({ id: v1.id, version: 1, viewer: V("olive") });
+  const r1 = readOk(x.f, { id: v1.id, version: 1, viewer: V("olive") });
   assert.deepEqual([r1.version, r1.head.counsel, r1.versions, r1.basis_changed], [1, COUNSEL, [1, 2], null]);
   assert.deepEqual(r1.sections, v1.sections);
   /* a later edition of the finding's case: the finding's cause, and conformance's own flag when it raises one */
   x.publishEdition(2);
-  const causes = () => (x.f.counselPacketRead({ id: v1.id, version: 1, viewer: V("olive") }).basis_changed?.causes || []).map((c) => c.cause).sort();
+  const causes = () => (readOk(x.f, { id: v1.id, version: 1, viewer: V("olive") }).basis_changed?.causes || []).map((c) => c.cause).sort();
   const flaggedByConformance = !!x.conformance.determinationRead({ id: x.D, viewer: MACHINE }).basis_changed;
   assert.deepEqual(causes(), [...(flaggedByConformance ? ["determination_flagged"] : []), "finding_later_edition"]);
   /* a standard superseded, and the determination superseded */
   x.declare({ cite: "MCBC 2025-3A", kind: "commitment", issuer: "Marlow County Commission", supersedes: x.S2 });
   supersede(x, x.D);
-  const flagged = x.f.counselPacketRead({ id: v1.id, version: 1, viewer: V("olive") });
+  const flagged = readOk(x.f, { id: v1.id, version: 1, viewer: V("olive") });
+  assert.ok(flagged.basis_changed);
   assert.deepEqual(flagged.basis_changed.causes.map((c) => c.cause).sort(),
                    ["determination_superseded", "finding_later_edition", "standard_superseded"]);
   const later = flagged.basis_changed.causes.find((c) => c.cause === "finding_later_edition");
+  assert.ok(later);
   assert.deepEqual([later.finding, later.edition, later.later], [F, 1, 2]);
   assert.deepEqual(flagged.sections, v1.sections, "nothing in the version changes");
   assert.deepEqual(x.rows(`SELECT version FROM counsel_packets ORDER BY version`).map((r) => r.version), [1, 2]);
@@ -410,7 +455,9 @@ test("R14 any credential may propose a candidate theory and remedy against named
   const m = prop({ proposer: MACHINE, viewer: MACHINE, packet: null, action: x.A });
   assert.deepEqual([m.ok, m.evidence, m.proposal.label.state, m.proposal.label.machine_work], [true, false, "machine_proposed", true]);
   assert.equal(m.says, word("filings.says.candidate_theory_remedy_stored"));
-  assert.equal(x.f.counselPacketRead({ id: v1.id, viewer: V("olive") }).sections.theories.items.length, 0,
+  const assembled = readOk(x.f, { id: v1.id, viewer: V("olive") }).sections;
+  assert.ok(assembled && assembled.theories && assembled.theories.items);
+  assert.equal(assembled.theories.items.length, 0,
                "the version already assembled does not change");
   const v2 = pack(x);
   const items = v2.sections.theories.items;
@@ -426,8 +473,9 @@ test("R14 any credential may propose a candidate theory and remedy against named
 test("R10 R22 the export's bytes are the rendering of the version read, the marking under every heading, then the in-band block", async () => {
   const x = tier3();
   const p = pack(x);
-  const read = x.f.counselPacketRead({ id: p.id, viewer: V("olive") });
+  const read = readOk(x.f, { id: p.id, viewer: V("olive") });
   const e = await x.f.counselPacketExport({ id: p.id, author: V("olive"), viewer: V("olive") });
+  assert.ok("bytes" in e, JSON.stringify(e).slice(0, 300));
   assert.ok(e.bytes.startsWith(`${Filings.render(read)}\n${INBAND_RULE}\n`), "the rendering, then the in-band block (R22)");
 });
 
@@ -440,10 +488,10 @@ test("R27 R12 a superseded standard whose successor the reader may not see is na
   const membership = new Proxy(real, { get: (t, k) => (k === "inSight"
     ? (id, viewer) => (id === S2b && viewer === V("bo") ? false : t.inSight(id, viewer)) : typeof t[k] === "function" ? t[k].bind(t) : t[k]) });
   const f = x.filingsWith({ membership });
-  const cause = (viewer) => f.counselPacketRead({ id: v1.id, viewer }).basis_changed.causes.find((c) => c.cause === "standard_superseded");
+  const cause = (/** @type {string} */ viewer) => readOk(f, { id: v1.id, viewer }).basis_changed?.causes.find((c) => c.cause === "standard_superseded");
   const hidden = cause(V("bo"));
   assert.deepEqual(hidden, { cause: "standard_superseded", standard: x.S2, out_of_view: true });
-  const listed = f.filingsFor({ action: x.A, viewer: V("bo") }).packets[0].basis_changed.causes.find((c) => c.cause === "standard_superseded");
+  const listed = listOk(f, { action: x.A, viewer: V("bo") }).packets[0]?.basis_changed?.causes.find((c) => c.cause === "standard_superseded");
   assert.deepEqual(listed, hidden, "filingsFor answers the same");
   /* negative control: a reader who sees the successor */
   assert.deepEqual(cause(V("olive")), { cause: "standard_superseded", standard: x.S2, by: S2b });
@@ -470,9 +518,10 @@ test("R27 R12 a flagged determination's causes are those conformance answers the
     assert.equal(r.ok, true, JSON.stringify(r).slice(0, 300));
     assert.equal(JSON.stringify(r).includes(HIDDEN), false, "no cause naming it");
   }
-  const bo = f.counselPacketRead({ id: v1.id, viewer: V("bo") }).basis_changed.causes;
+  const bo = readOk(f, { id: v1.id, viewer: V("bo") }).basis_changed?.causes;
   assert.deepEqual(bo, [{ cause: "determination_flagged", determination: x.D, causes: [] }], "the flag stands, its cause left out");
   /* negative control: a reader conformance answers the cause */
-  const olive = f.counselPacketRead({ id: v1.id, viewer: V("olive") }).basis_changed.causes;
-  assert.deepEqual(olive.map((c) => [c.cause, c.causes.map((k) => k.subject)]), [["determination_flagged", [HIDDEN]]]);
+  const olive = readOk(f, { id: v1.id, viewer: V("olive") }).basis_changed?.causes;
+  assert.ok(olive);
+  assert.deepEqual(olive.map((c) => [c.cause, c.causes?.map((k) => k.subject)]), [["determination_flagged", [HIDDEN]]]);
 });
