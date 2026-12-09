@@ -133,16 +133,17 @@ test("R5: an occurrence of the group's own checkpoint is never an item (D234; ac
 
 test("R5: recipients: the adopting member, else the duty's project's owners, else the administrators; nobody else", () => {
   const { w } = setup();
-  /** @param {string} by @param {string | null} project */
+  /** a duty as duties lists it, with the members this read takes from it @typedef {{duty_id: string, project: string | null, adoption: {by: string}, performance: {act: string}}} DutyStandIn */
+  /** @param {string} by @param {string | null} project @returns {DutyStandIn} */
   const duty = (by, project) => ({ duty_id: "DUT-2026-0042", project, adoption: { by }, performance: { act: "post the minutes" } });
   const occ = { key: "OCC-1", trigger: { kind: "date", ref: "2026-02-02" }, due: { date: day("2026-02-12"), basis_kind: "rule" },
                 state: "overdue", why: "the due date has passed", evidence: [], question: "Was it done by 2026-02-12?" };
   const membership = { participation: () => null, projectOwners: (/** @type {unknown} */ p) => (p === "PROJ-2026-0001-own" ? ["member:olga"] : []),
                        activeAdmins: () => ["ada"] };
-  const make = (/** @type {ReturnType<typeof duty>} */ d) => fresh(w.host, { membership, duties: { dutiesOf: () => ({ ok: true, duties: [d], truncated: false }),
+  const make = (/** @type {DutyStandIn} */ d) => fresh(w.host, { membership, duties: { dutiesOf: () => ({ ok: true, duties: [d], truncated: false }),
                                                            occurrencesOf: () => ({ ok: true, occurrences: [occ] }) } });
   w.st.sql.exec(`INSERT INTO duties (duty_id, modality, obligor, version, adopted_by, adopted_at, clause) VALUES ('DUT-2026-0042','duty','ENT-x',1,'class:ai','2026-02-01T00:00:00Z','c')`);
-  const who = (/** @type {ReturnType<typeof duty>} */ d) => ["olga", "ada", "bob", "zed"].filter((m) => ofKind(reader(make(d)).read(m, { now: "2026-03-01T12:00:00Z" }), KIND).length);
+  const who = (/** @type {DutyStandIn} */ d) => ["olga", "ada", "bob", "zed"].filter((m) => ofKind(reader(make(d)).read(m, { now: "2026-03-01T12:00:00Z" }), KIND).length);
   assert.deepEqual(who(duty("member:zed", "PROJ-2026-0001-own")), ["zed"]);
   assert.deepEqual(who(duty("class:ai", "PROJ-2026-0001-own")), ["olga"]);
   assert.deepEqual(who(duty("class:ai", null)), ["ada"]);

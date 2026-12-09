@@ -9,7 +9,7 @@ import { noticeProducersOf, NoticeProducers } from "../../../src/notice-producer
 import { securityMapRefusal } from "../credentials/fixtures.mjs";
 import { standardReadWorld } from "../standards/fixtures.mjs";
 import { homeOfEmpty } from "../provenance/fixtures.mjs";
-/** @import { NoticeHost, NoticeItem, NoticeProducersDeps, NoticeAnswer, NoticeHomeSet, NoticeOption } from "../../../src/notice-producers/index.mjs" */
+/** @import { NoticeItem, NoticeProducersDeps, NoticeAnswer, NoticeHomeSet, NoticeOption } from "../../../src/notice-producers/index.mjs" */
 
 /** The refusals and the empty reads below are each provider's own, from its published fixtures (K4990): made by the real
  *  code, the world built on first use. */
@@ -55,13 +55,13 @@ export const NONE = Object.freeze({
 });
 
 /** This module on `host`, with `real` providers and the rest answering nothing.
- *  @param {NoticeHost} host @param {NoticeProducersDeps} [real] @returns {NoticeProducers} */
+ *  @param host a provider's test host (its kind unstated, as this module's) @param {NoticeProducersDeps} [real] @returns {NoticeProducers} */
 export function producers(host, real = {}) {
   return noticeProducersOf(host, { ...NONE, ...real });
 }
 
 /** A fresh instance on `host` (the factory keeps one per storage), for a test that lays other providers on one world.
- *  @param {NoticeHost} host @param {NoticeProducersDeps} [real] @returns {NoticeProducers} */
+ *  @param host a provider's test host (its kind unstated, as this module's) @param {NoticeProducersDeps} [real] @returns {NoticeProducers} */
 export function fresh(host, real = {}) {
   return new NoticeProducers({ host, storage: host.storage, deps: { ...NONE, ...real } });
 }

@@ -15,7 +15,7 @@ import { standard as reviewStandard, P as RP, Q as RQ, V, SECRET } from "../revi
 import { fresh, reader, ofKind, sentences, texts, dayOn } from "./fixture.mjs";
 import { NOTICE_KINDS, HINT_MARK, INVESTIGATION_ITEMS_MAX } from "../../../src/notice-producers/index.mjs";
 import { WORDS } from "../ai-use/fixture.mjs";
-/** @import { NoticeItem, NoticeAnswer, NoticeHost, NoticeProducersDeps } from "../../../src/notice-producers/index.mjs" */
+/** @import { NoticeItem, NoticeAnswer, NoticeProducersDeps } from "../../../src/notice-producers/index.mjs" */
 /** A kind queue R1 classes. @typedef {keyof typeof NOTICE_KINDS} NoticeKind */
 
 const UTC = () => ({ time_zone: { value: "UTC" } });
@@ -40,7 +40,7 @@ const words = (it, fills) => {
   for (const t of [it.summary, it.detail]) assert.doesNotMatch(t, /\{[A-Za-z_]+\}/, t);
 };
 /* This module over one provider world: `deps` the real providers, a read as `viewer` at `now`. */
-/** @param {{st: {sql: {exec(q: string): unknown}}, host: NoticeHost, membership: unknown}} w @param {NoticeProducersDeps} deps
+/** @param {{st: {sql: {exec(q: string): unknown}}, host: unknown, membership: unknown}} w @param {NoticeProducersDeps} deps
  *  @returns {(viewer: string, kind: string, now: string) => NoticeItem[]} */
 function over(w, deps) {
   duties(w.st);

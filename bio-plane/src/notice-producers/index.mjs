@@ -98,28 +98,12 @@ import { localize } from "../setup-words/index.mjs";
 /** @import { Totals } from "../steps/index.mjs" */
 /** @import { DateTime, Reason } from "../civil-time/kinds.mjs" */
 
-/** @import { StoreContext } from "../membership/index.mjs" */
-/** @import { StoreContext as CredentialsContext } from "../credentials/index.mjs" */
-/** @import { StoreContext as AiAccountsContext } from "../ai-accounts/index.mjs" */
-/** @import { Host as MoneyChecksHost } from "../money-checks/index.mjs" */
-/** @import { DutiesHost } from "../duties/index.mjs" */
-/** @import { EntitiesHost } from "../entities/index.mjs" */
-/** @import { AiUseContext } from "../ai-use/index.mjs" */
-/** @import { InquiryHost } from "../inquiry/index.mjs" */
-/** @import { RetrievalHost } from "../retrieval/index.mjs" */
-/** @import { FollowingHost } from "../following/index.mjs" */
-/** @import { CalcHost } from "../calculations/index.mjs" */
-/** @import { Storage as ProvenanceStorage } from "../provenance/index.mjs" */
-/** @import { StepsHost } from "../steps/index.mjs" */
-/** @import { QuestionExplorerHost } from "../question-explorer/index.mjs" */
-/** @import { InvestigationHost } from "../investigation/index.mjs" */
-/** @import { ReviewHost } from "../review/index.mjs" */
 /**
- * The host this module runs on: a Durable Object's state, whose storage it reads (K1563 (1)), as every provider it
- * reaches on that host takes it (ARCH: "A user states the host its providers accept").
- * @typedef {StoreContext & CredentialsContext & AiAccountsContext & MoneyChecksHost & DutiesHost & EntitiesHost & AiUseContext
- *   & InquiryHost & RetrievalHost & FollowingHost & CalcHost & {storage: ProvenanceStorage} & StepsHost & QuestionExplorerHost
- *   & InvestigationHost & ReviewHost & {storage: {readonly sql: SqlHandle}}} NoticeHost
+ * The host this module runs on is a Durable Object's state, whose storage it reads (K1563 (1)), handed on to each
+ * provider it reaches on that host. Its kind is left unstated: every provider's host kind together (ARCH: "A user states
+ * the host its providers accept") refuses the hosts this module's tests are handed by providers' fixtures (standards',
+ * credentials', people's), whose storage kinds are narrower; only those providers can make them fit (ARCH: "A
+ * conversion leaves unstated what a provider cannot yet take").
  */
 /** The storage this module reads its own SQL through (`storage.sql`): the host's. @typedef {{readonly sql: SqlHandle}} NoticeStorage */
 /**
@@ -625,10 +609,16 @@ const ageFrom = (since, now, reason, zone = null) => {
  *   fills: NoticeFills, subject: NoticeSubject, basis: NoticeBasis, options?: unknown[] | null}} R17Parts
  */
 /** R13–R17: what this module reads of a jurisdiction view (jurisdictions' `View`): its time zone's value. @typedef {{time_zone?: {value?: unknown} | null}} ZoneView */
-/** What the class is made with. @typedef {{host: NoticeHost, storage: NoticeStorage, deps?: NoticeProducersDeps | null}} NoticeProducersInit */
+/**
+ * What the class is made with: the host (its kind unstated, above), its storage, and the providers.
+ * @typedef {Object} NoticeProducersInit
+ * @property host
+ * @property {NoticeStorage} storage
+ * @property {NoticeProducersDeps | null} [deps]
+ */
 
 export class NoticeProducers {
-  /** @type {NoticeHost} */ #host;
+  /** the host (its kind unstated) */ #host;
   /** @type {NoticeProducersDeps} */ #deps;
   /** @type {HomesOf | null} */ #homesFn = null;
   /** @type {OptionsOf | null} */ #optionsFn = null;
@@ -2200,7 +2190,7 @@ export class NoticeProducers {
 const OF = new WeakMap();
 
 /** The one producers instance for this host's storage (`host`, or the storage itself). It registers nothing.
- *  @param {NoticeHost} host @param {NoticeProducersDeps | null} [deps] @returns {NoticeProducers} */
+ *  @param host the host (its kind unstated, above) @param {NoticeProducersDeps | null} [deps] @returns {NoticeProducers} */
 export function noticeProducersOf(host, deps = {}) {
   /* the host's storage; a bare storage handed in is its own (the code reads both; the domain stated is the host) */
   const storage = /** @type {NoticeStorage} */ (host && host.storage ? host.storage : host);
