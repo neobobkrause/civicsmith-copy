@@ -442,18 +442,23 @@ export function noTemplateGrant() {
  *  read answer through it, and `filings` calls it for a member's own words (its R56). `notOffered` says, in the
  *  detail, that the template is not offered (R15's read). Writes nothing and never throws.
  *  @param {unknown} text any value; only a string holds blanks (`blanksOf`)
- *  @param {RefusalFields | null} [extra] the caller's own fields; a value that is not an object adds none
+ *  @template {object} [E={}] the caller's own fields, merged into the answer (R32)
+ *  @param {E | null} [extra] the caller's own fields; a value that is not an object adds none
  *  @param {unknown} [notOffered] exactly `true` says the template is not offered
- *  @returns {TemplateRefusal | null} */
+ *  @returns {(TemplateRefusal & E) | null} */
 export function blankUnknownRefusal(text, extra = null, notOffered = false) {
   const { unknown } = blanksOf(text);
   if (!unknown) return null;
+  /** @type {object} the caller's own fields, merged as given; a value that is not an object adds none */
+  const own = extra && typeof extra === "object" ? extra : {};
   /* DEC-49 REGION is-template-blank */
-  return refuse("TEMPLATE_BLANK_UNKNOWN", notOffered === true
+  const r = refuse("TEMPLATE_BLANK_UNKNOWN", notOffered === true
     ? localize("filing-templates.index.blank_is_not_a_blank_filings_fill_not_offered", "{{{blank}}} is not a blank filings fill, so this template is not offered", { blank: unknown })
     : localize("filing-templates.index.blank_is_not_a_blank_filings_fill", "{{{blank}}} is not a blank filings fill", { blank: unknown }),
-                { ...(extra && typeof extra === "object" ? extra : {}), blank: unknown });
+                { ...own, blank: unknown });
   /* END DEC-49 REGION is-template-blank */
+  /* R32: the answer carries the caller's own fields beside the row's */
+  return /** @type {TemplateRefusal & E} */ (r);
 }
 
 /** R33 (T48; N880; Actions D13, H17; v0.2 rule 8): the sentence every request for comment carries, moved here from
@@ -467,15 +472,20 @@ const RFC_KIND = PRODUCT_KINDS.find((k) => k === "request_for_comment");
 /** R33 (K231: one code, one site): THE ONE ANSWER of C-115.47 `RFC_QUOTING_MISSING`, a provided service (`filings` R57
  *  asks it). The refusal with its row, `extra`'s fields merged, when `text` does not hold RFC_QUOTING_SENTENCE; null
  *  when it does. Pure: writes nothing and never throws.
+ *  @template {object} [E={}] the caller's own fields, merged into the answer
  *  @param {unknown} text any value; only a string can hold the sentence
- *  @param {RefusalFields | null} [extra] the caller's own fields; a value that is not an object adds none
- *  @returns {TemplateRefusal | null} */
+ *  @param {E | null} [extra] the caller's own fields; a value that is not an object adds none
+ *  @returns {(TemplateRefusal & E) | null} */
 export function rfcQuotingRefusal(text, extra = null) {
   if (typeof text === "string" && text.includes(RFC_QUOTING_SENTENCE)) return null;
+  /** @type {object} the caller's own fields, merged as given; a value that is not an object adds none */
+  const own = extra && typeof extra === "object" ? extra : {};
   /* DEC-49 REGION is-rfc-quoting-missing */
-  return refuse("RFC_QUOTING_MISSING", localize("filing-templates.index.a_request_for_comment_carries_the_quoting_sentence", "a request for comment carries the sentence that the reply may be quoted unless it says otherwise"),
-                { ...(extra && typeof extra === "object" ? extra : {}), sentence: RFC_QUOTING_SENTENCE, key: RFC_QUOTING_KEY });
+  const r = refuse("RFC_QUOTING_MISSING", localize("filing-templates.index.a_request_for_comment_carries_the_quoting_sentence", "a request for comment carries the sentence that the reply may be quoted unless it says otherwise"),
+                { ...own, sentence: RFC_QUOTING_SENTENCE, key: RFC_QUOTING_KEY });
   /* END DEC-49 REGION is-rfc-quoting-missing */
+  /* R33: the answer carries the caller's own fields beside the row's */
+  return /** @type {TemplateRefusal & E} */ (r);
 }
 
 /** R26: a template's handle: its name case-folded, each run of characters other than ASCII letters and digits one `-`,
@@ -508,7 +518,7 @@ export function parseVersionId(v) {
 /** The instance bindings this module reads: the instance clock, milliseconds, where the environment sets one.
  *  @typedef {{readonly BIO_NOW_MS?: string | number}} TemplatesEnv */
 /** The host this module is reached on: a Durable Object's state, its storage and bindings.
- *  @typedef {{storage: TemplatesStorage, readonly env?: TemplatesEnv | null}} TemplatesHost */
+ *  @typedef {{readonly storage: TemplatesStorage, readonly env?: TemplatesEnv | null}} TemplatesHost */
 /** The profiles R1 and R15 read, by id (`jurisdictions`' `get`, or a test's own).
  *  @typedef {{readonly get: (id: string) => Profile | null}} ProfileReader */
 /** What `filingTemplatesOf` is handed beside the host, each reached on the same host unless given.
