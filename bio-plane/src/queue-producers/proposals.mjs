@@ -21,16 +21,43 @@
 import { weakerGrade } from "../connections/index.mjs";
 import { localize } from "../setup-words/index.mjs";
 import { say, joined } from "./words.mjs";
+/** @import { Feed, FeedDecision, FindingDisposition, Proposal, ProposalInstance } from "../progressions/index.mjs" */
+/** @import { QueueItem, HomeSet, ItemOption, JsonRecord } from "./index.mjs" */
+
+/** One instance of a cardinality group: the instance's entity, its progression and definition version, the documents its
+ *  stage holds, and its finding's grade (null when undetermined).
+ *  @typedef {{entity_id: string, entity_label: string | null, progression_key: string, definition_version: number | undefined,
+ *   document_count: number | undefined, grade: string | null, grade_determined: boolean}} GroupInstance */
+/** The open `cardinality_exceeded` findings of one (progression, stage), as found: its key, progression, stage, the bound
+ *  declared and the instances.
+ *  @typedef {{key: string, progression_key: string, progression_label: string | undefined, stage_key: string,
+ *   stage_label: string | null, cardinality: string | undefined, definition_version: number | undefined,
+ *   instances: GroupInstance[]}} GroupFound */
+/** A cardinality group with what is counted over its instances: how many, the documents, and the weakest grade.
+ *  @typedef {GroupFound & {n: number, document_count: number, grade_determined: boolean, grade: string | null}} CardinalityGroup */
+/** R11: a proposal recounted over the instances the viewer may see.
+ *  @typedef {Proposal & {n: number, overdue_count: number, overdue: boolean, grade_determined: boolean, grade: string | null,
+ *   kinds: string[]}} SeenProposal */
+/** R11: whether the viewer may see a bundle behind an instance (memoised: what was asked is answered again).
+ *  @typedef {(inst: {readonly progression_key: string, readonly entity_id: string}) => boolean | undefined} Seen */
+/** What `proposalFindingItems` is handed by its caller (R2, R11): the bundles the viewer may see behind an instance, queue's
+ *  R7 walk and R12 options on a set of subjects, and how many subject bundles an item names.
+ *  @typedef {{subjectsOf: (progressionKey: string, entityId: string) => readonly string[] | null | undefined,
+ *   homesOf: (subjects: string[]) => HomeSet, optionsOf: (subjects: string[]) => ItemOption[], subjectsMax?: number}} ProposalItemsDeps */
 
 export const CARDINALITY_EXCEEDED = "cardinality_exceeded";
 
+/** @param {number} n @returns {"one" | "other"} */
 const count = (n) => (n === 1 ? "one" : "other");
 /* A stage is named by its label, or by its key when it was declared without one: never the word "null". */
+/** @param {{readonly stage_label: string | null, readonly stage_key: string}} x @returns {string} */
 const stageName = (x) => (typeof x.stage_label === "string" && x.stage_label.trim() ? x.stage_label : x.stage_key);
+/** @param {{readonly key: string}} a @param {{readonly key: string}} b @returns {number} */
 const cmpKey = (a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
 
 /** The proposal's own `prior_disposition` shape, from `dispositions[]`, for a group that has no proposal to carry
- *  one. A finding still in `instances[]` is one no applying decision governs, so what is found is an earlier one. */
+ *  one. A finding still in `instances[]` is one no applying decision governs, so what is found is an earlier one.
+ *  @param {readonly (FeedDecision | null)[] | null | undefined} dispositions @param {string} key @returns {FindingDisposition | null} */
 function priorOf(dispositions, key) {
   const d = (dispositions || []).find((x) => x && x.key === key);
   return d ? { state: d.state, reason: d.reason, decided_by: d.decided_by, at: d.at,
@@ -40,8 +67,10 @@ function priorOf(dispositions, key) {
 
 /** The open `cardinality_exceeded` findings of `feed.instances`, one group per (progression, stage), each carrying
  *  its instances, the weakest grade across them (null, undetermined, when any is), ordered as proposals are: most
- *  instances first, then key. */
+ *  instances first, then key.
+ *  @param {Feed | null | undefined} feed @returns {CardinalityGroup[]} */
 export function cardinalityGroups(feed) {
+  /** @type {Map<string, GroupFound>} */
   const groups = new Map();
   for (const inst of (feed && Array.isArray(feed.instances) ? feed.instances : [])) {
     for (const f of (Array.isArray(inst.findings) ? inst.findings : [])) {
@@ -60,26 +89,32 @@ export function cardinalityGroups(feed) {
                          grade: f.grade_determined === true ? f.grade : null, grade_determined: f.grade_determined === true });
     }
   }
+  /** @type {CardinalityGroup[]} */
   const out = [];
   for (const g of groups.values()) {
-    g.n = g.instances.length;
-    g.document_count = g.instances.reduce((s, i) => s + (Number(i.document_count) || 0), 0);
     const undetermined = g.instances.some((i) => !i.grade_determined || !i.grade);
-    g.grade_determined = !undetermined;
-    g.grade = undetermined ? null : g.instances.map((i) => i.grade).reduce((a, b) => weakerGrade(a, b));
-    out.push(g);
+    out.push(Object.assign(g, {
+      n: g.instances.length,
+      document_count: g.instances.reduce((s, i) => s + (Number(i.document_count) || 0), 0),
+      grade_determined: !undetermined,
+      grade: undetermined ? null
+        : /** @type {string[]} none is undetermined here, so each is a grade */ (g.instances.map((i) => i.grade)).reduce((a, b) => weakerGrade(a, b)) }));
   }
   return out.sort((a, b) => b.n - a.n || cmpKey(a, b));
 }
 
-/** R11 (K2581): the weakest grade across instances, null with `grade_determined: false` when any is undetermined. */
+/** R11 (K2581): the weakest grade across instances, null with `grade_determined: false` when any is undetermined.
+ *  @param {readonly {readonly grade: string | null, readonly grade_determined: boolean}[]} instances
+ *  @returns {{grade_determined: boolean, grade: string | null}} */
 function gradeOver(instances) {
   const undetermined = instances.some((i) => !i.grade_determined || !i.grade);
   return { grade_determined: !undetermined,
-           grade: undetermined ? null : instances.map((i) => i.grade).reduce((a, b) => weakerGrade(a, b)) };
+           grade: undetermined ? null
+             : /** @type {string[]} none is undetermined here, so each is a grade */ (instances.map((i) => i.grade)).reduce((a, b) => weakerGrade(a, b)) };
 }
 
-/** R11 (K2581): a proposal recounted over the instances `seen` keeps; null when none is seen. */
+/** R11 (K2581): a proposal recounted over the instances `seen` keeps; null when none is seen.
+ *  @param {Proposal} p @param {Seen} seen @returns {SeenProposal | null} */
 function proposalSeen(p, seen) {
   const instances = (p.instances || []).filter(seen);
   if (!instances.length) return null;
@@ -89,7 +124,8 @@ function proposalSeen(p, seen) {
            kinds: overdue ? ["missing_predecessor", "overdue_successor"] : ["missing_predecessor"] };
 }
 
-/** R11 (K2581): a cardinality group recounted over the instances `seen` keeps; null when none is seen. */
+/** R11 (K2581): a cardinality group recounted over the instances `seen` keeps; null when none is seen.
+ *  @param {CardinalityGroup} g @param {Seen} seen @returns {CardinalityGroup | null} */
 function groupSeen(g, seen) {
   const instances = g.instances.filter(seen);
   if (!instances.length) return null;
@@ -98,17 +134,26 @@ function groupSeen(g, seen) {
 }
 
 /** The cardinality sentence (R43), by key: never "required and absent". `.exactly` for a stage declared to hold exactly one
- *  document, `.atmost` for any other bound; `.one` for one instance, `.other` for more. */
+ *  document, `.atmost` for any other bound; `.one` for one instance, `.other` for more.
+ *  @param {CardinalityGroup} g @returns {string} */
 export function cardinalityDetail(g) {
   const held = g.cardinality === "1" ? "exactly" : "atmost";
   return say(`queue.cardinality_exceeded.detail.${held}.${count(g.n)}`, { stage: stageName(g), documents: g.document_count, n: g.n });
 }
 
+/** What one item is made of: its key and kind, the proposal or group it is about, its subjects, the earlier decision it
+ *  carries, its words with their keys, and what its basis states beside the feed's own.
+ *  @typedef {{key: string, kind: string, p: SeenProposal | CardinalityGroup, subjects: string[], prior: FindingDisposition | null,
+ *   summary: string, detail: string, summary_key: string, detail_key: string, basis: JsonRecord}} ItemParts */
+
 /** R2, R10: the FINDING items of `proposalsFeed`'s answer.
  *  - subjectsOf(progressionKey, entityId) → the bundle ids the viewer may see behind that instance (R11);
  *  - homesOf(subjects) → the home set (queue R7); optionsOf(subjects) → the item's options (queue R12);
- *  - subjectsMax: how many subject bundles the item names (R2: 8). */
-export function proposalFindingItems(feed, { subjectsOf, homesOf, optionsOf, subjectsMax = 8 } = {}) {
+ *  - subjectsMax: how many subject bundles the item names (R2: 8).
+ *  @param {Feed | null | undefined} feed @param {ProposalItemsDeps} [deps] @returns {QueueItem[]} */
+export function proposalFindingItems(feed, { subjectsOf, homesOf, optionsOf, subjectsMax = 8 } = /** @type {ProposalItemsDeps} with none handed, a feed naming no instance asks none of them, and any other throws at its first call, as it always did */ ({})) {
+  /** @param {readonly {readonly progression_key: string, readonly entity_id: string}[]} instances @param {string[]} [into]
+   *  @returns {string[]} */
   const subjectsFor = (instances, into = []) => {
     for (const inst of instances)
       for (const b of subjectsOf(inst.progression_key, inst.entity_id) || [])
@@ -116,14 +161,18 @@ export function proposalFindingItems(feed, { subjectsOf, homesOf, optionsOf, sub
     return into;
   };
   /* R11 (K2581): an instance is seen when the viewer may see a bundle behind it; each count is over those alone */
+  /** @type {Map<string, boolean>} */
   const seenMemo = new Map();
+  /** @type {Seen} */
   const seen = (inst) => {
     const k = `${inst.progression_key}\u0000${inst.entity_id}`;
     if (!seenMemo.has(k)) seenMemo.set(k, (subjectsOf(inst.progression_key, inst.entity_id) || []).length > 0);
     return seenMemo.get(k);
   };
-  const exceeded = new Map(cardinalityGroups(feed).map((g) => groupSeen(g, seen)).filter(Boolean).map((g) => [g.key, g]));
+  const exceeded = new Map(cardinalityGroups(feed).map((g) => groupSeen(g, seen)).filter((g) => g !== null).map((g) => [g.key, g]));
+  /** @type {QueueItem[]} */
   const items = [];
+  /** @param {ItemParts} parts @returns {QueueItem} */
   const item = ({ key, kind, p, subjects, prior, summary, detail, summary_key, detail_key, basis }) => ({
     id: `FINDING::${key}`,
     class: "FINDING",
@@ -173,7 +222,7 @@ export function proposalFindingItems(feed, { subjectsOf, homesOf, optionsOf, sub
   }
   for (const g of exceeded.values()) {
     items.push(item({
-      key: g.key, p: g, subjects: subjectsFor(g.instances), prior: priorOf(feed.dispositions, g.key),
+      key: g.key, p: g, subjects: subjectsFor(g.instances), prior: priorOf(feed?.dispositions, g.key),
       kind: CARDINALITY_EXCEEDED,
       summary: say("queue.cardinality_exceeded.summary", { progression: g.progression_label ?? g.progression_key, stage: stageName(g) }),
       summary_key: "queue.cardinality_exceeded.summary",
