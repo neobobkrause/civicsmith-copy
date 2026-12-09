@@ -1,11 +1,22 @@
 /* action-plans R6–R8, R19: the plan's read, the list, liveness derived on read, and the checks. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { seeded, opened, option, choose, V, by, OFFICE, ms, FIRST } from "./fixture.mjs";
+import { seeded, opened, option, choose, V, by, OFFICE, ms, FIRST, present } from "./fixture.mjs";
 import { noSuchPlan } from "../../../src/action-plans/index.mjs";
+/** @import { Seeded } from "./fixture.mjs" */
+/** @import { Answer, PlanRead } from "../../../src/action-plans/index.mjs" */
 
-const code = (r) => r.code ?? r.reason;
-const read = (w, viewer = V("bob"), nowMs) => w.ap.planRead({ id: w.PL, viewer, nowMs });
+/** A refusal's code, or its reason where it has none, as `r.code ?? r.reason` reads them (absent, it throws the
+ *  TypeError that read throws). @param {object | null | undefined} r @returns {unknown} */
+const code = (r) => {
+  const a = present(r, "code");
+  return ("code" in a ? a.code : undefined) ?? ("reason" in a ? a.reason : undefined);
+};
+/** An act's answer the test expects landed, narrowed to its success; it fails, naming the answer, where the act refused.
+ *  @template {{ok: true}} T @param {Answer<T>} r @returns {T} */
+const landed = (r) => (r.ok === true ? r : assert.fail(`refused: ${JSON.stringify(r)}`));
+/** The plan as `viewer` reads it, which the test expects read. @param {Seeded} w @param {string} [viewer] @param {number} [nowMs] */
+const read = (w, viewer = V("bob"), nowMs) => landed(w.ap.planRead({ id: w.PL, viewer, nowMs }));
 
 test("R6: planRead answers every named part, with a started option's action state and a subject's escalation stage", async () => {
   const w = seeded();
@@ -17,7 +28,7 @@ test("R6: planRead answers every named part, with a started option's action stat
     checkpoint: { after_days: 5 }, branches: { not_met: "p2" } }, { id: "p2", name: "P2", options: [], starts: { branch_of: "p", when: "not_met" } }],
     ...by("bob") }).ok, true);
   await w.ap.optionPropose({ plan: w.PL, summary: "Prop", category: "other", subjects: [w.S1], why: "w", proposer: V("alice"), viewer: V("alice") });
-  const s = w.ap.optionStart({ plan: w.PL, option: a, kind: "other", ...by("bob"), ...FIRST });
+  const s = present(w.ap.optionStart({ plan: w.PL, option: a, kind: "other", ...by("bob"), ...FIRST }), "ok");
   assert.equal(s.ok, true);
   w.escalations.set(w.D, [{ id: "ESC-2026-0001-escalation", state: "open", stage: 3, history: [] }]);
   assert.equal(w.reviseProject(w.P, "Budget watch", ["work_kinds: [reporting, legal]"], V("alice")).ok, true);
@@ -25,15 +36,15 @@ test("R6: planRead answers every named part, with a started option's action stat
   for (const k of ["title", "state", "work_kinds", "subjects", "options", "proposals", "planning_runs", "scenarios", "checks", "history"])
     assert.ok(k in r, k);
   assert.deepEqual(r.work_kinds, { state: "stated", kinds: ["reporting", "legal"] });
-  const started = r.options.find((o) => o.id === a);
-  assert.equal(started.action.id, s.action); assert.equal(started.action.state, "planned");
-  assert.equal(r.subjects.find((x) => x.key.startsWith("outcome")).escalation.stage, 3);
-  assert.ok(r.options.find((o) => o.category === "legal").available, "available actions beside a legal option");
+  const started = present(r.options.find((o) => o.id === a), "action");
+  assert.equal(present(started.action, "id").id, s.action); assert.equal(present(started.action, "state").state, "planned");
+  assert.equal(present(present(r.subjects.find((x) => x.key.startsWith("outcome")), "escalation").escalation, "stage").stage, 3);
+  assert.ok(present(r.options.find((o) => o.category === "legal"), "available").available, "available actions beside a legal option");
   assert.equal(r.proposals.length, 1);
-  assert.equal(r.scenarios[0].phases.length, 2);
+  assert.equal(present(r.scenarios[0], "phases").phases.length, 2);
   assert.deepEqual(r.history.map((h) => h.kind), ["open", "option_add", "option_add", "dispose", "scenario_set", "start"]);
   for (const h of r.history) { assert.ok(h.author); assert.ok(h.at); }
-  assert.ok(r.history.every((h, i) => i === 0 || h.seq > r.history[i - 1].seq), "oldest first");
+  assert.ok(r.history.every((h, i) => i === 0 || Number(h.seq) > Number(present(r.history[i - 1], "seq").seq)), "oldest first");
   /* one answer for absent and unseen */
   assert.deepEqual(w.ap.planRead({ id: w.PL, viewer: V("dave") }), noSuchPlan(w.PL));
   assert.deepEqual(w.ap.planRead({ id: "PLN-2026-0999-plan", viewer: V("bob") }), noSuchPlan("PLN-2026-0999-plan"));
@@ -41,24 +52,25 @@ test("R6: planRead answers every named part, with a started option's action stat
 
 test("R7: plansFor lists visible plans in id order, at most 200 a page, truncated by reading one past; subject finds them", () => {
   const w = seeded();
+  /** @type {string[]} */
   const subs = [];
   for (let i = 0; i < 203; i++) {
     const inq = w.inquiry([w.P]);
     subs.push(inq);
     assert.equal(w.ap.planOpen({ project: w.P, subjects: [{ kind: "inquiry", inquiry: inq }], title: `Plan ${i}`, ...by("bob") }).ok, true);
   }
-  const p1 = w.ap.plansFor({ viewer: V("bob"), limit: 500 });
+  const p1 = landed(w.ap.plansFor({ viewer: V("bob"), limit: 500 }));
   assert.equal(p1.items.length, 200); assert.equal(p1.truncated, true); assert.equal(p1.limit, 200, "a limit above 200 is capped");
   const ids = p1.items.map((x) => x.id);
   assert.deepEqual(ids, [...ids].sort());
-  const p2 = w.ap.plansFor({ viewer: V("bob"), after: p1.cursor });
+  const p2 = landed(w.ap.plansFor({ viewer: V("bob"), after: p1.cursor }));
   assert.equal(p2.items.length, 3); assert.equal(p2.truncated, false); assert.equal(p2.cursor, null);
-  assert.equal(w.ap.plansFor({ viewer: V("bob"), limit: 10 }).items.length, 10);
-  const found = w.ap.plansFor({ viewer: V("bob"), subject: { kind: "inquiry", inquiry: subs[7] } });
+  assert.equal(landed(w.ap.plansFor({ viewer: V("bob"), limit: 10 })).items.length, 10);
+  const found = landed(w.ap.plansFor({ viewer: V("bob"), subject: { kind: "inquiry", inquiry: subs[7] } }));
   assert.deepEqual(found.items.map((x) => x.title), ["Plan 7"]);
-  assert.equal(w.ap.plansFor({ viewer: V("dave") }).items.length, 0, "a viewer outside the project sees none");
-  assert.equal(w.ap.plansFor({ viewer: V("bob"), project: w.Q }).items.length, 0);
-  assert.equal(w.ap.plansFor({ viewer: V("bob"), state: "closed" }).items.length, 0);
+  assert.equal(landed(w.ap.plansFor({ viewer: V("dave") })).items.length, 0, "a viewer outside the project sees none");
+  assert.equal(landed(w.ap.plansFor({ viewer: V("bob"), project: w.Q })).items.length, 0);
+  assert.equal(landed(w.ap.plansFor({ viewer: V("bob"), state: "closed" })).items.length, 0);
 });
 
 test("R8: liveness is derived on read: superseded names the successor, a closed inquiry reads closed, an option bound to dead subjects says so", () => {
@@ -72,18 +84,19 @@ test("R8: liveness is derived on read: superseded names the successor, a closed 
   w.supersede(w.D, next);
   w.setInquiryState(w.I, "concluded");
   const r = read(w);
-  assert.deepEqual(r.subjects[0].liveness, { state: "closed", inquiry_state: "concluded" });
-  assert.deepEqual(r.subjects[1].liveness, { state: "superseded", successor: next });
-  const o = r.options.find((x) => x.id === a);
-  assert.match(o.says, /no longer live/);
+  assert.deepEqual(present(r.subjects[0], "liveness").liveness, { state: "closed", inquiry_state: "concluded" });
+  assert.deepEqual(present(r.subjects[1], "liveness").liveness, { state: "superseded", successor: next });
+  const o = present(r.options.find((x) => x.id === a), "says");
+  assert.match(String(o.says), /no longer live/);
   /* nothing stored: the plan's own rows are unchanged around the change */
   const after = w.snapshot();
   for (const t of ["plans", "plan_subjects", "plan_options", "plan_history"]) assert.equal(after[t], before[t], t);
-  w.determinations.get(w.D).superseded_by = null;
+  present(w.determinations.get(w.D), "superseded_by").superseded_by = null;
   w.setInquiryState(w.I, "open");
   assert.deepEqual(read(w).subjects.map((s) => s.liveness.state), ["live", "live"]);
 });
 
+/** @param {PlanRead} r */
 const ckeys = (r) => r.checks.map((c) => c.check).sort();
 
 test("R19: each check appears with its reason and changes nothing; a plan with none answers no checks", () => {
@@ -93,7 +106,7 @@ test("R19: each check appears with its reason and changes nothing; a plan with n
   assert.deepEqual(read(w).checks, [], "a plan with none of these answers no checks");
   const past = option(w, { dates: [{ date: "2026-09-01", basis: "the order" }] });
   assert.deepEqual(ckeys(read(w)), ["date_past"]);
-  assert.match(read(w).checks[0].says, /has passed/);
+  assert.match(present(read(w).checks[0], "says").says, /has passed/);
   w.ap.optionDispose({ plan: w.PL, options: [past], disposition: "declined", reason: "too late", ...by("bob") });
   assert.deepEqual(read(w).checks, []);
   const hyp = option(w, { subjects: [w.SI], addressee: OFFICE });
@@ -118,8 +131,8 @@ test("R19: each check appears with its reason and changes nothing; a plan with n
     { id: "b", name: "B", options: [late], starts: { branch_of: "a", when: "met" } }], ...by("bob") }).ok, true);
   const r = read(w);
   assert.deepEqual(ckeys(r), ["date_before_phase", "unbranched"]);
-  assert.deepEqual(r.checks.find((c) => c.check === "unbranched").outcomes, ["not_met"]);
-  for (const c of r.checks) { assert.ok(c.says); assert.match(c.informs, /never refuses/); }
+  assert.deepEqual(present(r.checks.find((c) => c.check === "unbranched"), "outcomes").outcomes, ["not_met"]);
+  for (const c of r.checks) { assert.ok(c.says); assert.match(String(c.informs), /never refuses/); }
   const snap = w.snapshot();
   read(w);
   assert.deepEqual(w.snapshot(), snap, "a check changes nothing");
@@ -130,7 +143,7 @@ test("R19b: a scenario whose outward options have no branch for a hostile respon
   opened(w);
   const ask = option(w, { addressee: OFFICE });
   choose(w, [ask]);
-  const set = (phases) => w.ap.scenarioSet({ plan: w.PL, scenario: 1, name: "S", phases, ...by("bob") });
+  const set = (/** @type {unknown[]} */ phases) => w.ap.scenarioSet({ plan: w.PL, scenario: 1, name: "S", phases, ...by("bob") });
   assert.equal(set([{ id: "ask", name: "Ask", options: [ask], starts: "plan_start" }]).ok, true);
   assert.ok(ckeys(read(w)).includes("no_hostile_branch"));
   assert.equal(set([{ id: "ask", name: "Ask", options: [ask], starts: "plan_start", checkpoint: { after_days: 7 }, branches: { met: "done" } },
