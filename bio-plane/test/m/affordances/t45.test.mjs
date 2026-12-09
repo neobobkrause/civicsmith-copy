@@ -130,13 +130,13 @@ function escScene() {
     const h = w.record.head(id);
     if (!h || !w.membership.inSight(id, viewer)) return { ok: false, reason: "NO_SUCH_BUNDLE" };
     const file = w.record.readFile(id, "bundle.md");
-    if (!file || !("text" in file)) assert.fail(`${id}: its document is held as text`);
+    if (!file || !("text" in file)) assert.fail("the action's document is held as text");
     const fm = parseFrontmatter(file.text).data || {};
     const basis = fm.action_basis ?? [];
-    if (!Array.isArray(basis)) assert.fail(`${id}: action_basis is a list`);
+    if (!Array.isArray(basis)) assert.fail("the action's action_basis is a list");
     return { ok: true, id, current_state: fm.current_state ?? null, kind: fm.action_kind ?? null, breach: fm.breach === true,
       legs: basis.map((l) => (l !== null && typeof l === "object" && !Array.isArray(l) ? { target: l.target, kind: l.kind }
-        : assert.fail(`${id}: each basis leg is a map`))), correspondence: [], clock: [] };
+        : assert.fail("each of the action's basis legs is a map"))), correspondence: [], clock: [] };
   } };
   const conformance = { determinationRead: ({ id }) => {
     const d = w.determinations.get(id);

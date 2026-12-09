@@ -107,10 +107,9 @@ const R52 = {
   escalationreopen: (f, t) => t === "action" && f.action?.escalation?.reopenable === true,
   clockadopt: (f, t) => t === "action" && has(f.action?.clock?.proposals),
 };
-/** @type {{ [act: string]: (f: object, t: string) => boolean }} */
 const ORACLE = { ...R8, ...R9, ...SOURCE, ...R51, ...R52 };
 /* R10: a machine is withheld what its class is refused, on a stated true only. */
-const expected = (f, id) => (ORACLE[id] ?? assert.fail(`no oracle for ${id}`))(f, normalizeType(f.object_type))
+const expected = (f, id) => ORACLE[id](f, normalizeType(f.object_type))
   && !(f.actor_is_machine === true && id in MACHINE_REFUSALS);
 
 /* ---- the corpus ---- */
@@ -176,7 +175,6 @@ const DIMS = {
   action: [undefined, null, ...[ACTION_ALL, ACTION_NONE, ACTION_NULL].flatMap((base) => Object.keys(ACTION_ALL)
     .map((k) => ({ ...ACTION_ALL, [k]: base[k] }))), ACTION_NONE, ACTION_NULL].map((action) => ({ action })),
 };
-/** @type {{ [act: string]: string[] }} */
 const NAMES = {
   release: [], retire: ["cites_in"], dispose: ["case_member"],
   conclude: ["concludes_for_project", "contradiction_inquiry"],
@@ -233,7 +231,7 @@ function checkActs(ids) {
   for (const id of ids)
     for (const ts of typestates)
       for (const [bgName, bg] of BACKGROUNDS)
-        for (const over of cross([...(NAMES[id] ?? assert.fail(`no dimensions named for ${id}`)), "actor_is_machine"])) {
+        for (const over of cross([...NAMES[id], "actor_is_machine"])) {
           const f = make(ts, bg, over);
           rows++;
           let got;
@@ -290,7 +288,7 @@ test("R9: cite, sever, reinstate and the roster acts are returned exactly when R
 test("R8 R9: the corpus is not degenerate — every act on a bundle is both returned and withheld somewhere in it", () => {
   const seen = Object.fromEntries(ACTS.map((a) => [a.id, new Set()]));
   for (const a of ACTS) for (const ts of typestates) for (const [, bg] of BACKGROUNDS)
-    for (const over of cross(NAMES[a.id] ?? assert.fail(`no dimensions named for ${a.id}`))) seen[a.id].add(deriveActs(make(ts, bg, over)).some((x) => x.id === a.id));
+    for (const over of cross(NAMES[a.id])) seen[a.id].add(deriveActs(make(ts, bg, over)).some((x) => x.id === a.id));
   assert.deepEqual(ACTS.map((a) => a.id).filter((id) => !(id in SOURCE) && seen[id].size !== 2), []);
   /* and the act on a source's entry is withheld everywhere (the SOURCE oracle, checked row by row below) */
   assert.deepEqual([...seen.sourceconsent], [false]);
