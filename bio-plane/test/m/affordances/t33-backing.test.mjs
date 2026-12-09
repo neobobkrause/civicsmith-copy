@@ -26,8 +26,7 @@ function backed(op, code, refused, accepted) {
 /* ---- events (R13, R14, R20) ---- */
 import * as evFix from "../events/fixture.mjs";
 
-test("R19: events' participantcorrect, eventmerge, eventsplit and eventrelationwithdraw, graded `reasoned` (op-grades R13), are "
-   + "refused without their reason with a code in JUSTIFICATION_REFUSALS, and accepted with it", () => {
+test("R19: events' participantcorrect, eventmerge, eventsplit and eventrelationwithdraw, graded `reasoned` (op-grades R13), are refused without their reason with a code in JUSTIFICATION_REFUSALS, and accepted with it", () => {
   const M = evFix.MEMBER, doc = { kind: "document" };
   /* participantcorrect */
   {
@@ -68,8 +67,7 @@ test("R19: events' participantcorrect, eventmerge, eventsplit and eventrelationw
 /* ---- lines (R8) ---- */
 import * as lnFix from "../lines/fixture.mjs";
 
-test("R19: lines' linewithdraw, graded `reasoned` (op-grades R13), is refused without its reason with a code in "
-   + "JUSTIFICATION_REFUSALS, and accepted with it", () => {
+test("R19: lines' linewithdraw, graded `reasoned` (op-grades R13), is refused without its reason with a code in JUSTIFICATION_REFUSALS, and accepted with it", () => {
   const w = lnFix.world();
   const p = w.ent("person", "Ada Example"), o = w.ent("office", "Harbour Master");
   const h = w.say("holds", p, o, { capacity: "elected", valid: { from: "2020-01-01", to: "2024-12-31" } });
@@ -80,8 +78,7 @@ test("R19: lines' linewithdraw, graded `reasoned` (op-grades R13), is refused wi
 /* ---- money (R7, R12) ---- */
 import * as mnFix from "../money/fixture.mjs";
 
-test("R19: money's moneywithdraw, moneysetinclude and moneysetexclude, graded `reasoned` (op-grades R13), are refused without "
-   + "their reason with a code in JUSTIFICATION_REFUSALS, and accepted with it", () => {
+test("R19: money's moneywithdraw, moneysetinclude and moneysetexclude, graded `reasoned` (op-grades R13), are refused without their reason with a code in JUSTIFICATION_REFUSALS, and accepted with it", () => {
   const A = mnFix.ANN;
   {
     const s = mnFix.seeded();
@@ -101,8 +98,7 @@ test("R19: money's moneywithdraw, moneysetinclude and moneysetexclude, graded `r
 /* ---- duties (R6, R12, R13): DUTY_NO_REASON since duties' re-key (N608; K1805) ---- */
 import * as duFix from "../duties/fixture.mjs";
 
-test("R19: duties' dutyrevise, dutywithdraw, dutymatch and dutytransition, graded `reasoned` (op-grades R13), are refused without "
-   + "their reason (or, for a transition, its cause) with a code in JUSTIFICATION_REFUSALS, and accepted with it", () => {
+test("R19: duties' dutyrevise, dutywithdraw, dutymatch and dutytransition, graded `reasoned` (op-grades R13), are refused without their reason (or, for a transition, its cause) with a code in JUSTIFICATION_REFUSALS, and accepted with it", () => {
   const B = duFix.BOB, ZONE = duFix.ZONE, E = duFix.E;
   {
     const w = duFix.world();
@@ -139,9 +135,7 @@ test("R19: duties' dutyrevise, dutywithdraw, dutymatch and dutytransition, grade
 /* ---- people (R1, R4, R11, R12, R20, R21) ---- */
 import * as ppFix from "../people/fixture.mjs";
 
-test("R19: people's identityclaim, identitywithdraw, personfactwithdraw, personexpunge, membertie, membertiewithdraw and "
-   + "sourcepersonlink, graded `reasoned` (op-grades R13; membertie is op-grades' R47 `reversible`, read not pinned), are refused without their reason, note or evidence with a code in "
-   + "JUSTIFICATION_REFUSALS, and accepted with it", () => {
+test("R19: people's identityclaim, identitywithdraw, personfactwithdraw, personexpunge, membertie, membertiewithdraw and sourcepersonlink, graded `reasoned` (op-grades R13; membertie is op-grades' R47 `reversible`, read not pinned), are refused without their reason, note or evidence with a code in JUSTIFICATION_REFUSALS, and accepted with it", () => {
   const A = ppFix.ANN, doc = ppFix.doc;
   const valid = { from: "2020-01-01", to: "2030-12-31", precision: "day", zone: "America/Los_Angeles" };
   {
@@ -203,8 +197,7 @@ test("R19: people's identityclaim, identitywithdraw, personfactwithdraw, persone
 /* ---- hypotheses (R2): HYPOTHESIS_NO_REASON (R43; K1807) ---- */
 import * as hyFix from "../hypotheses/fixture.mjs";
 
-test("R19: hypotheses' hypothesisrevise and hypothesiswithdraw, graded `reasoned` (op-grades R13), are refused without their "
-   + "reason with a code in JUSTIFICATION_REFUSALS, and accepted with it", () => {
+test("R19: hypotheses' hypothesisrevise and hypothesiswithdraw, graded `reasoned` (op-grades R13), are refused without their reason with a code in JUSTIFICATION_REFUSALS, and accepted with it", () => {
   const A = hyFix.ANN;
   {
     const w = hyFix.world();
@@ -225,8 +218,7 @@ test("R19: hypotheses' hypothesisrevise and hypothesiswithdraw, graded `reasoned
 /* ---- calculations (R14) ---- */
 import * as clFix from "../calculations/fixture.mjs";
 
-test("R19: calculations' moneyingest, graded `reasoned` (op-grades R13), is refused for every row of a binding without its reason "
-   + "with a code in JUSTIFICATION_REFUSALS, and accepted with it; named rows ask no reason", async () => {
+test("R19: calculations' moneyingest, graded `reasoned` (op-grades R13), is refused for every row of a binding without its reason with a code in JUSTIFICATION_REFUSALS, and accepted with it; named rows ask no reason", async () => {
   const w = clFix.seeded();
   const B = clFix.V("bob");
   const t = await w.table("payer,payee,amount\nP001,P002,5\n", [{ name: "payer", type: "string" }, { name: "payee", type: "string" }, { name: "amount", type: "number" }],
@@ -247,8 +239,7 @@ test("R19: calculations' moneyingest, graded `reasoned` (op-grades R13), is refu
 /* ---- workbooks (R3, R9, R10) ---- */
 import * as wbFix from "../workbooks/fixture.mjs";
 
-test("R19: workbooks' workbookunbind, workbooklintexplain and workbookmethodnote, graded `reasoned` (op-grades R13), are refused "
-   + "without their reason, note or purpose with a code in JUSTIFICATION_REFUSALS, and accepted with it", async () => {
+test("R19: workbooks' workbookunbind, workbooklintexplain and workbookmethodnote, graded `reasoned` (op-grades R13), are refused without their reason, note or purpose with a code in JUSTIFICATION_REFUSALS, and accepted with it", async () => {
   const B = wbFix.V("bob");
   {
     const book = wbFix.xlsx([
@@ -282,8 +273,7 @@ test("R19: workbooks' workbookunbind, workbooklintexplain and workbookmethodnote
 /* ---- standards (R23, R26, R27) ---- */
 import * as stFix from "../standards/fixture.mjs";
 
-test("R19: standards' lawrelate, lawwithdraw, courtlink and courttreat, graded `reasoned` (op-grades R13), are refused without "
-   + "their reason with a code in JUSTIFICATION_REFUSALS, and accepted with it", () => {
+test("R19: standards' lawrelate, lawwithdraw, courtlink and courttreat, graded `reasoned` (op-grades R13), are refused without their reason with a code in JUSTIFICATION_REFUSALS, and accepted with it", () => {
   const B = stFix.V("bob"), REASON = stFix.REASON, who = { author: B, viewer: B };
   const two = (w) => {
     const at = w.passage().contentId, bt = w.passage().contentId;
@@ -326,8 +316,7 @@ test("R19: standards' lawrelate, lawwithdraw, courtlink and courttreat, graded `
 /* ---- entities (R43) ---- */
 import * as enFix from "../entities/fixture.mjs";
 
-test("R19: entities' entityidentify (addIdentifier), graded `reasoned` (op-grades R13), is refused by a member without its basis "
-   + "with a code in JUSTIFICATION_REFUSALS, and accepted with it", () => {
+test("R19: entities' entityidentify (addIdentifier), graded `reasoned` (op-grades R13), is refused by a member without its basis with a code in JUSTIFICATION_REFUSALS, and accepted with it", () => {
   const w = enFix.world({ profiles: ["test-port-ellery"] });
   const pat = w.e.createEntity({ note: "a subject the test registers", kind: "person", label: "Pat Quill" }).entity_id;
   const call = (x) => w.e.addIdentifier({ entityId: pat, scheme: "marlow_bar", id: "bar 12345", by: "member:ann", ...x });
@@ -337,8 +326,7 @@ test("R19: entities' entityidentify (addIdentifier), graded `reasoned` (op-grade
 /* ---- ai-runs (run-rules R19) ---- */
 import * as arFix from "../ai-runs/world.mjs";
 
-test("R19: ai-runs' airunverify (verificationRecord), graded `reasoned` (op-grades R13), is refused without the verifying "
-   + "member's evidence with a code in JUSTIFICATION_REFUSALS, and accepted with it", async () => {
+test("R19: ai-runs' airunverify (verificationRecord), graded `reasoned` (op-grades R13), is refused without the verifying member's evidence with a code in JUSTIFICATION_REFUSALS, and accepted with it", async () => {
   const w = arFix.world({ deployedModes: ["check", "investigate"] });
   await w.group("ann", "bob");
   w.bundle(arFix.INQ);

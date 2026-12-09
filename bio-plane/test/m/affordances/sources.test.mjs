@@ -30,8 +30,7 @@ const scene = async () => {
   return { w, source: a.sourceId, other: b.sourceId, entry: d.entry };
 };
 
-test("R19: sourcedisclose, graded `reasoned` (N364), is refused without its evidence with a code in "
-   + "JUSTIFICATION_REFUSALS, and accepted with it", async () => {
+test("R19: sourcedisclose, graded `reasoned` (N364), is refused without its evidence with a code in JUSTIFICATION_REFUSALS, and accepted with it", async () => {
   const { w, source } = await scene();
   assert.equal(RUNGS.sourcedisclose, "reasoned");
   for (const evidence of NO_EVIDENCE) inFamily(w.disclose(source, { evidence }), `disclose ${JSON.stringify(evidence)}`);
@@ -39,8 +38,7 @@ test("R19: sourcedisclose, graded `reasoned` (N364), is refused without its evid
                                     evidence: "the filing names the occupation" }).ok, true);
 });
 
-test("R19: sourcelink, graded `reasoned` (N364), is refused without its evidence with a code in "
-   + "JUSTIFICATION_REFUSALS, and accepted with it", async () => {
+test("R19: sourcelink, graded `reasoned` (N364), is refused without its evidence with a code in JUSTIFICATION_REFUSALS, and accepted with it", async () => {
   const { w, source, other } = await scene();
   assert.equal(RUNGS.sourcelink, "reasoned");
   for (const evidence of NO_EVIDENCE)
@@ -49,8 +47,7 @@ test("R19: sourcelink, graded `reasoned` (N364), is refused without its evidence
   assert.equal(ok.ok, true, JSON.stringify(ok).slice(0, 300));
 });
 
-test("R19: sourceconsent, graded `reasoned` (N364), is refused without its evidence with a code in "
-   + "JUSTIFICATION_REFUSALS, and accepted with it", async () => {
+test("R19: sourceconsent, graded `reasoned` (N364), is refused without its evidence with a code in JUSTIFICATION_REFUSALS, and accepted with it", async () => {
   const { w, source, entry } = await scene();
   assert.equal(RUNGS.sourceconsent, "reasoned");
   for (const evidence of NO_EVIDENCE)
@@ -63,8 +60,7 @@ test("R19: sourceconsent, graded `reasoned` (N364), is refused without its evide
 
 /* op-grades R1 (K558): `sourceconsentwithdraw` is `reversible` on op-grades R3's rule — it asks no reason (a withdrawal of consent is never
    made to justify itself), and a published act takes it back: a further `sourceconsent` restores the standing. */
-test("R19: sourceconsentwithdraw, graded `reversible` (K558), asks no reason and is taken back by a published act — a "
-   + "further sourceconsent restores the standing it lowered", async () => {
+test("R19: sourceconsentwithdraw, graded `reversible` (K558), asks no reason and is taken back by a published act — a further sourceconsent restores the standing it lowered", async () => {
   const { w, source, entry } = await scene();
   assert.equal(RUNGS.sourceconsentwithdraw, "reversible");
   const standing = (at) => w.s.publishableAt({ source, audience: "group", at }).entries.some((e) => e.entry === entry && e.basis === "consent");
@@ -82,8 +78,7 @@ test("R19: sourceconsentwithdraw, graded `reversible` (K558), asks no reason and
   assert.equal(standing(null), true, "a further sourceconsent took the withdrawal back");
 });
 
-test("R20 R1: sourceconsent answers a machine credential with no MACHINE_* code (a machine names no member who may "
-   + "read a source), so it is absent from MACHINE_REFUSALS; and it is an ACTS row", async () => {
+test("R20 R1: sourceconsent answers a machine credential with no MACHINE_* code (a machine names no member who may read a source), so it is absent from MACHINE_REFUSALS; and it is an ACTS row", async () => {
   const { w, source, entry } = await scene();
   assert.ok(ACTS.some((a) => a.id === "sourceconsent"));
   for (const by of [MACHINE, "class:ai/tok1", "token:member", null]) {
@@ -99,8 +94,7 @@ test("R20 R1: sourceconsent answers a machine credential with no MACHINE_* code 
 /* op-grades R1 (N364): `attested` names an authority the group does not hold alone. captureaccount is refused unless the capturing
    member's registered key verifies the account; reattest asks the timestamp authority (through attestation's attest,
    capture R68 since N512). */
-test("R19: captureaccount, graded `attested`, is refused unless a registered signing key of the capturing member "
-   + "verifies the account, and accepted when one does", async () => {
+test("R19: captureaccount, graded `attested`, is refused unless a registered signing key of the capturing member verifies the account, and accepted when one does", async () => {
   assert.equal(RUNGS.captureaccount, "attested");
   const { c, s } = fresh({ evidence: bucket(), env: { INSTANCE_NAME: "inst", VERSION: "9.9.9" } });
   const d = H("c1");
@@ -120,8 +114,7 @@ test("R19: captureaccount, graded `attested`, is refused unless a registered sig
 /* The authorities answer through a scripted network, as capture's own R68 tests do (attestation is never stood in for):
    a request whose body carries the digest's raw bytes is granted a token bound to it, any other is refused. The
    endpoints are `signatures`' (not in affordances' uses), so they are recognised by what is asked, not by address. */
-test("R19: reattest, graded `attested`, asks the timestamp authority for a fresh token over the digest through "
-   + "attestation's attest, and appends what it proves", async () => {
+test("R19: reattest, graded `attested`, asks the timestamp authority for a fresh token over the digest through attestation's attest, and appends what it proves", async () => {
   assert.equal(RUNGS.reattest, "attested");
   const b = bucket();
   const f = fresh({ evidence: b, gov: governor(), env: { INSTANCE_NAME: "i" } });

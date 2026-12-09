@@ -151,8 +151,7 @@ const UNROUTED_READS = Object.keys(T33_NON_ACTS).filter((op) => !isMutating(op)
   && !Object.values(T33).some((m) => m.reads.includes(op)));
 const ALL_READS = [...Object.values(T33).flatMap((m) => m.reads), ...UNROUTED_READS];
 
-test("R12: each new module's op map holds exactly the ops graded for it — T33's, and the ops T35, T36, T41, T45, T47, T48 and T50 add — "
-   + "each earlier module's map holds the ops T33 adds to it, and no owner serves a retired op", () => {
+test("R12: each new module's op map holds exactly the ops graded for it — T33's, and the ops T35, T36, T41, T45, T47, T48 and T50 add — each earlier module's map holds the ops T33 adds to it, and no owner serves a retired op", () => {
   for (const [name, m] of Object.entries(T33)) {
     const keys = keysOf(m.map);
     const mine = [...Object.keys(m.writes), ...m.reads, ...(T35_ADDS[name] ?? []), ...Object.keys(T36_ADDS[name] ?? {}),
@@ -186,8 +185,7 @@ test("R1 R20 R52: no T33 op is an act but clockadopt (R52), and MACHINE_REFUSALS
   assert.deepEqual(Object.keys(MACHINE_REFUSALS).filter((op) => !ACTS.some((a) => a.id === op)), []);
 });
 
-test("R12 R24: with the control plane's rows for them (op-declarations R17–R20: every write mutating with a NEEDS "
-   + "row, every read a NEEDS row of null) nothing is unaccounted; carried by no row each reads stale; one left out is seen", () => {
+test("R12 R24: with the control plane's rows for them (op-declarations R17–R20: every write mutating with a NEEDS row, every read a NEEDS row of null) nothing is unaccounted; carried by no row each reads stale; one left out is seen", () => {
   const table = [...Object.keys(ALL_WRITES).map((op) => ({ op, mutating: true, gated: !UNGATED_WRITES.includes(op) })),
     ...ALL_READS.map((op) => ({ op, mutating: false, gated: true }))];
   const all = new Set(table.map((t) => t.op));
@@ -222,8 +220,7 @@ const FORBIDDEN = /knows|network|conflict|suspicious|most connected|ledger|diver
 /* R62 (K3366; DEC-253): the design's word for a value is read by key, `label.<set>.<value>` with a value's spaces written `_` */
 const labelKey = (set, value) => `label.${set}.${String(value).replace(/ /g, "_")}`;
 
-test("R39: a vocabulary whose owner is not composed answers absent, never empty — events' five before events registers "
-   + "with connection-grammar, present after", () => {
+test("R39: a vocabulary whose owner is not composed answers absent, never empty — events' five before events registers with connection-grammar, present after", () => {
   const composed = new Set(owners().map((o) => o.owner));
   assert.equal(composed.has("events"), false, "the instrument starts before events is composed");
   const before = A.vocabulariesFor(null);
@@ -235,8 +232,7 @@ test("R39: a vocabulary whose owner is not composed answers absent, never empty 
   assert.deepEqual(Object.keys(after).filter((k) => !Object.hasOwn(A.VOCABULARIES, k)).sort(), [...R39_KEYS].sort());
 });
 
-test("R39 R4: each vocabulary's values are the very objects its owner answers — the same reference, never a copy — and "
-   + "every value carries its word", () => {
+test("R39 R4: each vocabulary's values are the very objects its owner answers — the same reference, never a copy — and every value carries its word", () => {
   eventsWorld().ev.start();
   const v = A.vocabulariesFor(null);
   const same = [["event_kinds", events.EVENT_KINDS], ["dated_fact_kinds", events.DATED_KINDS], ["event_statuses", events.STATUSES],
@@ -286,8 +282,7 @@ test("R39 R4: each vocabulary's values are the very objects its owner answers �
   assert.deepEqual(Object.keys(v.connection_kinds.words), v.connection_kinds.values);
 });
 
-test("R39 R62 R63: each word is the design's, read by key through setup-words (DEC-253), else the owner's registered word where it holds "
-   + "one, else one plain word marked provisional; every key it reads is a word", (t) => {
+test("R39 R62 R63: each word is the design's, read by key through setup-words (DEC-253), else the owner's registered word where it holds one, else one plain word marked provisional; every key it reads is a word", (t) => {
   eventsWorld().ev.start();
   const v = A.vocabulariesFor(null);
   const expect = (k, value, registeredKind, set) => {
@@ -341,8 +336,7 @@ test("R39 R62 R63: each word is the design's, read by key through setup-words (D
   assert.ok(provisional.length > 0, "the instrument sees provisional words");
 });
 
-test("R63: a connection kind's word is the design's key first (label.linekinds.*, label.connectionkinds.holds with its capacity, any other "
-   + "label.connectionkinds.*), else the owner's registered word, never English held here; a kind with no design key draws its owner's word", () => {
+test("R63: a connection kind's word is the design's key first (label.linekinds.*, label.connectionkinds.holds with its capacity, any other label.connectionkinds.*), else the owner's registered word, never English held here; a kind with no design key draws its owner's word", () => {
   eventsWorld().ev.start();
   const v = A.vocabulariesFor(null).connection_kinds;
   const keyed = (k, vars) => (hasWord(k) ? word(k, vars) : null);
@@ -382,8 +376,7 @@ const inquiryFacts = { ok: true, target: "INQ-1", object_type: "inquiry", declar
   case_member: false, project_owner: true, basis_legs: 1, rested_on: { working: 0 }, basis_version_states: [],
   basis_versions: 0, contradiction_inquiry: false, actor_is_machine: false };
 
-test("R41: a refusal is explained from its catalogue row as its owner holds it, beside the op's rung, absence, prompt and "
-   + "weight; with a target, the acts R17 would answer now (a dry run), and none performed", () => {
+test("R41: a refusal is explained from its catalogue row as its owner holds it, beside the op's rung, absence, prompt and weight; with a target, the acts R17 would answer now (a dry run), and none performed", () => {
   const e = A.explainRefusal({ op: "conclude", code: "NO_CONCLUSION", facts: inquiryFacts, gate: GATE, rowOf });
   assert.deepEqual(Object.keys(e).sort(),
     ["acts", "check", "code", "detail", "op", "prompt", "rung", "rung_absence", "translation", "weight"]);
@@ -399,8 +392,7 @@ test("R41: a refusal is explained from its catalogue row as its owner holds it, 
   assert.deepEqual([w.rung, w.weight, w.acts], ["reasoned", null, null]);
 });
 
-test("R41: a code no catalogue row holds answers translation null with the one sentence that it is not catalogued; "
-   + "a target the caller may not see answers no acts; malformed input never throws", () => {
+test("R41: a code no catalogue row holds answers translation null with the one sentence that it is not catalogued; a target the caller may not see answers no acts; malformed input never throws", () => {
   const e = A.explainRefusal({ op: "conclude", code: "SOMETHING_NEW", gate: GATE, rowOf });
   assert.deepEqual([e.translation, e.check, e.detail], [null, null, word("refusal.uncatalogued")]);
   assert.deepEqual(A.explainRefusal({ op: "conclude", code: "NO_CONCLUSION" }).translation, null, "no lookup handed in");
