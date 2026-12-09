@@ -658,7 +658,7 @@ function approvalBy(by, at) { return { by, at }; }
 /** An optional member left out: spreading it adds nothing, and its kind says no member it names is present.
  *  @type {{ruling?: never, widened?: never, retired?: never, project?: never, derived_from?: never, based_on?: never,
  *    adopted?: never, adopted_base?: never, updated_by?: never, ended?: never, draft?: never, proposal?: never}} */
-const NOTHING = Object.freeze({});
+const NOTHING = {};
 /** A new, empty map. @template K, V @returns {Map<K, V>} */
 function emptyMap() {
   /** @type {[K, V][]} */
