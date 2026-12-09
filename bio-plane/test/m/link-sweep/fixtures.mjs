@@ -3,6 +3,8 @@
    stored. A user's test takes the answer from here and does not write it by hand. */
 import { listWorld, SEED, doorQuery } from "./fixture.mjs";
 import { linkSweepOps } from "../../../src/link-sweep/index.mjs";
+/** @import { LinkSweep } from '../../../src/link-sweep/sweep.mjs' */
+/** @import { OpName } from './fixture.mjs' */
 
 export const FIXTURE_LIST = "INFO-2026-0960-fixture-list";
 const PROJ = "PROJ-2026-0960-fixture";
@@ -10,8 +12,10 @@ const FIELDS = { title: "Council minutes", sources: ["https://records.example.or
                  cadence: "weekly", budget: { per_run: 10, backlog: 20 } };
 
 /* the op as the door runs it: the stamps in the address (doorQuery), the fields as the body */
+/** @param {{s: LinkSweep}} w @param {OpName} op @param {unknown} body the fields, as the door hands them @param {string} who */
 const door = (w, op, body, who) => linkSweepOps(w.s, new URL("http://do/?" + doorQuery(op, who)), body)[op]();
 /* the sweeps the viewer may see, as `sweeps` (R9) reads them after the call */
+/** @param {{s: LinkSweep}} w @param {string} who */
 const read = (w, who) => w.s.sweeps({ viewer: who }).sweeps;
 
 /** `sweepset` (R13): a member defines a sweep; the real answer, with the minted id and `ratified: false`, and the sweeps read

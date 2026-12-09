@@ -12,7 +12,9 @@ test("R13 sweepsetAnswer: a member's define answers ok with the minted id, unrat
   assert.equal(f.answer.sweep, SWEEP);
   assert.equal(f.answer.ratified, false, "written unratified");
   assert.deepEqual(f.read.map((x) => [x.sweep, x.ratified]), [[SWEEP, false]], "the real read holds the sweep the answer names");
-  assert.equal(f.read[0].definition, f.answer.definition, "the definition answered is the one held");
+  const held = f.read[0];
+  assert.ok(held, "the real read holds a sweep");
+  assert.equal(held.definition, f.answer.definition, "the definition answered is the one held");
 });
 
 test("R13 sweepsetAnswer is the real code's: called again it answers the same, from a fresh world each time", async () => {
@@ -22,11 +24,13 @@ test("R13 sweepsetAnswer is the real code's: called again it answers the same, f
 test("R14 sweepratifyAnswer: the owner's ratify answers ok, ratified, by the owner, and the sweep reads back ratified and due", async () => {
   const f = await sweepratifyAnswer();
   assert.equal(f.sweep, SWEEP);
+  const held = f.read[0];
+  assert.ok(held, "the real read holds the sweep");
   assert.deepEqual(f.answer, { ok: true, sweep: SWEEP, ratified: true, ratified_by: "member:alice",
-    ratified_at: f.read[0].ratified_at, due: true, next: null }, JSON.stringify(f.answer));
-  assert.equal(f.read[0].ratified, true);
-  assert.equal(f.read[0].due, true, "R4: a ratified sweep is due at the next tick");
-  assert.equal(f.read[0].ratified_by, f.answer.ratified_by);
+    ratified_at: held.ratified_at, due: true, next: null }, JSON.stringify(f.answer));
+  assert.equal(held.ratified, true);
+  assert.equal(held.due, true, "R4: a ratified sweep is due at the next tick");
+  assert.equal(held.ratified_by, f.answer.ratified_by);
 });
 
 test("R14 sweepratifyNotOwner: a joined member who owns nothing is refused SWEEP_RATIFY_NOT_AN_OWNER, naming the member, and the sweep stays unratified", async () => {
