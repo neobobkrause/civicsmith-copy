@@ -5,6 +5,12 @@ import { world, MEMBER, BOB, OUTSIDER, MACHINE, T0, DAY } from "./fixture.mjs";
 
 const REG = "https://registry.ellery.example/permits";
 const LIC = "https://licences.ellery.example/search?licence=L-00042";
+/**
+ * What one call of R9's test changes in the person query it asks for: any member `followPersonQuery` takes (null where
+ * the test names none).
+ * @typedef {{register?: string | null, scheme?: string, value?: string, address?: string, person?: string, gated?: {kind: string},
+ *   cadence?: string, home?: string | null, ends?: string, author?: string, viewer?: string}} PersonQueryChange
+ */
 
 test("R7 followRegister records a member switching a watch on; refusals as R1's and NO_LOCATOR; the tick re-reads a static register, re-renders through capture's render path when render is set, and otherwise says only its static form is followed", async () => {
   const w = world();
@@ -22,13 +28,14 @@ test("R7 followRegister records a member switching a watch on; refusals as R1's 
   w.serve(`${REG}/rendered`, "<table><tr><td>P-9</td></tr></table>");
   const t = await w.f.followTick(T0);
   assert.equal(t.captured.length, 2);
-  const opts = (a) => w.fetches.find((o) => o.captureRequest.locator === a).captureRequest;
+  const opts = /** @param {string} a */ (a) => w.fetches.find((o) => o.captureRequest.locator === a).captureRequest;
   assert.equal(opts(REG).render, false);
   assert.equal(opts(`${REG}/rendered`).render, true);
   const stat = t.read.find((x) => x.follow === s.follow);
   assert.equal(stat.form, "static");
   assert.match(stat.note, /only its static form is followed/);
-  const listed = w.f.follows({ viewer: MEMBER }).items.find((i) => i.follow === s.follow);
+  const listed = w.f.follows({ viewer: MEMBER }).items.find((i) => "follow" in i && i.follow === s.follow);
+  assert.ok(listed && "note" in listed);
   assert.match(listed.note, /only its static form is followed/);
   /* the next day it is re-read; the same bytes land nothing new, changed ones are captured */
   w.serve(REG, "<table><tr><td>P-1</td></tr><tr><td>P-2</td></tr></table>");
@@ -50,7 +57,9 @@ test("R8 a register behind an account, or fee-bearing, is never read on the tick
   assert.deepEqual(t.member_act_required.map((m) => [m.follow, m.gate]).sort(), [[acc, "account"], [fee, "fee"]]);
   assert.equal(t.member_act_required.find((m) => m.follow === fee).price, "$4.00 per search");
   assert.deepEqual(w.fetches.map((o) => o.captureRequest.locator), [`${REG}/open`], "nothing gated is fetched");
-  assert.match(w.f.follows({ viewer: MEMBER }).items.find((i) => i.follow === acc).unscheduled, /member's own act/);
+  const accItem = w.f.follows({ viewer: MEMBER }).items.find((i) => "follow" in i && i.follow === acc);
+  assert.ok(accItem && "unscheduled" in accItem);
+  assert.match(accItem.unscheduled, /member's own act/);
   /* the refresh: only the following member, with their own credential; a fee only once its price is accepted */
   const cred = { kind: "login", credential: "CRD-1", supplied_by: MEMBER };
   assert.equal((await w.f.refreshRegister({ follow: pub, author: MEMBER })).reason, "NOT_GATED");
@@ -80,8 +89,10 @@ test("R9 followPersonQuery follows one register's own query for one identifier i
   w.project("PRJ-2026-0001-a");
   w.bundle("INFO-2026-0002-a", { project: "PRJ-2026-0001-a" });
   const person = w.entity("A. Licensee", "person");
+  /** @param {PersonQueryChange} x */
   const q = (x) => w.f.followPersonQuery({ register: "ellery.licences", scheme: "ellery_licence", value: "L-00042", address: LIC, person,
                                            home: "INFO-2026-0002-a", author: MEMBER, viewer: MEMBER, ...x });
+  /** @type {PersonQueryChange[]} */
   const no = [
     { value: "Alex Licensee" },                                   /* a name is not an identifier of the scheme */
     { value: "Alex Licensee", address: "https://licences.ellery.example/search?name=Alex%20Licensee" },

@@ -3,6 +3,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { validAt } from "../../../src/civil-time/index.mjs";
 import { world, MEMBER, OUTSIDER, MACHINE, T0, DAY } from "./fixture.mjs";
+/** @import { KeyedRow, DiffUndetermined } from "../../../src/following/snapshot.mjs" */
+/** What these tests read of one snapshot `snapshots` lists. @typedef {{seq: number, at: string, valid_at?: unknown}} ListedSnapshot */
 
 const PORTAL = "https://data.ellery.example/resource/permits.json";
 
@@ -16,7 +18,9 @@ test("R10 followPortal follows a dataset keyed to its normalised query with a de
   /* one query written two ways is one follow: parameters sorted, host folded, those given apart joined */
   const same = w.f.followPortal({ address: "https://DATA.ellery.example/resource/permits.json?$limit=50", query: { status: "open" }, key: "id", author: MEMBER, viewer: MEMBER });
   assert.deepEqual([same.already, same.follow], [true, r.follow]);
-  const keyed = w.f.follows({ viewer: MEMBER }).items[0].subject.address;
+  const first = w.f.follows({ viewer: MEMBER }).items[0];
+  assert.ok(first);
+  const keyed = first.subject.address;
   assert.equal(keyed, "https://data.ellery.example/resource/permits.json?%24limit=50&status=open");
   w.serve(keyed, [{ id: "1", status: "open" }, { id: "2", status: "open" }]);
   const t = await w.f.followTick(T0);
@@ -31,7 +35,7 @@ test("R10 followPortal follows a dataset keyed to its normalised query with a de
   w.serve(keyed, "id,status\n1,closed\n3,open\n");
   await w.f.followTick(T0 + DAY);
   const s = w.f.snapshots({ follow: r.follow, at: { value: "2026-10-07T12:00:00", precision: "second", zone: "UTC" }, viewer: MEMBER });
-  assert.deepEqual(s.snapshots.map((x) => [x.seq, x.at, x.valid_at]), [[1, "2026-10-06T12:00:00Z", "out"], [2, "2026-10-07T12:00:00Z", "in"]]);
+  assert.deepEqual(s.snapshots.map(/** @param {ListedSnapshot} x */ (x) => [x.seq, x.at, x.valid_at]), [[1, "2026-10-06T12:00:00Z", "out"], [2, "2026-10-07T12:00:00Z", "in"]]);
   assert.equal(w.f.snapshots({ follow: r.follow, viewer: OUTSIDER }).ok, true, "a group-wide follow is seen by any member");
 });
 
@@ -50,13 +54,13 @@ test("R11 snapshotDiff answers added and removed rows by key and each changed fi
   assert.deepEqual(d.added, [{ key: "4", row: { id: "4", status: "new" } }]);
   assert.deepEqual(d.removed, []);
   assert.deepEqual(d.changed, [{ key: "1", field: "status", before: "open", after: "closed" }], "row 1 moved position and is still matched by key");
-  assert.deepEqual(d.undetermined.map((u) => u.key), ["5", null]);
+  assert.deepEqual(d.undetermined.map(/** @param {DiffUndetermined} u */ (u) => u.key), ["5", null]);
   assert.match(d.undetermined[0].why, /repeated in the earlier snapshot/);
   assert.match(d.undetermined[1].why, /carry no id/);
   assert.match(d.note, /never a finding/);
   assert.equal(JSON.stringify(w.rows(`SELECT * FROM portal_snapshots`)), before, "it writes nothing");
   /* the reverse removes what was added; the follow's sight is its home's */
-  assert.deepEqual(w.f.snapshotDiff({ follow: f, from: 2, to: 1, viewer: MEMBER }).removed.map((r) => r.key), ["4"]);
+  assert.deepEqual(w.f.snapshotDiff({ follow: f, from: 2, to: 1, viewer: MEMBER }).removed.map(/** @param {KeyedRow} r */ (r) => r.key), ["4"]);
   assert.equal(w.f.snapshotDiff({ follow: f, from: 1, to: 2, viewer: OUTSIDER }).reason, "NO_SUCH_FOLLOW");
   assert.equal(w.f.snapshotDiff({ follow: f, from: 1, to: 9, viewer: MEMBER }).reason, "NO_SUCH_SNAPSHOT");
   /* a snapshot that is not rows is undetermined whole */
