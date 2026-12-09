@@ -73,8 +73,7 @@ function barScene() {
                                                author: "bob", viewer: V("bob"), identity: V("bob") }) };
 }
 
-test("R19: strength's projectbarset, graded `reasoned` (op-grades R36), is refused without the member's reason with "
-   + "PROJECT_BAR_NO_REASON (strength R40), in JUSTIFICATION_REFUSALS, writing nothing, and accepted with it", () => {
+test("R19: strength's projectbarset, graded `reasoned` (op-grades R36), is refused without the member's reason with PROJECT_BAR_NO_REASON (strength R40), in JUSTIFICATION_REFUSALS, writing nothing, and accepted with it", () => {
   backed("projectbarset", "PROJECT_BAR_NO_REASON", () => { const w = barScene(); return { w, act: w.act }; });
 });
 

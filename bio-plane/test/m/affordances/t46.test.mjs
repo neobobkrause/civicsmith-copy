@@ -43,10 +43,7 @@ function escScene(w = escSeeded()) {
 }
 const bob = { author: EV("bob"), viewer: EV("bob") };
 
-test("R52 R18: escalation's stop is offered on an action while an escalation of what it rests on stands open or suspended, "
-   + "and accepted; once stopped, the stop is withheld (refused NOT_OPEN) and the reopening offered and accepted; before, the "
-   + "reopening is withheld (refused NOT_STOPPED); a stopped escalation still stands, so opening another is withheld "
-   + "(ALREADY_OPEN); control: an action resting on no determination is offered neither", () => {
+test("R52 R18: escalation's stop is offered on an action while an escalation of what it rests on stands open or suspended, and accepted; once stopped, the stop is withheld (refused NOT_OPEN) and the reopening offered and accepted; before, the reopening is withheld (refused NOT_STOPPED); a stopped escalation still stands, so opening another is withheld (ALREADY_OPEN); control: an action resting on no determination is offered neither", () => {
   const { w, offered } = escScene();
   const act = w.action({ project: w.P, restsOn: [w.D] });
   const bare = w.action({ project: w.P, restsOn: [] });
@@ -72,8 +69,7 @@ test("R52 R18: escalation's stop is offered on an action while an escalation of 
   assert.ok(offered(act).includes("escalationstoppursuing") && !offered(act).includes("escalationreopen"), "reopened: open again");
 });
 
-test("R52 R10 R20: a machine is offered neither the stop nor the reopening, and escalation refuses it each with the code "
-   + "MACHINE_REFUSALS names (MACHINE_CANNOT_STOP); a member is offered them", () => {
+test("R52 R10 R20: a machine is offered neither the stop nor the reopening, and escalation refuses it each with the code MACHINE_REFUSALS names (MACHINE_CANNOT_STOP); a member is offered them", () => {
   const { w, offered } = escScene();
   const act = w.action({ project: w.P, restsOn: [w.D] });
   escOpened(w);
@@ -88,10 +84,7 @@ test("R52 R10 R20: a machine is offered neither the stop nor the reopening, and 
   assert.equal(w.esc.escalationReopen({ id: w.E, reason: "r", author: EMACHINE, viewer: EV("bob") }).reason, "MACHINE_CANNOT_STOP");
 });
 
-test("R52 R18: at stage 7 attachment is offered only for the purposes attachConditions admits for the action's addressee "
-   + "(official_request withheld where the profile marks the office not elected, refused COUNTERPARTY_NOT_ELECTED; "
-   + "testimony offered and accepted); an elected office is offered the official request; an action already attached is "
-   + "offered no attachment (ALREADY_ATTACHED)", () => {
+test("R52 R18: at stage 7 attachment is offered only for the purposes attachConditions admits for the action's addressee (official_request withheld where the profile marks the office not elected, refused COUNTERPARTY_NOT_ELECTED; testimony offered and accepted); an elected office is offered the official request; an action already attached is offered no attachment (ALREADY_ATTACHED)", () => {
   const { w, acts } = escScene();
   const attached = toStage(w, 7);
   const purposesOf = (id) => acts(id).filter((a) => a.id === "escalationattach").map((a) => a.purposes);
@@ -121,8 +114,7 @@ test("R52 R18: at stage 7 attachment is offered only for the purposes attachCond
   assert.deepEqual(purposesOf(attached), []);
 });
 
-test("R52 R16: nothing offered or withheld names an escalation: the facts carry counts and flags, and the acts on an action "
-   + "name no escalation id", () => {
+test("R52 R16: nothing offered or withheld names an escalation: the facts carry counts and flags, and the acts on an action name no escalation id", () => {
   const { w, ask, acts } = escScene();
   toStage(w, 7);
   const clerk = w.action({ project: w.P, restsOn: [w.D], counterparty: { state: "named", ...OFFICE.clerk } });
@@ -142,10 +134,7 @@ function clockScene() {
   return { w, M, acts };
 }
 
-test("R52 R18: clockadopt is offered once per standing dated proposal action-clocks' read answers, each act naming the key "
-   + "clockadopt takes, and accepted by that key; control: with none standing it is not offered (refused "
-   + "NO_SUCH_CLOCK_PROPOSAL); an undated proposal is not offered (refused CLOCK_PROPOSAL_UNDETERMINED); an adopted one no "
-   + "longer offered", () => {
+test("R52 R18: clockadopt is offered once per standing dated proposal action-clocks' read answers, each act naming the key clockadopt takes, and accepted by that key; control: with none standing it is not offered (refused NO_SUCH_CLOCK_PROPOSAL); an undated proposal is not offered (refused CLOCK_PROPOSAL_UNDETERMINED); an adopted one no longer offered", () => {
   const { w, M, acts } = clockScene();
   const adopts = () => acts().filter((a) => a.id === "clockadopt").map((a) => a.proposal);
   assert.deepEqual(adopts(), [], "none standing: not offered");
@@ -165,8 +154,7 @@ test("R52 R18: clockadopt is offered once per standing dated proposal action-clo
   assert.equal(w.c.clockAdopt({ target: CA, proposal: p.proposal.key, author: M, viewer: M }).reason, "NO_SUCH_CLOCK_PROPOSAL");
 });
 
-test("R52 R10 R20: a machine is not offered clockadopt, which action-clocks refuses it with the code MACHINE_REFUSALS names "
-   + "(MACHINE_CANNOT_ADOPT_CLOCK)", () => {
+test("R52 R10 R20: a machine is not offered clockadopt, which action-clocks refuses it with the code MACHINE_REFUSALS names (MACHINE_CANNOT_ADOPT_CLOCK)", () => {
   const { w, M, acts } = clockScene();
   assert.equal(w.actions.actionCorrespond({ target: CA, direction: "sent", at: "2026-09-01", account: "sent", viewer: M, author: M }).ok, true);
   const p = w.c.clockPropose({ target: CA, rule: "records_answer", proposer: CMACHINE, viewer: CMACHINE });
@@ -176,9 +164,7 @@ test("R52 R10 R20: a machine is not offered clockadopt, which action-clocks refu
   assert.equal(w.c.clockAdopt({ target: CA, proposal: p.proposal.key, author: CMACHINE, viewer: M }).reason, "MACHINE_CANNOT_ADOPT_CLOCK");
 });
 
-test("R52 R18: filingsent is offered only on an approved draft filings answers second_needed: false — a draft still waiting "
-   + "for a second approval offers no send (refused SECOND_APPROVAL_NEEDED) until the second approval is recorded, then it is "
-   + "offered and accepted; control: with no setting naming the act, one approval offers the send", async () => {
+test("R52 R18: filingsent is offered only on an approved draft filings answers second_needed: false — a draft still waiting for a second approval offers no send (refused SECOND_APPROVAL_NEEDED) until the second approval is recorded, then it is offered and accepted; control: with no setting naming the act, one approval offers the send", async () => {
   const x = fWorld();
   const f = x.filingsWith();
   const facts = affordancesOf(x.host, { record: x.record, membership: x.membership, actions: x.actions, filings: f,

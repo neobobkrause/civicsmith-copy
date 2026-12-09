@@ -36,9 +36,7 @@ function backed(op, code, scene) {
   assert.equal(ok?.ok, true, `${op}: refused with its reason: ${JSON.stringify(ok).slice(0, 300)}`);
 }
 
-test("R19 R52: escalation's escalationstoppursuing and escalationreopen, graded `reasoned` (op-grades R33), are refused "
-   + "without the member's reason with ESCALATION_NO_REASON (escalation R31), in JUSTIFICATION_REFUSALS, writing nothing, "
-   + "and accepted with it", () => {
+test("R19 R52: escalation's escalationstoppursuing and escalationreopen, graded `reasoned` (op-grades R33), are refused without the member's reason with ESCALATION_NO_REASON (escalation R31), in JUSTIFICATION_REFUSALS, writing nothing, and accepted with it", () => {
   const open = () => { const w = seeded(); opened(w); return w; };
   backed("escalationstoppursuing", "ESCALATION_NO_REASON", () => {
     const w = open();
