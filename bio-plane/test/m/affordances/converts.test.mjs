@@ -70,7 +70,9 @@ function concludedElsewhere() {
 
 test("R14 R15 R23 R8: on a question concluded with no project, conclude is offered to an owner and to a joined non-owner of a project that live-cites it, and to nobody else — not the member only invited, the owner of a project that severed or never cited it, an administrator who joined nothing, or a machine", () => {
   const { w, as, machine } = concludedElsewhere();
-  assert.equal(w.row(`SELECT current_state FROM bundles WHERE bundle_id=?`, Q).current_state, "concluded", "the fixture is real");
+  const bundle = w.row(`SELECT current_state FROM bundles WHERE bundle_id=?`, Q);
+  if (!bundle) assert.fail("the fixture is real");
+  assert.equal(bundle.current_state, "concluded", "the fixture is real");
   const want = { iris: true, jonah: true, vera: false, olga: false, omar: false };
   for (const [m, offered] of Object.entries(want)) {
     const f = as(m);

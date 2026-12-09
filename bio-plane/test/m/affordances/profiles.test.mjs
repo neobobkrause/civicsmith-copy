@@ -19,12 +19,15 @@ test("R67: the combined view of the active profiles answers its proceeding kinds
   const w = world({ profiles: ["test-port-ellery"] });
   const got = read(w);
   const view = combine(["test-port-ellery"]).view;
+  if (!view?.proceeding_kinds) assert.fail("the profile's combined view holds its proceeding kinds");
   assert.equal(got.ok, true);
   assert.deepEqual(got.proceeding_kinds, view.proceeding_kinds.map(({ kind, label, forum_kind }) => ({ kind, label, forum_kind })));
   assert.ok(got.proceeding_kinds.length >= 2 && got.proceeding_kinds.every((k) => typeof k.label === "string" && k.label.length > 0));
   /* at the call, never cached: a change of the active profiles is read at the next call */
   w.record.setSetting("jurisdiction_profiles", ["oakland-alameda"], V("admin"));
-  assert.deepEqual(read(w).proceeding_kinds, (combine(["oakland-alameda"]).view.proceeding_kinds ?? []).map(({ kind, label, forum_kind }) => ({ kind, label, forum_kind })));
+  const oakland = combine(["oakland-alameda"]).view;
+  if (!oakland) assert.fail("the profile's combined view is read");
+  assert.deepEqual(read(w).proceeding_kinds, (oakland.proceeding_kinds ?? []).map(({ kind, label, forum_kind }) => ({ kind, label, forum_kind })));
   w.record.setSetting("jurisdiction_profiles", ["test-port-ellery", "oakland-alameda"], V("admin"));
   assert.deepEqual(kindsOf(read(w), "proceeding_kinds"), kindsOf(combine(["test-port-ellery", "oakland-alameda"]).view, "proceeding_kinds"));
 });
@@ -73,7 +76,9 @@ test("R68: a profile-defined kind with a label answers kind to label and appears
   w.record.setSetting("jurisdiction_profiles", ["test-port-ellery", "oakland-alameda"], V("admin"));
   const both = read(w);
   assert.deepEqual(Object.keys(both.action_kind_labels).sort(), w.a.kinds().filter((k) => !PRODUCT_KINDS.includes(k)).sort());
-  assert.equal(both.action_kind_labels.grand_jury, combine(["oakland-alameda"]).view.action_kinds.find((k) => k.kind === "grand_jury").label);
+  const grandJury = combine(["oakland-alameda"]).view?.action_kinds?.find((k) => k.kind === "grand_jury");
+  if (!grandJury) assert.fail("the oakland-alameda profile names a grand_jury kind");
+  assert.equal(both.action_kind_labels.grand_jury, grandJury.label);
 });
 
 test("R68: a kind with no label, or an empty one, is left out of the labels and stays in `action_kind`; a kind a confirmed group rule adds, with a label, appears in both (the governing view, `local-facts` R12)", () => {

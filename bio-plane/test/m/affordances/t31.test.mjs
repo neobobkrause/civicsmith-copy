@@ -120,7 +120,7 @@ test("R1 R12 R24: wizard-scripts' ops — each write decorates with a rung or a 
 
 /* ============================================================ case-import's watch acts (op-grades R12) */
 test("R1 R4 R12: importwatch and importunwatch — case-import's op map holds both, neither is an act, no vocabulary is added — and with the control plane's rows nothing is unaccounted", () => {
-  const ops = Object.keys(caseImportOps({}, new URL("http://x/"), {}));
+  const ops = Object.keys(caseImportOps(ci.seeded().ci, new URL("http://x/"), {}));
   for (const op of ["importwatch", "importunwatch"]) assert.ok(ops.includes(op), `case-import's op map holds ${op}`);
   for (const op of ["importwatch", "importunwatch"]) assert.ok(!published().some((a) => a.id === op), op);
   assert.deepEqual(Object.keys(VOCABULARIES).filter((k) => /watch|import/.test(k)), []);
@@ -146,7 +146,9 @@ test("R19: importwatch and importunwatch, graded `reversible`, ask no reason —
   const off = w.ci.unwatchImport({ import: a.import, ...who });
   assert.equal(off.ok, true, JSON.stringify(off).slice(0, 300));
   assert.equal(inForce(), false, "unwatch takes the watch back");
-  assert.equal(w.ci.unwatchImport({ import: a.import, ...who }).reason, "IMPORT_NOT_WATCHED", "nothing left to end");
+  const ended = w.ci.unwatchImport({ import: a.import, ...who });
+  if (!("reason" in ended)) assert.fail(`nothing left to end: ${JSON.stringify(ended).slice(0, 300)}`);
+  assert.equal(ended.reason, "IMPORT_NOT_WATCHED", "nothing left to end");
   const again = w.ci.watchImport({ import: a.import, publisher: "https://source.example.org", ...who });
   assert.deepEqual([again.ok, again.existed], [true, false], JSON.stringify(again).slice(0, 300));
   assert.equal(inForce(), true, "a further watch takes the end back");
