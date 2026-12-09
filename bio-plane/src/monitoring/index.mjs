@@ -1007,6 +1007,7 @@ export class Monitoring {
    *  reads at its own credential's scope, which D-15 deliberately leaves unfiltered); `actorClass` and `actor` are
    *  the look's. Answers `{status, body}`: the HTTP status the control plane answers with, and the answer. */
   /** @import { Detection } from "../formats.mjs" */
+  /** @import { FetchGovernor, AdmitAsk, AdmitAnswer, ReportAsk, ReportAnswer } from "../host-governor/index.mjs" */
   /** @import { Refusal as ObservationRefusal } from "../observation-log/vocabulary.mjs" */
   /** @import { HeaderFields } from "../acquisition/index.mjs" */
   /** @import { InvestigationRefusal, ArrivalAnswer, WatchedProject } from "../investigation/index.mjs" */
@@ -1022,9 +1023,10 @@ export class Monitoring {
    *  | {ok: true, written: true, seq: SqlValue, at: string, state: string, detail: string, captured?: string | null,
    *  uncaptured?: string | null}} LookAnswer */
   /** R70: a watched project a change tick was reported to. @typedef {{project: string, source: string, at: string}} Arrival */
-  /** R70: what the change tick reported: the projects told, those a report failed for and why, and `unread` when the
-   *  watched projects could not be read. @typedef {{reported: Arrival[], failed: {project: string, reason: string}[],
-   *  unread?: string}} ArrivalsReport */
+  /** R70: the projects a change tick told, and those a report failed for, with why.
+   *  @typedef {{reported: Arrival[], failed: {project: string, reason: string}[]}} ArrivalsTold */
+  /** R70: what the change tick reported, with `unread` when the watched projects could not be read.
+   *  @typedef {ArrivalsTold | {reported: Arrival[], failed: {project: string, reason: string}[], unread: string}} ArrivalsReport */
   /** D-65: `assess`'s verdict as a tick states it: the layered verdict, where reasoning stopped, the trail, the graded
    *  events, the type and confirmation it read, how many connections it found, and why.
    *  @typedef {{verdict: string, meaningful: boolean | null, significance: Significance | null, stopped_at: string,
@@ -1041,16 +1043,23 @@ export class Monitoring {
   /** D-472: a Drive address that is no document this tick can watch (a folder, a file of no readable kind, a shape not
    *  read), with its row. @typedef {{ok: false, reason: "DRIVE_FOLDER_NOT_A_DOCUMENT" | "DRIVE_KIND_UNDETERMINED"
    *  | "DRIVE_SHAPE_UNRECOGNISED", code: string, check: string, translation: string, op: string, bundleId: string,
-   *  drive: {host: string, shape: string, harvestable: false, file_id?: string}, locator: string, detail: string}} MonitorDriveRefusal */
+   *  drive: {host: string, shape: string, harvestable: false} | {host: string, shape: string, harvestable: false, file_id: string},
+   *  locator: string, detail: string}} MonitorDriveRefusal */
   /** D-95: the per-host governor held the request; the look is recorded. @typedef {{ok: false, reason: "HOST_COOLING_OFF",
    *  detail: string, retry_in_ms: number, locator: string, fetched_address?: string, observation: LookAnswer}} MonitorGoverned */
-  /** C-48.8, C-48.9: the Drive export answered with the application shell, by its declared type or by its bytes.
-   *  @typedef {{ok: false, reason: "DRIVE_TICK_EXPORT_IS_THE_SHELL" | "DRIVE_TICK_EXPORT_BYTES_ARE_THE_SHELL", code: string,
-   *  check: string, translation: string, op: string, bundleId: string, status: number, locator: string, export_address: string,
-   *  declared_content_type: string | null, refused_on: string, detected?: Detection,
+  /** C-48.8: the Drive export declared the application shell as its type.
+   *  @typedef {{ok: false, reason: "DRIVE_TICK_EXPORT_IS_THE_SHELL", code: string, check: string, translation: string, op: string,
+   *  bundleId: string, status: number, locator: string, export_address: string, declared_content_type: string, refused_on: string,
    *  drive: {host: string, shape: string, kind: string, file_id: string, export_format: string}, observation: LookAnswer,
    *  detail: string}} MonitorShell */
-  /** R1-R10: the tick: what it checked and found, the comparison it made, `assess`'s verdict, the cadence, the look, the
+  /** C-48.9: the Drive export's bytes are the application shell, whatever it declared; with what the bytes were detected as.
+   *  @typedef {{ok: false, reason: "DRIVE_TICK_EXPORT_BYTES_ARE_THE_SHELL", code: string, check: string, translation: string,
+   *  op: string, bundleId: string, status: number, locator: string, export_address: string, declared_content_type: string | null,
+   *  refused_on: string, detected: Detection, drive: {host: string, shape: string, kind: string, file_id: string,
+   *  export_format: string}, observation: LookAnswer, detail: string}} MonitorShellBytes */
+  /** What a tick's promotion wrote, or why it was refused, as promotion answers them.
+   *  @typedef {{revision: unknown} | {reason: unknown, detail: unknown}} MonitorPromoted */
+  /** R1–R10: the tick: what it checked and found, the comparison it made, `assess`'s verdict, the cadence, the look, the
    *  capture, the Drive export it fetched, whether a re-evaluation was raised, what the look was, the projects told, and
    *  the revision the promotion wrote or why it was refused.
    *  @typedef {{ok: boolean, checked: string, status: string | null, note: string | null, baseline: string | null,
@@ -1059,14 +1068,15 @@ export class Monitoring {
    *  cadence: Cadence, observation: LookAnswer | null, capture: MonitorCaptureView | null,
    *  drive?: {document_address: string, export_address: string, kind: string, file_id: string, export_format: string},
    *  fetched_address?: string, reeval_raised: boolean, look: MonitorLook | null, arrivals: ArrivalsReport | null,
-   *  revision?: unknown, reason?: unknown, detail?: unknown, note2: string}} MonitorTick */
+   *  note2: string} & MonitorPromoted} MonitorTick */
+  /** What op=monitor answers with.
+   *  @typedef {MonitorRefusal | MonitorDriveRefusal | MonitorGoverned | MonitorShell | MonitorShellBytes | MonitorTick} MonitorBody */
   /** op=monitor's answer: the HTTP status the control plane answers with, and the body.
-   *  @typedef {{status: number, body: MonitorRefusal | MonitorDriveRefusal | MonitorGoverned | MonitorShell | MonitorTick}} MonitorAnswer */
+   *  @typedef {{status: number, body: MonitorBody}} MonitorAnswer */
   /** @param {MonitorArgs} [args] @returns {Promise<MonitorAnswer>} */
   async monitor({ bundleId = null, viewer = null, actorClass = "machine", actor = null } = {}) {
     const op = "monitor";
-    /** @param {MonitorRefusal | MonitorDriveRefusal | MonitorGoverned | MonitorShell | MonitorTick} body
-     *  @param {number} [status] @returns {MonitorAnswer} */
+    /** @param {MonitorBody} body @param {number} [status] @returns {MonitorAnswer} */
     const answer = (body, status = 200) => ({ status, body });
     if (typeof bundleId !== "string" || !bundleId)
       return answer({ ok: false, reason: "REQUIRED_ARGUMENT_MISSING", op, argument: "bundleId",
@@ -1125,8 +1135,9 @@ export class Monitoring {
     if (driveTick && driveTick.shape === "file")
       return answer({ ok: false, reason: "DRIVE_KIND_UNDETERMINED",
         ...driveRow("DRIVE_KIND_UNDETERMINED"), op, bundleId,
-        drive: { host: driveTick.host, shape: driveTick.shape, harvestable: false,
-                 ...("fileId" in driveTick && driveTick.fileId ? { file_id: driveTick.fileId } : {}) },
+        drive: "fileId" in driveTick && driveTick.fileId
+          ? { host: driveTick.host, shape: driveTick.shape, harvestable: false, file_id: driveTick.fileId }
+          : { host: driveTick.host, shape: driveTick.shape, harvestable: false },
         locator: driveTick.address,
         detail: localize("monitoring.index.why_no_export_address_can", "{why} No export address can be composed, so there is nothing this tick could compare but the application page.", { why: String("why" in driveTick ? driveTick.why : undefined) }) }, 422);
     if (driveTick && driveTick.shape === "unknown")
@@ -1191,7 +1202,7 @@ export class Monitoring {
       /* R3's first two arms are capture-sources R45's (`driveBaselineRow`), the rule the Drive shell sweep (R26)
          classifies by, so the tick and the sweep choose one row (K949); the archive hop is this module's fallback.
          The row it picks is one of `rows`, read here as this tick read it. */
-      const picked = driveBaselineRow(rows, driveTick, locator);
+      const picked = driveBaselineRow([...rows], driveTick, locator);
       const match = rows.find((d) => d === picked) || rows.find(namesThis);
       /* D-567 — A RENDERED CAPTURE IS WATCHED BY ITS SHELL, NEVER BY ITS RENDERED PRIMARY
        * (CLIENT-RENDERED.md, "RULED 2026-09-25 by BOB #34"). This tick fetches the
@@ -1211,7 +1222,7 @@ export class Monitoring {
         baseline = typeof shellSha === "string" && /^[0-9a-f]{64}$/.test(shellSha) ? shellSha : null;
       } else baseline = /** @type {string | null} the register's digest, as provenance's register states it */ (capture && capture.sha256 || null);
       baselineAt = match && typeof match.retrieved === "string" ? match.retrieved : null;
-      baselineRow = match || null;
+      baselineRow = match ? { locator: match.locator, origin: match.origin, authority: match.authority } : null;
       baselineProfile = !renderTick && match && isFields(match.profile) ? match.profile : null;
     } catch { /* C-14.3 reports unparsable JSON; monitoring just has no baseline */ }
 
@@ -1249,7 +1260,7 @@ export class Monitoring {
     let movedTo = null;
     /** @param {LookArgs} o @returns {LookAnswer} */
     const monitorLook = (o) => this.recordLook({ bundleId, address: addressNorm, locator,
-      baseline, seen, httpStatus, ...(renderTick ? { scope: "frame" } : {}), ...o, actorClass, actor });
+      baseline, seen, httpStatus, scope: renderTick ? "frame" : undefined, ...o, actorClass, actor });
     try {
       /* D-95: a monitor tick is a document fetch and paces like one. A
          governed refusal is a tick outcome with a name, not an error: the
@@ -1257,10 +1268,17 @@ export class Monitoring {
       const gov = this.governor;
       /** @param {string} u @param {FetchInit} i @returns {Promise<Response>} */
       const fetchVia = (u, i) => this.#fetch(u, i);
+      /* the governor in process, asked what `governedFetch` asks: the host and the longest wait */
+      /** @type {FetchGovernor | null} */
+      const asked = gov ? {
+        admit: /** @param {AdmitAsk} q @returns {AdmitAnswer | null | Promise<AdmitAnswer | null>} */
+          (q) => gov.governorAdmit({ host: q.host, maxWaitMs: q.maxWaitMs }),
+        report: /** @param {ReportAsk} q @returns {ReportAnswer | null | Promise<ReportAnswer | null>} */
+          (q) => gov.governorReport(q) } : null;
       const g = await governedFetch(tickAddress, {
         userAgent: civicsmithUserAgent((this.env && this.env.VERSION) || "0.0.0", (this.env && this.env.INSTANCE_NAME) || "unnamed", "monitor"),
         fetch: fetchVia,
-        governor: gov ? { admit: (q) => gov.governorAdmit(q), report: (q) => gov.governorReport(q) } : null });
+        governor: asked });
       if ("refusedByGovernor" in g) {
         /* D-65: a governed tick is still a look, and §4.1 says so with `governed = 1`. R25, R39: it is recorded apart
            and never counts as the source failing. */
@@ -1548,6 +1566,8 @@ export class Monitoring {
     }
 
     /* THE LOOK, written to the observation log (OBSERVATION-LOG-DESIGN.md §4.1). */
+    /* recordLook reads a member left undefined as it reads one absent */
+    /** @type {LookArgs} */
     const lookArgs = {
       outcome: unmonitorable ? "unmonitorable"
              : status === "unchanged" || frame === "unchanged" ? "unchanged" : status === "modified" ? "changed"
@@ -1555,7 +1575,7 @@ export class Monitoring {
       reason: unreachable || unconfirmed,
       /* REC-191: only a look that READ a document says what the document is; an
          unreachable or gone source leaves the address's reading as it was. */
-      ...(fetchedBytes ? { content: graded.content, contentBasis: graded.basis } : {}) };
+      content: fetchedBytes ? graded.content : undefined, contentBasis: fetchedBytes ? graded.basis : undefined };
     /* R4, R32: the look's outcome kept at the address; a look the source answered at the address itself clears it, a fetch
        that failed outright leaves what was held (it neither confirms a removal nor answers). */
     if (look) this.sql.exec(`INSERT INTO monitor_address_look (address_norm, outcome, at, absent_since, final_address, reason)
@@ -1895,7 +1915,7 @@ export class Monitoring {
      projects could not be read. Never throws: a report that fails does not fail the tick. */
   /** @param {{bundleId: string, address: string, at: string}} tick @returns {ArrivalsReport} */
   #reportArrivals({ bundleId, address, at }) {
-    /** @type {{reported: Arrival[], failed: {project: string, reason: string}[]}} */
+    /** @type {ArrivalsTold} */
     const out = { reported: [], failed: [] };
     /** @type {Investigation | null} */
     let inv = null;
