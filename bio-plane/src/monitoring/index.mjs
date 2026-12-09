@@ -688,6 +688,16 @@ function endOf(row) {
   return { until: null, ends: "none_set" };
 }
 
+/* R32: a disagreement restated over the authored words of the versions the viewer sees, or null when those do not
+   disagree. */
+/** @param {Disagreement} disagreement @param {(bundleId: unknown) => boolean} sees @returns {Disagreement | null} */
+function disagreementSeen(disagreement, sees) {
+  const authored = disagreement.authored.filter((a) => sees(a.bundle));
+  const words = new Set(authored.map((a) => a.frequency));
+  if (words.size > 1 || (words.size === 1 && disagreement.governs !== [...words][0])) return { ...disagreement, authored };
+  return null;
+}
+
 /** What `fn` answers, or null when it throws. @template T @param {() => T} fn @returns {T | null} */
 function orNull(fn) { try { return fn(); } catch { return null; } }
 
@@ -920,23 +930,29 @@ const clampLimit = (v, dflt, max) => { const n = Math.floor(Number(v)); return N
 /** R67: the watches in force: those due, the earliest instant one not yet due falls due, how many there are, and why
  *  they were not all read. @typedef {{due: DocketDue[], next: number | null, watched: number, unread?: string}} DocketWatches */
 /** @import { LastRead } from "../case-import/index.mjs" */
-/** R67: one docket read's answer: governed (the governor's reason and when to retry), failed (case-import's reason, or
- *  what it threw, with its detail), read (what case-import recorded of it), or unreadable (why).
- *  @typedef {{kind: "governed", entry: {import: string, docket: string | null, reason: string, retry_in_ms: number}}
- *  | {kind: "failed", entry: {import: string, docket: string | null, reason: unknown, detail?: string}}
- *  | {kind: "read", entry: {import: string, docket: string | null, outcome: string | null, new_entries: number,
- *  new_moves: number, new_refused: number, listeners_failed?: unknown[]}}
- *  | {kind: "unreadable", entry: {import: string, docket: string | null, reason: string | null}}} DocketReadAnswer */
+/** R67: a docket read the governor held: its reason and when to retry.
+ *  @typedef {{import: string, docket: string | null, reason: string, retry_in_ms: number}} DocketGovernedEntry */
+/** R67: a docket read that failed: case-import's reason, or what it threw, with its detail.
+ *  @typedef {{import: string, docket: string | null, reason: unknown, detail?: string}} DocketFailedEntry */
+/** R67: a docket read: what case-import recorded of it.
+ *  @typedef {{import: string, docket: string | null, outcome: string | null, new_entries: number, new_moves: number,
+ *  new_refused: number, listeners_failed?: unknown[]}} DocketReadEntry */
+/** R67: a docket that could not be read, and why. @typedef {{import: string, docket: string | null, reason: string | null}} DocketUnreadableEntry */
+/** R67: one docket read's answer: governed, failed, read, or unreadable, each with its entry.
+ *  @typedef {{kind: "governed", entry: DocketGovernedEntry} | {kind: "failed", entry: DocketFailedEntry}
+ *  | {kind: "read", entry: DocketReadEntry} | {kind: "unreadable", entry: DocketUnreadableEntry}} DocketReadAnswer */
 /** R19, REC-191: one subject the cadence tick checked: its bundle and frequency, the tick's status and whether it raised
- *  a re-evaluation, beside the plan's own account of its address, each member as the plan states it.
- *  @typedef {{readonly bundle: unknown, readonly frequency: unknown, readonly status: unknown, readonly reeval_raised: boolean,
- *  readonly [member: string]: unknown}} CadenceChecked */
+ *  a re-evaluation, beside the plan's own account of its address (`PlanAbout`, and R71's sentence when its end cannot
+ *  be read), each member as the plan states it.
+ *  @typedef {{readonly bundle: string, readonly frequency: string | null, readonly status: unknown,
+ *  readonly reeval_raised: boolean, readonly end_undetermined?: string} & PlanAbout} CadenceChecked */
 /** R19: one subject whose tick failed, with why, beside the plan's own account of its address.
- *  @typedef {{readonly bundle: unknown, readonly frequency: unknown, readonly reason: unknown,
- *  readonly [member: string]: unknown}} CadenceFailed */
+ *  @typedef {{readonly bundle: string, readonly frequency: string | null, readonly reason: unknown,
+ *  readonly end_undetermined?: string} & PlanAbout} CadenceFailed */
 /** R67 (N534): the watched dockets a cadence tick read, each entry as the docket read states it: how many were due, then
  *  those read, unreadable, governed (left due) and failed.
- *  @typedef {{due: number, read: Fields[], unreadable: Fields[], governed: Fields[], failed: Fields[]}} DocketsRead */
+ *  @typedef {{due: number, read: DocketReadEntry[], unreadable: DocketUnreadableEntry[], governed: DocketGovernedEntry[],
+ *  failed: DocketFailedEntry[]}} DocketsRead */
 /** R28 (K1096): the named requests a cadence tick gathered: how many were due, the attempts that filed (`captured`, or
  *  `held` when the record already held the bytes), those that did not, and those skipped with why.
  *  @typedef {{due: number, captured: GatherEntry[], failed: GatherEntry[], skipped: GatherSkipped[]}} RequestsGathered */
@@ -947,13 +963,13 @@ const clampLimit = (v, dflt, max) => { const n = Math.floor(Number(v)); return N
  *  is under way (R22); else what it checked, skipped, failed and left unscheduled, the dockets it read and the requests
  *  it gathered.
  *  @typedef {{configured: true, paused: HeldPause, at: string, candidates: number, ticked: CadenceChecked[],
- *  skipped: unknown[], failed: CadenceFailed[], unscheduled: readonly Fields[], watched: DocketsRead,
+ *  skipped: unknown[], failed: CadenceFailed[], unscheduled: readonly PlanUnscheduled[], watched: DocketsRead,
  *  gathered: RequestsGathered}
  *  | {configured: true, busy: true, paused: HeldPause, candidates: number, ticked: CadenceChecked[],
- *  skipped: unknown[], failed: CadenceFailed[], unscheduled: readonly Fields[]}
+ *  skipped: unknown[], failed: CadenceFailed[], unscheduled: readonly PlanUnscheduled[]}
  *  | {configured: true, paused: HeldPause, at: string, epoch: number, monitored: number, addresses: number,
  *  candidates: number, next: number | null, ticked: CadenceChecked[], skipped: unknown[], failed: CadenceFailed[],
- *  unscheduled: readonly Fields[], watched: DocketsRead, gathered: RequestsGathered}} CadenceTickAnswer */
+ *  unscheduled: readonly PlanUnscheduled[], watched: DocketsRead, gathered: RequestsGathered}} CadenceTickAnswer */
 /** R28: one open named request as `gathering` reads it from its bundle's `data/gathering.json`: its bundle and id, the
  *  public https locators it tries in order, its cadence as written, its last attempt that was not governed, its
  *  target's text, and (K1102) the locators its bundle's daemon block lets one tick try.
@@ -1046,6 +1062,22 @@ const clampLimit = (v, dflt, max) => { const n = Math.floor(Number(v)); return N
  *  @typedef {{ok: true, as_of: string, configured: boolean, paused: HeldPause, items: Fields[],
  *  counts: {due: number, scheduled: number, unscheduled: number, ended: number}, limit: number,
  *  truncated: boolean}} MonitoringRead */
+/** R32: a due row of the plan as the read states it: when it fell due as an instant (null when never checked).
+ *  @typedef {{state: "due", bundle: string, frequency: string | null, due_at: string | null, interval_ms?: number,
+ *  end_undetermined?: string, why?: string | undefined} & PlanAbout} MonitoringDueRow */
+/** R32: a scheduled row of the plan as the read states it: when it falls due as an instant.
+ *  @typedef {{state: "scheduled", bundle: string, frequency: string | null, next_at: string, interval_ms: number,
+ *  last_checked: string | null, end_undetermined?: string} & PlanAbout} MonitoringScheduledRow */
+/** R32: an unscheduled row of the plan as the read states it. @typedef {{state: "unscheduled"} & PlanUnscheduled} MonitoringUnscheduledRow */
+/** R71, R32: an ended row of the plan as the read states it. @typedef {{state: "ended"} & PlanEnded} MonitoringEndedRow */
+/** R32: a row of the plan as the read states it, before its end is stated and what the viewer does not see withheld.
+ *  @typedef {MonitoringDueRow | MonitoringScheduledRow | MonitoringUnscheduledRow | MonitoringEndedRow} MonitoringPlanRow */
+/** R71, R32: an ended row as the read answers it: its end as `endOf` states it, written over the plan's.
+ *  @typedef {{state: "ended", bundle: string, frequency: string | null, last_checked: string | null,
+ *  until_set: {by: string, at: string}, asked_after_end: string[]} & PlanAbout & EndOf} MonitoringEndedItem */
+/** R32: one row of the read: the plan's row with its end (R71) and only the bundles the viewer sees.
+ *  @typedef {(MonitoringDueRow & EndOf) | (MonitoringScheduledRow & EndOf) | (MonitoringUnscheduledRow & EndOf)
+ *  | MonitoringEndedItem} MonitoringItem */
 /** R30: a monitored address now due, as the slate lists it. @typedef {{kind: "monitored-address", bundle: unknown,
  *  address: unknown, frequency: unknown, due_at: string | null}} SlateAddress */
 /** R30: an open named request as the slate lists it, each field as its bundle's `data/gathering.json` writes it.
@@ -4009,13 +4041,15 @@ export class Monitoring {
       if (!sight.has(id)) sight.set(id, this.membership.inSight(id, viewer));
       return sight.get(id) ?? false;   /* always held by now */
     };
-    const all = [
-      ...s.due.map((d) => ({ state: "due", ...d, due_at: d.due_at ? stampInstant("second", d.due_at) : null })),
-      ...s.scheduled.map((d) => ({ state: "scheduled", ...d, next_at: stampInstant("second", d.next_at) })),
-      ...s.unscheduled.map((d) => ({ state: "unscheduled", ...d })),
+    /** @type {MonitoringPlanRow[]} */
+    const rows = [
+      ...s.due.map(/** @returns {MonitoringDueRow} */ (d) => ({ state: "due", ...d, due_at: d.due_at ? stampInstant("second", d.due_at) : null })),
+      ...s.scheduled.map(/** @returns {MonitoringScheduledRow} */ (d) => ({ state: "scheduled", ...d, next_at: stampInstant("second", d.next_at) })),
+      ...s.unscheduled.map(/** @returns {MonitoringUnscheduledRow} */ (d) => ({ state: "unscheduled", ...d })),
       /* R71: an ended address, never due, stating its end day and who set it */
-      ...s.ended.map((d) => ({ state: "ended", ...d })),
-    ].filter((r) => sees(r.bundle)).map((r) => this.#withheld({ ...r, ...endOf(r) }, sees));
+      ...s.ended.map(/** @returns {MonitoringEndedRow} */ (d) => ({ state: "ended", ...d })),
+    ];
+    const all = rows.filter((r) => sees(r.bundle)).map((r) => this.#withheld(r, sees));
     const items = all.slice(0, cap);
     return { ok: true, as_of: stampInstant("second", at), configured: this.configured(), paused: this.paused(), items,
              counts: { due: items.filter((r) => r.state === "due").length,
@@ -4163,27 +4197,38 @@ export class Monitoring {
     }
   }
 
-  /** R32: one plan row with every bundle the viewer does not see removed from it. `versions` keeps the seen ones;
+  /** R32: one plan row with its end stated (R71: `until` and `until_set`, or `until: null` with `ends`, written over the
+   *  row's own) and every bundle the viewer does not see removed from it. `versions` keeps the seen ones;
    *  `newer_unmonitored` keeps the seen ones, or is dropped; a disagreement is restated over the authored words of
    *  the versions the viewer sees (`subjects`' own test), and dropped when those do not disagree, since a
    *  disagreement only a hidden version makes would say that version exists. The plan writes each of them as a list.
-   *  @param {Fields} row @param {(bundleId: unknown) => boolean} sees @returns {Fields} */
+   *  Each member keeps its place: the row's own, then its end, then `versions`, `asked_after_end`, `newer_unmonitored`
+   *  and `disagreement`.
+   *  @param {MonitoringPlanRow} row @param {(bundleId: unknown) => boolean} sees @returns {MonitoringItem} */
   #withheld(row, sees) {
-    const { versions, newer_unmonitored: newer, disagreement, asked_after_end: asked, ...rest } = row;
-    /** @type {{[member: string]: unknown}} */
-    const out = { ...rest };
-    if (isList(versions)) out.versions = versions.filter(sees);
-    /* R71: the documents still asking at an ended address, the seen ones */
-    if (isList(asked)) out.asked_after_end = asked.filter(sees);
-    const newerSeen = isList(newer) ? newer.filter(sees) : [];
-    if (newerSeen.length) out.newer_unmonitored = newerSeen;
-    if (isFields(disagreement)) {
-      const authored = (isList(disagreement.authored) ? disagreement.authored : [])
-        .flatMap((a) => (isFields(a) && sees(a.bundle) ? [a] : []));
-      const words = new Set(authored.map((a) => a.frequency));
-      if (words.size > 1 || (words.size === 1 && disagreement.governs !== [...words][0]))
-        out.disagreement = { ...disagreement, authored };
+    const end = endOf(row);
+    if (row.state === "ended") {
+      const { versions, newer_unmonitored: newer, disagreement, asked_after_end: asked, ...rest } = row;
+      /* R71: the documents still asking at an ended address, the seen ones */
+      /** @type {MonitoringEndedItem} */
+      const out = end.until === null
+        ? { ...rest, until: null, ends: end.ends, versions: versions.filter(sees), asked_after_end: asked.filter(sees) }
+        : { ...rest, until: end.until, until_set: end.until_set, versions: versions.filter(sees), asked_after_end: asked.filter(sees) };
+      const newerSeen = newer ? newer.filter(sees) : [];
+      if (newerSeen.length) out.newer_unmonitored = newerSeen;
+      const seenDisagreement = disagreement ? disagreementSeen(disagreement, sees) : null;
+      if (seenDisagreement) out.disagreement = seenDisagreement;
+      return out;
     }
+    const { versions, newer_unmonitored: newer, disagreement, ...rest } = row;
+    /** @type {MonitoringItem} */
+    const out = end.until === null
+      ? { ...rest, until: null, ends: end.ends, versions: versions.filter(sees) }
+      : { ...rest, until: end.until, until_set: end.until_set, versions: versions.filter(sees) };
+    const newerSeen = newer ? newer.filter(sees) : [];
+    if (newerSeen.length) out.newer_unmonitored = newerSeen;
+    const seenDisagreement = disagreement ? disagreementSeen(disagreement, sees) : null;
+    if (seenDisagreement) out.disagreement = seenDisagreement;
     return out;
   }
 
