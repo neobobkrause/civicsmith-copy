@@ -26,6 +26,7 @@ import { word } from "../../../src/setup-words/index.mjs";
 /** @import { FrontValue } from "../../../src/record-grammar/frontmatter.mjs" */
 
 /* escalation as its real module answers in a world with no escalation open (its published fixture, R16) */
+/** @returns {Escalation} */
 const emptyEscalation = () => escalationsDue().emptyWorld.esc;
 
 /* publication's real answers, followed a page of two at a time to the end (each call recorded in `calls`): the page
@@ -60,9 +61,15 @@ function gatheringWorld(requests) {
   /** @type {AcquireCall[]} */
   const calls = [];
   const real = w.capture.acquire.bind(w.capture);
-  w.capture.acquire = (body, opts) => { calls.push({ body, opts: JSON.parse(JSON.stringify(opts)) }); return real(body, opts); };
+  w.capture.acquire = (/** @type {unknown} */ body, /** @type {AcquireOpts} */ opts) => {
+    calls.push({ body, opts: /** @type {AcquireOpts} the options handed, copied as JSON */ (JSON.parse(JSON.stringify(opts))) });
+    return real(body, opts);
+  };
   return { w, calls };
 }
+/** The object of `[key, value]` pairs, as Object.fromEntries makes it, its values' kind kept.
+ *  @template T @param {[string, T][]} pairs @returns {{[key: string]: T}} */
+const byKey = (pairs) => Object.fromEntries(pairs);
 /** The locator a call was asked through the capture-request arm (every call below is one). @param {AcquireCall} c */
 const locatorOf = (c) => {
   assert.ok(c.opts.captureRequest, "through the capture-request arm");
@@ -123,13 +130,16 @@ test("R28 each open named request whose cadence is due is captured through captu
   assert.equal(a.landed.ok, true);
   const ida = a.landed.bundle_id;
   const text = w.text(ida);
+  assert.ok(text !== null, "the landed bundle is held");
   assert.match(text, new RegExp(`named request ${A}, carried by ${GB}'s data/gathering.json, which authorised the fetch; locator 2 of 2`));
   const provenance = w.record.readFile(ida, "data/provenance.json");
   assert.ok(provenance && "text" in provenance, "the landed bundle holds its provenance inline");
   const reg = JSON.parse(provenance.text).documents[0];
   assert.deepEqual([reg.origin.kind, reg.capture.sha256, reg.authority_state ?? reg.capture.authority_state ?? null],
                    ["named_request", a.sha, "undetermined"], "the request's own authority is never asserted onto the bytes");
-  assert.equal(w.row(`SELECT bundle_id FROM register WHERE capture_sha=?`, a.sha).bundle_id, ida, "registered under the landed bundle");
+  const registered = w.row(`SELECT bundle_id FROM register WHERE capture_sha=?`, a.sha);
+  assert.ok(registered, "the capture is registered");
+  assert.equal(registered.bundle_id, ida, "registered under the landed bundle");
   /* the record of attempts */
   const b = t.gathered.captured[1];
   assert.ok(b && "landed" in b && b.landed.ok, "the second request captured and landed");
@@ -143,7 +153,9 @@ test("R28 each open named request whose cadence is due is captured through captu
   assert.equal(calls.length, n, "a request not yet due captures nothing");
   assert.deepEqual(w.m.gathering(NOW_MS + 7 * DAY).due.map((x) => x.id), [A], "due again a week on; the one-shot is not");
   /* nothing ever lands verified */
-  assert.deepEqual(w.rows(`SELECT count(*) c FROM bundles WHERE current_state='verified'`)[0].c, 0);
+  const [verified] = w.rows(`SELECT count(*) c FROM bundles WHERE current_state='verified'`);
+  assert.ok(verified, "the count is answered");
+  assert.deepEqual(verified.c, 0);
 });
 
 test("R28 a request not open, one whose cadence is none, and a request not due capture nothing; bytes the record already holds land nothing new and are recorded as held; a governed refusal leaves the request due and tries no mirror; paused, nothing is gathered", async () => {
@@ -167,7 +179,7 @@ test("R28 a request not open, one whose cadence is none, and a request not due c
   assert.deepEqual([gv.gathered.failed.map((x) => [x.request, x.outcome]), fetched(w)], [[[OPEN, "governed"]], []]);
   assert.deepEqual(looksOf(w, OPEN).map((l) => [l.state, l.governed, l.condition]), [["LOOKED_INDETERMINATE", 1, "source-unreachable-governed"]]);
   assert.deepEqual(w.m.gathering(NOW_MS + 2 * 3600000).due.map((x) => x.id), [OPEN], "still due");
-  w.gov.refuse.length = 0;
+  w.gov.refuse.splice(0);
   /* held: the bytes are already a capture the record holds */
   const held = w.monitored("INFO-2026-0615-has", "https://records.example.org/has", "bytes already held", { enabled: false });
   w.net.routes[HELD] = serve("bytes already held");
@@ -214,7 +226,11 @@ test("R28 (K1102) the bundle's daemon block governs its requests: enabled false 
   /** @type {string[]} */
   const asked = [];
   const refused = await acquireRefusals({ kind: "source_refused" });
-  w.capture.acquire = async (body, opts) => { asked.push(opts.captureRequest.locator); return refused; };
+  w.capture.acquire = async (/** @type {unknown} */ body, /** @type {AcquireOpts} */ opts) => {
+    assert.ok(opts.captureRequest, "through the capture-request arm");
+    asked.push(opts.captureRequest.locator);
+    return refused;
+  };
   const g = w.m.gathering(NOW_MS);
   assert.deepEqual(g.disabled.map((x) => x.id), ["GATH-2026-0651-off"]);
   assert.equal(g.due.some((x) => x.bundle === "INFO-2026-0651-off"), false, "a disabled bundle's request is never due");
@@ -259,7 +275,11 @@ test("R28 the cadence tick runs due requests after its batch's addresses, within
   w.m.monitor = /** @type {typeof realMonitor} a stand-in, as the cadence tick asks it */ (/** @type {unknown} */ (
     async (/** @type {MonitorArgs} */ q) => { order.push(["address", q.bundleId]); return { status: 200, body: { ok: true, status: "unchanged" } }; }));
   const realAcquire = w.capture.acquire;
-  w.capture.acquire = (body, opts) => { order.push(["request", opts.captureRequest.locator]); return realAcquire(body, opts); };
+  w.capture.acquire = (/** @type {unknown} */ body, /** @type {AcquireOpts} */ opts) => {
+    assert.ok(opts.captureRequest, "through the capture-request arm");
+    order.push(["request", opts.captureRequest.locator]);
+    return realAcquire(body, opts);
+  };
   const t = await online(w, () => w.m.cadenceTick(NOW_MS));
   assert.ok("gathered" in t, "the tick ran and gathered");
   /* 47 addresses, then 3 fetches: the first request's two locators (its publisher fails) and the second's first */
@@ -289,15 +309,19 @@ test("R31 the reads answer what queue-producers publishes: flagged (R48) names e
   w.net.routes[L(1)] = serve("v2");
   w.net.routes[L(2)] = serve("gone", "text/plain", 404);
   w.net.routes[L(3)] = serve("r31 v1 3");
-  const ticks = {};
+  /** When each tick checked, by its document. @type {{[id: string]: unknown}} */
+  const checked = {};
   w.clock.ms -= 25 * 3600e3;                        /* R4: a removal is confirmed by a second look a day or more after the first */
   await tick("INFO-2026-0802-gone");
   w.clock.ms += 25 * 3600e3;
-  for (const id of ["INFO-2026-0801-mod", "INFO-2026-0802-gone", "INFO-2026-0803-same"]) ticks[id] = (await tick(id)).body;
+  for (const id of ["INFO-2026-0801-mod", "INFO-2026-0802-gone", "INFO-2026-0803-same"]) {
+    const { body } = await tick(id);
+    checked[id] = "checked" in body ? body.checked : undefined;
+  }
   const f = w.m.flagged({ viewer: DAEMON });
   assert.deepEqual(f.items, [
-    { bundleId: "INFO-2026-0801-mod", source_status: "modified", since: ticks["INFO-2026-0801-mod"].checked },
-    { bundleId: "INFO-2026-0802-gone", source_status: "removed", since: ticks["INFO-2026-0802-gone"].checked }]);
+    { bundleId: "INFO-2026-0801-mod", source_status: "modified", since: checked["INFO-2026-0801-mod"] },
+    { bundleId: "INFO-2026-0802-gone", source_status: "removed", since: checked["INFO-2026-0802-gone"] }]);
   assert.deepEqual([f.limit, f.truncated], [200, false], "the bound queue-producers publishes on each item");
   /* archive-fallback-eligible: R47, with the first failure of the run */
   for (let i = 0; i < 3; i++) await w.capture.recordSourceOutcome({ addressNorm: "https://gone.example.org/r31", outcome: "fetch_failed", at: "2026-09-10T00:00:00Z" });
@@ -315,13 +339,24 @@ test("R31 the reads answer what queue-producers publishes: flagged (R48) names e
   w.monitored("INFO-2026-0807-meet", L(7), "r31 v1 7", { freq: "per_meeting" });
   at("INFO-2026-0804-late", NOW_MS - 3 * DAY);
   at("INFO-2026-0805-just", NOW_MS - DAY - DAY / 2);
-  const items = Object.fromEntries(w.m.monitoring({ viewer: DAEMON, now: NOW_MS }).items.map((r) => [r.bundle, r]));
-  const overdue = (r) => r.state === "due" && Number.isFinite(Date.parse(r.due_at)) && NOW_MS - Date.parse(r.due_at) > r.interval_ms;
-  assert.deepEqual([items["INFO-2026-0804-late"].due_at, items["INFO-2026-0804-late"].interval_ms], [iso(NOW_MS - 2 * DAY), DAY]);
-  assert.equal(overdue(items["INFO-2026-0804-late"]), true, "two days past a daily check");
-  assert.equal(overdue(items["INFO-2026-0805-just"]), false, "half a day past: due, not overdue");
-  assert.deepEqual([items["INFO-2026-0806-never"].state, items["INFO-2026-0806-never"].due_at], ["due", null], "never checked: due now, not overdue");
-  assert.deepEqual([items["INFO-2026-0807-meet"].state, items["INFO-2026-0807-meet"].reason],
+  const items = byKey(w.m.monitoring({ viewer: DAEMON, now: NOW_MS }).items.map((r) => [String(r.bundle), r]));
+  /** The item answered for `id`. @param {string} id */
+  const itemOf = (id) => {
+    const r = items[id];
+    assert.ok(r, `an item for ${id}`);
+    return r;
+  };
+  /** Overdue by more than its interval; each item read so is due, stating its due_at and interval_ms. @param {Fields} r */
+  const overdue = (r) => {
+    const due = r.due_at, interval = r.interval_ms;
+    assert.ok(typeof due === "string" && typeof interval === "number", "a due item states its due_at and interval_ms");
+    return r.state === "due" && Number.isFinite(Date.parse(due)) && NOW_MS - Date.parse(due) > interval;
+  };
+  assert.deepEqual([itemOf("INFO-2026-0804-late").due_at, itemOf("INFO-2026-0804-late").interval_ms], [iso(NOW_MS - 2 * DAY), DAY]);
+  assert.equal(overdue(itemOf("INFO-2026-0804-late")), true, "two days past a daily check");
+  assert.equal(overdue(itemOf("INFO-2026-0805-just")), false, "half a day past: due, not overdue");
+  assert.deepEqual([itemOf("INFO-2026-0806-never").state, itemOf("INFO-2026-0806-never").due_at], ["due", null], "never checked: due now, not overdue");
+  assert.deepEqual([itemOf("INFO-2026-0807-meet").state, itemOf("INFO-2026-0807-meet").reason],
                    ["unscheduled", word("monitoring.cadence_meeting_schedule")]);
   /* this module publishes no item: none of its reads answers an item of the item contract */
   for (const read of [f, e, w.m.monitoring({ viewer: DAEMON, now: NOW_MS })])
@@ -347,7 +382,7 @@ const createAction = (w, id, clock) => {
   return md;
 };
 /** intent's published stand-in (`watchSetOf`), handed to the world as the intent it stands in for: it answers what
- *  monitoring reads of intent (`watchSet`, `registerSource`). @param {{intent: object}} f */
+ *  monitoring reads of intent (`watchSet`, `registerSource`). @param {{readonly intent: object}} f */
 const intentOf = (f) => /** @type {Intent} a stand-in, as monitoring asks it */ (/** @type {unknown} */ (f.intent));
 /** The proposals a source's reader answers, asserted a list (monitoring's reader answers one).
  *  @param {ProposalReader} reader @param {string} project @param {string} viewer */
@@ -408,9 +443,10 @@ test("R33 (N170) the sources a live objective rests on are known to monitoring t
   const b = w.monitored("INFO-2026-0711-unwatched", "https://records.example.org/w2", "w2", { enabled: false });
   const c = w.monitored("INFO-2026-0712-also", "https://records.example.org/w3", "w3", { enabled: false });
   const P = f.projects.objective;
+  assert.ok(P, "the objective's project was made");
   const k = w.m.watched({ project: P });
   assert.equal(k.ok, true);
-  assert.deepEqual(Object.fromEntries(k.captures.map((x) => [x.bundle, x.monitored])),
+  assert.deepEqual(byKey(k.captures.map((x) => [String(x.bundle), x.monitored])),
     { "INFO-2026-0710-watched": true, "INFO-2026-0711-unwatched": false, "INFO-2026-0712-also": false });
   /* intent pages its captures in sha order, two at a time: the cursor is followed to null */
   assert.deepEqual(f.calls.map((x) => x.after), [null, [a.cap, b.cap, c.cap].sort()[1]], "the cursor is followed to null");
@@ -431,6 +467,7 @@ test("R33 (N230) the sources a published finding rests on are known to monitorin
   /* the objective of P reads f3; the findings rest on f1 and f3 (F, of P), on f2 (G, of P and another project) and on f4 (H, of the other) */
   const f = await watchSetOf({ objective: [sha("f3")] }, { page: 2 });
   const P = f.projects.objective, OTHER = "PROJ-2026-0003-o";
+  assert.ok(P, "the objective's project was made");
   const pub = pagedResting(restingOf([
     { finding: "INQ-2026-0701-f", projects: [P], digests: [sha("f1"), sha("f3")] },
     { finding: "INQ-2026-0702-g", projects: [P, OTHER], digests: [sha("f2")] },
@@ -443,12 +480,18 @@ test("R33 (N230) the sources a published finding rests on are known to monitorin
   w.monitored("INFO-2026-0743-other", "https://records.example.org/f4", "f4", { enabled: false });
   const k = w.m.watched({ project: P });
   assert.equal(k.ok, true);
-  const by = Object.fromEntries(k.captures.map((x) => [x.bundle, x]));
+  const by = byKey(k.captures.map((x) => [String(x.bundle), x]));
+  /** The capture held by `id`. @param {string} id */
+  const heldBy = (id) => {
+    const x = by[id];
+    assert.ok(x, `a capture held by ${id}`);
+    return x;
+  };
   assert.deepEqual(Object.keys(by).sort(), ["INFO-2026-0740-rests", "INFO-2026-0741-unwatched", "INFO-2026-0742-both"], "only this project's findings");
-  assert.deepEqual(by["INFO-2026-0741-unwatched"].rests_on, ["finding"]);
-  assert.deepEqual(by["INFO-2026-0741-unwatched"].findings, ["INQ-2026-0702-g"]);
-  assert.deepEqual(by["INFO-2026-0742-both"].rests_on.sort(), ["finding", "objective"]);
-  assert.equal(by["INFO-2026-0740-rests"].monitored, true);
+  assert.deepEqual(heldBy("INFO-2026-0741-unwatched").rests_on, ["finding"]);
+  assert.deepEqual(heldBy("INFO-2026-0741-unwatched").findings, ["INQ-2026-0702-g"]);
+  assert.deepEqual(heldBy("INFO-2026-0742-both").rests_on.sort(), ["finding", "objective"]);
+  assert.equal(heldBy("INFO-2026-0740-rests").monitored, true);
   /* the cursor is followed to its end (pages of two) */
   const sorted = [a.cap, b.cap, c.cap, sha("f4")].sort();
   assert.deepEqual(pub.calls.map((x) => x.after), [null, sorted[1]]);
@@ -467,7 +510,9 @@ test("R33 (N230) the sources a published finding rests on are known to monitorin
   const unreadable = { restingCapturesOf: () => { throw new Error("gone"); } };
   const x = world({ intent: intentOf(g), publication: /** @type {Publication} a stand-in, as monitoring asks it */ (/** @type {unknown} */ (unreadable)) });
   x.monitored("INFO-2026-0744-obj", "https://records.example.org/f5", "f5", { enabled: false });
-  const xk = x.m.watched({ project: g.projects.objective });
+  const G = g.projects.objective;
+  assert.ok(G, "the objective's project was made");
+  const xk = x.m.watched({ project: G });
   assert.ok(xk.ok, "the watch answered");
   assert.deepEqual([xk.ok, xk.captures.length, xk.findings_unread], [true, 1, "gone"]);
 });
@@ -477,7 +522,7 @@ test("R34 a pending clock entry whose date has passed is marked overdue by a mec
   const before = createAction(w, ACT, [["answer", "2026-09-01", "pending"], ["appeal", "2099-12-01", "pending"], ["today", "2026-09-28", "pending"]]);
   const r = await w.m.deadlineRecheck(NOW_MS);
   assert.equal(r.ok, true);
-  assert.deepEqual(r.marked.map((m) => [m.action, m.ords, m.dates]), [[ACT, [0], ["2026-09-01"]]], "a deadline of today is not yet past");
+  assert.deepEqual(r.marked.map(/** @returns {[string, number[], readonly unknown[]]} */ (m) => [m.action, m.ords, m.dates]), [[ACT, [0], ["2026-09-01"]]], "a deadline of today is not yet past");
   const after = w.text(ACT);
   assert.ok(after !== null, "the action is held");
   const fa = parseFrontmatter(after).data, fb = parseFrontmatter(before).data;
@@ -564,11 +609,13 @@ test("R35 when a clock is marked overdue or a response is recorded against an ac
   /** @type {unknown[]} */
   const calls = [];
   /* a stand-in escalation: what monitoring reads of it (`escalationsDue`), and the stage it must never advance */
-  const esc = { /** @param {unknown} q */ escalationsDue(q) { calls.push(q); return { ok: true, as_of: "2026-09-28T12:00:00Z", items: [{ id: "ESC-2026-0001-x", stage: "response_evaluation" }], truncated: false, limit: 500 }; },
-                advance() { throw new Error("monitoring never advances a stage"); } };
+  const esc = {
+    /** @param {unknown} q */
+    escalationsDue(q) { calls.push(q); return { ok: true, as_of: "2026-09-28T12:00:00Z", items: [{ id: "ESC-2026-0001-x", stage: "response_evaluation" }], truncated: false, limit: 500 }; },
+    advance() { throw new Error("monitoring never advances a stage"); } };
   const w = world({ realActions: true, escalation: /** @type {Escalation} a stand-in, as monitoring asks it */ (/** @type {unknown} */ (esc)) });
   createAction(w, "ACTN-2026-0730-esc", [["a", "2026-09-01", "pending"]]);
-  calls.length = 0;
+  calls.splice(0);
   const r = await recheckOf(w, NOW_MS);
   assert.equal(r.marked.length, 1);
   assert.ok(calls.length >= 1);
@@ -577,7 +624,7 @@ test("R35 when a clock is marked overdue or a response is recorded against an ac
   assert.ok(asked && "items" in asked, "escalation answered its items");
   assert.deepEqual(asked.items.map((i) => i.id), ["ESC-2026-0001-x"]);
   /* a response recorded: the action's promotion commits, and escalation is asked */
-  calls.length = 0;
+  calls.splice(0);
   const live = w.text("ACTN-2026-0730-esc");
   assert.ok(live !== null, "the action is held");
   const withReply = live.replace("---\n\nAn action.", "correspondence:\n  - direction: received\n    at: 2026-09-27\n    medium: email\n    party: Town Clerk\n    account: the clerk answered\n    author: member:alice\n---\n\nAn action.");
@@ -592,7 +639,7 @@ test("R35 when a clock is marked overdue or a response is recorded against an ac
   assert.equal(seen.action, "ACTN-2026-0730-esc");
   assert.deepEqual(calls.at(-1), { nowMs: NOW_MS, viewer: MONITOR_VIEWER });
   /* another type, or a replay, asks nothing */
-  calls.length = 0;
+  calls.splice(0);
   w.m.actionCommitted({ bundleId: "INFO-2026-0001-x", type: "information" });
   w.m.actionCommitted({ bundleId: "ACTN-2026-0730-esc", type: "action", replay: true });
   assert.equal(calls.length, 0);
@@ -640,7 +687,9 @@ test("R50 the wake follows pendingClocks' cursor to the end, so a pending entry 
   /** @type {unknown[]} */
   const seen = [];
   /* a stand-in action-clocks: what monitoring reads of it (`pendingClocks`), a page at a time */
-  const clocks = { /** @param {{after?: unknown}} q */ pendingClocks(q) { seen.push(q.after); return pages[seen.length - 1]; } };
+  const clocks = {
+    /** @param {{after?: unknown}} q */
+    pendingClocks(q) { seen.push(q.after); return pages[seen.length - 1]; } };
   const w = world({ actionClocks: /** @type {ActionClocks} a stand-in, as monitoring asks it */ (/** @type {unknown} */ (clocks)) });
   assert.equal(w.m.deadlineRecheckWake(NOW_MS), dayAfter("2026-10-09"));
   assert.deepEqual(seen, [null, "ACTN-a#0", "ACTN-b#2"], "every page, by its cursor");
