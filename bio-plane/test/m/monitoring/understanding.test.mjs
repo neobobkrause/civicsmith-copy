@@ -92,7 +92,6 @@ const looksOf = (w, id) => w.looks().filter((l) => l.authority === id);
 /** @param {World} w */
 const runsOf = (w) => w.rows(`SELECT request_id, seq, outcome, locator, capture_sha, landed FROM monitor_gathering_run ORDER BY request_id, seq`);
 
-
 test("R28 each open named request whose cadence is due is captured through capture.acquire from its locators in order, the publisher first, through the capture-request arm as the daemon; the request is each look's authority, never asserted onto the bytes; new bytes land as an Information bundle at collected, never verified", async () => {
   const A = "GATH-2026-0601-minutes", B = "GATH-2026-0602-agenda";
   const { w, calls } = gatheringWorld([req(A, { cadence: "weekly", locators: [PUB, MIRROR] }),
