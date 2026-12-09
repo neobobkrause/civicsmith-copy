@@ -47,7 +47,8 @@ import { word, localize } from "../setup-words/index.mjs";
 import { MEMBERSHIP_CHECKS } from "../membership/index.mjs";
 
 /** T51 (K4248; U421, DEC-387): the declared ops whose `act.<op>.does` words the design's reads list for this module gives (R62), held
- *  under their own names in the reads list's order; `handlechange` is not (R53). Exported so the tests can name them. */
+ *  under their own names in the reads list's order; `handlechange` is not (R53). Exported so the tests can name them.
+ *  @type {readonly string[]} */
 export const T51_DESIGN_OPS = Object.freeze([
   "accountdrafts",
   "accountpropose",
@@ -137,34 +138,39 @@ export const T51_DESIGN_OPS = Object.freeze([
 ]);
 
 /** T51 (R71; DEC-438, K5303): the declared ops Standard's four acts and Matter's benchmark send, whose `act.<op>.does` words the word list holds
- *  (the design's ACT_HELP, `mock-acts.js`); not yet in the design's reads list, which is a generation behind. Exported so the tests can name them. */
+ *  (the design's ACT_HELP, `mock-acts.js`); not yet in the design's reads list, which is a generation behind. Exported so the tests can name them.
+ *  @type {readonly string[]} */
 export const T51_STANDARD_OPS = Object.freeze(["standardinforcethrough", "standardinforcethroughwithdraw", "standardadoption", "standardimpose",
   "standardbenchmark"]);
 
 /** T51 (B14, K4376; `op-declarations` J22): the declared ops whose `act.owed_<op>.does` words the design's reads list gives, held under
- *  their ops (R61; KEY_EXCEPTIONS below). Exported so the tests can name them. */
+ *  their ops (R61; KEY_EXCEPTIONS below). Exported so the tests can name them.
+ *  @type {readonly string[]} */
 export const T51_OWED_OPS = Object.freeze(["expertisewithdraw", "declareorigin", "capturecredentiallist", "capturecredentialsupply", "capturecredentialwithdraw",
   "citeimported", "withdrawimported", "projectclose", "importregrade", "rerunstart", "rerunpair", "rerunread", "casedetailsset",
   "casedetails", "namedrequestset", "namedrequests", "sweepset", "sweepratify", "taskdecide"]);
 
 /** T51 (B14; B17, DEC-412 K4458; G49): the declared ops whose `act.<op>.does` rows the word list held but the reads list did not give. The
  *  reads list now gives all ten (`contradictionflag`, origins, inboxlist, transcriptions, progressions, remindersfor, moneysets,
- *  captureseenin, scanmirror, officeconfirm), so they are held in `T51_DESIGN_OPS`; kept as an empty frozen value for the tests that import it. */
+ *  captureseenin, scanmirror, officeconfirm), so they are held in `T51_DESIGN_OPS`; kept as an empty frozen value for the tests that import it.
+ *  @type {readonly string[]} */
 export const T51_LIST_ONLY_OPS = Object.freeze([]);
 
 /** T51 (K4900, fix round 9; `capture` R113; K4968, DEC-431; K5164): the declared ops held under a `localize` default while the word list
  *  held no sentence for them. `captureupload*` had their design rows land (DEC-431), so they are held in `T51_DESIGN_OPS` and read by key.
  *  K5164: `authority` (provenance's read, R80) and `ruleservicesstate` (answers' read) are held here; T51 (R71, K5303): `leggrade` (citation R24) and `signerknown` (credentials R83) likewise, each under its own `act.<op>.does` key
- *  with a plain English default until the design stream's row lands, so `op-declarations` R34 finds an explanation for each. */
+ *  with a plain English default until the design stream's row lands, so `op-declarations` R34 finds an explanation for each.
+ *  @type {Readonly<Record<string, string>>} */
 export const T51_STANDIN_HELP = Object.freeze({
   authority: localize("act.authority.does", "Lists, for each captured file of this document, who issued it as the record now stands, with the dated basis, and whether a member reviewed it and could not tell. Changes nothing."),
   leggrade: localize("act.leggrade.does", "Records how well your team's copy of a cited document shows the passage cited for this question, as a grade from A to D with your reason. The grade can be no higher than the record's own ceiling for that copy, and nothing else changes."),
   signerknown: localize("act.signerknown.does", "An administrator says they know about a signing key a member registered for themselves. It records who said so and when, and nothing else changes."),
   ruleservicesstate: localize("act.ruleservicesstate.does", "Says whether the rule services are switched on, so a screen draws their control only while they are. Changes nothing."),
 });
+/** The ops `T51_STANDIN_HELP` holds, in its order. @type {readonly string[]} */
 export const T51_STANDIN_OPS = Object.freeze(Object.keys(T51_STANDIN_HELP));
 
-/** The ops held, in the design's order (R48, R61). */
+/** The ops held, in the design's order (R48, R61). @type {readonly string[]} */
 export const ACT_HELP_OPS = Object.freeze([
   "bootstrap", "login", "unlock", "recover", "grouplanguagesset", "grouplogoset", "passwordreset", "signout",
   "signouteverywhere", "joinlinkinvite", "passwordresetlink", "peopledirectory", "claim", "groupnameset",
@@ -231,12 +237,14 @@ export const ACT_HELP_OPS = Object.freeze([
  *  is an op, read from the design's `act.owed_<name>.does` (the design keeps the `owed_` in the key of these seven). None is in
  *  `ACTS`, `CAPTURE_ACTS`, `PER_ITEM_ACTS`, `NON_ACTS`, `RUNGS` or `RUNG_ABSENT` (so R12's totality neither lists nor misses one) or
  *  in `ACT_HELP_ABSENT` (R34's partition runs over ops only). R48's rule that a key naming neither a declared op nor an owed act
- *  is not held is read with these among the names it admits. */
+ *  is not held is read with these among the names it admits.
+ *  @type {readonly string[]} */
 export const BROWSER_ACTS = Object.freeze(["revisioncompare", "hashcopy", "linkopen", "pubfloorset", "pubfloorclear", "pubprint",
   "reviewexport"]);
 
 /* Where the design keys a text by something other than `act.<op>.does`: an alias's own name, or an `owed_` tag not yet cleared. */
-const KEY_EXCEPTIONS = Object.freeze({
+/** @type {Record<string, string>} */
+const keyExceptions = {
   passwordresetlink: "act.owed_passwordresetlink.does",
   updatestart: "act.owed_updatestart.does",
   updatelater: "act.owed_updatelater.does",
@@ -274,18 +282,44 @@ const KEY_EXCEPTIONS = Object.freeze({
   secondlook: "act.owed_secondlook.does",
   actioninquiry: "act.owed_actioninquiry.does",
   aliaswithdraw: "act.owed_aliaswithdraw.does",
-  ...Object.fromEntries(T51_OWED_OPS.map((op) => [op, `act.owed_${op}.does`])),
-});
+};
+for (const op of T51_OWED_OPS) keyExceptions[op] = `act.owed_${op}.does`;
+const KEY_EXCEPTIONS = Object.freeze(keyExceptions);
 
-/** Every name held: the ops in the design's order, then R69's browser acts. */
+/** Every name held: the ops in the design's order, then R69's browser acts. @type {readonly string[]} */
 const HELD = Object.freeze([...ACT_HELP_OPS, ...BROWSER_ACTS]);
 
-/** R62, R69: each held name's word key, `act.<op>.does` unless the design keys it otherwise (a browser act is `act.owed_<name>.does`);
- *  `handlechange` has none (R53). */
-export const ACT_HELP_KEYS = Object.freeze(Object.fromEntries(HELD.filter((op) => op !== "handlechange")
-  .map((op) => [op, KEY_EXCEPTIONS[op] ?? (BROWSER_ACTS.includes(op) ? `act.owed_${op}.does` : `act.${op}.does`)])));
+/** One held name's word key (R62, R69).
+ *  @param {string} op
+ *  @returns {[string, string]} the name and its key */
+function keyEntry(op) {
+  return [op, KEY_EXCEPTIONS[op] ?? (BROWSER_ACTS.includes(op) ? `act.owed_${op}.does` : `act.${op}.does`)];
+}
 
-/** R48, R61, R62, R69, R70: what each act does, each sentence read through `word`; the very object `op=affordances` answers (R49). */
-export const ACT_HELP = Object.freeze(Object.fromEntries(HELD.map((op) =>
-  [op, op === "handlechange" ? MEMBERSHIP_CHECKS.HANDLE_FIXED.translation
-    : Object.hasOwn(T51_STANDIN_HELP, op) ? T51_STANDIN_HELP[op] : word(ACT_HELP_KEYS[op])])));
+/** R62, R69: each held name's word key, `act.<op>.does` unless the design keys it otherwise (a browser act is `act.owed_<name>.does`);
+ *  `handlechange` has none (R53).
+ *  @type {Readonly<Record<string, string>>} */
+export const ACT_HELP_KEYS = Object.freeze(Object.fromEntries(HELD.filter((op) => op !== "handlechange").map(keyEntry)));
+
+/** `handlechange`'s help: `membership`'s `HANDLE_FIXED` row's translation, read by reference (R53).
+ *  @returns {string}
+ *  @throws {TypeError} when `membership` holds no `HANDLE_FIXED` row */
+function handleFixedHelp() {
+  const row = MEMBERSHIP_CHECKS.HANDLE_FIXED;
+  if (row === undefined) throw new TypeError("membership's MEMBERSHIP_CHECKS holds no HANDLE_FIXED row");
+  return row.translation;
+}
+
+/** One held name's explanation (R48, R53, R62, R69).
+ *  @param {string} op
+ *  @returns {[string, string]} the name and its explanation
+ *  @throws {import("../setup-words/index.mjs").WordError} UNKNOWN_WORD when the word list lacks its key */
+function helpEntry(op) {
+  if (op === "handlechange") return [op, handleFixedHelp()];
+  const standin = Object.hasOwn(T51_STANDIN_HELP, op) ? T51_STANDIN_HELP[op] : undefined;
+  return [op, standin ?? word(ACT_HELP_KEYS[op])];
+}
+
+/** R48, R61, R62, R69, R70: what each act does, each sentence read through `word`; the very object `op=affordances` answers (R49).
+ *  @type {Readonly<Record<string, string>>} */
+export const ACT_HELP = Object.freeze(Object.fromEntries(HELD.map(helpEntry)));
