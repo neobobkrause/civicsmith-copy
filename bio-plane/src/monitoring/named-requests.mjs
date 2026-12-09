@@ -27,7 +27,7 @@ import { localize } from "../setup-words/index.mjs";
  * }} record
  * @property {{inSight(bundleId: string, viewer: unknown): boolean}} membership
  * @property {{promote(pkg: object): PromoteAnswer}} promotion
- * @property {{exec(query: string, ...bindings: SqlValue[]): Iterable<Row>}} sql
+ * @property {{exec(query: string, ...bindings: SqlValue[]): Iterable<Row, void, undefined>}} sql
  * @property {() => number} now milliseconds since the epoch
  * @property {() => PauseState} paused
  */
@@ -66,12 +66,12 @@ import { localize } from "../setup-words/index.mjs";
 /**
  * R77: `writeGathering`'s answer: written (`revision` the promotion's digest), unchanged (`existed`), or refused, with
  * nothing written.
- * @typedef {RequiredMissing | Absent | Unrevisable | MutateRefusal
+ * @typedef {RequiredMissing | Absent | Unrevisable
  *   | {ok: false, reason: "GATHERING_MUTATE_FAILED", detail: string}
- *   | {ok: true, existed: true, bundle: string, revision: string | null}
- *   | Refusal | StepRefusal
  *   | {ok: false, reason: null, detail: string}
- *   | {ok: true, bundle: string, revision: unknown}} GatheringWriteAnswer
+ *   | {ok: true, existed: true, bundle: string, revision: string | null}
+ *   | {ok: true, bundle: string, revision: unknown}
+ *   | MutateRefusal | Refusal | StepRefusal} GatheringWriteAnswer
  */
 /**
  * R75: what `namedRequestSet` takes, each as the act states it, checked by C-18.5 and R75.
@@ -338,9 +338,9 @@ export function namedRequests(m, { viewer = null } = {}, h) {
         WHERE f.path = 'data/gathering.json' AND (${gate.sql}) ORDER BY f.bundle_id LIMIT ?`,
       ...gate.args, NAMED_REQUESTS_READ_MAX + 1)];
     /** @type {Map<string, LastAttempt>} */
-    const lastRun = new Map();
+    const lastRun = new Map([]);
     /** @type {Map<string, SqlValue | undefined>} */
-    const lastNotGoverned = new Map();
+    const lastNotGoverned = new Map([]);
     for (const r of m.sql.exec(`SELECT g.bundle_id AS bundle_id, g.request_id AS request_id, g.at AS at, g.outcome AS outcome,
                                        g.locator AS locator
                                   FROM monitor_gathering_run g

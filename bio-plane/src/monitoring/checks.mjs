@@ -88,6 +88,10 @@ function asText(v) {
   return new TextDecoder().decode(v);
 }
 
+/* A table frozen as `Object.freeze` freezes it, under the kind it is stated by. */
+/** @template T @param {T} table @returns {T} */
+const frozen = (table) => Object.freeze(table);
+
 /** @param {string} fn @param {string} region @returns {string} */
 const at = (fn, region) => `src/monitoring/index.mjs ${fn} > ${region}`;
 /** @param {string} fn @param {string} region @returns {string} */
@@ -113,7 +117,7 @@ const atNamed = (fn, region) => `src/monitoring/named-requests.mjs ${fn} > ${reg
  * }} DriveTickChecks
  */
 /** @type {DriveTickChecks} */
-export const DRIVE_TICK_CHECKS = Object.freeze({
+export const DRIVE_TICK_CHECKS = frozen({
   DRIVE_TICK_EXPORT_IS_THE_SHELL: Object.freeze({
     check: 'C-48.8',
     where: at('monitor', 'is-drive-tick-export'),
@@ -140,7 +144,7 @@ export const DRIVE_TICK_CHECKS = Object.freeze({
  * @typedef {{readonly GATHERING_REFUSED: CheckRow<'C-18.10'>}} GatheringChecks
  */
 /** @type {GatheringChecks} */
-export const GATHERING_CHECKS = Object.freeze({
+export const GATHERING_CHECKS = frozen({
   GATHERING_REFUSED: Object.freeze({
     check: 'C-18.10',
     where: at('gatheringCheck', 'is-gathering-refused'),
@@ -162,7 +166,7 @@ export const GATHERING_CHECKS = Object.freeze({
  * }} FrequencyChecks
  */
 /** @type {FrequencyChecks} */
-export const FREQUENCY_CHECKS = Object.freeze({
+export const FREQUENCY_CHECKS = frozen({
   MACHINE_CANNOT_SET_FREQUENCY: Object.freeze({
     check: 'C-18.11',
     where: at('addressFrequencySet', 'is-frequency-member'),
@@ -199,7 +203,7 @@ export const FREQUENCY_CHECKS = Object.freeze({
  * @typedef {{readonly WATCH_END_REFUSED: CheckRow<'C-18.19'>}} WatchEndChecks
  */
 /** @type {WatchEndChecks} */
-export const WATCH_END_CHECKS = Object.freeze({
+export const WATCH_END_CHECKS = frozen({
   WATCH_END_REFUSED: Object.freeze({
     check: 'C-18.19',
     where: at('addressWatchEnd', 'is-watch-end-day'),
@@ -218,7 +222,7 @@ export const WATCH_END_CHECKS = Object.freeze({
  * }} MonitorSetChecks
  */
 /** @type {MonitorSetChecks} */
-export const MONITOR_SET_CHECKS = Object.freeze({
+export const MONITOR_SET_CHECKS = frozen({
   MACHINE_CANNOT_SET_MONITORING: Object.freeze({
     check: 'C-18.20',
     where: at('monitorSet', 'is-monitor-set-member'),
@@ -242,7 +246,7 @@ export const MONITOR_SET_CHECKS = Object.freeze({
  * }} NamedRequestChecks
  */
 /** @type {NamedRequestChecks} */
-export const NAMED_REQUEST_CHECKS = Object.freeze({
+export const NAMED_REQUEST_CHECKS = frozen({
   MACHINE_CANNOT_SET_REQUEST: Object.freeze({
     check: 'C-18.22',
     where: atNamed('namedRequestSet', 'is-named-request-member'),
@@ -386,7 +390,7 @@ export function checkGatheringGrammar(ctx, findings, sweepArm = null) {
   if (!sweepArm || typeof sweepArm.grammar !== 'function') return;
   const sweeps = isList(g.sweeps) ? g.sweeps : [];
   /** @type {Set<unknown>} */
-  const ids = new Set();
+  const ids = new Set([]);
   for (let i = 0; i < sweeps.length; i++) {
     const s = sweeps[i];
     if (typeof s !== 'object' || s === null || isList(s)) { findings.push(f('C-18.5', 'error', `gathering.json sweeps[${i}] is not an object`)); continue; }

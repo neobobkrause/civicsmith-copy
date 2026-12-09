@@ -167,7 +167,7 @@ const ADDED_COLUMNS = Object.freeze([
  */
 /**
  * What `migrateMonitoring` reads of the store's SQL: `exec` runs one statement and answers its rows, column by column.
- * @typedef {{exec(query: string, ...bindings: unknown[]): Iterable<{readonly [column: string]: unknown}>}} SqlExec
+ * @typedef {{exec(query: string, ...bindings: unknown[]): Iterable<{readonly [column: string]: unknown}, void, undefined>}} SqlExec
  */
 
 /** R41: this module's tables, as record-core's purge declaration names them. @type {ReadonlyArray<MonitoringTable>} */
