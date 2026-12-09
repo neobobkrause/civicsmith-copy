@@ -211,6 +211,7 @@ test("R15: after any reconcile where no consumer wants a wake, no alarm is set",
 test("R16: a reconcile weighs every consumer's wake, not only those that ticked, so a slow consumer survives a fast one going idle", async () => {
   const { s, st } = world(null, { SCHED_PROBE: JSON.stringify([{ name: "fast", period: 1000, fires: 3 }, { name: "slow", period: 2500, fires: 1 }]) });
   let at = await s.probeArm(NOW);
+  /** @type {number[]} */
   const chain = [];
   for (let i = 0; i < 20 && at !== null; i++) { chain.push(at); at = (await s.onAlarm(at)).nextAt; }
   const log = await s.probeLog();

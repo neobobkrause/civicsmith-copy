@@ -14,7 +14,8 @@ import { world as monitoringWorld } from "../monitoring/fixture.mjs";
 /** A consumer's answer under its key, read member by member. @typedef {{readonly [member: string]: unknown}} Fields */
 /** Whether `v` is an object whose members can be read by name. @param {unknown} v @returns {v is Fields} */
 const isFields = (v) => typeof v === "object" && v !== null;
-/** Whether `v` is a list, read item by item. @param {unknown} v @returns {v is readonly unknown[]} */
+/** A list read item by item, each item checked where it is read. @typedef {readonly unknown[]} List */
+/** Whether `v` is a list. @param {unknown} v @returns {v is List} */
 const isList = (v) => Array.isArray(v);
 /** A value the test found, asserted present. @template T @param {T | null | undefined} x @param {string} what @returns {T} */
 const found = (x, what) => { if (x === null || x === undefined) assert.fail(`not found: ${what}`); return x; };
@@ -85,7 +86,8 @@ test("R10: each batch-bounded tick receives the rank with its now, reading inten
   const all = {};
   for (const n of SCHEDULER_ORDER) all[n] = { due: 1 };
   for (const n of ["bias-debt", "archive-monitor", "monitor-cadence", "deadline-recheck"]) found(all[n], n).due = NOW;
-  const { s, calls } = world({ ...all, serves: { tick: { serves: [{ kind: "address", id: "g", gaps: ["k"], aspirations: [] }] } } });
+  all.serves = { tick: { serves: [{ kind: "address", id: "g", gaps: ["k"], aspirations: [] }] } };
+  const { s, calls } = world(all);
   /** @type {{[name: string]: TickRank | undefined}} */
   const got = {};
   /** @type {Consumer} */
