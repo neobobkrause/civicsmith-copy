@@ -106,7 +106,7 @@ test("R8 a register behind an account, or fee-bearing, is never read on the tick
   const shown = await w.f.refreshRegister({ follow: fee, author: MEMBER });
   if (!("reason" in shown)) assert.fail(`not refused: ${JSON.stringify(shown)}`);
   assert.equal(shown.reason, "PRICE_FIRST");
-  assert.equal(shown.price, "$4.00 per search");
+  assert.equal("price" in shown ? shown.price : undefined, "$4.00 per search");
   assert.equal(w.fetches.length, 1, "nothing fetched before the act is whole");
   const a = await w.f.refreshRegister({ follow: acc, author: MEMBER, credential: cred });
   assert.equal(a.ok, true);

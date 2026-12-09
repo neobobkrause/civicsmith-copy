@@ -48,9 +48,16 @@ const landed = (r) => { if (r.ok === false) assert.fail(JSON.stringify(r)); retu
 /** The refusal an act answered. Read only where the test's own reads of that answer already fail it when the act lands
  *  (its `ok` or `reason` compared with a refusal's). @param {{ok: true} | RegisterRefusal} r @returns {RegisterRefusal} */
 const refused = (r) => { if (r.ok !== false) assert.fail(JSON.stringify(r)); return r; };
-/** The follow a tick's entry or a listed watch names, none for a per-meeting one (read as before: absent is undefined).
- *  @param {TickRead | TickCapture | TickFailure | FollowItem | MeetingItem} x @returns {number | undefined} */
-const followOf = (x) => ("follow" in x ? x.follow : undefined);
+/* The follow a tick's read, capture or failure, or a listed watch, names; none for a per-meeting one (read as before:
+   absent is undefined). */
+/** @param {TickRead} x @returns {number | undefined} */
+const readFollowOf = (x) => ("follow" in x ? x.follow : undefined);
+/** @param {TickCapture} x @returns {number | undefined} */
+const capturedFollowOf = (x) => ("follow" in x ? x.follow : undefined);
+/** @param {TickFailure} x @returns {number | undefined} */
+const failedFollowOf = (x) => ("follow" in x ? x.follow : undefined);
+/** @param {FollowItem | MeetingItem} x @returns {number | undefined} */
+const listedFollowOf = (x) => ("follow" in x ? x.follow : undefined);
 /** A listed watch's proceeding, none for a per-meeting watch (read as before: absent is undefined).
  *  @param {FollowItem | MeetingItem} i @returns {string | null | undefined} */
 const proceedingOf = (i) => ("proceeding" in i ? i.proceeding : undefined);
@@ -73,7 +80,7 @@ test("R29 followRegister takes a proceeding: each read of that follow hands its 
   assert.equal(w.handed.length, 1, "only the follow naming a proceeding hands a capture");
   const { args, result } = w.handed[0];
   assert.deepEqual([args.proceeding, args.by], [proc, MACHINE]);
-  assert.equal(args.captureSha, found(t.captured.find((c) => followOf(c) === withP.follow)).capture);
+  assert.equal(args.captureSha, found(t.captured.find((c) => capturedFollowOf(c) === withP.follow)).capture);
   assert.equal(result.ok, true);
   const numbered = w.parsed.rows.filter((x) => x.entry_id != null);
   assert.equal(result.written.length, numbered.length);
@@ -83,12 +90,12 @@ test("R29 followRegister takes a proceeding: each read of that follow hands its 
     assert.ok(["filing", "order"].includes(v.kind));
     assert.deepEqual(v.concerns, [proc]);
   }
-  assert.equal(entriesOf(found(t.read.find((x) => followOf(x) === withP.follow))), numbered.length);
-  assert.equal(entriesOf(found(t.read.find((x) => followOf(x) === without.follow))), undefined);
+  assert.equal(entriesOf(found(t.read.find((x) => readFollowOf(x) === withP.follow))), numbered.length);
+  assert.equal(entriesOf(found(t.read.find((x) => readFollowOf(x) === without.follow))), undefined);
   /* the next day the same bytes are read again and handed again; events writes each entry once */
   const t2 = await w.f.followTick(T0 + DAY);
   assert.equal(w.handed.length, 2);
-  assert.equal(found(t2.read.find((x) => followOf(x) === withP.follow)).outcome, "unchanged");
+  assert.equal(found(t2.read.find((x) => readFollowOf(x) === withP.follow)).outcome, "unchanged");
   assert.deepEqual(w.handed[1].result.written, []);
   assert.equal(w.handed[1].args.captureSha, args.captureSha);
 });
@@ -99,9 +106,9 @@ test("R29 follows answers proceeding per follow, or null; a follow without proce
   const a = landed(w.f.followRegister({ address: REG, proceeding: proc, author: MEMBER, viewer: MEMBER }));
   const b = landed(w.f.followRegister({ address: REG2, author: MEMBER, viewer: MEMBER }));
   const items = w.f.follows({ viewer: MEMBER }).items;
-  assert.equal(proceedingOf(found(items.find((i) => followOf(i) === a.follow))), proc);
-  assert.equal(proceedingOf(found(items.find((i) => followOf(i) === b.follow))), null);
-  assert.deepEqual(found(items.find((i) => followOf(i) === b.follow)).subject, { kind: "register", address: REG2, render: false });
+  assert.equal(proceedingOf(found(items.find((i) => listedFollowOf(i) === a.follow))), proc);
+  assert.equal(proceedingOf(found(items.find((i) => listedFollowOf(i) === b.follow))), null);
+  assert.deepEqual(found(items.find((i) => listedFollowOf(i) === b.follow)).subject, { kind: "register", address: REG2, render: false });
   w.f.followBody; /* a body follow answers null too */
   assert.ok(items.every((i) => "proceeding" in i));
 });
@@ -151,10 +158,10 @@ test("R29 a refusal events answers (CAPTURE_NOT_HELD, NOT_A_REGISTER) is counted
   const a = landed(w.f.followRegister({ address: REG, proceeding: proc, author: MEMBER, viewer: MEMBER }));
   w.override = () => ({ ok: false, reason: "CAPTURE_NOT_HELD", detail: word("events.why.record_holds_capture") });
   const t = await w.f.followTick(T0);
-  assert.deepEqual(t.failed.map((x) => [followOf(x), x.reason]), [[a.follow, "CAPTURE_NOT_HELD"]]);
-  assert.equal(found(t.read.find((x) => followOf(x) === a.follow)).outcome, "failed");
+  assert.deepEqual(t.failed.map((x) => [failedFollowOf(x), x.reason]), [[a.follow, "CAPTURE_NOT_HELD"]]);
+  assert.equal(found(t.read.find((x) => readFollowOf(x) === a.follow)).outcome, "failed");
   assert.equal(w.f.followDue(T0), true, "not read: still due");
-  assert.equal(lastReadOf(found(w.f.follows({ viewer: MEMBER }).items.find((i) => followOf(i) === a.follow))), null);
+  assert.equal(lastReadOf(found(w.f.follows({ viewer: MEMBER }).items.find((i) => listedFollowOf(i) === a.follow))), null);
   /* a capture that is no court register: the real events refuses NOT_A_REGISTER */
   w.override = null;
   w.readings.delete(REG);

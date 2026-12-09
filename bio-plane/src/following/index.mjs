@@ -368,12 +368,19 @@ import { followRefusal } from "./checks.mjs";
  * @property reason why, as monitoring's check answers it, else this module's sentence
  */
 /**
- * R2, R3, R7, R9, R10, R29: an address of a follow that was not read, or a read events refused (`by: "events"`).
+ * R2, R3, R7, R9, R10: an address of a follow that was not read.
  * @typedef {Object} FollowFailure
  * @property {number} follow
  * @property {string | undefined} address
- * @property reason why, as capture (or events) answers it, else this module's sentence
- * @property {"events"} [by]
+ * @property reason why, as capture answers it, else this module's sentence
+ */
+/**
+ * R29: a register's read events refused (`by: "events"`), with its reason and detail.
+ * @typedef {Object} EventsRefusedRead
+ * @property {number} follow
+ * @property {string | undefined} address
+ * @property reason events' reason, as events answers it
+ * @property {"events"} by
  * @property [detail] what events said beside its refusal, as it answers it
  */
 /**
@@ -386,7 +393,8 @@ import { followRefusal } from "./checks.mjs";
  * @property reason why, as capture answers it, else this module's sentence
  */
 /** R13: a subject whose read threw, by its key, with the error's words. @typedef {{subject: string, reason: string}} SubjectThrew */
-/** R13: what failed on one tick, by its kind. @typedef {MeetingFailure | FollowFailure | PolicyFailure | SubjectThrew} TickFailure */
+/** R13: what failed on one tick, by its kind. @typedef {MeetingFailure | FollowFailure | EventsRefusedRead | PolicyFailure
+ *  | SubjectThrew} TickFailure */
 /** R20, R15: a policy behind an account or a fee, read only by a member's own act. @typedef {{follow: number, kind: string,
  *  standard: string | undefined, gate: string, why: string}} PolicyActRequired */
 /** R8, R15: a register behind an account or a fee, read only by its member's own act, with the fee's price.
@@ -465,18 +473,14 @@ import { followRefusal } from "./checks.mjs";
  * @property {string | null} body
  */
 /**
- * R4, R5, R14: a per-meeting watch as `follows` lists it: its next capture (the meeting, its source, the notice rule and
- * the instant due), or why none is scheduled; and its last capture.
- * @typedef {Object} MeetingItem
- * @property {"per_meeting"} kind
- * @property {MeetingSubject} subject
- * @property {string} [unscheduled]
- * @property {string} [notice]
- * @property {string} [meeting]
- * @property {string} [meeting_source]
- * @property {string} [next_due]
- * @property {Row | null} last_capture
+ * R4, R5, R14: a per-meeting watch as `follows` lists it with its next capture: the meeting, its source, the notice rule
+ * and the instant due (as `dueBefore` answers it); and its last capture.
+ * @typedef {{kind: "per_meeting", subject: MeetingSubject, notice: string, meeting: string, meeting_source: string,
+ *   next_due: string | null | undefined, last_capture: Row | null}} MeetingScheduledItem
  */
+/** R5, R14: a per-meeting watch as `follows` lists it with why no capture is scheduled, and its last capture.
+ *  @typedef {{kind: "per_meeting", subject: MeetingSubject, unscheduled: string, last_capture: Row | null}} MeetingUnscheduledItem */
+/** R4, R5, R14: a per-meeting watch as `follows` lists it. @typedef {MeetingScheduledItem | MeetingUnscheduledItem} MeetingItem */
 /** R14: what `follows` lists, by kind. @typedef {{ok: true, as_of: string, items: (FollowItem | MeetingItem)[]}} FollowsList */
 
 export { FOLLOWING_SCHEMA, FOLLOWING_TABLES, migrateFollowing } from "./schema.mjs";
@@ -1382,7 +1386,7 @@ export class Following {
     /* R29: each read of a register followed for a proceeding hands its newest capture to events (an unchanged read too,
        so an import events refused is asked again); a refusal is a failure of this read and the follow stays due */
     let handed = {};
-    /** @type {FollowFailure[] | undefined} */
+    /** @type {EventsRefusedRead[] | undefined} */
     let failed;
     if (f.kind === "register" && s.proceeding) {
       const imp = this.#handRegister(t.sha, s.proceeding);
@@ -1439,7 +1443,7 @@ export class Following {
     return json(chunks.map((c) => c.chunk).join("")) || null;
   }
 
-  /** R8: a register behind an account or a fee, refreshed only by the act of the member whose credential it uses. @param {{follow?: unknown, author?: unknown, credential?: unknown, price?: unknown}} [args] @returns {Promise<(FollowRefusal & RefusalExtra) | RegisterRefreshed>} */
+  /** R8: a register behind an account or a fee, refreshed only by the act of the member whose credential it uses. @param {{follow?: unknown, author?: unknown, credential?: unknown, price?: unknown}} [args] @returns {Promise<FollowRefusal | RegisterRefreshed>} */
   async refreshRegister({ follow, author, credential = null, price = null } = {}) {
     const f = this.#follow(follow);
     if (!f || f.ended_at || !["register", "person-query"].includes(f.kind)) return refuse("NO_SUCH_FOLLOW", localize("following.index.no_live_register_follow", "no live register follow by that id is held"));

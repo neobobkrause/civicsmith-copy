@@ -125,7 +125,7 @@ test("R5 a watch with no body, a body with no recurrence and no observed meeting
     const item = meetingItem(w);
     assert.ok(item && "unscheduled" in item);
     assert.match(item.unscheduled, c.why, c.name);
-    assert.equal(item.next_due, undefined, `${c.name}: no time is given`);
+    assert.equal("next_due" in item ? item.next_due : undefined, undefined, `${c.name}: no time is given`);
     assert.equal(w.f.followWake(T0), null, c.name);
     const tick = await w.f.followTick(w.t);
     assert.equal(tick.unscheduled.length, 1, c.name);
