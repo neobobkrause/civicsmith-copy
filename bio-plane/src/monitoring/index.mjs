@@ -2760,9 +2760,13 @@ export class Monitoring {
     const read = typeof rank === "function" ? plan.due.slice(0, MONITOR_CADENCE_BATCH * MONITOR_RANK_READ) : plan.due;
     /* N224: an address subject is offered by its address; a bundle scheduled as itself (R15) by its id. `waitingSince`
        is the instant it fell due, or null for a subject due because never checked or unread. */
-    const batch = this.#ranked(read, (d) => ({ kind: d.address ? "address" : "bundle", id: d.address || d.bundle,
-      waitingSince: d.due_at > 0 ? d.due_at : null, ...(d.interval_ms ? { cadenceMs: d.interval_ms } : {}) }),
-      rank, nowMs).slice(0, MONITOR_CADENCE_BATCH);
+    const batch = this.#ranked(read, (d) => {
+      /* its cadence where it has one */
+      if (d.interval_ms)
+        return { kind: d.address ? "address" : "bundle", id: d.address || d.bundle,
+                 waitingSince: d.due_at > 0 ? d.due_at : null, cadenceMs: d.interval_ms };
+      return { kind: d.address ? "address" : "bundle", id: d.address || d.bundle, waitingSince: d.due_at > 0 ? d.due_at : null };
+    }, rank, nowMs).slice(0, MONITOR_CADENCE_BATCH);
     /** @type {CadenceChecked[]} */
     const ticked = [];
     /** @type {unknown[]} */
@@ -3780,9 +3784,13 @@ export class Monitoring {
         this.#one(`SELECT r.bundle_id AS bundle_id, bp.monitor_enabled AS monitored, bp.source_locator AS locator
                              FROM register r JOIN bundles b ON b.bundle_id = r.bundle_id
                              LEFT JOIN ${PROJECTION_TABLE} bp ON bp.bundle_id = b.bundle_id WHERE r.capture_sha = ?`, sha));
+      /* the findings that rest on it, where any do */
       /** @type {WatchedCapture} */
-      const o = { capture: sha, bundle: r ? r.bundle_id : null, monitored: !!(r && r.monitored === 1),
-                  locator: r ? r.locator ?? null : null, rests_on: [rests], ...(findings ? { findings } : {}) };
+      const o = findings
+        ? { capture: sha, bundle: r ? r.bundle_id : null, monitored: !!(r && r.monitored === 1),
+            locator: r ? r.locator ?? null : null, rests_on: [rests], findings }
+        : { capture: sha, bundle: r ? r.bundle_id : null, monitored: !!(r && r.monitored === 1),
+            locator: r ? r.locator ?? null : null, rests_on: [rests] };
       bySha.set(sha, o);
       out.push(o);
     }
