@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import { word } from "../../../src/setup-words/index.mjs";
 import assert from "node:assert/strict";
-import { seeded, V, TEST } from "./fixture.mjs";
+import { seeded, V, TEST, refusalOf } from "./fixture.mjs";
 import * as ft from "../../../src/filing-templates/index.mjs";
 
 const A = V("alice");
@@ -28,8 +28,8 @@ test("R31 blanksOf reads the four as it reads the others: a text naming each ans
   const d = w.ft.templateDraft({ project: w.P, kind: "records_request", use: "file", profiles: [TEST], name: "R31", text, author: A, viewer: A });
   assert.equal(d.ok, true, JSON.stringify(d).slice(0, 300));
   /* control: an unknown blank beside them is refused, naming it */
-  const bad = w.ft.templateDraft({ project: w.P, kind: "records_request", use: "file", profiles: [TEST], name: "R31 bad",
-                                   text: `${text} {{fee_waiver}}`, author: A, viewer: A });
+  const bad = refusalOf(w.ft.templateDraft({ project: w.P, kind: "records_request", use: "file", profiles: [TEST], name: "R31 bad",
+                                   text: `${text} {{fee_waiver}}`, author: A, viewer: A }));
   assert.deepEqual([bad.ok, bad.reason, bad.check, bad.blank], [false, "TEMPLATE_BLANK_UNKNOWN", "C-125.4", "fee_waiver"]);
   assert.deepEqual(ft.blanksOf("{{records}} {{fee_waiver}}"), { blanks: ["records", "fee_waiver"], unknown: "fee_waiver" });
 });

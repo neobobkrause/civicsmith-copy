@@ -25,3 +25,5 @@ Kept by the coordinator (build text 2, section 8). One line per subject below: i
 - Putting a module first — owner/putting-a-module-first.md
 - Keeping case-authoring's session — owner/keeping-case-authoring-s-session.md
 - Finishing only the named open jobs — owner/finishing-only-the-named-open-jobs.md
+- The purposes after converting every module — owner/the-purposes-after-converting-every-module.md
+- following's test correction — owner/following-s-test-correction.md
