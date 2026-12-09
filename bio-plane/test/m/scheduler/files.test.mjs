@@ -14,7 +14,7 @@ import { FILE_SAFETY_CHECKS } from "../../../src/file-safety/index.mjs";
 import { batchTickAnswers, declaredRefusals } from "../file-safety/fixtures.mjs";
 /** @import { Fields } from "../../../src/scheduler/index.mjs" */
 /** @import { FileSafety } from "../../../src/file-safety/index.mjs" */
-/** @import { Answer, CallArg, OwnerAnswers, OwnerCall, OwnerSet, AnswerPart } from "./fixture.mjs" */
+/** @import { Answer, AnswerData, AnswerPart, CallArg, OwnerAnswers, OwnerCall, OwnerSet } from "./fixture.mjs" */
 
 const { SCHEDULER_ORDER, SCHEDULER_KEYS, RANKED, DAILY, ALWAYS_DUE, FILE_SAFETY_CONSUMERS, SCHED_GRACE_MS, Scheduler, schedulerOf } = scheduler;
 const FIVE = ["file-scan", "file-render", "file-deeper", "file-forward", "file-reputation"];
@@ -35,6 +35,8 @@ const found = (x, what) => { if (x === undefined) assert.fail(`not found: ${what
 const isFields = (v) => typeof v === "object" && v !== null;
 /** A consumer's answer asserted an object, to read its members. @param {unknown} v @param {string} what @returns {Fields} */
 const fields = (v, what) => { if (!isFields(v)) assert.fail(`not an object: ${what}`); return v; };
+/** A wait of `ms` on the runtime's timers. @param {number} ms @returns {Promise<void>} */
+const pause = (ms) => new Promise((ok) => { setTimeout(ok, ms); });
 /** What a test sets for each of the five, in their order, each made from its index and name.
  *  @param {(i: number, name: string) => OwnerAnswers} each @returns {OwnerSet} */
 const eachOfFive = (each) => {
@@ -160,6 +162,7 @@ test("R7: no interval of this module's for any file-safety consumer: no FILE_SCA
   assert.equal("FILE_SAFETY_POLL_MS" in scheduler, false);
   const numbers = Object.entries(scheduler).filter(([, v]) => typeof v === "number").map(([k]) => k).sort();
   assert.deepEqual(numbers, ["DETECTORS_BUDGET_MS", "SCHED_GRACE_MS"], "the grace, and money-checks' budget (R21), alone");
+  /** @type {AnswerData[]} */
   const answers = [{ ok: true, remaining: 3 }, { ok: true, remaining: 2, copies: { queued: 1 } }, { ok: true, queued: 1, running: 1 },
                    { ok: true, sent: ["log-1"], failed: [] }, { ok: false, code: "SCANNER_ABSENT" }];
   const { s, st } = world(eachOfFive((i) => ({ wake: NOW, tick: found(answers[i], "its answer") })));
@@ -310,7 +313,7 @@ test("R24, R9: against the real file-safety, a capture received tells onFileWork
   const T = w.clock.now;
   assert.equal(await s.start(T), null, "nothing held: no wake");
   for (let i = 1; i <= 3; i++) { await w.capture(pdf(false, `sched-${i}`)); w.tick(1000); }
-  for (let i = 0; i < 20 && st.alarm === null; i++) await new Promise((ok) => setTimeout(ok, 5));
+  for (let i = 0; i < 20 && st.alarm === null; i++) await pause(5);
   /* the listener arms on the runtime's clock (Date.now()), where R39's scan wake is at once */
   assert.ok(st.alarm !== null && st.alarm <= Date.now(), `armed by the receipt, at once: ${st.alarm}`);
   const at = w.clock.now;

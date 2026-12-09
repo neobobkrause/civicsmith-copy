@@ -42,6 +42,8 @@ const fields = (v, what) => { if (!isFields(v)) assert.fail(`not an object: ${wh
 const isList = (v) => Array.isArray(v);
 /** A member of an answer, asserted a list, to read its items. @param {unknown} v @param {string} what @returns {List} */
 const list = (v, what) => { if (!isList(v)) assert.fail(`not a list: ${what}`); return v; };
+/** One turn of the event loop, for what a notice deferred to run. @returns {Promise<void>} */
+const aTurn = () => new Promise((r) => { setTimeout(r, 0); });
 
 test("R5, R21: the six stand after working-on-attest, in R21's order, follow before duty-transitions; R2: each answers under its own key", () => {
   const { s } = world({}, null, { daily: true });
@@ -254,7 +256,7 @@ test("R9: a dated wait set, told inside the promotion's transaction, arms the al
                 listener.fn({ inquiry: "INQ-1", date: "2026-10-12", set_by: "member:a" })];
   assert.deepEqual(told, [undefined, undefined], "the listener answers nothing the promotion reads");
   assert.deepEqual(st.log, [], "no storage call inside the transaction");
-  await new Promise((r) => setTimeout(r, 0));
+  await aTurn();
   assert.equal(st.alarm, WAKE);
   assert.deepEqual(writes(st), [["setAlarm", WAKE]], "one arm for the two waits");
 });
@@ -320,7 +322,7 @@ test("R21, R9: against the real inquiry, a promotion setting a dated wait arms t
   const md = inquiryMd(Q, { extra: ["recheck_triggers:", "  - text: \"records reply\"", "    description: \"from the clerk\"",
                                     "    date: \"2099-10-10\""] });
   assert.equal(w.promote(Q, md, null, { author: V("alice") }).ok, true);
-  await new Promise((r) => setTimeout(r, 0));
+  await aTurn();
   const AT = Date.parse("2099-10-10T07:00:00Z");
   assert.equal(st.alarm, AT, "armed at the wait's local day start");
   const r = await s.onAlarm(AT);
@@ -342,7 +344,7 @@ test("R21, R9, R10: against the real following, a register followed arms the ala
   const ADDR = "https://registry.ellery.example/r/sched";
   const before = Date.now();
   assert.equal(w.f.followRegister({ address: ADDR, author: FOLLOWER, viewer: FOLLOWER }).ok, true);
-  await new Promise((r) => setTimeout(r, 0));
+  await aTurn();
   assert.ok(st.alarm !== null && st.alarm >= before && st.alarm <= Date.now(), `armed at once: never read, due now (${st.alarm})`);
   w.serve(ADDR, "the register");
   const r = await s.onAlarm(T0);
