@@ -11,27 +11,54 @@ import { monitoringOps, MONITOR_CADENCE_DELAY_MS, MONITOR_TICK_MS, MONITOR_CADEN
          MONITOR_PAUSE_SETTING, MONITOR_ROOT_OF_TRUST, MONITOR_PAUSE_ACT, MONITORING_COUNT_KEYS, monitoringOf }
   from "../../../src/monitoring/index.mjs";
 import { notAnAdmin, MEMBERSHIP_CHECKS } from "../../../src/membership/index.mjs";
+/** @import { Monitoring, MonitorArgs } from "../../../src/monitoring/index.mjs" */
+/** @import { AcquireAnswer } from "../../../src/acquisition/index.mjs" */
+/** @import { World, Route, SweepDefOver } from "./fixture.mjs" */
+/** @import { Hid } from "../../../src/record-core/index.mjs" */
 
 const HOUR = 3600000, DAY = 24 * HOUR;
 const ADMIN = "class:admin";
 
+/** What the archive tick reads of capture's `acquire` answer body, as this stand-in gives it: `ok`, a refusal's reason,
+ *  and a capture's grade and chain; capture's answer carries more.
+ *  @typedef {{ok: boolean, reason?: string, document?: {capture: {grade: string, sha256: string}, provenance_chain: object[]}}} ArchiveAcquiredBody */
+/** What the archive tick hands capture's `acquire`, as the recorder keeps it: the body's address, and the caller's class.
+ *  @typedef {{body: {readonly address: string}, opts: {readonly cls?: unknown}}} AcquireCall */
+/** The stand-in's answer, handed on as capture's own kind: it answers only the members the archive tick reads.
+ *  @param {{status: number, body: ArchiveAcquiredBody}} a @returns {AcquireAnswer} */
+const asAcquired = (a) => /** @type {AcquireAnswer} */ (/** @type {unknown} */ (a));
 /* capture's `acquire`, recorded: `answers` maps an address to an answer body or an Error (default: a grade-C capture). */
+/** @param {World} w
+ *  @param {{answers?: {[address: string]: ArchiveAcquiredBody | Error}, hold?: {promise: Promise<unknown>} | null}} [opts]
+ *  @returns {AcquireCall[]} */
 function acquirer(w, { answers = {}, hold = null } = {}) {
+  /** @type {AcquireCall[]} */
   const calls = [];
+  /** @param {{readonly address: string}} body @param {{readonly cls?: unknown}} opts */
   w.capture.acquire = async (body, opts) => {
     calls.push({ body, opts });
     if (hold) await hold.promise;
     const a = answers[body.address];
     if (a instanceof Error) throw a;
-    return { status: 200, body: a ?? { ok: true, document: { capture: { grade: "C", sha256: "c".repeat(64) }, provenance_chain: [{}, {}] } } };
+    return asAcquired({ status: 200, body: a ?? { ok: true, document: { capture: { grade: "C", sha256: "c".repeat(64) }, provenance_chain: [{}, {}] } } });
   };
   return calls;
 }
 /* An address made fallback-eligible by capture's own record (three counted failures). */
+/** @param {World} w @param {string} addr @param {number} [n] @param {string} [at] */
 const failing = async (w, addr, n = 3, at = "2026-09-20T00:00:00Z") => {
   for (let i = 0; i < n; i++) await w.capture.recordSourceOutcome({ addressNorm: addr, outcome: "fetch_failed", at });
 };
+/** @param {number} ms */
 const iso = (ms) => new Date(ms).toISOString().replace(/\.\d+Z$/, "Z");
+/** What the cadence tick reads of `monitor`'s answer, as a stand-in gives it: the status and the body's `ok`, with the
+ *  tick's status where it names one; `monitor`'s own answer carries more.
+ *  @typedef {{status: number, body: {ok: true, status?: string}}} MonitorStandInAnswer */
+/** A stand-in for this module's own `monitor`, laid over the instance's: it answers only what the cadence tick reads.
+ *  @typedef {(args: MonitorArgs) => Promise<MonitorStandInAnswer>} MonitorStandIn */
+/** The stand-in, handed on as `monitor`'s own kind (the same function).
+ *  @param {MonitorStandIn} f @returns {typeof Monitoring.prototype.monitor} */
+const asMonitor = (f) => /** @type {typeof Monitoring.prototype.monitor} */ (/** @type {unknown} */ (f));
 /* A rank that reverses what it is offered, recording each offer. */
 const reverser = () => { const seen = []; const f = (items, now) => { seen.push({ items: JSON.parse(JSON.stringify(items)), now }); return [...items].reverse(); }; f.seen = seen; return f; };
 
@@ -44,18 +71,28 @@ test("R19 the cadence tick: due while a subject is due; wake now + 1 s, else nex
   assert.equal(w.m.cadenceDue(NOW_MS), NOW_MS);
   assert.equal(w.m.cadenceWake(NOW_MS), NOW_MS + MONITOR_CADENCE_DELAY_MS);
   const t = await w.m.cadenceTick(NOW_MS);
+  assert.ok("epoch" in t, "the tick ran");
   assert.deepEqual(Object.keys(t).sort(), ["addresses", "at", "candidates", "configured", "epoch", "failed", "gathered", "monitored",
                                            "next", "paused", "skipped", "ticked", "unscheduled", "watched"].sort());
   assert.deepEqual(t.gathered, { due: 0, captured: [], failed: [], skipped: [] }, "R28's requests: none here");
   assert.deepEqual(t.watched, { due: 0, read: [], unreadable: [], governed: [], failed: [] }, "R67's dockets: the real case-import, no watch in force");
   assert.deepEqual([t.configured, t.at, t.candidates, t.ticked.length, t.failed.length, t.paused], [true, iso(NOW_MS), 1, 1, 0, { paused: false }]);
-  assert.deepEqual([t.ticked[0].bundle, t.ticked[0].frequency, t.ticked[0].status, t.ticked[0].reeval_raised],
+  const [checked] = t.ticked;
+  assert.ok(checked, "the one checked");
+  assert.deepEqual([checked.bundle, checked.frequency, checked.status, checked.reeval_raised],
                    [id, "daily", "unchanged", false]);
-  assert.ok("versions" in t.ticked[0] && "frequency_source" in t.ticked[0], "each entry carries its address's account (R15)");
+  assert.ok("versions" in checked && "frequency_source" in checked, "each entry carries its address's account (R15)");
   assert.deepEqual(w.net.seen, [loc], "checked by R1–R10: the document's own locator was fetched");
-  assert.equal(w.manifest(id).at(-1).operation, "monitor-tick");
+  const lastEntry = w.manifest(id).at(-1);
+  assert.ok(lastEntry, "the manifest's last entry");
+  assert.equal(lastEntry.operation, "monitor-tick");
   /* checked: not due until last check + interval; wake is `next` */
-  const last = Date.parse(w.fm(id).monitoring.last_checked);
+  const front = w.fm(id);
+  const watch = front && front.monitoring;
+  assert.ok(watch && typeof watch === "object" && !Array.isArray(watch), "the document's monitoring block");
+  const lastChecked = watch.last_checked;
+  assert.ok(typeof lastChecked === "string", "its last check, written");
+  const last = Date.parse(lastChecked);
   assert.equal(w.m.cadenceDue(NOW_MS + HOUR), null);
   assert.equal(w.m.cadenceWake(NOW_MS + HOUR), last + DAY);
   /* nothing monitored: null */
@@ -64,14 +101,16 @@ test("R19 the cadence tick: due while a subject is due; wake now + 1 s, else nex
   assert.equal(MONITOR_CADENCE_BATCH, 50);
   const many = world();
   for (let i = 0; i < 52; i++) many.monitored(`INFO-2026-${String(4000 + i)}-many`, `https://m.example.org/${i}`, `many-${i}`, { freq: "daily" });
+  /** @type {unknown[]} */
   const asked = [];
-  many.m.monitor = async ({ bundleId }) => { asked.push(bundleId); return { status: 200, body: { ok: true, status: "unchanged" } }; };
+  many.m.monitor = asMonitor(async ({ bundleId }) => { asked.push(bundleId); return { status: 200, body: { ok: true, status: "unchanged" } }; });
   const mt = await many.m.cadenceTick(NOW_MS);
   assert.deepEqual([mt.candidates, mt.ticked.length, asked.length], [52, 50, 50]);
 });
 
 test("R19 (N224) given the scheduler's rank, the cadence tick reads at most ten times its batch in R16's order, offers each as {kind: address, id, waitingSince}, and checks its batch in the rank's order; without it, or when it fails, R16's order", async () => {
   const w = world();
+  /** @type {string[]} */
   const ids = [];
   for (let i = 0; i < 3; i++) {
     const id = `INFO-2026-${4100 + i}-rank`;
@@ -80,25 +119,31 @@ test("R19 (N224) given the scheduler's rank, the cadence tick reads at most ten 
   }
   /* one due since a known instant (checked two days ago); the others never checked */
   w.st.sql.exec(`UPDATE bundle_projection SET monitor_last_checked=? WHERE bundle_id=?`, iso(NOW_MS - 2 * DAY), ids[2]);
+  /** @type {unknown[]} */
   const asked = [];
-  w.m.monitor = async ({ bundleId }) => { asked.push(bundleId); return { status: 200, body: { ok: true, status: "unchanged" } }; };
+  w.m.monitor = asMonitor(async ({ bundleId }) => { asked.push(bundleId); return { status: 200, body: { ok: true, status: "unchanged" } }; });
   const plain = w.m.plan(NOW_MS).due.map((d) => d.bundle);
   const rank = reverser();
   await w.m.cadenceTick(NOW_MS, rank);
   assert.deepEqual(asked, [...plain].reverse(), "checked in the rank's order");
   assert.equal(rank.seen[0].now, NOW_MS);
   const offered = rank.seen[0].items;
-  assert.deepEqual(offered.map((x) => x.id), plain.map((b) => w.m.plan(NOW_MS).due.find((d) => d.bundle === b).address || b));
+  /** The address the plan names for `b`, or `b`. @param {string} b */
+  const addressOf = (b) => { const d = w.m.plan(NOW_MS).due.find((x) => x.bundle === b); assert.ok(d, "due"); return d.address || b; };
+  assert.deepEqual(offered.map((x) => x.id), plain.map(addressOf));
   for (const x of offered) assert.equal(x.kind, x.id.startsWith("https://") ? "address" : "bundle");
   const byBundle = Object.fromEntries(plain.map((b, i) => [b, offered[i]]));
-  assert.equal(byBundle[ids[0]].waitingSince, null, "never checked: null");
-  assert.equal(byBundle[ids[2]].waitingSince, NOW_MS - 2 * DAY + DAY, "the instant it fell due");
+  const [id0, , id2] = ids;
+  assert.ok(id0 && id2, "three documents");
+  assert.equal(byBundle[id0].waitingSince, null, "never checked: null");
+  assert.equal(byBundle[id2].waitingSince, NOW_MS - 2 * DAY + DAY, "the instant it fell due");
   /* a rank that throws, or answers no list: R16's order */
   for (const bad of [() => { throw new Error("no rank"); }, () => null]) {
     const v = world();
     for (let i = 0; i < 3; i++) v.monitored(`INFO-2026-${4200 + i}-bad`, `https://b.example.org/${i}`, `bad-${i}`, { freq: "daily" });
+    /** @type {unknown[]} */
     const seen = [];
-    v.m.monitor = async ({ bundleId }) => { seen.push(bundleId); return { status: 200, body: { ok: true } }; };
+    v.m.monitor = asMonitor(async ({ bundleId }) => { seen.push(bundleId); return { status: 200, body: { ok: true } }; });
     const order = v.m.plan(NOW_MS).due.map((d) => d.bundle);
     await v.m.cadenceTick(NOW_MS, bad);
     assert.deepEqual(seen, order);
@@ -110,7 +155,7 @@ test("R19 (N224) given the scheduler's rank, the cadence tick reads at most ten 
     VALUES (?, 'information', 'test-group', 'collected', ?, ?, ?)`, `INFO-2026-9${String(i).padStart(3, "0")}-big`, iso(NOW_MS), iso(NOW_MS), "0".repeat(64));
   for (let i = 0; i < 510; i++) big.st.sql.exec(`INSERT INTO bundle_projection (bundle_id, monitor_enabled, monitor_frequency, source_locator) VALUES (?, 1, 'daily', ?)`,
     `INFO-2026-9${String(i).padStart(3, "0")}-big`, `https://big.example.org/${i}`);
-  big.m.monitor = async () => ({ status: 200, body: { ok: true } });
+  big.m.monitor = asMonitor(async () => ({ status: 200, body: { ok: true } }));
   const brank = reverser();
   const bt = await big.m.cadenceTick(NOW_MS, brank);
   assert.deepEqual([brank.seen[0].items.length, bt.ticked.length, bt.candidates], [500, 50, 510]);
@@ -183,15 +228,18 @@ test("R21 a retry never fires a subject twice; an open epoch is reused while fre
   assert.deepEqual([t1.fired.map((f) => f.address), t1.failed.map((f) => f.address)], [["https://gone.example.org/a"], ["https://gone.example.org/b"]]);
   /* the retry, inside the interval: the same epoch; the success is skipped, the failure re-attempted */
   const t2 = await w.m.archiveTick(NOW_MS + 60000);
+  assert.ok("epoch" in t1 && "epoch" in t2, "both ticks ran");
   assert.equal(t2.epoch, t1.epoch);
   assert.deepEqual([t2.skipped, t2.fired.length, t2.failed.map((f) => f.address)], [["https://gone.example.org/a", "https://gone.example.org/b"], 0, []]);
   assert.equal(calls.filter((c) => c.body.address === "https://gone.example.org/a").length, 1, "never fired twice");
   /* D-518: a tick that only skipped finished nothing, so the epoch stays open */
   const t3 = await w.m.archiveTick(NOW_MS + 120000);
+  assert.ok("epoch" in t3, "the tick ran");
   assert.equal(t3.epoch, t1.epoch);
   assert.equal(calls.filter((c) => c.body.address === "https://gone.example.org/a").length, 1);
   /* past the interval the epoch is spent: a fresh one drops every other's claims */
   const t4 = await w.m.archiveTick(NOW_MS + MONITOR_TICK_MS + 1);
+  assert.ok("epoch" in t4, "the tick ran");
   assert.notEqual(t4.epoch, t1.epoch);
   assert.equal(t4.fired.length + t4.failed.length, 2);
   /* a clean tick closes its epoch: the next is fresh */
@@ -200,6 +248,7 @@ test("R21 a retry never fires a subject twice; an open epoch is reused while fre
   await failing(c, "https://gone.example.org/z", 3);
   const k1 = await c.m.archiveTick(NOW_MS);
   const k2 = await c.m.archiveTick(NOW_MS + 1000);
+  assert.ok("epoch" in k1 && "epoch" in k2, "both ticks ran");
   assert.notEqual(k2.epoch, k1.epoch);
   assert.deepEqual(k2.skipped, []);
   /* the cadence tick: one hour */
@@ -209,15 +258,17 @@ test("R21 a retry never fires a subject twice; an open epoch is reused while fre
   const c1 = await cd.m.cadenceTick(NOW_MS);
   assert.equal(c1.failed.length, 1);
   const c2 = await cd.m.cadenceTick(NOW_MS + HOUR - 1);
+  assert.ok("epoch" in c1 && "epoch" in c2, "both ticks ran");
   assert.deepEqual([c2.epoch, c2.skipped], [c1.epoch, ["INFO-2026-0310-c"]]);
   const c3 = await cd.m.cadenceTick(NOW_MS + HOUR + 1);
+  assert.ok("epoch" in c3, "the tick ran");
   assert.notEqual(c3.epoch, c1.epoch);
 });
 
 test("R22 a tick is not re-entrant: one called while the same tick runs answers busy and does nothing", async () => {
   const w = world();
-  let release;
-  const hold = { promise: new Promise((r) => { release = r; }) };
+  let release = () => {};
+  const hold = { promise: new Promise((r) => { release = () => r(undefined); }) };
   const calls = acquirer(w, { hold });
   await failing(w, "https://gone.example.org/a", 3);
   const first = w.m.archiveTick(NOW_MS);
@@ -245,12 +296,15 @@ test("R23 the ticks call R1–R10 and capture.acquire in process and spend no cr
   const id = "INFO-2026-0325-inproc";
   w.monitored(id, loc, "inproc-v1", { freq: "daily" });
   w.net.routes[loc] = serve("inproc-v2");
+  /** @type {unknown[]} */
   const asked = [];
   const real = w.m.monitor.bind(w.m);
   w.m.monitor = (q) => { asked.push(q); return real(q); };
   const t = await w.m.cadenceTick(NOW_MS);
   assert.deepEqual(asked, [{ bundleId: id, viewer: MONITOR_VIEWER, actorClass: "machine", actor: MONITOR_VIEWER }], "R1–R10, in process, as the daemon");
-  assert.deepEqual([t.ticked[0].status, t.ticked[0].reeval_raised], ["modified", true]);
+  const [inproc] = t.ticked;
+  assert.ok(inproc, "the one checked");
+  assert.deepEqual([inproc.status, inproc.reeval_raised], ["modified", true]);
   assert.deepEqual(w.net.seen, [loc], "the only fetch is the document's own: nothing reached a Worker");
   const calls = acquirer(w);
   await failing(w, "https://gone.example.org/i", 3);
@@ -309,8 +363,12 @@ test("R30 an administrator pauses the daemon: monitoring's and the fallback's fe
   const calls = acquirer(w);
   await failing(w, "https://gone.example.org/p", 3);
   /* refusals write nothing */
-  assert.equal(w.m.pause({ paused: "yes", by: ADMIN }).reason, "REQUIRED_ARGUMENT_MISSING");
-  assert.equal(w.m.pause({ paused: true }).reason, "REQUIRED_ARGUMENT_MISSING");
+  const notPaused = w.m.pause({ paused: "yes", by: ADMIN });
+  assert.ok(!notPaused.ok, "refused");
+  assert.equal(notPaused.reason, "REQUIRED_ARGUMENT_MISSING");
+  const noBy = w.m.pause({ paused: true });
+  assert.ok(!noBy.ok, "refused");
+  assert.equal(noBy.reason, "REQUIRED_ARGUMENT_MISSING");
   assert.deepEqual(w.m.paused(), { paused: false });
   /* the route: `by` is the control plane's stamp, never the body's */
   const p = monitoringOps(w.m, new URL(`http://do/monitorpause?actor=${encodeURIComponent(ADMIN)}`), { paused: true, by: "forged" }).monitorpause();
@@ -323,13 +381,16 @@ test("R30 an administrator pauses the daemon: monitoring's and the fallback's fe
   assert.equal(w.m.cadenceWake(NOW_MS), NOW_MS + MONITOR_TICK_MS, "the pause is looked at again one interval on, never spun");
   assert.equal(w.manifest(id).length, 1, "the document untouched");
   /* resumed */
-  assert.equal(w.m.pause({ paused: false, by: ADMIN }).paused, false);
+  const resumed = w.m.pause({ paused: false, by: ADMIN });
+  assert.ok(resumed.ok, "resumed");
+  assert.equal(resumed.paused, false);
   assert.equal((await w.m.cadenceTick(NOW_MS)).ticked.length, 1);
   assert.equal((await w.m.archiveTick(NOW_MS)).fired.length, 1);
 });
 
 /* The founder claims the instance through credentials (its R1, the fact membership R64 reads through its R94); `second`
    is an enrolled administrator and `ann` an ordinary member (membership R64). */
+/** @param {World} w */
 async function roster(w) {
   const m = w.membership;
   assert.equal((await w.credentials.claim({ password: "founder-passphrase-1", tokenFp: "fp-1" })).ok, true);
@@ -347,7 +408,9 @@ test("R30 (N314, N324) a pause or resume asked by a member who is not an adminis
   await roster(w);
   const setting = () => w.record.getSetting(MONITOR_PAUSE_SETTING);
   const row = MEMBERSHIP_CHECKS.NOT_AN_ADMIN;
+  assert.ok(row, "membership's row");
   assert.equal(row.check, "C-96.1");
+  /** @param {string} by */
   const refusedAs = (by) => {
     const before = JSON.stringify(setting());
     for (const paused of [true, false, "neither"]) {
@@ -364,6 +427,7 @@ test("R30 (N314, N324) a pause or resume asked by a member who is not an adminis
   /* a member who is not an administrator, through the service and through the route (the stamp, never the body) */
   refusedAs("ann");
   const viaRoute = monitoringOps(w.m, new URL("http://do/monitorpause?actor=ann"), { paused: true, by: "second" }).monitorpause();
+  assert.ok(!viaRoute.ok && "by" in viaRoute, "a refusal naming who asked");
   assert.deepEqual([viaRoute.reason, viaRoute.by], ["NOT_AN_ADMIN", "ann"]);
   /* a name the roster does not hold, a revoked administrator, and a machine class that is not the root of trust */
   refusedAs("nobody");
@@ -385,6 +449,7 @@ test("R30 (N314, N324) a pause or resume asked by a member who is not an adminis
   /* an instance not yet claimed has no founder: `admin` is not an administrator there, the root's credential is */
   const u = world();
   const r = u.m.pause({ paused: true, by: "admin" });
+  assert.ok(!r.ok, "refused");
   assert.equal(r.reason, "NOT_AN_ADMIN");
   assert.equal(u.m.pause({ paused: true, by: ADMIN }).ok, true);
 });
@@ -402,6 +467,7 @@ test("R30 R66 the due slate: every monitored address due, open named request and
         criticality: "supporting", status: "captured" }] });
   /* R66: the due sweeps are the registered share's (link-sweep R9), listed through the viewer's sight */
   const share = sweepShare();
+  /** @type {SweepDefOver} */
   const S1 = { id: "s1", title: "Council minutes", ratified: true, sources: ["https://records.example.org/council"] };
   share.due.push({ kind: "ratified-sweep", bundle: "INFO-2026-0339-gath", id: "s1", definition: S1 });
   assert.deepEqual(w.m.registerSweep("link-sweep", share), { ok: true, module: "link-sweep" });
@@ -410,12 +476,14 @@ test("R30 R66 the due slate: every monitored address due, open named request and
   assert.equal(w.promote("INFO-2026-0339-gath", md, { files: [{ path: "data/gathering.json", text: g, bytes: Buffer.byteLength(g), sha256: sha(g) }] }).ok, true);
   const s = w.m.slate({ viewer: DAEMON, now: NOW_MS });
   assert.equal(s.ok, true);
-  assert.deepEqual(s.items.map((x) => [x.kind, x.bundle, x.id ?? x.address]), [
+  assert.deepEqual(s.items.map((x) => [x.kind, x.bundle, ("id" in x ? x.id : undefined) ?? ("address" in x ? x.address : undefined)]), [
     ["monitored-address", "INFO-2026-0337-slate", null],
     ["named-request", "INFO-2026-0339-gath", "GATH-2026-0001-open"],
     ["ratified-sweep", "INFO-2026-0339-gath", "s1"]]);
   /* a due sweep carries its definition, quoted data like every other field */
-  assert.deepEqual(s.items[2].definition, S1);
+  const sweep = s.items[2];
+  assert.ok(sweep && "definition" in sweep, "the third item, a due sweep");
+  assert.deepEqual(sweep.definition, S1);
   assert.equal("sweeps_unread" in s, false);
   assert.deepEqual(s.counts, { addresses: 1, requests: 1, sweeps: 1 });
   /* the framing is fixed, and every store field sits between the markers as one JSON line */
@@ -443,6 +511,7 @@ test("R25 each tick's outcome is recorded with capture's reachability as its cla
   const heard = [];
   assert.equal(w.capture.on("source-outcome", "r25-test", (o) => { heard.push(o); }).ok, true);
   const reach = () => w.capture.sourceReachability({ addressNorm: loc });
+  /** @param {Route} route */
   const tickAs = async (route) => {
     w.net.routes[loc] = route;
     const n = heard.length;
@@ -478,9 +547,13 @@ test("R25 each tick's outcome is recorded with capture's reachability as its cla
   w.monitored("INFO-2026-0341-drive", DOC, "odt r25", { row: { locator: EXP } });
   w.net.routes[EXP] = serve("<html>sign in</html>", "text/html");
   const d = heard.length;
-  assert.equal((await w.m.monitor({ bundleId: "INFO-2026-0341-drive", viewer: DAEMON })).body.reason, "DRIVE_TICK_EXPORT_IS_THE_SHELL");
+  const shell = (await w.m.monitor({ bundleId: "INFO-2026-0341-drive", viewer: DAEMON })).body;
+  assert.ok("reason" in shell, "refused");
+  assert.equal(shell.reason, "DRIVE_TICK_EXPORT_IS_THE_SHELL");
   w.net.routes[EXP] = serve("<!DOCTYPE html><html><head><title>x</title></head><body>app</body></html>", "application/vnd.oasis.opendocument.text");
-  assert.equal((await w.m.monitor({ bundleId: "INFO-2026-0341-drive", viewer: DAEMON })).body.reason, "DRIVE_TICK_EXPORT_BYTES_ARE_THE_SHELL");
+  const shellBytes = (await w.m.monitor({ bundleId: "INFO-2026-0341-drive", viewer: DAEMON })).body;
+  assert.ok("reason" in shellBytes, "refused");
+  assert.equal(shellBytes.reason, "DRIVE_TICK_EXPORT_BYTES_ARE_THE_SHELL");
   w.net.routes[EXP] = serve("odt r25", "application/vnd.oasis.opendocument.text");
   assert.equal((await w.m.monitor({ bundleId: "INFO-2026-0341-drive", viewer: DAEMON })).body.ok, true);
   assert.deepEqual(heard.slice(d).map((o) => [o.addressNorm, o.outcome, o.status]),
@@ -496,11 +569,11 @@ test("R46 counts() answers the rows held in R41's three tables, whole-store; syn
   await w.m.monitor({ bundleId: "INFO-2026-0345-n266", viewer: DAEMON });
   w.m.monitor = async () => { throw new Error("down"); };
   await w.m.cadenceTick(NOW_MS + 2 * HOUR);   /* fails: its claim and epoch stay */
-  const before = w.rows(`SELECT count(*) c FROM monitor_fired`)[0].c;
+  const before = counted(w, `SELECT count(*) c FROM monitor_fired`);
   const c = w.m.counts();
   assert.equal(c instanceof Promise, false, "synchronous");
   assert.deepEqual(c, { monitorFired: 1, monitorTickEpoch: 1, monitorAddressType: 1 });
-  assert.equal(w.rows(`SELECT count(*) c FROM monitor_fired`)[0].c, before, "writes nothing");
+  assert.equal(counted(w, `SELECT count(*) c FROM monitor_fired`), before, "writes nothing");
   w.st.db.exec(`DROP TABLE monitor_address_type`);
   assert.deepEqual(w.m.counts(), { monitorFired: 1, monitorTickEpoch: 1, monitorAddressType: null }, "an uncountable table is null, never a throw");
 });
@@ -520,15 +593,20 @@ test("R51 R46's counts() is registered once at start through record-core's regis
   assert.deepEqual(w.m.counts(), whole);
   assert.deepEqual(pick(w.record.counts()), whole);
   /* whole-store whatever `hid` names: the tables name no bundle */
+  /** @type {Hid} */
   const hid = { sql: "(?)", args: ["INFO-2026-0346-r51"] };
   assert.deepEqual(pick(w.record.counts(hid)), whole);
   /* once: a second reach of the module registers nothing more, and the keys are held by monitoring */
   monitoringOf(w.host);
   const again = w.record.registerCounts("other", ["monitorFired"], () => ({ monitorFired: 9 }));
+  assert.ok(!again.ok, "refused");
   assert.deepEqual([again.ok, again.reason, again.heldBy], [false, "COUNTS_DECLARED", "monitoring"]);
   assert.deepEqual(pick(w.record.counts()), whole, "the refused registration changed nothing");
   /* an uncountable table is null through record-core, never a throw */
   w.st.db.exec(`DROP TABLE monitor_fired`);
   assert.deepEqual(pick(w.record.counts()), { ...whole, monitorFired: null });
 });
+/** The count a `count(*) c` query answers, its one row read. @param {World} w @param {string} q */
+const counted = (w, q) => { const [row] = w.rows(q); assert.ok(row, "a count's row"); return row.c; };
+/** R46's three keys of record-core's counts. @param {{[figure: string]: number | null}} c */
 const pick = (c) => Object.fromEntries(["monitorFired", "monitorTickEpoch", "monitorAddressType"].map((k) => [k, c[k]]));
