@@ -52,7 +52,7 @@ import { word } from "../setup-words/index.mjs";
 /** @import { NotAnAdmin } from '../member-roster/index.mjs' */
 /** @import { FilingTemplates } from '../filing-templates/index.mjs' */
 /** @import { AiAccounts } from '../ai-accounts/index.mjs' */
-/** @import { AiRuns, RunsSql, RunsEnv } from '../ai-runs/index.mjs' */
+/** @import { AiRuns, RunsSql, RunsEnv, PartAdmission } from '../ai-runs/index.mjs' */
 /** @import { UntestedLabel } from '../run-rules/test-bar.mjs' */
 /** @import { ProposalLabel } from '../record-grammar/labels.mjs' */
 /** @import { CheckRow } from './checks.mjs' */
@@ -140,14 +140,18 @@ import { word } from "../setup-words/index.mjs";
  *  @typedef {{readonly storage: WizardStorage, readonly env?: WizardEnv | null}} WizardHost */
 /** R23: the front door's finder and pointer, handed in at registration, each optional (K31's pattern).
  *  @typedef {{findExisting: ((message: string, viewer: unknown) => unknown) | null, pointer: ((viewer: unknown) => unknown) | null}} Door */
+/** What this module reads of ai-accounts (its R7): the keep-away, where it answers one (R24, R27).
+ *  @typedef {{readonly aiKeptAway?: unknown}} KeepAwayReader */
+/** What this module reads of ai-runs (its R78): whether the writing-help part is admitted, and whether this is a test
+ *  instance (R34). @typedef {{readonly partAdmitted: (part: unknown) => PartAdmission, readonly testInstance: () => boolean}} RunsReader */
 /** What `wizardScriptsOf` is handed beside the host, each reached on the same host unless given.
  *  @typedef {{readonly storage?: WizardStorage, readonly record?: RecordCore, readonly membership?: Membership,
- *    readonly filingTemplates?: FilingTemplates | null, readonly accounts?: AiAccounts | (() => AiAccounts) | null,
- *    readonly aiRuns?: AiRuns | (() => AiRuns) | null, readonly now?: (() => unknown) | null, readonly env?: WizardEnv | null}} WizardDeps */
+ *    readonly filingTemplates?: FilingTemplates | null, readonly accounts?: KeepAwayReader | (() => KeepAwayReader) | null,
+ *    readonly aiRuns?: RunsReader | (() => RunsReader) | null, readonly now?: (() => unknown) | null, readonly env?: WizardEnv | null}} WizardDeps */
 /** What `new WizardScripts` is handed: the storage and the services, with the rest of `WizardDeps`.
  *  @typedef {{readonly storage: WizardStorage, readonly record: RecordCore, readonly membership: Membership,
- *    readonly filingTemplates?: FilingTemplates | null, readonly accounts?: AiAccounts | (() => AiAccounts) | null,
- *    readonly aiRuns?: AiRuns | (() => AiRuns) | null, readonly now?: (() => unknown) | null, readonly env?: WizardEnv | null}} WizardParts */
+ *    readonly filingTemplates?: FilingTemplates | null, readonly accounts?: KeepAwayReader | (() => KeepAwayReader) | null,
+ *    readonly aiRuns?: RunsReader | (() => RunsReader) | null, readonly now?: (() => unknown) | null, readonly env?: WizardEnv | null}} WizardParts */
 /** R5: who contributed to a version: a member who revised it or whose proposal was adopted, or an adopted proposal's run.
  *  @typedef {{kind: "member", member: string, name: string, at: string, proposal?: string, label?: ProposalLabel<string> | null}
  *    | {kind: "run", proposal: string, run: string | null, model: string | null, label: ProposalLabel<string> | null, at: string}} Contributor */
@@ -738,9 +742,9 @@ export class WizardScripts {
     this.membership = membership;
     /** @type {FilingTemplates | null} */
     this.templates = filingTemplates;
-    /** @type {AiAccounts | (() => AiAccounts) | null} ai-accounts, or a function reaching it on first need */
+    /** @type {KeepAwayReader | (() => KeepAwayReader) | null} ai-accounts, or a function reaching it on first need */
     this.accounts = accounts;
-    /** @type {AiRuns | (() => AiRuns) | null} R34: likewise */
+    /** @type {RunsReader | (() => RunsReader) | null} R34: likewise */
     this.aiRuns = aiRuns;
     /** @type {(() => unknown) | null} */
     this.now = typeof now === "function" ? now : null;
@@ -784,8 +788,8 @@ export class WizardScripts {
   #keptAway() {
     try {
       if (typeof this.accounts === "function") this.accounts = this.accounts();
-      const c = this.accounts;
-      return c && typeof c.aiKeptAway === "function" ? c.aiKeptAway({ use: KEEP_AWAY_USE }) : KEPT_AWAY_UNREADABLE;
+      const read = this.accounts ? this.accounts.aiKeptAway : undefined;
+      return isFn(read) ? read.call(this.accounts, { use: KEEP_AWAY_USE }) : KEPT_AWAY_UNREADABLE;
     } catch { return KEPT_AWAY_UNREADABLE; }
   }
 
@@ -797,7 +801,7 @@ export class WizardScripts {
      ai-runs that cannot be reached answers null. Writes nothing; never throws. */
   /** @returns {Readonly<UntestedLabel> | null} */
   #untested() {
-    /** @type {AiRuns | null} */
+    /** @type {RunsReader | null} */
     let ai = null;
     try {
       if (typeof this.aiRuns === "function") this.aiRuns = this.aiRuns();
@@ -2073,7 +2077,7 @@ export class WizardScripts {
    *  R57). (T47; R34) That answer carries `untested`, the test-instance label as `ai-runs` answers it for the part
    *  `draft:own_words` (`#untested`), when the part is admitted on the exception, and nothing otherwise; no refusal
    *  carries it. Writes nothing. */
-  /** @param {HelpArgs} [args] @returns {PassedRefusal | WizardRefusal} */
+  /** @param {unknown} [args] `HelpArgs`; any other value asks for nothing @returns {PassedRefusal | WizardRefusal} */
   writingHelp(args = {}) {
     const { op = null, field = null, told = null, draftHeld = false, assistant = null } = isMembers(args) ? args : {};
     const away = this.#keptAway();
