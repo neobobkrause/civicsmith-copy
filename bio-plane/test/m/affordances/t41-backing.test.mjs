@@ -44,9 +44,9 @@ import * as aaFix from "../ai-accounts/fixture.mjs";
 test("R19: ai-accounts' projectaikeepaway, graded `reasoned` (op-grades R30), is refused when turned on without its reason with AI_KEEP_AWAY_NO_REASON (ai-accounts R22, R20's rule), in JUSTIFICATION_REFUSALS, and accepted with it", async () => {
   const w = await aaFix.world().group("ann", "bob");
   w.project("P", "ann");
-  /** @param {{reason?: string}} x the reason as the member gave it, or none */
-  const set = (x) => w.a.projectAiKeepAwaySet({ project: "P", on: true, by: "ann", ...x });
-  backed("projectaikeepaway", "AI_KEEP_AWAY_NO_REASON", set({ reason: "  " }), set({ reason: "The case's papers are sealed." }));
+  /** @param {string} reason the reason as the member gave it */
+  const set = (reason) => w.a.projectAiKeepAwaySet({ project: "P", on: true, by: "ann", reason });
+  backed("projectaikeepaway", "AI_KEEP_AWAY_NO_REASON", set("  "), set("The case's papers are sealed."));
 });
 
 /* ---- investigation (R1, R18) ---- */
@@ -58,12 +58,12 @@ test("R19: investigation's milestoneremove and milestoneitemremove, graded `reas
   const set = w.inv.milestoneSet({ project: P1, name: "Council vote", date: "2026-11-14", waitsOn: [Q1], by: ANN });
   if (set.ok !== true) assert.fail(JSON.stringify(set).slice(0, 300));
   const { milestone } = set;
-  /** @param {{reason?: string}} x the reason as the member gave it, or none */
-  const item = (x) => w.inv.milestoneItemRemove({ milestone, item: Q1, by: ANN, ...x });
-  backed("milestoneitemremove", "INVESTIGATION_NO_REASON", item({ reason: "" }), item({ reason: "We set this question aside." }));
-  /** @param {{reason?: string}} x the reason as the member gave it, or none */
-  const remove = (x) => w.inv.milestoneRemove({ milestone, by: ANN, ...x });
-  backed("milestoneremove", "INVESTIGATION_NO_REASON", remove({ reason: " " }), remove({ reason: "The meeting moved." }));
+  /** @param {string} reason the reason as the member gave it */
+  const item = (reason) => w.inv.milestoneItemRemove({ milestone, item: Q1, by: ANN, reason });
+  backed("milestoneitemremove", "INVESTIGATION_NO_REASON", item(""), item("We set this question aside."));
+  /** @param {string} reason the reason as the member gave it */
+  const remove = (reason) => w.inv.milestoneRemove({ milestone, by: ANN, reason });
+  backed("milestoneremove", "INVESTIGATION_NO_REASON", remove(" "), remove("The meeting moved."));
 });
 
 test("R19: investigation's projectclosewithgaps, graded `reasoned` (op-grades R30), is refused without its enumerated reason with CLOSE_BAD_REASON (investigation R18), in JUSTIFICATION_REFUSALS, and accepted with one", () => {
@@ -81,9 +81,10 @@ test("R19: investigation's projectclosewithgaps, graded `reasoned` (op-grades R3
   w.participant(P, "ann", { owner: true });
   w.drawn.set(P, [{ inquiry: Q1 }]);
   w.gapsOf.set(P, []);
-  /** @param {{reason?: string, note?: string}} x the reason and note as the member gave them, or none */
-  const close = (x) => w.inv.projectCloseWithGaps({ project: P, by: ANN, ...x });
-  backed("projectclosewithgaps", "CLOSE_BAD_REASON", close({}), close({ reason: "abandoned", note: "Nothing is left to try." }));
+  /** @param {{reason: string, note: string}} [account] the enumerated reason and its note as the member gave them, or none */
+  const close = (account) => (account === undefined ? w.inv.projectCloseWithGaps({ project: P, by: ANN })
+    : w.inv.projectCloseWithGaps({ project: P, by: ANN, reason: account.reason, note: account.note }));
+  backed("projectclosewithgaps", "CLOSE_BAD_REASON", close(), close({ reason: "abandoned", note: "Nothing is left to try." }));
 });
 
 /* ---- hypotheses (R18) ---- */
@@ -95,9 +96,9 @@ test("R19: hypotheses' hypothesissetaside, graded `reasoned` (op-grades R30), is
   const p = w.h.hypothesisPropose({ inquiry: hyFix.INQ, kind: "relation", statement: "E1 and E2 share an officer.",
     about: { from: hyFix.E1, to: hyFix.E2 }, how: "Two filings name the same treasurer.", false_alarm_rate: 0.12, run: "RUN-7" });
   assert.equal(p.ok, true, JSON.stringify(p).slice(0, 300));
-  /** @param {{reason?: string}} x the reason as the member gave it, or none */
-  const aside = (x) => w.h.hypothesisSetAside({ proposal: p.proposal, by: hyFix.ANN, ...x });
-  backed("hypothesissetaside", "PROPOSAL_NO_REASON", aside({ reason: "" }), aside({ reason: "The treasurer is a different person." }));
+  /** @param {string} reason the reason as the member gave it */
+  const aside = (reason) => w.h.hypothesisSetAside({ proposal: p.proposal, by: hyFix.ANN, reason });
+  backed("hypothesissetaside", "PROPOSAL_NO_REASON", aside(""), aside("The treasurer is a different person."));
 });
 
 /* ---- reading-guides (R3, R7) ---- */
@@ -106,13 +107,14 @@ import * as rgFix from "../reading-guides/fixture.mjs";
 test("R19: reading-guides' guidereview and guideretire, graded `reasoned` (op-grades R30), are refused without their reason with GUIDE_REASON_MISSING (reading-guides R3, R7), in JUSTIFICATION_REFUSALS, and accepted with it", () => {
   const w = rgFix.world();
   const id = w.draft();
-  /** @param {{reason?: string}} x the reason as the member gave it, or none */
-  const review = (x) => w.g.guideReview({ guide: id, verdict: "refuse", by: rgFix.BOB, ...x });
-  backed("guidereview", "GUIDE_REASON_MISSING", review({}), review({ reason: "The second item is too vague." }));
+  /** @param {string} [reason] the reason as the member gave it, or none */
+  const review = (reason) => (reason === undefined ? w.g.guideReview({ guide: id, verdict: "refuse", by: rgFix.BOB })
+    : w.g.guideReview({ guide: id, verdict: "refuse", by: rgFix.BOB, reason }));
+  backed("guidereview", "GUIDE_REASON_MISSING", review(), review("The second item is too vague."));
   const grp = w.groupGuide();
-  /** @param {{reason?: string}} x the reason as the member gave it, or none */
-  const retire = (x) => w.g.guideRetire({ guide: grp, by: rgFix.BOB, ...x });
-  backed("guideretire", "GUIDE_REASON_MISSING", retire({ reason: "" }), retire({ reason: "No longer read." }));
+  /** @param {string} reason the reason as the member gave it */
+  const retire = (reason) => w.g.guideRetire({ guide: grp, by: rgFix.BOB, reason });
+  backed("guideretire", "GUIDE_REASON_MISSING", retire(""), retire("No longer read."));
 });
 
 /* ---- steps (R24) ---- */
@@ -123,9 +125,10 @@ test("R19: steps' stepaccept, graded `reasoned` (op-grades R30), is refused when
   w.runs();
   const proposal = w.s.stepPropose({ place: { questions: [stepsFix.Q] }, work: "Call the vendor", why: "y", run: "RUN-1",
                                      by: stepsFix.AI }).proposal;
-  /** @param {{reason?: string}} x the reason as the member gave it, or none */
-  const own = (x) => w.s.stepAccept({ proposal, form: "own_instead", work: "Visit the office", by: stepsFix.ANN, ...x });
-  backed("stepaccept", "STEP_BAD_TEXT", own({}), own({ reason: "A call will not get the file." }));
+  /** @param {string} [reason] the reason as the member gave it, or none */
+  const own = (reason) => (reason === undefined ? w.s.stepAccept({ proposal, form: "own_instead", work: "Visit the office", by: stepsFix.ANN })
+    : w.s.stepAccept({ proposal, form: "own_instead", work: "Visit the office", by: stepsFix.ANN, reason }));
+  backed("stepaccept", "STEP_BAD_TEXT", own(), own("A call will not get the file."));
 });
 
 /* ---- the list ---- */
