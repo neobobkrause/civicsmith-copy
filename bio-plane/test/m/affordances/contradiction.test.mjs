@@ -38,7 +38,10 @@ test("R14: contradiction_inquiry is true on an inquiry whose document carries `c
   const a = factsOf(w);
   const taken = a.affordanceFacts({ target: inquiry, viewer: M1, identity: M1, author: M1 });
   assert.equal(taken.ok, true, JSON.stringify(taken).slice(0, 300));
-  assert.equal(w.fm(inquiry).contradiction?.candidate?.length, 64, "the document carries the link");
+  const link = w.fm(inquiry)?.contradiction;
+  if (!link || typeof link !== "object" || Array.isArray(link)) assert.fail(`the document carries the link: ${JSON.stringify(link)}`);
+  const linked = link.candidate;
+  assert.equal(typeof linked === "string" || Array.isArray(linked) ? linked.length : undefined, 64, "the document carries the link");
   assert.equal(taken.contradiction_inquiry, true);
   /* a plain inquiry, promoted through the same door with no `contradiction`: the one the take-up's legs rest on */
   const plainId = "INQ-2026-0009-plain";
@@ -80,6 +83,7 @@ test("R20 R10: contradictionresolve's method answers a machine author MACHINE_CA
   const { w, inquiry } = takenUp();
   for (const author of ["class:ai", "class:ai/tok1", "token:member"]) {
     const r = w.c.resolve({ inquiry, resolution: { kind: "irreconcilable" }, conclusion: "c", viewer: M1, author });
+    if (!("reason" in r)) assert.fail(`${author}: ${JSON.stringify(r).slice(0, 300)}`);
     assert.equal(r.reason, MACHINE_REFUSALS.contradictionresolve, author);
   }
   const f = factsOf(w).affordanceFacts({ target: inquiry, viewer: M1, identity: M1, author: "class:ai" });
@@ -93,6 +97,7 @@ test("R19: contradictiondismiss, graded `reasoned`, is refused without the lead'
   assert.equal(RUNGS.contradictiondismiss, "reasoned");
   for (const reason of NO_WHY) {
     const r = w.c.dismiss({ candidate: lead, reason, viewer: M1, author: M1 });
+    if (!("reason" in r)) assert.fail(`${JSON.stringify(reason)}: ${JSON.stringify(r).slice(0, 200)}`);
     assert.ok(JUSTIFICATION_REFUSALS.includes(r.reason), `${JSON.stringify(reason)}: ${JSON.stringify(r).slice(0, 200)}`);
   }
   assert.equal(w.c.dismiss({ candidate: lead, reason: "not_same_matter", viewer: M1, author: M1 }).ok, true);
@@ -104,8 +109,10 @@ test("R19: contradictionclarify, graded `reasoned`, is refused without its expla
     const w = seeded();
     const duty = cand(w, "K2", "record");
     const differs = w.c.clarify({ candidate: duty, choice: "differs", coordinates: ["scope"], explanation: why, viewer: M1, author: M1 });
+    if (!("reason" in differs)) assert.fail(`differs ${JSON.stringify(why)}: ${JSON.stringify(differs).slice(0, 200)}`);
     assert.ok(JUSTIFICATION_REFUSALS.includes(differs.reason), `differs ${JSON.stringify(why)}: ${JSON.stringify(differs).slice(0, 200)}`);
     const wrong = w.c.clarify({ candidate: duty, choice: "one_wrong", wrongSide: "a", reason: why, viewer: M1, author: M1 });
+    if (!("reason" in wrong)) assert.fail(`one_wrong ${JSON.stringify(why)}: ${JSON.stringify(wrong).slice(0, 200)}`);
     assert.ok(JUSTIFICATION_REFUSALS.includes(wrong.reason), `one_wrong ${JSON.stringify(why)}: ${JSON.stringify(wrong).slice(0, 200)}`);
   }
   const w = seeded();
@@ -124,6 +131,7 @@ test("R19: contradictiontakeup, graded `reasoned`, is refused without the member
   assert.equal(RUNGS.contradictiontakeup, "reasoned");
   for (const question of [...NO_WHY, null]) {
     const r = w.c.takeUp({ candidate: duty, question, frame: "a", viewer: M1, author: M1 });
+    if (!("reason" in r)) assert.fail(`${JSON.stringify(question)}: ${JSON.stringify(r).slice(0, 200)}`);
     assert.ok(JUSTIFICATION_REFUSALS.includes(r.reason), `${JSON.stringify(question)}: ${JSON.stringify(r).slice(0, 200)}`);
   }
   assert.equal(w.c.takeUp({ candidate: duty, question: "Which holds?", frame: "b", viewer: M1, author: M1 }).ok, true);
@@ -138,6 +146,7 @@ test("R19: contradictionresolve, graded `reasoned`, concluding through basis-ver
   assert.equal(RUNGS.contradictionresolve, "reasoned");
   for (const conclusion of NO_WHY) {
     const r = w.c.resolve({ inquiry, resolution: { kind: "irreconcilable" }, conclusion, viewer: M1, author: M1 });
+    if (!("reason" in r)) assert.fail(`${JSON.stringify(conclusion)}: ${JSON.stringify(r).slice(0, 200)}`);
     assert.ok(JUSTIFICATION_REFUSALS.includes(r.reason), `${JSON.stringify(conclusion)}: ${JSON.stringify(r).slice(0, 200)}`);
   }
 });
@@ -148,6 +157,7 @@ test("R19: resolutiondefect, graded `reasoned`, is refused without its reason wi
   const args = { captureSha: "capA", ref: "ref:1", entityId: "E1", by: M1 };
   for (const reason of NO_WHY) {
     const r = w.entities.reportResolutionDefect({ ...args, reason });
+    if (!("reason" in r)) assert.fail(`${JSON.stringify(reason)}: ${JSON.stringify(r).slice(0, 200)}`);
     assert.ok(JUSTIFICATION_REFUSALS.includes(r.reason), `${JSON.stringify(reason)}: ${JSON.stringify(r).slice(0, 200)}`);
   }
   const ok = w.entities.reportResolutionDefect({ ...args, reason: "the reference names a different body" });
@@ -162,9 +172,13 @@ const halfHidden = () => {
   const hb = "PROJ-2026-0009-h"; w.project(hb, ["m2"]);
   const hid = sha("hidden"); w.content(hid, "capH", hb);
   w.leg(IQ.c, 2, "cuts_against", { content: hid, target: INFO.b });
-  const pair = w.c.pairs({ key: "K1", viewer: MACHINE }).pairs.find((p) => p.b.content_id === hid);
-  const half = w.c.propose({ run: RUN, proposedBy: "class:ai/t", viewer: MACHINE, caller: PRINCIPAL,
-                             proposals: [{ key: "K1", a: pair.a, b: pair.b, label: "record", reason: "r" }] }).candidates[0].candidate;
+  const pairs = w.c.pairs({ key: "K1", viewer: MACHINE });
+  if (!("pairs" in pairs)) assert.fail(JSON.stringify(pairs).slice(0, 300));
+  const pair = pairs.pairs.find((p) => p.b.content_id === hid);
+  const proposed = w.c.propose({ run: RUN, proposedBy: "class:ai/t", viewer: MACHINE, caller: PRINCIPAL,
+                                 proposals: [{ key: "K1", a: pair.a, b: pair.b, label: "record", reason: "r" }] });
+  if (!("candidates" in proposed)) assert.fail(JSON.stringify(proposed).slice(0, 300));
+  const half = proposed.candidates[0].candidate;
   const id = "INQ-2026-0600-half";
   const md = ["---", `id: ${id}`, "object_type: inquiry", "schema: inquiry@1", `title: "Q"`, "current_state: open",
     "prior_state: null", `created: "2026-09-27T00:00:00Z"`, `last_updated: "2026-09-27T00:00:00Z"`, "surfaced_by: human",
@@ -208,6 +222,7 @@ test("R8 R18: contradictionresolve is withheld from a viewer who cannot see both
   assert.ok(!offered(M1).includes("contradictionresolve"), offered(M1).join(","));
   assert.ok(!offered(M1).includes("conclude"), "nor conclude, which inquiry R47 refuses on it");
   const refused = w.c.resolve({ inquiry, resolution: { kind: "irreconcilable" }, conclusion: "both stand", viewer: M1, author: M1 });
+  if (!("code" in refused)) assert.fail(JSON.stringify(refused).slice(0, 300));
   assert.equal(refused.code, "NOT_A_CONTRADICTION_INQUIRY", JSON.stringify(refused).slice(0, 300));
   assert.ok(offered(M2).includes("contradictionresolve"), offered(M2).join(","));
   const ok = w.c.resolve({ inquiry, resolution: { kind: "irreconcilable" }, conclusion: "both stand", viewer: M2, author: M2 });
