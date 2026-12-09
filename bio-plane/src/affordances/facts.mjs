@@ -58,7 +58,7 @@ import { explainRefusal } from "../affordances.mjs";
 import { composedVocabularies, EVENTS_VOCABULARY_KEYS } from "./words.mjs";
 /** @import { Facts, FactsAnswer, FactsRefusal, FactsArgs, FactsExplainArgs, RosterFacts, ActionFacts, ActionEscalationFacts,
     ProfileVocabularies, ScreensAnswer, ExplainAnswer, AffordanceFactsService, AffordancesOps, EventsVocabularyKey,
-    Vocabulary, ProceedingKind } from "../affordances.mjs" */
+    Vocabulary, ProceedingKind, UnreadList } from "../affordances.mjs" */
 /** @import { RecordCore } from "../record-core/index.mjs" */
 /** @import { Connections } from "../connections/index.mjs" */
 /** @import { Citation } from "../citation/index.mjs" */
@@ -77,7 +77,7 @@ import { composedVocabularies, EVENTS_VOCABULARY_KEYS } from "./words.mjs";
 /** @import { View } from "../../../jurisdictions/types.mjs" */
 
 /** A list, as the language tells one (`Array.isArray`), its members not yet read.
- *  @param {unknown} v @returns {v is readonly unknown[]} */
+ *  @param {unknown} v @returns {v is UnreadList} */
 const isList = (v) => Array.isArray(v);
 
 /**

@@ -20,10 +20,11 @@ import { ACTS, CAPTURE_ACTS, PER_ITEM_ACTS, PER_ITEM_MAX, deriveActs, decorate, 
 /* K1601 (SKILLS #12 J1 (1)): `answers`' check family, which skills' `ask` layer carries in the pack. */
 import { ANSWERS_CHECKS } from "../answers/index.mjs";
 import { ACT_HELP } from "./act-help.mjs";
-/** @import { AnswerArgs, AffordancesAnswer, Facts, DoorStub, AffordancesDoor, PublishedAct, DecoratedAct } from "../affordances.mjs" */
+/** @import { AnswerArgs, AffordancesAnswer, Facts, DoorStub, AffordancesDoor, PublishedAct, DecoratedAct, UnreadList }
+    from "../affordances.mjs" */
 
 /** A list, as the language tells one (`Array.isArray`), its members not yet read.
- *  @param {unknown} v @returns {v is readonly unknown[]} */
+ *  @param {unknown} v @returns {v is UnreadList} */
 const isList = (v) => Array.isArray(v);
 
 const CATALOGUE_DETAIL = "pass target=<record id> for the acts available on that object right now; "

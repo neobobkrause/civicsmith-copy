@@ -145,6 +145,10 @@ import { word, hasWord } from "./setup-words/index.mjs";
    files bring them in by `@import`. ===== */
 /** @import { SqlValue } from "./membership/index.mjs" */
 /**
+ * A list as the language tells one (`Array.isArray`), its members not yet read.
+ * @typedef {readonly unknown[]} UnreadList
+ */
+/**
  * A set-application weight (R1): `refuse` stops the whole set on drift, `report` proceeds and says what moved, `single`
  * has no set, `per-item` applies each item on its own (D-126).
  * @typedef {"refuse" | "report" | "single" | "per-item"} Weight
@@ -234,18 +238,14 @@ import { word, hasWord } from "./setup-words/index.mjs";
  * @typedef {Facts & {ok: true, target: string}} FactsAnswer
  */
 /**
- * R13's refusal: no target, or a target absent or out of the viewer's sight, alike.
- * @typedef {Object} FactsRefusal
- * @property {false} ok
- * @property {string} reason `NO_TARGET` or `NO_SUCH_BUNDLE`
- * @property {string} [detail]
- * @property {string} [target]
+ * R13's refusal: no target (`NO_TARGET`, with its detail), or a target absent or out of the viewer's sight, alike
+ * (`NO_SUCH_BUNDLE`, naming the target asked, or naming none where the facts could not be asked).
+ * @typedef {{ok: false, reason: string, detail: string} | {ok: false, reason: string, target: string}
+ *   | {ok: false, reason: string}} FactsRefusal
  */
 /**
- * What an act expanded by R52 names: a clock proposal's key, or the purposes attachment admits at stage 7.
- * @typedef {Object} ActNamed
- * @property {string} [proposal]
- * @property {readonly string[]} [purposes]
+ * What an act expanded by R52 names: a clock proposal's key, or the purposes attachment admits at stage 7, or nothing.
+ * @typedef {{proposal: string} | {purposes: readonly string[]} | {}} ActNamed
  */
 /**
  * An object-directed act (R1, R8–R10): `applies(facts, type)` says whether it exists for an object as it stands, `type`
@@ -269,6 +269,8 @@ import { word, hasWord } from "./setup-words/index.mjs";
  * @property {string} label
  * @property {string} [prompt]
  * @property {undefined} [weight] a capture act carries no weight
+ * @property {undefined} [proposal] nor names a proposal
+ * @property {undefined} [purposes] nor purposes
  */
 /**
  * An act that takes a set under the `per-item` weight (D-126): its set key, identity shapes and shareable fields.
@@ -280,6 +282,8 @@ import { word, hasWord } from "./setup-words/index.mjs";
  * @property {string[][]} item_keys
  * @property {string[]} shared_keys
  * @property {undefined} [prompt] a set act carries no prompt
+ * @property {undefined} [proposal] nor names a proposal
+ * @property {undefined} [purposes] nor purposes
  */
 /**
  * Any act this module publishes, as `decorate` reads it: an act, a capture act or a set act; a member it does not
@@ -289,8 +293,8 @@ import { word, hasWord } from "./setup-words/index.mjs";
  * @property {string} label
  * @property {Weight | undefined} [weight]
  * @property {string | undefined} [prompt]
- * @property {string} [proposal]
- * @property {readonly string[]} [purposes]
+ * @property {string | undefined} [proposal]
+ * @property {readonly string[] | undefined} [purposes]
  */
 /**
  * The control plane's gate (R11), built from `NEEDS` and `SESSION_OPS`: the capability an op needs, and how it is
@@ -1008,7 +1012,7 @@ export const VOCABULARIES = {
 };
 
 /** A list, as the language tells one (`Array.isArray`), its members not yet read.
- *  @param {unknown} v @returns {v is readonly unknown[]} */
+ *  @param {unknown} v @returns {v is UnreadList} */
 const isList = (v) => Array.isArray(v);
 /** A kind list (R26): a list of kind names, at least one, each a non-empty string.
  *  @typedef {readonly string[]} KindList */
@@ -1187,7 +1191,7 @@ const edgesFrom = (f) =>
  * ids — reads as its length; anything else as null, which never narrows an act (R10): `retire`'s "no confirmed
  * citation into it" is withheld only on a stated count above zero, and an act that needs at least one of something
  * is offered only on a stated count. */
-/** @param {unknown} v @returns {number | null} */
+/** @param {Count | undefined} v @returns {number | null} */
 const countOf = (v) => typeof v === "number" && Number.isFinite(v) ? v : isList(v) ? v.length : null;
 
 /* PL-2 / IS-2. `edgesFrom` one construct down: does ANY reading this question
