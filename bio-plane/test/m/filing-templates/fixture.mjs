@@ -17,19 +17,25 @@ import { filingTemplatesOf } from "../../../src/filing-templates/index.mjs";
 /** @import { RecordCore, MintExhausted } from "../../../src/record-core/index.mjs" */
 /** @import { Membership } from "../../../src/membership/index.mjs" */
 /** @import { FilingTemplates, TemplateRefusal, NoTemplateGrant, TemplatesListed, ProposalsListed, DraftArgs } from "../../../src/filing-templates/index.mjs" */
-/** @import { SQLInputValue } from "node:sqlite" */
 
 /** Any answer of this module's acts and reads: an answer (`ok: true`), or one of the refusals they answer.
  *  @typedef {{ok: true} | TemplateRefusal | NoTemplateGrant | MintExhausted} Answer */
 /** The answer, which the test expects to be no refusal: a refusal fails here, as reading through it would.
  *  @template {{ok: true}} T @param {T | TemplateRefusal | NoTemplateGrant | MintExhausted} r @returns {T} */
 export const okOf = (r) => { if (!r.ok) assert.fail(`refused: ${JSON.stringify(r).slice(0, 300)}`); return r; };
+/** Whether the answer is the one dead answer through a grant's door (R8), which no other refusal is.
+ *  @param {Answer} r @returns {r is NoTemplateGrant} */
+export const isDead = (r) => !r.ok && r.reason === "NO_TEMPLATE_GRANT";
+/** The dead answer through a grant's door, which the test expects. @param {Answer} r @returns {NoTemplateGrant} */
+export const deadOf = (r) => { if (!isDead(r)) assert.fail(`not the dead answer: ${JSON.stringify(r).slice(0, 300)}`); return r; };
 /** One of this module's refusals, which the test expects: an answer fails here, as reading a refusal's fields through it
- *  would, and so does the mint running out, which no test expects.
+ *  would, and so do the mint running out, which no test expects, and the dead answer through a grant's door.
  *  @param {Answer} r @returns {Readonly<TemplateRefusal>} */
 export const refusalOf = (r) => {
   if (r.ok) assert.fail(`answered: ${JSON.stringify(r).slice(0, 300)}`);
-  if (r.reason === "MINT_EXHAUSTED") assert.fail("the mint ran out");
+  /* record-core's MintExhausted is the one refusal naming the prefix whose ids ran out */
+  if ("prefix" in r) assert.fail(`the mint ran out: ${JSON.stringify(r).slice(0, 300)}`);
+  if (isDead(r)) assert.fail("the dead answer through a grant's door (deadOf reads it)");
   return r;
 };
 /** The templates `templatesFor` lists, which the test expects (not its open proposals, not a refusal).
@@ -66,7 +72,7 @@ const present = (v) => { if (v === null || v === undefined) throw new TypeError(
 
 /** A value bound to a statement: a boolean as 1 or 0, an absent value as null, the rest as node:sqlite takes them; any
  *  other value node:sqlite cannot bind is refused here, as it would refuse it.
- *  @param {unknown} v @returns {SQLInputValue} */
+ *  @param {unknown} v @returns {null | number | bigint | string | Uint8Array} */
 const bind = (v) => {
   if (v === undefined) return null;
   if (typeof v === "boolean") return v ? 1 : 0;
@@ -240,7 +246,7 @@ export function world({ profiles = [TEST], jur = null, before = null } = {}) {
   if (typeof before === "function") before(w);
   const now = () => Date.parse(clock.now);
   /** @type {FilingTemplates} */
-  const ft = filingTemplatesOf(host, jur ? { record, membership, now, jurisdictions: jur } : { record, membership, now });
+  const ft = jur ? filingTemplatesOf(host, { record, membership, now, jurisdictions: jur }) : filingTemplatesOf(host, { record, membership, now });
   return Object.assign(w, { ft });
 }
 

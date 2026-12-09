@@ -2,7 +2,7 @@
    module's interface. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { seeded, world, draft, approved, V, MACHINE, TEST, TEXT, sha, secret, okOf, refusalOf, listedOf } from "./fixture.mjs";
+import { seeded, world, draft, approved, V, MACHINE, TEST, TEXT, sha, secret, okOf, refusalOf, listedOf, isDead } from "./fixture.mjs";
 import * as ft from "../../../src/filing-templates/index.mjs";
 import * as jurisdictions from "../../../../jurisdictions/index.mjs";
 import { word, localize } from "../../../src/setup-words/index.mjs";
@@ -168,7 +168,7 @@ test("R23 each refusal carries its row {check, where, translation} from this mod
     w.ft.templatesFor({ state: "x", viewer: A }), w.ft.offeredVersion({ template: draft(w).template, viewer: A }), ft.noTemplateGrant(),
     w.ft.templatePropose({ proposer: "" }), w.ft.templateGrantRevoke({ grant: "x", by: A, viewer: A }),
     w.ft.offeredVersion({ viewer: A }), w.ft.offeredVersion({ name: "bad", viewer: A })];
-  for (const r of answers.map((x) => refusalOf(x))) assert.deepEqual([r.code, r.check, r.translation], [r.reason, row(r.reason).check, row(r.reason).translation], r.reason);
+  for (const r of answers.map((x) => (isDead(x) ? x : refusalOf(x)))) assert.deepEqual([r.code, r.check, r.translation], [r.reason, row(r.reason).check, row(r.reason).translation], r.reason);
   /* the moved rows' renamed codes are not filings' old ones */
   assert.equal(ROWS.get("MACHINE_CANNOT_SAVE_TEMPLATE"), undefined);
   assert.equal(ROWS.get("TEMPLATE_KIND_TIER3"), undefined);

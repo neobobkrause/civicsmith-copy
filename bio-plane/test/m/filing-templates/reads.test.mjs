@@ -1,7 +1,7 @@
 /* filing-templates: the reads (R14, R15, R20, R24, R25), at the module's interface. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { seeded, world, draft, approved, V, MACHINE, TEST, HARBOUR, TEXT, sha, secret, twoProfiles, reviewedOf, attributed, PROFILE_IDS, PRO_REVIEW, okOf, refusalOf, listedOf, proposalsOf } from "./fixture.mjs";
+import { seeded, world, draft, approved, V, MACHINE, TEST, HARBOUR, TEXT, sha, secret, twoProfiles, reviewedOf, attributed, PROFILE_IDS, PRO_REVIEW, okOf, refusalOf, listedOf, proposalsOf, deadOf } from "./fixture.mjs";
 /** @import { TemplatesListed, ProposalsListed, TemplateRefusal, ReviewsAsked, OfferArgs } from "../../../src/filing-templates/index.mjs" */
 import * as ft from "../../../src/filing-templates/index.mjs";
 import * as jurisdictions from "../../../../jurisdictions/index.mjs";
@@ -116,7 +116,7 @@ test("R14 templateRead answers one version (the latest approved by default) with
   refused(w.ft.templateRead({ template: a.template, version: 9, viewer: A }), "NO_SUCH_TEMPLATE");
   w.ft.templateReviewGrant({ version: two.version, recipient: "R", organisation: "O", secretSha: secret("g"), by: A, viewer: A });
   assert.equal(okOf(w.ft.templateRead({ secretSha: secret("g") })).version.id, two.version);
-  assert.equal(refusalOf(w.ft.templateRead({ version: a.version, secretSha: secret("g") })).reason, "NO_TEMPLATE_GRANT");
+  assert.equal(deadOf(w.ft.templateRead({ version: a.version, secretSha: secret("g") })).reason, "NO_TEMPLATE_GRANT");
 });
 
 test("R15 the profile's templates are read as approved versions of origin profile, scope group, their profiles the profile they are in, with the attribution it carries; derivable and commentable, never revised, reviewed, approved or retired", () => {
@@ -271,12 +271,11 @@ test("R24 a project's template is seen by whoever may see the project; group and
      template is absent from every read and act, as for dave, and no count names it */
   const E = V("erin");
   for (const viewer of [E, "admin", "member:admin"]) {
-    const as = { viewer };
-    assert.deepEqual(ids(w.ft.templatesFor(as)).sort(), [...PROFILE_IDS].sort(), viewer);
-    assert.equal(proposalsOf(w.ft.templatesFor({ state: "proposed", ...as })).proposals.length, 0, viewer);
-    for (const r of [w.ft.templateRead({ template: a.template, ...as }), w.ft.offeredVersion({ template: a.template, ...as }),
-                     w.ft.templateComments({ template: a.template, ...as })])
-      assert.deepEqual(code(r), code(w.ft.templateRead({ template: "TPL-2026-0000", ...as })), `${viewer}: absent and hidden, one answer`);
+    assert.deepEqual(ids(w.ft.templatesFor({ viewer })).sort(), [...PROFILE_IDS].sort(), viewer);
+    assert.equal(proposalsOf(w.ft.templatesFor({ state: "proposed", viewer })).proposals.length, 0, viewer);
+    for (const r of [w.ft.templateRead({ template: a.template, viewer }), w.ft.offeredVersion({ template: a.template, viewer }),
+                     w.ft.templateComments({ template: a.template, viewer })])
+      assert.deepEqual(code(r), code(w.ft.templateRead({ template: "TPL-2026-0000", viewer })), `${viewer}: absent and hidden, one answer`);
   }
   refused(w.ft.templateApprove({ version: a.version, widen: true, by: E, viewer: E }), "NO_SUCH_TEMPLATE");
   /* negative controls: an invited administrator sees it whole; so does an administrator, and the founder, of a
