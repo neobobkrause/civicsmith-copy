@@ -35,7 +35,7 @@ const carried = (id) => { const s = wz.SCREEN_REGISTRY.find((x) => x.id === id);
 
 test("R50 (T51 fix round 6; G53; K4691; amends R49) the vendored registry.json is the design's registry.json on the tranche, byte for byte, so a design-files merge that moves the registry fails here until the generated registry is re-taken (the gap: the screens' contract tests read the design file, the shell reads the generated copy)", () => {
   assert.equal(read("registry.json"), readFileSync(DESIGN_REGISTRY, "utf8"));
-  assert.equal(wz.SCREEN_REGISTRY_SOURCE.sha256, createHash("sha256").update(readFileSync(DESIGN_REGISTRY, "utf8"), "utf8").digest("hex"), "and the generated registry names that file's sha256");
+  assert.equal(wz.SCREEN_REGISTRY_SOURCE.sha256, createHash("sha256").update(readFileSync(DESIGN_REGISTRY, "utf8")).digest("hex"), "and the generated registry names that file's sha256");
 });
 
 test("R50 (T51 fix round 6; G53; DEC-419; amends R49) the registry re-taken at f72b2f8a4c (84 screens and 609 acts, kept whole beside the carried file) and carried on at the pin R53 names: projectjoin is a registered act on start-send, request and action; the new screen registers has no page and registers its declared acts; every act the earlier file at 43379a1a44 registered is still registered; build-data.mjs --check passes", () => {
