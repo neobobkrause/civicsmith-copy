@@ -3036,7 +3036,7 @@ export class Monitoring {
    *  true, bundle_id, state}`, or `{ok: false, reason, detail}` with the promotion's refusal relayed; never throws. */
   /** R28, R65: the request new bytes land for: its id, its bundle, its locators in order and its target's text.
    *  @typedef {{readonly id: string, readonly bundle: string, readonly locators: readonly string[],
-   *  readonly target: string | null}} LandRequest */
+   *  readonly target?: string | null | undefined}} LandRequest */
   /** R28, R65: what filed the bytes: the locator, and capture's `document` for it.
    *  @typedef {{readonly locator: string, readonly doc: CaptureDocument}} LandFiled */
   /** R65: the words a sweep's landing gives its bundle in place of a named request's.
@@ -3333,9 +3333,9 @@ export class Monitoring {
              findings: [finding] };
   }
 
-  /** @import { AuditImage } from "../record-core/index.mjs" */
   /** R42: C-18.5 in the audit over one bundle image (record-core R59), as `checkBundle` ran it.
-   *  @param {AuditImage} image @returns {GatheringFinding[]} */
+   *  @param {{readonly files: Map<string, string>}} image its files by path, as record-core's audit image carries them
+   *  @returns {GatheringFinding[]} */
   audit(image) {
     const files = image && image.files instanceof Map ? image.files : null;
     if (!files) return [];
