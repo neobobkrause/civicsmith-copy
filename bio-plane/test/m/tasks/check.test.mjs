@@ -4,7 +4,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { world, NOW, iso, projectOf } from "./world.mjs";
+import { world, NOW, iso, projectOf, first, firstTwo, present, historyOf } from "./world.mjs";
+/** @import { Reads, DbRow } from "./world.mjs" */
 import { CHECK_REQUEST_CHECKS, TASK_ACTOR_CHECKS, TASKS_TABLES, tasksOps } from "../../../src/tasks/index.mjs";
 import { MACHINE_CLASS_PREFIX } from "../../../src/record-grammar/index.mjs";
 
@@ -29,11 +30,21 @@ function seeded() {
   w.run(`UPDATE members SET status='revoked' WHERE member_id='gone'`);
   return w;
 }
+/** @template R @param {{t: {checkRequest: (args: object) => R}}} w @param {object} [a] @returns {R} */
 const ask = (w, a = {}) => w.t.checkRequest({ target: FIND, label: "CPA", by: "olga", viewer: "member:olga", now: iso(NOW), ...a });
 /* every row of every table this module writes, so an act that must write nothing is shown to have written nothing */
+/** @param {Reads} w */
 const snapshot = (w) => TASKS_TABLES.map((t) => w.all(`SELECT * FROM ${t} ORDER BY 1, 2`));
+/** @param {Reads} w @param {unknown} request */
 const todos = (w, request) => w.all(`SELECT t.* FROM check_todos c JOIN tasks t ON t.id = c.task WHERE c.request=? ORDER BY t.assignee`, request);
+/** A code of this module's C-138 family. @typedef {keyof typeof CHECK_REQUEST_CHECKS} CheckCode */
+/** @param {CheckCode} code */
 const row = (code) => CHECK_REQUEST_CHECKS[code];
+/* a refusal as the acts answer it, by the members this reads */
+/**
+ * @param {{ok?: unknown, reason?: unknown, code?: unknown, check?: unknown, translation?: unknown, detail?: unknown}} r
+ * @param {CheckCode} code
+ */
 function refused(r, code) {
   assert.deepEqual([r.ok, r.reason, r.code, r.check, r.translation], [false, code, code, row(code).check, row(code).translation], JSON.stringify(r));
   assert.equal(typeof r.detail, "string");
@@ -68,6 +79,7 @@ test("R13: checkRequest's refusals in order, each writing nothing", () => {
   for (const label of ["", "   "]) {
     const r = ask(w, { label });
     assert.deepEqual(r, w.membership.checkAddressees({ target: FIND, label }));
+    assert.ok(!Array.isArray(r), "membership's refusal, not a list of addressees");
     assert.equal(r.code, "EXPERTISE_NO_LABEL");
   }
   // a named member who is not active, not a member, or cannot see the target
@@ -112,7 +124,9 @@ test("R13 (D54; K2408, K2442): an administrator, the founder included, neither i
 
 test("R13: a request by label addresses, at that instant, exactly whom membership R106 answers; it answers the number, never names", () => {
   const w = seeded();
-  const expect = w.membership.checkAddressees({ target: FIND, label: "CPA" }).map((a) => a.memberId);
+  const addressees = w.membership.checkAddressees({ target: FIND, label: "CPA" });
+  assert.ok(Array.isArray(addressees), "membership's addressees, not a refusal");
+  const expect = addressees.map((a) => a.memberId);
   assert.deepEqual(expect, ["cpa1", "cpa2"], "fixture: cpa3 cannot see, gone is revoked");
   const r = ask(w, { label: "  CPA  ", note: `  ${"n".repeat(1000)}  ` });
   assert.deepEqual(Object.keys(r).sort(), ["addressed", "at", "ok", "request"]);
@@ -130,7 +144,7 @@ test("R13: a request by label addresses, at that instant, exactly whom membershi
   assert.equal(todos(w, r.request).length, 2);
   const none = ask(w, { label: "Actuary", note: "   " });
   assert.deepEqual([none.ok, none.addressed], [true, 0]);
-  assert.equal(w.all(`SELECT note FROM check_requests WHERE request=?`, none.request)[0].note, null, "an empty note reads as null");
+  assert.equal(first(w.all(`SELECT note FROM check_requests WHERE request=?`, none.request), "note").note, null, "an empty note reads as null");
 });
 
 test("R13: a request may name one member instead (DEC-135 (6)); that member alone is addressed", () => {
@@ -149,10 +163,12 @@ test("R13: a request may name one member instead (DEC-135 (6)); that member alon
 test("R14: each addressee holds a To do (kind check-requested, assigned, role member, open) that R2 and R6 answer to them and to no one R9 withholds it from", () => {
   const w = seeded();
   const r = ask(w);
-  const [t1, t2] = todos(w, r.request);
-  for (const [t, m] of [[t1, "cpa1"], [t2, "cpa2"]]) {
+  const [t1, t2] = firstTwo(todos(w, r.request));
+  /** @type {[DbRow, string][]} */
+  const addressed = [[t1, "cpa1"], [t2, "cpa2"]];
+  for (const [t, m] of addressed) {
     assert.deepEqual([t.kind, t.refers_to, t.assignee, t.assignee_role, t.status], ["check-requested", FIND, m, "member", "open"]);
-    assert.match(t.id, /^TASK-2026-\d{4}-check$/);
+    assert.match(String(t.id), /^TASK-2026-\d{4}-check$/);
     const mine = w.t.taskList({ viewer: `member:${m}`, assignee: m });
     assert.deepEqual(mine.tasks.map((x) => x.id), [t.id], "R2 answers it to the addressee");
     assert.deepEqual(w.t.recentTasks({ viewer: `member:${m}`, assignees: [m], statuses: ["open"] }).map((x) => x.id), [t.id], "and R6");
@@ -166,7 +182,7 @@ test("R14: each addressee holds a To do (kind check-requested, assigned, role me
   w.task("TASK-2026-0101-a", FIND);
   assert.throws(() => w.task("TASK-2026-0102-b", FIND), /UNIQUE/);
   assert.equal(ask(w).ok, true, "a second request on the same target adds To dos beside the first's");
-  assert.equal(w.all(`SELECT count(*) c FROM tasks WHERE kind='check-requested' AND status='open' AND refers_to=?`, FIND)[0].c, 4);
+  assert.equal(first(w.all(`SELECT count(*) c FROM tasks WHERE kind='check-requested' AND status='open' AND refers_to=?`, FIND), "c").c, 4);
 });
 
 test("R14: checkTake's refusals, each writing nothing; NO_SUCH_CHECK_REQUEST is one answer for an absent request and one whose target the taker may not see", () => {
@@ -184,17 +200,17 @@ test("R14: checkTake's refusals, each writing nothing; NO_SUCH_CHECK_REQUEST is 
 test("R14: any active member who can see the target may take it, addressed or not; the others' To do closes in the same act, naming the taker", () => {
   const w = seeded();
   const r = ask(w);
-  const [t1, t2] = todos(w, r.request);
+  const [t1, t2] = firstTwo(todos(w, r.request));
   const at = iso(NOW + 5000);
   const took = w.t.checkTake({ request: r.request, by: "plain", now: at });   // not addressed: expertise gates nothing
   assert.deepEqual([took.ok, took.request, took.target, took.taken], [true, r.request, FIND, { handle: "h-plain", at }]);
   const all = todos(w, r.request);
-  const mine = all.find((t) => t.assignee === "plain");
+  const mine = present(all.find((t) => t.assignee === "plain"), "id");
   assert.deepEqual([mine.id, mine.status, mine.kind, mine.refers_to], [took.todo, "open", "check-requested", FIND], "created for a taker who held none");
   for (const t of [t1, t2]) {
-    const now = all.find((x) => x.id === t.id);
+    const now = present(all.find((x) => x.id === t.id), "status");
     assert.deepEqual([now.status, now.resolved_at], ["resolved", at]);
-    assert.deepEqual(JSON.parse(now.history).at(-1), { at, event: "taken", actor: "plain", handle: "h-plain" });
+    assert.deepEqual(historyOf(now.history).at(-1), { at, event: "taken", actor: "plain", handle: "h-plain" });
   }
   // so R6's resolvedTasks (and queue R39 through it) answers each as closed by the member who took it
   const closed = w.t.resolvedTasks({ viewer: "member:cpa1", since: iso(NOW) }).find((x) => x.id === t1.id);
@@ -213,7 +229,7 @@ test("R14: any active member who can see the target may take it, addressed or no
 test("R14: an addressee who takes keeps their own To do open; exactly one take succeeds, however many arrive", () => {
   const w = seeded();
   const r = ask(w);
-  const [t1, t2] = todos(w, r.request);
+  const [t1, t2] = firstTwo(todos(w, r.request));
   const answers = ["cpa2", "cpa1", "plain", "olga", "cpa2"].map((by) => w.t.checkTake({ request: r.request, by, now: iso(NOW + 1) }));
   assert.equal(answers.filter((a) => a.ok && !a.already).length, 1, "one take succeeds");
   assert.deepEqual(answers.map((a) => a.code ?? (a.already ? "already" : "taken")),
@@ -233,7 +249,7 @@ test("R14: an addressee who takes keeps their own To do open; exactly one take s
 test("R3: a check's To do is never forwarded (CHECK_NOT_FORWARDED), by its holder or an administrator; nothing changes", () => {
   const w = seeded();
   const r = ask(w);
-  const [t1] = todos(w, r.request);
+  const t1 = first(todos(w, r.request), "id");
   const before = snapshot(w);
   for (const actor of ["cpa1", "ada", "plain"]) {
     const f = w.t.taskForward({ id: t1.id, to: "plain", actor });
@@ -250,7 +266,7 @@ test("R3: a check's To do is never forwarded (CHECK_NOT_FORWARDED), by its holde
 test("R3: taskResolve by an addressee who has not taken it closes that To do only; the request stays open to the others", () => {
   const w = seeded();
   const r = ask(w);
-  const [t1, t2] = todos(w, r.request);
+  const [t1, t2] = firstTwo(todos(w, r.request));
   const at = iso(NOW + 100);
   // the fence of R3 holds as for any task: another member may not
   const ny = w.t.taskResolve({ id: t1.id, actor: "plain" });
@@ -259,18 +275,18 @@ test("R3: taskResolve by an addressee who has not taken it closes that To do onl
   assert.deepEqual(w.t.taskResolve({ id: t1.id, actor: "cpa1", now: at }), { ok: true, id: t1.id, status: "resolved", resolved_at: at });
   const after = todos(w, r.request);
   assert.deepEqual(after.map((t) => [t.assignee, t.status]), [["cpa1", "resolved"], ["cpa2", "open"]]);
-  assert.deepEqual(JSON.parse(after[0].history).at(-1), { at, event: "resolved", actor: "cpa1" });
+  assert.deepEqual(historyOf(first(after, "history").history).at(-1), { at, event: "resolved", actor: "cpa1" });
   assert.equal(w.t.taskResolve({ id: t1.id, actor: "cpa1" }).already, true, "once");
   assert.equal(w.t.checkRequests({ viewer: "member:olga" }).requests[0].taken, null, "the request is untaken");
   // the one who closed theirs may still take it (any member who can see the target), and gets a To do again
   const took = w.t.checkTake({ request: r.request, by: "cpa1", now: iso(NOW + 200) });
   assert.equal(took.ok, true);
   assert.notEqual(took.todo, t1.id);
-  assert.equal(todos(w, r.request).find((t) => t.id === t2.id).status, "resolved", "the other's closed by the take");
+  assert.equal(present(todos(w, r.request).find((t) => t.id === t2.id), "status").status, "resolved", "the other's closed by the take");
   // an administrator who sees the target may close an addressee's untaken To do, as any task's; one neither invited nor
   // joined to the hidden project does not see it, and is answered as for no task (K2575, D54)
   const r2 = ask(w);
-  const t3 = todos(w, r2.request)[0].id;
+  const t3 = first(todos(w, r2.request), "id").id;
   assert.deepEqual(w.t.taskResolve({ id: t3, actor: "ada" }), { ok: false, reason: "NO_SUCH_TASK" });
   w.join(PRJ, "ada", { state: "invited" });
   assert.equal(w.t.taskResolve({ id: t3, actor: "ada" }).ok, true);
@@ -290,7 +306,7 @@ test("R3: the taker's To do closes only by R15's record: taskResolve on it is re
   assert.equal(w.t.taskResolve({ id: took.todo, actor: "plain" }).code, "TASK_NOT_YOURS", "the fence is asked first");
   assert.deepEqual(snapshot(w), before);
   assert.equal(w.t.checkRecord({ request: r.request, verdict: "check", by: "cpa1" }).ok, true);
-  assert.equal(w.all(`SELECT status FROM tasks WHERE id=?`, took.todo)[0].status, "resolved", "closed by the record");
+  assert.equal(first(w.all(`SELECT status FROM tasks WHERE id=?`, took.todo), "status").status, "resolved", "closed by the record");
   assert.equal(w.t.taskResolve({ id: took.todo, actor: "cpa1" }).already, true, "and then reads as resolved");
 });
 
@@ -323,6 +339,7 @@ test("R15: checkRecord's refusals in order, each writing nothing", () => {
 
 test("R15: the record carries the checker's handle by value and expertise as membership R24 answers it at that instant: confirmed, self-declared or null; one per request", () => {
   const w = seeded();
+  /** @type {[string, string | null][]} */
   const cases = [["cpa2", "confirmed"], ["cpa1", "self-declared"], ["plain", null]];
   for (const [by, expertise] of cases) {
     const r = ask(w);
@@ -361,6 +378,7 @@ test("R15: the check gates nothing: no capability, sight, grade or act changes w
   const w = seeded();
   const r = ask(w);
   w.t.checkTake({ request: r.request, by: "cpa2" });
+  /** @param {Reads} x */
   const others = (x) => x.all(`SELECT name FROM sqlite_master WHERE type='table' AND name NOT IN (${TASKS_TABLES.map(() => "?").join(",")})
                                 AND name NOT LIKE 'sqlite_%' ORDER BY name`, ...TASKS_TABLES)
     .map(({ name }) => [name, x.all(`SELECT * FROM "${name}"`)]);
@@ -422,7 +440,9 @@ test("R16, R9: a request whose target the viewer may no longer see is left out a
 test("R16: checksOf answers every check on a target oldest first, to a viewer who can see it; else [] as for a target with none", () => {
   const w = seeded();
   const recs = [];
-  for (const [i, by] of [[2, "cpa2"], [1, "cpa1"]]) {
+  /** @type {[number, string][]} */
+  const takers = [[2, "cpa2"], [1, "cpa1"]];
+  for (const [i, by] of takers) {
     const r = ask(w);
     w.t.checkTake({ request: r.request, by });
     const { ok, ...rec } = w.t.checkRecord({ request: r.request, verdict: "check", by, now: iso(NOW + i * 1000) });
@@ -463,7 +483,7 @@ test("R17: requests, takes and checks are append-only: no act updates or deletes
   const writes = w.statements.slice(mark).filter((q) => /\b(UPDATE|DELETE|REPLACE)\b/i.test(q) && /check_(requests|todos|takes|records)/.test(q));
   assert.deepEqual(writes, [], "only inserts reach this module's check tables");
   assert.deepEqual(w.all(`SELECT * FROM check_requests`), req);
-  assert.deepEqual([w.all(`SELECT count(*) c FROM check_takes`)[0].c, w.all(`SELECT count(*) c FROM check_records`)[0].c], [1, 1]);
+  assert.deepEqual([first(w.all(`SELECT count(*) c FROM check_takes`), "c").c, first(w.all(`SELECT count(*) c FROM check_records`), "c").c], [1, 1]);
 });
 
 test("R17 (Design Requirement 12): a machine never requests, takes or records a check, whatever its class", () => {
@@ -487,14 +507,14 @@ test("R17: each refusal R3 and R13–R15 add carries its row in this module's ow
     "CHECK_MEMBER_REFUSED", "CHECK_NOTE_TOO_LONG", "NO_SUCH_CHECK_REQUEST", "CHECK_ALREADY_TAKEN", "CHECK_NOT_YOURS",
     "CHECK_VERDICT_UNKNOWN", "CHECK_NO_REASON", "CHECK_REASON_TOO_LONG", "CHECK_ALREADY_RECORDED", "CHECK_NOT_FORWARDED",
     "CHECK_CLOSES_BY_RECORD"]);
-  assert.deepEqual(all.map((c) => CHECK_REQUEST_CHECKS[c].check), all.map((_, i) => `C-138.${i + 1}`), "numbered in order, no gap");
+  assert.deepEqual(Object.values(CHECK_REQUEST_CHECKS).map((r) => r.check), all.map((_, i) => `C-138.${i + 1}`), "numbered in order, no gap");
   const src = readFileSync(new URL("../../../src/tasks/index.mjs", import.meta.url), "utf8");
   for (const [code, r] of Object.entries(CHECK_REQUEST_CHECKS)) {
     assert.ok(Object.isFrozen(r) && r.translation.length > 20, code);
     assert.match(r.where, /^src\/tasks\/index\.mjs \S+ > is-[a-z-]+$/, code);
     const [fn, region] = r.where.replace("src/tasks/index.mjs ", "").split(" > ");
     const span = new RegExp(`DEC-49 REGION ${region}\\b([\\s\\S]*?)END DEC-49 REGION ${region}\\b`).exec(src);
-    assert.ok(span && span[1].includes(`"${code}"`), `${code} is answered inside its region ${region}`);
+    assert.ok(span && (span[1] ?? "").includes(`"${code}"`), `${code} is answered inside its region ${region}`);
     assert.ok(src.includes(`  ${fn}(`), `${fn} is a function of the module`);
   }
   // every refusal the five acts and R3's two arms can answer is a row here, or membership's own EXPERTISE_NO_LABEL
@@ -504,7 +524,7 @@ test("R17: each refusal R3 and R13–R15 add carries its row in this module's ow
   const answers = [ask(w, { by: MACHINE }), ask(w, { target: "INFO-2026-9999-none" }), ask(w, { by: "cpa1" }), ask(w, { label: null }),
     ask(w, { label: " " }), ask(w, { label: null, member: "gone" }), ask(w, { note: "x".repeat(1001) }),
     w.t.checkTake({ request: "none", by: "cpa1" })];
-  const todo = todos(w, r.request)[0];
+  const todo = first(todos(w, r.request), "id");
   answers.push(w.t.taskForward({ id: todo.id, to: "plain", actor: "cpa1" }));
   w.t.checkTake({ request: r.request, by: "cpa1" });
   answers.push(w.t.checkTake({ request: r.request, by: "cpa2" }), w.t.taskResolve({ id: todo.id, actor: "cpa1" }),
@@ -539,6 +559,12 @@ test("R17: no place is named in the check acts' behaviour or outward text", () =
 
 /* The control plane stamps a session's `by` in the viewer's form (`member:<id>`; the founder's bare `admin`, a machine's
    `class:<cls>`; admission's resolveSession, control-plane R53's `stampOf.by`) and the viewer likewise, in the address. */
+/**
+ * @template T
+ * @param {{t: T}} w
+ * @param {"checkrequest" | "checktake" | "checkrecord" | "checkrequests" | "checksof"} op
+ * @param {string | null} by @param {object} body
+ */
 const door = (w, op, by, body) => {
   const q = new URLSearchParams(); if (by !== null) { q.set("by", by); q.set("viewer", by); }
   return tasksOps(w.t, new URL(`http://do/x?${q}`), body)[op]();
@@ -548,11 +574,11 @@ test("R13–R16, R10 (K3145): through the door's stamping, `by=member:<id>` asks
   const w = seeded();
   const r = door(w, "checkrequest", "member:olga", { target: FIND, label: "CPA", note: "please" });
   assert.deepEqual([r.ok, r.addressed], [true, 2], JSON.stringify(r));
-  assert.equal(w.all(`SELECT by FROM check_requests WHERE request=?`, r.request)[0].by, "olga", "recorded under the member, folded once");
-  assert.equal(JSON.parse(todos(w, r.request)[0].history)[0].actor, "olga");
+  assert.equal(first(w.all(`SELECT by FROM check_requests WHERE request=?`, r.request), "by").by, "olga", "recorded under the member, folded once");
+  assert.equal(first(historyOf(first(todos(w, r.request), "history").history), "actor").actor, "olga");
   const took = door(w, "checktake", "member:cpa1", { request: r.request });
   assert.deepEqual([took.ok, took.taken.handle], [true, "h-cpa1"], JSON.stringify(took));
-  assert.equal(w.all(`SELECT taker FROM check_takes WHERE request=?`, r.request)[0].taker, "cpa1");
+  assert.equal(first(w.all(`SELECT taker FROM check_takes WHERE request=?`, r.request), "taker").taker, "cpa1");
   assert.equal(door(w, "checktake", "member:cpa1", { request: r.request }).already, true, "the taker again, by the same stamp");
   refused(door(w, "checktake", "member:cpa2", { request: r.request }), "CHECK_ALREADY_TAKEN");
   const rec = door(w, "checkrecord", "member:cpa1", { request: r.request, verdict: "concern", reason: "the sum" });

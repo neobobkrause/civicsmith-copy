@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { world, inbox, ev, host, NOW, iso, projectOf } from "./world.mjs";
+import { world, inbox, ev, host, NOW, iso, projectOf, present, first, firstTwo, historyOf } from "./world.mjs";
 import { homeOfHomed, sha } from "../provenance/fixtures.mjs";
 import { tasksOf, tasksOps, Tasks, TASK_DRAIN_BACKSTOP_MS, TASK_DRAIN_RETRY_LIMIT, QUEUE_MACHINE_CHECKS, TASK_ACTOR_CHECKS, QUEUE_INBOX_CHECKS, checkInboxGrammar,
          TASKS_TABLES, tasksOwns } from "../../../src/tasks/index.mjs";
@@ -13,11 +13,23 @@ import { noSuchMember, MEMBERSHIP_CHECKS } from "../../../src/membership/index.m
 import { schedulerOf } from "../../../src/scheduler/index.mjs";
 import { Connections } from "../../../src/connections/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
+/** @import { TaskEvent, LabelHomes } from "./world.mjs" */
+/** @import { Membership } from "../../../src/membership/index.mjs" */
+/** What a routing test's setting does to the world: its joins, its writes and membership's acts.
+ *  @typedef {{readonly join: (project: string, member: string, opts?: {owner?: boolean, state?: string}) => void, readonly run: (s: string, ...a: unknown[]) => unknown, readonly membership: Membership}} Setting */
+
+/* A provider's value handed on as it is: its kind left unstated until connections takes what this file hands it (its
+   RecordDep states `declareTable(owner, tables: unknown)`, which record-core's RecordCore cannot stand in for; ARCH, PR 2039:
+   a conversion leaves unstated what a provider cannot yet take). */
+/** @param v */
+const unstated = (v) => v;
 
 const DOC = "INFO-2026-0001-doc", DOC2 = "INFO-2026-0002-other", DOC3 = "INFO-2026-0003-third";
 const TEAM = projectOf("Team", ["a2"]);   // a2 is registered in the project the record mints, by provenance's real creation
 const PRJ = TEAM.projectId;
+/** @type {LabelHomes} */
 const HOMES = { a1: DOC, a2: TEAM, a3: DOC2 };
+/** @param {TaskEvent[]} [events] */
 const box = (events = []) => inbox(events, HOMES);
 
 test("R1: drain takes queued events in order; unfiled waits, a live task folds, a new one is routed owner, citing owner, admin, unassigned", () => {
@@ -46,7 +58,7 @@ test("R1: drain takes queued events in order; unfiled waits, a live task folds, 
   w.queue.push(ev("a1", "again"));
   const f = w.t.taskDrain({ actor: "alarm" });
   assert.deepEqual([f.folded, f.created], [[{ id: stored.id, refers_to: DOC }], []]);
-  const hist = JSON.parse(w.all(`SELECT history FROM tasks WHERE refers_to=?`, DOC)[0].history);
+  const hist = historyOf(first(w.all(`SELECT history FROM tasks WHERE refers_to=?`, DOC), "history").history);
   assert.deepEqual(hist.map((h) => h.event), ["created", "folded"]);
   w.run(`UPDATE tasks SET status='forwarded' WHERE id=?`, stored.id);
   w.queue.push(ev("a1", "third"));
@@ -67,7 +79,7 @@ test("R1: drain takes queued events in order; unfiled waits, a live task folds, 
   const w3 = box([ev("a3", "x".repeat(300))]); w3.bundle(DOC2);
   const bad = w3.t.taskDrain({});
   assert.equal(bad.refused.length, 1); assert.equal(bad.refused[0].findings[0].check, "C-19.1");
-  assert.equal(w3.queue.length, 0); assert.equal(w3.all(`SELECT count(*) c FROM tasks`)[0].c, 0);
+  assert.equal(w3.queue.length, 0); assert.equal(first(w3.all(`SELECT count(*) c FROM tasks`), "c").c, 0);
   // limit 1–500, default 50
   for (const [asked, got] of [[0, 1], [9999, 500], [null, 50], ["", 50], ["x", 50]]) assert.equal(box().t.taskDrain({ limit: asked }).limit, got);
 });
@@ -99,15 +111,18 @@ test("R1 (K5148, WALK-FINAL-04B R146): a document filed in a project routes to t
 test("R1 (d280-strengthbar §5): with connections' own edgeSevered over real citing documents, a withdrawn first citer is passed over and the obligation goes to the next live citer's owner", () => {
   const w = box([ev("a1")]);
   /* the real predicate (connections R22), reading each citing project's `bundle.md` through record-core */
-  const real = new Connections({ storage: w.host.storage, record: w.record, membership: w.membership });
+  const real = new Connections(unstated({ storage: w.host.storage, record: w.record, membership: w.membership }));
   w.fakes.connections.edgeSevered = (...a) => real.edgeSevered(...a);
-  const [GONE, HERE] = [projectOf("Gone").projectId, projectOf("Here").projectId].sort();   // the withdrawn one sorts first by id
+  const [GONE, HERE] = firstTwo([projectOf("Gone").projectId, projectOf("Here").projectId].sort());   // the withdrawn one sorts first by id
   w.member("carol"); w.member("dave"); w.member("ada", { role: "admin" });
   w.bundle(DOC); w.bundle(GONE, "project"); w.bundle(HERE, "project");
   w.join(GONE, "carol", { owner: true }); w.join(HERE, "dave", { owner: true });
+  /** @param {string} id @param {string} status */
   const md = (id, status) => ["---", `id: ${id}`, "object_type: project", "references:",
     `  - target: ${DOC}`, "    rel: cites", `    status: ${status}`, "---", "", "## Summary", ""].join("\n");
-  for (const [id, st] of [[GONE, "severed"], [HERE, "confirmed"]]) {
+  /** @type {[string, string][]} */
+  const citers = [[GONE, "severed"], [HERE, "confirmed"]];
+  for (const [id, st] of citers) {
     w.run(`INSERT INTO files (bundle_id, path, content, bytes, sha256) VALUES (?, 'bundle.md', ?, ?, 'x')`, id, md(id, st), 1);
     w.cite(id, DOC);
   }
@@ -118,7 +133,7 @@ test("R1 (d280-strengthbar §5): with connections' own edgeSevered over real cit
   assert.equal(made[0].basis, word("tasks.why.owner_cites_record", { cite: String(HERE) }), "the basis names the project used, never the withdrawn one");
   // with both withdrawn, no citer routes: the administrator fallback
   const w2 = box([ev("a1")]);
-  const real2 = new Connections({ storage: w2.host.storage, record: w2.record, membership: w2.membership });
+  const real2 = new Connections(unstated({ storage: w2.host.storage, record: w2.record, membership: w2.membership }));
   w2.fakes.connections.edgeSevered = (...a) => real2.edgeSevered(...a);
   w2.member("carol"); w2.member("ada", { role: "admin" }); w2.bundle(DOC); w2.bundle(GONE, "project"); w2.join(GONE, "carol", { owner: true });
   w2.run(`INSERT INTO files (bundle_id, path, content, bytes, sha256) VALUES (?, 'bundle.md', ?, ?, 'x')`, GONE, md(GONE, "severed"), 1);
@@ -134,8 +149,8 @@ test("R1, R3 (queue suite's share): a task routed with no manager and no adminis
   w.member("dave");
   const r = w.t.taskResolve({ id: made.id, actor: "dave", note: "checked; unchanged", now: iso(NOW + 1000) });
   assert.deepEqual(r, { ok: true, id: made.id, status: "resolved", resolved_at: iso(NOW + 1000) });
-  const row = w.all(`SELECT * FROM tasks WHERE id=?`, made.id)[0];
-  assert.deepEqual(JSON.parse(row.history).map((h) => [h.event, h.actor]), [["created", "consumer"], ["resolved_undecided", "dave"]]); // R21: an authority task put aside
+  const row = first(w.all(`SELECT * FROM tasks WHERE id=?`, made.id), "history");
+  assert.deepEqual(historyOf(row.history).map((h) => [h.event, h.actor]), [["created", "consumer"], ["resolved_undecided", "dave"]]); // R21: an authority task put aside
   assert.equal(JSON.stringify(row).includes("checked"), false, "the note is not stored");
   assert.equal(w.t.taskResolve({ id: made.id, actor: "dave" }).already, true, "resolved once");
 });
@@ -155,6 +170,7 @@ test("R1 (N329): with no project manager the task goes to the earliest active ad
 });
 
 test("R1 (K4218; member-roster R76, R29): a claimed founder is an active member and still takes no routed task; the task goes to the first administrator after her, and with none it is unassigned (control: unclaimed)", async () => {
+  /** @param {{claimed: boolean, admins?: string[]}} opts */
   const route = async ({ claimed, admins = [] }) => {
     const w = box([ev("a3")]);
     w.bundle(DOC2);
@@ -164,7 +180,7 @@ test("R1 (K4218; member-roster R76, R29): a claimed founder is an active member 
   };
   /* claimed: memberFacts answers her as an active member, and activeAdmins leads with her */
   const a = await route({ claimed: true });
-  assert.equal(a.w.membership.memberFacts("admin").status, "active");
+  assert.equal(present(a.w.membership.memberFacts("admin"), "status").status, "active");
   assert.equal(a.w.membership.activeAdmins()[0], "admin");
   assert.deepEqual(a.made, [["unassigned", "group-admin"]], "the founder alone is no routing target");
   const b = await route({ claimed: true, admins: ["ada"] });
@@ -185,15 +201,15 @@ test("R1 (N322): an exhausted task id space keeps the event, its waiting entry c
   w.db.exec("BEGIN");
   for (let i = 0; i < 10000; i++) ins.run(`TASK-2026-${String(i).padStart(4, "0")}-subject`, DOC2, iso(NOW), iso(NOW));
   w.db.exec("COMMIT");
-  const before = w.all(`SELECT count(*) c FROM tasks`)[0].c;
+  const before = first(w.all(`SELECT count(*) c FROM tasks`), "c").c;
   const r = w.t.taskDrain({ actor: "alarm", now: iso(NOW) });
   const ex = mintExhausted("TASK");
   assert.deepEqual([r.drained, r.created, r.folded, r.refused, r.remaining], [0, [], [], [], 1]);
   assert.deepEqual(r.waiting, [{ captureSha: "a3", attempts: 1, code: "MINT_EXHAUSTED", check: ex.check, detail: ex.detail }]);
-  assert.equal(w.queue[0].attempts, 1, "counted as a try, so R18's back-off bounds it");
+  assert.equal(present(w.queue[0], "attempts").attempts, 1, "counted as a try, so R18's back-off bounds it");
   assert.equal(ex.check, "C-59.6");
   assert.equal(w.queue.length, 1, "the event is kept, not dropped");
-  assert.equal(w.all(`SELECT count(*) c FROM tasks`)[0].c, before, "no task is written");
+  assert.equal(first(w.all(`SELECT count(*) c FROM tasks`), "c").c, before, "no task is written");
 });
 
 test("R1, R3: an act given no instant stamps the instance's clock, not the wall's", () => {
@@ -202,7 +218,7 @@ test("R1, R3: an act given no instant stamps the instance's clock, not the wall'
   w.now = Date.parse("2031-03-04T05:06:07Z");
   const r = w.t.taskDrain({ actor: "alarm" });
   assert.match(r.created[0].id, /^TASK-2031-\d{4}-subject$/);
-  assert.deepEqual(JSON.parse(w.all(`SELECT history FROM tasks`)[0].history)[0].at, "2031-03-04T05:06:07Z");
+  assert.deepEqual(first(historyOf(first(w.all(`SELECT history FROM tasks`), "history").history), "at").at, "2031-03-04T05:06:07Z");
   const id = r.created[0].id;
   w.now += 1000;
   assert.equal(w.t.taskForward({ id, to: "alice", actor: "alice" }).at, "2031-03-04T05:06:08Z");
@@ -229,7 +245,7 @@ test("R1: the task-drain consumer is due every firing, wakes at the delay while 
   assert.equal(c.wake(NOW), NOW + Tasks.TASK_DRAIN_BACKSTOP_MS, "nothing drained: the backstop");
   await w.t.armDrain();
   assert.equal(c.wake(NOW), NOW + 1000, "an enqueue re-arms at the delay");
-  w.queue.length = 0;
+  w.queue.splice(0);
   assert.equal(c.wake(NOW), null);
   // TASK_DRAIN_DELAY_MS overrides the delay per instance
   const h = host();
@@ -239,13 +255,16 @@ test("R1: the task-drain consumer is due every firing, wakes at the delay while 
 });
 
 test("R1: registered at start with the scheduler (as `task-drain`, under tasks) and with capture's task notice, which arms it", async () => {
-  const regs = [], listeners = [];
+  /** @type {[string, string][]} */
+  const regs = [];
+  /** @type {[string, string, (notice: object) => unknown][]} */
+  const listeners = [];
   let armed = 0;
   const w = world({ scheduler: { register: (m, c) => { regs.push([m, c.name]); return { ok: true }; }, arm: async () => { armed++; return 7; } },
                     capture: { on: (e, m, fn) => { listeners.push([e, m, fn]); return { ok: true }; } } }, { start: true });
   assert.deepEqual(regs, [["tasks", "task-drain"]]);
   assert.deepEqual(listeners.map(([e, m]) => [e, m]), [["task", "tasks"]]);
-  assert.deepEqual(await listeners[0][2]({}), { armedAt: 7 }); assert.equal(armed, 1);
+  assert.deepEqual(await present(listeners[0], "2")[2]({}), { armedAt: 7 }); assert.equal(armed, 1);
   // with the real scheduler, the consumer takes its place in the registry
   const h = host();
   const s = schedulerOf(h.host, {});
@@ -255,11 +274,14 @@ test("R1: registered at start with the scheduler (as `task-drain`, under tasks) 
 });
 
 test("R1 (T35; K1951, K1974): the drain and every count ask capture only for kind authority-undetermined, so an archive-unpack event is never taken, routed, folded, refused or counted", async () => {
+  /** @param {string} sha @param {string} [subject] */
   const unpack = (sha, subject = "an archive") => ({ ...ev(sha, subject), kind: "archive-unpack" });
   // archive-unpack events whose capture is filed (so they would be routed), one on a subject with a live task (so it would
   // fold), one ungrammatical (so it would be refused), one unfiled (so it would wait)
-  const w = inbox([unpack("u1"), ev("a1"), unpack("u2"), unpack("u3", "x".repeat(300)), ev("a3"), unpack("u4")],
-                  { ...HOMES, u1: DOC2, u2: DOC, u3: DOC3 });
+  /** @type {LabelHomes} */
+  const homes = { ...HOMES };
+  homes.u1 = DOC2; homes.u2 = DOC; homes.u3 = DOC3;
+  const w = inbox([unpack("u1"), ev("a1"), unpack("u2"), unpack("u3", "x".repeat(300)), ev("a3"), unpack("u4")], homes);
   w.member("ada", { role: "admin" }); w.bundle(DOC); w.bundle(DOC2); w.bundle(DOC3);
   w.task("TASK-2026-0001-live", DOC3);
   const r = w.t.taskDrain({ limit: 10, actor: "alarm" });
@@ -267,9 +289,9 @@ test("R1 (T35; K1951, K1974): the drain and every count ask capture only for kin
   assert.deepEqual([r.drained, r.folded, r.waiting, r.refused, r.remaining], [2, [], [], [], 0], "remaining counts only its kind");
   assert.deepEqual(w.queue.map((e) => e.captureSha), ["u1", "u2", "u3", "u4"], "every archive-unpack event is left queued, untouched");
   assert.ok(w.queue.every((e) => e.attempts === 0 && e.lastTry === null));
-  assert.equal(w.log.some(([k, sha]) => (k === "attempt" || k === "remove") && /^u/.test(sha)), false, "never attempted or removed");
-  assert.equal(w.all(`SELECT count(*) c FROM tasks WHERE kind <> 'authority-undetermined'`)[0].c, 0, "no task of another kind");
-  assert.deepEqual(JSON.parse(w.all(`SELECT history FROM tasks WHERE id='TASK-2026-0001-live'`)[0].history).map((h) => h.event), ["created"], "not folded");
+  assert.equal(w.log.some(([k, sha]) => (k === "attempt" || k === "remove") && /^u/.test(String(sha))), false, "never attempted or removed");
+  assert.equal(first(w.all(`SELECT count(*) c FROM tasks WHERE kind <> 'authority-undetermined'`), "c").c, 0, "no task of another kind");
+  assert.deepEqual(historyOf(first(w.all(`SELECT history FROM tasks WHERE id='TASK-2026-0001-live'`), "history").history).map((h) => h.event), ["created"], "not folded");
   // the inbox's queued count and the consumer's wait count only its kind
   assert.equal(w.t.taskList({ viewer: "class:admin" }).counts.queued, 0, "four archive-unpack events queued, none counted");
   const c = w.t.drainConsumer();
@@ -289,6 +311,7 @@ test("R1 (T35; K1951, K1974): the drain and every count ask capture only for kin
 test("R18 (K2038): after a tick that drains nothing the wake backs off by each event's own attempts, and past the retry limit an unfiled capture is retried hourly, never dropped", async () => {
   const w = box([ev("zz")]);
   const c = w.t.drainConsumer();
+  /** @param {number} ms */
   const at = (ms) => Date.parse(iso(ms));     // the drain stamps whole seconds
   assert.deepEqual([TASK_DRAIN_BACKSTOP_MS, TASK_DRAIN_RETRY_LIMIT], [60000, 8], "exported by name");
   assert.deepEqual([Tasks.TASK_DRAIN_BACKSTOP_MS, Tasks.TASK_DRAIN_RETRY_LIMIT], [TASK_DRAIN_BACKSTOP_MS, TASK_DRAIN_RETRY_LIMIT]);
@@ -297,7 +320,7 @@ test("R18 (K2038): after a tick that drains nothing the wake backs off by each e
   for (let a = 1; a <= Tasks.TASK_DRAIN_RETRY_LIMIT; a++) {
     w.now = t;
     assert.equal(c.tick(t).drain.drained, 0);
-    assert.equal(w.queue[0].attempts, a);
+    assert.equal(present(w.queue[0], "attempts").attempts, a);
     const next = c.wake(t);
     if (a < Tasks.TASK_DRAIN_RETRY_LIMIT) {
       assert.equal(next, at(t) + Math.min(Tasks.TASK_DRAIN_BACKSTOP_MS * 2 ** (a - 1), Tasks.TASK_DRAIN_MAX_WAIT_MS), `after try ${a}`);
@@ -308,15 +331,15 @@ test("R18 (K2038): after a tick that drains nothing the wake backs off by each e
   assert.deepEqual(wakes, [1, 2, 4, 8, 16, 32, 60], "minutes between timed retries, capped at one hour");
   assert.equal(w.queue.length, 1, "kept, never dropped");
   // a wake asked early on a backed-off event is the event's own due instant, never sooner than now
-  w.queue[0].attempts = 3;
+  present(w.queue[0], "attempts").attempts = 3;
   assert.equal(c.wake(at(t) + 1000), at(t) + 4 * 60000);
   assert.equal(c.wake(at(t) + 10 * 60000), at(t) + 10 * 60000, "overdue: due now");
-  w.queue[0].attempts = 9;
+  present(w.queue[0], "attempts").attempts = 9;
   // an enqueue re-arms at the delay; another drain still retries it; then an hour on
   await w.t.armDrain();
   assert.equal(c.wake(t), t + Tasks.TASK_DRAIN_DELAY_MS);
   c.tick(t);
-  assert.equal(w.queue[0].attempts, 10, "retried by the drain that ran");
+  assert.equal(present(w.queue[0], "attempts").attempts, 10, "retried by the drain that ran");
   assert.equal(c.wake(t), at(t) + Tasks.TASK_DRAIN_MAX_WAIT_MS);
   // the earliest of several: an event never tried by a drain wants the plain backstop
   w.queue.push(ev("yy"));
@@ -324,7 +347,7 @@ test("R18 (K2038): after a tick that drains nothing the wake backs off by each e
   // once the capture is filed, the next drain makes the task and the queue empties: no wake
   w.queue.splice(1);
   w.bundle(DOC);
-  w.queue[0].captureSha = "a1";
+  present(w.queue[0], "captureSha").captureSha = "a1";
   await w.t.armDrain();
   assert.equal(c.tick(t).drain.created.length, 1);
   assert.equal(c.wake(t), null);
@@ -340,9 +363,9 @@ test("R25 (K4488): an event whose capture is filed after its eighth try is run a
     c.tick(t);
     t = c.wake(t);
   }
-  assert.equal(w.queue[0].attempts, Tasks.TASK_DRAIN_RETRY_LIMIT, "eight tries came back unfiled");
+  assert.equal(present(w.queue[0], "attempts").attempts, Tasks.TASK_DRAIN_RETRY_LIMIT, "eight tries came back unfiled");
   assert.notEqual(t, null, "still queued: a wake remains, however many tries it has had");
-  assert.ok(t - Date.parse(w.queue[0].lastTry) <= Tasks.TASK_DRAIN_MAX_WAIT_MS, "backed off to at most one hour");
+  assert.ok(t - Date.parse(String(present(w.queue[0], "lastTry").lastTry)) <= Tasks.TASK_DRAIN_MAX_WAIT_MS, "backed off to at most one hour");
   w.home("a3", DOC2);     // the capture is filed after its eighth try
   w.now = t;
   const r = c.tick(t).drain;
@@ -362,7 +385,7 @@ test("R1 (T36): the drain reads capture's queue in pages past each page's last c
   assert.ok(w.queue.every((e) => e.attempts === 1), "each waiting event tried once");
   // the first page asks for limit; each next page passes the cursor of the last event of the page before, and asks what is left
   assert.deepEqual(w.reads.map((x) => [x.limit, x.after]), [[50, null], [50, "place-50"]]);
-  assert.deepEqual(w.reads[1].got, ["a3", "zz"], "the second page came back short: the read ends there, no extra call");
+  assert.deepEqual(present(w.reads[1], "got").got, ["a3", "zz"], "the second page came back short: the read ends there, no extra call");
   const got = w.reads.flatMap((x) => x.got);
   assert.equal(new Set(got).size, got.length, "no event is read twice in one drain");
   // limit counts created, folded and refused only: pages ask for what is left, and the read stops when limit is reached
@@ -411,6 +434,7 @@ test("R18 (T36): the wake's reading of the waiting events pages with after as R1
   const events = Array.from({ length: 2 * B + 50 }, (_, i) => ev(`w${String(i).padStart(3, "0")}`));
   const w = box(events);
   const c = w.t.drainConsumer();
+  /** @param {number} ms */
   const at = (ms) => Date.parse(iso(ms));
   // a tick that drains nothing: every event tried once, read over three pages
   assert.equal(c.tick(NOW).drain.drained, 0);
@@ -418,15 +442,15 @@ test("R18 (T36): the wake's reading of the waiting events pages with after as R1
   assert.deepEqual(w.reads.map((x) => [x.limit, x.got.length]), [[B, B], [B, B], [B, 50]]);
   // the earliest due is on the second page: the first page's events tried 6 times (due 32 minutes on), one on the second twice
   for (const e of w.queue) e.attempts = 6;
-  w.queue[B + 77].attempts = 2;
-  w.reads.length = 0;
+  present(w.queue[B + 77], "attempts").attempts = 2;
+  w.reads.splice(0);
   assert.equal(c.wake(NOW), at(NOW) + 2 * Tasks.TASK_DRAIN_BACKSTOP_MS, "the second page's event is due first");
   assert.deepEqual(w.reads.map((x) => [x.limit, x.got.length]), [[B, B], [B, B], [B, 50]], "every page read, and no extra call");
   assert.deepEqual(w.reads.map((x) => x.after), [null, `place-${B}`, `place-${2 * B}`], "each past the last cursor read");
   const got = w.reads.flatMap((x) => x.got);
   assert.equal(new Set(got).size, events.length, "each waiting event read once");
   // on the third, short page likewise; and at the retry limit everywhere, one hour on
-  w.queue[B + 77].attempts = 6; w.queue[2 * B + 10].attempts = 1;
+  present(w.queue[B + 77], "attempts").attempts = 6; present(w.queue[2 * B + 10], "attempts").attempts = 1;
   assert.equal(c.wake(NOW), at(NOW) + Tasks.TASK_DRAIN_BACKSTOP_MS);
   for (const e of w.queue) e.attempts = Tasks.TASK_DRAIN_RETRY_LIMIT;
   assert.equal(c.wake(NOW), at(NOW) + Tasks.TASK_DRAIN_MAX_WAIT_MS);
@@ -434,12 +458,13 @@ test("R18 (T36): the wake's reading of the waiting events pages with after as R1
   const w2 = box(Array.from({ length: B }, (_, i) => ev(`v${i}`)));
   const c2 = w2.t.drainConsumer();
   c2.tick(NOW);
-  w2.reads.length = 0;
+  w2.reads.splice(0);
   assert.equal(c2.wake(NOW), at(NOW) + Tasks.TASK_DRAIN_BACKSTOP_MS);
   assert.deepEqual(w2.reads.map((x) => x.got.length), [B, 0]);
 });
 
 test("R18 (K2038): a committed promotion re-arms the drain at its delay, through promotion's commit notice registered at start", async () => {
+  /** @type {[string, (notice: object) => Promise<null>][]} */
   const listeners = [];
   let armed = 0;
   const w = inbox([ev("zz")], HOMES, { start: true, fakes: {
@@ -449,7 +474,7 @@ test("R18 (K2038): a committed promotion re-arms the drain at its delay, through
   const c = w.t.drainConsumer();
   c.tick(NOW);
   assert.equal(c.wake(NOW), Date.parse(iso(NOW)) + Tasks.TASK_DRAIN_BACKSTOP_MS, "idle: backed off");
-  assert.equal(await listeners[0][1]({ bundleId: DOC, bundleSha: "s", type: "information", replay: false }), null, "it writes and answers nothing");
+  assert.equal(await present(listeners[0], "1")[1]({ bundleId: DOC, bundleSha: "s", type: "information", replay: false }), null, "it writes and answers nothing");
   assert.equal(armed, 1, "the scheduler is armed");
   assert.equal(c.wake(NOW), NOW + Tasks.TASK_DRAIN_DELAY_MS, "at the delay: the promotion may have filed it");
   // with the real promotion, the listener is held under tasks
@@ -458,7 +483,9 @@ test("R18 (K2038): a committed promotion re-arms the drain at its delay, through
   const p = promotionOf(h.host, { record: h.record, membership: h.membership });
   tasksOf(h.host, { record: h.record, membership: h.membership, promotion: p,
     scheduler: { register: () => ({ ok: true }), arm: async () => null }, capture: { on: () => ({ ok: true }), taskEventCount: () => 0 } });
-  assert.equal(p.onCommitted("tasks", () => null).reason, "LISTENER_DECLARED", "registered once, under tasks");
+  const again = p.onCommitted("tasks", () => null);
+  assert.ok(!again.ok, "promotion's refusal");
+  assert.equal(again.reason, "LISTENER_DECLARED", "registered once, under tasks");
 });
 
 test("R2: taskList lists visible tasks newest first, filtered, bounded with truncated, and counts over the visible set", () => {
@@ -497,6 +524,7 @@ test("R3: taskForward's refusals in order, then forwarded with its history; task
   w.task("TASK-2026-0001-a", DOC, { assignee: "alice", role: "project-manager" });
   w.task("TASK-2026-0002-b", DOC2);
   w.task("TASK-2026-0003-c", DOC3, { status: "resolved", resolvedAt: iso(NOW) });
+  /** @param {object} a */
   const fwd = (a) => w.t.taskForward(a);
   assert.equal(fwd({ id: "TASK-2026-0001-a", to: "bob" }).reason, "NO_ACTOR");
   const m = fwd({ id: "TASK-2026-0001-a", to: "bob", actor: "token:daemon" });
@@ -513,12 +541,13 @@ test("R3: taskForward's refusals in order, then forwarded with its history; task
   assert.equal(fwd({ id: "TASK-2026-0001-a", to: "alice", actor: "alice" }).reason, "ALREADY_THEIRS");
   const ok = fwd({ id: "TASK-2026-0001-a", to: "bob", actor: "ada", now: iso(NOW) });
   assert.deepEqual([ok.ok, ok.id, ok.assignee, ok.assignee_role, ok.from, ok.at], [true, "TASK-2026-0001-a", "bob", "member", "alice", iso(NOW)]);
-  const row = w.all(`SELECT * FROM tasks WHERE id='TASK-2026-0001-a'`)[0];
+  const row = first(w.all(`SELECT * FROM tasks WHERE id='TASK-2026-0001-a'`), "status");
   assert.deepEqual([row.status, row.assignee, row.assignee_role], ["forwarded", "bob", "member"]);
-  assert.deepEqual(JSON.parse(row.history).at(-1), { at: iso(NOW), event: "forwarded", actor: "ada" }, "an administrator may");
-  assert.equal(JSON.parse(row.history).length, 2, "appended, never rewritten");
+  assert.deepEqual(historyOf(row.history).at(-1), { at: iso(NOW), event: "forwarded", actor: "ada" }, "an administrator may");
+  assert.equal(historyOf(row.history).length, 2, "appended, never rewritten");
   assert.equal(fwd({ id: "TASK-2026-0002-b", to: "alice", actor: "bob" }).ok, true, "an unassigned task is anyone's to forward");
   assert.equal(fwd({ id: "TASK-2026-0001-a", to: "alice", actor: "bob" }).ok, true, "the assignee may");
+  /** @param {object} a */
   const res = (a) => w.t.taskResolve(a);
   assert.equal(res({ id: "TASK-2026-0001-a" }).reason, "NO_ACTOR");
   const mr = res({ id: "TASK-2026-0001-a", actor: "token:probe" });
@@ -533,14 +562,14 @@ test("R3: taskForward's refusals in order, then forwarded with its history; task
     [false, "TASK_NOT_YOURS", "TASK_NOT_YOURS", "C-76.1", TASK_ACTOR_CHECKS.TASK_NOT_YOURS.translation, "alice"]);
   const done = res({ id: "TASK-2026-0001-a", actor: "alice", now: iso(NOW) });
   assert.deepEqual(done, { ok: true, id: "TASK-2026-0001-a", status: "resolved", resolved_at: iso(NOW) });
-  const r2 = w.all(`SELECT status, resolved_at, history FROM tasks WHERE id='TASK-2026-0001-a'`)[0];
-  assert.deepEqual([r2.status, r2.resolved_at, JSON.parse(r2.history).at(-1)], ["resolved", iso(NOW), { at: iso(NOW), event: "resolved_undecided", actor: "alice" }]); // R21
+  const r2 = first(w.all(`SELECT status, resolved_at, history FROM tasks WHERE id='TASK-2026-0001-a'`), "status");
+  assert.deepEqual([r2.status, r2.resolved_at, historyOf(r2.history).at(-1)], ["resolved", iso(NOW), { at: iso(NOW), event: "resolved_undecided", actor: "alice" }]); // R21
   // the set form, each item on its own through record-core's perItem, the actor forced on every item
   w.task("TASK-2026-0005-e", DOC3);
   const set = w.t.taskResolve({ items: [{ id: "TASK-2026-0005-e", actor: "token:daemon" }, { id: "TASK-NONE" }], actor: "bob" });
   assert.equal(set.weight, "per-item"); assert.equal(set.count, 2); assert.equal(set.applied, 1);
   assert.deepEqual(set.items.map((i) => i.outcome), ["applied", "retained"]);
-  assert.equal(JSON.parse(w.all(`SELECT history FROM tasks WHERE id='TASK-2026-0005-e'`)[0].history).at(-1).actor, "bob");
+  assert.equal(present(historyOf(first(w.all(`SELECT history FROM tasks WHERE id='TASK-2026-0005-e'`), "history").history).at(-1), "actor").actor, "bob");
   w.task("TASK-2026-0006-f", DOC3);
   const fs = w.t.taskForward({ items: [{ id: "TASK-2026-0006-f" }], to: "alice", actor: "bob" });
   assert.deepEqual([fs.weight, fs.applied], ["per-item", 1]);
@@ -557,7 +586,7 @@ test("R3 (T38, N793; K231): taskForward to no active member answers NO_SUCH_MEMB
   w.task("TASK-2026-0002-b", DOC2);
   const rows = () => w.all(`SELECT * FROM tasks ORDER BY id`);
   const before = rows();
-  const row = MEMBERSHIP_CHECKS.NO_SUCH_MEMBER;
+  const row = present(MEMBERSHIP_CHECKS.NO_SUCH_MEMBER, "check");
   assert.equal(row.check, "C-96.47", "the row is membership's");
   const asked = [["gone", "gone"], ["waiting", "waiting"], ["nobody", "nobody"], ["", ""], [null, null], [undefined, null], [7, null]];
   for (const [id, actor] of [["TASK-2026-0001-a", "alice"], ["TASK-2026-0001-a", "ada"], ["TASK-2026-0002-b", "bob"]])
@@ -649,7 +678,7 @@ test("R8, R17: tasks and the check tables are declared to the whole-store purge 
   w.task("TASK-2026-0001-a", DOC);
   const one = w.record.purge({ bundleId: DOC });
   assert.equal(one.scope, DOC);
-  assert.equal(w.all(`SELECT count(*) c FROM tasks`)[0].c, 1);
+  assert.equal(first(w.all(`SELECT count(*) c FROM tasks`), "c").c, 1);
   w.run(`INSERT INTO check_requests (request, target, label, member, note, by, at, addressed) VALUES ('chkreq-x', ?, 'CPA', NULL, NULL, 'olga', ?, 0)`, DOC, iso(NOW));
   w.run(`INSERT INTO check_todos (request, member, task, at) VALUES ('chkreq-x', 'olga', 'TASK-2026-0001-a', ?)`, iso(NOW));
   w.run(`INSERT INTO check_takes (request, taker, handle, at) VALUES ('chkreq-x', 'olga', 'olga', ?)`, iso(NOW));
@@ -657,26 +686,35 @@ test("R8, R17: tasks and the check tables are declared to the whole-store purge 
   w.run(`INSERT INTO sign_requests (request, case_id, edition, project, by, at, asked) VALUES ('signreq-x', 'CASE-x', 1, ?, 'olga', ?, 1)`, DOC, iso(NOW));
   w.run(`INSERT INTO sign_todos (request, member, task, at) VALUES ('signreq-x', 'olga', 'TASK-2026-0001-a', ?)`, iso(NOW));
   assert.equal(w.record.purge({ bundleId: DOC }).scope, DOC);
-  for (const t of TASKS_TABLES) assert.equal(w.all(`SELECT count(*) c FROM ${t}`)[0].c, 1, `a bundle's purge leaves ${t}`);
+  for (const t of TASKS_TABLES) assert.equal(first(w.all(`SELECT count(*) c FROM ${t}`), "c").c, 1, `a bundle's purge leaves ${t}`);
   const all = w.record.purge({});
   assert.equal(all.removed.tasks, 1);
   for (const t of TASKS_TABLES) {
     assert.equal(all.removed[t], 1, t);
-    assert.equal(w.all(`SELECT count(*) c FROM ${t}`)[0].c, 0, t);
+    assert.equal(first(w.all(`SELECT count(*) c FROM ${t}`), "c").c, 0, t);
   }
   // declared once: a second declaration of a table is record-core's refusal
-  for (const t of TASKS_TABLES) assert.equal(w.record.declarePurge("other", [t]).reason, "TABLE_DECLARED", t);
+  for (const t of TASKS_TABLES) {
+    const again = w.record.declarePurge("other", [t]);
+    assert.ok(!again.ok, t);
+    assert.equal(again.reason, "TABLE_DECLARED", t);
+  }
 });
 
 test("R8: while another module holds the table (as queue did in N363's coexistence), this module registers nothing a second time", () => {
   const h = host();
   h.record.declarePurge("queue", [{ name: "tasks", keys: [] }]);
   h.record.registerCounts("queue", ["tasks"], () => ({ tasks: 0 }));
-  const regs = [], listeners = [], steps = [];
+  /** @type {string[]} */
+  const regs = [];
+  /** @type {string[]} */
+  const listeners = [];
+  /** @type {string[]} */
+  const steps = [];
   const t = tasksOf(h.host, { record: h.record, membership: h.membership,
-    promotion: { registerStep: (m) => { steps.push(m); return { ok: true }; } },
-    scheduler: { register: (m, c) => { regs.push(c.name); return { ok: true }; } },
-    capture: { on: (e) => { listeners.push(e); return { ok: true }; }, taskEventCount: () => 0 } });
+    promotion: { registerStep: (/** @type {string} */ m) => { steps.push(m); return { ok: true }; } },
+    scheduler: { register: (/** @type {string} */ m, /** @type {{name: string}} */ c) => { regs.push(c.name); return { ok: true }; } },
+    capture: { on: (/** @type {string} */ e) => { listeners.push(e); return { ok: true }; }, taskEventCount: () => 0 } });
   assert.deepEqual([regs, listeners, steps], [[], [], []]);
   assert.equal(h.record.registerAuditCheck("tasks", () => []).ok, true, "no audit check was registered under tasks");
   assert.equal(h.record.registerCounts("tasks", ["x"], () => ({})).ok, true, "no figure was registered under tasks");
@@ -738,8 +776,9 @@ test("R9 (D54; K2408, K2442): an administrator neither invited nor joined to a h
 });
 
 test("R10: the viewer comes only from the control plane's stamp in the URL, never from a body; the acts take the body the control plane stamped", () => {
+  /** @type {[string | symbol, {by?: unknown, viewer?: unknown}][]} */
   const seen = [];
-  const t = new Proxy({}, { get: (_, k) => (a) => { seen.push([k, a]); return { ok: true }; } });
+  const t = new Proxy({}, { get: (_, k) => (/** @type {{by?: unknown, viewer?: unknown}} */ a) => { seen.push([k, a]); return { ok: true }; } });
   const url = new URL("http://do/x?viewer=member%3Aalice&assignee=alice&status=open&refers=D&limit=5");
   const body = { viewer: "class:admin", actor: "alice", id: "TASK-1", to: "bob", limit: 3 };
   const ops = tasksOps(t, url, body);
@@ -750,7 +789,7 @@ test("R10: the viewer comes only from the control plane's stamp in the URL, neve
     ["taskList", { assignee: "alice", status: "open", refersTo: "D", limit: "5", viewer: "member:alice" }],
     ["taskDrain", body], ["taskForward", body], ["taskResolve", body]]);
   // R13–R16: the check acts' `by` and every `viewer` are the URL's stamps; a body's copy is never read
-  seen.length = 0;
+  seen.splice(0);
   const curl = new URL("http://do/x?by=olga&viewer=member%3Aolga&after=chkreq-a&limit=7&target=INFO-1");
   const cbody = { by: "mallory", viewer: "class:admin", target: "INFO-1", label: "CPA", member: null, note: "n",
                   request: "chkreq-a", verdict: "concern", reason: "r" };
@@ -765,28 +804,30 @@ test("R10: the viewer comes only from the control plane's stamp in the URL, neve
     ["checkRequests", { viewer: "member:olga", after: "chkreq-a", limit: "7" }],
     ["checksOf", { target: "INFO-1", viewer: "member:olga" }],
     ["signRequest", { case: "CASE-a", edition: 2, by: "olga", viewer: "member:olga" }]]);
-  seen.length = 0;
+  seen.splice(0);
   const unstamped = tasksOps(t, new URL("http://do/x"), cbody);
   unstamped.checkrequest(); unstamped.checktake(); unstamped.checkrecord(); unstamped.checkrequests(); unstamped.checksof();
   unstamped.signrequest();
   for (const [, a] of seen) { assert.equal(a.by ?? null, null); assert.equal(a.viewer ?? null, null); }
   const bare = tasksOps(t, new URL("http://do/x"), { viewer: "class:admin" });
-  seen.length = 0; bare.tasks();
-  assert.equal(seen[0][1].viewer, null, "a body's viewer is never read");
+  seen.splice(0); bare.tasks();
+  assert.equal(present(seen[0], "viewer")[1].viewer, null, "a body's viewer is never read");
 });
 
 test("R11: no place is named in this module's behaviour or outward text", () => {
   const places = /\b(oakland|alameda|california|berkeley|ca\.gov|oaklandca)\b/i;
-  for (const f of ["index.mjs", "checks.mjs", "schema.mjs"]) {
-    const src = readFileSync(new URL(`../../../src/tasks/${f}`, import.meta.url), "utf8");
-    assert.equal(places.test(src), false, f);
-  }
+  /** @type {[string, string][]} */
+  const sources = [["index.mjs", readFileSync(new URL("../../../src/tasks/index.mjs", import.meta.url), "utf8")],
+                   ["checks.mjs", readFileSync(new URL("../../../src/tasks/checks.mjs", import.meta.url), "utf8")],
+                   ["schema.mjs", readFileSync(new URL("../../../src/tasks/schema.mjs", import.meta.url), "utf8")]];
+  for (const [f, src] of sources) assert.equal(places.test(src), false, f);
   for (const r of Object.values({ ...QUEUE_MACHINE_CHECKS, ...TASK_ACTOR_CHECKS, ...QUEUE_INBOX_CHECKS }))
     assert.equal(places.test(r.translation), false);
 });
 
 test("R1 (K2575, D54): the administrator fallback picks the earliest active administrator membership R80 admits to the subject; with none, unassigned", () => {
   // the subject is a hidden project with no active owner and no citer: only the administrator fallback can route it
+  /** @param {(w: Setting) => void} setup */
   const route = (setup) => {
     const w = box([ev("a2")]);
     w.bundle(PRJ, "project");

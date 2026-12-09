@@ -4,30 +4,41 @@
    promotion and provenance are real, on the same storage, so the two writes are one transaction as they are in the instance. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { NOW, iso } from "./world.mjs";
+import { NOW, iso, present, first, historyOf } from "./world.mjs";
 import { CHECK_REQUEST_CHECKS, TASK_ACTOR_CHECKS, tasksOps, checkInboxGrammar } from "../../../src/tasks/index.mjs";
 import { PROVENANCE_ACT_CHECKS } from "../../../src/provenance/index.mjs";
 import { seeded, PRJ, DOC, HID, SHA, MACHINE } from "./authority.mjs";
 
 const ID = "TASK-2026-0001-doc";
+/** @template R @param {{t: {taskDecide: (args: object) => R}}} w @param {object} [a] @returns {R} */
 const decide = (w, a = {}) => w.t.taskDecide({ id: ID, outcome: "determined", authority: "The City Clerk", basis: "the seal on page 1", actor: "ann", now: iso(NOW), ...a });
-function refused(r, code, rows = CHECK_REQUEST_CHECKS) {
-  const row = rows[code];
-  assert.deepEqual([r.ok, r.reason, r.code, r.check, r.translation], [false, code, code, row.check, row.translation], JSON.stringify(r));
+/* a refusal as the acts answer it, by the members this reads, against its code's row (its check and translation) */
+/**
+ * @param {{readonly ok?: unknown, readonly reason?: unknown, readonly code?: unknown, readonly check?: unknown, readonly translation?: unknown}} r
+ * @param {string} code @param {string} check @param {string} translation
+ */
+function refusedAs(r, code, check, translation) {
+  assert.deepEqual([r.ok, r.reason, r.code, r.check, r.translation], [false, code, code, check, translation], JSON.stringify(r));
 }
+/** A code of this module's C-138 family. @typedef {keyof typeof CHECK_REQUEST_CHECKS} CheckCode */
+/**
+ * @param {{readonly ok?: unknown, readonly reason?: unknown, readonly code?: unknown, readonly check?: unknown, readonly translation?: unknown}} r
+ * @param {CheckCode} code
+ */
+const refused = (r, code) => refusedAs(r, code, CHECK_REQUEST_CHECKS[code].check, CHECK_REQUEST_CHECKS[code].translation);
 
 test("R20: the assignee decides; the document's standing authority changes and the task is resolved with `decided` then `resolved` in its history", () => {
   const w = seeded();
-  assert.equal(w.authorityOf().authority_state, "undetermined");
+  assert.equal(present(w.authorityOf(), "authority_state").authority_state, "undetermined");
   const r = decide(w);
   assert.deepEqual(r, { ok: true, id: ID, status: "resolved", resolved_at: iso(NOW), outcome: "determined" });
   assert.deepEqual(w.calls, [{ bundle: DOC, capture: SHA, outcome: "determined", authority: "The City Clerk", basis: "the seal on page 1",
                                by: "ann", viewer: "member:ann" }]);
-  const st = w.authorityOf();
+  const st = present(w.authorityOf(), "authority_state");
   assert.deepEqual([st.authority_state, st.authority, st.basis, st.by], ["determined", "The City Clerk", "the seal on page 1", "ann"]);
   const row = w.row();
   assert.deepEqual([row.status, row.resolved_at], ["resolved", iso(NOW)]);
-  assert.deepEqual(JSON.parse(row.history).slice(1), [{ at: iso(NOW), event: "decided", actor: "ann", outcome: "determined" },
+  assert.deepEqual(historyOf(row.history).slice(1), [{ at: iso(NOW), event: "decided", actor: "ann", outcome: "determined" },
                                                        { at: iso(NOW), event: "resolved", actor: "ann" }]);
   const listed = w.t.taskList({ viewer: "class:admin" }).tasks[0];
   assert.equal(listed.status, "resolved");
@@ -38,18 +49,18 @@ test("R20: the assignee decides; the document's standing authority changes and t
   /* control: undetermined after review is a decision too, and needs no issuer */
   const w2 = seeded();
   const r2 = decide(w2, { outcome: "undetermined_after_review", authority: undefined, basis: "no seal, no letterhead" });
-  assert.equal(r2.ok, true); assert.equal(w2.authorityOf().authority_state, "undetermined");
+  assert.equal(r2.ok, true); assert.equal(present(w2.authorityOf(), "authority_state").authority_state, "undetermined");
 });
 
 test("R20: a forwarded task is decided by the member it was forwarded to, not the previous assignee; an administrator who sees the subject, and anyone when it is unassigned, may decide", () => {
   const w = seeded();
   assert.equal(w.t.taskForward({ id: ID, to: "bea", actor: "ann", now: iso(NOW) }).ok, true);
-  refused(decide(w, { actor: "ann" }), "TASK_NOT_YOURS", TASK_ACTOR_CHECKS);
+  refusedAs(decide(w, { actor: "ann" }), "TASK_NOT_YOURS", TASK_ACTOR_CHECKS.TASK_NOT_YOURS.check, TASK_ACTOR_CHECKS.TASK_NOT_YOURS.translation);
   assert.equal(w.row().status, "forwarded"); assert.deepEqual(w.decisions(), []);
   assert.equal(w.calls.length, 0, "the fence is asked before the decision is recorded");
-  refused(decide(w, { actor: "cy" }), "TASK_NOT_YOURS", TASK_ACTOR_CHECKS);
+  refusedAs(decide(w, { actor: "cy" }), "TASK_NOT_YOURS", TASK_ACTOR_CHECKS.TASK_NOT_YOURS.check, TASK_ACTOR_CHECKS.TASK_NOT_YOURS.translation);
   assert.equal(decide(w, { actor: "bea" }).ok, true);
-  assert.equal(w.row().status, "resolved"); assert.equal(w.decisions()[0].by, "bea");
+  assert.equal(w.row().status, "resolved"); assert.equal(first(w.decisions(), "by").by, "bea");
   /* an administrator who sees it */
   const a = seeded();
   assert.equal(decide(a, { actor: "ada" }).ok, true);
@@ -65,8 +76,10 @@ test("R20: a forwarded task is decided by the member it was forwarded to, not th
 
 test("R20: a refused decision leaves the task open and nothing recorded; the same call with what was missing then succeeds", () => {
   const w = seeded();
-  for (const [bad, code] of [[{ basis: "" }, "AUTHORITY_NO_BASIS"], [{ authority: undefined }, "AUTHORITY_NO_ISSUER"],
-                              [{ outcome: "maybe" }, "AUTHORITY_OUTCOME_UNKNOWN"]]) {
+  /** @type {[object, "AUTHORITY_NO_BASIS" | "AUTHORITY_NO_ISSUER" | "AUTHORITY_OUTCOME_UNKNOWN"][]} */
+  const bads = [[{ basis: "" }, "AUTHORITY_NO_BASIS"], [{ authority: undefined }, "AUTHORITY_NO_ISSUER"],
+                [{ outcome: "maybe" }, "AUTHORITY_OUTCOME_UNKNOWN"]];
+  for (const [bad, code] of bads) {
     const before = w.row();
     const r = decide(w, bad);
     assert.deepEqual([r.ok, r.code, r.check, r.translation], [false, code, PROVENANCE_ACT_CHECKS[code].check, PROVENANCE_ACT_CHECKS[code].translation], code);
@@ -118,6 +131,7 @@ test("R20: refusals in order — NO_ACTOR, MACHINE_CANNOT_DECIDE, NO_SUCH_TASK, 
 
 test("R20: the door — `op=taskdecide` reads id, outcome, authority and basis from the body, the actor the control plane's stamp, and never a caller's clock", () => {
   const w = seeded();
+  /** @param {object} body */
   const door = (body) => tasksOps(w.t, new URL("http://do/x?viewer=member%3Aann"), body).taskdecide();
   const r = door({ id: ID, outcome: "determined", authority: "The City Clerk", basis: "the seal", actor: "ann", now: "2001-01-01T00:00:00Z", extra: 1 });
   assert.equal(r.ok, true); assert.equal(r.resolved_at, iso(NOW), "the instance's clock");
@@ -163,6 +177,7 @@ test("R21: a resolve without a decision leaves the authority undetermined and th
 
 test("R24: a task of kind authority-undetermined carries the doors a screen leads with, `taskdecide` first; every other row is unchanged", () => {
   const w = seeded();
+  /** @param {readonly {readonly door?: unknown}[]} rows */
   const doors = (rows) => rows.map((t) => t.door);
   const asked = tasksOps(w.t, new URL("http://do/x?viewer=class%3Aadmin"), {});
   for (const rows of [w.t.recentTasks({ viewer: "class:admin" }), w.t.taskList({ viewer: "class:admin" }).tasks])

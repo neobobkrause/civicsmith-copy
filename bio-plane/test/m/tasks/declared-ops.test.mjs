@@ -6,29 +6,52 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { declaredOpHolds } from "../../declared-ops.mjs";
 import { DECLARED_OPS, tasksOps } from "../../../src/tasks/index.mjs";
-import { world, NOW, iso, projectOf } from "./world.mjs";
+import { world, NOW, iso, projectOf, historyOf } from "./world.mjs";
 import { seeded } from "./authority.mjs";
 
+/** @import { OpDeclaration } from "../../declared-ops.mjs" */
+
+/* an answer's members as these helpers read them: absent, or the answer no object, undefined */
+/** @param {unknown} a */
+const okOf = (a) => (a !== null && typeof a === "object" && "ok" in a ? a.ok : undefined);
+/** @param {unknown} a */
+const codeOf = (a) => (a !== null && typeof a === "object" && "code" in a ? a.code : undefined);
+/** @param {unknown} a */
+const reasonOf = (a) => (a !== null && typeof a === "object" && "reason" in a ? a.reason : undefined);
+/** @param {unknown} a */
+const detailOf = (a) => (a !== null && typeof a === "object" && "detail" in a ? a.detail : undefined);
 /* a refusal names a field by the code its arm answers for it (a string, or an entry {code}), else as a whole word of its code or detail */
+/** @param {unknown} v */
 const words = (v) => (v == null ? "" : typeof v === "string" ? v : JSON.stringify(v));
-const named = (codes) => (answer, field) => {
+/** @param {{readonly [field: string]: readonly string[]}} codes */
+const named = (codes) => (/** @type {unknown} */ answer, /** @type {string} */ field) => {
   if (!answer || typeof answer !== "object") return false;
-  if ((codes[field] || []).some((c) => answer.code === c || answer.reason === c)) return true;
-  return new RegExp(`(^|[^\\w])${field}($|[^\\w])`).test([answer.code, answer.detail].map(words).join(" "));
+  if ((codes[field] || []).some((c) => codeOf(answer) === c || reasonOf(answer) === c)) return true;
+  return new RegExp(`(^|[^\\w])${field}($|[^\\w])`).test([codeOf(answer), detailOf(answer)].map(words).join(" "));
 };
 /* the same outcome: the answer's ok and its refusal code, never a minted id */
-const sameCode = (x, y) => x && y && x.ok === y.ok && (x.code ?? x.reason) === (y.code ?? y.reason);
+/** @param {unknown} x @param {unknown} y */
+const sameCode = (x, y) => x && y && okOf(x) === okOf(y) && (codeOf(x) ?? reasonOf(x)) === (codeOf(y) ?? reasonOf(y));
+/**
+ * @template T
+ * @param {{t: T}} w
+ * @param {"taskdecide" | "taskforward" | "taskresolve" | "checkrequest" | "signrequest"} op
+ * @param {{[key: string]: string}} query @param {object} body
+ */
 const door = (w, op, query, body) => tasksOps(w.t, new URL(`http://do/x?${new URLSearchParams(query)}`), body)[op]();
+/* One op's declaration as test-support's helper takes it: its accepts and requires, each handed as a list of its own. */
+/** @param {readonly string[]} accepts @param {readonly (string | readonly string[])[]} requires @returns {OpDeclaration} */
+const declarationOf = (accepts, requires) => ({ fields: { accepts: [...accepts], requires: requires.map((r) => (typeof r === "string" ? r : [...r])) } });
 
 test("R22 tasks declares taskdecide: its requires alone raise no refusal naming a field, each missing one is refused naming it, and a field outside accepts is dropped", async () => {
-  await declaredOpHolds({ op: "taskdecide", declaration: DECLARED_OPS.taskdecide,
+  await declaredOpHolds({ op: "taskdecide", declaration: declarationOf(DECLARED_OPS.taskdecide.fields.accepts, DECLARED_OPS.taskdecide.fields.requires),
     call: async (fields) => door(seeded(), "taskdecide", { op: "taskdecide" }, { ...fields, actor: "ann" }),
     refusedNaming: named({ id: ["NO_SUCH_TASK"], outcome: ["AUTHORITY_OUTCOME_UNKNOWN"], basis: ["AUTHORITY_NO_BASIS"] }),
     values: { id: "TASK-2026-0001-doc", outcome: "undetermined_after_review", basis: "no seal, no letterhead" }, same: sameCode });
 });
 
 test("R22 tasks declares taskforward: its requires alone raise no refusal naming a field, each missing one is refused naming it, and a field outside accepts is dropped", async () => {
-  await declaredOpHolds({ op: "taskforward", declaration: DECLARED_OPS.taskforward,
+  await declaredOpHolds({ op: "taskforward", declaration: declarationOf(DECLARED_OPS.taskforward.fields.accepts, DECLARED_OPS.taskforward.fields.requires),
     call: async (fields) => door(seeded(), "taskforward", { op: "taskforward" }, { ...fields, actor: "ann" }),
     refusedNaming: named({ id: ["NO_SUCH_TASK"], items: ["NO_SUCH_TASK"], to: ["NO_SUCH_MEMBER"] }),
     values: { id: "TASK-2026-0001-doc", to: "bea" }, same: sameCode });
@@ -40,7 +63,7 @@ test("R22 tasks declares taskforward: its requires alone raise no refusal naming
 });
 
 test("R23 tasks declares taskresolve: its requires alone raise no refusal naming a field, each missing one is refused naming it, and a field outside accepts is dropped", async () => {
-  await declaredOpHolds({ op: "taskresolve", declaration: DECLARED_OPS.taskresolve,
+  await declaredOpHolds({ op: "taskresolve", declaration: declarationOf(DECLARED_OPS.taskresolve.fields.accepts, DECLARED_OPS.taskresolve.fields.requires),
     call: async (fields) => door(seeded(), "taskresolve", { op: "taskresolve" }, { ...fields, actor: "ann" }),
     refusedNaming: named({ id: ["NO_SUCH_TASK"], items: ["NO_SUCH_TASK"] }),
     values: { id: "TASK-2026-0001-doc" }, same: sameCode });
@@ -50,11 +73,13 @@ test("R23 tasks declares taskresolve: its requires alone raise no refusal naming
 });
 
 test("R22, R10: the door does not read a caller's clock for the task acts; the instance's stamps the history", () => {
-  for (const [op, body] of [["taskresolve", {}], ["taskforward", { to: "bea" }], ["taskdecide", { outcome: "undetermined_after_review", basis: "b" }]]) {
+  /** @type {["taskresolve" | "taskforward" | "taskdecide", object][]} */
+  const acts = [["taskresolve", {}], ["taskforward", { to: "bea" }], ["taskdecide", { outcome: "undetermined_after_review", basis: "b" }]];
+  for (const [op, body] of acts) {
     const w = seeded();
     const r = door(w, op, { op }, { id: "TASK-2026-0001-doc", ...body, actor: "ann", now: "2001-01-01T00:00:00Z" });
     assert.equal(r.ok, true, JSON.stringify(r));
-    assert.ok(JSON.parse(w.row().history).slice(1).every((h) => h.at === iso(NOW)), op);
+    assert.ok(historyOf(w.row().history).slice(1).every((h) => h.at === iso(NOW)), op);
   }
 });
 
@@ -77,19 +102,20 @@ function asking() {
 }
 
 test("R23 tasks declares checkrequest: its requires alone raise no refusal naming a field, each missing one is refused naming it, and a field outside accepts is dropped", async () => {
-  await declaredOpHolds({ op: "checkrequest", declaration: DECLARED_OPS.checkrequest,
+  await declaredOpHolds({ op: "checkrequest", declaration: declarationOf(DECLARED_OPS.checkrequest.fields.accepts, DECLARED_OPS.checkrequest.fields.requires),
     call: async (fields) => door(asking(), "checkrequest", { op: "checkrequest", by: "member:olga", viewer: "member:olga" }, fields),
     refusedNaming: named({ target: ["NO_SUCH_CHECK_TARGET"], label: ["CHECK_ADDRESS_ONE"], member: ["CHECK_ADDRESS_ONE"] }),
     values: { target: FIND, label: "CPA", member: "cpa1", note: "please look" }, same: sameCode });
   /* the other alternative, a named member, and both together (a refusal naming both) */
   const w = asking();
+  /** @type {{[key: string]: string}} */
   const q = { op: "checkrequest", by: "member:olga", viewer: "member:olga" };
   assert.equal(door(w, "checkrequest", q, { target: FIND, member: "cpa1" }).ok, true);
   assert.equal(door(w, "checkrequest", q, { target: FIND, member: "cpa1", label: "CPA" }).code, "CHECK_ADDRESS_ONE");
 });
 
 test("R23 tasks declares signrequest: its requires alone raise no refusal naming a field, each missing one is refused naming it, and a field outside accepts is dropped", async () => {
-  await declaredOpHolds({ op: "signrequest", declaration: DECLARED_OPS.signrequest,
+  await declaredOpHolds({ op: "signrequest", declaration: declarationOf(DECLARED_OPS.signrequest.fields.accepts, DECLARED_OPS.signrequest.fields.requires),
     call: async (fields) => door(asking(), "signrequest", { op: "signrequest", by: "member:mia", viewer: "member:mia" }, fields),
     refusedNaming: named({ case: ["NO_SUCH_CASE_EDITION"], edition: ["NO_SUCH_CASE_EDITION"] }),
     values: { case: CASE, edition: 1 }, same: sameCode });
