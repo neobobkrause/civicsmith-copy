@@ -133,9 +133,9 @@ test("R22 a machine writes only a proposal and a labelled comment: it never draf
       "MACHINE_CANNOT_APPROVE_TEMPLATE", "MACHINE_CANNOT_APPROVE_TEMPLATE", "MACHINE_CANNOT_APPROVE_TEMPLATE"], who);
     assert.deepEqual(w.snapshot(), before, `${who}: nothing written`);
     /* what it may write, labelled as machine work */
-    const p = w.ft.templatePropose({ template: d.template, text: "m {{group}}", why: "w", proposer: who, ...M });
+    const p = okOf(w.ft.templatePropose({ template: d.template, text: "m {{group}}", why: "w", proposer: who, ...M }));
     assert.equal(p.proposal.label.machine_work, true);
-    const c = w.ft.templateComment({ template: d.template, version: d.version, text: "critique", author: who, ...M });
+    const c = okOf(w.ft.templateComment({ template: d.template, version: d.version, text: "critique", author: who, ...M }));
     assert.deepEqual([c.ok, c.comment.by.kind, c.comment.by.label.machine_work], [true, "run", true]);
     /* and a machine's comment is never a note */
     assert.equal(refusalOf(w.ft.templateComment({ template: d.template, version: d.version, text: "n", note: true, author: who, ...M })).reason, "TEMPLATE_SCOPE_REFUSED");
@@ -199,7 +199,7 @@ test("K927 the migration takes each template filings R26 saved as a draft of ori
   for (const r of rows) assert.ok(!kept.includes(r.template_id), "a new opaque id");
   const [first] = rows;
   assert.ok(first);
-  const t = w.ft.templateRead({ template: first.template_id, viewer: A });
+  const t = okOf(w.ft.templateRead({ template: first.template_id, viewer: A }));
   assert.deepEqual([t.version.state, t.offered, t.version.author, t.version.derived_from, t.version.notes.text, t.version.notes.carried],
                    ["draft", false, { id: "alice", name: "h_alice" }, { filing: "FIL-2026-0001", sha: sha("Kept {{group}} Kept one") },
                     ft.MIGRATED_NOTE, true]);
@@ -269,10 +269,10 @@ test("R23 (DEC-149) a member reads the group's Civicsmith by its name: C-125.3 T
   for (const [c, r] of Object.entries(rows)) assert.doesNotMatch(r.translation, old, c);
   /* as answered: each changed refusal carries its new translation, and its detail names no instance, copy or plane */
   const w = seeded();
-  const p = w.ft.templateDraft({ project: w.P, kind: "records_request", use: "file", profiles: ["nowhere"], name: "N", text: TEXT,
-                                 author: A, viewer: A });
+  const p = refusalOf(w.ft.templateDraft({ project: w.P, kind: "records_request", use: "file", profiles: ["nowhere"], name: "N", text: TEXT,
+                                 author: A, viewer: A }));
   const d = draft(w);
-  const g = w.ft.templateReviewGrant({ version: d.version, recipient: "R", organisation: "O", secretSha: "", by: A, viewer: A });
+  const g = refusalOf(w.ft.templateReviewGrant({ version: d.version, recipient: "R", organisation: "O", secretSha: "", by: A, viewer: A }));
   assert.deepEqual([p.reason, p.translation], ["TEMPLATE_PROFILE_UNKNOWN", rows.TEMPLATE_PROFILE_UNKNOWN.translation]);
   assert.deepEqual([g.reason, g.translation], ["GRANT_NO_SECRET", rows.GRANT_NO_SECRET.translation]);
   assert.equal(g.detail, localize("filing-templates.index.no_fresh_secret_digest_was_stamped_for_this_grant", "no fresh secret digest was stamped for this grant: your team's Civicsmith makes the secret"));

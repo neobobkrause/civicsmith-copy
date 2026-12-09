@@ -30,7 +30,7 @@ test("R8 templateReviewGrant: a participant opens a revocable door to one draft 
   assert.deepEqual([g.version, g.recipient, g.organisation, g.by.id], [d.version, "Pat Lawyer", "Legal Aid (test)", "frank"]);
   assert.ok(!JSON.stringify(g).includes(secret("one")), "the digest is not answered back");
   /* through the door: read, comment, and once in review, review */
-  const r = w.ft.templateRead({ secretSha: secret("one") });
+  const r = okOf(w.ft.templateRead({ secretSha: secret("one") }));
   assert.deepEqual([r.ok, r.version.id, r.version.text], [true, d.version, TEXT]);
   assert.equal(w.ft.templateComment({ text: "Looks fine", secretSha: secret("one") }).ok, true);
   w.ft.templateSubmit({ version: d.version, reviewers: [], author: A, viewer: A });
@@ -63,7 +63,7 @@ test("R8 revocation records the revoker and instant; a second answers existed: t
   refused(rv({ by: V("dave"), viewer: V("dave") }), "NO_SUCH_GRANT"); /* a grant on a template one may not see is absent */
   refused(rv({ by: V("carol"), viewer: V("carol") }), "TEMPLATE_SCOPE_REFUSED");
   w.clock.now = "2026-10-04T00:00:00Z";
-  const first = rv({});
+  const first = okOf(rv({}));
   assert.deepEqual([first.ok, first.existed, first.revoked], [true, false, { by: { id: "bob", name: "h_bob" }, at: "2026-10-04T00:00:00Z" }]);
   w.clock.now = "2026-10-05T00:00:00Z";
   assert.deepEqual(rv({ by: A, viewer: A }), { ok: true, grant: g.grant, existed: true, revoked: first.revoked });
@@ -99,10 +99,10 @@ test("R9 templateReview records one review against the present sha: a member (wi
   const d = draft(w);
   grant(w, d.version, "pro");
   w.ft.templateSubmit({ version: d.version, reviewers: ["frank"], author: A, viewer: A });
-  const m = w.ft.templateReview({ version: d.version, outcome: "concerns", scope: "plain language", comment: "tone", author: F, viewer: F });
+  const m = okOf(w.ft.templateReview({ version: d.version, outcome: "concerns", scope: "plain language", comment: "tone", author: F, viewer: F }));
   assert.deepEqual([m.ok, m.review.kind, m.review.reviewer.id, m.review.reviewer.expertise, m.review.sha],
                    [true, "member", "frank", [{ label: "paralegal", confirmed: false }], sha(TEXT)]);
-  const p = w.ft.templateReview({ outcome: "no_concerns", scope: "legal sufficiency", credential: "bar no. 123 (test)", secretSha: secret("pro") });
+  const p = okOf(w.ft.templateReview({ outcome: "no_concerns", scope: "legal sufficiency", credential: "bar no. 123 (test)", secretSha: secret("pro") }));
   assert.deepEqual([p.review.kind, p.review.reviewer.name, p.review.reviewer.organisation, p.review.reviewer.credential, p.review.reviewer.credential_says],
                    ["professional", "Pat Lawyer", "Legal Aid (test)", "bar no. 123 (test)", word("filing-templates.credential_says.stated_verified")]);
   const v = okOf(w.ft.templateRead({ version: d.version, template: d.template, viewer: A })).version;
@@ -149,11 +149,11 @@ test("R13 templateComment: 1–4,000 characters, naming its version, attributed 
   grant(w, d.version, "c");
   /** @param {Fields} x */
   const c = (x) => w.ft.templateComment({ template: d.template, version: d.version, text: "A comment", author: B, viewer: B, ...x });
-  const m = c({});
+  const m = okOf(c({}));
   assert.deepEqual([m.ok, m.comment.version, m.comment.by], [true, d.version, { kind: "member", id: "bob", name: "h_bob" }]);
-  const g = c({ author: null, viewer: null, secretSha: secret("c") });
+  const g = okOf(c({ author: null, viewer: null, secretSha: secret("c") }));
   assert.deepEqual(g.comment.by, { kind: "grant", grant: g.comment.by.grant, name: "Pat Lawyer", organisation: "Legal Aid (test)" });
-  const run = c({ author: MACHINE, viewer: MACHINE, version: "1" });
+  const run = okOf(c({ author: MACHINE, viewer: MACHINE, version: "1" }));
   assert.deepEqual(run.comment.by, { kind: "run", label: proposalLabel(MACHINE, "template") });
   for (const text of ["", "  ", "x".repeat(4001), null]) refused(c({ text }), "COMMENT_REFUSED");
   refused(c({ author: null }), "COMMENT_REFUSED");
@@ -163,10 +163,10 @@ test("R13 templateComment: 1–4,000 characters, naming its version, attributed 
   /* on a profile's template */
   assert.equal(w.ft.templateComment({ template: "TPL-test-records-request", version: 1, text: "ok", author: B, viewer: B }).ok, true);
   for (let i = 0; i < 3; i++) c({ text: `n${i}` });
-  const all = w.ft.templateComments({ template: d.template, viewer: A });
+  const all = okOf(w.ft.templateComments({ template: d.template, viewer: A }));
   assert.deepEqual([all.comments.length, all.limit, all.truncated], [7, 500, false]);
   assert.deepEqual(all.comments.slice(-3).map((x) => x.text), ["n0", "n1", "n2"], "newest last");
-  const cut = w.ft.templateComments({ template: d.template, limit: 2, viewer: A });
+  const cut = okOf(w.ft.templateComments({ template: d.template, limit: 2, viewer: A }));
   assert.deepEqual([cut.comments.length, cut.truncated], [2, true]);
   for (const [limit, want] of [[0, 1], [-5, 1], [900, 500], ["x", 500], [null, 500]])
     assert.equal(okOf(w.ft.templateComments({ template: d.template, limit, viewer: A })).limit, want, String(limit));
@@ -180,6 +180,6 @@ test("R13 templateComment: 1–4,000 characters, naming its version, attributed 
                "its version was withdrawn, so its door is dead");
   const v2g = grant(w, v2.version, "v2");
   assert.equal(v2g.ok, true);
-  const through = w.ft.templateComments({ secretSha: secret("v2") });
+  const through = okOf(w.ft.templateComments({ secretSha: secret("v2") }));
   assert.deepEqual(through.comments.map((x) => x.text), ["on v2"]);
 });

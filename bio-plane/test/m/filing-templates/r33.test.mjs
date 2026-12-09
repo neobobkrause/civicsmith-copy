@@ -113,7 +113,7 @@ test("R33 templateApprove refuses a file version of the request-for-comment kind
   assert.deepEqual(r, ft.rfcQuotingRefusal(BODY, { version: d.version }));
   /* control: the same wording with the sentence is approved */
   const ok = inReview(w, { name: "holding", text: `${BODY}\n\n${SENTENCE}` });
-  const a = approve(w, ok.version);
+  const a = okOf(approve(w, ok.version));
   assert.deepEqual([a.ok, a.state], [true, "approved"], JSON.stringify(a));
   assert.equal(w.ft.offeredVersion({ template: ok.template, viewer: A }).ok, true);
   /* the lacking template is mended by a new version, which is then approved (a version's text never changes) */
@@ -130,7 +130,7 @@ test("R33 controls: a brief template of the kind, and a template of another kind
   assert.equal(approve(w, brief.version).ok, true, "a brief template of the kind lacking the sentence is approved");
   /* another kind (a Tier 2 kind: a professional's review, or the approver's reason for going without) */
   const other = inReview(w, { kind: "records_request", text: TEXT, name: "records ask", reviewed: false });
-  const o = approve(w, other.version, { reason: "no professional is at hand" });
+  const o = okOf(approve(w, other.version, { reason: "no professional is at hand" }));
   assert.deepEqual([o.ok, o.state], [true, "approved"], JSON.stringify(o));
 });
 
@@ -138,7 +138,7 @@ test("R33 a profile template of the kind and use lacking the sentence is not off
   const w = world();
   const without = refused(w.ft.offeredVersion({ template: "TPL-test-rfc-without", viewer: A }), "RFC_QUOTING_MISSING");
   assert.deepEqual([without.template, without.sentence, without.key], ["TPL-test-rfc-without", SENTENCE, "filing-templates.rfc_quoting_sentence"]);
-  const read = w.ft.templateRead({ template: "TPL-test-rfc-without", viewer: A });
+  const read = okOf(w.ft.templateRead({ template: "TPL-test-rfc-without", viewer: A }));
   assert.deepEqual([read.ok, read.offered, read.not_offered.reason, read.not_offered.check, read.version.state],
                    [true, false, "RFC_QUOTING_MISSING", "C-115.47", "approved"]);
   const listed = listedOf(w.ft.templatesFor({ viewer: A })).templates.map((t) => t.id);
@@ -150,7 +150,7 @@ test("R33 a profile template of the kind and use lacking the sentence is not off
   refused(w.ft.offeredVersion({ name: "@tpl-test-rfc-without", viewer: A }), "RFC_QUOTING_MISSING");
   /* controls */
   for (const id of ["TPL-test-rfc-with", "TPL-test-rfc-brief", "TPL-test-recognition"]) {
-    const o = w.ft.offeredVersion({ template: id, viewer: A });
+    const o = okOf(w.ft.offeredVersion({ template: id, viewer: A }));
     assert.deepEqual([o.ok, o.template, o.origin], [true, id, "profile"], id);
     assert.ok(listed.includes(id), `${id} listed`);
     assert.equal(okOf(w.ft.templateRead({ template: id, viewer: A })).offered, true, id);

@@ -43,7 +43,7 @@ test("R27 templatereviewgrant takes the new grant's secretSha from the body only
                                        body2({ version: d.version, recipient: "R", organisation: "O" }, body)).templatereviewgrant();
   /* only in the query: refused, nothing written, byte-identical to the call with no digest at all */
   const before = w.snapshot();
-  const onlyQuery = ask({ secretSha: secret("q") });
+  const onlyQuery = refusalOf(ask({ secretSha: secret("q") }));
   assert.deepEqual([onlyQuery.ok, onlyQuery.reason, onlyQuery.check, onlyQuery.translation],
                    [false, "GRANT_NO_SECRET", row("GRANT_NO_SECRET").check, row("GRANT_NO_SECRET").translation]);
   same(onlyQuery, ask({}), "answered as the call carrying no secretSha");
@@ -60,10 +60,10 @@ test("R27 templatereviewgrant takes the new grant's secretSha from the body only
                    [secret("b"), secret("b2")].sort());
   same(w.ft.templateRead({ secretSha: secret("q2") }), JSON.parse(dead));
   /* by (the query's author) and viewer stay query stamps: a body's author, by or viewer is never honoured */
-  const m = ops(w, { author: MACHINE, viewer: MACHINE },
-               { version: d.version, recipient: "R", organisation: "O", secretSha: secret("m"), author: A, by: A, viewer: A }).templatereviewgrant();
+  const m = refusalOf(ops(w, { author: MACHINE, viewer: MACHINE },
+               { version: d.version, recipient: "R", organisation: "O", secretSha: secret("m"), author: A, by: A, viewer: A }).templatereviewgrant());
   assert.equal(m.reason, "MACHINE_CANNOT_DRAFT_TEMPLATE");
-  const anon = ops(w, {}, { version: d.version, recipient: "R", organisation: "O", secretSha: secret("m"), author: A, by: A }).templatereviewgrant();
+  const anon = refusalOf(ops(w, {}, { version: d.version, recipient: "R", organisation: "O", secretSha: secret("m"), author: A, by: A }).templatereviewgrant());
   assert.equal(anon.reason, "MACHINE_CANNOT_DRAFT_TEMPLATE", "an unstamped call carries nobody, whatever its body says");
 });
 
@@ -75,18 +75,18 @@ test("R27 templatereview's grant door takes secretSha from the body only: a live
   const rv = (query, body = {}) => ops(w, query, body2({ version: d.version, outcome: "no_concerns", scope: "s" }, body)).templatereview();
   /* a stranger with the live digest only in the query: as one with none (unstamped, refused by shape), nothing written */
   const before = w.snapshot();
-  const stranger = rv({ secretSha: secret("live") });
+  const stranger = refusalOf(rv({ secretSha: secret("live") }));
   same(stranger, rv({}), "as the call carrying no secretSha");
   assert.equal(stranger.reason, "MACHINE_CANNOT_REVIEW_TEMPLATE");
   assert.deepEqual(w.snapshot(), before, "no review recorded");
   /* a member with the live digest only in the query: answered as the member's own call, a member's review */
-  const member = rv({ secretSha: secret("live"), author: B, viewer: B });
+  const member = okOf(rv({ secretSha: secret("live"), author: B, viewer: B }));
   assert.deepEqual([member.ok, member.review.kind, member.review.reviewer.id], [true, "member", "bob"]);
   const plain = rv({ author: B, viewer: B });
   same({ ...member }, { ...plain }, "the same answer as without it");
   assert.equal(w.rows(`SELECT 1 FROM tpl_reviews WHERE kind='professional'`).length, 0, "the grant reviewed nothing");
   /* negative control: in the body it is the grant's review */
-  const pro = rv({}, { secretSha: secret("live") });
+  const pro = okOf(rv({}, { secretSha: secret("live") }));
   assert.deepEqual([pro.ok, pro.review.kind, pro.review.reviewer.name], [true, "professional", "Pat Lawyer"]);
   /* both: the body decides; a dead body digest is the dead answer, a live query digest notwithstanding */
   same(rv({ secretSha: secret("live") }, { secretSha: secret("never") }), JSON.parse(dead));
@@ -101,17 +101,17 @@ test("R27 templatecomment's grant door takes secretSha from the body only: a liv
   /** @param {Query} query @param {Body} [body] */
   const c = (query, body = {}) => ops(w, query, body2({ template: d.template, version: d.version, text: "note" }, body)).templatecomment();
   const before = w.snapshot();
-  const stranger = c({ secretSha: secret("live") });
+  const stranger = refusalOf(c({ secretSha: secret("live") }));
   same(stranger, c({}), "as the call carrying no secretSha");
   assert.equal(stranger.reason, "NO_SUCH_TEMPLATE", "a stranger sees no template");
   assert.deepEqual(w.snapshot(), before, "no comment recorded");
   /* a member with the live digest only in the query: the member's comment, exactly as without it */
-  const member = c({ secretSha: secret("live"), author: B, viewer: B });
+  const member = okOf(c({ secretSha: secret("live"), author: B, viewer: B }));
   same(member, c({ author: B, viewer: B }));
   assert.deepEqual(member.comment.by, { kind: "member", id: "bob", name: "h_bob" });
   assert.equal(w.rows(`SELECT 1 FROM tpl_comments WHERE kind='grant'`).length, 0, "the grant wrote nothing");
   /* negative control: in the body it is the grant's comment */
-  const g = c({}, { secretSha: secret("live") });
+  const g = okOf(c({}, { secretSha: secret("live") }));
   assert.deepEqual([g.ok, g.comment.by.kind, g.comment.by.name], [true, "grant", "Pat Lawyer"]);
   same(c({ secretSha: secret("live") }, { secretSha: secret("never") }), JSON.parse(dead));
   assert.equal(okOf(c({ secretSha: secret("never") }, { secretSha: secret("live") })).comment.by.kind, "grant");
@@ -125,14 +125,14 @@ test("R27 templatecomments' grant door takes secretSha from the body only, its a
   /** @param {Query} query @param {Body} [body] */
   const cs = (query, body = {}) => ops(w, query, body).templatecomments();
   /* a stranger with the live digest only in the query: as one with none */
-  const stranger = cs({ secretSha: secret("live") });
+  const stranger = refusalOf(cs({ secretSha: secret("live") }));
   same(stranger, cs({}), "as the call carrying no secretSha");
   assert.equal(stranger.reason, "NO_SUCH_TEMPLATE");
   same(cs({ secretSha: secret("live"), template: d.template }), cs({ template: d.template }));
   /* a member with it only in the query: the member's read, exactly as without it */
   same(cs({ secretSha: secret("live"), viewer: A }, { template: d.template }), cs({ viewer: A }, { template: d.template }));
   /* negative control: in the body, the grant's own version's comments */
-  const g = cs({}, { secretSha: secret("live") });
+  const g = okOf(cs({}, { secretSha: secret("live") }));
   assert.deepEqual([g.ok, g.version, g.comments.map((x) => x.text)], [true, d.version, ["first"]]);
   same(cs({ secretSha: secret("live") }, { secretSha: secret("never") }), JSON.parse(dead));
   assert.equal(cs({ secretSha: secret("never") }, { secretSha: secret("live") }).ok, true);
@@ -149,14 +149,14 @@ test("R27 templateread's grant door takes secretSha from the body only, its argu
   const d = opened(w);
   /** @param {Query} query @param {Body} [body] */
   const rd = (query, body = {}) => ops(w, query, body).templateread();
-  const stranger = rd({ secretSha: secret("live") });
+  const stranger = refusalOf(rd({ secretSha: secret("live") }));
   same(stranger, rd({}), "as the call carrying no secretSha");
   assert.equal(stranger.reason, "NO_SUCH_TEMPLATE");
   same(rd({ secretSha: secret("live"), template: d.template }), rd({ template: d.template }));
   same(rd({ secretSha: secret("live"), viewer: A }, { template: d.template }), rd({ viewer: A }, { template: d.template }),
        "a member with it only in the query: the member's read");
   /* negative control: in the body, the grant's own version */
-  const g = rd({}, { secretSha: secret("live") });
+  const g = okOf(rd({}, { secretSha: secret("live") }));
   assert.deepEqual([g.ok, g.version.id, g.version.text], [true, d.version, TEXT]);
   same(rd({ secretSha: secret("live") }, { secretSha: secret("never") }), JSON.parse(dead));
   assert.equal(okOf(rd({ secretSha: secret("never") }, { secretSha: secret("live") })).version.id, d.version);

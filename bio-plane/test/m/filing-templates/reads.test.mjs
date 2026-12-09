@@ -34,7 +34,7 @@ test("R14 templatesFor lists every offered version (approved and updated, of tem
   w.ft.templateApprove({ version: two.version, reason: "standing", by: B, viewer: B });
   w.ft.templateDraft({ template: a.template, text: "Three {{group}}", author: A, viewer: A });
   draft(w, { name: "Only a draft" });
-  const r = w.ft.templatesFor({ viewer: A });
+  const r = okOf(w.ft.templatesFor({ viewer: A }));
   assert.deepEqual([r.ok, r.state, r.truncated], [true, "offered", false]);
   const t = r.templates.find((x) => x.id === a.template);
   assert.deepEqual({ ...t, versions: undefined }, { id: a.template, kind: "records_request", use: "file", profiles: [TEST], name: "Records ask",
@@ -76,7 +76,7 @@ test("R14 filters: kind, use, profile (templates naming it and the general ones,
   assert.deepEqual(ids(st("draft")), [d.template]);
   assert.deepEqual(ids(st("in_review")), [e.template]);
   assert.deepEqual(ids(st("withdrawn")), [x.template]);
-  const ret = st("retired");
+  const ret = okOf(st("retired"));
   assert.deepEqual([ids(ret), ret.templates[0].retired.reason, ret.templates[0].versions[0].ended.reason], [[gen.template], "too broad", "too broad"]);
   assert.equal(ids(w.ft.templatesFor({ viewer: A })).includes(gen.template), false);
   w.ft.templatePropose({ kind: "records_request", text: "p {{law}}", why: "w", proposer: MACHINE, viewer: MACHINE });
@@ -90,22 +90,22 @@ test("R14 at most 200 templates, newest first, with truncated measured past the 
     w.clock.now = `2026-10-01T12:${String(Math.floor(i / 60)).padStart(2, "0")}:${String(i % 60).padStart(2, "0")}Z`;
     draft(w, { name: `T${i}`, profiles: "general" });
   }
-  const r = w.ft.templatesFor({ state: "draft", viewer: A });
+  const r = okOf(w.ft.templatesFor({ state: "draft", viewer: A }));
   assert.deepEqual([r.templates.length, r.truncated, r.templates[0].name, r.templates[199].name], [200, true, "T200", "T1"]);
 });
 
 test("R14 templateRead answers one version (the latest approved by default) with its whole attribution, its proposals adopted, its comments' count; a grant reads only its own version", () => {
   const w = seeded();
-  const p = w.ft.templatePropose({ kind: "records_request", text: "P {{group}}", why: "w", proposer: MACHINE, viewer: MACHINE, run: "RUN-9" });
+  const p = okOf(w.ft.templatePropose({ kind: "records_request", text: "P {{group}}", why: "w", proposer: MACHINE, viewer: MACHINE, run: "RUN-9" }));
   const a = approved(w, { text: undefined, from: p.proposal.id });
   w.ft.templateComment({ template: a.template, version: a.version, text: "c", author: B, viewer: B });
   const two = w.ft.templateDraft({ template: a.template, text: "Two {{group}}", author: A, viewer: A });
-  const r = w.ft.templateRead({ template: a.template, viewer: A });
+  const r = okOf(w.ft.templateRead({ template: a.template, viewer: A }));
   assert.deepEqual([r.version.id, r.default, r.offered, r.comments], [a.version, true, true, 1]);
   assert.deepEqual(r.version.proposals_adopted.map((x) => x.id), [p.proposal.id]);
   assert.deepEqual(r.version.derived_from, { proposal: p.proposal.id });
   for (const k of ["notes", "author", "contributors", "reviews", "approved", "revisions", "reviewers"]) assert.ok(k in r.version, k);
-  const named = w.ft.templateRead({ template: a.template, version: two.version, viewer: A });
+  const named = okOf(w.ft.templateRead({ template: a.template, version: two.version, viewer: A }));
   assert.deepEqual([named.version.state, named.offered, named.default], ["draft", false, undefined]);
   /* with no approved version, the latest */
   const d = draft(w, { name: "Fresh" });
@@ -118,7 +118,7 @@ test("R14 templateRead answers one version (the latest approved by default) with
 
 test("R15 the profile's templates are read as approved versions of origin profile, scope group, their profiles the profile they are in, with the attribution it carries; derivable and commentable, never revised, reviewed, approved or retired", () => {
   const w = seeded();
-  const r = w.ft.templateRead({ template: "TPL-test-records-request", viewer: D });
+  const r = okOf(w.ft.templateRead({ template: "TPL-test-records-request", viewer: D }));
   const pt = jurisdictions.get(TEST)?.action_kinds?.find((k) => k.kind === "records_request")?.template;
   assert.ok(pt);
   assert.deepEqual({ ...r.template }, { id: pt.id, kind: "records_request", use: "file", profiles: [TEST], name: "request under the records act",
@@ -159,7 +159,7 @@ test("R15 a profile template whose text names a blank outside FILING_BLANKS is n
   assert.equal(listedOf(w.ft.templatesFor({ viewer: A })).templates.some((t) => t.id === "TPL-test-bad-blank"), false);
   const o = refused(w.ft.offeredVersion({ template: "TPL-test-bad-blank", viewer: A }), "TEMPLATE_BLANK_UNKNOWN");
   assert.equal(o.blank, "mayor_name");
-  const r = w.ft.templateRead({ template: "TPL-test-bad-blank", viewer: A });
+  const r = okOf(w.ft.templateRead({ template: "TPL-test-bad-blank", viewer: A }));
   assert.deepEqual([r.offered, r.blank_unknown.reason, r.blank_unknown.check], [false, "TEMPLATE_BLANK_UNKNOWN", row("TEMPLATE_BLANK_UNKNOWN").check]);
 });
 
@@ -301,15 +301,15 @@ test("R25 offeredVersion answers the version a filing may use with its metadata:
   refused(w.ft.offeredVersion({ template: a.template, version: two.version, viewer: A }), "TEMPLATE_NOT_OFFERED");
   w.ft.templateApprove({ version: two.version, reason: "r", by: B, viewer: B });
   const before = w.snapshot();
-  const o = w.ft.offeredVersion({ template: a.template, viewer: A });
+  const o = okOf(w.ft.offeredVersion({ template: a.template, viewer: A }));
   assert.deepEqual(w.snapshot(), before);
   assert.deepEqual([o.ok, o.template, o.version, o.number, o.use, o.kind, o.profiles, o.origin, o.sha, o.text, o.state, o.default],
                    [true, a.template, two.version, 2, "file", "records_request", [TEST], "group", sha("Two {{group}}"), "Two {{group}}", "approved", true]);
   assert.equal(o.approved.by.id, "bob");
-  const old = w.ft.offeredVersion({ template: a.template, version: a.version, viewer: A });
+  const old = okOf(w.ft.offeredVersion({ template: a.template, version: a.version, viewer: A }));
   assert.deepEqual([old.state, old.updated_by, old.default, old.sha], ["updated", two.version, undefined, sha(TEXT)]);
   assert.equal(w.ft.offeredVersion({ template: a.template, version: 1, viewer: A }).version, a.version);
-  const p = w.ft.offeredVersion({ template: "TPL-test-commitment-brief", viewer: A });
+  const p = okOf(w.ft.offeredVersion({ template: "TPL-test-commitment-brief", viewer: A }));
   assert.deepEqual([p.origin, p.use, p.state, p.default], ["profile", "brief", "approved", true]);
   refused(w.ft.offeredVersion({ template: a.template, viewer: D }), "NO_SUCH_TEMPLATE");
   refused(w.ft.offeredVersion({ template: "TPL-2026-0000", viewer: A }), "NO_SUCH_TEMPLATE");
@@ -352,7 +352,7 @@ test("R26 offeredVersion takes {name, project?, version?} in place of template: 
   for (const id of [wide.template, own.template]) assert.equal(JSON.stringify(amb).includes(id), false, "naming neither");
   refused(by("@records-request"), "NO_SUCH_TEMPLATE"); /* a project's templates are asked only when the project is given */
   assert.equal(w.ft.templateApprove({ version: wide.version, widen: true, by: E, viewer: E }).ok, true);
-  const p1 = by("@records-request", P);
+  const p1 = okOf(by("@records-request", P));
   same(p1, own.template);
   assert.deepEqual([p1.ok, p1.template, p1.version, p1.default, p1.origin], [true, own.template, own.version, true, "group"]);
   same(by("@records-request"), wide.template);
@@ -368,7 +368,7 @@ test("R26 offeredVersion takes {name, project?, version?} in place of template: 
   const two = w.ft.templateDraft({ template: own.template, text: "Two {{group}}", author: A, viewer: A });
   w.ft.templateSubmit({ version: two.version, reviewers: ["frank"], author: A, viewer: A });
   w.ft.templateApprove({ version: two.version, reason: "r", by: B, viewer: B });
-  const old = by("@records-request", { ...P, version: own.version });
+  const old = okOf(by("@records-request", { ...P, version: own.version }));
   same(old, own.template, { version: own.version });
   assert.deepEqual([old.state, old.updated_by], ["updated", two.version]);
   assert.deepEqual(by("@records-request", fields2(P, { version: 1 })).version, own.version);
