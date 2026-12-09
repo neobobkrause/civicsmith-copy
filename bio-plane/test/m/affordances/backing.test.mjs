@@ -137,22 +137,23 @@ test("R19: escalationresume, graded `reversible` (K264), is taken back by a publ
    scene (a published finding and a standard in force). A first determination replaces nothing and asks no reason
    (K212); a supersession, which revises what stands, is refused without its reason and accepted with one. */
 import { scene as confScene } from "../conformance/fixture.mjs";
-/** What this test reads of a determination's answer: whether it was written, its id, and a refusal's code. conformance
- *  leaves `determine`'s answer unstated (it relays events' answer, which events does not state yet).
- *  @typedef {{ok?: unknown, id?: unknown, reason?: unknown}} DetermineRead */
+/** What this test reads of an answer its owner leaves unstated: whether it was accepted, its id, and a refusal's code.
+ *  conformance leaves `determine`'s answer unstated (it relays events' answer, which events does not state yet), and
+ *  filings its approval's and its sending's.
+ *  @typedef {{ok?: unknown, id?: unknown, reason?: unknown}} UnstatedRead */
 
 test("R19: determine, graded `reasoned` (N310), superseding a determination without its reason is refused with a code in JUSTIFICATION_REFUSALS, and with one it is accepted; a first determination, which replaces nothing, asks none", () => {
   assert.equal(RUNGS.determine, "reasoned");
   const { w, input } = confScene();
-  /** @type {DetermineRead} */
+  /** @type {UnstatedRead} */
   const first = w.c.determine(input());
   assert.equal(first.ok, true, JSON.stringify(first).slice(0, 300));
   for (const reason of NO_WHY) {
-    /** @type {DetermineRead} */
+    /** @type {UnstatedRead} */
     const r = w.c.determine(input({ supersedes: first.id, reason }));
     assert.ok(inFamily(r.reason), `${JSON.stringify(reason)}: ${JSON.stringify(r).slice(0, 200)}`);
   }
-  /** @type {DetermineRead} */
+  /** @type {UnstatedRead} */
   const next = w.c.determine(input({ supersedes: first.id, reason: "a second notice rule applies" }));
   assert.equal(next.ok, true, JSON.stringify(next).slice(0, 300));
 });
@@ -634,10 +635,12 @@ test("R19: membership's adminremove, graded `reasoned`, is refused without the a
   for (const why of WHYLESS) {
     const w = await scene();
     const before = dump(w.sql);
-    const r = w.m.adminRemove({ memberId: "third", by: "second", ...(why === undefined ? {} : { reason: why }) });
+    /* an absent reason is no `reason` member at all */
+    const r = why === undefined ? w.m.adminRemove({ memberId: "third", by: "second" })
+      : w.m.adminRemove({ memberId: "third", by: "second", reason: why });
     assert.equal(r.ok, false, JSON.stringify(why));
     assert.equal(r.reason, "NO_REASON", JSON.stringify(r).slice(0, 200));
-    assert.ok(JUSTIFICATION_REFUSALS.includes(r.reason));
+    assert.ok(inFamily(r.reason));
     assert.equal(dump(w.sql), before, `${JSON.stringify(why)}: refused, but wrote`);
   }
   const w = await scene();
@@ -649,6 +652,7 @@ test("R19: membership's adminremove, graded `reasoned`, is refused without the a
    and is not refused for a reason it does not take. Each is driven at its owner's interface: refused, with nothing
    written, where the grounds are absent; accepted with its grounds and no further reason. */
 import * as conFix from "../consequences/fixture.mjs";
+/** @import { Given } from "../../../src/consequences/index.mjs" */
 import * as actFix from "../actions/fixture.mjs";
 
 test("R19: resolve is backed by its recorded grounds — each resolution it writes records its `basis` (the matched string) and its `method`, on every tier — and takes no reason", () => {
@@ -668,26 +672,30 @@ test("R19: resolve is backed by its recorded grounds — each resolution it writ
 test("R19: actioncorrespond and filingsent are backed by their grounds — refused NEITHER_CAPTURE_NOR_TESTIMONY, nothing written, with neither the bytes nor the member's account — and accepted on an account, with no further reason", async () => {
   for (const op of ["actioncorrespond", "filingsent"]) assert.equal(RUNGS[op], "reasoned", op);
   const A = "ACTN-2026-0001-a", M = actFix.V("alice");
+  /* `c` records a sent entry whose account is `account` */
   const corr = () => { const w = actFix.world(); w.doc("INFO-2026-0001-d"); w.action(A);
-    return { w, c: (x) => w.a.actionCorrespond({ target: A, direction: "sent", at: "2026-09-02", account: "we asked", viewer: M, author: M, ...x }) }; };
+    return { w, c: /** @param {string | undefined} account */ (account) =>
+      w.a.actionCorrespond({ target: A, direction: "sent", at: "2026-09-02", account, viewer: M, author: M }) }; };
   for (const account of [undefined, "", "   "]) {
     const { w, c } = corr(); const before = dump(w.st.sql);
-    const refused = c({ account });
+    const refused = c(account);
     if (!("reason" in refused)) assert.fail(`${JSON.stringify(account)}: ${JSON.stringify(refused).slice(0, 300)}`);
     assert.equal(refused.reason, "NEITHER_CAPTURE_NOR_TESTIMONY", JSON.stringify(account));
     assert.equal(dump(w.st.sql), before, "nothing written");
   }
-  const ok = corr().c({});
+  const ok = corr().c("we asked");
   if (!("held_as" in ok)) assert.fail(JSON.stringify(ok).slice(0, 300));
   assert.deepEqual([ok.ok, ok.held_as], [true, "testimony"], JSON.stringify(ok).slice(0, 300));
   const sent = async () => {
     const x = filFix.world(); const act = x.action({});
     const d = x.f.filingPrepare({ action: act, text: filFix.WORDS, preparer: filFix.MACHINE, viewer: filFix.MACHINE });
     assert.equal(d.ok, true, JSON.stringify(d).slice(0, 300));
+    /** @type {UnstatedRead} */
     const ap = await x.f.filingApprove({ filing: d.id, author: filFix.V("bo"), viewer: filFix.V("bo"), text: d.text.replace("[UNFILLED: law]", filFix.LAW) });
     assert.equal(ap.ok, true, JSON.stringify(ap).slice(0, 300));
-    return { x, send: (o = {}) => x.f.filingRecordSent({ filing: d.id, at: "2026-09-29", medium: "in person", account: "handed to the clerk",
-      author: filFix.V("bo"), viewer: filFix.V("bo"), ...o }) };
+    /* `send` records the filing sent, from the account `o` names */
+    return { x, send: /** @param {{account: string | null | undefined}} [o] @returns {UnstatedRead} */ (o = { account: "handed to the clerk" }) =>
+      x.f.filingRecordSent({ filing: d.id, at: "2026-09-29", medium: "in person", account: o.account, author: filFix.V("bo"), viewer: filFix.V("bo") }) };
   };
   for (const account of [undefined, null, ""]) {
     const { x, send } = await sent(); const before = dump(x.st.sql);
@@ -701,36 +709,38 @@ test("R19: actioncorrespond and filingsent are backed by their grounds — refus
 test("R19: consequencerecord is backed by its arms — the assessed arm's absent rationale refused NO_RATIONALE (in the family), nothing written; the computed arm accepted on its operands and the undetermined arm on its stated why, neither asked a further reason", () => {
   assert.equal(RUNGS.consequencerecord, "reasoned");
   const S = "STD-2026-0001-law";
+  /* `record` records a consequence of the scene's determination, by alice, with the measure and basis given */
   const scene = () => { const w = conFix.world(); const D = w.determination("CONF-2026-0001-act", w.P, { [S]: "noncompliant" });
-    const base = { determination: D, standard: S, affected: { kind: "service", description: "library hours" },
-      period: { from: "2026-01-01", to: "2026-03-31" }, author: conFix.V("alice") };
-    return { w, base }; };
+    /** @param {Given} measure @param {Given} basis */
+    const record = (measure, basis) => w.c.consequenceRecord({ determination: D, standard: S,
+      affected: { kind: "service", description: "library hours" }, period: { from: "2026-01-01", to: "2026-03-31" },
+      author: conFix.V("alice"), measure, basis });
+    return { w, record }; };
   for (const rationale of [undefined, "", "   "]) {
-    const { w, base } = scene(); const before = dump(w.st.sql);
-    const r = w.c.consequenceRecord({ ...base, measure: { unit: "time", range: { low: 10, high: 20 } }, basis: { rationale, rests_on: [] } });
+    const { w, record } = scene(); const before = dump(w.st.sql);
+    const r = record({ unit: "time", range: { low: 10, high: 20 } }, { rationale, rests_on: [] });
     assert.ok(!(r instanceof Promise), "consequenceRecord answers at once");
     if (!("reason" in r)) assert.fail(JSON.stringify(r).slice(0, 200));
     assert.equal(r.reason, "NO_RATIONALE", JSON.stringify(r).slice(0, 200));
-    assert.ok(JUSTIFICATION_REFUSALS.includes(r.reason));
+    assert.ok(inFamily(r.reason));
     assert.equal(dump(w.st.sql), before, "nothing written");
   }
   const a = scene();
-  const assessed = a.w.c.consequenceRecord({ ...a.base, measure: { unit: "time", range: { low: 10, high: 20 } },
-    basis: { rationale: "the schedule shows fewer hours", rests_on: [] } });
+  const assessed = a.record({ unit: "time", range: { low: 10, high: 20 } }, { rationale: "the schedule shows fewer hours", rests_on: [] });
   assert.ok(!(assessed instanceof Promise), "consequenceRecord answers at once");
   if (assessed.ok !== true) assert.fail(JSON.stringify(assessed).slice(0, 300));
   assert.deepEqual([assessed.ok, assessed.part?.state], [true, "assessed"], JSON.stringify(assessed).slice(0, 300));
   const c = scene();
   const x = c.w.figure("INFO-2026-0003-c", "Rate 0.1"), y = c.w.figure("INFO-2026-0004-d", "Rate 0.2");
-  const computed = c.w.c.consequenceRecord({ ...c.base, measure: { unit: "money", currency: "USD" },
-    basis: { op: "sum", operands: [{ content: x, figure: "0.1" }, { content: y, figure: "0.2" }] } });
+  const computed = c.record({ unit: "money", currency: "USD" },
+    { op: "sum", operands: [{ content: x, figure: "0.1" }, { content: y, figure: "0.2" }] });
   assert.ok(!(computed instanceof Promise), "consequenceRecord answers at once");
   if (computed.ok !== true) assert.fail(JSON.stringify(computed).slice(0, 300));
   assert.deepEqual([computed.ok, computed.part?.state], [true, "computed"], JSON.stringify(computed).slice(0, 300));
   if (!computed.part.computation) assert.fail(JSON.stringify(computed.part).slice(0, 300));
   assert.equal(computed.part.computation.operands.length, 2, "its grounds are recorded");
   const u = scene();
-  const undetermined = u.w.c.consequenceRecord({ ...u.base, measure: { unit: "count" }, basis: { why: "not_in_record" } });
+  const undetermined = u.record({ unit: "count" }, { why: "not_in_record" });
   assert.ok(!(undetermined instanceof Promise), "consequenceRecord answers at once");
   if (undetermined.ok !== true) assert.fail(JSON.stringify(undetermined).slice(0, 300));
   assert.deepEqual([undetermined.ok, undetermined.part?.state, undetermined.part?.undetermined?.code], [true, "undetermined", "not_in_record"]);
@@ -745,9 +755,10 @@ test("R19: escalationend and filingapprove, graded `terminal` (DEC-88), cannot b
   assert.deepEqual([RUNGS.escalationend, RUNGS.filingapprove], ["terminal", "terminal"]);
   const x = filFix.world(); const act = x.action({});
   const d = x.f.filingPrepare({ action: act, text: filFix.WORDS, preparer: filFix.MACHINE, viewer: filFix.MACHINE });
-  if (!("text" in d)) assert.fail(JSON.stringify(d).slice(0, 300));
+  if (!("text" in d) || typeof d.text !== "string") assert.fail(JSON.stringify(d).slice(0, 300));
   const text = d.text.replace("[UNFILLED: law]", filFix.LAW);
   assert.equal((await x.f.filingApprove({ filing: d.id, text, author: filFix.V("bo"), viewer: filFix.V("bo") })).ok, true);
+  /** @type {UnstatedRead} */
   const again = await x.f.filingApprove({ filing: d.id, text: text + " Amended.", author: filFix.V("bo"), viewer: filFix.V("bo") });
   assert.equal(again.reason, "ALREADY_APPROVED", JSON.stringify(again).slice(0, 300));
   /* an escalation's end, reached through escalation's own fixture, and every act after it refused */
@@ -756,18 +767,20 @@ test("R19: escalationend and filingapprove, graded `terminal` (DEC-88), cannot b
   const w = escFix.seeded();
   w.clock.now = "2026-09-20T00:00:00Z";
   escFix.opened(w);
-  w.determine({ project: w.P, act: w.determinations.get(w.D).act.id, at: "2026-09-21T00:00:00Z",
+  const held = w.determinations.get(w.D);
+  if (!held) assert.fail("the escalation's determination is held");
+  w.determine({ project: w.P, act: held.act.id, at: "2026-09-21T00:00:00Z",
     outcomes: [{ standard: "STD-2026-0001-a", outcome: "compliant" }, { standard: "STD-2026-0002-b", outcome: "compliant" }] });
   w.addressedBy.set(w.D, { state: "addressed", parts: [{ id: "CONS-2026-0001-p" }] });
   w.clock.now = "2026-09-22T00:00:00Z";
-  const who = { author: escFix.V("bob"), viewer: escFix.V("bob") };
-  const end = w.esc.escalationEnd({ id: w.E, ...who });
+  const end = w.esc.escalationEnd({ id: w.E, author: escFix.V("bob"), viewer: escFix.V("bob") });
   assert.deepEqual([end.ok, end.state], [true, "ended"], JSON.stringify(end).slice(0, 300));
-  const endAgain = w.esc.escalationEnd({ id: w.E, ...who });
+  const endAgain = w.esc.escalationEnd({ id: w.E, author: escFix.V("bob"), viewer: escFix.V("bob") });
   if (!("reason" in endAgain)) assert.fail(JSON.stringify(endAgain).slice(0, 300));
   assert.equal(endAgain.reason, "ALREADY_ENDED");
-  for (const r of [w.esc.escalationResume({ id: w.E, ...who }), w.esc.escalationSuspend({ id: w.E, reason: "again", ...who }),
-                   w.esc.escalationAdvance({ id: w.E, to: 2, reason: "again", ...who })])
+  for (const r of [w.esc.escalationResume({ id: w.E, author: escFix.V("bob"), viewer: escFix.V("bob") }),
+                   w.esc.escalationSuspend({ id: w.E, reason: "again", author: escFix.V("bob"), viewer: escFix.V("bob") }),
+                   w.esc.escalationAdvance({ id: w.E, to: 2, reason: "again", author: escFix.V("bob"), viewer: escFix.V("bob") })])
     assert.notEqual(r.ok, true, JSON.stringify(r).slice(0, 200));
   assert.equal(w.esc.escalationRead({ id: w.E, viewer: escFix.V("bob") }).state, "ended", "never reopened");
 });
@@ -779,42 +792,55 @@ test("R19: escalationend and filingapprove, graded `terminal` (DEC-88), cannot b
    never erased: a withdrawn acceptance and a cleared flag stay in the record. The two `undetermined` writes ask no reason
    at all: an import and a completion are accepted with none given. */
 import * as ci from "../case-import/fixture.mjs";
+/** @import { AcceptArgs } from "../../../src/case-import/index.mjs" */
+/* The fields a test gives anew over an act's own: each of the act's arguments, as case-import states them. */
+/** `withdrawAcceptance`'s. @typedef {{import?: unknown, edition?: unknown, reason?: unknown, by?: unknown, viewer?: unknown}} WithdrawFields */
+/** `flagImported`'s. @typedef {{import?: unknown, edition?: unknown, finding?: unknown, issue?: unknown, by?: unknown, viewer?: unknown}} FlagFields */
+/** `clearFlag`'s. @typedef {{flag?: unknown, reason?: unknown, by?: unknown, viewer?: unknown}} ClearFields */
 test("R19: importaccept, importacceptwithdraw, importflag and importflagclear, graded `reasoned`, are refused without their account with IMPORT_ACCEPT_NO_REASON or IMPORT_FLAG_NO_ISSUE (in the family) and write nothing, are accepted with it, and are corrected forward: the acceptance and the flag stay in the record", async () => {
   for (const op of ["importaccept", "importacceptwithdraw", "importflag", "importflagclear"]) assert.equal(RUNGS[op], "reasoned", op);
   const scene = async () => {
     const w = ci.seeded();
     const a = await ci.imp(w);
     assert.equal(a.ok, true, JSON.stringify(a).slice(0, 300));
-    const by = { by: ci.V("alice"), viewer: ci.V("alice") };
+    const by = ci.V("alice"), viewer = ci.V("alice");
+    /* the flag `importflagclear` clears, once one is raised */
+    /** @type {{flag?: unknown}} */
+    const held = {};
+    /* each act by alice, with `x`'s fields given anew over its own */
     const acts = {
-      importaccept: (x) => w.ci.acceptImported({ import: a.import, edition: 1, findings: [ci.F1], checked: "every passage against its document",
-        reason: "the chain holds", ...by, ...x }),
-      importacceptwithdraw: (x) => w.ci.withdrawAcceptance({ import: a.import, edition: 1, reason: "the source corrected it", ...by, ...x }),
-      importflag: (x) => w.ci.flagImported({ import: a.import, edition: 1, finding: ci.F1, issue: "the payroll figure is a year off", ...by, ...x }),
-      importflagclear: (x) => w.ci.clearFlag({ flag: w.flag, reason: "checked against the budget: it is right", ...by, ...x }),
+      importaccept: /** @param {AcceptArgs} x */ (x) => w.ci.acceptImported({ import: a.import, edition: 1, findings: [ci.F1],
+        checked: "every passage against its document", reason: "the chain holds", by, viewer, ...x }),
+      importacceptwithdraw: /** @param {WithdrawFields} x */ (x) => w.ci.withdrawAcceptance({ import: a.import, edition: 1,
+        reason: "the source corrected it", by, viewer, ...x }),
+      importflag: /** @param {FlagFields} x */ (x) => w.ci.flagImported({ import: a.import, edition: 1, finding: ci.F1,
+        issue: "the payroll figure is a year off", by, viewer, ...x }),
+      importflagclear: /** @param {ClearFields} x */ (x) => w.ci.clearFlag({ flag: held.flag, reason: "checked against the budget: it is right",
+        by, viewer, ...x }),
     };
-    return { w, a, acts };
+    /* what each act needs standing before it: a withdrawal an acceptance in force, a clear an open flag */
+    const standing = { importacceptwithdraw: () => assert.equal(acts.importaccept({}).ok, true),
+                       importflagclear: () => { const f = acts.importflag({}); assert.equal(f.ok, true); held.flag = "flag" in f ? f.flag : undefined; } };
+    return { w, a, acts, held, standing };
   };
   /* the act's own account fields, each withheld in turn */
   const FIELDS = { importaccept: ["checked", "reason"], importacceptwithdraw: ["reason"], importflag: ["issue"], importflagclear: ["reason"] };
   const CODES = { importaccept: "IMPORT_ACCEPT_NO_REASON", importacceptwithdraw: "IMPORT_ACCEPT_NO_REASON",
                   importflag: "IMPORT_FLAG_NO_ISSUE", importflagclear: "IMPORT_FLAG_NO_ISSUE" };
-  /* what each act needs standing before it: a withdrawal an acceptance in force, a clear an open flag */
-  const before = { importacceptwithdraw: (s) => assert.equal(s.acts.importaccept({}).ok, true),
-                   importflagclear: (s) => { const f = s.acts.importflag({}); assert.equal(f.ok, true); s.w.flag = f.flag; } };
   /** @type {Array<keyof typeof FIELDS>} */
   const OPS = ["importaccept", "importacceptwithdraw", "importflag", "importflagclear"];
   assert.deepEqual(OPS, Object.keys(FIELDS), "every act's fields are withheld in turn");
+  /** @type {string[]} */
   const bad = [];
   for (const op of OPS)
     for (const field of FIELDS[op])
       for (const why of [undefined, null, "", "   ", "x".repeat(2001)]) {
         const s = await scene();
-        if (op === "importacceptwithdraw") before.importacceptwithdraw(s);
-        else if (op === "importflagclear") before.importflagclear(s);
+        if (op === "importacceptwithdraw") s.standing.importacceptwithdraw();
+        else if (op === "importflagclear") s.standing.importflagclear();
         const snap = s.w.snapshot();
         const r = s.acts[op]({ [field]: why });
-        if (!(r && r.ok !== true && r.reason === CODES[op] && JUSTIFICATION_REFUSALS.includes(r.reason))) bad.push(`${op} ${field}=${JSON.stringify(why)?.slice(0, 20)}: ${JSON.stringify(r).slice(0, 200)}`);
+        if (!(r && okOf(r) !== true && reasonOf(r) === CODES[op] && inFamily(reasonOf(r)))) bad.push(`${op} ${field}=${JSON.stringify(why)?.slice(0, 20)}: ${JSON.stringify(r).slice(0, 200)}`);
         else if (JSON.stringify(s.w.snapshot()) !== JSON.stringify(snap)) bad.push(`${op} ${field}: refused, but wrote`);
       }
   assert.deepEqual(bad, []);
@@ -826,7 +852,7 @@ test("R19: importaccept, importacceptwithdraw, importflag and importflagclear, g
   assert.equal(s.acts.importaccept({ reason: "accepted again after the correction" }).ok, true, "a later acceptance moves it forward");
   const f = s.acts.importflag({});
   assert.equal(f.ok, true, JSON.stringify(f).slice(0, 300));
-  s.w.flag = f.flag;
+  s.held.flag = "flag" in f ? f.flag : undefined;
   assert.equal(s.acts.importflagclear({}).ok, true);
   assert.equal(s.w.count("case_import_flags"), 1, "the flag stays in the history after its clear");
 });
