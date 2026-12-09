@@ -13,9 +13,10 @@ import { membershipOf, viewerPredicate } from "../../../src/membership/index.mjs
 import { actionProducersOf } from "../../../src/action-producers/index.mjs";
 import { escalationsDue as escalationsDueFixture } from "../escalation/fixtures.mjs";
 import { planRead as planReadFixture } from "../action-plans/fixtures.mjs";
+/** @import { ActionItems, ActionItem } from "../../../src/action-producers/index.mjs" */
 
 export const NOW = Date.parse("2026-09-01T00:00:00Z");
-export const iso = (ms) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
+export const iso = (/** @type {number} */ ms) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
 const bind = (v) => (v === undefined ? null : typeof v === "boolean" ? (v ? 1 : 0) : v);
 
 function cursor(rows) {
@@ -28,18 +29,22 @@ function cursor(rows) {
   return it;
 }
 
+/** @param {object} [fakes] per provider, the methods a test answers with */
 export function world(fakes = {}) {
   const db = new DatabaseSync(":memory:");
+  /** @type {string[]} */
   const statements = [];
   let sp = 0;
-  const sql = { exec(q, ...a) {
+  const sql = { exec(/** @type {string} */ q, /** @type {unknown[]} */ ...a) {
     statements.push(q);
     for (const m of q.matchAll(/(?:LIKE|GLOB)\s+'([^']*)'/gi)) if (m[1].length > 50) throw new Error("LIKE/GLOB over 50 bytes (K313)");
     const st = db.prepare(q);
     if (st.columns().length) return cursor(st.all(...a.map(bind)).map((r) => ({ ...r })));
     st.run(...a.map(bind)); return cursor([]);
   } };
-  const storage = { sql, transactionSync(fn) { const n = `sp${sp++}`; db.exec(`SAVEPOINT ${n}`);
+  const storage = { sql,
+    /** @template T @param {() => T} fn @returns {T} */
+    transactionSync(fn) { const n = `sp${sp++}`; db.exec(`SAVEPOINT ${n}`);
     try { const r = fn(); db.exec(`RELEASE ${n}`); return r; } catch (e) { db.exec(`ROLLBACK TO ${n}`); db.exec(`RELEASE ${n}`); throw e; } } };
   const host = { storage };
   const record = recordOf(host, { evidence: null, evidencePrefix: "bio/captures/" });
@@ -54,7 +59,7 @@ export function world(fakes = {}) {
   const p = actionProducersOf(host, { record, membership, ...F });
 
   /* The caller's R7 walk: every inquiry and project upward by basis legs and cites, through the viewer's gate. */
-  const homesOf = (viewer) => (subjects) => {
+  const homesOf = (/** @type {string} */ viewer) => (/** @type {string[]} */ subjects) => {
     const gate = viewerPredicate(viewer);
     const seen = new Set(subjects), found = [];
     let frontier = [...subjects], depth = 0;
@@ -73,40 +78,46 @@ export function world(fakes = {}) {
     found.sort((a, b) => (a.id < b.id ? -1 : 1));
     return { state: "determined", ungrouped: found.length === 0, reasons: [], depth_bound: 6, ancestors: found, of: [...subjects] };
   };
+  /** @type {{homes: string[][], options: string[][]}} the subjects homesOf and optionsOf were asked about */
   const asked = { homes: [], options: [] };
   const w = {
     db, sql, host, record, membership, p, fakes: F, statements, now: NOW, asked,
-    run: (s, ...a) => db.prepare(s).run(...a.map(bind)),
+    run: (/** @type {string} */ s, /** @type {unknown[]} */ ...a) => db.prepare(s).run(...a.map(bind)),
+    /** @param {string} id @param {string} [type] @param {{title?: string, state?: string | null}} [o] */
     bundle(id, type = "information", { title = id, state = null } = {}) {
       const st = state || ({ inquiry: "open", project: "active", information: "collected" }[type] || "collected");
       db.prepare(`INSERT INTO bundles (bundle_id, object_type, group_id, title, current_state, created, last_updated, bundle_sha)
                   VALUES (?,?,?,?,?,?,?,?)`).run(id, type, "g", title, st, iso(NOW), iso(NOW), "sha");
       return id;
     },
+    /** @param {string} id @param {{role?: string, status?: string}} [o] */
     member(id, { role = "member", status = "active" } = {}) {
       db.prepare(`INSERT INTO members (member_id, cover, role, status, created, updated, pairing_published) VALUES (?,?,?,?,?,?,0)`)
         .run(id, id, role, status, iso(NOW), iso(NOW));
       return id;
     },
+    /** @param {string} project @param {string} member @param {{owner?: boolean, state?: string}} [o] */
     join(project, member, { owner = false, state = "joined" } = {}) {
       db.prepare(`INSERT INTO project_participants (project_id, member_id, state, owner, created, updated) VALUES (?,?,?,?,?,?)`)
         .run(project, member, state, owner ? 1 : 0, iso(NOW), iso(NOW));
     },
     /** A project its owners set discoverable (membership R45's record, re-derived into R85's index), so an administrator
-     *  outside it still sees it whole (membership R43; K2409). A project with no such act is hidden (D54). */
+     *  outside it still sees it whole (membership R43; K2409). A project with no such act is hidden (D54).
+     *  @param {string} project */
     discoverable(project) {
       db.prepare(`INSERT INTO project_visibility (project_id, setting, set_by, reason, at) VALUES (?,?,?,?,?)`)
         .run(project, "discoverable", "owner", null, iso(NOW));
       membership.reindexProjectSight(project);
     },
-    cite(from, to, kind = "cites") { db.prepare(`INSERT INTO refs (bundle_id, target_id, kind) VALUES (?,?,?)`).run(from, to, kind); },
-    leg(inquiry, target, ord = 0) { db.prepare(`INSERT INTO inquiry_basis (bundle_id, ord, role, target_id) VALUES (?,?,?,?)`).run(inquiry, ord, "supports", target); },
-    /** R13's read, as queue-producers R8 makes it: homesOf and optionsOf closed over the viewer, as queue passed them. */
+    cite(/** @type {string} */ from, /** @type {string} */ to, kind = "cites") { db.prepare(`INSERT INTO refs (bundle_id, target_id, kind) VALUES (?,?,?)`).run(from, to, kind); },
+    leg(/** @type {string} */ inquiry, /** @type {string} */ target, ord = 0) { db.prepare(`INSERT INTO inquiry_basis (bundle_id, ord, role, target_id) VALUES (?,?,?,?)`).run(inquiry, ord, "supports", target); },
+    /** R13's read, as queue-producers R8 makes it: homesOf and optionsOf closed over the viewer, as queue passed them.
+     *  @param {string | null} [member] @param {string} [viewer] @param {{now?: number, homes?: boolean, options?: boolean}} [o] */
     read(member = null, viewer = member ? `member:${member}` : "class:admin", { now = NOW, homes = true, options = true } = {}) {
       const walk = homesOf(viewer);
       return p.actionItems({ member, viewer, now,
-        homesOf: homes ? (s) => { asked.homes.push([...s]); return walk(s); } : undefined,
-        optionsOf: options ? (s) => { asked.options.push([...s]); return s.length ? [{ id: "opt", on: [...s] }] : []; } : undefined });
+        homesOf: homes ? (s) => { asked.homes.push([...s]); return walk(s); } : null,
+        optionsOf: options ? (s) => { asked.options.push([...s]); return s.length ? [{ id: "opt", on: [...s] }] : []; } : null });
     },
   };
   return w;
@@ -121,18 +132,19 @@ const planFixture = () => (planReal ||= planReadFixture());
 /** escalation R16's answer when no escalation is due. */
 export const noEscalations = () => escalationFixture().none;
 /** escalation R16's answer with one item per argument: the real item, the fields given set over it. */
-export const escalationsAnswer = (...items) => ({ ...escalationFixture().due, items: items.map((x) => ({ ...escalationFixture().due.items[0], ...x })) });
+export const escalationsAnswer = (/** @type {object[]} */ ...items) => ({ ...escalationFixture().due, items: items.map((x) => ({ ...escalationFixture().due.items[0], ...x })) });
 /** action-plans R6's answer for a plan the viewer sees: the real read, the id and project of this world's plan set over it. */
-export const planAnswer = (id, project) => ({ ...planFixture().read, id, project });
+export const planAnswer = (/** @type {string} */ id, /** @type {string | null} */ project) => ({ ...planFixture().read, id, project });
 /** action-plans R1's answer for a plan that is unknown or not seen. */
 export const noSuchPlan = () => planFixture().unknownAnswer;
 
-/** Every provider the producers reach, answering nothing until a test says otherwise. */
+/** Every provider the producers reach, answering nothing until a test says otherwise.
+ *  @returns {*} fakes standing for the providers, each a few of its methods: not its class, so not checked against it */
 export function defaultFakes() {
   const none = () => ({ ok: true, items: [], limit: 500, truncated: false, cursor: null });
   return {
     actionClocks: { overdueClocks: none, remindersDue: none, pendingClocks: () => ({ ok: true, before: "9999-12-31", items: [], limit: 500, truncated: false, cursor: null }),
-                    remindersFor: ({ action }) => ({ ok: true, action, reminders: [], truncated: false }),
+                    remindersFor: (/** @type {{action: string}} */ { action }) => ({ ok: true, action, reminders: [], truncated: false }),
                     calendarFactsRead: () => ({ ok: true, as_of: "2026-09-01", paths: [], actions_limit: 500, truncated: false }) },
     escalation: { escalationsDue: () => noEscalations() },
     actionPlans: { checkpointsDue: () => ({ ok: true, items: [], limit: 500, truncated: false }),
@@ -153,7 +165,7 @@ export function defaultFakes() {
 
 /** The items of a read by id. */
 export const byId = (r) => Object.fromEntries((r.items || []).map((i) => [i.id, i]));
-export const page = (items, extra = {}) => ({ ok: true, items, limit: 500, truncated: false, cursor: null, ...extra });
+export const page = (/** @type {unknown[]} */ items, /** @type {object} */ extra = {}) => ({ ok: true, items, limit: 500, truncated: false, cursor: null, ...extra });
 export const ofKind = (r, kind) => r.items.filter((i) => i.kind === kind);
 export const DAY = 86400000;
-export const day = (ms) => iso(ms).slice(0, 10);
+export const day = (/** @type {number} */ ms) => iso(ms).slice(0, 10);

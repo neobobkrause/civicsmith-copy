@@ -1165,7 +1165,7 @@
       "path": "process/decisions/arch/unknown-values-a-module-reads-from-its-own-channel.md",
       "group": "record-arch",
       "kind": "subject",
-      "bytes": 2696,
+      "bytes": 3079,
       "header": null,
       "lines": 4,
       "last_section": null,
@@ -1594,9 +1594,9 @@
       "path": "process/decisions/owner/slots.md",
       "group": "record-owner",
       "kind": "subject",
-      "bytes": 8081,
+      "bytes": 8207,
       "header": null,
-      "lines": 30,
+      "lines": 31,
       "last_section": null,
       "homes": [
         {

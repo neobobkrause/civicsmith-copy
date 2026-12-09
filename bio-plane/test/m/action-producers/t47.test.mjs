@@ -10,6 +10,7 @@ import { world, byId, NOW, iso, page, ofKind, DAY, day } from "./world.mjs";
 import { WORD, FILLED } from "./words.mjs";
 import { ACTION_KEYS, KEPT } from "../../../src/action-producers/index.mjs";
 
+/** @param {object} [fakes] */
 function people(fakes) {
   const w = world(fakes);
   w.member("ada", { role: "admin" }); w.member("alice"); w.member("bob"); w.member("olga"); w.member("hank");
@@ -26,7 +27,7 @@ function people(fakes) {
     w.run(`INSERT INTO manifest (bundle_id, snap_key, kind, base, author, created, files_json) VALUES (?, 'k1', 'creation', 'b', ?, ?, '[]')`, a, by, iso(NOW - 9 * DAY));
   return w;
 }
-const revoke = (w, member) => w.run(`UPDATE members SET status='revoked' WHERE member_id=?`, member);
+const revoke = (w, /** @type {string} */ member) => w.run(`UPDATE members SET status='revoked' WHERE member_id=?`, member);
 const entry = (x = {}) => ({ action: "ACT-1", ord: 0, date: "2026-08-25", basis: "the board's rule", text: "file the reply brief",
   status: "pending", past: true, project: "PRJ-1", created_by: "alice", owed_by: "group", basis_of: { kind: "rule", citation: "c" },
   steps: [], local_day: day(NOW), zone: "UTC", ...x });
@@ -60,7 +61,7 @@ test("R24: the group's own date owed to an office answers queue.action-clock-ove
   assert.ok(ACTION_KEYS.includes(K), "the key is one this module reads from words.json, verbatim");
 });
 
-const rhythm = (rrule, by = "alice", at = iso(NOW - 30 * DAY)) => ({ rrule, dtstart: "2026-08-03", zone: "UTC", by, at });
+const rhythm = (/** @type {string} */ rrule, by = "alice", at = iso(NOW - 30 * DAY)) => ({ rrule, dtstart: "2026-08-03", zone: "UTC", by, at });
 function reviews(items, planRead = ({ id }) => ({ ok: true, id, project: "PRJ-1", title: id === "PLN-1" ? "Library hours" : null })) {
   return people({ planWork: { takeUpsFor: () => ({ ok: true, items: [], truncated: false, cursor: null }),
     planReviewsDue: () => ({ ok: true, limit: 500, truncated: false, items }) }, actionPlans: { planRead } });
@@ -183,7 +184,7 @@ test("R25: it leaves when the filing is recorded sent or the action is dropped (
   set([unsent({ filing: "FIL-2", action: "ACT-2" })]);
   assert.deepEqual(ids(w.read("alice")), ["CONDITION::request-unsent::FIL-2"], "FIL-1 recorded sent: filings no longer answers it");
   /* R13: the producer states its bound; one that throws is named in facts.failed and the rest stand */
-  assert.equal(w.read("alice").facts["request-unsent"].truncated, false);
+  assert.equal(w.read("alice").facts["request-unsent"]?.truncated, false);
   w.fakes.filings.approvedUnsent = () => { throw new Error("boom"); };
   assert.deepEqual(w.read("alice").facts.failed, ["request-unsent"]);
 });
