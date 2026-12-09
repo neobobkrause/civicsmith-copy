@@ -290,20 +290,23 @@ test("R19: actionholdrelease, graded `terminal` (K1134), is refused without its 
 import * as dk from "../docket/fixture.mjs";
 test("R19 R34: docketfile and docketdecline, graded `reasoned`, are refused without their reason with DOCKET_NO_REASON (in the family) and write nothing — the filing, its take-back and the manager's decline — and are accepted with one", () => {
   for (const op of ["docketfile", "docketdecline"]) assert.equal(RUNGS[op], "reasoned", op);
+  /** @type {string[]} */
   const bad = [];
-  const check = (label, w, act) => {
-    const before = dump(w.st.sql);
-    const r = act();
-    if (!(r && r.ok !== true && r.reason === "DOCKET_NO_REASON" && JUSTIFICATION_REFUSALS.includes(r.reason))) bad.push(`${label}: ${JSON.stringify(r).slice(0, 200)}`);
-    else if (dump(w.st.sql) !== before) bad.push(`${label}: refused, but wrote`);
-  };
   for (const reason of [undefined, null, "", "   "]) {
     const w = dk.seeded();
-    check(`file ${JSON.stringify(reason)}`, w, () => dk.file(w, { reason }));
+    /* the act is refused DOCKET_NO_REASON, in the family, and writes nothing; else what it did joins `bad` */
+    /** @param {string} label @param {() => {ok?: unknown, reason?: unknown}} act what this test reads of the act's answer */
+    const check = (label, act) => {
+      const before = dump(w.st.sql);
+      const r = act();
+      if (!(r && r.ok !== true && r.reason === "DOCKET_NO_REASON" && inFamily(r.reason))) bad.push(`${label}: ${JSON.stringify(r).slice(0, 200)}`);
+      else if (dump(w.st.sql) !== before) bad.push(`${label}: refused, but wrote`);
+    };
+    check(`file ${JSON.stringify(reason)}`, () => dk.file(w, { reason }));
     const f = dk.file(w);
     assert.equal(f.ok, true, JSON.stringify(f).slice(0, 300));
-    check(`take back ${JSON.stringify(reason)}`, w, () => dk.file(w, { takesBack: f.entry, reason }));
-    check(`decline ${JSON.stringify(reason)}`, w, () => w.docket.docketDecline({ entry: f.entry, reason, by: dk.V("alice"), viewer: dk.V("alice") }));
+    check(`take back ${JSON.stringify(reason)}`, () => dk.file(w, { takesBack: f.entry, reason }));
+    check(`decline ${JSON.stringify(reason)}`, () => w.docket.docketDecline({ entry: f.entry, reason, by: dk.V("alice"), viewer: dk.V("alice") }));
   }
   assert.deepEqual(bad, []);
   const w = dk.seeded();
@@ -367,6 +370,7 @@ test("R19 R30: templateretire, graded `reasoned`, is refused without its reason 
 test("R19 R30: factconfirm, graded `reasoned`, is refused without how the member checked, for each of its three acts, with a code in JUSTIFICATION_REFUSALS, and accepted with it; a later act supersedes it on read", () => {
   assert.equal(RUNGS.factconfirm, "reasoned");
   const w = lf.world();
+  /** The fields an act carries beside how it was checked: a correction's value and source. @param {string} act */
   const fields = (act) => {
     if (act !== "correct") return {};
     const profile = w.status(lf.P.tz).profile;
@@ -376,7 +380,7 @@ test("R19 R30: factconfirm, graded `reasoned`, is refused without how the member
   for (const act of LOCAL_FACT_ACTS)
     for (const how of [undefined, null, "", "   "]) {
       const r = w.act(lf.P.tz, act, { ...fields(act), how });
-      assert.ok(JUSTIFICATION_REFUSALS.includes(r.reason), `${act} ${JSON.stringify(how)}: ${JSON.stringify(r).slice(0, 200)}`);
+      assert.ok(inFamily(r.reason), `${act} ${JSON.stringify(how)}: ${JSON.stringify(r).slice(0, 200)}`);
     }
   for (const act of LOCAL_FACT_ACTS)
     assert.equal(w.act(lf.P.tz, act, { ...fields(act), how: "called the clerk's office" }).ok, true, act);
@@ -412,6 +416,9 @@ import * as dbFix from "../doorbell/fixture.mjs";
 
 const WHYLESS = [undefined, "", "   "];
 const sqlOf = (w) => w.st?.sql ?? w.s?.sql ?? w.sql ?? w.storage?.sql;
+/** A database handle as these tests read one: `exec` answers a statement's rows.
+ *  @typedef {{readonly exec: (query: string, ...bindings: unknown[]) => Iterable<{readonly [column: string]: unknown}>}} TestSql */
+/** Every table's rows, as one text, to tell whether an act wrote. @param {TestSql} sql @returns {string} */
 const dump = (sql) => JSON.stringify([...sql.exec("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")]
   .map(({ name }) => [name, [...sql.exec(`SELECT * FROM "${name}"`)]]));
 
