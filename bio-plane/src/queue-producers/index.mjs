@@ -2262,15 +2262,18 @@ export class QueueProducers {
   /** `tension-after-publication` (R6; N345, DEC-84 item 13): one FINDING per (case, candidate) `case-tensions`
    *  `caseTensions({project})` answers (its R4, was publication R50; N612), for each project the member owns, at most 50. It goes to those
    *  owners and to nobody else: a caller with no member, or a member who owns no project, gets none. It leaves when a
-   *  later edition discloses it or the candidate resolves (the read no longer answers it). */
+   *  later edition discloses it or the candidate resolves (the read no longer answers it).
+   *  @param {string | null} me @param {string | null} viewer @param {number} now @returns {QueueItem[]} */
   #findingsTensionAfterPublication(me, viewer, now) {
     void now;
     if (!me) return [];
     const scope = this.#ownedProjects(me, viewer, QueueProducers.QUEUE_TENSION_PROJECTS);
     const visible = this.#bundleRedactor(viewer);
+    /** @type {Map<string, TensionFound>} */
     const found = new Map();
     let cut = false;
     for (const project of scope.projects) {
+      /** @type {string | null} */
       let after = null;
       for (let page = 0; ; page += 1) {
         if (page === QueueProducers.QUEUE_CONTRADICTION_PAGES) { cut = true; break; }
@@ -2279,6 +2282,7 @@ export class QueueProducers {
           for (const t of (c && Array.isArray(c.tensions) ? c.tensions : [])) {
             if (!t || typeof t.candidate !== "string" || !t.candidate) continue;
             const key = `${c.case}::${t.candidate}`;
+            /** @type {TensionFound} */
             const e = found.get(key) || { c, t, project, members: [], named: [] };
             if (typeof t.member === "string") e.named.push(t.member);
             found.set(key, e);
@@ -2294,9 +2298,12 @@ export class QueueProducers {
       for (const m of e.named) if (visible(m) !== null && !e.members.includes(m)) e.members.push(m);
     this.#caseRows([...found.values()].map((e) => e.project), viewer);
     this.#caseRows([...found.values()].flatMap((e) => e.members), viewer);
+    /** @type {QueueItem[]} */
     const out = [];
     for (const [key, { c, t, project, members }] of [...found.entries()].sort()) {
       if (members.length === 0) continue;           // R11: a case whose members this viewer cannot see names nothing
+      /** @type {unknown} the edition as stated, checked below for a value its kind says it cannot hold */
+      const stated = c.edition;
       out.push({
         id: `FINDING::tension-after-publication::${key}`,
         class: "FINDING",
@@ -2304,7 +2311,7 @@ export class QueueProducers {
         case: this.#homesAt([project], viewer),
         subject: { kind: "case", id: c.case, edition: c.edition ?? null, project, candidate: t.candidate,
                    bundles: members.slice(0, QueueProducers.QUEUE_OPTION_SUBJECTS_MAX) },
-        ...(c.edition !== undefined && c.edition !== null && c.edition !== ""
+        ...(stated !== undefined && stated !== null && stated !== ""
           ? { summary: say("queue.tension-after-publication.summary", { case: c.case, edition: c.edition }), summary_key: "queue.tension-after-publication.summary" }
           : { summary: say("queue.tension-after-publication.summary.unnumbered", { case: c.case }), summary_key: "queue.tension-after-publication.summary.unnumbered" }),
         detail: say("queue.tension-after-publication.detail"),
@@ -2327,24 +2334,42 @@ export class QueueProducers {
     return out;
   }
 
+  /** R6: one (case, candidate) a project's tensions name: the case's edition and the tension as case-tensions answers them, the
+   *  owned project read, and the members the tension names (`named`) and those of them this viewer sees (`members`).
+   *  @typedef {{c: import("../case-tensions/index.mjs").CaseTensionsOfCase, t: import("../case-tensions/index.mjs").Tension,
+   *   project: string, members: string[], named: string[]}} TensionFound */
+  /** R7: one of the member's projects a notice reaches, as the item states it: its opt-in, whether another party asked, the
+   *  reveal and, after it, the parties, the relayed responses, and why the reveal could not be told where it could not.
+   *  @typedef {{project: string, opted_in: {member: string | null, at: string, words: string | null} | null,
+   *   asked_by_another: boolean, revealed: boolean,
+   *   parties?: {id: string | null, name: import("../contradiction/index.mjs").Cell | null}[],
+   *   responses: import("../contradiction/index.mjs").Relayed[], reveal_undetermined?: true, reveal_why?: string | null}} NoticeParty */
+
   /** `contradiction-duty-unseen` and `contradiction-plurality-unseen` (R7; DEC-85, K456): for each project of R4's
    *  scope, one item per notice `contradiction.conflictNotices({project})` answers (its R50), counted once whatever
    *  number of the member's projects it reaches. Its only subject is the side the member may see, so its homes are
    *  walked from that side alone. It carries the notice's fixed sentence, `asked_by_another`, each of the member's party
    *  projects with its opt-in, the parties once revealed, and the relay; and no count, bound or flag of its own, since
    *  any would say something of the other side or of how many parties there are (R11). A caller with no member is no
-   *  project's joined participant and is told nothing (contradiction R50's refusal). */
+   *  project's joined participant and is told nothing (contradiction R50's refusal).
+   *  @param {string | null} me @param {{readonly projects: readonly unknown[]}} scope the projects R4 reads, each handed to
+   *  `conflictNotices` as it stands @param {string | null} viewer @returns {QueueItem[]} */
   #contradictionUnseenItems(me, scope, viewer) {
     if (!me) return [];
+    /** @type {Map<string, {n: import("../contradiction/index.mjs").Notice, parties: NoticeParty[]}>} */
     const found = new Map();
     for (const project of scope.projects) {
+      /** @type {string | null} */
       let after = null;
       for (let page = 0; page < QueueProducers.QUEUE_CONTRADICTION_PAGES; page += 1) {
         const r = QueueProducers.#via("contradiction.conflictNotices", () => this.#contradiction.conflictNotices({ project, after, viewer }));
         /* R50: a project this viewer is told nothing about (not a participant, or the project not hers to see) has no notice for her */
-        if (r && r.ok === false && TOLD_NOTHING.includes(codeOf(r))) break;
-        for (const n of QueueProducers.#answered(r, r?.notices, "contradiction.conflictNotices")) {
+        if (r && r.ok === false && /** @type {readonly (string | null)[]} */ (TOLD_NOTHING).includes(codeOf(r))) break;
+        /* past the refusal, the answer that states notices: a refusal names none, and `#answered` refuses it whatever it states */
+        const told = r && r.ok !== false ? r : null;
+        for (const n of QueueProducers.#answered(r, told?.notices, "contradiction.conflictNotices")) {
           if (!n || typeof n.candidate !== "string" || (n.weight !== "duty" && n.weight !== "plurality")) continue;
+          /** @type {{n: import("../contradiction/index.mjs").Notice, parties: NoticeParty[]}} */
           const e = found.get(n.candidate) || { n, parties: [] };
           if (!e.parties.some((p) => p.project === n.project))
             e.parties.push({ project: n.project, opted_in: n.opted_in ?? null, asked_by_another: n.asked_by_another === true,
@@ -2353,16 +2378,19 @@ export class QueueProducers {
                              ...(n.reveal_undetermined ? { reveal_undetermined: true, reveal_why: n.reveal_why ?? null } : {}) });
           found.set(n.candidate, e);
         }
-        if (!r.truncated || !r.cursor) break;
-        after = r.cursor;
+        /* `told` is `r` here: an answer `#answered` let through is one that states its notices */
+        if (!told || !told.truncated || !told.cursor) break;
+        after = told.cursor;
       }
     }
+    /** @type {QueueItem[]} */
     const out = [];
     this.#caseRows([...found.values()].flatMap(({ n }) => QueueProducers.#sideSubjects(n.side)), viewer);
     for (const [candidate, { n, parties }] of [...found.entries()].sort()) {
       const duty = n.weight === "duty";
       const cls = duty ? "OBLIGATION" : "FINDING";
       const subjects = QueueProducers.#sideSubjects(n.side);
+      /** @type {import("../contradiction/index.mjs").Relayed[]} */
       const responses = [];
       for (const p of parties)
         for (const x of p.responses)
@@ -2405,7 +2433,8 @@ export class QueueProducers {
    *  `admin` machine credential as export-performed's reader is, one OBLIGATION per key `credentials.signerList`
    *  answers `active` with `origin: "self"`, naming the key's comment and its member, aged from its `added` instant, and
    *  offering credentials R7's revoke. Every other reader gets none, and not a count. It leaves when the key is no longer
-   *  `active`, or when its row carries `known_by` (R55; credentials R83's `signerKnown`): the list is read at every read, so nothing is stored to clear. */
+   *  `active`, or when its row carries `known_by` (R55; credentials R83's `signerKnown`): the list is read at every read, so nothing is stored to clear.
+   *  @param {string | null} me @param {string | null} viewer @param {number} now @returns {QueueItem[]} */
   #obligationsSignerSelfRegistered(me, viewer, now) {
     const admin = me ? this.#isAdminMember(me) : viewer === `${MACHINE_CLASS_PREFIX}admin`;
     if (!admin) return [];
@@ -2416,6 +2445,7 @@ export class QueueProducers {
     if (keys.length === 0) return [];
     const raisedTo = this.#activeAdmins();
     const homes = this.#homesOf([]);
+    /** @param {{readonly registered_by: string, readonly member_id: string}} k a key's row as `signerList` answers it @returns {string} */
     const registrant = (k) => (k.registered_by && k.registered_by !== "not recorded" ? k.registered_by : k.member_id);
     /* A-03 (K5257): the member who registered a key is told nothing of it: she did it, and has nothing to decide. */
     return keys.filter((k) => !me || registrant(k) !== me).map((k) => {
@@ -2469,29 +2499,35 @@ export class QueueProducers {
    *  `register`'s (`authored = 1`, `author`; provenance R48), never publication's. Nothing names the author to anyone
    *  else: the item is the author's alone and carries no count. It leaves when the member chooses a level, or the
    *  edition no longer reaches the observation, or it is signed or replaced (the reads no longer answer it); raised
-   *  once (DEC-69, DEC-94). Its age runs from the edition's preparation (`authored_at`). */
+   *  once (DEC-69, DEC-94). Its age runs from the edition's preparation (`authored_at`).
+   *  @param {string | null} me @param {string | null} viewer @param {number} now @returns {QueueItem[]} */
   #obligationsAttributionUnchosen(me, viewer, now) {
     if (!me) return [];
     const cap = QueueProducers.QUEUE_PREPARED_EDITIONS_MAX;
     /* A store publication has not migrated holds no case document (the plane migrates it with every module; a caller's
        test world may not), so it prepares none: asked, never thrown over. */
     if (!this.#one(`SELECT 1 AS x FROM sqlite_master WHERE type='table' AND name='case_documents'`)) return [];
-    const rows = this.#rows(
+    const rows = /** @type {{case_id: string, edition: number, authored_at: string}[]} the columns this statement reads (publication's
+                     `case_documents`, its R56: each NOT NULL) */ (this.#rows(
       `SELECT cd.case_id, cd.edition, cd.authored_at FROM case_documents cd
         WHERE cd.sig_armored IS NULL
           AND NOT EXISTS (SELECT 1 FROM case_documents later WHERE later.case_id = cd.case_id AND later.edition > cd.edition)
-        ORDER BY cd.case_id, cd.edition LIMIT ?`, cap + 1);
+        ORDER BY cd.case_id, cd.edition LIMIT ?`, cap + 1));
     const truncated = rows.length > cap;
+    /** @type {{e: {case_id: string, edition: number, authored_at: string}, current: import("../case-tensions/index.mjs").AttributionStatement[]}[]} */
     const prepared = [];
     for (const e of rows.slice(0, cap)) {
       const facts = this.#publication.caseDocumentFacts(e.case_id, Number(e.edition), viewer);
-      if (!facts || facts.ok !== true || !facts.doc || facts.doc.sig_armored) continue;
+      /* `"doc" in facts` adds nothing to `!facts.doc` (an answer without it has none) and tells the arms apart */
+      if (!facts || facts.ok !== true || !("doc" in facts) || !facts.doc || facts.doc.sig_armored) continue;
       prepared.push({ e, current: facts.attribution && Array.isArray(facts.attribution.current) ? facts.attribution.current : [] });
     }
     /* R49: the authors and titles of every observation the editions reach are read at once */
     const reached = prepared.flatMap(({ current }) => current.map((row) => (row && typeof row.observation === "string" ? row.observation : "")).filter(Boolean));
     const authors = this.#authorsOf(reached); this.#titlesOf(reached);
+    /** @param {string} obs */
     const authored = (obs) => authors.get(obs) ?? null;
+    /** @type {QueueItem[]} */
     const out = [];
     for (const { e, current } of prepared) {
       for (const row of current) {
@@ -2540,22 +2576,25 @@ export class QueueProducers {
   static DOCKET_DECLINE = Object.freeze({ id: "docketdecline", label: word("queue-producers.label.decline_containing_redactions"), weight: "single" });
   /** R30: the core items docket R9 (a)–(c) names, each read as `queue.docket-core-due.what.<kind>`. */
   static DOCKET_CORE_KINDS = Object.freeze(["response", "statement", "edition", "tension"]);
-  /** R31: the item kind of each docket cause (reevaluation R30 (a), (b)). */
+  /** R31: the item kind of each docket cause (reevaluation R30 (a), (b)), read by the cause a listing names.
+   *  @type {Readonly<{[cause: string]: "edition-withdrawn" | "edition-contested"}>} */
   static DOCKET_CAUSE_KINDS = Object.freeze({ withdrawal: "edition-withdrawn", contested: "edition-contested" });
   /** R31: the page `reevaluation.docketDependents` is read in (its R30's largest). */
   static QUEUE_DOCKET_PAGE = 200;
 
   /** R49: the project of each of `caseIds`, from publication's `cases` (its R40, a stated read contract); null when none. Every case
-   *  not yet held is read at once by one statement. */
+   *  not yet held is read at once by one statement.
+   *  @param {readonly unknown[]} caseIds @returns {Map<string, string | null>} */
   #caseProjects(caseIds) {
-    const held = this.#memo.caseProject;
+    const held = this.#held.caseProject;
     const todo = QueueProducers.#missing(held, caseIds);
     if (todo.length) {
       const found = this.#one(`SELECT 1 AS x FROM sqlite_master WHERE type='table' AND name='cases'`)
-        ? new Map(this.#rows(`SELECT case_id, project_id FROM cases WHERE case_id IN (SELECT value FROM json_each(?))`, JSON.stringify(todo))
+        ? new Map(/** @type {{case_id: string, project_id: string}[]} the columns this statement reads (publication's `cases`, its
+                     R40: each NOT NULL) */ (this.#rows(`SELECT case_id, project_id FROM cases WHERE case_id IN (SELECT value FROM json_each(?))`, JSON.stringify(todo)))
                     .map((r) => [r.case_id, r.project_id]))
-        : new Map();
-      for (const id of todo) held.set(id, typeof found.get(id) === "string" && found.get(id) ? found.get(id) : null);
+        : new Map(/** @type {[string, string][]} */ ([]));
+      for (const id of todo) { const p = found.get(id); held.set(id, typeof p === "string" && p ? p : null); }
     }
     return held;
   }
@@ -2564,12 +2603,14 @@ export class QueueProducers {
    *  keyed by the case, the item's kind and its reference, to the case's manager (its project's owners, membership R65)
    *  and to nobody else: a caller with no member is none of them. Its subject the case, naming the item and its edition;
    *  offering placement and, for a submission (a response or a statement), the decline; aged from the item's `since`.
-   *  It leaves when the item is done (the read no longer answers it); raised once (DEC-69, DEC-94). */
+   *  It leaves when the item is done (the read no longer answers it); raised once (DEC-69, DEC-94).
+   *  @param {string | null} me @param {string | null} viewer @param {number} now @returns {QueueItem[]} */
   #obligationsDocketCoreDue(me, viewer, now) {
     if (!me) return [];
     const r = this.#docket.coreDue({ viewer });
     const list = QueueProducers.#answered(r, r?.items, "docket.coreDue");
     const visible = this.#bundleRedactor(viewer);
+    /** @type {QueueItem[]} */
     const out = [];
     /* R49: the cases' projects, the projects' sight and owners and their homes, each read for every item at once */
     const projects = this.#caseProjects(list.map((x) => (x && typeof x.case === "string" ? x.case : null)));
@@ -2580,8 +2621,9 @@ export class QueueProducers {
           || x.ref === undefined || x.ref === null || x.ref === "") continue;
       const project = projects.get(x.case) ?? null;
       if (!project || visible(project) === null) continue;
+      /* `#ownersOf` has just held a list for `project`, so `managers` is never undefined here */
       const managers = this.#ownersOf([project]).get(project);
-      if (!managers.includes(me)) continue;
+      if (!managers?.includes(me)) continue;
       /* a kind docket names that the word list holds no `what` for is left empty (R43; named in the job's REPORT) */
       const known = QueueProducers.DOCKET_CORE_KINDS.includes(x.kind);
       const what = known ? say(`queue.docket-core-due.what.${x.kind}`) : "";
@@ -2616,20 +2658,31 @@ export class QueueProducers {
     return out;
   }
 
+  /** R31, R34: an item whose basis states the bound its pages were read under, marked truncated once the read is cut.
+   *  @typedef {QueueItem & {basis: JsonRecord & {bound: JsonRecord & {truncated: boolean}}}} BoundItem */
+
   /** `edition-withdrawn` and `edition-contested` (R31; reevaluation R30; DEC-116 items 3, 7): one FINDING per
    *  (dependent, entry) `reevaluation.docketDependents` answers the viewer (which withholds a hidden dependent and does
    *  not count it), keyed by the kind, the dependent and the entry the listing names (`<case>#<seq>` for a withdrawal;
    *  for a contesting entry, its record entry id), homed under the dependent and its ancestors. It leaves when the cause
-   *  closes (a recorded re-evaluation, reevaluation R16), as R5's. */
+   *  closes (a recorded re-evaluation, reevaluation R16), as R5's.
+   *  @param {string | null} viewer @param {number} now @returns {QueueItem[]} */
   #findingsDocketDependents(viewer, now) {
+    /** @type {BoundItem[]} */
     const out = [];
-    let after = null, cut = false, flags = {};
+    /** @type {string | null} */
+    let after = null;
+    let cut = false;
+    /** @type {{docket_absent?: true, docket_read?: false}} */
+    let flags = {};
     for (let page = 0; ; page += 1) {
       if (page === QueueProducers.QUEUE_CONTRADICTION_PAGES) { cut = true; break; }
       const r = this.#reevaluation.docketDependents({ after, limit: QueueProducers.QUEUE_DOCKET_PAGE, viewer });
       const entries = QueueProducers.#answered(r, r?.entries, "reevaluation.docketDependents");
-      if (r.docket_absent) flags = { ...flags, docket_absent: true };
-      if (r.docket_read === false) flags = { ...flags, docket_read: false };
+      /** @type {unknown} the answer, whose docket flags its kind states in arms, read member by member */
+      const raw = r;
+      if (isFields(raw) && raw.docket_absent) flags = { ...flags, docket_absent: true };
+      if (isFields(raw) && raw.docket_read === false) flags = { ...flags, docket_read: false };
       /* R49: the page's dependents' titles and homes are read at once */
       this.#titlesOf(entries.map((e) => e && e.dependent)); this.#caseRows(entries.map((e) => e && e.dependent), viewer);
       for (const e of entries) {
@@ -2637,9 +2690,10 @@ export class QueueProducers {
         if (!kind || typeof e.dependent !== "string" || !e.dependent || typeof e.entry !== "string" || !e.entry) continue;
         const name = this.#nameOf(e.dependent);
         const withdrawn = kind === "edition-withdrawn";
+        /* `in` adds nothing to the reads after it (an entry without the member has it undefined) and tells the arms apart */
         const editions = withdrawn
-          ? (Array.isArray(e.withdrawn_editions) ? e.withdrawn_editions : [])
-          : (e.edition !== undefined && e.edition !== null ? [e.edition] : []);
+          ? ("withdrawn_editions" in e && Array.isArray(e.withdrawn_editions) ? e.withdrawn_editions : [])
+          : ("edition" in e && e.edition !== undefined && e.edition !== null ? [e.edition] : []);
         const cs = typeof e.case === "string" && e.case ? say("queue.docket-case.named", { case: e.case }) : say("queue.docket-case.unnamed");
         const sinceMs = Date.parse(e.since ?? "");
         const summaryKey = withdrawn ? "queue.edition-withdrawn.summary" : "queue.edition-contested.summary";
@@ -2662,8 +2716,9 @@ export class QueueProducers {
                    bound: { limit: QueueProducers.QUEUE_DOCKET_PAGE, pages_bound: QueueProducers.QUEUE_CONTRADICTION_PAGES,
                             truncated: cut },
                    detail: localize("queue-producers.index.the_cause_is_reevaluations_its", "the cause is reevaluation's (its R30): a live leg of this finding rests on a member finding of a withdrawn case edition, or this finding is a member of an edition a filed response contests. It is read here, never raised, and nothing was regraded.") },
+          /* a finite `sinceMs` is a parsed `e.since`, never nullish, so `?? ""` leaves it as it is */
           age: Number.isFinite(sinceMs)
-            ? { state: "determined", since: e.since, ms: Math.max(0, now - sinceMs) }
+            ? { state: "determined", since: e.since ?? "", ms: Math.max(0, now - sinceMs) }
             : { state: "undetermined", reason: "no_cause_instant",
                 detail: localize("queue-producers.index.the_cause_carries_no_instant", "the cause carries no instant this producer can read") },
           assignee: null,
@@ -2688,6 +2743,7 @@ export class QueueProducers {
 
   /** R34: the item kind of each publisher move (reevaluation R33 (a), (b)), and the page its listing is read in (its
    *  largest). */
+  /** @type {Readonly<{[move: string]: "cited-newer-edition" | "cited-edition-withdrawn"}>} */
   static CITED_MOVE_KINDS = Object.freeze({ edition: "cited-newer-edition", withdrawal: "cited-edition-withdrawn" });
   static QUEUE_CITED_PAGE = 200;
   /** R35: the acts a watch's item offers (case-import R4, R17): reading the imported case with its docket entries, and,
@@ -2697,26 +2753,29 @@ export class QueueProducers {
   static IMPORT_UNWATCH = Object.freeze({ id: "importunwatch", label: word("queue-producers.label.stop_following_case"), weight: "single" });
 
   /** The words naming another group's case, as far as the viewer is told it (reevaluation R33 states the group and case
-   *  only where the viewer sees the imported reference): `queue.cited-case.both|case|group|none`. */
+   *  only where the viewer sees the imported reference): `queue.cited-case.both|case|group|none`.
+   *  @param {unknown} group @param {unknown} cs @returns {string} */
   #citedCaseWords(group, cs) {
     const g = typeof group === "string" && group ? group : null, c = typeof cs === "string" && cs ? cs : null;
     return say(`queue.cited-case.${c && g ? "both" : c ? "case" : g ? "group" : "none"}`, { case: c, group: g });
   }
 
   /** What one entry seen at a publisher's docket says, quoted, as sentences: a move's `what_changed` or `reason`, its
-   *  signing key where it is not among those the imported case file lists, and its take-back (R34, R35). */
+   *  signing key where it is not among those the imported case file lists, and its take-back (R34, R35).
+   *  @param {Fields} e the entry, read member by member @param {{key?: boolean}} [opts] @returns {string[]} */
   #entryWords(e, { key = true } = {}) {
     const said = e.kind === "edition" && typeof e.what_changed === "string" && e.what_changed
       ? say("queue.docket-entry.said.edition", { said: e.what_changed })
       : e.kind === "withdrawal" && typeof e.reason === "string" && e.reason
         ? say("queue.docket-entry.said.withdrawal", { said: e.reason }) : "";
     const unlisted = key && e.key_listed === false ? say("queue.docket-entry.key-unlisted") : "";
-    const back = e.taken_back && typeof e.taken_back === "object"
+    const taken = e.taken_back;
+    const back = isFields(taken)
       ? (() => {
-          const numbered = e.taken_back.seq !== undefined && e.taken_back.seq !== null && e.taken_back.seq !== "";
-          const date = e.taken_back.date ? this.#dayWord(String(e.taken_back.date)) : "";
+          const numbered = taken.seq !== undefined && taken.seq !== null && taken.seq !== "";
+          const date = taken.date ? this.#dayWord(String(taken.date)) : "";
           const k = `queue.docket-entry.taken-back${numbered ? "" : ".unnumbered"}${date ? ".dated" : ""}`;
-          return say(k, { seq: e.taken_back.seq, date });
+          return say(k, { seq: taken.seq, date });
         })() : "";
     return [said, unlisted, back];
   }
@@ -2727,28 +2786,38 @@ export class QueueProducers {
    *  and its ancestors. Its detail names the group, the case, the cited edition, the edition the move names, and quotes
    *  `what_changed` or `reason`; it says when the entry's signing key is not among the keys the imported case file lists,
    *  and when the move was taken back (the cause still stands). It leaves when the cause closes (a recorded
-   *  re-evaluation, reevaluation R16), as R31's. */
+   *  re-evaluation, reevaluation R16), as R31's.
+   *  @param {string | null} viewer @param {number} now @returns {QueueItem[]} */
   #findingsCitedCaseMoved(viewer, now) {
+    /** @type {BoundItem[]} */
     const out = [];
+    /** @type {Set<string>} */
     const seen = new Set();
-    let after = null, cut = false, flags = {};
+    /** @type {string | null} */
+    let after = null;
+    let cut = false;
+    /** @type {{accepted_work_absent?: true, accepted_work_unreadable?: true}} */
+    let flags = {};
     for (let page = 0; ; page += 1) {
       if (page === QueueProducers.QUEUE_CONTRADICTION_PAGES) { cut = true; break; }
       const r = this.#reevaluation.citedCaseDependents({ after, limit: QueueProducers.QUEUE_CITED_PAGE, viewer });
       const entries = QueueProducers.#answered(r, r?.entries, "reevaluation.citedCaseDependents");
-      if (r.accepted_work_absent) flags = { ...flags, accepted_work_absent: true };
-      if (r.accepted_work_unreadable) flags = { ...flags, accepted_work_unreadable: true };
+      /** @type {unknown} the answer, whose accepted-work flags its kind states in arms, read member by member */
+      const raw = r;
+      if (isFields(raw) && raw.accepted_work_absent) flags = { ...flags, accepted_work_absent: true };
+      if (isFields(raw) && raw.accepted_work_unreadable) flags = { ...flags, accepted_work_unreadable: true };
       this.#titlesOf(entries.map((e) => e && e.dependent)); this.#caseRows(entries.map((e) => e && e.dependent), viewer);
       for (const e of entries) {
-        const kind = e ? QueueProducers.CITED_MOVE_KINDS[e.kind] : null;
+        /* `String(e.kind)` is the key `[e.kind]` reads (a null or undefined kind reads "null" or "undefined") */
+        const kind = e ? QueueProducers.CITED_MOVE_KINDS[String(e.kind)] : null;
         if (!kind || typeof e.dependent !== "string" || !e.dependent || typeof e.import !== "string" || !e.import
-            || !Number.isInteger(Number(e.seq)) || e.seq === null || e.seq === "") continue;
+            || !Number.isInteger(Number(e.seq)) || e.seq === null || /** @type {unknown} checked for a value its kind says it cannot hold */ (e.seq) === "") continue;
         const id = `FINDING::${kind}::${e.dependent}::${e.import}#${Number(e.seq)}`;
         if (seen.has(id)) continue;
         seen.add(id);
         const name = this.#nameOf(e.dependent);
         const legs = Array.isArray(e.legs) ? e.legs : [];
-        const cited = [...new Set(legs.map((l) => l && l.cited_edition).filter((x) => x !== undefined && x !== null))]
+        const cited = [...new Set(legs.map((l) => l && l.cited_edition).filter(/** @returns {x is number} */ (x) => x !== undefined && x !== null))]
           .sort((a, b) => Number(a) - Number(b));
         const edition = e.edition === "all" ? "all" : e.edition === undefined || e.edition === null ? null : Number(e.edition);
         const withdrawn = kind === "cited-edition-withdrawn";
@@ -2775,17 +2844,21 @@ export class QueueProducers {
                          entryDay ? say("queue.cited-docket.detail.dated", { date: entryDay }) : "",
                          ...this.#entryWords(e), say("queue.cited-docket.detail.tail")),
           detail_key: detailKey,
+          /* `kind` was found under `String(e.kind)`, a key "null" and "undefined" are not, so `e.kind ?? null` is `e.kind` */
           basis: { source: "reevaluation.citedCaseDependents", dependent: e.dependent, move: e.move ?? null, import: e.import,
-                   group: e.group ?? null, case: e.case ?? null, move_kind: e.kind, edition, seq: Number(e.seq),
+                   group: e.group ?? null, case: e.case ?? null, move_kind: e.kind ?? null, edition, seq: Number(e.seq),
                    date: e.date ?? null, since: e.since ?? null,
-                   ...(e.kind === "edition" ? { what_changed: e.what_changed ?? null } : { reason: e.reason ?? null }),
+                   /* `in` adds nothing (an entry without the member has it undefined) and tells the arms apart */
+                   ...(e.kind === "edition" ? { what_changed: ("what_changed" in e ? e.what_changed : undefined) ?? null }
+                     : { reason: ("reason" in e ? e.reason : undefined) ?? null }),
                    key_listed: typeof e.key_listed === "boolean" ? e.key_listed : null, taken_back: e.taken_back ?? null,
                    cited_editions: cited, legs, cause_detail: e.detail ?? null, ...flags,
                    bound: { limit: QueueProducers.QUEUE_CITED_PAGE, pages_bound: QueueProducers.QUEUE_CONTRADICTION_PAGES,
                             truncated: cut },
                    detail: localize("queue-producers.index.the_cause_is_reevaluations_its_2", "the cause is reevaluation's (its R33): a live leg of this finding rests on another team's finding at an edition whose publisher has since listed a later edition or withdrawn it on its docket, a verified entry your team's Civicsmith read. It is read here, never raised, and nothing was regraded.") },
+          /* a finite `sinceMs` is a parsed `e.since`, never nullish, so `?? ""` leaves it as it is */
           age: Number.isFinite(sinceMs)
-            ? { state: "determined", since: e.since, ms: Math.max(0, now - sinceMs) }
+            ? { state: "determined", since: e.since ?? "", ms: Math.max(0, now - sinceMs) }
             : { state: "undetermined", reason: "no_cause_instant",
                 detail: localize("queue-producers.index.the_cause_carries_no_instant_2", "the cause carries no instant this producer can read") },
           assignee: null,
@@ -2800,8 +2873,21 @@ export class QueueProducers {
     return out;
   }
 
+  /** R35: who a watch's items go to, and the rule that chose them. @typedef {{rule: string, members: string[]}} WatchRecipients */
+  /** R35: what `case-import.watchItems` answers (its R20), each list as its `watchItems` builds it: it states each entry
+   *  only as an object read member by member (`Obj`), so each list is read here at the members that build makes.
+   *  @typedef {{import: string, group: string, case: string, set_by: string, seq: number | null, kind: string | null,
+   *   edition: number | "all" | null, date: string | null, key_listed: boolean, seen_at: string, move: boolean,
+   *   what_changed?: string | null, reason?: string | null, taken_back: {seq: number, date: string | null} | null}} WatchEntry */
+  /** @typedef {{import: string, group: string, case: string, set_by: string, seq: number | null, failed: string | null,
+   *   detail: string | null, seen_at: string}} WatchRefused */
+  /** @typedef {{import: string, group: string, case: string, set_by: string, docket: string, sentence: string,
+   *   reason: string | null, at: string}} WatchUnreadable */
+  /** R35: a refused entry's item, whose basis names every check its copies failed. @typedef {QueueItem & {basis: JsonRecord & {failed: string[]}}} RefusedItem */
+
   /** Who a watch's items go to (R35): the member who set the watch in force, while an active member (membership R68's
-   *  status); else the administrators (membership R86); with the rule that chose them. */
+   *  status); else the administrators (membership R86); with the rule that chose them.
+   *  @param {unknown} setBy @returns {WatchRecipients} */
   #watchRecipients(setBy) {
     const who = typeof setBy === "string" ? setBy.trim() : "";
     const facts = who ? this.#membership.memberFacts(who) : null;
@@ -2823,26 +2909,36 @@ export class QueueProducers {
    *  - one CONDITION per watch in force whose latest read is unreadable, keyed `CONDITION::cited-docket-unreadable::<import>`,
    *    its detail opening with DOCKET_UNREADABLE's sentence (docket R15) and giving the reason and the instant, aged from
    *    it; it leaves when a read succeeds or the watch ends.
-   *  The findings are raised once and leave when their recipient disposes of them (queue's mint). */
+   *  The findings are raised once and leave when their recipient disposes of them (queue's mint).
+   *  @param {string | null} me @param {string | null} viewer @param {number} now @returns {QueueItem[]} */
   #watchItems(me, viewer, now) {
     if (!me) return [];
     const r = this.#caseImport.watchItems({ viewer });
-    if (!r || typeof r !== "object" || r.ok === false || r.state === "undetermined") throw new FeedFail(r && r.state === "undetermined" ? "undetermined" : "refused", "case-import.watchItems", codeOf(r));
+    /** @type {unknown} the answer, checked for a refusal or `undetermined` its kind does not state, read member by member */
+    const raw = r;
+    if (!isFields(raw) || raw.ok === false || raw.state === "undetermined") throw new FeedFail(isFields(raw) && raw.state === "undetermined" ? "undetermined" : "refused", "case-import.watchItems", codeOf(r));
+    /** @type {Map<string, WatchRecipients>} */
     const recipients = new Map();
+    /** @param {unknown} setBy */
     const to = (setBy) => {
       const k = typeof setBy === "string" ? setBy : "";
       if (!recipients.has(k)) recipients.set(k, this.#watchRecipients(setBy));
       return recipients.get(k);
     };
     const complete = r.complete === false ? { complete: false } : {};
+    /** @param {{readonly import: string, readonly group: string, readonly case: string}} x */
     const subjectOf = (x) => ({ kind: "import", id: x.import, group: x.group ?? null, case: x.case ?? null });
+    /** @param {{readonly group: string, readonly case: string}} x */
     const whose = (x) => this.#citedCaseWords(x.group ?? null, x.case ?? null);
+    /** @type {QueueItem[]} */
     const out = [];
+    /** @type {Map<string, QueueItem>} */
     const findings = new Map();
-    for (const e of Array.isArray(r.entries) ? r.entries : []) {
+    /* `to` has just held the recipients of every key it is asked, so `rec` is never undefined below */
+    for (const e of Array.isArray(r.entries) ? /** @type {WatchEntry[]} as case-import's `watchItems` builds them */ (r.entries) : []) {
       if (!e || typeof e.import !== "string" || !e.import || !Number.isInteger(e.seq)) continue;
       const rec = to(e.set_by);
-      if (!rec.members.includes(me)) continue;
+      if (!rec?.members.includes(me)) continue;
       const id = `FINDING::followed-case-entry::${e.import}#${e.seq}`;
       if (findings.has(id)) continue;
       const edition = e.edition === "all" ? "all" : e.edition === undefined || e.edition === null ? null : Number(e.edition);
@@ -2851,6 +2947,7 @@ export class QueueProducers {
         : e.kind === "withdrawal" ? `queue.followed-case-entry.summary.withdrawal.${edition === "all" ? "all" : numbered ? "numbered" : "unnumbered"}`
           : "queue.followed-case-entry.summary.other";
       const entryDay = e.date ? this.#dayWord(String(e.date)) : "";
+      /** @type {QueueItem} */
       const it = {
         id,
         class: "FINDING",
@@ -2882,15 +2979,16 @@ export class QueueProducers {
       findings.set(id, it);
       out.push(it);
     }
-    for (const e of Array.isArray(r.refused) ? r.refused : []) {
+    for (const e of Array.isArray(r.refused) ? /** @type {WatchRefused[]} as case-import's `watchItems` builds them */ (r.refused) : []) {
       if (!e || typeof e.import !== "string" || !e.import) continue;
       const rec = to(e.set_by);
-      if (!rec.members.includes(me)) continue;
+      if (!rec?.members.includes(me)) continue;
       const seq = Number.isInteger(e.seq) ? e.seq : null;
       const id = `FINDING::cited-docket-entry-refused::${e.import}#${seq === null ? "unnumbered" : seq}`;
       /* a refused entry whose check is named by no code leaves `{checks}` empty (R43; named in the job's REPORT) */
       const failed = typeof e.failed === "string" && e.failed ? e.failed : null;
-      const held = findings.get(id);
+      /* an id keyed `cited-docket-entry-refused` is held only by the item this loop makes below */
+      const held = /** @type {RefusedItem | undefined} */ (findings.get(id));
       if (held) {
         if (failed !== null && !held.basis.failed.includes(failed)) {
           held.basis.failed.push(failed);
@@ -2904,6 +3002,7 @@ export class QueueProducers {
         }
         continue;
       }
+      /** @type {RefusedItem} */
       const it = {
         id,
         class: "FINDING",
@@ -2927,13 +3026,14 @@ export class QueueProducers {
       findings.set(id, it);
       out.push(it);
     }
-    for (const u of Array.isArray(r.unreadable) ? r.unreadable : []) {
+    for (const u of Array.isArray(r.unreadable) ? /** @type {WatchUnreadable[]} as case-import's `watchItems` builds them */ (r.unreadable) : []) {
       if (!u || typeof u.import !== "string" || !u.import) continue;
       const rec = to(u.set_by);
-      if (!rec.members.includes(me)) continue;
+      if (!rec?.members.includes(me)) continue;
       const id = `CONDITION::cited-docket-unreadable::${u.import}`;
       if (findings.has(id)) continue;
       const atMs = Date.parse(u.at ?? "");
+      /** @type {QueueItem} */
       const it = {
         id,
         class: "CONDITION",
@@ -2968,16 +3068,19 @@ export class QueueProducers {
   }
 
   /** R35 (N546): an entry's item ages from the instant this copy read it, case-import R20's `seen_at` (the docket read
-   *  that first recorded it), never the publisher's date nor this read's clock; undetermined when none can be read. */
+   *  that first recorded it), never the publisher's date nor this read's clock; undetermined when none can be read.
+   *  @param {string | null | undefined} seenAt @param {number} now @returns {ItemAge} */
   static #seenAge(seenAt, now) {
     const ms = typeof seenAt === "string" && seenAt ? Date.parse(seenAt) : NaN;
+    /* a finite `ms` is a parsed `seenAt`, never nullish, so `?? ""` leaves it as it is */
     return Number.isFinite(ms)
-      ? { state: "determined", since: seenAt, ms: Math.max(0, now - ms) }
+      ? { state: "determined", since: seenAt ?? "", ms: Math.max(0, now - ms) }
       : { state: "undetermined", reason: "no_seen_instant",
           detail: localize("queue-producers.index.the_entry_carries_no_instant", "the entry carries no instant this copy read it at that this producer can read") };
   }
 
-  /** R35: the refused entry's sentence and its key, naming every check its copies failed by the code case-import gives it. */
+  /** R35: the refused entry's sentence and its key, naming every check its copies failed by the code case-import gives it.
+   *  @param {number | null} seq @param {readonly string[]} failed @returns {{detail: string, detail_key: string}} */
   static #refusedWords(seq, failed) {
     const words = failed.map((c) => fillWord("check", c)).filter(Boolean);
     const key = `queue.cited-docket-entry-refused.detail.${seq === null ? "unnumbered." : ""}${failed.length <= 1 ? "one" : "other"}`;
