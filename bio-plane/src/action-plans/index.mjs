@@ -91,11 +91,11 @@ import { localize, word } from "../setup-words/index.mjs";
 /** @import { Conformance, ConformanceHost } from "../conformance/index.mjs" */
 /** @import { Standards } from "../standards/index.mjs" */
 /** @import { Actions, ActionsHost } from "../actions/index.mjs" */
-/** @import { ActionClocks, ActionClocksHost } from "../action-clocks/index.mjs" */
+/** @import { ActionClocks, ActionClocksHost, ClockRefusal } from "../action-clocks/index.mjs" */
 /** @import { Escalation } from "../escalation/index.mjs" */
 /** @import { Filings } from "../filings/index.mjs" */
 /** @import { Duties } from "../duties/index.mjs" */
-/** @import { AiRuns, RunsHost } from "../ai-runs/index.mjs" */
+/** @import { AiRuns, RunsHost, RunFacts } from "../ai-runs/index.mjs" */
 /** @import { FrontMap, FrontValue } from "../record-grammar/frontmatter.mjs" */
 /** @import { ProposalLabel } from "../record-grammar/labels.mjs" */
 
@@ -381,6 +381,15 @@ import { localize, word } from "../setup-words/index.mjs";
 /** R7. @typedef {{ ok: true, items: PlanListed[], truncated: boolean, cursor: string | null, limit: number }} PlansPage */
 /** R34. @typedef {{ ok: true, plan: string, run: string | null, proposals: ProposalView[], says?: string, out_of_view?: true }} PlanProposals */
 /** R51. @typedef {{ ok: true, plan: string, run: string, started: boolean, existed?: true }} PlanAsked */
+/** R41: an option adopted from a standing offer, and whether it was started. @typedef {{ option: string, started: boolean }} OfferAdoption */
+/** R41: the latest later step on a matter: what it was, when, and what it names. @typedef {{ step: string, at: string, ref: string }} LaterStep */
+/**
+ * R41: a standing offer of a matter: its kind, default words and key, the options adopted from it, whether a cure
+ * could be read, and the later step it is offered again after.
+ * @typedef {{ kind: OfferKind, summary: string, category: Category, key: string, adopted: OfferAdoption[], fixed?: Undetermined,
+ *             offered_again?: LaterStep }} StandingOffer
+ */
+/** R41: a matter's standing offers. @typedef {{ subject: Subject, key: string, offers: StandingOffer[] }} MatterOffers */
 
 export { ACTION_PLANS_SCHEMA, ACTION_PLANS_TABLES } from "./schema.mjs";
 export { ACTION_PLAN_CHECKS, PLAN_WORDS } from "./checks.mjs";
@@ -426,6 +435,8 @@ const GRADE_RANK = Object.freeze({ A: 0, B: 1, C: 2, D: 3 });
 /** @type {readonly ("capture" | "connection")[]} */
 const BAR_AXES = ["capture", "connection"];
 const NO_RANK = "a grade in GRADE_RANK has its rank";
+/* An act of a machine or an unstamped author is refused by its member check, which answers a refusal for every one. */
+const MACHINE_REFUSED = "a machine's act is refused";
 /** A dispose entry that names no reminders. @type {Readonly<RemindersBy>} */
 const NO_REMINDERS = Object.freeze({});
 /* promotion's step context, read as `c.head.type` and `c.pkg[ACT]` read it: a member of an object or a function, and
@@ -450,7 +461,7 @@ const msOf = (v) => (typeof v !== "string" || !v ? NaN : /^\d{4}-\d{2}-\d{2}$/.t
 /** @param {number} ms @returns {string} */
 const iso = (ms) => stampInstant("second", ms);
 /** An answer that is not a refusal: a value that is there, with no `ok` of false (`r && r.ok !== false`).
- *  @param {unknown} r @returns {r is { readonly ok?: true }} */
+ *  @template T @param {T} r @returns {r is T & { readonly ok?: true }} */
 const ok = (r) => !!r && (typeof r !== "object" || !("ok" in r) || r.ok !== false);
 /* R1: a subject named by an act, with what its owner answered of it (`#subjects`). */
 /** @param {InquirySubject} s @param {{ state: string }} f @returns {{ kind: "inquiry", s: InquirySubject, f: { state: string } }} */
@@ -1182,21 +1193,23 @@ export class ActionPlans {
              at: entry.at, ...(kind === "add" ? { support: this.#support(entry.subject, p.project, viewer) } : { options_marked: served }) };
   }
 
-  /** R9: add an option. */
+  /** R9: add an option. @param {OptionAddArgs} [args] @returns {Answer<OptionAdded>} */
   optionAdd(args = {}) {
     const { plan, author, viewer } = args;
-    const m = this.#optionMember(author);
-    if (m) return m;
+    if (!isNamed(author)) return found(this.#optionMember(author), MACHINE_REFUSED);
     const o = this.#openPlan(plan, author, viewer, "optionAdd");
     if (o.r) return o.r;
     const f = this.#optionFields(args, o.p, viewer);
-    if (!f.fields) return f;
+    if (f.ok === false) return f;
     return this.#addOption(o.p, f.fields, { author });
   }
 
+  /** @param {PlanHead} p @param {OptionFields} fields @param {{ author: string, proposal?: string | null, offer?: OfferMade | null }} by
+   *  @returns {Answer<OptionAdded>} */
   #addOption(p, fields, { author, proposal = null, offer = null }) {
-    const n = (this.#one(`SELECT COUNT(*) AS n FROM plan_options WHERE plan_id=?`, p.id) || { n: 0 }).n + 1;
+    const n = (/** @type {CountRow | null} this module's own count */ (this.#one(`SELECT COUNT(*) AS n FROM plan_options WHERE plan_id=?`, p.id)) || { n: 0 }).n + 1;
     const option = `opt-${n}`;
+    /** @type {LogEntry} */
     const entry = { kind: "option_add", option, fields, ...(proposal ? { proposal } : {}), ...(offer ? { offer } : {}),
                     author, at: this.now() };
     const w = this.#append(p, entry, { blurb: proposal || offer ? "Option adopted" : "Option added" });
@@ -1205,11 +1218,11 @@ export class ActionPlans {
              ...(offer ? { offer } : {}), author, at: entry.at };
   }
 
-  /** R9: revise an option, with a reason; earlier revisions stay readable. */
+  /** R9: revise an option, with a reason; earlier revisions stay readable. @param {OptionReviseArgs} [args]
+   *  @returns {Answer<OptionRevised>} */
   optionRevise(args = {}) {
     const { plan, option, reason, author, viewer } = args;
-    const m = this.#optionMember(author);
-    if (m) return m;
+    if (!isNamed(author)) return found(this.#optionMember(author), MACHINE_REFUSED);
     const o = this.#openPlan(plan, author, viewer, "optionRevise");
     if (o.r) return o.r;
     const held = this.#option(o.p.id, option);
@@ -1217,7 +1230,9 @@ export class ActionPlans {
     const bad = refuseReason(reason, true);
     if (bad) return bad;
     const cur = held.fields;
+    /** @param {"summary" | "detail" | "category" | "addressee" | "dates" | "lobbying"} k @returns {unknown} */
     const pick = (k) => (Object.prototype.hasOwnProperty.call(args, k) ? args[k] : cur[k]);
+    /** @type {OptionFieldArgs} */
     const merged = { ...args, summary: pick("summary"), detail: pick("detail"), category: pick("category"),
       subjects: Object.prototype.hasOwnProperty.call(args, "subjects") ? args.subjects : cur.subjects,
       addressee: pick("addressee"), dates: pick("dates"),
@@ -1227,8 +1242,9 @@ export class ActionPlans {
       enforces: Object.prototype.hasOwnProperty.call(args, "enforces") ? args.enforces
         : cur.enforces ? (cur.enforces.standard ?? cur.enforces.subject) : undefined };
     const f = this.#optionFields(merged, o.p, viewer);
-    if (!f.fields) return f;
-    const entry = { kind: "option_revise", option: held.id, fields: f.fields, reason: reason.trim(), author, at: this.now() };
+    if (f.ok === false) return f;
+    /** @type {LogEntry & { reason: string }} the reason passed R4's text rule above; `str` trims it */
+    const entry = { kind: "option_revise", option: held.id, fields: f.fields, reason: str(reason), author, at: this.now() };
     const w = this.#append(o.p, entry, { blurb: "Option revised" });
     if (!w.ok) return w;
     return { ok: true, plan: o.p.id, option: held.id, fields: f.fields, reason: entry.reason, author, at: entry.at };
@@ -1237,6 +1253,8 @@ export class ActionPlans {
   /** R11, R31: a proposal, by any credential, stored apart from the options. A machine's names its planning run. Two
    *  stamps, neither from the body: `proposer` names the caller for the label and says whether it is machine work;
    *  `principal` is the caller as a run's principal (`<principal>/<tokenId>`), compared with the run's own (N432). */
+  /* `gate` is asked for a machine's proposal only, so a gate is held exactly when the proposal is machine work. */
+  /** @param {OptionProposeArgs} [args] @returns {Promise<Answer<ProposalMade>>} */
   async optionPropose(args = {}) {
     const { plan, why, run, sources, proposer, principal, viewer } = args;
     const who = str(proposer);
@@ -1248,26 +1266,25 @@ export class ActionPlans {
     if (!p) return noSuchPlan(plan);
     if (p.state === "closed") return refusePlanClosed(p.id);
     const machine = isMachineIdentity(who);
-    let gate = null;
-    if (machine) {
-      gate = this.#runGate(run, p, principal, viewer);
-      if (!gate.ok) return gate;
-    }
+    const gate = machine ? this.#runGate(run, p, principal, viewer) : null;
+    if (gate && !gate.ok) return gate;
     const f = this.#optionFields(args, p, viewer);
-    if (!f.fields) return f;
+    if (f.ok === false) return f;
     /* DEC-49 REGION is-proposal-why */
     if (typeof why !== "string" || !why.trim() || why.length > WHY_MAX)
       return refusal("PROPOSAL_WHY_REFUSED", `a proposal says why it is offered, in 1 to ${WHY_MAX} characters. Nothing was written.`,
         { max: WHY_MAX });
     /* END DEC-49 REGION is-proposal-why */
+    /** @type {string[] | null} */
     let srcs = null;
     if (machine) {
       const s = this.#sources(sources, viewer);
       if (!s.ok) return s;
       srcs = s.sources;
     }
+    /** @type {unknown} the run's skill version, as ai-runs reads its session */
     let skill = null;
-    if (machine) {
+    if (gate) {
       try { const r = await this.aiRuns.read({ run: gate.run.run, viewer }); skill = r && r.session && r.session.principal ? r.session.principal.skill ?? null : null; }
       catch { skill = null; }
     }
@@ -1275,22 +1292,25 @@ export class ActionPlans {
     const r = this.record.transact(() => {
       /* R31: the run is asked again inside the transaction, so a bound reached meanwhile is not passed. */
       if (machine) { const again = this.#runGate(run, p, principal, viewer); if (!again.ok) return again; }
-      const n = (this.#one(`SELECT COUNT(*) AS n FROM plan_option_proposals WHERE plan_id=?`, p.id) || { n: 0 }).n + 1;
+      const n = (/** @type {CountRow | null} this module's own count */ (this.#one(`SELECT COUNT(*) AS n FROM plan_option_proposals WHERE plan_id=?`, p.id)) || { n: 0 }).n + 1;
       const id = `${p.id}/proposal/${n}`;
-      const ord = machine ? (this.#one(`SELECT COUNT(*) AS n FROM plan_option_proposals WHERE run=?`, gate.run.run) || { n: 0 }).n + 1 : null;
+      const ord = gate ? (/** @type {CountRow | null} this module's own count */ (this.#one(`SELECT COUNT(*) AS n FROM plan_option_proposals WHERE run=?`, gate.run.run)) || { n: 0 }).n + 1 : null;
       this.#exec(`INSERT INTO plan_option_proposals (proposal_id, plan_id, n, fields_json, why, proposer, machine, run,
                      skill_version, sources_json, run_ord, at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
-        id, p.id, n, JSON.stringify(f.fields), why.trim(), who, machine ? 1 : 0, machine ? gate.run.run : null, skill,
+        id, p.id, n, JSON.stringify(f.fields), why.trim(), who, machine ? 1 : 0, gate ? gate.run.run : null, skill,
         srcs ? JSON.stringify(srcs) : null, ord, at);
-      if (machine) { const c = this.aiRuns.consumeBound(gate.run.run, "proposals", 1); if (c) return c; }
-      return { ok: true, id };
+      if (gate) { const c = this.aiRuns.consumeBound(gate.run.run, "proposals", 1); if (c) return c; }
+      /** @type {{ ok: true, id: string }} */
+      const made = { ok: true, id };
+      return made;
     });
     if (!r.ok) return r;
-    return { ok: true, plan: p.id, proposal: this.#proposalView(this.#proposalRow(r.id)), says: PROPOSAL_SAYS };
+    return { ok: true, plan: p.id, proposal: this.#proposalView(found(this.#proposalRow(r.id), "Cannot read properties of null (reading 'machine')")), says: PROPOSAL_SAYS };
   }
 
   /* R31: the run a machine's proposal names, in R31's order; `{ok, run}` or a refusal. `caller` is the `principal`
      stamp (R11), never the `proposer` label: an agent's label (`class:ai/<tokenId>`) is not its run's principal. */
+  /** @param {unknown} run @param {PlanHead} p @param {unknown} caller @param {PlanViewer | undefined} viewer */
   #runGate(run, p, caller, viewer) {
     const r = typeof run === "string" && run.trim() ? this.aiRuns.runFor(run.trim(), viewer) : null;
     /* DEC-49 REGION is-proposal-run */
@@ -1312,12 +1332,16 @@ export class ActionPlans {
       return refusal("PROPOSAL_BOUND_REACHED", `run ${r.run} has made ${b ? b.consumed : 0} of the ${b ? b.allowed : 0} `
         + "proposals it declared. Nothing was written.", { run: r.run, allowed: b ? b.allowed : 0, consumed: b ? b.consumed : 0 });
     /* END DEC-49 REGION is-proposal-bound */
-    return { ok: true, run: r };
+    /** @type {{ ok: true, run: RunFacts }} */
+    const gated = { ok: true, run: r };
+    return gated;
   }
 
   /* R31: what a machine's proposal rests on, each something the viewer can see. `{ok, sources}` or a refusal. */
+  /** @param {unknown} list @param {PlanViewer | undefined} viewer */
   #sources(list, viewer) {
-    const named = Array.isArray(list) ? list : [];
+    const named = isList(list) ? list : [];
+    /** @type {unknown} */
     let hidden = null;
     for (const s of named) {
       if (!this.#sourceSeen(s, viewer)) { hidden = s; break; }
@@ -1328,8 +1352,12 @@ export class ActionPlans {
         ? `a machine's proposal names 1 to ${SOURCES_MAX} sources it rests on. Nothing was written.`
         : localize("action-plans.index.a_source_named_is_not", "a source named is not a finding, determination, standard, consequence, plan or option this caller can see. Nothing was written."), { max: SOURCES_MAX, ...(hidden !== null && typeof hidden === "string" ? { source: hidden.slice(0, 120) } : {}) });
     /* END DEC-49 REGION is-proposal-sourced */
-    return { ok: true, sources: [...new Set(named)] };
+    /* every source named was seen, so each is a string (`#sourceSeen`) */
+    /** @type {{ ok: true, sources: string[] }} */
+    const sourced = { ok: true, sources: [...new Set(named)].filter((x) => typeof x === "string") };
+    return sourced;
   }
+  /** @param {unknown} s @param {PlanViewer | undefined} viewer @returns {boolean} */
   #sourceSeen(s, viewer) {
     if (typeof s !== "string" || !s) return false;
     const m = /^(PLN-[^#]+)(?:#(opt-\d+))?$/.exec(s);
@@ -1340,19 +1368,21 @@ export class ActionPlans {
     if (/^CONF-/.test(s)) return !!this.#determination(s, viewer);
     if (/^STD-/.test(s)) return ok(this.standards.standardRead({ id: s, viewer }));
     const h = this.record.head(s);
-    if (!h || !["inquiry", "consequence"].includes(normalizeType(h.type))) return false;
+    if (!h || !isIn(["inquiry", "consequence"], normalizeType(h.type))) return false;
     return viewer === null || viewer === undefined || this.membership.inSight(s, viewer);
   }
 
-  #proposalRow(id) { return typeof id === "string" ? this.#one(`SELECT * FROM plan_option_proposals WHERE proposal_id=?`, id) : null; }
+  /** @param {unknown} id @returns {ProposalRow | null} */
+  #proposalRow(id) { return typeof id === "string" ? /** @type {ProposalRow | null} this module's own `plan_option_proposals` row */ (this.#one(`SELECT * FROM plan_option_proposals WHERE proposal_id=?`, id)) : null; }
   /* R11, R32: a proposal as answered: labelled, with its why and sources; a machine's with its disclosure and the
      project's work_kinds as they stood when its run opened; never a score. Read through a plan (`see`, R35), a subject or
      source the viewer may not see is withheld whole; the proposer's own answer is given as stored. */
+  /** @param {ProposalRow} r @param {Sight | null} [see] @param {PlanViewer | undefined} [viewer] @returns {ProposalView} */
   #proposalView(r, see = null, viewer = null) {
     const machine = r.machine === 1;
     const kinds = machine ? this.#runRow(r.run) : null;
-    const fields = unjson(r.fields_json, {});
-    let sources = machine ? unjson(r.sources_json, []) : null;
+    const fields = /** @type {OptionFields} the fields this module wrote */ (unjson(r.fields_json, {}));
+    let sources = machine ? /** @type {string[] | null} the sources this module wrote */ (unjson(r.sources_json, [])) : null;
     if (see && Array.isArray(sources)) {
       const kept = sources.filter((x) => this.#sourceSeen(x, viewer));
       if (kept.length !== sources.length) { see.withheld = true; sources = kept; }
@@ -1362,20 +1392,20 @@ export class ActionPlans {
              ...(machine ? { run: r.run, skill_version: r.skill_version ?? null, sources,
                              disclosure: DISCLOSURE(r.run, r.skill_version),
                              work_kinds: kinds && kinds.work_kinds_json !== null && kinds.work_kinds_json !== undefined
-                               ? { state: "stated", kinds: unjson(kinds.work_kinds_json, []) }
+                               ? { state: "stated", kinds: /** @type {FrontValue[]} the kinds this module wrote */ (unjson(kinds.work_kinds_json, [])) }
                                : { state: "undetermined", says: localize("action-plans.says.project_work_kinds", "the project's work_kinds when this run opened were not recorded") } }
                          : {}),
              at: r.at, adopted: !!r.adopted_option,
              ...(r.adopted_option ? { adopted_option: r.adopted_option, adopted_by: r.adopted_by, adopted_at: r.adopted_at } : {}) };
   }
-  #runRow(run) { return typeof run === "string" ? this.#one(`SELECT * FROM plan_runs WHERE run=?`, run) : null; }
+  /** @param {unknown} run @returns {RunRow | null} */
+  #runRow(run) { return typeof run === "string" ? /** @type {RunRow | null} this module's own `plan_runs` row */ (this.#one(`SELECT * FROM plan_runs WHERE run=?`, run)) : null; }
 
-  /** R11: a member adopts a proposal as an option, once. */
+  /** R11: a member adopts a proposal as an option, once. @param {OptionAdoptArgs} [args] @returns {Answer<OptionAdded>} */
   optionAdopt(args = {}) {
     const { proposal, author, viewer } = args;
-    const m = this.#optionMember(author);
-    if (m) return m;
-    if (args.offer !== undefined && args.offer !== null) return this.#adoptOffer(args);
+    if (!isNamed(author)) return found(this.#optionMember(author), MACHINE_REFUSED);
+    if (args.offer !== undefined && args.offer !== null) return this.#adoptOffer(args, author);
     const row = this.#proposalRow(proposal);
     const p = row ? this.#plan(row.plan_id, viewer) : null;
     if (!row || !p)
@@ -1389,12 +1419,13 @@ export class ActionPlans {
       return refusal("PROPOSAL_ADOPTED", `that proposal was adopted as ${row.adopted_option}. Nothing was written.`,
         { option: row.adopted_option });
     /* END DEC-49 REGION is-proposal-once */
-    const base = unjson(row.fields_json, {});
+    const base = /** @type {OptionFields} the fields this module wrote */ (unjson(row.fields_json, {}));
+    /** @type {{ [field: string]: unknown }} */
     const merged = { ...base, enforces: base.enforces ? (base.enforces.standard ?? base.enforces.subject) : undefined,
                      tier: base.category === "legal" && base.tier !== "undetermined" ? base.tier : undefined };
     for (const k of Object.keys(args)) if (!["proposal", "author", "viewer", "plan"].includes(k)) merged[k] = args[k];
     const f = this.#optionFields(merged, p, viewer);
-    if (!f.fields) return f;
+    if (f.ok === false) return f;
     const r = this.#addOption(p, f.fields, { author, proposal: row.proposal_id });
     if (!r.ok) return r;
     return { ...r, ...this.#origin(this.#proposalRow(row.proposal_id)) };
@@ -1402,30 +1433,35 @@ export class ActionPlans {
   /* R41: a member adopts one of a matter's standing offers as an option (R11's act): the offer's default words, which the
      member may change, through R9's fields. An offer the plan does not stand ready to make answers as an unknown
      proposal does. An offer may be adopted as often as a member chooses; the option records the offer it came from. */
-  #adoptOffer(args) {
-    const { plan, offer, author, viewer } = args;
+  /** @param {OptionAdoptArgs} args @param {string} author the act's named member (`optionAdopt` asked it) @returns {Answer<OptionAdded>} */
+  #adoptOffer(args, author) {
+    const { plan, offer, viewer } = args;
     const p = this.#plan(plan, viewer);
     if (!p) return noSuchPlan(plan);
     if (p.state === "closed") return refusePlanClosed(p.id);
     const fence = this.membership.projectAuthority(p.project, author, "joined", "optionAdopt");
     if (fence) return fence;
-    const s = isObj(offer) ? (typeof offer.subject === "string" ? subjectOfKey(offer.subject) : normSubject(offer.subject)) : null;
+    const given = isObj(offer) ? offer : null;
+    const s = given ? (typeof given.subject === "string" ? subjectOfKey(given.subject) : normSubject(given.subject)) : null;
+    /* a subject is read only from an offer that is an object, so `given` is held wherever `held` is */
     const held = s ? this.#subjectsOf(p.id).find((x) => x.key === subjectKey(s)) : null;
-    const standing = held && OFFER_KINDS.includes(offer.kind) && this.#mayBeInfraction(held.subject, viewer)
-      && (offer.kind !== "chance_to_fix" || this.#fixed(held.subject, viewer) !== true);
-    if (!standing)
+    const kind = given ? given.kind : undefined;
+    if (!(held && given && isIn(OFFER_KINDS, kind) && this.#mayBeInfraction(held.subject, viewer)
+      && (kind !== "chance_to_fix" || this.#fixed(held.subject, viewer) !== true)))
       return refuseNoSuchProposal("the plan stands ready to make no such offer: an offer names a matter of the plan that may "
         + "be an infraction, and document_infraction or chance_to_fix (while the matter is not fixed). Nothing was written.",
-        { offer: isObj(offer) ? { kind: typeof offer.kind === "string" ? offer.kind.slice(0, 40) : null } : null });
-    const merged = { summary: OFFER_WORDS[offer.kind].summary, category: OFFER_WORDS[offer.kind].category, subjects: [held.subject] };
+        { offer: given ? { kind: typeof given.kind === "string" ? given.kind.slice(0, 40) : null } : null });
+    /** @type {{ [field: string]: unknown }} */
+    const merged = { summary: OFFER_WORDS[kind].summary, category: OFFER_WORDS[kind].category, subjects: [held.subject] };
     for (const k of Object.keys(args)) if (!["proposal", "offer", "author", "viewer", "plan"].includes(k)) merged[k] = args[k];
     const f = this.#optionFields(merged, p, viewer);
-    if (!f.fields) return f;
-    return this.#addOption(p, f.fields, { author, offer: { subject: held.subject, kind: offer.kind } });
+    if (f.ok === false) return f;
+    return this.#addOption(p, f.fields, { author, offer: { subject: held.subject, kind } });
   }
 
   /* R41: whether a matter may be an infraction: a suspected matter naming standards, or a determined outcome
      noncompliant or unclear. */
+  /** @param {Subject} s @param {PlanViewer | undefined} viewer @returns {boolean} */
   #mayBeInfraction(s, viewer) {
     if (s.kind === "inquiry") return Array.isArray(s.standards) && s.standards.length > 0;
     const d = this.#determination(s.determination, viewer);
@@ -1434,6 +1470,7 @@ export class ActionPlans {
   }
   /* R41: whether a determined matter is fixed (a standing cure, conformance R37); null when it cannot be read, which
      never withdraws the offer. A suspected matter is never fixed. */
+  /** @param {Subject} s @param {PlanViewer | undefined} viewer @returns {boolean | null} */
   #fixed(s, viewer) {
     if (s.kind !== "outcome") return false;
     const c = this.conformance;
@@ -1446,10 +1483,12 @@ export class ActionPlans {
     } catch { return null; }
   }
   /* R41, R42: each option adopted from an offer, by option id, `{subject, kind}`; from the history. */
+  /** @param {string} planId @returns {Map<string | undefined, OfferMade>} */
   #offerOptions(planId) {
+    /** @type {Map<string | undefined, OfferMade>} */
     const out = new Map();
-    for (const h of this.#rows(`SELECT entry_json FROM plan_history WHERE plan_id=? AND kind='option_add' ORDER BY seq`, planId)) {
-      const e = unjson(h.entry_json, {});
+    for (const h of /** @type {{ entry_json: string }[]} this module's own `plan_history` rows */ (this.#rows(`SELECT entry_json FROM plan_history WHERE plan_id=? AND kind='option_add' ORDER BY seq`, planId))) {
+      const e = /** @type {LogEntry} an entry this module wrote */ (unjson(h.entry_json, {}));
       if (isObj(e.offer)) out.set(e.option, e.offer);
     }
     return out;
@@ -1457,13 +1496,18 @@ export class ActionPlans {
   /* R41: the standing offers of each matter the viewer sees that may be an infraction, derived on read, never stored:
      `document_infraction` first, then `chance_to_fix` while the matter is not fixed, with `offered_again` after the
      latest later step on the matter. */
+  /** @param {PlanHead} p @param {{ subject: Subject, key: string }[]} subjects @param {HeldOption[]} held
+   *  @param {PlanViewer | undefined} viewer @param {Sight} see @returns {MatterOffers[]} */
   #offers(p, subjects, held, viewer, see) {
     const adopted = this.#offerOptions(p.id);
+    /** @type {MatterOffers[]} */
     const out = [];
     for (const s of subjects) {
       if (!this.#mayBeInfraction(s.subject, viewer)) continue;
+      /** @param {OfferKind} kind @returns {OfferAdoption[]} */
       const from = (kind) => held.filter((o) => { const f = adopted.get(o.id); return f && f.kind === kind && subjectKey(f.subject) === s.key; })
         .map((o) => ({ option: o.id, started: !!o.action }));
+      /** @type {StandingOffer[]} */
       const offers = [{ kind: "document_infraction", ...OFFER_WORDS.document_infraction, adopted: from("document_infraction") }];
       const fixed = this.#fixed(s.subject, viewer);
       if (fixed !== true) {
@@ -1478,9 +1522,13 @@ export class ActionPlans {
   }
   /* R41: the latest later step on a matter: an action of the plan serving it sent, a filing on one sent, or its
      escalation's stage advanced; null when none. A step the viewer may not read is not counted. */
+  /** @param {PlanHead} p @param {Subject} subj @param {HeldOption[]} held @param {PlanViewer | undefined} viewer
+   *  @param {Sight} see @returns {LaterStep | null} */
   #laterStep(p, subj, held, viewer, see) {
     const key = subjectKey(subj);
+    /** @type {LaterStep | null} */
     let best = null;
+    /** @param {string} step @param {unknown} at @param {string} ref @returns {void} */
     const take = (step, at, ref) => { if (typeof at === "string" && at && (!best || instantOrder(at, best.at) > 0)) best = { step, at, ref }; };
     for (const o of held) {
       if (!o.action || !(o.fields.subjects || []).some((x) => subjectKey(x) === key) || !see.action(o.action)) continue;
@@ -1511,79 +1559,94 @@ export class ActionPlans {
   }
 
   /* R32: an option adopted from a machine proposal answers its disclosure and origin, for as long as the plan is read. */
+  /** @param {ProposalRow | null} row @returns {{ disclosure?: string, origin?: Origin }} */
   #origin(row) {
     if (!row || row.machine !== 1) return {};
     return { disclosure: DISCLOSURE(row.run, row.skill_version),
              origin: { assistant: true, run: row.run, proposal: row.proposal_id, adopted_by: row.adopted_by, adopted_at: row.adopted_at } };
   }
 
-  /** R13, R29: dispose of one or more options, all or none; choosing a dated option holds its reminders. */
+  /** R13, R29: dispose of one or more options, all or none; choosing a dated option holds its reminders.
+   *  @param {OptionDisposeArgs} [args] @returns {Answer<OptionsDisposed>} */
   optionDispose(args = {}) {
     const { plan, options, disposition, reason, reminders, author, viewer } = args;
     /* DEC-49 REGION is-dispose-member */
-    if (isMachine(author))
+    if (!isNamed(author))
       return refusal("MACHINE_CANNOT_DISPOSE", "an option is chosen, declined or marked by a named member; a machine "
         + "proposes and never decides. Nothing was written.");
     /* END DEC-49 REGION is-dispose-member */
     const o = this.#openPlan(plan, author, viewer, "optionDispose");
     if (o.r) return o.r;
     /* DEC-49 REGION is-disposition-known */
-    if (!DISPOSITIONS.includes(disposition))
+    if (!isIn(DISPOSITIONS, disposition))
       return refusal("DISPOSITION_UNKNOWN", `a disposition is one of ${DISPOSITIONS.join(", ")}. Nothing was written.`,
         { dispositions: DISPOSITIONS });
     /* END DEC-49 REGION is-disposition-known */
-    const ids = Array.isArray(options) ? options : typeof options === "string" ? [options] : [];
+    const ids = isList(options) ? options : typeof options === "string" ? [options] : [];
     if (!ids.length) return refuseNoSuchOption(null);
+    /** @type {Map<unknown, HeldOption>} */
     const held = new Map(this.#options(o.p.id).map((x) => [x.id, x]));
     const unknown = ids.find((x) => !held.has(x));
     if (unknown !== undefined) return refuseNoSuchOption(unknown);
     const bad = refuseReason(reason, NEEDS_REASON.includes(disposition));
     if (bad) return bad;
-    const rem = this.#reminders(reminders, disposition, ids, held);
+    /* every option named is one the plan holds, so each is its id, a string */
+    const unique = [...new Set(ids)].filter((x) => typeof x === "string");
+    const rem = this.#reminders(reminders, disposition, unique, held);
     if (rem.r) return rem.r;
     const keys = refuseKeys(args);
     if (keys) return keys;
-    const unique = [...new Set(ids)];
+    /** @type {LogEntry} */
     const entry = { kind: "dispose", options: unique, disposition, reason: str(reason) || null,
                     ...(disposition === "chosen" ? { reminders: rem.by } : {}), author, at: this.now() };
     const w = this.#append(o.p, entry, { blurb: `Options ${disposition}` });
     if (!w.ok) return w;
-    return { ok: true, plan: o.p.id, options: unique, disposition, reason: entry.reason, author, at: entry.at,
+    return { ok: true, plan: o.p.id, options: unique, disposition, reason: entry.reason ?? null, author, at: entry.at,
              ...(disposition === "chosen" ? { reminders: rem.by } : {}) };
   }
   /* R29: the reminders the member asked for, held with the choice: `{date, on, option?}` each naming a date of its
      option and a day; an option named once may omit `option`. `{by: {option: [{date, on}]}}` or `{r: refusal}`, the
      refusal action-clocks' own, through its one site (`reminderRefused`, its R4; N427), judged before any action exists
      and never by a write. */
+  /** @param {unknown} list @param {Disposition} disposition @param {string[]} ids the act's options, each once
+   *  @param {Map<unknown, HeldOption>} held @returns {{ by: RemindersBy, r?: undefined } | { r: ClockRefusal, by?: undefined }} */
   #reminders(list, disposition, ids, held) {
-    const none = list === undefined || list === null || (Array.isArray(list) && !list.length);
-    const by = Object.fromEntries([...new Set(ids)].map((x) => [x, []]));
+    const none = list === undefined || list === null || (isList(list) && !list.length);
+    /** @type {RemindersBy} */
+    const by = {};
+    for (const x of new Set(ids)) by[x] = [];
     if (none) return { by };
+    /** @param {string} arm @param {string} detail @param {unknown} [extra] @returns {{ r: ClockRefusal }} */
     const refused = (arm, detail, extra) => ({ r: reminderRefused(arm, `${detail} Nothing was written.`, extra) });
     if (disposition !== "chosen")
       return refused("entry", "reminders are set when an option is chosen, and this act does not choose one.", { disposition });
-    if (!Array.isArray(list))
+    if (!isList(list))
       return refused("entry", "reminders are a list of {date, on}, each naming a regulated date of the option and a day.");
     const one = new Set(ids).size === 1 ? ids[0] : null;
     for (const [i, r] of list.entries()) {
       const opt = isObj(r) ? (r.option ?? one) : null;
-      if (!isObj(r) || !opt || !by[opt])
+      /* the act's options are named by their ids, so an option named by anything but a string is none of them */
+      const mine = typeof opt === "string" ? by[opt] : undefined;
+      if (!isObj(r) || !opt || !mine)
         return refused("entry", `reminder ${i} names no option of this act; with several options, each names its option.`,
           { index: i });
-      const entry = (held.get(opt).fields.dates || []).findIndex((d) => d.date === r.date);
-      if (entry === -1)
+      const dates = found(held.get(opt), "Cannot read properties of undefined (reading 'fields')").fields.dates || [];
+      const entry = dates.findIndex((d) => d.date === r.date);
+      const hit = dates[entry];
+      if (entry === -1 || !hit)
         return refused("entry", `reminder ${i} names no regulated date of ${opt}.`, { index: i, option: opt });
       if (!isDay(r.on))
         return refused("on", `reminder ${i}'s on is the day to be reminded, written YYYY-MM-DD.`, { index: i, option: opt });
-      if (!by[opt].some((x) => x.date === r.date && x.on === r.on)) by[opt].push({ date: r.date, on: r.on });
+      /* `hit.date` is the date the reminder named (`d.date === r.date`) */
+      if (!mine.some((x) => x.date === r.date && x.on === r.on)) mine.push({ date: hit.date, on: r.on });
     }
     return { by };
   }
-  /** R14: set one scenario whole, keeping the earlier version in history. */
+  /** R14: set one scenario whole, keeping the earlier version in history. @param {ScenarioSetArgs} [args] @returns {Answer<ScenarioSet>} */
   scenarioSet(args = {}) {
     const { plan, scenario, name, phases, author, viewer } = args;
     /* DEC-49 REGION is-scenario-member */
-    if (isMachine(author))
+    if (!isNamed(author))
       return refusal("MACHINE_CANNOT_SCHEDULE", "a scenario is set by a named member; a machine proposes options and "
         + "never schedules. Nothing was written.");
     /* END DEC-49 REGION is-scenario-member */
@@ -1601,9 +1664,10 @@ export class ActionPlans {
         + "backslash or line break. Nothing was written.", { max: TITLE_MAX });
     /* END DEC-49 REGION is-scenario-named */
     const ph = this.#scenarioPhases(o.p, phases, viewer);
-    if (!ph.phases) return ph;
-    const keys = refuseKeys(args) || (Array.isArray(phases) ? phases.map((x) => refuseKeys(x)).find(Boolean) : null);
+    if (ph.ok === false) return ph;
+    const keys = refuseKeys(args) || (isList(phases) ? phases.map((x) => refuseKeys(x)).find(Boolean) : null);
     if (keys) return keys;
+    /** @type {LogEntry & { name: string }} */
     const entry = { kind: "scenario_set", scenario: n, name: name.trim(), phases: ph.phases, author, at: this.now() };
     const w = this.#append(o.p, entry, { blurb: `Scenario ${n} set` });
     if (!w.ok) return w;
@@ -1612,13 +1676,14 @@ export class ActionPlans {
              author, at: entry.at };
   }
   /** R39: set a scenario aside, with a reason; it is kept whole and readable, its checkpoints never due (R17) and its
-   *  checks not run (R19). */
+   *  checks not run (R19). @param {ScenarioActArgs} [args] @returns {Answer<ScenarioMoved>} */
   scenarioSetAside(args = {}) { return this.#scenarioAct("aside", args); }
-  /** R39: restore a scenario set aside, with a reason; its checkpoints are due again. */
+  /** R39: restore a scenario set aside, with a reason; its checkpoints are due again. @param {ScenarioActArgs} [args]
+   *  @returns {Answer<ScenarioMoved>} */
   scenarioRestore(args = {}) { return this.#scenarioAct("restore", args); }
+  /** @param {"aside" | "restore"} kind @param {ScenarioActArgs} [args] @returns {Answer<ScenarioMoved>} */
   #scenarioAct(kind, { plan, scenario, reason, author, viewer } = {}) {
-    const m = this.#member(author);
-    if (m) return m;
+    if (!isNamed(author)) return machineCannotPlan();
     const o = this.#openPlan(plan, author, viewer, kind === "aside" ? "scenarioSetAside" : "scenarioRestore");
     if (o.r) return o.r;
     const n = /^[0-9]+$/.test(String(scenario ?? "")) ? Number(scenario) : NaN;
@@ -1639,32 +1704,40 @@ export class ActionPlans {
     if (kind === "restore" && !aside)
       return refusal("SCENARIO_NOT_SET_ASIDE", `scenario ${n} is in use, not set aside. Nothing was written.`, { scenario: n });
     /* END DEC-49 REGION is-scenario-aside */
-    const entry = { kind: kind === "aside" ? "scenario_set_aside" : "scenario_restore", scenario: n, reason: reason.trim(),
+    /** @type {LogEntry & { reason: string }} the reason passed R4's text rule above; `str` trims it */
+    const entry = { kind: kind === "aside" ? "scenario_set_aside" : "scenario_restore", scenario: n, reason: str(reason),
                     author, at: this.now() };
     const w = this.#append(o.p, entry, { blurb: kind === "aside" ? localize("action-plans.blurb.scenario_set_aside", "Scenario {n} set aside", { n: String(n) }) : `Scenario ${n} restored` });
     if (!w.ok) return w;
     return { ok: true, plan: o.p.id, scenario: n, set_aside: kind === "aside", reason: entry.reason, author, at: entry.at };
   }
   /* R39: the scenarios set aside now, each with the act that set it aside; derived from the history. */
+  /** @param {string} planId @returns {Map<number | undefined, SetAside>} */
   #asides(planId) {
+    /** @type {Map<number | undefined, SetAside>} */
     const out = new Map();
-    for (const h of this.#rows(`SELECT * FROM plan_history WHERE plan_id=? AND kind IN ('scenario_set_aside', 'scenario_restore')
-                                ORDER BY seq`, planId)) {
-      const e = unjson(h.entry_json, {});
+    for (const h of /** @type {HistoryRow[]} this module's own `plan_history` rows */ (this.#rows(`SELECT * FROM plan_history WHERE plan_id=? AND kind IN ('scenario_set_aside', 'scenario_restore')
+                                ORDER BY seq`, planId))) {
+      const e = /** @type {LogEntry} an entry this module wrote */ (unjson(h.entry_json, {}));
       if (h.kind === "scenario_set_aside") out.set(e.scenario, { reason: h.reason ?? null, by: h.author, at: h.at });
       else out.delete(e.scenario);
     }
     return out;
   }
 
+  /** @param {PlanHead} p @param {unknown} phases @param {PlanViewer | undefined} viewer */
   #scenarioPhases(p, phases, viewer) {
     const chosen = new Set(this.#options(p.id).filter((x) => x.disposition === "chosen").map((x) => x.id));
     const subjects = new Map(this.#subjectsOf(p.id).map((s) => [s.key, s.subject]));
-    let r = checkPhases(phases, { chosen, subjects });
-    if (r.phases) {
-      r = this.#dutyPhases(r.phases, viewer);
-      if (r.phases || r.ok === false) return r;
-    }
+    const checked = checkPhases(phases, { chosen, subjects });
+    /** @type {PhaseFault} */
+    let r;
+    if (checked.phases) {
+      const d = this.#dutyPhases(checked.phases, viewer);
+      if (d.ok === false) return d;
+      if (d.phases) return d;
+      r = d;
+    } else r = checked;
     const at = { index: r.index, ...(r.phase ? { phase: r.phase } : {}), ...(r.option ? { option: r.option } : {}) };
     /* DEC-49 REGION is-phase-shaped */
     if (r.fault === "malformed")
@@ -1689,10 +1762,11 @@ export class ActionPlans {
      answered through duties' own site (`noSuchDuty`, its R25; N601), one answer for absent and unseen, with the phase's
      index; and an occurrence named is one of its own (else R14's malformed fault, minted at its one site). `{phases}`,
      a refusal, or a fault. */
+  /** @param {Phase[]} phases @param {PlanViewer | undefined} viewer */
   #dutyPhases(phases, viewer) {
     const asOf = this.now();
-    for (let i = 0; i < phases.length; i++) {
-      const s = phases[i].starts;
+    for (const [i, phase] of phases.entries()) {
+      const s = phase.starts;
       if (!isObj(s) || !s.when_duty) continue;
       const { duty, occurrence } = s.when_duty;
       const held = this.duties.readDuty({ dutyId: duty, viewer: dutyViewer(viewer) });
@@ -1703,11 +1777,17 @@ export class ActionPlans {
       const r = this.duties.occurrencesOf({ dutyId: duty, asOf, to: dayOf(msOf(asOf) + 731 * DAY_MS), viewer: dutyViewer(viewer) });
       if (!ok(r)) return r.code === "NO_SUCH_DUTY" ? noSuchDuty(duty, { index: i }) : r;
       const keys = new Set((r.occurrences || []).map((x) => x.key));
-      for (const t of (this.duties.transitionsOf({ dutyId: duty, viewer: dutyViewer(viewer) }) || {}).transitions || []) keys.add(t.occurrence_key);
-      if (!keys.has(occurrence))
-        return { fault: "malformed", index: i, detail: `occurrence ${occurrence} is not one of that obligation's occurrences` };
+      const tr = this.duties.transitionsOf({ dutyId: duty, viewer: dutyViewer(viewer) });
+      for (const t of (tr ? tr.transitions : undefined) || []) keys.add(t.occurrence_key);
+      if (!keys.has(occurrence)) {
+        /** @type {PhaseFault & { ok?: undefined }} */
+        const fault = { fault: "malformed", index: i, detail: `occurrence ${occurrence} is not one of that obligation's occurrences` };
+        return fault;
+      }
     }
-    return { phases };
+    /** @type {{ phases: Phase[], ok?: undefined }} */
+    const held = { phases };
+    return held;
   }
 
   /* R14–R16, R38: a scenario version's phases with when each starts and its checkpoint, read at `nowMs`; `starts` maps a
