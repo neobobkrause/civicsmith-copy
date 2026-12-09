@@ -9,8 +9,22 @@
 
 import { word } from '../setup-words/index.mjs';
 
+/** One catalogue row: its check number, where it is minted, and its sentence. @typedef {{check: string, where: string, translation: string}} PlanWorkCheckRow */
+/** This module's rows, by code (family C-151).
+ *  @typedef {{MATTER_NOT_OF_PLAN: PlanWorkCheckRow, REVIEW_RHYTHM_REFUSED: PlanWorkCheckRow, NO_SUCH_ITEM: PlanWorkCheckRow,
+ *    PLAN_WORK_TEXT_REFUSED: PlanWorkCheckRow, NO_SUCH_PREP_ITEM: PlanWorkCheckRow, PREP_ITEM_DONE: PlanWorkCheckRow,
+ *    COMMENT_TARGET_REFUSED: PlanWorkCheckRow, PLAN_WORK_PROVIDER_UNAVAILABLE: PlanWorkCheckRow}} PlanWorkChecks */
+/** A code this module mints, one of its rows'.
+ *  @typedef {"MATTER_NOT_OF_PLAN" | "REVIEW_RHYTHM_REFUSED" | "NO_SUCH_ITEM" | "PLAN_WORK_TEXT_REFUSED" | "NO_SUCH_PREP_ITEM"
+ *    | "PREP_ITEM_DONE" | "COMMENT_TARGET_REFUSED" | "PLAN_WORK_PROVIDER_UNAVAILABLE"} PlanWorkCode */
+/** A refusal this module mints: its code as `reason` and `code`, the site's detail, and the row's check and sentence
+ *  (DEC-49); the site's own keys are answered beside it.
+ *  @typedef {{ok: false, reason: PlanWorkCode, detail: string, code: PlanWorkCode, check: string, translation: string}} PlanWorkRefusal */
+
+/** @type {(fn: string, region: string) => string} */
 const at = (fn, region) => `src/plan-work/index.mjs ${fn} > ${region}`;
 
+/** @type {Readonly<PlanWorkChecks>} */
 export const PLAN_WORK_CHECKS = Object.freeze({
   MATTER_NOT_OF_PLAN: {
     check: 'C-151.1', where: at("#matter", "is-matter-of-plan"),
@@ -47,8 +61,14 @@ export const PLAN_WORK_CHECKS = Object.freeze({
 });
 
 /** One constructor for every refusal minted here: `reason`, the site's own `detail` and keys, then `code`, `check` and
- *  `translation` from the row. */
+ *  `translation` from the row.
+ *  @template {object} E
+ *  @param {PlanWorkCode} code
+ *  @param {string} detail
+ *  @param {E} [extra] the site's own keys; absent is none
+ *  @returns {PlanWorkRefusal & E} */
 export function refusal(code, detail, extra) {
   const row = PLAN_WORK_CHECKS[code];
-  return { ok: false, reason: code, detail, ...(extra || {}), code, check: row.check, translation: row.translation };
+  return /** @type {PlanWorkRefusal & E} the site's own keys beside the row's */ (
+    { ok: false, reason: code, detail, ...(extra || {}), code, check: row.check, translation: row.translation });
 }

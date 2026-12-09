@@ -10,7 +10,9 @@ test("R9: watchReaderRegistrar answers the first registration, a second as LISTE
   assert.deepEqual(f.registered, { ok: true, module: "following" });
   assert.equal(f.again.ok, false);
   assert.equal(code(f.again), "LISTENER_DECLARED");
-  assert.equal(f.again.check, MEMBERSHIP_CHECKS.LISTENER_DECLARED.check);
+  const declared = MEMBERSHIP_CHECKS.LISTENER_DECLARED;
+  assert.ok(declared, "membership's LISTENER_DECLARED row");
+  assert.equal(f.again.check, declared.check);
   for (const bad of [f.noModule, f.noReader]) { assert.equal(bad.ok, false); assert.equal(code(bad), "LISTENER_MALFORMED"); }
   /* control: the same registration, made again on the fixture's own module, is refused as the second was */
   assert.equal(code(f.planWork.registerWatchReader("following", f.reader)), "LISTENER_DECLARED");
