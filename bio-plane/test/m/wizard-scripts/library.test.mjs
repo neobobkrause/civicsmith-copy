@@ -9,8 +9,22 @@ import { createHash } from "node:crypto";
 import { seeded, approved, draft, world, registration, V, MACHINE, STEPS, step, SCREENS, OPS, MACHINE_REFUSED, MACHINE_DRAFTS, LIBRARY } from "./fixture.mjs";
 import * as wz from "../../../src/wizard-scripts/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
+/** @import { Script, Screen, Step, EarlierVersion, Approval } from "../../../src/wizard-scripts/data.mjs" */
+
+/** The value, which must be present: the carried data's stated kinds read an index or a find as possibly absent.
+ *  @template T
+ *  @param {T | null | undefined} v
+ *  @param {string} [what]
+ *  @returns {T} */
+const present = (v, what) => { if (v === null || v === undefined) assert.fail(what ?? "expected present"); return v; };
+/** A script's earlier version at `i` (0 its version 1), which must be held.
+ *  @param {Script} e
+ *  @param {number} i
+ *  @returns {EarlierVersion} */
+const earlierAt = (e, i) => present(present(e.earlier, `${e.name}: earlier`).at(i), `${e.name}: earlier version at ${i}`);
 
 const A = V("alice"), F = V("frank"), E = V("erin"), D = V("dave");
+/** @param {string} f */
 const src = (f) => readFileSync(new URL(`./source/${f}`, import.meta.url), "utf8");
 const REG_FILE = JSON.parse(src("registry.json")), LIB_FILE = JSON.parse(src("library.json"));
 /* PR #14's library, from which BOB adopted version 2 of four scripts (T37), and PR #19's, of two more (T41) (R22; K2241). */
@@ -34,9 +48,11 @@ const LIB_T50 = JSON.parse(src("library-7be06eb4cb.json"));
 const T50 = { by: "BOB", at: "2026-10-17", ruling: "K2241" };
 const LIB_R45 = JSON.parse(src("library-1cc4a957f0.json"));   /* R45: the fix round re-takes the library again */
 const R45 = { by: "BOB", at: "2026-10-20", ruling: "K2241" };
-const RENAMED = { "Say who your group is": word("wizard.WIZ-4d42b0233d48913f.name"), "Update your group's Civicsmith": word("wizard.WIZ-7de505135a9ecd4f.name"),
-                  "Use another group's case": word("wizard.WIZ-4cdbd26939d4cc6d.name"), "Comment for the group": word("wizard.WIZ-f06504b9133b8d61.name") };
-const nameNow = (n) => RENAMED[n] ?? n;
+/** @type {Map<string, string>} */
+const RENAMED = new Map([["Say who your group is", word("wizard.WIZ-4d42b0233d48913f.name")], ["Update your group's Civicsmith", word("wizard.WIZ-7de505135a9ecd4f.name")],
+                         ["Use another group's case", word("wizard.WIZ-4cdbd26939d4cc6d.name")], ["Comment for the group", word("wizard.WIZ-f06504b9133b8d61.name")]]);
+/** @param {string} n */
+const nameNow = (n) => RENAMED.get(n) ?? n;
 const ADOPTED_T37 = [word("wizard.WIZ-c887066cc553dd41.name"), word("wizard.WIZ-426b9c2e8b128b6b.name"), word("wizard.WIZ-33b5887790b7561b.name"), word("wizard.WIZ-a15d174f7a2c1dc5.name")];
 const ADOPTED_T41 = [word("wizard.WIZ-74328804ddae3503.name"), word("wizard.WIZ-8e7e2fac33d069f8.name")];
 const ADOPTED_T46 = [word("wizard.WIZ-a8c349d7d71b6bb0.name")];
@@ -45,9 +61,11 @@ const ADDED_T46 = ["Comment for the group", word("wizard.WIZ-bd7bde2c61b6badb.na
 const T37 = { by: "BOB", at: "2026-10-08", ruling: "K2241" }, T41 = { by: "BOB", at: "2026-10-10", ruling: "K2241" };
 const T46 = { by: "BOB", at: "2026-10-12", ruling: "K2241" }, T47 = { by: "BOB", at: "2026-10-14", ruling: "K2241" };
 const T48 = { by: "BOB", at: "2026-10-14", ruling: "K2241" };
+/** @type {Approval} */
 const V1 = { by: "Bob", at: "2026-10-06" };
 /* each adopted script's versions after its version 1, oldest first: the version, the file and commit it comes from, and
    its adoption (R22, R30, R32, R36; K2241) */
+/** @type {{[name: string]: Array<[number, unknown, string, Approval]>}} */
 const CHAINS = {
   [word("wizard.WIZ-c887066cc553dd41.name")]: [[2, LIB_NEW, "e08cd35ecb", T37], [3, LIB_T47, "f90b187c7b", T47], [4, LIB_T48, "4664e8efd4", T48]],
   [word("wizard.WIZ-426b9c2e8b128b6b.name")]: [[2, LIB_NEW, "e08cd35ecb", T37], [3, LIB_T47, "f90b187c7b", T47]],
@@ -58,21 +76,29 @@ const CHAINS = {
   [word("wizard.WIZ-a8c349d7d71b6bb0.name")]: [[2, LIB_T46, "3f40899950", T46], [3, LIB_T48, "4664e8efd4", T48]],
 };
 /* each adopted script: the version it offers, the file and commit that version comes from, and its adoption */
-const adoption = (name) => { const [version, file, commit, approved] = CHAINS[name][CHAINS[name].length - 1]; return { version, file, commit, approved }; };
+/** @param {string} name */
+const adoption = (name) => { const [version, file, commit, approved] = present(present(CHAINS[name], name).at(-1), name); return { version, file, commit, approved }; };
 /* DEC-188 (8): the acts PR #19 removed from the registry */
 const RETIRED_ACTS = ["aiceilingset", "aicopyceilingset", "accountswitchset", "groupswitchset"];
 const OWED = /^owed:([a-z][a-z0-9]*)(?:\s+(DEC-\d+|K\d+))?$/;   /* a ruling owes it: a DEC or a K (PR #13) */
 /* Every op the registry names, owed ones as their op: the member op table once each owed op is declared. */
-const ALL_OPS = [...new Set(REG_FILE.screens.flatMap((s) => s.acts.map((a) => (a.status === "owed" ? OWED.exec(a.op)[1] : a.op))))];
-const OWED_OPS = [...new Set(REG_FILE.screens.flatMap((s) => s.acts.filter((a) => a.status === "owed").map((a) => OWED.exec(a.op)[1])))];
+const ALL_OPS = [...new Set(REG_FILE.screens.flatMap((s) => s.acts.map((a) => (a.status === "owed" ? present(OWED.exec(a.op))[1] : a.op))))];
+const OWED_OPS = [...new Set(REG_FILE.screens.flatMap((s) => s.acts.filter((a) => a.status === "owed").map((a) => present(OWED.exec(a.op))[1])))];
 /* A screen's acts in the registry file's order, owed ones as their op: what the registry names, read from the file (K3268: other modules' ops are not hand-listed). */
-const fileOps = (id) => REG_FILE.screens.find((f) => f.id === id).acts.map((a) => (a.status === "owed" ? OWED.exec(a.op)[1] : a.op));
+/** @param {string} id */
+const fileOps = (id) => REG_FILE.screens.find((f) => f.id === id).acts.map((a) => (a.status === "owed" ? present(OWED.exec(a.op))[1] : a.op));
 const REFUSED = ["release", "conclude", "withdrawconclusion", "reopen", "publish"];
 /* R30: the acts PR #28 owes (K2780) that the added scripts walk, and the script walking each */
-const OWED_T46 = { escalationstoppursuing: word("wizard.WIZ-33cece8a68e76f58.name"), actionscope: word("wizard.WIZ-d0cdcee9437b213b.name"), itemtakeup: word("wizard.WIZ-a17835c4d8235f65.name") };
+/** @type {Map<string, string>} */
+const OWED_T46 = new Map([["escalationstoppursuing", word("wizard.WIZ-33cece8a68e76f58.name")], ["actionscope", word("wizard.WIZ-d0cdcee9437b213b.name")], ["itemtakeup", word("wizard.WIZ-a17835c4d8235f65.name")]]);
+/** @param {{ops?: string[], screens?: Screen[]}} [x] */
 const real = (x = {}) => ({ screens: wz.SCREEN_REGISTRY, ops: ALL_OPS, machineRefused: REFUSED, machineDrafts: [...MACHINE_DRAFTS, "writinghelp", "groupdescriptiondraft"],
                             irreversible: ["publish", "publishat", "publishatmove"], library: wz.CIVICSMITH_LIBRARY, ...x });
+/** @param {string} c */
 const row = (c) => wz.WIZARD_SCRIPTS_CHECKS[c];
+/** @param {{ok: boolean, reason?: string, code?: string, check?: string, translation?: string}} r
+ *  @param {string} c
+ *  @param {string} [why] */
 const refused = (r, c, why = "") => {
   assert.deepEqual([r.ok, r.reason, r.code, r.check, r.translation], [false, c, c, row(c).check, row(c).translation], `${why} ${JSON.stringify(r).slice(0, 300)}`);
   return r;
@@ -84,22 +110,23 @@ test("R13 SCREEN_REGISTRY is DEC-139's registry as the file holds it, screen by 
   assert.equal(wz.SCREEN_REGISTRY.length, REG_FILE.screens.length);
   assert.equal(wz.SCREEN_REGISTRY.length, 91, "R50: the file at b1adf4236d, the design commit of DEC-419 (G53)");
   REG_FILE.screens.forEach((f, i) => {
-    const s = wz.SCREEN_REGISTRY[i];
+    const s = present(wz.SCREEN_REGISTRY[i], f.id);
     assert.deepEqual([s.id, s.name, s.purpose], [f.id, f.name, f.purpose], f.id);
     assert.deepEqual(s.acts, [...new Set(f.acts.filter((a) => a.status === "declared" || a.status === "function").map((a) => a.op))], `${f.id} acts (R45: an op two acts share is one act)`);
     const owed = [];
+    /** @type {Set<string>} */
     const seen = new Set();
     for (const a of f.acts) {
-      if (a.status === "owed") { const m = OWED.exec(a.op); owed.push({ op: m[1], dec: m[2], at: seen.size }); } else seen.add(a.op);
+      if (a.status === "owed") { const m = present(OWED.exec(a.op), a.op); owed.push({ op: m[1], dec: m[2], at: seen.size }); } else seen.add(a.op);
     }
     assert.deepEqual(s.owed, owed, `${f.id} owed`);
     for (const a of s.acts) assert.ok(!a.startsWith("owed:"), "an owed act names no op among acts");
   });
-  assert.ok(Object.isFrozen(wz.SCREEN_REGISTRY) && Object.isFrozen(wz.SCREEN_REGISTRY[0]) && Object.isFrozen(wz.SCREEN_REGISTRY[0].acts));
+  assert.ok(Object.isFrozen(wz.SCREEN_REGISTRY) && Object.isFrozen(wz.SCREEN_REGISTRY[0]) && Object.isFrozen(present(wz.SCREEN_REGISTRY[0]).acts));
 });
 
 test("R13 (T41; DEC-188; K2484) the registry keeps PR #19's screen projectai (re-taken since, R29, R31, R35); aiceilingset, aicopyceilingset, accountswitchset and groupswitchset appear nowhere in it; ailimitset, accountusesset, projectkeyset, projectsigninset and (DEC-217) projectaikeepaway, owed at PR #19 and declared or function acts since, are registered as their ops once the op table holds them and not before", () => {
-  const projectai = wz.SCREEN_REGISTRY.find((s) => s.id === "projectai");
+  const projectai = present(wz.SCREEN_REGISTRY.find((s) => s.id === "projectai"), "projectai");
   assert.deepEqual([projectai.name, projectai.acts], [word("screen.projectai.name"), fileOps("projectai")]);
   assert.deepEqual(projectai.owed, [], "DEC-217: the owed mark off projectaikeepaway, a declared act");
   const text = JSON.stringify(wz.SCREEN_REGISTRY);
@@ -130,11 +157,11 @@ test("R13 (T41; DEC-188; K2484) the registry keeps PR #19's screen projectai (re
 
 test("R13 (T37; K2171) the registry is re-taken from PR #14's merge onward: connect is still \"The assistant\", setup no longer offers assistantset, and the library keeps its own commit (R22): each file names its own", () => {
   assert.deepEqual(REG_FILE.screens.find((f) => f.id === "connect").name, "The assistant", "the vendored file is PR #14's");
-  const setup = wz.SCREEN_REGISTRY.find((s) => s.id === "setup");
+  const setup = present(wz.SCREEN_REGISTRY.find((s) => s.id === "setup"), "setup");
   assert.ok(!setup.acts.includes("assistantset") && !REG_FILE.screens.find((f) => f.id === "setup").acts.some((a) => a.op === "assistantset"),
             "PR #14 drops assistantset (DEC-182 (3))");
-  assert.deepEqual(wz.SCREEN_REGISTRY.find((s) => s.id === "proceeding").acts[0], "entitycreate", "DEC-182 (1): registerproceeding re-pointed");
-  const connect = wz.SCREEN_REGISTRY.find((s) => s.id === "connect");
+  assert.deepEqual(present(wz.SCREEN_REGISTRY.find((s) => s.id === "proceeding"), "proceeding").acts[0], "entitycreate", "DEC-182 (1): registerproceeding re-pointed");
+  const connect = present(wz.SCREEN_REGISTRY.find((s) => s.id === "connect"), "connect");
   assert.equal(connect.name, "The assistant");
   const w = seeded({ register: false });
   w.wz.wizardRegister({ library: [] });
@@ -160,7 +187,7 @@ test("R13 a registration without screens registers SCREEN_REGISTRY; an owed act 
   assert.deepEqual(byAll.members.slice(0, 3), ["memberadd", "passwordresetlink", "signerset"], "declared: registered at its place, between two declared acts");
   /* every registered act is the file's, in the file's order */
   for (const f of REG_FILE.screens) {
-    const want = [...new Set(f.acts.map((a) => (a.status === "owed" ? OWED.exec(a.op)[1] : a.op)))];   /* an op two acts share is registered once */
+    const want = [...new Set(f.acts.map((a) => (a.status === "owed" ? present(OWED.exec(a.op))[1] : a.op)))];   /* an op two acts share is registered once */
     assert.deepEqual(byAll[f.id], want, f.id);
     assert.deepEqual(by[f.id], want.filter((op) => !OWED_OPS.includes(op)), f.id);
   }
@@ -181,13 +208,15 @@ test("R13 a registration without screens registers SCREEN_REGISTRY; an owed act 
 });
 
 test("R29 (T46; N897 (1); DEC-139 (5), DEC-197) Your account (account) lists no handlechange, its setpassword and memberlanguageset are declared (and, since R31, infolevelset, registered only while the op table holds it); control: wizardsAt(\"account\") offers no script walking handlechange and op=wizardcheck refuses it (WIZARD_ACT_UNKNOWN), a declared act passing", () => {
-  const account = wz.SCREEN_REGISTRY.find((s) => s.id === "account");
+  const account = present(wz.SCREEN_REGISTRY.find((s) => s.id === "account"), "account");
   assert.deepEqual([account.name, account.acts, account.owed],
                    ["Your account", fileOps("account"), []]);
   assert.deepEqual(["setpassword", "memberlanguageset", "infolevelset"].map((op) => REG_FILE.screens.find((f) => f.id === "account").acts.find((a) => a.op === op).status),
                    ["declared", "declared", "declared"]);
   assert.ok(!JSON.stringify(wz.SCREEN_REGISTRY).includes("handlechange"), "handlechange is no act of any screen (DEC-197)");
   /* an op table lacking infolevelset does not register it (R13, T37) */
+  /** @param {string[] | null} ops
+   *  @param {ReadonlyArray<{id: string, name: string, required: boolean, version: number, author: string, approved: Approval, steps: Step[]}>} [library] */
   const reg = (ops, library = []) => { const w = world({ register: false }); w.member("frank"); w.wz.wizardRegister({ ops, library }); return w; };
   const acts = (w) => w.wz.registeredScreens().find((s) => s.id === "account").acts;
   assert.deepEqual(acts(reg(ALL_OPS)), [...account.acts]);
@@ -195,10 +224,14 @@ test("R29 (T46; N897 (1); DEC-139 (5), DEC-197) Your account (account) lists no 
   assert.deepEqual(acts(reg(null)), account.acts, "with no op table, the declared acts, setpassword and memberlanguageset among them");
   /* control: one registry for wizardsAt and op=wizardcheck, even with handlechange in the op table */
   const ops = [...ALL_OPS, "handlechange"];
+  /** @param {string} id
+   *  @param {string} act
+   *  @returns {{id: string, name: string, required: boolean, version: number, author: string, approved: Approval, steps: Step[]}} */
   const entry = (id, act) => ({ id, name: id, required: false, version: 1, author: "civicsmith", approved: { by: "Bob", at: "2026-10-06" },
                                 steps: [step("account", act), step("account", null)] });
   const w = reg(ops, [entry("WIZ-t46-handle", "handlechange"), entry("WIZ-t46-password", "setpassword")]);
   assert.deepEqual(w.wz.wizardsAt({ screen: "account", viewer: F }).scripts.map((x) => x.id), ["WIZ-t46-password"], "a script walking handlechange is withheld");
+  /** @param {string} act */
   const check = (act) => wz.wizardScriptsOps(w.wz, new URL(`https://x/?viewer=${encodeURIComponent(F)}`), { steps: [step("account", act), step("account", null)] })
     .wizardcheck().refusals.map((x) => [x.code, x.step]);
   assert.deepEqual(check("handlechange"), [["WIZARD_ACT_UNKNOWN", 1]]);
@@ -217,15 +250,19 @@ test("R13 (T37; N776) with an op table registered, a declared or function act wh
   assert.ok(!by.doorbell.includes("knock"), "a function act the table lacks");
   assert.ok(!by.finder.includes("calculationcreate"));
   for (const f of REG_FILE.screens) {
-    const want = [...new Set(f.acts.map((a) => (a.status === "owed" ? OWED.exec(a.op)[1] : a.op)))].filter((op) => ops.includes(op));
+    const want = [...new Set(f.acts.map((a) => (a.status === "owed" ? present(OWED.exec(a.op))[1] : a.op)))].filter((op) => ops.includes(op));
     assert.deepEqual(by[f.id], want, `${f.id}: the file's acts the table holds, in the file's order`);
   }
   assert.deepEqual(w.wz.wizardRegistry({ viewer: F }).screens.map((s) => [s.id, s.acts]), w.wz.registeredScreens().map((s) => [s.id, s.acts]));
   /* one registry: every registered act passes R12 through op=wizardcheck, every act the file lists and the table lacks is refused */
+  /** @param {string} screen
+   *  @param {string} act */
   const check = (screen, act) => wz.wizardScriptsOps(w.wz, new URL(`https://x/?viewer=${encodeURIComponent(F)}`), { steps: [step(screen, act), step(screen, null)] })
     .wizardcheck().refusals.map((x) => x.code);
   for (const sc of w.wz.registeredScreens()) for (const act of sc.acts) assert.deepEqual(check(sc.id, act), [], `${sc.id}/${act}`);
-  for (const [screen, act] of [["setup", "groupkeyswitch"], ["doorbell", "knock"], ["finder", "calculationcreate"]])
+  /** @type {Array<[string, string]>} */
+  const unlisted = [["setup", "groupkeyswitch"], ["doorbell", "knock"], ["finder", "calculationcreate"]];
+  for (const [screen, act] of unlisted)
     assert.deepEqual(check(screen, act), ["WIZARD_ACT_UNKNOWN"], `${screen}/${act}`);
   /* wizardsAt offers no script on an act the registry does not list: a group's draft naming one is refused at submit */
   assert.deepEqual(w.wz.wizardsAt({ screen: "doorbell", viewer: F }).scripts, []);
@@ -243,13 +280,16 @@ test("R13 (T37; N776) with an op table registered, a declared or function act wh
 
 /* R22, R42: each script's versions as they stood before T50's re-take, oldest first: `[version, file, commit, approved]`. A script
    is found in each file by its id (a name may have changed, DEC-281); the names it had at T48 are the file's at 4664e8efd4. */
+/** @param {{id: string}} k
+ *  @returns {Array<[number, unknown, string, Approval]>} */
 const chainBefore = (k) => {
   const old = LIB_T48.scripts.find((x) => x.id === k.id).name;
   if (ADDED_T48.includes(old)) return [[1, LIB_T48, "4664e8efd4", T48]];
   if (ADDED_T46.includes(old)) return [[1, LIB_T46, "3f40899950", T46]];
-  if (ADOPTED.includes(old)) return [[1, LIB_FILE, "d129238bf3", V1], ...CHAINS[old]];
+  if (ADOPTED.includes(old)) return [[1, LIB_FILE, "d129238bf3", V1], ...present(CHAINS[old], old)];
   return [[1, LIB_FILE, "d129238bf3", V1]];
 };
+/** @param {string} id */
 const stepsIn = (file, id) => {
   const idOf = Object.fromEntries(file.scripts.map((s) => [s.name, s.id]));
   return file.scripts.find((x) => x.id === id).versions.at(-1).steps.map((t) => {
@@ -260,20 +300,24 @@ const stepsIn = (file, id) => {
 
 /* R42: what the re-take makes of a script: its versions before it (`chain`), whether it differed (name or steps) and so gained the
    file's content as the next version, and the version, source and approval the library then offers. */
+/** @param {{id: string, name: string}} k */
 const afterT50 = (k) => {
   const chain = chainBefore(k);
-  const [pv, pfile, pcommit, papproved] = chain.at(-1);
+  const [pv, pfile, pcommit, papproved] = present(chain.at(-1), k.name);
   const changed = pfile.scripts.find((x) => x.id === k.id).name !== k.name || JSON.stringify(stepsIn(pfile, k.id)) !== JSON.stringify(stepsIn(LIB_T50, k.id));
   return { chain, changed, version: changed ? pv + 1 : pv, source: changed ? "2a64c5ae77" : pcommit, approved: changed ? T50 : papproved };
 };
+/** @param {Script} e */
 const onT50 = (e) => afterT50(LIB_T50.scripts.find((k) => k.id === e.id));
 /* R45: what the fix round's re-take makes of it: the next version, approved on 2026-10-20, when the fix round's file differs from T50's */
+/** @param {Script} e */
 const onR45 = (e) => {
   const t = onT50(e), a = LIB_T50.scripts.find((k) => k.id === e.id), b = LIB_R45.scripts.find((k) => k.id === e.id);
   return a.name !== b.name || JSON.stringify(stepsIn(LIB_T50, e.id)) !== JSON.stringify(stepsIn(LIB_R45, e.id)) ? { ...t, version: t.version + 1, approved: R45 } : t;
 };
 
 test("R22, R30, R32, R36, R42 CIVICSMITH_LIBRARY is the 23 scripts of library.json at the design commit 7be06eb4cb, in the file's order, each with the file's id, name, start and steps (screen, act, what, why, draft), a side trip as the named script's id and an owed act as its op: the latest version of every script is the file's content, script by script and step by step; a script whose name or steps differed from its latest carried version gained the file's as its next version, approved by BOB under K2241 on 2026-10-17, the earlier versions kept in earlier, oldest first; a script that did not differ keeps its version; the file's notes not carried", () => {
+  /** @param {string} f */
   const sha = (f) => createHash("sha256").update(src(f), "utf8").digest("hex");
   assert.deepEqual(wz.CIVICSMITH_LIBRARY_SOURCE, { commit: "d129238bf3", path: "docs/development/ux-substrate/screens/library.json", sha256: sha("library.json") });
   assert.deepEqual(wz.CIVICSMITH_LIBRARY_ADOPTED_SOURCES, [
@@ -295,21 +339,24 @@ test("R22, R30, R32, R36, R42 CIVICSMITH_LIBRARY is the 23 scripts of library.js
   assert.deepEqual(LIB_T47.scripts.map((s) => s.id), LIB_T46.scripts.map((s) => s.id), "PR #33's head adds and moves no script");
   assert.deepEqual(LIB_T48.scripts.filter((s) => !ADDED_T48.includes(s.name)).map((s) => s.id), LIB_T47.scripts.map((s) => s.id), "PR #34 adds the update script and moves none");
   assert.deepEqual(lib.map((e) => e.id).filter((id) => LIB_FILE.scripts.some((s) => s.id === id)), LIB_FILE.scripts.map((s) => s.id), "the seventeen keep their order");
+  /** @type {string[]} */
   const retaken = [];
+  /** @type {string[]} */
   const second = [];
   LIB_T50.scripts.forEach((k, i) => {
-    const e = lib[i];
+    const e = present(lib[i], k.name);
     const k2 = LIB_R45.scripts.find((x) => x.id === k.id);
     assert.deepEqual([e.id, e.name, e.start], [k2.id, k2.name, k2.start], k.name);
     for (const key of ["note", "journeys", "versions"]) assert.equal(key in e, false, `${k.name}: ${key} not carried`);
     assert.deepEqual(e.steps, stepsIn(LIB_R45, k.id), `${k.name}: the latest version is the fix round's design commit content, step by step (R42, R45)`);
     assert.equal(e.required, [word("wizard.WIZ-c887066cc553dd41.name"), word("wizard.WIZ-7db08189cc0e58c3.name"), word("wizard.WIZ-426b9c2e8b128b6b.name")].includes(k.name), k.name);
     const chain = chainBefore(k);
-    const [pv, pfile, pcommit, papproved] = chain.at(-1);
+    const [pv, pfile, pcommit, papproved] = present(chain.at(-1), k.name);
     const was = pfile.scripts.find((x) => x.id === k.id);
     const changed = was.name !== k.name || JSON.stringify(stepsIn(pfile, k.id)) !== JSON.stringify(stepsIn(LIB_T50, k.id));
     let held = (changed ? chain : chain.slice(0, -1)).map(([v, fl, c, approved]) => ({ version: v, steps: stepsIn(fl, k.id), author: "civicsmith", approved, source: c }));
     if (changed) retaken.push(k.name);
+    /** @type {[number, string, Approval]} */
     let want = changed ? [pv + 1, "2a64c5ae77", T50] : [pv, pcommit, papproved];
     /* R45: a script whose name or steps differ again in the fix round's file gains it as the next version; the T50 latest is kept whole */
     if (k2.name !== k.name || JSON.stringify(stepsIn(LIB_R45, k.id)) !== JSON.stringify(stepsIn(LIB_T50, k.id))) {
@@ -326,37 +373,42 @@ test("R22, R30, R32, R36, R42 CIVICSMITH_LIBRARY is the 23 scripts of library.js
   assert.deepEqual(second, [word("wizard.WIZ-7db08189cc0e58c3.name")], "R45: only the welcome wizard changed in the fix round (DEC-384; step 4)");
   /* R42: sixteen of the 23 differed, four by name (DEC-281's team pass) */
   assert.equal(retaken.length, 16);
-  assert.deepEqual(retaken.filter((n) => Object.values(RENAMED).includes(n)).sort(), Object.values(RENAMED).sort(), "the four renamed scripts carry the file's names");
+  assert.deepEqual(retaken.filter((n) => [...RENAMED.values()].includes(n)).sort(), [...RENAMED.values()].sort(), "the four renamed scripts carry the file's names");
   assert.deepEqual(LIB_T50.scripts.map((s) => s.name).filter((n) => !retaken.includes(n)).sort(),
                    [word("wizard.WIZ-9f2b79390d6940a0.name"), word("wizard.WIZ-33b5887790b7561b.name"), word("wizard.WIZ-a15d174f7a2c1dc5.name"), word("wizard.WIZ-df0b5c4d0ffcdde7.name"), word("wizard.WIZ-55930f07cb4e9499.name"), word("wizard.WIZ-a17835c4d8235f65.name"), word("wizard.WIZ-86b7f4007e3b0e3c.name")], "the seven that are the same");
-  for (const [was, now] of Object.entries(RENAMED)) {
+  for (const [was, now] of RENAMED) {
     assert.ok(!lib.some((e) => e.name === was), `${was}: gone`);
     assert.ok(lib.some((e) => e.name === now), `${now}: carried`);
   }
   /* the side trips and the owed acts, named */
-  const vias = lib.flatMap((e) => e.steps.filter((s) => s.via).map((s) => [e.name, lib.find((x) => x.id === s.via).name]));
+  const vias = lib.flatMap((e) => e.steps.filter((s) => s.via).map((s) => [e.name, present(lib.find((x) => x.id === s.via), s.via).name]));
   assert.deepEqual(vias, [[word("wizard.WIZ-c887066cc553dd41.name"), word("wizard.WIZ-4d42b0233d48913f.name")], [word("wizard.WIZ-7db08189cc0e58c3.name"), word("wizard.WIZ-74328804ddae3503.name")],
                           [word("wizard.WIZ-7db08189cc0e58c3.name"), "Your ties"], [word("wizard.WIZ-33b5887790b7561b.name"), word("wizard.WIZ-cb0ad18a17a04233.name")]]);
   /* the acts a ruling owed when each version was written, carried as their ops; PR #33's head serves each by name */
   const OWED_ONCE = ["actionscope", "escalationstoppursuing", "itemtakeup", "subscriptionsignin"];
-  assert.deepEqual([...new Set(lib.flatMap((e) => e.steps.map((s) => s.act)).filter((a) => OWED_ONCE.includes(a)))].sort(), OWED_ONCE);
+  assert.deepEqual([...new Set(lib.flatMap((e) => e.steps.map((s) => s.act)).filter((a) => a !== null && OWED_ONCE.includes(a)))].sort(), OWED_ONCE);
   assert.deepEqual(lib.flatMap((e) => e.steps.map((s) => s.act)).filter((a) => OWED_OPS.includes(a)), ["updatestart"], "the only act still owed that an offered version walks is the update script's (R38, R42)");
   /* the offered versions name no act PR #19 removed (DEC-188 (8)); Connect's version 1, kept readable, still does */
   for (const op of RETIRED_ACTS) assert.ok(!lib.some((e) => e.steps.some((s) => s.act === op)), `${op}: no offered version`);
-  const connect = lib.find((e) => e.name === word("wizard.WIZ-74328804ddae3503.name"));
-  assert.deepEqual(connect.earlier[0].steps.map((s) => s.act).filter((a) => RETIRED_ACTS.includes(a)), ["aiceilingset", "accountswitchset"]);
+  const connect = present(lib.find((e) => e.name === word("wizard.WIZ-74328804ddae3503.name")), "Connect");
+  assert.deepEqual(earlierAt(connect, 0).steps.map((s) => s.act).filter((a) => a !== null && RETIRED_ACTS.includes(a)), ["aiceilingset", "accountswitchset"]);
   assert.ok(!JSON.stringify(lib).includes("owed:"), "no owed: prefix is carried");
-  assert.ok(Object.isFrozen(lib) && Object.isFrozen(lib[0]) && Object.isFrozen(lib[0].steps[0]));
+  assert.ok(Object.isFrozen(lib) && Object.isFrozen(lib[0]) && Object.isFrozen(present(lib[0]).steps[0]));
 });
 
 test("R30 (T46; DEC-194 (4), (5); N913; K2241) the five scripts DEC-194 (5) wrote are adopted, each required: false at version 1, approved by BOB on the date of the adoption and authored by the Civicsmith library, none placing a template, each preparing step saying to start from the group's own template; a step on an act PR #28 owes (escalationstoppursuing, actionscope, itemtakeup, K2780) passes R12 only once its op is declared, the script withheld until then and blocking no release; Start and send's version 2 names no template on communicationprepare and is offered with no filing template offered, its version 1 updated and withheld (control)", () => {
-  const by = (n) => wz.CIVICSMITH_LIBRARY.find((e) => e.name === nameNow(n));
+  /** @param {string} n */
+  const by = (n) => present(wz.CIVICSMITH_LIBRARY.find((e) => e.name === nameNow(n)), n);
   for (const n of ADDED_T46) {
-    const e = by(n), first = e.earlier ? e.earlier[0] : e;   /* version 1, whatever the re-take (R42) made of it since */
+    const e = by(n), first = e.earlier ? earlierAt(e, 0) : e;   /* version 1, whatever the re-take (R42) made of it since */
     assert.deepEqual([e.origin, e.scope, e.required, first.version, e.author, first.approved], ["civicsmith", "group", false, 1, "civicsmith", T46], n);
     assert.ok([e, ...(e.earlier || [])].every((v) => !v.steps.some((t) => t.draft)), `${n}: no step places a draft`);
   }
-  const preparing = [...ADDED_T46, word("wizard.WIZ-a8c349d7d71b6bb0.name")].flatMap((n) => by(n).steps.filter((t) => t.act === "communicationprepare").map((t) => [n, t]));
+  /** @param {string} n
+   *  @param {Step} t
+   *  @returns {[string, Step]} */
+  const pair = (n, t) => [n, t];
+  const preparing = [...ADDED_T46, word("wizard.WIZ-a8c349d7d71b6bb0.name")].flatMap((n) => by(n).steps.filter((t) => t.act === "communicationprepare").map((t) => pair(n, t)));
   assert.deepEqual(preparing.map(([n]) => n), ["Comment for the group", word("wizard.WIZ-bd7bde2c61b6badb.name"), word("wizard.WIZ-d0cdcee9437b213b.name"), word("wizard.WIZ-a8c349d7d71b6bb0.name")]);
   for (const [n, t] of preparing) {
     assert.match(t.what, /[Ss]tart from your (group's|team's) (\w+ )*template/, n);
@@ -364,14 +416,17 @@ test("R30 (T46; DEC-194 (4), (5); N913; K2241) the five scripts DEC-194 (5) wrot
   }
   const send = by(word("wizard.WIZ-a8c349d7d71b6bb0.name"));
   assert.deepEqual([send.version, send.approved, send.required], [4, T50, false], "version 4 re-taken at the design commit (R42), after version 3 (R38)");
+  /** @param {ReadonlyArray<Step>} steps */
   const step4 = (steps) => steps.find((t) => t.act === "communicationprepare");
-  assert.deepEqual(step4(send.earlier[0].steps).draft, { template: "@communication" }, "version 1 named @communication");
-  assert.deepEqual(send.earlier[2].steps.map((t) => t.act), send.earlier[0].steps.map((t) => t.act), "only step 4's words and draft changed, to version 3");
+  assert.deepEqual(present(step4(earlierAt(send, 0).steps)).draft, { template: "@communication" }, "version 1 named @communication");
+  assert.deepEqual(earlierAt(send, 2).steps.map((t) => t.act), earlierAt(send, 0).steps.map((t) => t.act), "only step 4's words and draft changed, to version 3");
   assert.ok(!JSON.stringify(wz.CIVICSMITH_LIBRARY.map((e) => e.steps)).includes("@communication"), "no offered version names @communication");
   /* owed acts: withheld until declared; none required, so R14 is unmoved */
+  /** @param {string[]} ops
+   *  @param {{templates?: string}} [x] */
   const reg = (ops, x = {}) => { const w = world({ register: false, ...x }); w.member("frank"); w.wz.wizardRegister({ ops }); return w; };
   const all = reg(ALL_OPS);
-  for (const [op, n] of Object.entries(OWED_T46)) {
+  for (const [op, n] of OWED_T46) {
     assert.ok(by(n).steps.some((t) => t.act === op), `${n} walks ${op}`);
     const w = reg(ALL_OPS.filter((o) => o !== op));
     assert.ok(!w.wz.wizardsAt({ screen: by(n).start, viewer: F }).scripts.some((x) => x.id === by(n).id), `${n} withheld while ${op} is undeclared`);
@@ -393,7 +448,7 @@ test("R30 (T46; DEC-194 (4), (5); N913; K2241) the five scripts DEC-194 (5) wrot
   assert.deepEqual([three.version.state, three.version.updated_by, three.offered], ["updated", `${send.id}@4`, false], "R42: version 3 followed by version 4");
   const v1 = world({ register: false, templates: "unreviewed" });
   v1.member("frank");
-  v1.wz.wizardRegister({ ops: ALL_OPS, library: [{ id: send.id, name: send.name, required: false, ...send.earlier[0] }] });
+  v1.wz.wizardRegister({ ops: ALL_OPS, library: [{ id: send.id, name: send.name, required: false, ...earlierAt(send, 0) }] });
   assert.deepEqual(v1.wz.wizardsAt({ screen: "plan", viewer: F }).scripts.filter((x) => x.id === send.id), [], "version 1 alone: withheld for want of @communication");
 });
 
@@ -408,7 +463,7 @@ test("R22 each library script is origin civicsmith, scope group, authored by the
   /* registered by default, read as R1 holds it */
   const w = seeded({ register: false });
   w.wz.wizardRegister({ ops: ALL_OPS });
-  const welcome = lib.find((e) => e.name === word("wizard.WIZ-7db08189cc0e58c3.name"));
+  const welcome = present(lib.find((e) => e.name === word("wizard.WIZ-7db08189cc0e58c3.name")), "Welcome");
   for (const viewer of [F, D, E]) {
     const r = w.wz.wizardRead({ script: welcome.id, viewer });
     assert.deepEqual([r.ok, r.script.origin, r.script.scope, r.script.required, r.script.based_on, r.script.start], [true, "civicsmith", "group", true, null, "join"]);
@@ -426,7 +481,7 @@ test("R22 each library script is origin civicsmith, scope group, authored by the
 test("R22 every write on a library script, either version, is refused WIZARD_NOT_THE_GROUPS (R9), and R14 is run on them: with every op the registry names declared, no required flow fails and every script passes R12", () => {
   const w = seeded({ register: false });
   w.wz.wizardRegister({ ops: ALL_OPS });
-  for (const e of [wz.CIVICSMITH_LIBRARY[1], wz.CIVICSMITH_LIBRARY.find((x) => x.name === word("wizard.WIZ-c887066cc553dd41.name"))])
+  for (const e of [present(wz.CIVICSMITH_LIBRARY[1]), present(wz.CIVICSMITH_LIBRARY.find((x) => x.name === word("wizard.WIZ-c887066cc553dd41.name")), "Set up")])
     for (const v of [`${e.id}@1`, `${e.id}@${e.version}`]) {
       refused(w.wz.wizardDraft({ from: v, author: F, viewer: F }), "WIZARD_NOT_THE_GROUPS");
       refused(w.wz.wizardRevise({ version: v, steps: STEPS, author: F, viewer: F }), "WIZARD_NOT_THE_GROUPS");
@@ -435,39 +490,41 @@ test("R22 every write on a library script, either version, is refused WIZARD_NOT
       refused(w.wz.wizardApprove({ version: v, widen: true, by: E, viewer: E }), "WIZARD_NOT_THE_GROUPS");
       refused(w.wz.wizardRetire({ version: v, reason: "r", by: E, viewer: E }), "WIZARD_NOT_THE_GROUPS");
     }
-  const e = wz.CIVICSMITH_LIBRARY[1];
+  const e = present(wz.CIVICSMITH_LIBRARY[1]);
   refused(w.wz.wizardPropose({ script: e.id, steps: STEPS, why: "w", proposer: F, viewer: F }), "WIZARD_NOT_THE_GROUPS");
   refused(w.wz.wizardRetire({ script: e.id, reason: "r", by: E, viewer: E }), "WIZARD_NOT_THE_GROUPS");
   assert.deepEqual(wz.requiredFailures(real()), [], "Set up and claim's version 5 walks hostingaccessset and no selftest (R36, R38, R42)");
   const offered = wz.CIVICSMITH_LIBRARY.map((x) => ({ id: x.id, steps: x.steps }));
   for (const x of wz.CIVICSMITH_LIBRARY) assert.deepEqual(wz.checkScript(x.steps, { ...real(), offered, self: x.id }).refusals, [], x.name);
   /* the earlier versions of Set up and claim would fail (negative controls): R14 is judged on the version offered */
-  const setup = wz.CIVICSMITH_LIBRARY.find((x) => x.name === word("wizard.WIZ-c887066cc553dd41.name"));
-  assert.deepEqual(setup.earlier.map((v) => wz.checkScript(v.steps, { ...real(), offered, self: setup.id }).refusals.map((f) => [f.code, f.step])),
+  const setup = present(wz.CIVICSMITH_LIBRARY.find((x) => x.name === word("wizard.WIZ-c887066cc553dd41.name")), "Set up");
+  assert.deepEqual(present(setup.earlier).map((v) => wz.checkScript(v.steps, { ...real(), offered, self: setup.id }).refusals.map((f) => [f.code, f.step])),
                    [[["WIZARD_ACT_UNKNOWN", 3], ["WIZARD_ACT_UNKNOWN", 11], ["WIZARD_ACT_UNKNOWN", 14]], [["WIZARD_ACT_UNKNOWN", 3], ["WIZARD_ACT_UNKNOWN", 14]], [["WIZARD_ACT_UNKNOWN", 3]], []],
                    "version 1 on selftest, assistantset and hostingaccess, version 2 on selftest and hostingaccess, version 3 on selftest, which install no longer lists (R35, R38); version 4 passes the registry still");
 });
 
 test("R22 (T37, T41; K2241), R30 the seven adopted scripts carry version 2 in place of version 1: \"Set up and claim\" on aikeepaway then groupkeyset, no assistantset; \"Publication ceremony\" with its Photos step on obscuremark; \"Check a claim\" with DEC-178's wording; \"Follow a proceeding\" on entitycreate; (T41; DEC-188 (8), DEC-184) \"Connect your Claude account\" on ailimitset and accountusesset in place of aiceilingset and accountswitchset; \"Invite a member\" as PR #19 words it (an invitation's short id; the member chooses her handle); (T46) \"Start and send\" with no template on communicationprepare; each keeps its id, name, required and start, its version 1 updated, naming version 2, readable and not offered", () => {
-  const by = (n) => wz.CIVICSMITH_LIBRARY.find((e) => e.name === n);
+  /** @param {string} n */
+  const by = (n) => present(wz.CIVICSMITH_LIBRARY.find((e) => e.name === n), n);
+  /** @param {string} n */
   const acts = (n) => by(n).steps.map((t) => t.act);
   /* Connect's version 2 (T41), kept readable under version 3 (R32) */
-  const connect = by(word("wizard.WIZ-74328804ddae3503.name")).earlier[1].steps.map((t) => t.act), connect1 = by(word("wizard.WIZ-74328804ddae3503.name")).earlier[0].steps.map((t) => t.act);
+  const connect = earlierAt(by(word("wizard.WIZ-74328804ddae3503.name")), 1).steps.map((t) => t.act), connect1 = earlierAt(by(word("wizard.WIZ-74328804ddae3503.name")), 0).steps.map((t) => t.act);
   assert.deepEqual([connect[4], connect[5]], ["ailimitset", "accountusesset"]);
   assert.deepEqual([connect1[4], connect1[5]], ["aiceilingset", "accountswitchset"], "version 1 as it was");
   assert.deepEqual(connect.filter((_, i) => i !== 4 && i !== 5), connect1.filter((_, i) => i !== 4 && i !== 5), "no other act changed");
   const invite = by(word("wizard.WIZ-8e7e2fac33d069f8.name"));
-  assert.match(invite.steps[0].what, /a short id for the invitation/);
-  assert.match(invite.steps[0].why, /choose their own handle/);
-  assert.match(invite.earlier[0].steps[0].what, /their handle/);
-  assert.deepEqual(invite.steps.map((t) => t.act), invite.earlier[0].steps.map((t) => t.act), "Invite's acts unchanged: its words only");
-  for (const steps of [by(word("wizard.WIZ-c887066cc553dd41.name")).steps, by(word("wizard.WIZ-c887066cc553dd41.name")).earlier[1].steps]) {   /* version 2's change, kept in version 3 */
+  assert.match(present(invite.steps[0]).what, /a short id for the invitation/);
+  assert.match(present(invite.steps[0]).why, /choose their own handle/);
+  assert.match(present(earlierAt(invite, 0).steps[0]).what, /their handle/);
+  assert.deepEqual(invite.steps.map((t) => t.act), earlierAt(invite, 0).steps.map((t) => t.act), "Invite's acts unchanged: its words only");
+  for (const steps of [by(word("wizard.WIZ-c887066cc553dd41.name")).steps, earlierAt(by(word("wizard.WIZ-c887066cc553dd41.name")), 1).steps]) {   /* version 2's change, kept in version 3 */
     const setup = steps.map((t) => t.act);
     assert.ok(!setup.includes("assistantset") && setup.indexOf("aikeepaway") >= 0 && setup.indexOf("groupkeyset") === setup.indexOf("aikeepaway") + 1, setup.join());
   }
-  assert.ok(acts(word("wizard.WIZ-426b9c2e8b128b6b.name")).includes("obscuremark") && by(word("wizard.WIZ-426b9c2e8b128b6b.name")).earlier[1].steps.some((t) => t.act === "obscuremark"));
+  assert.ok(acts(word("wizard.WIZ-426b9c2e8b128b6b.name")).includes("obscuremark") && earlierAt(by(word("wizard.WIZ-426b9c2e8b128b6b.name")), 1).steps.some((t) => t.act === "obscuremark"));
   assert.ok(acts(word("wizard.WIZ-a15d174f7a2c1dc5.name")).includes("entitycreate") && !acts(word("wizard.WIZ-a15d174f7a2c1dc5.name")).includes("registerproceeding"));
-  assert.notDeepEqual(by(word("wizard.WIZ-33b5887790b7561b.name")).steps.map((t) => [t.what, t.why]), by(word("wizard.WIZ-33b5887790b7561b.name")).earlier[0].steps.map((t) => [t.what, t.why]), "the wording changed");
+  assert.notDeepEqual(by(word("wizard.WIZ-33b5887790b7561b.name")).steps.map((t) => [t.what, t.why]), earlierAt(by(word("wizard.WIZ-33b5887790b7561b.name")), 0).steps.map((t) => [t.what, t.why]), "the wording changed");
   for (const n of ADOPTED) {
     const f = LIB_FILE.scripts.find((x) => x.name === n);
     assert.deepEqual([by(n).id, by(n).name, by(n).required, by(n).start], [f.id, f.name, [word("wizard.WIZ-c887066cc553dd41.name"), word("wizard.WIZ-426b9c2e8b128b6b.name")].includes(n), f.start], n);
@@ -481,11 +538,15 @@ test("R22 (T37, T41; K2241), R30 the seven adopted scripts carry version 2 in pl
     assert.deepEqual([r.version.id, r.version.state, r.version.updated_by, r.offered],
                      [`${e.id}@${e.version}`, "approved", null, true], e.name);
     if (!e.earlier) { assert.equal(w.wz.wizardRead({ script: e.id, version: `${e.id}@2`, viewer: F }).reason, "NO_SUCH_WIZARD", e.name); continue; }
-    e.earlier.forEach((v, i) => {
-      const next = i + 1 < e.earlier.length ? e.earlier[i + 1].version : e.version;
+    const earlier = e.earlier;
+    earlier.forEach((v, i) => {
+      const next = i + 1 < earlier.length ? present(earlier.at(i + 1)).version : e.version;
       const one = w.wz.wizardRead({ script: e.id, version: `${e.id}@${v.version}`, viewer: F });
+      /** @type {{by: {name: string}, at: string, ruling?: string}} */
+      const approvedAs = { by: { name: v.approved.by }, at: v.approved.at };
+      if (v.approved.ruling) approvedAs.ruling = v.approved.ruling;
       assert.deepEqual([one.ok, one.version.state, one.version.updated_by, one.offered, one.version.approved],
-                       [true, "updated", `${e.id}@${next}`, false, { by: { name: v.approved.by }, at: v.approved.at, ...(v.approved.ruling ? { ruling: v.approved.ruling } : {}) }],
+                       [true, "updated", `${e.id}@${next}`, false, approvedAs],
                        `${e.name}: version ${v.version} readable, updated, naming its successor`);
       assert.deepEqual(one.version.steps, v.steps);
     });
@@ -498,10 +559,13 @@ test("R22 (T37, T41; K2241), R30 the seven adopted scripts carry version 2 in pl
 });
 
 test("R14 over the real library: while an owed act its required flows walk is undeclared, requiredFailures names the flow with its first refusal; an optional flow is never named", () => {
+  /** @param {string[]} ops */
   const without = (ops) => wz.requiredFailures(real({ ops: ALL_OPS.filter((o) => !ops.includes(o)) }))
     .map((f) => [f.name, f.refusal.code, f.refusal.step, f.version]);
-  const id = (name) => wz.CIVICSMITH_LIBRARY.find((e) => e.name === name).id;
-  const ver = (name) => wz.CIVICSMITH_LIBRARY.find((e) => e.name === name).version;
+  /** @param {string} name */
+  const id = (name) => present(wz.CIVICSMITH_LIBRARY.find((e) => e.name === name), name).id;
+  /** @param {string} name */
+  const ver = (name) => present(wz.CIVICSMITH_LIBRARY.find((e) => e.name === name), name).version;
   assert.deepEqual(without(["memberlanguageset", "publishat"]), [
     [word("wizard.WIZ-7db08189cc0e58c3.name"), "WIZARD_ACT_UNKNOWN", 1, `${id("Welcome a new member")}@${ver("Welcome a new member")}`],
     [word("wizard.WIZ-426b9c2e8b128b6b.name"), "WIZARD_ACT_UNKNOWN", 11, `${id("Publication ceremony")}@${ver("Publication ceremony")}`]], "the version offered (R36, R42)");
@@ -521,11 +585,11 @@ test("R23 startFrom answers the offered scripts this viewer may start, the libra
   const before = w.snapshot();
   const r = w.wz.startFrom({ viewer: F });
   assert.deepEqual([r.ok, r.doors, r.scripts], [true, [{ door: "elsewhere", scripts: [], opens: "elsewhere" }], [
-    { id: LIBRARY[1].id, version: `${LIBRARY[1].id}@1`, name: "Publish", start: "publish" },
+    { id: present(LIBRARY[1]).id, version: `${present(LIBRARY[1]).id}@1`, name: "Publish", start: "publish" },
     { id: a.script, version: a.version, name: "Ours", start: "case-home" }]]);
-  assert.ok(!r.scripts.some((s) => s.id === LIBRARY[0].id), "a required library script is not a first step");
+  assert.ok(!r.scripts.some((s) => s.id === present(LIBRARY[0]).id), "a required library script is not a first step");
   assert.ok(!r.scripts.some((s) => s.id === d.script), "a draft is not offered");
-  assert.deepEqual(w.wz.startFrom({ viewer: D }).scripts.map((s) => s.id), [LIBRARY[1].id], "dave cannot see P");
+  assert.deepEqual(w.wz.startFrom({ viewer: D }).scripts.map((s) => s.id), [present(LIBRARY[1]).id], "dave cannot see P");
   assert.deepEqual(w.wz.startFrom({ viewer: "nobody" }).scripts, []);
   assert.ok(wz.FRONT_DOORS.length > 0 && !wz.FRONT_DOORS.some((d) => d.scripts.some((id) => LIBRARY.some((l) => l.id === id))),
             "control: the doors are given, and name none of the test library's scripts");
@@ -542,12 +606,16 @@ test("R23 startFrom answers the offered scripts this viewer may start, the libra
 });
 
 test("R11 (K1883) a library script that fails R12 against the registration is not offered until it passes, as R13 withholds a group's: absent from wizardsAt, the registry form, startFrom and the offered reads; a passing one offered; the library data unchanged", () => {
-  const name = (n) => wz.CIVICSMITH_LIBRARY.find((e) => e.name === n);
+  /** @param {string} n */
+  const name = (n) => present(wz.CIVICSMITH_LIBRARY.find((e) => e.name === n), n);
+  /** @param {string[]} ops */
   const reg = (ops) => { const w = world({ register: false }); w.member("frank"); w.member("erin", { role: "admin" }); w.wz.wizardRegister({ ops }); return w; };
   const missing = ["subscriptionsignin", "translationdraft", "translationadopt", "translationconfirm"];
   const w = reg(ALL_OPS.filter((o) => !missing.includes(o)));
   const connect = name(word("wizard.WIZ-74328804ddae3503.name")), translate = name(word("wizard.WIZ-af4c9fafc3713f26.name")), ties = name("Your ties");
-  for (const [e, screen] of [[connect, "connect"], [translate, "translations"]]) {
+  /** @type {Array<[Script, string]>} */
+  const withheld = [[connect, "connect"], [translate, "translations"]];
+  for (const [e, screen] of withheld) {
     assert.ok(!w.wz.wizardsAt({ screen, viewer: F }).scripts.some((s) => s.id === e.id), `${e.name} withheld`);
     assert.equal(w.wz.wizardRead({ script: e.id, viewer: F }).offered, false, "still readable, not offered");
     assert.ok(!w.wz.wizardRegistry({ viewer: F }).screens.some((sc) => sc.scripts.some((x) => x.id === e.id)), "not in the registry form");
@@ -560,7 +628,7 @@ test("R11 (K1883) a library script that fails R12 against the registration is no
   /* the published scripts name only registered screens and acts (what skills R10 checks) */
   const screens = new Map(w.wz.registeredScreens().map((s) => [s.id, new Set(s.acts)]));
   for (const sc of w.wz.wizardRegistry({ viewer: F }).screens)
-    for (const x of sc.scripts) for (const t of x.steps) assert.ok(screens.has(t.screen) && (t.act === null || screens.get(t.screen).has(t.act)), `${x.name}: ${t.screen}/${t.act}`);
+    for (const x of sc.scripts) for (const t of x.steps) assert.ok(screens.has(t.screen) && (t.act === null || present(screens.get(t.screen)).has(t.act)), `${x.name}: ${t.screen}/${t.act}`);
   /* once the ops are declared, both are offered */
   const all = reg(ALL_OPS);
   assert.ok(all.wz.wizardsAt({ screen: "connect", viewer: F }).scripts.some((s) => s.id === connect.id));
