@@ -60,7 +60,7 @@ import { concludeAct } from "../basis-versions/fixtures.mjs";
  *  @typedef {{ readonly [column: string]: string | number | bigint | null }} Row */
 /** The storage's cursor over the rows a statement read, as workerd's `sql.exec` answers one (iterable once).
  *  @typedef {{ next(): IteratorResult<Row, undefined>, [Symbol.iterator](): Cursor, toArray(): Row[], one(): Row }} Cursor */
-/** The SQL handle: `exec` runs a statement over the bindings and answers a cursor. @typedef {{ exec(q: string, ...args: unknown[]): Cursor }} Sql */
+/** The SQL handle: `exec` runs a statement over the bindings and answers a cursor. @typedef {{ exec(q: string, ...args: unknown[]): Cursor, readonly databaseSize?: number }} Sql */
 /** A Durable Object storage stand-in over node:sqlite: its database, its SQL handle, and transactions nesting as savepoints;
  *  it holds no `storage` of its own (it is the storage, never a host).
  *  @typedef {{ db: DatabaseSync, sql: Sql, transactionSync<T>(fn: () => T): T, storage?: undefined }} Storage */
