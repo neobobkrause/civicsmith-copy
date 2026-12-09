@@ -7,6 +7,11 @@ import * as actions from "../../../src/actions/index.mjs";
 import * as grammar from "../../../src/action-grammar/index.mjs";
 /** @import { PromoteAnswer } from "../../../src/promotion/index.mjs" */
 
+/* A stand-in short of a provider's stated kind, handed on as it is: its kind left unstated until the provider takes what
+   this test hands it (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). */
+/** @param v */
+const unstated = (v) => v;
+
 const A = "ACTN-2026-0001-a";
 const M = V("alice");
 /** The bound an ACTION_TOO_LARGE refusal names beside its reason (R3): its part, count and limit, as the answer holds
@@ -44,9 +49,11 @@ test("R3 an action document holds at most 500 legs and 500 correspondence entrie
   const heldA = w.text(A);
   assert.ok(heldA !== null, "the action is held");
   const more = w.promote(A, heldA.replace("correspondence:", `correspondence:\n  - direction: sent\n    at: 2026-09-03\n    account: "one more"\n    author: member:alice`));
+  assert.ok("reason" in more);
   assert.equal(more.reason, "ACTION_TOO_LARGE");
-  assert.equal(w.a.actionCorrespond({ target: A, direction: "sent", at: "2026-09-04", account: "again", viewer: M, author: M }).reason,
-    "ACTION_TOO_LARGE", "the act's promotion refusal, answered as it stands");
+  const again = w.a.actionCorrespond({ target: A, direction: "sent", at: "2026-09-04", account: "again", viewer: M, author: M });
+  assert.ok("reason" in again);
+  assert.equal(again.reason, "ACTION_TOO_LARGE", "the act's promotion refusal, answered as it stands");
   assert.equal(w.rows(`SELECT COUNT(*) AS n FROM correspondence WHERE bundle_id=?`, A)[0].n, 500);
   /* a replayed document over the limit lands (the record's history is holdable verbatim) and is projected not at all. */
   const B = "ACTN-2026-0002-b";
@@ -78,6 +85,7 @@ test("R16 actionCorrespond releases its lease through record-core's releaseLease
   calls.length = 0;
   const r = w.a.actionCorrespond({ target: A, direction: "received", at: "2026-09-03", artifactSha: s, quoteAmount: "5",
                                    quoteCurrency: "USD", quoteAnswers: "9", viewer: M, author: M });
+  assert.ok("reason" in r);
   assert.equal(r.reason, "QUOTE_ANSWERS_NO_SENT");
   assert.deepEqual(leases(), [["acquireLease", A, M, 30000], ["releaseLease", A, M]]);
   assert.ok(!calls.some((c) => c[0] === "acquireLease" && c[3] === 0), "never a zero-length lease");
@@ -85,7 +93,9 @@ test("R16 actionCorrespond releases its lease through record-core's releaseLease
   /* a lease another member holds is never released by this act. */
   w.record.acquireLease(A, V("carol"), 60000);
   calls.length = 0;
-  assert.equal(w.a.actionCorrespond({ target: A, direction: "sent", at: "2026-09-05", account: "c", viewer: M, author: M }).reason, "LEASE_HELD");
+  const held = w.a.actionCorrespond({ target: A, direction: "sent", at: "2026-09-05", account: "c", viewer: M, author: M });
+  assert.ok("reason" in held);
+  assert.equal(held.reason, "LEASE_HELD");
   assert.ok(!calls.some((c) => c[0] === "releaseLease"));
   assert.equal(w.record.acquireLease(A, V("dave"), 1000).ok, false, "carol's lease stands");
 });
@@ -158,5 +168,5 @@ test("R43 noSuchAction answers the one refusal for an action the caller may not 
   const hostile = new Proxy({}, { ownKeys() { throw new Error("no"); } });
   assert.doesNotThrow(() => actions.noSuchAction({ toString() { throw new Error("no"); } }, hostile));
   assert.equal(actions.noSuchAction({ toString() { throw new Error("no"); } }).action, null);
-  assert.deepEqual(actions.noSuchAction("A1", ["x"]), actions.noSuchAction("A1"), "an extra that is not an object adds nothing");
+  assert.deepEqual(actions.noSuchAction("A1", unstated(["x"])), actions.noSuchAction("A1"), "an extra that is not an object adds nothing");
 });

@@ -104,7 +104,9 @@ test("R6 R41 law rides a records_request only, a citation (action-grammar R3), r
   const long = w.promote(A, md([`law: "${"x".repeat(201)}"`]));
   assert.equal(long.reason, "RECORDS_LAW_REFUSED"); assert.equal(long.check, "C-73.6"); assert.ok(findingsOf(long).length);
   assert.equal(w.promote(A, md(['law: "Freedom of Records Act (test) s.3"'])).ok, true);
-  assert.equal(w.a.actionRead({ id: A, viewer: V("alice") }).records_law.state, "stated");
+  const stated = w.a.actionRead({ id: A, viewer: V("alice") });
+  assert.ok(stated.ok && stated.records_law);
+  assert.equal(stated.records_law.state, "stated");
   /* an action written before with a kind no longer offered reads byte-identically (a replay holds it). */
   const old = actionMd("ACTN-2026-0005-o", ["counterparty:", "  state: named", "  name: City Clerk", "action_kind: cpra_request"]);
   assert.equal(w.promote("ACTN-2026-0005-o", old, { extra: { replay: true } }).ok, true);
@@ -121,7 +123,9 @@ test("R5 a machine may not state, change or remove a records law; one stated bef
   assert.equal(w.promote(A, present(w.text(A), "replace").replace("action_kind: records_request", 'action_kind: records_request\nlaw: "Act"'), { author: MACHINE }).reason, "MACHINE_CANNOT_STATE_RECORDS_LAW");
   const old = "ACTN-2026-0006-m";
   w.promote(old, actionMd(old, [...CP, "action_kind: records_request", 'law: "Act"']), { author: MACHINE, extra: { replay: true } });
-  assert.equal(w.a.actionRead({ id: old, viewer: MACHINE }).records_law.state, "machine_stated");
+  const machine = w.a.actionRead({ id: old, viewer: MACHINE });
+  assert.ok(machine.ok && machine.records_law);
+  assert.equal(machine.records_law.state, "machine_stated");
   assert.equal(w.promote(old, present(w.text(old), "replace").replace('law: "Act"\n', ""), { author: MACHINE }).reason, "MACHINE_CANNOT_STATE_RECORDS_LAW", "removal is a change");
 });
 
@@ -188,7 +192,9 @@ test("R11 a leg onto a document pins the capture presented at the write; a later
   w.promote(B, actionMd(B, [...CP, "action_kind: other", "action_basis:", "  - target: INFO-2026-0001-d", "    kind: rests_on"]));
   w.captures.set("INFO-2026-0001-d", s1);
   w.promote(B, present(w.text(B), "replace").replace("An action.", "Revised."));
-  const leg = w.a.actionRead({ id: B, viewer: V("alice") }).basis[0];
+  const read = w.a.actionRead({ id: B, viewer: V("alice") });
+  assert.ok(read.ok && Array.isArray(read.basis));
+  const leg = read.basis[0];
   assert.equal(leg.extent_capture, null); assert.equal(leg.version, "undetermined");
 });
 
@@ -228,5 +234,6 @@ test("R8 R15 R16 a correspondence on a breach action resting on a live determina
   assert.equal(w.a.actionMove({ target: A, to: "active", reason: "notified", viewer: V("alice"), author: V("alice") }).ok, true);
   /* negative control: an author who cannot see the determination's project is refused by name. */
   const x = w.a.actionCorrespond({ target: A, direction: "sent", at: "2026-09-04", account: "again", viewer: V("bob"), author: V("bob") });
+  assert.ok("reason" in x);
   assert.equal(x.reason, "ACTION_NO_DETERMINATION");
 });

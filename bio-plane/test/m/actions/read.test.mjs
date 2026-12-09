@@ -95,16 +95,25 @@ test("R29 R36 actionRead answers R25's block and the document's values; absent a
   const w = world();
   w.action(A, ['law: "Act s.1"', "breach: false"]);
   const r = w.a.actionRead({ id: A, viewer: M });
-  assert.deepEqual([r.ok, r.id, r.current_state, r.law, r.counterparty.role, r.breach], [true, A, "planned", "Act s.1", "Town Clerk", false]);
+  assert.ok(r.ok);
+  const cp = r.counterparty;
+  assert.ok(cp !== null && typeof cp === "object" && !Array.isArray(cp));
+  assert.deepEqual([r.ok, r.id, r.current_state, r.law, cp.role, r.breach], [true, A, "planned", "Act s.1", "Town Clerk", false]);
   for (const k of ["kind", "risk_tier", "clock_next", "clock_overdue", "governing_laws", "lifecycle", "own_outcome", "responses", "legs", "clock"])
     assert.ok(k in r, k);
   w.a.actionMove({ target: A, to: "active", reason: "go", viewer: M, author: M });
   assert.deepEqual(w.a.actionRead({ id: A, viewer: M }).state_history, [{ state: "active", at: "2026-09-28T12:00:00Z", by: M }]);
   /* R106 (T50): absent, invisible and no-action alike answer through R43 (t50.test.mjs holds the full arms) */
-  assert.equal(w.a.actionRead({ id: "ACTN-2026-0404-x", viewer: M }).reason, "NO_SUCH_ACTION");
-  assert.equal(w.a.actionRead({ id: A, viewer: "nobody" }).reason, "NO_SUCH_ACTION", "invisible answers as absent");
+  const absent = w.a.actionRead({ id: "ACTN-2026-0404-x", viewer: M });
+  assert.ok(!("current_state" in absent));
+  assert.equal(absent.reason, "NO_SUCH_ACTION");
+  const invisible = w.a.actionRead({ id: A, viewer: "nobody" });
+  assert.ok(!("current_state" in invisible));
+  assert.equal(invisible.reason, "NO_SUCH_ACTION", "invisible answers as absent");
   w.doc("INFO-2026-0001-d");
-  assert.equal(w.a.actionRead({ id: "INFO-2026-0001-d", viewer: M }).reason, "NO_SUCH_ACTION");
+  const notAction = w.a.actionRead({ id: "INFO-2026-0001-d", viewer: M });
+  assert.ok(!("current_state" in notAction));
+  assert.equal(notAction.reason, "NO_SUCH_ACTION");
 });
 
 test("R30 actionsFor filters visible actions in id order, at most 200 a page, truncated by reading one past", () => {

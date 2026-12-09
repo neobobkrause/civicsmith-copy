@@ -125,7 +125,9 @@ test("R108 the minutes' shape, date and passage are judged: BAD_MINUTES, BAD_DAT
 test("R9 R25 the holder of an addressed office with no line is undetermined: `why` is lines' key with its fills, `undetermined` is true, never text", () => {
   const w = world();
   w.action("ACTN-2026-0103-h");
-  const h = w.a.actionRead({ id: "ACTN-2026-0103-h", viewer: M }).addressee.holder_on_date;
+  const read = w.a.actionRead({ id: "ACTN-2026-0103-h", viewer: M });
+  assert.ok(read.ok && read.addressee);
+  const h = read.addressee.holder_on_date;
   assert.deepEqual([h.holder, h.undetermined, typeof h.why.key, typeof h.why.vars], [null, true, "string", "object"]);
   assert.equal(h.why.key, "actions.office_entity_held_addressee");
 });
@@ -141,7 +143,9 @@ test("R111 a recorded reply reads back in the correspondence ledger with its sta
   const r = c({ direction: "received", artifactSha: s, quoteAmount: "12", quoteCurrency: "USD", quoteBasis: "copying", quoteAnswers: "0",
     stage: "fee_estimate", follows: "0" });
   assert.equal(r.ok, true, JSON.stringify(r).slice(0, 300));
-  const rows = w.a.actionRead({ id: A, viewer: M }).correspondence;
+  const read = w.a.actionRead({ id: A, viewer: M });
+  assert.ok(read.ok && Array.isArray(read.correspondence));
+  const rows = read.correspondence;
   const got = rows[1];
   assert.deepEqual([got.stage, got.quote_amount, got.quote_currency, got.quote_basis, got.outcome, got.exemptions, got.due_by, got.due_cite],
     ["fee_estimate", "12", "USD", "copying", null, null, null, null]);
@@ -149,6 +153,8 @@ test("R111 a recorded reply reads back in the correspondence ledger with its sta
   /* the lifecycle values the entry holds: outcome, exemptions */
   const d = c({ direction: "received", artifactSha: s, stage: "denial", outcome: "denied", exemptions: "Gov. Code 7922.200", follows: "1" });
   assert.equal(d.ok, true, JSON.stringify(d).slice(0, 300));
-  const last = w.a.actionRead({ id: A, viewer: M }).correspondence[2];
+  const reread = w.a.actionRead({ id: A, viewer: M });
+  assert.ok(reread.ok && Array.isArray(reread.correspondence));
+  const last = reread.correspondence[2];
   assert.deepEqual([last.stage, last.outcome, last.exemptions], ["denial", "denied", "Gov. Code 7922.200"]);
 });
