@@ -1611,9 +1611,9 @@ export class Filings {
    *  @typedef {(DraftRow & { form: "filing" }) | (CommunicationRow & { form: "communication" })} DraftHeld */
   /** T45: a draft's `marks` column as the preparation wrote it: the marks stated, the assistant's sentences, the findings
    *  drawn from, what was printed first, the review copy, whether it is a request for comment and the member's own blanks.
-   *  @typedef {{ voice?: unknown, audience?: string | null, language?: unknown, own_doing?: unknown, names_pending?: unknown,
-   *    textcheck?: TextcheckSentence[] | null, from?: unknown, printed?: unknown, review_copy?: ReviewCopyLine, rfc?: unknown,
-   *    blanks?: unknown }} MarksColumn */
+   *  @typedef {{ voice?: unknown, audience?: string | null, language?: unknown, own_doing?: number[], names_pending?: unknown,
+   *    textcheck?: TextcheckSentence[] | null, from?: unknown[], printed?: unknown[], review_copy?: ReviewCopyLine, rfc?: unknown,
+   *    blanks?: unknown[] }} MarksColumn */
   /** R34: a draft's `outward` column as the preparation wrote it: its check and its notices, each read as stored.
    *  @typedef {{ notices?: unknown, sentences?: unknown, record_check?: unknown, pointed?: unknown, asks?: unknown,
    *    no_list?: unknown }} OutwardColumn */
@@ -1978,7 +1978,8 @@ export class Filings {
 
   /* R34, R43: the approved text without what this module printed first on the draft (a disclosure, an advisory, the
      not-written-for statement, a review copy's line), each removed only where it still opens the text as printed. */
-  /** @param {string} body the approved text @param {unknown} printed what was printed first @returns {string} */
+  /** @param {string} body the approved text @param {unknown[] | undefined} printed what was printed first
+   *  @returns {string} */
   static #content(body, printed) {
     let t = body;
     for (const p of Array.isArray(printed) ? printed : []) {
@@ -2330,7 +2331,7 @@ export class Filings {
                                ...(str(/** @type {JsonObject} */ (place).project) ? { project: str(/** @type {JsonObject} */ (place).project) } : {}) } : {};
     if (!h || typeof h.holdsOf !== "function")
       return { ...holdNotInPlace(p), why: word("filings.why.module_answers_holds") };
-    const r = unstated(this.#call(() => h.holdsOf({ ...p, viewer })));
+    const r = unstated(this.#call(() => h.holdsOf(unstated({ ...p, viewer }))));
     if (!r || r.ok === false) return r || { ...holdNotInPlace(p), why: word("filings.why.hold_read") };
     /* K4557: the notice speaks for the team, so it is the project's: the place's own, else its target's (an action's) */
     const bar = this.#joinedBar(p.project || this.#bundleProject(unstated(p.target)), who, "holdnoticeprepare");
@@ -2500,6 +2501,47 @@ export class Filings {
    *    contestable: VenueGrade[], source: string }} VenueStandard */
   /** R10 (T45): a counsel matter's privilege marking and its warning on sharing outside.
    *  @typedef {{ key: string, text: string, warning: { key: string, text: string } }} PacketPrivileged */
+  /** conformance R3, R25: a determination's act as `#det` answers it, member by member.
+   *  @typedef {ActRead & { readonly evidence?: unknown, readonly event?: unknown, readonly actor?: unknown }} DetAct */
+  /** R8 (K252): a standard a determination names, read under `id`, with its outcome and comparison rows.
+   *  @typedef {{ readonly id: string | null, readonly outcome?: unknown, readonly rows?: unknown }} DetStandard */
+  /** R8, R9, R15: a determination as `#det` answers it, in the members read here: its act member by member, its
+   *  findings as `#fact` reads them, its standards under `id`.
+   *  @typedef {{ readonly id: string | null, readonly project: string | null, readonly act: DetAct,
+   *    readonly findings: readonly FactSource[], readonly standards: readonly DetStandard[], readonly withheld: boolean,
+   *    readonly live: boolean }} DetSeen */
+  /** R9: a fact's citation as `#fact` lists it. @typedef {{ readonly target?: string | null, readonly content_id?: string | null, readonly edition?: unknown }} FactCite */
+  /** R9: a fact as `#matterFacts` lists it, in the members read here.
+   *  @typedef {{ readonly finding: string | null, readonly case?: unknown, readonly source: string,
+   *    readonly subject_entity?: string | null, readonly citations: readonly FactCite[] }} PacketFact */
+  /** R9, R33: an event of the chronology and the captures attesting it.
+   *  @typedef {{ readonly event_id: string, readonly captures: readonly (string | null)[] }} ChronologyEvent */
+  /** R8: a standard as `standards.standardRead` answers it, in the members `#heldBack` reads, each as it came.
+   *  @typedef {{ readonly id?: unknown, readonly text?: unknown, readonly access?: unknown, readonly says?: unknown,
+   *    readonly designation?: unknown, readonly edition?: unknown }} StandardHeld */
+  /** R9 (T45): a challenged statement as the member names it, checked by `counselPacket`.
+   *  @typedef {{ readonly statement: string, readonly findings: readonly string[] }} Challenged */
+  /** R9: one section of the packet, its title, marking and items. @typedef {(title: string, items: readonly unknown[], extra?: object) => object} PacketSection */
+  /** R8, R9 (T45): what `#assemble` is asked beside the action: the packet's purpose as the member gave it, its
+   *  challenged statements and the privilege marking. @typedef {{ purpose?: unknown, challenged?: readonly Challenged[],
+   *    privileged?: PacketPrivileged | null }} AssembleAsk */
+  /** R8 (DEC-88): what `counselPacket` is handed, each member as the member gave it (R10 checks each).
+   *  @typedef {{ action?: unknown, counsel?: unknown, template?: unknown, reason?: unknown, purpose?: unknown,
+   *    challenged?: unknown, author?: unknown, viewer?: unknown }} CounselPacketArgs */
+  /** R11: what `counselPacketRead` is handed. @typedef {{ id?: unknown, version?: unknown, viewer?: unknown }} CounselPacketReadArgs */
+  /** R11, R22: what `counselPacketExport` is handed. @typedef {{ id?: unknown, version?: unknown, author?: unknown, viewer?: unknown }} CounselPacketExportArgs */
+  /** R13: what `filingsFor` is handed. @typedef {{ action?: unknown, viewer?: unknown }} FilingsForArgs */
+  /** R13: what `approvedUnsent` is handed. @typedef {{ viewer?: unknown }} ApprovedUnsentArgs */
+  /** R13 (T45): what `theoryPropose` is handed. @typedef {{ packet?: unknown, action?: unknown, theory?: unknown, remedy?: unknown,
+   *    standards?: unknown, why?: unknown, proposer?: unknown, viewer?: unknown }} TheoryProposeArgs */
+  /** R32: what `templateSave` is handed. @typedef {{ filing?: unknown, template?: unknown, project?: unknown, name?: unknown,
+   *    kind?: unknown, use?: unknown, profiles?: unknown, notes?: unknown, author?: unknown, viewer?: unknown }} TemplateSaveArgs */
+  /** R21: what `availableActions` is handed. @typedef {{ determination?: unknown, viewer?: unknown }} AvailableActionsArgs */
+  /** R15: what `evidenceBlock` is handed. @typedef {{ caseId?: unknown, edition?: unknown, findings?: unknown }} EvidenceBlockArgs */
+  /** R22, R46, R61: how `#stamped` names and stamps its bytes. @typedef {{ what: string, date: string | null, author: string | null,
+   *    project: unknown, review?: { readonly embargo_until?: unknown, readonly release_at?: unknown } | null,
+   *    stake?: GroupStake | null }} StampAsk */
+  /** R61: the action's project and the matter's stake (R60). @typedef {{ readonly project: unknown, readonly matter: StakeShown | null }} GroupStake */
   /* R9's facts: the finding at its pinned bytes (record-core R60): its question, its conclusion and its citations, and
      the entity it concerns (its own `subject_entity`, R33's set). Only a finding `#det` kept is asked (R27: one withheld
      is no item). */
@@ -2590,6 +2632,7 @@ export class Filings {
      determination, its findings (as R9 had them), each with its kind; with none, each inquiry an `action_basis` leg
      names (rests on or advances), with the findings its own legs name, each with its kind and grade, stated as not
      determined. What the viewer may not see is left out (R27). */
+  /** @param {ActionSeen} a @param {DetSeen | null} det the live determination it rests on @param {unknown} viewer */
   #matterFacts(a, det, viewer) {
     if (det) return { facts: det.findings.map((f) => this.#fact(f)), determined: true };
     const facts = [];
@@ -2611,6 +2654,8 @@ export class Filings {
   /* R9, R25: the captures a draft or packet rests on: each a fact's citation cites, each piece of evidence the act
      names, each artifact the action's correspondence holds and each capture attesting an event of R33's chronology
      (as `events.readEvent` answers it to the reader, its R26), with the source that cites it. */
+  /** @param {ActionSeen} a @param {DetSeen | null} det @param {readonly PacketFact[]} facts
+   *  @param {readonly ChronologyEvent[]} [events] @returns {PacketCite[]} */
   #citesOf(a, det, facts, events = []) {
     const cites = [];
     for (const f of facts) for (const c of f.citations || []) cites.push({ content_id: c.content_id, target: c.content_id ? null : c.target, source: f.source });
@@ -2728,6 +2773,7 @@ export class Filings {
   }
 
   /* R9's deadlines: every claim deadline of the view, its date from a recorded start event only. */
+  /** @param {ViewRead} v @param {ActionSeen} a @param {DetSeen | null} det @param {unknown} viewer @param {boolean} [defence] */
   #deadlines(v, a, det, viewer, defence = false) {
     /* T45 (R9; jurisdictions R87 (c)): a deadline marked `defends: true` is a defence deadline, set out only in a defence
        packet's own section; every other deadline applying to `claim` is a claim deadline */
@@ -2768,6 +2814,8 @@ export class Filings {
      within the dates, and events' dated read lists it apart all the same (its R29; N602), so one read answers both.
      Each item names its record source (R18). R27: an event of the set the reader may not see is left out, never stood in for, and the lane states
      `out_of_view: true`, read against the plane's own read. */
+  /** @param {ActionSeen} a @param {DetSeen | null} det @param {readonly PacketFact[]} facts @param {unknown} viewer
+   *  @param {string} at the packet's assembly @param {string} marking */
   #chronology(a, det, facts, viewer, at, marking) {
     const act = det ? det.act || {} : {};
     const set = [];
@@ -2824,6 +2872,8 @@ export class Filings {
      `requires`, with each of the row's content ids that is a passage of the standard's text) and those the findings'
      legs target among its text, each with its content id, quoted. Its other text content ids are not listed. A passage
      whose extent is the whole document is named but never quoted: quoting it would carry the whole text. */
+  /** @param {StandardHeld} r the standard as read @param {DetStandard} s as the determination names it @param {DetAct} act
+   *  @param {readonly PacketFact[]} facts @param {unknown} viewer */
   #heldBack(r, s, act, facts, viewer) {
     const textIds = new Set(Array.isArray(r.text) ? r.text.map(str).filter(Boolean) : []);
     const relied = new Map();
@@ -2865,6 +2915,7 @@ export class Filings {
 
   /* R8: the edition the act's body had adopted on the act's day (`standards.editionInForce`, its R40), or undetermined
      with why. */
+  /** @param {unknown} id the standard @param {DetAct} act @param {unknown} viewer */
   #adoption(id, act, viewer) {
     const day = Filings.#actDay(act);
     const body = isObj(act.actor) ? str(act.actor.body) : null;
@@ -2883,12 +2934,16 @@ export class Filings {
   /* R9: the six sections and the consequences, each item naming its source. R8, R24: for an action resting on a
      premise override and no live determination, `det` is null: the facts section says in words that no determination
      is held, and nothing is drawn from one. R25: each exhibit read against the venue's standard. R33: the chronology. */
+  /** @param {ActionSeen} a @param {DetSeen | null} det @param {unknown} viewer @param {string} marking
+   *  @param {string} at the packet's assembly @param {AssembleAsk} [ask] */
   #assemble(a, det, viewer, marking, at, { purpose = "claim", challenged = [], privileged = null } = {}) {
     const v = this.#view();
+    /** @type {PacketSection} */
     const section = (title, items, extra = {}) => ({ title, marking, ...(privileged ? { privileged } : {}), items, ...extra });
     /* R9 (T45): with no determination, each matter's support as it stands, not determined */
     const matters = this.#matterFacts(a, det, viewer);
     const facts = matters.facts;
+    /** @type {DetAct} */
     const act = det ? det.act || {} : {};
     const { events, ...chronology } = this.#chronology(a, det, facts, viewer, at, marking);
     const standard = this.#venueStandard(v, a.kind);
@@ -2943,6 +2998,8 @@ export class Filings {
      projects the reader may see), with its date. **Defence deadlines**: each deadline marked `defends: true`
      (jurisdictions R87 (c)), dated by R9's rule. No sentence here states that the group has a claim, or whether a
      protection applies. */
+  /** @param {ActionSeen} a @param {DetSeen | null} det @param {readonly PacketFact[]} facts @param {ViewRead} v
+   *  @param {unknown} viewer @param {PacketSection} section @param {readonly Challenged[]} challenged */
   #defenceSections(a, det, facts, v, viewer, section, challenged) {
     let hidden = false;
     const statements = challenged.map((c, i) => {
@@ -2996,6 +3053,7 @@ export class Filings {
   }
 
   /* R12: what a version drew on. */
+  /** @param {DetSeen | null} det @param {ActionSeen} a */
   #packetBasis(det, a) {
     const over = a.premise_override ? { premise_override: a.premise_override } : {};
     if (!det) return { determination: null, project: null, findings: [], standards: [], ...over };
@@ -3008,7 +3066,11 @@ export class Filings {
    *  only for a version `viewer` may see (R11, R13). R27 (DEC-36): whether the determination was superseded is read as
    *  the plane reads it, so a superseded one is named, and its successor only when `viewer` may read it; its flag's
    *  causes are the ones conformance answers `viewer` (its R24), never read as the machine; a superseding standard
-   *  `viewer` may not see is left out of its cause, which states `out_of_view: true`. */
+   *  `viewer` may not see is left out of its cause, which states `out_of_view: true`.
+   *  @param {{ readonly determination?: string | null, readonly project?: string | null,
+   *    readonly findings?: readonly { readonly id: string, readonly case: unknown, readonly edition: unknown }[],
+   *    readonly standards?: readonly (string | null)[] }} basis its own `basis` column, as `#packetBasis` wrote it (R2)
+   *  @param {unknown} viewer */
   #basisChanged(basis, viewer) {
     const causes = [];
     const d = basis.determination ? this.#det(basis.determination, MACHINE_READER) : null;
@@ -3050,6 +3112,7 @@ export class Filings {
   /** R8–R10, R12, R31: a counsel packet, for the counsel a member names or (below Tier 3) for the group's own review,
    *  with a `briefing` section filled from a `brief` template when one is named; assembling again makes a new version.
    *  `reason` is the author's words on why it is assembled, recorded with the version (DEC-88). */
+  /** @param {CounselPacketArgs} [args] */
   counselPacket({ action = null, counsel = null, template = null, reason = undefined, purpose = null, challenged = null,
                   author = null, viewer = null } = {}) {
     const who = str(author);
@@ -3142,6 +3205,10 @@ export class Filings {
   /* R31: the packet's seventh section: a `brief` template's text filled from the record as R3 fills a filing, each filled
      blank naming its source, carrying R10's marking and, as R29's draft does, the statement that the template was not
      written for the kind's jurisdiction. */
+  /** @param {{ readonly text: string, readonly kind?: unknown, readonly template?: unknown, readonly number?: unknown,
+   *    readonly sha?: unknown, readonly origin?: unknown }} used the brief template's version offered
+   *  @param {ActionSeen} a @param {DetSeen | null} det @param {boolean} hidden @param {unknown} viewer
+   *  @param {string} at @param {string} marking @param {PacketPrivileged | null} [privileged] */
   #briefing(used, a, det, hidden, viewer, at, marking, privileged = null) {
     const v = this.#view();
     const entry = v.view && Array.isArray(v.view.action_kinds) ? v.view.action_kinds.find((k) => k.kind === a.kind) || null : null;
