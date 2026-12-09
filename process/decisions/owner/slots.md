@@ -1,5 +1,5 @@
 ### Subject: Slots
-Rule now: the slot number is 6. The owner set it in the coordinator's session (9 Dec 2026, about 18:03 UTC), together with lifting his stop (see "Halting development"); the slot-number note was set to 6, confirmed by read-back, superseding the slots-0 note of 9 Dec 14:38 UTC. The stop at the end of round 1 still stands.
+Rule now: the slot number is 0 while the running jobs finish and civicsmith moves to the latest Process4 version, then 8 again (the owner's instruction of 9 Dec 2026, about 19:00 UTC, typed in the coordinator's session; see "Process version"). The slot-number note was set to 0, confirmed by read-back, superseding the 18:44 UTC slots-8 note; the coordinator writes the note back to 8 once ARCH reports the move done. The stop at the end of round 1 still stands.
 - 22 Nov 2026: "Instruction: set the slot number to zero until PROCESS reports back"
 - 22 Nov 2026: "Instruction: set the slot number to 8"
 - 27 Nov 2026: "Instruction: reduce job slots to 4 for now"
@@ -23,5 +23,7 @@ Rule now: the slot number is 6. The owner set it in the coordinator's session (9
 - 7 Dec 2026: "Instruction: set the slots max to 0" (typed in coordinator #44's session about 22:10 UTC; the slot-number note was set to 0, confirmed by read-back, superseding the 19:23Z slots-8 note; passed to ARCH #68 exactly as typed)
 - 7 Dec 2026: "Instruction: set civicsmith job slots to 5." (typed in coordinator #45's session about 23:31 UTC; the slot-number note was set to 5, confirmed by read-back, superseding the 22:10Z slots-0 note; passed to ARCH #69 exactly as typed)
 - 9 Dec 2026: "Instruction: lift the stop on civicsmith development and set civicsmith job slots to 6." (typed in coordinator #48's session about 18:03 UTC, after the uses migration was recorded and while the move to Process4 c977775 was under way; the slot-number note was set to 6 and the stop record to stopped=false, both confirmed by read-back; passed to ARCH #71 exactly as typed)
+- 9 Dec 2026: "Instruction: set slots to 8" (typed in coordinator #49's session about 18:44 UTC; the slot-number note was set to 8, confirmed by read-back, superseding the 18:03Z slots-6 note; passed to ARCH #71 exactly as typed)
+- 9 Dec 2026: "Instruction: set civicsmith job slots to 0 so the running jobs finish; once no job is running and PROCESS has merged its store-read fix (pull request 759), move civicsmith to the latest Process4 version, then set civicsmith job slots back to 8." (typed in coordinator #49's session about 19:00 UTC; the slot-number note was set to 0, confirmed by read-back; passed to ARCH #71 exactly as typed)
 Shown to the owner: not yet.
 
