@@ -159,7 +159,15 @@ import { followRefusal } from "./checks.mjs";
  * What a follow follows, as this module writes it in `follows.subject` (each kind's own members).
  * @typedef {{kind?: string, id?: string, legistar?: {scheme: string, id: number, client: string} | null, address?: string, render?: boolean,
  *   proceeding?: string, register?: string, scheme?: unknown, value?: string, person?: string | null, key?: string,
- *   standard?: string, access?: string | null}} FollowSubject
+ *   standard?: string, access?: string | null}} SubjectWritten
+ */
+/**
+ * What a follow follows, as this module reads `follows.subject` back: each member another kind's follow does not hold
+ * reads as undefined.
+ * @typedef {{kind: string | undefined, id: string | undefined, legistar: {scheme: string, id: number, client: string} | null | undefined,
+ *   address: string | undefined, render: boolean | undefined, proceeding: string | undefined, register: string | undefined,
+ *   scheme: unknown, value: string | undefined, person: string | null | undefined, key: string | undefined,
+ *   standard: string | undefined, access: string | null | undefined}} FollowSubject
  */
 /** R8: an account or fee gate, as this module writes it in `follows.gated`. @typedef {{kind: string, price?: string}} Gate */
 /**
@@ -462,7 +470,7 @@ export class Following {
   /** @param {unknown} c @returns {string | null} */
   #cadence(c) { return c == null || c === "" ? "daily" : typeof c === "string" && FOLLOW_CADENCES.includes(c) ? c : null; }
   /* `lastRead`: R20's watch counts its policy's own text capture as its first read, so it is next due 7 days after it. */
-  /** @param {string} kind @param {FollowSubject} subject @param {{home?: unknown, author: unknown, from?: string | null, until?: string | null, cadence?: string, gated?: Gate | null | undefined, at?: string | null, lastRead?: string | null, ends?: string | null | undefined}} opts */
+  /** @param {string} kind @param {SubjectWritten} subject @param {{home?: unknown, author: unknown, from?: string | null, until?: string | null, cadence?: string, gated?: Gate | null | undefined, at?: string | null, lastRead?: string | null, ends?: string | null | undefined}} opts */
   #insert(kind, subject, { home = null, author, from = null, until = null, cadence = "daily", gated = null, at: given = null,
                            lastRead = null, ends = null }) {
     const at = given || instant(this.now());
