@@ -6,6 +6,12 @@ import assert from "node:assert/strict";
 import { declaredOpHolds } from "../../declared-ops.mjs";
 import { DECLARED_OPS, followingOps } from "../../../src/following/index.mjs";
 import { world } from "./fixture.mjs";
+/** @import { Following } from "../../../src/following/index.mjs" */
+/** @import { OpFields } from "../../declared-ops.mjs" */
+/** A world holding following, which a call runs against. @typedef {{f: Following}} OpWorld */
+/** The ops this test runs, each written out. @typedef {"followregister" | "watchitem" | "secondlook" | "secondlookclear"} TestedOp */
+/* test-support hands each op's answer on as unknown (its `same` and `refusedNaming`), so the answers are read here as
+   they come until it states them (ARCH: a conversion leaves unstated what a provider cannot yet take) */
 const sameCode = (x, y) => x && y && x.ok === y.ok && (x.code ?? x.reason) === (y.code ?? y.reason);
 
 /* a world holding one document outside every project, which every member sees, and alice (MEMBER) among the members */
@@ -13,13 +19,21 @@ const OPEN = "INFO-2026-0003-a";
 const mkItem = async () => { const w = world(); w.bundle(OPEN); return w; };
 
 /* a refusal names a field by its code (the table) or, as the default does, by the field as a whole word of its code or detail */
+/** @param {unknown} v @returns {string} */
 const words = (v) => (v == null ? "" : typeof v === "string" ? v : JSON.stringify(v));
-const named = (codes, strict = false) => (answer, field) => {
+/** @param {{[field: string]: string[]}} codes @param {boolean} [strict] */
+const named = (codes, strict = false) => (answer, /** @type {string} */ field) => {
   if (!answer || typeof answer !== "object") return false;
   if ((codes[field] || []).some((c) => answer.code === c || answer.reason === c || answer.error === c)) return true;
   return !strict && new RegExp(`(^|[^\\w])${field}($|[^\\w])`).test([answer.code, answer.detail].map(words).join(" "));
 };
 /* the call as the door runs it: the stamps and every field in the address, the fields as the body, the arm asked of a fresh owner */
+/**
+ * @param {TestedOp} op @param {{[stamp: string]: string}} [stamps] @param {(() => Promise<OpWorld>) | null} [setup]
+ * @param {((url: URL, fields: OpFields, env: OpWorld, op: TestedOp) => unknown) | null} [invoke]
+ * @param {((given: OpFields, env: OpWorld) => OpFields) | null} [adapt]
+ * @returns {(given: OpFields) => Promise<unknown>}
+ */
 const mk = (op, stamps = {}, setup = null, invoke = null, adapt = null) => async (given) => {
   const env = setup ? await setup() : await (world());
   const fields = adapt ? adapt(given, env) : given;
