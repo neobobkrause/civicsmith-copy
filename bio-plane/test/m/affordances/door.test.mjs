@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { ACTS, CAPTURE_ACTS, PER_ITEM_ACTS, PER_ITEM_MAX, VOCABULARIES, decorate, deriveActs, vocabulariesFor,
          affordancesAnswer, affordancesOp, ACT_HELP } from "../../../src/affordances.mjs";
 import { PRODUCT_KINDS } from "../../../src/action-grammar/index.mjs";
+import { VOCABULARY_NAMES } from "./vocabulary-names.mjs";
 
 const GATE = { needs: (op) => (op === "attest" ? "attest" : "contribute"), mode: (op) => (op === "adminremove" ? "admin-session" : "session") };
 const KINDS = [...PRODUCT_KINDS, "a_profile_kind"];
@@ -37,7 +38,8 @@ test("R17 R37: with no target, the catalogue — every act decorated through the
                                                           shared_keys: a.shared_keys, max_items: PER_ITEM_MAX })));
   assert.deepEqual(r.vocabularies, vocabulariesFor(KINDS));
   assert.deepEqual(r.vocabularies.action_kind, KINDS);
-  for (const k of Object.keys(VOCABULARIES)) if (k !== "action_kind") assert.equal(r.vocabularies[k], VOCABULARIES[k], k);
+  assert.deepEqual(VOCABULARY_NAMES, Object.keys(VOCABULARIES), "every vocabulary is named");
+  for (const k of VOCABULARY_NAMES) if (k !== "action_kind") assert.equal(r.vocabularies[k], VOCABULARIES[k], k);
   assert.ok(typeof r.detail === "string" && /rung_absence/.test(r.detail) && /set_acts/.test(r.detail));
   /* K899 (1): the text a member reads says "record" where it said "bundle"; the target names a record id */
   assert.match(r.detail, /^pass target=<record id> for /);

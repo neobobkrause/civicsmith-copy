@@ -11,6 +11,7 @@ import { PRODUCT_KINDS } from "../../../src/action-grammar/index.mjs";
 import { SETTING_UNREADABLE } from "../../../src/record-core/index.mjs";
 import { combine } from "../../../../jurisdictions/index.mjs";
 import { world, V } from "../actions/fixture.mjs";
+import { VOCABULARY_NAMES } from "./vocabulary-names.mjs";
 
 const read = (w, deps = {}) => affordancesOf(w.host, { record: w.record, actions: w.a, ...deps }).profileVocabularies();
 const kindsOf = (view, key) => (view[key] || []).map((k) => k.kind);
@@ -117,9 +118,10 @@ test("R67 R68 R22: the read is the module's own store route `affordancevocab`, a
   /* control: the published answer without the profiles' keys is the one without them */
   const withProfile = vocabulariesFor(w.a.kinds(), a), without = vocabulariesFor(w.a.kinds());
   assert.deepEqual(Object.keys(withProfile).filter((k) => !(k in without)).sort(), ["action_kind_labels", "proceeding_kinds"]);
-  for (const k of Object.keys(VOCABULARIES)) if (k !== "action_kind") assert.equal(withProfile[k], VOCABULARIES[k], k);
+  assert.deepEqual(VOCABULARY_NAMES, Object.keys(VOCABULARIES), "every vocabulary is named");
+  for (const k of VOCABULARY_NAMES) if (k !== "action_kind") assert.equal(withProfile[k], VOCABULARIES[k], k);
   /* the other profile changes only the kinds' lists */
   w.record.setSetting("jurisdiction_profiles", ["oakland-alameda"], V("admin"));
   const other = vocabulariesFor(w.a.kinds(), read(w));
-  for (const k of Object.keys(VOCABULARIES)) if (k !== "action_kind") assert.equal(other[k], VOCABULARIES[k], k);
+  for (const k of VOCABULARY_NAMES) if (k !== "action_kind") assert.equal(other[k], VOCABULARIES[k], k);
 });
