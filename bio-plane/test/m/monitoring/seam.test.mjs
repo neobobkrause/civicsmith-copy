@@ -21,10 +21,17 @@ const gj = (g) => { const t = typeof g === "string" ? g : JSON.stringify(g); ret
 /* Every table this module or a tick writes, counted, so a call that must write nothing can be shown to. */
 const TABLES = ["monitor_fired", "monitor_tick_epoch", "monitor_address_type", "monitor_address_frequency", "monitor_gathering_run",
                 "observation_log", "manifest", "bundles", "source_reachability", "settings"];
+/** The count a `count(*) c` query answers, its one row read. @param {World} w @param {string} q @param {...unknown} x */
+const counted = (w, q, ...x) => { const [row] = w.rows(q, ...x); assert.ok(row, "a count's row"); return row.c; };
 /** Each table's count, null where the table is not there. @param {World} w */
-const state = (w) => JSON.stringify(TABLES.map((t) => { try { return w.rows(`SELECT count(*) c FROM ${t}`)[0]?.c; } catch { return null; } }));
+const state = (w) => JSON.stringify(TABLES.map((t) => { try { return counted(w, `SELECT count(*) c FROM ${t}`); } catch { return null; } }));
 /** C-18.5's findings for a file carrying `g`, with the sweep arm `arm`. @param {unknown} g */
-const findingsOf = (g, arm) => { /** @type {GatheringFinding[]} */ const f = []; checkGatheringGrammar({ files: new Map([["data/gathering.json", JSON.stringify(g)]]) }, f, arm); return f; };
+const findingsOf = (g, arm) => {
+  /** @type {GatheringFinding[]} */
+  const f = [];
+  checkGatheringGrammar({ files: new Map([["data/gathering.json", JSON.stringify(g)]]) }, f, arm);
+  return f;
+};
 /** What the archive tick reads of capture's `acquire` answer, as this stand-in gives it: the body's `ok`, the document's
  *  grade and its chain; capture's answer carries more.
  *  @typedef {{status: number, body: {ok: true, document: {capture: {grade: string}, provenance_chain: unknown[]}}}} ArchiveAcquired */
@@ -122,8 +129,11 @@ test("R65 ranked(list, item, rank, now) is R19's rule: each entry offered as ite
   const w = world();
   const h = w.m.sweepHost();
   const list = ["a", "b", "c", "d"];
+  /** @param {string} x */
   const item = (x) => ({ kind: "sweep", id: x, waitingSince: null });
+  /** @type {{ids: string[], now: number}[]} */
   const offered = [];
+  /** @param {readonly {readonly id: string}[]} items @param {number} now */
   const rev = (items, now) => { offered.push({ ids: items.map((i) => i.id), now }); return [...items].reverse(); };
   assert.deepEqual(h.ranked(list, item, rev, NOW_MS), ["d", "c", "b", "a"]);
   assert.deepEqual(offered, [{ ids: list, now: NOW_MS }], "each offered as item(entry), with now");
@@ -144,28 +154,34 @@ test("R65 land(request, filed, at, say) is R28's landing: a new Information bund
   const h = w.m.sweepHost();
   const bytes = "a swept document";
   const cap = w.hold(bytes);
-  const doc = { file: `snapshots/${cap.slice(0, 8)}`, locator: "https://records.example.org/swept.txt", retrieved: "2026-09-28T11:00:00Z",
+  const swept = "https://records.example.org/swept.txt";
+  /** @type {CaptureDocument} capture's document for the swept bytes */
+  const doc = { file: `snapshots/${cap.slice(0, 8)}`, locator: swept, retrieved: "2026-09-28T11:00:00Z",
                 authority: "Town Clerk", attestation_attempts: [],
                 origin: { kind: "sweep", matched_sweep: `${B}#minutes`, deeming_actor: "bio-monitor" },
                 capture: { sha256: cap, method: "direct", grade: "B", actor_class: "daemon", encoding: "binary", bytes: Buffer.byteLength(bytes), content_type: "text/plain" } };
   const at = iso(NOW_MS);
   const say = { title: "Swept by the minutes sweep", summary: "The document served at the address, brought in by a sweep.",
                 notes: "Brought in by a ratified sweep.", trigger: "ratified sweep" };
-  const r = h.land({ id: `${B}#minutes`, bundle: B, locators: [doc.locator], target: "minutes" }, { locator: doc.locator, doc }, at, say);
+  const r = h.land({ id: `${B}#minutes`, bundle: B, locators: [swept], target: "minutes" }, { locator: swept, doc }, at, say);
   assert.ok(r.ok, "landed");
   assert.deepEqual([r.ok, r.state], [true, GATHERING_LANDS_AT]);
   assert.match(r.bundle_id, /^INFO-2026-\d+-gathered$/);
   const fm = w.fm(r.bundle_id);
   assert.ok(fm, "the landed bundle's front matter");
   assert.deepEqual([fm.current_state, fm.project, fm.title], ["collected", P, say.title]);
-  assert.match(w.text(r.bundle_id), /The document served at the address, brought in by a sweep\./);
-  assert.match(w.text(r.bundle_id), /Brought in by a ratified sweep\./);
+  const landedText = w.text(r.bundle_id);
+  assert.ok(landedText !== null, "the landed bundle.md");
+  assert.match(landedText, /The document served at the address, brought in by a sweep\./);
+  assert.match(landedText, /Brought in by a ratified sweep\./);
   const held = w.record.readFile(r.bundle_id, "data/provenance.json");
   assert.ok(held && "text" in held, "the register, held inline");
   const reg = JSON.parse(held.text).documents[0];
   assert.deepEqual(reg.origin, doc.origin, "the register origin filed carries");
-  assert.equal(w.row(`SELECT bundle_id FROM register WHERE capture_sha=?`, cap).bundle_id, r.bundle_id);
-  assert.equal(w.rows(`SELECT count(*) c FROM bundles WHERE current_state='verified'`)[0].c, 0, "never verified");
+  const regRow = w.row(`SELECT bundle_id FROM register WHERE capture_sha=?`, cap);
+  assert.ok(regRow, "the capture's register row");
+  assert.equal(regRow.bundle_id, r.bundle_id);
+  assert.equal(counted(w, `SELECT count(*) c FROM bundles WHERE current_state='verified'`), 0, "never verified");
   /* without say, the request's own words (R28's) */
   const cap2 = w.hold("a second document");
   const r2 = h.land({ id: "GATH-2026-0961-x", bundle: B, locators: ["https://records.example.org/two.txt"], target: "two" },
@@ -178,10 +194,10 @@ test("R65 land(request, filed, at, say) is R28's landing: a new Information bund
   /* the negative controls: nothing to land, and the promotion's own refusal relayed; never a throw */
   /* a document filed under no name, handed as capture's kind on purpose: the refusal is what is asked */
   const unfiled = /** @type {CaptureDocument} */ (/** @type {unknown} */ ({ ...doc, file: null }));
-  const bad = h.land({ id: "x", bundle: B, locators: [] }, { locator: doc.locator, doc: unfiled }, at);
+  const bad = h.land({ id: "x", bundle: B, locators: [] }, { locator: swept, doc: unfiled }, at);
   assert.ok(!bad.ok, "refused");
   assert.deepEqual([bad.ok, bad.reason, typeof bad.detail], [false, null, "string"]);
-  const again = h.land({ id: "y", bundle: B, locators: [doc.locator] }, { locator: doc.locator, doc }, at);
+  const again = h.land({ id: "y", bundle: B, locators: [swept] }, { locator: swept, doc }, at);
   assert.equal(again.ok, false, "one capture has one home: the promotion's refusal");
   assert.equal(typeof again.detail, "string");
   for (const args of [[null, null, at], [{}, {}, at], [undefined, { doc: null }, null]]) {
@@ -197,7 +213,8 @@ test("R65 gate(viewer) is membership's viewer predicate, the sight R32's reads u
   for (const v of [DAEMON, V("carol"), "nobody", null]) assert.deepEqual(h.gate(v), viewerPredicate(v), String(v));
   /* it admits what R32 admits: a viewer who sees nothing sees no bundle through it */
   w.monitored("INFO-2026-0970-seen", "https://records.example.org/seen", "seen v1", { freq: "daily" });
-  const count = (v) => { const g = h.gate(v); return w.rows(`SELECT count(*) c FROM bundles b WHERE ${g.sql}`, ...g.args)[0].c; };
+  /** @param {unknown} v */
+  const count = (v) => { const g = h.gate(v); return counted(w, `SELECT count(*) c FROM bundles b WHERE ${g.sql}`, ...g.args); };
   assert.equal(count(DAEMON), 1);
   assert.equal(count("nobody"), w.m.monitoring({ viewer: "nobody", now: NOW_MS }).items.length);
   assert.equal(h.recheckMs(), MONITOR_TICK_MS);
@@ -371,7 +388,9 @@ test("R66 dueForSlate(now, sees) answers the due sweeps R30's slate lists inside
   assert.equal(r.counts.sweeps, 1);
   const lines = r.prompt.split("\n");
   assert.equal(lines.filter((l) => l.includes(hostile)).length, 1);
-  assert.deepEqual(JSON.parse(lines[2]), s.due[0], "one quoted JSON line between the markers");
+  const quoted = lines[2];
+  assert.ok(quoted !== undefined, "the line after the marker");
+  assert.deepEqual(JSON.parse(quoted), s.due[0], "one quoted JSON line between the markers");
   /* sees is the viewer's sight: a member who cannot see the carrier is listed none */
   assert.deepEqual(w.m.slate({ viewer: V("dave"), now: NOW_MS }).items, []);
   /* through the route */
@@ -392,6 +411,7 @@ test("R66 dueForSlate(now, sees) answers the due sweeps R30's slate lists inside
 });
 
 test("N506's tail (K1164): in this module's test world, a promotion after the wakes have been asked lands; without the plane's refs, inquiry_bundle_facts and the rest of PLANE_TABLES it fails, the negative control", async () => {
+  /** @param {World} w */
   const wake = async (w) => {
     w.m.cadenceWake(NOW_MS); w.m.archiveWake(NOW_MS); w.m.deadlineRecheckWake(NOW_MS);
     await w.m.deadlineRecheck(NOW_MS); w.m.escalationsDue(NOW_MS);
@@ -402,5 +422,6 @@ test("N506's tail (K1164): in this module's test world, a promotion after the wa
   assert.equal((await wake(w)).ok, true);
   const bare = await wake(world({ planeTables: false }));
   assert.equal(bare.ok, false);
+  assert.ok(typeof bare.detail === "string", "the refusal's detail");
   assert.match(bare.detail, /no such table: /);
 });
