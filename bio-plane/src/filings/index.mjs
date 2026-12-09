@@ -651,7 +651,8 @@ export class Filings {
    *  preparer?: unknown, viewer?: unknown, fills?: unknown }} FilingPrepareArgs */
   /** R23: what `communicationPrepare` is handed. @typedef {MarksAsked & { action?: unknown, text?: unknown, purpose?: unknown,
    *  from?: unknown, fills?: unknown, preparer?: unknown, viewer?: unknown }} CommunicationPrepareArgs */
-  /** R37, R38: one part of an assembled communication, naming its source. @typedef {{ part: string, text: string, source: unknown, undetermined?: true }} AssembledPart */
+  /** R37, R38: one part of an assembled communication, naming its source. @typedef {{ part: string, text: string, source: unknown }
+   *  | { part: string, text: string, source: unknown, undetermined: true }} AssembledPart */
 
   /* An action the viewer may see, as actions' read answers it (its R29), or null: absent, invisible and not an action
      are one answer (R1, R19). */
@@ -829,7 +830,7 @@ export class Filings {
     const named = (key) => (Array.isArray(d[key]) ? d[key] : [])
       .map((x) => (isObj(x) ? { ...x, id: str(key === "findings" ? x.finding : x.standard) || str(x.id) } : null));
     const findings = named("findings"), standards = named("standards");
-    const seen = (x) => !!(x && x.id);
+    const seen = (/** @type {{ readonly id?: unknown } | null} */ x) => !!(x && x.id);
     return {
       id: str(d.id) || str(id), project: str(d.project), act: isObj(d.act) ? d.act : {},
       /* conformance R25: the act's event as the viewer reads it (null when withheld or when a pre-T33 act names none) */
@@ -837,7 +838,7 @@ export class Filings {
       findings: findings.filter(seen), standards: standards.filter(seen),
       withheld: d.out_of_view === true || !findings.every(seen) || !standards.every(seen),
       live: d.live !== false && !str(d.superseded_by), superseded_by: str(d.superseded_by),
-      basis_changed: isObj(d.basis_changed) ? d.basis_changed : d.basis_changed === true ? { causes: [] } : null,
+      basis_changed: isObj(d.basis_changed) ? d.basis_changed : /** @type {unknown} a flag conformance may answer bare */ (d.basis_changed) === true ? { causes: [] } : null,
     };
   }
 
@@ -902,9 +903,9 @@ export class Filings {
      what a provider cannot yet take"). */
   /** @param {ActionSeen} action */
   governingTier(action, v = this.#view()) {
-    const entry = v.view && Array.isArray(v.view.action_kinds) ? v.view.action_kinds.find((k) => k.kind === action.kind) : null;
+    const entry = v.view && Array.isArray(v.view.action_kinds) ? v.view.action_kinds.find((/** @type {ViewActionKind} */ k) => k.kind === action.kind) : null;
     const kindTier = entry && [1, 2, 3].includes(entry.tier) ? entry.tier : null;
-    const withheld = v.conflicts.some((c) => c.at === `action_kinds[${action.kind}].tier`);
+    const withheld = v.conflicts.some((/** @type {ViewConflict} */ c) => c.at === `action_kinds[${action.kind}].tier`);
     const base = { action_tier: action.risk_tier, kind_tier: kindTier };
     if (action.risk_tier === "undetermined")
       return { tier: "undetermined", ...base, says: word("filings.says.action_risk_tier") };
@@ -1032,7 +1033,7 @@ export class Filings {
   /** @param {ActionSeen} a */
   #closed(a) {
     /* DEC-49 REGION is-action-closed */
-    if (CLOSED.includes(a.current_state))
+    if (/** @type {readonly (string | null)[]} */ (CLOSED).includes(a.current_state))
       return { ok: false, reason: "ACTION_CLOSED", action: a.id, state: a.current_state,
                detail: localize("filings.index.the_action_is_state_nothing_is", "the action is {state}; nothing is prepared for a closed action", { state: String(a.current_state) }) };
     /* END DEC-49 REGION is-action-closed */
@@ -1180,7 +1181,7 @@ export class Filings {
       return { ok: false, reason: "TEMPLATE_AND_TEXT", action: a.id,
                detail: localize("filings.index.name_a_template_or_write_the", "name a template or write the words, not both") };
     /* END DEC-49 REGION is-filing-prepare */
-    const entry = v.view && Array.isArray(v.view.action_kinds) ? v.view.action_kinds.find((k) => k.kind === a.kind) || null : null;
+    const entry = v.view && Array.isArray(v.view.action_kinds) ? v.view.action_kinds.find((/** @type {ViewActionKind} */ k) => k.kind === a.kind) || null : null;
     let used = null;
     if (own) {
       const bad = Filings.#unwritable(text, { action: a.id });
@@ -1198,7 +1199,7 @@ export class Filings {
           const d = (x.versions || []).find((y) => y.default) || (x.versions || [])[0] || {};
           return { template: x.id, name: x.name, origin: x.origin, profiles: x.profiles, version: d.version ?? null };
         }) : [];
-        const conflicted = v.conflicts.some((c) => c.at === `action_kinds[${a.kind}].template`);
+        const conflicted = v.conflicts.some((/** @type {ViewConflict} */ c) => c.at === `action_kinds[${a.kind}].template`);
         /* DEC-49 REGION is-template-not-named */
         return { ok: false, reason: "TEMPLATE_NOT_NAMED", action: a.id, kind: a.kind, templates: offered,
                  ...(list && list.ok && list.templates.length > TEMPLATES_NAMED_MAX ? { truncated: true } : {}),
@@ -1345,7 +1346,7 @@ export class Filings {
     if (!mf.ok) return mf;
     const own = mf.fills ? [...new Set(blanksOf(text).blanks)].filter((n) => mf.fills.values.has(n))
       .map((n) => ({ name: n, value: mf.fills.values.get(n), source: mf.fills.source, label: mf.fills.label })) : [];
-    const words = mf.fills ? text.replace(BLANK_RE, (m, n) => (mf.fills.values.has(n) ? mf.fills.values.get(n) : m)) : text;
+    const words = mf.fills ? text.replace(BLANK_RE, (/** @type {string} */ m, /** @type {string} */ n) => (mf.fills.values.has(n) ? mf.fills.values.get(n) : m)) : text;
     const when = this.#when();
     const { det, hidden } = this.#restsOn(a, viewer);
     const v = this.#view();
@@ -1473,8 +1474,8 @@ export class Filings {
       return { ok: false, reason: "FILING_MARK_REFUSED", field, detail };
       /* END DEC-49 REGION is-filing-mark-refused */
     };
-    if (voice != null && !VOICES.includes(voice)) return bad("voice", localize("filings.index.voice_is_one_of", "voice is one of {voices}", { voices: VOICES.join(", ") }));
-    if (audience != null && !AUDIENCES.includes(audience)) return bad("audience", localize("filings.index.audience_is_one_of", "audience is one of {audiences}", { audiences: AUDIENCES.join(", ") }));
+    if (voice != null && !/** @type {readonly unknown[]} */ (VOICES).includes(voice)) return bad("voice", localize("filings.index.voice_is_one_of", "voice is one of {voices}", { voices: VOICES.join(", ") }));
+    if (audience != null && !/** @type {readonly unknown[]} */ (AUDIENCES).includes(audience)) return bad("audience", localize("filings.index.audience_is_one_of", "audience is one of {audiences}", { audiences: AUDIENCES.join(", ") }));
     if (language != null && (typeof language !== "string" || !/^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{1,8})*$/.test(language)))
       return bad("language", localize("filings.index.language_is_a_language_tag_such", "language is a language tag, such as en or en-GB"));
     if (ownDoing != null && (!Array.isArray(ownDoing) || ownDoing.length > 5000 || !ownDoing.every((i) => Number.isInteger(i) && i >= 0)))
@@ -1488,7 +1489,7 @@ export class Filings {
       tc = items.map((x) => ({ quote: x.quote, reads_as: x.reads_as, ...(typeof x.why === "string" ? { why: x.why } : {}) }));
     }
     return { ok: true, marks: { voice: voice ?? null, audience: audience ?? null, language: language ?? null,
-                                own_doing: [...new Set(ownDoing || [])].sort((x, y) => x - y), names_pending: pending === true },
+                                own_doing: [...new Set(/** @type {number[] | null | undefined} the caller's indexes, checked above (R2) */ (ownDoing) || [])].sort((x, y) => x - y), names_pending: pending === true },
              textcheck: tc };
   }
 
@@ -2539,7 +2540,7 @@ export class Filings {
   /** R21: what `availableActions` is handed. @typedef {{ determination?: unknown, viewer?: unknown }} AvailableActionsArgs */
   /** R15: what `evidenceBlock` is handed. @typedef {{ caseId?: unknown, edition?: unknown, findings?: unknown }} EvidenceBlockArgs */
   /** R22, R46, R61: how `#stamped` names and stamps its bytes. @typedef {{ what: string, date: string | null, author: string | null,
-   *    project: unknown, review?: { readonly embargo_until?: unknown, readonly release_at?: unknown } | null,
+   *    project: unknown, review?: ReviewCopyLine | null | undefined,
    *    stake?: GroupStake | null }} StampAsk */
   /** R61: the action's project and the matter's stake (R60). @typedef {{ readonly project: unknown, readonly matter: StakeShown | null }} GroupStake */
   /* R9's facts: the finding at its pinned bytes (record-core R60): its question, its conclusion and its citations, and
@@ -2637,7 +2638,7 @@ export class Filings {
     if (det) return { facts: det.findings.map((f) => this.#fact(f)), determined: true };
     const facts = [];
     for (const l of a.legs) {
-      if (l.kind && !["rests_on", "advances"].includes(l.kind)) continue;
+      if (l.kind && !["rests_on", "advances"].includes(unstated(l.kind))) continue;
       const inq = this.#findingRead(l.target, viewer);
       if (!inq) continue;
       facts.push({ ...inq, matter: inq.finding, determined: false, says: word("filings.says.determined_member_made") });
@@ -2660,7 +2661,7 @@ export class Filings {
     const cites = [];
     for (const f of facts) for (const c of f.citations || []) cites.push({ content_id: c.content_id, target: c.content_id ? null : c.target, source: f.source });
     const act = det ? det.act || {} : {};
-    for (const cid of Array.isArray(act.evidence) ? act.evidence : []) cites.push({ content_id: str(cid), source: det.id });
+    for (const cid of Array.isArray(act.evidence) ? act.evidence : []) cites.push({ content_id: str(cid), source: unstated(det).id });
     for (const [i, e] of a.correspondence.entries())
       if (str(e.artifact_sha)) cites.push({ capture_sha: str(e.artifact_sha), source: `${a.id}#${Number.isInteger(e.ord) ? e.ord : i}` });
     for (const ev of events) for (const sha of ev.captures) cites.push({ capture_sha: sha, source: ev.event_id });
@@ -2779,14 +2780,14 @@ export class Filings {
        packet's own section; every other deadline applying to `claim` is a claim deadline */
     const rules = v.view && Array.isArray(v.view.deadlines)
       ? v.view.deadlines.filter((r) => (defence ? r.defends === true : r.applies_to === "claim" && r.defends !== true)) : [];
-    const entries = a.correspondence.map((e, i) => ({ ...e, ord: Number.isInteger(e.ord) ? e.ord : i }));
-    const first = (dir) => entries.filter((e) => e.direction === dir && realDate(String(e.at ?? "").slice(0, 10)))
+    const entries = unstated(a.correspondence).map((/** @type {JsonObject} */ e, /** @type {number} */ i) => ({ ...e, ord: Number.isInteger(e.ord) ? e.ord : i }));
+    const first = (/** @type {string} */ dir) => entries.filter((e) => e.direction === dir && realDate(String(e.at ?? "").slice(0, 10)))
       .sort((x, y) => (String(x.at) < String(y.at) ? -1 : String(x.at) > String(y.at) ? 1 : x.ord - y.ord))[0] || null;
     return rules.map((r) => {
       let start;
       const act = det ? det.act || {} : {};
       if (r.starts === "act")
-        start = Filings.#actDay(act) ? { event: "act", date: Filings.#actDay(act), source: str(act.at) ? det.id : str(act.event) }
+        start = Filings.#actDay(act) ? { event: "act", date: Filings.#actDay(act), source: str(act.at) ? unstated(det).id : str(act.event) }
           : { event: "act", state: "undetermined", why: det ? word("filings.why.single_day_starts", { act: Filings.#actDayWhy(act) }) : word("filings.why.live_determination_states") };
       else if (r.starts === "received" || r.starts === "filed") {
         const e = first(r.starts === "received" ? "received" : "sent");
@@ -2797,7 +2798,7 @@ export class Filings {
       /* R30: counted as action-clocks R10 counts, on the entries for the action's office, each read through local-facts
          by action-clocks' own reader (its R12), this module holding no copy (N474) */
       const date = deadlineDate({ start: start.date ?? null, days: r.days, count: r.count, rule: r, view: v.view,
-                                  counterparty: a.counterparty, kind: a.kind, factOf: factReader(this.localFacts, viewer) });
+                                  counterparty: unstated(a.counterparty), kind: a.kind, factOf: factReader(this.localFacts, viewer) });
       return { rule: r.rule, days: r.days ?? null, count: r.count ?? null, starts: r.starts ?? null,
                ...(r.extension ? { extension: r.extension } : {}), citation: r.citation ?? null,
                basis: r.basis ?? null, profile: r.profile ?? null, source: `profile:${r.profile}/deadlines/${r.rule}`,
@@ -2818,18 +2819,20 @@ export class Filings {
    *  @param {string} at the packet's assembly @param {string} marking */
   #chronology(a, det, facts, viewer, at, marking) {
     const act = det ? det.act || {} : {};
+    /** @type {{ id: string, is: string, source: unknown }[]} R33's set: each event or entity and why it is in it */
     const set = [];
+    /** @type {(id: string | null | undefined, is: string, source: unknown) => void} */
     const add = (id, is, source) => { if (id && !set.some((x) => x.id === id)) set.push({ id, is, source }); };
-    add(isObj(act.event) ? str(act.event.event_id) || str(act.event.id) : str(act.event), word("filings.the_act_s_event"), det && det.id);
-    const cp = isObj(a.counterparty) ? str(a.counterparty.entity_id) : null;
-    const actor = isObj(act.actor) ? str(act.actor.entity_id) : null;
+    add(isObj(act.event) ? str(unstated(act.event).event_id) || str(unstated(act.event).id) : str(act.event), word("filings.the_act_s_event"), det && det.id);
+    const cp = isObj(a.counterparty) ? str(unstated(a.counterparty).entity_id) : null;
+    const actor = isObj(act.actor) ? str(unstated(act.actor).entity_id) : null;
     add(cp || actor, word("filings.counterparty_office"), cp ? a.id : det && det.id);
     for (const f of facts) add(f.subject_entity, word("filings.entity_finding_concerns"), f.source);
-    const from = Filings.#actDay(act) || (isObj(act.period) ? realDate(act.period.from) : null);
+    const from = Filings.#actDay(act) || (isObj(act.period) ? realDate(unstated(act.period).from) : null);
     const to = at.slice(0, 10);
     const base = { title: localize("filings.index.chronology", "Chronology"), marking, set, from, to,
                    ...(from ? {} : { from_says: word("filings.act_states_date") }) };
-    const empty = (says) => ({ ...base, lanes: { world: { label: LANE_WORDS.world, items: [], placed_nowhere: [], truncated: false },
+    const empty = (/** @type {string} */ says) => ({ ...base, lanes: { world: { label: LANE_WORDS.world, items: [], placed_nowhere: [], truncated: false },
                                                  ours: { label: LANE_WORDS.ours, sources: [] } }, events: [], says });
     if (!set.length)
       return empty(word("filings.record_names_act"));
@@ -2887,7 +2890,7 @@ export class Filings {
       if (str(c.content_id) && textIds.has(str(c.content_id))) rely(str(c.content_id), { finding_leg: c.target ?? null, source: f.source });
     const passages = [...relied.entries()].map(([cid, by]) => ({ content_id: cid, ...this.#quote(cid, viewer), relied_on_by: by }));
     const access = str(r.access) || "undetermined";
-    const words = isObj(r.says) && str(r.says.access);
+    const words = isObj(r.says) && str(unstated(r.says).access);
     return {
       designation: str(r.designation), edition: str(r.edition),
       ...(str(r.edition) ? {} : { edition_says: word("filings.record_states_edition") }),
@@ -2918,7 +2921,7 @@ export class Filings {
   /** @param {unknown} id the standard @param {DetAct} act @param {unknown} viewer */
   #adoption(id, act, viewer) {
     const day = Filings.#actDay(act);
-    const body = isObj(act.actor) ? str(act.actor.body) : null;
+    const body = isObj(act.actor) ? str(unstated(act.actor).body) : null;
     if (!day) return { state: "undetermined", why: word("filings.why.act_single_day") };
     if (!body) return { state: "undetermined", why: word("filings.why.determination_names_body") };
     const s = this.standards;
@@ -2950,7 +2953,7 @@ export class Filings {
     /* R27 (DEC-36): a standard conformance withheld, or one standards' read refuses here, is no item; the section
        states only that something was withheld. */
     let refused = false;
-    const standards = (det ? det.standards : []).flatMap((s) => {
+    const standards = (det ? det.standards : []).flatMap(/** @returns {object[]} */ (s) => {
       const r = this.#standard(s.id, viewer);
       if (!r) { refused = true; return []; }
       const base = { standard: s.id, cite: r.cite ?? null, kind: r.kind ?? null, issuer: r.issuer ?? null };
@@ -2981,7 +2984,7 @@ export class Filings {
         { says: v.view ? word("filings.says.date_computed_recorded", { counted_from: COUNTED_FROM })
                        : word("filings.says.claim_deadline_known", { why: v.why }) }),
       consequences: section(word("filings.consequences_breach"),
-        cons && cons.ok !== false ? [{ recorded: cons, source: det.id }] : [],
+        cons && cons.ok !== false ? [{ recorded: cons, source: unstated(det).id }] : [],
         { says: !det ? word("filings.says.determination_held_breach")
             : cons && cons.ok !== false ? word("filings.says.recorded_part_state")
             : word("filings.says.consequences_read_undetermined") }),
@@ -3003,11 +3006,12 @@ export class Filings {
   #defenceSections(a, det, facts, v, viewer, section, challenged) {
     let hidden = false;
     const statements = challenged.map((c, i) => {
-      const fs = (c.findings || []).map((id) => { const f = this.#findingRead(id, viewer); if (!f) hidden = true; return f; }).filter(Boolean);
+      const fs = unstated((c.findings || []).map((id) => { const f = this.#findingRead(id, viewer); if (!f) hidden = true; return f; }).filter(Boolean));
       return { statement: c.statement, findings: fs.map((f) => ({ finding: f.finding, kind: f.kind, claim: f.claim, source: f.source })),
                sources: fs.flatMap((f) => (f.citations || []).map((x) => ({ target: x.target, ...(x.content_id ? { content_id: x.content_id } : {}), source: f.source }))),
                named_by: localize("filings.index.the_member", "the member"), source: `challenged#${i}` };
     });
+    /** @type {JsonObject[]} each pressure item, naming where it came from */
     const pressure = [];
     let pressureSays = null;
     const h = this.actionHolds;
@@ -3026,6 +3030,7 @@ export class Filings {
     const cases = new Set(facts.map((f) => f.case).filter(Boolean));
     const dk = this.docket;
     if (dk && typeof dk.docketPressureMarks === "function") {
+      /** @type {unknown} docket's cursor, as it answered it */
       let after = null;
       for (let n = 0; n < 20; n++) {
         const r = this.#call(() => dk.docketPressureMarks({ kind: "legal", ...(after ? { after } : {}) }));
@@ -3164,7 +3169,7 @@ export class Filings {
     /* R8 (T45): what the packet is for, `claim` (the default) or `defence`; a defence packet's challenged statements as
        the member names them. `NO_DETERMINATION` is retired: a packet needs no determination and no override. */
     const goal = purpose == null ? "claim" : purpose;
-    if (!PACKET_PURPOSES.includes(goal))
+    if (!PACKET_PURPOSES.includes(unstated(goal)))
       return { ok: false, reason: "FILING_MARK_REFUSED", field: "purpose", detail: localize("filings.index.purpose_is_one_of", "purpose is one of {purposes}", { purposes: PACKET_PURPOSES.join(", ") }) };
     const named = challenged == null ? [] : Array.isArray(challenged) ? challenged : null;
     const okStatement = (x) => isObj(x) && typeof x.statement === "string" && x.statement.trim() && x.statement.length <= 2000
@@ -3237,7 +3242,7 @@ export class Filings {
    *  @param {unknown} id the packet, as held or as record-core's `allocId` answers it @param {number} version
    *  @param {string} action @param {CounselNamed | null} counsel
    *  @param {string} author @param {string} at @param {string} marking @param {string | null} [disclosure]
-   *  @param {PacketPrivileged | null} [privileged] @param {string | null} [purpose] */
+   *  @param {PacketPrivileged | null} [privileged] @param {unknown} [purpose] as the member gave it, one of `PACKET_PURPOSES` */
   #head(id, version, action, counsel, author, at, marking, disclosure = null, privileged = null, purpose = null) {
     return { packet: id, version, action, counsel: counsel && counsel.name ? counsel : null, assembled_by: author, at,
              ...(disclosure ? { disclosure } : {}), marking, ...(privileged ? { privileged } : {}),
@@ -3261,8 +3266,9 @@ export class Filings {
      `filing-templates` reads it now (`templateRead`, its R14), and flagged when that version was since updated or its
      template retired. Nothing in the draft or packet changes, and no approval is refused for it. A draft filled from
      the member's own words recorded `template: null`; one stored before T21 recorded no version, and is shown as stored. */
-  /** @param {{ readonly id?: unknown, readonly version?: unknown } | null} stored its own `template` column, as
-   *  `#templateOf` wrote it (R2) @param {unknown} viewer */
+  /* `stored` and `viewer` are left unstated: `stored` is its own `template` column, read after `isObj`, which only a
+     run-time guard could narrow, and both are handed on to `filing-templates`' unstated `templateRead` (ARCH, "A
+     conversion leaves unstated what a provider cannot yet take"). */
   #templateShown(stored, viewer) {
     if (!isObj(stored) || !str(stored.id) || stored.version == null) return stored ?? null;
     const t = this.filingTemplates;
@@ -3586,7 +3592,9 @@ export class Filings {
    *  and answering its answer. A new template's `project` is the one the request names, else the action's, else the project the draft drew on (C65), its `kind` to the
    *  action's, its `use` to `file` and its `profiles` to those that give the action's kind (else `general`); the R26
    *  library is gone (K921), and its rows are `filing-templates`' to migrate (K927). */
-  /** @param {TemplateSaveArgs} [args] */
+  /* Its argument is left unstated (`TemplateSaveArgs` names what it is handed): stated, `filing-templates`' unstated
+     `templateRead` and `templateDraft` arguments would refuse what it hands on (ARCH, "A conversion leaves unstated what
+     a provider cannot yet take"). */
   templateSave({ filing = null, template = null, project = null, name = null, kind = null, use = null, profiles = null,
                  notes = null, author = null, viewer = null } = {}) {
     const d = this.#draft(filing, viewer);
@@ -3639,7 +3647,10 @@ export class Filings {
   /** R15's block for these live determinations: the kinds of the view against each determination's offices, each with
    *  its tier and words; for Tier 3 kinds the standards, the factual basis, the counsel sentence and the legal
    *  organisations; the risk classification in the metadata. Never a template or packet content. */
-  /** @param {readonly DetSeen[]} dets @param {ViewRead} v */
+  /* `v` is left as `#view` answers it, as `governingTier` leaves it: stated, a kind's optional `tier` read through
+     `[1, 2, 3].includes` and the view read in closures would need a run-time check (ARCH, "A conversion leaves unstated
+     what a provider cannot yet take"). */
+  /** @param {readonly DetSeen[]} dets */
   #block(dets, v) {
     const kinds = (v.view && Array.isArray(v.view.action_kinds) ? v.view.action_kinds : []).map((k) => {
       const tier = [1, 2, 3].includes(k.tier) ? k.tier : "undetermined";
@@ -3660,7 +3671,7 @@ export class Filings {
       kinds,
       metadata: { risk_classification: Object.fromEntries(kinds.map((k) => [k.kind, k.tier])) },
       determinations: dets.map((d) => {
-        const actor = isObj(d.act && d.act.actor) ? d.act.actor : {};
+        const actor = isObj(d.act && d.act.actor) ? unstated(d.act.actor) : {};
         const match = offices.find((o) => o.role === actor.role && o.body === actor.body) || null;
         return {
           determination: d.id,
@@ -3693,11 +3704,12 @@ export class Filings {
     if (raw.ok === false) return raw;
     const d = this.#det(determination, viewer);
     /* END DEC-49 REGION is-available-actions */
-    return { ok: true, determination: d.id, live: d.live, ...this.#block([d], this.#view()) };
+    return { ok: true, determination: d.id, live: d.live, ...this.#block([unstated(d)], this.#view()) };
   }
 
   /** R15: the block `public-read` carries beside a published case edition (its R8, was publication R36; K651): the live determinations of the
    *  case's own project resting on any of its findings, read by the plane. */
+  /** @param {EvidenceBlockArgs} [args] */
   evidenceBlock({ caseId = null, edition = null, findings = [] } = {}) {
     /** @type {Row | null} publication's `cases` (its R40), a read contract joined here, read column by column */
     const owner = this.#one(`SELECT project_id FROM cases WHERE case_id=?`, String(caseId ?? ""));
