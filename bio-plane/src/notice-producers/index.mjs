@@ -85,8 +85,310 @@ import { investigationOf } from "../investigation/index.mjs";
 import { reviewOf } from "../review/index.mjs";
 import { wordsOf, hasWords, untilWords, dayInSentence } from "./words.mjs";
 import { localize } from "../setup-words/index.mjs";
+/** @import { Row, SqlHandle } from "../record-core/index.mjs" */
+/** @import { DutyView, Occurrence } from "../duties/index.mjs" */
+
+/** @import { StoreContext } from "../membership/index.mjs" */
+/** @import { StoreContext as CredentialsContext } from "../credentials/index.mjs" */
+/** @import { StoreContext as AiAccountsContext } from "../ai-accounts/index.mjs" */
+/** @import { Host as MoneyChecksHost } from "../money-checks/index.mjs" */
+/** @import { DutiesHost } from "../duties/index.mjs" */
+/** @import { EntitiesHost } from "../entities/index.mjs" */
+/** @import { AiUseContext } from "../ai-use/index.mjs" */
+/** @import { InquiryHost } from "../inquiry/index.mjs" */
+/** @import { RetrievalHost } from "../retrieval/index.mjs" */
+/** @import { FollowingHost } from "../following/index.mjs" */
+/** @import { CalcHost } from "../calculations/index.mjs" */
+/** @import { Storage as ProvenanceStorage } from "../provenance/index.mjs" */
+/** @import { StepsHost } from "../steps/index.mjs" */
+/** @import { QuestionExplorerHost } from "../question-explorer/index.mjs" */
+/** @import { InvestigationHost } from "../investigation/index.mjs" */
+/** @import { ReviewHost } from "../review/index.mjs" */
+/**
+ * The host this module runs on: a Durable Object's state, whose storage it reads (K1563 (1)), as every provider it
+ * reaches on that host takes it (ARCH: "A user states the host its providers accept").
+ * @typedef {StoreContext & CredentialsContext & AiAccountsContext & MoneyChecksHost & DutiesHost & EntitiesHost & AiUseContext
+ *   & InquiryHost & RetrievalHost & FollowingHost & CalcHost & {storage: ProvenanceStorage} & StepsHost & QuestionExplorerHost
+ *   & InvestigationHost & ReviewHost & {storage: {readonly sql: SqlHandle}}} NoticeHost
+ */
+/** The storage this module reads its own SQL through (`storage.sql`): the host's. @typedef {{readonly sql: SqlHandle}} NoticeStorage */
+/**
+ * One home of an item: a case or project at depth 0 when this viewer sees it, or an ancestor queue's walk reached
+ * (queue R7), as queue's walk answers it.
+ * @typedef {{id: string, type: string, title: string | null, state: string | null, terminal: boolean | null, depth: number}} NoticeHome
+ */
+/**
+ * An item's home set, as queue's walk answers it (queue R7): ungrouped when determined and empty.
+ * @typedef {{state: string, ungrouped: boolean, reasons: string[], depth_bound: number | null, ancestors: NoticeHome[]}} NoticeHomeSet
+ */
+/** One act queue offers on an item beside its disposal (queue R12), or this module's own (R6, R8, R16). @typedef {{id: string, label: string, weight: string}} NoticeOption */
+/** queue's walk for an item's subjects (its R7), closed over the read's viewer. @typedef {(subjectIds: string[]) => NoticeHomeSet} HomesOf */
+/** queue's options for an item's subjects (its R12), closed over the read's viewer and identity. @typedef {(subjectIds: string[]) => NoticeOption[] | null} OptionsOf */
+/** An item's class (queue R1). @typedef {"FINDING" | "OBLIGATION"} NoticeClass */
+/**
+ * An item's age: determined from an instant, or undetermined with why (K1444 (iii), K1688).
+ * @typedef {{state: "determined", since: string, ms: number} | {state: "undetermined", reason: string, detail: string}} NoticeAge
+ */
+/** R12, R25: the security screen at an episode's period (DEC-165 (7)). @typedef {{op: "securitymap", from: string, to: string}} SecurityScreen */
+/**
+ * The values a sentence's `{placeholders}` are filled with (R16, R17, R20), from the source's own facts.
+ * @typedef {{[name: string]: string | null}} NoticeFills
+ */
+/**
+ * R1: one item a producer derives for this member and viewer, in queue's item shape (queue-producers R8): its key,
+ * class and kind; its homes and options as queue answers them; its subject and basis as its source states them; its
+ * sentences (by key where R20, R23 read them), its age and its recipients. Each member a kind does not carry is absent.
+ * @typedef {Object} NoticeItem
+ * @property {string} id the key, `<CLASS>::<kind>::…`
+ * @property {NoticeClass} class
+ * @property {string} kind
+ * @property {string} [label]
+ * @property {"hypothesis"} [layer]
+ * @property {string} [by]
+ * @property {string} [mark]
+ * @property {NoticeHomeSet} case
+ * @property {string | null} [due] the local day it falls due
+ * @property {NoticeSubject} subject
+ * @property {string} summary
+ * @property {string} detail
+ * @property {string} [summary_key]
+ * @property {string} [detail_key]
+ * @property {string | null} [reason_code]
+ * @property {NoticeFills} [fills]
+ * @property {string} [word] the key R16's sentence is read by
+ * @property {SecurityScreen} [screen]
+ * @property {string} [door]
+ * @property {NoticeBasis} basis
+ * @property {NoticeAge} age
+ * @property {null} assignee
+ * @property {null} assignee_role
+ * @property {(string | null)[]} recipients
+ * @property {NoticeOption[]} options
+ */
+/**
+ * One producer's bound, as `facts` states it (R1): the bound and window it reads to, whether it cut, and why its source
+ * answered undetermined where it did.
+ * @typedef {{bound?: number, days?: number, truncated: boolean, undetermined?: string | true}} ProducerFact
+ */
+/** What one producer's read adds to its fact. @typedef {{truncated?: boolean, undetermined?: string | true}} ProducerFactPart */
+/** One producer's answer: its items and what it adds to its fact. @typedef {{items: NoticeItem[], facts: ProducerFactPart}} ProducerAnswer */
+/**
+ * The name of each producer's fact (R1).
+ * @typedef {"projects" | "interest_check" | "money_detector" | "standing_answer" | "temporal_expectation" | "inquiry_recheck"
+ *   | "security_level" | "policy_change" | "scan_found" | "security_tool_off" | "explore_ask" | "ai_limit" | "signin_suspended"
+ *   | "question_find" | "step_later_found" | "step_due" | "step_cost_shared" | "step_cost_message" | "milestone"
+ *   | "project_quiet" | "review_left_out" | "watched_changed" | "fetch_done" | "ingest" | "reading_ended"} NoticeFactName
+ */
+/** One producer's answer with the fact it adds to. @typedef {ProducerAnswer & {fact: NoticeFactName}} ProducerRun */
+/**
+ * R1: each producer's bound and `truncated`, and `failed`, the providers that threw.
+ * @typedef {Object} NoticeFacts
+ * @property {ProducerFact} projects
+ * @property {ProducerFact} interest_check
+ * @property {ProducerFact} money_detector
+ * @property {ProducerFact} standing_answer
+ * @property {ProducerFact} temporal_expectation
+ * @property {ProducerFact} inquiry_recheck
+ * @property {ProducerFact} security_level
+ * @property {ProducerFact} policy_change
+ * @property {ProducerFact} scan_found
+ * @property {ProducerFact} security_tool_off
+ * @property {ProducerFact} explore_ask
+ * @property {ProducerFact} ai_limit
+ * @property {ProducerFact} signin_suspended
+ * @property {ProducerFact} question_find
+ * @property {ProducerFact} step_later_found
+ * @property {ProducerFact} step_due
+ * @property {ProducerFact} step_cost_shared
+ * @property {ProducerFact} step_cost_message
+ * @property {ProducerFact} milestone
+ * @property {ProducerFact} project_quiet
+ * @property {ProducerFact} review_left_out
+ * @property {ProducerFact} watched_changed
+ * @property {ProducerFact} fetch_done
+ * @property {ProducerFact} ingest
+ * @property {ProducerFact} reading_ended
+ * @property {string[]} failed
+ */
+/** R1's answer: every item, and `facts`. @typedef {{items: NoticeItem[], facts: NoticeFacts}} NoticeAnswer */
+/**
+ * What an item is about (R2–R6, R12–R17, R24, R27–R29): its kind and id, and the members its kind names. A member
+ * passed on from a source is as that source answers it.
+ * @typedef {Object} NoticeSubject
+ * @property {string | null} kind
+ * @property {string | number | null} id
+ * @property {string} [check] R2
+ * @property [version] R2, R3: the check's or detector's version, as its source answers it
+ * @property {string | null} [name] R2, R17
+ * @property [detector] R3
+ * @property [about] R3: the detector result's subject
+ * @property {string | null} [question] R4, R17
+ * @property [run] R4: the standing question's run
+ * @property [occurrence] R5: the occurrence's key
+ * @property [due] R5: the occurrence's due date, as duties answers it
+ * @property [basis_kind] R5
+ * @property [derivation] R5
+ * @property {string | null} [state] R5, R28, R29
+ * @property [date] R6, R17
+ * @property {NoticeWait[]} [waits] R6
+ * @property {string} [episode] R12
+ * @property [cite] R13
+ * @property [address] R13
+ * @property [watch] R13
+ * @property [before] R13: the earlier capture
+ * @property [after] R13: the later capture
+ * @property [capture] R14
+ * @property [note] R14
+ * @property [tool] R15
+ * @property [provider] R15
+ * @property [day] R16
+ * @property {unknown[]} [questions] R16 (as ai-use states its Ask's `what`), R17
+ * @property [scope] R16
+ * @property [unit] R16
+ * @property [period] R16
+ * @property [period_start] R16
+ * @property [since] R16
+ * @property [ref] R17
+ * @property [find_kind] R17
+ * @property [look] R17
+ * @property [observation] R17
+ * @property [work] R17
+ * @property [totals] R17
+ * @property {{id: string, name: string | null}[]} [projects] R17
+ * @property [message] R17
+ * @property [project] R17, R27
+ * @property [spell] R17
+ * @property [objective] R17
+ * @property [condition] R17
+ * @property [gaps] R17
+ * @property [doors] R17
+ * @property [edition] R17
+ * @property [comments] R17
+ * @property [title] R24
+ * @property [last_changed] R24
+ * @property [session] R27
+ * @property [binding] R28
+ * @property [sha] R29
+ */
+/** R6: one wait an item names. @typedef {{index: number, text: string, description: string | null, set_at: string | null}} NoticeWait */
+/**
+ * Where an item comes from (R1–R6, R12–R17, R24, R27–R29): its source and the facts it rests on, as that source answers
+ * them, and a plain `detail`.
+ * @typedef {Object} NoticeBasis
+ * @property {string} source the provider's read, `<module>.<read>`
+ * @property {string} detail
+ * @property [check] R2
+ * @property [version] R2, R3
+ * @property [result] R2, R3
+ * @property [condition] R2: the check's data-defined condition
+ * @property [denominator] R2, R3
+ * @property [derivation] R2, R3, R5
+ * @property [gate] R2 ("open"), R3 (the detector's recorded gate)
+ * @property {string[]} [projects] R2, R3, R17
+ * @property [detector] R3
+ * @property [numerator] R3
+ * @property [inputs] R3
+ * @property [question] R4, R17
+ * @property [run] R4
+ * @property [finds] R4
+ * @property [answer] R4
+ * @property [held_back] R4
+ * @property [withheld] R4
+ * @property [duty] R5
+ * @property [occurrence] R5
+ * @property [state] R5, R15, R17, R28, R29
+ * @property [why] R5, R29
+ * @property [trigger] R5
+ * @property [due] R5
+ * @property {string} [as_of] R5
+ * @property {string} [recipients_rule] R5, R13
+ * @property {{day: string, at: string, told_before: true}} [watch_end] R18, R21
+ * @property [inquiry] R6
+ * @property [date] R6, R17
+ * @property [set_by] R6
+ * @property {string | null} [zone] R6, R13–R16, R24
+ * @property [waits] R6: each wait's index
+ * @property [level] R12
+ * @property [level_at] R12
+ * @property {{from: string, to: string}} [episode] R12
+ * @property {number} [through] R12
+ * @property [threshold] R12
+ * @property [standard] R13
+ * @property [watch] R13
+ * @property [address] R13
+ * @property [before] R13
+ * @property [after] R13
+ * @property {false} [amendment_held] R13
+ * @property [capture] R14
+ * @property [note] R14
+ * @property [tool] R14, R15
+ * @property [engine] R14
+ * @property [at] R14, R15, R17, R27
+ * @property [findings] R14: each finding name with findingKind's words
+ * @property {string | null} [home] R14
+ * @property [event] R15
+ * @property [off_reason] R15
+ * @property [key] R16, R17
+ * @property {string} [owner] R16
+ * @property [day] R16
+ * @property [asked_at] R16
+ * @property [estimate] R16
+ * @property [scope] R16
+ * @property [unit] R16
+ * @property [period] R16
+ * @property [period_start] R16
+ * @property [reached_at] R16
+ * @property [project] R16, R17, R27
+ * @property [since] R16
+ * @property [find] R17
+ * @property [bearing] R17
+ * @property [how] R17
+ * @property [false_alarm_rate] R17
+ * @property [gold_set] R17
+ * @property [enabled_by] R17
+ * @property [step] R17
+ * @property [look] R17
+ * @property [observation] R17
+ * @property [looked_at] R17
+ * @property [kind] R17
+ * @property [totals] R17
+ * @property [message] R17
+ * @property [milestone] R17
+ * @property [spell] R17
+ * @property [progress] R17
+ * @property [case] R17
+ * @property [edition] R17
+ * @property [left_out] R17
+ * @property [item] R24
+ * @property [last_changed] R24
+ * @property [marked_at] R24
+ * @property [session] R27
+ * @property [document] R27
+ * @property [ingest] R28
+ * @property [binding] R28
+ * @property [finished_at] R28
+ * @property [reason] R28
+ * @property [sha] R29
+ * @property [written] R29
+ * @property [skipped] R29
+ * @property [owed] R29
+ * @property [failed] R29
+ * @property [ended_at] R29
+ */
+/**
+ * R1's read: the member and viewer it is for, its instant (epoch milliseconds; the clock when absent), and queue's walk
+ * and options (both closed over the read's viewer and identity by queue).
+ * @typedef {Object} NoticeItemsArgs
+ * @property {string | null} [member]
+ * @property {string | null} [viewer]
+ * @property {number | string | null} [now]
+ * @property {string | null} [identity]
+ * @property {HomesOf | null} [homesOf]
+ * @property {OptionsOf | null} [optionsOf]
+ */
 
 /* The walk queue passes in answers this shape; with none passed, an item is ungrouped rather than given a home. */
+/** @type {Readonly<NoticeHomeSet>} */
 const UNGROUPED = Object.freeze({ state: "determined", ungrouped: true, reasons: [], depth_bound: null, ancestors: [] });
 
 /** R2, R3: the label every machine-noticed item carries (the machine's, in the hypothesis layer). */
@@ -199,25 +501,35 @@ export const ASK_LABEL = "ask";
 export const EXPLORE_APPROVE = Object.freeze({ id: "exploreapprove", label: wordsOf("act.exploreapprove.label.queue"), weight: "single" });
 
 const HOUR_MS = 3600e3, DAY_MS = 24 * HOUR_MS;
-/* A provider's failure, named in `facts.failed` as the provider it came from (R1). */
+/** A provider's failure, named in `facts.failed` as the provider it came from (R1). @typedef {Error & {provider: string}} ProviderFailure */
+/** @param {string} provider @returns {ProviderFailure} */
 const failure = (provider) => Object.assign(new Error(`${provider} did not answer`), { provider });
 
 /* R22: the clause `{reason}` leaves behind when it is filled with nothing ("… undetermined, because ."), dropped whole */
 const NO_REASON_CLAUSE = /,\s*because\s+(?=\.)/;
+/** Whether `v` is a string with more than blanks. @param {unknown} v @returns {v is string} */
 const filled = (v) => typeof v === "string" && v.trim() !== "";
 /* R16, R17: an item's key: `<CLASS>::<kind>::` and its source's own key, as given (a key already of that form is used whole). */
+/** @param {NoticeClass} cls @param {string} kind @param {unknown} key @returns {string} */
 const keyed = (cls, kind, key) => (String(key).startsWith(`${cls}::${kind}::`) ? String(key) : `${cls}::${kind}::${key}`);
 /* R16, R17: a source's list cut to its bound, and whether it was. */
+/** @template T @param {T[]} list @param {number} bound @returns {{list: T[], truncated: boolean}} */
 const cut = (list, bound) => ({ list: list.slice(0, bound), truncated: list.length > bound });
+/** A member named bare or as `member:<id>`, as its id; null for none. @param {unknown} m @returns {string | null} */
 const bare = (m) => { const t = typeof m === "string" ? m.trim() : ""; const x = /^member:(.+)$/.exec(t); return x ? x[1] : t || null; };
+/** Whether `m` is a machine's stamp (record-grammar's actors). @param {unknown} m @returns {boolean} */
 const isMachine = (m) => typeof m === "string" && (m.startsWith(MACHINE_AUTHOR_PREFIX) || m.startsWith(MACHINE_CLASS_PREFIX));
+/** An instant in ms as whole-second ISO UTC. @param {number} ms @returns {string} */
 const instantOf = (ms) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
 /* an ISO date-time: whole or fractional seconds, `Z` or an offset (R16, R17's instants, read by `#localDay`) */
 const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
+/** The day `YYYY-MM-DD` a value begins with, or null. @param {unknown} v @returns {string | null} */
 const dayOf = (v) => { const d = typeof v === "string" ? v.slice(0, 10) : ""; return /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : null; };
 /* An item's age from an instant, or from a day: a day starts at its local midnight in `zone` (civil-time.dayRange),
    never the UTC midnight (K1444 (iii), K1688); with no zone held, a day's age is undetermined. */
+/** @param {unknown} since @param {number} now @param {string} reason @param {unknown} [zone] @returns {NoticeAge} */
 const ageFrom = (since, now, reason, zone = null) => {
+  /** @param {string} why @param {string} detail @returns {NoticeAge} */
   const undetermined = (why, detail) => ({ state: "undetermined", reason: why, detail });
   if (!filled(since)) return undetermined(reason, "the provider states no instant this producer can read");
   let ms = NaN;
@@ -225,25 +537,97 @@ const ageFrom = (since, now, reason, zone = null) => {
     if (!filled(zone)) return undetermined("no_zone", "no time zone is held for this day, so when it began is not read (never as the UTC day)");
     let r = null;
     try { r = dayRange(since, since, zone); } catch { r = null; }
-    if (!r || !filled(r.start)) return undetermined("no_zone", `the day ${since} could not be read in the zone ${zone}`);
+    if (!r || !("start" in r) || !filled(r.start)) return undetermined("no_zone", `the day ${since} could not be read in the zone ${zone}`);
     ms = Date.parse(r.start);
   } else ms = Date.parse(since);
   return Number.isFinite(ms) ? { state: "determined", since, ms: Math.max(0, now - ms) }
     : undetermined(reason, "the provider states no instant this producer can read");
 };
 
+/**
+ * The providers this module reads (Uses), each its module's instance on the same host unless given (a test hands its
+ * own), and two values: `view`, the jurisdiction view R13–R17's dates are read in (or a function answering it), and
+ * `readingsEnded`, R29's read of the plane's job table, a callback the composition root hands in (R-LAYER). Each
+ * provider is left as handed: the stand-ins this module's tests hand are not their providers' stated kinds (ARCH: "A
+ * conversion leaves unstated what a provider cannot yet take").
+ * @typedef {Object} NoticeProducersDeps
+ * @property [membership] membership's instance
+ * @property [people] people's instance
+ * @property [moneyChecks] money-checks' instance
+ * @property [duties] duties' instance
+ * @property [entities] entities' instance
+ * @property [answers] answers' instance
+ * @property [inquiry] inquiry's instance
+ * @property [credentials] credentials' instance
+ * @property [aiAccounts] ai-accounts' instance
+ * @property [retrieval] retrieval's instance
+ * @property [following] following's instance
+ * @property [standards] standards' instance
+ * @property [fileSafety] file-safety's instance
+ * @property [capture] capture's instance
+ * @property [calculations] calculations' instance
+ * @property [provenance] provenance's instance
+ * @property [aiUse] ai-use's instance
+ * @property [steps] steps' instance
+ * @property [questionExplorer] question-explorer's instance
+ * @property [investigation] investigation's instance
+ * @property [review] review's instance
+ * @property [view] the jurisdiction view, or a function answering it
+ * @property {ReadingsEnded | null} [readingsEnded] R29
+ */
+/**
+ * R29: the read of the plane's job table the composition root hands in (`store-assembly` R75): the rows after `after`,
+ * at most `limit`, and the next cursor.
+ * @typedef {(page: {after: string | number | null, limit: number}) => ReadingsEndedAnswer} ReadingsEnded
+ */
+/** R29: what `readingsEnded` answers. @typedef {{ok: true, rows: ReadingRow[], next?: string | number | null}} ReadingsEndedAnswer */
+/**
+ * R29: one row of the plane's job table, as `readingsEnded` answers it.
+ * @typedef {Object} ReadingRow
+ * @property {string} [kind]
+ * @property {string} [sha]
+ * @property {string} [state]
+ * @property {string | null} [member] the member the reading was made for
+ * @property {string | number | null} [ended_at] epoch milliseconds or an ISO instant
+ * @property {string | null} [why]
+ * @property {number | null} [written]
+ * @property {number | null} [skipped]
+ * @property {number | null} [owed]
+ * @property {number | null} [failed]
+ */
+/** R5, R18, R21: the end of a duty's telling: the day after which it is no longer told, the instant that end took hold, and that instant in ms. @typedef {{day: string, at: string, ms: number}} WatchEnd */
+/** R5, R13: who an item goes to, with the rule that chose them. @typedef {{rule: string, members: (string | null)[]}} Recipients */
+/**
+ * R16, R17: an AI account's owner as its words name it: `kind` (the `ai.account.*` and `ai.scope.*` keys' last part),
+ * `ref` naming it in an item, the project and its name for a project account, and `owner`, R17's `{owner}`.
+ * @typedef {{kind: "group" | "project" | "own", ref: string, project: string | null, name: string | null, owner: string}} AccountOwner
+ */
+/** R4: what held a standing question's AI half back, as answers carries it (its R19). @typedef {{condition?: unknown, switch?: unknown, translation?: unknown} | null | undefined} HeldBack */
+/**
+ * R17: what one item of `#r17Item` is made from: its homes, due day and instant, the members beside its kind, its fills,
+ * subject and basis, and the subjects queue's options are asked for.
+ * @typedef {{homes?: string[], due?: string | null, day?: string | null, at?: unknown, extra?: {label?: string, word?: string, mark?: string, by?: string},
+ *   fills: NoticeFills, subject: NoticeSubject, basis: NoticeBasis, options?: unknown[] | null}} R17Parts
+ */
+/** What the class is made with. @typedef {{host: NoticeHost, storage: NoticeStorage, deps?: NoticeProducersDeps | null}} NoticeProducersInit */
+
 export class NoticeProducers {
-  #host; #deps;
-  #homesFn = null; #optionsFn = null;
-  #works = null;          /* R17: each step's work, read once a read (`#workOf`) */
-  #zoneRead;              /* R13–R17: the profile's zone, read once a read (`#zone`); undefined until read */
-  constructor({ host, storage, deps = {} } = {}) {
+  /** @type {NoticeHost} */ #host;
+  /** @type {NoticeProducersDeps} */ #deps;
+  /** @type {HomesOf | null} */ #homesFn = null;
+  /** @type {OptionsOf | null} */ #optionsFn = null;
+  /** @type {Map<string, string> | null} */ #works = null;          /* R17: each step's work, read once a read (`#workOf`) */
+  /** @type {string | null | undefined} */ #zoneRead;              /* R13–R17: the profile's zone, read once a read (`#zone`); undefined until read */
+  /** @param {NoticeProducersInit} init */
+  constructor({ host, storage, deps = {} }) {
     this.#host = host;
+    /** @type {SqlHandle} the storage's SQL */
     this.sql = storage.sql;
     this.#deps = { ...(deps || {}) };
   }
 
   /* ------------------------------------------------------------------ the providers (Uses), reached lazily */
+  /** @template T @param {keyof NoticeProducersDeps} name @param {() => T} make @returns {T} */
   #dep(name, make) {
     if (!(name in this.#deps) || this.#deps[name] === undefined) this.#deps[name] = make();
     return this.#deps[name];
@@ -259,7 +643,7 @@ export class NoticeProducers {
   get #aiAccounts() { return this.#dep("aiAccounts", () => aiAccountsOf(this.#host)); }
   get #retrieval() { return this.#dep("retrieval", () => retrievalOf(this.#host)); }
   get #following() { return this.#dep("following", () => followingOf(this.#host)); }
-  get #standards() { return this.#dep("standards", () => standardsOf(this.#host)); }
+  get #standards() { return this.#dep("standards", () => standardsOf(this.#host, undefined)); }
   get #fileSafety() { return this.#dep("fileSafety", () => fileSafetyOf(this.#host)); }
   get #capture() { return this.#dep("capture", () => captureOf(this.#host)); }
   get #calculations() { return this.#dep("calculations", () => calculationsOf(this.#host)); }
@@ -270,21 +654,30 @@ export class NoticeProducers {
   get #investigation() { return this.#dep("investigation", () => investigationOf(this.#host)); }
   get #review() { return this.#dep("review", () => reviewOf(this.#host)); }
 
+  /** @param {string} q @param {...unknown} a @returns {Row[]} */
   #rows(q, ...a) { return [...this.sql.exec(q, ...a)]; }
+  /** @param {string[]} [ids] @returns {NoticeHomeSet} */
   #homesOf(ids) { return this.#homesFn ? this.#homesFn(ids || []) : { ...UNGROUPED }; }
+  /** @param {string[]} [ids] @returns {NoticeOption[]} */
   #optionsOf(ids) { return this.#optionsFn ? this.#optionsFn(ids || []) || [] : []; }
 
   /* ================================================================== R1 · noticeItems
    * queue's ONE read of this module. Each producer reads one provider; a provider that throws contributes no item and
    * is named in `facts.failed` (the read never throws). `facts` states each producer's bound and whether it cut. R13's
    * second provider (`standards`, the declarer) is named for itself when it is the one that fails. */
+  /** @param {NoticeItemsArgs} [args] @returns {NoticeAnswer} */
   noticeItems({ member = null, viewer = null, now = null, identity = null, homesOf = null, optionsOf = null } = {}) {
     void identity;        // queue's options are closed over it already (its R12); named here as R1 names it
     const me = isMachine(member) ? null : bare(member);
     const at = Number.isFinite(Number(now)) && now !== null && now !== "" ? Number(now) : Date.now();
     this.#homesFn = typeof homesOf === "function" ? homesOf : null;
     this.#optionsFn = typeof optionsOf === "function" ? optionsOf : null;
-    const items = [], failed = [];
+    /** @type {NoticeItem[]} */
+    /** @type {NoticeItem[]} */
+    const items = [];
+    /** @type {string[]} */
+    const failed = [];
+    /** @type {NoticeFacts} */
     const facts = {
       projects: { bound: NOTICE_PROJECTS_MAX, truncated: false },
       interest_check: { truncated: false },
@@ -313,12 +706,14 @@ export class NoticeProducers {
       reading_ended: { bound: READING_ENDED_MAX, days: READING_ENDED_DAYS, truncated: false },
       failed,
     };
+    /** @param {string} provider @param {() => ProducerRun} fn */
     const run = (provider, fn) => {
       try { const r = fn(); items.push(...r.items); Object.assign(facts[r.fact], r.facts || {}); }
-      catch (e) { const named = e && typeof e.provider === "string" ? e.provider : provider; if (!failed.includes(named)) failed.push(named); }
+      catch (e) { const named = e && typeof e === "object" && "provider" in e && typeof e.provider === "string" ? e.provider : provider; if (!failed.includes(named)) failed.push(named); }
     };
     try {
       if (!me) return { items, facts };
+      /** @type {{projects: string[], truncated: boolean}} */
       let scope = { projects: [], truncated: false };
       try { scope = this.#projects(me, viewer); } catch { failed.push("membership"); }
       facts.projects.truncated = scope.truncated;
@@ -361,14 +756,17 @@ export class NoticeProducers {
   /** The projects this viewer sees in which the member participates (joined or leaving; membership R74), in id order,
    *  at most NOTICE_PROJECTS_MAX; `truncated` when a further one qualifies. A project hidden from the viewer is never
    *  asked about, so nothing inside it is shown or counted (R7). */
+  /** @param {string} me @param {string | null} viewer @returns {{projects: string[], truncated: boolean}} */
   #projects(me, viewer) {
     const gate = viewerPredicate(viewer);
     if (gate.scope === "DENY") return { projects: [], truncated: false };
     const where = gate.scope === "member" ? "1=1" : gate.sql;
+    /** @type {string[]} */
     const out = [];
     let truncated = false;
     for (const r of this.#rows(`SELECT b.bundle_id FROM bundles b WHERE b.object_type='project' AND (${where}) ORDER BY b.bundle_id`,
       ...(gate.scope === "member" ? [] : gate.args))) {
+      if (typeof r.bundle_id !== "string") continue;       /* a bundle's id is text */
       const p = this.#membership.participation(r.bundle_id, me);
       if (!(p && (p.state === "joined" || p.state === "leaving"))) continue;
       if (out.length === NOTICE_PROJECTS_MAX) { truncated = true; break; }
@@ -379,23 +777,26 @@ export class NoticeProducers {
 
   /** A home set made of the named cases themselves (each at depth 0, when this viewer sees it and it is a case) and
    *  every ancestor queue's walk reaches above them (queue R7). */
+  /** @param {unknown[] | null | undefined} caseIds @param {string | null} viewer @returns {NoticeHomeSet} */
   #homesAt(caseIds, viewer) {
     const ids = [...new Set((caseIds || []).filter(filled))];
     const up = this.#homesOf(ids);
     const gate = viewerPredicate(viewer);
+    /** @type {NoticeHome[]} */
     const own = [];
     for (const id of ids) {
       const row = gate.scope === "DENY" ? null : this.#rows(
         `SELECT b.bundle_id, b.object_type, b.current_state, b.title FROM bundles b WHERE b.bundle_id=?
            AND (${gate.scope === "member" ? "1=1" : gate.sql})`, id, ...(gate.scope === "member" ? [] : gate.args))[0];
-      if (!row) continue;
+      if (!row || typeof row.bundle_id !== "string") continue;       /* a bundle's id is text */
       const ty = normalizeType(row.object_type);
-      if (!["inquiry", "project"].includes(ty)) continue;
+      if (typeof ty !== "string" || !["inquiry", "project"].includes(ty)) continue;
       const spec = vocabFor(STATES, row.object_type);
       const edges = spec && spec.edges ? spec.edges : null;
-      const terminal = edges && Object.prototype.hasOwnProperty.call(edges, row.current_state)
-        ? edges[row.current_state].length === 0 : null;
-      own.push({ id: row.bundle_id, type: ty, title: row.title ?? null, state: row.current_state ?? null, terminal, depth: 0 });
+      const current = typeof row.current_state === "string" ? row.current_state : null;
+      const next = edges && current !== null && Object.prototype.hasOwnProperty.call(edges, current) ? edges[current] : undefined;
+      const terminal = next !== undefined ? next.length === 0 : null;
+      own.push({ id: row.bundle_id, type: ty, title: typeof row.title === "string" ? row.title : null, state: current, terminal, depth: 0 });
     }
     const ancestors = [...own, ...(up.ancestors || []).filter((a) => !own.some((o) => o.id === a.id))]
       .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
@@ -407,6 +808,7 @@ export class NoticeProducers {
    * whose gate is recorded open and that is switched on for that project, and only a result whose every input this
    * viewer may see (people withholds the rest whole, uncounted). A check with no project of its own runs in each
    * project that has not switched it off. One item per result, homed under every such project of the member's. */
+  /** @param {string} me @param {string[]} projects @param {string | null} viewer @param {number} now @returns {ProducerAnswer} */
   #interestChecks(me, projects, viewer, now) {
     const byKey = new Map();
     let truncated = false;
@@ -435,6 +837,7 @@ export class NoticeProducers {
         }
       }
     }
+    /** @type {NoticeItem[]} */
     const items = [];
     for (const [id, { projects: ps, c, x }] of byKey) {
       const den = x.denominator && typeof x.denominator === "object" ? x.denominator : { label: c.denominator ?? null, counted: null };
@@ -466,6 +869,7 @@ export class NoticeProducers {
    * For each of the member's projects, the results `money-checks.noticed({project, viewer})` answers: only versions
    * gated at or under 20% and switched on for it, whose every input this viewer may see. R9 here is a second guard:
    * a result whose gate is not stated at or under the bound is never raised. */
+  /** @param {string} me @param {string[]} projects @param {string | null} viewer @param {number} now @returns {ProducerAnswer} */
   #moneyDetectors(me, projects, viewer, now) {
     const byKey = new Map();
     let truncated = false;
@@ -483,6 +887,7 @@ export class NoticeProducers {
         byKey.set(id, { projects: [project], x });
       }
     }
+    /** @type {NoticeItem[]} */
     const items = [];
     const figure = (f) => (f && typeof f === "object" ? f.value ?? null : f ?? null);
     for (const [id, { projects: ps, x }] of byKey) {
@@ -513,6 +918,7 @@ export class NoticeProducers {
   /* ================================================================== R4 · standing answers (answers R20)
    * Each run of the member's own standing questions that found something new, one item per run, to its author alone
    * (answers answers nothing of another member's). Told once: raised per run, never repeated. */
+  /** @param {string} me @param {string | null} viewer @param {number} now @returns {ProducerAnswer} */
   #standingAnswers(me, viewer, now) {
     void viewer;
     const entries = [];
@@ -525,6 +931,7 @@ export class NoticeProducers {
       if (r.cursor === null || r.cursor === undefined) break;
       after = r.cursor;
     }
+    /** @type {NoticeItem[]} */
     const items = [];
     for (const e of entries) {
       const q = e && e.question && filled(e.question.id) ? e.question : null;
@@ -557,7 +964,10 @@ export class NoticeProducers {
   /** R4: what held the AI half back (answers R19), in plain words: the switch, the account, or the paying account's
    *  limit (`ai-use`'s `AI_LIMIT_REACHED`, its words as answers carries them; the retired ceiling's codes are gone,
    *  run-rules R20). The group's Civicsmith is "your group's Civicsmith" to the member (DEC-149, T34-87). */
-  static heldBackWords(h) {
+  /** @param {unknown} held @returns {string} */
+  static heldBackWords(held) {
+    /** @type {HeldBack} */
+    const h = held && typeof held === "object" ? held : null;
     if (!h || typeof h !== "object") return localize("notice-producers.held_back", "it was held back");
     if (h.condition === "switch_off") return h.switch === "member" ? localize("notice-producers.switch_standing_questions", "your own switch for standing questions is off")
       : localize("notice-producers.assistant_half_standing", "the assistant's half of standing questions is switched off in your team's Civicsmith");
@@ -577,15 +987,18 @@ export class NoticeProducers {
    * the duty is no item; one due on or before it is raised as before. An occurrence with no due day read stays told. (T46,
    * R18; T47, R21) An occurrence already told at or before the instant that end took hold is not cut: its item stays until
    * disposed or no longer due. (T47, R20) Its sentences are `words.json`'s by key. */
+  /** @param {string} me @param {string | null} viewer @param {number} now @returns {ProducerAnswer} */
   #dutiesDue(me, viewer, now) {
     const asOf = instantOf(now);
-    const obligors = this.#rows(`SELECT DISTINCT obligor FROM duties WHERE obligor IS NOT NULL ORDER BY obligor`).map((r) => r.obligor);
+    const obligors = this.#rows(`SELECT DISTINCT obligor FROM duties WHERE obligor IS NOT NULL ORDER BY obligor`).map((r) => r.obligor)
+      .filter((o) => typeof o === "string");       /* an obligor is an entity's id, text */
+    /** @type {NoticeItem[]} */
     const items = [];
     let count = 0, truncated = false;
     for (const entity of obligors) {
       if (truncated) break;
       const r = this.#duties.dutiesOf({ entity, as: "obligor", viewer, limit: DUTIES_MAX });
-      if (!r || r.ok === false || !Array.isArray(r.duties)) continue;
+      if (!r || r.ok === false || !("duties" in r) || !Array.isArray(r.duties)) continue;
       if (r.truncated === true) truncated = true;
       for (const d of r.duties) {
         if (!d || !filled(d.duty_id)) continue;
@@ -594,7 +1007,7 @@ export class NoticeProducers {
         const to = this.#recipients(d.adoption && d.adoption.by, d.project);
         if (!to.members.includes(me)) continue;
         const o = this.#duties.occurrencesOf({ dutyId: d.duty_id, asOf, viewer });
-        if (!o || o.ok === false || !Array.isArray(o.occurrences)) continue;
+        if (!o || o.ok === false || !("occurrences" in o) || !Array.isArray(o.occurrences)) continue;
         const ends = this.#watchEnd(d.duty_id);
         for (const occ of o.occurrences) {
           const it = this.#occurrenceItem(d, occ, to, asOf, viewer, now);
@@ -616,14 +1029,16 @@ export class NoticeProducers {
    *  the duty is no longer told and the instant that end took hold (`following.dutyWatchEndAt(duty)`), null while no
    *  plan's watch on it is answered (R5 as before). A following that throws fails R5's read (R1); an answer whose day is
    *  no day, or whose instant is none, is read as no end, so the duty is still told. */
+  /** @param {string} duty @returns {WatchEnd | null} */
   #watchEnd(duty) {
     const f = this.#following;
     if (!f || typeof f.dutyWatchEndAt !== "function") return null;
     let end;
     try { end = f.dutyWatchEndAt(duty); } catch { throw failure("following"); }
     if (!end || typeof end !== "object" || typeof end.day !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(end.day)) return null;
-    const at = typeof end.at === "string" && INSTANT.test(end.at) ? Date.parse(end.at) : NaN;
-    return Number.isFinite(at) ? { day: end.day, at: end.at, ms: at } : null;
+    const instant = typeof end.at === "string" && INSTANT.test(end.at) ? end.at : null;
+    const at = instant !== null ? Date.parse(instant) : NaN;
+    return Number.isFinite(at) && instant !== null ? { day: end.day, at: instant, ms: at } : null;
   }
 
   /** R18 (T46; N927; queue R16), R21 (T47; N967; following R28): whether an occurrence was already told before its
@@ -632,6 +1047,7 @@ export class NoticeProducers {
    *  first candidate's, when its due date is uncertain (`undetermined` once that candidate has passed), else its due
    *  day's (`overdue`). It was told before the end when that beginning is at or before `at`, the instant the end took
    *  hold (the answer that made it hold), for a `keep` as for a `stop`. A beginning that cannot be read is not told. */
+  /** @param {NoticeItem} item @param {WatchEnd} ends @returns {boolean} */
   static #toldBefore(item, ends) {
     const due = item && item.subject ? item.subject.due : null;
     const first = due && Array.isArray(due.candidates) ? due.candidates[0] : due;
@@ -639,13 +1055,15 @@ export class NoticeProducers {
     const zone = first && typeof first === "object" && filled(first.zone) ? first.zone : null;
     if (!day || !zone) return false;
     try {
-      const from = Date.parse((dayRange(day, day, zone) || {}).end);
+      const range = dayRange(day, day, zone);
+      const from = range && "end" in range ? Date.parse(range.end) : NaN;
       return Number.isFinite(from) && from <= ends.ms;
     } catch { return false; }
   }
 
   /** Who a duty's item goes to: the member who adopted it, else its project's owners (membership R65), else the
    *  administrators (membership R86); with the rule that chose them. */
+  /** @param {unknown} author @param {unknown} project @returns {Recipients} */
   #recipients(author, project) {
     const who = bare(author);
     if (who && !isMachine(author)) return { rule: "adopter", members: [who] };
@@ -657,6 +1075,7 @@ export class NoticeProducers {
   /** R20's `{office}` (K3144): the duty's obligor by its registered name (`entities.readEntity`, its R5: the entity's
    *  label, else its canonical alias standing), else its id as `duties` answers it. A registry that throws or answers no
    *  entity leaves the id: the name is a fill, never the item's failure. */
+  /** @param {DutyView} d @returns {string} */
   #officeOf(d) {
     const id = filled(d.obligor) ? d.obligor : null;
     if (!id) return d.duty_id;
@@ -666,35 +1085,39 @@ export class NoticeProducers {
     return e && filled(e.label) ? e.label : alias ? alias.alias : id;
   }
 
+  /** @param {DutyView} d @param {Occurrence} occ @param {Recipients} to @param {string} asOf @param {string | null} viewer @param {number} now @returns {NoticeItem | null} */
   #occurrenceItem(d, occ, to, asOf, viewer, now) {
     if (!occ || !filled(occ.key)) return null;
-    if (occ.trigger && occ.trigger.group_checkpoint === true) return null;
-    const due = occ.due && !occ.due.undetermined ? occ.due.date : null;
+    if (occ.trigger && "group_checkpoint" in occ.trigger && occ.trigger.group_checkpoint === true) return null;
+    const due = occ.due && !("undetermined" in occ.due && occ.due.undetermined) && "date" in occ.due ? occ.due.date : null;
     let state = null;
+    /* an uncertain date's candidates (civil-time R17), or none */
+    const cands = due && typeof due === "object" && "candidates" in due && Array.isArray(due.candidates) ? due.candidates : null;
     if (occ.state === "overdue") state = "overdue";
-    else if (occ.state === "undetermined" && due && Array.isArray(due.candidates) && !(occ.evidence || []).length) {
+    else if (occ.state === "undetermined" && due && cands && !(occ.evidence || []).length) {
       const o = overdueOn({ due, at: asOf, side: "body" });
-      if (o && o.code === "POSSIBLY_OVERDUE") state = "possibly overdue";
+      if (o && typeof o === "object" && "code" in o && o.code === "POSSIBLY_OVERDUE") state = "possibly overdue";
     }
     if (!state) return null;
     /* a body's due is the latest candidate (civil-time R17); its value is the local day in its own zone */
-    const body = due && Array.isArray(due.candidates) ? due.candidates[due.candidates.length - 1] : due;
-    const first = due && Array.isArray(due.candidates) ? due.candidates[0] : due;
-    const dueDay = body && typeof body === "object" ? dayOf(body.value) : dayOf(body);
-    const firstDay = first && typeof first === "object" ? dayOf(first.value) : dayOf(first);
+    const body = due && cands ? cands[cands.length - 1] : due;
+    const first = due && cands ? cands[0] : due;
+    const dueDay = body && typeof body === "object" && "value" in body ? dayOf(body.value) : dayOf(body);
+    const firstDay = first && typeof first === "object" && "value" in first ? dayOf(first.value) : dayOf(first);
     const sinceDay = state === "overdue" ? dueDay : firstDay;
-    const sinceZone = state === "overdue" ? (body && typeof body === "object" ? body.zone : null) : (first && typeof first === "object" ? first.zone : null);
+    const sinceZone = state === "overdue" ? (body && typeof body === "object" && "zone" in body ? body.zone : null)
+      : (first && typeof first === "object" && "zone" in first ? first.zone : null);
     /* R20 (T47; DEC-198 (3)): the sentences by key, `.overdue.*` or `.undetermined.*`, filled from duties' own facts */
     const today = NoticeProducers.#localDay(now, this.#zone() ?? (filled(sinceZone) ? sinceZone : null));
     const told = state === "overdue" ? "overdue" : "undetermined";
     const act = d.performance && filled(d.performance.act) ? d.performance.act : d.duty_id;
-    const trace = occ.due && occ.due.trace && typeof occ.due.trace === "object" ? occ.due.trace : {};
+    const trace = occ.due && "trace" in occ.due && occ.due.trace && typeof occ.due.trace === "object" ? occ.due.trace : {};
     /* R22 (T48; N1044; duties R33): `{reason}` is duties' member-facing reason (`reason.says`), never `why`, which stays the
        record's derivation and is not drawn into the sentence; `reason: null` fills nothing and draws no reason clause */
     const says = occ.reason && filled(occ.reason.says) ? occ.reason.says.trim().replace(/\.\s*$/, "") : "";
     const fills = { duty: act, office: this.#officeOf(d), what: act,
                     basis: filled(trace.citation) ? trace.citation : d.adoption && filled(d.adoption.clause) ? d.adoption.clause
-                      : occ.due && filled(occ.due.basis_kind) ? occ.due.basis_kind : (d.time && d.time.basis) || "",
+                      : occ.due && "basis_kind" in occ.due && filled(occ.due.basis_kind) ? occ.due.basis_kind : (d.time && d.time.basis) || "",
                     reason: says,
                     ...(told === "overdue" ? { date: dayInSentence(dueDay, today) }
                       : { from: dayInSentence(firstDay, today), to: dayInSentence(dueDay, today) }) };
@@ -707,7 +1130,7 @@ export class NoticeProducers {
       case: this.#homesAt(filled(d.project) ? [d.project] : [], viewer),
       due: dueDay,
       subject: { kind: "duty", id: d.duty_id, occurrence: occ.key, due: due ?? null,
-                 basis_kind: occ.due && occ.due.basis_kind ? occ.due.basis_kind : (d.time && d.time.basis) || null,
+                 basis_kind: occ.due && "basis_kind" in occ.due && occ.due.basis_kind ? occ.due.basis_kind : (d.time && d.time.basis) || null,
                  derivation: occ.derivation ?? null, state },
       summary: wordsOf(summaryKey, fills), detail: wordsOf(detailKey, fills).replace(NO_REASON_CLAUSE, ""),
       summary_key: summaryKey, detail_key: detailKey, reason_code: occ.reason && filled(occ.reason.code) ? occ.reason.code : null, fills,
@@ -725,6 +1148,7 @@ export class NoticeProducers {
   /* ================================================================== R6 · dated waits come round (inquiry R55)
    * The waits this member set on inquiries the viewer may see, due on the local day (inquiry reads it in the profile's
    * zone). One to-do per (inquiry, date), to the setter alone, naming what is awaited, from whom and by when (DEC-98). */
+  /** @param {string} me @param {string | null} viewer @param {number} now @returns {ProducerAnswer} */
   #waitsDue(me, viewer, now) {
     const r = this.#inquiry.datedWaits({ member: `member:${me}`, asOf: instantOf(now), viewer });
     if (!r || r.ok === false || !Array.isArray(r.waits)) return { items: [], facts: {} };
@@ -735,6 +1159,7 @@ export class NoticeProducers {
       if (!byKey.has(id)) byKey.set(id, []);
       byKey.get(id).push(w);
     }
+    /** @type {NoticeItem[]} */
     const items = [];
     const today = NoticeProducers.#localDay(now, filled(r.zone) ? r.zone : this.#zone());
     for (const [id, ws] of byKey) {
@@ -772,6 +1197,7 @@ export class NoticeProducers {
    * 24 hours ending then, or that hour unusual at its threshold), read back hour by hour from `securityMap` under the
    * administrator's own `by`, at most the days of counts kept; the hour of the call counts as High, as the call says.
    * A level that does not answer one of the three is a failure, never read as Ordinary. Counts only, in its words. */
+  /** @param {string} me @param {number} now @returns {ProducerAnswer} */
   #securityHigh(me, now) {
     let admins;
     try { admins = (this.#membership.activeAdmins() || []).map(bare); } catch { throw failure("membership"); }
@@ -806,6 +1232,7 @@ export class NoticeProducers {
 
   /** R12: the episode reaching `now`: its first hour's start, the `through` count since, and whether the read reached
    *  the days kept still High. `securityMap` refusing is a failure of the provider (R1). */
+  /** @param {string} by @param {number} now @returns {{start: number, through: number, truncated: boolean}} */
   #episode(by, now) {
     const cur = Math.floor(now / HOUR_MS);
     const floor = cur - SECURITY_DAYS * 24;
@@ -816,7 +1243,7 @@ export class NoticeProducers {
       if (fromH >= lo) return false;
       const to = lo === cur + 1 ? now : lo * HOUR_MS;
       const m = this.#credentials.securityMap({ from: instantOf(fromH * HOUR_MS), to: instantOf(to), by: `member:${by}` });
-      if (!m || m.ok !== true || m.step !== "hour" || !Array.isArray(m.buckets)) throw failure("credentials");
+      if (!m || m.ok !== true || !("step" in m) || m.step !== "hour" || !("buckets" in m) || !Array.isArray(m.buckets)) throw failure("credentials");
       for (const b of m.buckets) {
         const h = Math.floor(Date.parse(b.start) / HOUR_MS);
         if (!Number.isFinite(h)) continue;
@@ -858,6 +1285,7 @@ export class NoticeProducers {
    * cursor to at most the bound of changes read (`facts` states it, and `truncated`). Each goes to the member who declared the policy in
    * `standards` while that member is active, else to the administrators, and only while the recipient sees it (the
    * read is the recipient's own). Its detail is DEC-145 (5)'s sentence, nothing more: never what the change means. */
+  /** @param {string} me @param {string | null} viewer @param {number} now @returns {ProducerAnswer} */
   #policyChanges(me, viewer, now) {
     const since = now - POLICY_CHANGE_DAYS * DAY_MS;       /* an instant, in ms (following R21 reads it to the whole second at or after) */
     const changes = [];
@@ -879,6 +1307,7 @@ export class NoticeProducers {
       return admins;
     };
     const zone = this.#zone(), today = NoticeProducers.#localDay(now, zone);
+    /** @type {NoticeItem[]} */
     const items = [];
     for (const c of changes) {
       if (!filled(c.standard) || !c.before || !c.after || !filled(c.after.capture)) continue;
@@ -930,6 +1359,7 @@ export class NoticeProducers {
    * in file-safety's same synchronous call): only a note inside the window is read, so only there can it leave on
    * `held`. A note past the window is not read, so its item is no longer answered: the window is the item's life (K2238,
    * as R13's window; queue keeps no item, only dispositions). */
+  /** @param {string} me @param {string | null} viewer @param {number} now @returns {ProducerAnswer} */
   #scanFound(me, viewer, now) {
     if (!this.#active(me)) return { items: [], facts: {} };
     const since = now - SCAN_FINDINGS_DAYS * DAY_MS;       /* an instant, in ms (file-safety R15: notes at or after it) */
@@ -945,6 +1375,7 @@ export class NoticeProducers {
       after = r.cursor;
     }
     const zone = this.#zone(), today = NoticeProducers.#localDay(now, zone);
+    /** @type {NoticeItem[]} */
     const items = [];
     for (const f of found) {
       if (!f || !filled(f.captureSha) || !filled(f.note_id)) continue;
@@ -985,6 +1416,7 @@ export class NoticeProducers {
    * under the administrator's own viewer, following its cursor to at most the bound; one item per event that switched
    * a tool off (`PRIVATE_MODE_NOT_HONOURED`), until the tool is on again (a passed test since, or `securityTools`
    * answering it `on`). It names the tool, never a file or a member. */
+  /** @param {string} me @param {string | null} viewer @param {number} now @returns {ProducerAnswer} */
   #toolsOff(me, viewer, now) {
     let admins;
     try { admins = (this.#membership.activeAdmins() || []).map(bare); } catch { throw failure("membership"); }
@@ -1006,6 +1438,7 @@ export class NoticeProducers {
     if (!t || t.ok !== true || !Array.isArray(t.tools)) throw failure("file-safety");
     const tools = new Map(t.tools.filter((x) => x && filled(x.tool_id)).map((x) => [x.tool_id, x]));
     const zone = this.#zone();
+    /** @type {NoticeItem[]} */
     const items = [];
     for (const { e, i } of offs) {
       const tool = tools.get(e.tool_id);
@@ -1040,10 +1473,12 @@ export class NoticeProducers {
    * mints it once per account, limit and period. Its sentence and every fill are `words.json`'s, by key (`words.mjs`):
    * it names whose account, which use and the period's end, and never a member. A read answering `unreadable` is its
    * provider's failure (R1), never read as no item. */
+  /** @param {string} me @param {string | null} viewer @param {number} now @returns {ProducerAnswer} */
   #exploreAsks(me, viewer, now) {
     const r = this.#aiUse.exploreAsksPending({ viewer, at: instantOf(now) });
     if (!r || r.ok !== true || r.unreadable === true || !Array.isArray(r.asks)) throw failure("ai-use");
     const { list, truncated } = cut(r.asks.filter((a) => a && filled(a.key) && filled(a.owner)), ACCOUNT_ITEMS_MAX);
+    /** @type {NoticeItem[]} */
     const items = list.map((a) => {
       const o = this.#owner(a.owner, viewer);
       const what = Array.isArray(a.what) ? a.what.filter(filled).join("; ") : filled(a.what) ? a.what : "";
@@ -1073,6 +1508,7 @@ export class NoticeProducers {
      `ai.queue.limitreached`, the overall limit's `.overall`, the per-member limit's `.member`; a use with no
      `ai.use.<use>.inline` key reads `.overall` (J1 (3), as K2720 for ai-use). An entry whose period, day or period end
      cannot be read is no item: ai-use R5 answers each (R3's unjudged refusal is never listed: it reached nothing). */
+  /** @param {string} me @param {string | null} viewer @param {number} now @returns {ProducerAnswer} */
   #limitsReached(me, viewer, now) {
     const r = this.#aiUse.limitsReached({ viewer, at: instantOf(now) });
     if (!r || r.ok !== true || r.unreadable === true || !Array.isArray(r.reached)) throw failure("ai-use");
@@ -1087,6 +1523,7 @@ export class NoticeProducers {
       if (when && date) ok.push({ e, when, date });
     }
     const { list, truncated } = cut(ok, ACCOUNT_ITEMS_MAX);
+    /** @type {NoticeItem[]} */
     const items = list.map(({ e, when, date }) => {
       const o = this.#owner(e.owner, viewer);
       const use = e.scope !== "overall" && e.scope !== "per_member" && hasWords(`ai.use.${e.scope}.inline`) ? e.scope : null;
@@ -1112,11 +1549,13 @@ export class NoticeProducers {
     return { items, facts: { truncated } };
   }
 
+  /** @param {string} me @param {string | null} viewer @param {number} now @returns {ProducerAnswer} */
   #accountsSuspended(me, viewer, now) {
     /* (T48; N996 §5) read from ai-accounts (its R13), which took the account reads from credentials */
     const r = this.#aiAccounts.projectAccountsSuspended({ viewer, at: instantOf(now) });
     if (!Array.isArray(r)) throw failure("ai-accounts");
     const { list, truncated } = cut(r.filter((e) => e && filled(e.key) && filled(e.project)), ACCOUNT_ITEMS_MAX);
+    /** @type {NoticeItem[]} */
     const items = list.map((e) => {
       const fills = { project: this.#titleOf(e.project, viewer) ?? e.project };
       const text = wordsOf("ai.queue.suspended", fills);
@@ -1141,6 +1580,7 @@ export class NoticeProducers {
    *  `group`, `project` or `own` (the `ai.account.*` and `ai.scope.*` keys' last part), `name` a project's name (its
    *  bundle's title when this viewer sees it, else its id), `ref` naming it in an item without naming a member, and
    *  `owner`, R17's `{owner}`: the group's words, the project's name, or "your own account" (only its owner is told). */
+  /** @param {unknown} owner @param {string | null} viewer @returns {AccountOwner} */
   #owner(owner, viewer) {
     const s = typeof owner === "string" ? owner.trim() : "";
     if (s === "group") return { kind: "group", ref: "group", project: null, name: null, owner: wordsOf("ai.owner.group") };
@@ -1153,6 +1593,7 @@ export class NoticeProducers {
   }
 
   /** A bundle's title (a project's name, a question's or a case's) when this viewer sees it, else null. */
+  /** @param {unknown} id @param {string | null} viewer @returns {string | null} */
   #titleOf(id, viewer) {
     if (!filled(id)) return null;
     const gate = viewerPredicate(viewer);
@@ -1165,6 +1606,7 @@ export class NoticeProducers {
   /** R16's `{when}` after "until" (DEC-192 (5)): a day's limit `ai.until.day`; a month's `ai.until.month` with `{month}`
    *  the next period's month from `date.month.*` ("… pause until 1 November"), the period read from `period_start`, else
    *  the local day it was reached; null when neither is read. */
+  /** @param {string} period @param {unknown} start @param {string | null} day @returns {string | null} */
   static #periodEnd(period, start, day) {
     if (period === "day") return untilWords("day");
     const from = dayOf(start) ?? dayOf(day);
@@ -1179,10 +1621,12 @@ export class NoticeProducers {
    * by key, their placeholders filled from the source's own facts (J1 (4)–(6)). A source that throws or refuses
    * contributes no item and is named in `facts.failed`; a source answering more than the bound is cut, `truncated`
    * stated (as R13's). */
+  /** @param {string} me @param {string | null} viewer @param {number} now @returns {ProducerAnswer} */
   #questionFinds(me, viewer, now) {
     const r = this.#questionExplorer.findsFor({ viewer, at: instantOf(now), limit: INVESTIGATION_ITEMS_MAX });
     if (!r || r.ok !== true || !Array.isArray(r.finds)) throw failure("question-explorer");
     const c = cut(r.finds.filter((f) => f && filled(f.key) && filled(f.question)), INVESTIGATION_ITEMS_MAX);
+    /** @type {NoticeItem[]} */
     const items = c.list.map((f) => {
       /* D64 (K2484; DEC-189 (7)): which account paid is answered only to its owners (question-explorer R5): only then the
          label names it, `{owner}` from ai-use R6's `enabled_by`; every other viewer's label names no account or person */
@@ -1203,11 +1647,13 @@ export class NoticeProducers {
     return { items, facts: { truncated: c.truncated || r.truncated === true } };
   }
 
+  /** @param {string} me @param {string | null} viewer @param {number} now @returns {ProducerAnswer} */
   #laterFound(me, viewer, now) {
     const r = this.#steps.laterFound({ viewer, at: instantOf(now) });
     if (!r || r.ok !== true || !Array.isArray(r.found)) throw failure("steps");
     const c = cut(r.found.filter((e) => e && filled(e.key) && filled(e.step)), INVESTIGATION_ITEMS_MAX);
     const zone = this.#zone(), today = NoticeProducers.#localDay(now, zone);
+    /** @type {NoticeItem[]} */
     const items = c.list.map((e) => {
       const qs = Array.isArray(e.questions) ? e.questions.filter(filled) : [];
       /* J1 (4): `{date}` the look's own local day (`looked_at`, steps R23), else the entry's (`at`) */
@@ -1223,11 +1669,13 @@ export class NoticeProducers {
     return { items, facts: { truncated: c.truncated } };
   }
 
+  /** @param {string} me @param {string | null} viewer @param {number} now @returns {ProducerAnswer} */
   #stepsDue(me, viewer, now) {
     const r = this.#steps.stepsDue({ viewer, at: instantOf(now) });
     if (!r || r.ok !== true || !Array.isArray(r.due)) throw failure("steps");
     const today = NoticeProducers.#localDay(now, this.#zone());
     const c = cut(r.due.filter((e) => e && filled(e.key) && filled(e.step) && (e.kind === "past_date" || e.kind === "reminder")), INVESTIGATION_ITEMS_MAX);
+    /** @type {NoticeItem[]} */
     const items = c.list.map((e) => {
       const reminder = e.kind === "reminder";
       return this.#r17Item(me, viewer, now, "OBLIGATION", reminder ? "step-reminder" : "step-date-due", e.key, {
@@ -1239,13 +1687,16 @@ export class NoticeProducers {
       });
     });
     /* R19 (T46; steps R12): `stepsDue` read its 1,000 dated steps or 1,000 reminders: a bound reached is never silent */
-    return { items, facts: { truncated: c.truncated || r.truncated === true, ...(r.undetermined === true ? { undetermined: r.why ?? true } : {}) } };
+    return { items, facts: { truncated: c.truncated || ("truncated" in r && r.truncated === true),
+      ...("undetermined" in r && r.undetermined === true ? { undetermined: r.why ?? true } : {}) } };
   }
 
+  /** @param {string} me @param {string | null} viewer @param {number} now @returns {ProducerAnswer} */
   #costShares(me, viewer, now) {
     const r = this.#steps.costShares({ viewer, at: instantOf(now) });
     if (!r || r.ok !== true || !Array.isArray(r.shares)) throw failure("steps");
     const c = cut(r.shares.filter((e) => e && filled(e.key) && filled(e.step)), INVESTIGATION_ITEMS_MAX);
+    /** @type {NoticeItem[]} */
     const items = c.list.map((e) => {
       const projects = Array.isArray(e.projects) ? e.projects.filter((p) => p && filled(p.id)) : [];
       const totals = e.totals && typeof e.totals === "object" ? e.totals : {};
@@ -1261,11 +1712,13 @@ export class NoticeProducers {
     return { items, facts: { truncated: c.truncated } };
   }
 
+  /** @param {string} me @param {string | null} viewer @param {number} now @returns {ProducerAnswer} */
   #costMessages(me, viewer, now) {
     const r = this.#steps.costMessages({ viewer });
     if (!r || r.ok !== true || !Array.isArray(r.messages)) throw failure("steps");
     const ok = r.messages.filter((m) => m && (Number.isSafeInteger(m.message) || filled(m.message)) && filled(m.step));
     const c = cut(ok, INVESTIGATION_ITEMS_MAX);
+    /** @type {NoticeItem[]} */
     const items = c.list.map((m) => this.#r17Item(me, viewer, now, "FINDING", "step-cost-message", String(m.message), {
       homes: [], at: m.at,
       fills: { step: this.#workOf(m.step, viewer), member: m.writer ?? null, text: m.text ?? "" },
@@ -1276,11 +1729,13 @@ export class NoticeProducers {
     return { items, facts: { truncated: c.truncated } };
   }
 
+  /** @param {string} me @param {string | null} viewer @param {number} now @returns {ProducerAnswer} */
   #milestones(me, viewer, now) {
     const r = this.#investigation.milestonesOverdue({ viewer, at: instantOf(now) });
     if (!r || r.ok !== true || !Array.isArray(r.due)) throw failure("investigation");
     const today = NoticeProducers.#localDay(now, this.#zone());
     const c = cut(r.due.filter((e) => e && filled(e.key) && (e.kind === "overdue" || e.kind === "reminder")), INVESTIGATION_ITEMS_MAX);
+    /** @type {NoticeItem[]} */
     const items = c.list.map((e) => {
       const reminder = e.kind === "reminder";
       return this.#r17Item(me, viewer, now, reminder ? "OBLIGATION" : "FINDING", reminder ? "milestone-reminder" : "milestone-overdue", e.key, {
@@ -1288,17 +1743,19 @@ export class NoticeProducers {
         fills: { milestone: filled(e.name) ? e.name : String(e.milestone ?? ""), date: dayInSentence(dayOf(e.date), today) },
         subject: { kind: "milestone", id: e.milestone ?? null, project: e.project ?? null, name: e.name ?? null, date: e.date ?? null },
         basis: { source: "investigation.milestonesOverdue", key: e.key, kind: e.kind, milestone: e.milestone ?? null,
-                 project: e.project ?? null, date: e.date ?? null, state: e.state ?? null,
+                 project: e.project ?? null, date: e.date ?? null, state: "state" in e ? e.state ?? null : null,
                  detail: localize("notice-producers.index.a_milestone_overdue_is_investigations", "a milestone overdue is investigation's (its R3): told once to each joined participant; a reminder to the member who asked, on its day, and to nobody else.") },
       });
     });
     return { items, facts: { truncated: c.truncated, ...(r.undetermined === true ? { undetermined: r.why ?? true } : {}) } };
   }
 
+  /** @param {string} me @param {string | null} viewer @param {number} now @returns {ProducerAnswer} */
   #quietPrompts(me, viewer, now) {
     const r = this.#investigation.quietPrompts({ viewer, at: instantOf(now) });
     if (!r || r.ok !== true || !Array.isArray(r.prompts)) throw failure("investigation");
     const c = cut(r.prompts.filter((e) => e && filled(e.key) && filled(e.project)), INVESTIGATION_ITEMS_MAX);
+    /** @type {NoticeItem[]} */
     const items = c.list.map((e) => {
       const gaps = Array.isArray(e.gaps) ? e.gaps : [];
       /* J1 (5): `{progress}` the source's own words: the objective, then each gap as it says itself */
@@ -1316,10 +1773,12 @@ export class NoticeProducers {
     return { items, facts: { truncated: c.truncated } };
   }
 
+  /** @param {string} me @param {string | null} viewer @param {number} now @returns {ProducerAnswer} */
   #reviewLeftOut(me, viewer, now) {
     const r = this.#review.reviewCommentsLeftOut({ viewer, limit: INVESTIGATION_ITEMS_MAX });
     if (!r || r.ok !== true || !Array.isArray(r.items)) throw failure("review");
     const c = cut(r.items.filter((e) => e && filled(e.key) && filled(e.case)), INVESTIGATION_ITEMS_MAX);
+    /** @type {NoticeItem[]} */
     const items = c.list.map((e) => this.#r17Item(me, viewer, now, "FINDING", "review-comment-left-out", e.key, {
       homes: filled(e.project) ? [e.project] : [],
       fills: { case: this.#titleOf(e.case, viewer) ?? e.case },
@@ -1333,6 +1792,7 @@ export class NoticeProducers {
   /** R17: one item of `kind`, keyed by its source's key, to this member alone (each source answers the viewer's own), its
    *  summary and detail `queue.<kind>.summary|detail` with `fills`. `options` names the subjects queue's options are asked
    *  for (the subject's own id when not given). */
+  /** @param {string} me @param {string | null} viewer @param {number} now @param {NoticeClass} cls @param {string} kind @param {unknown} key @param {R17Parts} parts @returns {NoticeItem} */
   #r17Item(me, viewer, now, cls, kind, key, { homes = [], due = null, day = null, at = null, extra = {}, fills, subject, basis, options = null }) {
     return {
       id: keyed(cls, kind, key), class: cls, kind, ...extra,
@@ -1350,6 +1810,7 @@ export class NoticeProducers {
 
   /** R17: a step's work as steps answers it this viewer (`step`, its R4), else the step's id (J1 (4)); one read per step
    *  in a read of `noticeItems`. A read that throws is steps' failure. */
+  /** @param {string} step @param {string | null} viewer @returns {string} */
   #workOf(step, viewer) {
     if (!this.#works) this.#works = new Map();
     if (!this.#works.has(step)) {
@@ -1368,6 +1829,7 @@ export class NoticeProducers {
    * member alone: no other member's mark is read for her, and it says nothing of what changed. An entity's `last_changed` is its
    * creation instant, never later than a mark set on it, so none is told. A browse or watchedBy that throws, or answers
    * `undetermined`, is its provider's failure (R1). */
+  /** @param {string} me @param {string | null} viewer @param {number} now @returns {ProducerAnswer} */
   #watchedChanged(me, viewer, now) {
     const watched = [];
     let after = null, truncated = false;
@@ -1382,6 +1844,7 @@ export class NoticeProducers {
       after = r.next;
     }
     const zone = this.#zone(), today = NoticeProducers.#localDay(now, zone);
+    /** @type {NoticeItem[]} */
     const items = [];
     for (const w of watched) {
       if (!w || !filled(w.id) || !filled(w.last_changed)) continue;
@@ -1389,7 +1852,7 @@ export class NoticeProducers {
       if (!Number.isFinite(changed)) continue;
       let who;
       try { who = this.#following.watchedBy(w.id); } catch { throw failure("following"); }
-      if (!who || who.ok !== true || who.undetermined || !Array.isArray(who.watchers)) throw failure("following");
+      if (!who || who.ok !== true || ("undetermined" in who && who.undetermined) || !("watchers" in who) || !Array.isArray(who.watchers)) throw failure("following");
       const mark = who.watchers.find((x) => x && bare(x.member) === me);
       const set = mark && typeof mark.at === "string" && INSTANT.test(mark.at) ? Date.parse(mark.at) : NaN;
       if (!Number.isFinite(set) || !(changed > set)) continue;
@@ -1418,6 +1881,7 @@ export class NoticeProducers {
    * member is active, keyed by the session so queue mints it once and later cycles answer the same item. The read is the
    * window's, as R14's: `since` 90 days, from the first page, following `cursor` to at most the bound. Its
    * subject is the document, its home set the record's project; it names no other member and says nothing of the page. */
+  /** @param {string} me @param {string | null} viewer @param {number} now @returns {ProducerAnswer} */
   #fetchDone(me, viewer, now) {
     if (!this.#active(me)) return { items: [], facts: {} };
     const since = now - FETCH_DONE_DAYS * DAY_MS;
@@ -1432,6 +1896,7 @@ export class NoticeProducers {
       if (r.truncated !== true || r.next === null || r.next === undefined || r.next === after) break;
       after = r.next;
     }
+    /** @type {NoticeItem[]} */
     const items = [];
     const seen = new Set();
     for (const f of done) {
@@ -1466,6 +1931,7 @@ export class NoticeProducers {
    * `FINDING::ingest-stopped::<ingest>` so queue mints it once and a later cycle answers the same item. Its order is the order
    * the ingests were started, not finished, so no `next` is kept between cycles: each read starts at `after` 0 and pages by `next`
    * to at most the bound. The window is 90 days of `finished_at`. A stopped ingest adds the reason's `says`. */
+  /** @param {string} me @param {string | null} viewer @param {number} now @returns {ProducerAnswer} */
   #ingestNotices(me, viewer, now) {
     if (!this.#active(me)) return { items: [], facts: {} };
     const since = now - INGEST_NOTICE_DAYS * DAY_MS;
@@ -1479,6 +1945,7 @@ export class NoticeProducers {
       if (r.next === null || r.next === undefined || r.next === after || r.items.length === 0) break;
       after = r.next;
     }
+    /** @type {NoticeItem[]} */
     const items = [];
     const seen = new Set();
     for (const g of done) {
@@ -1521,6 +1988,7 @@ export class NoticeProducers {
    * start and pages by `next` to at most the bound; the window is 90 days of `ended_at`. A row still being read has no ended state and
    * is never told. Its subject is the document (its home as provenance gives it), its door "Open the document"; the words are stand-ins
    * keyed through `localize`, the rows owed named in the job record. With no `deps.readingsEnded` it contributes none and names none. */
+  /** @param {string} me @param {string | null} viewer @param {number} now @returns {ProducerAnswer} */
   #readingsEnded(me, viewer, now) {
     const ended = this.#deps.readingsEnded;
     if (typeof ended !== "function") return { items: [], facts: {} };
@@ -1536,6 +2004,7 @@ export class NoticeProducers {
       if (r.next === null || r.next === undefined || r.next === after || r.rows.length === 0) break;
       after = r.next;
     }
+    /** @type {NoticeItem[]} */
     const items = [];
     const seen = new Set();
     const count = (v) => (Number.isSafeInteger(v) && v >= 0 ? v : 0);
@@ -1579,16 +2048,19 @@ export class NoticeProducers {
   }
 
   /** R14: whether this member is active (membership's member facts); a membership that throws is its failure. */
+  /** @param {string} me @returns {boolean} */
   #active(me) {
     try { return (this.#membership.memberFacts(me) || {}).status === "active"; } catch { throw failure("membership"); }
   }
 
   /** R13–R17: the profile's time zone (the jurisdiction view's), or null when none is held; read once a read of
    *  `noticeItems` (R17 asks it for each dated item). */
+  /** @returns {string | null} */
   #zone() {
     if (this.#zoneRead === undefined) this.#zoneRead = this.#readZone();
     return this.#zoneRead;
   }
+  /** @returns {string | null} */
   #readZone() {
     try {
       /* K5292 (jurisdictions R98): the team's governing zone (its stated `team_time_zone`, else the profiles') first */
@@ -1610,15 +2082,18 @@ export class NoticeProducers {
   /** R16, R17: the local day of an instant (ms, or an ISO date-time, its fraction of a second or offset read as the same
    *  instant, since civil-time reads only whole-second UTC) in `zone` (civil-time), the UTC day when none is held; null when
    *  it is no instant (a sentence then says no day, never a word of this module's own). */
+  /** @param {unknown} at @param {string | null | undefined} zone @returns {string | null} */
   static #localDay(at, zone) {
     const ms = typeof at === "number" ? at : typeof at === "string" && INSTANT.test(at) ? Date.parse(at) : NaN;
     const t = Number.isFinite(ms) ? instantOf(ms) : at;
+    if (typeof t !== "string") return null;       /* civil-time reads a string only (it throws on any other) */
     try { const d = localDay(t, zone || "UTC"); if (typeof d === "string") return d; } catch { /* below */ }
     return null;
   }
 
   /** R13, R14, R15: the local day of an instant in `zone`, as `following` reads it; null when it is no instant civil-time
    *  reads (R26: such a day is not written, never as ISO text). */
+  /** @param {unknown} at @param {string | null | undefined} zone @returns {string | null} */
   static #localDate(at, zone) {
     return NoticeProducers.#localDay(at, zone);
   }
@@ -1627,6 +2102,7 @@ export class NoticeProducers {
    *  year (`date.daymonthyear`) and `{time}` the local clock (`time.clock`, `time.am`, `time.pm`; civil-time's `localClock`,
    *  R30), in `zone`; with no zone held, the UTC reading and "UTC" after it. Null when the instant cannot be read (never
    *  raw text). */
+  /** @param {unknown} at @param {string | null} zone @returns {string | null} */
   static #timeAt(at, zone) {
     const ms = typeof at === "string" && INSTANT.test(at) ? Date.parse(at) : NaN;
     if (!Number.isFinite(ms)) return null;
@@ -1634,7 +2110,7 @@ export class NoticeProducers {
     const date = dayInSentence(NoticeProducers.#localDay(ms, z), null);
     let wall = null;
     try { wall = localClock(instantOf(ms), z); } catch { wall = null; }
-    if (!date || !wall || !Number.isInteger(wall.hour) || !Number.isInteger(wall.minute)) return null;
+    if (!date || !wall || !("hour" in wall) || !Number.isInteger(wall.hour) || !Number.isInteger(wall.minute)) return null;
     const minute = String(wall.minute).padStart(2, "0");
     const clock = wordsOf("time.clock", { hour: String(wall.hour % 12 || 12), minute, ampm: wordsOf(wall.hour < 12 ? "time.am" : "time.pm") });
     const moment = wordsOf("time.at", { date, time: clock });
@@ -1642,11 +2118,14 @@ export class NoticeProducers {
   }
 }
 
+/** @type {WeakMap<NoticeStorage, NoticeProducers>} */
 const OF = new WeakMap();
 
-/** The one producers instance for this host's storage (`host`, or the storage itself). It registers nothing. */
+/** The one producers instance for this host's storage (`host`, or the storage itself). It registers nothing.
+ *  @param {NoticeHost} host @param {NoticeProducersDeps | null} [deps] @returns {NoticeProducers} */
 export function noticeProducersOf(host, deps = {}) {
-  const storage = host && host.storage ? host.storage : host;
+  /* the host's storage; a bare storage handed in is its own (the code reads both; the domain stated is the host) */
+  const storage = /** @type {NoticeStorage} */ (host && host.storage ? host.storage : host);
   let p = OF.get(storage);
   if (!p) {
     p = new NoticeProducers({ host, storage, deps });
