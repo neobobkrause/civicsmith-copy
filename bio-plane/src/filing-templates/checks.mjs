@@ -223,9 +223,9 @@ export const FILING_TEMPLATE_CHECKS = Object.freeze({
   },
 });
 
-/** The rows, read by a code a caller names (the same table, each row a `CheckRow`).
- *  @type {{readonly [code: string]: CheckRow}} */
-const BY_CODE = FILING_TEMPLATE_CHECKS;
+/** A code this module answers: one of the table's own keys. @typedef {keyof typeof FILING_TEMPLATE_CHECKS} CheckCode */
+/** @param {string} key @returns {key is CheckCode} */
+const isCode = (key) => Object.prototype.hasOwnProperty.call(FILING_TEMPLATE_CHECKS, key);
 
 /** The row a code names, or null for a code this module does not answer. The code is read as a property key is
  *  (`String`, as `hasOwnProperty` reads it), so any value may be asked.
@@ -233,5 +233,5 @@ const BY_CODE = FILING_TEMPLATE_CHECKS;
  *  @returns {CheckRow | null} */
 export function rowOf(code) {
   const key = String(code);
-  return Object.prototype.hasOwnProperty.call(BY_CODE, key) ? BY_CODE[key] ?? null : null;
+  return isCode(key) ? FILING_TEMPLATE_CHECKS[key] : null;
 }

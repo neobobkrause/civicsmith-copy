@@ -44,7 +44,7 @@ import { FILING_BLANKS, FILING_TEXT_MAX, blanksOf } from "./blanks.mjs";
 import { word, localize } from "../setup-words/index.mjs";
 import { FILING_TEMPLATE_CHECKS, rowOf } from "./checks.mjs";
 import { FILING_TEMPLATES_TABLES, FILING_TEMPLATES_MINT_SEED, migrateFilingTemplates } from "./schema.mjs";
-/** @import { RecordCore, SqlHandle, SqlValue, Row, MintExhausted } from '../record-core/index.mjs' */
+/** @import { RecordCore, RecordStorage, SqlHandle, SqlValue, Row, MintExhausted } from '../record-core/index.mjs' */
 /** @import { Membership } from '../membership/index.mjs' */
 /** @import { Profile, ActionKind, Template as ProfileTemplate } from '../../../jurisdictions/types.mjs' */
 /** @import { ProposalLabel } from '../record-grammar/labels.mjs' */
@@ -99,9 +99,11 @@ import { FILING_TEMPLATES_TABLES, FILING_TEMPLATES_MINT_SEED, migrateFilingTempl
 /** R9: one review of a group version, marked whether it stands.
  *  @typedef {{kind: string, outcome: string, scope: string, comment: string | null, sha: string, at: string,
  *    reviewer: GrantReviewer | MemberReviewer, stands: boolean}} Review */
+/** R15: a profile review's reviewer, as the profile names them. @typedef {{name: string, organisation?: string,
+ *    credential?: string, credential_says?: string}} ProfileReviewer */
 /** R15: one review a profile template carries, as the profile states it.
  *  @typedef {{kind: string, outcome: string, scope: string, comment: null, at: string | null, stands: true,
- *    reviewer: {name: string, organisation?: string, credential?: string, credential_says?: string}}} ProfileReview */
+ *    reviewer: ProfileReviewer}} ProfileReview */
 /** What `#summary` counts: a review's `kind` and `outcome`, and whether it stands on a sha.
  *  @typedef {{kind: string, outcome: string, stands: boolean, sha?: string}} Counted */
 /** R9, R10: the standing reviews counted by kind and by outcome; a kind or outcome outside these is counted under its
@@ -203,8 +205,9 @@ import { FILING_TEMPLATES_TABLES, FILING_TEMPLATES_MINT_SEED, migrateFilingTempl
  *  @typedef {{kind: "grant", id: string, name: string, organisation: string}
  *    | {kind: "run", id: string, name: string, label: ProposalLabel<string>}
  *    | {kind: "member", id: string, name: string}} Commenter */
-/** R13: a comment's author as stored or as acting, read for its attribution.
- *  @typedef {{kind: string, id: string, name: string, organisation?: string | null, label?: ProposalLabel<string>}} CommentBy */
+/** R13: a comment's author as stored. @typedef {{kind: string, id: string, name: string, organisation: string | null,
+ *    label?: undefined}} StoredCommenter */
+/** R13: a comment's author as acting or as stored, read for its attribution. @typedef {Commenter | StoredCommenter} CommentBy */
 /** R13: a comment's attribution. @typedef {{kind: "grant", grant: string, name: string, organisation: string | null | undefined}
  *    | {kind: "run", label: ProposalLabel<string>} | {kind: "member", id: string, name: string}} CommentAuthor */
 /** R13: a comment recorded. @typedef {{ok: true, comment: {template: string, version: string, text: string, note: boolean,
@@ -265,7 +268,6 @@ import { FILING_TEMPLATES_TABLES, FILING_TEMPLATES_MINT_SEED, migrateFilingTempl
  *    templateread: () => TemplateReadAnswer | TemplateRefusal | NoTemplateGrant}} TemplatesOps */
 /** What R1's judge is handed: the template's own fields (a proposal for a kind hands its kind alone, R6).
  *  @typedef {{kind: unknown, use?: unknown, profiles?: Profiles, name?: unknown, project?: string | null}} ShapeArgs */
-/** What a list adds to a template's head. @typedef {{written_for?: boolean, versions?: Listed[]}} HeadExtra */
 
 /** The fields a refusal of this module names beside its code and sentence; a caller of `blankUnknownRefusal` or
  *  `rfcQuotingRefusal` adds its own among them (`filings` names its `filing`).
@@ -333,9 +335,10 @@ const isJson = (v) => v === null || typeof v === "string" || typeof v === "numbe
 /** JSON text read back, or null when it is none (a value is read as `JSON.parse` reads it, as text).
  *  @param {unknown} s @returns {Json} */
 const parse = (s) => { try { const v = JSON.parse(String(s)); return isJson(v) ? v : null; } catch { return null; } };
-/** A JSON object read back, or none: what a JSON column of this module's holds when it holds an object.
- *  @param {Json} v @returns {JsonFields | null} */
-const fieldsOf = (v) => (v !== null && typeof v === "object" && !Array.isArray(v) ? v : null);
+/** A JSON object read back, member by member: what a JSON column of this module's holds when it holds an object, else no
+ *  members (as `(v || {})` reads it, a JSON column of this module's holding an object or nothing).
+ *  @param {Json} v @returns {JsonFields} */
+const fieldsOf = (v) => (v !== null && typeof v === "object" && !Array.isArray(v) ? v : {});
 /** A list a caller hands in, read item by item; null for anything that is not one.
  *  @param {unknown} v @returns {unknown[] | null} */
 const itemsOf = (v) => (Array.isArray(v) ? v : null);
@@ -485,11 +488,12 @@ export function parseVersionId(v) {
   return m ? { template: String(m[1]), version: Number(m[2]) } : null;
 }
 
-/** A Durable Object's storage, as this module reads it: its SQL handle. @typedef {{readonly sql: SqlHandle}} TemplatesStorage */
+/** A Durable Object's storage, as this module and record-core read it: its SQL handle (and record-core's transaction).
+ *  @typedef {RecordStorage & {readonly sql: SqlHandle}} TemplatesStorage */
 /** The instance bindings this module reads: the instance clock, milliseconds, where the environment sets one.
  *  @typedef {{readonly BIO_NOW_MS?: string | number}} TemplatesEnv */
 /** The host this module is reached on: a Durable Object's state, its storage and bindings.
- *  @typedef {{readonly storage: TemplatesStorage, readonly env?: TemplatesEnv | null}} TemplatesHost */
+ *  @typedef {{storage: TemplatesStorage, readonly env?: TemplatesEnv | null}} TemplatesHost */
 /** The profiles R1 and R15 read, by id (`jurisdictions`' `get`, or a test's own).
  *  @typedef {{readonly get: (id: string) => Profile | null}} ProfileReader */
 /** What `filingTemplatesOf` is handed beside the host, each reached on the same host unless given.
@@ -737,7 +741,12 @@ export class FilingTemplates {
     const ev = (e) => this.#one(`SELECT actor, actor_name, detail, at FROM tpl_events WHERE template_id=? AND version IS NULL
                                   AND event=? ORDER BY eid LIMIT 1`, r.template_id, e);
     /** @param {Row | null} e @returns {Ending | null} */
-    const end = (e) => (e ? { by: { id: textOf(e.actor), name: textOf(e.actor_name) }, at: textOf(e.at), ...(fieldsOf(parse(e.detail)) || {}) } : null);
+    const end = (e) => {
+      if (!e) return null;
+      /** @type {Ending} */
+      const head = { by: { id: textOf(e.actor), name: textOf(e.actor_name) }, at: textOf(e.at) };
+      return { ...head, ...fieldsOf(parse(e.detail)) };
+    };
     const w = ev("widened"), x = ev("retired");
     const profiles = profilesOf(r.profiles);
     return { id: textOf(r.template_id), origin: groupOrigin(r.origin), kind: textOrNull(r.kind), use: textOf(r.use), profiles,
@@ -836,17 +845,18 @@ export class FilingTemplates {
   /** @param {string} tid @param {number} n @returns {Review[]} */
   #reviews(tid, n) {
     const rows = this.#rows(`SELECT * FROM tpl_reviews WHERE template_id=? AND version=? ORDER BY rvid`, tid, n);
-    /** @type {Map<string, SqlValue | undefined>} */
-    const latest = new Map();
+    const latest = new Map(/** @type {Array<[string, SqlValue | undefined]>} */ ([]));
     for (const r of rows) latest.set(`${r.kind}|${r.reviewer}|${r.sha}`, r.rvid);
-    return rows.map((r) => ({
-      kind: textOf(r.kind), outcome: textOf(r.outcome), scope: textOf(r.scope), comment: textOrNull(r.comment), sha: textOf(r.sha),
-      at: textOf(r.at),
-      reviewer: r.kind === "professional"
-        ? { grant: textOf(r.reviewer), name: textOf(r.reviewer_name), organisation: textOrNull(r.organisation),
-            credential: textOrNull(r.credential), credential_says: word("filing-templates.credential_says.reviewer_stated_verified") }
-        : { id: textOf(r.reviewer), name: textOf(r.reviewer_name), expertise: parse(r.expertise) || [] },
-      stands: latest.get(`${r.kind}|${r.reviewer}|${r.sha}`) === r.rvid }));
+    return rows.map((r) => {
+      /** @type {GrantReviewer | MemberReviewer} */
+      let reviewer;
+      if (r.kind === "professional")
+        reviewer = { grant: textOf(r.reviewer), name: textOf(r.reviewer_name), organisation: textOrNull(r.organisation),
+                     credential: textOrNull(r.credential), credential_says: word("filing-templates.credential_says.reviewer_stated_verified") };
+      else reviewer = { id: textOf(r.reviewer), name: textOf(r.reviewer_name), expertise: parse(r.expertise) || [] };
+      return { kind: textOf(r.kind), outcome: textOf(r.outcome), scope: textOf(r.scope), comment: textOrNull(r.comment), sha: textOf(r.sha),
+               at: textOf(r.at), reviewer, stands: latest.get(`${r.kind}|${r.reviewer}|${r.sha}`) === r.rvid };
+    });
   }
   /* A kind or outcome outside the summary's own is counted under its name, from nothing (NaN), as `+=` counts it. */
   /** @param {Counted[]} reviews @param {string | null} sha @returns {Summary} */
@@ -877,6 +887,15 @@ export class FilingTemplates {
                                ORDER BY cid`, tid, n).map((a) => ({ text: textOf(a.text), by: { id: textOf(a.author), name: textOf(a.author_name) }, at: textOf(a.at) }));
   }
 
+  /* R10: an approval event as a version reads it: who and when, with its detail as stored. */
+  /** @param {EventRow | null} ap @returns {Approval | null} */
+  #approval(ap) {
+    if (!ap) return null;
+    /** @type {Approval} */
+    const head = { by: { id: ap.actor, name: ap.actor_name }, at: ap.at };
+    return { ...head, ...fieldsOf(parse(ap.detail)) };
+  }
+
   /* R2: one version whole, with its attribution (R5, R9, R10, R12, R16). A group version is read only once resolved
      (its row and its first revision are written together, R2). */
   /** @param {Template} t @param {number} n @param {EventRow[]} events @returns {VersionView} */
@@ -897,9 +916,9 @@ export class FilingTemplates {
       notes: this.#notes(t.id, n), author: { id: textOf(v.author), name: textOf(v.author_name) },
       contributors: this.#contributors(t.id, n), derived_from: parse(v.derived_from), reviews,
       reviews_summary: FilingTemplates.#summary(reviews, rev.sha),
-      approved: ap ? { by: by(ap), at: ap.at, ...(fieldsOf(parse(ap.detail)) || {}) } : null,
-      updated_by: up ? versionId(t.id, fieldsOf(parse(up.detail))?.by) : null,
-      ended: wd ? { ending: "withdrawn", by: by(wd), at: wd.at, reason: fieldsOf(parse(wd.detail))?.reason ?? null }
+      approved: this.#approval(ap),
+      updated_by: up ? versionId(t.id, fieldsOf(parse(up.detail)).by) : null,
+      ended: wd ? { ending: "withdrawn", by: by(wd), at: wd.at, reason: fieldsOf(parse(wd.detail)).reason ?? null }
         : t.retired ? { ending: "retired", ...t.retired } : null,
       submitted: sub ? { by: by(sub), at: sub.at } : null,
       reviewers: this.#rows(`SELECT member, member_name, asked_by, asked_name, at FROM tpl_reviewers WHERE template_id=? AND version=?
@@ -908,9 +927,10 @@ export class FilingTemplates {
                        at: textOf(r.at) })),
       revisions: this.#rows(`SELECT sha, author, author_name, adopted, at FROM tpl_revisions WHERE template_id=? AND version=?
                               ORDER BY rid`, t.id, n)
-        .map((r) => {
+        .map(/** @returns {RevisionListed} */ (r) => {
           const sha = textOf(r.sha), by = { id: textOf(r.author), name: textOf(r.author_name) }, at = textOf(r.at);
-          return r.adopted ? { sha, by, adopted: textOf(r.adopted), at } : { sha, by, at };
+          if (r.adopted) return { sha, by, adopted: textOf(r.adopted), at };
+          return { sha, by, at };
         }),
       created_at: textOf(v.created_at),
     };
@@ -920,10 +940,16 @@ export class FilingTemplates {
   #profileVersion(t) {
     const p = t.profileTemplate;
     /** @type {ProfileReview[]} */
-    const reviews = (Array.isArray(p.reviews) ? p.reviews : []).map((r) => ({
-      kind: r.kind, outcome: r.outcome, scope: r.scope, comment: null, at: r.at ?? null, stands: true,
-      reviewer: { name: r.reviewer, ...(r.organisation ? { organisation: r.organisation } : {}),
-                  ...(r.credential ? { credential: r.credential, credential_says: word("filing-templates.credential_says.profile_states_verified") } : {}) } }));
+    const reviews = (Array.isArray(p.reviews) ? p.reviews : []).map((r) => {
+      /** @type {ProfileReviewer} */
+      const reviewer = { name: r.reviewer };
+      if (r.organisation) reviewer.organisation = r.organisation;
+      if (r.credential) {
+        reviewer.credential = r.credential;
+        reviewer.credential_says = word("filing-templates.credential_says.profile_states_verified");
+      }
+      return { kind: r.kind, outcome: r.outcome, scope: r.scope, comment: null, at: r.at ?? null, stands: true, reviewer };
+    });
     const n = Number(p.version);
     return {
       id: versionId(t.id, n), template: t.id, version: n, text: p.text, sha: sha256HexSync(p.text), state: "approved",
@@ -947,10 +973,12 @@ export class FilingTemplates {
              created_at: view.created_at, ...(view.updated_by ? { updated_by: view.updated_by } : {}),
              ...(view.ended ? { ended: view.ended } : {}), ...(isDefault ? { default: true } : {}) };
   }
-  /** @param {Template} t @param {HeadExtra} [extra] @returns {Head} */
-  static #head(t, extra = {}) {
-    return { id: t.id, kind: t.kind, use: t.use, profiles: t.profiles, name: t.name, scope: t.scope, origin: t.origin,
-             ...(t.retired ? { retired: t.retired } : {}), ...extra };
+  /** @param {Template} t @returns {Head} */
+  static #head(t) {
+    /** @type {Head} */
+    const head = { id: t.id, kind: t.kind, use: t.use, profiles: t.profiles, name: t.name, scope: t.scope, origin: t.origin };
+    if (t.retired) head.retired = t.retired;
+    return head;
   }
 
   /* ================================================================ the judges (R1, R2, R12) */
@@ -1174,8 +1202,9 @@ export class FilingTemplates {
       if (typeof notes === "string")
         this.sql.exec(`INSERT INTO tpl_notes (template_id, version, bundle_id, text, author, author_name, carried, at)
                        VALUES (?,?,?,?,?,?,0,?)`, t.id, n, t.bundle_id, notes, member, name_, at);
-      return { ok: true, version: versionId(t.id, n), sha, state: "draft", ...(p ? { adopted: p.proposal_id } : {}),
-               revisions: this.#count(`SELECT COUNT(*) AS c FROM tpl_revisions WHERE template_id=? AND version=?`, t.id, n) };
+      const revisions = this.#count(`SELECT COUNT(*) AS c FROM tpl_revisions WHERE template_id=? AND version=?`, t.id, n);
+      if (p) return { ok: true, version: versionId(t.id, n), sha, state: "draft", adopted: p.proposal_id, revisions };
+      return { ok: true, version: versionId(t.id, n), sha, state: "draft", revisions };
     });
   }
 
@@ -1487,7 +1516,9 @@ export class FilingTemplates {
     const at = this.#when();
     const prev = this.#latestApproved(t, events);
     return this.record.transact(() => {
-      const detail = { tier, tier_words: RISK_TIERS[tier] ?? null, profiles: t.profiles, reason: why, sha };
+      /** @type {"1" | "2" | "3" | "undetermined"} the tier as `RISK_TIERS` keys it */
+      const tierKey = tier === "undetermined" ? "undetermined" : tier === 1 ? "1" : tier === 2 ? "2" : "3";
+      const detail = { tier, tier_words: RISK_TIERS[tierKey] ?? null, profiles: t.profiles, reason: why, sha };
       this.sql.exec(`INSERT INTO tpl_events (template_id, version, bundle_id, event, actor, actor_name, detail, at)
                      VALUES (?,?,?,?,?,?,?,?)`, t.id, n, t.bundle_id, "approved", member, name_, json(detail), at);
       if (prev !== null && prev !== n)
@@ -1544,7 +1575,7 @@ export class FilingTemplates {
     const e = state === "withdrawn" ? events.find((x) => x.version === n && x.event === "withdrawn") : undefined;
     if (e) {
       return refuse("TEMPLATE_ALREADY_ENDED", localize("filing-templates.index.the_version_was_already_withdrawn", "the version was already withdrawn"), { version: versionId(t.id, n),
-        ended: { ending: "withdrawn", by: { id: e.actor, name: e.actor_name }, at: e.at, reason: fieldsOf(parse(e.detail))?.reason ?? null } });
+        ended: { ending: "withdrawn", by: { id: e.actor, name: e.actor_name }, at: e.at, reason: fieldsOf(parse(e.detail)).reason ?? null } });
     }
     /* END DEC-49 REGION is-template-retire */
     const at = this.#when();
@@ -1683,9 +1714,11 @@ export class FilingTemplates {
       else pick = t.retired ? [] : numbers.filter((n) => stateOf(n) === st);
       if (!pick.length) continue;
       const dflt = !st || st === "offered" ? this.#latestApproved(t, events) : null;
-      out.push(FilingTemplates.#head(t, {
-        ...(p ? { written_for: t.profiles !== "general" && t.profiles.includes(p) } : {}),
-        versions: pick.slice().reverse().map((n) => this.#listed(this.#versionView(t, n, events), n === dflt)) }));
+      /* the head, then what the list adds to it, in this order */
+      const head = FilingTemplates.#head(t);
+      if (p) head.written_for = t.profiles !== "general" && t.profiles.includes(p);
+      head.versions = pick.slice().reverse().map((n) => this.#listed(this.#versionView(t, n, events), n === dflt));
+      out.push(head);
     }
     return { ok: true, state: st || "offered", kind: k, profile: p, use: u, templates: out.slice(0, TEMPLATES_FOR_MAX),
              truncated: out.length > TEMPLATES_FOR_MAX };
@@ -1794,10 +1827,12 @@ export class FilingTemplates {
     const state = n === null ? null : t.origin === "profile" ? "approved" : this.#stateOf(events, n);
     /* DEC-49 REGION is-offered-version */
     /* `state` is null exactly when `n` is */
-    if (n === null || state === null || !OFFERED.includes(state))
-      return refuse("TEMPLATE_NOT_OFFERED", n === null ? (version ? localize("filing-templates.index.no_such_version_of_this_template", "no such version of this template") : localize("filing-templates.index.the_template_has_no_approved_version", "the template has no approved version"))
-        : localize("filing-templates.index.the_version_is_state_only", "the version is {state}: only an approved or updated version is offered", { state: String(state) }),
-        { template: t.id, ...(n !== null ? { version: versionId(t.id, n), state } : {}) });
+    if (n === null || state === null)
+      return refuse("TEMPLATE_NOT_OFFERED", version ? localize("filing-templates.index.no_such_version_of_this_template", "no such version of this template") : localize("filing-templates.index.the_template_has_no_approved_version", "the template has no approved version"),
+        { template: t.id });
+    if (!OFFERED.includes(state))
+      return refuse("TEMPLATE_NOT_OFFERED", localize("filing-templates.index.the_version_is_state_only", "the version is {state}: only an approved or updated version is offered", { state: String(state) }),
+        { template: t.id, version: versionId(t.id, n), state });
     /* END DEC-49 REGION is-offered-version */
     const view = this.#versionView(t, n, events);
     const { id, version: number, ...meta } = this.#listed(view, n === latest);
@@ -1876,8 +1911,7 @@ export class FilingTemplates {
                             AND x.version=r.version ORDER BY x.rid DESC LIMIT 1))
         ${seek.sql}
       ORDER BY vid, r.member`, ...seek.args);
-    /** @type {Map<SqlValue | undefined, Template | null>} */
-    const seen = new Map();
+    const seen = new Map(/** @type {Array<[SqlValue | undefined, Template | null]>} */ ([]));
     /** @type {ReviewAsked[]} */
     const items = [];
     let truncated = false;
@@ -1911,7 +1945,7 @@ export class FilingTemplates {
                                (SELECT 1 FROM tpl_templates t WHERE t.migrated_from=f.template_id) ORDER BY f.at, f.template_id`);
     let migrated = 0;
     for (const f of rows) {
-      const project = str(fieldsOf(parse(f.basis))?.project);
+      const project = str(fieldsOf(parse(f.basis)).project);
       const bundle = project || str(f.action_id);
       const member = this.#member(f.author) || str(f.author) || "unrecorded";
       const name_ = this.#nameOf(member);
@@ -2023,29 +2057,29 @@ export function filingTemplatesOps(m, url, body) {
   return {
     templatedraft: () => m.templateDraft({ template: pick("template"), project: pick("project"), kind: pick("kind"), use: pick("use"),
       profiles: pick("profiles"), name: pick("name"), text: b.text, from: pick("from"), notes: b.notes ?? null,
-      author: q("author"), via: "op", ...stamps }),
+      author: q("author"), via: "op", viewer: stamps.viewer }),
     templaterevise: () => m.templateRevise({ version: pick("version"), text: b.text, adopt: pick("adopt"), notes: b.notes ?? null,
-      author: q("author"), ...stamps }),
+      author: q("author"), viewer: stamps.viewer }),
     templatepropose: () => m.templatePropose({ template: pick("template"), kind: pick("kind"), text: b.text, why: b.why ?? null,
-      run: pick("run"), model: pick("model"), skill_pack: pick("skill_pack"), proposer: q("author"), ...stamps }),
-    templatesubmit: () => m.templateSubmit({ version: pick("version"), reviewers: pick("reviewers"), author: q("author"), ...stamps }),
+      run: pick("run"), model: pick("model"), skill_pack: pick("skill_pack"), proposer: q("author"), viewer: stamps.viewer }),
+    templatesubmit: () => m.templateSubmit({ version: pick("version"), reviewers: pick("reviewers"), author: q("author"), viewer: stamps.viewer }),
     templatereviewgrant: () => m.templateReviewGrant({ version: pick("version"), recipient: pick("recipient"),
-      organisation: pick("organisation"), by: q("author"), ...door, ...stamps }),
-    templategrantrevoke: () => m.templateGrantRevoke({ grant: pick("grant"), by: q("author"), ...stamps }),
+      organisation: pick("organisation"), by: q("author"), secretSha: door.secretSha, viewer: stamps.viewer }),
+    templategrantrevoke: () => m.templateGrantRevoke({ grant: pick("grant"), by: q("author"), viewer: stamps.viewer }),
     templatereview: () => m.templateReview({ version: pick("version"), outcome: pick("outcome"), scope: pick("scope"),
-      comment: b.comment ?? null, credential: pick("credential"), sha: pick("sha"), author: q("author"), ...door, ...stamps }),
+      comment: b.comment ?? null, credential: pick("credential"), sha: pick("sha"), author: q("author"), secretSha: door.secretSha, viewer: stamps.viewer }),
     templateapprove: () => m.templateApprove({ version: pick("version"), widen: pick("widen") ?? false, reason: b.reason ?? null,
-      by: q("author"), ...stamps }),
+      by: q("author"), viewer: stamps.viewer }),
     templateretire: () => m.templateRetire({ template: pick("template"), version: pick("version"), reason: b.reason ?? null,
-      by: q("author"), ...stamps }),
+      by: q("author"), viewer: stamps.viewer }),
     templatecomment: () => m.templateComment({ template: pick("template"), version: pick("version"), text: b.text ?? null,
-      note: pick("note") ?? false, author: q("author"), ...door, ...stamps }),
+      note: pick("note") ?? false, author: q("author"), secretSha: door.secretSha, viewer: stamps.viewer }),
     /* control-plane R59: the template doors take a POST, so the two reads take their arguments from the body too */
     templatecomments: () => m.templateComments({ template: pick("template"), version: pick("version"), limit: pick("limit"),
-      author: q("author"), ...door, ...stamps }),
-    templates: () => m.templatesFor({ kind: q("kind"), profile: q("profile"), use: q("use"), state: q("state"), ...stamps }),
+      author: q("author"), secretSha: door.secretSha, viewer: stamps.viewer }),
+    templates: () => m.templatesFor({ kind: q("kind"), profile: q("profile"), use: q("use"), state: q("state"), viewer: stamps.viewer }),
     /* R34: a member's session reads a template's text by its handle; no digest is read, so no grant's door reaches it */
-    templatebyhandle: () => m.templateByHandle({ name: pick("name"), project: pick("project"), version: pick("version"), ...stamps }),
-    templateread: () => m.templateRead({ template: pick("template"), version: pick("version"), author: q("author"), ...door, ...stamps }),
+    templatebyhandle: () => m.templateByHandle({ name: pick("name"), project: pick("project"), version: pick("version"), viewer: stamps.viewer }),
+    templateread: () => m.templateRead({ template: pick("template"), version: pick("version"), author: q("author"), secretSha: door.secretSha, viewer: stamps.viewer }),
   };
 }
