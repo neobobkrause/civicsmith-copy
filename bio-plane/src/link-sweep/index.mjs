@@ -73,6 +73,11 @@ export { LINK_SWEEP_SCHEMA, LINK_SWEEP_TABLES, migrateLinkSweep } from "./schema
 /** @type {WeakMap<object, LinkSweep>} */
 const instances = new WeakMap();
 
+/** The storage `host.storage ? host.storage : host` answers, handed on as it is: its kind left unstated, since the
+ *  `: host` branch is no storage and only a change at run time could drop it (ARCH: a conversion leaves unstated what
+ *  it cannot yet take; PR 2039). @param v */
+const unstated = (v) => v;
+
 /** K61: the one LinkSweep for this object's storage, created on the first call; `deps` is read on that call only.
  *  @param {LinkSweepHost} host
  *  @param {LinkSweepOfDeps} [deps] absent is none given
@@ -90,7 +95,7 @@ export function linkSweepOf(host, deps) {
     /** A thunk answering `given` when it was given, else `make()`'s answer, made on the first call and kept.
      *  @template {object} T @param {T | null | undefined} given @param {() => T} make @returns {() => T} */
     const lazy = (given, make) => { /** @type {T | null} */ let v = given || null; return () => (v ||= make()); };
-    s = new LinkSweep({ storage: d.storage || storage, record, membership, promotion, now: d.now || null,
+    s = new LinkSweep({ storage: unstated(d.storage || storage), record, membership, promotion, now: d.now || null,
       capture: lazy(d.capture, () => captureOf(host)),
       observationLog: lazy(d.observationLog, () => observationLogOf(host, { record, membership })),
       projectStage: lazy(d.projectStage, () => projectStageOf(host, { record, membership })),

@@ -225,9 +225,11 @@ export function world({ evidence = true, captureRequests = undefined } = {}) {
   const cr = captureRequests === undefined ? recorded() : captureRequests;
   const mon = monitoringOf(host, { record, membership, promotion, capture, observationLog: obs, governor: gov, env: {},
     now: () => clock.ms, intent: null, publication: null, projectStage });
+  /* the project-stage stand-in and the recording capture-requests are not the providers' own kinds (each records its calls): each
+     kind is left unstated where it is handed (ARCH, PR 2039) */
   /** @type {LinkSweep} */
-  const s = linkSweepOf(host, { record, membership, promotion, capture, observationLog: obs, projectStage, monitoring: mon,
-    ...(cr ? { captureRequests: cr } : {}), now: () => clock.ms });
+  const s = linkSweepOf(host, { record, membership, promotion, capture, observationLog: obs, projectStage: unstated(projectStage), monitoring: mon,
+    ...(cr ? { captureRequests: unstated(cr) } : {}), now: () => clock.ms });
   let n = 0;
   const w = {
     st, host, record, membership, promotion, capture, obs, gov, bkt, s, mon, clock, stages, projectStage, captureRequests: cr,

@@ -10,7 +10,8 @@
  * one of each. */
 
 import { stampInstant } from "../record-core/index.mjs";
-import { isMachineIdentity, createSha256 } from "../record-grammar/index.mjs";
+import { isMachineIdentity, createSha256, OBJECT_TYPES } from "../record-grammar/index.mjs";
+import { MONITOR_AUTHOR, MONITOR_VIEWER, MONITOR_CADENCE_MS } from "../monitoring/index.mjs";
 import { normalizeAddress } from "../subresources.mjs";
 import { listFormats, detectFormat } from "../formats.mjs";
 import { SWEEP_CADENCES, sweepRefusal } from "./checks.mjs";
@@ -126,14 +127,14 @@ export const SWEEP_TICK_BATCH = 5;
 export const SWEEP_RUNS_SHOWN = 20;
 export const ANOMALY_MIN_RUNS = 4, ANOMALY_WINDOW = 8, ANOMALY_FACTOR = 3, ANOMALY_FLOOR = 5, ANOMALY_DRY_MEDIAN = 2;
 export const SILENT_RUNS = 4;
-/** R5: the deeming actor a sweep's fetches name, and the purpose they state. */
-export const SWEEP_ACTOR = "bio-monitor";
+/** R5: the deeming actor a sweep's fetches name (the daemon's own author, monitoring's), and the purpose they state. */
+export const SWEEP_ACTOR = MONITOR_AUTHOR;
 export const SWEEP_PURPOSE = "sweep";
 /** R11: the five kinds of what reaches members. */
 export const SWEEP_CONDITION_KINDS = Object.freeze(["sweep-held-backlog", "sweep-yield-anomaly", "sweep-seed-unreachable",
                                                     "sweep-redirect-out-of-scope", "sweep-silent"]);
 /** R1, R4: each cadence's interval (monitoring R14's). @type {Readonly<{[cadence: string]: number}>} */
-const INTERVAL = Object.freeze({ daily: 86400000, weekly: 604800000, monthly: 2592000000 });
+const INTERVAL = Object.freeze({ daily: MONITOR_CADENCE_MS.daily, weekly: MONITOR_CADENCE_MS.weekly, monthly: MONITOR_CADENCE_MS.monthly });
 /** R4: the consumer the sweep's claims and re-entrance are kept under (monitoring R21, R22), and its epoch's life. */
 export const SWEEP_CONSUMER = "gathering-sweep";
 const GJ = "data/gathering.json";
@@ -339,7 +340,7 @@ export class LinkSweep {
     if (!ratifying.length) return null;
     const info = this.record.bundleInfo(c.bundleId);
     /* a project's own bundle belongs to that project (R14, K5170) */
-    const project = info ? (info.type === "project" ? info.id : info.project) : (c.docFm && typeof c.docFm.project === "string" ? c.docFm.project : null);
+    const project = info ? (info.type === OBJECT_TYPES.PROJ ? info.id : info.project) : (c.docFm && typeof c.docFm.project === "string" ? c.docFm.project : null);
     const member = author.startsWith("member:") ? author.slice(7) : author;
     let owns = false;
     try { owns = !!project && this.membership.isProjectOwner(project, member) === true; } catch { owns = false; }
@@ -460,9 +461,9 @@ export class LinkSweep {
   /** R4: whether the bundle's project is closed (project-stage R2's rule 1). @param {string} bundle @returns {boolean} */
   #closed(bundle) {
     const info = this.record.bundleInfo(bundle);
-    const project = info ? (info.type === "project" ? info.id : info.project) : null;
+    const project = info ? (info.type === OBJECT_TYPES.PROJ ? info.id : info.project) : null;
     if (!project) return false;
-    try { const st = this.projectStage.projectStage({ project, viewer: "class:daemon" }); return !!st && "stage" in st && st.stage === "closed"; }
+    try { const st = this.projectStage.projectStage({ project, viewer: MONITOR_VIEWER }); return !!st && "stage" in st && st.stage === "closed"; }
     catch { return false; }
   }
 
