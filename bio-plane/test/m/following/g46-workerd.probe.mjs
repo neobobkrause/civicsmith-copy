@@ -14,6 +14,7 @@ import { Miniflare } from "miniflare";
 
 const sizes = process.argv.slice(2);
 if (!sizes.length) { console.error("usage: g46-workerd.probe.mjs <mebibytes>..."); process.exit(2); }
+/** @param {string} p @returns {string} */
 const src = (p) => JSON.stringify(fileURLToPath(new URL(`../../../src/${p}`, import.meta.url)));
 const dir = mkdtempSync(join(tmpdir(), "following-g46-"));
 const ENTRY = join(dir, "probe.mjs");
@@ -47,12 +48,15 @@ export class Probe extends DurableObject {
 }
 export default { fetch: (req, env) => env.PROBE.get(env.PROBE.idFromName("p")).fetch(req) };
 `);
+/** @param {number} mib @returns {string} */
 const csv = (mib) => {
-  const out = ["id,name,status,fee,note\n"];
-  let n = out[0].length;
+  const head = "id,name,status,fee,note\n";
+  const out = [head];
+  let n = head.length;
   for (let i = 1; n < mib * 1048576; i++) { const l = `${String(i).padStart(7, "0")},Permit ${String(i).padStart(7, "0")} on Ellery Street,open,100.00,xxxxxxxxxxxxx\n`; out.push(l); n += l.length; }
   return out.join("");
 };
+/** @param {string} persist */
 const newMiniflare = (persist) => new Miniflare({
   modules: true, modulesRoot: "/", scriptPath: ENTRY, script: readFileSync(ENTRY, "utf8"),
   modulesRules: [{ type: "ESModule", include: ["**/*.mjs"] }],

@@ -4,7 +4,9 @@
 import { world } from "./fixture.mjs";
 
 /** `watchedByRefusal` (R35): the real `watchedBy` answer for an id no item of the marks list answers to: the refusal
- *  `{ok: false, reason: "MARK_NO_SUCH_ITEM", code, check, translation, detail}`. */
+ *  `{ok: false, reason: "MARK_NO_SUCH_ITEM", code, check, translation, detail}`. What it hands back is `watchedBy`'s
+ *  answer as `Following` states it.
+ *  @param {{item?: string}} [options] */
 export function watchedByRefusal({ item = "INFO-2026-9999-none" } = {}) {
   const r = world().f.watchedBy(item);
   if (!r || r.ok !== false || r.reason !== "MARK_NO_SUCH_ITEM") throw new Error(`watchedByRefusal: following did not refuse as expected: ${JSON.stringify(r)}`);
