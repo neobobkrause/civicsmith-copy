@@ -242,7 +242,7 @@ import { localize } from "../setup-words/index.mjs";
 /* The rows of this module's own tables (`./schema.mjs`), as SQLite hands them back: TEXT a string, INTEGER a number, a
    nullable column (and every column added after its table was first created, `FILINGS_COLUMNS`) null where unset. A
    JSON column is its text, decoded by `parse`. `#rows` and `#one` answer the row kind their caller names (R2: its own
-   channel), as `/** @type {DraftRow | null} *\/ (this.#one(...))` or a `@type` on the const that receives it; a
+   channel), as a `@type` on the const that receives the answer or a `@type` cast around the call; a
    statement that selects only some columns, or joins, names a kind of just those columns. */
 /** R5 (R24, R25, R29, T45): a row of `filing_drafts`, one preparation of a draft.
  *  @typedef {{ filing_id: string, action_id: string, kind: string, tier: number, governing: string, text: string,
@@ -411,8 +411,12 @@ const DRAFT_SAYS = word("filings.draft_prepared_record");
 const str = (v) => (typeof v === "string" && v.trim() ? v.trim() : null);
 /** @param {unknown} v @returns {string} */
 const json = (v) => JSON.stringify(v ?? null);
-/* Decodes one of this module's own JSON columns (R2); left unstated until each column's kind is stated beside its row's. */
-const parse = (s) => { try { return JSON.parse(s); } catch { return null; } };
+/* Decodes one of this module's own JSON columns (R2): its value, or null where the column is null or its text is not
+   JSON. Its answer is `JSON.parse`'s, of no kind, and is left unstated: a read of it states its column's kind where it
+   reads it, by a `@type` cast around the call (its own channel decoded, R2), since stating it here
+   would refuse each read whose narrowing only a run-time check could give. */
+/** @param {string | null} s the column's text */
+const parse = (s) => { try { return JSON.parse(/** @type {string} JSON.parse reads null as the text "null" */ (s)); } catch { return null; } };
 /** @param {unknown} v @returns {boolean} */
 const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
 /** @param {string} s @returns {number} */
@@ -424,17 +428,19 @@ const WELL_FORMED = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uD
    handed, as before; a provider reached lazily is called where the run-time context, not a check in that expression,
    makes one reachable (in a closure, or with no check at all); and an answer whose members are read without the
    run-time check that would tell a union's members apart (record-core's `readFile`, record-grammar's front matter,
-   actions' `actionCorrespond`) is read as before. The module's own SQL handle is held so too until each table's row
-   kind is stated (R2). */
+   actions' `actionCorrespond`) is read as before. */
 const unstated = (v) => v;
-/* DEC-49: a refusal of this module's own carries its code, its C-115 row and the member's translation; one another
-   module answered (actions' correspondence refusals, R7) passes through as it came. */
+/** DEC-49: a refusal of this module's own carries its code, its C-115 row and the member's translation; one another
+ *  module answered (actions' correspondence refusals, R7), or one already carrying its check, passes through as it came.
+ *  @template {FilingsServed | null | undefined} T @param {T} r a service's answer @returns {T | (T & FilingsRefusal)} */
 const withRowNow = (r) => {
   const row = r && r.ok === false && !r.check ? rowOf(r.reason) : null;
   return row ? { ...r, code: r.reason, check: row.check, translation: row.translation } : r;
 };
 /* R22: an approval and an export answer a promise (the in-band quartet's hash is crypto.subtle's); the row is added
-   when it settles. */
+   when it settles. Its answer is `withRowNow`'s, or a promise of it. Its argument is left unstated: it tells a promise
+   from an answer by reading `then`, which a refusal does not have, and only a run-time check (`"then" in r`) could
+   state that (ARCH, "A conversion leaves unstated what a provider cannot yet take"). */
 const withRow = (r) => (r && typeof r.then === "function" ? r.then(withRowNow) : withRowNow(r));
 /** The services answered with DEC-49's rows. */
 const SERVICES = Object.freeze(["filingPrepare", "filingApprove", "filingRecordSent", "counselPacket", "counselPacketRead",
@@ -457,9 +463,8 @@ export class Filings {
                 actionHolds = null, caseCheck = null, acceptedWork = null, grammar = null, accountCheck = null,
                 producingGroup = null, profiles = null, now = null, env = null }
                 = /** @type {FilingsParts} none handed */ (/** @type {unknown} */ ({}))) {
-    /* The handle this module's own tables are read and written through (`FilingsStorage`'s `sql`); left unstated here
-       until each table's row kind is stated (R2), as `#rows` and `#one` are. */
-    this.sql = unstated(storage.sql);
+    /** @type {SqlHandle} the handle this module's own tables are read and written through (`FilingsStorage`'s `sql`) */
+    this.sql = storage.sql;
     /** @type {RecordCore} */
     this.record = record;
     /* each module handed in, held as its module's kind: a test's seam is held as it came (`FilingsDeps`) */
@@ -550,10 +555,14 @@ export class Filings {
   /** Creates the tables; idempotent. @returns {void} */
   migrate() { migrateFilings(this.sql); }
 
-  /* This module's own rows (and the read contracts it joins), as its own SQL answers them: left unstated until each
-     table's row kind is stated (R2), since its readers hand a column on where a text is taken. */
-  #rows(q, ...a) { return [...this.sql.exec(q, ...a)]; }
-  #one(q, ...a) { for (const r of this.sql.exec(q, ...a)) return r; return null; }
+  /* This module's own rows (and the read contracts it joins), as its own SQL answers them: each of the row kind its
+     caller names for its statement (`DraftRow`, ... above; R2, its own channel decoded). */
+  /** @template T @param {string} q the statement @param {...unknown} a its bindings
+   *  @returns {T[]} every row, of the kind the caller names */
+  #rows(q, ...a) { return /** @type {T[]} the rows of the caller's statement (R2) */ (/** @type {unknown} */ ([...this.sql.exec(q, ...a)])); }
+  /** @template T @param {string} q the statement @param {...unknown} a its bindings
+   *  @returns {T | null} the first row, of the kind the caller names, or null where none */
+  #one(q, ...a) { for (const r of this.sql.exec(q, ...a)) return /** @type {T} a row of the caller's statement (R2) */ (/** @type {unknown} */ (r)); return null; }
   /* K5202 (K5132's rule, as credentials' `#nowMs`): every instant this module records. A handed `now` answers first, then the
      store's `BIO_NOW_MS` (a string or a number of milliseconds), else the wall clock, to the second. */
   /** @returns {string} */
@@ -1705,9 +1714,9 @@ export class Filings {
      communication (R23) is a draft of the same id space, `form` telling them apart. */
   #draft(id, viewer) {
     const f = str(id);
-    const filing = f ? this.#one(`SELECT * FROM filing_drafts WHERE filing_id=?`, f) : null;
+    const filing = f ? /** @type {DraftRow | null} */ (this.#one(`SELECT * FROM filing_drafts WHERE filing_id=?`, f)) : null;
     const d = filing ? { ...filing, form: "filing" }
-      : f ? (((c) => (c ? { ...c, form: "communication" } : null))(this.#one(`SELECT * FROM communication_drafts WHERE filing_id=?`, f)))
+      : f ? (((c) => (c ? { ...c, form: "communication" } : null))(/** @type {CommunicationRow | null} */ (this.#one(`SELECT * FROM communication_drafts WHERE filing_id=?`, f))))
       : null;
     return d && this.#action(d.action_id, viewer) && this.#sees(parse(d.basis), viewer) ? d : null;
   }
@@ -1715,6 +1724,7 @@ export class Filings {
   /* R6: a draft is approved at most once; asked before the approval and again as it is written, since computing the
      in-band quartet yields (R22). */
   #alreadyApproved(id) {
+    /** @type {{ approved_by: string, at: string } | null} */
     const held = this.#one(`SELECT approved_by, at FROM filing_approvals WHERE filing_id=?`, id);
     /* DEC-49 REGION is-already-approved */
     if (held) return { ok: false, reason: "ALREADY_APPROVED", filing: id, approved_by: held.approved_by, at: held.at,
@@ -1826,8 +1836,11 @@ export class Filings {
     const { notices = [], ...checked } = parse(d.outward) || {};
     const blanks = comm ? (Array.isArray(marks.blanks) ? marks.blanks : []) : (parse(d.blanks) || []);
     const own = (b) => isObj(b) && isObj(b.label) && b.label.kind === "member_fill";
+    /** @type {{ approved_by: string, at: string, sha: string, text: string } | null} */
     const ap = this.#one(`SELECT approved_by, at, sha, text FROM filing_approvals WHERE filing_id=?`, d.filing_id);
+    /** @type {{ approved_by: string, at: string } | null} */
     const second = this.#one(`SELECT approved_by, at FROM filing_second_approvals WHERE filing_id=?`, d.filing_id);
+    /** @type {{ ord: number | null, sent_on: string, recorded_by: string, recorded_at: string, review_copy: string | null, reference: string | null } | null} */
     const sent = this.#one(`SELECT ord, sent_on, recorded_by, recorded_at, review_copy, reference FROM filing_sendings WHERE filing_id=?`, d.filing_id);
     const review = isObj(marks.review_copy) ? marks.review_copy : null;
     return {
@@ -1871,14 +1884,15 @@ export class Filings {
     if (bar) return bar;
     const self = Filings.#notTheGroups(d);
     if (self) return self;
-    if (!this.#one(`SELECT 1 AS x FROM filing_approvals WHERE filing_id=?`, d.filing_id))
+    if (!/** @type {HeldMark | null} */ (this.#one(`SELECT 1 AS x FROM filing_approvals WHERE filing_id=?`, d.filing_id)))
       return { ok: false, reason: "NOT_APPROVED", filing: d.filing_id, detail: localize("filings.index.a_member_approves_the_draft_before", "a member approves the draft before it is recorded as sent") };
+    /** @type {{ ord: number | null, sent_on: string, recorded_by: string } | null} */
     const sent = this.#one(`SELECT ord, sent_on, recorded_by FROM filing_sendings WHERE filing_id=?`, d.filing_id);
     if (sent) return { ok: false, reason: "ALREADY_SENT", filing: d.filing_id, ord: sent.ord, at: sent.sent_on,
                        recorded_by: sent.recorded_by, detail: localize("filings.index.this_draft_is_already_recorded_as_sent", "this draft is already recorded as sent") };
     /* R42: where the project names this act as needing a second member's approval, it is sent only once one is recorded */
     const second = this.#secondNeeded(d, viewer);
-    if (second.needed && !this.#one(`SELECT 1 AS x FROM filing_second_approvals WHERE filing_id=?`, d.filing_id))
+    if (second.needed && !/** @type {HeldMark | null} */ (this.#one(`SELECT 1 AS x FROM filing_second_approvals WHERE filing_id=?`, d.filing_id)))
       return { ok: false, reason: "SECOND_APPROVAL_NEEDED", filing: d.filing_id, matched: second.matched,
                detail: localize("filings.index.your_project_asks_a_second_member", "your project asks a second member to approve this act (op=filingsecondapprove) before it is sent") };
     /* END DEC-49 REGION is-filing-sent */
@@ -1972,12 +1986,14 @@ export class Filings {
     if (!d) return this.#noFiling(filing);
     const bar = this.#joinedBar(this.#draftProject(d), who, "filingsecondapprove");
     if (bar) return bar;
+    /** @type {{ approved_by: string } | null} */
     const ap = this.#one(`SELECT approved_by FROM filing_approvals WHERE filing_id=?`, d.filing_id);
     if (!ap) return { ok: false, reason: "NOT_APPROVED", filing: d.filing_id, detail: localize("filings.index.a_member_approves_the_draft_before_a_second", "a member approves the draft before a second member does") };
     if (ap.approved_by === who)
       return { ok: false, reason: "SAME_APPROVER", filing: d.filing_id, approved_by: who,
                detail: localize("filings.index.the_second_approval_is_made_by", "the second approval is made by a member other than the one who approved the text") };
     /* END DEC-49 REGION is-second-approve */
+    /** @type {{ approved_by: string, at: string } | null} */
     const held = this.#one(`SELECT approved_by, at FROM filing_second_approvals WHERE filing_id=?`, d.filing_id);
     if (held) return { ok: false, reason: "ALREADY_APPROVED", filing: d.filing_id, approved_by: held.approved_by, at: held.at,
                        detail: localize("filings.index.a_second_member_has_already_approved_this", "a second member has already approved this draft, and that approval stands") };
@@ -2007,6 +2023,7 @@ export class Filings {
     if (!d) return this.#noFiling(filing);
     const bar = this.#joinedBar(this.#draftProject(d), who, "jointsignatory");
     if (bar) return bar;
+    /** @type {{ sha: string, body_sha: string | null } | null} */
     const ap = this.#one(`SELECT sha, body_sha FROM filing_approvals WHERE filing_id=?`, d.filing_id);
     if (!ap) return { ok: false, reason: "NOT_APPROVED", filing: d.filing_id, detail: localize("filings.index.a_joint_text_is_approved_here_before", "a joint text is approved here before a partner's signature is recorded") };
     const a = this.#action(d.action_id, viewer);
@@ -2023,7 +2040,7 @@ export class Filings {
     const how = typeof account === "string" ? account.trim() : "";
     if (!how || how.length > ACCOUNT_MAX || /[\r\n]/.test(how))
       return { ok: false, reason: "FILING_MARK_REFUSED", field: "account", detail: localize("filings.index.say_how_the_partners_act_is_known", "say how the partner's act is known, on one line of at most {max} characters", { max: ACCOUNT_MAX }) };
-    if (this.#one(`SELECT 1 AS x FROM joint_signatories WHERE filing_id=? AND organisation=?`, d.filing_id, org))
+    if (/** @type {HeldMark | null} */ (this.#one(`SELECT 1 AS x FROM joint_signatories WHERE filing_id=? AND organisation=?`, d.filing_id, org)))
       return { ok: false, reason: "ALREADY_APPROVED", filing: d.filing_id, organisation: org, detail: localize("filings.index.this_partners_signature_is_already_recorded", "this partner's signature is already recorded") };
     const at = this.#when();
     this.sql.exec(`INSERT INTO joint_signatories (filing_id, action_id, organisation, role, body_sha, account, recorded_by, at)
@@ -2163,6 +2180,7 @@ export class Filings {
           .filter((e) => e.direction === "received" && isObj(e.minutes));
         const entry = entries.length ? entries.reduce((p, q) => (q.ord >= p.ord ? q : p)) : null;
         if (!entry) continue;
+        /** @type {{ text: string } | null} */
         const sent = this.#one(`SELECT ap.text FROM filing_sendings s JOIN filing_approvals ap ON ap.filing_id=s.filing_id
                                  WHERE s.action_id=? ORDER BY COALESCE(s.ord, -1) DESC, s.recorded_at DESC, s.filing_id DESC LIMIT 1`, a.id);
         if (!sent) continue;
@@ -2316,7 +2334,11 @@ export class Filings {
       byCapture.get(sha).push(c.source);
     }
     return [...byCapture.entries()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([sha, from]) => {
+      /* provenance's `register` and `captured_locators` (its R48), read contracts joined here: their rows as record-core
+         answers any row, read column by column */
+      /** @type {Row | null} */
       const reg = this.#one(`SELECT bundle_id, path, registered FROM register WHERE capture_sha=?`, sha);
+      /** @type {Row | null} */
       const loc = this.#one(`SELECT address, retrieval_locator, first_retrieved FROM captured_locators WHERE capture_sha=?
                               ORDER BY first_retrieved LIMIT 1`, sha);
       const attestations = this.#attestations(sha);
@@ -2573,7 +2595,7 @@ export class Filings {
       return [{ ...base, ...this.#heldBack(r, s, act, facts, viewer), ...tail }];
     });
     const unseen = { out_of_view: true };
-    const theories = this.#rows(`SELECT * FROM theory_proposals WHERE action_id=? ORDER BY theory_id`, a.id).map((t) => ({
+    const theories = /** @type {TheoryRow[]} */ (this.#rows(`SELECT * FROM theory_proposals WHERE action_id=? ORDER BY theory_id`, a.id)).map((t) => ({
       theory_id: t.theory_id, candidate: true, theory: t.theory, remedy: t.remedy, standards: parse(t.standards) || [],
       why: t.why, label: proposalLabel(t.proposer, "theory"), at: t.at, source: t.theory_id }));
     const cons = det && this.consequences && typeof this.consequences.consequencesOf === "function"
@@ -2789,6 +2811,7 @@ export class Filings {
     const basis = this.#packetBasis(det, a);
     const disclosure = Filings.#disclosure(a);
     return this.record.transact(() => {
+      /** @type {{ packet_id: string, v: number | null } | null} */
       const held = this.#one(`SELECT packet_id, MAX(version) AS v FROM counsel_packets WHERE action_id=? GROUP BY packet_id
                                ORDER BY packet_id LIMIT 1`, a.id);
       const id = held ? held.packet_id : this.record.allocId("CPK", at.slice(0, 4)).id;
@@ -2840,7 +2863,7 @@ export class Filings {
      K316): its rows, or null when it may see none. */
   #packet(id, viewer) {
     const p = str(id);
-    const rows = p ? this.#rows(`SELECT * FROM counsel_packets WHERE packet_id=? ORDER BY version`, p) : [];
+    const rows = p ? /** @type {PacketRow[]} */ (this.#rows(`SELECT * FROM counsel_packets WHERE packet_id=? ORDER BY version`, p)) : [];
     if (!rows.length || !this.#action(rows[0].action_id, viewer)) return null;
     const seen = rows.filter((r) => this.#sees(parse(r.basis), viewer));
     return seen.length ? seen : null;
@@ -2892,8 +2915,8 @@ export class Filings {
     const rows = this.#packet(id, viewer);
     const r = rows ? (version == null || version === "" ? rows[rows.length - 1] : rows.find((x) => Number(x.version) === Number(version))) : null;
     if (!r) return this.#noPacket(id);
-    const exports = this.#rows(`SELECT author, at, counsel, sha FROM counsel_packet_exports WHERE packet_id=? AND version=?
-                                 ORDER BY export_id`, r.packet_id, r.version)
+    const exports = /** @type {{ author: string, at: string, counsel: string, sha: string }[]} */ (this.#rows(`SELECT author, at, counsel, sha FROM counsel_packet_exports WHERE packet_id=? AND version=?
+                                 ORDER BY export_id`, r.packet_id, r.version))
       .map((e) => ({ exported_by: e.author, at: e.at, counsel: parse(e.counsel), sha: e.sha }));
     return { ...this.#version(r, rows, viewer), exports };
   }
@@ -2980,6 +3003,7 @@ export class Filings {
     if (!read.ok) return read;
     /* END DEC-49 REGION is-packet-export */
     const at = this.#when();
+    /** @type {{ basis: string } | null} */
     const row = this.#one(`SELECT basis FROM counsel_packets WHERE packet_id=? AND version=?`, read.id, read.version);
     const project = (parse(row && row.basis) || {}).project ?? null;
     /* R61: the packet's action, as the exporting member reads it, gives the project and the matter's stake (R60) */
@@ -3000,10 +3024,14 @@ export class Filings {
 
   /* R13 (K316): the first `n` rows of `q` (ordered, without LIMIT) whose basis the viewer may see; the others are read
      past, never named or counted. Read a page at a time, each page spread before the next read, so no cursor is left
-     open while sight is asked. */
+     open while sight is asked. Its rows are of the kind its caller names (R2), each with the basis sight is asked of. */
+  /** @template {{ readonly basis: string | null }} T @param {number} n @param {string} q @param {...unknown} a
+   *  @returns {T[]} */
   #seenRows(n, viewer, q, ...a) {
+    /** @type {T[]} */
     const out = [];
     for (let offset = 0; out.length < n; offset += FILINGS_FOR_MAX) {
+      /** @type {T[]} */
       const page = this.#rows(`${q} LIMIT ? OFFSET ?`, ...a, FILINGS_FOR_MAX, offset);
       for (const r of page) if (out.length < n && this.#sees(parse(r.basis), viewer)) out.push(r);
       if (page.length < FILINGS_FOR_MAX) break;
@@ -3021,6 +3049,7 @@ export class Filings {
     /* R50 (T46; N930): the action as the plane reads it, read once for R42's rule over every draft listed */
     const plane = this.#action(a.id, MACHINE_READER);
     /* R23: the action's communications are listed among its drafts, marked a communication. */
+    /** @type {DraftListed[]} */
     const drafts = this.#seenRows(FILINGS_FOR_MAX + 1, viewer,
       `SELECT d.filing_id, d.tier, d.preparer, d.prepared_at, d.basis, d.form, d.purpose, d.template, d.marks, ap.approved_by,
               ap.at AS approved_at, ap.sha, s.ord, s.sent_on, s.recorded_by, s.recorded_at, s.review_copy, s.reference,
@@ -3034,6 +3063,7 @@ export class Filings {
          LEFT JOIN filing_sendings s ON s.filing_id=d.filing_id
          LEFT JOIN filing_second_approvals sa ON sa.filing_id=d.filing_id
         ORDER BY d.prepared_at, d.filing_id`, a.id, a.id);
+    /** @type {PacketRow[]} */
     const versions = this.#seenRows(FILINGS_FOR_MAX + 1, viewer,
       `SELECT * FROM counsel_packets WHERE action_id=? ORDER BY at, packet_id, version`, a.id);
     return {
@@ -3049,8 +3079,9 @@ export class Filings {
            already sent, or the member's own notes (never sent, R44), is asked none */
         second_needed: !d.second_by && !d.recorded_by && (parse(d.marks) || {}).voice !== "self"
           && this.#secondNeeded({ ...d, action_id: a.id }, viewer, plane).needed,
-        signatories: this.#rows(`SELECT organisation, role, body_sha, account, recorded_by, at FROM joint_signatories WHERE filing_id=?
-                                  ORDER BY at, organisation`, d.filing_id),
+        signatories: /** @type {{ organisation: string, role: string | null, body_sha: string, account: string, recorded_by: string, at: string }[]} */ (
+          this.#rows(`SELECT organisation, role, body_sha, account, recorded_by, at FROM joint_signatories WHERE filing_id=?
+                                  ORDER BY at, organisation`, d.filing_id)),
         voice: (parse(d.marks) || {}).voice ?? null,
         /* R54 (T47): the venue's reference, null when the member gave none */
         sending: d.recorded_by ? { ord: d.ord, sent_on: d.sent_on, recorded_by: d.recorded_by, at: d.recorded_at, reference: d.reference ?? null,
@@ -3061,8 +3092,8 @@ export class Filings {
         return { packet: r.packet_id, version: Number(r.version), purpose: r.purpose ?? "claim", counsel: parse(r.counsel), assembled_by: r.author, at: r.at,
                  reason: r.reason ?? null, template: this.#templateShown(parse(r.template), viewer),
                  basis_changed: causes.length ? { causes } : null,
-                 exports: this.#rows(`SELECT author, at, counsel, sha FROM counsel_packet_exports WHERE packet_id=? AND version=?
-                                       ORDER BY export_id`, r.packet_id, r.version)
+                 exports: /** @type {{ author: string, at: string, counsel: string, sha: string }[]} */ (this.#rows(`SELECT author, at, counsel, sha FROM counsel_packet_exports WHERE packet_id=? AND version=?
+                                       ORDER BY export_id`, r.packet_id, r.version))
                    .map((e) => ({ exported_by: e.author, at: e.at, counsel: parse(e.counsel), sha: e.sha })) };
       }),
       packets_truncated: versions.length > FILINGS_FOR_MAX,
@@ -3078,6 +3109,7 @@ export class Filings {
     const items = [];
     let truncated = false;
     for (let offset = 0; !truncated; offset += FILINGS_FOR_MAX) {
+      /** @type {UnsentRow[]} */
       const page = this.#rows(`SELECT ap.filing_id, ap.action_id, ap.approved_by, ap.at,
                                       COALESCE(d.basis, c.basis) AS basis
                                  FROM filing_approvals ap
@@ -3159,6 +3191,7 @@ export class Filings {
                  notes = null, author = null, viewer = null } = {}) {
     const d = this.#draft(filing, viewer);
     if (!d) return this.#noFiling(filing);
+    /** @type {{ text: string, sha: string } | null} */
     const approved = this.#one(`SELECT text, sha FROM filing_approvals WHERE filing_id=?`, d.filing_id);
     /* DEC-49 REGION is-template-save */
     if (!approved) return { ok: false, reason: "TEMPLATE_FROM_UNAPPROVED", filing: d.filing_id,
@@ -3264,6 +3297,7 @@ export class Filings {
   /** R15: the block `public-read` carries beside a published case edition (its R8, was publication R36; K651): the live determinations of the
    *  case's own project resting on any of its findings, read by the plane. */
   evidenceBlock({ caseId = null, edition = null, findings = [] } = {}) {
+    /** @type {Row | null} publication's `cases` (its R40), a read contract joined here, read column by column */
     const owner = this.#one(`SELECT project_id FROM cases WHERE case_id=?`, String(caseId ?? ""));
     const seen = new Map();
     if (this.conformance && typeof this.conformance.determinationsFor === "function")

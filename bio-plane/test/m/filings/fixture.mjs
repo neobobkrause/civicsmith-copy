@@ -315,7 +315,7 @@ export function world({ profiles = undefined, group = "test-group", signing = fa
       if (first === undefined) throw new TypeError("Cannot read properties of undefined (reading 'n')");
       return first.n;
     },
-    /** @param {string[]} tables @returns {{[table: string]: string}} each table's rows, as JSON */
+    /** @param {string[]} tables each table's rows, as JSON, by its name */
     snapshot: (tables) => Object.fromEntries(tables.map((t) => [t, JSON.stringify([...w.st.sql.exec(`SELECT * FROM "${t}"`)])])),
     /** A new action created by a member (throws when refused); answers its id. `o` as `actionMd`'s, over defaults;
      *  its governing laws are stated through actions' R18 act unless `laws: null`.
