@@ -13,6 +13,15 @@ import { JUSTIFICATION_REFUSALS, RUNGS, RUNG_ABSENT } from "../../../src/op-grad
 /** Whether a refusal's code is one of the justification family's: a code absent, or not a text, is not.
  *  @param {unknown} code @returns {boolean} */
 const inFamily = (code) => typeof code === "string" && JUSTIFICATION_REFUSALS.includes(code);
+/* What an answer says of itself, read by name from an answer of any kind; a member it lacks reads undefined. */
+/** Whether it was accepted. @param {object} r @returns {unknown} */
+const okOf = (r) => ("ok" in r ? r.ok : undefined);
+/** Whether the work it asks was started. @param {object} r @returns {unknown} */
+const startedOf = (r) => ("started" in r ? r.started : undefined);
+/** A refusal's reason. @param {object} r @returns {unknown} */
+const reasonOf = (r) => ("reason" in r ? r.reason : undefined);
+/** A refusal's code: its reason, else its `code`. @param {object} r @returns {unknown} */
+const codeOf = (r) => ("reason" in r && r.reason != null ? r.reason : "code" in r ? r.code : undefined);
 
 test("R19: narrow, graded `reasoned` (K211), called well-formed but without its account of what changed, is refused with a code in JUSTIFICATION_REFUSALS, and with one it is accepted", () => {
   const DOC = "INFO-2026-0001-a", Q2 = "INQ-2026-0002-r", Q = "INQ-2026-0001-q";
@@ -151,9 +160,6 @@ test("R19: determine, graded `reasoned` (N310), superseding a determination with
 /* K727 (T18): action-plans' five acts graded `reasoned` and its scenario graded `reversible`, driven at action-plans'
    interface over its fixture (a project, a plan over its subjects, options). */
 import { seeded as apSeeded, opened as apOpened, option as apOption, choose as apChoose, by as apBy } from "../action-plans/fixture.mjs";
-/** A refusal's code as these tests read it: its `reason`, else its `code`; neither, undefined.
- *  @param {object} r @returns {unknown} */
-const codeOf = (r) => ("reason" in r && r.reason != null ? r.reason : "code" in r ? r.code : undefined);
 
 test("R19: plansubjectadd, plansubjectremove, optionrevise, optiondispose (setting an option down) and planclose, graded `reasoned` (K727), are refused without their reason with a code in JUSTIFICATION_REFUSALS, and accepted with one", () => {
   for (const op of ["plansubjectadd", "plansubjectremove", "optionrevise", "optiondispose", "planclose"])
@@ -234,13 +240,13 @@ test("R19: actionhold, graded `reasoned` (K918), is refused without its reason o
   const { w, A, M, holdsAt } = holdScene();
   assert.equal(RUNGS.actionhold, "reasoned");
   for (const reason of [undefined, null, "", "   "]) {
-    const before = dump(sqlOf(w));
+    const before = dump(w.st.sql);
     /** @type {HoldAnswer} */
     const r = w.h.actionHold({ target: A, ord: 0, hold: "in_place", reason, viewer: M, author: M });
     const code = "reason" in r ? r.reason : undefined;
     assert.equal(code, "HOLD_REFUSED", JSON.stringify(reason));
     assert.ok(inFamily(code));
-    assert.equal(dump(sqlOf(w)), before, "nothing written");
+    assert.equal(dump(w.st.sql), before, "nothing written");
   }
   assert.equal(w.h.actionHold({ target: A, ord: 0, hold: "in_place", reason: "preserving the emails", viewer: M, author: M }).ok, true);
   assert.equal(w.h.actionHold({ target: A, ord: 0, hold: "in_place", reason: "and the texts", viewer: M, author: M }).ok, true);
@@ -258,13 +264,13 @@ test("R19: actionholdrelease, graded `terminal` (K1134), is refused without its 
   const { w, A, M, P, holdsAt } = holdScene({ inProject: true });
   assert.equal(w.h.actionHold({ target: A, ord: 0, hold: "in_place", reason: "preserving the emails", viewer: M, author: M }).ok, true);
   for (const reason of [undefined, null, "", "   "]) {
-    const before = dump(sqlOf(w));
+    const before = dump(w.st.sql);
     /** @type {HoldAnswer} */
     const r = w.h.actionHoldRelease({ target: A, ord: 0, reason, viewer: M, author: M });
     const code = "reason" in r ? r.reason : undefined;
     assert.equal(code, "HOLD_REFUSED", JSON.stringify(reason));
     assert.ok(inFamily(code));
-    assert.equal(dump(sqlOf(w)), before, "nothing written");
+    assert.equal(dump(w.st.sql), before, "nothing written");
   }
   /** @type {HoldAnswer} */
   const preview = w.h.holdReleasePreview({ target: A, ord: 0, viewer: M });
@@ -295,11 +301,11 @@ test("R19 R34: docketfile and docketdecline, graded `reasoned`, are refused with
   for (const reason of [undefined, null, "", "   "]) {
     const w = dk.seeded();
     /* the act is refused DOCKET_NO_REASON, in the family, and writes nothing; else what it did joins `bad` */
-    /** @param {string} label @param {() => {ok?: unknown, reason?: unknown}} act what this test reads of the act's answer */
+    /** @param {string} label @param {() => object} act */
     const check = (label, act) => {
       const before = dump(w.st.sql);
       const r = act();
-      if (!(r && r.ok !== true && r.reason === "DOCKET_NO_REASON" && inFamily(r.reason))) bad.push(`${label}: ${JSON.stringify(r).slice(0, 200)}`);
+      if (!(r && okOf(r) !== true && reasonOf(r) === "DOCKET_NO_REASON" && inFamily(reasonOf(r)))) bad.push(`${label}: ${JSON.stringify(r).slice(0, 200)}`);
       else if (dump(w.st.sql) !== before) bad.push(`${label}: refused, but wrote`);
     };
     check(`file ${JSON.stringify(reason)}`, () => dk.file(w, { reason }));
@@ -415,15 +421,16 @@ import * as monFix from "../monitoring/fixture.mjs";
 import * as dbFix from "../doorbell/fixture.mjs";
 
 const WHYLESS = [undefined, "", "   "];
-const sqlOf = (w) => w.st?.sql ?? w.s?.sql ?? w.sql ?? w.storage?.sql;
-/** A database handle as these tests read one: `exec` answers a statement's rows.
- *  @typedef {{readonly exec: (query: string, ...bindings: unknown[]) => Iterable<{readonly [column: string]: unknown}>}} TestSql */
+/** A database handle as these tests read one: `exec` answers a statement's rows (it is handed no bindings).
+ *  @typedef {{readonly exec: (query: string, ...bindings: never[]) => Iterable<{readonly [column: string]: unknown}, unknown, undefined>}} TestSql */
 /** Every table's rows, as one text, to tell whether an act wrote. @param {TestSql} sql @returns {string} */
 const dump = (sql) => JSON.stringify([...sql.exec("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")]
   .map(({ name }) => [name, [...sql.exec(`SELECT * FROM "${name}"`)]]));
 
-/* Each case: `scene()` builds the module's world and answers `{ w, act(why) }`, `act` calling the method with `why` in
-   the field that carries the act's reason (or its own words). */
+/* Each case: `scene()` builds the module's world and answers `{ sql, act(why) }`, `sql` the world's record and `act`
+   calling the method with `why` in the field that carries the act's reason (or its own words). */
+/** A case's scene: its world's record, and the act called with `why` as its reason, answering as its owner answers.
+ *  @typedef {{sql: TestSql, act: (why: string | undefined) => object | Promise<object>}} ReasonedScene */
 const intentMeasured = async () => {
   const w = intentFix.seeded();
   w.entity("ENT-1"); w.entity("ENT-2"); w.relate("ENT-2", "ENT-1", "member_of"); w.define();
@@ -450,44 +457,44 @@ const monOwned = () => {
 };
 
 const REASONED_CASES = {
-  testify: () => { const w = provFix.world();
-    return { w, act: (why) => w.prov.testify({ words: why, observedAt: "2026-09-20", author: provFix.V("ruth") }) }; },
-  transcribe: () => { const w = contentFix.world(); const a = w.cap("a"); w.doc("INFO-2026-0001-a", [a]); w.read(a.sha, { pageCount: 3 });
-    return { w, act: (why) => w.content.transcribe({ bundleId: "INFO-2026-0001-a", extent: { kind: "pdf-page", page: 1 }, text: why,
+  testify: /** @returns {ReasonedScene} */ () => { const w = provFix.world();
+    return { sql: w.st.sql, act: (why) => w.prov.testify({ words: why, observedAt: "2026-09-20", author: provFix.V("ruth") }) }; },
+  transcribe: /** @returns {ReasonedScene} */ () => { const w = contentFix.world(); const a = w.cap("a"); w.doc("INFO-2026-0001-a", [a]); w.read(a.sha, { pageCount: 3 });
+    return { sql: w.st.sql, act: (why) => w.content.transcribe({ bundleId: "INFO-2026-0001-a", extent: { kind: "pdf-page", page: 1 }, text: why,
       transcriber: contentFix.V("ty"), viewer: contentFix.V("ty") }) }; },
-  transcriptionattest: () => { const w = contentFix.world(); const a = w.cap("a"); w.doc("INFO-2026-0001-a", [a]); w.read(a.sha, { pageCount: 3 });
+  transcriptionattest: /** @returns {ReasonedScene} */ () => { const w = contentFix.world(); const a = w.cap("a"); w.doc("INFO-2026-0001-a", [a]); w.read(a.sha, { pageCount: 3 });
     const t = w.content.transcribe({ bundleId: "INFO-2026-0001-a", extent: { kind: "pdf-page", page: 1 }, text: "In the year 1921",
       transcriber: contentFix.V("ty"), viewer: contentFix.V("ty") });
     assert.equal(t.ok, true, JSON.stringify(t).slice(0, 300));
-    return { w, act: (why) => w.content.transcriptionAttest({ contentId: t.content_id, note: why, attestor: contentFix.V("zo"), viewer: contentFix.V("zo") }) }; },
-  attesttext: () => { const w = contentFix.world(); const a = w.cap("a"); w.doc("INFO-2026-0001-a", [a]);
+    return { sql: w.st.sql, act: (why) => w.content.transcriptionAttest({ contentId: t.content_id, note: why, attestor: contentFix.V("zo"), viewer: contentFix.V("zo") }) }; },
+  attesttext: /** @returns {ReasonedScene} */ () => { const w = contentFix.world(); const a = w.cap("a"); w.doc("INFO-2026-0001-a", [a]);
     w.read(a.sha, { pageCount: 3, chain: [{ step: "layer", tier: 1 }, { step: "ocr", engine: "t", version: "1", cap: "C", measured_by: "m" }] });
-    return { w, act: (why) => w.content.attestText({ captureSha: a.sha, note: why, viewer: contentFix.V("bo"), member: contentFix.V("cy"), extent: { kind: "page", page: 1 } }) }; },
-  lead: () => { const w = obsFix.world();
-    return { w, act: (why) => w.obs.lead({ words: why, author: "alice" }) }; },
-  leadlook: () => { const w = obsFix.world(); w.project("PROJ-A"); w.participant("PROJ-A", "alice");
+    return { sql: w.st.sql, act: (why) => w.content.attestText({ captureSha: a.sha, note: why, viewer: contentFix.V("bo"), member: contentFix.V("cy"), extent: { kind: "page", page: 1 } }) }; },
+  lead: /** @returns {ReasonedScene} */ () => { const w = obsFix.world();
+    return { sql: w.st.sql, act: (why) => w.obs.lead({ words: why, author: "alice" }) }; },
+  leadlook: /** @returns {ReasonedScene} */ () => { const w = obsFix.world(); w.project("PROJ-A"); w.participant("PROJ-A", "alice");
     const L = w.obs.lead({ words: "the words", author: "alice" }).lead_id;
-    return { w, act: (why) => w.obs.leadLook({ lead: L, state: "LOOKED_ABSENT", detail: why, looker: "alice", viewer: obsFix.V("alice") }) }; },
-  leadshare: () => { const w = obsFix.world(); w.project("PROJ-A"); w.participant("PROJ-A", "alice");
+    return { sql: w.st.sql, act: (why) => w.obs.leadLook({ lead: L, state: "LOOKED_ABSENT", detail: why, looker: "alice", viewer: obsFix.V("alice") }) }; },
+  leadshare: /** @returns {ReasonedScene} */ () => { const w = obsFix.world(); w.project("PROJ-A"); w.participant("PROJ-A", "alice");
     const L = w.obs.lead({ words: "the words", author: "alice" }).lead_id;
-    return { w, act: (why) => w.obs.leadShare({ lead: L, project: "PROJ-A", reason: why, sharer: "alice", viewer: obsFix.V("alice") }) }; },
-  entitycreate: () => { const w = entFix.world();
-    return { w, act: (why) => w.e.createEntity({ kind: "body", label: "Port Board", note: why, declaredBy: "member:ann" }) }; },
-  resolvetestify: () => { const w = entFix.world();
+    return { sql: w.st.sql, act: (why) => w.obs.leadShare({ lead: L, project: "PROJ-A", reason: why, sharer: "alice", viewer: obsFix.V("alice") }) }; },
+  entitycreate: /** @returns {ReasonedScene} */ () => { const w = entFix.world();
+    return { sql: w.st.sql, act: (why) => w.e.createEntity({ kind: "body", label: "Port Board", note: why, declaredBy: "member:ann" }) }; },
+  resolvetestify: /** @returns {ReasonedScene} */ () => { const w = entFix.world();
     const ent = w.e.createEntity({ note: "a subject the test registers", kind: "person", label: "Pat" }).entity_id;
     w.read("INFO-1", entFix.sha("r12"), [{ kind: "x", key: "1", label: "unrelated" }]);
-    return { w, act: (why) => w.e.testify({ captureSha: entFix.sha("r12"), ref: "x:1", entityId: ent, basis: why, resolvedBy: "member:ann" }) }; },
-  progressiondefine: () => { const w = progFix.world();
+    return { sql: w.st.sql, act: (why) => w.e.testify({ captureSha: entFix.sha("r12"), ref: "x:1", entityId: ent, basis: why, resolvedBy: "member:ann" }) }; },
+  progressiondefine: /** @returns {ReasonedScene} */ () => { const w = progFix.world();
     const S = (o = {}) => ({ key: "a", cardinality: "1", required: "always", ...o });
-    return { w, act: (why) => w.p.defineProgression({ progressionKey: "k", label: "L", stages: [S(), S({ key: "b", after: "a" })],
+    return { sql: w.st.sql, act: (why) => w.p.defineProgression({ progressionKey: "k", label: "L", stages: [S(), S({ key: "b", after: "a" })],
       declaredBy: "member:alice", citation: "Ord. 1", basis: why }) }; },
-  biasadopt: async () => { const w = biasFix.world(); await w.group("mo", "owner", "joiner");
+  biasadopt: /** @returns {Promise<ReasonedScene>} */ async () => { const w = biasFix.world(); await w.group("mo", "owner", "joiner");
     w.set("BIAS-2026-0001-a", [biasFix.S("s1")], "adopted", {});
-    return { w, act: (why) => w.bias.biasAdopt({ bundleId: "BIAS-2026-0001-a", reason: why, author: "admin", identity: "member:admin",
+    return { sql: w.sql, act: (why) => w.bias.biasAdopt({ bundleId: "BIAS-2026-0001-a", reason: why, author: "admin", identity: "member:admin",
       viewer: "admin", at: biasFix.T0 }) }; },
-  strengthbar: () => { const w = strengthFix.world(); w.member(strengthFix.ADMIN, "admin");
-    return { w, act: (why) => w.s.strengthBarSet({ reason: why, capture: "B", author: strengthFix.ADMIN }) }; },
-  versionadopt: () => { const w = reevalFix.world(); const { U } = reevalFix;
+  strengthbar: /** @returns {ReasonedScene} */ () => { const w = strengthFix.world(); w.member(strengthFix.ADMIN, "admin");
+    return { sql: w.st.sql, act: (why) => w.s.strengthBarSet({ reason: why, capture: "B", author: strengthFix.ADMIN }) }; },
+  versionadopt: /** @returns {ReasonedScene} */ () => { const w = reevalFix.world(); const { U } = reevalFix;
     const OLD = "INFO-2026-0001-old", NEW = "INFO-2026-0002-new";
     const a = w.cap("a", "old"), b = w.cap("b", "new");
     w.doc(OLD, [a]); w.doc(NEW, [b]);
@@ -496,67 +503,71 @@ const REASONED_CASES = {
     const cid = w.passage(OLD, a.sha);
     w.inquiry("INQ-2026-0001-q", { legs: [{ target: OLD, content_id: cid }, { target: NEW }] });
     const [n] = w.r.raiseNotices({}).raised;
-    return { w, act: (why) => w.r.adoptVersion({ notice: n.notice, why, author: "alice", viewer: "class:admin" }) }; },
-  goaldeclare: () => { const w = intentFix.seeded();
-    return { w, act: (why) => w.i.declareGoal({ statement: why, bounds: "the 2026 procurement cycle", author: intentFix.V("bob") }) }; },
-  aspirationdeclare: () => { const w = intentFix.seeded();
-    return { w, act: (why) => w.i.declareAspiration({ scope: "member", owner: "bob", statement: why, author: intentFix.V("bob") }) }; },
-  aspirationdeadend: () => { const w = intentFix.seeded();
+    if (!n) assert.fail("the changed version raises a notice");
+    return { sql: w.st.sql, act: (why) => w.r.adoptVersion({ notice: n.notice, why, author: "alice", viewer: "class:admin" }) }; },
+  goaldeclare: /** @returns {ReasonedScene} */ () => { const w = intentFix.seeded();
+    return { sql: w.st.sql, act: (why) => w.i.declareGoal({ statement: why, bounds: "the 2026 procurement cycle", author: intentFix.V("bob") }) }; },
+  aspirationdeclare: /** @returns {ReasonedScene} */ () => { const w = intentFix.seeded();
+    return { sql: w.st.sql, act: (why) => w.i.declareAspiration({ scope: "member", owner: "bob", statement: why, author: intentFix.V("bob") }) }; },
+  aspirationdeadend: /** @returns {ReasonedScene} */ () => { const w = intentFix.seeded();
     const declared = w.i.declareAspiration({ scope: "project", owner: w.P, statement: "Name every signatory", author: intentFix.V("bob") });
     if (!("aspiration" in declared)) assert.fail(JSON.stringify(declared).slice(0, 300));
     const a = declared.aspiration;
-    return { w, act: (why) => w.i.recordDeadEnd({ aspiration: a, note: why, author: intentFix.V("bob") }) }; },
-  objectivecondition: async () => { const w = await intentMeasured();
-    return { w, act: (why) => w.i.setCondition({ project: w.P, condition: intentFix.COND, reason: why, author: intentFix.V("bob"), viewer: intentFix.V("bob") }) }; },
-  workobjective: async () => { const w = await intentMeasured();
+    return { sql: w.st.sql, act: (why) => w.i.recordDeadEnd({ aspiration: a, note: why, author: intentFix.V("bob") }) }; },
+  objectivecondition: /** @returns {Promise<ReasonedScene>} */ async () => { const w = await intentMeasured();
+    return { sql: w.st.sql, act: (why) => w.i.setCondition({ project: w.P, condition: intentFix.COND, reason: why, author: intentFix.V("bob"), viewer: intentFix.V("bob") }) }; },
+  workobjective: /** @returns {Promise<ReasonedScene>} */ async () => { const w = await intentMeasured();
     assert.equal(w.i.setCondition({ reason: "Measured by the record.", project: w.P, condition: { ...intentFix.COND, relation: "member_of" },
       author: intentFix.V("bob"), viewer: intentFix.V("bob") }).ok, true);
-    return { w, act: (why) => w.i.workObjective({ reason: why, project: w.P, author: intentFix.V("bob"), viewer: intentFix.V("bob"),
+    return { sql: w.st.sql, act: (why) => w.i.workObjective({ reason: why, project: w.P, author: intentFix.V("bob"), viewer: intentFix.V("bob"),
       run: { run: "R-1", principalPlane: "member:bob/tok", principalClaude: "acct", skillVersion: "bio-pack@3",
              bounds: [{ bound: "fetches", allowed: 10 }], contextType: "inquiry", contextId: "INQ-X" } }) }; },
-  attribute: () => { const w = pubFix.planeWorld(); w.member("olive"); w.member("ann"); w.member("bo");
+  attribute: /** @returns {ReasonedScene} */ () => { const w = pubFix.planeWorld(); w.member("olive"); w.member("ann"); w.member("bo");
     const proj = w.project("Parks", "olive"); const obs = w.observe("ann");
     w.inquiry("INQ-2026-0001", { legs: [{ target: obs }] });
     w.prepare("CASE-2026-0001", 1, { project: proj, roles: [{ target: "INQ-2026-0001", version_sha: w.head("INQ-2026-0001") }], attributions: [{ observation: obs }] });
-    return { w, act: (why) => w.op("attribute", { by: "ann" }, { caseId: "CASE-2026-0001", edition: 1, observation: obs, level: "group", reason: why }) }; },
-  statementack: () => { const w = caFix.world();
+    return { sql: w.st.sql, act: (why) => {
+      const r = w.op("attribute", { by: "ann" }, { caseId: "CASE-2026-0001", edition: 1, observation: obs, level: "group", reason: why });
+      assert.ok(typeof r === "object" && r !== null, `the op answers an object: ${JSON.stringify(r)}`);
+      return r; } }; },
+  statementack: /** @returns {ReasonedScene} */ () => { const w = caFix.world();
     for (const m of ["alice", "bo"]) w.member(m);
     w.doc("INFO-2026-0001-a"); w.finding("INQ-2026-0001-q", [{ target: "INFO-2026-0001-a" }]);
     const P = w.project("Team", "alice", ["INQ-2026-0001-q"]); w.join(P, "bo");
     const pub = w.publish(P, "alice", ["INQ-2026-0001-q"]);
     /* T47 (N908 §5): the acknowledgement is case-inputs' since the split (K3116), driven on the real case-inputs the fixture
        builds beside case-authoring (`w.ci`) */
-    return { w, act: (why) => w.ci.acknowledgeStatement({ viewer: caFix.V("bo"), caseId: pub.caseId, edition: 1, reason: why }) }; },
-  standarddeclare: () => { const w = stdFix.seeded(); const p = w.passage().contentId;
-    return { w, act: (why) => w.s.standardDeclare({ cite: stdFix.BYLAW, kind: "ordinance", issuer: "Port Ellery Selectboard", reason: why,
+    return { sql: w.st.sql, act: (why) => w.ci.acknowledgeStatement({ viewer: caFix.V("bo"), caseId: pub.caseId, edition: 1, reason: why }) }; },
+  standarddeclare: /** @returns {ReasonedScene} */ () => { const w = stdFix.seeded(); const p = w.passage().contentId;
+    return { sql: w.st.sql, act: (why) => w.s.standardDeclare({ cite: stdFix.BYLAW, kind: "ordinance", issuer: "Port Ellery Selectboard", reason: why,
       text: [p], author: stdFix.V("bob"), viewer: stdFix.V("bob") }) }; },
-  standardadopt: () => { const w = stdFix.seeded(); const text = w.passage().contentId;
+  standardadopt: /** @returns {ReasonedScene} */ () => { const w = stdFix.seeded(); const text = w.passage().contentId;
     const proposed = w.s.standardPropose({ cite: stdFix.BYLAW, kind: "ordinance", issuer: "Port Ellery Selectboard", text: [text],
       why: "It governs the permits named in the act.", proposer: stdFix.V("carol") });
     if (proposed.ok !== true) assert.fail(JSON.stringify(proposed).slice(0, 300));
     const p = proposed.proposal;
-    return { w, act: (why) => w.s.standardAdopt({ proposal: p.id, reason: why, author: stdFix.V("bob"), viewer: stdFix.V("bob") }) }; },
-  counselpacket: () => { const w = filFix.world(); const A = w.action({ kind: "commitment_claim" });
-    return { w, act: (why) => w.f.counselPacket({ reason: why, action: A, counsel: { name: "A. Counsel", organisation: "Test Chambers" },
+    return { sql: w.st.sql, act: (why) => w.s.standardAdopt({ proposal: p.id, reason: why, author: stdFix.V("bob"), viewer: stdFix.V("bob") }) }; },
+  counselpacket: /** @returns {ReasonedScene} */ () => { const w = filFix.world(); const A = w.action({ kind: "commitment_claim" });
+    return { sql: w.st.sql, act: (why) => w.f.counselPacket({ reason: why, action: A, counsel: { name: "A. Counsel", organisation: "Test Chambers" },
       author: filFix.V("olive"), viewer: filFix.V("olive") }) }; },
-  escalationopen: () => { const w = escFix.seeded();
-    return { w, act: (why) => w.esc.escalationOpen({ determination: w.D, reason: why, author: escFix.V("bob"), viewer: escFix.V("bob") }) }; },
-  escalationattach: () => { const w = escFix.seeded(); escFix.toStage(w, 2); const a = w.action({ project: w.P, restsOn: [w.D] });
-    return { w, act: (why) => w.esc.escalationAttach({ id: w.E, action: a, reason: why, author: escFix.V("bob"), viewer: escFix.V("bob") }) }; },
-  inboxresolve: async () => { const f = dbFix.fresh({ evidence: dbFix.bucket(), env: { INSTANCE_NAME: "inst" } });
+  escalationopen: /** @returns {ReasonedScene} */ () => { const w = escFix.seeded();
+    return { sql: w.st.sql, act: (why) => w.esc.escalationOpen({ determination: w.D, reason: why, author: escFix.V("bob"), viewer: escFix.V("bob") }) }; },
+  escalationattach: /** @returns {ReasonedScene} */ () => { const w = escFix.seeded(); escFix.toStage(w, 2); const a = w.action({ project: w.P, restsOn: [w.D] });
+    return { sql: w.st.sql, act: (why) => w.esc.escalationAttach({ id: w.E, action: a, reason: why, author: escFix.V("bob"), viewer: escFix.V("bob") }) }; },
+  inboxresolve: /** @returns {Promise<ReasonedScene>} */ async () => { const f = dbFix.fresh({ evidence: dbFix.bucket(), env: { INSTANCE_NAME: "inst" } });
     const k = await f.c.knock({ content: "a tip", sourceAddress: "1.1.1.1" });
     if (!("knockId" in k)) assert.fail(JSON.stringify(k).slice(0, 300));
-    return { w: f, act: (why) => f.c.inboxResolve({ knockId: k.knockId, status: "discarded", by: "member:m1", reason: why }) }; },
+    return { sql: f.s.sql, act: (why) => f.c.inboxResolve({ knockId: k.knockId, status: "discarded", by: "member:m1", reason: why }) }; },
   /* T22's four */
-  declinetoescalate: () => { const w = escFix.seeded();
-    return { w, act: (why) => w.esc.declineToEscalate({ determination: w.D, reason: why, author: escFix.V("bob"), viewer: escFix.V("bob") }) }; },
-  heldsetaside: () => { const f = capHeld();
-    return { w: f, act: (why) => f.c.setAside({ ids: ["INFO-1"], reason: why, author: "member:m1", viewer: "member:m1" }) }; },
-  heldrestore: () => { const f = capHeld();
+  declinetoescalate: /** @returns {ReasonedScene} */ () => { const w = escFix.seeded();
+    return { sql: w.st.sql, act: (why) => w.esc.declineToEscalate({ determination: w.D, reason: why, author: escFix.V("bob"), viewer: escFix.V("bob") }) }; },
+  heldsetaside: /** @returns {ReasonedScene} */ () => { const f = capHeld();
+    return { sql: f.s.sql, act: (why) => f.c.setAside({ ids: ["INFO-1"], reason: why, author: "member:m1", viewer: "member:m1" }) }; },
+  heldrestore: /** @returns {ReasonedScene} */ () => { const f = capHeld();
     assert.equal(f.c.setAside({ ids: ["INFO-1"], reason: "not ours to hold", author: "member:m1", viewer: "member:m1" }).ok, true);
-    return { w: f, act: (why) => f.c.restoreHeld({ ids: ["INFO-1"], reason: why, author: "member:m1", viewer: "member:m1" }) }; },
-  addressfrequencyset: () => { const w = monOwned();
-    return { w, act: (why) => w.m.addressFrequencySet({ address: MON_ADDR, frequency: "daily", reason: why === undefined ? undefined : "custom",
+    return { sql: f.s.sql, act: (why) => f.c.restoreHeld({ ids: ["INFO-1"], reason: why, author: "member:m1", viewer: "member:m1" }) }; },
+  addressfrequencyset: /** @returns {ReasonedScene} */ () => { const w = monOwned();
+    return { sql: w.st.sql, act: (why) => w.m.addressFrequencySet({ address: MON_ADDR, frequency: "daily", reason: why === undefined ? undefined : "custom",
       reasonText: why, author: "carol", viewer: monFix.V("carol") }) }; },
 };
 /* What a reasoned act is given when it is given its reason: its owner's own word for it. `addressfrequencyset` takes a
@@ -586,21 +597,21 @@ test("R19: every op DEC-88 bands `reasoned` and T22's four, called well-formed w
   assert.deepEqual(want, [...Object.keys(REASONED_CASES)].sort(), "every case here is driven");
   assert.deepEqual(want, Object.keys(CODE).sort(), "every reasoned op that asks a reason has its case and its code here");
   for (const op of want) assert.equal(RUNGS[op], "reasoned", op);
+  /** @type {string[]} */
   const bad = [];
   for (const op of want) {
     for (const why of WHYLESS) {
-      const { w, act } = await REASONED_CASES[op]();
-      const sql = sqlOf(w);
+      const { sql, act } = await REASONED_CASES[op]();
       assert.ok(sql, `${op}: the fixture's record`);
       const before = dump(sql);
       const r = await act(why);
-      const code = r?.reason ?? r?.code;
-      if (!(r && r.ok !== true && JUSTIFICATION_REFUSALS.includes(code) && code === CODE[op])) bad.push(`${op} ${JSON.stringify(why)}: ${JSON.stringify(r).slice(0, 200)}`);
+      const code = codeOf(r);
+      if (!(r && okOf(r) !== true && inFamily(code) && code === CODE[op])) bad.push(`${op} ${JSON.stringify(why)}: ${JSON.stringify(r).slice(0, 200)}`);
       else if (dump(sql) !== before) bad.push(`${op} ${JSON.stringify(why)}: refused, but wrote`);
     }
     const { act } = await REASONED_CASES[op]();
     const ok = await act(GIVEN);
-    if (!(ok && (ok.ok === true || ok.started === true))) bad.push(`${op} with its reason: ${JSON.stringify(ok).slice(0, 300)}`);
+    if (!(ok && (okOf(ok) === true || startedOf(ok) === true))) bad.push(`${op} with its reason: ${JSON.stringify(ok).slice(0, 300)}`);
   }
   assert.deepEqual(bad, []);
 });
@@ -660,11 +671,11 @@ test("R19: actioncorrespond and filingsent are backed by their grounds — refus
   const corr = () => { const w = actFix.world(); w.doc("INFO-2026-0001-d"); w.action(A);
     return { w, c: (x) => w.a.actionCorrespond({ target: A, direction: "sent", at: "2026-09-02", account: "we asked", viewer: M, author: M, ...x }) }; };
   for (const account of [undefined, "", "   "]) {
-    const { w, c } = corr(); const before = dump(sqlOf(w));
+    const { w, c } = corr(); const before = dump(w.st.sql);
     const refused = c({ account });
     if (!("reason" in refused)) assert.fail(`${JSON.stringify(account)}: ${JSON.stringify(refused).slice(0, 300)}`);
     assert.equal(refused.reason, "NEITHER_CAPTURE_NOR_TESTIMONY", JSON.stringify(account));
-    assert.equal(dump(sqlOf(w)), before, "nothing written");
+    assert.equal(dump(w.st.sql), before, "nothing written");
   }
   const ok = corr().c({});
   if (!("held_as" in ok)) assert.fail(JSON.stringify(ok).slice(0, 300));
@@ -679,9 +690,9 @@ test("R19: actioncorrespond and filingsent are backed by their grounds — refus
       author: filFix.V("bo"), viewer: filFix.V("bo"), ...o }) };
   };
   for (const account of [undefined, null, ""]) {
-    const { x, send } = await sent(); const before = dump(sqlOf(x));
+    const { x, send } = await sent(); const before = dump(x.st.sql);
     assert.equal((await send({ account })).reason, "NEITHER_CAPTURE_NOR_TESTIMONY", JSON.stringify(account));
-    assert.equal(dump(sqlOf(x)), before, "nothing written");
+    assert.equal(dump(x.st.sql), before, "nothing written");
   }
   const s = await (await sent()).send();
   assert.equal(s.ok, true, JSON.stringify(s).slice(0, 300));
@@ -695,13 +706,13 @@ test("R19: consequencerecord is backed by its arms — the assessed arm's absent
       period: { from: "2026-01-01", to: "2026-03-31" }, author: conFix.V("alice") };
     return { w, base }; };
   for (const rationale of [undefined, "", "   "]) {
-    const { w, base } = scene(); const before = dump(sqlOf(w));
+    const { w, base } = scene(); const before = dump(w.st.sql);
     const r = w.c.consequenceRecord({ ...base, measure: { unit: "time", range: { low: 10, high: 20 } }, basis: { rationale, rests_on: [] } });
     assert.ok(!(r instanceof Promise), "consequenceRecord answers at once");
     if (!("reason" in r)) assert.fail(JSON.stringify(r).slice(0, 200));
     assert.equal(r.reason, "NO_RATIONALE", JSON.stringify(r).slice(0, 200));
     assert.ok(JUSTIFICATION_REFUSALS.includes(r.reason));
-    assert.equal(dump(sqlOf(w)), before, "nothing written");
+    assert.equal(dump(w.st.sql), before, "nothing written");
   }
   const a = scene();
   const assessed = a.w.c.consequenceRecord({ ...a.base, measure: { unit: "time", range: { low: 10, high: 20 } },
