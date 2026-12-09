@@ -573,6 +573,14 @@ const iso = (ms) => stampInstant("second", ms);
 /** An answer that is not a refusal: a value that is there, with no `ok` of false (`r && r.ok !== false`).
  *  @template T @param {T} r @returns {r is T & { readonly ok?: true }} */
 const ok = (r) => !!r && (typeof r !== "object" || !("ok" in r) || r.ok !== false);
+/* A value handed on or read as it is, its kind left unstated where a provider's stated kind cannot yet carry it (ARCH, "A
+   conversion leaves unstated what a provider cannot yet take"): escalation's `escalationsFor`, actions' `actionCreate`
+   and `actionRiskTier`, and clocks' `reminderSet` state their `ok` a boolean, so `ok` cannot narrow their answers to the
+   answer this module reads or the refusal it hands on; the providers' factories state the whole promotion, where this
+   module states only the services it uses (`PlansPromotion`); and record-core's `declarePurge` states a mutable list,
+   where this module's tables are frozen. Each waits on that provider. */
+/** @param v */
+const unstated = (v) => v;
 /* R1: a subject named by an act, with what its owner answered of it (`#subjects`). */
 /** @param {InquirySubject} s @param {{ state: string }} f @returns {{ kind: "inquiry", s: InquirySubject, f: { state: string } }} */
 const inquiryFact = (s, f) => ({ kind: "inquiry", s, f });
@@ -1658,7 +1666,7 @@ export class ActionPlans {
     }
     if (subj.kind === "outcome") {
       try {
-        const l = this.escalation.escalationsFor({ determination: subj.determination, viewer });
+        const l = unstated(this.escalation.escalationsFor({ determination: subj.determination, viewer }));
         for (const e of ok(l) ? l.items || [] : []) {
           const r = this.escalation.escalationRead({ id: e.id, viewer });
           for (const h of ok(r) ? r.history || [] : []) if (h && h.kind === "advance") take("escalation_advanced", h.at, e.id);
@@ -1973,7 +1981,7 @@ export class ActionPlans {
       const subj = found(given, "Cannot read properties of undefined (reading 'kind')");
       if (s.reaches === "stage") {
         if (subj.kind !== "outcome") return null;
-        const l = this.escalation.escalationsFor({ determination: subj.determination, viewer });
+        const l = unstated(this.escalation.escalationsFor({ determination: subj.determination, viewer }));
         if (!ok(l)) return null;
         /** @type {string | null} */
         let first = null;
@@ -2104,19 +2112,19 @@ export class ActionPlans {
     const doc = actionDocument({ fields: opt.fields, kind, project: p.project, plan: p.id, option: opt.id, contact: member,
                                  breach: breach === true, override: overrideOf(override), at });
     const r = this.record.transact(/** @returns {{ ok: true, action: string, reminders: SetReminder[] } | PreviewRolledBack | Refusal | RelayedRefusal} */ () => {
-      const a = this.actions.actionCreate({ document: doc, author, viewer });
+      const a = unstated(this.actions.actionCreate({ document: doc, author, viewer }));
       if (!ok(a)) return a;
       /* R54: the tier the option states is the action's first risk-tier history entry, by the starter, in this transaction */
       if (isIn([1, 2, 3], opt.fields.tier)) {
-        const t = this.actions.actionRiskTier({ target: a.id, tier: opt.fields.tier, author, viewer,
-          reason: localize("action-plans.index.tier_stated_by_the_option", "the tier option {option} of plan {plan} states", { option: String(opt.id), plan: String(p.id) }) });
+        const t = unstated(this.actions.actionRiskTier({ target: a.id, tier: opt.fields.tier, author, viewer,
+          reason: localize("action-plans.index.tier_stated_by_the_option", "the tier option {option} of plan {plan} states", { option: String(opt.id), plan: String(p.id) }) }));
         if (!ok(t)) return t;
       }
       /** @type {SetReminder[]} */
       const set = [];
       for (const rem of opt.reminders || []) {
         const entry = (opt.fields.dates || []).findIndex((d) => d.date === rem.date);
-        const s = this.clocks.reminderSet({ target: a.id, entry, on: rem.on, author: opt.chosenBy || author, viewer });
+        const s = unstated(this.clocks.reminderSet({ target: a.id, entry, on: rem.on, author: opt.chosenBy || author, viewer }));
         if (!ok(s)) return s;
         set.push({ entry, date: rem.date, on: rem.on, set_by: opt.chosenBy || author });
       }
@@ -2531,7 +2539,7 @@ export class ActionPlans {
   /* R6: a determined subject's escalation with its stage (escalation R22). */
   /** @param {OutcomeSubject} s @param {PlanViewer | undefined} viewer @returns {EscalationRead | null} */
   #escalationOf(s, viewer) {
-    const l = this.escalation.escalationsFor({ determination: s.determination, viewer });
+    const l = unstated(this.escalation.escalationsFor({ determination: s.determination, viewer }));
     if (!ok(l)) return { state: "undetermined", says: localize("action-plans.says.escalations_determination_read", "the escalations of that determination could not be read") };
     const items = l.items || [];
     const cur = items.filter((e) => e.state !== "ended").at(-1) || items.at(-1) || null;
@@ -3070,7 +3078,9 @@ export function refuseKeys(args) {
 }
 
 /** R13, R9, R18: the first option the plan does not hold. */
-/** @param {unknown} option the option as named @returns {Refusal} */
+/* `option` is left unstated: the refusal echoes the caller's value as it came (`option ?? null`), which `RefusalValue`
+   cannot carry without a run-time change here (ARCH, "A conversion leaves unstated what a provider cannot yet take"). */
+/** @param option the option as named @returns {Refusal} */
 export function refuseNoSuchOption(option) {
   /* DEC-49 REGION is-option-held */
   return refusal("NO_SUCH_OPTION", `the plan holds no option ${option === null || option === undefined ? "(none named)"
@@ -3153,13 +3163,13 @@ export function actionPlansOf(host, deps) {
     const promotion = d.promotion || promotionOf(host, { record, membership });
     const base = { record, membership, promotion };
     const made = new ActionPlans({ ...d, storage, record, membership, promotion,
-      legEarning: lazy(d.legEarning, () => legEarningOf(host, base)),
-      strength: lazy(d.strength, () => strengthOf(host, base)),
-      basisVersions: lazy(d.basisVersions, () => basisVersionsOf(host, base)),
-      conformance: lazy(d.conformance, () => conformanceOf(host, base)),
+      legEarning: lazy(d.legEarning, () => legEarningOf(host, unstated(base))),
+      strength: lazy(d.strength, () => strengthOf(host, unstated(base))),
+      basisVersions: lazy(d.basisVersions, () => basisVersionsOf(host, unstated(base))),
+      conformance: lazy(d.conformance, () => conformanceOf(host, unstated(base))),
       standards: lazy(d.standards, () => standardsOf(host, base)),
       actions: lazy(d.actions, () => actionsOf(host, base)),
-      clocks: lazy(d.clocks, () => actionClocksOf(host, base)),
+      clocks: lazy(d.clocks, () => actionClocksOf(host, unstated(base))),
       escalation: lazy(d.escalation, () => escalationOf(host, base)),
       filings: lazy(d.filings, () => filingsOf(host, base)),
       duties: lazy(d.duties, () => dutiesOf(host, base)),
@@ -3167,7 +3177,7 @@ export function actionPlansOf(host, deps) {
     i = made;
     instances.set(host, made);
     made.migrate();
-    record.declarePurge("action-plans", ACTION_PLANS_TABLES);
+    record.declarePurge("action-plans", unstated(ACTION_PLANS_TABLES));
     promotion.registerStep("action-plans", { check: (c) => made.check(c), project: (c) => made.project(c) });
     /** @type {AiRuns | null} */
     let runs = null;

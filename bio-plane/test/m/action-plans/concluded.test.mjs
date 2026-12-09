@@ -9,6 +9,12 @@ import { world as bvWorld, block, version, merge } from "../basis-versions/fixtu
 /** @import { Answer, PlanOpened, SubjectView } from "../../../src/action-plans/index.mjs" */
 /** @import { BasisVersions } from "../../../src/basis-versions/index.mjs" */
 
+/* basis-versions' world, handed as it is: its storage answers row arrays where this module's `OnWorld` states a cursor,
+   so the argument is left unstated until basis-versions' fixture answers as `OnWorld` states (ARCH, "A conversion leaves
+   unstated what a provider cannot yet take"). */
+/** @param v */
+const unstated = (v) => v;
+
 const DOCS = ["INFO-2026-0001-a", "INFO-2026-0002-b"];
 const QC = "INQ-2026-0001-concluded", QO = "INQ-2026-0002-open";
 /** The questions P draws on, each with the version P reads it at. @type {[string, string][]} */
@@ -32,7 +38,7 @@ function setup() {
     `    at: "2026-09-27T00:00:00Z"`, `    by: "${V("alice")}"`] });
   const Q = on.project("Harbour watch", "alice", [QC, QO]);
   on.st.sql.exec(`INSERT OR REPLACE INTO project_participants (project_id, member_id, state, owner, created, updated) VALUES (?, 'bob', 'joined', 0, 't', 't')`, P);
-  const w = world({ on });
+  const w = world({ on: unstated(on) });
   return { on, w, P, Q };
 }
 /** @param {{ bv: BasisVersions }} on @param {string} project @param {string} [target] */
