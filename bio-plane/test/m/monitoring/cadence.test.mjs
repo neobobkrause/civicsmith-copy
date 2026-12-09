@@ -8,7 +8,7 @@ import { cadenceFor, monitorIntervalMs, CONTRACT_FREQUENCY, MONITOR_CADENCE_MS, 
 import { MONITOR_FREQ } from "../../../src/capture/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 /** @import { World, Route } from "./fixture.mjs" */
-/** @import { MonitorArgs } from "../../../src/monitoring/index.mjs" */
+/** @import { MonitorArgs, AddressFrequencyArgs } from "../../../src/monitoring/index.mjs" */
 /** @import { FrequencyChecks } from "../../../src/monitoring/checks.mjs" */
 
 const HOUR = 3600000, DAY = 24 * HOUR;
@@ -150,9 +150,7 @@ function owned() {
   w.monitored("INFO-2026-0402-free", "https://records.example.org/free", "free v1", { freq: "daily" });
   return w;
 }
-/** The members a test lays over the request `set` makes.
- *  @typedef {{ address?: unknown, frequency?: unknown, reason?: unknown, reasonText?: unknown, author?: unknown, viewer?: unknown }} SetOver */
-/** @param {World} w @param {SetOver} o */
+/** @param {World} w @param {AddressFrequencyArgs} o */
 const set = (w, o) => w.m.addressFrequencySet({ address: ADDR, frequency: "daily", reason: "source_changes_often",
                                                 author: "carol", viewer: V("carol"), ...o });
 /** @param {World} w */
@@ -165,7 +163,7 @@ const rowAt = (w, addr = ADDR, now = NOW_MS) => {
 
 test("R52 addressFrequencySet refuses, in order, each with its row and nothing written: a machine author; an address no visible subject is at (absent and invisible alike); a frequency not the catalogue's or null; an author owning no project holding a monitored document there; a reason neither canned nor custom with 1 to 2,000 characters", () => {
   const w = owned();
-  /** @param {SetOver} o @param {keyof FrequencyChecks} code */
+  /** @param {AddressFrequencyArgs} o @param {keyof FrequencyChecks} code */
   const refused = (o, code) => {
     const before = settings(w);
     const r = set(w, o);
