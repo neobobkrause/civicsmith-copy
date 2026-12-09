@@ -82,7 +82,11 @@ test("R22, R1, R2: its wake and due are publishWake; its tick is publishDue, tol
   let resolved = false;
   const taken = { ok: true, taken: [{ case: "CASE-2026-0001", edition: 1, state: "published", published_at: "2026-10-01T12:00:00Z" }] };
   const { s, st, calls, set } = world({ "scheduled-publish": { wake: "2026-10-01T12:00:00Z",
-    tick: () => new Promise((ok) => setTimeout(() => { resolved = true; ok(taken); }, 5)) } });
+    tick: () => {
+      /** @type {Promise<unknown>} the publisher's answer, on a later turn of the event loop */
+      const answer = new Promise((ok) => setTimeout(() => { resolved = true; ok(taken); }, 5));
+      return answer;
+    } } });
   assert.equal(await s.arm(NOW), T, "armed at the set time, read from instant text");
   const quiet = await s.onAlarm(NOW);
   assert.equal("scheduledpublish" in quiet, false, "before its time: not due, absent");
@@ -353,7 +357,9 @@ test("R9, R21: against the real duties, people and money-checks, each act its ow
     ["a check switched in a project (people R35)", "people", "interestchecks", () => {
       const w = peopleWorld();
       const proj = w.project();
-      const rd = found(w.p.listChecks({ viewer: ANN }).checks.find((c) => c.machine && c.name === "revolving door"), "the revolving-door check");
+      const listed = w.p.listChecks({ viewer: ANN });
+      assert.ok("checks" in listed, "the checks listed");
+      const rd = found(listed.checks.find((c) => c.machine && c.name === "revolving door"), "the revolving-door check");
       return { o: w.p, act: () => w.p.switchCheck({ check: rd.check, project: proj, on: false, by: ANN }) };
     }],
     ["a detector switched on (money-checks R16)", "moneyChecks", "moneydetectors", () => {
