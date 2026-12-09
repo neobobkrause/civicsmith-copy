@@ -71,105 +71,267 @@ import { ROOT_ADMIN } from "../member-roster/index.mjs";
 import { word, localize } from "../setup-words/index.mjs";
 import { proposalFindingItems } from "./proposals.mjs";
 import { say, holds, joined, fillWord, reasonWord, dayText, localDayOf, instantText, setText } from "./words.mjs";
+/** @import { RecordCore, RecordContext } from "../record-core/index.mjs" */
+/** @import { Membership, StoreContext } from "../membership/index.mjs" */
+/** @import { Credentials, MovedServices } from "../credentials/index.mjs" */
+/** @import { Provenance, Storage as ProvenanceStorage, Home } from "../provenance/index.mjs" */
+/** @import { CaptureRequests, CaptureRequestsHost } from "../capture-requests/index.mjs" */
+/** @import { BasisVersions, BasisVersionsHost, ProjectsDrawing } from "../basis-versions/index.mjs" */
+/** @import { Progressions, ProgressionsHost } from "../progressions/index.mjs" */
+/** @import { AiRuns, RunsHost } from "../ai-runs/index.mjs" */
+/** @import { BiasService, BiasHost } from "../bias/index.mjs" */
+/** @import { Contradiction, ContradictionHost } from "../contradiction/index.mjs" */
+/** @import { Publication, PublicationHost } from "../publication/index.mjs" */
+/** @import { CaseTensions, CaseTensionsHost } from "../case-tensions/index.mjs" */
+/** @import { PublishSchedule, ScheduleHost } from "../publish-schedule/index.mjs" */
+/** @import { CorpusExport, Host as CorpusExportHost } from "../corpus-export/index.mjs" */
+/** @import { Reevaluation, ReevaluationHost } from "../reevaluation/index.mjs" */
+/** @import { Intent, IntentHost } from "../intent/index.mjs" */
+/** @import { Monitoring, MonitoringHost } from "../monitoring/index.mjs" */
+/** @import { Docket, DocketHost } from "../docket/index.mjs" */
+/** @import { CaseImport, CaseImportHost } from "../case-import/index.mjs" */
+/** @import { WizardScripts } from "../wizard-scripts/index.mjs" */
+/** @import { ActionProducers } from "../action-producers/index.mjs" */
+/** @import { ProjectRoster } from "../project-roster/index.mjs" */
+
+/* ------------------------------------------------------------------ the kinds this module reads and answers */
+
+/** A value as JSON carries it: what an item's subject, basis and the facts beside the items hold.
+ *  @typedef {string | number | boolean | null | JsonList | JsonRecord} JsonValue */
+/** @typedef {JsonValue[]} JsonList */
+/** @typedef {{[key: string]: JsonValue}} JsonRecord */
+/** A plain object read member by member, each member checked where it is read. @typedef {{readonly [member: string]: unknown}} Fields */
+
+/** A column's value as the host's SQL hands it back. @typedef {string | number | bigint | Uint8Array | null} SqlValue */
+/** A row a statement answers, read column by column. @typedef {{readonly [column: string]: SqlValue}} Row */
+/** The host's SQL handle, the part this module uses: one statement, its bindings, and the rows it answers.
+ *  @typedef {{exec: (query: string, ...bindings: unknown[]) => Iterable<Row, unknown, undefined>}} QueueProducersSql */
+/** The storage this module reads through its SQL handle. @typedef {{readonly sql: QueueProducersSql}} QueueProducersStorage */
+/** The Durable Object state this module is made over, which each provider it reaches is made over too: the host every one of
+ *  their factories accepts.
+ *  @typedef {RecordContext & StoreContext & {readonly storage: ProvenanceStorage & QueueProducersStorage} & CaptureRequestsHost
+ *  & BasisVersionsHost & ProgressionsHost & RunsHost & BiasHost & ContradictionHost & PublicationHost & CaseTensionsHost
+ *  & ScheduleHost & CorpusExportHost & ReevaluationHost & IntentHost & MonitoringHost & DocketHost & CaseImportHost} QueueProducersHost */
+
+/**
+ * The providers this module reads (Uses), each the one handed in or, where none is, its module's instance on the same host,
+ * made when first asked. The moved producers' own providers (governor, capture, linkSweep, networkNotices, actions,
+ * actionClocks, escalation, actionPlans, actionHolds, filingTemplates, localFacts, following, planWork) ride in the same
+ * object to `machinery-producers` and `action-producers`, which read them.
+ * @typedef {Object} QueueProducersDeps
+ * @property {RecordCore} [record]
+ * @property {Membership} [membership]
+ * @property {Membership} [memberRoster] who owes an endorsement and which expertise awaits confirmation (R46, R48): the one membership
+ * @property {Credentials & MovedServices} [credentials]
+ * @property {Provenance} [provenance]
+ * @property {CaptureRequests} [captureRequests]
+ * @property {BasisVersions} [basisVersions]
+ * @property {Progressions} [progressions]
+ * @property {AiRuns} [aiRuns]
+ * @property {BiasService} [bias]
+ * @property {Contradiction} [contradiction]
+ * @property {Publication} [publication]
+ * @property {Reevaluation} [reevaluation]
+ * @property {Intent} [intent]
+ * @property {Monitoring} [monitoring]
+ * @property {CorpusExport} [corpusExport]
+ * @property {MachineryProducers} [machinery]
+ * @property {ActionProducers} [actionProducers]
+ * @property {Docket} [docket]
+ * @property {CaseImport} [caseImport]
+ * @property {WizardScripts} [wizardScripts]
+ * @property {CaseTensions} [caseTensions]
+ * @property {PublishSchedule} [publishSchedule]
+ * @property {ProjectRoster} [projectRoster]
+ */
+/** What `QueueProducers` is made with: the host its providers are reached on, the storage its SQL reads, and its providers.
+ *  @typedef {{host: QueueProducersHost, storage: QueueProducersStorage, deps?: QueueProducersDeps}} QueueProducersParts */
+
+/** A home queue's R7 walk found: the case's id, and its type and depth as the walk states them. Further fields are carried as handed.
+ *  @typedef {{id: string, type?: string, depth?: number, [field: string]: JsonValue}} HomeAncestor */
+/** queue's R7 walk's answer for a set of subjects (a home set), carried on the item as queue handed it: whether it is determined,
+ *  whether it found no home, the homes found, and what the walk states beside them (its reasons, its depth bound, the homes this
+ *  module drops as the item's own subject, `excluded`).
+ *  @typedef {{state?: string, ungrouped?: boolean, reasons?: JsonList, depth_bound?: number | null, ancestors?: HomeAncestor[],
+ *   [field: string]: JsonValue}} HomeSet */
+/** One of queue's R12 options, or an act this module offers itself, carried on the item as it stands. @typedef {JsonRecord} ItemOption */
+/** queue's R7 walk, closed over the read's viewer: the home set of a set of subjects. @typedef {(subjectIds: string[]) => HomeSet} HomesOf */
+/** queue's R12 options, closed over the read's viewer and identity: the options on a set of subjects.
+ *  @typedef {(subjectIds: string[]) => ItemOption[]} OptionsOf */
+/** An item's `age`: since when, in milliseconds to `now`, or undetermined with its reason.
+ *  @typedef {{state: "determined", since: string, ms: number} | {state: "undetermined", reason: string, detail: string}} ItemAge */
+/**
+ * An item (`queue`'s item, its Provides, without `disposition` and `catalogue_id`, which `queue` gives it): its key, class and
+ * kind, its home set (`case`), its subject, its words (each with the key it was read by, R43), the basis it rests on, its age,
+ * and the options it offers; and, by kind, the further fields its requirement names (`recipients`, `title`, `quote`, `door`,
+ * `fills`, ...), each a value as JSON carries it.
+ * @typedef {{id: string, class: "OBLIGATION" | "FINDING" | "CONDITION", kind: string, case: HomeSet, subject: JsonRecord,
+ *   summary: string, detail: string, basis: JsonRecord, age: ItemAge, options: ItemOption[],
+ *   [field: string]: JsonValue}} QueueItem */
+
+/** R45: a feed's id, a code (never a sentence). @typedef {"bias-debts" | "proposals" | "shared-inquiries" | "leads" | "exports"
+ *  | "references" | "objectives" | "sources" | "machinery" | "contradictions" | "signing-keys" | "action" | "attribution"
+ *  | "docket" | "cited-cases" | "wizards" | "schedule" | "places" | "projects" | "members"} FeedId */
+/** R45, R50: a feed that could not be read: why (a code), and, when known, the provider read and its own code.
+ *  @typedef {{feed: FeedId, reason: "threw" | "refused" | "undetermined" | "partial", read?: string, code?: string}} FailedFeed */
+/** R2, R4: a project bound a feed read under, and whether it cut. @typedef {{bound: number, truncated: boolean}} ProjectBound */
+/**
+ * What `feedItems` answers beside the items (R8): the project bounds R2 and R4 read under (`queue` R6 publishes them), the readings
+ * of a shared question no team could be read for, the proposals feed's recorded decisions, action-producers' own facts, the feeds
+ * that failed (R45, R50) and those with no provider composed, and what each feed read cost (R51).
+ * @typedef {{objective_gap: ProjectBound, unattributed: {count: number, inquiries: JsonList}, contradiction: ProjectBound,
+ *   dispositions: JsonList, action: JsonRecord, failed: FailedFeed[], absent: FeedId[], ms: {[feed: string]: number}}} FeedFacts */
+/** R8: `feedItems`'s answer. @typedef {{items: QueueItem[], facts: FeedFacts}} FeedAnswer */
+/**
+ * R8: what `feedItems` is asked with: the member and viewer (the control plane's stamps), the instant read at (ms since the
+ * epoch), the identity queue's options are closed over, and queue's walk and options.
+ * @typedef {Object} FeedArgs
+ * @property {string | null} [member]
+ * @property {string | null} [viewer]
+ * @property {number | string | null} [now]
+ * @property {string | null} [identity]
+ * @property {HomesOf | null} [homesOf]
+ * @property {OptionsOf | null} [optionsOf]
+ */
+
+/** A provider's cursor-paged answer as `#pages` follows it: its entries under `items`, whether it was cut, and the cursor.
+ *  @template E @typedef {{readonly items?: readonly E[] | undefined, readonly truncated?: boolean | null | undefined,
+ *  readonly cursor?: string | null | undefined}} PagedAnswer */
+/** R49: the one-id sight question of a read (`#bundleRedactor`): the id when the viewer sees it, else null; and `prefetch`,
+ *  which asks it of every id a feed is about to name by one statement.
+ *  @typedef {((id: string | null | undefined) => string | null | undefined) & {prefetch: (ids: readonly unknown[]) => void}} Redactor */
+/** R49: the shared questions a read walks (the `refs` targets cited by more than one bundle), with the bound and whether it cut.
+ *  @typedef {SqlValue[] & {truncated: boolean, bound: number}} SharedList */
+/** R49: a shared question's row as the viewer sees it, and the projects drawing on it. @typedef {{q: Row | null, drawing: ProjectsDrawing | null}} SharedQuestion */
+/** R49: a lead bundle's facts: its state, and how many legs of the inquiries' bases and of the proposed readings point at it.
+ *  @typedef {{state: SqlValue | undefined, legs: SqlValue, vlegs: SqlValue}} LeadFacts */
+/**
+ * R49: what one `feedItems` read has asked, so a kind of fact is asked once for every item that names it: each bundle's sight,
+ * title, case row, author, capture day and scope; each project's owners and each case's project; each member's name; the lead's
+ * homes and facts; queue's walk and options for each set of subjects; and the shared questions.
+ * @typedef {{seen: Map<string, boolean>, titles: Map<string, string | null>, cases: Map<string, Row | null>, owners: Map<string, SqlValue[]>,
+ *   names: Map<string, string>, caseProject: Map<string, string | null>, scopes: Map<string, SqlValue>, authors: Map<string, SqlValue>,
+ *   captured: Map<string, string>, lead: {homes: Map<string, Home | null>, facts: Map<string, LeadFacts>},
+ *   homes: Map<string, HomeSet>, options: Map<string, ItemOption[]>, shared: {list: SharedList, byInq: Map<string, SharedQuestion>} | null}} ReadMemo */
+
+/** Whether `v` is an object whose members can be read by name. @param {unknown} v @returns {v is Fields} */
+const isFields = (v) => typeof v === "object" && v !== null;
 
 export { proposalFindingItems, CARDINALITY_EXCEEDED } from "./proposals.mjs";
 
 /** R45: why a feed's provider answered no list: `refused` (it refused), `undetermined` (it said it could not tell). A read that
  *  throws is `threw`. Codes, never English. */
 class FeedFail extends Error {
+  /** @param {"refused" | "undetermined" | "threw"} reason @param {string | null} [read] @param {string | null} [code] */
   constructor(reason, read = null, code = null) { super(`feed unread: ${reason}`); this.reason = reason; this.read = read; this.code = code; }
 }
 
 /** R50: a refusal `contradiction.conflictNotices` answers for a project it tells this viewer nothing about (R7): not a failure. */
 const TOLD_NOTHING = Object.freeze(["NOT_A_PARTICIPANT", "NO_SUCH_PROJECT", "PROJECT_SEEN_NOT_A_PARTICIPANT"]);
 /** R50: a provider's own code as a code, never a sentence. */
+/** @param {unknown} r @returns {string | null} */
 const codeOf = (r) => {
-  const c = r && typeof r === "object" ? (typeof r.code === "string" && r.code ? r.code : typeof r.reason === "string" ? r.reason : "") : "";
+  const f = /** @type {Fields | null} a provider's answer, read member by member */ (r && typeof r === "object" ? r : null);
+  const c = f ? (typeof f.code === "string" && f.code ? f.code : typeof f.reason === "string" ? f.reason : "") : "";
   return /^[A-Za-z0-9_.:-]{1,80}$/.test(c) ? c : null;
 };
 
 /* The walk queue passes in answers this shape; with none passed, an item is ungrouped rather than given a home. */
+/** @type {Readonly<HomeSet>} */
 const UNGROUPED = Object.freeze({ state: "determined", ungrouped: true, reasons: [], depth_bound: null, ancestors: [] });
 
 export class QueueProducers {
-  #host; #deps;
+  /** @type {QueueProducersHost} */ #host;
+  /** @type {QueueProducersDeps} */ #deps;
   /* The read's two functions from queue (R8), held for one synchronous `feedItems` call and cleared after it. */
-  #homesFn = null; #optionsFn = null;
-  constructor({ host, storage, deps = {} } = {}) {
+  /** @type {HomesOf | null} */ #homesFn = null;
+  /** @type {OptionsOf | null} */ #optionsFn = null;
+  /** @param {QueueProducersParts} parts */
+  constructor({ host, storage, deps = {} }) {
     this.#host = host;
     this.sql = storage.sql;
     this.#deps = deps || {};
   }
 
   /* ------------------------------------------------------------------ the providers (Uses), reached lazily */
-  #dep(name, make) {
-    if (!(name in this.#deps) || this.#deps[name] === undefined) this.#deps[name] = make();
-    return this.#deps[name];
-  }
-  get #record() { return this.#dep("record", () => recordOf(this.#host)); }
-  get #membership() { return this.#dep("membership", () => membershipOf(this.#host)); }
-  get #credentials() { return this.#dep("credentials", () => credentialsOf(this.#host)); }
-  get #provenance() { return this.#dep("provenance", () => provenanceOf(this.#host)); }
-  get #captureRequests() { return this.#dep("captureRequests", () => captureRequestsOf(this.#host)); }
-  get #basisVersions() { return this.#dep("basisVersions", () => basisVersionsOf(this.#host)); }
-  get #progressions() { return this.#dep("progressions", () => progressionsOf(this.#host)); }
-  get #aiRuns() { return this.#dep("aiRuns", () => aiRunsOf(this.#host)); }
-  get #bias() { return this.#dep("bias", () => biasOf(this.#host)); }
-  get #contradiction() { return this.#dep("contradiction", () => contradictionOf(this.#host)); }
-  get #publication() { return this.#dep("publication", () => publicationOf(this.#host)); }
-  get #reevaluation() { return this.#dep("reevaluation", () => reevaluationOf(this.#host)); }
-  get #intent() { return this.#dep("intent", () => intentOf(this.#host)); }
-  get #monitoring() { return this.#dep("monitoring", () => monitoringOf(this.#host)); }
+  /* Each provider is the one handed in, or, where none is (absent or undefined), its module's instance made when first asked
+     and kept in `deps`, so a provider made on this host reaches machinery-producers and action-producers too. */
+  get #record() { const d = this.#deps; if (d.record === undefined) d.record = recordOf(this.#host); return d.record; }
+  get #membership() { const d = this.#deps; if (d.membership === undefined) d.membership = membershipOf(this.#host); return d.membership; }
+  get #credentials() { const d = this.#deps; if (d.credentials === undefined) d.credentials = credentialsOf(this.#host); return d.credentials; }
+  get #provenance() { const d = this.#deps; if (d.provenance === undefined) d.provenance = provenanceOf(this.#host); return d.provenance; }
+  get #captureRequests() { const d = this.#deps; if (d.captureRequests === undefined) d.captureRequests = captureRequestsOf(this.#host); return d.captureRequests; }
+  get #basisVersions() { const d = this.#deps; if (d.basisVersions === undefined) d.basisVersions = basisVersionsOf(this.#host); return d.basisVersions; }
+  get #progressions() { const d = this.#deps; if (d.progressions === undefined) d.progressions = progressionsOf(this.#host); return d.progressions; }
+  get #aiRuns() { const d = this.#deps; if (d.aiRuns === undefined) d.aiRuns = aiRunsOf(this.#host); return d.aiRuns; }
+  get #bias() { const d = this.#deps; if (d.bias === undefined) d.bias = biasOf(this.#host); return d.bias; }
+  get #contradiction() { const d = this.#deps; if (d.contradiction === undefined) d.contradiction = contradictionOf(this.#host); return d.contradiction; }
+  get #publication() { const d = this.#deps; if (d.publication === undefined) d.publication = publicationOf(this.#host); return d.publication; }
+  get #reevaluation() { const d = this.#deps; if (d.reevaluation === undefined) d.reevaluation = reevaluationOf(this.#host); return d.reevaluation; }
+  get #intent() { const d = this.#deps; if (d.intent === undefined) d.intent = intentOf(this.#host); return d.intent; }
+  get #monitoring() { const d = this.#deps; if (d.monitoring === undefined) d.monitoring = monitoringOf(this.#host); return d.monitoring; }
   /* N483 (K1122): the export log is corpus-export's (its R2), read from the host's one instance. */
-  get #corpusExport() { return this.#dep("corpusExport", () => corpusExportOf(this.#host)); }
+  get #corpusExport() { const d = this.#deps; if (d.corpusExport === undefined) d.corpusExport = corpusExportOf(this.#host); return d.corpusExport; }
   /* K1850: the CONDITIONs about our own machinery are machinery-producers' (its R1–R5, was this module's R3, R22, R26, R27),
      built over this module's own deps, so whatever a caller injected here reaches it too. */
-  get #machinery() { return this.#dep("machinery", () => machineryProducersOf(this.#host, this.#deps)); }
+  get #machinery() { const d = this.#deps; if (d.machinery === undefined) d.machinery = machineryProducersOf(this.#host, this.#deps); return d.machinery; }
   /* T45 (K2781 (1)): the Action layer's to-dos are action-producers' (its R1–R12, was this module's R15–R21, R29), built
      over this module's own deps as machinery-producers is, so whatever a caller injected here (queue's providers, a
      test's fakes) reaches it too. */
-  get #actionProducers() { return this.#dep("actionProducers", () => actionProducersOf(this.#host, this.#deps)); }
+  get #actionProducers() { const d = this.#deps; if (d.actionProducers === undefined) d.actionProducers = actionProducersOf(this.#host, this.#deps); return d.actionProducers; }
   /* N520: a case's required core is docket's (its R9). */
-  get #docket() { return this.#dep("docket", () => docketOf(this.#host)); }
+  get #docket() { const d = this.#deps; if (d.docket === undefined) d.docket = docketOf(this.#host); return d.docket; }
   /* N534: a watch's entries are case-import's (its R20). */
-  get #caseImport() { return this.#dep("caseImport", () => caseImportOf(this.#host)); }
+  get #caseImport() { const d = this.#deps; if (d.caseImport === undefined) d.caseImport = caseImportOf(this.#host); return d.caseImport; }
   /* N528: a wizard script's breaks and its submissions are wizard-scripts' (its R13, R17). */
-  get #wizardScripts() { return this.#dep("wizardScripts", () => wizardScriptsOf(this.#host)); }
+  get #wizardScripts() { const d = this.#deps; if (d.wizardScripts === undefined) d.wizardScripts = wizardScriptsOf(this.#host); return d.wizardScripts; }
   /* N612 (K1505 (1)): a case's tensions after publication are case-tensions' (its R4, was publication R50). Its provider is
      registered by publication at start (K1505 (3)), so publication is reached first, as case-authoring does. */
-  get #caseTensions() { return this.#dep("caseTensions", () => { void this.#publication; return caseTensionsOf(this.#host); }); }
+  get #caseTensions() { const d = this.#deps; if (d.caseTensions === undefined) { void this.#publication; d.caseTensions = caseTensionsOf(this.#host); } return d.caseTensions; }
   /* N823 (K2438): a case edition set to publish at a time is publish-schedule's (its R4, was publication R69). */
-  get #publishSchedule() { return this.#dep("publishSchedule", () => publishScheduleOf(this.#host)); }
+  get #publishSchedule() { const d = this.#deps; if (d.publishSchedule === undefined) d.publishSchedule = publishScheduleOf(this.#host); return d.publishSchedule; }
   /* T50 (R41, R42; N1091): a project's participants and requests to join are project-roster's (its R1, R14, R26, R34). */
-  get #projectRoster() { return this.#dep("projectRoster", () => projectRosterOf(this.#host, { record: this.#record, membership: this.#membership })); }
+  get #projectRoster() { const d = this.#deps; if (d.projectRoster === undefined) d.projectRoster = projectRosterOf(this.#host, { record: this.#record, membership: this.#membership }); return d.projectRoster; }
   /* T51's fix round (R46, R48): who owes an endorsement and which expertise awaits confirmation are member-roster's (its R77, R78),
      read through the one membership instance, which delegates both: it is the roster credentials told the copy is claimed, so the
      founder is among the administrators (a second `membersOf` instance is never told, and drops her). */
-  get #memberRoster() { return this.#dep("memberRoster", () => this.#membership); }
+  get #memberRoster() { const d = this.#deps; if (d.memberRoster === undefined) d.memberRoster = this.#membership; return d.memberRoster; }
   /* R38: the read instance-setup registers at start (its R62), or null while none is. */
   #placeArrivals = null;
   /* R43: this read's clock, the group's zone and the current local day in it, held for the length of one `feedItems` call, so a
      date inside a sentence is read in the zone the group keeps (civil-time) and names its year only when it is not this one. */
-  #nowMs = Date.now(); #zoneMemo = undefined; #todayMemo = undefined;
+  /** @type {number} */ #nowMs = Date.now();
+  /** @type {string | null | undefined} */ #zoneMemo = undefined;
+  /** @type {string | null | undefined} */ #todayMemo = undefined;
   /* R49: what this one read has already asked, cleared with it, so a kind of fact is asked once for all the items that name it. */
-  #memo = null;
+  /** @type {ReadMemo | null} */ #memo = null;
+  /** What this read has asked, held only while a `feedItems` call holds it.
+   *  @returns {ReadMemo} */
+  get #held() { if (!this.#memo) throw new TypeError("a read's memo is held only inside feedItems"); return this.#memo; }
+  /** @returns {ReadMemo} */
   #fresh() {
     return { titles: new Map(), cases: new Map(), owners: new Map(), seen: new Map(), names: new Map(), caseProject: new Map(), scopes: new Map(),
              authors: new Map(), captured: new Map(), lead: { homes: new Map(), facts: new Map() }, homes: new Map(), options: new Map(), shared: null };
   }
   /** The ids of `ids` that are strings, once each, that `held` has not answered yet. */
-  static #missing(held, ids) { return [...new Set((ids || []).filter((x) => typeof x === "string" && x))].filter((x) => !held.has(x)); }
+  /** @param {{has: (id: string) => boolean}} held @param {readonly unknown[] | null | undefined} ids @returns {string[]} */
+  static #missing(held, ids) { return [...new Set((ids || []).filter(/** @returns {x is string} */ (x) => typeof x === "string" && x !== ""))].filter((x) => !held.has(x)); }
   /** The group's zone, asked of publish-schedule once per read and only when a sentence needs a date or a time. */
+  /** @returns {string | null} */
   #zoneNow() { if (this.#zoneMemo === undefined) this.#zoneMemo = this.#groupZone(); return this.#zoneMemo; }
+  /** @returns {string | null} */
   #todayNow() { if (this.#todayMemo === undefined) this.#todayMemo = this.#todayIn(this.#zoneNow()); return this.#todayMemo; }
 
+  /** @param {string} q @param {...unknown} a the bound values @returns {Row[]} */
   #rows(q, ...a) { return [...this.sql.exec(q, ...a)]; }
+  /** @param {string} q @param {...unknown} a the bound values @returns {Row | null} */
   #one(q, ...a) { const r = this.#rows(q, ...a); return r.length ? r[0] : null; }
 
   /* ------------------------------------------------------------------ the viewer gate (membership R43, R80)
      membership offers the ONE predicate (`viewerPredicate`) and the one-id answer (`inSight`), so this module compiles
      its own gate from the predicate, as queue did. A machine credential (`scope: member`) is not filtered; an absent or
      unrecognised viewer compiles to DENY. */
+  /** @param {string} col @param {unknown} viewer @returns {{sql: string, args: unknown[]}} */
   #bundleGate(col, viewer) {
     if (typeof col !== "string" || !/^[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*$/.test(col))
       throw new Error(`REFUSED: the D-15 bundle gate needs a QUALIFIED column (got ${col}). `
@@ -187,11 +349,15 @@ export class QueueProducers {
   /** The same question of ONE id, memoised per read: the id when the viewer sees it (membership R80), else null. `seen.prefetch(ids)`
    *  (R49) asks it of every id the feed is about to name, by one statement over `membership.viewerGate` (what `inSight` asks of
    *  one id), so a loop over items reads no row for each. */
+  /** @param {unknown} viewer @returns {Redactor} */
   #bundleRedactor(viewer) {
     const gate = viewerPredicate(viewer);
-    if (gate.scope === "member") return Object.assign((id) => id ?? null, { prefetch: () => {} });
-    if (gate.scope === "DENY") return Object.assign((id) => (id ? null : id ?? null), { prefetch: () => {} });
-    const memo = this.#memo.seen;
+    /** @type {(ids: readonly unknown[]) => void} */
+    const none = () => {};
+    if (gate.scope === "member") return Object.assign(/** @param {string | null | undefined} id */ (id) => id ?? null, { prefetch: none });
+    if (gate.scope === "DENY") return Object.assign(/** @param {string | null | undefined} id */ (id) => (id ? null : id ?? null), { prefetch: none });
+    const memo = this.#held.seen;
+    /** @param {readonly unknown[]} ids */
     const prefetch = (ids) => {
       const todo = QueueProducers.#missing(memo, ids);
       if (!todo.length) return;
@@ -200,7 +366,7 @@ export class QueueProducers {
                                       JSON.stringify(todo), ...g.args).map((r) => r.id));
       for (const id of todo) memo.set(id, sees.has(id));
     };
-    return Object.assign((id) => {
+    return Object.assign(/** @param {string | null | undefined} id */ (id) => {
       if (!id) return id ?? null;
       if (!memo.has(id)) prefetch([id]);
       return memo.get(id) ? id : null;
@@ -209,32 +375,38 @@ export class QueueProducers {
 
   /* ------------------------------------------------------------------ the providers' services, by the names the moved
      code already used (connections R22; basis-versions R22, R37; membership R64, R86) */
-  #projectsDrawingOn(...a) { return this.#basisVersions.projectsDrawingOn(...a); }
-  #conclusionOf(...a) { return this.#basisVersions.conclusionOf(...a); }
-  #conclusionRecordOf(...a) { return this.#basisVersions.conclusionRecordOf(...a); }
-  #isAdminMember(...a) { return this.#membership.isAdministrator(...a); }
-  #activeAdmins(...a) { return this.#membership.activeAdmins(...a); }
+  /** @param {unknown} inquiryId @param {unknown} viewer */
+  #projectsDrawingOn(inquiryId, viewer) { return this.#basisVersions.projectsDrawingOn(inquiryId, viewer); }
+  /** @param {unknown} projectId @param {unknown} inquiryId @param {unknown} viewer */
+  #conclusionOf(projectId, inquiryId, viewer) { return this.#basisVersions.conclusionOf(projectId, inquiryId, viewer); }
+  /** @param {unknown} projectId @param {unknown} inquiryId @param {unknown} viewer */
+  #conclusionRecordOf(projectId, inquiryId, viewer) { return this.#basisVersions.conclusionRecordOf(projectId, inquiryId, viewer); }
+  /** @param {unknown} memberId */
+  #isAdminMember(memberId) { return this.#membership.isAdministrator(memberId); }
+  #activeAdmins() { return this.#membership.activeAdmins(); }
 
   /* ------------------------------------------------------------------ the words' facts (R43) */
   /** R49: the titles of `ids`, every one not yet held read by one statement (`bundles` is record-core's stated read contract). */
+  /** @param {readonly unknown[]} ids @returns {Map<string, string | null>} */
   #titlesOf(ids) {
-    const held = this.#memo.titles;
+    const held = this.#held.titles;
     const todo = QueueProducers.#missing(held, ids);
     if (!todo.length) return held;
     const found = new Map(this.#rows(`SELECT bundle_id, title FROM bundles WHERE bundle_id IN (SELECT value FROM json_each(?))`,
                                       JSON.stringify(todo)).map((r) => [r.bundle_id, r.title]));
-    for (const id of todo) held.set(id, typeof found.get(id) === "string" && found.get(id) ? found.get(id) : null);
+    for (const id of todo) { const t = found.get(id); held.set(id, typeof t === "string" && t ? t : null); }
     return held;
   }
-  /** An id's title, or null when it names no titled bundle. */
+  /** An id's title, or null when it names no titled bundle. @param {unknown} id @returns {string | null} */
   #titleOf(id) {
     if (typeof id !== "string" || !id) return null;
     return this.#titlesOf([id]).get(id) ?? null;
   }
   /** R43: the scope of each of `ids` that is a published case, from publication's `published_cases` (its R40, a stated read
    *  contract): the newest edition that states one; null for an id that is no case or states none. One statement for all not yet held. */
+  /** @param {readonly unknown[]} ids @returns {Map<string, SqlValue>} */
   #scopesOf(ids) {
-    const held = this.#memo.scopes;
+    const held = this.#held.scopes;
     const todo = QueueProducers.#missing(held, ids);
     if (todo.length) {
       const found = this.#one(`SELECT 1 AS x FROM sqlite_master WHERE type='table' AND name='published_cases'`)
@@ -242,34 +414,38 @@ export class QueueProducers {
                               AND p.scope IS NOT NULL AND p.scope <> ''
                               AND p.edition = (SELECT MAX(q.edition) FROM published_cases q WHERE q.case_id = p.case_id AND q.scope IS NOT NULL AND q.scope <> '')`,
                               JSON.stringify(todo)).map((r) => [r.case_id, r.scope]))
-        : new Map();
+        : new Map(/** @type {[SqlValue, SqlValue][]} */ ([]));
       for (const id of todo) held.set(id, found.get(id) ?? null);
     }
     return held;
   }
-  /** What a sentence calls a holder: a bundle by its title, a published case by its scope (its reading name), else its id (R43). */
+  /** What a sentence calls a holder: a bundle by its title, a published case by its scope (its reading name), else its id (R43).
+   *  @param {unknown} id @returns {string} */
   #nameOf(id) {
     const title = this.#titleOf(id);
     if (title) return title;
-    if (typeof id === "string" && id) { const scope = this.#scopesOf([id]).get(id); if (scope) return scope; }
+    if (typeof id === "string" && id) { const scope = this.#scopesOf([id]).get(id); if (scope) return /** @type {string} published_cases' scope column is text */ (scope); }
     return id === undefined || id === null ? "" : String(id);
   }
   /** What a sentence calls a member (C94): her handle; the founder by the handle she holds, else `member.founder.unnamed`'s word
    *  (DEC-230), never `admin`; any other member with no handle by her id, as R46 states (the word list holds no key for a member
    *  who has none: named in the job's QUESTION). */
+  /** @param {unknown} id @returns {string} */
   #memberName(id) {
     if (typeof id !== "string" || !id) return "";
-    if (!this.#memo.names.has(id)) {
+    const names = this.#held.names;
+    if (!names.has(id)) {
       let facts = null, founder = null;
       try { facts = this.#membership.memberFacts(id); } catch { facts = null; }
       if (id === ROOT_ADMIN) { try { founder = this.#membership.founderHandle(); } catch { founder = null; } }
       const handle = facts && typeof facts.handle === "string" && facts.handle ? facts.handle : typeof founder === "string" && founder ? founder : null;
-      this.#memo.names.set(id, handle ?? (id === ROOT_ADMIN ? word("member.founder.unnamed") : id));
+      names.set(id, handle ?? (id === ROOT_ADMIN ? word("member.founder.unnamed") : id));
     }
-    return this.#memo.names.get(id);
+    return names.get(id) ?? id;
   }
   /** B7 (K4245): a name the roster answers as a member's handle, or null when it is an id (the member holds no handle): held
    *  by a member's row or by the founder. The fill `fills.who` carries it; the sentence keeps the name either way. */
+  /** @param {unknown} name @returns {string | null} */
   #heldHandle(name) {
     if (typeof name !== "string" || !name) return null;
     try {
@@ -278,6 +454,7 @@ export class QueueProducers {
     } catch { return null; }
   }
   /** The group's time zone as publish-schedule R1 carries it (its `groupZone`), or null when none is held. */
+  /** @returns {string | null} */
   #groupZone() {
     try {
       const ps = this.#publishSchedule;
@@ -286,22 +463,26 @@ export class QueueProducers {
     } catch { return null; }
   }
   /** The current local day in `zone` (the UTC day when none is held; a sentence's, never an age's or a comparison's, R36). */
+  /** @param {string | null} zone @returns {string | null} */
   #todayIn(zone) { return localDayOf(new Date(this.#nowMs).toISOString().replace(/\.\d{3}Z$/, "Z"), zone); }
   /** A date a provider states (a day, or an instant) as the sentence names it, in the group's zone; empty when it is neither. */
+  /** @param {string | null | undefined} value @returns {string} */
   #dayWord(value) {
     const day = localDayOf(value, this.#zoneNow());
     return day ? dayText(day, this.#todayNow()) : "";
   }
   /** `queue.source.untitled`'s `{date}`: the local day of the earliest retrieval of the captures registered under a bundle,
    *  from provenance's register and receipts (R11's stated read contract, its R48); empty when none can be read. */
+  /** @param {string} bundleId @returns {string} */
   #capturedDay(bundleId) {
-    const held = this.#memo.captured;
+    const held = this.#held.captured;
     if (!held.has(bundleId)) this.#prefetchCaptured([bundleId]);
     return held.get(bundleId) ?? "";
   }
   /** R49: the capture days of `ids` at once, one statement; none readable (a store without the tables) leaves each empty. */
+  /** @param {readonly unknown[]} ids */
   #prefetchCaptured(ids) {
-    const held = this.#memo.captured;
+    const held = this.#held.captured;
     const todo = QueueProducers.#missing(held, ids);
     if (!todo.length) return;
     try {
@@ -315,31 +496,38 @@ export class QueueProducers {
 
   /** R45: the list a provider's answer states under `key`, or a `FeedFail` naming why it gave none, with `read` the provider read
    *  (`<module>.<read>`) and the provider's own code when it gave one (R50). */
-  static #answered(r, key, read = null) {
-    if (r && typeof r === "object" && !Array.isArray(r) && r.ok !== false && r.state !== "undetermined" && Array.isArray(r[key])) return r[key];
-    throw new FeedFail(r && typeof r === "object" && (r.state === "undetermined" || r.undetermined === true) ? "undetermined" : "refused", read, codeOf(r));
+  /** @template E @param {unknown} r the provider's answer @param {readonly E[] | null | undefined} list what it states under its
+   *  list's key (`r?.<key>`), read by the caller @param {string | null} [read] @returns {readonly E[]} */
+  static #answered(r, list, read = null) {
+    const f = isFields(r) && !Array.isArray(r) ? r : null;
+    if (f && f.ok !== false && f.state !== "undetermined" && Array.isArray(list)) return list;
+    throw new FeedFail(f && (f.state === "undetermined" || f.undetermined === true) ? "undetermined" : "refused", read, codeOf(r));
   }
-  /** R50: a provider read that threw is named by its read. */
+  /** R50: a provider read that threw is named by its read. @template T @param {string} read @param {() => T} fn @returns {T} */
   static #via(read, fn) {
     try { return fn(); } catch (e) { throw e instanceof FeedFail ? e : new FeedFail("threw", read); }
   }
 
   /* queue's R7 walk and R12 options, as this read was handed them (R8), asked once for each distinct set of subjects (R49): the
      same set is answered again from what was answered, a copy of it, so an item never shares an object with another. */
+  /** @param {string[] | null | undefined} subjectIds @returns {HomeSet} */
   #homesOf(subjectIds) {
     if (!this.#homesFn) return { ...UNGROUPED };
-    const ids = subjectIds || [], key = JSON.stringify(ids);
-    if (this.#memo.homes.has(key)) return structuredClone(this.#memo.homes.get(key));
+    const ids = subjectIds || [], key = JSON.stringify(ids), homes = this.#held.homes;
+    const had = homes.get(key);
+    if (had !== undefined) return structuredClone(had);
     const answer = this.#homesFn(ids);
-    try { this.#memo.homes.set(key, structuredClone(answer)); } catch { /* an answer that cannot be copied is asked again */ }
+    try { homes.set(key, structuredClone(answer)); } catch { /* an answer that cannot be copied is asked again */ }
     return answer;
   }
+  /** @param {string[] | null | undefined} subjectIds @returns {ItemOption[]} */
   #optionsOf(subjectIds) {
     if (!this.#optionsFn) return [];
-    const ids = subjectIds || [], key = JSON.stringify(ids);
-    if (this.#memo.options.has(key)) return structuredClone(this.#memo.options.get(key));
+    const ids = subjectIds || [], key = JSON.stringify(ids), options = this.#held.options;
+    const had = options.get(key);
+    if (had !== undefined) return structuredClone(had);
     const answer = this.#optionsFn(ids) || [];
-    try { this.#memo.options.set(key, structuredClone(answer)); } catch { /* an answer that cannot be copied is asked again */ }
+    try { options.set(key, structuredClone(answer)); } catch { /* an answer that cannot be copied is asked again */ }
     return answer;
   }
 
@@ -357,14 +545,18 @@ export class QueueProducers {
   static QUEUE_PAGES = 20;
 
   /** A provider's paged read followed by its cursor, at most QUEUE_PAGES pages; `truncated` when it was cut. */
+  /** @template E @param {(after: string | null) => PagedAnswer<E> | null | undefined} read @param {string | null} [name]
+   *  @returns {{items: E[], truncated: boolean}} */
   #pages(read, name = null) {
+    /** @type {E[]} */
     const items = [];
+    /** @type {string | null} */
     let after = null, cut = false;
     for (let page = 0; ; page += 1) {
       if (page === QueueProducers.QUEUE_PAGES) { cut = true; break; }
       const r = read(after);
-      items.push(...QueueProducers.#answered(r, "items", name));
-      if (!r.truncated || !r.cursor) break;
+      items.push(...QueueProducers.#answered(r, r?.items, name));
+      if (!r || !r.truncated || !r.cursor) break;
       after = r.cursor;
     }
     return { items, truncated: cut };
@@ -380,6 +572,7 @@ export class QueueProducers {
    * shared question no team could be read for (D-266); and `dispositions`, the proposals feed's recorded decisions,
    * from the same `proposalsFeed` read the FINDINGs came from, so R2 and queue R15 cannot disagree; and `action`,
    * action-producers' own facts (its R13: each of its producers' bound and cut, and any provider that failed). */
+  /** @param {FeedArgs} [args] @returns {FeedAnswer} */
   feedItems({ member = null, viewer = null, now = null, identity = null, homesOf = null, optionsOf = null } = {}) {
     void identity;        // queue's options are closed over it already (its R12); named here as R8 names it
     const me = typeof member === "string" && member.trim() ? member.trim() : null;
@@ -391,13 +584,20 @@ export class QueueProducers {
     this.#todayMemo = undefined;
     this.#memo = this.#fresh();
     try {
+      /** @type {QueueItem[]} */
       const items = [];
       /* R45: every producer is a feed read on its own. One whose read throws, or whose provider answers a refusal or
          `undetermined` instead of its list, contributes no item and is named in `facts.failed`; the others stand. A feed with
          no provider composed at this host is neither failed nor answered: it is named in `facts.absent`. */
-      const failed = [], absent = [], ms = {};
+      /** @type {FailedFeed[]} */
+      const failed = [];
+      /** @type {FeedId[]} */
+      const absent = [];
+      /** @type {{[feed: string]: number}} */
+      const ms = {};
       /* R50: a feed that could not be read names, beside its reason, the provider read and its code when they are known; R51: and
          every feed read, a feed that threw included, says in `facts.ms` what it cost. */
+      /** @template T @param {FeedId} id @param {() => T} read @returns {T | null} */
       const feed = (id, read) => {
         const t0 = performance.now();
         try { return read(); }
@@ -407,6 +607,7 @@ export class QueueProducers {
           return null;
         } finally { ms[id] = Math.max(0, Math.round(performance.now() - t0)); }
       };
+      /** @param {readonly QueueItem[] | null} list */
       const add = (list) => { if (Array.isArray(list)) items.push(...list); };
       /* OBLIGATION · R1: the bias debts. */
       add(feed("bias-debts", () => this.#obligationsBiasDebt(viewer, me, at)));
@@ -707,7 +908,8 @@ export class QueueProducers {
   #findingsOutOfInquiryLead(viewer, now) {
     const out = [];
     const seen = this.#bundleRedactor(viewer);
-    const requests = QueueProducers.#answered(this.#captureRequests.leads({ viewer }), "requests", "capture-requests.leads");
+    const leads = this.#captureRequests.leads({ viewer });
+    const requests = QueueProducers.#answered(leads, leads?.requests, "capture-requests.leads");
     /* R49: the sight and titles of the questions the leads name, read at once */
     seen.prefetch(requests.map((r) => r && r.target)); this.#titlesOf(requests.flatMap((r) => (r ? [r.target, r.lead_inquiry] : [])));
     /* and where each capture is registered, and what points at those bundles (R49): the register read for each capture, the legs at once */
@@ -1147,7 +1349,7 @@ export class QueueProducers {
          row, so nothing here reaches a member except the number itself. */
       /* basis-versions R8–R9: the question's versions as the viewer may read them, at its largest page. */
       const held = this.#basisVersions.basisVersions({ id: inq, limit: QueueProducers.QUEUE_SHARED_VERSIONS_READ, viewer });
-      const heldVersions = QueueProducers.#answered(held, "versions", "basis-versions.basisVersions");
+      const heldVersions = QueueProducers.#answered(held, held?.versions, "basis-versions.basisVersions");
       {
         const n = heldVersions.filter((v) => !(typeof v.run === "string" && v.run)).length;
         if (n > 0) { unattributed += n; if (!unattributedIn.includes(inq)) unattributedIn.push(inq); }
@@ -1390,7 +1592,7 @@ export class QueueProducers {
     const cap = EXPORT_LOG_LIMIT_DEFAULT;
     /* The export log is `corpus-export`'s (its R1, R2; K1043), read from its own instance since N483 (K1122). */
     const log = this.#corpusExport.exportLog({ limit: cap });
-    const page = QueueProducers.#answered(log, "exports", "corpus-export.exportLog");
+    const page = QueueProducers.#answered(log, log?.exports, "corpus-export.exportLog");
     if (page.length === 0) return [];
     const truncated = log.truncated === true;
     const raisedTo = this.#activeAdmins();
@@ -1492,7 +1694,7 @@ export class QueueProducers {
    *  (`versionadopt`, `versionkeep`), published on its disposition (queue R12). At most one page of notices is read. */
   #findingsNewerCapture(viewer, now) {
     const page = this.#reevaluation.notices({ state: "open", viewer, limit: QueueProducers.QUEUE_NOTICES_MAX });
-    const list = QueueProducers.#answered(page, "notices", "reevaluation.notices");
+    const list = QueueProducers.#answered(page, page?.notices, "reevaluation.notices");
     const out = [];
     const seen = this.#bundleRedactor(viewer);
     /* R49: the sight, titles and homes of the targets and holders the notices name, read at once */
@@ -1585,7 +1787,7 @@ export class QueueProducers {
     this.#titlesOf(scope.projects); this.#caseRows(scope.projects, viewer);
     for (const project of scope.projects) {
       const g = this.#intent.gaps({ project, viewer });
-      for (const gap of QueueProducers.#answered(g, "gaps", "intent.gaps")) {
+      for (const gap of QueueProducers.#answered(g, g?.gaps, "intent.gaps")) {
         const b = gap.basis || {};
         items.push({
           id: `FINDING::objective-gap::${gap.key}`,
@@ -1623,7 +1825,7 @@ export class QueueProducers {
    *  and whether it cut published on each item. Homed under the document's ancestors. */
   #findingsSourceFlagged(viewer, now) {
     const page = this.#monitoring.flagged({ viewer });
-    const list = QueueProducers.#answered(page, "items", "monitoring.flagged");
+    const list = QueueProducers.#answered(page, page?.items, "monitoring.flagged");
     const out = [];
     /* R49: the flagged documents' titles are read at once, and the capture days of the untitled ones */
     const flagged = list.map((r) => (r && typeof r.bundleId === "string" && r.bundleId ? r.bundleId : null)).filter(Boolean);
@@ -1677,7 +1879,7 @@ export class QueueProducers {
     /* N171: bias's `uncleared` (its R43), gated by membership's predicate over the context, newest raised first. */
     const debts = this.#bias.uncleared({ gate: viewerPredicate(viewer), limit: QueueProducers.BIAS_DEBT_QUEUE_MAX });
     const items = [];
-    for (const row of QueueProducers.#answered(debts, "debts", "bias.uncleared")) {
+    for (const row of QueueProducers.#answered(debts, debts?.debts, "bias.uncleared")) {
       const named = Array.isArray(row.recipients) ? row.recipients.filter((x) => typeof x === "string") : [];
       if (me && named.length && !named.includes(me)) continue;
       const raisedMs = Date.parse(row.raised);
@@ -1771,7 +1973,7 @@ export class QueueProducers {
       for (let page = 0; ; page += 1) {
         if (page === QueueProducers.QUEUE_CONTRADICTION_PAGES) { cut = true; break; }
         const r = QueueProducers.#via("contradiction.candidatesFor", () => this.#contradiction.candidatesFor({ on: { project }, after, viewer }));
-        for (const c of QueueProducers.#answered(r, "candidates", "contradiction.candidatesFor")) {
+        for (const c of QueueProducers.#answered(r, r?.candidates, "contradiction.candidatesFor")) {
           if (!c || typeof c.candidate !== "string" || !QueueProducers.#contradictionKind(c.weight, c.state)) continue;
           const e = found.get(c.candidate) || { c, projects: [] };
           if (!e.projects.includes(project)) e.projects.push(project);
@@ -1835,7 +2037,7 @@ export class QueueProducers {
     for (let page = 0; ; page += 1) {
       if (page === QueueProducers.QUEUE_CONTRADICTION_PAGES) { cut = true; break; }
       const r = QueueProducers.#via("reevaluation.correctedDependents", () => this.#reevaluation.correctedDependents({ after, limit: QueueProducers.QUEUE_CORRECTED_PAGE, viewer }));
-      const entries = QueueProducers.#answered(r, "entries", "reevaluation.correctedDependents");
+      const entries = QueueProducers.#answered(r, r?.entries, "reevaluation.correctedDependents");
       if (r.corrections_read === false) read = false;
       for (const e of entries) {
         if (!e || typeof e.dependent !== "string" || !e.dependent || typeof e.candidate !== "string" || !e.candidate)
@@ -1936,7 +2138,7 @@ export class QueueProducers {
       for (let page = 0; ; page += 1) {
         if (page === QueueProducers.QUEUE_CONTRADICTION_PAGES) { cut = true; break; }
         const r = QueueProducers.#via("case-tensions.caseTensions", () => this.#caseTensions.caseTensions({ project, after }));
-        for (const c of QueueProducers.#answered(r, "cases", "case-tensions.caseTensions")) {
+        for (const c of QueueProducers.#answered(r, r?.cases, "case-tensions.caseTensions")) {
           for (const t of (c && Array.isArray(c.tensions) ? c.tensions : [])) {
             if (!t || typeof t.candidate !== "string" || !t.candidate) continue;
             const key = `${c.case}::${t.candidate}`;
@@ -2004,7 +2206,7 @@ export class QueueProducers {
         const r = QueueProducers.#via("contradiction.conflictNotices", () => this.#contradiction.conflictNotices({ project, after, viewer }));
         /* R50: a project this viewer is told nothing about (not a participant, or the project not hers to see) has no notice for her */
         if (r && r.ok === false && TOLD_NOTHING.includes(codeOf(r))) break;
-        for (const n of QueueProducers.#answered(r, "notices", "contradiction.conflictNotices")) {
+        for (const n of QueueProducers.#answered(r, r?.notices, "contradiction.conflictNotices")) {
           if (!n || typeof n.candidate !== "string" || (n.weight !== "duty" && n.weight !== "plurality")) continue;
           const e = found.get(n.candidate) || { n, parties: [] };
           if (!e.parties.some((p) => p.project === n.project))
@@ -2071,7 +2273,7 @@ export class QueueProducers {
     const admin = me ? this.#isAdminMember(me) : viewer === `${MACHINE_CLASS_PREFIX}admin`;
     if (!admin) return [];
     const list = this.#credentials.signerList();
-    const keys = QueueProducers.#answered(list, "signers", "credentials.signerList")
+    const keys = QueueProducers.#answered(list, list?.signers, "credentials.signerList")
       .filter((k) => k && k.status === "active" && k.origin === "self" && typeof k.key_b64 === "string" && k.key_b64
         && !k.known_by);                                       // R55: an administrator said they know of it (credentials R83)
     if (keys.length === 0) return [];
@@ -2229,7 +2431,7 @@ export class QueueProducers {
   #obligationsDocketCoreDue(me, viewer, now) {
     if (!me) return [];
     const r = this.#docket.coreDue({ viewer });
-    const list = QueueProducers.#answered(r, "items", "docket.coreDue");
+    const list = QueueProducers.#answered(r, r?.items, "docket.coreDue");
     const visible = this.#bundleRedactor(viewer);
     const out = [];
     /* R49: the cases' projects, the projects' sight and owners and their homes, each read for every item at once */
@@ -2288,7 +2490,7 @@ export class QueueProducers {
     for (let page = 0; ; page += 1) {
       if (page === QueueProducers.QUEUE_CONTRADICTION_PAGES) { cut = true; break; }
       const r = this.#reevaluation.docketDependents({ after, limit: QueueProducers.QUEUE_DOCKET_PAGE, viewer });
-      const entries = QueueProducers.#answered(r, "entries", "reevaluation.docketDependents");
+      const entries = QueueProducers.#answered(r, r?.entries, "reevaluation.docketDependents");
       if (r.docket_absent) flags = { ...flags, docket_absent: true };
       if (r.docket_read === false) flags = { ...flags, docket_read: false };
       /* R49: the page's dependents' titles and homes are read at once */
@@ -2396,7 +2598,7 @@ export class QueueProducers {
     for (let page = 0; ; page += 1) {
       if (page === QueueProducers.QUEUE_CONTRADICTION_PAGES) { cut = true; break; }
       const r = this.#reevaluation.citedCaseDependents({ after, limit: QueueProducers.QUEUE_CITED_PAGE, viewer });
-      const entries = QueueProducers.#answered(r, "entries", "reevaluation.citedCaseDependents");
+      const entries = QueueProducers.#answered(r, r?.entries, "reevaluation.citedCaseDependents");
       if (r.accepted_work_absent) flags = { ...flags, accepted_work_absent: true };
       if (r.accepted_work_unreadable) flags = { ...flags, accepted_work_unreadable: true };
       this.#titlesOf(entries.map((e) => e && e.dependent)); this.#caseRows(entries.map((e) => e && e.dependent), viewer);
@@ -2937,7 +3139,7 @@ export class QueueProducers {
   #conditionsPlaceArrived(me, viewer, now) {
     if (!this.#placeArrivals || !me || !this.#isAdminMember(me)) return [];
     const r = this.#placeArrivals({ viewer: null });
-    const list = Array.isArray(r) ? r : QueueProducers.#answered(r, "arrivals", "instance-setup.placeArrivals");
+    const list = Array.isArray(r) ? r : QueueProducers.#answered(r, r?.arrivals, "instance-setup.placeArrivals");
     const seen = new Set();
     const out = [];
     let admins = null;
@@ -3142,7 +3344,7 @@ export class QueueProducers {
     this.#titlesOf(scope.projects); this.#ownersOf(scope.projects);
     for (const project of scope.projects) {
       const r = this.#projectRoster.projectRequests({ projectId: project, by: me, viewer });
-      const requests = QueueProducers.#answered(r, "requests", "project-roster.projectRequests");
+      const requests = QueueProducers.#answered(r, r?.requests, "project-roster.projectRequests");
       const owners = this.#ownersOf([project]).get(project);
       const name = this.#nameOf(project);
       for (const q of requests) {
@@ -3193,7 +3395,7 @@ export class QueueProducers {
     this.#titlesOf(scope.projects); this.#ownersOf(scope.projects);
     for (const project of scope.projects) {
       const r = this.#projectRoster.projectParticipants({ projectId: project, by: me });
-      const rows = QueueProducers.#answered(r, "participants", "project-roster.projectParticipants");
+      const rows = QueueProducers.#answered(r, r?.participants, "project-roster.projectParticipants");
       const owners = this.#ownersOf([project]).get(project);
       const name = this.#nameOf(project);
       for (const q of rows) {
@@ -3311,7 +3513,7 @@ export class QueueProducers {
       const r = QueueProducers.#via("project-roster.projectOwnerVotes", () => this.#projectRoster.projectOwnerVotes({ projectId: project, viewer }));
       if (r && r.ok === false && codeOf(r) === "NO_SUCH_PROJECT") continue;
       const name = this.#nameOf(project);
-      for (const c of QueueProducers.#answered(r, "changes", "project-roster.projectOwnerVotes")) {
+      for (const c of QueueProducers.#answered(r, r?.changes, "project-roster.projectOwnerVotes")) {
         const awaiting = c && Array.isArray(c.awaiting) ? c.awaiting : [];
         if (!c || (c.change !== "add" && c.change !== "remove") || typeof c.target !== "string" || !c.target
             || !awaiting.some((x) => mine.has(x))) continue;
