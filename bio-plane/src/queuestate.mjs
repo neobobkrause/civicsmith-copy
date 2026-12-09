@@ -641,7 +641,7 @@ export function suppressedBy(item, mutes) {
   if (!item || !mutes || mutes.size === 0) return null;
   const kind = item.kind;
   if (typeof kind !== "string" || !kind) return null;
-  const homes = (item.case ? item.case.ancestors : undefined) || [];
+  const homes = (item.case && Array.isArray(item.case.ancestors)) ? item.case.ancestors : [];
   for (const a of homes) {
     const id = a ? a.id : undefined;
     if (typeof id !== "string") continue;
