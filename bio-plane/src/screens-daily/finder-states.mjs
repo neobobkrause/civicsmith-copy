@@ -5,6 +5,7 @@
    it refers only to its parameters and the language's own globals. */
 
 export function finderStates() {
+  /** @param {string} x a word of the search, as written */
   const word = function (x) { return /^[\p{L}\p{N}][\p{L}\p{N}'-]*$/u.test(x) && !/^(AND|OR|NOT|NEAR)$/.test(x); };
   const wordsOf = function (view) {
     const ui = view.ui || {};
@@ -28,6 +29,7 @@ export function finderStates() {
   // A state's chip: the kit's for the nine kinds it draws (interface-shell R95), the design's own markup for the other states.
   const CHIP = { document: { collected: "review", verified: "reviewed", retired: "retired" }, question: { open: "open", surfaced: "open", concluded: "concluded", published: "published",
     deferred: "deferred", dismissed: "dismissed", divided: "divided" }, action: { awaiting_response: "waiting", planned: "planned", active: "active", resolved: "resolved", abandoned: "abandoned" } };
+  /** @param {string} kind the kind of thing, written out */
   const chip = function (cs, kind, state) {
     if (kind === "entity" || kind === "person" || kind === "organization") return "";
     if (state === null || state === undefined || state === "") return cs.w("state.undetermined", { reason: "" });
@@ -101,6 +103,7 @@ export function finderStates() {
   };
 
   /* ---- R56: the three routes, each read apart and counted apart ---- */
+  /** @param {string} q the words searched */
   const routes = function (cs, view, q, screenOf, pickBox) {
     const ui = view.ui || {};
     const key = keyOf(view);
@@ -111,14 +114,22 @@ export function finderStates() {
     // field term and no `passage:` term is asked of the passages too, each term as a passage term and the operators as written; one of passage
     // terms alone is the passages' alone; one with a field term is the fields' (an OR never joins the routes, retrieval R88).
     const toks = q.match(/[^\s()"]*"[^"]*"|[()]|[^\s()"]+/g) || [];
+    /** @param {string} t a token of the query */
     const operator = function (t) { return /^(AND|OR|NOT|NEAR(\/\d+)?|[()])$/.test(t); };
     const terms = toks.filter(function (t) { return !operator(t); });
     const sound = (q.split('"').length - 1) % 2 === 0 && terms.length > 0;
+    /** @param {string} t a term of the query */
     const passageTerm = function (t) { return /^passage:/.test(t); };
+    /** @param {string} t a term of the query */
     const fieldTerm = function (t) { return /^[^"\s]+:/.test(t) && !passageTerm(t); };
     const written = plain ? null : !sound ? "fields" : terms.every(passageTerm) ? "passages" : terms.some(fieldTerm) || terms.some(passageTerm) ? "fields" : "words";
     const want = plain ? ["fields", "passages", "subjects"] : written === "words" ? ["fields", "passages"] : [written];
     const asPassages = toks.map(function (t) { return operator(t) ? t : "passage:" + t; }).join(" ").replace(/\( /g, "(").replace(/ \)/g, ")");
+    /**
+     * @param {string} route the route, written out
+     * @param {string} op the op it reads, written out
+     * @param {{q: string, limit: string, snippet?: string, rows?: string, scope?: string}} query its request
+     */
     const start = function (route, op, query) {
       if (ui["route:" + route] && ui["route:" + route].key === key) return;
       ui["route:" + route] = { key: key, state: "loading", value: null };
@@ -166,6 +177,7 @@ export function finderStates() {
       return cs.row(pickBox(id, title), cs.ref(screenOf(h.object_type, id), id, title, []) + '<span class="meta">' + grade + cs.mark("origin", "search") + (where ? " <span>" + where + "</span>" : "") + "</span>", "", "");
     }).join(""));
     // G16: a route past its page says so and continues by its cursor (a held row's nearest stand-in: the browse's).
+    /** @param {string} route the route, written out */
     const moreOf = function (route, r) {
       return rest(route, r) ? '<p class="mk-note">' + cs.w("find.browse.more") + '</p><span class="mk-acts">' + cs.act("search", { label: "find.browse.showmore", data: { route: route } }) + "</span>" : "";
     };
@@ -294,6 +306,7 @@ export function finderStates() {
     };
     // The places that name nothing themselves but lie in a document: their documents' titles, asked for once for all the levels
     // (`search` over `id:` terms), kept in the page's memory under the ids asked, drawn on arrival.
+    /** @type {string[]} */
     const wanted = [];
     LEVELS.forEach(function (level) {
       const r = view.data["frontier_" + level];
@@ -313,6 +326,7 @@ export function finderStates() {
         cs.set("placeTitles", { key: key, map: map });
       }, function () { cs.set("placeTitles", { key: key, map: {} }); });
     }
+    /** @param {string} id a document's id, as text */
     const titleOf = function (id) { return ui.placeTitles && ui.placeTitles.key === key && ui.placeTitles.map[id] ? ui.placeTitles.map[id] : ""; };
     const rows = LEVELS.map(function (level) {
       const r = view.data["frontier_" + level];
@@ -379,7 +393,7 @@ export function finderStates() {
     }
     const titles = ui.titles && typeof ui.titles === "object" ? ui.titles : {};
     const members = sel && sel.state === "ok" && sel.value && Array.isArray(sel.value.members) ? sel.value.members.map(String) : [];
-    const heldRows = cs.sheet(members.filter(function (id) { return titles[id]; }).map(function (id) {
+    const heldRows = cs.sheet(members.filter(/** @param {string} id */ function (id) { return titles[id]; }).map(/** @param {string} id */ function (id) {
       return cs.row(cs.icon("hold"), '<b class="rec">' + cs.esc(titles[id]) + "</b>", "", "");
     }).join(""));
     const qs = ui.citeQs.state === "ok" ? ui.citeQs.value : [];
@@ -399,12 +413,12 @@ export function finderStates() {
     // What moved in the held set since it was held for citing: added after, gone since (a document no longer held is not cited).
     const held0 = Array.isArray(ui.citeHeld) ? ui.citeHeld.map(String) : null;
     const moved = held0 && sel && sel.state === "ok" ? {
-      added: members.filter(function (id) { return held0.indexOf(id) < 0; }), gone: held0.filter(function (id) { return members.indexOf(id) < 0; }) } : null;
+      added: members.filter(/** @param {string} id */ function (id) { return held0.indexOf(id) < 0; }), gone: held0.filter(/** @param {string} id */ function (id) { return members.indexOf(id) < 0; }) } : null;
     const changed = moved && (moved.added.length || moved.gone.length)
-      ? '<p class="mk-note">' + cs.w("screen.finder.cite.set_changed") + "</p>" + cs.sheet(moved.added.map(function (id) {
+      ? '<p class="mk-note">' + cs.w("screen.finder.cite.set_changed") + "</p>" + cs.sheet(moved.added.map(/** @param {string} id */ function (id) {
         const n = nameOf(id);
         return n ? cs.row(cs.icon("hold"), n + '<span class="meta">' + cs.w("screen.finder.cite.added_since") + "</span>", "", "") : "";
-      }).concat(moved.gone.map(function (id) {
+      }).concat(moved.gone.map(/** @param {string} id */ function (id) {
         const n = nameOf(id);
         return n ? cs.row(cs.icon("clock"), n + '<span class="meta">' + cs.w("screen.finder.cite.gone_since") + "</span>", "", "") : "";
       })).filter(Boolean).join("")) : "";
