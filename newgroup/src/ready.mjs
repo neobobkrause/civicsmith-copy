@@ -11,7 +11,12 @@
 import { word } from "../../bio-plane/src/setup-words/index.mjs";
 import { storageEntitlement, addressState, registerSubdomain, missingScopes, listScripts, listNamespaces, listBuckets, special } from "./steps/index.mjs";
 import { RELEASE_MANIFEST, RELEASE_CONTAINERS } from "./release.mjs";
+/** @import { BeginBody } from "./index.mjs" */
+/** @import { Session } from "./steps/index.mjs" */
+/** A stop: one sentence, the way on, and the label of the act that checks again; or a permission to approve again.
+ *  @typedef {{said: string, d?: string, retry?: string, approveAgain?: true}} ReadyStop */
 
+/** @param {unknown} s */
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 export const CHECK_AGAIN = () => word("installer.ready.checkagain");
@@ -20,8 +25,10 @@ export const CHECK_AGAIN = () => word("installer.ready.checkagain");
 
 /* The scopes every install needs before its first call: the installer's own, less the two that have a step of their own
    (`account-logs.read`: R46's check; `connectivity-directory.bind`: the Workers VPC binding, R45). */
+/** @param {readonly string[]} scopes */
 export const neededScopes = (scopes) => scopes.filter((s) => s !== "account-logs.read" && s !== "connectivity-directory.bind");
 /* `granted` is the token response's scope string (null when it states none: nothing can be compared, the later steps judge). */
+/** @param {string | null} granted @param {readonly string[]} scopes @returns {ReadyStop | null} */
 export function scopesStop(granted, scopes) {
   if (typeof granted !== "string") return null;
   const missing = missingScopes(granted, neededScopes(scopes));
@@ -33,12 +40,14 @@ export function scopesStop(granted, scopes) {
 
 /* The sign-in's accounts; `chosen` the id the founder chose (from the cookie). One account: it is used. Several: the founder
    chooses one by name; a choice that names none of them is asked again. Answers `{acct}` or `{choose: [{id, name}]}`. */
+/** @param {string | undefined} chosen */
 export function pickAccount(accts, chosen) {
   if (accts.length === 1) return { acct: accts[0] };
   const hit = chosen ? accts.find((a) => a.id === chosen) : null;
   return hit ? { acct: hit } : { choose: accts };
 }
 export const accountSentence = () => word("installer.ready.account.which");
+/** @param {BeginBody} body */
 export function accountPanel(accts, body) {
   const b = (a) => esc(JSON.stringify({ ...body, account: a.id }));
   return `<section id="account-choice"><h2>${esc(word("installer.ready.account.head"))}</h2>
@@ -49,6 +58,7 @@ ${accts.map((a) => `<div class="cs-sheet ng-block"><h3>${esc(a.name)}</h3><div c
 
 /* ---------------------------------------------------------------- (1) storage */
 
+/** @param {Session} token @param {string} acct @returns {Promise<ReadyStop | null>} */
 export async function storageReady(token, acct) {
   const s = await storageEntitlement(token, acct);
   if (s.state === "on") return null;
@@ -90,6 +100,7 @@ export async function containersState(api) {
   }
 }
 /* `planStop` is the plan's own stop (R6), drawn when the cause is the plan. */
+/** @param {{state: string, said?: string}} c @param {ReadyStop} planStop @returns {ReadyStop | null} */
 export function containersStop(c, planStop) {
   if (c.state === "on") return null;
   if (c.state === "plan") return planStop;
@@ -114,6 +125,7 @@ export const ACCOUNT_LIMITS = Object.freeze({
   buckets: { ceiling: 1_000_000, need: 2 },
   crons: { ceiling: 250, need: 1 + RELEASE_MANIFEST.fleet.length },
 });
+/** @param {string} k @param {number} ceiling */
 const limitSentence = (k, ceiling) => k === "crons"
   ? word("installer.limit.crons.other", { n: ceiling })
   : word(`installer.limit.${k}.${ceiling === 1 ? "one" : "other"}`, { n: ceiling });
@@ -160,6 +172,7 @@ export const updateNeeds = (names, loaded) => ({ scripts, spaces, buckets }) => 
 export const SUBDOMAIN_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 /* `chosen` the name the founder chose with a click (the cookie). Answers `{ok: true, registered?}` (the account has a prefix, or
    the chosen name was registered now) or `{ask: {name, taken}}`: nothing is registered without the click. */
+/** @param {Session} token @param {string} acct @param {string} slug @param {string | undefined} chosen */
 export async function addressReady(token, acct, slug, chosen) {
   const st = await addressState(token, acct, slug);
   if (st.sub) return { ok: true };
@@ -167,9 +180,11 @@ export async function addressReady(token, acct, slug, chosen) {
   const r = await registerSubdomain(token, acct, chosen);
   return r.ok ? { ok: true, registered: chosen } : { ask: { name: chosen, taken: true } };
 }
+/** @param {boolean} taken @param {string} name */
 export const addressSentence = (taken, name) => taken
   ? word("installer.ready.address.taken", { name })
   : word("installer.ready.address.none");
+/** @param {{name: string, taken: boolean}} ask @param {BeginBody} body */
 export function addressPanel({ name, taken }, body) {
   return `<section id="address-choice"><h2>${esc(word("installer.ready.address.head"))}</h2>
 <p id="address-says">${esc(addressSentence(taken, name))}</p>

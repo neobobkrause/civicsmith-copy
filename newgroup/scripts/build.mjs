@@ -15,14 +15,23 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { asciiOptions, asciiOutput } from "../../bio-plane/scripts/fleet-bundle.mjs";
+/** @import { Plugin } from "esbuild" */
+/** @import { AsciiOptions } from "../../bio-plane/scripts/fleet-bundle.mjs" */
 
-const NG = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const ROWS = path.resolve(NG, "../bio-plane/src/setup-words/rows.mjs");
-const READS = path.resolve(NG, "../docs/development/ux-substrate/screens/words-reads.json");
+/**
+ * The options the installer's bundle is built with: esbuild's, with bundler's ASCII recipe spread in.
+ * @typedef {{absWorkingDir: string, entryPoints: string[], bundle: true, format: "esm", platform: "neutral", outfile: string,
+ *   plugins: Plugin[], logLevel: "silent"} & AsciiOptions} BundleOptions
+ */
+
+const NG = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
+const READS = path.join(NG, "../docs/development/ux-substrate/screens/words-reads.json");
 
 /* Every module the bundle holds, by its file: one esbuild pass with the rows and the generated release stubbed out. */
+/** @returns {Promise<string[]>} */
 async function bundledInputs() {
   const esbuild = await import("esbuild");
+  /** @type {Plugin} */
   const stub = { name: "stub-big-inputs", setup(build) {
     build.onLoad({ filter: /setup-words[\\/]rows\.mjs$/ }, () => ({ loader: "js", contents: "export const WORDS_COMMIT = ''; export const WORD_ROWS = [];" }));
     build.onLoad({ filter: /newgroup[\\/]src[\\/]release\.mjs$/ }, () => ({ loader: "js",
@@ -36,21 +45,25 @@ async function bundledInputs() {
 /* The keys the bundle's rows are cut to, sorted: the installer's own (src/words.mjs), what `setup-fleet.mjs` reads, and the keys any
    other module the bundle holds names in a `word("…")` call (a module such as record-grammar's `document.mjs` reads some when it is
    loaded, and a row the bundle lacks would stop the installer at load, R72). */
+/** @returns {Promise<string[]>} */
 export async function bundledKeys() {
-  const { KEYS } = await import(path.join(NG, "src/words.mjs"));
+  const { KEYS } = await import("../src/words.mjs");
   const fleet = JSON.parse(readFileSync(READS, "utf8")).modules["setup-fleet.mjs"]?.reads ?? [];
+  /** @type {string[]} */
   const named = [];
-  for (const f of await bundledInputs()) if (/\.mjs$/.test(f)) for (const m of readFileSync(f, "utf8").matchAll(/\bword\(\s*(["'])([A-Za-z0-9_.-]+)\1/g)) named.push(m[2]);
+  for (const f of await bundledInputs()) if (/\.mjs$/.test(f)) for (const m of readFileSync(f, "utf8").matchAll(/\bword\(\s*(["'])([A-Za-z0-9_.-]+)\1/g)) named.push(/** @type {string} the regex's second group, always present in a match */ (m[2]));
   return [...new Set([...KEYS, ...fleet, ...named])].sort();
 }
 
+/** @returns {Promise<BundleOptions>} */
 export async function bundleOptions() {
   const keep = new Set(await bundledKeys());
+  /** @type {Plugin} */
   const cutRows = {
     name: "cut-word-rows",
     setup(build) {
       build.onLoad({ filter: /setup-words[\\/]rows\.mjs$/ }, async () => {
-        const mod = await import(ROWS);
+        const mod = await import("../../bio-plane/src/setup-words/rows.mjs");
         const rows = mod.WORD_ROWS.filter((r) => keep.has(r[0]));
         return { loader: "js", contents:
           `export const WORDS_COMMIT = ${JSON.stringify(mod.WORDS_COMMIT)};\n`
@@ -64,9 +77,15 @@ export async function bundleOptions() {
 
 /* The bundle's text, built in memory with the esbuild the caller holds, then through bundler's ASCII pass (R82): a character above
    U+007F in a string or regex literal or a banner is written \uXXXX, and one anywhere else refuses the build `[NON_ASCII_REMAINS]`. */
+/**
+ * @param {typeof import("esbuild")} esbuild
+ * @returns {Promise<string>}
+ */
 export async function bundleText(esbuild) {
   const built = await esbuild.build({ ...(await bundleOptions()), write: false });
-  return asciiOutput(Buffer.from(built.outputFiles[0].contents)).toString("latin1");
+  /* One entry point written to memory: esbuild hands back its one output file. */
+  const out = /** @type {import("esbuild").OutputFile} */ (built.outputFiles[0]);
+  return asciiOutput(Buffer.from(out.contents)).toString("latin1");
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

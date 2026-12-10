@@ -119,11 +119,14 @@ import { readFileSync } from "node:fs";
 import { fleetStatement, NS_FLEET } from "../../bio-plane/src/sshsig.mjs";
 import { RELEASE_VERSION } from "../src/release.mjs";
 import { RELEASE_SOURCE } from "./release-text.mjs";
-import { signer, like, scheduleRules, CRONS_STATEMENT } from "./fixture.mjs";
+import { signer, like, scheduleRules, CRONS_STATEMENT, bump } from "./fixture.mjs";
+/** @import { Rule, Calls, Call, FetchInit, Binding, FleetEntry } from './fixture.mjs' */
+/** @param {string} t @returns {string} */
 const unesc = (t) => t.replace(/&#39;/g, "'");
 import { word } from "../src/words.mjs";
 
 let pass = 0, fail = 0;
+/** @param {string} l @param {unknown} g @param {unknown} w */
 const t = (l, g, w) => { const ok = JSON.stringify(g) === JSON.stringify(w);
   console.log(`  ${ok ? "PASS" : "FAIL"}  ${l}${ok ? "" : `  want ${JSON.stringify(w)} got ${JSON.stringify(g)}`}`);
   ok ? pass++ : fail++; };
@@ -133,6 +136,7 @@ const t = (l, g, w) => { const ok = JSON.stringify(g) === JSON.stringify(w);
    whatever the shipped constant happens to be. Both configurations are real:
    armed is what ships, unarmed is what a fork that has not adopted a signing
    key still gets. */
+/** @param {string} line */
 const armWith = (line) => { ARMED_SIGNERS.length = 0; ARMED_SIGNERS.push(line); };
 const disarm = () => { ARMED_SIGNERS.length = 0; };
 
@@ -140,6 +144,7 @@ const disarm = () => { ARMED_SIGNERS.length = 0; };
    the upload it answers with the new one. The wizard asks BEFORE uploading so a
    no-op can be named (D-10), so a fixture that answers with the target version
    from the start describes a no-op, not an update. */
+/** @param {string} from @param {string} to @returns {() => Response} */
 const midUpdate = (from, to) => { let n = 0;
   return () => jres({ ok: true, version: n++ === 0 ? from : to, bindings: { STORE: true } }); };
 /* ADDED 2026-09-23 by DIST #5 at the 0.76.0 cut, the first cut whose EMBED carries D-116. `midUpdate`'s reply after the
@@ -150,20 +155,24 @@ const midUpdate = (from, to) => { let n = 0;
    now use this fixture, which answers as the new plane does (no members installed in them, so `memberVersions` is
    empty). On a pre-D-116 embed the extra fields are ignored (`capable` false), so the arms hold on either side of it.
    NEGATIVE CONTROL: storeVersion "x" here -> exactly those three arms fail, by name (measured at the cut). */
+/** @param {string} from @param {string} to @returns {() => Response} */
 const midUpdateBuilt = (from, to) => { let n = 0;
   return () => n++ === 0 ? jres({ ok: true, version: from, bindings: { STORE: true } })
     : jres({ ok: true, version: to, storeVersion: to, memberVersions: {}, bindings: { STORE: true } }); };
 
 /* T50 (R66): the installer waits out a slow or failing Cloudflare within a stated bound, counted in the delays it asks for; the
    suite's timers fire at once, so a wait is a count and not a pause. */
-{ const realTimer = globalThis.setTimeout; globalThis.setTimeout = (fn, _ms, ...a) => realTimer(fn, 0, ...a); }
+{ const realTimer = globalThis.setTimeout; globalThis.setTimeout = (/** @type {(...args: unknown[]) => void} */ fn, /** @type {number | undefined} */ _ms, /** @type {unknown[]} */ ...a) => realTimer(fn, 0, ...a); }
 
 const TOK = "TOKEN-THAT-MUST-NEVER-APPEAR-IN-OUTPUT";
 const PUBLISHED = "df362a63adbe5d1d96a2942e39fd60e3fbb412eaadf7317266c19a4efea658ba";
 
 const realFetch = globalThis.fetch;
+/** @param {unknown} o @param {number} [status] @returns {Response} */
 const jres = (o, status = 200) => new Response(JSON.stringify(o), { status });
+/** @param {unknown} result @returns {Response} */
 const cfok = (result) => jres({ success: true, result });
+/** @param {string} message @param {number} [status] @param {number} [code] @returns {Response} */
 const cferr = (message, status = 400, code = 0) =>
   jres({ success: false, errors: [{ message, code }] }, status);
 
@@ -171,6 +180,7 @@ const cferr = (message, status = 400, code = 0) =>
    no arm here scripts as an account holding no other copy would (installer R32: no evidence bucket, no fleet worker but
    those the arm itself scripts) and hands each script back exactly as it was last uploaded (R33's read-back). An arm's
    own rule always wins. */
+/** @param {Calls} calls @returns {Rule[]} */
 const FALLBACK = (calls) => [
   /* installer-steps R39: the plane's schedules, read and set, as the fake account of fixture.mjs answers them. */
   ...scheduleRules(),
@@ -189,10 +199,12 @@ const FALLBACK = (calls) => [
     return put ? new Response(await put.init.body.get("index.mjs").text()) : cferr("not found", 404);
   } },
 ];
+/** @param {readonly Rule[]} rules @returns {Calls} */
 function script(rules) {
+  /** @type {Calls} */
   const calls = [];
   const all = [...rules, ...FALLBACK(calls)];
-  globalThis.fetch = async (input, init = {}) => {
+  globalThis.fetch = /** @param {string | Request} input the fake reads a string or a Request (a URL it does not read) @param {FetchInit} [init] */ async (input, init = {}) => {
     const u = typeof input === "string" ? input : input.url;
     const method = (init.method || "GET").toUpperCase();
     /* T50 (R69): the installer's own lock on the account is bookkeeping, not part of the conversation these arms assert. */
@@ -203,44 +215,64 @@ function script(rules) {
   return calls;
 }
 
+/**
+ * @param {string} path
+ * @param {{ method?: string, headers?: Record<string, string>, body?: string, signal?: AbortSignal, redirect?: string }} [init]
+ * @returns {Promise<Response>}
+ */
 const req = (path, init) => worker.fetch(new Request("https://newgroup.believeinoakland.workers.dev" + path, init));
 
 /* R55 (T48): an update is of the release chosen, so each update arm names one: by default the release `NEWER()` serves. */
+/** @type {string | null} */
 let UPDATE_OF = null;
+/* Its answer `j` is the installer's /begin answer, which states no kind yet: left unstated. */
+/**
+ * @param {string} slug
+ * @param {string} [mode]
+ * @param {Readonly<Record<string, unknown>>} [extra]
+ */
 async function begin(slug, mode = "install", extra = {}) {
   if (mode === "update" && extra.version === undefined) extra = { ...extra, version: UPDATE_OF ?? CUR_VER };
   const r = await req("/begin", { method: "POST", body: JSON.stringify({ slug, mode, ...extra }) });
   const j = await r.json();
-  const cookie = (r.headers.get("set-cookie") || "").split(";")[0];
+  const cookie = (r.headers.get("set-cookie") || "").split(";")[0] ?? "";
   const state = j.ok ? new URL(j.authorize).searchParams.get("state") : null;
   return { r, j, cookie, state };
 }
 /* R19: the streamed page escapes `<`, `>` and `&` inside its scripts (< …), so management-API text cannot close
    them. The assertions below read the page as its own script sees those strings, so a negative such as "no
    <b>Updated" still means what it says rather than passing on the escaped bytes. */
-const unescapeScripts = (s) => s.replace(/\\u00(3c|3e|26)/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
+/** @param {string} s @returns {string} */
+const unescapeScripts = (s) => s.replace(/\\u00(3c|3e|26)/g, (_, /** @type {string} */ h) => String.fromCharCode(parseInt(h, 16)));
 /* A key's sentence as a page draws it as text (the plain pages and the panels escape it), and the part of it before its `{said}`. */
-const h = (s) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const headOf = (key, vars = {}) => word(key, { said: "\u0000", ...vars }).split("\u0000")[0];
+/** @param {string} s @returns {string} */
+const h = (s) => s.replace(/[&<>"']/g, (c) => c === "&" ? "&amp;" : c === "<" ? "&lt;" : c === ">" ? "&gt;" : c === '"' ? "&quot;" : "&#39;");
+/** @param {string} key @param {Readonly<Record<string, unknown>>} [vars] @returns {string} */
+const headOf = (key, vars = {}) => word(key, { said: "\u0000", ...vars }).split("\u0000")[0] ?? "";
+/** @param {string} qs @param {string} [cookie] @returns {Promise<Response>} */
 const callback = async (qs, cookie) => {
-  const r = await req("/callback?" + qs, { headers: cookie ? { cookie } : {} });
+  const r = await (cookie ? req("/callback?" + qs, { headers: { cookie } }) : req("/callback?" + qs, { headers: {} }));
   return new Response(unescapeScripts(await r.text()), { status: r.status, headers: r.headers });
 };
 
+/* The upload's metadata is installer-steps', which states no kind for it yet: what it holds is left unstated. */
+/** @param {Call | undefined} call */
 async function metadataOf(call) {
   if (!call) return { bindings: [], keep_bindings: [] };  /* no upload happened: every assertion about it fails by value, not by a crash that hides the arms after it */
   const blob = call.init.body.get("metadata");
   return JSON.parse(await blob.text());
 }
+/** @param {Call | undefined} call @returns {Promise<string>} */
 async function sourceOf(call) {
   if (!call) return "";
   return call.init.body.get("index.mjs").text();
 }
+/** @param {string} text @returns {Promise<string>} */
 const shaHex = async (text) => {
   const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
   return [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
 };
-const bump = (v) => { const p = v.split(".").map(Number); p[2] += 1; return p.join("."); };
+/** @param {{ manifest: () => Response, asset: () => Response }} rules @returns {Rule[]} */
 const REL = (rules) => [
   { m: (u) => u.endsWith("/release/RELEASE.json"), f: rules.manifest },
   { m: (u) => u.endsWith("/release/bio-plane.bundled.mjs"), f: rules.asset },
@@ -288,8 +320,8 @@ console.log("\n--- front page and begin ---");
   t("redirect is the registered string, character-exact", a.searchParams.get("redirect_uri"), CFG.REDIRECT);
   t("scopes are exactly the registered six (T36: connectivity-directory.bind, R45; K3819: account-logs.read, R46)", a.searchParams.get("scope"), CFG.SCOPES.join(" "));
   t("state travels", (state || "").length >= 20, true);
-  t("cookie is HttpOnly", /HttpOnly/i.test(r.headers.get("set-cookie")), true);
-  t("cookie is Secure and Lax", /Secure/.test(r.headers.get("set-cookie")) && /SameSite=Lax/.test(r.headers.get("set-cookie")), true);
+  t("cookie is HttpOnly", /HttpOnly/i.test(String(r.headers.get("set-cookie"))), true);
+  t("cookie is Secure and Lax", /Secure/.test(String(r.headers.get("set-cookie"))) && /SameSite=Lax/.test(String(r.headers.get("set-cookie"))), true);
   t("cookie never contains the verifier in the URL", j.authorize.includes(cookie.split("=")[1]), false);
 
   t("bad name refused", (await (await req("/begin", { method: "POST",
@@ -339,7 +371,7 @@ console.log("\n--- install: the whole conversation ---");
 
   t("token exchange was PKCE with no secret", (() => {
     const x = calls.find((c) => c.u === CFG.TOKEN);
-    const p = new URLSearchParams(x.init.body);
+    const p = new URLSearchParams(x?.init.body);
     return p.get("client_id") === CFG.CLIENT_ID && !!p.get("code_verifier")
       && p.get("redirect_uri") === CFG.REDIRECT && !p.get("client_secret");
   })(), true);
@@ -398,8 +430,10 @@ console.log("\n--- install: the whole conversation ---");
     (await metadataOf(probePut))?.limits?.cpu_ms > 0, true);
   t("the probe throwaway was deleted",
     calls.some((c) => c.method === "DELETE" && c.u.includes("/scripts/bio-plan-probe")), true);
+  /** @type {readonly (Call | undefined)[]} the calls, searched for two that may not have happened */
+  const order = calls;
   t("the probe ran BEFORE the first thing the install creates",
-    calls.indexOf(probePut) < calls.indexOf(calls.find((c) => c.u.endsWith("/r2/buckets") && c.method === "POST")), true);
+    order.indexOf(probePut) < order.indexOf(calls.find((c) => c.u.endsWith("/r2/buckets") && c.method === "POST")), true);
 
   t("verification hit the new address", calls.some((c) => c.u.includes("oak-watch.oakwatch.workers.dev/api/?op=selftest")), true);
   t("the page shows the address", body.includes("https://oak-watch.oakwatch.workers.dev"), true);
@@ -414,7 +448,7 @@ console.log("\n--- install: address asleep, credentials still handed over ---");
 {
   const { cookie, state } = await begin("slow-town");
   const realTimeout = globalThis.setTimeout;
-  globalThis.setTimeout = (fn) => realTimeout(fn, 0);
+  globalThis.setTimeout = (/** @type {(...args: unknown[]) => void} */ fn) => realTimeout(fn, 0);
   const calls = script([
     ...NEWER(),
     { m: (u) => u === CFG.TOKEN, f: () => jres({ access_token: TOK }) },
@@ -465,7 +499,7 @@ console.log("\n--- install: no card means a friendly stop, and nothing installed
     calls.some((c) => c.method === "PUT" && c.u.endsWith("/scripts/small-group")), false);
   /* R75: the stop is one sentence by key: one Cloudflare setting is needed first, what to do next, and that nothing needs cleaning up. */
   t("the stop explains itself as a setting, not a failure, names the next step and says nothing needs cleaning up",
-    body.includes(headOf("installer.install.stopped.storage")) && body.includes(word("installer.install.stopped.storage", { said: "" }).split("(Cloudflare said:")[0].slice(-60)), true);
+    body.includes(headOf("installer.install.stopped.storage")) && body.includes((word("installer.install.stopped.storage", { said: "" }).split("(Cloudflare said:")[0] ?? "").slice(-60)), true);
   t("no credentials were minted into the page", body.includes(String.raw`id="out-boot"`), false);
   t("no token in output", body.includes(TOK), false);
   globalThis.fetch = realFetch;
@@ -779,7 +813,7 @@ console.log("\n--- update: storage unavailable never blocks an update ---");
 console.log("\n--- update: unconfirmed version is named, patiently, and not reported as done (D-116) ---");
 {
   const realTimeout = globalThis.setTimeout;
-  globalThis.setTimeout = (fn) => realTimeout(fn, 0);
+  globalThis.setTimeout = (/** @type {(...args: unknown[]) => void} */ fn) => realTimeout(fn, 0);
   const { cookie, state } = await begin("slow-update", "update");
   script([
     ...NEWER(),
@@ -830,13 +864,18 @@ console.log("\n--- update: a missing name changes nothing ---");
 /* A real signer, built the way the browser page builds one. */
 const relKey = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
 const rawPub = new Uint8Array(await crypto.subtle.exportKey("raw", relKey.publicKey));
+/** @param {number} n */
 const wireU32 = (n) => new Uint8Array([(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255]);
+/** @param {...Uint8Array} ps */
 const catBytes = (...ps) => { let n = 0; for (const p of ps) n += p.length;
   const o = new Uint8Array(n); let i = 0; for (const p of ps) { o.set(p, i); i += p.length; } return o; };
+/** @param {string | Uint8Array} v */
 const wireStr = (v) => { const b = typeof v === "string" ? new TextEncoder().encode(v) : v;
   return catBytes(wireU32(b.length), b); };
+/** @param {Uint8Array} b */
 const toB64 = (b) => { let s = ""; for (const x of b) s += String.fromCharCode(x); return btoa(s); };
 const relPubLine = "ssh-ed25519 " + toB64(catBytes(wireStr("ssh-ed25519"), wireStr(rawPub))) + " release-test";
+/** @param {Uint8Array} bytes @param {string} [ns] @param {CryptoKey} [key] @param {Uint8Array} [pub] @returns {Promise<string>} */
 async function signAsset(bytes, ns = "bio-release", key = relKey.privateKey, pub = rawPub) {
   const h = new Uint8Array(await crypto.subtle.digest("SHA-512", bytes));
   const signed = catBytes(new TextEncoder().encode("SSHSIG"), wireStr(ns), wireStr(""), wireStr("sha512"), wireStr(h));
@@ -848,6 +887,12 @@ async function signAsset(bytes, ns = "bio-release", key = relKey.privateKey, pub
 }
 
 /* One scripted install, parameterised by what the repository serves. */
+/**
+ * @param {string} slug
+ * @param {string} sub
+ * @param {{ sha256: string, rest?: Readonly<Record<string, unknown>> }} manifestExtra
+ * @param {string} src
+ */
 async function installWith(slug, sub, manifestExtra, src) {
   const { cookie, state } = await begin(slug);
   const calls = script([
@@ -937,6 +982,7 @@ console.log("\n--- release signing: armed, a signature from another purpose is r
    and only a verified fleet may touch the account. */
 console.log("\n--- fleet: members install under the fleet signature ---");
 
+/** @param {Uint8Array} bytes @returns {Promise<string>} */
 const shaBytes = async (bytes) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))]
   .map((b) => b.toString(16).padStart(2, "0")).join("");
 const memberSrc = "export default { fetch(){ return new Response('member'); } };";
@@ -944,6 +990,7 @@ const memberSha = await shaHex(memberSrc);
 const wasmBytes = new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]);
 const wasmSha = await shaBytes(wasmBytes);
 const FLEET_VER = bump(RELEASE_VERSION);
+/** @type {FleetEntry} */
 const memberEntry = {
   member: "probe-member", asset: "probe-member.bundled.mjs",
   sha256: memberSha, bytes: memberSrc.length,
@@ -951,15 +998,18 @@ const memberEntry = {
   services: [{ binding: "PLANE", service: "bio-plane" }],
   parts: [{ path: "assets/x.wasm", type: "CompiledWasm", sha256: wasmSha, bytes: wasmBytes.length }],
 };
+/** @param {readonly unknown[]} members @param {Readonly<Record<string, unknown>>} [extra] */
 const fleetManifest = (members, extra = {}) => ({
   version: FLEET_VER, sha256: repoSha2, bytes: repoSrc2.length,
   asset: "bio-plane.bundled.mjs", sig: goodSig, fleet: members, ...extra,
 });
+/** @param {readonly FleetEntry[]} members @returns {Promise<string>} */
 const signFleet = async (members) => signAsset(
   new TextEncoder().encode(fleetStatement({ version: FLEET_VER,
     plane: { sha256: repoSha2, bytes: repoSrc2.length, asset: "bio-plane.bundled.mjs" },
     members })), NS_FLEET);
 
+/** @param {string} slug @param {string} sub @returns {Rule[]} */
 const fleetRoutes = (slug, sub) => [
   { m: (u) => u.endsWith("/release/probe-member.bundled.mjs"), f: () => new Response(memberSrc) },
   { m: (u) => u.endsWith("/release/probe-member/assets/x.wasm"), f: () => new Response(wasmBytes) },
@@ -997,7 +1047,7 @@ const fleetRoutes = (slug, sub) => [
   t("the member carries the release version",
     mm.bindings.find((b) => b.name === "VERSION")?.text, FLEET_VER);
   t("the wasm part is uploaded under its manifest path with its STATED module type",
-    (mput.init.body.get("assets/x.wasm"))?.type, "application/wasm");
+    (mput?.init.body.get("assets/x.wasm"))?.type, "application/wasm");
   t("the page says all members installed, by name",
     [like("installer.fleet.done.one", { names: /[\s\S]*probe-member[\s\S]*/ }), like("installer.fleet.done.other", { n: /\d+/, names: /[\s\S]*probe-member[\s\S]*/ })].some((re) => re.test(unesc(body))), true);
 }
@@ -1005,7 +1055,7 @@ const fleetRoutes = (slug, sub) => [
 console.log("\n--- fleet: a manifest without the /2 upload facts refuses by name ---");
 {
   armWith(relPubLine);
-  const stripped = { ...memberEntry }; delete stripped.compat;
+  const { compat: _compat, ...stripped } = memberEntry;
   const fleetSig = await signFleet([memberEntry]); /* any sig — the statement refuses first */
   const { cookie, state } = await begin("bare-fleet");
   const calls = script([
@@ -1117,11 +1167,15 @@ console.log("\n--- update: replacing a version with itself is not a success ---"
    that read, with the version it read before the upload saying which paragraph explains it. Each arm asserts that no call
    seeded, and that the read carried no credential. ---- */
 console.log("\n--- update: D-436 — the one act an update leaves to the operator is told, never done ---");
+/** @param {string} a @param {string} b @returns {number} */
 const semverCmp = (a, b) => { const A = a.split(".").map(Number), B = b.split(".").map(Number);
-  for (let i = 0; i < 3; i++) if (A[i] !== B[i]) return A[i] - B[i]; return 0; };
+  for (let i = 0; i < 3; i++) if (A[i] !== B[i]) return Number(A[i]) - Number(B[i]); return 0; };
+/** @param {Calls} calls @returns {string[]} */
 const groupCalls = (calls) => calls.filter((c) => /op=instancegroupseed/.test(c.u)).map((c) => `${c.method} ${c.u}`);
 /* What the copy answers when asked what it records: a group, or none (`group: null`, instance-setup R3). */
+/** @param {string} host @param {string | null} group @returns {Rule} */
 const recordsGroup = (host, group) => ({ m: (u) => u.includes(`${host}/api/?op=instancegroup`), f: async () => { const answers = await instanceGroupAnswer({ group: group || "none" }); return jres({ ok: true, result: group ? answers.recorded : answers.none, store: "STORE" }); } });
+/** @param {Calls} calls @returns {boolean} */
 const unauthenticated = (calls) => calls.filter((c) => /op=instancegroup\b/.test(c.u)).every((c) => !c.init?.headers?.authorization);
 t("ARMED: the built-in release carries IC-172, so an update from 0.70.0 CROSSES the line the arms are about",
   semverCmp(RELEASE_VERSION, "0.71.0") >= 0, true);
@@ -1227,19 +1281,22 @@ const repoSrc3 = "export default { fetch(){ return Response.json({ storeVersion:
 const repoSha3 = await shaHex(repoSrc3);
 const sig3 = await signAsset(new TextEncoder().encode(repoSrc3));
 const agentEntry = { ...memberEntry, member: "agent-worker", asset: "agent-worker.bundled.mjs", parts: [] };
+/** @param {readonly FleetEntry[]} members @returns {Promise<string>} */
 const signFleet3 = async (members) => signAsset(
   new TextEncoder().encode(fleetStatement({ version: FLEET_VER,
     plane: { sha256: repoSha3, bytes: repoSrc3.length, asset: "bio-plane.bundled.mjs" }, members })), NS_FLEET);
 const fleetSig3 = await signFleet3([agentEntry]);
 const manifest3 = { version: FLEET_VER, sha256: repoSha3, bytes: repoSrc3.length, asset: "bio-plane.bundled.mjs",
                     sig: sig3, fleet: [agentEntry], fleetSig: fleetSig3 };
+/** @param {string} v */
 const SERVING = (v) => ({ binding: "AGENT_WORKER", state: "SERVING", version: v });
 const OTHERS = { "pdf-worker": { binding: "PDF_WORKER", state: "UNBOUND" }, "ocr-worker": { binding: "OCR_WORKER", state: "UNBOUND" } };
 /* After the upload the copy answers `after`; before it, 0.1.0 (so this is an update, not a no-op). */
+/** @param {string} slug @param {Readonly<Record<string, unknown>>} after */
 async function d116Update(slug, after) {
   armWith(relPubLine);
   const realTimeout = globalThis.setTimeout;
-  globalThis.setTimeout = (fn) => realTimeout(fn, 0);
+  globalThis.setTimeout = (/** @type {(...args: unknown[]) => void} */ fn) => realTimeout(fn, 0);
   const { cookie, state } = await begin(slug, "update");
   let n = 0;
   const calls = script([
@@ -1329,15 +1386,16 @@ async function d116Update(slug, after) {
   }
 }
 console.log("\n--- D-116: an INSTALL names a part not on the release, and still hands over the credentials ---");
+/** @param {string} slug @param {Readonly<Record<string, unknown>>} reply @returns {Promise<string>} */
 async function d116Install(slug, reply) {
   armWith(relPubLine);
   const realTimeout = globalThis.setTimeout;
-  globalThis.setTimeout = (fn) => realTimeout(fn, 0);
+  globalThis.setTimeout = (/** @type {(...args: unknown[]) => void} */ fn) => realTimeout(fn, 0);
   const { cookie, state } = await begin(slug);
   script([
     ...REL({ manifest: () => jres(manifest3), asset: () => new Response(repoSrc3) }),
     { m: (u) => u.endsWith("/release/agent-worker.bundled.mjs"), f: () => new Response(memberSrc) },
-    ...fleetRoutes(slug, "di").filter((x) => !x.m(`https://${slug}.di.workers.dev/`)),
+    ...fleetRoutes(slug, "di").filter((x) => !x.m(`https://${slug}.di.workers.dev/`, "GET")),
     { m: (u, mth) => /\/scripts\/agent-worker-[a-z0-9-]+$/.test(u) && mth === "PUT", f: () => cfok({}) },
     { m: (u) => u.includes(`${slug}.di.workers.dev/api/?op=bootstrap`), f: () => jres({ ok: true, ...reply }) },
     { m: (u) => u.startsWith(`https://${slug}.di.workers.dev/`), f: () => jres({ ok: true, bindings: { STORE: true } }) },
@@ -1390,13 +1448,21 @@ const fleetSig6 = await signAsset(new TextEncoder().encode(fleetStatement({ vers
 const manifest6 = { version: FLEET_VER, sha256: repoSha6, bytes: repoSrc6.length, asset: "bio-plane.bundled.mjs",
                     sig: sig6, fleet: fleet6, fleetSig: fleetSig6 };
 /* One stateful account. `pre` is what the account holds before the act: { [script]: bindings[] }. */
+/**
+ * @param {string} slug
+ * @param {{ mode?: string, pre?: Readonly<Record<string, readonly Binding[]>>, manifest?: unknown, broken?: string | null, ai?: string }} [options]
+ */
 async function dist6(slug, { mode = "install", pre = {}, manifest = manifest6, broken = null, ai = undefined } = {}) {
   armWith(relPubLine);
   const realTimeout = globalThis.setTimeout;
-  globalThis.setTimeout = (fn) => realTimeout(fn, 0);
+  globalThis.setTimeout = (/** @type {(...args: unknown[]) => void} */ fn) => realTimeout(fn, 0);
+  /** @type {Map<string | undefined, readonly Binding[]>} what the account holds, by script (a name read from a path may be missing) */
   const acct = new Map(Object.entries(pre));
-  const refused = [], planePuts = [];
-  const verOf = (b) => (b || []).find((x) => x.name === "VERSION")?.text || null;
+  /** @type {string[]} */
+  const refused = [];
+  /** @type {(readonly Binding[] | undefined)[]} */
+  const planePuts = [];
+  const verOf = (/** @type {readonly Binding[] | undefined} */ b) => (b || []).find((x) => x.name === "VERSION")?.text || null;
   const answerMembers = () => {
     const pb = acct.get(slug) || [];
     return Object.fromEntries(PLANE_FLEET.map(([member, binding]) => {
@@ -1407,6 +1473,7 @@ async function dist6(slug, { mode = "install", pre = {}, manifest = manifest6, b
       return [member, { binding, state: "SERVING", version: verOf(acct.get(b.service)) }];
     }));
   };
+  /** @param {string} u @param {FetchInit} init @returns {Promise<Response>} */
   const putScript = async (u, init) => {
     const name = u.split("/workers/scripts/")[1];
     const meta = JSON.parse(await init.body.get("metadata").text());
@@ -1421,10 +1488,10 @@ async function dist6(slug, { mode = "install", pre = {}, manifest = manifest6, b
     if (name === slug) planePuts.push(acct.get(slug));
     return cfok({ id: name });
   };
-  const { cookie, state } = await begin(slug, mode, ai === undefined ? {} : { instanceAi: ai });
+  const { cookie, state } = await (ai === undefined ? begin(slug, mode) : begin(slug, mode, { instanceAi: ai }));
   const calls = script([
     ...REL({ manifest: () => jres(manifest), asset: () => new Response(repoSrc6) }),
-    ...PLANE_FLEET.map(([member]) => ({ m: (u) => u.endsWith(`/release/${member}.bundled.mjs`),
+    ...PLANE_FLEET.map(([member]) => ({ m: (/** @type {string} */ u) => u.endsWith(`/release/${member}.bundled.mjs`),
       f: () => member === broken ? new Response("gone", { status: 404 }) : new Response(memberSrc) })),
     { m: (u) => u.endsWith("/release/ocr-worker/assets/x.wasm"), f: () => new Response(wasmBytes) },
     { m: (u) => u === CFG.TOKEN, f: () => jres({ access_token: TOK }) },
@@ -1434,9 +1501,10 @@ async function dist6(slug, { mode = "install", pre = {}, manifest = manifest6, b
     { m: (u, mth) => u.endsWith("/r2/buckets") && mth === "POST", f: () => cfok({}) },
     { m: (u, mth) => /\/workers\/scripts$/.test(u) && mth === "GET", f: () => cfok([...acct.keys()].map((id) => ({ id }))) },
     { m: (u, mth) => /\/workers\/scripts\/[^/]+\/settings$/.test(u) && mth === "GET",
-      f: (u) => { const held = acct.get(u.split("/workers/scripts/")[1].split("/")[0]);
+      f: (u) => { const held = acct.get(u.split("/workers/scripts/")[1]?.split("/")[0]);
         /* the copy's own answer: what it holds (R39's held place, G54's logs), as the last upload left it */
-        return held ? cfok({ observability: { enabled: true }, bindings: held.map((b) => ({ type: b.type, name: b.name, ...(b.type === "plain_text" ? { text: b.text } : {}) })) }) : cferr("not found", 404); } },
+        return held ? cfok({ observability: { enabled: true }, bindings: held.map(/** @returns {{ type: string | undefined, name: string | undefined, text: string | undefined } | { type: string | undefined, name: string | undefined }} the account's answer for one binding */ (b) =>
+          b.type === "plain_text" ? { type: b.type, name: b.name, text: b.text } : { type: b.type, name: b.name }) }) : cferr("not found", 404); } },
     { m: (u, mth) => /\/workers\/scripts\/[^/]+$/.test(u) && mth === "PUT", f: putScript },
     { m: (u, mth) => u.endsWith(`/scripts/${slug}/subdomain`) && mth === "POST", f: () => cfok({}) },
     { m: (u, mth) => u.endsWith("/workers/subdomain") && mth === "GET", f: () => cfok({ subdomain: "b6" }) },
@@ -1450,18 +1518,22 @@ async function dist6(slug, { mode = "install", pre = {}, manifest = manifest6, b
   globalThis.fetch = realFetch;
   disarm();
   const last = acct.get(slug) || [];
-  const svc = (name) => last.find((b) => b.type === "service" && b.name === name)?.service ?? null;
+  const svc = (/** @type {string} */ name) => last.find((b) => b.type === "service" && b.name === name)?.service ?? null;
   return { body, calls, refused, planePuts, members: answerMembers(), svc,
            targets: Object.fromEntries(PLANE_FLEET.map(([m, b]) => [b, svc(b)])) };
 }
 const RIGHT = Object.fromEntries(PLANE_FLEET.map(([m, b]) => [b, m]));
 /* R64: an install names each member's Worker under the copy's slug. */
+/** @param {string} slug */
 const RIGHT_OF = (slug) => Object.fromEntries(PLANE_FLEET.map(([m, b]) => [b, `${m}-${slug}`]));
+/** @param {Readonly<Record<string, { readonly state: string }>>} mv */
 const states = (mv) => Object.fromEntries(Object.entries(mv).map(([m, s]) => [m, s.state]));
 const ALL_SERVING = Object.fromEntries(PLANE_FLEET.map(([m]) => [m, "SERVING"]));
+/** @param {string} slug @returns {Binding[]} */
 const planeBase = (slug) => [{ type: "durable_object_namespace", name: "STORE", class_name: "Store" },
   { type: "plain_text", name: "VERSION", text: "0.1.0" }, { type: "secret_text", name: "ADMIN_TOKEN", text: "a" },
   { type: "service", name: "SELF", service: slug }];
+/** @type {Binding[]} */
 const oldMember = [{ type: "plain_text", name: "VERSION", text: "0.1.0" }];
 {
   const r = await dist6("bind-town");
@@ -1470,12 +1542,14 @@ const oldMember = [{ type: "plain_text", name: "VERSION", text: "0.1.0" }];
   t("INSTALL: read back through the plane's bindings, every member is SERVING — where today's main reads each UNBOUND",
     states(r.members), ALL_SERVING);
   t("INSTALL: nothing was refused for binding a worker the account did not yet hold (the 10143 order)", r.refused, []);
+  /** @type {readonly (string | undefined)[]} each member's own script, searched for a binding's target */
+  const rightTargets = Object.values(RIGHT_OF("bind-town"));
   t("INSTALL ORDER: the first plane upload binds no member (none exists yet), the last binds all three",
-    [r.planePuts.length, r.planePuts[0]?.some((b) => Object.values(RIGHT_OF("bind-town")).includes(b.service)) ?? null],
+    [r.planePuts.length, r.planePuts[0]?.some((b) => rightTargets.includes(b.service)) ?? null],
     [2, false]);
   t("INSTALL: the plane's other bindings survive the re-PUT (STORE, the secrets, SELF, R2)",
     ["STORE", "ADMIN_TOKEN", "PROBE_TOKEN", "DAEMON_TOKEN", "SELF", "CAPTURES", "PUBLISHED", "OWN_HOSTS"]
-      .map((n) => (r.planePuts.at(-1) || []).some((b) => b.name === n)), Array(8).fill(true));
+      .map((n) => (r.planePuts.at(-1) || []).some((b) => b.name === n)), Array.from({ length: 8 }, () => true));
   t("INSTALL: the DAEMON_TOKEN restated by the re-PUT is the one the install generated, not a second value",
     r.planePuts[0]?.find((b) => b.name === "DAEMON_TOKEN")?.text === r.planePuts.at(-1)?.find((b) => b.name === "DAEMON_TOKEN")?.text,
     true);
@@ -1502,7 +1576,8 @@ const oldMember = [{ type: "plain_text", name: "VERSION", text: "0.1.0" }];
 {
   /* A bound copy whose update cannot run the fleet step (the release names no signed fleet): it must KEEP its bindings,
      because `service` is not kept by keep_bindings and a member not restated is a member dropped. */
-  const pb = [...planeBase("kept-town"), ...PLANE_FLEET.map(([m, b]) => ({ type: "service", name: b, service: m }))];
+  /** @type {Binding[]} */
+  const pb = [...planeBase("kept-town"), ...PLANE_FLEET.map(/** @returns {Binding} */ ([m, b]) => ({ type: "service", name: b, service: m }))];
   const pre = { "kept-town": pb, ...Object.fromEntries(PLANE_FLEET.map(([m]) => [m, oldMember])) };
   const r = await dist6("kept-town", { mode: "update", pre, manifest: { ...manifest6, fleet: [], fleetSig: undefined } });
   t("UPDATE with no fleet step: a copy's existing member bindings are KEPT, each to its member", r.targets, RIGHT);
@@ -1534,8 +1609,10 @@ const oldMember = [{ type: "plain_text", name: "VERSION", text: "0.1.0" }];
 console.log("\n--- DIST-9: the organisation ai credential is carried when supplied, and never invented ---");
 {
   const AI = "aik-" + "d9".repeat(20);
-  const aiOf = (b) => (b || []).filter((x) => x.name === "INSTANCE_AI_TOKEN");
+  const aiOf = (/** @type {readonly Binding[] | undefined} */ b) => (b || []).filter((x) => x.name === "INSTANCE_AI_TOKEN");
+  /** @param {Calls} calls @param {string} slug */
   const sentIn = async (calls, slug) => {
+    /** @type {unknown[]} the upload's own bindings (installer-steps' metadata, unstated) */
     const out = [];
     for (const c of calls.filter((c) => c.method === "PUT" && c.u.endsWith(`/workers/scripts/${slug}`)))
       out.push(...aiOf((await metadataOf(c)).bindings));
@@ -1608,7 +1685,9 @@ console.log("\n--- DIST-7: install and update send limits.subrequests ---");
   t("R20 PIN: the installer exports no limits constant of its own", "PLANE_LIMITS" in NG, false);
   t("PIN: this suite's releases state bio-plane/wrangler.jsonc's ceiling", NG.planeLimits(repoSrc6).limits?.subrequests ?? null,
     Number.isFinite(cfgSub) ? cfgSub : "wrangler.jsonc states none");
+  /** @param {Calls} calls @param {string} slug */
   const limitsSent = async (calls, slug) => {
+    /** @type {unknown[]} the upload's own limits (installer-steps' metadata, unstated) */
     const out = [];
     for (const c of calls.filter((c) => c.method === "PUT" && c.u.endsWith(`/workers/scripts/${slug}`)))
       out.push((await metadataOf(c)).limits?.subrequests ?? null);
