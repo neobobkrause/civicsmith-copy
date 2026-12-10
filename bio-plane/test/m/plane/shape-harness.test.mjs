@@ -30,8 +30,8 @@ const done = (r) => { if (r.done === null) throw new TypeError("Cannot read prop
 /** A tick's first row, read as `rows[0]` was: none throws the `TypeError` reading its member threw. @param {TickEvent} t */
 const firstRow = (t) => { const row = t.rows[0]; if (row === undefined) throw new TypeError("Cannot read properties of undefined (the tick's first row)"); return row; };
 
-/** @param {ShapeFaults} [faults] @param {{maxTicks?: number}} [extra] */
-const run = (faults = {}, extra = {}) => shapeRun({ doc: csvDoc(3 * 1048576), faults, maxTicks: 8, readingFor: false, ...extra }, { capMB: null });
+/** @param {ShapeFaults} [faults] @param {number} [maxTicks] the most ticks, 8 where none is given */
+const run = (faults = {}, maxTicks = 8) => shapeRun({ doc: csvDoc(3 * 1048576), faults, maxTicks, readingFor: false }, { capMB: null });
 const control = await run();
 const total = done(control).units;
 
@@ -69,7 +69,7 @@ test("G123c: entryThrowsAt makes the reading owner throw at its entry for that t
 });
 
 test("G123c: objectGoneAt deletes the evidence object: no unit is written and the row states why it is owed", async () => {
-  const r = await run({ objectGoneAt: 1 }, { maxTicks: 3 });
+  const r = await run({ objectGoneAt: 1 }, 3);
   assert.deepEqual(tick(r, 0).injected, ["objectGone"]);
   assert.equal(done(r).units, 0);
   assert.ok(firstRow(tick(r, 0)).last_why, JSON.stringify(tick(r, 0).rows));

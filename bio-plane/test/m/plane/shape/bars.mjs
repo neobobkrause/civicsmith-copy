@@ -28,17 +28,18 @@ export const TICK_COUNT_BARS = Object.freeze({
 
 /** the failures of the counts of every tick of a run against the bars (empty: pass); `fileBytes` is the file's length */
 /** @param {readonly CountedTick[]} ticks @param {number} fileBytes @param {Bars} [bars] @returns {string[]} */
-export function tickCountFailures(ticks, fileBytes, bars = TICK_COUNT_BARS) {
+export function tickCountFailures(ticks, fileBytes, bars) {
   /** @type {string[]} */
   const f = [];
+  const b = bars === undefined ? TICK_COUNT_BARS : bars;   /* absent: the stated bars */
   for (const t of ticks) {
     const c = t.counts;
     if (!c) { f.push(`tick ${t.n} states no counts`); continue; }
-    if (c.gets > bars.gets) f.push(`tick ${t.n} read the evidence store ${c.gets} times, over ${bars.gets}`);
-    if (c.bytesServed > bars.bytesServedPerFileByte * fileBytes) f.push(`tick ${t.n} served ${c.bytesServed} B of a ${fileBytes} B file, over ${bars.bytesServedPerFileByte} times it`);
-    if (t.n >= 2 && bars.laterTickBytes !== undefined && c.bytesServed > bars.laterTickBytes) f.push(`tick ${t.n} served ${c.bytesServed} B, over the ${bars.laterTickBytes} B a later tick's windows need`);
-    if (c.unitsWritten > bars.unitsWritten) f.push(`tick ${t.n} wrote ${c.unitsWritten} units, over ${bars.unitsWritten}`);
-    if (c.sql > bars.sql) f.push(`tick ${t.n} ran ${c.sql} statements, over ${bars.sql}`);
+    if (c.gets > b.gets) f.push(`tick ${t.n} read the evidence store ${c.gets} times, over ${b.gets}`);
+    if (c.bytesServed > b.bytesServedPerFileByte * fileBytes) f.push(`tick ${t.n} served ${c.bytesServed} B of a ${fileBytes} B file, over ${b.bytesServedPerFileByte} times it`);
+    if (t.n >= 2 && b.laterTickBytes !== undefined && c.bytesServed > b.laterTickBytes) f.push(`tick ${t.n} served ${c.bytesServed} B, over the ${b.laterTickBytes} B a later tick's windows need`);
+    if (c.unitsWritten > b.unitsWritten) f.push(`tick ${t.n} wrote ${c.unitsWritten} units, over ${b.unitsWritten}`);
+    if (c.sql > b.sql) f.push(`tick ${t.n} ran ${c.sql} statements, over ${b.sql}`);
   }
   return f;
 }

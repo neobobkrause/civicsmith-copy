@@ -32,6 +32,8 @@ const at = (v, ...path) => {
   return x;
 };
 
+/** The instant each case's clock stands at: the runner's mock of `Date`, which the object reads too (no real clock is read). */
+const NOW = Date.parse("2026-10-26T04:20:00Z");
 /** @param {string} b */
 const sha = (b) => createHash("sha256").update(b).digest("hex");
 
@@ -55,12 +57,13 @@ test("R99 G126i: `wrangler.jsonc`'s limits state `cpu_ms` equal to runtime-limit
   assert.equal(cpuHolds(cfg, { cpu_ms: { value: PLATFORM_FIGURES.cpu_ms.value + 1, source: "PLATFORM.md P-M5" } }), false);
 });
 
-test("R103 watchdogRan G94 (R-SEAM: through the real scheduler, whose `watch` records `ran`, scheduler R29; job 33 merged, K4905): the handler called with the cron's slot 26 minutes before now answers `watchdog_seen` equal to the slot and a `watchdog_ran` within the test's own bracket of now", async () => {
+test("R103 watchdogRan G94 (R-SEAM: through the real scheduler, whose `watch` records `ran`, scheduler R29; job 33 merged, K4905): the handler called with the cron's slot 26 minutes before now answers `watchdog_seen` equal to the slot and a `watchdog_ran` within the test's own bracket of now", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: NOW });
   const x = await world();
-  const slot = Date.now() - 26 * 60_000;
-  const before = Date.now();
+  const slot = NOW - 26 * 60_000;
+  const before = NOW;
   await x.s.watchdog(slot);
-  const after = Date.now();
+  const after = NOW;   /* the clock is the case's own and stands still: the bracket is the one instant */
   const h = await schedulerOf(host(x.ctx), x.env).health();
   assert.equal(h.watchdog_seen, slot, "the slot, as before");
   const ran = h.watchdog_ran;

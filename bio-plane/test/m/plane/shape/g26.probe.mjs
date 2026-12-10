@@ -10,9 +10,9 @@ import { shapeRun, capFor, pdfDoc, synthPdfDoc, report } from "./harness.mjs";
 import { tickCountFailures } from "./bars.mjs";
 /** @import { ShapeRun } from "./harness.mjs" */
 
-/** A run's end, where there is one; none throws the TypeError reading its member did.
- *  @template T @param {T | null} v @param {string} what @returns {T} */
-const must = (v, what) => { if (v === null) throw new TypeError(`Cannot read properties of null (reading '${what}')`); return v; };
+/** A run's end or a tick's row, where there is one; none throws the TypeError reading its member did.
+ *  @template T @param {T | null | undefined} v @param {string} what @returns {T} */
+const must = (v, what) => { if (v === null || v === undefined) throw new TypeError(`Cannot read properties of ${v} (reading '${what}')`); return v; };
 /** What a G26 run is judged by: the units (pages) it should hold, the fewest ticks, the most pages a tick may add, the file's bytes.
  *  @typedef {{units: number, minTicks?: number, maxPages?: number | null, fileBytes: number}} G26Want */
 /* G56 (K4693, K4705): the pass is, in each run, the first tick at most 8 s (the target), every tick at most 10 s (the bar), no `interrupted`, the state whole and every page once (`units === 1328`;
@@ -25,7 +25,7 @@ export function g26Failures(r, { units, minTicks = 1, maxPages = null, fileBytes
   /** @type {string[]} */
   const f = [];
   const t = r.ticks, done = r.done;
-  if (t.some((x) => x.rows.some((y) => y.interrupted))) f.push("a row was interrupted");
+  if (t.some((x) => x.rows.some((y) => must(y, "interrupted").interrupted))) f.push("a row was interrupted");
   if (t.length < minTicks) f.push(`${t.length} ticks, fewer than ${minTicks}`);
   f.push(...tickCountFailures(t, fileBytes));
   const d = must(done, "units");

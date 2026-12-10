@@ -48,6 +48,8 @@ const iterable = (v, what) => { if (typeof v === "string" || isList(v)) return v
 
 /** @param {{exec(q: string, ...args: (SqlValue | boolean | undefined)[]): Iterable<FixtureRow | undefined, undefined, undefined>}} sql the fixture's storage's `sql` */
 const tables = (sql) => [...sql.exec(`SELECT type, name, sql FROM sqlite_master ORDER BY type, name`)].map((r) => ({ ...r }));
+/** The instant each case's clock stands at: the runner's mock of `Date`, which the object reads too (no real clock is read). */
+const NOW = Date.parse("2026-10-26T04:20:00Z");
 /** @param {Response} res */
 const json = async (res) => ({ status: res.status, body: await res.json() });
 
@@ -63,9 +65,10 @@ test("R1: construction starts instance-setup once per object: a second construct
     due: () => null, wake: () => null, tick: () => null }), "reason"), "CONSUMER_DECLARED");
 });
 
-test("R4: `alarm` and `onAlarm(now)` are scheduler's, answered as it answers; `schedAlarmAt` is its alarm read", async () => {
+test("R4: `alarm` and `onAlarm(now)` are scheduler's, answered as it answers; `schedAlarmAt` is its alarm read", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: NOW });
   const x = await store();
-  const now = Date.now();
+  const now = NOW;
   const r = await x.s.onAlarm(now);
   assert.deepEqual(Object.keys(r).slice(0, 10),
     ["swept", "drained", "created", "folded", "refused", "waiting", "remaining", "rearmed", "nextAt", "probes"]);
