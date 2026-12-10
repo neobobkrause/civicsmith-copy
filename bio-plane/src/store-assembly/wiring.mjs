@@ -19,7 +19,7 @@ import { localize } from "../setup-words/index.mjs";
 /** @import { ViewerGate } from "../membership/index.mjs" */
 /** @import { Standards } from "../standards/index.mjs" */
 /** @import { Lines } from "../lines/index.mjs" */
-/** @import { RecordCore } from "../record-core/index.mjs" */
+/** @import { RecordCore, SqlHandle } from "../record-core/index.mjs" */
 /** @import { Connections } from "../connections/index.mjs" */
 /** @import { Steps } from "../steps/index.mjs" */
 /** @import { Retrieval, TermProviders } from "../retrieval/index.mjs" */
@@ -31,14 +31,22 @@ import { localize } from "../setup-words/index.mjs";
  *  and once each: doctypes' seven, Legistar's, the roster and org-chart readers, the court registers, the budget
  *  readers, then `generic` last. Each register function is idempotent on the one `registerDoctype`, and docprofile's
  *  registry is the isolate's, so a second call registers nothing new. Answers each step's answer, in order. */
+/* A value handed on as it is, its kind left unstated where a provider's stated kind cannot yet take it (ARCH, "A
+   conversion leaves unstated what a provider cannot yet take"): docprofile's `registerDoctype`, handed to the court and
+   budget readers, states the content type it takes, which court-doctypes' `RegisterFn` and budget-doctypes'
+   `RegisterBudget` state their types are not (their detection contexts), and waits on court-doctypes and
+   budget-doctypes; action-clocks' fact reader, handed on as civil-time's `FactOf`, states its `why` possibly null where
+   civil-time states it absent or text, and waits on action-clocks and civil-time. */
+/** @param v */
+const unstated = (v) => v;
 /** @param {typeof registerDoctype} [register] */
 export function registerReaders(register = registerDoctype) {
   return [
     ["doctypes", registerDoctypes(register)],
     ["legistar-reader", registerLegistar(register)],
     ["roster-reader", registerRosterTypes(register)],
-    ["court-doctypes", registerCourtTypes(register)],
-    ["budget-doctypes", registerBudgetTypes(register)],
+    ["court-doctypes", registerCourtTypes(unstated(register))],
+    ["budget-doctypes", registerBudgetTypes(unstated(register))],
     ["generic", register(generic)],
   ];
 }
@@ -58,7 +66,7 @@ export function registerReaders(register = registerDoctype) {
  *  roster-reader states as "held as a table, not read". */
 /** @type {readonly string[]} */
 export const ROSTER_CONTENT_TYPES = Object.freeze(ROSTER_TYPES.map((t) => t.key));
-/** @param {{readonly sql: () => SqlStorage, readonly sight?: (viewer: unknown) => ViewerGate}} parts */
+/** @param {{readonly sql: () => SqlHandle, readonly sight?: (viewer: unknown) => ViewerGate}} parts */
 export function rosterReads({ sql, sight = viewerPredicate }) {
   /** @param {{readonly organisation?: unknown, readonly viewer?: unknown}} [query] */
   return ({ organisation = null, viewer = null } = {}) => {
@@ -100,8 +108,9 @@ export function rosterReads({ sql, sight = viewerPredicate }) {
 
 /** K1563 (10), K1654: the seeded offices' two reads (instance-setup R50), asked of instance-setup's instance when it
  *  answers them, else null, so local-facts falls back to the profile and conformance names no entity, each saying so. */
-/** The two reads of instance-setup's instance the ports ask, each where it answers them (instance-setup R50).
- *  @typedef {{readonly officeOf?: (...a: unknown[]) => unknown, readonly officeEntityOf?: (...a: unknown[]) => unknown}} OfficeReads */
+/** The two reads of instance-setup's instance the ports ask, each where it answers them (instance-setup R50), each
+ *  handed what its caller hands the port, as the caller hands it.
+ *  @typedef {{officeOf?(...a: unknown[]): unknown, officeEntityOf?(...a: unknown[]): unknown}} OfficeReads */
 /** @param {() => OfficeReads | null | undefined} instanceSetup the object's instance-setup, asked at each read */
 export function officePorts(instanceSetup) {
   /** @param {"officeOf" | "officeEntityOf"} name @param {...unknown} a */
@@ -125,7 +134,7 @@ export function dutiesFactOf(localFacts) {
   return (h) => {
     if (h && typeof h === "object" && h.list !== undefined && h.list !== null) return { status: "profile_list" };
     const read = factReader(localFacts(), null);
-    return read ? read(h) : { status: "absent", why: localize("store-assembly.wiring.local-facts-unreachable", "local facts are not reachable on this host") };
+    return read ? unstated(read(h)) : { status: "absent", why: localize("store-assembly.wiring.local-facts-unreachable", "local facts are not reachable on this host") };
   };
 }
 
@@ -141,7 +150,7 @@ function createdOf(files) {
  *  standards a bundle's readings cite (`standards.standardsFor`, its R21). `holder`: for each office a bundle's
  *  captures resolve to (entities' read contract, R35), its holder on the bundle's own date (`lines.holderAt`, its
  *  R11), only a holder `lines` determines. Synchronous; a read that refuses or throws gives nothing. */
-/** @param {{readonly standards: () => Standards, readonly lines: () => Lines, readonly sql: () => SqlStorage}} parts
+/** @param {{readonly standards: () => Standards, readonly lines: () => Lines, readonly sql: () => SqlHandle}} parts
  *  @returns {TermProviders} */
 export function retrievalTerms({ standards, lines, sql }) {
   return {
@@ -322,7 +331,7 @@ export function frontDoorPointer({ setting }) {
  *  A reader that throws, or reads nothing, adds nothing (membership R150: the reach narrows, never widens). Both are
  *  bounded by `Membership.PROJECT_REACH_LIMIT`. Neither writes. */
 /** @param {{readonly record: () => RecordCore, readonly provenance: () => ProvenanceService,
- *  readonly connections: () => Connections, readonly sql?: (() => SqlStorage) | null}} parts */
+ *  readonly connections: () => Connections, readonly sql?: (() => SqlHandle) | null}} parts */
 export function projectReachReaders({ record, provenance, connections, sql = null }) {
   const LIMIT = Membership.PROJECT_REACH_LIMIT, PAGE = 200;
   /** @param {string} project @returns {string[]} */

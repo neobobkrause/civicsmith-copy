@@ -210,26 +210,23 @@ import { ownerOps } from "./owner-ops.mjs";
 /** R4: the bindings the logical name is read from: the record-object binding `STORE` beside the room's place
  *  (`runtime-limits`' `StoreEnv`), or the place's bindings alone where `STORE` is not bound.
  *  @template Id @typedef {StoreEnv<Id, unknown> | (PlaceEnv & {readonly STORE?: null})} NamespaceEnv */
-/** R1, R90: the Durable Object's state the assembly takes, as the runtime hands it: each module's own stated host, for
- *  every module that states the host it is built on as one kind; for a module whose host is its state or its storage
- *  itself, the storage it states (as `scheduler`'s host is written); and the storage, the blocked start (R1, R3) and the
- *  object's id (R4) the assembly reads itself. Unstated, and waiting on their modules: the hosts of the modules that
- *  state none (acquisition's interface files, events, people, capture, file-safety, wizard-scripts, admission,
- *  case-authoring, notice-producers, queue, instance-setup, store-door), and of those whose stated host is a union too
- *  wide for the checker to join (scheduler, actions, action-plans, action-producers, action-records, case-import,
- *  consequences, escalation, filings, following, intent, link-sweep, machinery-producers, monitoring, plan-work,
- *  progressions, queue-producers).
- *  @typedef {RecordContext & MoneyState & LinesState & MoneyChecksHost & CorpusExportHost & ActionClocksHost
- *  & ActionHoldsHost & AiUseContext & AnswersContext & BasisVersionsHost & CalcHost & CaptureRequestsHost
- *  & CaseAccountHost & CaseInputsHost & CaseTensionsHost & CheckHost & CitationHost & ConformanceHost & ContentHost
- *  & ContradictionHost & DisclosuresHost & DocketHost & DutiesHost & GovernorContext & HypothesesHost & InquiryHost
- *  & InvestigationHost & LegEarningHost & NoticesHost & ProjectStageHost & PublicReadHost & PublicationHost
- *  & QuestionExplorerHost & RatificationHost & ReadingGuidesHost & ReevaluationHost & ReplyHost & RetrievalHost
- *  & ReviewHost & RoutesHost & RunProductionsHost & RunsHost & StepsHost & TasksHost & TemplatesHost
- *  & {readonly storage: CredentialsStorage & {readonly sql: AiAccountsSql} & BiasStorage & CalibrationStorage
- *  & DoorbellStorage & EntitiesStorage & ExtractionStorage & TranslationsStorage & WorkbooksStorage & SchedulerStorage}
- *  & DurableObjectState & {readonly blockConcurrencyWhile: (work: () => Promise<unknown>) => unknown}
- *  & NamespaceHost<unknown>} AssemblyHost */
+/** R1, R90: the Durable Object's state the assembly takes, as the runtime hands it, and hands on to every module of the
+ *  store; the assembly itself reads its storage, its blocked start (R1, R3) and its id (R4). Left unstated (ARCH, "A
+ *  conversion leaves unstated what a provider cannot yet take"): no one kind is every module's stated host. The hosts
+ *  stated as one kind (record-core's, money's, lines', money-checks', corpus-export's, action-clocks', action-holds',
+ *  ai-use's, answers', basis-versions', calculations', capture-requests', case-account's, case-inputs',
+ *  case-tensions', case-check's, citation's, conformance's, content's, contradiction's, case-disclosures', docket's,
+ *  duties', host-governor's, hypotheses', inquiry's, investigation's, leg-earning's, network-notices',
+ *  project-stage's, public-read's, publication's, question-explorer's, ratification's, reading-guides',
+ *  reevaluation's, action-replies', retrieval's, review's, provenance-routes', run-productions', ai-runs', steps',
+ *  tasks', filing-templates', and the storages of credentials, ai-accounts, bias, calibration, doorbell, entities,
+ *  extraction, translations, workbooks and scheduler) do not join instance-setup's `SetupContext`, whose arms state
+ *  the storage's `sql` as ai-accounts' `SqlStore` where host-governor's states it optional; some modules state no host
+ *  (acquisition's interface files, events, people, capture, file-safety, wizard-scripts, admission, case-authoring,
+ *  notice-producers, queue, store-door); and others state a union too wide for the checker to join (scheduler,
+ *  actions, action-plans, action-producers, action-records, case-import, consequences, escalation, filings,
+ *  following, intent, link-sweep, machinery-producers, monitoring, plan-work, progressions, queue-producers). It
+ *  waits on those modules. @typedef {*} AssemblyHost */
 /** R1: the Worker's bindings the assembly reads (`STORE`, `CAPTURES`, `ACCOUNT_SEAL_SECRET`, `RECEIPT_SIGNING_KEY`,
  *  `INSTANCE_NAME`, `AGENT_WORKER`, `FILE_SCANNER`, `CAPTURE_CREDENTIALS_KEY`, `OWN_HOSTS`, `BIO_NOW_MS`, and the
  *  `SHEET_WORKER` workbooks recompute through), each optional
@@ -262,6 +259,18 @@ import { ownerOps } from "./owner-ops.mjs";
  *  @typedef {{readonly grant?: unknown, readonly op?: unknown, readonly args?: unknown, readonly answer?: unknown,
  *  readonly viewer?: unknown, readonly use?: unknown}} ReadEntry */
 /** R5: the binding the clock reads, the instant a suite pins (`BIO_NOW_MS`). @typedef {{readonly BIO_NOW_MS?: unknown}} ClockEnv */
+
+/* A value handed on as it is, its kind left unstated where a provider's stated kind cannot yet take what this module hands
+   it (ARCH, "A conversion leaves unstated what a provider cannot yet take"), each waiting on the provider named where it is
+   used: content's extraction for observation-log's `listenTo` (observation-log, content); money for money-checks; the deps
+   calculations and answers are handed beyond what they state (`lines`, `screens`); calculations for workbooks;
+   conformance for consequences; the delivery, possibly null, for store-services' `pendingOf`; the bindings for
+   project-roster's ops (its fourth argument is not the bindings), for ratification's worker (its `RatifyEnv` states
+   `PUBLISHED` and `CAPTURES` always bound) and for store-services' unpack consumer (its `UnpackEnv` states only `SELF`
+   and `DAEMON_TOKEN`, which the store's bindings, as this module states them, do not name); ratification's `publishSchedule` for publish-schedule and for its own
+   `migrate`. */
+/** @param v */
+const unstated = (v) => v;
 
 /* The name store-door's promotion step (its R5, was control-plane R42) is registered under (K2037). */
 const STEP = "store-door";
@@ -325,9 +334,9 @@ export function clockOf(env) {
 
 /* R1, R5: the clock handed to `capture`, one function for each storage and reading the latest environment given: `captureOf` refuses a
    caller's different `now` for a storage whose capture holds another (its R58), and a second assembly over one storage must build nothing twice. */
-/** @type {WeakMap<DurableObjectStorage, {env: ClockEnv, now: () => number}>} */
+/** @type {WeakMap<object, {env: ClockEnv, now: () => number}>} */
 const CAPTURE_CLOCKS = new WeakMap();
-/** @param {DurableObjectState} ctx @param {ClockEnv} env @returns {() => number} */
+/** @param {{readonly storage: object}} ctx the object's state, its storage the key @param {ClockEnv} env @returns {() => number} */
 const captureClockOf = (ctx, env) => {
   let held = CAPTURE_CLOCKS.get(ctx.storage);
   if (!held) { const made = { env, now: () => clockOf(made.env)(null) }; held = made; CAPTURE_CLOCKS.set(ctx.storage, made); }
@@ -391,7 +400,7 @@ export function assembleStore(ctx, givenEnv, { deliver = null, releaseKeys = nul
   /* extraction: its projection joins every promotion. content: created on extraction's instance here, so its stale
      mark (REC-82, its R22) is registered before observation-log's rows (its R6–R8), in the modules' total order
      (extraction R24). */
-  observationLogOf(ctx).listenTo(contentOf(ctx, { extraction: extractionOf(ctx, { env, promotion, calibration: calibrationOf(ctx) }) }).extraction);
+  observationLogOf(ctx).listenTo(unstated(contentOf(ctx, { extraction: extractionOf(ctx, { env, promotion, calibration: calibrationOf(ctx) }) }).extraction));
   /* entities (R13): observation-log records each resolution attempt on entities' notice (its R8). */
   observationLogOf(ctx).attachMeaning({ entities: entitiesOf(ctx) });
   /* R21 (T33-90; K1563): layer 5's new modules, in the modules' order, each built here with the instances it reads
@@ -413,7 +422,7 @@ export function assembleStore(ctx, givenEnv, { deliver = null, releaseKeys = nul
   const money = moneyOf(ctx, { calculations: { bindingOf: (key) => calculationsOf(ctx).bindingOf(key) } });
   money.joinPromotion(promotion);
   /* money-checks, with the progressions the scheduler builds (its environment), so neither loses its deps. */
-  moneyChecksOf(ctx, { money, progressions: progressionsOf(ctx, { env }) });
+  moneyChecksOf(ctx, { money: unstated(money), progressions: progressionsOf(ctx, { env }) });
   /* duties (K1569): the real services by default, the active combined view by default, and the status of a calendar
      entry from local-facts (civil-time R9). Before people, whose duties read would otherwise build it bare. */
   const duties = dutiesOf(ctx, { factOf: dutiesFactOf(() => localFacts) });
@@ -441,9 +450,9 @@ export function assembleStore(ctx, givenEnv, { deliver = null, releaseKeys = nul
   /* calculations (T33-41): over the instances it reads, filling at creation money's change notice, duties'
      occurrence evidence and people's roster source (its R19, R20). Built before reevaluation, which registers on its
      input notice. workbooks (K1570) after it, recomputing through SHEET_WORKER. */
-  const calculations = calculationsOf(ctx, { money, duties, people, events, lines, standards, retrieval,
-    entities: entitiesOf(ctx), progressions: progressionsOf(ctx) });
-  workbooksOf(ctx, { provenance, content: contentOf(ctx), calculations,
+  const calculations = calculationsOf(ctx, unstated({ money, duties, people, events, lines, standards, retrieval,
+    entities: entitiesOf(ctx), progressions: progressionsOf(ctx) }));
+  workbooksOf(ctx, { provenance, content: contentOf(ctx), calculations: unstated(calculations),
                      recompute: sheetRecompute(env, () => namespace()) });
   registerInquiryGrammar(recordOf(ctx));   /* inquiry-grammar R6 (K812): before basis-versions, whose R43 runs at its sub-slot */
   basisVersionsOf(ctx, { retrieval, acceptedWork });   /* basis-versions registers its projection decoration (its R42) */
@@ -474,11 +483,11 @@ export function assembleStore(ctx, givenEnv, { deliver = null, releaseKeys = nul
   /* R21 (K1609; answers R7–R12, R15–R21): the owners its rule services read, the saved query's runner (retrieval,
      whose `relations()` and `zone()` answers reads itself, K1788, K1803) and the account reads. R33 (K2500): no
      `ceilingRefusal`: answers judges a limit through ai-use's `useCheck` on its own host (its R30). */
-  answersOf(ctx, { standards, content: contentOf(ctx), events, entities: entitiesOf(ctx), lines, people, duties,
+  answersOf(ctx, unstated({ standards, content: contentOf(ctx), events, entities: entitiesOf(ctx), lines, people, duties,
     calculations, retrieval, credentials: credentialsOf(ctx),
     /* R24 (T51; K3807): the one registry, wizard-scripts' `SCREEN_REGISTRY` (the design's), for its explain read; the plane
        carries none of its own. */
-    screens: SCREEN_REGISTRY });
+    screens: SCREEN_REGISTRY }));
   /* reevaluation before actions: actions reaches conformance, which reaches reevaluation, and a factory reads its
      `deps` on the first call only, so created there it would never see `env` (its R25). */
   reevaluationOf(ctx, { env, acceptedWork, calculations });
@@ -508,7 +517,7 @@ export function assembleStore(ctx, givenEnv, { deliver = null, releaseKeys = nul
      call only. K1832 (its R42): handed the Worker's reach, the environment and a stub over this object's own door, so
      a scheduled edition's commit copies its materials (its R39) and assembles its container (its R6) in-process, as
      `op=caseratify` does. */
-  ratificationOf(ctx, { worker: ratificationWorker({ env, door: door,
+  ratificationOf(ctx, { worker: ratificationWorker({ env: unstated(env), door: door,
                                                      namespace: () => namespace() }) });
   /* R32 (N823; K2438): publish-schedule, the one instance ratification's factory creates (its R43, registering its
      publisher), over the publication built above; at its place directly after publication in the modules' order, and
@@ -593,7 +602,7 @@ export function assembleStore(ctx, givenEnv, { deliver = null, releaseKeys = nul
      the layer, creating its table and declaring it to purge (record-core K23). */
   /* K1654: conformance names an office's entity through the seeded offices (instance-setup R50); built above, before
      actions. */
-  const consequences = consequencesModule(ctx, { conformance });
+  const consequences = consequencesModule(ctx, { conformance: unstated(conformance) });
   /* action-clocks (K704): after actions, which it reads and which joins the host first (its R9). R39 (T45): at creation
      it registers its due holder with steps (its R16, steps R29), once. */
   actionClocksOf(ctx, { env, now: () => nowMs(null) });   /* R5 (K5200; diagnosis A3): the store's clock, so `remindersfor` is judged on the world's day */
@@ -607,7 +616,7 @@ export function assembleStore(ctx, givenEnv, { deliver = null, releaseKeys = nul
   /* R39 (K2858): filings handed the plane's one action-holds instance, the project roster (migrated in R3's pass,
      so its second-approval read sees the roster), case-check and accepted-work. */
   /* K4051 (filings R64): handed `env`, so its registration of the minutes comparisons with case-inputs runs in production. */
-  filingsOf(ctx, { env, now: () => stampInstant("second", nowMs(null)), actions: actionsOf(ctx), conformance, standards: standardsOf(ctx), consequences, attestation,
+  filingsOf(ctx, { env, now: () => stampInstant("second", nowMs(null)), actions: actionsOf(ctx), conformance, standards: standardsOf(ctx, undefined), consequences, attestation,
                    actionHolds, projectRoster: projectRosterOf(ctx), caseCheck, acceptedWork });
   escalationOf(ctx);   /* on this host, it reaches conformance, consequences, actions and filings through their factories */
   /* action-plans (K711): built before any route can run, so ai-runs holds its plan-mode open check (its R30) when the
@@ -626,10 +635,10 @@ export function assembleStore(ctx, givenEnv, { deliver = null, releaseKeys = nul
      door's bound is written down here and put by the alarm, never left to a promise nothing keeps alive. */
   /* R5, R64 (R-CLOCK): the ledger stamps its rows with the assembly's clock, so a pinned clock (`BIO_NOW_MS`) that the scheduler's
      firing is asked at also decides when a row is due; unpinned, it is the wall clock, as before */
-  const pending = pendingOf(ctx, { env, store: () => namespace(), deliver, now: () => nowMs(null) });
+  const pending = pendingOf(ctx, { env, store: () => namespace(), deliver: unstated(deliver), now: () => nowMs(null) });
   recordOf(ctx).declarePurge("store-assembly", ["keeps_pending", "keeps_last", "acquire_stages", "job_unit_attempts", "job_batches"]);   /* R97, R72: the owed-work ledger's tables, this module's own */
-  capture.keepLater = (/** @type {unknown} */ a) => pending.keepLater(a);
-  capture.owedLater = (/** @type {unknown} */ a) => pending.owedLater(a);   /* R77, acquisition R100: the ledger's `subresources` and `unpack` entries, registered the same way */
+  capture.keepLater = (a) => pending.keepLater(a);
+  capture.owedLater = (a) => pending.owedLater(a);   /* R77, acquisition R100: the ledger's `subresources` and `unpack` entries, registered the same way */
   /* R98 (fix round 9, G126; K4835 (2); 2c item 1): THE ONE REGISTRAR. Acquisition, capture and doorbell read it as they read `keepLater`: a
      synchronous write of the job row, made inside the caller's filing transaction; the alarm is armed by `armJobs` after the commit. */
   capture.registerJob = (/** @type {unknown} */ e) => pending.registerJob(e);
@@ -758,7 +767,7 @@ export function assembleStore(ctx, givenEnv, { deliver = null, releaseKeys = nul
   tasksOf(ctx, { env }).migrate();
   /* K1951, K2042, K2046: the daemon's drain of capture's `archive-unpack` events, registered with the scheduler after
      tasks' `task-drain` (scheduler R8), each event asked of the Worker as `op=unpack` through `SELF`. */
-  schedulerOf(ctx, env).register("plane", archiveUnpackConsumer({ capture: () => captureOf(ctx), env }));
+  schedulerOf(ctx, env).register("plane", archiveUnpackConsumer({ capture: () => captureOf(ctx), env: unstated(env) }));
   /* R1: instance-setup started once per object (its `start` is idempotent on one storage), built here first, with the
      queue's producers (K1868 (2)). */
   /* R61 (T50; N1084; translations R12): translations, directly before instance-setup in the modules' order, the one
@@ -850,7 +859,7 @@ export function assembleStore(ctx, givenEnv, { deliver = null, releaseKeys = nul
        views read them (each idempotent; money's, people's, events' and lines' factories create none). */
     eventsOf(ctx).migrate();
     linesOf(ctx).migrate();
-    standardsOf(ctx).migrate();
+    standardsOf(ctx, undefined).migrate();
     moneyOf(ctx).migrate();
     moneyChecksOf(ctx).migrate();
     dutiesOf(ctx).migrate();
@@ -864,7 +873,7 @@ export function assembleStore(ctx, givenEnv, { deliver = null, releaseKeys = nul
     intentOf(ctx).migrate();
     investigationOf(ctx).migrate();   /* R30: investigation's tables, directly after intent (idempotent) */
     /* R32: `scheduled_editions` (publish-schedule R10), directly after publication, before docket (idempotent) */
-    ratificationOf(ctx).publishSchedule.migrate();
+    unstated(ratificationOf(ctx).publishSchedule).migrate();
     docketOf(ctx).migrate();   /* R15: its tables, in the modules' order (directly after publication) */
     caseImportOf(ctx).migrate();   /* R17: its tables, in the modules' order (after ratification and case-checker) */
     caseCheckOf(ctx).migrate();   /* R39 (T45): `case_checks`, last in layer 8 (idempotent) */
@@ -895,7 +904,9 @@ export function assembleStore(ctx, givenEnv, { deliver = null, releaseKeys = nul
      map (R86), then store-door's, in this order; this module holds no route of its own but the owner map. */
   /** R6: each owner's own ops map, as its owner states it; the map is read as the open-ended `RouteMap` where it is handed
    *  back (`read`, the assembled store's `routes`).
-   *  @param {URL} url @param {unknown} body @param {string | null} [grant] */
+   *  `body` is left unstated: the owners' maps state the bodies they read each as its own kind, which the request's
+   *  body, as the door decodes it, is not yet stated to be (it waits on each owner whose map states one).
+   *  @param {URL} url @param body @param {string | null} [grant] */
   function routes(url, body, grant = null) {
     /* (T47; K3089; answers R35, R30; R33) a read under a grant: the use its read log opens with is the plane's, `draft`
        for a grant this object's draft path minted, else `ask`, stamped on the in-process address (answers' `rule` reads
@@ -911,7 +922,7 @@ export function assembleStore(ctx, givenEnv, { deliver = null, releaseKeys = nul
       ...membershipOps(membershipOf(ctx), url, body, env),
       /* N783 (K2270): project-roster's ops (`projectowner*`, `projectvisibility`, `projectdirectory`,
          `projectparticipants`, `projectrequest*`), split from membership, directly after its map. */
-      ...projectRosterOps(projectRosterOf(ctx), url, body, env),
+      ...projectRosterOps(projectRosterOf(ctx), url, body, unstated(env)),
       /* R53 (T48; N996; ai-accounts R32): ai-accounts' ops directly before credentials', over the one instance
          credentials' factory creates (`aiAccountsOf`) */
       ...accountOps,
@@ -989,7 +1000,7 @@ export function assembleStore(ctx, givenEnv, { deliver = null, releaseKeys = nul
       /* R32 (N823): publish-schedule's `publishatmove`, `publishatcancel`, `publishschedule`, after publication's map and
          case-carriage's (R18 keeps that one directly after publication's), over the one instance ratification's factory
          made. */
-      ...publishScheduleOps(ratificationOf(ctx).publishSchedule, url, body),
+      ...publishScheduleOps(unstated(ratificationOf(ctx).publishSchedule), url, body),
       /* R15 (N520): docket's member ops; its public reads `docketpublic` and `docketfeed` are public-read's (its R21). */
       ...docketOps(docketOf(ctx), url, body),
       ...publicReadOps(publicReadOf(ctx), url),
@@ -1031,7 +1042,7 @@ export function assembleStore(ctx, givenEnv, { deliver = null, releaseKeys = nul
       /* R11 (K921); R39 (T46; N935; local-facts R15): its own ops map, `grouprules` (its R12) among them; the plane names
          no entry of it (R9). */
       ...localFactsOps(localFactsOf(ctx), url, body),
-      ...standardsOps(standardsOf(ctx), url, body),
+      ...standardsOps(standardsOf(ctx, undefined), url, body),
       ...conformanceOps(conformanceOf(ctx), url, body),
       ...consequencesOps(consequencesModule(ctx), url, body),
       ...filingsOps(filingsOf(ctx), url, body),
