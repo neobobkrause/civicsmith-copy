@@ -77,6 +77,15 @@ const memberStub = (member, version) => `export default { fetch(req) { return ne
 /* The copy's Miniflare options from the bindings a script upload holds: the plane under its own name, with agent-worker
    and the runner beside it (R11). `model: false` binds the runner with no fake model (R11's control); `segments: false`
    leaves agent-worker without its `SEGMENTS` binding (R15's control). */
+/**
+ * @param bindings the bindings the upload holds, as the installer sent them
+ * @param {Object} options
+ * @param {string} options.dir where the copy's storage persists
+ * @param {string} options.name the plane's script name
+ * @param options.outbound answers the copy's outbound requests, as Miniflare hands them
+ * @param {boolean} [options.model]
+ * @param {boolean} [options.segments]
+ */
 export function planeOptions(bindings, { dir, name, outbound, model = true, segments = true }) {
   /** @type {Record<string, string>} */
   const vars = {};

@@ -89,6 +89,16 @@ export const READY_PREFIX = "jtest";
 /* `onScript(name, {bindings, source})` is called after each script upload the account accepts, with the bindings the
    script now holds; the local arm starts or reconfigures the copy from it. `copyFetch(request)` answers a request to a
    script's workers.dev address, once it is enabled. */
+/**
+ * @param {Object} [options]
+ * @param {string} [options.name] the account's name, as its consent page says it
+ * @param [options.onScript] called after each script upload the account accepts, with the script's name and what the
+ *   upload holds (`{bindings, source, meta}`, the installer's)
+ * @param {((req: Request) => Promise<Response>) | null} [options.copyFetch] answers a request to an enabled script's address
+ * @param {boolean | RegExp | ((script: string) => boolean) | null} [options.refuseSchedules] the scripts whose schedules
+ *   are refused: all, those the pattern matches, or those the function answers true for
+ * @param {string | null} [options.subdomain] the workers.dev prefix the account holds; null is an account that has none
+ */
 export function fakeAccount({ name = "Journey test account", onScript = async () => {}, copyFetch = null, refuseSchedules = null, subdomain = READY_PREFIX } = {}) {
   const ACCT = "acct" + "0".repeat(28);
   const scripts = new Map();           /* name -> {bindings, source} */
