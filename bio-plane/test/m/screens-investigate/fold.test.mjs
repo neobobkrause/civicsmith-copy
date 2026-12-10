@@ -9,10 +9,12 @@ import { inWorld, openAs, settled, readHeld, declareStandard } from "./world.mjs
 import { main, button, fill, ENT, CALC, PROC, STD, word, drew, notDrew } from "./fixtures.mjs";
 
 const page = readFileSync(new URL("../../../../docs/development/ux-substrate/screens/page.src.html", import.meta.url), "utf8");
-const css = page.split("<style>")[1].split("</style>")[0] + readFileSync(new URL("../../../../docs/development/ux-substrate/visual-language/civicsmith.css", import.meta.url), "utf8");
+const [, styled] = page.split("<style>");
+if (styled === undefined) throw new TypeError("the design page holds its styles in a <style> element");
+const css = styled.split("</style>")[0] + readFileSync(new URL("../../../../docs/development/ux-substrate/visual-language/civicsmith.css", import.meta.url), "utf8");
 const DEFINED = new Set([...css.matchAll(/\.([a-zA-Z_][\w-]*)/g)].map((m) => m[1]));
 /* the classes the shell's own kit draws are the shell's to define (interface-shell R56's HOOK_CLASSES and STYLE) */
-for (const f of ["browser.mjs", "index.mjs"]) for (const m of readFileSync(new URL("../../../src/interface-shell/" + f, import.meta.url), "utf8").matchAll(/class=\\?["']([^"'$\\]*)/g)) for (const c of m[1].split(/\s+/).filter(Boolean)) DEFINED.add(c);
+for (const f of ["browser.mjs", "index.mjs"]) for (const m of readFileSync(new URL("../../../src/interface-shell/" + f, import.meta.url), "utf8").matchAll(/class=\\?["']([^"'$\\]*)/g)) for (const c of (m[1] ?? "").split(/\s+/).filter(Boolean)) DEFINED.add(c);
 const classesOf = (el) => new Set(el.querySelectorAll("*").filter((e) => !e.closest(".cs-crumbs")).flatMap((e) => (e.getAttribute("class") || "").split(/\s+/).filter(Boolean)));
 const DESIGN_SPELT = ["cs-frontgrid", "cs-signin", "cs-fronthead", "cs-flogo", "cs-facts", "cs-note", "cs-sub", "cs-small", "cs-steps", "cs-passage", "cs-strengthbox", "cs-gapblock", "cs-pickc", "cs-areas", "cs-table"];
 
@@ -53,7 +55,11 @@ async function scene() {
   await me.act("declaretie", { body: { entity: works, kind: "employer", note: "Public Works Director", attribution: "group" } });
   const PATHS = { people: "/app/people", person: "/app/person/" + chen, theme: "/app/theme", explore: "/app/explore/" + chen, timeline: "/app/timeline/" + project, money: "/app/money/" + trail,
     calculation: "/app/calculation/" + calc, help: "/app/help", proceeding: "/app/proceeding/" + proc, "due-date": "/app/due-date/" + action, standard: "/app/standard/" + pol, ties: "/app/ties" };
-  return { world, me, chen, works, court, proc, project, ord, pol, trail, calc, action, PATHS, PAGES: { ...PATHS, standard: "/app/standard/" + project, "standard-law": "/app/standard/" + pol, "explore-walked": PATHS.explore } };
+  /** The pages drawn: each screen at its path (the standard's over the project), then the standard's over its law, and explore walked.
+   *  @type {Record<string, string>} */
+  const PAGES = { people: PATHS.people, person: PATHS.person, theme: PATHS.theme, explore: PATHS.explore, timeline: PATHS.timeline, money: PATHS.money, calculation: PATHS.calculation,
+    help: PATHS.help, proceeding: PATHS.proceeding, "due-date": PATHS["due-date"], standard: "/app/standard/" + project, ties: PATHS.ties, "standard-law": "/app/standard/" + pol, "explore-walked": PATHS.explore };
+  return { world, me, chen, works, court, proc, project, ord, pol, trail, calc, action, PATHS, PAGES };
 }
 
 test("R22 every element these screens draw uses a class a served stylesheet defines (civicsmith.css, the design page's styles, the shell's own); control: a class the design spells mk-* is not drawn as cs-*", async () => {
@@ -101,8 +107,9 @@ test("R22 a section, list or reading that holds nothing is not drawn, and no cou
   const std = await declareStandard(me, { cite: "Ordinance 8.22", kind: "ordinance", sha: held.sha, extent: units[0].extent });
   const trail = await world.recipes.trail(me, project);
   const action = (await me.act("actioncreate", { body: { document: ["---", "object_type: action", "title: Records request", "current_state: planned", 'created: "2026-09-01T00:00:00Z"', 'last_updated: "2026-09-01T00:00:00Z"', "counterparty:", "  state: named", "  role: Town Clerk", "  body: Town of Port Ellery", "action_kind: records_request", "---", "", "An action.", ""].join("\n") } })).id;
+  /** @type {Record<string, string>} */
   const empty = {
-    person: "/app/person/" + person, proceeding: "/app/proceeding/" + proc, standard: "/app/standard/" + std, "standard-project": "/app/standard/" + project,
+    person:"/app/person/" + person, proceeding: "/app/proceeding/" + proc, standard: "/app/standard/" + std, "standard-project": "/app/standard/" + project,
     "due-date": "/app/due-date/" + action, timeline: "/app/timeline/" + project, money: "/app/money/" + trail, ties: "/app/ties",
   };
   /* the world's own answers hold nothing for them */
@@ -137,12 +144,17 @@ test("R22 a section, list or reading that holds nothing is not drawn, and no cou
 
 test("R22 control: a read that failed is still drawn as failed on every screen", async () => {
   const { world, me, PATHS } = await scene();
-  for (const [id, path] of Object.entries({ person: PATHS.person, timeline: PATHS.timeline, money: PATHS.money, "due-date": PATHS["due-date"] })) {
-    const op = { person: "person", timeline: "timeline", money: "moneyset", "due-date": "action" }[id];
+  /** The screen `id` at `path` with its read `op` refused.
+   *  @param {string} id @param {string} path @param {string} op */
+  const failedOn = async (id, path, op) => {
     /* a fault the test injects on purpose: the read answers a refusal */
     const p = await openAs(world, me, path, { plane: { [op]: refusedIn("SOME_REFUSAL", "The plane refused this read.") } });
     assert.ok(main(p).querySelector('[data-state="failed"], .cs-gap[data-gap="refused"]'), id);
-  }
+  };
+  await failedOn("person", PATHS.person, "person");
+  await failedOn("timeline", PATHS.timeline, "timeline");
+  await failedOn("money", PATHS.money, "moneyset");
+  await failedOn("due-date", PATHS["due-date"], "action");
 });
 
 test("R23 no field asks for a record id: ties offers named people from the directory (control: no field's label or help names \"record id\")", async () => {
@@ -189,13 +201,17 @@ test("R23 the other people fields are choices too: a claim's other record, a tim
 
 test("R26 person, calculation, proceeding and standard mark their subject read subject: true and list NO_ENTITY and NO_CALC in ABSENT_CODES", () => {
   const by = Object.fromEntries(SCREENS.map((s) => [s.id, s]));
-  const subject = { person: ["entity"], calculation: ["calc"], proceeding: ["entity"], standard: ["standard"] };
-  const subjects = { person: ENT, calculation: CALC, proceeding: PROC, standard: STD };
-  for (const [id, reads] of Object.entries(subject)) {
-    const r = by[id].reads({ subject: subjects[id], ui: {}, data: {} });
+  /** The screen `id` opened at `at` marks its reads `reads` subject: true, and lists NO_ENTITY and NO_CALC.
+   *  @param {string} id @param {string[]} reads @param {string} at */
+  const marksItsSubject = (id, reads, at) => {
+    const r = by[id].reads({ subject: at, ui: {}, data: {} });
     for (const name of reads) assert.equal(r[name].subject, true, `${id}.${name}`);
     assert.ok(by[id].ABSENT_CODES.includes("NO_ENTITY") && by[id].ABSENT_CODES.includes("NO_CALC"), id);
-  }
+  };
+  marksItsSubject("person", ["entity"], ENT);
+  marksItsSubject("calculation", ["calc"], CALC);
+  marksItsSubject("proceeding", ["entity"], PROC);
+  marksItsSubject("standard", ["standard"], STD);
 });
 
 test("R26 a bare calculation (refused NO_CALC) draws \"Nothing is here\" and nothing else of the screen (interface-shell R61); control: a calculation that is there is drawn", async () => {

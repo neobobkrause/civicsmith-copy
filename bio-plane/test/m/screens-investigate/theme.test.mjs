@@ -133,7 +133,8 @@ test("R31 a theme that answers as absent draws Nothing is here; names are handle
 test("R10 theme, a matter and a progression: each read pending, refused and unanswered is drawn in its own state, with no key drawn bare", async () => {
   const { world, me } = await inWorld();
   const theme = (await me.act("themedeclare", { body: { name: "Deferred maintenance", test: "repairs put off" } })).theme_id;
-  for (const [path, ops] of [[PATHS.theme, ["themeread"]], ["/app/theme/" + theme, ["themeread"]], [MORE_PATHS.matter, ["instance"]], [MORE_PATHS.progression, ["progression"]]]) {
+  for (const { path, ops } of [{ path: PATHS.theme, ops: ["themeread"] }, { path: "/app/theme/" + theme, ops: ["themeread"] }, { path: MORE_PATHS.matter, ops: ["instance"] },
+    { path: MORE_PATHS.progression, ops: ["progression"] }]) {
     for (const variant of [refusedIn("SOME_REFUSAL", "The plane refused this read."), pending]) {
       const plane = Object.fromEntries(ops.map((o) => [o, variant]));
       /* a read that never answers is not waited on: the page is drawn as it stands */
