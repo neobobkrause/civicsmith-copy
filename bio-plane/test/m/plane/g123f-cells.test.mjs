@@ -7,37 +7,62 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { shapeRun, csvDoc, xlsxRowsDoc, capFor } from "./shape/harness.mjs";
+/** @import { ShapeDoc, ShapeOp, ShapeRun, OpEvent, RangeSeen } from "./shape/harness.mjs" */
+
+/** A member of an answer by its path, read as `v.a.b` reads it: of undefined or null it throws a `TypeError`, as reading a
+ *  member of either did (the plane's own answer, read back by its own tests, R2). @param {unknown} v @param {...string} path @returns {unknown} */
+const at = (v, ...path) => {
+  let x = v;
+  for (const k of path) {
+    if (x === undefined || x === null) throw new TypeError(`Cannot read properties of ${x} (reading '${k}')`);
+    x = /** @type {{readonly [member: string]: unknown}} the plane's own answer, read by member (R2) */ (x)[k];
+  }
+  return x;
+};
+/** A value a member is read of: undefined throws the `TypeError` reading a member of undefined threw.
+ *  @template T @param {T | undefined} v @param {string} member @returns {T} */
+const must = (v, member) => { if (v === undefined) throw new TypeError(`Cannot read properties of undefined (reading '${member}')`); return v; };
+/** A field of the table declared: its name and type. @typedef {{name: string, type: string}} Field */
 
 const ME = "member:ann";
+/** @type {Field[]} */
 const F = [{ name: "id", type: "string" }, { name: "name", type: "string" }, { name: "amount", type: "string" }, { name: "note", type: "string" }];
+/** @type {ShapeOp} */
 const addOp = { op: "workbookadd", path: "/workbookadd", body: { captureSha: "$SHA", question: "What does it cost?", period: "FY2025", project: "$PROJECT", by: ME } };
 /* the table declared is the file's own columns: a CSV carries four, the generated workbook three (`xlsxRowsDoc`), and a header wider than the widest line is refused SOURCE_NOT_READ */
+/** @param {Field[]} fields @returns {ShapeOp} */
 const declareOp = (fields) => ({ op: "tabledeclare", path: `/tabledeclare?viewer=${ME}`, body: { source: "$DOC", schema: { fields }, header: fields.map((f) => f.name), by: ME } });
+/** @param {ShapeDoc} doc @param {Field[]} [fields] */
 const run = (doc, fields = F) => shapeRun({ doc, cellRanges: true, project: true, opsAfter: [addOp, declareOp(fields)], maxTicks: 60, readingFor: false }, { capMB: capFor(doc.bytes / 1048576) });
 const XLSX_FIELDS = F.slice(0, 3);
-const op = (r, name) => r.ops.find((o) => o.op === name);
+/** The op of the run by its name; every use reads a member of it at once, so an op not asked throws there the `TypeError`
+ *  reading a member of undefined threw. @param {ShapeRun} r @param {string} name @returns {OpEvent} */
+const op = (r, name) => must(r.ops.find((o) => o.op === name), "ok");
 
+/** @param {string} name @param {ShapeDoc} doc @param {Field[]} [fields] */
 async function rangesHold(name, doc, fields) {
   const r = await run(doc, fields);
   assert.equal(r.died, false, r.error || r.stderr);
   const g = r.ranges; assert.ok(g, "the ranges were asked");
   for (const label of ["last", "edge", "bound"]) {
+    /** @type {RangeSeen | undefined} */
     const x = g.ranges[label];
     assert.ok(x, `${name}: the ${label} range was asked`);
     assert.equal(x.error, null, `${name} ${label}`);
     assert.equal(x.wrong, null, `${name} ${label}: a cell differs from the generator's: ${JSON.stringify(x.wrong)}`);
     assert.equal(x.stoppedWithNext, false, `${name} ${label}: read to its end`);
   }
-  assert.ok(g.ranges.bound.calls >= 2, "the over-bound range took more than one call, joined by next_row");
+  assert.ok(must(g.ranges.bound, "calls").calls >= 2, "the over-bound range took more than one call, joined by next_row");
   assert.ok(g.blocks >= 2 && g.edge, "the reading has block edges to cross");
   const c = g.cited;
   assert.equal(c.error, undefined, JSON.stringify(c));
-  assert.equal(c.edge.wrong, null, JSON.stringify(c.edge.wrong));
-  assert.equal(c.edge.truncated, false, "the edge range is cited whole");
-  assert.equal(c.edge.lastRowSeen, c.edge.to);
-  assert.equal(c.bound.wrong, null, JSON.stringify(c.bound.wrong));
-  assert.equal(c.bound.truncated, true, "a range over the call's bound is cut, stated");
-  assert.equal(c.bound.next_row, c.bound.lastRowSeen + 1, "next_row is the first row not delivered");
+  /* a cited range is read by member as before: a member of the text a failed citation states is undefined, as reading it was */
+  assert.equal(at(c.edge, "wrong"), null, JSON.stringify(at(c.edge, "wrong")));
+  assert.equal(at(c.edge, "truncated"), false, "the edge range is cited whole");
+  assert.equal(at(c.edge, "lastRowSeen"), at(c.edge, "to"));
+  assert.equal(at(c.bound, "wrong"), null, JSON.stringify(at(c.bound, "wrong")));
+  assert.equal(at(c.bound, "truncated"), true, "a range over the call's bound is cut, stated");
+  assert.equal(at(c.bound, "next_row"), Number(at(c.bound, "lastRowSeen")) + 1, "next_row is the first row not delivered");
   return r;
 }
 
@@ -61,7 +86,8 @@ test("R85 G123f: a 30,000-row xlsx (90,003 cells with its header row) is refused
   if (add.ok === false) {
     assert.equal(add.reason, "WORKBOOK_TOO_LARGE");
     assert.equal(add.cells, 30_001 * 3, "the header row is cells too");
-    assert.ok(Number.isInteger(add.bound_cells) && add.bound_cells < add.cells, "refused only because the count is over the stated bound");
+    const bound = add.bound_cells;
+    assert.ok(Number.isInteger(bound) && typeof bound === "number" && bound < Number(add.cells), "refused only because the count is over the stated bound");
   } else assert.equal(add.ok, true, JSON.stringify(add));
   assert.equal(op(r, "tabledeclare").ok, true);
 });

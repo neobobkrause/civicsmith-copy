@@ -7,17 +7,28 @@ import { pendingOf } from "../../../src/store-assembly/pending.mjs";
 import { extractionOf } from "../../../src/extraction/index.mjs";
 import { schedulerOf } from "../../../src/scheduler/index.mjs";
 export { default } from "../../../src/plane/index.mjs";
+/** @import { PlaneHost, PlaneEnv } from "../../../src/plane/store.mjs" */
+/** @import { Fields } from "../../../src/extraction/index.mjs" */
 
+/** @param {unknown} v @param {number} [status] */
 const json = (v, status = 200) => new Response(JSON.stringify(v), { status, headers: { "content-type": "application/json" } });
 
 export class Watched extends Store {
+  /** @type {unknown[]} the reads the ledger asked, each with its instant */
   readHeldCalls = [];
+  /** @param {PlaneHost} ctx @param {PlaneEnv} env */
   constructor(ctx, env) {
     super(ctx, env);
     /* every read the ledger asks for is answered at once, and counted */
     // fixtures-own: synthetic the owner of the reading is a counter that answers at once: this probe measures when the alarm runs the ledger, and asserts nothing of what the reader answers
-    extractionOf(ctx).readHeld = async (a) => { this.readHeldCalls.push({ ...a, at: Date.now() }); return { ok: true, read: true }; };
+    extractionOf(ctx).readHeld = async (a) => {
+      this.readHeldCalls.push({ ...a, at: Date.now() });
+      /** @type {Fields} */
+      const answered = { ok: true, read: true };
+      return answered;
+    };
   }
+  /** @param {Request} req @returns {Promise<Response>} */
   async fetch(req) {
     const url = new URL(req.url);
     if (!url.pathname.startsWith("/l79/")) return super.fetch(req);

@@ -15,25 +15,49 @@ import { shapeRun, capFor, report } from "./shape/harness.mjs";
 import { exactFile } from "./shape/exact-gen.mjs";
 import { whole, refused } from "./shape/reading-judge.mjs";
 import { boundOf } from "../../../src/read-bounds.mjs";
+/** @import { ExactRecipe } from "./shape/exact-gen.mjs" */
+/** @import { ShapeRun, DoneEvent } from "./shape/harness.mjs" */
+
+/** A bound's ladder: the kind of file, the bound (read from the table), and which figure of the file meets it.
+ *  @typedef {{kind: string, bound: number, figure: string}} BoundCase */
+/** The run's end, read as `r.done` was: none throws the `TypeError` reading its member threw. @param {ShapeRun} r @returns {DoneEvent} */
+const done = (r) => { if (r.done === null) throw new TypeError("Cannot read properties of null (reading 'units')"); return r.done; };
 
 const MiB = 1048576;
-const BOUNDS = {
-  "xlsx declared text": { kind: "xlsx", bound: boundOf("xlsx", "declared_text"), figure: "declared" },
-  "ods declared content.xml": { kind: "ods", bound: boundOf("ods", "content_xml"), figure: "declared" },
-  "entry file bytes": { kind: "xlsx", bound: boundOf("pdf", "bytes"), figure: "file" },
-};
+/* each bound's ladder by its name, in the table's order */
+/** @type {Map<string, BoundCase>} */
+const BOUNDS = new Map([
+  ["xlsx declared text", { kind: "xlsx", bound: boundOf("xlsx", "declared_text"), figure: "declared" }],
+  ["ods declared content.xml", { kind: "ods", bound: boundOf("ods", "content_xml"), figure: "declared" }],
+  ["entry file bytes", { kind: "xlsx", bound: boundOf("pdf", "bytes"), figure: "file" }],
+]);
+/** A ladder by its name; one not in the table throws. @param {string} name @returns {BoundCase} */
+const ladder = (name) => { const c = BOUNDS.get(name); if (c === undefined) throw new TypeError(`no bound named ${name}`); return c; };
+/** @param {ExactRecipe} rec */
 async function read(rec) {
   const f = await exactFile(rec);
   const r = await shapeRun({ doc: { kind: "file", path: f.path, bytes: f.bytes, name: f.name, type: f.type, marks: [] }, maxTicks: 400, pageAll: false }, { capMB: capFor(Math.min(f.bytes, 2 * MiB) / MiB) });
   console.log(report(`${JSON.stringify(rec)} -> ${f.bytes} B file, ${f.rows} rows`, r));
   return { f, r };
 }
-for (const [name, { kind, bound, figure }] of Object.entries(BOUNDS)) {
-  const rec = (n) => (figure === "declared" ? { kind, declared: n } : { kind, declared: 1_000_000, padTo: n });
-  test(`G124f SHEET C03 ${name}: ${bound} - 2 is read whole`, { timeout: 1_800_000 }, async () => { const { r } = await read(rec(bound - 2)); whole(r, `C03 ${name}`); });
-  test(`G124f SHEET C04 ${name}: the bound ${bound} itself is read whole`, { timeout: 1_800_000 }, async () => { const { r } = await read(rec(bound)); whole(r, `C04 ${name}`); });
-  test(`G124f SHEET C05 ${name}: ${bound} + 1 is refused with its size and its limit`, { timeout: 1_800_000 }, async () => { const { r } = await read(rec(bound + 1)); refused(r, `C05 ${name}`, bound + 1, bound); });
-}
+/* each ladder's three cases, named in full: the bound in each name is the table's (`boundOf`), as the case reads it */
+/** The file of a ladder whose figure is `n`. @param {BoundCase} c @param {number} n @returns {ExactRecipe} */
+const rec = ({ kind, figure }, n) => (figure === "declared" ? { kind, declared: n } : { kind, declared: 1_000_000, padTo: n });
+/** C03: the bound less two, read whole. @param {string} name */
+const c03 = (name) => async () => { const { bound } = ladder(name); const { r } = await read(rec(ladder(name), bound - 2)); whole(r, `C03 ${name}`); };
+/** C04: the bound itself, read whole. @param {string} name */
+const c04 = (name) => async () => { const { bound } = ladder(name); const { r } = await read(rec(ladder(name), bound)); whole(r, `C04 ${name}`); };
+/** C05: the bound and one, refused with its size and its limit. @param {string} name */
+const c05 = (name) => async () => { const { bound } = ladder(name); const { r } = await read(rec(ladder(name), bound + 1)); refused(r, `C05 ${name}`, bound + 1, bound); };
+test("G124f SHEET C03 xlsx declared text: 33554432 - 2 is read whole", { timeout: 1_800_000 }, c03("xlsx declared text"));
+test("G124f SHEET C04 xlsx declared text: the bound 33554432 itself is read whole", { timeout: 1_800_000 }, c04("xlsx declared text"));
+test("G124f SHEET C05 xlsx declared text: 33554432 + 1 is refused with its size and its limit", { timeout: 1_800_000 }, c05("xlsx declared text"));
+test("G124f SHEET C03 ods declared content.xml: 20971520 - 2 is read whole", { timeout: 1_800_000 }, c03("ods declared content.xml"));
+test("G124f SHEET C04 ods declared content.xml: the bound 20971520 itself is read whole", { timeout: 1_800_000 }, c04("ods declared content.xml"));
+test("G124f SHEET C05 ods declared content.xml: 20971520 + 1 is refused with its size and its limit", { timeout: 1_800_000 }, c05("ods declared content.xml"));
+test("G124f SHEET C03 entry file bytes: 25165824 - 2 is read whole", { timeout: 1_800_000 }, c03("entry file bytes"));
+test("G124f SHEET C04 entry file bytes: the bound 25165824 itself is read whole", { timeout: 1_800_000 }, c04("entry file bytes"));
+test("G124f SHEET C05 entry file bytes: 25165824 + 1 is refused with its size and its limit", { timeout: 1_800_000 }, c05("entry file bytes"));
 
 test("G124f SHEET C06: a 30,000,000 B XLSX of 1,048,576 narrow rows is refused with its size and the entry's limit", { timeout: 1_800_000 }, async () => {
   const { f, r } = await read({ kind: "xlsx", declared: null, narrow: true, rows: 1_048_576, padTo: 30_000_000 });
@@ -41,33 +65,35 @@ test("G124f SHEET C06: a 30,000,000 B XLSX of 1,048,576 narrow rows is refused w
   refused(r, "C06", f.bytes, boundOf("pdf", "bytes"));
 });
 
-for (const [id, rows] of [["C07", 1_048_576], ["C08", 1_048_577]]) {
-  test(`G124f SHEET ${id}: ${rows} rows x one narrow column (XLSX) is read whole or refused with its size and limit`, { timeout: 1_800_000 }, async () => {
+/** C07 and C08: `rows` rows of one narrow column, read whole or refused with size and limit. @param {string} id @param {number} rows */
+const narrowRows = (id, rows) => async () => {
     const { f, r } = await read({ kind: "xlsx", declared: null, narrow: true, rows });
     assert.equal(f.rows, rows);
     assert.equal(r.died, false, r.error || r.stderr);
     const g = r.reading; assert.ok(g, "no reading was made");
     if (g.refusal) refused(r, id, Number(g.refusal.size), Number(g.refusal.bound)); else whole(r, id);
     console.log(`${id}: ${g.refusal ? "REFUSED " + JSON.stringify(g.refusal) : "READ WHOLE, " + g.total + " characters"} (declared ${f.declared} B)`);
-  });
-}
+  };
+test("G124f SHEET C07: 1048576 rows x one narrow column (XLSX) is read whole or refused with its size and limit", { timeout: 1_800_000 }, narrowRows("C07", 1_048_576));
+test("G124f SHEET C08: 1048577 rows x one narrow column (XLSX) is read whole or refused with its size and limit", { timeout: 1_800_000 }, narrowRows("C08", 1_048_577));
 
 /* the same ladder with the row and cell references every writer puts in (an XLSX of 1,048,576 rows is then over the declared-text bound at about 48 MB, so the heavy kind is refused for its bytes, with size and limit) */
-for (const [id, rows] of [["C07r", 1_048_576], ["C08r", 1_048_577]]) {
-  test(`G124f SHEET ${id}: ${rows} rows x one narrow column with references (XLSX) is refused with its declared size and the xlsx limit`, { timeout: 1_800_000 }, async () => {
+/** C07r and C08r: the same rows with references, refused with the declared size and the xlsx limit. @param {string} id @param {number} rows */
+const refRows = (id, rows) => async () => {
     const { f, r } = await read({ kind: "xlsx", declared: null, narrow: "refs", rows });
     assert.equal(f.rows, rows);
     assert.ok(f.declared > boundOf("xlsx", "declared_text"), `the sheet declares ${f.declared} B, over the xlsx bound`);
     refused(r, id, f.declared, boundOf("xlsx", "declared_text"));
-  });
-}
+  };
+test("G124f SHEET C07r: 1048576 rows x one narrow column with references (XLSX) is refused with its declared size and the xlsx limit", { timeout: 1_800_000 }, refRows("C07r", 1_048_576));
+test("G124f SHEET C08r: 1048577 rows x one narrow column with references (XLSX) is refused with its declared size and the xlsx limit", { timeout: 1_800_000 }, refRows("C08r", 1_048_577));
 
 /* PRODUCT FINDING F1 (corpus-1-T51.md): the smallest case of C07/C08. A workbook whose rows and cells carry no `r` attribute (optional in the format; test-support's `no-r` file) is read by the XLSX entry (`text()`: 2,000 cells) yet the
    reading is `none`, no unit, no statement: `formats-xlsx.mjs:764` advances `usedRows` only for a row with an integer `r`, so the sheet's used range is empty and no block is made. */
 test("G124f finding F1: a 1,000-row workbook without row and cell references is read whole, never recorded as an empty reading", { timeout: 600_000 }, async () => {
   const { r } = await read({ kind: "xlsx", declared: null, narrow: true, rows: 1000 });
   whole(r, "F1");
-  assert.ok(r.done.units > 0, "F1: the reading holds units");
+  assert.ok(done(r).units > 0, "F1: the reading holds units");
 });
 
 test("G124f SHEET X05: a 33 MiB declared XLSX is refused with its size and limit, never worded 'undecodable' (S-8)", { timeout: 1_800_000 }, async () => {

@@ -10,6 +10,7 @@ import { cases, fileOf, docOf, judge, trancheCommit, variations } from "./corpus
 
 const commit = trancheCommit();
 const only = (process.env.CORPUS_R_ONLY || "").split(",").map((s) => s.trim()).filter(Boolean);
+/** A case as the filter reads it: its generator and its id. @param {{generator: string, id: string}} c */
 const wanted = (c) => !only.length || only.includes(c.generator) || only.includes(c.id);
 
 test("CORPUS R: 16 seeded variations, 8 fixed and 8 derived from the tranche commit", () => {
