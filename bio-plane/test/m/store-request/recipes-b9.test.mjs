@@ -4,8 +4,11 @@ import "../../sandbox.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { storeWorld } from "./fixtures.mjs";
+/** @import { Presenter, SignInOptions, WorldDoor } from './door.mjs' */
 
+/** @type {SignInOptions} */
 const caps = { capabilities: ["contribute"] };
+/** A GET of `op` through the world's door, as `as`. @param {{readonly door: WorldDoor}} w @param {Presenter | null} as @param {string} op */
 const get = (w, as, op) => w.door({ url: `/api/?op=${op}`, init: { method: "GET" } }, as);
 
 test("R19 recipes.grantAdmit: the grant is minted under the member's own session and the model's count of its call is recorded for that member, shown in that member's own use", async () => {
@@ -30,6 +33,7 @@ test("R17: the door admits an ask's grant for the ask's own calls and its listed
   const founder = await w.signIn("admin");
   await w.recipes.assistant(founder);
   const { grant } = await w.recipes.grantAdmit(founder);
+  /** @type {Presenter} */
   const as = { token: grant };
   assert.equal((await get(w, as, "askcheck")).json.result?.reason === "NOT_AUTHENTICATED", false);
   assert.notEqual((await get(w, as, "money")).status, 401);

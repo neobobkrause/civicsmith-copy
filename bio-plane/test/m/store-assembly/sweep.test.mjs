@@ -12,26 +12,51 @@ import { monitoringOf, monitoringOps } from "../../../src/monitoring/index.mjs";
 import { linkSweepOf, linkSweepOps, LINK_SWEEP_MODULE, LINK_SWEEP_TABLES } from "../../../src/link-sweep/index.mjs";
 import { recordOf } from "../../../src/record-core/index.mjs";
 import { captureOf } from "../../../src/capture/index.mjs";
+/** @import { AssemblyHost } from "../../../src/store-assembly/assemble.mjs" */
+/** @import { EvidenceBytes } from "../../../src/record-core/index.mjs" */
+/* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
+   file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). */
+/** @param v */
+const unstated = (v) => v;
 
+/** An answer, read member by member. @typedef {{readonly [field: string]: unknown}} Answer */
+/** @param {unknown} v @returns {v is Answer} */
+const isAnswer = (v) => v !== null && typeof v === "object";
+/** The value at `path` in an answer, member by member; undefined where a step is no object.
+ *  @param {unknown} v @param {...(string | number)} path @returns {unknown} */
+const at = (v, ...path) => {
+  let cur = v;
+  for (const k of path) cur = isAnswer(cur) ? cur[k] : undefined;
+  return cur;
+};
+/** @param {Response} res @returns {Promise<{status: number, body: unknown}>} */
 const json = async (res) => ({ status: res.status, body: await res.json() });
 /* A daemon credential bound, so capture-requests drains (its R38). */
 const DAEMON = { DAEMON_TOKEN: "dmn-plane" };
 /* The evidence bucket (`CAPTURES`), in memory, so a capture keeps its bytes (capture R73, acquisition). */
 function bucket() {
-  const held = new Map();
+  const held = new Map(/** @type {[string, Uint8Array][]} none held at first */ ([]));
+  /** @param {EvidenceBytes} v @returns {Promise<Uint8Array>} */
   const bytes = async (v) => (v instanceof Uint8Array ? v : typeof v === "string" ? new TextEncoder().encode(v)
     : v instanceof ArrayBuffer ? new Uint8Array(v) : new Uint8Array(await new Response(v).arrayBuffer()));
+  /** @param {string} k @param {Uint8Array} b */
   const object = (k, b) => ({ key: k, size: b.length, body: new Response(b).body, text: async () => new TextDecoder().decode(b),
                               arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.length) });
-  return { async put(k, v) { const b = await bytes(v); held.set(k, b); return { key: k, size: b.length }; },
-           async get(k) { return held.has(k) ? object(k, held.get(k)) : null; },
-           async head(k) { return held.has(k) ? { key: k, size: held.get(k).length } : null; },
+  return {
+    /** @param {string} k @param {EvidenceBytes} v */
+           async put(k, v) { const b = await bytes(v); held.set(k, b); return { key: k, size: b.length }; },
+           /** @param {string} k */
+           async get(k) { const b = held.get(k); return b ? object(k, b) : null; },
+           /** @param {string} k */
+           async head(k) { const b = held.get(k); return b ? { key: k, size: b.length } : null; },
+           /** @param {string} k */
            async delete(k) { held.delete(k); },
            async list() { return { objects: [...held.keys()].map((key) => ({ key })), truncated: false }; } };
 }
-const ENV = { STORE: { idFromName: (n) => n }, ...DAEMON, CAPTURES: bucket() };
+const ENV = unstated({ STORE: { idFromName: (/** @type {string} */ n) => n }, ...DAEMON, CAPTURES: bucket() });
 
 /* One object over a fresh storage, `before(ctx)` run on the storage before the class is constructed. */
+/** @param {(ctx: AssemblyHost) => unknown} [before] */
 async function built(before = () => {}) {
   const st = storage();
   before(st.ctx);
@@ -68,7 +93,7 @@ test("R2 negative control (K1163): link-sweep built before the plane without cap
 test("R2 (N506; monitoring R66, link-sweep R1): construction builds link-sweep after monitoring: its registration with monitoring's seam accepted, its tables made and declared to purge under its name, after monitoring's declaration", async () => {
   const x = await store();
   const s = linkSweepOf(x.ctx);
-  assert.deepEqual(s.registration && s.registration.ok, true, JSON.stringify(s.registration));
+  assert.deepEqual(at(s.registration, "ok"), true, JSON.stringify(s.registration));
   /* negative control: monitoring holds the one share; a second registration is refused */
   assert.notEqual(monitoringOf(x.ctx).registerSweep("zz-probe", { grammar: () => [], fence: () => null,
                                                                  dueForSlate: () => [] }).ok, true);
@@ -76,11 +101,12 @@ test("R2 (N506; monitoring R66, link-sweep R1): construction builds link-sweep a
   const names = [...x.ctx.storage.sql.exec(`SELECT name FROM sqlite_master WHERE type='table'`)].map((r) => r.name);
   for (const t of LINK_SWEEP_TABLES) {
     assert.ok(names.includes(t.name), `table ${t.name}`);
-    assert.equal(rc.declarePurge("zz-probe", [t.name]).declaredBy, "link-sweep", t.name);
+    assert.equal(at(rc.declarePurge("zz-probe", [t.name]), "declaredBy"), "link-sweep", t.name);
   }
+  /** @type {unknown[]} */
   const order = [];
   for (const t of Object.keys(rc.purge().removed)) {
-    const m = rc.declarePurge("zz-probe", [t]).declaredBy;
+    const m = at(rc.declarePurge("zz-probe", [t]), "declaredBy");
     if (!order.includes(m)) order.push(m);
   }
   assert.ok(order.indexOf("monitoring") !== -1 && order.indexOf("monitoring") < order.indexOf("link-sweep"), order.join());
@@ -92,24 +118,26 @@ test("R2 (K1210; scheduler R5): the scheduler's `gathering-sweep` owner reaches 
   assert.ok(schedulerOf(x.ctx).consumers().includes("gathering-sweep"), "the scheduler holds gathering-sweep");
   assert.equal(composed.registerSweepScope(), true);
   /* the scheduler's default owner is `linkSweepOf(ctx)`: the same instance, created by the plane before it */
-  assert.equal(linkSweepOf(x.ctx, { captureRequests: null }), composed, "first call wins: the plane's");
+  assert.equal(linkSweepOf(x.ctx, { captureRequests: unstated(null) }), composed, "first call wins: the plane's");
   assert.equal(composed.sweepWake(Date.now()), null, "no sweep defined: nothing to wake for");
 });
 
 test("R6 (N506; link-sweep R9): `op=sweeps` is link-sweep's in the route map, at monitoring's place, and answers through control-plane's door what link-sweep's own map answers called directly", async () => {
   const u = new URL("http://do/sweeps?viewer=class:admin");
-  assert.deepEqual(Object.keys(linkSweepOps(null, u)), ["sweeps", "sweepset", "sweepratify"]);
-  assert.equal(Object.hasOwn(monitoringOps(null, u, null), "sweeps"), false, "monitoring's map no longer holds it");
+  assert.deepEqual(Object.keys(linkSweepOps(unstated(null), u, undefined)), ["sweeps", "sweepset", "sweepratify"]);
+  assert.equal(Object.hasOwn(monitoringOps(unstated(null), u, null), "sweeps"), false, "monitoring's map no longer holds it");
   const x = await store(), twin = await store();
   const map = Object.keys(x.s.routes(u, null));
-  const i = (op) => map.indexOf(op);
+  const i = (/** @type {string} */ op) => map.indexOf(op);
   assert.ok(i("sweeps") !== -1, "the route map holds sweeps");
-  assert.equal(i(Object.keys(monitoringOps(null, u, null)).at(-1)) + 1, i("sweeps"), "directly after monitoring's ops");
+  const lastOfMonitoring = Object.keys(monitoringOps(unstated(null), u, null)).at(-1);
+  assert.ok(lastOfMonitoring !== undefined, "monitoring's map holds ops");
+  assert.equal(i(lastOfMonitoring) + 1, i("sweeps"), "directly after monitoring's ops");
   const res = await json(await x.fetch("/sweeps?viewer=class:admin"));
-  const direct = JSON.parse(JSON.stringify(await linkSweepOps(linkSweepOf(twin.ctx), u).sweeps()));
+  const direct = JSON.parse(JSON.stringify(await linkSweepOps(linkSweepOf(twin.ctx), u, undefined).sweeps()));
   assert.equal(res.status, 200);
   assert.deepEqual(res.body, { ok: true, result: direct });
-  assert.ok(Array.isArray(res.body.result.formats), "link-sweep R9's formats");
+  assert.ok(Array.isArray(at(res.body, "result", "formats")), "link-sweep R9's formats");
   /* negative control: a name no module serves is the door's refusal */
   assert.deepEqual(await json(await x.fetch("/sweepz")), { status: 400, body: { ok: false, error: "unknown op: sweepz" } });
 });
@@ -122,8 +150,11 @@ const INDEX = "https://index.example.org/agendas.html";
    (`op=acquire`'s act, capture R73, with `subresources: true`, so its outbound links are held, capture R27); only that
    page is fetched, from a network answering it alone. The scene follows no alarm, so the capture is not filed in a
    bundle (K2029 concerns a scene that follows the alarm). */
+/** @param {AssemblyHost} ctx */
 async function holdAsked(ctx) {
-  const real = globalThis.fetch, fetched = [];
+  const real = globalThis.fetch;
+  /** @type {string[]} */
+  const fetched = [];
   globalThis.fetch = async (u) => {
     const url = String(u instanceof Request ? u.url : u);
     fetched.push(url);
@@ -140,6 +171,7 @@ async function holdAsked(ctx) {
 
 /* One sweep-named capture request by an open run on an inquiry the admin sees, for an address the record holds,
    drained once; the row's refusal detail. */
+/** @param {AssemblyHost} ctx */
 async function drainedSweepRefusal(ctx) {
   await holdAsked(ctx);
   const sql = ctx.storage.sql;
@@ -157,6 +189,9 @@ async function drainedSweepRefusal(ctx) {
   const d = await cr.drain({});
   assert.equal(d.configured, true, d.detail);
   const row = [...sql.exec(`SELECT state, code, detail FROM capture_requests WHERE request = ?`, a.request)][0];
+  assert.ok(row, "the request's row");
   assert.deepEqual([row.state, row.code], ["refused", "CAPTURE_SWEEP_OUT_OF_SCOPE"], JSON.stringify(row));
-  return row.detail;
+  const detail = row.detail;
+  assert.ok(typeof detail === "string", "the refusal's detail");
+  return detail;
 }

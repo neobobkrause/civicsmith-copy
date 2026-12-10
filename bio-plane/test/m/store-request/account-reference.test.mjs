@@ -4,10 +4,13 @@ import "../../sandbox.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { storeWorld, WORLD_TOKENS } from "./fixtures.mjs";
+/** @import { Member, SignInOptions } from './door.mjs' */
 
+/** @type {SignInOptions} */
 const caps = { capabilities: ["contribute"] };
 const KEY = "sk-ant-api03-" + "k".repeat(40);
 
+/** The member reads and acknowledges the disclosure, then re-authenticates. @param {Member} as */
 async function ready(as) {
   const d = await as.read("disclosureof", { query: { member: "member:" + as.member } });
   await as.act("disclosureshown", { body: { member: "member:" + as.member, version: d.version } });

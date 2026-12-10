@@ -6,11 +6,15 @@ import assert from "node:assert/strict";
 import { boot, ok, silent, httpError, queueOf, settle, fitSend, ADMIN } from "./harness.mjs";
 import { inWorld, bootAs, doorAs, obligations } from "./world.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
+/** @import { Page, PageRequest } from "./harness.mjs" */
+/** @import { Screen } from "../../../src/interface-shell/index.mjs" */
 
 const BOOT = { ok: true, claimed: true, test_instance: false, marker: "first" };
 /* a screen that reads `bootstrap` as home, setup, connect, security and updates do (`{op: "bootstrap"}`, no query, no body), and draws what it answered */
+/** @param {string} id @param {string | number} [task] the task its act resolves (`map` hands the index) @returns {Screen} */
 const reading = (id, task = "x") => ({ id, words: [], reads: () => ({ boot: { op: "bootstrap" } }),
   acts: id === "home" ? [{ op: "taskresolve", send: fitSend("taskresolve", `{ id: ${JSON.stringify(task)} }`), rereads: ["boot"] }] : [],
+  /** @param {any} cs @param {any} view */
   render: (cs, view) => cs.state("boot", view, (v) => '<p id="seen">' + cs.esc(v.marker) + "</p>") + cs.act("taskresolve", { label: "act.taskresolve.label.home" }) });
 const SCREENS = ["home", "queue", "project"].map(reading);
 
@@ -46,6 +50,7 @@ test("R122 (P9) control: after a successful act, or a change of session, the scr
   const door = doorAs(world, me).door;
   let n = 0;
   /* the world's own bootstrap answer, marked with the load it answered, so the screen's drawing shows which answer it was handed */
+  /** @param {PageRequest} req */
   const marked = async (req) => { const a = await door(req); a.json.marker = "load-" + ++n; return a; };
   const p = await bootAs(world, me, { screens: [reading("home", task.id)], path: "/app", plane: { bootstrap: marked } });
   assert.equal(p.byOp("bootstrap").length, 1);
@@ -57,13 +62,17 @@ test("R122 (P9) control: after a successful act, or a change of session, the scr
 
 /* ---------- the queue: the count for the frame, the list for the screen ---------- */
 const ITEMS = [{ id: "a", class: "OBLIGATION" }, { id: "b", class: "OBLIGATION" }, { id: "c", class: "FINDING" }, { id: "d", class: "CONDITION" }, { id: "e", class: "CONDITION" }];
-const LIST = { id: "queue", words: [], reads: () => ({ list: { op: "queue" } }), acts: [], render: (cs, view) => cs.state("list", view, () => "<p>list</p>") };
-const NONE = { id: "members", words: [], reads: () => ({}), acts: [], render: () => "<p>x</p>" };
+const LIST = /** @satisfies {Screen} */ ({ id: "queue", words: [], reads: () => ({ list: { op: "queue" } }), acts: [], render: /** @param {any} cs @param {unknown} view */ (cs, view) => cs.state("list", view, () => "<p>list</p>") });
+const NONE = /** @satisfies {Screen} */ ({ id: "members", words: [], reads: () => ({}), acts: [], render: () => "<p>x</p>" });
+/** @param {Page} p @returns {string | null} the number the rail draws */
 const number = (p) => { const e = p.root().querySelector(".cs-rail a .count"); return e ? e.textContent : null; };
+/** @param {Page} p @returns {string | null} the explanation on the masthead's to-do mark */
 const tip = (p) => { const e = p.root().querySelector('.cs-mast [data-kind="todo"]'); return e ? e.getAttribute("data-tip") : null; };
+/** @param {string} t @returns {string} */
 const h = (t) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 /* the kinds the open list holds, as the store lists them: what the number and the explanation are drawn from */
+/** @param {readonly {readonly class: string}[]} items */
 const kindsOf = (items) => ({ n: items.length, todo: items.filter((i) => i.class === "OBLIGATION").length, noticed: items.filter((i) => i.class === "FINDING").length, status: items.filter((i) => i.class === "CONDITION").length });
 
 test("R93 R122 (P9) R7 (E12, K4530) loading a screen that reads the whole open queue sends that one list read and no count read of the frame's; the number is the sum of the list's three kinds and the explanation names them", async () => {
@@ -83,7 +92,7 @@ test("R7 (E12, K4530) control: a whole open list that was refused or not answere
     const { world, me } = await inWorld();
     const items = await obligations(world, me, 4);
     const door = doorAs(world, me).door;
-    const p = await bootAs(world, me, { screens: [LIST], path: "/app/queue", plane: { queue: (req) => (req.query.count ? door(req) : list) } });
+    const p = await bootAs(world, me, { screens: [LIST], path: "/app/queue", plane: { queue: /** @param {PageRequest} req */ (req) => (req.query.count ? door(req) : list) } });
     assert.deepEqual(p.byOp("queue").map((r) => !!r.query.count), [false, true], "the list, then one count read");
     assert.equal(number(p), String(items.length));
   }
@@ -100,7 +109,7 @@ test("R93 (P9) a screen that reads no list gets the number from the count and se
 });
 
 test("R93 (P9) control: a list cut by its limit gives the frame no kinds, and a read of the queue's other lists or of one project's moves nothing", async () => {
-  const cut = { id: "queue", words: [], reads: () => ({ list: { op: "queue", query: { limit: 2 } } }), acts: [], render: (cs, view) => cs.state("list", view, () => "<p>list</p>") };
+  const cut = /** @satisfies {Screen} */ ({ id: "queue", words: [], reads: () => ({ list: { op: "queue", query: { limit: 2 } } }), acts: [], render: /** @param {any} cs @param {unknown} view */ (cs, view) => cs.state("list", view, () => "<p>list</p>") });
   const { world, me } = await inWorld();
   const items = await obligations(world, me, 5);
   const p = await bootAs(world, me, { screens: [cut], path: "/app/queue" });
@@ -108,7 +117,7 @@ test("R93 (P9) control: a list cut by its limit gives the frame no kinds, and a 
   assert.equal(p.byOp("queue").filter((r) => r.query.count).length, 1, "a cut list gives no number, so the frame asks for the count once");
   assert.equal(tip(p), null, "two of five items name no kinds");
   const project = (await world.recipes.project(me, "Another project"));
-  const other = { id: "queue", words: [], reads: () => ({ muted: { op: "queue", query: { muted: "true" } }, mine: { op: "queue", query: { project } } }), acts: [], render: () => "<p>x</p>" };
+  const other = /** @satisfies {Screen} */ ({ id: "queue", words: [], reads: () => ({ muted: { op: "queue", query: { muted: "true" } }, mine: { op: "queue", query: { project } } }), acts: [], render: () => "<p>x</p>" });
   const q = await bootAs(world, me, { screens: [other], path: "/app/queue" });
   assert.equal(number(q), String(items.length), "a muted or a project's list is not the member's open list");
 });
