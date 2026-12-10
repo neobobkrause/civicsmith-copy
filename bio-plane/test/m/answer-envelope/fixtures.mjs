@@ -3,6 +3,7 @@
    code when a test runs; none is stored. Each is a function, or an object of functions, so every caller gets a fresh value:
    a Response is read once, and one user's read never disturbs another's. */
 import { M } from "./load.mjs";
+/** @import { StoreRefused, StoreSilentAnswer } from "../../../src/answer-envelope/index.mjs" */
 
 /* the real helpers, as the plane binds them (`bindPublishedPlane`, screens-publish and plane's door) */
 export const planeHelpers = {
@@ -12,14 +13,20 @@ export const planeHelpers = {
 
 /* a store's own refusal (`ok: false` below 500), read by the real `doAnswer`:
    `{answered: false, refused: true, result: undefined, reply: {status, body}}` */
-export const refusedAnswer = () =>
-  M.doAnswer(new Response(JSON.stringify({ ok: false, reason: "BAD_JSON", detail: "d" }), { status: 400 }));
+/** @returns {Promise<StoreRefused>} */
+export const refusedAnswer = async () => {
+  const out = await M.doAnswer(new Response(JSON.stringify({ ok: false, reason: "BAD_JSON", detail: "d" }), { status: 400 }));
+  if (!out.refused) throw new Error("refusedAnswer: doAnswer did not read the store's own refusal");
+  return out;
+};
 
 /* the real 502 `STORE_DID_NOT_ANSWER` for `op`, as a Response */
+/** @param {string} op @returns {Response} */
 export const storeSilent = (op) => M.storeSilent(op);
 
 /* the same answer, parsed: `{status, body}` */
+/** @param {string} op @returns {Promise<{status: number, body: StoreSilentAnswer}>} */
 export const storeSilentParsed = async (op) => {
   const res = M.storeSilent(op);
-  return { status: res.status, body: await res.json() };
+  return { status: res.status, body: /** @type {StoreSilentAnswer} */ (await res.json()) };
 };

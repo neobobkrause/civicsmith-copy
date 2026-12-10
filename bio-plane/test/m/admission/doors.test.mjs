@@ -5,14 +5,18 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { A, O, world, gate, urlOf, refused, opCalls, hex64, aik, cred } from "./harness.mjs";
+/** @import { BindingClass } from "../../../src/admission/index.mjs" */
 
 const { OPS, SESSION_OPS, NEEDS, GOVERNANCE_ACTIONS, IDENTITY_ACTIONS } = O;
+/** @type {readonly ("joinlinkinvite" | "websiteinvite")[]} */
 const DOORS = ["joinlinkinvite", "websiteinvite"];
 /* (N1073) read from the owners' declarations, never hand-listed: the administrator's acts are membership's session-only
    mutating ops (those carrying a machineClasses list) that every session reaches and that are neither governance nor identity acts, and the group
    key's ops are credentials' `groupkey*` ops that op-declarations declares for a session alone (R24) */
 const { membershipOps } = await import("../../../src/membership/index.mjs");
 const { credentialsOps } = await import("../../../src/credentials/index.mjs");
+/* each map is built over a bare stand-in (`{}`) for its module's own instance and read only for its ops' names; the
+   stand-in is not the instance the map's stated parameter takes, so `ops` stays unstated */
 const declared = (ops) => Object.keys(ops({}, new URL("http://do/"), {}, {}));
 const ADMIN_ACTS = declared(membershipOps).filter((op) => OPS[op]?.mutating && Array.isArray(OPS[op].machineClasses)
   && SESSION_OPS.member.has(op) && SESSION_OPS.admin.has(op)
@@ -27,7 +31,7 @@ test("R17: websiteinvite and joinlinkinvite are public ops admitted with no cred
   const callers = [undefined, "", "garbage", env.ADMIN_TOKEN, env.MEMBER_TOKEN, env.PROBE_TOKEN, env.DAEMON_TOKEN,
                    S.founder, S.ann, S.bare, K.ann, K.confined, K.revoked, K.org, aik(), hex64()];
   for (const op of DOORS) for (const token of callers) for (const store of [undefined, "bio", "scratch"]) {
-    env.calls.length = 0;
+    env.calls.splice(0);
     const r = await gate(env, { op, token, params: { store, key: SECRET, link: LINK, cover: COVER, approvedBy: "Ann" } });
     assert.equal(r.public, true, `${op} admitted with ${token === undefined ? "nothing" : "a credential"}`);
     /* not used: no credential or session is looked up, no confinement is applied, and the caller's token is gone */
@@ -42,7 +46,7 @@ test("R17: websiteinvite and joinlinkinvite are public ops admitted with no cred
   }
   /* by header and by body too: no lookup, nothing of the caller kept */
   for (const op of DOORS) for (const via of ["header", "body"]) for (const token of [S.ann, K.ann, env.ADMIN_TOKEN]) {
-    env.calls.length = 0;
+    env.calls.splice(0);
     const r = await gate(env, { op, token, via });
     assert.equal(r.public, true, `${op}/${via}`);
     assert.equal(env.calls.length, 0, `${op}/${via}: no lookup`);
@@ -51,7 +55,7 @@ test("R17: websiteinvite and joinlinkinvite are public ops admitted with no cred
      the one limit is R21's window, which every public op meets alike (window.test.mjs), the doors among them */
   for (let i = 0; i < 100; i++) assert.equal((await gate(env, { op: "websiteinvite", token: K.confined })).public, true);
   assert.equal(env.calls.length, 0);
-  for (const op of DOORS) assert.equal(OPS[op].classes, null, `${op} meets R21's window as a public op`);
+  for (const op of DOORS) assert.equal(OPS[op]?.classes, null, `${op} meets R21's window as a public op`);
   /* R1 still applies to every caller; its refusal carries no key, link, cover or credential (R15) */
   for (const op of DOORS) for (const token of [undefined, S.ann, K.ann, env.ADMIN_TOKEN]) {
     const r = await gate(env, { op, token, params: { store: "elsewhere", key: SECRET, link: LINK, cover: COVER } });
@@ -84,7 +88,7 @@ test("R18: the administrator's acts op-declarations R22 declares are admitted as
     /* every session, an administrator's or not, a member without capabilities included, is admitted: whether it is an
        administrator is membership's to answer */
     for (const t of [S.founder, S.ann, S.bare]) {
-      env.calls.length = 0;
+      env.calls.splice(0);
       const r = await gate(env, { op, token: t });
       assert.ok(r.caller, `${op}: a session reaches membership`);
       assert.equal(r.caller.viaSession, true);
@@ -92,10 +96,18 @@ test("R18: the administrator's acts op-declarations R22 declares are admitted as
     }
     /* each binding class exactly as the spec's machineClasses say: admitted to reach membership's NOT_AN_ADMIN, or
        refused CLASS_FORBIDDEN by the spec (R9), never by a fence of admission's own */
-    for (const [cls, t] of [["admin", env.ADMIN_TOKEN], ["probe", env.PROBE_TOKEN], ["daemon", env.DAEMON_TOKEN]]) {
-      const r = await gate(env, { op, token: t, params: cls === "probe" ? { store: "scratch" } : {} });
+    /* each of these acts bounds machine credentials by a list (ADMIN_ACTS keeps only such rows) */
+    assert.ok(spec.machineClasses, `${op} carries machineClasses`);
+    /** @type {[BindingClass, string | undefined][]} */
+    const bindings = [["admin", env.ADMIN_TOKEN], ["probe", env.PROBE_TOKEN], ["daemon", env.DAEMON_TOKEN]];
+    for (const [cls, t] of bindings) {
+      const r = cls === "probe" ? await gate(env, { op, token: t, params: { store: "scratch" } }) : await gate(env, { op, token: t, params: {} });
       if (spec.machineClasses.includes(cls)) assert.deepEqual([r.caller?.cls, r.caller?.viaSession], [cls, false], `${op}/${cls}`);
-      else assert.equal(refused(r, 403, "CLASS_FORBIDDEN", "C-38.2", [t]).cls, cls, `${op}/${cls}`);
+      else {
+        const body = refused(r, 403, "CLASS_FORBIDDEN", "C-38.2", [t]);
+        assert.ok(body.reason === "CLASS_FORBIDDEN");
+        assert.equal(body.cls, cls, `${op}/${cls}`);
+      }
     }
     /* an agent reaches nothing a member reaches only from a session (R10) */
     refused(await gate(w2.env, { op, token: wide }), 403, "AI_BEYOND_TASK_SCOPE", "C-29.6", [wide]);
@@ -114,6 +126,7 @@ test("R18 (T49; op-declarations R71, control-plane R97): founderhandleset is the
   assert.ok((await gate(env, { op, token: S.founder })).caller?.viaSession, "the founder's session reaches it");
   for (const t of [S.ann, S.bare]) {
     const body = refused(await gate(env, { op, token: t }), 403, "SESSION_ROLE_CANNOT_REACH_OP", "C-38.7", [t]);
+    assert.ok(body.reason === "SESSION_ROLE_CANNOT_REACH_OP");
     assert.deepEqual([body.op, body.reachedBy, body.session], [op, "founder", "member"]);
     assert.equal(opCalls(env).length, 0);
   }
@@ -127,18 +140,21 @@ test("R19: the group key's ops are admitted only from a session — a bearer, a 
   for (const op of GROUP_KEY_OPS) {
     const spec = OPS[op];
     assert.ok(spec, `${op} declared (op-declarations R24)`);
+    assert.ok(spec.classes, `${op} is a gated op (GROUP_KEY_OPS keeps only such rows)`);
     assert.deepEqual([[...spec.classes].sort(), spec.machineClasses], [["admin", "member"], []], op);
     assert.equal(AI_GRANT_OPS.includes(op), false, `${op} is on no ask's grant`);
     assert.equal(NEEDS[op] ?? null, null, op);
     assert.ok(SESSION_OPS.member.has(op) && SESSION_OPS.admin.has(op), op);
     for (const [cls, t] of [["admin", env.ADMIN_TOKEN], ["probe", env.PROBE_TOKEN], ["daemon", env.DAEMON_TOKEN]]) {
-      env.calls.length = 0;
-      const body = refused(await gate(env, { op, token: t, params: { key: APIKEY, ...(cls === "probe" ? { store: "scratch" } : {}) } }),
-                           403, "CLASS_FORBIDDEN", "C-38.2", [t, APIKEY]);
+      env.calls.splice(0);
+      const answered = cls === "probe" ? await gate(env, { op, token: t, params: { key: APIKEY, store: "scratch" } })
+        : await gate(env, { op, token: t, params: { key: APIKEY } });
+      const body = refused(answered, 403, "CLASS_FORBIDDEN", "C-38.2", [t, APIKEY]);
+      assert.ok(body.reason === "CLASS_FORBIDDEN");
       assert.deepEqual([body.op, body.cls], [op, cls]);
       assert.equal(env.calls.length, 0, "before any store call");
     }
-    w2.env.calls.length = 0;
+    w2.env.calls.splice(0);
     refused(await gate(w2.env, { op, token: wide, params: { key: APIKEY } }), 403, "AI_BEYOND_TASK_SCOPE", "C-29.6", [wide, APIKEY]);
     assert.equal(opCalls(w2.env).length, 0, "before any store call");
     refused(A.aiScopeDeclaration([op]), 403, "AI_SCOPE_BEYOND_MEMBER_REACH", "C-29.9");
@@ -152,6 +168,7 @@ test("R19: the group key's ops are admitted only from a session — a bearer, a 
         continue;
       }
       assert.equal(r.caller?.viaSession, true, `${op}: a session is admitted`);
+      assert.ok(r.url);
       assert.equal(r.url.searchParams.has("token"), false, "the session's own token travels in the header, never the address");
       assert.equal(r.url.searchParams.has("key"), op !== "groupkeyset", `${op}: only groupkeyset's key is the body's`);
     }
@@ -159,8 +176,10 @@ test("R19: the group key's ops are admitted only from a session — a bearer, a 
   }
   /* the key in the query is gone before any reader: the call then carries no key and credentials answers NO_SECRET */
   const r = await gate(env, { op: "groupkeyset", token: S.founder, params: { key: APIKEY } });
+  assert.ok(r.url);
   assert.equal(JSON.stringify([...r.url.searchParams]).includes(APIKEY), false);
   /* negative control: the same request with no key in its query keeps its URL whole */
   const n = await gate(env, { op: "groupkeyset", token: S.founder, params: { on: "true" } });
+  assert.ok(n.url);
   assert.deepEqual(Object.fromEntries(n.url.searchParams), { on: "true" });
 });
