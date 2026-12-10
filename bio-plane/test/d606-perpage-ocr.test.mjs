@@ -42,25 +42,36 @@ import { deflateSync } from "node:zlib";
 import { ocrWorkerDef } from "../../ocr-worker/test/memberworker.mjs";
 import { memberWorker } from "../../ocr-worker/test/fixtures.mjs";
 import { read } from "../src/reading-pipeline/index.mjs";
-/** @import { Request as PlaneRequest, HeadersInit } from "miniflare" */
+/** @import { HeadersInit } from "miniflare" */
 
 /* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
    file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). Here: the Miniflare that ocr-worker's
    fixture takes, which it states from its own copy of miniflare (waits on ocr-worker); the evidence store `read` is
-   handed, whose kind reading-pipeline does not yet state (its default, null, stands for it; waits on reading-pipeline);
-   and Miniflare's R2 binding, which miniflare's types give only as `Request_2<any>` (the package's). */
-/** @param v */
+   handed, whose kind reading-pipeline does not yet state (its default, null, stands for it; waits on reading-pipeline). */
+/** @param {*} v @returns {*} */
 const unstated = (v) => v;
 /** A member read off a value as the language reads it: of undefined or null it throws a `TypeError`, as reading a member
  *  of either did; of any other value it is that member, or undefined. @param {unknown} v @param {...string} path @returns {unknown} */
 const field = (v, ...path) => {
   let x = v;
   for (const k of path) {
-    if (x === undefined || x === null) throw new TypeError(`Cannot read properties of ${x} (reading '${k}')`);
-    x = /** @type {{readonly [member: string]: unknown}} a value read by member */ (Object(x))[k];
+    if (!hasMembers(x)) throw new TypeError(`Cannot read properties of ${x} (reading '${k}')`);
+    x = x[k];
   }
   return x;
 };
+/** A value read by member. @typedef {{readonly [member: string]: unknown}} Members */
+/** Whether a member can be read of a value: of any but undefined and null. @param {unknown} v @returns {v is Members} */
+function hasMembers(v) { return v !== undefined && v !== null; }
+/** Miniflare, held as the two members asked past the op, which miniflare's types give only as `Request_2<any>`: its R2
+ *  binding, to which a capture's bytes are put, and a worker by its name, handed on as it came.
+ *  @typedef {{getR2Bucket(binding: string, worker: string): Promise<{put(key: string, bytes: Uint8Array): Promise<unknown>}>,
+ *  getWorker(name: string): Promise<unknown>}} Bindings */
+/** @param {unknown} v @returns {v is Bindings} */
+const isBindings = (v) => hasMembers(v) && typeof v.getR2Bucket === "function" && typeof v.getWorker === "function";
+/** The Miniflare made, as `Bindings`: one without the members throws a TypeError, as calling them did.
+ *  @param {unknown} made @returns {Bindings} */
+const bindingsOf = (made) => { if (!isBindings(made)) throw new TypeError("mf.getR2Bucket is not a function"); return made; };
 /** A member read through `?.`: of undefined or null it is undefined. @param {unknown} v @param {string} k @returns {unknown} */
 const opt = (v, k) => (v === undefined || v === null ? undefined : field(v, k));
 /** A value the test's own steps guarantee present: absent, it throws a `TypeError`.
@@ -121,7 +132,7 @@ function scanPdf(n) {
 
 /* the documents served, by path */
 const DOCS = new Map([["/p2.pdf", P2], ["/p1.pdf", P1], ["/scan30.pdf", scanPdf(30)], ["/scan6.pdf", scanPdf(6)]]);
-/** @param {PlaneRequest} request */
+/** @param {{readonly url: string}} request the request Miniflare hands the outbound service, read for its address */
 const serve = (request) => {
   const b = DOCS.get(new URL(request.url).pathname);
   return b ? new Response(b, { headers: { "content-type": "application/pdf" } }) : new Response("unscripted", { status: 500 });
@@ -193,7 +204,7 @@ try {
       await fx.prepare(unstated(mf));
       const r = await acquire(mf, path);
       /* the real member reads the one-page picture the fixture publishes, as the capture's page asked */
-      await unstated(await mf.getR2Bucket("CAPTURES", fx.realName)).put(`bio/captures/${field(r, "document", "capture", "sha256")}`, fx.readable.bytes);
+      await (await bindingsOf(mf).getR2Bucket("CAPTURES", fx.realName)).put(`bio/captures/${field(r, "document", "capture", "sha256")}`, fx.readable.bytes);
       const logOf = () => fx.log(unstated(mf));
       const inline = await logOf();
       const bytes = DOCS.get(path);
@@ -202,7 +213,7 @@ try {
         return { size: held.length, arrayBuffer: async () => held.buffer.slice(held.byteOffset + at, held.byteOffset + end) }; };
       const evidence = { head: async () => ({ size: must(bytes, path).length }), get };
       /** @type {unknown} reading-pipeline's answer, whose kind it does not yet state */
-      const out = await read(field(r, "document"), { evidence: unstated(evidence), env: { OCR_WORKER: await mf.getWorker("ocr-stub") }, storeName: "bio" });
+      const out = await read(field(r, "document"), { evidence: unstated(evidence), env: { OCR_WORKER: await bindingsOf(mf).getWorker("ocr-stub") }, storeName: "bio" });
       const log = await logOf();
       return { r, rd: field(out, "reading") || {}, log, doc: field(out, "reading"), inline, inlineRd: opt(field(r, "document"), "reading") || {} };
     } finally { await mf.dispose(); }

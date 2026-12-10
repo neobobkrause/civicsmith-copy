@@ -93,6 +93,13 @@ const list = (v, what) => {
 /** @typedef {{idFromName(name: string): unknown, get(id: unknown): Stub}} Namespace */
 /** @param {unknown} v @returns {v is Namespace} */
 const isNamespace = (v) => isMembers(v) && typeof v.get === "function" && typeof v.idFromName === "function";
+/** Miniflare, held as the one member asked for a namespace: its answer is read as unknown and guarded above.
+ *  @typedef {{getDurableObjectNamespace(binding: string): Promise<unknown>}} Spaces */
+/** @param {unknown} v @returns {v is Spaces} */
+const isSpaces = (v) => isMembers(v) && typeof v.getDurableObjectNamespace === "function";
+/** The Miniflare made, as `Spaces`: one without the member throws a TypeError, as calling it did.
+ *  @param {unknown} made @returns {Spaces} */
+const spacesOf = (made) => { if (!isSpaces(made)) throw new TypeError("mf.getDurableObjectNamespace is not a function"); return made; };
 
 const SRC = fileURLToPath(new URL("../src/plane/index.mjs", import.meta.url));
 /** @param {string} s */
@@ -181,7 +188,7 @@ const whyNot = (res, p) => list((get(res, "snapshot") && get(res, "snapshot", "r
   .filter((n) => new URL(String(get(n, "url"))).pathname === p).map((n) => get(n, "why"));
 
 /** @type {unknown} Miniflare's answer, whose kind its description leaves unresolved: guarded below */
-const ns = await mf.getDurableObjectNamespace("STORE");
+const ns = await spacesOf(mf).getDurableObjectNamespace("STORE");
 if (!isNamespace(ns)) throw new TypeError("ns.idFromName is not a function");
 const stub = ns.get(ns.idFromName("bio"));
 /** @param {string} path @param {unknown} [body] */

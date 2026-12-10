@@ -41,7 +41,7 @@ const get = (v, ...path) => {
 };
 /* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
    file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). */
-/** @param v */
+/** @param {*} v @returns {*} */
 const unstated = (v) => v;
 
 /* The few members of Miniflare this test uses (the tool's description of `miniflare` leaves the namespace's kind
@@ -52,11 +52,18 @@ const unstated = (v) => v;
 /** @typedef {{idFromName(name: string): unknown, get(id: unknown): Stub}} Namespace */
 /** @param {unknown} v @returns {v is Namespace} */
 const isNamespace = (v) => isAnswer(v) && typeof v.get === "function" && typeof v.idFromName === "function";
+/** Miniflare, held as the one member asked for a namespace: its answer is read as unknown and guarded above.
+ *  @typedef {{getDurableObjectNamespace(binding: string): Promise<unknown>}} Spaces */
+/** @param {unknown} v @returns {v is Spaces} */
+const isSpaces = (v) => isAnswer(v) && typeof v.getDurableObjectNamespace === "function";
+/** The Miniflare made, as `Spaces`: one without the member throws a TypeError, as calling it did.
+ *  @param {unknown} made @returns {Spaces} */
+const spacesOf = (made) => { if (!isSpaces(made)) throw new TypeError("mf.getDurableObjectNamespace is not a function"); return made; };
 /** The namespace Miniflare answers for STORE; anything else throws a TypeError, as calling its members would.
  *  @returns {Promise<Namespace>} */
 const storeNamespace = async () => {
   /** @type {unknown} */
-  const ns = await mf.getDurableObjectNamespace("STORE");
+  const ns = await spacesOf(mf).getDurableObjectNamespace("STORE");
   if (!isNamespace(ns)) throw new TypeError("Miniflare answered no Durable Object namespace for STORE");
   return ns;
 };
@@ -84,10 +91,9 @@ async function door(query = "") {
   const storeSilent = (op) => { throw new Error(`store silent: ${op}`); };
   /** @param {unknown} out @returns {never} */
   const storeRefusal = (out) => { throw new Error(`store refused: ${JSON.stringify(out)}`); };
-  const gate = { needs: () => null, mode: () => "session" };
   /** @type {unknown} the door's answer: what `json` above made */
   const res = await affordancesOp(new URL(`http://x/api/?op=affordances${query}`), stub,
-    { json, doAnswer, storeSilent, storeRefusal, gate, viewer: null, identity: null, author: null, by: null,
+    { json, doAnswer, storeSilent, storeRefusal, gate: { needs: () => null, mode: () => "session" }, viewer: null, identity: null, author: null, by: null,
       storeName: "t", cls: "admin" });
   const status = get(res, "status");
   if (!isReply(res)) throw new TypeError("res.json is not a function");
@@ -124,6 +130,6 @@ test("R39: vocabulariesFor, which both arms of the door use, fills only the five
   assert.deepEqual(withStore.event_kinds, good);
   assert.equal(Object.hasOwn(withStore, "participant_roles"), false, "a malformed vocabulary is left out");
   assert.notDeepEqual(withStore.line_kinds, good, "only the events' five are carried");
-  assert.equal(Object.hasOwn(vocabulariesFor(null, unstated({})), "event_kinds"), false, "a store that carries none leaves them out, never empty");
+  assert.equal(Object.hasOwn(vocabulariesFor(null, {}), "event_kinds"), false, "a store that carries none leaves them out, never empty");
   assert.equal(Object.hasOwn(vocabulariesFor(null), "event_kinds"), false);
 });
