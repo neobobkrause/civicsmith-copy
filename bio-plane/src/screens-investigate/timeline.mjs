@@ -352,10 +352,4 @@ const words = [...new Set(["screen.timeline.name", ...["screen.timeline.nozone"]
   "mark.gap.undetermined.name", "mark.gap.undetermined.means", "mark.gap.unrated.name", "mark.gap.unrated.means",
   "screen.timeline.method.member", "state.empty", "state.loading", "state.failed", ...FORM_SHARED, ...WHY_KEYS, ...TIMELINE_KEYS])];
 
-export const TIMELINE_SCREEN = Object.freeze({ id: "timeline", reads, place, render, acts, words, parts: Object.freeze({
-  said: PARTS.said, later: PARTS.later, counterparty: PARTS.counterparty, plain: PARTS.plain, actSec: PARTS.actSec, why: PARTS.why, today: PARTS.today,
-  docsAll: PARTS.docsAll, docChoice: PARTS.docChoice, textOptions: PARTS.textOptions, emptyChoice: PARTS.emptyChoice, chosen: PARTS.chosen,
-  passagePick: PARTS.passagePick, who: PARTS.who, refOf: PARTS.refOf, front: PARTS.front, when: PARTS.when, graph: PARTS.graph, unnamedIds: PARTS.unnamedIds,
-  idonlyMap: PARTS.idonlyMap, groupsFor: PARTS.groupsFor, groupMap: PARTS.groupMap, asked: PARTS.asked, options: PARTS.options,
-  matter: TIMELINE_PARTS.matter, progressionDef: TIMELINE_PARTS.progressionDef, defineFold: TIMELINE_PARTS.defineFold, stagesOf: TIMELINE_PARTS.stagesOf,
-}) });
+export const TIMELINE_SCREEN = Object.freeze({ id: "timeline", reads, place, render, acts, words, parts: Object.freeze({ ...PARTS, ...TIMELINE_PARTS }) });
