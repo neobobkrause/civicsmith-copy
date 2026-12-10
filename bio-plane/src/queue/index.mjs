@@ -205,7 +205,10 @@ export { QUEUE_MINT_CHECKS, QUEUE_ACT_CHECKS } from "./checks.mjs";
 /** D-266, R15: the findings set aside by a record act, at most `bound` of the `recorded`. @typedef {{personal: false, findings: DisposedRow[], count: number, recorded: number, bound: number, truncated: boolean, detail: string}} DisposedBlock */
 /**
  * R6–R60: the member's one feed: its items in the order asked for, cut at `limit`, with what the answer states beside them.
- * @typedef {{ok: true, member: string | null, items: QueueItem[], limit: number, sort: string | null, item_count: number,
+ * @typedef {FeedListCore & {items: QueueItem[]}} FeedList
+ */
+/** The feed's every member but its `items`, which `FeedList` holds as `QueueItem`s and `StoredFeedList` as `StoredItem`s.
+ * @typedef {{ok: true, member: string | null, limit: number, sort: string | null, item_count: number,
  *   truncated: boolean, classes: string[], class_labels: Readonly<{[cls: string]: string}>,
  *   sections: Readonly<{[section: string]: readonly string[]}>, feeds: FeedRow[], feeds_ms: number, all_answered: boolean,
  *   classes_answered: {[cls: string]: boolean}, all_clear: {[cls: string]: boolean}, classes_deferred: {[cls: string]: string},
@@ -214,7 +217,10 @@ export { QUEUE_MINT_CHECKS, QUEUE_ACT_CHECKS } from "./checks.mjs";
  *   contradiction_projects_truncated: boolean, notice_producers: JsonRecord,
  *   unattributed_readings: {count: number, inquiries: JsonValue, detail: string},
  *   counts: {obligation: number, finding: number, condition: number, ungrouped: number, case_undetermined: number,
- *     suppressed: number}}} FeedList
+ *     suppressed: number}}} FeedListCore
+ */
+/** R17: the store's answer to `op=queue` as `queueAnswer` takes it: the feed, its items' `options` possibly absent.
+ * @typedef {FeedListCore & {items: StoredItem[]}} StoredFeedList
  */
 /** `op=queue`'s answer: the feed, its count, the muted list, what a member answered, the set-aside findings, or a refusal. @typedef {FeedList | FeedCount | MutedList | AnsweredList | AsideList | QueueRefusal} QueueFeedAnswer */
 /**
@@ -301,9 +307,15 @@ export { QUEUE_MINT_CHECKS, QUEUE_ACT_CHECKS } from "./checks.mjs";
  * R6–R18: one item of the feed (`disposition` is set at the mint, so every item an answer holds has one). Queue sets `class` for a task, checks `class` and `kind` at the mint (R11), stamps
  * `catalogue_id` (R2), the subject's `title` (R56), `disposition` (R12), its homes (`case`, R7), `options` (R12) and
  * `snoozed` (R40); every other field is its producer's, passed on as the producer wrote it.
+ * @typedef {QueueItemCore & {options: QueueOption[]}} QueueItem
+ */
+/** An item's every member but its `options` (R12), which `QueueItem` requires and `StoredItem` may lack.
  * @typedef {{id: string, class: string, kind: string, catalogue_id?: JsonValue, case: Homes, subject?: JsonValue,
- *   disposition?: Disposition, options: QueueOption[], door?: Door, snoozed?: Snoozed,
- *   [field: string]: JsonValue | undefined}} QueueItem
+ *   disposition?: Disposition, door?: Door, snoozed?: Snoozed,
+ *   [field: string]: JsonValue | undefined}} QueueItemCore
+ */
+/** R17: an item of the store's answer as `queueAnswer` takes it: its `options` may be absent, read as none.
+ * @typedef {QueueItemCore & {options?: QueueOption[]}} StoredItem
  */
 
 /* R48 (N301, K356; DEC-107, DEC-110, DEC-131; K1038, K1536): how each class is shown to members. The codes are
@@ -3127,7 +3139,7 @@ export function queueOps(q, url, body) {
  *  refusal is passed through with status 400; an answer has every option decorated, so an option equals the act
  *  `op=affordances` publishes for that subject. It attaches no vocabularies: `op=affordances` publishes them once, and
  *  the app reads them there (K1717, K1863). Pure; never throws on a well-formed answer. */
-/** @param {QueueFeedAnswer | null | undefined} r the store's answer to `op=queue` @param {{gate?: unknown}} [opts] the control plane's act gate
+/** @param {QueueFeedAnswer | StoredFeedList | null | undefined} r the store's answer to `op=queue` (an item's `options` may be absent: none) @param {{gate?: unknown}} [opts] the control plane's act gate
  *  @returns {QueueAnswered} */
 export function queueAnswer(r, { gate } = {}) {
   if (!r || r.ok !== true) return { status: 400, refusal: r };

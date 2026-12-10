@@ -8,6 +8,7 @@ import { feedWithItem } from "./fixtures.mjs";
 import { queueAnswer, QUEUE_MINT_CHECKS, QUEUE_ACT_CHECKS, QUEUE_CLASS_LABELS } from "../../../src/queue/index.mjs";
 import { queueRefusal } from "../../../src/queue/checks.mjs";
 /** @import { JsonValue } from "../../../src/record-core/index.mjs" */
+/** @import { StoredFeedList } from "../../../src/queue/index.mjs" */
 
 /** A member of a field an item's producer wrote, as a plain member read reads it: undefined where the field is no record.
  *  @param {JsonValue | undefined} v @param {string} k @returns {JsonValue | undefined} */
@@ -281,7 +282,9 @@ test("R17: the control plane's decoration: every option through affordances.deco
   const base = listOf(feedWithItem());
   const [item] = base.items;
   if (!item) assert.fail("the one-item feed holds its item");
-  const r = { ...base, items: [{ ...item, id: "x", options: [{ id: "cite", label: "Cite", weight: "report" }] }, { ...item, id: "y", options: [] }] };
+  const { options: _options, ...bare } = item;   // item "y" carries no options at all: the guard reads that as none
+  /** @type {StoredFeedList} */
+  const r = { ...base, items: [{ ...item, id: "x", options: [{ id: "cite", label: "Cite", weight: "report" }] }, { ...bare, id: "y" }] };
   const a = queueAnswer(r, { gate });
   assert.equal(a.status, 200);
   const result = listOf(a.result);
