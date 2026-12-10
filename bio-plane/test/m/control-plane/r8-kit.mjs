@@ -13,7 +13,7 @@ import { PARTS } from "../../../src/screens-publish/parts.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 import "./register-declared.mjs";
 import { wrapScript } from "./wrap-entry.mjs";
-/** @import { RequestInit, Request as MfRequest, Response as MfResponse, Headers as MfHeaders } from "miniflare" */
+/** @import { Request as MfRequest, Response as MfResponse, Headers as MfHeaders } from "miniflare" */
 
 const SRC = fileURLToPath(new URL("../../../src/plane/index.mjs", import.meta.url));
 export const MB = 1024 * 1024;
@@ -70,11 +70,15 @@ export const BIAS = "This group holds that contracts should be adopted in public
  */
 
 /**
+ * A request to the plane's door as the kit and its callers make one: its method, its headers (a member's sign-in among them) and its body.
+ * @typedef {{method?: string, headers?: Auth, body?: string | Uint8Array}} KitInit
+ */
+/**
  * The worker options the kit's Miniflare runs the plane with (the plane's entry, or the counting door's): a test may run them again
- * with another entry (`mf.setOptions({...kit.OPTIONS, script, scriptPath})`).
+ * with another entry (`mf.setOptions({...kit.OPTIONS, script, scriptPath})`); the services bound by name, when a caller binds any, ride beside them.
  * @typedef {{modules: boolean, modulesRoot: string, scriptPath: string, script: string, modulesRules: {type: string, include: string[]}[],
  *   compatibilityDate: string, compatibilityFlags: string[], durableObjects: {[binding: string]: {className: string, useSQLite: boolean}}, r2Buckets: string[],
- *   bindings: {[name: string]: string}, serviceBindings?: {[name: string]: unknown},
+ *   bindings: {[name: string]: string},
  *   outboundService: ((req: MfRequest<{}>) => MfResponse | Promise<MfResponse>) | ((req: MfRequest<{}>) => Response)}} KitWorker
  */
 /**
@@ -83,7 +87,7 @@ export const BIAS = "This group holds that contracts should be adopted in public
  * @typedef {Object} Kit
  * @property {Miniflare} mf
  * @property {KitWorker} OPTIONS
- * @property {(url: string, init?: RequestInit<{}>) => Promise<MfResponse>} plane
+ * @property {(url: string, init?: KitInit) => Promise<MfResponse>} plane
  * @property {string} ADM
  * @property {string} PASSWORD
  * @property {() => Promise<Auth>} founder
@@ -104,7 +108,7 @@ export const BIAS = "This group holds that contracts should be adopted in public
  * @property {(handle: string) => Promise<Owner>} ownerOf
  * @property {(auth: Auth, project: unknown, question: string) => Promise<string>} questionOf
  * @property {(handle: string, tag: string, how: {vouch?: boolean, prepare?: boolean, spoil?: boolean}) => Promise<Edition>} preparedEdition
- * @property {(e: {auth: Auth, password: string, cs: ScreenCall, prepared: unknown}) => Promise<{res: Posted, list: SittingLine[], doc: unknown}>} sitAndSign
+ * @property {(e: {auth: Auth, password: string, cs: ScreenCall, prepared: unknown}) => Promise<{res: Posted, list: readonly SittingLine[], doc: unknown}>} sitAndSign
  * @property {(res: {status: number, body: unknown}) => string} gateLine
  * @property {(cs: ScreenCall, bundle: unknown, size: number) => Promise<void>} reviseUnnamed
  * @property {(ids: string[]) => Promise<void>} profileSet
@@ -134,7 +138,6 @@ const listOf = (v) => /** @type {unknown[]} the plane's own JSON answer */ (v);
 const at = (v, ...path) => path.reduce((o, k) => rec(o)[k], v);
 /** A query as `URLSearchParams` takes it: each value as text, as it writes a value (`String`), in the same order.
  * @param {Query} q
- * @returns {{[name: string]: string}}
  */
 const searchOf = (q) => Object.fromEntries(Object.entries(q).map(([k, v]) => [k, String(v)]));
 
@@ -178,7 +181,8 @@ export function makeKit({ tag = "r8kit", counting = false, bindings = {}, outbou
     const signed = await (await plane("/api/?op=login", { method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ handle: "admin", password: PASSWORD, device: "own" }) })).json();
     assert.equal(at(signed, "ok"), true, JSON.stringify(signed).slice(0, 300));
-    return (founderOnce = { authorization: `Bearer ${at(signed, "result", "token")}` });
+    founderOnce = { authorization: `Bearer ${at(signed, "result", "token")}` };
+    return founderOnce;
   }
   /* a member made as the screens make one: the founder invites (`memberadd`), the person enrols with the invitation, then signs in */
   /** @type {Map<string, Auth>} */
@@ -203,6 +207,7 @@ export function makeKit({ tag = "r8kit", counting = false, bindings = {}, outbou
     assert.equal(at(enrolled, "ok"), true, "enrolled: " + JSON.stringify(enrolled).slice(0, 400));
     const signed = await (await plane("/api/?op=login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ handle, password: pw, device: "own" }) })).json();
     assert.equal(at(signed, "ok"), true, "signed in: " + JSON.stringify(signed).slice(0, 400));
+    /** @type {Auth} */
     const auth = { authorization: `Bearer ${at(signed, "result", "token")}` };
     people.set(handle, auth);
     return auth;
@@ -282,6 +287,7 @@ export function makeKit({ tag = "r8kit", counting = false, bindings = {}, outbou
     assert.equal(at(enrolled.body, "ok"), true, "enrolled: " + JSON.stringify(enrolled.body).slice(0, 400));
     const signed = await post({}, "login", { handle, password: pw, device: "own" });
     assert.equal(at(signed.body, "ok"), true, "signed in: " + JSON.stringify(signed.body).slice(0, 400));
+    /** @type {Auth} */
     const auth = { authorization: `Bearer ${at(signed.body, "result", "token")}` };
     const owner = { auth, password: pw };
     owners.set(handle, owner);
@@ -400,14 +406,14 @@ export function makeKit({ tag = "r8kit", counting = false, bindings = {}, outbou
   }
 
   /* the Sign step's sitting, as the ceremony's `caseratify` send makes it: `casedocument`, the sitting list (`PARTS.sitting`), one signature a statement by her own key */
-  /** @param {{auth: Auth, password: string, cs: ScreenCall, prepared: unknown}} e an Edition, or the parts of one the sitting uses @returns {Promise<{res: Posted, list: SittingLine[], doc: unknown}>} */
+  /** @param {{auth: Auth, password: string, cs: ScreenCall, prepared: unknown}} e an Edition, or the parts of one the sitting uses @returns {Promise<{res: Posted, list: readonly SittingLine[], doc: unknown}>} */
   async function sitAndSign(e) {
     const { cs, prepared: p } = e;
     const key = await newKey();
     const reg = R(await cs.call("signerregisterown", { body: { keyB64: key.keyB64 } }));
     assert.equal(at(reg, "ok"), true, "her signing key is registered: " + JSON.stringify(reg).slice(0, 300));
     const doc = R(await cs.call("casedocument", { query: { case: at(p, "caseId"), edition: String(at(p, "edition")) } }));
-    /** @type {SittingLine[] | null} what screens-publish's `sitting` answers: the statements one sitting signs, or null */
+    /** @type {readonly SittingLine[] | null} what screens-publish's `sitting` answers: the statements one sitting signs, or null */
     const list = PARTS.sitting(doc, { findings: listOf(at(p, "findings")).map((f) => ({ target: at(f, "target"), bundleSha: at(f, "bundleSha") })) });
     assert.ok(list && list.length >= 2, "a sitting: " + JSON.stringify(doc).slice(0, 300));
     /** @type {string[]} */
@@ -460,7 +466,7 @@ export function makeKit({ tag = "r8kit", counting = false, bindings = {}, outbou
   const entry = counting ? wrapScript() : { scriptPath: SRC, script: readFileSync(SRC, "utf8") };
   /** @type {KitWorker} */
   const OPTIONS = {
-    modules: true, modulesRoot: "/", ...entry,
+    modules: true, modulesRoot: "/", scriptPath: entry.scriptPath, script: entry.script,
     modulesRules: [{ type: "ESModule", include: ["**/*.mjs"] }],
     compatibilityDate: "2026-07-01", compatibilityFlags: ["nodejs_compat"],
     durableObjects: { STORE: { className: "Store", useSQLite: true } }, r2Buckets: ["CAPTURES", "PUBLISHED"],
@@ -477,7 +483,7 @@ export function makeKit({ tag = "r8kit", counting = false, bindings = {}, outbou
   };
   /* `workers`: other workers hosted beside the plane under the one Miniflare (a fleet member from its committed bundle, bound by name in `serviceBindings`) */
   const mf = new Miniflare(workers ? { workers: [{ name: "plane", ...OPTIONS }, ...workers] } : OPTIONS);
-  /** @param {string} url @param {RequestInit<{}>} [init] (no `cf`) */
+  /** @param {string} url @param {KitInit} [init] */
   const plane = (url, init = {}) => mf.dispatchFetch(new URL(url, ORIGIN).href, init);
   return { mf, OPTIONS, plane, ADM, PASSWORD, founder, person, screenCall, get, post, until, later, sha, te, serve, slowBody, upstream, pdfOf, acquire, projectOf, ownerOf, questionOf,
            preparedEdition, sitAndSign, gateLine, reviseUnnamed, profileSet, signStepOf, ceremonyPreflight, newKey, signText, R, MB };

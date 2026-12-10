@@ -120,6 +120,8 @@ import { g44Plan, xlsxFile, odsFile, bytesOfStream } from "./g44-gen.mjs";
  *    unread_pages: number[] | null, refusal: {reason: unknown, size: unknown, bound: unknown} | null}} ReadingEvent */
 /** The rest of the reading, paged by `next`. @typedef {{ev: "pages", pages: number, units: number, largestBytes: number, peakMB: number}} PagesEvent */
 /** One line the child writes. @typedef {ErrorEvent | FedEvent | OpEvent | TickEvent | DoneEvent | CellsEvent | RangesEvent | StageEvent | ReadingEvent | PagesEvent} ShapeEvent */
+/** A request to the object's door, as a `Request` takes it (the harness sends a method and a body).
+ *  @typedef {{method: string, body?: string, headers?: Record<string, string>, signal?: AbortSignal, redirect?: string}} StubInit */
 /** The garbage collections of one tick, from `--trace-gc`. @typedef {{scavenges: number, markCompacts: number, ms: number}} GcTick */
 /**
  * One run, as `shapeRun` answers it (see USE in the header).
@@ -375,10 +377,10 @@ async function child(spec) {
   /* the door's stub, with the fault: the first call on the first stub throws `{remote:true}` and that stub stays broken */
   const door = { stubs: 0, threw: 0 };
   const newStub = () => { const id = ++door.stubs; let broken = false;
-    return { fetch: /** @param {string} path @param {{method: string, body?: string}} init @returns {Promise<Response>} the object's answer */ async (path, init) => { if ((spec.fault && id === 1) || broken) { broken = true; door.threw++; throw Object.assign(new Error("the object's stub is broken (the object was reset)"), { remote: true }); }
+    return { fetch: /** @param {string} path @param {StubInit} init @returns {Promise<Response>} the object's answer */ async (path, init) => { if ((spec.fault && id === 1) || broken) { broken = true; door.threw++; throw Object.assign(new Error("the object's stub is broken (the object was reset)"), { remote: true }); }
                                             return x.s.fetch(new Request(String(path), init)); } }; };
   let stub = newStub();
-  /** @param {string} path @param {{method: string, body?: string}} init @returns {Promise<Response>} */
+  /** @param {string} path @param {StubInit} init @returns {Promise<Response>} */
   const call = async (path, init) => { try { return await stub.fetch(path, init); } catch (e) { if (!(e && at(e, "remote"))) throw e; stub = newStub(); return stub.fetch(path, init); } };
 
   /* FEED: upload as the member does, then file it as the capture screen does */
@@ -612,7 +614,7 @@ async function child(spec) {
     const edge = blocks.length >= 2 ? must(blocks[Math.floor((blocks.length - 1) / 2)], "1")[1] : null;
     const boundRows = Math.min(gen.lastRow, Math.ceil(CELLS_RANGE_MAX / width) * 2 + 10);
     /** @type {{[label: string]: [number, number]}} */
-    const wanted = { last: [gen.lastRow, gen.lastRow], ...(edge ? { edge: [edge - 2, edge + 3] } : {}), bound: [1, boundRows] };
+    const wanted = edge ? { last: [gen.lastRow, gen.lastRow], edge: [edge - 2, edge + 3], bound: [1, boundRows] } : { last: [gen.lastRow, gen.lastRow], bound: [1, boundRows] };
     /** @type {{[label: string]: RangeSeen}} */
     const ranges = {};
     for (const [label, [from, to]] of Object.entries(wanted)) {
@@ -643,7 +645,7 @@ async function child(spec) {
     try {
       const { contentOf } = await import("../../../../src/content/index.mjs"), content = contentOf(ctx), last = String.fromCharCode(64 + width);
       /** @type {{[label: string]: [number, number]}} */
-      const citeOf = { ...(edge ? { edge: [edge - 2, edge + 3] } : {}), bound: [1, boundRows] };
+      const citeOf = edge ? { edge: [edge - 2, edge + 3], bound: [1, boundRows] } : { bound: [1, boundRows] };
       for (const [label, [from, to]] of Object.entries(citeOf)) {
         const m = content.contentMint({ bundleId: id, extent: { kind: "sheet-range", sheet, range: `A${from}:${last}${to}` }, mintedBy: "member:ann", viewer: "member:ann", at: now });
         if (!m || m.ok !== true) { cited[label] = { error: "the range was not citable: " + JSON.stringify(m).slice(0, 200) }; continue; }
