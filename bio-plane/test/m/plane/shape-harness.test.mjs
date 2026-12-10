@@ -7,63 +7,84 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { shapeRun, csvDoc, shimApplied } from "./shape/harness.mjs";
+/** @import { ShapeRun, ShapeFaults, TickEvent, DoneEvent } from "./shape/harness.mjs" */
 
+/** A member of an answer by its path, read as `v.a.b` reads it: of undefined or null it throws a `TypeError`, as reading a
+ *  member of either did (the plane's own answer, read back by its own tests, R2). @param {unknown} v @param {...string} path @returns {unknown} */
+const at = (v, ...path) => {
+  let x = v;
+  for (const k of path) {
+    if (x === undefined || x === null) throw new TypeError(`Cannot read properties of ${x} (reading '${k}')`);
+    x = /** @type {{readonly [member: string]: unknown}} the plane's own answer, read by member (R2) */ (x)[k];
+  }
+  return x;
+};
+/** A tick of a run, read as `r.ticks[i]` was: an absent one throws the `TypeError` reading its member threw.
+ *  @param {ShapeRun} r @param {number} i @returns {TickEvent} */
+const tick = (r, i) => { const t = r.ticks[i]; if (t === undefined) throw new TypeError(`Cannot read properties of undefined (tick ${i + 1})`); return t; };
+/** The run's end, read as `r.done` was: none throws the `TypeError` reading its member threw. @param {ShapeRun} r @returns {DoneEvent} */
+const done = (r) => { if (r.done === null) throw new TypeError("Cannot read properties of null (the run's end)"); return r.done; };
+/** A tick's first row, read as `rows[0]` was: none throws the `TypeError` reading its member threw. @param {TickEvent} t */
+const firstRow = (t) => { const row = t.rows[0]; if (row === undefined) throw new TypeError("Cannot read properties of undefined (the tick's first row)"); return row; };
+
+/** @param {ShapeFaults} [faults] @param {{maxTicks?: number}} [extra] */
 const run = (faults = {}, extra = {}) => shapeRun({ doc: csvDoc(3 * 1048576), faults, maxTicks: 8, readingFor: false, ...extra }, { capMB: null });
 const control = await run();
-const total = control.done.units;
+const total = done(control).units;
 
 test("G123c: the platform's 2 MB value shim is applied in the suite process, and the control run reads the file whole in two ticks", async () => {
   assert.equal(await shimApplied(), true, "run under --import test/platform-sqlite.mjs (npm test and the module runner do)");
   assert.equal(control.died, false);
   assert.deepEqual(control.ticks.map((t) => t.injected), [[], []], "the control injects nothing");
-  assert.equal(control.done.state.state, "whole");
+  assert.equal(at(done(control).state, "state"), "whole");
 });
 
 test("R84 G123b: a buffer held inside one tick shows in that tick's peakMB; the clean tick beside it and the control do not", async () => {
   const LEAK_MB = 150;
   const r = await run({ leakAt: 1, leakMB: LEAK_MB });
-  assert.deepEqual(r.ticks[0].injected, ["leak"]);
-  assert.ok(r.ticks[0].aboveBaseMB >= LEAK_MB, `tick 1 peak ${r.ticks[0].aboveBaseMB} MB above base`);
-  assert.ok(r.ticks[1].aboveBaseMB < LEAK_MB / 2, `tick 2 peak ${r.ticks[1].aboveBaseMB} MB above base: the leak ended with its tick`);
-  assert.ok(control.ticks[0].aboveBaseMB < LEAK_MB / 2, "control");
+  assert.deepEqual(tick(r, 0).injected, ["leak"]);
+  assert.ok(tick(r, 0).aboveBaseMB >= LEAK_MB, `tick 1 peak ${tick(r, 0).aboveBaseMB} MB above base`);
+  assert.ok(tick(r, 1).aboveBaseMB < LEAK_MB / 2, `tick 2 peak ${tick(r, 1).aboveBaseMB} MB above base: the leak ended with its tick`);
+  assert.ok(tick(control, 0).aboveBaseMB < LEAK_MB / 2, "control");
 });
 
 test("G123c: storeFailAt refuses the object's writes for that tick alone: it writes no unit, an ordinary tick does", async () => {
   const r = await run({ storeFailAt: 1 });
-  assert.deepEqual(r.ticks[0].injected, ["storeFail"]);
-  assert.equal(r.ticks[0].counts.unitsWritten, 0);
-  assert.ok(control.ticks[0].counts.unitsWritten > 0, "control");
-  assert.ok(!r.ticks[1].injected.length, "the next tick is not failed");
+  assert.deepEqual(tick(r, 0).injected, ["storeFail"]);
+  assert.equal(tick(r, 0).counts.unitsWritten, 0);
+  assert.ok(tick(control, 0).counts.unitsWritten > 0, "control");
+  assert.ok(!tick(r, 1).injected.length, "the next tick is not failed");
 });
 
 test("G123c: entryThrowsAt makes the reading owner throw at its entry for that tick: the row states the throw and counts a try, the next tick reads", async () => {
   const r = await run({ entryThrowsAt: 1 });
-  assert.deepEqual(r.ticks[0].injected, ["entryThrows"]);
-  assert.equal(r.ticks[0].counts.unitsWritten, 0);
-  assert.ok(r.ticks[0].rows[0].attempts >= 1 && r.ticks[0].rows[0].last_why, JSON.stringify(r.ticks[0].rows));
-  assert.ok(r.done.units >= 1, "the read goes on");
+  assert.deepEqual(tick(r, 0).injected, ["entryThrows"]);
+  assert.equal(tick(r, 0).counts.unitsWritten, 0);
+  /* `>=` with a number reads the other side as a number, as `Number` does */
+  assert.ok(Number(firstRow(tick(r, 0)).attempts) >= 1 && firstRow(tick(r, 0)).last_why, JSON.stringify(tick(r, 0).rows));
+  assert.ok(done(r).units >= 1, "the read goes on");
 });
 
 test("G123c: objectGoneAt deletes the evidence object: no unit is written and the row states why it is owed", async () => {
   const r = await run({ objectGoneAt: 1 }, { maxTicks: 3 });
-  assert.deepEqual(r.ticks[0].injected, ["objectGone"]);
-  assert.equal(r.done.units, 0);
-  assert.ok(r.ticks[0].rows[0].last_why, JSON.stringify(r.ticks[0].rows));
+  assert.deepEqual(tick(r, 0).injected, ["objectGone"]);
+  assert.equal(done(r).units, 0);
+  assert.ok(firstRow(tick(r, 0)).last_why, JSON.stringify(tick(r, 0).rows));
 });
 
 test("G123c: killAt kills the object after k statements and the platform builds a new one over the same storage: the tick ran fewer statements than the control's and the read is finished by the new object", async () => {
   const r = await run({ killAt: 1, killAfterSql: 60 });
-  assert.deepEqual(r.ticks[0].injected, ["kill", "restart"]);
-  assert.ok(r.ticks[0].counts.sql <= 61 && r.ticks[0].counts.sql < control.ticks[0].counts.sql, `${r.ticks[0].counts.sql} statements`);
-  assert.equal(r.done.units, total, "every unit once");
-  assert.equal(r.done.state.state, "whole");
+  assert.deepEqual(tick(r, 0).injected, ["kill", "restart"]);
+  assert.ok(tick(r, 0).counts.sql <= 61 && tick(r, 0).counts.sql < tick(control, 0).counts.sql, `${tick(r, 0).counts.sql} statements`);
+  assert.equal(done(r).units, total, "every unit once");
+  assert.equal(at(done(r).state, "state"), "whole");
 });
 
 test("G123c: restartAt builds a new object over the same storage after that tick, and the poke helper reports whether one ordinary request found the alarm armed before and after", async () => {
   const r = await run({ restartAt: 1, pokeAfterRestart: true });
-  assert.deepEqual(r.ticks[0].injected, ["restart"]);
-  assert.equal(r.done.units, total);
-  const p = r.ticks[0].poked;
+  assert.deepEqual(tick(r, 0).injected, ["restart"]);
+  assert.equal(done(r).units, total);
+  const p = tick(r, 0).poked;
   assert.ok(p && typeof p.armedBefore === "boolean" && typeof p.armedAfter === "boolean" && p.status === 200, JSON.stringify(p));
-  assert.equal(control.ticks[0].poked, null, "control: no poke");
+  assert.equal(tick(control, 0).poked, null, "control: no poke");
 });

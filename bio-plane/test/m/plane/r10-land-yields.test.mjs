@@ -12,9 +12,49 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Miniflare } from "miniflare";
 import { textBytes } from "./r8-wave-kit.mjs";
+/** @import { Request as MfRequest } from "miniflare" */
+
+/** A member of an answer by its path, read as `v.a.b` reads it: of undefined or null it throws a `TypeError`, as reading a
+ *  member of either did (the plane's own answer, read back by its own tests, R2). @param {unknown} v @param {...string} path @returns {unknown} */
+const at = (v, ...path) => {
+  let x = v;
+  for (const k of path) {
+    if (x === undefined || x === null) throw new TypeError(`Cannot read properties of ${x} (reading '${k}')`);
+    x = /** @type {{readonly [member: string]: unknown}} the plane's own answer, read by member (R2) */ (x)[k];
+  }
+  return x;
+};
+/** A value a member is read of: undefined throws the `TypeError` reading a member of undefined threw.
+ *  @template T @param {T | undefined} v @param {string} member @returns {T} */
+const must = (v, member) => { if (v === undefined) throw new TypeError(`Cannot read properties of undefined (reading '${member}')`); return v; };
+/** A list a value holds, its elements read member by member. @typedef {readonly unknown[]} Listed */
+/** @param {unknown} v @returns {v is Listed} */
+const isList = (v) => Array.isArray(v);
+/** A list the code below calls a list's method on; anything else throws a `TypeError`, as that call did.
+ *  @param {unknown} v @param {string} what @returns {Listed} */
+const list = (v, what) => { if (!isList(v)) throw new TypeError(`${what} is not a function`); return v; };
+/* The few members of Miniflare this file uses past its door (the tool's description of `miniflare` leaves the namespace's
+   kind unresolved): a Durable Object namespace by its binding, a stub by an id from a name, and the stub's fetch, whose
+   answer's JSON is read here. */
+/** @typedef {{json(): Promise<unknown>}} StubAnswer */
+/** @typedef {{fetch(url: string, init?: {method: string, body: string}): Promise<StubAnswer>}} Stub */
+/** @typedef {{idFromName(name: string): unknown, get(id: unknown): Stub}} Namespace */
+/** @param {unknown} v @returns {v is Namespace} */
+const isNamespace = (v) => typeof v === "object" && v !== null && "get" in v && typeof v.get === "function" && "idFromName" in v && typeof v.idFromName === "function";
+/** The store's namespace, as Miniflare answers it; one that is none throws the `TypeError` calling it did.
+ *  @param {Miniflare} mf @returns {Promise<Namespace>} */
+const storeNamespace = async (mf) => {
+  /** @type {unknown} Miniflare's answer, whose kind its description leaves unresolved: guarded below */
+  const ns = await mf.getDurableObjectNamespace("STORE");
+  if (!isNamespace(ns)) throw new TypeError("ns.idFromName is not a function");
+  return ns;
+};
+/** @param {number} ms @returns {Promise<void>} */
+const pause = (ms) => new Promise((res) => setTimeout(res, ms));
 
 const ENTRY = fileURLToPath(new URL("./r8-headofline-entry.mjs", import.meta.url));
 const ADMIN = "adm-r10y", P95_MS = 100, MAX_MS = 250, BURST = 12;
+/** @param {unknown} sha */
 const clean = (sha) => ({ capture_sha: sha, tool: "clamav", engine: "clamav", engine_version: "1.0", signatures: { main: 62, daily: 27000, bytecode: 335, published: "2026-10-08T00:00:00Z" },
   scanned_at: new Date().toISOString(), result: "clean", findings: [], latency_ms: 1 });
 const mf = new Miniflare({
@@ -25,43 +65,49 @@ const mf = new Miniflare({
   r2Buckets: ["CAPTURES", "PUBLISHED"],
   bindings: { INSTANCE_NAME: "town", VERSION: "test", ADMIN_TOKEN: ADMIN, DAEMON_TOKEN: "dmn-r10y", PROBE_TOKEN: "prb-r10y" },
   durableObjectsPersist: mkdtempSync(join(tmpdir(), "plane-r10-land-")),
-  serviceBindings: { FILE_SCANNER: async (req) => {
-    const u = new URL(req.url), body = req.method === "POST" ? await req.json() : null;
-    if (u.pathname === "/scan") return new Response(JSON.stringify({ ok: true, verdicts: body.targets.map((t) => clean(t.capture_sha)) }), { headers: { "content-type": "application/json" } });
+  serviceBindings: { FILE_SCANNER: async (/** @type {MfRequest<{}>} */ req) => {
+    const u = new URL(req.url);
+    /** @type {unknown} the plane's own request to the scanner, read back by its own test (R2) */
+    const body = req.method === "POST" ? await req.json() : null;
+    if (u.pathname === "/scan") return new Response(JSON.stringify({ ok: true, verdicts: list(at(body, "targets"), "body.targets.map").map((t) => clean(at(t, "capture_sha"))) }), { headers: { "content-type": "application/json" } });
     return new Response(JSON.stringify({ ok: true, name: "file-scanner", version: "1.0.0" }), { headers: { "content-type": "application/json" } });
   } },
 });
 after(() => mf.dispose());
+/** @param {number[]} a @param {number} q */
 const pct = (a, q) => { const s = [...a].sort((x, y) => x - y); return s[Math.min(s.length - 1, Math.floor(q * s.length))]; };
 const cheap = async () => {
   const t = performance.now();
   const r = await mf.dispatchFetch("http://plane/api/?op=whoami", { headers: { authorization: `Bearer ${ADMIN}` } });
   const body = await r.json();
-  assert.equal(body.ok, true);
+  assert.equal(at(body, "ok"), true);
   return performance.now() - t;
 };
 
 test("R24 b L (HEAVY: run alone): a 7.9 MB text read by the object's own alarm keeps twelve whoami through the real door under 100 ms at p95 and 250 ms at most", { timeout: 900_000 }, async () => {
-  const ns = await mf.getDurableObjectNamespace("STORE"), stub = ns.get(ns.idFromName("bio"));
+  const ns = await storeNamespace(mf), stub = ns.get(ns.idFromName("bio"));
   await cheap();   /* the Worker and the object warm */
-  const token = (await (await stub.fetch("http://do/r8/session?as=member")).json()).token;
+  const token = at(await (await stub.fetch("http://do/r8/session?as=member")).json(), "token");
   const r = await mf.dispatchFetch(`http://plane/api?op=captureupload&statement=${encodeURIComponent("the clerk's minutes")}&name=minutes.txt&type=text%2Fplain`,
     { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/octet-stream" }, body: textBytes(7_900_060) });
   const j = await r.json(); assert.equal(r.status, 200, JSON.stringify(j).slice(0, 300));
-  const up = j.result ?? j; assert.ok(up.ok !== false, JSON.stringify(up).slice(0, 300));
-  const filed = await (await stub.fetch("http://do/r8/file", { method: "POST", body: JSON.stringify({ document: up.document, sha: up.capture.sha256, bytes: up.capture.bytes }) })).json();
-  assert.equal(filed.ok, true, JSON.stringify(filed).slice(0, 300));
-  const founder = (await (await stub.fetch("http://do/r8/session?as=founder")).json()).token;
-  const sha = up.capture.sha256, waits = [], t0 = performance.now();
+  const up = at(j, "result") ?? j; assert.ok(at(up, "ok") !== false, JSON.stringify(up).slice(0, 300));
+  const filed = await (await stub.fetch("http://do/r8/file", { method: "POST", body: JSON.stringify({ document: at(up, "document"), sha: at(up, "capture", "sha256"), bytes: at(up, "capture", "bytes") }) })).json();
+  assert.equal(at(filed, "ok"), true, JSON.stringify(filed).slice(0, 300));
+  const founder = at(await (await stub.fetch("http://do/r8/session?as=founder")).json(), "token");
+  const sha = at(up, "capture", "sha256");
+  /** @type {number[]} */
+  const waits = [];
+  const t0 = performance.now();
   for (;;) {
     waits.push(...await Promise.all(Array.from({ length: BURST }, () => cheap())));
     const r2 = await mf.dispatchFetch(`http://plane/api/?op=owedwork&sha=${sha}`, { headers: { authorization: `Bearer ${founder}` } });
-    const body = (await r2.json()), b = body.result ?? body, last = (b.last || []).find((l) => l.kind === "reading");
-    await new Promise((res) => setTimeout(res, 25));
-    if (last && last.outcome === "finished") break;
+    const body = (await r2.json()), b = at(body, "result") ?? body, last = list(at(b, "last") || [], "(b.last || []).find").find((l) => at(l, "kind") === "reading");
+    await pause(25);
+    if (last && at(last, "outcome") === "finished") break;
     assert.ok(performance.now() - t0 < 600_000, "the reading did not end in ten minutes");
   }
-  console.log(`# R24 b L: a 7.9 MB text read by the real alarm: twelve whoami at a time, n=${waits.length}, p50 ${pct(waits, .5).toFixed(0)} p95 ${pct(waits, .95).toFixed(0)} max ${Math.max(...waits).toFixed(0)} ms`);
-  assert.ok(pct(waits, .95) < P95_MS, `p95 ${pct(waits, .95).toFixed(0)} ms (the bar is ${P95_MS})`);
+  console.log(`# R24 b L: a 7.9 MB text read by the real alarm: twelve whoami at a time, n=${waits.length}, p50 ${must(pct(waits, .5), "toFixed").toFixed(0)} p95 ${must(pct(waits, .95), "toFixed").toFixed(0)} max ${Math.max(...waits).toFixed(0)} ms`);
+  assert.ok(Number(pct(waits, .95)) < P95_MS, `p95 ${must(pct(waits, .95), "toFixed").toFixed(0)} ms (the bar is ${P95_MS})`);
   assert.ok(Math.max(...waits) < MAX_MS, `the longest ${Math.max(...waits).toFixed(0)} ms (the bar is ${MAX_MS})`);
 });

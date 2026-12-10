@@ -10,6 +10,35 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { planeEntry } from "../capture-requests/plane-world.mjs";
 
+/** A member of an answer by its path, read as `v.a.b` reads it: of undefined or null it throws a `TypeError`, as reading a
+ *  member of either did (the plane's own answer, read back by its own tests, R2). @param {unknown} v @param {...string} path @returns {unknown} */
+const at = (v, ...path) => {
+  let x = v;
+  for (const k of path) {
+    if (x === undefined || x === null) throw new TypeError(`Cannot read properties of ${x} (reading '${k}')`);
+    x = /** @type {{readonly [member: string]: unknown}} the plane's own answer, read by member (R2) */ (x)[k];
+  }
+  return x;
+};
+/* The few members of Miniflare this file uses past its door (the tool's description of `miniflare` leaves the namespace's
+   kind unresolved): a Durable Object namespace by its binding, a stub by an id from a name, and the stub's fetch, whose
+   answer's JSON is read here. */
+/** @typedef {{json(): Promise<unknown>}} StubAnswer */
+/** @typedef {{fetch(url: string, init?: {method: string, body: string}): Promise<StubAnswer>}} Stub */
+/** @typedef {{idFromName(name: string): unknown, get(id: unknown): Stub}} Namespace */
+/** @param {unknown} v @returns {v is Namespace} */
+const isNamespace = (v) => typeof v === "object" && v !== null && "get" in v && typeof v.get === "function" && "idFromName" in v && typeof v.idFromName === "function";
+/** The store's namespace, as Miniflare answers it; one that is none throws the `TypeError` calling it did.
+ *  @param {Miniflare} mf @returns {Promise<Namespace>} */
+const storeNamespace = async (mf) => {
+  /** @type {unknown} Miniflare's answer, whose kind its description leaves unresolved: guarded below */
+  const ns = await mf.getDurableObjectNamespace("STORE");
+  if (!isNamespace(ns)) throw new TypeError("ns.idFromName is not a function");
+  return ns;
+};
+/** The probe's own route's answer, a record by member (this file's own Store subclass, R2), with the parent's wall time.
+ *  @typedef {{readonly [member: string]: unknown, ms: number}} Called */
+
 const mode = process.argv[2] || "resolving";
 const sizes = process.argv.slice(3).map(Number).filter(Boolean);
 const PLANE = planeEntry();
@@ -87,6 +116,7 @@ export class Store extends Store0 {
 `;
 const src = readFileSync(PLANE.entry, "utf8").replace("export class Store extends PlaneStore {", "class Store0 extends PlaneStore {").replace("export default door;", ENTRY_TAIL + "\nexport default door;");
 writeFileSync(PLANE.entry, src);
+/** @param {unknown} o */
 const out = (o) => console.log(JSON.stringify(o));
 const KILL = process.env.KILL ? Number(process.env.KILL) : 0;   /* KILL=n: dispose the runtime after n ticks and finish in a fresh Miniflare over the persisted store */
 const PERSIST = mkdtempSync(join(tmpdir(), "g55-persist-"));
@@ -100,14 +130,15 @@ const makeMf = () => new Miniflare({
   });
 for (const rows of sizes) {
   let mf = makeMf();
-  let ns = await mf.getDurableObjectNamespace("STORE");
+  let ns = await storeNamespace(mf);
   let stub = ns.get(ns.idFromName("g55"));
+  /** @param {string} op @param {unknown} body @returns {Promise<Called>} */
   const call = async (op, body) => {
     const t0 = Date.now();
     const r = await stub.fetch(`http://do/__g55/${op}`, { method: "POST", body: JSON.stringify(body) });
     const j = await r.json();
-    if (j.error) throw new Error(`${op}: ${j.error}`);
-    return { ...j, ms: Date.now() - t0 };
+    if (at(j, "error")) throw new Error(`${op}: ${at(j, "error")}`);
+    return { .../** @type {{readonly [member: string]: unknown}} the probe's own route's answer (R2) */ (j), ms: Date.now() - t0 };
   };
   try {
     const seed = await call("seed", { rows, mode });
@@ -115,14 +146,16 @@ for (const rows of sizes) {
     const act = await call("ingest", { binding: seed.binding });
     out({ rows, mode, step: "act", ...act });
     if (act.state === "ingesting") {
-      let n = 0, total = 0, max = 0, last = null;
+      let n = 0, total = 0, max = 0;
+      /** @type {Called | null} */
+      let last = null;
       for (;;) {
         const t = await call("tick", {});
         n++; total += t.ms; max = Math.max(max, t.ms);
         out({ rows, mode, step: "tick", n, ms: t.ms, judged: t.judged, written: t.written, state: t.state, ok: t.ok });
         if (KILL && n === KILL) {
           await mf.dispose();
-          mf = makeMf(); ns = await mf.getDurableObjectNamespace("STORE"); stub = ns.get(ns.idFromName("g55"));
+          mf = makeMf(); ns = await storeNamespace(mf); stub = ns.get(ns.idFromName("g55"));
           out({ rows, mode, step: "killed", after: n, ...(await call("dupes", {})), ...(await call("read", { ingest: act.ingest })) });
         }
         if (!t.due || !t.ok || n > 60) { last = t; break; }
@@ -130,7 +163,7 @@ for (const rows of sizes) {
       const s = await call("read", { ingest: act.ingest });
       out({ rows, mode, step: "end", ticks: n, totalMs: total, maxTickMs: max, ...s, ...(await call("largest", {})), ...(await call("dupes", {})) });
     } else out({ rows, mode, step: "end", ...(await call("largest", {})) });
-  } catch (e) { out({ rows, mode, error: String(e && e.message || e).slice(0, 600) }); }
+  } catch (e) { out({ rows, mode, error: String(e && at(e, "message") || e).slice(0, 600) }); }
   await mf.dispose();
 }
 PLANE.dispose();
