@@ -14,6 +14,8 @@ import { checkScreens, interfacePage, interfaceScript, interfaceScriptHash, scri
 import { nestedTips, accessibleName, controls } from "../interface-shell/harness.mjs";
 import { open, main, crumbs, text, ops, ok, refused, textNodes, wordChecker, servedClasses, MEMBER, DATA_PLANE, ROUTES, PLAN_ID, ACTION_ID, DET, ESC, PROJECT, PLAN, ACTION, DETERMINATION,
   CONSEQUENCES, FILINGS, PROFILES, STATUS_NONE, FILING, W, QUESTION_TITLE, PAGE, ADMIN, STAKE, FUTURE_ACTION, PROFILES_WITH_HELP, draft, COMPLIANCE_SAYS } from "./page.mjs";
+/** @import { Element } from "../interface-shell/dom.mjs" */
+/** @import { WordVars } from "../../../src/setup-words/index.mjs" */
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../../../..");
 const REGISTRY = JSON.parse(readFileSync(join(ROOT, "docs/development/ux-substrate/screens/registry.json"), "utf8")).screens;
@@ -52,7 +54,13 @@ test("R1–R6 (interface-shell R21, R38): each screen's acts are exactly its reg
 });
 
 test("R20 to R23, R19: the keys each new requirement names are the module's, each one setup-words holds, on the screen that draws it", () => {
-  const words = (id) => new Set(SCREENS.find((s) => s.id === id).words);
+  /** The keys the screen `id` reads. @param {string} id */
+  const words = (id) => {
+    const screen = SCREENS.find((s) => s.id === id);
+    assert.ok(screen, `${id} is registered`);
+    return new Set(screen.words);
+  };
+  /** @type {{[id: string]: string[]}} */
   const NEED = {
     request: ["screen.request.nooffice", "screen.request.nooffice.admin", "screen.places.name", "screen.places.purpose", "stake.sentwith", "stake.inmatter", "stake.source.project",
       "stake.source.action", "stake.none", "stake.unreadable"],
@@ -86,20 +94,29 @@ test("R19 (setup-words R12, R13): the module holds keys only: SCREEN_WORDS is a 
     assert.ok(hasWord(w) || WORD_KEYS.has(w), `${s.id}: ${w}`);
   }
   // the law and the risk (R16, R17) and the design's words for them
+  const action = SCREENS.find((s) => s.id === "action");
+  assert.ok(action, "the action screen is registered");
   for (const k of ["law.title", "law.help", "law.stated", "law.undetermined", "law.change", "law.proposed", "law.proposal.not", "law.propose",
     "risk.title", "risk.help", "risk.tier", "risk.tier.1", "risk.tier.2", "risk.tier.3", "risk.tier.undetermined", "risk.set", "risk.revise", "risk.proposed",
-    "risk.proposal", "risk.proposal.not"]) assert.ok(SCREENS.find((s) => s.id === "action").words.includes(k), k);
+    "risk.proposal", "risk.proposal.not"]) assert.ok(action.words.includes(k), k);
 });
 
 test("R19: over fixtures, what a screen draws for a sample of its keys equals word(key, vars): the plan's, the action's and the matter's", async () => {
+  /* each sample is a key and the values it is filled with, if any */
+  /** @type {[string, WordVars?][]} */
+  const planKeys = [["screen.plan.options"], ["screen.plan.col.category"], ["screen.plan.matter.n", { n: "2" }], ["screen.plan.category.awareness"]];
+  /** @type {[string, WordVars?][]} */
+  const actionKeys = [["law.title"], ["risk.title"], ["screen.action.dates"], ["screen.action.replies"], ["screen.action.to", { office: "City Clerk, Office of the City Clerk" }]];
+  /** @type {[string, WordVars?][]} */
+  const matterKeys = [["screen.matter.determination"], ["screen.matter.escalation"], ["screen.matter.stage.4"]];
   const plan = await open(ROUTES.plan, DATA_PLANE);
-  for (const [k, v] of [["screen.plan.options"], ["screen.plan.col.category"], ["screen.plan.matter.n", { n: "2" }], ["screen.plan.category.awareness"]])
+  for (const [k, v] of planKeys)
     assert.ok(text(plan).includes(W(k, v)), k);
   const act = await open(ROUTES.action, DATA_PLANE);
-  for (const [k, v] of [["law.title"], ["risk.title"], ["screen.action.dates"], ["screen.action.replies"], ["screen.action.to", { office: "City Clerk, Office of the City Clerk" }]])
+  for (const [k, v] of actionKeys)
     assert.ok(text(act).includes(W(k, v)), k);
   const matter = await open(ROUTES.matter, DATA_PLANE);
-  for (const [k, v] of [["screen.matter.determination"], ["screen.matter.escalation"], ["screen.matter.stage.4"]]) assert.ok(text(matter).includes(W(k, v)), k);
+  for (const [k, v] of matterKeys) assert.ok(text(matter).includes(W(k, v)), k);
   // and a key setup-words does not hold is no word: word() throws, and so no screen can draw it
   assert.throws(() => word("screen.action.noSuchSentence"), /UNKNOWN_WORD/);
 });
@@ -175,7 +192,7 @@ test("R7 (interface-shell R10): a failed read is drawn as failed, never as empty
   const fail = refused("STORE_DID_NOT_ANSWER", null, 502);
   for (const [id, path] of Object.entries(ROUTES)) {
     const p = await open(path, Object.fromEntries(Object.keys(DATA_PLANE).map((k) => [k, fail])));
-    const states = main(p).querySelectorAll("[data-state]").map((e) => e.getAttribute("data-state"));
+    const states = main(p).querySelectorAll("[data-state]").map((/** @type {Element} */ e) => e.getAttribute("data-state"));
     assert.ok(states.includes("failed"), `${id} draws its failed read as failed`);
   }
 });
@@ -207,6 +224,7 @@ test("R7: after an act the screen re-reads what it changed: an act names only it
 });
 
 test("R1–R6 (interface-shell R8): every working screen is drawn under its path, its project's step named by the project's title as read", async () => {
+  /** @type {{[id: string]: string}} */
   const want = { plan: "Projects › Pothole repairs › Action plan", "start-send": "Projects › Pothole repairs › Action plan › Start and send",
     request: "Projects › Pothole repairs › Request records", action: "Projects › Pothole repairs › Action", matter: "Projects › Pothole repairs › Matter" };
   for (const [id, path] of Object.entries(want)) {

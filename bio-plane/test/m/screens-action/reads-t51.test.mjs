@@ -9,8 +9,10 @@ import { SHELL_OPS } from "../../../src/interface-shell/index.mjs";
 import { open, ROUTES, DATA_PLANE, PROJECT, ACTION_ID } from "./page.mjs";
 import { SCREENS } from "../../../src/screens-action/index.mjs";
 
+/** The path of each screen's load, by a name of it. @type {{[id: string]: string}} */
 const PATHS = { ...ROUTES, "request on a project": `/app/request/${PROJECT}`, "plan on a project": `/app/plan/${PROJECT}`, "start-send on an action": `/app/start-send/${ACTION_ID}` };
 /* the ops each load asks for beyond the shell's own, each exactly once (E9, K4557: `projectlist` on the screens that offer the send steps, her place in the action's project) */
+/** @type {{[id: string]: string[]}} */
 const OWN = {
   plan: ["determinations", "list", "memberlist", "plan", "projectquestions", "standards"],
   "start-send": ["affordances", "list", "memberlist", "optionstartpreview", "plan", "projectquestions"],
@@ -35,7 +37,10 @@ for (const id of ["request", "start-send on an action"]) OWN[id] = [...OWN[id], 
 for (const [id, path] of Object.entries(PATHS)) {
   test(`C14 (${id}): the screen asks for each of its reads once, and for none of the frame's again`, async () => {
     const p = await open(path, DATA_PLANE);
-    const own = {}, frame = {};
+    /** @type {{[op: string]: number}} */
+    const own = {};
+    /** @type {{[op: string]: number}} */
+    const frame = {};
     for (const r of p.requests) if (r.op) (SHELL_OPS.includes(r.op) ? frame : own)[r.op] = ((SHELL_OPS.includes(r.op) ? frame : own)[r.op] || 0) + 1;
     assert.deepEqual(Object.keys(own).sort(), OWN[id], "the screen's own reads");
     for (const [op, n] of Object.entries(own)) assert.equal(n, 1, `${op} once, not ${n} times`);

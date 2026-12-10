@@ -5,11 +5,19 @@ import assert from "node:assert/strict";
 import { actionWorld, correspond, counselMatter, openIn } from "./world.mjs";
 import { holdPlacedReleasedAnswers } from "../action-holds/fixtures.mjs";
 import { open, main, text, ops, press, last, ok, refusedIn, button, beside, choose, W, D, DATA_PLANE, ROUTES, ACTION, ACTION_ID, PROJECT, HOLDS_DUE, COUNSEL_PROJECT, NOTICE, PACKET, READER } from "./page.mjs";
+/** @import { Page } from "../interface-shell/harness.mjs" */
+/** @import { Element } from "../interface-shell/dom.mjs" */
+/** @import { WordVars } from "../../../src/setup-words/index.mjs" */
 
-const ROUTES_AT = { hold: (a) => `/app/hold/${a}`, action: (a) => `/app/action/${a}` };
+/** The paths of the hold and action screens for the action `a`. */
+const ROUTES_AT = { hold: (/** @type {string} */ a) => `/app/hold/${a}`, action: (/** @type {string} */ a) => `/app/action/${a}` };
+/** Asserts the page draws the word `key` (with `vars`). @param {Page} p @param {string} key @param {WordVars} [vars] */
 const said = (p, key, vars) => assert.ok(text(p).includes(W(key, vars)), key);
+/** Asserts the page does not draw the word `key` (with `vars`). @param {Page} p @param {string} key @param {WordVars} [vars] */
 const unsaid = (p, key, vars) => assert.ok(!text(p).includes(W(key, vars)), key);
-const section = (p, titleKey) => main(p).querySelectorAll("section.cs-section").find((s) => (s.querySelector("h2") || { textContent: "" }).textContent.trim() === W(titleKey));
+/** The main region's section headed by the word `titleKey`, if one is drawn. @param {Page} p @param {string} titleKey */
+const section = (p, titleKey) => main(p).querySelectorAll("section.cs-section").find((/** @type {Element} */ s) => (s.querySelector("h2") || { textContent: "" }).textContent.trim() === W(titleKey));
+/** The text drawn in the slot beside the act button `b`. @param {Page} p @param {Element} b @returns {string} */
 const slot = (p, b) => text(p, p.root().querySelector(`[data-slot="${b.getAttribute("data-ai")}"]`));
 
 test("R32: `hold` reads `holdsdue` for where the pressure arrived (a reply, a docket entry, pressure outside any action) and the counsel matters from `projectlist`, each marked with no hold placed", async () => {
@@ -30,7 +38,7 @@ test("R32: `hold` reads `holdsdue` for where the pressure arrived (a reply, a do
 test("R32: the docket marks and counsel matters are places the hold may be placed at", async () => {
   const p = await open(ROUTES.hold, DATA_PLANE);
   const docket = JSON.stringify({ project: PROJECT, from: { docket_entry: "DKT-2026-1" } });
-  const sel = p.doc.getElementById("hold-for").querySelectorAll("option").map((o) => o.value);
+  const sel = p.doc.getElementById("hold-for").querySelectorAll("option").map((/** @type {Element} */ o) => o.value);
   assert.ok(sel.includes(docket) && sel.includes(JSON.stringify({ project: COUNSEL_PROJECT })), "docket marks and counsel matters are places too");
 });
 
@@ -40,7 +48,7 @@ test("R32: placing the hold sends the place chosen and the reason, any projects 
   const ord = await correspond(me, action, "received", { pressure: { kind: "legal", note: "a letter from the city's counsel" } });
   const counsel = await counselMatter(world, me);
   const p = await openIn(world, me, ROUTES_AT.hold(action));
-  assert.deepEqual(ops(p).filter((o) => o === "actionhold"), ["actionhold"]);
+  assert.deepEqual(ops(p).filter((/** @type {string} */ o) => o === "actionhold"), ["actionhold"]);
   said(p, "screen.hold.who");
   assert.ok(text(p).includes(W("screen.hold.nohold")), "no hold is placed yet");
   await press(p, "actionhold", { values: { "hold-reason": "a claim is coming" }, reason: "x" });
@@ -49,7 +57,7 @@ test("R32: placing the hold sends the place chosen and the reason, any projects 
   assert.equal(p.doc.querySelectorAll('[data-shell="confirm"]').length, 0, "control: no approval is asked");
   assert.deepEqual((await me.read("holdsdue", { query: { limit: "500" } })).items.filter((m) => m.arrived.action), [], "the store now holds it: nothing on the action still wants a hold");
   assert.ok(!text(p).includes(W("screen.hold.nohold")), "the page re-read what still wants a hold");
-  const sel = p.doc.getElementById("hold-for").querySelectorAll("option").map((o) => o.value);
+  const sel = p.doc.getElementById("hold-for").querySelectorAll("option").map((/** @type {Element} */ o) => o.value);
   assert.ok(sel.includes(JSON.stringify({ project: counsel })), "a counsel matter is a place too");
   await press(p, "actionhold", { values: { "hold-for": JSON.stringify({ project: counsel }), "hold-reason": "the owner's lawyer wrote" }, reason: "x" });
   assert.deepEqual([last(p, "actionhold").body.project, last(p, "actionhold").body.reason], [counsel, "the owner's lawyer wrote"]);
@@ -80,15 +88,17 @@ test("R32 (A1): a reply's hold, placed by the real `actionhold`, is no longer a 
   assert.equal(placed.hold, "in_place");
   const place = JSON.stringify({ target: action, ord });
   const p = await openIn(world, me, ROUTES_AT.hold(action));
-  const placing = p.doc.getElementById("hold-for") ? p.doc.getElementById("hold-for").querySelectorAll("option").map((o) => o.value) : [];
+  const placing = p.doc.getElementById("hold-for") ? p.doc.getElementById("hold-for").querySelectorAll("option").map((/** @type {Element} */ o) => o.value) : [];
   assert.ok(!placing.includes(place), "control: the place that holds a hold is not offered to place one");
-  const releasing = p.doc.getElementById("hold-release-for").querySelectorAll("option").map((o) => o.value);
+  const releasing = p.doc.getElementById("hold-release-for").querySelectorAll("option").map((/** @type {Element} */ o) => o.value);
   assert.ok(releasing.includes(place), "the reply's hold is offered to release");
   assert.equal(p.byOp("actionholdpreview").length, 0, "nothing is previewed until a place is chosen");
   await choose(p, "hold-release-for", place);
   const preview = p.byOp("actionholdpreview");
   assert.equal(preview.length, 1, "what the release restarts is read first");
-  assert.deepEqual([preview[0].query.target, String(preview[0].query.ord)], [action, String(ord)]);
+  const [asked] = preview;
+  assert.ok(asked, "the preview is read");
+  assert.deepEqual([asked.query.target, String(asked.query.ord)], [action, String(ord)]);
   said(p, "consequence.actionholdrelease");
   const title = ((await me.read("list", { query: { type: "project", limit: "500" } })).bundles.find((b) => b.bundle_id === project) || {}).title;
   assert.ok(title && main(p).querySelector("ul.mk-list").textContent.includes(title), "the project whose deletion restarts is named: " + title);
@@ -99,7 +109,7 @@ test("R32 (A1): a reply's hold, placed by the real `actionhold`, is no longer a 
   assert.equal(after.hold, "released", "the store holds it released");
   const again = await openIn(world, me, ROUTES_AT.hold(action));
   const left = again.doc.getElementById("hold-release-for");
-  assert.ok(!left || !left.querySelectorAll("option").some((o) => o.value === place), "a hold that was released is no longer offered to release");
+  assert.ok(!left || !left.querySelectorAll("option").some((/** @type {Element} */ o) => o.value === place), "a hold that was released is no longer offered to release");
 });
 
 test("R32 (B46, action-holds R22): a hold placed from a docket mark is listed in place from `holdsplaced`, previewed and released with the body that placed it (`from` included), and then listed released", async () => {
@@ -108,10 +118,13 @@ test("R32 (B46, action-holds R22): a hold placed from a docket mark is listed in
   const p = await open(ROUTES.hold, { ...DATA_PLANE, holdsplaced: () => ok(released ? f.after : f.placed), actionholdpreview: ok(f.preview), actionholdrelease: () => { released = true; return ok(f.released); } });
   const place = JSON.stringify({ project: f.body.project, from: f.body.from });
   const choice = () => p.doc.getElementById("hold-release-for");
-  assert.ok(choice().querySelectorAll("option").some((o) => o.value === place), "the docket mark's hold is offered to release, as it was placed");
+  assert.ok(choice().querySelectorAll("option").some((/** @type {Element} */ o) => o.value === place), "the docket mark's hold is offered to release, as it was placed");
   assert.equal(p.byOp("actionholdpreview").length, 0);
   await choose(p, "hold-release-for", place);
-  const q = p.byOp("actionholdpreview")[0].query;
+  const [asked] = p.byOp("actionholdpreview");
+  assert.ok(asked, "the preview is read");
+  const q = asked.query;
+  assert.ok(q.from !== undefined, "the preview names the place it was placed from");
   assert.deepEqual([q.project, JSON.parse(q.from)], [f.body.project, f.body.from], "the preview is asked with the placing body");
   said(p, "consequence.actionholdrelease");
   assert.ok(main(p).querySelector("ul.mk-list"), "what it restarts is named");
@@ -120,7 +133,7 @@ test("R32 (B46, action-holds R22): a hold placed from a docket mark is listed in
   assert.deepEqual([b.project, b.from, b.reason], [f.body.project, f.body.from, "no longer needed"]);
   assert.equal(f.after.items[0].hold, "released", "the owner then lists the place released");
   assert.equal(p.byOp("holdsplaced").length, 2, "the page re-read the places held");
-  assert.ok(!(choice() && choice().querySelectorAll("option").some((o) => o.value === place)), "a released place is no longer offered to release");
+  assert.ok(!(choice() && choice().querySelectorAll("option").some((/** @type {Element} */ o) => o.value === place)), "a released place is no longer offered to release");
 });
 
 test("R32: pressure that arrived outside any action is recorded in a project, creating no action; `actionhold` is no longer drawn on `action`", async () => {
@@ -137,10 +150,11 @@ test("R32: pressure that arrived outside any action is recorded in a project, cr
   const q = await openIn(world, me, ROUTES_AT.action(action));
   assert.ok(!ops(q).includes("actionhold"));
   const r = await open(ROUTES.hold, { ...DATA_PLANE, whoami: ok(READER) });
-  assert.deepEqual(ops(r).filter((o) => ["actionhold", "pressurerecord"].includes(o)), [], "a member who may not act is offered neither");
+  assert.deepEqual(ops(r).filter((/** @type {string} */ o) => ["actionhold", "pressurerecord"].includes(o)), [], "a member who may not act is offered neither");
 });
 
-/** The notice screen at a place: a reply of a real action holding a legal-pressure mark, the hold placed on it unless `held` is false. */
+/** The notice screen at a place: a reply of a real action holding a legal-pressure mark, the hold placed on it unless `held` is false.
+ *  @param {{held?: boolean}} [options] */
 async function noticeAt({ held = true } = {}) {
   const { world, me, action } = await actionWorld();
   await correspond(me, action, "sent");
@@ -158,7 +172,7 @@ test("R33: 'Prepare the notice' fills the field with the notice as prepared, edi
   const prepared = await me.act("holdnoticeprepare", { body: { place, reason: "x" } });
   assert.ok(prepared.text.length > 0);
   assert.equal(p.doc.getElementById("hold-notice").value, prepared.text);
-  assert.deepEqual(p.requests.filter((r) => ["holdnoticesent", "actionhold", "filingsent"].includes(r.op)), [], "no other act");
+  assert.deepEqual(p.requests.filter((r) => r.op !== null && ["holdnoticesent", "actionhold", "filingsent"].includes(r.op)), [], "no other act");
   said(p, "screen.holdnotice.released");
   const open2 = await noticeAt({ held: false });
   const r = await openIn(open2.world, open2.me, open2.path);
@@ -189,7 +203,7 @@ test("R34: the counsel packet: its two names, the purpose, the reason; counsel r
   const hi = await open(ROUTES.counsel, { ...DATA_PLANE, action: ok({ ...ACTION, risk_tier: "undetermined" }) });
   said(hi, "screen.counsel.who.required");
   const opts = p.doc.getElementById("cp-purpose").querySelectorAll("option");
-  assert.deepEqual(opts.map((o) => o.value), ["claim", "defence"]);
+  assert.deepEqual(opts.map((/** @type {Element} */ o) => o.value), ["claim", "defence"]);
   assert.equal(p.doc.getElementById("cp-reason").getAttribute("maxlength"), "2000");
   await press(p, "counselpacket", { values: { "cp-name": "Priya Shah", "cp-org": "Tenant Law Center", "cp-reason": "The owner's lawyer has written to us." }, reason: "x" });
   assert.deepEqual(last(p, "counselpacket").body, { action: ACTION_ID, reason: "The owner's lawyer has written to us.", purpose: "claim", counsel: { name: "Priya Shah", organisation: "Tenant Law Center" } });
@@ -220,10 +234,10 @@ test("R32 (diagnosis 11 §16): each place in 'The hold is for' is named by its m
     { arrived: { action: ACTION_ID, ord: 1 }, project: PROJECT, note: "the city's counsel wrote", marked_by: "member:mai", marked_at: day },
     { arrived: { action: ACTION_ID, ord: 2 }, project: PROJECT, note: "the landlord's lawyer called", marked_by: "member:dev", marked_at: day }] };
   const p = await open(ROUTES.hold, { ...DATA_PLANE, holdsdue: ok(due) });
-  const texts = p.doc.getElementById("hold-for").querySelectorAll("option").map((o) => o.textContent.trim()).slice(0, 2);
+  const texts = p.doc.getElementById("hold-for").querySelectorAll("option").map((/** @type {Element} */ o) => o.textContent.trim()).slice(0, 2);
   assert.equal(new Set(texts).size, 2, JSON.stringify(texts));
   assert.ok(texts[0].includes("the city's counsel wrote") && texts[0].includes(D(day)) && texts[1].includes("the landlord's lawyer called"), JSON.stringify(texts));
   // control: a mark with no note is named by its day alone
   const q = await open(ROUTES.hold, { ...DATA_PLANE, holdsdue: ok({ ...due, items: [{ ...due.items[0], note: "" }] }) });
-  assert.deepEqual(q.doc.getElementById("hold-for").querySelectorAll("option").map((o) => o.textContent.trim()).slice(0, 1), [D(day)]);
+  assert.deepEqual(q.doc.getElementById("hold-for").querySelectorAll("option").map((/** @type {Element} */ o) => o.textContent.trim()).slice(0, 1), [D(day)]);
 });

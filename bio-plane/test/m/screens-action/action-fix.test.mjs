@@ -6,8 +6,13 @@ import assert from "node:assert/strict";
 import { clockWorld, openIn } from "./world-B.mjs";
 import { SCREENS, open, main, text, ops, press, last, ok, beside, button, refusedIn, W, D, hasWord, DATA_PLANE, ROUTES, ACTION, ACTION_ID, FILINGS, PROFILES, draft, FILING, AFFORDANCES } from "./page.mjs";
 import { DECLARED_FIELDS } from "./declared.mjs";
+/** @import { Page } from "../interface-shell/harness.mjs" */
+/** @import { Element } from "../interface-shell/dom.mjs" */
+/** @import { WordVars } from "../../../src/setup-words/index.mjs" */
 
+/** Asserts the page draws the word `key` (with `vars`). @param {Page} p @param {string} key @param {WordVars} [vars] */
 const said = (p, key, vars) => assert.ok(text(p).includes(W(key, vars)), key);
+/** The reference card in the main region that opens the screen `screen`, or null. @param {Page} p @param {string} screen */
 const door = (p, screen) => main(p).querySelector(`[data-list="${screen}"] a[data-screen="${screen}"]`);
 
 test("R37: a sent action with no clock entry draws a reference to `due-date` for it, with the card's name and purpose; control: with entries the dates link as before and no such reference is added", async () => {
@@ -63,9 +68,9 @@ test("R38: the reply form sends actioncorrespond with each field under the name 
     stage: "denial", outcome: "denied", exemptions: "Gov. Code 7923.600", due_cite: "Gov. Code § 7922.535(b)", due_by: "2026-10-26" });
   for (const name of Object.keys(sent)) assert.ok(DECLARED_FIELDS("actioncorrespond").includes(name), `${name} is declared`);
   // the stage and outcome words are the design's where it holds them
-  const stage = q.doc.getElementById("reply-stage").querySelectorAll("option").map((o) => o.textContent.trim());
+  const stage = q.doc.getElementById("reply-stage").querySelectorAll("option").map((/** @type {Element} */ o) => o.textContent.trim());
   assert.ok(stage.includes(W("screen.action.decision.on.a.fee.waiver")), "a stage with a key is drawn by it");
-  assert.ok(q.doc.getElementById("reply-outcome").querySelectorAll("option").map((o) => o.textContent.trim()).includes(W("screen.action.no.such.records.exist")));
+  assert.ok(q.doc.getElementById("reply-outcome").querySelectorAll("option").map((/** @type {Element} */ o) => o.textContent.trim()).includes(W("screen.action.no.such.records.exist")));
   // a silence takes its day alone
   const s = await open(ROUTES.action, { ...DATA_PLANE, actioncorrespond: ok({}) });
   await press(s, "actioncorrespond", { reason: "none came", values: { "reply-dir": "no_response", "reply-at": "2026-10-14", "reply-account": "ignored" } });
@@ -111,11 +116,11 @@ test("R52 (L21): after `reminderset` the entry shows the day the member set, by 
 
 test("R54, R59 (E3; DEC-439 E H1b): 'Change the law…' and 'Propose another law…' share one list of laws (`law.pick`) drawn once with both acts under it; each act sends the chosen law with the fields its owner declares; control: no laws draws neither act", async () => {
   const p = await open(ROUTES.action, { ...DATA_PLANE, actionlaws: ok({}), actionlawspropose: ok({}) });
-  const picks = main(p).querySelectorAll("select").filter((s) => s.id === "law-pick");
+  const picks = main(p).querySelectorAll("select").filter((/** @type {Element} */ s) => s.id === "law-pick");
   assert.equal(picks.length, 1, "one list");
   const label = main(p).querySelector('label[for="law-pick"]');
   assert.ok(label && label.textContent.includes(W("law.pick")), "its label is the pick key");
-  assert.deepEqual(ops(p).filter((o) => o === "actionlaws" || o === "actionlawspropose"), ["actionlaws", "actionlawspropose"], "both acts, once each");
+  assert.deepEqual(ops(p).filter((/** @type {string} */ o) => o === "actionlaws" || o === "actionlawspropose"), ["actionlaws", "actionlawspropose"], "both acts, once each");
   await press(p, "actionlaws", { values: { "law-pick": "Mun. Code § 2.20.230" } });
   await press(p, "actionlawspropose", { values: { "law-pick": "Mun. Code § 2.20.230" } });
   for (const op of ["actionlaws", "actionlawspropose"]) {
@@ -131,7 +136,9 @@ test("R54, R59 (E3; DEC-439 E H1b): 'Change the law…' and 'Propose another law
 });
 
 test("R37, R38, R40, R43, R52, R54 (R19): each key the new lines name is a word of setup-words, on the screen that draws it", () => {
-  const words = new Set(SCREENS.find((s) => s.id === "action").words);
+  const action = SCREENS.find((s) => s.id === "action");
+  assert.ok(action, "the action screen is registered");
+  const words = new Set(action.words);
   for (const k of ["screen.due-date.name", "screen.due-date.purpose", "screen.counsel.name", "screen.counsel.purpose", "screen.start-send.name", "screen.start-send.purpose", "law.pick",
     "screen.action.the.day.it.came.or.the", "screen.action.who.it.came.from", "screen.action.your.account.of.the.reply", "screen.action.what.kind.of.reply",
     "screen.action.what.the.office.decided", "screen.action.the.exemptions.the.office.cites", "screen.action.the.office.says.it.will.answer",

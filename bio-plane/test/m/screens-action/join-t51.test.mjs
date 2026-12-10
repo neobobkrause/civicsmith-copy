@@ -7,6 +7,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { open, main, text, ops, press, button, last, ok, W, DATA_PLANE, ROSTER, PROJECT, ACTION_ID, ACTION, FILING, FILINGS, READ, draft, ACTIONS } from "./page.mjs";
+/** @import { Page } from "../interface-shell/harness.mjs" */
 
 const NOT_JOINED = "refusal.PROJECT_ACT_NOT_A_PARTICIPANT.invited";
 const FOLD_HEAD = "screen.projectact.invited.head";
@@ -16,8 +17,10 @@ const ACTION_PAGE = `/app/action/${ACTION_ID}`;
 const APPROVED = { approved_by: "member:mai", at: "x", sha: "s" };
 const SENT = { ord: 1, sent_on: "2026-10-10", reference: "R-12" };
 
-/** `projectlist` with the viewer's own state in the action's project (`participation`, project-roster R34). */
+/** `projectlist` with the viewer's own state in the action's project (`participation`, project-roster R34; null: no participant).
+ *  @param {string | null} participation */
 const standing = (participation) => ok({ ...ROSTER, projects: ROSTER.projects.map((r) => (r.id === PROJECT ? { ...r, participation } : r)) });
+/** The data plane with the viewer's `participation` in the action's project, and `more` over it. @param {string | null} participation */
 const planeAt = (participation, more = {}) => ({ ...DATA_PLANE, projectlist: standing(participation), ...more });
 
 /** The steps of the send screens by the draft the action holds: the draft, and what a joined member is offered at that step. */
@@ -28,11 +31,14 @@ const STEPS = {
   send: { drafts: [draft({ approval: APPROVED })], offered: ["filingrecordsent", "templatesave"] },
   sent: { drafts: [draft({ approval: APPROVED, sending: SENT })], offered: ["templatesave"] },
 };
+/** `planeAt` with the action holding the draft of the send step `step`, a name of `STEPS`. @param {string | null} participation @param {string} step */
 const stepPlane = (participation, step, more = {}) => planeAt(participation, { filingread: ok(READ()), filingsfor: () => ok(FILINGS(STEPS[step].drafts)), ...more });
 const WEIGHTY = ["communicationprepare", "filingprepare", "filingapprove", "filingsecondapprove", "filingrecordsent", "templatesave"];
+/** The weighty acts the page sent. @param {Page} p */
 const writes = (p) => p.requests.filter((r) => r.op && WEIGHTY.includes(r.op));
 
-/** The design's fold is drawn (its summary, the sentence and Join in place, no link to the project's page), no weighty act is drawn or sent. */
+/** The design's fold is drawn (its summary, the sentence and Join in place, no link to the project's page), no weighty act is drawn or sent.
+ *  `what` names the case in each assertion. @param {Page} p @param {string} what @returns {void} */
 function told(p, what) {
   const fold = main(p).querySelector("details[data-gap=join]");
   assert.ok(fold, `${what}: the fold`);
@@ -44,7 +50,7 @@ function told(p, what) {
   assert.equal(writes(p).length, 0, `${what}: nothing sent`);
 }
 
-for (const step of Object.keys(STEPS)) {
+for (const step of ["prepare", "approve", "second", "send", "sent"]) {
   test(`E9 (R3, R48): on start-send, at the "${step}" step an invited member is told she must join first and is offered none of the steps; control: a joined member is offered them`, async () => {
     const invited = await open(STEP2, stepPlane("invited", step));
     told(invited, `start-send/${step}`);
@@ -91,7 +97,7 @@ test("E9 (R5, R43, R48): on action, an invited member is given the sentence in p
 });
 
 test("E9 (R30): on the Action dashboard an invited member is not offered the approval of a prepared text; she is given the action, where she is told; control: a joined member is", async () => {
-  const plane = (state) => planeAt(state, { actions: ok({ ...ACTIONS, items: ACTIONS.items.slice(0, 1) }), filingsfor: () => ok(FILINGS([draft()])) });
+  const plane = (/** @type {string} */ state) => planeAt(state, { actions: ok({ ...ACTIONS, items: ACTIONS.items.slice(0, 1) }), filingsfor: () => ok(FILINGS([draft()])) });
   const invited = await open("/app/dash-action", plane("invited"));
   assert.ok(!button(invited, "filingapprove"), "no approval");
   assert.ok(main(invited).querySelector(`a[href="/app/action/${ACTION_ID}"]`), "the action opens");
@@ -100,15 +106,15 @@ test("E9 (R30): on the Action dashboard an invited member is not offered the app
 
 /* ---------- the door to accept, in place (G52, K4686) ---------- */
 
-/** A plane whose `projectlist` answers `invited` until `projectjoin` is sent, then `joined`: the screen's own re-read shows the change. */
+/** A plane whose `projectlist` answers `invited` until `projectjoin` is sent, then `joined`: the screen's own re-read shows the change.
+ *  @param {string} step the send step, a name of `STEPS` */
 function joining(step, more = {}) {
   let place = "invited";
-  const plane = stepPlane("invited", step, more);
-  plane.projectlist = () => standing(place);
-  plane.projectjoin = () => { place = "joined"; return ok({ ok: true }); };
-  return plane;
+  return { ...stepPlane("invited", step, more), projectlist: () => standing(place), projectjoin: () => { place = "joined"; return ok({ ok: true }); } };
 }
 const unsentAction = { ...ACTION, correspondence: [], entries: [] };
+/** Each screen the fold is on: its id, its path, the send step, the plane's other answers, and the act it offers a joined member.
+ *  @type {[string, string, string, Readonly<{[op: string]: unknown}>, (p: Page) => unknown][]} */
 const SCREENS_AT = [
   ["start-send", STEP2, "prepare", {}, (p) => button(p, "communicationprepare")],
   ["request", REQUEST, "prepare", {}, (p) => button(p, "communicationprepare")],

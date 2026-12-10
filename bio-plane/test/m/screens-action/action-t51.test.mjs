@@ -3,10 +3,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { open, main, text, ops, press, last, ok, refusedIn, button, W, D, DATA_PLANE, ROUTES, ACTION, ACTION_ID, PRESSURE, PROJECT, TEMPLATES, GUIDES, FACTS, READER, RO } from "./page.mjs";
+/** @import { Page } from "../interface-shell/harness.mjs" */
+/** @import { Element } from "../interface-shell/dom.mjs" */
+/** @import { WordVars } from "../../../src/setup-words/index.mjs" */
 
+/** Asserts the page draws the word `key` (with `vars`). @param {Page} p @param {string} key @param {WordVars} [vars] */
 const said = (p, key, vars) => assert.ok(text(p).includes(W(key, vars)), key);
+/** Asserts the page does not draw the word `key` (with `vars`). @param {Page} p @param {string} key @param {WordVars} [vars] */
 const unsaid = (p, key, vars) => assert.ok(!text(p).includes(W(key, vars)), key);
-const section = (p, titleKey) => main(p).querySelectorAll("section.cs-section").find((s) => (s.querySelector("h2") || { textContent: "" }).textContent.trim() === W(titleKey));
+/** The main region's section headed by the word `titleKey`, if one is drawn. @param {Page} p @param {string} titleKey */
+const section = (p, titleKey) => main(p).querySelectorAll("section.cs-section").find((/** @type {Element} */ s) => (s.querySelector("h2") || { textContent: "" }).textContent.trim() === W(titleKey));
 const FUTURE = { ...ACTION, clock: ACTION.clock.map((c) => ({ ...c, date: "2099-10-26" })) };
 const INQ = "INQ-2026-aaaaaaaaaaaaaaaa";
 
@@ -23,6 +29,7 @@ test("R26: asked for on an action whose date has not passed, 'Open a question fr
   said(p, "screen.action.ask.done", { project: "Pothole repairs" });
   assert.ok(main(p).querySelector(`a[href="/app/question/${INQ}"]`));
 });
+/** Whether the field `id`'s container draws `label`. @param {Page} p @param {string} id @param {string} label @returns {boolean} */
 const hasLabel = (p, id, label) => p.doc.getElementById(id).parentNode.textContent.includes(label);
 
 test("R26: control: an empty question is refused in place and sends nothing; an action in no project draws `refusal.ACTION_NO_PROJECT`", async () => {
@@ -43,7 +50,9 @@ test("R27: a member who may read and not act reads the kit's sentence with the s
   const q = await open(ROUTES.action, DATA_PLANE);
   assert.ok(!text(q).includes(RO("action")));
   assert.ok(ops(q).length > 5, "she sees her acts");
-  for (const id of ["plan", "request", "matter", "start-send"]) {
+  /** @type {readonly ("plan" | "request" | "matter" | "start-send")[]} */
+  const others = ["plan", "request", "matter", "start-send"];
+  for (const id of others) {
     const s = await open(ROUTES[id], { ...DATA_PLANE, whoami: ok(READER) });
     assert.ok(text(s).includes(RO(id)), `${id} follows the same rule`);
   }
@@ -51,7 +60,9 @@ test("R27: a member who may read and not act reads the kit's sentence with the s
 
 test("R31: 'How this kind of action goes' draws each route with what to expect and its source, the profile's first and unranked, a group's guide marked by who approved it and when; the act reads again", async () => {
   const p = await open(ROUTES.action, DATA_PLANE);
-  assert.equal(p.byOp("procedureguides")[0].query.kind, ACTION.kind);
+  const [guides] = p.byOp("procedureguides");
+  assert.ok(guides, "the guides are read");
+  assert.equal(guides.query.kind, ACTION.kind);
   const s = section(p, "screen.action.guide.heading");
   assert.ok(s, "the section");
   const t = s.textContent.replace(/\s+/g, " ");
@@ -78,7 +89,9 @@ test("R31: 'Templates for this action' draws each offered template with who appr
   assert.ok(t.includes("@records-request") && t.includes(W("screen.action.templates.notyet")));
   for (const k of ["screen.action.templates.own", "screen.action.templates.never"]) assert.ok(t.includes(W(k)), k);
   assert.ok(s.querySelector(`a[href="/app/request/${ACTION_ID}"]`).textContent.includes(W("act.communicationprepare.label.request")));
-  assert.equal(p.byOp("templatesforaction")[0].query.action, ACTION_ID, "only after the action exists, called with the action");
+  const [templates] = p.byOp("templatesforaction");
+  assert.ok(templates, "the templates are read");
+  assert.equal(templates.query.action, ACTION_ID, "only after the action exists, called with the action");
   const court = await open(ROUTES.action, { ...DATA_PLANE, templatesforaction: ok({ ...TEMPLATES, versions: [], not_offered: [], court_petition: true }) });
   const c = section(court, "screen.action.templates.heading");
   assert.ok(c.textContent.includes(W("screen.action.templates.nocourt")));
@@ -86,12 +99,14 @@ test("R31: 'Templates for this action' draws each offered template with who appr
 });
 
 test("R31: 'Pressure on this action' draws a legal mark with its date and that no hold is placed, the profile's fact once with its source, the doors to `hold` and `grouprules`; control: no mark, no fact", async () => {
+  const [fact] = FACTS;
+  assert.ok(fact, "the profile's fact");
   const p = await open(ROUTES.action, { ...DATA_PLANE, pressurefor: ok({ ...PRESSURE, facts: FACTS }) });
   const s = section(p, "screen.action.pressuremarks");
   const t = s.textContent.replace(/\s+/g, " ");
   assert.ok(t.includes(W("screen.action.legalmark", { member: "mai" })) && t.includes(D("2026-10-04")) && t.includes(W("screen.action.holdnone")));
-  assert.ok(t.includes(FACTS[0].statement) && t.includes("Code Civ. Proc. § 425.16"), "the profile's fact, with its source");
-  assert.equal(t.split(FACTS[0].statement).length, 2, "once");
+  assert.ok(t.includes(fact.statement) && t.includes("Code Civ. Proc. § 425.16"), "the profile's fact, with its source");
+  assert.equal(t.split(fact.statement).length, 2, "once");
   assert.ok(t.includes(W("screen.action.profilefact.from")) && t.includes(W("screen.action.profilefact.shown")) && t.includes(W("guide.procedure.legalinfo")));
   assert.equal(s.querySelector(`a[href="/app/hold/${ACTION_ID}"]`).textContent, W("screen.action.hold.link"));
   assert.equal(s.querySelector(`a[href="/app/grouprules/"]`).textContent, W("screen.action.rule.link"));
@@ -100,7 +115,7 @@ test("R31: 'Pressure on this action' draws a legal mark with its date and that n
   unsaid(held, "screen.action.holdnone");
   const retaliation = { ...PRESSURE.items[0], kind: "retaliation", hold: null };
   const r = await open(ROUTES.action, { ...DATA_PLANE, pressurefor: ok({ ...PRESSURE, items: [retaliation], facts: [] }) });
-  assert.ok(!text(r).includes(FACTS[0].statement), "control: a retaliation mark alone draws no fact");
+  assert.ok(!text(r).includes(fact.statement), "control: a retaliation mark alone draws no fact");
   assert.equal(main(r).querySelector(`a[href="/app/hold/${ACTION_ID}"]`), null, "nor the door to a hold");
   const none = await open(ROUTES.action, { ...DATA_PLANE, pressurefor: ok({ ...PRESSURE, items: [], facts: [] }) });
   assert.equal(section(none, "screen.action.pressuremarks"), undefined, "an action with no mark draws no pressure fact");

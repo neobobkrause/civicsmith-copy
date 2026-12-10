@@ -3,10 +3,17 @@ import test from "node:test";
 import { actionWorld, clockWorld, correspond, inWorld, openIn, plannedIn } from "./world-B.mjs";
 import assert from "node:assert/strict";
 import { open, main, text, ops, press, last, ok, W, D, DATA_PLANE, ROUTES, ACTION, ACTION_ID, ACTIONS, PLAN, PROJECT, FILINGS, draft, FILING, READER, RO } from "./page.mjs";
+/** @import { Page } from "../interface-shell/harness.mjs" */
+/** @import { Element } from "../interface-shell/dom.mjs" */
+/** @import { WordVars } from "../../../src/setup-words/index.mjs" */
 
+/** Asserts the page draws the word `key` (with `vars`). @param {Page} p @param {string} key @param {WordVars} [vars] */
 const said = (p, key, vars) => assert.ok(text(p).includes(W(key, vars)), key);
+/** Asserts the page does not draw the word `key` (with `vars`). @param {Page} p @param {string} key @param {WordVars} [vars] */
 const unsaid = (p, key, vars) => assert.ok(!text(p).includes(W(key, vars)), key);
-const section = (p, titleKey) => main(p).querySelectorAll("section.cs-section").find((s) => (s.querySelector("h2") || { textContent: "" }).textContent.trim() === W(titleKey));
+/** The main region's section headed by the word `titleKey`, if one is drawn. @param {Page} p @param {string} titleKey */
+const section = (p, titleKey) => main(p).querySelectorAll("section.cs-section").find((/** @type {Element} */ s) => (s.querySelector("h2") || { textContent: "" }).textContent.trim() === W(titleKey));
+/** The rows of the dashboard's table. @param {Page} p */
 const rows = (p) => main(p).querySelectorAll("tbody tr");
 const ONE = { ...ACTIONS, items: [ACTIONS.items[0]] };
 // sent on October 2 and not answered: the correspondence holds the sent entry and no reply after it

@@ -5,8 +5,13 @@ import assert from "node:assert/strict";
 import { actionWorld, profiledWorld, question, entityOf, officeFor, suggestingFor, actionsOf, openIn } from "./world-C.mjs";
 import { open, main, text, ops, press, last, ok, refusedIn, button, choose, W, hasWord, DATA_PLANE, ROUTES, ACTION, ACTION_ID, PROJECT, QUESTION, QUESTION_TITLE, AFFORDANCES,
   OFFICES, KINDS, PREVIEW, STAKE, READ, FILINGS, draft, READER, RO } from "./page.mjs";
+/** @import { Page } from "../interface-shell/harness.mjs" */
+/** @import { Element } from "../interface-shell/dom.mjs" */
+/** @import { WordVars } from "../../../src/setup-words/index.mjs" */
 
+/** Asserts the page draws the word `key` (with `vars`). @param {Page} p @param {string} key @param {WordVars} [vars] */
 const said = (p, key, vars) => assert.ok(text(p).includes(W(key, vars)), key);
+/** Asserts the page does not draw the word `key` (with `vars`). @param {Page} p @param {string} key @param {WordVars} [vars] */
 const unsaid = (p, key, vars) => assert.ok(!text(p).includes(W(key, vars)), key);
 const PLANE = { ...DATA_PLANE, addresseesuggest: ok(OFFICES) };
 /** The composer over the real store: a project with a question it draws on, an office the record holds for a subject, the Oakland profile active. */
@@ -19,7 +24,8 @@ async function composer() {
   const path = `/app/actionnew/${w.project}`;
   return { ...w, asked, offered, path, page: (plane = {}) => openIn(w.world, w.me, path, { addresseesuggest: suggestingFor(w.world, w.me, subject), ...plane }) };
 }
-const optionsOf = (p, id) => p.doc.getElementById(id).querySelectorAll("option").map((o) => [o.value, o.textContent.trim()]);
+/** Each option of the choice `id`: its value and its drawn text, trimmed. @param {Page} p @param {string} id @returns {[string, string][]} */
+const optionsOf = (p, id) => p.doc.getElementById(id).querySelectorAll("option").map((/** @type {Element} */ o) => [o.value, o.textContent.trim()]);
 
 test("R24, R28: the kinds offered are the vocabulary's, each in its words (the drawing's last as `screen.actionnew.kind.other`), a profile's own by its label; one with neither is not offered", async () => {
   const p = await open(ROUTES.actionnew, PLANE);
@@ -38,6 +44,7 @@ test("R24, R28: the kinds offered are the vocabulary's, each in its words (the d
 test("R24, R28: a kind a profile defines, offered under the family's words, is drawn in the other screens the same way (the action page, start-send in lower case)", async () => {
   const prof = { ...AFFORDANCES.vocabularies, action_kind_labels: { profile_kind_x: "Hearing statement" } };
   const a = await open(ROUTES.action, { ...DATA_PLANE, action: ok({ ...ACTION, kind: "grand_jury" }), affordances: ok({ vocabularies: prof }) });
+  /** The text of the page's subtitle. @param {Page} x @returns {string} */
   const sub = (x) => text(x, main(x).querySelector("p.mk-sub"));
   assert.ok(sub(a).startsWith(W("screen.action.kind.grand_jury")));
   const b = await open(ROUTES.action, { ...DATA_PLANE, action: ok({ ...ACTION, kind: "profile_kind_x" }), affordances: ok({ vocabularies: prof }) });
@@ -84,7 +91,9 @@ test("R24: 'Start the action' for a kind with an addressee, a leg and a dated en
     "an-due-text": "Referral filed", "an-due-date": "2026-11-15", "an-due-because": "the notice of the draft standard" }, reason: "x" });
   const sent = p.byOp("actioncreate");
   assert.equal(sent.length, 1);
-  const doc = sent[0].body.document;
+  const [created] = sent;
+  assert.ok(created, "the act was sent");
+  const doc = created.body.document;
   for (const piece of ['action_kind: "grand_jury"', 'title: "Refer the closures to the grand jury"', "risk_tier: 2", "project: " + project, "current_state: planned", "  role: " + JSON.stringify(offered.role),
     "  body: " + JSON.stringify(offered.body), "  - target: " + JSON.stringify(asked), '    kind: "rests_on"', "    date: 2026-11-15", '    basis: "the notice of the draft standard"', "    status: pending"])
     assert.ok(doc.includes(piece), piece);
@@ -156,7 +165,7 @@ test("R29: `request` leads to the composer for any other kind, in both of its st
   for (const plane of [none, some]) {
     const p = await open(`/app/request/${PROJECT}`, plane);
     said(p, "screen.request.other");
-    const a = main(p).querySelectorAll("a").find((x) => x.textContent.includes(W("screen.request.other.go")));
+    const a = main(p).querySelectorAll("a").find((/** @type {Element} */ x) => x.textContent.includes(W("screen.request.other.go")));
     assert.equal(a.getAttribute("href"), `/app/actionnew/${PROJECT}`);
     assert.ok(text(p).includes(W("screen.actionnew.name")) && text(p).includes(W("screen.actionnew.purpose")), "its card");
   }
