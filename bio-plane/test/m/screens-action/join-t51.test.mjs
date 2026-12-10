@@ -20,9 +20,11 @@ const SENT = { ord: 1, sent_on: "2026-10-10", reference: "R-12" };
 /** `projectlist` with the viewer's own state in the action's project (`participation`, project-roster R34; null: no participant).
  *  @param {string | null} participation */
 const standing = (participation) => ok({ ...ROSTER, projects: ROSTER.projects.map((r) => (r.id === PROJECT ? { ...r, participation } : r)) });
-/** The data plane with the viewer's `participation` in the action's project, and `more` over it. @param {string | null} participation */
+/** The data plane with the viewer's `participation` in the action's project, and `more` over it.
+ *  @param {string | null} participation @param {Readonly<{[op: string]: unknown}>} [more] */
 const planeAt = (participation, more = {}) => ({ ...DATA_PLANE, projectlist: standing(participation), ...more });
 
+/** A step of the send screens, a name of `STEPS`. @typedef {"prepare" | "approve" | "second" | "send" | "sent"} Step */
 /** The steps of the send screens by the draft the action holds: the draft, and what a joined member is offered at that step. */
 const STEPS = {
   prepare: { drafts: [], offered: ["communicationprepare", "filingprepare"] },
@@ -31,7 +33,8 @@ const STEPS = {
   send: { drafts: [draft({ approval: APPROVED })], offered: ["filingrecordsent", "templatesave"] },
   sent: { drafts: [draft({ approval: APPROVED, sending: SENT })], offered: ["templatesave"] },
 };
-/** `planeAt` with the action holding the draft of the send step `step`, a name of `STEPS`. @param {string | null} participation @param {string} step */
+/** `planeAt` with the action holding the draft of the send step `step`, a name of `STEPS`.
+ *  @param {string | null} participation @param {Step} step @param {Readonly<{[op: string]: unknown}>} [more] */
 const stepPlane = (participation, step, more = {}) => planeAt(participation, { filingread: ok(READ()), filingsfor: () => ok(FILINGS(STEPS[step].drafts)), ...more });
 const WEIGHTY = ["communicationprepare", "filingprepare", "filingapprove", "filingsecondapprove", "filingrecordsent", "templatesave"];
 /** The weighty acts the page sent. @param {Page} p */
@@ -50,17 +53,23 @@ function told(p, what) {
   assert.equal(writes(p).length, 0, `${what}: nothing sent`);
 }
 
-for (const step of ["prepare", "approve", "second", "send", "sent"]) {
-  test(`E9 (R3, R48): on start-send, at the "${step}" step an invited member is told she must join first and is offered none of the steps; control: a joined member is offered them`, async () => {
-    const invited = await open(STEP2, stepPlane("invited", step));
-    told(invited, `start-send/${step}`);
-    for (const state of ["joined", "leaving"]) {
-      const member = await open(STEP2, stepPlane(state, step));
-      assert.ok(!text(member).includes(W(NOT_JOINED)), `${state}: no sentence`);
-      for (const op of STEPS[step].offered) assert.ok(button(member, op), `${state}: ${op} offered at ${step}`);
-    }
-  });
-}
+/** The test of start-send at the send step `step`: an invited member is told she must join first and is offered none of the steps; control: a joined member is offered them.
+ *  @param {Step} step @returns {() => Promise<void>} */
+const atStep = (step) => async () => {
+  const invited = await open(STEP2, stepPlane("invited", step));
+  told(invited, `start-send/${step}`);
+  for (const state of ["joined", "leaving"]) {
+    const member = await open(STEP2, stepPlane(state, step));
+    assert.ok(!text(member).includes(W(NOT_JOINED)), `${state}: no sentence`);
+    for (const op of STEPS[step].offered) assert.ok(button(member, op), `${state}: ${op} offered at ${step}`);
+  }
+};
+/* each send step in order, each test's name written out */
+test('E9 (R3, R48): on start-send, at the "prepare" step an invited member is told she must join first and is offered none of the steps; control: a joined member is offered them', atStep("prepare"));
+test('E9 (R3, R48): on start-send, at the "approve" step an invited member is told she must join first and is offered none of the steps; control: a joined member is offered them', atStep("approve"));
+test('E9 (R3, R48): on start-send, at the "second" step an invited member is told she must join first and is offered none of the steps; control: a joined member is offered them', atStep("second"));
+test('E9 (R3, R48): on start-send, at the "send" step an invited member is told she must join first and is offered none of the steps; control: a joined member is offered them', atStep("send"));
+test('E9 (R3, R48): on start-send, at the "sent" step an invited member is told she must join first and is offered none of the steps; control: a joined member is offered them', atStep("sent"));
 
 test("E9 (R3, R4): the same on request (an action): an invited member drafts nothing; a joined one, an administrator who is no participant, and a member whose place was not read are offered the steps as before", async () => {
   told(await open(REQUEST, stepPlane("invited", "prepare")), "request/prepare");
@@ -107,33 +116,35 @@ test("E9 (R30): on the Action dashboard an invited member is not offered the app
 /* ---------- the door to accept, in place (G52, K4686) ---------- */
 
 /** A plane whose `projectlist` answers `invited` until `projectjoin` is sent, then `joined`: the screen's own re-read shows the change.
- *  @param {string} step the send step, a name of `STEPS` */
+ *  @param {Step} step the send step, a name of `STEPS` @param {Readonly<{[op: string]: unknown}>} [more] */
 function joining(step, more = {}) {
   let place = "invited";
   return { ...stepPlane("invited", step, more), projectlist: () => standing(place), projectjoin: () => { place = "joined"; return ok({ ok: true }); } };
 }
 const unsentAction = { ...ACTION, correspondence: [], entries: [] };
-/** Each screen the fold is on: its id, its path, the send step, the plane's other answers, and the act it offers a joined member.
- *  @type {[string, string, string, Readonly<{[op: string]: unknown}>, (p: Page) => unknown][]} */
-const SCREENS_AT = [
-  ["start-send", STEP2, "prepare", {}, (p) => button(p, "communicationprepare")],
-  ["request", REQUEST, "prepare", {}, (p) => button(p, "communicationprepare")],
-  ["action", ACTION_PAGE, "prepare", { action: ok(unsentAction) }, (p) => main(p).querySelector('[data-list="start-send"]')],
-];
-for (const [id, path, step, more, offered] of SCREENS_AT) {
-  test(`G52 (R3, R4, R5): on ${id}, an invited, not joined member presses Join in the fold; projectjoin is sent with the project, the screen reads her place again and offers the act; control: a joined member sees no fold`, async () => {
-    const plane = joining(step, more);
-    const p = await open(path, plane);
-    told(p, id);
-    assert.ok(!offered(p), `${id}: the act is not offered before the join`);
-    await press(p, "projectjoin");
-    const sent = last(p, "projectjoin");
-    assert.equal(sent.query.projectId, PROJECT, `${id}: projectjoin is sent with the action's project`);
-    assert.equal(p.requests.filter((r) => r.op === "projectjoin").length, 1, `${id}: sent once`);
-    assert.ok(!main(p).querySelector("details[data-gap=join]"), `${id}: no fold once she has joined`);
-    assert.ok(offered(p), `${id}: the act is offered after the join`);
-    assert.equal(writes(p).length, 0, `${id}: joining sends no weighty act`);
-    const member = await open(path, stepPlane("joined", step, more));
-    assert.ok(!main(member).querySelector("details[data-gap=join]") && !button(member, "projectjoin"), `${id}: control: a joined member sees no fold and no Join`);
-  });
-}
+/** The test of the fold on the screen `id` at `path`: the send step `step`, the plane's other answers `more`, and the act it offers a joined member
+ *  (`offered`): an invited, not joined member presses Join in the fold, and the screen offers the act; control: a joined member sees no fold.
+ *  @param {string} id @param {string} path @param {Step} step @param {Readonly<{[op: string]: unknown}>} more @param {(p: Page) => unknown} offered
+ *  @returns {() => Promise<void>} */
+const joinsOn = (id, path, step, more, offered) => async () => {
+  const plane = joining(step, more);
+  const p = await open(path, plane);
+  told(p, id);
+  assert.ok(!offered(p), `${id}: the act is not offered before the join`);
+  await press(p, "projectjoin");
+  const sent = last(p, "projectjoin");
+  assert.equal(sent.query.projectId, PROJECT, `${id}: projectjoin is sent with the action's project`);
+  assert.equal(p.requests.filter((r) => r.op === "projectjoin").length, 1, `${id}: sent once`);
+  assert.ok(!main(p).querySelector("details[data-gap=join]"), `${id}: no fold once she has joined`);
+  assert.ok(offered(p), `${id}: the act is offered after the join`);
+  assert.equal(writes(p).length, 0, `${id}: joining sends no weighty act`);
+  const member = await open(path, stepPlane("joined", step, more));
+  assert.ok(!main(member).querySelector("details[data-gap=join]") && !button(member, "projectjoin"), `${id}: control: a joined member sees no fold and no Join`);
+};
+/* each screen the fold is on, each test's name written out */
+test("G52 (R3, R4, R5): on start-send, an invited, not joined member presses Join in the fold; projectjoin is sent with the project, the screen reads her place again and offers the act; control: a joined member sees no fold",
+  joinsOn("start-send", STEP2, "prepare", {}, (p) => button(p, "communicationprepare")));
+test("G52 (R3, R4, R5): on request, an invited, not joined member presses Join in the fold; projectjoin is sent with the project, the screen reads her place again and offers the act; control: a joined member sees no fold",
+  joinsOn("request", REQUEST, "prepare", {}, (p) => button(p, "communicationprepare")));
+test("G52 (R3, R4, R5): on action, an invited, not joined member presses Join in the fold; projectjoin is sent with the project, the screen reads her place again and offers the act; control: a joined member sees no fold",
+  joinsOn("action", ACTION_PAGE, "prepare", { action: ok(unsentAction) }, (p) => main(p).querySelector('[data-list="start-send"]')));

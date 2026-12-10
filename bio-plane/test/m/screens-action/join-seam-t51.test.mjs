@@ -8,6 +8,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { main, text, press, button, last, ok, W, PROJECTS } from "./page.mjs";
 import { realWorld, realPlane, profilesOf, open, until, V } from "./real.mjs";
+/** @import { RealWorld } from "./real.mjs" */
 
 const NOT_JOINED = "refusal.PROJECT_ACT_NOT_A_PARTICIPANT.invited";
 
@@ -22,8 +23,8 @@ function inviteWorld() {
     list: ok({ bundles: [{ bundle_id: x.proj, object_type: "project", title: "Parks" }], limit: 500, cursor: null, total: 1 }) }, { roster: true });
   return { x, id, plane };
 }
-/** How many drafts the real filings holds for the action `id`; `x` is `realWorld`'s answer. @param {string} id */
-const drafts = (x, id) => x.rows("SELECT COUNT(*) AS n FROM communication_drafts WHERE action_id = ?", id)[0].n;
+/** How many drafts the real filings holds for the action `id`; `x` is `realWorld`'s answer. @param {RealWorld} x @param {string} id */
+const drafts = (x, id) => x.rows("SELECT COUNT(*) AS n FROM communication_drafts WHERE action_id = ?", id)[0]?.n;
 
 test("E9 (R3, R4, R48): the walker's case over the real providers: the invited member opens the action's send screen and is told, nothing is drafted; she follows the reference, joins, returns, and the steps work to the template", async () => {
   const { x, id, plane } = inviteWorld();

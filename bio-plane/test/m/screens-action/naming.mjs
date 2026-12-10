@@ -8,7 +8,8 @@ import { Entities } from "../../../src/entities/index.mjs";
 /** @import { Page } from "../interface-shell/harness.mjs" */
 
 export const BODY_NAME = "City of Port Ellery";
-/** The days she states for the body: the owner places the office on any day between them (`lines` R10). */
+/** The days she states for the body: the owner places the office on any day between them (`lines` R10), by the field that takes each.
+ *  @type {Readonly<{[id: string]: string}>} */
 export const DAYS = { "req-noff-since": "2000-01-01", "req-noff-until": "2099-12-31" };
 
 /** `{x, plane, body}`: the real world with no office held and one body (registered as an administrator registers one), `plane` answering the real

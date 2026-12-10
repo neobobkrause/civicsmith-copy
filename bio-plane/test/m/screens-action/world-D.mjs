@@ -82,6 +82,6 @@ export async function optionOn(me, plan, inquiry, { summary = "Public comment", 
  *  the `translation` the door answers is returned (the door's error text is cut, so 60 characters), the sentence the screen must not draw in the owner's words.
  *  @param {string} op @param {unknown} body @returns {Promise<string>} */
 export async function refusalSentence(me, op, body) {
-  try { await me.act(op, { body }); } catch (e) { const m = /"translation":"((?:[^"\\]|\\.)*)/.exec(String(e.message)); return m ? m[1].slice(0, 60) : ""; }
+  try { await me.act(op, { body }); } catch (e) { const m = /"translation":"((?:[^"\\]|\\.)*)/.exec(String(e.message)); return m && m[1] !== undefined ? m[1].slice(0, 60) : ""; }
   throw new Error(`${op} was not refused`);
 }

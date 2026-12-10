@@ -107,6 +107,7 @@ export const actOf = (w) => ({ event: w.events.dated, actor: { ...ACT }, evidenc
  *  `w` is `matterWorld`'s answer; `project` the project it is recorded in, `extra` more of `determine`'s body.
  *  @param w @param {{outcomes?: Readonly<{[std: string]: string}>, project?: string, extra?: Readonly<{[part: string]: unknown}>}} [options] */
 export async function determine(w, { outcomes = { a: "noncompliant", b: "compliant" }, project = w.project, extra = {} } = {}) {
+  /** each standard's row of the comparison, by the name `outcomes` gives it @type {{[std: string]: {requires: string, did: string, reading: string}}} */
   const rows = { a: { requires: "a council vote", did: "adjusted without a vote", reading: "diverges" }, b: { requires: "notice within 30 days", did: "noticed on day 21", reading: "aligns" } };
   const keys = Object.keys(outcomes);
   const r = await w.me.act("determine", { body: { project, act: actOf(w), findings: [{ finding: w.finding }], standards: keys.map((k) => ({ standard: w.std[k], outcome: outcomes[k] })),
@@ -137,9 +138,11 @@ export async function breachAction(w, det, title = "Inspection logs, 2025") {
  *  `w` is `matterWorld`'s answer. @param w @param {string} det @param {{stage?: number, attach?: boolean, sent?: boolean}} [options] */
 export async function escalate(w, det, { stage = 2, attach = true, sent = true } = {}) {
   const { me } = w;
+  /** what the escalation holds so far, each absent (null) until its stage makes it
+   *  @type {{esc: string | null, action: string | null, reply: {action: string, ord: number} | null, spare: string | null}} */
   const out = { esc: null, action: null, reply: null, spare: null };
   out.esc = (await me.act("escalationopen", { body: { determination: det, reason: "the city has not put it right" } })).id;
-  const go = (to) => me.act("escalationadvance", { body: { id: out.esc, to, reason: "its trigger is met" } });
+  const go = (/** @type {number} */ to) => me.act("escalationadvance", { body: { id: out.esc, to, reason: "its trigger is met" } });
   if (stage < 2) return out;
   await go(2);
   if (stage === 2 && !attach) { out.spare = await breachAction(w, det, "Spare breach action"); return out; }

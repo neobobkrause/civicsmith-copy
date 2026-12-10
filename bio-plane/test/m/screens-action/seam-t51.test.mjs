@@ -8,6 +8,7 @@ import { realWorld, realPlane, realProfiles, profilesOf, open, until, V } from "
 import { Entities } from "../../../src/entities/index.mjs";
 /** @import { Page, PlaneEntry } from "../interface-shell/harness.mjs" */
 /** @import { WordVars } from "../../../src/setup-words/index.mjs" */
+/** @import { Element } from "../interface-shell/dom.mjs" */
 
 const OGIS = "Office of Government Information Services";
 const FED = "5 U.S.C. § 552";
@@ -15,7 +16,7 @@ const FED = "5 U.S.C. § 552";
 const said = (p, key, vars) => assert.ok(text(p).includes(W(key, vars)), key);
 
 /** The laws the started request offers to pick, each by its drawn text. @param {Page} q @returns {string[]} */
-const lawsPick = (q) => q.doc.getElementById("req-law").querySelectorAll("option").map((o) => o.textContent.trim());
+const lawsPick = (q) => q.doc.getElementById("req-law").querySelectorAll("option").map((/** @type {Element} */ o) => o.textContent.trim());
 /* The walker's path, by the member's own presses. `profiles` is the op that answers the place's facts: the real `instance-setup` or, while
    its `profiles()` omits the laws (instance-setup R12, INSTANCE-SETUP #27), `jurisdictions.combine`'s view in its place. */
 /** @param {PlaneEntry} profiles @returns {Promise<void>} */
@@ -38,7 +39,7 @@ async function walk(profiles) {
   said(p, "screen.request.nooffice");
   // she names the office herself: the agency alone, where requests go, the federal law (a name with no comma, drawn once)
   /** The laws the office fold offers, each by its drawn text. @param {Page} q @returns {string[]} */
-  const lawsIn = (q) => q.doc.getElementById("req-noff-law").querySelectorAll("option").map((o) => o.textContent.trim());
+  const lawsIn = (q) => q.doc.getElementById("req-noff-law").querySelectorAll("option").map((/** @type {Element} */ o) => o.textContent.trim());
   const at = lawsIn(p).findIndex((t) => t.includes(FED));
   assert.ok(at >= 0, "the federal law is among the profile's records laws");
   await press(p, "entitycreate", { values: { "req-noff-name": OGIS, "req-noff-where": "https://www.archives.gov/ogis", "req-noff-law": String(at),
@@ -46,16 +47,17 @@ async function walk(profiles) {
   await until(p, () => p.doc.getElementById("req-office"), "the office she named to be chosen");
   assert.equal(last(p, "entitycreate").body.label, OGIS);
   assert.equal(last(p, "entitycreate").body.law, FED);
-  assert.deepEqual(p.doc.getElementById("req-office").querySelectorAll("option").map((o) => o.textContent.trim()), [`${OGIS}, ${BODY}`], "chosen at once and drawn once, as the owner answers it: the office in its body");
+  assert.deepEqual(p.doc.getElementById("req-office").querySelectorAll("option").map((/** @type {Element} */ o) => o.textContent.trim()), [`${OGIS}, ${BODY}`], "chosen at once and drawn once, as the owner answers it: the office in its body");
   assert.ok(main(p).querySelector('[data-named="1"]'), "marked as named by a member");
   // R56 (walk E H1): on her next visit the office she named is offered again, by its label (the real `entities` lists it), and she is not asked to name it twice
   const again = await open(`/app/request/${x.proj}`, plane);
-  assert.deepEqual(again.doc.getElementById("req-subject").querySelectorAll("option").map((o) => o.textContent.trim()), ["", BODY, OGIS], "the named office is offered again");
+  assert.deepEqual(again.doc.getElementById("req-subject").querySelectorAll("option").map((/** @type {Element} */ o) => o.textContent.trim()), ["", BODY, OGIS], "the named office is offered again");
   assert.ok(!again.doc.getElementById("req-noff-name"), "and the fold that names one is not drawn: an office is known");
-  assert.equal(x.rows("SELECT COUNT(*) AS n FROM entities WHERE label = ?", OGIS)[0].n, 1, "one entry for the office");
+  assert.equal(x.rows("SELECT COUNT(*) AS n FROM entities WHERE label = ?", OGIS)[0]?.n, 1, "one entry for the office");
   await press(p, "actioncreate", { values: { "req-what": "Records of how the Archives handled federal records requests in 2024", "req-office": "0" }, reason: "start" });
   await until(p, () => /ACTN-/.test(p.location.pathname) && p.doc.getElementById("req-law"), "the started request's page");
   const ACTN = p.location.pathname.split("/").pop();
+  assert.ok(ACTN, "the started request's id");
   assert.match(ACTN, /^ACTN-/);
   // the law: the profile's records laws, the Freedom of Information Act with its own level
   const lawAt = lawsPick(p).findIndex((t) => t.includes(FED));
@@ -65,11 +67,15 @@ async function walk(profiles) {
   assert.equal(read.ok, true, JSON.stringify(read));
   assert.deepEqual(read.governing_laws.laws, [{ level: "federal", citation: FED }], "stored");
   // the text: a plain request prepares although the period, form and cost boxes are filled (the text names no blank for them)
+  /** @type {{[id: string]: string}} */
   const boxes = { "req-from": "2024-01-01", "req-to": "2024-12-31", "req-form": "pdf", "req-cost": "$25" };
-  await press(p, "communicationprepare", { values: { ...boxes, "send-text-0": "Please send me the records of how the Archives handled federal records requests in 2024." }, reason: "ready" });
+  /** the boxes, then the text (filled in that order) @type {{[id: string]: string}} */
+  const fields = { ...boxes };
+  fields["send-text-0"] = "Please send me the records of how the Archives handled federal records requests in 2024.";
+  await press(p, "communicationprepare", { values: fields, reason: "ready" });
   await until(p, () => button(p, "filingapprove"), "the prepared text to be drawn for approval");
   assert.ok(!("fills" in last(p, "communicationprepare").body), "no fills for blanks the text does not have");
-  assert.equal(x.rows("SELECT COUNT(*) AS n FROM communication_drafts WHERE action_id = ?", ACTN)[0].n, 1, "prepared and stored by the real filings");
+  assert.equal(x.rows("SELECT COUNT(*) AS n FROM communication_drafts WHERE action_id = ?", ACTN)[0]?.n, 1, "prepared and stored by the real filings");
   assert.ok(text(p).includes(W("screen.start-send.text.help")) && !text(p).includes(W("screen.request.text.help")), "no template is claimed");
   await press(p, "filingapprove", { reason: "ready", confirm: true });
   // the send step: nothing of "the city" for a federal request
@@ -83,6 +89,7 @@ async function walk(profiles) {
   // action words it by the profile's label, never by the rule's code (the walker's "foia_appeal_response")
   const prop = x.clocks.clockPropose({ target: ACTN, rule: "foia_response", proposer: "class:daemon", viewer: "class:daemon" });
   assert.equal(prop.ok, true, JSON.stringify(prop).slice(0, 300));
+  assert.ok(prop.proposal, "the machine proposes the window");
   const adopted = x.clocks.clockAdopt({ target: ACTN, proposal: prop.proposal.key, author: V("olive"), viewer: V("olive"), date: "2026-11-19" });
   assert.equal(adopted.ok, true, JSON.stringify(adopted).slice(0, 300));
   const dated = await open(`/app/action/${ACTN}`, plane);

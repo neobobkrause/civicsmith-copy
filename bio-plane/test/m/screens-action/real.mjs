@@ -79,7 +79,7 @@ export function realPlane(x, member = V("olive"), base = DATA_PLANE, { roster = 
       const body = req.body && typeof req.body === "object" ? { ...req.body, ...stamps } : req.body;
       for (const make of owners) {
         const ops = make(url, body);
-        const arm = Object.hasOwn(OP_ALIASES, op) ? OP_ALIASES[op] : op;
+        const alias = Object.hasOwn(OP_ALIASES, op) ? OP_ALIASES[op] : undefined, arm = alias === undefined ? op : alias;
         if (Object.hasOwn(ops, arm)) return ok(await ops[arm]());
       }
       throw new Error(`realPlane: no owner serves ${op}`);
