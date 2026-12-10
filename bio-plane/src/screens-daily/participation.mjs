@@ -6,6 +6,9 @@
    redraw reads none again. A state still being read, one that failed, and a project the member has no row in, answer no
    state: she is offered nothing on a guess; a row answering `participation: null` is no participant, and no read is made for it (C14). Self-contained: it refers only to its parameters. */
 
+/**
+ * @returns {{[id: string]: string}} each project's id to the member's state in it
+ */
 export function participation(cs, view, projects) {
   const ui = view.ui;
   if (!ui.mine || typeof ui.mine !== "object") ui.mine = {};
@@ -13,6 +16,7 @@ export function participation(cs, view, projects) {
   const meId = view.me && view.me.member ? String(view.me.member) : "";
   const me = view.me && view.me.handle ? String(view.me.handle) : "";
   const isMe = function (x) { return !!x && ((meId && x.member === meId) || (me && x.handle === me)); };
+  /** @type {{[id: string]: string}} */
   const out = {};
   (Array.isArray(projects) ? projects : []).forEach(function (p) {
     if (!p || p.id === undefined || p.id === null) return;
