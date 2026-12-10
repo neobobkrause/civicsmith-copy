@@ -161,8 +161,17 @@ const at = (v, ...path) => path.reduce((o, k) => rec(o)[k], v);
 const must = (v, what) => { if (v === null || v === undefined) throw new TypeError(`Cannot read properties of ${v} (reading '${what}')`); return v; };
 /* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
    file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). Among them the fixture's ctx handed to
-   extraction (`extractionOf`) and content (`contentOf`): their stated contexts take a cursor of rows, the fixture's states
-   `FixtureRow | undefined`; it waits on plane's fixture or on extraction and content. */
+   extraction (`extractionOf`), content (`contentOf`) and capture (`captureOf`): their stated contexts take a cursor of rows,
+   the fixture's states `FixtureRow | undefined`, and capture's `exec` takes any binding where the fixture's states what
+   node:sqlite binds; it waits on plane's fixture or on extraction, content and capture. The upload's bytes, where they are
+   Node's file stream: capture's `UploadBytes` states no Node readable stream; it waits on capture. And the counted cursor
+   the instrumented `exec` answers (`CountedCursor`), handed as the fixture's cursor: its iterator is a bare `next`, where
+   the fixture states its iterator a cursor again; clearing it takes a run-time change here or in plane's fixture, so it
+   waits on the purpose that takes flaws. */
+/** The cursor the instrumented `exec` answers, over the rows it counted: the fixture's cursor's members, but its iterator
+ *  has `next` alone. @typedef {{next(): IteratorResult<FixtureRow | undefined, undefined>,
+ *  [Symbol.iterator](): {next(): IteratorResult<FixtureRow | undefined, undefined>}, toArray(): FixtureRow[],
+ *  one(): FixtureRow | undefined}} CountedCursor */
 /** @param v */
 const unstated = (v) => v;
 /** A held value's `byteLength`, read as the code read it (none on a text). @param {EvidenceBytes} b @returns {number | undefined} */
@@ -335,7 +344,7 @@ async function child(spec) {
   const instrument = (c) => { const sqlApi = c.storage.sql, raw = sqlApi.exec.bind(sqlApi);
     /** @param {FixtureRow[]} rows */
     const cur = (rows) => { let i = 0;
-      /** @type {ReturnType<typeof raw>} the fixture's cursor, as `raw` answers it */
+      /** @type {CountedCursor} the fixture's cursor's members, its iterator a bare `next` */
       const k = { next() { return i < rows.length ? { done: false, value: rows[i++] } : { done: true, value: undefined }; }, [Symbol.iterator]() { return { next() { return k.next(); } }; },
       toArray() { const o = rows.slice(i); i = rows.length; return o; }, one() { const r = k.toArray(); if (r.length !== 1) throw new Error(`expected one row, got ${r.length}`); return r[0]; } }; return k; };
     sqlApi.exec = /** @param {string} q @param {...(SqlValue | boolean | undefined)} a */ (q, ...a) => {
@@ -344,7 +353,7 @@ async function child(spec) {
       if (faults.failWrites && /^\s*(INSERT|UPDATE|DELETE|REPLACE)/i.test(q)) throw Object.assign(new Error("the store did not answer"), { transient: true });
       if (++ct.sql % 64 === 0) hook.sample();
       /** @type {FixtureRow[]} */
-      const rows = raw(q, ...a).toArray(); ct.rowsOut += rows.length; return cur(rows); }; };
+      const rows = raw(q, ...a).toArray(); ct.rowsOut += rows.length; return unstated(cur(rows)); }; };
   instrument(ctx);
   /** The rows as the fixture's cursor states them: a row, or `undefined`. @returns {(SqlRow | undefined)[]} */
   const rows = () => [...ctx.storage.sql.exec(`SELECT kind, attempts, interrupted, final_why, last_why, last_ms, last_mem, started_at FROM keeps_pending WHERE state <> 'finished'`)];
@@ -415,7 +424,7 @@ async function child(spec) {
       authority_state: "undetermined", authority_basis: "held", origin: { kind: "named_request" },
       capture: { sha256: sha, bytes, content_type: ctype, method: "upload", grade: "C", actor_class: "member", encoding: "binary" } };
   } else {
-    const up = await captureOf(ctx).uploadCapture({ bytes: source, statement: "the shape harness's file", name: doc.name, type: doc.type, by: "member:ann", boundMs: 1 });
+    const up = await captureOf(unstated(ctx)).uploadCapture({ bytes: unstated(source), statement: "the shape harness's file", name: doc.name, type: doc.type, by: "member:ann", boundMs: 1 });
     if (!up || up.ok !== true) { emit({ ev: "error", message: "the upload was refused: " + JSON.stringify(up).slice(0, 300) }); process.exit(4); }
     sha = up.capture.sha256; bytes = up.capture.bytes; document = must(up.document, "parts"); keepPending = up.keep_pending === true; parts = (document.parts || []).length || 1;
   }

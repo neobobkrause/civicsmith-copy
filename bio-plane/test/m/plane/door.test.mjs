@@ -16,8 +16,8 @@ const S = await import("../../../src/setup.mjs");
 
 /* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
    file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). Here: the null an op map is built over
-   to list its op names (`instanceSetupOps`, `translationsOps`, `queueOps`, `tasksOps` state their instance always given;
-   waits on instance-setup, translations, queue and tasks); an op map read by an op name the test drives, which the maps'
+   to list its op names (`instanceSetupOps`, `translationsOps`, `queueOps`, `tasksOps` and `affordancesOps` state their
+   instance always given; waits on instance-setup, translations, queue, tasks and affordances); an op map read by an op name the test drives, which the maps'
    stated kinds do not index (waits on instance-setup and translations); and the table of queue's, tasks' and affordances'
    op maps and instances, each over its own stated host kind, which no one row kind takes (waits on queue, tasks and
    affordances). The test's Durable Object state is a stand-in over node:sqlite, stated as the state the Store takes
@@ -323,7 +323,7 @@ test("R2, R5 (N13): queue's, tasks' and affordances' maps are part of the route 
   /* they are control-plane's additions to the map (R5), and the map the class answers holds them */
   const mine = Object.keys(D.controlPlaneRoutes(o.ctx, u, null));
   const map = Object.keys(routesOf(o, u, null));
-  const aOps = Object.keys(A.affordancesOps(null, u));
+  const aOps = Object.keys(A.affordancesOps(unstated(null), u));
   for (const op of [...qOps, ...tOps, ...aOps]) {
     assert.ok(mine.includes(op), `controlPlaneRoutes lacks ${op}`);
     assert.ok(map.includes(op), `the map lacks ${op}`);
