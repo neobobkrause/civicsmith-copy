@@ -23,8 +23,13 @@ export function freshKey() {
 }
 
 /** The faults a read can show at the platform's edge: a read the store did not answer, and a provider's refusal. */
-/** @param {...string} ops the reads that answer nothing */
-export const SILENT = (...ops) => Object.fromEntries(ops.map((op) => [op, "none"]));
+/** @param {...string} ops the reads that answer nothing @returns {{[op: string]: string}} each op answered "none" */
+export const SILENT = (...ops) => {
+  /** @type {{[op: string]: string}} */
+  const table = {};
+  for (const op of ops) table[op] = "none";
+  return table;
+};
 /** @param {string} op the read refused @param {string} code the refusal's code */
 export const REFUSED = (op, code) => ({ [op]: refuse(code) });
 

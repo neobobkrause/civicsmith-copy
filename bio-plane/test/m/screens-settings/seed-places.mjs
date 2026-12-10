@@ -33,7 +33,11 @@ export async function machineAct(w, op, body) {
  * @param {unknown} body the act's body
  * @param {{[name: string]: string}} [query] the query's fields */
 export async function rawAnswer(w, as, op, body, query = {}) {
-  const a = await w.door({ url: `/api/?${new URLSearchParams({ op, ...query })}`, init: { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) } }, as);
+  // the address's fields: `op` first, a field of `query` of the same name taking its place (as `{ op, ...query }` gives them)
+  /** @type {Map<string, string>} */
+  const fields = new Map([["op", op]]);
+  for (const [k, v] of Object.entries(query)) fields.set(k, v);
+  const a = await w.door({ url: `/api/?${new URLSearchParams([...fields])}`, init: { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) } }, as);
   return a.json;
 }
 

@@ -18,7 +18,11 @@ export const KEYS = Object.freeze({ founder: key("F"), rosa: key("R"), lu: key("
  * @param {string} op the op, written out by the caller
  * @param {{query?: {[name: string]: string}, body?: unknown}} [ask] the query's fields and the body the act sends (absent: a read) */
 export async function attempt(w, as, op, { query = {}, body } = {}) {
-  const a = await w.door({ url: `/api/?${new URLSearchParams({ op, ...query })}`, init: body === undefined ? { method: "GET" } : { ...JSON_POST, body: JSON.stringify(body) } }, as);
+  // the address's fields: `op` first, a field of `query` of the same name taking its place (as `{ op, ...query }` gives them)
+  /** @type {Map<string, string>} */
+  const fields = new Map([["op", op]]);
+  for (const [k, v] of Object.entries(query)) fields.set(k, v);
+  const a = await w.door({ url: `/api/?${new URLSearchParams([...fields])}`, init: body === undefined ? { method: "GET" } : { ...JSON_POST, body: JSON.stringify(body) } }, as);
   return a.json && a.json.result !== undefined ? a.json.result : a.json;
 }
 /** The password asked again, as the page's re-ask does (changing administrators asks for it, `REAUTH_DUE` otherwise). */
