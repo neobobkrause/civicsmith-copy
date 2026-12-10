@@ -1393,7 +1393,25 @@ export class InstanceSetup {
 
   /* ---- start (the Suggestions' "Factory and start") ---- */
 
-  /** This module's tables, and the migrations of the two that predate a column (R34) or a key (R40). Idempotent. */
+  /* The kinds the acts below answer (S4): a provider's are that provider's, imported; the rows of this module's own tables
+     are its own, each read through a cast at `#one`/`#rows` (its own channel). */
+  /** @import { Refusal as CoreRefusal } from "./record-core/index.mjs" */
+  /** @import { NotAnAdmin as RosterNotAnAdmin } from "./member-roster/index.mjs" */
+  /** @import { EntityByIdentifierAnswer as EntitiesHolderAnswer } from "./entities/index.mjs" */
+  /** @import { AdmitAnswer as GovernorAdmitAnswer } from "./host-governor/index.mjs" */
+  /** @import { Parse as LegistarParse, LegistarRow as LegistarReadRow } from "../../legistar-reader/index.mjs" */
+  /** @import { SchemeId as JurisSchemeId, IdentifierScheme as JurisScheme,
+   *            Combination as JurisCombination, Conflict as JurisConflict, CombineError as JurisCombineError,
+   *            Vocabulary as JurisVocabulary, VocabularyEntry as JurisVocabularyEntry } from "../../jurisdictions/types.mjs" */
+  /**
+   * A refusal in one of this module's rows (DEC-49): its code as `reason` and `code`, the row's check and translation, and
+   * one sentence of what happened; the fields a site adds sit beside these.
+   * @template {InstanceSetupCode} C
+   * @typedef {{ok: false, reason: C, code: C, check: string, translation: string, detail: string}} SetupRefusal
+   */
+
+  /** This module's tables, and the migrations of the two that predate a column (R34) or a key (R40). Idempotent.
+   *  @returns {void} */
   migrate() {
     const bare = INSTANCE_SETUP_SCHEMA.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
     for (const stmt of bare.split(";").map((x) => x.trim()).filter(Boolean)) this.#sql.exec(stmt);
@@ -1408,9 +1426,11 @@ export class InstanceSetup {
     /* R40: the trail that predates runs, keyed on the step alone, becomes one run of its own, and its table goes. */
     if (this.#rows(`PRAGMA table_info(cpu_probe)`).length) {
       const old = this.#rows(`SELECT step, elapsed_ms, iterations, at FROM cpu_probe ORDER BY step`);
-      if (old.length && !this.#one(`SELECT run FROM cpu_probe_runs WHERE run = ?`, LEGACY_PROBE_RUN)) {
+      /* a row is an object, so the first row is there exactly when the trail holds one */
+      const first = old[0];
+      if (first && !this.#one(`SELECT run FROM cpu_probe_runs WHERE run = ?`, LEGACY_PROBE_RUN)) {
         this.#sql.exec(`INSERT INTO cpu_probe_runs (run, started_at, iterations, reason) VALUES (?, ?, ?, 'unrecorded')`,
-                       LEGACY_PROBE_RUN, old[0].at, old[0].iterations);
+                       LEGACY_PROBE_RUN, first.at, first.iterations);
         for (const r of old)
           this.#sql.exec(`INSERT OR IGNORE INTO cpu_probe_steps (run, step, elapsed_ms, iterations, at) VALUES (?, ?, ?, ?, ?)`,
                          LEGACY_PROBE_RUN, r.step, r.elapsed_ms, r.iterations, r.at);
@@ -1419,13 +1439,45 @@ export class InstanceSetup {
     }
   }
 
+  /**
+   * What `start` answers the first time on a storage: each registration's and each act's own answer under its name, a key
+   * absent where its act did not run (`group`, `profiles` and `offices` at the first boot only). `fact` is promotion's
+   * answer; `consumer`, `updateCheck` and `armed` the scheduler's (`armed` null when its start threw); `compute` capture's;
+   * `arrivals` queue-producers' (or this module's `{ok: false, detail}`); `language` translations'. None of those states a
+   * kind yet, so those keys are stated as no kind (`unknown`) until they do.
+   * @typedef {Object} StartReport
+   * @property {true} ok
+   * @property {true} started
+   * @property {{ok: true} | CoreRefusal} [purge] record-core's `declareTable`
+   * @property {unknown} [fact]
+   * @property {unknown} [consumer]
+   * @property {unknown} [updateCheck]
+   * @property {{minute: SqlValue} | {drawn: false, detail: string}} [slot] the group's minute of the day (R88)
+   * @property {{recorded: boolean, version: string, first_seen_at?: string} | {recorded: false, detail: string}} [running] R88
+   * @property {unknown} [compute]
+   * @property {GroupAtBoot} [group] R2
+   * @property {ProfilesAtBoot} [profiles] R13
+   * @property {OfficesSeedResult | {ok: false, detail: string}} [offices] R50
+   * @property {{compared: boolean, arrived?: number, detail?: string}} [places] R62
+   * @property {unknown} [arrivals]
+   * @property {IdentityRegistration} [identity] R78
+   * @property {unknown} [language]
+   * @property {unknown} [armed]
+   */
+  /** `start`'s answer: on a storage it has already started on, that it had; else its report.
+   *  @typedef {{ok: true, started: false, detail: string} | StartReport} StartAnswer */
+
   /** At start, once: the tables; the purge exemptions (R28, R41); the fact `producingGroup` (R1); the scheduler
    *  consumers `group-domain-recheck` (R9) and `update-check` (R88), scheduler R8; the release now running (R88); capture's compute listener (R42); at the first boot, R2 and R13;
-   *  and last the scheduler's own `start` (its R11), so the reconcile sees this consumer and starts no probe. */
+   *  and last the scheduler's own `start` (its R11), so the reconcile sees this consumer and starts no probe.
+   *  @param {{firstBoot?: unknown}} [args] `firstBoot` exactly true or false says whether this is the first boot; absent,
+   *    record-core's `isFirstBoot` says
+   *  @returns {Promise<StartAnswer>} */
   async start({ firstBoot } = {}) {
     if (this.#started) return { ok: true, started: false, detail: "this module had already started on this storage" };
     this.#started = true;
     this.migrate();
+    /** @type {StartReport} */
     const out = { ok: true, started: true };
     out.purge = this.#record().declareTable("instance-setup", INSTANCE_SETUP_TABLE_DECLARATIONS.map((t) => ({ ...t })));
     out.fact = this.#promotion().registerFact("producingGroup", "instance-setup", () => this.producingGroup());
@@ -1435,9 +1487,9 @@ export class InstanceSetup {
     out.updateCheck = this.#scheduler().register("instance-setup", { name: "update-check", key: "updatecheck",
       due: () => this.updateCheckWake(), wake: () => this.updateCheckWake(), tick: (now) => this.updateCheckTick(now) });
     try { out.slot = { minute: this.#checkMinute() }; }   /* the group's minute of the day is drawn at its first start and kept */
-    catch (e) { out.slot = { drawn: false, detail: localize("instance-setup.setup.the_minute_of_the_day", "the minute of the day could not be drawn: {reason}", { reason: String(String(e && e.message || e).slice(0, 200)) }) }; }
+    catch (e) { out.slot = { drawn: false, detail: localize("instance-setup.setup.the_minute_of_the_day", "the minute of the day could not be drawn: {reason}", { reason: String(String(e && /** @type {{message?: unknown}} the value it caught */ (e).message || e).slice(0, 200)) }) }; }
     try { out.running = this.#recordRunning(); }
-    catch (e) { out.running = { recorded: false, detail: localize("instance-setup.setup.the_running_release_could_not", "the running release could not be recorded: {reason}", { reason: String(String(e && e.message || e).slice(0, 200)) }) }; }
+    catch (e) { out.running = { recorded: false, detail: localize("instance-setup.setup.the_running_release_could_not", "the running release could not be recorded: {reason}", { reason: String(String(e && /** @type {{message?: unknown}} the value it caught */ (e).message || e).slice(0, 200)) }) }; }
     out.compute = this.#capture().on("compute", "instance-setup",
       (m) => this.recordRuntimeObservation({ metric: m && m.metric, ms: m && m.value, detail: m && m.detail,
                                             unit: unitOfMetric(m && m.metric) }));
@@ -1448,13 +1500,13 @@ export class InstanceSetup {
       /* R50: at setup, the offices the profiles just recorded name are seeded (the machine's act, DEC-52). */
       if (out.profiles && out.profiles.recorded === true) {
         try { out.offices = this.officesSeed({ boot: true }); }
-        catch (e) { out.offices = { ok: false, detail: localize("instance-setup.setup.the_offices_could_not_be", "the offices could not be seeded at setup: {reason}", { reason: String(String(e && e.message || e).slice(0, 200)) }) }; }
+        catch (e) { out.offices = { ok: false, detail: localize("instance-setup.setup.the_offices_could_not_be", "the offices could not be seeded at setup: {reason}", { reason: String(String(e && /** @type {{message?: unknown}} the value it caught */ (e).message || e).slice(0, 200)) }) }; }
       }
     }
     /* R62: at each start, with a place named, the profiles that arrived for it; and once, the read `queue-producers`
        raises the administrators' one Status item from (its R38), read as the plane. */
     try { out.places = this.#comparePlaces(); }
-    catch (e) { out.places = { compared: false, detail: localize("instance-setup.setup.the_place_could_not_be", "the place could not be compared: {reason}", { reason: String(String(e && e.message || e).slice(0, 200)) }) }; }
+    catch (e) { out.places = { compared: false, detail: localize("instance-setup.setup.the_place_could_not_be", "the place could not be compared: {reason}", { reason: String(String(e && /** @type {{message?: unknown}} the value it caught */ (e).message || e).slice(0, 200)) }) }; }
     out.arrivals = this.#registerArrivals();
     out.identity = this.#registerIdentity();
     out.language = this.#registerLanguage();
@@ -1466,31 +1518,42 @@ export class InstanceSetup {
 
   /* ---- R1–R4: the producing group ---- */
 
-  /* R62: `placeArrivals` registered once with `queue-producers` (its R38; K31's pattern), read as the plane. */
+  /* R62: `placeArrivals` registered once with `queue-producers` (its R38; K31's pattern), read as the plane. It answers
+     what `queue-producers` answers (that module states no kind yet), or `{ok: false, detail}`. */
+  /** @returns the registration's answer */
   #registerArrivals() {
     const qp = this.#queueProducers();
     if (!qp || typeof qp.registerPlaceArrivals !== "function") return { ok: false, detail: "no producers to register with" };
     try { return qp.registerPlaceArrivals(({ viewer = null } = {}) => this.placeArrivals({ viewer })); }
-    catch (e) { return { ok: false, detail: String(e && e.message || e).slice(0, 200) }; }
+    catch (e) { return { ok: false, detail: String(e && /** @type {{message?: unknown}} the value it caught */ (e).message || e).slice(0, 200) }; }
   }
 
   /* R78 (T45; K2832; public-read R34): registered once at start as public-read's group-identity source, its door
      answering R10's `groupIdentityPublic`. A refusal or a throw is answered in the start's report, never thrown. */
+  /** What `#registerIdentity` answers: public-read's own answer (`{ok: true}`, or its refusal with `reason` and
+   *  `detail`), or `{ok: false, detail}` when there was none to ask or it threw.
+   *  @typedef {{ok: true} | {ok: false, reason: string, detail: string} | {ok: false, detail: string, reason?: undefined}} IdentityRegistration */
+  /** @returns {IdentityRegistration} */
   #registerIdentity() {
+    /** @type {PublicRead | null} */
     let pr = null;
-    try { pr = this.#publicRead(); } catch (e) { return { ok: false, detail: localize("instance-setup.setup.public_read_could_not_be", "public-read could not be reached: {reason}", { reason: String(String(e && e.message || e).slice(0, 200)) }) }; }
+    try { pr = this.#publicRead(); } catch (e) { return { ok: false, detail: localize("instance-setup.setup.public_read_could_not_be", "public-read could not be reached: {reason}", { reason: String(String(e && /** @type {{message?: unknown}} the value it caught */ (e).message || e).slice(0, 200)) }) }; }
     if (!pr || typeof pr.registerGroupIdentity !== "function") return { ok: false, detail: "no public-read to register with" };
     try { return pr.registerGroupIdentity({ identity: () => this.groupIdentityPublic() }); }
-    catch (e) { return { ok: false, detail: String(e && e.message || e).slice(0, 200) }; }
+    catch (e) { return { ok: false, detail: String(e && /** @type {{message?: unknown}} the value it caught */ (e).message || e).slice(0, 200) }; }
   }
 
-  /** R1: THE ONE READER — the recorded slug, or null. It reads the store and nothing else, never `env`. */
+  /** R1: THE ONE READER — the recorded slug, or null. It reads the store and nothing else, never `env`.
+   *  @returns {string | null} */
   producingGroup() {
     const r = this.#one(`SELECT slug FROM instance_group WHERE id=1`);
     return r && typeof r.slug === "string" && r.slug ? r.slug : null;
   }
 
   /* R2: DECISION (a)'s write, at the first boot only. */
+  /** R2's answer: the slug recorded, or nothing recorded (no slug in the grammar was bound).
+   *  @typedef {{recorded: false, group?: undefined} | {recorded: true, group: string}} GroupAtBoot */
+  /** @returns {GroupAtBoot} */
   #recordGroupAtFirstBoot() {
     const slug = String(this.#env.INSTANCE_NAME ?? "").trim();
     if (!GROUP_SLUG_RE.test(slug)) return { recorded: false };
@@ -1499,21 +1562,37 @@ export class InstanceSetup {
     return { recorded: true, group: slug };
   }
 
-  /** R3, op=instancegroup: what this store records — and when it records nothing, that it records nothing. */
+  /** A row of `instance_group`, the one recorded producing group, as this module wrote it.
+   *  @typedef {{slug: string, recorded_at: string, source: string, recorded_by: string | null}} InstanceGroupRow */
+  /** R3's answer: the recorded group, with when, how and by whom; or that none is recorded.
+   *  @typedef {{ok: true, group: string, recorded_at: string, source: string, recorded_by: string | null, detail?: undefined}
+   *          | {ok: true, group: null, recorded_at: null, source: null, recorded_by: null, detail: string}} InstanceGroupAnswer */
+  /** R3, op=instancegroup: what this store records — and when it records nothing, that it records nothing.
+   *  @returns {InstanceGroupAnswer} */
   instanceGroup() {
-    const r = this.#one(`SELECT slug, recorded_at, source, recorded_by FROM instance_group WHERE id=1`);
+    const r = /** @type {InstanceGroupRow | null} this module's own row */ (
+      this.#one(`SELECT slug, recorded_at, source, recorded_by FROM instance_group WHERE id=1`));
     if (r) return { ok: true, group: r.slug, recorded_at: r.recorded_at, source: r.source, recorded_by: r.recorded_by ?? null };
     return { ok: true, group: null, recorded_at: null, source: null, recorded_by: null, detail: NO_GROUP_RECORDED };
   }
 
+  /** R3's public answer: the slug alone, or that none is recorded.
+   *  @typedef {{ok: true, group: string, detail?: undefined} | {ok: true, group: null, detail: string}} InstanceGroupPublic */
   /** R3, REC-163 / IC-174: the PUBLIC projection (Publication §7 point 1: the slug is public, and nothing else in the
-   *  row is). It reads through the one reader and selects nothing else. */
+   *  row is). It reads through the one reader and selects nothing else.
+   *  @returns {InstanceGroupPublic} */
   instanceGroupPublic() {
     const slug = this.producingGroup();
     return slug ? { ok: true, group: slug } : { ok: true, group: null, detail: NO_GROUP_RECORDED };
   }
 
-  /** R4, op=instancegroupseed: DECISION (b), the root of trust's one act. The control plane stamps `author`. */
+  /** R4's answer: the group recorded by the seed, or its refusal (`GROUP_ALREADY_RECORDED` names what is held).
+   *  @typedef {{ok: true, group: string, recorded_at: string, source: "seed", recorded_by: string | null, note: string}
+   *          | SetupRefusal<"GROUP_SLUG_MALFORMED">
+   *          | (SetupRefusal<"GROUP_ALREADY_RECORDED"> & {group: string, recorded_at: string, source: string})} InstanceGroupSeedAnswer */
+  /** R4, op=instancegroupseed: DECISION (b), the root of trust's one act. The control plane stamps `author`.
+   *  @param {{slug?: unknown, author?: unknown}} [args] the slug asked, and the stamped author
+   *  @returns {InstanceGroupSeedAnswer} */
   instanceGroupSeed({ slug = null, author = null } = {}) {
     const s = typeof slug === "string" ? slug.trim() : "";
     /* DEC-49 REGION is-instance-group-seed */
@@ -1521,7 +1600,8 @@ export class InstanceSetup {
       return refusal("GROUP_SLUG_MALFORMED", s
         ? localize("instance-setup.setup.slug_not_in_grammar", "'{slug}' is not a slug in the installer's grammar (3 to 40 of a-z, 0-9 and '-', beginning and ending with a letter or digit). Nothing was recorded.", { slug: s.slice(0, 60) })
         : localize("instance-setup.setup.slug_none_given", "The request names no slug. A team is recorded under a slug in the installer's grammar (3 to 40 of a-z, 0-9 and '-', beginning and ending with a letter or digit). Nothing was recorded."));
-    const held = this.#one(`SELECT slug, recorded_at, source FROM instance_group WHERE id=1`);
+    const held = /** @type {{slug: string, recorded_at: string, source: string} | null} this module's own row */ (
+      this.#one(`SELECT slug, recorded_at, source FROM instance_group WHERE id=1`));
     if (held)
       return refusal("GROUP_ALREADY_RECORDED",
         localize("instance-setup.setup.this_store_has_recorded_its", "this store has recorded its producing team since {recorded_at} ({source}), and it is recorded once. Nothing was changed.", { recorded_at: String(held.recorded_at), source: String(held.source) }), { group: held.slug, recorded_at: held.recorded_at, source: held.source });
@@ -1550,13 +1630,30 @@ export class InstanceSetup {
    * is never recorded as `absent`.
    * ===================================================================== */
 
+  /** R9: the re-check interval, `env.GROUP_DOMAIN_RECHECK_MS` when it is a positive number, else the default.
+   *  @returns {number} */
   #groupDomainRecheckMs() {
     const v = Number(this.#env.GROUP_DOMAIN_RECHECK_MS);
     return Number.isFinite(v) && v > 0 ? v : GROUP_DOMAIN_RECHECK_MS;
   }
 
+  /** A verdict on a claimed domain (R8).
+   *  @typedef {"verified" | "absent" | "mismatched" | "undetermined"} DomainVerdict */
+  /** One dated verdict on a domain, a row of `group_domain_checks` as this module wrote it (R8); `status` the HTTP status
+   *  read, null when none was.
+   *  @typedef {{domain: string, verdict: DomainVerdict, checked_at: string, trigger: string, status: number | null, detail: string | null}} DomainCheck */
+  /** The current value of one identity field, a row of `group_identity_history` (`instance_address` a domain claim's).
+   *  @typedef {{value: string, set_at: string, set_by: string, instance_address: string | null}} IdentityRow */
+  /** One value of an identity field's dated history, oldest first.
+   *  @typedef {{value: string, set_at: string, set_by: string}} IdentityEntry */
+  /** R100: the well-known file a claim's verdict compares against, or null with why.
+   *  @typedef {{well_known: WellKnownFile, well_known_detail?: undefined} | {well_known: null, well_known_detail: string}} WellKnownAnswer */
+  /** R5's refusal: the caller is not one of the active administrators; `by` as stamped.
+   *  @typedef {SetupRefusal<"GROUP_IDENTITY_NOT_ADMIN"> & {by: string | null}} GroupIdentityRefusal */
+
   /* R5: WHO MAY SET EITHER VALUE — an administrator, named by the control plane's stamp, asked before anything is
      read or validated, so a caller with no standing learns nothing about what is recorded. */
+  /** @param {string | null} by the control plane's stamp @returns {GroupIdentityRefusal | null} */
   #groupIdentityGate(by) {
     /* DEC-49 REGION is-group-identity-admin */
     if (!by || !this.#membership().isAdministrator(by))
@@ -1566,21 +1663,31 @@ export class InstanceSetup {
     return null;
   }
 
+  /** @param {"display_name" | "domain"} field @returns {IdentityRow | null} the field's latest row, or null when never set */
   #identityCurrent(field) {
-    return this.#one(`SELECT value, set_at, set_by, instance_address FROM group_identity_history
-                      WHERE field=? ORDER BY seq DESC LIMIT 1`, field) || null;
+    return /** @type {IdentityRow | null} this module's own row */ (
+      this.#one(`SELECT value, set_at, set_by, instance_address FROM group_identity_history
+                      WHERE field=? ORDER BY seq DESC LIMIT 1`, field) || null);
   }
+  /** @param {"display_name" | "domain"} field @returns {IdentityEntry[]} the field's history, oldest first */
   #identityHistory(field) {
-    return this.#rows(`SELECT value, set_at, set_by FROM group_identity_history WHERE field=? ORDER BY seq`, field)
+    return /** @type {IdentityEntry[]} this module's own rows */ (
+      this.#rows(`SELECT value, set_at, set_by FROM group_identity_history WHERE field=? ORDER BY seq`, field))
       .map((r) => ({ value: r.value, set_at: r.set_at, set_by: r.set_by }));
   }
+  /** @param {string} domain @returns {DomainCheck | null} the latest verdict on the domain, or null when none */
   #domainLatestCheck(domain) {
-    const r = this.#one(`SELECT domain, verdict, checked_at, trigger, status, detail FROM group_domain_checks
-                         WHERE domain=? ORDER BY seq DESC LIMIT 1`, domain);
+    const r = /** @type {DomainCheck | null} this module's own row */ (
+      this.#one(`SELECT domain, verdict, checked_at, trigger, status, detail FROM group_domain_checks
+                         WHERE domain=? ORDER BY seq DESC LIMIT 1`, domain));
     return r ? { ...r } : null;
   }
 
-  /** R6, op=groupnameset — §7 point 2. `by` is the control plane's stamp. */
+  /** R6's answer: the display name set, with its history; or the gate's refusal, or `GROUP_DISPLAY_NAME_MALFORMED`.
+   *  @typedef {{ok: true, display_name: string, set_at: string, set_by: string | null, history: IdentityEntry[], note: string}
+   *          | GroupIdentityRefusal | SetupRefusal<"GROUP_DISPLAY_NAME_MALFORMED">} GroupNameSetAnswer */
+  /** R6, op=groupnameset — §7 point 2. `by` is the control plane's stamp.
+   *  @param {{name?: unknown, by?: string | null}} [args] @returns {GroupNameSetAnswer} */
   groupNameSet({ name = null, by = null } = {}) {
     const gate = this.#groupIdentityGate(by);
     if (gate) return gate;
@@ -1599,9 +1706,15 @@ export class InstanceSetup {
              note: word("setup.note.presentation_signed_bytes") };
   }
 
+  /** R7's answer: the claim recorded, its first verdict (`check`, null only when no claim is held) and whether it is shown
+   *  publicly, its history and the file the domain must publish; or the gate's refusal, or `GROUP_DOMAIN_MALFORMED`.
+   *  @typedef {({ok: true, domain: string, set_at: string, set_by: string | null, instance_address: string | null,
+   *             check: DomainCheck | null, shown_publicly: boolean, history: IdentityEntry[]} & WellKnownAnswer)
+   *          | GroupIdentityRefusal | SetupRefusal<"GROUP_DOMAIN_MALFORMED">} GroupDomainSetAnswer */
   /** R7, op=groupdomainset — §7 point 3. `by` and `origin` are the control plane's stamps: `origin` is the address the
    *  administrator's session reached, which the domain's well-known file must name. Recorded, checked at once (R8),
-   *  and the scheduler armed for the re-check (R9; scheduler R9: a later producer arms itself). */
+   *  and the scheduler armed for the re-check (R9; scheduler R9: a later producer arms itself).
+   *  @param {{domain?: unknown, by?: string | null, origin?: unknown}} [args] @returns {Promise<GroupDomainSetAnswer>} */
   async groupDomainSet({ domain = null, by = null, origin = null } = {}) {
     const gate = this.#groupIdentityGate(by);
     if (gate) return gate;
@@ -1624,14 +1737,21 @@ export class InstanceSetup {
   }
 
   /** R8, THE VERIFIER: a governed fetch of the current claim's well-known file, the file from before T31 fetched the
-   *  same way only when the first answer is `absent` (the second answer then decides), and one dated verdict. */
+   *  same way only when the first answer is `absent` (the second answer then decides), and one dated verdict.
+   *  @param {"set" | "alarm"} trigger what asked @returns {Promise<DomainCheck | null>} the verdict recorded, or null when no
+   *    domain is claimed */
   async #checkGroupDomain(trigger) {
     const cur = this.#identityCurrent("domain");
     if (!cur) return null;
     const domain = cur.value;
     const slug = this.producingGroup();
     const address = cur.instance_address || null;
-    let verdict = "undetermined", status = null, detail;
+    /** @type {DomainVerdict} */
+    let verdict = "undetermined";
+    /** @type {number | null} */
+    let status = null;
+    /** @type {string} */
+    let detail;
     if (!slug || !address) {
       detail = wellKnownWhy(slug);
     } else {
@@ -1651,14 +1771,20 @@ export class InstanceSetup {
 
   /* R8: ONE governed read of one well-known file on the claimed domain (admit, then report the status), following no
      redirect and reading at most 16 KiB, answered as `{verdict, status, detail}`. */
+  /** One well-known read's verdict, the status read (null when none was) and why.
+   *  @typedef {{verdict: DomainVerdict, status: number | null, detail: string}} WellKnownRead */
+  /** @param {string} domain @param {string} path @param {string} address the claim's instance address, a non-empty text
+   *  @param {string} slug the producing slug, a non-empty text @returns {Promise<WellKnownRead>} */
   async #readWellKnown(domain, path, address, slug) {
+    /** @type {GovernorAdmitAnswer | {admitted: false, reason: string}} */
     let g;
     try { g = this.#governor().governorAdmit({ host: domain }); }
-    catch (e) { g = { admitted: false, reason: localize("instance-setup.setup.the_governor_did_not_answer", "the governor did not answer ({reason})", { reason: String(String(e && e.message || e).slice(0, 120)) }) }; }
+    catch (e) { g = { admitted: false, reason: localize("instance-setup.setup.the_governor_did_not_answer", "the governor did not answer ({reason})", { reason: String(String(e && /** @type {{message?: unknown}} the value it caught */ (e).message || e).slice(0, 120)) }) }; }
     if (!g || !g.admitted)
       return { verdict: "undetermined", status: null,
                detail: word("instance-setup.domain.detail.held", { domain, reason: String(g && g.reason) }) };
     if (g.wait_ms) await this.#sleep(g.wait_ms);
+    /** @type {Response | null} */
     let res = null;
     try {
       res = await this.#fetch(`https://${domain}${path}`, { redirect: "manual",
@@ -1677,23 +1803,30 @@ export class InstanceSetup {
       return { verdict: "undetermined", status,
                detail: word("instance-setup.domain.detail.other_answer", { path, status }) };
     const text = await boundedText(res, GROUP_WELL_KNOWN_MAX_BYTES);
+    /** @type {unknown} */
     let f = null;
     try { f = JSON.parse(text); } catch { f = null; }
     const isObject = !!f && typeof f === "object" && !Array.isArray(f);
-    const inst = isObject && typeof f.instance === "string" ? instanceAddress(f.instance) : null;
-    const grp = isObject && typeof f.group === "string" ? f.group.trim() : null;
-    const want = groupWellKnownFile(address, slug).body;
+    /* the file as the domain served it, fetched from outside the product: read only where `isObject` holds */
+    const file = /** @type {{readonly instance?: unknown, readonly group?: unknown}} a file fetched from outside the product */ (f);
+    const inst = isObject && typeof file.instance === "string" ? instanceAddress(file.instance) : null;
+    const grp = isObject && typeof file.group === "string" ? file.group.trim() : null;
+    const wantFile = groupWellKnownFile(address, slug);
+    /* `address` and `slug` are non-empty texts here (the verifier asks only then), so the file is always there */
+    if (!wantFile) throw new TypeError("Cannot read properties of null (reading 'body')");
+    const want = wantFile.body;
     if (inst === want.instance && grp === want.group)
       return { verdict: "verified", status, detail: word("instance-setup.domain.detail.verified", { path, address, slug }) };
     return { verdict: "mismatched", status,
              detail: !isObject
                ? word("instance-setup.domain.detail.not_json", { path })
-               : word("instance-setup.domain.detail.mismatch", { path, found_address: JSON.stringify(inst ?? f.instance ?? null).slice(0, 120),
+               : word("instance-setup.domain.detail.mismatch", { path, found_address: JSON.stringify(inst ?? file.instance ?? null).slice(0, 120),
                                                                   found_team: JSON.stringify(grp).slice(0, 60), address, slug }) };
   }
 
   /** R9, the alarm consumer's two halves: the next re-check is due one interval after the current claim's latest
-   *  verdict, and an instance claiming no domain holds no wake. */
+   *  verdict, and an instance claiming no domain holds no wake.
+   *  @returns {number | null} the instant (ms since the epoch) the re-check is due, or null when no domain is claimed */
   groupDomainWake() {
     const cur = this.#identityCurrent("domain");
     if (!cur) return null;
@@ -1701,12 +1834,19 @@ export class InstanceSetup {
     const from = Date.parse((last && last.checked_at) || cur.set_at);
     return (Number.isFinite(from) ? from : 0) + this.#groupDomainRecheckMs();
   }
+  /** R9, the consumer's `tick`: the re-check, its verdict under the consumer's key (null when no domain is claimed).
+   *  @returns {Promise<{groupdomain: DomainCheck | null}>} */
   async groupDomainTick() {
     return { groupdomain: await this.#checkGroupDomain("alarm") };
   }
 
+  /** R10's answer: the slug, the display name (only beside a slug), the domain and when it was verified (only while
+   *  verified), whether a logo is set, and, with no slug recorded, why.
+   *  @typedef {{ok: true, group: string | null, display_name: string | null, domain: string | null,
+   *             domain_verified_at: string | null, logo: boolean, detail?: string}} GroupIdentityPublic */
   /** R10, op=groupidentity's PUBLIC projection: the slug, the display name only beside a slug, and the domain only
-   *  while the latest verdict on the current claim is `verified`. */
+   *  while the latest verdict on the current claim is `verified`.
+   *  @returns {GroupIdentityPublic} */
   groupIdentityPublic() {
     const slug = this.producingGroup();
     const name = this.#identityCurrent("display_name");
@@ -1723,13 +1863,24 @@ export class InstanceSetup {
              ...(slug ? {} : { detail: NO_GROUP_RECORDED }) };
   }
 
-  /** R11, op=groupidentity for a credentialed reader: R10, and the claim, its state and both histories. */
+  /** R11's answer: R10's, the display name recorded and its history, the domain claim (with its latest verdict and the
+   *  file it must publish) or null, the claims' history, the newest verdicts (at most `domain_checks_limit`, and whether
+   *  more are held), and the declared stake (R77).
+   *  @typedef {GroupIdentityPublic & DeclaredStakeView & {display_name_recorded: string | null,
+   *             display_name_history: IdentityEntry[], domain_claim: DomainClaim | null, domain_history: IdentityEntry[],
+   *             domain_checks: DomainCheck[], domain_checks_limit: number, domain_checks_truncated: boolean}} GroupIdentity */
+  /** R11: the current domain claim, its latest verdict and the file it must publish.
+   *  @typedef {{domain: string, set_at: string, set_by: string, instance_address: string | null,
+   *             latest: DomainCheck | null} & WellKnownAnswer} DomainClaim */
+  /** R11, op=groupidentity for a credentialed reader: R10, and the claim, its state and both histories.
+   *  @returns {GroupIdentity} */
   groupIdentity() {
     const pub = this.groupIdentityPublic();
     /* Read at `max + 1` so `truncated` is measured, never inferred from the count equalling the bound. */
     const max = GROUP_DOMAIN_CHECKS_MAX;
-    const checks = this.#rows(`SELECT domain, verdict, checked_at, trigger, status, detail
-                                 FROM group_domain_checks ORDER BY seq DESC LIMIT ?`, max + 1);
+    const checks = /** @type {DomainCheck[]} this module's own rows */ (
+      this.#rows(`SELECT domain, verdict, checked_at, trigger, status, detail
+                                 FROM group_domain_checks ORDER BY seq DESC LIMIT ?`, max + 1));
     const dom = this.#identityCurrent("domain");
     return { ...pub,
              display_name_recorded: this.#identityCurrent("display_name")?.value ?? null,
@@ -1754,23 +1905,36 @@ export class InstanceSetup {
    * ===================================================================== */
 
   /* R11: `declared_stake: {stake, set_by, set_at}` (the three null when none is set) and its history, oldest first. */
+  /** One value of the declared stake's history (null: cleared), a row of `declared_stake_history`.
+   *  @typedef {{stake: string | null, set_by: string, set_at: string}} StakeEntry */
+  /** R11: the declared stake now, who set it and when (the three null when none is set), and its history, oldest first.
+   *  @typedef {{declared_stake: {stake: string | null, set_by: string | null, set_at: string | null},
+   *             declared_stake_history: StakeEntry[]}} DeclaredStakeView */
+  /** @returns {DeclaredStakeView} */
   #declaredStake() {
     const value = this.#record().getSetting(DECLARED_STAKE_SETTING);
     const stake = typeof value === "string" ? value : null;
-    const history = this.#rows(`SELECT stake, set_by, set_at FROM declared_stake_history ORDER BY seq`)
+    const history = /** @type {StakeEntry[]} this module's own rows */ (
+      this.#rows(`SELECT stake, set_by, set_at FROM declared_stake_history ORDER BY seq`))
       .map((r) => ({ stake: r.stake ?? null, set_by: r.set_by, set_at: r.set_at }));
     const last = history.length ? history[history.length - 1] : null;
     return { declared_stake: { stake, set_by: last ? last.set_by : null, set_at: last ? last.set_at : null },
              declared_stake_history: history };
   }
 
+  /** R77's answer: the stake recorded (null: cleared), by whom and when, and its history; or a refusal.
+   *  @typedef {{ok: true, stake: string | null, set_by: string, set_at: string, history: StakeEntry[], note: string}
+   *          | RosterNotAnAdmin | SetupRefusal<"STAKE_MALFORMED"> | CoreRefusal} DeclaredStakeSetAnswer */
   /** R77, op=declaredstakeset: an administrator records the group's declared stake, or clears it with `stake: null`.
    *  `by` is the control plane's stamp (R29). Refusals, each writing nothing: `NOT_AN_ADMIN` (a machine included);
-   *  `STAKE_MALFORMED`. Recorded through record-core's `setSetting` with `by`, then appended with who and when. */
+   *  `STAKE_MALFORMED`. Recorded through record-core's `setSetting` with `by`, then appended with who and when; a refusal
+   *  of `setSetting`'s is answered as it gave it.
+   *  @param {{stake?: unknown, by?: unknown}} [args] @returns {DeclaredStakeSetAnswer} */
   declaredStakeSet({ stake = undefined, by = null } = {}) {
     const who = typeof by === "string" ? by.trim() : "";
     if (!who || isMachineIdentity(who) || !this.#isAdmin(who))
       return notAnAdmin(by ?? null, localize("instance-setup.setup.what_declaring_stake", "declaring what your team has at stake"));
+    /** @type {string | null} */
     let value = null;
     if (stake !== null) {
       const s = typeof stake === "string" ? stake.trim() : "";
@@ -1803,24 +1967,37 @@ export class InstanceSetup {
    * public at `/app/assets/group-logo` (its R84) through `groupLogo()`.
    * ===================================================================== */
 
+  /** A row of `group_logos` as this module wrote it: the logo's base64, type, size and digest, all null for a clearing.
+   *  @typedef {{data: string | null, type: string | null, bytes: number | null, sha256: string | null, set_by: string, set_at: string}} GroupLogoRow */
+  /** A `group_logos` row that sets a logo: its data, type, size and digest are written together.
+   *  @typedef {{data: string, type: string, bytes: number, sha256: string, set_by: string, set_at: string}} HeldLogoRow */
+  /** R84: the latest row when it sets a logo, else null. @returns {HeldLogoRow | null} */
   #logoCurrent() {
-    const r = this.#one(`SELECT data, type, bytes, sha256, set_by, set_at FROM group_logos ORDER BY seq DESC LIMIT 1`);
-    return r && typeof r.data === "string" && r.data ? r : null;
+    const r = /** @type {GroupLogoRow | null} this module's own row */ (
+      this.#one(`SELECT data, type, bytes, sha256, set_by, set_at FROM group_logos ORDER BY seq DESC LIMIT 1`));
+    return r && typeof r.data === "string" && r.data
+      ? /** @type {HeldLogoRow} this module's own row, setting a logo as its data says */ (r) : null;
   }
 
+  /** R84's answer: whether a logo is now set (with its type, size and digest when it is), by whom and when; or a refusal.
+   *  @typedef {{ok: true, logo: boolean, type?: "image/png" | "image/jpeg", bytes?: number, sha256?: string, set_by: string,
+   *             set_at: string, note: string} | RosterNotAnAdmin | SetupRefusal<"LOGO_REFUSED">} GroupLogoSetAnswer */
   /** R84, R86, op=grouplogoset: an administrator sets the group's logo, `raw` the file's bytes as the request body and
    *  `rawType` its declared type, or clears it with `raw: null`. `by` is the control plane's stamp (R29). Refusals, each
    *  writing nothing: `NOT_AN_ADMIN` (a machine included); `LOGO_REFUSED` for anything that is not a PNG or a JPEG of at
-   *  most `GROUP_LOGO_MAX_BYTES`, or whose declared type is not what its magic bytes say. */
+   *  most `GROUP_LOGO_MAX_BYTES`, or whose declared type is not what its magic bytes say.
+   *  @param {{raw?: unknown, rawType?: unknown, by?: unknown}} [args] @returns {Promise<GroupLogoSetAnswer>} */
   async groupLogoSet({ raw = undefined, rawType = null, by = null } = {}) {
     const who = typeof by === "string" ? by.trim() : "";
     if (!who || isMachineIdentity(who) || !this.#isAdmin(who))
       return notAnAdmin(by ?? null, localize("instance-setup.setup.what_setting_logo", "setting your team's logo"));
+    /** @type {{raw: Uint8Array, type: "image/png" | "image/jpeg", bytes: number, why?: undefined, data: string, sha256: string} | null} */
     let logo = null;
     if (raw !== null) {
       const read = await readLogo(raw, rawType);
       /* DEC-49 REGION is-group-logo */
-      if (read.why) return refusal("LOGO_REFUSED", localize("instance-setup.setup.why_nothing_was_changed", "{why}. Nothing was changed.", { why: String(read.why) }));
+      /* a read with a `why` is no logo, and only a read without one carries the bytes (`readLogo`'s two answers) */
+      if (read.why || read.raw === undefined) return refusal("LOGO_REFUSED", localize("instance-setup.setup.why_nothing_was_changed", "{why}. Nothing was changed.", { why: String(read.why) }));
       /* END DEC-49 REGION is-group-logo */
       logo = { ...read, data: base64Of(read.raw), sha256: await sha256OfBytes(read.raw) };
     }
@@ -1834,14 +2011,16 @@ export class InstanceSetup {
   }
 
   /** R84, in-process: `{ok: true, logo: {type, bytes, sha256, data, set_at}}` with the picture in base64, or `logo: null`
-   *  when none is set. Writes nothing. */
+   *  when none is set. Writes nothing.
+   *  @returns {{ok: true, logo: {type: string, bytes: number, sha256: string, data: string, set_at: string} | null}} */
   groupLogo() {
     const r = this.#logoCurrent();
     return { ok: true, logo: r ? { type: r.type, bytes: r.bytes, sha256: r.sha256, data: r.data, set_at: r.set_at } : null };
   }
 
   /** R86, the store-internal route `grouplogo` (no spec): the logo's bytes with their `content-type`, `no-store` and
-   *  `nosniff`, or 404 with no body when none is set; `control-plane` R84 serves it at `/app/assets/group-logo`. */
+   *  `nosniff`, or 404 with no body when none is set; `control-plane` R84 serves it at `/app/assets/group-logo`.
+   *  @returns {Response} */
   groupLogoResponse() {
     const r = this.#logoCurrent();
     if (!r) return new Response(null, { status: 404, headers: { "cache-control": "no-store" } });
@@ -1856,14 +2035,18 @@ export class InstanceSetup {
    * (each profile's `locale`, jurisdictions R37) are answered.
    * ===================================================================== */
 
+  /** R85's answer: the languages now answered, by whom, and a note; or a refusal (`setSetting`'s as it gave it).
+   *  @typedef {(GroupLanguagesAnswer & {set_by: string, note: string}) | RosterNotAnAdmin | LanguageRefusal | CoreRefusal} GroupLanguagesSetAnswer */
   /** R85, op=grouplanguagesset: an administrator sets the languages, 1 to 20 tags `jurisdictions.isLocale` accepts, kept
    *  in their canonical form, in order, each once. `by` is the control plane's stamp (R29). Refusals, each writing
-   *  nothing: `NOT_AN_ADMIN` (a machine included); `LANGUAGE_MALFORMED`. Recorded through `setSetting` with `by`. */
+   *  nothing: `NOT_AN_ADMIN` (a machine included); `LANGUAGE_MALFORMED`. Recorded through `setSetting` with `by`; a
+   *  refusal of `setSetting`'s is answered as it gave it.
+   *  @param {{languages?: unknown, by?: unknown}} [args] @returns {GroupLanguagesSetAnswer} */
   groupLanguagesSet({ languages = undefined, by = null } = {}) {
     const who = typeof by === "string" ? by.trim() : "";
     if (!who || isMachineIdentity(who) || !this.#isAdmin(who))
       return notAnAdmin(by ?? null, localize("instance-setup.setup.what_setting_languages", "setting the languages your team's members use"));
-    const tags = Array.isArray(languages) ? languages.map((t) => (typeof t === "string" ? t.trim() : t)) : null;
+    const tags = Array.isArray(languages) ? languages.map(/** @param {unknown} t */ (t) => (typeof t === "string" ? t.trim() : t)) : null;
     const bad = tags ? tags.find((t) => typeof t !== "string" || !isLocale(t)) : undefined;
     if (!tags || tags.length < 1 || tags.length > GROUP_LANGUAGES_MAX || bad !== undefined)
       return languageMalformed(!tags
@@ -1873,21 +2056,26 @@ export class InstanceSetup {
         : tags.length > GROUP_LANGUAGES_MAX
         ? localize("instance-setup.setup.languages_too_many", "A list of {count} names is too many. The languages are 1 to {max} well-formed BCP 47 language tags (en, es, zh-Hant). Nothing was changed.", { count: tags.length, max: GROUP_LANGUAGES_MAX })
         : localize("instance-setup.setup.languages_bad_tag", "'{tag}' is not a well-formed BCP 47 language tag (en, es, zh-Hant). The languages are 1 to {max} of them. Nothing was changed.", { tag: String(bad).slice(0, 40), max: GROUP_LANGUAGES_MAX }));
-    const list = [...new Set(tags.map(canonicalTag))];
+    const list = [...new Set(/** @type {string[]} its own op's body: each tag a string, as `find` just found (an `undefined` tag passes it, as it always has) */ (tags).map(canonicalTag))];
     const set = this.#record().setSetting(GROUP_LANGUAGES_SETTING, list, who);
     if (!set || set.ok !== true) return set;
     return { ...this.groupLanguages(), set_by: who,
              note: word("setup.note.civicsmith_words_shown") };
   }
 
+  /** R85's read: the languages, or that the store did not answer.
+   *  @typedef {{ok: true, languages: string[]}
+   *          | {ok: false, reason: "STORE_DID_NOT_ANSWER", code: "STORE_DID_NOT_ANSWER", detail: string}} GroupLanguagesAnswer */
   /** R85, R86, op=grouplanguages (public): `{ok: true, languages: [tags]}`, the list an administrator set, or, while none
    *  is set, the active profiles' languages in their order, each once (`[]` when no profile states one). Writes nothing;
-   *  never throws. */
+   *  never throws.
+   *  @returns {GroupLanguagesAnswer} */
   groupLanguages() {
     try {
       const held = this.#record().getSetting(GROUP_LANGUAGES_SETTING);
       if (Array.isArray(held) && held.length && held.every((t) => typeof t === "string"))
         return { ok: true, languages: [...held] };
+      /** @type {string[]} */
       const out = [];
       for (const { p } of this.#activeProfiles()) {
         const l = p && p.locale;
@@ -1900,7 +2088,7 @@ export class InstanceSetup {
       return { ok: true, languages: out };
     } catch (e) {
       return { ok: false, reason: "STORE_DID_NOT_ANSWER", code: "STORE_DID_NOT_ANSWER",
-               detail: localize("instance-setup.setup.the_languages_could_not_be", "the languages could not be read ({reason}).", { reason: String(String(e && e.message || e).slice(0, 160)) }) };
+               detail: localize("instance-setup.setup.the_languages_could_not_be", "the languages could not be read ({reason}).", { reason: String(String(e && /** @type {{message?: unknown}} the value it caught */ (e).message || e).slice(0, 160)) }) };
     }
   }
 
@@ -1913,23 +2101,34 @@ export class InstanceSetup {
    * ===================================================================== */
 
   /* The note R13 leaves when the installer's binding could not be recorded, so R12 can say why. */
+  /** @type {string} */
   static PROFILES_BOOT_NOTE = "jurisdiction_profiles_boot";
 
+  /** A list of profile ids judged: each trimmed, the ones not held (or not an id), and the held test profiles.
+   *  @template T
+   *  @param {readonly T[]} list @returns {{ids: (T | string)[], unknown: (T | string)[], tests: (T | string)[]}} */
   #checkProfileList(list) {
     const ids = list.map((v) => (typeof v === "string" ? v.trim() : v));
     const J = this.#juris();
     const unknown = ids.filter((id) => typeof id !== "string" || !id || !J.get(id));
-    const tests = ids.filter((id) => typeof id === "string" && J.get(id) && J.get(id).test === true);
+    /* the second read is of the profile the first found (a read of held profiles answers alike each time) */
+    const tests = ids.filter((id) => typeof id === "string" && J.get(id) && J.get(id)?.test === true);
     return { ids, unknown, tests };
   }
 
   /* R13: at the first boot, the installer's comma-separated binding, recorded when every id is held and none is a
      test profile; otherwise nothing is recorded, and the note says why. */
+  /** R13's answer: the profiles recorded; or nothing recorded, with whether a binding was there and why not.
+   *  @typedef {{recorded: false, bound: false, why?: undefined, profiles?: undefined}
+   *          | {recorded: false, bound: true, why: string, profiles?: undefined}
+   *          | {recorded: true, profiles: string[], bound?: undefined, why?: undefined}} ProfilesAtBoot */
+  /** @returns {ProfilesAtBoot} */
   #recordProfilesAtFirstBoot() {
     const raw = this.#env.JURISDICTION_PROFILES;
     if (typeof raw !== "string" || !raw.trim()) return { recorded: false, bound: false };
     const { ids, unknown, tests } = this.#checkProfileList(raw.split(",").map((s) => s.trim()).filter(Boolean));
     const unique = [...new Set(ids)];
+    /** @type {string | null} */
     let why = null;
     if (unknown.length) why = word("setup.why.installer_bound_group", { x: String(unknown.map((x) => JSON.stringify(x)).join(", ")) });
     else if (tests.length) why = word("setup.why.installer_bound_profile", { tests: String(tests.join(", ")) });
@@ -1942,28 +2141,49 @@ export class InstanceSetup {
     return set && set.ok ? { recorded: true, profiles: unique } : { recorded: false, bound: true, why: set && set.reason };
   }
 
+  /** R12: an active profile with its name and what it covers, or, for an id no longer held, `held: false`.
+   *  @typedef {{id: string, name: string, covers: string[], held?: undefined}
+   *          | {id: string, name: null, covers: null, held: false}} ActiveProfile */
+  /** R76: a stage of a records law that action-grammar's check does not know.
+   *  @typedef {{law: string | null, check: "LAW_STAGE_UNKNOWN", stage: string | null}} StageFinding */
+  /** R76: the stage findings over the combined view, or null with why when the check threw.
+   *  @typedef {{stage_findings: StageFinding[], stage_findings_detail?: undefined}
+   *          | {stage_findings: null, stage_findings_detail: string}} StageFindings */
+  /** R12's answer: the active profiles, the conflicts `combine` reports (and its errors when it refuses), the combined
+   *  view's facts, the held profiles an administrator may choose among and the stage findings; with none active, why
+   *  (`detail`) and, where the installer's binding could not be recorded, the boot's note (`boot`).
+   *  @typedef {{ok: true, profiles: ActiveProfile[], conflicts: JurisConflict[] | undefined, errors?: JurisCombineError[] | undefined,
+   *             view: ProfileView, choices: {id: string, name: string, covers: string[]}[], detail?: string,
+   *             boot?: {recorded: false, why: string, bound: unknown}} & StageFindings} ProfilesAnswer */
   /** R12, R16: the active profiles, each with its name and what it covers, the conflicts `jurisdictions.combine`
    *  reports over them, the facts of their combined view `agent-worker` reads (`view`, N420), and the held profiles an
-   *  administrator may choose among (R15), from the namespace addressed. */
+   *  administrator may choose among (R15), from the namespace addressed.
+   *  @returns {ProfilesAnswer} */
   profiles() {
     const core = this.#record();
     const set = core.getSetting("jurisdiction_profiles");
     const ids = Array.isArray(set) ? set.filter((x) => typeof x === "string") : [];
     const J = this.#juris();
     const choices = J.list().filter((p) => p.test !== true).map((p) => ({ id: p.id, name: p.name, covers: p.covers }));
+    /** @type {ActiveProfile[]} */
     const active = ids.map((id) => {
       const p = J.get(id);
       return p ? { id, name: p.name, covers: p.covers } : { id, name: null, covers: null, held: false };
     });
+    /** @type {JurisCombination} */
     const combined = ids.length ? J.combine(ids) : { ok: true, conflicts: [] };
+    /** @type {ProfilesAnswer} */
     const out = { ok: true, profiles: active, conflicts: combined.ok ? combined.conflicts : [],
                   ...(combined.ok ? {} : { errors: combined.errors }), view: profileView(combined), choices,
                   ...this.#stageFindings(combined) };
     if (!ids.length) {
       out.detail = word("instance-setup.profiles.detail.none_active");
       const note = core.getSetting(InstanceSetup.PROFILES_BOOT_NOTE);
-      if (note && note.recorded === false && typeof note.why === "string")
-        out.boot = { recorded: false, why: note.why, bound: note.bound ?? null };
+      /* the note is the record's own setting as R13 wrote it: each member read only where it is (a read of one absent
+         is undefined, as before) */
+      if (note && typeof note === "object" && "recorded" in note && note.recorded === false
+          && "why" in note && typeof note.why === "string")
+        out.boot = { recorded: false, why: note.why, bound: ("bound" in note ? note.bound : undefined) ?? null };
     }
     return out;
   }
@@ -1972,9 +2192,11 @@ export class InstanceSetup {
      `stages` (jurisdictions R76), each finding action-grammar's `lawStagesFindings` answers, as `{law, check:
      "LAW_STAGE_UNKNOWN", stage}`; `[]` when every law's stages are known or none carries any. It reports and refuses
      nothing, writes nothing and never throws: a check that throws is `stage_findings: null` with why, never `[]`. */
+  /** @param {JurisCombination} combined @returns {StageFindings} */
   #stageFindings(combined) {
     const v = combined && combined.ok === true && combined.view && typeof combined.view === "object" ? combined.view : null;
     const laws = v && Array.isArray(v.records_laws) ? v.records_laws : [];
+    /** @type {StageFinding[]} */
     const out = [];
     try {
       for (const law of laws) {
@@ -1989,12 +2211,19 @@ export class InstanceSetup {
         }
       }
     } catch (e) {
-      return { stage_findings: null, stage_findings_detail: word("instance-setup.profiles.detail.stages_unchecked", { why: String(e && e.message || e).slice(0, 160) }) };
+      return { stage_findings: null, stage_findings_detail: word("instance-setup.profiles.detail.stages_unchecked", { why: String(e && /** @type {{message?: unknown}} the value it caught */ (e).message || e).slice(0, 160) }) };
     }
     return { stage_findings: out };
   }
 
-  /** R14, op=profilesset: replaces the list. `by` is the control plane's stamp of an administrator's own session. */
+  /** R14's answer: R12's answer after the change, by whom, whether repeats were collapsed, and a note; or a refusal
+   *  (`setSetting`'s as it gave it).
+   *  @typedef {(ProfilesAnswer & {set_by: string, collapsed?: true, note: string})
+   *          | (SetupRefusal<"PROFILES_NOT_ADMIN"> & {by: unknown}) | SetupRefusal<"NOT_A_LIST">
+   *          | (SetupRefusal<"UNKNOWN_PROFILE"> & {profiles: unknown[]}) | (SetupRefusal<"PROFILE_IS_TEST"> & {profiles: unknown[]})
+   *          | CoreRefusal} ProfilesSetAnswer */
+  /** R14, op=profilesset: replaces the list. `by` is the control plane's stamp of an administrator's own session.
+   *  @param {{profiles?: unknown, by?: unknown}} [args] @returns {ProfilesSetAnswer} */
   profilesSet({ profiles = undefined, by = null } = {}) {
     /* DEC-49 REGION is-profiles-admin */
     if (typeof by !== "string" || !by || !this.#membership().isAdministrator(by))
@@ -2004,7 +2233,9 @@ export class InstanceSetup {
     /* DEC-49 REGION is-profiles-list */
     if (!Array.isArray(profiles))
       return refusal("NOT_A_LIST", localize("instance-setup.setup.the_profiles_are_sent_as", "the profiles are sent as a list of profile ids, in the order they are read; an empty list chooses none. Nothing was changed."));
-    const { ids, unknown, tests } = this.#checkProfileList(profiles);
+    /** @type {readonly unknown[]} */
+    const listed = profiles;
+    const { ids, unknown, tests } = this.#checkProfileList(listed);
     if (unknown.length)
       return refusal("UNKNOWN_PROFILE", localize("instance-setup.setup.your_teams_civicsmith_holds_no", "your team's Civicsmith holds no profile {map}. Nothing was changed.", { map: String(unknown.map((x) => JSON.stringify(x)).join(", ")) }), { profiles: unknown });
     if (tests.length)
@@ -2035,32 +2266,44 @@ export class InstanceSetup {
    * entry with no identifier seeds nothing, and a `MemberType` the profile does not map records no holder.
    * ===================================================================== */
 
+  /** @returns {JurisdictionReads} */
   #juris() { return this.#deps.jurisdictions ?? { list: heldProfiles, get: heldProfile, combine: combineProfiles }; }
+  /** @returns {Entities} */
   #entities() { return this.#deps.entities ?? entitiesOf(this.#ctx); }
+  /** @returns {Lines} */
   #lines() { return this.#deps.lines ?? linesOf(this.#ctx); }
 
+  /** An active profile: its id and its held definition.
+   *  @typedef {{id: string, p: Profile}} HeldActive */
   /* The active profiles, in order, each with its held definition (none for an id no longer held). */
+  /** @returns {HeldActive[]} */
   #activeProfiles() {
     const set = this.#record().getSetting("jurisdiction_profiles");
-    const ids = Array.isArray(set) ? set.filter((x) => typeof x === "string" && x) : [];
-    return ids.map((id) => ({ id, p: this.#juris().get(id) || null })).filter((x) => x.p);
+    /* each callback answers what the old one did, as `filter` reads it (a non-empty text, a held profile) */
+    const ids = Array.isArray(set) ? set.filter(/** @returns {x is string} */ (x) => typeof x === "string" && !!x) : [];
+    return ids.map((id) => ({ id, p: this.#juris().get(id) || null }))
+      .filter(/** @returns {x is HeldActive} */ (x) => !!x.p);
   }
 
   /* A profile's scheme by name (jurisdictions R52), or null. */
+  /** @param {Profile} p @param {string} name @returns {JurisScheme | null} */
   static #scheme(p, name) {
     return (Array.isArray(p.identifier_schemes) ? p.identifier_schemes : [])
       .find((x) => x && typeof x === "object" && x.scheme === name) || null;
   }
   /* `{scheme, id}` as a profile states it, or null when it is not one. */
+  /** @param {unknown} x @returns {JurisSchemeId | null} */
   static #ident(x) {
-    return x && typeof x === "object" && typeof x.scheme === "string" && x.scheme.trim()
-      && (typeof x.id === "string" ? x.id.trim() : Number.isFinite(x.id))
+    /* each member read only where it is (a read of one absent is undefined, which fails the same test) */
+    return x && typeof x === "object" && "scheme" in x && typeof x.scheme === "string" && x.scheme.trim()
+      && "id" in x && (typeof x.id === "string" ? x.id.trim() : Number.isFinite(x.id))
       ? { scheme: x.scheme.trim(), id: String(x.id).trim() } : null;
   }
 
   /* Why an identifier cannot hold an entity of `kind` under profile `p`, or null when it can (checked before anything is
      created, so a refusal leaves no entity behind it): the scheme is declared, it identifies that kind, and it names the
      system a machine's identifier rests on (entities R43, K1443). */
+  /** @param {Profile} p @param {JurisSchemeId} ident @param {string} kind @returns {string | null} */
   static #identWhy(p, ident, kind) {
     const sch = InstanceSetup.#scheme(p, ident.scheme);
     if (!sch) return word("setup.text.profile_declares_identifier", { scheme: String(ident.scheme) });
@@ -2074,20 +2317,33 @@ export class InstanceSetup {
   /* One entity found or seeded under one identifier: the entity already holding it (a member's, or this module's from
      an earlier run) is `already`; else it is created, machine-declared, and the identifier held on it with the
      system's row as its basis. Answers `{state: seeded | already | unseeded, entity_id?, why?}`. */
+  /** What one seeding answers (an entity's or a line's): its state, the entity or line held, why it could not be seeded,
+   *  and, where the registry cannot tell which entity an identifier names, the candidates it answered.
+   *  @typedef {{readonly state: "seeded" | "already" | "unseeded", readonly entity_id?: string | undefined,
+   *             readonly line_id?: string | undefined, readonly why?: string, readonly candidates?: unknown}} SeedOutcome */
+  /** One entity to find or seed: the profile whose scheme the identifier is in, the identifier, the entity's kind, label
+   *  and note, the source row the identifier rests on (`row`, and `source`, kept in the ledger as JSON), and an
+   *  organisation's sector and forum kind.
+   *  @typedef {{p: Profile, ident: JurisSchemeId, kind: string, label: unknown, note: string, row: string,
+   *             source: {readonly [field: string]: unknown}, sector?: string, forumKind?: string}} SeedEntityAsk */
+  /** @param {SeedEntityAsk} ask @returns {SeedOutcome} */
   #seedEntity({ p, ident, kind, label, note, row, source, sector, forumKind }) {
     const why = InstanceSetup.#identWhy(p, ident, kind);
     if (why) return { state: "unseeded", why };
     const E = this.#entities();
-    const mine = this.#one(`SELECT entity_id FROM seed_entities WHERE scheme = ? AND id = ?`, ident.scheme, ident.id);
+    const mine = /** @type {{entity_id: string} | null} this module's own row */ (
+      this.#one(`SELECT entity_id FROM seed_entities WHERE scheme = ? AND id = ?`, ident.scheme, ident.id));
+    /** @type {EntitiesHolderAnswer} */
     let held = null;
     try { held = E.entityByIdentifier({ scheme: ident.scheme, id: ident.id }); } catch { held = null; }
     if (held && held.undetermined)
       return { state: "unseeded", why: word("setup.why.entity_holds_meant", { scheme: String(ident.scheme), id: String(ident.id) }),
-               candidates: held.candidates ?? [] };
+               candidates: ("candidates" in held ? held.candidates : undefined) ?? [] };
     if (held && typeof held.entity_id === "string") {
       if (!mine) this.#ledgerEntity(ident, held.entity_id, kind, label, source);
       return { state: "already", entity_id: held.entity_id };
     }
+    /** @type {string | null | undefined} */
     let entityId = mine ? mine.entity_id : null;
     if (!entityId) {
       const made = E.createEntity({ kind, label, note, declaredBy: SEED_MACHINE, ...(sector ? { sector } : {}),
@@ -2097,13 +2353,16 @@ export class InstanceSetup {
       this.#ledgerEntity(ident, entityId, kind, label, source);
     }
     const sch = InstanceSetup.#scheme(p, ident.scheme);
+    /* `#identWhy` above found the scheme and its systems, so neither read below meets none */
     const id = E.addIdentifier({ entityId, scheme: ident.scheme, id: ident.id, by: SEED_MACHINE,
-                                 basis: { system: sch.systems[0], row } });
+                                 basis: { system: sch?.systems?.[0], row } });
     if (!id || id.ok !== true)
       return { state: "unseeded", entity_id: entityId,
                why: word("setup.why.registry_refused_identifier", { scheme: String(ident.scheme), id: String(ident.id), id3: String(id && (id.reason || id.detail)) }) };
-    return { state: id.already ? "already" : "seeded", entity_id: entityId };
+    return { state: "already" in id && id.already ? "already" : "seeded", entity_id: entityId };
   }
+  /** @param {JurisSchemeId} ident @param {string | undefined} entityId @param {string} kind @param {unknown} label
+   *  @param {{readonly [field: string]: unknown}} source @returns {void} */
   #ledgerEntity(ident, entityId, kind, label, source) {
     this.#sql.exec(`INSERT INTO seed_entities (scheme, id, entity_id, kind, label, source, seeded_at) VALUES (?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT(scheme, id) DO NOTHING`, ident.scheme, ident.id, entityId, kind, label, JSON.stringify(source), this.#iso());
@@ -2111,25 +2370,51 @@ export class InstanceSetup {
 
   /* One line recorded once, keyed by its kind, its ends and the source row it rests on (`lines.recordLine`, machine
      from a system rule whose two ends the identifiers name, lines R4). Answers like `#seedEntity`. */
+  /** One line to record once: its key, kind and ends, a holder's capacity, its validity and its basis.
+   *  @typedef {{key: string, kind: string, from: string | undefined, to: string | undefined, capacity?: string | null,
+   *             valid?: object | null, basis: object}} SeedLineAsk */
+  /** @param {SeedLineAsk} ask @returns {SeedOutcome} */
   #seedLine({ key, kind, from, to, capacity, valid, basis }) {
-    const held = this.#one(`SELECT line_id FROM seed_lines WHERE key = ?`, key);
+    const held = /** @type {{line_id: string} | null} this module's own row */ (
+      this.#one(`SELECT line_id FROM seed_lines WHERE key = ?`, key));
     if (held) return { state: "already", line_id: held.line_id };
     const r = this.#lines().recordLine({ kind, from, to, ...(capacity ? { capacity } : {}), ...(valid ? { valid } : {}),
                                          basis, by: SEED_MACHINE });
-    if (!r || r.ok !== true) return { state: "unseeded", why: word("setup.why.lines_refused", { r: String(r && (r.reason || r.detail)) }) };
+    /* lines states no answer of its own yet: each member is read only where it is (a read of one absent is undefined) */
+    if (!r || !("ok" in r) || r.ok !== true)
+      return { state: "unseeded", why: word("setup.why.lines_refused", { r: String(r && (("reason" in r ? r.reason : undefined) || ("detail" in r ? r.detail : undefined))) }) };
     this.#sql.exec(`INSERT INTO seed_lines (key, kind, from_entity, to_entity, line_id, seeded_at) VALUES (?, ?, ?, ?, ?, ?)`,
                    key, kind, from, to, r.line_id, this.#iso());
     return { state: "seeded", line_id: r.line_id };
   }
 
+  /** What a seeding is about: what was seeded (`body`, `office`, `post_in`, `part_of`, `organisation`, `forum`, `seat`,
+   *  `seat_on`, `person`, `holds`, `body_identifier`) and where it comes from (the profile entry, the forum, the Legistar
+   *  row, the identifier).
+   *  @typedef {{readonly what: string, readonly [field: string]: unknown}} SeedWhere */
+  /** One item of a seeding's answer: what it is about, with the entity or line held, why it could not be seeded, and an
+   *  undetermined identifier's candidates, each present only when there is one.
+   *  @typedef {SeedWhere & {readonly entity_id?: string, readonly line_id?: string, readonly why?: string, readonly candidates?: unknown}} SeedItem */
+  /** R93: a forum as listed beside the offices: its label and kind, its state, and the entity held or why not.
+   *  @typedef {{what: string, label: string, forum_kind: string, state: SeedState, entity_id?: string, why?: string | undefined}} ForumListed */
+  /** @typedef {"seeded" | "already" | "unseeded"} SeedState */
+  /** R50's answer: each item seeded, already held, and not seeded; who seeded them; with no profile active, why
+   *  (`detail`); the forums (R93) and the counts (each always present once the act has run).
+   *  @typedef {{ok: true, seeded: SeedItem[], already: SeedItem[], unseeded: SeedItem[], by: string | null, detail?: string,
+   *             forums?: ForumListed[], counts?: {seeded: number, already: number, unseeded: number}}} OfficesSeeded */
+  /** @typedef {OfficesSeeded | RosterNotAnAdmin} OfficesSeedResult */
   /** R50, op=officesseed: each office the active profiles name (jurisdictions R24) seeded as an `office`, its body as a
    *  `body`, each under the profile's identifier for it, with `post_in` from the office to its body and `part_of` from
    *  the body to the organisation the profile names it within. An administrator's act (`by`, the control plane's stamp);
-   *  at setup the boot runs it once after R13 (`boot: true`). Answers what was seeded, already held, and could not be. */
+   *  at setup the boot runs it once after R13 (`boot: true`). Answers what was seeded, already held, and could not be.
+   *  @param {{by?: string | null, boot?: boolean}} [args] `by` the control plane's stamp; `boot` true at setup, the machine's act
+   *  @returns {OfficesSeedResult} */
   officesSeed({ by = null, boot = false } = {}) {
     if (!boot && (typeof by !== "string" || !by || !this.#membership().isAdministrator(by)))
       return notAnAdmin(by ?? null, localize("instance-setup.setup.what_seeding_offices", "seeding the offices the jurisdiction profiles name"));
+    /** @type {OfficesSeeded} */
     const out = { ok: true, seeded: [], already: [], unseeded: [], by: boot ? SEED_MACHINE : by };
+    /** @param {SeedOutcome} r @param {SeedWhere} item */
     const put = (r, item) => { out[r.state === "seeded" ? "seeded" : r.state === "already" ? "already" : "unseeded"].push(
       { ...item, ...(r.entity_id ? { entity_id: r.entity_id } : {}), ...(r.line_id ? { line_id: r.line_id } : {}),
         ...(r.why ? { why: r.why } : {}), ...(r.candidates ? { candidates: r.candidates } : {}) }); };
@@ -2142,6 +2427,7 @@ export class InstanceSetup {
         const role = cp && typeof cp.role === "string" ? cp.role.trim() : "";
         const body = cp && typeof cp.body === "string" ? cp.body.trim() : "";
         const where = { profile, entry, role, body };
+        /** @type {{office?: unknown, body?: unknown}} */
         const ids = cp && cp.ids && typeof cp.ids === "object" ? cp.ids : {};
         const officeId = InstanceSetup.#ident(ids.office), bodyId = InstanceSetup.#ident(ids.body);
         const source = { profile, entry };
@@ -2150,6 +2436,7 @@ export class InstanceSetup {
           : localize("instance-setup.setup.cite_office", "jurisdiction profile {profile}, {entry}", { profile, entry });
         /* Each entity is seeded when, and only when, the profile gives its own identifier for it: the body under
            `ids.body` whether or not the office has one, the office under `ids.office` (K1682's reading 1; N613). */
+        /** @param {string} what @param {string} field @returns {SeedOutcome} */
         const noIdent = (what, field) => ({ state: "unseeded", why: word("setup.why.profile_names_identifier", { what: String(what), field: String(field) }) });
         const b = bodyId ? this.#seedEntity({ p, ident: bodyId, kind: "body", label: body, sector: "government", source,
           row: `${profile}/${entry}/body`, note: word("setup.note.body_office_belongs", { role: String(role), cite: String(cite) }) })
@@ -2171,6 +2458,7 @@ export class InstanceSetup {
                           VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(profile, role, body) DO NOTHING`,
                          profile, role, body, entry, o.entity_id, bodyHeld ? b.entity_id : "", this.#iso());
         const zone = zoneOf(p) ? { zone: zoneOf(p) } : null;
+        /** @param {{from: JurisSchemeId | null, to: JurisSchemeId | null}} ids2 */
         const rule = (ids2) => ({ rule: "a jurisdiction profile's office entry, seeded at setup", source, ids: ids2 });
         /* A line needs both its ends held under identifiers. Neither held: the two entities' answers say why, and no
            line is named; one held: the line is answered could-not-be-seeded, naming the end that is missing. */
@@ -2217,9 +2505,14 @@ export class InstanceSetup {
      (a scheme of the profile that declares it, the profile entry as basis) with any further identifiers held on it,
      machine-attributed as R50's are. A forum already held under the identifier is `already` and writes nothing; one with
      no identifier, or that the registry refuses, is `unseeded` with why. Answers the forums as listed beside offices. */
+  /** @param {HeldActive[]} active @param {(r: SeedOutcome, item: SeedWhere) => void} put @returns {ForumListed[]} */
   #seedForums(active, put) {
+    /** @type {ForumListed[]} */
     const listed = [];
-    if (!active.length) return listed;
+    /* an active profile is an object, so the first is there exactly when one is active */
+    const lead = active[0];
+    if (!lead) return listed;
+    /** @type {JurisCombination | null} */
     let combined = null;
     try { combined = this.#juris().combine(active.map((a) => a.id)); } catch { combined = null; }
     const forums = combined && combined.ok === true && combined.view && Array.isArray(combined.view.forums) ? combined.view.forums : [];
@@ -2227,20 +2520,25 @@ export class InstanceSetup {
       if (!f || typeof f.label !== "string" || !f.label.trim() || typeof f.forum_kind !== "string") continue;
       const label = f.label.trim();
       const where = { what: "forum", label, forum_kind: f.forum_kind };
-      const idents = (Array.isArray(f.ids) ? f.ids : []).map((x) => InstanceSetup.#ident(x)).filter(Boolean);
-      if (!idents.length) {
+      const idents = (Array.isArray(f.ids) ? f.ids : []).map((x) => InstanceSetup.#ident(x))
+        .filter(/** @returns {x is JurisSchemeId} */ (x) => Boolean(x));
+      /* an identifier is an object, so the first is there exactly when one is */
+      const firstIdent = idents[0];
+      if (!firstIdent) {
+        /** @type {SeedOutcome} */
         const r = { state: "unseeded", why: word("setup.why.profile_names_identifier", { what: "forum", field: "ids" }) };
         put(r, where); listed.push({ ...where, state: r.state, why: r.why });
         continue;
       }
-      const owner = (id) => active.find((a) => InstanceSetup.#scheme(a.p, id.scheme)) ?? active[0];
-      const first = owner(idents[0]);
+      /** @param {JurisSchemeId} id @returns {HeldActive} */
+      const owner = (id) => active.find((a) => InstanceSetup.#scheme(a.p, id.scheme)) ?? lead;
+      const first = owner(firstIdent);
       const source = { profile: first.id, forum: label };
       const row = `${first.id}/forums/${f.forum_kind}/${label}`;
       const cite = f.basis
         ? localize("instance-setup.setup.cite_forum_basis", "jurisdiction profile {id}, forum {label} (basis: {basis})", { id: first.id, label, basis: String(f.basis) })
         : localize("instance-setup.setup.cite_forum", "jurisdiction profile {id}, forum {label}", { id: first.id, label });
-      let r = this.#seedEntity({ p: first.p, ident: idents[0], kind: "body", label, sector: "government", source, row, forumKind: f.forum_kind,
+      let r = this.#seedEntity({ p: first.p, ident: firstIdent, kind: "body", label, sector: "government", source, row, forumKind: f.forum_kind,
         note: localize("instance-setup.setup.the_forum_kind_label_a", "The {forum_kind} {label}, a forum as the active {cite} names it; seeded at setup.", { forum_kind: String(f.forum_kind), label: String(label), cite: String(cite) }) });
       for (const more of idents.slice(1)) {
         if (!r.entity_id || r.state === "unseeded") break;
@@ -2248,42 +2546,53 @@ export class InstanceSetup {
         const why = InstanceSetup.#identWhy(o.p, more, "body");
         if (why) { r = { state: "unseeded", entity_id: r.entity_id, why }; break; }
         const sch = InstanceSetup.#scheme(o.p, more.scheme);
+        /* `#identWhy` above found the scheme and its systems, so neither read below meets none */
         const got = this.#entities().addIdentifier({ entityId: r.entity_id, scheme: more.scheme, id: more.id, by: SEED_MACHINE,
-                                                     basis: { system: sch.systems[0], row } });
+                                                     basis: { system: sch?.systems?.[0], row } });
         if (!got || got.ok !== true) r = { state: "unseeded", entity_id: r.entity_id, why: word("setup.why.registry_refused_identifier", { scheme: more.scheme, id: more.id, id3: String(got && (got.reason || got.detail)) }) };
-        else if (!got.already && r.state === "already") r = { state: "seeded", entity_id: r.entity_id };
+        else if (!("already" in got && got.already) && r.state === "already") r = { state: "seeded", entity_id: r.entity_id };
       }
-      put(r, { ...where, ident: idents[0] });
+      put(r, { ...where, ident: firstIdent });
       listed.push({ ...where, state: r.state, ...(r.entity_id ? { entity_id: r.entity_id } : {}), ...(r.why ? { why: r.why } : {}) });
     }
     return listed;
   }
 
+  /** K1683: a profile office this module seeded, a row of `seed_offices`: its role and body, and the profile naming it.
+   *  @typedef {{role: string, body: string, profile: string}} SeededOffice */
   /** K1683: the office a seeded office entity is, as `{role, body}` (with its profile), or null for an entity this
-   *  module did not seed from a profile office (`profile` given: from that profile only). Writes nothing; never throws. */
+   *  module did not seed from a profile office (`profile` given: from that profile only). Writes nothing; never throws.
+   *  @param {unknown} entityId @param {unknown} [profile] @returns {SeededOffice | null} */
   officeOf(entityId, profile = null) {
     try {
       if (typeof entityId !== "string" || !entityId) return null;
-      const rows = this.#rows(`SELECT profile, role, body FROM seed_offices WHERE office_entity = ? ORDER BY profile, role, body`, entityId)
+      const rows = /** @type {SeededOffice[]} this module's own rows */ (
+        this.#rows(`SELECT profile, role, body FROM seed_offices WHERE office_entity = ? ORDER BY profile, role, body`, entityId))
         .filter((r) => profile == null || r.profile === profile);
-      return rows.length ? { role: rows[0].role, body: rows[0].body, profile: rows[0].profile } : null;
+      /* a row is an object, so the first is there exactly when one is */
+      const first = rows[0];
+      return first ? { role: first.role, body: first.body, profile: first.profile } : null;
     } catch { return null; }
   }
 
   /** K1683: the office entity seeded for a profile office `{role, body}`, or null: none seeded, or more than one
    *  entity seeded under that role and body (two profiles naming it with different identifiers), which is not
-   *  settled here. Writes nothing; never throws. */
+   *  settled here. Writes nothing; never throws.
+   *  @param {{role?: unknown, body?: unknown}} [args] @returns {string | null} */
   officeEntityOf({ role = null, body = null } = {}) {
     try {
       const r = typeof role === "string" ? role.trim() : "", b = typeof body === "string" ? body.trim() : "";
       if (!r || !b) return null;
-      const ids = [...new Set(this.#rows(`SELECT office_entity FROM seed_offices WHERE role = ? AND body = ?`, r, b).map((x) => x.office_entity))];
-      return ids.length === 1 ? ids[0] : null;
+      const ids = [...new Set(/** @type {{office_entity: string}[]} this module's own rows */ (
+        this.#rows(`SELECT office_entity FROM seed_offices WHERE role = ? AND body = ?`, r, b)).map((x) => x.office_entity))];
+      /* `office_entity` is never null, so the one id is there whenever there is one */
+      return ids.length === 1 ? ids[0] ?? null : null;
     } catch { return null; }
   }
 
   /* A held capture's text, locator and instant (`deps.readCapture`, else the record's evidence store and the receipt
      provenance holds for it), or null. */
+  /** @param {string} sha @returns {Promise<HeldCapture | null>} */
   async #readCapture(sha) {
     if (typeof this.#deps.readCapture === "function") return this.#deps.readCapture(sha);
     const store = this.#record().evidenceStore ? this.#record().evidenceStore() : null;
@@ -2301,16 +2610,32 @@ export class InstanceSetup {
      `bodies` capture, by exact equality of normalised forms: a Legistar body's form is the organisation the
      body-variant map names for it, else its marker-stripped base name folded; a profile body's forms are its own name
      folded and, where its entry names one, its `organisation` key. One form's several `BodyId`s are one match. */
+  /** A Legistar body of the `bodies` capture as its row gives it: its `BodyId`, its name, and the row's index.
+   *  @typedef {{BodyId: unknown, name: unknown, source: number}} LegistarBody */
+  /** R51: a profile body matched to the Legistar bodies of one normalised form (`organisation`, the organisation its
+   *  `MemberType`s are read under), or not matched, with the nearest bodies and why.
+   *  @typedef {{profile: string, entry: string, role: string, body: string, matched: true, form: string,
+   *             organisation: string | null, bodies: LegistarBody[]}
+   *          | {profile: string, entry: string, role: string, body: string, matched: false,
+   *             candidates: {BodyId: unknown, name: unknown}[], why: string}} BodyMatch */
+  /** @param {LegistarParse} parsed @param {HeldActive[]} active @returns {BodyMatch[]} */
   #matchBodies(parsed, active) {
+    /** @type {Map<string, LegistarBody[]>} */
     const groups = new Map();
     for (const r of parsed.rows) {
       const f = r.facts || {};
       const form = typeof f.organisation === "string" && f.organisation ? `organisation:${f.organisation}`
         : `name:${termFold(f.base ?? f.name ?? "")}`;
       if (form === "name:") continue;
-      if (!groups.has(form)) groups.set(form, []);
-      groups.get(form).push({ BodyId: f.BodyId, name: f.name, source: r.source });
+      /* a group is a list, so the one held is there exactly when the form has one */
+      let group = groups.get(form);
+      if (!group) { group = []; groups.set(form, group); }
+      group.push({ BodyId: f.BodyId, name: f.name, source: r.source });
     }
+    /* a form among `hits` is one `groups` holds (they are filtered by it), so its bodies are always there */
+    /** @param {string} form @returns {LegistarBody[]} */
+    const bodiesOf = (form) => groups.get(form) ?? [];
+    /** @type {BodyMatch[]} */
     const out = [];
     for (const { id: profile, p } of active) {
       const view = { vocabulary: p.vocabulary || {} };
@@ -2321,14 +2646,17 @@ export class InstanceSetup {
         const forms = new Set([`name:${termFold(read.base)}`, `name:${termFold(body)}`]);
         for (const o of [cp.organisation, read.organisation]) if (typeof o === "string" && o) forms.add(`organisation:${o}`);
         const hits = [...forms].filter((f) => groups.has(f));
+        /* the one hit, when there is exactly one (a form is a text, so it is there whenever the count is one) */
+        const hit = hits.length === 1 ? hits[0] : undefined;
         const entry = `counterparties[${i}]`;
         const role = typeof cp.role === "string" ? cp.role.trim() : "";
-        /* R52: the body's organisation, for the MemberType map: the counterparty's own key, else the one its name reads as. */
-        const organisation = [cp.organisation, read.organisation, hits.length === 1 && hits[0].startsWith("organisation:")
-          ? hits[0].slice("organisation:".length) : null].find((o) => typeof o === "string" && o) ?? null;
-        if (hits.length === 1) { out.push({ profile, entry, role, body, matched: true, form: hits[0], organisation, bodies: groups.get(hits[0]) }); return; }
+        /* R52: the body's organisation, for the MemberType map: the counterparty's own key, else the one its name reads as.
+           (`find` reads each callback's answer as true or false, so a test answering a boolean finds the same one.) */
+        const organisation = [cp.organisation, read.organisation, hit !== undefined && hit.startsWith("organisation:")
+          ? hit.slice("organisation:".length) : null].find(/** @returns {o is string} */ (o) => typeof o === "string" && !!o) ?? null;
+        if (hit !== undefined) { out.push({ profile, entry, role, body, matched: true, form: hit, organisation, bodies: bodiesOf(hit) }); return; }
         const terms = termFold(body).split(/[^\p{L}\p{N}]+/u).filter((t) => t.length > 2);
-        const near = hits.length > 1 ? hits.flatMap((h) => groups.get(h))
+        const near = hits.length > 1 ? hits.flatMap((h) => bodiesOf(h))
           : [...groups.values()].flat().filter((g) => terms.length && terms.every((t) => termFold(g.name).includes(t)));
         out.push({ profile, entry, role, body, matched: false, candidates: near.slice(0, 20).map((g) => ({ BodyId: g.BodyId, name: g.name })),
           why: hits.length > 1 ? word("setup.why.normalized_forms_equal") : word("setup.why.legistar_body_normalized") });
@@ -2337,36 +2665,73 @@ export class InstanceSetup {
     return out;
   }
 
+  /** One parsed page of a held capture, with the capture's sha and its instant.
+   *  @typedef {LegistarParse & {sha: string, at: string | null}} SeedPage */
+  /** R51: a matched body whose `BodyId`s are held on its seeded body entity: the entity, the profile and its name, the
+   *  body's label, the identifier, and the organisation its `MemberType`s are read under.
+   *  @typedef {{entity: string, p: Profile, profile: string, label: string, ident: JurisSchemeId, organisation: string | null}} SeatBody */
+  /** R51: a match as answered: the profile body, its form and the Legistar bodies matched, and why nothing was held on it.
+   *  @typedef {{profile: string, entry: string, role: string, body: string, form: string,
+   *             bodies: {BodyId: unknown, name: unknown}[], why?: string}} SeatMatch */
+  /** R52: a seat whose holder is not recorded, and why (`person` and `seat` the entities, where they were seeded).
+   *  @typedef {{OfficeRecordId: unknown, BodyId: unknown, PersonId: unknown, why: string, person?: string, seat?: string}} HolderUndetermined */
+  /** R51, R52's answer: the matches and the profile bodies not matched; each item seeded, already held and not seeded;
+   *  the seats whose holders are not recorded; the matched bodies Legistar holds no office record for; the persons
+   *  Legistar lists under more than one id; who seeded them; with no profile active, why (`detail`); the office records'
+   *  pages as joined (`records`) and the counts (each always present once the act has run with a profile active).
+   *  @typedef {{ok: true, matches: SeatMatch[], unmatched: BodyMatch[], seeded: SeedItem[], already: SeedItem[],
+   *             unseeded: SeedItem[], holders_undetermined: HolderUndetermined[],
+   *             bodies_without_records: {BodyId: unknown, body: string, why: string}[],
+   *             same_names: {PersonId: unknown, name: unknown, same_name_as: unknown[]}[], by: string, detail?: string,
+   *             records?: {pages: number, complete: boolean, conflicts: unknown[], refused: unknown[], why?: string},
+   *             counts?: {matched: number, unmatched: number, seeded: number, already: number, unseeded: number,
+   *                       holders_undetermined: number}}} SeatsSeeded */
+  /** R51, R52's answer, or a refusal.
+   *  @typedef {SeatsSeeded | RosterNotAnAdmin | (SetupRefusal<"SEED_CAPTURE_UNREADABLE"> & {endpoint: string, capture?: string})
+   *          | (SetupRefusal<"SEED_CAPTURE_NOT_LEGISTAR"> & {endpoint: string, capture: string})} SeatsSeedResult */
   /** R51, R52, op=seatsseed: from held captures of the client's `bodies`, `persons` and `officerecords` (each a sha, the
    *  office records one or more pages), the profile bodies matched to Legistar bodies (R51), each match's `BodyId`s held
-   *  on the body entity, and each seat on a matched body seeded with its holder (R52). An administrator's act. */
+   *  on the body entity, and each seat on a matched body seeded with its holder (R52). An administrator's act.
+   *  @param {{bodies?: unknown, persons?: unknown, officerecords?: unknown, by?: unknown}} [args] each capture's sha (the
+   *    office records' one or a list), and `by`, the control plane's stamp
+   *  @returns {Promise<SeatsSeedResult>} */
   async seatsSeed({ bodies = null, persons = null, officerecords = null, by = null } = {}) {
     if (typeof by !== "string" || !by || !this.#membership().isAdministrator(by))
       return notAnAdmin(by ?? null, localize("instance-setup.setup.what_seeding_seats", "seeding the seats Legistar records"));
     const active = this.#activeProfiles();
+    /** @type {{bodies: unknown[], persons: unknown[], officerecords: unknown[]}} */
     const want = { bodies: [bodies], persons: [persons], officerecords: Array.isArray(officerecords) ? officerecords : [officerecords] };
+    /** @type {{[endpoint: string]: SeedPage[]}} */
     const parsed = {};
     for (const [endpoint, shas] of Object.entries(want)) {
       const list = shas.filter((x) => x !== null && x !== undefined);
       /* DEC-49 REGION is-seed-capture */
       if (!list.length || list.some((x) => typeof x !== "string" || !x.trim()))
         return refusal("SEED_CAPTURE_UNREADABLE", localize("instance-setup.setup.the_request_names_no_capture", "the request names no capture of Legistar's {endpoint}. Nothing was seeded.", { endpoint: String(endpoint) }), { endpoint });
+      /** @type {SeedPage[]} */
       const pages = [];
-      for (const sha of list) {
+      for (const sha of /** @type {string[]} its own op's body: each a text, as just checked */ (list)) {
+        /** @type {HeldCapture | null} */
         let cap = null;
         try { cap = await this.#readCapture(sha.trim().toLowerCase()); } catch { cap = null; }
         if (!cap || typeof cap.text !== "string")
           return refusal("SEED_CAPTURE_UNREADABLE", localize("instance-setup.setup.the_record_holds_no_readable", "the record holds no readable capture {sha}. Nothing was seeded.", { sha: String(sha.slice(0, 64)) }),
                          { endpoint, capture: sha });
+        /** @type {LegistarParse | {why: string} | null} */
         let one = null;
         try {
-          one = legistarParse({ locator: cap.locator, text: cap.text, at: cap.at ?? null,
-                                view: { vocabulary: Object.assign({}, ...active.map(({ p }) => p.vocabulary || {})) } });
-        } catch (e) { one = { why: String(e && e.message || e) }; }
-        if (!one || one.why || one.endpoint !== endpoint)
-          return refusal("SEED_CAPTURE_NOT_LEGISTAR", one && one.why
+          /* the active profiles' vocabularies merged into one (read first: the three reads of `cap` before it read a plain
+             object's members) */
+          /** @type {JurisVocabulary} */
+          const vocabulary = Object.assign({}, ...active.map(({ p }) => p.vocabulary || {}));
+          one = legistarParse({ locator: cap.locator, text: cap.text, at: cap.at ?? null, view: { vocabulary } });
+        } catch (e) { one = { why: String(e && /** @type {{message?: unknown}} the value it caught */ (e).message || e) }; }
+        /* a parse carries no `why` and the caught one no `endpoint`: each is read only where it is (a read of one absent
+           is undefined, which fails the same test) */
+        if (!one || ("why" in one && one.why) || !("endpoint" in one) || one.endpoint !== endpoint)
+          return refusal("SEED_CAPTURE_NOT_LEGISTAR", one && "why" in one && one.why
             ? localize("instance-setup.setup.capture_not_legistar_why", "capture {sha} is not a Legistar {endpoint} list ({why}). Nothing was seeded.", { sha: sha.slice(0, 64), endpoint, why: one.why.slice(0, 200) })
-            : one && one.endpoint
+            : one && "endpoint" in one && one.endpoint
             ? localize("instance-setup.setup.capture_not_legistar_other", "capture {sha} is not a Legistar {endpoint} list (it is {found}). Nothing was seeded.", { sha: sha.slice(0, 64), endpoint, found: one.endpoint })
             : localize("instance-setup.setup.capture_not_legistar", "capture {sha} is not a Legistar {endpoint} list. Nothing was seeded.", { sha: sha.slice(0, 64), endpoint }),
             { endpoint, capture: sha });
@@ -2375,21 +2740,32 @@ export class InstanceSetup {
       }
       parsed[endpoint] = pages;
     }
+    /** @type {SeatsSeeded} */
     const out = { ok: true, matches: [], unmatched: [], seeded: [], already: [], unseeded: [], holders_undetermined: [],
                   bodies_without_records: [], same_names: [], by };
+    /** @param {SeedOutcome} r @param {SeedWhere} item */
     const put = (r, item) => { out[r.state === "seeded" ? "seeded" : r.state === "already" ? "already" : "unseeded"].push(
       { ...item, ...(r.entity_id ? { entity_id: r.entity_id } : {}), ...(r.line_id ? { line_id: r.line_id } : {}),
         ...(r.why ? { why: r.why } : {}) }); };
     if (!active.length) { out.detail = word("instance-setup.bodies.detail.no_profile"); return out; }
-    const bodiesCap = parsed.bodies[0];
+    /* each endpoint was read above, a page at least, or the act refused: the three are always there */
+    const recordPages = parsed.officerecords, bodiesCap = parsed.bodies?.[0], personsCap = parsed.persons?.[0];
+    if (!recordPages || !bodiesCap || !personsCap) throw new TypeError("Cannot read properties of undefined (reading '0')");
+    /** @param {unknown} at @returns {string | null} */
     const instant = (at) => (typeof at === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d/.test(at) ? `${at.slice(0, 19)}Z` : null);
     /* R51: the matches, each BodyId held on the profile's seeded body entity. */
+    /** @type {Map<unknown, SeatBody>} */
     const seatBodies = new Map();   // BodyId → {entity, p, profile, label, ident}
     for (const m of this.#matchBodies(bodiesCap, active)) {
       if (!m.matched) { out.unmatched.push(m); continue; }
-      const { p } = active.find((a) => a.id === m.profile);
+      /* a match is of an active profile's body, so its profile is always found */
+      const found = active.find((a) => a.id === m.profile);
+      if (!found) throw new TypeError("Cannot destructure property 'p' of undefined");
+      const { p } = found;
       const sch = InstanceSetup.#scheme(p, LEGISTAR_SCHEMES.body);
-      const office = this.#one(`SELECT body_entity FROM seed_bodies WHERE profile = ? AND role = ? AND body = ?`, m.profile, m.role, m.body);
+      const office = /** @type {{body_entity: string} | null} this module's own row */ (
+        this.#one(`SELECT body_entity FROM seed_bodies WHERE profile = ? AND role = ? AND body = ?`, m.profile, m.role, m.body));
+      /** @type {SeatMatch} */
       const match = { profile: m.profile, entry: m.entry, role: m.role, body: m.body, form: m.form,
                       bodies: m.bodies.map((b) => ({ BodyId: b.BodyId, name: b.name })) };
       out.matches.push(match);
@@ -2398,12 +2774,14 @@ export class InstanceSetup {
       for (const b of m.bodies) {
         const ident = { scheme: LEGISTAR_SCHEMES.body, id: String(b.BodyId) };
         const why = InstanceSetup.#identWhy(p, ident, "body");
+        /** @type {SeedOutcome} */
         let r;
         if (why) r = { state: "unseeded", why };
         else {
+          /* `#identWhy` above found the scheme's systems, so the read below meets one */
           const got = this.#entities().addIdentifier({ entityId: office.body_entity, scheme: ident.scheme, id: ident.id, by: SEED_MACHINE,
-                                                       basis: { system: sch.systems[0], row: `legistar:body:${b.BodyId}` } });
-          r = got && got.ok === true ? { state: got.already ? "already" : "seeded", entity_id: office.body_entity }
+                                                       basis: { system: sch.systems?.[0], row: `legistar:body:${b.BodyId}` } });
+          r = got && got.ok === true ? { state: "already" in got && got.already ? "already" : "seeded", entity_id: office.body_entity }
             : { state: "unseeded", why: word("setup.why.registry_refused_identifier_2", { got: String(got && (got.reason || got.detail)) }) };
           if (r.state !== "unseeded") {
             this.#ledgerEntity(ident, office.body_entity, "body", m.body, { capture: bodiesCap.sha, row: b.source });
@@ -2415,20 +2793,25 @@ export class InstanceSetup {
       }
     }
     /* R52: the seats of the matched bodies, and their holders. */
+    /** @type {Map<unknown, LegistarReadRow>} */
     const people = new Map();
-    for (const r of parsed.persons[0].rows) people.set(r.facts.PersonId, r);
-    const records = legistarPages(parsed.officerecords);
+    for (const r of personsCap.rows) people.set(r.facts.PersonId, r);
+    const records = legistarPages(recordPages);
     const recRows = Array.isArray(records.rows) ? records.rows : [];
     out.records = { pages: records.pages, complete: records.complete, conflicts: records.conflicts, refused: records.refused,
                     ...(records.why ? { why: records.why } : {}) };
-    const pageOf = (row) => parsed.officerecords.find((pg) => pg.rows.includes(row)) || parsed.officerecords[0];
+    /** @param {LegistarReadRow} row */
+    const pageOf = (row) => recordPages.find((pg) => pg.rows.includes(row)) || recordPages[0];
+    /** @type {Set<unknown>} */
     const seen = new Set();
     for (const row of recRows) {
       const f = row.facts || {};
       const sb = seatBodies.get(f.BodyId);
       if (!sb) continue;
       seen.add(f.BodyId);
-      const page = pageOf(row) || parsed.officerecords[0];
+      const page = pageOf(row) || recordPages[0];
+      /* the office records hold a page at least (above), so a page is always found */
+      if (!page) throw new TypeError("Cannot read properties of undefined (reading 'at')");
       const recordedAt = instant(page.at);
       const seatIdent = { scheme: LEGISTAR_SCHEMES.seat, id: String(f.OfficeRecordId) };
       const memberType = typeof f.role === "string" ? f.role.trim() : "";
@@ -2438,6 +2821,7 @@ export class InstanceSetup {
       const where = { OfficeRecordId: f.OfficeRecordId, BodyId: f.BodyId, PersonId: f.PersonId ?? null };
       put(seat, { what: "seat", ...where });
       if (!seat.entity_id || seat.state === "unseeded") continue;
+      /** @param {{from: JurisSchemeId, to: JurisSchemeId}} ids */
       const basis = (ids) => ({ rule: "a Legistar office record", source: page.sha, system: LEGISTAR_KEY, recorded_at: recordedAt,
                                 row: row.source, ids });
       put(this.#seedLine({ key: `seat_on|${seat.entity_id}|${sb.entity}|${row.key}`, kind: "seat_on", from: seat.entity_id,
@@ -2452,7 +2836,7 @@ export class InstanceSetup {
       const others = Array.isArray(pr.same_name_as) ? pr.same_name_as : [];
       const personIdent = { scheme: LEGISTAR_SCHEMES.person, id: String(f.PersonId) };
       const person = this.#seedEntity({ p: sb.p, ident: personIdent, kind: "person", label: name,
-        source: { capture: parsed.persons[0].sha, row: pr.source }, row: pr.key,
+        source: { capture: personsCap.sha, row: pr.source }, row: pr.key,
         note: others.length
           ? `${word("setup.note.legistar_person", { person_id: f.PersonId, basis: LEGISTAR_BASIS })} ${word("setup.note.legistar_lists_under", { x: others.map((x) => `PersonId ${x}`).join(", ") })}`
           : word("setup.note.legistar_person", { person_id: f.PersonId, basis: LEGISTAR_BASIS }) });
@@ -2460,12 +2844,17 @@ export class InstanceSetup {
         out.same_names.push({ PersonId: f.PersonId, name, same_name_as: others });
       put(person, { what: "person", ...where });
       if (!person.entity_id || person.state === "unseeded") continue;
-      /* jurisdictions R60 (K1729): an entry for the seat's body's organisation is read before one for all bodies. */
-      const types = (sb.p.vocabulary && Array.isArray(sb.p.vocabulary.member_types) ? sb.p.vocabulary.member_types : [])
-        .filter((x) => x && x.member_type === memberType);
+      /* jurisdictions R60 (K1729): an entry for the seat's body's organisation is read before one for all bodies.
+         jurisdictions states no `member_types` on a vocabulary yet, so the list is read only where it is (a read of it
+         absent is undefined, which is no list), its entries as jurisdictions states a vocabulary entry. */
+      const vocab = sb.p.vocabulary;
+      /** @type {JurisVocabularyEntry[]} */
+      const listedTypes = vocab && "member_types" in vocab && Array.isArray(vocab.member_types) ? vocab.member_types : [];
+      const types = listedTypes.filter((x) => x && x.member_type === memberType);
       const map = (sb.organisation ? types.find((x) => x.organisation === sb.organisation) : null)
         ?? types.find((x) => x.organisation === undefined || x.organisation === null);
-      const capacity = map && LINE_CAPACITIES.includes(map.capacity) ? map.capacity : null;
+      /* no capacity is none of the capacities, as `includes` answers it */
+      const capacity = map && map.capacity !== undefined && LINE_CAPACITIES.includes(map.capacity) ? map.capacity : null;
       if (!capacity) {
         out.holders_undetermined.push({ ...where, person: person.entity_id, seat: seat.entity_id,
           why: word("setup.why.profile_maps_capacity", { member_type: String(JSON.stringify(memberType)), body: sb.organisation ? ` on ${sb.organisation}` : ` ${word("setup.why.body")}` }) });
