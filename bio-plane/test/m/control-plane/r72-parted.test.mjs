@@ -11,13 +11,33 @@ import { store } from "../store-assembly/fixture.mjs";
 import { pendingOf } from "../../../src/store-assembly/pending.mjs";
 import { ownerOps as controlPlaneOwnerOps } from "../../../src/store-assembly/owner-ops.mjs";
 import { PARTED_PART_BYTES } from "../../../src/capture/index.mjs";
-import { world, call, opCalls, aik, cred, FORGED } from "./harness.mjs";
+import { world, call, opCalls, aik, cred, FORGED, str } from "./harness.mjs";
+/** The upload arms of the door's map this suite drives, each named. @typedef {"captureupload" | "captureuploadbegin" | "captureuploadpart" | "captureuploadcomplete" | "captureuploadabort"} UploadOp */
+/** An address's query, as a test writes it (an absent or null member is not set). @typedef {{readonly [name: string]: string | undefined | null}} Query */
+/** One upload R2 holds, as the stand-in keeps it: its key, its parts by number, and its state. @typedef {{key: string, parts: Map<number, Uint8Array>, state: string}} HeldUpload */
+
+/* capture's test fixtures (`fresh`, `bucket`) and store-assembly's (`store`) are those modules' test files, not in their
+   interface files, and the getters a stand-in hands the door's map meet only the one owner each test asks: their values
+   are left unstated here (ARCH, "A conversion leaves unstated what a provider cannot yet take"); they wait on capture,
+   store-assembly and store-services. */
+/** @param v */
+const unstated = (v) => v;
+/* a refusal a transaction answers, thrown so the transaction rolls back, and answered as given */
+class Refused extends Error {
+  /** @param {unknown} refused */
+  constructor(refused) { super("refused"); this.refused = refused; }
+}
 
 const MiB = 1024 * 1024;
 const OVER = 104857601;
 const MEMBER = "member:ann";
 const STATEMENT = "a file the clerk handed me";
+/* a fresh mark for each upload's text, so no two of a test's uploads carry the same bytes (was the clock's reading, R22) */
+let marks = 0;
+const mark = () => String(++marks);
+/** @param {number} n @param {number} [seed] @returns {Uint8Array} */
 const varied = (n, seed = 1) => { const b = new Uint8Array(n); for (let i = 0; i < n; i++) b[i] = (seed + (i % 251) + Math.floor(i / 997)) & 255; return b; };
+/** @param {string} op @param {Query} query @returns {URL} */
 const url = (op, query) => {
   const u = new URL(`http://do/${op}`);
   for (const [k, v] of Object.entries(query)) if (v !== undefined && v !== null) u.searchParams.set(k, v);
@@ -26,34 +46,42 @@ const url = (op, query) => {
 
 /* R2's multipart upload, as much of it as the arms reach */
 function r2() {
-  const b = bucket(), ups = new Map(); let seq = 0;
+  const b = unstated(bucket());
+  /** @type {Map<string, HeldUpload>} */
+  const ups = new Map(); let seq = 0;
   b.mp = { created: [], completed: [], aborted: [] };
+  /** @param {string} id */
   const handle = (id) => { const u = ups.get(id);
+    assert.ok(u, "an upload R2 holds");
     return { key: u.key, uploadId: id,
+      /** @param {number} n @param {Uint8Array | ArrayBuffer} v */
       async uploadPart(n, v) { u.parts.set(n, new Uint8Array(v)); return { partNumber: n, etag: `e-${id}-${n}` }; },
-      async complete(list) { b.held.set(u.key, new Uint8Array(Buffer.concat(list.map((p) => u.parts.get(p.partNumber))))); u.state = "done"; b.mp.completed.push(id); },
+      /** @param {{partNumber: number}[]} list */
+      async complete(list) { b.held.set(u.key, new Uint8Array(Buffer.concat(list.map((p) => { const part = u.parts.get(p.partNumber); assert.ok(part, "a part sent"); return part; })))); u.state = "done"; b.mp.completed.push(id); },
       async abort() { u.state = "aborted"; b.mp.aborted.push(id); } }; };
-  b.createMultipartUpload = async (key) => { const id = `u${++seq}`; ups.set(id, { key, parts: new Map(), state: "open" }); b.mp.created.push(id); return handle(id); };
-  b.resumeMultipartUpload = (key, id) => handle(id);
+  b.createMultipartUpload = async (/** @type {string} */ key) => { const id = `u${++seq}`; ups.set(id, { key, parts: new Map(), state: "open" }); b.mp.created.push(id); return handle(id); };
+  b.resumeMultipartUpload = (/** @type {string} */ key, /** @type {string} */ id) => handle(id);
   return b;
 }
 /* the job registrar is store-assembly's: the assembled store's real one (`pendingOf(ctx).registerJob`), on the store's own storage */
 const setup = async () => {
   const b = r2();
-  const w = fresh({ evidence: b, env: { INSTANCE_NAME: "inst", VERSION: "9.9.9" } });
-  w.c.evidenceKey = (d) => `bio/captures/${d}`;
-  const x = await store({});
+  const w = unstated(fresh({ evidence: b, env: { INSTANCE_NAME: "inst", VERSION: "9.9.9" } }));
+  w.c.evidenceKey = (/** @type {string} */ d) => `bio/captures/${d}`;
+  const x = unstated(await store({}));
   const j = pendingOf(x.ctx);
-  w.c.registerJob = (e) => j.registerJob(e); w.c.armJobs = () => j.armJobs();
+  w.c.registerJob = (/** @type {unknown} */ e) => j.registerJob(unstated(e)); w.c.armJobs = () => j.armJobs();
   const real = w.core.transact.bind(w.core);
-  w.core.transact = (fn) => {
-    try { return real(() => x.ctx.storage.transactionSync(() => { const out = fn(); if (out && typeof out === "object" && out.ok === false) throw Object.assign(new Error("refused"), { refused: out }); return out; })); }
-    catch (e) { if (e && e.refused) return e.refused; throw e; }
+  w.core.transact = (/** @type {() => unknown} */ fn) => {
+    try { return real(() => x.ctx.storage.transactionSync(() => { const out = fn(); if (out && typeof out === "object" && "ok" in out && out.ok === false) throw new Refused(out); return out; })); }
+    catch (e) { if (e instanceof Refused && e.refused) return e.refused; throw e; }
   };
   return { ...w, b, j, of: { capture: () => w.c } };
 };
-const arm = (w, op, query, body) => controlPlaneOwnerOps(w.of, url(op, query), body)[op]();
-const captures = (w) => w.c.provenance.receipts.length;
+/** @param {{readonly of: unknown}} w @param {UploadOp} op @param {Query} query @param {unknown} body */
+const arm = (w, op, query, body) => controlPlaneOwnerOps(unstated(w.of), url(op, query), body)[op]();
+/** @param {{readonly c: unknown}} w @returns {number} */
+const captures = (w) => unstated(w.c).provenance.receipts.length;
 
 test("R72 (the upload's declared length): an upload declaring 104,857,601 bytes in the address is refused 413 with {size, bound} before a byte is read, and nothing is written (controls: a declared length equal to the real size lands, none declared lands as before, a garbled one is not a declaration)", async () => {
   const w = await setup();
@@ -63,21 +91,23 @@ test("R72 (the upload's declared length): an upload declaring 104,857,601 bytes 
   assert.deepEqual([r.ok, r.reason, r.status, r.size, r.bound], [false, "TOO_LARGE", 413, OVER, 104857600]);
   assert.equal(pulled, 0, "no byte was read");
   assert.deepEqual([captures(w), w.b.held.size, w.j.list().length], [0, 0, 0], "nothing written");
-  const bytes = new TextEncoder().encode("a page of notes " + Date.now());
+  const bytes = new TextEncoder().encode("a page of notes " + mark());
   const sized = await arm(w, "captureupload", { by: MEMBER, statement: STATEMENT, declared: String(bytes.length) }, bytes);
   assert.equal(sized.ok, true, JSON.stringify(sized).slice(0, 200));
-  const none = await arm(w, "captureupload", { by: MEMBER, statement: STATEMENT }, new TextEncoder().encode("another page " + Date.now()));
+  const none = await arm(w, "captureupload", { by: MEMBER, statement: STATEMENT }, new TextEncoder().encode("another page " + mark()));
   assert.equal(none.ok, true);
   for (const bad of ["12x", "-5", "1e9", "", "0x10"]) {
-    const g = await arm(w, "captureupload", { by: MEMBER, statement: STATEMENT, declared: bad }, new TextEncoder().encode("garbled " + bad + Date.now()));
+    const g = await arm(w, "captureupload", { by: MEMBER, statement: STATEMENT, declared: bad }, new TextEncoder().encode("garbled " + bad + mark()));
     assert.equal(g.ok, true, `declared=${bad} is no declaration`);
   }
 });
 
 test("R72 (the upload's ledger): `uploadCapture` is handed a byte ledger per request, and the declared length arrives as a number only when it is a whole number", () => {
-  const calls = [];
-  const of = { capture: () => ({ uploadCapture: (a) => { calls.push(a); return { ok: true }; } }) };
-  const run = (query) => controlPlaneOwnerOps(of, url("captureupload", query), new ReadableStream()).captureupload();
+  /* what the door's map hands capture's `uploadCapture`, kept as handed: capture states no kind for it (unstated) */
+  const calls = unstated([]);
+  const of = { capture: () => ({ uploadCapture: (/** handed as capture takes it, unstated */ a) => { calls.push(a); return { ok: true }; } }) };
+  /** @param {Query} query */
+  const run = (query) => controlPlaneOwnerOps(unstated(of), url("captureupload", query), new ReadableStream()).captureupload();
   run({ by: MEMBER, statement: "s", declared: "104857601" });
   run({ by: MEMBER, statement: "s" });
   run({ by: MEMBER, statement: "s", declared: "abc" });
@@ -96,9 +126,10 @@ test("R72 (parted upload): begin, part, part, complete lands ONE capture under t
   const b = await arm(w, "captureuploadbegin", q, { sha256: whole, bytes: file.length, statement: STATEMENT, name: "big.bin", by: FORGED });
   assert.deepEqual([b.ok, b.parts, b.part_bytes, b.next, b.held], [true, 2, PARTED_PART_BYTES, 0, false], JSON.stringify(b).slice(0, 300));
   const ps = [file.subarray(0, PARTED_PART_BYTES), file.subarray(PARTED_PART_BYTES)];
+  /** @type {unknown[][]} */
   const seen = [];
-  for (let i = 0; i < 2; i++) {
-    const r = await arm(w, "captureuploadpart", { ...q, upload: b.upload, index: String(i), sha256: sha(ps[i]), declared: String(ps[i].length) }, ps[i]);
+  for (const [i, part] of ps.entries()) {
+    const r = await arm(w, "captureuploadpart", { ...q, upload: b.upload, index: String(i), sha256: sha(part), declared: String(part.length) }, part);
     seen.push([r.ok, r.existed, r.next]);
   }
   assert.deepEqual(seen, [[true, false, 1], [true, false, 2]]);
@@ -163,11 +194,14 @@ test("R72 (parted upload, part bound): a part whose declared length is over the 
 });
 
 test("R72 (parted upload, the arms' hand to capture): each arm passes its fields by name, `by` from the address alone, `bytes` the part's raw body unread, `declared` only when the length is a whole number, and a ledger on the part", () => {
-  const log = [];
-  const rec = (m) => (a) => { log.push([m, a]); return { ok: true }; };
+  /* what the door's map hands capture's four methods, kept as handed: capture states no kind for them (unstated) */
+  const log = unstated([]);
+  /** @param {string} m */
+  const rec = (m) => (/** handed as capture takes it, unstated */ a) => { log.push([m, a]); return { ok: true }; };
   const of = { capture: () => ({ beginPartedUpload: rec("begin"), putUploadPart: rec("part"), completePartedUpload: rec("complete"), abortPartedUpload: rec("abort") }) };
   const stream = new ReadableStream();
-  const run = (op, query, body) => controlPlaneOwnerOps(of, url(op, query), body)[op]();
+  /** @param {UploadOp} op @param {Query} query @param {unknown} body */
+  const run = (op, query, body) => controlPlaneOwnerOps(unstated(of), url(op, query), body)[op]();
   run("captureuploadbegin", { by: MEMBER }, { sha256: "a".repeat(64), bytes: 5, statement: "s", name: "n", type: "text/plain", by: FORGED });
   run("captureuploadpart", { by: MEMBER, upload: "U1", index: "3", sha256: "b".repeat(64), declared: "77" }, stream);
   run("captureuploadpart", { by: MEMBER, upload: "U1", index: "3", sha256: "b".repeat(64), declared: "x7" }, stream);
@@ -189,28 +223,33 @@ test("R72 (parted upload, the door): an `ai` credential's call reaches the store
   const w = world({ creds: { [agent]: cred({ tokenId: "agent-ann", principal: MEMBER, writes: ops }) },
                     answer: (c) => (ops.includes(c.route) ? new Response(JSON.stringify({ ok: true, result: { ok: true } })) : null) });
   const cap = await setup();
-  for (const op of ["captureuploadbegin", "captureuploadcomplete", "captureuploadabort"]) {
+  /** @type {UploadOp[]} */
+  const fenced3 = ["captureuploadbegin", "captureuploadcomplete", "captureuploadabort"];
+  for (const op of fenced3) {
     const r = await call(w.env, { op, token: agent, method: "POST", params: { by: FORGED }, body: { upload: "U1", by: FORGED } });
     const [reached] = opCalls(w.env).filter((c) => c.route === op).slice(-1);
     if (r.status !== 200) continue;   /* refused at the door: stronger than the store's fence */
-    assert.match(reached.params.by, /^class:ai/, op);
+    assert.ok(reached);
+    assert.match(str(reached.params.by), /^class:ai/, op);
     assert.equal(JSON.stringify(reached).includes("forged-by-caller"), false, `${op}: the forged by never reaches the store`);
     const fenced = await arm(cap, op, { by: reached.params.by }, { sha256: "a".repeat(64), bytes: 5, statement: "s", upload: "U1", parts: [] });
     assert.deepEqual([fenced.ok, fenced.reason], [false, "MEMBER_SESSION_REQUIRED"], op);
   }
   const m = await call(w.env, { op: "captureuploadbegin", token: w.S.ann, method: "POST", params: { by: FORGED }, body: { by: FORGED } });
   assert.equal(m.status, 200);
-  assert.equal(opCalls(w.env).filter((c) => c.route === "captureuploadbegin").slice(-1)[0].params.by, MEMBER);
+  assert.equal(opCalls(w.env).filter((c) => c.route === "captureuploadbegin").slice(-1)[0]?.params.by, MEMBER);
 });
 
 test("R72 (parted upload, the founder; capture R113 as amended, fix round 10): the founder's session is admitted to all four parted ops, reaches the store stamped `by` = her session's own (`admin`), never the `by` she forged, and the stamp it reaches capture with begins, puts two parts, completes and aborts as a member's does; the receipt names her (control: an `ai` credential and a binding class still reach the fence as the machines they are)", async () => {
   const ops = ["captureuploadbegin", "captureuploadpart", "captureuploadcomplete", "captureuploadabort"];
   const w = world({ answer: (c) => (ops.includes(c.route) ? new Response(JSON.stringify({ ok: true, result: { ok: true } })) : null) });
+  /** @type {{[op: string]: string | undefined}} */
   const stamped = {};
   for (const op of ops) {
     const r = await call(w.env, { op, token: w.S.founder, method: "POST", params: { by: FORGED, upload: "U1", index: "0", sha256: "a".repeat(64) }, body: { upload: "U1", by: FORGED } });
     assert.equal(r.status, 200, `${op} admits the founder's session`);
     const [reached] = opCalls(w.env).filter((c) => c.route === op).slice(-1);
+    assert.ok(reached);
     assert.notEqual(reached.params.by, FORGED, `${op}: the forged by never reaches the store`);
     /* a part's body is its raw bytes, read by no one at the door; the other three carry a JSON body, whose `by` is deleted */
     if (op !== "captureuploadpart") assert.equal(JSON.stringify(reached).includes("forged-by-caller"), false, op);
@@ -224,8 +263,8 @@ test("R72 (parted upload, the founder; capture R113 as amended, fix round 10): t
   const b = await arm(cap, "captureuploadbegin", { by }, { sha256: whole, bytes: file.length, statement: STATEMENT, name: "big.bin" });
   assert.equal(b.ok, true, JSON.stringify(b).slice(0, 300));
   const ps = [file.subarray(0, PARTED_PART_BYTES), file.subarray(PARTED_PART_BYTES)];
-  for (let i = 0; i < 2; i++) {
-    const r = await arm(cap, "captureuploadpart", { by, upload: b.upload, index: String(i), sha256: sha(ps[i]), declared: String(ps[i].length) }, ps[i]);
+  for (const [i, part] of ps.entries()) {
+    const r = await arm(cap, "captureuploadpart", { by, upload: b.upload, index: String(i), sha256: sha(part), declared: String(part.length) }, part);
     assert.equal(r.ok, true, `part ${i}: ${JSON.stringify(r).slice(0, 200)}`);
   }
   const done = await arm(cap, "captureuploadcomplete", { by }, { upload: b.upload, parts: ps.map(sha) });

@@ -27,3 +27,4 @@ Kept by the coordinator (build text 2, section 8). One line per subject below: i
 - Finishing only the named open jobs — owner/finishing-only-the-named-open-jobs.md
 - The purposes after converting every module — owner/the-purposes-after-converting-every-module.md
 - following's test correction — owner/following-s-test-correction.md
+- Release's fresh-build change during the conversion purpose — owner/release-s-fresh-build-change-during-the-conversion-purpose.md

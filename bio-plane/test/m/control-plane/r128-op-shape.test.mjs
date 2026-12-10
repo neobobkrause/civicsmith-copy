@@ -5,7 +5,9 @@ import assert from "node:assert/strict";
 import { makeClock } from "../../../src/control-plane/phase-clock.mjs";
 import { world, call } from "./harness.mjs";
 
+/** A clock that moves a millisecond each reading. @returns {() => number} */
 const fixed = () => { let t = 1000; return () => (t += 1); };
+/** The `shape` entry of a Server-Timing value. @param {string | null} header @returns {string | undefined} */
 const shapeOf = (header) => (header || "").split(",").map((m) => m.trim()).find((e) => e.startsWith("shape;"));
 
 test("R128 (P24): a request naming fields and a limit states their count and number, and no name", () => {
@@ -17,6 +19,7 @@ test("R128 (P24): a request naming fields and a limit states their count and num
 });
 
 test("R128 (P24): fields alone, a limit alone, and neither (control: nothing stated); a limit that is no whole number is dropped", () => {
+  /** @param {string} q */
   const of = (q) => { const c = makeClock(fixed()); c.shape(new URLSearchParams(q)); return shapeOf(c.header("x")); };
   assert.equal(of("fields=a,b"), "shape;dur=0;desc=f2");
   assert.equal(of("limit=7"), "shape;dur=0;desc=l7");
@@ -29,6 +32,6 @@ test("R128 (P24): fields alone, a limit alone, and neither (control: nothing sta
 test("R128 (P24): at the door the answer's Server-Timing names the op's shape", async () => {
   const w = world({ answer: () => null });
   const r = await call(w.env, { op: "list", token: w.S.ann, params: { limit: "25", fields: "title,state" } });
-  const header = r.headers?.get?.("server-timing") ?? r.res?.headers?.get?.("server-timing") ?? "";
+  const header = r.headers.get("server-timing") ?? "";
   assert.ok(/shape;dur=0;desc=f2:l25/.test(header), `Server-Timing: ${header}`);
 });
