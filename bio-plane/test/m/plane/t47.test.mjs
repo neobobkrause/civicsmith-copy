@@ -11,9 +11,29 @@ import { store } from "./fixture.mjs";
 import { aiRunsOf } from "../../../src/ai-runs/index.mjs";
 
 import { interfaceScript, interfaceScriptHash } from "../../../src/interface-shell/index.mjs";
+/** @import { PlaneHost } from "../../../src/plane/store.mjs" */
+
+/** The fixture's state, a stand-in over node:sqlite, as the Store takes it and hands it to each module's `…Of` (plane's
+ *  `PlaneHost`, which store-assembly leaves unstated). @param {PlaneHost} ctx @returns {PlaneHost} */
+const host = (ctx) => ctx;
+/** A member read off a value as the language reads it: of undefined or null it throws a `TypeError`, as reading a member
+ *  of either did; of any other value it is that member, or undefined. @param {unknown} v @param {...string} path @returns {unknown} */
+const at = (v, ...path) => {
+  let x = v;
+  for (const k of path) {
+    if (x === undefined || x === null) throw new TypeError(`Cannot read properties of ${x} (reading '${k}')`);
+    x = /** @type {{readonly [member: string]: unknown}} an error this test caught (R2), read by member */ (x)[k];
+  }
+  return x;
+};
+/** A value the code below reads a member of: absent, it throws the `TypeError` reading a member of undefined threw.
+ *  @template T @param {T | undefined} v @param {string} what @returns {T} */
+const must = (v, what) => { if (v === undefined) throw new TypeError(`Cannot read properties of undefined (${what})`); return v; };
 
 /* Instants and minted ids differ between two objects; everything else must not. */
+/** @param {string} text */
 const mask = (text) => text.replace(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z/g, "<instant>").replace(/"(ms|feeds_ms)":[\d.]+/g, '"$1":"<n>"');
+/** @param {{ctx: {storage: {sql: {exec(q: string, ...args: string[]): unknown}}}}} x @param {string} id @param {string} [role] */
 const member = (x, id, role = "member") => x.ctx.storage.sql.exec(`INSERT INTO members (member_id, cover, handle, role, status,
   capabilities, created, updated) VALUES (?, ?, ?, ?, 'active', '["contribute"]', 't', 't')`, id, `Cover ${id}`, `h_${id}`, role);
 
@@ -26,10 +46,13 @@ const member = (x, id, role = "member") => x.ctx.storage.sql.exec(`INSERT INTO m
 /* ===== R46 (T47; N955; ai-runs R18; credentials R63) ===== */
 
 test("R46 (T47; N955; ai-runs R18, credentials R63): the Store's RPC dispatchMemberRun takes no credential: ai-runs is handed only run, by, viewer and at, so a sentinel `credential` in the args dispatches as a call without it and reaches no request the plane makes; control: the same call with no credential answers alike", async () => {
+  /** @type {string[]} */
   const sent = [];
-  const binding = { fetch: async (u, init) => { sent.push(String(u) + (init && init.body ? String(init.body) : "")); return new Response("{}"); } };
+  const binding = { fetch: async (/** @type {unknown} */ u, /** @type {{readonly body?: unknown} | undefined} */ init) => { sent.push(String(u) + (init && init.body ? String(init.body) : "")); return new Response("{}"); } };
   const x = await store({ env: { AGENT_WORKER: binding, AGENT_RUNNER: binding } });
-  const ai = aiRunsOf(x.ctx), was = ai.dispatchMemberRun.bind(ai), seen = [];
+  /** @type {unknown[]} what ai-runs was handed */
+  const seen = [];
+  const ai = aiRunsOf(host(x.ctx)), was = ai.dispatchMemberRun.bind(ai);
   ai.dispatchMemberRun = async (a) => { seen.push(a); return was(a); };
   try {
     const SENTINEL = "aik-sentinel-credential-t47";
@@ -42,7 +65,7 @@ test("R46 (T47; N955; ai-runs R18, credentials R63): the Store's RPC dispatchMem
     assert.equal(JSON.stringify(r).includes(SENTINEL), false);
     assert.equal(sent.some((s) => s.includes(SENTINEL)), false, "no request carries it");
     /* no args is ai-runs' own answer to none */
-    await x.s.dispatchMemberRun();
+    await x.s.dispatchMemberRun(undefined);
     assert.deepEqual(seen.at(-1), {});
   } finally { ai.dispatchMemberRun = was; }
 });
@@ -60,13 +83,14 @@ test("R43 (T47; N993; bundler R31; K3147): the plane's global scope is measured 
   try {
     const out = join(dir, "bio-plane.bundled.mjs");
     writeFileSync(out, (await buildMember(m)).bytes);
+    /** @type {number[]} */
     const runs = [];
     for (let i = 0; i < 5; i++) {
       const r = await measureStart(m, { artifact: relative(m.abs, out) });
-      assert.equal(r.measured, true, r.reason);
+      assert.equal(r.measured, true, "reason" in r ? r.reason : undefined);
       runs.push(r.ms);
     }
-    const median = [...runs].sort((a, b) => a - b)[2];
+    const median = must([...runs].sort((a, b) => a - b)[2], "the median of five runs");
     const v = startVerdict(m, median, BUDGET);
     console.log(`R43: the plane's global scope, five fresh imports: ${runs.map((ms) => ms.toFixed(0)).join(", ")} ms; median `
       + `${median.toFixed(0)} ms, budget ${BUDGET.startWarnMs} ms: ${v.verdict}${v.warning ? ` (${v.warning})` : ""}`);
@@ -81,12 +105,26 @@ test("R43 (T47; N993; bundler R31; K3147): the plane's global scope is measured 
 /* ===== R48 (T47; N1002; DEC-201; control-plane R81, R82; interface-shell R28): the composed page ===== */
 
 /* The nine screen modules whose `SCREENS` the page the plane serves is composed from (`screens-entry` among them). */
-const SCREEN_MODULES = ["screens-entry", "screens-settings", "screens-intake", "screens-daily", "screens-inquiry",
-                        "screens-wizards", "screens-investigate", "screens-publish", "screens-action"];
+const SCREEN_MODULES = /** @type {const} */ (["screens-entry", "screens-settings", "screens-intake", "screens-daily", "screens-inquiry",
+                        "screens-wizards", "screens-investigate", "screens-publish", "screens-action"]);
+/* Each one's import, written out (S2): its `SCREENS`, and its `GUIDE` (the wizards' only; none elsewhere, as the module
+   offers none). */
+const SCREEN_IMPORTS = {
+  "screens-entry": async () => ({ SCREENS: (await import("../../../src/screens-entry/index.mjs")).SCREENS, GUIDE: undefined }),
+  "screens-settings": async () => ({ SCREENS: (await import("../../../src/screens-settings/index.mjs")).SCREENS, GUIDE: undefined }),
+  "screens-intake": async () => ({ SCREENS: (await import("../../../src/screens-intake/index.mjs")).SCREENS, GUIDE: undefined }),
+  "screens-daily": async () => ({ SCREENS: (await import("../../../src/screens-daily/index.mjs")).SCREENS, GUIDE: undefined }),
+  "screens-inquiry": async () => ({ SCREENS: (await import("../../../src/screens-inquiry/index.mjs")).SCREENS, GUIDE: undefined }),
+  "screens-wizards": async () => { const m = await import("../../../src/screens-wizards/index.mjs"); return { SCREENS: m.SCREENS, GUIDE: m.GUIDE }; },
+  "screens-investigate": async () => ({ SCREENS: (await import("../../../src/screens-investigate/index.mjs")).SCREENS, GUIDE: undefined }),
+  "screens-publish": async () => ({ SCREENS: (await import("../../../src/screens-publish/index.mjs")).SCREENS, GUIDE: undefined }),
+  "screens-action": async () => ({ SCREENS: (await import("../../../src/screens-action/index.mjs")).SCREENS, GUIDE: undefined }),
+};
 
 test("R48 (T47; N1002; DEC-201; control-plane R81, R82): the page the plane's Worker serves at /app and at / is composed from the nine screen modules' screens, screens-entry among them: every screen of each is drawn by the page (its render carried in the page's script); control: a screen of no module is not", async () => {
   const worker = (await import("../../../src/plane/index.mjs")).default;
-  const env = { STORE: { idFromName: (n) => n, get: () => ({}) }, VERSION: "t47" };
+  const env = { STORE: { idFromName: (/** @type {string} */ n) => n, get: () => ({}) }, VERSION: "t47" };
+  /** @type {{[path: string]: string}} */
   const pages = {};
   for (const path of ["/app", "/"]) {
     const res = await worker.fetch(new Request(`https://bio.example.workers.dev${path}`), env, {});
@@ -100,17 +138,18 @@ test("R48 (T47; N1002; DEC-201; control-plane R81, R82): the page the plane's Wo
   let WIZARD_GUIDE;   /* the wizards' guide, read with their screens, as the composed page reads it (control-plane's APP_OPTIONS) */
   for (const mod of SCREEN_MODULES) {
     let SCREENS, GUIDE;
-    try { ({ SCREENS, GUIDE } = await import(`../../../src/${mod}/index.mjs`)); } catch (e) { assert.fail(`${mod}: ${String(e && e.message).split("\n")[0]}`); }
+    try { ({ SCREENS, GUIDE } = await SCREEN_IMPORTS[mod]()); } catch (e) { assert.fail(`${mod}: ${String(e && at(e, "message")).split("\n")[0]}`); }
+
     if (mod === "screens-wizards") WIZARD_GUIDE = GUIDE;
     assert.ok(Array.isArray(SCREENS) && SCREENS.length > 0, `${mod} offers screens`);
     all.push(...SCREENS);
   }
-  const script = interfaceScript(all, { guide: WIZARD_GUIDE });
-  const hash = interfaceScriptHash(all, { guide: WIZARD_GUIDE });
+  const script = interfaceScript(all, { guide: WIZARD_GUIDE ?? null });   /* the shell reads a guide absent as none */
+  const hash = interfaceScriptHash(all, { guide: WIZARD_GUIDE ?? null });
   for (const [path, page] of Object.entries(pages)) {
     const tags = [...page.matchAll(/<script\b[^>]*>/gi)].map((m) => m[0]);
     assert.equal(tags.length, 1, `${path}: one script element`);
-    assert.match(tags[0], /^<script (nonce="[^"]*" )?src="\/app\/shell-[^"]+\.js" integrity="sha256-[A-Za-z0-9+/=]+">$/, path);
+    assert.match(must(tags[0], "tags[0]"), /^<script (nonce="[^"]*" )?src="\/app\/shell-[^"]+\.js" integrity="sha256-[A-Za-z0-9+/=]+">$/, path);
     assert.ok(page.includes(`integrity="${hash}"`), `${path}: the page's script is the shell's script over these screens`);
   }
   let screens = 0;
