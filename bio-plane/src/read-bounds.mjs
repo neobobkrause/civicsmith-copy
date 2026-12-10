@@ -137,6 +137,8 @@ const TABLE = {
   case: { copy_now_bytes: same(2 * MiB, k("case", "copy_now_bytes")) },
   monitoring: { docket_read_bytes: same(8 * MiB, k("monitoring", "docket_read_bytes")) },
   following: { portal_parse_bytes: same(4 * MiB, k("following", "portal_parse_bytes")) },
+  /* the doorbell's knock cap, the most bytes one knock carries (doorbell R7), today's figure in all three columns: no bound moves */
+  doorbell: { knock_bytes: same(8 * MiB, k("doorbell", "knock_bytes")) },
   office: {
     entries: same(100000, k("office", "entries")),
     retained_objects: same(250000, k("office", "retained_objects")),

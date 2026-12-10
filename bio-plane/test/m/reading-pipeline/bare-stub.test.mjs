@@ -6,7 +6,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { read } from "../../../src/reading-pipeline/index.mjs";
 import { bucket, evidenceStore, hold, doc } from "./fixture.mjs";
+/** @import { ReadDocument, ReadArgs, ReadAnswer } from '../../../src/reading-pipeline/index.mjs' */
+/** @import { Bucket } from './fixture.mjs' */
 
+/** @type {(w: Bucket, document: ReadDocument, opts?: ReadArgs) => Promise<ReadAnswer>} */
 const readOf = (w, document, opts = {}) => read(document, { evidence: evidenceStore(w), env: {}, storeName: "bio", ...opts });
 
 test("R39: a bare stub of a part's digest (no parts, no bytes, no retrieved) answers a refusal and no reading, whatever the store holds under the digest", async () => {
@@ -15,6 +18,7 @@ test("R39: a bare stub of a part's digest (no parts, no bytes, no retrieved) ans
   const out = await readOf(b, { capture: { sha256: part } });
   assert.equal(out.reading, undefined, "a stub is not read: no reading is composed");
   assert.equal(out.text_units, undefined);
+  assert.ok(out.refused);
   assert.equal(out.refused.code, "BARE_DIGEST");
   assert.equal(typeof out.refused.why, "string");
   assert.ok(out.refused.why.length > 0);
@@ -24,6 +28,7 @@ test("R39: a bare stub of a part's digest (no parts, no bytes, no retrieved) ans
 test("R39: the refusal is the stub's alone: a stub whose digest names no held object is refused the same, and nothing throws", async () => {
   const b = bucket();
   const out = await readOf(b, { capture: { sha256: "ab".repeat(32) } });
+  assert.ok(out.refused);
   assert.equal(out.refused.code, "BARE_DIGEST");
   assert.equal(out.reading, undefined);
 });
@@ -34,6 +39,7 @@ test("R39 (control): a document that states anything of its object is read as be
   const d = await hold(b, body);
   const full = await readOf(b, doc({ digest: d, bytes: body.length, ct: "text/plain", format: "undetermined", fromText: true }));
   assert.ok(full.reading && !full.refused, "a full document is read");
+  assert.ok(full.text_units);
   assert.deepEqual(full.text_units.map((u) => u.text), ["The council met.", "It adjourned."]);
   const timed = await readOf(b, { capture: { sha256: d }, retrieved: "2026-10-22T00:00:00Z" });
   assert.ok(timed.reading && !timed.refused, "a stub with a retrieval instant is a document that says something");
@@ -47,6 +53,7 @@ test("R39 R24 (control): a document that names no digest is still a failed readi
   const b = bucket();
   const out = await readOf(b, {});
   assert.equal(out.refused, undefined);
+  assert.ok(out.reading);
   assert.equal(out.reading.found, false);
   assert.equal(out.reading.failure, "final");
 });

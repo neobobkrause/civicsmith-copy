@@ -12,18 +12,31 @@ import { EVIDENCE_PREFIX, fresh, bucket, evidenceStore, hold, doc, member, withE
 import { combine } from "../../../../jurisdictions/index.mjs";
 import { registerDoctype } from "../../../../docprofile/registry.mjs";
 import { registerDoctypes } from "../../../../doctypes/index.mjs";
+/** @import { Tier2Escalation, HeldBytes, ReadDocument, I2Marker } from '../../../src/reading-pipeline/index.mjs' */
+/**
+ * @typedef {"read" | "tier2Escalate" | "decodeView" | "pageBoxesFrom" | "needsTier3" | "tier3Extend" | "tier3SeedFrom"
+ *   | "layerChainFor" | "readingFromWire" | "textCountsOf" | "textUnitsFor" | "emittedFieldsOf" | "bytesOf"
+ *   | "readingProvenance" | "compareProvenance" | "tier4Pages" | "tier4Extend"} PieceName a piece of `read` the re-read composes, by its exported name
+ */
 
 /* K1737: docprofile registers no content type of its own, so this suite registers doctypes' readers, as the plane's
    store does. */
 registerDoctypes(registerDoctype);
 
+/** @type {(u8: Uint8Array) => string} */
 const sha256Of = (u8) => createHash("sha256").update(u8).digest("hex");
+/** @type {(s: string) => string} */
 const hex = (s) => createHash("sha256").update(s).digest("hex");
 const { tier2Escalate, decodeView, pageBoxesFrom, needsTier3, tier3Extend, tier3SeedFrom, layerChainFor, readingFromWire,
         textCountsOf, textUnitsFor, bytesOf, CAPTURE_TEXT_UNIT_CAP, PROVENANCE_SCHEME } = rp;
+/** @type {(page: number) => I2Marker} */
 const bad = (page) => ({ page, reason: "no_tounicode", count: 1 });
 
 /* Every global fetch during `fn` is counted: a piece reaches nothing but the store and bindings it is handed. */
+/**
+ * @param {() => Promise<unknown>} fn
+ * @returns {Promise<number>}
+ */
 async function noFetch(fn) {
   const orig = globalThis.fetch;
   let fetched = 0;
@@ -33,9 +46,11 @@ async function noFetch(fn) {
 }
 
 test("R23: the module exports read and every piece the re-read composes, and the two constants with their values", () => {
-  for (const name of ["read", "tier2Escalate", "decodeView", "pageBoxesFrom", "needsTier3", "tier3Extend", "tier3SeedFrom",
-                      "layerChainFor", "readingFromWire", "textCountsOf", "textUnitsFor", "emittedFieldsOf", "bytesOf",
-                      "readingProvenance", "compareProvenance", "tier4Pages", "tier4Extend"])
+  /** @type {PieceName[]} */
+  const names = ["read", "tier2Escalate", "decodeView", "pageBoxesFrom", "needsTier3", "tier3Extend", "tier3SeedFrom",
+                 "layerChainFor", "readingFromWire", "textCountsOf", "textUnitsFor", "emittedFieldsOf", "bytesOf",
+                 "readingProvenance", "compareProvenance", "tier4Pages", "tier4Extend"];
+  for (const name of names)
     assert.equal(typeof rp[name], "function", name);
   assert.equal(CAPTURE_TEXT_UNIT_CAP, 128 * 1024, "R15's per-unit cap");
   assert.equal(PROVENANCE_SCHEME, "reading-provenance/1", "R18's scheme");
@@ -45,7 +60,14 @@ test("R23 R3 R16: tier2Escalate asks the bound member only when tier 1 read esse
   const t1 = i2([{ page: 0, text: "", undetermined: [bad(0), bad(0), bad(0)] }]);
   const good = i2([{ page: 0, text: "decoded by tier one" }]);
   const pdf = member(() => ({ ok: true, text: i2([{ page: 0, text: "decoded by tier two" }]) }));
-  let merged, notNeeded, unbound, down;
+  /** @type {Tier2Escalation | undefined} */
+  let merged;
+  /** @type {Tier2Escalation | undefined} */
+  let notNeeded;
+  /** @type {Tier2Escalation | undefined} */
+  let unbound;
+  /** @type {Tier2Escalation | undefined} */
+  let down;
   const fetched = await noFetch(async () => {
     merged = await tier2Escalate({ PDF_WORKER: pdf }, { sha: "d1", storeName: "ns", text: t1 });
     notNeeded = await tier2Escalate({ PDF_WORKER: pdf }, { sha: "d1", storeName: "ns", text: good });
@@ -54,14 +76,21 @@ test("R23 R3 R16: tier2Escalate asks the bound member only when tier 1 read esse
   });
   assert.equal(fetched, 0);
   assert.deepEqual(pdf.calls.map((c) => c.body), [{ capture_sha: "d1", store: "ns" }], "asked once, for the escalation only");
+  assert.ok(merged);
+  assert.ok(merged.text && merged.text.pages && merged.text.pages[0]);
   assert.deepEqual([merged.outcome, merged.replaced, merged.text.pages[0].text], ["merged", [0], "decoded by tier two"]);
+  assert.ok(notNeeded);
   assert.deepEqual([notNeeded.outcome, notNeeded.text], ["not_needed", good]);
+  assert.ok(unbound);
   assert.deepEqual([unbound.outcome, unbound.text], ["unbound", t1]);
+  assert.ok(down);
   assert.deepEqual([down.outcome, down.text], ["unavailable", t1]);
   /* decodeView: the markers stay on the text, the weighed count drops by the image markers */
   const photo = i2([{ page: 0, text: "caption", undetermined: [unreadImage(0), unreadImage(0), bad(0)] }]);
   const v = decodeView(photo);
+  assert.ok(v.counts && v.undetermined);
   assert.deepEqual([v.counts.undetermined, v.undetermined.map((m) => m.reason)], [1, ["no_tounicode"]]);
+  assert.ok(photo.undetermined);
   assert.equal(photo.undetermined.length, 3, "the text handed in is not changed");
   assert.equal(decodeView(good), good, "a text with no image marker is returned as it is");
   /* pageBoxesFrom: a box this wire cannot read makes the whole answer null (negative control beside the positive) */
@@ -78,11 +107,12 @@ test("R23 R4 R5 R6 R9: needsTier3 selects a scan unless encrypted; tier3Extend f
   assert.equal(needsTier3(i2([{ page: 0, text: "text" }])), false);
   /* no member bound: unread, said, still wanting */
   const none = await tier3Extend({}, { sha: "d", storeName: "bio", i2text: scan, wiredTier: 1, tier2PerPage: null, fmt: "pdf" });
+  assert.ok(typeof none.ocrNote === "string");
   assert.match(none.ocrNote, /no OCR engine is installed/);
   assert.deepEqual([none.stillWanting, none.filled, none.wiredTier, none.chainSet], [true, [], 1, false]);
   /* a member: both pages filled, tier 3, the chain names the calibration the callback answered */
   const cal = calibration({ live: [{ calibration_id: "CAL-9", engine: "tess", version: "5.3" }] });
-  const ocr = member((body) => ocrAnswer(body.pages));
+  const ocr = member((body) => { assert.ok(body.pages); return ocrAnswer(body.pages); });
   const done = await tier3Extend({ OCR_WORKER: ocr }, { sha: "d", storeName: "bio", i2text: scan, wiredTier: 1, tier2PerPage: null,
                                                          fmt: "pdf", liveCalibration: (q) => cal.liveCalibration(q) });
   assert.deepEqual([done.filled, done.wiredTier, done.stillWanting], [[0, 1], 3, false]);
@@ -92,19 +122,22 @@ test("R23 R4 R5 R6 R9: needsTier3 selects a scan unless encrypted; tier3Extend f
   /* the re-read's seed: the stored chain and units say page 0 was transcribed; only page 1 is asked */
   const reading = { text_source: done.chain };
   const seed = tier3SeedFrom(reading, [{ page: 0, text: "ocr text of page 0" }]);
+  assert.ok(seed);
   assert.deepEqual(seed.parts.map((p) => p.pages), [[0]]);
   assert.equal(seed.text.get(0), "ocr text of page 0");
-  const again = member((body) => ocrAnswer(body.pages));
+  const again = member((body) => { assert.ok(body.pages); return ocrAnswer(body.pages); });
   const re = await tier3Extend({ OCR_WORKER: again }, { sha: "d", storeName: "bio", i2text: scan, wiredTier: 1, tier2PerPage: null,
                                                          fmt: "pdf", seed });
   assert.deepEqual(again.calls.map((c) => c.body.pages), [[1]], "the kept page is not asked again");
   assert.deepEqual([re.filled, re.seeded, re.stillWanting], [[1], [0], false]);
+  assert.ok(typeof re.ocrNote === "string");
   assert.match(re.ocrNote, /1 of them were transcribed by an earlier reading of this capture and kept/);
   /* every page kept: the member is not asked at all (negative control: it throws if called) */
   const all = tier3SeedFrom(reading, [{ page: 0, text: "p0" }, { page: 1, text: "p1" }]);
   const never = member(() => new Error("must not be asked"));
   const kept = await tier3Extend({ OCR_WORKER: never }, { sha: "d", storeName: "bio", i2text: scan, wiredTier: 1, tier2PerPage: null, fmt: "pdf", seed: all });
   assert.equal(never.calls.length, 0);
+  assert.ok(typeof kept.ocrNote === "string");
   assert.match(kept.ocrNote, /was already transcribed by an earlier reading/);
   /* no seed from a chain that does not check, or from no units */
   assert.equal(tier3SeedFrom({ text_source: [{ step: "nonsense" }] }, [{ page: 0, text: "x" }]), null);
@@ -120,10 +153,13 @@ test("R23 R10 R11 R12 R13 R14 R15 R17: layerChainFor, readingFromWire, textCount
   const docType = { type: { key: "generic", version: 1 } };
   const ok = readingFromWire({ wired: { determined: true, doctype: docType, parsed: { entities: [{ kind: "k", key: "1" }] }, why: "why" },
                                docType, chain: plain, wiredTier: 2, fmt: "pdf", retrieved: "t", tier2note: "t2", ocrNote: null });
+  assert.ok(ok);
   assert.deepEqual([ok.found, ok.read_from_text, ok.text_tier, ok.text_container, ok.text_source], [true, true, 2, "pdf", plain]);
+  assert.ok(ok.basis !== undefined);
   assert.match(ok.basis, /read by the generic reader v1 over pdf .* \(tier 2\); why — t2/);
   const no = readingFromWire({ wired: { determined: false, why: "undetermined" }, docType, chain: plain, wiredTier: 1, fmt: "pdf",
                                retrieved: "t", tier2note: null, ocrNote: "unread" });
+  assert.ok(no);
   assert.deepEqual([no.found, no.read_from_text, no.entities, no.tier3_candidate], [false, false, [], true]);
   assert.equal(no.basis, "unread (undetermined)");
   assert.equal(readingFromWire({ wired: null }), null);
@@ -144,13 +180,19 @@ test("R23 R2 R24: bytesOf reads the evidence store handed in by digest, assemble
   const store = evidenceStore(b);
   const whole = await hold(b, "whole bytes");
   const p1 = await hold(b, "one "), p2 = await hold(b, "two");
-  const dec = (r) => new TextDecoder().decode(r.bytes);
+  /** @type {(r: HeldBytes) => string} */
+  const dec = (r) => { assert.ok(r.bytes); return new TextDecoder().decode(r.bytes); };
+  assert.ok(store);
   assert.equal(dec(await bytesOf(store, { capture: { sha256: whole } })), "whole bytes");
   assert.equal(dec(await bytesOf(store, { capture: { sha256: "x" }, parts: [{ sha256: p1, bytes: 4 }, { sha256: p2, bytes: 3 }] })), "one two");
   assert.deepEqual(await bytesOf(store, { capture: { sha256: "0".repeat(64) } }), { bytes: null });
-  assert.match((await bytesOf(store, { capture: { sha256: "x" }, parts: [{ sha256: p1, bytes: 4 }, { sha256: "0".repeat(64), bytes: 3 }] })).why,
+  const missing = await bytesOf(store, { capture: { sha256: "x" }, parts: [{ sha256: p1, bytes: 4 }, { sha256: "0".repeat(64), bytes: 3 }] });
+  assert.ok(typeof missing.why === "string");
+  assert.match(missing.why,
                /part 2 of 2 is not held/);
-  assert.match((await bytesOf(store, { capture: { sha256: "x" }, parts: [{ sha256: p1, bytes: 21 * 1024 * 1024 }] })).why, /over the \d+ B/);
+  const overBound = await bytesOf(store, { capture: { sha256: "x" }, parts: [{ sha256: p1, bytes: 21 * 1024 * 1024 }] });
+  assert.ok(typeof overBound.why === "string");
+  assert.match(overBound.why, /over the \d+ B/);
   assert.ok(b.calls.every(([op, k]) => op !== "get" || k.startsWith("bio/captures/")), "only the store's own keys are read");
 });
 
@@ -159,32 +201,41 @@ test("R2 R23: bytesOf reads the whole object held under the document's fingerpri
   const store = evidenceStore(b);
   const third = 7 * 1024 * 1024;
   const parts = [new Uint8Array(third).fill(1), new Uint8Array(third).fill(2), new Uint8Array(third).fill(3)];
+  /** @type {string[]} */
   const shas = [];
   for (const p of parts) shas.push(await hold(b, p));
   const whole = new Uint8Array(third * 3);
   parts.forEach((p, i) => whole.set(p, i * third));
+  /** @type {(digest: string) => ReadDocument} */
   const document = (digest) => ({ capture: { sha256: digest }, parts: parts.map((p, i) => ({ sha256: shas[i], bytes: p.length })) });
   /* control: parts only (no whole held), 21 MiB, over MULTIPART_READ_MAX: refused as before */
   const wholeSha = sha256Of(whole);
+  assert.ok(store);
   const refused = await bytesOf(store, document(wholeSha));
   assert.equal(refused.bytes, null);
+  assert.ok(typeof refused.why === "string");
   assert.match(refused.why, /over the \d+ B/);
   /* the whole object held: read, whole and unaltered, parts never fetched */
   await hold(b, whole);
   b.calls.length = 0;
   const got = await bytesOf(store, document(wholeSha));
+  assert.ok(got.bytes);
   assert.equal(got.bytes.length, third * 3);
   assert.ok(Buffer.from(got.bytes).equals(Buffer.from(whole)));
   assert.deepEqual(b.calls.map(([, k]) => k), [`${EVIDENCE_PREFIX}${wholeSha}`], "only the whole object is read");
   /* a whole object absent and a store that throws on it: parts within the bound are still assembled */
   const small = await hold(b, "ab");
-  assert.equal(new TextDecoder().decode((await bytesOf(store, { capture: { sha256: "f".repeat(64) }, parts: [{ sha256: small, bytes: 2 }] })).bytes), "ab");
+  const assembled = await bytesOf(store, { capture: { sha256: "f".repeat(64) }, parts: [{ sha256: small, bytes: 2 }] });
+  assert.ok(assembled.bytes);
+  assert.equal(new TextDecoder().decode(assembled.bytes), "ab");
 });
 
 test("R23: the pieces hold no state: the same inputs answer the same, call after call", async () => {
   const t = i2([{ page: 0, text: "same", undetermined: [unreadImage(0)] }]);
   for (let i = 0; i < 2; i++) {
-    assert.deepEqual(textUnitsFor(t).textUnits.map((u) => u.text), ["same"]);
+    const units = textUnitsFor(t).textUnits;
+    assert.ok(units);
+    assert.deepEqual(units.map((u) => u.text), ["same"]);
     assert.deepEqual(textCountsOf(t), { text_chars: 4, text_glyphs: 4, text_undetermined: 0 });
     assert.deepEqual(layerChainFor(t, { tier: 1, container: "pdf" }).length, 1);
     assert.equal((await tier2Escalate({}, { sha: "d", storeName: "bio", text: t })).outcome, "not_needed");
@@ -194,12 +245,15 @@ test("R23: the pieces hold no state: the same inputs answer the same, call after
 test("R20: no machine mints a grade: a reading carries no grade, every layer, named-engine and conversion step is uncapped, and an OCR step carries exactly the member's measured cap, never a higher one", async () => {
   const w = fresh({ cal: calibration() });
   const pages = [{ page: 0, text: "layer text" }, { page: 1, text: "", undetermined: [noText(1)] }];
+  assert.ok(w.evidence);
   const d = await hold(w.evidence, "%PDF r20");
   const out = await withEntry({ format: "pdf", structure: async () => ({ ok: true, text: i2(pages, { producer: { determination: "ocr", ocr: { engine: "ABBYY", field: "producer", marker: "abbyy" } } }), pages: 2, notes: [] }) },
     () => w.read(doc({ digest: d, format: "pdf", ct: "application/pdf" }), { env: { OCR_WORKER: member(() => ocrAnswer([1], { cap: "D" })) } }));
   const r = out.reading;
+  assert.ok(r);
   assert.equal(r.text_tier, 3);
   assert.doesNotMatch(JSON.stringify(out), /"grade"/, "no grade is stated anywhere in the answer");
+  assert.ok(r.text_source);
   assert.ok(r.text_source.some((s) => s.step === "pixels") && r.text_source.some((s) => s.step === "ocr" && s.version), "the member's two steps");
   assert.ok(r.text_source.some((s) => s.step === "ocr" && s.engine === "ABBYY" && !s.version), "the named engine's step");
   for (const s of r.text_source) {
@@ -210,16 +264,24 @@ test("R20: no machine mints a grade: a reading carries no grade, every layer, na
   const drive = [{ who: "instance t", via: "direct" }, { who: "Google Drive", drive_file_id: "abc", export_format: "odt",
                                                           document_address: "https://docs.google.com/document/d/abc/edit" }];
   const dr = await withEntry({ format: "odt", text: async () => ({ ok: true, document: "Doc", paragraphs: [{ para: 0, text: "Doc" }], counts: { chars: 3, undetermined: 0 }, undetermined: [] }) },
-    async () => { const dd = await hold(w.evidence, "odt r20"); return w.read(doc({ digest: dd, format: "odt", ct: "application/x", chain: drive })); });
+    async () => { assert.ok(w.evidence); const dd = await hold(w.evidence, "odt r20"); return w.read(doc({ digest: dd, format: "odt", ct: "application/x", chain: drive })); });
+  assert.ok(dr.reading && dr.reading.text_source);
   assert.deepEqual(dr.reading.text_source.map((s) => [s.step, s.cap]), [["convert", null], ["layer", null]]);
 });
 
 /* ---- the over-strictness arms: a stored .docx (members uncompressed, so the bytes do not depend on a zlib build) ---- */
+/** @type {(n: number) => Buffer} */
 const u16 = (n) => Buffer.from([n & 0xff, (n >> 8) & 0xff]);
+/** @type {(n: number) => Buffer} */
 const u32 = (n) => Buffer.from([n & 0xff, (n >>> 8) & 0xff, (n >>> 16) & 0xff, (n >>> 24) & 0xff]);
-function crc32(buf) { let c = 0xffffffff; for (let i = 0; i < buf.length; i++) { c ^= buf[i]; for (let k = 0; k < 8; k++) c = c & 1 ? (c >>> 1) ^ 0xedb88320 : c >>> 1; } return (c ^ 0xffffffff) >>> 0; }
+/** @param {Buffer} buf @returns {number} */
+function crc32(buf) { let c = 0xffffffff; for (let i = 0; i < buf.length; i++) { c ^= Number(buf[i]); for (let k = 0; k < 8; k++) c = c & 1 ? (c >>> 1) ^ 0xedb88320 : c >>> 1; } return (c ^ 0xffffffff) >>> 0; }
+/** @param {[string, string][]} files @returns {Uint8Array} */
 function zip(files) {
-  const locals = [], centrals = [];
+  /** @type {Buffer[]} */
+  const locals = [];
+  /** @type {Buffer[]} */
+  const centrals = [];
   let offset = 0;
   for (const [n, d] of files) {
     const name = Buffer.from(n), data = Buffer.from(d), crc = crc32(data);
@@ -232,6 +294,7 @@ function zip(files) {
 }
 const DOCX_CT = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
+/** @type {(s: string) => string} */
 const wp = (s) => `<w:p><w:r><w:t>${s}</w:t></w:r></w:p>`;
 const DOCX = zip([["[Content_Types].xml", `<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="${DOCX_CT}.main+xml"/></Types>`],
   ["_rels/.rels", `<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`],
@@ -254,19 +317,22 @@ const PINNED = {
    that letter is the whole difference from the earlier pin (checked by replacing it back, which reproduced the old digest). */
 
 test("R2 R15 (over-strictness): a real PDF and an office capture are read through this module byte for byte as before the move: the whole answer, reading and text units, digests to the pin, beside R28's and R34's added keys", async () => {
-  for (const [name, bytes, format, ct] of [["pdf", PDF, "pdf", "application/pdf"], ["docx", DOCX, "docx", DOCX_CT]]) {
+  /** @type {["pdf" | "docx", Uint8Array, string, string][]} each capture's name, bytes, format and content type */
+  const captures = [["pdf", PDF, "pdf", "application/pdf"], ["docx", DOCX, "docx", DOCX_CT]];
+  for (const [name, bytes, format, ct] of captures) {
     const b = bucket();
     const d = await hold(b, bytes);
     const document = doc({ digest: d, bytes: bytes.length, ct, format, locator: "https://a.example/doc", headers: [["content-type", ct]] });
     const out = await rp.read(document, { evidence: evidenceStore(b), env: {}, storeName: "bio", view: combine(["oakland-alameda"]).view,
                                           planeVersion: "v-test", liveCalibration: null });
+    assert.ok(out.reading);
     assert.ok(out.reading.read_from_text && Array.isArray(out.text_units) && out.text_units.length > 0, `${name}: read, with units`);
     /* R28 (K1556; K2092) adds `metadata` (and a workbook's or a `.docx` document's `cells`) to the reading on purpose;
        every other byte stays pinned. */
     const { metadata, cells, title, words_total, words_read, ...before } = out.reading;
     /* R35 (T51 fix round 2) adds the two word counts on purpose: a capture read whole answers them equal; every other byte
        stays pinned. */
-    assert.ok(Number.isInteger(words_total) && words_total > 0 && words_total === words_read, `${name}: R35's counts, equal`);
+    assert.ok(Number.isInteger(words_total) && Number(words_total) > 0 && words_total === words_read, `${name}: R35's counts, equal`);
     /* R34 (T50) adds `title` on purpose, null for a PDF and an office capture (no entry states one); every other byte
        stays pinned. */
     /* K4363: a PDF reads the /Info Title its structure reader states (this fixture's is "Agenda"). */
@@ -281,6 +347,7 @@ test("R2 R15 (over-strictness): a real PDF and an office capture are read throug
     assert.equal(pictures_unread, name === "pdf" ? 1 : undefined, `${name}: R48's unread picture`);
     const { counters, next, final, ...rest } = out;
     assert.ok(counters && final === true && next === null, `${name}: the contract's fields`);
+    assert.ok(rest.text_units);
     const units = rest.text_units.map(({ kind, ...u }) => { assert.equal(kind, "body"); return u; });
     assert.equal(hex(JSON.stringify({ ...rest, text_units: units, reading: pinned })), PINNED[name], name);
   }

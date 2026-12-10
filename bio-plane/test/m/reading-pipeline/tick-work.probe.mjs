@@ -15,9 +15,31 @@ import { join } from "node:path";
 import { csvText } from "./g48-cases.mjs";
 import { synthPdf } from "./bigpdf.mjs";
 
+/**
+ * What the worker this probe writes answers a tick (R2: its own channel).
+ * @typedef {object} TickRead
+ * @property {true} ok
+ * @property {undefined} [error]
+ * @property {boolean | null} more
+ * @property {string | null} cursor
+ * @property {string | null} k the cursor's kind
+ * @property {number} served the bytes the store handed out
+ * @property {string | null} failure
+ * @property {unknown} refused
+ * @property {number} units
+ * @property {number | null} words
+ * @property {number} sha the length of the units' JSON
+ * @property {number | null} through
+ * @property {number | null} total
+ */
+/** @typedef {{ok?: undefined, error: string}} TickFailed a request that failed, and why */
+
+/** @param {string} p @returns {string} */
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
 const [dir, kind, amount, mb = "112"] = process.argv.slice(2);
-if (!dir || !["csv", "text", "pdf"].includes(kind) || !amount) { console.error("usage: tick-work.probe.mjs <dir> csv|text|pdf <bytes|pages> [oldSpaceMB]"); process.exit(2); }
+/** @type {readonly (string | undefined)[]} the shapes this probe makes */
+const KINDS = ["csv", "text", "pdf"];
+if (!dir || !KINDS.includes(kind) || !amount) { console.error("usage: tick-work.probe.mjs <dir> csv|text|pdf <bytes|pages> [oldSpaceMB]"); process.exit(2); }
 const BIN = here("../../../node_modules/.bin/");
 mkdirSync(join(dir, "objects"), { recursive: true });
 
@@ -78,13 +100,17 @@ const w :Workerd.Worker = (modules = [(name = "worker", esModule = embed "worker
 const p = spawn(BIN + "workerd", ["serve", join(dir, "config.capnp")], { stdio: "ignore" });
 try {
   let up = false;
-  for (let i = 0; i < 60 && !up; i++) { try { up = (await fetch(`http://127.0.0.1:${port}/idle`)).ok; } catch { await new Promise((r) => setTimeout(r, 200)); } }
+  for (let i = 0; i < 60 && !up; i++) { try { up = (await fetch(`http://127.0.0.1:${port}/idle`)).ok; } catch { await new Promise(/** @param {(value: void) => void} r */ (r) => setTimeout(r, 200)); } }
   if (!up) throw new Error("workerd did not start");
   console.log(`${kind}: ${(bytes.length / 1048576).toFixed(2)} MiB object, old space ${mb} MB`);
-  let cursor = null, n = 0, totalMs = 0, totalServed = 0, units = 0, words = 0, worst = 0;
+  /** @type {string | null} */
+  let cursor = null;
+  let n = 0, totalMs = 0, totalServed = 0, units = 0, words = 0, worst = 0;
   for (; n < 2000; n++) {
     const t0 = Date.now();
-    const r = await fetch(`http://127.0.0.1:${port}/?${cursor ? "cursor=" + encodeURIComponent(cursor) : ""}`).then((x) => x.json()).catch((e) => ({ error: String(e) }));
+    /** @type {TickRead | TickFailed} */
+    const r = await fetch(`http://127.0.0.1:${port}/?${cursor ? "cursor=" + encodeURIComponent(cursor) : ""}`)
+      .then((x) => /** @type {Promise<TickRead>} the answer of the worker this probe wrote (R2: its own channel) */ (x.json())).catch(/** @param {unknown} e @returns {TickFailed} */ (e) => ({ error: String(e) }));
     const ms = Date.now() - t0;
     if (!r.ok) { console.log(`tick ${n}: FAILED (${r.error || JSON.stringify(r)})`); process.exitCode = 1; break; }
     if (r.refused || r.failure) { console.log(`tick ${n}: refused/failed ${JSON.stringify(r)}`); process.exitCode = 1; break; }
@@ -93,7 +119,7 @@ try {
     if (r.more !== true) break;
     cursor = r.cursor;
   }
-  const one = await fetch(`http://127.0.0.1:${port}/?all=1`).then((x) => x.json());
+  const one = await fetch(`http://127.0.0.1:${port}/?all=1`).then((x) => /** @type {Promise<TickRead>} the answer of the worker this probe wrote (R2: its own channel) */ (x.json()));
   console.log(`${n + 1} ticks: ${totalMs} ms in all, the slowest ${worst} ms, store ${(totalServed / 1048576).toFixed(1)} MiB in all (the object is ${(bytes.length / 1048576).toFixed(1)}), ${units} units, ${words} words; the one-piece read: ${one.units} units, ${one.words} words`);
   if (one.units !== units || one.words !== words) { console.log("MISMATCH with the one-piece read"); process.exitCode = 1; }
 } finally { p.kill("SIGKILL"); }

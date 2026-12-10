@@ -1552,11 +1552,12 @@ function render(cs, view) {
         + flagState + cs.field("document-flag-why", "screen.document.contradict.why", { area: true, rec: true, help: "screen.document.contradict.why.help" })
         + cs.act("contradictionflag", { data: { sha } }) + own("contradictionflag") + "</details>" : "";
     /* R139 (T51 fix round 10; DEC-439; D-M3, C-M7; entities R11): "Find the people and offices it names" (`resolve` over this capture), drawn only where the screen carries
-       the act (`view.parts.resolve`: the registry admits it); after it finds no name to match, `screen.document.people.none` stands beside it (its outcome) */
-    const resolveHtml = view.parts.resolve ? cs.act("resolve", { label: "act.resolve.label.document", data: { sha }, tone: "quiet" }) + own("resolve") : "";
+       the act (`view.parts.resolve`: the registry admits it); after it finds no name to match, `screen.document.people.none` stands beside it (its outcome).
+       The drawing (`SCR.document`) places it as an act row of its own before the names section and outside it, so it is drawn whether or not a name is held,
+       and a document that names no one draws no names section (screens-inquiry R20) */
+    if (view.parts.resolve) out.push(`<div class="mk-acts" data-resolve="1">${cs.act("resolve", { label: "act.resolve.label.document", data: { sha }, tone: "quiet" })}${own("resolve")}</div>`);
     const folds = testifyHtml + flagHtml;
     if (rs.state === "failed") out.push(cs.sec("document.names.title", cs.state(rs, () => ""), { help: "document.names.help" }));
-    else if (!names.length && resolveHtml) out.push(cs.sec("document.names.title", resolveHtml, { help: "document.names.help" }) + folds);
     else if (!names.length && folds) out.push(folds);
     else if (names.length) {
       const people = names.some((n) => n.kind === "person");
@@ -1599,7 +1600,7 @@ function render(cs, view) {
           + `<p class="mk-small">${W("screen.document.defect.which.help")}</p>`
           + cs.field("document-defect-why", "screen.document.defect.why", { area: true, rec: true, help: "screen.document.defect.why.help" })
           + `<p class="mk-note">${W("screen.document.defect.at")}</p>` + cs.act("resolutiondefect", { label: "act.resolutiondefect.label.document", data: { sha } }) + own("resolutiondefect") + "</details>" : "")
-        + resolveHtml + folds + `<p class="mk-note">${W("screen.document.a31.the_grade_on_each_name_says_how_the_matc")} ${W("screen.document.a31.it_says_nothing_about_how_far_to_trust_t")} ${W("screen.document.a31.a_connection_to_another_document_takes_t")}</p>` + cs.act("explore", { label: "act.explore.label.document", data: { from: id } }), { help: "document.names.help" }));
+        + folds + `<p class="mk-note">${W("screen.document.a31.the_grade_on_each_name_says_how_the_matc")} ${W("screen.document.a31.it_says_nothing_about_how_far_to_trust_t")} ${W("screen.document.a31.a_connection_to_another_document_takes_t")}</p>` + cs.act("explore", { label: "act.explore.label.document", data: { from: id } }), { help: "document.names.help" }));
     }
   }
 

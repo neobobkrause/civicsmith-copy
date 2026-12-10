@@ -4,17 +4,21 @@
  *           piece (K4847: the bars are counts), heap + array buffers polled across the run.
  * Prints one JSON line. Pieces are asked as extraction asks them (its 2 MiB index bound, 4,096 units). A reading that outgrows the old space this process was started with (`--max-old-space-size`) dies. */
 import { readFileSync } from "node:fs";
+import assert from "node:assert/strict";
 import { registerDoctype } from "../../../../docprofile/registry.mjs";
 import { registerDoctypes } from "../../../../doctypes/index.mjs";
 import { read } from "../../../src/reading-pipeline/index.mjs";
 import { fresh, hold, doc, evidenceStore } from "./fixture.mjs";
+/** @import { ReadDocument, ReadArgs, PipelineReading } from "../../../src/reading-pipeline/index.mjs" */
 
 registerDoctypes(registerDoctype);
 const [mode, file] = process.argv.slice(2);
 const used = () => { const m = process.memoryUsage(); return m.heapUsed + m.arrayBuffers; };
 const bytes = new Uint8Array(readFileSync(file));
 const world = fresh();
+assert.ok(world.evidence);
 const digest = await hold(world.evidence, bytes);
+/** @param {ReadDocument} document @param {ReadArgs} [extra] */
 const call = (document, extra = {}) => read(document, { evidence: evidenceStore(world.evidence), env: {}, storeName: "bio", view: world.view(), ...extra });
 const document = doc({ digest, bytes: bytes.length, ct: "application/pdf", format: "pdf" });
 let peak = 0;
@@ -24,8 +28,21 @@ if (mode === "whole") {
   const made = await call(document, { unitsBudget: Infinity });
   console.log(JSON.stringify({ ms: performance.now() - t0, units: (made.text_units || []).length, pages: made.reading.page_count, served: world.evidence.served }));
 } else {
-  const ms = [], pages = new Set(), gets = [], served = [], perPiece = [];
-  let cursor = null, units = 0, first = null;
+  /** @type {number[]} */
+  const ms = [];
+  /** @type {Set<unknown>} the pages the units stand on */
+  const pages = new Set();
+  /** @type {number[]} */
+  const gets = [];
+  /** @type {number[]} */
+  const served = [];
+  /** @type {(number | null)[]} */
+  const perPiece = [];
+  /** @type {string | null | undefined} */
+  let cursor = null;
+  let units = 0;
+  /** @type {PipelineReading | null | undefined} */
+  let first = null;
   for (let g = 0; g < 400; g++) {
     const t = performance.now(), g0 = world.evidence.calls.filter((c) => c[0] === "get").length, s0 = world.evidence.served;
     const out = await call(document, { cursor, unitsBudget: 2 * 1048576, maxUnits: 4096 });
@@ -33,7 +50,7 @@ if (mode === "whole") {
     gets.push(world.evidence.calls.filter((c) => c[0] === "get").length - g0); served.push(world.evidence.served - s0);
     if (out.refused) { console.log(JSON.stringify({ refused: out.refused.code, ms })); process.exit(0); }
     first ||= out.reading;
-    perPiece.push(out.piece && out.piece.pages ? out.piece.pages[1] - out.piece.pages[0] : null);
+    perPiece.push(out.piece && out.piece.pages ? Number(out.piece.pages[1]) - Number(out.piece.pages[0]) : null);
     for (const u of out.text_units || []) { units++; pages.add(u.extent.page); }
     if (out.more !== true) break;
     cursor = out.cursor;

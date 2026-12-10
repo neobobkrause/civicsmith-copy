@@ -86,6 +86,24 @@ test("R28: storeId equals what storeStub used, and an invalid hint is passed as 
   assert.deepEqual(calls[2], ["get", [{ id: "bio~g3" }]]);
 });
 
+test("R28: over an environment with no STORE binding (absent, undefined or null), storeId and storeStub throw the TypeError a read of the binding raises, and call nothing", () => {
+  /** An environment whose binding may be absent, as a caller that checks it holds it.
+   * @type {Array<[{STORE?: StoreBinding<RecordedId, RecordedStub> | null | undefined, STORE_LOCATION?: string}, string]>} */
+  const unbound = [[{}, "undefined"], [{ STORE: undefined }, "undefined"], [{ STORE: null }, "null"], [{ STORE_LOCATION: "wnam" }, "undefined"]];
+  for (const [env, said] of unbound) {
+    /** @param {unknown} e */
+    const theRead = (e) => e instanceof TypeError && e.message === `Cannot read properties of ${said} (reading 'idFromName')`;
+    assert.throws(() => storeId(env, "bio"), theRead, `storeId, STORE ${said}`);
+    assert.throws(() => storeStub(env, "bio"), theRead, `storeStub, STORE ${said}`);
+  }
+  /* the same environment kind, bound: the room is named and obtained as ever */
+  const { STORE, calls } = recorder();
+  /** @type {{STORE?: StoreBinding<RecordedId, RecordedStub> | null | undefined}} */
+  const bound = { STORE };
+  assert.deepEqual(storeStub(bound, "bio"), { stub: { id: "bio" } });
+  assert.deepEqual(calls, [["idFromName", ["bio"]], ["get", [{ id: "bio" }]]]);
+});
+
 test("R28: with a hint on the real binding, the stub works (workerd places nothing locally)", async () => {
   const { Miniflare } = await import("miniflare");
   const mf = new Miniflare({

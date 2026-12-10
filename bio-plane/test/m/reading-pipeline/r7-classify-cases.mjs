@@ -7,20 +7,28 @@ import { registerDoctype } from "../../../../docprofile/registry.mjs";
 import { registerDoctypes } from "../../../../doctypes/index.mjs";
 import { bucket, evidenceStore, hold, doc } from "./fixture.mjs";
 import { plainText, minutesText } from "./r7-texts.mjs";
+/** @import { ReadAnswer } from '../../../src/reading-pipeline/index.mjs' */
+/** @import { DoctypeContext, TypeDetection } from '../../../../docprofile/doctypes/index.mjs' */
 
+/** @type {string} */
 export const WINNER_MARK = "R7-CLASSIFY-WINNER-MARK";
 registerDoctype({
   key: "r7-winner", label: "winner", version: 1,
-  detect: (ctx) => (typeof ctx.text === "string" && ctx.text.includes(WINNER_MARK) ? { match: true, confidence: "certain", signals: ["mark"] } : { match: false, confidence: "none", signals: [] }),
+  detect: /** @type {(ctx: DoctypeContext) => TypeDetection} */ (ctx) => (typeof ctx.text === "string" && ctx.text.includes(WINNER_MARK) ? { match: true, confidence: "certain", signals: ["mark"] } : { match: false, confidence: "none", signals: [] }),
 });
 registerDoctypes(registerDoctype);
 
+/** @type {{plain: () => string, winner: () => string, minutes: () => string}} */
 export const CASES = {
   plain: () => plainText(),                                   /* no type matches: the walk goes through every detect */
   winner: () => WINNER_MARK + "\n" + plainText(),             /* a CERTAIN winner first, the `also` pass asks the rest */
   minutes: () => minutesText(),                               /* matched by a real type, its parse included */
 };
 
+/**
+ * @param {string} text
+ * @returns {Promise<ReadAnswer>}
+ */
 export async function firstTick(text) {
   const b = bucket();
   const bytes = Buffer.from(text);

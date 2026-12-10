@@ -9,6 +9,8 @@ import { fresh, hold, doc, member, withEntry, i2, noText, ocrAnswer } from "./fi
 import { registerDoctype } from "../../../../docprofile/registry.mjs";
 import { registerDoctypes } from "../../../../doctypes/index.mjs";
 import { makeZip } from "../../make-zip.mjs";
+/** @import { ReadAnswer } from '../../../src/reading-pipeline/index.mjs' */
+/** @import { World } from './fixture.mjs' */
 
 /* K1737: docprofile registers no content type of its own, so this suite registers doctypes' readers, as the plane's
    store does. */
@@ -16,9 +18,25 @@ registerDoctypes(registerDoctype);
 
 const META = { author: "A. Clerk", lastModifiedBy: "B. Deputy", created: "2026-01-02T03:04:05Z", modified: "2026-02-03T04:05:06Z",
                source: "docProps/core.xml" };
+/**
+ * A sheet's cell as an entry emits it.
+ * @param {string} ref
+ * @param {string} value
+ * @param {string} [type]
+ * @param {string | null} [formula]
+ * @param {string | null} [cached]
+ */
 const cell = (ref, value, type = "text", formula = null, cached = null) =>
   ({ source: { kind: "sheet-cell", ref }, value, type, declared: type === "number" ? null : "s", cached, formula });
+/** @type {(sheet: string, range: string) => {kind: string, ref: string, sheet: string, range: string}} */
 const rng = (sheet, range) => ({ kind: "sheet-range", ref: `${sheet}!${range}`, sheet, range });
+/**
+ * The `cells` a reading read back from its JSON holds, as `v.cells` reads them off an object (R2: this module's own answer, read
+ * back from the wire).
+ * @param {unknown} v
+ * @returns {unknown}
+ */
+const cellsOf = (v) => (typeof v === "object" && v !== null && "cells" in v ? v.cells : undefined);
 
 test("R28: a workbook's reading carries the entry's metadata as emitted and cells keyed by sheet name, each sheet's cells as emitted, null over the size guard; neither altered", async () => {
   const sheets = [
@@ -33,61 +51,81 @@ test("R28: a workbook's reading carries the entry's metadata as emitted and cell
   const pristine = structuredClone(emitted);
   const w = fresh();
   const out = await withEntry({ format: "t28x", text: async () => emitted },
-    async () => { const d = await hold(w.evidence, "t28x bytes"); return w.read(doc({ digest: d, format: "t28x", ct: "application/x" })); });
+    async () => { assert.ok(w.evidence); const d = await hold(w.evidence, "t28x bytes"); return w.read(doc({ digest: d, format: "t28x", ct: "application/x" })); });
+  assert.ok(out.reading);
   assert.deepEqual(out.reading.metadata, META);
-  assert.deepEqual(out.reading.cells, { Budget: pristine.sheets[0].cells, Huge: null, Old: null });
-  assert.equal(out.reading.cells.Budget[1].value, "0.1");
+  const sheet0 = pristine.sheets[0];
+  assert.ok(sheet0);
+  assert.deepEqual(out.reading.cells, { Budget: sheet0.cells, Huge: null, Old: null });
+  assert.ok(out.reading.cells);
+  const budget = out.reading.cells.Budget;
+  assert.ok(budget);
+  const budget1 = budget[1];
+  assert.ok(typeof budget1 === "object" && budget1 !== null && "value" in budget1);
+  assert.equal(budget1.value, "0.1");
   assert.deepEqual(emitted, pristine, "what the entry emitted is not altered");
   /* The reading survives the wire as the entry emitted it. */
-  assert.deepEqual(JSON.parse(JSON.stringify(out.reading)).cells, out.reading.cells);
+  assert.deepEqual(cellsOf(JSON.parse(JSON.stringify(out.reading))), out.reading.cells);
 });
 
 test("R28: the real csv entry's reading carries its one sheet's cells exactly as the entry emits them, and metadata null", async () => {
   const csv = "name,amount\nAna,0.1\nBo,2\n";
   const bytes = new TextEncoder().encode(csv);
-  const own = await getFormat("csv").text(bytes);
-  assert.ok(Array.isArray(own.sheets) && own.sheets.length === 1);
+  const csvEntry = getFormat("csv");
+  assert.ok(csvEntry && csvEntry.text);
+  const own = await csvEntry.text(bytes);
+  const sheets = "sheets" in own ? own.sheets : undefined;
+  assert.ok(Array.isArray(sheets) && sheets.length === 1);
   const w = fresh();
+  assert.ok(w.evidence);
   const d = await hold(w.evidence, csv);
   const r = await w.read(doc({ digest: d, bytes: csv.length, ct: "text/csv", format: "csv", fromText: true, headers: [["content-type", "text/csv"]] }));
-  assert.deepEqual(r.reading.cells, { [own.sheets[0].name]: Array.isArray(own.sheets[0].cells) ? own.sheets[0].cells : null });
+  assert.ok(r.reading);
+  assert.deepEqual(r.reading.cells, { [sheets[0].name]: Array.isArray(sheets[0].cells) ? sheets[0].cells : null });
   assert.equal(r.reading.metadata, null);
 });
 
 test("R28: a document that is neither a workbook nor a .docx has no cells; metadata is the entry's as emitted, or null: an office text with metadata and tables, a PDF read through tier 3, text read as text, an entry that throws, and a failed reading", async () => {
-  const w = fresh({ env: { OCR_WORKER: member((b) => ocrAnswer(b.pages)) } });
+  const w = fresh({ env: { OCR_WORKER: member((b) => { assert.ok(b.pages); return ocrAnswer(b.pages); }) } });
   const word = await withEntry({ format: "t28d", text: async () => ({ ok: true, container: "odt", document: "Agenda",
       paragraphs: [{ para: 0, text: "Agenda" }], tables: [{ table: 0, ref: "table 1", rows: 1, cols: 1, cells: [] }],
       metadata: META, counts: { chars: 6, undetermined: 0 }, undetermined: [] }) },
-    async () => { const d = await hold(w.evidence, "t28d bytes"); return w.read(doc({ digest: d, format: "t28d", ct: "application/x" })); });
+    async () => { assert.ok(w.evidence); const d = await hold(w.evidence, "t28d bytes"); return w.read(doc({ digest: d, format: "t28d", ct: "application/x" })); });
+  assert.ok(word.reading);
   assert.deepEqual(word.reading.metadata, META);
   assert.equal("cells" in word.reading, false);
   const noMeta = await withEntry({ format: "t28n", text: async () => ({ ok: true, document: "Agenda", paragraphs: [{ para: 0, text: "Agenda" }],
       metadata: null, counts: { chars: 6, undetermined: 0 }, undetermined: [] }) },
-    async () => { const d = await hold(w.evidence, "t28n bytes"); return w.read(doc({ digest: d, format: "t28n", ct: "application/x" })); });
+    async () => { assert.ok(w.evidence); const d = await hold(w.evidence, "t28n bytes"); return w.read(doc({ digest: d, format: "t28n", ct: "application/x" })); });
+  assert.ok(noMeta.reading);
   assert.equal(noMeta.reading.metadata, null);
 
   const pages = i2([{ page: 0, text: "Agenda of the council" }, { page: 1, text: "", undetermined: [noText(1)] }]);
   const pdf = await withEntry({ format: "pdf", structure: async () => ({ ok: true, text: structuredClone(pages), pages: 2, notes: [] }) },
-    async () => { const d = await hold(w.evidence, "%PDF-1.7 r28"); return w.read(doc({ digest: d, bytes: 12, ct: "application/pdf", format: "pdf" })); });
+    async () => { assert.ok(w.evidence); const d = await hold(w.evidence, "%PDF-1.7 r28"); return w.read(doc({ digest: d, bytes: 12, ct: "application/pdf", format: "pdf" })); });
+  assert.ok(pdf.reading);
   assert.equal(pdf.reading.text_tier, 3);
   assert.equal(pdf.reading.metadata, null);
   assert.equal("cells" in pdf.reading, false);
 
   const html = "<html><head><title>Minutes</title></head><body><p>The council met.</p></body></html>";
+  assert.ok(w.evidence);
   const dh = await hold(w.evidence, html);
   const text = await w.read(doc({ digest: dh, bytes: html.length, fromText: true }));
+  assert.ok(text.reading);
   assert.equal(text.reading.read_from_text, true);
   assert.equal(text.reading.metadata, null);
   assert.equal("cells" in text.reading, false);
 
   const threw = await withEntry({ format: "t28t", text: async () => { throw new Error("broken"); } },
-    async () => { const d = await hold(w.evidence, "t28t bytes"); return w.read(doc({ digest: d, format: "t28t", ct: "application/x" })); });
+    async () => { assert.ok(w.evidence); const d = await hold(w.evidence, "t28t bytes"); return w.read(doc({ digest: d, format: "t28t", ct: "application/x" })); });
+  assert.ok(threw.reading);
   assert.equal(threw.reading.found, false);
   assert.equal(threw.reading.metadata, null);
   assert.equal("cells" in threw.reading, false);
 
   const gone = await w.read(doc({ digest: "e".repeat(64), bytes: 1 }));
+  assert.ok(gone.reading);
   assert.equal(gone.reading.found, false);
   assert.equal(gone.reading.metadata, null);
   assert.equal("cells" in gone.reading, false);
@@ -107,11 +145,16 @@ test("R28 R23: emittedFieldsOf, the piece a re-read composes, answers the same r
 
 /* N724 (K1972, K2092): a `.docx` document's tables, read through the real docx entry over a package built here. */
 const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
+/** @type {(t: string) => string} */
 const wp = (t) => `<w:p><w:r><w:t xml:space="preserve">${t}</w:t></w:r></w:p>`;
+/** @type {(...inner: string[]) => string} */
 const wtc = (...inner) => `<w:tc>${inner.length ? inner.join("") : "<w:p/>"}</w:tc>`;
+/** @type {(...cells: string[]) => string} */
 const wtr = (...cells) => `<w:tr>${cells.join("")}</w:tr>`;
+/** @type {(cols: number, ...rows: string[]) => string} */
 const wtbl = (cols, ...rows) => `<w:tbl><w:tblGrid>${"<w:gridCol/>".repeat(cols)}</w:tblGrid>${rows.join("")}</w:tbl>`;
 const DOCX_MAIN = "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml";
+/** @type {(body: string) => Uint8Array} */
 const docxBytes = (body) => makeZip([
   { name: "[Content_Types].xml", data: `<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">`
       + `<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>`
@@ -121,14 +164,25 @@ const docxBytes = (body) => makeZip([
   { name: "word/document.xml", data: `<?xml version="1.0"?><w:document ${W}><w:body>${body}</w:body></w:document>` },
 ]);
 const DOCX_CT = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+/** @type {(w: World, bytes: Uint8Array) => Promise<ReadAnswer>} */
 const readDocx = async (w, bytes) => {
+  assert.ok(w.evidence);
   const d = await hold(w.evidence, bytes);
   return w.read(doc({ digest: d, bytes: bytes.length, ct: DOCX_CT, format: "docx" }));
 };
 /* A cell as the real docx entry emits it (office-readers R11 as amended, N758): its `paras` are the `para` ordinals of
    the paragraphs its text was read from. */
-const dc = (ref, value, paras) => ({ source: { kind: "doc-table", ref, table: Number(ref.match(/^table (\d+)/)[1]) - 1, cell: ref.split(", ")[1] },
-                                     value, type: "text", declared: null, cached: null, formula: null, paras });
+/**
+ * @param {string} ref
+ * @param {string} value
+ * @param {number[]} paras
+ */
+const dc = (ref, value, paras) => {
+  const table = ref.match(/^table (\d+)/);
+  assert.ok(table);
+  return { source: { kind: "doc-table", ref, table: Number(table[1]) - 1, cell: ref.split(", ")[1] },
+           value, type: "text", declared: null, cached: null, formula: null, paras };
+};
 
 test("R28: a .docx reading carries cells keyed by each table's ref, exactly as the real docx entry emits them: a table of dates and amounts, and a nested table under its own key", async () => {
   const body = wp("Disclosure")
@@ -136,21 +190,28 @@ test("R28: a .docx reading carries cells keyed by each table's ref, exactly as t
     + wtbl(1, wtr(wtc(wp("Outer"), wtbl(1, wtr(wtc(wp("Inner")))))));
   const bytes = docxBytes(body);
   const entry = getFormat("docx");
+  assert.ok(entry && entry.text && entry.parts);
   const own = await entry.text(await entry.parts(bytes));
-  assert.equal(own.container, "docx");
-  assert.deepEqual(own.tables.map((t) => t.ref), ["table 1", "table 2", "table 3"]);
+  assert.equal("container" in own ? own.container : undefined, "docx");
+  const tables = "tables" in own ? own.tables : undefined;
+  assert.ok(Array.isArray(tables));
+  assert.deepEqual(tables.map((t) => t.ref), ["table 1", "table 2", "table 3"]);
   const w = fresh();
   const r = await readDocx(w, bytes);
+  assert.ok(r.reading);
   assert.equal(r.reading.text_container, "docx");
-  assert.deepEqual(r.reading.cells, Object.fromEntries(own.tables.map((t) => [t.ref, t.cells])));
+  assert.deepEqual(r.reading.cells, Object.fromEntries(tables.map((t) => [t.ref, "cells" in t ? t.cells : undefined])));
+  assert.ok(r.reading.cells);
   assert.deepEqual(r.reading.cells["table 1"], [dc("table 1, A1", "Date", [1]), dc("table 1, B1", "Amount", [2]),
                                                 dc("table 1, A2", "2026-03-14", [3]), dc("table 1, B2", "$1,250.00", [4])]);
   assert.deepEqual(r.reading.cells["table 3"], [dc("table 3, A1", "Inner", [6])], "the nested table is its own key");
-  assert.deepEqual(JSON.parse(JSON.stringify(r.reading)).cells, r.reading.cells, "the cells survive the wire");
+  assert.deepEqual(cellsOf(JSON.parse(JSON.stringify(r.reading))), r.reading.cells, "the cells survive the wire");
 });
 
 test("R28: a vertically merged .docx table: each cell's paras carried exactly as the real docx entry emits them, the merged cell's paragraphs from every row it spans included, each naming the paragraphs its value was read from", async () => {
+  /** @type {(...inner: string[]) => string} */
   const restart = (...inner) => `<w:tc><w:tcPr><w:vMerge w:val="restart"/></w:tcPr>${inner.join("")}</w:tc>`;
+  /** @type {(...inner: string[]) => string} */
   const cont = (...inner) => `<w:tc><w:tcPr><w:vMerge/></w:tcPr>${inner.join("")}</w:tc>`;
   const body = wp("Contributions")
     + wtbl(3, wtr(wtc(wp("Fund")), wtc(wp("Date")), wtc(wp("Amount"))),
@@ -160,10 +221,15 @@ test("R28: a vertically merged .docx table: each cell's paras carried exactly as
     + wp("End");
   const bytes = docxBytes(body);
   const entry = getFormat("docx");
+  assert.ok(entry && entry.text && entry.parts);
   const own = await entry.text(await entry.parts(bytes));
   const w = fresh();
   const r = await readDocx(w, bytes);
-  assert.deepEqual(r.reading.cells, Object.fromEntries(own.tables.map((t) => [t.ref, t.cells])), "carried as emitted");
+  assert.ok(r.reading);
+  const tables = "tables" in own ? own.tables : undefined;
+  assert.ok(Array.isArray(tables));
+  assert.deepEqual(r.reading.cells, Object.fromEntries(tables.map((t) => [t.ref, "cells" in t ? t.cells : undefined])), "carried as emitted");
+  assert.ok(r.reading.cells);
   const got = r.reading.cells["table 1"];
   assert.deepEqual(got, [
     dc("table 1, A1", "Fund", [1]), dc("table 1, B1", "Date", [2]), dc("table 1, C1", "Amount", [3]),
@@ -173,24 +239,29 @@ test("R28: a vertically merged .docx table: each cell's paras carried exactly as
   ], "the merged cell names the paragraphs of every row it spans");
   /* Every cell's paras name, in reading order, exactly the paragraphs its value was read from, so a reader finds them
      without matching lines. */
-  const byPara = new Map(own.paragraphs.map((p) => [p.para, p.text]));
+  const paragraphs = "paragraphs" in own ? own.paragraphs : undefined;
+  assert.ok(Array.isArray(paragraphs));
+  const byPara = new Map(paragraphs.map((p) => [p.para, p.text]));
   for (const c of got) assert.equal(c.paras.map((n) => byPara.get(n)).join("\n"), c.value, c.source.ref);
-  assert.deepEqual(JSON.parse(JSON.stringify(r.reading)).cells, r.reading.cells, "the paras survive the wire");
+  assert.deepEqual(cellsOf(JSON.parse(JSON.stringify(r.reading))), r.reading.cells, "the paras survive the wire");
 });
 
 test("R28: a .docx body with no tables reads cells {}, one not read (over its size guard or unreadable) reads cells null, kept distinct; metadata as emitted", async () => {
   const w = fresh();
   const plain = await readDocx(w, docxBytes(wp("No tables here")));
+  assert.ok(plain.reading);
   assert.deepEqual(plain.reading.cells, {});
   /* The real entry's two branches that walk no body (over the guard; a main part it cannot read) say `tables: null`. */
   const unread = await withEntry({ format: "t28u", text: async () => ({ ok: true, container: "docx", document: null, paragraphs: [],
       tables: null, metadata: null, undetermined: [{ reason: "size_guard" }], counts: { chars: 0, undetermined: 1 } }) },
-    async () => { const d = await hold(w.evidence, "t28u bytes"); return w.read(doc({ digest: d, format: "t28u", ct: "application/x" })); });
+    async () => { assert.ok(w.evidence); const d = await hold(w.evidence, "t28u bytes"); return w.read(doc({ digest: d, format: "t28u", ct: "application/x" })); });
+  assert.ok(unread.reading);
   assert.equal(unread.reading.cells, null);
   assert.equal("cells" in unread.reading, true, "null, never absent");
   const empty = await withEntry({ format: "t28e", text: async () => ({ ok: true, container: "docx", document: "x", paragraphs: [{ para: 0, text: "x" }],
       tables: [], metadata: META, undetermined: [], counts: { chars: 1, undetermined: 0 } }) },
-    async () => { const d = await hold(w.evidence, "t28e bytes"); return w.read(doc({ digest: d, format: "t28e", ct: "application/x" })); });
+    async () => { assert.ok(w.evidence); const d = await hold(w.evidence, "t28e bytes"); return w.read(doc({ digest: d, format: "t28e", ct: "application/x" })); });
+  assert.ok(empty.reading);
   assert.deepEqual(empty.reading.cells, {});
   assert.deepEqual(empty.reading.metadata, META);
 });

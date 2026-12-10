@@ -78,7 +78,7 @@ test("R99, R87, R64 (G12c): a project the viewer may not see answers as the sing
   assert.equal(DEAD.ok, false);
   // The world's own batch, with the hidden project's entry the dead answer.
   const hidden = counted(async (req) => {
-    const a = await w.door(req, rosa);
+    const a = await w.door({ ...req, op: req.op ?? undefined }, rosa);   // (the page's request names no op as null, the door's as absent)
     a.json.result.lists[ids[3]] = DEAD;
     return a;
   });
