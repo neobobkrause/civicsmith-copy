@@ -121,9 +121,10 @@ const pdfWorker = {
 /* A member's own session (the shared member key is retired, MEMBER_TOKEN_RETIRED): enrolled by the administrator and
    signed in with the member's password; every credential travels in the Authorization header, never the address
    (CREDENTIAL_IN_ADDRESS). One per plane, kept for its later calls. */
-/** @type {WeakMap<Miniflare, {authorization: string}>} */
+/** A session as the headers that carry it (`authorization`). @typedef {{[header: string]: string}} SessionHeaders */
+/** @type {WeakMap<Miniflare, SessionHeaders>} */
 const SESSIONS = new WeakMap();
-/** @param {Miniflare} mf @returns {Promise<{authorization: string}>} */
+/** @param {Miniflare} mf @returns {Promise<SessionHeaders>} */
 const signIn = async (mf) => {
   const kept = SESSIONS.get(mf);
   if (kept) return kept;
@@ -139,6 +140,7 @@ const signIn = async (mf) => {
   if (!en || !get(en, "ok")) throw new Error(`enroll: ${JSON.stringify(en)}`);
   const lg = await post("op=login", { handle: "m1", password: "m1-passphrase-bind" });
   if (!lg || !get(lg, "token")) throw new Error(`login: ${JSON.stringify(lg)}`);
+  /** @type {SessionHeaders} */
   const h = { authorization: `Bearer ${get(lg, "token")}` };
   SESSIONS.set(mf, h);
   return h;
