@@ -15,17 +15,21 @@ test("R13: an agent credential's scope is judged at the mint — AI_SCOPE_UNKNOW
   const beyond = Object.keys(OPS).filter((k) => !A.aiReachesAsMember(OPS[k], k));
   for (const op of [...GOVERNANCE_ACTIONS, ...IDENTITY_ACTIONS, "purge", "capturerequestdrain", "memberadd", "export", "claim", "knock"])
     assert.ok(beyond.includes(op), op);
-  const details = {};
+  /** @type {Map<string, Set<string>>} each reason's details, by the shape of the op's row */
+  const details = new Map([]);
   for (const op of beyond) {
     const body = refused(A.aiScopeDeclaration(["index", op]), 403, "AI_SCOPE_BEYOND_MEMBER_REACH", "C-29.9");
+    assert.ok(body.reason === "AI_SCOPE_BEYOND_MEMBER_REACH");
     assert.deepEqual([body.op, body.classes], [op, Array.isArray(OPS[op].classes) ? OPS[op].classes : null]);
     /* the two reasons are told apart: one detail for the ops a member reaches only from a session, another for the rest */
     const shape = Array.isArray(OPS[op].machineClasses) ? "session" : "unreachable";
-    (details[shape] ??= new Set()).add(body.detail.split(op.slice(0, 60)).join("<op>"));
+    let forShape = details.get(shape);
+    if (!forShape) details.set(shape, forShape = new Set());
+    forShape.add(body.detail.split(op.slice(0, 60)).join("<op>"));
   }
-  assert.deepEqual(Object.keys(details).sort(), ["session", "unreachable"]);
-  for (const k of Object.keys(details)) assert.equal(details[k].size, 1, `${k}: one detail for each reason`);
-  assert.notEqual([...details.session][0], [...details.unreachable][0]);
+  assert.deepEqual([...details.keys()].sort(), ["session", "unreachable"]);
+  for (const [k, forShape] of details) assert.equal(forShape.size, 1, `${k}: one detail for each reason`);
+  assert.notEqual([...(details.get("session") ?? [])][0], [...(details.get("unreachable") ?? [])][0]);
   /* negative control: every op a member reaches is declarable; trimmed, de-duplicated, sorted */
   const reachable = Object.keys(OPS).filter((k) => A.aiReachesAsMember(OPS[k], k));
   assert.deepEqual(A.aiScopeDeclaration(reachable), { writes: [...reachable].sort() });
@@ -39,23 +43,31 @@ test("R13: an agent credential's scope is judged at the mint — AI_SCOPE_UNKNOW
   for (const none of [null, undefined]) assert.deepEqual(A.aiConfinementDeclaration(none), { confinedTo: null });
   assert.deepEqual(A.aiConfinementDeclaration("scratch"), { confinedTo: "scratch" });
   /* the mint: a refused declaration generates nothing; an admitted one a fresh value, passed on as its digest */
-  for (const [asked, code] of [[{ writes: ["adminendorse"] }, "AI_SCOPE_BEYOND_MEMBER_REACH"], [{ writes: ["groupnameset"] }, "AI_SCOPE_BEYOND_MEMBER_REACH"],
-                               [{ writes: ["nope"] }, "AI_SCOPE_UNKNOWN_OP"], [{ writes: [], confinedTo: "bio" }, "AI_CONFINEMENT_NOT_SCRATCH"]]) {
+  /** @type {[{writes: string[], confinedTo?: string}, string][]} each declaration the mint refuses, and its code */
+  const refusals = [[{ writes: ["adminendorse"] }, "AI_SCOPE_BEYOND_MEMBER_REACH"], [{ writes: ["groupnameset"] }, "AI_SCOPE_BEYOND_MEMBER_REACH"],
+                    [{ writes: ["nope"] }, "AI_SCOPE_UNKNOWN_OP"], [{ writes: [], confinedTo: "bio" }, "AI_CONFINEMENT_NOT_SCRATCH"]];
+  for (const [asked, code] of refusals) {
     const r = await A.aiCredentialMint(asked, "member");
-    assert.equal(r.refusal.body.reason, code);
-    assert.deepEqual([r.refusal.body.op, r.refusal.body.cls], ["aicredentialmint", "member"]);
+    assert.equal(r.refusal?.body.reason, code);
+    assert.deepEqual([r.refusal?.body.op, r.refusal?.body.cls], ["aicredentialmint", "member"]);
     assert.equal("secret" in r, false);
   }
+  /** @type {Set<string>} */
   const seen = new Set();
   for (const confinedTo of ["scratch", undefined]) {
     const m = await A.aiCredentialMint({ writes: ["promote", " cite"], confinedTo }, "member");
+    assert.ok(m.secret !== undefined);
     assert.match(m.secret, /^aik-[0-9a-f]{64}$/);
     assert.ok(A.AI_TOKEN_SHAPE.test(m.secret));
     assert.equal(m.secretSha, sha(m.secret));
     assert.deepEqual([m.writes, m.confinedTo], [["cite", "promote"], confinedTo ?? null]);
     seen.add(m.secret);
   }
-  for (const odd of [null, [], "x"]) assert.match((await A.aiCredentialMint(odd, "admin")).secret, /^aik-/);
+  for (const odd of [null, [], "x"]) {
+    const minted = (await A.aiCredentialMint(odd, "admin")).secret;
+    assert.ok(minted !== undefined);
+    assert.match(minted, /^aik-/);
+  }
   assert.equal(seen.size, 2, "each mint a fresh value");
   /* a review grant's secret: the same rule */
   const g1 = await A.reviewGrantSecret(), g2 = await A.reviewGrantSecret();
