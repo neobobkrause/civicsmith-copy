@@ -13,7 +13,10 @@
  * serves most of the suite; arms that need a different ENVIRONMENT (no binding, a segment bound) get their own. */
 import "../../bio-plane/test/sandbox.mjs";
 
+import { mkdtempSync } from "node:fs";
 import { readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { CONTROL_FLOW, FIRST_STEP, LEVELS, MODES, REPORTING_LEVEL, JUDGEABLE, NOT_JUDGEABLE, BUDGET_BOUNDS, nextStep, stopBecause, applyJudgement, runContextTarget, stepLog, publishableState, stateBytes, resumableState } from "../../agent-harness/src/harness.mjs";
@@ -44,7 +47,7 @@ import * as RUN_RULES from "../../bio-plane/src/run-rules/index.mjs";
 import { DEPLOYMENT_SEQUENCE, GATE_ADDRESS, DEPLOYED_MODES } from "../../bio-plane/src/run-rules/index.mjs";
 import { reportsAs } from "../../bio-plane/src/skilldoctrine.mjs";
 import * as HARNESS from "../../agent-harness/src/harness.mjs";
-import { discoverMembers, verifyStatic, verifyFresh } from "../../bio-plane/scripts/fleet-bundle.mjs";
+import { discoverMembers, verifyStatic, buildMember, writeMember } from "../../bio-plane/scripts/fleet-bundle.mjs";
 import { localize } from "../../bio-plane/src/setup-words/index.mjs";
 /** @import { Json, JsonList, JsonObject, JudgementResult, RunContext, RunState } from "../../agent-harness/src/harness.mjs" */
 /** @import { CascadeStatus } from "../src/cascade.mjs" */
@@ -173,6 +176,28 @@ const objectOf = (v) => (typeof v === "object" && v !== null ? v : {});
    file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). */
 /** @param {*} v @returns {*} */
 const unstated = (v) => v;
+
+/* agent-worker R45, R120: no built bundle is committed, so what this suite reads of the bundle it reads from a fresh build,
+   made once by the member's own recipe (bundler's `writeMember`, as `agent-worker/scripts/build.mjs` builds it) into a
+   temporary folder: the bundle and its manifest are written there and nowhere in the tree. */
+/** @import { Built, BundledMember, Manifest } from "../../bio-plane/scripts/fleet-bundle.mjs" */
+/** The fresh build: the member, the same member writing into the temporary folder, what was built and its manifest.
+ *  @typedef {{member: BundledMember, temp: BundledMember, built: Built, manifest: Manifest}} FreshBundle */
+/** @type {Promise<FreshBundle> | null} */
+let freshBuilt = null;
+/** @returns {Promise<FreshBundle>} */
+async function buildFresh() {
+  const found = must(discoverMembers().find((m) => m.name === "agent-worker"), "the agent-worker member");
+  const bundle = must(found.bundle, "the agent-worker member's bundle block");
+  const member = { ...found, bundle };
+  const dir = mkdtempSync(join(tmpdir(), "agent-worker-r45-"));
+  const temp = { ...member, bundle: { ...bundle, outfile: relative(member.abs, join(dir, "agent-worker.bundled.mjs")),
+    manifest: relative(member.abs, join(dir, "agent-worker.bundle.json")) } };
+  const { built, manifest } = await writeMember(temp);
+  return { member, temp, built, manifest };
+}
+/** The one fresh build this run reads. */
+const freshBundle = () => (freshBuilt ??= buildFresh());
 /** @template T @param {T} v @param {string} what @returns {T & {}} */
 function must(v, what) {
   if (v === null || v === undefined) throw new TypeError(`${what} is ${v}`);
@@ -1456,8 +1481,7 @@ section("R48 · in the model mode the pack is the one the plane serves on op=age
   await runOp(mf, { ...base, account: ACCOUNTS, judgements: J() });
   t("R48: until turns run it changes nothing: the supplied mode never asks for the pack",
     (await planeState(mf)).log.some((l) => l.op === "agentpack" || l.op === "affordances"), false);
-  const bundle = JSON.parse(readFileSync(fileURLToPath(new URL("../dist/agent-worker.bundle.json", import.meta.url)), "utf8"));
-  const inputs = list(dig(bundle, "inputs") || [], "inputs").map((i) => String(dig(i, "path") ?? dig(i, "file") ?? i));
+  const inputs = (await freshBundle()).manifest.inputs.map((i) => i.path);
   t("R48: it renders nothing and imports neither the check catalogue nor skills' code: no such input in its bundle",
     [inputs.length > 0, inputs.filter((f) => /bio-checks\.mjs$|skillpack\.mjs$|skilldoctrine\.mjs$/.test(f))], [true, []]);
 }
@@ -1709,15 +1733,14 @@ section("N53 · the skills doctrine's pins on this member, owned here (agent-har
      nextStep({ step: "gate-mode", mode: "check", pass: 0, maxPasses: 3 }).step], ["mode-not-deployed", "resume"]);
 }
 
-section("R45 · the committed bundle is a fresh build of src/index.mjs, its manifest naming every input");
+section("R45 · every fresh build of src/index.mjs is the same bundle, its manifest naming every input");
 {
-  const member = must(discoverMembers().find((m) => m.name === "agent-worker"), "the agent-worker member");
-  const stat = verifyStatic(member);
-  t("R45: the static check finds nothing", stat.findings, []);
-  /* `committed` is null where the static half found no bundle; the fresh half is handed it as it is (bundler states
-     only a Buffer), its kind left unstated. */
-  const fresh = await verifyFresh(member, unstated(stat.committed));
-  t("R45: a fresh build is byte-identical to the committed bundle", [fresh.checked, fresh.findings], [true, []]);
+  const { member, temp, built } = await freshBundle();
+  const stat = verifyStatic(temp);
+  t("R45: the static check finds nothing on the fresh build", stat.findings, []);
+  const again = await buildMember(member, { write: false });
+  t("R45: a second fresh build is byte-identical to the first", [again.bytes.length, again.sha256, Buffer.compare(again.bytes, built.bytes)],
+    [built.bytes.length, built.sha256, 0]);
   const inputs = (stat.manifest?.inputs || []).map((i) => i.path);
   t("R45, R119: the manifest names every input, bio-plane/src/tokens.mjs and the agent-steps files included",
     ["../bio-plane/src/tokens.mjs", "src/index.mjs", "src/cascade.mjs", "src/ops.mjs", "src/ask.mjs", "src/draft.mjs",
