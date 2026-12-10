@@ -12,7 +12,8 @@
  *
  * The APEX layout is the publishing system's own and stays in code; the address and the number forms are
  * the view's (R15). Nothing is followed. */
-/** @import { AssessedReading, CourtType, FoundElement, Pagination, Party, Proceeding, ProceedingWhy, RegisterAssessment, RegisterCtx, RegisterDetection, RegisterReading, RegisterRow, RowLink } from "./common.mjs" */
+/** @import { AssessedReading, CourtType, FoundElement, Pagination, Party, Proceeding, ProceedingWhy, RegisterAssessment, RegisterDetection, RegisterReading, RegisterRow, RowLink } from "./common.mjs" */
+/** @import { DoctypeContext } from "../docprofile/doctypes/index.mjs" */
 /**
  * A labelled field of the card: its value as written, its markup, and where it was read.
  * @typedef {Object} CardField
@@ -38,7 +39,7 @@ function cardFieldCount(html) {
   return new Set([...html.matchAll(CARD_FIELD)].map((m) => (m[1] ?? "").toUpperCase())).size;
 }
 
-/** @param {RegisterCtx | null | undefined} ctx @returns {RegisterDetection} */
+/** @param {DoctypeContext | null | undefined} ctx @returns {RegisterDetection} */
 function detect(ctx) {
   const html = String((ctx && ctx.text) || "");
   const card = cardFieldCount(html) >= 3, report = hasReport(html);
@@ -71,7 +72,7 @@ function cardFields(html) {
   return out;
 }
 
-/** @param {RegisterCtx | null | undefined} ctx @returns {RegisterReading} */
+/** @param {DoctypeContext | null | undefined} ctx @returns {RegisterReading} */
 function parse(ctx) {
   const html = String((ctx && ctx.text) || "");
   const h1 = /<h1\b[^>]*>([\s\S]*?)<\/h1\s*>/i.exec(html);
