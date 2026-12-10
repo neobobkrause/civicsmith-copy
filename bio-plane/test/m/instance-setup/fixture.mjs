@@ -18,6 +18,8 @@ import { linesWorld } from "../lines/fixtures.mjs";
 /** @import { DoorAnswer } from "../../../src/public-read/door.mjs" */
 /** @import { Refusal as AiRefusal } from "../../../src/ai-accounts/index.mjs" */
 /** @import { IdentifierScheme, SpaceForm } from "../../../../jurisdictions/types.mjs" */
+/** @import { Entities, EntityRow } from "../../../src/entities/index.mjs" */
+/** @import { LinesView } from "../lines/fixture.mjs" */
 
 /** The byte cap workerd puts on a LIKE or GLOB pattern (K313). @type {number} */
 export const WORKERD_PATTERN_CAP = 50;
@@ -392,13 +394,25 @@ export const read = async (res) => ({ status: res.status, body: await res.json()
  * The test's own additions to the registry's view: the schemes, and per space the forms the test's schemes are in.
  * @typedef {{identifier_schemes?: IdentifierScheme[], spaces?: {readonly [space: string]: {readonly forms?: SpaceForm[]}}}} TestViewAdds
  */
+/** An identifier entities holds for an entity the test's seeding made, as the test reads it from entities' own table:
+ *  the entity, the scheme and id, the basis as its JSON reads back, and who held it.
+ *  @typedef {{entity_id: string, scheme: string, id: string, basis: unknown, by: string | null}} TestIdentHeld */
+/** A line lines holds that the test's seeding drew, as the test reads it from lines' own table: its id, kind, ends and
+ *  capacity, its validity and basis as their JSON reads back, and who asserted it.
+ *  @typedef {{line_id: string, kind: string, from: string, to: string, capacity: string | null, valid: unknown, basis: unknown, by: string}} TestLineDrawn */
+/**
+ * The registry the test seeds into, and what the seeding wrote there: the real `entities` and `lines`, the entities
+ * made (`ents`, by id), the identifiers held for them (`idents`) and the lines drawn (`drawn`), each read when asked.
+ * @typedef {{entities: Entities, lines: LinesView, readonly ents: Map<string, EntityRow>, readonly idents: TestIdentHeld[],
+ *            readonly drawn: TestLineDrawn[]}} TestRegistry
+ */
 /* The registry R50–R52 seed into: the REAL `entities` and `lines` over their own published world (lines' `linesWorld`,
    whose `w.ents` and `w.l` are the modules' real code over a real record). `view()` is what the active profiles add to the
    test profile's view, `{identifier_schemes, spaces}`: its schemes replace any of the same name and its forms in a space
-   come before the held ones (the first form to match a value names it). `ents`, `idents` and `lines` read what the
+   come before the held ones (the first form to match a value names it). `ents`, `idents` and `drawn` read what the
    real modules wrote, from their own tables, for a test to inspect; the world's own entities and lines are not among
    them. `captures` are the shas the record holds, for a line's basis to cite. */
-/** @param {() => TestViewAdds} view @param {string[]} [captures] */
+/** @param {() => TestViewAdds} view @param {string[]} [captures] @returns {Promise<TestRegistry>} */
 export async function registryOver(view, captures = []) {
   const { w } = linesWorld();
   captures.forEach((sha, i) => w.held(`INFO-2026-${String(7000 + i)}`, sha));
@@ -417,13 +431,13 @@ export async function registryOver(view, captures = []) {
   };
   /** @param {unknown} t @returns {unknown} */
   const json = (t) => { try { return JSON.parse(String(t)); } catch { return t; } };
-  Object.defineProperties(w.ents, {
-    ents: { get: () => new Map(w.rows(`SELECT * FROM entities ORDER BY entity_id`).filter((r) => !before.has(r.entity_id)).map((r) => [r.entity_id, r])) },
-    idents: { get: () => w.rows(`SELECT * FROM entity_identifiers WHERE withdrawn_at IS NULL ORDER BY rowid`)
-      .filter((r) => !before.has(r.entity_id)).map((r) => ({ entity_id: r.entity_id, scheme: r.scheme, id: r.id, basis: json(r.basis), by: r.held_by })) },
-  });
-  Object.defineProperty(w.l, "lines", { get: () => w.rows(`SELECT * FROM lines ORDER BY rowid`)
-    .filter((r) => !lineBefore.has(r.line_id)).map((r) => ({ line_id: r.line_id, kind: r.kind, from: r.from_entity, to: r.to_entity, capacity: r.capacity, valid: json(r.valid_json),
-                   basis: json(r.basis_json), by: r.asserted_by })) });
-  return { entities: w.ents, lines: w.l };
+  return {
+    entities: w.ents, lines: w.l,
+    get ents() { return new Map(w.rows(`SELECT * FROM entities ORDER BY entity_id`).filter((r) => !before.has(r.entity_id)).map((r) => [r.entity_id, r])); },
+    get idents() { return w.rows(`SELECT * FROM entity_identifiers WHERE withdrawn_at IS NULL ORDER BY rowid`)
+      .filter((r) => !before.has(r.entity_id)).map((r) => ({ entity_id: r.entity_id, scheme: r.scheme, id: r.id, basis: json(r.basis), by: r.held_by })); },
+    get drawn() { return w.rows(`SELECT * FROM lines ORDER BY rowid`)
+      .filter((r) => !lineBefore.has(r.line_id)).map((r) => ({ line_id: r.line_id, kind: r.kind, from: r.from_entity, to: r.to_entity, capacity: r.capacity, valid: json(r.valid_json),
+                   basis: json(r.basis_json), by: r.asserted_by })); },
+  };
 }
