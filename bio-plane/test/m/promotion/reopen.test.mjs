@@ -82,7 +82,7 @@ test("R51: DISPOSITIONS is the frozen list [deferred, dismissed], and REOPENABLE
   assert.throws(() => { REOPENABLE_FROM[0] = "open"; }, TypeError);
   assert.deepEqual(REOPENABLE_FROM, ["deferred", "dismissed"]);
   /* Each word is a state the inquiry table declares, with an edge back to open (R24 reopens from it). */
-  for (const d of DISPOSITIONS) assert.ok((vocabFor(STATES, "inquiry").edges[d] || []).includes("open"), d);
+  for (const d of DISPOSITIONS) assert.ok((vocabFor(STATES, "inquiry")?.edges[d] || []).includes("open"), d);
 });
 
 test("R24: reopenable from a disposition (REOPENABLE_FROM, R51) or as a case member; otherwise NOT_SET_DOWN naming the set; an undeclared move is ILLEGAL_TRANSITION", () => {
@@ -118,7 +118,8 @@ test("R25: reopening is a new promotion over the head: state history, Session Lo
   assert.deepEqual([fm.current_state, fm.prior_state, fm.disposition_reason, fm.case_edition, fm.case_id],
                    ["open", "dismissed", "", null, "CASE-2026-0001"]);
   assert.equal(fm.last_updated, r.at);
-  assert.deepEqual(fm.state_history.at(-1), { timestamp: r.at, from_state: "dismissed", to_state: "open",
+  const history = Array.isArray(fm.state_history) ? fm.state_history : assert.fail("state_history is a list");
+  assert.deepEqual(history.at(-1), { timestamp: r.at, from_state: "dismissed", to_state: "open",
                                                blurb: "new evidence arrived", author: "member:ann" });
   assert.match(text, new RegExp(`### Session ${r.at} \\| Reopened \\| member:ann\\nTrigger: op=reopen on ${ID}`));
   assert.equal(record.head(ID)?.currentState, "open");

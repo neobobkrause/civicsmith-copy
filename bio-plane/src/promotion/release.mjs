@@ -63,9 +63,10 @@ const field = (x, k) => (isRecord(x) ? x[k] : undefined);
 /** The exact message a release signature covers (design 5.1), canonical JSON so signer and verifier agree byte for byte.
  *  @param {ReleaseFields} fields @returns {string} */
 export function releaseMessage(fields) {
+  /* An object always has a canonical text; `canonicalJson` writes none only for a value JSON has no text for. */
   return canonicalJson({ v: "bio-release/1", bundle: fields.bundle, transition: fields.transition,
     from_state: fields.from_state, to_state: fields.to_state, signer: fields.signer,
-    bundle_md_sha256: fields.bundle_md_sha256, registry_sha256: fields.registry_sha256 });
+    bundle_md_sha256: fields.bundle_md_sha256, registry_sha256: fields.registry_sha256 }) ?? "";
 }
 
 /** A pinned root key as an operator pastes it: the full public-key line, or the bare base64 body.
