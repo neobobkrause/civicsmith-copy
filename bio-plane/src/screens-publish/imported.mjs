@@ -12,10 +12,11 @@ export const IMPORTED = Object.freeze({
   parts: PARTS,
 
   reads: function (view) {
-    const r = { cases: { op: "importedcases", empty: function (v) { return !v || !Array.isArray(v.imports) || v.imports.length === 0; } } };
+    const cases = { op: "importedcases", empty: function (v) { return !v || !Array.isArray(v.imports) || v.imports.length === 0; } };
     const s = String(view.subject || "").split("/");
-    if (s[0]) r.chosen = { op: "importedcase", query: Object.assign({ import: s[0] }, s[1] ? { edition: s[1] } : {}), subject: true };
-    return r;
+    if (!s[0]) return { cases: cases };
+    const query = { import: s[0] };
+    return { cases: cases, chosen: { op: "importedcase", query: s[1] ? Object.assign(query, { edition: s[1] }) : query, subject: true } };
   },
 
   render: function (cs, view) {
@@ -24,6 +25,7 @@ export const IMPORTED = Object.freeze({
     // 10B C6 (R6, R98): a case is named by its `scope` and a finding by its `title`, as case-import R4 answers them, never by an id: an
     // answer that states none is the screen's own name, and a finding with no title is "Finding n"
     const scopeOf = function (x) { return x && typeof x.scope === "string" && x.scope.trim() ? x.scope.trim() : ""; };
+    /** @param {number} i the finding's place in the edition's list */
     const nameOf = function (f, i) { return f && typeof f.title === "string" && f.title.trim() ? cs.esc(f.title.trim()) : cs.w("screen.published.finding", { n: String(i + 1) }); };
     const out = [cs.title(c ? scopeOf(c) || null : null, { thing: "case" })];
     if (c) {
@@ -257,7 +259,8 @@ export const IMPORTED = Object.freeze({
         const inquiry = String(cs.value("im-ci-q-" + i) || ""), role = (cs.value("im-ci-role-" + i) || [])[0];
         if (!c || !inquiry || !role) return null;
         const note = String(cs.value("im-ci-note-" + i) || "").trim();
-        return { body: Object.assign({ inquiry: inquiry, import: c.import, finding: el.dataset.finding, edition: (c.edition || {}).edition, role: role }, note ? { note: note } : {}) };
+        const body = { inquiry: inquiry, import: c.import, finding: el.dataset.finding, edition: (c.edition || {}).edition, role: role };
+        return { body: note ? Object.assign(body, { note: note }) : body };
       },
       done: function (view, answer, cs) { if (!view.parts.refused(cs, view, "citeimported", answer)) view.parts.forget(view); return { stay: true }; }, // D29
     },
