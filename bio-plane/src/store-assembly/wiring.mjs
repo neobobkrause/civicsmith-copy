@@ -16,10 +16,22 @@ import { MACHINE_VIEWER } from "../lines/index.mjs";
 import { combine, get as profileOf } from "../../../jurisdictions/index.mjs";
 import { localize } from "../setup-words/index.mjs";
 
+/** @import { ViewerGate } from "../membership/index.mjs" */
+/** @import { Standards } from "../standards/index.mjs" */
+/** @import { Lines } from "../lines/index.mjs" */
+/** @import { RecordCore } from "../record-core/index.mjs" */
+/** @import { Connections } from "../connections/index.mjs" */
+/** @import { Steps } from "../steps/index.mjs" */
+/** @import { Retrieval, TermProviders } from "../retrieval/index.mjs" */
+/** @import { LocalFacts } from "../local-facts/index.mjs" */
+/** @import { ProvenanceService } from "../provenance/index.mjs" */
+/** @import { FactOf } from "../civil-time/kinds.mjs" */
+
 /** R22 (T33-12; docprofile R36; K617, K1513): the content types registered into docprofile's registry, in this order
  *  and once each: doctypes' seven, Legistar's, the roster and org-chart readers, the court registers, the budget
  *  readers, then `generic` last. Each register function is idempotent on the one `registerDoctype`, and docprofile's
  *  registry is the isolate's, so a second call registers nothing new. Answers each step's answer, in order. */
+/** @param {typeof registerDoctype} [register] */
 export function registerReaders(register = registerDoctype) {
   return [
     ["doctypes", registerDoctypes(register)],
@@ -44,8 +56,11 @@ export function registerReaders(register = registerDoctype) {
  *    (`calc_table_bytes`, its R1), never copied anywhere.
  *  Synchronous, as a roster source answers; it writes nothing. A read that fails answers `{ok: false, why}`, which
  *  roster-reader states as "held as a table, not read". */
+/** @type {readonly string[]} */
 export const ROSTER_CONTENT_TYPES = Object.freeze(ROSTER_TYPES.map((t) => t.key));
+/** @param {{readonly sql: () => SqlStorage, readonly sight?: (viewer: unknown) => ViewerGate}} parts */
 export function rosterReads({ sql, sight = viewerPredicate }) {
+  /** @param {{readonly organisation?: unknown, readonly viewer?: unknown}} [query] */
   return ({ organisation = null, viewer = null } = {}) => {
     if (typeof organisation !== "string" || organisation === "") return { ok: false, why: localize("store-assembly.wiring.no-organisation", "no organisation was named by its entity id") };
     try {
@@ -67,7 +82,7 @@ export function rosterReads({ sql, sight = viewerPredicate }) {
                                     WHERE json_extract(t.source_json, '$.capture_sha') IN (SELECT capture_sha FROM resolutions WHERE entity_id = ?)
                                       AND (${g.sql}) ORDER BY t.sha`, organisation, ...g.args)]) {
         let header;
-        try { header = JSON.parse(t.header); } catch { continue; }
+        try { header = JSON.parse(String(t.header)); } catch { continue; }
         if (!rosterColumns(header, view).roster) continue;
         const csv = [...db.exec(`SELECT chunk FROM calc_table_bytes WHERE sha = ? ORDER BY seq`, t.sha)].map((c) => c.chunk).join("");
         const parsed = csv ? parseCsv(csv) : null;
@@ -76,27 +91,34 @@ export function rosterReads({ sql, sight = viewerPredicate }) {
       }
       return { items };
     } catch (e) {
-      return { ok: false, why: localize("store-assembly.wiring.roster-read-failed", "the store's read of held rosters failed ({reason})", { reason: String((e && e.message) || e).slice(0, 160) }) };
+      /* the message of what was thrown, read as any object's or function's `message` (this module's own catch) */
+      const message = e && (typeof e === "object" || typeof e === "function") && "message" in e ? e.message : undefined;
+      return { ok: false, why: localize("store-assembly.wiring.roster-read-failed", "the store's read of held rosters failed ({reason})", { reason: String(message || e).slice(0, 160) }) };
     }
   };
 }
 
 /** K1563 (10), K1654: the seeded offices' two reads (instance-setup R50), asked of instance-setup's instance when it
  *  answers them, else null, so local-facts falls back to the profile and conformance names no entity, each saying so. */
+/** The two reads of instance-setup's instance the ports ask, each where it answers them (instance-setup R50).
+ *  @typedef {{readonly officeOf?: (...a: unknown[]) => unknown, readonly officeEntityOf?: (...a: unknown[]) => unknown}} OfficeReads */
+/** @param {() => OfficeReads | null | undefined} instanceSetup the object's instance-setup, asked at each read */
 export function officePorts(instanceSetup) {
+  /** @param {"officeOf" | "officeEntityOf"} name @param {...unknown} a */
   const ask = (name, ...a) => {
     let s;
     try { s = instanceSetup(); } catch { return null; }
     if (!s || typeof s[name] !== "function") return null;
     try { return s[name](...a) ?? null; } catch { return null; }
   };
-  return { officeOf: (entityId, profile) => ask("officeOf", entityId, profile),
-           officeEntityOf: (office) => ask("officeEntityOf", office) };
+  return { officeOf: (/** @type {unknown} */ entityId, /** @type {unknown} */ profile) => ask("officeOf", entityId, profile),
+           officeEntityOf: (/** @type {unknown} */ office) => ask("officeEntityOf", office) };
 }
 
 /** K1569 (duties R9; civil-time R9): the `factOf` civil-time reads a calendar entry's status through: a closure-list
  *  entry is the profile's list, never a local fact (K1519); an office-calendar entry is local-facts' answer, read as
  *  action-clocks' `factReader` reads it (its R12). */
+/** @param {() => LocalFacts} localFacts @returns {FactOf} */
 export function dutiesFactOf(localFacts) {
   return (h) => {
     if (h && typeof h === "object" && h.list !== undefined && h.list !== null) return { status: "profile_list" };
@@ -106,21 +128,24 @@ export function dutiesFactOf(localFacts) {
 }
 
 /* The bundle's own date, from its document's front matter (`created`), a local day. */
+/** @param {unknown} files @returns {string | null} */
 function createdOf(files) {
   const doc = Array.isArray(files) ? files.find((f) => f && f.path === "bundle.md") : null;
   const m = doc && typeof doc.text === "string" ? /^created:\s*"?(\d{4}-\d\d-\d\d)/m.exec(doc.text) : null;
-  return m ? m[1] : null;
+  return m ? m[1] ?? null : null;
 }
 
 /** K1593 (retrieval R68 route (b)): the projected fields' providers, each the owner's one rule. `standard`: the
  *  standards a bundle's readings cite (`standards.standardsFor`, its R21). `holder`: for each office a bundle's
  *  captures resolve to (entities' read contract, R35), its holder on the bundle's own date (`lines.holderAt`, its
  *  R11), only a holder `lines` determines. Synchronous; a read that refuses or throws gives nothing. */
+/** @param {{readonly standards: () => Standards, readonly lines: () => Lines, readonly sql: () => SqlStorage}} parts
+ *  @returns {TermProviders} */
 export function retrievalTerms({ standards, lines, sql }) {
   return {
     standard: ({ bundleId }) => {
       const r = standards().standardsFor({ target: bundleId, limit: 500, viewer: MACHINE_VIEWER });
-      return r && r.ok !== false && Array.isArray(r.items) ? r.items.map((i) => i && i.standard).filter(Boolean) : [];
+      return r && r.ok !== false && Array.isArray(r.items) ? r.items.map((i) => i && ("standard" in i ? i.standard : undefined)).filter(Boolean) : [];
     },
     holder: ({ bundleId, files }) => {
       const at = createdOf(files);
@@ -130,7 +155,7 @@ export function retrievalTerms({ standards, lines, sql }) {
       const out = [];
       for (const { id } of offices) {
         const h = lines().holderAt({ office: id, at, viewer: MACHINE_VIEWER });
-        if (h && typeof h.holder === "string") out.push(h.holder);
+        if (h && "holder" in h && typeof h.holder === "string") out.push(h.holder);
       }
       return out;
     },
@@ -141,7 +166,11 @@ export function retrievalTerms({ standards, lines, sql }) {
  *  `SHEET_WORKER` service binding (`POST /recompute {capture_sha, store}`), the store being the object's namespace.
  *  None bound: a refusal workbooks records as "not recomputed here", never a guess. */
 export const NO_ENGINE = Object.freeze({ ok: false, reason: "NO_ENGINE", why: "no engine bound: SHEET_WORKER is not bound to this plane" });
+/** The `SHEET_WORKER` service binding, as this module calls it.
+ *  @typedef {{readonly fetch: (url: string, init: {method: string, headers: {[name: string]: string}, body: string}) => Promise<Response>}} SheetWorker */
+/** @param {{readonly SHEET_WORKER?: SheetWorker | null} | null | undefined} env @param {() => string} storeName */
 export function sheetRecompute(env, storeName) {
+  /** @param {unknown} captureSha */
   return async (captureSha) => {
     const w = env && env.SHEET_WORKER;
     if (!w || typeof w.fetch !== "function") return NO_ENGINE;
@@ -156,13 +185,18 @@ export function sheetRecompute(env, storeName) {
  *  Worker: the environment (its buckets), a stub whose `fetch` is this object's own door (`door`, the class's `fetch`,
  *  answering through control-plane's frame as a stub of the object would), and the store's name, the object's own
  *  namespace read when asked. */
+/** A request's options, as the platform's `Request` takes them.
+ *  @typedef {{method?: string, headers?: Headers | {[name: string]: string}, body?: NodeBodyInit, signal?: AbortSignal, redirect?: string}} StubInit */
+/** @template Env
+ *  @param {{readonly env: Env, readonly door: (req: Request) => Promise<Response>, readonly namespace: () => string}} parts */
 export function ratificationWorker({ env, door, namespace }) {
-  return { env, stub: { fetch: (u, init) => door(u instanceof Request ? u : new Request(u, init)) },
+  return { env, stub: { fetch: (/** @type {Request | string | URL} */ u, /** @type {StubInit | undefined} */ init) => door(u instanceof Request ? u : new Request(u, init)) },
            get storeName() { return namespace(); } };
 }
 
 /* A host and, for a `workers.dev` name (`<name>.<subdomain>.workers.dev`), the suffix `.<subdomain>.workers.dev`, which
    holds every fleet member on the account. */
+/** @param {string} host @returns {string[]} */
 function withFleet(host) {
   const labels = host.split(".");
   return labels.length >= 4 && labels.slice(-2).join(".") === "workers.dev" ? [host, `.${labels.slice(-3).join(".")}`] : [host];
@@ -171,16 +205,18 @@ function withFleet(host) {
 /* R28: a bare host name as instance-setup R7 forms one (lower-cased, a trailing dot removed; no scheme, path, port or IP
    literal; the last label begins with a letter), else null. */
 const LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+/** @param {unknown} entry @returns {string | null} */
 export function bareHost(entry) {
   if (typeof entry !== "string") return null;
   const h = entry.trim().toLowerCase().replace(/\.$/, "");
   if (!h || h.length > 253) return null;
   const labels = h.split(".");
-  if (labels.length < 2 || !labels.every((l) => LABEL.test(l)) || !/^[a-z]/.test(labels[labels.length - 1])) return null;
+  if (labels.length < 2 || !labels.every((l) => LABEL.test(l)) || !/^[a-z]/.test(String(labels[labels.length - 1]))) return null;
   return h;
 }
 
 /* R28: a skipped entry is named in the log by a correlation id only, never by its text. */
+/** @param {string} correlation */
 const logSkipped = (correlation) =>
   console.warn(JSON.stringify({ event: "own_hosts_entry_skipped", module: "plane", correlation }));
 
@@ -195,8 +231,13 @@ const logSkipped = (correlation) =>
  *  Each `workers.dev` host also gives its account's suffix (`withFleet`). The claimed domain itself is the group's own
  *  website, which a member may capture, so it is never one. With neither the list is empty and the own-host checks
  *  refuse nothing (capture-sources R65: fail-open, F16 low). Never throws. */
+/** @param {{readonly domain_claim?: {readonly instance_address?: unknown} | null} | null} identity
+ *  @param {unknown} [ownHostsVar] @param {{readonly log?: (correlation: string) => void, readonly correlation?: () => string}} [options]
+ *  @returns {string[]} */
 export function ownHostsOf(identity, ownHostsVar = null, { log = logSkipped, correlation = () => crypto.randomUUID() } = {}) {
+  /** @type {string[]} */
   const out = [];
+  /** @param {readonly string[]} hosts */
   const add = (hosts) => { for (const h of hosts) if (!out.includes(h)) out.push(h); };
   if (typeof ownHostsVar === "string" && ownHostsVar.trim() !== "") {
     for (const entry of ownHostsVar.split(",")) {
@@ -223,8 +264,12 @@ export function ownHostsOf(identity, ownHostsVar = null, { log = logSkipped, cor
  *  the record's search finds for it (`retrieval.search`, its viewer gate, D-15), each kept once by wizard-scripts. Each
  *  provider is asked of its getter at the call; one that throws or refuses contributes nothing. Writes nothing. */
 export const FRONT_DOOR_KINDS = Object.freeze({ inquiry: "question", project: "project" });
+/** An existing work the front door's finder answers. @typedef {{kind: string, id: unknown, name: unknown}} FrontDoorMatch */
+/** @param {{readonly steps: () => Steps, readonly retrieval: () => Retrieval, readonly limit?: number}} parts */
 export function frontDoorFinder({ steps, retrieval, limit = 20 }) {
+  /** @param {string} message @param {string} viewer @returns {FrontDoorMatch[]} */
   return (message, viewer) => {
+    /** @type {FrontDoorMatch[]} */
     const out = [];
     try {
       const s = steps().stepsLike({ work: message, viewer });
@@ -232,8 +277,9 @@ export function frontDoorFinder({ steps, retrieval, limit = 20 }) {
     } catch { /* none from steps */ }
     try {
       const r = retrieval().search({ q: message, viewer, limit, facets: false, widen: false });
-      for (const h of (r && Array.isArray(r.hits) ? r.hits : []))
-        if (Object.hasOwn(FRONT_DOOR_KINDS, h.object_type)) out.push({ kind: FRONT_DOOR_KINDS[h.object_type], id: h.bundle_id, name: h.title });
+      for (const h of (r && "hits" in r && Array.isArray(r.hits) ? r.hits : []))
+        if (Object.hasOwn(FRONT_DOOR_KINDS, String(h.object_type)))
+          out.push({ kind: h.object_type === "inquiry" ? FRONT_DOOR_KINDS.inquiry : FRONT_DOOR_KINDS.project, id: h.bundle_id, name: h.title });
     } catch { /* none from the record's search */ }
     return out;
   };
@@ -246,6 +292,7 @@ export function frontDoorFinder({ steps, retrieval, limit = 20 }) {
  *  with active profiles, `{places: [each active profile's name], pointers: view.pointers || []}`, `jurisdictions.combine`
  *  over the ids in order; a `combine` answering `ok: false`, or anything that throws, answers `null`. It names no place
  *  itself (R9), and the viewer is not read (the view is the instance's, not a member's). */
+/** @param {{readonly setting: (name: string) => unknown}} parts */
 export function frontDoorPointer({ setting }) {
   return () => {
     try {
@@ -271,8 +318,11 @@ export function frontDoorPointer({ setting }) {
  *    whose edge is not severed (`connections.edgeSevered`).
  *  A reader that throws, or reads nothing, adds nothing (membership R150: the reach narrows, never widens). Both are
  *  bounded by `Membership.PROJECT_REACH_LIMIT`. Neither writes. */
+/** @param {{readonly record: () => RecordCore, readonly provenance: () => ProvenanceService,
+ *  readonly connections: () => Connections, readonly sql?: (() => SqlStorage) | null}} parts */
 export function projectReachReaders({ record, provenance, connections, sql = null }) {
   const LIMIT = Membership.PROJECT_REACH_LIMIT, PAGE = 200;
+  /** @param {string} project @returns {string[]} */
   const own = (project) => {
     const ids = [project];
     let after = "";
@@ -285,10 +335,12 @@ export function projectReachReaders({ record, provenance, connections, sql = nul
     }
     return ids;
   };
+  /** @param {unknown} project @returns {project is string} */
   const said = (project) => typeof project === "string" && project !== "";
   return {
-    provenance: ({ project } = {}) => {
+    provenance: (/** @type {{readonly project?: unknown}} */ { project } = {}) => {
       if (!said(project)) return [];
+      /** @type {Set<string>} */
       const out = new Set(), p = provenance();
       for (const b of own(project)) {
         /* K3771 (R58): the captures homed in the bundle, and the digests of its live files (record-core R37), each through homeOf */
@@ -302,13 +354,14 @@ export function projectReachReaders({ record, provenance, connections, sql = nul
       }
       return [...out];
     },
-    connections: ({ project } = {}) => {
+    connections: (/** @type {{readonly project?: unknown}} */ { project } = {}) => {
       if (!said(project)) return [];
       const md = record().readFile(project, "bundle.md");
-      const refs = md && typeof md.text === "string" ? parseFrontmatter(md.text).data?.references : null;
-      const c = connections(), out = new Set();
+      const refs = md && "text" in md && typeof md.text === "string" ? parseFrontmatter(md.text).data?.references : null;
+      /** @type {Set<string>} */
+      const out = new Set(), c = connections();
       for (const r of Array.isArray(refs) ? refs : []) {
-        if (!r || r.rel !== "cites" || typeof r.target !== "string" || r.target === "") continue;
+        if (!r || typeof r !== "object" || Array.isArray(r) || r.rel !== "cites" || typeof r.target !== "string" || r.target === "") continue;
         if (!c.edgeSevered(project, r.target, "cites") && out.size < LIMIT) out.add(r.target);
       }
       return [...out];
