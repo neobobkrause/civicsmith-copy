@@ -36,32 +36,51 @@ export const DIRECT_ARGS = Object.freeze(["--no-proxy-server", "--proxy-server=d
    disk (a container whose browsers are another version), the Chromium the environment installs at `FALLBACK_CHROMIUM`, when
    it exists; else none, and the launch fails as the pinned build's absence says. */
 export const FALLBACK_CHROMIUM = "/opt/pw-browsers/chromium";
+/**
+ * @typedef {Object} ChromiumChoice
+ * @property {Record<string, string | undefined>} [env] where `CHROMIUM` is read; the process's by default
+ * @property {string} [pinned] the path of the build `playwright-core` pins
+ * @property {typeof existsSync} [exists] whether a path is on disk
+ * @property {string} [fallback] the environment's Chromium
+ */
+/**
+ * @param {ChromiumChoice} [choice]
+ * @returns {string | undefined} the Chromium to launch; none is the pinned build
+ */
 export function chromiumPath({ env = process.env, pinned, exists = existsSync, fallback = FALLBACK_CHROMIUM } = {}) {
   if (env.CHROMIUM) return env.CHROMIUM;
   if (pinned && exists(pinned)) return undefined;
   return exists(fallback) ? fallback : undefined;
 }
 
+/**
+ * @param {{ direct?: boolean, args?: string[] }} [launching] `direct`: through no proxy (R5); `args` Chromium's own
+ */
 export async function browser({ direct = false, args = [] } = {}) {
   let chromium;
   try { ({ chromium } = await import("playwright-core")); }
-  catch (e) { throw new Error(`playwright-core cannot be loaded (run \`npm ci\` in ${dirname(fileURLToPath(import.meta.url))}): ${e.message}`); }
+  catch (e) { throw new Error(`playwright-core cannot be loaded (run \`npm ci\` in ${dirname(fileURLToPath(import.meta.url))}): ${e instanceof Error ? e.message : undefined}`); }
   const executablePath = chromiumPath({ pinned: chromium.executablePath() });
   return chromium.launch({ ...(executablePath ? { executablePath } : {}), args: [...args, ...(direct ? DIRECT_ARGS : [])] });
 }
 
 /* R5: a fetch that reaches the instance directly. Node's own fetch follows the environment's proxy (NODE_USE_ENV_PROXY);
    a request on an agent of its own does not. */
+/**
+ * @param {Request} req
+ * @returns {Promise<Response>}
+ */
 export async function directFetch(req) {
   const u = new URL(req.url);
   const lib = u.protocol === "https:" ? https : http;
   const body = ["GET", "HEAD"].includes(req.method) ? null : Buffer.from(await req.arrayBuffer());
   return new Promise((done, failed) => {
     const q = lib.request(u, { method: req.method, headers: Object.fromEntries(req.headers), agent: new lib.Agent() }, (res) => {
+      /** @type {Buffer[]} */
       const chunks = [];
       res.on("data", (c) => chunks.push(c));
       res.on("end", () => done(new Response(res.statusCode === 204 ? null : Buffer.concat(chunks),
-        { status: res.statusCode, headers: Object.entries(res.headers).flatMap(([k, v]) => (Array.isArray(v) ? v.map((x) => [k, x]) : [[k, String(v)]])) })));
+        { status: res.statusCode, headers: Object.entries(res.headers).flatMap(/** @returns {[string, string][]} */ ([k, v]) => (Array.isArray(v) ? v.map((x) => [k, x]) : [[k, String(v)]])) })));
       res.on("error", failed);
     });
     q.on("error", failed);
@@ -70,13 +89,23 @@ export async function directFetch(req) {
 }
 
 /* What an arm's error says in its walk: a refusal, or a step that stopped (a StepFailed has said so already). */
+/**
+ * @param {Walk} walk
+ * @param {unknown} e
+ */
 function failed(walk, e) {
   if (e instanceof WalkRefused) walk.fail(FAIL.REFUSAL, e.message);
-  else if (!(e instanceof StepFailed)) walk.fail(FAIL.STEP, e.stack || e.message);
+  else if (!(e instanceof StepFailed)) walk.fail(FAIL.STEP, e instanceof Error ? e.stack || e.message : undefined);
 }
 
 /* A browser context (one person's device) whose pages the walk watches. `route(context)` sends its requests where the
    arm says; the clock is installed so the lock can be reached without waiting (interface-shell R33). */
+/**
+ * @param {Walk} walk
+ * @param b the browser
+ * @param route sends a context's requests where the arm says
+ * @param {{ width: number, height: number }} [viewport]
+ */
 async function device(walk, b, route, viewport = { width: 1280, height: 900 }) {
   const context = await b.newContext({ viewport });
   await route(context);
@@ -92,6 +121,27 @@ async function device(walk, b, route, viewport = { width: 1280, height: 900 }) {
    sweep. Whatever stops the walk (a step, the guard's refusal, a world or a browser that cannot start), the browser and
    the world, with their servers and Miniflare instances, are closed before it answers. */
 export const PARTS = Object.freeze(["journey 3", "R10", "R16", "sweep", "R13", "R27"]);
+/** @import { localWorld as LocalWorldStart } from "./local.mjs" */
+/**
+ * @typedef {Object} WalkResult what an arm answers
+ * @property {Walk} walk the walk, its steps, failures and notes
+ * @property {string} report the report's text, redacted
+ * @property {boolean} ok whether nothing failed
+ */
+/**
+ * @typedef {Object} LocalOptions
+ * @property {string | undefined} [out] where the walk writes; none is `out/local`
+ * @property {typeof LocalWorldStart} [world] starts the world; none is local.mjs's
+ * @property {typeof browser} [launch] launches the browser
+ * @property {boolean} [model] false binds the runner with no fake model (R11's control)
+ * @property {boolean} [segments] false leaves agent-worker without `SEGMENTS` (R15's control)
+ * @property {readonly string[]} [parts] the walks that follow journey 28 and R9; all of PARTS by default
+ * @property {boolean} [assistant] R20's switch: true walks R9 and R10 whole
+ */
+/**
+ * @param {LocalOptions} [options]
+ * @returns {Promise<WalkResult>}
+ */
 export async function runLocal({ out = join(OUT, "local"), world: makeWorld, launch = browser, model = true, segments = true, parts = PARTS, assistant = false } = {}) {
   const { localWorld, INSTALLER_ORIGIN, SITE_ORIGIN } = await import("./local.mjs");
   const walk = new Walk({ out, arm: "local", ownHosts: [new URL(INSTALLER_ORIGIN).host, "dash.cloudflare.com", new URL(SITE_ORIGIN).host] });
@@ -102,21 +152,22 @@ export async function runLocal({ out = join(OUT, "local"), world: makeWorld, lau
   let mock = null;
   const mockOf = async () => (mock ||= await designMock(b, { dir: join(out, "design") }));
   try {
-    world = await (makeWorld || localWorld)({ model, segments });
+    const started = await (makeWorld || localWorld)({ model, segments });
+    world = started;
     /* R15: whether the world gave agent-worker its `SEGMENTS`, as the world says it (null: a world that does not say) */
-    const bound = world.agentBindings ? world.agentBindings().includes("SEGMENTS") : null;
+    const bound = started.agentBindings ? started.agentBindings().includes("SEGMENTS") : null;
     b = await launch();
-    const route = (ctx) => world.route(ctx, (u) => walk.foreign(u));
+    const route = (ctx) => started.route(ctx, (u) => walk.foreign(u));
     walk.journey = "journey 28";
     const founder = await device(walk, b, route);
     await walkSite(walk, founder.page, SITE_ORIGIN, INSTALLER_ORIGIN);
     const { copy } = await walkInstaller(walk, founder.page, INSTALLER_ORIGIN);
     walk.copyHost = new URL(copy).host;
     /* G1 (fix round 6): the plane's script holds the watchdog cron its signed statement states, after the install; a world with no account says nothing */
-    const noCron = world.account ? planeScheduleProblem(world.account, SLUG) : null;
+    const noCron = started.account ? planeScheduleProblem(started.account, SLUG) : null;
     if (noCron) walk.fail(FAIL.STEP, `install: ${noCron}`);
     /* R3: before the hand-over writes anything, the copy must be a test instance. */
-    await requireTestInstance(copy, (req) => world.fetchCopy(req));
+    await requireTestInstance(copy, (req) => started.fetchCopy(req));
     /* R7 (K3380): every screen swept as the founder while she has no handle, DEC-230's words excepted; where the claim
        took her handle there is no such founder here, which the report notes */
     const handleless = parts.includes("sweep") ? async (p) => {
@@ -135,6 +186,10 @@ export async function runLocal({ out = join(OUT, "local"), world: makeWorld, lau
       await walkWelcome(walk, teo.page, { base: copy, link: second, member: who.newcomer });
     }
     /* each journey that stops has said why; the next is still walked, and the sweep after them */
+    /**
+     * @param {unknown} e
+     * @returns {null}
+     */
     const going = (e) => { if (!(e instanceof StepFailed)) throw e; return null; };
     const made = {};
     await walkAdministrator(walk, founder.page, { base: copy, founder: who.founder, made, segments: bound, assistant }).catch(going);
@@ -165,7 +220,7 @@ export async function runLocal({ out = join(OUT, "local"), world: makeWorld, lau
     /* R27: every screen at both widths drawn with the pseudo rows, any sentence that escaped the list reported */
     if (parts.includes("R27")) {
       walk.journey = "R27 the pseudo-locale walk";
-      const ps = await device(walk, b, async (ctx) => { await route(ctx); await pseudoRoute(ctx, { host: walk.copyHost, fetchCopy: (req) => world.fetchCopy(req) }); });
+      const ps = await device(walk, b, async (ctx) => { await route(ctx); await pseudoRoute(ctx, { host: walk.copyHost, fetchCopy: (req) => started.fetchCopy(req) }); });
       /* jurisdiction profiles' display names are data, not sentences (B3) */
       const profiles = await Promise.all((await readdir(join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "jurisdictions", "profiles")))
         .filter((f) => f.endsWith(".mjs")).map(async (f) => (await import(pathToFileURL(join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "jurisdictions", "profiles", f)).href)).default?.name));
@@ -177,6 +232,7 @@ export async function runLocal({ out = join(OUT, "local"), world: makeWorld, lau
         "The copy is the notice the city published at that address", "Recorded by the release walk.", "This is what the tenants need answered.", "Tenants of 14 Lakeshore Row report water coming in."];
       await signInBy(walk, ps.page, copy, who.founder, "R27 · she signs in on a device that draws the pseudo rows").catch(going);
       for (const s of sweepScreens()) {
+        /** @type {Set<unknown>} */
         const said = new Set();
         await walk.step(ps.page, `pseudo screen ${s.id}`, async (p) => {
           for (const width of WIDTHS) {
@@ -201,7 +257,7 @@ export async function runLocal({ out = join(OUT, "local"), world: makeWorld, lau
     if (world) for (const u of world.unansweredAll()) walk.fail(FAIL.ADDRESS, `unanswered: ${u}`);
     if (mock) await mock.close().catch(() => {});
     if (b) await b.close().catch(() => {});
-    if (world) await world.close().catch((e) => walk.fail(FAIL.STEP, localize("journey-check.run.the_world_did_not_close", "the world did not close: {message}", { message: String(e.message) })));
+    if (world) await world.close().catch((/** @type {unknown} */ e) => walk.fail(FAIL.STEP, localize("journey-check.run.the_world_did_not_close", "the world did not close: {message}", { message: String(e instanceof Error ? e.message : String(e)) })));
   }
   return { walk, report: walk.report(), ok: walk.failures.length === 0 };
 }
@@ -209,6 +265,11 @@ export async function runLocal({ out = join(OUT, "local"), world: makeWorld, lau
 /* R12: the sign-in's code, typed by the person signing in at the terminal the walk runs in, as she reads it on
    Anthropic's page at `address`; what she types is not echoed, and the walk keeps it secret. With no terminal, or nothing
    typed, there is no code, and step 4 fails by name. */
+/**
+ * @param {string} role the role signing in, as the prompt names her
+ * @param {string} address the sign-in's address
+ * @returns {Promise<string | null>} the code typed, none with no terminal or nothing typed
+ */
 export async function askCode(role, address) {
   if (!process.stdin.isTTY) return null;
   const { createInterface } = await import("node:readline");
@@ -223,6 +284,18 @@ export async function askCode(role, address) {
 
 /* R12: the administrator's journey (R9) and the member's (R10), each signed in by her own credentials on her own device,
    connecting her own subscription through the real sign-in. A journey that stops has said why. */
+/**
+ * @typedef {Object} LiveSignIn one role's credentials, as the environment holds them
+ * @property {string | undefined} handle
+ * @property {string | undefined} password
+ */
+/**
+ * @param {Walk} walk
+ * @param b the browser
+ * @param {string} base the instance's address
+ * @param {{ founder: LiveSignIn, member: LiveSignIn, codeOf: typeof askCode, assistant?: boolean }} roles
+ * @returns {Promise<void>}
+ */
 async function investigateLive(walk, b, base, { founder, member, codeOf, assistant = false }) {
   const devices = [];
   const device = async () => {
@@ -233,6 +306,10 @@ async function investigateLive(walk, b, base, { founder, member, codeOf, assista
         : (walk.foreign(r.request().url()), r.abort("blockedbyclient")); });
     return walk.watch(await ctx.newPage());
   };
+  /**
+   * @param {unknown} e
+   * @returns {null}
+   */
   const going = (e) => { if (!(e instanceof StepFailed)) throw e; return null; };
   try {
     const admin = await device();
@@ -264,6 +341,12 @@ async function investigateLive(walk, b, base, { founder, member, codeOf, assista
 /* R28 (interface-shell R102): the nine named public pages, opened with no session at 1280 and 390 px, each drawn page's title the
    word of its screen and no weight mark in it; a page that needs a subject the instance does not name here draws its
    "Nothing is here" at its bare address and is noted, never passed. */
+/**
+ * @param {Walk} walk
+ * @param b the browser
+ * @param {string} base the instance's address
+ * @returns {Promise<void>}
+ */
 export async function publicPass(walk, b, base, { pages = publicPages(), registry = registryScreens() } = {}) {
   walk.journey = "R28 the public pages";
   const ctx = await b.newContext({ viewport: viewportOf(1280) });
@@ -279,7 +362,7 @@ export async function publicPass(walk, b, base, { pages = publicPages(), registr
           if (!st.drawn) { if (width === WIDTHS[0]) walk.notes.push(localize("journey-check.run.id_not_drawn_signed_out", "{id}: not drawn signed out at its bare address, so its title and weight marks were not checked ({why})", { id: String(id), why: String(st.why) })); continue; }
           for (const l of await dec340Limits(p, id, { isPublic: true, phone: width <= 390 })) walk.fail(FAIL.DEC340, localize("journey-check.run.id_at_width_px_kind", "{id} at {width}px: {kind}: {detail}", { id: String(id), width: String(width), kind: String(l.kind), detail: String(l.detail) }));
         }
-      }, { expect: [/^(?:NOT_FOUND|NO_SUCH_[A-Z_]+|[A-Z_]+_NOT_FOUND|NOT_VISIBLE|NOT_A_PARTICIPANT)$/, 401, 403, 404] }).catch((e) => { if (!(e instanceof StepFailed)) throw e; });
+      }, { expect: [/^(?:NOT_FOUND|NO_SUCH_[A-Z_]+|[A-Z_]+_NOT_FOUND|NOT_VISIBLE|NOT_A_PARTICIPANT)$/, 401, 403, 404] }).catch((/** @type {unknown} */ e) => { if (!(e instanceof StepFailed)) throw e; });
     }
   } finally { await ctx.close().catch(() => {}); }
 }
@@ -290,6 +373,23 @@ export async function publicPass(walk, b, base, { pages = publicPages(), registr
    on each, at 1280 and 390 px, the page's limits are measured and the page is paired with the design mock's drawing
    (R6). The administrator must be drawn every act the member is, and somewhere an act the member is not. `screens`
    narrows the sweep; `commit` names the mock's commit (the interface's ASSETS_COMMIT when not given). */
+/**
+ * @typedef {Object} LiveOptions
+ * @property {string | undefined} [base] the test instance's address; none is refused
+ * @property {Record<string, string | undefined>} [env] where the credentials are read; the process's by default
+ * @property {string | undefined} [out] where the walk writes; none is `out/live`
+ * @property {(req: Request) => Promise<Response>} [fetchOf] reaches the instance; directly by default (R5)
+ * @property {typeof browser} [launch] launches the browser
+ * @property {{ id: string, frame: string, name: string }[] | null} [screens] the screens swept; every working screen by default
+ * @property {string | undefined} [commit] the mock's commit; the interface's ASSETS_COMMIT by default
+ * @property {boolean} [investigate] false walks neither R9 nor R10
+ * @property {typeof askCode} [codeOf] the sign-in's code, as the person types it
+ * @property {boolean} [assistant] R20's switch: true walks R9 and R10 whole
+ */
+/**
+ * @param {LiveOptions} [options]
+ * @returns {Promise<WalkResult>}
+ */
 export async function runLive({ base, env = process.env, out = join(OUT, "live"), fetchOf = directFetch, launch = browser,
   screens = null, commit = undefined, investigate = true, codeOf = askCode, assistant = false } = {}) {
   const walk = new Walk({ out, arm: "live" });
@@ -302,13 +402,20 @@ export async function runLive({ base, env = process.env, out = join(OUT, "live")
     await requireTestInstance(base, fetchOf);
     walk.copyHost = new URL(base).host;
     /* the instance's own short name, never to be read on a screen */
-    const slugs = [walk.copyHost.split(".")[0]].filter((x) => !/^\d+$/.test(x) && x !== "localhost");
+    const slugs = walk.copyHost.split(".").slice(0, 1).filter((x) => !/^\d+$/.test(x) && x !== "localhost");
     const b = await launch({ direct: true });
     let mock = null;
     try {
       mock = await designMock(b, { dir: join(out, "design"), ...(commit ? { commit } : {}) });
       const working = screens || sweepScreens().filter((s) => s.frame === "working" || s.frame === "dock");
       const acts = { administrator: new Map(), member: new Map() };
+      /**
+       * @param {"administrator" | "member"} role
+       * @param {string | undefined} handle
+       * @param {string | undefined} password
+       * @param {boolean} administer whether `whoami` must answer the role as administering
+       * @returns {Promise<void>}
+       */
       const sweepAs = async (role, handle, password, administer) => {
         walk.journey = `as ${role}`;
         walk.whoami = null;
@@ -332,8 +439,8 @@ export async function runLive({ base, env = process.env, out = join(OUT, "live")
           }
           if (administer) {
             walk.journey = `as ${role}`;
-            await walkDashboards(walk, page, base).catch((e) => { if (!(e instanceof StepFailed)) throw e; });
-            await walkSignGone(walk, page, base).catch((e) => { if (!(e instanceof StepFailed)) throw e; });
+            await walkDashboards(walk, page, base).catch((/** @type {unknown} */ e) => { if (!(e instanceof StepFailed)) throw e; });
+            await walkSignGone(walk, page, base).catch((/** @type {unknown} */ e) => { if (!(e instanceof StepFailed)) throw e; });
           }
           await sweep(walk, page, base, { screens: working, journey: `as ${role}`, each: async (p, s, drawn) => {
             acts[role].set(s.id, await drawnActs(p));
