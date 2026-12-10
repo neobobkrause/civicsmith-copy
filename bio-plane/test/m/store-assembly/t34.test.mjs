@@ -10,6 +10,12 @@ import { ratificationWorker } from "../../../src/store-assembly/wiring.mjs";
 import { answersOf } from "../../../src/answers/index.mjs";
 import { retrievalOf } from "../../../src/retrieval/index.mjs";
 
+/** An answer, read member by member. @typedef {{readonly [field: string]: unknown}} Answer */
+/** @param {unknown} v @returns {v is Answer} */
+const isAnswer = (v) => v !== null && typeof v === "object";
+/** The member `k` of an answer; undefined where it is no object. @param {unknown} v @param {string} k @returns {unknown} */
+const at = (v, k) => (isAnswer(v) ? v[k] : undefined);
+
 test("K1832 (ratification R42, R39, R6): the Worker's reach the plane hands ratification is the environment, a stub over this object's own door answering as a stub of the object answers, and the object's namespace read when asked", async () => {
   const x = await store();
   let ns = "bio";
@@ -27,7 +33,7 @@ test("K1832 (ratification R42, R39, R6): the Worker's reach the plane hands rati
     assert.deepEqual(await via.json(), await door.json(), path);
   }
   const posted = await w.stub.fetch("http://do/instancegroupseed", { method: "POST", body: "{not json" });
-  assert.equal((await posted.json()).reason, "BAD_JSON", "the init is carried");
+  assert.equal(at(await posted.json(), "reason"), "BAD_JSON", "the init is carried");
   /* a Request is carried as given */
   assert.equal((await w.stub.fetch(new Request("http://do/no-such-op"))).status, 400);
 });
