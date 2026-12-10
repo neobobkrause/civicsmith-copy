@@ -143,7 +143,7 @@ test("R93 (G82) L: a 12 MiB CSV is read by the object's own alarm to its end; th
 test("R93 (G82) L: the 17 MiB CSV (csv-reader's stated bound) is read by the object's own alarm to its end; the cheap read's wait while it does is reported", { timeout: 900_000 }, realRead("csvmax", "the 17 MiB CSV (csv-reader's stated bound)"));
 test("R93 (G82) L: a 21 MB PDF (1,300 pages) is read by the object's own alarm to its end; the cheap read's wait while it does is reported", { timeout: 900_000 }, realRead("pdf21", "a 21 MB PDF (1,300 pages)"));
 
-test("R91 (G67) L: an `ocr` row whose owner awaits the OCR member's 25 s answer states the wait apart: `wait_ms` is the member's, `own_ms` is the row's, over the real service binding", { timeout: 120_000 }, async () => {
+test("R91 (G67) L: an `ocr` row whose owner awaits the OCR member's 25 s answer states the wait apart: `wait_ms` is the member's, `own_ms` is the row's, over the real service binding", { timeout: 300_000 }, async () => {
   /* each measurement is a row of its own (another digest), so the member is awaited anew (`three-measurements.mjs`) */
   await firstOfThree(async (nth) => {
     const sha = (nth ? String(nth) : "e") + "e".repeat(63);
