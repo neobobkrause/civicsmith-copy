@@ -12,11 +12,12 @@ import { PROFILE_CHOICES, ALLOWED, BEFORE_CLOUDFLARE_CONTROL, STYLESHEET, ASSET_
 import { RELEASE_VERSION } from "../src/release.mjs";
 import { word } from "../src/words.mjs";
 import { pageWorld, req, run, begin, callback, script, realFetch, release, armWith, restoreSigners, SIGNER, bump, VPC_ID, jres, headOf } from "./fixture.mjs";
+/** @import { RunOptions, Binding } from './fixture.mjs' */
 
-const text = async (path) => (await req(path)).text();
+const text = async (/** @type {string} */ path) => (await req(path)).text();
 const NEXT = bump(RELEASE_VERSION);
 const UPDATE_PATH = "/update?version=" + NEXT;
-const escd = (x) => String(x).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+const escd = (/** @type {string} */ x) => String(x).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 /* The markup between an element's opening tag (found by its id) and the matching close of that tag. */
 function section(page, id) {
   const open = new RegExp(`<([a-z0-9]+)\\b[^>]*\\bid="${id}"[^>]*>`).exec(page);
@@ -137,6 +138,7 @@ test("R51 the progress page draws one plain line per step as it starts and ends;
   assert.equal(lasting.page.failed.s, word("installer.stopped.at", { step: lasting.page.events.find((e) => e.k === "step" && e.id === "fresh").label }));
   assert.equal(lasting.page.failed.d, word("screen.install.stopped.lasting.do"));
   /* R75: each is one sentence by key, which says the cause, that nothing was created, and what to do. */
+  /** @type {readonly [string, RunOptions, string, string?, Readonly<Record<string, unknown>>?][]} */
   const stops = [["auth", { tokenFail: true }, "installer.install.stopped.permission"], ["acct", { accountsFail: true }, "installer.install.stopped.account"],
     ["fresh", { pre: { "stop-fresh-taken": [] } }, "screen.install.stopped.nametaken", "stop-fresh-taken", { name: "stop-fresh-taken" }],
     ["plan", { plan: "free" }, "screen.install.stopped.plan"], ["plan", { plan: "unknown" }, "installer.install.stopped.planunknown"],
@@ -206,6 +208,7 @@ test("R52 GET /update draws the version before and after and \"Continue to Cloud
   assert.equal(UPDATE_KEEPS, word("installer.update.keeps"));
   assert.ok(upd.includes(escd(UPDATE_KEEPS)));
   /* Once read, the version before and after are drawn: on the progress line and the last screen. */
+  /** @param {string} slug @param {string} v @returns {Binding[]} */
   const planeBase = (slug, v) => [{ type: "durable_object_namespace", name: "STORE", class_name: "Store" },
     { type: "plain_text", name: "VERSION", text: v }, { type: "secret_text", name: "ADMIN_TOKEN", text: "admin-kept" },
     { type: "secret_text", name: "PROBE_TOKEN", text: "probe-kept" }, { type: "service", name: "SELF", service: slug }];
@@ -221,8 +224,10 @@ test("R52 GET /update draws the version before and after and \"Continue to Cloud
   const blind = await run({ slug: "upd-blind", mode: "update", pre: { "upd-blind": planeBase("upd-blind", "0.70.0") }, subdomain: null });
   assert.ok(words(section(blind.page.done, "versions")).includes(word("installer.update.before.unknown")));
   /* R75: every stop of an update is one sentence by key, which says the copy keeps running as it was; the install's stops never say so. */
-  for (const [opts, key, vars] of [[{ tokenFail: true }, "installer.update.stopped.permission"], [{ accountsFail: true }, "installer.update.stopped.account"],
-      [{}, "installer.update.stopped.noteam", { slug: "upd-stop-none" }], [{ refuseUpdate: true }, "installer.update.stopped", { version: "0.70.0" }]]) {
+  /** @type {readonly [RunOptions, string, Readonly<Record<string, unknown>>?][]} */
+  const updateStops = [[{ tokenFail: true }, "installer.update.stopped.permission"], [{ accountsFail: true }, "installer.update.stopped.account"],
+    [{}, "installer.update.stopped.noteam", { slug: "upd-stop-none" }], [{ refuseUpdate: true }, "installer.update.stopped", { version: "0.70.0" }]];
+  for (const [opts, key, vars] of updateStops) {
     const slug = "upd-stop-" + (Object.keys(opts).join("").toLowerCase() || "none");
     const pre = opts.refuseUpdate ? { [slug]: planeBase(slug, "0.70.0") } : {};
     const s = await run({ slug, mode: "update", pre, ...opts });
@@ -272,7 +277,9 @@ test("R53 the pages use interface-assets' stylesheet and faces, carried in the i
   assert.equal(faces.length, 15);
   for (const u of faces) assert.ok(u.startsWith(ASSET_PREFIX) && Object.hasOwn(ASSET_FILES, u.slice(ASSET_PREFIX.length)), u);
   /* Controls: a name the assets do not hold, and any method but GET, are R1's 404. */
-  for (const [path, init] of [[ASSET_PREFIX + "fonts/other.woff2", {}], [ASSET_PREFIX + "../index.mjs", {}], [ASSET_PREFIX + "civicsmith.css", { method: "POST" }]]) {
+  /** @type {readonly [string, { method?: string, headers?: Record<string, string>, body?: string, signal?: AbortSignal, redirect?: string }][]} */
+  const refused = [[ASSET_PREFIX + "fonts/other.woff2", {}], [ASSET_PREFIX + "../index.mjs", {}], [ASSET_PREFIX + "civicsmith.css", { method: "POST" }]];
+  for (const [path, init] of refused) {
     const r = await req(path, init);
     assert.equal(r.status, 404, path);
   }
@@ -300,8 +307,10 @@ test("R54 R1's 404 excepts GET /app/assets/<name> for exactly ASSET_FILES' names
     assert.equal(r.headers.get("cache-control"), "public, max-age=31536000, immutable", name);
     assert.equal(r.headers.get("set-cookie"), null, name);
   }
-  for (const [path, init] of [[ASSET_PREFIX + "Civicsmith.css", {}], [ASSET_PREFIX + "fonts/", {}], [ASSET_PREFIX + "icons.svg/x", {}],
-      [ASSET_PREFIX + "icons.svg", { method: "HEAD" }], [ASSET_PREFIX + "icons.svg", { method: "PUT", body: "x" }], ["/assets/civicsmith.css", {}]]) {
+  /** @type {readonly [string, { method?: string, headers?: Record<string, string>, body?: string, signal?: AbortSignal, redirect?: string }][]} */
+  const refused = [[ASSET_PREFIX + "Civicsmith.css", {}], [ASSET_PREFIX + "fonts/", {}], [ASSET_PREFIX + "icons.svg/x", {}],
+    [ASSET_PREFIX + "icons.svg", { method: "HEAD" }], [ASSET_PREFIX + "icons.svg", { method: "PUT", body: "x" }], ["/assets/civicsmith.css", {}]];
+  for (const [path, init] of refused) {
     const r = await req(path, init);
     assert.equal(r.status, 404, `${init.method || "GET"} ${path}`);
   }
@@ -320,6 +329,7 @@ test("R54 R1's 404 excepts GET /app/assets/<name> for exactly ASSET_FILES' names
   const upd = await text(UPDATE_PATH);
   assert.ok(section(upd, "version-after").includes(NEXT));
   assert.doesNotMatch(section(upd, "version-before"), /\d+\.\d+\.\d+/, "no version before is claimed before it is read");
+  /** @param {string} slug @param {string} v @returns {Binding[]} */
   const planeBase = (slug, v) => [{ type: "durable_object_namespace", name: "STORE", class_name: "Store" },
     { type: "plain_text", name: "VERSION", text: v }, { type: "secret_text", name: "ADMIN_TOKEN", text: "admin-kept" },
     { type: "secret_text", name: "PROBE_TOKEN", text: "probe-kept" }, { type: "service", name: "SELF", service: slug }];
