@@ -85,6 +85,7 @@ async function membersPresent(token, acct, names) {
  * indistinguishable from one nobody checked). The value is never printed on any page. It rides from `/begin` to
  * `/callback` in the same HttpOnly, Secure, SameSite=Lax cookie as the PKCE verifier, which this browser alone holds and
  * the callback clears. */
+/** @copyof runtime-limits:INSTANCE_AI_BINDING */
 export const INSTANCE_AI_BINDING = "INSTANCE_AI_TOKEN";
 const INSTANCE_AI_RE = /^[\x21-\x7e]{16,512}$/;
 export const instanceAiOk = (v) => typeof v === "string" && INSTANCE_AI_RE.test(v);
@@ -140,6 +141,7 @@ const profilesBinding = (ids) => Array.isArray(ids) && ids.length
    platform runs the room, never a jurisdiction. */
 export const LOCATION_BINDING = "STORE_LOCATION";
 export const GENERATION_BINDING = "STORE_GENERATION";
+/** @copyof runtime-limits:STORE_HINTS */
 export const LOCATION_HINTS = Object.freeze(["wnam", "enam", "sam", "weur", "eeur", "apac", "apac-ne", "apac-se", "oc", "afr", "me"]);
 /* A longitude is a finite number or a non-blank numeric string (Cloudflare sends a string); `Number("")` is 0, so blank is missing. */
 const longitudeOf = (v) => {
