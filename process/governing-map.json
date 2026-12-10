@@ -136,9 +136,9 @@
       "path": "process/decisions/arch.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 6157,
+      "bytes": 6275,
       "header": null,
-      "lines": 57,
+      "lines": 58,
       "last_section": null,
       "homes": [
         {
@@ -410,6 +410,11 @@
           "subject": "ai-runs counts usage on the store's clock —",
           "line": 57,
           "key": "process/decisions/arch.md§ai runs counts usage on the store s"
+        },
+        {
+          "subject": "reading-pipeline's memory test samples what is held —",
+          "line": 58,
+          "key": "process/decisions/arch.md§reading pipeline s memory test samples what is"
         }
       ]
     },
@@ -810,6 +815,22 @@
           "subject": "Reaches upward by path, and the test runners",
           "line": 1,
           "key": "Reaches upward by path, and the test runners"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/reading-pipeline-s-memory-test-samples-what-is-held.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 1259,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "reading-pipeline's memory test samples what is held",
+          "line": 1,
+          "key": "reading-pipeline's memory test samples what is held"
         }
       ]
     },
