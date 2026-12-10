@@ -19,6 +19,7 @@ const { OPS, SESSION_OPS, NEEDS, OP_STAMPS, OP_FAMILIES, OP_KINDS, OP_ALIASES, G
         UNATTENDED_BY_DECISION, ACT_GATE, ACT_HELP_ABSENT } = O;
 /** @import { OpSpec, OpFamily, OpKind } from "../../../src/op-declarations/index.mjs" */
 /** @import { NeedsRows } from "../../../src/op-declarations/compose.mjs" */
+/** @import { NeedsRows as HandRows } from "../../../src/op-capabilities/index.mjs" */
 const SESSION = ["admin", "member"];
 /** @param {unknown} s @returns {unknown} */
 const plain = (s) => JSON.parse(JSON.stringify(s));
@@ -229,7 +230,7 @@ test("R3 (T49; K3298, K3339): NEEDS is composed from op-capabilities.needsRows()
 });
 
 test("R3 (T49; K3339): composeNeeds joins the hand-written rows and the families' and refuses a family row for an op the hand-written part holds, rather than letting the later key win; the result is a fresh table, the hand-written part untouched (negative control: a disjoint pair composes, an overlap throws by name)", () => {
-  /** @type {NeedsRows} */
+  /** @type {HandRows} */
   const hand = { promote: "contribute", ratify: "publish", credit: null };
   Object.freeze(hand);
   /** @type {NeedsRows} */
