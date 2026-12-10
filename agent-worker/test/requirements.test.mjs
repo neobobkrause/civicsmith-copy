@@ -47,6 +47,7 @@ import { reportsAs } from "../../bio-plane/src/skilldoctrine.mjs";
 import * as HARNESS from "../../agent-harness/src/harness.mjs";
 import { discoverMembers, verifyStatic, verifyFresh } from "../../bio-plane/scripts/fleet-bundle.mjs";
 import { localize } from "../../bio-plane/src/setup-words/index.mjs";
+/** @import { Json, JsonList, JsonObject, JudgementResult, RunContext, RunState } from "../../agent-harness/src/harness.mjs" */
 
 const { Miniflare } = await (async () => {
   try { return await import("miniflare"); } catch { /* fall through */ }
@@ -54,15 +55,116 @@ const { Miniflare } = await (async () => {
   return await import(pathToFileURL(createRequire(planePkg).resolve("miniflare")).href);
 })();
 
+/* ------------------------------------------------------------------ what this suite drives, as it drives it
+ *
+ * `miniflare` is imported where it is installed (bio-plane's), so the checker reads no kind for it; each instance below
+ * is held as the members this suite calls, and an answer as the members it reads. */
+/** An answer workerd hands back, as this suite reads it.
+ *  @typedef {{status: number, headers: Headers, text: () => Promise<string>, json: () => Promise<unknown>}} WorkerdAnswer */
+/** One worker of an instance, asked directly. @typedef {{fetch: (url: string, init?: RequestInit) => Promise<WorkerdAnswer>}} WorkerdWorker */
+/** A workerd instance, as this suite drives it.
+ *  @typedef {{dispatchFetch: (url: string, init?: RequestInit) => Promise<WorkerdAnswer>, getWorker: (name: string) => Promise<WorkerdWorker>, dispose: () => Promise<void>}} Workerd */
+/** A call the plane mock logged (its script is this suite's own, below), its body as the member sent it.
+ *  @typedef {{op: string, token: string, store: string | null, method: string, body: unknown, query: {[name: string]: string}}} PlaneCall */
+/** One bound's spend, as the plane mock keeps it. @typedef {{allowed: number, consumed: number}} Spend */
+/** What the plane mock answers on `/__mock/state`, as its script writes it; what the member sent stays unread here.
+ *  @typedef {Object} MockState
+ *  @property {PlaneCall[]} log
+ *  @property {unknown[]} runlog
+ *  @property {{[bound: string]: Spend}} budget
+ *  @property {string} status
+ *  @property {unknown} ended
+ *  @property {unknown} state
+ *  @property {unknown[]} suggested
+ *  @property {unknown[]} requests
+ *  @property {number} spawns
+ *  @property {(string | null)[]} bvIds
+ *  @property {unknown[]} repeats
+ */
+/** A call the model mock logged (its script is this suite's own, below), the request as the member sent it.
+ *  @typedef {{url: string, method: string, key: string | null, version: string | null, bytes: number, raw: string}} ModelCall */
+/** What the model mock answers on `/__model/state`. @typedef {{calls: ModelCall[]}} ModelState */
+/** An answer the member gave, as `call` reads it: its status, its body read as JSON (else `{}`), and its headers.
+ *  @typedef {{status: number, out: unknown, headers: {[name: string]: string}}} Reply */
+/** An answer the member gave, as R36, R46 and R47 read it. @typedef {{status: number, headers: {[name: string]: string}, text: string}} Kept */
+
 let pass = 0, fail = 0;
+/** @param {string} label @param {unknown} got @param {unknown} want */
 const t = (label, got, want) => {
   const ok = JSON.stringify(got) === JSON.stringify(want);
   console.log(`  ${ok ? "PASS" : "FAIL"}  ${label}${ok ? "" : `\n         want ${JSON.stringify(want)}\n         got  ${JSON.stringify(got)}`}`);
   ok ? pass++ : fail++;
 };
+/** @param {string} s */
 const section = (s) => console.log(`\n--- ${s} ---`);
+
+/* ------------------------------------------------------------------ reading what no module states here
+ *
+ * The member's answers, the requests it sent, the plane's answers and the member's files are read member by member, as
+ * the plain reads they replace read them: a read from null or undefined throws as that read would. */
+/** `v.a.b`: a step from null or undefined throws as that read would; a step from a value that is not an object reads
+ *  undefined. @param {unknown} v @param {...(string | number)} path @returns {unknown} */
+function dig(v, ...path) {
+  let at = v;
+  for (const k of path) {
+    if (at === null || at === undefined) throw new TypeError(`Cannot read properties of ${at} (reading '${k}')`);
+    at = typeof at === "object" ? /** @type {{readonly [k: string]: unknown}} a record or a list, read by member */ (at)[k] : undefined;
+  }
+  return at;
+}
+/** `v?.a?.b`: a step from null or undefined ends the read at undefined. @param {unknown} v @param {...(string | number)} path
+ *  @returns {unknown} */
+function opt(v, ...path) {
+  let at = v;
+  for (const k of path) {
+    if (at === null || at === undefined) return undefined;
+    at = typeof at === "object" ? /** @type {{readonly [k: string]: unknown}} a record or a list, read by member */ (at)[k] : undefined;
+  }
+  return at;
+}
+/** A list, or null for anything else. @param {unknown} v @returns {unknown[] | null} */
+const listOrNull = (v) => (Array.isArray(v) ? v : null);
+/** A value a list's method is called on: a list, else the TypeError that call would throw.
+ *  @param {unknown} v @param {string} what @returns {unknown[]} */
+function list(v, what) {
+  const l = listOrNull(v);
+  if (l === null) throw new TypeError(`${what} is not a list`);
+  return l;
+}
+/** A value a string's method is called on: a string, else the TypeError that call would throw.
+ *  @param {unknown} v @param {string} what @returns {string} */
+function str(v, what) {
+  if (typeof v !== "string") throw new TypeError(`${what} is not a string`);
+  return v;
+}
+/** `v?.method(...)` for a list's method: undefined where v is null or undefined, else the list (or the TypeError).
+ *  @param {unknown} v @param {string} what @returns {unknown[] | undefined} */
+const listOpt = (v, what) => (v === null || v === undefined ? undefined : list(v, what));
+/** `Object.keys(v)`, which throws on null or undefined. @param {unknown} v @returns {string[]} */
+function keysOf(v) {
+  if (v === null || v === undefined) throw new TypeError(`Cannot convert ${v} to object`);
+  return Object.keys(v);
+}
+/** `k in v`, which throws on a value that is not an object. @param {unknown} v @param {string} k @returns {boolean} */
+function has(v, k) {
+  if (typeof v !== "object" || v === null) throw new TypeError(`Cannot use 'in' operator to search for '${k}' in ${String(v)}`);
+  return k in v;
+}
+/** A value read as an object to spread or take apart: an object as it is, anything else as the empty object.
+ *  @param {unknown} v @returns {object} */
+const objectOf = (v) => (typeof v === "object" && v !== null ? v : {});
+/** @template T @param {T} v @param {string} what @returns {T & {}} */
+function must(v, what) {
+  if (v === null || v === undefined) throw new TypeError(`${what} is ${v}`);
+  return v;
+}
 /* agent-model R4: the API-key path sends the system prompt as cache-marked blocks; its text is what a test reads. */
-const sysText = (b) => (Array.isArray(b.system) ? b.system.map((x) => x.text).join("") : String(b.system ?? ""));
+/** @param {unknown} b @returns {string} */
+const sysText = (b) => {
+  const system = dig(b, "system");
+  const blocks = listOrNull(system);
+  return blocks ? blocks.map((x) => dig(x, "text")).join("") : String(system ?? "");
+};
 
 const WORKER_SRC = fileURLToPath(new URL("../src/index.mjs", import.meta.url));
 const WRANGLER = readFileSync(fileURLToPath(new URL("../wrangler.jsonc", import.meta.url)), "utf8")
@@ -87,6 +189,7 @@ const wide = [{ bound: "fetches", allowed: 50 }, { bound: "subsessions", allowed
               { bound: "wallclock", allowed: 500000 }, { bound: "runtime", allowed: 5000 }];
 
 /* ============================================================ THE REAL PLANE, asked what only it can answer */
+/** @type {Workerd} */
 const real = new Miniflare({
   modules: true, modulesRoot: "/", scriptPath: PLANE_ENTRY, script: readFileSync(PLANE_ENTRY, "utf8"),
   compatibilityDate: "2026-07-01", compatibilityFlags: ["nodejs_compat"],
@@ -95,12 +198,13 @@ const real = new Miniflare({
 });
 /* The real plane is asked as an enrolled member signed in with their own password: the shared member token is retired
    (C-38.11), and a credential travels in the Authorization header only (C-38.10). */
+/** @param {string} op @param {string | null} token @param {object} body @returns {Promise<unknown>} */
 const realPost = async (op, token, body) => { const j = await (await real.dispatchFetch(`http://x/api/?op=${op}`, { method: "POST",
   headers: token ? { authorization: `Bearer ${token}` } : {}, body: JSON.stringify(body) })).json();
   return j && typeof j === "object" && "result" in j ? j.result : j; };
 const invited = await realPost("memberadd", "adm-req", { memberId: "rosa", cover: "c-rosa", role: "member", capabilities: ["contribute"] });
-await realPost("enroll", null, { invite: invited.invite, handle: "rosa", password: "rosa-passphrase-1" });
-const MEM_SESSION = (await realPost("login", null, { handle: "rosa", password: "rosa-passphrase-1" })).token;
+await realPost("enroll", null, { invite: dig(invited, "invite"), handle: "rosa", password: "rosa-passphrase-1" });
+const MEM_SESSION = dig(await realPost("login", null, { handle: "rosa", password: "rosa-passphrase-1" }), "token");
 const PUBLISHED = (await (await real.dispatchFetch("http://x/api/?op=agentpack",
   { headers: { authorization: `Bearer ${MEM_SESSION}` } })).json());
 const PUBLISHED_ANSWER = PUBLISHED && typeof PUBLISHED === "object" && "result" in PUBLISHED ? PUBLISHED.result : PUBLISHED;
@@ -114,11 +218,12 @@ const PACK = Object.freeze({
   disclosed: { prohibitions: { load_when: "before composing a version", sourcing: "authored",
                                body: [{ text: "no single confidence score" }] } },
 });
-const PUBLISHED_WITH_PACK = { ...PUBLISHED_ANSWER, pack: PACK };
+const PUBLISHED_WITH_PACK = { ...objectOf(PUBLISHED_ANSWER), pack: PACK };
 /* The real answer with no pack at all: the real plane serves one, so R48's no-pack arm takes the key away rather than
    relying on the plane to omit it. */
-const { pack: _realPack, pack_absent: _realAbsent, ...PUBLISHED_NO_PACK } = PUBLISHED_ANSWER || {};
-const planeNamespaces = (await (await real.dispatchFetch("http://x/api/?op=whoami&store=biosmoke", { headers: { authorization: `Bearer ${MEM_SESSION}` } })).json()).namespaces;
+const PUBLISHED_NO_PACK = Object.fromEntries(keysOf(objectOf(PUBLISHED_ANSWER || {}))
+  .filter((k) => k !== "pack" && k !== "pack_absent").map((k) => [k, dig(PUBLISHED_ANSWER, k)]));
+const planeNamespaces = dig(await (await real.dispatchFetch("http://x/api/?op=whoami&store=biosmoke", { headers: { authorization: `Bearer ${MEM_SESSION}` } })).json(), "namespaces");
 await real.dispose();
 
 /* ============================================================ THE PLANE MOCK, reconfigurable per arm */
@@ -305,6 +410,7 @@ export default {
 };
 `;
 
+/** @param {{[name: string]: string}} [vars] @param {{noPlane?: boolean}} [opts] @returns {Workerd} */
 const newMf = (vars = {}, opts = {}) => new Miniflare({
   workers: [
     { name: "agent-worker", modules: true, modulesRoot: "/", scriptPath: WORKER_SRC,
@@ -321,31 +427,56 @@ const newMf = (vars = {}, opts = {}) => new Miniflare({
 });
 
 /* EVERY ANSWER THE MEMBER GIVES in this suite is kept, for the arms that are about every answer (R36, R46, R47). */
+/** @type {Kept[]} */
 const ANSWERS = [];
+/** @param {Workerd} mf @param {string} path @param {RequestInit} init @returns {Promise<Reply>} */
 const call = async (mf, path, init) => {
   const res = await mf.dispatchFetch(`http://agent-worker/${path}`, init);
   const text = await res.text();
+  /** @type {unknown} */
   let out = null; try { out = JSON.parse(text); } catch { out = null; }
   ANSWERS.push({ status: res.status, headers: Object.fromEntries(res.headers.entries()), text });
   return { status: res.status, out: out ?? {}, headers: Object.fromEntries(res.headers.entries()) };
 };
+/** @param {Workerd} mf @param {object} body @returns {Promise<Reply>} */
 const runOp = (mf, body) => call(mf, "run", { method: "POST", body: JSON.stringify(withAccount(body)) });
+/** @param {Workerd} mf @param {object} [plane] @param {object} [model] */
 const reset = async (mf, plane = {}, model = {}) => {
   await (await mf.getWorker("plane-mock")).fetch("http://plane/__mock/reset",
     { method: "POST", body: JSON.stringify({ mode: "check", maxPasses: 1, budget: wide, target: "INQ-1",
                                              skill: PACK.version, published: PUBLISHED_WITH_PACK, ...plane }) });
   await (await mf.getWorker("model-mock")).fetch("http://model/__model/reset", { method: "POST", body: JSON.stringify(model) });
 };
-const planeState = async (mf) => (await (await (await mf.getWorker("plane-mock")).fetch("http://plane/__mock/state")).json());
-const modelState = async (mf) => (await (await (await mf.getWorker("model-mock")).fetch("http://model/__model/state")).json());
+/** @param {Workerd} mf @returns {Promise<MockState>} */
+const planeState = async (mf) => /** @type {MockState} the mock's own answer, as its script above writes it */
+  (await (await (await mf.getWorker("plane-mock")).fetch("http://plane/__mock/state")).json());
+/** @param {Workerd} mf @returns {Promise<ModelState>} */
+const modelState = async (mf) => /** @type {ModelState} the mock's own answer, as its script above writes it */
+  (await (await (await mf.getWorker("model-mock")).fetch("http://model/__model/state")).json());
 const base = { run_id: "run-1", store: "scratch", credential: AIK };
 /* The supplied mode's judgements for one pass: plan, collect, compose, dedup (adjust only when a refusal comes). */
+/** @param {unknown[]} [reports] @param {unknown[]} [candidates] @returns {object[]} */
 const J = (reports = [], candidates = []) => [{ targets: [] }, { reports }, { candidates }, {}];
 /* agent-harness R15: a pass that adds nothing new closes the run, so a run meant to go on for its pass limit
    submits a new candidate in every pass: `JN(n)` is n such passes' judgements, each with a candidate of its own name. */
-const JN = (n) => Array.from({ length: n }, (_, i) =>
+/** @param {number} n @returns {object[]} */
+const JN = (n) => Array.from({ length: n }, /** @param {unknown} _ @param {number} i */ (_, i) =>
   J([], [{ kind: "basis-version", name: `pass-${i + 1}`, description: `the reading of pass ${i + 1}, in full` }])).flat();
+/** @type {Set<string>} */
 const OPS_SEEN = new Set();
+/** The first row of an answer's trace at `step`, as `out.trace?.find((x) => x.step === step)` finds it.
+ *  @param {unknown} out @param {string} step @returns {unknown} */
+const rowAt = (out, step) => {
+  const trace = dig(out, "trace");
+  return trace === null || trace === undefined ? undefined : list(trace, "trace").find((x) => dig(x, "step") === step);
+};
+/** A judgement's result as `result.overreach` reads it: what a refusal names, and undefined for a judgement applied.
+ *  @param {JudgementResult} r @returns {string[] | undefined} */
+const overreachOf = (r) => ("overreach" in r ? r.overreach : undefined);
+/** A judgement's result as `result.state` reads it: the state applied, and undefined for a refusal.
+ *  @param {JudgementResult} r @returns {RunState | undefined} */
+const stateOf = (r) => ("state" in r ? r.state : undefined);
+/** @param {Workerd} mf */
 const seen = async (mf) => { for (const l of (await planeState(mf)).log) OPS_SEEN.add(l.op); };
 
 const mf = newMf();
@@ -357,15 +488,16 @@ section("R1 · no plane binding: 503 PLANE_NOT_CONFIGURED, before the body is re
   const a = await call(bare, "run", { method: "POST", body: JSON.stringify(base) });
   const b = await call(bare, "run", { method: "POST", body: "{{{ not json" });
   t("R1: env.PLANE.fetch absent -> 503 PLANE_NOT_CONFIGURED, and an unreadable body gets the same answer (not read)",
-    [a.status, a.out.code, b.status, b.out.code], [503, "PLANE_NOT_CONFIGURED", 503, "PLANE_NOT_CONFIGURED"]);
+    [a.status, dig(a.out, "code"), b.status, dig(b.out, "code")], [503, "PLANE_NOT_CONFIGURED", 503, "PLANE_NOT_CONFIGURED"]);
   t("R1: the refusal has the member's shape: {ok:false, reason, code, detail, worker} with reason equal to code",
-    [a.out.ok, a.out.reason === a.out.code, typeof a.out.detail, a.out.worker], [false, true, "string", "agent-worker"]);
+    [dig(a.out, "ok"), dig(a.out, "reason") === dig(a.out, "code"), typeof dig(a.out, "detail"), dig(a.out, "worker")], [false, true, "string", "agent-worker"]);
   await bare.dispose();
 }
 
 section("R2–R7 · each malformed request refused by its code, in order, with no plane call made");
 {
   await reset(mf);
+  /** @type {[string, string, string | object, number, string][]} */
   const cases = [
     ["R2", "a body that is not JSON", "{{{", 400, "BAD_BODY"],
     ["R3", "run_id absent", { store: "scratch", credential: AIK }, 400, "BAD_RUN_ID"],
@@ -412,37 +544,40 @@ section("R2–R7 · each malformed request refused by its code, in order, with n
   for (const [id, label, body, status, code] of cases) {
     const r = await call(mf, "run", { method: "POST", body: typeof body === "string" ? body
       : JSON.stringify(id === "R6" ? { judgements: [], ...body } : withAccount(body)) });
-    t(`${id}: ${label} -> ${status} ${code}`, [r.status, r.out.code, r.out.reason], [status, code, code]);
+    t(`${id}: ${label} -> ${status} ${code}`, [r.status, dig(r.out, "code"), dig(r.out, "reason")], [status, code, code]);
   }
   t("R2–R7: and not one of those requests reached the plane", (await planeState(mf)).log, []);
 
   const ns = await runOp(mf, { run_id: "r", store: "n".repeat(100), credential: AIK });
   t("R4: NAMESPACE_UNKNOWN carries `asked` cut to 80 characters and `namespaces`, the two in order",
-    [ns.out.asked, ns.out.namespaces], ["n".repeat(80), ["bio", "scratch"]]);
-  t("R4: the set equals the plane's — the REAL plane's own refusal lists the same namespaces", ns.out.namespaces, planeNamespaces);
+    [dig(ns.out, "asked"), dig(ns.out, "namespaces")], ["n".repeat(80), ["bio", "scratch"]]);
+  t("R4: the set equals the plane's — the REAL plane's own refusal lists the same namespaces", dig(ns.out, "namespaces"), planeNamespaces);
   const none = await call(mf, "run", { method: "POST", body: JSON.stringify({ ...base, judgements: [] }) });
   t("R6: NO_ACCOUNT carries capability 'unavailable', and is refused before any plane call (D-260 as K1503 reads it)",
-    [none.status, none.out.code, none.out.capability, (await planeState(mf)).log.length], [409, "NO_ACCOUNT", "unavailable", 0]);
+    [none.status, dig(none.out, "code"), dig(none.out, "capability"), (await planeState(mf)).log.length], [409, "NO_ACCOUNT", "unavailable", 0]);
   const old = await runOp(mf, { ...base, account: ACCOUNTS, claude_accounts: { member: { token: CLAUDE_TOKEN } } });
-  t("R6: a body still carrying claude_accounts is refused BAD_ACCOUNT naming the field", [old.out.code, old.out.field],
+  t("R6: a body still carrying claude_accounts is refused BAD_ACCOUNT naming the field", [dig(old.out, "code"), dig(old.out, "field")],
     ["BAD_ACCOUNT", "claude_accounts"]);
   const over = await runOp(mf, { ...base, turns: 400 });
+  const boundSource = dig(over.out, "bound_source");
   t("R7: SEGMENT_OVER_BOUND names turns_requested, turns_bound and bound_source; refused, never clamped",
-    [over.out.turns_requested, over.out.turns_bound, typeof over.out.bound_source === "string" && over.out.bound_source.length > 0],
+    [dig(over.out, "turns_requested"), dig(over.out, "turns_bound"), typeof boundSource === "string" && boundSource.length > 0],
     [400, 120, true]);
   t("R7: its detail names the CPU ceiling the bound keeps clear of, and no memory ceiling",
-    [/CPU/.test(over.out.detail ?? ""), /MEMORY/i.test(over.out.detail ?? "")], [true, false]);
+    [/CPU/.test(String(dig(over.out, "detail") ?? "")), /MEMORY/i.test(String(dig(over.out, "detail") ?? ""))], [true, false]);
   await reset(mf);
   const omitted = await runOp(mf, { ...base, judgements: J() });
   const exact = await runOp(mf, { ...base, turns: 120, judgements: J() });
   t("R7: `turns` absent means the bound (120 by default), and exactly the bound is accepted",
-    [omitted.out.segment?.turns_requested, omitted.out.segment?.turns_bound, exact.status], [120, 120, 200]);
-  for (const [v, want] of [["40", 40], ["0", 120], ["-5", 120], ["abc", 120]]) {
+    [opt(omitted.out, "segment", "turns_requested"), opt(omitted.out, "segment", "turns_bound"), exact.status], [120, 120, 200]);
+  /** @type {[string, number][]} */
+  const bounds = [["40", 40], ["0", 120], ["-5", 120], ["abc", 120]];
+  for (const [v, want] of bounds) {
     const m = newMf({ MAX_TURNS_PER_SEGMENT: v });
     await reset(m);
     const r = await runOp(m, { ...base, turns: want + 1 });
     t(`R7: env.MAX_TURNS_PER_SEGMENT=${JSON.stringify(v)} -> the bound is ${want} (a positive number, else 120)`,
-      [r.out.code, r.out.turns_bound], ["SEGMENT_OVER_BOUND", want]);
+      [dig(r.out, "code"), dig(r.out, "turns_bound")], ["SEGMENT_OVER_BOUND", want]);
     await m.dispose();
   }
 }
@@ -452,12 +587,12 @@ section("R8 · op=whoami under the credential: silent 502, refused 403 with the 
   await reset(mf, { silent: ["whoami"] });
   const s = await runOp(mf, base);
   t("R8: a silent plane (a body that is not JSON) -> 502 PLANE_SILENT with detail_from_binding",
-    [s.status, s.out.code, typeof s.out.detail_from_binding], [502, "PLANE_SILENT", "string"]);
+    [s.status, dig(s.out, "code"), typeof dig(s.out, "detail_from_binding")], [502, "PLANE_SILENT", "string"]);
   await reset(mf);
   const r = await runOp(mf, { ...base, credential: REVOKED });
   t("R8: a refused credential -> 403 PLANE_REFUSED with run_id, store, plane_status and the plane's body unchanged",
-    [r.status, r.out.reason, r.out.run_id, r.out.store, r.out.plane_status, r.out.plane?.code, r.out.plane?.check,
-     r.out.plane?.translation],
+    [r.status, dig(r.out, "reason"), dig(r.out, "run_id"), dig(r.out, "store"), dig(r.out, "plane_status"), opt(r.out, "plane", "code"), opt(r.out, "plane", "check"),
+     opt(r.out, "plane", "translation")],
     [403, "PLANE_REFUSED", "run-1", "scratch", 403, "AI_CREDENTIAL_REVOKED", "C-29.7",
      "This agent credential has been withdrawn by a member of the group, so it no longer reaches anything here."]);
   t("R8: whoami was the first and only call", (await planeState(mf)).log.map((l) => l.op), ["whoami"]);
@@ -467,22 +602,22 @@ section("R8 · op=whoami under the credential: silent 502, refused 403 with the 
 section("R9 · op=airun: silent, refused, no such run; the record's mode, never the body's");
 {
   await reset(mf, { silent: ["airun"] });
-  t("R9: airun silent -> 502 PLANE_SILENT", [(await runOp(mf, base)).out.code], ["PLANE_SILENT"]);
+  t("R9: airun silent -> 502 PLANE_SILENT", [dig((await runOp(mf, base)).out, "code")], ["PLANE_SILENT"]);
   await reset(mf, { refuse_op: { airun: { body: { ok: true, result: { ok: false, reason: "AI_RUN_NOT_VISIBLE", check: "C-22.9" } } } } });
   const r = await runOp(mf, base);
   t("R9: airun refused (inside `result`) -> 403 PLANE_REFUSED carrying the plane's body",
-    [r.status, r.out.reason, r.out.plane?.result?.reason], [403, "PLANE_REFUSED", "AI_RUN_NOT_VISIBLE"]);
+    [r.status, dig(r.out, "reason"), opt(r.out, "plane", "result", "reason")], [403, "PLANE_REFUSED", "AI_RUN_NOT_VISIBLE"]);
   await reset(mf, { noSession: true });
   const n = await runOp(mf, base);
-  t("R9: no session -> 404 NO_SUCH_RUN with the run id", [n.status, n.out.code, n.out.run_id], [404, "NO_SUCH_RUN", "run-1"]);
+  t("R9: no session -> 404 NO_SUCH_RUN with the run id", [n.status, dig(n.out, "code"), dig(n.out, "run_id")], [404, "NO_SUCH_RUN", "run-1"]);
   await reset(mf, { mode: "investigate" });
   const m = await runOp(mf, { ...base, mode: "check", judgements: J() });
   t("R9: a `mode` in the body has no effect — the record says investigate and the run closes at the gate",
-    [m.out.mode, m.out.ended?.bound], ["investigate", "mode-not-deployed"]);
+    [dig(m.out, "mode"), opt(m.out, "ended", "bound")], ["investigate", "mode-not-deployed"]);
   await reset(mf, { maxPasses: 2, budget: [{ bound: "fetches", allowed: 1, consumed: 1 }] });
   const b = await runOp(mf, { ...base, judgements: J() });
   t("R9: the budget is the record's — a spent `fetches` allowance ends the run before any fan-out",
-    [b.out.ended?.bound, (await planeState(mf)).spawns], ["fetches", 0]);
+    [opt(b.out, "ended", "bound"), (await planeState(mf)).spawns], ["fetches", 0]);
 }
 
 section("R10, R57 · the run's recorded account holder must be the member whose reference arrived");
@@ -491,13 +626,13 @@ section("R10, R57 · the run's recorded account holder must be the member whose 
   const r = await runOp(mf, { ...base, account: ACCOUNTS });
   const st = await planeState(mf);
   t("R10: recorded member:sam, Ruth's reference supplied -> 409 RUN_NAMES_A_DIFFERENT_PAYER with recorded and supplied (ids, never a secret)",
-    [r.status, r.out.code, r.out.recorded, r.out.supplied, JSON.stringify(r.out).includes(CLAUDE_TOKEN)],
+    [r.status, dig(r.out, "code"), dig(r.out, "recorded"), dig(r.out, "supplied"), JSON.stringify(r.out).includes(CLAUDE_TOKEN)],
     [409, "RUN_NAMES_A_DIFFERENT_PAYER", "member:sam", MEMBER, false]);
   t("R10, R57: before any step — only whoami and airun were asked, and nothing was written", st.log.map((l) => l.op), ["whoami", "airun"]);
   t("R10: and no model turn was taken", (await modelState(mf)).calls.length, 0);
   await reset(mf, { payer: "member:sam" });
   const supplied = await runOp(mf, { ...base, account: ACCOUNTS, judgements: J() });
-  t("R10, R57: the stubbed path is held to the same check", [supplied.status, supplied.out.code], [409, "RUN_NAMES_A_DIFFERENT_PAYER"]);
+  t("R10, R57: the stubbed path is held to the same check", [supplied.status, dig(supplied.out, "code")], [409, "RUN_NAMES_A_DIFFERENT_PAYER"]);
   await reset(mf, { payer: "member:sam" });
   const own = await runOp(mf, { ...base, account: { ...ACCOUNTS, member: "member:sam" }, judgements: J() });
   t("R10 (control): the starter's own reference drives", own.status, 200);
@@ -505,44 +640,46 @@ section("R10, R57 · the run's recorded account holder must be the member whose 
   const group = await runOp(mf, { ...base, account: GROUP_ACCOUNT, judgements: J() });
   t("R10, R57 (K1755): the group's API key serving Ruth's act, on Sam's run -> refused the same way: the group key serves "
     + "a member's act, never the team's own",
-    [group.status, group.out.code, group.out.recorded, group.out.supplied, JSON.stringify(group.out).includes(CLAUDE_TOKEN)],
+    [group.status, dig(group.out, "code"), dig(group.out, "recorded"), dig(group.out, "supplied"), JSON.stringify(group.out).includes(CLAUDE_TOKEN)],
     [409, "RUN_NAMES_A_DIFFERENT_PAYER", "member:sam", MEMBER, false]);
   await reset(mf, { payer: "member:sam" });
   const groupOwn = await runOp(mf, { ...base, account: { ...GROUP_ACCOUNT, member: "member:sam" }, judgements: J() });
   t("R10, R57 (control): the group's API key serving Sam's own act on Sam's run drives, still Sam's act",
-    [groupOwn.status, groupOwn.out.claude_account], [200, { available: true, kind: "apikey", level: "group", member: "member:sam" }]);
+    [groupOwn.status, dig(groupOwn.out, "claude_account")], [200, { available: true, kind: "apikey", level: "group", member: "member:sam" }]);
 }
 
 section("R11 · op=airunlog: silent 502, refused 403; resumed_from counts its entries");
 {
   await reset(mf, { silent: ["airunlog"] });
-  t("R11: airunlog silent -> 502 PLANE_SILENT", (await runOp(mf, base)).out.code, "PLANE_SILENT");
+  t("R11: airunlog silent -> 502 PLANE_SILENT", dig((await runOp(mf, base)).out, "code"), "PLANE_SILENT");
   await reset(mf, { refuse_op: { airunlog: { status: 403, body: { ok: false, reason: "AI_RUN_NOT_PRINCIPAL", check: "C-22.12" } } } });
   const r = await runOp(mf, base);
-  t("R11: airunlog refused -> 403 PLANE_REFUSED", [r.status, r.out.reason, r.out.plane?.reason], [403, "PLANE_REFUSED", "AI_RUN_NOT_PRINCIPAL"]);
-  const prior = Array.from({ length: 5 }, (_, i) => ({ seq: i + 1, level: "document", state: "LOOKED_ABSENT", subject: "earlier" }));
+  t("R11: airunlog refused -> 403 PLANE_REFUSED", [r.status, dig(r.out, "reason"), opt(r.out, "plane", "reason")], [403, "PLANE_REFUSED", "AI_RUN_NOT_PRINCIPAL"]);
+  const prior = Array.from({ length: 5 }, /** @param {unknown} _ @param {number} i */ (_, i) => ({ seq: i + 1, level: "document", state: "LOOKED_ABSENT", subject: "earlier" }));
   await reset(mf, { priorLog: prior });
   const c = await runOp(mf, { ...base, judgements: J() });
   t("R11: resumed_from is the number of entries the log holds, and the resume row continues rather than restarting",
-    [c.out.resumed_from, /continuing rather than restarting/.test(c.out.trace?.find((x) => x.step === "resume")?.why ?? "")],
+    [dig(c.out, "resumed_from"), /continuing rather than restarting/.test(String(opt(rowAt(c.out, "resume"), "why") ?? ""))],
     [5, true]);
 
   /* N153: the state op=airun publishes (ai-runs R19) is where a resumed run continues. */
-  const hop = (out) => (out.trace || []).map((x) => `${x.step}>${x.to}`);
+  /** @param {unknown} out @returns {string[]} */
+  const hop = (out) => list(dig(out, "trace") || [], "trace").map((x) => `${dig(x, "step")}>${dig(x, "to")}`);
   /* R91 (R085): a segment also sends one closing tick, `segment_end`, beside its step ticks; this counts step ticks. */
-  const ticks = (st) => st.log.filter((l) => l.op === "airuntick" && !("segment_end" in (l.body || {})));
+  /** @param {MockState} st @returns {PlaneCall[]} */
+  const ticks = (st) => st.log.filter((l) => l.op === "airuntick" && !has(l.body || {}, "segment_end"));
   await reset(mf);
   const fresh = await runOp(mf, { ...base, judgements: J() });
   const freshTicks = ticks(await planeState(mf));
   t("R11: a run whose published state is the empty scratch it opened with starts from the resume row: resume -> plan",
-    [hop(fresh.out).slice(0, 3), /names no step yet/.test(fresh.out.trace?.[1]?.why ?? "")],
+    [hop(fresh.out).slice(0, 3), /names no step yet/.test(String(opt(fresh.out, "trace", 1, "why") ?? ""))],
     [["gate-mode>resume", "resume>plan", "plan>fanout"], true]);
   t("R11: every tick after the gate publishes the table's state at the step it moves to; the gate's publishes none",
-    [freshTicks.length, "state" in (freshTicks[0].body || {}),
-     freshTicks.slice(1).every((k, i) => k.body?.state?.step === fresh.out.trace[i + 1].to)],
-    [fresh.out.trace.length, false, true]);
+    [freshTicks.length, has(dig(freshTicks, 0, "body") || {}, "state"),
+     freshTicks.slice(1).every((k, i) => opt(k.body, "state", "step") === dig(fresh.out, "trace", i + 1, "to"))],
+    [dig(fresh.out, "trace", "length"), false, true]);
   t("R11: the published state carries the table's fields and never the run's mode, target, pass limit or budget",
-    Object.keys(freshTicks[1].body.state).sort(),
+    keysOf(dig(freshTicks, 1, "body", "state")).sort(),
     ["adjusted", "candidates", "composed", "holdings", "pass", "passAdded", "queue", "refusal", "refusedSubmission", "reportsRefused",
      "reports", "rereads", "step", "submission", "targets", "kept", "wrote", "disagreed", "scope"].sort());
 
@@ -552,7 +689,7 @@ section("R11 · op=airunlog: silent 502, refused 403; resumed_from counts its en
   const seg1 = await runOp(mf, { ...base, max_steps: 4, judgements: J(REPORTS) });
   const mid = await planeState(mf);
   t("R11: a segment stopped by its step bound mid-pass leaves the state at the step it did not reach",
-    [hop(seg1.out), seg1.out.ended, mid.state?.step, mid.state?.pass, mid.spawns],
+    [hop(seg1.out), dig(seg1.out, "ended"), opt(mid.state, "step"), opt(mid.state, "pass"), mid.spawns],
     [["gate-mode>resume", "resume>plan", "plan>fanout", "fanout>collect"], null, "collect", 0, 4]);
   const seg2 = await (async () => {
     await (await mf.getWorker("plane-mock")).fetch("http://plane/__mock/reset", { method: "POST", body: JSON.stringify({
@@ -562,14 +699,14 @@ section("R11 · op=airunlog: silent 502, refused 403; resumed_from counts its en
   })();
   const after2 = await planeState(mf);
   t("R11: the next segment continues at that state — resume -> collect, no second fan-out — and finishes the run",
-    [hop(seg2.out).slice(0, 3), after2.spawns, seg2.out.passes, seg2.out.ended?.bound, seg2.out.resumed_from],
+    [hop(seg2.out).slice(0, 3), after2.spawns, dig(seg2.out, "passes"), opt(seg2.out, "ended", "bound"), dig(seg2.out, "resumed_from")],
     [["gate-mode>resume", "resume>collect", "collect>compose"], 0, 1, "completed", mid.runlog.length]);
-  t("R11: …and the resume row says where it continued", /published its state at 'collect'/.test(seg2.out.trace?.[1]?.why ?? ""), true);
+  t("R11: …and the resume row says where it continued", /published its state at 'collect'/.test(String(opt(seg2.out, "trace", 1, "why") ?? "")), true);
 
   await reset(mf, { maxPasses: 1, state: { step: "plan", pass: 1, queue: [] } });
   const done = await runOp(mf, { ...base, judgements: J() });
   t("R11: the pass count is the state's: one pass done of one closes at the resume row, spawning nothing",
-    [hop(done.out), done.out.passes, done.out.ended?.bound, (await planeState(mf)).spawns],
+    [hop(done.out), dig(done.out, "passes"), opt(done.out, "ended", "bound"), (await planeState(mf)).spawns],
     [["gate-mode>resume", "resume>close"], 1, "completed", 0]);
 
   await reset(mf, { mode: "investigate", state: { step: "dedup", pass: 0 } });
@@ -580,34 +717,37 @@ section("R11 · op=airunlog: silent 502, refused 403; resumed_from counts its en
                                              maxPasses: 9, budget: { fetches: { allowed: 1, consumed: 1 } } } });
   const foreign = await runOp(mf, { ...base, judgements: [{ candidates: [] }, {}] });
   t("R11: mode, target, pass limit and budget in a published state have no effect; the record's hold",
-    [foreign.out.mode, foreign.out.target?.id, hop(foreign.out).slice(0, 2), foreign.out.ended?.bound, foreign.out.passes],
+    [dig(foreign.out, "mode"), opt(foreign.out, "target", "id"), hop(foreign.out).slice(0, 2), opt(foreign.out, "ended", "bound"), dig(foreign.out, "passes")],
     ["check", "INQ-1", ["gate-mode>resume", "resume>compose"], "completed", 1]);
 
-  for (const [label, st] of [["a step no row holds", { step: "wat", pass: 0 }], ["the gate", { step: "gate-mode", pass: 0 }],
-                             ["a negative pass", { step: "dedup", pass: -1 }], ["a state that is not an object", "dedup"]]) {
+  /** @type {[string, unknown][]} */
+  const unusable = [["a step no row holds", { step: "wat", pass: 0 }], ["the gate", { step: "gate-mode", pass: 0 }],
+                    ["a negative pass", { step: "dedup", pass: -1 }], ["a state that is not an object", "dedup"]];
+  for (const [label, st] of unusable) {
     await reset(mf, { state: st });
     const r = await runOp(mf, { ...base, judgements: J() });
     t(`R11: a published state naming ${label} is not continued from: resume -> plan, and it says so`,
-      [hop(r.out)[1], /UNDETERMINED|names no step/.test(r.out.trace?.[1]?.why ?? "")], ["resume>plan", true]);
+      [hop(r.out)[1], /UNDETERMINED|names no step/.test(String(opt(r.out, "trace", 1, "why") ?? ""))], ["resume>plan", true]);
   }
   await reset(mf, { state: null });
   const unread = await runOp(mf, { ...base, judgements: J() });
   t("R11: a state the plane cannot read back (null) starts from the resume row, and says so",
-    [hop(unread.out)[1], /publishes no state/.test(unread.out.trace?.[1]?.why ?? "")], ["resume>plan", true]);
+    [hop(unread.out)[1], /publishes no state/.test(String(opt(unread.out, "trace", 1, "why") ?? ""))], ["resume>plan", true]);
 }
 
 section("R12 · the target is the run's context, never a project id");
 {
   await reset(mf, { target: "INQ-R12" });
-  t("R12: an inquiry context's id is the target", (await runOp(mf, { ...base, judgements: J() })).out.target,
+  t("R12: an inquiry context's id is the target", dig((await runOp(mf, { ...base, judgements: J() })).out, "target"),
     { id: "INQ-R12", basis: localize("agent-harness.harness.the_runs_context_question", "the run's context question") });
   await reset(mf, { contextType: "project", target: "PROJ-R12", questions: ["INQ-ONE"] });
   t("R12: a project context's one published question is the target",
-    (await runOp(mf, { ...base, judgements: J() })).out.target?.id, "INQ-ONE");
+    opt((await runOp(mf, { ...base, judgements: J() })).out, "target", "id"), "INQ-ONE");
   await reset(mf, { contextType: "project", target: "PROJ-R12", questions: ["INQ-A", "INQ-B"] });
-  const several = (await runOp(mf, { ...base, judgements: J() })).out.target;
+  const several = dig((await runOp(mf, { ...base, judgements: J() })).out, "target");
   t("R12: several questions -> null, the basis UNDETERMINED and never the project id",
-    [several?.id, /^UNDETERMINED/.test(several?.basis ?? "")], [null, true]);
+    [opt(several, "id"), /^UNDETERMINED/.test(String(opt(several, "basis") ?? ""))], [null, true]);
+  /** @param {RunContext} ctx */
   const at = (ctx) => runContextTarget({ context: ctx });
   t("R12: none, not published, an unread kind and no id -> null, each with an UNDETERMINED basis",
     [at({ type: "project", id: "P", questions: [] }), at({ type: "project", id: "P" }), at({ type: "bundle", id: "B" }),
@@ -621,6 +761,7 @@ section("agent-harness R1 · the rows, their declared edges, and nextStep held t
   t("agent-harness R1: the rows are exactly gate-mode, resume, plan, fanout, collect, compose, dedup, submit, adjust, next-pass, close",
     Object.keys(CONTROL_FLOW), ["gate-mode", "resume", "plan", "fanout", "collect", "compose", "dedup", "submit",
                                 "adjust", "next-pass", "close"]);
+  /** @type {[string, string][]} */
   const illegal = [];
   for (const step of Object.keys(CONTROL_FLOW))
     for (const mode of ["check", "investigate", "", "wat"])
@@ -629,8 +770,8 @@ section("agent-harness R1 · the rows, their declared edges, and nextStep held t
           for (const q of [0, 1, 2]) for (const budget of [null, { fetches: { allowed: 1, consumed: 1 } }])
           for (const resumeAt of [null, "collect", "adjust", "gate-mode", "wat"]) {
             const d = nextStep({ step, mode, pass, maxPasses, refusal, adjusted, budget, resumeAt,
-                                 queue: Array.from({ length: q }, (_, i) => ({ name: `c${i}` })) });
-            if (!CONTROL_FLOW[step].to.includes(d.step) && !(step === "close" && d.step === "close")) illegal.push([step, d.step]);
+                                 queue: Array.from({ length: q }, /** @param {unknown} _ @param {number} i @returns {Json} */ (_, i) => ({ name: `c${i}` })) });
+            if (!must(CONTROL_FLOW[step], step).to.includes(d.step) && !(step === "close" && d.step === "close")) illegal.push([step, d.step]);
           }
   t("agent-harness R1: nextStep never returns a step outside its row's declared `to`, over every combination walked", illegal, []);
   t("agent-harness R1: there is no edge from compose to submit", CONTROL_FLOW.compose.to.includes("submit"), false);
@@ -650,14 +791,14 @@ section("agent-harness R2 · gate-mode is first; an undeployed mode closes mode-
     const r = await runOp(mf, { ...base, judgements: J() });
     const st = await planeState(mf);
     t(`agent-harness R2: mode '${mode}' -> closed at its first step, bound mode-not-deployed, after only the run and log reads`,
-      [r.out.trace?.map((x) => x.step), r.out.ended?.bound, st.log.map((l) => l.op), st.spawns, st.suggested.length],
+      [listOpt(dig(r.out, "trace"), "trace")?.map((x) => dig(x, "step")), opt(r.out, "ended", "bound"), st.log.map((l) => l.op), st.spawns, st.suggested.length],
       /* R91 (R085): the last call is the segment's own `segment_end` tick, after the close. */
       [["gate-mode"], "mode-not-deployed", ["whoami", "airun", "airunlog", "airuntick", "airunclose", "airuntick"], 0, 0]);
-    const why = r.out.trace?.[0]?.why ?? "";
-    t(`agent-harness R2: its why ${MODES[mode] ? "says the table holds it and has not deployed it" : "says the table does not hold the word"}, and names the deployed modes`,
-      [MODES[mode] ? /not deployed yet/.test(why) : /no mode this table knows/.test(why), /deployed now: check/.test(why)],
+    const why = String(opt(r.out, "trace", 0, "why") ?? "");
+    t(`agent-harness R2: its why ${MODES[String(mode)] ? "says the table holds it and has not deployed it" : "says the table does not hold the word"}, and names the deployed modes`,
+      [MODES[String(mode)] ? /not deployed yet/.test(why) : /no mode this table knows/.test(why), /deployed now: check/.test(why)],
       [true, true]);
-    t(`agent-harness R2: …and the close was written (${mode})`, st.ended?.bound, "mode-not-deployed");
+    t(`agent-harness R2: …and the close was written (${mode})`, opt(st.ended, "bound"), "mode-not-deployed");
   }
   t("agent-harness R2, R53 (T46): the first step is gate-mode, and check and plan are deployed while investigate and extract are not",
     /* read with `?.`: a deleted row FAILS this arm instead of killing the suite (found by harness.control E2, T21) */
@@ -669,6 +810,7 @@ section("agent-harness R2 · gate-mode is first; an undeployed mode closes mode-
 
 section("agent-harness R3 · stopBecause: fetches, subsessions, wallclock, then the pass limit");
 {
+  /** @type {JsonObject} */
   const full = { fetches: { allowed: 1, consumed: 1 }, subsessions: { allowed: 1, consumed: 1 }, wallclock: { allowed: 1, consumed: 1 } };
   t("agent-harness R3: the bounds are asked in order fetches, subsessions, wallclock, and the first spent one closes",
     [stopBecause({ budget: full, pass: 0, maxPasses: 3 }),
@@ -684,31 +826,31 @@ section("agent-harness R3 · stopBecause: fetches, subsessions, wallclock, then 
   await reset(mf, { maxPasses: 2 });
   const two = await runOp(mf, { ...base, judgements: JN(2) });
   t("agent-harness R3: the limit is the run's max_passes when positive (2 -> two passes, each counted at next-pass)",
-    [two.out.passes, two.out.trace?.filter((x) => x.step === "next-pass").length, two.out.ended?.bound], [2, 2, "completed"]);
+    [dig(two.out, "passes"), listOpt(dig(two.out, "trace"), "trace")?.filter((x) => dig(x, "step") === "next-pass").length, opt(two.out, "ended", "bound")], [2, 2, "completed"]);
   await reset(mf, { maxPasses: null });
   const dflt = await runOp(mf, { ...base, judgements: JN(3) });
-  t("agent-harness R3: and 3 when the run names none", dflt.out.passes, 3);
+  t("agent-harness R3: and 3 when the run names none", dig(dflt.out, "passes"), 3);
 }
 
 section("agent-harness R4 · judgements taken in order, one per judged row; a judgement reaching control flow refused");
 {
-  const judged = Object.keys(CONTROL_FLOW).filter((s) => CONTROL_FLOW[s].judged);
+  const judged = Object.keys(CONTROL_FLOW).filter((s) => must(CONTROL_FLOW[s], s).judged);
   t("agent-harness R4: the judged rows are plan, collect, compose, dedup, adjust", judged, ["plan", "collect", "compose", "dedup", "adjust"]);
   t("agent-harness R4: the fields a judgement may set are exactly these, and the ones it may not are exactly these",
     [JUDGEABLE, NOT_JUDGEABLE],
     [["targets", "reports", "candidates", "queue", "adjusted", "submission", "level", "observed", "governed", "condition", "disagreements"],
      ["pass", "maxPasses", "step", "budget", "mode", "bound", "run", "store", "target"]]);
   t("agent-harness R4: every NOT_JUDGEABLE field is refused and named, pure",
-    NOT_JUDGEABLE.map((f) => applyJudgement({}, { [f]: 1 }).overreach), NOT_JUDGEABLE.map((f) => [f]));
+    NOT_JUDGEABLE.map((f) => overreachOf(applyJudgement({}, { [f]: 1 }))), NOT_JUDGEABLE.map((f) => [f]));
   t("agent-harness R4: only JUDGEABLE fields are applied; anything else is ignored, not stored",
-    applyJudgement({ pass: 1 }, { candidates: [1], whimsy: 2 }).state, { pass: 1, candidates: [1] });
+    stateOf(applyJudgement({ pass: 1 }, { candidates: [1], whimsy: 2 })), { pass: 1, candidates: [1] });
   await reset(mf);
   const r = await runOp(mf, { ...base, judgements: [{ targets: [] }, { reports: [], target: "INQ-OTHER", mode: "x" }] });
   t("agent-harness R4: through the op, a judgement naming target and mode at collect -> 400 JUDGEMENT_OVERREACH with step and fields",
-    [r.status, r.out.code, r.out.step, r.out.fields], [400, "JUDGEMENT_OVERREACH", "collect", ["target", "mode"]]);
+    [r.status, dig(r.out, "code"), dig(r.out, "step"), dig(r.out, "fields")], [400, "JUDGEMENT_OVERREACH", "collect", ["target", "mode"]]);
   await reset(mf);
   const ok = await runOp(mf, { ...base, judgements: [{ targets: [] }] });
-  t("agent-harness R4: a judged row with no judgement left carries the state on (the run completes)", [ok.status, ok.out.ended?.bound], [200, "completed"]);
+  t("agent-harness R4: a judged row with no judgement left carries the state on (the run completes)", [ok.status, opt(ok.out, "ended", "bound")], [200, "completed"]);
 }
 
 /* ============================================================ what each row does against the plane */
@@ -720,25 +862,26 @@ section("R17 · fanout: one spawn per level, the contract built key by key, 4 su
   const spawns = st.log.filter((l) => l.op === "airunspawn");
   t("R17: one op=airunspawn (half=search) per level", [spawns.length, [...new Set(spawns.map((l) => l.query.half))]], [4, ["search"]]);
   t("R17: the contracts are one per level, in meaning, content, document, internet order",
-    r.out.fanout?.contracts?.map((c) => c.level), ["meaning", "content", "document", "internet"]);
+    listOpt(opt(r.out, "fanout", "contracts"), "contracts")?.map((c) => dig(c, "level")), ["meaning", "content", "document", "internet"]);
   t("R17: each contract has exactly the keys level, run, context, mode, skill, standard_pair, standard, scope, returns",
-    [...new Set((r.out.fanout?.contracts || []).map((c) => Object.keys(c).join(",")))], [SPAWN_KEYS.join(",")]);
-  t("R17: each is scoped [\"meaningrows\"], and the scope is published", [r.out.fanout?.scope,
-    [...new Set((r.out.fanout?.contracts || []).map((c) => JSON.stringify(c.scope)))]], [["meaningrows"], ['["meaningrows"]']]);
-  t("R17: the fanout spends 4 subsessions", st.budget.subsessions.consumed, 4);
+    [...new Set(list(opt(r.out, "fanout", "contracts") || [], "the list read").map((c) => keysOf(c).join(",")))], [SPAWN_KEYS.join(",")]);
+  t("R17: each is scoped [\"meaningrows\"], and the scope is published", [opt(r.out, "fanout", "scope"),
+    [...new Set(list(opt(r.out, "fanout", "contracts") || [], "the list read").map((c) => JSON.stringify(dig(c, "scope"))))]], [["meaningrows"], ['["meaningrows"]']]);
+  t("R17: the fanout spends 4 subsessions", dig(st.budget, "subsessions", "consumed"), 4);
   await reset(mf, { leakBias: true });
   const lens = await runOp(mf, { ...base, judgements: J() });
   t("R17: a payload carrying `bias` -> 502 SPAWN_PAYLOAD_CARRIES_LENS naming the level",
-    [lens.status, lens.out.code, lens.out.level], [502, "SPAWN_PAYLOAD_CARRIES_LENS", "meaning"]);
+    [lens.status, dig(lens.out, "code"), dig(lens.out, "level")], [502, "SPAWN_PAYLOAD_CARRIES_LENS", "meaning"]);
   await reset(mf, { noPayload: true });
   const none = await runOp(mf, { ...base, judgements: J() });
-  t("R17: no payload -> 502 SPAWN_PAYLOAD_MISSING", [none.status, none.out.code], [502, "SPAWN_PAYLOAD_MISSING"]);
+  t("R17: no payload -> 502 SPAWN_PAYLOAD_MISSING", [none.status, dig(none.out, "code")], [502, "SPAWN_PAYLOAD_MISSING"]);
   await reset(mf, { refuse_op: { airunspawn: { status: 403, body: { ok: false, reason: "AI_BEYOND_TASK_SCOPE", check: "C-29.9" } } } });
   const ref = await runOp(mf, { ...base, judgements: J() });
-  t("R17: a refused spawn -> 403 PLANE_REFUSED with the plane's body", [ref.status, ref.out.reason, ref.out.plane?.reason],
+  t("R17: a refused spawn -> 403 PLANE_REFUSED with the plane's body", [ref.status, dig(ref.out, "reason"), opt(ref.out, "plane", "reason")],
     [403, "PLANE_REFUSED", "AI_BEYOND_TASK_SCOPE"]);
   const { spawnContracts } = await import("../../agent-harness/src/subsession.mjs");
-  const cs = spawnContracts({ run: "r", context: { type: "inquiry", id: "I" } }).contracts;
+  const made = spawnContracts({ run: "r", context: { type: "inquiry", id: "I" } });
+  const cs = must("contracts" in made ? made.contracts : undefined, "the contracts");
   t("R17: the contracts are frozen and share no object", [cs.every((c) => Object.isFrozen(c) && Object.isFrozen(c.context)),
     new Set(cs.map((c) => c.context)).size, new Set(cs.map((c) => c.returns)).size], [true, 4, 4]);
 }
@@ -756,9 +899,9 @@ section("R18 · fanout, the internet level: one op=capturerequest per judged tar
     [{ run: "run-1", target: "INQ-R18", address: "https://example.org/a" },
      { run: "run-1", target: "INQ-R18", address: "https://example.org/b" },
      { run: "run-1", target: "INQ-R18", address: "http://localhost/x" }]);
-  t("R18: each refusal is published", (r.out.refusals || []).filter((x) => x.at === "capturerequest").map((x) => x.code),
+  t("R18: each refusal is published", list(dig(r.out, "refusals") || [], "the list read").filter((x) => dig(x, "at") === "capturerequest").map((x) => dig(x, "code")),
     ["CAPTURE_REQUEST_NOT_PUBLIC"]);
-  t("R18: one fetch is spent per request", st.budget.fetches.consumed, 3);
+  t("R18: one fetch is spent per request", dig(st.budget, "fetches", "consumed"), 3);
 }
 
 section("R19 · collect: every report held to agent-harness R5; each cited address re-read by address");
@@ -770,22 +913,22 @@ section("R19 · collect: every report held to agent-harness R5; each cited addre
     { level: "document", state: "partial", observed_at: "log:3", citations: [{ address: "bundle:a" }] },
   ];
   const r = await runOp(mf, { ...base, judgements: J(reports) });
-  const reads = (await planeState(mf)).log.filter((l) => l.op === "meaningrows" && Array.isArray(l.body?.ids));
+  const reads = (await planeState(mf)).log.filter((l) => l.op === "meaningrows" && Array.isArray(opt(l.body, "ids")));
   t("R19: a refused report is published in reports_refused with its level and code, and never becomes an absence",
-    [r.out.reports_refused?.map((x) => [x.level, x.code]), r.out.reports_taken,
-     (await planeState(mf)).suggested.some((s) => s.name === "level-empty-content")],
+    [listOpt(dig(r.out, "reports_refused"), "reports_refused")?.map((x) => [dig(x, "level"), dig(x, "code")]), dig(r.out, "reports_taken"),
+     (await planeState(mf)).suggested.some((s) => dig(s, "name") === "level-empty-content")],
     [[["content", "REPORT_UNKNOWN_FIELD"]], 2, false]);
   t("R19: each DISTINCT cited address re-read once through op=meaningrows (rows=leg, ids=[address])",
-    reads.map((l) => [l.query.rows, l.body.ids]), [["leg", ["bundle:a"]], ["leg", ["bundle:b"]]]);
-  t("R19: citations_reread counts reads that answered", r.out.citations_reread, 2);
+    reads.map((l) => [l.query.rows, dig(l.body, "ids")]), [["leg", ["bundle:a"]], ["leg", ["bundle:b"]]]);
+  t("R19: citations_reread counts reads that answered", dig(r.out, "citations_reread"), 2);
   await reset(mf);
   const many = await runOp(mf, { ...base, judgements: J([{ level: "meaning", state: "PRESENT", observed_at: "log:1",
-    citations: Array.from({ length: 20 }, (_, i) => ({ address: `bundle:${i}` })) },
+    citations: Array.from({ length: 20 }, /** @param {unknown} _ @param {number} i */ (_, i) => ({ address: `bundle:${i}` })) },
     { level: "content", state: "PRESENT", observed_at: "log:2", citations: [{ address: "bundle:extra" }] }]) });
-  t("R19: at most 20 addresses are re-read", many.out.citations_reread, 20);
+  t("R19: at most 20 addresses are re-read", dig(many.out, "citations_reread"), 20);
   await reset(mf, { refuse_op: { meaningrows: { body: { ok: true, result: await meaningRowsUnknownArm() } } } });
   const refused = await runOp(mf, { ...base, judgements: J([reports[0]]) });
-  t("R19: a read that did not answer is not counted", refused.out.citations_reread, 0);
+  t("R19: a read that did not answer is not counted", dig(refused.out, "citations_reread"), 0);
 }
 
 section("agent-harness R5 · the report contract, each breach refused by its own code");
@@ -817,7 +960,7 @@ section("agent-harness R5 · the report contract, each breach refused by its own
     [null, null]);
   t("agent-harness R5: at the bounds exactly (20 citations of 200 characters, a 500-character summary) is accepted, inside REPORT_MAX_BYTES",
     checkReport({ ...good, summary: "s".repeat(SUMMARY_MAX),
-      citations: Array.from({ length: CITATIONS_MAX }, (_, i) => ({ address: String(i).padEnd(ADDRESS_MAX, "x") })) }), null);
+      citations: Array.from({ length: CITATIONS_MAX }, /** @param {unknown} _ @param {number} i */ (_, i) => ({ address: String(i).padEnd(ADDRESS_MAX, "x") })) }), null);
   t("agent-harness R5: the whole-report ceiling is REPORT_MAX_BYTES", REPORT_MAX_BYTES > SUMMARY_MAX + CITATIONS_MAX * ADDRESS_MAX, true);
   t("agent-harness R5: the states are D-129's five", Object.keys(REPORT_STATES), ["NEVER_LOOKED", "LOOKED_ABSENT", "LOOKED_INDETERMINATE", "PRESENT", "partial"]);
 }
@@ -831,15 +974,15 @@ section("R21 · collect, holdings: each citation resolved to its document by add
   t("R21: each cited address looked up as a held bundle (op=search, id:\"…\") and read through op=versionchain",
     [st.log.filter((l) => l.op === "search").map((l) => l.query.q), st.log.filter((l) => l.op === "versionchain").map((l) => l.query.address)],
     [['id:"https://example.org/cal"', 'id:"bundle:x"'], ["https://example.org/cal", "bundle:x"]]);
-  t("R21: an item with no chain counts as itself", [r.out.holdings?.documents, r.out.holdings?.unchained], [0, 2]);
+  t("R21: an item with no chain counts as itself", [opt(r.out, "holdings", "documents"), opt(r.out, "holdings", "unchained")], [0, 2]);
   /* N458 (K899 (1)): the reason a member reads for a cited record that names no source address says "record". */
   // fixtures-contract: control-plane ask-wire
   await reset(mf, { refuse_op: { search: { body: { ok: true, result: { hits: [{ bundle_id: "bundle:x" }] } } } } });
   const noSource = await runOp(mf, { ...base, judgements: J([{ level: "document", state: "PRESENT", observed_at: "log:1",
     citations: [{ address: "bundle:x" }] }]) });
   t("R21: a cited record that names no source address is read through no chain, counted as itself, and its reason says so",
-    [(await planeState(mf)).log.filter((l) => l.op === "versionchain").length, noSource.out.holdings?.unchained,
-     noSource.out.holdings?.unchained_items?.[0]?.reason],
+    [(await planeState(mf)).log.filter((l) => l.op === "versionchain").length, opt(noSource.out, "holdings", "unchained"),
+     opt(noSource.out, "holdings", "unchained_items")?.[0]?.reason],
     [0, 1, localize("agent-steps.work.the_cited_record_names_no_source", "the cited record names no source address, so no version chain can hold it")]);
   const h = documentHoldings([
     { citation: "b1", bundle: "b1", address: "https://x/cal", chain: { address_norm: "x/cal", total: 3, versions: [{ bundle_id: "b1" }, { bundle_id: "b2" }] } },
@@ -853,7 +996,7 @@ section("R21 · collect, holdings: each citation resolved to its document by add
   const u = await runOp(mf, { ...base, judgements: J([{ level: "document", state: "PRESENT", observed_at: "log:1",
     citations: [{ address: "https://example.org/cal" }] }]) });
   t("R21: a refused read leaves that citation's document UNDETERMINED, and published",
-    [u.out.holdings?.undetermined, u.out.holdings?.documents, (u.out.refusals || []).some((x) => x.code === "VERSION_CHAIN_NO_SUCH_VERSION")],
+    [opt(u.out, "holdings", "undetermined"), opt(u.out, "holdings", "documents"), list(dig(u.out, "refusals") || [], "the list read").some((x) => x.code === "VERSION_CHAIN_NO_SUCH_VERSION")],
     [1, 0, true]);
 }
 
@@ -868,7 +1011,7 @@ section("R22 · compose: one meaning read; its note never a false zero; level-em
   const st = await planeState(mf);
   const reads = st.log.filter((l) => l.op === "meaningrows" && !l.body);
   t("R22: compose makes one op=meaningrows read at rows=leg, and its note counts the rows",
-    [reads.map((l) => l.query.rows), /^2 meaning-grain row\(s\) queried at the 'leg' grain/.test(r.out.trace?.find((x) => x.step === "compose")?.note ?? "")],
+    [reads.map((l) => l.query.rows), /^2 meaning-grain row\(s\) queried at the 'leg' grain/.test(String(opt(rowAt(r.out, "compose"), "note") ?? ""))],
     [["leg"], true]);
   const le = st.log.find((l) => l.op === "suggest" && l.body?.kind === "level-empty")?.body ?? {};
   t("R22: one level-empty candidate per LOOKED_ABSENT level: level in the suggestion spelling, its name, observed_at, the run's target",
@@ -880,11 +1023,11 @@ section("R22 · compose: one meaning read; its note never a false zero; level-em
   await reset(mf, { refuse_op: { meaningrows: { body: { ok: true, result: await meaningRowsUnknownArm() } } } });
   const refused = await runOp(mf, { ...base, judgements: J() });
   t("R22: a refused read -> the note says the meaning layer was NOT READ, never zero",
-    [/NOT READ/.test(refused.out.trace?.find((x) => x.step === "compose")?.note ?? ""),
-     /^0 meaning-grain/.test(refused.out.trace?.find((x) => x.step === "compose")?.note ?? "")], [true, false]);
+    [/NOT READ/.test(String(opt(rowAt(refused.out, "compose"), "note") ?? "")),
+     /^0 meaning-grain/.test(String(opt(rowAt(refused.out, "compose"), "note") ?? ""))], [true, false]);
   await reset(mf, { refuse_op: { meaningrows: { body: { ok: true, result: { ok: true, arm: "leg" } } } } });
   const norows = await runOp(mf, { ...base, judgements: J() });
-  t("R22: no rows list -> UNDETERMINED", /UNDETERMINED/.test(norows.out.trace?.find((x) => x.step === "compose")?.note ?? ""), true);
+  t("R22: no rows list -> UNDETERMINED", /UNDETERMINED/.test(String(opt(rowAt(norows.out, "compose"), "note") ?? "")), true);
 }
 
 section("R23 · dedup before any write: held names on the target dropped; others go on uncompared");
@@ -900,12 +1043,12 @@ section("R23 · dedup before any write: held names on the target dropped; others
   t("R23: the candidate aimed at the target whose name is held was dropped; the others went on",
     st.log.filter((l) => l.op === "suggest").map((l) => `${l.body.name}@${l.body.target}`), ["fresh@INQ-R23", "held@INQ-OTHER"]);
   t("R23: the note counts the candidates aimed at another question as not compared",
-    /1 named a question other than the run's target and were NOT compared/.test(r.out.trace?.find((x) => x.step === "dedup")?.note ?? ""), true);
+    /1 named a question other than the run's target and were NOT compared/.test(String(opt(rowAt(r.out, "dedup"), "note") ?? "")), true);
   await reset(mf, { target: "INQ-R23", refuse_op: { basisversions: { status: 403, body: { ok: false, reason: "AI_BEYOND_TASK_SCOPE", check: "C-29.9" } } } });
   const refused = await runOp(mf, { ...base, judgements: J([], cands.slice(0, 2)) });
   t("R23: a refused read sends every candidate on, and the note says they were compared against nothing",
     [(await planeState(mf)).log.filter((l) => l.op === "suggest").length,
-     /compared its 2 candidate\(s\) against NOTHING/.test(refused.out.trace?.find((x) => x.step === "dedup")?.note ?? "")], [2, true]);
+     /compared its 2 candidate\(s\) against NOTHING/.test(String(opt(rowAt(refused.out, "dedup"), "note") ?? ""))], [2, true]);
 }
 
 section("R24 · submit: one candidate at a time, as formed; a refusal to adjust; verbatim resubmits counted");
@@ -917,19 +1060,19 @@ section("R24 · submit: one candidate at a time, as formed; a refusal to adjust;
   const st = await planeState(mf);
   t("R24: each candidate its own op=suggest with the run and the target, each followed by its own tick",
     [st.log.filter((l) => l.op === "suggest").map((l) => [l.body.name, l.body.run, l.body.target]),
-     st.log.map((l) => l.op).filter((o, i, a) => o === "suggest" && a[i + 1] === "airuntick").length, r.out.submitted],
+     st.log.map((l) => l.op).filter((o, i, a) => o === "suggest" && a[i + 1] === "airuntick").length, dig(r.out, "submitted")],
     [[["a", "run-1", "INQ-R24"], ["b", "run-1", "INQ-R24"]], 2, 2]);
   await reset(mf, { target: "INQ-R24", refuse: { v1: "SUGGEST_UNWRITABLE_STATE" } });
   const f = await runOp(mf, { ...base, judgements: [...J([], [{ kind: "basis-version", name: "v1",
     description: "a reading the plane refuses" }]), { submission: { kind: "basis-version", name: "v1", description: "changed words, in full" } }] });
-  t("R24: a refusal goes to adjust", (f.out.trace || []).some((x) => x.step === "submit" && x.to === "adjust"), true);
+  t("R24: a refusal goes to adjust", list(dig(f.out, "trace") || [], "the list read").some((x) => x.step === "submit" && x.to === "adjust"), true);
   /* The plane's F10 keys a verbatim resubmit on the canonical submission: the same bytes formed again in a later
      pass (a second segment no longer re-forms them: it continues at the published state, R11). */
   await reset(mf, { target: "INQ-R24", maxPasses: 2 });
   const same = () => J([], [{ kind: "basis-version", name: "v1", description: "TBD" }]);
   const again = await runOp(mf, { ...base, judgements: [...same(), {}, ...same(), {}] });
   t("R24: a verbatim resubmit the plane reports (repeated: true) is counted in verbatim_resubmits",
-    [again.out.verbatim_resubmits, (await planeState(mf)).repeats, again.out.passes], [1, [1], 2]);
+    [dig(again.out, "verbatim_resubmits"), (await planeState(mf)).repeats, dig(again.out, "passes")], [1, [1], 2]);
 }
 
 section("R25 · adjust: resend only changed bytes; an unchanged submission dropped, the rest still written");
@@ -940,12 +1083,12 @@ section("R25 · adjust: resend only changed bytes; an unchanged submission dropp
     description: "the reading behind it in the queue" }]), { submission: { ...same, description: "a reading the plane refuses" } }] });
   const st = await planeState(mf);
   t("R25: the unchanged submission is dropped and never resent, and the next candidate is still written",
-    [st.log.filter((l) => l.op === "suggest").map((l) => l.body.name), r.out.adjusted, st.suggested.map((s) => s.name)],
+    [st.log.filter((l) => l.op === "suggest").map((l) => l.body.name), dig(r.out, "adjusted"), st.suggested.map((s) => s.name)],
     [["v1", "v2"], 0, ["v2"]]);
   await reset(mf, { target: "INQ-R25", boilerplate: ["TBD"] });
   const c = await runOp(mf, { ...base, judgements: [...J([], [{ kind: "basis-version", name: "v1", description: "TBD" }]),
     { submission: { kind: "basis-version", name: "v1", description: "what changed, and why, in full" } }] });
-  t("R25: a changed submission is resent, once", [(await planeState(mf)).log.filter((l) => l.op === "suggest").length, c.out.adjusted,
+  t("R25: a changed submission is resent, once", [(await planeState(mf)).log.filter((l) => l.op === "suggest").length, dig(c.out, "adjusted"),
     (await planeState(mf)).suggested.map((s) => s.name)], [2, 1, ["v1"]]);
 }
 
@@ -957,7 +1100,7 @@ section("R26 · after every step one tick: the spend, and an entry only when the
   const st = await planeState(mf);
   /* R91 (R085): beside the segment's one closing `segment_end` tick, which is no step's. */
   const ticks = st.log.filter((l) => l.op === "airuntick" && !("segment_end" in (l.body || {})));
-  t("R26: one op=airuntick per step", ticks.length, (r.out.trace || []).length);
+  t("R26: one op=airuntick per step", ticks.length, list(dig(r.out, "trace") || [], "the list read").length);
   t("R26: only the two steps whose judgement stated a look sent an entry; no entry carries NEVER_LOOKED",
     [ticks.filter((l) => (l.body.log || []).length).map((l) => l.body.log[0].subject), ticks.flatMap((l) => l.body.log || []).filter((e) => e.state === "NEVER_LOOKED").length],
     [["plan -> fanout", "compose -> dedup"], 0]);
@@ -966,18 +1109,18 @@ section("R26 · after every step one tick: the spend, and an entry only when the
     [Object.keys(e), e.state, e.level, e.detail.length <= 500], [["level", "subject", "state", "governed", "condition", "terminal", "bound", "detail"], "LOOKED_ABSENT", "meaning", true]);
   const p = ticks.find((l) => (l.body.log || []).length && l.body.log[0].subject === "plan -> fanout").body.log[0];
   t("R26: a step judged PRESENT is logged LOOKED_INDETERMINATE with the reason stated, counted in present_unbacked",
-    [p.state, p.detail.startsWith("the model judged PRESENT"), r.out.present_unbacked], ["LOOKED_INDETERMINATE", true, 1]);
+    [p.state, p.detail.startsWith("the model judged PRESENT"), dig(r.out, "present_unbacked")], ["LOOKED_INDETERMINATE", true, 1]);
   t("R26: runtime = the plane calls of that step + 1 (fanout: 4 spawns, + the tick)",
-    ticks.map((l) => l.body.consume.runtime)[(r.out.trace || []).findIndex((x) => x.step === "fanout")], 5);
-  t("R26: logged counts what the plane appended", r.out.logged, 2);
+    ticks.map((l) => l.body.consume.runtime)[list(dig(r.out, "trace") || [], "the list read").findIndex((x) => x.step === "fanout")], 5);
+  t("R26: logged counts what the plane appended", dig(r.out, "logged"), 2);
   await reset(mf);
   const bad = await runOp(mf, { ...base, judgements: [{ targets: [], observed: "NEVER_LOOKED" }] });
   t("R26: a judgement stating NEVER_LOOKED is no look — no entry is sent, so none is refused",
-    [bad.out.log_refused, bad.out.logged], [[], 0]);
+    [dig(bad.out, "log_refused"), dig(bad.out, "logged")], [[], 0]);
   await reset(mf, { budget: [{ bound: "runtime", allowed: 4 }] });
   const ended = await runOp(mf, { ...base, judgements: J() });
   t("R26: when a tick reports the run ended, the segment stops and ended.by is the plane's own exit",
-    [ended.out.ended?.bound, ended.out.ended?.by, (await planeState(mf)).log.filter((l) => l.op === "airunclose").length],
+    [opt(ended.out, "ended", "bound"), opt(ended.out, "ended", "by"), (await planeState(mf)).log.filter((l) => l.op === "airunclose").length],
     ["runtime", "the plane's own exit", 0]);
   const stub = stepLog({ step: "plan", level: "meaning", observed: "LOOKED_ABSENT" }, { step: "fanout", why: "w".repeat(900) });
   t("R26: detail is cut at 500 characters", stub.detail.length, 500);
@@ -988,7 +1131,7 @@ section("R26 · an entry the plane refuses is in log_refused and refusals, and n
   await reset(mf, { refuseEntries: { ok: false, code: "AI_RUN_CONDITION_UNKNOWN", check: "C-22.4" } });
   const r = await runOp(mf, { ...base, judgements: [{ targets: [], observed: "LOOKED_INDETERMINATE", condition: "odd" }] });
   t("R26: the refused entry is named with its step in log_refused and in refusals; logged stays 0",
-    [r.out.log_refused?.map((x) => [x.step, x.code, x.check]), (r.out.refusals || []).filter((x) => x.at === "airuntick.log").length, r.out.logged],
+    [r.out.log_refused?.map((x) => [x.step, x.code, x.check]), list(dig(r.out, "refusals") || [], "the list read").filter((x) => x.at === "airuntick.log").length, dig(r.out, "logged")],
     [[["plan", "AI_RUN_CONDITION_UNKNOWN", "C-22.4"]], 1, 0]);
 }
 
@@ -996,7 +1139,7 @@ section("R49 · the state a tick publishes stays within ai-runs' AI_RUN_STATE_MA
 {
   /* The figure ai-runs R45 provides; the member reads the name from ai-runs' own file (below), never this number. */
   const LIMIT = 262144;
-  const big = (n, ch = "x") => Array.from({ length: n }, (_, i) =>
+  const big = (n, ch = "x") => Array.from({ length: n }, /** @param {unknown} _ @param {number} i */ (_, i) =>
     ({ kind: "basis-version", name: `c${i}`, description: ch.repeat(4000) }));
   const small = { step: "submit", pass: 1, queue: [{ name: "a" }], candidates: [{ name: "a" }] };
   const fits = publishableState(small, LIMIT);
@@ -1027,24 +1170,24 @@ section("R49 · the state a tick publishes stays within ai-runs' AI_RUN_STATE_MA
     const st = await planeState(mf);
     const states = st.log.filter((l) => l.op === "airuntick" && l.body?.state).map((l) => l.body.state);
     t("R49: through the op, no tick carried a state over the ceiling and none was refused for it; the run completed",
-      [states.every((x) => stateBytes(x) <= CEILING), (r.out.refusals || []).filter((x) => x.code === "AI_RUN_STATE_TOO_LARGE").length,
-       r.out.ended?.bound], [true, 0, "completed"]);
+      [states.every((x) => stateBytes(x) <= CEILING), list(dig(r.out, "refusals") || [], "the list read").filter((x) => x.code === "AI_RUN_STATE_TOO_LARGE").length,
+       opt(r.out, "ended", "bound")], [true, 0, "completed"]);
     t("R49: the tick whose state would not fit published the pass restarted at plan, and the step's trace says so",
       [states.some((x) => x.step === "plan" && x.candidates === null && x.queue === null),
-       (r.out.trace || []).some((x) => /ai-runs R45/.test(x.note ?? ""))], [true, true]);
+       list(dig(r.out, "trace") || [], "the list read").some((x) => /ai-runs R45/.test(x.note ?? ""))], [true, true]);
   }
 
   /* A tick refused AI_RUN_STATE_TOO_LARGE is a refusal, recorded, and never the plane failing. */
   const refusedTick = { ok: true, result: (await tickStateTooLarge()).answer };
   await reset(mf, { refuse_op: { airuntick: { body: refusedTick } } });
   const r = await runOp(mf, { ...base, judgements: J() });
-  const at = (r.out.refusals || []).filter((x) => x.at === "airuntick");
+  const at = list(dig(r.out, "refusals") || [], "the list read").filter((x) => x.at === "airuntick");
   t("R49: a tick refused AI_RUN_STATE_TOO_LARGE is in refusals at airuntick with its code, its check and the plane's body",
-    [at.length, at.length === (r.out.trace || []).length, [...new Set(at.map((x) => `${x.code} ${x.check}`))],
+    [at.length, at.length === list(dig(r.out, "trace") || [], "the list read").length, [...new Set(at.map((x) => `${x.code} ${x.check}`))],
      JSON.stringify(at[0]?.plane) === JSON.stringify(refusedTick)],
-    [(r.out.trace || []).length, true, ["AI_RUN_STATE_TOO_LARGE C-22.18"], true]);
+    [list(dig(r.out, "trace") || [], "the list read").length, true, ["AI_RUN_STATE_TOO_LARGE C-22.18"], true]);
   t("R49: …and never read as a failure of the plane: 200, no PLANE_SILENT or PLANE_REFUSED, the table still closes the run",
-    [r.status, r.out.ok, r.out.ended, r.out.logged], [200, true, { bound: "completed", by: "the table" }, 0]);
+    [r.status, dig(r.out, "ok"), dig(r.out, "ended"), dig(r.out, "logged")], [200, true, { bound: "completed", by: "the table" }, 0]);
 }
 
 section("R27 · close: op=airunclose names the bound; ended only when the plane accepted; max_steps");
@@ -1053,18 +1196,18 @@ section("R27 · close: op=airunclose names the bound; ended only when the plane 
   const r = await runOp(mf, { ...base, judgements: J() });
   const st = await planeState(mf);
   t("R27: op=airunclose names the table's bound, and ended is {bound, by: 'the table'}",
-    [st.log.filter((l) => l.op === "airunclose").map((l) => l.body.bound), r.out.ended], [["completed"], { bound: "completed", by: "the table" }]);
+    [st.log.filter((l) => l.op === "airunclose").map((l) => l.body.bound), dig(r.out, "ended")], [["completed"], { bound: "completed", by: "the table" }]);
   await reset(mf, { refuseClose: true });
   const refused = await runOp(mf, { ...base, judgements: J() });
-  t("R27: a refused close -> ended null, the refusal published", [refused.out.ended, (refused.out.refusals || []).some((x) => x.at === "airunclose")],
+  t("R27: a refused close -> ended null, the refusal published", [dig(refused.out, "ended"), list(dig(refused.out, "refusals") || [], "the list read").some((x) => x.at === "airunclose")],
     [null, true]);
   await reset(mf);
   const short = await runOp(mf, { ...base, judgements: J(), max_steps: 3 });
   t("R27: max_steps bounds one invocation and is never reported as a run's bound",
-    [(short.out.trace || []).length, short.out.ended, (await planeState(mf)).log.some((l) => l.op === "airunclose")], [3, null, false]);
+    [list(dig(short.out, "trace") || [], "the list read").length, dig(short.out, "ended"), (await planeState(mf)).log.some((l) => l.op === "airunclose")], [3, null, false]);
   await reset(mf, { maxPasses: 200, budget: [{ bound: "subsessions", allowed: 100000 }, { bound: "runtime", allowed: 100000 }] });
   const capped = await runOp(mf, { ...base, judgements: JN(150), max_steps: 5000 });
-  t("R27: max_steps is at most 400", (capped.out.trace || []).length, 400);
+  t("R27: max_steps is at most 400", list(dig(capped.out, "trace") || [], "the list read").length, 400);
 }
 
 /* ============================================================ the answer */
@@ -1078,8 +1221,8 @@ section("R28 · the 200 answer carries exactly its fields");
       "verbatim_resubmits", "resumed_from", "target", "fanout", "reports_taken", "reports_refused", "citations_reread",
       "holdings", "budget", "segment", "plane_says", "principal", "principal_source", "plane", "worker"]);
   t("R28: ok, stage, target {id, basis}, fanout {of_pass, levels, scope, contracts}, plane_says, plane and worker",
-    [r.out.ok, r.out.stage, Object.keys(r.out.target), Object.keys(r.out.fanout), Object.keys(r.out.plane_says),
-     r.out.plane, r.out.worker],
+    [dig(r.out, "ok"), dig(r.out, "stage"), Object.keys(dig(r.out, "target")), Object.keys(dig(r.out, "fanout")), Object.keys(dig(r.out, "plane_says")),
+     dig(r.out, "plane"), dig(r.out, "worker")],
     [true, "harness", ["id", "basis"], ["of_pass", "levels", "scope", "contracts"], ["token_class", "store", "session"],
      { version: "plane-test", op: "whoami" }, { name: "agent-worker", version: "req-test" }]);
   /* R99: the wallclock bound is measured, so its consumption is the segment's elapsed milliseconds, not zero. */
@@ -1096,41 +1239,41 @@ section("R29 · claude_account and principal");
 {
   await reset(mf);
   const a = await runOp(mf, { ...base, judgements: J(), account: ACCOUNTS });
-  t("R29: the member's reference arrived -> {available: true, kind, level, member}, never the secret", a.out.claude_account,
+  t("R29: the member's reference arrived -> {available: true, kind, level, member}, never the secret", dig(a.out, "claude_account"),
     { available: true, kind: "apikey", level: "member", member: MEMBER });
   await reset(mf);
   const s = await runOp(mf, { ...base, judgements: J(), account: SIGNIN });
   t("R6, R29 (T38): the member's own sign-in is carried and named as one, at the member level, for that member",
-    [s.status, s.out.claude_account], [200, { available: true, kind: "signin", level: "member", member: MEMBER }]);
+    [s.status, dig(s.out, "claude_account")], [200, { available: true, kind: "signin", level: "member", member: MEMBER }]);
   await reset(mf);
   const sb = await runOp(mf, { ...base, judgements: J(), account: { kind: "signin", level: "member", member: MEMBER, secret: SIGNIN_TOKEN } });
   t("R6 (T38): a sign-in with no suggestions field is carried, the switch read as off (R56)",
-    [sb.status, sb.out.claude_account?.kind], [200, "signin"]);
+    [sb.status, opt(sb.out, "claude_account", "kind")], [200, "signin"]);
   await reset(mf);
   const st = await runOp(mf, { ...base, judgements: J(), account: { ...SIGNIN, suggestions: true } });
   t("R6 (T46): a sign-in with suggestions true is carried (the sign-in's own switch, no longer refused)",
-    [st.status, st.out.claude_account?.kind], [200, "signin"]);
+    [st.status, opt(st.out, "claude_account", "kind")], [200, "signin"]);
   await reset(mf, { payer: "member:sam" });
   const ss = await runOp(mf, { ...base, judgements: J(), account: SIGNIN });
   t("R10 (T38): Ruth's sign-in on Sam's run is refused as any account serving another member's act",
-    [ss.status, ss.out.code, ss.out.recorded, ss.out.supplied], [409, "RUN_NAMES_A_DIFFERENT_PAYER", "member:sam", MEMBER]);
+    [ss.status, dig(ss.out, "code"), dig(ss.out, "recorded"), dig(ss.out, "supplied")], [409, "RUN_NAMES_A_DIFFERENT_PAYER", "member:sam", MEMBER]);
   await reset(mf);
   const g = await runOp(mf, { ...base, judgements: J(), account: GROUP_ACCOUNT });
   t("R29 (K1755): the group's API key is named at its level, with the member whose act it serves, never the secret",
-    [g.out.claude_account, JSON.stringify(g.out).includes(CLAUDE_TOKEN)],
+    [dig(g.out, "claude_account"), JSON.stringify(g.out).includes(CLAUDE_TOKEN)],
     [{ available: true, kind: "apikey", level: "group", member: MEMBER }, false]);
   const n = await call(mf, "run", { method: "POST", body: JSON.stringify({ ...base, judgements: J() }) });
   t("R29: with none, the answer is never a 200: R6 refused it before any step, {available: false} never reaches the wire",
-    [n.status, n.out.code, "claude_account" in n.out], [409, "NO_ACCOUNT", false]);
+    [n.status, dig(n.out, "code"), "claude_account" in n.out], [409, "NO_ACCOUNT", false]);
   t("R29: principal is null and principal_source states no op an ai credential may call publishes it",
-    [a.out.principal, /no read op an ai credential may call states its own principal/.test(a.out.principal_source)], [null, true]);
+    [dig(a.out, "principal"), /no read op an ai credential may call states its own principal/.test(dig(a.out, "principal_source"))], [null, true]);
 }
 
 section("R30, R31 · GET /version; anything else 404 UNKNOWN");
 {
   const v = await call(mf, "version", { method: "GET" });
   t("R30, R58: GET /version -> 200 {ok, name, version: env.VERSION} and the one statement of when model turns run",
-    [v.status, v.out.ok, v.out.name, v.out.version, /through agent-model exactly when the Claude account that serves the member's act \(the member's own reference or sign-in, a project's account, or the team's API key\) arrives/.test(v.out.model_turns)],
+    [v.status, dig(v.out, "ok"), dig(v.out, "name"), dig(v.out, "version"), /through agent-model exactly when the Claude account that serves the member's act \(the member's own reference or sign-in, a project's account, or the team's API key\) arrives/.test(dig(v.out, "model_turns"))],
     [200, true, "agent-worker", "req-test", true]);
   const bare = newMf({ VERSION: "" });
   t("R30: and \"0.0.0\" when env.VERSION is empty", (await call(bare, "version", { method: "GET" })).out.version, "0.0.0");
@@ -1140,11 +1283,11 @@ section("R30, R31 · GET /version; anything else 404 UNKNOWN");
   const got = [];
   for (const [method, path] of others) {
     const r = await call(mf, path, { method, ...(method === "GET" ? {} : { body: "{}" }) });
-    got.push([r.status, r.out.code]);
+    got.push([r.status, dig(r.out, "code")]);
   }
   t("R31: every other path or method -> 404 UNKNOWN", got, others.map(() => [404, "UNKNOWN"]));
   const empty = await call(mf, "", { method: "POST", body: JSON.stringify({ run_id: "r", store: "nope", credential: AIK }) });
-  t("R31: POST to the empty path is /run", empty.out.code, "NAMESPACE_UNKNOWN");
+  t("R31: POST to the empty path is /run", dig(empty.out, "code"), "NAMESPACE_UNKNOWN");
 }
 
 /* ============================================================ the cascade, pure */
@@ -1214,30 +1357,30 @@ section("R48 · in the model mode the pack is the one the plane serves on op=age
   await reset(mf, { skill: "investigative-session@1+0000000000000000" });
   const r = await runOp(mf, { ...base, account: ACCOUNTS });
   t("R48: the recorded skill version is not the published pack's -> 409 SKILL_VERSION_MISMATCH carrying both",
-    [r.status, r.out.code, r.out.recorded, r.out.rendered], [409, "SKILL_VERSION_MISMATCH", "investigative-session@1+0000000000000000", PACK.version]);
+    [r.status, dig(r.out, "code"), dig(r.out, "recorded"), dig(r.out, "rendered")], [409, "SKILL_VERSION_MISMATCH", "investigative-session@1+0000000000000000", PACK.version]);
   t("R48: refused before any turn, after the payer check (R10), from op=agentpack read under the run's credential, never op=affordances",
     [(await modelState(mf)).calls.length, (await planeState(mf)).log.map((l) => l.op),
      (await planeState(mf)).log.filter((l) => l.op === "agentpack").map((l) => l.token)],
     [0, ["whoami", "airun", "agentpack"], [AIK]]);
   await reset(mf, { refuse_op: { agentpack: { status: 403, body: { ok: false, reason: "AI_BEYOND_TASK_SCOPE", check: "C-29.9" } } } });
   const ref = await runOp(mf, { ...base, account: ACCOUNTS });
-  t("R48: a refused op=agentpack -> 403 PLANE_REFUSED, no turn", [ref.status, ref.out.reason, (await modelState(mf)).calls.length], [403, "PLANE_REFUSED", 0]);
+  t("R48: a refused op=agentpack -> 403 PLANE_REFUSED, no turn", [ref.status, dig(ref.out, "reason"), (await modelState(mf)).calls.length], [403, "PLANE_REFUSED", 0]);
   await reset(mf, { published: { ...PUBLISHED_ANSWER, pack: null, pack_absent: "renderPack: no fences published" } });
   const absent = await runOp(mf, { ...base, account: ACCOUNTS });
   t("R48: an answer whose pack the plane could not render -> 409 carrying both versions, the published one UNDETERMINED, no turn",
-    [absent.status, absent.out.code, absent.out.recorded, absent.out.rendered, absent.out.rendered_basis, absent.out.pack_absent,
+    [absent.status, dig(absent.out, "code"), dig(absent.out, "recorded"), dig(absent.out, "rendered"), dig(absent.out, "rendered_basis"), dig(absent.out, "pack_absent"),
      (await modelState(mf)).calls.length],
     [409, "SKILL_VERSION_MISMATCH", PACK.version, null, "UNDETERMINED", "renderPack: no fences published", 0]);
   await reset(mf, { published: PUBLISHED_NO_PACK });
   const none = await runOp(mf, { ...base, account: ACCOUNTS });
   t("R48: an answer carrying no pack at all -> 409, its version UNDETERMINED, no turn",
-    ["pack" in PUBLISHED_NO_PACK, none.status, none.out.code, none.out.rendered, none.out.rendered_basis,
+    ["pack" in PUBLISHED_NO_PACK, none.status, dig(none.out, "code"), dig(none.out, "rendered"), dig(none.out, "rendered_basis"),
      (await modelState(mf)).calls.length],
     [false, 409, "SKILL_VERSION_MISMATCH", null, "UNDETERMINED", 0]);
   await reset(mf, { published: { ...PUBLISHED_ANSWER, pack: { version: PACK.version } } });
   const partial = await runOp(mf, { ...base, account: ACCOUNTS });
   t("R48: a partial pack (a version and no layers) is never used: 409, UNDETERMINED, no turn",
-    [partial.status, partial.out.rendered, (await modelState(mf)).calls.length], [409, null, 0]);
+    [partial.status, dig(partial.out, "rendered"), (await modelState(mf)).calls.length], [409, null, 0]);
   await reset(mf, {});
   await runOp(mf, { ...base, account: ACCOUNTS, judgements: J() });
   t("R48: until turns run it changes nothing: the supplied mode never asks for the pack",
@@ -1258,11 +1401,11 @@ section("R58 · model turns run under the resolved account and the run's pack, w
   const bodies = calls.map((c) => JSON.parse(c.raw));
   const parent = bodies.filter((b) => !(b.tools || []).some((x) => x.name === "report"));
   t("R58: the run completed with judgements the model made: the model's candidate landed",
-    [r.status, r.out.judgement_source, (await planeState(mf)).suggested.map((s) => s.name).includes("model-made")], [200, "model", true]);
+    [r.status, dig(r.out, "judgement_source"), (await planeState(mf)).suggested.map((s) => s.name).includes("model-made")], [200, "model", true]);
   t("R58: every model call went to the model API with the resolved account's token and the API version",
     [[...new Set(calls.map((c) => c.url))], [...new Set(calls.map((c) => c.key))], [...new Set(calls.map((c) => c.version))]],
     [[MODEL_ENDPOINT], [CLAUDE_TOKEN], ["2023-06-01"]]);
-  t("R58: turns_run counts the model calls, within the segment", [r.out.turns_run, r.out.segment?.turns_run], [calls.length, calls.length]);
+  t("R58: turns_run counts the model calls, within the segment", [dig(r.out, "turns_run"), opt(r.out, "segment", "turns_run")], [calls.length, calls.length]);
   t("R58: the parent is instructed by the run's pack: its system names the pack's version and carries the resident layer",
     [parent.every((b) => sysText(b).includes(PACK.version)), parent.every((b) => sysText(b).includes(JSON.stringify(PACK.resident)))], [true, true]);
   t("R58: a disclosed layer the model asked for was loaded from the pack",
@@ -1273,13 +1416,13 @@ section("R58 · model turns run under the resolved account and the run's pack, w
       .map((m) => (m.role !== "user" ? "" : typeof m.content === "string" ? m.content
         : Array.isArray(m.content) ? m.content.filter((c) => c.type === "text").map((c) => c.text).join("") : ""))
       .find((c) => /judge_/.test(c)) ?? "") || [])[1]))], ["plan", "compose", "dedup"]);
-  t("R58: the segment publishes what it sent the model", [r.out.segment?.bytes_sent, r.out.segment?.bytes_bound, r.out.segment?.stopped],
+  t("R58: the segment publishes what it sent the model", [opt(r.out, "segment", "bytes_sent"), opt(r.out, "segment", "bytes_bound"), opt(r.out, "segment", "stopped")],
     [calls.reduce((n, c) => n + c.bytes, 0), DEFAULT_MAX_SEGMENT_BYTES, null]);
 
   await reset(mf, {});
   const three = await runOp(mf, { ...base, account: ACCOUNTS, turns: 3 });
   t("R58: the turn bound stops the SEGMENT, never the run: ended null, stopped 'turns', no close, 3 turns",
-    [three.status, three.out.ended, three.out.segment?.stopped, three.out.turns_run, (await planeState(mf)).log.some((l) => l.op === "airunclose")],
+    [three.status, dig(three.out, "ended"), opt(three.out, "segment", "stopped"), dig(three.out, "turns_run"), (await planeState(mf)).log.some((l) => l.op === "airunclose")],
     [200, null, "turns", 3, false]);
 
   /* The bound is half of what the whole run above sent, so it bites mid-run whatever the pack's size. */
@@ -1289,23 +1432,23 @@ section("R58 · model turns run under the resolved account and the run's pack, w
   const b = await runOp(small, { ...base, account: ACCOUNTS });
   const sent = (await modelState(small)).calls.reduce((n, c) => n + c.bytes, 0);
   t("R58 (D-611): the byte bound stops the segment before a request would carry it past the bound",
-    [b.out.segment?.stopped, b.out.ended, sent <= half, b.out.segment?.bytes_sent === sent, b.out.segment?.bytes_bound], ["bytes", null, true, true, half]);
+    [opt(b.out, "segment", "stopped"), dig(b.out, "ended"), sent <= half, opt(b.out, "segment", "bytes_sent") === sent, opt(b.out, "segment", "bytes_bound")], ["bytes", null, true, true, half]);
   await small.dispose();
 
   await reset(mf, {}, { status: 529, errorType: "overloaded_error" });
   const refused = await runOp(mf, { ...base, account: ACCOUNTS });
   t("R58: a model call the API refuses -> 502 MODEL_REFUSED with its status and error type, no token",
-    [refused.status, refused.out.code, refused.out.model_status, refused.out.model_error], [502, "MODEL_REFUSED", 529, "overloaded_error"]);
+    [refused.status, dig(refused.out, "code"), dig(refused.out, "model_status"), dig(refused.out, "model_error")], [502, "MODEL_REFUSED", 529, "overloaded_error"]);
   await reset(mf, {}, { refuseAt: "plan" });
   const declined = await runOp(mf, { ...base, account: ACCOUNTS });
-  t("R58: a model that declines -> 502 MODEL_REFUSED, type refusal", [declined.out.code, declined.out.model_error], ["MODEL_REFUSED", "refusal"]);
+  t("R58: a model that declines -> 502 MODEL_REFUSED, type refusal", [dig(declined.out, "code"), dig(declined.out, "model_error")], ["MODEL_REFUSED", "refusal"]);
   await reset(mf, {}, { silent: true });
   const silent = await runOp(mf, { ...base, account: ACCOUNTS });
-  t("R58: a model API that does not answer JSON -> 502 MODEL_SILENT", [silent.status, silent.out.code], [502, "MODEL_SILENT"]);
+  t("R58: a model API that does not answer JSON -> 502 MODEL_SILENT", [silent.status, dig(silent.out, "code")], [502, "MODEL_SILENT"]);
   await reset(mf, {}, { judge: { plan: { targets: [], maxPasses: 9 } } });
   const over = await runOp(mf, { ...base, account: ACCOUNTS });
   t("R58 (agent-harness R4): a model judgement reaching for control flow is refused as any judgement is",
-    [over.status, over.out.code, over.out.fields], [400, "JUDGEMENT_OVERREACH", ["maxPasses"]]);
+    [over.status, dig(over.out, "code"), dig(over.out, "fields")], [400, "JUDGEMENT_OVERREACH", ["maxPasses"]]);
 }
 
 section("agent-harness R7 · sub-sessions run, one per level, each under its contract, returning only reports");
@@ -1329,7 +1472,7 @@ section("agent-harness R7 · sub-sessions run, one per level, each under its con
   t("agent-harness R7, R61: each is briefed with its own spawn contract, exactly as published: the table's fields in its system, the record's as read_facts' result",
     firsts.map((b) => JSON.stringify(Object.fromEntries(Object.entries({ ...JSON.parse(sysText(b).split("YOUR SPAWN CONTRACT:\n")[1]),
                                                                           ...factsOfOpening(b) }).sort(([a], [c]) => a.localeCompare(c))))),
-    (r.out.fanout?.contracts || []).map((c) => JSON.stringify(Object.fromEntries(Object.entries(c).sort(([a], [d]) => a.localeCompare(d))))));
+    list(opt(r.out, "fanout", "contracts") || [], "the list read").map((c) => JSON.stringify(Object.fromEntries(Object.entries(c).sort(([a], [d]) => a.localeCompare(d))))));
   t("agent-harness R7: its tools are its contract's scope, `report` and agent-model's `read_facts`, nothing else",
     [...new Set(subs.map((b) => b.tools.map((x) => x.name).join(",")))], ["meaningrows,report,read_facts"]);
   t("agent-harness R7: no sub-session was handed the lens or a credential", subs.some((b) => /LENS|aik-|sk-ant/.test(JSON.stringify(b))), false);
@@ -1343,9 +1486,9 @@ section("agent-harness R7 · sub-sessions run, one per level, each under its con
     st.log.find((l) => l.op === "suggest" && l.body?.kind === "level-empty")?.body?.observed_at,
     `log:${looks.find((e) => e.level === "content")?.seq}`);
   t("agent-harness R7: reports are held to agent-harness R5 at collect: the one carrying bytes refused, the silent one named, neither an absence",
-    [r.out.reports_taken, (r.out.reports_refused || []).map((x) => [x.level, x.code]).sort()],
+    [dig(r.out, "reports_taken"), list(dig(r.out, "reports_refused") || [], "the list read").map((x) => [x.level, x.code]).sort()],
     [2, [["document", "REPORT_UNKNOWN_FIELD"], ["internet", "SUBSESSION_NO_REPORT"]]]);
-  t("agent-harness R7: the cited address was re-read by the parent", r.out.citations_reread, 1);
+  t("agent-harness R7: the cited address was re-read by the parent", dig(r.out, "citations_reread"), 1);
 }
 
 /* ============================================================ the invariants */
@@ -1403,7 +1546,7 @@ section("R38 · it never writes runtime-ceiling-reached or any ending itself");
   const r = await runOp(mf, { ...base, judgements: J() });
   const st = await planeState(mf);
   t("R38: the run ended on runtime, and the condition was the plane's: no request this member sent carried it",
-    [r.out.ended?.condition, st.log.filter((l) => /runtime-ceiling-reached/.test(JSON.stringify(l.body ?? null))).length],
+    [opt(r.out, "ended", "condition"), st.log.filter((l) => /runtime-ceiling-reached/.test(JSON.stringify(l.body ?? null))).length],
     ["runtime-ceiling-reached", 0]);
   t("R38: no tick it sent named an ending as a bound or condition",
     st.log.filter((l) => l.op === "airuntick").flatMap((l) => l.body.log || []).filter((e) => e.condition || (e.bound && e.bound !== "completed")).length, 0);
@@ -1419,7 +1562,7 @@ section("R42 · enabling a mode is an edit to MODES, never a request parameter")
 {
   await reset(mf, { mode: "investigate" });
   const r = await runOp(mf, { ...base, mode: "check", modes: { investigate: { deployed: true } }, deployed: true, judgements: J() });
-  t("R42: no request field enables an undeployed mode", r.out.ended?.bound, "mode-not-deployed");
+  t("R42: no request field enables an undeployed mode", opt(r.out, "ended", "bound"), "mode-not-deployed");
   t("R42, R53 (T46): MODES holds which modes are deployed: check, and plan by its own reviewed act", Object.fromEntries(Object.entries(MODES).map(([k, v]) => [k, v.deployed])),
     { check: true, investigate: false, extract: false, plan: true });
 }
@@ -1435,7 +1578,7 @@ section("R43 · a refusal reaching the member is never reworded");
     const body = { ok: true, result: inner };
     await reset(mf, { target: "INQ-R43", refuse_op: { [op]: { body } } });
     const r = await runOp(mf, { ...base, judgements: J([], [{ kind: "basis-version", name: "v", description: "a reading in full" }]) });
-    const carried = [r.out.plane, ...(r.out.refusals || []).map((x) => x.plane)].filter(Boolean);
+    const carried = [dig(r.out, "plane"), ...list(dig(r.out, "refusals") || [], "the list read").map((x) => x.plane)].filter(Boolean);
     t(`R43: a refusal of op=${op} carries the plane's body unchanged`,
       carried.some((p) => JSON.stringify(p) === JSON.stringify(body) || JSON.stringify(p) === JSON.stringify(body.result)), true);
   }
