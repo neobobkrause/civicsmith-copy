@@ -10,13 +10,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { planeEntry } from "../capture-requests/plane-world.mjs";
 
+/** A value read by member: the plane's own answer, read by member (R2). @typedef {{readonly [member: string]: unknown}} Members */
+/** Any value but undefined and null is read by member, as the language reads one. @param {unknown} v @returns {v is Members} */
+const isThere = (v) => v !== undefined && v !== null;
 /** A member of an answer by its path, read as `v.a.b` reads it: of undefined or null it throws a `TypeError`, as reading a
  *  member of either did (the plane's own answer, read back by its own tests, R2). @param {unknown} v @param {...string} path @returns {unknown} */
 const at = (v, ...path) => {
   let x = v;
   for (const k of path) {
-    if (x === undefined || x === null) throw new TypeError(`Cannot read properties of ${x} (reading '${k}')`);
-    x = /** @type {{readonly [member: string]: unknown}} the plane's own answer, read by member (R2) */ (x)[k];
+    if (!isThere(x)) throw new TypeError(`Cannot read properties of ${x} (reading '${k}')`);
+    x = x[k];
   }
   return x;
 };
@@ -36,8 +39,10 @@ const storeNamespace = async (mf) => {
   if (!isNamespace(ns)) throw new TypeError("ns.idFromName is not a function");
   return ns;
 };
-/** The probe's own route's answer, a record by member (this file's own Store subclass, R2), with the parent's wall time.
- *  @typedef {{readonly [member: string]: unknown, ms: number}} Called */
+/** The probe's own route's answer, read by member (this file's own Store subclass, R2), and the parent's wall time around it.
+ *  @typedef {{readonly answer: Members, readonly ms: number}} Called */
+/** A call's printed members: the answer's own, then the wall time. @param {Called} c */
+const line = (c) => ({ ...c.answer, ms: c.ms });
 
 const mode = process.argv[2] || "resolving";
 const sizes = process.argv.slice(3).map(Number).filter(Boolean);
@@ -137,32 +142,33 @@ for (const rows of sizes) {
     const t0 = Date.now();
     const r = await stub.fetch(`http://do/__g55/${op}`, { method: "POST", body: JSON.stringify(body) });
     const j = await r.json();
-    if (at(j, "error")) throw new Error(`${op}: ${at(j, "error")}`);
-    return { .../** @type {{readonly [member: string]: unknown}} the probe's own route's answer (R2) */ (j), ms: Date.now() - t0 };
+    if (!isThere(j)) throw new TypeError(`Cannot read properties of ${j} (reading 'error')`);
+    if (j.error) throw new Error(`${op}: ${j.error}`);
+    return { answer: j, ms: Date.now() - t0 };
   };
   try {
     const seed = await call("seed", { rows, mode });
-    out({ rows, mode, step: "seed", ms: seed.ms, tableBytes: seed.bytes });
-    const act = await call("ingest", { binding: seed.binding });
-    out({ rows, mode, step: "act", ...act });
-    if (act.state === "ingesting") {
+    out({ rows, mode, step: "seed", ms: seed.ms, tableBytes: seed.answer.bytes });
+    const act = await call("ingest", { binding: seed.answer.binding });
+    out({ rows, mode, step: "act", ...line(act) });
+    if (act.answer.state === "ingesting") {
       let n = 0, total = 0, max = 0;
       /** @type {Called | null} */
       let last = null;
       for (;;) {
         const t = await call("tick", {});
         n++; total += t.ms; max = Math.max(max, t.ms);
-        out({ rows, mode, step: "tick", n, ms: t.ms, judged: t.judged, written: t.written, state: t.state, ok: t.ok });
+        out({ rows, mode, step: "tick", n, ms: t.ms, judged: t.answer.judged, written: t.answer.written, state: t.answer.state, ok: t.answer.ok });
         if (KILL && n === KILL) {
           await mf.dispose();
           mf = makeMf(); ns = await storeNamespace(mf); stub = ns.get(ns.idFromName("g55"));
-          out({ rows, mode, step: "killed", after: n, ...(await call("dupes", {})), ...(await call("read", { ingest: act.ingest })) });
+          out({ rows, mode, step: "killed", after: n, ...line(await call("dupes", {})), ...line(await call("read", { ingest: act.answer.ingest })) });
         }
-        if (!t.due || !t.ok || n > 60) { last = t; break; }
+        if (!t.answer.due || !t.answer.ok || n > 60) { last = t; break; }
       }
-      const s = await call("read", { ingest: act.ingest });
-      out({ rows, mode, step: "end", ticks: n, totalMs: total, maxTickMs: max, ...s, ...(await call("largest", {})), ...(await call("dupes", {})) });
-    } else out({ rows, mode, step: "end", ...(await call("largest", {})) });
+      const s = await call("read", { ingest: act.answer.ingest });
+      out({ rows, mode, step: "end", ticks: n, totalMs: total, maxTickMs: max, ...line(s), ...line(await call("largest", {})), ...line(await call("dupes", {})) });
+    } else out({ rows, mode, step: "end", ...line(await call("largest", {})) });
   } catch (e) { out({ rows, mode, error: String(e && at(e, "message") || e).slice(0, 600) }); }
   await mf.dispose();
 }

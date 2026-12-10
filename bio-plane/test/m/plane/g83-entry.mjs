@@ -12,18 +12,20 @@ export { Store } from "../../../src/plane/store.mjs";
    holds the Worker's bindings as workerd hands them, each member unknown; it waits on store-place's reader of its bindings. */
 /** @param v */
 const unstated = (v) => v;
+/** The members of the Worker's bindings, of its record-object binding and of an id the Worker made, each read as the
+ *  runtime hands it (this entry's own Worker's bindings, R2). @typedef {{readonly [key: string | symbol]: unknown}} Members */
+/** Any value but undefined and null is read by member, as the language reads one. @param {unknown} v @returns {v is Members} */
+const isThere = (v) => v !== undefined && v !== null;
 /** A member of an answer by its path, read as `v.a.b` reads it: of undefined or null it throws a `TypeError`, as reading a
  *  member of either did (the plane's own answer, read back by its own tests, R2). @param {unknown} v @param {...string} path @returns {unknown} */
 const at = (v, ...path) => {
   let x = v;
   for (const k of path) {
-    if (x === undefined || x === null) throw new TypeError(`Cannot read properties of ${x} (reading '${k}')`);
-    x = /** @type {{readonly [member: string]: unknown}} the plane's own answer, read by member (R2) */ (x)[k];
+    if (!isThere(x)) throw new TypeError(`Cannot read properties of ${x} (reading '${k}')`);
+    x = x[k];
   }
   return x;
 };
-/** The members of the Worker's bindings and of its record-object binding, each read as the runtime hands it (this entry's
- *  own Worker's bindings, R2). @typedef {{readonly [key: string | symbol]: unknown}} Members */
 /** @param {unknown} v @returns {v is (...args: unknown[]) => unknown} */
 const isCall = (v) => typeof v === "function";
 /** One `get()` the Worker made of the recorded namespace: the id's name, the number of arguments and the second one.
@@ -55,7 +57,7 @@ export default {
   async fetch(req, env, ctx) {
     const path = new URL(req.url).pathname;
     if (path === "/__g83/calls") return json(calls);
-    if (path === "/__g83/reset") { calls.length = 0; return json({ ok: true }); }
+    if (path === "/__g83/reset") { calls.splice(0); return json({ ok: true }); }   /* every call noted is dropped */
     return plane.fetch(req, recording(env), ctx);
   },
   /* the plane's `scheduled` takes the controller and the bindings; the runtime's context is not handed on (it read only two) */

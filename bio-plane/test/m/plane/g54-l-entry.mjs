@@ -17,13 +17,16 @@ import plane from "../../../src/plane/index.mjs";
    to the seed's `completeEdition`, which state a text (narrowing them would change what an absent one does). */
 /** @param v */
 const unstated = (v) => v;
+/** A value read by member: the Store's own alarm's answer, read by member (R2). @typedef {{readonly [member: string]: unknown}} Members */
+/** Any value but undefined and null is read by member, as the language reads one. @param {unknown} v @returns {v is Members} */
+const isThere = (v) => v !== undefined && v !== null;
 /** A member read off a value as the language reads it: of undefined or null it throws a `TypeError`, as reading a member
  *  of either did; of any other value it is that member, or undefined. @param {unknown} v @param {...string} path @returns {unknown} */
 const field = (v, ...path) => {
   let x = v;
   for (const k of path) {
-    if (x === undefined || x === null) throw new TypeError(`Cannot read properties of ${x} (reading '${k}')`);
-    x = /** @type {{readonly [member: string]: unknown}} the Store's own alarm's answer, read by member (R2) */ (x)[k];
+    if (!isThere(x)) throw new TypeError(`Cannot read properties of ${x} (reading '${k}')`);
+    x = x[k];
   }
   return x;
 };

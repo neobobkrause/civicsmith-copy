@@ -17,6 +17,18 @@ const present = (v, what) => { if (v === undefined || v === null) throw new Type
 /** A real pause of `ms` milliseconds. @param {number} ms @returns {Promise<void>} */
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/** A list a value holds, its elements read one by one. @typedef {readonly unknown[]} Listed */
+/** @param {unknown} v @returns {v is Listed} */
+const isList = (v) => Array.isArray(v);
+/** The keep a request's body names, as acquisition files one (`{sha, parts}`, what `l75.test.mjs` sends): the document's
+ *  digest and its parts' digests, each a text; a body that is no object throws the `TypeError` reading its member threw.
+ *  @param {unknown} body @returns {{sha: string | undefined, parts: string[]}} */
+const keepIn = (body) => {
+  if (body === null || typeof body !== "object") throw new TypeError(`Cannot read properties of ${body} (reading 'sha')`);
+  const sha = "sha" in body ? body.sha : undefined, parts = "parts" in body ? body.parts : undefined;
+  return { sha: typeof sha === "string" ? sha : undefined, parts: isList(parts) ? parts.map(String) : [] };
+};
+
 /** @param {ArrayBuffer} buf */
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
 /** @param {Uint8Array} bytes */
@@ -51,7 +63,9 @@ export class Held extends Store {
       const body = await req.json();
       // fixtures-own: synthetic the owner of the reading is a counter that answers at once: this probe measures when the alarm runs the ledger and how often it asks, and asserts nothing of what the reader answers
       extractionOf(ctx).readHeld = async (a) => { this.readHeldCalls.push({ ...a, at: Date.now() }); return { ok: true, read: true }; };
-      return json({ filed: await captureOf(ctx).keepLater(body), at: Date.now() });
+      const capture = captureOf(ctx);
+      if (!capture.keepLater) throw new TypeError("captureOf(...).keepLater is not a function");
+      return json({ filed: await capture.keepLater(keepIn(body)), at: Date.now() });
     }
     if (step === "state") {
       const d = url.searchParams.get("sha");

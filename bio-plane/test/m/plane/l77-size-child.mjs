@@ -2,7 +2,7 @@
    `readHeld` over the real readers, in a process whose old space is the object's share (`--max-old-space-size`, set by the test). One PDF is promoted as the capture
    screen files one, its reading is owed to the ledger, and the alarm is fired until the ledger holds nothing; the answer is one JSON line. */
 import "../../../src/store-assembly/register.mjs";
-import { createHash, randomBytes } from "node:crypto";
+import { createHash } from "node:crypto";
 import { deflateSync } from "node:zlib";
 import { store } from "./fixture.mjs";
 import { multipartBucket } from "../record-core/storage.mjs";
@@ -87,8 +87,7 @@ promotionOf(host(x.ctx)).promote({ bundleId: id, base: null, snapKey: "20261022T
 const direct = process.argv[2] === "direct";
 if (!direct) await x.call(`/pendingadd?kind=reading&sha=${d}`);
 const rows = () => [...x.ctx.storage.sql.exec(`SELECT kind, attempts, interrupted, final_why, last_why, last_ms FROM keeps_pending WHERE state <> 'finished'`)];
-const v8 = await import("node:v8");
-const heapMb = () => +(v8.getHeapStatistics().used_heap_size / 1048576).toFixed(1);
+const heapMb = () => +(process.memoryUsage().heapUsed / 1048576).toFixed(1);   /* V8's used heap size, as the process reports it */
 global.gc(); global.gc();
 if (process.argv[2] === "idle") { console.log(JSON.stringify({ kind, idleHeapMb: heapMb() })); process.exit(0); }
 const use = () => { const m = process.memoryUsage(); return m.heapUsed + m.arrayBuffers; };

@@ -22,13 +22,16 @@ const ROLES = { payer: { role: "payer", scheme: "ellery_person" }, payee: { role
 /** @type {GivenRecord} */
 const BIND = { amount: "amount", payer: "payer", payee: "payee", kind: { value: "payment" }, phase: { value: "actual" }, stage: { value: "paid" },
   basis: { value: "cash" }, currency: { value: "USD" }, period: { value: "2025-07-01/2026-06-30" } };
+/** A value read by member: a request's body to this entry, an error it caught, a row of its own storage or a notice item's words, read by member (R2). @typedef {{readonly [member: string]: unknown}} Members */
+/** Any value but undefined and null is read by member, as the language reads one. @param {unknown} v @returns {v is Members} */
+const isThere = (v) => v !== undefined && v !== null;
 /** A member read off a value as the language reads it: of undefined or null it throws a `TypeError`, as reading a member
  *  of either did; of any other value it is that member, or undefined. @param {unknown} v @param {...string} path @returns {unknown} */
 const at = (v, ...path) => {
   let x = v;
   for (const k of path) {
-    if (x === undefined || x === null) throw new TypeError(`Cannot read properties of ${x} (reading '${k}')`);
-    x = /** @type {{readonly [member: string]: unknown}} a request's body to this entry, an error it caught, a row of its own storage or a notice item's words, read by member (R2) */ (x)[k];
+    if (!isThere(x)) throw new TypeError(`Cannot read properties of ${x} (reading '${k}')`);
+    x = x[k];
   }
   return x;
 };
@@ -45,10 +48,10 @@ const json = (v, status = 200) => new Response(JSON.stringify(v), { status, head
 export class G55Plane extends Store {
   #fired = 0;
   #held = 0;
-  /** @type {((value?: unknown) => void) | null} the gate's release, once the gate is made */
+  /** @type {(() => void) | null} the gate's release, once the gate is made */
   #release = null;
   /** @type {Promise<unknown>} */
-  #gate = new Promise((r) => { this.#release = r; });
+  #gate = new Promise((r) => { this.#release = () => r(undefined); });
   async alarm() {
     this.#fired++;
     const through = this.env.G55_GATE === undefined || this.env.G55_GATE === "" ? Infinity : Number(this.env.G55_GATE);

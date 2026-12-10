@@ -9,16 +9,17 @@ import { budgetDocumentText, budgetVolumeText } from "../../../../roster-reader/
 import { pdfFixture, firstView as budgetView, fixture as budgetFixture } from "../../../../budget-doctypes/test/helpers.mjs";
 import { viewFor, fixture as courtFixture, FIRST } from "../../../../court-doctypes/test/helpers.mjs";
 import { registerReaders } from "../../../src/store-assembly/wiring.mjs";
+/** @import { DoctypeContext } from "../../../../docprofile/doctypes/index.mjs" */
 
 registerReaders();
 const NOW = "2026-03-20T12:00:00Z";
 
 /** [id, supplied, ctx]: each reading's id, and its supplied text and context as each fixture's module hands them, held
  *  here as they come (each read by its user, this file reads neither)
- *  @returns {[string, unknown, unknown][]} */
+ *  @returns {[string, unknown, DoctypeContext][]} */
 export function corpus() {
-  /** @type {[string, unknown, unknown][]} */
-  const out = CASES.map((c) => [`doctypes:${c.id}`, c.supplied, c.ctx]);
+  /** @type {[string, unknown, DoctypeContext][]} */
+  const out = CASES.map(/** @returns {[string, unknown, DoctypeContext]} */ (c) => [`doctypes:${c.id}`, c.supplied, c.ctx]);
   for (const [k, d] of Object.entries(ROSTER_DOCS.documents)) out.push([`roster:${k}`, d.text, { view: HELD, now: NOW }]);
   out.push(["budget:document-text", budgetDocumentText(), { view: budgetView(), now: NOW }]);
   out.push(["budget:volume-300k", budgetVolumeText(300_000), { view: budgetView(), now: NOW }]);
