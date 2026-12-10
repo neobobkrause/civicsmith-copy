@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, byId, NOW, iso } from "./world.mjs";
 import { Queue, QUEUE_ACT_CHECKS } from "../../../src/queue/index.mjs";
-/** @import { QueueFeedAnswer, FeedList, MuteAnswer, PlainRefusal } from "../../../src/queue/index.mjs" */
+/** @import { FeedAsk, QueueFeedAnswer, FeedList, MuteAnswer, PlainRefusal } from "../../../src/queue/index.mjs" */
 /** @import { JsonValue } from "../../../src/record-core/index.mjs" */
 
 /**
@@ -53,7 +53,7 @@ const untouchable = (name, ...reads) =>
   Object.fromEntries(reads.map((r) => [r, () => { throw new Error(`queue called ${name}.${r}`); }]));
 
 function withK921(fakes = {}) {
-  const w = world({ ...fakes, producers: { feedItems: (a) => ({ facts: FACTS, items: Object.values(ITEMS).map(({ door, says, home, ...it }) => ({
+  const w = world({ ...fakes, producers: { feedItems: (/** @type {FeedAsk} */ a) => ({ facts: FACTS, items: Object.values(ITEMS).map(({ door, says, home, ...it }) => ({
     ...it, case: a.homesOf([home]), summary: it.kind, detail: null,
     basis: { source: "queue-producers", detail: "stubbed as its requirement keys it" },
     age: { state: "determined", since: iso(NOW - 1000), ms: 1000 }, assignee: "alice", assignee_role: null,

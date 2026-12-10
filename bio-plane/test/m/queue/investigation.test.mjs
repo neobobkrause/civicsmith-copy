@@ -9,7 +9,7 @@ import { world, byId, NOW, iso } from "./world.mjs";
 import { Queue, QUEUE_ACT_CHECKS, queueOf } from "../../../src/queue/index.mjs";
 import { classOfKind, QUEUE_OBLIGATION_KINDS, QUEUE_FINDING_KINDS } from "../../../src/queuestate.mjs";
 import { world as investigationWorld, ANN, BOB, P1, P2, Q2, Q3 } from "../investigation/fixture.mjs";
-/** @import { MuteAnswer, ItemMuted, PlainRefusal } from "../../../src/queue/index.mjs" */
+/** @import { DisposeAsk, DisposeAnswer, FeedAsk, MuteAnswer, ItemMuted, PlainRefusal } from "../../../src/queue/index.mjs" */
 
 /**
  * The refusal an `op=queuemute` answer holds, failing loudly where it muted.
@@ -61,7 +61,7 @@ test("R1: the AI accounts' three kinds and notice-producers R17's ten answer the
 
 /* The world: PRJ-A and PRJ-B, alice and bob joined to both; INQ-D drawn on by both; INQ-L under no project. */
 function noticed(items) {
-  const w = world({ notices: { noticeItems: (a) => ({ facts: {}, items: items.map(({ home, ...it }) => ({
+  const w = world({ notices: { noticeItems: (/** @type {FeedAsk} */ a) => ({ facts: {}, items: items.map(({ home, ...it }) => ({
     ...it, case: a.homesOf([home]), summary: it.kind, detail: null,
     basis: { source: "notice-producers", detail: "stubbed as its requirement keys it" },
     age: { state: "determined", since: iso(NOW - 1000), ms: 1000 }, assignee: null, assignee_role: null,
@@ -134,6 +134,7 @@ test("R52: step-later-found names stepend, project-quiet its three doors; the co
 });
 
 test("R52, R12, R28, R31: step-date-due names stepend, the two reminders their own reminder acts; each an OBLIGATION never muted", () => {
+  /** @param {string} k */
   const obl = (k) => ({ ...item(k), id: `OBLIGATION::${k}::STP-1::2026-09-01` });
   const doors = { "step-date-due": "stepend", "step-reminder": "stepreminder", "milestone-reminder": "milestonereminder" };
   const w = noticed(Object.keys(doors).map(obl));
@@ -167,6 +168,7 @@ function questions() {
   w.bundle("INQ-3", "inquiry"); for (const p of ["PRJ-A", "PRJ-B", "PRJ-H"]) w.cite(p, "INQ-3");
   return w;
 }
+/** @param {string} who @param {DisposeAsk} a */
 const as = (who, a) => ({ decidedBy: who, viewer: `member:${who}`, identity: `member:${who}`, ...a });
 
 test("R27: a question's set-aside is this project arm: one project's decision, kept for it alone, never a move of the question's own state", () => {
@@ -196,6 +198,7 @@ test("R27: a question's set-aside is this project arm: one project's decision, k
 test("R27: no refusal of the project arm depends on how many projects draw on the question, and none names another project", () => {
   const w = questions();
   /* each refusal of the arm, in R27's order, with `withFinding` saying whether the question is sent */
+  /** @type {[DisposeAsk, boolean, string][]} */
   const cases = [[{ project: "PRJ-A", to: "deferred", reason: "r" }, false, "NO_FINDING"],
                  [{ to: "deferred", reason: "r" }, true, "NO_PROJECT_SCOPE"],
                  [{ project: "PRJ-A", to: "adopted", reason: "r" }, true, "NOT_A_DISPOSITION"],
@@ -204,6 +207,7 @@ test("R27: no refusal of the project arm depends on how many projects draw on th
                  [{ project: "PRJ-A", to: "deferred", reason: "r", decidedBy: "" }, true, "NO_DECIDER"],
                  [{ project: "PRJ-NONE", to: "deferred", reason: "r" }, true, "NO_SUCH_PROJECT"],
                  [{ project: "PRJ-H", to: "deferred", reason: "r" }, true, "NO_SUCH_PROJECT"]];
+  /** @param {DisposeAnswer} r @param {string} q */
   const strip = (r, q) => JSON.stringify(r).split(q).join("<Q>");
   for (const [c, withFinding, code] of cases) {
     const one = w.q.proposeDispose(as("alice", { ...c, ...(withFinding ? { finding: "INQ-1" } : {}) }));
@@ -215,6 +219,7 @@ test("R27: no refusal of the project arm depends on how many projects draw on th
       assert.ok(!JSON.stringify(three).includes(p), `${code} names no other project (${p})`);
   }
   // the participant refusal, the same for a question one project draws on and one three do
+  /** @param {string} q */
   const bobA = (q) => w.q.proposeDispose(as("bob", { project: "PRJ-A", finding: q, to: "deferred", reason: "r" }));
   const notJoined = bobA("INQ-1");
   if (notJoined.ok) assert.fail(`not a refusal: ${JSON.stringify(notJoined).slice(0, 300)}`);

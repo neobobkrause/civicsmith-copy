@@ -13,7 +13,7 @@ import assert from "node:assert/strict";
 import { world, byId, NOW, iso } from "./world.mjs";
 import { Queue, QUEUE_MINT_CHECKS } from "../../../src/queue/index.mjs";
 import { classOfKind, QUEUE_OBLIGATION_KINDS, QUEUE_FINDING_KINDS, QUEUE_CONDITION_KINDS } from "../../../src/queuestate.mjs";
-/** @import { QueueFeedAnswer, FeedList, MuteAnswer, PlainRefusal } from "../../../src/queue/index.mjs" */
+/** @import { FeedAsk, QueueFeedAnswer, FeedList, MuteAnswer, PlainRefusal } from "../../../src/queue/index.mjs" */
 /** @import { QueueRefusal } from "../../../src/queue/checks.mjs" */
 
 /**
@@ -188,7 +188,7 @@ test("R12, R50 (N547): cited-newer-edition and cited-edition-withdrawn take R12'
   for (const k of ["wizard-withdrawn", "wizard-restored", "followed-case-entry", "cited-docket-entry-refused"])
     assert.equal(ofKind(f, k)[0].disposition.acts, undefined, k);
   // filed under no project the viewer can see: no scope, the act still named (as edition-withdrawn, R50)
-  const lone = world({ producers: { feedItems: (a) => ({ facts: {}, items: ["cited-newer-edition", "cited-edition-withdrawn"]
+  const lone = world({ producers: { feedItems: (/** @type {FeedAsk} */ a) => ({ facts: {}, items: ["cited-newer-edition", "cited-edition-withdrawn"]
     .map((kind) => ({ id: `FINDING::${kind}::INQ-L::IMP-1#4`, class: "FINDING", kind, case: a.homesOf(["INQ-L"]),
       subject: { kind: "bundle", id: "INQ-L" }, summary: kind, detail: null, basis: { source: "stub" },
       age: { state: "undetermined" }, assignee: null, assignee_role: null, options: [] })) }) } });
@@ -203,6 +203,7 @@ test("R13, R27, R50 (N547): a project's set-aside of cited-edition-withdrawn age
   w.bundle("PRJ-B", "project"); w.join("PRJ-B", "alice"); w.cite("PRJ-B", "INQ-D");
   const it = ofKind(w.feed("alice"), "cited-edition-withdrawn")[0];
   assert.deepEqual(it.disposition.projects, ["PRJ-A", "PRJ-B"]);
+  /** @param {string} project */
   const pd = (project) => w.q.proposeDispose({ project, finding: it.id, kind: it.kind, to: "deferred",
     reason: "after re-reading", decidedBy: "alice", viewer: "member:alice", identity: "member:alice" });
   assert.equal(pd("PRJ-A").ok, true);
@@ -218,7 +219,8 @@ test("R13, R27, R50 (N547): a project's set-aside of cited-edition-withdrawn age
 });
 
 test("R11 (negative controls): each T31 kind minted under another class is KIND_MISCLASSED, a near-miss of its name NO_SUCH_KIND", () => {
-  const mint = (kind, cls) => world({ producers: { feedItems: (a) => ({ facts: {}, items: [{
+  /** @param {string} kind */
+  const mint = (kind, cls) => world({ producers: { feedItems: (/** @type {FeedAsk} */ a) => ({ facts: {}, items: [{
     id: `${cls}::${kind}::X`, class: cls, kind, case: a.homesOf([]), subject: { kind: "import", id: "X" }, summary: kind,
     detail: null, basis: { source: "stub" }, age: { state: "undetermined" }, assignee: null, assignee_role: null,
     options: [] }] }) } }).feed(null);

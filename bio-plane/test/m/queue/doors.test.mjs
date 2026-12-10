@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, byId, NOW, iso } from "./world.mjs";
 import { Queue } from "../../../src/queue/index.mjs";
-/** @import { QueueFeedAnswer, FeedList, AnsweredList } from "../../../src/queue/index.mjs" */
+/** @import { FeedAsk, QueueFeedAnswer, FeedList, AnsweredList } from "../../../src/queue/index.mjs" */
 
 /**
  * The feed an `op=queue` answer holds, failing loudly where it is a refusal or another list.
@@ -30,7 +30,7 @@ const FACTS = { dispositions: [], unattributed: { count: 0, inquiries: [] } };
 /* a world whose producers mint `make()`'s OBLIGATIONs (with their own `door` where the test gives one), counting each read */
 function produced(make) {
   const reads = { n: 0 };
-  const w = world({ producers: { feedItems: (a) => { reads.n += 1; return { facts: FACTS,
+  const w = world({ producers: { feedItems: (/** @type {FeedAsk} */ a) => { reads.n += 1; return { facts: FACTS,
     items: make().map(({ subjects = [], ...it }) => ({ subject: { kind: "bundle", id: subjects[0] ?? null }, summary: it.kind, detail: null,
       basis: { source: "stub", detail: "stubbed" }, age: { state: "undetermined", reason: "derived_on_read" },
       assignee: "alice", assignee_role: "group-admin", options: a.optionsOf(subjects), ...it, case: a.homesOf(subjects) })) }; } } });
@@ -38,6 +38,7 @@ function produced(make) {
   w.reads = reads;
   return w;
 }
+/** @param {string} kind @param {string} rest */
 const obl = (kind, rest, extra = {}) => ({ id: `OBLIGATION::${kind}::${rest}`, class: "OBLIGATION", kind, subjects: ["DOC-1"], ...extra });
 const pd = (w, a) => w.q.proposeDispose({ to: "deferred", reason: "r", decidedBy: "alice", viewer: "member:alice", identity: "member:alice", ...a });
 

@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, byId, NOW, iso } from "./world.mjs";
 import { QUEUE_ACT_CHECKS } from "../../../src/queue/index.mjs";
-/** @import { QueueFeedAnswer, FeedList, MuteAnswer, ItemMuted, CaseMuted, PlainRefusal } from "../../../src/queue/index.mjs" */
+/** @import { FeedAsk, QueueFeedAnswer, FeedList, MuteAnswer, ItemMuted, CaseMuted, PlainRefusal } from "../../../src/queue/index.mjs" */
 /** @import { QueueRefusal } from "../../../src/queue/checks.mjs" */
 /** @import { JsonValue } from "../../../src/record-core/index.mjs" */
 
@@ -82,7 +82,7 @@ const FACTS = { objective_gap: { bound: 50, truncated: false }, unattributed: { 
                 contradiction: { bound: 50, truncated: false }, dispositions: [] };
 
 function withAction() {
-  const w = world({ producers: { feedItems: (a) => ({ facts: FACTS, items: Object.values(ITEMS).map(({ door, says, ...it }) => ({
+  const w = world({ producers: { feedItems: (/** @type {FeedAsk} */ a) => ({ facts: FACTS, items: Object.values(ITEMS).map(({ door, says, ...it }) => ({
     ...it, case: a.homesOf([it.subject.id]), summary: it.kind, detail: null,
     basis: { source: "queue-producers", detail: "stubbed as its requirement keys it" },
     age: { state: "determined", since: iso(NOW - 1000), ms: 1000 }, assignee: "alice", assignee_role: null,
@@ -114,7 +114,7 @@ test("R5, R11, R12: action-clock-overdue mints as a CONDITION and its door is qu
   const d = byId(w.feed("alice"))[ITEMS.overdue.id].disposition;
   assert.deepEqual([d.available, d.instead, d.reason], [false, "queuemute", "a_condition_is_acknowledged_or_muted"]);
   // t18-entries.md's FINDING is not adopted (K611): the mint says so
-  const w2 = world({ producers: { feedItems: (a) => ({ facts: FACTS, items: [{ id: "FINDING::action-clock-overdue::ACT-1::0",
+  const w2 = world({ producers: { feedItems: (/** @type {FeedAsk} */ a) => ({ facts: FACTS, items: [{ id: "FINDING::action-clock-overdue::ACT-1::0",
     class: "FINDING", kind: "action-clock-overdue", case: a.homesOf([]), subject: { kind: "bundle", id: "ACT-1" },
     basis: { source: "x", detail: "x" }, age: { state: "undetermined" }, assignee: null, assignee_role: null, options: [] }] }) } });
   const r = feedRefusalOf(w2.feed(null, "class:admin"));

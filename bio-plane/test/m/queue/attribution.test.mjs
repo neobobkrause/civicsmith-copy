@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { world, byId, NOW, iso } from "./world.mjs";
 import { QUEUE_ACT_CHECKS, QUEUE_MINT_CHECKS } from "../../../src/queue/index.mjs";
 import { classOfKind, QUEUE_OBLIGATION_KINDS } from "../../../src/queuestate.mjs";
-/** @import { QueueFeedAnswer, FeedList, MuteAnswer, PlainRefusal } from "../../../src/queue/index.mjs" */
+/** @import { FeedAsk, QueueFeedAnswer, FeedList, MuteAnswer, PlainRefusal } from "../../../src/queue/index.mjs" */
 /** @import { QueueRefusal } from "../../../src/queue/checks.mjs" */
 
 /**
@@ -49,7 +49,7 @@ const credit = (over = {}) => ({ id: ID, class: "OBLIGATION", kind: "attribution
   age: { state: "determined", since: iso(NOW - 1000), ms: 1000 }, assignee: "alice", assignee_role: null, ...over });
 
 function withCredit(over = {}) {
-  const w = world({ producers: { feedItems: (a) => ({ facts: FACTS,
+  const w = world({ producers: { feedItems: (/** @type {FeedAsk} */ a) => ({ facts: FACTS,
     items: [{ ...credit(over), options: a.optionsOf(["CASE-1"]), case: a.homesOf(["CASE-1"]) }] }) } });
   w.member("alice");
   w.bundle("PRJ-1", "project"); w.join("PRJ-1", "alice"); w.bundle("CASE-1"); w.cite("PRJ-1", "CASE-1");

@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { world, byId, NOW, iso } from "./world.mjs";
 import { QUEUE_SECTIONS } from "../../../src/queue/index.mjs";
 import { classOfKind, QUEUE_OBLIGATION_KINDS } from "../../../src/queuestate.mjs";
-/** @import { QueueFeedAnswer, FeedList, MuteAnswer, PlainRefusal } from "../../../src/queue/index.mjs" */
+/** @import { FeedAsk, QueueFeedAnswer, FeedList, MuteAnswer, PlainRefusal } from "../../../src/queue/index.mjs" */
 /** @import { QueueRefusal } from "../../../src/queue/checks.mjs" */
 
 /**
@@ -52,7 +52,7 @@ const noticed = { id: "FINDING::source-modified::A", class: "FINDING", kind: "so
   assignee: null, assignee_role: null, options: [] };
 
 function withUpdate(items = [update()]) {
-  const w = world({ producers: { feedItems: (a) => ({ facts: FACTS, items: items.map((it) => ({ ...it, case: a.homesOf([]) })) }) } });
+  const w = world({ producers: { feedItems: (/** @type {FeedAsk} */ a) => ({ facts: FACTS, items: items.map((it) => ({ ...it, case: a.homesOf([]) })) }) } });
   w.member("alice", { role: "admin" }); w.bundle("DOC-1"); w.bundle("INQ-1", "inquiry");
   return w;
 }

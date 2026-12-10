@@ -10,7 +10,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, byId, NOW, iso } from "./world.mjs";
 import { Queue, QUEUE_ACT_CHECKS, QUEUE_MINT_CHECKS } from "../../../src/queue/index.mjs";
-/** @import { QueueFeedAnswer, FeedList, MuteAnswer, ItemMuted, CaseMuted, PlainRefusal } from "../../../src/queue/index.mjs" */
+/** @import { FeedAsk, QueueFeedAnswer, FeedList, MuteAnswer, ItemMuted, CaseMuted, PlainRefusal } from "../../../src/queue/index.mjs" */
 /** @import { QueueRefusal } from "../../../src/queue/checks.mjs" */
 /** @import { JsonValue } from "../../../src/record-core/index.mjs" */
 
@@ -86,7 +86,7 @@ const ITEMS = {
 };
 
 function withT27(items = Object.values(ITEMS), fakes = {}) {
-  const w = world({ ...fakes, producers: { feedItems: (a) => ({ facts: FACTS, items: items.map(({ home, ...it }) => ({
+  const w = world({ ...fakes, producers: { feedItems: (/** @type {FeedAsk} */ a) => ({ facts: FACTS, items: items.map(({ home, ...it }) => ({
     ...it, case: a.homesOf([home]), summary: it.kind, detail: null,
     basis: { source: "queue-producers", detail: "stubbed as its requirement keys it" },
     age: { state: "determined", since: iso(NOW - 1000), ms: 1000 }, assignee: null, assignee_role: null,
@@ -165,6 +165,7 @@ test("R1, R11, R12, R50: edition-withdrawn and edition-contested take R12's proj
 
 test("R13, R27, R50: one project's set-aside of edition-withdrawn ages it for that project alone; both deciding, it leaves the items", () => {
   const w = withT27();
+  /** @param {string} project */
   const pd = (project) => w.q.proposeDispose({ project, finding: ITEMS.withdrawn.id, kind: "edition-withdrawn", to: "deferred",
     reason: "after re-reading", decidedBy: "alice", viewer: "member:alice", identity: "member:alice" });
   assert.equal(pd("PRJ-A").ok, true);

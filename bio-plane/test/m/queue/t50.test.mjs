@@ -8,7 +8,7 @@ import { queueOps, queueAnswer } from "../../../src/queue/index.mjs";
 import { queueFeedOp } from "../../../src/queue/door.mjs";
 import { classOfKind, QUEUE_OBLIGATION_KINDS, QUEUE_FINDING_KINDS, QUEUE_CONDITION_KINDS } from "../../../src/queuestate.mjs";
 import { hasWord } from "../../../src/setup-words/index.mjs";
-/** @import { QueueFeedAnswer, FeedList, MutedList } from "../../../src/queue/index.mjs" */
+/** @import { FeedAsk, Queue, QueueFeedAnswer, FeedList, MutedList, MuteAnswer, QueueMuteAsk, ItemMuted, CaseMuted, PlainRefusal } from "../../../src/queue/index.mjs" */
 /** @import { QueueRefusal } from "../../../src/queue/checks.mjs" */
 /** @import { DoorStamps, DoorStore, DoorBody, DoorEnvelope } from "../../../src/queue/door.mjs" */
 /** @import { JsonValue, JsonRecord } from "../../../src/record-core/index.mjs" */
@@ -37,6 +37,51 @@ function feedRefusalOf(r) {
   return r;
 }
 /**
+ * The muted list an `op=queue` answer with `muted` holds, failing loudly on any other answer.
+ * @param {QueueFeedAnswer} r
+ * @returns {MutedList}
+ */
+function mutedOf(r) {
+  if (!r.ok || !("muted" in r)) assert.fail(`not the muted list: ${JSON.stringify(r).slice(0, 300)}`);
+  return r;
+}
+/**
+ * The refusal an `op=queuemute` answer holds, failing loudly where it muted.
+ * @param {MuteAnswer} r
+ * @returns {PlainRefusal}
+ */
+function muteRefusalOf(r) {
+  if (r.ok) assert.fail(`not a refusal: ${JSON.stringify(r).slice(0, 300)}`);
+  return r;
+}
+/**
+ * An item muted, failing loudly where the answer is a refusal or a case's kinds.
+ * @param {MuteAnswer} r
+ * @returns {ItemMuted}
+ */
+function itemMutedOf(r) {
+  if (!r.ok || !("form" in r)) assert.fail(`not an item muted: ${JSON.stringify(r).slice(0, 300)}`);
+  return r;
+}
+/**
+ * A case's kinds muted, failing loudly where the answer is a refusal or an item.
+ * @param {MuteAnswer} r
+ * @returns {CaseMuted}
+ */
+function caseMutedOf(r) {
+  if (!r.ok || !("muted_kinds" in r)) assert.fail(`not a case's kinds muted: ${JSON.stringify(r).slice(0, 300)}`);
+  return r;
+}
+/**
+ * A field a refusal names as a list, failing loudly where it is not one.
+ * @param {JsonValue | undefined} v
+ * @returns {JsonValue[]}
+ */
+function listOf(v) {
+  if (!Array.isArray(v)) assert.fail(`not a list: ${JSON.stringify(v)}`);
+  return v;
+}
+/**
  * An item's subject, failing loudly where it is not a record.
  * @param {JsonValue | undefined} v
  * @returns {JsonRecord}
@@ -47,11 +92,11 @@ function subjectOf(v) {
 }
 
 const FACTS = { objective_gap: { bound: 50, truncated: false }, contradiction: { bound: 50, truncated: false }, dispositions: [] };
-/** A producer item the mint accepts, filed under `subjects`' homes. */
+/** A producer item the mint accepts, filed under `subjects`' homes. @param {FeedAsk} a */
 const stub = (a, it) => ({ summary: "an item", detail: "about it", basis: { source: "stub", detail: "stubbed" },
   age: { state: "determined", since: iso(NOW - 1000), ms: 1000 }, assignee: null, assignee_role: null,
   options: [], case: a.homesOf(it.subjects || []), ...it, subjects: undefined });
-const withItems = (items, extra = {}) => world({ producers: { feedItems: (a) => ({ facts: FACTS, items: items.map((it) => stub(a, it)) }) }, ...extra });
+const withItems = (items, extra = {}) => world({ producers: { feedItems: (/** @type {FeedAsk} */ a) => ({ facts: FACTS, items: items.map((it) => stub(a, it)) }) }, ...extra });
 
 function setup() {
   const w = world();
@@ -63,8 +108,10 @@ function setup() {
   return w;
 }
 const asAlice = { member: "alice", viewer: "member:alice" };
+/** A member's mute (alice's unless `who` says). @param {{q: Queue}} w @param {QueueMuteAsk} a @param {{member: string, viewer: string}} [who] */
 const mute = (w, a, who = asAlice) => w.q.queueMute({ ...who, ...a });
-const listed = (w, who = asAlice) => w.q.queueFeed({ ...who, muted: true });
+/** A member's muted list (alice's unless `who` says). @param {{q: Queue}} w @param {{member: string, viewer: string}} [who] */
+const listed = (w, who = asAlice) => mutedOf(w.q.queueFeed({ ...who, muted: true }));
 
 test("R55: mute a kind in a case and an item; the list shows both with their instants, newest first; unmuting one removes its row and leaves the other", () => {
   const w = setup();
@@ -80,7 +127,7 @@ test("R55: mute a kind in a case and an item; the list shows both with their ins
   // the row's act is queuemute with unmute (R20): the case form removes the kind's row, the item form the item's
   const r = mute(w, { case: "INQ-1", kinds: ["render-deferred"], unmute: true });
   assert.deepEqual([r.ok, r.removed], [true, ["render-deferred"]]);
-  assert.deepEqual(listed(w).muted.map((x) => x.item ?? x.kind), ["CONDITION::governor-holding-host::h.example", "source-modified"]);
+  assert.deepEqual(listed(w).muted.map((x) => ("item" in x ? x.item : x.kind)),["CONDITION::governor-holding-host::h.example", "source-modified"]);
   assert.equal(mute(w, { item: "CONDITION::governor-holding-host::h.example", unmute: true }).ok, true);
   assert.deepEqual(listed(w), { ok: true, count: 1, muted: [
     { kind: "source-modified", case: { id: "PRJ-1", title: "Roof project" }, at: iso(NOW + 2000) }] });
@@ -106,7 +153,7 @@ test("R55: a kind muted before its instant was kept answers at null, never back-
   const t = setup();
   t.run(`INSERT INTO queue_item_mutes (member_id, item_id, item_class, muted_at) VALUES ('alice','FINDING::x::1','FINDING','2026-09-01T00:00:00Z')`);
   t.run(`INSERT INTO queue_item_mutes (member_id, item_id, item_class, muted_at) VALUES ('alice','FINDING::x::2','FINDING','2026-09-01T00:00:00.500Z')`);
-  assert.deepEqual(listed(t).muted.map((x) => x.item), ["FINDING::x::2", "FINDING::x::1"]);
+  assert.deepEqual(listed(t).muted.map((x) => ("item" in x ? x.item : undefined)),["FINDING::x::2", "FINDING::x::1"]);
 });
 
 test("R55 (control): another member's mutes are not listed; a member with none, and a caller with no member, get muted: []; a case the viewer cannot see names nothing", () => {
@@ -146,6 +193,7 @@ test("R55: a store made before the instants were kept gains their column; its mu
 });
 
 test("R55: the door passes `muted` on to the store and answers the list as it is, with no items decorated into it", async () => {
+  /** @type {URL[]} */
   const asked = [];
   /** @type {MutedList} */
   const list = { ok: true, muted: [{ kind: "render-deferred", case: { id: "INQ-1", title: null }, at: null }], count: 1 };
@@ -203,6 +251,7 @@ test("R56: every item's subject carries title: the bundle's when it names one th
   const f = feedOf(w.feed("alice"));
   assert.equal(f.ok, true, JSON.stringify(f).slice(0, 300));
   const it = byId(f);
+  /** @param {string} id */
   const titleOf = (id) => it[id].subject.title;
   assert.equal(titleOf("FINDING::source-modified::a"), "The roofing report");
   assert.equal(titleOf("FINDING::source-modified::b"), "Roof project");
@@ -266,7 +315,7 @@ test("R57, R12: the doors: project-invitation instead projectjoin, project-reque
   assert.deepEqual([wc.available, wc.scope, wc.instead, wc.key, wc.op], [false, null, "queuemute", null, null]);
   assert.match(wc.detail, /you alone are told/);
   // watched-changed is homed under a project and still has no team to decide it
-  const h = world({ producers: { feedItems: (a) => ({ facts: FACTS, items: [stub(a, { ...NEW[2], subjects: ["DOC-1"] })] }) } });
+  const h = world({ producers: { feedItems: (/** @type {FeedAsk} */ a) => ({ facts: FACTS, items: [stub(a, { ...NEW[2], subjects: ["DOC-1"] })] }) } });
   h.member("alice"); h.bundle("DOC-1"); h.bundle("PRJ-1", "project"); h.join("PRJ-1", "alice"); h.cite("PRJ-1", "DOC-1");
   const homed = byId(h.feed("alice"))["FINDING::watched-changed::W-1"];
   assert.deepEqual(homed.case.ancestors.map((a) => a.id), ["PRJ-1"]);
@@ -277,12 +326,12 @@ test("R57, R19, R31: project-invitation and project-request muted, by kind or by
   const w = withItems(NEW);
   w.member("alice"); w.bundle("DOC-1"); w.bundle("INQ-1", "inquiry");
   for (const kind of ["project-invitation", "project-request"]) {
-    const r = mute(w, { case: "INQ-1", kinds: [kind] });
+    const r = muteRefusalOf(mute(w, { case: "INQ-1", kinds: [kind] }));
     assert.deepEqual([r.ok, r.reason, r.kind_class, r.check], [false, "KIND_NOT_PERSONAL", "OBLIGATION", "C-33.27"], kind);
-    assert.ok(!r.available.includes(kind), "it is not among the kinds a member may mute");
+    assert.ok(!listOf(r.available).includes(kind), "it is not among the kinds a member may mute");
   }
   for (const item of ["OBLIGATION::project-invitation::INV-1", "OBLIGATION::project-request::REQ-1"]) {
-    const r = mute(w, { item });
+    const r = muteRefusalOf(mute(w, { item }));
     assert.deepEqual([r.ok, r.reason, r.kind_class], [false, "KIND_NOT_PERSONAL", "OBLIGATION"], item);
   }
   assert.equal(w.all(`SELECT count(*) c FROM queue_state`)[0].c + w.all(`SELECT count(*) c FROM queue_item_mutes`)[0].c, 0);
@@ -293,6 +342,7 @@ test("R57, R19, R31: project-invitation and project-request muted, by kind or by
   assert.deepEqual(f.mute.suppressed, []);
   assert.ok(byId(f)["OBLIGATION::project-invitation::INV-1"] && byId(f)["OBLIGATION::project-request::REQ-1"]);
   // R28: the bridge
+  /** @param {string} key */
   const pd = (key) => w.q.proposeDispose({ key, to: "dismissed", reason: "r", decidedBy: "alice", viewer: "member:alice", identity: "member:alice" });
   for (const [key, door] of [["OBLIGATION::project-invitation::INV-1", "projectjoin"], ["OBLIGATION::project-request::REQ-1", "projectrequestanswer"],
                              ["project-invitation::x", "projectjoin"]]) {
@@ -308,9 +358,9 @@ test("R57, R19, R31: project-invitation and project-request muted, by kind or by
 test("R57, R20, R55: watched-changed is mutable, by case and by item, and its row is listed", () => {
   const w = withItems(NEW);
   w.member("alice"); w.bundle("DOC-1"); w.bundle("INQ-1", "inquiry", { title: "Roof question" });
-  const byCase = mute(w, { case: "INQ-1", kinds: ["watched-changed"], at: iso(NOW) });
+  const byCase = caseMutedOf(mute(w, { case: "INQ-1", kinds: ["watched-changed"], at: iso(NOW) }));
   assert.deepEqual([byCase.ok, byCase.muted_kinds], [true, ["watched-changed"]]);
-  const byItem = mute(w, { item: "FINDING::watched-changed::W-1", at: iso(NOW + 1000) });
+  const byItem = itemMutedOf(mute(w, { item: "FINDING::watched-changed::W-1", at: iso(NOW + 1000) }));
   assert.deepEqual([byItem.ok, byItem.item_class], [true, "FINDING"]);
   assert.deepEqual(listed(w).muted, [
     { item: "FINDING::watched-changed::W-1", class: "FINDING", kind: "watched-changed", title: "DOC-1", at: iso(NOW + 1000) },

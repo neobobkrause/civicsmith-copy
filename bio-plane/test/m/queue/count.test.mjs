@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { world, NOW, iso, plainCount } from "./world.mjs";
 import { queueOps, queueAnswer } from "../../../src/queue/index.mjs";
 import { queueFeedOp } from "../../../src/queue/door.mjs";
-/** @import { QueueFeedAnswer, FeedList, FeedCount } from "../../../src/queue/index.mjs" */
+/** @import { FeedAsk, QueueFeedAnswer, FeedList, FeedCount } from "../../../src/queue/index.mjs" */
 /** @import { DoorStamps, DoorStore, DoorBody, DoorEnvelope } from "../../../src/queue/door.mjs" */
 
 /**
@@ -34,14 +34,14 @@ function countOf(r) {
 }
 
 const FACTS = { objective_gap: { bound: 50, truncated: false }, contradiction: { bound: 50, truncated: false }, dispositions: [] };
-/** A producer item the mint accepts, as the other suites stub one. */
+/** A producer item the mint accepts, as the other suites stub one. @param {FeedAsk} a */
 const stub = (a, it) => ({ summary: "an item", detail: "about it", basis: { source: "stub", detail: "stubbed" },
   age: { state: "determined", since: iso(NOW - 1000), ms: 1000 }, assignee: null, assignee_role: null,
   options: [], case: a.homesOf([]), ...it });
 const CONDITIONS = ["render-deferred", "text-undetermined", "client-rendered-shell"].map((kind) => ({ id: `CONDITION::${kind}::x`, class: "CONDITION", kind }));
 
 function setup() {
-  const w = world({ producers: { feedItems: (a) => ({ facts: FACTS, items: CONDITIONS.map((it) => stub(a, it)) }) } });
+  const w = world({ producers: { feedItems: (/** @type {FeedAsk} */ a) => ({ facts: FACTS, items: CONDITIONS.map((it) => stub(a, it)) }) } });
   w.member("alice");
   w.bundle("INF-1"); w.bundle("INF-2");
   w.task("TASK-2026-0001-a", "INF-1", { assignee: "alice" });
@@ -49,6 +49,7 @@ function setup() {
   return w;
 }
 const alice = { member: "alice", viewer: "member:alice" };
+/** @param {string} q */
 const URL_OF = (q) => new URL(`http://do/queue?member=alice&viewer=member%3Aalice&${q}`);
 
 test("R93: count: true answers the number of the open items the list holds, without the list, and nothing but the count", () => {

@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, byId, NOW, iso } from "./world.mjs";
-/** @import { QueueFeedAnswer, FeedList, MuteAnswer, PlainRefusal } from "../../../src/queue/index.mjs" */
+/** @import { FeedAsk, QueueFeedAnswer, FeedList, MuteAnswer, PlainRefusal } from "../../../src/queue/index.mjs" */
 
 /**
  * The feed an `op=queue` answer holds, failing loudly where it is a refusal or another list.
@@ -24,12 +24,13 @@ function muteRefusalOf(r) {
   return r;
 }
 
+/** @param {string} key */
 const signer = (key) => ({ id: `OBLIGATION::signer-self-registered::${key}`, class: "OBLIGATION", kind: "signer-self-registered",
   subject: { kind: "signer", id: key }, summary: "a key", detail: null, basis: { source: "membership", detail: "d" },
   age: { state: "determined", since: iso(NOW - 1000), ms: 1000 }, assignee: null, assignee_role: null, options: [] });
 
 function withSigner() {
-  const w = world({ producers: { feedItems: (a) => ({ items: [{ ...signer("K1"), case: a.homesOf([]) }],
+  const w = world({ producers: { feedItems: (/** @type {FeedAsk} */ a) => ({ items: [{ ...signer("K1"), case: a.homesOf([]) }],
     facts: { objective_gap: { bound: 50, truncated: false }, unattributed: { count: 0, inquiries: [] },
              contradiction: { bound: 50, truncated: false }, dispositions: [] } }) } });
   w.member("alice"); w.bundle("INQ-1", "inquiry");

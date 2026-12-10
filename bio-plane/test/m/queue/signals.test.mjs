@@ -65,6 +65,7 @@ const DETAIL = { "sweep-held-backlog": { backlog: 40, limit: 40 }, "sweep-yield-
   "sweep-seed-unreachable": { seeds: [{ seed: "https://a.example/agendas" }] },
   "sweep-redirect-out-of-scope": { redirects: [{ address: "https://a.example/x", target: "https://b.example/y" }] },
   "sweep-silent": { runs: 4 } };
+/** @param {string} id @param {string} status */
 const notice = (id, status, extra = {}) => ({ notice: id, status, opened_at: "2026-05-01T10:00:00Z", revisions: [],
   attestations: [{ kind: "posted", as_of: "2026-05-01", published_at: "2026-05-01T10:00:00Z" }], level: null,
   next_monthly: status === "open" ? "2026-10-01" : null, lapse_date: null, missed_monthlies: [], ...extra });
