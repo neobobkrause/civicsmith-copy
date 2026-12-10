@@ -55,8 +55,9 @@ const ground = (op) => Object.entries(ACT_HELP_ABSENT).filter(([, g]) => g.ops.i
 const machineAdmits = (op) => ["admin", "member", "probe", "daemon", "ai"].filter((c) => (spec(op).machineClasses ?? spec(op).classes ?? []).includes(c));
 
 /**
- * @typedef {(svc: never, url: URL, body: unknown, env: object) => {readonly [op: string]: () => unknown}} OwnerMap  an owner's
- *   ops map over its service: `membershipOps`, `projectRosterOps`
+ * @typedef {Function} OwnerMap  an owner's ops map over its service: `membershipOps`, `projectRosterOps`. It is called with a
+ *   recording stand-in, which is no owner's service kind: the owners' service parameters (`Membership`, `ProjectRoster`) take
+ *   only their own instances, so the map is held as a bare function
  */
 /** @typedef {{query?: {[k: string]: string}, body?: {[k: string]: string}}} Where  the query's and the body's fields a drive sends */
 /* An owner's map over a service that records each call and its arguments. */
@@ -69,13 +70,13 @@ const drive = async (mapFn, op, { query = {}, body = {} } = {}) => {
   /** @param {string | symbol} k @returns {(...args: unknown[]) => {ok: boolean}} */
   const record = (k) => (...args) => { calls.push([k, args]); return { ok: true }; };
   const svc = new Proxy({}, { get: (_, k) => (k === "then" ? undefined : record(k)) });
-  try { await mapFn(svc, url, body, svc)[op]?.(); } catch { /* recorded already */ }
+  try { await mapFn(svc, url, body, svc, svc)[op](); } catch { /* recorded already */ }
   return JSON.stringify(calls);
 };
 /** @param {OwnerMap} mapFn @returns {string[]} */
 const keysOf = (mapFn) => {
   const svc = new Proxy({}, { get: (_, k) => (k === "then" ? undefined : () => ({ ok: true })) });
-  return Object.keys(mapFn(svc, new URL("http://plane/"), {}, svc));
+  return Object.keys(mapFn(svc, new URL("http://plane/"), {}, svc, svc));
 };
 const SENT = "member:sentinel-49";
 /** @param {OwnerMap} mapFn @param {string} op @param {Where} where @returns {Promise<boolean>} */
