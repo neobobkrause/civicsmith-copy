@@ -70,7 +70,7 @@ test("R34, R75, R76: a prepared edition's pre-flight sent without tieAttested, a
     /* exactly the answer of the call that carries the confirmation */
     const tied = x.w.ca.publishPreflight(args(x, { ...over, tieAttested: true }));
     assert.deepEqual(sign(pre).publish_at, sign(tied).publish_at);
-    assert.deepEqual([pre.first, pre.blockers, pre.ready], [tied.first, tied.blockers, tied.ready]);
+    assert.deepEqual([membersOf(pre).first, membersOf(pre).blockers, membersOf(pre).ready], [membersOf(tied).first, membersOf(tied).blockers, membersOf(tied).ready]);
   }
 });
 
@@ -159,7 +159,7 @@ test("R34, R75, R76 (G112b): an edition prepared with the bias typed in the cere
   assert.equal(membersOf(sign(pre).publish_at).offered, true);
   assert.deepEqual(sign(pre).publish_at, sign(tied).publish_at);
   assert.equal(bias(pre), typed);
-  assert.deepEqual([pre.first, pre.blockers, pre.ready], [tied.first, tied.blockers, tied.ready]);
+  assert.deepEqual([membersOf(pre).first, membersOf(pre).blockers, membersOf(pre).ready], [membersOf(tied).first, membersOf(tied).blockers, membersOf(tied).ready]);
 });
 
 test("R34, R75, R76 (G112b control): the bias read back is the pre-flight's alone: publishCase for the same reload is still refused NO_BIAS_ACKNOWLEDGEMENT, and a draft never prepared still answers it with publish_at null", () => {

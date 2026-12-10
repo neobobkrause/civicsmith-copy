@@ -92,7 +92,7 @@ test("R55, R18: a load-bearing member document whose publication copy is still b
   assert.deepEqual([membersOf(pub).pending, membersOf(pub).document], [[{ target: Q, materials: [{ ref: DOC, sha: shas[DOC] }] }], DOC]);
   assert.deepEqual(w.snapshot(), before, "nothing written: R16's queueing, made inside the act, is taken back with it");
   const pre = w.ca.publishPreflight(args(P, [Q]));
-  assert.deepEqual([pre.first, pre.ready, pre.blockers], [pub, false, []]);
+  assert.deepEqual([membersOf(pre).first, membersOf(pre).ready, membersOf(pre).blockers], [membersOf(pub), false, []]);
   assert.deepEqual(w.snapshot(), before);
   /* negative control: only a supporting member reaches it, so it is listed, not carried, and never refused */
   const sup = setup({ [DOC2]: "pending" });
@@ -114,7 +114,7 @@ test("R55, R18: a load-bearing member document doc-clean refused — case-disclo
     [[{ target: Q, materials: [{ ref: DOC, sha: shas[DOC], refused: "PDF_ENCRYPTED" }] }], DOC]);
   assert.deepEqual(w.snapshot(), before, "nothing written");
   const pre = w.ca.publishPreflight(args(P, [Q]));
-  assert.deepEqual([pre.first, pre.ready, pre.blockers], [pub, false, []]);
+  assert.deepEqual([membersOf(pre).first, membersOf(pre).ready, membersOf(pre).blockers], [membersOf(pub), false, []]);
   assert.deepEqual(w.snapshot(), before);
   /* negative control: supporting only */
   const sup = setup({ [DOC2]: "refused" });
@@ -139,7 +139,7 @@ test("R55, R18: a member document whose copy's state cannot be read — R16's un
       assert.equal(membersOf(pub).document, ref);
       assert.deepEqual(w.snapshot(), before, "nothing written");
       const pre = w.ca.publishPreflight(args(P, [Q, Q2], roles));
-      assert.deepEqual([pre.first, pre.ready, pre.blockers], [pub, false, []]);
+      assert.deepEqual([membersOf(pre).first, membersOf(pre).ready, membersOf(pre).blockers], [membersOf(pub), false, []]);
     }
   }
 });

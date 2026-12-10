@@ -148,7 +148,7 @@ test("R34 (T38; DEC-183 (1)): signing is refused while any photo the case relies
   assert.deepEqual(membersOf(pub).unchecked, [{ ref: DOC2, sha: shas[DOC2], members: [Q] }, { ref: DOC3, sha: shas[DOC3], members: [Q2] }],
     "each unchecked photo named with the members reaching it, a supporting one's included; the marked one not named");
   const pre = w.ca.publishPreflight(args(P, [Q, Q2], roles));
-  assert.deepEqual([pre.first, pre.ready, pre.blockers], [pub, false, []]);
+  assert.deepEqual([membersOf(pre).first, membersOf(pre).ready, membersOf(pre).blockers], [membersOf(pub), false, []]);
   const step = membersOf(pre.steps[3]);
   assert.deepEqual(itemsOf(step.photos).map(membersOf).map((p) => [p.ref, p.state]), [[DOC, "marked"], [DOC2, "unchecked"], [DOC3, "unchecked"]]);
   assert.deepEqual(itemsOf(step.photos).map(membersOf).map((p) => p.words), [OBSCURED_LABEL, word("photo.refused.unchecked"), word("photo.refused.unchecked")]);
@@ -174,7 +174,7 @@ test("R34: case-disclosures R6's PHOTO_NOT_COVERABLE (C-120.17) is op=publish's 
   refused(pub, "PHOTO_NOT_COVERABLE");
   assert.deepEqual(membersOf(pub).not_coverable, [{ target: Q, materials: [{ ref: DOC, sha: shas[DOC], refused: "FORMAT_NOT_COVERABLE" }] }]);
   const pre = w.ca.publishPreflight(args(P, [Q]));
-  assert.deepEqual([pre.first, pre.ready, pre.blockers], [pub, false, []]);
+  assert.deepEqual([membersOf(pre).first, membersOf(pre).ready, membersOf(pre).blockers], [membersOf(pub), false, []]);
   assert.deepEqual(itemsOf(membersOf(pre.steps[3]).photos).map(membersOf).map((p) => [p.ref, p.state, p.words, p.refused]),
     [[DOC, "marked", PHOTO_NOT_COVERABLE_WORDS, { code: "FORMAT_NOT_COVERABLE", detail: "HEIC" }]]);
   assert.deepEqual(w.snapshot(), before);
@@ -196,7 +196,7 @@ test("R34: case-disclosures R6's PHOTO_MARKS_UNDETERMINED (C-120.18) — marks t
   refused(pub, "PHOTO_MARKS_UNDETERMINED");
   assert.deepEqual(itemsOf(membersOf(pub).undetermined).map(membersOf).map((u) => [u.ref, u.sha, u.members]), [[DOC, shas[DOC], [Q]]]);
   const pre = w.ca.publishPreflight(args(P, [Q]));
-  assert.deepEqual([pre.first, pre.ready, pre.blockers], [pub, false, []]);
+  assert.deepEqual([membersOf(pre).first, membersOf(pre).ready, membersOf(pre).blockers], [membersOf(pub), false, []]);
   assert.deepEqual(itemsOf(membersOf(pre.steps[3]).photos).map(membersOf).map((p) => [p.ref, p.state, p.unread]), [[DOC, null, true]]);
   assert.deepEqual(w.snapshot(), before);
   const low = setup({ states: { [DOC]: "unread" }, extra: ["required_strength:", "  capture: A"] });

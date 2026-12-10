@@ -168,31 +168,21 @@ import { caseDocumentText, CEREMONY_HIGHLIGHT_SENTENCE } from "./document.mjs";
  *  & CarriageHost & CaseTensionsHost & {storage: AuthoringStorage}} AuthoringHost */
 /** The clock for the instants this module writes: an ISO instant at the precision named ("second", "millisecond").
  *  @typedef {(precision: string) => string} Clock */
-/** The modules an instance reaches, each its factory's on the same host unless given (a test passes its own).
- *  @typedef {Object} AuthoringDeps
- *  @property {AuthoringStorage | null} [storage] absent: the host's
- *  @property {RecordCore | null} [record] absent: `recordOf(host)`
- *  @property {Membership | null} [membership] absent: `membershipOf(host, {record})`
- *  @property {Inquiry | null} [inquiry]
- *  @property {BasisVersions | null} [basisVersions]
- *  @property {Strength | null} [strength]
- *  @property {BiasService | null} [bias]
- *  @property {ObservationLog | null} [observations]
- *  @property {Reevaluation | null} [reevaluation]
- *  @property {Publication | null} [publication]
- *  @property {PublishSchedule | null} [publishSchedule]
- *  @property {Ratification | null} [ratification]
- *  @property {CaseAccount | null} [account]
- *  @property {CaseInputs | null} [inputs]
- *  @property {NetworkNotices | null} [networkNotices]
- *  @property {CaseDisclosures | null} [disclosures]
- *  @property {Calculations | null} [calculations]
- *  @property {Workbooks | null} [workbooks]
- *  @property {Events | null} [events]
- *  @property {CaseTensions | null} [caseTensions]
- *  @property {ProjectRoster | null} [projectRoster]
- *  @property {CaseCarriage | null} [caseCarriage]
- *  @property {Clock | null} [now] absent: the wall clock */
+/** The modules an instance reaches, each its factory's on the same host unless given (a test passes its own); each is
+ *  only read. Absent, `storage` is the host's, `record` is `recordOf(host)`, `membership` is `membershipOf(host, {record})`
+ *  and `now` the wall clock.
+ *  @typedef {{readonly storage?: AuthoringStorage | null, readonly record?: RecordCore | null,
+ *    readonly membership?: Membership | null, readonly inquiry?: Inquiry | null,
+ *    readonly basisVersions?: BasisVersions | null, readonly strength?: Strength | null,
+ *    readonly bias?: BiasService | null, readonly observations?: ObservationLog | null,
+ *    readonly reevaluation?: Reevaluation | null, readonly publication?: Publication | null,
+ *    readonly publishSchedule?: PublishSchedule | null, readonly ratification?: Ratification | null,
+ *    readonly account?: CaseAccount | null, readonly inputs?: CaseInputs | null,
+ *    readonly networkNotices?: NetworkNotices | null, readonly disclosures?: CaseDisclosures | null,
+ *    readonly calculations?: Calculations | null, readonly workbooks?: Workbooks | null,
+ *    readonly events?: Events | null, readonly caseTensions?: CaseTensions | null,
+ *    readonly projectRoster?: ProjectRoster | null, readonly caseCarriage?: CaseCarriage | null,
+ *    readonly now?: Clock | null}} AuthoringDeps */
 /** What the constructor is made with: the deps, the storage, record-core and membership, and the host the rest are
  *  reached on. @typedef {AuthoringDeps & {storage: AuthoringStorage, record: RecordCore, membership: Membership,
  *  host?: AuthoringHost | null}} AuthoringParts */

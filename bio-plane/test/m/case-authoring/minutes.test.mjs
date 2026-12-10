@@ -41,7 +41,7 @@ test("R77: a registered source's rows reach the sign step in its order with thei
   assert.deepEqual(sign(pre).minutes, ROWS.map((r) => ({ ...r, ...minutesLine(r) })));
   assert.equal(calls.length, 1);
   assert.deepEqual(calls[0]?.members.map((m) => m.bundle_id), [Q]);
-  assert.deepEqual([pre.ready, pre.first, pre.blockers], [none.ready, none.first, none.blockers]);
+  assert.deepEqual([membersOf(pre).ready, membersOf(pre).first, membersOf(pre).blockers], [membersOf(none).ready, membersOf(none).first, membersOf(none).blockers]);
 });
 
 test("R77: an unreadable source answers minutes {undetermined: true} and no rows, never []; and the step not reached (the act refused first) is undetermined too, with ready false and the same first as without a source", () => {

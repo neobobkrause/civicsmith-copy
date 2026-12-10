@@ -45,7 +45,9 @@ function propose(w, match, label = "record") {
   const r = w.contradiction.propose({ run: RUN, proposedBy: "class:ai/t", viewer: ADMIN, caller: "member:alice",
                                       proposals: [{ key: "K1", a: p.a, b: p.b, label, reason: "the machine's reason" }] });
   if (!r.ok) throw new Error(`propose refused: ${JSON.stringify(r).slice(0, 300)}`);
-  return r.candidates[0].candidate;
+  const c = r.candidates[0];
+  if (c === undefined) throw new TypeError("Cannot read properties of undefined (reading 'candidate')");
+  return c.candidate;
 }
 
 /* F rests on two passages, one supporting and one cutting against it: a K1 duty on what F rests on, one level deep. */
@@ -370,8 +372,13 @@ test("R14: the document's format is bio-case-document/8 (identical in fields to 
   assert.equal(w.fm(text).format, "bio-case-document/8");
   const back = caseTensionsOf(text);
   assert.equal(back.detail, null);
-  assert.deepEqual([back.highlighted, back.depth, back.tensions.length], [0, TENSIONS_DEPTH_STATED, 1]);
-  const t = back.tensions[0];
+  const listed = back.tensions;
+  if (listed === null) throw new TypeError("Cannot read properties of null (reading 'length')");
+  assert.deepEqual([back.highlighted, back.depth, listed.length], [0, TENSIONS_DEPTH_STATED, 1]);
+  const t = listed[0];
+  /* a seen tension: both sides stated (case-grammar's ShownTension, told apart by `highlighted`) */
+  if (t === undefined || t.highlighted) throw new TypeError("a tension with both sides seen was expected");
+  if (t.owner_words === null) throw new TypeError("Cannot read properties of null (reading 'text')");
   assert.deepEqual([t.candidate, t.finding, t.unseen_other_side, t.owner_words.text, t.acknowledged_by, t.acknowledged_at],
     [id, F, false, "we read the later page", "alice", w.clock.now]);
   assert.deepEqual([t.sides.a.text, t.sides.a.source, t.sides.b.text, t.sides.b.source],
@@ -383,9 +390,12 @@ test("R14: the document's format is bio-case-document/8 (identical in fields to 
   const h = hidden();
   const hr = h.w.publish(h.P, "alice", [F], { tensionsDisclosed: disclose(h.id) });
   const hb = caseTensionsOf(textOf(h.w, hr));
-  assert.deepEqual([hb.highlighted, hb.tensions[0].unseen_other_side, hb.tensions[0].sentence, hb.tensions[0].side.source],
+  /* a highlighted tension: the seen side and the fixed sentence only (case-grammar's HighlightedTension) */
+  const ht = hb.tensions?.[0];
+  if (ht === undefined || !ht.highlighted) throw new TypeError("a highlighted tension was expected");
+  assert.deepEqual([hb.highlighted, ht.unseen_other_side, ht.sentence, ht.side.source],
     [1, true, HIGHLIGHT_SENTENCE, DOC]);
-  assert.equal("sides" in hb.tensions[0], false);
+  assert.equal("sides" in ht, false);
   assert.deepEqual(hb.members[F].map((m) => [m.template, m.highlighted]), [["unseen", true]]);
   /* no tension: the section is present and empty */
   const n = world(); n.member("alice"); n.doc(DOC); n.finding(F, [{ target: DOC }]);

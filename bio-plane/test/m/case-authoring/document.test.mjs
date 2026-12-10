@@ -167,7 +167,9 @@ test("R14 (D54): the bias manifest is frozen from bias.biasManifest at the proje
                    "the manifest stamped, read as the plane, once (R40's lens reads its pages beside it)");
   /* D54 (K2442): every read of the manifest is the plane's machine credential, never the founder's viewer, which is blind
      to a hidden project it is not in (this one: the founder is neither invited nor joined) */
-  assert.ok(calls.length >= 2 && calls.every((c) => c.viewer === PLANE_VIEWER && c.viewer !== "admin"));
+  /** @type {string} the machine credential, read as the text it is, so the founder's viewer is compared with it too */
+  const plane = PLANE_VIEWER;
+  assert.ok(calls.length >= 2 && calls.every((c) => c.viewer === plane && c.viewer !== "admin"));
   assert.deepEqual(on.bias_manifest, { in_force: true, scope: "project", scope_id: P, statements_sha: "f".repeat(64),
     bundles: [{ bundle_id: "BIAS-2026-0001-lens", revision: "a".repeat(64), scope: "instance" }], lock_violations: 1,
     stated: word("case-authoring.stated.effective_bias_set", { proj: String(P) }),

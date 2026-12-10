@@ -103,7 +103,7 @@ test("R34 (case-inputs R8; control): with an open request the pre-flight is byte
   const b = w.ca.publishPreflight(act(P));
   assert.equal(itemsOf(membersOf(sign(b).open_requests).lines).length, 3);
   same(a, b);
-  assert.deepEqual([b.ready, b.first], [a.ready, a.first]);
+  assert.deepEqual([membersOf(b).ready, membersOf(b).first], [membersOf(a).ready, membersOf(a).first]);
   assert.equal(JSON.stringify(b.blockers).includes(FIRST.whom), false);
   /* refused first (no statement): the same refusal either way, and open_requests never stands for it */
   const rb = w.ca.publishPreflight(act(P, { statement: "" }));
@@ -118,5 +118,5 @@ test("R34 (case-inputs R8; control): with an open request the pre-flight is byte
   assert.deepEqual(sign(c).open_requests, { read: false, undetermined: true, key: OPEN_REQUEST_KEYS.unread,
                                             says: OPEN_REQUESTS_UNREAD_SENTENCE });
   same(c0, c);
-  assert.deepEqual([c.ready, c.first], [c0.ready, c0.first]);
+  assert.deepEqual([membersOf(c).ready, membersOf(c).first], [membersOf(c0).ready, membersOf(c0).first]);
 });
