@@ -6,7 +6,10 @@
    tally is `refusal-tally.test.mjs`'s. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { O, world, call, opCalls, aik, cred, refused, FORGED, QUERY_STAMPS, BODY_STAMPS } from "./harness.mjs";
+import { O, world, call, opCalls, aik, cred, refused, FORGED, QUERY_STAMPS, BODY_STAMPS, at } from "./harness.mjs";
+/** @import { World, Sendable } from "./harness.mjs" */
+/** A session caller: its name, token, the viewer and identity it is stamped with, its proposal label and its class.
+ *  @typedef {{name: string, token: string, viewer: string, identity: string, label: string, cls: string}} Caller */
 const { wizardScriptsOps } = await import("../../../src/wizard-scripts/index.mjs");
 const { record } = await import("./record.mjs");
 const D = await import("../../../src/store-door/dispatch.mjs");
@@ -17,11 +20,14 @@ const MAP = Object.keys(wizardScriptsOps(null, new URL("http://do/"), null));
 const AUTHOR = [...O.WIZARD_SCRIPTS_AUTHOR];
 const APPROVER = O.WIZARD_SCRIPTS_BY.filter((op) => !op.startsWith("wizardeditor"));
 const ADMIN = O.WIZARD_SCRIPTS_BY.filter((op) => op.startsWith("wizardeditor"));
-const READS = [...O.WIZARD_SCRIPTS_READS, ...O.WIZARD_CHECK_READS, ...O.OP_FAMILIES["wizard-scripts"].reads.filter((op) => op !== "writinghelp")];   /* T34 (K1869 (2); wizard-scripts R23, R26): its two new reads */
+const FAMILY = O.OP_FAMILIES["wizard-scripts"];
+assert.ok(FAMILY, "wizard-scripts' family of ops");
+const READS = [...O.WIZARD_SCRIPTS_READS, ...O.WIZARD_CHECK_READS, ...FAMILY.reads.filter((op) => op !== "writinghelp")];   /* T34 (K1869 (2); wizard-scripts R23, R26): its two new reads */
 const ALL = [...AUTHOR, ...APPROVER, ...ADMIN, ...O.WIZARD_PROPOSAL_ACTIONS, ...O.WIZARD_PROGRESS_ACTIONS, ...READS];
 const STAMP_NAMES = [...new Set([...QUERY_STAMPS, "proposedBy", "proposer", "principal", "owner", "member", "mintedBy", "secretSha"])];
 
 /* What each op is stamped, for a caller `c` ({viewer, identity, member, label}). */
+/** @param {string} op @param {Caller} c @returns {{readonly [stamp: string]: string}} */
 function stampsOf(op, c) {
   if (AUTHOR.includes(op)) return { author: c.identity, viewer: c.viewer };
   if (APPROVER.includes(op)) return { author: c.identity, viewer: c.viewer };
@@ -30,6 +36,7 @@ function stampsOf(op, c) {
   if (op === "wizardprogress") return {};
   return { viewer: c.viewer };
 }
+/** @param {World} w @returns {Caller[]} */
 const sessions = (w) => [
   { name: "founder", token: w.S.founder, viewer: "admin", identity: "member:admin", label: "admin", cls: "admin" },
   { name: "ann", token: w.S.ann, viewer: "member:ann", identity: "member:ann", label: "ann", cls: "member" },
@@ -40,16 +47,20 @@ test("R50, R2, R26: wizard-scripts' map is exactly the ops op-declarations R15 d
   for (const op of ALL) assert.ok(Object.hasOwn(OPS, op), `${op} is declared`);
   const w = world();
   for (const c of sessions(w)) for (const op of ALL) {
-    const mutating = OPS[op].mutating;
+    const spec = OPS[op];
+    assert.ok(spec, `${op} is declared`);
+    const mutating = spec.mutating;
     w.env.calls.length = 0;
     const r = await call(w.env, { op, token: c.token, params: { script: "WIZ-1", screen: "s" }, method: mutating ? "POST" : "GET",
                                   body: mutating ? { steps: [{ screen: "s", act: null, what: "w", why: "y" }] } : undefined });
     assert.equal(r.status, 200, `${op}/${c.name}: ${r.text.slice(0, 200)}`);
     const inner = opCalls(w.env).filter((x) => x.route !== "wizardrefusaltally");
     assert.deepEqual(inner.map((x) => [x.route, x.ns]), [[op, "bio"]], `${op}/${c.name}`);
-    assert.deepEqual([inner[0].params.script, inner[0].params.screen], ["WIZ-1", "s"], op);
-    if (mutating) assert.deepEqual(inner[0].body.steps, [{ screen: "s", act: null, what: "w", why: "y" }], op);
-    assert.deepEqual([r.json.store, r.json.tokenClass], ["bio", c.cls]);
+    const [one] = inner;
+    assert.ok(one, op);
+    assert.deepEqual([one.params.script, one.params.screen], ["WIZ-1", "s"], op);
+    if (mutating) assert.deepEqual(at(one.body, "steps"), [{ screen: "s", act: null, what: "w", why: "y" }], op);
+    assert.deepEqual([at(r.json, "store"), at(r.json, "tokenClass")], ["bio", c.cls]);
   }
   for (const op of ["wizarddelete", "wizardrefusaltally"]) {
     w.env.calls.length = 0;
@@ -63,26 +74,32 @@ test("R50, R17, R29 (K1402): each wizard op's stamps are the server's — `autho
   const forgedQ = Object.fromEntries(STAMP_NAMES.map((k) => [k, FORGED]));
   const forgedB = Object.fromEntries([...STAMP_NAMES, ...BODY_STAMPS].map((k) => [k, FORGED]));
   let checked = 0;
+  /** @type {[{readonly [name: string]: string}, Sendable][]} */
+  const asks = [[{}, { note: "kept" }], [forgedQ, { note: "kept", ...forgedB }]];
   for (const c of sessions(w)) for (const op of ALL)
-    for (const [params, body] of [[{}, { note: "kept" }], [forgedQ, { note: "kept", ...forgedB }]]) {
+    for (const [params, body] of asks) {
       w.env.calls.length = 0;
       await call(w.env, { op, token: c.token, params, method: "POST", body });
       const [inner] = opCalls(w.env).filter((x) => x.route !== "wizardrefusaltally");
+      assert.ok(inner, `${op}/${c.name}: forwarded`);
       const where = `${op}/${c.name}${params === forgedQ ? " (forged)" : ""}`;
       const want = stampsOf(op, c);
       for (const k of STAMP_NAMES) {
+        /** @type {string | null} */
         const got = inner.params[k] ?? null;
         if (Object.hasOwn(want, k)) { assert.equal(got, want[k], `${where}: ?${k}`); checked++; }
         else if (QUERY_STAMPS.includes(k)) assert.notEqual(got, FORGED, `${where}: ?${k} carries the caller's value`);
         if (!Object.hasOwn(want, k) && params !== forgedQ) assert.equal(got, null, `${where}: ?${k} is not this op's stamp`);
       }
-      for (const k of BODY_STAMPS) assert.notEqual(inner.body?.[k], FORGED, `${where}: #${k}`);
-      assert.equal(inner.body.note, "kept", where);
+      for (const k of BODY_STAMPS) assert.notEqual(inner.body === null ? undefined : at(inner.body, k), FORGED, `${where}: #${k}`);
+      assert.equal(at(inner.body, "note"), "kept", where);
       if (op === "wizardprogress")
         assert.equal([...Object.values(inner.params)].some((v) => /^(ann|admin|member:ann|member:admin)$/.test(String(v))), false, where);
     }
   /* every declared stamp of every op, for both sessions, forged and not */
-  assert.equal(checked, 2 * 2 * ALL.reduce((n, op) => n + Object.keys(stampsOf(op, sessions(w)[0])).length, 0));
+  const [first] = sessions(w);
+  assert.ok(first);
+  assert.equal(checked, 2 * 2 * ALL.reduce((n, op) => n + Object.keys(stampsOf(op, first)).length, 0));
 });
 
 test("R50, R28 (op-declarations R15): the session-only wizard acts are refused to every binding class, the retired shared member binding (MEMBER_TOKEN_RETIRED) and an agent credential, with nothing forwarded; a proposal and the check are reached by an agent credential, stamped with its label (`class:ai/<tokenId>`) and its principal as viewer; negative control: a member's session reaches each", async () => {
@@ -92,7 +109,7 @@ test("R50, R28 (op-declarations R15): the session-only wizard acts are refused t
     for (const [token, store] of [[env.ADMIN_TOKEN], [env.PROBE_TOKEN, "scratch"], [env.DAEMON_TOKEN]]) {
       env.calls.length = 0;
       const r = await call(env, { op, token, params: store ? { store } : {}, method: "POST", body: {} });
-      assert.ok([401, 403].includes(r.status) && r.json.ok === false, `${op}: ${r.text.slice(0, 200)}`);
+      assert.ok([401, 403].includes(r.status) && at(r.json, "ok") === false, `${op}: ${r.text.slice(0, 200)}`);
       assert.equal(opCalls(env).length, 0, `${op}: forwarded for a binding class`);
     }
     /* admission R5 (K2166): the retired shared member binding gives no class at all, and is refused by name */
@@ -101,7 +118,7 @@ test("R50, R28 (op-declarations R15): the session-only wizard acts are refused t
     assert.equal(opCalls(env).length, 0, `${op}: forwarded for the retired member binding`);
     env.calls.length = 0;
     const r = await call(env, { op, token: wide, method: "POST", body: {} });
-    assert.equal(r.json.ok, false, op);
+    assert.equal(at(r.json, "ok"), false, op);
     assert.equal(opCalls(env).length, 0, `${op}: forwarded for an agent`);
   }
   for (const op of ["wizardpropose", "wizardcheck"]) {
@@ -109,6 +126,7 @@ test("R50, R28 (op-declarations R15): the session-only wizard acts are refused t
     const r = await call(env, { op, token: wide, params: { author: FORGED, proposer: FORGED, viewer: FORGED }, method: "POST", body: {} });
     assert.equal(r.status, 200, `${op}: ${r.text.slice(0, 200)}`);
     const [inner] = opCalls(env);
+    assert.ok(inner, `${op}: forwarded`);
     assert.equal(inner.params.viewer, "member:ann", op);
     if (op === "wizardpropose") assert.equal(inner.params.author, "class:ai/agent-wide");
   }
@@ -120,14 +138,14 @@ test("R50, R28 (op-declarations R15): the session-only wizard acts are refused t
 
 test("R50 (wizard-scripts R16): the store-internal route `wizardrefusaltally` hands wizard-scripts' tallyRefusal the op and the code alone — one row per call, carrying nothing but (op, code, day), whatever else the body names — and it has no spec, so no caller reaches it (negative control: an op or code that is no token is not counted)", async () => {
   assert.equal(Object.hasOwn(OPS, "wizardrefusaltally"), false);
-  assert.equal(typeof D.controlPlaneRoutes({}, new URL("http://do/"), null).wizardrefusaltally, "function");
   const r = await record();
+  assert.equal(typeof D.controlPlaneRoutes(r.ctx, new URL("http://do/"), null).wizardrefusaltally, "function");
   for (let i = 0; i < 2; i++) {
     const a = await r.go("wizardrefusaltally", "POST", { op: "index", code: "NO_SUCH_BUNDLE", viewer: "member:ann", member: "ann",
                                                          project: "PROJ-1", at: "2026-10-03T20:00:00Z" });
     assert.deepEqual([a.status, a.json], [200, { ok: true, result: { ok: true } }]);
   }
-  const cols = r.db.prepare("PRAGMA table_info(wiz_refusal_tallies)").all().map((c) => c.name);
+  const cols = r.db.prepare("PRAGMA table_info(wiz_refusal_tallies)").all().map((c) => String(c.name));
   const rows = r.db.prepare("SELECT * FROM wiz_refusal_tallies").all().map((x) => ({ ...x }));
   assert.equal(rows.length, 2);
   for (const row of rows) {
@@ -138,5 +156,7 @@ test("R50 (wizard-scripts R16): the store-internal route `wizardrefusaltally` ha
   assert.deepEqual(cols.filter((c) => !["op", "code", "day", "tid"].includes(c)), [], cols.join());
   const bad = await r.go("wizardrefusaltally", "POST", { op: "index; drop", code: "x y" });
   assert.deepEqual(bad.json.result, { ok: false });
-  assert.equal(r.db.prepare("SELECT COUNT(*) AS n FROM wiz_refusal_tallies").get().n, 2);
+  const count = r.db.prepare("SELECT COUNT(*) AS n FROM wiz_refusal_tallies").get();
+  assert.ok(count);
+  assert.equal(count.n, 2);
 });

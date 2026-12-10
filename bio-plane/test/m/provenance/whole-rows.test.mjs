@@ -6,6 +6,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, sha, infoMd, provDoc } from "./fixture.mjs";
+import { REGISTER_READ_CHUNK } from "../../../src/provenance/index.mjs";
 /** @import { PromotionPort } from "../../../src/provenance/index.mjs" */
 
 const MIB = 1024 * 1024;
@@ -116,6 +117,50 @@ test("R73: registeredFor answers the wholes only, the whole held in parts marked
   assert.equal("parts" in plainRow, false);
   assert.equal("part_of" in wholeRow, false, "part_of is retired");
   assert.deepEqual(rows.map((r) => r.capture_sha), [...rows.map((r) => r.capture_sha)].sort(), "still in capture_sha order");
+});
+
+test("R11, R73, R74: registerOf reads the register rows of several bundles, or of several captures, at once: wholes only, each once, in order", () => {
+  const w = world();
+  const m = multipartDoc("several");
+  const single = w.cap("beside"), a = w.cap("first"), b = w.cap("second");
+  assert.equal(promoteMultipart(w, "INFO-2026-0007-several", m, {
+    extraDocs: [provDoc(single)], extraFiles: [{ path: single.path, text: single.text }],
+    extraRegister: [{ sha256: single.sha, path: single.path, encoding: "utf8", bytes: Buffer.byteLength(single.text) }] }).ok, true);
+  assert.equal(w.promoteInfo("INFO-2026-0008-other", { captures: [a, b] }).ok, true);
+  /** @param {{capture_sha: string, bundle_id: string}} x @param {{capture_sha: string, bundle_id: string}} y */
+  const order = (x, y) => (x.capture_sha < y.capture_sha ? -1 : x.capture_sha > y.capture_sha ? 1 : x.bundle_id < y.bundle_id ? -1 : 1);
+  const expected = [{ capture_sha: m.whole, bundle_id: "INFO-2026-0007-several", whole: 1 },
+                    { capture_sha: single.sha, bundle_id: "INFO-2026-0007-several", whole: 0 },
+                    { capture_sha: a.sha, bundle_id: "INFO-2026-0008-other", whole: 0 },
+                    { capture_sha: b.sha, bundle_id: "INFO-2026-0008-other", whole: 0 }].sort(order);
+  assert.deepEqual(w.prov.registerOf({ bundleIds: ["INFO-2026-0007-several", "INFO-2026-0008-other", "INFO-2026-0007-several"] }), expected,
+                   "both bundles' wholes, a part no row, each row once though its bundle is named twice");
+  /* by capture: the row whatever the case or prefix it is named with; a part's digest names no row (R74) */
+  assert.deepEqual(w.prov.registerOf({ captureShas: [`sha256:${a.sha.toUpperCase()}`, m.held[0]?.sha256 ?? "", m.whole] }),
+                   expected.filter((r) => r.capture_sha === a.sha || r.capture_sha === m.whole));
+  /* both lists together answer each row once */
+  assert.deepEqual(w.prov.registerOf({ bundleIds: ["INFO-2026-0008-other"], captureShas: [a.sha] }),
+                   expected.filter((r) => r.bundle_id === "INFO-2026-0008-other"));
+});
+
+test("R11, R74 (bounds): registerOf reads past REGISTER_READ_CHUNK names, and a home that is gone still answers; nothing asked answers nothing", () => {
+  const w = world();
+  const caps = Array.from({ length: REGISTER_READ_CHUNK + 3 }, (_, i) => w.cap(`many-${i}`));
+  assert.equal(w.promoteInfo("INFO-2026-0009-many", { captures: caps }).ok, true);
+  const got = w.prov.registerOf({ captureShas: caps.map((c) => c.sha) });
+  assert.equal(got.length, REGISTER_READ_CHUNK + 3, "every capture named, read in more than one statement");
+  assert.deepEqual(got.map((r) => r.capture_sha), caps.map((c) => c.sha).sort());
+  const names = Array.from({ length: REGISTER_READ_CHUNK + 1 }, (_, i) => `INFO-2026-${String(9000 + i)}-none`);
+  assert.equal(w.prov.registerOf({ bundleIds: [...names, "INFO-2026-0009-many"] }).length, REGISTER_READ_CHUNK + 3);
+  /* the home gone: the register's own row is still read (the caller judges a home's existence and its sight) */
+  const before = w.count("register");
+  w.st.sql.exec(`DELETE FROM bundles WHERE bundle_id = ?`, "INFO-2026-0009-many");
+  assert.equal(w.prov.registerOf({ bundleIds: ["INFO-2026-0009-many"] }).length, REGISTER_READ_CHUNK + 3);
+  assert.equal(w.count("register"), before, "a read writes nothing");
+  /* control: nothing asked, a value that is no list, and entries that are no names */
+  assert.deepEqual(w.prov.registerOf(), []);
+  assert.deepEqual(w.prov.registerOf({ bundleIds: "INFO-2026-0009-many", captureShas: null }), []);
+  assert.deepEqual(w.prov.registerOf({ bundleIds: [null, 7, ""], captureShas: [{}, ""] }), []);
 });
 
 test("R73 (control): a bundle with no capture held in parts lists and marks as R11 and R12 stated", () => {

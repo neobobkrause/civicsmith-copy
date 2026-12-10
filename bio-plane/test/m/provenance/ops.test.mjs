@@ -9,30 +9,34 @@ import { PROVENANCE_ACT_CHECKS } from "../../../src/provenance/index.mjs";
 import * as OPS from "../../../src/provenance/ops.mjs";
 
 /** @import { ProvenanceService, ReceiptEvent } from "../../../src/provenance/index.mjs" */
+/** @import { DoorAnswer, DoorReply } from "../../../src/provenance/ops.mjs" */
 
 const { registerAuditOp, provenanceOps } = OPS;
 
-/* The control plane's helpers, each recording what it was asked. */
+/* The control plane's helpers, each recording what it was asked; the store stand-in answers the envelope's reading of its
+   reply (answered, refused or silent), which `doAnswer` hands on. */
 /** @param {unknown[][]} [calls] */
 function helpers(calls = []) {
   return {
     /** @param {object} body @param {number} [status] */
     json: (body, status = 200) => ({ body, status }),
-    /** @param {Promise<unknown>} p */
+    /** @param {Promise<DoorAnswer>} p */
     doAnswer: async (p) => p,
-    /** @param {string} op @param {unknown} [correlation] */
+    /** @param {string} op @param {string | undefined} [correlation] */
     storeSilent: (op, correlation) => { calls.push(["silent", op, correlation ?? null]); return { silent: op }; },
-    /** @param {object} out */
-    storeRefusal: (out) => { const reason = "reason" in out ? out.reason : undefined; calls.push(["refused", reason]); return { refused: reason }; },
+    /** @param {{readonly reply: DoorReply}} out */
+    storeRefusal: (out) => { const reason = "reason" in out.reply.body ? out.reply.body.reason : undefined; calls.push(["refused", reason]); return { refused: reason }; },
     /** @param {string} store @param {string} s */
     captureKey: (store, s) => `${store}/captures/${s}`,
     storeName: "bio", cls: "admin",
   };
 }
-/** @param {(url: string) => unknown} answer @param {string[]} [seen] */
+/** @param {(url: string) => DoorAnswer} answer @param {string[]} [seen] */
 const storeAnswering = (answer, seen = []) => ({
   /** @param {string} url */
   fetch: async (url) => { seen.push(String(url)); return answer(String(url)); } });
+/** The store answered `result`. @param {unknown} result @returns {DoorAnswer} */
+const answered = (result) => ({ answered: true, result, reply: { status: 200, body: { ok: true, result } } });
 
 test("R8, R9: op=registeraudit probes each unresolved row in the working bucket under the store's key, and relays silence and refusal", async () => {
   const held = sha("held whole");
@@ -42,7 +46,7 @@ test("R8, R9: op=registeraudit probes each unresolved row in the working bucket 
   const bucket = evidence({ [`bio/captures/${held}`]: "held whole" });
   /** @type {string[]} */
   const seen = [];
-  const out = await registerAuditOp({ CAPTURES: bucket }, storeAnswering(() => ({ answered: true, result: rows }), seen), helpers());
+  const out = await registerAuditOp({ CAPTURES: bucket }, storeAnswering(() => answered(rows), seen), helpers());
   assert.deepEqual(seen, ["http://do/registeraudit"]);
   assert.ok("status" in out, "the arm answers the envelope's json");
   assert.equal(out.status, 200);
@@ -52,16 +56,16 @@ test("R8, R9: op=registeraudit probes each unresolved row in the working bucket 
   assert.deepEqual(bucket.calls.filter(([k]) => k === "head").map(([, key]) => key),
                    [`bio/captures/${held}`, `bio/captures/${sha("absent")}`], "the bucket is asked under the store's key");
   /* No bucket bound: every unresolved row unbacked, and the report says it could not probe (R9). */
-  const bare = await registerAuditOp({}, storeAnswering(() => ({ answered: true, result: rows })), helpers());
+  const bare = await registerAuditOp({}, storeAnswering(() => answered(rows)), helpers());
   assert.ok("body" in bare, "the arm answers the envelope's json");
   assert.deepEqual([bare.body.result.probed, bare.body.result.sound, bare.body.result.unbacked], [false, false, 2]);
   /* The store refused, was silent, or answered nothing: relayed, never a verdict. */
   /** @type {unknown[][]} */
   const calls = [];
-  assert.deepEqual(await registerAuditOp({}, storeAnswering(() => ({ refused: true, reason: "X" })), helpers(calls)), { refused: "X" });
-  assert.deepEqual(await registerAuditOp({}, storeAnswering(() => ({ answered: false, correlation: "c1" })), helpers(calls)),
+  assert.deepEqual(await registerAuditOp({}, storeAnswering(() => ({ answered: false, refused: true, result: undefined, reply: { status: 400, body: { ok: false, reason: "X" } } })), helpers(calls)), { refused: "X" });
+  assert.deepEqual(await registerAuditOp({}, storeAnswering(() => ({ answered: false, result: undefined, correlation: "c1" })), helpers(calls)),
                    { silent: "registeraudit" });
-  assert.deepEqual(await registerAuditOp({}, storeAnswering(() => ({ answered: true, result: null })), helpers(calls)),
+  assert.deepEqual(await registerAuditOp({}, storeAnswering(() => answered(null)), helpers(calls)),
                    { silent: "registeraudit" });
   assert.deepEqual(calls, [["refused", "X"], ["silent", "registeraudit", "c1"], ["silent", "registeraudit", null]]);
 });

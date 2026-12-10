@@ -1,8 +1,8 @@
-Length: 59 lines. Last section: "Invariants".
+Length: 60 lines. Last section: "Invariants".
 
 # wizard-library: requirements
 
-Next number: 54
+Next number: 55
 
 ## Public
 
@@ -45,6 +45,7 @@ The frozen data `wizard-scripts` carries from the design stream's files, split f
 - **R47** [met] (T51 fix round 2; K4311; DEC-394; amends R45; K4323) **The registry is re-taken at `0310c4953d`.** SCREEN_REGISTRY_SOURCE becomes `0310c4953d` (the design commit DEC-394 merged into tranche/T51 by K4311): 83 screens and 563 acts (433 declared, 83 function, 47 owed; 43 owed ops). The acts DEC-394 draws are registered on their screens (`casedrafts` on case-editor, ceremony and review-copy; `heldcaptures` on project; `capturerequests` on capture; `resolvetestify` on document), and its owed `contradictionflag` is carried apart on document (R13). capture's three owed `capturecredential` acts are unchanged. The earlier file is kept beside the carried one.
 - **R48** [met] (T51 fix round 2; U431, DEC-396; amends R47; K4332) **The registry is re-taken at `654a735535`.** SCREEN_REGISTRY_SOURCE becomes `654a735535`: 83 screens and 563 acts (434 declared, 83 function, 46 owed; 42 owed ops). `contradictionflag` is a registered act on document and no longer carried as owed. The earlier file is kept whole beside the carried one at `0310c4953d`.
 - **R53** [met] (T51 fix round 10; DEC-438; SCREENS-INVESTIGATE #25 J45; K5302; amends R50) The registry is re-taken at `b1adf4236d`: `SCREEN_REGISTRY_SOURCE` becomes `b1adf4236d` (DEC-438's commit, merged into the tranche at K5300; `registry.json` is unchanged through DEC-441 at `61d9c43df3`), so `standard` registers `standardinforcethrough`, `standardinforcethroughwithdraw`, `standardadoption`, `standardimpose` and `standardbenchmark` and `interface-shell`'s `checkScreens` admits them; the counts are re-pinned at that commit; the earlier file is kept whole beside the carried one at `c752a602da`; the library and the front doors are unchanged. Test: R50's (the vendored file equals the tranche's design file byte for byte), the pin, the counts, the five acts on `standard`, every act of `c752a602da` still registered but `taskresolve` on `dash-action`, which DEC-437 removed (it stays on `home` and `queue`), `build-data.mjs --check` passes; a one-byte change to the generated registry fails it.
+- **R54** [not yet met] (amends R53) The registry is re-taken at `4ff6ca0ed6` (the merge of pull request 2032, where the design's `registry.json` moved): `SCREEN_REGISTRY_SOURCE` and `SOURCES.registry` become `4ff6ca0ed6`, 91 screens and 662 acts (459 declared, 82 function); `setup` registers `factconfirm`, `queue` `signerknown`, `document` `resolve`, `question` `leggrade`, and `counsel` `counselpacketread` and `counselpacketexport`; `connect`'s `accountreferenceset` and `accountreferenceremove` and `document`'s `contradictionflag` carry the design's status; the earlier file is kept whole beside the carried one at `b1adf4236d`; the library and the front doors are unchanged. Test: R50's (the vendored file equals the tranche's design file byte for byte), the pin, the counts, the seven acts on their screens, every act of `b1adf4236d` still registered, and `build-data.mjs --check` passes; a one-byte change to the generated registry fails it.
 
 ## Private
 

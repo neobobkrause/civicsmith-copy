@@ -1,0 +1,4 @@
+### Subject: Release's fresh-build change during the conversion purpose
+Rule now: release's change to build every bundle fresh and stop comparing the copies kept in the repository (release requirement R46), with the matching updates (four of release's requirement texts and five of installer's tests), is made inside the purpose "convert every module", so that release's conversion can finish in round 2. The owner chose option A of ARCH #73's question of 06:25 UTC, 10 Dec 2026, put to him on his standing page ("Release's conversion can't finish inside 'convert every module'"); passed to ARCH #74 exactly as typed.
+- 10 Dec 2026: "Decision: allow release's fresh-build change, and the matching updates, inside "convert every module", so release converts in round 2." (typed in coordinator #51's session about 13:33 UTC; about 13:26 UTC he had first answered by the reply "Allow release fix now", which carried no mark)
+Shown to the owner: not yet.

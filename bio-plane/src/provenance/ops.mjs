@@ -30,14 +30,24 @@ import { localize } from "../setup-words/index.mjs";
  * R8, R9: the Worker's evidence bucket, as the arm asks it: `head` and `get` by key.
  * @typedef {{head: (key: string) => Promise<unknown>, get: (key: string) => Promise<EvidenceObject | null>}} CapturesBucket
  */
+/** R8, R9: the store's reply as the envelope keeps it: its HTTP status and its JSON envelope. @typedef {{readonly status: number, readonly body: object}} DoorReply */
 /**
- * R8, R9: the control plane's envelope helpers and stamps, handed to the arm; the arm answers what they answer.
- * @template J, S, F
+ * R8, R9: the store's answer read through the envelope, as the arm reads it: answered, with its `result` and `reply`; the
+ * store's own refusal, with its `reply`; or the store's silence, with the correlation id of its internal error where it
+ * gave one.
+ * @typedef {{readonly answered: true, readonly refused?: undefined, readonly result: unknown, readonly reply: DoorReply, readonly correlation?: undefined}
+ *   | {readonly answered: false, readonly refused: true, readonly result: undefined, readonly reply: DoorReply, readonly correlation?: undefined}
+ *   | {readonly answered: false, readonly refused?: undefined, readonly result: undefined, readonly reply?: undefined, readonly correlation?: string | undefined}} DoorAnswer
+ */
+/**
+ * R8, R9: the control plane's envelope helpers and stamps, handed to the arm; the arm answers what they answer. `R` is
+ * what the store's stub answers (a Response at the door), which `doAnswer` reads.
+ * @template J, S, F, R
  * @typedef {Object} AuditOpHelpers
  * @property {(body: object, status: number) => J} json
- * @property {(answer: Promise<unknown>) => Promise<unknown>} doAnswer the store's answer read through the envelope: `refused`, `answered`, `result`, `correlation`
- * @property {(op: string, correlation?: unknown) => S} storeSilent
- * @property {(answer: object) => F} storeRefusal
+ * @property {(answer: Promise<R>) => Promise<DoorAnswer>} doAnswer the store's answer read through the envelope
+ * @property {(op: string, correlation?: string | undefined) => S} storeSilent
+ * @property {(answer: {readonly reply: DoorReply}) => F} storeRefusal
  * @property {(store: string, sha: string) => string} captureKey
  * @property {string} storeName
  * @property {unknown} cls
@@ -117,10 +127,10 @@ export function provenanceOps(provenance, url, body, { observer = null } = {}) {
 /** op=registeraudit (R8, R9): the store's classification of every register row, finished here by probing each
  *  unresolved row in the working bucket (D-533's parts included). */
 /**
- * @template J, S, F
+ * @template J, S, F, R
  * @param {{CAPTURES?: CapturesBucket | null}} env the Worker's environment
- * @param {{fetch: (url: string) => Promise<unknown>}} store the store's stub
- * @param {AuditOpHelpers<J, S, F>} helpers
+ * @param {{fetch: (url: string) => Promise<R>}} store the store's stub
+ * @param {AuditOpHelpers<J, S, F, R>} helpers
  * @returns {Promise<J | S | F>}
  */
 export async function registerAuditOp(env, store, { json, doAnswer, storeSilent, storeRefusal, captureKey, storeName, cls }) {
@@ -130,8 +140,8 @@ export async function registerAuditOp(env, store, { json, doAnswer, storeSilent,
      the answer below is a SOUNDNESS VERDICT about the register ("sound:
      true") and an audit that reports on a register it could not read is the
      worst possible place to be one line away from a false clean bill. */
-  const answer = await doAnswer(store.fetch("http://do/registeraudit"));
-  const aOut = isObj(answer) ? answer : {};
+  const aOut = await doAnswer(store.fetch("http://do/registeraudit"));
+  if (!isObj(aOut)) return storeSilent("registeraudit");
   if (aOut.refused) return storeRefusal(aOut);
   if (!aOut.answered) return storeSilent("registeraudit", aOut.correlation);
   if (!aOut.result) return storeSilent("registeraudit");

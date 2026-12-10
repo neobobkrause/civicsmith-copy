@@ -175,6 +175,66 @@
     {
       "name": "@modelcontextprotocol/sdk:type",
       "reach": "in"
+    },
+    {
+      "name": "esbuild:",
+      "reach": "in"
+    },
+    {
+      "name": "esbuild:BuildResult.metafile",
+      "reach": "in"
+    },
+    {
+      "name": "esbuild:BuildResult.outputFiles",
+      "reach": "in"
+    },
+    {
+      "name": "esbuild:Metafile.inputs",
+      "reach": "in"
+    },
+    {
+      "name": "esbuild:OutputFile",
+      "reach": "in"
+    },
+    {
+      "name": "esbuild:OutputFile.contents",
+      "reach": "in"
+    },
+    {
+      "name": "esbuild:Plugin",
+      "reach": "in"
+    },
+    {
+      "name": "esbuild:PluginBuild.onLoad",
+      "reach": "in"
+    },
+    {
+      "name": "esbuild:build",
+      "reach": "out"
+    },
+    {
+      "name": "esbuild:stop",
+      "reach": "out"
+    },
+    {
+      "name": "miniflare:Miniflare",
+      "reach": "out"
+    },
+    {
+      "name": "miniflare:Miniflare.dispatchFetch",
+      "reach": "out"
+    },
+    {
+      "name": "miniflare:Miniflare.dispose",
+      "reach": "out"
+    },
+    {
+      "name": "miniflare:Response_2.status",
+      "reach": "in"
+    },
+    {
+      "name": "undici:BodyMixin.json",
+      "reach": "in"
     }
   ]
 }

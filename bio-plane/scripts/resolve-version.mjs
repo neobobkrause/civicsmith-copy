@@ -41,15 +41,26 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { REPO_ROOT, discoverMembers, planeMember } from "./fleet-bundle.mjs";
 import { parseJsonc } from "./jsonc.mjs";   /* N12: the product's own reader */
+/** @import { JsonValue } from './jsonc.mjs' */
 
 /* Discovery is fleet-bundle.mjs's (bundler R1) and is CONSUMED here, never
    re-implemented: a second walk could let the set this checks drift from the set
    that gets built and signed — which is the failure this file exists to make
    impossible one level up. */
 
-/** Every place a version is declared, as {file, key, version}. */
+/** `v?.[key]` of a parsed JSONC value: the member of an object, nothing for any other value.
+ *  @param {JsonValue | undefined} v @param {string} key @returns {JsonValue | undefined} */
+const memberOf = (v, key) => (v !== null && typeof v === "object" && !Array.isArray(v) ? v[key] : undefined);
+
+/* The kind of a site's `version`, and so of the sites and of the resolution, is left unstated: a package.json's
+   `version` is whatever its file says (no reader of the members' package.json states it), and stating it `unknown`
+   would refuse release-assemble.mjs's use of the resolved version as text, which only that file's conversion can
+   settle. */
+/** Every place a version is declared, as {file, key, version}.
+ *  @param {string} [repoRoot] */
 export function versionSites(repoRoot = REPO_ROOT) {
   const sites = [];
+  /** @param {string} dir @param {string} name */
   const add = (dir, name) => {
     const pkgPath = join(repoRoot, dir, "package.json");
     try {
@@ -59,7 +70,7 @@ export function versionSites(repoRoot = REPO_ROOT) {
     const wPath = join(repoRoot, dir, "wrangler.jsonc");
     try {
       const w = parseJsonc(readFileSync(wPath, "utf8"), `${dir}/wrangler.jsonc`);
-      const v = w?.vars?.VERSION;
+      const v = memberOf(memberOf(w, "vars"), "VERSION");
       if (v !== undefined) sites.push({ file: `${dir}/wrangler.jsonc`, key: "vars.VERSION", version: v, member: name });
     } catch { /* no config, or unparseable — the build guard reports that, not this */ }
   };
@@ -75,6 +86,7 @@ export function versionSites(repoRoot = REPO_ROOT) {
  * authority, or { ok: false, version, findings, sites } naming each
  * disagreement and the exact edit that fixes it. NEVER throws on skew — the
  * caller decides whether skew is fatal, and every caller so far says yes.
+ * @param {string} [repoRoot]
  */
 export function resolveVersion(repoRoot = REPO_ROOT) {
   const sites = versionSites(repoRoot);
@@ -85,6 +97,7 @@ export function resolveVersion(repoRoot = REPO_ROOT) {
       + "Nothing else can be checked until it does."] };
   }
   const want = authority.version;
+  /** @type {string[]} */
   const findings = [];
   for (const s of sites) {
     if (s.file === authority.file) continue;
@@ -97,7 +110,8 @@ export function resolveVersion(repoRoot = REPO_ROOT) {
   return { ok: findings.length === 0, version: want, sites, findings };
 }
 
-/** The shape every caller wants: resolve, or print the refusal and exit 1. */
+/** The shape every caller wants: resolve, or print the refusal and exit 1.
+ *  @param {string} [repoRoot] @param {string} [label] */
 export function resolveVersionOrExit(repoRoot = REPO_ROOT, label = "version") {
   const r = resolveVersion(repoRoot);
   if (r.ok) return r.version;

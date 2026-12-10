@@ -9,6 +9,8 @@ import { WHAT_CHANGED_MAX } from "../../../src/case-inputs/index.mjs";
 import { whatChangedOf, whatChangedSectionLines, whatChangedBlockLines, WHAT_CHANGED_HEAD, lensOf, lensBlockLines,
          lensSectionLines, LENS_HEAD, LENS_NONE_SENTENCE, SECTIONS } from "../../../src/case-grammar/index.mjs";
 import { parseFrontmatter } from "../../../src/record-grammar/index.mjs";
+import { isList, membersOf } from "./read.mjs";
+/** @import { World, FixtureCell } from "./fixture.mjs" */
 
 const DOC = "INFO-2026-0001-a", DOC2 = "INFO-2026-0002-b", Q = "INQ-2026-0001-q";
 /* A second edition's own completeness, fresh against the first's (R10). */
@@ -30,6 +32,7 @@ function setup() {
   w.finding(Q, [{ target: DOC }, { target: DOC2 }]);
   return { w, P, e1 };
 }
+/** @param {World} w @param {string} P @param {{readonly caseId: unknown}} e1 @param {{readonly [field: string]: unknown}} [over] */
 const second = (w, P, e1, over = {}) => w.publish(P, "alice", [Q], { caseId: e1.caseId, ...FRESH, ...over });
 
 test("R38: an edition above 1 with no whatChanged, a blank text, or a text over 8,000 characters is refused by name (NO_WHAT_CHANGED, BAD_WHAT_CHANGED) before anything is written — no case document stored, no id allocated; a named draft is NO_SUCH_WHAT_CHANGED_DRAFT", () => {
@@ -72,7 +75,7 @@ test("R38: a first edition needs no statement of what changed, and carries none"
   const P = w.project("Team", "alice", [Q]);
   const r = w.ca.publishCase({ ...AUTHORED, project: P, targets: [Q], roles: { [Q]: "load_bearing" }, viewer: V("alice"),
                                author: "alice" });
-  assert.deepEqual([r.ok, r.edition], [true, 1], JSON.stringify(r).slice(0, 300));
+  assert.deepEqual([r.ok, membersOf(r).edition], [true, 1], JSON.stringify(r).slice(0, 300));
 });
 
 test("R38 (R34): the pre-flight's first is exactly the act's refusal for a missing, over-long or drafted statement, and it writes nothing", () => {
@@ -90,7 +93,16 @@ test("R38 (R34): the pre-flight's first is exactly the act's refusal for a missi
   }
 });
 
-const docOf = (w, caseId, edition) => w.row(`SELECT * FROM case_documents WHERE case_id=? AND edition=?`, caseId, edition);
+/** The stored case document of `caseId` at `edition`: its row, its text a string.
+ *  @param {World} w @param {unknown} caseId @param {number} edition
+ *  @returns {{readonly [column: string]: FixtureCell, readonly text: string}} */
+const docOf = (w, caseId, edition) => {
+  const row = w.row(`SELECT * FROM case_documents WHERE case_id=? AND edition=?`, caseId, edition);
+  assert.ok(row, "the stored case document");
+  const text = row.text;
+  assert.ok(typeof text === "string", "its text");
+  return { ...row, text };
+};
 
 test("R38, R14: an edition 2 with a statement stores case-grammar R8's block and section — whatChangedOf reads it back as began_as member — at the top of the body, outside the acknowledgement list's runs, and an acknowledgement's re-authoring leaves it whole; a first edition carries neither", () => {
   const { w, P, e1 } = setup();
@@ -124,7 +136,7 @@ test("R38, R14: an edition 2 with a statement stores case-grammar R8's block and
   assert.notEqual(after.doc_sha, doc.doc_sha, "the list was re-authored");
   const q = parseFrontmatter(after.text);
   assert.deepEqual(whatChangedOf(q.data, q.body), whatChangedOf(p.data, p.body));
-  assert.equal(q.data.completeness.acknowledged, 1);
+  assert.equal(membersOf(q.data?.completeness).acknowledged, 1);
   /* the answer's document is the stored one: the publisher is shown exactly what will be printed */
   assert.equal(e2.caseDocument.bytes, new TextEncoder().encode(doc.text).length);
 });
@@ -132,13 +144,17 @@ test("R38, R14: an edition 2 with a statement stores case-grammar R8's block and
 /* ===== R40: the lens printed into the signed case (DEC-103) ===== */
 
 const BIAS = "BIAS-2026-0001-a";
-const yaml = (fm) => ["---", ...Object.entries(fm).flatMap(([k, v]) => (Array.isArray(v) && v.length && typeof v[0] === "object"
-  ? [`${k}:`, ...v.flatMap((row) => Object.entries(row).map(([rk, rv], i) => `${i ? "    " : "  - "}${rk}: ${JSON.stringify(rv)}`))]
+/** @param {{readonly [key: string]: unknown}} fm */
+const yaml = (fm) => ["---", ...Object.entries(fm).flatMap(([k, v]) => (isList(v) && v.length && typeof v[0] === "object"
+  ? [`${k}:`, ...v.flatMap((row) => Object.entries(membersOf(row)).map(([rk, rv], i) => `${i ? "    " : "  - "}${rk}: ${JSON.stringify(rv)}`))]
   : [`${k}: ${JSON.stringify(v)}`])), "---"].join("\n");
+/** @param {{readonly [key: string]: unknown}} fm */
 const biasMd = (fm) => [yaml(fm), "", "## Statements", "", "The lens.", "", "## What This Does Not Enforce", "",
   "It does not check whether a second source was independent of the first.", ""].join("\n");
 /* A bias set promoted along its machine to adopted, then adopted for the project with the adopter's reason (bias R11). */
+/** @param {World} w @param {string} P @param {readonly object[]} statements */
 function adoptLens(w, P, statements) {
+  /** @type {string | null} */
   let prior = null;
   for (const st of ["draft", "proposed", "adopted"]) {
     const head = w.record.head(BIAS);
@@ -162,6 +178,7 @@ test("R40, R14 (D54): every statement in force is printed through case-grammar R
   const P = w.project("Team", "alice", [Q]);
   /* DOC2 published by this copy: its id and its bytes' hash are public material */
   const pubSha = w.head(DOC2);
+  assert.ok(pubSha, "DOC2's head");
   assert.equal(w.publication.commitEdition({ bundleId: DOC2, edition: 1, bundleSha: pubSha, title: "d", attestorKey: "k",
     gateVersion: "1.37.0", sigArmored: "s-d-1", shas: [], edges: [], at: "2026-09-28T02:00:00Z" }).ok, true);
   const PRIVATE = ["INFO-2026-0077-private", "e".repeat(64), "http://internal.example/memo", "https://intranet/x"];
@@ -205,7 +222,7 @@ test("R40, R14 (D54): every statement in force is printed through case-grammar R
   const P2 = w2.project("Team", "alice", [Q]);
   adoptLens(w2, P2, [{ ...S1, citations: [DOC2] }]);
   const before = lensOf(parseFrontmatter(docOf(w2, w2.publish(P2, "alice", [Q]).caseId, 1).text).data);
-  assert.deepEqual([before.statements[0].citations, before.statements[0].withheld], [[], 1], "unpublished: withheld");
+  assert.deepEqual([before?.statements[0]?.citations, before?.statements[0]?.withheld], [[], 1], "unpublished: withheld");
 });
 
 test("R40: with no manifest in force the section states that none was, and the blocks are empty; an undetermined manifest prints no statement and says so", () => {
@@ -213,7 +230,7 @@ test("R40: with no manifest in force the section states that none was, and the b
   const P = w.project("Team", "alice", [Q]);
   const r = w.publish(P, "alice", [Q]);
   const doc = docOf(w, r.caseId, 1), p = parseFrontmatter(doc.text);
-  assert.deepEqual([p.data.lens_statements, p.data.lens_citations, lensOf(p.data)], [[], [], { statements: [] }]);
+  assert.deepEqual([p.data?.lens_statements, p.data?.lens_citations, lensOf(p.data)], [[], [], { statements: [] }]);
   assert.ok(doc.text.includes(lensSectionLines({ acknowledgement: AUTHORED.biasAcknowledgement, inForce: false }).join("\n")));
   assert.ok(doc.text.includes(LENS_NONE_SENTENCE));
   const UNDETERMINED = word("bias.undetermined_adoption_pins");
@@ -222,7 +239,7 @@ test("R40: with no manifest in force the section states that none was, and the b
   u.member("alice"); u.doc(DOC); u.finding(Q, [{ target: DOC }]);
   const ur = u.publish(u.project("Team", "alice", [Q]), "alice", [Q]);
   const ut = docOf(u, ur.caseId, 1).text;
-  assert.deepEqual(parseFrontmatter(ut).data.lens_statements, []);
+  assert.deepEqual(parseFrontmatter(ut).data?.lens_statements, []);
   assert.ok(ut.includes(lensSectionLines({ acknowledgement: AUTHORED.biasAcknowledgement, inForce: null,
     stated: UNDETERMINED }).join("\n")));
 });
@@ -231,6 +248,7 @@ test("R40: the frozen manifest is read every page — a lens longer than one pag
   const total = 2501;
   const all = Array.from({ length: total }, (_, i) => ({ bundle_id: BIAS, statement_id: `s${String(i).padStart(4, "0")}`,
     kind: "inference", subject: "ENT-2026-0007", text: `Statement ${i}.`, justification: `Why ${i}.`, citations: [] }));
+  /** @type {[number, number][]} */
   const asked = [];
   const bias = { biasManifest: ({ limit = 200, offset = 0 } = {}) => {
     asked.push([limit, offset]);
@@ -242,6 +260,6 @@ test("R40: the frozen manifest is read every page — a lens longer than one pag
   const r = w.publish(w.project("Team", "alice", [Q]), "alice", [Q]);
   assert.equal(r.ok, true, JSON.stringify(r).slice(0, 300));
   const lens = lensOf(parseFrontmatter(docOf(w, r.caseId, 1).text).data);
-  assert.deepEqual(lens.statements.map((s) => s.id), all.map((s) => s.statement_id));
+  assert.deepEqual(lens?.statements.map((s) => s.id), all.map((s) => s.statement_id));
   assert.ok(asked.some(([, o]) => o === 2000), "the second page was read");
 });

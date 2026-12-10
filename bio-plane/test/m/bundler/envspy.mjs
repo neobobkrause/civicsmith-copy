@@ -7,6 +7,7 @@ import { appendFileSync } from "node:fs";
 const LOG = process.env.ENV_SPY_LOG;
 const WATCHED = "BIO_RELEASE_SEED";
 const real = process.env;
+/** @param {string} how what the command did: read, tested or described the value */
 const asked = (how) => {
   const stack = new Error().stack || "";
   if (/node:(?:internal\/)?child_process/.test(stack)) return;
