@@ -87,7 +87,7 @@ export const BIAS = "This group holds that contracts should be adopted in public
  * @typedef {Object} Kit
  * @property {Miniflare} mf
  * @property {KitWorker} OPTIONS
- * @property {(url: string, init?: MfRequestInit<{}>) => Promise<MfResponse>} plane
+ * @property {(url: string, init?: KitInit) => Promise<MfResponse>} plane
  * @property {string} ADM
  * @property {string} PASSWORD
  * @property {() => Promise<Auth>} founder
@@ -150,6 +150,23 @@ const opQuery = (op, query) => {
   const q = { op };
   for (const [k, v] of Object.entries(query)) q[k] = v;
   return q;
+};
+/** A kit request as miniflare takes one: the same method and body, and the headers one by one, name and value, in their order
+ * (miniflare's own form for headers that are not written out where they are handed over).
+ * @param {KitInit} init
+ * @returns {MfRequestInit<{}>}
+ */
+const sentOf = (init) => {
+  const { method, body } = init;
+  if (init.headers === undefined) {
+    if (method === undefined) { if (body === undefined) return {}; return { body }; }
+    if (body === undefined) return { method };
+    return { method, body };
+  }
+  const headers = Object.entries(init.headers);
+  if (method === undefined) { if (body === undefined) return { headers }; return { headers, body }; }
+  if (body === undefined) return { method, headers };
+  return { method, headers, body };
 };
 /** A sign-in's headers, then the JSON body's type, as `{ ...auth, "content-type": "application/json" }` writes them.
  * @param {Auth} auth
@@ -393,7 +410,7 @@ export function makeKit({ tag = "r8kit", counting = false, bindings = {}, outbou
     const up = at(await (await plane(`/api/?op=captureupload&statement=${encodeURIComponent(tag)}&name=${encodeURIComponent(tag + "-minutes")}&type=text%2Fplain`, { method: "POST", headers: auth, body: bytes })).json(), "result");
     assert.equal(at(up, "ok"), true, JSON.stringify(up).slice(0, 400));
     assert.equal(at(up, "document", "file"), "snapshots/upload-" + sha(bytes), "the upload's own snapshot file is dotless");
-    /* what screens-intake's `promoteDocument` answers: `{refused}`, or `{bundleId, ...}` */
+    /** @type {unknown} what screens-intake's `promoteDocument` answers: `{refused}`, or `{bundleId, ...}`, read by member */
     const filed = await CAPTURE_SCREEN.parts.promoteDocument(cs, { doc: at(up, "document"), title: `${tag}-minutes`, locator: at(up, "document", "locator"), project });
     assert.equal(at(filed, "refused"), undefined, JSON.stringify(filed).slice(0, 400));
     const bundle = at(filed, "bundleId");
@@ -508,8 +525,8 @@ export function makeKit({ tag = "r8kit", counting = false, bindings = {}, outbou
   };
   /* `workers`: other workers hosted beside the plane under the one Miniflare (a fleet member from its committed bundle, bound by name in `serviceBindings`) */
   const mf = new Miniflare(workers ? { workers: [{ name: "plane", ...OPTIONS }, ...workers] } : OPTIONS);
-  /** @param {string} url @param {MfRequestInit<{}>} [init] */
-  const plane = (url, init = {}) => mf.dispatchFetch(new URL(url, ORIGIN).href, init);
+  /** @param {string} url @param {KitInit} [init] */
+  const plane = (url, init = {}) => mf.dispatchFetch(new URL(url, ORIGIN).href, sentOf(init));
   return { mf, OPTIONS, plane, ADM, PASSWORD, founder, person, screenCall, get, post, until, later, sha, te, serve, slowBody, upstream, pdfOf, acquire, projectOf, ownerOf, questionOf,
            preparedEdition, sitAndSign, gateLine, reviseUnnamed, profileSet, signStepOf, ceremonyPreflight, newKey, signText, R, MB };
 }

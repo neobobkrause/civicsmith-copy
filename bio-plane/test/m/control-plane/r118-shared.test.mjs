@@ -113,8 +113,8 @@ test("R118 (through the door, the real plane): `op=projectlist` answers each pro
   /** @type {Auth} */
   const auth = { authorization: `Bearer ${get(signed, "result", "token")}`, "content-type": "application/json" };
   /** @param {string} url @param {unknown} [body] @returns {Promise<unknown>} */
-  const asFounder = async (url, body) => (await (body === undefined ? plane(url, { method: "GET", headers: auth })
-    : plane(url, { method: "POST", headers: auth, body: JSON.stringify(body) }))).json();
+  const asFounder = async (url, body) => (await (body === undefined ? plane(url, { method: "GET", headers: Object.entries(auth) })
+    : plane(url, { method: "POST", headers: Object.entries(auth), body: JSON.stringify(body) }))).json();
   /** @param {string} title @returns {Promise<unknown>} the project's id */
   const project = async (title) => {
     const at = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");

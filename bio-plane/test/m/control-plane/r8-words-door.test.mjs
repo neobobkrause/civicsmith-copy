@@ -69,10 +69,10 @@ const act = async (auth, op, body) => {
   /* the sign-in's headers, then the body's type, as `{ ...auth, "content-type": "application/json" }` writes them */
   const headers = { ...auth };
   headers["content-type"] = "application/json";
-  return (await (await plane(`/api/?op=${op}`, { method: "POST", headers, body: JSON.stringify(body) })).json());
+  return (await (await plane(`/api/?op=${op}`, { method: "POST", headers: Object.entries(headers), body: JSON.stringify(body) })).json());
 };
 /** @param {Auth} auth @returns {Promise<unknown>} */
-const bootstrap = async (auth) => { const r = await (await plane("/api/?op=bootstrap", { headers: auth })).json(); assert.equal(at(r, "ok"), true, "bootstrap: " + JSON.stringify(r).slice(0, 300)); return at(r, "result") ?? r; };
+const bootstrap = async (auth) => { const r = await (await plane("/api/?op=bootstrap", { headers: Object.entries(auth) })).json(); assert.equal(at(r, "ok"), true, "bootstrap: " + JSON.stringify(r).slice(0, 300)); return at(r, "result") ?? r; };
 /** @param {Auth} auth @param {{v?: string, headers?: Auth, language?: string}} [how] */
 const words = (auth, { v, headers = {}, language } = {}) => {
   /* no compression asked, then the sign-in's headers, then the caller's own, as `{ "accept-encoding": "identity", ...auth, ...headers }` writes them */
@@ -80,7 +80,7 @@ const words = (auth, { v, headers = {}, language } = {}) => {
   const sent = { "accept-encoding": "identity" };
   for (const [name, value] of Object.entries(auth)) sent[name] = value;
   for (const [name, value] of Object.entries(headers)) sent[name] = value;
-  return plane(`/api/?op=interfacewords${v ? `&v=${encodeURIComponent(v)}` : ""}${language ? `&language=${language}` : ""}`, { headers: sent });
+  return plane(`/api/?op=interfacewords${v ? `&v=${encodeURIComponent(v)}` : ""}${language ? `&language=${language}` : ""}`, { headers: Object.entries(sent) });
 };
 const YEAR = /max-age=31536000/;
 /* Miniflare's own front door re-encodes a body it forwards (`mf-content-encoding`); the bytes are the answer's, gunzipped when they are Miniflare's gzip, never the door's (these requests accept no compression) */

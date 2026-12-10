@@ -155,7 +155,7 @@ test("R100 (through the door, the real plane): a member uploads a two-line text 
         ? plane(`/api/?${u}`, { method: "GET", headers: { authorization: auth.authorization, "content-type": "application/json" } })
         : plane(`/api/?${u}`, { method: "POST", headers: { authorization: auth.authorization, "content-type": "application/json" }, body: JSON.stringify(body) }))).json();
     } };
-  /* what screens-intake's `promoteDocument` answers: `{refused}`, or `{bundleId, ...}` */
+  /** @type {unknown} what screens-intake's `promoteDocument` answers: `{refused}`, or `{bundleId, ...}`, read by member */
   const made = await CAPTURE_SCREEN.parts.promoteDocument(cs, { doc: document, title: "notes.txt", locator: at(document, "locator"), project: "" });
   assert.equal(at(made, "refused"), undefined, JSON.stringify(made));
   const read = await (await plane(`/api/?op=reading&sha256=${sha}`, { headers: { authorization: auth.authorization } })).json();

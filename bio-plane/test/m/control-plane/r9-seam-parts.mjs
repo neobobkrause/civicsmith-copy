@@ -94,7 +94,7 @@ export async function put(k, auth, bytes, { name, type, statement = name }) {
  * @returns {Promise<unknown>} the bundle's id
  */
 export async function fileIt(k, auth, up, { title, project = "" }) {
-  /* what screens-intake's `promoteDocument` answers: `{refused}`, or `{bundleId, ...}` */
+  /** @type {unknown} what screens-intake's `promoteDocument` answers: `{refused}`, or `{bundleId, ...}`, read by member */
   const made = await CAPTURE_SCREEN.parts.promoteDocument(k.screenCall(auth), { doc: at(up, "document"), title, locator: at(up, "document", "locator"), project });
   assert.equal(at(made, "refused"), undefined, "promoted: " + JSON.stringify(made).slice(0, 400));
   return at(made, "bundleId");

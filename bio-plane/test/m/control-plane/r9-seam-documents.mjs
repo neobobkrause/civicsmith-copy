@@ -166,7 +166,7 @@ export function sections(kit, counting) {
   }
   /** @param {Kit} k @param {Auth} auth @param {unknown} up @param {{title: string, project?: unknown}} how @returns {Promise<unknown>} the bundle's id */
   const fileIt = async (k, auth, up, { title, project = "" }) => {
-    /* what screens-intake's `promoteDocument` answers: `{refused}`, or `{bundleId, ...}` */
+    /** @type {unknown} what screens-intake's `promoteDocument` answers: `{refused}`, or `{bundleId, ...}`, read by member */
     const made = await CAPTURE_SCREEN.parts.promoteDocument(k.screenCall(auth), { doc: at(up, "document"), title, locator: at(up, "document", "locator"), project });
     assert.equal(at(made, "refused"), undefined, "promoted: " + JSON.stringify(made).slice(0, 400));
     return at(made, "bundleId");
@@ -490,7 +490,7 @@ export function sections(kit, counting) {
   async function declareFile(k, auth, bytes, name) {
     const { up } = await upload(k, auth, bytes, { name, type: "text/csv" });
     assert.equal(at(up, "ok"), true, JSON.stringify(up).slice(0, 400));
-    /* what screens-intake's `promoteDocument` answers: `{refused}`, or `{bundleId, ...}` */
+    /** @type {unknown} what screens-intake's `promoteDocument` answers: `{refused}`, or `{bundleId, ...}`, read by member */
     const made = await CAPTURE_SCREEN.parts.promoteDocument(k.screenCall(auth), { doc: at(up, "document"), title: name, locator: at(up, "document", "locator"), project: "" });
     assert.equal(at(made, "refused"), undefined, JSON.stringify(made).slice(0, 400));
     const bundleId = at(made, "bundleId") || at(up, "document", "bundleId");

@@ -55,7 +55,7 @@ const metricsOf = (res) => (res.headers.get("server-timing") || "").split(",").m
 
 test("R-ONE (fix round 8): the counting door counts the Worker's calls to the object by route, as many as `Server-Timing` names, and the object's R2 calls", { timeout: 300000 }, async () => {
   const auth = await founder();
-  const res = await plane("/api/?op=whoami", { headers: auth });
+  const res = await plane("/api/?op=whoami", { headers: Object.entries(auth) });
   await res.arrayBuffer();
   assert.equal(res.status, 200);
   const calls = readCalls(countedOf(res.headers));
@@ -66,7 +66,7 @@ test("R-ONE (fix round 8): the counting door counts the Worker's calls to the ob
   for (const e of Object.values(calls.do)) assert.ok(e.n >= 1 && Number.isFinite(e.ms) && e.ms >= 0);
   /* an upload puts its bytes in R2 inside the object: the Worker's own counts do not see it, the object's do */
   const bytes = new TextEncoder().encode("The clerk stamped the contract before the vote.\n".repeat(40));
-  const up = await plane("/api/?op=captureupload&statement=wrap&name=wrap.txt&type=text%2Fplain", { method: "POST", headers: auth, body: bytes });
+  const up = await plane("/api/?op=captureupload&statement=wrap&name=wrap.txt&type=text%2Fplain", { method: "POST", headers: Object.entries(auth), body: bytes });
   await up.arrayBuffer();
   assert.equal(up.status, 200);
   const upCalls = readCalls(countedOf(up.headers));

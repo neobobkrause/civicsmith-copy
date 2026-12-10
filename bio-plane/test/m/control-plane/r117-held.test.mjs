@@ -302,7 +302,7 @@ test("R117 (through the door, the real plane): a digest filed under a home that 
   const { reading: _r, text_units: _t, ...bare } = rec(at(first, "document"));
   /* R123: a document promoted without its reading is read by the door at the promotion, so a home with no reading is no longer what the
      screen's promotion leaves (the door-level suite above drives `readHeld` for a home that holds none: records filed before this fix) */
-  /* what screens-intake's `promoteDocument` answers: `{refused}`, or `{bundleId, ...}` */
+  /** @type {unknown} what screens-intake's `promoteDocument` answers: `{refused}`, or `{bundleId, ...}`, read by member */
   const made = await CAPTURE_SCREEN.parts.promoteDocument(cs, { doc: bare, title: "notes.txt", locator: bare.locator, project: "" });
   assert.equal(at(made, "refused"), undefined, JSON.stringify(made));
   const now1 = await readingOf(shaA);
@@ -324,7 +324,7 @@ test("R117 (through the door, the real plane): a digest filed under a home that 
   assert.ok(at(second, "document"), "an interrupted upload's second answer carries the document to file");
   assert.ok(at(second, "document", "reading"), "the door read it: " + JSON.stringify(at(second, "document")).slice(0, 300));
   assert.ok(JSON.stringify(at(second, "document", "text_units")).includes("bytes held with no home"));
-  /* what screens-intake's `promoteDocument` answers: `{refused}`, or `{bundleId, ...}` */
+  /** @type {unknown} what screens-intake's `promoteDocument` answers: `{refused}`, or `{bundleId, ...}`, read by member */
   const filed = await CAPTURE_SCREEN.parts.promoteDocument(cs, { doc: at(second, "document"), title: "notes.txt", locator: at(second, "document", "locator"), project: "" });
   assert.equal(at(filed, "refused"), undefined, JSON.stringify(filed));
   const kept = await readingOf(shaB);
