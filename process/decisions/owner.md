@@ -29,3 +29,4 @@ Kept by the coordinator (build text 2, section 8). One line per subject below: i
 - following's test correction — owner/following-s-test-correction.md
 - Release's fresh-build change during the conversion purpose — owner/release-s-fresh-build-change-during-the-conversion-purpose.md
 - Model and effort — owner/model-and-effort.md
+- Plane and journey-check wait for the test move — owner/plane-and-journey-check-wait-for-the-test-move.md
