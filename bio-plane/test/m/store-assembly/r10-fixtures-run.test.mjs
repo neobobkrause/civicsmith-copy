@@ -13,6 +13,31 @@ import { bucketStandIn } from "../case-carriage/fixture.mjs";
 import { captureOf } from "../../../src/capture/index.mjs";
 // fixtures-own: harness the shared stub IS the contract this provider test runs (FIX-L): its cases are run against the real registrar and the two are compared
 import { jobRegistrarStub } from "../../job-registrar-stub.mjs";
+/** @import { FixtureStore } from "./fixture.mjs" */
+
+/** An answer read member by member. @typedef {{readonly [member: string]: unknown}} Fields */
+/** A list the test reads. @typedef {readonly unknown[]} Items */
+/** @param {unknown} v @returns {v is Fields} */
+const isFields = (v) => v !== null && typeof v === "object";
+/** @param {unknown} v @returns {v is Items} */
+const isItems = (v) => Array.isArray(v);
+/** An answer whose members the test reads: an object, a TypeError otherwise, as reading a member of it would be.
+ *  @param {unknown} v @returns {Fields} */
+const fields = (v) => {
+  if (!isFields(v)) throw new TypeError("the answer is not an object");
+  return v;
+};
+/** A list the test calls a list's method on: a TypeError otherwise, as calling it would be. @param {unknown} v @returns {Items} */
+const items = (v) => {
+  if (!isItems(v)) throw new TypeError("the answer is not a list");
+  return v;
+};
+/** a value the test reads on; absent, it throws a TypeError, as reading a member of it would
+ *  @template T @param {T | null | undefined} v @param {string} what @returns {T} */
+const must = (v, what) => {
+  if (v === null || v === undefined) throw new TypeError(`${what} is absent`);
+  return v;
+};
 
 // fixtures-run: test-support job-registrar
 // fixtures-run: acquisition job-registrar
@@ -28,12 +53,15 @@ import { jobRegistrarStub } from "../../job-registrar-stub.mjs";
 // fixtures-run: acquisition owed-ledger
 // fixtures-run: control-plane owed-ledger
 
+/** @param {string} b */
 const sha = (b) => createHash("sha256").update(b).digest("hex");
-const world = async () => { const x = await store({ env: { CAPTURES: bucketStandIn() } }); x.cap = captureOf(x.ctx); return x; };
-const rowOf = async (x, key, kind) => (await x.call(`/jobrow?sha=${encodeURIComponent(key)}&kind=${kind}`)).row;
+const world = async () => { const x = await store({ env: { CAPTURES: bucketStandIn() } }); return Object.assign(x, { cap: captureOf(x.ctx) }); };
+/** @param {FixtureStore} x @param {string} key @param {string} kind */
+const rowOf = async (x, key, kind) => fields(await x.call(`/jobrow?sha=${encodeURIComponent(key)}&kind=${kind}`)).row;
 const D = sha("a capture"), E = sha("another capture"), P1 = sha("part 1"), P2 = sha("part 2");
 
 /* ---- job-registrar: the cases of `jobRegistrarStub` (test-support R27), one row each ---- */
+/** @type {Array<[string, unknown, string]>} each case: what it is, the entry, the reason */
 const REFUSALS = [
   ["no entry", null, "JOB_ENTRY_INVALID"],
   ["a string for an entry", "reading", "JOB_ENTRY_INVALID"],
@@ -59,7 +87,7 @@ test("R75 job-registrar: a first registration answers {ok: true, existed: false,
     assert.deepEqual(x.cap.registerJob(entry), { ok: true, existed: false, state: "queued" }, `${kind}: the first registration`);
     assert.deepEqual(x.cap.registerJob(entry), { ok: true, existed: true, state: "queued" }, `${kind}: the second`);
   }
-  const n = [...x.ctx.storage.sql.exec(`SELECT COUNT(*) AS n FROM keeps_pending`)][0].n;
+  const n = must([...x.ctx.storage.sql.exec(`SELECT COUNT(*) AS n FROM keeps_pending`)][0], "the count").n;
   assert.equal(n, KINDS.length, "one row for each (sha or session, kind)");
   await x.ctx.storage.deleteAlarm();
   assert.equal(await x.cap.armJobs(), undefined, "armJobs resolves");
@@ -71,10 +99,10 @@ test("R75 job-registrar: a second registration updates cursor, owed, detail and 
   assert.equal(x.cap.registerJob({ kind: "reading", sha: D, cursor: { next_page: 3 }, owed: 7, detail: { project: "PROJ-1" }, parts: [P1], priority: "raised" }).ok, true);
   x.ctx.storage.sql.exec(`UPDATE keeps_pending SET written=5, skipped=2 WHERE sha=? AND kind='reading'`, D);   /* a reader's progress write, as the stub's `bump` */
   assert.equal(x.cap.registerJob({ kind: "reading", sha: D }).existed, true);
-  let r = await rowOf(x, D, "reading");
+  let r = fields(await rowOf(x, D, "reading"));
   assert.deepEqual([r.cursor, r.owed, r.detail, r.parts, r.priority, r.written, r.skipped, r.state], [{ next_page: 3 }, 7, { project: "PROJ-1" }, [P1], "raised", 5, 2, "queued"], "nothing given, nothing changed; the counters kept");
   assert.equal(x.cap.registerJob({ kind: "reading", sha: D, cursor: { next_page: 9 }, owed: 1, detail: { project: "PROJ-2" }, parts: [P2] }).existed, true);
-  r = await rowOf(x, D, "reading");
+  r = fields(await rowOf(x, D, "reading"));
   assert.deepEqual([r.cursor, r.owed, r.detail, r.parts, r.priority, r.written], [{ next_page: 9 }, 1, { project: "PROJ-2" }, [P2], "raised", 5], "what is given is updated; the priority is not lowered; the counters kept");
 });
 
@@ -90,33 +118,34 @@ test("R75 job-registrar: a row written inside a transaction that throws is as it
 test("R64 keep-later: keepLater({sha, parts}) answers {ok: true} and holds a `keep` job row with the parts, queued", async () => {
   const x = await world();
   assert.deepEqual(await x.cap.keepLater({ sha: D, parts: [P1, P2] }), { ok: true });
-  const r = await rowOf(x, D, "keep");
+  const r = fields(await rowOf(x, D, "keep"));
   assert.deepEqual([r.kind, r.state, r.parts], ["keep", "queued", [P1, P2]]);
   assert.equal(typeof (await x.ctx.storage.getAlarm()), "number", "the alarm is armed");
   assert.deepEqual(await x.cap.keepLater({ sha: D, parts: [P1, P2] }), { ok: true }, "again: the same row");
-  assert.equal([...x.ctx.storage.sql.exec(`SELECT COUNT(*) AS n FROM keeps_pending WHERE kind='keep'`)][0].n, 1);
+  assert.equal(must([...x.ctx.storage.sql.exec(`SELECT COUNT(*) AS n FROM keeps_pending WHERE kind='keep'`)][0], "the count").n, 1);
 });
 
 /* ---- owed-later and owed-ledger ---- */
 test("R64 owed-later: owedLater(entry) answers {ok: true} for an unpack and writes its row (screens-intake's `async () => ({ ok: true })` is this answer)", async () => {
   const x = await world();
   assert.deepEqual(await x.cap.owedLater({ kind: "unpack", sha: D }), { ok: true });
-  assert.equal((await rowOf(x, D, "unpack")).state, "queued", "the row is written, not only answered");
+  assert.equal(fields(await rowOf(x, D, "unpack")).state, "queued", "the row is written, not only answered");
 });
 
 test("R64 owed-ledger: entries keyed by session (subresources, fetch) or by sha (unpack) answer {ok: true}; a re-registration re-arms the row; a kind or key it does not take answers PENDING_MALFORMED", async () => {
   const x = await world();
   const entries = [{ kind: "subresources", sha: D, session: "s-1" }, { kind: "fetch", session: "s-2" }, { kind: "unpack", sha: E }];
   for (const e of entries) assert.deepEqual(await x.cap.owedLater(e), { ok: true }, JSON.stringify(e));
-  assert.equal((await rowOf(x, "s-1", "subresources")).state, "queued");
-  assert.equal((await rowOf(x, "s-2", "fetch")).state, "queued");
-  assert.equal((await rowOf(x, E, "unpack")).state, "queued");
+  assert.equal(fields(await rowOf(x, "s-1", "subresources")).state, "queued");
+  assert.equal(fields(await rowOf(x, "s-2", "fetch")).state, "queued");
+  assert.equal(fields(await rowOf(x, E, "unpack")).state, "queued");
   /* re-registration re-arms: a row that was backed off is due again, its attempts cleared */
   x.ctx.storage.sql.exec(`UPDATE keeps_pending SET attempts=4, due_at=9999999999999 WHERE sha='s-2' AND kind='fetch'`);
   assert.deepEqual(await x.cap.owedLater({ kind: "fetch", session: "s-2" }), { ok: true });
-  const [again] = [...x.ctx.storage.sql.exec(`SELECT attempts, due_at FROM keeps_pending WHERE sha='s-2' AND kind='fetch'`)];
+  const again = must([...x.ctx.storage.sql.exec(`SELECT attempts, due_at FROM keeps_pending WHERE sha='s-2' AND kind='fetch'`)][0], "the row");
   assert.equal(again.attempts, 0, "attempts cleared");
-  assert.ok(again.due_at < 9999999999999, "due again");
+  /* the comparison as the language makes it of a stored value: as a number */
+  assert.ok(Number(again.due_at) < 9999999999999, "due again");
   for (const bad of [{ kind: "nope", sha: D }, { kind: "unpack" }, { kind: "fetch" }, { kind: "unpack", sha: "xyz" }, undefined])
     assert.deepEqual(await x.cap.owedLater(bad), { ok: false, reason: "PENDING_MALFORMED" }, JSON.stringify(bad));
 });
@@ -129,7 +158,7 @@ test("R75 job-registrar: a keep with no parts and an entry that is an array are 
   assert.deepEqual(x.cap.registerJob({ kind: "keep", sha: D, parts: [] }), { ok: false, reason: "JOB_ENTRY_INVALID" });
   assert.deepEqual(x.cap.registerJob(["reading"]), { ok: false, reason: "JOB_ENTRY_INVALID" });
   assert.deepEqual(x.cap.registerJob({ kind: "keep", sha: D, parts: [P1] }), { ok: true, existed: false, state: "queued" });
-  assert.deepEqual([...x.ctx.storage.sql.exec(`SELECT COUNT(*) AS n FROM keeps_pending`)][0].n, 1);
+  assert.deepEqual(must([...x.ctx.storage.sql.exec(`SELECT COUNT(*) AS n FROM keeps_pending`)][0], "the count").n, 1);
 });
 
 test("R75 job-registrar: test-support's stub answers what the real registrar answers for each other case of the table (the shared stub is the contract; where they differ the real one wins)", async () => {
@@ -137,6 +166,7 @@ test("R75 job-registrar: test-support's stub answers what the real registrar ans
   const cases = [...REFUSALS, ["a keep with parts", { kind: "keep", sha: D, parts: [P1] }], ["a digest-keyed kind given only a session", { kind: "reading", session: "s-1" }],
                  ["a session-keyed first registration", { kind: "fetch", session: "s-9" }], ["a digest-keyed first registration", { kind: "scan", sha: E }],
                  ["a session-keyed second registration", { kind: "fetch", session: "s-9" }]];
+  /** @type {unknown[]} */
   const differ = [];
   for (const [what, entry] of cases) {
     const real = x.cap.registerJob(structuredClone(entry)), fake = stub.registerJob(structuredClone(entry));
