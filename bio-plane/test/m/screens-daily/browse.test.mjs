@@ -4,6 +4,7 @@ import "../../sandbox.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { storeWorld } from "../store-request/fixtures.mjs";
+import { MARK_OPEN, MARK_CLOSE } from "../../../src/query.mjs";
 import { open as openRaw, refused, text, ops, button, press as pressRaw, beside, last, main, word, hasWord, settle, withScreens, dmy } from "./page.mjs";
 
 const R = "looking";
@@ -204,8 +205,10 @@ test("R46: a search result is a reference of its own kind with its title and a p
   assert.ok(rows.length >= 3 && rows.some((r) => refOf(r) === "/app/question/" + q.id));
   for (const h of hits.filter((x) => x.snippet)) {
     const row = rows.find((r) => refOf(r) === hrefOf(h.object_type) + h.bundle_id);
-    assert.deepEqual(row.querySelectorAll("em").map((e) => e.textContent), [...h.snippet.matchAll(/\[([^\]]+)\]/g)].map((m) => m[1]), "the match brackets are emphasis");
-    assert.ok(text(p, row).includes(h.snippet.replace(/[\[\]]/g, "")), "the plain excerpt");
+    // the plane marks each match between query-language's MARK_OPEN and MARK_CLOSE
+    const marked = h.snippet.split(MARK_OPEN).slice(1).map((x) => x.split(MARK_CLOSE)[0]).filter((x) => x !== undefined && x !== "");
+    assert.deepEqual(row.querySelectorAll("em").map((e) => e.textContent), marked, "the match marks are emphasis");
+    assert.ok(text(p, row).includes(h.snippet.split(MARK_OPEN).join("").split(MARK_CLOSE).join("")), "the plain excerpt");
   }
   assert.ok(!text(p).includes("[repair") && !text(p).includes("[420]"));
   const docRow = every.find((r) => text(p, r).includes("work orders were closed"));
