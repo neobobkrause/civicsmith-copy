@@ -12,25 +12,22 @@ import { REGISTERED } from "./register-owners.mjs";
 /** @import { OpSpec } from "../../../src/op-declarations/index.mjs" */
 
 const { OPS, SESSION_OPS, NEEDS, UNATTENDED_BY_DECISION, ACT_GATE, PLAN_RUN_SCOPE } = O;
-/** an export's value as a list, `null` for any other (the host's `Array.isArray` answers `any[]`: kept to this one place)
- *  @param {unknown} v @returns {readonly string[] | null} */
-const listOf = (v) => (Array.isArray(v) ? v : null);
-/** @param {unknown} v @returns {boolean} */
-const isList = (v) => Array.isArray(v);
 /** a value the test reads on; absent, it throws a TypeError, as reading a member of it would
  *  @template T @param {T | null | undefined} v @param {string} what @returns {T} */
 const must = (v, what) => {
   if (v === null || v === undefined) throw new TypeError(`${what} is absent`);
   return v;
 };
-/** @type {Array<[string, readonly string[]]>} every export that is an array, in the namespace's order */
+/** a value that is a list, its items still to be read as `unknown` @param {unknown} v @returns {v is readonly unknown[]} */
+const isList = (v) => Array.isArray(v);
+/** @type {Array<[string, readonly unknown[]]>} every export that is an array, in the namespace's order */
 const LISTS = [];
-for (const [name, v] of Object.entries(O)) { const list = listOf(v); if (list !== null) LISTS.push([name, list]); }
+for (const [name, v] of Object.entries(O)) if (isList(v)) LISTS.push([name, v]);
 /** @param {string} op @returns {string[]} */
 const listsHolding = (op) => LISTS.filter(([, list]) => list.includes(op)).map(([name]) => name).sort();
 /** @param {OpSpec} spec @returns {unknown} */
-const plain = (spec) => ({ ...spec, ...(isList(spec.classes) ? { classes: [...(spec.classes ?? [])] } : {}),
-                           ...(isList(spec.machineClasses) ? { machineClasses: [...(spec.machineClasses ?? [])] } : {}) });
+const plain = (spec) => ({ ...spec, ...(isList(spec.classes) ? { classes: [...spec.classes] } : {}),
+                           ...(isList(spec.machineClasses) ? { machineClasses: [...spec.machineClasses] } : {}) });
 /** @type {OpSpec} */
 const SESSION_ONLY = { classes: ["admin", "member"], machineClasses: [], mutating: false };
 /** @type {OpSpec} */
@@ -39,13 +36,13 @@ const ANY = { classes: ["admin", "member", "probe"], mutating: false };
 const admitsBearer = (op, cls) => {
   const spec = must(OPS[op], op);
   return isList(spec.classes)
-    && (isList(spec.machineClasses) ? must(spec.machineClasses, `${op}'s machineClasses`) : must(spec.classes, `${op}'s classes`)).includes(cls);
+    && (isList(spec.machineClasses) ? spec.machineClasses : spec.classes).includes(cls);
 };
 /* An agent credential is admitted only to an op a member reaches with no machineClasses and no bearer fence (R2). */
 /** @param {string} op @returns {boolean} */
 const agentReachable = (op) => {
   const spec = must(OPS[op], op);
-  return isList(spec.classes) && must(spec.classes, `${op}'s classes`).includes("member")
+  return isList(spec.classes) && spec.classes.includes("member")
     && !isList(spec.machineClasses) && !O.GOVERNANCE_ACTIONS.includes(op) && !O.IDENTITY_ACTIONS.includes(op);
 };
 
