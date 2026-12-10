@@ -5,6 +5,7 @@
  * Prints what the test judges: the first answer's facts, every piece's units counted by row, the marks found with the rows their extents hold, the
  * words the pieces add up to and the last piece's statement of them, the most evidence-store reads one piece made, the peak heap. */
 import { createHash } from "node:crypto";
+import assert from "node:assert/strict";
 import { registerDoctype } from "../../../../docprofile/registry.mjs";
 import { registerDoctypes } from "../../../../doctypes/index.mjs";
 import { read } from "../../../src/reading-pipeline/index.mjs";
@@ -82,13 +83,14 @@ if (shape === "whole") {
     const part = new Uint8Array(held); let at = 0; for (const c of pending) { part.set(c, at); at += c.length; }
     pending = []; held = 0;
     hash.update(part); size += part.length;
+    assert.ok(w.evidence);
     parts.push({ sha256: await hold(w.evidence, part), bytes: part.length });
   };
   for (const c of csvChunks()) { pending.push(c); held += c.length; if (held >= 8388608) await flush(); }
   await flush();
 }
 const digest = all ? sha(all) : hash.digest("hex");
-if (all) { await hold(w.evidence, all); all = null; }
+if (all) { assert.ok(w.evidence); await hold(w.evidence, all); all = null; }
 const document = doc({ digest, bytes: size, ct: "text/csv", format: shape === "undetermined" ? "undetermined" : "csv", ...(parts.length ? { parts } : {}) });
 const store = evidenceStore(w.evidence);
 gc();
@@ -113,6 +115,7 @@ for (;;) {
   out.maxGets = Math.max(out.maxGets, w.evidence.calls.slice(g0).filter((c) => c[0] === "get").length);
   if (out.ticks === 1) {
     const rd = r.reading;
+    assert.ok(rd);
     const tu = r.text_units || [];
     out.first = { failure: rd.failure ?? null, words_total: rd.words_total, words_read: rd.words_read, cells: rd.cells, cells_held: rd.cells_held, dialect: rd.dialect && rd.dialect.delimiter,
                   scope: rd.provenance && rd.provenance.text_scope, extent: rd.container_extent && rd.container_extent.sheets, more: r.more, total: r.total, first_unit_range: tu[0] && tu[0].extent.range,

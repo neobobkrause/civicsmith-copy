@@ -32,8 +32,9 @@ import { combine } from "../../../../jurisdictions/index.mjs";
  * @property {(k: string, bytes: ArrayLike<number> | ArrayBuffer) => Promise<{key: string}>} put
  */
 /**
- * @typedef {ReadStore & {put: (digest: unknown, bytes: Uint8Array) => Promise<unknown>}} EvidenceStandIn the store `read` is handed in
- *   these tests: the members `read` calls, and the `put` record-core's store also has
+ * @typedef {ReadStore & {head: (digest: unknown) => Promise<{key: string, size: number} | null>,
+ *   put: (digest: unknown, bytes: Uint8Array) => Promise<unknown>}} EvidenceStandIn the store `read` is handed in
+ *   these tests: the members `read` calls, its `head` always there (the bucket's), and the `put` record-core's store also has
  */
 /**
  * @typedef {object} LiveRow a live calibration the stand-in holds (calibration's R10 answer, as the tests write it)
@@ -64,7 +65,7 @@ import { combine } from "../../../../jurisdictions/index.mjs";
  * @property {CalibrationStandIn | null} cal
  * @property {string[] | null} profiles
  * @property {() => View | undefined} view
- * @property {(document: ReadDocument, options?: WorldReadOptions) => Promise<ReadAnswer>} read
+ * @property {(document: ReadDocument | null, options?: WorldReadOptions) => Promise<ReadAnswer>} read
  */
 /**
  * @typedef {object} FreshOptions what a world is made with
@@ -106,9 +107,9 @@ import { combine } from "../../../../jurisdictions/index.mjs";
  * @typedef {{
  *   readonly format: string,
  *   readonly detect?: (bytes: unknown, contentType: unknown) => Detection | null,
- *   readonly parts?: EntrySlot | null,
- *   readonly structure?: EntrySlot | null,
- *   readonly text?: EntrySlot | null,
+ *   readonly parts?: EntrySlot | null | undefined,
+ *   readonly structure?: EntrySlot | null | undefined,
+ *   readonly text?: EntrySlot | null | undefined,
  *   readonly [member: string]: unknown
  * }} EntryOverride a format entry swapped in for a test: its format, the slots it fills (the rest null), and members of its own
  *   beside them (a `dialect`, a `cellsIn`), which the registry holds unread
@@ -120,22 +121,13 @@ import { combine } from "../../../../jurisdictions/index.mjs";
  * @property {I2Marker[]} [undetermined]
  */
 /**
- * @typedef {object} PageMarker a marker of a page's undetermined text (`noText`, `folio`)
- * @property {number} page
- * @property {string} reason
- * @property {null} font
- * @property {null} codes
- * @property {number} count
+ * @typedef {{readonly page: number, readonly reason: string, readonly font: null, readonly codes: null, readonly count: number,
+ *   readonly [member: string]: unknown}} PageMarker a marker of a page's undetermined text (`noText`, `folio`): an `I2Marker`
  */
 /**
- * @typedef {object} ImageMarker an `image_unread` marker of a page (`unreadImage`)
- * @property {number} page
- * @property {string} reason
- * @property {null} font
- * @property {string} codes
- * @property {number} count
- * @property {number[]} rect
- * @property {number} area_share
+ * @typedef {{readonly page: number, readonly reason: string, readonly font: null, readonly codes: string, readonly count: number,
+ *   readonly rect: number[], readonly area_share: number, readonly [member: string]: unknown}} ImageMarker an `image_unread`
+ *   marker of a page (`unreadImage`): an `I2Marker`
  */
 /**
  * @typedef {object} OcrRegion one region of a scripted OCR answer
@@ -144,14 +136,10 @@ import { combine } from "../../../../jurisdictions/index.mjs";
  * @property {string} confidence
  */
 /**
- * @typedef {object} OcrAnswer an OCR member answer for some pages, one region each (`ocrAnswer`)
- * @property {true} ok
- * @property {string} engine
- * @property {string} version
- * @property {string} cap
- * @property {string} measured_by
- * @property {number | null} confidence_floor
- * @property {{page: number, regions: OcrRegion[]}[]} pages
+ * @typedef {{readonly ok: true, readonly engine: string, readonly version: string, readonly cap: string, readonly measured_by: string,
+ *   readonly confidence_floor: number | null, readonly pages: {page: number, regions: OcrRegion[]}[],
+ *   readonly body?: unknown, readonly status?: number, readonly [member: string]: unknown}} OcrAnswer an OCR member answer for
+ *   some pages, one region each (`ocrAnswer`): a `MemberReply` that is its own body, with no status of its own
  */
 /**
  * @typedef {object} OcrAnswerOptions how `ocrAnswer` is made

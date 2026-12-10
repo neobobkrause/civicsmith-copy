@@ -5,6 +5,7 @@
  *            while it runs; prints {baseMB, peakMB, ms, units, pages}. A reading that outgrows the heap limit dies, and so does this.
  *   digest:  the whole answer of `read` (reading, units, bound figures) as a SHA-256, with no limit set. */
 import { readFileSync } from "node:fs";
+import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { registerDoctype } from "../../../../docprofile/registry.mjs";
 import { registerDoctypes } from "../../../../doctypes/index.mjs";
@@ -32,6 +33,7 @@ if (mode === "idle") {
     bytes = synthPdf({ pages: 1300, linesPerPage: 120, targetBytes: 21_000_000 });
   } else bytes = new Uint8Array(readFileSync(file));
   const world = fresh();
+  assert.ok(world.evidence);
   const digest = await hold(world.evidence, bytes);
   const document = doc({ digest, bytes: bytes.length, ct: "application/pdf", format: "pdf" });
   const size = bytes.length;

@@ -7,6 +7,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 import { CASES, readCase } from "../g48-cases.mjs";
 import { classifiedOverSentence } from "../../../../src/reading-pipeline/index.mjs";
+/** @import { ClassifiedOver } from "../../../../../docprofile/classify-view.mjs" */
 
 /** @typedef {{reading?: {[member: string]: unknown}, cursor?: unknown, [member: string]: unknown}} RecordedAnswer one answer as the record keeps it (`recordOf`): the first piece's reading, member by member, the cursor and the rest */
 /** @typedef {{ask: unknown, answer: RecordedAnswer}} RecordedPiece one piece the record holds: the cursor it was asked by, and its answer */
@@ -16,7 +17,7 @@ import { classifiedOverSentence } from "../../../../src/reading-pipeline/index.m
 const FILE = new URL("./g48-answers.json", import.meta.url);
 const record = /** @type {G48Record} the record this module's tests keep in their own folder (R2: its own file) */ (JSON.parse(readFileSync(FILE, "utf8")));
 const MOVED = ["dialect", "page_boxes", "container_extent"];
-/** @param {{readonly cursor?: unknown} | null | undefined} rec */
+/** @param {{readonly cursor?: unknown, readonly [member: string]: unknown} | null | undefined} rec an answer as the record keeps it, or as `recordOf` makes it */
 const opaque = (rec) => (rec && typeof rec.cursor === "string" ? { ...rec, cursor: "<a cursor>" } : rec);
 let changed = 0;
 for (const c of CASES) {
@@ -30,7 +31,7 @@ for (const c of CASES) {
     let now = a.record;
     if (now.reading && now.reading.classified_over) {
       const { classified_over, basis, ...rest } = now.reading;
-      now = { ...now, reading: { ...rest, basis: basis.replace(` — ${classifiedOverSentence(classified_over)}`, "") } };
+      now = { ...now, reading: { ...rest, basis: basis.replace(` — ${classifiedOverSentence(/** @type {ClassifiedOver} the reading's `classified_over` as `read` answered it (PipelineReading), read back from this module's own answer (R2) */ (classified_over))}`, "") } };
     }
     if (!old.reading || !now.reading) { if (!isDeepStrictEqual(opaque(old), opaque(now))) throw new Error(`${c.name} piece ${k}: differs`); return; }
     const was = old.reading;

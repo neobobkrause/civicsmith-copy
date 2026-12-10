@@ -11,7 +11,7 @@ import assert from "node:assert/strict";
 import { deflateRawSync } from "node:zlib";
 import { read, cellsInRange, emittedFieldsOf, INLINE_CELLS_MAX_BYTES, wordsIn } from "../../../src/reading-pipeline/index.mjs";
 import { bucket, evidenceStore, hold, doc, withEntry } from "./fixture.mjs";
-/** @import { ReadDocument, ReadArgs, ReadAnswer, TextUnit, PipelineReading } from '../../../src/reading-pipeline/index.mjs' */
+/** @import { ReadDocument, ReadArgs, ReadAnswer, TextUnit, PipelineReading, CellsAnswer } from '../../../src/reading-pipeline/index.mjs' */
 /** @import { Bucket, EvidenceStandIn, EntryOverride } from './fixture.mjs' */
 /** @typedef {{b: Bucket, document: ReadDocument}} Held a bucket holding a capture's bytes, and the capture's document */
 /** @typedef {{text: string, cells?: unknown, name?: unknown}} SheetIn a sheet a scripted entry answers: its text, and the members a test sets on it */
@@ -170,6 +170,9 @@ const refOf = (c) => (typeof c.source === "string" ? c.source : c.source && type
  * @param {number} col
  */
 const cellAt = (cells, row, col) => cells.find((c) => refOf(c).split("!").pop() === `${colLetter(col)}${row}`);
+/** @typedef {{readonly value?: unknown, readonly source?: unknown}} AnsweredCell a cell of a `cellsInRange` answer as these tests read it back: its value and its source */
+/** @type {(a: CellsAnswer) => AnsweredCell[]} the cells of a `cellsInRange` answer, read back from this module's own answer (R2) */
+const cellsOf = (a) => /** @type {AnsweredCell[]} the cells the answer carries, the entry's own, as this module answers them */ (a.cells);
 
 /* ============================= R28, R35 and R44 at the real entries: the seam ============================= */
 
@@ -239,7 +242,7 @@ test("R44 (G41, seam csv-reader #3): `cellsInRange` of the 1 MB CSV's last rows 
   const n = rows.length;
   const out = await cellsInRange(store(b), document, { format: "csv", sheet: name, fromRow: n - 2, toRow: n });
   assert.equal(out.ok, true, JSON.stringify(out).slice(0, 300));
-  assert.equal(out.cells.length, 3 * 4, "three rows of four cells");
+  assert.equal(cellsOf(out).length, 3 * 4, "three rows of four cells");
   for (const row of [n - 2, n - 1, n]) {
     const rowCells = rows[row - 1];
     assert.ok(rowCells);
@@ -254,13 +257,13 @@ test("R44 (G41, seam csv-reader #3): `cellsInRange` of the 1 MB CSV's last rows 
   /* K4647: 1-based as a spreadsheet numbers, both ends inclusive; row 1 is the header, column 1 is A */
   const top = await cellsInRange(store(b), document, { format: "csv", sheet: name, fromRow: 1, toRow: 1 });
   assert.equal(top.ok, true);
-  assert.deepEqual(top.cells.map((c) => c.value), rows[0], "row 1 is the sheet's first row, its header");
+  assert.deepEqual(cellsOf(top).map((c) => c.value), rows[0], "row 1 is the sheet's first row, its header");
   assert.ok(cellAt(top.cells, 1, 1), "A1 is row 1, column 1");
   const cols = await cellsInRange(store(b), document, { format: "csv", sheet: name, fromRow: n, toRow: n, fromCol: 1, toCol: 1 });
-  assert.deepEqual(cols.cells.map((c) => c.value), ["LASTROWMARK"], "column 1 is A, fromCol and toCol inclusive");
+  assert.deepEqual(cellsOf(cols).map((c) => c.value), ["LASTROWMARK"], "column 1 is A, fromCol and toCol inclusive");
   const more = await cellsInRange(store(b), document, { format: "csv", sheet: name, fromRow: 1, toRow: n, maxCells: 6 });
   assert.equal(more.ok, true);
-  assert.equal(more.cells.length, 4, "maxCells counts in-extent cells; the entry gives whole rows, stopping before the row that would pass it");
+  assert.equal(cellsOf(more).length, 4, "maxCells counts in-extent cells; the entry gives whole rows, stopping before the row that would pass it");
   assert.equal(more.next_row, 2, "next_row is the first row not returned");
 });
 
@@ -269,7 +272,7 @@ test("R44 (G41, seam office-readers #15): `cellsInRange` of the 5,000-row workbo
   const { b, document } = await heldBook(rows);
   const out = await cellsInRange(store(b), document, { format: "xlsx", sheet: "Budget", fromRow: 4999, toRow: 5000 });
   assert.equal(out.ok, true, JSON.stringify(out).slice(0, 300));
-  assert.equal(out.cells.length, 8);
+  assert.equal(cellsOf(out).length, 8);
   for (const row of [4999, 5000]) {
     const rowCells = rows[row - 1];
     assert.ok(rowCells);
@@ -278,18 +281,18 @@ test("R44 (G41, seam office-readers #15): `cellsInRange` of the 5,000-row workbo
   const cols = await cellsInRange(store(b), document, { format: "xlsx", sheet: "Budget", fromRow: 4999, toRow: 5000, fromCol: 2, toCol: 3 });
   assert.equal(cols.ok, true);
   assert.ok(rows[4998] && rows[4999]);
-  assert.deepEqual(cols.cells.map((c) => c.value), [rows[4998][1], rows[4998][2], rows[4999][1], rows[4999][2]]);
+  assert.deepEqual(cellsOf(cols).map((c) => c.value), [rows[4998][1], rows[4998][2], rows[4999][1], rows[4999][2]]);
   const few = await cellsInRange(store(b), document, { format: "xlsx", sheet: "Budget", fromRow: 1, toRow: 5000, maxCells: 5 });
   assert.equal(few.ok, true);
-  assert.ok(few.cells.length >= 1 && few.cells.length <= 5, "stopped within maxCells in-extent cells");
-  assert.equal(few.next_row, Math.max(...few.cells.map((c) => Number(refOf(c).replace(/\D+/g, "")))) + 1, "and names the first row not returned (K4647)");
+  assert.ok(cellsOf(few).length >= 1 && cellsOf(few).length <= 5, "stopped within maxCells in-extent cells");
+  assert.equal(few.next_row, Math.max(...cellsOf(few).map((c) => Number(refOf(c).replace(/\D+/g, "")))) + 1, "and names the first row not returned (K4647)");
   assert.equal("next_row" in out, false, "a range answered whole names no next_row");
   /* K4647: 1-based both ends, inclusive: row 1 and the last row, column 1 is A */
   const top = await cellsInRange(store(b), document, { format: "xlsx", sheet: "Budget", fromRow: 1, toRow: 1 });
-  assert.deepEqual(top.cells.map((c) => c.value), rows[0], "row 1 is the sheet's first row");
+  assert.deepEqual(cellsOf(top).map((c) => c.value), rows[0], "row 1 is the sheet's first row");
   assert.ok(cellAt(top.cells, 1, 1));
   const end = await cellsInRange(store(b), document, { format: "xlsx", sheet: "Budget", fromRow: 5000, toRow: 5000, fromCol: 4, toCol: 4 });
-  assert.deepEqual(end.cells.map((c) => c.value), ["r5000c4"], "the last row, column 4 is D");
+  assert.deepEqual(cellsOf(end).map((c) => c.value), ["r5000c4"], "the last row, column 4 is D");
   assert.ok(cellAt(end.cells, 5000, 4), "D5000");
 });
 
@@ -440,12 +443,12 @@ test("R44 (G41, K4656): one refusal shape whatever the entry: `reason` is set fr
   });
   const csv = await heldCsv([["a", "b"], ["1", "2"]]);
   const bad = await cellsInRange(store(csv.b), csv.document, { format: "csv", sheet: "csv", fromRow: 0 });
-  assert.equal(bad.ok, false); assert.equal(typeof bad.reason, "string"); assert.ok(bad.reason.length > 0);
+  assert.equal(bad.ok, false); assert.equal(typeof bad.reason, "string"); assert.ok(String(bad.reason).length > 0);
   const nosheet = await cellsInRange(store(csv.b), csv.document, { format: "csv", sheet: "No such sheet" });
   assert.equal(nosheet.ok, false); assert.equal(nosheet.reason, "no_such_sheet");
   const book = await heldBook(bookRows(3));
   const nb = await cellsInRange(store(book.b), book.document, { format: "xlsx", sheet: "No such sheet", fromRow: 1, toRow: 1 });
-  assert.equal(nb.ok, false); assert.equal(typeof nb.reason, "string"); assert.ok(nb.reason.length > 0);
+  assert.equal(nb.ok, false); assert.equal(typeof nb.reason, "string"); assert.ok(String(nb.reason).length > 0);
   const bb = await cellsInRange(store(book.b), book.document, { format: "xlsx", sheet: "Budget", fromRow: 0 });
   assert.equal(bb.ok, false); assert.equal(typeof bb.reason, "string");
 });

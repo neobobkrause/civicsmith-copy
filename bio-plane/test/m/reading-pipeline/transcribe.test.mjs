@@ -25,7 +25,7 @@ import * as rp from "../../../src/reading-pipeline/index.mjs";
 import { bucket, evidenceStore, hold, doc, withEntry, i2, noText, folio, member, ocrAnswer } from "./fixture.mjs";
 import { registerDoctype, readText } from "../../../../docprofile/registry.mjs";
 import { registerDoctypes } from "../../../../doctypes/index.mjs";
-/** @import { ReadAnswer, ReadEnv, PipelineReading, I2Text, Fields, Tier3Seed, Tier4Extension } from '../../../src/reading-pipeline/index.mjs' */
+/** @import { ReadAnswer, ReadEnv, PipelineReading, I2Text, Fields, Tier3Seed, Tier4Extension, AccountQuestion } from '../../../src/reading-pipeline/index.mjs' */
 /** @import { AiAccounts, Refusal, ServedAccount } from '../../../src/ai-accounts/index.mjs' */
 /** @import { Membership } from '../../../src/membership/index.mjs' */
 /** @import { Chain } from '../../../src/textchain.mjs' */
@@ -308,7 +308,7 @@ test("R29 R21: without a member's act `read` is tiers 1-3's exactly (no key adde
   assert.doesNotMatch(without.reading.basis, /\bAI\b/);
   /* every page read by its layer: no account is read, the AI is not asked */
   let asked = 0;
-  const counting = { accountFor: async (/** @type {Fields} */ q) => { asked++; return w.acc.accountFor(q); } };
+  const counting = { accountFor: async (/** @type {AccountQuestion} */ q) => { asked++; return w.acc.accountFor(q); } };
   const a = ai(() => { throw new Error("must not be asked"); });
   const plain = await readWith({ pages: [{ page: 0, text: "all text" }], transcription: { member: "ann", accounts: counting, useCheck: limits(null).useCheck, transcribe: a.transcribe } });
   assert.ok(plain.reading);
@@ -474,11 +474,11 @@ test("R29 (N853a, control, K874): every other stop is aiNote alone, with no aiRe
 /* R31 (T48; N996; K3101): the paying account is asked of `ai-accounts`, handed in as `transcription.accounts`. */
 // fixtures-own: harness a recording wrapper around the real ai-accounts' accountFor (the test's own harness: it records the question asked and delegates; it answers nothing itself)
 /**
- * @param {(q: Fields) => Promise<Refusal | ServedAccount>} inner
- * @returns {{asked: Fields[], accountFor: (q: Fields) => Promise<Refusal | ServedAccount>}}
+ * @param {(q: AccountQuestion) => Promise<Refusal | ServedAccount>} inner
+ * @returns {{asked: AccountQuestion[], accountFor: (q: AccountQuestion) => Promise<Refusal | ServedAccount>}}
  */
 const asking = (inner) => {
-  /** @type {Fields[]} */
+  /** @type {AccountQuestion[]} */
   const asked = [];
   return { asked, accountFor: async (q) => { asked.push(q); return inner(q); } };
 };
@@ -538,7 +538,7 @@ test("R31 (controls): an accounts that is absent, has no accountFor, or throws s
 test("R31 (through T48): a transcription that hands credentials and no accounts is read the same way; when accounts is handed it alone is asked, credentials never", async () => {
   const { acc } = await group();
   /* credentials R72's delegate answers accountFor as ai-accounts does: modelled by a delegate over the same instance */
-  const delegate = { accountFor: (/** @type {Fields} */ q) => acc.accountFor(q) };
+  const delegate = { accountFor: (/** @type {AccountQuestion} */ q) => acc.accountFor(q) };
   for (const who of [{ member: "ann" }, { member: "dee" }, { member: "bob", project: "P1" }]) {
     /** @type {(k: string, v: unknown) => Promise<Tier4Extension<I2Text>>} */
     const run = (k, v) => t4On({ ...who, [k]: v, useCheck: limits(null).useCheck, transcribe: ai((q) => model(q.pages)).transcribe });
@@ -660,7 +660,7 @@ test("R30 R6 R29: a re-read that asks the OCR member for the rest keeps the AI's
   assert.deepEqual(tier4Pages(t3.i2text), []);
   let accounts = 0;
   const never = ai(() => { throw new Error("the AI must not be asked again"); });
-  const t4 = await tier4Extend({ member: "ann", accounts: { accountFor: async (/** @type {Fields} */ q) => { accounts++; return acc.accountFor(q); } },
+  const t4 = await tier4Extend({ member: "ann", accounts: { accountFor: async (/** @type {AccountQuestion} */ q) => { accounts++; return acc.accountFor(q); } },
                                  useCheck: limits(null).useCheck, transcribe: never.transcribe },
                                { sha: "d", storeName: "bio", i2text: t3.i2text, wiredTier: t3.wiredTier, chain: t3.chain });
   assert.deepEqual([never.calls.length, accounts, t4.filled], [0, 0, []]);

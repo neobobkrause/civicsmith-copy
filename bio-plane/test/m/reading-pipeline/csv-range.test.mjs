@@ -10,11 +10,14 @@ import { fileURLToPath } from "node:url";
 import { fresh, hold, doc, evidenceStore, sha } from "./fixture.mjs";
 import { read, cellsInRange, rangeSource, WHOLE_READ_MAX } from "../../../src/reading-pipeline/index.mjs";
 import { boundOf } from "../../../src/read-bounds.mjs";
-/** @import { ReadDocument, ReadStore } from '../../../src/reading-pipeline/index.mjs' */
+/** @import { ReadDocument, ReadStore, CellsAnswer } from '../../../src/reading-pipeline/index.mjs' */
 /** @import { World, BucketGetOptions } from './fixture.mjs' */
 /** @import { CsvRangeOut } from './csv-range-child.mjs' */
 /** @import { SheetExtent } from '../../../src/reading-pipeline/index.mjs' */
 /** @import { TextScope } from '../../../src/reading-pipeline/readingprov.mjs' */
+/** @typedef {{readonly value?: unknown, readonly source?: unknown}} AnsweredCell a cell of a `cellsInRange` answer as these tests read it back: its value and its source */
+/** @type {(a: CellsAnswer) => AnsweredCell[]} the cells of a `cellsInRange` answer, read back from this module's own answer (R2) */
+const cellsOf = (a) => /** @type {AnsweredCell[]} the cells the answer carries, the entry's own, as this module answers them */ (a.cells);
 
 /** @typedef {{code: number | null, signal: string | null, out: string, err: string}} ChildRun how the child ended, and what it printed */
 /** @typedef {{w: World, all: Uint8Array, parts: {sha256: string, bytes: number}[], rows: number, document: ReadDocument}} CsvInParts a CSV held in parts, its bytes, its rows and its document */
@@ -139,10 +142,12 @@ test("R44 R45 (K4868): the typed cells of a row of a CSV past a whole read are m
   assert.ok(ev);
   const last = await cellsInRange(ev, document, { format: "csv", sheet: "csv", fromRow: rows, toRow: rows });
   assert.equal(last.ok, true, JSON.stringify(last).slice(0, 200));
-  assert.deepEqual(last.cells.map((c) => c.value), [String(rows - 1), "last", "the final row"]);
+  assert.deepEqual(cellsOf(last).map((c) => c.value), [String(rows - 1), "last", "the final row"]);
   const third = await cellsInRange(ev, document, { format: "csv", sheet: "csv", fromRow: 4, toRow: 4 });
   assert.equal(third.ok, true);
-  assert.equal(third.cells[2].value, "a note, row 3 THIRDMARK");
+  const thirdCell = cellsOf(third)[2];
+  assert.ok(thirdCell);
+  assert.equal(thirdCell.value, "a note, row 3 THIRDMARK");
   const first = await read(document, { evidence: ev, env: {}, view: w.view(), cursor: null });
   assert.ok(first.reading && first.reading.cells_held);
   assert.equal(first.reading.cells_held[0], "csv");

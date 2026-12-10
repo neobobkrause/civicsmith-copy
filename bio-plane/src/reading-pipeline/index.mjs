@@ -38,8 +38,9 @@ export { ReadHooks, readHooksOf } from "./hooks.mjs";
 
 /** @import { Chain, Step, Refusal, Members } from "../textchain.mjs" */
 /**
- * @typedef {{readonly reason?: string, readonly page?: number, readonly [member: string]: unknown}} I2Marker one marker of
- *   an I2 text's `undetermined` list (`reason` the marker's reason, `page` its 0-based page)
+ * @typedef {{readonly reason?: string, readonly page?: number | null, readonly [member: string]: unknown}} I2Marker one marker of
+ *   an I2 text's `undetermined` list (`reason` the marker's reason, `page` its 0-based page, or null where a marker names none, as
+ *   an encrypted document's does)
  */
 /**
  * @typedef {{readonly page?: number, readonly text?: string | undefined, readonly undetermined?: readonly I2Marker[] | undefined,
@@ -57,8 +58,16 @@ export { ReadHooks, readHooksOf } from "./hooks.mjs";
 /** @typedef {{readonly [member: string]: unknown}} Fields any other value the reading reads member by member: a page, a marker, a region, an answer */
 /** @typedef {readonly unknown[]} Entries a list read entry by entry */
 /**
- * @typedef {{readonly kind: string, readonly [member: string]: unknown}} UnitExtent a text unit's extent: `pdf-page` (page, rect),
- *   `doc-para` (para, run), `slide-shape` (slide, shape), `sheet-range` (sheet, range) or `doc-part` (part, ref); a chunk adds `run`
+ * @typedef {{readonly page?: number, readonly rect?: null, readonly para?: number, readonly run?: number | null,
+ *   readonly slide?: number, readonly shape?: null, readonly sheet?: string | null, readonly range?: string | null | undefined,
+ *   readonly part?: string | null, readonly ref?: string | null}} ExtentFields
+ *   the members of a text unit's extent besides its kind, as this module writes them: `pdf-page` (page, rect), `doc-para` (para,
+ *   run), `slide-shape` (slide, shape), `sheet-range` (sheet, range) or `doc-part` (part, ref); a chunk adds `run`; a sheet's block
+ *   copies the range its sheet's unit holds
+ */
+/**
+ * @typedef {ExtentFields & {readonly kind: string, readonly [member: string]: unknown}} UnitExtent a text unit's extent: its kind
+ *   and its members (`ExtentFields`)
  */
 /**
  * @typedef {{readonly extent: UnitExtent, readonly seq: number, readonly text: string, readonly kind: string,
@@ -1345,7 +1354,22 @@ const refusalSays = (r) => [isSome(r) ? r.code : undefined, isSome(r) ? (r.detai
 function isAsked(v) {
   return typeof v === "function";
 }
-/** @typedef {(question: Fields) => unknown} Asked a function the caller hands in, asked one question (`accountFor`, `useCheck`, `transcribe`) */
+/** @typedef {(question: Fields) => unknown} Asked a function the caller hands in, asked one question (`useCheck`, `transcribe`) */
+/** @import { AccountAct } from "../ai-accounts/index.mjs" */
+/**
+ * The question tier 4 asks the paying account (R29, R31): the member, and the act as this module builds it, ai-accounts' `AccountAct`
+ * (its kind `transcribe`, the member and, where one is handed, the project).
+ * @typedef {{member: string, act: AccountAct}} AccountQuestion
+ */
+/** @typedef {(question: AccountQuestion) => unknown} AccountFor the paying account's `accountFor` the caller hands in (ai-accounts', or credentials' delegate) */
+/**
+ * Whether `v` is the paying account's `accountFor`: `typeof v === "function"`.
+ * @param {unknown} v
+ * @returns {v is AccountFor}
+ */
+function isAccountFor(v) {
+  return typeof v === "function";
+}
 
 /* R29: the tier-4 seam. `chain` is the chain settled through tier 3 (before a Drive export's conversion), `wiredTier`
    its tier. Answers `{i2text, chain, wiredTier, aiNote, filled, engine}`: unchanged, with the reason in `aiNote`,
@@ -1393,7 +1417,7 @@ export async function tier4Extend(transcription, { sha, storeName, i2text, chain
     return not(word("reading-pipeline.transcribes_member_act"));
   /* R31 (T48): `accounts` when handed; `credentials` only in its place, through T48. */
   const payer = accounts != null ? accounts : credentials;
-  if (!(isSome(payer) && isAsked(payer.accountFor)))
+  if (!(isSome(payer) && isAccountFor(payer.accountFor)))
     return not(word("reading-pipeline.account_pay_checked"));
   /** @type {unknown} */
   let account;
@@ -1530,7 +1554,7 @@ function allUnitsOf(given) {
   /**
    * @param {Entries} list
    * @param {string} kind
-   * @param {(u: Fields, i: number) => {readonly [member: string]: unknown}} fields
+   * @param {(u: Fields, i: number) => ExtentFields} fields
    * @param {Set<number> | null} [skip]
    * @param {(u: Fields) => unknown} [textOf]
    * @returns {TextUnit[]}
@@ -1542,11 +1566,11 @@ function allUnitsOf(given) {
   /** @type {TextUnit[] | null} */
   let body;
   if (isList(i2text.pages)) body = arm(i2text.pages, "pdf-page",
-        (u, i) => ({ page: Number.isInteger(u.page) ? u.page : i, rect: null }));
+        (u, i) => ({ page: isInt(u.page) ? u.page : i, rect: null }));
   else if (isList(i2text.paragraphs)) body = arm(i2text.paragraphs, "doc-para",
-        (u, i) => ({ para: Number.isInteger(u.para) ? u.para : i, run: null }), named);
+        (u, i) => ({ para: isInt(u.para) ? u.para : i, run: null }), named);
   else if (isList(i2text.slides)) body = arm(i2text.slides, "slide-shape",
-        (u, i) => ({ slide: Number.isInteger(u.slide) ? u.slide : i, shape: null }), null, (u) => (typeof u.bodyText === "string" ? u.bodyText : u.text));
+        (u, i) => ({ slide: isInt(u.slide) ? u.slide : i, shape: null }), null, (u) => (typeof u.bodyText === "string" ? u.bodyText : u.text));
   else {
     const sheets = i2text.sheets;
     body = isList(sheets) ? arm(sheets, "sheet-range", sheetRangeOf)
@@ -2487,7 +2511,7 @@ function rangeCursorIn(cursor, { sha }) {
  */
 function rangePieceAnswer(i2text, { sha, from, count, total, budget, maxUnits }) {
   /* a PDF range's unit names its page, which `allUnitsOf` writes as a number (`pdf-page`: the page's own, else its place) and
-     `UnitExtent` reads as unknown */
+     `UnitExtent` states as optional, as every kind but `pdf-page` has none */
   const all = (allUnitsOf(i2text) || []).flatMap((u) => chunkedUnit({ ...u, seq: /** @type {number} the page `allUnitsOf` wrote (R2: this module's own unit) */ (u.extent.page) }));   /* R47: a page over the cap as its chunks */
   const plan = unitPlanOfList(all);
   const p = listPiece(plan, { i: 0, budget, maxUnits });
@@ -4135,7 +4159,9 @@ function unreadSentence(kind) {
  * The profile a document was recorded with, as `read` reads it (R1, R2, R32): the format recorded, the type the source
  * declared, and whether it was profiled from text.
  * @typedef {Object} DocumentProfile
- * @property {{format?: unknown} | null | undefined} [format]
+ * @property {{readonly format?: unknown, readonly confidence?: unknown, readonly signals?: unknown} | null | undefined} [format] the
+ *   format the capture was recorded with (format-registry's `Detection` as capture records it: its `format`, `confidence` and
+ *   `signals`), of which `read` reads the `format`
  * @property {string | null | undefined} [source_content_type]
  * @property {boolean | undefined} [profiled_from_text]
  */
@@ -4240,7 +4266,7 @@ function unreadSentence(kind) {
 export const UNIT_KILLED_READER = "UNIT_KILLED_READER";
 /**
  * @param {ReadStore | null} evidence
- * @param {ReadDocument} doc
+ * @param {ReadDocument | null} doc
  * @param {string} cursor
  * @param {number | undefined} windowBytes
  * @returns {Promise<ReadAnswer | null>}
@@ -4309,7 +4335,7 @@ async function skipWindow(evidence, doc, cursor, windowBytes) {
  *  size, retrieval instant or profile) answers `{refused: {code: "BARE_DIGEST", why}}` and no reading. R40: `cursor`
  *  (null, or the string a piece answered; with `maxUnits`) reads a capture read as text in pieces (the answer adds `piece`; a refusal is `{refused}` with no
  *  reading). Never throws; every failure is a failed reading, and says whether it is `transient` or `final`.
- * @param {ReadDocument} document
+ * @param {ReadDocument | null} document null answers a failed reading that names no capture digest
  * @param {ReadArgs} [args]
  * @returns {Promise<ReadAnswer>} */
 export async function read(document, { evidence = null, env = {}, storeName = "bio", view, planeVersion = null,
@@ -4537,7 +4563,7 @@ const encodingFacts = (d) => (d && d.ok ? { encoding: d.encoding, encoding_assum
   ...(d.replaced ? { encoding_replaced: d.replaced } : undefined) } : {});
 
 /**
- * @param {ReadDocument} doc
+ * @param {ReadDocument | null} doc
  * @param {ReadInnerArgs} args
  * @returns {Promise<ReadAnswer>}
  */
@@ -4627,7 +4653,7 @@ async function readInner(doc, { evidence, env, storeName, view, planeVersion, li
   if (rangedTxt && !piecesOn)
     return early(failed(doc, null, localize("reading-pipeline.index.text_in_pieces", "this file is {size} bytes, more than a whole read holds ({limit}), so it is read in pieces and none of it is read yet", { size: String(rangedTxt.size), limit: String(WHOLE_READ_MAX) }), { failure: FAILURE_TRANSIENT }));
   /** @type {HeldBytes} */
-  const got = held ? { bytes: HELD_OPEN } : rangedCsv ? { bytes: rangedCsv.head } : rangedTxt ? { bytes: rangedTxt.head } : await bytesOf(evidence, doc, { kind: fmt, textual }).catch(() => ({ bytes: null, failure: FAILURE_TRANSIENT, why: word("acquisition.why.evidence_store_read") }));
+  const got = held ? { bytes: HELD_OPEN } : rangedCsv ? { bytes: rangedCsv.head } : rangedTxt ? { bytes: rangedTxt.head } : await bytesOf(evidence, doc || {}, { kind: fmt, textual }).catch(() => ({ bytes: null, failure: FAILURE_TRANSIENT, why: word("acquisition.why.evidence_store_read") }));
   let bytes = got.bytes;
   const objLen = bytes ? bytes.length : 0;
   got.bytes = null;
@@ -4718,7 +4744,7 @@ async function readInner(doc, { evidence, env, storeName, view, planeVersion, li
   const wireable = !!(entry && (typeof entry.text === "function" || typeof entry.structure === "function"));
   /* R54 (G135a, G135e): a kind with no reader is named, final, and offers nothing to repair (no "Read it") */
   if (!wireable && bytes && !held) {
-    const unread = unreadKindOf(bytes, [ct, profile.source_content_type, headers["content-type"]], doc.capture && doc.capture.file_name);
+    const unread = unreadKindOf(bytes, [ct, profile.source_content_type, headers["content-type"]], doc && doc.capture && doc.capture.file_name);
     /* R61: a file declared Word whose bytes are not an OLE compound file is stated legacy Word with the clause that its contents do not look like one (stand-in until UX-DESIGN's row) */
     const notWord = unread === "legacy_word" && !sig(bytes, 0, [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]);
     if (unread) return early(failed(doc, null, notWord
@@ -5183,9 +5209,17 @@ async function readInner(doc, { evidence, env, storeName, view, planeVersion, li
  * @property {unknown} [maxCells]
  */
 /**
+ * What `cellsInRange` answers (R44): the entry's `cellsIn` answer as the entry made it (`{ok: true, cells, rows, next_row?}`, its
+ * cells and rows the entry's own), or a refusal: this module's (`reason`, and `failure` and `why` where the bytes were not held or
+ * the entry threw), or the entry's own, `reason` set from its `why` where that is all it gives (K4656).
+ * @typedef {{readonly ok: true, readonly cells?: unknown, readonly rows?: unknown, readonly next_row?: unknown, readonly [member: string]: unknown}
+ *   | {readonly ok: false, readonly reason: string, readonly failure?: unknown, readonly why?: unknown, readonly [member: string]: unknown}} CellsAnswer
+ */
+/**
  * @param {ReadStore} evidence
  * @param {ReadDocument | null | undefined} doc
  * @param {CellsAsk} [ask]
+ * @returns {Promise<CellsAnswer>}
  */
 export async function cellsInRange(evidence, doc, { format, sheet, fromRow, toRow, fromCol, toCol, maxCells } = {}) {
   try {
