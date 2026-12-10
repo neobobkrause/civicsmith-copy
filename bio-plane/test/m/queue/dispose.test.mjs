@@ -2,19 +2,11 @@
    refusals (R27), the class bridge (R28), and the catalogued no-scope refusal (R29). */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { world, NOW, refusalOf } from "./world.mjs";
+import { world, NOW, refusalOf, setOf } from "./world.mjs";
 import { QUEUE_ACT_CHECKS } from "../../../src/queue/index.mjs";
 import { disposeProposalOk } from "../progressions/fixtures.mjs";
 import { notADisposition } from "../../../src/progressions/index.mjs";
-/** @import { DisposeAnswer, DisposeAsk } from "../../../src/queue/index.mjs" */
-/** @import { PerItemOutcome } from "../../../src/record-core/index.mjs" */
-/** What a set's answer (record-core's perItem, every item applied or some retained) is read for here. @typedef {{ok: boolean, weight?: unknown, count?: unknown, applied?: unknown, items?: readonly PerItemOutcome[]}} SetRead */
-
-/** A set's answer, failing where the act answered anything else. @param {DisposeAnswer} r @returns {SetRead} */
-function setOf(r) {
-  if (!("weight" in r) || r.weight !== "per-item") assert.fail(`not a set's answer: ${JSON.stringify(r).slice(0, 300)}`);
-  return r;
-}
+/** @import { DisposeAsk } from "../../../src/queue/index.mjs" */
 
 function setup() {
   /** @type {DisposeAsk[]} */

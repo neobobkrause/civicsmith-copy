@@ -16,11 +16,17 @@ import { homeOfEmpty } from "../provenance/fixtures.mjs";
 import { disposeProposalRefusal } from "../progressions/fixtures.mjs";
 import { monitoringReads } from "../monitoring/fixtures.mjs";
 import { coreDue } from "../docket/fixtures.mjs";
-/** @import { QueueFeedAnswer, FeedList, FeedCount, MuteAnswer, SnoozeAnswer, DisposeAnswer } from "../../../src/queue/index.mjs" */
+/** @import { QueueFeedAnswer, FeedList, FeedCount, MuteAnswer, CaseMuted, SnoozeAnswer, SnoozeDone, DisposeAnswer, ProjectDecided } from "../../../src/queue/index.mjs" */
+/** @import { PerItemOutcome } from "../../../src/record-core/index.mjs" */
 /**
  * Any refusal an op of queue answers, its own or a provider's passed on (progressions', membership's, record-core's set's),
  * its `reason` and every other field read as a test compares it.
  * @typedef {{ok: false, reason: string, readonly [field: string]: unknown}} Refused
+ */
+/**
+ * What a set's answer (record-core's perItem, every item applied or some retained) is read for: its weight, its count,
+ * how many were applied and retained, and each item's outcome.
+ * @typedef {{ok: boolean, weight?: unknown, count?: unknown, applied?: unknown, retained?: unknown, items?: readonly PerItemOutcome[]}} SetRead
  */
 
 export const NOW = Date.parse("2026-09-01T00:00:00Z");
@@ -239,6 +245,32 @@ export function countOf(r) {
  *  @param {QueueFeedAnswer | MuteAnswer | SnoozeAnswer | DisposeAnswer} r @returns {Refused} */
 export function refusalOf(r) {
   if (r.ok !== false) assert.fail(`not a refusal: ${JSON.stringify(r).slice(0, 300)}`);
+  return r;
+}
+
+/** A case mute's answer (the case form, R19, R20), failing where the act answered anything else.
+ *  @param {MuteAnswer} r @returns {CaseMuted} */
+export function caseMutedOf(r) {
+  if (!r.ok || !("muted_kinds" in r)) assert.fail(`not a case mute: ${JSON.stringify(r).slice(0, 300)}`);
+  return r;
+}
+
+/** A snooze's answer (R21), failing where the act answered anything else. @param {SnoozeAnswer} r @returns {SnoozeDone} */
+export function snoozedOf(r) {
+  if (!r.ok) assert.fail(`not a snooze: ${JSON.stringify(r).slice(0, 300)}`);
+  return r;
+}
+
+/** One project's decision on a finding (the project arm's answer, D-266), failing where the act answered anything else.
+ *  @param {DisposeAnswer} r @returns {ProjectDecided} */
+export function decidedOf(r) {
+  if (!r.ok || !("finding" in r)) assert.fail(`not a project's decision: ${JSON.stringify(r).slice(0, 300)}`);
+  return r;
+}
+
+/** A set's answer, failing where the act answered anything else. @param {DisposeAnswer} r @returns {SetRead} */
+export function setOf(r) {
+  if (!("weight" in r) || r.weight !== "per-item") assert.fail(`not a set's answer: ${JSON.stringify(r).slice(0, 300)}`);
   return r;
 }
 
