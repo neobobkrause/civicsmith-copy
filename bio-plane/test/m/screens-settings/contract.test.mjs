@@ -77,9 +77,10 @@ test("R39 words by key: the module holds no row, every key it reads is a word of
   const reads = READS();
   /* the design's reads list for this module also names keys of screens and acts that are another module's or are owed and not yet
      built: the acts `captureupload*` (screens-intake's), the AI and install pages the registry marks owed, and `plan`'s writing help
-     (screens-action's). None of them is drawn here, and this module draws no key to satisfy the list (SCREENS-SETTINGS #19, K5148):
+     (screens-action's), and `act.authority.does`, which affordances' act-help draws (ARCH's correction, screens-settings #3). None of them
+     is drawn here, and this module draws no key to satisfy the list (SCREENS-SETTINGS #19, K5148):
      a key of the list that `KEYS` lacks must be of that kind, and every other key of the list is in `KEYS` */
-  const NOT_DRAWN_HERE = [/^act\.captureupload[a-z]+\.does$/, /^act\.owed_(ai|install)[a-z]+\.does$/, /^screen\.ai[a-z]+\.(name|purpose)$/, /^act\.writinghelp\.label\.plan$/];
+  const NOT_DRAWN_HERE = [/^act\.captureupload[a-z]+\.does$/, /^act\.owed_(ai|install)[a-z]+\.does$/, /^screen\.ai[a-z]+\.(name|purpose)$/, /^act\.writinghelp\.label\.plan$/, /^act\.authority\.does$/];
   const elsewhere = (k) => NOT_DRAWN_HERE.some((re) => re.test(k));
   for (const k of reads.reads) assert.ok(KEYS.includes(k) || elsewhere(k), `${k} is a key this module reads, or one of another module's`);
   for (const k of KEYS) assert.ok(hasWord(k), `${k} is a word`);

@@ -27,8 +27,11 @@ test("R6 reads the member's own notes; states who can see them (protected words)
   assert.deepEqual(no.slice(no.indexOf("notes"), no.indexOf("notes") + 2), ["notes", "courtnotice"], "the screen's own reads, after the frame's");
   has(a, "screen.notes.private");
   // the words that say who can see the notes are protected words of the list (setup-words R1)
-  for (const r of ["screen.notes.private", "screen.notes.protects", "screen.notes.court", "screen.notes.draft.label"])
-    assert.equal(WORD_ROWS.find((x) => x[0] === r)[4], true, `${r} is protected`);
+  for (const r of ["screen.notes.private", "screen.notes.protects", "screen.notes.court", "screen.notes.draft.label"]) {
+    const row = WORD_ROWS.find((x) => x[0] === r);
+    assert.ok(row, `${r} is a word of the list`);
+    assert.equal(row[4], true, `${r} is protected`);
+  }
   for (const n of kept) {
     assert.ok(textOf(rowOf(a.tree, String(n.note), n.text)).includes(n.text));
     const panel = panelOf(a.tree, String(n.note));
