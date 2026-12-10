@@ -87,8 +87,9 @@ export { REGISTER_ENTRY_CHECKS, VERSION_CHAIN_CHECKS, PROVENANCE_ACT_CHECKS, TES
 /** R7, R8: an object of the evidence store, read whole. @typedef {{arrayBuffer: () => Promise<ArrayBuffer>}} EvidenceObject */
 /**
  * R7, R8: the evidence store as this module asks it, keyed by digest: `head` answers the object's metadata (its `size`,
- * and `checksums.sha256` where the store kept one) or null, `get` the object or null.
- * @typedef {{readonly head: (key: string) => Promise<unknown>, readonly get: (key: string, options?: {range?: unknown} | null) => Promise<EvidenceObject | null>}} Evidence
+ * and `checksums.sha256` where the store kept one) or null, `get` the object or null, always whole: this module hands
+ * `get` the key alone, never a range or any other option, so a store whose `get` also takes options of its own fits.
+ * @typedef {{readonly head: (key: string) => Promise<unknown>, readonly get: (key: string, options?: undefined) => Promise<EvidenceObject | null>}} Evidence
  */
 /** R6: the parts the holding bundle's register names for a capture. @typedef {{state: "none"} | {state: "named", parts: PartName[]} | {state: "unreadable", why: string}} PartsNamed */
 /** R8: a register row as the audit classifies it. @typedef {{capture_sha: string, bundle_id: string, path: string, encoding: string, bytes: number, registered: string}} RegisterRow */
