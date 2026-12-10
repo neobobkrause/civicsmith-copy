@@ -14,6 +14,16 @@
 
 import { word } from "../setup-words/index.mjs";
 
+/** @import { JsonValue } from "../record-core/index.mjs" */
+
+/** A refusal row (DEC-49): its check id, the region of `index.mjs` its code is minted in, and the member's translation. @typedef {{readonly check: string, readonly where: string, readonly translation: string}} CheckRow */
+/**
+ * DEC-49: a refusal this module answers under its row: `ok: false`, its code (as `reason` and `code`), the row's check id
+ * and translation, then the fields the site adds (`detail` and what the refusal names).
+ * @typedef {{ok: false, reason: string, code: string, check: string, translation: string, [field: string]: JsonValue | undefined}} QueueRefusal
+ */
+
+/** @param {string} fn @param {string} region @returns {string} */
 const at = (fn, region) => `src/queue/index.mjs ${fn} > ${region}`;
 
 /* C-31 — THE QUEUE MINT: every item carries a class, and a kind the catalogue names under that class (PL-15 / D-213,
@@ -21,6 +31,7 @@ const at = (fn, region) => `src/queue/index.mjs ${fn} > ${region}`;
  * under a DIFFERENT class, the dangerous one, since the class decides whether leaving a member's list is a personal
  * mute or an authored record act (D-125, DEC-16). No translation asks a member to understand `kind`, `class`, `mint`,
  * `producer` or `catalogue`: they are read by somebody whose list just failed to load. */
+/** @type {Readonly<{NO_CLASS: CheckRow, NO_SUCH_KIND: CheckRow, KIND_MISCLASSED: CheckRow}>} */
 export const QUEUE_MINT_CHECKS = Object.freeze({
   NO_CLASS: Object.freeze({
     check: 'C-31.1',
@@ -40,6 +51,7 @@ export const QUEUE_MINT_CHECKS = Object.freeze({
 });
 
 /* C-33.27, C-33.44, C-33.50 — the act-shape rows of the personal half and of the dispose dispatch. */
+/** @type {Readonly<{KIND_NOT_PERSONAL: CheckRow, CLASS_NOT_DISPOSED: CheckRow, NO_PROJECT_SCOPE: CheckRow, QUEUE_SORT_UNKNOWN: CheckRow}>} */
 export const QUEUE_ACT_CHECKS = Object.freeze({
   /* REC-64 / C-33.27: an OBLIGATION is never muted (R19, R31). */
   KIND_NOT_PERSONAL: Object.freeze({
@@ -70,7 +82,8 @@ export const QUEUE_ACT_CHECKS = Object.freeze({
 });
 
 /** A refusal carrying its row: `{ok: false, reason, code, check, translation, …extra}`. `row` is one of the rows
- *  above; the code is the caller's string literal at the site (the module's tests compare code, check and translation). */
+ *  above; the code is the caller's string literal at the site (the module's tests compare code, check and translation).
+ *  @param {string} code @param {CheckRow} row @param {{readonly [field: string]: JsonValue | undefined}} [extra] @returns {QueueRefusal} */
 export function queueRefusal(code, row, extra = {}) {
   return { ok: false, reason: code, code, check: row.check, translation: row.translation, ...extra };
 }

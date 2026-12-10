@@ -5,13 +5,59 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { QUEUE_DOOR_OPS, queueOp, queueFeedOp } from "../../../src/queue/door.mjs";
 import { decorate } from "../../../src/affordances.mjs";
+/** @import { DoorStamps, DoorStore, DoorBody, DoorEnvelope } from "../../../src/queue/door.mjs" */
+/** @import { FeedList, QueueItem } from "../../../src/queue/index.mjs" */
+/** @import { QueueRefusal } from "../../../src/queue/checks.mjs" */
+/** @import { JsonRecord } from "../../../src/record-core/index.mjs" */
 
-const GATE = { needs: (op) => (op === "linkproject" ? "contribute" : null), mode: () => "session" };
+/** What the control plane's `json` writes, as this test's stand-in keeps it. @typedef {{body: DoorBody, status: number}} Written */
+/**
+ * The control plane's response as this test's helpers write it: what `json` writes, the store's refusal relayed, or a
+ * silence with its correlation.
+ * @typedef {Written | {refusal: DoorEnvelope} | {silent: string, correlation: string | null}} Reply
+ */
+
+/**
+ * What `json` wrote, failing loudly where the door relayed a refusal or a silence.
+ * @param {Reply | null} r
+ * @returns {Written}
+ */
+function writtenOf(r) {
+  if (r === null || !("status" in r)) assert.fail(`not what json writes: ${JSON.stringify(r)}`);
+  return r;
+}
+/**
+ * The feed the door wrote into its body, failing loudly where the body holds no list of items.
+ * @param {DoorBody} body
+ * @returns {JsonRecord | FeedList | QueueRefusal}
+ */
+function feedIn(body) {
+  const r = body.result;
+  if (typeof r !== "object" || r === null || Array.isArray(r) || !("items" in r)) assert.fail(`no feed in the body: ${JSON.stringify(body).slice(0, 300)}`);
+  return r;
+}
+/**
+ * A feed's first item, failing loudly where it has none.
+ * @param {JsonRecord | FeedList | QueueRefusal} feed
+ * @returns {JsonRecord | QueueItem}
+ */
+function firstItemOf(feed) {
+  const items = feed.items;
+  if (!Array.isArray(items)) assert.fail(`no items: ${JSON.stringify(feed).slice(0, 300)}`);
+  const first = items[0];
+  if (typeof first !== "object" || first === null || Array.isArray(first)) assert.fail(`no first item: ${JSON.stringify(feed).slice(0, 300)}`);
+  return first;
+}
+
+const GATE = { needs: (/** @type {string} */ op) => (op === "linkproject" ? "contribute" : null), mode: () => "session" };
 
 /** A door over a stub store: `answers` maps a route (`queue`) to the envelope `doAnswer` reads. */
 function door(answers) {
+  /** @type {URL[]} */
   const asked = [];
+  /** @type {DoorStore} */
   const store = { fetch: (u) => { asked.push(new URL(u)); return new URL(u).pathname.slice(1); } };
+  /** @type {DoorStamps<Reply>} */
   const helpers = {
     json: (body, status) => ({ body, status }),
     doAnswer: async (route) => answers[route] ?? { answered: false, correlation: `c-${route}` },
@@ -30,7 +76,7 @@ test("R6, R37, R53: the store is asked for the feed with the control plane's mem
   const d = door({ queue: { answered: true, result: FEED } });
   const url = new URL("http://plane/?op=queue&now=123&limit=7&member=mallory&viewer=class%3Aadmin&store=x");
   const out = await queueOp("queue", url, () => d.store, d.helpers);
-  assert.equal(out.status, 200);
+  assert.equal(writtenOf(out).status, 200);
   const q = d.asked[0];
   assert.equal(q.pathname, "/queue");
   assert.deepEqual(Object.fromEntries(q.searchParams), { viewer: "member:alice", member: "alice", limit: "7" });
@@ -45,15 +91,15 @@ test("R17: every option is decorated through affordances.decorate with the gate,
   const kinds = ["complaint"];
   const d = door({ queue: { answered: true, result: FEED }, actionkinds: { answered: true, result: { kinds } } });
   // negative control: an actionkinds route is offered and never asked
-  const out = await queueFeedOp(new URL("http://plane/?op=queue"), d.store, d.helpers);
+  const out = writtenOf(await queueFeedOp(new URL("http://plane/?op=queue"), d.store, d.helpers));
   assert.equal(out.status, 200);
   assert.equal(out.body.ok, true);
   assert.equal(out.body.store, "bio");
   assert.equal(out.body.tokenClass, "admin");
-  assert.deepEqual(out.body.result.items[0].options, FEED.items[0].options.map((a) => decorate(a, GATE)));
-  assert.equal("vocabularies" in out.body.result, false, "op=affordances publishes them once (K1717, K1863)");
+  assert.deepEqual(firstItemOf(feedIn(out.body)).options, FEED.items[0].options.map((a) => decorate(a, GATE)));
+  assert.equal("vocabularies" in feedIn(out.body), false, "op=affordances publishes them once (K1717, K1863)");
   assert.deepEqual(d.asked.map((u) => u.pathname), ["/queue"]);
-  assert.equal(out.body.result.member, "alice");
+  assert.equal(feedIn(out.body).member, "alice");
 });
 
 test("R17: a store refusal of the feed is passed through with status 400", async () => {
@@ -78,7 +124,7 @@ test("R17 (REC-52): a silence or an envelope refusal is the control plane's own 
   assert.deepEqual(await queueFeedOp(url, d.store, d.helpers), { refusal: { refused: true, reason: "X" } });
   /* Answered: the feed alone was asked, with nothing after it. */
   d = door({ queue: { answered: true, result: FEED } });
-  assert.equal((await queueFeedOp(url, d.store, d.helpers)).status, 200);
+  assert.equal(writtenOf(await queueFeedOp(url, d.store, d.helpers)).status, 200);
   assert.equal(d.asked.length, 1);
 });
 
