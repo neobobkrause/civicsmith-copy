@@ -124,7 +124,8 @@ async function founder() {
   const signed = await (await plane("/api/?op=login", { method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify({ handle: "admin", password: PASSWORD, device: "own" }) })).json();
   assert.equal(at(signed, "ok"), true, JSON.stringify(signed).slice(0, 300));
-  return (founderOnce = { authorization: `Bearer ${at(signed, "result", "token")}` });
+  founderOnce = { authorization: `Bearer ${at(signed, "result", "token")}` };
+  return founderOnce;
 }
 /* a member made as the screens make one: the founder invites (`memberadd`), the person enrols with the invitation, then signs in */
 /** @type {Map<string, Auth>} */
@@ -577,7 +578,7 @@ async function profileSet(ids) {
 }
 /* what the ceremony's Sign step reads: `publishpreflight`'s step that carries `publish_at` (ceremony.mjs `stepWith("publish_at")`) */
 /** @param {unknown} answer @returns {unknown} */
-const signStepOf = (answer) => listOf(at(R(answer), "steps") || []).find((x) => x && typeof x === "object" && "publish_at" in x) || {};
+const signStepOf = (answer) => listOf(at(R(answer), "steps") || []).find((x) => x && typeof x === "object" && "publish_at" in rec(x)) || {};
 
 /* the Sign step's pre-flight body as the ceremony builds it (ceremony.mjs: `P.caseArgs(copy, draft)` from the draft's `reviewcopy`, the declared bias the member attested, and
    `tieAttested: true` once the Ties step is confirmed, that is once the edition is prepared) */

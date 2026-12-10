@@ -307,9 +307,9 @@ export function sections(kit, counting) {
     return docs;
   }
   /* each digest is followed: it has a reading or a `reading` job row (R133; plane R97), asked as the member (she sees the documents she filed) */
-  /** @param {Kit} k @param {Auth} auth @param {unknown[]} shas @returns {Promise<{sha: unknown, how: string, state?: unknown}[]>} */
+  /** @param {Kit} k @param {Auth} auth @param {unknown[]} shas @returns {Promise<({sha: unknown, how: string} | {sha: unknown, how: string, state: unknown})[]>} */
   async function followedState(k, auth, shas) {
-    /** @type {{sha: unknown, how: string, state?: unknown}[]} */
+    /** @type {({sha: unknown, how: string} | {sha: unknown, how: string, state: unknown})[]} */
     const out = [];
     for (const sha of shas) {
       let r = await readingOf(k, auth, sha);
