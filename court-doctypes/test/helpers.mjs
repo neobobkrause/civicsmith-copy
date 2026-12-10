@@ -95,5 +95,6 @@ export const LOCATORS = {
  *  @param {CtxOptions} [options]
  *  @returns {DoctypeContext} */
 export function ctxFor(text, { view, locator, origin, at, locate } = {}) {
-  return locate ? { text, view, locator, origin, at, locate } : { text, view, locator, origin, at };
+  if (locate) return { text, view, locator, origin, at, locate };
+  return { text, view, locator, origin, at };
 }
