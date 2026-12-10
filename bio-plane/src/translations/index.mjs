@@ -127,6 +127,7 @@ export { TRANSLATION_TABLES, TRANSLATION_TABLE_DECLARATIONS, TRANSLATIONS_SCHEMA
  * @typedef {(DraftUnavailable & {direction: "to_english", language: string, key: string, words: KeptWordSent[]})
  *   | (DraftUnavailable & {direction: "to_language", language: string, words: WordToDraft[], offered_official: OfferedOfficial[]})} DraftSignal
  */
+/** R1: what `translationDraft` answers. @typedef {TranslationsRefusal | NotAnAdmin | AiRefusal | StoreSilence | DraftUnavailable | DraftSignal} DraftAnswer */
 /** R17: why a word was not drafted, a word key with its fills. @typedef {Readonly<{key: string, vars: Readonly<{[name: string]: string | number}>}>} NotDraftedWhy */
 /** R1: a draft stored, labeled machine work. @typedef {{id: number, key: string, text: string, label: ProposalLabel<string>, asked_by: string | null, at: string}} DraftStored */
 /**
@@ -182,7 +183,7 @@ export { TRANSLATION_TABLES, TRANSLATION_TABLE_DECLARATIONS, TRANSLATIONS_SCHEMA
 /**
  * R12: the routes of this module, each answering its act.
  * @typedef {Object} TranslationsOpsMap
- * @property {() => TranslationsRefusal | NotAnAdmin | AiRefusal | StoreSilence | DraftUnavailable | DraftSignal} translationdraft
+ * @property {() => DraftAnswer} translationdraft
  * @property {() => Promise<TranslationsRefusal | NotAnAdmin | DraftUnavailable | DraftRecorded | ReadingRecorded>} translationdraftrecord
  * @property {() => TranslationsRefusal | NotAnAdmin | NoSuchMember | GrantAnswer} translationgrant
  * @property {() => TranslationsRefusal | AdoptAnswer} translationadopt
@@ -796,7 +797,7 @@ export class Translations {
    *  NO_ACCOUNT (credentials', K2577), AI_USE_SWITCHED_OFF and AI_LIMIT_REACHED are answered there, never minted here.
    *  @param {{language?: unknown, direction?: string | null | undefined, keys?: readonly string[] | null | undefined, key?: unknown, assistant?: unknown,
    *    by?: string | null}} [args] `assistant` is the door's `{on, account}`
-   *  @returns {TranslationsRefusal | NotAnAdmin | AiRefusal | StoreSilence | DraftUnavailable | DraftSignal} */
+   *  @returns {DraftAnswer} */
   translationDraft({ language = null, direction = undefined, keys = undefined, key = null, assistant = null, by = null } = {}) {
     const req = this.#draftRequest({ language, direction, keys, key, by });
     if (req.refused) return req.refused;
