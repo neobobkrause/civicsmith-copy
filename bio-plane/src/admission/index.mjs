@@ -64,9 +64,195 @@ import * as OP_DECLARATIONS from "../op-declarations/index.mjs";
 import { Credentials } from "../credentials/index.mjs";
 import { notAnAdmin, projectViewer } from "../membership/index.mjs";
 import { ADMISSION_CHECKS, NAMESPACE_CHECKS, AI_SCOPE_CHECKS, OPERATOR_FENCE_CHECKS, GROUP_IDENTITY_FENCE_CHECKS } from "./checks.mjs";
+/** @import { CheckRow, AdmissionChecks, NamespaceChecks, AiScopeChecks, OperatorFenceChecks, GroupIdentityFenceChecks } from './checks.mjs' */
+/** @import { WordVars } from '../setup-words/index.mjs' */
+/** @import { RowRefusal as CredentialsRefusal } from '../credentials/index.mjs' */
+
+/** @import { StoreEnv, PlaceEnv } from '../store-place.mjs' */
+
+/* ---- the kinds this module's gates take and hand back ---- */
+
+/**
+ * A gate's refusal: the door answers `body`, the whole refusal, at `status` as given.
+ * @template B
+ * @typedef {{readonly status: number, readonly body: B}} GateRefusal
+ */
+/**
+ * A refusal's DEC-49 head: `ok: false`, the code as `reason` and `code`, its row's check id and the member's sentence.
+ * @template {string} C
+ * @typedef {{ok: false, reason: C, code: C, check: string, translation: string}} RefusalHead
+ */
+/**
+ * A row's DEC-49 fields, as `rowOf` reads them: the code, its row's check id and the member's sentence.
+ * @template {string} C
+ * @typedef {{code: C, check: string, translation: string}} RowFields
+ */
+/**
+ * A store that did not answer (REC-52; R6): the route asked, and the store's correlation id when it named one. The door
+ * answers it as its own 502, never as a statement about the caller.
+ * @typedef {{op: string, correlation?: string | undefined}} Silence
+ */
+/**
+ * R20: the credential a request presents, `presentedCredential`'s answer: the header's or the body's token, the body's
+ * secret, and whether the address named a `token` or a `secret` parameter.
+ * @typedef {{token: string | null, secret: string | null, inAddress: boolean}} PresentedCredential
+ */
+/**
+ * A request as this module reads it: its headers' `get` and its address (and Cloudflare's `cf`, its `country`, read
+ * where present). Any member may be missing; a reader of one that is answers as for none.
+ * @typedef {{readonly headers?: {readonly get?: (name: string) => string | null}, readonly url?: string}} RequestLike
+ */
+/** A request, or a value standing for one (`RequestLike`), or none. @typedef {Request | RequestLike | null | undefined} RequestOrNot */
+/** An address this module reads only for its query, which may be missing. @typedef {URL | {readonly searchParams?: URLSearchParams} | null | undefined} AddressOrNot */
+/**
+ * An agent credential's row, as credentials' `aiCredentialLook` answers it through the store's `aicredentiallook`
+ * (credentials R15, R42, R63, R79): the members this module reads.
+ * @typedef {Object} AiCredential
+ * @property {string} tokenId
+ * @property {string} principal the viewer it is stamped with
+ * @property {string} taskScope
+ * @property {readonly string[]} writes the ops its scope declares
+ * @property {boolean} [revoked]
+ * @property {string | null} [revokedAt]
+ * @property {string | null} [revokedBy]
+ * @property {boolean} [expired]
+ * @property {string | null} [expiresAt]
+ * @property {string | null} [confinedTo]
+ * @property {string | null} [run] the run it was minted for, when one
+ * @property {string | null} [project] the project it was minted in, when one
+ */
+/** R30: what an agent credential's viewer is spelled from. @typedef {{readonly principal: string, readonly project?: string | null}} AiViewerSource */
+/**
+ * A signed-in session, as credentials' `session` answers it through the store's `session` (credentials R5, R65): the
+ * members this module reads.
+ * @typedef {Object} PresentedSession
+ * @property {string} role `admin` for the founder's session, else `member:<id>`
+ * @property {boolean} [locked]
+ * @property {string[]} [capabilities]
+ * @property {boolean} [administer]
+ */
+/**
+ * What the door's reader makes of a route's answer (control-plane R23): the members this module reads of the answers of
+ * `aicredentiallook` (`found`, `credential`), `session`, `reauthdue` (`due`, credentials' REAUTH_DUE row or null) and
+ * this module's own `doorwindow` (`refused`, `retryAfter`, `window`, `source`).
+ * @typedef {Object} StoreResult
+ * @property {boolean} [found]
+ * @property {AiCredential | null} [credential]
+ * @property {PresentedSession | null} [session]
+ * @property {CredentialsRefusal<"REAUTH_DUE"> | null} [due]
+ * @property {boolean} [refused]
+ * @property {unknown} [retryAfter]
+ * @property {string} [window]
+ * @property {string} [source]
+ */
+/**
+ * What the door's reader `doAnswer` makes of one store call: whether the store answered, the route's result, and the
+ * store's correlation id when it named one.
+ * @typedef {{answered: boolean, result?: StoreResult | undefined, correlation?: string | undefined}} StoreRead
+ */
+/** The door's reader of the store's envelope, handed in by the door. @typedef {(asked: Promise<Response>) => Promise<StoreRead>} DoAnswer */
+/** The store's stub, as this module asks it. @typedef {{fetch: (request: Request) => Promise<Response>}} StoreStub */
+/**
+ * The Worker's bindings this module reads by name: the four binding tokens (R5) and the fingerprint key (R21).
+ * @typedef {{readonly ADMIN_TOKEN?: unknown, readonly MEMBER_TOKEN?: unknown, readonly PROBE_TOKEN?: unknown,
+ *   readonly DAEMON_TOKEN?: unknown, readonly KNOCK_FINGERPRINT_KEY?: unknown}} Bindings
+ */
+/** The Worker's environment with its store (`STORE`, its place's bindings beside it). @typedef {Bindings & StoreEnv<unknown, StoreStub>} AdmissionEnv */
+/** The Worker's environment, with or without a store. @typedef {AdmissionEnv | (Bindings & PlaceEnv & {readonly STORE?: undefined})} WorkerEnv */
+/** A binding class (R5). @typedef {"admin" | "probe" | "daemon"} BindingClass */
+/** A session's kind: the founder's (`admin`) or a member's. @typedef {"admin" | "member"} SessionKind */
+/** The class a caller is admitted as. @typedef {BindingClass | SessionKind | "ai"} CallerClass */
+/** A namespace (D-456). @typedef {"bio" | "scratch"} Namespace */
+/**
+ * An op's row as the gates read it (op-declarations' `OPS`): the classes it admits (`null` for a public op), the
+ * machine classes that bound a caller not arriving by a session, and whether it writes.
+ * @typedef {Object} OpSpec
+ * @property {string[] | null} [classes]
+ * @property {string[]} [machineClasses]
+ * @property {boolean} [mutating]
+ */
+/** A gated op's row (`classes` a list), as `admit` reads it. @typedef {OpSpec & {readonly classes: string[]}} GatedSpec */
+/**
+ * The session tables `sessionOpGate` and `admit` judge by: op-declarations' `SESSION_OPS` and `UNATTENDED_BY_DECISION`
+ * (its R5), or a caller's own of the same shape.
+ * @typedef {{readonly SESSION_OPS: {readonly admin: ReadonlySet<string>, readonly member: ReadonlySet<string>},
+ *   readonly UNATTENDED_BY_DECISION: Readonly<Record<string, string>>}} SessionTables
+ */
+
+
+/** @typedef {RefusalHead<"NAMESPACE_UNKNOWN"> & {error: string, asked: string, namespaces: string[]}} NamespaceUnknown */
+/** @typedef {RefusalHead<"NAMESPACE_PINNED"> & {error: string, op: string, asked: string, pinned: string}} NamespacePinned */
+/** @typedef {RefusalHead<"NAMESPACE_CONFINED"> & {error: string, tokenId: string, asked: string, confinedTo: string}} NamespaceConfined */
+/** @typedef {RefusalHead<"CREDENTIAL_IN_ADDRESS"> & {error: string, detail: string, named: string[]}} CredentialInAddress */
+/** @typedef {RefusalHead<"AI_CREDENTIAL_REVOKED"> & {detail: string, tokenId: string, revokedAt: string | null | undefined, op: string, cls: "ai"}} AiCredentialRevoked */
+/** @typedef {RefusalHead<"AI_CREDENTIAL_EXPIRED"> & {detail: string, tokenId: string, expiresAt: string | null, op: string, cls: "ai"}} AiCredentialExpired */
+/**
+ * @typedef {RefusalHead<"AI_BEYOND_TASK_SCOPE"> & {detail: string, op: string, tokenId: string, taskScope: string,
+ *   declared: readonly string[], cls: "ai", run?: string | null}} AiBeyondTaskScope
+ */
+/** R10: an agent credential refused at the gate. @typedef {AiCredentialRevoked | AiCredentialExpired | AiBeyondTaskScope} AiScopeRefusal */
+/** @typedef {RefusalHead<"AI_SCOPE_UNKNOWN_OP"> & {detail: string, op: string}} AiScopeUnknownOp */
+/** @typedef {RefusalHead<"AI_SCOPE_BEYOND_MEMBER_REACH"> & {detail: string, op: string, classes: string[] | null}} AiScopeBeyondMemberReach */
+/** @typedef {RefusalHead<"AI_CONFINEMENT_NOT_SCRATCH"> & {detail: string, asked: string, confinements: string[]}} AiConfinementNotScratch */
+/** R13: a declaration refused at the mint, naming the op and the minting class. @typedef {(AiScopeUnknownOp | AiScopeBeyondMemberReach | AiConfinementNotScratch) & {op: string, cls: string}} AiMintRefusal */
+/**
+ * @typedef {RefusalHead<"SESSION_ROLE_CANNOT_REACH_OP"> & {error: string, detail: string, op: string, session: SessionKind,
+ *   reachedBy: "founder" | "member"}} SessionRoleCannotReachOp
+ */
+/** @typedef {RefusalHead<"MACHINE_CREDENTIAL_REQUIRED"> & {error: string, detail: string, op: string, recorded: string}} MachineCredentialRequired */
+/** @typedef {RefusalHead<"SESSION_ROUTE_NOT_RECORDED"> & {error: string, detail: string, op: string}} SessionRouteNotRecorded */
+/** R8: the session gate's three refusals. @typedef {SessionRoleCannotReachOp | MachineCredentialRequired | SessionRouteNotRecorded} SessionOpRefusal */
+/** @typedef {RefusalHead<"NOT_CAPABLE"> & {op: string, needs: string, held: string[], detail: string}} NotCapable */
+/** @typedef {RefusalHead<"MEMBER_TOKEN_RETIRED"> & {error: string, detail: string}} MemberTokenRetired */
+/** @typedef {RefusalHead<"ROOT_OF_TRUST_REQUIRED"> & {op: string, detail: string}} RootOfTrustRequired */
+/** @typedef {RefusalHead<"NOT_AUTHENTICATED"> & {error: string}} NotAuthenticated */
+/** @typedef {RefusalHead<"CLASS_FORBIDDEN"> & {error: string, op: string, cls: CallerClass}} ClassForbidden */
+/** @typedef {RefusalHead<"SCOPE_REFUSED"> & {error: string, tokenClass: CallerClass}} ScopeRefused */
+/**
+ * R29: membership's NOT_AN_ADMIN, relayed as `notAnAdmin` gives it; stated here by its head and `detail` only, as
+ * membership's interface exports no kind for it.
+ * @typedef {RefusalHead<"NOT_AN_ADMIN"> & {detail: string}} NotAnAdminRelayed
+ */
+/**
+ * R5–R11, R24, R25, R29: every refusal `admit` answers: its own, the session gate's, the agent gate's, credentials'
+ * SESSION_LOCKED and REAUTH_DUE as credentials gives them, and membership's NOT_AN_ADMIN as membership gives it.
+ * @typedef {MemberTokenRetired | RootOfTrustRequired | NotAuthenticated | ClassForbidden | ScopeRefused | SessionOpRefusal
+ *   | AiScopeRefusal | NotCapable | CredentialsRefusal<"SESSION_LOCKED"> | CredentialsRefusal<"REAUTH_DUE">
+ *   | NotAnAdminRelayed} AdmitRefusal
+ */
+/** @typedef {RefusalHead<"OPERATOR_TOKEN_CANNOT_GOVERN"> & {op: string, tokenClass: string, detail: string}} OperatorTokenCannotGovern */
+/** @typedef {RefusalHead<"GROUP_IDENTITY_NEEDS_SESSION"> & {op: string, tokenClass: string, detail: string}} GroupIdentityNeedsSession */
+/**
+ * @typedef {RefusalHead<"DOOR_RATE_LIMITED"> & {detail: string, stated: string, retryAfter: number, minutes: number}} DoorRateLimited
+ */
+/**
+ * An admitted caller (R4–R11): its class, whether it arrived by a session, the session's halves (`member`, `viewer`,
+ * `identity`), its session (`rights`) and capabilities (`caps`, a session's only), the agent credential (an agent's
+ * only) and the namespace it lands in.
+ * @typedef {Object} Caller
+ * @property {CallerClass} cls
+ * @property {boolean} viaSession
+ * @property {string | null} member
+ * @property {string | null} viewer
+ * @property {string | null} identity
+ * @property {PresentedSession | null} rights
+ * @property {Set<string> | null} caps
+ * @property {AiCredential | null} aiCred
+ * @property {Namespace | undefined} storeName
+ */
+/** R6: the agent credential presented, or a silence. @typedef {{cred: AiCredential | null | undefined, silent?: undefined} | {silent: Silence, cred?: undefined}} AiPresented */
+/** R6: the session presented, or a silence. @typedef {{sess: PresentedSession | null, silent?: undefined} | {silent: Silence, sess?: undefined}} SessionLooked */
+/** R25: the password's re-ask window: credentials' refusal, open (`{}`), or a silence. @typedef {{refusal: CredentialsRefusal<"REAUTH_DUE">, silent?: undefined} | {refusal?: undefined, silent?: undefined} | {silent: Silence, refusal?: undefined}} ReauthDue */
+/** R21, R27: the window's verdict. @typedef {{source: string | null, refusal?: undefined} | {refusal: GateRefusal<DoorRateLimited>, source?: undefined}} DoorWindowVerdict */
+/** R22: a refusal counted, its kind and the country placed. @typedef {{kind: "rate" | "credential", country: string | null}} SecurityCount */
+/**
+ * R21, R27: a window's bound, at most `limit` requests in any `windowMs` milliseconds.
+ * @typedef {{readonly limit: number, readonly windowMs: number}} WindowBound
+ */
 
 export const SCRATCH = "scratch";
 /* D-456 (C-78.1): the namespaces, exact and case-sensitive (a Durable Object name is an exact string). */
+/** @type {readonly string[]} */
 export const NAMESPACES = Object.freeze(["bio", SCRATCH]);
 
 /* A row's DEC-49 fields: the code, its check id (the one row, in checks.mjs) and the member's sentence, which is the
@@ -74,16 +260,27 @@ export const NAMESPACES = Object.freeze(["bio", SCRATCH]);
    a partial row: DEC-49 exists because a refusal once shipped `translation: undefined` to a member, and a throw is a
    loud failure where a missing sentence is a silent one that reaches a person. `word` itself throws for a key the list
    does not hold, so a code with no sentence behind it cannot reach a member either. */
+/**
+ * @template {string} C
+ * @template {Readonly<Record<C, CheckRow>>} T
+ * @param {T} table @param {string} family @param {C} code @param {WordVars} [vars] @param {string} [key]
+ * @returns {RowFields<C>}
+ */
 function rowOf(table, family, code, vars = {}, key = `refusal.${code}`) {
   const row = table[code];
   if (!row || typeof row.check !== "string" || !row.check)
     throw new Error(`admission: ${code} has no ${family} row (DEC-49). A code with no row must not reach a member.`);
   return { code, check: row.check, translation: word(key, vars) };
 }
+/** @template {keyof AdmissionChecks} C @param {C} code @param {WordVars} [vars] @param {string} [key] @returns {RowFields<C>} */
 const admissionRow = (code, vars, key) => rowOf(ADMISSION_CHECKS, "ADMISSION_CHECKS", code, vars, key);
+/** @template {keyof NamespaceChecks} C @param {C} code @returns {RowFields<C>} */
 const namespaceRow = (code) => rowOf(NAMESPACE_CHECKS, "NAMESPACE_CHECKS", code);
+/** @template {keyof AiScopeChecks} C @param {C} code @returns {RowFields<C>} */
 const aiScopeRow = (code) => rowOf(AI_SCOPE_CHECKS, "AI_SCOPE_CHECKS", code);
+/** @template {keyof OperatorFenceChecks} C @param {C} code @returns {RowFields<C>} */
 const operatorFenceRow = (code) => rowOf(OPERATOR_FENCE_CHECKS, "OPERATOR_FENCE_CHECKS", code);
+/** @template {keyof GroupIdentityFenceChecks} C @param {C} code @returns {RowFields<C>} */
 const identityFenceRow = (code) => rowOf(GROUP_IDENTITY_FENCE_CHECKS, "GROUP_IDENTITY_FENCE_CHECKS", code);
 
 /* ===================================================================================================================
@@ -95,9 +292,10 @@ const identityFenceRow = (code) => rowOf(GROUP_IDENTITY_FENCE_CHECKS, "GROUP_IDE
    verification whose no-write guarantee is naming its namespace (D-325) wrote production while believing it was
    elsewhere. This runs once, before a credential is classified, so every class and the no-credential path meet one
    refusal from one governed span. `store=` absent is not a refusal. Nothing is read or written when this answers. */
+/** @param {URL} url @returns {GateRefusal<NamespaceUnknown> | null} */
 export function namespaceGate(url) {
   if (!url.searchParams.has("store")) return null;
-  const asked = url.searchParams.get("store");
+  const asked = url.searchParams.get("store") ?? "";
   if (NAMESPACES.includes(asked)) return null;
   /* DEC-49 REGION is-namespace-gate */
   return { status: 400, body: { ok: false, reason: "NAMESPACE_UNKNOWN", ...namespaceRow("NAMESPACE_UNKNOWN"),
@@ -115,9 +313,11 @@ export function namespaceGate(url) {
    website key, join link and description, as it holds its own invitations and identity.
    T41 (T41-59, was T40-18a; N797, K2394; op-declarations R42, membership R123): `handlecheck` joins, since it reads an
    invitation as `invitelook` does, and each namespace holds its own invitations. */
+/** @type {readonly string[]} */
 export const SCRATCH_ADDRESSING_PUBLIC_OPS = Object.freeze(["invitelook", "enroll", "instancegroup", "groupidentity",
                                                             "websiteinvite", "joinlinkinvite", "groupdescription",
                                                             "handlecheck"]);
+/** @param {URL} url @param {string} op @param {OpSpec} spec @returns {GateRefusal<NamespacePinned> | null} */
 export function pinnedNamespaceGate(url, op, spec) {
   if (spec.classes !== null || SCRATCH_ADDRESSING_PUBLIC_OPS.includes(op)) return null;
   if (url.searchParams.get("store") !== SCRATCH) return null;
@@ -145,6 +345,7 @@ export function pinnedNamespaceGate(url, op, spec) {
        missing invitation (`NO_SUCH_INVITATION`, its R123), as the doors answer a missing key. A member asking without
        an invitation keeps its session (the token travels in the header or body, R20).
    Every other op's URL is left as it came. */
+/** @type {readonly string[]} */
 export const PUBLIC_DOORS = Object.freeze(["joinlinkinvite", "websiteinvite"]);
 export const BODY_ONLY_FIELDS = Object.freeze({
   websiteinvite: Object.freeze(["cover", "key"]),
@@ -156,9 +357,12 @@ export const BODY_ONLY_FIELDS = Object.freeze({
    (`credentialAddressGate` has refused a request that names one before this runs), so none is kept there for a later
    reader of the URL to read, compare, pass on or log. `credential`, the door's `presentedCredential` answer, is taken
    for the callers that pass it and changes nothing. */
+/** @param {URL} url @param {string} op @param {PresentedCredential | null} [credential] @returns {null} */
 export function queryGate(url, op, credential = null) {
   void credential;
-  const fields = Object.hasOwn(BODY_ONLY_FIELDS, op) ? BODY_ONLY_FIELDS[op] : [];
+  /** @type {Readonly<Record<string, readonly string[]>>} */
+  const byOp = BODY_ONLY_FIELDS;
+  const fields = Object.hasOwn(byOp, op) ? byOp[op] ?? [] : [];
   for (const k of fields) url.searchParams.delete(k);
   for (const k of ADDRESS_CREDENTIALS) url.searchParams.delete(k);
   return null;
@@ -174,6 +378,7 @@ export function queryGate(url, op, credential = null) {
        a bio-pinned public op then meets R3, which is why R2 runs first.
    NOT CONFINED, AND MEASURED SO: the credential's own row and a session are read from `bio` (resolving who a caller is
    is not addressing the record's content), and the four binding classes have no row to carry the property. */
+/** @param {URL} url @param {AiCredential | null | undefined} cred @returns {GateRefusal<NamespaceConfined> | null} */
 export function confinedNamespaceGate(url, cred) {
   if (!cred || cred.confinedTo !== SCRATCH) return null;
   if (url.searchParams.has("store") && url.searchParams.get("store") !== SCRATCH) {
@@ -195,12 +400,20 @@ export function confinedNamespaceGate(url, cred) {
    for it; every other class lands in `scratch` when `store=scratch` is given, else `bio`. THE DAEMON CLASS IS NOT
    CONFINED, BY DECISION (REC-33): its two verbs write the REAL record's reachability and bytes, so what bounds it is
    the op table, not the namespace. A `store=` naming no namespace is refused here too (D-456), should a caller skip R1. */
+/**
+ * @param {string} cls the caller's class
+ * @param {URL} url
+ * @returns {{error: string, name?: undefined} | {name: Namespace, error?: undefined}}
+ */
 export function scopeFor(cls, url) {
   const named = url.searchParams.has("store");
   const asked = url.searchParams.get("store");
-  if (named && !NAMESPACES.includes(asked))
+  if (named && !NAMESPACES.includes(asked ?? ""))
     return { error: `no namespace ${JSON.stringify(asked)} exists on this instance; the namespaces are ${NAMESPACES.join(" and ")}` };
-  if (cls === "probe") return named && asked !== SCRATCH ? { error: `probe class is confined to the ${SCRATCH} namespace, refused request for ${JSON.stringify(asked)}` } : { name: SCRATCH };
+  if (cls === "probe") {
+    if (named && asked !== SCRATCH) return { error: `probe class is confined to the ${SCRATCH} namespace, refused request for ${JSON.stringify(asked)}` };
+    return { name: SCRATCH };
+  }
   return { name: asked === SCRATCH ? SCRATCH : "bio" };
 }
 
@@ -220,22 +433,31 @@ export function scopeFor(cls, url) {
    `body` is what the door parsed once (a GET has none). */
 const BEARER = /^bearer ([\x21-\x7e]+)$/i;
 const ADDRESS_CREDENTIALS = Object.freeze(["token", "secret"]);
+/** @param {AddressOrNot} url @returns {string[]} */
 function addressNames(url) {
   try {
     const q = url && url.searchParams ? url.searchParams : null;
     return q ? ADDRESS_CREDENTIALS.filter((k) => q.has(k)) : [];
   } catch { return []; }
 }
+/**
+ * @param {{req?: RequestOrNot, url?: AddressOrNot, body?: unknown}} [request] what the door holds of the request; any
+ *   part may be missing or of any form
+ * @returns {PresentedCredential}
+ */
 export function presentedCredential({ req = null, url = null, body = null } = {}) {
-  let token = null, secret = null;
+  /** @type {string | null} */
+  let token = null;
+  /** @type {string | null} */
+  let secret = null;
   try {
     const h = req && req.headers && typeof req.headers.get === "function" ? req.headers.get("authorization") : null;
     const m = typeof h === "string" ? BEARER.exec(h) : null;
-    if (m) token = m[1];
+    if (m) token = m[1] ?? null;
   } catch { token = null; }
   const b = body && typeof body === "object" && !Array.isArray(body) ? body : null;
-  if (!token && b && typeof b.token === "string" && b.token !== "") token = b.token;
-  if (b && typeof b.secret === "string") secret = b.secret;
+  if (!token && b && "token" in b && typeof b.token === "string" && b.token !== "") token = b.token;
+  if (b && "secret" in b && typeof b.secret === "string") secret = b.secret;
   return { token, secret, inAddress: addressNames(url).length > 0 };
 }
 
@@ -247,6 +469,7 @@ export function presentedCredential({ req = null, url = null, body = null } = {}
    neither the value nor its digest (R15). `credential` is the door's `presentedCredential` answer when it has one;
    either way the address is judged. `null` or the refusal. */
 export const CREDENTIAL_IN_ADDRESS = "CREDENTIAL_IN_ADDRESS";
+/** @param {URL} url @param {PresentedCredential | null} [credential] @returns {GateRefusal<CredentialInAddress> | null} */
 export function credentialAddressGate(url, credential = null) {
   const named = addressNames(url);
   if (!named.length && !(credential && typeof credential === "object" && credential.inAddress === true)) return null;
@@ -263,6 +486,7 @@ export function credentialAddressGate(url, credential = null) {
 
 /* The credential a gate judges: the door's `presentedCredential` answer when it passes one, else what the URL alone
    presents, which is none (R20: never the address). */
+/** @param {PresentedCredential | null | undefined} credential @param {URL} url @returns {PresentedCredential} */
 const credentialOf = (credential, url) =>
   credential && typeof credential === "object" ? credential : presentedCredential({ url });
 
@@ -277,19 +501,24 @@ const credentialOf = (credential, url) =>
    refuses: a value equal to a live one is `RETIRED` (`bindingOf`), gives no class (`classify` answers `null`), and is
    refused `MEMBER_TOKEN_RETIRED` by `admit`. It is still compared with the other three, so the time taken does not tell
    whether a `MEMBER_TOKEN` is bound. */
+/** @param {unknown} v @returns {Promise<Uint8Array>} */
 const digestOf = async (v) => new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(v))));
+/** @param {Uint8Array} a @param {Uint8Array} b @returns {boolean} */
 function sameDigest(a, b) {
   let d = 0;
-  for (let i = 0; i < 32; i++) d |= a[i] ^ b[i];
+  for (let i = 0; i < 32; i++) d |= (a[i] ?? 0) ^ (b[i] ?? 0);
   return d === 0;
 }
 const RETIRED = "retired";
+/** @type {ReadonlyArray<readonly ["ADMIN_TOKEN" | "MEMBER_TOKEN" | "PROBE_TOKEN" | "DAEMON_TOKEN", BindingClass | "retired"]>} */
 const BINDINGS = Object.freeze([["ADMIN_TOKEN", "admin"], ["MEMBER_TOKEN", RETIRED], ["PROBE_TOKEN", "probe"],
                                 ["DAEMON_TOKEN", "daemon"]]);
 /* The binding a token is equal to, as its class, or `RETIRED` for a live `MEMBER_TOKEN`, or `null`. */
+/** @param {unknown} token @param {Bindings | null | undefined} env @returns {Promise<BindingClass | "retired" | null>} */
 async function bindingOf(token, env) {
   if (typeof token !== "string" || token === "") return null;
   const presented = await digestOf(token);
+  /** @type {boolean[]} */
   const verdicts = [];
   for (const [k] of BINDINGS) {
     const bound = env ? env[k] : undefined;
@@ -297,10 +526,12 @@ async function bindingOf(token, env) {
     const live = await liveToken(bound);
     verdicts.push(equal && live);
   }
+  /** @type {BindingClass | "retired" | null} */
   let cls = null;
-  for (let i = BINDINGS.length - 1; i >= 0; i--) if (verdicts[i]) cls = BINDINGS[i][1];
+  for (let i = BINDINGS.length - 1; i >= 0; i--) { const binding = BINDINGS[i]; if (verdicts[i] && binding) cls = binding[1]; }
   return cls;
 }
+/** @param {unknown} token @param {Bindings | null | undefined} env @returns {Promise<BindingClass | null>} */
 export async function classify(token, env) {
   const b = await bindingOf(token, env);
   return b === RETIRED ? null : b;
@@ -312,11 +543,19 @@ export const AI_TOKEN_SHAPE = /^aik-[0-9a-f]{64}$/;
 const SESSION_TOKEN_SHAPE = /^[0-9a-f]{64}$/;
 /* G83 (K4746, K4747; runtime-limits R28): the team's room is obtained through the one helper, which passes its location
    hint and names it by its generation, so every store call of this module reaches the same room. */
-const bioStore = (env) => storeStub(env, "bio");
+/** @param {AdmissionEnv | null} env @returns {StoreStub} @throws {TypeError} when there is no environment to reach the store by */
+const bioStore = (env) => {
+  if (env === null) throw new TypeError("Cannot read properties of null (reading 'STORE')");
+  return storeStub(env, "bio");
+};
 
 /* R6, R20 (K2038) — HOW A LOOKUP REACHES THE STORE: in a header, never the address. `x-bio-session` carries the token
    `session` resolves, `x-bio-credential-sha` the digest `aicredentiallook` resolves; `store-door` hands each to
    credentials' map (its R9), so nothing of the credential is in the address of the store's request. */
+/**
+ * @param {AdmissionEnv | null} env @param {string} route @param {string} header @param {string} value @param {string} [query]
+ * @returns {Promise<Response>}
+ */
 const lookup = (env, route, header, value, query = "") =>
   bioStore(env).fetch(new Request(`http://do/${route}${query}`, { method: "GET", headers: { [header]: value } }));
 
@@ -327,6 +566,11 @@ const lookup = (env, route, header, value, query = "") =>
    asked. `{ cred }` (null when none is presented or none is known) or `{ silent }` (REC-52: a store that did not
    answer is not "this credential is unknown"). `credential` is the door's `presentedCredential` answer (R20); `op`,
    when given, lets a public door (R17) present nothing: whoever calls it, no credential of theirs is looked up. */
+/**
+ * @param {URL} url @param {AdmissionEnv} env @param {DoAnswer} doAnswer
+ * @param {{credential?: PresentedCredential | null, op?: string | null}} [asked]
+ * @returns {Promise<AiPresented>}
+ */
 export async function aiCredentialPresented(url, env, doAnswer, { credential = null, op = null } = {}) {
   if (op !== null && PUBLIC_DOORS.includes(op)) return { cred: null };
   const t = credentialOf(credential, url).token;
@@ -340,6 +584,7 @@ export async function aiCredentialPresented(url, env, doAnswer, { credential = n
    against `bio` by the store's route `session`, the token in a header (R20). `{ sess }` (null for none) or
    `{ silent }`. (T47; credentials R65, R71 (7)) `background`, the door's mark of a request the page makes on its own
    timer, is passed on as `background=1`, so the read is no activity; it is not a credential and names none. */
+/** @param {string} t @param {AdmissionEnv | null} env @param {DoAnswer} doAnswer @param {boolean} [background] @returns {Promise<SessionLooked>} */
 async function sessionPresented(t, env, doAnswer, background = false) {
   const out = await doAnswer(lookup(env, "session", "x-bio-session", t, background === true ? "?background=1" : ""));
   if (!out.answered) return { silent: { op: "session", correlation: out.correlation } };
@@ -353,7 +598,13 @@ async function sessionPresented(t, env, doAnswer, background = false) {
    `doAnswer` it was asked with; a different token, `background` mark, `env` or reader is its own read. Weakly held, so it
    lives no longer than the request; a credential presented without the door's object has nothing to key on and is read
    each time. A read that fails is dropped from the memo. `doorwindow` is not read here and stays asked (K1881). */
+/** @type {WeakMap<PresentedCredential, {t: string, bg: boolean, env: AdmissionEnv | null, doAnswer: DoAnswer, looked: Promise<SessionLooked>}>} */
 const sessionReads = new WeakMap();
+/**
+ * @param {PresentedCredential | null | undefined} credential @param {string} t @param {AdmissionEnv | null} env
+ * @param {DoAnswer} doAnswer @param {boolean} background
+ * @returns {Promise<SessionLooked>}
+ */
 function sessionRead(credential, t, env, doAnswer, background) {
   const bg = background === true;
   if (!credential || typeof credential !== "object") return sessionPresented(t, env, doAnswer, bg);
@@ -370,6 +621,10 @@ function sessionRead(credential, t, env, doAnswer, background) {
    `admin`, `viewerPredicate`'s root-administrator spelling; every other session `member:<id>`); `identity` is WHO it is
    (`member:<id>`, the founder's `member:admin`), for authorship, ownership and positional facts; `member` the folded
    id. The founder is told apart by the session's ROLE, never by the folded name (`memberAdd` reserves the id). */
+/**
+ * @param {{readonly role?: unknown} | null | undefined} sess the session, or none
+ * @returns {{viewer: string, identity: string, member: string}}
+ */
 export function resolveSession(sess) {
   const r = sess && typeof sess.role === "string" ? sess.role : "";
   const member = r.startsWith("member:") ? r.slice(7) : r;
@@ -390,6 +645,7 @@ export function resolveSession(sess) {
    D-586: an act R12 refuses to every bearer (the §4 governance acts, the group-identity acts) is a named
    administrator's own session act, so no agent reaches it. REC-159: a row that bounds machine credentials by
    `machineClasses` hands an agent nothing. A public op (`classes: null`) answers false: the fail-closed direction. */
+/** @param {OpSpec | null | undefined} spec @param {string} op @returns {boolean} */
 export function aiReachesAsMember(spec, op) {
   if (GOVERNANCE_ACTIONS.includes(op) || IDENTITY_ACTIONS.includes(op)) return false;
   return !!spec && Array.isArray(spec.classes) && spec.classes.includes("member")
@@ -408,6 +664,11 @@ const WHO_A_SOURCE_IS = Object.freeze(["sourceof", "sourcerung"]);
    writes only to that run: a mutating op is admitted only when the request names that run, and every place it names
    one (`named`, the body's `run` and the query's) names the same; a write naming another run, or none, is refused
    AI_BEYOND_TASK_SCOPE. Its reads are the floor above, as every agent's. */
+/**
+ * @param {AiCredential} cred @param {string} op @param {OpSpec} spec
+ * @param {{named?: unknown[]}} [request] every run the request names (`runsNamed`)
+ * @returns {{refusal: GateRefusal<AiScopeRefusal>, ok?: undefined} | {ok: true, viewer: string, refusal?: undefined}}
+ */
 export function aiTaskScope(cred, op, spec, { named = [] } = {}) {
   /* DEC-49 REGION is-ai-task-scope */
   if (cred.revoked)
@@ -467,21 +728,29 @@ export function aiTaskScope(cred, op, spec, { named = [] } = {}) {
    already carried (R149: a viewer that carries a project is never re-scoped) and keeps a credential row whose principal
    came without it from being read wider than its project. No project, or a principal R149 leaves alone (an
    organisation key's `class:ai`): the principal as it is. */
+/** @param {AiViewerSource} cred @returns {string} */
 export function aiViewerOf(cred) {
   const principal = cred.principal;
   return typeof cred.project === "string" && cred.project !== "" ? projectViewer(principal, cred.project) : principal;
 }
 
 /* R23: the run a credential's row is bound to, or null for a credential bound to none. */
+/** @param {AiCredential | null | undefined} cred @returns {string | null} */
 const boundRun = (cred) => (cred && typeof cred.run === "string" && cred.run !== "" ? cred.run : null);
 /* R23: true exactly when at least one run is named and every one named is `run`. */
+/** @param {unknown[]} named @param {string | null} run @returns {boolean} */
 const namesOnly = (named, run) => Array.isArray(named) && named.length > 0 && named.every((n) => n === run);
 /* R23: every run a request names, the body's `run` and the query's (a body's value that is not a string is named
    as itself, so it never equals a run). Absent, null or empty names none. */
+/**
+ * @param {{url?: AddressOrNot, body?: unknown}} [request]
+ * @returns {{}[]} each run named: the body's value as itself (never null or empty), then the query's strings
+ */
 export function runsNamed({ url = null, body = null } = {}) {
+  /** @type {{}[]} */
   const out = [];
   const b = body && typeof body === "object" && !Array.isArray(body) ? body : null;
-  if (b && Object.hasOwn(b, "run") && b.run !== null && b.run !== undefined && b.run !== "")
+  if (b && "run" in b && Object.hasOwn(b, "run") && b.run !== null && b.run !== undefined && b.run !== "")
     out.push(b.run);
   try {
     const q = url && url.searchParams ? url.searchParams.getAll("run") : [];
@@ -494,6 +763,10 @@ export function runsNamed({ url = null, body = null } = {}) {
    leaves one code unreachable). An op no spec declares is a sentence nothing enforces (C-29.8); an op no member
    reaches is outside every scope (C-29.9), the governance and identity acts included. `{ refusal }` or `{ writes }`
    (trimmed, de-duplicated, sorted). The detail for C-29.9 says which property of the op's row refused it (REC-162). */
+/**
+ * @param {unknown} writes the ops a scope declares, as the member wrote them
+ * @returns {{refusal: GateRefusal<AiScopeUnknownOp | AiScopeBeyondMemberReach>, writes?: undefined} | {writes: string[], refusal?: undefined}}
+ */
 export function aiScopeDeclaration(writes) {
   const asked = Array.isArray(writes) ? writes.map((w) => String(w ?? "").trim()).filter(Boolean) : [];
 
@@ -524,6 +797,10 @@ export function aiScopeDeclaration(writes) {
    trimmed or folded); `bio` is refused with the rest, because a row "confined to bio" would be a fence that holds
    nothing. ABSENT (omitted, null, undefined) is the only silence and mints an unconfined credential; a present empty
    string is a value and is refused. `{ refusal }` or `{ confinedTo }`. */
+/**
+ * @param {unknown} confinedTo the confinement as the member wrote it, or none
+ * @returns {{refusal: GateRefusal<AiConfinementNotScratch>, confinedTo?: undefined} | {confinedTo: "scratch" | null, refusal?: undefined}}
+ */
 export function aiConfinementDeclaration(confinedTo) {
   if (confinedTo === null || confinedTo === undefined) return { confinedTo: null };
   const asked = String(confinedTo);
@@ -542,6 +819,7 @@ export function aiConfinementDeclaration(confinedTo) {
   return { confinedTo: SCRATCH };
 }
 
+/** @param {Uint8Array} raw @returns {string} */
 const hexOf = (raw) => [...raw].map((x) => x.toString(16).padStart(2, "0")).join("");
 
 /* R13 — THE MINT'S HALF THAT IS ADMISSION'S. The declaration and the confinement are judged BEFORE anything is written
@@ -549,11 +827,17 @@ const hexOf = (raw) => [...raw].map((x) => x.toString(16).padStart(2, "0")).join
    `aik-` and 32 random bytes in hex. The door forwards `secretSha` and the normalised `writes` and `confinedTo` (never
    the caller's spelling) to credentials' mint (its R12) and returns `secret` once, in the minting answer only; the
    store never holds the value. `{ refusal }` (with `op` and `cls`) or `{ secret, secretSha, writes, confinedTo }`. */
+/**
+ * @param {unknown} asked the mint's request: `writes` and `confinedTo` are read from it
+ * @param {string} cls the minting caller's class
+ * @returns {Promise<{refusal: GateRefusal<AiMintRefusal>, secret?: undefined, secretSha?: undefined, writes?: undefined,
+ *   confinedTo?: undefined} | {secret: string, secretSha: string, writes: string[], confinedTo: "scratch" | null, refusal?: undefined}>}
+ */
 export async function aiCredentialMint(asked, cls) {
   const a = asked && typeof asked === "object" && !Array.isArray(asked) ? asked : {};
-  const declared = aiScopeDeclaration(a.writes);
+  const declared = aiScopeDeclaration("writes" in a ? a.writes : undefined);
   if (declared.refusal) return { refusal: { status: declared.refusal.status, body: { ...declared.refusal.body, op: "aicredentialmint", cls } } };
-  const confinement = aiConfinementDeclaration(a.confinedTo);
+  const confinement = aiConfinementDeclaration("confinedTo" in a ? a.confinedTo : undefined);
   if (confinement.refusal) return { refusal: { status: confinement.refusal.status, body: { ...confinement.refusal.body, op: "aicredentialmint", cls } } };
   const raw = new Uint8Array(32);
   crypto.getRandomValues(raw);
@@ -564,6 +848,7 @@ export async function aiCredentialMint(asked, cls) {
 /* R13 (REC-126, DEC-31) — A REVIEW GRANT'S READ SECRET, on the agent credential's rule: 32 random bytes, base64url,
    behind a version prefix; generated here, returned once in the granting answer, passed on only as its SHA-256. It is a
    READ credential only: `classify` never admits it. */
+/** @returns {Promise<{secret: string, secretSha: string}>} */
 export async function reviewGrantSecret() {
   const raw = new Uint8Array(32);
   crypto.getRandomValues(raw);
@@ -585,7 +870,14 @@ export async function reviewGrantSecret() {
    op-declarations' own (`SESSION_OPS`, `UNATTENDED_BY_DECISION`), frozen data (its R5); a caller may hand in others of
    the same shape, so an arrangement the declared tables do not hold today (an op only a member's set holds) is still
    driven. */
-const DECLARED = Object.freeze({ SESSION_OPS, UNATTENDED_BY_DECISION });
+/** @type {SessionTables} */
+const DECLARED = { SESSION_OPS, UNATTENDED_BY_DECISION };
+Object.freeze(DECLARED);
+/**
+ * @param {SessionKind} kind @param {string} op @param {OpSpec} spec @param {string | undefined} method
+ * @param {SessionTables} [tables]
+ * @returns {GateRefusal<SessionOpRefusal> | null}
+ */
 export function sessionOpGate(kind, op, spec, method, tables = DECLARED) {
   const { SESSION_OPS, UNATTENDED_BY_DECISION } = tables;
   if (!spec.mutating || (op === "capture" && method === "GET") || SESSION_OPS[kind].has(op))
@@ -628,6 +920,7 @@ export function sessionOpGate(kind, op, spec, method, tables = DECLARED) {
 /* R11 (C-38.5) — THE ONE SITE OF `NOT_CAPABLE`. A session missing the capability an act needs, naming `needs` and the
    capabilities it holds (sorted), with a sentence that names no capability (the surface renders `needs`). Both of its
    conditions answer through here: the op's own `NEEDS` (`admit`) and a project's creation (`projectCreationGate`). */
+/** @param {string} op @param {string} needs @param {ReadonlySet<string> | readonly string[]} caps @param {string} detail @returns {GateRefusal<NotCapable>} */
 function notCapable(op, needs, caps, detail) {
   /* DEC-49 REGION is-not-capable */
   return { status: 403, body: { ok: false, reason: "NOT_CAPABLE", ...admissionRow("NOT_CAPABLE"),
@@ -638,6 +931,7 @@ function notCapable(op, needs, caps, detail) {
 /* R11 (section 5) — A PROJECT IS CREATED BY PROMOTING A BUNDLE WITH NO BASE WHOSE TYPE IS `project`, so there is no op
    for `NEEDS` to name: the door asks this in op=promote's stamp block, from the payload, for a session's creation.
    `caps` is the session's capability set (`caller.caps`). `null` when it holds `create_projects`. */
+/** @param {ReadonlySet<string> | null | undefined} caps @returns {GateRefusal<NotCapable> | null} */
 export function projectCreationGate(caps) {
   if (caps && caps.has("create_projects")) return null;
   return notCapable("promote", "create_projects", caps || [],
@@ -664,13 +958,39 @@ export function projectCreationGate(caps) {
    credentials' `SESSION_LOCKED` (R24), before `export`'s refusal and the session gate; after the capability (R11), an
    act `reauthActs` names with its argument is answered credentials' `REAUTH_DUE` unless the session's re-ask window is
    open (R25), asked of the store as `reauthdue` with the token in a header, a silence when it does not answer. */
+/**
+ * @param {Object} asked
+ * @param {URL} asked.url
+ * @param {AdmissionEnv} asked.env
+ * @param {string} asked.op
+ * @param {GatedSpec} asked.spec
+ * @param {string} [asked.method]
+ * @param {AiPresented | null} [asked.presented] `aiCredentialPresented`'s answer
+ * @param {DoAnswer} asked.doAnswer
+ * @param {SessionTables} [asked.tables]
+ * @param {PresentedCredential | null} [asked.credential]
+ * @param {unknown} [asked.body]
+ * @param {boolean} [asked.background]
+ * @param {unknown} [asked.reauthActs] op-declarations' `REAUTH_ACTS` (`op` → `null`, or `{field, values}`), or a caller's own
+ *   of the same shape; an entry of any other shape asks the password
+ * @returns {Promise<{refusal: GateRefusal<AdmitRefusal>, silent?: undefined, caller?: undefined}
+ *   | {silent: Silence, refusal?: undefined, caller?: undefined} | {caller: Caller, refusal?: undefined, silent?: undefined}>}
+ */
 export async function admit({ url, env, op, spec, method, presented, doAnswer, tables = DECLARED, credential = null,
                               body = null, background = false, reauthActs = declaredReauthActs() }) {
   const t = credentialOf(credential, url).token;
   const bound = await bindingOf(t, env);
+  /** @type {CallerClass | null} */
   let cls = bound === RETIRED ? null : bound;
-  let viaSession = false, sess = null, halves = { member: null, viewer: null, identity: null };
-  let aiCred = null, dueEarly = null;
+  let viaSession = false;
+  /** @type {PresentedSession | null} */
+  let sess = null;
+  /** @type {{member: string | null, viewer: string | null, identity: string | null}} */
+  let halves = { member: null, viewer: null, identity: null };
+  /** @type {AiCredential | null} */
+  let aiCred = null;
+  /** @type {Promise<ReauthDue> | null} */
+  let dueEarly = null;
   if (!cls && bound !== RETIRED && presented?.cred) { cls = "ai"; aiCred = presented.cred; }
 
   /* DEC-49 REGION is-admission
@@ -728,7 +1048,7 @@ export async function admit({ url, env, op, spec, method, presented, doAnswer, t
     error: "unauthenticated" } } };
   /* PL-11 / D-199 (1): CLASS PLUS SCOPE, and for the `ai` class the scope is the whole of it (no row names `ai`). Its
      refusal is built whole inside `aiTaskScope`'s own region and passed on as it is (N411). */
-  if (cls === "ai") {
+  if (cls === "ai" && aiCred) {
     const scoped = aiTaskScope(aiCred, op, spec, { named: runsNamed({ url, body }) });
     if (scoped.refusal) return { refusal: scoped.refusal };
   } else if (!(viaSession || !Array.isArray(spec.machineClasses) ? spec.classes : spec.machineClasses).includes(cls)) {
@@ -738,8 +1058,8 @@ export async function admit({ url, env, op, spec, method, presented, doAnswer, t
   }
   /* Section 5: only a SESSION carries capabilities; a binding class holds none and is bounded by the class list.
      `capture`'s GET is a read. */
-  const caps = viaSession ? new Set(sess.capabilities || []) : null;
-  if (viaSession) {
+  const caps = viaSession && sess ? new Set(sess.capabilities || []) : null;
+  if (viaSession && sess && caps) {
     const needs = NEEDS[op];
     if (needs && !(op === "capture" && method === "GET") && !caps.has(needs))
       return { refusal: notCapable(op, needs, caps,
@@ -751,7 +1071,7 @@ export async function admit({ url, env, op, spec, method, presented, doAnswer, t
          take it is never asked to sign in again for it. Membership's one answer, `NOT_AN_ADMIN`; nothing is asked of the store. */
       if (sess.administer !== true && administratorsOwnActs().has(op))
         return { refusal: { status: 403, body: notAnAdmin(halves.member, op) } };
-      const due = await (dueEarly ?? reauthDuePresented(t, env, doAnswer));
+      const due = await (dueEarly ?? reauthDuePresented(t ?? "", env, doAnswer));
       if (due.silent) return { silent: due.silent };
       if (due.refusal) return { refusal: { status: 403, body: due.refusal } };
     }
@@ -767,18 +1087,32 @@ export async function admit({ url, env, op, spec, method, presented, doAnswer, t
 
 /* R24 — THE OPS A LOCKED SESSION IS ADMITTED TO: its unlocking with the password, the password asked again (which
    also unlocks, credentials R71 (2)) and its signing out. */
+/** @type {readonly string[]} */
 export const LOCKED_SESSION_OPS = Object.freeze(["unlock", "reauth", "signout"]);
 
 /* R25 — WHICH ACTS ASK THE PASSWORD AGAIN: op-declarations' `REAUTH_ACTS` (its R58, R62, R63; K3143), read live from
    its module (a namespace import, so this module loads whether or not the table is declared yet), an empty table
    while it declares none. An entry is `op → null` (every call of the op asks) or `op → { field, values }` (the body's
    `field`, else the query's, being one of `values`; `values: null` the field given at all, any value). */
+/** @returns {unknown} */
 function declaredReauthActs() {
   const t = OP_DECLARATIONS.REAUTH_ACTS;
   return t && typeof t === "object" ? t : {};
 }
+/** A request's JSON body as this module reads one of its fields by name. @typedef {{readonly [field: string]: unknown}} BodyFields */
+/**
+ * The caller's body, guarded here: an object that is not a list, each field read as what it is.
+ * @param {unknown} v @returns {v is BodyFields}
+ */
+const isBodyFields = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+/**
+ * A caller's table (R25's acts), guarded here: an object, each entry read as what it is.
+ * @param {unknown} v @returns {v is BodyFields}
+ */
+const isFields = (v) => typeof v === "object" && v !== null;
+/** @param {{url: AddressOrNot, body: unknown}} request @param {string} field @returns {unknown} */
 function argumentOf({ url, body }, field) {
-  const b = body && typeof body === "object" && !Array.isArray(body) ? body : null;
+  const b = isBodyFields(body) ? body : null;
   if (b && Object.hasOwn(b, field) && b[field] !== null && b[field] !== undefined && b[field] !== "") return b[field];
   try {
     const q = url && url.searchParams ? url.searchParams.get(field) : null;
@@ -787,14 +1121,20 @@ function argumentOf({ url, body }, field) {
 }
 /* R25: true exactly when `acts` names `op` with the request's argument. Never throws: an entry of any other shape asks
    the password (the weighty reading). */
+/**
+ * @param {unknown} acts op-declarations' `REAUTH_ACTS` or a caller's own; an entry of any other shape asks the password
+ * @param {unknown} op
+ * @param {{url?: AddressOrNot, body?: unknown}} [request]
+ * @returns {boolean}
+ */
 export function reauthAsked(acts, op, { url = null, body = null } = {}) {
-  if (!acts || typeof acts !== "object" || typeof op !== "string" || !Object.hasOwn(acts, op)) return false;
+  if (!acts || !isFields(acts) || typeof op !== "string" || !Object.hasOwn(acts, op)) return false;
   const e = acts[op];
   try {
-    if (e && typeof e === "object" && typeof e.field === "string") {
+    if (e && typeof e === "object" && "field" in e && typeof e.field === "string") {
       const v = argumentOf({ url, body }, e.field);
       if (v === undefined) return false;
-      return !Array.isArray(e.values) || e.values.map(String).includes(String(v));
+      return !("values" in e) || !Array.isArray(e.values) || e.values.map(String).includes(String(v));
     }
   } catch { return true; }
   return true;
@@ -802,7 +1142,9 @@ export function reauthAsked(acts, op, { url = null, body = null } = {}) {
 /* R29 (T50; N1179; op-declarations R58, R62) — THE ADMINISTRATOR'S OWN ACTS, read from op-declarations and held nowhere
    here: `GOVERNANCE_ACTIONS` and `CUSTODIAL_ACTIONS`, and every op its families declare of kind `admin` or `roster` (an act
    its owner asks of the roster, `NOT_AN_ADMIN`). An op added to any of them is covered with no change here. */
+/** @returns {Set<string>} */
 function administratorsOwnActs() {
+  /** @type {Set<string>} */
   const own = new Set([...GOVERNANCE_ACTIONS, ...CUSTODIAL_ACTIONS]);
   for (const f of Object.values(OP_FAMILIES))
     for (const [op, kind] of Object.entries(f.kinds)) if (kind === "admin" || kind === "roster") own.add(op);
@@ -812,6 +1154,7 @@ function administratorsOwnActs() {
    session's token in the `x-bio-session` header and nothing in the address (R20). `{ refusal }` (credentials' row as
    it gives it), `{}` while the window is open, or `{ silent }` when the store does not answer or answers in no form
    credentials gives (REC-52: never taken as the window open). */
+/** @param {string} t @param {AdmissionEnv | null} env @param {DoAnswer} doAnswer @returns {Promise<ReauthDue>} */
 async function reauthDuePresented(t, env, doAnswer) {
   const out = await doAnswer(lookup(env, "reauthdue", "x-bio-session", t));
   if (!out.answered || !out.result || typeof out.result !== "object" || !Object.hasOwn(out.result, "due"))
@@ -828,6 +1171,10 @@ async function reauthDuePresented(t, env, doAnswer) {
    list appears here to go stale. A fence and not only the roster's NOT_AN_ADMIN, because that refusal's sentence would
    be false here: a token is not a member who failed to be an administrator. The door asks this after `admit` and
    before any handler (control-plane R28). `null` or a refusal. */
+/**
+ * @param {string} op @param {{readonly viaSession: boolean, readonly cls: string}} caller how the caller arrived, and its class
+ * @returns {GateRefusal<OperatorTokenCannotGovern | GroupIdentityNeedsSession> | null}
+ */
 export function bearerFence(op, caller) {
   if (caller.viaSession) return null;
   const cls = caller.cls;
@@ -863,6 +1210,11 @@ export function bearerFence(op, caller) {
    agent's stamp is its minter's (`member:<minter>`) and cannot be told from the member by its stamp; ratification R18's
    pre-flight reads `aiCred` and holds the agent to the machine fences. `carry: false` answers the stamp alone (a query
    parameter is a string). */
+/**
+ * @param caller the admitted caller (`admit`'s `caller`)
+ * @param {{carry?: boolean}} [how]
+ * @returns {string | null | {stamp: string, aiCred: AiCredential}}
+ */
 export function callerViewer(caller, { carry = true } = {}) {
   if (caller.viaSession) return caller.viewer;
   if (caller.cls === "ai") return carry ? { stamp: aiViewerOf(caller.aiCred), aiCred: caller.aiCred } : aiViewerOf(caller.aiCred);
@@ -878,6 +1230,12 @@ export function callerViewer(caller, { carry = true } = {}) {
    would carry through the gate. The only non-answer is a store silence, `{ silent }`. `presented` is the front door's
    `aiCredentialPresented` answer's `cred` (one lookup, one row); `undefined` asks the store here. `credential`, as
    `admit`'s (R20). */
+/**
+ * @param {URL} url @param {AdmissionEnv} env @param {string} storeName the namespace the op reads
+ * @param {AiCredential | null | undefined} presented the front door's agent credential, `undefined` to ask the store here
+ * @param {DoAnswer} doAnswer @param {PresentedCredential | null} [credential] @param {{background?: boolean}} [how]
+ * @returns {Promise<{viewer: string, cls?: CallerClass, silent?: undefined} | {silent: Silence, viewer?: undefined, cls?: undefined}>}
+ */
 export async function readerOf(url, env, storeName, presented, doAnswer, credential = null, { background = false } = {}) {
   const c = credentialOf(credential, url);
   const t = c.token;
@@ -918,9 +1276,14 @@ export async function readerOf(url, env, storeName, presented, doAnswer, credent
 /* R21 (F4; K1881; DEC-166) — WHO IS CALLING IS KNOWN ONLY AS A COUNTRY AND A KEYED FINGERPRINT. `countryOf` answers
    Cloudflare's two-character label for the request (`request.cf.country`), or `null`; nothing else of where the
    request came from is read. */
+/**
+ * @param {unknown} req the request, or a value standing for one; its `cf`'s `country` is read where present
+ * @returns {string | null}
+ */
 export function countryOf(req) {
   try {
-    const c = req && req.cf ? req.cf.country : null;
+    const c = req && (typeof req === "object" || typeof req === "function") && "cf" in req && req.cf
+      && (typeof req.cf === "object" || typeof req.cf === "function") && "country" in req.cf ? req.cf.country : null;
     return typeof c === "string" && /^[A-Z0-9]{2}$/.test(c) ? c : null;
   } catch { return null; }
 }
@@ -928,7 +1291,12 @@ export function countryOf(req) {
 /* R21 — THE WINDOW'S BOUND, BOB's under K1881 (a protective limit that refuses only abuse): at most `limit` requests
    to the public ops per source in any `windowMs`, estimated by `capture` R31's two buckets. `stated` is composed from
    the same constants, so the sentence and the gate cannot drift apart. */
-export const DOOR_WINDOW = Object.freeze({ limit: 300, windowMs: 10 * 60 * 1000 });
+/**
+ * @type {WindowBound}
+ * @bound limit: 300 requests from one source; windowMs: 10 minutes
+ */
+export const DOOR_WINDOW = { limit: 300, windowMs: 10 * 60 * 1000 };
+Object.freeze(DOOR_WINDOW);
 export const DOOR_WINDOW_STATED =
   `at most ${DOOR_WINDOW.limit} requests from one source in any ${DOOR_WINDOW.windowMs / 60000} minutes`;
 
@@ -938,12 +1306,23 @@ export const DOOR_WINDOW_STATED =
    public reads that a signed-in page makes several times each, and would otherwise meet the source's 300. 3,000 was
    confirmed at START against M-T49-4 (at most 5 public requests per signed-in load; 400 loads in 10 minutes fit
    with room). `stated` is composed from the same constants. */
-export const SESSION_WINDOW = Object.freeze({ limit: 3000, windowMs: 10 * 60 * 1000 });
+/**
+ * @type {WindowBound}
+ * @bound limit: 3000 requests from one signed-in session; windowMs: 10 minutes
+ */
+export const SESSION_WINDOW = { limit: 3000, windowMs: 10 * 60 * 1000 };
+Object.freeze(SESSION_WINDOW);
 export const SESSION_WINDOW_STATED =
   `at most ${SESSION_WINDOW.limit} requests from one signed-in session in any ${SESSION_WINDOW.windowMs / 60000} minutes`;
 
 /* R21: the two-bucket sliding estimate, `prev × (1 − elapsed/W) + cur`, `elapsedFrac` the share of the current
    bucket's window already gone. */
+/**
+ * @param {{prev?: unknown, cur?: unknown, elapsedFrac?: unknown}} [counts] the previous and current buckets' counts, and
+ *   the share of the current bucket's window gone (each read as a number; not a number is 0)
+ * @returns {number}
+ * @bound elapsedFrac: kept to 0 to 1
+ */
 export function doorWindowEstimate({ prev = 0, cur = 0, elapsedFrac = 0 } = {}) {
   const f = Math.min(1, Math.max(0, Number(elapsedFrac) || 0));
   return (Number(prev) || 0) * (1 - f) + (Number(cur) || 0);
@@ -952,10 +1331,17 @@ export function doorWindowEstimate({ prev = 0, cur = 0, elapsedFrac = 0 } = {}) 
 /* R21: how long, in whole seconds (at least 1), until a refused source's estimate is under the bound again. A refused
    request is not counted, so the estimate only falls: within this bucket as `prev` ages out, else in the next bucket
    as `cur` (then the previous) ages out. */
+/**
+ * @param {{prev?: unknown, cur?: unknown, elapsedFrac?: unknown, limit?: number, windowMs?: number}} [counts] as
+ *   `doorWindowEstimate`'s, and the window's bound (absent, `DOOR_WINDOW`'s)
+ * @returns {number} whole seconds
+ * @bound the answer: a whole number of seconds, 1 or more; elapsedFrac: kept to 0 to 1
+ */
 export function doorRetryAfter({ prev = 0, cur = 0, elapsedFrac = 0, limit = DOOR_WINDOW.limit,
                                  windowMs = DOOR_WINDOW.windowMs } = {}) {
   const f = Math.min(1, Math.max(0, Number(elapsedFrac) || 0));
   const p = Number(prev) || 0, c = Number(cur) || 0;
+  /** @type {number} */
   let waitFrac;
   if (c < limit && p > 0) waitFrac = Math.max(0, 1 - (limit - c) / p - f);
   else if (c >= limit) waitFrac = (1 - f) + Math.max(0, 1 - limit / c);
@@ -969,6 +1355,12 @@ export function doorRetryAfter({ prev = 0, cur = 0, elapsedFrac = 0, limit = DOO
    credential, and says nothing of who the caller is (R15): the window knows neither. `session` is the session's own
    window (R27); the code and the row are the one row's (C-38.9, K3333), the session's sentence the word
    `refusal.DOOR_RATE_LIMITED.session` (DEC-262). */
+/**
+ * @param {unknown} retryAfter the wait in seconds (read as a number; not a number is 1)
+ * @param {{session?: boolean}} [which] `session`: the session's own window (R27)
+ * @returns {GateRefusal<DoorRateLimited>}
+ * @bound retryAfter: rounded up to a whole number of seconds, at least 1
+ */
 export function doorRateLimited(retryAfter, { session = false } = {}) {
   const wait = Math.max(1, Math.ceil(Number(retryAfter) || 1));
   const minutes = Math.ceil(wait / 60);
@@ -991,12 +1383,14 @@ export function doorRateLimited(retryAfter, { session = false } = {}) {
    is one shared source of its own (`UNSTATED_SOURCE`, not a digest, so it never equals one). The address is read here,
    digested or handed to the store in a request's body, and dropped; it is never kept, logged or answered. */
 export const UNSTATED_SOURCE = "unstated";
+/** @param {RequestOrNot} req @returns {string | null} */
 function connectingAddress(req) {
   try {
     const a = req && req.headers && typeof req.headers.get === "function" ? req.headers.get("cf-connecting-ip") : null;
     return typeof a === "string" && a.trim() !== "" ? a.trim() : null;
   } catch { return null; }
 }
+/** @param {RequestOrNot} req @param {WorkerEnv | null | undefined} env @returns {Promise<string | null>} */
 export async function sourceOf(req, env) {
   const address = connectingAddress(req);
   if (address === null) return UNSTATED_SOURCE;
@@ -1013,7 +1407,9 @@ export async function sourceOf(req, env) {
    (`ok: true` with a string `source` is an answer; anything else, unreadable included, is not), and the store's own
    internal error is named in the log by its correlation id alone. `null` when there is no answer. */
 const CORRELATION = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+/** @param {string} address @param {WorkerEnv | null | undefined} env @returns {Promise<string | null>} */
 async function storeSource(address, env) {
+  /** @type {unknown} */
   let out = null;
   try {
     if (env && env.STORE && typeof env.STORE.get === "function") {
@@ -1022,11 +1418,13 @@ async function storeSource(address, env) {
       out = await r.json();
     }
   } catch { out = null; }
-  const source = out && typeof out === "object" && out.ok === true && out.result && typeof out.result === "object"
-    && typeof out.result.source === "string" && out.result.source !== "" ? out.result.source : null;
+  /* its own route's answer (`doorwindow`, window.mjs), read on the door's contract */
+  const source = out && typeof out === "object" && "ok" in out && out.ok === true && "result" in out && out.result
+    && typeof out.result === "object" && "source" in out.result && typeof out.result.source === "string"
+    && out.result.source !== "" ? out.result.source : null;
   if (source === null)
     console.warn(`admission: the caller's source was not read from the store; it is stamped null (correlation ${
-      out && typeof out === "object" && typeof out.correlation === "string" && CORRELATION.test(out.correlation) ? out.correlation : "none"})`);
+      out && typeof out === "object" && "correlation" in out && typeof out.correlation === "string" && CORRELATION.test(out.correlation) ? out.correlation : "none"})`);
   return source;
 }
 
@@ -1038,9 +1436,15 @@ async function storeSource(address, env) {
    else the body's); absent, the header of `req` alone. `background` marks a request the page makes on its own timer
    (credentials R71 (7)), so this read of the session is no activity; absent, the request's own `background=1`. The
    token itself goes nowhere but the session lookup's header (R20); the digest is all that is kept. */
+/** @param {RequestOrNot} req @returns {boolean} */
 const backgroundOf = (req) => {
-  try { return new URL(req.url).searchParams.get("background") === "1"; } catch { return false; }
+  try { return req ? new URL(String(req.url)).searchParams.get("background") === "1" : false; } catch { return false; }
 };
+/**
+ * @param {{req: RequestOrNot, env: AdmissionEnv | null, doAnswer: DoAnswer | null, credential: PresentedCredential | null,
+ *   background: boolean | null}} asked
+ * @returns {Promise<string | null>}
+ */
 async function liveSessionDigest({ req, env, doAnswer, credential, background }) {
   const t = (credential && typeof credential === "object" ? credential : presentedCredential({ req })).token;
   if (typeof t !== "string" || !SESSION_TOKEN_SHAPE.test(t) || typeof doAnswer !== "function") return null;
@@ -1067,11 +1471,25 @@ async function liveSessionDigest({ req, env, doAnswer, credential, background })
    written) or `{ source }` (the fingerprint the store answered, for the door's stamps; `null` when it could not be
    read). A window that cannot be read or written ADMITS the request (it fails open, so a fault in it never refuses a
    caller) and is named in the log by its correlation id only. `credential` and `background`, the door's (R27). */
+/**
+ * @param {Object} [asked]
+ * @param {RequestOrNot} [asked.req]
+ * @param {AdmissionEnv | null} [asked.env]
+ * @param {OpSpec | null} [asked.spec]
+ * @param {DoAnswer | null} [asked.doAnswer]
+ * @param {unknown} [asked.now] the instant in milliseconds the window judges at, passed on to the store
+ * @param {PresentedCredential | null} [asked.credential]
+ * @param {boolean | null} [asked.background]
+ * @param {string | null} [asked.op] the op asked, which the door hands on; read for nothing here
+ * @returns {Promise<DoorWindowVerdict>}
+ */
 export async function doorWindowGate({ req = null, env = null, spec = null, doAnswer = null, now = null,
                                        credential = null, background = null } = {}) {
   if (!spec || spec.classes !== null) return { source: null };
+  /** @type {StoreRead | null} */
   let out = null;
   try {
+    /** @type {{address: string | null, now?: unknown, session?: string}} */
     const body = { address: connectingAddress(req) };
     if (now !== null) body.now = now;
     if (spec.mutating === false) {
@@ -1095,10 +1513,13 @@ export async function doorWindowGate({ req = null, env = null, spec = null, doAn
 /* R22 (N703; K1875; DEC-165, DEC-166; credentials R44) — THE REFUSALS COUNTED IN THE SECURITY TALLY, and their kind.
    T41 (T41-59; N797, K2394; membership R123): `op=handlecheck` answered `NO_SUCH_INVITATION` is a refused key, as
    `invitelook`'s is; its own pause (`HANDLE_CHECK_PAUSED`) is membership's and is not counted. */
+/** @type {readonly string[]} */
 const CREDENTIAL_REFUSED_ANYWHERE = Object.freeze(["AI_CREDENTIAL_REVOKED", "AI_CREDENTIAL_EXPIRED", "MEMBER_TOKEN_RETIRED"]);
 /* The refusals whose credential names no member, whatever its shape: the retired key is the group's shared one (its
    64-hex shape is a session's, but it is nobody's). */
+/** @type {readonly (string | null)[]} */
 const NAMES_NO_MEMBER = Object.freeze(["MEMBER_TOKEN_RETIRED"]);
+/** @type {Readonly<Record<string, readonly string[]>>} */
 const CREDENTIAL_REFUSED_AT = Object.freeze({
   invitelook: Object.freeze(["NO_SUCH_INVITATION"]),
   enroll: Object.freeze(["NO_SUCH_INVITATION"]),
@@ -1106,38 +1527,47 @@ const CREDENTIAL_REFUSED_AT = Object.freeze({
   websiteinvite: Object.freeze(["WEBSITE_KEY_UNKNOWN"]),
   joinlinkinvite: Object.freeze(["NO_SUCH_JOIN_LINK"]),
 });
+/** @type {readonly string[]} */
 const RATE_REFUSED = Object.freeze(["DOOR_RATE_LIMITED", "WEBSITE_DAILY_CAP", "JOIN_LINK_DAILY_CAP"]);
 
 /* An answer's refusal code, however the door holds it: a refusal `{status, body}`, a body, or a relayed result. */
+/** @param {unknown} answer @returns {string | null} */
 function refusalCode(answer) {
   if (!answer || typeof answer !== "object") return null;
-  const b = answer.body && typeof answer.body === "object" ? answer.body : answer;
-  if (b.ok === true) return null;
-  const c = typeof b.code === "string" ? b.code : typeof b.reason === "string" ? b.reason : null;
+  const b = "body" in answer && answer.body && typeof answer.body === "object" ? answer.body : answer;
+  if ("ok" in b && b.ok === true) return null;
+  const c = "code" in b && typeof b.code === "string" ? b.code : "reason" in b && typeof b.reason === "string" ? b.reason : null;
   return c;
 }
 
 /* `presented`: what the refused request presented — the door's `presentedCredential` answer (`token`), and the agent
    credential's row when one was looked up (`cred`). It names a member when it is a session (a session token's shape)
    or an agent credential whose principal is a member; then no country is placed (DEC-166 (2)). */
+/** @param {unknown} presented @returns {boolean} */
 function namesMember(presented) {
   const p = presented && typeof presented === "object" ? presented : {};
-  const cred = p.cred && typeof p.cred === "object" ? p.cred : null;
-  if (cred && typeof cred.principal === "string" && cred.principal.startsWith("member:")) return true;
-  return typeof p.token === "string" && SESSION_TOKEN_SHAPE.test(p.token);
+  const cred = "cred" in p && p.cred && typeof p.cred === "object" ? p.cred : null;
+  if (cred && "principal" in cred && typeof cred.principal === "string" && cred.principal.startsWith("member:")) return true;
+  return "token" in p && typeof p.token === "string" && SESSION_TOKEN_SHAPE.test(p.token);
 }
 
 /* R22: the kind a refusal is counted as, or null for one that is not counted. Pure. */
+/**
+ * @param {{op?: unknown, answer?: unknown, presented?: unknown}} [refused] the op, the refusal as the door holds it, and
+ *   what the request presented (`token`, and `cred` when an agent credential was looked up)
+ * @returns {"rate" | "credential" | null}
+ */
 export function securityKindOf({ op = null, answer = null, presented = null } = {}) {
   const code = refusalCode(answer);
   if (!code) return null;
   if (RATE_REFUSED.includes(code)) return "rate";
   if (CREDENTIAL_REFUSED_ANYWHERE.includes(code)) return "credential";
-  if (typeof op === "string" && Object.hasOwn(CREDENTIAL_REFUSED_AT, op) && CREDENTIAL_REFUSED_AT[op].includes(code))
+  if (typeof op === "string" && Object.hasOwn(CREDENTIAL_REFUSED_AT, op) && (CREDENTIAL_REFUSED_AT[op] ?? []).includes(code))
     return "credential";
   /* an `aik-`-shaped credential no row knows: refused as no one (R7), counted as a refused key */
   const p = presented && typeof presented === "object" ? presented : {};
-  if (code === "NOT_AUTHENTICATED" && typeof p.token === "string" && AI_TOKEN_SHAPE.test(p.token) && !p.cred)
+  if (code === "NOT_AUTHENTICATED" && "token" in p && typeof p.token === "string" && AI_TOKEN_SHAPE.test(p.token)
+      && !("cred" in p && p.cred))
     return "credential";
   return null;
 }
@@ -1151,7 +1581,13 @@ export function securityKindOf({ op = null, answer = null, presented = null } = 
    the Worker's; without a store there is nowhere to write and nothing is sent. It answers `{ kind, country }`, what it
    counted, or `null` for a refusal not counted; a count that cannot be written is dropped (named in the log by
    correlation id only), it never throws and never changes the refusal. */
+/**
+ * @param {{op?: unknown, answer?: unknown, presented?: unknown, req?: RequestOrNot, env?: WorkerEnv | null,
+ *   doAnswer?: DoAnswer | null}} [refused] as `securityKindOf`'s, and the request, the Worker's env and the door's reader
+ * @returns {Promise<SecurityCount | null>}
+ */
 export async function securityTally({ op = null, answer = null, presented = null, req = null, env = null, doAnswer = null } = {}) {
+  /** @type {SecurityCount | null} */
   let counted = null;
   try {
     const kind = securityKindOf({ op, answer, presented });
@@ -1163,6 +1599,7 @@ export async function securityTally({ op = null, answer = null, presented = null
     if (env && env.STORE && typeof env.STORE.get === "function") {
       const asked = bioStore(env).fetch(new Request("http://do/securitycount", {
         method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(counted) }));
+      /** @type {StoreRead} */
       const out = typeof doAnswer === "function" ? await doAnswer(asked) : { answered: !!(await asked) };
       if (!out || !out.answered)
         console.warn(`admission: a security count was not written and is dropped (correlation ${
