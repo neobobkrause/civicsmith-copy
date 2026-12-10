@@ -88,6 +88,7 @@ export const setup = {
     const head = () => `<div class="mk-setuphead"><span class="mk-wordmark">${W("shell.mark")}</span>`
       + (named ? `<span class="grp">${E(named)}</span>` : id.group ? `<span class="muted">${E(id.group)}</span>` : "") + "</div>";
     const hosting = () => {
+      /** @type {string[]} */
       const p = [];
       for (let i = 1; i < 20; i++) { const k = "screen.hosting.s" + i; const t = W(k); if (t === k) break; p.push(`<p>${t}</p>`); }
       return `<details class="mk-details" id="hosting-control"><summary>${W("screen.hosting.heading")}</summary>${p.join("")}<p>${W("screen.hosting.guide")}</p></details>`;
@@ -157,6 +158,7 @@ export const setup = {
         : `${W("screen.group.hosting.now." + by, { date: { html: cs.date(cur.at) } })} ${E(String(cur.holders || ""))}`;
     };
 
+    /** @type {string[]} */
     const out = [];
     // R15: the lede ("Welcome… First, claim it") follows the claimed state: drawn only while the instance answers that
     // it is not yet claimed and no one here has claimed it

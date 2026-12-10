@@ -640,7 +640,7 @@ export async function open(id, { table = {}, session = { state: "none" }, fragme
     let req;
     try { req = a.send ? await a.send(view, el, cs) : { body: {} }; } catch (e) { throw new Error(`${id}: ${op}'s send threw: ${e instanceof Error ? e.message : undefined}`); }
     if (!req) return { sent: o.requests.slice(before), refused: false };
-    if ("refuse" in req && req.refuse) { o.refused = { key: req.refuse, text: said(req.refuse, req.fills) }; draw(); return { sent: o.requests.slice(before), refused: true }; }
+    if ("refuse" in req && req.refuse) { o.refused = { key: req.refuse, text: said(req.refuse, "fills" in req ? req.fills : undefined) }; draw(); return { sent: o.requests.slice(before), refused: true }; }
     const ans = await request(op, "body" in req ? req : {});
     if (ans.kind !== "ok") {
       const code = ans.kind === "refused" ? ans.code : undefined;

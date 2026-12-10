@@ -128,7 +128,7 @@ import { READS } from "./words.mjs";
  * @property {(script: string, version: null, o: {joined: boolean}) => void} wizard
  * @property {Me | null} me
  */
-/** How a session is handed to the shell. @typedef {{device: string, handle: string, stay?: boolean}} SignIn */
+/** How a session is handed to the shell: `stay` keeps the screen open, without opening the page kept. @typedef {{device: string, handle: string} | {device: string, handle: string, stay: boolean}} SignIn */
 /**
  * What a screen holds in the page's memory (`view.ui`), each part only on the screen named.
  * @typedef {Object} Ui
@@ -185,7 +185,7 @@ import { READS } from "./words.mjs";
 /** @typedef {{[name: string]: ReadSpec}} Reads */
 /**
  * What an act's `send` answers: the request, a refusal by key (with its fills), or nothing to send.
- * @typedef {{body: OpBody} | {refuse: string, fills?: Fills} | null} Sent
+ * @typedef {{body: OpBody} | {refuse: string} | {refuse: string, fills: Fills} | null} Sent
  */
 /** What an act's `done` answers: `stay` keeps the screen as drawn, without its re-reads; nothing reads them again. @typedef {{stay: boolean} | void} After */
 /**

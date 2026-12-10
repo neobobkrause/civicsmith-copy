@@ -30,6 +30,7 @@ export const forgot = {
     }
     out.push(cs.sec(S + "admin", `<p class="mk-note">${W(S + "admin.what")}</p>`));
     // the hosting account's way (R4): FORGOT_HELP's words, carried by key, for every visitor; never HOSTING_CONTROL
+    /** @type {string[]} */
     const help = [];
     for (let i = 1; i < 20; i++) { const k = S + "help.s" + i; const t = W(k); if (t === k) break; help.push(`<p class="mk-note">${t}</p>`); }
     out.push(cs.sec(S + "help.heading", help.join("")));
