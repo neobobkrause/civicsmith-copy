@@ -19,11 +19,16 @@ import { observationLogOf, ObservationLog } from "../observation-log/index.mjs";
 /** @import { InquiryHost } from "../inquiry/index.mjs" */
 /** @import { RunProductionsHost } from "../run-productions/index.mjs" */
 /** @import { BasisVersionsHost } from "../basis-versions/index.mjs" */
+/** The storage's SQL as this module reads it: its one count of the log's rows (`count(*) c`), read from its own query.
+ *  @typedef {{readonly exec: (query: string, ...bindings: unknown[]) => Iterable<{readonly c: number}>}} CountSql */
 /** The Durable Object's state the stats sight reads its owners' instances over: each owner's stated host, for every
- *  owner that states one as one kind, and the storage it counts the log's rows in.
- *  @typedef {RecordContext & InquiryHost & RunProductionsHost & BasisVersionsHost & DurableObjectState} StatsHost */
+ *  owner that states one as one kind, and the storage's SQL it counts the log's rows with.
+ *  @typedef {{readonly storage: {readonly sql: CountSql}} & RecordContext & InquiryHost & RunProductionsHost & BasisVersionsHost} StatsHost */
 /** One owner's figure source: its name, its figure names and its counts on `ctx` through the caller's sight.
  *  @typedef {readonly [string, readonly string[], (ctx: StatsHost, hid: Hid | null) => {readonly [figure: string]: number | null | undefined}]} OwnerCounts */
+
+/** @param v */
+const unstated = (v) => v;
 
 /* The name the stats source is registered under: this module's (it was `plane` while plane held the composition). */
 /** @type {string} */
@@ -37,8 +42,11 @@ export const STATS_SOURCE = "store-assembly";
 const OWNERS = Object.freeze([
   ["record-core", RecordCore.COUNT_KEYS, (ctx, hid) => recordOf(ctx).ownCounts(hid)],
   ["membership", Membership.COUNT_KEYS, (ctx, hid) => membershipOf(ctx).counts(hid)],
-  /* N783 (K2270): `projectOwnerVotes`, membership's until the split, project-roster's (its R17). */
-  ["project-roster", ProjectRoster.COUNT_KEYS, (ctx, hid) => projectRosterOf(ctx).counts(hid)],
+  /* N783 (K2270): `projectOwnerVotes`, membership's until the split, project-roster's (its R17). The caller's sight is
+     handed on as record-core hands it, its kind left unstated (ARCH, "A conversion leaves unstated what a provider cannot
+     yet take"): record-core's `Hid` states its bindings any SQLite value, project-roster's `counts` states fewer; it
+     waits on record-core and project-roster. */
+  ["project-roster", ProjectRoster.COUNT_KEYS, (ctx, hid) => projectRosterOf(ctx).counts(unstated(hid))],
   ["run-productions", RunProductions.COUNT_KEYS, (ctx, hid) => runProductionsOf(ctx).counts(hid)],
   ["inquiry", Inquiry.COUNT_KEYS, (ctx, hid) => inquiryOf(ctx).counts(hid)],
   ["observation-log", ObservationLog.COUNT_KEYS, (ctx, hid) => observationLogOf(ctx).counts(hid)],

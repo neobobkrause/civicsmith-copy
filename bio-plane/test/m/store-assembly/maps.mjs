@@ -100,12 +100,21 @@ import { questionExplorerOf } from "../../../src/question-explorer/index.mjs";
 /** @import { AssemblyHost, AssemblyEnv, RouteMap } from "../../../src/store-assembly/assemble.mjs" */
 /** @import { FixtureStore } from "./fixture.mjs" */
 /** A module's own ops map on a host for one request: the host, the address, the body and the bindings, as the assembled
- *  store's route map spreads it. @typedef {(c: AssemblyHost, u: URL, b: unknown, e: AssemblyEnv) => RouteMap} ModuleMap */
+ *  store's route map spreads it. The body is left unstated, as the assembled store's route map leaves it: the owners' maps
+ *  state the bodies they read each as its own kind (it waits on each owner whose map states one).
+ *  @typedef {(c: AssemblyHost, u: URL, b, e: AssemblyEnv) => RouteMap} ModuleMap */
+/* A value handed on as it is, its kind left unstated (ARCH, "A conversion leaves unstated what a provider cannot yet take"):
+   the bindings, for project-roster's ops (its fourth argument is not the bindings; it waits on project-roster), and
+   ratification's `publishSchedule`, for publish-schedule's ops (ratification states its `ScheduleServices`, publish-schedule
+   its class; it waits on ratification and publish-schedule). */
+/** @param v */
+const unstated = (v) => v;
+
 
 /** @type {Array<[string, ModuleMap]>} */
 export const MODULE_MAPS = [
   ["membership", (c, u, b, e) => membershipOps(membershipOf(c), u, b, e)],
-  ["project-roster", (c, u, b, e) => projectRosterOps(projectRosterOf(c), u, b, e)],   /* N783 (K2270): directly after membership's */
+  ["project-roster", (c, u, b, e) => projectRosterOps(projectRosterOf(c), u, b, unstated(e))],   /* N783 (K2270): directly after membership's */
   /* R40 (T48; ai-accounts R32): ai-accounts' map directly before credentials' */
   ["ai-accounts", (c, u, b, e) => aiAccountsOps(aiAccountsOf(c), u, b, e)],
   ["credentials", (c, u, b, e) => credentialsOps(credentialsOf(c), u, b, e)],
@@ -162,7 +171,7 @@ export const MODULE_MAPS = [
   /* R16 (T37; K2226): case-carriage's map, over the one instance publication's factory made */
   ["case-carriage", (c, u, b) => caseCarriageOps(publicationOf(c).caseCarriage, u, b)],
   /* R30 (N823): publish-schedule's map, over the one instance ratification's factory made */
-  ["publish-schedule", (c, u, b) => publishScheduleOps(ratificationOf(c).publishSchedule, u, b)],
+  ["publish-schedule", (c, u, b) => publishScheduleOps(unstated(ratificationOf(c).publishSchedule), u, b)],
   ["docket", (c, u, b) => docketOps(docketOf(c), u, b)],
   ["public-read", (c, u) => publicReadOps(publicReadOf(c), u)],
   ["project-stage", (c, u) => projectStageOps(projectStageOf(c), u)],
@@ -190,7 +199,7 @@ export const MODULE_MAPS = [
   ["action-replies", (c, u, b) => actionRepliesOps(actionRepliesOf(c), u, b)],   /* R34: after action-clocks' */
   /* R34 (T46; N935; local-facts R15): its own map, `grouprules` among it */
   ["local-facts", (c, u, b) => localFactsOps(localFactsOf(c), u, b)],
-  ["standards", (c, u, b) => standardsOps(standardsOf(c), u, b)],
+  ["standards", (c, u, b) => standardsOps(standardsOf(c, undefined), u, b)],
   ["conformance", (c, u, b) => conformanceOps(conformanceOf(c), u, b)],
   ["consequences", (c, u, b) => consequencesOps(consequencesModule(c), u, b)],
   ["filings", (c, u, b) => filingsOps(filingsOf(c), u, b)],

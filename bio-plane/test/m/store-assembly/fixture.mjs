@@ -36,6 +36,17 @@ export { assembleStore, STEP_ORDER, stepOrderFrom, FIRST_LAYER_11, namespaceOf }
  *  readonly before?: ((ctx: AssemblyHost, env: AssemblyEnv) => unknown) | null,
  *  readonly deliver?: ((owed: OwedRender) => unknown) | null}} FixtureOptions */
 
+/* A value handed on as it is, its kind left unstated (ARCH, "A conversion leaves unstated what a provider cannot yet take"):
+   the record-object binding's stand-in, whose `idFromName` answers the name itself (the platform's answers an id,
+   ai-runs' `RunsObjectId`, and its `get` a stub; the store asks neither), which would need a run-time change to the
+   stand-in; and the bindings handed to store-services' `askOnObject` and `draftOnObject`, whose `ObjectEnv` states
+   `AGENT_WORKER` as its own `AgentWorker`, where ai-runs' `RunsEnv`, which the store's bindings carry, states it as
+   ai-runs' `AgentWorkerBinding` (it waits on store-services and ai-runs), with the arguments a test hands them, which a
+   test may hand partial on purpose (store-services' `AskArgs` states `member` always named), and the read the draft is
+   handed, whose answer the assembled store states as any value (store-services' `RecordRead` states a read's answer). */
+/** @param v */
+const unstated = (v) => v;
+
 /** @param {unknown} v */
 const bind = (v) => (v === undefined ? null : typeof v === "boolean" ? (v ? 1 : 0) : v);
 /** @param {FixtureRow[]} rows */
@@ -105,7 +116,7 @@ export async function deployed(ctx, parts = GATE_PARTS) {
 export async function store({ db, env: extra, before = null, deliver = null } = {}) {
   const st = storage(db);
   /** @type {AssemblyEnv} */
-  const env = { STORE: { idFromName: (/** @type {string} */ n) => n }, ...(extra || {}) };
+  const env = { STORE: unstated({ idFromName: (/** @type {string} */ n) => n }), ...(extra || {}) };
   /* a test's own deps for a factory read on its first call only (K61), handed before construction */
   if (typeof before === "function") before(st.ctx, env);
   const a = assembleStore(st.ctx, env, { deliver });
@@ -114,9 +125,9 @@ export async function store({ db, env: extra, before = null, deliver = null } = 
   const s = {
     ...a,
     routes: (/** @type {URL} */ url, /** @type {unknown} */ body = null, /** @type {string | null} */ grant = null) => a.routes(url, body, grant),
-    ask: (/** @type {FixtureArgs | null | undefined} */ args) => askOnObject(st.ctx, env, args || {}),
-    draft: (/** @type {FixtureArgs | null | undefined} */ args) => draftOnObject(st.ctx, env, args || {},
-      { read: (/** @type {string} */ op, /** @type {{readonly [param: string]: string | number | boolean | null | undefined} | null | undefined} */ params) => a.read(op, params) }),
+    ask: (/** @type {FixtureArgs | null | undefined} */ args) => askOnObject(st.ctx, unstated(env), unstated(args || {})),
+    draft: (/** @type {FixtureArgs | null | undefined} */ args) => draftOnObject(st.ctx, unstated(env), unstated(args || {}),
+      { read: (/** @type {string} */ op, /** @type {{readonly [param: string]: string | number | boolean | null | undefined} | null | undefined} */ params) => unstated(a.read(op, params)) }),
     fetch: async (/** @type {Request} */ req) => a.dispatch(await traceStamped(req)),
   };
   /** @param {string} path @param {unknown} [body] */

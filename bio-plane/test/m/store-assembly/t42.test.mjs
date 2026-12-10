@@ -32,6 +32,7 @@ import { word } from "../../../src/setup-words/index.mjs";
 /** @import { AssemblyHost } from "../../../src/store-assembly/assemble.mjs" */
 /** @import { RecordCore } from "../../../src/record-core/index.mjs" */
 /** @import { PageRendered, Refusal as PixelRefusal } from "../../../../pdf-worker/src/pagepixels.mjs" */
+/** @import { ServedAccount } from "../../../src/ai-accounts/index.mjs" */
 
 /** An answer read member by member. @typedef {{readonly [member: string]: unknown}} Fields */
 /** A list the test reads. @typedef {readonly unknown[]} Items */
@@ -56,6 +57,14 @@ const must = (v, what) => {
   if (v === null || v === undefined) throw new TypeError(`${what} is absent`);
   return v;
 };
+/* A value handed on as it is, its kind left unstated (ARCH, "A conversion leaves unstated what a provider cannot yet take"):
+   the record-object binding's stand-in, whose `idFromName` answers the name itself (the platform's answers ai-runs'
+   `RunsObjectId`, and its `get` a stub; the store asks neither), case-account's two reads stood in by answers of the
+   test's own (`{ok, by}`), and the page renderer stood in by pages of the test's own (a media type and bytes, where
+   pdf-pixels' `PageRendered` states its page, route, size and more), each partial on purpose; each would need a
+   run-time change to the stand-in. */
+/** @param v */
+const unstated = (v) => v;
 /** A value the test matches or reads as text: a TypeError otherwise, as `assert.match` and `Buffer.from` throw for any other.
  *  @param {unknown} v @returns {string} */
 const text = (v) => {
@@ -131,7 +140,7 @@ function agentWorker(answer = (b) => ({ ok: true, engine: "claude-test", version
 /** @param {{testSet?: object | null, worker?: Binding | null, evidence?: Bucket, account?: boolean}} [options] */
 async function plane({ testSet = null, worker = null, evidence = bucket(), account = true } = {}) {
   const st = storage();
-  const env = { STORE: { idFromName: (/** @type {string} */ n) => n }, ACCOUNT_SEAL_SECRET: "a-long-seal-secret-for-the-t42-test", CAPTURES: evidence,
+  const env = { STORE: unstated({ idFromName: (/** @type {string} */ n) => n }), ACCOUNT_SEAL_SECRET: "a-long-seal-secret-for-the-t42-test", CAPTURES: evidence,
                 ...(worker ? { AGENT_WORKER: worker } : {}) };
   /* R40 (T46): a test's own set is ai-runs', handed through `assistantGateOf` before construction */
   if (testSet) assistantGateOf(st.ctx, { testSet });
@@ -243,8 +252,8 @@ test("R86 (was plane R35; T42; N839; K2656; control-plane R71): the owner map's 
   const ca = caseAccountOf(x.ctx), cau = caseAuthoringOf(x.ctx);
   /** @type {Array<[string, string, unknown]>} */
   const hit = [];
-  ca.accountDrafts = (q) => { hit.push(["account", "drafts", q && q.viewer]); return { ok: true, by: "case-account" }; };
-  ca.accountPropose = (q) => { hit.push(["account", "propose", q && q.viewer]); return { ok: true, by: "case-account" }; };
+  ca.accountDrafts = unstated((/** @type {{viewer?: unknown} | undefined} */ q) => { hit.push(["account", "drafts", q && q.viewer]); return { ok: true, by: "case-account" }; });
+  ca.accountPropose = unstated((/** @type {{viewer?: unknown} | undefined} */ q) => { hit.push(["account", "propose", q && q.viewer]); return { ok: true, by: "case-account" }; });
   /** @type {string[]} */
   const passThrough = [];
   for (const m of ["accountDrafts", "accountPropose"]) if (typeof cau[m] === "function") cau[m] = () => { passThrough.push(m); return { ok: true, by: "case-authoring" }; };
@@ -310,9 +319,9 @@ test("R57 (was plane R36): transcription({member, project, at}) answers the obje
   assert.deepEqual([tx.member, tx.project, tx.at], ["member:ann", "PROJ-1", "2026-10-11T06:00:00Z"]);
   const q = { owner: "member:ann", member: "member:ann", use: "transcribe", at: "2026-10-11T06:00:00Z" };
   assert.deepEqual(tx.useCheck(q), aiUseOf(x.ctx).useCheck(q));
-  assert.equal(tx.useCheck({ ...q, owner: "nobody" }).ok, false, "ai-use's own refusal, relayed");
+  assert.equal(must(tx.useCheck({ ...q, owner: "nobody" }), "the refusal").ok, false, "ai-use's own refusal, relayed");
   const d = await hold(x.evidence, SCAN);
-  const r = await tx.transcribe({ account: { ok: true, kind: "apikey", level: "member", key: SENTINEL }, capture_sha: d, store: "bio", pages: [0], use: "transcribe" });
+  const r = await tx.transcribe({ account: /** @type {ServedAccount} */ ({ ok: true, kind: "apikey", level: "member", key: SENTINEL }), capture_sha: d, store: "bio", pages: [0], use: "transcribe" });
   // fixtures-run: extraction transcribe-not-sent
   assert.deepEqual(r, { ok: false, reason: "AGENT_WORKER_UNBOUND" });
   assert.equal(x.evidence.calls.length, 0, "nothing read");
@@ -321,7 +330,7 @@ test("R57 (was plane R36): transcription({member, project, at}) answers the obje
   const y = await plane({ worker: agentWorker() });
   const dy = await hold(y.evidence, SCAN);
   const ty = transcriberOf(y.ctx, y.env).transcription({ member: "member:ann", project: null, at: "2026-10-11T06:00:00Z" });
-  await ty.transcribe({ account: { ok: true, kind: "apikey", level: "member", key: SENTINEL }, capture_sha: dy, pages: [0] });
+  await ty.transcribe({ account: /** @type {ServedAccount} */ ({ ok: true, kind: "apikey", level: "member", key: SENTINEL }), capture_sha: dy, pages: [0] });
   assert.equal(ty.act, `transcribe:${dy.slice(0, 16)}:2026-10-11T06:00:00Z`);
   assert.match(tx.act, /^[A-Za-z0-9._:-]{1,128}$/, "an act's id ai-use counts under");
   /* negative control: another act's transcription mints its own id */
@@ -370,7 +379,7 @@ test("R57 (was plane R36) (agent-worker R6, R63, R72; ai-use R1, R11): the AI pa
   assert.ok(raw.includes(SENTINEL));
   /* the answer as given; the secret is in no answer and no row */
   assert.equal(r.ok, true);
-  assert.deepEqual(r.pages, [{ page: 0, text: "the AI's words on page 0" }]);
+  assert.deepEqual(fields(r).pages, [{ page: 0, text: "the AI's words on page 0" }]);
   assert.ok(!JSON.stringify(r).includes(SENTINEL));
   const usage = x.rows(`SELECT * FROM ai_usage WHERE use='transcribe'`);
   assert.equal(usage.length, 1);
@@ -387,7 +396,7 @@ test("R57 (was plane R36): a project's account is counted under `project:<id>` a
   const x = await plane({ worker: ending });
   const d = await hold(x.evidence, SCAN);
   const tx = transcriberOf(x.ctx, x.env).transcription({ member: "member:ann", project: "PROJ-9", at: "2026-10-11T06:00:00Z" });
-  const r = await tx.transcribe({ account: { ok: true, kind: "apikey", level: "project", project: "PROJ-9", key: SENTINEL }, capture_sha: d, pages: [0] });
+  const r = await tx.transcribe({ account: /** @type {ServedAccount} */ ({ ok: true, kind: "apikey", level: "project", project: "PROJ-9", key: SENTINEL }), capture_sha: d, pages: [0] });
   assert.deepEqual([r.ok, r.reason], [false, "MODEL_SILENT"]);
   assert.deepEqual(fields(must(ending.seen[0], "the post")[1]).account, { kind: "apikey", level: "project", project: "PROJ-9", secret: SENTINEL, member: "member:ann", suggestions: false });
   assert.deepEqual(x.rows(`SELECT owner, use FROM ai_usage`).map((r) => [r.owner, r.use]), [["project:PROJ-9", "transcribe"]]);
@@ -395,7 +404,7 @@ test("R57 (was plane R36): a project's account is counted under `project:<id>` a
   const coded = await plane({ worker: agentWorker(() => ({ ok: false, code: "BAD_PAGES" })) });
   const dc = await hold(coded.evidence, SCAN);
   const rc = await transcriberOf(coded.ctx, coded.env).transcription({ member: "member:ann", at: "2026-10-11T06:00:00Z" })
-    .transcribe({ account: { ok: true, kind: "apikey", level: "group", key: SENTINEL }, capture_sha: dc, pages: [0] });
+    .transcribe({ account: /** @type {ServedAccount} */ ({ ok: true, kind: "apikey", level: "group", key: SENTINEL }), capture_sha: dc, pages: [0] });
   assert.deepEqual([rc.ok, rc.reason], [false, "BAD_PAGES"]);
   assert.equal(coded.rows(`SELECT * FROM ai_usage`).length, 0);
   /* silent: a throw, and an answer that is not JSON */
@@ -403,7 +412,7 @@ test("R57 (was plane R36): a project's account is counted under `project:<id>` a
     const y = await plane({ worker: w });
     const dy = await hold(y.evidence, SCAN);
     const ry = await transcriberOf(y.ctx, y.env).transcription({ member: "member:ann", at: "2026-10-11T06:00:00Z" })
-      .transcribe({ account: { ok: true, kind: "apikey", level: "member", key: SENTINEL }, capture_sha: dy, pages: [0] });
+      .transcribe({ account: /** @type {ServedAccount} */ ({ ok: true, kind: "apikey", level: "member", key: SENTINEL }), capture_sha: dy, pages: [0] });
     assert.deepEqual(ry, { ok: false, reason: "AGENT_WORKER_SILENT" });
     assert.equal(y.rows(`SELECT * FROM ai_usage`).length, 0);
   }
@@ -421,7 +430,7 @@ test("R57 (was plane R36) (K2611): the pages are rendered one at a time in ascen
     if (page === 4) return { ok: true, mediaType: "image/png", bytes: png(TRANSCRIBE_IMAGE_MAX_BYTES + 1) };
     if (page === 5) return { ok: true, mediaType: "image/png", bytes: png(TRANSCRIBE_IMAGE_MAX_BYTES) };
     return { ok: true, mediaType: "image/png", bytes: png(16) }; };
-  const out = await renderPages(new Uint8Array(1), [11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0, 0, -1, 1.5], render);
+  const out = await renderPages(new Uint8Array(1), [11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0, 0, -1, 1.5], unstated(render));
   assert.deepEqual(asked, [0, 1, 2, 3, 4, 5, 6, 7].map((p) => [p, true]), "ascending, each once, at most the cap, decodeDct");
   assert.equal(TRANSCRIBE_PAGES_MAX, 8);
   assert.deepEqual(out.map((p) => p.page), [0, 5, 6, 7]);
@@ -431,7 +440,7 @@ test("R57 (was plane R36) (K2611): the pages are rendered one at a time in ascen
   const x = await plane({ worker });
   const d = await hold(x.evidence, SCAN);
   const r = await transcriberOf(x.ctx, x.env).transcription({ member: "member:ann", at: "2026-10-11T06:00:00Z" })
-    .transcribe({ account: { ok: true, kind: "apikey", level: "member", key: SENTINEL }, capture_sha: d, pages: [5, 6] });
+    .transcribe({ account: /** @type {ServedAccount} */ ({ ok: true, kind: "apikey", level: "member", key: SENTINEL }), capture_sha: d, pages: [5, 6] });
   // fixtures-run: extraction transcribe-not-sent
   assert.deepEqual(r, { ok: false, reason: "NO_PAGE_RENDERED", refused: [{ page: 5, reason: "NO_SUCH_PAGE" },
                                                                      { page: 6, reason: "NO_SUCH_PAGE" }],
@@ -439,13 +448,13 @@ test("R57 (was plane R36) (K2611): the pages are rendered one at a time in ascen
   assert.equal(worker.seen.length, 0);
   /* K2684 (2): the capture's bytes absent from the evidence store: EVIDENCE_ABSENT, nothing posted */
   const gone = await transcriberOf(x.ctx, x.env).transcription({ member: "member:ann", at: "2026-10-11T06:00:00Z" })
-    .transcribe({ account: { ok: true, kind: "apikey", level: "member", key: SENTINEL }, capture_sha: "e".repeat(64), pages: [0] });
+    .transcribe({ account: /** @type {ServedAccount} */ ({ ok: true, kind: "apikey", level: "member", key: SENTINEL }), capture_sha: "e".repeat(64), pages: [0] });
   // fixtures-run: extraction transcribe-not-sent
   assert.deepEqual(gone, { ok: false, reason: "EVIDENCE_ABSENT" });
   assert.equal(worker.seen.length, 0);
   /* negative control: the same act on the held capture's page 0 is posted */
   await transcriberOf(x.ctx, x.env).transcription({ member: "member:ann", at: "2026-10-11T06:00:00Z" })
-    .transcribe({ account: { ok: true, kind: "apikey", level: "member", key: SENTINEL }, capture_sha: d, pages: [0] });
+    .transcribe({ account: /** @type {ServedAccount} */ ({ ok: true, kind: "apikey", level: "member", key: SENTINEL }), capture_sha: d, pages: [0] });
   assert.equal(worker.seen.length, 1);
 });
 
@@ -530,11 +539,11 @@ test("R58 (was plane R106) G126e: on a 24 MiB PDF and a 300-page scan the press 
     assert.ok(big.length > TRANSCRIBE_LOAD_MAX, `${what} is over the inline ceiling`);
     const gets = x.evidence.calls.filter((c) => c[0] === "get").length;
     const r = await transcriberOf(x.ctx, x.env).transcription({ member: "member:ann", at: "2026-10-24T06:00:00Z" })
-      .transcribe({ account: { ok: true, kind: "apikey", level: "member", key: SENTINEL }, capture_sha: d, pages });
+      .transcribe({ account: /** @type {ServedAccount} */ ({ ok: true, kind: "apikey", level: "member", key: SENTINEL }), capture_sha: d, pages });
     assert.equal(x.evidence.calls.filter((c) => c[0] === "get").length, gets, `${what}: the object is not loaded in the request`);
-    assert.deepEqual([r.ok, r.reason, r.asked, r.sent, r.owed, r.size, r.limit], [false, "NO_PAGE_RENDERED", pages, [], pages, big.length, TRANSCRIBE_LOAD_MAX], what);
-    assert.deepEqual(r.refused, pages.map((page) => ({ page, reason: OWED })), `${what}: each page named`);
-    const row = pendingOf(x.ctx).jobRow({ sha: d, kind: "ocr" });
+    assert.deepEqual([r.ok, r.reason, fields(r).asked, fields(r).sent, fields(r).owed, fields(r).size, fields(r).limit], [false, "NO_PAGE_RENDERED", pages, [], pages, big.length, TRANSCRIBE_LOAD_MAX], what);
+    assert.deepEqual(fields(r).refused, pages.map((page) => ({ page, reason: OWED })), `${what}: each page named`);
+    const row = must(pendingOf(x.ctx).jobRow({ sha: d, kind: "ocr" }), "the job row");
     assert.deepEqual([row.state, row.owed, row.detail.pages], ["queued", pages.length, pages], `${what}: what is left is owed as a job row`);
     const said = fields(await x.call(`/owedwork?sha=${d}`));
     assert.deepEqual(items(said.owed).map((e) => [fields(e).kind, fields(e).state]), [["ocr", "owed"]], `${what}: owedwork lists what is left`);
@@ -548,14 +557,14 @@ test("R58 (was plane R106) (control): a 3-page file under the ceiling is read in
   const d = await hold(x.evidence, SCAN);
   const pages = Array.from({ length: TRANSCRIBE_PAGES_MAX + 2 }, (_, i) => i);
   const r = await transcriberOf(x.ctx, x.env).transcription({ member: "member:ann", at: "2026-10-24T06:00:00Z" })
-    .transcribe({ account: { ok: true, kind: "apikey", level: "member", key: SENTINEL }, capture_sha: d, pages });
+    .transcribe({ account: /** @type {ServedAccount} */ ({ ok: true, kind: "apikey", level: "member", key: SENTINEL }), capture_sha: d, pages });
   assert.equal(r.ok, true, JSON.stringify(r).slice(0, 300));
-  assert.deepEqual(r.asked, pages);
-  assert.deepEqual(r.sent, items(fields(must(worker.seen[0], "the post")[1]).pages).map((p) => fields(p).page), "the pages filled are the pages sent, stated");
+  assert.deepEqual(fields(r).asked, pages);
+  assert.deepEqual(fields(r).sent, items(fields(must(worker.seen[0], "the post")[1]).pages).map((p) => fields(p).page), "the pages filled are the pages sent, stated");
   const beyond = pages.slice(TRANSCRIBE_PAGES_MAX);
-  assert.deepEqual(r.unread.filter((/** @type {unknown} */ f) => fields(f).reason === PAGES_MAX).map((/** @type {unknown} */ f) => fields(f).page), beyond, "named unread, never dropped");
+  assert.deepEqual(items(fields(r).unread).filter((/** @type {unknown} */ f) => fields(f).reason === PAGES_MAX).map((/** @type {unknown} */ f) => fields(f).page), beyond, "named unread, never dropped");
   assert.equal(Object.hasOwn(r, "refused"), false, "a posted answer carries no `refused` (T44)");
-  assert.deepEqual(r.owed, beyond);
-  assert.deepEqual(pendingOf(x.ctx).jobRow({ sha: d, kind: "ocr" }).detail.pages, beyond, "and owed as a job row");
+  assert.deepEqual(fields(r).owed, beyond);
+  assert.deepEqual(must(pendingOf(x.ctx).jobRow({ sha: d, kind: "ocr" }), "the job row").detail.pages, beyond, "and owed as a job row");
   assert.ok(x.evidence.calls.some((c) => c[0] === "head"), "the size is asked of the store's record, never by loading the object first");
 });

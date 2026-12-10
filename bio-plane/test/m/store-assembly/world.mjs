@@ -49,7 +49,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
  *  @typedef {Object} World
  *  @property {AssembledStore} store
  *  @property {AssemblyHost} ctx
- *  @property {SqlStorage} sql
+ *  @property sql the store's SQL storage, as the assembled store's state holds it (its kind left unstated, as the state's is)
  *  @property {WorldEnv} env
  *  @property {DatabaseSync} db
  *  @property {{readonly base: number, readonly copy: number}} timing
@@ -92,6 +92,14 @@ export const WORLD_FOUNDER_HANDLE = "founder";
 export const WORLD_INSTANCE_NAME = "town";
 
 /* ---- the platform: a Durable Object storage over node:sqlite ---- */
+
+/* A value handed on as it is, its kind left unstated (ARCH, "A conversion leaves unstated what a provider cannot yet take"):
+   the record-object binding's stand-in, whose `idFromName` answers the name itself (the platform's answers an id,
+   ai-runs' `RunsObjectId`, and its `get` a stub; the world's store asks neither), which would need a run-time change to the
+   stand-in; and an object the bucket's listing reads by a key of its own keys, which is held, though the language's `get`
+   states it possibly missing (a run-time change here would narrow it). */
+/** @param v */
+const unstated = (v) => v;
 
 /** @param {unknown} v */
 const bind = (v) => (v === undefined ? null : typeof v === "boolean" ? (v ? 1 : 0) : v);
@@ -261,7 +269,7 @@ export function memoryBucket(objects = new Map(/** @type {Array<[string, HeldObj
       const from = after ? keys.findIndex((k) => k > after) : 0;
       const page = from < 0 ? [] : keys.slice(from, from + limit);
       const truncated = from >= 0 && from + limit < keys.length;
-      return { objects: page.map((k) => headOf(k, objects.get(k))), truncated, ...(truncated ? { cursor: page[page.length - 1] } : {}),
+      return { objects: page.map((k) => headOf(k, unstated(objects.get(k)))), truncated, ...(truncated ? { cursor: page[page.length - 1] } : {}),
                delimitedPrefixes: [] };
     },
     /** @param {string} key @param {PutOptions} [opts] */
@@ -373,7 +381,7 @@ function baseOf(claimed, instanceName) {
     const t0 = performance.now();
     const db = new DatabaseSync(":memory:");
     const objects = new Map(/** @type {Array<[string, HeldObject]>} */ ([]));
-    const env = { STORE: { idFromName: (/** @type {string} */ n) => n }, CAPTURES: memoryBucket(objects), ...(instanceName === null ? {} : { INSTANCE_NAME: instanceName }), BIO_NOW_MS: WORLD_NOW };
+    const env = { STORE: unstated({ idFromName: (/** @type {string} */ n) => n }), CAPTURES: memoryBucket(objects), ...(instanceName === null ? {} : { INSTANCE_NAME: instanceName }), BIO_NOW_MS: WORLD_NOW };
     const { store } = await assembled(db, env);
     let founder = null;
     if (claimed) founder = await claimOver(store, { password: WORLD_PASSWORD, handle: WORLD_FOUNDER_HANDLE });
@@ -399,7 +407,7 @@ export async function storeWorld({ claimed = true, now = WORLD_NOW, env: extra =
   const db = new DatabaseSync(":memory:");
   db.deserialize(base.bytes);
   /** @type {WorldEnv} */
-  const env = { STORE: { idFromName: (/** @type {string} */ n) => n }, CAPTURES: memoryBucket(copyObjects(base.objects)), ...(instanceName === null ? {} : { INSTANCE_NAME: instanceName }), ...extra, BIO_NOW_MS: now };
+  const env = { STORE: unstated({ idFromName: (/** @type {string} */ n) => n }), CAPTURES: memoryBucket(copyObjects(base.objects)), ...(instanceName === null ? {} : { INSTANCE_NAME: instanceName }), ...extra, BIO_NOW_MS: now };
   const { ctx, store } = await assembled(db, env, { deliver, ...(releaseKeys ? { releaseKeys } : {}) });
   const copyMs = ms(t0);
   if (!printed) { printed = true; console.log(`storeWorld: base ${base.ms} ms, copy ${copyMs} ms`); }
