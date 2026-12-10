@@ -58,7 +58,7 @@ export { AI_RUNS_SCHEMA, AI_RUNS_TABLES } from "./schema.mjs";
 
 /** @import { JsonValue, JsonList, JsonRecord, Hid, MintExhausted } from "../record-core/index.mjs" */
 /** @import { Membership, SqlValue } from "../membership/index.mjs" */
-/** @import { StoreBinding, StoreEnv } from "../store-place.mjs" */
+/** @import { StoreEnv } from "../store-place.mjs" */
 /** @import { ManifestBundle, RerunAnswer } from "../bias/index.mjs" */
 /** @import { MigratedSurfacing } from "../inquiry/index.mjs" */
 /** @import { StepContext, Obj as PromotionPackage } from "../promotion/index.mjs" */
@@ -75,14 +75,14 @@ export { AI_RUNS_SCHEMA, AI_RUNS_TABLES } from "./schema.mjs";
 /**
  * The storage's SQL handle (`ctx.storage.sql`), the part this module uses: one statement run with its bindings, its rows
  * answered.
- * @typedef {{exec: (query: string, ...bindings: unknown[]) => Iterable<RunColumns, undefined, undefined>}} RunsSql
+ * @typedef {{readonly exec: (query: string, ...bindings: unknown[]) => Iterable<RunColumns, undefined, undefined>}} RunsSql
  */
 /**
  * A Durable Object's storage, as this module and the modules it opens over the same storage read it: its SQL, and the
- * transaction record-core runs (a test's stand-in may hold none).
- * @typedef {{sql: RunsSql, transactionSync?: <T>(fn: () => T) => T, storage?: undefined}} RunsStorage
+ * transaction record-core runs (a test's stand-in may hold none). Each member is read here and never written.
+ * @typedef {{readonly sql: RunsSql, readonly transactionSync?: <T>(fn: () => T) => T, readonly storage?: undefined}} RunsStorage
  */
-/** The record object's id as the runtime hands it (`ctx.id`, `STORE.idFromName`), compared by `equals`. @typedef {{equals: (other: RunsObjectId) => boolean}} RunsObjectId */
+/** The record object's id as the runtime hands it (`ctx.id`, `STORE.idFromName`), compared by `equals`, which is called and never written. @typedef {{readonly equals: (other: RunsObjectId) => boolean}} RunsObjectId */
 /**
  * The Durable Object's state this module is made for (K61): its storage, and the object's own id where the runtime
  * gives one (a suite's private instance has none).
@@ -91,15 +91,24 @@ export { AI_RUNS_SCHEMA, AI_RUNS_TABLES } from "./schema.mjs";
 /** An HTTP answer, the members this module reads. @typedef {{ok: boolean, status: number, json: () => Promise<unknown>}} RunsResponse */
 /** The record object a name reaches (`STORE.get`): answers a request. @typedef {{fetch: (url: string) => Promise<RunsResponse>}} RunsStoreStub */
 /**
+ * The record-object binding (`STORE`) as this module's code reads it: `idFromName` only after a `typeof` check (with
+ * none, R18's dispatch says it could not name the namespace), its id being the host's own, handed only to `equals` of the
+ * object's own id and back to `get`; `get` only inside a `try` (with none, the credential record is silent). Neither is
+ * written.
+ * @typedef {{readonly idFromName?: (name: string) => unknown, readonly get?: (id: never, options?: {locationHint: string}) => RunsStoreStub}} RunsStoreBinding
+ */
+/**
  * The `agent-worker` service binding (I8): answers the dispatch of a segment.
  * @typedef {{fetch: (url: string, init: {method: string, headers: {[name: string]: string}, body: string}) => Promise<RunsResponse>}} AgentWorkerBinding
  */
 /**
  * The Worker environment this module reads (K61): the record-object binding and its place, `agent-worker`'s binding, the
  * instance `ai` credential (read by runtime-limits' `instanceAiCredential`), the lease and the dispatch wait overrides,
- * the test-instance pair (R78), and bias' bindings, which it hands on; each absent where not bound.
+ * the test-instance pair (R78), bias' bindings, which it hands on, and the store's clock (`BIO_NOW_MS`: the instant a
+ * world is pinned at, in milliseconds, which every instant a run's open, tick, close and dispatch read comes from where
+ * it is set, as `ai-use` R17 reads its period); each absent where not bound.
  * @typedef {Object} RunsEnv
- * @property {StoreBinding<RunsObjectId, RunsStoreStub>} [STORE]
+ * @property {RunsStoreBinding} [STORE]
  * @property {unknown} [STORE_LOCATION]
  * @property {unknown} [STORE_GENERATION]
  * @property {AgentWorkerBinding} [AGENT_WORKER]
@@ -110,6 +119,7 @@ export { AI_RUNS_SCHEMA, AI_RUNS_TABLES } from "./schema.mjs";
  * @property {unknown} [INSTANCE_NAME]
  * @property {unknown} [BIAS_DEBT_DELAY_MS]
  * @property {unknown} [BIAS_DEBT_BATCH]
+ * @property {unknown} [BIO_NOW_MS]
  */
 /**
  * In-process wiring (never the wire or `env`): each module's own instance, else its factory on this `ctx`; for a module
@@ -208,7 +218,7 @@ export { AI_RUNS_SCHEMA, AI_RUNS_TABLES } from "./schema.mjs";
 /**
  * The one exit's arguments (R14, R31): what the caller says stopped the run (`offered`), the condition, the instant,
  * whether the lease lapsed, and whether the budget rows are read when nothing is offered.
- * @typedef {{run: string | null | undefined, offered?: unknown, condition?: string | null, at: string, expired?: boolean, derive?: boolean}} TerminateArgs
+ * @typedef {{run: string | null | undefined, offered?: unknown, condition?: unknown, at: string, expired?: boolean, derive?: boolean}} TerminateArgs
  */
 /** R85: one subject a search half names. @typedef {{id: string, extent: string | null, kind: "leg" | "cited"}} RunSubject */
 /** R85: what a run's search should look at. @typedef {{items: RunSubject[], truncated: boolean}} RunSubjects */
@@ -285,6 +295,7 @@ export { AI_RUNS_SCHEMA, AI_RUNS_TABLES } from "./schema.mjs";
  * @property {undefined} [deployed]
  * @property {undefined} [bound]
  * @property {undefined} [whose]
+ * @property {undefined} [ok]
  */
 /**
  * `open`'s answer: started; refused; or refused by `ai-accounts` (its refusal relayed as it came, in its own kind).
@@ -405,7 +416,8 @@ export { AI_RUNS_SCHEMA, AI_RUNS_TABLES } from "./schema.mjs";
  * @typedef {Object} CloseArgs
  * @property {string | null} [run]
  * @property {unknown} [bound] the bound or ending that stopped the run
- * @property {string | null} [condition]
+ * @property {unknown} [condition] none (null, absent or empty), or a value whose text (`String(condition)`) is a kind of
+ *   the observation log's condition vocabulary, as its `checkCondition` reads it (C-22.4); any other is refused
  * @property {string | null} [at]
  * @property {unknown} [actor]
  * @property {RunViewer} [viewer]
@@ -1101,6 +1113,21 @@ export class AiRuns {
   /** @param {number} ms @returns {string} */
   static #aiIso(ms) { return stampInstant("second", ms); }
 
+  /** R10, R12, R52, R83 (ARCH's decision "ai-runs counts usage on the store's clock", 10 Dec 2026; `ai-use` R17's order): the
+   *  instant a run's open, tick, close and dispatch read when the caller hands none, in milliseconds: the store's
+   *  `env.BIO_NOW_MS` where it is set (a world whose clock is pinned), else the wall clock. So a run's lease, and the use
+   *  it hands `ai-use`, are dated on the clock `ai-use` reads its period on.
+   *  @returns {number}
+   *  @bound the answer: milliseconds since the epoch, zero or more */
+  #nowMs() {
+    const raw = this.env.BIO_NOW_MS;
+    if (raw !== undefined && raw !== null && raw !== "") {
+      const v = Number(raw);
+      if (Number.isFinite(v) && v >= 0) return v;
+    }
+    return Date.now();
+  }
+
   /** Append ONE run-log observation. **THE FOLD** (`OBSERVATION-LOG-DESIGN.md`
    *  §4.4): `ai_run_log`'s rows ARE rows of `observations` with
    *  `authority_kind = run`, `authority = <run>`, `actor_class = machine`. This
@@ -1281,6 +1308,7 @@ export class AiRuns {
        (`src/observation-log/vocabulary.mjs`), never a copy, so a kind that file removes cannot keep being emitted here. */
     const badCondition = checkCondition(condition, CONDITION_KINDS);
     if (badCondition) return { run, found: true, terminated: false, ...badCondition };
+    const kept = /** @type {string | null} C-22.4 passed it: none, or a value whose text is a kind's key, which is that text wherever the log's writer and the store's SQL take it */ (condition);
 
     const stoppedByBound = Object.prototype.hasOwnProperty.call(RUN_BOUNDS, bound);
     const rollup = this.#aiRunSearchState(run, stoppedByBound);
@@ -1304,7 +1332,7 @@ export class AiRuns {
            from ONE read (REC-100; see `#aiRunSearchState`). */
         ...rollup,
         governed: false,
-        condition,
+        condition: kept,
         bound,
         detail: stoppedByBound
           ? localize("ai-runs.index.the_run_stopped_because_the", "the run stopped because the '{bound}' bound was reached ({v1})", { bound: String(bound), v1: String(/** @type {Words} */ (RUN_BOUNDS)[bound]) })
@@ -1331,10 +1359,10 @@ export class AiRuns {
       this.sql.exec(
         `UPDATE ai_runs SET status = ?, updated = ?, stopped_bound = ?, stopped_condition = ?, stopped_at = ?
          WHERE run = ?`,
-        status, at, bound, condition, at, run);
+        status, at, bound, kept, at, run);
       return { run, found: true, terminated: true,
                status,
-               bound, condition, state, at };
+               bound, condition: kept, state, at };
     });
     /* R73: a step-run's ending ties what it produced to its step (steps R9's `recordProduct`) and, for the run's own
        system step, ends it as steps R5 allows a machine, after the run's own ending has committed. A member's step a run
@@ -1682,7 +1710,7 @@ export class AiRuns {
               /* REC-139: WHOSE SIGHT the report's project count is taken in, stamped server-side
                  beside `actor` and read only by `#aiRunProjectGate`'s stated count. */
               viewer = null } = {}) {
-    const nowMs = at ? Date.parse(at) : Date.now();
+    const nowMs = at ? Date.parse(at) : this.#nowMs();
     const now = AiRuns.#aiIso(nowMs);
     /* `started`, deliberately NOT `opened`. When this was written, REC-58's
        consumer walk (`test/case-opened.test.mjs`, since deleted) swept the
@@ -2256,7 +2284,7 @@ export class AiRuns {
               /* REC-152: the caller's PRINCIPAL, stamped server-side by `control-plane` in the form the open
                  stamps `principal_plane` in — never a caller's word. */
               caller = null } = {}) {
-    const nowMs = at ? Date.parse(at) : Date.now();
+    const nowMs = at ? Date.parse(at) : this.#nowMs();
     const now = AiRuns.#aiIso(nowMs);
     /** @type {RunRow | null} */
     const row = this.#one(`SELECT * FROM ai_runs WHERE run = ?`, run);
@@ -2461,7 +2489,7 @@ export class AiRuns {
     const row = this.#one(`SELECT run, status, mode, context_type, context_id, principal_plane, principal_claude,
                                   principal_claude_ref, step FROM ai_runs WHERE run = ?`, out.run);
     if (!row || row.status !== "running") return out;
-    const iso = AiRuns.#aiIso(args.at ? Date.parse(args.at) : Date.now());
+    const iso = AiRuns.#aiIso(args.at ? Date.parse(args.at) : this.#nowMs());
     /** @type {SegmentDispatch} */
     let dispatch;
     try {
@@ -2505,7 +2533,7 @@ export class AiRuns {
   async close({ run, bound = null, condition = null, at = null, actor = null, viewer = null,
                /* REC-152: the caller's PRINCIPAL, stamped server-side — see `aiRunTick`. */
                caller = null } = {}) {
-    const now = at ? AiRuns.#aiIso(Date.parse(at)) : AiRuns.#aiIso(Date.now());
+    const now = at ? AiRuns.#aiIso(Date.parse(at)) : AiRuns.#aiIso(this.#nowMs());
     /* PL-18 / DEC-63 — THE GATE, AND IT IS HERE RATHER THAN IN
        `#aiRunTerminate` FOR A REASON WORTH STATING: that function is the ONE
        exit and the REAPER goes through it too. A run killed mid-flight is
@@ -3080,7 +3108,7 @@ export class AiRuns {
    *  `x-civicsmith-member-ref` and nowhere else; the mint carries the run's `project` when it has one. */
   /** @param {DispatchMemberArgs} [args] @returns {Promise<DispatchMemberAnswer>} */
   async dispatchMemberRun({ run = null, by = null, viewer = null, at = null, trace = null, memberRef = null } = {}) {
-    const iso = AiRuns.#aiIso(at ? Date.parse(at) : Date.now());
+    const iso = AiRuns.#aiIso(at ? Date.parse(at) : this.#nowMs());
     const id = run == null ? "" : String(run).trim();
     const sight = viewer == null || viewer === "" ? by : viewer;
     /** @type {RunHeld | null} */
