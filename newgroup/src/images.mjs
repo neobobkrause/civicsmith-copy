@@ -33,7 +33,7 @@ import { IMAGE_UNPINNED, imageWhy, lacksOf } from "./steps/index.mjs";
 export function partsLeftOut(containers) {
   /** @type {PartLeftOut[]} */
   const out = [];
-  for (const c of Array.isArray(containers) ? containers : []) {
+  for (const c of containers ?? []) {
     const why = imageWhy(c && c.image);
     /* R57: a member whose absence names nothing the assistant lacks is not listed. */
     if (why && !out.some((o) => o.member === c.member) && lacksOf(c.member)) out.push({ member: c.member, why });
@@ -41,13 +41,17 @@ export function partsLeftOut(containers) {
   return out;
 }
 
-/** @type {{ readonly [c: string]: string }} the entity each character the pages escape is written as */
-const ENTITY = Object.freeze({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" });
+/**
+ * The entity each character the pages escape is written as.
+ * @param {string} c one of & < > " '
+ * @returns {string}
+ */
+const entity = (c) => (c === "&" ? "&amp;" : c === "<" ? "&lt;" : c === ">" ? "&gt;" : c === '"' ? "&quot;" : "&#39;");
 /**
  * @param {unknown} s
  * @returns {string}
  */
-const escText = (s) => String(s).replace(/[&<>"']/g, (c) => ENTITY[c] ?? c);
+const escText = (s) => String(s).replace(/[&<>"']/g, entity);
 
 /* R23, R76 (T46; DEC-329 (7i)): what each part left out provides, why it is left out and what your team's Civicsmith then
    lacks, each read by key. */

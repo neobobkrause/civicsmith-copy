@@ -45,13 +45,17 @@ export const publisherFooter = () => `<p class="muted ng-small publisher">${PUBL
    page carries: the stylesheet, the installer's layout, and an icon that loads nothing. */
 export const ASSET_PREFIX = "/app/assets/";
 export const STYLESHEET = `${ASSET_PREFIX}civicsmith.css`;
-/** @type {{ readonly [c: string]: string }} the entity each character the pages escape is written as */
-const ENTITY = Object.freeze({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" });
+/**
+ * The entity each character the pages escape is written as.
+ * @param {string} c one of & < > " '
+ * @returns {string}
+ */
+const entity = (c) => (c === "&" ? "&amp;" : c === "<" ? "&lt;" : c === ">" ? "&gt;" : c === '"' ? "&quot;" : "&#39;");
 /**
  * @param {unknown} s
  * @returns {string}
  */
-const escText = (s) => String(s).replace(/[&<>"']/g, (c) => ENTITY[c] ?? c);
+const escText = (s) => String(s).replace(/[&<>"']/g, entity);
 /* A key's sentence as a script's string literal (R19: `<` never closes the element it rides in). */
 /**
  * @param {string} s
@@ -356,7 +360,7 @@ ${guideReady() ? GUIDE_SCRIPT : ""}
 export const VERSION_RE = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/;
 /**
  * @param {unknown} v
- * @returns {v is string}
+ * @returns {boolean}
  */
 export const versionOk = (v) => typeof v === "string" && v.length <= 32 && VERSION_RE.test(v);
 
@@ -439,7 +443,7 @@ ${publisherFooter()}
  * @param {unknown} version the release chosen, or anything else for the page that says none was
  * @returns {string}
  */
-export const updateHtml = (version) => !versionOk(version) ? noReleaseHtml() : `${pageHead(UPDATE_TITLE, { description: word("installer.update.page.description", { version }) })}
+export const updateHtml = (version) => !(typeof version === "string" && versionOk(version)) ? noReleaseHtml() : `${pageHead(UPDATE_TITLE, { description: word("installer.update.page.description", { version }) })}
 <body class="cs">
 <main class="cs-frame ng">
 ${pageMark("update")}
@@ -483,7 +487,7 @@ export const UPDATE_HTML = updateHtml(null);
 /* ------------------------------------------------------------------ R62, R65: an account that already holds a Civicsmith */
 
 /**
- * @param {BeginChoice} o
+ * @param {unknown} o what a choice's `POST /begin` carries
  * @returns {string}
  */
 const attr = (o) => escText(JSON.stringify(o));
@@ -498,14 +502,6 @@ ${c.unknown.map((u) => `<p class="small exists-unknown">${escText(u)}</p>`).join
 /* R62 (DEC-282): the page drawn when `fresh` finds a copy, after nothing was created or changed: what is already here
    (R63), then the three ways on. Each is a new `POST /begin` carrying the choice, after a new consent on Cloudflare's own page
    (the installer keeps no token). `copies` are describeCopy's answers (account.mjs); `version` the release an update installs. */
-/**
- * @typedef {Object} BeginChoice what a choice's `POST /begin` carries
- * @property {string} mode
- * @property {string} [slug]
- * @property {string | null} [version]
- * @property {boolean} [alongside]
- * @property {string} [account]
- */
 /**
  * @typedef {Object} HeldCopy a copy the account holds, as describeCopy draws it, with what the installer adds
  * @property {string} slug

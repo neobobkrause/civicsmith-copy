@@ -12,13 +12,17 @@
  * keys, so a list that does not yet hold the design's rows leaves the first page as it was (the keys are listed in the job record). */
 import { word, hasWord } from "./words.mjs";
 
-/** @type {{ readonly [c: string]: string }} the entity each character the pages escape is written as */
-const ENTITY = Object.freeze({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" });
+/**
+ * The entity each character the pages escape is written as.
+ * @param {string} c one of & < > " '
+ * @returns {string}
+ */
+const entity = (c) => (c === "&" ? "&amp;" : c === "<" ? "&lt;" : c === ">" ? "&gt;" : c === '"' ? "&quot;" : "&#39;");
 /**
  * @param {unknown} s
  * @returns {string}
  */
-const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ENTITY[c] ?? c);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, entity);
 
 /** @type {readonly string[]} */
 export const GUIDE_STEPS = Object.freeze(["account", "plan", "storage", "signin"]);
