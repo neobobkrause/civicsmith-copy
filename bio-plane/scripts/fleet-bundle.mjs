@@ -150,6 +150,25 @@ import { parseJsonc } from "./jsonc.mjs";   /* R11: the module's one reader */
  * @property {boolean} [wholeWordTable] R38: it carries the whole word table
  */
 /** A member with a `bundle` block. @typedef {FleetMember & {bundle: BundleBlock}} BundledMember */
+/**
+ * What `buildMember` reads of a member's `bundle` block, member-relative: its entry, its outfile, its externals (absent:
+ * `DEFAULT_EXTERNAL`) and its R2 override (a boolean overrides R2's rule). It writes none of them.
+ * @typedef {{readonly entry: string, readonly outfile: string, readonly external?: readonly string[], readonly ascii?: unknown}} BuildBundle
+ */
+/**
+ * What `buildMember` reads of a member, and writes none of: its directory, absolute (the build's working directory),
+ * its bundle block, and the two marks R2's and R38's rules read (`marker`, present for a discovered fleet member;
+ * `wholeWordTable`, R38). A `BundledMember` is one; so is a descriptor that is no fleet member (the standalone case
+ * checker's).
+ * @typedef {{readonly abs: string, readonly bundle: BuildBundle, readonly marker?: FleetMarker, readonly wholeWordTable?: boolean}} BuildTarget
+ */
+
+/** R5: the member with its `bundle` block, as `writeMember` takes it, or null where it declares none (a container member
+ *  with no bundle, R24). The answer is a copy of the member's fields, never the member itself.
+ *  @param {FleetMember} member @returns {BundledMember | null} */
+export function bundledMember(member) {
+  return member.bundle ? { ...member, bundle: member.bundle } : null;
+}
 
 /** The message of a caught error. @param {unknown} e @returns {string | undefined} */
 const messageOf = (e) => (e instanceof Error ? e.message : undefined);
@@ -1069,9 +1088,13 @@ export const asciiOptions = () => ({ charset: ASCII_RECIPE.charset, legalComment
   minifyWhitespace: ASCII_RECIPE.minifyWhitespace, supported: { "template-literal": false } });
 
 /** Does this member's bundle get the pure-ASCII recipe? */
-/** @type {(member: FleetMember | null | undefined) => boolean} */
-export const asciiOf = (member) =>
+/** What R2's rule reads of a member: its bundle's override and its two marks.
+ *  @typedef {{readonly bundle?: {readonly ascii?: unknown} | null, readonly marker?: unknown, readonly wholeWordTable?: boolean}} AsciiMarks */
+/** @type {(member: AsciiMarks | null | undefined) => boolean} */
+const asciiFor = (member) =>
   member && member.bundle && typeof member.bundle.ascii === "boolean" ? member.bundle.ascii : !!(member && (member.marker || member.wholeWordTable));
+/** @type {(member: FleetMember | null | undefined) => boolean} */
+export const asciiOf = (member) => asciiFor(member);
 
 const NON_ASCII = /[^\x00-\x7f]/gu;
 const HAS_NON_ASCII = /[^\x00-\x7f]/;
@@ -1145,6 +1168,11 @@ export function asciiOutput(bytes) {
 /** @typedef {MemberOptions | MemberOptions & AsciiOptions} RecipeOptions */
 /** @param {BundledMember} member @returns {RecipeOptions} */
 export function optionsFor(member) {
+  return recipeOptions(member);
+}
+
+/** The recipe's options for whatever `buildMember` builds. @param {BuildTarget} member @returns {RecipeOptions} */
+function recipeOptions(member) {
   const b = member.bundle;
   /** @type {MemberOptions} */
   const options = {
@@ -1158,7 +1186,7 @@ export function optionsFor(member) {
     external: [...(b.external || DEFAULT_EXTERNAL)],
     metafile: true,
   };
-  return asciiOf(member) ? { ...options, ...asciiOptions() } : options;
+  return asciiFor(member) ? { ...options, ...asciiOptions() } : options;
 }
 
 /** @param {string} p */
@@ -1361,7 +1389,7 @@ export function wordKeysOf(source, where, { index = false } = {}) {
 
 /** R38 trims the bundle of a fleet member (one a `fleet-member.json` enrols, which `discoverMembers` marks). The plane
  *  (`wholeWordTable`) and any other descriptor handed to `buildMember` (the standalone case checker's) carry the table whole. */
-/** @param {FleetMember} member */
+/** @param {{readonly marker?: unknown, readonly wholeWordTable?: boolean}} member */
 const trimsWords = (member) => !!member.marker && !member.wholeWordTable;
 /** @param {string} p */
 const isWordRows = (p) => WORD_ROWS_PATH.test(p);
@@ -1385,6 +1413,13 @@ const wordRowsPlugin = (contents) => ({
  *  and the table is left whole. */
 /** @param {FleetMember} member @param {BuildResult<{metafile: true}>} probe @returns {Promise<KeptWords | null>} */
 export async function keptWordRows(member, probe) {
+  return keptRowsOf(member, probe);
+}
+
+/** R38's rows for whatever `buildMember` builds: it reads the member's directory and its two marks.
+ *  @param {{readonly abs: string, readonly marker?: unknown, readonly wholeWordTable?: boolean}} member
+ *  @param {BuildResult<{metafile: true}>} probe @returns {Promise<KeptWords | null>} */
+async function keptRowsOf(member, probe) {
   const paths = Object.keys(probe.metafile.inputs);
   const rowsInput = paths.find(isWordRows);
   if (!trimsWords(member) || !rowsInput) return null;
@@ -1425,20 +1460,20 @@ export async function keptWordRows(member, probe) {
 export const wordsManifest = (w) => !w ? {} : w.rows === "all" ? { words: "all", wordSites: w.sites } : { words: { rows: w.rows, sha256: w.sha256 } };
 
 /** Build one member. `write: false` (the default) NEVER touches the tree. */
-/** @param {BundledMember} member @param {{write?: boolean, mutateEntry?: string | null}} [options] @returns {Promise<Built>} */
+/** @param {BuildTarget} member @param {{write?: boolean, mutateEntry?: string | null}} [options] @returns {Promise<Built>} */
 export async function buildMember(member, { write = false, mutateEntry = null } = {}) {
   /* R38: which word rows this member's bundle carries (null: the whole table, or none reachable). */
   /** @type {KeptWords | null} */
   let words = null;
   if (trimsWords(member)) {
-    const probe = await build({ ...optionsFor(member), write: false, logLevel: "silent", plugins: [wordRowsPlugin(WORD_STUB)] });
-    words = await keptWordRows(member, probe);
+    const probe = await build({ ...recipeOptions(member), write: false, logLevel: "silent", plugins: [wordRowsPlugin(WORD_STUB)] });
+    words = await keptRowsOf(member, probe);
   }
   /** @type {Plugin[]} */
   const plugins = words && words.text ? [wordRowsPlugin(words.text)] : [];
   /* Silent: a failure arrives as the thrown error, never as stray stderr. */
   /** @type {RecipeOptions & {write: false, logLevel: "silent", plugins: Plugin[]}} */
-  const opts = { ...optionsFor(member), write: false, logLevel: "silent", plugins };   /* esbuild never writes: R2's pass runs on the bytes first */
+  const opts = { ...recipeOptions(member), write: false, logLevel: "silent", plugins };   /* esbuild never writes: R2's pass runs on the bytes first */
   /* The independence proof's hook, and the ONLY way anything mutates a source
      here: an in-memory suffix on the ENTRY's contents. Nothing on disk moves.
      **A CALLER MUST PASS SOMETHING THAT SURVIVES THE BUILD.** esbuild STRIPS
@@ -1460,7 +1495,7 @@ export async function buildMember(member, { write = false, mutateEntry = null } 
   const res = await build(opts);
   const output = res.outputFiles[0];
   let bytes = Buffer.from(/** @type {NonNullable<typeof output>} esbuild hands back one output for one entry */ (output).contents);
-  if (asciiOf(member)) bytes = asciiOutput(bytes);
+  if (asciiFor(member)) bytes = asciiOutput(bytes);
   if (write) {
     mkdirSync(join(member.abs, dirname(member.bundle.outfile)), { recursive: true });
     writeFileSync(join(member.abs, member.bundle.outfile), bytes);
