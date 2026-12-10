@@ -42,6 +42,9 @@
  *               `reading.dialect` through `readingDialect` below. An entry
  *               without the slot makes no decoding choice and the reading
  *               carries no dialect key.
+ *   cellsIn(partsOrBytes, query) -> the cells of one sheet's range  OPTIONAL
+ *               Only a sheet entry carries one (`xlsx`, `ods`, `csv`): the typed
+ *               cells of the rows and columns asked for, or its own refusal.
  *
  * Doctrine carried from the axes already built (I7):
  *   - MAGIC BYTES FIRST, content type second. A source's declared Content-Type
@@ -72,25 +75,102 @@ import { localize } from "./setup-words/index.mjs";
  * @property {string[]} signals why, in words
  */
 
+/** @import { DocxPartsResult, DocxStructure, DocxText, ActiveCarried, ReadFailure } from "./docx.mjs" */
+/** @import { XlsxPartsResult, XlsxStructure, XlsxText, CellsInResult } from "./formats-xlsx.mjs" */
+/** @import { PptxPartsResult, PptxStructure, PptxText } from "./pptx.mjs" */
+/** @import { PartsResult as OdfPartsResult, OdtStructure, OdsStructure, OdpStructure, OdtText, OdsText, OdpText, ActiveItem as OdfActiveItem, ImagesPart, ProjectionFailure, CellsInAnswer as OdsCellsAnswer } from "./odf.mjs" */
+/** @import { CsvParts, PartsFailure as CsvPartsFailure, CsvStructure, CsvText, CsvFailure, Dialect, CellsAnswer as CsvCellsAnswer, SizeMarker as CsvSizeMarker } from "./csv-reader/index.mjs" */
+/** @import { PdfStructure } from "./pdfstructure.mjs" */
+/** @import { ArchiveListing } from "./ooxml.mjs" */
+
 /**
- * A container walk, a structure or a text read: an entry's own work, called by a
- * caller with bytes (or a `parts` answer), answering the entry's own object at
- * once or later. An entry's options are of its own kind, which the registry does
- * not know; a caller that passes them reads the entry's own module.
- * @typedef {(input: unknown, opts?: never) => object | Promise<object>} EntrySlot
+ * A slot of an entry as it is handed to `registerFormat`: a container walk, a structure
+ * or a text read, the entry's own work. Its input and its options are of the entry's own
+ * kind, which the registry never reads and does not check (R3 asks only for a function).
+ * @typedef {(input: never, opts?: never) => object | Promise<object>} EntrySlot
  */
 
 /**
- * One format's entry (I7): its key, its detect, and its container walk, structure
- * and text, each of which may be absent, null or undefined (R3). The registry holds it as it was
- * handed in and writes none of its members; an entry may carry members of its own
- * beside these.
+ * An entry as `registerFormat` takes it (R1 to R5): its key, its detect, and its
+ * container walk, structure and text, each of which may be absent, null or undefined
+ * (R3). The registry holds it as it was handed in and writes none of its members; an
+ * entry may carry members of its own beside these (the csv entry's `dialect`, a sheet
+ * entry's `cellsIn`).
  * @typedef {{
  *   readonly format: string,
  *   readonly detect: (bytes: unknown, contentType: unknown) => Detection | null,
  *   readonly parts?: EntrySlot | null | undefined,
  *   readonly structure?: EntrySlot | null | undefined,
  *   readonly text?: EntrySlot | null | undefined
+ * }} EntryGiven
+ */
+
+/**
+ * What a caller hands an entry's `structure` and `text` beside the input; each entry
+ * reads those it knows (the sheet entries `inlineCellsMax`, every windowed read `yieldNow`).
+ * @typedef {Object} EntryOptions
+ * @property {number} [inlineCellsMax] bytes of the cells' JSON a whole read lists; past it the cells are held
+ * @property {unknown} [yieldNow] awaited between windows when it is a function; anything else is no yield
+ */
+
+/**
+ * What the roster's `parts` answer (R23): each entry's own container walk, read or refused.
+ * @typedef {DocxPartsResult | XlsxPartsResult | PptxPartsResult | OdfPartsResult | CsvParts | CsvPartsFailure | ArchiveListing} PartsAnswer
+ */
+
+/** The picture entries' one unread page (R29, R30). @typedef {{page: number, reason: string, font: null, codes: string, count: number}} PictureMarker */
+/**
+ * A picture entry's structure (R29, R30): one page with no text layer.
+ * @typedef {Object} PictureStructure
+ * @property {true} ok
+ * @property {number} pages
+ * @property {{document: string, pages: {page: number, text: string, undetermined: PictureMarker[]}[], undetermined: PictureMarker[], counts: {chars: number, undetermined: number}}} text
+ */
+/** A picture entry's refusal of bytes without its signature (R29, R30). @typedef {{ok: false, container: string, reason: string}} PictureRefusal */
+
+/**
+ * What the roster's `structure` answer (R23): each entry's own I2 structure, or its refusal.
+ * @typedef {PictureStructure | PictureRefusal | PdfStructure
+ *   | (DocxStructure & ActiveCarried) | (XlsxStructure & ActiveCarried) | (PptxStructure & ActiveCarried) | ReadFailure
+ *   | (OdtStructure & {active: OdfActiveItem[]}) | (OdsStructure & {active: OdfActiveItem[]}) | (OdpStructure & {active: OdfActiveItem[]}) | ProjectionFailure
+ *   | CsvStructure | CsvFailure} StructureAnswer
+ */
+
+/**
+ * What the roster's `text` answer (R23): each entry's own I2 text, or its refusal.
+ * @typedef {DocxText | XlsxText | PptxText | ReadFailure
+ *   | (OdtText & {active: OdfActiveItem[]} & ImagesPart) | (OdsText & {active: OdfActiveItem[]} & ImagesPart) | (OdpText & {active: OdfActiveItem[]} & ImagesPart) | ProjectionFailure
+ *   | CsvText | CsvFailure} TextAnswer
+ */
+
+/**
+ * What a sheet entry's `cellsIn` is asked for: the sheet by its name or its 0-based
+ * place, and the rows, columns and number of cells wanted.
+ * @typedef {Object} CellsAsk
+ * @property {string | number} [sheet]
+ * @property {number} [fromRow]
+ * @property {number} [toRow]
+ * @property {number} [fromCol]
+ * @property {number} [toCol]
+ * @property {number} [maxCells]
+ */
+
+/** What the roster's `cellsIn` answer: the sheet entries' own cells, or their refusal. @typedef {CellsInResult | OdsCellsAnswer | CsvCellsAnswer | {ok: false, why: string} | CsvSizeMarker} CellsInAnswer */
+
+/**
+ * One format's entry (I7) as the registry hands it back: its key, its detect, and the
+ * slots a caller dispatches to. `structure` and `text` take the bytes, or what the same
+ * entry's `parts` answered; a slot of the roster takes any value and refuses, in its own
+ * answer, what it cannot read. The answers are the built-in roster's own kinds (R23); an
+ * entry registered beside the roster answers its own.
+ * @typedef {{
+ *   readonly format: string,
+ *   readonly detect: (bytes: unknown, contentType: unknown) => Detection | null,
+ *   readonly parts?: ((bytes: unknown) => PartsAnswer | Promise<PartsAnswer>) | null | undefined,
+ *   readonly structure?: ((partsOrBytes: unknown, opts?: EntryOptions) => StructureAnswer | Promise<StructureAnswer>) | null | undefined,
+ *   readonly text?: ((partsOrBytes: unknown, opts?: EntryOptions) => TextAnswer | Promise<TextAnswer>) | null | undefined,
+ *   readonly dialect?: (bytes: unknown) => Dialect | null,
+ *   readonly cellsIn?: (partsOrBytes: unknown, query?: CellsAsk) => Promise<CellsInAnswer>
  * }} FormatEntry
  */
 
@@ -119,8 +199,9 @@ import { localize } from "./setup-words/index.mjs";
 const REGISTRY = new Map(/** @type {[string, FormatEntry][]} */ ([]));
 
 /**
- * @param {FormatEntry} entry
- * @returns {FormatEntry} the same object, unchanged
+ * @template {EntryGiven} E
+ * @param {E} entry
+ * @returns {E} the same object, unchanged
  * @throws {Error} when the entry names no format, has no detect, or a slot is not a function or null, or the format is held
  */
 export function registerFormat(entry) {
@@ -134,7 +215,9 @@ export function registerFormat(entry) {
   }
   if (REGISTRY.has(entry.format))
     throw new Error(`format "${entry.format}" is already registered; unregister it first`);
-  REGISTRY.set(entry.format, entry);
+  /* Held under the roster's kinds (R23): the registry reads no slot's input or answer, and an entry
+     registered beside the roster answers its own. */
+  REGISTRY.set(entry.format, /** @type {FormatEntry} */ (entry));
   return entry;
 }
 
@@ -262,7 +345,7 @@ async function detectRange(src, ct, nm) {
   const got = await src.readRange(0, Math.min(size, HEAD_MAX));
   const head = got instanceof Uint8Array && got.length ? got : null;
   if (!head) return afterBytes(null, ct, nm);
-  if (size <= HEAD_MAX) return detectFormat(head, ct, nm);
+  if (size <= HEAD_MAX) return detect(head, ct, nm);
   /** @type {{ok: boolean, format?: string, signals: string[]} | null} ooxml's discriminate answer, the parts read here */
   let container = null;
   for (const entry of REGISTRY.values()) {
@@ -282,14 +365,24 @@ async function detectRange(src, ct, nm) {
 }
 
 /**
+ * `detectFormat`'s forms: a range source is answered later; bytes in hand, or none, at
+ * once; a value whose form is not known where it is handed in, either way.
+ * @typedef {((bytes: RangeSource, contentType?: unknown, name?: unknown) => Promise<Detection>)
+ *   & ((bytes?: Uint8Array | null, contentType?: unknown, name?: unknown) => Detection)
+ *   & ((bytes?: unknown, contentType?: unknown, name?: unknown) => Detection | Promise<Detection>)} DetectFormat
+ */
+
+/**
  * Which format a document is (R9 to R13, R31, R32). Each argument counts only in
- * its own form; anything else counts as not provided.
- * @param {unknown} [bytes] a `Uint8Array`, or a `RangeSource` (then the answer is a Promise)
- * @param {unknown} [contentType] a non-empty string
- * @param {unknown} [name] a non-empty string
+ * its own form; anything else counts as not provided: `bytes` a `Uint8Array`, or a
+ * `RangeSource` (then the answer is a Promise), `contentType` and `name` each a
+ * non-empty string.
+ * @param {unknown} [bytes]
+ * @param {unknown} [contentType]
+ * @param {unknown} [name]
  * @returns {Detection | Promise<Detection>}
  */
-export function detectFormat(bytes, contentType, name) {
+function detect(bytes, contentType, name) {
   if (isRangeSource(bytes)) {
     const ct = typeof contentType === "string" && contentType ? contentType : null;
     const nm = typeof name === "string" && name ? name : null;
@@ -306,6 +399,11 @@ export function detectFormat(bytes, contentType, name) {
   }
   return afterBytes(b, ct, nm);
 }
+
+/* The one function under its three forms: which form answers is decided by `isRangeSource`
+   on the value in hand, which no stated type of one function can follow. */
+/** @type {DetectFormat} */
+export const detectFormat = /** @type {DetectFormat} */ (detect);
 
 /* ------------------------------------------------------------------ *
  * The entries. HTML and PDF — the two formats the plane already spoke,
