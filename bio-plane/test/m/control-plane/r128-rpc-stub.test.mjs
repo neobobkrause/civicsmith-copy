@@ -7,6 +7,8 @@ import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { Miniflare } from "miniflare";
 import { fileURLToPath } from "node:url";
+import { at } from "./harness.mjs";
+/** @import { Json } from "./harness.mjs" */
 
 const CLOCK = fileURLToPath(new URL("../../../src/control-plane/phase-clock.mjs", import.meta.url));
 const DOOR = fileURLToPath(new URL("../../../src/control-plane/index.mjs", import.meta.url));
@@ -43,11 +45,11 @@ after(async () => { await mf.dispose(); });
 
 test("R128 (K5131): an RPC method called through the phase clock's wrapped stub answers, and fetch is still clocked", async () => {
   const res = await mf.dispatchFetch("http://plane.test/");
-  const body = await res.json();
+  const body = /** @type {Json} the test's own worker's answer, JSON as it writes it (R2, case 6) */ (await res.json());
   assert.equal(res.status, 200, JSON.stringify(body));
-  assert.deepEqual(body.a, { op: "readtranslate", question: "what is the budget?", n: 21, twice: 42 });
-  assert.equal(body.b, "ABC");
-  assert.equal(body.c, "object:/acquire");
+  assert.deepEqual(at(body, "a"), { op: "readtranslate", question: "what is the budget?", n: 21, twice: 42 });
+  assert.equal(at(body, "b"), "ABC");
+  assert.equal(at(body, "c"), "object:/acquire");
 });
 
 /* The walker's case (WALK-FINAL-09 R80, row `readtranslate`): the door itself, in workerd, asking the object's `draft` RPC method through the clocked environment. */
@@ -89,5 +91,5 @@ test("R128 (K5131): `op=readtranslate` through the door answers the object's dra
   const text = await res.text();
   assert.equal(res.status, 200, text);
   assert.ok(!/PLANE_INTERNAL_ERROR/.test(text), text);
-  assert.equal(JSON.parse(text).ok, true, text);
+  assert.equal(at(/** @type {Json} the door's own answer (R2, case 6) */ (JSON.parse(text)), "ok"), true, text);
 });
