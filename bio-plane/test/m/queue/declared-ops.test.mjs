@@ -7,6 +7,31 @@ import assert from "node:assert/strict";
 import { declaredOpHolds } from "../../declared-ops.mjs";
 import { DECLARED_OPS, queueOps } from "../../../src/queue/index.mjs";
 import { world, NOW } from "./world.mjs";
+/** @import { DisposeAnswer, PlainRefusal } from "../../../src/queue/index.mjs" */
+/** @import { QueueRefusal } from "../../../src/queue/checks.mjs" */
+/** @import { JsonValue, JsonRecord, PerItemRefusal, PerItemOutcome } from "../../../src/record-core/index.mjs" */
+
+/**
+ * A set's refusal, with the items it retained, failing loudly on any other answer. Membership's refusals of a project
+ * carry open fields of any kind, so they are told apart by the project they name, which a set's refusal names nowhere.
+ * @param {DisposeAnswer} r
+ * @returns {PlainRefusal | QueueRefusal | PerItemRefusal}
+ */
+function setRefusalOf(r) {
+  if (r.ok || "project" in r || !("items" in r)) assert.fail(`not a set's refusal: ${JSON.stringify(r).slice(0, 300)}`);
+  return r;
+}
+/**
+ * The first item a set's refusal retained, failing loudly where it names none.
+ * @param {JsonValue | PerItemOutcome[] | undefined} items
+ * @returns {JsonRecord | PerItemOutcome}
+ */
+function firstRetained(items) {
+  if (!Array.isArray(items)) assert.fail(`no items: ${JSON.stringify(items)}`);
+  const first = items[0];
+  if (typeof first !== "object" || first === null || Array.isArray(first)) assert.fail(`no first item: ${JSON.stringify(items)}`);
+  return first;
+}
 
 const sameCode = (x, y) => x && y && x.ok === y.ok && (x.code ?? x.reason) === (y.code ?? y.reason);
 const words = (v) => (v == null ? "" : typeof v === "string" ? v : JSON.stringify(v));
@@ -110,6 +135,7 @@ test("R92 control: a set whose items carry no reason is refused whole, the reaso
   const answer = queueOps(w.q, url, { items: [{ project: "PRJ-1", finding: "FINDING::stance-changed-here-not-elsewhere::INQ-1::PRJ-1" }],
                                        to: "dismissed", decidedBy: "alice" }).proposedispose();
   assert.equal(answer.ok, false);
-  assert.equal(answer.applied, 0);
-  assert.equal(answer.items[0].reason, "NO_REASON");
+  const set = setRefusalOf(answer);
+  assert.equal(set.applied, 0);
+  assert.equal(firstRetained(set.items).reason, "NO_REASON");
 });
