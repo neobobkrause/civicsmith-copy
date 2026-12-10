@@ -12,7 +12,7 @@ async function sessions() {
   const w = await storeWorld();
   return { w, founder: await w.signIn("founder"), dev: await w.signIn("dev") };
 }
-const section = (o, key) => all(o.tree, (e) => e.tag === "section" && all(e, (h) => h.tag === "h2").some((h) => textOf(h) === said(key)))[0];
+const section = (o, /** @type {string} */ key) => all(o.tree, (e) => e.tag === "section" && all(e, (h) => h.tag === "h2").some((h) => textOf(h) === said(key)))[0];
 const rowsOf = (sec) => all(sec, (e) => e.tag === "div" && /\bcs-row\b/.test(e.attrs.class || ""));
 
 test("R59 the glossary draws the title and its sub-line, how a term explains itself, two groups of terms each with its name and its definition, the states and the note about a document's own terms", async () => {
@@ -36,17 +36,21 @@ test("R59 what each state allows: one row for each of the sixteen item states, i
   const rows = rowsOf(section(a, "screen.glossary.states.heading"));
   assert.equal(rows.length, 16);
   STATES.forEach((k, i) => {
-    const t = textOf(rows[i]).replace(/\s+/g, " ");
+    const row = rows[i];
+    assert.ok(row, `${k}'s row is drawn`);
+    const t = textOf(row).replace(/\s+/g, " ");
     assert.ok(t.includes(said("state.item." + k + ".name")), `${k}'s name`);
     assert.ok(t.includes(said("state.item." + k + ".means")), `${k}'s meaning`);
     assert.ok(t.includes(said("state.item." + k + ".can")), `${k} can`);
     if (hasWord("state.item." + k + ".cannot")) assert.ok(t.includes(said("state.item." + k + ".cannot")), `${k} cannot`);
     else assert.ok(!/cannot/.test(t), `${k} holds no cannot`);
     // each state is a chip that explains itself (interface-shell R95: the kit's `cs.stateChip` covers all sixteen): its name, and what it means
-    const chips = all(rows[i], (e) => /\bmk-chip\b/.test(e.attrs.class || ""));
+    const chips = all(row, (e) => /\bmk-chip\b/.test(e.attrs.class || ""));
     assert.equal(chips.length, 1, `${k} is a chip`);
-    assert.equal(textOf(chips[0]).trim(), said("state.item." + k + ".name"));
-    assert.ok(chips[0].attrs["data-tip"].includes(said("state.item." + k + ".means").slice(0, 20)), `${k}'s chip explains`);
+    const chip = chips[0];
+    assert.ok(chip, `${k}'s chip is drawn`);
+    assert.equal(textOf(chip).trim(), said("state.item." + k + ".name"));
+    assert.ok(chip.attrs["data-tip"].includes(said("state.item." + k + ".means").slice(0, 20)), `${k}'s chip explains`);
   });
 });
 

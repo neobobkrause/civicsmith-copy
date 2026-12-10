@@ -15,8 +15,10 @@ import { DOCKET } from "./docket.mjs";
 import { DOCKET_PUBLIC } from "./docket-public.mjs";
 import { DOORBELL } from "./doorbell.mjs";
 import { REVIEW_OUTSIDE } from "./review-outside.mjs";
+/** @import { WordRow } from "../setup-words/rows.mjs" */
 
-/** R24 (K3366): the module holds no sentence of its own, so it has no rows of its own: every word is a key of `setup-words`. */
+/** R24 (K3366): the module holds no sentence of its own, so it has no rows of its own: every word is a key of `setup-words`.
+ *  @type {readonly WordRow[]} */
 export const SCREEN_WORDS = Object.freeze([]);
 export { SCREEN_KEYS };
 
