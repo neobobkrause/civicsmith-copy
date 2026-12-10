@@ -54,12 +54,15 @@ test("R1 (N13, N364, N379; K566, K723, K757, K784, K1674): the map this module a
      yet say so, so the null is handed on unstated (ARCH #72, 10 Dec 2026: "A conversion leaves unstated what a provider cannot yet take") */
   /** @type {any} */
   const noSources = null;
-  const want = new Set([...own(queueOps), ...own(tasksOps), ...own(affordancesOps), ...Object.keys(sourcesOps(noSources, URL0, null)),
+  /* tasks' map likewise (its stated `Tasks` parameter does not yet say it lists with none), handed on unstated, as the door hands it */
+  /** @type {any} */
+  const tasksOpsUnstated = tasksOps;
+  const want = new Set([...own(queueOps), ...own(tasksOpsUnstated), ...own(affordancesOps), ...Object.keys(sourcesOps(noSources, URL0, null)),
     "signerregister", "signerrevoke", "wizardrefusaltally", "aigrantadmit", "aikeptaway", "subscriptionconnected", "reauthdue", "askceiling", "askusage", "askcheck",
     "groupdescriptiondraft", "writinghelp", "translationdraft", "inboxpullfile"]);
   assert.deepEqual(new Set(Object.keys(mine)), want);
   for (const [op, f] of Object.entries(mine)) assert.equal(typeof f, "function", op);
-  assert.ok(own(tasksOps).includes("checkrequest") && own(queueOps).length > 0 && own(affordancesOps).length > 0);
+  assert.ok(own(tasksOpsUnstated).includes("checkrequest") && own(queueOps).length > 0 && own(affordancesOps).length > 0);
 });
 
 test("R1 (N379, K566): the record store's door dispatches sources' own map — each of its routes, the no-account knockerconsent included, answers sources' own words through R1's envelope, never `unknown op`; the stamps it reads are the query's", async () => {
@@ -154,9 +157,11 @@ async function drafts() {
   const setup = instanceSetupOf(r.ctx), tr = translationsOf(r.ctx);
   /** @type {unknown[]} */
   const firstAsked = [];
+  /* the wrappers receive what the door hands translations, which it hands on unstated until translations states the direction and
+     keys its own refusal checks (ARCH #72, 10 Dec 2026: "A conversion leaves unstated what a provider cannot yet take") */
   const realFirst = tr.translationDraftRefusal.bind(tr), realDraft = tr.translationDraft.bind(tr);
-  tr.translationDraftRefusal = (/** @type {unknown} */ args) => { firstAsked.push(args); return realFirst(args); };
-  tr.translationDraft = (/** @type {unknown} */ args) => { seen.push(["translationdraft", args]); return realDraft(args); };
+  tr.translationDraftRefusal = (/** @type {any} */ args) => { firstAsked.push(args); return realFirst(args); };
+  tr.translationDraft = (/** @type {any} */ args) => { seen.push(["translationdraft", args]); return realDraft(args); };
   const reads = { account: 0, use: 0 };
   /** @type {unknown[]} */
   const asked = [];
