@@ -7,9 +7,11 @@ import { boot, ok, refusedIn, silent, ADMIN } from "../interface-shell/harness.m
 import { interfacePage } from "../../../src/interface-shell/index.mjs";
 import { SCREEN_WORDS } from "../../../src/screens-inquiry/index.mjs";
 import { open, storeWorld, WORLD_FOUNDER_HANDLE, main, plane, says, word, SCREENS, P, Q, D, SHA, BASIS, READING, PROJECT_QUESTIONS, DOCUMENT_MD, inquiryMd } from "./fixtures.mjs";
+import { SHELL_SCREENS } from "./shell.mjs";
 
 const RUN = "RUN-" + "b".repeat(16);
 const text = (el) => el.textContent;
+/** @param {string} key */
 const section = (p, key) => main(p).querySelectorAll("section").find((s) => s.querySelector("h2").textContent === word(key));
 const heads = (p) => main(p).querySelectorAll("section").map((s) => s.querySelector("h2").textContent);
 
@@ -49,11 +51,11 @@ const worldOf = async ({ own = false, key = false } = {}) => {
   }
   return { world, admin, ann, project, doc, id };
 };
-/** The page of `subject` as `as` reads it over the world's door (`plane` overrides only the ops it names), the dock opened. */
+/** The page of `subject` as `as` reads it over the world's door (`plane` overrides only the ops it names), the dock opened.
+ *  @param {string} subject */
 async function dock(w, subject, extra = {}, as = w.ann) {
   const screen = /^PROJ-/.test(subject) ? "project" : /^INFO-/.test(subject) ? "document" : "question";
-  const { door, session } = w.world.boot(as);
-  const p = await boot({ screens: SERVING, door, session, path: `/app/${screen}/${subject}`, ...(Object.keys(extra).length ? { plane: extra } : {}) });
+  const p = await boot({ screens: SERVING, ...w.world.boot(as), path: `/app/${screen}/${subject}`, ...(Object.keys(extra).length ? { plane: extra } : {}) });
   await p.settle();
   await p.click(p.root().querySelector('.cs-mast [data-shell="dock"]'));
   await p.settle();
@@ -114,6 +116,7 @@ const projectView = (plans) => ({ subject: P, ui: { plans }, data: {}, me: { han
 const PROJECT = SCREENS.find((s) => s.id === "project");
 
 test("R18 a plan opened in the project is a reference link to the plan screen, with the plan as subject; opening one sends nothing", () => {
+  /** @type {string[][]} */
   const refs = [];
   const html = PROJECT.render(kit(refs, (kind, id, label) => `<a class="cs-ref" href="/app/${kind}/${id}" data-nav>${label}</a>`),
     projectView([{ id: "PLAN-2026-0003", title: "Pothole options" }]));
@@ -122,6 +125,7 @@ test("R18 a plan opened in the project is a reference link to the plan screen, w
 });
 
 test("R18 R52 controls: a project with no plan still lists the plan kind (with the project as subject); a kind the shell does not link is drawn plain, never as a bare card", async () => {
+  /** @type {string[][]} */
   const none = [];
   PROJECT.render(kit(none, () => ""), projectView([]));
   assert.ok(none.some((r) => r[0] === "plan" && r[1] === P), "R52 (1): the first plan can be made");
@@ -142,7 +146,7 @@ test("R19 the module holds no copy of a words.json word, and none spelled \"labe
 /* projectai draws screens-settings' AI account panel (R14, `view.parts`); its classes are that module's (its R20), so a
    stand-in that draws nothing leaves only this module's own */
 function noPanel() { return ""; }
-const OWN_ONLY = SCREENS.map((s) => (s.id === "projectai" ? { ...s, parts: { ...s.parts, aiPanel: noPanel } } : s));
+const OWN_ONLY = SHELL_SCREENS.map((s) => (s.id === "projectai" ? { ...s, parts: { ...s.parts, aiPanel: noPanel } } : s));
 
 test("R20 the module's real screens compose under interface-shell R56: every class they draw is one a served stylesheet defines", () => {
   assert.equal(typeof interfacePage(OWN_ONLY), "string");
@@ -154,12 +158,13 @@ test("R20 every labelled field is drawn with cs.field: no screen draws cs-form o
   /* the AI account screen over the real project: her key held and on, as the page's panel reads it */
   const w = await worldOf({ key: true });
   const ai = async () => {
-    const { door, session } = w.world.boot(w.ann);
-    const p = await boot({ screens: OWN_ONLY, door, session, path: "/app/projectai/" + w.project });
+    const p = await boot({ screens: OWN_ONLY, ...w.world.boot(w.ann), path: "/app/projectai/" + w.project });
     await p.settle();
     return p;
   };
-  for (const [path, real] of [["/app/project/" + P, false], ["/app/question/" + Q, false], ["/app/document/" + D, false], ["/app/projectai/" + w.project, true]]) {
+  /** @type {Array<[string, boolean]>} */
+  const pages = [["/app/project/" + P, false], ["/app/question/" + Q, false], ["/app/document/" + D, false], ["/app/projectai/" + w.project, true]];
+  for (const [path, real] of pages) {
     const m = main(real ? await ai() : await open(path, { boot: { screens: OWN_ONLY } }));
     assert.equal(m.querySelectorAll(".cs-form").length, 0, path);
     for (const l of m.querySelectorAll("label")) assert.ok(String(l.parentElement.getAttribute("class")).split(/\s+/).includes("cs-field"), `${path}: ${l.textContent}`);
@@ -177,16 +182,15 @@ test("R20 over an empty fixture no section is drawn empty and no count is drawn 
   const held = await world.recipes.hold(ann, "Policy memo", "The Director shall repair each reported pothole within seven days.", pid);
   const qid = (await world.recipes.question(ann, pid, { title: "Seven days", text: "Do crews repair each pothole within seven days?", legs: [], draw: true })).id;
   const pageOf = async (path, screens) => {
-    const { door, session } = world.boot(ann);
-    const p = await boot({ screens: screens || SCREENS, door, session, path });
+    const p = await boot({ screens: screens || SCREENS, ...world.boot(ann), path });
     await p.settle();
     return p;
   };
   const project = await pageOf("/app/project/" + pid);
   const question = await pageOf("/app/question/" + qid);
   const document = await pageOf("/app/document/" + held.bundle);
-  for (const [p, absent] of [[project, ["screen.project.draw.head"]], [question, ["screen.question.against.head", "screen.question.waits.head"]],
-                             [document, ["screen.document.people.head", "screen.document.versions.head", "screen.document.backlinks.head", "screen.document.unread.head"]]]) {
+  for (const { p, absent } of [{ p: project, absent: ["screen.project.draw.head"] }, { p: question, absent: ["screen.question.against.head", "screen.question.waits.head"] },
+                               { p: document, absent: ["screen.document.people.head", "screen.document.versions.head", "screen.document.backlinks.head", "screen.document.unread.head"] }]) {
     for (const h of absent) assert.ok(!heads(p).includes(word(h)), `${h} is not drawn`);
     for (const s of main(p).querySelectorAll("section")) assert.ok(text(s).length > text(s.querySelector("h2")).length, `${text(s.querySelector("h2"))} holds something`);
     for (const k of ["screen.project.stage.read", "screen.project.stage.legs", "screen.project.stage.concluded"]) assert.ok(!says(main(p), k, { count: "0" }), `${k} at zero`);
@@ -207,13 +211,15 @@ test("R20 controls: a read that failed is still drawn failed, beside the rest, i
 
 /* ---- R21: the subject guard ---- */
 test("R21 project, question, projectai and document mark their subject read, and drawn bare each draws nothing of its own", () => {
+  /** @type {Record<string, [string, string]>} */
   const SUBJECT = { project: ["stage", "projectstage"], question: ["inquiry", "image"], projectai: ["project", "image"], document: ["capture", "image"] };
   for (const [id, [key, op]] of Object.entries(SUBJECT)) {
     const s = SCREENS.find((x) => x.id === id);
     const r = s.reads({ subject: "X-1" });
     assert.deepEqual([r[key].subject, r[key].op], [true, op], `${id}: ${key} marks the subject`);
     assert.equal(Object.values(r).filter((x) => x.subject === true).length, 1, `${id}: only the subject read is marked`);
-    const refs = [];
+    /** @type {string[][]} */
+  const refs = [];
     assert.equal(s.render(kit(refs, () => ""), { subject: "", ui: {}, data: {}, me: {} }), "", `${id} bare draws no heading, refusal block or form`);
     assert.equal(s.render(kit(refs, () => ""), { subject: undefined, ui: {}, data: {}, me: {} }), "", `${id} with no subject`);
   }

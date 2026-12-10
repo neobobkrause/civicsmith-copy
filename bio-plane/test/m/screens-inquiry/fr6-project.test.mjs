@@ -11,6 +11,7 @@ process.env.TZ = "UTC";
 const at = "/app/project/" + P;
 
 /* a picker row as capture's `heldcaptures` answers it with `fields=picker` (title, id, source with the capture's day, standing; `format` since fix round 6) */
+/** @param {string} id @param {string} title @param {{retrieved?: string, format?: string}} [o] */
 const pick = (id, title, o = {}) => ({ bundle_id: id, title, project: P, source: { address: "https://example.org/" + id, via: "https", retrieved: o.retrieved || "2026-09-14T09:00:00Z" },
   collected_since: "2026-09-14T09:00:00Z", capture: { sha256: "a".repeat(64) }, actor: "member:dev", whole: true, standing: "collected", ...(o.format ? { format: o.format } : {}) });
 
@@ -29,12 +30,14 @@ test("R128 G12a every read of the project's documents asks for picker rows, page
   assert.ok(["web", "sheet", "photo"].every((k) => !rows[2].textContent.includes(word("screen.project.docs.kind." + k))), "no format stated, no kind drawn");
 });
 
-/** A world where `ann` started a project and drew `n` questions on it by real acts: every odd one rests on a held document (so it grades), the others rest on nothing. */
+/** A world where `ann` started a project and drew `n` questions on it by real acts: every odd one rests on a held document (so it grades), the others rest on nothing.
+ *  @param {number} n */
 async function questionsWorld(n) {
   const world = await storeWorld();
   const ann = await world.signIn("ann", { capabilities: ["contribute", "create_projects"] });
   const project = await world.recipes.project(ann, "Stormwater");
   const doc = (await world.recipes.hold(ann, "Passage", "The Director shall repair each reported pothole.", project)).bundle;
+  /** @type {string[]} */
   const ids = [];
   for (let i = 0; i < n; i++) {
     const id = (await ann.read("allocid", { query: { prefix: "INQ", year: "2026" } })).id;
@@ -46,9 +49,9 @@ async function questionsWorld(n) {
   }
   return { world, ann, project, ids };
 }
+/** @param {string} path */
 const pageAs = async (world, me, path) => {
-  const { door, session } = world.boot(me);
-  const p = await boot({ screens: SCREENS, door, session, path });
+  const p = await boot({ screens: SCREENS, ...world.boot(me), path });
   await p.settle();
   return p;
 };

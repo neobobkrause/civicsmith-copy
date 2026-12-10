@@ -18,6 +18,7 @@ import { SCREENS, main, word } from "./fixtures.mjs";
 
 const SRC = fileURLToPath(new URL("../../../src/plane/index.mjs", import.meta.url));
 /* the member booted from its committed bytes (what ocr-worker's own helper does; ocr-worker is not in this module's `uses`, so the recipe is stated here) */
+/** @param {string} f a path within the member's folder */
 const MEMBER = (f) => fileURLToPath(new URL("../../../../ocr-worker/" + f, import.meta.url));
 const ocrWorkerDef = () => ({ name: "ocr-worker", modulesRoot: MEMBER(""), compatibilityDate: "2026-07-01", r2Buckets: ["CAPTURES"], bindings: { VERSION: "test" },
   modules: [{ type: "ESModule", path: MEMBER("dist/ocr-worker.bundled.mjs"), contents: readFileSync(MEMBER("dist/ocr-worker.bundled.mjs"), "utf8") },
@@ -36,6 +37,7 @@ const mf = new Miniflare({ workers: [
 ] });
 after(() => mf.dispose());
 const ORIGIN = "https://group.example";
+/** @param {string} url */
 const door = (url, init = {}) => mf.dispatchFetch(new URL(url, ORIGIN).href, init);
 async function founder() {
   await (await door("/api/?op=claim", { method: "POST", body: JSON.stringify({ bootstrapToken: ADM, password: PASSWORD }) })).arrayBuffer();
@@ -44,17 +46,22 @@ async function founder() {
   assert.equal(signed.ok, true, JSON.stringify(signed).slice(0, 300));
   return { authorization: `Bearer ${signed.result.token}` };
 }
+/** @param {{authorization: string}} auth the founder's bearer header */
 const screenCall = (auth) => ({ now: () => Date.now(), digest: async (s) => createHash("sha256").update(s).digest("hex"),
   call: async (op, { query = {}, body } = {}) => (await door(`/api/?${new URLSearchParams({ op, ...query })}`, { method: body === undefined ? "GET" : "POST",
     headers: { ...auth, "content-type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })).json() });
+/** @param {{authorization: string}} auth */
 const rawForwarded = (auth) => Object.fromEntries(Object.keys(OPS).map((op) => [op, async (req) => {
   const r = await door(`/api/?${new URLSearchParams({ ...req.query, op })}`, { method: req.body === undefined ? "GET" : "POST", headers: { ...auth, "content-type": "application/json" },
     ...(req.body === undefined ? {} : { body: JSON.stringify(req.body) }) });
   return { status: r.status, json: await r.json().catch(() => null) };
 }]));
-/** every forwarding function is counted, so `settle()` waits on a late forwarded read (interface-shell K5242) */
+/** every forwarding function is counted, so `settle()` waits on a late forwarded read (interface-shell K5242)
+ *  @param {{authorization: string}} auth */
 const forwarded = (auth) => Object.fromEntries(Object.entries(rawForwarded(auth)).map(([op, f]) => [op, counted(f)]));
+/** @param {{authorization: string}} auth @param {Uint8Array} bytes @param {string} name @param {string} type */
 const upload = async (auth, bytes, name, type) => (await (await door(`/api/?op=captureupload&statement=r9refuse&name=${encodeURIComponent(name)}&type=${encodeURIComponent(type)}`, { method: "POST", headers: auth, body: bytes })).json()).result;
+/** @param {() => boolean} done */
 const until = async (p, done, ms = 60000) => {
   const end = Date.now() + ms;
   for (;;) { await p.settle(20); if (done()) return true; if (Date.now() > end) return false; await new Promise((r) => setTimeout(r, 100)); }

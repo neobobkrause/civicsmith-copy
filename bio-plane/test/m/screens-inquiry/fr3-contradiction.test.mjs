@@ -9,10 +9,16 @@ import { CONTRADICTION_SCREEN } from "../../../src/screens-inquiry/contradiction
 import { SCREENS } from "../../../src/screens-inquiry/index.mjs";
 import { unnamedFounderWorld } from "../store-request/fixtures.mjs";
 import { plane, main, says, word, day, storeWorld, WORLD_FOUNDER_HANDLE, P, SHA, DOCUMENT_MD } from "./fixtures.mjs";
+import { SHELL_SCREENS } from "./shell.mjs";
 
 const S = "screen.contradiction.";
 const CAND = "c0".repeat(32), INQ = "INQ-2026-0020-which-date";
 const A_DOC = "INFO-2026-0011", B_DOC = "INFO-2026-0012";
+/**
+ * @param {string} id
+ * @param {string} title
+ * @returns {string}
+ */
 const docMd = (id, title) => DOCUMENT_MD.replace("INFO-2026-0004", id).replace(/title: ".*"/, `title: "${title}"`);
 const SIDE_A = { kind: "extent", content_id: "CNT-A", capture_sha: SHA, ref: "pdf-page:2", extent_kind: "pdf-page", text: "The rent adjustment takes effect on November 1, 2026.",
   source: { bundle: A_DOC, ref: "pdf-page:2" }, date: "2024-03-04", doctype: "amendment" };
@@ -27,7 +33,8 @@ const answer = (c) => ok({ ok: true, wrote: false, on: { candidate: CAND }, cand
 const IMAGES = { [A_DOC]: { "bundle.md": docMd(A_DOC, "Lease amendment, March 2024") }, [B_DOC]: { "bundle.md": docMd(B_DOC, "Rent notice, September 2026") },
   [INQ]: { "bundle.md": ["---", `id: ${INQ}`, "object_type: inquiry", "title: \"Which date does the rent adjustment take effect?\"", `project: ${P}`, "---", ""].join("\n") } };
 const ROSTER = ok({ ok: true, members: [{ member_id: "admin", handle: "sparky", founder: true }, { member_id: "u-7", handle: "rosa" }] });
-const SERVED = [...SCREENS.filter((s) => s.id !== "contradiction"), CONTRADICTION_SCREEN];
+const SERVED = [...SHELL_SCREENS.filter((s) => s.id !== "contradiction"), CONTRADICTION_SCREEN];
+/** @param {string} path */
 const open = async (path, c, o = {}) => {
   const p = await boot({ screens: SERVED, path, plane: plane({ images: IMAGES, plane: { contradictioncandidates: answer(c), contradictionfacts: ok(FACTS), contradictionnotices: ok({ ok: true, notices: [] }),
     memberlist: ROSTER, ...(o.plane || {}) } }) });
@@ -38,9 +45,9 @@ const at = "/app/contradiction/" + CAND;
 
 /* the real world (store-assembly's store with the real door; the state is made by real acts, K5054): a page as `as` reads it over the world's door, `plane` scripting only the ops it names */
 const OWN = { capabilities: ["contribute", "create_projects"] };
+/** @param {string} path */
 async function pageOn(world, as, path, o = {}) {
-  const { door, session } = world.boot(as);
-  const p = await boot({ screens: SERVED, door, session, path, ...o });
+  const p = await boot({ screens: SERVED, ...world.boot(as), path, ...o });
   await p.settle();
   return p;
 }
@@ -88,7 +95,7 @@ test("R105 a candidate a member flagged draws her reason in her words, her name 
 
 test("R105 R40 C94 who took a candidate up, and who wrote a response, is drawn by handle, never by id: the founder's id, another member's; control: an id no roster holds is the plain word", async () => {
   /* the real state: the candidate a member flagged (ann, or the founder), taken up by her through the act the page makes */
-  const takenBy = async (who) => {
+  const takenBy = async (/** @type {string} */ who) => {
     const w = await flagged({ founder: who === "founder" });
     await w.ann.act("contradictiontakeup", { body: { candidate: w.candidate, question: "Which date applies?", frame: "a" } });
     const held = (await w.ann.read("contradictioncandidates", { query: { candidate: w.candidate } })).candidates[0];
@@ -102,7 +109,7 @@ test("R105 R40 C94 who took a candidate up, and who wrote a response, is drawn b
     assert.doesNotMatch(line.textContent, new RegExp("member:"));
   }
   /* still scripted (over a scripted candidate): an id no roster holds, and a roster that names no one (needed: a member the roster holds no handle for) */
-  const taken = async (member, roster) => open(at, cand({ state: "taken_up", inquiry: INQ, taken_up: { member, at: "2026-10-12T09:00:00Z", words: "Which date applies?" } }), roster ? { plane: { memberlist: roster } } : {});
+  const taken = async (/** @type {string} */ member, roster) => open(at, cand({ state: "taken_up", inquiry: INQ, taken_up: { member, at: "2026-10-12T09:00:00Z", words: "Which date applies?" } }), roster ? { plane: { memberlist: roster } } : {});
   const unknown = await taken("u-99");
   assert.ok(main(unknown).querySelector('[data-taken-up="1"]').textContent.includes(word("shell.card.member")), "an unknown id: the plain word");
   const quiet = await taken("admin", ok({ ok: true, members: [] }));

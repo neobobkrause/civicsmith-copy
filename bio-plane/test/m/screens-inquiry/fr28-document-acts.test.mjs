@@ -13,8 +13,7 @@ const text = (el) => String(el && el.textContent || "");
 /* the real world (store-assembly's store with the real door; the state is made by real acts, K5054): a page as `as` reads it over the world's door, `plane` scripting only the ops it names */
 const OWN = { capabilities: ["contribute", "create_projects"] };
 async function pageOn(world, as, path, o = {}) {
-  const { door, session } = world.boot(as);
-  const p = await boot({ screens: SCREENS, door, session, path, ...o });
+  const p = await boot({ screens: SCREENS, ...world.boot(as), path, ...o });
   await p.settle();
   return p;
 }
@@ -33,6 +32,7 @@ const state = (p) => { const e = main(p).querySelector("[data-text-state]"); ret
 /* ---- R96 ---- */
 test("R96 each of the four states of a document's text is drawn from the answer: full, partial, none, unread", async () => {
   const u = [{ seq: 1, extent: { kind: "pdf-page", page: 0 }, reference: "u1", truncated: false, text: "Words." }];
+  /** @type {Array<[string, unknown]>} */
   const cases = [["full", READING({ text_units: u, unread_pages: [] })], ["partial", READING({ text_units: u, unread_pages: [2, 3] })],
     ["none", READING({ text_units: [], unread_pages: [] })], ["unread", { ok: true, found: false }]];
   for (const [want, reading] of cases) {
@@ -48,8 +48,9 @@ test("R96 the OCR act sends the capture and ocr=1 and reads the document again; 
   /* the PDF is the world's own, held; the world reads no text from a generated PDF, so its reading is scripted with unread pages (needed: a recipe for a held PDF read in part). The press is extraction's
      real answer (K5240, its R103): `op=pdfstructure&ocr=1` makes no OCR call and owes the page (`performed: false`, `owed: true`); `performed: true` is the OCR pass's, not the press's */
   const re = await reextraction();
-  assert.equal(re.press.body.reextraction.performed, false, "the press's real answer: owed, not yet performed");
-  assert.equal(re.pass.reextraction.performed, true, "the ledger's pass is the performed one");
+  assert.partialDeepStrictEqual(re.press.body, { reextraction: { performed: false } }, "the press's real answer: owed, not yet performed");
+  assert.ok(re.pass, "the ledger holds the pass");
+  assert.partialDeepStrictEqual(re.pass, { reextraction: { performed: true } }, "the ledger's pass is the performed one");
   const partial = READING({ capture_sha: w.sha });
   const p = await pageOn(w.world, w.ann, w.at, { plane: { reading: ok(partial), pdfstructure: { status: re.press.status, json: re.press.body } } });
   assert.ok(says(main(p), "screen.document.ocr.says", { pages: "8–10" }));
@@ -94,6 +95,7 @@ test("A-23 an unread document page draws readheld and never pdfstructure: pressi
 });
 
 /* ---- R97 ---- */
+/** @param {string} by */
 const TYPED = (by) => ok({ ok: true, transcriptions: [{ content_id: "c".repeat(64), transcriber: by, at: "2026-10-05T09:00:00Z", extent: { kind: "pdf-page", page: 7 } }] });
 /** A PDF of ten pages held by ann, in a project that rosa has joined, and a page rosa typed: all by real acts (`transcribe` is refused to a member who cannot read the document, so she joins first). */
 async function typedBy() {
@@ -262,6 +264,7 @@ test("R97 entry 3 (B22): the document's typings are read (`transcriptions`, `bun
 });
 
 test("R98 entry 3 (B22): the standing route is read as `provenanceroutes` answers it for the document (`bundleId`) and drawn before any press: never looked at, not shown, shown; a read that fails is drawn failed", async () => {
+  /** @param {string} finding */
   const route = (finding) => ok({ ok: true, bundleId: D, state: "verified", objectType: "information", route: { applies: true, finding } });
   const fresh = await open(at);
   assert.equal(fresh.byOp("provenanceroutes")[0].query.bundleId, D);

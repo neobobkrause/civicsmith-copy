@@ -12,11 +12,16 @@ import { onPhone } from "./phone.mjs";
 process.env.TZ = "UTC";
 const at = "/app/document/" + D;
 const text = (el) => String(el && el.textContent || "");
+/** @param {string} path */
 async function openWith(path, o = {}) {
   const p = await boot({ screens: SCREENS, plane: plane(o), path, ...(o.boot || {}) });
   await p.settle();
   return p;
 }
+/**
+ * @param {string} id
+ * @param {string} value
+ */
 async function choose(p, id, value) {
   const el = p.doc.getElementById(id);
   el.value = value;
@@ -28,13 +33,13 @@ const copyReads = (p) => p.byOp("heldcaptures").filter((r) => r.query.bundle_id 
 /* the real world (store-assembly's store with the real door; the state is made by real acts, K5054): a page as `as` reads it over the world's door, `plane` scripting
    only the ops it names; `answers(op)` are the door's own answers to that op, in order */
 const OWN = { capabilities: ["contribute", "create_projects"] };
+/** @param {string} path */
 async function pageOn(world, as, path, o = {}) {
-  const { door, session } = world.boot(as);
+  const b = world.boot(as);
   const kept = [];
-  const p = await boot({ screens: SCREENS, door: async (req) => { const a = await door(req); kept.push([req.op, a]); return a; }, session, path, ...o });
+  const p = await boot({ screens: SCREENS, ...b, door: async (req) => { const a = await b.door(req); kept.push([req.op, a]); return a; }, path, ...o });
   await p.settle();
-  p.answers = (op) => kept.filter(([k]) => k === op).map(([, a]) => (a.json && a.json.result !== undefined ? a.json.result : a.json));
-  return p;
+  return { ...p, answers: (/** @type {string} */ op) => kept.filter(([k]) => k === op).map(([, a]) => (a.json && a.json.result !== undefined ? a.json.result : a.json)) };
 }
 const MINUTES = "<html><head><title>Council minutes</title></head><body><p>The council met on Monday.</p></body></html>";
 /** A member `ann` with a project and, in it, a question `closed` and a question `seven`, and a copy of a page of the council's, held by her. With `forQuestion` the copy was captured from a public address
@@ -58,8 +63,13 @@ async function member({ forQuestion = false, vouch = false } = {}) {
   }
   return { world, ann, project, seven, closed, document: doc.bundle, sha: doc.sha, at: "/app/document/" + doc.bundle };
 }
-/** the document's record with a given profile, file name and title for its register document */
-const docWith = (md, reg = {}, sha = SHA) => ({ [D]: { "bundle.md": md, "data/provenance.json": JSON.stringify({ documents: [{ capture: { sha256: sha, ...(reg.capture || {}) }, ...Object.fromEntries(Object.entries(reg).filter(([k]) => k !== "capture")) }] }) } });
+/** @typedef {{ capture?: { file_name?: string }, profile?: { source_content_type?: string, format?: { format: string } }, file?: string, title?: string }} Reg the test's register document: what it states of a copy */
+/**
+ * the document's record with a given profile, file name and title for its register document
+ * @param {string} md the record's bundle.md
+ * @param {Reg} [reg]
+ */
+const docWith = (md, { capture, ...rest } = {}, sha = SHA) => ({ [D]: { "bundle.md": md, "data/provenance.json": JSON.stringify({ documents: [{ capture: { sha256: sha, ...(capture || {}) }, ...rest }] }) } });
 const PDF_MD = DOCUMENT_MD.replace('title: "Pothole repair policy, Administrative Instruction 4.12"', 'title: "ai-4-12.pdf"');
 
 /* ---- C16 / R3: the reads ---- */
@@ -93,7 +103,7 @@ test("R3 R118 C16 C35 two questions of two projects with one title are told apar
   const list = { bundles: [{ bundle_id: QA, title: "Is it repaired?" }, { bundle_id: QB, title: "Is it repaired?" }, { bundle_id: QU, title: "A unique title" }] };
   const p = await pageOn(w.world, w.ann, w.at, { plane: { list: ok(list) } });
   const options = p.doc.getElementById("document-cite-question").querySelectorAll("option");
-  const label = (v) => text(options.find((o) => o.getAttribute("value") === v));
+  const label = (/** @type {string} */ v) => text(options.find((o) => o.getAttribute("value") === v));
   assert.equal(label(QA), word("screen.document.cite.option", { question: "Is it repaired?", project: "Elsewhere" }), "the one in another project names it");
   assert.equal(label(QB), word("screen.document.cite.option", { question: "Is it repaired?", project: "Pothole repairs" }), "the one in this project names it");
   assert.equal(label(QU), "A unique title", "control: a unique title in no known project is its title alone");

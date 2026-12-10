@@ -26,9 +26,17 @@ async function team({ held = true } = {}) {
   await mai.act("projectjoin", { query: { projectId: project } });
   const out = { world, dev, mai, project };
   if (!held) return out;
+  /**
+   * @param {string} key
+   * @param {string} label
+   */
   const stage = (key, label) => ({ key, label, cardinality: "1", required: "always" });
   await dev.act("progressiondefine", { body: { progressionKey: "PRG-rent", label: "Lease rent flow", basis: "the team's reading of the lease", stages: [stage("invoiced", "Invoiced"), stage("authorized", "Council signed off")] } });
   await dev.act("progressiondefine", { body: { progressionKey: "PRG-permits", label: "Permit flow", basis: "the team's reading of the permit office", stages: [stage("filed", "Filed")] } });
+  /**
+   * @param {string} kind
+   * @param {string} label
+   */
   const party = async (kind, label) => (await dev.act("entitycreate", { body: { kind, label, note: `${label}, held for the objective's measure.` } })).entity_id;
   out.city = await party("institution", "Springfield Parks Dept");
   out.auth = await party("institution", "The Transit Authority");
@@ -44,13 +52,19 @@ async function team({ held = true } = {}) {
 const T = await team();
 const P = T.project;
 const AT = "/app/objective/" + P;
+/** @param {string} s */
 const KEY = (s) => "screen.objective." + s;
 /* a word held, else (a pending design word) the key the screen draws it as */
+/**
+ * @param {string} key a word key
+ * @param {import("../../../src/setup-words/index.mjs").WordVars} [vars]
+ * @returns {string}
+ */
 const W = (key, vars) => (hasWord(key) ? word(key, vars || {}) : key);
 const SCREEN = SCREENS.find((s) => s.id === "objective");
 
 const COND = { progression: "PRG-rent", entity: T.city, relation: null, filter: null, required: { grade: "B", stages: ["authorized"] }, satisfied: { share: 90 } };
-const short = (id, label, why) => ({ entity_id: id, entity_label: label, grade: "C", grade_determined: true, why });
+const short = (/** @type {string} */ id, /** @type {string} */ label, why) => ({ entity_id: id, entity_label: label, grade: "C", grade_determined: true, why });
 const PROGRESS = { ok: true, project: P, objective: "Whether the city kept the terms of its lease.", condition: COND, set_by: "dev", set_at: "2026-10-08T09:00:00Z",
   computable: true, matched: 12, meeting: 9, satisfied: false, computed_at: "2026-10-20T09:00:00Z", limit: 1000, truncated: false,
   short: [short("ENT-p1", "Invoice 14200 for March", { stages_missing: ["authorized"] }),
@@ -87,17 +101,23 @@ function plane(o = {}) {
 /** The page as `mai` reads it over the world's door (`world`, else the shared team): `plane` overrides only the ops it names; a key set to undefined is the world's own answer. */
 const open = async (o = {}, boots = {}) => {
   const { world: w = T, ...rest } = boots;
-  const { door, session } = w.world.boot(w.mai);
-  const p = await boot({ screens: SCREENS, door, session, plane: plane(o), path: "/app/objective/" + w.project, ...rest });
+  const p = await boot({ screens: SCREENS, ...w.world.boot(w.mai), plane: plane(o), path: "/app/objective/" + w.project, ...rest });
   await p.settle();
   return p;
 };
 const main = (p) => p.doc.getElementById("cs-main");
 const text = (p) => main(p).textContent;
+/**
+ * @param {string} key a word key
+ * @param {import("../../../src/setup-words/index.mjs").WordVars} [vars]
+ */
 const says = (p, key, vars) => text(p).includes(W(key, vars));
+/** @param {string} op */
 const button = (p, op, n = 0) => main(p).querySelectorAll(`button[data-act="${op}"]`)[n];
 const heads = (p) => main(p).querySelectorAll("section h2").map((h) => h.textContent);
+/** @param {string} id */
 const tick = (p, id, on = true) => { const el = p.doc.getElementById(id); assert.ok(el, id); el.checked = on; };
+/** @param {string} op */
 const ops = (p, op) => p.byOp(op);
 
 test("R106 the screen is registered by this module with exactly the registry's ten acts; its subject read is marked; every key it lists is held (R44)", () => {
@@ -212,7 +232,7 @@ test("R106 proposals: Decide sends the proposal's key, the act chosen, the proje
   const slot = p.root().querySelector(`[data-slot="${button(p, "triage").getAttribute("data-ai")}"]`);
   slot.querySelector('textarea[id^="cs-reason-"]').value = "It belongs in the objective.";
   await p.click(slot.querySelector('[data-shell="reason-send"]'));
-  assert.deepEqual(ops(p, "triage")[0].body, { proposal: GAPS.gaps[0].key, act: "adopt", project: P, reason: "It belongs in the objective." });
+  assert.deepEqual(ops(p, "triage")[0].body, { proposal: GAPS.gaps[0]?.key, act: "adopt", project: P, reason: "It belongs in the objective." });
   for (const [n, act] of [[1, "question"], [2, "defer"], [3, "dismiss"]]) {
     for (let m = 0; m < 4; m++) tick(p, "ob-tr-do-" + m, m === n);
     await p.click(button(p, "triage"));
@@ -360,7 +380,7 @@ test("R106 writinghelp: drawn beside the member's own-words fields only while th
 });
 
 test("R106 writinghelp: wizard-scripts' real answers are drawn by their words beside the help, her words kept: a draft already held, the assistant unreachable", async () => {
-  for (const [answer, held] of [[writingHelpDraftHeld(), "WRITING_HELP_DRAFT_HELD"], [writingHelpUnreachable(), "AGENT_WORKER_UNBOUND"]]) {
+  for (const { answer, held } of [{ answer: writingHelpDraftHeld(), held: "WRITING_HELP_DRAFT_HELD" }, { answer: writingHelpUnreachable(), held: "AGENT_WORKER_UNBOUND" }]) {
     const code = answer.reason || answer.code;
     assert.equal(code, held, "the real answer names " + held);
     const p = await open({ writinghelp: ok(answer) });
@@ -381,7 +401,7 @@ test("R106 the member's own reads: aspirations are read for her (project and mem
 
 test("R44 every `screen.objective.*` key the screen's source draws is held (listed in its words) or one of the design words reported pending; none is both", () => {
   const src = String(SCREEN.render) + SCREEN.acts.map((a) => String(a.send || "")).join("");
-  const stems = new Set([...src.matchAll(/(?:K\("|"screen\.objective\.)([a-z0-9-]+)"/g)].map((m) => m[1]));
+  const stems = new Set([...src.matchAll(/(?:K\("|"screen\.objective\.)([a-z0-9-]+)"/g)].map((m) => m[1] ?? ""));
   assert.ok(stems.size > 60);
   for (const stem of stems) {
     const key = KEY(stem);
@@ -430,7 +450,7 @@ test("R106 a goal closed with its reason is listed with that reason and is offer
   const closed = { ...GOAL, id: "GOAL-2026-0002", statement: "Old aim.", state: "closed", closed_reason: "It was met." };
   const p = await open({ list: ok({ bundles: [{ bundle_id: GOAL.id, title: "t" }, { bundle_id: closed.id, title: "u" }] }), goal: (r) => ok({ ok: true, goal: r.query.id === closed.id ? closed : GOAL }) });
   assert.ok(text(p).includes("It was met.") && text(p).includes("Old aim."));
-  const options = (id) => p.doc.getElementById(id).querySelectorAll("option").map((o) => o.getAttribute("value"));
+  const options = (/** @type {string} */ id) => p.doc.getElementById(id).querySelectorAll("option").map((o) => o.getAttribute("value"));
   assert.deepEqual(options("ob-goal-link"), [GOAL.id]);
   assert.deepEqual(options("ob-goal-cl"), [GOAL.id]);
 });

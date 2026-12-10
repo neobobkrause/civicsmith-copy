@@ -50,8 +50,8 @@ function place(view) {
   const named = st && st.refusal && st.refusal.name ? String(st.refusal.name) : "";
   if (typeof text !== "string") return { project: { id: String(view.subject || ""), title: named } };
   const m = /^title:\s*(.*)$/m.exec(text.split(/\n---\s*\n/)[0] || "");
-  let title = m ? m[1].trim() : "";
-  try { if (title.startsWith("\"")) title = JSON.parse(title); } catch { /* the raw value is drawn */ }
+  let title = m ? (m[1] ?? "").trim() : "";
+  try { if (title.startsWith("\"")) title = String(JSON.parse(title)); } catch { /* the raw value is drawn */ }
   return { project: { id: String(view.subject || ""), title: title || named } };
 }
 
@@ -62,13 +62,25 @@ function render(cs, view) {
   const ui = view.ui;
   const d = view.data || {};
   const P = view.parts;
+  /**
+   * @param {string} k a word key
+   * @param [f] its fills
+   */
   const W = (k, f) => cs.w(k, f);
+  /**
+   * @param {string} k a word key
+   * @param [f] its fills
+   */
   const T = (k, f) => P.plain(cs, k, f);
   /* C94 (R40): a member the reads name is drawn by her handle (the kit's `cs.memberName`), the unnamed founder and any member with no
      handle known by a plain word, never the id; `P.who` is the fallback where the kit holds no `memberName` */
   const whoIs = (x, founder) => P.named(cs, x, founder, P.who);
   /* a read the screen makes as it draws, once for its request (`req` is `{query}` or `{body}`); a failed one keeps only its
      own words, never a code */
+  /**
+   * @param {string} key the read's own key on the page, made here
+   * @param {string} op the op it reads, written out
+   */
   const ask = (key, op, req) => {
     const L = ui.later || (ui.later = {});
     const q = JSON.stringify(req || {});
@@ -141,6 +153,7 @@ function render(cs, view) {
   const items = pages.filter((x) => x && x.inquiry);
 
   /* "Next for you here": the steps no read supports are not drawn */
+  /** @type {{text: {key: string, fills?: Record<string, string>}, act: string, now?: boolean}[]} */
   const steps = [];
   const failed = [];
   let pending = false;
@@ -149,13 +162,15 @@ function render(cs, view) {
   if (mine && mine.state === "failed") failed.push(mine);
   if (mine && mine.state === "loading") pending = true;
   if (mine && mine.state === "ok" && Array.isArray(mine.value.held)) {
+    /** @type {{place: string, ids: string[]}[]} */
     const groups = [];
     for (const r of mine.value.held) {
       const docId = r && (r.bundle_id || r.document);
       const s = r && r.source;
       const at = s && typeof s.address === "string" && s.address && s.via !== "upload" && !/^upload:/.test(s.address) ? s.address : "";
       if (!docId) continue;
-      const g = groups.find((x) => x.place === at) || (groups.push({ place: at, ids: [] }), groups[groups.length - 1]);
+      let g = groups.find((x) => x.place === at);
+      if (!g) { g = { place: at, ids: [] }; groups.push(g); }
       g.ids.push(String(docId));
     }
     groups.forEach((g, i) => {
@@ -163,6 +178,7 @@ function render(cs, view) {
       const button = cs.act("release", { label: "act.release.label.dash-project", data: { ids: g.ids.join(","), f }, tone: "primary" });
       if (!button) return;
       /* a capture with no place (an upload) is vouched for in a step of its own, by the keys that say no place */
+      /** @type {{key: string, fills?: Record<string, string>}} the step's words: a word key and its fills */
       const text = g.place ? (g.ids.length === 1 ? { key: "screen.dash-project.next.vouch.one", fills: { place: g.place } }
           : { key: "screen.dash-project.next.vouch", fills: { count: String(g.ids.length), place: g.place } })
         : g.ids.length === 1 ? { key: "screen.dash-project.next.vouch.noplace.one" }
@@ -225,7 +241,8 @@ function render(cs, view) {
       }
     }
   }
-  if (steps.length) steps[0].now = true;
+  const first = steps[0];
+  if (first) first.now = true;
   if (steps.length || failed.length || pending) {
     out.push(cs.sec("screen.dash-project.next.heading", (steps.length ? cs.path(steps) : "")
       + failed.map(failedState).join("") + (pending && !steps.length ? cs.state({ state: "loading" }, () => "") : ""), { help: "screen.dash-project.tip.next" }));
@@ -237,6 +254,7 @@ function render(cs, view) {
   const set = [...new Set(refs.filter((r) => /^(ENT|EVT)-/.test(String(r.target))).map((r) => String(r.target)))];
   const docRows = d.docs && d.docs.state === "ok" && Array.isArray(d.docs.value.held) ? d.docs.value.held : [];
   const shas = docRows.map((r) => r && r.capture && r.capture.sha256).filter(Boolean).slice(0, 200);
+  /** @type {Record<string, string>} */
   const tq = {};
   if (set.length) tq.set = set.join(",");
   if (shas.length) tq.captures = shas.join(",");
@@ -257,15 +275,16 @@ function render(cs, view) {
   else if (items.length) {
     const bar = d.bar && d.bar.state === "ok" && d.bar.value && d.bar.value.bar ? d.bar.value.bar : null;
     const barOf = bar && (bar.capture || bar.connection) && bar.declared !== false ? bar : null;
+    /** @type {Record<string, number>} */
     const rank = { A: 4, B: 3, C: 2, D: 1 };
     let met = 0, settled = true;
     /* G12c: one `inquirystrength` read for the questions (for each 50), as the project page reads them */
-    const strengthOf = barOf ? P.strengths((k, query) => ask(k, "inquirystrength", { query }), items.map((x) => x.inquiry), cs.esc) : null;
+    const strengthOf = barOf ? P.strengths(/** @param {string} k @param {Record<string, string>} query */ (k, query) => ask(k, "inquirystrength", { query }), items.map((x) => x.inquiry), cs.esc) : null;
     if (barOf) for (const x of items) {
       const s = strengthOf(String(x.inquiry));
       if (s.state !== "ok") { settled = false; continue; }
       const sv = s.value || {};
-      if (["capture", "connection"].every((a) => !barOf[a] || (sv[a] && sv[a].state === "graded" && rank[sv[a].grade] >= rank[barOf[a]]))) met++;
+      if (["capture", "connection"].every((a) => !barOf[a] || (sv[a] && sv[a].state === "graded" && (rank[sv[a].grade] ?? NaN) >= (rank[barOf[a]] ?? NaN)))) met++;
     }
     tiles.push(cs.reading({ label: "screen.dash-project.tile.questions", value: String(items.length),
       change: barOf && settled && met > 0 ? { key: "screen.home.area.meetbar", fills: { count: String(met) } } : null }));
@@ -295,7 +314,7 @@ function render(cs, view) {
     const whole = (w) => w && ["day", "minute", "second"].includes(w.precision) ? String(w.value || w.start || "") : "";
     const events = worldItems.filter((it) => it && it.kind && whole(it.when)).map((it) => ({ date: whole(it.when), text: { key: "screen.timeline.kind", fills: { kind: String(it.kind) } } }))
       .concat(ourItems.filter((x) => x && x.at && x.label).map((x) => ({ date: String(x.at), text: { text: String(x.label) }, us: true })))
-      .sort((a, b) => Date.parse(a.date) - Date.parse(b.date)).slice(-6);
+      .sort(/** @param {{date: string}} a @param {{date: string}} b */ (a, b) => Date.parse(a.date) - Date.parse(b.date)).slice(-6);
     const open = worldItems.filter((it) => it && it.order && it.order.undetermined);
     const kinds = open.map((it) => it.kind).filter(Boolean).map(String);
     const precisions = [...new Set(open.map((it) => it.when && it.when.precision).filter(Boolean))];
@@ -341,11 +360,16 @@ const acts = [
       const ids = String(el.dataset.ids || "").split(",").filter(Boolean);
       const f = String(el.dataset.f || "");
       const ack = String(cs.value(f + "-ack") || "").trim(), mitigation = String(cs.value(f + "-mitigation") || "").trim();
-      const plain = (k) => String(cs.w(k)).replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => ({ amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" }[e]));
+      /** @type {Record<string, string>} */
+      const entities = { amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" };
+      /** @param {string} k a word key */
+      const plain = (k) => String(cs.w(k)).replace(/&(amp|lt|gt|quot|#39);/g, /** @param {string} m @param {string} e */ (m, e) => entities[e] ?? "");
       if (!ids.length) return { refuse: "screen.held.none" };
-      const missing = [!ack && "screen.held.ack", !mitigation && "screen.held.mitigation"].filter(Boolean);
+      const missing = [...(ack ? [] : ["screen.held.ack"]), ...(mitigation ? [] : ["screen.held.mitigation"])];
       if (missing.length) return { refuse: "screen.held.vouchmissing", fills: { fields: missing.map(plain).join(", ") } };
-      for (const [k, v] of [["screen.held.ack", ack], ["screen.held.mitigation", mitigation]])
+      /** @type {[string, string][]} */
+      const said = [["screen.held.ack", ack], ["screen.held.mitigation", mitigation]];
+      for (const [k, v] of said)
         if (Array.from(v).length > 500 || /["\\\r\n]/.test(v)) return { refuse: "screen.held.vouchbad", fills: { field: plain(k) } };
       const sel = await cs.call("select", { body: { ids } });
       const s = sel && (sel.result || sel);
@@ -381,7 +405,10 @@ const words = Object.freeze([
   "mark.gap.undetermined.name", "mark.gap.undetermined.means", "member.founder.unnamed",
 ]);
 
-/** The project's dashboard (interface-shell R21), with the module's shared readers as its parts. */
+/**
+ * The project's dashboard (interface-shell R21), with the module's shared readers as its parts.
+ * @param {typeof import("./common.mjs").COMMON} parts the module's shared readers (common.mjs)
+ */
 export function dashProjectScreen(parts) {
   return Object.freeze({ id: "dash-project", reads, place, render, acts, words, parts: Object.freeze({ ...parts, named }) });
 }
