@@ -82,8 +82,7 @@ test("R19: investigation's projectclosewithgaps, graded `reasoned` (op-grades R3
   w.drawn.set(P, [{ inquiry: Q1 }]);
   w.gapsOf.set(P, []);
   /** @param {{reason: string, note: string}} [account] the enumerated reason and its note as the member gave them, or none */
-  const close = (account) => (account === undefined ? w.inv.projectCloseWithGaps({ project: P, by: ANN })
-    : w.inv.projectCloseWithGaps({ project: P, by: ANN, reason: account.reason, note: account.note }));
+  const close = (account) => (account === undefined ? w.inv.projectCloseWithGaps({ project: P, by: ANN }) : w.inv.projectCloseWithGaps({ project: P, by: ANN, reason: account.reason, note: account.note }));
   backed("projectclosewithgaps", "CLOSE_BAD_REASON", close(), close({ reason: "abandoned", note: "Nothing is left to try." }));
 });
 
@@ -108,8 +107,7 @@ test("R19: reading-guides' guidereview and guideretire, graded `reasoned` (op-gr
   const w = rgFix.world();
   const id = w.draft();
   /** @param {string} [reason] the reason as the member gave it, or none */
-  const review = (reason) => (reason === undefined ? w.g.guideReview({ guide: id, verdict: "refuse", by: rgFix.BOB })
-    : w.g.guideReview({ guide: id, verdict: "refuse", by: rgFix.BOB, reason }));
+  const review = (reason) => (reason === undefined ? w.g.guideReview({ guide: id, verdict: "refuse", by: rgFix.BOB }) : w.g.guideReview({ guide: id, verdict: "refuse", by: rgFix.BOB, reason }));
   backed("guidereview", "GUIDE_REASON_MISSING", review(), review("The second item is too vague."));
   const grp = w.groupGuide();
   /** @param {string} reason the reason as the member gave it */
@@ -126,8 +124,7 @@ test("R19: steps' stepaccept, graded `reasoned` (op-grades R30), is refused when
   const proposal = w.s.stepPropose({ place: { questions: [stepsFix.Q] }, work: "Call the vendor", why: "y", run: "RUN-1",
                                      by: stepsFix.AI }).proposal;
   /** @param {string} [reason] the reason as the member gave it, or none */
-  const own = (reason) => (reason === undefined ? w.s.stepAccept({ proposal, form: "own_instead", work: "Visit the office", by: stepsFix.ANN })
-    : w.s.stepAccept({ proposal, form: "own_instead", work: "Visit the office", by: stepsFix.ANN, reason }));
+  const own = (reason) => (reason === undefined ? w.s.stepAccept({ proposal, form: "own_instead", work: "Visit the office", by: stepsFix.ANN }) : w.s.stepAccept({ proposal, form: "own_instead", work: "Visit the office", by: stepsFix.ANN, reason }));
   backed("stepaccept", "STEP_BAD_TEXT", own(), own("A call will not get the file."));
 });
 

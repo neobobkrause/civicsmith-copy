@@ -56,8 +56,7 @@ test("R19: events' participantcorrect, eventmerge, eventsplit and eventrelationw
     w.event({ value: "2026-02-02", participants: [{ entityId: a, role: "mover", attestation: 0 }] });
     const pid = w.rows(`SELECT participant_id FROM event_participants`)[0].participant_id;
     /** @param {string} [reason] the reason as the member gave it, or none */
-    const call = (reason) => (reason === undefined ? w.ev.correctParticipant({ participantId: pid, entityId: b, by: M })
-      : w.ev.correctParticipant({ participantId: pid, entityId: b, by: M, reason }));
+    const call = (reason) => (reason === undefined ? w.ev.correctParticipant({ participantId: pid, entityId: b, by: M }) : w.ev.correctParticipant({ participantId: pid, entityId: b, by: M, reason }));
     backed("participantcorrect", "NO_REASON", call(), call("the minutes name Yolanda"));
   }
   /* eventmerge */
@@ -65,8 +64,7 @@ test("R19: events' participantcorrect, eventmerge, eventsplit and eventrelationw
     const w = evFix.world();
     const keep = w.event({ value: "2026-03-03" }), absorb = w.event({ value: "2026-03-02" });
     /** @param {string} [reason] the reason as the member gave it, or none */
-    const call = (reason) => (reason === undefined ? w.ev.mergeEvents({ keep: keep.event_id, absorb: absorb.event_id, by: M })
-      : w.ev.mergeEvents({ keep: keep.event_id, absorb: absorb.event_id, by: M, reason }));
+    const call = (reason) => (reason === undefined ? w.ev.mergeEvents({ keep: keep.event_id, absorb: absorb.event_id, by: M }) : w.ev.mergeEvents({ keep: keep.event_id, absorb: absorb.event_id, by: M, reason }));
     backed("eventmerge", "NO_REASON", call(), call("one meeting, two notices"));
   }
   /* eventsplit */
@@ -90,8 +88,7 @@ test("R19: events' participantcorrect, eventmerge, eventsplit and eventrelationw
     const s = w.capture("t33-r20");
     const id = w.ev.relate({ from: a, to: b, kind: "amends", attestation: { captureSha: s, extent: doc }, by: M }).relation.relation_id;
     /** @param {string} [reason] the reason as the member gave it, or none */
-    const call = (reason) => (reason === undefined ? w.ev.withdrawRelation({ relationId: id, by: M })
-      : w.ev.withdrawRelation({ relationId: id, by: M, reason }));
+    const call = (reason) => (reason === undefined ? w.ev.withdrawRelation({ relationId: id, by: M }) : w.ev.withdrawRelation({ relationId: id, by: M, reason }));
     backed("eventrelationwithdraw", "NO_REASON", call(), call("it amends another"));
   }
 });
@@ -104,8 +101,7 @@ test("R19: lines' linewithdraw, graded `reasoned` (op-grades R13), is refused wi
   const p = w.ent("person", "Ada Example"), o = w.ent("office", "Harbour Master");
   const h = w.say("holds", p, o, { capacity: "elected", valid: { from: "2020-01-01", to: "2024-12-31" } });
   /** @param {string} [reason] the reason as the member gave it, or none */
-  const call = (reason) => (reason === undefined ? w.l.withdrawLine({ lineId: h, by: lnFix.ANN })
-    : w.l.withdrawLine({ lineId: h, by: lnFix.ANN, reason }));
+  const call = (reason) => (reason === undefined ? w.l.withdrawLine({ lineId: h, by: lnFix.ANN }) : w.l.withdrawLine({ lineId: h, by: lnFix.ANN, reason }));
   backed("linewithdraw", "NO_REASON", call(), call("the source was misread"));
 });
 
@@ -118,8 +114,7 @@ test("R19: money's moneywithdraw, moneysetinclude and moneysetexclude, graded `r
     const s = mnFix.seeded();
     const id = s.rec();
     /** @param {string} [reason] the reason as the member gave it, or none */
-    const call = (reason) => (reason === undefined ? s.m.withdrawFact({ factId: id, by: A })
-      : s.m.withdrawFact({ factId: id, by: A, reason }));
+    const call = (reason) => (reason === undefined ? s.m.withdrawFact({ factId: id, by: A }) : s.m.withdrawFact({ factId: id, by: A, reason }));
     backed("moneywithdraw", "NO_REASON", call(), call("the page was misread"));
   }
   /** @type {[string, string][]} */
@@ -149,8 +144,7 @@ test("R19: duties' dutyrevise, dutywithdraw, dutymatch and dutytransition, grade
     const dutyId = "duty_id" in a ? a.duty_id : undefined;
     if (typeof dutyId !== "string") assert.fail(JSON.stringify(a).slice(0, 300));
     /** @param {string} [reason] the reason as the member gave it, or none */
-    const call = (reason) => (reason === undefined ? w.duties.revise({ dutyId, performance: { act: "post the minutes" }, by: B })
-      : w.duties.revise({ dutyId, performance: { act: "post the minutes" }, by: B, reason }));
+    const call = (reason) => (reason === undefined ? w.duties.revise({ dutyId, performance: { act: "post the minutes" }, by: B }) : w.duties.revise({ dutyId, performance: { act: "post the minutes" }, by: B, reason }));
     backed("dutyrevise", "DUTY_NO_REASON", call(), call("the clause says minutes"));
   }
   {
@@ -159,8 +153,7 @@ test("R19: duties' dutyrevise, dutywithdraw, dutymatch and dutytransition, grade
     const dutyId = "duty_id" in a ? a.duty_id : undefined;
     if (typeof dutyId !== "string") assert.fail(JSON.stringify(a).slice(0, 300));
     /** @param {string} [reason] the reason as the member gave it, or none */
-    const call = (reason) => (reason === undefined ? w.duties.withdraw({ dutyId, by: B })
-      : w.duties.withdraw({ dutyId, by: B, reason }));
+    const call = (reason) => (reason === undefined ? w.duties.withdraw({ dutyId, by: B }) : w.duties.withdraw({ dutyId, by: B, reason }));
     backed("dutywithdraw", "DUTY_NO_REASON", call(), call("repealed by the council"));
   }
   {
@@ -178,8 +171,7 @@ test("R19: duties' dutyrevise, dutywithdraw, dutymatch and dutytransition, grade
     if (!first) assert.fail(JSON.stringify(occ).slice(0, 300));
     const k = first.key;
     /** @param {string} [reason] the reason as the member gave it, or none */
-    const call = (reason) => (reason === undefined ? w.duties.matchEvent({ dutyId: id, occurrenceKey: k, eventId: resp1, by: B })
-      : w.duties.matchEvent({ dutyId: id, occurrenceKey: k, eventId: resp1, by: B, reason }));
+    const call = (reason) => (reason === undefined ? w.duties.matchEvent({ dutyId: id, occurrenceKey: k, eventId: resp1, by: B }) : w.duties.matchEvent({ dutyId: id, occurrenceKey: k, eventId: resp1, by: B, reason }));
     backed("dutymatch", "DUTY_NO_REASON", call(), call("the response"));
   }
   {
@@ -207,8 +199,7 @@ test("R19: people's identityclaim, identitywithdraw, personfactwithdraw, persone
     const w = ppFix.world();
     const p = w.person("Ola Berg"), q = w.person("Ola Berg");
     /** @param {string} [note] the note as the member gave it, or none */
-    const call = (note) => (note === undefined ? w.p.claimIdentity({ a: p, b: q, kind: "same_as", basis: "testimony", by: A })
-      : w.p.claimIdentity({ a: p, b: q, kind: "same_as", basis: "testimony", by: A, note }));
+    const call = (note) => (note === undefined ? w.p.claimIdentity({ a: p, b: q, kind: "same_as", basis: "testimony", by: A }) : w.p.claimIdentity({ a: p, b: q, kind: "same_as", basis: "testimony", by: A, note }));
     backed("identityclaim", "NO_NOTE", call(), call("the same signature on both"));
   }
   {
@@ -217,8 +208,7 @@ test("R19: people's identityclaim, identitywithdraw, personfactwithdraw, persone
     const c = w.p.claimIdentity({ a: p, b: q, kind: "same_as", basis: "testimony", note: "n", by: A });
     assert.equal(c.ok, true, JSON.stringify(c).slice(0, 300));
     /** @param {string} [reason] the reason as the member gave it, or none */
-    const call = (reason) => (reason === undefined ? w.p.withdrawIdentityClaim({ claimId: c.claim_id, by: A })
-      : w.p.withdrawIdentityClaim({ claimId: c.claim_id, by: A, reason }));
+    const call = (reason) => (reason === undefined ? w.p.withdrawIdentityClaim({ claimId: c.claim_id, by: A }) : w.p.withdrawIdentityClaim({ claimId: c.claim_id, by: A, reason }));
     backed("identitywithdraw", "NO_REASON", call(), call("wrong filer"));
   }
   {
@@ -226,8 +216,7 @@ test("R19: people's identityclaim, identitywithdraw, personfactwithdraw, persone
     const p = w.person("Lea Ng");
     const f = w.p.recordPersonFact({ person: p, kind: "birth", value: "1970-01-01", valid, citation: doc(w.capture("c")), by: A });
     /** @param {string} [reason] the reason as the member gave it, or none */
-    const call = (reason) => (reason === undefined ? w.p.withdrawPersonFact({ factId: f.fact_id, by: A })
-      : w.p.withdrawPersonFact({ factId: f.fact_id, by: A, reason }));
+    const call = (reason) => (reason === undefined ? w.p.withdrawPersonFact({ factId: f.fact_id, by: A }) : w.p.withdrawPersonFact({ factId: f.fact_id, by: A, reason }));
     backed("personfactwithdraw", "NO_REASON", call(), call("misread the year"));
   }
   {
@@ -235,8 +224,7 @@ test("R19: people's identityclaim, identitywithdraw, personfactwithdraw, persone
     const p = w.person("Ola Berg");
     const fact = w.p.recordPersonFact({ person: p, kind: "address", value: "9 Hill Rd", valid, citation: doc(w.capture("c")), by: A });
     /** @param {string} [reason] the reason as the member gave it, or none */
-    const call = (reason) => (reason === undefined ? w.p.expunge({ id: fact.fact_id, ground: "unlawful", by: ppFix.BOSS })
-      : w.p.expunge({ id: fact.fact_id, ground: "unlawful", by: ppFix.BOSS, reason }));
+    const call = (reason) => (reason === undefined ? w.p.expunge({ id: fact.fact_id, ground: "unlawful", by: ppFix.BOSS }) : w.p.expunge({ id: fact.fact_id, ground: "unlawful", by: ppFix.BOSS, reason }));
     backed("personexpunge", "NO_REASON", call(), call("held unlawfully"));
   }
   {
@@ -256,8 +244,7 @@ test("R19: people's identityclaim, identitywithdraw, personfactwithdraw, persone
     const t = w.p.declareTie({ entity: aunt, kind: "relative", note: "my aunt", attribution: "group", by: A });
     assert.equal(t.ok, true, JSON.stringify(t).slice(0, 300));
     /** @param {string} [reason] the reason as the member gave it, or none */
-    const call = (reason) => (reason === undefined ? w.p.withdrawTie({ tieId: t.tie_id, by: A })
-      : w.p.withdrawTie({ tieId: t.tie_id, by: A, reason }));
+    const call = (reason) => (reason === undefined ? w.p.withdrawTie({ tieId: t.tie_id, by: A }) : w.p.withdrawTie({ tieId: t.tie_id, by: A, reason }));
     backed("membertiewithdraw", "NO_REASON", call(), call("she moved away"));
   }
   {
@@ -281,8 +268,7 @@ test("R19: hypotheses' hypothesisrevise and hypothesiswithdraw, graded `reasoned
     w.bundle(hyFix.INQ);
     const id = w.hold();
     /** @param {string} [reason] the reason as the member gave it, or none */
-    const call = (reason) => (reason === undefined ? w.h.revise({ hypothesisId: id, statement: "They act together, through E3.", by: A })
-      : w.h.revise({ hypothesisId: id, statement: "They act together, through E3.", by: A, reason }));
+    const call = (reason) => (reason === undefined ? w.h.revise({ hypothesisId: id, statement: "They act together, through E3.", by: A }) : w.h.revise({ hypothesisId: id, statement: "They act together, through E3.", by: A, reason }));
     backed("hypothesisrevise", "HYPOTHESIS_NO_REASON", call(), call("A new filing."));
   }
   {
@@ -290,8 +276,7 @@ test("R19: hypotheses' hypothesisrevise and hypothesiswithdraw, graded `reasoned
     w.bundle(hyFix.INQ);
     const id = w.hold();
     /** @param {string} [reason] the reason as the member gave it, or none */
-    const call = (reason) => (reason === undefined ? w.h.withdraw({ hypothesisId: id, by: A })
-      : w.h.withdraw({ hypothesisId: id, by: A, reason }));
+    const call = (reason) => (reason === undefined ? w.h.withdraw({ hypothesisId: id, by: A }) : w.h.withdraw({ hypothesisId: id, by: A, reason }));
     backed("hypothesiswithdraw", "HYPOTHESIS_NO_REASON", call(), call("The filing was misread."));
   }
 });
@@ -310,8 +295,7 @@ test("R19: calculations' moneyingest, graded `reasoned` (op-grades R13), is refu
     stage: { value: "paid" }, basis: { value: "cash" }, currency: { value: "USD" }, period: { value: "2025-07-01/2026-06-30" } }, by: B });
   assert.equal(b.ok, true, JSON.stringify(b).slice(0, 300));
   /** @param {string} [reason] the reason as the member gave it, or none */
-  const call = (reason) => (reason === undefined ? w.c.ingestMoney({ binding: b.binding, rows: "all", by: B })
-    : w.c.ingestMoney({ binding: b.binding, rows: "all", by: B, reason }));
+  const call = (reason) => (reason === undefined ? w.c.ingestMoney({ binding: b.binding, rows: "all", by: B }) : w.c.ingestMoney({ binding: b.binding, rows: "all", by: B, reason }));
   backed("moneyingest", "NO_REASON", await call(), await call("the whole ledger is the request's subject"));
   /* named rows ask none */
   const named = await w.c.ingestMoney({ binding: b.binding, rows: [0], by: B });
@@ -338,8 +322,7 @@ test("R19: workbooks' workbookunbind, workbooklintexplain and workbookmethodnote
     assert.equal("ok" in bound ? bound.ok : undefined, true, JSON.stringify(bound).slice(0, 300));
     const bindingId = bound.binding.binding_id;
     /** @param {string} [reason] the reason as the member gave it, or none */
-    const call = (reason) => (reason === undefined ? w.wb.unbind({ bindingId, by: B })
-      : w.wb.unbind({ bindingId, by: B, reason }));
+    const call = (reason) => (reason === undefined ? w.wb.unbind({ bindingId, by: B }) : w.wb.unbind({ bindingId, by: B, reason }));
     backed("workbookunbind", "NO_REASON", await call(), await call("the wrong year's table"));
   }
   {
@@ -347,8 +330,7 @@ test("R19: workbooks' workbookunbind, workbooklintexplain and workbookmethodnote
     const finding = { kind: "constant_in_formula", cell: "Model!B6" };
     const { captureSha, project } = w.at;
     /** @param {string} [note] the note as the member gave it, or none */
-    const call = (note) => (note === undefined ? w.wb.explainLint({ captureSha, project, finding, by: B })
-      : w.wb.explainLint({ captureSha, project, finding, by: B, note }));
+    const call = (note) => (note === undefined ? w.wb.explainLint({ captureSha, project, finding, by: B }) : w.wb.explainLint({ captureSha, project, finding, by: B, note }));
     backed("workbooklintexplain", "NO_NOTE", await call(), await call("the 10% markup the council adopted"));
   }
   {
@@ -399,8 +381,7 @@ test("R19: standards' lawrelate, lawwithdraw, courtlink and courttreat, graded `
                                 viewer: who.viewer });
     assert.equal(rel.ok, true, JSON.stringify(rel).slice(0, 300));
     /** @param {string} [reason] the reason as the member gave it, or none */
-    const call = (reason) => (reason === undefined ? w.s.lawWithdraw({ relation: rel.relation.id, author: B })
-      : w.s.lawWithdraw({ relation: rel.relation.id, author: B, reason }));
+    const call = (reason) => (reason === undefined ? w.s.lawWithdraw({ relation: rel.relation.id, author: B }) : w.s.lawWithdraw({ relation: rel.relation.id, author: B, reason }));
     backed("lawwithdraw", "STANDARD_NO_REASON", call(), call("It cites the wrong section."));
   }
   {
