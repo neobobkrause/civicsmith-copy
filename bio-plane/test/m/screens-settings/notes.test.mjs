@@ -27,10 +27,15 @@ test("R6 reads the member's own notes; states who can see them (protected words)
   assert.deepEqual(no.slice(no.indexOf("notes"), no.indexOf("notes") + 2), ["notes", "courtnotice"], "the screen's own reads, after the frame's");
   has(a, "screen.notes.private");
   // the words that say who can see the notes are protected words of the list (setup-words R1)
-  for (const r of ["screen.notes.private", "screen.notes.protects", "screen.notes.court", "screen.notes.draft.label"])
-    assert.equal(WORD_ROWS.find((x) => x[0] === r)[4], true, `${r} is protected`);
+  for (const r of ["screen.notes.private", "screen.notes.protects", "screen.notes.court", "screen.notes.draft.label"]) {
+    const row = WORD_ROWS.find((x) => x[0] === r);
+    assert.ok(row, `${r} is a word of the list`);
+    assert.equal(row[4], true, `${r} is protected`);
+  }
   for (const n of kept) {
-    assert.ok(textOf(rowOf(a.tree, String(n.note), n.text)).includes(n.text));
+    const row = rowOf(a.tree, String(n.note), n.text);
+    assert.ok(row, `note ${n.note}'s row is drawn`);
+    assert.ok(textOf(row).includes(n.text));
     const panel = panelOf(a.tree, String(n.note));
     assert.deepEqual([...new Set(acts(panel).map((b) => b.attrs["data-act"]))].sort(), ["notedelete", "noterevise", "noteturn"]);
   }
@@ -59,6 +64,7 @@ test("R6 notewrite, noterevise and notedelete send their owner's arguments (hypo
   assert.deepEqual((await a.press("notedelete", { data: { note: "1" } })).sent[0].body, { note: 1 });
   assert.ok(!(await dev.read("notes")).notes.some((n) => n.note === 1), "deleted by the owner");
   const rev = acts(a.tree).find((b) => b.attrs["data-act"] === "noterevise" && b.attrs["data-note"] === "2");
+  assert.ok(rev, "note 2's revise act is drawn");
   assert.ok(ancestor(rev, (e) => /cs-panel/.test(e.attrs.class || "")));
 });
 
@@ -114,7 +120,10 @@ test("R11 a writinghelp draft whose answer carries untested is drawn with ai.lab
   await a.press("writinghelp", { data: { field: "new", id: "mn-new" }, values: { "mn-new": "x" } });
   has(a, "ai.label.untested");
   // beside the draft's label: the field draws its Draft label (cs.field's `draft`), the untested mark follows it at once
-  const field = ancestor(all(a.tree, (e) => e.tag === "textarea" && e.attrs.id === "mn-new")[0], (e) => /\bcs-field\b/.test(e.attrs.class || ""));
+  const box = all(a.tree, (e) => e.tag === "textarea" && e.attrs.id === "mn-new")[0];
+  assert.ok(box, "the new note's box is drawn");
+  const field = ancestor(box, (e) => /\bcs-field\b/.test(e.attrs.class || ""));
+  assert.ok(field, "the new note's box is in a field");
   const dl = all(field, (e) => /cs-draftlabel/.test(e.attrs.class || ""))[0];
   assert.ok(dl && textOf(dl).includes(said("screen.notes.draft.label", { handle: "dev" })), "the Draft label");
   const sib = field.parent.children.filter((c) => c.tag);

@@ -43,8 +43,8 @@ export const security = {
 
   render(cs, view) {
     const W = cs.w, E = cs.esc, S = "screen.security.";
-    const T = (k, f) => String(W(k, f)).replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => ({ amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" }[e]));
-    const D = (iso) => String(cs.date(iso, { year: true })).replace(/<[^>]*>/g, "").replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => ({ amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" }[e]));
+    const T = (k, f) => String(W(k, f)).replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => (e === "amp" ? "&" : e === "lt" ? "<" : e === "gt" ? ">" : e === "quot" ? '"' : "'"));
+    const D = (iso) => String(cs.date(iso, { year: true })).replace(/<[^>]*>/g, "").replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => (e === "amp" ? "&" : e === "lt" ? "<" : e === "gt" ? ">" : e === "quot" ? '"' : "'"));
     const me = view.me || {};
     const out = [cs.title()];
     const data = view.data || {};
@@ -65,7 +65,9 @@ export const security = {
     const boot0 = data.boot && data.boot.state === "ok" ? data.boot.value : null;
     out.push(cs.sec(S + "level.heading", cs.state(data.map, (v) => {
       const t = v.totals || {};
+      /** @param {string} k the kind counted, written out */
       const sum = (k) => (v.buckets || []).reduce((n, b) => n + (Number(b.counts && b.counts[k]) || 0), 0);
+      /** @param {string} k the kind counted, written out */
       const usual = (k) => (v.buckets || []).reduce((n, b) => n + (Number(b.usual && b.usual[k]) || 0), 0);
       const lvl = ["Ordinary", "Raised", "High"].indexOf(v.level) >= 0 ? v.level.toLowerCase() : "ordinary";
       const last = new Date(Date.parse(v.to) - 1).toISOString();
@@ -91,6 +93,10 @@ export const security = {
 
     // what is built in, as the plane answers it, and the scanner's queue
     out.push(cs.sec(S + "parts.heading", cs.state(data.boot, (b) => {
+      /**
+       * @param {string} key the part, a word key's middle
+       * @param {string} name the part's name, a word key's end
+       */
       const part = (v, key, name) => (v === true ? W("instance.part." + key + ".present") : v === false ? W("instance.part." + key + ".absent") : W("instance.part.unknown", { part: T(S + "part." + name) }));
       // a scanner that is built in is said once, in the lead (`screen.security.files.on`)
       let h = `${b.part_scanner === true ? "" : `<p data-state="scanner">${part(b.part_scanner, "scanner", "scanner")}</p>`}<p data-state="safeview">${part(b.part_safe_view, "safeview", "safeview")}</p>`;

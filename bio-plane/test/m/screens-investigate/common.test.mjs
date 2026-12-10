@@ -22,11 +22,11 @@ REGISTRY.screens = REGISTRY.screens.map((x) => (x.id === "standard" ? JSON.parse
  * answered pending, refused and not at all must leave the screen standing, and draw its own state where the screen draws one (the
  * reads that only feed a title or a choice draw none). The screen's subject read and the screen's other state-drawn reads are
  * found by the page itself: at least one read per screen draws its state. */
-/* The design's own label keys for acts whose words the requirements name (R31, R32, R33, R36, R37). */
-const LABELS = { "person:entityalias": "entity.alias.add", "person:aliaswithdraw": "act.owed_aliaswithdraw.label.person", "person:relationdeclare": "entity.relation.declare",
-  "person:resolve": "entity.naming.match", "person:resolvetestify": "entity.naming.testify", "person:connect": "entity.connect", "timeline:thread": "progression.thread",
-  "timeline:discharge": "progression.discharge", "timeline:proposedispose": "progression.setaside", "timeline:progressiondefine": "progression.define.go",
-  "theme:themedeclare": "theme.declare.go", "theme:themeplace": "theme.confirm", "people:entitycreate": "screen.people.add.submit" };
+/* The design's own label keys for acts whose words the requirements name (R31, R32, R33, R36, R37), by "screen:op". */
+const LABELS = new Map([["person:entityalias", "entity.alias.add"], ["person:aliaswithdraw", "act.owed_aliaswithdraw.label.person"], ["person:relationdeclare", "entity.relation.declare"],
+  ["person:resolve", "entity.naming.match"], ["person:resolvetestify", "entity.naming.testify"], ["person:connect", "entity.connect"], ["timeline:thread", "progression.thread"],
+  ["timeline:discharge", "progression.discharge"], ["timeline:proposedispose", "progression.setaside"], ["timeline:progressiondefine", "progression.define.go"],
+  ["theme:themedeclare", "theme.declare.go"], ["theme:themeplace", "theme.confirm"], ["people:entitycreate", "screen.people.add.submit"]]);
 
 
 test("R10 a read that answers nothing is drawn empty, never failed (control: a refusal is failed, never empty); R22: ties with none draws its designed empty state, not \"You have listed no tie\"", async () => {
@@ -50,7 +50,7 @@ test("R10 every grade is drawn as one mark (the scale's name and the letter) exp
     return { ...r, world: w };
   }) }, money: { money: changing(U.world, U.me, "money", (r) => (r.fact ? { ...r, fact: { ...r.fact, grade: { ...r.fact.grade, reading: "B" } } } : r)) } };
   for (const id of ["person", "timeline", "money", "calculation"]) {
-    const p = await openAs(U.world, U.me, U.PATHS[id], { plane: grade[id] || {} });
+    const p = await openAs(U.world, U.me, U.PATHS[id], { plane: id === "timeline" ? grade.timeline : id === "money" ? grade.money : {} });
     const grades = main(p).querySelectorAll(".cs-grade");
     assert.ok(grades.length > 0, id);
     for (const g of grades) {
@@ -123,7 +123,7 @@ test("R10 each screen draws exactly its registry acts, labelled by its words, ea
     assert.deepEqual([...new Set(s.acts.map((a) => a.op))].sort(), [...new Set(want)].sort(), s.id);
     for (const a of s.acts) {
       assert.ok(Object.hasOwn(OPS, a.op), `${a.op} in OPS`);
-      assert.equal(a.label, LABELS[s.id + ":" + a.op] ? LABELS[s.id + ":" + a.op] : a.op === "stepsource" ? "act.stepsource.label.explore" : `act.${a.op}.label.${s.id}`);
+      assert.equal(a.label, LABELS.get(s.id + ":" + a.op) ? LABELS.get(s.id + ":" + a.op) : a.op === "stepsource" ? "act.stepsource.label.explore" : `act.${a.op}.label.${s.id}`);
       assert.ok(ADOPTED.includes(a.label) || s.words.some((w) => (typeof w === "string" ? w : w[0]) === a.label), `${a.label} listed`);
     }
   }

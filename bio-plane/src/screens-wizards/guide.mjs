@@ -14,21 +14,27 @@
    `view.parts`. Every function is self-contained (interface-shell R21). */
 
 /* R7: the required "Welcome a new member" and "Your first question" (wizard-scripts R22's library ids). */
+/** @type {string} */
 export const WELCOME = "WIZ-7db08189cc0e58c3";
+/** @type {string} */
 export const FIRST_QUESTION = "WIZ-86b7f4007e3b0e3c";
 /* R7: the welcome continues at its first step on a working screen, step 3 ("This is your group's home"), its two `join`
    steps counted done by the enrolment. */
+/** @type {number} */
 export const WELCOME_AT = 3;
 
 /* The ops the guide reads and counts through `cs.call` (J2 (1)): the marks, a script's steps, the tally, and each op a
    `{machine: <op>}` draft names (wizard-scripts R13's `machineDrafts`, as `plane`'s `MACHINE_DRAFTS` registers them). */
+/** @type {readonly string[]} */
 export const GUIDE_OPS = Object.freeze(["wizardsat", "wizardread", "startfrom", "wizardprogress", "wizarddraft",
   "writinghelp", "whatchangedpropose", "escalationreasondraft", "groupdescriptiondraft", "projectlist", "list", "templatebyhandle"]);
 
 export const PARTS = {
+  /** @returns {{welcome: string, first: string, welcomeAt: number}} */
   ids() { return { welcome: "WIZ-7db08189cc0e58c3", first: "WIZ-86b7f4007e3b0e3c", welcomeAt: 3 }; },
 
   /* a script's run: its steps as `wizardsat` handed them, else read by `wizardread` (the latest approved by default) */
+  /** version: a version's id; null is the latest approved */
   async load(cs, view, script, version) {
     const given = script && typeof script === "object" ? script : null;
     const id = given ? given.id : script;
@@ -44,10 +50,13 @@ export const PARTS = {
   },
 
   /* R6: the one report, unattributed; a member's own draft runs privately and counts nothing */
+  /**
+   * step: the step reached, 1-based (event "step")
+   */
   count(cs, view, run, event, step) {
     if (!run || run.private) return null;
-    const body = { script: run.id, version: run.version, event };
-    if (event === "step") body.step = step;
+    // built member by member: the step only on the event "step"
+    const body = event === "step" ? { script: run.id, version: run.version, event, step } : { script: run.id, version: run.version, event };
     return cs.call("wizardprogress", { body });
   },
 
@@ -55,7 +64,12 @@ export const PARTS = {
   said(cs, key, fills) { const t = cs.w(key, fills); return t === cs.esc(key) ? null : t; },
 
   /* R2: a Civicsmith script's name and words by their keys, a group's as recorded */
+  /**
+   * id: the script's id
+   * name: its name as recorded
+   */
   nameOf(cs, view, id, name) { return view.parts.said(cs, "wizard." + id + ".name") || cs.esc(name || ""); },
+  /** i: the step, 0-based */
   stepWords(cs, view, run, i) {
     const st = run.steps[i] || {};
     const k = "wizard." + run.id + ".step" + (i + 1);
@@ -63,6 +77,9 @@ export const PARTS = {
   },
 
   /* R2, R5: arrive at step `i`: count it (once per run), take a side trip it names, open its screen, ring its act */
+  /**
+   * i: the step, 0-based
+   */
   async arrive(cs, view, i, count) {
     const ui = view.ui, P = view.parts;
     const run = ui.run;
@@ -117,6 +134,7 @@ export const PARTS = {
     view.parts.ringStep(cs, view);
   },
 
+  /** @returns {Readonly<Record<string, string>>} the kind of subject each screen works on */
   kinds() { return { project: "project", projectai: "project", timeline: "project", money: "project", plan: "project",
     question: "question", document: "document", action: "action", matter: "matter", "due-date": "due-date" }; },
 
@@ -176,6 +194,7 @@ export const PARTS = {
   /* R19: the text of the team's template the step names (`templatebyhandle`, a read), placed in the act's field by `cs.fill`,
      the blanks as the template names them; a template not offered answers its refusal: nothing is placed, no act is sent,
      and the step keeps its words and the label */
+  /** handle: the template's handle */
   async template(cs, view, handle) {
     const ui = view.ui, run = ui.run, i = run.i;
     const a = await cs.call("templatebyhandle", { query: { name: handle } });
@@ -225,6 +244,10 @@ export const PARTS = {
   },
 
   /* R2: start a script at step `at` (1-based); `counted` when its start and that step were already counted (R7) */
+  /**
+   * version: a version's id; null is the latest approved
+   * at: the step to start at, 1-based
+   */
   async begin(cs, view, script, version, at, counted) {
     const ui = view.ui, P = view.parts;
     ui.rec = null;
@@ -290,8 +313,9 @@ export const PARTS = {
     const told = field ? String(cs.value(field) || "") : "";
     ui.draft = { i: run.i, asking: true };
     cs.set("run", run);
-    const body = { op: step.act, field: field || "text", told };
-    if (view.subject !== null && view.subject !== undefined) { body.case = view.subject; body.subject = view.subject; }
+    // built member by member: the case and the subject only where the screen holds one
+    const body = { op: step.act, field: field || "text", told,
+      ...(view.subject !== null && view.subject !== undefined ? { case: view.subject, subject: view.subject } : {}) };
     const a = await cs.call(d.machine, { body });
     if (ui.run !== run || run.i !== (ui.draft && ui.draft.i)) return;
     const r = a && a.ok !== false ? (a.result !== undefined ? a.result : a) : null;
@@ -355,6 +379,7 @@ export const guide = {
   ring(cs, view) { if (view.ui.run && !view.ui.run.loading) view.parts.ringStep(cs, view); },
 
   /* the guide's own controls (`data-guide`), none of which sends an act */
+  /** what: the control's `data-guide` */
   control(cs, view, what, d) {
     const ui = view.ui, P = view.parts, run = ui.run, ids = P.ids();
     const data = d || {};
@@ -399,10 +424,10 @@ export const guide = {
   render(cs, view) {
     const W = cs.w, E = cs.esc, G = "screen.guide.", P = view.parts;
     const ui = view.ui || {}, run = ui.run;
-    const btn = (what, label, tone, extra) => `<button type="button" class="cs-btn"${tone ? ` data-tone="${tone}"` : ""} data-guide="${what}"${extra || ""}>${label}</button>`;
+    const btn = (/** @type {string} */ what, label, /** @type {string | undefined} */ tone, /** @type {string | undefined} */ extra) => `<button type="button" class="cs-btn"${tone ? ` data-tone="${tone}"` : ""} data-guide="${what}"${extra || ""}>${label}</button>`;
     const stopLine = `<p class="mk-note">${W("guide.stopping")}</p>`;
     if (ui.rec) {
-      const pairs = ui.rec.pairs.map((p, i) => `<div role="listitem">${W(G + "recording.pair", { i: String(i + 1), screen: { html: P.said(cs, "screen." + p.screen + ".name") || E(p.screen) }, act: { html: P.said(cs, "act." + p.act + ".label." + p.screen) || E(p.act) } })} `
+      const pairs = ui.rec.pairs.map((p, /** @type {number} */ i) => `<div role="listitem">${W(G + "recording.pair", { i: String(i + 1), screen: { html: P.said(cs, "screen." + p.screen + ".name") || E(p.screen) }, act: { html: P.said(cs, "act." + p.act + ".label." + p.screen) || E(p.act) } })} `
         + btn("unrecord", W(G + "recording.remove", { i: String(i + 1) }), "quiet", ` data-i="${i}"`) + "</div>").join("");
       return `<div class="cs-wizard" data-guide-state="recording"><span class="step">${W(G + "recording")}</span><p>${W(G + "recording.intro")}</p>`
         + (pairs ? `<div class="mk-list" role="list">${pairs}</div>` : `<p class="cs-state" data-state="empty">${W(G + "recording.empty")}</p>`)
@@ -463,7 +488,7 @@ export const guide = {
     const ui = view.ui || {}, me = view.me || {};
     const screen = view.screen;
     const listed = ui.marks && ui.marks.screen === screen ? ui.marks.scripts : [];
-    const kept = (id) => typeof cs.kept === "function" && cs.kept("bio-wizard-finished:" + (me.member || "") + ":" + id) === "1";
+    const kept = (/** @type {string} a script's id */ id) => typeof cs.kept === "function" && cs.kept("bio-wizard-finished:" + (me.member || "") + ":" + id) === "1";
     // R11: a script is counted only if every act its steps name is one the shell's gate would draw for this viewer
     const walkable = (s) => !Array.isArray(s.steps) || s.steps.every((st) => !st || !st.act || typeof cs.can !== "function" || cs.can(st.act));
     const items = [];
@@ -476,7 +501,7 @@ export const guide = {
       items.push({ id: s.id, version: s.version, at: 1, name: P.nameOf(cs, view, s.id, s.name), finished: s.finished, draft: s.draft === true, required: s.required === true });
     }
     // R16: once the member is connected (her own subscription or key serves her, interface-shell R20), `connect` draws no chip
-    if (screen === "connect" && view.reachable) items.length = 0;
+    if (screen === "connect" && view.reachable) items.splice(0);
     // Home's welcome offer (R7) keeps its own band, which is not a chip
     const offer = screen === "home" && ui.joined && !ui.offerHidden && !kept(ids.welcome)
       ? `<div class="cs-reason" role="region" data-guide-offer><p>${W(G + "welcome")}</p><span class="mk-acts">`

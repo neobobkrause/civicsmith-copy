@@ -12,6 +12,8 @@
    (`reading`'s `text_units`) and sends their place as `source.extent`. `writinghelp` is offered under "What it says" only while the
    assistant is reachable, never under the passage or the reason. */
 
+/** @import { WordVars } from '../setup-words/index.mjs' */
+
 export const grouprules = {
   id: "grouprules",
 
@@ -23,9 +25,13 @@ export const grouprules = {
 
   render(cs, view) {
     const W = cs.w, E = cs.esc, S = "screen.grouprules.";
-    const T = (k, f) => String(W(k, f)).replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => ({ amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" }[e]));
-    const D = (iso) => String(cs.date(iso, { year: true })).replace(/<[^>]*>/g, "").replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => ({ amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" }[e]));
+    const T = (k, f) => String(W(k, f)).replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => (e === "amp" ? "&" : e === "lt" ? "<" : e === "gt" ? ">" : e === "quot" ? '"' : "'"));
+    const D = (iso) => String(cs.date(iso, { year: true })).replace(/<[^>]*>/g, "").replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => (e === "amp" ? "&" : e === "lt" ? "<" : e === "gt" ? ">" : e === "quot" ? '"' : "'"));
     // a word the list may not hold for this value (a kind or a trigger no word names): null, never the key
+    /**
+     * @param {string} k a word key
+     * @param {WordVars} [f] its fills
+     */
     const tryT = (k, f) => { try { return T(k, f); } catch (e) { return null; } };
     const me = view.me || {};
     const data = view.data || {};
@@ -102,6 +108,7 @@ export const grouprules = {
     const dr = ui.draft && ui.draft.field === "statement" ? ui.draft : null;
     const kindName = (id) => tryT("screen.action.kind." + id) || String(id);
     const choiceOf = (id, label, list, o) => cs.choice(id, S + label, list.map(([v, k]) => [v, S + k]), o || {});
+    /** @param {...string} ks the help's sentences, word keys after the screen's prefix */
     const help = (...ks) => `<p class="mk-small">${ks.map((k) => W(S + k)).join(" ")}</p>`;
     const draftIt = cs.act("ruledraft");
     if (draftIt) {
@@ -193,12 +200,15 @@ export const grouprules = {
     // the member's own words in the reason field are the act's reason (interface-shell R87)
     { op: "ruledraft", rereads: ["rules"], reasonField: "reason",
       async send(view, el, cs) {
+        /** @param {string} id the field's id */
         const val = (id) => String(cs.value(id) || "").trim();
+        /** @param {string} id the choice's id */
         const one = (id) => { const v = cs.value(id); return Array.isArray(v) ? String(v[0] || "") : String(v || ""); };
         const fact = one("gr-kind") === "fact";
         // the one name the member gives; the stored `rule` or `key` is derived from it (a letter first, then letters, digits and _)
         // an empty box is refused naming it (C87): the box's own label, as plain text
-        const plain = (t) => String(t).replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => ({ amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" }[e]));
+        const plain = (t) => String(t).replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => (e === "amp" ? "&" : e === "lt" ? "<" : e === "gt" ? ">" : e === "quot" ? '"' : "'"));
+        /** @param {string} labelKey the box's label, a word key */
         const missing = (labelKey) => ({ refuse: "shell.field.needed", fills: { field: plain(cs.w(labelKey)) } });
         let slug = val("gr-name").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
         if (!slug) return missing("screen.grouprules.name.label");

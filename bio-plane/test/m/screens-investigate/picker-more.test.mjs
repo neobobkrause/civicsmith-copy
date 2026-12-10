@@ -10,14 +10,8 @@ import { inWorld, openAs, readHeld, declareStandard } from "./world.mjs";
 import { word } from "./fixtures.mjs";
 
 const DOC = { kind: "document" };
-const SCREENS_WITH_A_PICKER = [
-  ["standard", "st-doc"],
-  ["person", "person-fact-doc"],
-  ["proceeding", "pr-doc"],
-  ["timeline", "tl-doc"],
-  ["calculation", "calc-content"],
-  ["money", "mf-doc"],
-];
+/** The screens with a document picker, by name, and the id of each one's picker. */
+const PICKER_OF = { standard: "st-doc", person: "person-fact-doc", proceeding: "pr-doc", timeline: "tl-doc", calculation: "calc-content", money: "mf-doc" };
 const titles = (p, id) => p.doc.getElementById(id).querySelectorAll("option").map((o) => o.textContent.split(" · ")[0]).filter((t) => t);
 
 /** A world with a project that holds documents "Document 1.txt" ... "Document N.txt" (the first three are read for a standard, a table and a figure), the screens' subjects made
@@ -65,39 +59,61 @@ const held = (total) => (r) => {
 };
 
 /* a picker that fits its page: 150 documents are held, so the first read holds them all */
-for (const [name, field] of SCREENS_WITH_A_PICKER) {
-  test(`R52 G20 ${name}: control: 150 documents are read once`, async () => {
-    const S = await theScene();
-    await S.grow(150);
-    const few = await openAs(S.world, S.me, S.PATHS[name]);
-    const t = titles(few, field);
-    assert.equal(t.length, 150, "every document is offered");
-    assert.equal(few.byOp("heldcaptures").length, 1, "a picker that fits its page reads once");
-  });
-}
+/** @param {"standard" | "person" | "proceeding" | "timeline" | "calculation" | "money"} name */
+const readsOncePerPage = async (name) => {
+  const field = PICKER_OF[name];
+  const S = await theScene();
+  await S.grow(150);
+  const few = await openAs(S.world, S.me, S.PATHS[name]);
+  const t = titles(few, field);
+  assert.equal(t.length, 150, "every document is offered");
+  assert.equal(few.byOp("heldcaptures").length, 1, "a picker that fits its page reads once");
+};
 
-for (const [name, field] of SCREENS_WITH_A_PICKER) {
-  test(`R52 G20 ${name}: with 250 documents held the picker reaches the 250th, reading on by the cursor`, async () => {
-    const S = await theScene();
-    await S.grow(250);
-    const p = await openAs(S.world, S.me, S.PATHS[name]);
-    const t = titles(p, field);
-    assert.equal(t.length, 250, "every document is offered, not the first 200");
-    assert.ok(t.some((x) => x.startsWith("Document 250")), "the 250th is offered");
-    assert.ok(!p.doc.body.textContent.includes(word("screen.people.more", { n: "200" })), "nothing is left unsaid when nothing is left out");
-    for (const r of p.byOp("heldcaptures")) assert.equal(r.query.state, "held_and_vouched");
-    assert.ok(p.byOp("heldcaptures").length >= 2, "read on by the cursor the store answered");
-  });
+test("R52 G20 standard: control: 150 documents are read once", () => readsOncePerPage("standard"));
+test("R52 G20 person: control: 150 documents are read once", () => readsOncePerPage("person"));
+test("R52 G20 proceeding: control: 150 documents are read once", () => readsOncePerPage("proceeding"));
+test("R52 G20 timeline: control: 150 documents are read once", () => readsOncePerPage("timeline"));
+test("R52 G20 calculation: control: 150 documents are read once", () => readsOncePerPage("calculation"));
+test("R52 G20 money: control: 150 documents are read once", () => readsOncePerPage("money"));
 
-  test(`R52 G20 ${name}: past the bound it keeps (three reads) the picker says how many documents it shows`, async () => {
-    const S = await theScene();
-    const p = await openAs(S.world, S.me, S.PATHS[name], { plane: { heldcaptures: held(5000) } });
-    const shown = titles(p, field).length;
-    assert.ok(shown < 5000 && shown >= 1000, "the picker holds the bound it keeps");
-    assert.ok(p.byOp("heldcaptures").length <= 3, "the bound is three reads");
-    assert.ok(p.doc.body.textContent.includes(word("screen.people.more", { n: String(shown) })), "the number shown is said");
-  });
-}
+/** @param {"standard" | "person" | "proceeding" | "timeline" | "calculation" | "money"} name */
+const reachesThe250th = async (name) => {
+  const field = PICKER_OF[name];
+  const S = await theScene();
+  await S.grow(250);
+  const p = await openAs(S.world, S.me, S.PATHS[name]);
+  const t = titles(p, field);
+  assert.equal(t.length, 250, "every document is offered, not the first 200");
+  assert.ok(t.some((x) => x.startsWith("Document 250")), "the 250th is offered");
+  assert.ok(!p.doc.body.textContent.includes(word("screen.people.more", { n: "200" })), "nothing is left unsaid when nothing is left out");
+  for (const r of p.byOp("heldcaptures")) assert.equal(r.query.state, "held_and_vouched");
+  assert.ok(p.byOp("heldcaptures").length >= 2, "read on by the cursor the store answered");
+};
+
+/** @param {"standard" | "person" | "proceeding" | "timeline" | "calculation" | "money"} name */
+const saysHowManyItShows = async (name) => {
+  const field = PICKER_OF[name];
+  const S = await theScene();
+  const p = await openAs(S.world, S.me, S.PATHS[name], { plane: { heldcaptures: held(5000) } });
+  const shown = titles(p, field).length;
+  assert.ok(shown < 5000 && shown >= 1000, "the picker holds the bound it keeps");
+  assert.ok(p.byOp("heldcaptures").length <= 3, "the bound is three reads");
+  assert.ok(p.doc.body.textContent.includes(word("screen.people.more", { n: String(shown) })), "the number shown is said");
+};
+
+test("R52 G20 standard: with 250 documents held the picker reaches the 250th, reading on by the cursor", () => reachesThe250th("standard"));
+test("R52 G20 standard: past the bound it keeps (three reads) the picker says how many documents it shows", () => saysHowManyItShows("standard"));
+test("R52 G20 person: with 250 documents held the picker reaches the 250th, reading on by the cursor", () => reachesThe250th("person"));
+test("R52 G20 person: past the bound it keeps (three reads) the picker says how many documents it shows", () => saysHowManyItShows("person"));
+test("R52 G20 proceeding: with 250 documents held the picker reaches the 250th, reading on by the cursor", () => reachesThe250th("proceeding"));
+test("R52 G20 proceeding: past the bound it keeps (three reads) the picker says how many documents it shows", () => saysHowManyItShows("proceeding"));
+test("R52 G20 timeline: with 250 documents held the picker reaches the 250th, reading on by the cursor", () => reachesThe250th("timeline"));
+test("R52 G20 timeline: past the bound it keeps (three reads) the picker says how many documents it shows", () => saysHowManyItShows("timeline"));
+test("R52 G20 calculation: with 250 documents held the picker reaches the 250th, reading on by the cursor", () => reachesThe250th("calculation"));
+test("R52 G20 calculation: past the bound it keeps (three reads) the picker says how many documents it shows", () => saysHowManyItShows("calculation"));
+test("R52 G20 money: with 250 documents held the picker reaches the 250th, reading on by the cursor", () => reachesThe250th("money"));
+test("R52 G20 money: past the bound it keeps (three reads) the picker says how many documents it shows", () => saysHowManyItShows("money"));
 
 test("R52 G20 timeline: the following pages are asked with the project's own filter, so the cursor continues the project's list", async () => {
   const S = await theScene();

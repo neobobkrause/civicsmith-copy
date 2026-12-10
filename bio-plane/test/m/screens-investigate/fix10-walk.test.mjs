@@ -24,7 +24,7 @@ async function projectCiting(world, me, title, targets) {
     meta: { object_type: "project", title, current_state: "forming", created: now, last_updated: now }, files: [{ path: "bundle.md", text }], register: [], visibility: "discoverable" } });
   return made.bundleId;
 }
-const plain = (t) => String(t).replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => ({ amp: "&", lt: "<", gt: ">", quot: "\"", "#39": "'" }[e]));
+const plain = (t) => String(t).replace(/&(amp|lt|gt|quot|#39);/g, (m, /** @type {"amp" | "lt" | "gt" | "quot" | "#39"} */ e) => ({ amp: "&", lt: "<", gt: ">", quot: "\"", "#39": "'" }[e]));
 
 /* ---- (1) money: the period's start is required, said before anything is sent ---- */
 
