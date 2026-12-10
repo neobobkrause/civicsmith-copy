@@ -2,6 +2,9 @@
    stored. A user module's test takes one of these in place of a hand-built answer of people's interface. Each is
    people's own method over a fresh record of the test world (./fixture.mjs), the shipped checks and no other entry. */
 import { world, doc, ANN, BOSS } from "./fixture.mjs";
+/** @import { People, TieView } from "../../../src/people/index.mjs" */
+/** The `person` read of a person one of whose facts was removed, the member who reads it, and the whole answer people's
+ *  `personAt` gives. @typedef {{ entityId: string, viewer: string, read: ReturnType<typeof People.prototype.personAt> }} PersonRemoved */
 
 const empty = world();
 
@@ -14,17 +17,19 @@ export const checkResults = {
 };
 
 /** `people.evaluateChecks` (R23) over the empty record: the one person the test world registers, evaluated, nothing left. */
-export const evaluateChecksAnswers = /** @param {{ budgetMs?: number }} args */ (args) => empty.p.evaluateChecks(args);
+export const evaluateChecksAnswers =
+  /** @param {{ budgetMs?: number }} args @returns {{ ok: true, evaluated: number, remaining: boolean }} */ (args) => empty.p.evaluateChecks(args);
 
 /** `people.tiesConcerning` (R20) with a bad argument (a `member` none is named): the real answer is an empty list, not
  *  a refusal; `tiesConcerning` has no refusal of its own, so the fixture gives the answer the real code gives. */
 export const tiesConcerningRefusal =
-  /** @param {{ entities?: ReadonlyArray<string>, member?: string | null, viewer?: string | null }} args */ (args) => empty.p.tiesConcerning(args);
+  /** @param {{ entities?: ReadonlyArray<string>, member?: string | null, viewer?: string | null }} args
+   *  @returns {{ ok: true, member: string | null, ties: TieView[] }} */ (args) => empty.p.tiesConcerning(args);
 
 /** The `person` read (`personAt`, R12 and R14) of a person one of whose facts an administrator removed on a court order,
  *  its `removed` marker `[{ground, at, by}]` as the real code answers it to a member; made fresh at each call, over a record
  *  of its own. `read` is the whole answer, `entityId` the person, `viewer` the member who reads it. */
-export const personRemoved = () => {
+export const personRemoved = /** @returns {PersonRemoved} */ () => {
   const w = world();
   const entityId = w.person("Ines Calder");
   const valid = { from: "2020-01-01", to: "2030-12-31", precision: "day", zone: "UTC" };

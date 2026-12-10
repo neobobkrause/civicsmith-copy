@@ -303,7 +303,8 @@ test("R26 people registers as the owner of same_as, not_same_as and unsure; neig
   assert.ok(typeof inn.claim_id === "string" && typeof out.claim_id === "string" && typeof und.claim_id === "string"
     && typeof fenced.claim_id === "string");
   w.p.withdrawIdentityClaim({ claimId: gone.claim_id, reason: "wrong", by: ANN });
-  const r = ownerConformance({ owner: "people", neighbours: (a) => w.p.neighbours(a), kinds: IDENTITY_KIND_WORDS.map((k) => ({ ...k })),
+  const r = ownerConformance({ owner: "people",
+    neighbours: (a) => w.p.neighbours({ node: a.node, kinds: a.kinds, at: a.at, page: a.page, viewer: a.viewer, scope: a.scope }), kinds: IDENTITY_KIND_WORDS.map((k) => ({ ...k })),
     fixture: { node, at: { value: "2021-01-01", precision: "day", zone: "UTC" }, in: inn.claim_id, out: out.claim_id, undetermined: und.claim_id, fenced: fenced.claim_id,
                viewers: { sees: ANN, blind: OUT }, expected: [inn.claim_id, und.claim_id, fenced.claim_id] } });
   assert.deepEqual(r.failures, []);

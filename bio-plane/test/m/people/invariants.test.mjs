@@ -7,6 +7,9 @@ import { world, ANN, BOSS } from "./fixture.mjs";
 import { peopleOps, FORBIDDEN_WORDS, IDENTITY_KIND_WORDS } from "../../../src/people/index.mjs";
 
 const SRC = fileURLToPath(new URL("../../../src/people/", import.meta.url));
+/** The module's source files, each named so its path is written out; a test that reads them all first holds that the
+ *  folder holds these and no other. @type {ReadonlyArray<"checks.mjs" | "index.mjs" | "schema.mjs">} */
+const SOURCES = ["checks.mjs", "index.mjs", "schema.mjs"];
 
 /** A column as `PRAGMA table_info` reads it back from one of this module's own tables. @typedef {{ readonly name: string }} ColumnRow */
 /** A `SELECT COUNT(*) AS n` row of one of this module's own tables. @typedef {{ readonly n: number }} CountRow */
@@ -47,7 +50,8 @@ test("R29 no judgment on a person: no table holds a score, rank, suspicion or co
     for (const c of cols) assert.doesNotMatch(c, /score|rank|suspic|conflict|risk|rating|likelihood|probab/i, `${t}.${c}`);
   }
   /* outward text: every string literal of the module's code, and the members' words it registers */
-  for (const f of readdirSync(SRC)) {
+  assert.deepEqual(readdirSync(SRC).sort(), [...SOURCES].sort(), "every file of the module's source is read");
+  for (const f of SOURCES) {
     /* code only: comments may name what is refused, and the forbidden list itself is declared once */
     const text = readFileSync(SRC + f, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").split("\n")
       .filter((l) => !/^\s*\/\//.test(l) && !l.includes("FORBIDDEN_WORDS")).join("\n");
@@ -100,7 +104,8 @@ test("R30 one home per fact: this module holds no post, membership, credential, 
 
 test("R32 no place is named in this module's behaviour, defaults or outward text; schemes, filing officers and demand kinds are profile data", () => {
   const places = ["Oakland", "Alameda", "California", "Port Ellery", "Marlow", "Gov. Code", "7928.215", "Legistar", "Form 700"];
-  for (const f of readdirSync(SRC)) {
+  assert.deepEqual(readdirSync(SRC).sort(), [...SOURCES].sort(), "every file of the module's source is read");
+  for (const f of SOURCES) {
     const code = readFileSync(SRC + f, "utf8").split("\n").filter((l) => !/^\s*(\/\*|\*|\/\/)/.test(l)).join("\n")
       .replace(/\/\*[\s\S]*?\*\//g, "");
     for (const place of places) assert.ok(!code.includes(place), `${f} names ${place} in code`);

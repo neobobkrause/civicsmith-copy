@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { declaredOpHolds } from "../../declared-ops.mjs";
 import { DECLARED_OPS, peopleOps } from "../../../src/people/index.mjs";
 import { world, ANN, BOSS, doc } from "./fixture.mjs";
-/** @import { OpFields } from "../../declared-ops.mjs" */
+/** @import { OpFields, OpDeclaration } from "../../declared-ops.mjs" */
 /** @import { People, PeopleOpsArms } from "../../../src/people/index.mjs" */
 /** @import { Captured } from "./fixture.mjs" */
 /**
@@ -44,10 +44,20 @@ const mkWorld = () => {
 /** @param {string} by */
 const held = (by) =>
   /** @param {OpFields} fields @param {Env} env @returns {OpFields} */
-  (fields, env) => ({ ...Object.fromEntries(Object.entries(fields).map(([k, v]) => [k,
-  k === "a" || k === "person" || k === "entity" ? env.pa : k === "b" ? env.pb : k === "citation" ? doc(env.cap) : k === "valid" ? valid
-  : k === "claimId" ? env.claimId : k === "tieId" ? env.tieId : k === "id" ? env.factId : k === "source" ? "SRC-2026-0001x"
-  : k === "sight" ? ["ann", "boss"] : v])), by });
+  (fields, env) => {
+    /** @type {OpFields} */
+    const out = {};
+    for (const [k, v] of Object.entries(fields)) out[k] =
+      k === "a" || k === "person" || k === "entity" ? env.pa : k === "b" ? env.pb : k === "citation" ? doc(env.cap) : k === "valid" ? valid
+      : k === "claimId" ? env.claimId : k === "tieId" ? env.tieId : k === "id" ? env.factId : k === "source" ? "SRC-2026-0001x"
+      : k === "sight" ? ["ann", "boss"] : v;
+    out.by = by;
+    return out;
+  };
+/* an op's declaration as declaredOpHolds reads it: the fields people's DECLARED_OPS row accepts and requires, copied */
+/** @param {{ readonly fields: { readonly accepts: ReadonlyArray<string>, readonly requires: ReadonlyArray<string> } }} row
+ *  @returns {OpDeclaration} */
+const declared = (row) => ({ fields: { accepts: [...row.fields.accepts], requires: [...row.fields.requires] } });
 
 /* a refusal names a field by its code (the table) or, as the default does, by the field as a whole word of its code or detail */
 /** @param {unknown} v */
@@ -76,7 +86,10 @@ const mk = (op, stamps = {}, setup = null, invoke = null, adapt = null) =>
   const fields = adapt ? adapt(given, env) : given;
   /** @type {string} the op's name, as the address carries it */
   const name = op;
-  const q = new URLSearchParams({ op: name, ...stamps, ...Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, typeof v === "string" ? v : JSON.stringify(v)])) });
+  const q = new URLSearchParams();
+  q.set("op", name);
+  for (const [k, v] of Object.entries(stamps)) q.set(k, v);
+  for (const [k, v] of Object.entries(fields)) q.set(k, typeof v === "string" ? v : JSON.stringify(v));
   const url = new URL("http://x/?" + q);
   if (invoke) return await invoke(url, fields, env, op);
   /* every op these tests ask is an arm people serves */
@@ -86,36 +99,36 @@ const mk = (op, stamps = {}, setup = null, invoke = null, adapt = null) =>
 };
 
 test("R42 people declares identityclaim: its requires alone raise no refusal naming a field, each missing one is refused naming it, and a field outside accepts is dropped or refused", async () => {
-  await declaredOpHolds({ op: "identityclaim", declaration: DECLARED_OPS["identityclaim"], call: mk("identityclaim", {}, null, null, (fields, env) => (held(ANN)(fields, env))),
+  await declaredOpHolds({ op: "identityclaim", declaration: declared(DECLARED_OPS["identityclaim"]), call: mk("identityclaim", {}, null, null, (fields, env) => (held(ANN)(fields, env))),
     refusedNaming: named({"a":["NO_ENDS"],"b":["NO_ENDS"],"kind":["UNKNOWN_CLAIM_KIND"],"basis":["UNKNOWN_BASIS"],"note":["NO_NOTE"]}, true), values: {"kind":"same_as","basis":"testimony","note":"the same man in two filings"}, same: sameCode });
 });
 
 test("R42 people declares withdrawidentityclaim: its requires alone raise no refusal naming a field, each missing one is refused naming it, and a field outside accepts is dropped or refused", async () => {
-  await declaredOpHolds({ op: "withdrawidentityclaim", declaration: DECLARED_OPS["withdrawidentityclaim"], call: mk("identitywithdraw", {}, null, null, (fields, env) => (held(ANN)(fields, env))),
+  await declaredOpHolds({ op: "withdrawidentityclaim", declaration: declared(DECLARED_OPS["withdrawidentityclaim"]), call: mk("identitywithdraw", {}, null, null, (fields, env) => (held(ANN)(fields, env))),
     refusedNaming: named({"claimId":["NO_SUCH_CLAIM"],"reason":["NO_REASON"]}, true), values: {"reason":"the two filings are about different men"}, same: sameCode });
 });
 
 test("R42 people declares recordpersonfact: its requires alone raise no refusal naming a field, each missing one is refused naming it, and a field outside accepts is dropped or refused", async () => {
-  await declaredOpHolds({ op: "recordpersonfact", declaration: DECLARED_OPS["recordpersonfact"], call: mk("personfact", {}, null, null, (fields, env) => (held(ANN)(fields, env))),
+  await declaredOpHolds({ op: "recordpersonfact", declaration: declared(DECLARED_OPS["recordpersonfact"]), call: mk("personfact", {}, null, null, (fields, env) => (held(ANN)(fields, env))),
     refusedNaming: named({"person":["NO_SUCH_ENTITY"],"kind":["UNKNOWN_FACT_KIND"],"value":["NO_VALUE"],"valid":["BAD_VALIDITY"],"citation":["NO_CITATION"]}, true), values: {"kind":"birth","value":"1970-01-01"}, same: sameCode });
 });
 
 test("R42 people declares personexpunge: its requires alone raise no refusal naming a field, each missing one is refused naming it, and a field outside accepts is dropped or refused", async () => {
-  await declaredOpHolds({ op: "personexpunge", declaration: DECLARED_OPS["personexpunge"], call: mk("personexpunge", {}, null, null, (fields, env) => (held(BOSS)(fields, env))),
+  await declaredOpHolds({ op: "personexpunge", declaration: declared(DECLARED_OPS["personexpunge"]), call: mk("personexpunge", {}, null, null, (fields, env) => (held(BOSS)(fields, env))),
     refusedNaming: named({"id":["PERSON_ITEM_NOT_HELD"],"ground":["EXPUNGE_GROUND_REFUSED"],"reason":["NO_REASON"]}, true), values: {"ground":"confidential","reason":"the document was handed over in confidence"}, same: sameCode });
 });
 
 test("R42 people declares declaretie: its requires alone raise no refusal naming a field, each missing one is refused naming it, and a field outside accepts is dropped or refused", async () => {
-  await declaredOpHolds({ op: "declaretie", declaration: DECLARED_OPS["declaretie"], call: mk("membertie", {}, null, null, (fields, env) => (held(ANN)(fields, env))),
+  await declaredOpHolds({ op: "declaretie", declaration: declared(DECLARED_OPS["declaretie"]), call: mk("membertie", {}, null, null, (fields, env) => (held(ANN)(fields, env))),
     refusedNaming: named({"entity":["NO_ENTITY"],"kind":["UNKNOWN_TIE_KIND"],"note":["NO_NOTE"],"attribution":["UNKNOWN_ATTRIBUTION"]}, true), values: {"kind":"relative","note":"my aunt","attribution":"group"}, same: sameCode });
 });
 
 test("R42 people declares withdrawtie: its requires alone raise no refusal naming a field, each missing one is refused naming it, and a field outside accepts is dropped or refused", async () => {
-  await declaredOpHolds({ op: "withdrawtie", declaration: DECLARED_OPS["withdrawtie"], call: mk("membertiewithdraw", {}, null, null, (fields, env) => (held(ANN)(fields, env))),
+  await declaredOpHolds({ op: "withdrawtie", declaration: declared(DECLARED_OPS["withdrawtie"]), call: mk("membertiewithdraw", {}, null, null, (fields, env) => (held(ANN)(fields, env))),
     refusedNaming: named({"tieId":["NO_SUCH_TIE"],"reason":["NO_REASON"]}, true), values: {"reason":"declared in error"}, same: sameCode });
 });
 
 test("R42 people declares sourcepersonlink: its requires alone raise no refusal naming a field, each missing one is refused naming it, and a field outside accepts is dropped or refused", async () => {
-  await declaredOpHolds({ op: "sourcepersonlink", declaration: DECLARED_OPS["sourcepersonlink"], call: mk("sourcepersonlink", {}, null, null, (fields, env) => (held(ANN)(fields, env))),
+  await declaredOpHolds({ op: "sourcepersonlink", declaration: declared(DECLARED_OPS["sourcepersonlink"]), call: mk("sourcepersonlink", {}, null, null, (fields, env) => (held(ANN)(fields, env))),
     refusedNaming: named({"source":["NO_SUCH_SOURCE"],"person":["NO_SUCH_ENTITY"],"evidence":["NO_EVIDENCE"],"sight":["NO_SIGHT_LIST"]}, true), values: {"evidence":"she said so"}, same: sameCode });
 });

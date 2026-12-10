@@ -14,8 +14,15 @@ import { provenanceOf } from "../../../src/provenance/index.mjs";
 /** @import { Lines } from '../../../src/lines/index.mjs' */
 /** @import { Money } from '../../../src/money/index.mjs' */
 /** @import { Sources } from '../../../src/sources/index.mjs' */
-/** @import { FieldsIn } from '../../../src/duties/index.mjs' */
+/** @import { FieldsIn, Given, Duties } from '../../../src/duties/index.mjs' */
 /** @import { Entities } from '../../../src/entities/index.mjs' */
+/** @import { PeopleOpts } from '../../../src/people/index.mjs' */
+/** @import { RecordCore } from '../../../src/record-core/index.mjs' */
+/** @import { Membership } from '../../../src/membership/index.mjs' */
+/** @import { Provenance } from '../../../src/provenance/index.mjs' */
+/** @import { Content } from '../../../src/content/index.mjs' */
+/** @import { Registry } from '../../../src/connection-grammar/index.mjs' */
+/** @import { FixtureStorage } from '../standards/fixture.mjs' */
 
 /** A citation of a captured document's first page (content R2's extent).
  *  @typedef {{ captureSha: string, extent: { kind: "pdf-page", page: number } }} PageCitation */
@@ -28,6 +35,52 @@ import { provenanceOf } from "../../../src/provenance/index.mjs";
 /** Services laid over the real ones people is handed; the four it always reads are never laid as null.
  *  @typedef {PeopleDeps & { readonly entities?: Lazy<Entities>, readonly events?: Lazy<Events>,
  *    readonly lines?: Lazy<Lines>, readonly money?: Lazy<Money> }} DepsOver */
+/** duties' own test world, which this one is built on. @typedef {ReturnType<typeof dutiesWorld>} DutiesWorld */
+/** The further fields an entity is registered with (entities R1): its sector, or a forum's kind.
+ *  @typedef {{ readonly sector?: string, readonly forum_kind?: string }} EntityExtra */
+/** A line's validity as `world().line` takes it; what it leaves out is the day in UTC, open at both ends.
+ *  @typedef {{ readonly from?: string | null, readonly to?: string | null, readonly precision?: string, readonly zone?: string }} LineValid */
+/** How `world().line` holds a line: a `holds` line's capacity and title, and whether its basis is a fenced capture.
+ *  @typedef {{ capacity?: string, title?: string, fenced?: boolean }} LineOpts */
+/** A participant of an event, and the role the attestation states. @typedef {{ readonly entity: string, readonly role: string }} Participant */
+/** A money fact as `world().fact` takes it. @typedef {{ kind: string, from: { readonly entity: string }, to: { readonly entity: string }, amount?: string }} FactAsk */
+/**
+ * The test world `world` answers: people over the real modules on one host, those modules, and the helpers a test
+ * makes its record with (each described where it is written, below).
+ * @typedef {Object} World
+ * @property {FixtureStorage} st the database every module of the world stores in
+ * @property {{ storage: FixtureStorage }} host the host the modules are built on
+ * @property {PeopleStorage} store `st`, as people reads it
+ * @property {PeopleState} peopleHost `host`, as people reads it
+ * @property {RecordCore} record
+ * @property {Membership} membership
+ * @property {Provenance} prov
+ * @property {Content} content
+ * @property {Entities} entities the real entities
+ * @property {Entities} real the real entities, beside the one people is handed
+ * @property {Events} ev
+ * @property {Lines} lines
+ * @property {Money} money
+ * @property {Duties} duties
+ * @property {People} p people, the module under test
+ * @property {PeopleOpts} deps the services people is handed
+ * @property {Readonly<Registry>} registry connection-grammar's registry people is handed
+ * @property {Set<string>} S the sources the stand-in holds
+ * @property {DutiesWorld} dw duties' world this one is built on
+ * @property {{ now: string }} clock
+ * @property {<T = SqlRow>(q: string, ...a: unknown[]) => T[]} rows
+ * @property {<T = SqlRow>(q: string, ...a: unknown[]) => T | null} one
+ * @property {() => string} project
+ * @property {(name: string, opts?: { fenced?: boolean }) => Captured} capture
+ * @property {(opts?: { fenced?: boolean }) => string} question
+ * @property {(label: string, aliases?: string[]) => string} person
+ * @property {(kind: string, label: string, extra?: EntityExtra) => string} entity
+ * @property {(e: string, scheme: string, v: string, valid?: unknown) => unknown} identify
+ * @property {(kind: string, from: string, to: string, valid: LineValid, opts?: LineOpts) => string} line
+ * @property {(kind: string, when: { readonly start?: string } | null | undefined, participants?: ReadonlyArray<Participant>) => string} event
+ * @property {(fact: FactAsk) => string} fact
+ * @property {(obligor: string, over?: FieldsIn) => string} duty
+ */
 
 /** @type {string} */
 export const ANN = "member:ann";        /* a participant of the fenced project */
@@ -52,7 +105,7 @@ export const doc = (c, date) => (date ? { captureSha: c.captureSha, extent: { ki
 /* A fresh world. `profiles` sets the active jurisdiction profiles after the world is built (null keeps the test
    profile); `deps` lays services over the real ones people is handed; `entitiesOver(real)` answers the entities
    service people is handed instead of the real one (for what no held profile can express). */
-/** @param {WorldOpts} [opts] */
+/** @param {WorldOpts} [opts] @returns {World} */
 export function world({ profiles = null, deps: over = {}, entitiesOver = null } = {}) {
   const dw = dutiesWorld();
   const { st, host, record, membership, content, ev, entities, lines, money, duties, clock } = dw;
@@ -60,7 +113,9 @@ export function world({ profiles = null, deps: over = {}, entitiesOver = null } 
      Uint8Array; read so here (own channel), the same storage and host */
   const store = /** @type {PeopleStorage} the fixture's own rows, which hold no blob */ (/** @type {unknown} */ (st));
   const peopleHost = /** @type {PeopleState} the fixture's own host, whose storage is `store` */ (/** @type {unknown} */ (host));
-  for (const [m, role] of [["ann", "member"], ["out", "member"], ["boss", "admin"]]) dw.sw.member(m, { role });
+  /** @type {ReadonlyArray<readonly [string, string]>} the members every world holds, each with its role */
+  const members = [["ann", "member"], ["out", "member"], ["boss", "admin"]];
+  for (const [m, role] of members) dw.sw.member(m, { role });
   if (profiles !== null) record.setSetting("jurisdiction_profiles", profiles, "admin");
   /** @param {string} what @param {unknown} r @returns {never} */
   const fail = (what, r) => { throw new Error(`fixture ${what} refused: ${JSON.stringify(r).slice(0, 400)}`); };
@@ -93,6 +148,7 @@ export function world({ profiles = null, deps: over = {}, entitiesOver = null } 
   /** @type {string | null} */
   let project = null;
   let docs = 0;
+  /** @type {World} */
   const w = {
     st, host, store, peopleHost, record, membership, prov, content, entities, real: entities, ev, lines, money, duties, p, deps, registry, S, dw, clock,
     /** The rows a statement reads, as the row kind the caller reads them as (a test reads them column by column).
@@ -138,10 +194,10 @@ export function world({ profiles = null, deps: over = {}, entitiesOver = null } 
       return r.entity_id;
     },
     /** An entity of `kind` registered through the real `entities`, with the fields of `extra`. Its id.
-     *  @param {string} kind @param {string} label @param {{ readonly [field: string]: unknown }} [extra]
+     *  @param {string} kind @param {string} label @param {EntityExtra} [extra]
      *  @returns {string} */
     entity(kind, label, extra = {}) {
-      const r = entities.createEntity({ kind, label, note: "a subject the test registers", declaredBy: ANN, ...extra });
+      const r = entities.createEntity({ kind, label, note: "a subject the test registers", declaredBy: ANN, sector: extra.sector, forum_kind: extra.forum_kind });
       if (!r.ok || typeof r.entity_id !== "string") fail("entity", r);
       return r.entity_id;
     },
@@ -156,8 +212,7 @@ export function world({ profiles = null, deps: over = {}, entitiesOver = null } 
     /** A line (lines R1) on ann's testimony, or on a passage of a fenced capture (`fenced`); a `holds` line is held in
      *  the capacity given (default appointed), with its title as written when `title` is given. Its id.
      *  @param {string} kind @param {string} from @param {string} to
-     *  @param {{ readonly from?: string | null, readonly to?: string | null, readonly precision?: string, readonly zone?: string }} valid
-     *  @param {{ capacity?: string, title?: string, fenced?: boolean }} [opts] */
+     *  @param {LineValid} valid @param {LineOpts} [opts] @returns {string} */
     line(kind, from, to, valid, { capacity, title, fenced = false } = {}) {
       const basis = fenced ? (() => { const c = w.capture("fenced line", { fenced: true }); return { captureSha: c.captureSha, extent: { kind: "pdf-page", page: 0 } }; })()
         : { statement: `the ${kind} the test states` };
@@ -167,14 +222,14 @@ export function world({ profiles = null, deps: over = {}, entitiesOver = null } 
       if (kind === "holds") ask.capacity = capacity ?? "appointed";
       if (title) ask.title = title;
       const r = lines.recordLine(ask);
-      /* lines' answer carries line_id whenever it is ok (its R1), so the third test refuses nothing more */
-      if (!("ok" in r) || !r.ok || !("line_id" in r)) fail("line", r);
+      /* lines' answer carries its line_id as text whenever it is ok (its R1), so the last two tests refuse nothing more */
+      if (!("ok" in r) || !r.ok || !("line_id" in r) || typeof r.line_id !== "string") return fail("line", r);
       return r.line_id;
     },
     /** An event (events R6) attested by ann's testimony, dated `when.start` (a day) or undated, with its participants
      *  `[{entity, role}]` stated by that attestation. Its id.
      *  @param {string} kind @param {{ readonly start?: string } | null | undefined} when
-     *  @param {ReadonlyArray<{ readonly entity: string, readonly role: string }>} [participants]
+     *  @param {ReadonlyArray<Participant>} [participants]
      *  @returns {string} */
     event(kind, when, participants = []) {
       const r = ev.createEvent({ kind, attestations: [{ testimony: `I saw the ${kind}.`, ...(when && when.start ? { value: when.start } : {}) }],
@@ -183,7 +238,7 @@ export function world({ profiles = null, deps: over = {}, entitiesOver = null } 
       return r.event_id;
     },
     /** A money fact (money R1) read from a fresh passage: kind, the parties `{entity}`, amount. Its id.
-     *  @param {{ kind: string, from: { readonly entity: string }, to: { readonly entity: string }, amount?: string }} fact
+     *  @param {FactAsk} fact
      *  @returns {string} */
     fact({ kind, from, to, amount = "100.00" }) {
       const ps = dw.passage();
@@ -199,9 +254,14 @@ export function world({ profiles = null, deps: over = {}, entitiesOver = null } 
      *  @returns {string} */
     duty(obligor, over = {}) {
       const held = dw.fields().source;
-      const source = typeof held === "object" && held !== null && !Array.isArray(held) ? held : {};
-      const r = dw.declare({ obligor, obligee: DE.group, performance: { act: "file a statement of interests" },
-                             source: { ...source, binds: "every filer of a statement of interests" }, ...over });
+      /** @type {{ [field: string]: Given }} the held standard's source, field by field when it is a record, with what it binds */
+      const source = {};
+      if (typeof held === "object" && held !== null && !Array.isArray(held)) for (const [k, v] of Object.entries(held)) source[k] = v;
+      source.binds = "every filer of a statement of interests";
+      /** @type {{ [field: string]: Given }} the declaration's fields, `over` laid on top as a spread lays it */
+      const ask = { obligor, obligee: DE.group, performance: { act: "file a statement of interests" }, source };
+      for (const [k, v] of Object.entries(over)) ask[k] = v;
+      const r = dw.declare(ask);
       if (!("duty_id" in r) || r.ok !== true) return fail("duty", r);
       return r.duty_id;
     },

@@ -150,8 +150,8 @@ export function conditionError(c) {
 /** What a lines read is asked (lines R1's `linesOf`). @typedef {{ entity: unknown, kinds: ReadonlyArray<string>,
  *  direction?: "from", limit: number, viewer: string }} LinesAsk */
 /** What a check reads of an events read's answer (events R27): its placed events and those placed nowhere, each read
- *  member by member. @typedef {{ readonly ok?: boolean, readonly events?: ReadonlyArray<Members>,
- *  readonly placed_nowhere?: ReadonlyArray<Members> }} EventsRead */
+ *  member by member. @typedef {{ readonly ok: boolean, readonly events: ReadonlyArray<Members>,
+ *  readonly placed_nowhere: ReadonlyArray<Members> }} EventsRead */
 /** The lines a lines read answers, none when it refuses. @param {Readers} readers @param {LinesAsk} ask */
 const linesRead = (readers, ask) => {
   const r = readers.lines.linesOf(ask);
@@ -187,10 +187,11 @@ function factsAt(readers, entity, sel, viewer) {
     }
   } else if (sel.event_role !== undefined) {
     const r = readers.events.eventsFor({ entity, limit: 500, viewer });
+    /* events answers its placed events and those placed nowhere together (events R27), or a refusal with neither */
     /** @type {EventsRead | null} */
-    const read = r && ("events" in r || "placed_nowhere" in r) ? r : null;
-    const placed = !read || read.ok === false || !("events" in read) ? [] : isList(read.events) ? read.events : [];
-    for (const e of [...placed, ...(read && "placed_nowhere" in read && isList(read.placed_nowhere) ? read.placed_nowhere : [])]) {
+    const read = r && "events" in r ? r : null;
+    const placed = !read || read.ok === false ? [] : isList(read.events) ? read.events : [];
+    for (const e of [...placed, ...(read && isList(read.placed_nowhere) ? read.placed_nowhere : [])]) {
       if (!roleNames(e.roles).includes(sel.event_role)) continue;
       /** @type {Members} */
       const w = isObj(e.when) ? e.when : {};
