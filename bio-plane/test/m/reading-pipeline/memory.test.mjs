@@ -17,9 +17,32 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+/**
+ * @typedef {object} MemoryFile a file the reading is measured on
+ * @property {string} name
+ * @property {number} pages
+ * @property {string} [sha] the SHA-256 of the real file (the synthetic has none)
+ * @property {true} [synth] the synthetic, made by bigpdf.mjs in the child
+ * @property {string} digest the SHA-256 of `read`'s whole answer
+ */
+/** @typedef {{code: number | null, signal: string | null, out: string, err: string}} ChildRun how a child ended, and what it printed */
+/** @typedef {{baseHeapMB: number}} IdleLine what memory-child.mjs prints in "idle" mode */
+/**
+ * @typedef {object} MeasureLine what memory-child.mjs prints in "measure" mode
+ * @property {number} baseMB
+ * @property {number} peakMB
+ * @property {number} bytesMB
+ * @property {number} ms
+ * @property {number} units
+ * @property {number | null} [pages]
+ */
+/** @typedef {{digest: string, units: number, pages?: number | null}} DigestLine what memory-child.mjs prints in "digest" mode */
+
+/** @type {(p: string) => string} */
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
 const CHILD = here("./memory-child.mjs");
 const CACHE = process.env.BIO_FIXTURE_CACHE || join(tmpdir(), "bio-test-fixtures");
+/** @type {(n: string) => string} */
 const GOVINFO = (n) => `https://www.govinfo.gov/content/pkg/${n}/pdf/${n}.pdf`;
 const BOUND_MB = 64, WHOLE_MB = 96;
 
@@ -33,6 +56,7 @@ const BOUND_MB = 64, WHOLE_MB = 96;
 /* Fix round 9 (B52): the digest is taken with the "judged from a sample" sentence off `reading.basis` by name (memory-child.mjs), so the pin holds
    no sentence's text and survives its rewording. APP and the synthetic were re-pinned on evidence: the answer at `40ce74590b` (the earlier pins) and at
    the job's HEAD, each with that sentence off, hash alike (`14e0a7fd...`, `8cb8e488...`); with it on, `reading.basis` was the only key that differed. */
+/** @type {[MemoryFile, MemoryFile, MemoryFile, MemoryFile]} */
 const FILES = [
   { name: "BUDGET-2025-BUD", pages: 188, sha: "3f1df41cfa3cebfd675b2a6ed673b6f665e0848c293d8d3bb5ab1815a0bae36b",
     digest: "7578e1416a2d53aa382244b85636cdd2600dfc3f6559a64269600a69b017a848" },
@@ -44,7 +68,12 @@ const FILES = [
     digest: "8cb8e4882d59686149237e48da7e9fd76abdf7fc81a9657409a95ef97df22610" },
 ];
 
+/** @type {(b: Uint8Array) => string} */
 const sha256 = (b) => createHash("sha256").update(b).digest("hex");
+/**
+ * @param {MemoryFile} f
+ * @returns {Promise<string>}
+ */
 async function fixture(f) {
   if (f.synth) return "synth";
   const path = join(CACHE, `${f.name}.pdf`);
@@ -58,36 +87,52 @@ async function fixture(f) {
   renameSync(`${path}.part`, path);
   return path;
 }
+/**
+ * @param {string[]} args
+ * @param {string[]} [nodeArgs]
+ * @returns {Promise<ChildRun>}
+ */
 function child(args, nodeArgs = []) {
   return new Promise((resolve) => {
     const p = spawn(process.execPath, [...nodeArgs, CHILD, ...args], { stdio: ["ignore", "pipe", "pipe"] });
     let out = "", err = "";
-    p.stdout.on("data", (d) => (out += d));
-    p.stderr.on("data", (d) => (err += d));
-    p.on("close", (code, signal) => resolve({ code, signal, out, err }));
+    p.stdout.on("data", (/** @type {Buffer} */ d) => (out += d));
+    p.stderr.on("data", (/** @type {Buffer} */ d) => (err += d));
+    p.on("close", (/** @type {number | null} */ code, /** @type {string | null} */ signal) => resolve({ code, signal, out, err }));
   });
 }
+/** @returns {Promise<{capMB: number, flags: string[]}>} */
 async function capFlags() {
   const idle = await child(["idle"], ["--expose-gc"]);
   assert.equal(idle.code, 0, idle.err.slice(0, 300));
-  const capMB = Math.ceil(JSON.parse(idle.out).baseHeapMB) + 64;
+  const capMB = Math.ceil(/** @type {IdleLine} the line this module's own child prints (R2: its own channel) */ (JSON.parse(idle.out)).baseHeapMB) + 64;
   return { capMB, flags: ["--expose-gc", `--max-old-space-size=${capMB}`, "--max-semi-space-size=2"] };
 }
 
-for (const f of FILES) {
-  test(`R2 R11 R15 R36 (memory): the reading of ${f.name} (${f.pages} pages) works in under ${BOUND_MB} MB above its bytes (${WHOLE_MB} with them), and its answer is unchanged`,
-    { timeout: 900_000 }, async () => {
-      const path = await fixture(f);
-      const { capMB, flags } = await capFlags();
-      const m = await child(["measure", path], flags);
-      assert.equal(m.code, 0, `${f.name}: the reading did not complete in a ${capMB} MB heap (${m.signal ?? "exit " + m.code}): ${m.err.split("\n").slice(0, 3).join(" | ")}`);
-      const r = JSON.parse(m.out);
-      console.log(`reading ${f.name}: ${f.pages} pages, ${Math.round(r.ms)} ms, peak heap + array buffers above the stored capture ${r.peakMB.toFixed(1)} MB, of which the bytes ${r.bytesMB.toFixed(1)} MB`);
-      assert.equal(r.pages, f.pages);
-      assert.ok(r.peakMB - r.bytesMB < BOUND_MB, `${f.name}: the work peaked ${(r.peakMB - r.bytesMB).toFixed(1)} MB above its bytes, over ${BOUND_MB}`);
-      assert.ok(r.peakMB < WHOLE_MB, `${f.name}: the whole read peaked ${r.peakMB.toFixed(1)} MB with its bytes, over ${WHOLE_MB}`);
-      const d = await child(["digest", path], ["--expose-gc"]);
-      assert.equal(d.code, 0, d.err.slice(0, 300));
-      assert.equal(JSON.parse(d.out).digest, f.digest, `${f.name}: the answer is not the answer before`);
-    });
-}
+/* The case for each file: its reading's work and whole peak within the bounds, and its answer the answer before. */
+/**
+ * @param {MemoryFile} f
+ * @returns {() => Promise<void>}
+ */
+const memoryCase = (f) => async () => {
+  const path = await fixture(f);
+  const { capMB, flags } = await capFlags();
+  const m = await child(["measure", path], flags);
+  assert.equal(m.code, 0, `${f.name}: the reading did not complete in a ${capMB} MB heap (${m.signal ?? "exit " + m.code}): ${m.err.split("\n").slice(0, 3).join(" | ")}`);
+  const r = /** @type {MeasureLine} the line this module's own child prints (R2: its own channel) */ (JSON.parse(m.out));
+  console.log(`reading ${f.name}: ${f.pages} pages, ${Math.round(r.ms)} ms, peak heap + array buffers above the stored capture ${r.peakMB.toFixed(1)} MB, of which the bytes ${r.bytesMB.toFixed(1)} MB`);
+  assert.equal(r.pages, f.pages);
+  assert.ok(r.peakMB - r.bytesMB < BOUND_MB, `${f.name}: the work peaked ${(r.peakMB - r.bytesMB).toFixed(1)} MB above its bytes, over ${BOUND_MB}`);
+  assert.ok(r.peakMB < WHOLE_MB, `${f.name}: the whole read peaked ${r.peakMB.toFixed(1)} MB with its bytes, over ${WHOLE_MB}`);
+  const d = await child(["digest", path], ["--expose-gc"]);
+  assert.equal(d.code, 0, d.err.slice(0, 300));
+  assert.equal(/** @type {DigestLine} the line this module's own child prints (R2: its own channel) */ (JSON.parse(d.out)).digest, f.digest, `${f.name}: the answer is not the answer before`);
+};
+test("R2 R11 R15 R36 (memory): the reading of BUDGET-2025-BUD (188 pages) works in under 64 MB above its bytes (96 with them), and its answer is unchanged",
+  { timeout: 900_000 }, memoryCase(FILES[0]));
+test("R2 R11 R15 R36 (memory): the reading of BUDGET-2025-PER (295 pages) works in under 64 MB above its bytes (96 with them), and its answer is unchanged",
+  { timeout: 900_000 }, memoryCase(FILES[1]));
+test("R2 R11 R15 R36 (memory): the reading of BUDGET-2024-APP (1354 pages) works in under 64 MB above its bytes (96 with them), and its answer is unchanged",
+  { timeout: 900_000 }, memoryCase(FILES[2]));
+test("R2 R11 R15 R36 (memory): the reading of the 20 MB synthetic (1300 pages) works in under 64 MB above its bytes (96 with them), and its answer is unchanged",
+  { timeout: 900_000 }, memoryCase(FILES[3]));
