@@ -26,31 +26,34 @@ export const request = Object.freeze({
 
   reads: function (view) {
     const s = String(view.subject || "");
-    const r = { projects: { op: "list", query: { type: "project", limit: "500" } } };
-    if (/^ACTN-/.test(s)) {
-      r.action = { op: "action", query: { id: s }, subject: true };
-      r.filings = { op: "filingsfor", query: { action: s }, empty: function () { return false; } };
-      r.profiles = { op: "profiles", empty: function () { return false; } };
+    const projects = { op: "list", query: { type: "project", limit: "500" } };
+    if (/^ACTN-/.test(s)) return {
+      projects: projects,
+      action: { op: "action", query: { id: s }, subject: true },
+      filings: { op: "filingsfor", query: { action: s }, empty: function () { return false; } },
+      profiles: { op: "profiles", empty: function () { return false; } },
       // R3 (filings R43, R44): the language the draft is prepared in is the member's, among the team's
-      r.mylang = { op: "memberlanguage", empty: function () { return false; } };
-      r.languages = { op: "grouplanguages", empty: function () { return false; } };
+      mylang: { op: "memberlanguage", empty: function () { return false; } },
+      languages: { op: "grouplanguages", empty: function () { return false; } },
       // R21: the matter's stake (`filings` R60, R62) and the team's name; the question is `start-send`'s alone
-      r.stake = { op: "stakeatpreparation", query: { action: s }, empty: function () { return false; } };
-      r.identity = { op: "groupidentity", empty: function () { return false; } };
+      stake: { op: "stakeatpreparation", query: { action: s }, empty: function () { return false; } },
+      identity: { op: "groupidentity", empty: function () { return false; } },
       // C64-template: whether the kind holds a template decides what the text help says
-      r.templates = { op: "templatesforaction", query: { action: s }, empty: function () { return false; } };
+      templates: { op: "templatesforaction", query: { action: s }, empty: function () { return false; } },
       // E9 (K4557): her own place in the action's project (`participation`): an invited member is told at the start, not refused at the end
-      r.standing = { op: "projectlist", query: {}, empty: function () { return false; } };
-    } else if (s) {
+      standing: { op: "projectlist", query: {}, empty: function () { return false; } },
+    };
+    if (s) return {
+      projects: projects,
       // R39: `addresseesuggest` resolves an entity or an action's records, never a project: the member says which name the records
       // concern first, from the names the record follows, and the offices are asked after she picks (the act below)
-      r.names = { op: "peopledirectory", query: { show: "everything", limit: "200" }, empty: function () { return false; } };
+      names: { op: "peopledirectory", query: { show: "everything", limit: "200" }, empty: function () { return false; } },
       // R56 (walk E H1): the offices the team has named (`entities` R51, `entitiesOfKind`) are offered again, each as a name the member may pick
-      r.teamoffices = { op: "entitieskind", query: { kind: "office", limit: "200" }, empty: function () { return false; } };
+      teamoffices: { op: "entitieskind", query: { kind: "office", limit: "200" }, empty: function () { return false; } },
       // C64 (DEC-402): the laws an office a member names can go under are the profile's records laws
-      r.profiles = { op: "profiles", empty: function () { return false; } };
-    }
-    return r;
+      profiles: { op: "profiles", empty: function () { return false; } },
+    };
+    return { projects: projects };
   },
 
   parts: {
@@ -68,6 +71,7 @@ export const request = Object.freeze({
     namesOf: function (view) {
       const r = view.data.names;
       const rows = r && r.state === "ok" && r.value && Array.isArray(r.value.rows) ? r.value.rows : [];
+      /** @type {{ value: string, text: string }[]} */
       const out = rows.filter(function (x) { return x && typeof x.entity === "string" && typeof x.name === "string" && x.name; })
         .map(function (x) { return { value: x.entity, text: x.name }; });
       // R56 (walk E H1): the team's named offices, each once, by its label
@@ -120,6 +124,7 @@ export const request = Object.freeze({
       const offices = P.officesOf(view);
       const names = P.namesOf(view);
       const asked = Array.isArray(view.ui.offices);
+      /** @param {string} pointer the name the member picked, an entity id; "" for none */
       const noOffice = function (pointer) {
         // R20: with no office known, the state says so and points an administrator to where one is added; nothing follows it.
         const I = '<svg class="i" aria-hidden="true"><use href="/app/assets/icons.svg#i-group"/></svg>';
@@ -152,7 +157,7 @@ export const request = Object.freeze({
           + cs.field("req-noff-where", "screen.request.nameoffice.where", { help: "screen.request.nameoffice.where.help" })
           // the note `entities` R1 requires, in her own words (DEC-412)
           + cs.field("req-noff-note", "screen.request.nameoffice.why", { area: true, rec: true, help: "screen.request.nameoffice.why.help" })
-          + (laws.length ? cs.choice("req-noff-law", "screen.request.nameoffice.law", laws.map(function (l, i) {
+          + (laws.length ? cs.choice("req-noff-law", "screen.request.nameoffice.law", laws.map(/** @param {number} i the law's place among those offered */ function (l, i) {
             return { value: String(i), text: [l.name, l.citation].filter(Boolean).join(" · ") };
           })) + '<p class="mk-note">' + cs.w("screen.request.nameoffice.law.help") + "</p>" : "")
           + '<div class="mk-acts">' + cs.act("entitycreate", { label: "act.entitycreate.label.request" }) + "</div>"
@@ -173,7 +178,7 @@ export const request = Object.freeze({
       const askStep = named ? "" : cs.sec("screen.request.step.office", subjectPick);
       if (offices === null) return head + askStep;
       if (!offices.length) return head + askStep + noOffice(String(view.ui.subject || ""));
-      const pick = cs.choice("req-office", "screen.request.office", offices.map(function (o, i) {
+      const pick = cs.choice("req-office", "screen.request.office", offices.map(/** @param {number} i the office's place among those answered */ function (o, i) {
         const a = o.addressee || {};
         return { value: String(i), text: P.officeLine(a) };
       }), { value: String(view.ui.office || 0) }) + '<p class="mk-note">' + cs.w("screen.request.office.help") + "</p>"
@@ -194,7 +199,7 @@ export const request = Object.freeze({
       // guessed one, and never the profile's deadlines); the law carries its own level, asked only for one that states none
       const offered = P.recordsLaws(pr && pr.state === "ok" ? pr.value : null);
       const picker = offered.length
-        ? cs.choice("req-law", "screen.request.law", offered.map(function (d, i) {
+        ? cs.choice("req-law", "screen.request.law", offered.map(/** @param {number} i the law's place among those offered */ function (d, i) {
           return d.amount ? { value: String(i), key: "screen.request.law.option", fills: { citation: d.citation,
             window: { html: cs.w("screen.request.window." + (d.count === "business" ? "business" : "calendar"), { n: String(d.amount) }) } } }
             : { value: String(i), text: d.citation };
@@ -252,6 +257,7 @@ export const request = Object.freeze({
         view.ui.officeForm = { agency: agency, role: role, holder: holder, note: String(cs.value("req-noff-note") || "").trim(),
           since: String(cs.value("req-noff-since") || "").trim() || null, until: String(cs.value("req-noff-until") || "").trim() || null };
         const label = within && within.toLowerCase() !== agency.toLowerCase() ? agency + ", " + within : agency;
+        /** @type {{ kind: string, label: string, note: string, contact?: { kind: string, value: string }, law?: string }} */
         const body = { kind: "office", label: label, note: String(cs.value("req-noff-note") || "").trim() };
         const contact = view.parts.contactOf(cs.value("req-noff-where"));
         if (contact) body.contact = contact;
@@ -299,6 +305,7 @@ export const request = Object.freeze({
         const offices = Array.isArray(view.ui.offices) ? view.ui.offices : [];
         const chosen = offices[Number(cs.value("req-office"))];
         if (!chosen || !chosen.addressee) return { refuse: "screen.request.office.needed" };
+        /** @param {unknown} v a value written into the record's front matter */
         const q = function (v) { return JSON.stringify(String(v)); };
         const at = new Date(cs.now()).toISOString().replace(/\.\d{3}Z$/, "Z");
         const ad = chosen.addressee;
