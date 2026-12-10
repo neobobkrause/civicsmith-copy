@@ -1,15 +1,34 @@
 /* scheduler: the producers' notices it registers with (R9, R17) and the reconcile at the instance's start (R11). */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { world, writes, NOW, pinNow } from "./fixture.mjs";
+import { world, writes, NOW, pinNow, unstated } from "./fixture.mjs";
+/** @import { OwnerAnswers, StorageCall } from "./fixture.mjs" */
+
+/** A value the test found, asserted present. @template T @param {T | null | undefined} x @param {string} what @returns {T} */
+const found = (x, what) => { if (x === undefined || x === null) assert.fail(`not found: ${what}`); return x; };
+/** One turn of the event loop, after which a deferred arm has run. @returns {Promise<void>} */
+const turn = () => new Promise((r) => setTimeout(r, 0));
+
+/** A listener the scheduler registers with a producer's notice, told the notice's payload. @typedef {(payload?: unknown) => unknown} Listener */
+/** A notice's payload as a test writes it. @typedef {{readonly [member: string]: unknown}} Payload */
+/** One registration a stand-in producer kept: the module that registered, its listener, and the event it named (capture's
+ *  `on(event, module, fn)`), or null. @typedef {{module: string, fn: Listener, event: string | null}} Heard */
+/** What a test sets of the stand-in producers: bias's `biasDebtDue` answer. @typedef {{debtDue?: number | null}} ProducerOptions */
+/** The stand-in producers, the registrations they kept by notice, and how a test fires one.
+ *  @typedef {{p: object, heard: {[notice: string]: Heard[]},
+ *  fire: (name: string, payload: Payload, event?: string | null) => Promise<unknown>}} ProducersDouble */
 
 /** The earlier producers' registration services, as their owners state them: each keeps its listeners by module and
- *  lets the test fire them. */
+ *  lets the test fire them. @param {ProducerOptions} [options] @returns {ProducersDouble} */
 function producers({ debtDue = null } = {}) {
+  /** @type {{[notice: string]: Heard[]}} */
   const heard = {};
+  /** A registration service: `(module, fn)`, or capture's `(event, module, fn)`.
+   *  @param {string} name @returns {(a: string, b: string | Listener, c?: Listener) => {ok: boolean}} */
   const reg = (name) => (a, b, c) => {
-    const [module, fn] = typeof a === "string" && typeof b === "string" ? [b, c] : [a, b];
-    (heard[name] ||= []).push({ module, fn, event: typeof a === "string" && typeof b === "string" ? a : null });
+    const module = typeof b === "string" ? b : a;
+    const fn = found(typeof b === "string" ? c : b, "the listener registered");
+    (heard[name] ||= []).push({ module, fn, event: typeof b === "string" ? a : null });
     return { ok: true };
   };
   const p = {
@@ -32,7 +51,7 @@ function producers({ debtDue = null } = {}) {
 test("R9: it registers arm with each earlier producer's notice, under its own name, once", () => {
   const { s } = world();
   const { p, heard } = producers();
-  s.listenTo(p);
+  s.listenTo(unstated(p));
   assert.deepEqual(Object.fromEntries(Object.entries(heard).map(([k, v]) => [k, v.map((x) => [x.module, x.event])])), {
     retrieval: [["scheduler", null]], bias: [["scheduler", null]], promotion: [["scheduler", null]],
     capture: [["scheduler", "source-outcome"]], progressions: [["scheduler", null]],
@@ -40,7 +59,15 @@ test("R9: it registers arm with each earlier producer's notice, under its own na
     captureRequests: [["scheduler", null]], entities: [["scheduler", null]] });
 });
 
+/** One notice of R9's arming cases: what it is, the notice, the consumer it arms, its payload, its event, and what the
+ *  producers and monitoring answer. @typedef {[what: string, notice: string, consumer: string, payload: Payload,
+ *  event: string | null, options: ProducerOptions & {unconfigured?: boolean}]} ArmCase */
+/** One notice that arms nothing: what it is, the notice, its payload, its event, what the producers answer, and whether
+ *  monitoring is configured. @typedef {[what: string, notice: string, payload: Payload, event: string | null,
+ *  options: ProducerOptions, configured: boolean]} QuietCase */
+
 test("R9: on an idle instance each notice leaves the alarm armed at the consumer's wake", async () => {
+  /** @type {ArmCase[]} */
   const cases = [
     ["a selection created (retrieval R52)", "retrieval", "selection-sweep", { handle: "h", expires: 1 }, null, {}],
     ["a progression threaded (progressions R33)", "progressions", "overdue-scan", { progressionKey: "k", entityId: "E", nextDeadline: 5 }, null, {}],
@@ -58,20 +85,25 @@ test("R9: on an idle instance each notice leaves the alarm armed at the consumer
   for (const [what, notice, cons, payload, event, opts] of cases) {
     const wake = NOW + 4321;
     /* The drain's wake is now + its interval while a request is pending (capture-requests R37). */
-    const set = cons === "capture-request-drain" ? { due: 1, wake: 4321 } : { wake };
+    /** @type {OwnerAnswers} */
+    let set;
+    if (cons === "capture-request-drain") set = { due: 1, wake: 4321 };
+    else set = { wake };
     const { s, st } = world({ [cons]: set, monitoring: { configured: !opts.unconfigured } });
     const { p, fire } = producers(opts);
-    s.listenTo(p);
+    s.listenTo(unstated(p));
     assert.equal(st.alarm, null, `${what}: idle before`);
     const before = Date.now();
     await fire(notice, payload, event);
     if (cons === "capture-request-drain") {   /* armed at the notice's own instant plus the drain's interval */
-      assert.ok(st.alarm >= before + 4321 && st.alarm <= Date.now() + 4321, what);
+      const at = st.alarm;
+      assert.ok(at !== null && at >= before + 4321 && at <= Date.now() + 4321, what);
     } else assert.equal(st.alarm, wake, what);
   }
 });
 
 test("R9: a notice that creates no consumer's work arms nothing", async () => {
+  /** @type {QuietCase[]} */
   const cases = [
     ["a lens change with no debt due", "bias", {}, null, { debtDue: null }, true],
     ["a promotion, monitoring unconfigured, no debt due, no clock pending", "promotion", { bundleId: "B" }, null, {}, false],
@@ -82,8 +114,8 @@ test("R9: a notice that creates no consumer's work arms nothing", async () => {
   for (const [what, notice, payload, event, opts, configured] of cases) {
     const { s, st } = world({ "bias-debt": { wake: NOW + 1 }, "archive-monitor": { wake: NOW + 2 }, monitoring: { configured } });
     const { p, fire } = producers(opts);
-    s.listenTo(p);
-    st.log.length = 0;
+    s.listenTo(unstated(p));
+    st.log.splice(0);
     assert.equal(await fire(notice, payload, event), null, what);
     assert.deepEqual(writes(st), [], what);
   }
@@ -95,7 +127,7 @@ test("R9: with no monitoring owner (before monitoring is merged) its two arms ar
   const st = storage();
   const s = new Scheduler({ storage: st, owners: {} });
   const { p, fire } = producers();
-  s.listenTo(p);
+  s.listenTo(unstated(p));
   assert.equal(await fire("capture", { counted: true, outcome: "fetch_failed" }, "source-outcome"), null);
   assert.equal(await fire("promotion", { bundleId: "B" }), null);
   assert.deepEqual(s.consumers(), []);
@@ -103,6 +135,7 @@ test("R9: with no monitoring owner (before monitoring is merged) its two arms ar
 
 test("R9: a producer later than this module arms by calling arm itself (R4), its consumer registered through R8", async () => {
   const { s, st } = world();
+  /** @type {number | null} */
   let domain = null;
   s.register("instance-setup", { name: "group-domain-recheck", key: "groupdomain", due: () => domain, wake: () => domain, tick: () => ({ groupdomain: {} }) });
   domain = NOW + 86400000;   /* a group domain set */
@@ -113,18 +146,20 @@ test("R9: a producer later than this module arms by calling arm itself (R4), its
 test("R9: a resolution that marks an entity arms the connection sweep through entities' notice, after the resolving transaction, once", async (t) => { pinNow(t);
   const { s, st } = world({ "connection-derive": { wake: NOW + 60000 } });
   const { p, heard } = producers();
-  s.listenTo(p);
-  const l = heard.entities[0];
+  s.listenTo(unstated(p));
+  const l = found(found(heard.entities, "entities' registrations")[0], "entities' registration");
   /* entities R13 calls its listeners synchronously inside the transaction: nothing may touch storage there */
-  st.log.length = 0;
+  st.log.splice(0);
   const answers = [l.fn({ entityId: "E1", raised: false }), l.fn({ entityId: "E2", raised: true }), l.fn({ entityId: "E1", raised: true })];
   assert.deepEqual(answers, [undefined, undefined, undefined], "the listener answers nothing the resolve reads");
-  assert.deepEqual(st.log, [], "no storage call inside the transaction");
-  await new Promise((r) => setTimeout(r, 0));
+  /** @type {StorageCall[]} */
+  const none = [];
+  assert.deepEqual(st.log, none, "no storage call inside the transaction");
+  await turn();
   assert.equal(st.alarm, NOW + 60000, "armed at the sweep's wake once the transaction returned");
   assert.deepEqual(writes(st), [["setAlarm", NOW + 60000]], "one arm for the three resolutions");
   l.fn({ entityId: "E3", raised: false });
-  await new Promise((r) => setTimeout(r, 0));
+  await turn();
   assert.equal(writes(st).length, 1, "a later resolve arms again, never pushing the set alarm later");
   assert.equal(st.log.filter(([m]) => m === "getAlarm").length, 2, "a second, separate arm ran");
 });
@@ -133,12 +168,12 @@ test("R17: every notice it registers only schedules: no tick runs and nothing bu
   const { s, st, calls } = world({ "bias-debt": { due: NOW, wake: NOW + 10 }, "selection-sweep": { wake: NOW + 20 },
                                    "overdue-scan": { wake: NOW + 30 } });
   const { p, fire } = producers({ debtDue: NOW });
-  s.listenTo(p);
-  st.log.length = 0;
+  s.listenTo(unstated(p));
+  st.log.splice(0);
   await fire("retrieval", {}); await fire("bias", {}); await fire("promotion", { bundleId: "B" });
   await fire("capture", { counted: true, outcome: "source_refused" }, "source-outcome"); await fire("progressions", {});
   await fire("calibrationSubject", {}); await fire("calibrationSignal", {}); await fire("aiRuns", {}); await fire("captureRequests", {});
-  await fire("entities", { entityId: "E" }); await new Promise((r) => setTimeout(r, 0));
+  await fire("entities", { entityId: "E" }); await turn();
   assert.deepEqual(calls.filter(([m]) => ["bias.biasDebtSweep", "retrieval.sweepSelections", "connections.sweep",
     "calibration.calibrationTick", "aiRuns.reap", "aiRuns.wake", "captureRequests.drain"].includes(m)), []);
   assert.deepEqual(writes(st).map(([m]) => m), ["setAlarm"], "set once, then never pushed later");
