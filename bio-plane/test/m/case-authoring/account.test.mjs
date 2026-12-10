@@ -19,6 +19,10 @@ import { membersOf, itemsOf } from "./read.mjs";
 /** @import { ProposeArgs, Proposed, ProposedDraft, Refused, CommentsAsk, CommentsRead } from "../../../src/case-account/index.mjs" */
 /** @import { MintExhausted } from "../../../src/record-core/index.mjs" */
 /** @import { Ratification } from "../../../src/ratification/index.mjs" */
+/** A value handed on purpose outside a provider's stated domain, as it is: case-account states `registerReviewComments`'
+ *  reader a function, and the test hands it a text to prove its MALFORMED refusal (ARCH: a conversion leaves unstated what
+ *  a provider cannot yet take). @param v */
+const unstated = (v) => v;
 
 const DOC = "INFO-2026-0001-a", Q = "INQ-2026-0001-q", Q2 = "INQ-2026-0002-q";
 const RUN = "RUN-2026-0001";
@@ -364,7 +368,7 @@ test("R69 (case-account R7; D61; K2483): with no reader registered no comment tr
   let answer = () => ROWS;
   assert.equal(w.cacc.registerReviewComments((a) => { asked.push(a); return answer(); }).ok, true);
   assert.equal(reasonOf(w.cacc.registerReviewComments(() => [])), "REVIEW_COMMENTS_DECLARED");
-  assert.equal(reasonOf(setup().w.cacc.registerReviewComments("not a function")), "MALFORMED");
+  assert.equal(reasonOf(setup().w.cacc.registerReviewComments(unstated("not a function"))), "MALFORMED");
   const before = w.count("case_documents");
   assert.deepEqual([act({ reviewComments: { included: ["RVC-9"] } }).r.reason, act({ reviewComments: ["RVC-1"] }).r.reason,
                     act({ reviewComments: { included: [""] } }).r.reason],

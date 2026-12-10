@@ -9,6 +9,10 @@ import { outcomesOf, OUTCOMES_HEAD, accountOf } from "../../../src/case-grammar/
 import { AUTHORED_FIELDS, ACT_FIELDS } from "../../../src/case-authoring/index.mjs";
 import { membersOf, itemsOf } from "./read.mjs";
 /** @import { World } from "./fixture.mjs" */
+/** A provider's answer read as it is: case-inputs states no kind for `carriedOutcomesOf`'s answer, and case-disclosures
+ *  states `AccountArgs.statements` unknown, so each is left unstated until its provider states it (ARCH: a conversion
+ *  leaves unstated what a provider cannot yet take). @param v */
+const unstated = (v) => v;
 
 const DOC = "INFO-2026-0001-a", Q = "INQ-2026-0001-q";
 const CITES = [{ kind: "finding", ref: Q }];
@@ -85,7 +89,7 @@ test("R74: publishCase writes every pending, unwithdrawn outcome of the case int
   assert.ok(body.includes(OUTCOMES_HEAD));
   assert.ok(body.indexOf(OUTCOMES_HEAD) < body.indexOf("## What This Excludes"));
   /* still pending: the preparation is unsigned */
-  assert.deepEqual(w.ci.carriedOutcomesOf({ case: caseId, viewer: V("alice") }).outcomes.map((o) => o.state), ["pending", "pending", "withdrawn"]);
+  assert.deepEqual(unstated(w.ci.carriedOutcomesOf({ case: caseId, viewer: V("alice") })).outcomes.map((o) => o.state), ["pending", "pending", "withdrawn"]);
 });
 
 test("R74 (controls): a replaced preparation still carries a pending outcome; once a ratified edition's signed document holds it, it is carried (with that edition), settled, and not written into the edition after it; a first edition and a case with none carry no block", () => {
@@ -101,7 +105,7 @@ test("R74 (controls): a replaced preparation still carries a pending outcome; on
   assert.notEqual(docText(w, again), firstText, "the preparation was replaced");
   assert.deepEqual(outcomesOf(w.fm(docText(w, again))).map((r) => r.outcome), [a], "the replaced preparation carries it again");
   w.ratify(again);
-  const listed = w.ci.carriedOutcomesOf({ case: caseId, viewer: V("alice") }).outcomes;
+  const listed = unstated(w.ci.carriedOutcomesOf({ case: caseId, viewer: V("alice") })).outcomes;
   assert.deepEqual([listed[0].state, listed[0].edition], ["carried", 2]);
   const settled = w.ci.withdrawCarriedOutcome({ outcome: a, reason: "too late", by: "alice" });
   const refused = settled.ok === false ? settled : null;
@@ -128,9 +132,9 @@ test("R74, R69: each pending outcome's text is judged with case-account R6's jud
   const r = nextEdition(w, P, caseId, 2);
   assert.deepEqual([r.ok, r.code, r.outcomes], [false, "ACCOUNT_FACT_NOT_IN_CITED", [a]], JSON.stringify(r).slice(0, 300));
   assert.deepEqual(w.snapshot(), before, "nothing written");
-  const handed = w.judged.at(-1).statements.filter((x) => x.kind === "outcome");
+  const handed = unstated(w.judged.at(-1)).statements.filter((x) => x.kind === "outcome");
   assert.deepEqual(handed.map((x) => [x.text, x.cites, x.outcome]), [["The council saved 40,000 dollars.", [{ kind: "finding", ref: Q, ord: null }], a]]);
-  const kinds = w.judged.at(-1).statements.map((x) => x.kind);
+  const kinds = unstated(w.judged.at(-1)).statements.map((x) => x.kind);
   assert.ok(kinds.lastIndexOf("statement") < kinds.indexOf("outcome"), "after the four statements");
   /* the pre-flight lists it among blockers, as op=publish refuses it first */
   const pre = w.ca.publishPreflight({ ...AUTHORED, whatChanged: WHAT_CHANGED, project: P, targets: [Q], roles: { [Q]: "load_bearing" },
@@ -140,7 +144,7 @@ test("R74, R69: each pending outcome's text is judged with case-account R6's jud
   w.ci.withdrawCarriedOutcome({ outcome: a, reason: "the figure was wrong", by: "alice" });
   const ok = nextEdition(w, P, caseId, 2);
   assert.equal(ok.ok, true, JSON.stringify(ok).slice(0, 300));
-  assert.equal(w.judged.at(-1).statements.some((x) => x.kind === "outcome"), false);
+  assert.equal(unstated(w.judged.at(-1)).statements.some((x) => x.kind === "outcome"), false);
 });
 
 test("R74 (real judgment): a carried outcome passes case-account R6 and is written into the account block as a row of kind outcome beside the outcomes: block", () => {
