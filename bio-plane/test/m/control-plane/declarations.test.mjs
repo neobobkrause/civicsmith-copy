@@ -4,7 +4,11 @@
    its name. The store's door (R26, R27) is `dispatch.test.mjs`'s. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { M, O, world, call, opCalls, defaultHooks, cred, aik } from "./harness.mjs";
+import { M, O, world, call, opCalls, defaultHooks, cred, aik, at } from "./harness.mjs";
+/** @import { HookEntry, Json, Named } from "./harness.mjs" */
+/** A member of a JSON value that may be missing, read as `?.` reads it (none of null or nothing).
+ *  @param {Json | undefined} v @param {string} k @returns {Json | undefined} */
+const atMaybe = (v, k) => (v === null || v === undefined ? undefined : at(v, k));
 
 const { OPS } = O;
 
@@ -15,10 +19,13 @@ test("R2 (op-declarations R6): no spec is without a handler or a store route —
      hook, or forwarded to the store route of that name for some caller */
   const wide = aik();
   const { env, S } = world({ creds: { [wide]: cred({ writes: keys }) } });
+  /** @type {HookEntry[]} */
   const log = [];
   const hooks = defaultHooks(log);
   /* `confirm` names the namespace each caller resolves to, R39's gate before op=purge reaches the store */
+  /** @type {[string | undefined, Named][]} */
   const callers = [[env.ADMIN_TOKEN, { confirm: "bio" }], [env.PROBE_TOKEN, { store: "scratch", confirm: "scratch" }], [env.DAEMON_TOKEN, {}], [S.founder, {}], [S.ann, {}], [undefined, {}]];
+  /** @type {{readonly [op: string]: string}} */
   const RENAMED = { inbox: "inboxlist", publish: "publishcase", inboxpull: "inboxpullfile" };
   for (const op of keys) {
     let reached = false;
@@ -31,16 +38,16 @@ test("R2 (op-declarations R6): no spec is without a handler or a store route —
       const publicRead = opCalls(env).some((c) => c.route === "publicread" && c.params.name === op);
       /* R55 (op-declarations R21): an alias is its op, so it is reached at that op's route */
       const target = O.OP_ALIASES[op] ?? op;
-      if (routes.includes(RENAMED[target] ?? target) || publicRead || log.some((l) => l.kind === "public" && l.op === op) || (op === "whoami" && r.json.ok)
+      if (routes.includes(RENAMED[target] ?? target) || publicRead || log.some((l) => l.kind === "public" && l.op === op) || (op === "whoami" && at(r.json, "ok"))
           /* R41 (T35): `agentpack` is answered from the untargeted affordances handler (its hook) */
           || (op === "agentpack" && log.some((l) => l.kind === "gated" && l.op === "affordances"))
           /* (T47; K3167) signin-door's: `subscriptionsignin` to the member's runner (no binding here), `signintrace` the
              test instance's trace (none here) */
-          || (op === "subscriptionsignin" && r.json?.reason === "AGENT_WORKER_UNBOUND")
-          || (op === "signintrace" && r.json?.reason === "SIGNINTRACE_NOT_TEST")
+          || (op === "subscriptionsignin" && atMaybe(r.json, "reason") === "AGENT_WORKER_UNBOUND")
+          || (op === "signintrace" && atMaybe(r.json, "reason") === "SIGNINTRACE_NOT_TEST")
           /* R57, R77 (T46), R90 (T48): `textcheck`, `readtranslate` and `airundispatch` are this module's own routes to the
              object's draft door and member-run dispatch (plane's RPC methods; none on the harness's objects) */
-          || (["textcheck", "readtranslate", "airundispatch"].includes(op) && r.json?.reason === "AGENT_WORKER_UNBOUND")) {
+          || (["textcheck", "readtranslate", "airundispatch"].includes(op) && atMaybe(r.json, "reason") === "AGENT_WORKER_UNBOUND")) {
         reached = true; break;
       }
     }

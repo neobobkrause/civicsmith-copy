@@ -8,10 +8,17 @@ import assert from "node:assert/strict";
 import worker from "../src/index.mjs";
 import { RELEASE_VERSION } from "../src/release.mjs";
 import { run, release, armWith, restoreSigners, SIGNER, bump, heldCopy, bindingOf, cookieOf, ORIGIN } from "./fixture.mjs";
+/** @import { RunOptions, Binding } from "./fixture.mjs" */
 
 after(restoreSigners);
 
 /* `POST /begin` as the founder's browser sends it through the edge: the Request carries `cf` as workerd sets it (absent when none). */
+/**
+ * @param {unknown} cf the edge's `cf`, as workerd sets it, or undefined for none
+ * @param {string} slug
+ * @param {string} [mode]
+ * @param {Readonly<Record<string, unknown>>} [extra]
+ */
 async function beginAt(cf, slug, mode = "install", extra = {}) {
   const request = new Request(ORIGIN + "/begin", { method: "POST", body: JSON.stringify({ slug, mode, ...extra }) });
   if (cf !== undefined) Object.defineProperty(request, "cf", { value: cf, enumerable: true });
@@ -19,11 +26,13 @@ async function beginAt(cf, slug, mode = "install", extra = {}) {
   const j = await r.json();
   return { j, cookie: cookieOf(r), state: j.ok ? new URL(j.authorize).searchParams.get("state") : null };
 }
+/** @param {unknown} cf @param {string} slug @param {Readonly<Record<string, unknown>>} [extra] */
 const installAt = async (cf, slug, extra = {}) => {
   const b = await beginAt(cf, slug, "install", extra);
   assert.equal(b.j.ok, true, "/begin answers");
   return run({ slug, cookie: b.cookie, state: b.state });
 };
+/** @param {{ readonly planePuts: readonly unknown[] }} w a run's world: its plane uploads are installer-steps' metadata, unstated */
 const placed = (w) => w.planePuts.map((p) => bindingOf(p, "STORE_LOCATION"));
 
 test("R83 a founder in western North America installs with STORE_LOCATION=wnam, one in Frankfurt with weur: the plane's creating upload carries the hint", async () => {
@@ -44,6 +53,7 @@ test("R83 a founder in western North America installs with STORE_LOCATION=wnam, 
 });
 
 test("R83 no cf, or a cf that gives no hint (a continent with none, a missing or non-numeric longitude), installs exactly as today: no STORE_LOCATION anywhere and the install completes", async () => {
+  /** @type {Record<string, unknown>} each founder's `cf`, by name */
   const cases = { "no-cf": undefined, empty: {}, antarctica: { continent: "AN", longitude: "0" }, "no-longitude": { continent: "NA" },
     "bad-longitude": { continent: "EU", longitude: "far" }, "not-an-object": "NA" };
   for (const [name, cf] of Object.entries(cases)) {
@@ -62,9 +72,14 @@ test("R83 an update restates the held STORE_LOCATION and never moves it: a found
   armWith(SIGNER.line);
   const NEXT = bump(RELEASE_VERSION);
   const rel = await release({ version: NEXT });
+  /** @param {string} slug @param {string | null} held @returns {RunOptions} */
   const copy = (slug, held) => {
     const c = heldCopy({ slug, version: "0.1.0", members: [] });
-    return { slug, mode: "update", rel, ...c, pre: { [slug]: [...c.pre[slug], ...(held ? [{ type: "plain_text", name: "STORE_LOCATION", text: held }] : [])] } };
+    const plane = c.pre[slug];
+    assert.ok(plane, "the held copy has its plane");
+    /** @type {Binding[]} the held place, when the script holds one */
+    const place = held ? [{ type: "plain_text", name: "STORE_LOCATION", text: held }] : [];
+    return { slug, mode: "update", rel, ...c, pre: { [slug]: [...plane, ...place] } };
   };
   /* The /begin that starts the update comes from a browser in Frankfurt: the room is in western North America and stays there. */
   const slugA = "g83-upd-held";

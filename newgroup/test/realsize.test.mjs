@@ -29,6 +29,26 @@ import { RELEASE_SOURCE, RELEASE_BYTES } from "./release-text.mjs";
 import { planeLimits, reportsBuilds } from "../src/index.mjs";
 import { fleetStatement, NS_FLEET } from "../../bio-plane/src/sshsig.mjs";
 import { run, release, armWith, restoreSigners, SIGNER, bump, sha, like, CRONS_STATEMENT } from "./fixture.mjs";
+/** @import { ChildResult } from "./realsize-child.mjs" */
+/**
+ * One act the child drives: its slug and how the stand-in account and the repository answer (see `realsize-child.mjs`).
+ * `repo`: the repository serves the 29 MB release (`true`), or it naming the real fleet ("fleet"); `altered`: the installer is
+ * built with its embedded release's bytes changed.
+ * @typedef {Object} Scenario
+ * @property {string} slug
+ * @property {string} [mode]
+ * @property {string} [readBack]
+ * @property {boolean | string} [repo]
+ * @property {readonly string[]} [pre]
+ * @property {string} [before]
+ * @property {string} [chosen]
+ * @property {boolean} [differ]
+ * @property {boolean} [altered]
+ */
+/**
+ * What the child printed, with what its page said read here from the word table.
+ * @typedef {ChildResult & { running: boolean, byteLag: boolean, mismatch: boolean, unread: boolean }} ChildOutcome
+ */
 const unesc = (t) => t.replace(/&#39;/g, "'");
 const UNREAD = like("installer.lag.bytes.unread", { version: /[0-9.]+/ });
 
@@ -37,7 +57,7 @@ const NEXT = bump(RELEASE_VERSION);
 const WORKER_MB = 128;
 /* R33 (T51; N1240): the live memory of an install and of an update at the release's real size stays below 112 MB of the 128. */
 const LIVE_MB = 112;
-const here = (f) => fileURLToPath(new URL(f, import.meta.url));
+const here = (/** @type {string} */ f) => fileURLToPath(new URL(f, import.meta.url));
 
 /* The release's real size, with bytes 0x80-0x9F in it as UTF-8 writes U+0080..U+009F, and still stating its limits and
    its build fields (R20, R15). */
@@ -89,7 +109,12 @@ test("R33 at the release's real size (~29 MB): the read-back, as a multipart bod
 const RUNNING = word("installer.success.running").replace(/'/g, "&#39;");
 const dir = mkdtempSync(join(tmpdir(), "r33-"));
 after(() => rmSync(dir, { recursive: true, force: true }));
-let bundle = null, repo = null, repoFleet = null;
+/** @type {string | null} */
+let bundle = null;
+/** @type {{ manifest: string, asset: string, file: string, extra?: string } | null} */
+let repo = null;
+/** @type {{ manifest: string, asset: string, file: string, extra?: string } | null} */
+let repoFleet = null;
 const real = here("../../release");
 const prepare = async () => {
   if (bundle) return;
@@ -114,6 +139,7 @@ const prepare = async () => {
 };
 /* The installer built with its embedded release replaced by a packed release of other bytes (one changed), the manifest it carries
    unchanged: a release that does not expand to the signed bytes. */
+/** @type {string | null} */
 let badBundle = null;
 const prepareBad = async () => {
   if (badBundle) return badBundle;
@@ -126,18 +152,24 @@ const prepareBad = async () => {
   await build({ ...options, plugins: [...options.plugins, plugin], outfile: join(dir, "installer-altered.mjs") });
   return (badBundle = join(dir, "installer-altered.mjs"));
 };
+/**
+ * @param {Scenario} scenario
+ * @returns {Promise<ChildOutcome>}
+ */
 async function child(scenario) {
   await prepare();
   const cfg = { bundle: scenario.altered ? await prepareBad() : bundle, real, dir: join(dir, "scripts-" + scenario.slug), mode: "install", readBack: "multipart", ...scenario,
     ...(scenario.repo ? { repo: scenario.repo === "fleet" ? repoFleet : repo, signer: SIGNER.line } : {}) };
   const out = execFileSync(process.execPath, ["--expose-gc", here("./realsize-child.mjs"), JSON.stringify(cfg)],
     { encoding: "utf8", maxBuffer: 1 << 24, timeout: 300000 });
-  const r = JSON.parse(out.trim().split("\n").at(-1));
+  /* The child's own last line (`ChildResult`), decoded where it is read (R2). */
+  const r = /** @type {ChildResult} */ (JSON.parse(out.trim().split("\n").at(-1)));
   /* What the page said, read from the word table here (the child holds only the installer, so as not to disturb its memory). */
   const said = unesc(r.done || "");
   const differ = like("installer.lag.bytes.differ", { version: /[0-9.]+/ });
   return { ...r, running: like("installer.success.running").test(said), byteLag: differ.test(said), mismatch: differ.test(said), unread: UNREAD.test(said) };
 }
+/** @param {ChildResult} r @param {string} what */
 const within = (r, what) => {
   if (process.env.R33_REPORT) console.log(`R33 peak: ${what}: ${r.peakMB} MB live (baseline ${r.baselineMB}), resident growth ${r.rssGrowthMB} MB; ${JSON.stringify(r.samples)}`);
   assert.ok(r.peakMB < LIVE_MB, `${what}: live memory peaked at ${r.peakMB} MB (baseline ${r.baselineMB} MB; limit ${LIVE_MB} MB): ${JSON.stringify(r.samples)}`);
@@ -145,11 +177,12 @@ const within = (r, what) => {
   assert.ok(r.rssGrowthMB < WORKER_MB, `${what}: the act took the process ${r.rssGrowthMB} MB above where loading the installer left it (limit ${WORKER_MB} MB)`);
 };
 /* R61: the built-in release carries its own fleet statement, so it names the real fleet as the repository's "fleet" release does. */
-const namesFleet = (scenario) => scenario.repo === "fleet" || !scenario.repo;
+const namesFleet = (/** @type {Scenario} */ scenario) => scenario.repo === "fleet" || !scenario.repo;
 /* A release naming the real fleet installs every member it names, the container members included (the stand-in places them on their
    classes, as the account does); nothing is a lag and nothing is left out (installer-steps R17). The members are read from the
    release's own signed statement. */
 const MEMBERS = RELEASE_MANIFEST.fleet.map((m) => m.member).sort();
+/** @param {ChildOutcome} r @param {string} what */
 const finished = (r, what) => {
   assert.equal(r.failed, null, `${what}: no stop`);
   assert.equal(r.byteLag, false, `${what}: no byte lag named`);
@@ -160,12 +193,14 @@ const finished = (r, what) => {
 
 test("R33 the install keeps within a Worker's 128 MB at the release's real size: the built-in release (read back as multipart, and as the module itself) and a release of the same size from the repository", async () => {
   realSized();
-  for (const [what, scenario, version] of [
+  /** @type {[string, Scenario, string][]} */
+  const acts = [
     ["install, built-in, multipart read-back", { slug: "rs-a", readBack: "multipart" }, RELEASE_VERSION],
     ["install, built-in, raw read-back", { slug: "rs-b", readBack: "raw" }, RELEASE_VERSION],
     ["install, repository release", { slug: "rs-c", repo: true }, NEXT],
     ["install, repository release with the real fleet", { slug: "rs-h", repo: "fleet" }, NEXT],
-  ]) {
+  ];
+  for (const [what, scenario, version] of acts) {
     const r = await child(scenario);
     within(r, what); finished(r, what);
     assert.equal(r.install, "ok", what);
@@ -178,11 +213,13 @@ test("R33 the install keeps within a Worker's 128 MB at the release's real size:
 
 test("R33 the update keeps within a Worker's 128 MB at the release's real size: the built-in release and a release of the same size from the repository", async () => {
   realSized();
-  for (const [what, scenario, version] of [
+  /** @type {[string, Scenario, string][]} */
+  const acts = [
     ["update, built-in", { slug: "rs-d", mode: "update", pre: ["rs-d"], before: "0.70.0", chosen: RELEASE_VERSION }, RELEASE_VERSION],
     ["update, repository release", { slug: "rs-e", mode: "update", pre: ["rs-e"], before: RELEASE_VERSION, chosen: NEXT, repo: true }, NEXT],
     ["update, repository release with the real fleet", { slug: "rs-i", mode: "update", pre: ["rs-i"], before: RELEASE_VERSION, chosen: NEXT, repo: "fleet" }, NEXT],
-  ]) {
+  ];
+  for (const [what, scenario, version] of acts) {
     const r = await child(scenario);
     within(r, what); finished(r, what);
     assert.equal(r.up, "ok", what);
@@ -192,10 +229,12 @@ test("R33 the update keeps within a Worker's 128 MB at the release's real size: 
 
 test("R33 at the real size under the same bound, a read-back that differs by one byte is named and no success is claimed, for the install and for the update", async () => {
   realSized();
-  for (const [what, scenario] of [
+  /** @type {[string, Scenario][]} */
+  const acts = [
     ["install", { slug: "rs-f", readBack: "multipart", differ: true }],
     ["update", { slug: "rs-g", mode: "update", pre: ["rs-g"], before: "0.70.0", chosen: RELEASE_VERSION, readBack: "multipart", differ: true }],
-  ]) {
+  ];
+  for (const [what, scenario] of acts) {
     const r = await child(scenario);
     within(r, what);
     assert.equal(r.byteLag, true, `${what}: the mismatch is named`);
@@ -206,10 +245,12 @@ test("R33 at the real size under the same bound, a read-back that differs by one
 
 test("R33 a built-in release that does not expand to the signed bytes is never uploaded, for the install and for the update; the signed one is (control)", async () => {
   realSized();
-  for (const [what, scenario] of [
+  /** @type {[string, Scenario][]} */
+  const acts = [
     ["install", { slug: "rs-x", altered: true }],
     ["update", { slug: "rs-y", mode: "update", pre: ["rs-y"], before: "0.70.0", chosen: RELEASE_VERSION, altered: true }],
-  ]) {
+  ];
+  for (const [what, scenario] of acts) {
     const r = await child(scenario);
     assert.equal(r.uploads, 0, `${what}: nothing of the altered release reached the account`);
     assert.ok(r.failed, `${what}: the act stopped`);

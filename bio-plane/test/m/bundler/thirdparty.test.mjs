@@ -18,16 +18,24 @@ import {
   makeRepo, addMember, addContainerMember, addScannerMember, buildAll, run, snapshot, readJson, writeJson, rm, hex, VERSION, DIGEST,
   CONTAINER_LOCK, CONTAINER_PACKAGES, PLANE, REAL_ROOT, SCANNER_PACKAGES, SCANNER_STATEMENTS, BASE_A,
 } from "./repo.mjs";
+/** @import { FleetMember, BundleBlock, ContainerDescriptor } from '../../../scripts/fleet-bundle.mjs' */
 
 const OSVSTUB = join(dirname(fileURLToPath(import.meta.url)), "osvstub.mjs");
+/** @param {{status: number | null, stdout: string, stderr: string}} r a command's answer, as `run` hands it back @param {string} code */
 const refused = (r, code) => {
   assert.notEqual(r.status, 0, `${code}: exits non-zero\n${r.stdout}\n${r.stderr}`);
   assert.ok(r.stderr.includes(`REFUSED [${code}]`), `${code} on stderr:\n${r.stderr}\n${r.stdout}`);
 };
+/** @param {string} root @param {string} rel @param {string} text */
 const put = (root, rel, text) => { mkdirSync(dirname(join(root, rel)), { recursive: true }); writeFileSync(join(root, rel), text); };
+/** @param {string} root @param {string} rel @param {unknown} obj */
 const putJson = (root, rel, obj) => put(root, rel, JSON.stringify(obj, null, 2) + "\n");
+/** @param {string} root @param {string[]} [args] @param {object} [env] */
 const assemble = (root, args = [], env = {}) => run(root, ".", ["bio-plane/scripts/release-assemble.mjs", ...args], { env });
 const envelope = () => `BIOKEY-RAW1.test.${randomBytes(32).toString("base64")}`;
+/** The bundle block of a member the test knows has one (bundler states it optional).
+ *  @param {FleetMember} m @returns {BundleBlock} */
+const bundleOf = (m) => /** @type {BundleBlock} */ (m.bundle);
 /* R30: `--sign` runs only in the GitHub Actions signing environment; these tests stand in for it, with a throwaway key. */
 const SIGNING = { GITHUB_ACTIONS: "true" };
 
@@ -52,14 +60,18 @@ test("R27: npmProductionPackages lists every non-dev installed copy from the loc
 });
 
 test("R27: the container.json part gains `packages` from the member's own package-lock.json, last; R25's other fields are unchanged", () => {
-  const member = { dir: "runner", name: "runner", abs: "/nowhere", bundle: { entry: "src/w.mjs" },
+  /** @type {FleetMember} the descriptor reads the marker, and that a bundle block is present */
+  const member = { dir: "runner", name: "runner", abs: "/nowhere",
+    bundle: { entry: "src/w.mjs", outfile: "dist/runner.bundled.mjs", manifest: "dist/runner.bundle.json" },
     marker: { kind: "container", image: { repository: "docker.io/civicos/runner", digest: DIGEST }, class_name: "Runner",
       max_instances: 3, bind: [{ member: "alpha-worker", binding: "RUNNER" }] } };
   const before = containerDescriptor(member, ["alpha-worker"]);
   const after = containerDescriptor(member, ["alpha-worker"], { packages: CONTAINER_PACKAGES });
-  const { packages, ...rest } = after.descriptor;
+  /* the marker states every field, so the answer is a descriptor (bundler states the answer as a descriptor or what is missing) */
+  const described = /** @type {ContainerDescriptor} */ (after.descriptor);
+  const { packages, ...rest } = described;
   assert.deepEqual(rest, before.descriptor, "R25's fields unchanged");
-  assert.deepEqual(Object.keys(after.descriptor), ["class_name", "image", "scheduling_policy", "max_instances", "bind", "packages"]);
+  assert.deepEqual(Object.keys(described), ["class_name", "image", "scheduling_policy", "max_instances", "bind", "packages"]);
   assert.deepEqual(packages, CONTAINER_PACKAGES);
 });
 
@@ -84,7 +96,7 @@ test("R27: the release's container.json part lists the image's packages, signed 
     assert.match(r.stdout, new RegExp(`^member runner .* parts=container\\.json:Container:${hex(bytes)}:${bytes.length}$`, "m"),
       "the fleet signature's payload carries the part's hash, packages included");
     /* The installer's own reading of the part (newgroup's containerDescriptor) is unchanged by the new field. */
-    const ng = await import(pathToFileURL(join(REAL_ROOT, "newgroup/src/index.mjs")).href);
+    const ng = await import("../../../../newgroup/src/index.mjs");
     assert.deepEqual(ng.containerDescriptor(bytes), { ok: true, d: { class_name: "Runner",
       image: `docker.io/civicos/runner@${DIGEST}`, max_instances: 3, bind: [{ member: "alpha-worker", binding: "RUNNER" }] } });
   } finally { rm(root); }
@@ -100,6 +112,7 @@ test("R27: a container member whose package-lock.json is missing, does not parse
     writeJson(join(root, "release/RELEASE.json"), { version: "1.2.2", signer: signerPublicLine(seed) });
     const noVersion = structuredClone(CONTAINER_LOCK);
     delete noVersion.packages["node_modules/zeta"].version;
+    /** @type {ReadonlyArray<[string, () => void]>} */
     const cases = [
       ["runner/package-lock.json is missing", () => rmSync(lock)],
       ["runner/package-lock.json does not parse", () => writeFileSync(lock, "{ torn")],
@@ -128,7 +141,9 @@ test("R27: an image whose packages are not npm's lists them from the member's co
     const r = assemble(root, ["--sign"], { BIO_RELEASE_SEED: seed, ...SIGNING });
     assert.equal(r.status, 0, r.stdout + r.stderr);
     const rel = readJson(join(root, "release/RELEASE.json"));
-    for (const c of ["FileScanner", "SafeViewRenderer"]) {
+    /** @type {ReadonlyArray<"FileScanner" | "SafeViewRenderer">} */
+    const classes = ["FileScanner", "SafeViewRenderer"];
+    for (const c of classes) {
       const bytes = readFileSync(join(root, `release/scanner/container/${c}.json`));
       const part = JSON.parse(bytes);
       assert.deepEqual(part.packages, SCANNER_PACKAGES[c], `${c}: its own image's list, by name then version`);
@@ -148,6 +163,7 @@ test("R27: a package statement missing or not parsing, a package without a versi
     const st = join(root, "scanner/images/scan.packages.json");
     const good = SCANNER_STATEMENTS["images/scan.packages.json"];
     const other = "sha256:" + "ee".repeat(32);
+    /** @type {ReadonlyArray<[string, () => void]>} */
     const cases = [
       ["scanner/images/scan.packages.json is missing", () => rmSync(st)],
       ["scanner/images/scan.packages.json does not parse", () => writeFileSync(st, "{ torn")],
@@ -230,9 +246,11 @@ version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 `;
 
+/** @param {Record<string, string>} prod @param {Record<string, string>} [dev] */
 const lockOf = (prod, dev = {}) => ({ lockfileVersion: 3, packages: { "": {},
   ...Object.fromEntries(Object.entries(prod).map(([n, v]) => [`node_modules/${n}`, { version: v }])),
   ...Object.fromEntries(Object.entries(dev).map(([n, v]) => [`node_modules/${n}`, { version: v, dev: true }])) } });
+/** @param {string} root @param {string} dir @param {Record<string, string>} deps */
 const withDeps = (root, dir, deps) => { const p = join(root, dir, "package.json"); writeJson(p, { ...readJson(p), dependencies: deps }); };
 
 /** A fixture with every R28 source: the plane's and members' lockfiles, a container member, one left out, and a
@@ -264,6 +282,7 @@ test("R28: thirdPartyInventory lists each ecosystem, name and version once, with
   globalThis.fetch = () => { throw new Error("R28 made a request"); };
   try {
     const inv = thirdPartyInventory(root);
+    /** @param {string} name @param {string} version @param {string[]} shippedIn */
     const npm = (name, version, shippedIn) => ({ ecosystem: "npm", name, version, shippedIn });
     assert.deepEqual(inv, { unread: [], packages: [
       { ecosystem: "PyPI", name: "py-one", version: "1.0", shippedIn: ["bio-plane"] },
@@ -292,6 +311,7 @@ test("R28: a source that is missing or does not parse is named in unread, never 
     addMember(root, "gamma-worker");
     assert.deepEqual(thirdPartyInventory(root).unread, [], "no dependencies and no lockfile: nothing to read");
     withDeps(root, "gamma-worker", { x: "1.0.0" });
+    /** @type {ReadonlyArray<[string, () => void]>} */
     const cases = [
       ["gamma-worker/package-lock.json is missing", () => {}],
       ["alpha-worker/package-lock.json does not parse", () => writeFileSync(join(root, "alpha-worker/package-lock.json"), "{")],
@@ -333,12 +353,14 @@ test("R28: a source that is missing or does not parse is named in unread, never 
 test("R28: over the real repository nothing is unread, and every bundled vendored package, declared source and container package is listed for the member that ships it", () => {
   const inv = thirdPartyInventory();
   assert.deepEqual(inv.unread, []);
+  /** @param {string} eco @param {string} name @param {string | null} version @param {string} member */
   const has = (eco, name, version, member) => inv.packages.some((p) => p.ecosystem === eco && p.name === name
     && (version === null || p.version === version) && p.shippedIn.includes(member));
+  /** @param {string} dir @param {string} name */
   const lockVersion = (dir, name) => readJson(join(REAL_ROOT, dir, "package-lock.json")).packages[`node_modules/${name}`].version;
   /* Every package a committed bundle inlines (its manifest's vendored inputs) is in the inventory for that member. */
   for (const m of discoverMembers().filter((x) => x.bundle)) {
-    const manifest = readJson(join(m.abs, m.bundle.manifest));
+    const manifest = readJson(join(m.abs, bundleOf(m).manifest));
     const pkgs = new Set((manifest.vendoredInputs || []).map((i) => {
       const seg = i.path.split("node_modules/").pop().split("/");
       return seg[0].startsWith("@") ? `${seg[0]}/${seg[1]}` : seg[0];
@@ -376,9 +398,13 @@ const SCENARIO = { vulns: { "npm|a-pkg|1.0.0": [GHSA.id] }, pages: { "crates.io|
   details: { [GHSA.id]: GHSA, [RUSTSEC.id]: RUSTSEC } };
 const NOW = () => new Date("2026-10-07T12:00:00Z");
 
+/** Runs `fn` with OSV answered by the stub from scenario `S`, handing it the requests the stub recorded.
+ *  @param {object} S @param {(calls: unknown[]) => Promise<void>} fn */
 async function withOsv(S, fn) {
-  const realFetch = globalThis.fetch, calls = [];
-  globalThis.fetch = osvFetch(structuredClone(S), (e) => calls.push(e));
+  const realFetch = globalThis.fetch;
+  /** @type {unknown[]} the stub's records, of its own kind */
+  const calls = [];
+  globalThis.fetch = osvFetch(structuredClone(S), /** @param {unknown} e */ (e) => calls.push(e));
   try { return await fn(calls); } finally { globalThis.fetch = realFetch; }
 }
 
@@ -416,6 +442,7 @@ test("R29: every R28 entry is asked of OSV and printed with its advisories (id, 
 test("R29: an unread source, an unreachable database, or an unreadable answer is named as not checked, never as free of advisories, and exits 1", async () => {
   const root = await adviseRepo();
   try {
+    /** @type {ReadonlyArray<[string, object, string[], RegExp]>} */
     const cases = [
       ["unreachable", { unreachable: true }, ["a-pkg", "b-crate", "c-wheel"], /OSV could not be asked: fetch failed/],
       ["batch 500", { batchStatus: 500 }, ["a-pkg", "b-crate", "c-wheel"], /OSV could not be asked: \/v1\/querybatch answered 500/],
@@ -463,6 +490,7 @@ test("R29: the command prints the report, writes it as JSON with --out, writes n
   const root = await adviseRepo();
   const work = mkdtempSync(join(tmpdir(), "bundler-adv-"));
   try {
+    /** @param {object} S @param {string[]} [args] */
     const cmd = (S, args = []) => {
       writeJson(join(work, "osv.json"), S);
       return run(root, ".", ["--import", OSVSTUB, "bio-plane/scripts/release-advisories.mjs", ...args],

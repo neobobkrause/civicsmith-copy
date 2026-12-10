@@ -3,7 +3,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { makeClock, clockedEnv, withClock } from "../../../src/control-plane/phase-clock.mjs";
 
+/** A clock that moves one millisecond each read. @returns {() => number} */
 const fixed = () => { let t = 1000; return () => (t += 1); };
+/** The entries of a Server-Timing header. @param {string | null | undefined} header @returns {string[]} */
 const entries = (header) => (header || "").split(",").map((m) => m.trim());
 
 test("R128 stateTiming desc: a token desc is written as the entry's desc beside its dur", () => {
@@ -30,10 +32,12 @@ test("R128 stateTiming desc control: no desc is as before", () => {
 });
 
 /* an env whose STORE answers a body of a size for each route */
-const sized = (sizes) => ({ STORE: { get: () => ({ fetch: async (input) => {
-  const route = new URL(input).pathname.replace(/^\/+/, "").split("/")[0];
+/** @param {{readonly [route: string]: number}} sizes */
+const sized = (sizes) => ({ STORE: { get: () => ({ fetch: async (/** @type {string} */ input) => {
+  const route = new URL(input).pathname.replace(/^\/+/, "").split("/")[0] ?? "";
   return new Response("x".repeat(sizes[route] ?? 0), { headers: { "content-type": "text/plain" } });
 } }) } });
+/** @param {{readonly [route: string]: number}} sizes @param {readonly string[]} reads @returns {Promise<string>} */
 async function drive(sizes, reads) {
   const clock = makeClock(fixed());
   const env = clockedEnv(sized(sizes), clock);

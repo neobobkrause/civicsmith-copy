@@ -5,7 +5,7 @@
    gated: the act is answered by its owner through the store's route of its own name, and what the gate refuses is refused before the owner. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { O, world, call, opCalls, hex64, member, FORGED } from "./harness.mjs";
+import { O, world, call, opCalls, hex64, member, FORGED, at } from "./harness.mjs";
 import { ok, callers, routesForSessions } from "./door-routes.mjs";
 
 const { OPS, OP_STAMPS, NEEDS } = O;
@@ -13,10 +13,14 @@ const FLAG = { here: { capture: "a".repeat(64), extent: "p1" }, other: { capture
 
 test("R2, R26 (contradiction R61): `contradictionflag` is an op with a spec, a member's act that needs `contribute`, stamped `author` and `viewer`, and no machine credential reaches it", () => {
   assert.ok(Object.hasOwn(OPS, "contradictionflag"), "the registration took the owner's row");
-  assert.equal(OPS.contradictionflag.mutating, true);
-  assert.deepEqual(OPS.contradictionflag.machineClasses, []);
+  const spec = OPS.contradictionflag;
+  assert.ok(spec);
+  assert.equal(spec.mutating, true);
+  assert.deepEqual(spec.machineClasses, []);
   assert.equal(NEEDS.contradictionflag, "contribute");
-  assert.deepEqual([...OP_STAMPS.contradictionflag].sort(), ["author", "viewer"]);
+  const stamps = OP_STAMPS.contradictionflag;
+  assert.ok(stamps);
+  assert.deepEqual([...stamps].sort(), ["author", "viewer"]);
   /* control: the row the door gates the same way, `contradictionresolve`, needs the same capability */
   assert.equal(NEEDS.contradictionresolve, "contribute");
 });
@@ -29,9 +33,10 @@ test("R17, R29 (contradiction R61): `contradictionflag` reaches the store's rout
     const r = await call(w.env, { op: "contradictionflag", token: s.token, method: "POST", params: { author: FORGED, viewer: FORGED }, body: { ...FLAG, author: FORGED, actorIdentity: FORGED } });
     assert.equal(r.status, 200, r.text.slice(0, 200));
     const [inner] = opCalls(w.env).filter((c) => c.route === "contradictionflag");
+    assert.ok(inner, `${s.name}: forwarded`);
     assert.equal(inner.params.author, s.name === "founder" ? "member:admin" : "member:ann", `${s.name}: the positional identity`);
     assert.equal(inner.params.viewer, s.viewer, `${s.name}: the sight`);
-    assert.equal(inner.body.reason, FLAG.reason, "the act's own fields pass");
+    assert.equal(at(inner.body, "reason"), FLAG.reason, "the act's own fields pass");
   }
 });
 
@@ -40,8 +45,8 @@ test("R17 control (contradiction R61): a member who holds no `contribute` is ref
   const w = world({ sessions: { [bare]: member("bea", []) }, answer: (c) => (c.route === "contradictionflag" ? ok({ ok: true }) : null) });
   const refused = await call(w.env, { op: "contradictionflag", token: bare, method: "POST", body: FLAG });
   assert.equal(refused.status, 403, refused.text.slice(0, 200));
-  assert.equal(refused.json.ok, false);
-  assert.equal(refused.json.needs, "contribute");
+  assert.equal(at(refused.json, "ok"), false);
+  assert.equal(at(refused.json, "needs"), "contribute");
   const stranger = await call(w.env, { op: "contradictionflag", method: "POST", body: FLAG });
   assert.ok([401, 403].includes(stranger.status), `status ${stranger.status}`);
   assert.deepEqual(opCalls(w.env).filter((c) => c.route === "contradictionflag"), []);

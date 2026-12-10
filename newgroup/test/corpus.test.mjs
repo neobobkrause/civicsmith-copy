@@ -12,11 +12,14 @@ import { run, req, release, armWith, restoreSigners, SIGNER, bump, heldCopy, jre
 import { hostingControlBlock, HOSTING_CONTROL, HOSTING_RECOVERY_DEPLOYER } from "../../bio-plane/src/setup-fleet.mjs";
 import { WORD_ROWS } from "../../bio-plane/src/setup-words/index.mjs";
 import { readFileSync } from "node:fs";
+/** @import { RunOptions, HeldScripts, Binding } from "./fixture.mjs" */
 
 after(restoreSigners);
 const NEXT = bump(RELEASE_VERSION);
 
-const unescape = (s) => s.replace(/&(lt|gt|quot|amp|#39);/g, (_, c) => ({ lt: "<", gt: ">", quot: '"', amp: "&", "#39": "'" }[c]));
+/** @param {string} s */
+const unescape = (s) => s.replace(/&(lt|gt|quot|amp|#39);/g, (/** @type {string} */ _, /** @type {"lt" | "gt" | "quot" | "amp" | "#39"} the pattern's one group */ c) => ({ lt: "<", gt: ">", quot: '"', amp: "&", "#39": "'" }[c]));
+/** @param {string} html @returns {string} */
 const flatten = (html) => unescape(html.replace(/<script>[\s\S]*?<\/script>/g, " ").replace(/<style>[\s\S]*?<\/style>/g, " ")
   .replace(/<\/?(?:a|b|i|em|strong|code|span)\b[^>]*>/g, "").replace(/<[^>]*>/g, " ")).replace(/\s+/g, " ");
 
@@ -25,19 +28,30 @@ const flatten = (html) => unescape(html.replace(/<script>[\s\S]*?<\/script>/g, "
 const rows = new Map(WORD_ROWS.map((r) => [r[0], r[1]]));
 /* A placeholder between words stands for any value of one line; one at an end of the row, for a few words at most, so a row that
    begins or ends with one cannot take in the sentences beside it. */
+/** @param {string} t @returns {RegExp} */
 const rowRe = (t) => {
   const parts = t.split(/\{[A-Za-z0-9_]+\}/).map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+"));
   return new RegExp(parts.map((p, i) => (i === 0 ? p : (p === "" && i === parts.length - 1 ? "(?:\\S+\\s*){1,8}?" : (i === 1 && parts[0] === "" ? "\\S+" : ".{0,200}?") + p))).join(""), "g");
 };
+/** @param {readonly string[]} texts @returns {RegExp[]} */
 const longestFirst = (texts) => texts.map((t) => flatten(t).trim()).filter((t) => t.length >= 2).sort((a, b) => b.length - a.length).map(rowRe);
 /* R84: the sentences the module writes first in code, `localize(id, en)`: the list wins when it holds a row, else the `en` is the sentence,
    so a drawn one is read as a key's word is. They are taken from the source's literal pairs, never copied here. */
 const ready = readFileSync(new URL("../src/ready.mjs", import.meta.url), "utf8") + readFileSync(new URL("../src/index.mjs", import.meta.url), "utf8");
-const written = [...ready.matchAll(/localize\(\s*"([^"]+)",\s*("(?:[^"\\]|\\.)*")/g)].map((m) => rows.get(m[1]) ?? JSON.parse(m[2]));
+/* Decoding the module's own source (R2): the pattern requires both groups, and the second is a JSON string literal. */
+const written = [...ready.matchAll(/localize\(\s*"([^"]+)",\s*("(?:[^"\\]|\\.)*")/g)].map((m) => {
+  const [, id, en] = /** @type {[string, string, string]} */ ([...m]);
+  return rows.get(id) ?? /** @type {string} */ (JSON.parse(en));
+});
 const PATTERNS = longestFirst([...[...KEYS, ...STEP_KEYS].map((k) => rows.get(k)).filter((t) => typeof t === "string"), ...written]);
 
 /* What a drawn text holds beside the keys' words: the runs of three or more consecutive lower-case words are English. A name,
    a version, an address or a count is no word; Cloudflare's own text and the leaf text another module owns are exempt below. */
+/**
+ * @param {string} drawn
+ * @param {readonly (RegExp & { readonly whole?: boolean })[]} [exempt] patterns taken out first (`whole`) or after the keys' words
+ * @returns {string[]}
+ */
 export function leftovers(drawn, exempt = []) {
   let rest = " " + flatten(drawn) + " ";
   for (const re of exempt.filter((r) => r.whole)) rest = rest.replace(re, " ◆ ");
@@ -49,14 +63,18 @@ export function leftovers(drawn, exempt = []) {
 
 /* What is not this module's to key, and is exempt: the hosting-control block, instance-setup's (R40, `instance-setup` R97; the leaf's
    own text). The sentences of the account and fleet acts are `installer-steps`' keys and are read like any other (R36 of that module). */
+/** @param {string} t @returns {string} */
 const flat = (t) => flatten(t).trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+");
 const exemptions = { exempt: [...[true, false].map((deployer) => Object.assign(new RegExp(flat(hostingControlBlock("notice", { deployer })), "g"), { whole: true })), ...[...HOSTING_CONTROL.sentences, HOSTING_CONTROL.guide.sentence, HOSTING_RECOVERY_DEPLOYER].map((t) => Object.assign(new RegExp(flat(t), "g"), { whole: true }))] };
+/** @param {{ readonly page: { readonly words: string, readonly waits: readonly unknown[] }, readonly raw: string }} w a run's world: the page's waits are the page script's, unstated */
 const everything = (w) => [w.page.words, ...w.page.waits, w.raw].join("\n");
 
 async function states() {
   armWith(SIGNER.line);
   const rel = await release({ version: NEXT });
+  /** @type {Binding[]} */
   const old = [{ type: "plain_text", name: "VERSION", text: "0.1.0" }];
+  /** @param {string} slug @param {string} [v] @returns {Binding[]} */
   const planeBase = (slug, v = "0.1.0") => [{ type: "durable_object_namespace", name: "STORE", class_name: "Store" },
     { type: "plain_text", name: "VERSION", text: v }, { type: "secret_text", name: "ADMIN_TOKEN", text: "admin-kept" },
     { type: "secret_text", name: "PROBE_TOKEN", text: "probe-kept" }, { type: "service", name: "SELF", service: slug }];
@@ -85,15 +103,18 @@ async function states() {
   await add("install containers odd", run({ slug: "cor-co", containersOdd: true }));
   await add("install box refused", run({ slug: "cor-box3", rel: await release({ version: NEXT, container: true }), containers: "create" }));
   await add("install scanner", run({ slug: "cor-scan", rel: await release({ version: NEXT, scanner: true }) }));
-  for (const [k, opts] of Object.entries({ token: { tokenFail: true }, accounts: { accountsFail: true }, none: { accounts: [] }, free: { plan: "free" },
+  /** @type {Record<string, RunOptions>} */
+  const installStops = { token: { tokenFail: true }, accounts: { accountsFail: true }, none: { accounts: [] }, free: { plan: "free" },
     plan: { plan: "unknown" }, r2: { r2: "refused" }, settings: { settingsFail: true }, containersOff: { containersOff: true },
-    limit: { pre: Object.fromEntries([...Array(496)].map((_, i) => [`other-${i}`, []])) }, taken: { subdomain: null, taken: ["cor-stop"] },
+    limit: { pre: Object.fromEntries(Array.from({ length: 496 }, /** @returns {[string, readonly Binding[]]} */ (_, i) => [`other-${i}`, []])) }, taken: { subdomain: null, taken: ["cor-stop"] },
     nolimits: { rel: await release({ version: NEXT, src: "export default {};" }) }, expire: { expireAfter: 3 }, down: { rel: null, builtInFleet: true, sourceDown: true },
     refused: { refuseAllPlane: true }, running: { pre: LOCK }, subd: { subdomainPut: "fail" }, enable: { enableFail: true },
     probe: { probeDelete: "fail" }, readback: { readBack: "differ" }, vpc: { vpc: "0123456789abcdef0123456789abcdef", refuseVpc: true },
-    logpush: { logpush: "refused" }, sched: { rel: await release({ version: NEXT, scanner: true }), refuseSchedules: true } }))
+    logpush: { logpush: "refused" }, sched: { rel: await release({ version: NEXT, scanner: true }), refuseSchedules: true } };
+  for (const [k, opts] of Object.entries(installStops))
     await add("install stop " + k, run({ slug: "cor-stop", ...opts }));
   /* the update */
+  /** @type {RunOptions} */
   const base = { slug: "cor-up", mode: "update", rel, pre: { "cor-up": planeBase("cor-up"), "agent-worker": old } };
   await add("update ok", run(base));
   await add("update noop", run({ ...base, rel: await release({ version: NEXT }), pre: { "cor-up": planeBase("cor-up", NEXT) }, version: NEXT }));
@@ -104,12 +125,14 @@ async function states() {
   await add("update silent", run({ ...base, group: "silent", silentAddress: true }));
   await add("update held", run({ slug: "mine-one", mode: "update", ...h }));
   await add("update box", run({ ...base, rel: await release({ version: NEXT, container: true }) }));
-  for (const [k, opts] of Object.entries({ token: { tokenFail: true }, accounts: { accountsFail: true }, noteam: { pre: {} }, refused: { refuseUpdate: true },
+  /** @type {Record<string, RunOptions>} */
+  const updateStops = { token: { tokenFail: true }, accounts: { accountsFail: true }, noteam: { pre: {} }, refused: { refuseUpdate: true },
     unreachable: { rel: null }, unsigned: { rel: await release({ version: NEXT, sig: "none" }) }, stranger: { rel: await release({ version: NEXT, sig: "stranger" }) },
     nolimits: { rel: await release({ version: NEXT, src: "export default {};" }) }, lookup: { lookupFail: ["cor-up"] }, r2: { r2: "refused" },
     foreign: { pre: { ...base.pre, [RUNNER]: old }, preClasses: { [RUNNER]: ["AgentRunner"] }, rel: await release({ version: NEXT, container: true }),
       preApps: [{ id: "a1", name: "mystery-box", durable_objects: { namespace_id: `ns-${RUNNER}-AgentRunner` }, configuration: { image: DESCRIPTOR.image } }] },
-    expire: { expireAfter: 4 }, tamper: { rel: await release({ version: NEXT, tamper: "pdf-worker" }) } }))
+    expire: { expireAfter: 4 }, tamper: { rel: await release({ version: NEXT, tamper: "pdf-worker" }) } };
+  for (const [k, opts] of Object.entries(updateStops))
     await add("update stop " + k, run({ ...base, ...opts }));
   /* the removal */
   await add("remove view", run({ slug: "mine-one", mode: "remove", ...h }));
@@ -127,9 +150,11 @@ async function states() {
 }
 
 /* R69: another run holds the account's lock. */
+/** @type {HeldScripts} */
 const LOCK = { "bio-install-lock": [{ type: "plain_text", name: "T", text: String(Date.now() + 3600e3) }, { type: "plain_text", name: "ID", text: "another-run" }] };
 
 const gets = async () => {
+  /** @type {Record<string, { raw: string }>} each page or refusal drawn, by the request that drew it */
   const out = {};
   for (const p of ["/", "/update", "/update?version=" + NEXT, "/update?version=nonsense", "/nowhere"]) out["GET " + p] = { raw: await (await req(p)).text() };
   for (const body of [{ slug: "x" }, { slug: "Bad Name!" }, { slug: "ok-one", instanceAi: "nonsense" }, { slug: "ok-one", mode: "update" },
@@ -185,6 +210,8 @@ test("R77 the pages, the dialog and the refusals are read by key: GET /, GET /up
     if (left.length) bad.push(`${name}: ${JSON.stringify(left)}`);
   }
   assert.deepEqual(bad, []);
-  assert.ok(leftovers(g["GET /"].raw.replace("</body>", "<p>Please be patient with us.</p></body>")).length > 0, "an inline sentence on a page fails the test");
-  assert.ok(leftovers(g["BEGIN " + JSON.stringify({ slug: "x" })].raw + " this slug is not allowed").length > 0, "an inline refusal fails the test");
+  const home = g["GET /"], refusal = g["BEGIN " + JSON.stringify({ slug: "x" })];
+  assert.ok(home && refusal, "the first page and the refusal were drawn");
+  assert.ok(leftovers(home.raw.replace("</body>", "<p>Please be patient with us.</p></body>")).length > 0, "an inline sentence on a page fails the test");
+  assert.ok(leftovers(refusal.raw + " this slug is not allowed").length > 0, "an inline refusal fails the test");
 });
