@@ -304,9 +304,7 @@ before(async () => {
   await promote(W.ACTN, actnMd(W.ACTN), "action", "planned");
   /* iris's project PA cites both documents; the second citation is then severed. */
   /** @type {Select} */
-
   const sel = async (tok, ids) => get(must("select", await POST(`op=select&token=${tok}&kind=enumerated`, { ids })), "handle");
-
   W.sel = sel;
   Object.assign(W, { promote, infoMd, inquiryMd, reg });
   must("PA cites INFO", await GET(`op=cite&token=${W.IRIS}&project=${W.PA}&handle=${await sel(W.IRIS, [W.INFO])}&note=basis`));
@@ -430,7 +428,6 @@ test("R15: roster is asked of `by`, never of identity", async () => {
   const g = await facts(W.PA, { viewer: "member:pam", identity: "member:iris", by: "olga" });
   assert.deepEqual([get(g, "roster", "owner"), get(g, "roster", "state")], [false, "invited"]);
   assert.equal(get(await facts(W.PA, { viewer: "member:pam", identity: "member:iris" }), "roster"), null);
-
 });
 
 /* N874 (K2726; T44-9): plane's T44-13 stamps an `ai` caller's `by` as control-plane R17's `class:ai/<tokenId>`, where
@@ -451,7 +448,6 @@ test("R15 R18 (N874): roster is null for a credential's `by` — `class:ai/<toke
     for (const by of STAMPS) {
       const f = await facts(p, { ...who, by });
       assert.equal(get(f, "roster"), null, `${p} ${by}`);
-
       assert.deepEqual(f, base, `${p}: ${by} answers as class:ai`);
       assert.deepEqual(idsOf(deriveActs(f), "acts").filter((id) => holds(ROSTER, id)), [], `${p} ${by}`);
     }
@@ -476,7 +472,6 @@ test("R15: each positional fact is null on a target of the wrong type", async ()
     assert.deepEqual([get(f, "project_target_owner"), get(f, "project_participant"), get(f, "roster"), get(f, "concludes_for_project"),
       get(f, "concluded_for_project"), get(f, "edition_warranted_for_project")], [null, null, null, null, null, null], id);
   }
-
 });
 
 test("R16 R14: facts are counts, never ids — cites_in, cited_by_case, cites_out and rested_on are numbers, and no fact names a bundle other than the target", async () => {
@@ -566,7 +561,6 @@ test("R13 R14 R16 R18 (D54): an administrator neither invited nor joined to a hi
   const invited = await facts(PH, { viewer: "member:ruth", identity: "member:ruth", by: "ruth" });
   assert.deepEqual([get(invited, "current_state"), get(invited, "roster", "state"), typeof get(invited, "roster", "owner_floor_clear")],
     ["forming", "invited", "boolean"]);
-
   assert.ok((await offered(W.RUTH, PH)).includes("projectjoin"));
 });
 
@@ -648,7 +642,6 @@ test("R55 R14 R16 R18: on an information target, sever is offered where a visibl
   assert.deepEqual(await at(D, "nell"), [{ live: 1, severed: 0 }, { confirmed: 0, severed: 0 }, true, false]);
   /* R16: counts only; no question is named */
   const named = JSON.stringify({ ...membersOf(await facts(D, { viewer: "member:iris", identity: "member:iris", by: "iris" })), target: null });
-
   for (const q of [QL, QH]) assert.ok(!named.includes(q), q);
   /* nell severs QL's leg, as offered: accepted */
   assert.equal(await act("nell", "sever", QL, D, "no longer relied on"), "ok");
@@ -786,7 +779,6 @@ test("R21: every label, prompt, ground and vocabulary op=affordances hands a sur
   }
   assert.deepEqual(get(r, "vocabularies", "rung_absence_grounds"), VOCABULARIES.rung_absence_grounds);
   assert.equal(get(r, "vocabularies", "rung_correction_key"), VOCABULARIES.rung_correction_key);
-
 });
 
 /* ============================================================ R18: the roster agreement */
