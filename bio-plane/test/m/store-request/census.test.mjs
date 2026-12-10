@@ -9,12 +9,15 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
 const SRC = join(ROOT, "bio-plane/src/store-request");
 const MODULES = JSON.parse(readFileSync(join(ROOT, "build/modules.json"), "utf8")).modules;
 const order = MODULES.map((m) => m.id);
+/** @param {string} file */
 const ownerOf = (file) => {
   const rel = relative(ROOT, file);
   const hit = MODULES.filter((m) => m.paths.some((p) => (p.endsWith("/") ? rel.startsWith(p) : rel === p)));
   return hit.length === 1 ? hit[0].id : null;
 };
+/** Each import's specifier: the regular expression's one alternative that matched. @param {string} text @returns {string[]} */
 const importsOf = (text) => [...text.matchAll(/(?:^|\n)\s*(?:import|export)[^"'`;]*?from\s*["']([^"']+)["']|import\(\s*["']([^"']+)["']\s*\)/g)].map((m) => m[1] ?? m[2]);
+/** @param {readonly string[]} files */
 const census = (files) => {
   const out = [];
   for (const f of files) for (const spec of importsOf(readFileSync(f, "utf8"))) {

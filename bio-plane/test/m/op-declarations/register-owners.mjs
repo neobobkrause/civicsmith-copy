@@ -9,7 +9,12 @@ import { registerDeclaredOps } from "../../../src/op-declarations/index.mjs";
 const { ops, owners, duplicates } = await declaredOpsOf(fileURLToPath(new URL("../../../../", import.meta.url)));
 if (duplicates.length) throw new Error(`an op declared by two owners: ${duplicates.map((d) => `${d.op} (${d.owners.join(", ")})`).join("; ")}`);
 
-/** The declarations registered, `{owner: {op: row}}`. */
-export const REGISTERED = {};
-for (const [op, row] of Object.entries(ops)) (REGISTERED[owners[op]] ??= {})[op] = row;
+/* The declarations registered, `{owner: {op: row}}`. Its kind is left unstated: test-support's `OpDeclaration` states only
+   a row's `fields`, not the classes, fence, mutation, stamps and needs op-declarations' `DeclaredRow` takes and the tests
+   read, so a stated kind here would disagree with one provider or the other until test-support states the row whole
+   (ARCH, "A conversion leaves unstated what a provider cannot yet take"). */
+/** @param v */
+const unstated = (v) => v;
+export const REGISTERED = unstated({});
+for (const [op, row] of Object.entries(ops)) (REGISTERED[String(owners[op])] ??= {})[op] = row;
 registerDeclaredOps(REGISTERED);

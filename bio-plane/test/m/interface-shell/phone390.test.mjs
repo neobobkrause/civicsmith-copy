@@ -12,7 +12,9 @@ import { fileURLToPath } from "node:url";
 import { interfacePage, interfaceScript, scriptPath } from "../../../src/interface-shell/index.mjs";
 import { ASSET_FILES } from "../../../src/interface-assets/index.mjs";
 import { fitSend } from "./harness.mjs";
+/** @import { Screen, ScreenFn } from "../../../src/interface-shell/index.mjs" */
 
+/** @param {string} p */
 const root = (p) => fileURLToPath(new URL("../../../../" + p, import.meta.url));
 function engine() {
   const homes = ["site/node_modules/", "bio-plane/src/journey-check/node_modules/", "bio-plane/node_modules/"].map(root).concat(["/opt/node-tools/node_modules/"]);
@@ -26,9 +28,10 @@ const EXE = process.env.CHROMIUM || "/opt/pw-browsers/chromium";
 const LONG = "A-very-long-member-name-or-digest-that-has-no-break-at-all-0123456789abcdef0123456789abcdef0123456789abcdef";
 /* a working screen (a real registry id, `question`) drawing what the walk found cut: acts in a row, cards, a table with ticks and
    panels, the strip, tabs, checkboxes beside words, a part that opens, and a table inside its scroller */
+/** @satisfies {Screen} */
 const STAND_IN = {
   id: "question", words: [], reads: () => ({}),
-  render: new Function("cs", "view", `
+  render: /** @type {ScreenFn} */ (new Function("cs", "view", `
     const long = ${JSON.stringify(LONG)};
     return cs.title("A question with a long title that wraps, " + long)
       + '<div class="mk-cards">' + [1, 2].map(function () { return '<div class="mk-card"><b>' + cs.esc(long) + '</b><span class="cs-kind" data-kind="todo">busy</span>' + cs.initials(["ann", "bo", "cy", "di", "ed", "fy"]) + '</div>'; }).join("") + '</div>'
@@ -45,15 +48,17 @@ const STAND_IN = {
       + '<div data-guide-marks><button type="button" class="cs-wizmark" data-guide="chip" aria-expanded="false" data-level="2">Show me how</button></div>'
       + '<details class="cs-part"><summary>' + cs.esc(long) + '</summary><p>' + cs.esc(long) + '</p></details>'
       + '<div class="tw"><table class="mk-table"><thead><tr><th>a</th><th>b</th></tr></thead><tbody><tr><td>' + cs.esc(long) + '</td><td>2</td></tr></tbody></table></div>';
-  `),
+  `)),
   acts: [{ op: "sever", send: fitSend("sever") }, { op: "reinstate", send: fitSend("reinstate") }],
 };
 
 /* a registered screen a ref can open, so the refs are drawn as links */
-const PROJECT = { id: "project", words: [], reads: () => ({}), acts: [], render: new Function("cs", "return cs.title('x');") };
+/** @satisfies {Screen} */
+const PROJECT = { id: "project", words: [], reads: () => ({}), acts: [], render: /** @type {ScreenFn} */ (new Function("cs", "return cs.title('x');")) };
 
 const PLANE = { session: true, member: "mai", handle: "mai", tokenClass: "admin", administer: true, capabilities: ["contribute", "create_projects", "publish"], items: [], projects: [], display_name: "A team with a very long name that has to wrap and never be cut however many words it takes", members: [] };
 
+/** @param {number} width */
 async function measure(width) {
   const pw = engine();
   assert.ok(pw && pw.chromium, "playwright-core is needed beside the product (`npm ci` in site/), with Chromium: this test cannot measure without them");
@@ -79,7 +84,7 @@ async function measure(width) {
     await page.goto("https://group.example/app/question/Q1");
     await page.waitForSelector("#cs-main .mk-cards", { timeout: 15000 });
     await page.waitForTimeout(300);
-    return await page.evaluate((W) => {
+    return await page.evaluate(/** @param {number} W */ (W) => {
       const seen = (e) => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.visibility !== "hidden" && s.display !== "none"; };
       const inScroller = (e) => !!e.closest(".tw");
       const out = { mainScroll: document.getElementById("cs-main").scrollWidth, over: [], small: [], pick: null, open: null, mast: null };

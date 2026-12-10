@@ -4,7 +4,9 @@ import "../../sandbox.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { storeWorld } from "./fixtures.mjs";
+/** @import { SignInOptions } from './door.mjs' */
 
+/** @type {SignInOptions} */
 const caps = { capabilities: ["contribute", "create_projects"] };
 
 test("R19 recipes.readings: a question holds one reading in each of the states accepted, considering, rejected and suggested; control: a question with none holds none", async () => {
@@ -13,6 +15,7 @@ test("R19 recipes.readings: a question holds one reading in each of the states a
   const P = await w.recipes.project(ann, "Readings");
   const made = await w.recipes.readings(ann, P);
   const bv = await ann.read("basisversions", { query: { id: made.question, project: P } });
+  /** The state `basisversions` answers for the version named `n`. @param {string | undefined} n */
   const state = (n) => bv.versions.find((v) => v.name === n).state;
   assert.deepEqual(Object.entries(made.versions).map(([k, n]) => [k, state(n)]), [["accepted", "accepted"], ["considering", "considering"], ["rejected", "rejected"], ["suggested", "suggested"]]);
   const bare = await w.recipes.question(ann, P, { title: "No readings" });
