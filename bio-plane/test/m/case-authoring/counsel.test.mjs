@@ -5,6 +5,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, V, AUTHORED, WHAT_CHANGED } from "./fixture.mjs";
 import { CASE_SOURCES_CHECKS } from "../../../src/publication/index.mjs";
+import { membersOf } from "./read.mjs";
+/** @import { PublishArgs } from "../../../src/case-authoring/index.mjs" */
 
 const DOC = "INFO-2026-0001-a", Q = "INQ-2026-0001-q", Q2 = "INQ-2026-0002-q";
 
@@ -17,15 +19,21 @@ function setup() {
   const P = w.project("Team", "alice", [Q, Q2]);
   const Other = w.project("Other matter", "alice");
   w.ca.projectRoster.migrate();   /* its tables, as the plane creates them at its start */
+  /** @param {string} project @param {string} s */
   const scope = (project, s) => w.st.sql.exec(`INSERT INTO project_scopes (project_id, scope, reason, set_by, at) VALUES (?,?,?,?,?)`,
                                               project, s, "the test sets it", "alice", "2026-09-27T00:00:00Z");
+  /** @param {string} finding @param {string} project */
   const committedWith = (finding, project) => w.st.sql.exec(`UPDATE bundles SET project=? WHERE bundle_id=?`, project, finding);
   return { w, P, Other, scope, committedWith };
 }
+/** @param {string} P @param {PublishArgs} [over] */
 const act = (P, over = {}) => ({ ...AUTHORED, whatChanged: WHAT_CHANGED, project: P, targets: [Q, Q2],
                                  roles: { [Q]: "load_bearing", [Q2]: "supporting" }, viewer: V("alice"), author: "alice", ...over });
 
-function counselRefused(r, projects) {
+/** The act's answer `answer` (this module's own, read by its members) is publication R78's refusal naming `projects`.
+ *  @param {unknown} answer @param {unknown} projects */
+function counselRefused(answer, projects) {
+  const r = membersOf(answer);
   const row = CASE_SOURCES_CHECKS.COUNSEL_MATTER_NOT_PUBLISHED;
   assert.ok(row, "publication R78's row, the one row for the code");
   assert.deepEqual([r.ok, r.reason, r.code, r.check, r.translation], [false, "COUNSEL_MATTER_NOT_PUBLISHED",
@@ -41,7 +49,7 @@ test("R72: a publishing project at scope counsel_matter is refused COUNSEL_MATTE
   counselRefused(r, [{ project: P, publishing: true, members: [] }]);
   assert.deepEqual(w.snapshot(), before, "nothing written, no id drawn");
   const pre = w.ca.publishPreflight(act(P));
-  assert.equal(pre.first.reason, "COUNSEL_MATTER_NOT_PUBLISHED");
+  assert.equal(pre.first?.reason, "COUNSEL_MATTER_NOT_PUBLISHED");
   assert.equal(pre.ready, false);
   /* R2's and R4's refusals come first */
   assert.equal(w.ca.publishCase(act(P, { author: "bo", viewer: V("bo") })).reason !== "COUNSEL_MATTER_NOT_PUBLISHED", true);

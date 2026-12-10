@@ -11,10 +11,16 @@
    door's; the session and the credentials are the harness's here. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { M, world, call, opCalls, sha, aik, cred, hex64 } from "./harness.mjs";
+import { M, world, call, opCalls, sha, aik, cred, hex64, at, obj, listOf, str } from "./harness.mjs";
+/** @import { FakeEnv, Json, JsonObject, Named, SendObject, World } from "./harness.mjs" */
+/** A file of a package as a caller sends it: its path, text, size and digest (none: the server's).
+ *  @typedef {{path: string, text: string, bytes: number, sha256?: string}} PackageFile */
+/** A caller of the door: its name, credential and query, and the `surfaced_by` it is stamped with.
+ *  @typedef {[string, string | undefined, Named, string]} Caller */
 
 const now = "2026-07-31T00:00:00Z";
 /* The old suite's fixture, verbatim but for the group line (no jurisdiction in a test fixture's name is needed here). */
+/** @param {string} id @param {string} [surfacedBy] @param {string} [type] @returns {string} */
 const focusMd = (id, surfacedBy = "human", type = "focus") => [
   "---", "id: " + id, `object_type: ${type}`, "schema: focus@1",
   'title: "Is the franchise fee still lawful"', "current_state: surfaced", "prior_state: null",
@@ -28,19 +34,29 @@ const focusMd = (id, surfacedBy = "human", type = "focus") => [
   "## Statement", "", "a question worth asking", "", "## Why It Matters", "",
   "## Open Questions", "", "## Session Log", "", "## Review Notes", ""
 ].join("\n");
-const pkg = (id, text, extra = {}) => ({
-  bundleId: id, base: null, snapKey: id + "_new",
-  meta: { object_type: "focus", title: "Is the franchise fee still lawful", current_state: "surfaced", created: now, last_updated: now },
-  files: [{ path: "bundle.md", text, bytes: Buffer.byteLength(text), sha256: sha(text) }], register: [], ...extra });
+/** @param {string} id @param {string} text @param {SendObject} [extra] */
+const pkg = (id, text, extra = {}) => {
+  /** @type {PackageFile[]} */
+  const files = [{ path: "bundle.md", text, bytes: Buffer.byteLength(text), sha256: sha(text) }];
+  return {
+    bundleId: id, base: null, snapKey: id + "_new",
+    meta: { object_type: "focus", title: "Is the franchise fee still lawful", current_state: "surfaced", created: now, last_updated: now },
+    files, register: [], ...extra };
+};
 
 /* What reached the store's promote route: the bundle.md it will keep. */
+/** @param {FakeEnv} env @returns {JsonObject} */
 const sent = (env) => {
   const p = opCalls(env).filter((c) => c.route === "promote");
   assert.equal(p.length, 1, "one promotion forwarded");
-  return p[0].body.files.find((f) => f.path === "bundle.md");
+  const [one] = p;
+  assert.ok(one);
+  return obj(listOf(at(one.body, "files")).find((f) => at(f, "path") === "bundle.md"));
 };
-const surfacedBy = (text) => (text.match(/^surfaced_by:\s*(\S+)\s*$/m) || [])[1] ?? null;
+/** @param {Json | undefined} text @returns {string | null} */
+const surfacedBy = (text) => (str(text).match(/^surfaced_by:\s*(\S+)\s*$/m) || [])[1] ?? null;
 
+/** @returns {{w: World, list: Caller[]}} */
 function callers() {
   const agent = aik(), org = aik();
   const w = world({ creds: { [agent]: cred({ tokenId: "agent-ann", principal: "member:ann", writes: ["promote"] }),
@@ -65,7 +81,7 @@ test("R37 (D-78, N398): a creation of an inquiry records `surfaced_by` from the 
       const f = sent(w.env);
       assert.equal(surfacedBy(f.text), want, `${name}, claiming ${claimed}`);
       /* the stored digest and size are those of the text the store keeps */
-      assert.deepEqual([f.sha256, f.bytes], [sha(f.text), Buffer.byteLength(f.text)], name);
+      assert.deepEqual([f.sha256, f.bytes], [sha(f.text), Buffer.byteLength(str(f.text))], name);
       /* nothing else in the document moved */
       assert.equal(f.text, focusMd(id, want), name);
     }
@@ -74,7 +90,9 @@ test("R37 (D-78, N398): a creation of an inquiry records `surfaced_by` from the 
 
 test("R37 (D-78, REC-10): every spelling the catalogue folds to an inquiry is stamped — the document's own `object_type` decides, the envelope's only where the document states none; a document of any other type is not touched", async () => {
   const { env, S } = world();
-  for (const [type, stamped] of [["focus", true], ["problem", true], ["inquiry", true], ["information", false], ["project", false]]) {
+  /** @type {[string, boolean][]} */
+  const types = [["focus", true], ["problem", true], ["inquiry", true], ["information", false], ["project", false]];
+  for (const [type, stamped] of types) {
     env.calls.length = 0;
     const id = `X-2026-0001-${type}`;
     const text = focusMd(id, "human", type);
@@ -105,19 +123,25 @@ test("R37 (D-78, REC-175): a revision is not restamped — the origin fact is no
   env.calls.length = 0;
   const wrong = "0".repeat(64);
   const body = pkg(id, text);
-  body.files[0].sha256 = wrong;
+  const [file] = body.files;
+  assert.ok(file);
+  file.sha256 = wrong;
   await call(env, { op: "promote", token: env.PROBE_TOKEN, params: { store: "scratch" }, method: "POST", body });
   assert.deepEqual([sent(env).text, sent(env).sha256], [text, wrong]);
   /* the digest of the text sent, in capitals, is the true one and is restamped (the store's comparison rule) */
   env.calls.length = 0;
   const upper = pkg(id, text);
-  upper.files[0].sha256 = sha(text).toUpperCase();
+  const [upperFile] = upper.files;
+  assert.ok(upperFile);
+  upperFile.sha256 = sha(text).toUpperCase();
   await call(env, { op: "promote", token: env.PROBE_TOKEN, params: { store: "scratch" }, method: "POST", body: upper });
   assert.deepEqual([surfacedBy(sent(env).text), sent(env).sha256], ["agent", sha(sent(env).text)]);
   /* no digest sent: stamped, and the digest is the server's */
   env.calls.length = 0;
   const none = pkg(id, text);
-  delete none.files[0].sha256;
+  const [noneFile] = none.files;
+  assert.ok(noneFile);
+  delete noneFile.sha256;
   await call(env, { op: "promote", token: env.PROBE_TOKEN, params: { store: "scratch" }, method: "POST", body: none });
   assert.deepEqual([surfacedBy(sent(env).text), sent(env).sha256], ["agent", sha(sent(env).text)]);
 });
@@ -130,7 +154,7 @@ test("R37, R16 (REC-173 (b)): an inquiry creation the plane verifies as a migrat
     const cap = sha(prov);
     const bytes = new TextEncoder().encode(prov);
     const w = world();
-    w.env.CAPTURES = { async get(k) {
+    w.env.CAPTURES = { async get(/** @type {string} */ k) {
       return hold && k === `bio/captures/${cap}` ? { arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) } : null;
     } };
     const body = pkg(id, text, { meta: { object_type: "inquiry" }, provenanceCapture: cap,
@@ -139,7 +163,8 @@ test("R37, R16 (REC-173 (b)): an inquiry creation the plane verifies as a migrat
     assert.equal(r.status, 200, r.text.slice(0, 200));
     const f = sent(w.env);
     assert.equal(surfacedBy(f.text), hold ? "human" : "agent", `verified: ${hold}`);
-    const b = opCalls(w.env).find((c) => c.route === "promote").body;
-    assert.equal(!!b.migrationReplay, hold, "the replay is the server's word");
+    const promoted = opCalls(w.env).find((c) => c.route === "promote");
+    assert.ok(promoted);
+    assert.equal(!!at(promoted.body, "migrationReplay"), hold, "the replay is the server's word");
   }
 });

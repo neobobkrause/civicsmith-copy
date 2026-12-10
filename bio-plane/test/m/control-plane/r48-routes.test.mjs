@@ -7,7 +7,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { storeWorld } from "../store-request/fixtures.mjs";   /* before the harness: the world registers the ops the harness reads */
-import { M, O, world, call, opCalls, aik, cred, hex64, member, refused, FORGED, QUERY_STAMPS, BODY_STAMPS } from "./harness.mjs";
+import { M, O, world, call, opCalls, aik, cred, hex64, member, refused, FORGED, QUERY_STAMPS, BODY_STAMPS, at, str } from "./harness.mjs";
+/** @import { Json, Named, SendObject, StoreCall, World } from "./harness.mjs" */
+/** @import { DoorStub } from "../../../src/control-plane/index.mjs" */
+/** @import { OpSpec } from "../../../src/op-declarations/index.mjs" */
+/** A kind of caller: its name, its credential and own query, the namespace it reaches, whether it is a session, and the viewer
+ *  and identity the door stamps for it. @typedef {{name: string, token: string | undefined, params: Named, ns: string, session: boolean, viewer: string, identity: string}} Caller */
+/** The door's context as the public hook reads it. @typedef {{op: string, url: URL, env: object, stub: DoorStub}} PublicContext */
 /* (T46; N938) the hold ops are action-holds' since T45 (plane R39): its own map, spread beside actions' */
 const { actionHoldsOps } = await import("../../../src/action-holds/index.mjs");
 const { docketOps } = await import("../../../src/docket/index.mjs");
@@ -17,12 +23,35 @@ const { membershipOf } = await import("../../../src/membership/index.mjs");
 
 const { OPS } = O;
 const U = new URL("http://do/");
-const HOLDS_MAP = Object.keys(actionHoldsOps(null, U, null));
-const DOCKET_MAP = Object.keys(docketOps(null, U, null));
+/* no instance: a map is only listed here, and no arm of it is run (as store-assembly's tests list the maps) */
+const NO_INSTANCE = /** @type {never} */ (null);
+const HOLDS_MAP = Object.keys(actionHoldsOps(NO_INSTANCE, U, null));
+const DOCKET_MAP = Object.keys(docketOps(NO_INSTANCE, U, null));
+/** The first of a list, which the test relies on there being. @template T @param {readonly T[]} list @returns {T} */
+function first(list) {
+  const x = list[0];
+  assert.ok(x !== undefined, "the list has a first");
+  return x;
+}
+/** A member of a JSON value that may be missing, read as `?.` reads it (none of null or nothing).
+ *  @param {Json | undefined} v @param {string} k @returns {Json | undefined} */
+const atMaybe = (v, k) => (v === null || v === undefined ? undefined : at(v, k));
+/** The op table's spec of an op, which the test relies on there being. @param {string} op @returns {OpSpec} */
+function specOf(op) {
+  const spec = O.OPS[op];
+  assert.ok(spec, `${op} has a spec`);
+  return spec;
+}
+/* answer-envelope's `storeRefusal` and `doAnswer` as public-read's door is handed them, unstated as the door hands them
+   (control-plane's index.mjs): answer-envelope's take a reply that is there, public-read's a reply that may be missing */
+/** @param v */
+const unstated = (v) => v;
 
+/** @returns {{w: World, list: Caller[]}} */
 function callers() {
   const agent = aik();
   const w = world({ creds: { [agent]: cred({ tokenId: "agent-ann", principal: "member:ann", writes: Object.keys(OPS) }) } });
+  /** @param {string} c @param {string | undefined} token @param {Named} [params] @returns {Caller} */
   const bind = (c, token, params = {}) => ({ name: c, token, params, ns: params.store ?? "bio", session: false,
     viewer: `class:${c}`, identity: `class:${c}` });
   return { w, list: [
@@ -37,33 +66,42 @@ function callers() {
 
 /* Each op: its owner's map, and the stamps its owner reads, from the caller (op-declarations R12, R13). The hold release's
    author is the action layer's (`QUERY_AUTHOR_ACTIONS`): the positional identity, an agent `class:ai/<tokenId>`. */
+/** @param {Caller} c @returns {Named} */
 const viewer = (c) => ({ viewer: c.viewer });
+/** @param {Caller} c @returns {Named} */
 const authored = (c) => ({ viewer: c.viewer, author: c.identity });
+/** @param {Caller} c @returns {Named} */
 const byed = (c) => ({ viewer: c.viewer, by: c.identity });
-const ROUTES = {
-  actionholdrelease: [HOLDS_MAP, authored], actionholdpreview: [HOLDS_MAP, viewer], projectholds: [HOLDS_MAP, viewer],
-  docketfile: [DOCKET_MAP, authored], docketpressure: [DOCKET_MAP, authored], docket: [DOCKET_MAP, viewer],
-  docketprepare: [DOCKET_MAP, byed], docketpost: [DOCKET_MAP, byed], docketdecline: [DOCKET_MAP, byed],
-  docketinvitation: [DOCKET_MAP, viewer],
-};
+/** @type {Array<[string, string[], (c: Caller) => Named]>} */
+const ROUTES = [
+  ["actionholdrelease", HOLDS_MAP, authored], ["actionholdpreview", HOLDS_MAP, viewer], ["projectholds", HOLDS_MAP, viewer],
+  ["docketfile", DOCKET_MAP, authored], ["docketpressure", DOCKET_MAP, authored], ["docket", DOCKET_MAP, viewer],
+  ["docketprepare", DOCKET_MAP, byed], ["docketpost", DOCKET_MAP, byed], ["docketdecline", DOCKET_MAP, byed],
+  ["docketinvitation", DOCKET_MAP, viewer],
+];
 /* docket's seven member ops, from op-declarations' own declaration of its acts and its reads */
 const DOCKET_MEMBER = [...O.DOCKET_ACTIONS, ...O.DOCKET_READS];
-const admits = (spec, c) => (c.session ? true
-  : c.name === "agent" ? !Array.isArray(spec.machineClasses)
-  : (Array.isArray(spec.machineClasses) ? spec.machineClasses : spec.classes).includes(c.name));
+/** @param {OpSpec} spec @param {Caller} c @returns {boolean} */
+const admits = (spec, c) => {
+  if (c.session) return true;
+  if (c.name === "agent") return spec.machineClasses === undefined;
+  const classes = spec.machineClasses ?? spec.classes;
+  assert.ok(classes, "the classes the op admits");
+  return classes.includes(c.name);
+};
 const STAMP_NAMES = [...new Set([...QUERY_STAMPS, "proposedBy", "proposer", "principal", "owner", "member", "mintedBy"])];
 
 test("R47, R48, R2, R26: each op is declared, a route of its owner's own map (action-holds', docket's), and routed through the door's general path to that route, in the caller's namespace, with the caller's own parameters and body, for every caller its row admits; docket's ops are a member's session's alone (negative control: a name no owner serves is `unknown op`, nothing forwarded)", async () => {
-  for (const [op, [map]] of Object.entries(ROUTES)) {
+  for (const [op, map] of ROUTES) {
     assert.ok(Object.hasOwn(OPS, op), `${op} is declared`);
     assert.ok(map.includes(op), `${op} is a route of its owner's map`);
   }
   assert.deepEqual([...DOCKET_MAP].sort(), [...DOCKET_MEMBER].sort(), "docket's map is the seven member ops");
-  for (const op of DOCKET_MEMBER) assert.deepEqual([OPS[op].classes, OPS[op].machineClasses], [["admin", "member"], []], op);
+  for (const op of DOCKET_MEMBER) assert.deepEqual([specOf(op).classes, specOf(op).machineClasses], [["admin", "member"], []], op);
   const { w, list } = callers();
   let reached = 0;
-  for (const c of list) for (const op of Object.keys(ROUTES)) {
-    const spec = OPS[op];
+  for (const c of list) for (const [op] of ROUTES) {
+    const spec = specOf(op);
     if (!admits(spec, c)) continue;
     w.env.calls.length = 0;
     const r = await call(w.env, { op, token: c.token, params: { ...c.params, case: "CASE-1", target: "ACTN-1" },
@@ -71,9 +109,9 @@ test("R47, R48, R2, R26: each op is declared, a route of its owner's own map (ac
     assert.equal(r.status, 200, `${op}/${c.name}: ${r.text.slice(0, 200)}`);
     const inner = opCalls(w.env);
     assert.deepEqual(inner.map((x) => [x.route, x.ns]), [[op, c.ns]], `${op}/${c.name}`);
-    assert.deepEqual([inner[0].params.case, inner[0].params.target], ["CASE-1", "ACTN-1"], `${op}: the caller's parameters reach the route`);
-    if (spec.mutating) assert.equal(inner[0].body.note, "kept", `${op}: the caller's body reaches the route`);
-    assert.equal(r.json.store, c.ns);
+    assert.deepEqual([first(inner).params.case, first(inner).params.target], ["CASE-1", "ACTN-1"], `${op}: the caller's parameters reach the route`);
+    if (spec.mutating) assert.equal(at(first(inner).body, "note"), "kept", `${op}: the caller's body reaches the route`);
+    assert.equal(at(r.json, "store"), c.ns);
     reached++;
   }
   assert.ok(reached >= 29, String(reached));   /* 29 callers-by-ops; the floor was 30 while the retired member binding (admission R5, K2166) was one of them */
@@ -90,23 +128,26 @@ test("R47, R48, R17, R29: each op's stamps are the server's value from the crede
   const forgedQ = Object.fromEntries(STAMP_NAMES.map((k) => [k, FORGED]));
   const forgedB = Object.fromEntries([...STAMP_NAMES, ...BODY_STAMPS].map((k) => [k, FORGED]));
   let checked = 0;
-  for (const c of list) for (const [op, [, stamps]] of Object.entries(ROUTES)) {
-    if (!admits(OPS[op], c)) continue;
+  for (const c of list) for (const [op, , stamps] of ROUTES) {
+    if (!admits(specOf(op), c)) continue;
     const want = stamps(c);
-    for (const [params, body] of [[c.params, { note: "kept" }], [{ ...c.params, ...forgedQ }, { note: "kept", ...forgedB }]]) {
+    /** @type {Array<[Named, SendObject]>} */
+    const asks = [[c.params, { note: "kept" }], [{ ...c.params, ...forgedQ }, { note: "kept", ...forgedB }]];
+    for (const [params, body] of asks) {
       w.env.calls.length = 0;
       await call(w.env, { op, token: c.token, params, method: "POST", body });
       const [inner] = opCalls(w.env);
       const where = `${op} for ${c.name}${params === c.params ? "" : " (forged)"}`;
       assert.ok(inner, `${where}: forwarded`);
       for (const k of STAMP_NAMES) {
+        /** @type {string | null} */
         const got = inner.params[k] ?? null;
         if (Object.hasOwn(want, k)) { assert.equal(got, want[k], `${where}: ?${k}`); checked++; }
         else if (QUERY_STAMPS.includes(k)) assert.notEqual(got, FORGED, `${where}: ?${k} carries the caller's value`);
         if (!Object.hasOwn(want, k) && params === c.params) assert.equal(got, null, `${where}: ?${k} is not this op's stamp`);
       }
-      for (const k of BODY_STAMPS) assert.notEqual(inner.body?.[k], FORGED, `${where}: #${k}`);
-      assert.equal(inner.body?.note, "kept", `${where}: the body reaches the route`);
+      for (const k of BODY_STAMPS) assert.notEqual(atMaybe(inner.body, k), FORGED, `${where}: #${k}`);
+      assert.equal(atMaybe(inner.body, "note"), "kept", `${where}: the body reaches the route`);
     }
   }
   assert.ok(checked >= 60, String(checked));
@@ -116,9 +157,11 @@ test("R48, R28 (docket R1, R4, R18; admission R8–R10): each docket member op i
   const wide = aik();
   const { env, S } = world({ creds: { [wide]: cred({ tokenId: "agent-wide", writes: Object.keys(OPS) }) } });
   for (const op of DOCKET_MEMBER) {
-    const method = OPS[op].mutating ? "POST" : "GET";
+    const method = specOf(op).mutating ? "POST" : "GET";
     const body = method === "POST" ? { case: "CASE-1" } : undefined;
-    for (const [token, params] of [[env.ADMIN_TOKEN, {}], [env.PROBE_TOKEN, { store: "scratch" }], [env.DAEMON_TOKEN, {}]]) {
+    /** @type {Array<[string | undefined, Named]>} */
+    const bindings = [[env.ADMIN_TOKEN, {}], [env.PROBE_TOKEN, { store: "scratch" }], [env.DAEMON_TOKEN, {}]];
+    for (const [token, params] of bindings) {
       env.calls.length = 0;
       refused(await call(env, { op, token, params: { ...params, case: "CASE-1" }, method, body }), 403, "CLASS_FORBIDDEN", "C-38.2");
       assert.equal(opCalls(env).length, 0, `${op}: forwarded for a binding class`);
@@ -140,14 +183,17 @@ test("R48, R28 (docket R1, R4, R18; admission R8–R10): each docket member op i
 
 test("R48 (public-read R21; DEC-116 item 8, DEC-100 item 2): `docketpublic` and `docketfeed` are public ops answered credential-free through plane's public hook and public-read's door, as `publishedcase` is — each asks bio's store its route with the case alone, never a credential or a stamp, the feed served as Atom; `store=scratch` is refused with nothing read (negative controls: a case the docket answers null for is 404 NOT_PUBLISHED; a silence is a silence; the door forwards nothing itself)", async () => {
   for (const op of ["docketpublic", "docketfeed"]) assert.deepEqual(OPS[op], { classes: null, mutating: false }, op);
+  /** @type {string[]} */
   const handed = [];
-  const hooks = { async publicOp({ op, url, env, stub }) {
+  const hooks = {
+    /** @param {PublicContext} ctx */
+    async publicOp({ op, url, env, stub }) {
     handed.push(op);
     return (await publicReadDoorOp(op, url, env, stub, { json: M.json, requiredArgument: M.requiredArgument, storeSilent: M.storeSilent,
-                                                  storeRefusal: M.storeRefusal, doAnswer: M.doAnswer })) ?? M.json({ ok: true, publicOp: op });
+                                                  storeRefusal: unstated(M.storeRefusal), doAnswer: unstated(M.doAnswer) })) ?? M.json({ ok: true, publicOp: op });
   } };
   const feed = '<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom"></feed>';
-  const answer = (c) => (c.route === "docketpublic" ? new Response(JSON.stringify({ ok: true, result: { ok: true, case: c.params.case, entries: [], last_entry: null } }))
+  const answer = /** @param {StoreCall} c */ (c) => (c.route === "docketpublic" ? new Response(JSON.stringify({ ok: true, result: { ok: true, case: c.params.case, entries: [], last_entry: null } }))
     : c.route === "docketfeed" ? new Response(JSON.stringify({ ok: true, result: { ok: true, feed } })) : null);
   const { env, S } = world({ answer });
   for (const op of ["docketpublic", "docketfeed"]) for (const token of [undefined, S.ann, env.ADMIN_TOKEN, "junk"]) {
@@ -158,8 +204,8 @@ test("R48 (public-read R21; DEC-116 item 8, DEC-100 item 2): `docketpublic` and 
     /* admission R27: a presented live session is resolved once before the one read */
     assert.deepEqual(env.calls.filter((c) => c.route !== "session").map((c) => [c.route, c.ns, c.params]), [[op, "bio", { case: "CASE-1" }]], `${op}: one read of bio, the case alone`);
     assert.deepEqual(env.calls.filter((c) => c.route === "session").length, token === S.ann ? 1 : 0, `${op}: the session resolved once, only when presented`);
-    if (op === "docketfeed") { assert.equal(r.text, feed); assert.match(r.headers.get("content-type"), /^application\/atom\+xml/); }
-    else assert.deepEqual([r.json.ok, r.json.case], [true, "CASE-1"]);
+    if (op === "docketfeed") { assert.equal(r.text, feed); assert.match(str(r.headers.get("content-type")), /^application\/atom\+xml/); }
+    else assert.deepEqual([at(r.json, "ok"), at(r.json, "case")], [true, "CASE-1"]);
     env.calls.length = 0;
     refused(await call(env, { op, token, hooks, params: { case: "CASE-1", store: "scratch" } }), 400, "NAMESPACE_PINNED", "C-78.2");
     assert.equal(env.calls.length, 0);
@@ -167,7 +213,7 @@ test("R48 (public-read R21; DEC-116 item 8, DEC-100 item 2): `docketpublic` and 
   const absent = world({ answer: (c) => (c.route.startsWith("docket") ? new Response(JSON.stringify({ ok: true, result: { ok: false, reason: "NOT_PUBLISHED" } })) : null) });
   for (const op of ["docketpublic", "docketfeed"]) {
     const r = await call(absent.env, { op, hooks, params: { case: "CASE-X" } });
-    assert.deepEqual([r.status, r.json.reason], [404, "NOT_PUBLISHED"], op);
+    assert.deepEqual([r.status, at(r.json, "reason")], [404, "NOT_PUBLISHED"], op);
   }
   const silent = world({ answer: (c) => (c.route.startsWith("docket") ? new Response("not json") : null) });
   for (const op of ["docketpublic", "docketfeed"])
@@ -185,17 +231,20 @@ test("R47, R48, R27: `projectholds` is among the reads naming no project, with t
   const { PROJECT_NAMING_READS: NAMES, PROJECT_NAMING_READS_NOT: NOT } = D;
   for (const op of ["projectholds", "docket", "docketprepare", "docketinvitation"]) {
     assert.equal(typeof NOT[op], "string", op);
-    assert.ok(NOT[op].length > 10, op);
+    assert.ok(str(NOT[op]).length > 10, op);
     assert.equal(Object.hasOwn(NAMES, op), false, op);
   }
-  assert.match(NOT.projectholds, /held: null/);
+  assert.match(str(NOT.projectholds), /held: null/);
   assert.equal(Object.hasOwn(NAMES, "actionholdpreview"), false, "the preview's `target` is an action, not a project");
   /* the real store (store-request's world): a discoverable project of the founder's that ann has seen and is no participant of; the door's frame
      (store-door `dispatch`) over the real routes and the real membership, spied on to see what ran and what was asked */
   const w = await storeWorld();
   const P = await w.recipes.project(await w.signIn("admin"), "Seen project");
   const ann = await w.signIn("ann");
-  const ran = [], asked = [];
+  /** @type {number[]} */
+  const ran = [];
+  /** @type {unknown[]} */
+  const asked = [];
   const store = { routes: (u, b, g) => { const m = w.store.routes(u, b, g); return { ...m, projectholds: (...a) => { ran.push(1); return m.projectholds(...a); } }; },
                   membership: () => { const m = membershipOf(w.ctx);
                     return new Proxy(m, { get: (t, k) => (k === "visibilityOf" ? (id) => { asked.push(id); return t.visibilityOf(id); } : typeof t[k] === "function" ? t[k].bind(t) : t[k]) }); } };

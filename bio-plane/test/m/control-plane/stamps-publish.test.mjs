@@ -4,11 +4,15 @@
    `aiCred` as the pre-flight's does. Each op is driven for every kind of caller with every stamp forged. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { O, world, call, opCalls, aik, cred, FORGED, QUERY_STAMPS } from "./harness.mjs";
+import { O, world, call, opCalls, aik, cred, FORGED, QUERY_STAMPS, str } from "./harness.mjs";
+/** @import { Named, StoreCall, World } from "./harness.mjs" */
+/** A caller: its name, its credential, its own query, and the `author` publish's expression stamps for it (none where it has no
+ *  member). @typedef {{name: string, token: string | undefined, params: Named, author?: string}} Caller */
 
 const { OPS } = O;
 const PUBLISH_OPS = ["publishpreflight", "publishtensions", "publishcheck"];
 
+/** @returns {{w: World, list: Caller[]}} */
 function callers() {
   const agent = aik();
   const w = world({ creds: { [agent]: cred({ tokenId: "agent-ann", principal: "member:ann", writes: Object.keys(OPS) }) } });
@@ -20,10 +24,13 @@ function callers() {
   ] };
 }
 
+/** @param {World} w @param {Caller} c @param {string} op @returns {Promise<StoreCall | null>} */
 async function innerOf(w, c, op) {
   w.env.calls.length = 0;
+  const spec = OPS[op];
+  assert.ok(spec, `${op} has a spec`);
   await call(w.env, { op, token: c.token, params: { ...c.params, viewer: FORGED, author: FORGED, aiCred: FORGED, project: "P-1" },
-                      method: OPS[op].mutating ? "POST" : "GET", body: OPS[op].mutating ? { author: FORGED, viewer: FORGED } : undefined });
+                      method: spec.mutating ? "POST" : "GET", body: spec.mutating ? { author: FORGED, viewer: FORGED } : undefined });
   return opCalls(w.env).filter((x) => x.route === op)[0] ?? null;
 }
 
@@ -52,7 +59,7 @@ test("R17, R29 (fix round 10; case-check R1): an agent's publishcheck carries th
     const inner = await innerOf(w, c, "publishcheck");
     if (!inner || !pre) continue;
     assert.equal(inner.params.aiCred, pre.params.aiCred, `publishcheck aiCred for ${c.name} equals the pre-flight's`);
-    if (c.name === "agent") assert.deepEqual(JSON.parse(inner.params.aiCred), { tokenId: "agent-ann", principal: "member:ann" });
+    if (c.name === "agent") assert.deepEqual(JSON.parse(str(inner.params.aiCred)), { tokenId: "agent-ann", principal: "member:ann" });
     else assert.equal("aiCred" in inner.params, false, `${c.name} carries no aiCred`);
   }
 });

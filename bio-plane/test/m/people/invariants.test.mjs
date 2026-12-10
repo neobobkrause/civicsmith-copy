@@ -7,16 +7,26 @@ import { world, ANN, BOSS } from "./fixture.mjs";
 import { peopleOps, FORBIDDEN_WORDS, IDENTITY_KIND_WORDS } from "../../../src/people/index.mjs";
 
 const SRC = fileURLToPath(new URL("../../../src/people/", import.meta.url));
+/** The module's source files, each named so its path is written out; a test that reads them all first holds that the
+ *  folder holds these and no other. @type {ReadonlyArray<"checks.mjs" | "index.mjs" | "schema.mjs">} */
+const SOURCES = ["checks.mjs", "index.mjs", "schema.mjs"];
+
+/** A column as `PRAGMA table_info` reads it back from one of this module's own tables. @typedef {{ readonly name: string }} ColumnRow */
+/** A `SELECT COUNT(*) AS n` row of one of this module's own tables. @typedef {{ readonly n: number }} CountRow */
 
 test("R27 peopleOps publishes one route arm per op above, each answering what its service answers, its viewer from the query and its acts' arguments from the body", () => {
   const w = world();
-  const p = w.person("Ana Bell"), q = w.person("Ana Bell");
-  const url = (qs) => new URL(`https://plane.example/?${qs}`);
+  /** @type {string} */
+  const p = w.person("Ana Bell");
+  /** @type {string} */
+  const q = w.person("Ana Bell");
+  const url = (/** @type {string} */ qs) => new URL(`https://plane.example/?${qs}`);
   const ops = peopleOps(w.p, url(""), {});
   assert.deepEqual(Object.keys(ops).sort(), ["career", "identity", "identityclaim", "identitywithdraw", "interestcheckdefine", "interestcheckgate",
     "interestchecks", "interestcheckswitch", "membertie", "membertiewithdraw", "memberties", "person", "personcredentials", "personexpunge",
     "personfact", "personfactwithdraw", "peopledirectory", "personinterests", "personstatements", "samepersoncandidates", "sourcepersonlink", "sourcepersonlinks", "staffing"].sort());
   const claim = peopleOps(w.p, url(""), { a: p, b: q, kind: "same_as", basis: "testimony", note: "n", by: ANN }).identityclaim();
+  assert.ok("claim_id" in claim);
   assert.equal(claim.ok, true);
   const viaOp = peopleOps(w.p, url(`id=${p}&viewer=${encodeURIComponent(ANN)}`), null).identity();
   assert.deepEqual(viaOp, w.p.identityOf({ entityId: p, viewer: ANN }));
@@ -34,15 +44,23 @@ test("R29 no judgment on a person: no table holds a score, rank, suspicion or co
   const w = world();
   const tables = w.record.declaredTables().filter((d) => d.module === "people").map((d) => d.name);
   for (const t of tables) {
-    const cols = w.rows(`PRAGMA table_info(${t})`).map((c) => c.name);
+    /** @type {ColumnRow[]} */
+    const info = w.rows(`PRAGMA table_info(${t})`);
+    const cols = info.map((c) => c.name);
     for (const c of cols) assert.doesNotMatch(c, /score|rank|suspic|conflict|risk|rating|likelihood|probab/i, `${t}.${c}`);
   }
   /* outward text: every string literal of the module's code, and the members' words it registers */
-  for (const f of readdirSync(SRC)) {
+  assert.deepEqual(readdirSync(SRC).sort(), [...SOURCES].sort(), "every file of the module's source is read");
+  for (const f of SOURCES) {
     /* code only: comments may name what is refused, and the forbidden list itself is declared once */
     const text = readFileSync(SRC + f, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").split("\n")
       .filter((l) => !/^\s*\/\//.test(l) && !l.includes("FORBIDDEN_WORDS")).join("\n");
-    const literals = [...text.matchAll(/"((?:[^"\\]|\\.)*)"|`((?:[^`\\]|\\.)*)`/g)].map((m) => m[1] ?? m[2]);
+    const literals = [...text.matchAll(/"((?:[^"\\]|\\.)*)"|`((?:[^`\\]|\\.)*)`/g)].map((m) => {
+      /* one of the two alternatives always matched: its group holds the literal */
+      const lit = m[1] ?? m[2];
+      assert.ok(lit !== undefined);
+      return lit;
+    });
     for (const lit of literals.filter((l) => !/\b(SELECT|INSERT|UPDATE|DELETE|CREATE)\b/.test(l)))   /* SQL is not outward text */
       for (const word of FORBIDDEN_WORDS)
         if (lit.toLowerCase().includes(word)) assert.fail(`${f}: "${lit.slice(0, 80)}" says "${word}"`);
@@ -55,36 +73,52 @@ test("R30 one home per fact: this module holds no post, membership, credential, 
   const w = world();
   const tables = w.record.declaredTables().filter((d) => d.module === "people").map((d) => d.name);
   for (const t of tables) {
-    const cols = w.rows(`PRAGMA table_info(${t})`).map((c) => c.name);
+    /** @type {ColumnRow[]} */
+    const info = w.rows(`PRAGMA table_info(${t})`);
+    const cols = info.map((c) => c.name);
     for (const c of cols) assert.doesNotMatch(c, /^(amount|currency|capacity|post|office|role|title|credential|issuer|statement|line_id|event_id|money)$/i, `${t}.${c}`);
   }
+  /** @type {string} */
   const p = w.person("Cy Dorn");
   w.line("holds", p, w.entity("office", "Clerk"), { from: "2010-01-01", to: "2020-01-01" });
   w.line("credentialed_by", p, w.entity("institution", "Bar"), { from: "2010-01-01", to: "2020-01-01" });
   w.event("statement", { start: "2015-01-01" }, [{ entity: p, role: "speaker" }]);
-  w.fact({ kind: "income", from: { entity: w.entity("institution", "Payer Co") }, to: { entity: p }, amount: "5.00" });
-  const before = tables.map((t) => w.one(`SELECT COUNT(*) AS n FROM ${t}`).n);
+  /** @type {string} */
+  const payer = w.entity("institution", "Payer Co");
+  w.fact({ kind: "income", from: { entity: payer }, to: { entity: p }, amount: "5.00" });
+  /** @param {string} t @returns {number} */
+  const count = (t) => {
+    /** @type {CountRow | null} */
+    const row = w.one(`SELECT COUNT(*) AS n FROM ${t}`);
+    assert.ok(row);
+    return row.n;
+  };
+  const before = tables.map((t) => count(t));
   w.p.careerOf({ entityId: p, viewer: ANN }); w.p.credentialsOf({ entityId: p, viewer: ANN });
   w.p.statementsOf({ entityId: p, viewer: ANN }); w.p.interestsOf({ entityId: p, viewer: ANN });
   w.p.personAt({ entityId: p, at: "2015-01-01", viewer: ANN });
-  assert.deepEqual(tables.map((t) => w.one(`SELECT COUNT(*) AS n FROM ${t}`).n), before, "the reads store nothing");
+  assert.deepEqual(tables.map((t) => count(t)), before, "the reads store nothing");
   /* a member's own declared tie is R20's, not a person's tie: people's ties between persons are lines (related_to) */
   assert.equal(w.p.declareTie({ entity: p, kind: "employer", note: "n", attribution: "group", by: ANN }).ok, true);
 });
 
 test("R32 no place is named in this module's behaviour, defaults or outward text; schemes, filing officers and demand kinds are profile data", () => {
   const places = ["Oakland", "Alameda", "California", "Port Ellery", "Marlow", "Gov. Code", "7928.215", "Legistar", "Form 700"];
-  for (const f of readdirSync(SRC)) {
+  assert.deepEqual(readdirSync(SRC).sort(), [...SOURCES].sort(), "every file of the module's source is read");
+  for (const f of SOURCES) {
     const code = readFileSync(SRC + f, "utf8").split("\n").filter((l) => !/^\s*(\/\*|\*|\/\/)/.test(l)).join("\n")
       .replace(/\/\*[\s\S]*?\*\//g, "");
     for (const place of places) assert.ok(!code.includes(place), `${f} names ${place} in code`);
   }
   /* the demand kinds come from the active profiles: with none active, none is listed */
   const w = world({ profiles: [] });
+  /** @type {string} */
   const p = w.person("Di Elm");
   const c = w.capture("c");
   const f = w.p.recordPersonFact({ person: p, kind: "address", value: "x", valid: { from: null, to: null }, citation: { captureSha: c.captureSha, extent: { kind: "pdf-page", page: 0 } }, by: ANN });
+  assert.ok(f && "fact_id" in f);
   const r = w.p.expunge({ id: f.fact_id, ground: "lawful_demand", demandKind: "officer_privacy", reason: "demand", by: BOSS });
+  assert.ok("demand_kinds" in r);
   assert.equal(r.reason, "DEMAND_KIND_UNLISTED");
   assert.deepEqual(r.demand_kinds, []);
 });

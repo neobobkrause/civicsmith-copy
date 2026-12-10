@@ -19,17 +19,23 @@ const SOURCE_DIR = join(HERE, "source");
 const GEN_DIR = fileURLToPath(new URL("../../../src/wizard-scripts/", import.meta.url));
 const BUILD = fileURLToPath(new URL("../../../src/wizard-scripts/build-data.mjs", import.meta.url));
 const DESIGN_REGISTRY = fileURLToPath(new URL("../../../../docs/development/ux-substrate/screens/registry.json", import.meta.url));
+/** @param {string} f */
 const read = (f) => readFileSync(join(SOURCE_DIR, f), "utf8");
+/** @param {string} f */
 const at = (f) => JSON.parse(read(f));
+/** @param {...string} args */
 const run = (...args) => spawnSync(process.execPath, [BUILD, ...args], { encoding: "utf8" });
 
 const file = at("registry.json");
 const acts = file.screens.flatMap((s) => s.acts);
+/** @param {string} status */
 const count = (status) => acts.filter((a) => a.status === status).length;
+/** @param {string} id */
+const carried = (id) => { const s = wz.SCREEN_REGISTRY.find((x) => x.id === id); assert.ok(s, `${id}: in SCREEN_REGISTRY`); return s; };
 
 test("R50 (T51 fix round 6; G53; K4691; amends R49) the vendored registry.json is the design's registry.json on the tranche, byte for byte, so a design-files merge that moves the registry fails here until the generated registry is re-taken (the gap: the screens' contract tests read the design file, the shell reads the generated copy)", () => {
   assert.equal(read("registry.json"), readFileSync(DESIGN_REGISTRY, "utf8"));
-  assert.equal(wz.SCREEN_REGISTRY_SOURCE.sha256, createHash("sha256").update(readFileSync(DESIGN_REGISTRY, "utf8"), "utf8").digest("hex"), "and the generated registry names that file's sha256");
+  assert.equal(wz.SCREEN_REGISTRY_SOURCE.sha256, createHash("sha256").update(readFileSync(DESIGN_REGISTRY, "utf8")).digest("hex"), "and the generated registry names that file's sha256");
 });
 
 test("R50 (T51 fix round 6; G53; DEC-419; amends R49) the registry re-taken at f72b2f8a4c (84 screens and 609 acts, kept whole beside the carried file) and carried on at the pin R53 names: projectjoin is a registered act on start-send, request and action; the new screen registers has no page and registers its declared acts; every act the earlier file at 43379a1a44 registered is still registered; build-data.mjs --check passes", () => {
@@ -37,7 +43,7 @@ test("R50 (T51 fix round 6; G53; DEC-419; amends R49) the registry re-taken at f
   assert.equal(f72.screens.length, 84, "the registry at f72b2f8a4c is kept whole beside it: 84 screens, 609 acts");
   assert.equal(f72.screens.reduce((n, s) => n + s.acts.length, 0), 609);
   for (const id of ["start-send", "request", "action"])
-    assert.ok(wz.SCREEN_REGISTRY.find((s) => s.id === id).acts.includes("projectjoin"), `${id}: projectjoin is registered`);
+    assert.ok(carried(id).acts.includes("projectjoin"), `${id}: projectjoin is registered`);
   const registers = wz.SCREEN_REGISTRY.find((s) => s.id === "registers");
   assert.ok(registers, "T52's screen registers is carried");
   assert.ok(registers.acts.includes("search") && registers.acts.includes("explore"), "registers: its declared acts search and explore");
@@ -51,7 +57,7 @@ test("R50 (T51 fix round 6; G53; DEC-419; amends R49) the registry re-taken at f
       assert.ok(now.acts.includes(a.op), `${s.id}: ${a.op} still registered`);
     }
   }
-  assert.equal(acts.length - 564, 92, "control: the diff adds acts only (564 to 656), but for dash-action's taskresolve (R53)");
+  assert.equal(acts.length - 564, 98, "control: the diff adds acts only (564 to 662), but for dash-action's taskresolve (R53)");
   assert.equal(run("--check").status, 0, "the carried generated files are what their sources give");
 });
 
@@ -61,7 +67,7 @@ test("R50 control: a one-byte change to the generated registry fails --check, an
     for (const f of GENERATED) copyFileSync(join(GEN_DIR, f), join(dir, f));
     assert.equal(run("--check", "--out", dir).status, 0, "the copies of the carried files pass");
     const path = join(dir, "screen-registry.mjs");
-    writeFileSync(path, readFileSync(path, "utf8").replace("b1adf4236d", "b1adf4236e"));
+    writeFileSync(path, readFileSync(path, "utf8").replace("4ff6ca0ed6", "4ff6ca0ed7"));
     const r = run("--check", "--out", dir);
     assert.equal(r.status, 1, "a one-byte change to the generated registry fails --check");
     assert.match(r.stderr, /screen-registry\.mjs is stale/);
@@ -73,12 +79,13 @@ test("R50 control: a one-byte change to the generated registry fails --check, an
   assert.equal(wz.FRONT_DOORS_SOURCE.commit, "1cc4a957f0");
 });
 
-test("R53 (T51 fix round 10; DEC-438; SCREENS-INVESTIGATE #25 J45; K5302; amends R50) the registry is re-taken at b1adf4236d: SCREEN_REGISTRY_SOURCE names that commit, with 91 screens and 656 acts (452 declared, 83 function, 121 owed; 105 owed ops); standard registers standardinforcethrough, standardinforcethroughwithdraw, standardadoption, standardimpose and standardbenchmark; every act of c752a602da is still registered, kept whole beside it; the library and the front doors are unchanged; build-data.mjs --check passes", () => {
-  assert.equal(SOURCES.registry.commit, "b1adf4236d");
-  assert.equal(wz.SCREEN_REGISTRY_SOURCE.commit, "b1adf4236d");
-  assert.deepEqual([wz.SCREEN_REGISTRY.length, acts.length, count("declared"), count("function"), count("owed")], [91, 656, 452, 83, 121]);
+test("R53 (T51 fix round 10; DEC-438; SCREENS-INVESTIGATE #25 J45; K5302; amends R50) the registry is re-taken at 4ff6ca0ed6: SCREEN_REGISTRY_SOURCE names that commit, with 91 screens and 662 acts (459 declared, 82 function, 121 owed; 105 owed ops); standard registers standardinforcethrough, standardinforcethroughwithdraw, standardadoption, standardimpose and standardbenchmark; every act of c752a602da is still registered, kept whole beside it; the library and the front doors are unchanged; build-data.mjs --check passes", () => {
+  assert.equal(SOURCES.registry.commit, "4ff6ca0ed6");
+  assert.equal(wz.SCREEN_REGISTRY_SOURCE.commit, "4ff6ca0ed6");
+  assert.deepEqual([wz.SCREEN_REGISTRY.length, acts.length, count("declared"), count("function"), count("owed")], [91, 662, 459, 82, 121]);
   assert.equal(new Set(acts.filter((a) => a.status === "owed").map((a) => a.op)).size, 105);
   const standard = wz.SCREEN_REGISTRY.find((s) => s.id === "standard");
+  assert.ok(standard, "standard: in SCREEN_REGISTRY");
   for (const op of ["standardinforcethrough", "standardinforcethroughwithdraw", "standardadoption", "standardimpose", "standardbenchmark"])
     assert.ok(standard.acts.includes(op), `standard: ${op} is registered`);
   const earlier = at("registry-c752a602da.json");
@@ -93,8 +100,8 @@ test("R53 (T51 fix round 10; DEC-438; SCREENS-INVESTIGATE #25 J45; K5302; amends
       assert.ok(now.acts.includes(a.op), `${s.id}: ${a.op} still registered`);
     }
   }
-  assert.ok(!wz.SCREEN_REGISTRY.find((s) => s.id === "dash-action").acts.includes("taskresolve"), "DEC-437: dash-action no longer lists taskresolve");
-  for (const id of ["home", "queue"]) assert.ok(wz.SCREEN_REGISTRY.find((s) => s.id === id).acts.includes("taskresolve"), `${id} still lists taskresolve`);
+  assert.ok(!carried("dash-action").acts.includes("taskresolve"), "DEC-437: dash-action no longer lists taskresolve");
+  for (const id of ["home", "queue"]) assert.ok(carried(id).acts.includes("taskresolve"), `${id} still lists taskresolve`);
   assert.equal(wz.CIVICSMITH_LIBRARY_SOURCE.commit, "d129238bf3");
   assert.equal(wz.FRONT_DOORS_SOURCE.commit, "1cc4a957f0");
   assert.equal(run("--check").status, 0, "the carried generated files are what their sources give");

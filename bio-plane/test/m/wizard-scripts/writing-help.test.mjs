@@ -3,18 +3,33 @@
    ASSISTANT_DRAFT_UNAVAILABLE until the model turn lands (R27), and R12's and R13's share, at the module's interface. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { seeded, registration, V, MACHINE, STEPS, step, SCREENS, OPS, MACHINE_REFUSED, MACHINE_DRAFTS } from "./fixture.mjs";
+import { seeded, registration, V, MACHINE, STEPS, step, SCREENS, OPS, MACHINE_REFUSED, MACHINE_DRAFTS, present } from "./fixture.mjs";
 import * as wz from "../../../src/wizard-scripts/index.mjs";
+import { AiAccounts } from "../../../src/ai-accounts/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 import { limitsUnreadable } from "../answers/fixtures.mjs";
+/** @import { CheckOptions, HelpArgs, PassedRefusal, WizardRefusal, KeepAwayReader } from "../../../src/wizard-scripts/index.mjs" */
+/** @import { DraftChecked, DraftCheckOptions } from "../../../src/wizard-scripts/writing-help.mjs" */
+/** @import { World } from "./fixture.mjs" */
 
 const F = V("frank");
 const ON = { on: true, account: { kind: "own", level: "member" } };   /* as the door resolves it: never the key (B4) */
-const row = (c) => wz.WIZARD_SCRIPTS_CHECKS[c];
+/** The table's rows by code, its own keys. */
+const ROWS = new Map(Object.entries(wz.WIZARD_SCRIPTS_CHECKS));
+/** The row of code `c`, which the test expects the table to hold. @param {string} c */
+const row = (c) => present(ROWS.get(c), `no row ${c}`);
+/** A refusal answered with code `c` and its row, `why` naming the case.
+ *  @param {PassedRefusal | WizardRefusal} r @param {string} c @param {string} [why] */
 const refused = (r, c, why = "") => {
   assert.deepEqual([r.ok, r.reason, r.code, r.check, r.translation], [false, c, c, row(c).check, row(c).translation], `${why} ${JSON.stringify(r).slice(0, 300)}`);
   return r;
 };
+/** A keep-away passed through as ai-accounts answered it (R27), which the test expects: a refusal without its
+ *  `keep_away` fails here, as comparing its `keep_away` would. @param {PassedRefusal | WizardRefusal} r @returns {PassedRefusal} */
+const keptAwayOf = (r) => ("keep_away" in r ? r : assert.fail(`no keep_away: ${JSON.stringify(r).slice(0, 300)}`));
+/** R25's checked draft, which the test expects: a refusal of a read fails here, as reading its text would.
+ *  @param {DraftChecked} r */
+const drafted = (r) => (r.ok ? r : assert.fail(`refused: ${JSON.stringify(r)}`));
 /* A world registered with the acts `affordances` grades irreversible. */
 const helped = () => {
   const w = seeded({ register: false });
@@ -26,6 +41,7 @@ const NAMED = ["release", "conclude", "withdrawconclusion", "reopen", "caseratif
 
 test("R24 writingHelpAt, in order: AI_KEPT_AWAY while the group keeps its material away and AI_NO_ACCOUNT where no account serves the viewer; WRITING_HELP_REFUSED on every act a machine is refused, every irreversible act, DEC-153 (4)'s named acts, the set-time publishing acts and groupdescriptionset; WRITING_HELP_REASON_FIELD in a field stating the member's reason; WRITING_HELP_DRAFT_HELD where a draft fills the field; offered in a note", () => {
   const w = helped();
+  /** @param {HelpArgs} x */
   const at = (x) => w.wz.writingHelpAt({ op: "notewrite", field: "text", assistant: ON, ...x });
   assert.deepEqual(at({}), { offered: true }, "negative control: a note");
   assert.deepEqual(at({ op: "testify", field: "observation" }), { offered: true }, "an observation");
@@ -61,16 +77,20 @@ test("R24 writingHelpAt, in order: AI_KEPT_AWAY while the group keeps its materi
 });
 
 /* Keep-away set as an administrator sets it (ai-accounts R4's `aiKeepAwaySet`), read by ai-accounts' one site (its R7's aiKeptAway). */
+/** @param {World} w @param {boolean} on */
 const keepAway = (w, on) => assert.equal(w.accounts.aiKeepAwaySet({ on, reason: on ? "We hold residents' records" : null, by: V("erin") }).ok, true);
 
 test("R24 (T37; N765, K231) item 1 answers AI_KEPT_AWAY while ai-accounts.aiKeptAway() answers its refusal, read at each call, before AI_NO_ACCOUNT and every other refusal; a setting that cannot be read and an ai-accounts that cannot be reached are kept away (fail closed); assistant.on is never read", () => {
   const w = helped();
+  /** @param {HelpArgs} x */
   const at = (x) => w.wz.writingHelpAt({ op: "notewrite", field: "text", assistant: ON, ...x });
   assert.equal(w.accounts.aiKeptAway(), null);
   assert.deepEqual(at({}), { offered: true }, "negative control: off");
   keepAway(w, true);
-  assert.equal(w.accounts.aiKeptAway().code, "AI_KEPT_AWAY", "ai-accounts' own answer");
-  for (const x of [{}, { assistant: { on: true } }, { assistant: null }, { op: "publish" }, { field: "reason" }, { draftHeld: true }, { assistant: { on: false, account: "A" } }])
+  assert.equal(present(w.accounts.aiKeptAway()).code, "AI_KEPT_AWAY", "ai-accounts' own answer");
+  /** @type {readonly HelpArgs[]} */
+  const asks = [{}, { assistant: { on: true } }, { assistant: null }, { op: "publish" }, { field: "reason" }, { draftHeld: true }, { assistant: { on: false, account: "A" } }];
+  for (const x of asks)
     assert.deepEqual(at(x), { offered: false, code: "AI_KEPT_AWAY" }, `first, before every other refusal: ${JSON.stringify(x)}`);
   keepAway(w, false);
   assert.deepEqual(at({}), { offered: true }, "read at the call: turned off, offered again with no change here");
@@ -78,10 +98,17 @@ test("R24 (T37; N765, K231) item 1 answers AI_KEPT_AWAY while ai-accounts.aiKept
   /* the setting cannot be read: ai-accounts answers its refusal, saying so, and help is not offered */
   const u = helped();
   u.st.db.exec("DROP TABLE ai_keep_away");
-  assert.equal(u.accounts.aiKeptAway().code, "AI_KEPT_AWAY");
+  assert.equal(present(u.accounts.aiKeptAway()).code, "AI_KEPT_AWAY");
   assert.deepEqual(u.wz.writingHelpAt({ op: "notewrite", field: "text", assistant: ON }), { offered: false, code: "AI_KEPT_AWAY" });
-  /* ai-accounts cannot be reached, or throws: kept away, never offered */
-  for (const accounts of [null, {}, { aiKeptAway() { throw new Error("down"); } }, () => { throw new Error("unreachable"); }]) {
+  /* ai-accounts cannot be reached, or throws: kept away, never offered (the one that throws an ai-accounts of no store,
+     ai-accounts' constructor keeping only what it is handed) */
+  class Down extends AiAccounts {
+    /** @returns {never} */
+    aiKeptAway() { throw new Error("down"); }
+  }
+  /** @type {(KeepAwayReader | (() => KeepAwayReader) | null)[]} */
+  const unreachable = [null, {}, new Down(), () => { throw new Error("unreachable"); }];
+  for (const accounts of unreachable) {
     const x = new wz.WizardScripts({ storage: w.st, record: w.record, membership: w.membership, filingTemplates: w.filingTemplates, accounts });
     x.wizardRegister(registration());
     assert.deepEqual(x.writingHelpAt({ op: "notewrite", field: "text", assistant: ON }), { offered: false, code: "AI_KEPT_AWAY" }, String(accounts));
@@ -103,12 +130,16 @@ test("R27 (T37; N765, K231) writingHelp answers a keep-away as ai-accounts answe
   const w = helped();
   keepAway(w, true);
   const before = w.snapshot();
-  const want = w.accounts.aiKeptAway();
-  for (const x of [{}, { told: "" }, { op: "publish" }, { assistant: { on: true } }]) {
+  const want = present(w.accounts.aiKeptAway());
+  /** @type {readonly HelpArgs[]} */
+  const asks = [{}, { told: "" }, { op: "publish" }, { assistant: { on: true } }];
+  for (const x of asks) {
     const r = w.wz.writingHelp({ op: "notewrite", field: "text", told: "The gate was locked.", assistant: ON, by: F, viewer: F, ...x });
     assert.deepEqual([r.ok, r.reason, r.code, r.check, r.translation], [false, "AI_KEPT_AWAY", "AI_KEPT_AWAY", want.check, want.translation], JSON.stringify(x));
-    assert.deepEqual(r.keep_away, want.keep_away);
-    assert.equal(r.keep_away.reason, "We hold residents' records", "the administrator's reason, as ai-accounts holds it");
+    const facts = keptAwayOf(r).keep_away;
+    assert.deepEqual(facts, want.keep_away);
+    assert.ok(facts && typeof facts === "object" && !Array.isArray(facts), "keep_away is an object");
+    assert.equal(facts.reason, "We hold residents' records", "the administrator's reason, as ai-accounts holds it");
   }
   assert.equal(want.check, "C-29.31", "ai-accounts' row: the one site");
   assert.ok(!("AI_KEPT_AWAY" in wz.WIZARD_SCRIPTS_CHECKS), "never re-minted here");
@@ -131,12 +162,12 @@ test("R25 checkDraft withholds whole each sentence stating a figure, a date, a n
                "every other sentence kept whole, in order, unchanged");
   assert.deepEqual(r.label, { kind: "machine", asked_by: "h_frank" });
   /* a fact the record holds, read with the switch on, is not added */
-  const read = wz.checkDraft("The council spent 2,000 dollars on it.", { told, readLog: ["Budget line: 2000 dollars, council minutes."], suggestions: true });
+  const read = drafted(wz.checkDraft("The council spent 2,000 dollars on it.", { told, readLog: ["Budget line: 2000 dollars, council minutes."], suggestions: true }));
   assert.deepEqual([read.ok, read.withheld, read.text], [true, [], "The council spent 2,000 dollars on it."]);
   assert.deepEqual(wz.factsOf("Maria Lopez paid 2,000 on 3 May for \"the fix\".").map((f) => [f.kind, f.value]),
                    [["quotation", "the fix"], ["figure", "2000"], ["figure", "3"], ["date", "may"], ["name", "Maria"], ["name", "Lopez"]]);
   assert.deepEqual(wz.factsOf("I think the gate was locked."), [], "a sentence's first word and I are no names");
-  for (const odd of [null, 3, undefined, ""]) assert.deepEqual(wz.checkDraft(odd, { told }).withheld, []);
+  for (const odd of [null, 3, undefined, ""]) assert.deepEqual(drafted(wz.checkDraft(odd, { told })).withheld, []);
   assert.doesNotThrow(() => wz.checkDraft("x", null));
 });
 
@@ -147,17 +178,20 @@ test("R25 a read is refused while the serving account's suggestions switch is of
   assert.deepEqual(wz.checkDraft(told, { told, readLog: log }), { ok: false, code: "WRITING_HELP_SUGGESTIONS_OFF" }, "off unless on");
   assert.deepEqual(wz.checkDraft(told, { told, readLog: log, suggestions: true, firsthand: true }), { ok: false, code: "WRITING_HELP_FIRSTHAND_READ" });
   assert.equal(wz.checkDraft(told, { told, readLog: log, suggestions: true }).ok, true, "negative control: the switch on, not firsthand");
-  for (const x of [{ suggestions: false }, { firsthand: true }, { firsthand: true, suggestions: true }])
-    assert.deepEqual(wz.checkDraft(told, { told, readLog: [], ...x }).text, told, JSON.stringify(x));
+  /** @type {readonly DraftCheckOptions[]} */
+  const switches = [{ suggestions: false }, { firsthand: true }, { firsthand: true, suggestions: true }];
+  for (const x of switches)
+    assert.deepEqual(drafted(wz.checkDraft(told, { told, readLog: [], ...x })).text, told, JSON.stringify(x));
   /* firsthand: testify, the registry's act recording what the member saw; the draft adds nothing from the record */
   assert.deepEqual(wz.FIRSTHAND_ACTS, ["testify"]);
-  const fh = wz.checkDraft("I saw it on Tuesday. The minutes say 3 May.", { told, firsthand: true });
+  const fh = drafted(wz.checkDraft("I saw it on Tuesday. The minutes say 3 May.", { told, firsthand: true }));
   assert.deepEqual(fh.withheld.map((x) => x.sentence), ["The minutes say 3 May."]);
 });
 
 test("R27 writingHelp answers R24's refusals in order, then WRITING_HELP_NOTHING_TOLD (told empty or over 4,000), and past every refusal ASSISTANT_DRAFT_UNAVAILABLE, the field unchanged, writing nothing; the door calls it with its own assistant", () => {
   const w = helped();
   const before = w.snapshot();
+  /** @param {HelpArgs} x */
   const ask = (x) => w.wz.writingHelp({ op: "notewrite", field: "text", told: "The gate was locked.", assistant: ON, by: F, viewer: F, ...x });
   refused(ask({}), "ASSISTANT_DRAFT_UNAVAILABLE", "every path past the refusals");
   refused(ask({ op: "testify", field: "observation" }), "ASSISTANT_DRAFT_UNAVAILABLE");
@@ -180,12 +214,16 @@ test("R27 writingHelp answers R24's refusals in order, then WRITING_HELP_NOTHING
 test("R12 a step carrying {machine: writinghelp} or {machine: groupdescriptiondraft} on an act R24 refuses is WIZARD_STEP_CONCLUDES, the registered-draft exception not reaching them; on an own-words act they pass; R13 registers irreversible and both drafts", () => {
   const screens = [...SCREENS, { id: "notes", acts: ["notewrite"] }, { id: "group", acts: ["groupdescriptionset"] }, { id: "sched", acts: ["publishat"] },
                    { id: "inst", acts: ["bootstrap"] }];
+  /** @type {CheckOptions} */
   const reg = { screens, ops: [...OPS, "notewrite", "groupdescriptionset", "publishat", "bootstrap"], machineRefused: MACHINE_REFUSED,
                 machineDrafts: [...MACHINE_DRAFTS, "writinghelp", "groupdescriptiondraft"], irreversible: ["publish", "publishat"] };
+  /** @param {string} screen @param {string} act @param {string} machine */
   const on = (screen, act, machine) => wz.checkScript([step(screen, act, { draft: { machine } }), STEPS[0]], reg).refusals.map((x) => [x.code, x.step]);
+  /** @type {readonly (readonly [string, string])[]} */
+  const concluding = [["publish", "publish"], ["filing-draft", "filingapprove"], ["sched", "publishat"], ["group", "groupdescriptionset"], ["inst", "bootstrap"]];
   for (const machine of ["writinghelp", "groupdescriptiondraft"]) {
     assert.deepEqual(on("notes", "notewrite", machine), [], `${machine} on a note`);
-    for (const [screen, act] of [["publish", "publish"], ["filing-draft", "filingapprove"], ["sched", "publishat"], ["group", "groupdescriptionset"], ["inst", "bootstrap"]])
+    for (const [screen, act] of concluding)
       assert.deepEqual(on(screen, act, machine), [["WIZARD_STEP_CONCLUDES", 1]], `${machine} on ${act}`);
   }
   assert.deepEqual(on("publish", "publish", "whatchangedpropose"), [], "control: the exception stands for the other registered drafts");
@@ -216,19 +254,24 @@ test("R27 (T41; N812, K2373) the door's refusals of the account and its limit, a
                   whose: "member", scope: "draft", unit: "usd", period: "day" };
   const off = { ok: false, reason: "AI_USE_SWITCHED_OFF", code: "AI_USE_SWITCHED_OFF", check: "C-29.40", translation: "Switched off.", use: "draft" };
   /* answers' published fixture (its R30): the account's paying limits cannot be judged, so the refusal is answers' own */
-  const unreadable = await limitsUnreadable();
+  const answered = await limitsUnreadable();
+  /* a refusal, which the fixture answers: an answer naming no reason fails here, as reading its reason would */
+  const unreadable = "reason" in answered ? answered : assert.fail(`no refusal: ${JSON.stringify(answered)}`);
   assert.equal(unreadable.reason, "LIMITS_UNREADABLE", "answers' fixture answers LIMITS_UNREADABLE");
   const none = { ok: false, reason: "AI_NO_ACCOUNT", code: "AI_NO_ACCOUNT", check: "C-22.1", translation: "No account serves you." };
+  /** @param {unknown} refusal the door's refusal @param {HelpArgs} [x] */
   const ask = (refusal, x = {}) => w.wz.writingHelp({ op: "notewrite", field: "text", told: "The gate was locked.", by: F, viewer: F,
                                                       assistant: { on: true, account: ON.account, refusal }, ...x });
   for (const door of [limit, off, unreadable]) {
-    assert.deepEqual(ask(door), { ...door, op: "notewrite" }, `${door.code}: as given, never re-minted`);
-    assert.deepEqual(ask(door, { assistant: { on: true, refusal: door } }), { ...door, op: "notewrite" }, `${door.code}: with no account named, still not AI_NO_ACCOUNT`);
+    /* its code, as the messages name it (none for a refusal without one) */
+    const code = "code" in door && typeof door.code === "string" ? door.code : undefined;
+    assert.deepEqual(ask(door), { ...door, op: "notewrite" }, `${code}: as given, never re-minted`);
+    assert.deepEqual(ask(door, { assistant: { on: true, refusal: door } }), { ...door, op: "notewrite" }, `${code}: with no account named, still not AI_NO_ACCOUNT`);
     /* R24's codes and NOTHING_TOLD come first */
-    refused(ask(door, { op: "publish" }), "WRITING_HELP_REFUSED", door.code);
-    refused(ask(door, { field: "reason" }), "WRITING_HELP_REASON_FIELD", door.code);
-    refused(ask(door, { draftHeld: true }), "WRITING_HELP_DRAFT_HELD", door.code);
-    refused(ask(door, { told: "" }), "WRITING_HELP_NOTHING_TOLD", door.code);
+    refused(ask(door, { op: "publish" }), "WRITING_HELP_REFUSED", code);
+    refused(ask(door, { field: "reason" }), "WRITING_HELP_REASON_FIELD", code);
+    refused(ask(door, { draftHeld: true }), "WRITING_HELP_DRAFT_HELD", code);
+    refused(ask(door, { told: "" }), "WRITING_HELP_NOTHING_TOLD", code);
   }
   /* the door's AI_NO_ACCOUNT stands at R24 item 1's place: before WRITING_HELP_REFUSED */
   for (const code of ["AI_NO_ACCOUNT", "NO_ACCOUNT"]) {
@@ -248,7 +291,9 @@ test("R27 (T41; N812, K2373) the door's refusals of the account and its limit, a
 
 test("R27 (T41; K2592; ai-accounts R7) writingHelp's own keep-away asks ai-accounts.aiKeptAway({use: \"draft\"}): a keep-away covering only ask does not refuse a draft the door admits; one covering draft (or every use) still refuses AI_KEPT_AWAY; R24's offer reads the same", () => {
   const w = helped();
+  /** @param {HelpArgs} [x] */
   const ask = (x = {}) => w.wz.writingHelp({ op: "notewrite", field: "text", told: "The gate was locked.", assistant: ON, by: F, viewer: F, ...x });
+  /** @param {boolean} on @param {readonly string[] | null} uses */
   const set = (on, uses) => assert.equal(w.accounts.aiKeepAwaySet({ on, uses, reason: on ? "We hold residents' records" : null, by: V("erin") }).ok, true);
   set(true, ["ask"]);
   assert.ok(w.accounts.aiKeptAway({ use: "ask" }), "control: the group keeps its material away from ask");
@@ -256,15 +301,20 @@ test("R27 (T41; K2592; ai-accounts R7) writingHelp's own keep-away asks ai-accou
   assert.deepEqual(w.wz.writingHelpAt({ op: "notewrite", field: "text", assistant: ON }), { offered: true });
   for (const uses of [["draft"], ["ask", "draft"], null]) {
     set(true, uses);
-    const want = w.accounts.aiKeptAway({ use: "draft" });
-    const r = ask();
+    const want = present(w.accounts.aiKeptAway({ use: "draft" }));
+    const r = keptAwayOf(ask());
     assert.deepEqual([r.code, r.check, r.keep_away], ["AI_KEPT_AWAY", want.check, want.keep_away], `negative control: covering ${JSON.stringify(uses)}`);
     assert.deepEqual(w.wz.writingHelpAt({ op: "notewrite", field: "text", assistant: ON }), { offered: false, code: "AI_KEPT_AWAY" });
   }
-  /* the question asked is exactly {use: "draft"} */
+  /* the question asked is exactly {use: "draft"}, of an ai-accounts of no store whose read records it */
+  /** @type {({project?: unknown, use?: unknown} | undefined)[]} */
   const asked = [];
+  class Asked extends AiAccounts {
+    /** @param {{project?: unknown, use?: unknown}} [a] @returns {null} */
+    aiKeptAway(a) { asked.push(a); return null; }
+  }
   const x = new wz.WizardScripts({ storage: w.st, record: w.record, membership: w.membership, filingTemplates: w.filingTemplates,
-                                   accounts: { aiKeptAway: (a) => { asked.push(a); return null; } } });
+                                   accounts: new Asked() });
   x.migrate();
   x.wizardRegister(registration());
   refused(x.writingHelp({ op: "notewrite", field: "text", told: "t", assistant: ON }), "ASSISTANT_DRAFT_UNAVAILABLE");

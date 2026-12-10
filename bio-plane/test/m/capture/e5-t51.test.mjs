@@ -37,9 +37,15 @@ test("R92 R93 E5: the upload reads a file as text exactly when acquisition's `te
   for (const k of CASES) {
     const { why, ...file } = k;
     const f = fresh({ evidence: bucket(), env: { INSTANCE_NAME: "inst", VERSION: "9.9.9" } });
-    const r = await f.c.uploadCapture({ bytes: file.bytes, statement: STATEMENT, by: "m1", at: AT, ...(file.type !== undefined ? { type: file.type } : {}), ...(file.name !== undefined ? { name: file.name } : {}) });
+    /* the ask written out for each of type and name the case gives (type before name) */
+    const { bytes, type, name } = file;
+    const r = type !== undefined && name !== undefined ? await f.c.uploadCapture({ bytes, statement: STATEMENT, by: "m1", at: AT, type, name })
+      : type !== undefined ? await f.c.uploadCapture({ bytes, statement: STATEMENT, by: "m1", at: AT, type })
+      : name !== undefined ? await f.c.uploadCapture({ bytes, statement: STATEMENT, by: "m1", at: AT, name })
+      : await f.c.uploadCapture({ bytes, statement: STATEMENT, by: "m1", at: AT });
     assert.equal(r.ok, true, why);
     const rule = acquisition.textTypeOf({ bytes: file.bytes, type: file.type ?? null, name: file.name ?? null });
+    assert.ok("document" in r && r.document !== undefined);
     assert.equal(r.document.profile.profiled_from_text === true, typeof rule === "string" && rule !== "", `${why}: the upload reads it as text when the rule says so, and not otherwise`);
   }
 });

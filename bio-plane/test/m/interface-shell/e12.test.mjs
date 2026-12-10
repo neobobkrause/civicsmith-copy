@@ -6,37 +6,56 @@ import assert from "node:assert/strict";
 import { boot, settle } from "./harness.mjs";
 import { inWorld, bootAs, doorAs, obligations } from "./world.mjs";
 
-const MODS = ["screens-settings", "screens-intake", "screens-daily", "screens-inquiry", "screens-entry", "screens-wizards", "screens-investigate", "screens-publish", "screens-action"];
-const REAL = []; let GUIDE = null;
-for (const m of MODS) { const x = await import(`../../../src/${m}/index.mjs`); REAL.push(...x.SCREENS); if (x.GUIDE) GUIDE = x.GUIDE; }
+/* the nine screen modules, each imported by its written-out name, in this order; screens-wizards alone states the guide */
+const SETTINGS = await import("../../../src/screens-settings/index.mjs");
+const INTAKE = await import("../../../src/screens-intake/index.mjs");
+const DAILY = await import("../../../src/screens-daily/index.mjs");
+const INQUIRY = await import("../../../src/screens-inquiry/index.mjs");
+const ENTRY = await import("../../../src/screens-entry/index.mjs");
+const WIZARDS = await import("../../../src/screens-wizards/index.mjs");
+const INVESTIGATE = await import("../../../src/screens-investigate/index.mjs");
+const PUBLISH = await import("../../../src/screens-publish/index.mjs");
+const ACTION = await import("../../../src/screens-action/index.mjs");
+const REAL = [...SETTINGS.SCREENS, ...INTAKE.SCREENS, ...DAILY.SCREENS, ...INQUIRY.SCREENS, ...ENTRY.SCREENS, ...WIZARDS.SCREENS,
+              ...INVESTIGATE.SCREENS, ...PUBLISH.SCREENS, ...ACTION.SCREENS];
+const GUIDE = WIZARDS.GUIDE;
+/* a stand-in screen built from text (its functions carry their reads as source, R21) is handed on unstated, as interface-shell's
+   screen contract states no screen whose functions are made so (decision "A conversion leaves unstated what a provider cannot yet take") */
+/** @param v */
+const unstated = (v) => v;
 /* every request as `op query body`, the marks the shell adds (`op`, `background`) left out */
 const sigs = (p) => p.requests.map((r) => r.op + " " + JSON.stringify(Object.fromEntries(Object.entries(r.query).filter(([k]) => k !== "op" && k !== "background"))) + (r.body === undefined ? "" : " " + JSON.stringify(r.body)));
 const repeats = (p) => { const n = new Map(); for (const s of sigs(p)) n.set(s, (n.get(s) || 0) + 1); return [...n].filter(([, c]) => c > 1).map(([s, c]) => s + " x" + c); };
 
 /* the world answers the frame's reads (`whoami`, `groupidentity`, `queue`, `assistantstate`, `accountreference`) for an administrator who holds a project */
+/** @param {string} path @param {object} [options] */
 const loaded = async (path, options = {}) => {
   const { world, me } = await inWorld();
   const project = await world.recipes.project(me, "Stormwater");
   return { world, me, project, p: await bootAs(world, me, { ...options, path: path.replace("{project}", project) }) };
 };
 
-for (const [name, path] of [["Home", "/app"], ["Queue", "/app/queue"], ["Project", "/app/project/{project}"], ["Held", "/app/held"]]) {
-  test(`R123 (E12) loading ${name} through the real screens sends each (op, query) at most once`, async () => {
-    const { p } = await loaded(path, { screens: REAL, guide: GUIDE });
-    assert.deepEqual(repeats(p), [], `${name} repeats`);
-  });
+/** A page loaded through the real screens sends each (op, query) at most once. @param {string} name @param {string} path */
+async function loadsOnce(name, path) {
+  const { p } = await loaded(path, { screens: REAL, guide: GUIDE });
+  assert.deepEqual(repeats(p), [], `${name} repeats`);
 }
+test("R123 (E12) loading Home through the real screens sends each (op, query) at most once", () => loadsOnce("Home", "/app"));
+test("R123 (E12) loading Queue through the real screens sends each (op, query) at most once", () => loadsOnce("Queue", "/app/queue"));
+test("R123 (E12) loading Project through the real screens sends each (op, query) at most once", () => loadsOnce("Project", "/app/project/{project}"));
+test("R123 (E12) loading Held through the real screens sends each (op, query) at most once", () => loadsOnce("Held", "/app/held"));
 
-for (const [name, path] of [["Home", "/app"], ["Queue", "/app/queue"]]) {
-  test(`R7 R123 (E12, K4530) ${name} reads the whole open queue, so the frame sends no count read of its own and the masthead draws the list's number`, async () => {
-    const { world, me } = await inWorld();
-    const items = await obligations(world, me, 3);
-    const p = await bootAs(world, me, { screens: REAL, guide: GUIDE, path });
-    assert.equal(p.byOp("queue").filter((r) => r.query.count).length, 0, "no count read");
-    const n = p.root().querySelector(".cs-rail a .count");
-    assert.equal(n && n.textContent, String(items.length), "the sum of the list's kinds, as the queue lists them, not a count");
-  });
+/** A page that reads the whole open queue sends no count read of its own, and the masthead draws the list's number. @param {string} path */
+async function readsWholeQueue(path) {
+  const { world, me } = await inWorld();
+  const items = await obligations(world, me, 3);
+  const p = await bootAs(world, me, { screens: REAL, guide: GUIDE, path });
+  assert.equal(p.byOp("queue").filter((r) => r.query.count).length, 0, "no count read");
+  const n = p.root().querySelector(".cs-rail a .count");
+  assert.equal(n && n.textContent, String(items.length), "the sum of the list's kinds, as the queue lists them, not a count");
 }
+test("R7 R123 (E12, K4530) Home reads the whole open queue, so the frame sends no count read of its own and the masthead draws the list's number", () => readsWholeQueue("/app"));
+test("R7 R123 (E12, K4530) Queue reads the whole open queue, so the frame sends no count read of its own and the masthead draws the list's number", () => readsWholeQueue("/app/queue"));
 
 test("R7 R123 (E12) control: Project (no open list) asks the frame's one count read", async () => {
   const { p } = await loaded("/app/project/{project}", { screens: REAL, guide: GUIDE });
@@ -45,24 +64,29 @@ test("R7 R123 (E12) control: Project (no open list) asks the frame's one count r
 
 /* a screen of the registry id `home` that reads what the frame also reads, and an act that re-reads it; its functions are self-contained (R21), the reads
    carried into them as data. The act resolves the task `id` (a real one the world holds) */
-const stand = (reads, draws = true, id = "x") => ({ id: "home", words: [], reads: new Function("view", `return ${JSON.stringify(reads)};`),
+/** @param {object} reads @param {boolean} [draws] @param {string} [id] */
+const stand = (reads, draws = true, id = "x") => unstated({ id: "home", words: [], reads: new Function("view", `return ${JSON.stringify(reads)};`),
   acts: [{ op: "taskresolve", send: new Function("view", "el", "cs", "extra", `return { body: { id: ${JSON.stringify(id)} } };`), rereads: Object.keys(reads) }],
   render: new Function("cs", "view", draws
     ? 'return cs.state("identity", view, function (v) { return \'<p id="seen">\' + cs.esc(v.display_name) + "</p>"; }) + cs.act("taskresolve", { label: "act.taskresolve.label.home" });'
     : 'return "<p>x</p>";') });
 const reading = { identity: { op: "groupidentity" } };
 /* the team's name, set by the administrator's real act; answers the name the world then holds */
+/** @param me @param {string} name */
 const named = async (me, name) => (await me.act("groupnameset", { body: { name } })).display_name;
 
 test("R123 (E12) a screen's read identical to the frame's, still in flight, is the frame's one request, and the screen draws its answer", async () => {
   const { world, me } = await inWorld();
   const name = await named(me, "River Town");
   const door = doorAs(world, me).door;
-  let release, asked = 0;
+  /** @type {(() => void) | undefined} */
+  let release;
+  let asked = 0;
   /* only the delay is the test's: the answer, once released, is the door's */
   const slow = (req) => { asked++; return new Promise((r) => { release = () => r(door(req)); }); };
   const p = await bootAs(world, me, { screens: [stand(reading)], plane: { groupidentity: slow } });
   assert.equal(asked, 1, "one request out for the two readers");
+  assert.ok(release, "the request is held");
   release();
   await settle();
   assert.equal(p.byOp("groupidentity").length, 1);

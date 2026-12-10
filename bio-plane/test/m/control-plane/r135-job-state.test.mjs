@@ -9,10 +9,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { jobStateOf, positionOf } from "../../../src/control-plane/job-state.mjs";
-import { world, call, opCalls } from "./harness.mjs";
+import { world, call, opCalls, at, listOf } from "./harness.mjs";
+/** @import { CallReply, FakeEnv, Json, JsonObject, Sendable, StoreCall } from "./harness.mjs" */
 
 const SHA = "c".repeat(64);
 const row = (o = {}) => ({ sha: SHA, kind: "reading", state: "owed", job_state: "queued", attempts: 0, written: 0, skipped: 0, owed: 0, failed: 0, failed_why: {}, priority: null, ...o });
+/** @type {("written" | "skipped" | "owed" | "failed")[]} */
 const COUNTERS = ["written", "skipped", "owed", "failed"];
 
 /* ---- each state, with its counters ---- */
@@ -52,6 +54,7 @@ test("R135: the counters are whole non-negative numbers: anything else reads 0, 
 /* ---- the cursor as a position, the instant, the priority ---- */
 
 test("R135: the cursor is answered as a position `{at, of}` where the row states the total, `{at}` where it does not, and null with none", () => {
+  /** @param {Json | undefined} cursor @param {JsonObject} [extra] */
   const at = (cursor, extra = {}) => jobStateOf([row({ job_state: "reading", cursor, ...extra })]).cursor;
   assert.deepEqual(at({ page: 24, pages: 130 }), { at: 24, of: 130 }, "a PDF's page of its pages");
   assert.deepEqual(at({ pages_done: 7, total: 40 }), { at: 7, of: 40 });
@@ -102,17 +105,22 @@ test("R135: a row that states no `job_state` is read from its older `state` (`ow
 
 /* ---- at the door ---- */
 
+/** @param {Sendable} result @returns {Response} */
 const ok = (result) => new Response(JSON.stringify({ ok: true, result }), { status: 200, headers: { "content-type": "application/json" } });
+/** @param {FakeEnv} env @param {string} route */
 const asked = (env, route) => opCalls(env).filter((c) => c.route === route);
+/** @param {boolean} found */
 const readingAnswer = (found) => ({ ok: true, found, capture_sha: SHA, reading: found ? { found: true, completeness: "partial" } : null });
+/** The `result` of the door's answer. @param {CallReply} r @returns {Json | undefined} */
+const resultOf = (r) => at(r.json, "result");
 
 test("R135: `op=reading` of a digest the viewer sees answers the stored reading beside `job`, from the job row the plane lists, asking the owner of the reading nothing of its state", async () => {
   const rows = [row({ kind: "reading", job_state: "partial", written: 40, owed: 60, failed: 2, failed_why: { transient: 2 }, cursor: { page: 40, pages: 100 }, last_progress_at: 1792845527045, priority: "raised" })];
   const w = world({ answer: (c) => (c.route === "reading" ? ok(readingAnswer(true)) : c.route === "jobrow" ? ok({ ok: true, row: c.params.kind === "reading" ? rows[0] : null }) : null) });
   const r = await call(w.env, { op: "reading", token: w.S.ann, params: { sha256: SHA } });
   assert.equal(r.status, 200, r.text);
-  assert.equal(r.json.result.found, true, "the stored reading is answered as it was");
-  assert.deepEqual(r.json.result.job, { state: "partial", kind: "reading", written: 40, skipped: 0, owed: 60, failed: 2, failed_why: { transient: 2 }, cursor: { at: 40, of: 100 },
+  assert.equal(at(resultOf(r), "found"), true, "the stored reading is answered as it was");
+  assert.deepEqual(at(resultOf(r), "job"), { state: "partial", kind: "reading", written: 40, skipped: 0, owed: 60, failed: 2, failed_why: { transient: 2 }, cursor: { at: 40, of: 100 },
     last_progress_at: 1792845527045, priority: "raised" });
   const asks = asked(w.env, "jobrow");
   assert.deepEqual(asks.map((a) => a.params.kind), ["reading", "ocr"], "the row of each reading kind is asked once");
@@ -123,50 +131,54 @@ test("R135: `op=reading` of a digest the viewer sees answers the stored reading 
 test("R135 (control): a digest with a reading and no row answers `state: null` and the reading as before; a digest with no reading asks the rows nothing", async () => {
   const none = world({ answer: (c) => (c.route === "reading" ? ok(readingAnswer(true)) : c.route === "jobrow" ? ok({ ok: true, row: null }) : null) });
   const r = await call(none.env, { op: "reading", token: none.S.ann, params: { sha256: SHA } });
-  assert.deepEqual(r.json.result.job, { state: null });
-  assert.equal(r.json.result.reading.found, true);
+  assert.deepEqual(at(resultOf(r), "job"), { state: null });
+  assert.equal(at(at(resultOf(r), "reading"), "found"), true);
   const absent = world({ answer: (c) => (c.route === "reading" ? ok(readingAnswer(false)) : c.route === "jobrow" ? ok({ ok: true, row: row() }) : null) });
   const a = await call(absent.env, { op: "reading", token: absent.S.ann, params: { sha256: SHA } });
-  assert.deepEqual(a.json.result.job, { state: null }, "a digest the viewer sees no reading of shows no job");
+  assert.deepEqual(at(resultOf(a), "job"), { state: null }, "a digest the viewer sees no reading of shows no job");
   assert.equal(asked(absent.env, "jobrow").length, 0, "the rows are not even asked");
   /* a silent plane never turns a reading into a failure: the state is status, not a gate */
   const silent = world({ answer: (c) => (c.route === "reading" ? ok(readingAnswer(true)) : c.route === "jobrow" ? new Response("x", { status: 500 }) : null) });
   const s = await call(silent.env, { op: "reading", token: silent.S.ann, params: { sha256: SHA } });
   assert.equal(s.status, 200);
-  assert.deepEqual(s.json.result.job, { state: null });
-  assert.equal(s.json.result.found, true);
+  assert.deepEqual(at(resultOf(s), "job"), { state: null });
+  assert.equal(at(resultOf(s), "found"), true);
 });
 
 test("R135: `owedwork` shows a digest's rows to a viewer who can see the digest (a document that holds it, or a reading of it) and answers `owed: []` and `last: []` to one who cannot: absent, DEC-36; the founder sees them", async () => {
   const rows = [row({ kind: "reading", job_state: "reading" })];
+  /** @param {boolean} held @param {boolean} read @returns {(c: StoreCall) => Response | null} */
   const handler = (held, read) => (c) => (c.route === "owedwork" ? ok({ ok: true, sha: SHA, owed: rows, last: [{ kind: "reading", outcome: "retried" }] })
     : c.route === "heldat" ? ok({ ok: true, held }) : c.route === "reading" ? ok(readingAnswer(read)) : null);
   const sees = world({ answer: handler(true, false) });
   const a = await call(sees.env, { op: "owedwork", token: sees.S.ann, params: { sha: SHA } });
-  assert.equal(a.json.result.owed.length, 1, "she sees the row of a digest filed where she may see it");
+  assert.equal(listOf(at(resultOf(a), "owed")).length, 1, "she sees the row of a digest filed where she may see it");
   const reads = world({ answer: handler(false, true) });
-  assert.equal((await call(reads.env, { op: "owedwork", token: reads.S.ann, params: { sha: SHA } })).json.result.owed.length, 1, "or one whose reading she may see");
+  assert.equal(listOf(at(resultOf(await call(reads.env, { op: "owedwork", token: reads.S.ann, params: { sha: SHA } })), "owed")).length, 1, "or one whose reading she may see");
   const blind = world({ answer: handler(false, false) });
   const b = await call(blind.env, { op: "owedwork", token: blind.S.ann, params: { sha: SHA } });
-  assert.deepEqual([b.json.result.owed, b.json.result.last], [[], []], "a digest she cannot see is absent, with no sign that a row exists");
+  assert.deepEqual([at(resultOf(b), "owed"), at(resultOf(b), "last")], [[], []], "a digest she cannot see is absent, with no sign that a row exists");
   const founder = world({ answer: handler(false, false) });
   const f = await call(founder.env, { op: "owedwork", token: founder.S.founder, params: { sha: SHA } });
-  assert.equal(f.json.result.owed.length, 1, "the administrator sees the rows");
+  assert.equal(listOf(at(resultOf(f), "owed")).length, 1, "the administrator sees the rows");
 });
 
 /* ---- finished and refused rows, through plane's `jobrow` (R107) ---- */
 
 test("R135 (plane R107): a finished row and a refused row are answered whole by `jobrow` and the door states them: the cursor, the last progress and the refusal's verdict; control: an absent row is `state: null`", async () => {
   const verdict = { ok: false, size: 30000000, limit: 25165824, bound_key: "limit.pdf.bytes" };
+  /** @type {{readonly [name: string]: Sendable}} */
   const rowsBy = { finished: row({ job_state: "finished", state: "finished", written: 130, cursor: { page: 130, pages: 130 }, last_progress_at: 1792845527045 }),
                    refused: row({ job_state: "refused", state: "refused", verdict }), none: null };
-  for (const [name, expected] of Object.entries({
+  /** @type {{readonly [name: string]: JsonObject}} */
+  const expectedBy = {
     finished: { state: "finished", cursor: { at: 130, of: 130 }, last_progress_at: 1792845527045 },
     refused: { state: "refused", verdict: { size: 30000000, limit: 25165824, bound_key: "limit.pdf.bytes" } },
-    none: { state: null } })) {
+    none: { state: null } };
+  for (const [name, expected] of Object.entries(expectedBy)) {
     const w = world({ answer: (c) => (c.route === "reading" ? ok(readingAnswer(true)) : c.route === "jobrow" ? ok({ ok: true, row: c.params.kind === "reading" ? rowsBy[name] : null }) : null) });
     const r = await call(w.env, { op: "reading", token: w.S.ann, params: { sha256: SHA } });
     assert.equal(r.status, 200, r.text);
-    for (const [k, v] of Object.entries(expected)) assert.deepEqual(r.json.result.job[k], v, `${name}: ${k}`);
+    for (const [k, v] of Object.entries(expected)) assert.deepEqual(at(at(resultOf(r), "job"), k), v, `${name}: ${k}`);
   }
 });
