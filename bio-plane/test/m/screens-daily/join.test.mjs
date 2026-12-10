@@ -118,37 +118,40 @@ test("R42: Projects draws an Invited section and a Findable section, and says wh
   assert.ok(!text(c).includes(word("screen.projects.nocreate", { admins })));
 });
 
-for (const path of ["/app", "/app/queue"]) {
-  test(`R42 (${path}): an owner's request to join waits in Needs you and the queue with Grant and Decline, which send projectrequestanswer; an answered request is not drawn`, timeout, async () => {
-    const w = await storeWorld();
-    const rosa = await w.signIn("rosa", { admin: true });
-    const dev = await w.signIn("dev");
-    const project = await w.recipes.project(rosa, "Coliseum");
-    await rosa.act("projectvisibilityset", { query: { projectId: project, setting: "discoverable", reason: "open to ask" } });
-    await dev.act("projectrequest", { query: { projectId: project, comment: "I live next door" } });
-    const p = await open(w, rosa, path);
-    await settle();
-    const t = text(p);
-    assert.ok(t.includes(word("queue.project-request.summary", { who: "dev", project: "Coliseum" })), path);
-    assert.ok(t.includes(word("queue.project-request.detail")) && t.includes("I live next door"), "her own words");
-    const answers = () => main(p).querySelectorAll('button[data-act="projectrequestanswer"]');
-    assert.deepEqual(answers().map((b) => b.dataset.answer), ["grant", "decline"]);
-    assert.ok(answers().map((b) => b.textContent).every((x, i) => x.startsWith(word(["screen.home.request.grant", "screen.home.request.decline"][i]))));
-    await press(p, "projectrequestanswer", { nth: 1 });
-    const r = last(p, "projectrequestanswer");
-    assert.deepEqual([r.query.projectId, r.query.handle, r.query.answer], [project, "dev", "decline"]);
-    assert.ok((await dev.read("projectrequests")).requests.some((x) => x.project === project && x.state !== "open"), "the real request is answered");
-    assert.equal(answers().length, 0, "answered: not drawn");
-  });
-}
+/* Run for each place, each case named written out below. */
+/** @param {string} path */
+const joinRequestAnswered = (path) => async () => {
+  const w = await storeWorld();
+  const rosa = await w.signIn("rosa", { admin: true });
+  const dev = await w.signIn("dev");
+  const project = await w.recipes.project(rosa, "Coliseum");
+  await rosa.act("projectvisibilityset", { query: { projectId: project, setting: "discoverable", reason: "open to ask" } });
+  await dev.act("projectrequest", { query: { projectId: project, comment: "I live next door" } });
+  const p = await open(w, rosa, path);
+  await settle();
+  const t = text(p);
+  assert.ok(t.includes(word("queue.project-request.summary", { who: "dev", project: "Coliseum" })), path);
+  assert.ok(t.includes(word("queue.project-request.detail")) && t.includes("I live next door"), "her own words");
+  const answers = () => main(p).querySelectorAll('button[data-act="projectrequestanswer"]');
+  assert.deepEqual(answers().map((b) => b.dataset.answer), ["grant", "decline"]);
+  assert.ok(answers().map((b) => b.textContent).every((x, i) => x.startsWith(word(["screen.home.request.grant", "screen.home.request.decline"][i]))));
+  await press(p, "projectrequestanswer", { nth: 1 });
+  const r = last(p, "projectrequestanswer");
+  assert.deepEqual([r.query.projectId, r.query.handle, r.query.answer], [project, "dev", "decline"]);
+  assert.ok((await dev.read("projectrequests")).requests.some((x) => x.project === project && x.state !== "open"), "the real request is answered");
+  assert.equal(answers().length, 0, "answered: not drawn");
+};
+test("R42 (/app): an owner's request to join waits in Needs you and the queue with Grant and Decline, which send projectrequestanswer; an answered request is not drawn", timeout, joinRequestAnswered("/app"));
+test("R42 (/app/queue): an owner's request to join waits in Needs you and the queue with Grant and Decline, which send projectrequestanswer; an answered request is not drawn", timeout, joinRequestAnswered("/app/queue"));
 
 test("R43: Projects reads themeread and draws the Themes section under the list: each theme its name as a reference opening theme, no count, and \"Every theme\"", timeout, async () => {
   const w = await storeWorld();
   const rosa = await w.signIn("rosa", { admin: true });
   await w.recipes.project(rosa, "Mine");
-  const ids = {};
+  let overtime;   // the id of the theme "Overtime", the one the test opens
   for (const [name, test_] of [["Deferred maintenance", "a repair put off"], ["Overtime", "hours past the shift"], ["Contracts", "a signed agreement"]]) {
-    ids[name] = (await rosa.act("themedeclare", { body: { name, test: test_ } })).theme_id;
+    const id = (await rosa.act("themedeclare", { body: { name, test: test_ } })).theme_id;
+    if (name === "Overtime") overtime = id;
     w.tick(1000);
   }
   const p = await open(w, rosa, "/app/projects");
@@ -163,7 +166,7 @@ test("R43: Projects reads themeread and draws the Themes section under the list:
   const every = sec.querySelectorAll("a").find((a) => a.textContent === word("theme.every"));
   assert.equal(every.getAttribute("href"), "/app/theme");
   const row = sec.querySelectorAll("a").find((a) => a.textContent === "Overtime");
-  assert.equal(row.getAttribute("href"), "/app/theme/" + ids.Overtime, "a reference opening theme");
+  assert.equal(row.getAttribute("href"), "/app/theme/" + overtime, "a reference opening theme");
 });
 
 test("R66: Projects with no theme declared still draws the Themes section with its door to theme, and no theme rows", timeout, async () => {

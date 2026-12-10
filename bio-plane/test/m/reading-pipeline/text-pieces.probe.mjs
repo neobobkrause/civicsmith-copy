@@ -15,9 +15,26 @@ import { mkdirSync, writeFileSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 
+/**
+ * What the worker this probe writes answers one call (R2: its own channel).
+ * @typedef {object} PieceAnswer
+ * @property {boolean} ok
+ * @property {{code: string, why: string} | null} refused
+ * @property {number} units
+ * @property {string} [first] the first unit's text
+ * @property {string | null} lastText
+ * @property {boolean} [more]
+ * @property {boolean} hasReading
+ * @property {boolean | null} [found]
+ */
+/** @typedef {PieceAnswer & {ms: number}} TimedPiece an answer, and the wall time of its request */
+
+/** @param {string} p @returns {string} */
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
 const [dir, ...sizes] = process.argv.slice(2);
 if (!dir || !sizes.length) { console.error("usage: text-pieces.probe.mjs <dir> <megabytes>..."); process.exit(2); }
+/** the scratch folder the command line names (present: checked just above) */
+const DIR = dir;
 const BIN = here("../../../node_modules/.bin/");
 const BUDGET = 2 * 1024 * 1024, MAX_UNITS = 4096;
 mkdirSync(join(dir, "texts"), { recursive: true });
@@ -49,25 +66,27 @@ export default { async fetch(req, env) {
 execFileSync(BIN + "esbuild", [join(dir, "worker.mjs"), "--bundle", "--format=esm", "--platform=neutral", "--main-fields=module,main",
   "--conditions=workerd,worker,import", "--external:node:*", `--outfile=${join(dir, "worker.bundle.mjs")}`, "--log-level=warning"]);
 
+/** @param {number} i @returns {string} */
 const lineOf = (i) => `line ${String(i).padStart(6, "0")} ` + "council-minutes ".repeat(5).padEnd(87, ".");
 
+/** @param {string} file @param {number} size @param {number} at @param {number} oldSpaceMB @returns {Promise<TimedPiece | null>} */
 async function call(file, size, at, oldSpaceMB) {
   const port = 19000 + Math.floor(Math.random() * 900);
-  writeFileSync(join(dir, "config.capnp"), `using Workerd = import "/workerd/workerd.capnp";
+  writeFileSync(join(DIR, "config.capnp"), `using Workerd = import "/workerd/workerd.capnp";
 const config :Workerd.Config = (
-  services = [(name = "main", worker = .w), (name = "disk", disk = (path = ${JSON.stringify(join(dir, "texts"))}, writable = false))],
+  services = [(name = "main", worker = .w), (name = "disk", disk = (path = ${JSON.stringify(join(DIR, "texts"))}, writable = false))],
   sockets = [(name = "http", address = "127.0.0.1:${port}", http = (), service = "main")],
   v8Flags = ["--max-old-space-size=${oldSpaceMB}"]);
 const w :Workerd.Worker = (modules = [(name = "worker", esModule = embed "worker.bundle.mjs")],
   compatibilityDate = "2026-07-01", compatibilityFlags = ["nodejs_compat"], bindings = [(name = "DISK", service = "disk")]);
 `);
-  const p = spawn(BIN + "workerd", ["serve", join(dir, "config.capnp")], { stdio: "ignore" });
+  const p = spawn(BIN + "workerd", ["serve", join(DIR, "config.capnp")], { stdio: "ignore" });
   try {
     let up = false;
-    for (let i = 0; i < 60 && !up; i++) { try { up = (await fetch(`http://127.0.0.1:${port}/idle`)).ok; } catch { await new Promise((r) => setTimeout(r, 200)); } }
+    for (let i = 0; i < 60 && !up; i++) { try { up = (await fetch(`http://127.0.0.1:${port}/idle`)).ok; } catch { await new Promise(/** @param {(value: void) => void} r */ (r) => setTimeout(r, 200)); } }
     if (!up) return null;
     const t0 = Date.now();
-    const r = await fetch(`http://127.0.0.1:${port}/?f=${file}&size=${size}&at=${at}`).then((x) => x.json()).catch(() => null);
+    const r = await fetch(`http://127.0.0.1:${port}/?f=${file}&size=${size}&at=${at}`).then((x) => /** @type {Promise<PieceAnswer>} the answer of the worker this probe wrote (R2: its own channel) */ (x.json())).catch(() => null);
     return r ? { ...r, ms: Date.now() - t0 } : null;
   } finally { p.kill("SIGKILL"); }
 }
@@ -75,6 +94,7 @@ const w :Workerd.Worker = (modules = [(name = "worker", esModule = embed "worker
 for (const mb of sizes) {
   const bytes = Math.round(Number(mb) * 1048576);
   const n = Math.floor(bytes / 100) - 1;               /* lines before ENDMARKER; the last line is ENDMARKER, padded to 100 */
+  /** @type {string[]} */
   const lines = new Array(n + 1);
   for (let i = 0; i < n; i++) lines[i] = lineOf(i);
   lines[n] = "ENDMARKER".padEnd(bytes - n * 100 - (n ? 0 : 0), " ");
@@ -82,10 +102,13 @@ for (const mb of sizes) {
   writeFileSync(join(dir, "texts", file), lines.join("\n"));
   const size = statSync(join(dir, "texts", file)).size;
   const lastAt = Math.floor(n / MAX_UNITS) * MAX_UNITS;
-  for (const [what, at, right] of [
+  /** @type {Array<[string, number, (r: TimedPiece) => boolean]>} each kind of call: what it is, where it starts, and what a right answer holds */
+  const CALLS = [
     ["first piece (the reading, with its totals)", -1, (r) => r.hasReading && r.units === MAX_UNITS && r.first === lineOf(0) && r.more === true],
     ["a piece in the middle (continuation)", Math.floor(n / 2 / MAX_UNITS) * MAX_UNITS, (r) => !r.hasReading && r.units === MAX_UNITS && r.more === true],
-    ["the last piece (continuation)", lastAt, (r) => !r.hasReading && r.lastText === "ENDMARKER" && r.more === false]]) {
+    ["the last piece (continuation)", lastAt, (r) => !r.hasReading && r.lastText === "ENDMARKER" && r.more === false]];
+  for (const [what, at, right] of CALLS) {
+    /** @param {TimedPiece | null} r */
     const good = (r) => !!(r && r.ok && right(r));
     let lo = 16, hi = Number(process.env.PROBE_HI || 320);
     const top = await call(file, size, at, hi);

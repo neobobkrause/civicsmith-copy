@@ -14,7 +14,6 @@ import { open as openRaw, ok, refused, main, text, ops, button, fill, last, pres
 const timeout = { timeout: 180000 };
 const SCR = { screens: withScreens("action", "document", "project", "start-send") };
 const open = (w, as, path, plane = {}) => openRaw(path, plane, { ...w.boot(as), ...SCR });
-const screens = [["home", "/app"], ["queue", "/app/queue"]];
 const GATE = "https://city.example/gate", LOT = "https://city.example/lot";
 const hex = (s) => createHash("sha256").update(s).digest("hex");
 const stamp = (w) => new Date(w.now()).toISOString().replace(/\.\d{3}Z$/, "Z");
@@ -87,118 +86,130 @@ test("R17 (words): the words the vouch to-do and the letter's approval read are 
     "screen.held.selectfailed"]) assert.ok(hasWord(k), k);
 });
 
-for (const [where, path] of screens) {
-  test(`R17 (${where}): photos the member captured and has not vouched for are one to-do for each place, "Vouch for N photos you captured on …", with the registry's act release`, timeout, async () => {
-    const { w, mai } = await desk();
-    await held(w, mai, { title: "Photo 1", address: GATE });
-    await held(w, mai, { title: "Photo 2", address: GATE });
-    await held(w, mai, { title: "Photo 3", address: LOT });
-    const p = await open(w, mai, path);
-    await settle();
-    assert.equal(p.byOp("heldcaptures").length, 1, "the held captures are read once, as the doors read them; her own are the rows whose actor is she (C14, P2.3)");
-    const t = text(p);
-    assert.ok(t.includes(word("screen.home.todo.vouch", { count: "2", place: GATE })), "two photos at one place");
-    assert.ok(t.includes("Photo 3") && !t.includes(word("screen.dash-project.next.vouch.one", { place: LOT })), "C25: one capture at another place is the document, named by its title");
-    const bare = await desk();
-    await held(bare.w, bare.mai, { title: "", address: LOT });
-    const titleless = await open(bare.w, bare.mai, path);
-    await settle();
-    assert.ok(text(titleless).includes(word("screen.dash-project.next.vouch.one", { place: LOT })), "control: one with no title keeps the sentence about its place");
-    assert.deepEqual(ops(p).filter((o) => o === "release"), ["release", "release"], "each to-do carries the act");
-    assert.ok(button(p, "release").textContent.includes(word(`act.release.label.${where}`)));
-  });
-
-  test(`R17 (${where}): a capture with no place is vouched for in a to-do of its own, by the keys that say no place; one photo reads in the singular`, timeout, async () => {
-    const { w, mai } = await desk();
-    await held(w, mai, { title: "Photo 1" });
-    await held(w, mai, { title: "Photo 2" });
-    await held(w, mai, { title: "Photo 3", address: LOT });
-    const p = await open(w, mai, path);
-    await settle();
-    assert.ok(text(p).includes(word("screen.home.todo.vouch.noplace", { count: "2" })));
-    const one = await desk();
-    await held(one.w, one.mai, { title: "Photo 1" });
-    const q = await open(one.w, one.mai, path);
-    await settle();
-    assert.ok(text(q).includes("Photo 1") && !text(q).includes(word("screen.home.todo.vouch.noplace.one")), "C25: one capture is the document, named by its title");
-    const bare = await desk();
-    await held(bare.w, bare.mai, { title: "" });
-    const untitled = await open(bare.w, bare.mai, path);
-    await settle();
-    assert.ok(text(untitled).includes(word("screen.home.todo.vouch.noplace.one")), "control: with no title, one photo reads in the singular");
-  });
-
-  test(`R17 (${where}): vouching asks her two statements; with one missing nothing is sent; with both it selects the group's captures, then releases them over the handle`, timeout, async () => {
-    const { w, mai } = await desk();
-    await held(w, mai, { title: "Photo 1", address: GATE });
-    await held(w, mai, { title: "Photo 2", address: GATE });
-    const ids = (await heldRead(mai)).filter((r) => r.source.address === GATE).map((r) => r.bundle_id);
-    assert.equal(ids.length, 2);
-    const p = await open(w, mai, path);
-    await settle();
-    const b = button(p, "release");
-    const f = b.dataset.f;
-    assert.ok(main(p).querySelector(`#${f}-ack`) && main(p).querySelector(`#${f}-mitigation`), "both statements are fields beside the act");
-    await press(p, "release");
-    assert.equal(p.byOp("select").length + p.byOp("release").length, 0, "no statement, nothing sent");
-    fill(p, { [`${f}-ack`]: "They are what the gate cameras gave" });
-    const half = await press(p, "release");
-    assert.equal(p.byOp("release").length, 0, "one statement missing, nothing sent");
-    assert.ok(beside(p, half).includes(word("screen.held.vouchmissing", { fields: word("screen.held.mitigation") })), "the missing one is named");
-    await press(p, "release", { values: { [`${f}-mitigation`]: "I compared each with the original" } });
-    assert.deepEqual(last(p, "select").body.ids, ids);
-    const rel = last(p, "release");
-    assert.deepEqual([rel.query.acknowledgment, rel.query.mitigation], ["They are what the gate cameras gave", "I compared each with the original"]);
-    assert.equal(typeof rel.query.handle, "string", "the handle the real selection gave");
-    assert.deepEqual((await heldRead(mai)).map((r) => r.bundle_id), [], "the real release vouched for both: none is held now");
-  });
-
-  test(`R17 (${where}): control: with no photo held there is no vouch to-do and no release act; a failed read of her captures adds no second failed mark`, timeout, async () => {
-    const { w, mai } = await desk();
-    const none = await open(w, mai, path);
-    await settle();
-    assert.ok(!ops(none).includes("release"));
-    assert.ok(!text(none).includes(word("screen.home.todo.vouch.noplace", { count: "0" })));
-    // The point is a refused read, which the world cannot make: only that op is overridden on top of the world's plane.
-    const failed = await open(w, mai, path, { heldcaptures: refused("NOT_YET", "No.", 500) });
-    await settle();
-    assert.ok(!ops(failed).includes("release"));
-    assert.equal(main(failed).querySelectorAll('[data-state="failed"]').length, 1, "the door's failed mark, and no other");
-  });
-
-  test(`R3 (${where}): a letter drafted for the group awaiting her approval draws "Read and approve it" as the act filingapprove; pressing it approves the newest draft not yet sent`, timeout, async () => {
-    const { w, rosa, action, draft } = await office();
-    await draft("Dear clerk, the first words.");
-    await later();
-    const newest = await draft("Dear clerk, the second words.");
-    const p = await open(w, rosa, path, { queue: ok({ items: [letterOf(action)], item_count: 1 }) });
-    await settle();
-    const b = button(p, "filingapprove");
-    assert.ok(b, "the act is drawn on the letter's item");
-    assert.ok(b.textContent.includes(word(`act.filingapprove.label.${where}`)));
-    assert.equal(button(p, "filingapprove", 1), null, "once");
-    await press(p, "filingapprove", { confirm: true });
-    assert.equal(last(p, "filingsfor").query.action, action);
-    assert.deepEqual(last(p, "filingapprove").body, { filing: newest });
-    const drafts = (await rosa.read("filingsfor", { query: { action } })).drafts;
-    assert.ok(drafts.find((d) => d.filing === newest).approval, "the real draft is approved");
-    assert.equal(drafts.filter((d) => d.approval).length, 1, "and no other");
-  });
-
-  test(`R3 (${where}): control: with no draft awaiting approval nothing is approved and the member is taken to the action; an item with another option draws no filingapprove`, timeout, async () => {
-    const { w, rosa, action, draft } = await office();
-    const done = await draft("Dear clerk, the words.");
-    await rosa.act("filingapprove", { body: { filing: done } });
-    const p = await open(w, rosa, path, { queue: ok({ items: [letterOf(action)], item_count: 1 }) });
-    await settle();
-    await press(p, "filingapprove", { confirm: true });
-    assert.equal(p.byOp("filingapprove").length, 0);
-    assert.equal(p.location.pathname, `/app/action/${action}`, "taken to the action, where its state is");
-    const other = await open(w, rosa, path, { queue: ok({ items: [{ ...letterOf(action), options: [{ id: "taskresolve" }], disposition: { available: true, op: "taskresolve" } }], item_count: 1 }) });
-    await settle();
-    assert.ok(!ops(other).includes("filingapprove"));
-  });
-}
+/* Each case is run for each place, each named written out below. */
+/** @param {string} where @param {string} path */
+const vouchPerPlace = (where, path) => async () => {
+  const { w, mai } = await desk();
+  await held(w, mai, { title: "Photo 1", address: GATE });
+  await held(w, mai, { title: "Photo 2", address: GATE });
+  await held(w, mai, { title: "Photo 3", address: LOT });
+  const p = await open(w, mai, path);
+  await settle();
+  assert.equal(p.byOp("heldcaptures").length, 1, "the held captures are read once, as the doors read them; her own are the rows whose actor is she (C14, P2.3)");
+  const t = text(p);
+  assert.ok(t.includes(word("screen.home.todo.vouch", { count: "2", place: GATE })), "two photos at one place");
+  assert.ok(t.includes("Photo 3") && !t.includes(word("screen.dash-project.next.vouch.one", { place: LOT })), "C25: one capture at another place is the document, named by its title");
+  const bare = await desk();
+  await held(bare.w, bare.mai, { title: "", address: LOT });
+  const titleless = await open(bare.w, bare.mai, path);
+  await settle();
+  assert.ok(text(titleless).includes(word("screen.dash-project.next.vouch.one", { place: LOT })), "control: one with no title keeps the sentence about its place");
+  assert.deepEqual(ops(p).filter((o) => o === "release"), ["release", "release"], "each to-do carries the act");
+  assert.ok(button(p, "release").textContent.includes(word(`act.release.label.${where}`)));
+};
+/** @param {string} path */
+const vouchNoPlace = (path) => async () => {
+  const { w, mai } = await desk();
+  await held(w, mai, { title: "Photo 1" });
+  await held(w, mai, { title: "Photo 2" });
+  await held(w, mai, { title: "Photo 3", address: LOT });
+  const p = await open(w, mai, path);
+  await settle();
+  assert.ok(text(p).includes(word("screen.home.todo.vouch.noplace", { count: "2" })));
+  const one = await desk();
+  await held(one.w, one.mai, { title: "Photo 1" });
+  const q = await open(one.w, one.mai, path);
+  await settle();
+  assert.ok(text(q).includes("Photo 1") && !text(q).includes(word("screen.home.todo.vouch.noplace.one")), "C25: one capture is the document, named by its title");
+  const bare = await desk();
+  await held(bare.w, bare.mai, { title: "" });
+  const untitled = await open(bare.w, bare.mai, path);
+  await settle();
+  assert.ok(text(untitled).includes(word("screen.home.todo.vouch.noplace.one")), "control: with no title, one photo reads in the singular");
+};
+/** @param {string} path */
+const vouchStatements = (path) => async () => {
+  const { w, mai } = await desk();
+  await held(w, mai, { title: "Photo 1", address: GATE });
+  await held(w, mai, { title: "Photo 2", address: GATE });
+  const ids = (await heldRead(mai)).filter((r) => r.source.address === GATE).map((r) => r.bundle_id);
+  assert.equal(ids.length, 2);
+  const p = await open(w, mai, path);
+  await settle();
+  const b = button(p, "release");
+  const f = b.dataset.f;
+  assert.ok(main(p).querySelector(`#${f}-ack`) && main(p).querySelector(`#${f}-mitigation`), "both statements are fields beside the act");
+  await press(p, "release");
+  assert.equal(p.byOp("select").length + p.byOp("release").length, 0, "no statement, nothing sent");
+  fill(p, { [`${f}-ack`]: "They are what the gate cameras gave" });
+  const half = await press(p, "release");
+  assert.equal(p.byOp("release").length, 0, "one statement missing, nothing sent");
+  assert.ok(beside(p, half).includes(word("screen.held.vouchmissing", { fields: word("screen.held.mitigation") })), "the missing one is named");
+  await press(p, "release", { values: { [`${f}-mitigation`]: "I compared each with the original" } });
+  assert.deepEqual(last(p, "select").body.ids, ids);
+  const rel = last(p, "release");
+  assert.deepEqual([rel.query.acknowledgment, rel.query.mitigation], ["They are what the gate cameras gave", "I compared each with the original"]);
+  assert.equal(typeof rel.query.handle, "string", "the handle the real selection gave");
+  assert.deepEqual((await heldRead(mai)).map((r) => r.bundle_id), [], "the real release vouched for both: none is held now");
+};
+/** @param {string} path */
+const noVouchControl = (path) => async () => {
+  const { w, mai } = await desk();
+  const none = await open(w, mai, path);
+  await settle();
+  assert.ok(!ops(none).includes("release"));
+  assert.ok(!text(none).includes(word("screen.home.todo.vouch.noplace", { count: "0" })));
+  // The point is a refused read, which the world cannot make: only that op is overridden on top of the world's plane.
+  const failed = await open(w, mai, path, { heldcaptures: refused("NOT_YET", "No.", 500) });
+  await settle();
+  assert.ok(!ops(failed).includes("release"));
+  assert.equal(main(failed).querySelectorAll('[data-state="failed"]').length, 1, "the door's failed mark, and no other");
+};
+/** @param {string} where @param {string} path */
+const letterApprove = (where, path) => async () => {
+  const { w, rosa, action, draft } = await office();
+  await draft("Dear clerk, the first words.");
+  await later();
+  const newest = await draft("Dear clerk, the second words.");
+  const p = await open(w, rosa, path, { queue: ok({ items: [letterOf(action)], item_count: 1 }) });
+  await settle();
+  const b = button(p, "filingapprove");
+  assert.ok(b, "the act is drawn on the letter's item");
+  assert.ok(b.textContent.includes(word(`act.filingapprove.label.${where}`)));
+  assert.equal(button(p, "filingapprove", 1), null, "once");
+  await press(p, "filingapprove", { confirm: true });
+  assert.equal(last(p, "filingsfor").query.action, action);
+  assert.deepEqual(last(p, "filingapprove").body, { filing: newest });
+  const drafts = (await rosa.read("filingsfor", { query: { action } })).drafts;
+  assert.ok(drafts.find((d) => d.filing === newest).approval, "the real draft is approved");
+  assert.equal(drafts.filter((d) => d.approval).length, 1, "and no other");
+};
+/** @param {string} path */
+const noLetterControl = (path) => async () => {
+  const { w, rosa, action, draft } = await office();
+  const done = await draft("Dear clerk, the words.");
+  await rosa.act("filingapprove", { body: { filing: done } });
+  const p = await open(w, rosa, path, { queue: ok({ items: [letterOf(action)], item_count: 1 }) });
+  await settle();
+  await press(p, "filingapprove", { confirm: true });
+  assert.equal(p.byOp("filingapprove").length, 0);
+  assert.equal(p.location.pathname, `/app/action/${action}`, "taken to the action, where its state is");
+  const other = await open(w, rosa, path, { queue: ok({ items: [{ ...letterOf(action), options: [{ id: "taskresolve" }], disposition: { available: true, op: "taskresolve" } }], item_count: 1 }) });
+  await settle();
+  assert.ok(!ops(other).includes("filingapprove"));
+};
+test("R17 (home): photos the member captured and has not vouched for are one to-do for each place, \"Vouch for N photos you captured on …\", with the registry's act release", timeout, vouchPerPlace("home", "/app"));
+test("R17 (home): a capture with no place is vouched for in a to-do of its own, by the keys that say no place; one photo reads in the singular", timeout, vouchNoPlace("/app"));
+test("R17 (home): vouching asks her two statements; with one missing nothing is sent; with both it selects the group's captures, then releases them over the handle", timeout, vouchStatements("/app"));
+test("R17 (home): control: with no photo held there is no vouch to-do and no release act; a failed read of her captures adds no second failed mark", timeout, noVouchControl("/app"));
+test("R3 (home): a letter drafted for the group awaiting her approval draws \"Read and approve it\" as the act filingapprove; pressing it approves the newest draft not yet sent", timeout, letterApprove("home", "/app"));
+test("R3 (home): control: with no draft awaiting approval nothing is approved and the member is taken to the action; an item with another option draws no filingapprove", timeout, noLetterControl("/app"));
+test("R17 (queue): photos the member captured and has not vouched for are one to-do for each place, \"Vouch for N photos you captured on …\", with the registry's act release", timeout, vouchPerPlace("queue", "/app/queue"));
+test("R17 (queue): a capture with no place is vouched for in a to-do of its own, by the keys that say no place; one photo reads in the singular", timeout, vouchNoPlace("/app/queue"));
+test("R17 (queue): vouching asks her two statements; with one missing nothing is sent; with both it selects the group's captures, then releases them over the handle", timeout, vouchStatements("/app/queue"));
+test("R17 (queue): control: with no photo held there is no vouch to-do and no release act; a failed read of her captures adds no second failed mark", timeout, noVouchControl("/app/queue"));
+test("R3 (queue): a letter drafted for the group awaiting her approval draws \"Read and approve it\" as the act filingapprove; pressing it approves the newest draft not yet sent", timeout, letterApprove("queue", "/app/queue"));
+test("R3 (queue): control: with no draft awaiting approval nothing is approved and the member is taken to the action; an item with another option draws no filingapprove", timeout, noLetterControl("/app/queue"));
 
 test("R17 (queue): with nothing else waiting, the photos she has not vouched for are waiting on her: the to-do is drawn and the queue is not told 'Nothing is waiting on you'; control: with no photo it is", timeout, async () => {
   const { w, mai } = await desk();
@@ -270,23 +281,25 @@ test("R17, C70 (queue): the vouch to-dos are counted with the list and grouped i
   assert.ok(text(none).includes(word("screen.queue.count.many", { n: "2" })), "control: none held adds none");
 });
 
-for (const [where, path] of screens) {
-  test(`R17, C70 (${where}): the list is drawn once, with the vouch to-dos: while her captures are being read it is not drawn without them`, timeout, async () => {
-    const { w, rosa, check } = await crew();
-    await held(w, rosa, { title: "Photo 1", address: GATE });
-    let open1;
-    const gate = new Promise((r) => { open1 = r; });
-    // The point is a read held open: the world's own answer, given once the gate opens (only this op wraps the world's door).
-    const door = w.boot(rosa).door;
-    const p = await open(w, rosa, path, { heldcaptures: async (req) => { await gate; return door(req); } });
-    assert.ok(!text(p).includes(check), "not drawn before her captures are read");
-    assert.ok(!text(p).includes("Photo 1"));
-    assert.ok(main(p).querySelector('[data-state="loading"]'), "it says it is loading");
-    if (where === "home") assert.ok(!text(p).includes(word("screen.home.strip.you")), "no strip reading before the count is whole");
-    open1();
-    for (let i = 0; i < 50 && main(p).querySelector('[data-state="loading"]'); i++) { await new Promise((r) => setTimeout(r, 20)); await settle(); }
-    assert.ok(text(p).includes(check) && text(p).includes("Photo 1"), "both at once");
-    assert.equal(main(p).querySelectorAll('button[data-act="release"]').length, 1);
-    if (where === "home") assert.ok(text(p).includes(word("screen.home.strip.you")));
-  });
-}
+/* Each case is run for each place, each named written out below. */
+/** @param {string} where @param {string} path */
+const loadsWithTodos = (where, path) => async () => {
+  const { w, rosa, check } = await crew();
+  await held(w, rosa, { title: "Photo 1", address: GATE });
+  let open1;
+  const gate = new Promise((r) => { open1 = r; });
+  // The point is a read held open: the world's own answer, given once the gate opens (only this op wraps the world's door).
+  const door = w.boot(rosa).door;
+  const p = await open(w, rosa, path, { heldcaptures: async (req) => { await gate; return door(req); } });
+  assert.ok(!text(p).includes(check), "not drawn before her captures are read");
+  assert.ok(!text(p).includes("Photo 1"));
+  assert.ok(main(p).querySelector('[data-state="loading"]'), "it says it is loading");
+  if (where === "home") assert.ok(!text(p).includes(word("screen.home.strip.you")), "no strip reading before the count is whole");
+  open1();
+  for (let i = 0; i < 50 && main(p).querySelector('[data-state="loading"]'); i++) { await new Promise((r) => setTimeout(r, 20)); await settle(); }
+  assert.ok(text(p).includes(check) && text(p).includes("Photo 1"), "both at once");
+  assert.equal(main(p).querySelectorAll('button[data-act="release"]').length, 1);
+  if (where === "home") assert.ok(text(p).includes(word("screen.home.strip.you")));
+};
+test("R17, C70 (home): the list is drawn once, with the vouch to-dos: while her captures are being read it is not drawn without them", timeout, loadsWithTodos("home", "/app"));
+test("R17, C70 (queue): the list is drawn once, with the vouch to-dos: while her captures are being read it is not drawn without them", timeout, loadsWithTodos("queue", "/app/queue"));

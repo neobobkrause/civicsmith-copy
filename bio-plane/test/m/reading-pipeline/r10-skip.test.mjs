@@ -4,8 +4,14 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { read } from "../../../src/reading-pipeline/index.mjs";
 import { bucket, evidenceStore, hold, doc, withEntry, i2, folio } from "./fixture.mjs";
+/** @import { ReadDocument, ReadArgs, ReadAnswer, TextUnit } from '../../../src/reading-pipeline/index.mjs' */
+/** @import { Chain } from '../../../src/textchain.mjs' */
+/** @import { Bucket, I2PageIn, EntryOverride } from './fixture.mjs' */
+/** @typedef {{num: number, body?: string, head?: string, stream?: Uint8Array}} PdfObj one object of a synthesised PDF: its body, or its stream's head and bytes */
 
+/** @type {(i: number) => string} */
 const line = (i) => `line ${String(i).padStart(6, "0")} ` + "council-minutes ".repeat(5).padEnd(87, ".");
+/** @type {(b: Bucket, document: ReadDocument, o?: ReadArgs) => Promise<ReadAnswer>} */
 const readOf = (b, document, o = {}) => read(document, { evidence: evidenceStore(b), env: {}, storeName: "bio", ...o });
 
 test("R45 R46 R54 (K4904, item 8): a text window that killed its reader is stepped past: nothing read at the cursor, one unit skipped, stated UNIT_KILLED_READER, the next cursor goes on and the last line is read", async () => {
@@ -25,14 +31,18 @@ test("R45 R46 R54 (K4904, item 8): a text window that killed its reader is stepp
   assert.equal(step.next, step.cursor);
   assert.notEqual(step.next, killed);
   assert.ok(b.served <= 8, `${b.served} bytes read to step past it`);
+  assert.ok(step.reading && step.reading.killed_windows);
   assert.ok(step.reading.killed_windows.length === 1 && typeof step.reading.killed_window_note === "string");
-  let cursor = step.next, last = null;
+  let cursor = step.next;
+  /** @type {TextUnit | null | undefined} */
+  let last = null;
   for (let i = 0; i < 2000; i++) {
     const out = await readOf(b, document, { cursor, unitsBudget: 200000, maxUnits: 4096, windowBytes: 65536 });
     if (out.text_units && out.text_units.length) last = out.text_units.at(-1);
     if (!out.more) break;
     cursor = out.cursor;
   }
+  assert.ok(last);
   assert.match(last.text, /ENDMARKER/, "the last line after the stepped window is read");
 });
 
@@ -44,13 +54,16 @@ test("R45 (K4904, item 8): a list cursor (a slide, a sheet block) is stepped to 
     const document = doc({ digest: d, bytes: 8, ct: "application/x-t", format: "t10list" });
     const first = await readOf(b, document, { cursor: null, unitsBudget: 200, maxUnits: 1 });
     assert.equal(first.more, true);
+    assert.ok(first.text_units && first.text_units[0]);
     let cursor = first.cursor, seen = [first.text_units[0].text];
     const s1 = await readOf(b, document, { cursor, skipKilled: true });
+    assert.ok(s1.counters);
     assert.equal(s1.counters.skipped, 1);
     cursor = s1.next;
-    for (let i = 0; i < 10 && cursor; i++) { const o = await readOf(b, document, { cursor, unitsBudget: 200, maxUnits: 1 }); seen.push(...o.text_units.map((u) => u.text)); cursor = o.more ? o.cursor : null; }
+    for (let i = 0; i < 10 && cursor; i++) { const o = await readOf(b, document, { cursor, unitsBudget: 200, maxUnits: 1 }); assert.ok(o.text_units); seen.push(...o.text_units.map((u) => u.text)); cursor = o.more ? o.cursor : null; }
     assert.deepEqual(seen, ["paragraph 0 words", "paragraph 2 words", "paragraph 3 words", "paragraph 4 words"], "unit 1 was stepped past");
     const control = await readOf(b, document, { cursor: first.cursor, unitsBudget: 200, maxUnits: 1 });
+    assert.ok(control.text_units && control.text_units[0]);
     assert.equal(control.text_units[0].text, "paragraph 1 words");
   });
 });
@@ -58,18 +71,22 @@ test("R45 (K4904, item 8): a list cursor (a slide, a sheet block) is stepped to 
 test("R45 (K4904, item 9): a reading lists folio_pages, the pages whose only text is a folio over a picture; absent when there are none", async () => {
   const b = bucket();
   const d = await hold(b, "%PDF-stand-in");
+  /** @type {(pages: I2PageIn[]) => EntryOverride} */
   const pdf = (pages) => ({ format: "pdf", detect: () => null, structure: async () => ({ ok: true, pages: pages.length, text: i2(pages) }) });
   await withEntry(pdf([{ page: 0, text: "Real text of page zero" }, { page: 1, text: "12", undetermined: [folio(1)] }, { page: 2, text: "14", undetermined: [folio(2)] }]), async () => {
     const out = await readOf(b, doc({ digest: d, bytes: 13, ct: "application/pdf", format: "pdf" }));
+    assert.ok(out.reading);
     assert.deepEqual(out.reading.folio_pages, [1, 2]);
   });
   await withEntry(pdf([{ page: 0, text: "Real text of page zero" }]), async () => {
     const out = await readOf(b, doc({ digest: d, bytes: 13, ct: "application/pdf", format: "pdf" }));
+    assert.ok(out.reading);
     assert.equal(out.reading.folio_pages, undefined);
   });
 });
 
 test("R45 R50 (K4907, item 8): a CSV window that killed its reader is stepped to the next row boundary after its bytes, the skipped byte range stated, and the last row after it is read and searchable", async () => {
+  /** @type {(i: number) => string} */
   const rowText = (i) => `${i},name ${i},${"council minutes ".repeat(5).trim()},"quoted, with a comma ${i}"`;
   const n = 330000;
   const text = ["id,name,note,quoted", ...Array.from({ length: n }, (_, i) => rowText(i)), "999999999,LASTROW,end,\"x\""].join("\n");
@@ -81,19 +98,26 @@ test("R45 R50 (K4907, item 8): a CSV window that killed its reader is stepped to
   const first = await readOf(b, document, { cursor: null, unitsBudget: 512 * 1024, maxUnits: 4096 });
   assert.equal(first.more, true);
   const step = await readOf(b, document, { cursor: first.cursor, skipKilled: true });
+  assert.ok(step.counters);
   assert.equal(step.counters.skipped, 1);
+  assert.ok(step.stated);
   assert.equal(step.stated.why, "UNIT_KILLED_READER");
+  assert.ok(step.stated.bytes);
   const [from, to] = step.stated.bytes;
+  assert.ok(from !== undefined && to !== undefined);
   assert.ok(to > from && step.more === true);
   assert.equal(text.slice(Buffer.from(text).subarray(0, to).length - 1, 0) ?? "", "");
   assert.equal(Buffer.from(text).subarray(to - 1, to).toString(), "\n", "the next row begins at a row boundary");
-  let cursor = step.next, last = null, n2 = 0;
+  let cursor = step.next, n2 = 0;
+  /** @type {TextUnit | null | undefined} */
+  let last = null;
   for (; n2 < 3000; n2++) {
     const out = await readOf(b, document, { cursor, unitsBudget: 512 * 1024, maxUnits: 4096 });
     if (out.text_units && out.text_units.length) last = out.text_units.at(-1);
     if (!out.more) break;
     cursor = out.cursor;
   }
+  assert.ok(last);
   assert.match(last.text, /LASTROW/, "the last row is read");
 });
 
@@ -105,7 +129,9 @@ test("R29 R6 (K4909): the transcription sentence counts only the pages that gain
   const ocr = mk(() => ocrAnswer([0, 1, 2], { text: (p) => (p === 1 ? "" : `ocr words of page ${p}`) }));
   await withEntry({ format: "pdf", detect: () => null, structure: async () => ({ ok: true, pages: 3, text: i2(pages) }) }, async () => {
     const out = await readOf(b, doc({ digest: d, bytes: 13, ct: "application/pdf", format: "pdf" }), { env: { OCR_WORKER: ocr } });
+    assert.ok(out.reading);
     const basis = out.reading.basis;
+    assert.ok(basis !== undefined);
     assert.match(basis, /\b2 scanned page\(s\) were transcribed/);
     assert.doesNotMatch(basis, /\b3 scanned page\(s\) were transcribed/);
     assert.match(basis, /1 page\(s\) \(2\) could not be read by text recognition|1 page\(s\) \(page 2\) could not be read by text recognition/);
@@ -115,6 +141,7 @@ test("R29 R6 (K4909): the transcription sentence counts only the pages that gain
 test("R40 R57 (K4911, B47): a later PDF range answers its own pages' chain: typed pages under `layer`, scanned pages under `pixels -> ocr`; the first range's chain is not borrowed", async () => {
   const { deflateSync } = await import("node:zlib");
   const { chunked } = await import("./scans.mjs");
+  /** @type {PdfObj[]} */
   const objs = [{ num: 1, body: "<< /Type /Catalog /Pages 2 0 R >>" }];
   const kinds = ["t", "t", "t", "t", "s", "s"];
   objs.push({ num: 2, body: `<< /Type /Pages /Kids [${kinds.map((_, i) => `${5 + i * 3} 0 R`).join(" ")}] /Count ${kinds.length} >>` });
@@ -129,6 +156,7 @@ test("R40 R57 (K4911, B47): a later PDF range answers its own pages' chain: type
     objs.push({ num: p + 1, head: `<< /Length ${content.length} >>`, stream: content });
     objs.push({ num: p + 2, head: `<< /Type /XObject /Subtype /Image /Width 16 /Height 16 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode /Length ${img.length} >>`, stream: img });
   });
+  /** @type {Uint8Array[]} */
   const chunks = [Buffer.from("%PDF-1.7\n", "latin1")];
   for (const o of objs) {
     chunks.push(Buffer.from(`${o.num} 0 obj\n`, "latin1"));
@@ -141,12 +169,15 @@ test("R40 R57 (K4911, B47): a later PDF range answers its own pages' chain: type
   const d = await hold(b, bytes);
   const document = doc({ digest: d, bytes: bytes.length, ct: "application/pdf", format: "pdf" });
   const env = { OCR_WORKER: chunked() };
+  /** @type {(c: Chain | undefined) => readonly string[]} */
   const steps = (c) => (Array.isArray(c) ? c.map((x) => x.step) : []);
   const first = await readOf(b, document, { env, cursor: null, rangePages: 2, unitsBudget: Infinity });
   assert.ok(first.more, "read in ranges");
   const second = await readOf(b, document, { env, cursor: first.cursor, rangePages: 2, unitsBudget: Infinity });
+  assert.ok(second.reading);
   assert.deepEqual(steps(second.reading.piece_chain), ["layer"], "typed pages 2-3");
   const third = await readOf(b, document, { env, cursor: second.cursor, rangePages: 2, unitsBudget: Infinity });
+  assert.ok(third.reading);
   assert.ok(steps(third.reading.piece_chain).includes("ocr"), `scanned pages 4-5: ${JSON.stringify(steps(third.reading.piece_chain))}`);
   assert.ok(!steps(third.reading.piece_chain).every((s) => s === "layer"), "not the first piece's layer chain");
 });

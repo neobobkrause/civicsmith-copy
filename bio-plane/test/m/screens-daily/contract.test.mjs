@@ -11,6 +11,9 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { SCREENS } from "../../../src/screens-daily/index.mjs";
+/** @import { Screen } from "../../../src/interface-shell/index.mjs" */
+/** @type {readonly Screen[]} the screens as the shell's functions take them: interface-shell's own stated kind */
+const SHELL_SCREENS = SCREENS;
 import { OPS, OP_ALIASES } from "../../../src/op-declarations/index.mjs";
 import { hasWord } from "../../../src/setup-words/index.mjs";
 import { checkScreens, interfacePage, RE_POINTS } from "../../../src/interface-shell/index.mjs";
@@ -116,9 +119,12 @@ const open = async (path, kind, over = {}) => {
   const t = await teamOf(kind === "shut" ? "full" : kind);
   return openRaw(path, over, t.w.boot(kind === "shut" ? t.shut : t.as));
 };
+/** Each screen's id and the path it is drawn at for the team `kind`. */
 const routesOf = async (kind) => {
   const { project } = await teamOf(kind);
-  return { home: "/app", elsewhere: "/app/elsewhere", projects: "/app/projects", queue: "/app/queue", finder: "/app/finder/pothole", "find-in": "/app/find-in/" + project, answers: "/app/answers" };
+  /** @type {[string, string][]} */
+  const routes = [["home", "/app"], ["elsewhere", "/app/elsewhere"], ["projects", "/app/projects"], ["queue", "/app/queue"], ["finder", "/app/finder/pothole"], ["find-in", "/app/find-in/" + project], ["answers", "/app/answers"]];
+  return routes;
 };
 /** The record's own data the full team's screens draw: every string its real `startfrom` carries (the profile's pointers, its scripts), and what the acts above wrote. */
 async function dataOf() {
@@ -130,13 +136,13 @@ async function dataOf() {
 }
 
 test("R1–R10, R15 (interface-shell R21): the shell accepts the seven screens and serves them: each route draws its screen under its path", async () => {
-  assert.equal(checkScreens(SCREENS), true);
+  assert.equal(checkScreens(SHELL_SCREENS), true);
   // The shell is one external versioned script with its hash (interface-shell R1, R2): no inline script, no nonce.
-  const page = interfacePage(SCREENS);
+  const page = interfacePage(SHELL_SCREENS);
   assert.match(page, /<script src="\/app\/shell-[^"]+\.js" integrity="sha256-[^"]+"><\/script>/);
   assert.doesNotMatch(page, /<script(?![^>]*\bsrc=)/);
   assert.doesNotMatch(page, /nonce/);
-  for (const [id, path] of Object.entries(await routesOf("full"))) {
+  for (const [id, path] of await routesOf("full")) {
     const p = await open(path, "full");
     assert.ok(main(p).querySelector("nav.cs-crumbs [aria-current]"), `${id} under its path (interface-shell R8)`);
     assert.ok(main(p).querySelector("h1"), `${id} has its heading`);
@@ -146,7 +152,7 @@ test("R1–R10, R15 (interface-shell R21): the shell accepts the seven screens a
 test("R7 (interface-shell R21 (1)): every function is self-contained: the page runs each from its own text, with nothing else in scope", async () => {
   // The page holds each screen's functions by their source (`toSource`), run in the page's scope, where no import of this
   // module exists: a function reaching outside its parameters and `cs` would throw there, and the screen not draw.
-  for (const [id, path] of Object.entries(await routesOf("full"))) {
+  for (const [id, path] of await routesOf("full")) {
     const p = await open(path, "full");
     assert.ok(text(p).length > 20, `${id} drew from its own source`);
   }
@@ -155,12 +161,13 @@ test("R7 (interface-shell R21 (1)): every function is self-contained: the page r
 test("R7 (interface-shell R5): every text node each screen draws, with data, empty and failed, is a word (filled) or the record's own data", async () => {
   const isWord = wordChecker(await dataOf());
   const FAIL = () => refused("STORE_DID_NOT_ANSWER", null, 502);
-  const planes = {
-    data: ["full", {}],
-    empty: ["empty", {}],
-    failed: ["empty", { queue: FAIL(), search: FAIL(), projectdirectory: FAIL(), projectlist: FAIL(), startfrom: FAIL() }],
-  };
-  for (const [state, [kind, over]] of Object.entries(planes)) for (const [id, path] of Object.entries(await routesOf(kind))) {
+  /** Each state, the team it is drawn for and what is on top of the world's plane. @type {[string, string, {}][]} */
+  const planes = [
+    ["data", "full", {}],
+    ["empty", "empty", {}],
+    ["failed", "empty", { queue: FAIL(), search: FAIL(), projectdirectory: FAIL(), projectlist: FAIL(), startfrom: FAIL() }],
+  ];
+  for (const [state, kind, over] of planes) for (const [id, path] of await routesOf(kind)) {
     const p = await open(path, kind, over);
     for (const t of textNodes(main(p)).map((n) => n.textContent.trim()).filter((t) => t && !/^[·:,.()›→\s]+$/.test(t)))
       assert.ok(isWord(t), `${id} (${state}) draws "${t}", which is no word`);
@@ -168,7 +175,7 @@ test("R7 (interface-shell R5): every text node each screen draws, with data, emp
 });
 
 test("R7 (interface-shell R12, R15, R22): an act the gate refuses is absent, never greyed; no explanation sits inside another; every control has a name and every field a label", async () => {
-  for (const [id, path] of Object.entries(await routesOf("full"))) {
+  for (const [id, path] of await routesOf("full")) {
     const p = await open(path, "full");
     assert.equal(main(p).querySelectorAll("button[disabled]").length, 0, id);
     assert.deepEqual(nestedTips(main(p)).map((e) => e.outerHTML.slice(0, 80)), [], `${id}: no explanation inside another`);
