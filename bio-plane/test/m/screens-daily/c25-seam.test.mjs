@@ -101,10 +101,11 @@ const start = () => {
     outboundService: (/** @type {PlaneRequest} */ req) => {
       const u = new URL(req.url);
       const pdf = u.pathname.endsWith("/" + IRS.name) ? irs : u.pathname.endsWith("/" + PLAIN.name) ? plain : null;
-      return pdf ? new Response(pdf, { headers: pdf === plain
-        ? { "content-type": "application/pdf", "content-length": String(pdf.length), "content-disposition": `attachment; filename="${PLAIN.name}"` }
-        : { "content-type": "application/pdf", "content-length": String(pdf.length) } })
-        : new Response("not scripted", { status: 404 });
+      if (!pdf) return new Response("not scripted", { status: 404 });
+      /* the plain PDF names its file; the IRS file does not */
+      return pdf === plain
+        ? new Response(pdf, { headers: { "content-type": "application/pdf", "content-length": String(pdf.length), "content-disposition": `attachment; filename="${PLAIN.name}"` } })
+        : new Response(pdf, { headers: { "content-type": "application/pdf", "content-length": String(pdf.length) } });
     },
   });
 };
