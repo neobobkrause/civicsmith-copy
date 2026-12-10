@@ -13,51 +13,79 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { Miniflare } from "miniflare";
 import { M, world, call, defaultHooks } from "./harness.mjs";
+/** @import { RequestInit, Response as MfResponse } from "miniflare" */
+
+/** A value the plane's door answered or logged, read as a record by member (the plane's own, read back by its own tests).
+ * @param {unknown} v
+ * @returns {{readonly [k: string]: unknown}}
+ */
+const rec = (v) => /** @type {{readonly [k: string]: unknown}} the plane's own JSON */ (v);
+/** A member of an answer by its path, read as `v.a.b` reads it (a member of a missing value throws as it did).
+ * @param {unknown} v
+ * @param {...string} path
+ * @returns {unknown}
+ */
+const at = (v, ...path) => path.reduce((o, k) => rec(o)[k], v);
+/* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
+   file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). */
+/** @param v */
+const unstated = (v) => v;
 
 const SHA = "d".repeat(64);
+/** @param {number} ms @returns {Promise<void>} */
 const later = (ms) => new Promise((r) => setTimeout(r, ms));
+/** @type {unknown[]} the events of the lines under test */
 const EVENTS = ["request_start", "request_done", "marker"];
 
 /* the structured lines `console.log` receives while `run` goes, in order; anything else printed is left to the real console */
+/** @param {() => Promise<unknown>} run @returns {Promise<unknown[]>} */
 async function logged(run) {
-  const real = console.log, lines = [];
-  console.log = (...a) => {
+  const real = console.log;
+  /** @type {unknown[]} */
+  const lines = [];
+  console.log = (/** @type {unknown[]} */ ...a) => {
+    /** @type {unknown} the door's own structured line */
     let o = null;
     try { o = a.length === 1 && typeof a[0] === "string" ? JSON.parse(a[0]) : null; } catch { o = null; }
-    if (o && EVENTS.includes(o.event)) lines.push(o); else real(...a);
+    if (o && EVENTS.includes(at(o, "event"))) lines.push(o); else real(...a);
   };
   try { await run(); } finally { console.log = real; }
   return lines;
 }
+/** @param {number | null} age @param {number} [ms] */
 const stating = (age, ms = 40) => new Response(JSON.stringify({ ok: true, result: { ok: true, document: { capture: { sha256: SHA } } } }),
   { headers: { "server-timing": `object;dur=${ms}${age === null ? "" : `, object-age;dur=${age}`}`, "content-type": "application/json" } });
-const marked = (inner) => (c) => { if (c.route === "acquire" || c.route === "captureupload") console.log(JSON.stringify({ event: "marker", route: c.route })); return inner ? inner(c) : null; };
-const hooksFor = (bound) => ({ ...defaultHooks(), ...(bound ? { acquireBoundMs: bound } : {}), async gatedOp(ctx) {
-  if (ctx.op !== "acquire") return undefined;
-  await ctx.stub.fetch("http://x/acquire", { method: "POST", body: "{}" });
+/* control-plane's harness hands its answerer the store request it recorded, of no kind it states: read by member */
+/** @param {(c: unknown) => Response | null} [inner] */
+const marked = (inner) => (/** @type {unknown} */ c) => { if (at(c, "route") === "acquire" || at(c, "route") === "captureupload") console.log(JSON.stringify({ event: "marker", route: at(c, "route") })); return inner ? inner(c) : null; };
+/** @param {number} [bound] */
+const hooksFor = (bound) => ({ ...defaultHooks(), ...(bound ? { acquireBoundMs: bound } : {}), async gatedOp(/** @type {unknown} control-plane's hook context, of no kind it states */ ctx) {
+  if (at(ctx, "op") !== "acquire") return undefined;
+  await unstated(at(ctx, "stub")).fetch("http://x/acquire", { method: "POST", body: "{}" });
   await later(10);
   // fixtures-own: synthetic a gated op's body, only the door's phase timing is under test, not what the answer says
   return M.json({ ok: true, result: { ok: true, done: true } });
 } });
 
 test("R129 (G106): an `acquire` writes `request_start` before the object is asked and `request_done` after, each with its fields, and the line holds no credential, member or address", async () => {
-  const w = world({ answer: marked((c) => (c.route === "acquire" ? stating(300000) : null)) });
+  const w = world({ answer: marked((c) => (at(c, "route") === "acquire" ? stating(300000) : null)) });
   const lines = await logged(async () => {
-    const r = await call(w.env, { op: "acquire", token: w.S.ann, method: "POST", hooks: hooksFor(), body: { locator: "https://example.org/secret-path?k=zzz" } });
+    /* control-plane's harness states no kind yet for its call's options */
+    const r = await call(w.env, unstated({ op: "acquire", token: w.S.ann, method: "POST", hooks: hooksFor(), body: { locator: "https://example.org/secret-path?k=zzz" } }));
     assert.equal(r.status, 200, r.text);
   });
-  assert.deepEqual(lines.map((l) => l.event), ["request_start", "marker", "request_done"], "the start line is out before the object is reached");
+  assert.deepEqual(lines.map((l) => at(l, "event")), ["request_start", "marker", "request_done"], "the start line is out before the object is reached");
   const [start, , done] = lines;
-  assert.equal(start.op, "acquire");
-  assert.ok(Number.isFinite(start.isolate_ms) && start.isolate_ms >= 0, `isolate_ms: ${start.isolate_ms}`);
-  assert.equal(start.object_ms, null, "nothing has yet stated the object's age at the start");
-  assert.equal(done.op, "acquire");
-  for (const k of ["total_ms", "queued_ms", "isolate_ms"]) assert.ok(Number.isFinite(done[k]) && done[k] >= 0, `${k}: ${done[k]}`);
-  assert.equal(done.object_ms, 300000, "the age the object stated");
-  assert.equal(typeof done.stages, "object");
-  assert.deepEqual(Object.keys(done.door).sort(), ["acquire", "cold", "promote", "reading"]);
-  assert.deepEqual(Object.keys(done.door.cold).sort(), ["isolate_ms", "object_ms"]);
-  assert.ok(done.door.acquire && done.door.acquire.elapsed_ms >= 0, "the phase the object was asked in");
+  assert.equal(at(start, "op"), "acquire");
+  assert.ok(Number.isFinite(at(start, "isolate_ms")) && Number(at(start, "isolate_ms")) >= 0, `isolate_ms: ${at(start, "isolate_ms")}`);
+  assert.equal(at(start, "object_ms"), null, "nothing has yet stated the object's age at the start");
+  assert.equal(at(done, "op"), "acquire");
+  for (const k of ["total_ms", "queued_ms", "isolate_ms"]) assert.ok(Number.isFinite(at(done, k)) && Number(at(done, k)) >= 0, `${k}: ${at(done, k)}`);
+  assert.equal(at(done, "object_ms"), 300000, "the age the object stated");
+  assert.equal(typeof at(done, "stages"), "object");
+  assert.deepEqual(Object.keys(rec(at(done, "door"))).sort(), ["acquire", "cold", "promote", "reading"]);
+  assert.deepEqual(Object.keys(rec(at(done, "door", "cold"))).sort(), ["isolate_ms", "object_ms"]);
+  assert.ok(at(done, "door", "acquire") && Number(at(done, "door", "acquire", "elapsed_ms")) >= 0, "the phase the object was asked in");
   for (const l of lines) {
     const text = JSON.stringify(l);
     assert.equal(text.includes(w.S.ann), false, "no credential");
@@ -68,47 +96,49 @@ test("R129 (G106): an `acquire` writes `request_start` before the object is aske
 test("R129 (G106): `captureupload` writes the same two lines, the start before the object is asked", async () => {
   const w = world({ answer: marked() });
   const lines = await logged(async () => {
-    const r = await call(w.env, { op: "captureupload", token: w.S.ann, method: "POST", params: { statement: "s", name: "n" }, body: "bytes" });
+    const r = await call(w.env, unstated({ op: "captureupload", token: w.S.ann, method: "POST", params: { statement: "s", name: "n" }, body: "bytes" }));
     assert.equal(r.status, 200, r.text);
   });
-  assert.deepEqual(lines.map((l) => l.event), ["request_start", "marker", "request_done"]);
-  assert.equal(lines[2].op, "captureupload");
-  assert.equal(lines[2].object_ms, null, "the object stated no age");
-  assert.ok(Number.isFinite(lines[2].queued_ms) || lines[2].queued_ms === null);
+  assert.deepEqual(lines.map((l) => at(l, "event")), ["request_start", "marker", "request_done"]);
+  assert.equal(at(lines[2], "op"), "captureupload");
+  assert.equal(at(lines[2], "object_ms"), null, "the object stated no age");
+  assert.ok(Number.isFinite(at(lines[2], "queued_ms")) || at(lines[2], "queued_ms") === null);
 });
 
 test("R129 (G106): a stopped `acquire` carries `timings.door.cold` with both ages (the object's null when it states none); an answer in time carries no timings", async () => {
-  const stuck = { ...defaultHooks(), acquireBoundMs: 120, async gatedOp(ctx) {
-    if (ctx.op !== "acquire") return undefined;
-    await ctx.stub.fetch("http://x/acquire", { method: "POST", body: "{}" });
+  const stuck = { ...defaultHooks(), acquireBoundMs: 120, async gatedOp(/** @type {unknown} control-plane's hook context, of no kind it states */ ctx) {
+    if (at(ctx, "op") !== "acquire") return undefined;
+    await unstated(at(ctx, "stub")).fetch("http://x/acquire", { method: "POST", body: "{}" });
     await later(1000);
     return M.json({ ok: true, result: { ok: true } });
   } };
-  for (const [age, expected] of [[7000, 7000], [null, null]]) {
-    const w = world({ answer: (c) => (c.route === "acquire" ? stating(age) : c.route === "acquiretimings" ? new Response(JSON.stringify({ ok: true, result: { ok: true, stageTimes: null } })) : null) });
-    const late = await call(w.env, { op: "acquire", token: w.S.ann, method: "POST", hooks: stuck, body: { locator: "https://example.org/x" } });
+  /** @type {[number | null, number | null][]} the object's stated age, and the age the answer carries */
+  const ages = [[7000, 7000], [null, null]];
+  for (const [age, expected] of ages) {
+    const w = world({ answer: (/** @type {unknown} */ c) => (at(c, "route") === "acquire" ? stating(age) : at(c, "route") === "acquiretimings" ? new Response(JSON.stringify({ ok: true, result: { ok: true, stageTimes: null } })) : null) });
+    const late = await call(w.env, unstated({ op: "acquire", token: w.S.ann, method: "POST", hooks: stuck, body: { locator: "https://example.org/x" } }));
     assert.equal(late.status, 504, late.text);
-    const cold = late.json.timings.door.cold;
+    const cold = at(late.json, "timings", "door", "cold");
     assert.ok(cold, "cold is there");
-    assert.ok(Number.isFinite(cold.isolate_ms) && cold.isolate_ms >= 0, `the isolate's age: ${cold.isolate_ms}`);
-    assert.equal(cold.object_ms, expected);
+    assert.ok(Number.isFinite(at(cold, "isolate_ms")) && Number(at(cold, "isolate_ms")) >= 0, `the isolate's age: ${at(cold, "isolate_ms")}`);
+    assert.equal(at(cold, "object_ms"), expected);
   }
-  const w = world({ answer: (c) => (c.route === "acquire" ? stating(1) : null) });
-  const quick = await call(w.env, { op: "acquire", token: w.S.ann, method: "POST", hooks: hooksFor(2000), body: { locator: "https://example.org/small" } });
+  const w = world({ answer: (/** @type {unknown} */ c) => (at(c, "route") === "acquire" ? stating(1) : null) });
+  const quick = await call(w.env, unstated({ op: "acquire", token: w.S.ann, method: "POST", hooks: hooksFor(2000), body: { locator: "https://example.org/small" } }));
   assert.equal(quick.status, 200, quick.text);
-  assert.equal(quick.json.timings, undefined, "an answer in time carries no timings (R121)");
+  assert.equal(at(quick.json, "timings"), undefined, "an answer in time carries no timings (R121)");
 });
 
 test("R129 control (G106): no other op writes a request line, and a refused `acquire` (no session) writes none for the object it never reached", async () => {
   const w = world();
   const lines = await logged(async () => {
-    await call(w.env, { op: "projectlist", token: w.S.ann });
-    await call(w.env, { op: "whoami", token: w.S.ann });
+    await call(w.env, unstated({ op: "projectlist", token: w.S.ann }));
+    await call(w.env, unstated({ op: "whoami", token: w.S.ann }));
     await call(w.env, { path: "/version" });
   });
   assert.equal(lines.length, 0, JSON.stringify(lines));
-  const refused = await logged(async () => { await call(w.env, { op: "acquire", method: "POST", body: { locator: "https://example.org/x" } }); });
-  assert.equal(refused.filter((l) => l.event === "request_start").length, 0, "the object was not asked, so no request began");
+  const refused = await logged(async () => { await call(w.env, unstated({ op: "acquire", method: "POST", body: { locator: "https://example.org/x" } })); });
+  assert.equal(refused.filter((l) => at(l, "event") === "request_start").length, 0, "the object was not asked, so no request began");
 });
 
 /* ---- the first web capture of a host never seen, on a fresh object, with no tick (review2 G5): the test's own clock ---- */
@@ -126,18 +156,25 @@ const mf = new Miniflare({
   outboundService: () => new Response(PAGE, { headers: { "content-type": "text/html", "content-length": String(PAGE.length) } }),
 });
 after(() => mf.dispose());
+/** @param {string} url @param {RequestInit} [init] */
 const plane = (url, init = {}) => mf.dispatchFetch(new URL(url, ORIGIN).href, init);
+/* each metric of the answer's Server-Timing by name, its parameters by name (a split answers one part at least, so the defaults never apply) */
+/** @param {MfResponse} res */
 const metrics = (res) => Object.fromEntries((res.headers.get("server-timing") || "").split(",").map((m) => m.trim()).filter(Boolean).map((m) => {
-  const [name, ...ps] = m.split(";");
-  return [name, Object.fromEntries(ps.map((p) => p.split("=")))];
+  const [name = "", ...ps] = m.split(";");
+  /** @type {[string, string | undefined][]} */
+  const params = ps.map((p) => { const [k = "", v] = p.split("="); return [k, v]; });
+  /** @type {[string, {[param: string]: string | undefined}]} */
+  const metric = [name, Object.fromEntries(params)];
+  return metric;
 }));
 
 test("R129 (G106, review2 G5): the first web capture of a host never seen, on a fresh object with no tick, is answered within the 15 s bar by the test's own clock; the object's wait (`do-acquire` less `in-acquire`) is reported, not bounded", { timeout: 300000 }, async () => {
   await (await plane("/api/?op=claim", { method: "POST", body: JSON.stringify({ bootstrapToken: ADM, password: PASSWORD }) })).arrayBuffer();
   const signed = await (await plane("/api/?op=login", { method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify({ handle: "admin", password: PASSWORD, device: "own" }) })).json();
-  assert.equal(signed.ok, true, JSON.stringify(signed).slice(0, 300));
-  const auth = { authorization: `Bearer ${signed.result.token}`, "content-type": "application/json" };
+  assert.equal(at(signed, "ok"), true, JSON.stringify(signed).slice(0, 300));
+  const auth = { authorization: `Bearer ${at(signed, "result", "token")}`, "content-type": "application/json" };
   const t0 = Date.now();
   const res = await plane("/api/?op=acquire", { method: "POST", headers: auth, body: JSON.stringify({ locator: "https://first-seen-host.example/walk?rw=r8" }) });
   const wall = Date.now() - t0;
