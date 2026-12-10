@@ -74,6 +74,7 @@ export const dashAction = Object.freeze({
       // a due, unjudged checkpoint on a plan whose started option made the action is that action's "our move"; a plan with no action counts nowhere
       const cp = view.data.checkpoints && view.data.checkpoints.state === "ok" && view.data.checkpoints.value && Array.isArray(view.data.checkpoints.value.items) ? view.data.checkpoints.value.items : [];
       const planIds = cp.map(function (c) { return c && c.plan; }).filter(/** @param {number} i */ function (id, i, all) { return id && all.indexOf(id) === i; }).slice(0, 40);
+      /** @type {Set<unknown>} the ids of the actions a checkpointed plan's options made */
       const checkpointed = new Set();
       planIds.forEach(function (id) {
         const pl = P.later(cs, view, "p:" + id, "plan", { id: id }, "");

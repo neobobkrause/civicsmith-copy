@@ -165,8 +165,10 @@ export const action = Object.freeze({
     /** `from`, the state it stands in, is left unstated, as the screen contract takes it.
      *  @returns {string[]} the states it may move to; none from a resolved or abandoned action */
     moves: function (from) {
-      return { planned: ["active", "abandoned"], active: ["awaiting_response", "resolved", "abandoned"],
-        awaiting_response: ["active", "resolved", "abandoned"], resolved: [], abandoned: [] }[from] || [];
+      /** @type {{ [state: string]: string[] }} the states each state may move to */
+      const edges = { planned: ["active", "abandoned"], active: ["awaiting_response", "resolved", "abandoned"],
+        awaiting_response: ["active", "resolved", "abandoned"], resolved: [], abandoned: [] };
+      return edges[from] || [];
     },
     /** @returns {string} today's day, as YYYY-MM-DD */
     today: function (cs) { return new Date(cs.now()).toISOString().slice(0, 10); },

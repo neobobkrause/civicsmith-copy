@@ -282,16 +282,15 @@ export const plan = Object.freeze({
       plans: { op: "plans", query: { project: view.subject, limit: "200" }, subject: true, empty: function () { return false; } },
       projects: { op: "list", query: { type: "project", limit: "500" } },
     };
-    const r = {
+    return {
       plan: { op: "plan", query: { id: view.subject }, subject: true },
       projects: { op: "list", query: { type: "project", limit: "500" } },
+      // R1: the assistant's suggestions are read only while it is reachable for this member.
+      ...(view.reachable ? { proposals: {
+        op: "planproposals", query: { plan: view.subject },
+        empty: function (v) { return !v || !Array.isArray(v.proposals) || v.proposals.length === 0; },
+      } } : {}),
     };
-    // R1: the assistant's suggestions are read only while it is reachable for this member.
-    if (view.reachable) r.proposals = {
-      op: "planproposals", query: { plan: view.subject },
-      empty: function (v) { return !v || !Array.isArray(v.proposals) || v.proposals.length === 0; },
-    };
-    return r;
   },
 
   parts: {
@@ -320,6 +319,7 @@ export const plan = Object.freeze({
             return '<p class="cs-state" data-state="loading" role="status"><span class="bar" aria-hidden="true"></span>' + cs.w("state.loading") + "</p>";
           }
         }
+        /** @param {unknown} by who opened it, as the read answers it */
         const who = function (by) { return cs.esc(cs.memberName(String(by || "").replace(/^member:/, ""))); };
         return ro + title + (v.truncated ? '<p class="mk-note">' + cs.w("screen.plan.list.more") + "</p>" : "") + cs.sec("screen.plan.list", cs.sheet(live.concat(closed).map(function (x) {
           const st = ["open", "paused", "closed"].includes(x.state) ? x.state : "closed";
@@ -367,8 +367,11 @@ export const plan = Object.freeze({
     // R18: a list the record answers (`projectquestions`, `determinations`), read page after page by its cursor (at most
     // five), each page once and kept in the page's memory.
     paged: function (cs, view, key, op, query) {
+      /** @type {unknown[]} the list's rows so far, as the read answers them */
       const items = [];
-      let after = null, state = "ok";
+      /** @type {unknown} the page's cursor, as the read answers it; null before the first page */
+      let after = null;
+      let state = "ok";
       for (let n = 0; n < 5; n++) {
         const st = view.parts.later(cs, view, key + ":" + n, op, after ? Object.assign({}, query, { after: after }) : query, "");
         if (st.state !== "ok") { state = st.state; break; }
@@ -448,7 +451,7 @@ export const plan = Object.freeze({
         /** @type {Object<string, string>} */
         const names = {}; names[String(c.option)] = opt; names[String(c.phase)] = ph;
         const re = new RegExp("(^|[^\\w-])(" + Object.keys(names).map(esc).join("|") + ")(?![\\w-])|\\b(\\d{4}-\\d{2}-\\d{2})\\b", "g");
-        return cs.esc(c.says).replace(re, function (m, pre, id, day) { return day ? cs.date(day) : pre + names[id]; });
+        return cs.esc(c.says).replace(re, /** @param {string} m @param {string} pre @param {string} id @param {string | undefined} day */ function (m, pre, id, day) { return day ? cs.date(day) : pre + names[id]; });
       }
       if (c.check === "date_past" && opt) {
         const d = (Array.isArray(options[at].dates) ? options[at].dates : []).find(function (x) { return x && x.date === c.date; });
@@ -634,12 +637,14 @@ export const plan = Object.freeze({
             + cs.act("optiondispose", { label: "screen.plan.dispose.open", data: { disposition: "open" } });
         },
       });
+      /** @param {string} id the field's id */
       const subjectChoice = function (id) {
         return cs.choice(id, "screen.plan.option.matter", subjects.map(function (s, i) {
           const t = titles.ofKey(s.key);
           return t ? { value: s.key, text: t } : { value: s.key, key: "screen.plan.matter.n", fills: { n: String(i + 1) } };
         }));
       };
+      /** @param {string} id the field's id */
       const catChoice = function (id) {
         return cs.choice(id, "screen.plan.option.category", CATS.map(function (c) { return [c, "screen.plan.option.kind." + c]; }));
       };

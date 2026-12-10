@@ -206,6 +206,7 @@ export const matter = Object.freeze({
     // when the pages read are not all that is held (a cap reached, or a later page that failed), and then the screen says so
     heldDocs: function (cs, view, k) {
       const P = view.parts;
+      /** @type {unknown[]} the held documents so far, as `heldcaptures` answers them */
       const rows = [];
       /** @type {unknown} the page's cursor, as the read answers it; null before the first page and after the last */
       let after = null;
@@ -843,6 +844,7 @@ export const matter = Object.freeze({
       // R51: resume at the same stage; the reason is optional
       op: "escalationresume",
       send: function (view, el, cs) {
+        /** @type {{ id: string | undefined, reason?: string }} */
         const body = { id: String(view.subject).split("~")[1] };
         const why = String(cs.value("mt-u-why") || "").trim();
         if (why) body.reason = why;
