@@ -16,8 +16,8 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { Miniflare } from "miniflare";
 import { CAPTURE_SCREEN } from "../../../src/screens-intake/capture.mjs";
-/** @import { RequestInit, Request as MfRequest } from "miniflare" */
-/** @import { ScreenCall } from "./r8-kit.mjs" */
+/** @import { Request as MfRequest } from "miniflare" */
+/** @import { ScreenCall, KitInit } from "./r8-kit.mjs" */
 
 /** A member's sign-in as the door's requests carry it. @typedef {{authorization: string}} SignIn */
 
@@ -45,6 +45,9 @@ const ADM = "adm-r5seam-0123456789abcdef", PASSWORD = "the founder's long passwo
 const sha = (b) => createHash("sha256").update(b).digest("hex");
 /** @param {number} ms @returns {Promise<void>} */
 const later = (ms) => new Promise((r) => setTimeout(r, ms));
+/* a label no other document of this run carries: a count, in the form the clock's reading had (thirteen digits) */
+let serials = 1700000000000;
+const serial = () => ++serials;
 /** @param {string} t @returns {Uint8Array} */
 const te = (t) => new TextEncoder().encode(t);
 
@@ -119,8 +122,12 @@ const mf = new Miniflare({
   },
 });
 after(() => mf.dispose());
-/** @param {string} url @param {RequestInit} [init] */
-const plane = (url, init = {}) => mf.dispatchFetch(new URL(url, ORIGIN).href, init);
+/* the request written out member by member: an absent method is GET and absent headers are none, as `fetch` reads them */
+/** @param {string} url @param {KitInit} [init] */
+const plane = (url, init = {}) => {
+  const href = new URL(url, ORIGIN).href, method = init.method ?? "GET", headers = init.headers ?? {};
+  return init.body === undefined ? mf.dispatchFetch(href, { method, headers }) : mf.dispatchFetch(href, { method, headers, body: init.body });
+};
 
 /** @type {SignIn | null} */
 let authOnce = null;
@@ -161,9 +168,9 @@ async function uploadAndFile(auth, bytes, name, type) {
   const a = get(up, "result");
   assert.equal(get(a, "ok"), true, JSON.stringify(up).slice(0, 400));
   assert.equal(get(a, "document", "capture", "sha256"), sha(bytes));
-  /** @type {{refused?: unknown, bundleId?: unknown}} what screens-intake's `promoteDocument` answers: `{refused}`, or `{bundleId, ...}` */
+  /** @type {unknown} what screens-intake's `promoteDocument` answers, read by member: `{refused}`, or `{bundleId, ...}` */
   const made = await CAPTURE_SCREEN.parts.promoteDocument(screenCall(auth), { doc: get(a, "document"), title: name, locator: get(a, "document", "locator"), project: "" });
-  assert.equal(made.refused, undefined, JSON.stringify(made).slice(0, 400));
+  assert.equal(get(made, "refused"), undefined, JSON.stringify(made).slice(0, 400));
   return a;
 }
 
@@ -174,7 +181,7 @@ async function uploadAndFile(auth, bytes, name, type) {
  */
 const e1 = (label, mb, type, file) => async () => {
   const auth = await founder();
-  const words = `E1 ${label.replace(/\W+/g, "")} the board approved the minutes ${Date.now()}`;
+  const words = `E1 ${label.replace(/\W+/g, "")} the board approved the minutes ${serial()}`;
   const bytes = file === "pdf" ? pdfOf(words, mb) : textOf(words, mb);
   await uploadAndFile(auth, bytes, `e1.${file}`, type);
   const r = await readingWith(auth, sha(bytes), "the board approved the minutes", 240000);
@@ -187,10 +194,10 @@ test("E1 (a 22 MiB PDF): uploaded and promoted, read within an alarm with its wo
 test("E1 (a 12 MB text file): uploaded and promoted, read within an alarm with its words in the text units, no press", { timeout: 600000 }, e1("a 12 MB text file", 12, "text/plain", "txt"));
 test("E1 (controls): a 3 MB PDF is read as before; a 30 MB PDF states the ceiling with its size", { timeout: 600000 }, async () => {
   const auth = await founder();
-  const small = pdfOf(`E1 control three megabytes the clerk read the notice ${Date.now()}`, 3);
+  const small = pdfOf(`E1 control three megabytes the clerk read the notice ${serial()}`, 3);
   await uploadAndFile(auth, small, "e1-small.pdf", "application/pdf");
   assert.ok(unitsText(await readingWith(auth, sha(small), "the clerk read the notice", 240000)).includes("the clerk read the notice"));
-  const big = pdfOf(`E1 control thirty megabytes ${Date.now()}`, 30);
+  const big = pdfOf(`E1 control thirty megabytes ${serial()}`, 30);
   await uploadAndFile(auth, big, "e1-big.pdf", "application/pdf");
   const end = Date.now() + 120000;
   let r = await readingOf(auth, sha(big));
@@ -204,7 +211,7 @@ test("E1 (controls): a 3 MB PDF is read as before; a 30 MB PDF states the ceilin
 
 test("E3 (a 52 MB (over the 50 MiB whole-read ceiling of text, R132; a 40 MB text is deferred, not stated) five-part upload): filed, it states its size as a final reading before any keep has run, and \"Read it\" answers `read: true`", { timeout: 600000 }, async () => {
   const auth = await founder();
-  const bytes = textOf(`E3 the commission approved the long minutes ${Date.now()}`, 52);
+  const bytes = textOf(`E3 the commission approved the long minutes ${serial()}`, 52);
   const a = await uploadAndFile(auth, bytes, "e3-minutes.txt", "text/plain");
   assert.ok(get(a, "document", "parts") && listOf(get(a, "document", "parts")).length >= 5);
   const end = Date.now() + 30000;
@@ -218,7 +225,7 @@ test("E3 (a 52 MB (over the 50 MiB whole-read ceiling of text, R132; a 40 MB tex
 });
 test("E3 (a 41.5 MB five-part address capture): stated final with its size at once, before any keep", { timeout: 600000 }, async () => {
   const auth = await founder();
-  const bytes = pdfOf(`E3 capture forty-one megabytes ${Date.now()}`, 41.5);
+  const bytes = pdfOf(`E3 capture forty-one megabytes ${serial()}`, 41.5);
   served = new Map([["e3-capture.pdf", bytes]]);
   const res = await plane("/api/?op=acquire", { method: "POST", headers: { authorization: auth.authorization, "content-type": "application/json" }, body: JSON.stringify({ locator: "https://www.example.gov/files/e3-capture.pdf" }) });
   const a = await res.json();
@@ -249,7 +256,7 @@ const knock = async (bytes, fileName, mediaType) => {
   return { auth, digest: sha(bytes) };
 };
 test("E5: a 273-byte text knock, pulled, has its three sentences in the reading, no press; a text knock holding a NUL is not read as text; a `.txt` name with no type is", { timeout: 400000 }, async () => {
-  const tag = Date.now();
+  const tag = serial();
   const body = `Knock B plain text, ${tag}. The first sentence is here. The second sentence follows it. The third sentence ends the note and fills the file out to size, nothing more.\n`.padEnd(273, " ");
   const { auth, digest } = await knock(te(body), "knock-b.txt", "text/plain");
   const r = await readingWith(auth, digest, "second sentence follows it", 120000);
@@ -268,7 +275,7 @@ test("E5: a 273-byte text knock, pulled, has its three sentences in the reading,
 test("E6 (a 60-page scan): uploaded and promoted, all 60 pages have text within the alarm's ticks, with no press; the OCR press answers at once", { timeout: 600000 }, async () => {
   const auth = await founder();
   const bytes = scanOf(60);
-  ocrCalls.length = 0;
+  ocrCalls.splice(0);
   await uploadAndFile(auth, bytes, "scan60.pdf", "application/pdf");
   const end = Date.now() + 300000;
   let r = await readingOf(auth, sha(bytes));

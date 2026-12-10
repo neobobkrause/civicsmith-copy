@@ -16,7 +16,7 @@ import { CAPTURE_SCREEN } from "../../../src/screens-intake/capture.mjs";
 
 const SRC = fileURLToPath(new URL("../../../src/plane/index.mjs", import.meta.url));
 const CACHE = fileURLToPath(new URL("./.cache/", import.meta.url));
-/** @import { Auth, KitInit } from "./r8-kit.mjs" */
+/** @import { KitInit } from "./r8-kit.mjs" */
 /** @import { Request as MfRequest } from "miniflare" */
 
 /** A value the plane's door answered, read as a record by member (the plane's own answer, read back by its own tests).
@@ -48,19 +48,27 @@ const must = (v, what) => { if (v === null || v === undefined) throw new TypeErr
  */
 const later = (ms) => new Promise((x) => setTimeout(x, ms));
 
-/** @type {{[name: string]: {url: string, sha: string}}} the walker's files by name: each one's address and pinned SHA-256 */
+/** The walker's files' names, written out. @typedef {"BUDGET-2025-BUD.pdf" | "BUDGET-2025-PER.pdf" | "BUDGET-2024-APP.pdf" | "fw9.pdf"} FileName */
+/** @type {FileName[]} the names, in the order `FILES` holds them */
+const NAMES = ["BUDGET-2025-BUD.pdf", "BUDGET-2025-PER.pdf", "BUDGET-2024-APP.pdf", "fw9.pdf"];
+/** @type {{[name: string]: {sha: string}}} the walker's files by name: each one's pinned SHA-256 (its address is written out in `have`, which fetches it) */
 const FILES = {
-  "BUDGET-2025-BUD.pdf": { url: "https://www.govinfo.gov/content/pkg/BUDGET-2025-BUD/pdf/BUDGET-2025-BUD.pdf", sha: "3f1df41cfa3cebfd675b2a6ed673b6f665e0848c293d8d3bb5ab1815a0bae36b" },
-  "BUDGET-2025-PER.pdf": { url: "https://www.govinfo.gov/content/pkg/BUDGET-2025-PER/pdf/BUDGET-2025-PER.pdf", sha: "067ad707534788e9011d4b6abdb686f1c3505888218e2ca5327c04e0ad58ae7f" },
-  "BUDGET-2024-APP.pdf": { url: "https://www.govinfo.gov/content/pkg/BUDGET-2024-APP/pdf/BUDGET-2024-APP.pdf", sha: "6e0b3dc5f2f3f5bbab8ae5032bbc29207a8dbb290ba25ebafe3feb20dfe13c1e" },
-  "fw9.pdf": { url: "https://www.irs.gov/pub/irs-pdf/fw9.pdf", sha: "2d420cbb4123dcf1fb82595b2359cfbb5d81f00b9df9d359fcc7af361d093f53" },
+  "BUDGET-2025-BUD.pdf": { sha: "3f1df41cfa3cebfd675b2a6ed673b6f665e0848c293d8d3bb5ab1815a0bae36b" },
+  "BUDGET-2025-PER.pdf": { sha: "067ad707534788e9011d4b6abdb686f1c3505888218e2ca5327c04e0ad58ae7f" },
+  "BUDGET-2024-APP.pdf": { sha: "6e0b3dc5f2f3f5bbab8ae5032bbc29207a8dbb290ba25ebafe3feb20dfe13c1e" },
+  "fw9.pdf": { sha: "2d420cbb4123dcf1fb82595b2359cfbb5d81f00b9df9d359fcc7af361d093f53" },
 };
 /** @param {Uint8Array} b */
 const hex = (b) => createHash("sha256").update(b).digest("hex");
 /* fetched once, pinned; a file that cannot be had, or is not the pinned bytes, throws (the test fails by name) */
-/** @param {string} name @returns {Uint8Array} */
+/** @param {FileName} name @returns {Uint8Array} */
 function have(name) {
-  const { url, sha } = must(FILES[name], "url"), path = CACHE + name;
+  const { sha } = must(FILES[name], "sha"), path = CACHE + name;
+  /* the file's address, written out where the program that fetches it is started */
+  const url = name === "BUDGET-2025-BUD.pdf" ? "https://www.govinfo.gov/content/pkg/BUDGET-2025-BUD/pdf/BUDGET-2025-BUD.pdf"
+    : name === "BUDGET-2025-PER.pdf" ? "https://www.govinfo.gov/content/pkg/BUDGET-2025-PER/pdf/BUDGET-2025-PER.pdf"
+    : name === "BUDGET-2024-APP.pdf" ? "https://www.govinfo.gov/content/pkg/BUDGET-2024-APP/pdf/BUDGET-2024-APP.pdf"
+    : "https://www.irs.gov/pub/irs-pdf/fw9.pdf";
   mkdirSync(CACHE, { recursive: true });
   if (!existsSync(path) || hex(readFileSync(path)) !== sha) {
     try { execFileSync("curl", ["-fsSL", "--max-time", "300", "-o", path, url], { stdio: "pipe" }); }
@@ -77,7 +85,7 @@ let mf;
 /** @type {{[name: string]: Uint8Array}} the walker's files' bytes, by name */
 let bytesOf = {};
 const boot = () => {
-  for (const n of Object.keys(FILES)) bytesOf[n] = have(n);
+  for (const n of NAMES) bytesOf[n] = have(n);
   mf = new Miniflare({
     modules: true, modulesRoot: "/", scriptPath: SRC, script: readFileSync(SRC, "utf8"),
     modulesRules: [{ type: "ESModule", include: ["**/*.mjs"] }],
@@ -92,29 +100,38 @@ const boot = () => {
   });
 };
 after(() => mf && mf.dispose());
+/* the request written out member by member: an absent method is GET and absent headers are none, as `fetch` reads them */
 /** @param {string} url @param {KitInit} [init] */
-const plane = (url, init = {}) => must(mf, "dispatchFetch").dispatchFetch(new URL(url, ORIGIN).href, init);
+const plane = (url, init = {}) => {
+  const to = must(mf, "dispatchFetch"), href = new URL(url, ORIGIN).href, method = init.method ?? "GET", headers = init.headers ?? {};
+  return init.body === undefined ? to.dispatchFetch(href, { method, headers }) : to.dispatchFetch(href, { method, headers, body: init.body });
+};
 
 test("R120, R121 (C5a/P8): the 2.5, 8.8 and 15.9 MB PDFs are answered inside 15 s with the capture kept and the reading pending, never an empty `timings`; once promoted, the alarm gives each its reading; the 140 KB IRS file is answered with its reading", { timeout: 900000 }, async () => {
   boot();
   const claimed = await plane("/api/?op=claim", { method: "POST", body: JSON.stringify({ bootstrapToken: ADM, password: PASSWORD }) });
   await claimed.arrayBuffer();
   const signed = await (await plane("/api/?op=login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ handle: "admin", password: PASSWORD, device: "own" }) })).json();
-  /** @type {Auth} */
+  /* the member's sign-in as the door's requests carry it */
   const auth = { authorization: `Bearer ${at(signed, "result", "token")}` };
   /** @type {{now: () => number, digest: (s: string) => Promise<string>, call: (op: string, o?: {query?: {[name: string]: string}, body?: unknown}) => Promise<unknown>}} the screens' call the capture screen's promotion is handed: the clock, a digest, an op with its query and body */
   const cs = { now: () => Date.now(), digest: async (s) => createHash("sha256").update(s).digest("hex"),
-    call: async (op, { query = {}, body } = {}) => (await plane(`/api/?${new URLSearchParams({ op, ...query })}`, body === undefined
-      ? { method: "GET", headers: { ...auth, "content-type": "application/json" } }
-      : { method: "POST", headers: { ...auth, "content-type": "application/json" }, body: JSON.stringify(body) })).json() };
+    call: async (op, { query = {}, body } = {}) => {
+      /* the address's query as `URLSearchParams` writes `{op, ...query}`: `op` first, each value as text */
+      const u = new URLSearchParams({ op });
+      for (const [k, v] of Object.entries(query)) u.set(k, String(v));
+      return (await (body === undefined
+        ? plane(`/api/?${u}`, { method: "GET", headers: { authorization: auth.authorization, "content-type": "application/json" } })
+        : plane(`/api/?${u}`, { method: "POST", headers: { authorization: auth.authorization, "content-type": "application/json" }, body: JSON.stringify(body) }))).json();
+    } };
   /** @param {string} name @returns {Promise<{ms: number, status: number, body: unknown, timing: string | null}>} */
   const acquire = async (name) => {
     const t = Date.now();
-    const res = await plane("/api/?op=acquire", { method: "POST", headers: { ...auth, "content-type": "application/json" }, body: JSON.stringify({ locator: `https://www.example.gov/files/${name}` }) });
+    const res = await plane("/api/?op=acquire", { method: "POST", headers: { authorization: auth.authorization, "content-type": "application/json" }, body: JSON.stringify({ locator: `https://www.example.gov/files/${name}` }) });
     return { ms: Date.now() - t, status: res.status, body: await res.json(), timing: res.headers.get("server-timing") };
   };
   /** @param {string} sha @returns {Promise<unknown>} */
-  const readingOf = async (sha) => at(await (await plane(`/api/?op=reading&sha256=${sha}`, { headers: auth })).json(), "result");
+  const readingOf = async (sha) => at(await (await plane(`/api/?op=reading&sha256=${sha}`, { headers: { authorization: auth.authorization } })).json(), "result");
 
   /* the small file first: answered with its reading */
   const small = await acquire("fw9.pdf");
@@ -138,9 +155,9 @@ test("R120, R121 (C5a/P8): the 2.5, 8.8 and 15.9 MB PDFs are answered inside 15 
     }
     assert.equal(at(a.body, "document", "capture", "sha256"), must(FILES[name], "sha").sha, `${name}: the capture is kept`);
     assert.equal(at(a.body, "reading_pending"), true, `${name}: the reading follows`);
-    /** @type {{refused?: unknown, bundleId?: unknown}} what screens-intake's `promoteDocument` answers: `{refused}`, or `{bundleId, ...}` */
+    /** @type {unknown} what screens-intake's `promoteDocument` answers, read by member: `{refused}`, or `{bundleId, ...}` */
     const made = await CAPTURE_SCREEN.parts.promoteDocument(cs, { doc: at(a.body, "document"), title: name, locator: at(a.body, "document", "locator"), project: "" });
-    assert.equal(made.refused, undefined, JSON.stringify(made).slice(0, 300));
+    assert.equal(at(made, "refused"), undefined, JSON.stringify(made).slice(0, 300));
     pending.push(name);
   }
   /* the alarm reads them: within a minute of the plane's registering, so allow a few */

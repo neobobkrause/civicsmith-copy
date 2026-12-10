@@ -36,8 +36,12 @@ const mf = new Miniflare({
               INSTANCE_NAME: "hops-town", KNOCK_FINGERPRINT_KEY: "hops-fingerprint-key", GOVERNOR_APPETITE_PER_MIN: "600000" },
 });
 after(() => mf.dispose());
+/* the request written out member by member: an absent method is GET and absent headers are none, as `fetch` reads them */
 /** @param {string} url @param {KitInit} [init] */
-const plane = (url, init = {}) => mf.dispatchFetch(new URL(url, ORIGIN).href, init);
+const plane = (url, init = {}) => {
+  const href = new URL(url, ORIGIN).href, method = init.method ?? "GET", headers = init.headers ?? {};
+  return init.body === undefined ? mf.dispatchFetch(href, { method, headers }) : mf.dispatchFetch(href, { method, headers, body: init.body });
+};
 
 /** @type {{[op: string]: number}} today's measured calls to the object, by op */
 const CEILING = { whoami: 1, projectlist: 2, groupidentity: 3, bootstrap: 4, queue: 2 };

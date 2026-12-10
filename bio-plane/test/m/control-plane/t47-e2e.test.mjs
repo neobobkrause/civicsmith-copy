@@ -17,6 +17,7 @@ const { APP_SCREENS, GUIDE } = await import("./app-screens.mjs");
 const { OPS } = await import("../../../src/op-declarations/index.mjs");
 /** @import { Response as MfResponse } from "miniflare" */
 /** @import { Page, PageRequest } from "../interface-shell/harness.mjs" */
+/** @import { Element } from "../interface-shell/dom.mjs" */
 /** The session record the interface keeps (interface-shell R32), as `boot` takes it. @typedef {{t: string, e: number, d?: string, w?: string}} SessionRecord */
 
 /** A value the plane's door answered, read as a record by member (the plane's own answer, read back by its own tests).
@@ -48,10 +49,38 @@ const maybe = (v, k) => (v === null || v === undefined ? undefined : rec(v)[k]);
  * @returns {T}
  */
 const must = (v, what) => { if (v === null || v === undefined) throw new TypeError(`Cannot read properties of ${v} (reading '${what}')`); return v; };
-/* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
-   file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). */
-/** @param v */
-const unstated = (v) => v;
+/** A value that is there to be written to, or the TypeError setting `what` of it threw before.
+ * @template T
+ * @param {T | null | undefined} v
+ * @param {string} what
+ * @returns {T}
+ */
+const mustFor = (v, what) => { if (v === null || v === undefined) throw new TypeError(`Cannot set properties of ${v} (setting '${what}')`); return v; };
+/** A request's headers as the page or this file made them (a record by name), as the pairs `fetch` takes: each name with its value as text, as `fetch` reads it.
+ * @param {unknown} v
+ * @returns {[string, string][]}
+ */
+const headersOf = (v) => Object.entries(rec(v)).map(([name, x]) => [name, String(x)]);
+/** A request's body as the page or this file made it, as `fetch` takes it: a text or bytes as they are, none as none, and
+ *  any other value as its text, which is how `fetch` sends it.
+ * @param {unknown} v
+ * @returns {string | Uint8Array | ArrayBuffer | null}
+ */
+const bodyOf = (v) => (v === null || typeof v === "string" || v instanceof Uint8Array || v instanceof ArrayBuffer ? v : String(v));
+/* What interface-shell hands over with no kind stated, each read here in one place, as the kind its owner names in words:
+   what the page handed `fetch` for a request and the body the harness recorded of it (the page's own run-time values:
+   of no kind yet, read member by member), and its document stand-in's finders' answers (dom.mjs: `querySelector` and
+   `getElementById` answer an Element or null, `querySelectorAll` a list of Elements). */
+/** @param {PageRequest} r @returns {unknown} */
+const sentInit = (r) => r.init;
+/** @param {PageRequest} r @returns {unknown} */
+const sentBody = (r) => r.body;
+/** @param {Element} root @param {string} sel @returns {Element | null} */
+const find = (root, sel) => root.querySelector(sel);
+/** @param {Element} root @param {string} sel @returns {Element[]} */
+const findAll = (root, sel) => root.querySelectorAll(sel);
+/** @param {Page} p @param {string} id @returns {Element | null} */
+const byId = (p, id) => p.doc.getElementById(id);
 
 const SRC = fileURLToPath(new URL("../../../src/plane/index.mjs", import.meta.url));
 const ADM = "adm-e2e47-0123456789abcdef", PASSWORD = "the founder's long password, T47";
@@ -76,8 +105,8 @@ async function toPlane(url, init = {}) {
   let body = get(init, "body");
   if (body instanceof Blob) body = new Uint8Array(await body.arrayBuffer());
   /* the page's headers and body, handed on as the page made them: interface-shell states no kind for its `init` */
-  return body === undefined ? mf.dispatchFetch(u.href, { method: String(get(init, "method") || "GET"), headers: unstated(get(init, "headers") || {}) })
-    : mf.dispatchFetch(u.href, { method: String(get(init, "method") || "GET"), headers: unstated(get(init, "headers") || {}), body: unstated(body) });
+  return body === undefined ? mf.dispatchFetch(u.href, { method: String(get(init, "method") || "GET"), headers: headersOf(get(init, "headers") || {}) })
+    : mf.dispatchFetch(u.href, { method: String(get(init, "method") || "GET"), headers: headersOf(get(init, "headers") || {}), body: bodyOf(body) });
 }
 /* The shell harness's answer shape (`{status, json}`, or bytes) from a real answer of the plane. */
 /** @param {MfResponse} res */
@@ -87,7 +116,7 @@ async function answerOf(res) {
   return { status: res.status, bytes: new Uint8Array(await res.arrayBuffer()), type };
 }
 /* Every op the door declares, answered by the plane: the booted page's whole world is the real one. */
-const real = Object.fromEntries(Object.keys(OPS).map((op) => [op, async (/** @type {PageRequest} */ req) => answerOf(await toPlane(req.url, req.init))]));
+const real = Object.fromEntries(Object.keys(OPS).map((op) => [op, async (/** @type {PageRequest} */ req) => answerOf(await toPlane(req.url, sentInit(req)))]));
 /** @param {string | Uint8Array} s @returns {string} */
 const sha = (s) => createHash("sha256").update(s).digest("hex");
 
@@ -139,8 +168,8 @@ async function run(p, rounds) {
   }
 }
 /** @param {Page} p */
-const main = (p) => p.doc.getElementById("cs-main");
-/** @param {{textContent: string} | null} el an element of the page (interface-shell's document stand-in), read for its text */
+const main = (p) => byId(p, "cs-main");
+/** @param {Element | null} el an element of the page (interface-shell's document stand-in), read for its text */
 const text = (el) => (el ? el.textContent : "").replace(/\s+/g, " ").trim();
 /** @param {PageRequest} r */
 const bearer = (r) => r.headers.Authorization || r.headers.authorization || "";
@@ -157,6 +186,9 @@ const answered = (p, op) => {
 const file = (path, t) => ({ path, text: t, bytes: Buffer.byteLength(t), sha256: sha(t) });
 const stamp = () => new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
 let keys = 0;
+/* a label no other file of this run carries: a count, in the form the clock's reading had (thirteen digits) */
+let serials = 1700000000000;
+const serial = () => ++serials;
 /** @param {string} at */
 const snapKey = (at) => `${at.replace(/[-:]/g, "")}_e2e47${String(++keys).padStart(3, "0")}`;
 
@@ -210,12 +242,12 @@ test("R81 end to end: Home draws the group's projects from the real `projectlist
   /* the wait is on the busy project's own row, the thing asserted below (not any "2 questions" on the page), bounded generously */
   /* a project is referenced more than once on Home (a "Last change" line names it too): its ROW is the reference whose
      container draws the stage ladder, which only a project row does (screens-daily R8) */
-  /** @param a an element of the page: interface-shell's document stand-in, whose element kind it leaves unstated */
-  const containerOf = (a) => a.closest(".cs-row") || a.parentElement.parentElement;
+  /** @param {Element} a an element of the page (interface-shell's document stand-in) */
+  const containerOf = (a) => a.closest(".cs-row") || must(a.parentElement, "parentElement").parentElement;
   /* an id is matched as `includes` and `encodeURIComponent` read it: as text */
   /** @param {unknown} id */
-  const rowOf = (id) => main(p).querySelectorAll("a").find((a) => ((a.getAttribute("href") || "").includes(encodeURIComponent(String(id))) || (a.getAttribute("href") || "").includes(String(id)))
-    && containerOf(a).querySelector('[data-ladder="stage"]'));
+  const rowOf = (id) => findAll(must(main(p), "querySelectorAll"), "a").find((a) => ((a.getAttribute("href") || "").includes(encodeURIComponent(String(id))) || (a.getAttribute("href") || "").includes(String(id)))
+    && find(must(containerOf(a), "querySelector"), '[data-ladder="stage"]'));
   /** @param {unknown} id */
   const rowTextOf = (id) => { const a = rowOf(id); return a ? text(containerOf(a)) : ""; };
   assert.ok(await until(p, () => /2 questions/.test(rowTextOf(busy)), 90000), "the busy project's count is drawn in its row: " + rowTextOf(busy)
@@ -227,7 +259,7 @@ test("R81 end to end: Home draws the group's projects from the real `projectlist
   assert.equal(listedRows.length, 1, "the roster is read once for the load");
   const m = main(p);
   /** @param {unknown} id */
-  const row = (id) => rowOf(id) ?? m.querySelectorAll("a").find((a) => (a.getAttribute("href") || "").includes(encodeURIComponent(String(id))) || (a.getAttribute("href") || "").includes(String(id)));
+  const row = (id) => rowOf(id) ?? findAll(must(m, "querySelectorAll"), "a").find((a) => (a.getAttribute("href") || "").includes(encodeURIComponent(String(id))) || (a.getAttribute("href") || "").includes(String(id)));
   /** @type {[unknown, string][]} */
   const named = [[busy, "The dark streets"], [quiet, "The library hours"]];
   for (const [id, title] of named) {
@@ -236,11 +268,11 @@ test("R81 end to end: Home draws the group's projects from the real `projectlist
     assert.match(text(a), new RegExp(title));
   }
   /** @param {unknown} id */
-  const rowText = (id) => { const r = row(id).closest(".cs-row") || row(id).parentElement.parentElement; return text(r); };
+  const rowText = (id) => { const r = must(row(id), "closest").closest(".cs-row") || must(must(row(id), "parentElement").parentElement, "parentElement").parentElement; return text(r); };
   assert.match(rowText(busy), /2 questions/, "the busy project's two questions");
   /* screens-daily R21 (DEC-219 (3)): no reading at zero, so the quiet project's row draws no count (and none says 'loading' or 'failed') */
   assert.doesNotMatch(rowText(quiet), /\bquestions?\b/i, "the quiet project's row draws no count at zero");
-  assert.ok(m.querySelectorAll('[data-ladder="stage"]').length >= 2, "each row draws its stage");
+  assert.ok(findAll(must(m, "querySelectorAll"), '[data-ladder="stage"]').length >= 2, "each row draws its stage");
   /* control: the same read with no session sees no project (the projects are the session's) */
   const bare = await (await toPlane("/api/?op=projectlist")).json();
   assert.equal(JSON.stringify(bare).includes(String(busy)), false, JSON.stringify(bare).slice(0, 300));
@@ -257,30 +289,30 @@ test("R81 end to end: a wizard started from one of Home's front doors: the doors
   assert.ok(script && get(script, "version"), JSON.stringify(get(offered, "result", "scripts")).slice(0, 300));
 
   const p = await appAt("/app");
-  await until(p, () => p.byOp("startfrom").length > 0 && main(p).querySelector('[data-front="doors"] [data-door]'));
+  await until(p, () => p.byOp("startfrom").length > 0 && find(must(main(p), "querySelector"), '[data-front="doors"] [data-door]'));
   answered(p, "startfrom");
   const m = main(p);
-  const doors = m.querySelector('[data-front="doors"]');
+  const doors = find(must(m, "querySelector"), '[data-front="doors"]');
   assert.ok(doors, "Home draws its front doors");
-  const at = doors.querySelector(`[data-door="${get(door, "door")}"]`);
+  const at = find(doors, `[data-door="${get(door, "door")}"]`);
   assert.ok(at, `the ${get(door, "door")} door is drawn`);
   /* screens-daily R9, R40 (T50): a door is a button that starts directly, pressing it sends `startfrom` for it and opens its
      offer in place; the door's scripts are drawn in that offer, so the door is pressed first */
-  const doorButton = at.querySelectorAll('button[data-act="startfrom"]').find((b) => !b.getAttribute("data-script"));
+  const doorButton = findAll(at, 'button[data-act="startfrom"]').find((b) => !b.getAttribute("data-script"));
   assert.ok(doorButton, "the door is a control");
   await p.click(doorButton);
-  await until(p, () => main(p).querySelector(`[data-door="${get(door, "door")}"][data-open="true"]`));
-  const button = main(p).querySelector(`[data-door="${get(door, "door")}"]`).querySelectorAll('button[data-act="startfrom"]')
+  await until(p, () => find(must(main(p), "querySelector"), `[data-door="${get(door, "door")}"][data-open="true"]`));
+  const button = findAll(must(find(must(main(p), "querySelector"), `[data-door="${get(door, "door")}"]`), "querySelectorAll"), 'button[data-act="startfrom"]')
     .find((b) => b.getAttribute("data-script") === SCRIPT);
   assert.ok(button, "the open door's script is a control");
   /* control: before the press, no wizard runs and no script was read */
   assert.equal(p.byOp("wizardread").length, 0);
-  assert.equal(p.root().querySelector('[data-guide-state="running"]'), null, "no wizard runs before the press");
+  assert.equal(find(p.root(), '[data-guide-state="running"]'), null, "no wizard runs before the press");
   const startfromBefore = p.byOp("startfrom").length;
   const startfromPosts = p.byOp("startfrom").filter((r) => r.method === "POST").length;
 
   await p.click(button);
-  await until(p, () => p.root().querySelector('[data-guide-state="running"]') && p.byOp("wizardprogress").length > 0);
+  await until(p, () => find(p.root(), '[data-guide-state="running"]') && p.byOp("wizardprogress").length > 0);
   /* screens-daily R23: a script is started by the shell's `cs.wizard`; the press sends no act of its own. Home may read the
      doors again as it redraws (a GET), but no `startfrom` is ever a POST */
   assert.equal(p.byOp("startfrom").filter((r) => r.method === "POST").length, startfromPosts, "the script button sends no act of its own");
@@ -289,7 +321,7 @@ test("R81 end to end: a wizard started from one of Home's front doors: the doors
   assert.equal(must(read, "query").query.script, SCRIPT);
   assert.equal(String(must(read, "query").query.version), String(get(script, "version")));
   const counted = answered(p, "wizardprogress");
-  assert.ok(counted.some((r) => r.body && get(r.body, "script") === SCRIPT && get(r.body, "event") === "start"), JSON.stringify(counted.map((r) => r.body)));
+  assert.ok(counted.some((r) => sentBody(r) && get(sentBody(r), "script") === SCRIPT && get(sentBody(r), "event") === "start"), JSON.stringify(counted.map((r) => sentBody(r))));
   assert.ok(counted.every((r) => r.method === "POST"));
   /* the plane answered the read and the count */
   /* the version handed to the address as `encodeURIComponent` reads it: as text */
@@ -297,16 +329,16 @@ test("R81 end to end: a wizard started from one of Home's front doors: the doors
   assert.equal(get(readBack, "ok"), true, JSON.stringify(readBack).slice(0, 300));
   const steps = listOf(get(readBack, "result", "version", "steps"));
   assert.ok(steps.length > 0);
-  const guide = p.root().querySelector('[data-guide-state="running"]');
+  const guide = find(p.root(), '[data-guide-state="running"]');
   assert.ok(guide, "the guide runs in the dock: " + text(p.root()).slice(0, 400));
   assert.ok(guide.closest('[data-panel="guide"]'), "drawn in the dock's guide panel");
   assert.match(text(guide), new RegExp(`1\\D+${steps.length}`), "step 1 of the script's steps");
   assert.match(p.location.pathname, new RegExp(`^/app/${get(steps[0], "screen") === "finder" ? "find" : get(steps[0], "screen")}`), "the step's screen is open");
   /* control: Stop sends nothing and the guide is gone */
   const n = p.requests.length;
-  await p.click(guide.querySelector('[data-guide="stop"]'));
+  await p.click(find(guide, '[data-guide="stop"]'));
   await run(p, 5);
-  assert.equal(p.root().querySelector('[data-guide-state="running"]'), null);
+  assert.equal(find(p.root(), '[data-guide-state="running"]'), null);
   assert.equal(p.requests.slice(n).filter((r) => r.method === "POST").length, 0, "stopping sends nothing");
 });
 
@@ -320,25 +352,25 @@ test("R81 end to end: the doorbell's page at `/app/doorbell`, booted with no ses
   /* every answer the knock is given, as the plane gave it */
   /** @type {unknown[]} */
   const knocks = [];
-  const plane = { ...real, knock: async (/** @type {PageRequest} */ req) => { const a = await answerOf(await toPlane(req.url, req.init)); knocks.push(a); return a; } };
+  const plane = { ...real, knock: async (/** @type {PageRequest} */ req) => { const a = await answerOf(await toPlane(req.url, sentInit(req))); knocks.push(a); return a; } };
   const p = await boot({ screens: APP_SCREENS, guide: GUIDE, html, session: null, path: "/app/doorbell", plane });
-  await until(p, () => main(p) && main(p).querySelector('button[data-act="knock"]') && p.doc.getElementById("db-file")
+  await until(p, () => main(p) && find(must(main(p), "querySelector"), 'button[data-act="knock"]') && byId(p, "db-file")
     && /e2e-town-47/.test(text(main(p))));
   assert.equal(p.byOp("whoami").length, 0, "no session read on the public frame");
   assert.match(text(main(p)), /e2e-town-47/, "headed by the group's public name, read from the real plane");
 
-  const bytes = new TextEncoder().encode("Inspection sheets for 2026, unique " + Date.now());
+  const bytes = new TextEncoder().encode("Inspection sheets for 2026, unique " + serial());
   const digest = sha(bytes);
-  p.doc.getElementById("db-file").files = [{ name: "sheets.pdf", size: bytes.length, type: "application/pdf",
+  mustFor(byId(p, "db-file"), "files").files = [{ name: "sheets.pdf", size: bytes.length, type: "application/pdf",
     arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length) }];
   const NOTE = "The inspection sheets the city did not publish.";
-  p.doc.getElementById("db-note").value = NOTE;
-  const b = main(p).querySelector('button[data-act="knock"]');
+  mustFor(byId(p, "db-note"), "value").value = NOTE;
+  const b = find(must(main(p), "querySelector"), 'button[data-act="knock"]');
   await p.click(b);
-  const slot = p.root().querySelector(`[data-slot="${b.getAttribute("data-ai")}"]`);
-  const yes = slot && slot.querySelector('[data-shell="confirm"]');
+  const slot = find(p.root(), `[data-slot="${must(b, "getAttribute").getAttribute("data-ai")}"]`);
+  const yes = slot && find(slot, '[data-shell="confirm"]');
   if (yes) await p.click(yes);
-  await until(p, () => knocks.length > 0 && main(p).querySelector("[data-received]"));
+  await until(p, () => knocks.length > 0 && find(must(main(p), "querySelector"), "[data-received]"));
 
   const sent = p.byOp("knock");
   assert.equal(sent.length, 1, "the knock was sent once");
@@ -349,13 +381,13 @@ test("R81 end to end: the doorbell's page at `/app/doorbell`, booted with no ses
   assert.equal(bearer(k), "", "the knock carries no Authorization header");
   assert.equal(JSON.stringify(k).includes(must(session, "t").t), false, "the founder's token is in no part of the knock");
   for (const r of p.requests) assert.equal(bearer(r), "", `${r.op}: no credential on the public frame`);
-  assert.equal(get(k.body, "contentB64"), Buffer.from(bytes).toString("base64"), "the file's bytes, whole");
-  assert.equal(get(k.body, "note"), NOTE);
+  assert.equal(get(sentBody(k), "contentB64"), Buffer.from(bytes).toString("base64"), "the file's bytes, whole");
+  assert.equal(get(sentBody(k), "note"), NOTE);
   assert.equal(knocks.length, 1);
   assert.equal(get(knocks[0], "status"), 200, JSON.stringify(knocks[0]).slice(0, 400));
   assert.equal(get(knocks[0], "json", "ok"), true, JSON.stringify(knocks[0]).slice(0, 400));
   assert.notEqual(maybe(get(knocks[0], "json", "result"), "ok"), false, JSON.stringify(knocks[0]).slice(0, 400));
-  assert.ok(main(p).querySelector("[data-received]"), "the page says it was received");
+  assert.ok(find(must(main(p), "querySelector"), "[data-received]"), "the page says it was received");
 
   /* read back through the plane, as the founder: the inbox holds it, its digest the file's and its note the knocker's */
   const inbox = await asFounder("/api/?op=inbox");

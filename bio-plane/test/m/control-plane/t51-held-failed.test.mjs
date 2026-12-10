@@ -15,8 +15,8 @@ import { fileURLToPath } from "node:url";
 import { Miniflare } from "miniflare";
 import { CAPTURE_SCREEN } from "../../../src/screens-intake/capture.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
-/** @import { RequestInit, Request as MfRequest } from "miniflare" */
-/** @import { ScreenCall } from "./r8-kit.mjs" */
+/** @import { Request as MfRequest } from "miniflare" */
+/** @import { ScreenCall, KitInit } from "./r8-kit.mjs" */
 
 /** A member's sign-in as the door's requests carry it. @typedef {{authorization: string}} SignIn */
 
@@ -98,8 +98,12 @@ const mf = new Miniflare({
   },
 });
 after(() => mf.dispose());
-/** @param {string} url @param {RequestInit} [init] */
-const plane = (url, init = {}) => mf.dispatchFetch(new URL(url, ORIGIN).href, init);
+/* the request written out member by member: an absent method is GET and absent headers are none, as `fetch` reads them */
+/** @param {string} url @param {KitInit} [init] */
+const plane = (url, init = {}) => {
+  const href = new URL(url, ORIGIN).href, method = init.method ?? "GET", headers = init.headers ?? {};
+  return init.body === undefined ? mf.dispatchFetch(href, { method, headers }) : mf.dispatchFetch(href, { method, headers, body: init.body });
+};
 
 /** @returns {Promise<SignIn>} */
 async function founder() {
@@ -131,9 +135,9 @@ test("R117 (C5b, through the door, the real plane): a document promoted with a r
   const readingOf = async (sha) => get(await (await plane(`/api/?op=reading&sha256=${sha}`, { headers: { authorization: auth.authorization } })).json(), "result");
   /** @param {unknown} a an acquire's answer, or a document as one carries it @param {string} title */
   const promote = async (a, title) => {
-    /** @type {{refused?: unknown, bundleId?: unknown}} what screens-intake's `promoteDocument` answers: `{refused}`, or `{bundleId, ...}` */
+    /** @type {unknown} what screens-intake's `promoteDocument` answers, read by member: `{refused}`, or `{bundleId, ...}` */
     const made = await CAPTURE_SCREEN.parts.promoteDocument(cs, { doc: get(a, "document"), title, locator: get(a, "document", "locator"), project: "" });
-    assert.equal(made.refused, undefined, JSON.stringify(made).slice(0, 400));
+    assert.equal(get(made, "refused"), undefined, JSON.stringify(made).slice(0, 400));
   };
 
   /* the starting state: a record promoted in round 2, with the reading the old build made of a capture it could not assemble (R-OLD: since R120 a

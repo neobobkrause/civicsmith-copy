@@ -15,8 +15,8 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { Miniflare } from "miniflare";
 import { CAPTURE_SCREEN } from "../../../src/screens-intake/capture.mjs";
-/** @import { RequestInit, Request as MfRequest } from "miniflare" */
-/** @import { ScreenCall } from "./r8-kit.mjs" */
+/** @import { Request as MfRequest } from "miniflare" */
+/** @import { ScreenCall, KitInit } from "./r8-kit.mjs" */
 
 /** A member's sign-in as the door's requests carry it. @typedef {{authorization: string}} SignIn */
 
@@ -44,6 +44,9 @@ const ADM = "adm-r5press-0123456789abcdef", PASSWORD = "the founder's long passw
 const sha = (b) => createHash("sha256").update(b).digest("hex");
 /** @param {number} ms @returns {Promise<void>} */
 const later = (ms) => new Promise((r) => setTimeout(r, ms));
+/* a label no other document of this run carries: a count, in the form the clock's reading had (thirteen digits) */
+let serials = 1700000000000;
+const serial = () => ++serials;
 /** @param {string} t @returns {Uint8Array} */
 const te = (t) => new TextEncoder().encode(t);
 
@@ -97,8 +100,12 @@ const mf = new Miniflare({
   },
 });
 after(() => mf.dispose());
-/** @param {string} url @param {RequestInit} [init] */
-const plane = (url, init = {}) => mf.dispatchFetch(new URL(url, ORIGIN).href, init);
+/* the request written out member by member: an absent method is GET and absent headers are none, as `fetch` reads them */
+/** @param {string} url @param {KitInit} [init] */
+const plane = (url, init = {}) => {
+  const href = new URL(url, ORIGIN).href, method = init.method ?? "GET", headers = init.headers ?? {};
+  return init.body === undefined ? mf.dispatchFetch(href, { method, headers }) : mf.dispatchFetch(href, { method, headers, body: init.body });
+};
 
 /** @type {SignIn | null} */
 let authOnce = null;
@@ -143,15 +150,15 @@ async function acquire(auth, locator) {
 }
 /** @param {SignIn} auth @param {unknown} a the acquire's answer @param {string} title */
 async function promote(auth, a, title) {
-  /** @type {{refused?: unknown, bundleId?: unknown}} what screens-intake's `promoteDocument` answers: `{refused}`, or `{bundleId, ...}` */
+  /** @type {unknown} what screens-intake's `promoteDocument` answers, read by member: `{refused}`, or `{bundleId, ...}` */
   const made = await CAPTURE_SCREEN.parts.promoteDocument(screenCall(auth), { doc: get(a, "document"), title, locator: get(a, "document", "locator"), project: "" });
-  assert.equal(made.refused, undefined, JSON.stringify(made).slice(0, 400));
+  assert.equal(get(made, "refused"), undefined, JSON.stringify(made).slice(0, 400));
 }
 /** @param {SignIn} auth @param {string} digest */
 const owedOf = async (auth, digest) => JSON.stringify(await (await plane(`/api/?op=owedwork&sha=${digest}`, { headers: { authorization: auth.authorization } })).json());
 
 /* the 16 MB, 1,300-page capture is made once: the cases follow one another on one document, as the member's presses do */
-const WORDS = `R125 the council adopted the budget resolution ${Date.now()}`;
+const WORDS = `R125 the council adopted the budget resolution ${serial()}`;
 const big = pdfPages(WORDS, 1300, 16);
 const BIG = sha(big);
 const BIG_NAME = "r125-press-big.pdf";
@@ -208,7 +215,7 @@ test("R125 (the alarm reads it): `op=reading` of the 16 MB document has the PDF'
 
 test("R117 (control: a 1 MB PDF captured twice): the second capture is still read inline", { timeout: 600000 }, async () => {
   const auth = await founder();
-  const small = pdfPages(`R117 control the clerk filed the notice ${Date.now()}`, 3, 1);
+  const small = pdfPages(`R117 control the clerk filed the notice ${serial()}`, 3, 1);
   const name = "r117-press-small.pdf";
   served = new Map([...served, [name, small]]);
   const first = await acquire(auth, `https://www.example.gov/files/${name}`);

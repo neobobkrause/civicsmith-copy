@@ -43,7 +43,10 @@ function pageOf(size, tag) {
   chunks.push(TAIL);
   return te(chunks.join(""));
 }
-const stamp = () => `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
+/* a label no other document of this run carries: a count, in the form the clock's reading had (thirteen digits) */
+let serials = 1700000000000;
+const serial = () => ++serials;
+const stamp = () => `${serial()}-${Math.floor(Math.random() * 1e6)}`;
 
 /** @param {Auth} auth @param {string} label @param {number} size */
 async function pressed(auth, label, size) {
@@ -59,9 +62,9 @@ async function pressed(auth, label, size) {
 /* the member's own act: the document the answer carries is filed as the capture screen files it, and the reading follows the entry (control-plane R123) */
 /** @param {Auth} auth @param {unknown} doc @param {string} locator @param {string} title @returns {Promise<void>} */
 async function fileIt(auth, doc, locator, title) {
-  /** @type {{refused?: unknown, bundleId?: unknown}} what screens-intake's `promoteDocument` answers: `{refused}`, or `{bundleId, ...}` */
+  /** @type {unknown} what screens-intake's `promoteDocument` answers, read by member: `{refused}`, or `{bundleId, ...}` */
   const made = await CAPTURE_SCREEN.parts.promoteDocument(kit.screenCall(auth), { doc, title, locator, project: "" });
-  assert.equal(made.refused, undefined, "filed: " + JSON.stringify(made).slice(0, 400));
+  assert.equal(at(made, "refused"), undefined, "filed: " + JSON.stringify(made).slice(0, 400));
 }
 /* the reading by digest, waited for until the ledger has ended it */
 /** @param {Auth} auth @param {string} digest @param {number} [ms] @returns {Promise<unknown>} */
