@@ -28,7 +28,7 @@ const gradeOf = (op) => Object.hasOwn(RUNGS, op) ? RUNGS[op] : Object.hasOwn(RUN
 const isRead = (op) => typeof NON_ACTS[op] === "string" && NON_ACTS[op].startsWith("read: ");
 /** @param {readonly string[]} ops */
 const notMachine = (ops) => assert.deepEqual(ops.filter((op) => Object.hasOwn(MACHINE_REFUSALS, op)), []);
-/** @param {{readonly [op: string]: string}} ops */
+/** @param {object} ops each op written to its grade */
 const grades = (ops) => Object.fromEntries(Object.keys(ops).map((op) => [op, gradeOf(op)]));
 
 /* ---- R6 ------------------------------------------------------------------------------------------------------------ */

@@ -39,8 +39,8 @@ const SENTENCE = "a fixture sentence that no list holds";
 
 /** An owner's row, with the members a case adds or changes.
  *  @param {string} weight @param {string} description
- *  @param {{readonly refusal?: string, readonly mutating?: boolean, readonly machineRefusal?: string, readonly consequence?: string,
- *           readonly stamps?: readonly string[], readonly needs?: object, readonly machineClasses?: readonly string[]}} [extra] */
+ *  @param {{refusal?: string, mutating?: boolean, machineRefusal?: string, consequence?: string,
+ *           stamps?: readonly string[], needs?: object, machineClasses?: readonly string[]}} [extra] */
 const row = (weight, description, extra = {}) => ({
   classes: ["member"], mutating: weight !== "read", weight, description, fields: { accepts: [], requires: [] }, ...extra,
 });
