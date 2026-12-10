@@ -232,7 +232,11 @@ export async function knockOp(req, env, store, { json, requiredArgument, storeSi
                            now: Date.now() }) })));
   /* REC-52: a store that did not answer is silence, never a rate refusal: 429 would tell a stranger they knocked
      too often when nobody counted. R24: the store's own refusal is relayed at its status, never as that silence. */
-  const unanswered = relayUnanswered(out, "knock", { json, storeSilent, storeRefusal });
+  /** @type {*} what is handed to capture's `relayUnanswered`, left unstated: capture states `Answered.result` without the null a
+      store envelope may carry (which `relayUnanswered` never reads), and its `JsonFn`, `StoreSilentFn` and `StoreRefusalFn` where this
+      module states the control plane's parts as it reads them (ARCH: a conversion leaves unstated what a provider cannot yet take) */
+  const relayed = { out, helpers: { json, storeSilent, storeRefusal } };
+  const unanswered = relayUnanswered(relayed.out, "knock", relayed.helpers);
   if (unanswered) return unanswered;
   /** @type {KnockReply} */
   const rec = out.result || {};

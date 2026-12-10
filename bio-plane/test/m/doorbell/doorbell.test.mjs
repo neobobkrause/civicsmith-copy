@@ -66,6 +66,7 @@ function pulledOf(answer) {
 
 test("R1 R11: anyone may knock with no account; an accepted knock answers 200 with the digest, the length and the sentence", async () => {
   const { send, rows, b } = setup();
+  assert.ok(b);
   const r = await send(knock({ contentText: "a tip", note: "n", contact: "c" }));
   assert.equal(r.status, 200);
   assert.deepEqual(Object.keys(r.body).sort(), ["bytes", "knockId", "ok", "pseudonym", "received", "sha256"]);
@@ -96,6 +97,7 @@ test("R11 (N247): the store's answer is opened only through the control plane's 
 
 test("R10 R19: knock is a POST; the refusals are tried in order and a refused knock writes no row, stores no bytes, counts in no window, and is counted in the tally alone", async () => {
   const { send, rows, b, st } = setup();
+  assert.ok(b);
   assert.equal((await send(knock(null, { method: "GET" }))).status, 405);
   assert.deepEqual([st.calls.length, tallied(rows)], [0, 0], "a method other than POST is not a knock and is not counted");
   /* envelope before JSON: an oversize body that is also not JSON */
@@ -144,7 +146,7 @@ test("R2 R4: the per-source limit of 5, by a two-bucket estimate counted with th
   for (let i = 0; i < 5; i++) if ((await c.knock({ content: `f${i}`, sourceAddress: "3.3.3.3", now: t1 + W + 1 })).ok) admitted++;
   assert.ok(admitted <= 1, `the carried estimate holds the burst to the limit, not twice it (admitted ${admitted} more)`);
   /* the prune keeps the previous bucket */
-  assert.ok(rows(`SELECT bucket FROM knock_rate`).some((x) => x.bucket.endsWith(`:${Math.floor((t1 + W - 1) / W)}`)));
+  assert.ok(rows(`SELECT bucket FROM knock_rate`).some((x) => String(x.bucket).endsWith(`:${Math.floor((t1 + W - 1) / W)}`)));
   const { send } = setup();
   for (let i = 0; i < 5; i++) await send(knock({ contentText: `q${i}` }));
   const op = await send(knock({ contentText: "q6" }));
@@ -287,6 +289,7 @@ test("R9: a C-85 translation is the row's sentence, names no figure, says the gr
 
 test("R3: one inbox row with the bounded note and contact and the bytes under bio/inbox/<digest>; members resolve with who, when and their reason; BAD_STATUS", async () => {
   const { c, rows, b } = setup();
+  assert.ok(b);
   const before = rows(`SELECT name FROM sqlite_master WHERE type='table'`).map((r) => r.name).filter((t) => !["inbox", "knock_rate", "knock_key"].includes(t))
     .map((t) => [t, JSON.stringify(rows(`SELECT * FROM ${t}`))]);
   const k = accepted(await c.knock({ content: "hello", note: "n".repeat(3000), contact: "c".repeat(400), sourceAddress: "5.5.5.5" }));
@@ -294,7 +297,7 @@ test("R3: one inbox row with the bounded note and contact and the bytes under bi
     .map((t) => [t, JSON.stringify(rows(`SELECT * FROM ${t}`))]);
   assert.deepEqual(after, before, "nothing else changes: not a capture, not a bundle");
   const r = rows(`SELECT * FROM inbox`)[0];
-  assert.deepEqual([r.knock_id, r.sha256, r.bytes, r.note.length, r.contact.length, r.status, r.in_r2], [k.knockId, sha("hello"), 5, 2000, 300, "new", 1]);
+  assert.deepEqual([r.knock_id, r.sha256, r.bytes, String(r.note).length, String(r.contact).length, r.status, r.in_r2], [k.knockId, sha("hello"), 5, 2000, 300, "new", 1]);
   assert.ok(b.held.has(`bio/inbox/${sha("hello")}`));
   assert.equal(page(c.inboxList("new")).inbox.length, 1);
   assert.equal(accepted(c.inboxGet(k.knockId)).item.sha256, sha("hello"));
@@ -337,6 +340,7 @@ test("R3 (K383): a knock id no knock answers to, read or resolved, is NO_SUCH_KN
 
 test("R11: the answer comes only after the bytes are held, and when they cannot be stored the knock fails and leaves no row", async () => {
   const { send, rows, b } = setup();
+  assert.ok(b);
   b.failPut = true;
   const r = await send(knock({ contentText: "cannot store" }));
   assert.ok(r.status >= 500); assert.equal(r.body.ok, false);

@@ -23,13 +23,20 @@ function documented(answer) {
   return assert.fail("expected a pull with its document");
 }
 
+/** A provider's answer, or a value past its stated kind, read as it is: its kind left unstated until the provider takes what this file
+ *  hands or reads (ARCH: a conversion leaves unstated what a provider cannot yet take). @param v */
+const unstated = (v) => v;
+
 /* provenance R4 as the doorbell reaches it: the register row, only while its bundle exists. */
 function setup() {
   const b = bucket();
   const f = fresh({ evidence: b, env: { INSTANCE_NAME: "inst" } });
   /* the doorbell's provenance is capture's (doorbellOf, R25): the stand-in capture's fixture made, reached through its own handle */
-  f.cap.provenance.homeOf = homeOfOver({ host: f.ctx, record: f.core }).homeOf;
-  return { ...f, b, prov: f.cap.provenance };
+  const prov = f.prov;
+  assert.ok(prov);
+  /* capture's stand-in states no `homeOf` a test may lay on it, and its storage's rows end as provenance's host does not state */
+  unstated(prov).homeOf = homeOfOver(unstated({ host: f.ctx, record: f.core })).homeOf;
+  return { ...f, b, prov };
 }
 const everything = (rows) => rows(`SELECT name FROM sqlite_master WHERE type='table'`).map((r) => r.name)
   .map((t) => [t, JSON.stringify(rows(`SELECT * FROM ${t}`))]);
