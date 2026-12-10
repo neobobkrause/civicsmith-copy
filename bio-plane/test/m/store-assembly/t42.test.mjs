@@ -31,6 +31,7 @@ import { pageRefusal } from "../../../../pdf-worker/test/pdf-pixels-fixtures.mjs
 import { word } from "../../../src/setup-words/index.mjs";
 /** @import { AssemblyHost } from "../../../src/store-assembly/assemble.mjs" */
 /** @import { RecordCore } from "../../../src/record-core/index.mjs" */
+/** @import { PageRendered, Refusal as PixelRefusal } from "../../../../pdf-worker/src/pagepixels.mjs" */
 
 /** An answer read member by member. @typedef {{readonly [member: string]: unknown}} Fields */
 /** A list the test reads. @typedef {readonly unknown[]} Items */
@@ -61,12 +62,10 @@ const text = (v) => {
   if (typeof v !== "string") throw new TypeError("not a text");
   return v;
 };
-/** @template {{ok: boolean}} S @param {S} v @returns {v is S & {ok: true}} */
-const isOk = (v) => v.ok === true;
-/** An answer the test reads as its success: its refusal is a TypeError here, as reading what it lacks would be.
- *  @template {{ok: boolean}} S @param {S} v @returns {S & {ok: true}} */
+/** pdf-pixels' rendered page as the test reads it: its refusal is a TypeError here, as reading its bytes would be.
+ *  @param {PageRendered | PixelRefusal} v @returns {PageRendered} */
 const granted = (v) => {
-  if (!isOk(v)) throw new TypeError("refused");
+  if (v.ok !== true) throw new TypeError(`refused: ${v.reason}`);
   return v;
 };
 /** The module that declared table `t` to purge, as record-core's refusal of a probe's declaration names it.

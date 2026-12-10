@@ -13,7 +13,7 @@ import { publicReadOf } from "../../../src/public-read/index.mjs";
 import { networkNoticesOf } from "../../../src/network-notices/index.mjs";
 import { docketOf, docketOps, DOCKET_TABLES } from "../../../src/docket/index.mjs";
 import { CASE_CARRIAGE_MARK_TABLES, CASE_CARRIAGE_DOCUMENT_TABLES } from "../../../src/case-carriage/index.mjs";
-/** @import { AssemblyHost, RouteMap } from "../../../src/store-assembly/assemble.mjs" */
+/** @import { AssemblyHost } from "../../../src/store-assembly/assemble.mjs" */
 /** @import { RecordCore } from "../../../src/record-core/index.mjs" */
 
 /** An answer read member by member. @typedef {{readonly [member: string]: unknown}} Fields */
@@ -143,9 +143,7 @@ test("R13, R6: every op of docket's map is in the route map and answers through 
   for (const op of ops) {
     const path = `${op}?viewer=member:nobody&author=member:nobody&by=member:nobody&case=CASE-none&entry=DKT-none`;
     const res = await x.fetch(`/${path}`, { method: "POST", body: "{}" });
-    /** @type {RouteMap} */
-    const arms = docketOps(docketOf(twin.ctx), new URL(`http://do/${path}`), {});
-    const direct = await must(arms[op], op)();
+    const direct = await docketOps(docketOf(twin.ctx), new URL(`http://do/${path}`), {})[op]();
     assert.equal(res.status, 200, op);
     assert.deepEqual(JSON.parse(mask(await res.text())), JSON.parse(mask(JSON.stringify({ ok: true, result: direct }))), op);
   }

@@ -24,7 +24,8 @@ import { caseAccountOf, caseAccountOps } from "../../../src/case-account/index.m
 import { localFactsOf, localFactsOps } from "../../../src/local-facts/index.mjs";
 import { untestedLabel, partRefusal } from "../../../src/run-rules/index.mjs";
 /** @import { FixtureStore } from "./fixture.mjs" */
-/** @import { AssemblyEnv, RouteMap } from "../../../src/store-assembly/assemble.mjs" */
+/** @import { AssemblyEnv } from "../../../src/store-assembly/assemble.mjs" */
+/** @import { Refusal as AiRefusal, ReferenceState } from "../../../src/ai-accounts/index.mjs" */
 
 /** An answer read member by member. @typedef {{readonly [member: string]: unknown}} Fields */
 /** A list the test reads. @typedef {readonly unknown[]} Items */
@@ -62,13 +63,11 @@ const text = (v) => {
   return v;
 };
 /** An account's state as the test reads it: its refusal is a TypeError here, as reading its subscription would be.
- *  @template {{ok: boolean}} S @param {S} v @returns {S & {ok: true}} */
+ *  @param {AiRefusal | ReferenceState} v @returns {ReferenceState} */
 const granted = (v) => {
-  if (!isOk(v)) throw new TypeError("refused");
+  if (v.ok !== true) throw new TypeError(`refused: ${v.reason}`);
   return v;
 };
-/** @template {{ok: boolean}} S @param {S} v @returns {v is S & {ok: true}} */
-const isOk = (v) => v.ok === true;
 /** What agent-worker's binding is posted, as the test's stand-in takes it. @typedef {{body: string}} PostInit */
 /** agent-worker's binding as the test stands it in. @typedef {{fetch: (u: string, init: PostInit) => Promise<Response>}} Binding */
 /** A stand-in that records every post. @typedef {{asks: Array<[string, unknown]>, fetch: (u: string, init: PostInit) => Promise<Response>}} Recording */
@@ -446,9 +445,8 @@ test("R34 (was plane R39; T46; N935; case-account R15, local-facts R15): case-ac
   for (const [mod, path] of PATHS) {
     const op = must(path.split("?")[0], path), url = new URL(`http://do/${path}`);
     const res = await x.fetch(`/${path}`, { method: "POST", body: "{}" });
-    /** @type {RouteMap} */
     const ops = mod === "case-account" ? caseAccountOps(caseAccountOf(twin.ctx), url, {}) : localFactsOps(localFactsOf(twin.ctx), url, {});
-    const direct = await must(ops[op], op)();
+    const direct = await ops[op]();
     assert.equal(res.status, 200, op);
     assert.deepEqual(JSON.parse(mask(await res.text())), JSON.parse(mask(JSON.stringify({ ok: true, result: direct }))), op);
   }
