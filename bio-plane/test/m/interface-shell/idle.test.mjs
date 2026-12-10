@@ -7,11 +7,17 @@ import { ALL, FRONT } from "./screens.fixture.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 import { MEMBERS } from "./screens.fixture.mjs";
 import { inWorld, bootAs, idleFor, passwordOf } from "./world.mjs";
+/** @import { Page } from "./harness.mjs" */
+/** @import { Screen, ScreenFn } from "../../../src/interface-shell/index.mjs" */
+/* The stand-in screens' functions are called in the page with the kit (`cs`), the view and an element: values of the page's own
+   run-time, of no kind the module states, so a parameter a function reads is stated loosely (`any`), one it does not read `unknown`. */
 
 const MIN = 60 * 1000;
 const SCREENS = [...ALL, FRONT];
 const HELD = ok({ items: [{ id: "h1", title: "Minutes", at: "2026-10-01" }] });
+/** @param {Page} p */
 const lockOf = (p) => p.root().querySelector('[data-overlay="lock"]');
+/** @param {Page} p */
 const screenOf = (p) => p.root().querySelector("#cs-main").getAttribute("data-screen");
 
 test("R33 an own device locks at 30 minutes without the member's input: the lock drawn over the screen (session.locked), what was typed kept; the member's input resets the count", async () => {
@@ -41,7 +47,7 @@ test("R33 a shared device at 15 minutes without the member's input sends signout
   assert.equal(p.byOp("signout").length, 0, "a press of the rail reset the count");
   await p.clock.tick(1 * MIN + 1);
   assert.equal(p.byOp("signout").length, 1);
-  assert.equal(p.byOp("signout")[0].query.background, "1", "the page's own clock is not the member's activity");
+  assert.equal(p.byOp("signout")[0]?.query.background, "1", "the page's own clock is not the member's activity");
   assert.equal(p.local.has(STORE_KEY), false);
   assert.equal(screenOf(p), "front");
   assert.equal(p.doc.getElementById("state").textContent, "fx t state ended");
@@ -49,14 +55,16 @@ test("R33 a shared device at 15 minutes without the member's input sends signout
 });
 
 test("R33 every read the shell makes on its own timers carries background=1 (cs.later's calls, the queue count); the member's own reads and acts do not", async () => {
+  /** @satisfies {Screen} */
   const s = { id: "held", reads: () => ({ h: { op: "heldcaptures" } }), acts: [{ op: "heldrestore", send: fitSend("heldrestore") }],
+    /** @param {any} cs @param {any} view */
     render: (cs, view) => { if (!view.ui.armed) { view.ui.armed = true; cs.later(300000, (c) => c.call("heldcaptures", { query: { state: "timer" } })); } return cs.act("heldrestore"); } };
   const p = await boot({ screens: [s], path: "/app/held", plane: { heldcaptures: HELD } });
-  assert.equal(p.byOp("queue")[0].query.background, "1");
+  assert.equal(p.byOp("queue")[0]?.query.background, "1");
   assert.equal(p.byOp("heldcaptures")[0].query.background, undefined, "the screen's own read");
   await p.clock.tick(5 * MIN);
   const timed = p.byOp("heldcaptures").find((r) => r.query.state === "timer");
-  assert.equal(timed.query.background, "1");
+  assert.equal(timed?.query.background, "1");
   /* control: a timer's read alone never keeps the page awake: the lock still comes at 30 minutes */
   await p.clock.tick(25 * MIN + 1);
   assert.ok(lockOf(p));
@@ -112,13 +120,14 @@ test("R32 R33 a page opened on a locked session draws front locked; front's own 
   assert.equal(lockOf(p), null, "front draws the lock itself");
   p.doc.getElementById("f-pass").value = passwordOf(world, me);
   await p.click('button[data-act="unlock"]');
-  assert.equal(p.byOp("unlock")[0].headers.Authorization, "Bearer " + me.token);
+  assert.equal(p.byOp("unlock")[0]?.headers.Authorization, "Bearer " + me.token);
   assert.equal(p.location.pathname, "/app/held");
   assert.equal(screenOf(p), "held");
 });
 
 /* the Members screen, with the act that asks the password again: adding an administrator is one of the weighty acts (credentials R66) */
-const ADDING = { ...MEMBERS, acts: [{ op: "memberadd", send: new Function("view", "el", "cs", 'return { body: { memberId: "new-admin", cover: "The new administrator", role: "admin" } };') }] };
+const ADDING = { ...MEMBERS, acts: [{ op: "memberadd", send: /** @type {ScreenFn} */ (new Function("view", "el", "cs", 'return { body: { memberId: "new-admin", cover: "The new administrator", role: "admin" } };')) }] };
+/** @param {Page} p @param {string} [reason] @returns {Promise<void>} */
 const press = async (p, reason = "because") => {
   await p.click('button[data-act="memberadd"]');
   const box = p.root().querySelector("textarea");
@@ -156,7 +165,11 @@ test("R34 cancelling the password dialog sends nothing more; cs.reauth() answers
   assert.equal(p.root().querySelector('[data-overlay="reauth"]'), null);
   assert.equal(p.byOp("memberadd").length, 1);
   assert.equal(p.byOp("reauth").length, 0);
-  const s = { id: "account", reads: () => ({}), acts: [{ op: "setpassword", async send(view, el, cs) { cs.set("got", String(await cs.reauth())); return null; } }],
+  /** @satisfies {Screen} */
+  const s = { id: "account", reads: () => ({}), acts: [{ op: "setpassword",
+    /** @param {unknown} view @param {unknown} el @param {any} cs */
+    async send(view, el, cs) { cs.set("got", String(await cs.reauth())); return null; } }],
+    /** @param {any} cs @param {any} view */
     render: (cs, view) => cs.act("setpassword", { data: { got: view.ui.got || "" } }) };
   const q = await bootAs(world, me, { screens: [s], path: "/app/account" });
   await q.click('button[data-act="setpassword"]');

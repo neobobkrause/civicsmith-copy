@@ -12,6 +12,7 @@ export const projects = Object.freeze({
   parts: { projectRows, startProject, participation },
 
   reads: function (view) {
+    /** @param {string} key the answer's list, written out */
     const list = function (key) { return function (v) { return !v || !Array.isArray(v[key]) || v[key].length === 0; }; };
     const caps = view.me && Array.isArray(view.me.capabilities) ? view.me.capabilities : [];
     const starts = !!view.me && (view.me.administer === true || caps.indexOf("create_projects") >= 0);

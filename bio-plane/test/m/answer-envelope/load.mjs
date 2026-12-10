@@ -5,6 +5,7 @@
 import { registerHooks } from "node:module";
 
 registerHooks({
+  /** @param {string} spec @param {object} ctx @param {(spec: string, ctx: object) => object} next @returns {object} */
   resolve(spec, ctx, next) {
     if (spec === "cloudflare:workers")
       return { url: "data:text/javascript,export class DurableObject{constructor(c,e){this.ctx=c;this.env=e}};export const env={};",

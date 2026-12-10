@@ -9,11 +9,38 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { declaredOpHolds, declaredOpsOf, registerDeclared } from "../../declared-ops.mjs";
 
+/** @import { OpDeclaration, OpFields, DeclaredPair } from "../../declared-ops.mjs" */
+
 const REPO = fileURLToPath(new URL("../../../../", import.meta.url));
 
+/** An answer, read member by member. @typedef {{readonly [field: string]: unknown}} Answer */
+/** @param {unknown} v @returns {v is Answer} */
+const isAnswer = (v) => v !== null && typeof v === "object";
+/** The value at `path` in an answer, member by member; undefined where a step is no object.
+ *  @param {unknown} v @param {...(string | number)} path @returns {unknown} */
+const at = (v, ...path) => {
+  let cur = v;
+  for (const k of path) cur = isAnswer(cur) ? cur[k] : undefined;
+  return cur;
+};
+/** a value that is a list, its items still to be read as `unknown` @param {unknown} v @returns {v is readonly unknown[]} */
+const isList = (v) => Array.isArray(v);
+/** a value the test reads on; absent, it throws a TypeError, as reading a member of it would
+ *  @template T @param {T | null | undefined} v @param {string} what @returns {T} */
+const must = (v, what) => {
+  if (v === null || v === undefined) throw new TypeError(`${what} is absent`);
+  return v;
+};
+/** an op as the fixture runs it @typedef {(fields: OpFields) => unknown} FixtureOp */
+/** what `holds` is handed: `declaredOpHolds`' arguments but the op, which is always `fixture`
+ *  @typedef {{declaration?: OpDeclaration | null, call: FixtureOp, refusedNaming?: (answer: unknown, field: string) => unknown,
+ *  values?: OpFields, outside?: string[], same?: (x: unknown, y: unknown) => unknown}} HoldsArgs */
+
+/** @param {string[]} accepts @param {(string | string[])[]} requires @returns {OpDeclaration} */
 const decl = (accepts, requires) => ({ fields: { accepts, requires } });
 
-/** An op that honestly accepts `accepts`, refuses without a `requires` entry naming it, and drops the rest. */
+/** An op that honestly accepts `accepts`, refuses without a `requires` entry naming it, and drops the rest.
+ *  @param {{accepts: string[], requires: (string | string[])[]}} spec @returns {FixtureOp} */
 function honest({ accepts, requires }) {
   return (fields) => {
     for (const r of requires) {
@@ -24,6 +51,7 @@ function honest({ accepts, requires }) {
   };
 }
 
+/** @param {HoldsArgs} args */
 const holds = (args) => declaredOpHolds({ op: "fixture", ...args });
 
 test("R15 an op that honestly accepts {a} and requires {a} passes", async () => {
@@ -33,8 +61,10 @@ test("R15 an op that honestly accepts {a} and requires {a} passes", async () => 
 
 test("R15 an op that reads b while declaring it absent fails naming the op and b; dropping it passes", async () => {
   const d = decl(["a"], ["a"]);
+  /** @type {FixtureOp} */
   const reads = (f) => (f.a === undefined ? { code: "MISSING_FIELD", detail: "a is required" } : { ok: true, b: f.b });
-  await assert.rejects(holds({ declaration: d, call: reads, outside: ["b"] }), (e) => {
+  await assert.rejects(holds({ declaration: d, call: reads, outside: ["b"] }), (/** @type {unknown} */ e) => {
+    assert.ok(e instanceof Error);
     assert.match(e.message, /fixture/);
     assert.match(e.message, /\bb\b/);
     return true;
@@ -44,9 +74,11 @@ test("R15 an op that reads b while declaring it absent fails naming the op and b
 
 test("R15 an outside field the op refuses naming it passes; one it refuses without naming it fails", async () => {
   const d = decl(["a"], ["a"]);
+  /** @type {FixtureOp} */
   const strict = (f) => (f.a === undefined ? { code: "MISSING_FIELD", detail: "a is required" }
     : Object.keys(f).some((k) => k !== "a") ? { code: "UNKNOWN_FIELD", detail: "zed is not a field" } : { ok: true });
   await holds({ declaration: d, call: strict, outside: ["zed"] });
+  /** @type {FixtureOp} */
   const vague = (f) => (f.a === undefined ? { code: "MISSING_FIELD", detail: "a is required" }
     : Object.keys(f).some((k) => k !== "a") ? { code: "BAD_REQUEST", detail: "no" } : { ok: true });
   await assert.rejects(holds({ declaration: d, call: vague, outside: ["zed"] }), /zed/);
@@ -54,14 +86,17 @@ test("R15 an outside field the op refuses naming it passes; one it refuses witho
 
 test("R15 by default one generated unknown field is probed and the op that reads any field fails", async () => {
   const d = decl(["a"], ["a"]);
+  /** @type {FixtureOp} */
   const greedy = (f) => (f.a === undefined ? { code: "MISSING_FIELD", detail: "a is required" } : { ok: true, extra: Object.keys(f).length });
   await assert.rejects(holds({ declaration: d, call: greedy }), /fixture/);
 });
 
 test("R15 a declared required field the op does not refuse without fails naming it", async () => {
   const d = decl(["a", "b"], ["a", "b"]);
+  /** @type {FixtureOp} */
   const lax = (f) => (f.a === undefined ? { code: "MISSING_FIELD", detail: "a is required" } : { ok: true });
-  await assert.rejects(holds({ declaration: d, call: lax }), (e) => {
+  await assert.rejects(holds({ declaration: d, call: lax }), (/** @type {unknown} */ e) => {
+    assert.ok(e instanceof Error);
     assert.match(e.message, /fixture/);
     assert.match(e.message, /\bb\b/);
     return true;
@@ -77,6 +112,7 @@ test("R15 a refusal that names a declared field when only the requires are given
 
 test("R15 a list of alternatives is satisfied by its first and must be refused without all of them", async () => {
   const d = decl(["x", "y"], [["x", "y"]]);
+  /** @type {string[]} */
   const seen = [];
   const op = honest({ accepts: ["x", "y"], requires: [["x", "y"]] });
   await holds({ declaration: d, call: (f) => (seen.push(Object.keys(f).sort().join()), op(f)) });
@@ -89,20 +125,25 @@ test("R15 a list of alternatives is satisfied by its first and must be refused w
 
 test("R15 a list of alternatives is held with the first alternative alone, an op needing only that one passes", async () => {
   const d = decl(["x", "y"], [["x", "y"]]);
+  /** @type {FixtureOp} */
   const onlyX = (f) => ("x" in f ? { ok: true } : { code: "MISSING_FIELD", detail: "x is required" });
   await holds({ declaration: d, call: onlyX });
 });
 
 test("R15 refusedNaming is the module's own way to tell a refusal that names a field", async () => {
   const d = decl(["a"], ["a"]);
+  /** @type {FixtureOp} */
   const op = (f) => (f.a === undefined ? { problems: [{ at: "a" }] } : { ok: true });
   await assert.rejects(holds({ declaration: d, call: op }), /\ba\b/);
-  await holds({ declaration: d, call: op, refusedNaming: (answer, field) => answer.problems?.some((p) => p.at === field) === true });
+  await holds({ declaration: d, call: op, refusedNaming: (answer, field) => {
+    const problems = at(answer, "problems");
+    return (isList(problems) ? problems.some((p) => at(p, "at") === field) : undefined) === true;
+  } });
 });
 
 test("R15 a Response answer is read as {status, ...body} and the default reads its code or detail", async () => {
   const d = decl(["a"], ["a"]);
-  const op = async (f) => (f.a === undefined
+  const op = async (/** @type {OpFields} */ f) => (f.a === undefined
     ? new Response(JSON.stringify({ code: "MISSING_FIELD", detail: "a is required" }), { status: 400 })
     : new Response(JSON.stringify({ ok: true }), { status: 200 }));
   await holds({ declaration: d, call: op });
@@ -112,20 +153,22 @@ test("R15 a Response answer is read as {status, ...body} and the default reads i
 
 test("R15 values give each field its sample, and the default is a string made from the name", async () => {
   const d = decl(["n", "s"], ["n", "s"]);
+  /** @type {OpFields[]} */
   const got = [];
   const op = honest({ accepts: ["n", "s"], requires: ["n", "s"] });
   await holds({ declaration: d, call: (f) => (got.push(f), op(f)), values: { n: 7 } });
-  const full = got.find((f) => "n" in f && "s" in f);
+  const full = must(got.find((f) => "n" in f && "s" in f), "a call with both fields");
   assert.equal(full.n, 7);
   assert.equal(typeof full.s, "string");
-  assert.ok(full.s.includes("s"));
+  assert.ok(String(full.s).includes("s"));
 });
 
 test("R15 same decides whether an op dropped an outside field", async () => {
   const d = decl(["a"], ["a"]);
+  /** @type {FixtureOp} */
   const stamped = (f) => (f.a === undefined ? { code: "MISSING_FIELD", detail: "a is required" } : { ok: true, at: Math.random() });
   await assert.rejects(holds({ declaration: d, call: stamped, outside: ["z"] }), /\bz\b/);
-  await holds({ declaration: d, call: stamped, outside: ["z"], same: (x, y) => x.ok === y.ok });
+  await holds({ declaration: d, call: stamped, outside: ["z"], same: (x, y) => at(x, "ok") === at(y, "ok") });
 });
 
 test("R15 a declaration without the fields arrays rejects naming the op; the helper's own breach names the op", async () => {
@@ -142,6 +185,7 @@ test("R15 an op with no required fields has only (a) and (c) to hold", async () 
 /* ---------------------------------------------------------------- R16 */
 
 let treeN = 0;
+/** @param {Array<{id: string, paths: string[]}>} modules @param {{readonly [name: string]: string}} files @returns {string} */
 function tree(modules, files) {
   const root = join(SANDBOX, `tree-${++treeN}`);
   mkdirSync(join(root, "build"), { recursive: true });
@@ -153,6 +197,7 @@ function tree(modules, files) {
   }
   return root;
 }
+/** @param {...string} ops */
 const declares = (...ops) => `export const DECLARED_OPS = Object.freeze({${ops.map((o) => `${o}: {fields: {accepts: [], requires: []}}`).join(",")}});\n`;
 
 test("R16 two fake modules with one duplicate: the duplicate is listed and a file lacking the export, or only mentioning the phrase, is not imported", async () => {
@@ -201,11 +246,13 @@ test("R16 on this repository it answers the three parts from build/modules.json 
 /* ---------------------------------------------------------------- R17 */
 
 const recorder = () => {
+  /** @type {DeclaredPair[][]} */
   const calls = [];
-  const registration = (pairs) => { calls.push(pairs); };
+  const registration = (/** @type {DeclaredPair[]} */ pairs) => { calls.push(pairs); };
   return { calls, registration };
 };
-const shape = (pairs) => pairs.map(([owner, DECLARED_OPS]) => [owner, Object.keys(DECLARED_OPS)]);
+/** @param {DeclaredPair[] | undefined} pairs */
+const shape = (pairs) => must(pairs, "a registration's pairs").map(([owner, DECLARED_OPS]) => [owner, Object.keys(DECLARED_OPS)]);
 
 test("R17 each registration is called once with every owner's pairs, duplicates included, in modules.json order", async () => {
   const root = tree(
@@ -237,11 +284,12 @@ test("R17 a registration's own refusal propagates, naming the op it refused", as
     [{ id: "alpha", paths: ["alpha.mjs"] }, { id: "beta", paths: ["beta.mjs"] }],
     { "alpha.mjs": declares("bar"), "beta.mjs": declares("bar") },
   );
-  const refuses = (pairs) => {
+  const refuses = (/** @type {DeclaredPair[]} */ pairs) => {
     const owners = pairs.filter(([, DECLARED_OPS]) => "bar" in DECLARED_OPS).map(([owner]) => owner);
     if (owners.length > 1) throw new Error(`DECLARED_OP_DUPLICATE: "bar" is declared by ${owners.join(" and ")}`);
   };
-  await assert.rejects(registerDeclared(root, refuses), (e) => {
+  await assert.rejects(registerDeclared(root, refuses), (/** @type {unknown} */ e) => {
+    assert.ok(e instanceof Error);
     assert.match(e.message, /DECLARED_OP_DUPLICATE/);
     assert.match(e.message, /\bbar\b/);
     return true;

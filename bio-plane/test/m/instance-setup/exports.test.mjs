@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { GROUP_SLUG_RE, FLEET_BINDINGS, memberVersions } from "../../../src/setup.mjs";
 import * as leaf from "../../../src/setup-fleet.mjs";
+import { boot } from "./fixture.mjs";
 
 test("N234 (K405, R98): the installer's names come from a leaf whose only import is setup-words, and setup.mjs re-exports the same values; R47's block is held there too", async () => {
   /* The leaf's import is setup-words (R98), which the installer already carries: loaded as the module it is, not as a data: module. */
@@ -33,12 +34,15 @@ test("R17 the fleet's member binding names: one pair per member, each name a bin
   assert.equal(new Set(FLEET_BINDINGS.map(([, b]) => b)).size, FLEET_BINDINGS.length);
 });
 
+/** A member's binding that answers every ask with `body` as JSON, at `status`.
+ *  @param {unknown} body @param {number} [status] @returns {{fetch: () => Promise<Response>}} */
 const answering = (body, status = 200) => ({ fetch: async () => new Response(JSON.stringify(body), { status }) });
 
 test("R17 members=1: each member's own /version through its binding: SERVING, UNBOUND, SILENT, MISNAMED", async () => {
+  /** @type {[string, string][]} */
   const seen = [];
   const env = {
-    AGENT_WORKER: { fetch: async (url, init) => { seen.push([url, init.method]); return new Response(JSON.stringify({ name: "agent-worker", version: "1.2.3" })); } },
+    AGENT_WORKER: { fetch: /** @param {string} url @param {{method: string}} init */ async (url, init) => { seen.push([url, init.method]); return new Response(JSON.stringify({ name: "agent-worker", version: "1.2.3" })); } },
     PDF_WORKER: answering({ name: "ocr-worker", version: "9.9.9" }),
     // OCR_WORKER unbound
     VERSION: "plane-build",
@@ -53,19 +57,26 @@ test("R17 members=1: each member's own /version through its binding: SERVING, UN
     PDF_WORKER: answering({ name: "pdf-worker", version: "1" }, 500), // not ok
     OCR_WORKER: { fetch: async () => { throw new Error("connection refused"); } },
   });
-  for (const m of ["agent-worker", "pdf-worker", "ocr-worker"]) assert.equal(silent[m].state, "SILENT", m);
+  for (const m of ["agent-worker", "pdf-worker", "ocr-worker"]) {
+    assert.ok(silent[m]);
+    assert.equal(silent[m].state, "SILENT", m);
+  }
+  assert.ok(silent["ocr-worker"] && silent["ocr-worker"].state === "SILENT");
   assert.match(silent["ocr-worker"].why, /connection refused/);
   /* (T36, K2152) the scanner is read through FILE_SCANNER like every other member, under its own name */
   const scan = await memberVersions({ FILE_SCANNER: answering({ ok: true, name: "file-scanner", version: "0.1.0" }) });
   assert.deepEqual(scan["file-scanner"], { binding: "FILE_SCANNER", state: "SERVING", version: "0.1.0" });
   assert.deepEqual((await memberVersions({}))["file-scanner"], { binding: "FILE_SCANNER", state: "UNBOUND" });
-  assert.equal((await memberVersions({ FILE_SCANNER: answering({ name: "pdf-worker", version: "1" }) }))["file-scanner"].state, "MISNAMED");
+  const misnamed = (await memberVersions({ FILE_SCANNER: answering({ name: "pdf-worker", version: "1" }) }))["file-scanner"];
+  assert.ok(misnamed);
+  assert.equal(misnamed.state, "MISNAMED");
 });
 
 test("R17 members=1: a member that does not answer within 4 seconds reads SILENT", { timeout: 10000 }, async () => {
   const t0 = Date.now();
   const out = await memberVersions({ AGENT_WORKER: { fetch: () => new Promise(() => {}) } });
   const took = Date.now() - t0;
+  assert.ok(out["agent-worker"]);
   assert.equal(out["agent-worker"].state, "SILENT");
   assert.match(out["agent-worker"].why, /within 4000 ms/);
   assert.ok(took >= 3900 && took < 6000, `took ${took} ms`);
@@ -76,7 +87,9 @@ test("N348 this module holds no Durable Object door or class of its own: its rou
   assert.equal("instanceSetupRoute" in S, false);
   assert.equal("instanceSetupStore" in S, false);
   assert.equal(typeof S.instanceSetupOps, "function");
-  const ops = S.instanceSetupOps(null, new URL("http://do/"), null);
+  /* the map's keys are its routes whatever the instance; none is called here */
+  const { m } = await boot();
+  const ops = S.instanceSetupOps(m, new URL("http://do/"), null);
   assert.deepEqual(Object.keys(ops).sort(), ["adminrecoverystep", "assistantstate", "cpuprobeend", "cpuprobestart", "cpuprobestate", "disclosureof",
     "disclosureshown", "groupdomainset", "groupidentity", "groupidentitypublic",
     "groupnameset", "instancegroup", "instancegrouppublic", "instancegroupseed", "memberlanguage",

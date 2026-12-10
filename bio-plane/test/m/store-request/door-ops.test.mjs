@@ -8,13 +8,27 @@ import assert from "node:assert/strict";
 import { storeWorld } from "./fixtures.mjs";
 import { agentPackOp, airunDispatchOp, draftCheckOp, TEXT_CHECK, READ_TRANSLATE } from "../../../src/store-request/door-ops.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
+/** @import { AffordancesAsk, MemberRunAsk, RunStub, DraftAsk, DraftStub } from '../../../src/store-request/door-ops.mjs' */
 
-const body = async (res) => ({ status: res.status, json: await res.json() });
+/** The stamps these tests hand `agentPackOp` as the door's: a member's session over the store `bio`.
+ *  @typedef {{env: {}, cls: string, viaSession: boolean, sessMember: string, sessViewer: string, storeName: string, stub: {}}} Stamps */
+/** What a drafter's object saw: each `draft` it was asked, and each count of a draft (`askusage`) it was sent, its address and body.
+ *  @typedef {{drafts: DraftAsk[], usage: {url: string, body: unknown}[]}} Seen */
+
+/** A door op's JSON answer as these tests read it: the envelope (`ok`, `store`, `tokenClass`, a refusal's `reason` and `detail`),
+ *  agentpack's `fences` and `pack`, and the owner's `result`, each member as answered.
+ *  @typedef {{readonly result?: {readonly [member: string]: unknown}, readonly [member: string]: unknown}} OpJson */
+/** The answer's status and its JSON, decoded. @param {Response} res @returns {Promise<{status: number, json: OpJson}>} */
+const body = async (res) => ({ status: res.status, json: /** @type {OpJson} */ (await res.json()) });
+/** @type {Stamps} */
 const STAMPS = { env: {}, cls: "member", viaSession: true, sessMember: "ann", sessViewer: "member:ann", storeName: "bio", stub: {} };
+/** @param {unknown} o @param {number} [status] */
 const jsonRes = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
 
 test("R26: agentpack asks the untargeted affordances handler with the door's stamps and no target, and answers {ok, fences, pack} for its answer", async () => {
+  /** @type {(AffordancesAsk & Stamps)[]} */
   const asked = [];
+  /** @param {AffordancesAsk & Stamps} a */
   const gatedOp = async (a) => { asked.push(a); return jsonRes({ ok: true, result: { catalog: [], vocabularies: {}, capture_acts: [] } }); };
   const res = await agentPackOp({ url: "http://h/api/?op=agentpack&target=BUNDLE-1&x=1", headers: new Headers({ authorization: "Bearer t" }), gatedOp, stamps: STAMPS });
   const { status, json } = await body(res);
@@ -53,15 +67,20 @@ test("R26: through the world, agentpack answers the fences and the pack the unta
 });
 
 test("R27: airundispatch hands run, by, viewer, at, trace and memberRef to the object and nothing else; a refusal by code is 403 for the two principal codes and 400 otherwise; a dispatch is 200", async () => {
+  /** @type {MemberRunAsk[]} */
   const calls = [];
+  /** @param {unknown} out @returns {RunStub} */
   const stub = (out) => ({ dispatchMemberRun: async (a) => { calls.push(a); if (out instanceof Error) throw out; return out; } });
+  /** @param {RunStub} s @param {unknown} [reqBody] */
   const ask = (s, reqBody = { run: "RUN-1", credential: "SENTINEL" }) => airunDispatchOp({ stub: s, reqBody, who: "member:ann", at: "2026-10-01T12:00:00.000Z",
     trace: "tr-1", memberRef: "ref-1", storeName: "bio", cls: "member" }).then(body);
   const ok = await ask(stub({ ok: true, dispatched: true }));
   assert.deepEqual(ok, { status: 200, json: { ok: true, result: { ok: true, dispatched: true }, store: "bio", tokenClass: "member" } });
   assert.deepEqual(calls[0], { run: "RUN-1", by: "member:ann", viewer: "member:ann", at: "2026-10-01T12:00:00.000Z", trace: "tr-1", memberRef: "ref-1" });
   assert.equal(JSON.stringify(calls).includes("SENTINEL"), false, "a credential in the body reaches nothing");
-  for (const [code, status] of [["AI_RUN_NOT_PRINCIPAL", 403], ["MEMBER_RUN_MODE_NOT_ADMITTED", 403], ["AI_KEPT_AWAY", 400]]) {
+  /** @type {[string, number][]} */
+  const refusals = [["AI_RUN_NOT_PRINCIPAL", 403], ["MEMBER_RUN_MODE_NOT_ADMITTED", 403], ["AI_KEPT_AWAY", 400]];
+  for (const [code, status] of refusals) {
     const r = await ask(stub({ code, detail: "d" }));
     assert.deepEqual([r.status, r.json.result.ok, r.json.result.reason, r.json.result.detail, r.json.ok], [status, false, code, "d", true], code);
   }
@@ -80,9 +99,15 @@ test("R27: through the world, a member's airundispatch of an absent run is the o
   assert.deepEqual([r.json.ok, r.json.result.run, r.json.result.found], [true, "RUN-none", false]);
 });
 
-const drafter = (answer, status = 200) => { const seen = { drafts: [], usage: [] };
+/** @param {unknown} answer @param {number} [status] @returns {{seen: Seen, stub: DraftStub}} */
+const drafter = (answer, status = 200) => {
+  /** @type {Seen} */
+  const seen = { drafts: [], usage: [] };
   return { seen, stub: { draft: async (a) => { seen.drafts.push(a); return jsonRes(answer, status); },
     fetch: async (req) => { seen.usage.push({ url: req.url, body: await req.json() }); return jsonRes({ ok: true }); } } }; };
+/* `d` (a drafter: the object's stub, and what it saw) and `over` (what a test lays over the arguments) are left unstated: R28's tests hand
+   stubs with no `fetch` (an answer that is not read, and no `draft`), which door-ops' stated `DraftStub` does not take (store-request's own kind). */
+/** @param {typeof TEXT_CHECK | typeof READ_TRANSLATE} op @param d @param [over] */
 const draftAsk = (op, d, over = {}) => draftCheckOp({ op, stub: d.stub, viaSession: true, sessMember: "ann", session: "SESS", reqBody: { text: "hello", subject: "S-1", language: "es", answers: "NO" },
   trace: "tr-2", memberRef: "ref-2", by: "member:ann", viewer: "member:ann", store: async () => ({ answered: true }), storeName: "bio", cls: "member", ...over }).then(body);
 
@@ -120,7 +145,9 @@ test("R28: a refusal of the object is answered as given at its status (a status 
 test("R28: through the world, textcheck and readtranslate reach the plane's draft door and answer its own refusal", async () => {
   const w = await storeWorld();
   const f = await w.signIn("admin");
-  for (const [op, b] of [["textcheck", { text: "a sentence" }], ["readtranslate", { subject: "S-1", language: "es" }]]) {
+  /** Each op and the body it sends. @type {[string, {[key: string]: string}][]} */
+  const asks = [["textcheck", { text: "a sentence" }], ["readtranslate", { subject: "S-1", language: "es" }]];
+  for (const [op, b] of asks) {
     const r = await w.door({ url: `/api/?op=${op}`, init: { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b) } }, f);
     assert.equal(r.status, 403, op);
     assert.equal(r.json.ok, false, op);
