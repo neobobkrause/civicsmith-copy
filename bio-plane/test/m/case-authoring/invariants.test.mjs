@@ -14,9 +14,21 @@ import * as CHECKS from "../../../src/case-authoring/checks.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 import * as DISCLOSURES from "../../../src/case-disclosures/index.mjs";
 import { list as listProfiles } from "../../../../jurisdictions/index.mjs";
+import { membersOf, itemsOf } from "./read.mjs";
+/** @import { WorldOptions } from "./fixture.mjs" */
+/** @import { Members } from "./read.mjs" */
 
 const DOC = "INFO-2026-0001-a", Q = "INQ-2026-0001-q", Q2 = "INQ-2026-0002-q";
 
+/** Each item of a list this module wrote (its answer, or its document's front matter), read by its members: what
+ *  `x.map((m) => m.k)` read. @param {unknown} v @returns {Members[]} */
+const rows = (v) => itemsOf(v).map(membersOf);
+/** A host as a provider is handed it: node:sqlite answers a blob column as a Uint8Array, which the providers' stated row
+ *  kinds leave out (theirs to correct: "Further providers state their own code"), so it is handed on unstated until they
+ *  take it (ARCH: a conversion leaves unstated what a provider cannot yet take), as the fixture hands it. @param v */
+const unstated = (v) => v;
+
+/** @param {WorldOptions} [opts] */
 function setup(opts) {
   const w = world(opts);
   for (const m of ["alice", "bo", "cy", "mallory"]) w.member(m);
@@ -32,12 +44,13 @@ const ROLLBACK = Symbol("rollback");
 test("R18: publishCase is synchronous and writes only inside the caller's transaction, so a caller may run it and roll it back (the review copy's missing-list): no row survives", () => {
   const { w, P } = setup();
   const before = w.snapshot();
+  /** @type {unknown} the act's answer, once it ran */
   let out = null;
   try {
     w.st.transactionSync(() => { out = w.publish(P, "alice", [Q]); throw ROLLBACK; });
   } catch (e) { if (e !== ROLLBACK) throw e; }
   assert.equal(out instanceof Promise, false, "synchronous");
-  assert.equal(out.ok, true, JSON.stringify(out).slice(0, 300));
+  assert.equal(membersOf(out).ok, true, JSON.stringify(out).slice(0, 300));
   assert.deepEqual(w.snapshot(), before, "the document, the minted id and every other row rolled back");
   /* a refusal, after an id was drawn, takes it back too: the act is one transaction */
   const n = w.count("minted_ids");
@@ -56,22 +69,24 @@ test("R25, R65: every authorship field is a stamp — the author, an acknowledge
   const body = { ...AUTHORED, targets: [Q], roles: { [Q]: "load_bearing" }, author: "mallory", viewer: V("mallory"),
                  draft: "DRAFT-2026-0099" };
   /* R65 (T41): a body naming the writer is not ignored but refused, the fields named; nothing written */
-  const named = await caseAuthoringOps(w.ca, url, { ...body, statement_by: "mallory", statementBy: "mallory" }).publishcase();
+  const named = membersOf(await caseAuthoringOps(w.ca, url, { ...body, statement_by: "mallory", statementBy: "mallory" }).publishcase());
   assert.deepEqual([named.ok, named.reason, named.fields], [false, "CASE_FIELD_NOT_ALLOWED", ["statementBy", "statement_by"]]);
   assert.equal(w.count("case_documents"), 0, "nothing written");
-  const r = await caseAuthoringOps(w.ca, url, body).publishcase();
+  const r = membersOf(await caseAuthoringOps(w.ca, url, body).publishcase());
   assert.equal(r.ok, true, JSON.stringify(r).slice(0, 300));
-  assert.deepEqual([r.author, r.completeness.author, r.completeness.statement_by, r.completeness.draft.named_by,
-                    r.completeness.draft.draft_id], ["alice", "alice", "bo", "alice", "DRAFT-2026-0001"]);
-  const fm = w.fm(w.row(`SELECT text FROM case_documents WHERE case_id=?`, r.caseId).text);
-  assert.deepEqual([fm.completeness.author, fm.completeness.statement_by, fm.completeness.draft_named_by], ["alice", "bo", "alice"]);
-  assert.deepEqual(r.completeness.acknowledgements.map((x) => x.by), ["cy"]);
-  assert.deepEqual(fm.completeness_acknowledgements.map((x) => x.by), ["cy"], "the stamp, never the body's mallory");
+  const completeness = membersOf(r.completeness);
+  assert.deepEqual([r.author, completeness.author, completeness.statement_by, membersOf(completeness.draft).named_by,
+                    membersOf(completeness.draft).draft_id], ["alice", "alice", "bo", "alice", "DRAFT-2026-0001"]);
+  const fm = w.fm(w.row(`SELECT text FROM case_documents WHERE case_id=?`, r.caseId)?.text);
+  const written = membersOf(fm.completeness);
+  assert.deepEqual([written.author, written.statement_by, written.draft_named_by], ["alice", "bo", "alice"]);
+  assert.deepEqual(rows(completeness.acknowledgements).map((x) => x.by), ["cy"]);
+  assert.deepEqual(rows(fm.completeness_acknowledgements).map((x) => x.by), ["cy"], "the stamp, never the body's mallory");
 });
 
 test("case-inputs R11, R16 (T47; N908; K2982): case-authoring holds no table and declares none; its factory creates case-inputs' one instance on the host, whose four tables are declared to record-core's purge as case-inputs'", () => {
   const { w } = setup();
-  assert.equal(caseInputsOf(w.host), w.ci, "the one instance on the host");
+  assert.equal(caseInputsOf(unstated(w.host)), w.ci, "the one instance on the host");
   const declared = w.record.declaredTables();
   assert.equal(declared.some((d) => d.module === "case-authoring"), false, "this module declares nothing");
   assert.deepEqual(CASE_INPUTS_TABLES.map((t) => declared.find((d) => d.name === t.name)?.module),
@@ -84,7 +99,7 @@ test("case-inputs R11, R16 (T47; N908; K2982): case-authoring holds no table and
   record.migrate();
   const membership = membershipOf(host, { record });
   membership.migrate();
-  caseAuthoringOf(host, { record, membership });
+  caseAuthoringOf(unstated(host), { record, membership });
   assert.deepEqual(record.declaredTables().filter((d) => d.module === "case-inputs").map((d) => d.name).sort(),
                    CASE_INPUTS_TABLES.map((t) => t.name).sort());
 });
@@ -102,7 +117,7 @@ test("case-inputs R11, R16 (K2675's form): a declaration record-core refuses at 
     assert.throws(() => caseAuthoringOf(host, { record, membership }),
                   /^Error: case-inputs: record-core refused its table declaration: TABLE_DECLARED \(statement_acknowledgements\)$/);
   const { w } = setup();
-  assert.equal(caseAuthoringOf(w.host), w.ca, "the one instance");
+  assert.equal(caseAuthoringOf(unstated(w.host)), w.ca, "the one instance");
 });
 
 test("R29: each check moved here as an invariant with its row — C-44.1, C-44.3–C-44.5 (and R58's C-44.6, new, N681), C-32.6 (and R3's C-33.14), R56's CALCULATION_NOT_DISCLOSED (new, T33-69) and R61's STANDARDS_USE_REFUSED (C-136.2, new, T36) — every refusal carrying its check, code and translation; C-82.2–C-82.8 and C-136.3–C-136.8 case-inputs' (its R12, T47), held nowhere here; the family C-120.1–C-120.8 and C-120.10–C-120.29 (C-120.9 withdrawn unstamped; .14–.16 the people a case names, T33-68; .17–.18 a marked photo, T37; .19 an unchecked photo, T38; .20–.22 a member document's publication copy, T39, numbered provisionally until promotion's stamp; .23–.29 the account, T41) is case-disclosures' (its R22, N529), re-exported here and held nowhere in this module's own families (K529)", () => {
@@ -166,6 +181,7 @@ test("R29: each check moved here as an invariant with its row — C-44.1, C-44.3
 test("R30: no place is named in this module's behaviour or outward text — every document, answer and refusal it writes, and every row's words, name no place a jurisdiction profile covers", () => {
   /* the places the profiles cover, read through jurisdictions' interface (its R1: each held profile's `covers`), never
      scraped from the profiles' source, where other fields also hold `covers:` lists (K1545) */
+  /** @type {Set<string>} */
   const places = new Set();
   for (const p of listProfiles())
     for (const c of p.covers) {
@@ -175,11 +191,13 @@ test("R30: no place is named in this module's behaviour or outward text — ever
   assert.ok(places.size >= 4, "the profiles name places");
   const { w, P } = setup();
   w.draft("DRAFT-2026-0001", P, { statement: AUTHORED.statement }, { statementBy: "bo" });
+  /** @type {string[]} */
   const said = [];
+  /** @param {unknown} x */
   const say = (x) => said.push(JSON.stringify(x));
   const pub = w.publish(P, "alice", [Q], { draft: "DRAFT-2026-0001", excluded: [{ description: "d", reason: "r" }] });
   say(pub);
-  say(w.row(`SELECT text FROM case_documents WHERE case_id=?`, pub.caseId).text);
+  say(w.row(`SELECT text FROM case_documents WHERE case_id=?`, pub.caseId)?.text);
   for (const over of [{ author: "" }, { project: null }, { project: "PROJ-2026-0000-x" }, { targets: [] }, { statement: "" },
                       { subjectPosition: "x" }, { subjectJustification: "" }, { excluded: null }, { scope: "" },
                       { biasAcknowledgement: "" }, { excluded: [{}] }, { statement: 'a "q"' }, { roles: [] },
@@ -194,10 +212,11 @@ test("R30: no place is named in this module's behaviour or outward text — ever
 
 test("K3: the ops route the stamps from the query after the body — publishcase takes targets, caseId, project and draft from either, newCase's string forms spelled out; it holds no statementack (case-inputs R16's, T47)", async () => {
   const { w, P } = setup();
+  /** @param {string} s */
   const q = (s) => new URL(`http://do/x?viewer=${encodeURIComponent(V("alice"))}&author=alice&${s}`);
   const base = { ...AUTHORED, roles: { [Q]: "load_bearing", [Q2]: "load_bearing" } };
-  const viaQuery = await caseAuthoringOps(w.ca, q(`targets=${Q},${Q2}&project=${P}&newCase=false`), base).publishcase();
-  assert.deepEqual([viaQuery.ok, viaQuery.findings.map((f) => f.target), viaQuery.minted], [true, [Q, Q2], true]);
+  const viaQuery = membersOf(await caseAuthoringOps(w.ca, q(`targets=${Q},${Q2}&project=${P}&newCase=false`), base).publishcase());
+  assert.deepEqual([viaQuery.ok, rows(viaQuery.findings).map((f) => f.target), viaQuery.minted], [true, [Q, Q2], true]);
   const w2 = setup().w; const P2 = w2.project("Two", "alice", [Q]);
   for (const [v, want] of [["true", true], ["1", true], ["yes", true], ["false", false], ["0", false], ["no", false]]) {
     const r = await caseAuthoringOps(w2.ca, q(`target=${Q}&project=${P2}&caseId=CASE-2026-0001&newCase=${v}`), base).publishcase();
