@@ -10,6 +10,7 @@ import { FAIL } from "./walker.mjs";
 import { localize } from "../setup-words/index.mjs";
 import { pair, WIDTHS, viewportOf } from "./design.mjs";
 import { settle } from "./walker.mjs";
+/** @import { Walk } from './walker.mjs' */
 
 export const CARRIED_STATES = Object.freeze([
   { screen: "document", state: "the held copy", control: "mk-dst", option: "held" },
@@ -80,8 +81,13 @@ export const CARRIED_STATES = Object.freeze([
 
 /* Each carried state: its design drawing at both widths; paired with the live screen where `reach` puts it in the state.
    `reach` is `{ "<screen>, <state>": async (page, base) => boolean }`. Answers the pairs written (relative to `out`). */
+/**
+ * @param {Walk} walk
+ * @returns {Promise<string[]>}
+ */
 export async function walkStates(walk, b, mock, { out, page = null, base = null, reach = {}, states = CARRIED_STATES }) {
   walk.journey = "R21 the carried states";
+  /** @type {string[]} */
   const written = [];
   for (const st of states) {
     /* a state without a name of its own is named by the label the mock gives its option, read at the draw */
