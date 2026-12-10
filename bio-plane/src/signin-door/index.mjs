@@ -82,6 +82,18 @@ export const SIGNIN_WORDS = Object.freeze({
 });
 /* R6 (K5046 (c); op-declarations R80, R81): the one op this door answers and declares, beside its function; `control-plane`
    no longer declares it. `step` is required: `agent-worker` R66's `BAD_STEP` is relayed as R1 relays it. */
+/**
+ * @typedef {Object} DeclaredOp one op's declaration (R6; op-declarations R80, R81)
+ * @property {string[]} classes the credential classes it admits
+ * @property {string[]} machineClasses the machine classes it admits
+ * @property {boolean} mutating
+ * @property {string[]} stamps
+ * @property {null} needs
+ * @property {string} weight
+ * @property {string} description its row's words
+ * @property {{accepts: string[], requires: string[]}} fields every field it reads, and each it refuses without
+ */
+/** @type {Readonly<{subscriptionsignin: DeclaredOp}>} */
 export const DECLARED_OPS = Object.freeze({
   subscriptionsignin: Object.freeze({ classes: ["admin", "member"], machineClasses: [], mutating: true, stamps: ["viewer", "by"], needs: null,
     weight: "credential", description: localize("signin-door.declared.subscriptionsignin", "credential: a member's own sign-in to their own Claude subscription, in their own runner; no login held here; moves no bundle"),
