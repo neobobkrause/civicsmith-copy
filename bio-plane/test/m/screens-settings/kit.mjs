@@ -16,17 +16,56 @@ export { SCREENS };
 
 // ---- reading HTML ----
 
+/** @typedef {{[name: string]: string}} Attrs an element's attributes, by lower-case name */
+/**
+ * The root of a tree `html` reads.
+ * @typedef {Object} Root
+ * @property {"#root"} tag
+ * @property {Attrs} attrs
+ * @property {Node[]} children
+ * @property {undefined} [parent]
+ * @property {undefined} [text]
+ */
+/**
+ * An element of a tree `html` reads.
+ * @typedef {Object} El
+ * @property {string} tag
+ * @property {Attrs} attrs
+ * @property {Node[]} children
+ * @property {El | Root} parent
+ * @property {undefined} [text]
+ */
+/**
+ * A text node of a tree `html` reads, unescaped.
+ * @typedef {Object} TextNode
+ * @property {string} text
+ * @property {El | Root} parent
+ * @property {undefined} [tag]
+ * @property {undefined} [attrs]
+ * @property {undefined} [children]
+ */
+/** @typedef {El | TextNode} Node a child in a tree */
+/** @typedef {El | Root} Parent a node that holds children */
+/** @typedef {{[fill: string]: string | number}} Fills a word's fills, by name */
+
+/** @type {Set<string>} */
 const VOID = new Set(["area", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"]);
+/** @type {{[name: string]: string}} */
 const ENT = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", "#39": "'", nbsp: " " };
+/** @param {unknown} s @returns {string} */
 export const unescape = (s) => String(s).replace(/&(#\d+|#x[0-9a-f]+|[a-z]+);/gi, (m, e) => {
   if (ENT[e] !== undefined) return ENT[e];
   if (e[0] === "#") return String.fromCodePoint(e[1] === "x" || e[1] === "X" ? parseInt(e.slice(2), 16) : Number(e.slice(1)));
   return m;
 });
 
-/** An HTML string as `{tag: "#root", children}`; each element `{tag, attrs, children, parent}`, each text `{text}`. */
+/** An HTML string as `{tag: "#root", children}`; each element `{tag, attrs, children, parent}`, each text `{text}`.
+ * @param {string} s
+ * @returns {Root} */
 export function html(s) {
+  /** @type {Root} */
   const root = { tag: "#root", attrs: {}, children: [] };
+  /** @type {Parent} */
   let cur = root;
   const re = /<!--[\s\S]*?-->|<\/([a-zA-Z][\w-]*)\s*>|<([a-zA-Z][\w-]*)((?:\s+[^\s=>/]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?)*)\s*(\/?)>|([^<]+)|(<)/g;
   let m;
@@ -34,14 +73,18 @@ export function html(s) {
     if (m[1]) {
       const tag = m[1].toLowerCase();
       let c = cur;
-      while (c !== root && c.tag !== tag) c = c.parent;
-      if (c === root) throw new Error(`a closing </${tag}> with no element open`);
+      // only the root has no parent
+      while (c.parent && c.tag !== tag) c = c.parent;
+      if (!c.parent) throw new Error(`a closing </${tag}> with no element open`);
       cur = c.parent;
     } else if (m[2]) {
       const tag = m[2].toLowerCase();
+      /** @type {Attrs} */
       const attrs = {};
-      for (const a of m[3].matchAll(/([^\s=>/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g))
-        attrs[a[1].toLowerCase()] = unescape(a[2] ?? a[3] ?? a[4] ?? "");
+      // the attributes' group always takes part where a tag does, and each attribute's name
+      for (const a of (m[3] ?? "").matchAll(/([^\s=>/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g))
+        attrs[(a[1] ?? "").toLowerCase()] = unescape(a[2] ?? a[3] ?? a[4] ?? "");
+      /** @type {El} */
       const el = { tag, attrs, children: [], parent: cur };
       cur.children.push(el);
       if (!VOID.has(tag) && !m[4]) cur = el;
