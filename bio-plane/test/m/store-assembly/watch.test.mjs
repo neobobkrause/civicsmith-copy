@@ -18,20 +18,46 @@ import { queueProducersOf } from "../../../src/queue-producers/index.mjs";
 import { canonicalJson } from "../../../src/record-grammar/json.mjs";
 import { NS_DOCKET, docketStatement } from "../../../src/sshsig.mjs";
 import { signSshsig } from "../../../scripts/sign-sshsig.mjs";
+/** @import { ImportedCaseAnswer } from "../../../src/case-import/index.mjs" */
+/** @import { CadenceTickAnswer } from "../../../src/monitoring/index.mjs" */
+
+/** a value the test reads on; absent, it throws a TypeError, as reading a member of it would
+ *  @template T @param {T | null | undefined} v @param {string} what @returns {T} */
+const must = (v, what) => {
+  if (v === null || v === undefined) throw new TypeError(`${what} is absent`);
+  return v;
+};
+/** An answer the test reads member by member. @typedef {{readonly [field: string]: unknown}} Fields */
+/** @param {unknown} v @returns {v is Fields} */
+const isFields = (v) => typeof v === "object" && v !== null;
+/** An answer, asserted an object, read member by member. @param {unknown} v @returns {Fields} */
+const fields = (v) => { assert.ok(isFields(v), "the answer is an object"); return v; };
+/** A list, its items still to be read as `unknown`. @typedef {readonly unknown[]} List */
+/** @param {unknown} v @returns {v is List} */
+const isList = (v) => Array.isArray(v);
+/** A member of an answer, asserted a list. @param {unknown} v @returns {List} */
+const list = (v) => { assert.ok(isList(v), "the member is a list"); return v; };
+/** A registration's refusal reason; a registration that is no refusal has none. @param {{readonly ok: boolean}} a */
+const reasonOf = (a) => ("reason" in a ? a.reason : undefined);
+/** The dockets a cadence tick read, where it read them. @param {CadenceTickAnswer} t */
+const watchedOf = (t) => must("watched" in t ? t.watched : undefined, "the tick's dockets");
+/** An imported case's answer, asserted no refusal. @param {ImportedCaseAnswer} c */
+const importedCase = (c) => { assert.ok(c.ok === true, JSON.stringify(c)); return c; };
 
 const PUB = "https://source.example.org";
 const NOW = Date.parse("2026-10-20T06:00:00Z");
-const sha = (s) => createHash("sha256").update(s).digest("hex");
+const sha = (/** @type {string} */ s) => createHash("sha256").update(s).digest("hex");
 const ALICE = "member:alice";
 
-/** One public docket entry as `docket` R24 answers it, signed by the publisher's group key (the case file lists it). */
-function entry(seq, previous, fields) {
-  const json = canonicalJson({ format: DOCKET_ENTRY_FORMATS[0], group: GROUP, case: CASE, seq, previous, shelf: "listed",
-                               edition: 1, date: `2026-10-${String(10 + seq).padStart(2, "0")}`, ...fields });
+/** One public docket entry as `docket` R24 answers it, signed by the publisher's group key (the case file lists it).
+ *  @param {number} seq @param {string | null} previous @param {Fields} extra */
+function entry(seq, previous, extra) {
+  const json = must(canonicalJson({ format: DOCKET_ENTRY_FORMATS[0], group: GROUP, case: CASE, seq, previous, shelf: "listed",
+                               edition: 1, date: `2026-10-${String(10 + seq).padStart(2, "0")}`, ...extra }), "the entry's text");
   const digest = sha(json);
-  return { seq, entry: `${CASE}#${seq}`, digest, json, fields: JSON.parse(json),
+  return { seq, entry: `${CASE}#${seq}`, digest, json, fields: fields(JSON.parse(json)),
            signature: signSshsig(keyFor("group").env, docketStatement(CASE, seq, digest), NS_DOCKET),
-           published_at: `${JSON.parse(json).date}T10:00:00Z`, taken_back: null };
+           published_at: `${fields(JSON.parse(json)).date}T10:00:00Z`, taken_back: null };
 }
 const one = entry(1, null, { kind: "response" });
 const two = entry(2, one.digest, { kind: "edition", edition: 2, what_changed: "the lease's second year added" });
@@ -48,9 +74,12 @@ async function imported() {
   return { x, a };
 }
 
-/** Runs `fn` with the network answering the publisher's docket address (and only it), recording each fetch. */
+/** Runs `fn` with the network answering the publisher's docket address (and only it), recording each fetch.
+ *  @template T @param {unknown} answer @param {() => Promise<T>} fn @returns {Promise<{out: T, fetched: string[]}>} */
 async function withDocket(answer, fn) {
-  const was = globalThis.fetch, fetched = [];
+  /** @type {string[]} */
+  const fetched = [];
+  const was = globalThis.fetch;
   globalThis.fetch = async (u) => {
     fetched.push(String(u));
     return String(u) === docketAddressOf(PUB, CASE)
@@ -68,18 +97,18 @@ test("R19: monitoring is handed the plane's case-import instance: a watch set th
   assert.equal(mon.cadenceDue(NOW), null, "nothing due before a watch");
   const set = await (await x.fetch(`/importwatch?by=${ALICE}&viewer=${ALICE}&import=${a.import}&publisher=${encodeURIComponent(PUB)}`,
                                    { method: "POST", body: "{}" })).json();
-  assert.equal(set.ok, true, JSON.stringify(set));
-  assert.equal(set.result.ok, true, JSON.stringify(set.result));
+  assert.equal(fields(set).ok, true, JSON.stringify(set));
+  assert.equal(fields(fields(set).result).ok, true, JSON.stringify(fields(set).result));
   /* monitoring's R67, R68 over the plane's instance: the watch, never read, is due now */
   assert.equal(mon.cadenceDue(NOW), NOW);
   const { out: tick, fetched } = await withDocket(DOCKET, () => mon.cadenceTick(NOW));
   assert.ok(fetched.includes(docketAddressOf(PUB, CASE)), `the docket address was read: ${fetched.join()}`);
-  assert.deepEqual(tick.watched.read.map((r) => [r.import, r.outcome, r.new_entries, r.new_moves, r.new_refused]),
-                   [[a.import, "read", 2, 1, 0]], JSON.stringify(tick.watched));
+  assert.deepEqual(watchedOf(tick).read.map((r) => [r.import, r.outcome, r.new_entries, r.new_moves, r.new_refused]),
+                   [[a.import, "read", 2, 1, 0]], JSON.stringify(watchedOf(tick)));
   /* the read is case-import's record, on the plane's instance: the watch's last read and every entry seen */
   const w = ci.watchedImports({}).watches;
   assert.deepEqual(w.map((v) => [v.import, v.last_read && v.last_read.outcome]), [[a.import, "read"]]);
-  assert.deepEqual(ci.importedCase({ import: a.import, viewer: ALICE }).docket_entries.map((e) => [e.seq, e.status]),
+  assert.deepEqual(importedCase(ci.importedCase({ import: a.import, viewer: ALICE })).docket_entries.map((e) => [e.seq, e.status]),
                    [[1, "verified"], [2, "verified"]]);
   /* read today, so not due again until a day after */
   assert.equal(mon.cadenceDue(NOW + 60e3), null);
@@ -91,14 +120,15 @@ test("R19: case-import's accepted-work registration carries moves, filled before
   assert.equal(caseImportOf(x.ctx).acceptedWork, aw, "the one accepted-work instance (R16)");
   assert.deepEqual(caseImportOf(x.ctx).registration, { ok: true, module: "case-import" });
   /* filled before the first request: no other module can register, and the read answers an empty page, never absent */
-  assert.equal(aw.registerAcceptedWork("zz-probe", { finding: () => null, openFlags: () => null, withdrawals: () => null,
-                                                moves: () => ({ moves: [], cursor: null }) }).reason, "LISTENER_DECLARED");
+  assert.equal(reasonOf(aw.registerAcceptedWork("zz-probe", { finding: () => null, openFlags: () => null, withdrawals: () => null,
+                                                moves: () => ({ moves: [], cursor: null }) })), "LISTENER_DECLARED");
   assert.deepEqual(aw.publisherMoves({}), { moves: [], cursor: null });
   await x.fetch(`/importwatch?by=${ALICE}&viewer=${ALICE}&import=${a.import}&publisher=${encodeURIComponent(PUB)}`,
                 { method: "POST", body: "{}" });
   await withDocket(DOCKET, () => monitoringOf(x.ctx).cadenceTick(NOW));
   /* only the edition is a publisher move; the response reaches only the watch's setter (K1366 F1) */
-  const moves = aw.publisherMoves({}).moves;
+  const page = aw.publisherMoves({});
+  const moves = must("moves" in page ? page.moves : undefined, "the moves");
   assert.deepEqual(moves.map((m) => [m.import, m.group, m.case, m.kind, m.edition, m.seq, m.what_changed, m.key_listed]),
                    [[a.import, GROUP, CASE, "edition", 2, 2, "the lease's second year added", true]]);
 });
@@ -109,7 +139,7 @@ test("R19: queue is handed the plane's case-import, so the producers it reads an
                           VALUES (?, ?, ?, 'member', 'active', '["contribute"]', 't', 't')`, "bob", "Cover bob", "h_bob");
   /* the queue's producers: one per storage, the instance the plane's queue builds and reads (queue-producers R8) */
   queueOf(x.ctx);
-  const items = (who) => queueProducersOf(x.ctx).feedItems({ member: who, viewer: `member:${who}`, now: NOW,
+  const items = (/** @type {string} */ who) => queueProducersOf(x.ctx).feedItems({ member: who, viewer: `member:${who}`, now: NOW,
     homesOf: () => new Map(), optionsOf: () => [] }).items.filter((i) => String(i.id).includes(a.import)).map((i) => [i.id, i.kind]).sort();
   /* negative control: before a watch is read, nothing of the import reaches anyone */
   assert.deepEqual(items("alice"), []);
@@ -120,10 +150,10 @@ test("R19: queue is handed the plane's case-import, so the producers it reads an
                                     [`FINDING::followed-case-entry::${a.import}#2`, "followed-case-entry"]]);
   assert.deepEqual(items("bob"), [], "the watch's items go to its setter only");
   /* and through control-plane's door: the setter's queue carries them, minted with their class */
-  const door = async (who) => {
-    const r = await (await x.fetch(`/queue?member=${who}&viewer=member:${who}`)).json();
-    assert.equal(r.result.ok, true, JSON.stringify(r.result).slice(0, 300));
-    return r.result.items.filter((i) => String(i.id).includes(a.import)).map((i) => [i.id, i.class]).sort();
+  const door = async (/** @type {string} */ who) => {
+    const r = fields(await (await x.fetch(`/queue?member=${who}&viewer=member:${who}`)).json());
+    assert.equal(fields(r.result).ok, true, JSON.stringify(r.result).slice(0, 300));
+    return list(fields(r.result).items).filter((i) => String(fields(i).id).includes(a.import)).map((i) => [fields(i).id, fields(i).class]).sort();
   };
   assert.deepEqual(await door("alice"), [[`FINDING::followed-case-entry::${a.import}#1`, "FINDING"],
                                          [`FINDING::followed-case-entry::${a.import}#2`, "FINDING"]]);

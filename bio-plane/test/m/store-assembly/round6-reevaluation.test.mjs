@@ -15,13 +15,37 @@ import { extractionOf } from "../../../src/extraction/index.mjs";
 import { promotionOf } from "../../../src/promotion/index.mjs";
 import { reevaluationOf } from "../../../src/reevaluation/index.mjs";
 import { inquiryMd, infoMd } from "../reevaluation/fixture.mjs";
+/** @import { AlarmedStore } from "./alarmed-store.mjs" */
+
+/** a value the test reads on; absent, it throws a TypeError, as reading a member of it would
+ *  @template T @param {T | null | undefined} v @param {string} what @returns {T} */
+const must = (v, what) => {
+  if (v === null || v === undefined) throw new TypeError(`${what} is absent`);
+  return v;
+};
+/** An answer the test reads member by member. @typedef {{readonly [field: string]: unknown}} Fields */
+/** @param {unknown} v @returns {v is Fields} */
+const isFields = (v) => typeof v === "object" && v !== null;
+/** An answer, asserted an object, read member by member. @param {unknown} v @returns {Fields} */
+const fields = (v) => { assert.ok(isFields(v), "the answer is an object"); return v; };
+/** A list, its items still to be read as `unknown`. @typedef {readonly unknown[]} List */
+/** @param {unknown} v @returns {v is List} */
+const isList = (v) => Array.isArray(v);
+/** A member of an answer, asserted a list. @param {unknown} v @returns {List} */
+const list = (v) => { assert.ok(isList(v), "the member is a list"); return v; };
+/** A member of an answer, asserted text. @param {unknown} v @returns {string} */
+const textOf = (v) => { assert.ok(typeof v === "string", "the member is text"); return v; };
 
 const ADMIN = "class:admin";
+/** @param {number} ms @returns {Promise<void>} */
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/** @param {string} text */
 const page = (text) => `<!doctype html><html><head><title>Budget</title></head><body><p>${text}</p></body></html>`;
 
-/** The platform's alarm, as it runs a due one: fires `onAlarm` at the alarm's instant while one stands and work is left to find. */
+/** The platform's alarm, as it runs a due one: fires `onAlarm` at the alarm's instant while one stands and work is left to find.
+ *  @param {AlarmedStore} x @param {() => boolean} done @param {number} [limit] */
 async function platformFires(x, done, limit = 12) {
+  /** @type {number[]} */
   const fired = [];
   for (let i = 0; i < limit && !done(); i++) {
     const at = await x.ctx.storage.getAlarm();
@@ -34,6 +58,7 @@ async function platformFires(x, done, limit = 12) {
 
 /** A page captured at `locator` as the member's acquire does, then filed as the promotion files it (a bundle holding the bytes, the provenance
  *  document the acquire answered, the register row), and read as the alarm's ledger reads it. */
+/** @param {AlarmedStore} x @param {string} locator @param {string} text @param {string} id */
 async function held(x, locator, text, id) {
   const real = globalThis.fetch, body = page(text);
   globalThis.fetch = async () => new Response(body, { headers: { "content-type": "text/html" } });
@@ -41,7 +66,9 @@ async function held(x, locator, text, id) {
   try { a = await captureOf(x.ctx).acquire({ locator }, { cls: "member", member: true, sessMember: "member:ann", storeName: "bio" }); }
   finally { globalThis.fetch = real; }
   assert.equal(a.status, 200, JSON.stringify(a.body).slice(0, 300));
-  const sha = a.body.document.capture.sha256, file = `${a.body.document.file}.html`;
+  /** @type {string} the capture's sha256, as the acquire answered it */
+  const sha = a.body.document.capture.sha256;
+  const file = `${a.body.document.file}.html`;
   const filed = promotionOf(x.ctx).promote({ bundleId: id, base: null, snapKey: `k-${id}`, author: "member:ann",
     files: [{ path: "bundle.md", text: infoMd(id, ["group: test-group"]) }, { path: file, text: body },
             { path: "data/provenance.json", text: JSON.stringify({ documents: [{ ...a.body.document, file }] }) }],
@@ -52,26 +79,29 @@ async function held(x, locator, text, id) {
 }
 
 /** The walker's items of the kind, read through the door as the Queue is. */
+/** @param {AlarmedStore} x */
 async function newerItems(x) {
-  const res = await (await x.fetch(`/queue?viewer=${ADMIN}`)).json();
+  const res = fields(await (await x.fetch(`/queue?viewer=${ADMIN}`)).json());
   assert.equal(res.ok, true, JSON.stringify(res).slice(0, 300));
-  return res.result.items.filter((i) => i.kind === "newer-capture-affects-reference");
+  return list(fields(res.result).items).filter((i) => fields(i).kind === "newer-capture-affects-reference");
 }
 
 /** The member's acts up to the second capture: capture, file, read, mark the passage, rest a question on it. */
+/** @param {AlarmedStore} x @param {string} locator @param {string} text @param {string} tag */
 async function cited(x, locator, text, tag) {
   const first = await held(x, locator, text, `INFO-2026-0001-${tag}`);
   assert.equal((await first.read()).read, true);
   const minted = await x.fetch(`/contentmint?viewer=member:ann&mintedBy=member:ann`, { method: "POST",
     body: JSON.stringify({ bundleId: first.id, extent: { kind: "document" } }) });
-  const m = (await minted.json()).result;
+  const m = fields(fields(await minted.json()).result);
   assert.equal(m.ok, true, JSON.stringify(m).slice(0, 300));
+  const cid = textOf(m.content_id);
   const Q = `INQ-2026-0001-${tag}`;
   const q = promotionOf(x.ctx).promote({ bundleId: Q, base: null, snapKey: `k-${Q}`, author: "member:ann",
-    files: [{ path: "bundle.md", text: inquiryMd(Q, { legs: [{ target: first.id, content_id: m.content_id }] }) }],
+    files: [{ path: "bundle.md", text: inquiryMd(Q, { legs: [{ target: first.id, content_id: cid }] }) }],
     meta: { object_type: "inquiry" } });
   assert.equal(q.ok, true, JSON.stringify(q).slice(0, 300));
-  return { first, Q, cid: m.content_id };
+  return { first, Q, cid };
 }
 
 for (const newerReadFirst of [false, true]) {
@@ -97,9 +127,10 @@ for (const newerReadFirst of [false, true]) {
     assert.deepEqual(notices.map((n) => [n.holder, n.content_id, n.capture_sha, n.newer_capture, n.state]), [[Q, cid, one.sha, two.sha, "open"]]);
     if (!newerReadFirst) await two.read();
     const items = await newerItems(x);
-    assert.equal(items.length, 1, JSON.stringify(items.map((i) => i.id)));
-    assert.equal(items[0].id, `FINDING::newer-capture-affects-reference::${notices[0].notice}`);
-    assert.deepEqual([items[0].subject.holder, items[0].subject.newer_capture, items[0].subject.capture_sha], [Q, two.sha, one.sha]);
+    assert.equal(items.length, 1, JSON.stringify(items.map((i) => fields(i).id)));
+    const item = fields(items[0]), subject = fields(item.subject);
+    assert.equal(item.id, `FINDING::newer-capture-affects-reference::${must(notices[0], "the notice").notice}`);
+    assert.deepEqual([subject.holder, subject.newer_capture, subject.capture_sha], [Q, two.sha, one.sha]);
     /* reevaluation R41 (G89, K4774): a notice raised before its copy was read keeps the sweep pending until one more tick
        re-grades it; then the pass is complete */
     r.noticeSweep(Date.now());
