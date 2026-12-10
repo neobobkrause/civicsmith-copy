@@ -27,7 +27,7 @@ const { deliverOwedRender } = await import("../../../src/control-plane/index.mjs
 export const assembledOver = (ctx, env) => assembleStore(ctx, env, { deliver: deliverOwedRender });
 
 /** A value as node:sqlite binds and reads it. @typedef {null | number | bigint | string | Uint8Array} SqlValue */
-/** A row as node:sqlite reads it (the host's own kind of a row, by its columns). @typedef {Record<string, SqlValue>} FixtureRow */
+/** A row as node:sqlite reads it. @typedef {{[column: string]: SqlValue}} FixtureRow */
 /** The cursor `sql.exec` answers, as workerd's: read row by row, as a list, or as its one row; it is its own iterator.
  *  @typedef {{next(): IteratorResult<FixtureRow | undefined, undefined>, [Symbol.iterator](): FixtureCursor, toArray(): FixtureRow[], one(): FixtureRow | undefined}} FixtureCursor */
 /** @param {SqlValue | boolean | undefined} v @returns {SqlValue} */
@@ -52,7 +52,8 @@ export function storage(db = new DatabaseSync(":memory:")) {
     /** @param {string} q @param {...(SqlValue | boolean | undefined)} args */
     exec(q, ...args) {
       const st = db.prepare(q);
-      return cursor(st.columns().length ? st.all(...args.map(bind)).map((r) => ({ ...r })) : (st.run(...args.map(bind)), []));
+      return cursor(st.columns().length ? st.all(...args.map(bind)).map((r) => Object.fromEntries(Object.entries(r)))   /* each row copied to a plain object, column by column */
+         : (st.run(...args.map(bind)), []));
     },
     get databaseSize() { return 0; },
   };

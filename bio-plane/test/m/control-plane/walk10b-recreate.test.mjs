@@ -75,7 +75,7 @@ test("R17, R29 (case-disclosures R15; diag2-10b C1): the served checker, run as 
   try {
     writeFileSync(join(dir, "case-checker.mjs"), String(text));
     c.parts.forEach((p, i) => writeFileSync(join(dir, `part${i + 1}.zip`), p));
-    const out = execFileSync(process.execPath, [join(dir, "case-checker.mjs"), ...c.parts.map((_, i) => `part${i + 1}.zip`)], { cwd: dir, encoding: "utf8", env: { PATH: process.env.PATH } });
+    const out = execFileSync(process.execPath, ["case-checker.mjs", ...c.parts.map((_, i) => `part${i + 1}.zip`)], { cwd: dir, encoding: "utf8", env: { PATH: process.env.PATH } });
     const line = out.split("\n").find((l) => l.startsWith(`${c.finding}:`));
     assert.ok(line, "the program states the finding: " + out.slice(0, 600));
     assert.equal(line, `${c.finding}: ${word("screen.imported.result.yes")}`, out.slice(0, 600));

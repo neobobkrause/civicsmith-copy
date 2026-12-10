@@ -119,7 +119,7 @@ const mf = new Miniflare(OPTIONS);
 after(() => mf.dispose());
 /** @param {string} url @param {KitInit} [init] */
 const plane = (url, init = {}) => mf.dispatchFetch(new URL(url, ORIGIN).href,
-  { method: init.method ?? "GET", headers: init.headers ?? {}, body: init.body ?? null });   /* a request with none of the three is a GET with no header and no body */
+  { method: init.method ?? "GET", headers: Object.entries(init.headers ?? {}), body: init.body ?? null });   /* a request with none of the three is a GET with no header and no body; the headers go as their pairs */
 /** A sign-in's headers and JSON's content type after them, as `{...auth, "content-type": "application/json"}` holds them.
  * @param {Auth} auth @returns {Auth}
  */
@@ -922,7 +922,7 @@ async function ceremonySigned(answer) {
   CE.tick(p, "ce-tie", "yes");
   await CE.press(p, "publish", unstated({ reason: "because" }));
   const { slot } = await CE.press(p, "caseratify", unstated({ reason: "because" }));
-  await CE.answerSign(p, true, unstated("caseratify"));
+  await CE.answerSign(p, true, "caseratify");
   await p.settle();
   return { p, slot: slot() };
 }

@@ -42,7 +42,7 @@ const field = (v, ...path) => {
 const must = (v, what) => { if (v === undefined) throw new TypeError(`${what} is undefined`); return v; };
 
 /** A value as node:sqlite binds and reads it. @typedef {null | number | bigint | string | Uint8Array} SqlValue */
-/** A row as node:sqlite reads it (the host's own kind of a row, by its columns). @typedef {Record<string, SqlValue>} Row */
+/** A row as node:sqlite reads it. @typedef {{[column: string]: SqlValue}} Row */
 /** The cursor `sql.exec` answers, as workerd's: read row by row, as a list, or as its one row; it is its own iterator.
  *  @typedef {{next(): IteratorResult<Row | undefined, undefined>, [Symbol.iterator](): Cursor, toArray(): Row[], one(): Row | undefined}} Cursor */
 /** @param {SqlValue | boolean | undefined} v @returns {SqlValue} */
@@ -73,7 +73,8 @@ function object() {
     exec(q, ...args) {
       if (fail && fail(q)) throw new Error("SQLITE_IOERR secret-value /srv/plane/src/setup.mjs:4242");
       const st = db.prepare(q);
-      return cursor(st.columns().length ? st.all(...args.map(bind)).map((r) => ({ ...r })) : (st.run(...args.map(bind)), []));
+      return cursor(st.columns().length ? st.all(...args.map(bind)).map((r) => Object.fromEntries(Object.entries(r)))   /* each row copied to a plain object, column by column */
+         : (st.run(...args.map(bind)), []));
     },
     get databaseSize() { return 0; },
   };
