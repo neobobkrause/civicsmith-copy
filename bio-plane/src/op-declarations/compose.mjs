@@ -3,9 +3,10 @@
    wins in a spread, so a family row for an op the hand-written part holds would silently replace its row: it is refused
    instead, by name. The result is a fresh table (the hand-written part is frozen) for the aliases (R21) to be applied
    over, and for `index.mjs` to freeze. Data in, data out: nothing here reads a request, a store or the environment (R7). */
+/** @import { NeedsRows as HandRows } from "../op-capabilities/index.mjs" */
 /** @typedef {{readonly [op: string]: string | null}} NeedsRows  an op's name to the one capability a session needs for it, or `null` */
 /**
- * @param {NeedsRows} handRows
+ * @param {HandRows} handRows  `op-capabilities.needsRows()`
  * @param {NeedsRows} familyRows
  * @param {NeedsRows} [founderRows]
  * @returns {{[op: string]: string | null}}
