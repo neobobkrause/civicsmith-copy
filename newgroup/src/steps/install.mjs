@@ -8,7 +8,13 @@ import { uploadMember } from "./members.mjs";
 import { containerPartsOf, lacksFor, WORKER_PART_LACKS, VPC_MEMBER, VPC_BINDING, vpcServiceOk, containerConditions, conditionWhy, placeContainer, setSchedules } from "./containers.mjs";
 import { word } from "../../../bio-plane/src/setup-words/index.mjs";
 /** @import { Session } from "./api.mjs" */
-/** @import { Emit, Release, Loaded, FleetCtx, FleetResult, ContainerClass, ClassBind, OwnBucket, ClassesMigration, VpcBinding, BucketBinding, ObjectBinding, MemberExtra, MemberBytes, Conditions, BindOpts, BindResult } from "./kinds.mjs" */
+/**
+ * @typedef {Object} CfNamespace a Durable Object namespace, as Cloudflare lists it (`listNamespaces`): only the members read
+ *   here
+ * @property {unknown} [script] the script that exports its class
+ * @property {string} class
+ */
+/** @import { Emit, Release, FleetCtx, FleetResult, ContainerClass, ClassBind, OwnBucket, ClassesMigration, VpcBinding, BucketBinding, ObjectBinding, MemberExtra, Conditions, BindOpts, BindResult } from "./kinds.mjs" */
 
 /* Install (or refresh — the PUT is the same act) every member `loadFleet` verified. DEGRADES PER MEMBER, never fails the
    install: a team's plane must not be lost over a member it can add at the next update, and what was left out is SAID
@@ -35,8 +41,10 @@ function classMigration(heldTag, heldClasses, classes) {
  * @param {Session} token the run's session
  * @param {string} acct the account's id
  * @param {string} slug the copy's slug
- * @param {Release} release
- * @param {Loaded} loaded what `loadFleet` answered
+ * @param release the release (`Release`; unstated here: its `man` is read as present, which `loaded` holding members
+ *   guarantees, since `loadFleet` skips a release without one, and the checker cannot follow that)
+ * @param loaded what `loadFleet` answered (`Loaded`; unstated here: its members are read once `skip` is absent, a narrowing
+ *   the checker cannot follow without a run-time change)
  * @param {FleetCtx} [ctx] absent is none of its members
  * @returns {Promise<FleetResult | undefined>} undefined when the fleet was skipped
  * @throws {Error} only an `approveAgain` or a `lasting` error (R17)
@@ -65,7 +73,7 @@ async function installFleet(emit, token, acct, slug, release, loaded, ctx = {}) 
     try {
       const { box, limits, own, classes } = L;
       /* R18: this member's bytes, fetched again at its first upload and let go with the member. */
-      /** @type {MemberBytes | null} */
+      /* Its kind (`MemberBytes`) is unstated: `fetchHeld` sets it before any upload reads it, which the checker cannot follow. */
       let held = null;
       const fetchHeld = async () => {
         try { held = await L.bytes(); }
@@ -76,7 +84,7 @@ async function installFleet(emit, token, acct, slug, release, loaded, ctx = {}) 
       /** @type {BucketBinding[]} */
       const ownBindings = own.r2_buckets.map(/** @param {OwnBucket} b */ (b) => ({ type: "r2_bucket", name: b.binding, bucket_name: names.role(b.bucket) }));
       /** @type {VpcBinding[]} */
-      const vpcBindings = vpcServiceOk(ctx.vpc) && m.member === VPC_MEMBER ? [{ type: "vpc_service", name: VPC_BINDING, service_id: ctx.vpc }] : [];
+      const vpcBindings = vpcServiceOk(ctx.vpc) && m.member === VPC_MEMBER ? [{ type: "vpc_service", name: VPC_BINDING, service_id: /** @type {string} */ (ctx.vpc) }] : [];
       const heldTag = scripts.get(names.member(m.member))?.migration_tag ?? null;
       /** @param {MemberExtra} extra */
       const send = (extra) => uploadMember(token, acct, slug, m, String(man.version), held.bundle, held.partBytes,
@@ -124,7 +132,7 @@ async function installFleet(emit, token, acct, slug, release, loaded, ctx = {}) 
       const selfBinds = classes.flatMap(/** @param {ContainerClass} d */ (d) => d.bind.filter(/** @param {ClassBind} b */ (b) => b.member === m.member)
         .map(/** @param {ClassBind} b */ (b) => ({ type: "durable_object_namespace", name: b.binding, class_name: d.class_name })));
       const fresh = !scripts.has(names.member(m.member));
-      const heldClasses = spaces.filter((n) => n && n.script === names.member(m.member)).map((n) => n.class);
+      const heldClasses = /** @type {CfNamespace[]} */ (spaces).filter((n) => n && n.script === names.member(m.member)).map((n) => n.class);
       conditions ??= await containerConditions(token, acct, ctx);
       leftover = !!conditions.leftover;
       if (!conditions.ok) {

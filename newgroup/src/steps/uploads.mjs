@@ -8,6 +8,11 @@ import { word, hasWord } from "../../../bio-plane/src/setup-words/index.mjs";
 import { selfBinding, BROWSER_BINDING, memberBindings, instanceAiBinding, sealBinding, profilesBinding, ownHostsBinding, storeLocationBinding, heldPlace, SEAL_BINDING, PROFILES_BINDING } from "./bindings.mjs";
 /** @import { Session } from "./api.mjs" */
 /** @import { Release, Secrets, Note, InstallOpts, UpdateOpts, InSyncArgs } from "./kinds.mjs" */
+/**
+ * @typedef {Object} CfSettings a script's settings, as Cloudflare answers them (`cf`): only the members read here
+ * @property {unknown} [bindings] a list once checked; absent: the settings state none
+ * @property {{ enabled?: unknown }} [observability] its Workers Logs setting
+ */
 
 /* R39 (K4566; fix round 6, G1) — THE PLANE'S SCHEDULE. The plane's one cron is the watchdog that heals a stalled object, and
    nothing in the account sets it but this: a script's upload carries no schedule. It is read from the signed bundle's own
@@ -57,7 +62,7 @@ export const OBSERVABILITY = Object.freeze({ enabled: true });
  */
 async function observabilityHeld(token, acct, slug, note) {
   let s;
-  try { s = await cf(token, `/accounts/${acct}/workers/scripts/${slug}/settings`); }
+  try { s = /** @type {CfSettings | null | undefined} */ (await cf(token, `/accounts/${acct}/workers/scripts/${slug}/settings`)); }
   catch (e) { if (special(e)) throw e; s = null; }
   if (!s || !Array.isArray(s.bindings)) {
     /* the update never depends on a sentence: a key whose row is not in the table yet says nothing, and the act goes on */

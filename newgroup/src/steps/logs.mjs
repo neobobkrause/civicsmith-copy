@@ -4,6 +4,11 @@ import { cf } from "./api.mjs";
 /** @import { Session } from "./api.mjs" */
 /** @import { Emit, LogpushRead, LogsAnswer } from "./kinds.mjs" */
 /** @import { WordVars } from "../../../bio-plane/src/setup-words/index.mjs" */
+/**
+ * @typedef {Object} CfLogJob a Logpush job, as Cloudflare lists it (`cf`): only the members read here
+ * @property {unknown} [dataset]
+ * @property {unknown} [filter] as text or already read
+ */
 
 /* R46 (T36; K1892 "no log", K1946 T8) — NO LOG OF WHO OPENED WHICH FILE.
  *
@@ -47,7 +52,7 @@ export function filterExcludes(filter, names) {
  */
 async function logpushCheck(token, acct, names) {
   let jobs;
-  try { jobs = await cf(token, `/accounts/${acct}/logpush/jobs`); }
+  try { jobs = /** @type {CfLogJob[] | null | undefined} */ (await cf(token, `/accounts/${acct}/logpush/jobs`)); }
   catch (e) { return { state: "undetermined", why: e.message }; }
   if (!Array.isArray(jobs)) return { state: "undetermined", why: word("installer.logs.unreadable") };
   const named = jobs.filter((j) => j && j.dataset === PER_REQUEST_DATASET && !filterExcludes(j.filter, names));

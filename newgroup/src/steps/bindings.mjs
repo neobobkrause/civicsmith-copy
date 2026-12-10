@@ -3,6 +3,7 @@ import { cf, special, approve } from "./api.mjs";
 import { scriptExists } from "./probes.mjs";
 import { word } from "../../../bio-plane/src/setup-words/index.mjs";
 import { FLEET_BINDINGS } from "../../../bio-plane/src/setup-fleet.mjs";
+/** @import { Names } from "./account.mjs" */
 /** @import { Session } from "./api.mjs" */
 /** @import { Release, ServiceBinding, BrowserBinding, TextBinding } from "./kinds.mjs" */
 /**
@@ -10,6 +11,18 @@ import { FLEET_BINDINGS } from "../../../bio-plane/src/setup-fleet.mjs";
  * @property {unknown} [continent] two letters, `NA` `EU` `AS` `SA` `AF` `OC`; anything else is no place
  * @property {unknown} [longitude] a finite number, or a non-blank numeric string (Cloudflare sends a string)
  */
+/**
+ * @typedef {Object} CfSettings a script's settings, as Cloudflare answers them (`cf`): only the member read here
+ * @property {CfBinding[]} [bindings] absent: the settings state none
+ */
+/**
+ * @typedef {Object} CfBinding one binding a script's settings state, as Cloudflare answers it: only the members read here,
+ *   each checked before it is taken
+ * @property {unknown} [name]
+ * @property {unknown} [type]
+ * @property {unknown} [text]
+ */
+/** @typedef {{ name: string, text: string }} HeldText a binding of the place found held: its name and its text */
 
 /* REC-26 / D-102 again: the instance name IS the worker name, so a Worker's
    binding to ITSELF names the same `slug` the group already chose. This is what
@@ -72,7 +85,7 @@ const BINDING_OF = new Map(FLEET_BINDINGS);
 /* R64: the binding's TARGET is the member's Worker under the copy's own names (`names.member`), its NAME the plane's own. */
 /**
  * @param {readonly string[] | undefined} members the bindable members to bind; absent is none
- * @param names the copy's names (installer-account's `namesFor`; unstated until it states its answer)
+ * @param {Names} names the copy's names (installer-account's `namesFor`)
  * @returns {ServiceBinding[]} one service binding for each member `BINDING_OF` names, in its order
  */
 const memberBindings = (members = [], names) => [...BINDING_OF]
@@ -85,7 +98,7 @@ const memberBindings = (members = [], names) => [...BINDING_OF]
 /**
  * @param {Session} token the run's session
  * @param {string} acct the account's id
- * @param names the copy's names (installer-account's `namesFor`; unstated until it states its answer)
+ * @param {Names} names the copy's names (installer-account's `namesFor`)
  * @returns {Promise<string[]>} the bindable members whose scripts the account holds
  * @throws {Error} installer-account's `ApproveAgain`, when a permission has expired
  */
@@ -152,7 +165,7 @@ const sealBinding = (v) => typeof v === "string" && v ? [{ type: "secret_text", 
  */
 async function heldBindings(token, acct, slug) {
   try {
-    const s = await cf(token, `/accounts/${acct}/workers/scripts/${slug}/settings`);
+    const s = /** @type {CfSettings | null | undefined} */ (await cf(token, `/accounts/${acct}/workers/scripts/${slug}/settings`));
     if (!s || !Array.isArray(s.bindings)) return null;
     const list = s.bindings.filter((b) => b && typeof b.name === "string");
     const map = new Map(list.map((b) => [b.name, b.type]));
@@ -255,7 +268,7 @@ const storeLocationBinding = (h) => typeof h === "string" && LOCATION_HINTS.incl
  */
 async function heldPlace(token, acct, slug) {
   let s;
-  try { s = await cf(token, `/accounts/${acct}/workers/scripts/${slug}/settings`); }
+  try { s = /** @type {CfSettings | null | undefined} */ (await cf(token, `/accounts/${acct}/workers/scripts/${slug}/settings`)); }
   catch (e) {
     if (special(e)) throw e;
     if (e && e.status === 404) return [];
@@ -263,7 +276,7 @@ async function heldPlace(token, acct, slug) {
   }
   if (!s || !Array.isArray(s.bindings))
     throw new Error(word("installer.fleet.why.program"));
-  return s.bindings.filter((b) => b && b.type === "plain_text" && typeof b.text === "string" && (b.name === LOCATION_BINDING || b.name === GENERATION_BINDING))
+  return s.bindings.filter(/** @param {CfBinding} b @returns {b is HeldText} */ (b) => b && b.type === "plain_text" && typeof b.text === "string" && (b.name === LOCATION_BINDING || b.name === GENERATION_BINDING))
     .map((b) => ({ type: "plain_text", name: b.name, text: b.text }));
 }
 
@@ -271,7 +284,7 @@ async function heldPlace(token, acct, slug) {
 /**
  * @param {string} slug the plane's script name
  * @param {Release} release
- * @param names the copy's names (installer-account's `namesFor`; unstated until it states its answer)
+ * @param {Names} names the copy's names (installer-account's `namesFor`)
  * @returns {string[]} each script name once
  */
 function copyWorkers(slug, release, names) {

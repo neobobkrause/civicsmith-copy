@@ -4,7 +4,8 @@ import { establishPlan } from "./probes.mjs";
 import { imageWhy, imageSaid, lacksOf } from "./images.mjs";
 import { word } from "../../../bio-plane/src/setup-words/index.mjs";
 /** @import { FleetMember, FleetPart } from "../../../bio-plane/src/sshsig.mjs" */
-/** @import { Session } from "./api.mjs" */
+/** @import { Names } from "./account.mjs" */
+/** @import { Session, CfAnswer } from "./api.mjs" */
 /** @import { ContainerClass, ContainerRead, ClassesRead, WorkerRead, OwnBucket, MemberObjects, ClassBind, FleetCtx, Conditions, ConditionsRefused, ContainerConfig, Placed } from "./kinds.mjs" */
 
 /* R38 (M-Q8) — THE CONTAINER MEMBER (agent-runner: Claude Code in a container, a member's own subscription path;
@@ -125,8 +126,8 @@ const CRON = /^(?:[0-9*,/?LW#A-Za-z-]+\s){4}[0-9*,/?LW#A-Za-z-]+$/;
 /**
  * @typedef {Object} WorkerJson a `Worker` part as its JSON states it, the shape it is read by; every member is checked
  *   below before it is read
- * @property {OwnBucket[]} [r2_buckets]
- * @property {string[]} [crons]
+ * @property {unknown} [r2_buckets] a list of `OwnBucket` once checked
+ * @property {unknown} [crons] a list of at most three schedules once checked
  * @property {MemberObjects} [durable_objects]
  */
 /**
@@ -223,7 +224,7 @@ function conditionWhy(c) {
  * @param id the application's id, as Cloudflare answers it (installer-account's `cf`; unstated until it states its answer)
  * @param {string} appName
  * @param {ContainerConfig} config
- * @returns the rollout as Cloudflare answers it (`cf`; unstated until installer-account states its answer)
+ * @returns {Promise<CfAnswer>} the rollout as Cloudflare answers it (`cf`)
  */
 const rolloutApp = (token, acct, id, appName, config) => cf(token, `/accounts/${acct}/containers/applications/${id}/rollouts`, { method: "POST",
   body: JSON.stringify({ description: "Civicsmith installer: " + appName, strategy: "rolling", kind: "full_auto", step_percentage: 100,
@@ -233,6 +234,22 @@ const rolloutApp = (token, acct, id, appName, config) => cf(token, `/accounts/${
    `health.instances.failed > 0`, or the rollout's `status` === "failed". It waits (nominal seconds, inside WAIT_BOUND_MINUTES, drawn
    through `onWait`) only while a rollout is `pending` or `in_progress`, or `health.instances.starting > 0`; an application that
    starts nothing (`instances: 0`) is not waited on. Answers true when the pull failed. A read that fails says nothing. */
+/**
+ * @typedef {Object} CfApp a Containers application, or a rollout of one, as Cloudflare answers it (`cf`): only the members
+ *   read here
+ * @property {unknown} [id]
+ * @property {unknown} [name]
+ * @property {string} [status] a rollout's state
+ * @property {{ status?: string }} [rollout] an application's current rollout
+ * @property {{ instances?: { failed: number, starting: number } }} [health] an application's instances, by state
+ * @property {{ image?: unknown }} [configuration] the image the application holds
+ */
+/**
+ * @typedef {Object} CfNamespace a Durable Object namespace, as Cloudflare lists it (`cf`): only the members read here
+ * @property {unknown} [id]
+ * @property {unknown} [script] the script that exports its class
+ * @property {unknown} [class]
+ */
 const PENDING_ROLLOUT = new Set(["pending", "in_progress", "progressing"]);
 const PULL_EVERY_S = 5;
 /**
@@ -245,7 +262,7 @@ const PULL_EVERY_S = 5;
 async function pullFailed(token, acct, id, rolloutId) {
   const bound = WAIT_BOUND_MINUTES * 60;
   /** @param {string} path */
-  const read = async (path) => { try { return await cf(token, `/accounts/${acct}/containers/applications/${path}`); }
+  const read = async (path) => { try { return /** @type {CfApp | null | undefined} */ (await cf(token, `/accounts/${acct}/containers/applications/${path}`)); }
     catch (e) { if (special(e)) throw e; return null; } };
   for (let waited = 0; ; waited += PULL_EVERY_S) {
     const app = await read(id);
@@ -273,28 +290,28 @@ async function pullFailed(token, acct, id, rolloutId) {
  * @param {FleetMember} m the container member
  * @param {ContainerClass} d the class placed
  * @param {string} appName the application's name under the copy's names
- * @param names the copy's names (installer-account's `namesFor`; unstated until it states its answer)
+ * @param {Names} names the copy's names (installer-account's `namesFor`)
  * @returns {Promise<Placed>}
  * @throws {Error} the member's own refusal: `installer.fleet.why.class` or `installer.fleet.why.pullfailed`
  */
 async function placeContainer(token, acct, m, d, appName, names) {
-  const spaces = await cf(token, `/accounts/${acct}/workers/durable_objects/namespaces?per_page=1000`);
+  const spaces = /** @type {CfNamespace[] | null | undefined} */ (await cf(token, `/accounts/${acct}/workers/durable_objects/namespaces?per_page=1000`));
   const script = names.member(m.member);
   const ns = (Array.isArray(spaces) ? spaces : []).find((n) => n && n.script === script && n.class === d.class_name);
   if (!ns || !ns.id) throw new Error(word("installer.fleet.why.class"));
-  const apps = await cf(token, `/accounts/${acct}/containers/applications`);
+  const apps = /** @type {CfApp[] | null | undefined} */ (await cf(token, `/accounts/${acct}/containers/applications`));
   const app = (Array.isArray(apps) ? apps : []).find((a) => a && a.name === appName);
   const config = { image: d.image, ...(d.instance_type ? { instance_type: d.instance_type } : {}) };
   /** @param id the application's id (`cf`; unstated) */
-  const deployed = async (id) => { try { return (await cf(token, `/accounts/${acct}/containers/applications/${id}`))?.configuration?.image ?? null; }
+  const deployed = async (id) => { try { return /** @type {CfApp | null | undefined} */ (await cf(token, `/accounts/${acct}/containers/applications/${id}`))?.configuration?.image ?? null; }
     catch (e) { if (special(e)) throw e; return null; } };
   let id, action, rolled = null;
   if (!app) {
-    const made = await cf(token, `/accounts/${acct}/containers/applications`, { method: "POST", body: JSON.stringify({
+    const made = /** @type {CfApp | null | undefined} */ (await cf(token, `/accounts/${acct}/containers/applications`, { method: "POST", body: JSON.stringify({
       name: appName, scheduling_policy: "default", instances: 0, max_instances: d.max_instances,
-      configuration: config, durable_objects: { namespace_id: ns.id } }) });
+      configuration: config, durable_objects: { namespace_id: ns.id } }) }));
     id = made && made.id; action = /** @type {const} */ ("created");
-  } else { id = app.id; rolled = await rolloutApp(token, acct, id, appName, config); action = /** @type {const} */ ("rolled out"); }
+  } else { id = app.id; rolled = /** @type {CfApp | null | undefined} */ (await rolloutApp(token, acct, id, appName, config)); action = /** @type {const} */ ("rolled out"); }
   if (!id) return { action, lag: null, id: null, appName, config };
   if (await pullFailed(token, acct, id, rolled && rolled.id)) throw new Error(word("installer.fleet.why.pullfailed"));
   let got = await deployed(id);
@@ -309,7 +326,7 @@ async function placeContainer(token, acct, m, d, appName, names) {
  * @param {string} acct the account's id
  * @param {string} script the member's script, under the copy's names
  * @param {readonly string[]} crons
- * @returns {Promise<void>} once Cloudflare holds them; its answer is not read
+ * @returns {Promise<CfAnswer>} Cloudflare's answer, once it holds them; no caller reads it
  */
 async function setSchedules(token, acct, script, crons) {
   return cf(token, `/accounts/${acct}/workers/scripts/${script}/schedules`,

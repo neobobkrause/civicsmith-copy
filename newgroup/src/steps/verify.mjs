@@ -6,6 +6,21 @@ import { ascii, find } from "./bytes.mjs";
 import { BINDING_OF } from "./bindings.mjs";
 /** @import { Session } from "./api.mjs" */
 /** @import { Release, OnWait, LeftMember, FleetResult, Verdict, ContainersConfirmed } from "./kinds.mjs" */
+/**
+ * @typedef {Object} SelfTestReply the copy's `op=selftest` reply, as this module reads its own fetch (R2): only the members
+ *   read here
+ * @property {unknown} [ok]
+ * @property {{ STORE?: unknown }} [bindings]
+ */
+/**
+ * @typedef {Object} BootReply the copy's `op=bootstrap&members=1` reply, as this module reads its own fetch (R2): only the
+ *   member read here, checked before it is taken
+ * @property {unknown} [memberVersions]
+ */
+/**
+ * @typedef {Object} CfDeployment one deployment of a Worker, as Cloudflare lists it (`cf`): only the member read here
+ * @property {{ version_id?: unknown }[]} [versions]
+ */
 
 /* R15 (T35; F1, K1874): the probe credential travels only in the request's `Authorization: Bearer` header, the form
    admission R20 reads first, so it is in no address this installer makes, logs or shows. */
@@ -24,7 +39,7 @@ async function verifyInstall(base, probe, onWait = null) {
   for (let waited = 0; ; waited += WAKE_EVERY_S) {
     try {
       const r = await fetch(`${base}/api/?op=selftest`, { headers: { authorization: "Bearer " + probe } });
-      const j = await r.json();
+      const j = /** @type {SelfTestReply} */ (await r.json());
       if (j.ok === true && j.bindings?.STORE === true) return j;
     } catch {}
     if (waited >= bound) return null;
@@ -81,7 +96,8 @@ const failedLags = (failed = []) => failed.filter((l) => l && !l.out && BINDING_
   .map((l) => word("installer.lag.member.failed", { name: l.member, why: l.why }));
 
 /**
- * @param {unknown} j the plane's `op=bootstrap&members=1` reply, as it came; anything but an object is no answer
+ * @param j the plane's `op=bootstrap&members=1` reply, as it came; anything but an object is no answer (unstated: its
+ *   members are read once it is known to be an object, which needs a run-time change for the checker to follow)
  * @param {string} want the release's version
  * @param {readonly string[]} installed the members this act uploaded
  * @param {boolean} capable whether the release reports its builds
@@ -172,9 +188,9 @@ async function confirmContainers(token, acct, base, release, fleetResult, onWait
   /* Each member read as old: `{name, version}`; nothing read, nothing old. */
   /** @returns {Promise<OldMember[]>} */
   const old = async () => {
-    /** @type {unknown} the reply, as it came */
+    /** @type {BootReply | null} the reply, as it came */
     let j = null;
-    try { j = await (await fetch(`${base}/api/?op=bootstrap&members=1`)).json(); } catch {}
+    try { j = /** @type {BootReply} */ (await (await fetch(`${base}/api/?op=bootstrap&members=1`)).json()); } catch {}
     const mv = j && typeof j === "object" && j.memberVersions && typeof j.memberVersions === "object" ? j.memberVersions : {};
     return members.filter((n) => mv[n] && mv[n].state === "SERVING" && mv[n].version !== want).map((n) => ({ name: n, version: mv[n].version }));
   };
@@ -231,7 +247,7 @@ async function waitForAnswer(base, onWait = null) {
  */
 async function currentDeployment(token, acct, slug) {
   try {
-    const r = await cf(token, `/accounts/${acct}/workers/scripts/${slug}/deployments`);
+    const r = /** @type {CfDeployment[] | { deployments?: CfDeployment[] } | null | undefined} */ (await cf(token, `/accounts/${acct}/workers/scripts/${slug}/deployments`));
     const list = Array.isArray(r) ? r : Array.isArray(r?.deployments) ? r.deployments : [];
     return list[0]?.versions?.[0]?.version_id ?? null;
   } catch (e) { if (approve(e)) throw e; return null; }
