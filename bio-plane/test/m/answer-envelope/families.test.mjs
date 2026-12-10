@@ -101,7 +101,7 @@ test("R2: CHECK_FAMILIES holds each code once, the first source's translated row
   assert.ok(seen.size > 900, String(seen.size));
   /* the first source wins: for every code, no earlier source holds a translated row the composition passed over */
   for (const [code, fam] of seen) {
-    const kept = present(present(M.CHECK_FAMILIES[fam], fam)[code], code);
+    const kept = present(M.CHECK_FAMILIES[fam], fam)[code];
     for (const [, ns] of M.CHECK_FAMILY_FILES) {
       const hit = Object.entries(ns).filter(([k, v]) => isFamily(k, v) && v[code]).map(([, v]) => v[code]);
       if (hit.length) { if (kept.translation) assert.ok(hit.some((r) => r === kept) || !hit.some((r) => r.translation), code); break; }

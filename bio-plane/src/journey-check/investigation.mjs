@@ -13,7 +13,7 @@ import { requireWord, requireAnyWord, byWord, wordPattern, word, drawsWord } fro
 import { developerWords } from "./design.mjs";
 import { NOTICE_ADDRESS, NOTICE_PASSAGE, HEAT_ADDRESS, HEAT_PASSAGE } from "./city.mjs";
 import { localize } from "../setup-words/index.mjs";
-/** @import { Walk } from './walker.mjs' */
+/** @import { Walk, StepRecord } from './walker.mjs' */
 /** @import { Founder, Person } from './journeys.mjs' */
 /** @import { StepPlace } from './design.mjs' */
 /** @import { WordVars } from '../setup-words/index.mjs' */
@@ -666,7 +666,8 @@ export const JOURNEY_29_STEPS = Object.freeze({
 /* The LIVE screenshot (its path) for a step of journey 29: the last screenshot of the walk's step whose label holds what
    the table says. */
 /**
- * @param {Walk} walk
+ * @param {Pick<Walk, "out"> & { steps: readonly Pick<StepRecord, "label" | "screenshot">[] }} walk the walk, as far as this
+ *   reads it: its output directory and its steps' labels and screenshots
  * @param {StepPlace} step
  * @returns {string | null}
  */

@@ -94,7 +94,8 @@ export const READY_PREFIX = "jtest";
  * @param {string} [options.name] the account's name, as its consent page says it
  * @param [options.onScript] called after each script upload the account accepts, with the script's name and what the
  *   upload holds (`{bindings, source, meta}`, the installer's)
- * @param {((req: Request) => Promise<Response>) | null} [options.copyFetch] answers a request to an enabled script's address
+ * @param {((req: Request) => Response | Promise<Response>) | null} [options.copyFetch] answers a request to an enabled script's address,
+ *   at once or in time
  * @param {boolean | RegExp | ((script: string) => boolean) | null} [options.refuseSchedules] the scripts whose schedules
  *   are refused: all, those the pattern matches, or those the function answers true for
  * @param {string | null} [options.subdomain] the workers.dev prefix the account holds; null is an account that has none

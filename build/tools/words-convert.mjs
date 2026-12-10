@@ -461,7 +461,7 @@ export async function convert(root, { write = false, coerce = true, leaves = LEA
       };
       const staticText = cooked.join('{}');
       /** @type {'a' | 'b' | 'c' | 'd' | null} */ let rule = null;
-      /** @type {'word' | 't' | null} */ let fn = null;
+      let fn = null;
       let rowKey = null;
       /** @type {Array<[string, string]> | null} */ let vars = null;
       if (nexp === 0) {

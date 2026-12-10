@@ -630,7 +630,8 @@ export const ACTION_BLOCK_NOT_DRAWN = localize("journey-check.journeys.action_bl
  * @param page the page, as Playwright hands it
  * @param {string} base
  * @param {Object} [options]
- * @param {DesignMock | null} [options.mock] the design mock, to pair each dashboard with its drawing
+ * @param {Pick<DesignMock, "commit" | "draw"> | null} [options.mock] the design mock, to pair each dashboard with its drawing
+ *   (its commit and its drawing of a screen, all this reads of it)
  * @param [options.b] the browser, as Playwright hands it
  * @param [options.out] where the pairs are written, given with `mock`
  * @returns {Promise<void>}
@@ -667,7 +668,7 @@ export async function walkDashboards(walk, page, base, { mock = null, b = null, 
  * @param p the page, as Playwright hands it
  * @param {string} id
  * @param {Object} paired
- * @param {DesignMock} paired.mock
+ * @param {Pick<DesignMock, "commit" | "draw">} paired.mock the design mock, as far as this reads it
  * @param paired.b the browser, as Playwright hands it
  * @param {string} paired.out where the pairs are written
  * @returns {Promise<void>}

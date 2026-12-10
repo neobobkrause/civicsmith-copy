@@ -25,7 +25,6 @@ export class WalkRefused extends Error {
 export async function requireTestInstance(base, fetchOf = (req) => fetch(req)) {
   /** @type {Response} */
   let r;
-  /** @type {unknown} */
   let j = null;
   try { r = await fetchOf(new Request(new URL("/api/?op=bootstrap", base).href, { method: "GET" })); }
   catch (e) { throw new WalkRefused("INSTANCE_UNREACHABLE", `${base} did not answer bootstrap (${e instanceof Error ? e.message : String(e)})`); }

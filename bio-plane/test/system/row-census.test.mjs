@@ -272,7 +272,7 @@ import { join, dirname } from "node:path";
 import { censusRows, censusOf, lineOf, isScript } from "./row-census.mjs";
 import { ROW_CENSUS, CATALOG_VERSION } from "../../src/gate.mjs";
 /** @import { RowCensus } from "../../src/gate.mjs" */
-/** @import { CensusRow } from "./row-census.mjs" */
+/** @import { CensusRow, Census } from "./row-census.mjs" */
 const LEGACY_DIR = new URL("../", import.meta.url);   /* moved to test/system/ (K612): its relative reads resolve from bio-plane/test/ */
 
 const REPO = fileURLToPath(new URL("../../..", import.meta.url));
@@ -391,6 +391,7 @@ test("R50 (T48): the census lists journey-check/journey.mjs among the scripts an
     `${JOURNEY} was imported`);
 });
 const ctlTree = mkdtempSync(join(tmpdir(), "row-census-journey-"));
+/** @type {(Partial<Census> & { error?: unknown }) | null} the census over the control tree, or what it threw */
 let ctlRun = null;
 try {
   /** @param {string} f @param {string} text */

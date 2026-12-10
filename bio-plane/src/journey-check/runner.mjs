@@ -61,7 +61,7 @@ const memberKey = (m) => String(m).replace(/^member:/, "");
  */
 export class AgentRunner {
   /**
-   * @param {DurableObjectState} state
+   * @param state the object's state, as the host hands it
    * @param {RunnerEnv} env
    */
   constructor(state, env) {
@@ -188,7 +188,7 @@ const usage = () => ({ input_tokens: 100, output_tokens: 20, cache_read_input_to
    states (`GET /remote/version`): the install's verification asks it. It starts no session. */
 export class RemoteSession {
   /**
-   * @param {DurableObjectState} state
+   * @param state the object's state, as the host hands it
    * @param {RunnerEnv} env
    */
   constructor(state, env) { this.env = env; }

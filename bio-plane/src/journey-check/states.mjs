@@ -112,6 +112,7 @@ export async function walkStates(walk, b, mock, { out, page = null, base = null,
   for (const st of states) {
     /* a state without a name of its own is named by the label the mock gives its option, read at the draw */
     let name = `${st.screen}, ${st.state ?? st.option}`;
+    /** @type {Record<number, Buffer>} the design's drawing of the state, by width */
     const design = {};
     for (const width of WIDTHS) {
       const d = await mock.drawState(st.screen, st.control, st.option, width);
@@ -122,6 +123,7 @@ export async function walkStates(walk, b, mock, { out, page = null, base = null,
     if (!design[WIDTHS[0]] || !design[WIDTHS[1]]) continue;
     const reached = reach[name];
     let ok = false;
+    /** @type {Record<number, Buffer>} the live screen's PNG bytes in the state, by width */
     const livePng = {};
     if (reached && page) {
       for (const width of WIDTHS) {
