@@ -8,6 +8,36 @@ import assert from "node:assert/strict";
 import { world, byId, NOW, iso } from "./world.mjs";
 import { QUEUE_SECTIONS } from "../../../src/queue/index.mjs";
 import { classOfKind, QUEUE_OBLIGATION_KINDS } from "../../../src/queuestate.mjs";
+/** @import { FeedAsk, QueueFeedAnswer, FeedList, MuteAnswer, PlainRefusal } from "../../../src/queue/index.mjs" */
+/** @import { QueueRefusal } from "../../../src/queue/checks.mjs" */
+
+/**
+ * The feed an `op=queue` answer holds, failing loudly where it is a refusal or another list.
+ * @param {QueueFeedAnswer} r
+ * @returns {FeedList}
+ */
+function feedOf(r) {
+  if (!r.ok || !("items" in r)) assert.fail(`not a feed: ${JSON.stringify(r).slice(0, 300)}`);
+  return r;
+}
+/**
+ * The refusal an `op=queue` answer holds, failing loudly where it answered.
+ * @param {QueueFeedAnswer} r
+ * @returns {QueueRefusal}
+ */
+function feedRefusalOf(r) {
+  if (r.ok) assert.fail(`not a refusal: ${JSON.stringify(r).slice(0, 300)}`);
+  return r;
+}
+/**
+ * The refusal an `op=queuemute` answer holds, failing loudly where it muted.
+ * @param {MuteAnswer} r
+ * @returns {PlainRefusal}
+ */
+function muteRefusalOf(r) {
+  if (r.ok) assert.fail(`not a refusal: ${JSON.stringify(r).slice(0, 300)}`);
+  return r;
+}
 
 const FACTS = { objective_gap: { bound: 50, truncated: false }, unattributed: { count: 0, inquiries: [] },
                 contradiction: { bound: 50, truncated: false }, dispositions: [] };
@@ -22,7 +52,7 @@ const noticed = { id: "FINDING::source-modified::A", class: "FINDING", kind: "so
   assignee: null, assignee_role: null, options: [] };
 
 function withUpdate(items = [update()]) {
-  const w = world({ producers: { feedItems: (a) => ({ facts: FACTS, items: items.map((it) => ({ ...it, case: a.homesOf([]) })) }) } });
+  const w = world({ producers: { feedItems: (/** @type {FeedAsk} */ a) => ({ facts: FACTS, items: items.map((it) => ({ ...it, case: a.homesOf([]) })) }) } });
   w.member("alice", { role: "admin" }); w.bundle("DOC-1"); w.bundle("INQ-1", "inquiry");
   return w;
 }
@@ -31,7 +61,7 @@ test("R54: update-ready is classed OBLIGATION with its one sentence, and an item
   assert.equal(classOfKind("update-ready"), "OBLIGATION");
   assert.equal(QUEUE_OBLIGATION_KINDS["update-ready"].split(" — LIVE")[0],
     "a release of your team's Civicsmith is ready to install; read what changes, then update, put it aside, or skip it with a reason");
-  const f = withUpdate().feed("alice");
+  const f = feedOf(withUpdate().feed("alice"));
   assert.equal(f.ok, true, JSON.stringify(f).slice(0, 300));
   assert.deepEqual(f.items.map((i) => [i.id, i.class, i.kind]), [[UPDATE_ID, "OBLIGATION", "update-ready"]]);
   assert.equal(f.counts.obligation, 1);
@@ -39,7 +69,7 @@ test("R54: update-ready is classed OBLIGATION with its one sentence, and an item
 });
 
 test("R54: the answer publishes sections {civicsmith: [update-ready]}, frozen, so the item is filed there and not under no case", () => {
-  const f = withUpdate().feed("alice");
+  const f = feedOf(withUpdate().feed("alice"));
   assert.deepEqual(f.sections, { civicsmith: ["update-ready"] });
   assert.deepEqual(QUEUE_SECTIONS, { civicsmith: ["update-ready"] });
   assert.ok(Object.isFrozen(QUEUE_SECTIONS) && Object.isFrozen(QUEUE_SECTIONS.civicsmith));
@@ -62,26 +92,26 @@ test("R54, R12: the disposition is unavailable, instead updatelater, and no sent
 test("R54, R11, R49: the update to-do sorts among to-dos, before a noticed item, by default and by kind", () => {
   const w = withUpdate([noticed, update("1.76.0")]);
   for (const sort of [undefined, "kind"]) {
-    const f = w.q.queueFeed({ member: "alice", viewer: "member:alice", sort });
+    const f = feedOf(w.q.queueFeed({ member: "alice", viewer: "member:alice", sort }));
     assert.deepEqual(f.items.map((i) => i.class), ["OBLIGATION", "FINDING"], String(sort));
     assert.equal(f.items[0].id, UPDATE_ID);
   }
   // control: a kind nobody catalogued is still refused whole
   const bad = withUpdate([update("1.76.0", { kind: "update-readyy" })]);
-  assert.equal(bad.feed("alice").reason, "NO_SUCH_KIND");
+  assert.equal(feedRefusalOf(bad.feed("alice")).reason, "NO_SUCH_KIND");
   // control: the same kind minted as a status item is refused as misclassed
   const mis = withUpdate([update("1.76.0", { class: "CONDITION" })]);
-  assert.equal(mis.feed("alice").reason, "KIND_MISCLASSED");
+  assert.equal(feedRefusalOf(mis.feed("alice")).reason, "KIND_MISCLASSED");
 });
 
 test("R54, R19, R31: muting the update to-do, by kind or by id, is refused KIND_NOT_PERSONAL, and no row suppresses it", () => {
   const w = withUpdate();
   for (const r of [w.q.queueMute({ member: "alice", viewer: "member:alice", case: "INQ-1", kinds: ["update-ready"] }),
-                   w.q.queueMute({ member: "alice", viewer: "member:alice", item: UPDATE_ID })])
+                   w.q.queueMute({ member: "alice", viewer: "member:alice", item: UPDATE_ID })].map(muteRefusalOf))
     assert.deepEqual([r.reason, r.kind_class, r.check], ["KIND_NOT_PERSONAL", "OBLIGATION", "C-33.27"]);
   w.run(`INSERT INTO queue_item_mutes (member_id, item_id, item_class, muted_at) VALUES ('alice',?,'OBLIGATION',?)`, UPDATE_ID, iso(NOW));
   w.run(`INSERT INTO queue_state (member_id, case_id, muted_kinds, snoozed_until, last_seen) VALUES ('alice','INQ-1','update-ready',NULL,?)`, iso(NOW));
-  const f = w.feed("alice");
+  const f = feedOf(w.feed("alice"));
   assert.deepEqual(f.items.map((i) => i.id), [UPDATE_ID]);
   assert.equal(f.mute.suppressed.length, 0);
 });
@@ -90,6 +120,7 @@ test("R54, R28: the bridge refuses the update to-do CLASS_NOT_DISPOSED naming th
   const w = withUpdate();
   for (const key of [UPDATE_ID, "update-ready::1.76.0"]) {
     const r = w.q.proposeDispose({ key, to: "dismissed", reason: "no", decidedBy: "alice", viewer: "member:alice" });
+    if (r.ok || !("class" in r)) assert.fail(`not a refusal naming the class: ${JSON.stringify(r).slice(0, 300)}`);
     assert.deepEqual([r.reason, r.class, r.kind, r.instead], ["CLASS_NOT_DISPOSED", "OBLIGATION", "update-ready", "updatelater"], key);
     assert.equal(r.check, "C-33.44");
   }
@@ -103,7 +134,7 @@ test("R12, R8 (N1036): the feed answers Home's \"what needs the group\": each it
   w.bundle("INF-1");
   w.task("TASK-2026-0001-a", "INF-1", { assignee: "alice", role: "group-admin" });
   w.task("TASK-2026-0002-a", "INF-1", { kind: "membership-request", assignee: "unassigned", role: "admin" });
-  const f = w.feed("alice");
+  const f = feedOf(w.feed("alice"));
   const rows = f.items.map((i) => [i.kind, i.assignee, i.assignee_role]).sort();
   assert.deepEqual(rows, [
     ["authority-undetermined", "alice", "group-admin"],

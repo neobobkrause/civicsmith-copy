@@ -7,9 +7,10 @@
    its R24). And R12's newer-capture door (K1035): adopting takes a why, keeping's is optional, `requires` the notice. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { world, byId, NOW, iso } from "./world.mjs";
+import { world, byId, NOW, iso, listOf, refusalOf } from "./world.mjs";
 import { QUEUE_MINT_CHECKS, QUEUE_ACT_CHECKS, QUEUE_CLASS_LABELS } from "../../../src/queue/index.mjs";
 import { QUEUE_OBLIGATION_KINDS, QUEUE_FINDING_KINDS, QUEUE_CONDITION_KINDS, MUTE_REFUSAL_DETAIL } from "../../../src/queuestate.mjs";
+/** @import { FeedAsk, DisposeAsk } from "../../../src/queue/index.mjs" */
 
 const FACTS = { objective_gap: { bound: 50, truncated: false }, unattributed: { count: 1, inquiries: ["INQ-1"] },
                 contradiction: { bound: 50, truncated: false }, dispositions: [] };
@@ -18,17 +19,18 @@ const FACTS = { objective_gap: { bound: 50, truncated: false }, unattributed: { 
    phrases are set aside before the sweep. */
 const NOT_A_SIGNAL = [/whether its condition was met/g, /satisfaction condition/g, /its objective, its condition and/g];
 const BANNED = /\b(obligation|condition|signal)s?\b/i;
-const offending = (text) => BANNED.test(NOT_A_SIGNAL.reduce((t, re) => t.replace(re, ""), String(text)));
+const offending = (/** @type {unknown} */ text) => BANNED.test(NOT_A_SIGNAL.reduce((t, re) => t.replace(re, ""), String(text)));
 
-/** Every sentence in an answer: the strings under the keys a member reads. */
+/** Every sentence in an answer: the strings under the keys a member reads.
+ *  @param {unknown} v @param {string[]} [out] @param {string | null} [key] @returns {string[]} */
 function sentences(v, out = [], key = null) {
-  if (typeof v === "string") { if (["detail", "translation", "stated", "label", "summary"].includes(key)) out.push(v); }
+  if (typeof v === "string") { if (key !== null && ["detail", "translation", "stated", "label", "summary"].includes(key)) out.push(v); }
   else if (Array.isArray(v)) for (const x of v) sentences(x, out, key);
   else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) sentences(x, out, k);
   return out;
 }
 
-const subjectFor = (kind, n) => {
+const subjectFor = (/** @type {string} */ kind, /** @type {number} */ n) => {
   if (kind === "missing_predecessor" || kind === "overdue_successor" || kind === "cardinality_exceeded")
     return { kind: "progression_stage", id: `p${n}::s`, progression_key: `p${n}`, stage_key: "s", definition_version: 1 };
   if (kind === "newer-capture-affects-reference") return { kind: "notice", id: `NOTICE-${n}` };
@@ -44,7 +46,7 @@ const EVERY = CLASSES.flatMap(([cls, vocab]) => Object.keys(vocab).flatMap((kind
   [["DOC-1"], []].map((subjects, h) => ({ id: `${cls}::${kind}::${h}`, class: cls, kind, subject: subjectFor(kind, i + h), subjects }))));
 
 function everyWorld() {
-  const w = world({ producers: { feedItems: (a) => ({ facts: FACTS, items: EVERY.map(({ subjects, ...it }) => ({ ...it,
+  const w = world({ producers: { feedItems: (/** @type {FeedAsk} */ a) => ({ facts: FACTS, items: EVERY.map(({ subjects, ...it }) => ({ ...it,
     summary: "an item", detail: "about it", basis: { source: "stub", detail: "stubbed" },
     age: { state: "determined", since: iso(NOW - 1000), ms: 1000 }, assignee: null, assignee_role: null,
     options: a.optionsOf(subjects), case: a.homesOf(subjects) })) }) } });
@@ -61,7 +63,7 @@ test("R48: no member-facing sentence of the feed, over one item of every catalog
   w.run(`INSERT INTO finding_dispositions VALUES ('PRJ-A', 'FINDING::source-modified::0', 'source-modified', 'deferred', 'later', 'alice', ?)`, iso(NOW));
   w.run(`INSERT INTO queue_state (member_id, case_id, muted_kinds) VALUES ('alice','PRJ-B','render-deferred')`);
   /* every kind twice and a task is past the default limit (200) since T45, so the sweep asks for R6's most, and is not cut */
-  const f = w.feed("alice", "member:alice", 500);
+  const f = listOf(w.feed("alice", "member:alice", 500));
   assert.equal(f.ok, true, JSON.stringify(f).slice(0, 300));
   assert.equal(f.truncated, false, "the sweep is not cut at the limit");
   const items = byId(f);
@@ -79,7 +81,7 @@ test("R48: no member-facing sentence of the feed, over one item of every catalog
 test("R48: no refusal or answer of the acts, the mint or the sort says obligation, condition or signal, nor any row, kind sentence or mute sentence", () => {
   const w = everyWorld();
   const asAlice = { member: "alice", viewer: "member:alice" };
-  const pd = (a) => w.q.proposeDispose({ decidedBy: "alice", viewer: "member:alice", identity: "member:alice", to: "deferred", reason: "r", ...a });
+  const pd = (/** @type {DisposeAsk} */ a) => w.q.proposeDispose({ decidedBy: "alice", viewer: "member:alice", identity: "member:alice", to: "deferred", reason: "r", ...a });
   const answers = [
     // queueMute: every refusal in R19's order, the item form's three classes, and both forms' answers
     w.q.queueMute({ case: "INQ-1", kinds: ["render-deferred"], viewer: "member:alice" }),
@@ -114,19 +116,19 @@ test("R48: no refusal or answer of the acts, the mint or the sort says obligatio
     // the sort's refusal
     w.q.queueFeed({ viewer: "class:admin", sort: "newest" }),
   ];
-  const reasons = answers.map((a) => a.reason ?? (a.ok ? "ok" : "?"));
+  const reasons = answers.map((a) => ("reason" in a ? a.reason : undefined) ?? (a.ok ? "ok" : "?"));
   for (const r of ["NO_MEMBER", "BAD_KIND", "NO_CASE", "NO_SUCH_CASE", "NOT_A_CASE", "NO_KINDS", "UNKNOWN_KIND", "KIND_NOT_PERSONAL",
                    "NO_UNTIL", "BAD_UNTIL", "UNTIL_IN_PAST", "CLASS_NOT_DISPOSED", "NO_PROJECT_SCOPE", "NO_FINDING", "NO_REASON",
                    "BAD_REASON", "NO_DECIDER", "NO_SUCH_PROJECT", "QUEUE_SORT_UNKNOWN", "ok"])
     assert.ok(reasons.includes(r), `the sweep reaches ${r}`);
   // the mint's three refusals, each minted by a producer at fault
-  const mint = (it) => world({ producers: { feedItems: (a) => ({ facts: FACTS, items: [{ case: a.homesOf([]), subject: { kind: "bundle", id: null },
+  const mint = (/** @type {{id: string, class: string, kind: string}} */ it) => world({ producers: { feedItems: (/** @type {FeedAsk} */ a) => ({ facts: FACTS, items: [{ case: a.homesOf([]), subject: { kind: "bundle", id: null },
     basis: { source: "x", detail: "x" }, age: { state: "undetermined" }, assignee: null, assignee_role: null, options: [], ...it }] }) } })
     .feed(null, "class:admin");
   const minted = [mint({ id: "X::1", class: "NOTICED", kind: "objective-gap" }), mint({ id: "FINDING::x", class: "FINDING", kind: "no-such" }),
                   mint({ id: "FINDING::y", class: "FINDING", kind: "action-clock-overdue" }),
                   mint({ id: "CONDITION::z", class: "CONDITION", kind: "bias-debt" })];
-  assert.deepEqual(minted.map((m) => m.reason), ["NO_CLASS", "NO_SUCH_KIND", "KIND_MISCLASSED", "KIND_MISCLASSED"]);
+  assert.deepEqual(minted.map((m) => refusalOf(m).reason), ["NO_CLASS", "NO_SUCH_KIND", "KIND_MISCLASSED", "KIND_MISCLASSED"]);
   const statics = [...Object.values(QUEUE_MINT_CHECKS), ...Object.values(QUEUE_ACT_CHECKS)].map((r) => r.translation);
   const vocab = CLASSES.flatMap(([, v]) => Object.values(v));
   const all = [...sentences([...answers, ...minted]), ...statics, ...vocab, ...Object.values(MUTE_REFUSAL_DETAIL), ...Object.values(QUEUE_CLASS_LABELS)];
@@ -147,7 +149,7 @@ test("R48: no refusal or answer of the acts, the mint or the sort says obligatio
 
 test("R12 (K1035): the newer-capture door says adopting takes a why and keeping's is optional; it requires the notice and names both acts", () => {
   const w = everyWorld();
-  const id = "FINDING::newer-capture-affects-reference::0", notice = EVERY.find((it) => it.id === id).subject.id;
+  const id = "FINDING::newer-capture-affects-reference::0", notice = EVERY.find((it) => it.id === id)?.subject.id;
   const d = byId(w.feed(null, "class:admin"))[id].disposition;
   assert.deepEqual([d.available, d.scope, d.key, d.notice, d.acts, d.requires],
     [true, "notice", notice, notice, ["versionadopt", "versionkeep"], ["notice"]]);
