@@ -9,6 +9,26 @@ import { world, byId, NOW, iso } from "./world.mjs";
 import { Queue, QUEUE_ACT_CHECKS, queueOf } from "../../../src/queue/index.mjs";
 import { classOfKind, QUEUE_OBLIGATION_KINDS, QUEUE_FINDING_KINDS } from "../../../src/queuestate.mjs";
 import { world as investigationWorld, ANN, BOB, P1, P2, Q2, Q3 } from "../investigation/fixture.mjs";
+/** @import { MuteAnswer, ItemMuted, PlainRefusal } from "../../../src/queue/index.mjs" */
+
+/**
+ * The refusal an `op=queuemute` answer holds, failing loudly where it muted.
+ * @param {MuteAnswer} r
+ * @returns {PlainRefusal}
+ */
+function muteRefusalOf(r) {
+  if (r.ok) assert.fail(`not a refusal: ${JSON.stringify(r).slice(0, 300)}`);
+  return r;
+}
+/**
+ * An item muted, failing loudly where the answer is a refusal or a case's kinds.
+ * @param {MuteAnswer} r
+ * @returns {ItemMuted}
+ */
+function itemMutedOf(r) {
+  if (!r.ok || !("form" in r)) assert.fail(`not an item muted: ${JSON.stringify(r).slice(0, 300)}`);
+  return r;
+}
 
 /* R1: each kind, its class (notice-producers R16, R17; K2484) and what its sentence says. */
 const KINDS = {
@@ -70,7 +90,7 @@ test("R12: an explore-ask names exploreapprove, ai-limit-reached and project-acc
   const other = f[item("security-level-high").id].disposition;
   assert.deepEqual([other.available, other.scope, other.projects], [true, "project", ["PRJ-A", "PRJ-B"]]);
   // each is quieted by its recipient alone: the item mute is accepted, writing only that member's row
-  const m = w.q.queueMute({ member: "alice", viewer: "member:alice", item: item("ai-limit-reached").id });
+  const m = itemMutedOf(w.q.queueMute({ member: "alice", viewer: "member:alice", item: item("ai-limit-reached").id }));
   assert.deepEqual([m.ok, m.item_class], [true, "FINDING"]);
   const g = byId(w.feed("bob"));
   assert.ok(g[item("ai-limit-reached").id], "bob's feed did not move");
@@ -125,10 +145,11 @@ test("R52, R12, R28, R31: step-date-due names stepend, the two reminders their o
     assert.match(d.detail, new RegExp(`op=${door}`), k);
     // R28: the bridge names the same door
     const b = w.q.proposeDispose({ key: obl(k).id, to: "deferred", reason: "r", decidedBy: "alice", viewer: "member:alice" });
+    if (b.ok || !("class" in b)) assert.fail(`not a refusal naming the class: ${JSON.stringify(b).slice(0, 300)}`);
     assert.deepEqual([b.reason, b.class, b.kind, b.instead, b.check], ["CLASS_NOT_DISPOSED", "OBLIGATION", k, door, "C-33.44"], k);
     // R19, R31: never muted, by item or by kind
-    assert.equal(w.q.queueMute({ member: "alice", viewer: "member:alice", item: obl(k).id }).reason, "KIND_NOT_PERSONAL", k);
-    assert.equal(w.q.queueMute({ member: "alice", viewer: "member:alice", case: "PRJ-A", kinds: [k] }).reason, "KIND_NOT_PERSONAL", k);
+    assert.equal(muteRefusalOf(w.q.queueMute({ member: "alice", viewer: "member:alice", item: obl(k).id })).reason, "KIND_NOT_PERSONAL", k);
+    assert.equal(muteRefusalOf(w.q.queueMute({ member: "alice", viewer: "member:alice", case: "PRJ-A", kinds: [k] })).reason, "KIND_NOT_PERSONAL", k);
   }
   // negative control: a task's door stays taskresolve
   assert.equal(Queue.doorOf("authority-undetermined"), "taskresolve");
@@ -153,6 +174,7 @@ test("R27: a question's set-aside is this project arm: one project's decision, k
   const state = () => w.all(`SELECT current_state s FROM bundles WHERE bundle_id='INQ-3'`)[0].s;
   const before = state();
   const r = w.q.proposeDispose(as("alice", { project: "PRJ-A", finding: "INQ-3", to: "deferred", reason: "later" }));
+  if (!r.ok || !("scope" in r)) assert.fail(`not the project's decision: ${JSON.stringify(r).slice(0, 300)}`);
   assert.deepEqual([r.ok, r.scope, r.key, r.state, r.bundle], [true, "project", "PRJ-A::INQ-3", "deferred", null]);
   assert.equal(state(), before, "the question's own state did not move");
   assert.equal(w.q.projectDisposition({ project: "PRJ-A", question: "INQ-3" }), "deferred");
@@ -186,6 +208,7 @@ test("R27: no refusal of the project arm depends on how many projects draw on th
   for (const [c, withFinding, code] of cases) {
     const one = w.q.proposeDispose(as("alice", { ...c, ...(withFinding ? { finding: "INQ-1" } : {}) }));
     const three = w.q.proposeDispose(as("alice", { ...c, ...(withFinding ? { finding: "INQ-3" } : {}) }));
+    if (one.ok) assert.fail(`not a refusal: ${JSON.stringify(one).slice(0, 300)}`);
     assert.deepEqual([one.ok, one.reason], [false, code], JSON.stringify(c));
     assert.equal(strip(one, "INQ-1"), strip(three, "INQ-3"), `the same answer whatever draws on it: ${code}`);
     for (const p of ["PRJ-B", "PRJ-H"].filter((p) => p !== c.project))
@@ -193,7 +216,9 @@ test("R27: no refusal of the project arm depends on how many projects draw on th
   }
   // the participant refusal, the same for a question one project draws on and one three do
   const bobA = (q) => w.q.proposeDispose(as("bob", { project: "PRJ-A", finding: q, to: "deferred", reason: "r" }));
-  assert.equal(bobA("INQ-1").reason, "PROJECT_ACT_NOT_A_PARTICIPANT");
+  const notJoined = bobA("INQ-1");
+  if (notJoined.ok) assert.fail(`not a refusal: ${JSON.stringify(notJoined).slice(0, 300)}`);
+  assert.equal(notJoined.reason, "PROJECT_ACT_NOT_A_PARTICIPANT");
   assert.equal(strip(bobA("INQ-1"), "INQ-1"), strip(bobA("INQ-3"), "INQ-3"));
   assert.ok(!/PRJ-B|PRJ-H/.test(JSON.stringify(bobA("INQ-3"))));
   // and success names this project alone
@@ -213,8 +238,16 @@ test("R27 (K2523): queue registers its project arm with the real investigation m
   const q = queueOf(w.host, { record: w.record, membership: w.membership, start: false, investigation: w.inv,
                               now: () => Date.parse(w.clock) });
   q.migrate();
-  const { milestone } = w.inv.milestoneSet({ project: P1, name: "N", date: "2026-11-20", waitsOn: [Q2], by: ANN });
-  const read = () => w.inv.milestonesOf({ project: P1, viewer: ANN }).milestones.find((m) => m.milestone === milestone);
+  const set = w.inv.milestoneSet({ project: P1, name: "N", date: "2026-11-20", waitsOn: [Q2], by: ANN });
+  if (!set.ok) assert.fail(`the milestone was not set: ${JSON.stringify(set)}`);
+  const { milestone } = set;
+  const read = () => {
+    const listed = w.inv.milestonesOf({ project: P1, viewer: ANN });
+    if (!listed.ok) assert.fail(`the milestones were not read: ${JSON.stringify(listed)}`);
+    const found = listed.milestones.find((m) => m.milestone === milestone);
+    if (!found) assert.fail(`milestone ${milestone} is not listed`);
+    return found;
+  };
   assert.equal(read().state, "open");
   // negative control: another project's decision on the same question leaves this project's milestone open
   const other = q.proposeDispose({ project: P2, finding: Q2, to: "dismissed", reason: "not for us", decidedBy: BOB.slice(7),
