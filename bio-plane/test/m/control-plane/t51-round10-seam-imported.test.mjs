@@ -7,13 +7,27 @@ import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { makeKit } from "./r8-kit.mjs";
 import { importedFindingRef } from "../../../src/inquiry-grammar/index.mjs";
+/** @import { Auth } from "./r8-kit.mjs" */
 
 const kit = makeKit({ tag: "cit-door" });
 after(() => kit.mf.dispose());
 
 const IMP = "c".repeat(64), FIND = "INFO-2026-0007-x";
-const refused = (r) => (r && r.result && r.result.reason) || (r && r.reason) || null;
+/** A value the plane's door answered, read as a record by member (the plane's own answer, read back by its own tests).
+ * @param {unknown} v
+ * @returns {{readonly [k: string]: unknown}}
+ */
+const rec = (v) => /** @type {{readonly [k: string]: unknown}} the plane's own JSON answer */ (v);
+/** A member of an answer by its path, read as `v.a.b` reads it (a member of a missing value throws as it did).
+ * @param {unknown} v
+ * @param {...string} path
+ * @returns {unknown}
+ */
+const at = (v, ...path) => path.reduce((o, k) => rec(o)[k], v);
+/** @param {unknown} r @returns {unknown} the answer's refusal, or null */
+const refused = (r) => (r && at(r, "result") && at(r, "result", "reason")) || (r && at(r, "reason")) || null;
 
+/** @param {string} tag @returns {Promise<{auth: Auth, inquiry: string}>} */
 async function seat(tag) {
   const { auth } = await kit.ownerOf("ann");
   const project = await kit.projectOf(auth, `A project that rests its question on another team's finding (${tag})`);
