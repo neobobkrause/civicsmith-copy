@@ -5,7 +5,7 @@
  * forms (added by JURISDICTIONS, K1514). A view may only have facts REMOVED here, to show what a reader
  * answers without them; nothing is supplied. */
 /** @import { View } from "../../jurisdictions/types.mjs" */
-/** @import { CaptureOrigin, Locate, RegisterCtx } from "../common.mjs" */
+/** @import { DoctypeContext, JsonValue, Locate } from "../../docprofile/doctypes/index.mjs" */
 /**
  * Where one profile's pages are: the CourtListener docket's page `p`, the CPUC card and documents report, and the eCourt case.
  * @typedef {Object} Locators
@@ -19,7 +19,7 @@
  * @typedef {Object} CtxOptions
  * @property {View | null | undefined} [view]
  * @property {string | null | undefined} [locator]
- * @property {CaptureOrigin | undefined} [origin]
+ * @property {JsonValue | undefined} [origin]
  * @property {string | null | undefined} [at]
  * @property {Locate | undefined} [locate]
  */
@@ -93,12 +93,8 @@ export const LOCATORS = {
 /** A ctx as docprofile hands a type: the text, the locator, the view, and what the caller knows.
  *  @param {string} text
  *  @param {CtxOptions} [options]
- *  @returns {RegisterCtx} */
+ *  @returns {DoctypeContext} */
 export function ctxFor(text, { view, locator, origin, at, locate } = {}) {
-  /** @type {RegisterCtx} */
-  const c = { text, view, locator };
-  if (origin !== undefined) c.origin = origin;
-  if (at !== undefined) c.at = at;
-  if (locate) c.locate = locate;
-  return c;
+  if (locate) return { text, view, locator, origin, at, locate };
+  return { text, view, locator, origin, at };
 }
