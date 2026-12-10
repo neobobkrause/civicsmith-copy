@@ -13,6 +13,9 @@ import { extractionOf } from "../../../src/extraction/index.mjs";
 const { readHeldAnswer: { read: readDone, piece } } = await import("../extraction/fixtures.mjs");
 
 const D = "a".repeat(64), E = "b".repeat(64);
+/** A worker binding as the stand-ins below answer, called through the bindings the reader is handed. @typedef {{fetch: (url: string) => Promise<unknown>}} WorkerStandIn */
+/** @param {unknown} v @returns {v is WorkerStandIn} */
+const isWorker = (v) => v !== null && typeof v === "object" && "fetch" in v && typeof v.fetch === "function";
 
 test("R71 (G67): a reading row after a 40 s render does not inherit it: `last_ms` and `own_ms` are the row's own 2 s, and `wait_ms` is reported apart", async () => {
   let t = 5_000_000;
@@ -38,7 +41,7 @@ test("R71 (G67): control: a row that is the only one of its tick takes the same 
   let t = 5_000_000;
   const { ctx } = storage();
   // fixtures-generic: SLOW   (a retry word no module gives: the failing row is timed whatever the word)
-  const h = pendingOf(ctx, { now: () => t, clock: () => t, workers: { reading: async (row) => { t += row.sha === D ? 3_000 : 500; return row.sha === D ? { ok: false, reason: "SLOW" } : readDone(); } } });
+  const h = pendingOf(ctx, { now: () => t, clock: () => t, workers: { reading: async (/** @type {{sha: string}} */ row) => { t += row.sha === D ? 3_000 : 500; return row.sha === D ? { ok: false, reason: "SLOW" } : readDone(); } } });
   h.migrate();
   await h.owe({ kind: "reading", sha: D });
   await h.consumer().tick(t);
@@ -48,13 +51,15 @@ test("R71 (G67): control: a row that is the only one of its tick takes the same 
 
 test("R71 (G67): a worker awaited by the row is its `wait_ms`, apart from `own_ms`; the row's `last_ms` is both; a call that overlaps another is counted once", async () => {
   let t = 7_000_000;
-  const advance = (ms) => { t += ms; };
+  const advance = (/** @type {number} */ ms) => { t += ms; };
   const x = await store({ env: { OCR_WORKER: { fetch: async () => { advance(25_000); return { ok: true }; } },
                                   PDF_WORKER: { fetch: async () => { advance(1_000); return { ok: true }; } } },
                           before: (ctx, env) => { pendingOf(ctx, { env, now: () => t, clock: () => t }); } });
-  extractionOf(x.ctx).readHeld = async ({ env }) => {
+  extractionOf(x.ctx).readHeld = async (call) => {
+    const ocr = call?.env?.OCR_WORKER, pdf = call?.env?.PDF_WORKER;
+    assert.ok(isWorker(ocr) && isWorker(pdf), "the reader is handed the two workers");
     advance(3_000);                                   /* the row's own thread, between the awaits */
-    await Promise.all([env.OCR_WORKER.fetch("https://ocr/page/1"), env.PDF_WORKER.fetch("https://pdf/info")]);
+    await Promise.all([ocr.fetch("https://ocr/page/1"), pdf.fetch("https://pdf/info")]);
     advance(2_000);
     return readDone();
   };
