@@ -1370,9 +1370,9 @@
       "path": "process/decisions/owner.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 2998,
+      "bytes": 3099,
       "header": null,
-      "lines": 32,
+      "lines": 33,
       "last_section": null,
       "homes": [
         {
@@ -1519,6 +1519,11 @@
           "subject": "Plane and journey-check wait for the test move",
           "line": 32,
           "key": "process/decisions/owner.md§plane and journey check wait for the test"
+        },
+        {
+          "subject": "screens-action waits for the fixes purpose — owner/screens-action-waits-for-the-fixes-purpose.md",
+          "line": 33,
+          "key": "process/decisions/owner.md§screens action waits for the fixes purpose owner"
         }
       ]
     },
@@ -1839,6 +1844,22 @@
           "subject": "Release's fresh-build change during the conversion purpose",
           "line": 1,
           "key": "Release's fresh-build change during the conversion purpose"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/owner/screens-action-waits-for-the-fixes-purpose.md",
+      "group": "record-owner",
+      "kind": "subject",
+      "bytes": 1598,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "screens-action waits for the fixes purpose",
+          "line": 1,
+          "key": "screens-action waits for the fixes purpose"
         }
       ]
     },
