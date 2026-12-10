@@ -212,21 +212,14 @@ import { ownerOps } from "./owner-ops.mjs";
  *  @template Id @typedef {StoreEnv<Id, unknown> | (PlaceEnv & {readonly STORE?: null})} NamespaceEnv */
 /** R1, R90: the Durable Object's state the assembly takes, as the runtime hands it, and hands on to every module of the
  *  store; the assembly itself reads its storage, its blocked start (R1, R3) and its id (R4). Left unstated (ARCH, "A
- *  conversion leaves unstated what a provider cannot yet take"): no one kind is every module's stated host. The hosts
- *  stated as one kind (record-core's, money's, lines', money-checks', corpus-export's, action-clocks', action-holds',
- *  ai-use's, answers', basis-versions', calculations', capture-requests', case-account's, case-inputs',
- *  case-tensions', case-check's, citation's, conformance's, content's, contradiction's, case-disclosures', docket's,
- *  duties', host-governor's, hypotheses', inquiry's, investigation's, leg-earning's, network-notices',
- *  project-stage's, public-read's, publication's, question-explorer's, ratification's, reading-guides',
- *  reevaluation's, action-replies', retrieval's, review's, provenance-routes', run-productions', ai-runs', steps',
- *  tasks', filing-templates', and the storages of credentials, ai-accounts, bias, calibration, doorbell, entities,
- *  extraction, translations, workbooks and scheduler) do not join instance-setup's `SetupContext`, whose arms state
- *  the storage's `sql` as ai-accounts' `SqlStore` where host-governor's states it optional; some modules state no host
+ *  conversion leaves unstated what a provider cannot yet take"): no one kind is every module's stated host. The hosts the
+ *  modules state as one kind (imported above) do not join instance-setup's `SetupContext`, whose arms state the
+ *  storage's `sql` as ai-accounts' `SqlStore` where host-governor's states it optional; some modules state no host
  *  (acquisition's interface files, events, people, capture, file-safety, wizard-scripts, admission, case-authoring,
  *  notice-producers, queue, store-door); and others state a union too wide for the checker to join (scheduler,
  *  actions, action-plans, action-producers, action-records, case-import, consequences, escalation, filings,
  *  following, intent, link-sweep, machinery-producers, monitoring, plan-work, progressions, queue-producers). It
- *  waits on those modules. @typedef {*} AssemblyHost */
+ *  waits on instance-setup and on those modules. @typedef {*} AssemblyHost */
 /** R1: the Worker's bindings the assembly reads (`STORE`, `CAPTURES`, `ACCOUNT_SEAL_SECRET`, `RECEIPT_SIGNING_KEY`,
  *  `INSTANCE_NAME`, `AGENT_WORKER`, `FILE_SCANNER`, `CAPTURE_CREDENTIALS_KEY`, `OWN_HOSTS`, `BIO_NOW_MS`, and the
  *  `SHEET_WORKER` workbooks recompute through), each optional
@@ -267,8 +260,8 @@ import { ownerOps } from "./owner-ops.mjs";
    conformance for consequences; the delivery, possibly null, for store-services' `pendingOf`; the bindings for
    project-roster's ops (its fourth argument is not the bindings), for ratification's worker (its `RatifyEnv` states
    `PUBLISHED` and `CAPTURES` always bound) and for store-services' unpack consumer (its `UnpackEnv` states only `SELF`
-   and `DAEMON_TOKEN`, which the store's bindings, as this module states them, do not name); ratification's `publishSchedule` for publish-schedule and for its own
-   `migrate`. */
+   and `DAEMON_TOKEN`, which the store's bindings, as this module states them, do not name); ratification's
+   `publishSchedule` for publish-schedule and for its own `migrate`. */
 /** @param v */
 const unstated = (v) => v;
 
@@ -637,6 +630,8 @@ export function assembleStore(ctx, givenEnv, { deliver = null, releaseKeys = nul
      firing is asked at also decides when a row is due; unpinned, it is the wall clock, as before */
   const pending = pendingOf(ctx, { env, store: () => namespace(), deliver: unstated(deliver), now: () => nowMs(null) });
   recordOf(ctx).declarePurge("store-assembly", ["keeps_pending", "keeps_last", "acquire_stages", "job_unit_attempts", "job_batches"]);   /* R97, R72: the owed-work ledger's tables, this module's own */
+  /* each entry handed on as capture hands it, its kind left unstated: capture states none for it, and the ledger's
+     `keepLater` and `owedLater` state theirs (it waits on capture) */
   capture.keepLater = (a) => pending.keepLater(a);
   capture.owedLater = (a) => pending.owedLater(a);   /* R77, acquisition R100: the ledger's `subresources` and `unpack` entries, registered the same way */
   /* R98 (fix round 9, G126; K4835 (2); 2c item 1): THE ONE REGISTRAR. Acquisition, capture and doorbell read it as they read `keepLater`: a
