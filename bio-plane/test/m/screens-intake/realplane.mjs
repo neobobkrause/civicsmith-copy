@@ -48,7 +48,7 @@ const rest = (v, ...named) => {
 /** Named edits of one real answer, by op. @typedef {{readonly [op: string]: (json: unknown) => unknown}} Edits */
 /**
  * @typedef {Object} RealPlane
- * @property {(url: string, init?: RequestInit) => Promise<MfResponse>} door
+ * @property {(url: string, init?: RequestInit<{}>) => Promise<MfResponse>} door
  * @property {() => Promise<Auth>} founder
  * @property {(auth: Auth, edit?: Edits) => DoorTable} viaDoor
  * @property {(json: unknown) => unknown} deferred
@@ -72,7 +72,7 @@ export function realPlane(tag) {
     durableObjects: { STORE: { className: "Store", useSQLite: true } }, r2Buckets: ["CAPTURES", "PUBLISHED"],
     bindings: { ADMIN_TOKEN: ADM, MEMBER_TOKEN: `mem-${tag}-0123456789abcdef`, PROBE_TOKEN: `prb-${tag}-0123456789abcdef`, VERSION: "4.7.2", INSTANCE_NAME: `${tag}-town` },
   });
-  /** @param {string} url @param {RequestInit} [init] @returns {Promise<MfResponse>} */
+  /** @param {string} url @param {RequestInit<{}>} [init] @returns {Promise<MfResponse>} */
   const door = (url, init = {}) => mf.dispatchFetch(new URL(url, ORIGIN).href, init);
 
   /** @returns {Promise<Auth>} */
