@@ -7,22 +7,75 @@
 import { GUIDE, SCREENS } from "../../../src/screens-wizards/index.mjs";
 import { wordsOf } from "../../../src/interface-shell/index.mjs";
 
+/** @import { Json, Strings } from "./kit.mjs" */
+
+/** @typedef {string | number | boolean | null | undefined} Plain a fill's value, written as text (null and undefined as nothing) */
+/** @typedef {{[name: string]: Plain | {html: string}}} StandInFills a word's fills, by the `{name}` each fills: a value, or HTML put in as it is */
+/**
+ * A fault for an op: the answer `cs.call` hands back, or a function of the request's query and body that answers it.
+ * @typedef {Json | ((query: Strings, body: Json | undefined) => Json)} StandInFault
+ */
+/** @typedef {{[op: string]: StandInFault}} StandInFaults */
+/** @typedef {{query?: Strings, body?: Json}} CallArgs what an op is asked with: its query and, for a write, its body */
+/**
+ * A request the page makes, as the shell's `cs.call` hands it to `fetch`.
+ * @typedef {Object} PageRequest
+ * @property {string} url
+ * @property {{method: string} | {method: string, headers: {"content-type": string}, body: string}} init a read's (GET), or a write's (POST, its body as JSON)
+ */
+/** @typedef {{op: string, query: Strings, body: Json | undefined}} Asked an op the guide asked, as the stand-in records it */
+
 const WORDS = new Map(wordsOf([...SCREENS, GUIDE]));
-const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[c]));
-/** The shell's `w` (its R5): an unknown key is drawn as the key itself. */
-export const w = (key, fills) => esc(WORDS.has(key) ? WORDS.get(key) : key).replace(/\{(\w+)\}/g, (m, n) => {
+const ESCAPED = new Map([["&", "&amp;"], ["<", "&lt;"], [">", "&gt;"], ["\"", "&quot;"], ["'", "&#39;"]]);
+/** @param {Plain} s @returns {string} `s` as text written into HTML (null and undefined as nothing) */
+const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ESCAPED.get(c) ?? c);
+/**
+ * The shell's `w` (its R5): an unknown key is drawn as the key itself.
+ * @param {string} key
+ * @param {StandInFills} [fills]
+ * @returns {string}
+ */
+export const w = (key, fills) => esc(WORDS.has(key) ? WORDS.get(key) : key).replace(/\{(\w+)\}/g, (/** @type {string} */ m, /** @type {string} */ n) => {
   if (!fills || !(n in fills)) return m;
   const v = fills[n];
   return v && typeof v === "object" && "html" in v ? v.html : esc(v);
 });
-export const unhtml = (s) => String(s).replace(/<[^>]*>/g, " ").replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => ({ amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" }[e])).replace(/\s+/g, " ").trim();
-/** A word's text as drawn, filled. */
+const UNESCAPED = new Map([["amp", "&"], ["lt", "<"], ["gt", ">"], ["quot", '"'], ["#39", "'"]]);
+/** @param {string} s @returns {string} the text a member reads in the HTML `s`: its tags as spaces, its five escapes read, its space squashed */
+export const unhtml = (s) => String(s).replace(/<[^>]*>/g, " ").replace(/&(amp|lt|gt|quot|#39);/g, (/** @type {string} */ m, /** @type {string} */ e) => UNESCAPED.get(e) ?? m).replace(/\s+/g, " ").trim();
+/**
+ * A word's text as drawn, filled.
+ * @param {string} key
+ * @param {StandInFills} [fills]
+ * @returns {string}
+ */
 export const said = (key, fills) => unhtml(w(key, fills));
+/** @param {number} [n] how many turns of the event loop @returns {Promise<void>} once `n` turns have passed */
 export const settle = async (n = 20) => { for (let i = 0; i < n; i++) await new Promise((r) => setImmediate(r)); };
 
-/** The page's request for `op`, as the shell's `cs.call` makes it. */
-const requestOf = (op, o = {}) => ({ url: `/api/?${new URLSearchParams({ op, ...(o.query || {}) })}`,
-  init: o.body === undefined ? { method: "GET" } : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(o.body) } });
+/**
+ * The page's request for `op`, as the shell's `cs.call` makes it.
+ * @param {string} op
+ * @param {CallArgs} [o]
+ * @returns {PageRequest}
+ */
+const requestOf = (op, o = {}) => {
+  /** @type {[string, string][]} `op` first, then the query's own (as `{op, ...query}` orders them) */
+  const pairs = [["op", op], ...Object.entries(o.query || {})];
+  return { url: `/api/?${new URLSearchParams(Object.fromEntries(pairs))}`,
+    init: o.body === undefined ? { method: "GET" } : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(o.body) } };
+};
+
+/** @type {StandInFaults} */
+const NO_FAULTS = {};
+/** @type {{[screen: string]: string[]}} */
+const NO_DRAWN = {};
+/** @type {{[op: string]: string}} */
+const NO_FIELDS = {};
+/** @type {string | null} */
+const NO_SCREEN = null;
+/** @returns {{[id: string]: string}} a new, empty set of field values (the stand-in writes to it) */
+const noValues = () => ({});
 
 /**
  * `team`, `as`: the world (`world.mjs`) and the member whose door answers every op; `faults`: op → an answer (or `(query, body) => answer`)
@@ -30,14 +83,27 @@ const requestOf = (op, o = {}) => ({ url: `/api/?${new URLSearchParams({ op, ...
  * `drawn`: screen → the ops whose controls that screen draws for this member (what `cs.ring` finds).
  * `fields`: op → the id of the field that act sends (what `cs.fieldOf` finds); `values`: field id → its text.
  */
-export function standIn({ team = null, as = null, faults = {}, reachable = false, drawn = {}, fields = {}, values = {}, kit = {} } = {}) {
-  const requests = [], rings = [], fills = [], nav = [], sets = [], store = new Map();
+export function standIn({ team = null, as = null, faults = NO_FAULTS, reachable = false, drawn = NO_DRAWN, fields = NO_FIELDS, values = noValues(), kit = {} } = {}) {
+  /** @type {Asked[]} every op the guide asked, and each of its own acts' requests */
+  const requests = [];
+  /** @type {string[]} each op the guide rang */
+  const rings = [];
+  /** @type {{id: string, value: string, label: string | undefined}[]} each field the guide filled */
+  const fills = [];
+  /** @type {[string, string | null | undefined][]} each screen the guide opened, and its subject */
+  const nav = [];
+  /** @type {string[]} each part of the view the guide set */
+  const sets = [];
+  /** @type {Map<string, string>} what the guide kept */
+  const store = new Map();
   /* the world answers after real work, which a count of ticks does not wait for: settling also waits while a call of the guide is out */
   let inflight = 0;
+  /** @param {number} [n] */
   const quiet = async (n = 20) => { do { await settle(n); } while (inflight > 0); };
   const me = as ? { member: as.member, handle: as.handle } : { member: "mai", handle: "mai" };
-  const view = { ui: {}, me, reachable, screen: null, subject: null, parts: GUIDE.parts };
+  const view = { ui: {}, me, reachable, screen: NO_SCREEN, subject: NO_SCREEN, parts: GUIDE.parts };
   let routing = Promise.resolve();
+  /** @param {string} op @param {CallArgs} [o] */
   const answer = async (op, o = {}) => {
     if (Object.hasOwn(faults, op)) { const f = faults[op]; return typeof f === "function" ? f(o.query || {}, o.body) : f; }
     if (!team || !as) throw new Error(`standIn: ${op} was asked with no world to answer it`);
@@ -48,6 +114,7 @@ export function standIn({ team = null, as = null, faults = {}, reachable = false
   };
   const cs = {
     w, esc,
+    /** @param {string} op @param {CallArgs} [o] */
     async call(op, o = {}) {
       requests.push({ op, query: o.query || {}, body: o.body });
       inflight++;
@@ -55,8 +122,8 @@ export function standIn({ team = null, as = null, faults = {}, reachable = false
     },
     set(name, v) { view.ui[name] = v; sets.push(name); },
     go(screen, subject) { nav.push([screen, subject]); routing = routing.then(() => enter(screen, subject)); },
-    ring(op) { rings.push(op); return (drawn[view.screen] || []).includes(op); },
-    fieldOf(op) { return (drawn[view.screen] || []).includes(op) && Object.hasOwn(fields, op) ? fields[op] : null; },
+    ring(op) { rings.push(op); return (drawn[String(view.screen)] || []).includes(op); },
+    fieldOf(op) { return (drawn[String(view.screen)] || []).includes(op) && Object.hasOwn(fields, op) ? fields[op] : null; },
     fill(id, value, o) { fills.push({ id, value, label: o && o.label }); values[id] = value; },
     value(id) { return Object.hasOwn(values, id) ? values[id] : null; },
     kept(k) { return store.has(k) ? store.get(k) : null; },
@@ -66,6 +133,7 @@ export function standIn({ team = null, as = null, faults = {}, reachable = false
     choice(id, labelKey, options) { return `<label for="${id}">${w(labelKey)}</label><select id="${id}">${options.map((o) => `<option value="${esc(o.value)}">${esc(o.text)}</option>`).join("")}</select>`; },
     ...kit,
   };
+  /** @param {string} screen @param {string | null} [subject] */
   async function enter(screen, subject = null) {
     view.screen = screen;
     view.subject = subject;
@@ -74,15 +142,17 @@ export function standIn({ team = null, as = null, faults = {}, reachable = false
   }
   const out = {
     view, cs, answered: null, requests, rings, fills, nav, sets, store, values,
-    enter: async (screen, subject) => { await enter(screen, subject); await routing; await quiet(); },
+    enter: async (/** @type {string} */ screen, /** @type {string | null | undefined} */ subject) => { await enter(screen, subject); await routing; await quiet(); },
     async start(o) { await GUIDE.start(cs, view, o); await quiet(); await routing; await quiet(); },
-    async control(what, d) { await GUIDE.control(cs, view, what, d); await quiet(); await routing; await quiet(); },
+    async control(/** @type {string} */ what, d) { await GUIDE.control(cs, view, what, d); await quiet(); await routing; await quiet(); },
+    /** @param {string} op @param {string} screen */
     async pressed(op, screen, extra = {}) { GUIDE.pressed(cs, view, { op, screen, ...extra }); await quiet(); },
     async ring() { GUIDE.ring(cs, view); await quiet(); },
     render: () => GUIDE.render(cs, view),
     text: () => unhtml(GUIDE.render(cs, view)),
     marks: () => GUIDE.marks(cs, view),
     /* the guide's own act, as the shell runs it (its R21: `send`, then `done` on success) */
+    /** @param {string} op */
     async act(op) {
       const a = GUIDE.acts.find((x) => x.op === op);
       const req = a.send(view, { dataset: {} }, cs, {});
