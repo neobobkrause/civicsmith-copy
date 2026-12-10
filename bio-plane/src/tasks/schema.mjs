@@ -3,12 +3,18 @@
  * DEC-207 (8)). `tasks` moved from `queue/schema.mjs` at the
  * module's extraction (T16, N363; K4, "each module owns its tables"). `tasksOf(ctx).migrate()` runs it, from the store's
  * schema pass and on its own for a storage the store never reached. */
+/** @type {readonly string[]} every table of this module, the inbox and the check and sign tables (R8, R17, R19) */
 export const TASKS_TABLES = Object.freeze(["tasks", "check_requests", "check_todos", "check_takes", "check_records",
                                            "sign_requests", "sign_todos"]);
 
-/** A table in a purge list (a name, or `{name, …}`) that is this module's. */
-export const tasksOwns = (t) => TASKS_TABLES.includes(typeof t === "string" ? t : t && t.name);
+/**
+ * A table in a purge list (a name, or `{name, …}`) that is this module's.
+ * @param {string | {readonly name?: unknown} | null | undefined} t
+ * @returns {boolean}
+ */
+export const tasksOwns = (t) => /** @type {readonly unknown[]} */ (TASKS_TABLES).includes(typeof t === "string" ? t : t && t.name);
 
+/** @type {string} the statements `migrate` runs, idempotent */
 export const TASKS_SCHEMA = `-- ---- D-98: the task inbox, and the queue that makes auto-creation safe ----
 
 -- The inbox itself, the tasks array of data/inbox.json persisted. WORKING store
