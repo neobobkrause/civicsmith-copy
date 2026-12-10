@@ -142,6 +142,7 @@ export const DOCKET = Object.freeze({
         const ticked = cs.value("dk-next-findings");
         const targets = (Array.isArray(ticked) ? ticked : []).filter(function (id) { return (view.ui.nextFindings || []).includes(id); });
         const scope = String(cs.value("dk-next-scope") || "").trim();
+        /** @param {string} key */
         const refuse = function (key) { P.say(cs, view, "casedraft", P.fold(cs, "screen.docket.next.refused.summary", "<p>" + cs.w(key) + "</p>"), false); return null; };
         if (!targets.length) return refuse("screen.docket.next.refused.nofinding");
         if (!scope) return refuse("screen.docket.next.refused.noscope");
