@@ -12,6 +12,17 @@ import { dirname, join } from "node:path";
 import * as assets from "../../../src/interface-assets/index.mjs";
 import { ASSET_FILES, ASSETS_COMMIT } from "../../../src/interface-assets/index.mjs";
 import { pageStyle, shellCss } from "../../../src/interface-assets/generate.mjs";
+/** @import { AssetFile, AssetFiles } from "../../../src/interface-assets/index.mjs" */
+
+/** A file as the checks read it: one of ASSET_FILES, or one a test builds or changes (any media type or encoding, so a
+    control can name a wrong one).
+    @typedef {{ type: string, body: string, encoding?: string }} TestFile */
+/** A map of files a test builds or copies, by name.
+    @typedef {Readonly<Record<string, Readonly<TestFile>>>} TestFiles */
+/** The two stylesheets R10 and R11 read.
+    @typedef {Readonly<{ "civicsmith.css": Readonly<{ body: string }>, "shell.css": Readonly<{ body: string }> }>} Sheets */
+/** A stylesheet rule: its @media query (null outside one), its selector list and its body.
+    @typedef {{ media: string | null, sel: string, body: string }} Rule */
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../../../..");
 const MODULE = join(ROOT, "bio-plane/src/interface-assets/index.mjs");
@@ -19,9 +30,39 @@ const DIR = "docs/development/ux-substrate/visual-language";
 const PAGE = "docs/development/ux-substrate/screens/page.src.html";
 const COMMIT = "2a64c5ae77"; // R10 (T51): the design commit the START names; R9 named 7be06eb4cb and R8 f498560a37 before it
 const R9_COMMIT = "7be06eb4cb";
+/** @param {string[]} args */
 const git = (args) => execFileSync("git", args, { cwd: ROOT, maxBuffer: 1 << 26 });
+/** @param {string} path */
 const atCommit = (path) => git(["show", `${ASSETS_COMMIT}:${DIR}/${path}`]);
+/** @param {Readonly<TestFile>} e @returns {Buffer} */
 const bytesOf = (e) => (e.encoding === "base64" ? Buffer.from(e.body, "base64") : Buffer.from(e.body, "utf8"));
+/** One of ASSET_FILES by a name the test holds as a string.
+    @param {string} n @returns {Readonly<AssetFile>} */
+const fileNamed = (n) => {
+  const e = new Map(Object.entries(ASSET_FILES)).get(n);
+  if (!e) throw new Error(`${n}: not in ASSET_FILES`);
+  return e;
+};
+/** A writable copy of ASSET_FILES, each entry its own object with the same fields.
+    @returns {Record<string, TestFile>} */
+const copyOf = () => {
+  /** @type {Record<string, TestFile>} */
+  const c = {};
+  for (const [n, e] of Object.entries(ASSET_FILES)) {
+    /** @type {TestFile} */
+    const f = { type: e.type, body: e.body };
+    if (e.encoding !== undefined) f.encoding = e.encoding;
+    c[n] = f;
+  }
+  return c;
+};
+/** An entry of a copy, which the test knows is there.
+    @param {Record<string, TestFile>} c @param {string} n @returns {TestFile} */
+const entry = (c, n) => {
+  const e = c[n];
+  if (!e) throw new Error(`${n}: not in the copy`);
+  return e;
+};
 
 /* What R1 says the map holds, stated from git independently of the generator. */
 function expected() {
@@ -29,6 +70,7 @@ function expected() {
     .filter((p) => p.endsWith(".woff2")).map((p) => p.slice(DIR.length + 1));
   const faceCss = atCommit("faces.css").toString("utf8");
   const rewritten = faceCss.split('url("fonts/').join('url("/app/assets/fonts/');
+  /** @type {Map<string, { type: string, bytes: Buffer, base64?: boolean }>} */
   const want = new Map([
     ["civicsmith.css", { type: "text/css", bytes: Buffer.concat([atCommit("civicsmith.css"), Buffer.from(rewritten, "utf8")]) }],
     ["shell.css", { type: "text/css", bytes: Buffer.from(shellCss(git(["show", `${ASSETS_COMMIT}:${PAGE}`]).toString("utf8")), "utf8") }],
@@ -40,7 +82,9 @@ function expected() {
   return { want, faces, faceCss };
 }
 
+/** @param {TestFiles} files @param {string} commit @returns {string[]} */
 function r1Failures(files, commit) {
+  /** @type {string[]} */
   const out = [];
   const { want } = expected();
   if (commit !== COMMIT) out.push(`ASSETS_COMMIT ${commit}, not ${COMMIT}`);
@@ -62,13 +106,16 @@ function r1Failures(files, commit) {
 
 /* Every resource a file names, in url(), @import, href or src; R2 allows only /app/assets/… on the page's origin, and
    a fragment of the same file (#id). An XML namespace declaration (xmlns) names no resource. */
+const URL_REF = /url\(\s*(?:"([^"]*)"|'([^']*)'|([^)\s]*))\s*\)/gi;
 const REFS = [
-  /url\(\s*(?:"([^"]*)"|'([^']*)'|([^)\s]*))\s*\)/gi,
+  URL_REF,
   /@import\s+(?:url\(\s*)?(?:"([^"]*)"|'([^']*)'|([^\s;)'"]+))/gi,
   /(?<![\w-])(?:xlink:)?href\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi,
   /(?<![\w-])src\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi,
 ];
+/** @param {TestFiles} files @returns {string[]} */
 function r2Failures(files) {
+  /** @type {string[]} */
   const out = [];
   for (const [n, e] of Object.entries(files)) {
     const text = e.encoding === "base64" ? Buffer.from(e.body, "base64").toString("latin1") : e.body;
@@ -82,10 +129,14 @@ function r2Failures(files) {
   return out;
 }
 
+/** The writes R3 tries are made on purpose, so the map is taken as one whose names and fields a write may name.
+    @param {{ [name: string]: { [field: string]: unknown } }} files @returns {string[]} */
 function r3Failures(files) {
+  /** @type {string[]} */
   const out = [];
   if (!Object.isFrozen(files)) out.push("the map is not frozen");
   for (const [n, e] of Object.entries(files)) if (!Object.isFrozen(e)) out.push(`${n}: not frozen`);
+  /** @param {string} label @param {() => void} fn */
   const tryWrite = (label, fn) => { try { fn(); out.push(`${label}: write accepted`); } catch (err) { if (!(err instanceof TypeError)) out.push(`${label}: ${err}`); } };
   tryWrite("add", () => { files["evil.css"] = { type: "text/css", body: "" }; });
   tryWrite("delete", () => { delete files["civicsmith.css"]; });
@@ -97,8 +148,10 @@ function r3Failures(files) {
   return out;
 }
 
-/* R4: load a module in a fresh process whose every import, I/O, timer, clock and randomness source is watched. */
-const WATCH = `
+/** R4: load a module in a fresh process whose every import, I/O, timer, clock and randomness source is watched; the
+   module watched is named in the hook's text.
+   @param {string} watched the module's file URL @returns {string} */
+const watch = (watched) => `
 import { register } from "node:module";
 import fs from "node:fs";
 const seen = [];
@@ -107,7 +160,7 @@ const { port1, port2 } = new MessageChannel();
 port1.on("message", (m) => seen.push("import " + m)); port1.unref();
 register("data:text/javascript," + encodeURIComponent(\`
   let port; export function initialize(d) { port = d.port; }
-  export async function resolve(s, c, next) { if (c.parentURL && c.parentURL === process.env.WATCHED) port.postMessage(s); return next(s, c); }\`),
+  export async function resolve(s, c, next) { if (c.parentURL && c.parentURL === ${JSON.stringify(watched)}) port.postMessage(s); return next(s, c); }\`),
   import.meta.url, { data: { port: port2 }, transferList: [port2] });
 const trap = (o, k, label) => { const f = o[k]; o[k] = function (...a) { if (globalThis.__on) seen.push(label); return f.apply(this, a); }; };
 for (const k of Object.keys(fs)) if (typeof fs[k] === "function" && /^[a-z]/.test(k)) trap(fs, k, "fs." + k);
@@ -119,21 +172,44 @@ trap(performance, "now", "performance.now");
 const RealDate = Date;
 globalThis.Date = new Proxy(RealDate, { construct(t, a) { if (globalThis.__on && a.length === 0) seen.push("new Date()"); return new t(...a); } });
 `;
+/** What the watched child reports: what it saw done while loading, and the module's export names.
+    @typedef {{ seen: string[], exports: string[] }} Loaded */
+/** @param {unknown} v @returns {v is unknown[]} */
+const isList = (v) => Array.isArray(v);
+/** @param {unknown} v @param {string} what @returns {string[]} */
+function asStrings(v, what) {
+  if (!isList(v)) throw new Error(`${what}: not a list`);
+  /** @type {string[]} */
+  const out = [];
+  for (const s of v) {
+    if (typeof s !== "string") throw new Error(`${what}: not a list of strings`);
+    out.push(s);
+  }
+  return out;
+}
+/** The child's report, decoded from the JSON this test's own child wrote.
+    @param {unknown} v @returns {Loaded} */
+function asLoaded(v) {
+  if (typeof v !== "object" || v === null || !("seen" in v) || !("exports" in v)) throw new Error(`not the watched child's report: ${JSON.stringify(v)}`);
+  return { seen: asStrings(v.seen, "seen"), exports: asStrings(v.exports, "exports") };
+}
+/** @param {string} path @returns {Loaded} */
 function loadWatched(path) {
   const dir = mkdtempSync(join(tmpdir(), "interface-assets-"));
   try {
     const hook = join(dir, "watch.mjs");
-    writeFileSync(hook, WATCH);
     const url = pathToFileURL(path).href;
+    writeFileSync(hook, watch(url));
     const main = `globalThis.__on = true; const m = await import(${JSON.stringify(url)}); globalThis.__on = false;
       await new Promise((r) => setImmediate(r)); await new Promise((r) => setImmediate(r));
       process.stdout.write(JSON.stringify({ seen: globalThis.__seen, exports: Object.keys(m).sort() }));`;
     const r = spawnSync(process.execPath, ["--import", pathToFileURL(hook).href, "--input-type=module", "-e", main],
-      { encoding: "utf8", env: { ...process.env, WATCHED: url }, maxBuffer: 1 << 26 });
+      { encoding: "utf8", maxBuffer: 1 << 26 });
     if (r.status !== 0) throw new Error(r.stderr);
-    return JSON.parse(r.stdout);
+    return asLoaded(JSON.parse(r.stdout));
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
+/** @param {Loaded} loaded @returns {string[]} */
 function r4Failures(loaded) {
   const out = loaded.seen.map((s) => `does ${s} when loaded`);
   if (loaded.exports.join(",") !== "ASSETS_COMMIT,ASSET_FILES") out.push(`exports ${loaded.exports.join(",")}`);
@@ -152,27 +228,28 @@ test("R1, R5, R8, R9, R10: ASSETS_COMMIT is 2a64c5ae77 and ASSET_FILES holds exa
 });
 
 test("R1 control: a wrong commit, a changed byte, a lost face, an extra name, a wrong type or a missing encoding is refused", () => {
-  const copy = () => Object.fromEntries(Object.entries(ASSET_FILES).map(([n, e]) => [n, { ...e }]));
+  const copy = copyOf;
   assert.ok(r1Failures(ASSET_FILES, "8e5f57fad0").length > 0);
   assert.ok(r1Failures(ASSET_FILES, "3f40899950").length > 0, "R5: T45's commit no longer holds");
-  let c = copy(); c["icons.svg"].body = c["icons.svg"].body.replace("svg", "SVG"); assert.ok(r1Failures(c, ASSETS_COMMIT).length > 0);
-  c = copy(); c["civicsmith.css"].body = c["civicsmith.css"].body.split("/app/assets/fonts/").join("fonts/"); assert.ok(r1Failures(c, ASSETS_COMMIT).length > 0);
+  let c = copy(); entry(c, "icons.svg").body = entry(c, "icons.svg").body.replace("svg", "SVG"); assert.ok(r1Failures(c, ASSETS_COMMIT).length > 0);
+  c = copy(); entry(c, "civicsmith.css").body = entry(c, "civicsmith.css").body.split("/app/assets/fonts/").join("fonts/"); assert.ok(r1Failures(c, ASSETS_COMMIT).length > 0);
   c = copy(); const face = Object.keys(c).find((n) => n.endsWith(".woff2"));
-  const b = Buffer.from(c[face].body, "base64"); b[b.length - 1] ^= 1; c[face].body = b.toString("base64"); assert.ok(r1Failures(c, ASSETS_COMMIT).length > 0);
+  if (face === undefined) throw new Error("the copy holds no face");
+  const b = Buffer.from(entry(c, face).body, "base64"); const last = b.length - 1; b[last] = (b[last] ?? 0) ^ 1; entry(c, face).body = b.toString("base64"); assert.ok(r1Failures(c, ASSETS_COMMIT).length > 0);
   c = copy(); delete c[face]; assert.ok(r1Failures(c, ASSETS_COMMIT).length > 0);
   c = copy(); c["page.src.html"] = { type: "text/html", body: "" }; assert.ok(r1Failures(c, ASSETS_COMMIT).length > 0);
-  c = copy(); c["icons.svg"].type = "text/xml"; assert.ok(r1Failures(c, ASSETS_COMMIT).length > 0);
+  c = copy(); entry(c, "icons.svg").type = "text/xml"; assert.ok(r1Failures(c, ASSETS_COMMIT).length > 0);
   assert.ok(r1Failures(ASSET_FILES, "f498560a37").length > 0, "R9: the commit before R9 is refused");
   assert.ok(r1Failures(ASSET_FILES, R9_COMMIT).length > 0, "R10: R9's commit is refused");
-  c = copy(); delete c[face].encoding; assert.ok(r1Failures(c, ASSETS_COMMIT).length > 0);
-  c = copy(); c["fonts/OFL-source-sans-3.txt"].encoding = "base64"; assert.ok(r1Failures(c, ASSETS_COMMIT).length > 0);
+  c = copy(); delete entry(c, face).encoding; assert.ok(r1Failures(c, ASSETS_COMMIT).length > 0);
+  c = copy(); entry(c, "fonts/OFL-source-sans-3.txt").encoding = "base64"; assert.ok(r1Failures(c, ASSETS_COMMIT).length > 0);
 });
 
 test("R2, R7: no file of ASSET_FILES, shell.css among them, names a resource outside /app/assets/ on the page's own origin", () => {
   assert.ok("shell.css" in ASSET_FILES);
   assert.deepEqual(r2Failures(ASSET_FILES), []);
   // The scan sees the stylesheet's 15 face urls, so it is not reading nothing.
-  assert.equal([...ASSET_FILES["civicsmith.css"].body.matchAll(REFS[0])].length, 15);
+  assert.equal([...ASSET_FILES["civicsmith.css"].body.matchAll(URL_REF)].length, 15);
 });
 
 test("R2 control: another origin, a scheme-relative or relative url, an @import, an href or a src is refused", () => {
@@ -200,7 +277,7 @@ test("R3 control: an unfrozen map or entry is refused", () => {
 test("R4: loading the module imports nothing, does no I/O, timing or randomness, and defines only its two exports; every read answers the same", async () => {
   assert.deepEqual(r4Failures(loadWatched(MODULE)), []);
   assert.deepEqual(Object.keys(assets).sort(), ["ASSETS_COMMIT", "ASSET_FILES"]);
-  const again = await import(`${pathToFileURL(MODULE).href}?again`);
+  const again = await import("../../../src/interface-assets/index.mjs?again");
   assert.equal(again.ASSETS_COMMIT, ASSETS_COMMIT);
   assert.deepEqual(again.ASSET_FILES, ASSET_FILES);
   assert.equal(JSON.stringify(ASSET_FILES), JSON.stringify(ASSET_FILES));
@@ -209,15 +286,16 @@ test("R4: loading the module imports nothing, does no I/O, timing or randomness,
 test("R4 control: a module that imports, reads a file, reads the clock or draws randomness when loaded is refused", () => {
   const dir = mkdtempSync(join(tmpdir(), "interface-assets-ctl-"));
   try {
-    const cases = {
-      "imports.mjs": 'import "./dep.mjs"; export const ASSET_FILES = {}, ASSETS_COMMIT = "";',
-      "io.mjs": 'import fs from "node:fs"; fs.existsSync("/"); export const ASSET_FILES = {}, ASSETS_COMMIT = "";',
-      "clock.mjs": "export const ASSET_FILES = { t: Date.now() }, ASSETS_COMMIT = String(new Date());",
-      "random.mjs": "export const ASSET_FILES = { r: Math.random() }, ASSETS_COMMIT = \"\";",
-      "extra.mjs": 'export const ASSET_FILES = {}, ASSETS_COMMIT = "", more = 1;',
-    };
+    /** @type {[string, string][]} */
+    const cases = [
+      ["imports.mjs", 'import "./dep.mjs"; export const ASSET_FILES = {}, ASSETS_COMMIT = "";'],
+      ["io.mjs", 'import fs from "node:fs"; fs.existsSync("/"); export const ASSET_FILES = {}, ASSETS_COMMIT = "";'],
+      ["clock.mjs", "export const ASSET_FILES = { t: Date.now() }, ASSETS_COMMIT = String(new Date());"],
+      ["random.mjs", "export const ASSET_FILES = { r: Math.random() }, ASSETS_COMMIT = \"\";"],
+      ["extra.mjs", 'export const ASSET_FILES = {}, ASSETS_COMMIT = "", more = 1;'],
+    ];
     writeFileSync(join(dir, "dep.mjs"), "export {};");
-    for (const [f, body] of Object.entries(cases)) {
+    for (const [f, body] of cases) {
       writeFileSync(join(dir, f), body);
       assert.ok(r4Failures(loadWatched(join(dir, f))).length > 0, f);
     }
@@ -225,10 +303,14 @@ test("R4 control: a module that imports, reads a file, reads the clock or draws 
 });
 
 /* R5: the stylesheet's rules, comments removed, as {media, sel, body}; a rule inside an @media block carries its query. */
+/** @param {string} css @returns {Rule[]} */
 function rules(css) {
   const text = css.replace(/\/\*[\s\S]*?\*\//g, "");
+  /** @type {Rule[]} */
   const out = [];
-  let media = null, depth = 0, i = 0, start = 0;
+  /** @type {string | null} */
+  let media = null;
+  let depth = 0, i = 0, start = 0;
   while (i < text.length) {
     const c = text[i];
     if (c === "{") {
@@ -244,7 +326,9 @@ function rules(css) {
   return out;
 }
 /* A selector list split at its top-level commas only (never inside parentheses or brackets, as :is([type="a"],[type="b"])). */
+/** @param {Rule} r @returns {string[]} */
 const sels = (r) => {
+  /** @type {string[]} */
   const out = []; let depth = 0, cur = "";
   for (const c of r.sel) {
     if (c === "(" || c === "[") depth++; else if (c === ")" || c === "]") depth--;
@@ -254,7 +338,9 @@ const sels = (r) => {
   return out;
 };
 const KINDS = ["--c-kind-money", "--c-kind-part", "--c-kind-mention"];
+/** @param {string} css @returns {string[]} */
 function r5Failures(css) {
+  /** @type {string[]} */
   const out = [];
   if (/cursor\s*:\s*help/i.test(css)) out.push("cursor: help");
   const all = rules(css);
@@ -288,6 +374,19 @@ test("R5 control: a help cursor, a cursor on .cs-card or a missing light or dark
 
 /* R6: a fresh process imports the module, measuring its heap and time (bundler R31's fresh import), then reads every
    face; a face's text is built only on its read. */
+/** What the measuring child reports.
+    @typedef {{ importMs: number, atImport: number, onRead: number, chars: number, faces: number }} Heap */
+/** The child's report, decoded from the JSON this test's own child wrote.
+    @param {unknown} v @returns {Heap} */
+function asHeap(v) {
+  if (typeof v === "object" && v !== null && "importMs" in v && "atImport" in v && "onRead" in v && "chars" in v && "faces" in v) {
+    const { importMs, atImport, onRead, chars, faces } = v;
+    if (typeof importMs === "number" && typeof atImport === "number" && typeof onRead === "number" && typeof chars === "number" && typeof faces === "number")
+      return { importMs, atImport, onRead, chars, faces };
+  }
+  throw new Error(`not the measuring child's report: ${JSON.stringify(v)}`);
+}
+/** @param {string} path @returns {Heap} */
 function faceHeap(path) {
   const script = `
     gc(); const h0 = process.memoryUsage().heapUsed; const t0 = performance.now();
@@ -299,7 +398,7 @@ function faceHeap(path) {
     process.stdout.write(JSON.stringify({ importMs, atImport: h1 - h0, onRead: h2 - h1, chars, faces: faces.length }));`;
   const r = spawnSync(process.execPath, ["--expose-gc", "--input-type=module", "-e", script], { encoding: "utf8", maxBuffer: 1 << 26 });
   assert.equal(r.status, 0, r.stderr);
-  return JSON.parse(r.stdout);
+  return asHeap(JSON.parse(r.stdout));
 }
 
 test("R6: a fresh import evaluates no face; each face's base64 is built on its first read, byte-identical to R1's", () => {
@@ -309,7 +408,7 @@ test("R6: a fresh import evaluates no face; each face's base64 is built on its f
   assert.ok(m.atImport < m.chars / 2, `the import holds ${m.atImport} bytes, not under half the faces' ${m.chars}`);
   assert.ok(m.onRead > m.chars * 0.75, `reading the faces built ${m.onRead} bytes of their ${m.chars}`);
   // Every read answers the same text, equal to R1's bytes (R1's test checks each against git).
-  for (const [n, e] of Object.entries(ASSET_FILES)) if (n.endsWith(".woff2")) assert.equal(e.body, ASSET_FILES[n].body);
+  for (const [n, e] of Object.entries(ASSET_FILES)) if (n.endsWith(".woff2")) assert.equal(e.body, fileNamed(n).body);
   assert.deepEqual(r1Failures(ASSET_FILES, ASSETS_COMMIT), []);
 });
 
@@ -332,12 +431,15 @@ const PHONE_WEIGHT = ":root:root "; // K3295: the design's phone prefix keeps it
 const PRODUCT = /\.(e|e-[\w-]+|gchip|cell|st|st-[a-z]|row|tw)(?![\w-])/;
 /* The selectors the page's own @media (max-width: 760px) block holds at the commit, as R7 carries them: those rules are
    not phone rules, so they keep their own query and need no prefix's weight. */
+/** @returns {Set<string>} */
 function sourceQuerySels() {
   const page = git(["show", `${ASSETS_COMMIT}:${PAGE}`]).toString("utf8");
   return new Set(rules(pageStyle(page)).filter((r) => r.media === PHONE_QUERY).flatMap(sels)
     .map((s) => s.replace(/\.mk-page(?![\w-])/g, ".cs-frame")));
 }
+/** @param {string} css @param {Set<string>} [sourceQuery] @returns {string[]} */
 function r7Failures(css, sourceQuery = new Set()) {
+  /** @type {string[]} */
   const out = [];
   for (const r of rules(css)) for (const s of sels(r)) {
     if (/\.(mk-device|mk-scaler|mk-mockctl|mk-osprompt|anat|asfig|viewer|vlist|mk-page)(?![\w-])/.test(s)) out.push(`${s}: names a mock-only or page class`);
@@ -381,6 +483,7 @@ test("R7 control: the transform drops mock-only, page and unlisted unprefixed ru
 </style>`;
   const out = shellCss(src);
   const all = rules(out);
+  /** @param {string | null} media */
   const at = (media) => all.filter((r) => r.media === media).map((r) => `${r.sel} {${r.body.trim() ? ` ${r.body.trim()} ` : ""}}`);
   assert.deepEqual(at(null), [".mk-door { cursor: pointer; }", ".mk-door b { font-size: 1px; }", ".cs-frame .cs-tabs { display: none; }",
     ".cs-frame.cs-shell { display: grid; }", '.mk-tl::before { content: ", ;"; }']);
@@ -404,9 +507,13 @@ const R8_SHELL = [".mk-menuwrap", ".mk-menu", ".mk-actwrap", ".mk-slot", ".mk-ro
   ".mk-imgarea", "button.mk-avatar", ".mk-grp", ".e-step_source", ".mk-morerows", ".mk-morerow"];
 const R8_BAND = '.cs-band[data-band="test"]';
 /* A selector names a class when the class is one of its tokens: `.mk-slot:empty` names `.mk-slot`, `.mk-morerows` not `.mk-morerow`. */
+/** @param {string} s */
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** @param {string[]} list @param {string} name */
 const namedBy = (list, name) => list.some((s) => new RegExp(`(^|[\\s>+~,])${escapeRe(name)}(?![\\w-])`).test(s));
+/** @param {string} shell @param {string} civicsmith @returns {string[]} */
 function r8Failures(shell, civicsmith) {
+  /** @type {string[]} */
   const out = [];
   const shellSels = rules(shell).flatMap(sels);
   for (const c of R8_SHELL) if (!namedBy(shellSels, c)) out.push(`shell.css: no rule for ${c}`);
@@ -439,6 +546,7 @@ test("R8 control: a shell.css without one named class, a civicsmith.css without 
    .cs-choice) added to civicsmith.css at the design commit the START names. `[aria-busy="true"]` is the stylesheet's own
    spelling of the working state. */
 const R9_CLASSES = [".cs-btn:active", '.cs-btn[aria-busy="true"]', ".cs-btn[data-done]", ".cs-testband", ".cs-part", ".cs-choice"];
+/** @param {string} civicsmith @returns {string[]} */
 function r9Failures(civicsmith) {
   const named = rules(civicsmith).flatMap(sels);
   return R9_CLASSES.filter((c) => !namedBy(named, c)).map((c) => `civicsmith.css: no rule for ${c}`);
@@ -458,8 +566,8 @@ test("R9 control: another commit, a hand edit of a served file, and a stylesheet
   const civ = ASSET_FILES["civicsmith.css"].body;
   assert.ok(r1Failures(ASSET_FILES, "f498560a37").length > 0, "R9: the commit before R9 is refused");
   for (const c of R9_CLASSES) assert.ok(r9Failures(civ.split(c).join(c.replace(/\.cs-/, ".cs-x"))).some((f) => f.includes(c)), c);
-  const copy = Object.fromEntries(Object.entries(ASSET_FILES).map(([n, e]) => [n, { ...e }]));
-  copy["civicsmith.css"].body = civ + "\n/* a hand edit */";
+  const copy = copyOf();
+  entry(copy, "civicsmith.css").body = civ + "\n/* a hand edit */";
   assert.ok(r1Failures(copy, ASSETS_COMMIT).some((f) => f.startsWith("civicsmith.css")), "a hand edit of a served file fails the equality");
 });
 
@@ -469,29 +577,35 @@ test("R9 control: another commit, a hand edit of a served file, and a stylesheet
 const SCREENS = "docs/development/ux-substrate/screens/";
 const DRAWINGS = ["mock-screens.js", "mock-shell.js", "mock-kit.js", "mock-acts.js", "mock-refs.js"];
 const R10_NO_STYLE = ["mk-data", "mk-codes", "mk-cv", "mk-unpick", "mk-updband", "mk-lvlbtn", "mk-front", "mk-held", "mk-used", "mk-page", "mk-mockctl", "mk-osprompt"];
-const classesIn = (css) => new Set([...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/\.(-?[_a-zA-Z][\w-]*)/g)].map((m) => m[1]));
+/** @param {string} css @returns {Set<string>} */
+const classesIn = (css) => new Set([...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/\.(-?[_a-zA-Z][\w-]*)/g)].map((m) => m[1] ?? ""));
+/** @param {(f: string) => string} readDrawing @returns {Set<string>} */
 function drawnClasses(readDrawing) {
+  /** @type {Set<string>} */
   const used = new Set();
   for (const f of DRAWINGS)
     for (const m of readDrawing(f).matchAll(/class\s*=\s*\\?["']([^"'\\]*)\\?["']|class\s*:\s*["']([^"']*)["']|["']class["']\s*:\s*["']([^"']*)["']|className\s*=\s*["']([^"']*)["']/g))
-      for (const c of (m[1] ?? m[2] ?? m[3] ?? m[4]).split(/\s+/)) if (/^(mk|cs)-[\w-]+$/.test(c)) used.add(c);
+      for (const c of (m[1] ?? m[2] ?? m[3] ?? m[4] ?? "").split(/\s+/)) if (/^(mk|cs)-[\w-]+$/.test(c)) used.add(c);
   return used;
 }
+/** @param {Sheets} files @param {(f: string) => string} readDrawing @returns {string[]} */
 function r10Undefined(files, readDrawing) {
   const defined = classesIn(files["civicsmith.css"].body + files["shell.css"].body);
   return [...drawnClasses(readDrawing)].filter((c) => !defined.has(c) && !R10_NO_STYLE.includes(c)).sort();
 }
+/** @param {string} f */
 const drawing = (f) => git(["show", `${ASSETS_COMMIT}:${SCREENS}${f}`]).toString("utf8");
 
 test("R10: ASSETS_COMMIT is the START's design commit; the visual files are R9's, shell.css holds the 32 px sort buttons and the further st- states, icons.svg holds the three icons, and every class the drawings write is defined", () => {
   assert.equal(ASSETS_COMMIT, COMMIT);
   assert.deepEqual(r1Failures(ASSET_FILES, ASSETS_COMMIT), []);
   // civicsmith.css, the 15 faces and the three licences are byte-identical to R9's commit.
+  /** @param {string} p */
   const at9 = (p) => git(["show", `${R9_COMMIT}:${DIR}/${p}`]);
   assert.ok(Buffer.from(ASSET_FILES["civicsmith.css"].body, "utf8").equals(Buffer.concat([at9("civicsmith.css"),
     Buffer.from(at9("faces.css").toString("utf8").split('url("fonts/').join('url("/app/assets/fonts/'), "utf8")])), "civicsmith.css is R9's");
   for (const n of Object.keys(ASSET_FILES).filter((k) => k.startsWith("fonts/")))
-    assert.ok(bytesOf(ASSET_FILES[n]).equals(at9(n)), `${n} is R9's`);
+    assert.ok(bytesOf(fileNamed(n)).equals(at9(n)), `${n} is R9's`);
   // DEC-330: the sort buttons are 32 px tall; the state-switching rule carries .st-j, .st-k and .st-l.
   const all = rules(ASSET_FILES["shell.css"].body);
   const sort = all.find((r) => !r.media && sels(r).includes(".mk-sort"));
@@ -515,15 +629,17 @@ test("R10 control: a drawn class with no style fails the scan, so a later design
   for (const c of R10_NO_STYLE) assert.deepEqual(r10Undefined(files, (f) => drawing(f) + `\n<i class="${c}">`), [], `${c} is a marker`);
   assert.ok(r10Undefined({ "civicsmith.css": { body: "" }, "shell.css": { body: "" } }, drawing).length > 0);
   assert.ok(r1Failures(ASSET_FILES, R9_COMMIT).length > 0, "R9's commit is refused");
-  const copy = Object.fromEntries(Object.entries(ASSET_FILES).map(([n, e]) => [n, { ...e }]));
-  copy["shell.css"].body += "\n.mk-sort { min-height: 20px; }";
+  const copy = copyOf();
+  entry(copy, "shell.css").body += "\n.mk-sort { min-height: 20px; }";
   assert.ok(r1Failures(copy, ASSETS_COMMIT).some((f) => f.startsWith("shell.css")));
 });
 
 /* R11: the team name's classes, in the masthead (.cs-mast .grp) and the public frame's header (.cs-pubhead .grp), and
    their containers, carry no rule that cuts or hides overflow; the name wraps. */
 const CUTS = /text-overflow\s*:|white-space\s*:\s*nowrap|overflow(-x)?\s*:\s*(hidden|clip)/i;
+/** @param {Sheets} files @returns {string[]} */
 function r11Failures(files) {
+  /** @type {string[]} */
   const out = [];
   const all = [...rules(files["civicsmith.css"].body), ...rules(files["shell.css"].body)];
   const names = /(^|[\s>+~])(\.cs-mast|\.cs-pubhead|\.grp|\.mk-grp)(?![\w-])/;
@@ -538,6 +654,7 @@ test("R11: the masthead's and the public header's team name are cut by no rule o
 });
 
 test("R11 control: an ellipsis, a nowrap or a hidden overflow on the name or its container, or a .mk-grp that cannot wrap, is refused", () => {
+  /** @param {string} extra */
   const withCss = (extra) => ({ ...ASSET_FILES, "shell.css": { ...ASSET_FILES["shell.css"], body: ASSET_FILES["shell.css"].body + extra } });
   for (const extra of ["\n.cs-mast .grp { text-overflow: ellipsis; }", "\n.cs-pubhead .grp { white-space: nowrap; }", "\n.cs-mast { overflow: hidden; }", "\n.mk-grp { overflow: hidden; }"])
     assert.ok(r11Failures(withCss(extra)).length > 0, extra);
