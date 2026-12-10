@@ -52,8 +52,9 @@ const watchdogOf = () => { if (!("watchdog" in mod)) throw new TypeError("mod.wa
 /** A real wait: a turn of the event loop and more, in which the process reports a rejection nothing caught.
  *  @param {number} ms @returns {Promise<void>} */
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-/** Until every promise that can settle has: the process's next tick comes after them. @returns {Promise<void>} */
-const settled = () => new Promise((r) => process.nextTick(r));
+/** Until the promises that can settle have, and what waits on them has run: sixteen turns of the microtask queue, where the
+ *  handler's own chain from an object's answer to its cleared bound is three. No clock moves. @returns {Promise<void>} */
+const settled = async () => { for (let turn = 0; turn < 16; turn++) await Promise.resolve(); };
 /* The instant the mock clock stands at where a test stops the clock (the runner's mock timers), written out. */
 const NOW = 1_792_000_000_000;
 
