@@ -453,8 +453,9 @@ export class MachineryProducers {
   /* R10: the instance's zone, read once per `conditionItems` call (undefined until asked) and cleared after it. */
   /** @type {string | null | undefined} */
   #zone = undefined;
-  /** @param {MachineryProducersInit} init */
-  constructor({ host, storage, deps = {} }) {
+  /** @param {MachineryProducersInit} [init] what every caller hands (`machineryProducersOf`, the tests). The `= {}` default is
+   *  kept as it was, so no argument still fails at reading `storage.sql`; its cast is a listed place (R16). */
+  constructor({ host, storage, deps = {} } = /** @type {MachineryProducersInit} */ ({})) {
     this.#host = host;
     /** @type {SqlHandle} the storage's SQL handle, which this module's statements run on */
     this.sql = storage.sql;
