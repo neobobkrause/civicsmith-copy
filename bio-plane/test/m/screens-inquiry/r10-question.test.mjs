@@ -28,6 +28,7 @@ const stateB = async (n = 3) => {
   p.ann = ann;
   return p;
 };
+/** @param {string} id */
 const tick = (p, id) => { p.doc.getElementById(id).checked = true; };
 const save = async (p) => { await press(p, "inquiryground", { reason: "my reading" }); return p.byOp("inquiryground").at(-1).body; };
 
@@ -91,7 +92,7 @@ test("R23 control: a question never answered draws the questions, none preselect
 
 /* R50 (cause 30b): concluding on her own reading asks the affirmation only for parts that are alternatives, one tick for each; the ticked parts go as \`affirmed\`;
    necessary passages, which form no part, ask none. Over the real plane. */
-const conclude = async (p, { own = "Crews close reported potholes within a week.", ticks = [] } = {}) => {
+const conclude = async (p, /** @type {{ own?: string, ticks?: string[] }} */ { own = "Crews close reported potholes within a week.", ticks = [] } = {}) => {
   fill(p, { "question-conclude-own": own, "question-conclude-falsifier": "work orders showing repairs after seven days", "question-conclude-reason": "the sources agree" });
   for (const id of ticks) tick(p, id);
   await press(p, "conclude");

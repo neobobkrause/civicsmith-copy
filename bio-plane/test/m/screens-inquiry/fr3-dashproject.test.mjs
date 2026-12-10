@@ -12,6 +12,7 @@ import { unnamedFounderWorld } from "../store-request/fixtures.mjs";
 const SCREEN = dashProjectScreen(COMMON);
 const SCREENS = [SCREEN];
 const main = (p) => p.doc.getElementById("cs-main");
+/** @param {string} key @param {Record<string, string>} [vars] */
 const said = (el, key, vars) => String(el && el.textContent || "").includes(word(key, vars || {}));
 
 /** A project of ann's with a document held in it and a question drawn on it, by real acts; the page is booted as `as` (ann unless given) over the world. With `newer`, the
@@ -83,6 +84,7 @@ test("R79 R40 C94 the dashboard names members by handle, never by id: an owner o
   /* the project she is not in (discoverable, so the real directory lists it): its owners, as the existence answer names them by member id. The real answer
      names owners of a hidden project to an administrator alone, and a hidden project is never listed to her, so the page could not draw them; the one read
      `projectstage` is scripted with the owners as ids (the founder's `admin` among them) */
+  /** @param {string[]} owners the owners as member ids */
   const seen = (owners) => ({ projectstage: refused("PROJECT_SEEN_NOT_A_PARTICIPANT", "", 403, { name: "Pothole repairs", owners }) });
   const known = await open(bob, seen(["admin", "rosa"]));
   assert.ok(said(main(known), "screen.project.notjoined.owners", { owners: WORLD_FOUNDER_HANDLE + ", rosa" }), "the owners by handle");

@@ -15,6 +15,7 @@ const worldOf = async (withExtents = true) => {
   const world = await storeWorld();
   const ann = await world.signIn("ann", OWN);
   const project = await world.recipes.project(ann, "Pothole repairs");
+  /** @param {string} name @param {string} words */
   const page = async (name, words) => (await world.recipes.page(ann, name, { paragraphs: [words], project })).bundle;
   const docs = [await page("Policy memo 4.12", PDF_WORDS), await page("A web page from www.oaklandca.gov", WEB_WORDS), await page("The audit", AUDIT_WORDS)];
   const id = (await world.recipes.question(ann, project, { title: "Seven days", text: "Is the city repairing reported potholes within seven days?",
@@ -28,6 +29,7 @@ const worldOf = async (withExtents = true) => {
   };
   return { world, ann, project, docs, id, page: page_ };
 };
+/** @param {string} s */
 const q = (s) => "\u201c" + s + "\u201d";
 
 test("R24 R34 C36-aside 'Your answer fails if any one of these fails' and the part that holds together name each passage by the words it cites, not by its document and place alone; control: a leg that names no part of its document draws its title alone", async () => {
@@ -51,7 +53,8 @@ test("R24 R34 C36-aside 'Your answer fails if any one of these fails' and the pa
 /* ---- C14 (R2, R24, R25): the screen's read set ---- */
 /** the ops asked for the same thing twice: `op` and its whole query, more than once */
 const repeats = (p) => {
-  const seen = new Map();
+  /** @type {Map<string, number>} */
+  const seen = new Map([]);
   for (const r of p.requests) { const k = r.op + " " + JSON.stringify(r.query || {}) + " " + JSON.stringify(r.body || null); seen.set(k, (seen.get(k) || 0) + 1); }
   return [...seen.entries()].filter(([, n]) => n > 1).map(([k]) => k);
 };
@@ -66,7 +69,9 @@ test("R2 R24 R25 C14 the question reads what depends on the reading shown once t
   await w.ann.act("versionaccept", { query: { target: w.id, version: "alt", project: w.project }, body: both });
   await w.ann.act("versioncurrent", { query: { target: w.id, version: "alt", project: w.project }, body: {} });
   /* the world's door, holding back the one read that names the project until the first read has been answered (each answer is the world's own) */
+  /** @type {(value: void) => void} */
   let release;
+  /** @type {Promise<void>} */
   const gate = new Promise((r) => { release = r; });
   const { door, session } = w.world.boot(w.ann);
   const slow = async (req) => {

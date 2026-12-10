@@ -136,7 +136,7 @@ test("R57 a run ends in the ending's own words, never its code; the cost to the 
   }
   /* the cost: the model's calls counted under the run's id by the run's own ticks (`airuntick` with its usage), a run closed after; the account is the team's, so its owner (the administrator) reads the cost of her run, and a member who is not an owner reads none of hers */
   /* each in a world of its own: the page draws her newest run, and two runs of one second are not told apart */
-  const closed = async (member, usage) => {
+  const closed = async (/** @type {string} */ member, usage) => {
     const world = await storeWorld({ ai: true });
     const admin = await aiTeam(world);
     const w = await stateWorld({ world });

@@ -13,6 +13,7 @@ const stateWorld = async ({ n = 0 } = {}) => {
   const admin = await world.signIn(WORLD_FOUNDER_HANDLE);
   const ann = await world.signIn("ann", OWN);
   const project = await world.recipes.project(ann, "Pothole repairs");
+  /** @type {string[]} */
   const docs = [];
   for (let i = 0; i < n; i++) docs.push((await world.recipes.hold(ann, "Passage " + (i + 1), "The Director shall repair each reported pothole, part " + (i + 1) + ".", project)).bundle);
   const id = (await world.recipes.question(ann, project, { title: "Seven days", text: "Do crews repair each pothole within seven days?", legs: docs.map((target) => ({ target, role: "supports", grade: "B", grade_axis: "capture", grade_source: "capture" })), draw: true })).id;
@@ -29,9 +30,10 @@ const stateWorld = async ({ n = 0 } = {}) => {
 let runs = 0;
 const openRun = async (w, { who = w.ann, run = "RUN-" + String(++runs).padStart(4, "0") + "d".repeat(12) } = {}) => {
   await who.act("airunopen", { body: { run, contextType: "inquiry", contextId: w.id, skillVersion: "investigative-session@1", principalClaude: `member:${who.member}`, mode: "check" } });
-  return { run, tick: () => who.act("airuntick", { body: { run } }), end: (bound) => who.act("airunclose", { body: { run, bound } }) };
+  return { run, tick: () => who.act("airuntick", { body: { run } }), /** @param {string} bound */ end: (bound) => who.act("airunclose", { body: { run, bound } }) };
 };
 /** a member besides ann, joined to her project, who can then open a run of her own over the question */
+/** @param {string} handle */
 const joined = async (w, handle) => {
   const other = await w.world.signIn(handle, OWN);
   await w.ann.act("projectinvite", { query: { projectId: w.project, handle }, body: {} });

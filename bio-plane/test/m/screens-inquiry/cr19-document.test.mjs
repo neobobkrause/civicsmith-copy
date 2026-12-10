@@ -11,7 +11,9 @@ import { open, main, says, word, P, Q, D, SHA, INQUIRY_REFS, inquiryMd, READING,
 const at = "/app/document/" + D;
 const readingWith = (o) => ok(READING(o));
 const SHA_NONE = "9".repeat(64);
+/** @param {string} t */
 const hex = (t) => createHash("sha256").update(t).digest("hex");
+/** @param {string} t */
 const bytesOf = (t) => new TextEncoder().encode(t).length;
 /** A copy held by the real acts and revised twice, each revision by a file of its own (`captureupload`, then `promote` on the revision before),
  *  so promotion's `bundlehistory` answers three revisions, each naming the capture its own snapshot holds (promotion R58, R59). The captures
@@ -41,12 +43,16 @@ async function revisedCopy() {
   return { bundle, door, session, revisions, current, mid, image: await ann.read("image", { query: { id: bundle } }) };
 }
 /* the question's basis leg on the copy, pinned to a capture (`extent_capture`) or named by a content row alone (`content_id`) */
+/** @param {string} leg the leg's line that pins it */
 const questionWithLeg = (copy, leg) => inquiryMd(P, INQUIRY_REFS, { legs: [{ target: D, role: "supports", grade: "B", extent_page: 2 }] })
   .replace("    extent_page: 2", `    extent_page: 2\n    ${leg}`).replaceAll(D, copy.bundle);
-/** The copy's page, its question's bundle as given (the question the copy's backlinks name), and the copy's history (`bundlehistory`), read by the world's door. */
+/** The copy's page, its question's bundle as given (the question the copy's backlinks name), and the copy's history (`bundlehistory`), read by the world's door.
+ * @param {string} questionMd
+ */
 const citing = (copy, questionMd) => open("/app/document/" + copy.bundle, { images: { [copy.bundle]: copy.image, [Q]: { "bundle.md": questionMd } }, boot: { door: copy.door, session: copy.session },
   plane: { backlinks: ok({ ok: true, target: copy.bundle, backlinks: [{ from: Q, from_type: "inquiry", from_title: "Seven days?", rel: "cites" }] }), reading: readingWith() } });
 const tabs = (p) => main(p).querySelectorAll('input[type="radio"][name="document-read-tab"]');
+/** @param {string} value */
 const tabOf = (p, value) => main(p).querySelector(`input[type="radio"][name="document-read-tab"][value="${value}"]`);
 const writes = (p) => p.requests.filter((r) => r.method === "POST" && r.op !== "subscriptionsignin");
 

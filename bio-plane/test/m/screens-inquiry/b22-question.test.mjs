@@ -12,6 +12,7 @@ const at = "/app/question/" + Q;
 /* another team's case, imported by the real `case-import` (its published `importedNamed`) and its first finding accepted by the module's own act:
  * the page is shown the answers of `importedcases` and `importedcase` as that module gives them. `NOT_ACCEPTED` is the same import with nothing accepted. */
 const TITLES = { [F1]: "Rent was paid late in nine of twelve months", [F2]: "The deposit was never returned" };
+/** @param {boolean} accepting */
 async function importedAccepting(accepting) {
   const x = await importedNamed({ titles: TITLES });
   if (accepting) {
@@ -36,7 +37,7 @@ const worldOf = async ({ accept = true } = {}) => {
   const doc = (await world.recipes.hold(ann, "Policy memo", "The Director shall repair each reported pothole within seven days.", project)).bundle;
   const imp = await world.recipes.imported(ann, { accept, title: TITLES[F1] });
   const question = async (title = "Seven days") => (await world.recipes.question(ann, project, { title, text: "Is the city repairing reported potholes within seven days?", legs: [{ target: doc, role: "supports" }], draw: true })).id;
-  const pageOf = async (id, o = {}) => {
+  const pageOf = async (/** @type {string} */ id, o = {}) => {
     const { door, session } = world.boot(ann);
     const p = await boot({ screens: SCREENS, door, session, path: "/app/question/" + id, ...o });
     await p.settle();
@@ -44,6 +45,10 @@ const worldOf = async ({ accept = true } = {}) => {
   };
   return { world, ann, project, doc, imp, question, pageOf };
 };
+/**
+ * @param {string} id
+ * @param {string} value
+ */
 const choose = (p, id, value) => { p.doc.getElementById(id).querySelectorAll("input").find((i) => i.getAttribute("value") === value).checked = true; };
 const KEY = "act.owed_citeimported.label.question";
 const rested = { images: { [Q]: { "bundle.md": inquiryMd(P, INQUIRY_REFS, { legs: [...LEGS, { target: REF1, role: "supports" }] }) } } };

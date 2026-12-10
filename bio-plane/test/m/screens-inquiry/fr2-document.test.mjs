@@ -11,6 +11,7 @@ import { main, actsIn, fill, press, says, word, plane, storeWorld, READING, DOCU
 process.env.TZ = "UTC";
 const at = "/app/document/" + D;
 const text = (el) => String(el && el.textContent || "");
+/** @param {string} path */
 async function openWith(path, o = {}) {
   const p = await boot({ screens: SCREENS, plane: plane(o), path, ...(o.boot || {}) });
   await p.settle();
@@ -19,16 +20,17 @@ async function openWith(path, o = {}) {
 /* the real world (store-assembly's store with the real door; the state is made by real acts, K5054): a page as `as` reads it over the world's door, `plane` scripting
    only the ops it names; `answers(op)` are the door's own answers to that op, in order */
 const OWN = { capabilities: ["contribute", "create_projects"] };
+/** @param {string} path */
 async function pageOn(world, as, path, o = {}) {
   const { door, session } = world.boot(as);
   const kept = [];
   const p = await boot({ screens: SCREENS, door: async (req) => { const a = await door(req); kept.push([req.op, a]); return a; }, session, path, ...o });
   await p.settle();
-  p.answers = (op) => kept.filter(([k]) => k === op).map(([, a]) => (a.json && a.json.result !== undefined ? a.json.result : a.json));
+  p.answers = (/** @type {string} */ op) => kept.filter(([k]) => k === op).map(([, a]) => (a.json && a.json.result !== undefined ? a.json.result : a.json));
   return p;
 }
 /** A member with a PDF (or, `page`, a web page that is read) held in her project, and `others` other projects of hers. */
-async function member({ others = 0, page = false, fonts = null } = {}) {
+async function member(/** @type {{ others?: number, page?: boolean, fonts?: string[] | null }} */ { others = 0, page = false, fonts = null } = {}) {
   const world = await storeWorld();
   const ann = await world.signIn("ann", OWN);
   const project = await world.recipes.project(ann, "Pothole repairs");
@@ -86,6 +88,7 @@ test("R55 R111 C27 control: another member's held copy draws no box, with a proj
 /* ---- C17 ---- */
 const REACH = { assistantstate: ok({ on: true }), accountreference: ok({ held: true }) };
 const PICTURE = (o = {}) => READING({ reading: { content_type: "image/jpeg", found: true, text_chars: 0 }, text_units: [], unread_pages: [0], ...o });
+/** @param {string} op */
 const acts = (p, op) => main(p).querySelectorAll(`button[data-act="${op}"]`).length;
 test("R96 R3 C17 a photograph offers no PDF re-read: its re-read sends the picture's op once, and the PDF reader is never asked", async () => {
   const p = await openWith(at, { plane: { reading: ok(PICTURE()), ...REACH, pagetranscribe: ok({ ok: true, transcription: { performed: true, written: true, pages: [0] } }) } });
@@ -132,13 +135,16 @@ test("R3 R97 C17 a page typed by hand is drawn as the page's reading: its words,
 /* ---- C20 ---- */
 const STATEMENT = () => [`${word("screen.capture.file.how")}: ${word("screen.capture.file.how.made")}`, `${word("screen.capture.file.where")}: the corner of Fourth and Main, at noon`,
   `${word("screen.capture.file.what")}: The pothole, about 60 cm across.`].join("\n");
+/** @param {string | null} s the statement's words, or none */
 const withStatement = (s) => ({ images: { [D]: { "bundle.md": DOCUMENT_MD, "data/provenance.json": JSON.stringify({ documents: [{ capture: { sha256: SHA },
   ...(s ? { origin_statement: { text: s, words_of: "member:mai", evidence_of_truth: false } } : {}) }] }) } } });
 test("R108 C20 the statement the upload stored is drawn as its three fields, each under its word key, with who said it", async () => {
   const p = await openWith(at, withStatement(STATEMENT()));
   const box = main(p).querySelector("[data-statement]");
   assert.ok(box, "the statement");
-  for (const [k, v] of [["screen.capture.file.how", word("screen.capture.file.how.made")], ["screen.capture.file.where", "the corner of Fourth and Main, at noon"], ["screen.capture.file.what", "The pothole, about 60 cm across."]]) {
+  /** @type {[string, string][]} */
+  const fields = [["screen.capture.file.how", word("screen.capture.file.how.made")], ["screen.capture.file.where", "the corner of Fourth and Main, at noon"], ["screen.capture.file.what", "The pothole, about 60 cm across."]];
+  for (const [k, v] of fields) {
     const row = box.querySelector(`[data-statement-field="${k}"]`);
     assert.ok(row, k);
     assert.ok(text(row).includes(word(k)) && text(row).includes(v), `${k} head and value`);
@@ -234,6 +240,7 @@ test("R92 C35 Watch for changes shows the frequency it sends: Every day is first
 });
 
 /* ---- C41 (document half: Adopt newer version) ---- */
+/** @param {string} code */
 const REFUSED_WITH_FINDINGS = (code) => ({ status: 200, json: { ok: true, result: { ok: false, reason: code, code, findings: [{ check: "C-45.2",
   detail: "The newer copy has no reading chain for the passage on page 3.", translation: "The newer copy has no reading chain for the passage on page 3." }, { check: "C-45.3", detail: "A second finding." }] } } });
 test("R35 R50 R117 C41 a basis version refused when a newer copy is adopted is drawn by its first finding, not only the generic sentence; a refusal with no finding keeps the generic sentence", async () => {

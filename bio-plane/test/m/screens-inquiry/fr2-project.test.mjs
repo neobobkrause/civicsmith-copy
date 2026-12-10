@@ -7,6 +7,7 @@ import { boot } from "../interface-shell/harness.mjs";
 import { open, storeWorld, main, actsIn, fill, press, says, section, word, SCREENS, P, Q } from "./fixtures.mjs";
 
 const at = "/app/project/" + P;
+/** @param {string} q the question's id */
 const cardOf = (p, q) => section(p, "screen.project.questions.head").querySelectorAll(".cs-row").find((r) => r.querySelector(`a[href$="${q}"]`));
 const TITLE = "Is the city repairing reported potholes within seven days?";
 const OWN = { capabilities: ["contribute", "create_projects"] };
@@ -19,7 +20,9 @@ const worldOf = async (legs) => {
   const q = (await world.recipes.question(ann, project, { title: "Seven days", text: TITLE, legs: legs ? legs(doc) : [{ target: doc, role: "supports" }], draw: true })).id;
   return { world, ann, project, doc, q, at: "/app/project/" + project };
 };
-/** The project's page as `as` reads it, over the world's door (`plane` overrides only the ops it names). */
+/** The project's page as `as` reads it, over the world's door (`plane` overrides only the ops it names).
+ * @param {string} path
+ */
 const pageOf = async (world, as, path, o = {}) => {
   const { door, session } = world.boot(as);
   const p = await boot({ screens: SCREENS, door, session, path, ...o });
@@ -40,7 +43,7 @@ test("C43 R39 R116 a question's card on the project page draws no record id and 
   const html = card.outerHTML.replace(/href="[^"]*"/g, "");
   assert.ok(!/INQ-\d|INFO-\d/.test(html), "no record id in what the card draws (text or tips)");
   assert.equal(card.querySelectorAll('.cs-gap[data-gap="unrated"]').length, 2, "both axes keep their mark");
-  const sentence = String(real.capture.detail).split(": ")[1].split(",")[0];
+  const sentence = String(real.capture.detail).split(": ")[1].split(",")[0] ?? "";
   assert.ok(sentence.length > 20 && !card.textContent.includes(sentence), "the plane's long sentence for the quiet axes is not repeated on the card");
   /* an undetermined axis tells its reason once with no record id: the last question of a chain longer than the strength follows (`deepChain`) is undetermined on both axes.
      The plane's reasons for the two axes name the axis, so they are never the same sentence: the case of one reason on both axes is a state no act makes (strength/arithmetic.mjs
@@ -52,10 +55,11 @@ test("C43 R39 R116 a question's card on the project page draws no record id and 
   const q = await pageOf(w.world, w.ann, w.at);
   const c2 = cardOf(q, last);
   assert.equal(c2.querySelectorAll('.cs-gap[data-gap="undetermined"]').length, 2, "both axes keep their mark");
-  for (const axis of ["capture", "connection"]) assert.equal(c2.outerHTML.split(String(deep[axis].detail).split(".")[0].replace(/\b(?:INQ|INFO)-\d{4}-\d{4}[\w-]*/g, word("shell.card.document"))).length - 1, 1, `the ${axis} reason is drawn once`);
+  for (const axis of ["capture", "connection"]) assert.equal(c2.outerHTML.split((String(deep[axis].detail).split(".")[0] ?? "").replace(/\b(?:INQ|INFO)-\d{4}-\d{4}[\w-]*/g, word("shell.card.document"))).length - 1, 1, `the ${axis} reason is drawn once`);
   assert.ok(!/INQ-\d|INFO-\d/.test(c2.outerHTML.replace(/href="[^"]*"/g, "")));
 });
 
+/** @param {string[]} names */
 const DIRECTORY = (names) => `<html><head><title>Staff Directory</title></head><body><h1>Staff Directory</h1><table>${names.map((n, i) => `<tr><td>${n}</td><td>${n.toLowerCase().replace(" ", ".")}@oaklandca.gov</td><td>510-238-${3000 + i}</td></tr>`).join("\n")}</table></body></html>`;
 test("C43 R39 control: a graded card keeps its two grades and its title", async () => {
   /* the real state: a question resting on a staff directory whose connection is graded B by resolution (a person entity, `resolve`) and on a held page graded on the capture axis (`grade_source: capture`):
@@ -79,6 +83,7 @@ test("C43 R39 control: a graded card keeps its two grades and its title", async 
 });
 
 /* the screens of other modules a press opens: stand-ins, so the page serves them and navigation lands */
+/** @param {string} id */
 const stub = (id) => ({ id, reads: () => ({}), render: () => "", acts: [], words: [] });
 const SERVED = { screens: [...SCREENS, stub("plan")] };
 

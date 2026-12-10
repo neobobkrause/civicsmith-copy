@@ -18,6 +18,7 @@ import { open, storeWorld, main, actsIn, button, fill, press, says, section, wor
 const at = "/app/project/" + P;
 const PROJECT = SCREENS.find((s) => s.id === "project");
 /* the screens of other modules the work rows open: stand-ins, so the page serves them and a reference to one is a link */
+/** @param {string} id */
 const stub = (id) => ({ id, reads: () => ({}), render: () => "", acts: [], words: [] });
 const SERVED = { boot: { screens: [...SCREENS, stub("matter"), stub("calculation"), stub("action")] } };
 /** The world (store-assembly's store with the real door, K5054): `ann` owns the project "Pothole repairs" she started, with two questions drawn into it, and `mai` is joined to it (no owner); all by the real acts.
@@ -34,7 +35,9 @@ const team = async ({ ai = false } = {}) => {
   await mai.act("projectjoin", { query: { projectId: project }, body: {} });
   return { world, ann, mai, project, doc, ids, at: "/app/project/" + project };
 };
-/** The page at `path` as `as` reads it, over the world's door (`plane` overrides only the ops it names; `screens` the served screens). */
+/** The page at `path` as `as` reads it, over the world's door (`plane` overrides only the ops it names; `screens` the served screens).
+ * @param {string} path
+ */
 const pageOf = async (world, as, path, o = {}) => {
   const { door, session } = world.boot(as);
   const p = await boot({ screens: SCREENS, door, session, path, ...o });
@@ -42,7 +45,12 @@ const pageOf = async (world, as, path, o = {}) => {
   return p;
 };
 const hrefs = (el) => el.querySelectorAll("a").map((a) => a.getAttribute("href"));
+/** @param {string} stage */
 const rowOf = (s, stage) => s.querySelector(`[data-stage="${stage}"]`);
+/**
+ * @param {string} id
+ * @param {string} value
+ */
 const choose = (p, id, value) => { p.doc.getElementById(id).querySelectorAll("input").find((i) => i.getAttribute("value") === value).checked = true; };
 
 test("R90 R115 the work rows open only what the project holds, but for Matter (B22 entry 5, K4170, K4259): with no determination Matter opens `/app/matter/<project>`, the project's door to its first; no Action or Calculation link carries the project's id; Action opens dash-action; a held determination and a held calculation open themselves", async () => {
