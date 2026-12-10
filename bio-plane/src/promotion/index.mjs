@@ -228,8 +228,8 @@ export { listenerRefusal } from "../membership/index.mjs";
  */
 /**
  * The head row a step receives: record-core's, with the `created` and `last_updated` the held document states, each
- * absent where it states none it can read (R11, R12).
- * @typedef {BundleHead & {created?: string, lastUpdated?: string}} StepHead
+ * undefined where it states none it can read (R11, R12).
+ * @typedef {BundleHead & {created?: string | undefined, lastUpdated?: string | undefined}} StepHead
  */
 /**
  * A registered step's check: run before the write; a refusal (`ok` false) refuses the promotion as it came.
