@@ -136,9 +136,9 @@
       "path": "process/decisions/arch.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 6275,
+      "bytes": 6367,
       "header": null,
-      "lines": 58,
+      "lines": 59,
       "last_section": null,
       "homes": [
         {
@@ -415,6 +415,11 @@
           "subject": "reading-pipeline's memory test samples what is held —",
           "line": 58,
           "key": "process/decisions/arch.md§reading pipeline s memory test samples what is"
+        },
+        {
+          "subject": "journey-check's conversion corrections — arch/journey-check-s-conversion-corrections.md",
+          "line": 59,
+          "key": "process/decisions/arch.md§journey check s conversion corrections arch journey check"
         }
       ]
     },
@@ -703,6 +708,22 @@
           "subject": "inquiry's tests pinned to inquiry-grammar's old wording",
           "line": 1,
           "key": "inquiry's tests pinned to inquiry-grammar's old wording"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/journey-check-s-conversion-corrections.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 1552,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "journey-check's conversion corrections",
+          "line": 1,
+          "key": "journey-check's conversion corrections"
         }
       ]
     },
