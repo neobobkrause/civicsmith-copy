@@ -127,7 +127,9 @@ test("R44: the fork is a creation through promote — minted id, forming, create
   const fm = parseFrontmatter(text).data;
   assert.ok(fm, "the document has front matter");
   assert.deepEqual([fm.id, fm.title, fm.current_state, fm.created, fm.last_updated], [f.newId, "Sewer Fund, again", "forming", NOW, NOW]);
-  assert.deepEqual(fm.references.map((/** @type {{rel: unknown, target: unknown, note: unknown}} */ r) => [r.rel, r.target, r.note]), [["derived_from", id, "forked by bob"]]);
+  const refs = Array.isArray(fm.references) ? fm.references : assert.fail("the fork's references are a list");
+  assert.deepEqual(refs.map((r) => (r !== null && typeof r === "object" && !Array.isArray(r) ? [r.rel, r.target, r.note] : r)),
+                   [["derived_from", id, "forked by bob"]]);
   assert.match(text, new RegExp(`### Session ${NOW} \\| forked from ${id} \\| bob`));
   assert.equal(liveText(record.readFile(f.newId, "notes.md")), "kept");
   assert.deepEqual(membership.created.at(-1), { projectId: f.newId, ownerId: "bob", visibility: "discoverable", by: "bob" });
