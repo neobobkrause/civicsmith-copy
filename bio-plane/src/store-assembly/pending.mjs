@@ -67,10 +67,9 @@ import * as acquisitionModule from "../acquisition/index.mjs";   /* `owedFetch` 
 import { captureOf } from "../capture/index.mjs";
 import { schedulerOf } from "../scheduler/index.mjs";
 import { ROOT_ADMIN, baseViewer, viewerMember } from "../member-roster/index.mjs";
-/** @import { SqlHandle, SqlRow, StoreContext } from "../membership/index.mjs" */
-/** @import { RecordContext } from "../record-core/index.mjs" */
-/** @import { ExtractionContext, ExtractionEnv } from "../extraction/index.mjs" */
-/** @import { SchedulerHost, SchedulerEnv, Health } from "../scheduler/index.mjs" */
+/** @import { SqlHandle, SqlRow } from "../membership/index.mjs" */
+/** @import { ExtractionEnv } from "../extraction/index.mjs" */
+/** @import { SchedulerEnv } from "../scheduler/index.mjs" */
 
 /* =====================================================================
  * THE KINDS THIS MODULE ACCEPTS AND HANDS BACK.
@@ -134,7 +133,7 @@ import { ROOT_ADMIN, baseViewer, viewerMember } from "../member-roster/index.mjs
 /**
  * R97, R98: what a registration writes on its row beside its key and kind; `cursor`, `owed`, `detail`, `parts`, `carrier` and
  * `verdict` change a held row only when given.
- * @typedef {{parts?: string[] | undefined, detail?: Fields | undefined, cursor?: unknown, owed?: unknown,
+ * @typedef {{parts?: string[] | undefined, detail?: unknown, cursor?: unknown, owed?: unknown,
  *   carrier?: string | undefined, verdict?: Fields | undefined, priority?: unknown, member?: string | undefined}} JobWrite
  */
 /**
@@ -247,15 +246,21 @@ const WORKER_BINDINGS = Object.freeze(["PDF_WORKER", "OCR_WORKER", "SHEET_WORKER
 const RANK = { keep: 0, reading: 1, ocr: 2, subresources: 3, unpack: 4, fetch: 5, scan: 6, safe_view: 7, grade: 8, ingest: 9 };
 /* one of this module's own JSON columns, decoded (R2: its own table): the object it holds, else `otherwise` */
 /** @template T @param {string} v @param {T} otherwise @returns {Fields | T} */
-const json = (v, otherwise) => { try { /** @type {unknown} */ const o = JSON.parse(v); return o && typeof o === "object" ? /** @type {Fields} this module's own column, as it wrote it */ (o) : otherwise; } catch { return otherwise; } };
+const json = (v, otherwise) => { try { /** @type {unknown} */ const o = JSON.parse(v); return isRecord(o) ? o : otherwise; } catch { return otherwise; } };
 /** @param {unknown} v @returns {v is Fields} */
 const plain = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 /** @param {unknown} v @returns {v is Fields} */
 const isFields = (v) => !!v && (typeof v === "object" || typeof v === "function");
 /** @param {unknown} v @returns {number | null} */
 const count = (v) => (typeof v === "number" && Number.isSafeInteger(v) && v >= 0 ? v : null);
-/** @param {unknown} v @returns {v is string[]} a list of digests */
-const isDigests = (v) => Array.isArray(v) && v.every((x) => typeof x === "string" && DIGEST.test(x));
+/** @param {unknown} v @returns {v is Fields} an object (not null), its fields read as given */
+const isRecord = (v) => !!v && typeof v === "object";
+/** The part digests of a keep, in order (acquisition R96). @typedef {string[]} PartDigests */
+/** A list whose items this module reads itself (R2). @typedef {readonly unknown[]} List */
+/** @param {unknown} v @returns {v is List} */
+const isList = (v) => Array.isArray(v);
+/** @param {unknown} v @returns {v is PartDigests} a list of digests */
+const isDigests = (v) => isList(v) && v.every((x) => typeof x === "string" && DIGEST.test(x));
 /** @param {unknown} v @returns {v is JobKind} */
 const isJobKind = (v) => typeof v === "string" && JOB_KINDS.includes(v);
 /* R101: the unit a row's run starts on: the page its cursor names (`p<n>`), else the piece its cursor names, else the whole */
@@ -276,7 +281,7 @@ const killedIn = (r) => {
   /** @type {Set<number>} */
   const out = new Set();
   for (const a of [r && r.killed, r && r.ocr_killed, r && isFields(r.reading) && r.reading.ocr_killed])
-    if (Array.isArray(a)) for (const p of a) if (Number.isInteger(p) && p >= 0) out.add(p);
+    if (isList(a)) for (const p of a) if (typeof p === "number" && Number.isInteger(p) && p >= 0) out.add(p);
   return [...out];
 };
 /* R97: the counters an owner answered, `counters {written, skipped, owed, failed}` (the reader contract) or the same names at the top */
@@ -304,6 +309,17 @@ const transientIn = (r) => !!r && (r.transient === true || r.failure === "transi
  *   reset: NodeTimer | null, unmeasured: boolean}} Instruments
  */
 /** R105: the meter of one storage's SQL: the instruments of the run it counts for now, if any. @typedef {{active: Instruments | null}} SqlMeter */
+/**
+ * The rows one statement reads back from `table`, one of this module's own tables (`keeps_pending`, `keeps_last`,
+ * `job_unit_attempts`), each as stored: its reader decodes them (R2). `table` names the table the statement reads.
+ * @carriestable
+ * @param {string} table
+ * @param {SqlHandle} sql
+ * @param {string} query
+ * @param {...unknown} bindings
+ * @returns {unknown[]}
+ */
+function storedRows(table, sql, query, ...bindings) { return [...sql.exec(query, ...bindings)]; }
 /** @param {Instruments} t @returns {void} */
 const countStatement = (t) => {
   t.run++;
@@ -351,13 +367,6 @@ const sumRows = (cursors) => {
   return measured ? { rows_read: read, rows_written: written } : { rows_read: null, rows_written: null };
 };
 
-/**
- * The Durable Object's state the ledger is made on (its SQL under `storage.sql`), as each provider it hands that state to
- * accepts it (ARCH's decision "A user states the host its providers accept"): the scheduler's host, which arms the alarm;
- * extraction's, which reads; record-core's, whose evidence store a keep puts to; and membership's form of a storage, which
- * acquisition takes.
- * @typedef {SchedulerHost & ExtractionContext & RecordContext & StoreContext} PendingContext
- */
 /** R91: what a row spent awaiting its workers: the calls in flight, since when, the total, and `ms()`, the time at least one was. @typedef {{open: number, since: number, total: number, ms: () => number}} WaitMeter */
 /** A worker binding as the timed env hands it on: its `fetch`, timed, and its other members as they are. @typedef {{readonly fetch: (...a: unknown[]) => unknown, readonly [member: string | symbol]: unknown}} Binding */
 /** R105: what a run cost (NULL when unmeasured). @typedef {{max_stretch_ms: number | null, rows_read: number | null, rows_written: number | null, units: number | null, max_run_statements: number | null}} RunCost */
@@ -368,6 +377,30 @@ const sumRows = (cursors) => {
  * The owners this module runs, by kind (the others are the composition's, `deps.workers`).
  * @typedef {{readonly keep?: Owner, readonly reading?: Owner, readonly ocr?: Owner, readonly subresources?: Owner, readonly unpack?: Owner,
  *   readonly fetch?: Owner, readonly scan?: Owner, readonly safe_view?: Owner, readonly grade?: Owner, readonly ingest?: Owner}} Owners
+ */
+/**
+ * What `pendingOps` reads of a holder (a `PendingHolder`, or a caller's stand-in with the same acts): `add`, `summary` and `list`,
+ * and `jobRow` and `ledgerLast` where it has them.
+ * @typedef {{add: (entry?: {readonly kind?: unknown, readonly sha?: unknown, readonly project?: unknown}) => Promise<Owed>,
+ *   summary: () => OwedCounts, list: (query?: {readonly sha?: unknown}) => OwedEntry[], jobRow?: (key?: JobKey) => JobRow | null,
+ *   ledgerLast?: (query?: {readonly sha?: unknown}) => LastRun[]}} PendingOpsHolder
+ */
+/**
+ * What `pendingOps` is handed by the composition: the scheduler's `health` (read-only; its answer is read field by field, as it
+ * gave it) and the judge of an administrator, `administersOf`'s.
+ * @typedef {{health?: () => unknown, administers?: (viewer: string | null) => unknown}} PendingOpsDeps
+ */
+/** R77: the member's `owedwork` with no digest: the counts for each kind. @typedef {{ok: true, owed: OwedCounts}} OwedSummary */
+/** R77: the member's `owedwork` of one digest or session: its entries and the last run of each kind. @typedef {{ok: true, sha: string, owed: OwedEntry[], last: LastRun[]}} OwedOfKey */
+/**
+ * R80, R103 (K4565, K4566): what an administrator is shown beside `owedwork`: the seven `WATCHDOG_FIELDS`, each as `health` answered
+ * it, else null, and `watchdog_why` when `health` could not be read.
+ * @typedef {{readonly [field: string]: unknown}} WatchdogSeen
+ */
+/**
+ * The store-internal route `pendingadd`, the read `jobrow` and the member's read `owedwork`.
+ * @typedef {{pendingadd: () => Promise<Owed>, jobrow: () => {ok: false, reason: "BAD_KIND" | "BAD_SHA"} | {ok: true, row: JobRow | null},
+ *   owedwork: () => Promise<OwedSummary | OwedOfKey | ((OwedSummary | OwedOfKey) & WatchdogSeen)> | {ok: false, reason: "BAD_SHA"}}} PendingOpsMap
  */
 /** The door's own service binding, through which the unpack drain calls `op=unpack`. @typedef {{readonly fetch: (request: Request) => Promise<Response>}} SelfBinding */
 /**
@@ -391,13 +424,13 @@ const sumRows = (cursors) => {
  *   last_ms: number | null, last_mem: number | null, own_ms: number | null, wait_ms: number | null, state: JobState,
  *   verdict: string | null, cursor: string | null, written: number, skipped: number, owed: number, failed: number,
  *   failed_why: string, last_progress_at: number | null, rate_per_s: number | null, carrier: string | null,
- *   reader_version: string | null, priority: string | null, ended_at: number | null, member: string | null, unit: string,
- *   killedPages: number[], halfBudgetPages: number[], killedCursor?: unknown}} WorkerEntry
+ *   reader_version: string | null, priority: string | null, ended_at: number | null, member: string | null, unit: string} & UnitPlan} WorkerEntry
  */
 /**
  * R98: what a worker is handed beside its row: the tick's instant, the registrar and the arming, and, for the paged kinds
  * (`reading`, `ocr`), the unit stamp.
- * @typedef {{at: number, registerJob: (e: JobEntry) => JobRegistered, armJobs: () => Promise<void>, stampUnit?: StampUnit}} WorkerOpts
+ * @typedef {{at: number, registerJob: (e: JobEntry) => JobRegistered, armJobs: () => Promise<void>}
+ *   | {at: number, registerJob: (e: JobEntry) => JobRegistered, armJobs: () => Promise<void>, stampUnit: StampUnit}} WorkerOpts
  */
 /** The owner of one kind, a test's or the composition's: answers the row's run. @typedef {(entry: WorkerEntry, opts: WorkerOpts) => Answer | Promise<Answer>} JobWorker */
 /**
@@ -405,6 +438,12 @@ const sumRows = (cursors) => {
  * @typedef {{readonly keep?: JobWorker, readonly reading?: JobWorker, readonly ocr?: JobWorker, readonly subresources?: JobWorker,
  *   readonly unpack?: JobWorker, readonly fetch?: JobWorker, readonly scan?: JobWorker, readonly safe_view?: JobWorker,
  *   readonly grade?: JobWorker, readonly ingest?: JobWorker}} JobWorkers
+ */
+/** acquisition R100, R105: what acquisition hands the plane's `deliver`: the finished capture's answer and its session. @typedef {{readonly answer?: unknown, readonly session?: unknown}} DeliveryCall */
+/**
+ * control-plane B29: what `deliver` is handed: the object's state (as the composition handed it to `pendingOf`), its bindings, the
+ * object's namespace, and acquisition's call.
+ * @typedef {{readonly ctx: unknown, readonly env: PendingEnv | null, readonly storeName: string, readonly answer?: unknown, readonly session?: unknown}} DeliveryArgs
  */
 /**
  * What the ledger is made with, read on the first call for a host only: the object's bindings, the object's namespace, the
@@ -415,7 +454,7 @@ const sumRows = (cursors) => {
  * @property {() => string} [store] answers the object's namespace
  * @property {() => number} [now] the instance clock, epoch milliseconds
  * @property {() => number} [clock] the clock a run's durations are measured on, the wall by default
- * @property {(args: Fields) => unknown} [deliver] promotes a finished capture's document beside its shell
+ * @property {(args: DeliveryArgs) => unknown} [deliver] promotes a finished capture's document beside its shell
  * @property {JobWorkers} [workers]
  */
 /**
@@ -458,12 +497,11 @@ export function pendingOf(ctx, deps = {}) {
      so a pinned instance clock (`BIO_NOW_MS`) that stamps the rows' instants still measures a run's work */
   const clock = typeof deps.clock === "function" ? deps.clock : () => Date.now();
   /* a run's start on that clock, by row, while it runs */
-  /** @type {Map<string, number>} */
-  const begun = new Map();
+  const begun = new Map(/** @type {[string, number][]} */ ([]));
   /** @param {string} q @param {...unknown} a @returns {SqlRow[]} */
   const all = (q, ...a) => [...sql.exec(q, ...a)];
   /** @param {string} sha @param {string} kind @returns {PendingRow | null} */
-  const rowOf = (sha, kind) => /** @type {PendingRow | null} this module's own row (R2) */ (all(`SELECT * FROM keeps_pending WHERE sha=? AND kind=?`, sha, kind)[0] || null);
+  const rowOf = (sha, kind) => /** @type {PendingRow | undefined} this module's own row (R2) */ (storedRows("keeps_pending", sql, `SELECT * FROM keeps_pending WHERE sha=? AND kind=?`, sha, kind)[0]) || null;
   /** @param {number} attempts @returns {number} */
   const backoff = (attempts) => Math.min(PENDING_RETRY_MAX_MS, PENDING_RETRY_MS * 2 ** Math.min(20, Math.max(0, attempts - 1)));
   /** @returns {Promise<void>} */
@@ -527,6 +565,7 @@ export function pendingOf(ctx, deps = {}) {
       if (e.owed !== undefined && count(e.owed) === null) return { ok: false, reason: "JOB_ENTRY_INVALID" };
       if (e.carrier !== undefined && (typeof e.carrier !== "string" || e.carrier.length > 400)) return { ok: false, reason: "JOB_ENTRY_INVALID" };
       if (e.verdict !== undefined && !plain(e.verdict)) return { ok: false, reason: "JOB_ENTRY_INVALID" };
+      /** @type {unknown} */
       let detail = e.detail;
       if (sessionKeyed && typeof e.sha === "string") detail = { ...(detail || {}), sha: e.sha };
       const member = typeof e.member === "string" && e.member !== "" && e.member.length <= 200 ? e.member : undefined;
@@ -541,8 +580,7 @@ export function pendingOf(ctx, deps = {}) {
   };
 
   /* R91: what a row spent awaiting the workers it was handed, the union of overlapping calls: `ms()` is the time at least one was in flight */
-  /** @type {Map<string, WaitMeter>} */
-  const meters = new Map();
+  const meters = new Map(/** @type {[string, WaitMeter][]} */ ([]));
   /** @param {PendingRow} row @returns {WaitMeter} */
   const meterOf = (row) => {
     const k = keyOf(row);
@@ -565,8 +603,7 @@ export function pendingOf(ctx, deps = {}) {
   };
   /* R105: the instruments of one run, opened at its stamp and read at its end: the lag meter (the longest gap between the interval's
      beats, less the interval; null when it never beat) and the SQL cursors of the run */
-  /** @type {Map<string, Instruments>} */
-  const instruments = new Map();
+  const instruments = new Map(/** @type {[string, Instruments][]} */ ([]));
   /** @param {PendingRow} row @returns {void} */
   const openInstruments = (row) => {
     /** @type {Instruments} */
@@ -677,7 +714,7 @@ export function pendingOf(ctx, deps = {}) {
     return "final";
   };
   /** @returns {PendingRow[]} */
-  const live = () => /** @type {PendingRow[]} this module's own rows (R2) */ (all(`SELECT * FROM keeps_pending WHERE final_why IS NULL AND state NOT IN ('refused','finished','final')`))
+  const live = () => /** @type {PendingRow[]} this module's own rows (R2) */ (storedRows("keeps_pending", sql, `SELECT * FROM keeps_pending WHERE final_why IS NULL AND state NOT IN ('refused','finished','final')`))
     /* a keep goes before any other row due with it: it makes the whole its digest's reading then reads in the same tick */
     .sort((a, b) => a.due_at - b.due_at || (a.priority === "raised" ? 0 : 1) - (b.priority === "raised" ? 0 : 1)
                     || (a.kind === "keep" ? 0 : 1) - (b.kind === "keep" ? 0 : 1)
@@ -695,7 +732,7 @@ export function pendingOf(ctx, deps = {}) {
     const elapsed = from === undefined ? 0 : Math.max(0, clock() - from);
     const written = c.written;
     const rate = (written ?? 0) > 0 && elapsed > 0 ? Math.round((((written ?? 0) * 1000) / elapsed) * 100) / 100 : null;   /* `written` is above zero here */
-    const version = typeof (r && (r.reader_version ?? r.version)) === "string" ? String(r.reader_version ?? r.version).slice(0, 80) : null;
+    const version = r && typeof (r.reader_version ?? r.version) === "string" ? String(r.reader_version ?? r.version).slice(0, 80) : null;
     sql.exec(`UPDATE keeps_pending SET written=written+?, skipped=skipped+?, owed=CASE WHEN ? IS NULL THEN owed ELSE ? END,
                 last_progress_at=CASE WHEN ? THEN ? ELSE last_progress_at END, rate_per_s=CASE WHEN ? IS NULL THEN rate_per_s ELSE ? END,
                 reader_version=COALESCE(?, reader_version) WHERE sha=? AND kind=?`,
@@ -758,7 +795,7 @@ export function pendingOf(ctx, deps = {}) {
       return finish(row, c.written);
     }
     if (r && r.ok === true && (r.read === true || r.done === true || (r.why === "READING_HELD" && row.kind !== "ocr")
-                               || (row.kind === "ocr" && OCR_NOTHING_OWED.includes(r.why)))) { const t = tally(row, r, false); return finish(row, t.units); }
+                               || (row.kind === "ocr" && typeof r.why === "string" && OCR_NOTHING_OWED.includes(r.why)))) { const t = tally(row, r, false); return finish(row, t.units); }
     return attempt(row, at, String(r && (r.why || r.code || r.reason) || "NOT_DONE"));
   };
   /* the run is counted before it happens: started (at the row's OWN start, `now()`, not the alarm's `at` which every row of the tick shares; R91),
@@ -777,12 +814,14 @@ export function pendingOf(ctx, deps = {}) {
   };
   /* the units of a row, by kills */
   /** @param {PendingRow} row @returns {{unit: string, tries: number}[]} */
-  const unitsOf = (row) => /** @type {{unit: string, tries: number}[]} this module's own rows (R2) */ (all(`SELECT unit, tries FROM job_unit_attempts WHERE sha=? AND kind=?`, row.sha, row.kind));
+  const unitsOf = (row) => /** @type {{unit: string, tries: number}[]} this module's own rows (R2) */ (storedRows("job_unit_attempts", sql, `SELECT unit, tries FROM job_unit_attempts WHERE sha=? AND kind=?`, row.sha, row.kind));
   /* R101 (2): what the reader is handed: the pages killed three times (stated, not asked), the pages killed twice (asked at half the budget) */
   /** @param {PendingRow} row @returns {UnitPlan} */
   const unitPlan = (row) => {
     /** @type {number[]} */
-    const killedPages = [], halfBudgetPages = [];
+    const killedPages = [];
+    /** @type {number[]} */
+    const halfBudgetPages = [];
     for (const u of unitsOf(row)) {
       const p = pageOf(u.unit);
       if (p === null) continue;
@@ -794,25 +833,27 @@ export function pendingOf(ctx, deps = {}) {
     /** @type {Fields} */
     const d = json(row.detail, {});
     const unit = unitOf(d);
-    const here = unit.startsWith("c") ? /** @type {{tries: number} | undefined} this module's own row (R2) */ (all(`SELECT tries FROM job_unit_attempts WHERE sha=? AND kind=? AND unit=?`, row.sha, row.kind, unit)[0]) : null;
+    const here = unit.startsWith("c") ? /** @type {{tries: number} | undefined} this module's own row (R2) */ (storedRows("job_unit_attempts", sql, `SELECT tries FROM job_unit_attempts WHERE sha=? AND kind=? AND unit=?`, row.sha, row.kind, unit)[0]) : null;
     const killedCursor = here && here.tries >= UNIT_KILLS_MAX ? (d.cursor ?? d.next) : null;
-    return { killedPages: killedPages.sort((a, b) => a - b), halfBudgetPages: halfBudgetPages.sort((a, b) => a - b), ...(killedCursor !== null ? { killedCursor } : {}) };
+    killedPages.sort((a, b) => a - b);
+    halfBudgetPages.sort((a, b) => a - b);
+    return killedCursor !== null ? { killedPages, halfBudgetPages, killedCursor } : { killedPages, halfBudgetPages };
   };
   /* a row found started by an isolate that is gone: an interrupted run, counted, and one kill of the unit it was on; a unit that is no page
      the reader can leave out, killed three times, ends the row stated */
   /** @returns {PendingRow[]} */
-  const startedRows = () => /** @type {PendingRow[]} this module's own rows (R2) */ (all(`SELECT * FROM keeps_pending WHERE final_why IS NULL AND state NOT IN ('refused','finished','final') AND started_at IS NOT NULL`))
+  const startedRows = () => /** @type {PendingRow[]} this module's own rows (R2) */ (storedRows("keeps_pending", sql, `SELECT * FROM keeps_pending WHERE final_why IS NULL AND state NOT IN ('refused','finished','final') AND started_at IS NOT NULL`))
     .filter((r) => !running.has(keyOf(r)));
   /** @param {number} at @returns {void} */
   const reapInterrupted = (at) => {
     for (const row of startedRows()) {
       /* the unit the dead run stamped last (R110's, else the cursor's): a page the reader can step past, killed, is not the row's end */
-      const stamped = /** @type {{unit: string}[]} this module's own rows (R2) */ (all(`SELECT unit FROM job_unit_attempts WHERE sha=? AND kind=? AND stamped_at IS NOT NULL`, row.sha, row.kind)).map((u) => u.unit);
+      const stamped = /** @type {{unit: string}[]} this module's own rows (R2) */ (storedRows("job_unit_attempts", sql, `SELECT unit FROM job_unit_attempts WHERE sha=? AND kind=? AND stamped_at IS NOT NULL`, row.sha, row.kind)).map((u) => u.unit);
       sql.exec(`UPDATE job_unit_attempts SET tries=tries+1, stamped_at=NULL WHERE sha=? AND kind=? AND stamped_at IS NOT NULL`, row.sha, row.kind);
       sql.exec(`UPDATE keeps_pending SET interrupted=interrupted+1, started_at=NULL, last_why=?, state=CASE WHEN written>0 THEN 'partial' ELSE 'queued' END
                 WHERE sha=? AND kind=?`, "OBJECT_STOPPED", row.sha, row.kind);
       const unit = stamped.find((n) => n !== "whole") ?? unitOf(json(row.detail, {}));
-      const u = /** @type {{tries: number} | undefined} this module's own row (R2) */ (all(`SELECT tries FROM job_unit_attempts WHERE sha=? AND kind=? AND unit=?`, row.sha, row.kind, unit)[0]);
+      const u = /** @type {{tries: number} | undefined} this module's own row (R2) */ (storedRows("job_unit_attempts", sql, `SELECT tries FROM job_unit_attempts WHERE sha=? AND kind=? AND unit=?`, row.sha, row.kind, unit)[0]);
       /* a page or a window the reader can step past goes on (`killedPages`, `killedCursor`); only the whole, which has no unit to leave out, ends stated */
       const steppable = PAGED.includes(row.kind) && (pageOf(unit) !== null || unit.startsWith("c"));
       if (u && u.tries >= UNIT_KILLS_MAX && !steppable) {
@@ -884,7 +925,7 @@ export function pendingOf(ctx, deps = {}) {
       const run = acq && typeof acq.owedRun === "function" ? acq.owedRun.bind(acq) : owedRun;   /* acquisition's export; an instance's own is a test's */
       /* a rendered document is promoted beside its shell by the door's own function (control-plane, B29), handed in by the composition; without it a pending render stays the member's "Finish it" */
       const given = deps.deliver;
-      const deliver = typeof given === "function" ? (/** @type {Fields} */ a) => given({ ctx, env, storeName: store(), ...a }) : undefined;
+      const deliver = typeof given === "function" ? (/** @type {DeliveryCall} */ a) => given({ ctx, env, storeName: store(), ...a }) : undefined;
       const r = await call(() => run(captureOf(ctx), { kind: "subresources", session: row.sha }, { storeName: store(), env: timed(row), ...(deliver ? { deliver } : {}), ...handed() }));
       if (r && r.final === true && r.reason) return stop(row, at, String(r.reason).slice(0, 160));
       if (r && r.ok === true && r.done === true) return finish(row);
@@ -897,7 +938,7 @@ export function pendingOf(ctx, deps = {}) {
       const run = acq && typeof acq.owedFetch === "function" ? acq.owedFetch.bind(acq) : acquisitionModule.owedFetch;
       if (typeof run !== "function") return attempt(row, at, "NO_OWNER");
       const given = deps.deliver;
-      const deliver = typeof given === "function" ? (/** @type {Fields} */ a) => given({ ctx, env, storeName: store(), ...a }) : undefined;
+      const deliver = typeof given === "function" ? (/** @type {DeliveryCall} */ a) => given({ ctx, env, storeName: store(), ...a }) : undefined;
       const r = await call(() => run(captureOf(ctx), { kind: "fetch", session: row.sha }, { storeName: store(), env: timed(row), ...(deliver ? { deliver } : {}), ...handed() }));
       if (r && r.final === true) return stop(row, at, String(r.reason || r.why || r.code || "FINAL").slice(0, 160), null, "final", r);
       if (r && r.ok === true && r.done === true) return finish(row);
@@ -912,7 +953,9 @@ export function pendingOf(ctx, deps = {}) {
         return attempt(row, at, "NOT_CONFIGURED");
       /** @type {Fields} */
       const d = json(row.detail, {});
-      let status = 0, body = null;
+      let status = 0;
+      /** @type {unknown} the door's answer, read field by field below */
+      let body = null;
       try {
         const res = await timed(row).SELF.fetch(new Request("https://self/api/?op=unpack", { method: "POST",
           headers: { authorization: `Bearer ${env.DAEMON_TOKEN}`, "content-type": "application/json" },
@@ -920,10 +963,10 @@ export function pendingOf(ctx, deps = {}) {
         status = res.status;
         body = await res.json();
       } catch { /* an unreadable answer is an attempt */ }
-      const r = body && typeof body === "object" ? (body.result && typeof body.result === "object" ? body.result : body) : null;
+      const r = isRecord(body) ? (isRecord(body.result) ? body.result : body) : null;
       if (status >= 200 && status < 300 && r && r.ok !== false) {
         if (r.complete === true) return finish(row);
-        const code = r.waiting_on && (r.waiting_on.code || r.waiting_on.reason);
+        const code = isFields(r.waiting_on) ? (r.waiting_on.code || r.waiting_on.reason) : undefined;   /* only a text is read below */
         if (typeof code === "string" && /^(ARCHIVE_TREE_|ARCHIVE_DEPTH_MAX)/.test(code)) return stop(row, at, code);   /* a limit no retry changes; the page states it */
         return attempt(row, at, typeof code === "string" ? code : "WAITING");   /* a daily budget, a member waiting on a transient store: owed until it renews */
       }
@@ -938,7 +981,7 @@ export function pendingOf(ctx, deps = {}) {
     openInstruments(row);
     try {
       const w = deps.workers && deps.workers[row.kind];
-      if (typeof w === "function") return settle(row, at, await call(() => w({ ...row, parts: /** @type {string[]} this module's own column, the part digests it wrote (R2) */ (json(row.parts, [])), detail: json(row.detail, {}), ...unitPlan(row) }, { at, ...handed(), ...(PAGED.includes(row.kind) ? { stampUnit: stampFor(row) } : {}) })));
+      if (typeof w === "function") return settle(row, at, await call(() => w({ ...row, parts: /** @type {string[]} this module's own column, the part digests it wrote (R2) */ (json(row.parts, [])), detail: json(row.detail, {}), ...unitPlan(row) }, PAGED.includes(row.kind) ? { at, ...handed(), stampUnit: stampFor(row) } : { at, ...handed() })));
       const own = owner[row.kind];   /* each owner is an arrow function: called alone, as it was called through the table */
       if (typeof own !== "function") return attempt(row, at, "NO_OWNER");
       return await own(row, at);
@@ -1017,7 +1060,7 @@ export function pendingOf(ctx, deps = {}) {
     add({ kind, sha, project } = {}) {
       if (kind === "keep") return Promise.resolve({ ok: false, reason: "PENDING_MALFORMED" });
       const kept = typeof project === "string" && project !== "" && project.length <= 200;
-      return h.owe({ kind, sha, ...(kept ? { detail: { project } } : {}) });
+      return kept ? h.owe({ kind, sha, detail: { project } }) : h.owe({ kind, sha });
     },
     /** R104 (G128): a batch of a job lands once: true the first time `(sha, kind, batch)` is landed, false after. Synchronous. */
     landBatch({ sha, kind, batch } = {}) {
@@ -1036,11 +1079,12 @@ export function pendingOf(ctx, deps = {}) {
                cursor: cursor === null ? null : (/** @returns {unknown} */ () => { try { return JSON.parse(cursor); } catch { return null; } })(), failed_why: json(r.failed_why, {}) };
     },
     /** R101: the attempts stamped on a row's units, `[{unit, tries, stamped_at}]` */
-    unitAttempts({ sha, kind } = {}) { return /** @type {UnitAttempt[]} this module's own rows (R2) */ (all(`SELECT unit, tries, stamped_at FROM job_unit_attempts WHERE sha=? AND kind=? ORDER BY unit`, sha, kind)).map((r) => ({ ...r })); },
+    unitAttempts({ sha, kind } = {}) { return /** @type {UnitAttempt[]} this module's own rows (R2) */ (storedRows("job_unit_attempts", sql, `SELECT unit, tries, stamped_at FROM job_unit_attempts WHERE sha=? AND kind=? ORDER BY unit`, sha, kind)).map((r) => ({ ...r })); },
     /** every entry still owed or ended for a stated reason, or those of one digest, with the state the document's page states: `owed`, or
      *  `final` with its reason (a `refused` row is `final`); `job_state` is R97's. A row that finished owes nothing and is not listed. */
     list({ sha } = {}) {
-      const rows = /** @type {PendingRow[]} this module's own rows (R2) */ (sha === undefined ? all(`SELECT * FROM keeps_pending WHERE state <> 'finished'`) : all(`SELECT * FROM keeps_pending WHERE sha=? AND state <> 'finished'`, sha));
+      const rows = sha === undefined ? /** @type {PendingRow[]} this module's own rows (R2) */ (storedRows("keeps_pending", sql, `SELECT * FROM keeps_pending WHERE state <> 'finished'`))
+        : /** @type {PendingRow[]} this module's own rows (R2) */ (storedRows("keeps_pending", sql, `SELECT * FROM keeps_pending WHERE sha=? AND state <> 'finished'`, sha));
       return rows.sort((a, b) => a.registered_at - b.registered_at || (a.sha < b.sha ? -1 : a.sha > b.sha ? 1 : RANK[a.kind] - RANK[b.kind])).map(view);
     },
     /** R98: the rows that ended (`finished`, `refused`, `final`), after the cursor `after` (the `next` of the page before; none: from the
@@ -1049,9 +1093,9 @@ export function pendingOf(ctx, deps = {}) {
     readingsEnded({ after = null, limit = 100 } = {}) {
       const n = typeof limit === "number" && Number.isSafeInteger(limit) && limit > 0 ? Math.min(limit, 500) : 100;
       const [t, s, k] = typeof after === "string" && after ? after.split("\u0001") : [null, null, null];
-      const rows = /** @type {PendingRow[]} this module's own rows (R2) */ (t === null
-        ? all(`SELECT * FROM keeps_pending WHERE state IN ('refused','finished','final') AND ended_at IS NOT NULL ORDER BY ended_at, sha, kind LIMIT ?`, n)
-        : all(`SELECT * FROM keeps_pending WHERE state IN ('refused','finished','final') AND ended_at IS NOT NULL
+      const rows = t === null
+        ? /** @type {PendingRow[]} this module's own rows (R2) */ (storedRows("keeps_pending", sql, `SELECT * FROM keeps_pending WHERE state IN ('refused','finished','final') AND ended_at IS NOT NULL ORDER BY ended_at, sha, kind LIMIT ?`, n))
+        : /** @type {PendingRow[]} this module's own rows (R2) */ (storedRows("keeps_pending", sql, `SELECT * FROM keeps_pending WHERE state IN ('refused','finished','final') AND ended_at IS NOT NULL
                  AND (ended_at > ? OR (ended_at = ? AND (sha > ? OR (sha = ? AND kind > ?)))) ORDER BY ended_at, sha, kind LIMIT ?`,
                Number(t), Number(t), s, s, k, n));
       const out = rows.map((r) => ({ sha: r.sha, kind: r.kind, state: r.state, why: r.final_why ?? null, written: r.written, skipped: r.skipped,
@@ -1062,7 +1106,7 @@ export function pendingOf(ctx, deps = {}) {
     /** R92, R105: the last run of each kind held for a digest or session, after its row has ended or while it is owed: `{kind, outcome,
      *  last_ms, own_ms, wait_ms, last_mem, at, max_stretch_ms, rows_read, rows_written, units, max_run_statements}` */
     ledgerLast({ sha } = {}) {
-      return /** @type {LastRun[]} this module's own rows (R2) */ (all(`SELECT kind, outcome, last_ms, own_ms, wait_ms, last_mem, at, max_stretch_ms, rows_read, rows_written, units, max_run_statements FROM keeps_last WHERE sha=?`, sha))
+      return /** @type {LastRun[]} this module's own rows (R2) */ (storedRows("keeps_last", sql, `SELECT kind, outcome, last_ms, own_ms, wait_ms, last_mem, at, max_stretch_ms, rows_read, rows_written, units, max_run_statements FROM keeps_last WHERE sha=?`, sha))
         .sort((a, b) => RANK[a.kind] - RANK[b.kind]).map((r) => ({ ...r }));
     },
     /** counts for each kind and state, with no digest: what a member's diagnosis may see */
@@ -1120,6 +1164,8 @@ export const WATCHDOG_FIELDS = Object.freeze(["last_run", "alarm_at", "stale", "
  *  bare `admin` (`member-roster` R73's root spelling, which the door stamps for the founder's session: admission `resolveSession`), and
  *  `member:<id>` naming an active administrator, which `isAdministrator(id)` (membership's) judges. Any other spelling, and no
  *  viewer, is not one. */
+/** @param {((id: string) => unknown) | null | undefined} isAdministrator membership's judge of an active administrator, by member id
+ *  @returns {(viewer: unknown) => boolean} */
 export function administersOf(isAdministrator) {
   return (viewer) => {
     if (typeof viewer !== "string") return false;
@@ -1130,16 +1176,24 @@ export function administersOf(isAdministrator) {
   };
 }
 
+/** @param {PendingOpsHolder} holder @param {string} sha @returns {LastRun[]} */
 const lastOf = (holder, sha) => (typeof holder.ledgerLast === "function" ? holder.ledgerLast({ sha }) : []);
+/** @param {PendingOpsHolder} holder @param {URL} url the request's URL, whose query names the act's fields @param {PendingOpsDeps} [deps]
+ *  @returns {PendingOpsMap} */
 export function pendingOps(holder, url, { health, administers } = {}) {
+  /** @template {OwedSummary | OwedOfKey} A @param {A} answer @returns {Promise<A | (A & WatchdogSeen)>} */
   const stalled = async (answer) => {
     if (typeof health !== "function" || typeof administers !== "function" || answer.ok !== true) return answer;
     let admin = false;
     try { admin = administers(url.searchParams.get("viewer")) === true; } catch { admin = false; }
     if (!admin) return answer;
-    let seen = null, because = null;
+    /** @type {unknown} */
+    let seen = null;
+    /** @type {string | null} */
+    let because = null;
     try { seen = await health(); } catch (e) { because = why(e); }
-    if (seen && typeof seen === "object") return { ...answer, ...Object.fromEntries(WATCHDOG_FIELDS.map((k) => [k, seen[k] ?? null])) };
+    const got = seen;
+    if (isRecord(got)) return { ...answer, ...Object.fromEntries(WATCHDOG_FIELDS.map((k) => [k, got[k] ?? null])) };
     return { ...answer, ...Object.fromEntries(WATCHDOG_FIELDS.map((k) => [k, null])), watchdog_why: because || "WATCHDOG_UNREADABLE" };
   };
   return {
@@ -1148,7 +1202,7 @@ export function pendingOps(holder, url, { health, administers } = {}) {
        applies the sight check), a read */
     jobrow: () => {
       const sha = url.searchParams.get("sha"), kind = url.searchParams.get("kind");
-      if (!JOB_KINDS.includes(kind)) return { ok: false, reason: "BAD_KIND" };
+      if (!isJobKind(kind)) return { ok: false, reason: "BAD_KIND" };
       const good = SESSION_KEYED.includes(kind) ? typeof sha === "string" && sha !== "" && sha.length <= 200 : typeof sha === "string" && DIGEST.test(sha);
       if (!good) return { ok: false, reason: "BAD_SHA" };
       return { ok: true, row: typeof holder.jobRow === "function" ? holder.jobRow({ sha, kind }) : null };
