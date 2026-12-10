@@ -5,6 +5,15 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { word } from "../../../src/setup-words/index.mjs";
 import { A, O, world, gate, requestOf, urlOf, refused, doAnswer, makeEnv, hex64, aik, cred, sha } from "./harness.mjs";
+/** @import { AddressOrNot, AiCredential, BindingClass, DoAnswer, RequestLike, RequestOrNot, WorkerEnv } from "../../../src/admission/index.mjs" */
+
+/** What the door holds of a request, as `presentedCredential` takes it: any part may be missing or of any form.
+ *  @typedef {{req?: RequestOrNot, url?: AddressOrNot, body?: unknown}} Held */
+/** What a request presented: its token, and the agent credential looked up for it, when one was.
+ *  @typedef {{readonly token: string | null, readonly cred?: AiCredential | null}} Presented */
+/** A refusal as the door holds it, with the op and what the request presented, as `securityKindOf` and
+ *  `securityTally` take it.
+ *  @typedef {{op: string, answer: unknown, presented: Presented}} Tallied */
 
 const { OPS } = O;
 
@@ -12,9 +21,11 @@ const { OPS } = O;
 
 test("R20: presentedCredential reads the token from an exact `Authorization: Bearer <value>` header, else a JSON object body's non-empty string token, never the address; the secret from the body's string secret, never the address; inAddress exactly when the address names a token or a secret parameter, whatever its value and whatever the header or body carry; it never throws", () => {
   const T = hex64(), Q = hex64(), S = "rv1_secret", QS = "rv1_inaddress";
+  /** @param {Held} [o] */
   const P = (o) => A.presentedCredential(o);
   /* the header as the runtime hands it over (a Request's Headers trim surrounding whitespace themselves, so the raw
      value is given through a plain `get`) */
+  /** @param {string} v @returns {RequestLike} */
   const hdr = (v) => ({ headers: { get: (k) => (k === "authorization" ? v : null) } });
   /* the header, exactly */
   for (const scheme of ["Bearer", "bearer", "BEARER", "bEaReR"])
@@ -49,11 +60,14 @@ test("R20: presentedCredential reads the token from an exact `Authorization: Bea
   assert.deepEqual(P({ body: { secret: S }, url: urlOf({ secret: QS }) }), { token: null, secret: S, inAddress: true });
   assert.deepEqual(P({ req: hdr(`Bearer ${T}`), url: urlOf({ secret: QS }) }), { token: T, secret: null, inAddress: true });
   assert.deepEqual(P({ body: { secret: 9 }, url: urlOf({}) }), { token: null, secret: null, inAddress: false });
-  /* never throws */
+  /* never throws: the hostile parts below are of forms `presentedCredential`'s stated request does not take (a `headers`
+     or a `searchParams` that throws), though its code reads them guarded; so they are handed it unstated until admission
+     states the request its code accepts */
+  const presentUnstated = (o) => A.presentedCredential(o);
   const hostile = { get headers() { throw new Error("x"); } };
   for (const o of [undefined, {}, { req: hostile }, { req: { headers: {} } }, { url: {} }, { url: { get searchParams() { throw new Error("y"); } } },
                    { req: { headers: { get() { throw new Error("z"); } } }, body: { token: T } }])
-    assert.doesNotThrow(() => P(o));
+    assert.doesNotThrow(() => presentUnstated(o));
   assert.deepEqual(P(), { token: null, secret: null, inAddress: false });
   assert.equal(P({ req: { headers: { get() { throw new Error("z"); } } }, body: { token: T } }).token, T);
   assert.equal(A.CREDENTIAL_IN_ADDRESS, "CREDENTIAL_IN_ADDRESS");
@@ -63,25 +77,30 @@ test("R20: presentedCredential reads the token from an exact `Authorization: Bea
 
 test("R5 (F12): each binding comparison is of SHA-256 digests in constant time — every presented credential costs the same digests and liveness checks whether it matches a binding, which one, or where it first differs; the classes, their order and liveness are as before", async () => {
   const { env } = world();
+  const admin = env.ADMIN_TOKEN;
+  assert.ok(admin, "the world binds ADMIN_TOKEN");
   const subtle = globalThis.crypto.subtle;
   const real = subtle.digest.bind(subtle);
+  /** @type {number[]} */
   let lengths = [];
   subtle.digest = async (alg, data) => { lengths.push(data.byteLength); return real(alg, data); };
   try {
+    /** @param {string | undefined} t */
     const profile = async (t) => { lengths = []; const c = await A.classify(t, env); return { c, lengths: [...lengths] }; };
-    const a = env.ADMIN_TOKEN;
+    const a = admin;
     const cases = [a, env.MEMBER_TOKEN, env.PROBE_TOKEN, env.DAEMON_TOKEN,
                    "0" + a.slice(1) === a ? "1" + a.slice(1) : "0" + a.slice(1),   /* differs at the first character */
                    a.slice(0, -1) + (a.endsWith("0") ? "1" : "0"),                /* differs at the last */
                    hex64()];
+    /** @type {{c: BindingClass | null, lengths: number[]}[]} */
     const got = [];
     for (const t of cases) got.push(await profile(t));
     /* the retired member key (T36) costs the same work as every other credential, and gives no class */
     assert.deepEqual(got.map((g) => g.c), ["admin", null, "probe", "daemon", null, null, null]);
-    for (const g of got) assert.deepEqual(g.lengths, got[0].lengths, "the same work whatever was presented");
+    for (const g of got) assert.deepEqual(g.lengths, got[0]?.lengths, "the same work whatever was presented");
     /* all four bindings are compared and asked live, each time: the presented digest plus, per binding, its digest
        and liveToken's own */
-    assert.equal(got[0].lengths.length, 1 + 4 * 2);
+    assert.equal(got[0]?.lengths.length, 1 + 4 * 2);
     /* negative control: an unset binding still costs its comparison */
     const unset = world({ omit: ["DAEMON_TOKEN"] });
     lengths = [];
@@ -90,12 +109,14 @@ test("R5 (F12): each binding comparison is of SHA-256 digests in constant time �
   } finally { subtle.digest = real; }
   /* the earlier class wins when one value is bound twice, and a non-string is no class */
   const same = world();
-  same.env.MEMBER_TOKEN = same.env.ADMIN_TOKEN;
+  const sameAdmin = same.env.ADMIN_TOKEN;
+  assert.ok(sameAdmin, "the world binds ADMIN_TOKEN");
+  same.env.MEMBER_TOKEN = sameAdmin;
   assert.equal(await A.classify(same.env.ADMIN_TOKEN, same.env), "admin");
   for (const t of [undefined, null, "", 5, {}]) assert.equal(await A.classify(t, env), null);
   /* a value equal to a binding's digest, or to a prefix, is not that binding */
   assert.equal(await A.classify(sha(env.ADMIN_TOKEN), env), null);
-  assert.equal(await A.classify(env.ADMIN_TOKEN.slice(0, 32), env), null);
+  assert.equal(await A.classify(admin.slice(0, 32), env), null);
 });
 
 /* ---------------------------------------------------------------------------------------------------------------- */
@@ -108,26 +129,31 @@ test("R10 (K1934 (5); credentials R42): an ai caller whose credential is answere
     [live]: cred({ tokenId: "agent-live", expired: false, expiresAt: "2099-01-01T00:00:00Z", writes: ["promote"] }) } });
   const GATED = Object.keys(OPS).filter((k) => OPS[k].classes !== null);
   for (const op of GATED) {
-    env.calls.length = 0;
+    env.calls.splice(0);
     const body = refused(await gate(env, { op, token: lapsed, via: "header" }), 401, "AI_CREDENTIAL_EXPIRED", "C-29.30", [lapsed]);
+    assert.ok(body.code === "AI_CREDENTIAL_EXPIRED");
     assert.deepEqual([body.tokenId, body.expiresAt, body.op, body.cls], ["agent-lapsed", "2026-07-01T00:00:00Z", op, "ai"], op);
     assert.equal(env.calls.filter((c) => c.route !== "aicredentiallook").length, 0, `${op}: nothing past the lookup`);
     refused(await gate(env, { op, token: both }), 403, "AI_CREDENTIAL_REVOKED", "C-29.7", [both]);
   }
   /* the gate itself, before scope: an op beyond member reach is still answered expired */
-  assert.equal(A.aiTaskScope(cred({ expired: true }), "purge", OPS.purge).refusal.body.reason, "AI_CREDENTIAL_EXPIRED");
+  assert.equal(A.aiTaskScope(cred({ expired: true }), "purge", OPS.purge).refusal?.body.reason, "AI_CREDENTIAL_EXPIRED");
   /* R16: an expired credential reads as no one */
   assert.deepEqual(await A.readerOf(urlOf({}), env, "bio", undefined, doAnswer, A.presentedCredential({ body: { token: lapsed } })), { viewer: "", cls: "ai" });
   /* negative controls: live (expired false, or the field absent as before credentials R42) is admitted */
-  assert.equal((await gate(env, { op: "promote", token: live })).caller.cls, "ai");
+  assert.equal((await gate(env, { op: "promote", token: live })).caller?.cls, "ai");
   assert.deepEqual(A.aiTaskScope(cred({ principal: "member:ann" }), "index", OPS.index), { ok: true, viewer: "member:ann" });
-  assert.deepEqual(A.aiTaskScope(cred({ principal: "member:ann", expired: "yes" }), "index", OPS.index), { ok: true, viewer: "member:ann" },
+  /* a credential whose `expired` is not a boolean, on purpose: the credential's stated kind (the harness's fields, and
+     AiCredential) takes a boolean only, though admission's code refuses only `true`; so its fields are handed unstated */
+  const credUnstated = (fields) => cred(fields);
+  assert.deepEqual(A.aiTaskScope(credUnstated({ principal: "member:ann", expired: "yes" }), "index", OPS.index), { ok: true, viewer: "member:ann" },
                    "only expired: true, as credentials answers it, refuses");
 });
 
 /* ---------------------------------------------------------------------------------------------------------------- */
 
 test("R21: countryOf answers Cloudflare's two-character label or null; the window's bound is 300 per source in 10 minutes, its estimate prev × (1 − elapsed/W) + cur, refused at ≥ 300 with 429 DOOR_RATE_LIMITED (C-38.9) carrying stated (composed from the same constants) and retryAfter in whole seconds, naming no address", () => {
+  /** @param {unknown} country @returns {Request} */
   const withCf = (country) => { const r = new Request("https://plane.example/api"); Object.defineProperty(r, "cf", { value: country === undefined ? undefined : { country } }); return r; };
   assert.equal(A.countryOf(withCf("US")), "US");
   assert.equal(A.countryOf(withCf("T1")), "T1");
@@ -150,7 +176,7 @@ test("R21: countryOf answers Cloudflare's two-character label or null; the windo
   /* 400 × (1 − f) + 150 < 300 ⇒ f > 0.625: (0.625 − 0.25) × 600 = 225 s */
   assert.ok(r >= 225 && r <= 227, String(r));
   for (const x of [{ prev: 400, cur: 150, elapsedFrac: 0.25 }, { prev: 0, cur: 350, elapsedFrac: 0.9 }, { prev: 500, cur: 299, elapsedFrac: 0.01 }]) {
-    const wait = A.doorRetryAfter(x);
+    const wait = A.doorRetryAfter({ prev: x.prev, cur: x.cur, elapsedFrac: x.elapsedFrac });
     /* at the moment given, the estimate is under the bound (walk the buckets) */
     const t = x.elapsedFrac + wait / W;
     const est = t < 1 ? A.doorWindowEstimate({ prev: x.prev, cur: x.cur, elapsedFrac: t }) : A.doorWindowEstimate({ prev: x.cur, cur: 0, elapsedFrac: t - 1 });
@@ -169,9 +195,12 @@ test("R21: countryOf answers Cloudflare's two-character label or null; the windo
 /* ---------------------------------------------------------------------------------------------------------------- */
 
 test("R22 (T36: written through credentials' securitycount, its R50): securityTally counts each refusal once — kind credential (a revoked or expired agent credential, the retired member key, an unknown aik- credential, invitelook/enroll NO_SUCH_INVITATION, websiteinvite WEBSITE_KEY_UNKNOWN, joinlinkinvite NO_SUCH_JOIN_LINK), kind rate (DOOR_RATE_LIMITED, WEBSITE_DAILY_CAP, JOIN_LINK_DAILY_CAP); country from countryOf, null when the credential names a member; only kind and country reach the store, in the body of one POST to bio's internal route securitycount; every other answer is null and writes nothing; a count that cannot be written is dropped; it never throws and never changes the refusal", async () => {
+  /** @param {string} country @returns {Request} */
   const reqIn = (country) => { const r = new Request("https://plane.example/api"); Object.defineProperty(r, "cf", { value: { country } }); return r; };
   const req = reqIn("NZ");
+  /** @type {Presented} */
   const stranger = { token: null };
+  /** @type {[Tallied, "rate" | "credential", string | null][]} the refusal, the kind it is counted as and the country */
   const counted = [
     [{ op: "index", answer: { status: 403, body: { ok: false, reason: "AI_CREDENTIAL_REVOKED", code: "AI_CREDENTIAL_REVOKED" } }, presented: { token: aik(), cred: cred({ principal: "class:ai" }) } }, "credential", "NZ"],
     [{ op: "promote", answer: { status: 401, body: { ok: false, code: "AI_CREDENTIAL_EXPIRED" } }, presented: { token: aik(), cred: cred({ principal: "class:ai" }) } }, "credential", "NZ"],
@@ -187,6 +216,7 @@ test("R22 (T36: written through credentials' securitycount, its R50): securityTa
     [{ op: "websiteinvite", answer: { ok: false, code: "WEBSITE_DAILY_CAP" }, presented: stranger }, "rate", "NZ"],
     [{ op: "joinlinkinvite", answer: { ok: false, code: "JOIN_LINK_DAILY_CAP" }, presented: stranger }, "rate", "NZ"],
   ];
+  /** @type {Tallied[]} */
   const notCounted = [
     { op: "index", answer: { status: 401, body: { ok: false, code: "NOT_AUTHENTICATED" } }, presented: { token: hex64() } },
     { op: "index", answer: { status: 401, body: { ok: false, code: "NOT_AUTHENTICATED" } }, presented: { token: aik(), cred: cred() } },
@@ -202,6 +232,9 @@ test("R22 (T36: written through credentials' securitycount, its R50): securityTa
   ];
   /* a store that records every write: one POST per counted refusal, to bio's securitycount, kind and country only */
   const env = makeEnv();
+  /** @type {WorkerEnv} the fake env, as the tally takes it */
+  const workerEnv = env;
+  /** @type {unknown[][]} */
   const fetched = [];
   const realFetch = globalThis.fetch;
   globalThis.fetch = async (...a) => { fetched.push(a); return new Response("{}"); };
@@ -209,51 +242,73 @@ test("R22 (T36: written through credentials' securitycount, its R50): securityTa
     for (const [args, kind, country] of counted) {
       assert.equal(A.securityKindOf(args), kind, JSON.stringify(args.answer));
       const before = JSON.stringify(args.answer);
-      env.calls.length = 0;
-      const out = await A.securityTally({ ...args, req, env, doAnswer });
+      env.calls.splice(0);
+      const out = await A.securityTally({ op: args.op, answer: args.answer, presented: args.presented, req, env: workerEnv, doAnswer });
       assert.deepEqual(out, { kind, country }, JSON.stringify(args.answer));
       assert.deepEqual(Object.keys(out).sort(), ["country", "kind"], "nothing but kind and country");
       assert.equal(JSON.stringify(args.answer), before, "the refusal is not changed");
       assert.deepEqual(env.calls.map((c) => [c.ns, c.route, c.method, c.href, c.body, Object.keys(c.headers)]),
                        [["bio", "securitycount", "POST", "http://do/securitycount", { kind, country }, []]], JSON.stringify(args.answer));
       const tok = args.presented?.token;
-      if (tok) assert.equal(env.calls[0].raw.includes(tok), false, "no credential reaches the count");
+      if (tok) assert.equal(env.calls[0]?.raw.includes(tok), false, "no credential reaches the count");
     }
     for (const args of notCounted) {
-      env.calls.length = 0;
+      env.calls.splice(0);
       assert.equal(A.securityKindOf(args), null, JSON.stringify(args));
-      assert.equal(await A.securityTally({ ...args, req, env, doAnswer }), null, JSON.stringify(args));
+      assert.equal(await A.securityTally({ op: args.op, answer: args.answer, presented: args.presented, req, env: workerEnv, doAnswer }), null,
+                   JSON.stringify(args));
       assert.equal(env.calls.length, 0, `not counted: ${JSON.stringify(args.answer)}`);
     }
     /* no country stated: null; a hostile request: null, never a throw */
-    assert.deepEqual(await A.securityTally({ ...counted[5][0], req: new Request("https://plane.example/api") }), { kind: "credential", country: null });
-    assert.deepEqual(await A.securityTally({ ...counted[5][0], req: { get cf() { throw new Error("x"); } } }), { kind: "credential", country: null });
-    for (const odd of [undefined, {}, { answer: 5 }, { answer: "x", presented: 7 }]) assert.equal(await A.securityTally(odd), null);
+    const invite = counted[5]?.[0];
+    assert.ok(invite);
+    assert.deepEqual(await A.securityTally({ op: invite.op, answer: invite.answer, presented: invite.presented, req: new Request("https://plane.example/api") }),
+                     { kind: "credential", country: null });
+    /* a value standing for a request, whose `cf` throws: `securityTally`'s stated request (RequestOrNot) has no `cf`, though
+       its code reads one through `countryOf`, which takes any value; so this call is left unstated until admission states
+       the request it takes as `countryOf` does */
+    /** @type {{readonly cf: unknown}} */
+    const cfThrows = { get cf() { throw new Error("x"); } };
+    const tallyUnstated = (asked) => A.securityTally(asked);
+    assert.deepEqual(await tallyUnstated({ op: invite.op, answer: invite.answer, presented: invite.presented, req: cfThrows }),
+                     { kind: "credential", country: null });
+    /** @type {({op?: unknown, answer?: unknown, presented?: unknown, req?: RequestOrNot, env?: WorkerEnv | null, doAnswer?: DoAnswer | null}
+     *    | undefined)[]} malformed asks, each answered null */
+    const odds = [undefined, {}, { answer: 5 }, { answer: "x", presented: 7 }];
+    for (const odd of odds) assert.equal(await A.securityTally(odd), null);
     /* no env: nowhere to write, and nothing sent */
     assert.equal(fetched.length, 0, "no request but the store's");
   } finally { globalThis.fetch = realFetch; }
   /* a count that cannot be written is dropped: the answer is the same, nothing throws, the log names no credential */
+  /** @type {string[]} */
   const warned = [];
   const realWarn = console.warn;
-  console.warn = (...a) => warned.push(a.join(" "));
+  console.warn = (/** @type {unknown[]} */ ...a) => warned.push(a.join(" "));
   try {
     const corr = "0123abcd-0123-4567-89ab-0123456789ab";
+    /** @type {WorkerEnv[]} */
     const failing = [makeEnv({ answer: (c) => (c.route === "securitycount" ? new Response("<html>") : null) }),
                      makeEnv({ answer: (c) => (c.route === "securitycount" ? new Response(JSON.stringify({ ok: false, correlation: corr }), { status: 500 }) : null) }),
-                     { STORE: { idFromName: (n) => n, get: () => ({ fetch: () => { throw new Error("down"); } }) } },
-                     { STORE: { idFromName: (n) => n, get: () => ({ fetch: async () => { throw new Error("down"); } }) } }];
+                     { STORE: { idFromName: (/** @type {string} */ n) => n, get: () => ({ fetch: () => { throw new Error("down"); } }) } },
+                     { STORE: { idFromName: (/** @type {string} */ n) => n, get: () => ({ fetch: async () => { throw new Error("down"); } }) } }];
     for (const e of failing) {
-      const args = counted[0][0];
+      const args = counted[0]?.[0];
+      assert.ok(args);
       const before = JSON.stringify(args.answer);
-      assert.deepEqual(await A.securityTally({ ...args, req, env: e, doAnswer }), { kind: "credential", country: "NZ" });
+      assert.deepEqual(await A.securityTally({ op: args.op, answer: args.answer, presented: args.presented, req, env: e, doAnswer }),
+                       { kind: "credential", country: "NZ" });
       assert.equal(JSON.stringify(args.answer), before);
     }
     /* the credentials' own refusal of the count (its R44's unknown kind) changes nothing either */
+    /** @type {WorkerEnv} */
     const refusing = makeEnv({ answer: (c) => (c.route === "securitycount" ? new Response(JSON.stringify({ ok: true, result: { ok: false, reason: "SECURITY_KIND_UNKNOWN" } })) : null) });
-    assert.deepEqual(await A.securityTally({ ...counted[0][0], req, env: refusing, doAnswer }), { kind: "credential", country: "NZ" });
+    const first = counted[0]?.[0];
+    assert.ok(first);
+    assert.deepEqual(await A.securityTally({ op: first.op, answer: first.answer, presented: first.presented, req, env: refusing, doAnswer }),
+                     { kind: "credential", country: "NZ" });
   } finally { console.warn = realWarn; }
   assert.equal(warned.length, 4);
-  assert.ok(warned[1].includes("0123abcd-0123-4567-89ab-0123456789ab"));
+  assert.ok(warned[1]?.includes("0123abcd-0123-4567-89ab-0123456789ab"));
   for (const line of warned) assert.doesNotMatch(line, /aik-|[0-9a-f]{64}/, "the log names no credential");
   /* the refusals this module gives reach it unchanged: a gate's expired refusal is a refused key */
   const lapsed = aik();
