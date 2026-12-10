@@ -415,3 +415,31 @@ test("R2 R5 R6 R7 R8 (their pinned commits and counts retired by R10): WORDS_COM
     assert.notDeepEqual(failures(old, file), []);
   }
 });
+
+test("R1 R10 readWordsFile hands back words.json as it stands in the tree: every word in the file's order with its key, en and protected mark as the file gives them, a note exactly where the file gives one, and the file's stated counts", async () => {
+  const { readWordsFile } = await import("../../../src/setup-words/build.mjs");
+  const read = readWordsFile();
+  assert.deepEqual(read.words.map((w) => [w.key, w.en, w.note ?? null, w.protected]), file.words.map((w) => [w.key, w.en, w.note, w.protected]));
+  assert.equal(read.counts.total, file.counts.total);
+  assert.equal(read.counts.protected, file.counts.protected);
+  assert.equal(read.words.length, read.counts.total);
+});
+
+test("R11 R14 isWordError is true exactly for an error word or localize throws (UNKNOWN_WORD, WORD_VAR_MISSING, BAD_WORD_ID), and false for a plain Error, an Error with another code, a look-alike object and a non-error", async () => {
+  const { isWordError } = await import("../../../src/setup-words/build.mjs");
+  /** @param {() => unknown} f @returns {unknown} */
+  const caught = (f) => { try { f(); } catch (e) { return e; } assert.fail("no throw"); };
+  const placed = WORD_ROWS.find((r) => /\{[A-Za-z0-9_]+\}/.test(r[1]));
+  assert.ok(placed, "the list holds a word with a placeholder");
+  const thrown = [
+    caught(() => word("no.such.word.anywhere")),
+    caught(() => word(placed[0], {})),
+    caught(() => localize("notdotted", "x")),
+  ];
+  for (const e of thrown) assert.ok(isWordError(e), String(e));
+  assert.equal(isWordError(new Error("UNKNOWN_WORD: x")), false);
+  assert.equal(isWordError(Object.assign(new Error("OTHER: x"), { code: "OTHER" })), false);
+  assert.equal(isWordError({ code: "UNKNOWN_WORD", message: "UNKNOWN_WORD: x" }), false);
+  assert.equal(isWordError("UNKNOWN_WORD"), false);
+  assert.equal(isWordError(undefined), false);
+});
