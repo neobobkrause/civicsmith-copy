@@ -11,28 +11,13 @@
  * page structure, which is the same wherever it is published. AS WRITTEN (R14): every value is the page's
  * own text with its markup removed and its white space collapsed; nothing is inferred, completed or
  * corrected, and a value the page does not state is `null` with why. */
-/** @import { Entity, EntityFact, ReaderView, ReadingSource } from "../docprofile/doctypes/index.mjs" */
+/** @import { DoctypeContext, Entity, EntityFact, ReadingSource } from "../docprofile/doctypes/index.mjs" */
 /** @import { CatalogueEvent, Confidence, EventType, Significance } from "../docprofile/registry.mjs" */
 /** @import { Recognised, SystemOf } from "../bio-plane/src/idspaces.mjs" */
-/**
- * Where a capture came from (R2): `"member"`, or an object whose `kind` is `"member"`, for a member's own capture made in their
- * own browser; anything else (a fetch, none) is not one.
- * @typedef {string | { readonly kind?: unknown } | null} CaptureOrigin
- */
-/**
- * The locator a reader is handed: the source of the part an offset into `ctx.text` falls in, or null (docprofile R34).
- * @typedef {(offset: number) => ReadingSource | null | undefined} Locate
- */
-/**
- * What a type is handed: docprofile's reading context, as far as this module reads it (R1, R2, R3, R17).
- * @typedef {Object} RegisterCtx
- * @property {string | null | undefined} [text] the page's markup
- * @property {string | null | undefined} [locator] the address the capture was made at
- * @property {ReaderView | null | undefined} [view] the combined view of the active profiles
- * @property {Locate | undefined} [locate]
- * @property {string | null | undefined} [at]
- * @property {CaptureOrigin | undefined} [origin]
- */
+/* What a type is handed is docprofile's own reading context, `DoctypeContext`, so docprofile's registry seam takes these
+   types as they are. Of it this module reads `text` (the page's markup), `locator` (the address the capture was made at),
+   `view` (the combined view of the active profiles), `locate`, `at`, and `origin`, which docprofile states as any JSON value
+   and `ecourt_roa` reads as its own kind (R2; `memberCapture`). */
 /**
  * One element of a page, balanced: where it opens and ends, and its inner markup with where that starts.
  * @typedef {Object} PageElement
@@ -279,14 +264,14 @@
  * @property {string} label
  * @property {number} version
  * @property {string} contract
- * @property {(ctx: RegisterCtx | null | undefined) => RegisterDetection} detect
- * @property {(ctx: RegisterCtx | null | undefined) => RegisterReading} parse
+ * @property {(ctx: DoctypeContext | null | undefined) => RegisterDetection} detect
+ * @property {(ctx: DoctypeContext | null | undefined) => RegisterReading} parse
  * @property {(before: AssessedReading | null | undefined, after: AssessedReading | null | undefined) => RegisterAssessment} assess
  */
 /**
  * What `detectAnswer` is handed by a reader.
  * @typedef {Object} DetectInput
- * @property {RegisterCtx | null | undefined} ctx
+ * @property {DoctypeContext | null | undefined} ctx
  * @property {string} key
  * @property {string} label
  * @property {boolean} structure
@@ -428,7 +413,7 @@ export function feeBearing(label) {
 
 /** The position a reader may give a part it read at `offset` of `ctx.text`: only what `ctx.locate` says,
  *  never composed (docprofile R34); null when the locator cannot say or none was handed.
- *  @param {RegisterCtx | null | undefined} ctx
+ *  @param {DoctypeContext | null | undefined} ctx
  *  @param {number} offset
  *  @returns {ReadingSource | null} */
 export function sourceAt(ctx, offset) {
@@ -440,7 +425,7 @@ export function sourceAt(ctx, offset) {
 
 /** Whether the capture's locator is an address of the publishing system the view names under `key`
  *  (a `systems` entry whose `origin` is the key, matched on host and path by `id-spaces.systemOf`).
- *  @param {RegisterCtx | null | undefined} ctx
+ *  @param {DoctypeContext | null | undefined} ctx
  *  @param {string} key the type's key, under which the view names the system's addresses
  *  @param {string} label the type's label, for why
  *  @returns {AddressAnswer} */
@@ -480,7 +465,7 @@ export function notRegisterWhy(html, what) {
 
 /** The proceeding's number as `id-spaces.recognise(view, "proceeding", written)` gives it, or null with
  *  why when no form of the view's `proceeding` space matches (R3, R17).
- *  @param {RegisterCtx | null | undefined} ctx
+ *  @param {DoctypeContext | null | undefined} ctx
  *  @param {string | null} asWritten the number as the page writes it
  *  @returns {ProceedingNumber} */
 export function proceedingNumber(ctx, asWritten) {
@@ -757,12 +742,14 @@ export function assessRegister(before, after) {
     events.push(eventOf("item_added", detail));
   }
   for (const alt of d.altered) {
+    /* A moved fact is read from the two entities docprofile hands back, which are this reading's own (`Entity`): the same
+       value `m.was` and `m.now` carry, which docprofile states as any JSON value. */
     for (const m of alt.moved) {
       const named = ROW_FIELDS.find(([f]) => f === m.fact);
       const field = named ? named[1] : m.fact;
       const r = byKeyB.get(alt.entity.key);
       events.push(eventOf("outcome_changed", { key: alt.entity.key, entry_id: r ? r.entry_id : null, field,
-        was: factOf(m.fact, m.was), now: factOf(m.fact, m.now),
+        was: factOf(m.fact, alt.was.facts[m.fact]), now: factOf(m.fact, alt.entity.facts[m.fact]),
         why: localize("court-doctypes.common.the_row_key_changed_its", "the row {key} changed its {replace}", { key: String(alt.entity.key), replace: String(field.replace(/_as_written$/, "").replace(/_/g, " ")) }) }));
     }
   }
