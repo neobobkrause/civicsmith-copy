@@ -12,6 +12,16 @@ import { pendingOf, pendingOps } from "../../../src/store-assembly/pending.mjs";
 const { readHeldAnswer: { read: readDone, piece, final: readFinal } } = await import("../extraction/fixtures.mjs");
 
 const D = "c".repeat(64);
+/** An answer, read member by member. @typedef {{readonly [field: string]: unknown}} Answer */
+/** @param {unknown} v @returns {v is Answer} */
+const isAnswer = (v) => v !== null && typeof v === "object";
+/** The value at `path` in an answer, member by member; undefined where a step is no object.
+ *  @param {unknown} v @param {...(string | number)} path @returns {unknown} */
+const at = (v, ...path) => {
+  let cur = v;
+  for (const k of path) cur = isAnswer(cur) ? cur[k] : undefined;
+  return cur;
+};
 
 /** @template T
  *  @param {{rss: number, heapTotal: number, heapUsed: number, external: number, arrayBuffers: number}} shape
@@ -53,7 +63,7 @@ test("R72 (G69): after a row ends `finished`, the last run of that digest and ki
     assert.deepEqual([last.kind, last.outcome, last.last_ms, last.own_ms, last.wait_ms, last.last_mem], ["reading", "finished", 1500, 1500, 0, null]);
     assert.equal(typeof last.at, "number");
     const said = await pendingOps(h, new URL(`http://do/owedwork?sha=${D}`)).owedwork();
-    assert.deepEqual([said.ok, said.owed, said.last.length, said.last[0].last_ms], [true, [], 1, 1500]);
+    assert.deepEqual([at(said, "ok"), at(said, "owed"), at(said, "last", "length"), at(said, "last", 0, "last_ms")], [true, [], 1, 1500]);
     /* control: a digest never run answers an empty list, and the counts read (no digest) carry no `last` */
     assert.deepEqual(h.ledgerLast({ sha: "e".repeat(64) }), []);
     assert.equal(Object.hasOwn(await pendingOps(h, new URL("http://do/owedwork")).owedwork(), "last"), false);

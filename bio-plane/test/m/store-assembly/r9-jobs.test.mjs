@@ -37,6 +37,11 @@ const must = (v, what) => {
   if (v === null || v === undefined) throw new TypeError(`${what} is absent`);
   return v;
 };
+/* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
+   file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). The bucket stand-in takes bytes
+   alone, not the text record-core's evidence bucket also takes. */
+/** @param v */
+const unstated = (v) => v;
 /** The unit stamp a paged read is handed (R82), called with the unit in flight. @typedef {(unit: string) => unknown} StampUnit */
 /** @param {unknown} v @returns {v is StampUnit} */
 const isStampUnit = (v) => typeof v === "function";
@@ -60,10 +65,11 @@ const alarm = (x, at) => Promise.race([x.s.onAlarm(at), new Promise((r) => { beg
 /** @param {DatabaseSync} [db] @param {{readonly readAnswer?: ReadAnswer | null}} [options]
  *  the assembled store, with the reads its scripted owner was asked (`read`) and the job table's holder (`jobs`) */
 async function world(db, { readAnswer = null } = {}) {
-  const x = await store({ db, env: { CAPTURES: bucketStandIn() }, before: null });
+  const x = await store({ db, env: { CAPTURES: unstated(bucketStandIn()) }, before: null });
   /** @type {ReadHeldCall[]} */
   const read = [];
-  if (readAnswer) extractionOf(x.ctx).readHeld = async (a) => { read.push(a ?? {}); const k = readAnswer(a ?? {}); return k === "read" ? readDone() : k; };   /* "read": extraction's published read-to-its-end answer */
+  /* the scripted owner answers what its case scripts, past extraction's stated answer (none, once its script is spent): handed unstated */
+  if (readAnswer) extractionOf(x.ctx).readHeld = unstated(async (/** @type {ReadHeldCall | undefined} */ a) => { read.push(a ?? {}); const k = readAnswer(a ?? {}); return k === "read" ? readDone() : k; });   /* "read": extraction's published read-to-its-end answer */
   return Object.assign(x, { read, jobs: pendingOf(x.ctx) });
 }
 
@@ -79,7 +85,7 @@ test("R74 jobRow: one row for each (sha or session, kind), for every kind of the
     const r = x.jobs.registerJob({ kind, ...k, cursor: { next_page: 3 }, owed: 7, carrier: `snapshots/upload-${kind}`, parts: [part],
                                    detail: { project: "PROJ-2026-0001" }, verdict: { ok: true, size: 10, limit: 20, bound_key: "pdf.bytes" }, priority: "raised", member: "member:ann" });
     assert.deepEqual(r, { ok: true, existed: false, state: "queued" }, kind);
-    const row = x.jobs.jobRow({ sha: k.sha ?? k.session, kind });
+    const row = must(x.jobs.jobRow({ sha: k.sha ?? k.session, kind }), "the job row");
     for (const col of ["state", "verdict", "cursor", "written", "skipped", "owed", "failed", "failed_why", "last_progress_at", "rate_per_s", "carrier", "reader_version", "priority"])
       assert.ok(Object.hasOwn(row, col), `${kind}: ${col}`);
     assert.deepEqual([row.state, row.cursor, row.owed, row.carrier, row.priority, row.parts, row.verdict, row.written, row.skipped, row.failed, row.failed_why, row.member],
@@ -110,7 +116,7 @@ test("R74: a ledger of the old shape opens with every row kept: an owed row is `
   sql.exec(`INSERT INTO keeps_pending (sha, kind, attempts, registered_at, due_at, last_try, final_why, last_why) VALUES (?, 'ocr', 3, 100, 200, 300, 'PASSWORD_REQUIRED', 'PASSWORD_REQUIRED')`, sha("ended"));
   sql.exec(`DROP TABLE IF EXISTS job_unit_attempts`);
   const y = await world(db);
-  const owed = y.jobs.jobRow({ sha: sha("owed"), kind: "reading" }), ended = y.jobs.jobRow({ sha: sha("ended"), kind: "ocr" });
+  const owed = must(y.jobs.jobRow({ sha: sha("owed"), kind: "reading" }), "the job row"), ended = must(y.jobs.jobRow({ sha: sha("ended"), kind: "ocr" }), "the job row");
   assert.deepEqual([owed.state, owed.detail, owed.attempts, owed.interrupted, owed.written, owed.owed, owed.failed], ["queued", { cursor: "c4" }, 2, 1, 0, 0, 0]);
   assert.deepEqual([ended.state, ended.final_why, ended.ended_at], ["final", "PASSWORD_REQUIRED", 300]);
   assert.deepEqual(y.jobs.list().map((/** @type {Answer} */ r) => [r.kind, r.state, r.job_state]), [["reading", "owed", "queued"], ["ocr", "final", "final"]]);
@@ -129,15 +135,15 @@ test("R74 jobCounters: the counters a reader answers are written on its row (a p
   x.jobs.registerJob({ kind: "reading", sha: d });
   let at = Date.now() + 1000;
   await x.s.onAlarm(at);
-  let r = x.jobs.jobRow({ sha: d, kind: "reading" });
+  let r = must(x.jobs.jobRow({ sha: d, kind: "reading" }), "the job row");
   assert.deepEqual([r.state, r.written, r.skipped, r.owed, r.cursor], ["partial", 0, 0, 0, must(p0, "the first piece").detail]);
   assert.ok(r.last_progress_at !== null);
   await x.s.onAlarm((at += 1000));
-  r = x.jobs.jobRow({ sha: d, kind: "reading" });
+  r = must(x.jobs.jobRow({ sha: d, kind: "reading" }), "the job row");
   assert.deepEqual([r.state, r.failed, r.failed_why], ["queued", 1, { STORE_BUSY: 1 }], "a failure counted by its cause, the row owed again after its back-off");
   await x.s.onAlarm((at += 3_600_000));
   await x.s.onAlarm((at += 1000));
-  r = x.jobs.jobRow({ sha: d, kind: "reading" });
+  r = must(x.jobs.jobRow({ sha: d, kind: "reading" }), "the job row");
   assert.deepEqual([r.state, r.written, r.skipped, r.final_why], ["finished", memberAt(done.counters, "written"), memberAt(done.counters, "skipped"), null]);
   assert.deepEqual(x.jobs.list({ sha: d }), [], "the document's page owes nothing");
 });
@@ -153,13 +159,13 @@ test("R74 G126j (control): a reading that is held with pictures still owed is no
   x.jobs.registerJob({ kind: "reading", sha: d });
   let at = Date.now() + 1000;
   await x.s.onAlarm(at);
-  let r = x.jobs.jobRow({ sha: d, kind: "reading" });
+  let r = must(x.jobs.jobRow({ sha: d, kind: "reading" }), "the job row");
   assert.notEqual(r.state, "finished", "pictures are owed: the owner's answer that it read is no end");
   assert.equal(r.last_why, "OWED");
   /* at most one heavy piece in a tick: the scan's `ocr` row, registered by the owed answer, takes a tick of its own beside the reading's */
   for (let i = 0; i < 3 && r.state !== "finished"; i++) {
     await x.s.onAlarm((at = Math.max(at, r.due_at) + 1000));
-    r = x.jobs.jobRow({ sha: d, kind: "reading" });
+    r = must(x.jobs.jobRow({ sha: d, kind: "reading" }), "the job row");
   }
   assert.deepEqual([r.state, r.owed, r.written], ["finished", 0, memberAt(held.counters, "written")]);
 });
@@ -172,16 +178,16 @@ test("R74 G129d: a picture whose OCR failed transiently keeps its `ocr` row (an 
   let at = Date.now() + 1000;
   for (let i = 0; i < 3; i++, at += 3_600_000) {
     await x.s.onAlarm(at);
-    const r = x.jobs.jobRow({ sha: d, kind: "ocr" });
+    const r = must(x.jobs.jobRow({ sha: d, kind: "ocr" }), "the job row");
     assert.ok(!["finished", "final"].includes(r.state), `pass ${i + 1}: the row stands (${r.state}, ${r.last_why})`);
   }
   await x.s.onAlarm(at);
-  assert.equal(x.jobs.jobRow({ sha: d, kind: "ocr" }).state, "finished");
+  assert.equal(must(x.jobs.jobRow({ sha: d, kind: "ocr" }), "the job row").state, "finished");
   /* nothing owed of the digest (no pages left) is an end */
   const y = await world(undefined, { readAnswer: () => ({ ok: true, read: false, why: "NO_PAGES_LEFT" }) });
   y.jobs.registerJob({ kind: "ocr", sha: d });
   await y.s.onAlarm(Date.now() + 1000);
-  assert.equal(y.jobs.jobRow({ sha: d, kind: "ocr" }).state, "finished");
+  assert.equal(must(y.jobs.jobRow({ sha: d, kind: "ocr" }), "the job row").state, "finished");
 });
 
 test("R74 G127c: a fetch refused for a capture another bundle holds ends `final` with the refused digest, its holder and whether it is a whole or a part on the row, never `detail {}`", async () => {
@@ -192,7 +198,7 @@ test("R74 G127c: a fetch refused for a capture another bundle holds ends `final`
   const facts = (await owedFetchAnswer({ kind: "final" })).detail;
   x.jobs.registerJob({ kind: "fetch", session: "s-held" });
   await x.s.onAlarm(Date.now() + 1000);
-  const r = x.jobs.jobRow({ sha: "s-held", kind: "fetch" });
+  const r = must(x.jobs.jobRow({ sha: "s-held", kind: "fetch" }), "the job row");
   assert.deepEqual([r.state, r.final_why], ["final", "CAPTURE_HELD_BY_ANOTHER_BUNDLE"]);
   assert.deepEqual(r.failed_why.CAPTURE_HELD_BY_ANOTHER_BUNDLE, { kind: memberAt(facts, "kind"), capture_sha: memberAt(facts, "capture_sha"), holder: memberAt(facts, "holder") });
   assert.deepEqual(x.jobs.list({ sha: "s-held" }).map((/** @type {Answer} */ e) => [e.state, e.why, memberAt(e.failed_why, "CAPTURE_HELD_BY_ANOTHER_BUNDLE", "kind")]), [["final", "CAPTURE_HELD_BY_ANOTHER_BUNDLE", memberAt(facts, "kind")]]);
@@ -220,17 +226,17 @@ test("R75 registerJob: synchronous, never throws; a malformed entry is refused w
   /* a store that throws: an answer, never a throw */
   const exec = x.ctx.storage.sql.exec;
   x.ctx.storage.sql.exec = () => { throw new Error("the store refused"); };
-  try { assert.equal(reg({ kind: "reading", sha: sha("b") }).reason, "JOB_NOT_KEPT"); } finally { x.ctx.storage.sql.exec = exec; }
+  try { assert.equal(memberAt(reg({ kind: "reading", sha: sha("b") }), "reason"), "JOB_NOT_KEPT"); } finally { x.ctx.storage.sql.exec = exec; }
   const d = sha("a document read in pieces");
   assert.deepEqual(reg({ kind: "reading", sha: d, cursor: "c0", owed: 4, priority: "raised", detail: { cursor: "c0" } }), { ok: true, existed: false, state: "queued" });
   x.ctx.storage.sql.exec(`UPDATE keeps_pending SET written=12, skipped=1, failed=2, failed_why='{"X":2}', attempts=5, due_at=?, final_why='GAVE_UP', state='final' WHERE sha=?`, Date.now() + 9e9, d);
   assert.deepEqual(reg({ kind: "reading", sha: d }), { ok: true, existed: true, state: "queued" }, "re-armed");
-  let r = x.jobs.jobRow({ sha: d, kind: "reading" });
+  let r = must(x.jobs.jobRow({ sha: d, kind: "reading" }), "the job row");
   assert.deepEqual([r.written, r.skipped, r.failed, r.failed_why, r.attempts, r.final_why, r.cursor, r.owed, r.detail, r.priority],
                    [12, 1, 2, { X: 2 }, 0, null, "c0", 4, { cursor: "c0" }, "raised"], "counters kept; nothing not given changed; raised kept");
   assert.ok(r.due_at <= Date.now(), "due now");
   reg({ kind: "reading", sha: d, cursor: "c9", owed: 1, detail: { cursor: "c9" } });
-  r = x.jobs.jobRow({ sha: d, kind: "reading" });
+  r = must(x.jobs.jobRow({ sha: d, kind: "reading" }), "the job row");
   assert.deepEqual([r.cursor, r.owed, r.detail, r.written], ["c9", 1, { cursor: "c9" }, 12]);
   /* a refusal by the plan step's bound: the row is `refused`, stated */
   const big = sha("a file over its bound");
@@ -244,7 +250,7 @@ test("R75: the registrar's row commits or rolls back with the caller's transacti
   assert.throws(() => x.ctx.storage.transactionSync(() => { assert.equal(x.jobs.registerJob({ kind: "reading", sha: d }).ok, true); throw new Error("the filing failed"); }));
   assert.equal(x.jobs.jobRow({ sha: d, kind: "reading" }), null, "no row without its filing");
   x.ctx.storage.transactionSync(() => x.jobs.registerJob({ kind: "reading", sha: e }));
-  assert.equal(x.jobs.jobRow({ sha: e, kind: "reading" }).state, "queued");
+  assert.equal(must(x.jobs.jobRow({ sha: e, kind: "reading" }), "the job row").state, "queued");
   await x.ctx.storage.deleteAlarm();
   await x.jobs.armJobs();
   assert.equal(typeof (await x.ctx.storage.getAlarm()), "number", "armed after the commit");
@@ -259,7 +265,7 @@ test("R75: the composition wires ONE registrar: capture's `registerJob` and `arm
   const up = await cap.uploadCapture({ bytes, statement: "handed to me at the meeting", name: "minutes.txt", type: "text/plain", by: "member:ann", at: "2026-10-24T10:00:00Z" });
   assert.equal(up.ok, true, JSON.stringify(up).slice(0, 300));
   const d = up.capture.sha256;
-  const r = x.jobs.jobRow({ sha: d, kind: "reading" });
+  const r = must(x.jobs.jobRow({ sha: d, kind: "reading" }), "the job row");
   assert.deepEqual([r.kind, r.carrier], ["reading", `snapshots/upload-${d}`]);
   assert.equal(up.jobs, undefined, "the registrar was there: the answer names nothing unregistered");
   await cap.uploadCapture({ bytes, statement: "again", name: "minutes.txt", type: "text/plain", by: "member:ann", at: "2026-10-24T10:05:00Z" });
@@ -294,7 +300,7 @@ test("R75: extraction is handed the registrar (`registerJob`, `armJobs`) beside 
   assert.equal(typeof a.registerJob, "function");
   assert.equal(typeof a.armJobs, "function");
   assert.equal(memberAt(must(a.registerJob, "registerJob")({ kind: "ocr", sha: sha("handed"), owed: 6 }), "ok"), true, "what the reader owes is a row of the same table");
-  assert.equal(x.jobs.jobRow({ sha: sha("handed"), kind: "ocr" }).owed, 6);
+  assert.equal(must(x.jobs.jobRow({ sha: sha("handed"), kind: "ocr" }), "the job row").owed, 6);
 });
 
 test("R75: notice-producers' `readingsEnded({after, limit})` answers the rows that ended (finished, refused, final) with the member the registration named, paged by its cursor; a read", async () => {
@@ -323,7 +329,7 @@ test("R76 G129a: a step that advances nothing ends the row `final`, NO_PROGRESS,
   x.jobs.registerJob({ kind: "reading", sha: sha("pw") });
   let at = Date.now() + 1000;
   for (let i = 0; i < 4; i++, at += 1000) await x.s.onAlarm(at);
-  const stuck = x.jobs.jobRow({ sha: sha("stuck"), kind: "reading" }), pw = x.jobs.jobRow({ sha: sha("pw"), kind: "reading" });
+  const stuck = must(x.jobs.jobRow({ sha: sha("stuck"), kind: "reading" }), "the job row"), pw = must(x.jobs.jobRow({ sha: sha("pw"), kind: "reading" }), "the job row");
   assert.deepEqual([stuck.state, stuck.final_why], ["final", NO_PROGRESS]);
   assert.equal(x.read.filter((q) => q.sha === sha("stuck")).length, 2, "the first piece moved; the second advanced nothing and ended it");
   assert.deepEqual([pw.state, pw.final_why, x.read.filter((q) => q.sha === sha("pw")).length], ["final", "PASSWORD_REQUIRED", 1], "one tick, never 'being read' after");
@@ -337,7 +343,7 @@ test("R76 G129a: extraction's own answer for an OCR pass that read no glyph (`fi
   x.jobs.registerJob({ kind: "ocr", sha: d });
   let at = Date.now() + 1000;
   for (let i = 0; i < 3; i++, at += 3_600_000) await x.s.onAlarm(at);
-  const r = x.jobs.jobRow({ sha: d, kind: "ocr" });
+  const r = must(x.jobs.jobRow({ sha: d, kind: "ocr" }), "the job row");
   assert.deepEqual([r.state, r.final_why, x.read.filter((q) => q.sha === d).length], ["final", ended.why, 1], "asked once");
 });
 
@@ -345,7 +351,7 @@ test("R76 (control): a row that advances by one unit each tick is never ended by
   const x = await world(undefined, { readAnswer: () => ({ ok: true, more: true, counters: { written: 1 } }) });
   x.jobs.registerJob({ kind: "ocr", sha: sha("a long scan") });
   for (let i = 0, at = Date.now() + 1000; i < 30; i++, at += 1000) await x.s.onAlarm(at);
-  const r = x.jobs.jobRow({ sha: sha("a long scan"), kind: "ocr" });
+  const r = must(x.jobs.jobRow({ sha: sha("a long scan"), kind: "ocr" }), "the job row");
   assert.deepEqual([r.state, r.final_why, r.written], ["partial", null, 30]);
 });
 
@@ -364,11 +370,11 @@ test("R76 G129b: a transient failure at tick 2 or later is tried again, never wr
   let at = Date.now() + 1000;
   for (let i = 0; i < 5; i++, at += 3_600_000) {
     await x.s.onAlarm(at);
-    const r = x.jobs.jobRow({ sha: d, kind: "reading" });
+    const r = must(x.jobs.jobRow({ sha: d, kind: "reading" }), "the job row");
     if (i === 2 || i === 3) assert.deepEqual([r.state === "final", r.state === "finished", r.final_why], [false, false, null], `tick ${i + 1}: retried, never ended`);
     if (i === 2) assert.equal(r.last_why, failed.why, "the ledger states the reason the owner's answer gave");
   }
-  const r = x.jobs.jobRow({ sha: d, kind: "reading" });
+  const r = must(x.jobs.jobRow({ sha: d, kind: "reading" }), "the job row");
   assert.deepEqual([r.state, r.written, r.failed], ["finished", memberAt(done.counters, "written"), 2]);
   const first = must(p0, "the first piece"), second = must(p1, "the second piece");
   assert.deepEqual(x.read.map((q) => q.detail), [{}, first.detail, second.detail, second.detail, second.detail], "asked again at the cursor it failed at");
@@ -396,7 +402,7 @@ test("R76 (2): a unit that is no page (the whole file) killed three times ends t
   x.jobs.registerJob({ kind: "reading", sha: d });
   let at = Date.now() + 1000;
   for (let i = 0; i < 4; i++, at += 3_600_000) { await alarm(x, at); x = await world(db, { readAnswer: NEVER }); }
-  const r = pendingOf(x.ctx).jobRow({ sha: d, kind: "reading" });
+  const r = must(pendingOf(x.ctx).jobRow({ sha: d, kind: "reading" }), "the job row");
   assert.deepEqual([r.state, r.final_why], ["final", PAGE_KILLED_READER]);
   /* three kills on three different pieces: each piece killed once, the row goes on */
   const e = sha("a text killed once on each of three pieces");
@@ -408,7 +414,7 @@ test("R76 (2): a unit that is no page (the whole file) killed three times ends t
   const ydb = y.db;
   y.jobs.registerJob({ kind: "reading", sha: e });
   for (let i = 0; i < 6; i++, at += 3_600_000) if ((await alarm(y, at)) === "killed") y = await world(ydb, { readAnswer: pieceAnswer });
-  const q = pendingOf(y.ctx).jobRow({ sha: e, kind: "reading" });
+  const q = must(pendingOf(y.ctx).jobRow({ sha: e, kind: "reading" }), "the job row");
   /* REPORT: a real piece's detail names no window, so each kill is charged to the whole read, not to its piece; the third kill ends it, stated */
   assert.deepEqual([q.state, q.final_why], ["final", PAGE_KILLED_READER], `three kills end it, charged to the whole: ${q.state} ${q.final_why}`);
 });
@@ -428,7 +434,7 @@ test("R76 (2c item 8, K4904): with the real table, a window cursor stamped three
   const last = must(x.read[x.read.length - 1], "the last call");
   assert.equal(last.killedCursor, "slide-7", "stamped three times: handed to the reader");
   assert.deepEqual(last.killedPages, []);
-  const r = pendingOf(x.ctx).jobRow({ sha: d, kind: "reading" });
+  const r = must(pendingOf(x.ctx).jobRow({ sha: d, kind: "reading" }), "the job row");
   assert.deepEqual([r.state, r.final_why], ["finished", null], "stepped past: the reader read the rest, the window stated, the row ends");
 });
 
@@ -448,7 +454,7 @@ test("R65 (plane R103) watchdogRan G94: `watchdog_ran` and `running_since` join 
   }
   /* an administrator whose health throws sees the seven as null, and why */
   const broken = await pendingOps(x.jobs, new URL("http://do/owedwork?viewer=class:admin"), { health: async () => { throw new Error("no beat"); }, administers }).owedwork();
-  assert.deepEqual([WATCHDOG_FIELDS.map((k) => broken[k]), broken.watchdog_why], [WATCHDOG_FIELDS.map(() => null), "no beat"]);
+  assert.deepEqual([WATCHDOG_FIELDS.map((k) => broken[k]), memberAt(broken, "watchdog_why")], [WATCHDOG_FIELDS.map(() => null), "no beat"]);
 });
 
 test("R65 (plane R103) watchdogRan G94 (R-SEAM: through the real scheduler, whose `watch` records `ran`, scheduler R29; job 33 merged, K4905): the handler called with the cron's slot 26 minutes before now answers `watchdog_seen` equal to the slot and a `watchdog_ran` within the test's own bracket of now", async () => {
@@ -490,7 +496,7 @@ test("R77: a firing run twice over one storage leaves the units of a single run;
   x = await world(db, { readAnswer: answer });
   await x.s.onAlarm(at + 3_600_000);
   assert.deepEqual(units, [0, 1, 2], "restarted at the cursor its row kept, never from the start");
-  assert.equal(pendingOf(x.ctx).jobRow({ sha: d, kind: "reading" }).state, "finished");
+  assert.equal(must(pendingOf(x.ctx).jobRow({ sha: d, kind: "reading" }), "the job row").state, "finished");
   /* control: once finished, a further firing writes nothing */
   await x.s.onAlarm(at + 7_200_000);
   assert.deepEqual(units, [0, 1, 2]);
@@ -526,7 +532,7 @@ test("R75 R2 (capture R113, K4899): the composition assigns capture's `evidenceK
   const bucket = bucketStandIn();
   bucket.createMultipartUpload = async (/** @type {string} */ key) => { opened.push(key); return { uploadId: "u-1", key }; };
   bucket.resumeMultipartUpload = (/** @type {string} */ key, /** @type {string} */ id) => ({ key, uploadId: id, uploadPart: async () => ({}), complete: async () => ({}), abort: async () => {} });
-  const x = await store({ env: { CAPTURES: bucket } });
+  const x = await store({ env: { CAPTURES: unstated(bucket) } });
   const d = sha("a file past the request-body ceiling");
   const r = await x.call("/captureuploadbegin?by=member:ann", { sha256: d, bytes: 200 * 1048576, statement: "handed to me", name: "big.pdf", type: "application/pdf" });
   assert.equal(memberAt(r, "ok"), true, JSON.stringify(r).slice(0, 300));
@@ -554,7 +560,7 @@ test("R79: `jobrow?sha=&kind=` answers one job row whole, a finished and a refus
   assert.deepEqual([memberAt(ref, "row", "state"), memberAt(ref, "row", "verdict"), memberAt(ref, "row", "final_why")], ["refused", { ok: false, size: 60, limit: 50, bound_key: "csv.bytes" }, "csv.bytes"]);
   const finRow = memberAt(fin, "row");
   assert.ok(isAnswer(finRow), "the finished row");
-  assert.deepEqual(Object.keys(finRow).sort(), Object.keys(x.jobs.jobRow({ sha: done, kind: "reading" })).sort(), "every column");
+  assert.deepEqual(Object.keys(finRow).sort(), Object.keys(must(x.jobs.jobRow({ sha: done, kind: "reading" }), "the job row")).sort(), "every column");
   assert.deepEqual(await x.call(`/jobrow?sha=nope&kind=reading`), { ok: false, reason: "BAD_SHA" });
   assert.deepEqual(await x.call(`/jobrow?sha=&kind=fetch`), { ok: false, reason: "BAD_SHA" });
   assert.deepEqual(await x.call(`/jobrow?sha=${done}&kind=nope`), { ok: false, reason: "BAD_KIND" });
@@ -579,7 +585,7 @@ test("R74 G160: a final answer carries the refusal's `kind`, `capture_sha` and `
   acquisitionOf(x.ctx).owedFetch = async (/** @type {unknown} */ _cap, /** @type {Answer} */ e) => { seen.push(e.session); const a = answers[seen.length - 1]; return typeof a === "string" ? owedFetchAnswer({ kind: "final", reason: a }) : a; };
   for (let i = 0; i < 3; i++) x.jobs.registerJob({ kind: "fetch", session: `s-facts-${i}` });
   for (let i = 0; i < 3; i++) await x.s.onAlarm(Date.now() + 1000 + i * 3_600_000);
-  const w = (/** @type {number} */ i) => x.jobs.jobRow({ sha: `s-facts-${i}`, kind: "fetch" }).failed_why;
+  const w = (/** @type {number} */ i) => must(x.jobs.jobRow({ sha: `s-facts-${i}`, kind: "fetch" }), "the job row").failed_why;
   assert.deepEqual(w(0).CAPTURE_HELD_BY_ANOTHER_BUNDLE, { kind: "whole", capture_sha: held, holder: null }, "no holder named: null");
   assert.deepEqual(w(1).CAPTURE_HELD_BY_ANOTHER_BUNDLE, { kind: "part", capture_sha: held, holder: "INFO-2026-0001" });
   assert.deepEqual(w(2), {}, "control: a final answer with no facts adds none");
@@ -596,7 +602,7 @@ test("R81: registering a `fetch` row due now, with a daily alarm set hours ahead
   const r = x.jobs.registerJob({ kind: "fetch", session: "s-arm-1" });
   assert.equal(r.ok, true);
   await settle();
-  const due = x.jobs.jobRow({ sha: "s-arm-1", kind: "fetch" }).due_at;
+  const due = must(x.jobs.jobRow({ sha: "s-arm-1", kind: "fetch" }), "the job row").due_at;
   assert.ok(Number(await x.ctx.storage.getAlarm()) <= due, "the alarm is no later than the row's due time");
   /* control: a second row registered beside it leaves the alarm no later than either row's due time */
   x.jobs.registerJob({ kind: "fetch", session: "s-arm-2" });
@@ -604,7 +610,7 @@ test("R81: registering a `fetch` row due now, with a daily alarm set hours ahead
   assert.ok(Number(await x.ctx.storage.getAlarm()) <= Date.now(), "the alarm stays at or before the instant both rows are due");
   /* the row runs within one tick of that alarm */
   await x.s.onAlarm(due + 1);
-  assert.notEqual(x.jobs.jobRow({ sha: "s-arm-1", kind: "fetch" }).attempts, 0, "ran in that tick");
+  assert.notEqual(must(x.jobs.jobRow({ sha: "s-arm-1", kind: "fetch" }), "the job row").attempts, 0, "ran in that tick");
   /* control: a refusal arms nothing */
   const z = await world();
   await z.ctx.storage.setAlarm(hours);
@@ -618,7 +624,7 @@ test("R81: a registration made inside a transaction arms once the transaction ha
   await x.ctx.storage.setAlarm(Date.now() + 8 * 3_600_000);
   x.ctx.storage.transactionSync(() => { x.jobs.registerJob({ kind: "fetch", session: "s-arm-3" }); });
   await settle();
-  assert.ok(Number(await x.ctx.storage.getAlarm()) <= x.jobs.jobRow({ sha: "s-arm-3", kind: "fetch" }).due_at, "armed once the transaction returned");
+  assert.ok(Number(await x.ctx.storage.getAlarm()) <= must(x.jobs.jobRow({ sha: "s-arm-3", kind: "fetch" }), "the job row").due_at, "armed once the transaction returned");
 });
 
 /* ---- R82 (K4980, G165): the unit in flight is stamped by the reader ---- */
@@ -654,11 +660,11 @@ test("R82 stampUnit: the reader is handed `stampUnit` for a paged read; a scan w
     seen.push(row.state);
     if ((await alarm(x, at)) === "killed") x = await world(db, { readAnswer: answer });
   }
-  const row = pendingOf(x.ctx).jobRow({ sha: d, kind: "ocr" });
+  const row = must(pendingOf(x.ctx).jobRow({ sha: d, kind: "ocr" }), "the job row");
   assert.equal(row.state, "finished", JSON.stringify(row));
   assert.deepEqual([...read].sort(), [0, 1, 2, 3, 4, 6, 7]);
   const units = pendingOf(x.ctx).unitAttempts({ sha: d, kind: "ocr" });
-  assert.equal(units.find((/** @type {Answer} */ u) => u.unit === "p5").tries, UNIT_KILLS_MAX, "the kills are charged to page 5");
+  assert.equal(must(units.find((/** @type {Answer} */ u) => u.unit === "p5"), "page 5's stamp").tries, UNIT_KILLS_MAX, "the kills are charged to page 5");
   assert.ok(!units.some((/** @type {Answer} */ u) => u.unit === "whole" && Number(u.tries) > 0), "and to the whole none");
   assert.ok(handed.every((t) => t === "function"));
 });
@@ -670,7 +676,7 @@ test("R82 control: a whole read with no unit stamped is charged to `whole` as be
   x.jobs.registerJob({ kind: "reading", sha: d });
   let at = Date.now() + 1000;
   for (let i = 0; i < 4; i++, at += 3_600_000) { await alarm(x, at); x = await world(db, { readAnswer: NEVER }); }
-  const r = pendingOf(x.ctx).jobRow({ sha: d, kind: "reading" });
+  const r = must(pendingOf(x.ctx).jobRow({ sha: d, kind: "reading" }), "the job row");
   assert.deepEqual([r.state, r.final_why], ["final", PAGE_KILLED_READER]);
   assert.deepEqual(pendingOf(x.ctx).unitAttempts({ sha: d, kind: "reading" }).map((/** @type {Answer} */ u) => [u.unit, u.tries]), [["whole", UNIT_KILLS_MAX]]);
   /* a fetch is handed none */
@@ -692,12 +698,12 @@ test("R74 NO_HOME: a `reading` row answered NO_HOME waits and counts no failure;
   x.jobs.registerJob({ kind: "reading", sha: d });
   let at = Date.now() + 1000;
   await x.s.onAlarm(at);
-  let row = x.jobs.jobRow({ sha: d, kind: "reading" });
+  let row = must(x.jobs.jobRow({ sha: d, kind: "reading" }), "the job row");
   assert.deepEqual([row.state, row.failed, row.failed_why, row.last_why, row.written], ["queued", 0, {}, "NO_HOME", 0], JSON.stringify(row));
   assert.ok(row.due_at > at, "tried again later");
   at += 3_600_000;
   await x.s.onAlarm(at);
-  row = x.jobs.jobRow({ sha: d, kind: "reading" });
+  row = must(x.jobs.jobRow({ sha: d, kind: "reading" }), "the job row");
   assert.deepEqual([row.state, row.written, row.skipped, row.failed, row.owed], ["finished", 8, 1, 0, 0], JSON.stringify(row));
 });
 
@@ -708,12 +714,12 @@ test("R74 NO_HOME control: the row keeps the larger of its own and the answer's 
   x.jobs.registerJob({ kind: "reading", sha: d });
   x.ctx.storage.sql.exec(`UPDATE keeps_pending SET written=5 WHERE sha=? AND kind='reading'`, d);
   await x.s.onAlarm(Date.now() + 1000);
-  const row = x.jobs.jobRow({ sha: d, kind: "reading" });
+  const row = must(x.jobs.jobRow({ sha: d, kind: "reading" }), "the job row");
   assert.deepEqual([row.state, row.written, row.failed], ["finished", 5, 0]);
   const e = sha("a reading that fails");
   const y = await world(undefined, { readAnswer: () => ({ ok: false, why: "BROKEN" }) });
   y.jobs.registerJob({ kind: "reading", sha: e });
   await y.s.onAlarm(Date.now() + 1000);
-  const bad = y.jobs.jobRow({ sha: e, kind: "reading" });
+  const bad = must(y.jobs.jobRow({ sha: e, kind: "reading" }), "the job row");
   assert.deepEqual([bad.failed, bad.failed_why], [1, { BROKEN: 1 }]);
 });

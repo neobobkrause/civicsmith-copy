@@ -12,6 +12,13 @@ const { readHeldAnswer: { noHome, read: readDone } } = await import("../extracti
 import { recordOf } from "../../../src/record-core/index.mjs";
 import { pendingOf } from "../../../src/store-assembly/pending.mjs";
 
+/* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
+   file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). Here the stand-in
+   evidence store answers `putFromParts` alone (no `head`, `get` or `put`), and with a bare `{ok: true}`, no `size` and no
+   `already` as record-core states its answer. */
+/** @param v */
+const unstated = (v) => v;
+
 /** @param {string} b */
 const sha = (b) => createHash("sha256").update(b).digest("hex");
 /** A store whose keep ends in `home`'s reading; the digests the reading was asked for (`read`), held beside the store.
@@ -19,7 +26,7 @@ const sha = (b) => createHash("sha256").update(b).digest("hex");
 async function world(home) {
   const x = await store({});
   const parts = [sha("part one"), sha("part two")], whole = sha("the whole");
-  recordOf(x.ctx).evidenceStore = () => ({ putFromParts: async () => ({ ok: true }) });
+  recordOf(x.ctx).evidenceStore = () => unstated({ putFromParts: async () => ({ ok: true }) });
   /** @type {unknown[]} */
   const read = [];
   extractionOf(x.ctx).readHeld = async (a) => {
@@ -45,7 +52,7 @@ test("R64 R73 (G79) control: a keep whose document is filed (a home) still reads
 });
 test("R64 R73 (G79) control: a transient failure of the reading after a keep still leaves the reading owed", async () => {
   const x = await store({});
-  recordOf(x.ctx).evidenceStore = () => ({ putFromParts: async () => ({ ok: true }) });
+  recordOf(x.ctx).evidenceStore = () => unstated({ putFromParts: async () => ({ ok: true }) });
   // fixtures-generic: STORE_DOWN   (an outage no module gives: the ledger must keep the reading owed for a refusal it holds no word for)
   extractionOf(x.ctx).readHeld = async () => ({ ok: false, reason: "STORE_DOWN" });
   await pendingOf(x.ctx).keepLater({ sha: sha("w2"), parts: [sha("p")] });
