@@ -1,6 +1,7 @@
 /* interface-assets' generator (R1, R5–R7, R10; K1043): writes `index.mjs` beside it from the design stream's visual language
    and page as committed at ASSETS_COMMIT, read from git so the working copy never moves it. Kept beside the module and
-   imported by nothing in the product, so it is not bundled; its test imports `shellCss` to state R7's transform.
+   imported by nothing in the product, so it is not bundled; its test imports `shellCss` to state R7's transform, and
+   `indexSource` to regenerate index.mjs from its own bodies.
    Run from anywhere: node bio-plane/src/interface-assets/generate.mjs
    A later commit is carried only by a later requirement naming it (R1, R5): change COMMIT here, rerun, and rerun the
    tests. `shell.css` is regenerated with it (R7), never edited by hand. */
@@ -151,39 +152,24 @@ export function shellCss(html) {
     + general.join("\n") + "\n" + (phone.length ? `${PHONE_QUERY} {\n${phone.join("\n")}\n}\n` : "");
 }
 
-function main() {
-  const HERE = dirname(fileURLToPath(import.meta.url));
-  const ROOT = join(HERE, "../../..");
-  /** @param {string[]} args @returns {Buffer} */
-  const git = (args) => execFileSync("git", args, { cwd: ROOT, maxBuffer: 1 << 26 });
-  /** @param {string} path @returns {Buffer} */
-  const at = (path) => git(["show", `${COMMIT}:${path}`]);
-  /** @param {string} path @returns {Buffer} */
-  const show = (path) => at(`${DIR}/${path}`);
+/** @typedef {{ type: string, body: string, encoding?: string }} SourceFile a file as the generator writes it */
+/** @param {string} name @param {SourceFile} f @returns {[string, SourceFile]} */
+const file = (name, f) => [name, f];
 
-  const faces = git(["ls-tree", "--name-only", `${COMMIT}`, `${DIR}/fonts/`]).toString("utf8").split("\n")
-    .filter((p) => p.endsWith(".woff2")).map((p) => p.slice(`${DIR}/fonts/`.length)).sort();
-  if (faces.length !== 15) throw new Error(`expected 15 faces at ${COMMIT}, found ${faces.length}`);
-
-  const css = show("civicsmith.css").toString("utf8")
-    + show("faces.css").toString("utf8").replace(/url\("fonts\/([^"]+)"\)/g, 'url("/app/assets/fonts/$1")');
+/**
+ * index.mjs's text for the files read at a commit, in their order (R1, R3, R6, R7): a face (base64) as a literal inside
+ * its own function, compiled and evaluated only when its body is read; every other file a frozen literal.
+ * @param {string} commit the design commit the files were read at
+ * @param {[string, SourceFile][]} files each published name and its file
+ * @returns {string}
+ */
+export function indexSource(commit, files) {
   const lit = JSON.stringify;
-  /** @param {string} type @param {string} body @returns {string} */
-  const plain = (type, body) => `Object.freeze({ type: ${lit(type)}, body: ${lit(body)} })`;
-  /** @param {string} name @param {string} code @returns {[string, string]} */
-  const entry = (name, code) => [name, code];
+  const faces = files.filter(([, f]) => f.encoding === "base64");
   /** @type {[string, string][]} */
-  const entries = [
-    ["civicsmith.css", plain("text/css", css)],
-    ["shell.css", plain("text/css", shellCss(at(PAGE).toString("utf8")))],
-    ["icons.svg", plain("image/svg+xml", show("icons.svg").toString("utf8"))],
-    // R6: a face's base64 is a literal inside its own function, compiled and evaluated only when its body is read.
-    ...faces.map((f) => entry(`fonts/${f}`, `face(() => ${lit(show(`fonts/${f}`).toString("base64"))})`)),
-    ...["source-serif-4", "source-sans-3", "source-code-pro"].map((n) =>
-      entry(`fonts/OFL-${n}.txt`, plain("text/plain", show(`fonts/OFL-${n}.txt`).toString("utf8")))),
-  ];
-
-  const out = `/* GENERATED: do not edit by hand. interface-assets R1–R10 (DEC-138; N897 (1); N559; N1039; K3254): the visual
+  const entries = files.map(([name, f]) => [name, f.encoding === "base64" ? `face(() => ${lit(f.body)})`
+    : `Object.freeze({ type: ${lit(f.type)}, body: ${lit(f.body)} })`]);
+  return `/* GENERATED: do not edit by hand. interface-assets R1–R10 (DEC-138; N897 (1); N559; N1039; K3254): the visual
    language's stylesheet, the design page's product rules (shell.css), icons, ${faces.length} faces (base64) and their three
    licences, read from ${DIR}/ and ${PAGE} at ASSETS_COMMIT. civicsmith.css is civicsmith.css followed by faces.css with
    each url("fonts/<f>") rewritten to url("/app/assets/fonts/<f>") (R1, R2). A face's body is built on its first read,
@@ -204,7 +190,7 @@ ${entries.map(([name]) => ` *   ${lit(name)}: Readonly<AssetFile>,`).join("\n")}
  * }>} AssetFiles
  */
 /** @type {string} the design commit the files are read at (R1, R10) */
-export const ASSETS_COMMIT = ${lit(COMMIT)};
+export const ASSETS_COMMIT = ${lit(commit)};
 /** @type {(read: () => string) => Readonly<AssetFile>} a face whose base64 is built on its first read (R6) */
 const face = (read) => Object.freeze({ type: "font/woff2", encoding: "base64", get body() { return read(); } });
 /** @type {AssetFiles} */
@@ -212,8 +198,36 @@ export const ASSET_FILES = Object.freeze({
 ${entries.map(([name, e]) => `  ${lit(name)}: ${e},`).join("\n")}
 });
 `;
+}
+
+function main() {
+  const HERE = dirname(fileURLToPath(import.meta.url));
+  const ROOT = join(HERE, "../../..");
+  /** @param {string[]} args @returns {Buffer} */
+  const git = (args) => execFileSync("git", args, { cwd: ROOT, maxBuffer: 1 << 26 });
+  /** @param {string} path @returns {Buffer} */
+  const at = (path) => git(["show", `${COMMIT}:${path}`]);
+  /** @param {string} path @returns {Buffer} */
+  const show = (path) => at(`${DIR}/${path}`);
+
+  const faces = git(["ls-tree", "--name-only", `${COMMIT}`, `${DIR}/fonts/`]).toString("utf8").split("\n")
+    .filter((p) => p.endsWith(".woff2")).map((p) => p.slice(`${DIR}/fonts/`.length)).sort();
+  if (faces.length !== 15) throw new Error(`expected 15 faces at ${COMMIT}, found ${faces.length}`);
+
+  const css = show("civicsmith.css").toString("utf8")
+    + show("faces.css").toString("utf8").replace(/url\("fonts\/([^"]+)"\)/g, 'url("/app/assets/fonts/$1")');
+  /** @type {[string, SourceFile][]} */
+  const files = [
+    ["civicsmith.css", { type: "text/css", body: css }],
+    ["shell.css", { type: "text/css", body: shellCss(at(PAGE).toString("utf8")) }],
+    ["icons.svg", { type: "image/svg+xml", body: show("icons.svg").toString("utf8") }],
+    ...faces.map((f) => file(`fonts/${f}`, { type: "font/woff2", encoding: "base64", body: show(`fonts/${f}`).toString("base64") })),
+    ...["source-serif-4", "source-sans-3", "source-code-pro"].map((n) =>
+      file(`fonts/OFL-${n}.txt`, { type: "text/plain", body: show(`fonts/OFL-${n}.txt`).toString("utf8") })),
+  ];
+  const out = indexSource(COMMIT, files);
   writeFileSync(join(HERE, "index.mjs"), out);
-  console.log(`interface-assets: ${entries.length} files at ${COMMIT}, ${out.length} bytes`);
+  console.log(`interface-assets: ${files.length} files at ${COMMIT}, ${out.length} bytes`);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main();
