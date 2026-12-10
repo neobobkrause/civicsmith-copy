@@ -8,9 +8,22 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { A, world, makeEnv, doAnswer, requestOf, urlOf, hex64, member } from "./harness.mjs";
 /** @import { StoreCall } from "./harness.mjs" */
+/** @import { GatedSpec } from "../../../src/admission/index.mjs" */
+/** @import { OpSpec } from "../../../src/op-declarations/index.mjs" */
 
 /** The store's `session` reads made so far. @param {{readonly calls: readonly StoreCall[]}} env @returns {StoreCall[]} */
 const reads = (env) => env.calls.filter((c) => c.route === "session");
+
+/**
+ * A gated op's row as `admit` takes it (its classes a list): op-declarations' row, checked to be a gated one, written out
+ * member by member, as the harness's `gate` hands it.
+ * @param {OpSpec | undefined} spec @param {string} op @returns {GatedSpec}
+ */
+function gatedSpec(spec, op) {
+  assert.ok(spec && spec.classes !== null, `${op} is a gated op`);
+  return spec.machineClasses === undefined ? { classes: spec.classes, mutating: spec.mutating }
+    : { classes: spec.classes, machineClasses: spec.machineClasses, mutating: spec.mutating };
+}
 
 /* The door's frame for one request: one `credential` (presentedCredential's answer), handed to every gate. */
 /** @param {string} _op the op asked, read for nothing @param {string} token @param {{method?: string, background?: boolean}} [how] */
@@ -25,7 +38,7 @@ test("R32: a public read presenting a live session reads that session once throu
   const { env, S } = world();
   const f = frame("groupidentity", S.ann);
   const spec = (await import("../../../src/op-declarations/index.mjs")).OPS.groupidentity;
-  assert.equal(spec.classes, null);
+  assert.equal(spec?.classes, null);
   const windowed = await A.doorWindowGate({ req: f.req, env, spec, doAnswer, credential: f.credential, background: null });
   assert.equal(windowed.refusal, undefined);
   const reader = await A.readerOf(f.url, env, "bio", undefined, doAnswer, f.credential,
@@ -41,7 +54,7 @@ test("R32: a gated op reads its session once through the reader and the admissio
   const spec = (await import("../../../src/op-declarations/index.mjs")).OPS.index;
   const reader = await A.readerOf(f.url, env, "bio", undefined, doAnswer, f.credential);
   assert.equal(reader.viewer, "member:ann");
-  const a = await A.admit({ url: f.url, env, op: "index", spec, method: "GET", presented: { cred: null }, doAnswer,
+  const a = await A.admit({ url: f.url, env, op: "index", spec: gatedSpec(spec, "index"), method: "GET", presented: { cred: null }, doAnswer,
                             credential: f.credential, body: f.body });
   assert.equal(a.caller?.viewer, "member:ann");
   assert.equal(reads(env).length, 1, "the session is read once for the request (red before G119: two)");
@@ -53,7 +66,7 @@ test("R32: the window, the reader and the admission together read the session on
   const O = await import("../../../src/op-declarations/index.mjs");
   await A.doorWindowGate({ req: f.req, env, spec: { ...O.OPS.index, classes: null, mutating: false }, doAnswer, credential: f.credential });
   await A.readerOf(f.url, env, "bio", undefined, doAnswer, f.credential);
-  await A.admit({ url: f.url, env, op: "index", spec: O.OPS.index, method: "GET", presented: { cred: null }, doAnswer,
+  await A.admit({ url: f.url, env, op: "index", spec: gatedSpec(O.OPS.index, "index"), method: "GET", presented: { cred: null }, doAnswer,
                   credential: f.credential, body: f.body });
   assert.equal(reads(env).length, 1, "red before G119: three");
 });

@@ -132,7 +132,7 @@ test("R10 (K1934 (5); credentials R42): an ai caller whose credential is answere
     [lapsed]: cred({ tokenId: "agent-lapsed", expired: true, expiresAt: "2026-07-01T00:00:00Z", writes: ["promote"] }),
     [both]: cred({ tokenId: "agent-both", expired: true, expiresAt: "2026-07-01T00:00:00Z", revoked: true, revokedAt: "2026-06-01", revokedBy: "ann" }),
     [live]: cred({ tokenId: "agent-live", expired: false, expiresAt: "2099-01-01T00:00:00Z", writes: ["promote"] }) } });
-  const GATED = Object.keys(OPS).filter((k) => OPS[k].classes !== null);
+  const GATED = Object.entries(OPS).filter(([, spec]) => spec.classes !== null).map(([k]) => k);
   for (const op of GATED) {
     env.calls.splice(0);
     const body = refused(await gate(env, { op, token: lapsed, via: "header" }), 401, "AI_CREDENTIAL_EXPIRED", "C-29.30", [lapsed]);
@@ -141,17 +141,20 @@ test("R10 (K1934 (5); credentials R42): an ai caller whose credential is answere
     assert.equal(env.calls.filter((c) => c.route !== "aicredentiallook").length, 0, `${op}: nothing past the lookup`);
     refused(await gate(env, { op, token: both }), 403, "AI_CREDENTIAL_REVOKED", "C-29.7", [both]);
   }
+  /* the two rows the gate is asked of directly below, as op-declarations declares them */
+  const { purge, index } = OPS;
+  assert.ok(purge && index, "purge and index are declared (op-declarations R2)");
   /* the gate itself, before scope: an op beyond member reach is still answered expired */
-  assert.equal(A.aiTaskScope(cred({ expired: true }), "purge", OPS.purge).refusal?.body.reason, "AI_CREDENTIAL_EXPIRED");
+  assert.equal(A.aiTaskScope(cred({ expired: true }), "purge", purge).refusal?.body.reason, "AI_CREDENTIAL_EXPIRED");
   /* R16: an expired credential reads as no one */
   assert.deepEqual(await A.readerOf(urlOf({}), env, "bio", undefined, doAnswer, A.presentedCredential({ body: { token: lapsed } })), { viewer: "", cls: "ai" });
   /* negative controls: live (expired false, or the field absent as before credentials R42) is admitted */
   assert.equal((await gate(env, { op: "promote", token: live })).caller?.cls, "ai");
-  assert.deepEqual(A.aiTaskScope(cred({ principal: "member:ann" }), "index", OPS.index), { ok: true, viewer: "member:ann" });
+  assert.deepEqual(A.aiTaskScope(cred({ principal: "member:ann" }), "index", index), { ok: true, viewer: "member:ann" });
   /* a credential whose `expired` is not a boolean, on purpose: the credential's stated kind (the harness's fields, and
      AiCredential) takes a boolean only, though admission's code refuses only `true`; so its fields are handed unstated */
   const credUnstated = (fields) => cred(fields);
-  assert.deepEqual(A.aiTaskScope(credUnstated({ principal: "member:ann", expired: "yes" }), "index", OPS.index), { ok: true, viewer: "member:ann" },
+  assert.deepEqual(A.aiTaskScope(credUnstated({ principal: "member:ann", expired: "yes" }), "index", index), { ok: true, viewer: "member:ann" },
                    "only expired: true, as credentials answers it, refuses");
 });
 

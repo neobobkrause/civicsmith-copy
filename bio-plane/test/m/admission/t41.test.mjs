@@ -8,7 +8,8 @@ import { A, O, world, gate, urlOf, refused, opCalls, doAnswer, makeEnv, hex64, a
 /** @import { WorkerEnv } from "../../../src/admission/index.mjs" */
 
 const { OPS, SESSION_OPS } = O;
-const PUBLIC = Object.keys(OPS).filter((k) => OPS[k].classes === null);
+/* each public op op-declarations declares, by name with its spec */
+const PUBLIC = Object.entries(OPS).filter(([, spec]) => spec.classes === null);
 
 /* ---------------------------------------------------------------------------------------------------------------- */
 
@@ -42,8 +43,8 @@ test("R3 (T41): handlecheck is among the public ops that address scratch — it 
   const body = refused({ refusal: A.pinnedNamespaceGate(urlOf({ store: "scratch" }), "handlecheckx", OPS.handlecheck) },
                        400, "NAMESPACE_PINNED", "C-78.2");
   assert.deepEqual([body.op, body.asked, body.pinned], ["handlecheckx", "scratch", "bio"]);
-  for (const op of PUBLIC) {
-    const pinned = A.pinnedNamespaceGate(urlOf({ store: "scratch" }), op, OPS[op]);
+  for (const [op, spec] of PUBLIC) {
+    const pinned = A.pinnedNamespaceGate(urlOf({ store: "scratch" }), op, spec);
     assert.equal(pinned === null, A.SCRATCH_ADDRESSING_PUBLIC_OPS.includes(op), op);
   }
   for (const op of A.SCRATCH_ADDRESSING_PUBLIC_OPS) assert.equal(OPS[op]?.classes, null, `${op} is a public op`);
@@ -59,6 +60,7 @@ test("R19 (T41, DEC-188 (8)): groupswitchset, retired to accountusesset, is no l
   /* its successor, a session's only (op-declarations R41) */
   const spec = OPS.accountusesset;
   assert.ok(spec, "accountusesset is declared (op-declarations R41)");
+  assert.ok(spec.classes, "accountusesset is a gated op");
   assert.deepEqual([[...spec.classes].sort(), spec.machineClasses, spec.mutating], [["admin", "member"], [], true]);
   const { env, S } = world();
   for (const [cls, t] of [["admin", env.ADMIN_TOKEN], ["probe", env.PROBE_TOKEN], ["daemon", env.DAEMON_TOKEN]]) {

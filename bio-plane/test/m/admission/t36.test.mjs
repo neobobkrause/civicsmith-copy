@@ -5,12 +5,23 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { word } from "../../../src/setup-words/index.mjs";
 import { A, C, O, world, gate, requestOf, urlOf, presenting, refused, doAnswer, hex64, aik, cred, sha, PLACES } from "./harness.mjs";
-/** @import { AiPresented, CredentialInAddress } from "../../../src/admission/index.mjs" */
+/** @import { AiPresented, CredentialInAddress, GatedSpec } from "../../../src/admission/index.mjs" */
+/** @import { OpSpec } from "../../../src/op-declarations/index.mjs" */
 /** @import { QueryParams } from "./harness.mjs" */
 
 const { OPS } = O;
-const GATED = Object.keys(OPS).filter((k) => OPS[k].classes !== null);
-const PUBLIC = Object.keys(OPS).filter((k) => OPS[k].classes === null);
+const GATED = Object.entries(OPS).filter(([, spec]) => spec.classes !== null).map(([k]) => k);
+const PUBLIC = Object.entries(OPS).filter(([, spec]) => spec.classes === null).map(([k]) => k);
+/**
+ * A gated op's row as `admit` takes it (its classes a list): op-declarations' row, checked to be a gated one, written out
+ * member by member, as the harness's `gate` hands it.
+ * @param {OpSpec | undefined} spec @param {string} op @returns {GatedSpec}
+ */
+function gatedSpec(spec, op) {
+  assert.ok(spec && spec.classes !== null, `${op} is a gated op`);
+  return spec.machineClasses === undefined ? { classes: spec.classes, mutating: spec.mutating }
+    : { classes: spec.classes, machineClasses: spec.machineClasses, mutating: spec.mutating };
+}
 
 /* ---------------------------------------------------------------------------------------------------------------- */
 
@@ -92,7 +103,7 @@ test("R20: a sentinel credential sent by header and by body to one op of each ki
     /** @type {AiPresented} the lookup's answer as admit takes it, held before the assertion below narrows `looked` */
     const presented = looked;
     assert.deepEqual(looked, { cred: null });
-    refused(await A.admit({ url: u, env, op, spec: OPS[op], method: "GET", presented, doAnswer, credential }), 401, "NOT_AUTHENTICATED", "C-38.1", [t]);
+    refused(await A.admit({ url: u, env, op, spec: gatedSpec(OPS[op], op), method: "GET", presented, doAnswer, credential }), 401, "NOT_AUTHENTICATED", "C-38.1", [t]);
     assert.deepEqual(await A.readerOf(u, env, "bio", undefined, doAnswer, credential), { viewer: "" });
     assert.equal(env.calls.length, 0, "nothing looked up");
   }

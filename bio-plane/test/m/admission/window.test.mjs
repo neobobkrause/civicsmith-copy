@@ -8,8 +8,8 @@ import { A, O, doAnswer, refused, storeWorld, bridged } from "./harness.mjs";
 
 const W = await import("../../../src/admission/window.mjs");
 const { OPS } = O;
-const PUBLIC = Object.keys(OPS).filter((k) => OPS[k].classes === null);
-const GATED = Object.keys(OPS).filter((k) => OPS[k].classes !== null);
+const PUBLIC = Object.entries(OPS).filter(([, spec]) => spec.classes === null).map(([k]) => k);
+const GATED = Object.entries(OPS).filter(([, spec]) => spec.classes !== null).map(([k]) => k);
 const T0 = Date.UTC(2026, 9, 7, 12, 0, 0);   /* a bucket's start: 10-minute buckets divide the hour */
 
 /** A request from `address` (none: no CF-Connecting-IP header). @param {string | undefined} address @returns {Request} */
