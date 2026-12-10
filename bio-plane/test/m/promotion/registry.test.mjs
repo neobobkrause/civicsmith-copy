@@ -234,7 +234,7 @@ test("R38: a rule held at the door and in the catalogue is the catalogue's one f
   if (!bb.ok) assert.fail(JSON.stringify(bb));
   const back = p.promote(revise(b, bb.bundleSha, bd("proposed")));
   assert.equal(back.check, PROMOTION_ROW_CHECKS.BIAS_ILLEGAL_TRANSITION.check);
-  assert.deepEqual(back.legal_from, vocabFor(STATES, "bias").edges.adopted);
+  assert.deepEqual(back.legal_from, vocabFor(STATES, "bias")?.edges.adopted);
   void h; void record;
 });
 
