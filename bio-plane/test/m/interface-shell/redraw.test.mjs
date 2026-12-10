@@ -4,23 +4,29 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { boot, ok } from "./harness.mjs";
+/** @import { Screen } from "../../../src/interface-shell/index.mjs" */
 
 /* a read held back until `release()` */
 function gate() {
   let release; const p = new Promise((r) => { release = r; });
   return { wait: () => p, release };
 }
+/** @param {{wait: () => Promise<unknown>}} g @param {unknown} value */
 const LATE = (g, value) => ({ queue: async () => { await g.wait(); return ok(value); } });
 
+/** @satisfies {Screen} */
 const FILE = {
   id: "home", words: [["screen.home.t.file", "fx file", false]],
   reads() { return { late: { op: "queue" } }; },
+  /** @param {any} cs @param {any} view */
   render(cs, view) { return "<h1>x</h1>" + cs.field("pic", "screen.home.t.file", { type: "file" }) + cs.state("late", view, () => "<p id=\"done\">read</p>"); },
   acts: [],
 };
+/** @satisfies {Screen} */
 const ROWS = {
   id: "home", words: [["screen.home.t.rows", "fx rows", false]],
   reads() { return { late: { op: "queue" } }; },
+  /** @param {any} cs @param {any} view */
   render(cs, view) {
     const items = [{ id: "a" }, { id: "b" }, { id: "c" }, { id: "d" }];
     return "<h1>x</h1>" + cs.rows({ id: "r", cols: ["screen.home.t.rows"], items, key: (i) => i.id, cells: (i) => [cs.esc(i.id)], pick: true })
@@ -28,9 +34,11 @@ const ROWS = {
   },
   acts: [],
 };
+/** @satisfies {Screen} */
 const TEXT = {
   id: "home", words: [["screen.home.t.title", "fx title", false]],
   reads() { return { late: { op: "queue" } }; },
+  /** @param {any} cs @param {any} view */
   render(cs, view) {
     const drawn = view.data.late && view.data.late.state === "ok" && view.data.late.value.title ? view.data.late.value.title : "";
     return "<h1>x</h1>" + cs.field("title", "screen.home.t.title", { value: drawn }) + cs.field("note", "screen.home.t.title", { area: true })
@@ -60,6 +68,7 @@ test("R109 R10 K4194 B15 a file chosen before the screen's reads arrived is stil
 test("R109 R19 K4194 I-08 four rows ticked across a redraw stay picked (control: the redraw changes no pick)", async () => {
   const g = gate();
   const p = await boot({ screens: [ROWS], plane: LATE(g, { items: [1] }) });
+  /** @param {string} id */
   const pick = (id) => p.click(p.doc.getElementById("pick-r-" + id));
   await pick("a"); await pick("b");
   g.release(); await p.settle();
