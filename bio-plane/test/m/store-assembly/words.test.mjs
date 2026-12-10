@@ -34,6 +34,7 @@ test("R95 (T49; K3366; R23, T51): the plane reads no `screen.*` key: the one reg
 test("R95 (T49; K3366; setup-words R11): each answer's detail is `word` of its key, through the plane's ask path; the passage limit is filled with its maximum; control: a missing placeholder throws WORD_VAR_MISSING and an unknown key throws UNKNOWN_WORD", () => {
   assert.equal(typeof word("refusal.PASSAGE_TOO_LONG", { max: 20000 }), "string", "filled with its maximum");
   assert.ok(!word("refusal.PASSAGE_TOO_LONG", { max: 20000 }).includes("{max}"), "the placeholder is filled");
-  assert.throws(() => word("refusal.PASSAGE_TOO_LONG", {}), (e) => e.code === "WORD_VAR_MISSING");
-  assert.throws(() => word("zz.no.such.key", {}), (e) => e.code === "UNKNOWN_WORD" || /UNKNOWN_WORD/.test(String(e.message)));
+  assert.throws(() => word("refusal.PASSAGE_TOO_LONG", {}), (/** @type {unknown} */ e) => e instanceof Error && "code" in e && e.code === "WORD_VAR_MISSING");
+  assert.throws(() => word("zz.no.such.key", {}), (/** @type {unknown} */ e) => e instanceof Error
+    && (("code" in e && e.code === "UNKNOWN_WORD") || /UNKNOWN_WORD/.test(String(e.message))));
 });
