@@ -71,10 +71,11 @@ function shape(owner, op, row) {
     throw fail(op, "BAD_STAMPS");
   const hasNeeds = Object.hasOwn(row, "needs");
   if (hasNeeds && needs !== null && !(typeof needs === "string" && needs.length > 0)) throw fail(op, "BAD_NEEDS");
+  /** @type {DeclaredFields | undefined} */
   let kept;
   if (fields !== undefined) {
     if (!fields || typeof fields !== "object" || Array.isArray(fields) || !names(fields.accepts)
-      || listOf(fields.requires) === null || !fields.requires.every((r) => (typeof r === "string" && r.length > 0) || (names(r) && r.length > 0)))
+      || listOf(fields.requires) === null || !fields.requires.every((r) => (typeof r === "string" ? r.length > 0 : names(r) && r.length > 0)))
       throw fail(op, "BAD_FIELDS");
     const accepts = [...fields.accepts];
     Object.freeze(accepts);

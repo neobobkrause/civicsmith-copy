@@ -59,7 +59,7 @@ import { localize } from "../setup-words/index.mjs";
  * @typedef {{readonly cite?: string, readonly actor?: Stamp | null, readonly proposer?: Stamp | null, readonly extra?: ExtraStamps, readonly ops: OpKindNames}} Share
  *   an owner's share of a tranche's ops, merged into its family
  */
-/** @typedef {{readonly [owner: string]: Share}} Shares  an owner to its share */
+/** @typedef {Readonly<Record<string, Share>>} Shares  an owner to its share, as the tranches' files write it */
 /**
  * @typedef {{readonly owner: string, readonly cite: string, readonly actor: Stamp | null, readonly proposer: Stamp | null, readonly kinds: OpKindNames, readonly extra: ExtraStamps, readonly acts: readonly string[], readonly proposals: readonly string[], readonly reads: readonly string[]}} OpFamily
  *   one owner's family as built (R17–R20): its ops' kinds, extra stamps, and its acts, proposals and reads
@@ -275,7 +275,8 @@ const recordOf = (op) => {
    Its owed acts are all declared here under their own names now — `itemtakeup`, `actionscope`, `filingsecondapprove`
    (R49), `subscriptionsignin` (R36), `projectaikeepaway` (R41), `infolevelset` (R50) and `escalationstoppursuing`
    (R51) — and "Your account" no longer lists `handlechange` (DEC-197), which stays declared as a refusing op (R53). */
-const OP_ALIASES = Object.freeze({
+/** @type {OpAliases} */
+const OP_ALIASES = {
   signerregisterown: "signerregister", signerrevokeown: "signerrevoke",             // credentials (membership R89, R90)
   declaretie: "membertie", withdrawtie: "membertiewithdraw", recordpersonfact: "personfact",   // people
   withdrawidentityclaim: "identitywithdraw",
@@ -289,7 +290,8 @@ const OP_ALIASES = Object.freeze({
   recordline: "linerecord",                                                         // lines
   declare: "dutydeclare",                                                           // duties
   filingrecordsent: "filingsent",                                                   // filings
-});
+};
+Object.freeze(OP_ALIASES);
 const ALIAS_PAIRS = Object.entries(OP_ALIASES);
 /* a list with each alias beside the op it names; a table with each alias's row a copy of its op's */
 /** @param {readonly string[]} a @returns {string[]} */
@@ -339,71 +341,74 @@ const dupSpec = (spec) => {
    and an `ownread` a session's only, each with a present `null` row (affordances R40 names each a NON_ACT). */
 const MEMBER_PROBE = ["admin", "member", "probe"];
 const SESSION_KINDS = ["admin", "member"];
+/* one kind, frozen */
+/** @param {OpKind} k @returns {OpKind} */
+const kindRow = (k) => { Object.freeze(k); return k; };
 /** @type {OpKinds} */
 const OP_KINDS = {
-  open:     Object.freeze({ spec: { classes: MEMBER_PROBE, mutating: true },  needs: "contribute" }),
-  member:   Object.freeze({ spec: { classes: SESSION_KINDS, machineClasses: [], mutating: true }, needs: "contribute" }),
-  admin:    Object.freeze({ spec: { classes: SESSION_KINDS, machineClasses: [], mutating: true }, needs: null }),
-  own:      Object.freeze({ spec: { classes: SESSION_KINDS, machineClasses: [], mutating: true }, needs: null }),
-  proposal: Object.freeze({ spec: { classes: MEMBER_PROBE, mutating: true },  needs: "contribute" }),
-  tally:    Object.freeze({ spec: { classes: MEMBER_PROBE, mutating: true },  needs: null }),
-  read:     Object.freeze({ spec: { classes: MEMBER_PROBE, mutating: false }, needs: null }),
-  ownread:  Object.freeze({ spec: { classes: SESSION_KINDS, machineClasses: [], mutating: false }, needs: null }),
+  open:     kindRow({ spec: { classes: MEMBER_PROBE, mutating: true },  needs: "contribute" }),
+  member:   kindRow({ spec: { classes: SESSION_KINDS, machineClasses: [], mutating: true }, needs: "contribute" }),
+  admin:    kindRow({ spec: { classes: SESSION_KINDS, machineClasses: [], mutating: true }, needs: null }),
+  own:      kindRow({ spec: { classes: SESSION_KINDS, machineClasses: [], mutating: true }, needs: null }),
+  proposal: kindRow({ spec: { classes: MEMBER_PROBE, mutating: true },  needs: "contribute" }),
+  tally:    kindRow({ spec: { classes: MEMBER_PROBE, mutating: true },  needs: null }),
+  read:     kindRow({ spec: { classes: MEMBER_PROBE, mutating: false }, needs: null }),
+  ownread:  kindRow({ spec: { classes: SESSION_KINDS, machineClasses: [], mutating: false }, needs: null }),
   /* T34 (R22, R25, R28): an administrator's roster act, `hostingaccessset`'s spec (the operator's bearer reaches it and
      the owner asks the roster, NOT_AN_ADMIN; K1749); a member's act or read whose classes name `probe` and whose
      `machineClasses: []` refuses every bearer — `publishact` on the publication surface (`publish`), `sessionact` on
      the member's own settings (no working capability), `sessionread` a read. */
-  roster:   Object.freeze({ spec: { classes: MEMBER_PROBE, machineClasses: ["admin", "probe"], mutating: true }, needs: null }),
-  publishact:  Object.freeze({ spec: { classes: MEMBER_PROBE, machineClasses: [], mutating: true }, needs: "publish" }),
-  sessionact:  Object.freeze({ spec: { classes: MEMBER_PROBE, machineClasses: [], mutating: true }, needs: null }),
-  sessionread: Object.freeze({ spec: { classes: MEMBER_PROBE, machineClasses: [], mutating: false }, needs: null }),
+  roster:   kindRow({ spec: { classes: MEMBER_PROBE, machineClasses: ["admin", "probe"], mutating: true }, needs: null }),
+  publishact:  kindRow({ spec: { classes: MEMBER_PROBE, machineClasses: [], mutating: true }, needs: "publish" }),
+  sessionact:  kindRow({ spec: { classes: MEMBER_PROBE, machineClasses: [], mutating: true }, needs: null }),
+  sessionread: kindRow({ spec: { classes: MEMBER_PROBE, machineClasses: [], mutating: false }, needs: null }),
   /* T34 (R22): what is stamped nothing — a public door that gates itself by what its body carries (`door`), a public
      read (`public`), and a read of the group's own published setting (`plainread`). Each has NO `NEEDS` row
      (`needs: undefined`), and a public one is in no session set: every caller reaches it. A family's extras still
      stamp it (R22's `groupdescription` reads who is asking from `viewer`). */
-  door:      Object.freeze({ spec: { classes: null, mutating: true },  needs: undefined, public: true,  stamped: false }),
-  public:    Object.freeze({ spec: { classes: null, mutating: false }, needs: undefined, public: true,  stamped: false }),
-  plainread: Object.freeze({ spec: { classes: MEMBER_PROBE, mutating: false }, needs: undefined, stamped: false }),
+  door:      kindRow({ spec: { classes: null, mutating: true },  needs: undefined, public: true,  stamped: false }),
+  public:    kindRow({ spec: { classes: null, mutating: false }, needs: undefined, public: true,  stamped: false }),
+  plainread: kindRow({ spec: { classes: MEMBER_PROBE, mutating: false }, needs: undefined, stamped: false }),
   /* T35 (R30): the archive's unpack, which the daemon continues past one call (`capture`'s `archive-unpack` queue) — the
      one family act a `daemon` reaches, its bearers bounded to `daemon` and `probe` by `machineClasses`, `contribute`;
      a group setting's plain read with a present null row (`coarchivestate`), stamped nothing; and a session's own end
      (`signout`, `signouteverywhere`), a session's only, no working capability, stamped only with what its family's
      extras name (the session token itself, never the caller's copy). */
-  daemonact:   Object.freeze({ spec: { classes: [...MEMBER_PROBE, "daemon"], machineClasses: ["daemon", "probe"], mutating: true },
+  daemonact:   kindRow({ spec: { classes: [...MEMBER_PROBE, "daemon"], machineClasses: ["daemon", "probe"], mutating: true },
                                needs: "contribute" }),
-  settingread: Object.freeze({ spec: { classes: MEMBER_PROBE, mutating: false }, needs: null, stamped: false }),
-  sessionend:  Object.freeze({ spec: { classes: SESSION_KINDS, machineClasses: [], mutating: true }, needs: null, stamped: false }),
+  settingread: kindRow({ spec: { classes: MEMBER_PROBE, mutating: false }, needs: null, stamped: false }),
+  sessionend:  kindRow({ spec: { classes: SESSION_KINDS, machineClasses: [], mutating: true }, needs: null, stamped: false }),
   /* T36 (R32; file-safety R8, R10, R13, R33): a member's act on a file they may see that names no actor — opening the
      original, asking a deeper check or a safe copy — a session's only, no working capability, stamped with the viewer
      alone (its family's extras): nothing it stamps says who asked, beside the viewer the owner reads sight by. */
-  sightact:    Object.freeze({ spec: { classes: SESSION_KINDS, machineClasses: [], mutating: true }, needs: null, stamped: false }),
+  sightact:    kindRow({ spec: { classes: SESSION_KINDS, machineClasses: [], mutating: true }, needs: null, stamped: false }),
   /* T41 (R42; K2574): a public read with a present null row, stamped only what its family's extras name (`handlecheck`,
      as `noticespublic` is in NEEDS, so op-grades' NON_ACTS row stands); and (R43; K2496) a run's act declared as
      `extractpropose` is — any credential, an agent's by its scope, `contribute` — stamped only its extras (the run's
      `principal` and the `viewer`), never an actor of the family's (`readpages`). */
-  publicread:  Object.freeze({ spec: { classes: null, mutating: false }, needs: null, public: true, stamped: false }),
-  runact:      Object.freeze({ spec: { classes: MEMBER_PROBE, mutating: true }, needs: "contribute", stamped: false }),
+  publicread:  kindRow({ spec: { classes: null, mutating: false }, needs: null, public: true, stamped: false }),
+  runact:      kindRow({ spec: { classes: MEMBER_PROBE, mutating: true }, needs: "contribute", stamped: false }),
   /* T41 (R43; run-productions R23): a session's act of record whose owner reads the caller as the run's `principal`
      beside the `viewer`, never a `by` (`bearingnote`): a session's only, `contribute`, stamped only its extras. */
-  sessionrunact: Object.freeze({ spec: { classes: SESSION_KINDS, machineClasses: [], mutating: true }, needs: "contribute",
+  sessionrunact: kindRow({ spec: { classes: SESSION_KINDS, machineClasses: [], mutating: true }, needs: "contribute",
                                  stamped: false }),
   /* T45 (R49): a project's setting decided by its owner's own predicate, `projectvisibilityset`'s posture — admin,
      member and probe (a machine `by` is on no roster), no working capability; and a case checked and held unsigned,
      `publish`'s spec and capability (case-check R1, graded as publishing). */
-  owners:      Object.freeze({ spec: { classes: MEMBER_PROBE, mutating: true }, needs: null }),
-  publishgate: Object.freeze({ spec: { classes: MEMBER_PROBE, mutating: true }, needs: "publish" }),
+  owners:      kindRow({ spec: { classes: MEMBER_PROBE, mutating: true }, needs: null }),
+  publishgate: kindRow({ spec: { classes: MEMBER_PROBE, mutating: true }, needs: "publish" }),
   /* T46 (R51; N919; K2952, K2976): a member's own act on a run she opened on her own sign-in, reached by her session or
      by her own `ai` credential (admitted by its scope, R2: so `member` in `classes` and no `machineClasses`, which would
      hand an agent nothing), no probe, no working capability; the owner dispatches it for that member only. */
-  memberrun:   Object.freeze({ spec: { classes: SESSION_KINDS, mutating: true }, needs: null }),
+  memberrun:   kindRow({ spec: { classes: SESSION_KINDS, mutating: true }, needs: null }),
   /* T49 (R71; N1072): the founder's own act, reached by the founder's password session alone — `SESSION_OPS.admin` and
      no other set (`SESSION_OPS.member` holds an enrolled member, an administrator among them, D-136), no bearer, no
      working capability (`founderhandleset`). */
-  founder:     Object.freeze({ spec: { classes: ["admin"], machineClasses: [], mutating: true }, needs: null, founderOnly: true }),
+  founder:     kindRow({ spec: { classes: ["admin"], machineClasses: [], mutating: true }, needs: null, founderOnly: true }),
   /* T51 (R77; K4098; control-plane R110): a read whose machine classes are named, so admission refuses an `ai` credential
      (and a daemon) there rather than leaving its refusal to the owner's own arm: the operator's bearers (`admin`, `probe`)
      reach it, a session reaches it as any read (`heldat`: only its `check` arm needs a member's session, capture R86). */
-  readfenced:  Object.freeze({ spec: { classes: MEMBER_PROBE, machineClasses: ["admin", "probe"], mutating: false }, needs: null }),
+  readfenced:  kindRow({ spec: { classes: MEMBER_PROBE, machineClasses: ["admin", "probe"], mutating: false }, needs: null }),
 };
 Object.freeze(OP_KINDS);
 /** @param {string} k @returns {OpKind} */
@@ -463,16 +468,8 @@ const familyOf = ({ owner, cite, actor = null, proposer = null, extra = {}, ops 
   Object.freeze(built);
   return built;
 };
-/* the families a tranche's file gives its owners, by owner */
-/** @param {readonly FamilyDecl[]} decls @returns {FamilyRows} */
-const familiesOf = (decls) => {
-  /** @type {FamilyRows} */
-  const out = {};
-  for (const d of decls) out[d.owner] = family(d);
-  return out;
-};
-/** @type {OpFamilies} */
-const OP_FAMILIES = {
+/** @type {FamilyRows} */
+const FAMILY_ROWS = {
   /* events R36 (K1122): dated facts and events; `eventmerge`/`eventsplit` refuse a machine (MEMBER_ACT_ONLY, R14), the
      read opt-in is an administrator's (R4, K1505 (9)); the machine's following imports write as `class:daemon` (R22).
      T35 (R43–R46): a use of a power and an assessment recorded by a member (MEMBER_ACT_ONLY: the machine proposes), a
@@ -843,25 +840,27 @@ const OP_FAMILIES = {
      as this declared op with no alias. */
   extraction: family({ owner: "extraction", cite: "extraction R71; R47; K2611, K2613, K2635, K2656", actor: QUERY("by"),
     ops: { pagetranscribe: "member" } }),
-  /* T45 (R49): the owners T45 gives a family, from `t45.mjs`. */
-  ...familiesOf(T45_FAMILIES),
-  /* T47 (R55, R59): the owners T47 gives a family, from `t47.mjs`. */
-  ...familiesOf(T47_FAMILIES),
-  /* T48 (R67, R68): the owners T48 gives a family, from `t48.mjs`: `connections` (R67's `stepsource` ops) and
-     `ai-accounts`, which holds the 24 ops that moved from `credentials` (R68). */
-  ...familiesOf(T48_FAMILIES),
-  /* T50 (R73): the owners T50 gives a family, from `t50.mjs`: `action-records` (`actionstake`, `actioninquiry`) and
-     `progressions` (`instances`). */
-  ...familiesOf(T50_FAMILIES),
-  /* T51 (R77, R78): the owners T51 gives a family, from `t51.mjs`: `promotion` (`bundlehistory`) and `filing-templates`
-     (`templatebyhandle`). */
-  ...familiesOf(T51_FAMILIES),
-  /* strength R41 (K4254; R21): the group's bar, no alias of `strengthbar` any more (strength declares `strengthbarset` itself, as
-     `reasoned`). `strengthbar`'s spec, `publish` capability and stamps, kept: the family gives the spec and the `NEEDS` row
-     (`op-capabilities` holds a hand row for `strengthbar` alone); the `author` it reads from the query is the family's actor, and
-     the act list (`DECLARATION_ACTIONS`) adds the `identity` stamp as for `strengthbar`. */
-  strength: family({ owner: "strength", cite: "strength R41; R21 (K4254)", actor: QUERY("author"), ops: { strengthbarset: "publishgate" } }),
 };
+/* T45 (R49): the owners T45 gives a family, from `t45.mjs`. */
+for (const d of T45_FAMILIES) FAMILY_ROWS[d.owner] = family(d);
+/* T47 (R55, R59): the owners T47 gives a family, from `t47.mjs`. */
+for (const d of T47_FAMILIES) FAMILY_ROWS[d.owner] = family(d);
+/* T48 (R67, R68): the owners T48 gives a family, from `t48.mjs`: `connections` (R67's `stepsource` ops) and
+   `ai-accounts`, which holds the 24 ops that moved from `credentials` (R68). */
+for (const d of T48_FAMILIES) FAMILY_ROWS[d.owner] = family(d);
+/* T50 (R73): the owners T50 gives a family, from `t50.mjs`: `action-records` (`actionstake`, `actioninquiry`) and
+   `progressions` (`instances`). */
+for (const d of T50_FAMILIES) FAMILY_ROWS[d.owner] = family(d);
+/* T51 (R77, R78): the owners T51 gives a family, from `t51.mjs`: `promotion` (`bundlehistory`) and `filing-templates`
+   (`templatebyhandle`). */
+for (const d of T51_FAMILIES) FAMILY_ROWS[d.owner] = family(d);
+/* strength R41 (K4254; R21): the group's bar, no alias of `strengthbar` any more (strength declares `strengthbarset` itself, as
+   `reasoned`). `strengthbar`'s spec, `publish` capability and stamps, kept: the family gives the spec and the `NEEDS` row
+   (`op-capabilities` holds a hand row for `strengthbar` alone); the `author` it reads from the query is the family's actor, and
+   the act list (`DECLARATION_ACTIONS`) adds the `identity` stamp as for `strengthbar`. */
+FAMILY_ROWS.strength = family({ owner: "strength", cite: "strength R41; R21 (K4254)", actor: QUERY("author"), ops: { strengthbarset: "publishgate" } });
+/** @type {OpFamilies} */
+const OP_FAMILIES = FAMILY_ROWS;
 Object.freeze(OP_FAMILIES);
 const FAMILY_OPS = frozenList(Object.values(OP_FAMILIES).flatMap((f) => Object.keys(f.kinds)));
 /* T34: a public kind's op is in no session set (every caller reaches it); every other family op is in both. T49 (R71): but
@@ -1778,9 +1777,9 @@ const OPS_ROWS = {
   renderbatch:     { classes: ["admin", "probe", "daemon"],      mutating: true  },
   deeperbatch:     { classes: ["admin", "probe", "daemon"],      mutating: true  },
   securityforward: { classes: ["admin", "probe", "daemon"],      mutating: true  },
-  /* T33 (R17–R20): every family's ops, each from its one entry in `OP_FAMILIES` above. */
-  ...FAMILY_SPECS,
 };
+/* T33 (R17–R20): every family's ops, each from its one entry in `OP_FAMILIES` above. */
+for (const [op, spec] of Object.entries(FAMILY_SPECS)) OPS_ROWS[op] = spec;
 const OPS_HAND = aliasRows(OPS_ROWS, dupSpec);
 /* R80 (T51; K4168): THE OWNERS' DECLARATIONS, merged beside the hand rows. An op the hand tables above do not hold and an
    owner declared (registered before the first read, `registerDeclaredOps`) joins `OPS`, `OP_STAMPS`, `NEEDS` and, unless
@@ -1788,7 +1787,8 @@ const OPS_HAND = aliasRows(OPS_ROWS, dupSpec);
    the owner's (R81). Nothing else about an op's routing changes: no family, alias or act list is touched. */
 const DECLARED_NEW = frozenList([...declared.keys()].filter((op) => !Object.hasOwn(OPS_HAND, op)));
 const OPS = frozenTable(DECLARED_NEW.reduce((t, op) => { t[op] = specOf(recordOf(op)); return t; }, OPS_HAND));
-const OP_STAMPS = Object.freeze(DECLARED_NEW.reduce((t, op) => { t[op] = frozenList(stampsOf(recordOf(op))); return t; }, OP_STAMPS_HAND));
+const OP_STAMPS = DECLARED_NEW.reduce((t, op) => { t[op] = frozenList(stampsOf(recordOf(op))); return t; }, OP_STAMPS_HAND);
+Object.freeze(OP_STAMPS);
 const DECLARED_SESSION_OPS = frozenList(DECLARED_NEW.filter((op) => !isPublic(recordOf(op))));
 
 /* What a signed-in browser session may do, the write arc's evolution of the
@@ -2747,11 +2747,12 @@ Object.freeze(SESSION_OPS);
    act does (D-136); a present null, since a session reaches it and the census reads a row for each mutating op it reaches. */
 /** @type {NeedsRows} */
 const FOUNDER_SESSION_NEEDS = { export: null };
-const NEEDS = Object.freeze(DECLARED_NEW.reduce((t, op) => {
+const NEEDS = DECLARED_NEW.reduce((t, op) => {
   const [has, value] = needsOf(recordOf(op));
   if (has && !Object.hasOwn(t, op)) t[op] = value;
   return t;
-}, aliasRows(composeNeeds(needsRows(), FAMILY_NEEDS, FOUNDER_SESSION_NEEDS), (row) => row)));
+}, aliasRows(composeNeeds(needsRows(), FAMILY_NEEDS, FOUNDER_SESSION_NEEDS), (row) => row));
+Object.freeze(NEEDS);
 
 /* REC-19's act decoration, shared by op=affordances and op=queue (REC-20) so a queue item's options[] and an
    op=affordances answer for the same subject are identical by construction and not by agreement. N177 (T8): the
@@ -2916,15 +2917,18 @@ Object.freeze(UNATTENDED_BY_DECISION);
    under the read ground, as a read a screen draws from, until `affordances`' `ACT_HELP` holds a text.
    T51 fix round 6 (G55; calculations): `moneyingestread`, the member's read of a background money ingest, joins the same read
    ground, as a read a screen draws from (`moneyingest` itself stays under `unexplained`, an act). */
+/* one ground, frozen */
+/** @param {HelpGround} g @returns {HelpGround} */
+const helpGround = (g) => { Object.freeze(g); return g; };
 /** @type {HelpAbsent} */
 const ACT_HELP_ABSENT = {
-  alias: Object.freeze({ ground: localize("op-declarations.index.an_alias_of_a_declared", "An alias of a declared op (R21): its op's explanation serves it."),
+  alias: helpGround({ ground: localize("op-declarations.index.an_alias_of_a_declared", "An alias of a declared op (R21): its op's explanation serves it."),
     ops: frozenList([
       "addparticipant", "addworkbook", "adoptversion", "bind", "createevent", "createset", "declare", "declaretie",
       "exclude", "filingrecordsent", "include", "keepversion", "reconcile", "recordcheck", "recorddatedfact",
       "recordfact", "recordline", "recordpersonfact", "relate", "ruleanswer", "signerregisterown", "signerrevokeown",
       "standingquestionend", "standingquestionset", "withdrawidentityclaim", "withdrawtie"]) }),
-  read: Object.freeze({ ground: "A read a screen draws from: no control on a screen offers it as an act.",
+  read: helpGround({ ground: "A read a screen draws from: no control on a screen offers it as an act.",
     ops: frozenList([
       "acceptancecounts", "accounthistory", "accountreference", "accountuses", "actionholdpreview", "actionquotes",
       "adminrecoverystep", "adminremovalsopen", "advocacychecks", "aiactual", "aiestimate", "aikeepawaystate",
@@ -2963,10 +2967,10 @@ const ACT_HELP_ABSENT = {
       "verdictnotes", "versioncompare", "watchquestions", "whatchangeddrafts", "whereitstands", "whowassent",
       "wizardcandidates", "wizardcheck", "wizardread", "wizardsat", "wizarduse", "workbook", "workbookexport",
       "workbookinputs", "workbooklint"]) }),
-  nocontrol: Object.freeze({ ground: "A step another act takes, which no control on a screen offers: a promotion's lease and identifier, a run's tick, the count of a check, a wizard's progress, a capture a tool files (the screen's upload is captureupload), or the mark a screen records of itself when it opens (Home's lookedsince).",
+  nocontrol: helpGround({ ground: "A step another act takes, which no control on a screen offers: a promotion's lease and identifier, a run's tick, the count of a check, a wizard's progress, a capture a tool files (the screen's upload is captureupload), or the mark a screen records of itself when it opens (Home's lookedsince).",
     ops: frozenList([
       "airuntick", "allocid", "answercheck", "capture", "lease", "wizardprogress"]) }),
-  unexplained: Object.freeze({ ground: localize("op-declarations.index.an_act_or_a_draft", "An act, or a draft made for a member at their request, that the design has not yet explained; named back to the design stream (DEC-174 (3))."),
+  unexplained: helpGround({ ground: localize("op-declarations.index.an_act_or_a_draft", "An act, or a draft made for a member at their request, that the design has not yet explained; named back to the design stream (DEC-174 (3))."),
     ops: frozenList([
       "actalias", "actionriskpropose", "actionseekspropose", "addressfrequencyset", "adminresign", "aicredentialmint",
       "aicredentialrevoke", "aigrantmint", "airunverify", "approvalruleset", "assessmentrecord", "attesttext",
