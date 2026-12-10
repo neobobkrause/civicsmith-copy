@@ -322,7 +322,7 @@ test("R19: workbooks' workbookunbind, workbooklintexplain and workbookmethodnote
     assert.equal("ok" in bound ? bound.ok : undefined, true, JSON.stringify(bound).slice(0, 300));
     /* workbooks states `bind`'s answer as `object`: the binding it answers is read narrowed (waits on workbooks' stated answer) */
     const binding = "binding" in bound ? bound.binding : undefined;
-    if (!binding || typeof binding !== "object" || !("binding_id" in binding) || typeof binding.binding_id !== "string")
+    if (!binding || typeof binding !== "object" || !("binding_id" in binding) || typeof binding.binding_id !== "number")
       assert.fail(JSON.stringify(bound).slice(0, 300));
     const bindingId = binding.binding_id;
     /** @param {string} [reason] the reason as the member gave it, or none */
