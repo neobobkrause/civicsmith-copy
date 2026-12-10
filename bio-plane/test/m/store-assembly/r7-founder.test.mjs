@@ -12,6 +12,10 @@ import { administersOf, pendingOps } from "../../../src/store-assembly/pending.m
 
 const D = "d".repeat(64);
 const FIELDS = ["alarm_at", "last_run", "oldest_overdue", "stale", "watchdog_seen"];
+/** An answer, read member by member. @typedef {{readonly [field: string]: unknown}} Answer */
+/** @param {unknown} v @returns {v is Answer} */
+const isAnswer = (v) => v !== null && typeof v === "object";
+/** @param {Answer} r */
 const own = (r) => FIELDS.filter((k) => Object.hasOwn(r, k));
 
 async function world() {
@@ -20,7 +24,12 @@ async function world() {
   for (const [id, role] of [["ada", "admin"], ["ann", "member"]])
     sql.exec(`INSERT INTO members (member_id, cover, handle, role, status, capabilities, created, updated) VALUES (?, ?, ?, ?, 'active', '["contribute"]', 't', 't')`, id, `Cover ${id}`, `h_${id}`, role);
   sql.exec(`INSERT INTO keeps_pending (sha, kind, parts, detail, attempts, registered_at, due_at) VALUES (?, 'reading', '[]', '{}', 0, 1, 1)`, D);
-  const ask = async (q) => (await (await x.fetch(`/owedwork?${q}`)).json()).result;
+  /** @param {string} q @returns {Promise<Answer>} */
+  const ask = async (q) => {
+    const body = await (await x.fetch(`/owedwork?${q}`)).json();
+    assert.ok(isAnswer(body) && isAnswer(body.result), q);
+    return body.result;
+  };
   return { x, ask };
 }
 
@@ -42,7 +51,7 @@ test("R66 (G58): control: an ordinary member, an unenrolled spelling and a calle
 
 test("R66 (G58): `administers` knows the spellings the door stamps: the founder's `admin`, `class:admin`, an active administrator member; not a member, nothing, or a spelling that only looks like one", async () => {
   const { x } = await world();
-  const administers = administersOf((id) => membershipOf(x.ctx).isAdministrator(id));
+  const administers = administersOf((/** @type {string} */ id) => membershipOf(x.ctx).isAdministrator(id));
   assert.equal(administers("admin"), true);
   assert.equal(administers("class:admin"), true);
   assert.equal(administers("member:ada"), true);
@@ -58,13 +67,19 @@ test("R66 (G58): `administers` knows the spellings the door stamps: the founder'
 test("R66 (K4566): with `health` handed and an administrator asking, a `health` that throws or answers no object gives the five fields as null and a `watchdog_why`; a member still gets none", async () => {
   const holder = { summary: () => ({}), list: () => [], add: async () => ({ ok: true }) };
   const url = new URL("http://do/owedwork?viewer=admin");
-  const asked = async (health, viewer = "admin") => pendingOps(holder, new URL(`http://do/owedwork?viewer=${viewer}`), { health, administers: administersOf(() => false) }).owedwork();
+  /** @param {() => unknown} health @param {string} [viewer] @returns {Promise<Answer>} */
+  const asked = async (health, viewer = "admin") => {
+    const a = await pendingOps(holder, new URL(`http://do/owedwork?viewer=${viewer}`), { health, administers: administersOf(() => false) }).owedwork();
+    assert.ok(isAnswer(a));
+    return a;
+  };
   for (const bad of [() => { throw new Error("health broke"); }, async () => { throw new Error("health broke"); }, () => null, () => "nope", () => 7]) {
     const r = await asked(bad);
     assert.deepEqual(FIELDS.map((k) => r[k]), [null, null, null, null, null]);
     assert.deepEqual(own(r).sort(), FIELDS);
     assert.equal(typeof r.watchdog_why, "string");
-    assert.ok(r.watchdog_why.length > 0);
+    const why = r.watchdog_why;
+    assert.ok(typeof why === "string" && why.length > 0);
     const m = await asked(bad, "member:ann");
     assert.deepEqual(own(m).concat(Object.hasOwn(m, "watchdog_why") ? ["watchdog_why"] : []), [], "a member is shown nothing of it");
   }

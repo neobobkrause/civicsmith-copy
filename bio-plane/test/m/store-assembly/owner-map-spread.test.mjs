@@ -14,7 +14,23 @@ import { instanceSetupOf } from "../../../src/setup.mjs";
 import { controlPlaneRoutes } from "../../../src/store-door/dispatch.mjs";
 
 const SHA = "c".repeat(64);
-const projMd = (title) => ["---", "object_type: project", "schema: project@1", `title: "${title}"`, "current_state: forming",
+/** An answer, read member by member. @typedef {{readonly [field: string]: unknown}} Answer */
+/** @param {unknown} v @returns {v is Answer} */
+const isAnswer = (v) => v !== null && typeof v === "object";
+/** A list, read entry by entry. @param {unknown} v @returns {v is readonly unknown[]} */
+const isList = (v) => Array.isArray(v);
+/** The arm a map holds under `k`, which it must hold. @template T @param {Map<string, T>} arms @param {string} k @returns {T} */
+const held = (arms, k) => {
+  const f = arms.get(k);
+  assert.ok(f !== undefined, `${k} is held`);
+  return f;
+};
+/** The `projects` of a `projectlist` answer, each read member by member. @param {unknown} answer @returns {Answer[]} */
+const projectsOf = (answer) => {
+  assert.ok(isAnswer(answer) && isList(answer.projects), JSON.stringify(answer).slice(0, 300));
+  return answer.projects.map((p) => { assert.ok(isAnswer(p)); return p; });
+};
+const projMd = (/** @type {string} */ title) => ["---", "object_type: project", "schema: project@1", `title: "${title}"`, "current_state: forming",
   "prior_state: null", `created: "2026-09-27T00:00:00Z"`, `last_updated: "2026-09-27T00:00:00Z"`,
   `objective: "Find out what happened."`, "references: []", "state_history: []", "---", "", "## Objective", "", "Find out.", ""].join("\n");
 
@@ -24,7 +40,7 @@ async function world() {
   instanceSetupOf(x.ctx).instanceGroupSeed({ slug: "oak-watch", author: "admin" });
   x.ctx.storage.sql.exec(`INSERT INTO members (member_id, cover, handle, role, status, capabilities, created, updated)
                           VALUES ('alice', 'Cover alice', 'h_alice', 'member', 'active', '["contribute"]', 't', 't')`);
-  const project = (title) => {
+  const project = (/** @type {string} */ title) => {
     const r = promotionOf(x.ctx).promote({ base: null, snapKey: "k-" + title, author: "member:alice", ownerMemberId: "alice",
       files: [{ path: "bundle.md", text: projMd(title) }], meta: { object_type: "project" } });
     assert.equal(r.ok, true, JSON.stringify(r));
@@ -47,31 +63,36 @@ test("R89: the route map holds each key once, the owner map is spread after ever
   const own = { ...captureOps(captureOf(x.ctx), url, null, x.env, {}), ...projectRosterOps(projectRosterOf(x.ctx), url, null, x.env) };
   const both = Object.keys(mine).filter((k) => Object.hasOwn(own, k));
   assert.ok(both.includes("projectlist"), "projectlist is in an owner's own map and in this one");
+  const routeArms = new Map(Object.entries(routes)), mineArms = new Map(Object.entries(mine)), ownArms = new Map(Object.entries(own));
   for (const k of both) {
-    assert.notEqual(routes[k].toString(), own[k].toString(), `${k}: not the owner's own function`);
-    assert.equal(routes[k].toString(), mine[k].toString(), `${k}: the owner map's function`);
+    assert.notEqual(held(routeArms, k).toString(), held(ownArms, k).toString(), `${k}: not the owner's own function`);
+    assert.equal(held(routeArms, k).toString(), held(mineArms, k).toString(), `${k}: the owner map's function`);
   }
   /* negative control: a key only an owner's own map holds (project-roster's `projectrequests`) stays that owner's */
   assert.ok(Object.hasOwn(routes, "projectrequests") && !Object.hasOwn(mine, "projectrequests"));
   /* the answer: `projectlist` carries `shared_drafts` on each row, which project-roster's own arm (no reader) leaves null */
   const answer = await x.call(path);
+  assert.ok(isAnswer(answer));
   assert.equal(answer.ok, true, JSON.stringify(answer).slice(0, 300));
-  assert.ok(answer.projects.length >= 2);
-  for (const p of answer.projects) assert.deepEqual(p.shared_drafts, { count: 0, newest: null }, p.id);
-  const ownAnswer = JSON.parse(JSON.stringify(own.projectlist()));
-  assert.ok(ownAnswer.projects.every((p) => p.shared_drafts === null), "control: the roster's own arm holds no reader");
+  const projects = projectsOf(answer);
+  assert.ok(projects.length >= 2);
+  for (const p of projects) assert.deepEqual(p.shared_drafts, { count: 0, newest: null }, String(p.id));
+  const ownAnswer = JSON.parse(JSON.stringify(held(ownArms, "projectlist")()));
+  assert.ok(projectsOf(ownAnswer).every((p) => p.shared_drafts === null), "control: the roster's own arm holds no reader");
   /* the order, by what it decides: a key store-door's map holds is answered by store-door's (spread last), and every other key
      of the owner map by the owner map (spread after every owner's own) */
   const door = controlPlaneRoutes(x.ctx, url, null, null);
-  for (const k of Object.keys(door)) assert.equal(routes[k].toString(), door[k].toString(), `${k}: store-door's, spread last`);
+  for (const [k, f] of Object.entries(door)) assert.equal(held(routeArms, k).toString(), f.toString(), `${k}: store-door's, spread last`);
   for (const k of Object.keys(mine).filter((k) => !Object.hasOwn(door, k)))
-    assert.equal(routes[k].toString(), mine[k].toString(), `${k}: the owner map's`);
+    assert.equal(held(routeArms, k).toString(), held(mineArms, k).toString(), `${k}: the owner map's`);
 });
 
 test("R88: through the real store `readheldfor` reaches extraction's one instance and `projectlist` answers `shared_drafts` from review; a project with none answers {count: 0, newest: null}; neither getter is asked for another op", async () => {
   const x = await world();
   /* readheldfor: extraction's one instance, asked for the digest and the namespace the door names */
-  const ex = extractionOf(x.ctx), real = ex.readHeld.bind(ex), seen = [];
+  const ex = extractionOf(x.ctx), real = ex.readHeld.bind(ex);
+  /** @type {unknown[]} */
+  const seen = [];
   ex.readHeld = function (a, ...rest) { seen.push(a); return real(a, ...rest); };
   try {
     const direct = JSON.parse(JSON.stringify(await real({ sha: SHA, storeName: "bio" })));
@@ -84,19 +105,26 @@ test("R88: through the real store `readheldfor` reaches extraction's one instanc
   /* projectlist: a draft shared for review in one project, none in the other */
   const r = reviewOf(x.ctx);
   const d = r.act({ act: "draft", author: "alice", project: x.shared, statement: "S" });
-  assert.ok(d.ok !== false && d.draftId, JSON.stringify(d).slice(0, 300));
+  assert.ok(d.ok !== false && "draftId" in d && d.draftId, JSON.stringify(d).slice(0, 300));
   const g = r.act({ act: "grant", author: "alice", draft: d.draftId, recipient: "R1", secretSha: "a".repeat(64) });
   assert.ok(g.ok !== false, JSON.stringify(g).slice(0, 300));
   const listed = await x.call(`/projectlist?viewer=member:alice`);
+  assert.ok(isAnswer(listed));
   assert.equal(listed.ok, true, JSON.stringify(listed).slice(0, 300));
-  const row = (id) => listed.projects.find((p) => p.id === id);
-  assert.equal(row(x.shared).shared_drafts.count, 1, JSON.stringify(row(x.shared)));
-  assert.equal(typeof row(x.shared).shared_drafts.newest, "string");
-  assert.deepEqual(row(x.bare).shared_drafts, { count: 0, newest: null }, "control: a project with none");
+  const rows = projectsOf(listed);
+  const row = (/** @type {unknown} */ id) => rows.find((p) => p.id === id);
+  const sharedRow = row(x.shared), sharedDrafts = sharedRow?.shared_drafts;
+  assert.ok(isAnswer(sharedDrafts), JSON.stringify(sharedRow));
+  assert.equal(sharedDrafts.count, 1, JSON.stringify(row(x.shared)));
+  assert.equal(typeof sharedDrafts.newest, "string");
+  assert.deepEqual(row(x.bare)?.shared_drafts, { count: 0, newest: null }, "control: a project with none");
   /* neither getter is asked for another op: wrap the getters and serve other ops of the map */
-  const asked = [], real2 = ownerGettersOf(x.ctx, x.env);
+  /** @type {string[]} */
+  const asked = [];
+  const real2 = ownerGettersOf(x.ctx, x.env);
   const of = Object.fromEntries(Object.entries(real2).map(([k, f]) => [k, () => { asked.push(k); return f(); }]));
-  const serve = async (path) => { const u = new URL("http://do" + path); return ownerOps(of, u, null)[u.pathname.slice(1)](); };
+  /** An op of the owner map served over the wrapped getters. @param {string} path @returns {Promise<unknown>} */
+  const serve = async (path) => { const u = new URL("http://do" + path); return held(new Map(Object.entries(ownerOps(of, u, null))), u.pathname.slice(1))(); };
   await serve("/approvedunsent?viewer=member:alice");
   await serve("/checkpointsdue");
   await serve("/costmessages?viewer=member:alice");

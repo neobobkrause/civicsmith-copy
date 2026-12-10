@@ -2,7 +2,20 @@
    R91 asks for is caught as the file's first world is made. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
+/** @import { AssembledStore } from "../../../src/store-assembly/assemble.mjs" */
 
+/** An answer, read member by member. @typedef {{readonly [field: string]: unknown}} Answer */
+/** @param {unknown} v @returns {v is Answer} */
+const isAnswer = (v) => v !== null && typeof v === "object";
+/** The value at `path` in an answer, member by member; undefined where a step is no object.
+ *  @param {unknown} v @param {...(string | number)} path @returns {unknown} */
+const at = (v, ...path) => {
+  let cur = v;
+  for (const k of path) cur = isAnswer(cur) ? cur[k] : undefined;
+  return cur;
+};
+
+/** @type {string[]} */
 const said = [];
 const log = console.log;
 console.log = (...a) => { said.push(a.join(" ")); log(...a); };
@@ -14,11 +27,14 @@ const { instanceSetupOf } = await import("../../../src/setup.mjs");
 const first = await storeWorld({ claimed: false });
 console.log = log;
 
+/** @param {Response} res @returns {Promise<{status: number, json: unknown}>} */
 const answer = async (res) => ({ status: res.status, json: await res.json() });
 
 test("R90: a world is the real store over node:sqlite, migrated, instance-setup started, holding store, ctx, sql and env; an owner's instance is xOf(world.ctx)", async () => {
   const w = await storeWorld();
-  for (const k of ["routes", "dispatch", "namespace", "nowMs", "read"]) assert.equal(typeof w.store[k], "function", k);
+  /** @type {(keyof AssembledStore)[]} */
+  const members = ["routes", "dispatch", "namespace", "nowMs", "read"];
+  for (const k of members) assert.equal(typeof w.store[k], "function", k);
   assert.equal(typeof w.sql.exec, "function");
   const tables = [...w.sql.exec("SELECT name FROM sqlite_master WHERE type='table'")].map((r) => r.name);
   for (const t of ["bundles", "members", "keeps_pending", "credentials"]) assert.ok(tables.includes(t), t);
@@ -29,11 +45,19 @@ test("R90: a world is the real store over node:sqlite, migrated, instance-setup 
   assert.equal(credentialsOf(w.ctx).bootstrapState(null).claimed, true);
   assert.equal(membershipOf(w.ctx).founderHandle(), WORLD_FOUNDER_HANDLE);
   /* env: STORE answering idFromName, CAPTURES a bucket, the pinned clock */
-  assert.equal(w.env.STORE.idFromName("bio"), "bio");
-  await w.env.CAPTURES.put("k", "bytes");
-  assert.equal(await (await w.env.CAPTURES.get("k")).text(), "bytes");
-  assert.equal((await w.env.CAPTURES.get("k", { range: { offset: 1, length: 2 } })).size, 5);
-  assert.equal(await (await w.env.CAPTURES.get("k", { range: { offset: 1, length: 2 } })).text(), "yt");
+  const STORE = w.env.STORE, CAPTURES = w.env.CAPTURES;
+  assert.ok(STORE && CAPTURES, "STORE and CAPTURES are bound");
+  assert.equal(STORE.idFromName("bio"), "bio");
+  await CAPTURES.put("k", "bytes");
+  const whole = await CAPTURES.get("k");
+  assert.ok(whole, "the object is held");
+  assert.equal(await whole.text(), "bytes");
+  const range = await CAPTURES.get("k", { range: { offset: 1, length: 2 } });
+  assert.ok(range, "the range is held");
+  assert.equal(range.size, 5);
+  const rangeAgain = await CAPTURES.get("k", { range: { offset: 1, length: 2 } });
+  assert.ok(rangeAgain, "the range is held");
+  assert.equal(await rangeAgain.text(), "yt");
   assert.equal(w.env.BIO_NOW_MS, WORLD_NOW);
 });
 
@@ -42,7 +66,7 @@ test("R90: claimed: false gives an unclaimed instance; any binding the test hand
   assert.equal(w.claimed, false);
   assert.equal(w.password, null);
   assert.equal(credentialsOf(w.ctx).bootstrapState(null).claimed, false);
-  assert.equal(typeof w.env.FILE_SCANNER.fetch, "function");
+  assert.equal(typeof at(w.env.FILE_SCANNER, "fetch"), "function");
   assert.equal(w.env.AGENT_WORKER, undefined, "AGENT_WORKER unbound unless handed (R49)");
 });
 
@@ -60,7 +84,7 @@ test("R91: built once for the file and copied for each test: two worlds share no
   assert.ok(c.timing.copy < c.timing.base, `copy ${c.timing.copy} ms < base ${c.timing.base} ms`);
   const lines = said.filter((l) => l.startsWith("storeWorld: "));
   assert.equal(lines.length, 1, "printed once for the file");
-  assert.match(lines[0], /^storeWorld: base \d+ ms, copy \d+ ms$/);
+  assert.match(String(lines[0]), /^storeWorld: base \d+ ms, copy \d+ ms$/);
   assert.equal(first.claimed, false);
 });
 
@@ -75,14 +99,14 @@ test("R92: claim makes the founder through the store's own claim route, a second
   /* send: the store's own answer, the route through store-door's frame */
   const a = await answer(await w.send({ url: "http://x/coarchivestate" }));
   assert.equal(a.status, 200);
-  assert.equal(a.json.ok, true);
-  assert.deepEqual(a.json.result, JSON.parse(JSON.stringify(w.store.read("coarchivestate", {}))));
+  assert.equal(at(a.json, "ok"), true);
+  assert.deepEqual(at(a.json, "result"), JSON.parse(JSON.stringify(w.store.read("coarchivestate", {}))));
   const unknown = await answer(await w.send({ url: "http://x/nosuchop", body: { x: 1 } }));
   assert.equal(unknown.status, 400);
   /* the claimed world's founder was claimed with the stated password */
   const c = await storeWorld();
   assert.equal(c.password, WORLD_PASSWORD);
-  assert.equal(c.founder.handle, WORLD_FOUNDER_HANDLE);
+  assert.equal(at(c.founder, "handle"), WORLD_FOUNDER_HANDLE);
 });
 
 test("R93: the clock is pinned at WORLD_NOW (or the test's now) and moves only by tick, which runs the scheduler's firing at the new instant", async () => {
@@ -93,10 +117,12 @@ test("R93: the clock is pinned at WORLD_NOW (or the test's now) and moves only b
   assert.equal(later.store.nowMs(null), WORLD_NOW + 86_400_000);
   /* a reminder due in an hour, as a consumer registered with the world's scheduler: asked at each firing, it fires only once
      the world's clock has passed its instant */
-  const due = WORLD_NOW + 3_600_000, fired = [];
+  const due = WORLD_NOW + 3_600_000;
+  /** @type {number[]} */
+  const fired = [];
   schedulerOf(w.ctx, w.env).register("store-assembly-test", { name: "reminder-test", key: "remindertest",
-    due: (now) => (now >= due && !fired.length ? now : null), wake: () => (fired.length ? null : due),
-    tick: async (now) => { fired.push(now); return { remindertest: { fired: true } }; } });
+    due: (/** @type {number} */ now) => (now >= due && !fired.length ? now : null), wake: () => (fired.length ? null : due),
+    tick: async (/** @type {number} */ now) => { fired.push(now); return { remindertest: { fired: true } }; } });
   await w.tick(0);
   await w.tick(3_599_999);
   assert.deepEqual(fired, [], "not before the hour");
@@ -109,29 +135,34 @@ test("R93: the clock is pinned at WORLD_NOW (or the test's now) and moves only b
 
 test("R94: the network refuses every outbound address as an unreachable network does until the test scripts one; a world's database is reachable by no other", async () => {
   const w = await storeWorld();
-  await assert.rejects(fetch("https://example.invalid/x"), (e) => e instanceof TypeError && /fetch failed/.test(e.message));
+  await assert.rejects(fetch("https://example.invalid/x"), (/** @type {unknown} */ e) => e instanceof TypeError && /fetch failed/.test(e.message));
   w.script("https://tsa.example/", async () => new Response("stamped", { status: 200 }));
   assert.equal(await (await fetch("https://tsa.example/stamp")).text(), "stamped");
   await assert.rejects(fetch("https://other.example/"), TypeError, "a script answers only what it names");
   /* a row inserted through one world's sql (a state no act makes) is in that world alone */
   const v = await storeWorld();
   w.sql.exec("INSERT INTO keeps_last (sha, kind, outcome, at) VALUES ('x', 'keep', 'finished', 1)");
-  assert.equal([...w.sql.exec("SELECT count(*) c FROM keeps_last")][0].c, 1);
-  assert.equal([...v.sql.exec("SELECT count(*) c FROM keeps_last")][0].c, 0);
+  assert.equal([...w.sql.exec("SELECT count(*) c FROM keeps_last")][0]?.c, 1);
+  assert.equal([...v.sql.exec("SELECT count(*) c FROM keeps_last")][0]?.c, 0);
 });
 
 test("R93: an owed row comes due by the passage of the world's time: registered at the pinned instant, backed off from it, asked again only once tick has moved past its due", async () => {
   const w = await storeWorld();
   const sha = "d".repeat(64);
   const added = await answer(await w.send({ url: `http://x/pendingadd?kind=reading&sha=${sha}`, method: "POST", body: {} }));
-  assert.equal(added.json.ok, true, JSON.stringify(added.json));
-  const rowOf = () => [...w.sql.exec("SELECT registered_at, due_at, attempts, last_why FROM keeps_pending WHERE sha=? AND kind='reading'", sha)][0];
+  assert.equal(at(added.json, "ok"), true, JSON.stringify(added.json));
+  const rowOf = () => {
+    const row = [...w.sql.exec("SELECT registered_at, due_at, attempts, last_why FROM keeps_pending WHERE sha=? AND kind='reading'", sha)][0];
+    assert.ok(row, "the reading's row");
+    return row;
+  };
   assert.equal(rowOf().registered_at, WORLD_NOW, "stamped with the world's clock");
   await w.tick(0);
   const after = rowOf();
   assert.equal(after.attempts, 1, "asked at the first firing");
-  assert.ok(after.due_at > WORLD_NOW, "backed off from the pinned instant");
-  const wait = after.due_at - w.now();
+  const dueAt = after.due_at;
+  assert.ok(typeof dueAt === "number" && dueAt > WORLD_NOW, "backed off from the pinned instant");
+  const wait = dueAt - w.now();
   await w.tick(wait - 1);
   assert.equal(rowOf().attempts, 1, "not asked before its due");
   await w.tick(1);
@@ -171,7 +202,7 @@ test("R90 (K5149): a bare world records its producing team at its first boot, an
   const made = await answer(await w.send({ url: "http://x/promote", body: { bundleId: "INFO-2026-0001-minutes", base: null, snapKey: "20261001120000_abc",
     meta: { object_type: "information", title: "minutes", current_state: "collected", created: now, last_updated: now },
     files: [{ path: "bundle.md", text: front, bytes: front.length, sha256: createHash("sha256").update(front).digest("hex") }], register: [] } }));
-  assert.equal(made.json.result.ok, true, JSON.stringify(made.json));
+  assert.equal(at(made.json, "result", "ok"), true, JSON.stringify(made.json));
   const row = [...w.sql.exec("SELECT bundle_id, group_id FROM bundles WHERE bundle_id=?", "INFO-2026-0001-minutes")][0];
   assert.deepEqual(row, { bundle_id: "INFO-2026-0001-minutes", group_id: WORLD_INSTANCE_NAME }, "the bundle names the team");
 });
