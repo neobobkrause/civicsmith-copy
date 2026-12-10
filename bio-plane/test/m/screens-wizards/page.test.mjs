@@ -9,6 +9,7 @@ import { boot } from "../interface-shell/harness.mjs";
 import { SCREENS, GUIDE, WELCOME, FIRST_QUESTION } from "../../../src/screens-wizards/index.mjs";
 import { team, authored } from "./world.mjs";
 import { said } from "./standin.mjs";
+/** @import { ScreenFn } from "../../../src/interface-shell/index.mjs" */
 
 /** @type {[{screen: string, act: string, what: string, why: string}, {screen: string, act: string, what: string, why: string}]} the script's two steps, as `wizardrevise` is sent them */
 const STEPS = [
@@ -20,7 +21,7 @@ const STEPS = [
  *  @param {string | null} version the version's id, or null for the latest
  *  @param {StartOptions} [o] */
 const homeFor = (id, version, o = {}) => ({ id: "home", reads: () => ({}), render: (cs) => cs.act("startfrom", { data: { s: "1" } }),
-  acts: [{ op: "startfrom", send: new Function("view", "el", "cs", `cs.wizard(${JSON.stringify(id)}, ${JSON.stringify(version)}, ${JSON.stringify(o)}); return null;`) }] });
+  acts: [{ op: "startfrom", send: /** @type {ScreenFn} the act's send, built from literal source because the shell serializes it with the ids baked in */ (new Function("view", "el", "cs", `cs.wizard(${JSON.stringify(id)}, ${JSON.stringify(version)}, ${JSON.stringify(o)}); return null;`)) }] });
 /** The team with the script of `STEPS` written, approved and offered, and the page booted as `rosa` over the world.
  *  @param {{path?: string, screens?: null, steps?: typeof STEPS, o?: StartOptions}} [opts] */
 async function pageWith({ path = "/app", screens = null, steps = STEPS, o = {} } = {}) {

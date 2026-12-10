@@ -34,7 +34,7 @@ export const PARTS = {
   ids() { return { welcome: "WIZ-7db08189cc0e58c3", first: "WIZ-86b7f4007e3b0e3c", welcomeAt: 3 }; },
 
   /* a script's run: its steps as `wizardsat` handed them, else read by `wizardread` (the latest approved by default) */
-  /** @param {string | null} version a version's id; null is the latest approved */
+  /** version: a version's id; null is the latest approved */
   async load(cs, view, script, version) {
     const given = script && typeof script === "object" ? script : null;
     const id = given ? given.id : script;
@@ -51,8 +51,7 @@ export const PARTS = {
 
   /* R6: the one report, unattributed; a member's own draft runs privately and counts nothing */
   /**
-   * @param {"start" | "step" | "finish"} event
-   * @param {number} [step] the step reached, 1-based (event "step")
+   * step: the step reached, 1-based (event "step")
    */
   count(cs, view, run, event, step) {
     if (!run || run.private) return null;
@@ -62,16 +61,15 @@ export const PARTS = {
   },
 
   /* a word by key, or null when the page holds none (the shell draws an unknown key as the key itself) */
-  /** @param {string} key */
   said(cs, key, fills) { const t = cs.w(key, fills); return t === cs.esc(key) ? null : t; },
 
   /* R2: a Civicsmith script's name and words by their keys, a group's as recorded */
   /**
-   * @param {string} id the script's id
-   * @param {string | null | undefined} name its name as recorded
+   * id: the script's id
+   * name: its name as recorded
    */
   nameOf(cs, view, id, name) { return view.parts.said(cs, "wizard." + id + ".name") || cs.esc(name || ""); },
-  /** @param {number} i the step, 0-based */
+  /** i: the step, 0-based */
   stepWords(cs, view, run, i) {
     const st = run.steps[i] || {};
     const k = "wizard." + run.id + ".step" + (i + 1);
@@ -80,8 +78,7 @@ export const PARTS = {
 
   /* R2, R5: arrive at step `i`: count it (once per run), take a side trip it names, open its screen, ring its act */
   /**
-   * @param {number} i the step, 0-based
-   * @param {boolean} count
+   * i: the step, 0-based
    */
   async arrive(cs, view, i, count) {
     const ui = view.ui, P = view.parts;
@@ -144,10 +141,6 @@ export const PARTS = {
   /* R17: ask in the dock which project, as record data the member may see; none to choose says so in its fold and offers
      Next. `door` (R20): `true` is the welcome's "Open a question" door, which opens `project` on the one chosen; `"plan"`
      (R22) is "Open a plan", which opens `plan` on the one chosen */
-  /**
-   * @param {string} kind
-   * @param {boolean | "plan"} door
-   */
   async ask(cs, view, kind, door) {
     const ui = view.ui, run = ui.run, i = run.i;
     ui.ask = { kind, i, options: null, door: door || false };
@@ -163,7 +156,6 @@ export const PARTS = {
   /* R20: a question or a document step with none held for the run reads the ones the member may see and opens the most
      recently updated (the list's order for equals), asking no choice and keeping it for the run; with none the step stays
      on the card (`ui.none`) and the screen is not opened */
-  /** @param {string} kind */
   async recent(cs, view, kind) {
     const ui = view.ui, run = ui.run, i = run.i;
     ui.ask = { kind, i, options: null };
@@ -202,7 +194,7 @@ export const PARTS = {
   /* R19: the text of the team's template the step names (`templatebyhandle`, a read), placed in the act's field by `cs.fill`,
      the blanks as the template names them; a template not offered answers its refusal: nothing is placed, no act is sent,
      and the step keeps its words and the label */
-  /** @param {string} handle the template's handle */
+  /** handle: the template's handle */
   async template(cs, view, handle) {
     const ui = view.ui, run = ui.run, i = run.i;
     const a = await cs.call("templatebyhandle", { query: { name: handle } });
@@ -214,11 +206,6 @@ export const PARTS = {
   },
 
   /* R4: a labelled draft in the field of the step's act (`cs.fill`), never submitted; with no field, shown in the dock */
-  /**
-   * @param {string} text
-   * @param {string} labelKey
-   * @param {boolean} untested
-   */
   place(cs, view, text, labelKey, fills, untested) {
     const ui = view.ui, run = ui.run;
     const step = run.steps[run.i];
@@ -258,9 +245,8 @@ export const PARTS = {
 
   /* R2: start a script at step `at` (1-based); `counted` when its start and that step were already counted (R7) */
   /**
-   * @param {string | null} version a version's id; null is the latest approved
-   * @param {number | string} at the step to start at, 1-based
-   * @param {boolean} counted
+   * version: a version's id; null is the latest approved
+   * at: the step to start at, 1-based
    */
   async begin(cs, view, script, version, at, counted) {
     const ui = view.ui, P = view.parts;
@@ -308,7 +294,6 @@ export const PARTS = {
   },
 
   /* R2: the scripts that start on `screen` (`wizardsat`), the member's own drafts among them */
-  /** @param {string | null | undefined} screen */
   async marksFor(cs, view, screen) {
     const ui = view.ui;
     if (!screen) return;
@@ -394,7 +379,7 @@ export const guide = {
   ring(cs, view) { if (view.ui.run && !view.ui.run.loading) view.parts.ringStep(cs, view); },
 
   /* the guide's own controls (`data-guide`), none of which sends an act */
-  /** @param {string} what the control's `data-guide` */
+  /** what: the control's `data-guide` */
   control(cs, view, what, d) {
     const ui = view.ui, P = view.parts, run = ui.run, ids = P.ids();
     const data = d || {};
