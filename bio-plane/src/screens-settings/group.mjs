@@ -40,8 +40,8 @@ export const group = {
 
   render(cs, view) {
     const W = cs.w, E = cs.esc, S = "screen.group.";
-    const T = (k, f) => String(W(k, f)).replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => ({ amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" }[e]));
-    const D = (iso) => String(cs.date(iso, { year: true })).replace(/<[^>]*>/g, "").replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => ({ amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" }[e]));
+    const T = (k, f) => String(W(k, f)).replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => (e === "amp" ? "&" : e === "lt" ? "<" : e === "gt" ? ">" : e === "quot" ? '"' : "'"));
+    const D = (iso) => String(cs.date(iso, { year: true })).replace(/<[^>]*>/g, "").replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => (e === "amp" ? "&" : e === "lt" ? "<" : e === "gt" ? ">" : e === "quot" ? '"' : "'"));
     const me = view.me || {};
     const admin = me.administer === true;
     const data = view.data || {};
@@ -66,6 +66,10 @@ export const group = {
     const out = [cs.title()];
     if (!admin) out.push(`<p class="mk-note">${W(S + "admins")}</p>`);
     // a section that holds nothing is not drawn (R28)
+    /**
+     * @param {string} titleKey the section's heading, a word key
+     * @param {string} [help] its explanation, a word key
+     */
     const section = (titleKey, inner, help) => { if (inner) out.push(cs.sec(titleKey, inner, help ? { help } : undefined)); };
 
     // the name and the logo
@@ -110,6 +114,7 @@ export const group = {
         const address = wk && claim.domain ? "https://" + claim.domain + wk.path : "";
         const steps = [["step1"], ["step2", folder && { folder: { html: `<code>${E(folder)}</code>` } }], ["step3"], ["step4", address && { address: { html: `<code>${E(address)}</code>` } }], ["step5"]]
           .filter(([k, fills]) => (k !== "step2" && k !== "step4") || fills);
+        /** @param {string} kind the refusal, written out */
         const gap = (kind) => `<div class="cs-gap" data-gap="${kind === "undetermined" ? "undetermined" : "refused"}" data-state="${kind}"><span>${W(F + "refused." + kind)}</span></div>`;
         h += `<details class="mk-details" data-domainfile><summary>${W(F + "summary")}</summary><p class="mk-small">${W(F + "what")}</p>`
           + (wk ? `<div class="cs-sheet"><b class="mk-small">${E(fname)}</b><pre class="mk-small" data-domainfile-text>${E(text)}</pre><div class="mk-acts">${String(cs.save(fname, text, { label: F + "download" }) || "")}${String(cs.copy(text, { label: "shell.copy" }) || "")}</div></div>` : "")
@@ -155,6 +160,7 @@ export const group = {
       const distinct = new Set(zf.map((f) => f.governs.value));
       const tzOptions = (cur) => [...ZONES, ...(cur && ZONES.indexOf(cur) < 0 ? [cur] : [])].map((z) => ({ value: z, text: zoneName(z) }));
       // one correction: the zone chosen by name, how and where it was checked (both required by the owner), sent on the team's own path (local-facts R21)
+      /** @param {number} i the form's slot */
       const form = (i, f, cur) => !admin ? "" : `${cs.choice("gr-tz" + i, S + "timezone", tzOptions(cur), { value: cur || ZONES[0] })}${cs.field("gr-tz-how" + i, S + "timezone.how", { help: S + "timezone.how.help", autocomplete: "off" })}${cs.field("gr-tz-src" + i, S + "timezone.source", { help: S + "timezone.source.help", autocomplete: "off" })}${A("factconfirm", { data: { path: "@team/time_zone", slot: String(i) } })}`;
       // D-B1: a zone the team itself stated governs (R21), whatever the places say; the correction is always made on the team's own path
       const tz = data.teamzone && data.teamzone.state === "ok" && data.teamzone.value && data.teamzone.value.governs && data.teamzone.value.governs.origin === "corrected" && typeof data.teamzone.value.governs.value === "string" ? data.teamzone.value.governs.value : null;
@@ -231,6 +237,10 @@ export const group = {
       else h += `<p class="mk-note">${W(S + "export.refused.founder")} ${W(S + "export.refused.next")}</p>`;
       // C85: the copy just taken, offered as a file and its counts labelled; it lives in the page's memory for the sitting and is drawn nowhere
       // each count is drawn with its own label, one or many (C85), a zero as any other; the tables follow the sentence after a comma
+      /**
+       * @param {string} one the label for one, a word key
+       * @param {string} other the label for any other count, a word key
+       */
       const count = (n, one, other) => (Number(n) === 1 ? W(one) : W(other, { n: String(Number(n) || 0) }));
       const copy = ui.copy || null;
       if (copy) {
@@ -310,8 +320,8 @@ export const group = {
       },
       done(view, answer, cs) {
         const id = (view.ui && view.ui.tzValue) || "";
-        const named = (z) => { const ZN = { "America/Los_Angeles": 1, "America/Denver": 1, "America/Phoenix": 1, "America/Chicago": 1, "America/New_York": 1, "America/Anchorage": 1, "Pacific/Honolulu": 1 }; if (ZN[z]) return cs.w("label.timezones." + z); let g = ""; try { const p = new Intl.DateTimeFormat("en", { timeZone: z, timeZoneName: "longGeneric" }).formatToParts(new Date()).find((x) => x.type === "timeZoneName"); g = p ? p.value : ""; } catch (e) { g = ""; } const c = String(z).split("/").pop().replace(/_/g, " "); return g ? g + " (" + c + ")" : c; };
-        cs.set("tzSaved", String(named(id)).replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => ({ amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" }[e])));
+        const named = (z) => { const ZN = ["America/Los_Angeles", "America/Denver", "America/Phoenix", "America/Chicago", "America/New_York", "America/Anchorage", "Pacific/Honolulu"]; if (ZN.indexOf(z) >= 0) return cs.w("label.timezones." + z); let g = ""; try { const p = new Intl.DateTimeFormat("en", { timeZone: z, timeZoneName: "longGeneric" }).formatToParts(new Date()).find((x) => x.type === "timeZoneName"); g = p ? p.value : ""; } catch (e) { g = ""; } const c = String(z).split("/").pop().replace(/_/g, " "); return g ? g + " (" + c + ")" : c; };
+        cs.set("tzSaved", String(named(id)).replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => (e === "amp" ? "&" : e === "lt" ? "<" : e === "gt" ? ">" : e === "quot" ? '"' : "'")));
       } },
     // the image's own bytes as the request's body, a PNG or a JPEG (instance-setup R84)
     { op: "grouplogoset", rereads: ["identity"],

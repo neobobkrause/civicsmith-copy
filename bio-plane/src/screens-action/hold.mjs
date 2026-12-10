@@ -17,26 +17,28 @@ export const hold = Object.freeze({
       ? view.data.projects.value.bundles : [];
     const id = view.data.action && view.data.action.state === "ok" && view.data.action.value ? view.data.action.value.project : null;
     const hit = id ? rows.find(function (b) { return b.bundle_id === id; }) : null;
-    return hit ? { project: { id: id, title: hit.title || id } } : {};
+    if (hit) return { project: { id: id, title: hit.title || id } };
+    return {};
   },
 
   reads: function (view) {
-    const r = {
-      due: { op: "holdsdue", query: { limit: "500" }, empty: function () { return false; } },
-      roster: { op: "projectlist", query: {}, empty: function () { return false; } },
-      projects: { op: "list", query: { type: "project", limit: "500" } },
-    };
+    const due = { op: "holdsdue", query: { limit: "500" }, empty: function () { return false; } };
+    const roster = { op: "projectlist", query: {}, empty: function () { return false; } };
+    const projects = { op: "list", query: { type: "project", limit: "500" } };
     // R32 (action-holds R22): the places that hold a hold are those `holdsplaced` states `in_place` (`holdsdue` lists only what has none)
-    r.held = { op: "holdsplaced", query: { limit: "500" } };
+    const held = { op: "holdsplaced", query: { limit: "500" } };
     // R32: what releasing the place chosen would restart, read before the release is asked (action-holds R6): the placing body, `from` included
     const at = view.ui && view.ui.releaseFor ? view.parts.placeIn(view.ui.releaseFor) : null;
-    if (at && (at.target || at.project)) {
-      const q = at.target ? { target: at.target, ord: String(at.ord) } : { project: at.project };
-      if (at.from) q.from = JSON.stringify(at.from);
-      r.preview = { op: "actionholdpreview", query: q };
-    }
-    if (/^ACTN-/.test(String(view.subject || ""))) r.action = { op: "action", query: { id: view.subject } };
-    return r;
+    const q = !(at && (at.target || at.project)) ? null
+      : at.target ? (at.from ? { target: at.target, ord: String(at.ord), from: JSON.stringify(at.from) } : { target: at.target, ord: String(at.ord) })
+        : at.from ? { project: at.project, from: JSON.stringify(at.from) } : { project: at.project };
+    const preview = q ? { op: "actionholdpreview", query: q } : null;
+    const action = /^ACTN-/.test(String(view.subject || "")) ? { op: "action", query: { id: view.subject } } : null;
+    // each read in the order named above; the preview and the action only where they are asked
+    if (preview && action) return { due: due, roster: roster, projects: projects, held: held, preview: preview, action: action };
+    if (preview) return { due: due, roster: roster, projects: projects, held: held, preview: preview };
+    if (action) return { due: due, roster: roster, projects: projects, held: held, action: action };
+    return { due: due, roster: roster, projects: projects, held: held };
   },
 
   parts: {
@@ -50,6 +52,7 @@ export const hold = Object.freeze({
       return null;
     },
     // R32: a place held in the page, as the choice carries it
+    /** @param {unknown} v the choice's value, as the page holds it */
     placeIn: function (v) { try { const p = JSON.parse(String(v || "")); return p && typeof p === "object" ? p : null; } catch (e) { return null; } },
     // R32 (action-holds R22): each place a row of `holdsplaced` states `in_place` is released as it was placed: the place (`{target, ord}` or
     // `{project}`) with each distinct `from` it was placed from, one choice each
@@ -57,8 +60,10 @@ export const hold = Object.freeze({
       if (!m || m.hold !== "in_place" || !m.place) return [];
       const place = m.place.target ? { target: m.place.target, ord: Number(m.place.ord) } : m.place.project ? { project: m.place.project } : null;
       if (!place) return [];
-      const froms = [], seen = {};
-      (Array.isArray(m.from) ? m.from : []).forEach(function (f) { const k = JSON.stringify(f); if (f && !seen[k]) { seen[k] = true; froms.push(f); } });
+      // each distinct `from` once, in order; a key is a value's JSON text, never an inherited object name
+      /** @type {Set<string>} */
+      const seen = new Set();
+      const froms = (Array.isArray(m.from) ? m.from : []).filter(function (f) { const k = JSON.stringify(f); if (f && !seen.has(k)) { seen.add(k); return true; } return false; });
       return froms.length ? froms.map(function (f) { return Object.assign({}, place, { from: f }); }) : [place];
     },
     // C94 (R56): the member who marked it, by her handle
@@ -68,6 +73,12 @@ export const hold = Object.freeze({
   render: function (cs, view) {
     const P = view.parts;
     const head = P.readOnly(cs, "screen.hold.name") + cs.title(null) + '<p class="mk-sub">' + cs.w("screen.hold.sub1") + " " + cs.w("screen.hold.sub2") + "</p>";
+    /**
+     * @param {string} titleKey the section's heading, a word key
+     * @param {string} inner what it holds, HTML
+     * @param {string} k1 the tip's first sentence, a word key
+     * @param {string} k2 its second, a word key
+     */
     const twoTips = function (titleKey, inner, k1, k2) {
       return '<section class="cs-section"><h2 tabindex="0" data-level="2" data-tip="' + cs.esc(cs.w(k1) + " " + cs.w(k2)) + '">' + cs.w(titleKey) + "</h2>" + inner + "</section>";
     };
@@ -99,6 +110,7 @@ export const hold = Object.freeze({
       }).concat(counsel.map(function (p) { return { value: JSON.stringify({ project: p.id }), text: p.name || p.id }; }));
       const pre = options.find(function (o) { const ar = o.m && o.m.arrived ? o.m.arrived : {}; return subject && (ar.action === subject || ar.docket_entry === subject); });
       const others = projects.map(function (b) { return { value: b.bundle_id, text: b.title || b.bundle_id, on: false }; });
+      /** @param {string} k a word key, written out */
       const helpOf = function (k) { return '<p class="mk-small">' + cs.w(k) + "</p>"; };
       const place = options.length ? cs.sec("screen.hold.for.label", cs.choice("hold-for", "screen.hold.for.label", options, { value: pre ? pre.value : options[0].value })
         + helpOf("screen.hold.for.help1") + helpOf("screen.hold.for.help2")
@@ -122,8 +134,11 @@ export const hold = Object.freeze({
       // releasing a hold: the place, the member's reason; what will start being deleted again is said first (R6). The places are those that
       // hold a hold now (`holdsplaced`'s `in_place`), the counsel matters, and what still wants a hold (to state that none is needed)
       const heldRows = view.data.held && view.data.held.state === "ok" && view.data.held.value && Array.isArray(view.data.held.value.items) ? view.data.held.value.items : [];
+      /** @param {unknown} at an instant a row states */
       const dayOf = function (at) { return at ? String(cs.date(at)).replace(/<[^>]*>/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&") : ""; };
+      /** @type {{value: string, text: string}[]} */
       const kept = [];
+      /** @param {{value: string, text: string}} o a place as the choice carries it, and its words */
       const offer = function (o) { if (!kept.some(function (k) { return k.value === o.value; })) kept.push(o); };
       heldRows.forEach(function (m) {
         P.heldPlacesOf(m).forEach(function (at) {
@@ -154,9 +169,10 @@ export const hold = Object.freeze({
         let place = null;
         try { place = JSON.parse(String(cs.value("hold-for") || "")); } catch (e) { place = null; }
         if (!place) return null;
-        const body = Object.assign({}, place, { hold: "in_place", reason: String(cs.value("hold-reason") || "").trim() });
+        const reason = String(cs.value("hold-reason") || "").trim();
         const more = cs.value("hold-projects");
-        if (Array.isArray(more) && more.length) body.projects = more;
+        const body = Array.isArray(more) && more.length ? Object.assign({}, place, { hold: "in_place", reason: reason, projects: more })
+          : Object.assign({}, place, { hold: "in_place", reason: reason });
         return { body: body };
       },
       rereads: ["due", "held"],
@@ -196,8 +212,11 @@ export const holdNotice = Object.freeze({
       ? view.data.projects.value.bundles : [];
     let place = null;
     try { place = JSON.parse(decodeURIComponent(String(view.subject || ""))); } catch (e) { place = null; }
-    const hit = place && place.project ? rows.find(function (b) { return b.bundle_id === place.project; }) : null;
-    return hit ? { project: { id: place.project, title: hit.title || place.project } } : {};
+    // the subject is the place `hold` wrote into its link (an object, or nothing the screen reads); its project read once
+    const id = place && typeof place === "object" && "project" in place ? place.project : null;
+    const hit = id ? rows.find(function (b) { return b.bundle_id === id; }) : null;
+    if (hit) return { project: { id: id, title: hit.title || id } };
+    return {};
   },
 
   reads: function (view) {
@@ -219,6 +238,7 @@ export const holdNotice = Object.freeze({
     if (!place) return head + '<p class="cs-state" data-state="empty">' + cs.w("shell.unavailable.nothing") + "</p>";
     // a project list that failed to read is drawn as failed (the path's project step names it)
     const listed = view.data.projects && view.data.projects.state === "failed" ? cs.state("projects") : "";
+    /** @param {string} k a word key, written out */
     const twoHelp = function (k) { return '<p class="mk-small">' + cs.w(k) + "</p>"; };
     const prepared = view.ui.notice || null;
     const helpSent = view.reachable ? cs.act("writinghelp", { data: { field: "account", id: "hold-account", forop: "holdnoticesent" } }) : "";

@@ -8,7 +8,7 @@ import { REVIEW_COPY_FILE } from "./review-copy-file.mjs";
 
 export const REVIEW_COPY = Object.freeze({
   id: "review-copy",
-  parts: Object.freeze({ ...PARTS, ...REVIEW_COPY_FILE }),
+  parts: Object.freeze({ ...PARTS, stampOf: REVIEW_COPY_FILE.stampOf, fileName: REVIEW_COPY_FILE.fileName, stampedFile: REVIEW_COPY_FILE.stampedFile }),
 
   reads: function (view) {
     if (!view.parts.subject(view, 1)) return {}; // K3171: no subject in the address, no subject read
@@ -43,7 +43,7 @@ export const REVIEW_COPY = Object.freeze({
     if (!chosen) {
       // R64 (I-29): beside "There is no draft to share yet", the door that makes one: the case editor
       out.push(cs.state("drafts", function () { return ""; }, { empty: "screen.review-copy.nodraft" }));
-      if (d && d.state === "empty") out.push('<p><a class="cs-btn" data-tone="quiet" data-nodraft-go href="/app/case-editor/' + encodeURIComponent(String(view.subject || "").split("/")[0]) + '" data-nav>' + cs.w("screen.review-copy.nodraft.go") + "</a></p>");
+      if (d && d.state === "empty") out.push('<p><a class="cs-btn" data-tone="quiet" data-nodraft-go href="/app/case-editor/' + encodeURIComponent(String(view.subject || "").split("/")[0] || "") + '" data-nav>' + cs.w("screen.review-copy.nodraft.go") + "</a></p>");
       return out.join("");
     }
     out.push(P.editionsLine(cs, view, chosen));
@@ -85,6 +85,7 @@ export const REVIEW_COPY = Object.freeze({
     // R40 (A81): "Save as a file": the warning, what the file carries, the one box, and the file handed over to save
     if (view.ui.export) {
       const done = view.ui.exported || null;
+      /** @param {string} text */
       const row = function (text) { return cs.row("", text, ""); };
       out.push(cs.sec("screen.review_copy.save.this.copy.as.a", '<div class="cs-gap" data-gap="refused" data-recall><span><b>' + cs.w("screen.review_copy.a.file.can.t.be") + "</b> "
         + cs.w("screen.review_copy.once.it.leaves.your.device") + " " + cs.w("screen.review_copy.stopping.the.sharing.of.a") + " " + cs.w("screen.review_copy.if.what.you.need.is") + "</span></div>"));

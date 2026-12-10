@@ -41,7 +41,7 @@ test("R64 the Standard page draws 'Whom it binds, and until when' with its one h
   assert.ok(text.includes(word("screen.standard.binds.head")), "the section");
   const head = main(p).querySelectorAll("h2").find((h) => h.textContent === word("screen.standard.binds.head"));
   /* the kit draws a help as the head's tip, its HTML escapes included */
-  const tip = head ? String(head.getAttribute("data-tip")).replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => ({ amp: "&", lt: "<", gt: ">", quot: "\"", "#39": "'" }[e])) : "";
+  const tip = head ? String(head.getAttribute("data-tip")).replace(/&(amp|lt|gt|quot|#39);/g, (m, /** @type {"amp" | "lt" | "gt" | "quot" | "#39"} */ e) => ({ amp: "&", lt: "<", gt: ">", quot: "\"", "#39": "'" }[e])) : "";
   assert.ok(head && tip.includes(word("screen.standard.binds.help")), "its one help line, under the head");
   assert.ok(!text.includes(word("screen.standard.binds.help")), "once: not again in the body");
   for (const op of ["standardinforcethrough", "standardadoption", "standardimpose", "standardbenchmark"]) {

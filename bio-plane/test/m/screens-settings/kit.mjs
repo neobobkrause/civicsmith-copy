@@ -12,21 +12,62 @@ import { boot, ok, pending, silent, counted } from "../interface-shell/harness.m
 import { decode } from "../interface-shell/dom.mjs";
 import { SCREENS } from "../../../src/screens-settings/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
+/** @import { WordVars } from '../../../src/setup-words/index.mjs' */
 export { SCREENS };
 
 // ---- reading HTML ----
 
+/** @typedef {{[name: string]: string}} Attrs an element's attributes, by lower-case name */
+/**
+ * The root of a tree `html` reads.
+ * @typedef {Object} Root
+ * @property {"#root"} tag
+ * @property {Attrs} attrs
+ * @property {Node[]} children
+ * @property {undefined} [parent]
+ * @property {undefined} [text]
+ */
+/**
+ * An element of a tree `html` reads.
+ * @typedef {Object} El
+ * @property {string} tag
+ * @property {Attrs} attrs
+ * @property {Node[]} children
+ * @property {El | Root} parent
+ * @property {undefined} [text]
+ */
+/**
+ * A text node of a tree `html` reads, unescaped.
+ * @typedef {Object} TextNode
+ * @property {string} text
+ * @property {El | Root} parent
+ * @property {undefined} [tag]
+ * @property {undefined} [attrs]
+ * @property {undefined} [children]
+ */
+/** @typedef {El | TextNode} Node a child in a tree */
+/** @typedef {El | Root} Parent a node that holds children */
+/** @typedef {{children: Node[]}} Holder anything holding children: a node, or a stand-in for one not drawn */
+/** @typedef {{[fill: string]: string | number}} Fills a word's fills, by name */
+
+/** @type {Set<string>} */
 const VOID = new Set(["area", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"]);
+/** @type {{[name: string]: string}} */
 const ENT = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", "#39": "'", nbsp: " " };
+/** @param {unknown} s @returns {string} */
 export const unescape = (s) => String(s).replace(/&(#\d+|#x[0-9a-f]+|[a-z]+);/gi, (m, e) => {
   if (ENT[e] !== undefined) return ENT[e];
   if (e[0] === "#") return String.fromCodePoint(e[1] === "x" || e[1] === "X" ? parseInt(e.slice(2), 16) : Number(e.slice(1)));
   return m;
 });
 
-/** An HTML string as `{tag: "#root", children}`; each element `{tag, attrs, children, parent}`, each text `{text}`. */
+/** An HTML string as `{tag: "#root", children}`; each element `{tag, attrs, children, parent}`, each text `{text}`.
+ * @param {string} s
+ * @returns {Root} */
 export function html(s) {
+  /** @type {Root} */
   const root = { tag: "#root", attrs: {}, children: [] };
+  /** @type {Parent} */
   let cur = root;
   const re = /<!--[\s\S]*?-->|<\/([a-zA-Z][\w-]*)\s*>|<([a-zA-Z][\w-]*)((?:\s+[^\s=>/]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?)*)\s*(\/?)>|([^<]+)|(<)/g;
   let m;
@@ -34,14 +75,19 @@ export function html(s) {
     if (m[1]) {
       const tag = m[1].toLowerCase();
       let c = cur;
-      while (c !== root && c.tag !== tag) c = c.parent;
-      if (c === root) throw new Error(`a closing </${tag}> with no element open`);
-      cur = c.parent;
+      // only the root has no parent
+      while (c.parent && c.tag !== tag) c = c.parent;
+      const up = c.parent;
+      if (!up) throw new Error(`a closing </${tag}> with no element open`);
+      cur = up;
     } else if (m[2]) {
       const tag = m[2].toLowerCase();
+      /** @type {Attrs} */
       const attrs = {};
-      for (const a of m[3].matchAll(/([^\s=>/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g))
-        attrs[a[1].toLowerCase()] = unescape(a[2] ?? a[3] ?? a[4] ?? "");
+      // the attributes' group always takes part where a tag does, and each attribute's name
+      for (const a of (m[3] ?? "").matchAll(/([^\s=>/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g))
+        attrs[(a[1] ?? "").toLowerCase()] = unescape(a[2] ?? a[3] ?? a[4] ?? "");
+      /** @type {El} */
       const el = { tag, attrs, children: [], parent: cur };
       cur.children.push(el);
       if (!VOID.has(tag) && !m[4]) cur = el;
@@ -52,16 +98,35 @@ export function html(s) {
   return root;
 }
 
+/** Every node under `n`, in document order.
+ * @param {Holder} n
+ * @returns {Generator<Node>} */
 export function* walk(n) { for (const c of n.children || []) { yield c; if (c.tag) yield* walk(c); } }
-export const all = (n, pred) => [...walk(n)].filter((c) => c.tag && pred(c));
+/** The elements under `n` that `pred` takes.
+ * @param {Holder} n
+ * @param {(e: El) => unknown} pred
+ * @returns {El[]} */
+export const all = (n, pred) => [...walk(n)].flatMap((c) => (c.tag !== undefined && c.tag && pred(c) ? [c] : []));
+/** A node's text, its children's joined.
+ * @param {Node | Root | {children: Node[], text?: undefined}} n
+ * @returns {string} */
 export const textOf = (n) => (n.text !== undefined ? n.text : (n.children || []).map(textOf).join(""));
+/** @param {string} s @returns {string} */
 export const squash = (s) => s.replace(/\s+/g, " ").trim();
 /** Every non-blank text node, trimmed. */
-export const texts = (n) => [...walk(n)].filter((c) => c.text !== undefined && c.text.trim()).map((c) => squash(c.text));
+export const texts = (/** @type {Holder} */ n) => [...walk(n)].flatMap((c) => (c.text !== undefined && c.text.trim() ? [squash(c.text)] : []));
+/** The buttons of acts under `n`. @param {Holder} n */
 export const acts = (n) => all(n, (e) => e.tag === "button" && e.attrs["data-act"]);
+/** The acts' ops under `n`, once each, sorted. @param {Holder} n */
 export const actOps = (n) => [...new Set(acts(n).map((e) => e.attrs["data-act"]))].sort();
+/** The fields under `n`. @param {Holder} n */
 export const fields = (n) => all(n, (e) => ["input", "textarea", "select"].includes(e.tag));
-export const ancestor = (e, pred) => { for (let p = e.parent; p; p = p.parent) if (p.tag && pred(p)) return p; return null; };
+/** The nearest element above `e` that `pred` takes, else null. The root is never one: no test of this module looks for it, every
+ *  predicate here being a tag, a class or an element found under the root.
+ * @param {Node} e
+ * @param {(p: El) => unknown} pred
+ * @returns {El | null} */
+export const ancestor = (e, pred) => { for (let /** @type {Parent | undefined} */ p = e.parent; p; p = p.parent) if (p.parent && p.tag && pred(p)) return p; return null; };
 
 // ---- the words ----
 
@@ -70,21 +135,27 @@ const ROWS = new Map(wordsOf(SCREENS));
 export const WORDS = ROWS;
 /** A word as the shell's `w(key, fills)` draws it (R5, R70): `setup-words`' `word`, which throws for a key the list lacks and for a
  *  `{name}` the fills do not fill, each fill escaped. */
+/** @param {string} key @param {WordVars} [fills] @returns {string} */
 export function w(key, fills = {}) {
   used.add(key);
   return esc(word(key, fills));
 }
+/** @type {Set<string>} */
 const used = new Set();
 export const usedKeys = () => new Set(used);
 export const resetUsed = () => used.clear();
-export const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+/** @param {unknown} s @returns {string} */
+export const esc = (s) => String(s).replace(/[&<>"']/g, (c) => (c === "&" ? "&amp;" : c === "<" ? "&lt;" : c === ">" ? "&gt;" : c === '"' ? "&quot;" : "&#39;"));
 /** A word's text with its fills, as a drawn text node reads it (unescaped), for comparison. */
+/** @param {string} key @param {WordVars} [fills] @returns {string} */
 export const said = (key, fills = {}) => squash(unescape(w(key, fills)));
 /** A word's text, unescaped, for a fill (the kit's `t`). */
+/** @param {string} key @param {WordVars} [fills] @returns {string} */
 export const t = (key, fills = {}) => unescape(w(key, fills));
 const MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
 /** A date as the shell draws it (its R6): `date.daymonthyear` with `date.month.*`. */
-export const day = (iso) => { const [y, m, d] = String(iso).slice(0, 10).split("-").map(Number); return said("date.daymonthyear", { day: String(d), month: t("date.month." + MONTHS[m - 1]), year: String(y) }); };
+/** @param {unknown} iso @returns {string} */
+export const day = (iso) => { const [y, m, d] = String(iso).slice(0, 10).split("-").map(Number); return said("date.daymonthyear", { day: String(d), month: t("date.month." + MONTHS[Number(m) - 1]), year: String(y) }); };
 
 // ---- the served page, over the shell's harness ----
 
@@ -98,6 +169,7 @@ function toResponse(a) {
   return { status: 200, json: a };
 }
 
+/** @param {string} id */
 export const screen = (id) => SCREENS.find((s) => s.id === id);
 
 /** Boots the page at `/app/<id>[/<subject>]` as `me`, over `table` (op → answer or `(query, body) => answer`).
@@ -117,7 +189,7 @@ export async function open(id, { me, table = {}, subject = null, reachable = fal
     plane.whoami = ok({ ...me, session: true });
     if (words) plane.interfacewords = ok({ ok: true, language: "en", words });
   }
-  const b = await boot({ screens, plane, ...(door ? { door: counted(door.door), session: door.session } : {}), path: "/app/" + id + (subject !== null ? "/" + encodeURIComponent(subject) : "") });
+  const b = await boot({ screens, plane, ...(door ? { door: counted(door.door), session: door.session, now: door.now } : {}), path: "/app/" + id + (subject !== null ? "/" + encodeURIComponent(subject) : "") });
   await b.settle(80);
   const main = () => b.doc.getElementById("cs-main");
   // the shell's own reads, `bootstrap` among them (sent once, public, for the test-instance band; interface-shell R36). The shell exports
@@ -194,6 +266,7 @@ export async function open(id, { me, table = {}, subject = null, reachable = fal
 }
 
 const TEXT_KEY = new Map();
+/** @param {string} text */
 function keyOf(text) {
   if (!TEXT_KEY.size) for (const [k, en] of WORDS) if (!/\{\w+\}/.test(en) && !TEXT_KEY.has(en)) TEXT_KEY.set(en, k);
   return TEXT_KEY.get(text) || null;
@@ -202,21 +275,25 @@ function keyOf(text) {
 // ---- what the page drew ----
 
 /** A row the shell's `cs.rows` drew (its R19), by its key: the row, and its panel (the next row, `cs-panel`). */
+/** @param {Holder} tree @param {unknown} key @param {unknown} [name] @returns {El | null} */
 export function rowOf(tree, key, name = key) {
   const b = all(tree, (e) => e.attrs["data-shell"] === "row" && e.attrs["data-id"] === String(key))[0];
   if (b) return ancestor(b, (e) => e.tag === "tr");
   // a row with no acts has no button: found by its first cell, its name
   return all(tree, (e) => e.tag === "tr" && /cs-r\b/.test(e.attrs.class || "") && squash(decode(textOf(e.children.filter((c) => c.tag)[0] || { children: [] }))) === String(name))[0] || null;
 }
+/** @param {Holder} tree @param {unknown} key @returns {El | {tag: string, attrs: Attrs, children: Node[]}} */
 export function panelOf(tree, key) {
   const r = rowOf(tree, key);
   if (!r) return { tag: "tr", attrs: {}, children: [] };
-  const sib = r.parent.children.filter((c) => c.tag);
+  const sib = r.parent.children.flatMap((c) => (c.tag !== undefined && c.tag ? [c] : []));
   const next = sib[sib.indexOf(r) + 1];
   return next && /cs-panel/.test(next.attrs.class || "") ? next : { tag: "tr", attrs: {}, children: [] };
 }
 /** Whether the main area says a word, filled (its text, as the member reads it). */
+/** @param {string} key @param {WordVars} [fills] */
 export const has = (o, key, fills) => { if (!o.text.includes(said(key, fills))) throw new Error(`not drawn: ${key} "${said(key, fills)}"`); };
+/** @param {string} key @param {WordVars} [fills] */
 export const lacks = (o, key, fills) => { if (o.text.includes(said(key, fills))) throw new Error(`drawn: ${key}`); };
 
 /** The ops the design's registry lists for a screen (an owed act by the op it owes): the owner's declaration of a screen's acts (N1073). */

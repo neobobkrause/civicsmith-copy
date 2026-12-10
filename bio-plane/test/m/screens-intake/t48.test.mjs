@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { checkClasses } from "../../../src/interface-shell/index.mjs";
 import { ASSET_FILES } from "../../../src/interface-assets/index.mjs";
 import { SCREENS } from "../../../src/screens-intake/index.mjs";
-import { openWorld, members, html, text, main, btn, fill, press, ok, refused, word, says } from "./page.mjs";
+import { openWorld, members, html, text, main, btn, fill, press, ok, refused, word, says, SHELL_SCREENS } from "./page.mjs";
 import { pending } from "../interface-shell/harness.mjs";
 import { makeZip } from "../../make-zip.mjs";
 
@@ -42,7 +42,7 @@ const ZEROS = [["screen.archive.sum.filed", { count: 0 }], ["screen.archive.sum.
                ["screen.held.archive.notfiled", { count: 0 }]];
 
 test("R17 the module's real SCREENS compose under interface-shell R56", () => {
-  assert.equal(checkClasses(SCREENS, null, ""), true);
+  assert.equal(checkClasses(SHELL_SCREENS, null, ""), true);
 });
 
 test("R17 no cs-form, no bare label with help; every field is cs.field", async () => {

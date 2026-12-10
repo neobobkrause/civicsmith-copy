@@ -26,9 +26,10 @@ export const DOMAINFILE = Object.freeze(["summary", "what", "download", "steps",
   "refused.summary", "refused.malformed", "refused.absent", "refused.mismatched", "refused.undetermined", "refused.notadmin"]
   .map((k) => "screen.domainfile." + k));
 
+/** @param {string} screen @param {string[]} ops */
 const labels = (screen, ops) => ops.flatMap((op) => [`act.${op}.label.${screen}`, `act.${op}.does`]);
 
-/** Per screen, every key it reads (interface-shell R5, R21). */
+/** Per screen, every key it reads (interface-shell R5, R21). @type {{readonly [screen: string]: readonly string[]}} */
 export const READS = Object.freeze({
   front: Object.freeze([...STATES, "screen.front.name", "screen.front.purpose",
     ...["published", "edition", "edition.nosigner", "untitled", "doorbell", "doorbell.what", "doorbell.go", "how", "how.what", "how.go",

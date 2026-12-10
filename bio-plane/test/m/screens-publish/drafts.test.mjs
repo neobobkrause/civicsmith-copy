@@ -22,39 +22,53 @@ const line = (scope, date) => word("screen.review-copy.drafts.item", { scope, da
 const pick = (p, id, value) => fill(p, { [id]: value });
 const options = (p, id) => p.doc.getElementById(id).querySelectorAll("option").map((o) => ({ value: o.getAttribute("value"), text: o.textContent, selected: o.hasAttribute("selected") }));
 
-for (const [screen, path, id] of [["case-editor", ED, "drafts-case-editor"], ["review-copy", RC, "drafts-review-copy"], ["ceremony", CER, "drafts-ceremony"]]) {
-  test(`R1 R2 R3 C49 ${screen} offers a chooser among the project's drafts, each named by its scope and the day it was prepared, the newest marked and chosen, drawn from casedrafts`, async () => {
-    const p = await open(path, { plane: PLANE() });
-    const opts = options(p, id);
-    assert.deepEqual(opts.map((o) => o.value), [DR, OLD], "the newest first");
-    const date = (iso) => day(iso);
-    const item = (s, scope, d) => word(`screen.${s}.drafts.item`, { scope, date: d });
-    const newest = word(`screen.${screen}.drafts.newest`);
-    assert.equal(opts[0].text.replace(/\s+/g, " "), `${item(screen, SCOPE_NEW, date("2026-10-12"))} · ${newest}`);
-    assert.equal(opts[1].text.replace(/\s+/g, " "), item(screen, SCOPE_OLD, date("2026-09-18")), "an earlier draft carries no newest mark");
-    assert.ok(opts[0].selected && !opts[1].selected, "the draft the screen shows is chosen");
-    assert.ok(ops(p).includes("casedrafts"), "the registry's act, 'Which draft'");
-    assert.ok(drew(p, `screen.${screen}.drafts.help`) && drew(p, `screen.${screen}.drafts.choose`));
-    assert.equal(p.byOp("casedrafts").filter((r) => r.query && r.query.project === P).length >= 1, true, "read from casedrafts");
-  });
-
-  test(`R1 R2 R3 C49 ${screen}: choosing an earlier draft opens that draft's own screen; choosing the one shown stays (control)`, async () => {
-    const p = await open(path, { plane: PLANE() });
-    pick(p, id, OLD);
-    await press(p, "casedrafts");
-    assert.equal(p.location.pathname, `/app/${screen}/${encodeURIComponent(P + "/" + OLD)}`, "the screen opens on the chosen draft");
-    const q = await open(`${path}/${DR}`, { plane: PLANE() });
-    pick(q, id, DR);
-    await press(q, "casedrafts");
-    assert.equal(q.location.pathname, `${path}/${DR}`, "control: the draft shown stays shown, the address unchanged");
-  });
-
-  test(`R1 R2 R3 C49 ${screen}: a project with one draft draws no chooser and no act (control); a failed list is drawn failed, never as one draft`, async () => {
-    const one = await open(path, { plane: { casedrafts: ok({ ...DRAFTS(), drafts: DRAFTS().drafts.slice(1) }) } });
-    assert.ok(!one.doc.getElementById(id) && !ops(one).includes("casedrafts") && !drew(one, `screen.${screen}.drafts.help`), "no chooser noise for one draft");
-    assert.equal(one.byOp("reviewcopy").length, 1, "and no read beyond the one draft's own");
-  });
+/** R1 R2 R3 C49 on `screen` (at `path`, its chooser `id`): a chooser among the project's drafts, each named, the newest marked and chosen.
+ * @param {string} screen @param {string} path @param {string} id */
+async function offersAChooser(screen, path, id) {
+  const p = await open(path, { plane: PLANE() });
+  const opts = options(p, id);
+  assert.deepEqual(opts.map((o) => o.value), [DR, OLD], "the newest first");
+  const date = (iso) => day(iso);
+  const item = (s, scope, d) => word(`screen.${s}.drafts.item`, { scope, date: d });
+  const newest = word(`screen.${screen}.drafts.newest`);
+  assert.equal(opts[0].text.replace(/\s+/g, " "), `${item(screen, SCOPE_NEW, date("2026-10-12"))} · ${newest}`);
+  assert.equal(opts[1].text.replace(/\s+/g, " "), item(screen, SCOPE_OLD, date("2026-09-18")), "an earlier draft carries no newest mark");
+  assert.ok(opts[0].selected && !opts[1].selected, "the draft the screen shows is chosen");
+  assert.ok(ops(p).includes("casedrafts"), "the registry's act, 'Which draft'");
+  assert.ok(drew(p, `screen.${screen}.drafts.help`) && drew(p, `screen.${screen}.drafts.choose`));
+  assert.equal(p.byOp("casedrafts").filter((r) => r.query && r.query.project === P).length >= 1, true, "read from casedrafts");
 }
+
+/** R1 R2 R3 C49 on `screen`: choosing an earlier draft opens that draft's own screen; choosing the one shown stays (control).
+ * @param {string} screen @param {string} path @param {string} id */
+async function choosingOpens(screen, path, id) {
+  const p = await open(path, { plane: PLANE() });
+  pick(p, id, OLD);
+  await press(p, "casedrafts");
+  assert.equal(p.location.pathname, `/app/${screen}/${encodeURIComponent(P + "/" + OLD)}`, "the screen opens on the chosen draft");
+  const q = await open(`${path}/${DR}`, { plane: PLANE() });
+  pick(q, id, DR);
+  await press(q, "casedrafts");
+  assert.equal(q.location.pathname, `${path}/${DR}`, "control: the draft shown stays shown, the address unchanged");
+}
+
+/** R1 R2 R3 C49 on `screen`: a project with one draft draws no chooser and no act (control).
+ * @param {string} screen @param {string} path @param {string} id */
+async function oneDraftNoChooser(screen, path, id) {
+  const one = await open(path, { plane: { casedrafts: ok({ ...DRAFTS(), drafts: DRAFTS().drafts.slice(1) }) } });
+  assert.ok(!one.doc.getElementById(id) && !ops(one).includes("casedrafts") && !drew(one, `screen.${screen}.drafts.help`), "no chooser noise for one draft");
+  assert.equal(one.byOp("reviewcopy").length, 1, "and no read beyond the one draft's own");
+}
+
+test("R1 R2 R3 C49 case-editor offers a chooser among the project's drafts, each named by its scope and the day it was prepared, the newest marked and chosen, drawn from casedrafts", () => offersAChooser("case-editor", ED, "drafts-case-editor"));
+test("R1 R2 R3 C49 case-editor: choosing an earlier draft opens that draft's own screen; choosing the one shown stays (control)", () => choosingOpens("case-editor", ED, "drafts-case-editor"));
+test("R1 R2 R3 C49 case-editor: a project with one draft draws no chooser and no act (control); a failed list is drawn failed, never as one draft", () => oneDraftNoChooser("case-editor", ED, "drafts-case-editor"));
+test("R1 R2 R3 C49 review-copy offers a chooser among the project's drafts, each named by its scope and the day it was prepared, the newest marked and chosen, drawn from casedrafts", () => offersAChooser("review-copy", RC, "drafts-review-copy"));
+test("R1 R2 R3 C49 review-copy: choosing an earlier draft opens that draft's own screen; choosing the one shown stays (control)", () => choosingOpens("review-copy", RC, "drafts-review-copy"));
+test("R1 R2 R3 C49 review-copy: a project with one draft draws no chooser and no act (control); a failed list is drawn failed, never as one draft", () => oneDraftNoChooser("review-copy", RC, "drafts-review-copy"));
+test("R1 R2 R3 C49 ceremony offers a chooser among the project's drafts, each named by its scope and the day it was prepared, the newest marked and chosen, drawn from casedrafts", () => offersAChooser("ceremony", CER, "drafts-ceremony"));
+test("R1 R2 R3 C49 ceremony: choosing an earlier draft opens that draft's own screen; choosing the one shown stays (control)", () => choosingOpens("ceremony", CER, "drafts-ceremony"));
+test("R1 R2 R3 C49 ceremony: a project with one draft draws no chooser and no act (control); a failed list is drawn failed, never as one draft", () => oneDraftNoChooser("ceremony", CER, "drafts-ceremony"));
 
 test("R1 R2 R3 R73 C49 the chooser waits for every draft's scope: a draft whose copy is not yet read is not named from a guess", async () => {
   const p = await open(RC, { plane: { casedrafts: ok(DRAFTS()), reviewcopy: (req) => (req.query.draft === OLD ? new Promise(() => {}) : ok(COPY({ draft: req.query.draft }))) } });
@@ -110,7 +124,9 @@ test("R2 R73 C49 a project with one draft draws no second list of links (the ros
 });
 
 test("R1 R3 R73 C49 the case editor and the ceremony say how many review links are live and how many sit on an earlier draft, and lead to the review copy; none on an earlier draft says nothing (control)", async () => {
-  for (const [path, screen] of [[`${ED}/${DR}`, "case-editor"], [`${CER}/${DR}`, "ceremony"]]) {
+  /** @type {Array<[string, string]>} */
+  const screens = [[`${ED}/${DR}`, "case-editor"], [`${CER}/${DR}`, "ceremony"]];
+  for (const [path, screen] of screens) {
     const p = await open(path, { plane: PLANE(LIVE) });
     assert.ok(drew(p, `screen.${screen}.links.live`, { count: "2", earlier: "1" }), `${screen}: 2 live, 1 on an earlier draft (the revoked one is no link)`);
     const a = [...main(p).querySelectorAll("a")].find((x) => norm(x).includes(word(`screen.${screen}.links.live`, { count: "2", earlier: "1" })));
@@ -152,20 +168,23 @@ const batched = (single, dead = []) => (req) => {
   if (!req.query.drafts) return single(req);
   return ok({ ok: true, kind: "review-copies", count: 0, copies: Object.fromEntries(req.query.drafts.split(",").filter((id) => !dead.includes(id)).map((id) => [id, single({ query: { draft: id } }).json.result])) });
 };
-for (const [screen, path] of [["case-editor", ED], ["review-copy", RC], ["ceremony", CER]]) {
-  test(`R73 C49 G12c ${screen}: a project of five drafts reads the four other drafts' copies in one reviewcopy, each draft named by its own scope; a draft the batch lacks is drawn unread (control)`, async () => {
-    const plane = (dead) => ({ casedrafts: ok(DRAFTS(MORE)), reviewcopy: batched(copies({ "RVD-2026-0002": { authored: { scope: "Second scope" } }, "RVD-2026-0003": { authored: { scope: "Third scope" } } }), dead) });
-    const p = await open(path, { plane: plane([]) });
-    const reads = p.byOp("reviewcopy");
-    assert.equal(reads.length, 2, "the newest draft, which the screen shows, and one batch for the rest (five reads before)");
-    const batch = reads.filter((r) => r.query.drafts);
-    assert.equal(batch.length, 1);
-    assert.deepEqual(batch[0].query.drafts.split(",").sort(), [OLD, DR, "RVD-2026-0002", "RVD-2026-0003"].sort(), "every other draft, none twice, not the one shown");
-    assert.equal(batch[0].query.draft, undefined, "a batch names its drafts alone");
-    const labels = options(p, `drafts-${screen}`).map((o) => o.text);
-    assert.ok(labels.some((t) => t.includes("Second scope")) && labels.some((t) => t.includes("Third scope")) && labels.some((t) => t.includes(SCOPE_OLD)), "each named by the scope of its own copy");
-    const q = await open(path, { plane: plane(["RVD-2026-0003"]) });
-    assert.equal(q.byOp("reviewcopy").length, 2);
-    assert.ok(!text(q).includes("Third scope"), "a draft the batch does not answer is never given another draft's scope");
-  });
+/** R73 C49 G12c on `screen` (at `path`): a project of five drafts reads the four other drafts' copies in one reviewcopy.
+ * @param {string} screen @param {string} path */
+async function othersInOneBatch(screen, path) {
+  const plane = (dead) => ({ casedrafts: ok(DRAFTS(MORE)), reviewcopy: batched(copies({ "RVD-2026-0002": { authored: { scope: "Second scope" } }, "RVD-2026-0003": { authored: { scope: "Third scope" } } }), dead) });
+  const p = await open(path, { plane: plane([]) });
+  const reads = p.byOp("reviewcopy");
+  assert.equal(reads.length, 2, "the newest draft, which the screen shows, and one batch for the rest (five reads before)");
+  const batch = reads.filter((r) => r.query.drafts);
+  assert.equal(batch.length, 1);
+  assert.deepEqual(batch[0].query.drafts.split(",").sort(), [OLD, DR, "RVD-2026-0002", "RVD-2026-0003"].sort(), "every other draft, none twice, not the one shown");
+  assert.equal(batch[0].query.draft, undefined, "a batch names its drafts alone");
+  const labels = options(p, `drafts-${screen}`).map((o) => o.text);
+  assert.ok(labels.some((t) => t.includes("Second scope")) && labels.some((t) => t.includes("Third scope")) && labels.some((t) => t.includes(SCOPE_OLD)), "each named by the scope of its own copy");
+  const q = await open(path, { plane: plane(["RVD-2026-0003"]) });
+  assert.equal(q.byOp("reviewcopy").length, 2);
+  assert.ok(!text(q).includes("Third scope"), "a draft the batch does not answer is never given another draft's scope");
 }
+test("R73 C49 G12c case-editor: a project of five drafts reads the four other drafts' copies in one reviewcopy, each draft named by its own scope; a draft the batch lacks is drawn unread (control)", () => othersInOneBatch("case-editor", ED));
+test("R73 C49 G12c review-copy: a project of five drafts reads the four other drafts' copies in one reviewcopy, each draft named by its own scope; a draft the batch lacks is drawn unread (control)", () => othersInOneBatch("review-copy", RC));
+test("R73 C49 G12c ceremony: a project of five drafts reads the four other drafts' copies in one reviewcopy, each draft named by its own scope; a draft the batch lacks is drawn unread (control)", () => othersInOneBatch("ceremony", CER));

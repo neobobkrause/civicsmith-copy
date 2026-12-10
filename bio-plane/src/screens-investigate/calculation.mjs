@@ -129,8 +129,8 @@ const acts = rereading([
       /* item 59: the column the kind needs (and, for a share, a ratio and a difference, the part), as the form asked them; a kind sent without them is
          refused by `calculations` in its words (NO_COLUMN, NO_PART) and drawn beside the act */
       const column = String(cs.value("calc-column") || "").trim(), part = String(cs.value("calc-part") || "").trim();
-      return { body: Object.assign({ question, period: { from: from || null, to: to || null }, kind, inputs: [Object.assign({ name: "input" }, ref)] },
-        column ? { column } : {}, part ? { part } : {}, c && c.project ? { project: c.project } : {}) };
+      return { body: { question, period: { from: from || null, to: to || null }, kind, inputs: [Object.assign({ name: "input" }, ref)],
+        ...(column ? { column } : {}), ...(part ? { part } : {}), ...(c && c.project ? { project: c.project } : {}) } };
     },
     done(view, answer, cs) { const r = answer && answer.result !== undefined ? answer.result : answer; if (r && r.calc_id) cs.go("calculation", r.calc_id); } },
   { op: "tabledeclare", label: "act.tabledeclare.label.calculation",
@@ -148,7 +148,7 @@ const acts = rereading([
       if (!/^[0-9a-f]{64}$/.test(set) || !Number.isInteger(n) || n < 1) return { refuse: "screen.calculation.draw.empty" };
       const seed = String(cs.value("calc-seed") || "").trim(), question = String(cs.value("calc-dq") || "").trim();
       const c = view.data.calc && view.data.calc.state === "ok" ? view.data.calc.value : null;
-      return { body: Object.assign({ set, n }, seed ? { seed } : {}, question ? { question } : {}, c && c.project ? { project: c.project } : {}) };
+      return { body: { set, n, ...(seed ? { seed } : {}), ...(question ? { question } : {}), ...(c && c.project ? { project: c.project } : {}) } };
     },
     done(view, answer) { const r = answer && answer.result !== undefined ? answer.result : answer; if (r && r.draw) { view.ui.draw = r.draw; view.ui.later = {}; } } },
   { op: "addworkbook", label: "act.addworkbook.label.calculation",
@@ -193,7 +193,7 @@ const acts = rereading([
       const finding = ["yes", "no", "could_not_tell"].find((f, i) => cs.value("calc-finding-" + i) === true);
       if (!key || !item || !testimony || !finding) return { refuse: "screen.calculation.visit.empty" };
       const photo = String(cs.value("calc-photo") || "").trim().toLowerCase();
-      return { body: Object.assign({ draw: key, item, testimony, finding }, /^[0-9a-f]{64}$/.test(photo) ? { exhibits: [photo] } : {}) };
+      return { body: { draw: key, item, testimony, finding, ...(/^[0-9a-f]{64}$/.test(photo) ? { exhibits: [photo] } : {}) } };
     },
     done(view) { view.ui.testimony = null; view.ui.later = {}; } },
 ], ["calc"]);

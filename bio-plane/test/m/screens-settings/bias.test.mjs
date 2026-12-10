@@ -9,8 +9,8 @@ import { env } from "./fixtures.mjs";
 import { SEAL, holdKey, biasTeam, subjectNamed, writeSet, adoptSet, debtOf } from "./seed-places.mjs";
 
 const ops = (o) => [...new Set(acts(o.tree).map((b) => b.attrs["data-act"]))].sort();
-const part = (o, name) => all(o.tree, (e) => e.attrs["data-part"] === name)[0];
-const req = (o, op) => o.p.requests.filter((r) => r.op === op);
+const part = (o, /** @type {string} */ name) => all(o.tree, (e) => e.attrs["data-part"] === name)[0];
+const req = (o, /** @type {string} */ op) => o.p.requests.filter((r) => r.op === op);
 const rows = (n) => all(n, (e) => /cs-row/.test(e.attrs.class || ""));
 const lensOf = (as, scopeId = null) => as.read("biasmanifest", { query: scopeId ? { scope: "project", scopeId } : { scope: "instance" } });
 const proposed = async (as) => (await as.read("list", { query: { type: "bias", state: "proposed", limit: "50" } })).bundles;
@@ -44,6 +44,7 @@ test("R65 the lens in force for the whole team: each statement's kind, subject, 
   const a = await open("bias", { world: t.w, as: t.founder });
   has(a, "screen.bias.the_lens_your_team_reads"); has(a, "screen.bias.it_never_blocks_work");
   const lens = part(a, "lens");
+  assert.ok(lens, "the lens is drawn");
   const text = squash(textOf(lens));
   const B = "screen.bias.";
   assert.ok(text.includes(said(B + "kind." + st.kind)) && text.includes(said(B + "row.about", { subject: st.subject })) && text.includes(st.text) && text.includes(said(B + "row.why", { reason: st.justification })));
@@ -69,7 +70,9 @@ test("R65 choosing a project and asking for its lens sends scope and scopeId and
   const r = await a.press("biasmanifest", { choose: { "bi-scope": t.project } });
   assert.deepEqual(r.sent[0].query, { scope: "project", scopeId: t.project });
   assert.deepEqual(req(a, "biasmanifest").at(-1).query, { scope: "project", scopeId: t.project }, "read again for that project");
-  const text = squash(textOf(part(a, "lens")));
+  const lensPart = part(a, "lens");
+  assert.ok(lensPart, "the lens is drawn");
+  const text = squash(textOf(lensPart));
   assert.ok(text.indexOf(lens0.statements[0].text) >= 0 && text.indexOf(lens0.statements[0].text) < text.indexOf(lens0.statements[1].text), "the team's, then the project's");
   assert.equal(rows(part(a, "lens")).length, 2);
   const mine = (await projectsOf(t.founder)).find((p) => p.id === t.project);
@@ -174,6 +177,7 @@ test("R65 the team's earlier offered sets are listed and adoptable without writi
   assert.deepEqual(asked, [{ type: "bias", state: "proposed", limit: "50" }, { type: "bias", state: "proposed", limit: "50", after: first.cursor }], "the next page is read by the cursor, each page once");
   assert.equal(req(a, "list").filter((r) => r.query.after).length, 1, "a page is read once and kept");
   const adopt = part(a, "adopt");
+  assert.ok(adopt, "the adopting part is drawn");
   const text = squash(textOf(adopt));
   assert.ok(text.includes(owned[0].title) && text.includes(day(owned[0].last_updated)) && text.includes(owned[51].title), "both pages' sets, with when they were last written");
   assert.ok(!text.includes("Already adopted"), "an adopted set is not listed");
@@ -197,7 +201,8 @@ test("R65 the team's earlier offered sets are listed and adoptable without writi
   assert.ok(!part(none, "adopt")); lacks(none, "screen.bias.why_you_adopt_it");
   // control: a list that cannot be read is drawn failed, never as no sets
   const bad = await open("bias", { world: empty.w, as: empty.founder, table: { list: "none" } });
-  assert.ok(!part(bad, "adopt") && all(part(bad, "write"), (e) => e.attrs["data-state"] === "failed").length === 1);
+  const write = part(bad, "write");
+  assert.ok(!part(bad, "adopt") && write && all(write, (e) => e.attrs["data-state"] === "failed").length === 1);
 });
 
 test("R65 a refusal is drawn by the owner's words beside the act, and nothing else changes; a set with no name or no reason is not sent", async () => {
@@ -228,7 +233,9 @@ test("R65 drafting from an outside policy: biasinhale sends the policy, where it
   assert.deepEqual(r.sent.map((x) => x.op), ["biasinhale"], "nothing is saved, offered or adopted");
   const policy = await t.founder.act("biasinhale", { body });   // the owner's own reading of it
   assert.ok(policy.statements.length >= 2 && policy.bars.length >= 1 && policy.residue.some((x) => x.check) && policy.residue.some((x) => !x.check));
-  const text = squash(textOf(part(a, "inhale")));
+  const inhale = part(a, "inhale");
+  assert.ok(inhale, "the drafting part is drawn");
+  const text = squash(textOf(inhale));
   has(a, "screen.bias.it_read_sentences_of", { read: String(policy.coverage.sentences_read), of: String(policy.coverage.sentences_total) }); has(a, "screen.bias.head.proposed"); has(a, "screen.bias.head.left_out"); has(a, "screen.bias.dt.bar"); has(a, "screen.bias.dt.verdict");
   assert.ok(text.includes(said("screen.bias.kind.scrutiny")), "a proposal's kind by its short name");
   for (const s of policy.statements) assert.ok(text.includes(s.text));
@@ -256,6 +263,7 @@ test("R65 work made under an earlier lens: the address names the work, its recor
   const a = await open("bias", { world: t.w, as: t.founder, subject: run });
   assert.deepEqual(req(a, "biasdebt")[0].query, { run });
   const d = part(a, "debt");
+  assert.ok(d, "the work's part is drawn");
   has(a, "screen.bias.work_made_under_an_earlier"); has(a, "screen.bias.waiting_for_your_word"); has(a, "screen.bias.this_cannot_be_undone_your"); has(a, "screen.bias.the_assistant_cannot_settle_it");
   assert.ok(textOf(d).includes(said("screen.bias.earlier.made", { then: d0.lens_then.slice(0, 8), made_on: day(d0.observed), now: d0.lens_now.slice(0, 8), adopted_on: day(d0.raised), change: d0.moved_basis })), "the lens then and now, when, and the change");
   assert.deepEqual((await a.press("biasdebtresolve", { values: { "bi-dreason": "" } })).sent, []);
@@ -271,12 +279,15 @@ test("R65 work made under an earlier lens: the address names the work, its recor
   assert.equal(after.settlements[0].reason, "The change does not bear on this finding.");
   // settled: its settlement is drawn, no settling is offered
   const done = await open("bias", { world: t.w, as: t.founder, subject: run });
-  assert.ok(textOf(part(done, "debt")).includes(said("screen.bias.earlier.settled", { who: t.founder.handle, date: day(after.settlements[0].at), reason: after.settlements[0].reason })));
+  const doneDebt = part(done, "debt");
+  assert.ok(doneDebt, "the settled work's part is drawn");
+  assert.ok(textOf(doneDebt).includes(said("screen.bias.earlier.settled", { who: t.founder.handle, date: day(after.settlements[0].at), reason: after.settlements[0].reason })));
   has(done, "screen.bias.head.settled");
   assert.ok(!ops(done).includes("biasdebtresolve")); lacks(done, "screen.bias.waiting_for_your_word");
   // work this reader cannot open (or that carries no debt): nothing is drawn of it
   const none = await open("bias", { world: t.w, as: t.founder, subject: "finding:INQ-2026-9999-none" });
-  assert.ok(!ops(none).includes("biasdebtresolve") && !textOf(part(none, "debt")).includes("INQ-2026-9999"));
+  const noneDebt = part(none, "debt");
+  assert.ok(!ops(none).includes("biasdebtresolve") && noneDebt && !textOf(noneDebt).includes("INQ-2026-9999"));
   // control: no address, no work-under-an-earlier-lens part and no biasdebt read
   const bare = await open("bias", { world: t.w, as: t.founder });
   assert.ok(!part(bare, "debt") && !req(bare, "biasdebt").length);
@@ -298,7 +309,7 @@ test("R65 control: a request that carries a field its owner does not declare is 
 test("R65 C87: Propose statements from it with the policy empty, and Save the set with a required box empty, send nothing and name the box; filled, they send (control)", async () => {
   const t = await biasTeam();
   const a = await open("bias", { world: t.w, as: t.founder });
-  const named = (labelKey) => said("shell.field.needed", { field: said(labelKey) });
+  const named = (/** @type {string} */ labelKey) => said("shell.field.needed", { field: said(labelKey) });
   const none = await a.press("biasinhale", { values: { "bi-policy": "  " } });
   assert.deepEqual(none.sent, []);
   assert.equal(a.refused.text, named("screen.bias.the_policy_in_its_own"), a.refused && a.refused.text);
