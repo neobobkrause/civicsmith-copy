@@ -115,7 +115,7 @@ import { ADMISSION_CHECKS, NAMESPACE_CHECKS, AI_SCOPE_CHECKS, OPERATOR_FENCE_CHE
  * @property {boolean} [revoked]
  * @property {string | null} [revokedAt]
  * @property {string | null} [revokedBy]
- * @property {unknown} [expired] credentials answers a boolean; only `true` is read as expired, any other value as live
+ * @property {boolean} [expired]
  * @property {string | null} [expiresAt]
  * @property {string | null} [confinedTo]
  * @property {string | null} [run] the run it was minted for, when one
@@ -214,10 +214,9 @@ import { ADMISSION_CHECKS, NAMESPACE_CHECKS, AI_SCOPE_CHECKS, OPERATOR_FENCE_CHE
 /** @typedef {RefusalHead<"CLASS_FORBIDDEN"> & {error: string, op: string, cls: CallerClass}} ClassForbidden */
 /** @typedef {RefusalHead<"SCOPE_REFUSED"> & {error: string, tokenClass: CallerClass}} ScopeRefused */
 /**
- * R29: membership's NOT_AN_ADMIN, relayed as `notAnAdmin` gives it; stated here by its head, `by` (the stamped caller
- * as membership gives it back, null when none; this module hands it the session's member) and `detail` only, as
+ * R29: membership's NOT_AN_ADMIN, relayed as `notAnAdmin` gives it; stated here by its head and `detail` only, as
  * membership's interface exports no kind for it.
- * @typedef {RefusalHead<"NOT_AN_ADMIN"> & {by: unknown, detail: string}} NotAnAdminRelayed
+ * @typedef {RefusalHead<"NOT_AN_ADMIN"> & {detail: string}} NotAnAdminRelayed
  */
 /**
  * R5–R11, R24, R25, R29: every refusal `admit` answers: its own, the session gate's, the agent gate's, credentials'

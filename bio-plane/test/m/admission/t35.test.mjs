@@ -148,9 +148,10 @@ test("R10 (K1934 (5); credentials R42): an ai caller whose credential is answere
   /* negative controls: live (expired false, or the field absent as before credentials R42) is admitted */
   assert.equal((await gate(env, { op: "promote", token: live })).caller?.cls, "ai");
   assert.deepEqual(A.aiTaskScope(cred({ principal: "member:ann" }), "index", OPS.index), { ok: true, viewer: "member:ann" });
-  /* a credential whose `expired` is not a boolean, on purpose: admission's code refuses only `true`, and its stated
-     credential (AiCredential, and the harness's fields) says so */
-  assert.deepEqual(A.aiTaskScope(cred({ principal: "member:ann", expired: "yes" }), "index", OPS.index), { ok: true, viewer: "member:ann" },
+  /* a credential whose `expired` is not a boolean, on purpose: the credential's stated kind (the harness's fields, and
+     AiCredential) takes a boolean only, though admission's code refuses only `true`; so its fields are handed unstated */
+  const credUnstated = (fields) => cred(fields);
+  assert.deepEqual(A.aiTaskScope(credUnstated({ principal: "member:ann", expired: "yes" }), "index", OPS.index), { ok: true, viewer: "member:ann" },
                    "only expired: true, as credentials answers it, refuses");
 });
 

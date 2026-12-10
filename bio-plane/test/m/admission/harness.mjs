@@ -176,7 +176,7 @@ export const member = (id, caps = []) => ({ role: `member:${id}`, capabilities: 
  * @property {boolean} [revoked]
  * @property {string | null} [revokedAt]
  * @property {string | null} [revokedBy]
- * @property {unknown} [expired] as `AiCredential`'s: only `true` is expired
+ * @property {boolean} [expired]
  * @property {string | null} [expiresAt]
  * @property {string | null} [confinedTo]
  * @property {string | null} [run]
