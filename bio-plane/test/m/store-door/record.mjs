@@ -188,6 +188,11 @@ export async function record({ step = false, probes = {}, sealSecret = null } = 
                 id: { equals: () => false, toString: () => "do" }, blockConcurrencyWhile: (fn) => fn(), waitUntil() {} };
   /** @type {TestEnv} */
   const env = { STORE: { idFromName: (x) => x }, CAPTURES: bucket, INSTANCE_NAME: "test" };
+  /* ai-runs states its env's STORE as a StoreBinding with `get` and a typed id, which its code reads only in a try and
+     after a typeof check; the stand-in above meets its code, not that statement, so it is handed on unstated until
+     ai-runs states its own code (ARCH #72, 10 Dec 2026: "A conversion leaves unstated what a provider cannot yet take"). */
+  /** @type {any} */
+  const runsEnv = env;
   /* built in the composition root's order, each module the promotion's steps reach registering at start */
   const record = recordOf(ctx, { evidence: bucket, evidencePrefix: () => "bio/captures/" });
   const promotion = step ? promotionOf(ctx, { order: STEP_ORDER }) : promotionOf(ctx);
@@ -205,10 +210,10 @@ export async function record({ step = false, probes = {}, sealSecret = null } = 
   const retrieval = retrievalOf(ctx, { now: () => Date.now() });
   registerInquiryGrammar(record);
   basisVersionsOf(ctx, { retrieval });
-  aiRunsOf(ctx, env);
+  aiRunsOf(ctx, runsEnv);
   observationLogOf(ctx).attachMeaning({ connections: connectionsOf(ctx, { env }) });
   biasOf(ctx, { env });
-  runProductionsOf(ctx, { aiRuns: aiRunsOf(ctx, env) });
+  runProductionsOf(ctx, { aiRuns: aiRunsOf(ctx, runsEnv) });
   intentOf(ctx);
   /* R5: where the composition root registers the step, after layer 10's modules are built and before capture */
   if (step) {
@@ -216,14 +221,14 @@ export async function record({ step = false, probes = {}, sealSecret = null } = 
     promotion.registerStep(STEP, typeof step === "object" ? step : promotionStep(ctx));
   }
   const capture = captureOf(ctx, { env });
-  captureRequestsOf(ctx, { env, storeName: () => "bio", now: () => Date.now(), runs: aiRunsOf(ctx, env), aiRuns: aiRunsOf(ctx, env) });
+  captureRequestsOf(ctx, { env, storeName: () => "bio", now: () => Date.now(), runs: aiRunsOf(ctx, runsEnv), aiRuns: aiRunsOf(ctx, runsEnv) });
   observationLogOf(ctx).listenToCapture(capture);
   /* the migration pass, in the composition root's order, for every owner this module uses (host-governor's tables are
      made by capture's own governor) */
   record.migrate();
   for (const m of [calibrationOf(ctx), membershipOf(ctx), credentialsOf(ctx), provenanceOf(ctx), provenanceRoutesOf(ctx), contentOf(ctx), connectionsOf(ctx),
                    basisVersionsOf(ctx), inquiryOf(ctx), captureOf(ctx), extractionOf(ctx), observationLogOf(ctx), runProductionsOf(ctx),
-                   captureRequestsOf(ctx), aiRunsOf(ctx, env), entitiesOf(ctx), contradictionOf(ctx), progressionsOf(ctx), biasOf(ctx),
+                   captureRequestsOf(ctx), aiRunsOf(ctx, runsEnv), entitiesOf(ctx), contradictionOf(ctx), progressionsOf(ctx), biasOf(ctx),
                    intentOf(ctx), retrievalOf(ctx)]) m.migrate();
   /* T42 (N826; doorbell R25): the doorbell built after capture's migration, its own tables made at its creation */
   doorbellOf(ctx);

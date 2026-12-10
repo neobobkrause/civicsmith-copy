@@ -594,8 +594,12 @@ export function controlPlaneRoutes(ctx, url, body, grant = null) {
   /** @type {Members} the body's fields (this door's own request) */
   const b = isMembers(body) && !Array.isArray(body) ? body : {};
   /* sources' instance is made only when one of its routes runs (its map's closures read it at the call), so no other
-     route builds it. */
-  const sourceRoutes = Object.fromEntries(Object.keys(sourcesOps(null, url, body))
+     route builds it. Its keys are listed from a map made with no instance, which sources' code allows and its stated
+     `Sources` parameter does not yet say, so that null is handed on unstated until sources states it (ARCH #72,
+     10 Dec 2026: "A conversion leaves unstated what a provider cannot yet take"). */
+  /** @type {any} */
+  const noSources = null;
+  const sourceRoutes = Object.fromEntries(Object.keys(sourcesOps(noSources, url, body))
     .map((op) => [op, () => sourcesOps(sourcesOf(ctx), url, body)[op]()]));
   /* N13: queue's, tasks' and affordances' own maps (the `membershipOps` pattern), dispatched here (once legacy-store's,
      deleted at T20), made the same way: an instance is reached only when one of its routes runs. */
