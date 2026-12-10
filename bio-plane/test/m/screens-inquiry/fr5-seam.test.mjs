@@ -39,6 +39,8 @@ const at = (v, ...path) => {
 };
 /** @param {unknown} v @returns {v is unknown[]} */
 const isList = (v) => Array.isArray(v);
+/** Whether a value is a list, as `Array.isArray` answers (a plain answer, no narrowing). @param {unknown} v @returns {boolean} */
+const isArray = (v) => Array.isArray(v);
 /** An element of interface-shell's document stand-in; null or any other value throws a TypeError, as reading `member`
  *  of it did. @param {unknown} v @param {string} member @returns {Element} */
 const must = (v, member) => {
@@ -152,9 +154,8 @@ const rawForwarded = (auth) => Object.fromEntries(Object.keys(OPS).map((op) => [
 const forwarded = (auth) => Object.fromEntries(Object.entries(rawForwarded(auth)).map(([op, f]) => [op, counted(f)]));
 
 test("R129 N5 (the real plane): interface-shell lists readheld among the acts of document: CAUSE-SHELL-4's line, red by name until it merges", () => {
-  /** @type {unknown} the acts interface-shell lists for the document screen, read as the list the check finds them to be */
-  const points = RE_POINTS.document;
-  assert.ok(isList(points) && points.includes("readheld"));
+  const points = RE_POINTS.document;   /* interface-shell's own list for the document screen, read as it states it */
+  assert.ok(isArray(points) && points !== undefined && points.includes("readheld"));
 });
 
 test("R129 N5 (the real plane) a copy stored with no reading (its upload promoted while the store held no whole to read, as a record filed before R123 or a reading deferred), draws Read it now; the press reads it through the real op=readheld and the page then draws the reading", async () => {

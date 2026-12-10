@@ -31,7 +31,7 @@ const get = (v, k) => {
 const must = (v, what) => { if (v === undefined) throw new TypeError(`${what} is missing`); return v; };
 /** The manifest's entries, iterated as `for…of` would: anything not iterable throws a `TypeError`.
  *  @param {unknown} v @returns {readonly unknown[]} */
-const entries = (v) => { if (!isList(v)) throw new TypeError("the manifest is not iterable"); return v; };
+const entries = (v) => { if (v === null || v === undefined || !isList(v)) throw new TypeError("the manifest is not iterable"); return v; };
 /** The answer's pages, mapped as `(pages || []).map` would: none where the answer has none; anything else that is no list
  *  throws a `TypeError`, as calling `map` on it would. @param {unknown} pages @returns {readonly unknown[]} */
 const pagesOf = (pages) => { if (!pages) return []; if (!isList(pages)) throw new TypeError("pageList.map is not a function"); return pages; };
@@ -67,7 +67,7 @@ try {
     const pages = get(text, "pages");
     const pageList = pagesOf(pages);
     const doc = { source: get(m, "source"), sha256: sha, bytes: bytes.length, fetched: get(m, "fetched"), what: get(m, "what"),
-      tier: get(st, "tier") ?? null, pages: isList(pages) ? pages.length : null,
+      tier: get(st, "tier") ?? null, pages: pages && isList(pages) ? pages.length : null,
       chars: String(get(text, "document") || "").length,
       text: { document: String(get(text, "document") || ""), pages: pageList.map((p) => ({ page: get(p, "page"), text: get(p, "text"), source: get(p, "source") })) } };
     documents[String(get(m, "id"))] = doc;
