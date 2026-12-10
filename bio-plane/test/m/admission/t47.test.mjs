@@ -8,10 +8,18 @@ import assert from "node:assert/strict";
 import { A, O, world, gate, urlOf, presenting, refused, opCalls, doAnswer, hex64, aik, cred, member, founder, arranged,
          REAUTH_DUE_ANSWER } from "./harness.mjs";
 /** @import { GateAsk, QueryParams, SessionFixture, SessionStandIn } from "./harness.mjs" */
+/** @import { GatedSpec } from "../../../src/admission/index.mjs" */
+/** @import { OpSpec } from "../../../src/op-declarations/index.mjs" */
 
 const { Credentials } = await import("../../../src/credentials/index.mjs");
 const { OPS } = O;
-const GATED = Object.keys(OPS).filter((k) => OPS[k].classes !== null);
+/** op-declarations' row for `op`, which its `OPS` declares. @param {string} op @returns {OpSpec} */
+const declared = (op) => {
+  const spec = OPS[op];
+  assert.ok(spec, `${op}: declared`);
+  return spec;
+};
+const GATED = Object.keys(OPS).filter((k) => declared(k).classes !== null);
 
 /** Where a request names its run: its body, its query, both, or neither. @typedef {{extraBody?: {readonly [field: string]: unknown}, params?: QueryParams}} Named */
 /** `gate`'s request for `op` with `token`, naming the run as `named` does (as `{ op, token, ...named }` would build it).
@@ -31,7 +39,7 @@ test("R23: an ai credential whose row carries a run is admitted to a write only 
   /** @type {string[]} the ops, by name */
   const RUN_WRITES = [...O.AI_RUN_ACTIONS].filter((k) => OPS[k]?.mutating && A.aiReachesAsMember(OPS[k], k));
   assert.ok(RUN_WRITES.length >= 4, "the runner's writes are declared");
-  for (const op of RUN_WRITES) assert.ok(OPS[op].mutating && A.aiReachesAsMember(OPS[op], op), `${op}: a write an agent can reach`);
+  for (const op of RUN_WRITES) assert.ok(declared(op).mutating && A.aiReachesAsMember(declared(op), op), `${op}: a write an agent can reach`);
   const runCred = aik(), free = aik();
   const { env } = world({ creds: {
     [runCred]: cred({ tokenId: "run-seg-1", principal: "member:ann", writes: RUN_WRITES, run: "run-1" }),
@@ -63,12 +71,12 @@ test("R23: an ai credential whose row carries a run is admitted to a write only 
   /* a write outside its listed writes is still refused by its declaration, run or not */
   refused(await gate(env, { op: "promote", token: runCred, extraBody: { run: "run-1" } }), 403, "AI_BEYOND_TASK_SCOPE", "C-29.6");
   /* reads are the floor: no run asked */
-  for (const op of GATED.filter((k) => !OPS[k].mutating && A.aiReachesAsMember(OPS[k], k)).slice(0, 10))
+  for (const op of GATED.filter((k) => !declared(k).mutating && A.aiReachesAsMember(declared(k), k)).slice(0, 10))
     assert.equal((await gate(env, { op, token: runCred, method: "GET" })).caller?.cls, "ai", op);
   /* at the gate itself, and runsNamed whole */
   const first = RUN_WRITES[0];
   assert.ok(first !== undefined);
-  const spec = OPS[first];
+  const spec = declared(first);
   const c = cred({ writes: RUN_WRITES, run: "r" });
   assert.deepEqual(A.aiTaskScope(c, first, spec, { named: ["r"] }), { ok: true, viewer: "member:ann" });
   const none = A.aiTaskScope(c, first, spec);
@@ -101,17 +109,22 @@ test("R24: a locked session is admitted only to unlock, reauth and signout — e
   assert.equal(given.code, "SESSION_LOCKED");
   for (const t of lockedTokens) for (const op of GATED.filter((k) => !A.LOCKED_SESSION_OPS.includes(k))) {
     env.calls.splice(0);
-    const r = await gate(env, { op, token: t, method: OPS[op].mutating ? "POST" : "GET" });
+    const r = await gate(env, { op, token: t, method: declared(op).mutating ? "POST" : "GET" });
     const body = refused(r, 401, "SESSION_LOCKED", given.check, [t]);
     assert.deepEqual(body, given, `${op}: relayed as credentials gives it`);
     assert.equal(opCalls(env).length, 0, `${op}: nothing past the session read`);
   }
   /* the three it is admitted to: signout as declared; unlock and reauth as a session's own acts (their specs are
      op-declarations' R57: a copy of the session tables arranged to hold them where they are not yet declared) */
+  /** @type {OpSpec} */
   const own = { classes: ["admin", "member"], mutating: true };
   const tables = arranged((m, a) => { for (const k of A.LOCKED_SESSION_OPS) { m.add(k); a.add(k); } });
   for (const t of lockedTokens) for (const op of A.LOCKED_SESSION_OPS) {
-    const spec = OPS[op] ?? own;
+    const row = OPS[op] ?? own;
+    assert.ok(row.classes !== null, `${op}: a gated op`);
+    /** @type {GatedSpec} the gated spec admit takes: the row's own members, its classes a list here */
+    const spec = row.machineClasses === undefined ? { classes: row.classes, mutating: row.mutating }
+      : { classes: row.classes, machineClasses: row.machineClasses, mutating: row.mutating };
     const a = await A.admit({ url: urlOf({}), env, op, spec, method: "POST", presented: { cred: null }, doAnswer, credential: presenting(t), tables });
     assert.equal(a.caller?.viaSession, true, `${op}: admitted`);
   }

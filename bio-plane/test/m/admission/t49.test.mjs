@@ -8,12 +8,22 @@ import { A, O, W, doAnswer, refused, storeWorld, bridged, hex64, aik, cred, sha,
 /** @import { BridgeAsk, SessionRows, StoreAnswer, StoreCall, TestEnv } from "./harness.mjs" */
 /** @import { AdmissionEnv, PresentedCredential } from "../../../src/admission/index.mjs" */
 /** @import { AdmissionWindow } from "../../../src/admission/window.mjs" */
+/** @import { OpSpec } from "../../../src/op-declarations/index.mjs" */
 
 const { OPS } = O;
+/** op-declarations' row for `op`, which its `OPS` declares. @param {string} op @returns {OpSpec} */
+const declared = (op) => {
+  const spec = OPS[op];
+  assert.ok(spec, `${op}: declared`);
+  return spec;
+};
 const T0 = Date.UTC(2026, 9, 7, 12, 0, 0);   /* a bucket's start */
 const BUCKET = Math.floor(T0 / 600000);
-const WRITES = Object.keys(OPS).filter((k) => OPS[k].classes === null && OPS[k].mutating !== false);
-const GATED = Object.keys(OPS).filter((k) => OPS[k].classes !== null);
+const WRITES = Object.keys(OPS).filter((k) => {
+  const spec = declared(k);
+  return spec.classes === null && spec.mutating !== false;
+});
+const GATED = Object.keys(OPS).filter((k) => declared(k).classes !== null);
 const SRC = "203.0.113.21";
 const SESSION_STATED = "at most 3000 requests from one signed-in session in any 10 minutes";
 const SOURCE_STATED = "at most 300 requests from one source in any 10 minutes";
@@ -110,7 +120,7 @@ test("R27 (the gate): a public read presenting a live session — header or body
   const env = bridged(w, { sessions: { [t]: member("ann", []) } });
   const fp = await w.doorbell.sourceFingerprint(SRC);
   const LOAD = ["groupidentity", "bootstrap", "grouplanguages", "groupidentity", "bootstrap"];
-  for (const op of LOAD) assert.deepEqual([OPS[op].classes, OPS[op].mutating], [null, false], `${op} is a public read`);
+  for (const op of LOAD) assert.deepEqual([declared(op).classes, declared(op).mutating], [null, false], `${op} is a public read`);
   for (let i = 0; i < 400; i++) {
     const now = T0 + i * 1499;   /* 400 loads across the 10 minutes */
     for (const op of LOAD) {

@@ -25,6 +25,14 @@ function administratorsOwn() {
     for (const [op, kind] of Object.entries(f.kinds)) if (kind === "admin" || kind === "roster") own.add(op);
   return own;
 }
+/** Whether `op` is a mutating act REAUTH_ACTS does not name whose classes include a member's; such an act is gated, its
+ *  classes a list. @param {string} op @returns {boolean} */
+function unnamedMemberWrite(op) {
+  const spec = OPS[op];
+  if (!spec?.mutating || Object.hasOwn(REAUTH_ACTS, op)) return false;
+  assert.ok(spec.classes !== null, `${op}: a gated act`);
+  return spec.classes.includes("member");
+}
 
 test("R29: an administrator's own act REAUTH_ACTS names, asked by a member session that is not an administrator whose password window is old, is refused 403 NOT_AN_ADMIN (membership's one answer) with the password never asked; by an administrator whose window is old, REAUTH_DUE; the acts are read from the declarations, five today", async () => {
   const old = hex64(), oldAdmin = hex64(), oldFounder = hex64(), open = hex64();
@@ -69,7 +77,7 @@ test("R29 controls: an act REAUTH_ACTS names that is not an administrator's (cas
     assert.notEqual(r.refusal?.body.reason, "NOT_AN_ADMIN", op);
   }
   /* an administrator-only act REAUTH_ACTS does not name: admission adds nothing, the owner's own refusal answers */
-  const notNamed = [...own].filter((op) => OPS[op]?.mutating && !Object.hasOwn(REAUTH_ACTS, op) && OPS[op].classes.includes("member"));
+  const notNamed = [...own].filter((op) => unnamedMemberWrite(op));
   assert.ok(notNamed.length > 5, "there are administrators' acts REAUTH_ACTS does not name");
   for (const op of notNamed) {
     env.calls.splice(0);
@@ -89,7 +97,7 @@ test("R29 controls: an act REAUTH_ACTS names that is not an administrator's (cas
   }
   /* the set is read from the declarations: a table handed in that names an administrator's act the declarations do not
      hold in REAUTH_ACTS is covered with no change here (memberremove-style op: any roster/admin-kind op named) */
-  const rosterOp = [...own].find((op) => OPS[op]?.mutating && !Object.hasOwn(REAUTH_ACTS, op) && OPS[op].classes.includes("member"));
+  const rosterOp = [...own].find((op) => unnamedMemberWrite(op));
   assert.ok(rosterOp !== undefined);
   const r2 = await gate(env, { op: rosterOp, token: old, reauthActs: { ...REAUTH_ACTS, [rosterOp]: null } });
   assert.equal(r2.refusal?.body.reason, "NOT_AN_ADMIN", `${rosterOp}: named in REAUTH_ACTS, covered`);
