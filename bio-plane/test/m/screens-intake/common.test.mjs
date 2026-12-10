@@ -10,7 +10,7 @@ import { WORD_ROWS } from "../../../src/setup-words/index.mjs";
 import { SCREEN_REGISTRY } from "../../../src/wizard-scripts/index.mjs";
 import { OPS, SESSION_OPS, NEEDS } from "../../../src/op-declarations/index.mjs";
 import { pending } from "../interface-shell/harness.mjs";
-import { openWorld, members, html, text, main, refused, MEMBER, rawKeys, fill, press, word, hasWord } from "./page.mjs";
+import { openWorld, members, html, text, main, refused, MEMBER, rawKeys, fill, press, word, hasWord, SHELL_SCREENS } from "./page.mjs";
 import { scanner } from "../file-safety/fixture.mjs";
 import { makeZip } from "../../make-zip.mjs";
 
@@ -78,15 +78,15 @@ test("R8 R15 SCREENS meets interface-shell R21: eight registry screens, archive 
   await full();   /* the world registers the owners' declarations the screens' acts are held to */
   assert.deepEqual(SCREENS.map((s) => s.id), ["capture", "held", "archive", "open-file", "inbox", "about-knocker", "leads", "watching"]);
   assert.ok(Object.isFrozen(SCREENS));
-  assert.equal(checkScreens(SCREENS), true);
+  assert.equal(checkScreens(SHELL_SCREENS), true);
   /* interface-shell R1, R2 (fix round 3): the page loads the shell as one external script named by its hash, with no inline script and no nonce;
      the screens' functions are in that script */
-  const page = interfacePage(SCREENS, { version: "9" });
+  const page = interfacePage(SHELL_SCREENS, { version: "9" });
   assert.equal((page.match(/<script\b/g) || []).length, 1, "one script element");
   assert.match(page, /<script src="\/app\/shell-9\.js" integrity="sha256-[^"]+"><\/script>/);
   assert.ok(!/<script nonce=/.test(page) && !/nonce/.test(page), "no nonce slot");
-  assert.ok(page.includes(`integrity="${interfaceScriptHash(SCREENS, {})}"`), "named by its hash");
-  assert.ok(interfaceScript(SCREENS).includes("capture"), "the screens are in the external script");
+  assert.ok(page.includes(`integrity="${interfaceScriptHash(SHELL_SCREENS, {})}"`), "named by its hash");
+  assert.ok(interfaceScript(SHELL_SCREENS).includes("capture"), "the screens are in the external script");
   for (const s of SCREENS) {
     assert.equal(typeof s.reads, "function");
     assert.equal(typeof s.render, "function");
@@ -103,7 +103,7 @@ test("R8 every act names one op OPS holds and a member's session reaches, the re
     for (const a of s.acts) {
       assert.ok(OPS[a.op], `${s.id}: ${a.op} in OPS`);
       /* interface-shell R12: SESSION_OPS gates mutating ops alone; a read is reached when the session's class is among its OPS classes */
-      assert.ok(OPS[a.op].mutating ? SESSION_OPS.member.has(a.op) : OPS[a.op].classes.includes("member"), `${s.id}: ${a.op} reached by a member's session`);
+      assert.ok(OPS[a.op].mutating ? SESSION_OPS.member.has(a.op) : OPS[a.op].classes?.includes("member"), `${s.id}: ${a.op} reached by a member's session`);
       assert.ok(listed.has(a.op), `${s.id}: ${a.op} the registry's`);
     }
     for (const op of listed) if (op !== "capture") assert.ok(s.acts.some((a) => a.op === op), `${s.id} draws ${op}`);

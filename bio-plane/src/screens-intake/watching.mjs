@@ -67,6 +67,7 @@ function renderWatching(cs, view) {
   const NR = D.named && (D.named.state === "ok" || D.named.state === "empty") ? D.named.value || {} : null;
   const requests = NR && Array.isArray(NR.items) ? NR.items : [];
   const projects = D.projects && D.projects.state === "ok" && D.projects.value && Array.isArray(D.projects.value.projects) ? D.projects.value.projects : [];
+  /** @param {string} id the field's id */
   const projectChoice = (id) => (projects.length ? cs.choice(id, "screen.watching.project", projects.map((x) => ({ value: x.id, text: String(x.name || x.id) }))) : "");
   const cadenceOf = (c) => (["hourly", "daily", "weekly", "monthly"].includes(c) ? cs.w("monitor.freq." + c) : "");
   const requestRow = (r) => {
@@ -173,6 +174,7 @@ function doneHelp(view, answer, cs) { cs.fill("nr-desc", String((answer || {}).t
 /* R48: "Define a sweep" (`sweepset`): its name, the sites it may visit, the pages it starts from, what to keep, how often and the most it may
  * fetch in one run. Defining starts nothing: it is unratified until its project's owner ratifies it. */
 function sendSweepSet(view, el, cs) {
+  /** @param {string} id the field's id */
   const lines = (id) => String(cs.value(id) || "").split("\n").map((x) => x.trim()).filter(Boolean);
   const title = String(cs.value("sw-title") || "").trim(), sources = lines("sw-sources"), seeds = lines("sw-seeds"), terms = lines("sw-match");
   const per = Number(String(cs.value("sw-budget") || "").trim());
