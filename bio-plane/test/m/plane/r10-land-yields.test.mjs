@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Miniflare } from "miniflare";
 import { textBytes } from "./r8-wave-kit.mjs";
+import { firstOfThree } from "./three-measurements.mjs";
 /** @import { Request as MfRequest } from "miniflare" */
 
 /** A value a member is read off, as the language reads it: anything but undefined and null. Here: the plane's own answer, read by member (R2).
@@ -119,18 +120,14 @@ const measure = async (ns, id, nth) => {
 };
 /* R24 b proves the plane's yielding, not the load of the machine the tests run on, and the module's run executes this file among
    the others: the measurement is taken up to three times, one after the other, and the case passes on the first that meets both
-   bars as they are; it fails only when none of the three does. Each measurement's p95 and longest are printed. */
+   bars as they are; it fails only when none of the three does (`three-measurements.mjs`). Each measurement's p95 and longest are printed. */
 test("R24 b L (HEAVY: run alone): a 7.9 MB text read by the object's own alarm keeps twelve whoami through the real door under 100 ms at p95 and 250 ms at most", { timeout: 900_000 }, async () => {
   const ns = await storeNamespace(mf), id = ns.idFromName("bio");
   await cheap();   /* the Worker and the object warm */
-  /** @type {string[]} what each measurement that missed a bar says */
-  const missed = [];
-  for (let nth = 0; nth < 3; nth++) {
+  await firstOfThree(async (nth) => {
     const waits = await measure(ns, id, nth);
     const p95 = Number(pct(waits, .95)), longest = Math.max(...waits);
     console.log(`# R24 b L: a 7.9 MB text read by the real alarm, measurement ${nth + 1}: twelve whoami at a time, n=${waits.length}, p50 ${must(pct(waits, .5), "toFixed").toFixed(0)} p95 ${p95.toFixed(0)} max ${longest.toFixed(0)} ms`);
-    if (p95 < P95_MS && longest < MAX_MS) return;
-    missed.push(p95 < P95_MS ? `the longest ${longest.toFixed(0)} ms (the bar is ${MAX_MS})` : `p95 ${p95.toFixed(0)} ms (the bar is ${P95_MS})`);
-  }
-  assert.fail(`none of three measurements met both bars: ${missed.join("; ")}`);
+    return { p95, longest };
+  }, ({ p95, longest }) => p95 < P95_MS && longest < MAX_MS ? null : p95 < P95_MS ? `the longest ${longest.toFixed(0)} ms (the bar is ${MAX_MS})` : `p95 ${p95.toFixed(0)} ms (the bar is ${P95_MS})`);
 });
