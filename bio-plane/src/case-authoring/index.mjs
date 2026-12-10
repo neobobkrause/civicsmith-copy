@@ -157,6 +157,7 @@ import { caseDocumentText, CEREMONY_HIGHLIGHT_SENTENCE } from "./document.mjs";
 /** @import { StandardsRefusal } from "../case-checker/standards.mjs" */
 /** @import { ReadAnswer, RecomputeAnswer } from "../calculations/index.mjs" */
 /** @import { CheckRow, ActCode, DerivationCode } from "./checks.mjs" */
+/** @import { Capture, CaptureContext } from "../capture/index.mjs" */
 
 /* ---- the kinds this module takes, holds and answers ---- */
 
@@ -165,7 +166,7 @@ import { caseDocumentText, CEREMONY_HIGHLIGHT_SENTENCE } from "./document.mjs";
  *  their factories states. @typedef {RecordContext & StoreContext & {storage: LogStorage} & {storage: ProvenanceStorage}
  *  & InquiryHost & BasisVersionsHost & LegEarningHost & BiasHost & ReevaluationHost & PublicationHost & ScheduleHost
  *  & RatificationHost & CaseAccountHost & CaseInputsHost & NoticesHost & DisclosuresHost & CalcHost & WorkbooksHost
- *  & CarriageHost & CaseTensionsHost & {storage: AuthoringStorage}} AuthoringHost */
+ *  & CarriageHost & CaseTensionsHost & CaptureContext & {storage: AuthoringStorage}} AuthoringHost */
 /** The clock for the instants this module writes: an ISO instant at the precision named ("second", "millisecond").
  *  @typedef {(precision: string) => string} Clock */
 /** The modules an instance reaches, each its factory's on the same host unless given (a test passes its own); each is
@@ -455,7 +456,7 @@ export class CaseAuthoring {
    *    account: CaseAccount | null, inputs: CaseInputs | null, networkNotices: NetworkNotices | null,
    *    disclosures: CaseDisclosures | null, calculations: Calculations | null, workbooks: Workbooks | null,
    *    events: Events | null, caseTensions: CaseTensions | null, projectRoster: ProjectRoster | null,
-   *    caseCarriage: CaseCarriage | null, provenance?: ProvenanceService, capture?: unknown}} */
+   *    caseCarriage: CaseCarriage | null, provenance?: ProvenanceService, capture?: Capture}} */
   #deps;
 
   /** @param {AuthoringParts} [parts] */
@@ -509,9 +510,9 @@ export class CaseAuthoring {
      creation (`caseAuthoringOf`), so its tables exist and are declared at every boot (its R12). */
   /** @returns {CaseAccount} */
   get account() { return this.#deps.account ||= caseAccountOf(this.#onHost()); }
-  /* B10 (K4240): `capture`, the one instance on this host (`captureOf`), read for who captured what the pre-flight lists.
-     (`capture` states no kind for the instance `captureOf` answers: it is read as answered, unstated.) */
-  get capture() { return this.#deps.capture ||= captureOf(this.#deps.host); }
+  /* B10 (K4240): `capture`, the one instance on this host (`captureOf`), read for who captured what the pre-flight lists. */
+  /** @returns {Capture} */
+  get capture() { return this.#deps.capture ||= captureOf(this.#onHost()); }
   /* R14, R34, R38, R74 (T47; N908; K2982): `case-inputs`, the one instance on this host, which holds what other acts
      record about a case (the statement's acknowledgements and writer, the drafts of what changed, the open requests, the
      outcomes carried); created at this module's creation (`caseAuthoringOf`), so its tables exist and are declared at
@@ -2234,7 +2235,9 @@ export class CaseAuthoring {
         const first = actors.find((/** @type {Members} */ x) => typeof x.actor === "string" && /^member:./.test(x.actor) && !isMachineIdentity(x.actor));
         /* C40 (K4365): the facts the capture row already carries, so the screen can say which proof exists late and which is
            missing (case-disclosures R2). */
-        row = { capture: c.capture, by: first ? first.actor.replace(/^member:/, "") : null, findings: [],
+        /* the member `find` chose: its actor is a text, as the test above required */
+        const actor = first ? first.actor : null;
+        row = { capture: c.capture, by: typeof actor === "string" ? actor.replace(/^member:/, "") : null, findings: [],
                 timestamp_at: c.timestamp_at ?? null, co_archive: c.co_archive ?? null, missing: c.missing ?? [],
                 late: !!c.late, timestamp_late: !!c.timestamp_late, late_words: c.late_words ?? null };
         rows.set(c.capture, row);
