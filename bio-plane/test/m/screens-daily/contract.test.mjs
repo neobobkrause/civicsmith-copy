@@ -11,6 +11,11 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { SCREENS } from "../../../src/screens-daily/index.mjs";
+/* The screens as the shell's functions take them. The screen contract stays unstated (ARCH #72), and screens-find's stated `projectRows`
+   part is no interface-shell `ScreenFn` (which is handed unknown arguments), so the screens are handed to the shell through this unstated
+   binding until the two agree. */
+/** @type {any} */
+const SHELL_SCREENS = SCREENS;
 import { OPS, OP_ALIASES } from "../../../src/op-declarations/index.mjs";
 import { hasWord } from "../../../src/setup-words/index.mjs";
 import { checkScreens, interfacePage, RE_POINTS } from "../../../src/interface-shell/index.mjs";
@@ -133,9 +138,9 @@ async function dataOf() {
 }
 
 test("R1–R10, R15 (interface-shell R21): the shell accepts the seven screens and serves them: each route draws its screen under its path", async () => {
-  assert.equal(checkScreens(SCREENS), true);
+  assert.equal(checkScreens(SHELL_SCREENS), true);
   // The shell is one external versioned script with its hash (interface-shell R1, R2): no inline script, no nonce.
-  const page = interfacePage(SCREENS);
+  const page = interfacePage(SHELL_SCREENS);
   assert.match(page, /<script src="\/app\/shell-[^"]+\.js" integrity="sha256-[^"]+"><\/script>/);
   assert.doesNotMatch(page, /<script(?![^>]*\bsrc=)/);
   assert.doesNotMatch(page, /nonce/);

@@ -9,8 +9,10 @@ import { interfacePage, checkClasses } from "../../../src/interface-shell/index.
 import { storeWorld } from "../store-request/fixtures.mjs";
 import { SCREENS, open as openRaw, main, text, ok, refused, word } from "./page.mjs";
 
-// A class the shell's own check (interface-shell R56) accepts: one a served stylesheet defines, or a hook class.
-const defined = (c) => { try { return checkClasses([{ id: "probe", render: 'class="' + c + '"' }], null, ""); } catch { return false; } };
+// A class the shell's own check (interface-shell R56) accepts: one a served stylesheet defines, or a hook class. The class is handed to the check as
+// the source it scans, written out as a drawing would write it.
+/** @param {string} c */
+const defined = (c) => { try { return checkClasses([], null, 'class="' + c + '"'); } catch { return false; } };
 
 /* A team with data: its administrator, the team named, a project of hers with a question, and a document held in it (all by the real acts); and a team with
    nothing: a member who may contribute, no project, no document. The queue of the full team is five items of every kind the queue draws (a finding or a

@@ -9,6 +9,11 @@ import { fileURLToPath } from "node:url";
 import { interfacePage, interfaceScript, scriptPath } from "../../../src/interface-shell/index.mjs";
 import { ASSET_FILES } from "../../../src/interface-assets/index.mjs";
 import { SCREENS } from "../../../src/screens-daily/index.mjs";
+/* The screens as the shell's functions take them. The screen contract stays unstated (ARCH #72), and screens-find's stated `projectRows`
+   part is no interface-shell `ScreenFn` (which is handed unknown arguments), so the screens are handed to the shell through this unstated
+   binding until the two agree. */
+/** @type {any} */
+const SHELL_SCREENS = SCREENS;
 import { FRAME } from "../interface-shell/harness.mjs";
 
 /** @param {string} p a path from the product's root */
@@ -25,7 +30,7 @@ const EXE = process.env.CHROMIUM || "/opt/pw-browsers/chromium";
 /** Draws `path` at `width` px over `plane` (the harness's answers: `{status, json}`, or a function of the request), waits for `ready`
  *  (a selector in the main area), and answers what `measure` (run in the page, given `width`) returns; given a list of such
  *  functions, each is run in turn and their answers' members are answered together, as one function spreading each would. */
-export async function measure({ path, width, plane, ready, measure: fn, screens = SCREENS }) {
+export async function measure({ path, width, plane, ready, measure: fn, screens = SHELL_SCREENS }) {
   const pw = engine();
   assert.ok(pw && pw.chromium, "playwright-core is needed beside the product (`npm ci` in site/), with Chromium: this test cannot measure without them");
   assert.ok(existsSync(EXE), "Chromium is needed at CHROMIUM or /opt/pw-browsers/chromium");
