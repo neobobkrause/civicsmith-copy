@@ -1,4 +1,4 @@
-/* affordances — ACT_HELP (R48, R53, R54, R56, R57, R61, R62, R69, R70; N726, DEC-174 (3) as amended (U117), DEC-99, K3366): the one table of
+/* affordances — ACT_HELP (R48, R53, R54, R56, R57, R61, R62, R69, R70, R72; N726, DEC-174 (3) as amended (U117), DEC-99, K3366): the one table of
  * what each act does, one explanation per op, keyed by op.
  *
  * WORDS BY KEY (R62; K3366, K3368; DEC-257, DEC-258). This module holds no member-facing English: each op is bound to the key of
@@ -38,6 +38,8 @@
  *   - T51 (R71; DEC-438 to DEC-441, K5303): the five acts Standard draws, `standardinforcethrough`, `standardinforcethroughwithdraw`,
  *     `standardadoption`, `standardimpose` and `standardbenchmark`, are held in `T51_STANDARD_OPS`, each `act.<op>.does`. `leggrade` and
  *     `signerknown` (`credentials` R83) are held in `T51_STANDIN_HELP` under their own keys until the design's rows land;
+ *   - T51 (R72; DEC-444 E-K7, DEC-434): `counselpacketexport`, `counselpacketread` and `linecurrentthrough`, whose `act.<op>.does` words the
+ *     design's reads list for this module gives, are held in `T51_DESIGN_OPS`; `op-declarations`' `ACT_HELP_ABSENT` keeps none of them;
  *   - T51 (R69): the seven browser acts, `BROWSER_ACTS`, are held under their own names from `act.owed_<name>.does`;
  *   - `projectownervotes` has no text in the design and is held none (`op-declarations` names it in `ACT_HELP_ABSENT`, R61);
  *   - `selftest` (FR-40, K4190): the word list holds `act.selftest.does` for the updates screen (DEC-376), but this module's reads
@@ -135,6 +137,9 @@ export const T51_DESIGN_OPS = Object.freeze([
   "captureuploadbegin",
   "captureuploadcomplete",
   "captureuploadpart",
+  "counselpacketexport",
+  "counselpacketread",
+  "linecurrentthrough",
 ]);
 
 /** T51 (R71; DEC-438, K5303): the declared ops Standard's four acts and Matter's benchmark send, whose `act.<op>.does` words the word list holds
