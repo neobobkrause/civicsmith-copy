@@ -47,9 +47,10 @@ const neither = (op) => !SESSION_OPS.member.has(op) && !SESSION_OPS.admin.has(op
 const stamps = (op) => (Object.hasOwn(OP_STAMPS, op) ? [...must(OP_STAMPS[op], op)].sort() : null);
 /** @param {string} op @returns {string[]} the op's stamps, a TypeError where it has no row */
 const stampsHeld = (op) => must(stamps(op), `${op}'s stamps`);
-/** a value that is a list, its items still to be read as `unknown` @param {unknown} v @returns {v is readonly unknown[]} */
+/** A list, its items still to be read as `unknown`. @typedef {readonly unknown[]} List */
+/** @param {unknown} v @returns {v is List} */
 const isList = (v) => Array.isArray(v);
-/** @type {Array<[string, readonly unknown[]]>} every export that is an array, in the namespace's order */
+/** @type {Array<[string, List]>} every export that is an array, in the namespace's order */
 const LISTS = [];
 for (const [name, v] of Object.entries(O)) if (isList(v)) LISTS.push([name, v]);
 /** @param {string} op @returns {string[]} */
@@ -327,6 +328,7 @@ test("R34, R5: ACT_HELP_ABSENT is frozen data grouping op names under their grou
   assert.ok(Object.isFrozen(ACT_HELP_ABSENT));
   const groups = Object.entries(ACT_HELP_ABSENT);
   assert.ok(groups.length >= 3);
+  /** @type {Set<string>} */
   const seen = new Set();
   for (const [k, g] of groups) {
     assert.ok(Object.isFrozen(g) && Object.isFrozen(g.ops), k);
@@ -359,6 +361,7 @@ test("R34, R5: ACT_HELP_ABSENT is frozen data grouping op names under their grou
 test("R34 (affordances R48): every op in SESSION_OPS.member has an explanation in affordances' ACT_HELP under its own name or is named in ACT_HELP_ABSENT, and no op is both — the partition both ways (negative control: a member op dropped from both is seen)", () => {
   const ACT_HELP = AFF.ACT_HELP;
   assert.ok(ACT_HELP && typeof ACT_HELP === "object", "affordances' ACT_HELP (its R48) is not exported");
+  /** @type {Set<string>} */
   const absent = new Set(Object.values(ACT_HELP_ABSENT).flatMap((g) => [...g.ops]));
   /* T49 (R71): `founderhandleset` is in the founder's set alone, and R71 holds R34 over it all the same: explained by
      ACT_HELP under its own name, or named in ACT_HELP_ABSENT until it is. It is the one op beside the member set's that
@@ -383,6 +386,7 @@ test("R34 (affordances R48): every op in SESSION_OPS.member has an explanation i
 });
 
 test("R34 (K4254; affordances R48, T51_DESIGN_OPS): ACT_HELP_ABSENT names no op affordances' ACT_HELP holds — read from affordances' exported T51_DESIGN_OPS and its ACT_HELP, never a hand list (K3268) — among them accountdrafts and accountpropose, and every op of T51_DESIGN_OPS that a member session reaches is explained (negative control: an op the design has not explained, projectownervotes, stays under its ground)", () => {
+  /** @type {Set<string>} */
   const absent = new Set(Object.values(ACT_HELP_ABSENT).flatMap((g) => [...g.ops]));
   const designed = [...T51_DESIGN_OPS, "accountdrafts", "accountpropose"];
   assert.ok(designed.length >= 66);

@@ -18,9 +18,10 @@ const must = (v, what) => {
   if (v === null || v === undefined) throw new TypeError(`${what} is absent`);
   return v;
 };
-/** a value that is a list, its items still to be read as `unknown` @param {unknown} v @returns {v is readonly unknown[]} */
+/** A list, its items still to be read as `unknown`. @typedef {readonly unknown[]} List */
+/** @param {unknown} v @returns {v is List} */
 const isList = (v) => Array.isArray(v);
-/** @type {Array<[string, readonly unknown[]]>} every export that is an array, in the namespace's order */
+/** @type {Array<[string, List]>} every export that is an array, in the namespace's order */
 const LISTS = [];
 for (const [name, v] of Object.entries(O)) if (isList(v)) LISTS.push([name, v]);
 /** @param {string} op @returns {string[]} */

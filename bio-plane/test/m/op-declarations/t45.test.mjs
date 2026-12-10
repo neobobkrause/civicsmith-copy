@@ -68,9 +68,10 @@ const both = (op) => SESSION_OPS.member.has(op) && SESSION_OPS.admin.has(op);
 const stamps = (op) => (Object.hasOwn(OP_STAMPS, op) ? [...must(OP_STAMPS[op], op)].sort() : null);
 /** @param {string} op @returns {string[]} */
 const familyOf = (op) => Object.values(OP_FAMILIES).filter((f) => Object.hasOwn(f.kinds, op)).map((f) => f.owner);
-/** a value that is a list, its items still to be read as `unknown` @param {unknown} v @returns {v is readonly unknown[]} */
+/** A list, its items still to be read as `unknown`. @typedef {readonly unknown[]} List */
+/** @param {unknown} v @returns {v is List} */
 const isList = (v) => Array.isArray(v);
-/** @type {Array<[string, readonly unknown[]]>} every export that is an array, in the namespace's order, then the run scope's */
+/** @type {Array<[string, List]>} every export that is an array, in the namespace's order, then the run scope's */
 const LISTS = [];
 for (const [name, v] of Object.entries(O)) if (isList(v)) LISTS.push([name, v]);
 LISTS.push(["PLAN_RUN_SCOPE.reads", PLAN_RUN_SCOPE.reads], ["PLAN_RUN_SCOPE.writes", PLAN_RUN_SCOPE.writes]);

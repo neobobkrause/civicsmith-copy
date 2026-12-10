@@ -27,9 +27,10 @@ const there = (x, what) => { assert.ok(x !== null && x !== undefined, what); ret
 const isFields = (v) => typeof v === "object" && v !== null;
 /** A route's answer, asserted an object, read member by member. @param {unknown} v @returns {Fields} */
 const fields = (v) => { assert.ok(isFields(v), "the answer is an object"); return v; };
-/** @param {unknown} v @returns {v is readonly unknown[]} */
+/** A list, its items still to be read as `unknown`. @typedef {readonly unknown[]} List */
+/** @param {unknown} v @returns {v is List} */
 const isList = (v) => Array.isArray(v);
-/** A member of an answer, asserted a list. @param {unknown} v @returns {readonly unknown[]} */
+/** A member of an answer, asserted a list. @param {unknown} v @returns {List} */
 const list = (v) => { assert.ok(isList(v), "the member is a list"); return v; };
 /** The answer of the route map's arm for `op`, the arm asserted present. @param {RouteMap} map @param {string} op */
 const arm = (map, op) => there(map[op], `the route map holds ${op}`)();

@@ -12,8 +12,7 @@ const there = (x, what) => { assert.ok(x !== null && x !== undefined, what); ret
 const here = new URL("../../../../", import.meta.url).pathname;
 const { ops, owners } = await collectDeclaredOps(here);
 
-test("R42 (K5159): every read an owner declares that `MARKS` holds is marked Reversible, never Reasoned or above (interface-shell "
-   + "R11); control: an act the kit weighs keeps its own mark", () => {
+test("R42 (K5159): every read an owner declares that `MARKS` holds is marked Reversible, never Reasoned or above (interface-shell R11); control: an act the kit weighs keeps its own mark", () => {
   const reads = Object.keys(ops).filter((op) => there(ops[op]).weight === "read" && Object.hasOwn(MARKS, op));
   assert.ok(reads.length >= 10, "the registry's reads are marked");
   for (const op of reads) assert.equal(MARKS[op], "Reversible", `${op} (${owners[op]}) is a read, so Reversible at most`);

@@ -32,9 +32,11 @@ const isRead = (op) => typeof NON_ACTS[op] === "string" && NON_ACTS[op].startsWi
 const root = (/** @type {string} */ p) => fileURLToPath(new URL(`../../../../${p}`, import.meta.url));
 const countOf = (/** @type {string} */ code) => JUSTIFICATION_REFUSALS.filter((c) => c === code).length;
 
+/** @type {{readonly [op: string]: string}} */
 const WRITES = { actionreplyquoting: "reversible", updateskip: "reasoned", updatelater: "reversible",
   updatestart: "reversible", planask: "reversible", stepsource: "reasoned", stepsourcewithdraw: "reasoned",
   lookedsince: "caller-owned" };
+/** @type {{readonly [op: string]: string}} */
 const R39_ROWS = { translationdraft: "caller-owned" };
 const READS = readRows(T48.T48_NON_ACTS);
 const R41_READS = READS.filter((op) => op !== "proceedingdates" && op !== "updatenotice");
@@ -45,8 +47,7 @@ const UPDATE = declaredSentence("instance-setup", "updatelater");
 const STEP = declaredSentence("connections", "stepsource");
 
 /* ---- R38 ----------------------------------------------------------------------------------------------------------- */
-test("R38: actionreplyquoting `reversible` as actionreplybearing, an ACTS row on an action with no NON_ACTS row, a machine "
-   + "refused it by MACHINE_CANNOT_RECORD_QUOTING, a phone act; no reason is asked, so it is not in the justification family",
+test("R38: actionreplyquoting `reversible` as actionreplybearing, an ACTS row on an action with no NON_ACTS row, a machine refused it by MACHINE_CANNOT_RECORD_QUOTING, a phone act; no reason is asked, so it is not in the justification family",
 () => {
   assert.equal(RUNGS.actionreplyquoting, "reversible");
   assert.equal(gradeOf("actionreplyquoting"), gradeOf("actionreplybearing"), "as actionreplybearing");
@@ -59,9 +60,7 @@ test("R38: actionreplyquoting `reversible` as actionreplybearing, an ACTS row on
   assert.notEqual(gradeOf("actionreplyquoting"), "reasoned");
 });
 
-test("R38: proceedingdates is a read, `read: …`, ungraded; readtranslate takes no rung, its sentence begins `draft: …` "
-   + "(labeled machine work, the original one tap away, held nowhere); both phone acts, neither a machine refusal; "
-   + "followregister and reviewgrant keep their grades", () => {
+test("R38: proceedingdates is a read, `read: …`, ungraded; readtranslate takes no rung, its sentence begins `draft: …` (labeled machine work, the original one tap away, held nowhere); both phone acts, neither a machine refusal; followregister and reviewgrant keep their grades", () => {
   assert.ok(isRead("proceedingdates"));
   assert.equal(gradeOf("proceedingdates"), null);
   assert.match(must(NON_ACTS.proceedingdates, "proceedingdates"), /following R30/);
@@ -86,9 +85,7 @@ test("R38: proceedingdates is a read, `read: …`, ungraded; readtranslate takes
 });
 
 /* ---- R39 ----------------------------------------------------------------------------------------------------------- */
-test("R39 (K4247): translationdraft leaves `undetermined` for `caller-owned`; groupdescriptiondraft is a read with no row, "
-   + "its owner's NON_ACTS sentence unchanged; each a phone act and no machine refusal; control: translationmark stays "
-   + "`undetermined`", () => {
+test("R39 (K4247): translationdraft leaves `undetermined` for `caller-owned`; groupdescriptiondraft is a read with no row, its owner's NON_ACTS sentence unchanged; each a phone act and no machine refusal; control: translationmark stays `undetermined`", () => {
   for (const [op, g] of Object.entries(R39_ROWS)) {
     assert.equal(must(RUNG_ABSENT[op], op).ground, g, op);
     assert.ok(!Object.hasOwn(RUNGS, op), op);
@@ -114,8 +111,7 @@ test("R39 (K4247): translationdraft leaves `undetermined` for `caller-owned`; gr
   assert.ok(undetermined.includes("translationmark"));
 });
 
-test("R39 (K4210): securitymap is graded `read` once: its NON_ACTS sentence stands and no absence, rung or machine refusal "
-   + "holds it; control: a fresh instance refuses a ground on it, as its owner's declaration would (ground-on-read)", async () => {
+test("R39 (K4210): securitymap is graded `read` once: its NON_ACTS sentence stands and no absence, rung or machine refusal holds it; control: a fresh instance refuses a ground on it, as its owner's declaration would (ground-on-read)", async () => {
   assert.equal(NON_ACTS.securitymap, doesSentence("securitymap"));
   /** @type {{readonly [table: string]: object}} */
   const TABLES = { RUNGS, RUNG_ABSENT, NON_ACTS, MACHINE_REFUSALS };
@@ -129,9 +125,7 @@ test("R39 (K4210): securitymap is graded `read` once: its NON_ACTS sentence stan
 });
 
 /* ---- R40 ----------------------------------------------------------------------------------------------------------- */
-test("R40: updateskip `reasoned`, UPDATE_SKIP_NO_REASON joining JUSTIFICATION_REFUSALS once; updatelater and updatestart "
-   + "`reversible`, asking no reason; the three acts' one release-directed sentence; updatenotice a read; none a machine "
-   + "refusal, a statement or an Irreversible weight; every one a phone act; control: updatelater is not backed",
+test("R40: updateskip `reasoned`, UPDATE_SKIP_NO_REASON joining JUSTIFICATION_REFUSALS once; updatelater and updatestart `reversible`, asking no reason; the three acts' one release-directed sentence; updatenotice a read; none a machine refusal, a statement or an Irreversible weight; every one a phone act; control: updatelater is not backed",
 () => {
   assert.equal(RUNGS.updateskip, "reasoned");
   assert.equal(countOf("UPDATE_SKIP_NO_REASON"), 1);
@@ -154,8 +148,7 @@ test("R40: updateskip `reasoned`, UPDATE_SKIP_NO_REASON joining JUSTIFICATION_RE
 });
 
 /* ---- R41 ----------------------------------------------------------------------------------------------------------- */
-test("R41: aiuseovertime, exploregraph, standardproposals, filingread and pressurefor are reads, `read: …`, ungraded, no "
-   + "machine refusal, phone acts; control: planask is not a read", () => {
+test("R41: aiuseovertime, exploregraph, standardproposals, filingread and pressurefor are reads, `read: …`, ungraded, no machine refusal, phone acts; control: planask is not a read", () => {
   for (const op of R41_READS) {
     assert.ok(isRead(op), op);
     assert.equal(gradeOf(op), null, op);
@@ -170,8 +163,7 @@ test("R41: aiuseovertime, exploregraph, standardproposals, filingread and pressu
   assert.ok(!isRead("planask") && !isRead("stepsource") && !isRead("lookedsince"));
 });
 
-test("R41 (K3297): planask `reversible` as airunopen; not an ACTS row (its subject is a plan), so it has a plan-directed "
-   + "NON_ACTS row and no MACHINE_REFUSALS row; optionpropose keeps its grade", () => {
+test("R41 (K3297): planask `reversible` as airunopen; not an ACTS row (its subject is a plan), so it has a plan-directed NON_ACTS row and no MACHINE_REFUSALS row; optionpropose keeps its grade", () => {
   assert.equal(RUNGS.planask, "reversible");
   assert.equal(gradeOf("planask"), gradeOf("airunopen"), "as airunopen");
   assert.equal(RUNGS.airunclose, "reversible", "the act that ends the run it opens is graded");
@@ -184,8 +176,7 @@ test("R41 (K3297): planask `reversible` as airunopen; not an ACTS row (its subje
   for (const op of R41_CONTROL) assert.ok(!Object.hasOwn(MACHINE_REFUSALS, op), op);
 });
 
-test("R41: stepsource `reasoned` as connectionassert, STEP_SOURCE_NO_BASIS joining JUSTIFICATION_REFUSALS once; "
-   + "stepsourcewithdraw `reasoned` on NO_REASON, already there; both carry one relation-directed sentence", () => {
+test("R41: stepsource `reasoned` as connectionassert, STEP_SOURCE_NO_BASIS joining JUSTIFICATION_REFUSALS once; stepsourcewithdraw `reasoned` on NO_REASON, already there; both carry one relation-directed sentence", () => {
   assert.equal(RUNGS.stepsource, "reasoned");
   assert.equal(gradeOf("stepsource"), gradeOf("connectionassert"), "as connectionassert");
   assert.equal(RUNGS.stepsourcewithdraw, "reasoned");
@@ -201,8 +192,7 @@ test("R41: stepsource `reasoned` as connectionassert, STEP_SOURCE_NO_BASIS joini
   assert.equal(new Set(JUSTIFICATION_REFUSALS).size, JUSTIFICATION_REFUSALS.length, "no code twice");
 });
 
-test("R41: lookedsince is stated absent `caller-owned` as memberlanguageset, its sentence personal state answered to the "
-   + "member alone; a phone act, no machine refusal", () => {
+test("R41: lookedsince is stated absent `caller-owned` as memberlanguageset, its sentence personal state answered to the member alone; a phone act, no machine refusal", () => {
   assert.equal(must(RUNG_ABSENT.lookedsince, "lookedsince").ground, "caller-owned");
   assert.equal(gradeOf("lookedsince"), gradeOf("memberlanguageset"));
   assert.match(must(NON_ACTS.lookedsince, "lookedsince"), /^personal state, keyed by member: the instant she last looked at Home, answered to her alone and recorded at the read; moves no bundle$/);
@@ -212,8 +202,7 @@ test("R41: lookedsince is stated absent `caller-owned` as memberlanguageset, its
   assert.ok(!Object.hasOwn(RUNGS, "lookedsince"));
 });
 
-test("R38 R39 R40 R41: T48's tables hold exactly these ops, none both graded and stated absent; every grade as the owner's "
-   + "requirement words it", () => {
+test("R38 R39 R40 R41: T48's tables hold exactly these ops, none both graded and stated absent; every grade as the owner's requirement words it", () => {
   const T48W = { ...Object.fromEntries(Object.entries(T48.T48_RUNGS)),
     ...Object.fromEntries(Object.entries(T48.T48_RUNG_ABSENT).map(([o, e]) => [o, e.ground])) };
   assert.deepEqual(T48W, WRITES);
@@ -236,7 +225,8 @@ test("R38 R39 R40 R41: T48's tables hold exactly these ops, none both graded and
 });
 
 /* ---- R42 ----------------------------------------------------------------------------------------------------------- */
-/** a value that is a list, its items still to be read as `unknown` @param {unknown} v @returns {v is readonly unknown[]} */
+/** A list, its items still to be read as `unknown`. @typedef {readonly unknown[]} List */
+/** @param {unknown} v @returns {v is List} */
 const isList = (v) => Array.isArray(v);
 /** A screen registry of this module's own fixtures, as R42 reads it (each screen's id and acts, each act's op).
  *  @param {unknown} v @returns {v is ActRegistry} */
@@ -260,9 +250,7 @@ const REGISTRY_OPS = [...new Set(REGISTRY.screens.flatMap((s) => s.acts.map((a) 
 const rungless = (m, op) => !Object.hasOwn(m.RUNGS, op)
   && !(Object.hasOwn(m.RUNG_ABSENT, op) && must(m.RUNG_ABSENT[op], op).ground === "undetermined");
 
-test("R42: MARKS is frozen and total over the registry's rungless acts — a read, an op stated absent under a ground other "
-   + "than `undetermined`, or an op no table grades — and holds no other op; each value is a kit weight name; each entry "
-   + "names its source", async () => {
+test("R42: MARKS is frozen and total over the registry's rungless acts — a read, an op stated absent under a ground other than `undetermined`, or an op no table grades — and holds no other op; each value is a kit weight name; each entry names its source", async () => {
   assert.ok(Object.isFrozen(MARKS) && Object.isFrozen(MARK_SOURCES));
   const reg = await registeredOpGrades();
   const want = REGISTRY_OPS.filter((op) => rungless(reg, op));
@@ -284,8 +272,7 @@ test("R42: MARKS is frozen and total over the registry's rungless acts — a rea
   assert.notDeepEqual(Object.keys({ ...MARKS, publish: "Terminal" }).sort(), Object.keys(MARKS).sort());
 });
 
-test("R42: every value is the design kit's WEIGHT for the op (the kit's `owed_` key for an owed act), an op the kit does not "
-   + "name Reasoned, the kit's default; the kit and the registry are read at the commit the marks name", () => {
+test("R42: every value is the design kit's WEIGHT for the op (the kit's `owed_` key for an owed act), an op the kit does not name Reasoned, the kit's default; the kit and the registry are read at the commit the marks name", () => {
   assert.equal(MARKS_KIT_COMMIT, "0310c4953d");
   for (const op of Object.keys(MARKS)) {
     /* notewrite is the one entry a ruling, not the kit, sets (R46, DEC-300 (5)); t50.test.mjs names it. versionnotice is a
@@ -314,8 +301,7 @@ test("R42: every value is the design kit's WEIGHT for the op (the kit's `owed_` 
   for (const op of unnamed) assert.equal(MARKS[op], "Reasoned", op);
 });
 
-test("R42: MARKS grades nothing — no op in RUNGS is in MARKS, no `undetermined` op is, and RUNGS, RUNG_ABSENT, NON_ACTS and "
-   + "phoneOf answer as before for every marked op", () => {
+test("R42: MARKS grades nothing — no op in RUNGS is in MARKS, no `undetermined` op is, and RUNGS, RUNG_ABSENT, NON_ACTS and phoneOf answer as before for every marked op", () => {
   for (const op of Object.keys(MARKS)) {
     assert.ok(!Object.hasOwn(RUNGS, op), `${op} has a rung`);
     assert.notEqual(RUNG_ABSENT[op]?.ground, "undetermined", op);
