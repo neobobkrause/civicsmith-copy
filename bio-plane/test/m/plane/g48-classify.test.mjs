@@ -84,6 +84,7 @@ function repeated(text, chars) {
 }
 /** @param {string} t */
 const sheetOf = (t) => ({ document: t, sheets: [{ name: "Sheet1", text: t }], container: "csv" });
+/** The context of a CSV sheet. @type {DoctypeContext} */
 const CSV = { content_type: "text/csv" };
 
 test("R86 G48 (c1): doctypeFor and readText over every fixture of the doctype, roster, budget and court modules, through all 17 real types, give what the tip before G48 gave, and also is alsoFor's", () => {
