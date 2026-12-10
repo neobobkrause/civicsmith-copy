@@ -5,6 +5,10 @@ import assert from "node:assert/strict";
 import { chromiumPath, FALLBACK_CHROMIUM, browser } from "../../../src/journey-check/run.mjs";
 
 const PINNED = "/opt/pw-browsers/chromium_headless_shell-1194/chrome-linux/headless_shell";
+/**
+ * @param {...(string | URL)} paths the paths on disk
+ * @returns {(p: string | URL) => boolean}
+ */
 const on = (...paths) => (p) => paths.includes(p);
 
 test("R1: the launch's Chromium: CHROMIUM wins; the pinned build when present; else the fallback when it exists; else none", () => {

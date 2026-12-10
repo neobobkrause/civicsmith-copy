@@ -12,7 +12,9 @@ import { Walk, FAIL } from "../../../src/journey-check/walker.mjs";
 import { word } from "../../../src/journey-check/words.mjs";
 import { browser } from "../../../src/journey-check/run.mjs";
 
-let B, dir;
+let B;
+/** @type {string} */
+let dir;
 before(async () => { B = await browser(); dir = mkdtempSync(join(tmpdir(), "jc-group-")); });
 after(async () => { await B?.close(); rmSync(dir, { recursive: true, force: true }); });
 
@@ -29,7 +31,7 @@ test("R17: no row of words.json or of setup-words says \"group\" for a team, out
 
 test("R17 control: a row in GROUP_SENSE is allowed; a row saying \"your group's Civicsmith\" fails, in any case and plural", () => {
   const rule = designRule();
-  const kept = senseKeys({ rule })[0];
+  const kept = senseKeys({ rule })[0] ?? assert.fail("the design keeps no row");
   assert.deepEqual(rowsSayingGroup([{ key: kept, en: "A community group, a block club or a neighborhood team" }], { rule }), []);
   assert.deepEqual(rowsSayingGroup([{ key: "fixture.not.kept", en: "Your group's Civicsmith" }], { rule }).map((r) => r.key), ["fixture.not.kept"]);
   assert.equal(rowsSayingGroup([{ key: "fixture.plural", en: "Your groups" }], { rule }).length, 1);
@@ -47,13 +49,17 @@ test("R17: the rule is read from the design's build, never copied: a build that 
   writeFileSync(file, other);
   const rule = designRule(file);
   assert.deepEqual(rowsSayingGroup([{ key: "fixture.kept", en: "a group of cases" }], { rule }), []);
-  assert.equal(rowsSayingGroup([{ key: senseKeys()[0], en: tableWord("screen.group-identity.kind.community") }], { rule }).length, 1);
+  assert.equal(rowsSayingGroup([{ key: senseKeys()[0] ?? assert.fail("the design keeps no row"), en: tableWord("screen.group-identity.kind.community") }], { rule }).length, 1);
   assert.throws(() => designRule(join(dir, "missing.mjs")));
   writeFileSync(file, "const nothing = 1;\n");
   assert.throws(() => designRule(file), /no `const TEAM_WORD/);
 });
 
 /* a page drawn as the walk would, one step on it */
+/**
+ * @param {string} html
+ * @param {{ within?: string }} [options]
+ */
 async function stepOn(html, { within = "body" } = {}) {
   const walk = new Walk({ out: join(dir, String(Math.random()).slice(2)), arm: "local" });
   const ctx = await B.newContext();
@@ -68,8 +74,8 @@ async function stepOn(html, { within = "body" } = {}) {
 test("R17: a page the walk serves that says \"group\" for a team fails the step that drew it, naming where; control: a page saying team passes", { timeout: 120000 }, async () => {
   const bad = await stepOn(`<!doctype html><title>Home</title><main id="cs-main"><h1>Welcome</h1><p>This is your group's Civicsmith.</p></main>`);
   assert.deepEqual(bad.failures.map((f) => f.kind), [FAIL.GROUP]);
-  assert.match(bad.failures[0].detail, /uses the retired word for a team: …?.*your group's Civicsmith/);
-  assert.equal(bad.failures[0].step, "a fixture page");
+  assert.match((bad.failures[0] ?? assert.fail("no failure")).detail, /uses the retired word for a team: …?.*your group's Civicsmith/);
+  assert.equal((bad.failures[0] ?? assert.fail("no failure")).step, "a fixture page");
   /* the title, the labels a screen reader reads and a hidden disclosure's words are drawn words too */
   const hidden = await stepOn(`<!doctype html><title>Your group</title><main><button aria-label="Leave the group">x</button><details><summary>More</summary>Groups at work</details></main>`);
   assert.equal(hidden.failures.filter((f) => f.kind === FAIL.GROUP).length, 3, hidden.report());

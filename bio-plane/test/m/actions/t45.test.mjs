@@ -704,10 +704,10 @@ test("R8 R74 R77 R78 R79 R82 R85 R86 (T45) each code this module mints has its r
     .map((r) => pair(r.code, r));
   assert.ok(rows.length > 0, "the census holds rows naming this module");
   for (const [code, r] of rows) {
-    const [fn, region] = r.where.slice("src/actions/index.mjs ".length).split(" > ");
+    const [fn, region] = (r.where ?? assert.fail(`${code}: its row names no where`)).slice("src/actions/index.mjs ".length).split(" > ");
     assert.ok(src.includes(`DEC-49 REGION ${region} `) || src.includes(`DEC-49 REGION ${region}\n`) || src.includes(`DEC-49 REGION ${region} */`), `${code}: ${region}`);
     assert.ok(src.includes(`END DEC-49 REGION ${region}`), `${code}: its region ends`);
-    assert.ok(new RegExp(`(^|\\s)${fn.replace(/[#$]/g, "\\$&")}\\(`, "m").test(src), `${code}: ${fn}`);
+    assert.ok(new RegExp(`(^|\\s)${(fn ?? assert.fail(`${code}: its where names no function`)).replace(/[#$]/g, "\\$&")}\\(`, "m").test(src), `${code}: ${fn}`);
   }
   for (const code of ["DETERMINATION_NOT_NONCOMPLIANT", "OVERRIDE_NO_GROUND", "MACHINE_CANNOT_SET_COPIED", "MACHINE_CANNOT_SET_PARTNERS",
                       "PARTNERS_REFUSED", "MACHINE_CANNOT_SET_PRESS_TERMS", "MACHINE_CANNOT_SET_REPLY_OWED",

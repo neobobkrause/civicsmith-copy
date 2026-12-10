@@ -130,8 +130,8 @@ test("R101 actionCorrespond answers C-32.4, C-33.6, C-33.7, C-33.8 and C-33.9 ea
   ];
   for (const [code, check, r, fn] of cases) {
     assert.deepEqual([r.ok, reasonOf(r), codeOf(r), checkOf(r)], [false, code, code, check], code);
-    assert.equal(translationOf(r), byCheck[check].translation, `${code}: its row's translation`);
-    assert.ok(byCheck[check].where.startsWith(`src/action-records/index.mjs ${fn} >`), `${code}: where names action-records' site`);
+    assert.equal(translationOf(r), (byCheck[check] ?? assert.fail(`${code}: no census row ${check}`)).translation, `${code}: its row's translation`);
+    assert.ok(((byCheck[check] ?? assert.fail(`${code}: no census row ${check}`)).where ?? assert.fail(`${code}: its row names no where`)).startsWith(`src/action-records/index.mjs ${fn} >`), `${code}: where names action-records' site`);
     assert.equal(typeof detailOf(r), "string", `${code}: the act's own detail`);
     if (code !== "MACHINE_CANNOT_CORRESPOND") assert.equal(targetOf(r), A, `${code}: target`);
   }
@@ -139,6 +139,6 @@ test("R101 actionCorrespond answers C-32.4, C-33.6, C-33.7, C-33.8 and C-33.9 ea
   assert.equal(artifactShaOf((cases[4] ?? assert.fail("no case 4"))[2]), registered);
   const dir = c({ direction: "sideways" });
   assert.deepEqual([reasonOf(dir), dir.legal.includes("sent")], ["BAD_DIRECTION", true]);
-  assert.equal(byCheck["C-33.5"].where, "src/actions/index.mjs actionCorrespond > is-correspond-direction");
+  assert.equal((byCheck["C-33.5"] ?? assert.fail("no census row C-33.5")).where, "src/actions/index.mjs actionCorrespond > is-correspond-direction");
   assert.equal(c({}).ok, true, "control: a well-formed entry lands");
 });

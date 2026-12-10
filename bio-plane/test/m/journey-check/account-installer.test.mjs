@@ -11,11 +11,13 @@ import { RELEASE_MANIFEST } from "../../../../newgroup/src/release.mjs";
 import { fakeAccount, API, READY_PREFIX } from "../../../src/journey-check/account.mjs";
 
 const ORIGIN = "https://newgroup.believeinoakland.workers.dev";
+/** @param {object} o */
 const json = (o) => new Response(JSON.stringify(o), { headers: { "content-type": "application/json" } });
 /* The copy's own address, answered as a plane answers the installer's reads (the walk's local arm runs the real plane). */
 const copy = () => json({ ok: true });
 
 /* Runs the installer's install of `slug` over a fake account; answers the account, the progress page's events and the page. */
+/** @param {string} slug the copy's short name */
 async function install(slug, { hide = null, account = fakeAccount({ copyFetch: copy }) } = {}) {
   const realFetch = globalThis.fetch, realTimeout = globalThis.setTimeout;
   globalThis.setTimeout = (fn) => realTimeout(fn, 0);
@@ -25,17 +27,21 @@ async function install(slug, { hide = null, account = fakeAccount({ copyFetch: c
     return hide && hide.test(`${r.method} ${r.url}`) ? new Response("hidden by the test", { status: 599 }) : account.handle(r);
   };
   try {
+    /**
+     * @param {string} p the installer's path
+     * @param {{ method?: string, headers?: Record<string, string>, body?: string, signal?: AbortSignal, redirect?: string }} [i]
+     */
     const req = (p, i) => worker.fetch(new Request(ORIGIN + p, i));
     const begun = await req("/begin", { method: "POST", body: JSON.stringify({ slug, mode: "install" }) });
-    const cookie = (begun.headers.get("set-cookie") || "").split(";")[0];
+    const cookie = (begun.headers.get("set-cookie") || "").split(";")[0] ?? assert.fail("no cookie part");
     const consent = await (await account.handle(new Request((await begun.json()).authorize))).text();
-    const back = new URL(/href="([^"]+)"/.exec(consent)[1].replace(/&amp;/g, "&"));
+    const back = new URL(((/href="([^"]+)"/.exec(consent) ?? assert.fail("the consent page links nowhere"))[1] ?? assert.fail("the consent page links nowhere")).replace(/&amp;/g, "&"));
     const raw = await (await req("/callback" + back.search, { headers: { cookie } })).text();
     const events = [];
     const rec = { step: (id, label) => events.push({ k: "step", id, label }), ok: (id, label) => events.push({ k: "ok", id, label: label ?? null }),
       no: (id, label) => events.push({ k: "no", id, label: label ?? null }), fail: (said) => events.push({ k: "fail", said }),
       done: () => {}, says: () => {}, waiting: (t) => events.push({ k: "waiting", label: t }), again: () => {} };
-    for (const m of [...raw.matchAll(/<script>([\s\S]*?)<\/script>/g)].slice(1)) new Function(...Object.keys(rec), m[1])(...Object.values(rec));
+    for (const m of [...raw.matchAll(/<script>([\s\S]*?)<\/script>/g)].slice(1)) new Function(...Object.keys(rec), m[1] ?? assert.fail("a script with no body"))(...Object.values(rec));
     return { account, events };
   } finally { globalThis.setTimeout = realTimeout; globalThis.fetch = realFetch; }
 }
@@ -87,9 +93,10 @@ async function subdomainOf(account) {
   const challenge = Buffer.from(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))).toString("base64url");
   const consent = await (await account.handle(new Request("https://dash.cloudflare.com/oauth2/auth?" + new URLSearchParams({
     response_type: "code", client_id: "c", redirect_uri: "https://x.example/callback", state: "s", code_challenge: challenge, code_challenge_method: "S256", scope: "workers-scripts.write" })))).text();
-  const code = new URL(/href="([^"]+)"/.exec(consent)[1].replace(/&amp;/g, "&")).searchParams.get("code");
-  const grant = await (await account.handle(new Request("https://dash.cloudflare.com/oauth2/token", { method: "POST",
-    body: new URLSearchParams({ grant_type: "authorization_code", code, code_verifier: verifier, redirect_uri: "https://x.example/callback" }) }))).json();
+  const code = new URL(((/href="([^"]+)"/.exec(consent) ?? assert.fail("the consent page links nowhere"))[1] ?? assert.fail("the consent page links nowhere")).replace(/&amp;/g, "&")).searchParams.get("code");
+  /* the token the fake account (this module's own) answers */
+  const grant = /** @type {{ access_token: string }} */ (await (await account.handle(new Request("https://dash.cloudflare.com/oauth2/token", { method: "POST",
+    body: new URLSearchParams({ grant_type: "authorization_code", code: String(code), code_verifier: verifier, redirect_uri: "https://x.example/callback" }) }))).json());
   return account.handle(new Request(`${API}/accounts/${account.account}/workers/subdomain`, { headers: { authorization: "Bearer " + grant.access_token } }));
 }
 
