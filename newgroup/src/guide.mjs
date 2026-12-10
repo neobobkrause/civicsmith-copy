@@ -12,13 +12,22 @@
  * keys, so a list that does not yet hold the design's rows leaves the first page as it was (the keys are listed in the job record). */
 import { word, hasWord } from "./words.mjs";
 
-const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+/** @type {{ readonly [c: string]: string }} the entity each character the pages escape is written as */
+const ENTITY = Object.freeze({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" });
+/**
+ * @param {unknown} s
+ * @returns {string}
+ */
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ENTITY[c] ?? c);
 
+/** @type {readonly string[]} */
 export const GUIDE_STEPS = Object.freeze(["account", "plan", "storage", "signin"]);
+/** @type {readonly string[]} */
 export const GUIDE_QUESTIONS = Object.freeze(["own", "cost", "access", "card", "existing", "stuck"]);
 const STEP_PARTS = ["title", "why", "do", "cost"];
 
 /* The keys the guide reads, for the key list and the check that every one is held. */
+/** @type {readonly string[]} */
 export const GUIDE_KEYS = Object.freeze([
   "installer.guide.ask.title", "installer.guide.ask.sub", "installer.guide.ask.yes", "installer.guide.ask.no",
   "installer.guide.step", "installer.guide.back", "installer.guide.next", "installer.guide.resume", "installer.guide.faq",
@@ -26,12 +35,18 @@ export const GUIDE_KEYS = Object.freeze([
   ...GUIDE_STEPS.flatMap((s) => STEP_PARTS.map((p) => `installer.guide.${s}.${p}`)),
   ...GUIDE_QUESTIONS.flatMap((q) => [`installer.guide.q.${q}.q`, `installer.guide.q.${q}.a`]),
 ]);
+/** @returns {boolean} whether the word list holds every key the guide reads */
 export const guideReady = () => GUIDE_KEYS.every(hasWord);
 
 const faq = () => `<details class="ng-faq"><summary>${esc(word("installer.guide.faq"))}</summary>
 ${GUIDE_QUESTIONS.map((q) => `<details class="ng-q" data-q="${q}"><summary>${esc(word(`installer.guide.q.${q}.q`))}</summary><p>${esc(word(`installer.guide.q.${q}.a`))}</p></details>`).join("\n")}
 </details>`;
 
+/**
+ * @param {string} id
+ * @param {number} i
+ * @returns {string}
+ */
 const step = (id, i) => `<section class="guide-step" id="guide-${i + 1}" data-step="${id}" hidden>
 <p class="eyebrow">${esc(word("installer.guide.step", { n: i + 1, total: GUIDE_STEPS.length }))}</p>
 <h2>${esc(word(`installer.guide.${id}.title`))}</h2>
@@ -46,6 +61,7 @@ ${faq()}
 </section>`;
 
 /* The stage, drawn first on the first page. Its script shows the asking, a step by its fragment, or leaves for the short name. */
+/** @returns {string} */
 export const guideStage = () => `<div class="ng-stage" id="stage-guide" hidden>
 <div id="guide-ask">
 <h1>${esc(word("installer.guide.ask.title"))}</h1>
@@ -56,6 +72,7 @@ export const guideStage = () => `<div class="ng-stage" id="stage-guide" hidden>
 ${GUIDE_STEPS.map(step).join("\n")}
 </div>`;
 
+/** @type {string} */
 export const GUIDE_SCRIPT = `<script>
 (function(){const g=document.getElementById("stage-guide"),c=document.getElementById("stage-choose");if(!g||!c)return;
 const steps=[...g.querySelectorAll(".guide-step")],ask=document.getElementById("guide-ask");g.hidden=false;c.hidden=true;

@@ -38,20 +38,45 @@ export const PRODUCT = "Civicsmith";
 export const PUBLISHER = word("installer.publisher");
 /* The example name is not a place (R22): a group names itself for what it does. */
 export const EXAMPLE_SLUG = "clean-water-coalition";
+/** @returns {string} */
 export const publisherFooter = () => `<p class="muted ng-small publisher">${PUBLISHER}</p>`;
 
 /* R53: where the stylesheet is linked from (index.mjs serves it from `interface-assets`' ASSET_FILES), and the head every
    page carries: the stylesheet, the installer's layout, and an icon that loads nothing. */
 export const ASSET_PREFIX = "/app/assets/";
 export const STYLESHEET = `${ASSET_PREFIX}civicsmith.css`;
-const escText = (s) => String(s).replace(/[&<>"']/g,
-  (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+/** @type {{ readonly [c: string]: string }} the entity each character the pages escape is written as */
+const ENTITY = Object.freeze({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" });
+/**
+ * @param {unknown} s
+ * @returns {string}
+ */
+const escText = (s) => String(s).replace(/[&<>"']/g, (c) => ENTITY[c] ?? c);
 /* A key's sentence as a script's string literal (R19: `<` never closes the element it rides in). */
+/**
+ * @param {string} s
+ * @returns {string}
+ */
 const js = (s) => JSON.stringify(s).replace(/[<>&\u2028\u2029]/g, (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"));
 /* A key whose sentence holds one drawn element (a link, the name typed into the page): the sentence is written with a mark
    where the element goes, escaped as text, and the element put in its place. */
 export const SLOT = "\u0001";
+/**
+ * @param {string} sentence a key's sentence holding SLOT where the element goes
+ * @param {string} html the element, as markup
+ * @returns {string}
+ */
 export const around = (sentence, html) => escText(sentence).replace(SLOT, html);
+/**
+ * @typedef {Object} PageHeadOptions
+ * @property {string | null} [description] the page's description, or none
+ * @property {boolean} [noindex] whether search engines are asked not to index the page
+ */
+/**
+ * @param {string} title
+ * @param {PageHeadOptions} [options]
+ * @returns {string}
+ */
 export const pageHead = (title, { description = null, noindex = false } = {}) => `<!doctype html>
 <html lang="en" class="cs">
 <head>
@@ -63,6 +88,10 @@ ${description ? `<meta name="description" content="${escText(description)}">\n` 
 <style>${PAGE_CSS}</style>
 </head>`;
 /* The wordmark every page opens with, as the setup frame's head draws it. */
+/**
+ * @param {string} [what] the word beside the wordmark
+ * @returns {string}
+ */
 export const pageMark = (what = "installer") => `<p class="ng-mark"><span class="ng-word">${PRODUCT}</span> <span class="eyebrow">${what}</span></p>`;
 
 /* R42 (DEC-146 (1)-(3)): what Civicsmith is, in one line, and the second line for where there is room; the same two lines
@@ -91,6 +120,13 @@ const confirmDialog = () => `<dialog id="confirm" class="cs-dialog" aria-labelle
 /* R21 (N10): the jurisdiction profiles an install offers, every held profile but the test ones, each by name and
    coverage. They are `jurisdictions`' data, shown as data (layers.md, "No jurisdiction in the product", rules 1–2): the
    installer's own words name no place (R31). */
+/**
+ * @typedef {Object} ProfileChoice
+ * @property {string} id
+ * @property {string} name
+ * @property {readonly string[]} covers
+ */
+/** @type {readonly Readonly<ProfileChoice>[]} */
 export const PROFILE_CHOICES = Object.freeze(heldProfiles().filter((p) => p.test !== true)
   .map(({ id, name, covers }) => Object.freeze({ id, name, covers: Object.freeze([...covers]) })));
 export const PROFILES_NONE = word("screen.install.places.none");
@@ -226,6 +262,11 @@ ${LEFT_OUT}
    short name's act opens the permanence dialog; its confirming act draws "Before Cloudflare" and sends nothing; there,
    "Continue to Cloudflare" sends /begin with the name the dialog showed; "Back" returns. On the update page the one act
    sends /begin. */
+/**
+ * @param {string} mode "install" or "update"
+ * @param {string | null} [version] the release an update installs
+ * @returns {string}
+ */
 const pageScript = (mode, version = null) => `<script>
 const $=s=>document.querySelector(s);
 const slugify=v=>v.toLowerCase().replace(/[^a-z0-9-]+/g,"-").replace(/^-+|-+$/g,"").slice(0,40);
@@ -313,11 +354,36 @@ ${guideReady() ? GUIDE_SCRIPT : ""}
    address is `<installer>/update?version=<V>` (`instance-setup` R90); V is of `signatures`' R47 form, digits only, no
    leading zero. Nothing else is read from the address. */
 export const VERSION_RE = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/;
+/**
+ * @param {unknown} v
+ * @returns {v is string}
+ */
 export const versionOk = (v) => typeof v === "string" && v.length <= 32 && VERSION_RE.test(v);
 
 /* R55: the update's words, the design stream's (keys `installer.update.*`), read here once; `{x}` is the key's own
    placeholder. The date of `chosen` is drawn only when the caller has a signed one (the address carries none,
    and the manifest none, so the page draws the line without it; J1). */
+/**
+ * @typedef {Object} UpdateWords
+ * @property {(version: string) => string} running
+ * @property {(version: string, date?: string | null) => string} chosen
+ * @property {string} only
+ * @property {string} checked
+ * @property {string} progressTitle
+ * @property {(from: string, to: string, account: string) => string} progressSays
+ * @property {(to: string) => string} progressVerified
+ * @property {(from: string) => string} progressRead
+ * @property {(to: string) => string} progressPlacing
+ * @property {string} progressAnswers
+ * @property {string} tryAgain
+ * @property {string} doneTitle
+ * @property {(to: string, from: string) => string} doneSays
+ * @property {(to: string) => string} doneAnswers
+ * @property {string} doneKept
+ * @property {(to: string) => string} doneNote
+ * @property {string} back
+ */
+/** @type {Readonly<UpdateWords>} */
 export const UPDATE_WORDS = Object.freeze({
   running: (version) => word("installer.update.running", { version }),
   chosen: (version, date = null) => (date ? word("installer.update.chosen", { version, date }) : word("installer.update.chosen.nodate", { version })),
@@ -349,6 +415,7 @@ export const NO_RELEASE_CHOSEN = word("installer.update.norelease");
 export const NO_RELEASE_BEGIN = word("installer.update.norelease.begin");
 /* Cloudflare's own name for the permission the update asks one more of (R2; a name, not a sentence). */
 const CONTAINERS_SCOPE = "Workers Containers";
+/** @returns {string} */
 const noReleaseHtml = () => `${pageHead(UPDATE_TITLE, { description: word("installer.update.page.description.none") })}
 <body class="cs">
 <main class="cs-frame ng">
@@ -368,6 +435,10 @@ ${publisherFooter()}
 /* `GET /update?version=<V>` (R52, R55): the release your team's Civicsmith runs is not known here (its address is the
    account's, which only Cloudflare's permission lets the installer read), so this page draws it as the line it becomes; the
    progress page and the last screen draw the version before and after once it is read (index.mjs, runUpdate). */
+/**
+ * @param {unknown} version the release chosen, or anything else for the page that says none was
+ * @returns {string}
+ */
 export const updateHtml = (version) => !versionOk(version) ? noReleaseHtml() : `${pageHead(UPDATE_TITLE, { description: word("installer.update.page.description", { version }) })}
 <body class="cs">
 <main class="cs-frame ng">
@@ -411,7 +482,15 @@ export const UPDATE_HTML = updateHtml(null);
 
 /* ------------------------------------------------------------------ R62, R65: an account that already holds a Civicsmith */
 
+/**
+ * @param {BeginChoice} o
+ * @returns {string}
+ */
 const attr = (o) => escText(JSON.stringify(o));
+/**
+ * @param {HeldCopy} c
+ * @returns {string}
+ */
 const copyCard = (c) => `<div class="card" data-slug="${escText(c.slug)}"><p class="exists-whose">${escText(c.whose)}</p>
 <p class="exists-release">${escText(c.release)}</p><p class="exists-holds">${escText(c.holds)}</p>
 ${c.unknown.map((u) => `<p class="small exists-unknown">${escText(u)}</p>`).join("")}</div>`;
@@ -419,6 +498,39 @@ ${c.unknown.map((u) => `<p class="small exists-unknown">${escText(u)}</p>`).join
 /* R62 (DEC-282): the page drawn when `fresh` finds a copy, after nothing was created or changed: what is already here
    (R63), then the three ways on. Each is a new `POST /begin` carrying the choice, after a new consent on Cloudflare's own page
    (the installer keeps no token). `copies` are describeCopy's answers (account.mjs); `version` the release an update installs. */
+/**
+ * @typedef {Object} BeginChoice what a choice's `POST /begin` carries
+ * @property {string} mode
+ * @property {string} [slug]
+ * @property {string | null} [version]
+ * @property {boolean} [alongside]
+ * @property {string} [account]
+ */
+/**
+ * @typedef {Object} HeldCopy a copy the account holds, as describeCopy draws it, with what the installer adds
+ * @property {string} slug
+ * @property {boolean} finished
+ * @property {string | null} address
+ * @property {string} whose
+ * @property {string} release
+ * @property {string} holds
+ * @property {string} holdings
+ * @property {string[]} unknown
+ * @property {boolean} fromApi
+ * @property {boolean} [plane] whether the copy holds its main program
+ * @property {string | null} [team] the team's name, where its copy stated it
+ */
+/**
+ * @typedef {Object} ExistsArgs
+ * @property {readonly HeldCopy[]} copies
+ * @property {string | null} version the release an update installs
+ * @property {string} [slug] the short name asked for; not drawn
+ * @property {string | null} [account] the account chosen, carried by each choice
+ */
+/**
+ * @param {ExistsArgs} args
+ * @returns {string}
+ */
 export const existsPanel = ({ copies, version, account = null }) => `<section id="exists"><h2>${escText(word("screen.install.exists.title"))}</h2>
 <p>${escText(word("screen.install.exists.sub"))}</p>
 <h2>${escText(word("screen.install.exists.here.heading"))}</h2>
@@ -445,6 +557,16 @@ ${copies.map((c) => `<div class="cs-sheet ng-block exists-remove" data-slug="${e
 
 /* R65 (DEC-282): what removing the copy would delete, drawn and not done; only the short name typed exactly enables the one act
    that deletes (`installremoveconfirm`), which is a new consent on Cloudflare's page. */
+/**
+ * @typedef {Object} RemoveArgs
+ * @property {HeldCopy} copy
+ * @property {string} slug
+ * @property {string | null} [account]
+ */
+/**
+ * @param {RemoveArgs} args
+ * @returns {string}
+ */
 export const removePanel = ({ copy, slug, account = null }) => `<section id="remove"><h2>${escText(word("screen.install.remove.title"))}</h2>
 <p>${escText(word("screen.install.remove.sub"))}</p>
 <h2>${escText(word("screen.install.remove.lost.heading"))}</h2>
@@ -464,6 +586,10 @@ ${copy.unknown.map((u) => `<p class="small">${escText(u)}</p>`).join("")}
 </section>`;
 
 /* R65: when the account is clear, the way to a new install (a new consent, R62). */
+/**
+ * @param {{ team: string }} args
+ * @returns {string}
+ */
 export const removedPanel = ({ team }) => `<section id="removed"><h2>${escText(word("installer.removed.title"))}</h2>
 <p>${escText(word("installer.removed.what", { team }))}</p>
 <p>${escText(word("installer.removed.next"))}</p>
