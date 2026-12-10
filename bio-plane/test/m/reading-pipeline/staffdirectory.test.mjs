@@ -18,20 +18,42 @@ import { registerDoctypes } from "../../../../doctypes/index.mjs";
    store does. */
 registerDoctypes(registerDoctype);
 
+/** @import { ReadAnswer, PipelineReading, MemberCall } from '../../../src/reading-pipeline/index.mjs' */
+/** @import { World, WorldEnv } from './fixture.mjs' */
+
+/**
+ * @typedef {object} RealMember the pdf-worker member bound as the fleet binds it, every call's body recorded
+ * @property {{url: string, body: unknown}[]} calls
+ * @property {(url: string, init: MemberCall) => Promise<Response>} fetch
+ */
+/** @typedef {{d: string, out: ReadAnswer, r: PipelineReading | undefined}} RealRead a directory held and read: its digest, the answer and its reading */
+
+/** @type {(f: string) => Uint8Array} */
 const FX = (f) => new Uint8Array(readFileSync(new URL(`./fixtures/${f}`, import.meta.url)));
 const DIR = FX("nss-staff-directory-2022-06-14.pdf");
 const SCHED = FX("ncpc-zoom-meeting-dates.pdf");
 
 /* The member bound as the fleet binds it: its `fetch` over its own CAPTURES read binding (the evidence bucket), every
-   call's body recorded. */
+   call's body recorded. `w` stays unstated (the decision "A conversion leaves unstated what a provider cannot yet take"):
+   the world's evidence is `Bucket | null`, and pdf-worker's `CAPTURES` takes no null; only a run-time change would clear it. */
+/** @returns {RealMember} */
 function realMember(w) {
+  /** @type {{url: string, body: unknown}[]} */
   const calls = [];
   return { calls, async fetch(url, init) {
     calls.push({ url, body: JSON.parse(init.body) });
     return pdfWorker.fetch(new Request(url, init), { CAPTURES: w.evidence, VERSION: "test" });
   } };
 }
+/**
+ * @param {World} w
+ * @param {Uint8Array} bytes
+ * @param {string} name
+ * @param {WorldEnv} env
+ * @returns {Promise<RealRead>}
+ */
 async function readReal(w, bytes, name, env) {
+  assert.ok(w.evidence);
   const d = await hold(w.evidence, bytes);
   const out = await w.read(doc({ digest: d, bytes: bytes.length, ct: "application/pdf", format: "pdf",
                                    locator: `https://cao-94612.s3.amazonaws.com/documents/${name}`,
@@ -46,26 +68,38 @@ test("R3 R10 R11 R16 (N391): a staff directory tier 1 cannot map is sent to the 
   const { d, r } = await readReal(w, DIR, "Neighborhood-Services-Section-Directory-Rev-06-14-22.pdf", { PDF_WORKER: pdf });
   /* R16: the member is reached once, through its binding, with the capture's digest and store only */
   assert.equal(pdf.calls.length, 1);
-  assert.deepEqual(pdf.calls[0].body, { capture_sha: d, store: "bio" });
+  const call = pdf.calls[0];
+  assert.ok(call);
+  assert.deepEqual(call.body, { capture_sha: d, store: "bio" });
   /* R3: the page was replaced, so the wired tier is 2; one tier throughout, so one layer part (R10) */
+  assert.ok(r);
   assert.equal(r.read_from_text, true);
   assert.equal(r.text_tier, 2);
   assert.equal(r.text_container, "pdf");
+  assert.ok(r.text_source);
   assert.deepEqual(r.text_source.map((s) => [s.step, s.tier]), [["layer", 2]]);
-  assert.equal(r.text_source[0].cap, null);
+  const step = r.text_source[0];
+  assert.ok(step);
+  assert.equal(step.cap, null);
+  assert.ok(r.provenance && r.provenance.pages);
   assert.ok(r.provenance.pages.length > 0 && r.provenance.pages.every((p) => p.tier === 2 && p.member === "pdf-worker"));
   /* the content type docprofile chose, and what it read */
   assert.equal(r.content_type, "staff_directory");
   assert.equal(r.found, true);
+  assert.ok(r.entities);
   assert.equal(r.entities.length, 12);
   for (const e of r.entities) {
-    assert.match(e.facts.address, /^[^@\s]+@oaklandca\.gov$/, "every entry names its address");
-    assert.ok(e.key.endsWith(e.facts.address), "keyed by its address");
+    const address = e.facts.address;
+    assert.ok(typeof address === "string");
+    assert.match(address, /^[^@\s]+@oaklandca\.gov$/, "every entry names its address");
+    assert.ok(e.key !== null);
+    assert.ok(e.key.endsWith(address), "keyed by its address");
     assert.equal(e.ref, `${e.kind}:${e.key}`, "the reference as it appears");
     assert.equal(e.source && e.source.kind, "pdf-page", "placed on its pdf page");
   }
   assert.equal(new Set(r.entities.map((e) => e.key)).size, 12, "twelve distinct entries");
   /* R11: the basis names the reader, the tier and the tier-2 note, and where references were read */
+  assert.ok(typeof r.basis === "string");
   assert.match(r.basis, /staff_directory reader/);
   assert.match(r.basis, /\(tier 2\)/);
   assert.match(r.basis, /re-read by the tier-2 decoder/);
@@ -75,11 +109,13 @@ test("R3 R10 R11 R16 (N391): a staff directory tier 1 cannot map is sent to the 
 test("R3 R11 (N391): the same directory with no pdf-worker bound leaves tier 1 standing: a failed reading naming the unbound member and the no_tounicode residue, and no content type claimed", async () => {
   const w = fresh();
   const { r } = await readReal(w, DIR, "Neighborhood-Services-Section-Directory-Rev-06-14-22.pdf", {});
+  assert.ok(r);
   assert.equal(r.read_from_text, false);
   assert.equal(r.found, false);
   assert.equal(r.text_tier, 1);
   assert.deepEqual(r.entities, []);
   assert.notEqual(r.content_type, "staff_directory");
+  assert.ok(typeof r.basis === "string");
   assert.match(r.basis, /no pdf-worker member is set up in your team's Civicsmith/);
   assert.match(r.basis, /no_tounicode/);
 });
@@ -90,6 +126,7 @@ test("R3 (N391): a meeting schedule whose every row names a staff address, read 
   const pdf = realMember(w);
   const { r } = await readReal(w, SCHED, "NCPC-Zoom-Meeting-Dates-Final.pdf", { PDF_WORKER: pdf });
   assert.equal(pdf.calls.length, 1);
+  assert.ok(r);
   assert.equal(r.read_from_text, true);
   assert.equal(r.text_tier, 2);
   assert.notEqual(r.content_type, "staff_directory");
