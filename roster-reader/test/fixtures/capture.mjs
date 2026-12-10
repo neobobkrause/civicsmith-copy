@@ -15,18 +15,26 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
 
+/** A value read by member: the manifest's entries and the plane's own answers. @typedef {{readonly [k: string]: unknown}} Members */
+/** @param {unknown} v @returns {v is Members} */
+const isMembers = (v) => typeof v === "object" && v !== null;
+/** @param {unknown} v @returns {v is readonly unknown[]} */
+const isList = (v) => Array.isArray(v);
 /** A member of a value read as unknown: a `TypeError` where the value is null or undefined, as reading a member of it
  *  would throw; undefined where it is no object. @param {unknown} v @param {string} k @returns {unknown} */
 const get = (v, k) => {
   if (v === null || v === undefined) throw new TypeError(`Cannot read properties of ${v} (reading '${k}')`);
-  return typeof v === "object" ? /** @type {{readonly [k: string]: unknown}} */ (v)[k] : undefined;
+  return isMembers(v) ? v[k] : undefined;
 };
 /** A value the script cannot go on without; absent, a `TypeError`, as the file call it is handed to would throw.
  *  @param {string | undefined} v @param {string} what @returns {string} */
 const must = (v, what) => { if (v === undefined) throw new TypeError(`${what} is missing`); return v; };
 /** The manifest's entries, iterated as `for…of` would: anything not iterable throws a `TypeError`.
  *  @param {unknown} v @returns {readonly unknown[]} */
-const entries = (v) => { if (!Array.isArray(v)) throw new TypeError("the manifest is not iterable"); return v; };
+const entries = (v) => { if (!isList(v)) throw new TypeError("the manifest is not iterable"); return v; };
+/** The answer's pages, mapped as `(pages || []).map` would: none where the answer has none; anything else that is no list
+ *  throws a `TypeError`, as calling `map` on it would. @param {unknown} pages @returns {readonly unknown[]} */
+const pagesOf = (pages) => { if (!pages) return []; if (!isList(pages)) throw new TypeError("pageList.map is not a function"); return pages; };
 
 const [manPath, pdfDir, outPath] = process.argv.slice(2);
 /** @type {unknown} the manifest, this script's own input */
@@ -57,10 +65,9 @@ try {
     const st = await (await mf.dispatchFetch(`http://x/api/pdfstructure?token=${MEM}&sha256=${sha}`)).json();
     const text = get(st, "text") || {};
     const pages = get(text, "pages");
-    /** @type {readonly unknown[]} */
-    const pageList = /** @type {readonly unknown[]} */ (pages || []);
+    const pageList = pagesOf(pages);
     const doc = { source: get(m, "source"), sha256: sha, bytes: bytes.length, fetched: get(m, "fetched"), what: get(m, "what"),
-      tier: get(st, "tier") ?? null, pages: Array.isArray(pages) ? pages.length : null,
+      tier: get(st, "tier") ?? null, pages: isList(pages) ? pages.length : null,
       chars: String(get(text, "document") || "").length,
       text: { document: String(get(text, "document") || ""), pages: pageList.map((p) => ({ page: get(p, "page"), text: get(p, "text"), source: get(p, "source") })) } };
     documents[String(get(m, "id"))] = doc;

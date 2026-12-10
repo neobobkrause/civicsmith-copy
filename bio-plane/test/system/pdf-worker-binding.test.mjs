@@ -123,7 +123,7 @@ const pdfWorker = {
    signed in with the member's password; every credential travels in the Authorization header, never the address
    (CREDENTIAL_IN_ADDRESS). One per plane, kept for its later calls. */
 /** A session as the header that carries it (`authorization`). @typedef {{authorization: string}} SessionHeaders */
-/** The plane's door, as this suite calls it. @param {Miniflare} mf @param {string} url @param {RequestInit} init */
+/** The plane's door, as this suite calls it. @param {Miniflare} mf @param {string} url @param {RequestInit<{}>} init */
 const send = (mf, url, init) => mf.dispatchFetch(url, init);
 /** @type {WeakMap<Miniflare, SessionHeaders>} */
 const SESSIONS = new WeakMap();

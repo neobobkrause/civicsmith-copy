@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync, readdirSync } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { storage, store, assembleStore, namespaceOf } from "./fixture.mjs";
 import * as entry from "../../../src/store-assembly/index.mjs";
@@ -173,7 +173,7 @@ test("R4: the assembled store's namespace() is bio for an object whose name is u
 
 /* ---- R5 ---- */
 
-test("R5: nowMs is an explicit instant, else env.BIO_NOW_MS, else the wall clock; null and the empty string fall through, never to 0", async () => {
+test("R5: nowMs is an explicit instant, else env.BIO_NOW_MS, else the wall clock; null and the empty string fall through, never to 0", async (c) => {
   const st = storage();
   const pinned = assembleStore(st.ctx, { ...env0(), BIO_NOW_MS: 1_700_000_000_000 });
   await settle(st.blocked);
@@ -187,7 +187,10 @@ test("R5: nowMs is an explicit instant, else env.BIO_NOW_MS, else the wall clock
   const st2 = storage();
   const wall = assembleStore(st2.ctx, env0());
   await settle(st2.blocked);
-  const before = Date.now(), t = wall.nowMs(null), after = Date.now();
+  /* the wall clock is the case's own mock of `Date`, standing at WALL while the store reads it */
+  const WALL = Date.UTC(2026, 9, 20, 3, 35, 0);
+  c.mock.timers.enable({ apis: ["Date"], now: WALL });
+  const before = WALL, t = wall.nowMs(null), after = WALL;
   assert.ok(t >= before && t <= after, "the wall clock");
   assert.notEqual(wall.nowMs(""), 0);
 });
@@ -262,9 +265,10 @@ export function importCensus(files) {
   }
   return out;
 }
+/* each file is read by its own name in the folder (`basename`: a name `readdirSync` lists is its own base name) */
 /** @returns {SourceFile[]} */
 const sources = () => readdirSync(SRC).filter((f) => f.endsWith(".mjs"))
-  .map((f) => ({ file: `bio-plane/src/store-assembly/${f}`, text: readFileSync(join(SRC, f), "utf8") }));
+  .map((f) => ({ file: `bio-plane/src/store-assembly/${f}`, text: readFileSync(join(SRC, basename(f)), "utf8") }));
 
 test("R96: every import of the module's source is a module earlier in build/modules.json (or its own), and none is the platform's", () => {
   assert.deepEqual(importCensus(sources()), []);
@@ -310,7 +314,7 @@ test("R97: no place is named in the module's behaviour or outward text", () => {
 
 /* ---- R98 ---- */
 
-test.todo("R98: when the split closes, plane holds the Store class, index.mjs, door.mjs, watchdog.mjs and the config and none of the copied files, control-plane holds no owner-ops.mjs, and no file imports a deleted path (Wave B, plane's and control-plane's jobs; K5125)");
+test("R98: when the split closes, plane holds the Store class, index.mjs, door.mjs, watchdog.mjs and the config and none of the copied files, control-plane holds no owner-ops.mjs, and no file imports a deleted path (Wave B, plane's and control-plane's jobs; K5125)", { todo: true }, () => {});
 
 /* ---- R99 ---- */
 
@@ -327,7 +331,7 @@ test("R99: the module's entry exports exactly R99's names (storeWorld from the t
 test("R99: plane imports from this module only R99's names, and no file of it by path but its entry", () => {
   const planeSrc = join(ROOT, "bio-plane", "src", "plane");
   for (const f of readdirSync(planeSrc).filter((x) => x.endsWith(".mjs"))) {
-    const text = readFileSync(join(planeSrc, f), "utf8");
+    const text = readFileSync(join(planeSrc, basename(f)), "utf8");   /* the file by its own name in plane's folder */
     for (const m of text.matchAll(/import\s*\{([^}]*)\}\s*from\s*["']([^"']*store-assembly[^"']*)["']/g)) {
       assert.match(must(m[2], "the path imported"), /store-assembly\/index\.mjs$/, `${f} imports ${m[2]} by path`);
       for (const name of must(m[1], "split").split(",").map((x) => x.trim().split(/\s+as\s+/)[0]).filter(Boolean))

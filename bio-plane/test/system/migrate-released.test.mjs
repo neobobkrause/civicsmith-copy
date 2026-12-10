@@ -56,7 +56,7 @@ import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { createHash } from "node:crypto";
 /** @import { Response } from "miniflare" */
 
@@ -417,7 +417,7 @@ for (const [version, commit] of RELEASES) {
   let manifest;
   try {
     bundle = gitShow(commit, "release/bio-plane.bundled.mjs");
-    manifest = JSON.parse(gitShow(commit, "release/RELEASE.json").toString("utf8"));
+    manifest = JSON.parse(gitShow(commit, "release/RELEASE.json").toString());
   } catch (e) {
     /* NOT A SKIP. A clone without this history cannot run the regression this item
        exists for, and a green run that silently did not drive it is the failure the
@@ -646,6 +646,7 @@ for (const [version] of RELEASES.filter(([v]) => WITHDRAWN.has(v))) {
   await verifyCurrent(label, persist, seeded);
 }
 
-for (const d of Object.values(PLANE)) rmSync(d, { recursive: true, force: true });
+/* each release's folder was made under the system's temporary folder: it is removed there, by its own name */
+for (const d of Object.values(PLANE)) rmSync(join(tmpdir(), basename(d)), { recursive: true, force: true });
 console.log(`\nmigrate-released: ${pass} pass, ${fail} fail${NOT_READ.length ? `, ${NOT_READ.length} release(s) not read (${NOT_READ.join(", ")})` : ""}`);
 process.exit(fail ? 1 : 0);
