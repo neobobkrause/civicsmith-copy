@@ -7,6 +7,10 @@ export const PARTS = Object.freeze({
      through `cs.call`, kept in the screen's page memory (`view.ui.later`), and answered in R10's four states, as
      `cs.state` draws them: `{state: "loading" | "empty" | "failed" | "ok", value, refusal}`. `isEmpty(value)` says when a
      value is the empty state. */
+  /**
+   * @param {string} key the read's name in page memory, written out or built from an id
+   * @param {string} op the op it sends, written out
+   */
   later: function (cs, view, key, op, req, isEmpty) {
     const L = view.ui.later || (view.ui.later = {});
     const q = JSON.stringify(req || {});
@@ -27,11 +31,13 @@ export const PARTS = Object.freeze({
 
   /* K3171: the parts of the subject the address must carry (`<a>/<b>`), or null when one is absent: the screen then
      sends no subject read and draws interface-shell R35's "Nothing is here" (`nothing`). */
+  /** @param {number} n how many parts the address must carry */
   subject: function (view, n) {
     const s = String(view.subject || "").split("/");
     for (let i = 0; i < n; i++) if (!s[i]) return null;
     return s;
   },
+  /** @param {string} [to] "public" on a public screen */
   nothing: function (cs, to) {
     // K3179: the shell's own "Nothing is here" (interface-shell R35), its title over what it says. R21: a public screen
     // (`to` "public") offers the way an outsider can go, the group's public page, never "Go to Home".
@@ -52,18 +58,18 @@ export const PARTS = Object.freeze({
   references: function (image) {
     const text = image && typeof image === "object" ? image["bundle.md"] : image;
     if (typeof text !== "string") return [];
-    const head = text.replace(/^---\s*\n/, "").split(/\n---\s*(\n|$)/)[0];
+    const head = text.replace(/^---\s*\n/, "").split(/\n---\s*(\n|$)/)[0] || "";
     const val = function (v) { v = String(v).trim(); try { if (v.startsWith("\"")) v = JSON.parse(v); } catch (e) { /* the raw value */ } return v; };
     const out = [];
     let on = false, cur = null;
     head.split("\n").forEach(function (line) {
       const top = /^(\w+):\s*(.*)$/.exec(line);
-      if (top) { on = top[1] === "references" && top[2].trim() === ""; cur = null; return; }
+      if (top) { on = top[1] === "references" && (top[2] || "").trim() === ""; cur = null; return; }
       if (!on) return;
       const item = /^\s+-\s+(\w+):\s*(.*)$/.exec(line);
-      if (item) { cur = {}; cur[item[1]] = val(item[2]); out.push(cur); return; }
+      if (item) { cur = {}; cur[item[1] || ""] = val(item[2]); out.push(cur); return; }
       const sub = /^\s{4,}(\w+):\s*(.*)$/.exec(line);
-      if (sub && cur) cur[sub[1]] = val(sub[2]);
+      if (sub && cur) cur[sub[1] || ""] = val(sub[2]);
     });
     return out.filter(function (r) { return r && r.target; });
   },
@@ -72,9 +78,9 @@ export const PARTS = Object.freeze({
   titleOf: function (image, fallback) {
     const text = image && typeof image === "object" ? image["bundle.md"] : image;
     if (typeof text !== "string") return String(fallback || "");
-    const head = text.replace(/^---\s*\n/, "").split(/\n---\s*(\n|$)/)[0];
+    const head = text.replace(/^---\s*\n/, "").split(/\n---\s*(\n|$)/)[0] || "";
     const m = /^title:\s*(.*)$/m.exec(head) || /^objective:\s*(.*)$/m.exec(head);
-    let t = m ? m[1].trim() : "";
+    let t = m ? (m[1] || "").trim() : "";
     try { if (t.startsWith("\"")) t = JSON.parse(t); } catch (e) { /* the raw value is drawn */ }
     return t || String(fallback || "");
   },
@@ -90,7 +96,7 @@ export const PARTS = Object.freeze({
     // G10 (fix round 6): the plane's canned text keeps its `{name}` placeholders (`{document}`, `{photo}`); each is filled from the refusal's own
     // field of that name, and one the refusal does not carry is left out, never drawn raw
     if (typeof f.translation === "string" && f.translation) {
-      return cs.esc(f.translation.replace(/\{(\w+)\}/g, function (m, k) { const v = f[k]; return typeof v === "string" || typeof v === "number" ? String(v) : ""; }).replace(/ {2,}/g, " "));
+      return cs.esc(f.translation.replace(/\{(\w+)\}/g, /** @param {string} m @param {string} k a placeholder's name */ function (m, k) { const v = f[k]; return typeof v === "string" || typeof v === "number" ? String(v) : ""; }).replace(/ {2,}/g, " "));
     }
     return code ? cs.w("refusal.uncatalogued") + " <code>" + cs.esc(code) + "</code>" : "";
   },
@@ -111,6 +117,7 @@ export const PARTS = Object.freeze({
   },
 
   /* What an act said once it was answered, beside the screen's own section: `{key, html, ok}` in `view.ui.said`. */
+  /** @param {string} key the act's key, written out */
   said: function (view, key) {
     const s = view.ui.said && view.ui.said[key];
     // R20: the note is the design's `mk-note`; a refusal is drawn as the shell draws one (`cs-gap`, interface-shell R61).
@@ -127,12 +134,21 @@ export const PARTS = Object.freeze({
     const c = e && e.case_file && typeof e.case_file === "object" ? e.case_file : v.case_file && typeof v.case_file === "object" ? v.case_file : null;
     if (!c || c.state === "built" || /^[0-9a-f]{64}$/.test(String(e.manifest_sha || ""))) return "";
     // `cs.w` answers an escaped word (interface-shell browser `w`): only the bare fallback is escaped here, never a word a second time
+    /**
+     * @param {string} key a word key
+     * @param {string} bare what is drawn where the word table lacks the key
+     */
     const say = function (key, bare) { const t = cs.w(key); return t === key ? cs.esc(bare) : t; };
     const state = String(c.state || ""), code = String(c.code || "");
     if (!["being_prepared", "retrying", "stopped", "waiting_on_members"].includes(state)) return "";
     return '<span data-casefile="' + cs.esc(state) + '">' + say("screen.published.casefile." + state, state) + "</span>"
       + (code ? ' <span data-casefile-code="' + cs.esc(code) + '">' + say("screen.published.casefile.code." + (/^[A-Z_]+$/.test(code) ? code : "UNKNOWN"), code) + "</span>" : "");
   },
+  /**
+   * @param {string} key the act's key, written out
+   * @param {string} html what it said, HTML
+   * @param {boolean} [ok] false for a refusal
+   */
   say: function (cs, view, key, html, ok) {
     const s = view.ui.said || (view.ui.said = {});
     s[key] = { html: html, ok: ok !== false };
@@ -149,6 +165,7 @@ export const PARTS = Object.freeze({
   },
   /* D29: draws the refusal a success-shaped answer carries as the act's refusal beside `key`, in the plane's own words, and
      says it did (true); false when the answer carries none, the act having succeeded. */
+  /** @param {string} key the act's key, written out */
   refused: function (cs, view, key, answer) {
     const f = view.parts.carried(answer);
     if (!f) { if (view.ui.said) delete view.ui.said[key]; return false; } // an earlier refusal beside this act is not left standing
@@ -159,6 +176,10 @@ export const PARTS = Object.freeze({
 
   /* K3742: a state the design draws "in a fold" is drawn inside a `details` headed by its `.summary` key, open whenever
      it is drawn (a roster row is never folded). */
+  /**
+   * @param {string} summaryKey the fold's heading, a word key
+   * @param {string} inner what it holds, HTML
+   */
   fold: function (cs, summaryKey, inner) {
     return '<details class="mk-details" open data-fold="' + cs.esc(summaryKey) + '"><summary>' + cs.w(summaryKey) + "</summary>" + inner + "</details>";
   },
@@ -171,7 +192,7 @@ export const PARTS = Object.freeze({
 
   /* A kit sentence (`cs.w`, HTML) read back as plain text, for a kit part that escapes the text it is given. */
   plain: function (html) {
-    return String(html).replace(/<[^>]*>/g, "").replace(/&(amp|lt|gt|quot|#39);/g, function (m, e) { return { amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" }[e]; });
+    return String(html).replace(/<[^>]*>/g, "").replace(/&(amp|lt|gt|quot|#39);/g, /** @param {string} m @param {string} e the entity's name */ function (m, e) { return e === "amp" ? "&" : e === "lt" ? "<" : e === "gt" ? ">" : e === "quot" ? '"' : "'"; });
   },
 
   /* R27, R41 (`review` R35): the team's time zone as the member door's copy answer carries it: its own top-level `zone`, else
@@ -185,7 +206,7 @@ export const PARTS = Object.freeze({
 
   /* R27: the zone drawn as the browser names it: its generic name and its city (a zone with no key of its own). */
   zoneName: function (zone) {
-    const city = String(zone).split("/").pop().replace(/_/g, " ");
+    const city = (String(zone).split("/").pop() || "").replace(/_/g, " ");
     let generic = "";
     try {
       const p = new Intl.DateTimeFormat("en-US", { timeZone: String(zone), timeZoneName: "longGeneric" }).formatToParts(new Date())
@@ -208,8 +229,8 @@ export const PARTS = Object.freeze({
      "" when it is no time of day. */
   clock: function (cs, hhmm) {
     const m = /^(\d{1,2}):(\d{2})/.exec(String(hhmm || ""));
-    if (!m || +m[1] > 23 || +m[2] > 59) return "";
-    const h = +m[1];
+    if (!m || Number(m[1]) > 23 || Number(m[2]) > 59) return "";
+    const h = Number(m[1]);
     return cs.w("time.clock", { hour: String(h % 12 || 12), minute: m[2], ampm: cs.w(h < 12 ? "time.am" : "time.pm") });
   },
 
@@ -229,9 +250,17 @@ export const PARTS = Object.freeze({
   },
 
   /* A section whose heading is explained by several sentences, each its own key, in order (R37, R38, R43). */
+  /**
+   * @param {string} key the section's heading, a word key
+   * @param {string} inner what it holds, HTML
+   */
   secTips: function (cs, key, inner, helpKeys) { return cs.sec(key, inner, { help: helpKeys }); },
 
   /* R20: a section that holds nothing is not drawn. */
+  /**
+   * @param {string} key the section's heading, a word key
+   * @param {string} inner what it holds, HTML; "" for nothing
+   */
   sec: function (cs, key, inner, o) { return inner ? cs.sec(key, inner, o) : ""; },
 
   /* R20: a later read's list, drawn only when it holds something: loading and failed are drawn as they are (interface-shell
@@ -243,17 +272,19 @@ export const PARTS = Object.freeze({
   endOfDay: function (date, zone) {
     const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(date || ""));
     if (!m || !zone) return null;
-    const wall = Date.UTC(+m[1], +m[2] - 1, +m[3], 23, 59, 59);
-    if (new Date(wall).getUTCDate() !== +m[3]) return null;
+    const wall = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 23, 59, 59);
+    if (new Date(wall).getUTCDate() !== Number(m[3])) return null;
     let fmt;
     try {
       fmt = new Intl.DateTimeFormat("en-US", { timeZone: String(zone), hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric",
         hour: "numeric", minute: "numeric", second: "numeric" });
     } catch (e) { return null; }
+    /** @param {number} ms an instant, in milliseconds */
     const offsetAt = function (ms) {
+      /** @type {{[part: string]: string}} */
       const p = {};
       fmt.formatToParts(new Date(ms)).forEach(function (x) { p[x.type] = x.value; });
-      return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour % 24, +p.minute, +p.second) - Math.floor(ms / 1000) * 1000;
+      return Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day), Number(p.hour) % 24, Number(p.minute), Number(p.second)) - Math.floor(ms / 1000) * 1000;
     };
     let t = wall - offsetAt(wall);
     t = wall - offsetAt(t);
@@ -265,6 +296,7 @@ export const PARTS = Object.freeze({
     const t = Date.parse(String(instant || ""));
     if (isNaN(t) || !zone) return "";
     try {
+      /** @type {{[part: string]: string}} */
       const p = {};
       new Intl.DateTimeFormat("en-US", { timeZone: String(zone), year: "numeric", month: "2-digit", day: "2-digit" })
         .formatToParts(new Date(t)).forEach(function (x) { p[x.type] = x.value; });
@@ -292,6 +324,7 @@ export const PARTS = Object.freeze({
       if (words) held.words[id] = words;
     });
     if (held.disc.length) body.tensionsDisclosed = held.disc.map(function (id) { return held.words[id] ? { candidate: id, words: held.words[id] } : { candidate: id }; });
+    /** @type {string | null} */
     let refuse = null;
     listOf(cs.value("ce-sa")).forEach(function (sha) {
       const i = docs.indexOf(sha), why = i < 0 ? "" : String(cs.value("ce-sar-" + i) || "").trim();
@@ -327,13 +360,14 @@ export const PARTS = Object.freeze({
     // G12c (fix round 6): the copies of the other drafts are read in one `reviewcopy` (`drafts`, their ids comma-joined, at most 20 to a
     // read), not one each; a lone other draft is the single read it was
     const rest = drafts.filter(function (x) { return !shown(x); }).map(function (x) { return x.draft_id; });
-    const got = {};
+    /** @type {Map<string, unknown>} */
+    const got = new Map();
     if (rest.length > 1) for (let i = 0; i * 20 < rest.length; i++) {
       const ids = rest.slice(i * 20, i * 20 + 20), b = P.later(cs, view, "copies:" + i, "reviewcopy", { query: { drafts: ids.join(",") } });
-      ids.forEach(function (id) { got[id] = P.copyIn(cs, view, b, id); });
+      ids.forEach(function (id) { got.set(id, P.copyIn(cs, view, b, id)); });
     }
     return drafts.map(function (x) {
-      return { draft: x, r: shown(x) ? chosenR : got[x.draft_id] || P.later(cs, view, "copy:" + x.draft_id, "reviewcopy", { query: { draft: x.draft_id } }) };
+      return { draft: x, r: shown(x) ? chosenR : got.get(x.draft_id) || P.later(cs, view, "copy:" + x.draft_id, "reviewcopy", { query: { draft: x.draft_id } }) };
     });
   },
 
@@ -361,6 +395,10 @@ export const PARTS = Object.freeze({
   /* C49 (DEC-395): one draft named by its scope and the day it was prepared (`screen.<screen>.drafts.item`, both record data), as plain
      text. The scope is the draft's own (its copy's `authored.scope`); a draft that states none is named as an untitled draft of the
      project, never by an id. */
+  /**
+   * @param {string} screen the screen's name, written out
+   * @param {string} projectTitle the project's title, as `titleOf` gives it
+   */
   draftLine: function (cs, view, screen, e, projectTitle) {
     const P = view.parts, v = e.r.state === "ok" && e.r.value && typeof e.r.value === "object" ? e.r.value : null;
     const said = v && v.authored && typeof v.authored.scope === "string" ? v.authored.scope.trim() : "";
@@ -371,6 +409,10 @@ export const PARTS = Object.freeze({
   /* C49 (DEC-394): "Which draft": a chooser among the project's drafts, the newest first and marked, the one shown chosen, drawn only
      where there is a choice (two drafts or more) and once every draft's scope is read (a scope is never guessed). The registry's act
      `casedrafts` follows the choice (`pickDraft`). */
+  /**
+   * @param {string} screen the screen's name, written out
+   * @param {string} projectTitle the project's title, as `titleOf` gives it
+   */
   draftChooser: function (cs, view, screen, list, chosenId, projectTitle) {
     const P = view.parts;
     if (list.length < 2) return "";
@@ -387,6 +429,7 @@ export const PARTS = Object.freeze({
 
   /* C49: "Which draft" pressed: the draft chosen is opened in the same screen, its address `<project>/<draft>`; the one already shown,
      or one the plane no longer lists, stays. */
+  /** @param {string} screen the screen's name, written out */
   pickDraft: function (view, answer, cs, screen) {
     const P = view.parts;
     if (P.refused(cs, view, "casedrafts", answer)) return { stay: true };
@@ -411,6 +454,10 @@ export const PARTS = Object.freeze({
 
   /* C49 (R73): under the heading, the draft the page shows named by its scope and the day it was prepared, drawn where the project has two
      drafts or more and once that draft's own copy is read (a scope is never guessed). */
+  /**
+   * @param {string} screen the screen's name, written out
+   * @param {string} projectTitle the project's title, as `titleOf` gives it
+   */
   draftHead: function (cs, view, screen, list, chosenId, projectTitle) {
     const e = list.length > 1 ? list.find(function (x) { return x.draft.draft_id === chosenId; }) : null;
     return e && e.r.state === "ok" ? '<p class="mk-sub" data-draft-head>' + cs.esc(view.parts.draftLine(cs, view, screen, e, projectTitle)) + "</p>" : "";
@@ -418,6 +465,7 @@ export const PARTS = Object.freeze({
 
   /* C49 (DEC-394, DEC-395): beneath the chooser, how many review links are live and how many sit on an earlier draft than the newest, as
      a way to the review copy, where each is stopped. Not drawn where none sits on an earlier draft (no count at zero, R20). */
+  /** @param {string} screen the screen's name, written out */
   liveNote: function (cs, view, screen, list) {
     const P = view.parts;
     if (list.length < 2) return "";
@@ -435,6 +483,7 @@ export const PARTS = Object.freeze({
 
   /* R2, R18, R27: what one grant lets its reader do, as the roster says it: until the end day in the team's zone, ended, or until the
      member stops it. `{says, state}`, state `until`, `ended` or `open`. */
+  /** @param {string} edition the edition's number, as text */
   grantLine: function (cs, view, g, edition, held) {
     const P = view.parts;
     const until = typeof g.until === "string" && g.until ? g.until : "";
@@ -450,9 +499,14 @@ export const PARTS = Object.freeze({
   /* C49 (DEC-394): "Every live review link": the links still working on any draft of the project, each with the draft it is on (by its
      scope and date), what it lets the reader do, and "Stop sharing". Drawn where the project has several drafts and some link is live:
      with one draft the roster is the list. */
+  /**
+   * @param {string} screen the screen's name, written out
+   * @param {string} projectTitle the project's title, as `titleOf` gives it
+   */
   liveLinks: function (cs, view, screen, list, projectTitle) {
     const P = view.parts;
     if (list.length < 2) return "";
+    /** @type {string[]} */
     const rows = [];
     list.slice().reverse().forEach(function (e) {
       if (e.r.state !== "ok") return;
@@ -485,21 +539,22 @@ export const PARTS = Object.freeze({
   sitting: function (doc, prepared) {
     if (!doc || !doc.sign || typeof doc.sign.statement !== "string") return null;
     const list = [{ kind: "case", id: doc.case_id, edition: doc.edition, sha: doc.doc_sha, text: doc.sign.statement, namespace: doc.sign.namespace || "bio-ratify" }];
-    const seen = {};
+    /** @type {Set<string>} */
+    const seen = new Set();
     const pins = Array.isArray(doc.findings) ? doc.findings.filter(function (f) { return f && typeof f.target === "string" && /^[0-9a-f]{64}$/.test(String(f.version_sha || "")); })
       .map(function (f) { return { target: f.target, bundleSha: f.version_sha }; }) : null;
     const findings = pins || (prepared && Array.isArray(prepared.findings) ? prepared.findings : []);
     findings.forEach(function (f) {
-      if (!f || !f.target || !f.bundleSha || seen[f.target]) return;
-      seen[f.target] = true;
+      if (!f || !f.target || !f.bundleSha || seen.has(String(f.target))) return;
+      seen.add(String(f.target));
       list.push({ kind: "finding", id: f.target, sha: f.bundleSha, text: "bio-ratify " + f.target + " " + f.bundleSha + "\n", namespace: "bio-ratify" });
     });
     // G29 (fix round 6; K4609, `case-authoring` R86): a document the case rests on is signed at its head, the `bundle_sha` its row carries
     // (ratification verifies `ratifyStatement(id, head)`, R4/R52); nothing is signed from `version` (a classification word) or `capture`
     (doc.citations && Array.isArray(doc.citations.rows) ? doc.citations.rows : []).forEach(function (c) {
       const id = c && c.target, sha = c && c.bundle_sha;
-      if (!id || typeof sha !== "string" || !/^[0-9a-f]{64}$/.test(sha) || seen[id]) return;
-      seen[id] = true;
+      if (!id || typeof sha !== "string" || !/^[0-9a-f]{64}$/.test(sha) || seen.has(String(id))) return;
+      seen.add(String(id));
       list.push({ kind: "evidence", id: id, sha: sha, text: "bio-ratify " + id + " " + sha + "\n", namespace: "bio-ratify" });
     });
     return list;
@@ -508,6 +563,7 @@ export const PARTS = Object.freeze({
   /* E4 (fix round 5, C48): the Sign step fails closed. True when the sitting lists fewer findings than the document pins, or none while
      the draft names findings (`named`, their count) or the document pins some: an edition signed with its findings missing publishes an
      incomplete case, and that cannot be taken back. */
+  /** @param {number} named how many findings the draft names */
   sittingGap: function (doc, list, named) {
     const listed = (list || []).filter(function (x) { return x.kind === "finding"; }).length;
     const pinned = doc && Array.isArray(doc.findings) ? doc.findings.length : 0;
@@ -518,13 +574,18 @@ export const PARTS = Object.freeze({
      document row (`version` other than `no_bytes`, which is a finding's or question's edge) that carries no `bundle_sha`, such as an edition
      prepared before rows carried it. A finding of the edition is never one. */
   unsignable: function (doc, prepared) {
-    const pinned = {}, seen = {}, out = [];
+    /** @type {Set<string>} */
+    const pinned = new Set();
+    /** @type {Set<string>} */
+    const seen = new Set();
+    /** @type {string[]} */
+    const out = [];
     const roster = doc && Array.isArray(doc.findings) ? doc.findings : prepared && Array.isArray(prepared.findings) ? prepared.findings : [];
-    roster.forEach(function (f) { if (f && f.target) pinned[f.target] = true; });
+    roster.forEach(function (f) { if (f && f.target) pinned.add(String(f.target)); });
     (doc && doc.citations && Array.isArray(doc.citations.rows) ? doc.citations.rows : []).forEach(function (c) {
       const id = c && c.target;
-      if (!id || pinned[id] || seen[id] || c.version === "no_bytes") return;
-      seen[id] = true;
+      if (!id || pinned.has(String(id)) || seen.has(String(id)) || c.version === "no_bytes") return;
+      seen.add(String(id));
       if (!/^[0-9a-f]{64}$/.test(String(c.bundle_sha || ""))) out.push(id);
     });
     return out;
@@ -538,6 +599,7 @@ export const PARTS = Object.freeze({
      whether it is concluded, never a heading, a log or an id. `o.text` lets the member's own editor, for an older answer that states no
      `concluded`, fall back on the section's text; the outside reader never draws it (R61). A finding nothing is known of draws what the
      plane says of it (`detail`), else its target. HTML. */
+  /** @param {{text?: boolean}} [o] `text`: the member's own editor, which may fall back on the section's text */
   findingWords: function (cs, f, o) {
     const title = typeof f.title === "string" && f.title.trim() ? "<b>" + cs.esc(f.title.trim()) + "</b> " : "";
     const str = function (v) { return typeof v === "string" && v.trim() ? v.trim() : ""; };
@@ -550,6 +612,7 @@ export const PARTS = Object.freeze({
   },
 
   /* C51 (R72): an act's progress line removed once the work it spoke of has ended. */
+  /** @param {string} key the act's key, written out */
   unsay: function (cs, view, key) {
     if (view.ui.said && view.ui.said[key]) { delete view.ui.said[key]; cs.set("said", view.ui.said); }
   },
