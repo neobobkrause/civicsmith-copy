@@ -19,8 +19,8 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { Miniflare } from "miniflare";
 import { CAPTURE_SCREEN } from "../../../src/screens-intake/capture.mjs";
-/** @import { RequestInit, Request as MfRequest } from "miniflare" */
-/** @import { ScreenCall } from "./r8-kit.mjs" */
+/** @import { Request as MfRequest } from "miniflare" */
+/** @import { ScreenCall, KitInit } from "./r8-kit.mjs" */
 
 /** A member's sign-in as the door's requests carry it. @typedef {{authorization: string}} SignIn */
 /** A file the scripted network serves: its bytes, its rate (bytes a second, or none for at once), whether it states its Content-Length, and its type.
@@ -57,6 +57,9 @@ const ADM = "adm-r6seam-0123456789abcdef", PASSWORD = "the founder's long passwo
 const sha = (b) => createHash("sha256").update(b).digest("hex");
 /** @param {number} ms @returns {Promise<void>} */
 const later = (ms) => new Promise((r) => setTimeout(r, ms));
+/* a label no other document of this run carries: a count, in the form the clock's reading had (thirteen digits) */
+let serials = 1700000000000;
+const serial = () => ++serials;
 /** @param {string} t @returns {Uint8Array} */
 const te = (t) => new TextEncoder().encode(t);
 
@@ -118,7 +121,7 @@ function slowBody(name, bytes, rate) {
       at = end;
       await later((chunk / rate) * 1000);
     },
-  }, new CountQueuingStrategy({ highWaterMark: 0 }));
+  }, { highWaterMark: 0 });   /* none kept queued, each chunk counted as one: a count strategy, written out */
 }
 const mf = new Miniflare({
   modules: true, modulesRoot: "/", scriptPath: SRC, script: readFileSync(SRC, "utf8"),
@@ -136,8 +139,12 @@ const mf = new Miniflare({
   },
 });
 after(() => mf.dispose());
-/** @param {string} url @param {RequestInit} [init] */
-const plane = (url, init = {}) => mf.dispatchFetch(new URL(url, ORIGIN).href, init);
+/* the request written out member by member: an absent method is GET and absent headers are none, as `fetch` reads them */
+/** @param {string} url @param {KitInit} [init] */
+const plane = (url, init = {}) => {
+  const href = new URL(url, ORIGIN).href, method = init.method ?? "GET", headers = init.headers ?? {};
+  return init.body === undefined ? mf.dispatchFetch(href, { method, headers }) : mf.dispatchFetch(href, { method, headers, body: init.body });
+};
 
 /** @type {SignIn | null} */
 let authOnce = null;
@@ -200,9 +207,9 @@ async function uploadAndFile(auth, bytes, name, type, project = "") {
   const a = at(up, "result");
   assert.equal(at(a, "ok"), true, JSON.stringify(up).slice(0, 400));
   assert.equal(at(a, "document", "capture", "sha256"), sha(bytes));
-  /** @type {{refused?: unknown, bundleId?: unknown}} what screens-intake's `promoteDocument` answers: `{refused}`, or `{bundleId, ...}` */
+  /** @type {unknown} what screens-intake's `promoteDocument` answers, read by member: `{refused}`, or `{bundleId, ...}` */
   const made = await CAPTURE_SCREEN.parts.promoteDocument(screenCall(auth), { doc: at(a, "document"), title: name, locator: at(a, "document", "locator"), project });
-  assert.equal(made.refused, undefined, JSON.stringify(made).slice(0, 400));
+  assert.equal(at(made, "refused"), undefined, JSON.stringify(made).slice(0, 400));
   return { answer: a, ms, status: res.status };
 }
 /** @param {SignIn} auth @param {unknown} body @returns {Promise<{ms: number, status: number, body: unknown}>} */
@@ -238,7 +245,7 @@ test("R123, R125 (G5): the walker's 12 MB text (last line ENDMARKER) is uploaded
 
 test("R123, R125 (G5 control): a 1 MB text upload is read in the answer, its words in the units, and nothing is owed", { timeout: 300000 }, async () => {
   const auth = await founder();
-  const bytes = lineText(1 * MB, `CONTROL${Date.now()}`);
+  const bytes = lineText(1 * MB, `CONTROL${serial()}`);
   const up = await uploadAndFile(auth, bytes, "control1.txt", "text/plain");
   assert.equal(at(up.answer, "reading_pending"), undefined);
   assert.ok(at(up.answer, "document", "reading"), "read inline");
@@ -250,7 +257,7 @@ test("R123, R125 (G5 control): a 1 MB text upload is read in the answer, its wor
 
 test("R123, R125 (G13): the 12 MB text is read WHOLE by the ledger's ticks: `ENDMARKER` is in `text_units`, a passage near the end is there, and while it is not the ledger holds the reading as owed", { timeout: 1200000 }, async () => {
   const auth = await founder();
-  const bytes = lineText(12000000, `WHOLE${Date.now()}`);
+  const bytes = lineText(12000000, `WHOLE${serial()}`);
   const digest = sha(bytes);
   await uploadAndFile(auth, bytes, "whole12.txt", "text/plain");
   /* a text the until's callback writes: its kind held as written, not narrowed to the null it starts as */
@@ -282,7 +289,7 @@ test("R123, R125 (G13): the 12 MB text is read WHOLE by the ledger's ticks: `END
 
 test("R123, R125 (G7): a 52 MB (over the 50 MiB whole-read ceiling of text, R132; a 40 MB text is deferred, not stated) five-part upload states its size as a `final` reading with no `reading_pending` and no row owed", { timeout: 600000 }, async () => {
   const auth = await founder();
-  const bytes = textOf(`G7 the commission approved the long minutes ${Date.now()}`, 52);
+  const bytes = textOf(`G7 the commission approved the long minutes ${serial()}`, 52);
   const up = await uploadAndFile(auth, bytes, "g7-minutes.txt", "text/plain");
   assert.equal(at(up.answer, "reading_pending"), undefined, "stated from its sizes at once");
   const r = await until(async () => { const x = await readingOf(auth, sha(bytes)); return x && at(x, "found") ? x : null; }, 60000, 1500);
@@ -295,12 +302,12 @@ test("R123, R125 (G7): a 52 MB (over the 50 MiB whole-read ceiling of text, R132
 
 /* ---- G2 ---- */
 
-const BIG = pdfOf(`G2 the large budget volume the clerk read the notice ${Date.now()}`, 15932155);
+const BIG = pdfOf(`G2 the large budget volume the clerk read the notice ${serial()}`, 15932155);
 const BIG_SHA = sha(BIG);
 test("R105, R124 (G2): a 15,932,155 B file at 0.7 MB/s with its Content-Length: `acquire {locator, project}` answers in under 2 s `fetch_pending` with the declared size and no document; the tick files it in the project, owes its reading and the opener is told in the Queue", { timeout: 1200000 }, async () => {
   const auth = await founder();
   const project = await projectOf(auth, "Round six large capture");
-  const name = `BUDGET-R6-${Date.now()}.pdf`;
+  const name = `BUDGET-R6-${serial()}.pdf`;
   serve(name, BIG, { rate: 0.7 * MB });
   const first = await acquire(auth, { locator: `https://www.example.gov/files/${name}`, project });
   assert.equal(first.status, 200, JSON.stringify(first.body).slice(0, 400));
@@ -340,8 +347,8 @@ test("R105, R124 (G2): a 15,932,155 B file at 0.7 MB/s with its Content-Length: 
 test("R105 (G2, no Content-Length): the same file served with no length answers at the clock (11 s or less) with `fetch_pending`, never `ACQUIRE_TIMED_OUT`", { timeout: 1200000 }, async () => {
   const auth = await founder();
   const project = await projectOf(auth, "Round six large capture, no length");
-  const name = `BUDGET-R6-NL-${Date.now()}.pdf`;
-  serve(name, pdfOf(`G2 no length ${Date.now()}`, 15300000), { rate: 0.7 * MB, length: false });
+  const name = `BUDGET-R6-NL-${serial()}.pdf`;
+  serve(name, pdfOf(`G2 no length ${serial()}`, 15300000), { rate: 0.7 * MB, length: false });
   const first = await acquire(auth, { locator: `https://www.example.gov/files/${name}`, project });
   assert.equal(first.status, 200, JSON.stringify(first.body).slice(0, 400));
   assert.ok(first.ms <= 11500, `answered at the clock: ${first.ms} ms`);
@@ -352,7 +359,7 @@ test("R105 (G2, no Content-Length): the same file served with no length answers 
 
 test("R105 (G2 control): a 1 MB page is captured inside the request: its document is in the answer, no `fetch_pending`", { timeout: 300000 }, async () => {
   const auth = await founder();
-  const name = `page-r6-${Date.now()}.html`;
+  const name = `page-r6-${serial()}.html`;
   serve(name, te(`<html><body>${"the board approved the minutes ".repeat(30000)}</body></html>`), { type: "text/html" });
   const r = await acquire(auth, { locator: `https://www.example.gov/files/${name}` });
   assert.equal(r.status, 200, JSON.stringify(r.body).slice(0, 300));

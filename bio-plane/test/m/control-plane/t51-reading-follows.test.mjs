@@ -15,8 +15,8 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { Miniflare } from "miniflare";
 import { CAPTURE_SCREEN } from "../../../src/screens-intake/capture.mjs";
-/** @import { RequestInit, Request as MfRequest } from "miniflare" */
-/** @import { ScreenCall } from "./r8-kit.mjs" */
+/** @import { Request as MfRequest } from "miniflare" */
+/** @import { ScreenCall, KitInit } from "./r8-kit.mjs" */
 
 /** A member's sign-in as the door's requests carry it. @typedef {{authorization: string}} SignIn */
 
@@ -44,6 +44,9 @@ const ADM = "adm-follows-0123456789abcdef", PASSWORD = "the founder's long passw
 const sha = (b) => createHash("sha256").update(b).digest("hex");
 /** @param {number} ms @returns {Promise<void>} */
 const later = (ms) => new Promise((r) => setTimeout(r, ms));
+/* a label no other document of this run carries: a count, in the form the clock's reading had (thirteen digits) */
+let serials = 1700000000000;
+const serial = () => ++serials;
 
 /* a PDF of `megabytes` MB whose text layer says `words`: one page of text and a stream the page never names, filling the file out. The
    reader is xref-free, so none is written; the font maps the codes 0x20-0x7E to themselves. */
@@ -88,8 +91,12 @@ const mf = new Miniflare({
   },
 });
 after(() => mf.dispose());
-/** @param {string} url @param {RequestInit} [init] */
-const plane = (url, init = {}) => mf.dispatchFetch(new URL(url, ORIGIN).href, init);
+/* the request written out member by member: an absent method is GET and absent headers are none, as `fetch` reads them */
+/** @param {string} url @param {KitInit} [init] */
+const plane = (url, init = {}) => {
+  const href = new URL(url, ORIGIN).href, method = init.method ?? "GET", headers = init.headers ?? {};
+  return init.body === undefined ? mf.dispatchFetch(href, { method, headers }) : mf.dispatchFetch(href, { method, headers, body: init.body });
+};
 
 /** @returns {Promise<SignIn>} */
 async function founder() {
@@ -123,7 +130,7 @@ async function readingWithText(auth, digest, ms) {
 
 test("R123 F6 (inboxpull): a 3 MB text-layer PDF knocked at the doorbell and brought into the record has its reading, with its text, without a press", { timeout: 400000 }, async () => {
   const auth = await founder();
-  const words = `The doorbell knock carried the board resolution ${Date.now()}`;
+  const words = `The doorbell knock carried the board resolution ${serial()}`;
   const bytes = pdfOf(words, 3);
   const knocked = await (await plane("/api/?op=knock", { method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": "203.0.113.7" },
     body: JSON.stringify({ contentB64: Buffer.from(bytes).toString("base64"), note: "please look", contact: "k@example.org", fileName: "resolution.pdf", mediaType: "application/pdf" }) })).json();
@@ -141,7 +148,7 @@ test("R123 F6 (inboxpull): a 3 MB text-layer PDF knocked at the doorbell and bro
 
 test("R123 F2 (captureupload; fix round 5, E3): a 40 MB file uploaded in five parts is over reading-pipeline R37's whole ceiling, so its reading is the statement of its size, made at the door (no whole is needed) and stored when the capture screen files it", { timeout: 600000 }, async () => {
   const auth = await founder();
-  const line = new TextEncoder().encode(`The commission approved the long minutes ${Date.now()}\n`);
+  const line = new TextEncoder().encode(`The commission approved the long minutes ${serial()}\n`);
   const bytes = new Uint8Array(55 * MB);
   for (let at = 0; at < bytes.length; at += line.length) bytes.set(line.subarray(0, Math.min(line.length, bytes.length - at)), at);
   const up = await (await plane("/api/?op=captureupload&statement=long-minutes&name=minutes.txt&type=text%2Fplain", { method: "POST", headers: { authorization: auth.authorization }, body: bytes })).json();
@@ -151,9 +158,9 @@ test("R123 F2 (captureupload; fix round 5, E3): a 40 MB file uploaded in five pa
   assert.equal(get(a, "reading_pending"), undefined, "a statement needs no whole: nothing is owed");
   assert.equal(get(a, "document", "reading", "failure"), "final");
   assert.ok(JSON.stringify(get(a, "document", "reading")).includes(String(55 * MB)), "the reading states the whole's size");
-  /** @type {{refused?: unknown, bundleId?: unknown}} what screens-intake's `promoteDocument` answers: `{refused}`, or `{bundleId, ...}` */
+  /** @type {unknown} what screens-intake's `promoteDocument` answers, read by member: `{refused}`, or `{bundleId, ...}` */
   const made = await CAPTURE_SCREEN.parts.promoteDocument(screenCall(auth), { doc: get(a, "document"), title: "minutes.txt", locator: get(a, "document", "locator"), project: "" });
-  assert.equal(made.refused, undefined, JSON.stringify(made).slice(0, 400));
+  assert.equal(get(made, "refused"), undefined, JSON.stringify(made).slice(0, 400));
   const r = await readingOf(auth, sha(bytes));
   assert.equal(get(r, "found"), true);
   assert.ok(JSON.stringify(r).includes('"failure":"final"') && JSON.stringify(r).includes(String(55 * MB)), `the stored reading is the statement: ${JSON.stringify(r).slice(0, 300)}`);
@@ -161,7 +168,7 @@ test("R123 F2 (captureupload; fix round 5, E3): a 40 MB file uploaded in five pa
 
 test("R123 F1 (promote): a 3 MB PDF captured, left unfiled until the alarm has given up on it, and filed then is read within one more alarm", { timeout: 900000 }, async () => {
   const auth = await founder();
-  const bytes = pdfOf(`The late filing was a notice of the hearing ${Date.now()}`, 3);
+  const bytes = pdfOf(`The late filing was a notice of the hearing ${serial()}`, 3);
   served = new Map([["late-notice.pdf", bytes]]);
   const res = await plane("/api/?op=acquire", { method: "POST", headers: { authorization: auth.authorization, "content-type": "application/json" }, body: JSON.stringify({ locator: "https://www.example.gov/files/late-notice.pdf" }) });
   const a = await res.json();
@@ -171,9 +178,9 @@ test("R123 F1 (promote): a 3 MB PDF captured, left unfiled until the alarm has g
   /* the entry is tried while no home exists (5 tries by 225 s under the old back-off); a quarter of an hour is longer than that */
   await later(250000);
   assert.equal(get(await readingOf(auth, sha(bytes)), "found"), false, "nothing is filed, so nothing is read yet");
-  /** @type {{refused?: unknown, bundleId?: unknown}} what screens-intake's `promoteDocument` answers: `{refused}`, or `{bundleId, ...}` */
+  /** @type {unknown} what screens-intake's `promoteDocument` answers, read by member: `{refused}`, or `{bundleId, ...}` */
   const made = await CAPTURE_SCREEN.parts.promoteDocument(screenCall(auth), { doc: get(a, "document"), title: "late-notice.pdf", locator: get(a, "document", "locator"), project: "" });
-  assert.equal(made.refused, undefined, JSON.stringify(made).slice(0, 400));
+  assert.equal(get(made, "refused"), undefined, JSON.stringify(made).slice(0, 400));
   const r = await readingWithText(auth, sha(bytes), 120000);
   assert.equal(get(r, "found"), true, `read within one alarm of the filing: ${JSON.stringify(r).slice(0, 300)}`);
   assert.ok(JSON.stringify(get(r, "text_units")).includes("notice of the hearing"));
