@@ -3393,8 +3393,58 @@ export function titleOfMetadata(metadata) {
  * The reading (R1, R11).
  * ===================================================================== */
 
+/* ------------------------------------------------------------------ *
+ * The kinds the reading's interface states (S4): `read`'s arguments and answer, the reading it composes, and the
+ * pieces of it a re-read composes (`readingFromWire`, `containerExtentOf`, `emittedFieldsOf`, `cellsInRange`).
+ * ------------------------------------------------------------------ */
+
+/** @import { Entity, EntityFacts, ReadingSource, JsonObject } from "../../../docprofile/doctypes/index.mjs" */
+/** @import { DoctypeAnswer } from "../../../docprofile/doctypes/registry.mjs" */
+/** @import { Reading as TextReading } from "../../../docprofile/readtext.mjs" */
+/** @import { HeaderMap, Identification } from "../../../docprofile/registry.mjs" */
+/** @import { DoctypeContext, ReaderView } from "../../../docprofile/doctypes/index.mjs" */
+/** @import { ClassifiedOver } from "../../../docprofile/classify-view.mjs" */
+/** @import { ReadingPosition, Chain } from "../textchain.mjs" */
+/** @import { EvidenceStore } from "../record-core/index.mjs" */
+/** @import { DecodeResult } from "../ooxml.mjs" */
+/** @import { TypeReading } from "../../../docprofile/doctypes/index.mjs" */
+/** @import { ReadingDialect } from "../formats.mjs" */
+
+/** @typedef {{readonly [member: string]: unknown}} HandedMembers a value a caller hands in, read member by member (R2: this module's own channel) */
+/** @typedef {readonly unknown[]} HandedList a list a caller hands in, read entry by entry (R2: this module's own channel) */
+/**
+ * What `v.name` reads off a truthy value (an object's, a list's or a primitive's members), or null for a falsy one, which
+ * `v && v.name` never reads.
+ * @param {unknown} v
+ * @returns {HandedMembers | null}
+ */
+function handedMembers(v) {
+  return v ? /** @type {HandedMembers} a caller's value read member by member (R2: this module's own channel) */ (v) : null;
+}
+/**
+ * A list's entries, or null for anything that is not a list.
+ * @param {unknown} v
+ * @returns {HandedList | null}
+ */
+function handedList(v) {
+  return Array.isArray(v) ? /** @type {HandedList} a caller's list read entry by entry (R2: this module's own channel) */ (v) : null;
+}
+
+/**
+ * A reference a reader emitted, as the reading carries it (extraction R46).
+ * @typedef {Object} ReadEntity
+ * @property {string | null} key
+ * @property {string | null} kind
+ * @property {string | null} label
+ * @property {EntityFacts} facts
+ * @property {string} ref `kind:key`, raw
+ * @property {ReadingPosition | null} source
+ * @property {Array<ReadingSource | null>} [occurrences]
+ */
+
 /* The references a reader emitted, as they appear (extraction R46): kind:key raw, never resolved; the position re-normalised
    by `readingSource` (FW-17 / IC-86), null where it does not normalise, never "the whole document". */
+/** @type {(list: readonly Entity[] | null | undefined) => ReadEntity[]} */
 export const readEntities = (list) => (Array.isArray(list) ? list : []).map((e) => ({
   key: e && e.key != null ? String(e.key) : null,
   kind: e && e.kind != null ? e.kind : null,
@@ -3411,34 +3461,72 @@ export const readEntities = (list) => (Array.isArray(list) ? list : []).map((e) 
    (R3: an `image_unread` marker is no undecoded character). OBSERVATION-LOG-DESIGN §4.2's fourth outcome, a scan read
    to nothing, is told from a document read whole by these. Null where the text states no such figure; no text, no
    keys (null answered here); never a zero nothing counted. */
+/**
+ * @typedef {Object} TextCounts the three facts of how much text the reader was handed (R17)
+ * @property {number | null} text_chars
+ * @property {number | null} text_glyphs
+ * @property {number | null} text_undetermined
+ */
+/**
+ * @param {unknown} text a string, or an I2 text; anything else is no text
+ * @returns {TextCounts | null}
+ */
 export function textCountsOf(text) {
   if (text == null) return null;
   if (typeof text === "string")
     return { text_chars: text.length, text_glyphs: glyphCount(text), text_undetermined: null };
   if (typeof text !== "object") return null;
-  const c = decodeView(text).counts;
-  const n = (v) => (Number.isInteger(v) && v >= 0 ? v : null);
-  return { text_chars: n(c && c.chars),
-           text_glyphs: typeof text.document === "string" ? glyphsOfDocument(text) : null,
-           text_undetermined: n(c && c.undetermined) };
+  const counts = decodeView(text).counts;
+  const c = handedMembers(counts);
+  /** @param {unknown} v @returns {number | null} */
+  const n = (v) => (typeof v === "number" && Number.isInteger(v) && v >= 0 ? v : null);
+  return { text_chars: n(c ? c.chars : counts),
+           text_glyphs: typeof handedMembers(text)?.document === "string" ? glyphsOfDocument(text) : null,
+           text_undetermined: n(c ? c.undetermined : counts) };
 }
 
 /* D-374 / N100 (R12): each page's box as pdf-reader answered it (its R33, `pageBoxes`), read whole or not at all: one
    box this wire cannot read makes the answer null, because a partial list would bound the pages it kept and silently
    not the rest. A page whose box the reader could not read is null in `of_page`, as it said. */
+/**
+ * @typedef {Object} PageBox one page's box, as the reading states it (R12)
+ * @property {number[]} media_box
+ * @property {number} w
+ * @property {number} h
+ * @property {number | null} rotate 0, 90, 180 or 270, else null
+ */
+/**
+ * @typedef {Object} PageBoxesRead every page's box, read whole (R12): the boxes, and for each page the index of its box, or null
+ * @property {PageBox[]} boxes
+ * @property {Array<number | null>} of_page
+ */
+/**
+ * @param {unknown} v pdf-reader's `pageBoxes` answer, or anything else, which is none
+ * @returns {PageBoxesRead | null}
+ */
 export function pageBoxesFrom(v) {
-  if (!v || typeof v !== "object" || !Array.isArray(v.boxes) || !Array.isArray(v.of_page)) return null;
+  const o = v && typeof v === "object" ? handedMembers(v) : null;
+  const boxList = o ? handedList(o.boxes) : null;
+  const ofPage = o && boxList ? handedList(o.of_page) : null;
+  if (!boxList || !ofPage) return null;
+  /** @param {unknown} x @returns {boolean} */
   const fin = (x) => typeof x === "number" && Number.isFinite(x);
+  /** @type {PageBox[]} */
   const boxes = [];
-  for (const b of v.boxes) {
-    const m = b && Array.isArray(b.media_box) && b.media_box.length === 4 && b.media_box.every(fin) ? b.media_box : null;
-    if (!m || !(m[2] > m[0] && m[3] > m[1])) return null;
+  for (const b of boxList) {
+    const bm = handedMembers(b);
+    const mb = bm ? handedList(bm.media_box) : null;
+    const m = mb && mb.length === 4 && mb.every(fin)
+      ? /** @type {readonly [number, number, number, number]} four entries, each a finite number, checked just above */ (mb) : null;
+    if (!bm || !m || !(m[2] > m[0] && m[3] > m[1])) return null;
+    const rot = bm.rotate;
     boxes.push({ media_box: m.slice(), w: m[2] - m[0], h: m[3] - m[1],
-                 rotate: [0, 90, 180, 270].includes(b.rotate) ? b.rotate : null });
+                 rotate: typeof rot === "number" && [0, 90, 180, 270].includes(rot) ? rot : null });
   }
+  /** @type {Array<number | null>} */
   const of_page = [];
-  for (const i of v.of_page) {
-    if (i !== null && !(Number.isInteger(i) && i >= 0 && i < boxes.length)) return null;
+  for (const i of ofPage) {
+    if (i !== null && !(typeof i === "number" && Number.isInteger(i) && i >= 0 && i < boxes.length)) return null;
     of_page.push(i);
   }
   return { boxes, of_page };
@@ -3447,17 +3535,185 @@ export function pageBoxesFrom(v) {
 /* R11 (G48; K4571, K4679): the sentence a reading's basis carries when its sheet was classified over a bounded view
    (`classified_over`, docprofile R19/R38): how much of the text the kind of document was judged from. A stand-in owed to
    UX-DESIGN (code-origin, `localize`); built here from the figures, never from docprofile's own `why`. */
+/**
+ * @param {ClassifiedOver | null | undefined} co
+ * @returns {string}
+ */
 export function classifiedOverSentence(co) {
+  /** @param {unknown} v @returns {string} */
   const n = (v) => String(Number.isFinite(v) ? v : 0);
+  const windows = co && co.windows;
   return localize("reading-pipeline.index.classified_over_sample",
     "the kind of document was judged from a sample of its text ({chars} of its {of} characters: its opening, {windows} stretches spread through it and its end); the whole text is read in pieces",
-    { chars: n(co && co.chars), of: n(co && co.of), windows: n(Array.isArray(co && co.windows) ? co.windows.length : 0) });
+    { chars: n(co && co.chars), of: n(co && co.of), windows: n(Array.isArray(windows) ? windows.length : 0) });
 }
 
+/**
+ * One producer of a reading's text, as its provenance names it (R14).
+ * @typedef {Object} ProvenanceProducer
+ * @property {number | null} tier
+ * @property {string | null} member
+ * @property {string} [version]
+ * @property {string} [engine]
+ * @property {number[] | null} pages
+ */
+/**
+ * One page of a reading's text, as its provenance names it (R14; D-635: `producers` where two or more read it).
+ * @typedef {Object} ProvenancePage
+ * @property {number} page
+ * @property {number | null} tier
+ * @property {string | null} member
+ * @property {number} chars
+ * @property {string | null} text_sha256
+ * @property {Array<{tier: number | null, member: string | null}>} [producers]
+ */
+/**
+ * The stretch of the text a reading read in pieces digests (G26, R50, K4868): the pages of the first range, or the bytes of
+ * the head and the whole's size.
+ * @typedef {Object} TextScope
+ * @property {number[]} [pages]
+ * @property {number[]} [bytes]
+ * @property {number} [of]
+ */
+/**
+ * A reading's provenance, as `readingProvenance` answers it (R14), with the stretch it digests where that is not the whole.
+ * @typedef {Object} ReadProvenance
+ * @property {string} scheme
+ * @property {number | null} text_tier
+ * @property {string | null} container
+ * @property {string | null} text_sha256
+ * @property {number} text_chars
+ * @property {string | null} text_from
+ * @property {ProvenanceProducer[]} producers
+ * @property {ProvenancePage[] | null} pages
+ * @property {string | null} pages_why
+ * @property {string} [why]
+ * @property {TextScope} [text_scope]
+ */
+/**
+ * The facts the reading states of its decode (R49).
+ * @typedef {Object} EncodingFacts
+ * @property {string} [encoding]
+ * @property {boolean} [encoding_assumed]
+ * @property {number[]} [encoding_disagree]
+ * @property {number} [encoding_replaced]
+ */
+/**
+ * What an entry's final refusal, or a bound it left in its text, states of itself (R38, R54, R60).
+ * @typedef {Object} EntryRefusal
+ * @property {string} reason
+ * @property {number} [pages]
+ * @property {number} [bytes]
+ * @property {number} [need_mb]
+ * @property {number} [limit_mb]
+ * @property {number} [size]
+ * @property {number} [bound]
+ * @property {number} [n]
+ * @property {string} [key]
+ * @property {string} [part]
+ * @property {string} [kind]
+ * @property {string} [name]
+ * @property {string} [metric]
+ */
+/**
+ * The pages the AI read at a member's act, labelled as its reading (R29).
+ * @typedef {Object} AiReading
+ * @property {number[]} pages
+ * @property {string} engine
+ * @property {string} version
+ * @property {string} label
+ */
+/**
+ * A window a read in pieces stepped past because it killed its reader three times (K4904).
+ * @typedef {Object} KilledWindow
+ * @property {string} cursor
+ * @property {string} why
+ * @property {number[]} [bytes] the bytes not read, from and to
+ */
+/**
+ * The reading `read` composes (R11 to R17, R28, R29, R34 to R38, R49, R54), every branch's members. A failed reading carries
+ * the first eight and `failure`; a determined one the chain, the tier and the container; a piece after the first carries only
+ * what its pages add (the OCR it left, refused or lost, its chain), so every member may be absent.
+ * @typedef {Object} PipelineReading
+ * @property {string | null} [content_type]
+ * @property {number | null} [reader_version]
+ * @property {boolean} [read_from_text]
+ * @property {boolean} [found]
+ * @property {ReadEntity[]} [entities]
+ * @property {JsonObject | TypeReading} [facts]
+ * @property {string | null} [at]
+ * @property {string} [basis]
+ * @property {Chain | null} [text_source]
+ * @property {number | null} [text_tier]
+ * @property {string | null} [text_container]
+ * @property {string | null} [title]
+ * @property {ClassifiedOver} [classified_over]
+ * @property {boolean} [tier3_candidate] true where present
+ * @property {number} [position_parts]
+ * @property {string | null} [position_why]
+ * @property {string} [failure] `transient` or `final` (R37)
+ * @property {string} [reason]
+ * @property {string | null | undefined} [name]
+ * @property {string} [kind]
+ * @property {number} [size]
+ * @property {number} [bound]
+ * @property {number} [n]
+ * @property {number} [pages]
+ * @property {number} [bytes]
+ * @property {number} [need_mb]
+ * @property {number} [limit_mb]
+ * @property {string} [key]
+ * @property {string} [part]
+ * @property {string} [metric]
+ * @property {string} [encoding]
+ * @property {boolean} [encoding_assumed]
+ * @property {number[]} [encoding_disagree]
+ * @property {number} [encoding_replaced]
+ * @property {number} [units_skipped]
+ * @property {number} [pictures_unread]
+ * @property {ContainerExtent | null} [container_extent]
+ * @property {number | null} [words_total]
+ * @property {number | null} [words_read]
+ * @property {number | null} [page_count]
+ * @property {PageBoxesRead | null} [page_boxes]
+ * @property {Array<{note: string, missing?: number, of?: number}>} [recovery_notes]
+ * @property {AiReading} [ai_transcription]
+ * @property {{cursor: unknown, pages: number}} [ocr_left]
+ * @property {number[]} [ocr_killed]
+ * @property {Array<{page: number, reason: string}>} [ocr_refused]
+ * @property {Array<{page: number, words: number | null, confident_words: number | null, share: number | null, partly: boolean, stored?: false}>} [legibility]
+ * @property {number[]} [folio_pages]
+ * @property {number[]} [truncated_pages]
+ * @property {Chain} [piece_chain]
+ * @property {KilledWindow[]} [killed_windows]
+ * @property {string} [killed_window_note]
+ * @property {ReadProvenance} [provenance]
+ * @property {number | null} [text_chars]
+ * @property {number | null} [text_glyphs]
+ * @property {number | null} [text_undetermined]
+ * @property {object | null} [metadata]
+ * @property {{[name: string]: unknown[] | null} | null} [cells]
+ * @property {string[]} [cells_held]
+ * @property {{size: number, bound: number}} [cells_omitted]
+ * @property {ReadingDialect | null} [dialect]
+ */
+/**
+ * What `read` hands `readingFromWire` in place of `readText`'s answer when a Drive conversion's chain is refused (R10).
+ * @typedef {Object} WireRefused
+ * @property {false} determined
+ * @property {string} why
+ */
 /* R11: the reading a wired text produces. A determined reading carries `text_source` (the chain), `text_tier`,
    `text_container`, and a basis naming the reader, the chain, the tier, the tier-2 and tier-3 notes and where
    references were read; an undetermined one is a failed reading whose basis gives the tier notes and the entry's
-   reason. `docType` is read only on the failed branch. */
+   reason. `docType` is read only on the failed branch. Its arguments stay unstated (the decision "A conversion leaves unstated
+   what a provider cannot yet take"): the failed branch reads `docType.type` with no check, so a stated `DoctypeAnswer | null`
+   is a refusal only a run-time change clears. What it reads: `wired`, docprofile's `readText` answer or the `WireRefused` `read`
+   puts in its place, or null; `docType`, a `DoctypeAnswer`, read only when `wired` is not determined; `chain` (text-chain's
+   `Chain`), `wiredTier`, `fmt`, `retrieved`, `tier2note`, `ocrNote` and `tier3Candidate`. */
+/**
+ * @returns {PipelineReading | null}
+ */
 export function readingFromWire({ wired, docType, chain, wiredTier, fmt, retrieved, tier2note, ocrNote,
                                   tier3Candidate = !!ocrNote }) {
   let reading = null;
@@ -3519,53 +3775,103 @@ export function readingFromWire({ wired, docType, chain, wiredTier, fmt, retriev
    is a measured zero and null is a walk that did not finish; the slide map is keyed on the unit's own `slide` and
    is as long as the deck's `deckLength`. For a PDF (D-420): the images its pages paint as `{page, rect}`, exhaustive
    or null with `images_why`. Null when the entry itemised nothing. */
+/**
+ * One sheet's extent, as the entry emitted it (R12).
+ * @typedef {Object} SheetExtent
+ * @property {string | null} name
+ * @property {number | null} rows
+ * @property {number | null} cols
+ * @property {number | null} usedRows
+ * @property {number | null} usedCols
+ */
+/**
+ * The container's own extent (R12), read off the I2 text, or, for a PDF, the images its pages paint.
+ * @typedef {Object} ContainerExtent
+ * @property {string | null} container
+ * @property {string[]} levels
+ * @property {SheetExtent[] | null} [sheets]
+ * @property {number | null} [paragraphs]
+ * @property {Array<{shapes: number | null}> | null} [slides]
+ * @property {number | null} [deckLength]
+ * @property {Array<{rows: number | null, cols: number | null}> | null} [tables]
+ * @property {Array<{part: string, mime: string | null}> | Array<{page: number, rect: number[]}> | null} [images]
+ * @property {string} [images_why]
+ */
+/**
+ * The images a PDF's pages paint, as the structure read answered them (D-420), and why there are none.
+ * @typedef {Object} PdfPaints
+ * @property {unknown} images a list of `{page, rect}`, read entry by entry
+ * @property {string | null} why
+ */
+/**
+ * @param {unknown} i2text the I2 text the entry returned; anything else itemises nothing
+ * @param {{pdfPaints?: PdfPaints | null | undefined, fmt?: string | null | undefined}} [opts]
+ * @returns {ContainerExtent | null}
+ */
 export function containerExtentOf(i2text, { pdfPaints = null, fmt = null } = {}) {
+  /** @type {ContainerExtent | null} */
   let containerExtent = null;
-  if (i2text) {
-    const has = (k) => Array.isArray(i2text[k]);
-    const held = (k) => (has(k) && i2text[k].length ? i2text[k] : null);
+  const t = handedMembers(i2text);
+  if (t) {
+    /** @param {string} k @returns {boolean} */
+    const has = (k) => Array.isArray(t[k]);
+    /** @param {string} k @returns {HandedList | null} */
+    const held = (k) => { const l = handedList(t[k]); return l && l.length ? l : null; };
     if (has("sheets") || has("paragraphs") || has("slides")) {
       const sh = held("sheets"), pa = held("paragraphs"), sl = held("slides");
-      const deckLen = Number.isInteger(i2text.deckLength) && i2text.deckLength > 0 ? i2text.deckLength : null;
-      const int = (v) => (Number.isInteger(v) ? v : null);
+      const dl = t.deckLength;
+      const deckLen = typeof dl === "number" && Number.isInteger(dl) && dl > 0 ? dl : null;
+      /** @param {unknown} v @returns {number | null} */
+      const int = (v) => (typeof v === "number" && Number.isInteger(v) ? v : null);
+      /** @param {HandedList} units @returns {Array<{shapes: number | null}>} */
       const slideExtents = (units) => {
         let n = Math.max(units.length, deckLen ?? 0);
-        for (const u of units) if (u && Number.isInteger(u.slide) && u.slide > n) n = u.slide;
+        for (const u of units) { const s = handedMembers(u)?.slide; if (typeof s === "number" && Number.isInteger(s) && s > n) n = s; }
+        /** @type {Array<{shapes: number | null}>} */
         const out = Array.from({ length: n }, () => ({ shapes: null }));
         for (const u of units) {
-          if (!(u && Number.isInteger(u.slide) && u.slide >= 1)) continue;
-          out[u.slide - 1] = { shapes: int(u.shapes) };
+          const m = handedMembers(u), s = m && m.slide;
+          if (!(m && typeof s === "number" && Number.isInteger(s) && s >= 1)) continue;
+          out[s - 1] = { shapes: int(m.shapes) };
         }
         return out;
       };
-      const own = (k) => Object.prototype.hasOwnProperty.call(i2text, k);
-      const tablesOf = (list) => (Array.isArray(list)
-        ? list.map((t) => ({ rows: int(t && t.rows), cols: int(t && t.cols) })) : null);
-      const imagesOf = (list) => (Array.isArray(list)
-          && list.every((x) => x && typeof x.part === "string" && /^[0-9a-f]{64}$/.test(x.part))
-        ? list.map((x) => ({ part: x.part, mime: typeof x.mime === "string" ? x.mime : null }))
-        : null);
+      /** @param {string} k @returns {boolean} */
+      const own = (k) => Object.prototype.hasOwnProperty.call(t, k);
+      /** @param {unknown} list @returns {Array<{rows: number | null, cols: number | null}> | null} */
+      const tablesOf = (list) => { const l = handedList(list);
+        return l ? l.map((x) => { const m = handedMembers(x); return { rows: int(m ? m.rows : x), cols: int(m ? m.cols : x) }; }) : null; };
+      /** @param {unknown} list @returns {Array<{part: string, mime: string | null}> | null} */
+      const imagesOf = (list) => { const l = handedList(list);
+        return l && l.every((x) => { const m = handedMembers(x), part = m && m.part; return !!m && typeof part === "string" && /^[0-9a-f]{64}$/.test(part); })
+          ? /** @type {ReadonlyArray<{part: string, mime?: unknown}>} each entry's part a 64-hex string, checked just above */ (l)
+            .map((x) => ({ part: x.part, mime: typeof x.mime === "string" ? x.mime : null }))
+          : null; };
+      const ct = t.container;
       containerExtent = {
-        container: typeof i2text.container === "string" ? i2text.container : null,
+        container: typeof ct === "string" ? ct : null,
         levels: [...["sheets", "paragraphs", "slides"].filter(has), ...["tables", "images"].filter(own)],
-        sheets: sh ? sh.map((s) => ({
-          name: s && typeof s.name === "string" ? s.name : null,
-          rows: int(s && s.rows), cols: int(s && s.cols),
-          usedRows: int(s && s.usedRows), usedCols: int(s && s.usedCols) })) : null,
+        sheets: sh ? sh.map((s) => { const m = handedMembers(s), nm = m && m.name; return {
+          name: m && typeof nm === "string" ? nm : null,
+          rows: int(m ? m.rows : s), cols: int(m ? m.cols : s),
+          usedRows: int(m ? m.usedRows : s), usedCols: int(m ? m.usedCols : s) }; }) : null,
         paragraphs: pa ? pa.length : null,
         slides: sl || deckLen ? slideExtents(sl || []) : null,
         ...(has("slides") && own("deckLength") ? { deckLength: deckLen } : {}),
-        ...(own("tables") ? { tables: tablesOf(i2text.tables) } : {}),
-        ...(own("images") ? { images: imagesOf(i2text.images) } : {}),
+        ...(own("tables") ? { tables: tablesOf(t.tables) } : {}),
+        ...(own("images") ? { images: imagesOf(t.images) } : {}),
       };
     }
   }
   if (!containerExtent && pdfPaints && fmt === "pdf") {
-    const placements = Array.isArray(pdfPaints.images)
-        && pdfPaints.images.every((x) => x && Number.isInteger(x.page) && x.page >= 0
-          && Array.isArray(x.rect) && x.rect.length === 4
-          && x.rect.every((n) => typeof n === "number" && Number.isFinite(n)))
-      ? pdfPaints.images.map((x) => ({ page: x.page, rect: x.rect.slice() }))
+    const paints = handedList(pdfPaints.images);
+    const placements = paints
+        && paints.every((x) => { const m = handedMembers(x), pg = m && m.page, rect = m ? handedList(m.rect) : null;
+          return !!m && typeof pg === "number" && Number.isInteger(pg) && pg >= 0
+            && !!rect && rect.length === 4
+            && rect.every((n) => typeof n === "number" && Number.isFinite(n)); })
+      ? /** @type {ReadonlyArray<{page: number, rect: readonly number[]}>} each entry a whole page and four finite numbers, checked just above */ (paints)
+        .map((x) => ({ page: x.page, rect: x.rect.slice() }))
       : null;
     containerExtent = {
       container: "pdf", levels: ["images"], images: placements,
@@ -3591,25 +3897,51 @@ export function containerExtentOf(i2text, { pdfPaints = null, fmt = null } = {})
    metadata null and no `cells`; any other document: no `cells`. (G41, R44) A sheet the entry holds the cells of in the
    file, not in the reading (`cells` null and `cells_held` true), is named in `cells_held`, a list of sheet names, present
    only when there is one; its `cells` stays null, as for a sheet with no list. */
+/**
+ * What the entry emitted beside the text (R28): its metadata, and a workbook's or a `.docx` text's cells as emitted.
+ * @typedef {Object} EmittedFields
+ * @property {object | null} metadata
+ * @property {{[name: string]: HandedList | null} | null} [cells]
+ * @property {string[]} [cells_held]
+ * @property {{size: number, bound: number}} [cells_omitted]
+ */
+/**
+ * @param {unknown} i2text the entry's I2 text; anything else emitted nothing
+ * @returns {EmittedFields}
+ */
 export function emittedFieldsOf(i2text) {
-  const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
-  const out = { metadata: isObj(i2text) && isObj(i2text.metadata) ? i2text.metadata : null };
-  if (isObj(i2text) && Array.isArray(i2text.sheets)) {
-    const cells = {}, held = [];
-    for (const sh of i2text.sheets)
-      if (isObj(sh) && typeof sh.name === "string") {
-        cells[sh.name] = Array.isArray(sh.cells) ? sh.cells : null;
+  /** @param {unknown} v @returns {HandedMembers | null} */
+  const objOf = (v) => (!!v && typeof v === "object" && !Array.isArray(v) ? handedMembers(v) : null);
+  const o = objOf(i2text);
+  const meta = o && o.metadata;
+  /** @type {EmittedFields} */
+  const out = { metadata: o && !!meta && typeof meta === "object" && !Array.isArray(meta) ? meta : null };
+  const sheets = o ? handedList(o.sheets) : null;
+  if (o && sheets) {
+    /** @type {{[name: string]: HandedList | null}} */
+    const cells = {};
+    /** @type {string[]} */
+    const held = [];
+    for (const sh of sheets) {
+      const s = objOf(sh), name = s && s.name;
+      if (s && typeof name === "string") {
+        cells[name] = handedList(s.cells);
         /* R44: a sheet whose typed cells the entry holds in the file says so; a sheet with a cell list never does */
-        if (sh.cells_held === true && !Array.isArray(sh.cells)) held.push(sh.name);
+        if (s.cells_held === true && !Array.isArray(s.cells)) held.push(name);
       }
+    }
     out.cells = cells;
     if (held.length) out.cells_held = held;
-  } else if (isObj(i2text) && i2text.container === "docx") {
-    if (!Array.isArray(i2text.tables)) out.cells = null;
+  } else if (o && o.container === "docx") {
+    const tables = handedList(o.tables);
+    if (!tables) out.cells = null;
     else {
+      /** @type {{[name: string]: HandedList | null}} */
       const cells = {};
-      for (const t of i2text.tables)
-        if (isObj(t) && typeof t.ref === "string" && t.ref) cells[t.ref] = Array.isArray(t.cells) ? t.cells : null;
+      for (const t of tables) {
+        const tm = objOf(t), ref = tm && tm.ref;
+        if (tm && typeof ref === "string" && ref) cells[ref] = handedList(tm.cells);
+      }
       out.cells = cells;
       /* R47 (fix round 9, G128e; docs A9): an optional part that would take the reading past the stored bound is omitted with a
          statement of its size and the bound, and the units stay: a `.docx`'s table cells over INLINE_CELLS_MAX_BYTES (as JSON, the
@@ -3627,25 +3959,38 @@ export function emittedFieldsOf(i2text) {
 
 /* The document's own address, for the recognisers (R11): a Drive export's document address from Google's hop, an
    archive replay's from the archive's hop, else the locator. */
+/**
+ * @param {ReadDocument | null | undefined} doc
+ * @returns {string | null}
+ */
 function documentAddressOf(doc) {
-  const chain = Array.isArray(doc && doc.provenance_chain) ? doc.provenance_chain : [];
-  const drive = chain.find((h) => h && h.drive_file_id && typeof h.document_address === "string");
-  if (drive) return drive.document_address;
-  const arch = chain.find((h) => h && h.via === "archive.org" && typeof h.document_address === "string");
-  return arch ? arch.document_address : (doc && typeof doc.locator === "string" ? doc.locator : null);
+  const chain = handedList(doc && doc.provenance_chain) || [];
+  const drive = chain.find((h) => { const m = handedMembers(h); return m && m.drive_file_id && typeof m.document_address === "string"; });
+  if (drive) return /** @type {{document_address: string}} its address a string, checked by the find just above */ (drive).document_address;
+  const arch = chain.find((h) => { const m = handedMembers(h); return m && m.via === "archive.org" && typeof m.document_address === "string"; });
+  return arch ? /** @type {{document_address: string}} its address a string, checked by the find just above */ (arch).document_address
+    : (doc && typeof doc.locator === "string" ? doc.locator : null);
 }
 
 /* R10: Google's export hop, when the document's chain carries one; its format is what the conversion produced. */
+/**
+ * @param {ReadDocument | null | undefined} doc
+ * @returns {{format: string} | null}
+ */
 function driveHopOf(doc) {
-  const chain = Array.isArray(doc && doc.provenance_chain) ? doc.provenance_chain : [];
-  const h = chain.find((x) => x && x.drive_file_id && typeof x.export_format === "string");
-  return h ? { format: h.export_format } : null;
+  const chain = handedList(doc && doc.provenance_chain) || [];
+  const h = chain.find((x) => { const m = handedMembers(x); return m && m.drive_file_id && typeof m.export_format === "string"; });
+  return h ? { format: /** @type {{export_format: string}} its format a string, checked by the find just above */ (h).export_format } : null;
 }
 
 /* N615 (K1773): the origin of the bytes of every capture `read` is handed (see `readInner`). */
 const CAPTURE_ORIGIN = "fetch";
 
 /* `textCountsOf` of a long string, the glyphs counted a slice at a time with the turn given back between (G82); a slice never ends between the halves of a pair. */
+/**
+ * @param {string} text
+ * @returns {Promise<TextCounts>}
+ */
 async function textCountsSliced(text) {
   let glyphs = 0;
   for (let at = 0; at < text.length;) {
@@ -3661,8 +4006,10 @@ async function textCountsSliced(text) {
 /* G82 (fix round 7): the object has one thread, and a read of a big capture is several stretches of compute: between them the thread is
    given back (a timer turn, which lets the object's other requests run), when the capture is big enough to matter. */
 const BREATHE_AT = 256 * 1024;
+/** @type {(on: boolean) => (n: number) => Promise<unknown> | undefined} */
 const breatheIf = (on) => (n) => (on && n > BREATHE_AT ? yieldNow() : undefined);   /* called as `if (piecesOn) await breathe(n)`: a read that is not in pieces is never suspended here */
 
+/** @type {(doc: ReadDocument | null | undefined, docType: DoctypeAnswer | null, basis: string, extra?: PipelineReading) => PipelineReading} */
 const failed = (doc, docType, basis, extra = {}) => ({
   content_type: docType ? docType.type.key : null, reader_version: docType ? (docType.type.version ?? null) : null,
   read_from_text: false, found: false, entities: [], facts: {}, at: doc && typeof doc.retrieved === "string" ? doc.retrieved : null,
@@ -3671,11 +4018,22 @@ const failed = (doc, docType, basis, extra = {}) => ({
 /* R38, R54: what an entry's final refusal states of itself: its `reason` and the figures it measured (`pages`, `bytes`, `need_mb`,
    `limit_mb`; and a statement's own: `size`, `bound`, `key`, `part`, `kind`, `name`, `n`). Nothing else of it is the reading's; an
    answer that is not final or names no reason carries none. */
+/** @type {Array<"pages" | "bytes" | "need_mb" | "limit_mb" | "size" | "bound" | "n">} */
+const REFUSAL_FIGURES = ["pages", "bytes", "need_mb", "limit_mb", "size", "bound", "n"];
+/** @type {Array<"key" | "part" | "kind" | "name" | "metric">} */
+const REFUSAL_WORDS = ["key", "part", "kind", "name", "metric"];
+/**
+ * @param {unknown} a an entry's answer; anything that is not a final refusal states nothing
+ * @returns {EntryRefusal | null}
+ */
 function refusalOf(a) {
-  if (!a || a.ok !== false || a.failure !== FAILURE_FINAL || typeof a.reason !== "string" || !a.reason) return null;
-  const out = { reason: a.reason };
-  for (const k of ["pages", "bytes", "need_mb", "limit_mb", "size", "bound", "n"]) if (Number.isFinite(a[k])) out[k] = a[k];
-  for (const k of ["key", "part", "kind", "name", "metric"]) if (typeof a[k] === "string" && a[k]) out[k] = a[k].slice(0, 200);
+  const m = handedMembers(a);
+  const reason = m && m.ok === false && m.failure === FAILURE_FINAL ? m.reason : null;
+  if (!m || typeof reason !== "string" || !reason) return null;
+  /** @type {EntryRefusal} */
+  const out = { reason };
+  for (const k of REFUSAL_FIGURES) { const v = m[k]; if (typeof v === "number" && Number.isFinite(v)) out[k] = v; }
+  for (const k of REFUSAL_WORDS) { const v = m[k]; if (typeof v === "string" && v) out[k] = v.slice(0, 200); }
   return out;
 }
 
@@ -3683,25 +4041,43 @@ function refusalOf(a) {
    `sizeMarker`: `{why, size, bound, ...}`, final) is the file's own refusal by a bound: it is stated as `TOO_LARGE {size, bound}`
    (a size over its bound) or `STRUCTURE_OVER_BOUND {part, bound}` (a count or structure over its bound), with the part it names, and
    never as "undecodable regions". Null when the text holds none. */
+/**
+ * @param {unknown} i2text the entry's I2 text; anything else holds no marker
+ * @returns {EntryRefusal | null}
+ */
 function guardRefusalOf(i2text) {
-  const marks = i2text && Array.isArray(i2text.undetermined) ? i2text.undetermined : [];
-  for (const m of marks) {
-    const g = m && typeof m === "object" ? (m.guard && typeof m.guard === "object" ? m.guard : m.final === true ? m : null) : null;
-    if (!g || !Number.isFinite(g.bound)) continue;
-    const part = typeof m.part === "string" ? m.part : typeof g.part === "string" ? g.part : null;
+  const t = handedMembers(i2text);
+  const marks = (t ? handedList(t.undetermined) : null) || [];
+  for (const mark of marks) {
+    const m = mark && typeof mark === "object" ? handedMembers(mark) : null;
+    const guard = m && m.guard;
+    const g = m ? (guard && typeof guard === "object" ? handedMembers(guard) : m.final === true ? m : null) : null;
+    const bound = g && g.bound;
+    if (!m || !g || typeof bound !== "number" || !Number.isFinite(bound)) continue;
+    const mp = m.part, gp = typeof mp === "string" ? null : g.part;
+    const part = typeof mp === "string" ? mp : typeof gp === "string" ? gp : null;
     const named = part ? { part: part.slice(0, 200) } : {};
     /* R60: the unit the figure measures is the reader's own (`metric`); a bound marker that names none is counted in what its `why` counts */
-    const metric = typeof g.metric === "string" && g.metric ? g.metric : g.why === "TOO_MANY_OBJECTS" ? "objects" : g.why === "TOO_MANY_CHARACTERS" ? "characters" : "bytes";
-    if (Number.isFinite(g.size) && (g.why === "over_size_bound" || g.metric !== undefined || g.boundName !== undefined))
-      return { reason: "TOO_LARGE", size: g.size, bound: g.bound, metric, ...named, ...(typeof g.boundName === "string" ? { name: g.boundName } : {}) };
-    if (typeof g.why === "string")
-      return { reason: "STRUCTURE_OVER_BOUND", bound: g.bound, metric, ...(Number.isFinite(g.n) ? { n: g.n } : {}), ...named, name: g.why };
+    const gm = g.metric, why = typeof gm === "string" && gm ? null : g.why;
+    const metric = typeof gm === "string" && gm ? gm : why === "TOO_MANY_OBJECTS" ? "objects" : why === "TOO_MANY_CHARACTERS" ? "characters" : "bytes";
+    const size = g.size;
+    if (typeof size === "number" && Number.isFinite(size) && (g.why === "over_size_bound" || g.metric !== undefined || g.boundName !== undefined)) {
+      const boundName = g.boundName;
+      return { reason: "TOO_LARGE", size, bound, metric, ...named, ...(typeof boundName === "string" ? { name: boundName } : {}) };
+    }
+    const gw = g.why, gn = typeof gw === "string" ? g.n : undefined;
+    if (typeof gw === "string")
+      return { reason: "STRUCTURE_OVER_BOUND", bound, metric, ...(typeof gn === "number" && Number.isFinite(gn) ? { n: gn } : {}), ...named, name: gw };
   }
   return null;
 }
 
 /* R60: the word for the unit a refusal's figure measures: `bytes`, `rows`, `columns`, `objects`, `cells`, as the reader states it (a reader's own
    longer name, `declared_uncompressed_text_part_bytes`, is its kind of count in plain words). */
+/**
+ * @param {unknown} metric
+ * @returns {string}
+ */
 function unitWordOf(metric) {
   if (typeof metric !== "string" || !metric) return "bytes";
   if (/bytes$/.test(metric)) return "bytes";
@@ -3712,8 +4088,12 @@ function unitWordOf(metric) {
 /* R54 (G135a, G135d, G135e): the sentence of a refusal that names its own cause and figures. Stand-ins until T52 (K4269); owed:
    `reading-pipeline.index.too_large`, `.structure_over_bound`, `.unsupported_<kind>`. A size sentence holds the file's size and the limit
    and never says "read" of a file that is not. */
+/**
+ * @param {EntryRefusal & {parts?: number}} r a refusal, and for a capture held in parts how many
+ * @returns {string | null}
+ */
 function refusalSentence(r) {
-  if (r.reason === "TOO_LARGE" && Number.isInteger(r.parts) && r.parts > 1)
+  if (r.reason === "TOO_LARGE" && typeof r.parts === "number" && Number.isInteger(r.parts) && r.parts > 1)
     return localize("reading-pipeline.index.too_large_in_parts", "This file is {size} bytes in {parts} parts, over the {bound} bytes allowed for this kind of file.", { size: String(r.size), parts: String(r.parts), bound: String(r.bound) });
   if (r.reason === "TOO_LARGE" && unitWordOf(r.metric) !== "bytes")
     return localize("reading-pipeline.index.too_large_units", "This file has {size} {unit}, over the {bound} {unit} allowed for this kind of file.", { size: String(r.size), bound: String(r.bound), unit: unitWordOf(r.metric) });
@@ -3728,12 +4108,20 @@ function refusalSentence(r) {
 
 /* R54 (G135a, G135e; K4831 (3)): a kind with no reader is named, by its bytes and the types it is declared as, and its reading is
    stated `final` with `UNSUPPORTED_FORMAT {kind}`: no "non-textual or too large", and nothing for "Read it" to repair. */
+/** @type {(b: Uint8Array, o: number, s: string | readonly number[]) => boolean} */
 const sig = (b, o, s) => b.length >= o + s.length && [...s].every((c, i) => b[o + i] === (typeof c === "number" ? c : c.charCodeAt(0)));
+/**
+ * @param {unknown} b the capture's bytes; anything else is no kind
+ * @param {unknown[]} types the types the capture is declared as
+ * @param {unknown} [name] its file name
+ * @returns {string | null}
+ */
 function unreadKindOf(b, types, name = null) {
   if (!(b instanceof Uint8Array) || !b.length) return null;
   const t = types.filter((x) => typeof x === "string").join(" ").toLowerCase();
   /* R61: a file is declared Word by its type, or by its name where no type that is not text (and not the generic octet-stream) is declared */
-  const declared = types.filter((x) => typeof x === "string" && x.trim()).map((x) => x.toLowerCase().split(";")[0].trim());
+  const declared = types.filter((x) => typeof x === "string" && x.trim())
+    .map((x) => { const lower = String(x).toLowerCase(), semi = lower.indexOf(";"); return (semi < 0 ? lower : lower.slice(0, semi)).trim(); });   /* `x.toLowerCase().split(";")[0].trim()` */
   const wordDeclared = /msword/.test(t) || (typeof name === "string" && /\.doc$/i.test(name.trim()) && declared.every((x) => x === "application/octet-stream" || x.startsWith("text/")));
   if (sig(b, 0, "GIF87a") || sig(b, 0, "GIF89a")) return "gif";
   if (sig(b, 0, [0x49, 0x49, 0x2a, 0]) || sig(b, 0, [0x4d, 0x4d, 0, 0x2a])) return "tiff";
@@ -3744,7 +4132,7 @@ function unreadKindOf(b, types, name = null) {
     if (/^avi[fs]$/.test(brand)) return "avif";
   }
   if (sig(b, 0, [0, 0, 0, 0x0c, 0x6a, 0x50, 0x20, 0x20, 0x0d, 0x0a, 0x87, 0x0a])) return "jp2";
-  if (sig(b, 0, "BM") && b.length >= 30 && [12, 40, 52, 56, 64, 108, 124].includes(b[14] | (b[15] << 8)) && b[16] === 0) return "bmp";
+  if (sig(b, 0, "BM") && b.length >= 30 && [12, 40, 52, 56, 64, 108, 124].includes((b[14] ?? 0) | ((b[15] ?? 0) << 8)) && b[16] === 0) return "bmp";
   if (sig(b, 0, [0, 0, 1, 0]) && /image\/(?:x-icon|vnd\.microsoft\.icon)/.test(t)) return "ico";
   if (sig(b, 0, [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]))
     return /msword|\.doc\b/.test(t) ? "legacy_word" : /ms-excel|\.xls\b/.test(t) ? "legacy_excel" : /ms-powerpoint|\.ppt\b/.test(t) ? "legacy_powerpoint" : "legacy_office";
@@ -3757,6 +4145,10 @@ function unreadKindOf(b, types, name = null) {
   /* R61: bytes that say nothing of their own kind, under a Word declaration: stated legacy Word (final, nothing to repair), never "not read as text" */
   return wordDeclared ? "legacy_word" : null;
 }
+/**
+ * @param {string} kind
+ * @returns {string}
+ */
 function unreadSentence(kind) {
   switch (kind) {
     case "rtf": return localize("reading-pipeline.index.unsupported_rtf", "RTF is not read yet.");
@@ -3777,11 +4169,156 @@ function unreadSentence(kind) {
   }
 }
 
+/**
+ * The capture a document names, as `read` reads it; each member is checked where it is read (R2: an argument of this module's
+ * own item).
+ * @typedef {Object} DocumentCapture
+ * @property {unknown} [sha256]
+ * @property {unknown} [bytes]
+ * @property {unknown} [content_type]
+ * @property {unknown} [file_name]
+ * @property {DocumentTransport | null | undefined} [transport]
+ */
+/**
+ * The transport a capture was fetched by, as `read` reads it: its response headers, each a pair of name and value.
+ * @typedef {Object} DocumentTransport
+ * @property {ReadonlyArray<readonly string[]> | null | undefined} [http_headers]
+ */
+/**
+ * The profile a document was recorded with, as `read` reads it (R1, R2, R32): the format recorded, the type the source
+ * declared, and whether it was profiled from text.
+ * @typedef {Object} DocumentProfile
+ * @property {{format?: unknown} | null | undefined} [format]
+ * @property {string | null | undefined} [source_content_type]
+ * @property {boolean | undefined} [profiled_from_text]
+ */
+/**
+ * capture's acquire answer's document, as `read` reads it (R24): its capture, its parts, when it was retrieved, its profile,
+ * its provenance chain, its locator and its shell; each member is checked where it is read (R2: an argument of this module's
+ * own item).
+ * @typedef {Object} ReadDocument
+ * @property {DocumentCapture | null | undefined} [capture]
+ * @property {unknown} [parts]
+ * @property {unknown} [retrieved]
+ * @property {DocumentProfile | null | undefined} [profile]
+ * @property {unknown} [provenance_chain]
+ * @property {unknown} [locator]
+ * @property {{transport?: DocumentTransport | null | undefined} | null | undefined} [shell]
+ */
+/**
+ * What the caller hands `read` beside the document (R24, R29, R37, R40, R54, R55, R59): see `read`.
+ * @typedef {Object} ReadArgs
+ * @property {EvidenceStore | null | undefined} [evidence]
+ * @property {object | undefined} [env] the fleet bindings PDF_WORKER and OCR_WORKER
+ * @property {string | undefined} [storeName]
+ * @property {ReaderView | undefined} [view]
+ * @property {string | null | undefined} [planeVersion]
+ * @property {unknown} [liveCalibration] handed to tier 3 as it is (R5)
+ * @property {object | null | undefined} [transcription] tier 4's means, at a member's act only (R29)
+ * @property {number | undefined} [unitsBudget]
+ * @property {number | undefined} [ocrInvocations]
+ * @property {number[] | undefined} [killedPages]
+ * @property {((unit: string) => unknown) | undefined} [stampUnit]
+ * @property {boolean | undefined} [skipKilled]
+ * @property {string | null | undefined} [cursor]
+ * @property {number | undefined} [maxUnits]
+ * @property {number | undefined} [rangePages]
+ * @property {number | undefined} [windowBytes]
+ * @property {unknown} [owe] retired (R55, G126j): read by nothing
+ */
+/**
+ * The ask of a read in pieces (R40): the cursor, and the caller's bounds as it handed them.
+ * @typedef {Object} PiecesAsked
+ * @property {string | null} cursor
+ * @property {number | undefined} maxUnits
+ * @property {number | undefined} rangePages
+ * @property {number | undefined} windowBytes
+ */
+/**
+ * What `read` hands `readInner`: the caller's arguments, and the ask of a read in pieces (null for a whole read).
+ * @typedef {Object} ReadInnerArgs
+ * @property {EvidenceStore | null} evidence
+ * @property {object} env
+ * @property {string} storeName
+ * @property {ReaderView | undefined} view
+ * @property {string | null} planeVersion
+ * @property {unknown} liveCalibration
+ * @property {object | null} transcription
+ * @property {number | undefined} unitsBudget
+ * @property {number | undefined} ocrInvocations
+ * @property {number[] | undefined} killedPages
+ * @property {((unit: string) => unknown) | undefined} stampUnit
+ * @property {PiecesAsked | null} pieces
+ */
+/**
+ * A text unit as the wire carries it (R32, R40, R47): where it is, its order, its text and its kind.
+ * @typedef {Object} ReadTextUnit
+ * @property {{readonly kind: string, readonly [field: string]: unknown}} extent
+ * @property {number} seq
+ * @property {string} text
+ * @property {string} kind
+ * @property {true} [hidden] a part the document hides (R47)
+ * @property {true} [truncated] cut to its cap, or a block of a sheet whose row is over it (R47)
+ * @property {string} [overlap] the words before a chunk's seam (R47)
+ * @property {number[] | null} [lineRows] the 1-based row of each of a sheet unit's lines (R47)
+ */
+/**
+ * A run of consecutive units the budget left out (R37): the first and last, and how many.
+ * @typedef {Object} SkippedRun
+ * @property {{readonly kind: string, readonly [field: string]: unknown}} first
+ * @property {number} first_seq
+ * @property {{readonly kind: string, readonly [field: string]: unknown}} last
+ * @property {number} last_seq
+ * @property {number} units
+ */
+/**
+ * The reader contract's counters (R45): the units carried, stated unread, owed, and the read that failed.
+ * @typedef {Object} ReadCounters
+ * @property {number} written
+ * @property {number} skipped
+ * @property {number} owed
+ * @property {number} failed
+ */
+/**
+ * What a piece holds (R40): its units and words, and on the first piece the units of the whole.
+ * @typedef {Object} PieceCounts
+ * @property {number} units
+ * @property {number} words
+ * @property {number} [units_total]
+ * @property {number[]} [pages] a PDF range's pages, from and to (G26)
+ */
+/**
+ * `read`'s answer (R24, R39, R40, R45, R46, R53): the reading; in pieces the units of this piece, how far it read, where the
+ * next begins and the counters; a refusal is `{refused}` with no reading.
+ * @typedef {Object} ReadAnswer
+ * @property {PipelineReading} [reading]
+ * @property {{code: string, why: string}} [refused]
+ * @property {ReadTextUnit[]} [text_units]
+ * @property {number} [text_units_over_bound]
+ * @property {SkippedRun[]} [text_units_skipped]
+ * @property {boolean} [more]
+ * @property {string | null} [cursor]
+ * @property {string | null | undefined} [next]
+ * @property {true | undefined} [final]
+ * @property {number | null} [read_through]
+ * @property {number | null} [total]
+ * @property {PieceCounts} [piece]
+ * @property {KilledWindow} [stated]
+ * @property {ReadCounters} [counters]
+ */
+
 /* K4904 (2c item 8): `read(..., {skipKilled: true})` steps past the window `cursor` names, one that killed its reader three times: it reads nothing of it and answers
    `{units: [], next, more, counters: {written: 0, skipped: 1, owed: 0, failed: 0}, stated: {cursor, why: "UNIT_KILLED_READER"}}`, `next` the cursor of the following window
    (a list's next unit - a slide, a sheet block - or a text's next window), so the read goes on; the window is stated on the reading (`reading.killed_windows`) and said
    in a sentence (R-SILENT). A page keeps PAGE_KILLED_READER (the PDF's unit is a page). Null when the cursor is not one this steps (it is read as it is). */
 export const UNIT_KILLED_READER = "UNIT_KILLED_READER";
+/**
+ * @param {EvidenceStore | null} evidence
+ * @param {ReadDocument} doc
+ * @param {string} cursor
+ * @param {number | undefined} windowBytes
+ * @returns {Promise<ReadAnswer | null>}
+ */
 async function skipWindow(evidence, doc, cursor, windowBytes) {
   const c = unb64(cursor);
   const sha = doc && doc.capture && typeof doc.capture.sha256 === "string" ? doc.capture.sha256 : null;
@@ -3845,7 +4382,10 @@ async function skipWindow(evidence, doc, cursor, windowBytes) {
  *  G126j): nothing here registers owed work; the pages left are `ocr_left` and `counters.owed`, the caller's to owe. R39: a document that is a digest alone (no parts,
  *  size, retrieval instant or profile) answers `{refused: {code: "BARE_DIGEST", why}}` and no reading. R40: `cursor`
  *  (null, or the string a piece answered; with `maxUnits`) reads a capture read as text in pieces (the answer adds `piece`; a refusal is `{refused}` with no
- *  reading). Never throws; every failure is a failed reading, and says whether it is `transient` or `final`. */
+ *  reading). Never throws; every failure is a failed reading, and says whether it is `transient` or `final`.
+ * @param {ReadDocument} document
+ * @param {ReadArgs} [args]
+ * @returns {Promise<ReadAnswer>} */
 export async function read(document, { evidence = null, env = {}, storeName = "bio", view, planeVersion = null,
                                         liveCalibration = null, transcription = null, unitsBudget, ocrInvocations,
                                         killedPages, stampUnit, skipKilled, cursor, maxUnits, rangePages, windowBytes } = {}) {
@@ -3875,6 +4415,11 @@ export async function read(document, { evidence = null, env = {}, storeName = "b
    more follows. A piece after the first that failed for a cause outside the document (`transient`) keeps the cursor it was asked
    with and `more`, so the ledger tries it again and never writes it as the end (R53); a piece that answers `more` with the cursor
    it was asked with advanced nothing and ends the entry, stated (R46). A refusal is answered as it was, with its counters. */
+/**
+ * @param {ReadAnswer} out
+ * @param {string | null | undefined} asked the cursor the piece was asked with; undefined for a whole read
+ * @returns {ReadAnswer}
+ */
 function contractOf(out, asked) {
   if (!out || typeof out !== "object") return out;
   const rd = out.reading && typeof out.reading === "object" ? out.reading : null;
@@ -3889,10 +4434,11 @@ function contractOf(out, asked) {
     Object.assign(out, { reading: stated, more: false, cursor: null });
   }
   const units = Array.isArray(out.text_units) ? out.text_units.length : 0;
-  const own = rd && Number.isInteger(rd.units_skipped) ? rd.units_skipped : 0;
+  const own = rd && typeof rd.units_skipped === "number" && Number.isInteger(rd.units_skipped) ? rd.units_skipped : 0;
   const owedPages = rd && rd.ocr_left && Number.isInteger(rd.ocr_left.pages) ? rd.ocr_left.pages : 0;
-  const owedPictures = rd && Number.isInteger(rd.pictures_unread) ? rd.pictures_unread : 0;
-  out.counters = { written: units, skipped: (Number.isInteger(out.text_units_over_bound) ? out.text_units_over_bound : 0) + own,
+  const owedPictures = rd && typeof rd.pictures_unread === "number" && Number.isInteger(rd.pictures_unread) ? rd.pictures_unread : 0;
+  const over = out.text_units_over_bound;
+  out.counters = { written: units, skipped: (typeof over === "number" && Number.isInteger(over) ? over : 0) + own,
                    owed: owedPages + owedPictures, failed: rd && rd.failure === FAILURE_TRANSIENT ? 1 : 0 };
   const more = out.more === true;
   out.next = more ? out.cursor : null;
@@ -3903,9 +4449,23 @@ function contractOf(out, asked) {
 /* R48 (fix round 9, G128a, G128b; K4837): completeness from the counters and from nothing else. `whole` exactly when nothing more
    follows and nothing is skipped, owed or failed; `stated` for a reading refused whole (`refused`, or `final` with a failure and no
    units); `none` when nothing was offered; `partial` otherwise. */
+/**
+ * What `completenessOf` is told beside the counters: an answer of `read` serves, as do its members written out.
+ * @typedef {Object} CompletenessAsked
+ * @property {boolean | undefined} [more]
+ * @property {boolean | undefined} [final]
+ * @property {unknown} [refused] whether the answer is a refusal: read as true or false
+ * @property {PipelineReading | null | undefined} [reading]
+ */
+/**
+ * @param {unknown} counters an answer's `counters`; anything else counts nothing
+ * @param {CompletenessAsked} [asked]
+ * @returns {"stated" | "none" | "whole" | "partial"}
+ */
 export function completenessOf(counters, { more = false, final = false, refused = false, reading = null } = {}) {
-  const c = counters && typeof counters === "object" ? counters : {};
-  const n = (k) => (Number.isInteger(c[k]) && c[k] > 0 ? c[k] : 0);
+  const c = (counters && typeof counters === "object" ? handedMembers(counters) : null) || {};
+  /** @param {string} k @returns {number} */
+  const n = (k) => { const v = c[k]; return typeof v === "number" && Number.isInteger(v) && v > 0 ? v : 0; };
   const statedWhole = refused || (final && !n("written") && !!reading && reading.failure === FAILURE_FINAL);
   if (statedWhole) return "stated";
   if (!more && !n("written") && !n("skipped") && !n("owed") && !n("failed")) return "none";
@@ -3913,28 +4473,60 @@ export function completenessOf(counters, { more = false, final = false, refused 
 }
 
 /* R37 (F10): the size of a held object, from the store's `head` when it answers one, else null. */
+/**
+ * @param {EvidenceStore} evidence
+ * @param {string} digest
+ * @returns {Promise<number | null>}
+ */
 async function sizeHeld(evidence, digest) {
   try {
     const h = typeof evidence.head === "function" ? await evidence.head(digest) : null;
-    return h && Number.isFinite(h.size) ? h.size : null;
+    const hm = handedMembers(h), size = hm && hm.size;
+    return typeof size === "number" && Number.isFinite(size) ? size : null;
   } catch { return null; }
 }
 /* `{bytes, why?, failure?}`. A failure is `transient` (R37: the object, or a part, is not held yet, or the parts cannot
    be assembled within MULTIPART_READ_MAX while no whole is held: it can be) or `final` (the capture is over WHOLE_READ_MAX
    and is never loaded: nothing later changes that). It throws only when the store does, which the caller marks transient. */
+/**
+ * The bytes a capture holds, or why there are none (R1, R2, R37, R54).
+ * @typedef {Object} HeldBytes
+ * @property {Uint8Array | null} bytes
+ * @property {true} [whole] the whole object was read, not assembled from its parts
+ * @property {string} [failure] `transient` or `final` (R37)
+ * @property {string | null} [why]
+ * @property {{reason: string, size: number, bound: number, key: string, metric: string}} [stated]
+ */
+/**
+ * @param {EvidenceStore} evidence
+ * @param {ReadDocument} doc
+ * @param {{kind?: string | null, textual?: boolean}} [opts]
+ * @returns {Promise<HeldBytes>}
+ */
 export async function bytesOf(evidence, doc, { kind = null, textual = false } = {}) {
+  /** @param {unknown} digest @returns {Promise<Uint8Array | null>} */
   const whole = async (digest) => {
     const o = await evidence.get(digest);
     return o ? new Uint8Array(await o.arrayBuffer()) : null;
   };
-  const parts = Array.isArray(doc.parts) ? doc.parts : null;
-  const wholeSha = typeof (doc.capture && doc.capture.sha256) === "string" ? doc.capture.sha256 : null;
-  const total = parts ? parts.reduce((n, p) => n + (Number.isFinite(p && p.bytes) ? p.bytes : 0), 0)
-                      : (Number.isFinite(doc.capture && doc.capture.bytes) ? doc.capture.bytes : null);
+  const parts = handedList(doc.parts);
+  const capSha = doc.capture && doc.capture.sha256;
+  const wholeSha = typeof capSha === "string" ? capSha : null;
+  const capBytes = parts ? null : doc.capture && doc.capture.bytes;
+  /* a part's `bytes` as `Number.isFinite(p && p.bytes) ? p.bytes : 0` counts it: a part that is the number 0 is finite, and its
+     `bytes` is nothing a number (NaN once added) */
+  /** @param {unknown} p @returns {number} */
+  const partBytes = (p) => { const pb = handedMembers(p), b = pb ? pb.bytes : p; return typeof b === "number" && Number.isFinite(b) ? (pb ? b : NaN) : 0; };
+  /** @param {number} n @param {unknown} p @returns {number} */
+  const addPart = (n, p) => n + partBytes(p);
+  const partsTotal = parts ? parts.reduce(addPart, 0) : 0;   /* the total, where the document is in parts */
+  const total = parts ? partsTotal
+                      : (typeof capBytes === "number" && Number.isFinite(capBytes) ? capBytes : null);
   /* R37: a whole the object cannot hold is never loaded, whatever else is held; the size is the capture's own, else the
      store's. */
   /* R54 (G124a): the refusal names its cause and its two figures, the size and the limit, from the table (`statement`) */
   /* a CSV over its own bound is stated against that row (K4868), every other kind against the whole-load ceiling's */
+  /** @param {number} size @returns {HeldBytes} */
   const tooBig = (size) => {
     /* a text, JSON or XML over its own bound is stated against that row (R50), a CSV against its (K4868), every other kind against the whole-load ceiling's */
     const row = kind === "csv" && size > boundOf("csv", "bytes") ? ["csv", "bytes"]
@@ -3954,17 +4546,18 @@ export async function bytesOf(evidence, doc, { kind = null, textual = false } = 
   if (got) return { bytes: got, whole: true };
   /* R1: a textual capture is assembled as a single object of it is read, up to the whole-read ceiling; every other kind to the office entries' text bound */
   const assembleMax = textual ? WHOLE_READ_MAX : MULTIPART_READ_MAX;
-  if (total > assembleMax)
+  if (partsTotal > assembleMax)
     return { bytes: null, failure: FAILURE_TRANSIENT,
-             why: word("reading-pipeline.why.capture_bytes_parts", { total: String(total), parts: String(parts.length), multipart_read_max: String(assembleMax) }) };
-  const out = new Uint8Array(total);
+             why: word("reading-pipeline.why.capture_bytes_parts", { total: String(partsTotal), parts: String(parts.length), multipart_read_max: String(assembleMax) }) };
+  const out = new Uint8Array(partsTotal);
   let at = 0;
   for (const p of parts) {
-    const b = p && typeof p.sha256 === "string" ? await whole(p.sha256) : null;
+    const pm = handedMembers(p), psha = pm && pm.sha256;
+    const b = typeof psha === "string" ? await whole(psha) : null;
     if (!b) return { bytes: null, failure: FAILURE_TRANSIENT, why: word("reading-pipeline.why.part_held_evidence", { index_of: String(parts.indexOf(p) + 1), parts: String(parts.length) }) };
-    out.set(b.subarray(0, Math.max(0, total - at)), at); at += b.length;
+    out.set(b.subarray(0, Math.max(0, partsTotal - at)), at); at += b.length;
   }
-  return at === total ? { bytes: out }
+  return at === partsTotal ? { bytes: out }
                       : { bytes: null, failure: FAILURE_TRANSIENT, why: word("reading-pipeline.why.parts_held_add") };
 }
 
@@ -3973,19 +4566,33 @@ export async function bytesOf(evidence, doc, { kind = null, textual = false } = 
 const TEXT_TYPE = /^(?:text\/|application\/(?:xhtml\+xml|xml|json)|application\/[a-z0-9.+-]*\+xml)/i;
 /* R1: the formats a text declared as text can be detected as with no entry to read them (`html` is detected and read here, as text); every other detected format is read
    by its entry or is no text, whatever type the sender declared */
+/** @type {Set<string | null | undefined>} */
 const TEXT_FORMATS = new Set([null, "undetermined", "text", "html", "json", "xml"]);
 /* R49 (fix round 9, G131g; X9): every text read here is decoded by one rule, `ooxml.decodeText` (UTF-8 with or without a BOM, UTF-16
    with or without one, the declared or detected legacy charset), handed the charset the capture's type declares. Its answer, or
    `{ok: false, why: "ENCODING_UNSUPPORTED", name}`. A replacement over `REPLACED_TOLERANCE` of the characters makes the reading
    partial with the count (R49). */
 export const REPLACED_TOLERANCE = 0.005;
+/** @type {(type: unknown) => string | null | undefined} */
 const charsetOf = (type) => { const m = /;\s*charset\s*=\s*"?([^";\s]+)/i.exec(typeof type === "string" ? type : ""); return m ? m[1] : null; };
+/**
+ * @param {unknown} bytes
+ * @param {unknown} type
+ * @param {string} kind
+ * @returns {DecodeResult}
+ */
 function decodedTextOf(bytes, type, kind) {
   return decodeText(bytes, { declared: charsetOf(type), name: charsetOf(type), kind });
 }
 /* R49, R54 (fix round 10, K5195): the name an encoding it cannot decode is refused by: the charset the type declares, else the one the text
    declares of itself (the XML prolog's `encoding`, an HTML `meta` charset, as `ooxml.decodeText` looks for it), else none. `ooxml.decodeText` echoes only the
    `name` it is handed, so a refusal for the page's own declaration would otherwise name nothing. */
+/**
+ * @param {unknown} bytes
+ * @param {unknown} type
+ * @param {string} kind
+ * @returns {string | null | undefined}
+ */
 function declaredNameOf(bytes, type, kind) {
   const header = charsetOf(type);
   if (header) return header;
@@ -3997,28 +4604,41 @@ function declaredNameOf(bytes, type, kind) {
   return m ? m[1] : null;
 }
 /* R49: what the reading states of its decode. */
+/** @type {(d: DecodeResult | null) => EncodingFacts} */
 const encodingFacts = (d) => (d && d.ok ? { encoding: d.encoding, encoding_assumed: d.assumed === true,
   ...(Array.isArray(d.disagree) && d.disagree.length ? { encoding_disagree: d.disagree.slice(0, 200) } : {}),
   ...(d.replaced ? { encoding_replaced: d.replaced } : {}) } : {});
 
+/**
+ * @param {ReadDocument} doc
+ * @param {ReadInnerArgs} args
+ * @returns {Promise<ReadAnswer>}
+ */
 async function readInner(doc, { evidence, env, storeName, view, planeVersion, liveCalibration, transcription,
                               unitsBudget, ocrInvocations, killedPages, stampUnit, pieces }) {
   const retrieved = doc && typeof doc.retrieved === "string" ? doc.retrieved : null;
   const sha = doc && doc.capture && typeof doc.capture.sha256 === "string" ? doc.capture.sha256 : null;
   const ct = doc && doc.capture && typeof doc.capture.content_type === "string" ? doc.capture.content_type : "";
+  /** @type {DocumentProfile} */
   const profile = doc && doc.profile && typeof doc.profile === "object" ? doc.profile : {};
-  const headerPairs = ((doc && doc.capture && doc.capture.transport) || (doc && doc.shell && doc.shell.transport) || {}).http_headers || [];
+  /** @type {DocumentTransport} */
+  const transport = (doc && doc.capture && doc.capture.transport) || (doc && doc.shell && doc.shell.transport) || {};
+  const headerPairs = transport.http_headers || [];
+  /** @type {{[name: string]: string | undefined}} the response headers by lower-case name, built here and handed on as a `HeaderMap` */
   const headers = {};
   for (const [hk, hv] of (Array.isArray(headerPairs) ? headerPairs : [])) headers[String(hk).toLowerCase()] = hv;
   const locator = documentAddressOf(doc);
   const multipart = Array.isArray(doc && doc.parts);
-  const recorded = profile.format && typeof profile.format.format === "string" ? profile.format.format : null;
+  const pf = profile.format;
+  const recorded = pf && typeof pf.format === "string" ? pf.format : null;
+  /** @type {string | null | undefined} */
   let fmt = recorded;
   const vw = view ? { view } : {};
 
   /* R24: no store bound, no digest or no object is a failed reading saying so. No field the caller sends supplies
      text. */
   /* R14: every branch's reading gets its provenance at the one site below, a failure's included. */
+  /** @param {PipelineReading} reading @returns {Promise<ReadAnswer>} */
   const early = async (reading) => {
     reading.metadata = null;   /* R28: no entry answered */
     reading.provenance = await readingProvenance({ text: null, chain: null, tier: null, container: null, planeVersion, member: null });
@@ -4027,24 +4647,24 @@ async function readInner(doc, { evidence, env, storeName, view, planeVersion, li
   if (!sha) return early(failed(doc, null, localize("reading-pipeline.index.no_capture_digest", "the document names no capture digest, so there are no bytes to read"), { failure: FAILURE_FINAL }));
   /* DEC-149 (T35-24): member-facing, so it names the group's Civicsmith, never "this instance". */
   if (!evidence) return early(failed(doc, null, word("reading-pipeline.no_evidence_store"), { failure: FAILURE_TRANSIENT }));
-  /* R40: the ask of a piece (a cursor passed, null for the first). */
-  const piecesOn = pieces !== null;
+  /* R40: the ask of a piece (a cursor passed, null for the first); a read is in pieces exactly when there is one. */
+  const pieceAsk = pieces !== null ? {
+    cursor: pieces.cursor ?? null,
+    budget: unitsBudget === undefined ? ACQUIRE_TEXT_UNITS_BUDGET : unitsBudget,
+    maxUnits: typeof pieces.maxUnits === "number" && Number.isInteger(pieces.maxUnits) && pieces.maxUnits > 0 ? pieces.maxUnits : PIECE_UNITS_MAX,
+    rangePages: typeof pieces.rangePages === "number" && Number.isInteger(pieces.rangePages) && pieces.rangePages > 0 ? pieces.rangePages : PDF_RANGE_PAGES,
+    windowBytes: typeof pieces.windowBytes === "number" && Number.isInteger(pieces.windowBytes) && pieces.windowBytes > 0 ? pieces.windowBytes : WINDOW_BYTES } : null;
+  const piecesOn = pieceAsk !== null;
   /* The turn is given back between the phases of a read in pieces only: a whole read of a PDF holds its memory to R36's bound, and a suspended
      read keeps every local it has, so it is not suspended where it need not be. */
   const breathe = breatheIf(piecesOn);
-  const pieceAsk = piecesOn ? {
-    cursor: pieces.cursor ?? null,
-    budget: unitsBudget === undefined ? ACQUIRE_TEXT_UNITS_BUDGET : unitsBudget,
-    maxUnits: Number.isInteger(pieces.maxUnits) && pieces.maxUnits > 0 ? pieces.maxUnits : PIECE_UNITS_MAX,
-    rangePages: Number.isInteger(pieces.rangePages) && pieces.rangePages > 0 ? pieces.rangePages : PDF_RANGE_PAGES,
-    windowBytes: Number.isInteger(pieces.windowBytes) && pieces.windowBytes > 0 ? pieces.windowBytes : WINDOW_BYTES } : null;
   /* G68: a piece after the first, by a cursor of kind `w`, is read from the window it names; the object is not read whole. */
   if (piecesOn && pieceAsk.cursor !== null) {
     const wc = windowCursorOf(pieceAsk.cursor);
     if (wc) {
       const w = await windowTick(evidence, sha, wc, pieceAsk, doc);
-      if (w.refused) return w;
-      if (w.gone) return early(failed(doc, null, localize("reading-pipeline.index.bytes_not_held", "the capture's bytes are not held in the evidence store, so nothing was read"), { failure: FAILURE_TRANSIENT }));
+      if ("refused" in w && w.refused) return w;
+      if ("gone" in w && w.gone) return early(failed(doc, null, localize("reading-pipeline.index.bytes_not_held", "the capture's bytes are not held in the evidence store, so nothing was read"), { failure: FAILURE_TRANSIENT }));
       return { ...(w.units.length ? { text_units: w.units } : {}), ...w.fields, piece: w.piece, ...(w.facts ? { reading: w.facts } : {}) };
     }
   }
@@ -4053,7 +4673,7 @@ async function readInner(doc, { evidence, env, storeName, view, planeVersion, li
     const hc = unb64(pieceAsk.cursor);
     if (hc && hc.v === 1 && hc.k === "t" && hc.s === sha && hc.c === heldHtml.visible.length) {
       const p = textPieceAnswer(heldHtml.visible, { html: true, sha, ...pieceAsk });
-      if (p.refused) return p;
+      if ("refused" in p && p.refused) return p;
       if (!p.fields.more) heldHtml = null;
       return { ...(p.units.length ? { text_units: p.units } : {}), ...p.fields, piece: p.piece };
     }
@@ -4079,6 +4699,7 @@ async function readInner(doc, { evidence, env, storeName, view, planeVersion, li
   if (rangedTxt && rangedTxt.html) fmt = "html";
   if (rangedTxt && !piecesOn)
     return early(failed(doc, null, localize("reading-pipeline.index.text_in_pieces", "this file is {size} bytes, more than a whole read holds ({limit}), so it is read in pieces and none of it is read yet", { size: String(rangedTxt.size), limit: String(WHOLE_READ_MAX) }), { failure: FAILURE_TRANSIENT }));
+  /** @type {HeldBytes} */
   const got = held ? { bytes: HELD_OPEN } : rangedCsv ? { bytes: rangedCsv.head } : rangedTxt ? { bytes: rangedTxt.head } : await bytesOf(evidence, doc, { kind: fmt, textual }).catch(() => ({ bytes: null, failure: FAILURE_TRANSIENT, why: word("acquisition.why.evidence_store_read") }));
   let bytes = got.bytes;
   const objLen = bytes ? bytes.length : 0;
@@ -4087,12 +4708,16 @@ async function readInner(doc, { evidence, env, storeName, view, planeVersion, li
      parts is profiled from no byte, so an upload's recorded format is `undetermined` (or none): it is detected again from
      the held bytes, the declared type only where they say nothing. Bytes still undetermined are text when the profile's
      declared type is a text type and they are UTF-8 without a NUL, even in parts (R32). */
-  if (bytes && !held && (fmt === null || fmt === "undetermined"))
-    fmt = detectFormat(bytes, profile.source_content_type || ct || null).format;
+  if (bytes && !held && (fmt === null || fmt === "undetermined")) {
+    const det = detectFormat(bytes, profile.source_content_type || ct || null);   /* bytes in hand: a Detection, never a Promise */
+    fmt = "format" in det ? det.format : undefined;
+  }
+  /** @type {boolean | Uint8Array | null} */
   let textRead = !multipart && profile.profiled_from_text === true && bytes;
   /* the charset declared by the transport first (the header wins over the markup's own, H5), then the capture's and the profile's type */
   const declaredType = [headers["content-type"], ct, profile.source_content_type].find((t) => charsetOf(t)) || null;
   const kindOfText = fmt === "xml" ? "xml" : fmt === "html" ? "html" : "text";
+  /** @type {DecodeResult | null} */
   let decoded = textRead ? decodedTextOf(bytes, declaredType, kindOfText) : null;
   if (rangedTxt) { textRead = true; decoded = rangedTxt.decoded; }
   /* R1, R2/R32, R49 (fix round 10; K5200 (4)): "single part" is no condition of reading a text as text. A capture held in parts (a fetch) whose declared type is a text
@@ -4120,7 +4745,7 @@ async function readInner(doc, { evidence, env, storeName, view, planeVersion, li
       const visible = rangedTxt && rangedTxt.html ? await htmlVisibleByWindows(rangedTxt, pieceAsk.windowBytes, null) : await visibleOfYielding(text, fmt === "html", true);
       if (visible === null) return early(failed(doc, null, localize("reading-pipeline.index.bytes_not_held", "the capture's bytes are not held in the evidence store, so nothing was read"), { failure: FAILURE_TRANSIENT }));
       const p = textPieceAnswer(visible, { html: fmt === "html", sha, ...pieceAsk });
-      if (p.refused) return p;
+      if ("refused" in p && p.refused) return p;
       if (fmt === "html") heldHtml = p.fields.more ? { sha, visible } : null;
       /* G68: the pieces after this one are read by a window when the capture can be (a cursor of the old kind is moved on to one) */
       if (p.fields.more && fmt !== "html")
@@ -4133,12 +4758,15 @@ async function readInner(doc, { evidence, env, storeName, view, planeVersion, li
      member session's request included (acquisition, K1775), or a knock, which carries no member session (capture R30,
      K1776). So it is `"fetch"`, never read off `capture.actor_class` or the request's `origin`, and a content type read
      only from a member's own capture (court-doctypes R2) never matches here, as it never matches at intake. */
+  /** @type {DoctypeContext} */
   const profCtx = { headers, locator, content_type: ct || null, text, origin: CAPTURE_ORIGIN };
   /* R42 (fix round 6, G37; K4615): a read classifies its text once. The classification of the intake's decode is asked only
      where a reading is made from it (the text read as text, a failure naming its type), once, and never for a read whose
      text is classified by `docprofile.readText` over the entry's own text (the stage that follows the entry): it was twice
      over the whole text for a CSV, and the recognisers allocate in proportion to the text. */
+  /** @type {{stackId: Identification, docType: DoctypeAnswer} | null} */
   let classified = null;
+  /** @returns {{stackId: Identification, docType: DoctypeAnswer}} */
   const classify = () => classified ??= (() => {
     const stackId = identify(profCtx);
     return { stackId, docType: doctypeFor({ ...profCtx, handler: stackId.handler, kind: stackId.kind, ...vw }) };
@@ -4146,6 +4774,7 @@ async function readInner(doc, { evidence, env, storeName, view, planeVersion, li
   /* G88 (R42): the same classification, in pieces and over a text longer than BREATHE_AT, gives the thread back between the recognisers
      (docprofile's yielding twin: the same answer, one `detect` a stretch). It is asked only where the text is read as text, and keeps its
      answer in the one memo, so every later `classify()` returns it. Asked after `classify()` has answered, it is that answer. */
+  /** @returns {Promise<{stackId: Identification, docType: DoctypeAnswer}>} */
   const classifyYielding = async () => {
     if (classified === null) {
       const stackId = identify(profCtx);
@@ -4156,7 +4785,7 @@ async function readInner(doc, { evidence, env, storeName, view, planeVersion, li
   };
   if (!bytes)
     return early(failed(doc, classify().docType, got.why || localize("reading-pipeline.index.bytes_not_held", "the capture's bytes are not held in the evidence store, so nothing was read"),
-                        { failure: got.failure || FAILURE_TRANSIENT, ...(got.stated || {}) }));
+                        { failure: got.failure || FAILURE_TRANSIENT, ...got.stated }));
 
   const entry = fmt && fmt !== "undetermined" ? getFormat(fmt) : null;
   const wireable = !!(entry && (typeof entry.text === "function" || typeof entry.structure === "function"));
@@ -4169,8 +4798,18 @@ async function readInner(doc, { evidence, env, storeName, view, planeVersion, li
       ? `${unreadSentence(unread)} ${localize("reading-pipeline.index.unsupported_legacy_word_not_word", "It was sent as a Word file, but its contents do not look like one.")}`
       : unreadSentence(unread), { failure: FAILURE_FINAL, reason: "UNSUPPORTED_FORMAT", kind: unread }));
   }
-  let reading, classifiedText = null, member = null;
-  let textUnits = null, textUnitsOverBound = 0, textUnitsSkipped = null, readDialect, emitted = null, heldCounts = null, joinedDropped = false;
+  /** @type {PipelineReading} */
+  let reading;
+  let classifiedText = null;
+  /** @type {string | null} */
+  let member = null;
+  let textUnits = null, textUnitsOverBound = 0, textUnitsSkipped = null;
+  /** @type {ReadingDialect | null | undefined} */
+  let readDialect;
+  let emitted = null;
+  /** @type {TextCounts | null} */
+  let heldCounts = null;
+  let joinedDropped = false;
   let pieceInfo = null, pieceWords = null, rangeScope = null, pieceBase = null;
   let ranged_replaced = 0;   /* R51, R49: the replacement characters the windows of a page read by range decoded */
   let textParas = null;   /* R63: the paragraphs the text numbers (`para` takes 0..n-1); null where this answer does not hold the whole text */
@@ -4190,8 +4829,8 @@ async function readInner(doc, { evidence, env, storeName, view, planeVersion, li
         /* R50: the first piece of a text read by range: its units are the windows' from the start; the head gave the reading's facts and the grain, and what only
            the whole could give (the document's words) is stated by the last piece or not at all */
         const w = await textWindowTick(evidence, sha, { m: "t", s: sha, n: rangedTxt.size, ob: rangedTxt.bm, bm: rangedTxt.bm, g: rangedTxt.grain === "lines" ? 1 : 0, p: 0, q: 0, r: 0, ro: 1, wr: 0, ...(rangedTxt.en ? { en: rangedTxt.en } : {}) }, pieceAsk, rangedTxt.src);
-        if (w.refused) return w;
-        if (w.gone) return early(failed(doc, null, localize("reading-pipeline.index.bytes_not_held", "the capture's bytes are not held in the evidence store, so nothing was read"), { failure: FAILURE_TRANSIENT }));
+        if ("refused" in w && w.refused) return w;
+        if ("gone" in w && w.gone) return early(failed(doc, null, localize("reading-pipeline.index.bytes_not_held", "the capture's bytes are not held in the evidence store, so nothing was read"), { failure: FAILURE_TRANSIENT }));
         textUnits = w.units.length ? w.units : null;
         pieceInfo = { ...w.fields, piece: w.piece };
         pieceWords = { words_total: null, words_read: w.piece.words };
@@ -4202,7 +4841,7 @@ async function readInner(doc, { evidence, env, storeName, view, planeVersion, li
       if (visible === null) return early(failed(doc, null, localize("reading-pipeline.index.bytes_not_held", "the capture's bytes are not held in the evidence store, so nothing was read"), { failure: FAILURE_TRANSIENT }));
       if (replacedStats.replaced) ranged_replaced = replacedStats.replaced;
       const p = textPieceAnswer(visible, { html, sha, ...pieceAsk });
-      if (p.refused) return p;
+      if ("refused" in p && p.refused) return p;
       if (html) heldHtml = p.fields.more ? { sha, visible } : null;
       if (p.fields.more && !html)
         p.fields.cursor = (await textWindowCursorOf(evidence, { sha, bytes, text, whole: got.whole === true, at: p.at, through: p.fields.read_through, grain: p.grain })) ?? p.fields.cursor;
@@ -4217,7 +4856,7 @@ async function readInner(doc, { evidence, env, storeName, view, planeVersion, li
     /* R34: the title, read from the markup R32's units drop; null for any text that is not HTML. A reader that throws
        gives a failed reading, which carries none. */
     const title = fmt === "html" ? titleOfHtml(text) : null;
-    if (typeof docType.type.parse === "function") {
+    if ("parse" in docType.type && typeof docType.type.parse === "function") {
       try {
         const parsed = docType.type.parse({ ...profCtx, handler: stackId.handler, at: retrieved, ...vw }) || {};
         const { entities: parsedEntities, ...rest } = parsed;
@@ -4253,7 +4892,7 @@ async function readInner(doc, { evidence, env, storeName, view, planeVersion, li
     }
     /* R13: an entry with a decoding choice but no text answers its dialect over the same bytes. */
     try {
-      if (entry && typeof entry.dialect === "function") readDialect = readingDialect(await entry.dialect(bytes));
+      if (entry && "dialect" in entry && typeof entry.dialect === "function") readDialect = readingDialect(await entry.dialect(bytes));
     } catch { readDialect = undefined; }
     /* R33: a reading given text units carries the chain they were formed by, the plane's layer at tier null (R14 stays
        true), so `extraction` stores it and `content`'s extent gate finds one. A reading with no unit list has none. */
@@ -4281,13 +4920,30 @@ async function readInner(doc, { evidence, env, storeName, view, planeVersion, li
   } else if (wireable) {
     /* R2 (D-593, D-684): through the entry over the stored bytes, tier 1, including delimited text read as text at
        intake and a multi-part capture within the bound: a CSV's text is the entry's own decode. */
-    let i2text = null, wiredTier = null, pageCount = null, pageBoxes = null, pdfPaints = null, wired = null;
-    let chain = null, ocrNote = null, tier2note = null, tier2PerPage = null, t3Wanting = false, aiRead = null, structMeta = null;
-    let memberDown = false, ocrLeft = null, refusal = null, ocrFacts = null, heldOpenLost = false;
+    let i2text = null, wiredTier = null, pageCount = null;
+    /** @type {PageBoxesRead | null} */
+    let pageBoxes = null;
+    /** @type {PdfPaints | null} */
+    let pdfPaints = null;
+    /** @type {TextReading | WireRefused | null} */
+    let wired = null;
+    let chain = null;
+    /** @type {string | null} */
+    let ocrNote = null;
+    /** @type {string | null} */
+    let tier2note = null;
+    let tier2PerPage = null, t3Wanting = false;
+    /** @type {AiReading | null} */
+    let aiRead = null;
+    let structMeta = null;
+    let memberDown = false, ocrLeft = null;
+    /** @type {EntryRefusal | null} */
+    let refusal = null;
+    let ocrFacts = null, heldOpenLost = false;
     const noteLists = [];   /* R62: the notes the structure read and the tier-2 member left, listed on the reading by `recoveryNotesOf` */
     /* G26: in pieces mode a PDF is read by page ranges when its entry reads them. */
     let ranged = piecesOn && fmt === "pdf" ? rangeCursorIn(pieceAsk.cursor, { sha }) : null;
-    if (ranged && ranged.refused) return ranged;
+    if (ranged && "refused" in ranged && ranged.refused) return ranged;
     if (ranged && ranged.list) ranged = null;
     try {
       let st = null;
@@ -4344,22 +5000,25 @@ async function readInner(doc, { evidence, env, storeName, view, planeVersion, li
         const tt = await entry.text(parts, { inlineCellsMax: rangedCsv ? 0 : INLINE_CELLS_MAX_BYTES, ...(piecesOn && bytes.length > BREATHE_AT ? { yieldNow } : {}) });   /* R44: the cap is opt-in, asked here only; G82: and the turn given back between windows, where the entry can */
         if (piecesOn) await breathe(objLen);
         bytes = null;
-        if (tt && tt.ok !== false) { i2text = tt; wiredTier = 1; }
+        if (tt && ("ok" in tt ? tt.ok : undefined) !== false) { i2text = tt; wiredTier = 1; }
         else refusal = refusalOf(tt);
-      } else {
+      } else if (typeof entry.structure === "function") {   /* always: the entry is wireable, and its `text` is no function */
         const st = await entry.structure(bytes);
         bytes = null;   /* the parse is done: the capture's bytes are held no longer (R2, the reading's memory) */
-        if (!(st && st.ok)) refusal = refusalOf(st);
-        if (st && st.ok) {
-          i2text = st.text || null; wiredTier = 1;
+        /* the entry's own answer, read member by member as format-registry states it (`object`) */
+        if (!(st && ("ok" in st ? st.ok : undefined))) refusal = refusalOf(st);
+        if (st && "ok" in st && st.ok) {
+          i2text = ("text" in st ? st.text : undefined) || null; wiredTier = 1;
           /* R34: a structure reader states the document's own metadata beside its text (pdf-reader R39: the /Info Title). */
-          structMeta = st.metadata || null;
-          noteLists.push(st.notes);
-          if (Number.isInteger(st.pages) && st.pages > 0) pageCount = st.pages;
+          structMeta = ("metadata" in st ? st.metadata : undefined) || null;
+          noteLists.push("notes" in st ? st.notes : undefined);
+          const pages = "pages" in st ? st.pages : undefined;
+          if (typeof pages === "number" && Number.isInteger(pages) && pages > 0) pageCount = pages;
           /* N100 (R12): each page's box, off the structure object (tier 2 and 3 replace `text`, not it). */
-          pageBoxes = pageBoxesFrom(st.pageBoxes);
-          pdfPaints = { images: Array.isArray(st.images) ? st.images : null,
-                        why: typeof st.imagesWhy === "string" ? st.imagesWhy : null };
+          pageBoxes = pageBoxesFrom("pageBoxes" in st ? st.pageBoxes : undefined);
+          const images = "images" in st ? st.images : undefined, imagesWhy = "imagesWhy" in st ? st.imagesWhy : undefined;
+          pdfPaints = { images: handedList(images),
+                        why: typeof imagesWhy === "string" ? imagesWhy : null };
           /* R3: tier 2, merged page by page; two page-scoped parts when both tiers hold pages. */
           const t2 = await tier2Escalate(env, { sha, storeName, text: i2text });
           if (t2.transient) memberDown = true;
@@ -4397,7 +5056,7 @@ async function readInner(doc, { evidence, env, storeName, view, planeVersion, li
       if (!refusal && i2text && wiredTier === 1) refusal = guardRefusalOf(i2text);
       /* R4–R6: tier 3. */
       const t3 = await tier3Extend(env, { sha, storeName, i2text, wiredTier, tier2PerPage, fmt, liveCalibration,
-                                          ...(Number.isInteger(ocrInvocations) && ocrInvocations >= 0 ? { invocations: ocrInvocations } : {}),
+                                          ...(typeof ocrInvocations === "number" && Number.isInteger(ocrInvocations) && ocrInvocations >= 0 ? { invocations: ocrInvocations } : {}),
                                           ...(Array.isArray(killedPages) ? { killedPages } : {}),
                                           ...(typeof stampUnit === "function" ? { stampUnit } : {}) });
       i2text = t3.i2text; wiredTier = t3.wiredTier;
@@ -4454,8 +5113,8 @@ async function readInner(doc, { evidence, env, storeName, view, planeVersion, li
                      dl: rangedCsv.dl, lr: 0, lc: "", rg: "", sh: sheet0 && typeof sheet0.name === "string" && sheet0.name ? sheet0.name : "csv",
                      ro: 1, cn: sheet0 && sheet0.usedCols > 0 ? sheet0.usedCols : 1, wr: 0 };
         const w = await csvWindowTick(evidence, sha, c0, pieceAsk, rangedCsv.src, { len: rangedCsv.he, res: i2text });
-        if (w.refused) return w;
-        if (w.gone) return early(failed(doc, null, localize("reading-pipeline.index.bytes_not_held", "the capture's bytes are not held in the evidence store, so nothing was read"), { failure: FAILURE_TRANSIENT }));
+        if ("refused" in w && w.refused) return w;
+        if ("gone" in w && w.gone) return early(failed(doc, null, localize("reading-pipeline.index.bytes_not_held", "the capture's bytes are not held in the evidence store, so nothing was read"), { failure: FAILURE_TRANSIENT }));
         textUnits = w.units.length ? w.units : null;
         pieceInfo = { ...w.fields, piece: w.piece };
       } else if (piecesOn) {
@@ -4465,7 +5124,7 @@ async function readInner(doc, { evidence, env, storeName, view, planeVersion, li
         const plan = pieceUnitPlan(i2text, all);   /* G48: made once for the piece and its totals */
         if (piecesOn) await breathe(objLen);
         const p = listPieceAnswer(plan, { sha, ...pieceAsk });
-        if (p.refused) return p;
+        if ("refused" in p && p.refused) return p;
         /* G68: the pieces after this one are read by a window when the capture can be (a cursor of the old kind is moved on to one) */
         if (p.fields.more && fmt === "csv") {
           const meta = plan.metaAt(p.next);
@@ -4498,9 +5157,10 @@ async function readInner(doc, { evidence, env, storeName, view, planeVersion, li
                     why: word("reading-pipeline.why.text_chain_google", { check: String(converted.check), code: String(converted.code), detail: String(converted.detail) }) };
         }
       }
-      reading = wired
+      /* `readingFromWire` answers a reading whenever it is handed a wired answer */
+      reading = (wired
         ? readingFromWire({ wired, docType: wired.determined ? null : classify().docType, chain, wiredTier, fmt, retrieved, tier2note, ocrNote, tier3Candidate: t3Wanting })
-        : { ...failed(doc, classify().docType, [tier2note, ocrNote, localize("reading-pipeline.index.entry_no_text", "the {fmt} entry produced no text from these bytes", { fmt: String(fmt) })]
+        : null) ?? { ...failed(doc, classify().docType, [tier2note, ocrNote, localize("reading-pipeline.index.entry_no_text", "the {fmt} entry produced no text from these bytes", { fmt: String(fmt) })]
               .filter(Boolean).join(" — "), { failure: memberDown || ocrLeft ? FAILURE_TRANSIENT : FAILURE_FINAL }) };
       /* R35: a reading with text units counts its words. */
       if (textUnits && !rangeScope && piecesOn) await breathe(objLen);
@@ -4550,7 +5210,7 @@ async function readInner(doc, { evidence, env, storeName, view, planeVersion, li
   if (piecesOn) await breathe(typeof classifiedText === "string" ? classifiedText.length : objLen);
   reading.provenance = await readingProvenance({
     text: classifiedText, chain: Array.isArray(reading.text_source) ? reading.text_source : null,
-    tier: Number.isInteger(reading.text_tier) ? reading.text_tier : null,
+    tier: typeof reading.text_tier === "number" && Number.isInteger(reading.text_tier) ? reading.text_tier : null,
     container: typeof reading.text_container === "string" ? reading.text_container : null,
     planeVersion, member, yielding: piecesOn, ...(joinedDropped ? { textFrom: "document" } : {}) });
   /* G26: a PDF read in ranges digests the pages of the first range only; the provenance says so. */
@@ -4583,11 +5243,28 @@ async function readInner(doc, { evidence, env, storeName, view, planeVersion, li
    `bytes_not_held` for bytes the store does not hold (transient, as `bytesOf` states it; a whole over WHOLE_READ_MAX
    carries `failure: "final"`). An entry's own refusal is answered `{ok: false, reason, why?}` (K4656): `reason` from its `why`
    when that is all it gives. It never throws. */
+/**
+ * The range of a held sheet's cells a member asks for (R44): the entry's key and the range, each handed to its `cellsIn` as it is.
+ * @typedef {Object} CellsAsk
+ * @property {unknown} [format]
+ * @property {unknown} [sheet]
+ * @property {unknown} [fromRow]
+ * @property {unknown} [toRow]
+ * @property {unknown} [fromCol]
+ * @property {unknown} [toCol]
+ * @property {unknown} [maxCells]
+ */
+/**
+ * @param {EvidenceStore} evidence
+ * @param {ReadDocument | null | undefined} doc
+ * @param {CellsAsk} [ask]
+ */
 export async function cellsInRange(evidence, doc, { format, sheet, fromRow, toRow, fromCol, toCol, maxCells } = {}) {
   try {
     const entry = typeof format === "string" && format ? getFormat(format) : null;
-    if (!entry || typeof entry.cellsIn !== "function")
+    if (!entry || !("cellsIn" in entry) || typeof entry.cellsIn !== "function")
       return { ok: false, reason: CELLS_NOT_INTERPRETABLE };
+    /** @type {HeldBytes} */
     let got;
     try {
       /* K4868: a CSV past a whole read's bound and within its own is held in the range source's one read (its cells are made by the entry, which
@@ -4601,6 +5278,7 @@ export async function cellsInRange(evidence, doc, { format, sheet, fromRow, toRo
     catch { return { ok: false, reason: BYTES_NOT_HELD, failure: FAILURE_TRANSIENT }; }
     if (!got || !got.bytes)
       return { ok: false, reason: BYTES_NOT_HELD, failure: (got && got.failure) || FAILURE_TRANSIENT, ...(got && got.why ? { why: got.why } : {}) };
+    /** @type {{[name: string]: unknown}} */
     const ask = { sheet, fromRow, toRow, fromCol, toCol, maxCells };
     for (const k of Object.keys(ask)) if (ask[k] === undefined) delete ask[k];
     const out = await entry.cellsIn(got.bytes, ask);
