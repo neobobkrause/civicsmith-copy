@@ -8,30 +8,40 @@ import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { makeKit } from "./r8-kit.mjs";
 import { readCalls, doCalls } from "./wrap-entry.mjs";
+/** @import { Auth } from "./r8-kit.mjs" */
 
 const kit = makeKit({ tag: "r8hops", counting: true });
 after(() => kit.mf.dispose());
 
-/* op -> the most calls to the object it may make, for a member and for the administrator */
-const TARGET = {
-  whoami: { member: 1, admin: 1 },
-  queue: { member: 2, admin: 2 },
-  groupidentity: { member: 3, admin: 3 },
-  bootstrap: { member: 4, admin: 4 },
-  infolevel: { member: 2, admin: 2 },
-  assistantstate: { member: 2, admin: 2 },
-  accountreference: { member: 2, admin: 2 },
-  groupkeystate: { member: 2, admin: 2 },
-  wizardsat: { member: 2, admin: 2 },
-  projectlist: { member: 2, admin: 2 },
-};
+/** The most calls to the object an op may make, for a member and for the administrator. @typedef {{member: number, admin: number}} Target */
+/** What one op made: its status, its calls to the object, and their routes. @typedef {{status: number, calls: number, routes: string}} Seen */
+/* op -> the most calls to the object it may make, for a member and for the administrator (in the table's order) */
+/** @type {Map<string, Target>} */
+const TARGET = new Map([
+  ["whoami", { member: 1, admin: 1 }],
+  ["queue", { member: 2, admin: 2 }],
+  ["groupidentity", { member: 3, admin: 3 }],
+  ["bootstrap", { member: 4, admin: 4 }],
+  ["infolevel", { member: 2, admin: 2 }],
+  ["assistantstate", { member: 2, admin: 2 }],
+  ["accountreference", { member: 2, admin: 2 }],
+  ["groupkeystate", { member: 2, admin: 2 }],
+  ["wizardsat", { member: 2, admin: 2 }],
+  ["projectlist", { member: 2, admin: 2 }],
+]);
+/** An op's measure, or the TypeError reading `calls` of a missing one threw before.
+ * @param {Map<string, Seen>} seen @param {string} op @returns {Seen}
+ */
+const seenOf = (seen, op) => { const s = seen.get(op); if (s === undefined) throw new TypeError(`Cannot read properties of undefined (reading 'calls')`); return s; };
 
+/** @param {Auth} auth @returns {Promise<Map<string, Seen>>} each op's measure, in the table's order */
 async function measure(auth) {
-  const seen = {};
-  for (const op of Object.keys(TARGET)) {
+  /** @type {Map<string, Seen>} */
+  const seen = new Map([]);
+  for (const op of TARGET.keys()) {
     const res = await kit.plane(`/api/?op=${op}`, { headers: auth });
     await res.arrayBuffer();
-    seen[op] = { status: res.status, calls: doCalls(readCalls(res)), routes: Object.keys(readCalls(res).do).join(",") };
+    seen.set(op, { status: res.status, calls: doCalls(readCalls(res)), routes: Object.keys(readCalls(res).do).join(",") });
   }
   return seen;
 }
@@ -39,16 +49,16 @@ async function measure(auth) {
 test("R8 (G119): a signed-in member's frame ops make no more calls to the object than the plan's table", { timeout: 600000 }, async () => {
   const ann = await kit.person("r8-hops-ann");
   const seen = await measure(ann);
-  console.log("hops, member:", JSON.stringify(seen));
-  const over = Object.entries(TARGET).filter(([op, t]) => seen[op].calls > t.member).map(([op, t]) => `${op}: ${seen[op].calls} (${seen[op].routes}), target ${t.member}`);
+  console.log("hops, member:", JSON.stringify(Object.fromEntries(seen)));
+  const over = [...TARGET].filter(([op, t]) => seenOf(seen, op).calls > t.member).map(([op, t]) => `${op}: ${seenOf(seen, op).calls} (${seenOf(seen, op).routes}), target ${t.member}`);
   assert.deepEqual(over, [], `calls to the object above the table: ${over.join("; ")}`);
 });
 
 test("R8 (G119): the administrator's frame ops make no more calls to the object than the plan's table", { timeout: 600000 }, async () => {
   const adm = await kit.founder();
   const seen = await measure(adm);
-  console.log("hops, administrator:", JSON.stringify(seen));
-  const over = Object.entries(TARGET).filter(([op, t]) => seen[op].calls > t.admin).map(([op, t]) => `${op}: ${seen[op].calls} (${seen[op].routes}), target ${t.admin}`);
+  console.log("hops, administrator:", JSON.stringify(Object.fromEntries(seen)));
+  const over = [...TARGET].filter(([op, t]) => seenOf(seen, op).calls > t.admin).map(([op, t]) => `${op}: ${seenOf(seen, op).calls} (${seenOf(seen, op).routes}), target ${t.admin}`);
   assert.deepEqual(over, [], `calls to the object above the table: ${over.join("; ")}`);
 });
 
