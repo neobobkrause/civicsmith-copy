@@ -8,6 +8,43 @@ import { queueOps, queueAnswer } from "../../../src/queue/index.mjs";
 import { queueFeedOp } from "../../../src/queue/door.mjs";
 import { classOfKind, QUEUE_OBLIGATION_KINDS, QUEUE_FINDING_KINDS, QUEUE_CONDITION_KINDS } from "../../../src/queuestate.mjs";
 import { hasWord } from "../../../src/setup-words/index.mjs";
+/** @import { QueueFeedAnswer, FeedList, MutedList } from "../../../src/queue/index.mjs" */
+/** @import { QueueRefusal } from "../../../src/queue/checks.mjs" */
+/** @import { DoorStamps, DoorStore, DoorBody, DoorEnvelope } from "../../../src/queue/door.mjs" */
+/** @import { JsonValue, JsonRecord } from "../../../src/record-core/index.mjs" */
+
+/**
+ * The control plane's response as this test's helpers write it: what `json` writes, the store's refusal relayed, or a silence.
+ * @typedef {{body: DoorBody, status: number} | {refusal: DoorEnvelope} | {silent: string}} Reply
+ */
+
+/**
+ * The feed an `op=queue` answer holds, failing loudly where it is a refusal or another list.
+ * @param {QueueFeedAnswer} r
+ * @returns {FeedList}
+ */
+function feedOf(r) {
+  if (!r.ok || !("items" in r)) assert.fail(`not a feed: ${JSON.stringify(r).slice(0, 300)}`);
+  return r;
+}
+/**
+ * The refusal an `op=queue` answer holds, failing loudly where it answered.
+ * @param {QueueFeedAnswer} r
+ * @returns {QueueRefusal}
+ */
+function feedRefusalOf(r) {
+  if (r.ok) assert.fail(`not a refusal: ${JSON.stringify(r).slice(0, 300)}`);
+  return r;
+}
+/**
+ * An item's subject, failing loudly where it is not a record.
+ * @param {JsonValue | undefined} v
+ * @returns {JsonRecord}
+ */
+function subjectOf(v) {
+  if (typeof v !== "object" || v === null || Array.isArray(v)) assert.fail(`not a subject: ${JSON.stringify(v)}`);
+  return v;
+}
 
 const FACTS = { objective_gap: { bound: 50, truncated: false }, contradiction: { bound: 50, truncated: false }, dispositions: [] };
 /** A producer item the mint accepts, filed under `subjects`' homes. */
@@ -88,8 +125,9 @@ test("R55 (control): another member's mutes are not listed; a member with none, 
   assert.equal(l.count, 2); assert.ok(!JSON.stringify(l).includes("PRJ-H") && !JSON.stringify(l).includes("Hidden project"));
   // the muted list asks nothing of the feed: a bad sort is not read, and the ordinary feed has no `muted` block of this shape
   assert.equal(w.q.queueFeed({ ...asAlice, muted: true, sort: "newest" }).ok, true);
-  assert.equal(w.q.queueFeed({ ...asAlice, sort: "newest" }).reason, "QUEUE_SORT_UNKNOWN");
-  assert.equal(Array.isArray(w.q.queueFeed(asAlice).muted), false);
+  assert.equal(feedRefusalOf(w.q.queueFeed({ ...asAlice, sort: "newest" })).reason, "QUEUE_SORT_UNKNOWN");
+  const plain = w.q.queueFeed(asAlice);
+  assert.equal("muted" in plain && Array.isArray(plain.muted), false);
   assert.equal(w.q.queueFeed({ ...asAlice, muted: false }).ok, true);
 });
 
@@ -109,12 +147,16 @@ test("R55: a store made before the instants were kept gains their column; its mu
 
 test("R55: the door passes `muted` on to the store and answers the list as it is, with no items decorated into it", async () => {
   const asked = [];
+  /** @type {MutedList} */
   const list = { ok: true, muted: [{ kind: "render-deferred", case: { id: "INQ-1", title: null }, at: null }], count: 1 };
+  /** @type {DoorStamps<Reply>} */
   const helpers = { json: (body, status) => ({ body, status }), doAnswer: async () => ({ answered: true, result: list }),
     storeRefusal: (o) => ({ refusal: o }), storeSilent: (op) => ({ silent: op }), gate: { needs: () => null, mode: () => "session" },
     storeName: "bio", cls: "member", member: "alice", viewer: "member:alice" };
+  /** @type {DoorStore} */
   const store = { fetch: (u) => { asked.push(new URL(u)); return "queue"; } };
   const out = await queueFeedOp(new URL("http://plane/?op=queue&muted=true&sort=kind"), store, helpers);
+  if (!("status" in out)) assert.fail(`not what json writes: ${JSON.stringify(out)}`);
   assert.equal(out.status, 200);
   assert.deepEqual(out.body.result, list);
   assert.deepEqual(Object.fromEntries(asked[0].searchParams), { viewer: "member:alice", member: "alice", sort: "kind", muted: "true" });
@@ -158,7 +200,7 @@ test("R56: every item's subject carries title: the bundle's when it names one th
   w.join("PRJ-1", "alice"); w.join("PRJ-H", "bob");
   w.bundle("INF-9", "information", { title: "A task's document" }); w.task("TASK-2026-0001-a", "INF-9");
   w.task("TASK-2026-0002-b", "DOC-NONE");
-  const f = w.feed("alice");
+  const f = feedOf(w.feed("alice"));
   assert.equal(f.ok, true, JSON.stringify(f).slice(0, 300));
   const it = byId(f);
   const titleOf = (id) => it[id].subject.title;
@@ -178,7 +220,7 @@ test("R56: every item's subject carries title: the bundle's when it names one th
   // the same item read by a viewer who may see it names the title
   assert.equal(byId(w.feed("bob"))["FINDING::source-modified::d"].subject.title, "Secret roof team");
   // every item of the answer, whatever its class or producer
-  for (const i of f.items) assert.ok("title" in i.subject, i.id);
+  for (const i of f.items) assert.ok("title" in subjectOf(i.subject), i.id);
 });
 
 const NEW = [
@@ -196,17 +238,18 @@ test("R57: project-invitation and project-request are OBLIGATIONs and watched-ch
   assert.match(QUEUE_FINDING_KINDS["watched-changed"], /something you watch changed/);
   const w = withItems(NEW);
   w.member("alice"); w.bundle("DOC-1");
-  const f = w.feed("alice");
+  const f = feedOf(w.feed("alice"));
   assert.equal(f.ok, true, JSON.stringify(f).slice(0, 300));
   assert.deepEqual(f.items.map((i) => [i.kind, i.class]),
     [["project-invitation", "OBLIGATION"], ["project-request", "OBLIGATION"], ["watched-changed", "FINDING"]]);
   // control: an uncatalogued kind, and near misses of the new names, are still refused whole
   for (const kind of ["project-invitations", "project-requests", "watched-change", "no-such-kind"]) {
-    const bad = withItems([{ id: "FINDING::x::1", class: "FINDING", kind }]).feed(null, "class:admin");
+    const bad = feedRefusalOf(withItems([{ id: "FINDING::x::1", class: "FINDING", kind }]).feed(null, "class:admin"));
     assert.deepEqual([bad.ok, bad.reason], [false, "NO_SUCH_KIND"], kind);
   }
   // control: each minted under the other class is KIND_MISCLASSED
-  const mis = (kind, cls) => withItems([{ id: `${cls}::${kind}::1`, class: cls, kind }]).feed(null, "class:admin").reason;
+  /** @param {string} kind @param {string} cls */
+  const mis = (kind, cls) => feedRefusalOf(withItems([{ id: `${cls}::${kind}::1`, class: cls, kind }]).feed(null, "class:admin")).reason;
   assert.deepEqual([mis("project-invitation", "FINDING"), mis("project-request", "CONDITION"), mis("watched-changed", "OBLIGATION")],
     ["KIND_MISCLASSED", "KIND_MISCLASSED", "KIND_MISCLASSED"]);
 });
@@ -246,7 +289,7 @@ test("R57, R19, R31: project-invitation and project-request muted, by kind or by
   // R31: even rows that name them (the write refuses these) suppress neither
   w.run(`INSERT INTO queue_state (member_id, case_id, muted_kinds) VALUES ('alice','INQ-1','project-invitation,project-request')`);
   w.run(`INSERT INTO queue_item_mutes (member_id, item_id, item_class, muted_at) VALUES ('alice','OBLIGATION::project-invitation::INV-1','OBLIGATION','2026-09-01T00:00:00Z')`);
-  const f = w.feed("alice");
+  const f = feedOf(w.feed("alice"));
   assert.deepEqual(f.mute.suppressed, []);
   assert.ok(byId(f)["OBLIGATION::project-invitation::INV-1"] && byId(f)["OBLIGATION::project-request::REQ-1"]);
   // R28: the bridge
@@ -254,9 +297,11 @@ test("R57, R19, R31: project-invitation and project-request muted, by kind or by
   for (const [key, door] of [["OBLIGATION::project-invitation::INV-1", "projectjoin"], ["OBLIGATION::project-request::REQ-1", "projectrequestanswer"],
                              ["project-invitation::x", "projectjoin"]]) {
     const r = pd(key);
+    if (r.ok || !("class" in r)) assert.fail(`not a refusal naming the class: ${JSON.stringify(r).slice(0, 300)}`);
     assert.deepEqual([r.ok, r.reason, r.class, r.instead], [false, "CLASS_NOT_DISPOSED", "OBLIGATION", door], key);
   }
   const wr = pd("FINDING::watched-changed::W-1");
+  if (wr.ok || !("kind" in wr)) assert.fail(`not a refusal naming the kind: ${JSON.stringify(wr).slice(0, 300)}`);
   assert.deepEqual([wr.ok, wr.reason, wr.kind], [false, "NO_PROJECT_SCOPE", "watched-changed"]);
 });
 
@@ -270,7 +315,7 @@ test("R57, R20, R55: watched-changed is mutable, by case and by item, and its ro
   assert.deepEqual(listed(w).muted, [
     { item: "FINDING::watched-changed::W-1", class: "FINDING", kind: "watched-changed", title: "DOC-1", at: iso(NOW + 1000) },
     { kind: "watched-changed", case: { id: "INQ-1", title: "Roof question" }, at: iso(NOW) }]);
-  const f = w.feed("alice");
+  const f = feedOf(w.feed("alice"));
   assert.equal(f.mute.suppressed.length, 1, "the item mute suppresses it, personally");
   assert.equal(f.mute.suppressed[0].scope, "item");
 });

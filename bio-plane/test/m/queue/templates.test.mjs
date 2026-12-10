@@ -6,6 +6,36 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, byId, NOW, iso } from "./world.mjs";
 import { Queue, QUEUE_ACT_CHECKS } from "../../../src/queue/index.mjs";
+/** @import { QueueFeedAnswer, FeedList, MuteAnswer, PlainRefusal } from "../../../src/queue/index.mjs" */
+/** @import { JsonValue } from "../../../src/record-core/index.mjs" */
+
+/**
+ * The feed an `op=queue` answer holds, failing loudly where it is a refusal or another list.
+ * @param {QueueFeedAnswer} r
+ * @returns {FeedList}
+ */
+function feedOf(r) {
+  if (!r.ok || !("items" in r)) assert.fail(`not a feed: ${JSON.stringify(r).slice(0, 300)}`);
+  return r;
+}
+/**
+ * The refusal an `op=queuemute` answer holds, failing loudly where it muted.
+ * @param {MuteAnswer} r
+ * @returns {PlainRefusal}
+ */
+function muteRefusalOf(r) {
+  if (r.ok) assert.fail(`not a refusal: ${JSON.stringify(r).slice(0, 300)}`);
+  return r;
+}
+/**
+ * A field a refusal names as a list, failing loudly where it is not one.
+ * @param {JsonValue | undefined} v
+ * @returns {JsonValue[]}
+ */
+function listOf(v) {
+  if (!Array.isArray(v)) assert.fail(`not a list: ${JSON.stringify(v)}`);
+  return v;
+}
 
 const ITEMS = {
   review: { id: "OBLIGATION::template-review-requested::TPL-1@2::alice", class: "OBLIGATION", kind: "template-review-requested",
@@ -36,7 +66,7 @@ function withK921(fakes = {}) {
 
 test("R1, R11, R12: template-review-requested and local-fact-due are OBLIGATIONs that pass the mint, each disposition available: false with instead its own door, never taskresolve", () => {
   const w = withK921();
-  const f = w.feed("alice");
+  const f = feedOf(w.feed("alice"));
   assert.equal(f.ok, true, JSON.stringify(f).slice(0, 300));
   const items = byId(f);
   for (const { id, kind, door, says } of Object.values(ITEMS)) {
@@ -60,6 +90,7 @@ test("R12, R28: the bridge answers each kind's key CLASS_NOT_DISPOSED with the s
     assert.equal(instead, door, id);
     for (const key of [id, id.slice("OBLIGATION::".length)]) {
       const r = w.q.proposeDispose({ key, to: "deferred", reason: "r", decidedBy: "alice", viewer: "member:alice", identity: "member:alice" });
+      if (r.ok || !("class" in r)) assert.fail(`not a refusal naming the class: ${JSON.stringify(r).slice(0, 300)}`);
       assert.deepEqual([r.ok, r.reason, r.class, r.kind, r.instead, r.check, r.translation],
         [false, "CLASS_NOT_DISPOSED", "OBLIGATION", kind, instead, "C-33.44", QUEUE_ACT_CHECKS.CLASS_NOT_DISPOSED.translation], key);
     }
@@ -71,18 +102,18 @@ test("R19, R26, R31: each is refused KIND_NOT_PERSONAL by kind and by its publis
   const w = withK921();
   for (const { id, kind } of Object.values(ITEMS)) {
     for (const r of [w.q.queueMute({ member: "alice", viewer: "member:alice", case: "PRJ-1", kinds: [kind] }),
-                     w.q.queueMute({ member: "alice", viewer: "member:alice", item: id })])
+                     w.q.queueMute({ member: "alice", viewer: "member:alice", item: id })].map(muteRefusalOf))
       assert.deepEqual([r.ok, r.reason, r.kind_class, r.check], [false, "KIND_NOT_PERSONAL", "OBLIGATION", "C-33.27"], id);
     w.run(`INSERT INTO queue_item_mutes (member_id, item_id, item_class, muted_at) VALUES ('alice', ?, 'OBLIGATION', ?)`, id, iso(NOW));
   }
   assert.equal(w.all(`SELECT count(*) c FROM queue_state`)[0].c, 0, "a refusal writes nothing");
   w.run(`INSERT INTO queue_state (member_id, case_id, muted_kinds) VALUES ('alice','PRJ-1','local-fact-due,template-review-requested')`);
-  const f = w.feed("alice");
+  const f = feedOf(w.feed("alice"));
   assert.equal(f.counts.obligation, 2, "rows naming them suppress none");
   assert.equal(f.mute.suppressed.length, 0);
   // neither is offered among the kinds a member may mute
-  const refused = w.q.queueMute({ member: "alice", viewer: "member:alice", case: "PRJ-1", kinds: [] });
-  for (const { kind } of Object.values(ITEMS)) assert.ok(!refused.available.includes(kind), kind);
+  const refused = muteRefusalOf(w.q.queueMute({ member: "alice", viewer: "member:alice", case: "PRJ-1", kinds: [] }));
+  for (const { kind } of Object.values(ITEMS)) assert.ok(!listOf(refused.available).includes(kind), kind);
 });
 
 test("R8 (K921): filingTemplates and localFacts are among the providers queue hands queue-producers, and queue calls neither", () => {
@@ -95,10 +126,12 @@ test("R8 (K921): filingTemplates and localFacts are among the providers queue ha
                       localFacts: untouchable("localFacts", "factsDue") });
   assert.throws(() => w.fakes.filingTemplates.reviewsRequested({}), /queue called/, "the throwing fake is the one queue holds");
   assert.throws(() => w.fakes.localFacts.factsDue({}), /queue called/);
-  const f = w.feed("alice");
+  const f = feedOf(w.feed("alice"));
   assert.equal(f.ok, true, JSON.stringify(f).slice(0, 300));
   assert.equal(f.counts.obligation, 2);
-  assert.equal(w.q.queueMute({ member: "alice", viewer: "member:alice", item: ITEMS.fact.id }).reason, "KIND_NOT_PERSONAL");
-  assert.equal(w.q.proposeDispose({ key: ITEMS.review.id, to: "deferred", reason: "r", decidedBy: "alice",
-                                    viewer: "member:alice", identity: "member:alice" }).reason, "CLASS_NOT_DISPOSED");
+  assert.equal(muteRefusalOf(w.q.queueMute({ member: "alice", viewer: "member:alice", item: ITEMS.fact.id })).reason, "KIND_NOT_PERSONAL");
+  const r = w.q.proposeDispose({ key: ITEMS.review.id, to: "deferred", reason: "r", decidedBy: "alice",
+                                 viewer: "member:alice", identity: "member:alice" });
+  if (r.ok) assert.fail(`not a refusal: ${JSON.stringify(r).slice(0, 300)}`);
+  assert.equal(r.reason, "CLASS_NOT_DISPOSED");
 });

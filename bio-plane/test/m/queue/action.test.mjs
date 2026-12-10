@@ -6,6 +6,64 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, byId, NOW, iso } from "./world.mjs";
 import { QUEUE_ACT_CHECKS } from "../../../src/queue/index.mjs";
+/** @import { QueueFeedAnswer, FeedList, MuteAnswer, ItemMuted, CaseMuted, PlainRefusal } from "../../../src/queue/index.mjs" */
+/** @import { QueueRefusal } from "../../../src/queue/checks.mjs" */
+/** @import { JsonValue } from "../../../src/record-core/index.mjs" */
+
+/**
+ * The feed an `op=queue` answer holds, failing loudly where it is a refusal or another list.
+ * @param {QueueFeedAnswer} r
+ * @returns {FeedList}
+ */
+function feedOf(r) {
+  if (!r.ok || !("items" in r)) assert.fail(`not a feed: ${JSON.stringify(r).slice(0, 300)}`);
+  return r;
+}
+/**
+ * The refusal an `op=queue` answer holds, failing loudly where it answered.
+ * @param {QueueFeedAnswer} r
+ * @returns {QueueRefusal}
+ */
+function feedRefusalOf(r) {
+  if (r.ok) assert.fail(`not a refusal: ${JSON.stringify(r).slice(0, 300)}`);
+  return r;
+}
+/**
+ * The refusal an `op=queuemute` answer holds, failing loudly where it muted.
+ * @param {MuteAnswer} r
+ * @returns {PlainRefusal}
+ */
+function muteRefusalOf(r) {
+  if (r.ok) assert.fail(`not a refusal: ${JSON.stringify(r).slice(0, 300)}`);
+  return r;
+}
+/**
+ * An item muted, failing loudly where the answer is a refusal or a case's kinds.
+ * @param {MuteAnswer} r
+ * @returns {ItemMuted}
+ */
+function itemMutedOf(r) {
+  if (!r.ok || !("form" in r)) assert.fail(`not an item muted: ${JSON.stringify(r).slice(0, 300)}`);
+  return r;
+}
+/**
+ * A case's kinds muted, failing loudly where the answer is a refusal or an item.
+ * @param {MuteAnswer} r
+ * @returns {CaseMuted}
+ */
+function caseMutedOf(r) {
+  if (!r.ok || !("muted_kinds" in r)) assert.fail(`not a case's kinds muted: ${JSON.stringify(r).slice(0, 300)}`);
+  return r;
+}
+/**
+ * A field a refusal names as a list, failing loudly where it is not one.
+ * @param {JsonValue | undefined} v
+ * @returns {JsonValue[]}
+ */
+function listOf(v) {
+  if (!Array.isArray(v)) assert.fail(`not a list: ${JSON.stringify(v)}`);
+  return v;
+}
 
 const ITEMS = {
   checkpoint: { id: "OBLIGATION::plan-checkpoint-due::PLN-1::S1::2", class: "OBLIGATION", kind: "plan-checkpoint-due",
@@ -37,7 +95,7 @@ function withAction() {
 
 test("R1, R11, R12: the Action layer's OBLIGATIONs, litigation-hold among them, pass the mint and each names its own door, never taskresolve", () => {
   const w = withAction();
-  const f = w.feed("alice");
+  const f = feedOf(w.feed("alice"));
   assert.equal(f.ok, true, JSON.stringify(f).slice(0, 300));
   const items = byId(f);
   for (const k of ["checkpoint", "stage", "reminder", "hold"]) {
@@ -59,7 +117,7 @@ test("R5, R11, R12: action-clock-overdue mints as a CONDITION and its door is qu
   const w2 = world({ producers: { feedItems: (a) => ({ facts: FACTS, items: [{ id: "FINDING::action-clock-overdue::ACT-1::0",
     class: "FINDING", kind: "action-clock-overdue", case: a.homesOf([]), subject: { kind: "bundle", id: "ACT-1" },
     basis: { source: "x", detail: "x" }, age: { state: "undetermined" }, assignee: null, assignee_role: null, options: [] }] }) } });
-  const r = w2.feed(null, "class:admin");
+  const r = feedRefusalOf(w2.feed(null, "class:admin"));
   assert.deepEqual([r.ok, r.reason, r.catalogued_as, r.minted_as], [false, "KIND_MISCLASSED", "CONDITION", "FINDING"]);
 });
 
@@ -68,14 +126,14 @@ test("R19, R26, R31: each Action OBLIGATION, litigation-hold among them, is refu
   for (const k of ["checkpoint", "stage", "reminder", "hold"]) {
     const { id, kind } = ITEMS[k];
     for (const r of [w.q.queueMute({ member: "alice", viewer: "member:alice", case: "PRJ-1", kinds: [kind] }),
-                     w.q.queueMute({ member: "alice", viewer: "member:alice", item: id })])
+                     w.q.queueMute({ member: "alice", viewer: "member:alice", item: id })].map(muteRefusalOf))
       assert.deepEqual([r.ok, r.reason, r.kind_class, r.check, r.translation],
         [false, "KIND_NOT_PERSONAL", "OBLIGATION", "C-33.27", QUEUE_ACT_CHECKS.KIND_NOT_PERSONAL.translation], id);
     w.run(`INSERT INTO queue_item_mutes (member_id, item_id, item_class, muted_at) VALUES ('alice', ?, 'OBLIGATION', ?)`, id, iso(NOW));
   }
   assert.equal(w.all(`SELECT count(*) c FROM queue_state`)[0].c, 0, "a refusal writes nothing");
   w.run(`INSERT INTO queue_state (member_id, case_id, muted_kinds) VALUES ('alice','PRJ-1','action-reminder,escalation-stage-proposed,litigation-hold,plan-checkpoint-due')`);
-  const f = w.feed("alice");
+  const f = feedOf(w.feed("alice"));
   assert.equal(f.counts.obligation, 4, "rows naming them suppress none");
   assert.ok(f.mute.suppressed.every((s) => s.class !== "OBLIGATION"));
 });
@@ -83,22 +141,22 @@ test("R19, R26, R31: each Action OBLIGATION, litigation-hold among them, is refu
 test("R14, R19, R20: a member mutes action-clock-overdue for themselves, by kind on a case or by its id; another member still sees it", () => {
   const w = withAction();
   w.member("bob"); w.join("PRJ-1", "bob");
-  const byKind = w.q.queueMute({ member: "alice", viewer: "member:alice", case: "PRJ-1", kinds: ["action-clock-overdue"] });
+  const byKind = caseMutedOf(w.q.queueMute({ member: "alice", viewer: "member:alice", case: "PRJ-1", kinds: ["action-clock-overdue"] }));
   assert.deepEqual([byKind.ok, byKind.muted_kinds], [true, ["action-clock-overdue"]]);
-  let f = w.feed("alice");
+  let f = feedOf(w.feed("alice"));
   assert.equal(byId(f)[ITEMS.overdue.id], undefined);
   assert.deepEqual(f.mute.suppressed.map((s) => [s.id, s.scope, s.case]), [[ITEMS.overdue.id, "case", "PRJ-1"]]);
   assert.ok(byId(w.feed("bob"))[ITEMS.overdue.id], "a mute is personal");
   w.q.queueMute({ member: "alice", viewer: "member:alice", case: "PRJ-1", kinds: ["action-clock-overdue"], unmute: true });
-  const byItem = w.q.queueMute({ member: "alice", viewer: "member:alice", item: ITEMS.overdue.id });
+  const byItem = itemMutedOf(w.q.queueMute({ member: "alice", viewer: "member:alice", item: ITEMS.overdue.id }));
   assert.deepEqual([byItem.ok, byItem.form, byItem.item_class], [true, "item", "CONDITION"]);
-  f = w.feed("alice");
+  f = feedOf(w.feed("alice"));
   assert.deepEqual(f.mute.suppressed.map((s) => [s.id, s.scope]), [[ITEMS.overdue.id, "item"]]);
   // it is offered among the mutable kinds a refusal lists
-  const refused = w.q.queueMute({ member: "alice", viewer: "member:alice", case: "PRJ-1", kinds: [] });
-  assert.ok(refused.available.includes("action-clock-overdue"));
-  assert.ok(!refused.available.includes("action-reminder"));
-  assert.ok(!refused.available.includes("litigation-hold"));
+  const refused = muteRefusalOf(w.q.queueMute({ member: "alice", viewer: "member:alice", case: "PRJ-1", kinds: [] }));
+  assert.ok(listOf(refused.available).includes("action-clock-overdue"));
+  assert.ok(!listOf(refused.available).includes("action-reminder"));
+  assert.ok(!listOf(refused.available).includes("litigation-hold"));
 });
 
 test("R8 (K728, K921; action-producers R1–R4, R6, R7): a caller's fakes for the Action layer's providers, filingTemplates and localFacts reach the producers through queue-producers, each asked by its producer", () => {
@@ -127,6 +185,7 @@ test("R12, R28 (K899 (7)): litigation-hold's door is actionhold on the item, and
   assert.deepEqual([d.available, d.op, d.scope, d.key, d.instead], [false, null, null, null, "actionhold"]);
   for (const key of [ITEMS.hold.id, "litigation-hold::ACT-1::2"]) {
     const r = w.q.proposeDispose({ key, to: "deferred", reason: "r", decidedBy: "alice", viewer: "member:alice", identity: "member:alice" });
+    if (r.ok || !("class" in r)) assert.fail(`not a refusal naming the class: ${JSON.stringify(r).slice(0, 300)}`);
     assert.deepEqual([r.ok, r.reason, r.class, r.kind, r.instead, r.check, r.translation],
       [false, "CLASS_NOT_DISPOSED", "OBLIGATION", "litigation-hold", d.instead, "C-33.44", QUEUE_ACT_CHECKS.CLASS_NOT_DISPOSED.translation], key);
   }
@@ -148,7 +207,7 @@ test("R8, R12 (K899 (7)): a caller's fake actionHolds (action-holds R3) reaches 
   // negative control: the same feed over a fake answering no mark mints no litigation-hold item
   const none = world({ actionHolds: holds([]) });
   none.member("alice", { role: "admin" }); none.bundle("ACT-1", "action");
-  const g = none.feed("alice");
+  const g = feedOf(none.feed("alice"));
   assert.equal(g.ok, true);
   assert.equal(g.items.filter((i) => i.kind === "litigation-hold").length, 0);
   assert.equal(asked.length, 2, "the fake was asked and answered none");
