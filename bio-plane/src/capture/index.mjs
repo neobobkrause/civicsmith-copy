@@ -765,24 +765,84 @@ function thrownWords(e) {
  *  @property {() => boolean} over
  *  @property {<T>(p: T | PromiseLike<T>) => Promise<T | typeof TOO_LATE>} within
  *  @property {() => void} stop */
-/** R78: a row's or a file's batch eligibility. @typedef {{eligible: boolean | null, class?: string, reason?: string | null, eligibility_basis?: string}} HeldEligibility */
+/** R78: a row's or a file's batch eligibility: `eligible`, and `class` and `reason`, or `eligibility_basis`; as a part of a
+ *  row it names the other members of `HeldRowPart` too (R6), none of which it holds.
+ *  @typedef {Object} HeldEligibility
+ *  @property {boolean | null} eligible
+ *  @property {string} [class]
+ *  @property {string | null} [reason]
+ *  @property {string} [eligibility_basis]
+ *  @property {HeldShown | null} [captured_for]
+ *  @property {string} [captured_for_basis]
+ *  @property {HeldArchiveSummary | {sha256: string | null, grouping: null} | {sha256: string}} [archive]
+ *  @property {HeldShownFile[] | null} [files]
+ *  @property {string} [files_basis]
+ *  @property {number} [files_total]
+ *  @property {boolean} [files_truncated]
+ *  @property {string | null} [actor]
+ *  @property {string | null} [retrieved]
+ *  @property {number | null} [bytes]
+ *  @property {{home: SqlValue}} [also_here]
+ *  @property {HeldSetAsideRow | null} [set_aside]
+ *  @property {string} [standing]
+ *  @property {{by: string | null, at: string | null}} [vouched] */
 /** An archive's summary on its row (DEC-167 (8)).
  *  @typedef {{sha256: string, entries: number | null, filed: number | null, already_held: number | null, not_filed: number | null, waiting: number | null}} HeldArchiveSummary */
 /** A held file beside an archive. @typedef {{document: string, sha256: string, index: number, name: string | null}} HeldFile */
 /** `#archiveGroup`'s answer. @typedef {{archive: HeldArchiveSummary, grade: string | null, files: HeldFile[]}} HeldArchiveGroup */
-/** R88: a row's standing. @typedef {{standing: string, vouched?: {by: string | null, at: string | null}}} HeldStanding */
+/** R88: a row's standing: `standing`, and `vouched` for a vouched one; as a part of a row it names the other members of
+ *  `HeldRowPart` too (R6), none of which it holds.
+ *  @typedef {Object} HeldStanding
+ *  @property {boolean | null} [eligible]
+ *  @property {string} [class]
+ *  @property {string | null} [reason]
+ *  @property {string} [eligibility_basis]
+ *  @property {HeldShown | null} [captured_for]
+ *  @property {string} [captured_for_basis]
+ *  @property {HeldArchiveSummary | {sha256: string | null, grouping: null} | {sha256: string}} [archive]
+ *  @property {HeldShownFile[] | null} [files]
+ *  @property {string} [files_basis]
+ *  @property {number} [files_total]
+ *  @property {boolean} [files_truncated]
+ *  @property {string | null} [actor]
+ *  @property {string | null} [retrieved]
+ *  @property {number | null} [bytes]
+ *  @property {{home: SqlValue}} [also_here]
+ *  @property {HeldSetAsideRow | null} [set_aside]
+ *  @property {string} standing
+ *  @property {{by: string | null, at: string | null}} [vouched] */
 /** A file as its archive's row shows it.
  *  @typedef {HeldFile & {grade: string | null, eligible: boolean | null, eligibility_basis?: string, standing?: string, vouched?: {by: string | null, at: string | null}}} HeldShownFile */
-/** A row's archive grouping: answered, or not within the page's wait (R91).
- *  @typedef {{archive: HeldArchiveSummary, files: HeldShownFile[], files_total: number, files_truncated: boolean}
- *          | {archive: {sha256: string | null, grouping: null}, files: null, files_basis: string}} HeldGrouped */
+/** A row's archive grouping: answered, `{archive: HeldArchiveSummary, files: HeldShownFile[], files_total, files_truncated}`, or
+ *  not within the page's wait (R91), `{archive: {sha256, grouping: null}, files: null, files_basis}`; a part of a row (R6).
+ *  @typedef {HeldRowPart} HeldGrouped */
 /** `#pageAnswers`' answer for one row. @typedef {{eligibility: HeldEligibility, grouped: HeldGrouped | null}} HeldPageAnswer */
 /** R83: one question a document was captured for, as this module keeps it. @typedef {{question: string, asker: string | null, title: string | null, visible: boolean, waiting: boolean}} HeldQuestion */
 /** R83: the questions one document was captured for, or why they are not known. @typedef {{questions: HeldQuestion[]} | {questions: null, basis: string}} HeldQuestionsRead */
 /** R77, R79: what a viewer is shown of a list of questions.
  *  @typedef {{questions: {question: string, title: string | null, asker: string | null}[], withheld: string | null}} HeldShown */
 /** A row's source as provenance records it. @typedef {{readonly address: SqlValue, readonly via: HeldCell, readonly retrieved: HeldCell}} HeldSource */
-/** R77: the capture's own facts a held row answers. @typedef {{actor: string | null, retrieved: string | null, bytes: number | null}} HeldCaptureFacts */
+/** R77: the capture's own facts a held row answers, `actor`, `retrieved` and `bytes`; as a part of a row it names the
+ *  other members of `HeldRowPart` too (R6), none of which it holds.
+ *  @typedef {Object} HeldCaptureFacts
+ *  @property {boolean | null} [eligible]
+ *  @property {string} [class]
+ *  @property {string | null} [reason]
+ *  @property {string} [eligibility_basis]
+ *  @property {HeldShown | null} [captured_for]
+ *  @property {string} [captured_for_basis]
+ *  @property {HeldArchiveSummary | {sha256: string | null, grouping: null} | {sha256: string}} [archive]
+ *  @property {HeldShownFile[] | null} [files]
+ *  @property {string} [files_basis]
+ *  @property {number} [files_total]
+ *  @property {boolean} [files_truncated]
+ *  @property {string | null} actor
+ *  @property {string | null} retrieved
+ *  @property {number | null} bytes
+ *  @property {{home: SqlValue}} [also_here]
+ *  @property {HeldSetAsideRow | null} [set_aside]
+ *  @property {string} [standing]
+ *  @property {{by: string | null, at: string | null}} [vouched] */
 /** R77 (T51; C14): a `picker` row.
  *  @typedef {Object} HeldPickerRow
  *  @property {string} bundle_id
@@ -821,6 +881,49 @@ function thrownWords(e) {
  *  @property {number | null} bytes
  *  @property {string | null} format
  *  @property {boolean | null} whole
+ *  @property {{home: SqlValue}} [also_here]
+ *  @property {HeldSetAsideRow | null} [set_aside]
+ *  @property {string} [standing]
+ *  @property {{by: string | null, at: string | null}} [vouched] */
+/** R77, R88 (R6): a part spread into a `full` row (`heldCaptures`). Each part's kind names every member any of the row's
+ *  parts supplies, at the kind the row holds it, so that no part may carry another's member under another kind; this one
+ *  requires none of them.
+ *  @typedef {Object} HeldRowPart
+ *  @property {boolean | null} [eligible]
+ *  @property {string} [class]
+ *  @property {string | null} [reason]
+ *  @property {string} [eligibility_basis]
+ *  @property {HeldShown | null} [captured_for]
+ *  @property {string} [captured_for_basis]
+ *  @property {HeldArchiveSummary | {sha256: string | null, grouping: null} | {sha256: string}} [archive]
+ *  @property {HeldShownFile[] | null} [files]
+ *  @property {string} [files_basis]
+ *  @property {number} [files_total]
+ *  @property {boolean} [files_truncated]
+ *  @property {string | null} [actor]
+ *  @property {string | null} [retrieved]
+ *  @property {number | null} [bytes]
+ *  @property {{home: SqlValue}} [also_here]
+ *  @property {HeldSetAsideRow | null} [set_aside]
+ *  @property {string} [standing]
+ *  @property {{by: string | null, at: string | null}} [vouched] */
+/** R77, R83: a row's part that says what its document was captured for: `captured_for`, and `captured_for_basis` when
+ *  it is not known; it names the other members of `HeldRowPart` too (R6), none of which it holds.
+ *  @typedef {Object} HeldRowAsked
+ *  @property {boolean | null} [eligible]
+ *  @property {string} [class]
+ *  @property {string | null} [reason]
+ *  @property {string} [eligibility_basis]
+ *  @property {HeldShown | null} captured_for
+ *  @property {string} [captured_for_basis]
+ *  @property {HeldArchiveSummary | {sha256: string | null, grouping: null} | {sha256: string}} [archive]
+ *  @property {HeldShownFile[] | null} [files]
+ *  @property {string} [files_basis]
+ *  @property {number} [files_total]
+ *  @property {boolean} [files_truncated]
+ *  @property {string | null} [actor]
+ *  @property {string | null} [retrieved]
+ *  @property {number | null} [bytes]
  *  @property {{home: SqlValue}} [also_here]
  *  @property {HeldSetAsideRow | null} [set_aside]
  *  @property {string} [standing]
@@ -3101,8 +3204,9 @@ export class Capture {
         return store && Capture.#keptWholeBySize(reg, facts) === true ? true : wholes.get(reg.capture_sha) ?? null;
       };
     /* R77 (T51 fix round 3; C9): a document listed because it was seen in the asked project, not because it lives there. */
-    /** @param {HeldPageRow} r @returns {{also_here: {home: SqlValue}} | {}} */
-    const alsoHere = (r) => (project != null && project !== "" && (r.project || "") !== String(project) ? { also_here: { home: r.project || null } } : {});
+    /** @param {HeldPageRow} r @returns {HeldRowPart} */
+    const alsoHere = (r) => (project != null && project !== "" && (r.project || "") !== String(project)
+      ? /** @type {HeldRowPart} */ ({ also_here: { home: r.project || null } }) : /** @type {HeldRowPart} */ ({}));
     if (shape === "picker") {
       /* R77 (T51 fix round 2): and the three a screen's to-do reads of a row: `source`, `collected_since` and `actor`, as the full row gives them. */
       const rows = page.map((r) => {
@@ -3137,16 +3241,16 @@ export class Capture {
                   source: r.src_address ? { address: r.src_address, via: r.src_via, retrieved: r.src_retrieved } : null,
                   collected_since: r.since, age_days: Number.isFinite(since) ? Math.max(0, Math.floor((at - since) / 86400000)) : null,
                   ...eligibility,
-                  ...(asked.questions ? { captured_for: Capture.#shown(asked.questions) }
-                                      : { captured_for: null, captured_for_basis: asked.basis }),
-                  ...(grouped || (r.of_archive ? { archive: { sha256: r.of_archive } } : {})),
+                  ...(asked.questions ? /** @type {HeldRowAsked} */ ({ captured_for: Capture.#shown(asked.questions) })
+                                      : /** @type {HeldRowAsked} */ ({ captured_for: null, captured_for_basis: asked.basis })),
+                  ...(grouped || (r.of_archive ? /** @type {HeldRowPart} */ ({ archive: { sha256: r.of_archive } }) : /** @type {HeldRowPart} */ ({}))),
                   capture: reg ? { sha256: reg.capture_sha, grade: gradeOf(reg.capture_sha) } : null,
                   ...this.#captureFacts(reg, facts),
                   format: reg ? facts.formats.get(reg.capture_sha) ?? null : null,
                   whole: wholeOf(r.bundle_id),
                   ...alsoHere(r),
-                  ...(aside ? { set_aside: facts.setAside.get(r.bundle_id) ?? null } : {}),
-                  ...(vouched ? this.#standingOf(r.bundle_id, r.standing, facts.history.get(r.bundle_id) ?? null) : {}) });
+                  ...(aside ? /** @type {HeldRowPart} */ ({ set_aside: facts.setAside.get(r.bundle_id) ?? null }) : /** @type {HeldRowPart} */ ({})),
+                  ...(vouched ? this.#standingOf(r.bundle_id, r.standing, facts.history.get(r.bundle_id) ?? null) : /** @type {HeldRowPart} */ ({})) });
     }
     return { ok: true, held: rows, state: list, sort: by, dir: way, limit: cap, truncated,
              next: truncated && last ? cursorOf([String(last.k0), String(last.k1), last.bundle_id]) : null };
@@ -3278,6 +3382,7 @@ export class Capture {
      capture of the document, `facts` what `#pageFacts` read for the page. */
   /** @param {HeldFirst | null} reg @param {HeldPageFacts} facts @returns {HeldCaptureFacts} */
   #captureFacts(reg, facts) {
+    /** @type {HeldCaptureFacts} */
     const none = { actor: null, retrieved: null, bytes: null };
     if (!reg || typeof reg.capture_sha !== "string") return none;
     const actor = facts.actor.get(reg.capture_sha);
