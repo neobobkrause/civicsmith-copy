@@ -34,6 +34,7 @@ function holdsScene() {
   const facts = affordancesOf(w.host, { record: w.record, membership: w.membership, actions: w.a, actionHolds: w.h,
     escalation: SILENT, conformance: SILENT, filings: SILENT, actionClocks: SILENT });
   const ask = (author = ALICE) => facts.affordanceFacts({ target: A, viewer: ALICE, identity: ALICE, author, by: "alice" });
+  /** @param {string} [author] */
   const offered = (author) => deriveActs(ask(author)).map((a) => a.id);
   return { w, ask, offered };
 }
@@ -42,13 +43,13 @@ test("R51 R14: an action's facts are asked through the reads its acts' refusals 
   const { w, ask } = holdsScene();
   const f = ask();
   assert.equal(f.ok, true);
-  assert.deepEqual(f.action.entries, { all: 2, sent: 1, received: 1, received_unmarked: 1 });
-  assert.equal(f.action.holds_in_place, 0);
-  assert.equal(f.action.request_for_comment, false);
+  assert.deepEqual(f.action?.entries, { all: 2, sent: 1, received: 1, received_unmarked: 1 });
+  assert.equal(f.action?.holds_in_place, 0);
+  assert.equal(f.action?.request_for_comment, false);
   w.mark(A, 1);
-  assert.equal(ask().action.entries.received_unmarked, 0, "a marked entry is counted marked");
+  assert.equal(ask().action?.entries?.received_unmarked, 0, "a marked entry is counted marked");
   assert.equal(w.h.actionHold({ target: A, ord: 1, hold: "in_place", reason: "preserving", viewer: ALICE, author: ALICE }).ok, true);
-  assert.equal(ask().action.holds_in_place, 1, "the hold at the entry is in place");
+  assert.equal(ask().action?.holds_in_place, 1, "the hold at the entry is in place");
   /* a type that is not an action carries none */
   w.docIn("INFO-2026-0001-d", w.project("alice"));
   const doc = affordancesOf(w.host).affordanceFacts({ target: "INFO-2026-0001-d", viewer: ALICE, identity: ALICE, author: ALICE, by: "alice" });
@@ -94,6 +95,7 @@ test("R51 R10 R20: a machine is offered none of the acts in MACHINE_REFUSALS, an
   assert.equal(w.h.actionHold({ target: A, ord: 1, hold: "in_place", reason: "preserving", viewer: ALICE, author: ALICE }).ok, true);
   const member = offered(), machine = offered(MACHINE);
   assert.deepEqual(machine.filter((id) => Object.hasOwn(MACHINE_REFUSALS, id)), []);
+  /** @type {{[op: string]: () => object}} each act, driven by a machine: its answer */
   const drive = {
     actionhold: () => w.h.actionHold({ target: A, hold: "in_place", reason: "r", viewer: ALICE, author: MACHINE }),
     actionholdrelease: () => w.h.actionHoldRelease({ target: A, ord: 1, reason: "r", viewer: ALICE, author: MACHINE }),
@@ -117,16 +119,20 @@ test("R51 R10 R20: a machine is offered none of the acts in MACHINE_REFUSALS, an
       assert.ok(member.includes(id), `a member is offered ${id}`);
     if (!Object.hasOwn(MACHINE_REFUSALS, id)) continue;
     assert.ok(!machine.includes(id), `a machine is not offered ${id}`);
-    assert.equal(act().reason, MACHINE_REFUSALS[id], id);
+    assert.equal(reasonOf(act()), MACHINE_REFUSALS[id], id);
   }
 });
+
+/** An answer's `reason`, as a read of the member gives it: absent (undefined) where the answer carries none.
+ *  @param {object} r @returns {unknown} */
+const reasonOf = (r) => ("reason" in r ? r.reason : undefined);
 
 /* The escalation acts (escalation R1, R9): over escalation's world, the action's facts asked of the real escalation and
    actions, conformance's stand-in answering a determination as `determinationRead` does. */
 function escScene() {
   const w = escSeeded();
   /* actions' `actionRead`, as the escalation fixture's own stand-in answers it from the action's document */
-  const actions = { actionRead: ({ id, viewer }) => {
+  const actions = { actionRead: /** @param {{id: string, viewer: string | null}} q */ ({ id, viewer }) => {
     const h = w.record.head(id);
     if (!h || !w.membership.inSight(id, viewer)) return { ok: false, reason: "NO_SUCH_BUNDLE" };
     const file = w.record.readFile(id, "bundle.md");
@@ -138,7 +144,7 @@ function escScene() {
       legs: basis.map((l) => (l !== null && typeof l === "object" && !Array.isArray(l) ? { target: l.target, kind: l.kind }
         : assert.fail("each of the action's basis legs is a map"))), correspondence: [], clock: [] };
   } };
-  const conformance = { determinationRead: ({ id }) => {
+  const conformance = { determinationRead: /** @param {{id: string}} q */ ({ id }) => {
     const d = w.determinations.get(id);
     return d ? { ok: true, id, project: d.project, live: !d.superseded_by, void: null, outcomes: d.outcomes } : { ok: false };
   } };
@@ -146,6 +152,7 @@ function escScene() {
     connections: { citesInto: () => ({ confirmed: [], severed: [] }) },
     actionHolds: { pressureFor: () => ({ ok: true, items: [] }), holdsOf: () => ({ ok: true, hold: null }) },
     filings: SILENT, actionClocks: SILENT });
+  /** @param {string} id @param {string} [who] */
   const offered = (id, who = "bob") => deriveActs(facts.affordanceFacts({ target: id, viewer: EV(who), identity: EV(who),
     author: EV(who), by: who })).map((a) => a.id);
   return { w, offered };

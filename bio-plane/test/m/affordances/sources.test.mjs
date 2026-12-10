@@ -17,8 +17,11 @@ import { JUSTIFICATION_REFUSALS, MACHINE_REFUSALS, RUNGS } from "../../../src/op
 import { word } from "../../../src/setup-words/index.mjs";
 
 const NO_EVIDENCE = [undefined, "", "   ", null];
+/** An act's answer is a refusal whose code is in JUSTIFICATION_REFUSALS.
+ *  @param {object | null | undefined} r the act's answer @param {string} label */
 const inFamily = (r, label) =>
-  assert.ok(r && r.ok === false && JUSTIFICATION_REFUSALS.includes(r.reason), `${label}: ${JSON.stringify(r).slice(0, 240)}`);
+  assert.ok(r && "ok" in r && r.ok === false && "reason" in r && typeof r.reason === "string" && JUSTIFICATION_REFUSALS.includes(r.reason),
+    `${label}: ${JSON.stringify(r).slice(0, 240)}`);
 
 /* A pulled knock with a secret, its source, and one disclosure on it: what the three acts are asked of. */
 const scene = async () => {
@@ -63,7 +66,9 @@ test("R19: sourceconsent, graded `reasoned` (N364), is refused without its evide
 test("R19: sourceconsentwithdraw, graded `reversible` (K558), asks no reason and is taken back by a published act — a further sourceconsent restores the standing it lowered", async () => {
   const { w, source, entry } = await scene();
   assert.equal(RUNGS.sourceconsentwithdraw, "reversible");
-  const standing = (at) => w.s.publishableAt({ source, audience: "group", at }).entries.some((e) => e.entry === entry && e.basis === "consent");
+  /** @param {string | null} at */
+  const standing = (at) => w.s.publishableAt({ source, audience: "group", at }).entries
+    .some(/** @param {{entry: unknown, basis: unknown}} e a publishable entry */ (e) => e.entry === entry && e.basis === "consent");
   assert.equal(w.s.recordConsent({ source, entry, audience: "group", evidence: "in writing", by: "bob" }).ok, true);
   w.tick();
   assert.equal(standing(null), true);
@@ -121,13 +126,17 @@ test("R19: reattest, graded `attested`, asks the timestamp authority for a fresh
   const bytes = new TextEncoder().encode("the captured page");
   const d = sha(bytes);
   b.held.set(`bio/captures/${d}`, bytes);
+  /** @param {{body?: Uint8Array | null}} init the request's init */
   const over = (init) => !!init.body && Buffer.from(init.body).includes(Buffer.from(d, "hex"));
-  const net = network((url, init) => (over(init) ? new Response(granted(d)) : new Response("", { status: 500 })));
+  const net = network(/** @param {string} url @param {{body?: Uint8Array | null}} init */ (url, init) => (over(init) ? new Response(granted(d)) : new Response("", { status: 500 })));
   let r;
   try { r = await f.c.reattest({ captureSha: d, by: "m1" }); } finally { net.restore(); }
   assert.equal(r.ok, true, JSON.stringify(r).slice(0, 300));
+  if (!("late_attestations" in r)) assert.fail(JSON.stringify(r).slice(0, 300));
   assert.ok(net.seen.length >= 1 && net.seen.every((x) => over(x.init)), "the authority is asked, each time over this digest");
   assert.deepEqual(r.late_attestations.map((o) => [o.kind, o.ok, o.late]), [["timestamp", true, true]]);
-  assert.equal(r.late_attestations[0].proves, word("capture.text.proves_bytes_existed", { at: String(r.late_attestations[0].at) }));
+  const late = r.late_attestations[0];
+  if (!late) assert.fail("the late attestation is held");
+  assert.equal(late.proves, word("capture.text.proves_bytes_existed", { at: String(late.at) }));
   assert.deepEqual([r.attested, r.attestation.over, r.attestation.kind], [true, d, "rfc3161"]);
 });
