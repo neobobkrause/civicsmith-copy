@@ -144,7 +144,11 @@ export async function livefire(env, storeName, { capacity = false, viewer = null
   /** @param {string} name @param {unknown} got @param {unknown} want @param {string} [note] @returns {boolean} */
   const assert = (name, got, want, note) => {
     const ok = JSON.stringify(got) === JSON.stringify(want);
-    A.push({ name, ok, ...(ok ? {} : { want, got }), ...(note ? { note } : {}) });
+    /** @type {Assertion} */
+    const a = { name, ok };
+    if (!ok) { a.want = want; a.got = got; }
+    if (note) a.note = note;
+    A.push(a);
     return ok;
   };
 
@@ -351,6 +355,10 @@ export async function livefire(env, storeName, { capacity = false, viewer = null
      one asserting `failing` NAMES it, and no second variable moves to confuse the reading. A verdict
      chained off `failing.length` would flip to `pass` under that arm and refute nothing. */
   const verdict = A.every((a) => a.ok) && r2.ok ? "pass" : "fail";
+  /** @type {{[key: string]: unknown}} */
+  const storeState = { ...stats };
+  storeState.danglingRefs = dang.dangling.length;
+  storeState.wholeStorePassMs = wholeMs;
   return {
     ok: true,
     verdict,
@@ -360,7 +368,7 @@ export async function livefire(env, storeName, { capacity = false, viewer = null
     summary: `${passed}/${A.length} assertions passed`,
     assertions: A,
     r2,
-    storeState: { ...stats, danglingRefs: dang.dangling.length, wholeStorePassMs: wholeMs },
+    storeState,
     note: localize("instance-setup.livefire.confined_to_the_scratch_namespace", "Confined to the scratch namespace. Live state is unreachable from this token class."),
   };
 }

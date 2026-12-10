@@ -113,6 +113,9 @@ const MEMBER_VERSION_WAIT_MS = 4000;
  * @typedef {{report: MemberReport, body: MemberVersionAnswer | null}} MemberAsk */
 /** Each fleet member's state, by the member's name; the runner's names the member it was read through (`via`).
  * @typedef {{[member: string]: MemberReport & {via?: string}}} FleetVersions */
+/** What a caught value says of itself: its `message` where it has one that is truthy, else the value as caught.
+ * @param {unknown} e the value caught @returns {unknown} */
+const caughtReason = (e) => e && /** @type {{message?: unknown}} the value caught */ (e).message || e;
 /** Whether a binding is one this module can ask: a value with a `fetch` to call.
  * @param {unknown} b @returns {b is MemberBinding} */
 const isMemberBinding = (b) => !!b && (typeof b === "object" || typeof b === "function") && "fetch" in b && typeof b.fetch === "function";
@@ -137,7 +140,7 @@ async function askMemberVersion(env, member, binding) {
       return { report: { binding, state: "MISNAMED", name: typeof j.name === "string" ? j.name : null, version: j.version }, body: null };
     return { report: { binding, state: "SERVING", version: j.version }, body: j };
   } catch (e) {
-    return { report: { binding, state: "SILENT", why: String(e && /** @type {{message?: unknown}} the value caught */ (e).message || e).slice(0, 200) }, body: null };
+    return { report: { binding, state: "SILENT", why: String(caughtReason(e)).slice(0, 200) }, body: null };
   } finally { clearTimeout(timer); }
 }
 
@@ -1407,7 +1410,7 @@ export class InstanceSetup {
      are its own, each read through a cast at `#one`/`#rows` (its own channel). */
   /** @import { Refusal as CoreRefusal } from "./record-core/index.mjs" */
   /** @import { NotAnAdmin as RosterNotAnAdmin } from "./member-roster/index.mjs" */
-  /** @import { EntityByIdentifierAnswer as EntitiesHolderAnswer } from "./entities/index.mjs" */
+  /** @import { EntityByIdentifierAnswer as EntitiesHolderAnswer, CreateEntityArgs } from "./entities/index.mjs" */
   /** @import { AdmitAnswer as GovernorAdmitAnswer } from "./host-governor/index.mjs" */
   /** @import { Parse as LegistarParse, LegistarRow as LegistarReadRow } from "../../legistar-reader/index.mjs" */
   /** @import { SchemeId as JurisSchemeId, IdentifierScheme as JurisScheme,
@@ -1489,7 +1492,7 @@ export class InstanceSetup {
     this.migrate();
     /** @type {StartReport} */
     const out = { ok: true, started: true };
-    out.purge = this.#record().declareTable("instance-setup", INSTANCE_SETUP_TABLE_DECLARATIONS.map((t) => ({ ...t })));
+    out.purge = this.#record().declareTable("instance-setup", INSTANCE_SETUP_TABLE_DECLARATIONS.map(/** @returns {string | TableEntry} */ (t) => ({ ...t })));
     out.fact = this.#promotion().registerFact("producingGroup", "instance-setup", () => this.producingGroup());
     out.consumer = this.#scheduler().register("instance-setup", { name: "group-domain-recheck", key: "groupdomain",
       due: () => this.groupDomainWake(), wake: () => this.groupDomainWake(), tick: () => this.groupDomainTick() });
@@ -1497,9 +1500,9 @@ export class InstanceSetup {
     out.updateCheck = this.#scheduler().register("instance-setup", { name: "update-check", key: "updatecheck",
       due: () => this.updateCheckWake(), wake: () => this.updateCheckWake(), tick: (now) => this.updateCheckTick(now) });
     try { out.slot = { minute: this.#checkMinute() }; }   /* the group's minute of the day is drawn at its first start and kept */
-    catch (e) { out.slot = { drawn: false, detail: localize("instance-setup.setup.the_minute_of_the_day", "the minute of the day could not be drawn: {reason}", { reason: String(String(e && /** @type {{message?: unknown}} the value it caught */ (e).message || e).slice(0, 200)) }) }; }
+    catch (e) { out.slot = { drawn: false, detail: localize("instance-setup.setup.the_minute_of_the_day", "the minute of the day could not be drawn: {reason}", { reason: String(String(caughtReason(e)).slice(0, 200)) }) }; }
     try { out.running = this.#recordRunning(); }
-    catch (e) { out.running = { recorded: false, detail: localize("instance-setup.setup.the_running_release_could_not", "the running release could not be recorded: {reason}", { reason: String(String(e && /** @type {{message?: unknown}} the value it caught */ (e).message || e).slice(0, 200)) }) }; }
+    catch (e) { out.running = { recorded: false, detail: localize("instance-setup.setup.the_running_release_could_not", "the running release could not be recorded: {reason}", { reason: String(String(caughtReason(e)).slice(0, 200)) }) }; }
     out.compute = this.#capture().on("compute", "instance-setup",
       (m) => this.recordRuntimeObservation({ metric: m && m.metric, ms: m && m.value, detail: m && m.detail,
                                             unit: unitOfMetric(m && m.metric) }));
@@ -1510,13 +1513,13 @@ export class InstanceSetup {
       /* R50: at setup, the offices the profiles just recorded name are seeded (the machine's act, DEC-52). */
       if (out.profiles && out.profiles.recorded === true) {
         try { out.offices = this.officesSeed({ boot: true }); }
-        catch (e) { out.offices = { ok: false, detail: localize("instance-setup.setup.the_offices_could_not_be", "the offices could not be seeded at setup: {reason}", { reason: String(String(e && /** @type {{message?: unknown}} the value it caught */ (e).message || e).slice(0, 200)) }) }; }
+        catch (e) { out.offices = { ok: false, detail: localize("instance-setup.setup.the_offices_could_not_be", "the offices could not be seeded at setup: {reason}", { reason: String(String(caughtReason(e)).slice(0, 200)) }) }; }
       }
     }
     /* R62: at each start, with a place named, the profiles that arrived for it; and once, the read `queue-producers`
        raises the administrators' one Status item from (its R38), read as the plane. */
     try { out.places = this.#comparePlaces(); }
-    catch (e) { out.places = { compared: false, detail: localize("instance-setup.setup.the_place_could_not_be", "the place could not be compared: {reason}", { reason: String(String(e && /** @type {{message?: unknown}} the value it caught */ (e).message || e).slice(0, 200)) }) }; }
+    catch (e) { out.places = { compared: false, detail: localize("instance-setup.setup.the_place_could_not_be", "the place could not be compared: {reason}", { reason: String(String(caughtReason(e)).slice(0, 200)) }) }; }
     out.arrivals = this.#registerArrivals();
     out.identity = this.#registerIdentity();
     out.language = this.#registerLanguage();
@@ -1535,7 +1538,7 @@ export class InstanceSetup {
     const qp = this.#queueProducers();
     if (!qp || typeof qp.registerPlaceArrivals !== "function") return { ok: false, detail: "no producers to register with" };
     try { return qp.registerPlaceArrivals(({ viewer = null } = {}) => this.placeArrivals({ viewer })); }
-    catch (e) { return { ok: false, detail: String(e && /** @type {{message?: unknown}} the value it caught */ (e).message || e).slice(0, 200) }; }
+    catch (e) { return { ok: false, detail: String(caughtReason(e)).slice(0, 200) }; }
   }
 
   /* R78 (T45; K2832; public-read R34): registered once at start as public-read's group-identity source, its door
@@ -1547,10 +1550,10 @@ export class InstanceSetup {
   #registerIdentity() {
     /** @type {PublicRead | null} */
     let pr = null;
-    try { pr = this.#publicRead(); } catch (e) { return { ok: false, detail: localize("instance-setup.setup.public_read_could_not_be", "public-read could not be reached: {reason}", { reason: String(String(e && /** @type {{message?: unknown}} the value it caught */ (e).message || e).slice(0, 200)) }) }; }
+    try { pr = this.#publicRead(); } catch (e) { return { ok: false, detail: localize("instance-setup.setup.public_read_could_not_be", "public-read could not be reached: {reason}", { reason: String(String(caughtReason(e)).slice(0, 200)) }) }; }
     if (!pr || typeof pr.registerGroupIdentity !== "function") return { ok: false, detail: "no public-read to register with" };
     try { return pr.registerGroupIdentity({ identity: () => this.groupIdentityPublic() }); }
-    catch (e) { return { ok: false, detail: String(e && /** @type {{message?: unknown}} the value it caught */ (e).message || e).slice(0, 200) }; }
+    catch (e) { return { ok: false, detail: String(caughtReason(e)).slice(0, 200) }; }
   }
 
   /** R1: THE ONE READER — the recorded slug, or null. It reads the store and nothing else, never `env`.
@@ -1593,15 +1596,17 @@ export class InstanceSetup {
    *  @returns {InstanceGroupPublic} */
   instanceGroupPublic() {
     const slug = this.producingGroup();
-    return slug ? { ok: true, group: slug } : { ok: true, group: null, detail: NO_GROUP_RECORDED };
+    if (slug) return { ok: true, group: slug };
+    return { ok: true, group: null, detail: NO_GROUP_RECORDED };
   }
 
   /** R4's answer: the group recorded by the seed, or its refusal (`GROUP_ALREADY_RECORDED` names what is held).
    *  @typedef {{ok: true, group: string, recorded_at: string, source: "seed", recorded_by: string | null, note: string}
    *          | SetupRefusal<"GROUP_SLUG_MALFORMED">
    *          | (SetupRefusal<"GROUP_ALREADY_RECORDED"> & {group: string, recorded_at: string, source: string})} InstanceGroupSeedAnswer */
+  /** `instanceGroupSeed`'s argument: the slug asked, and the stamped author. @typedef {{slug?: unknown, author?: unknown}} GroupSeedArgs */
   /** R4, op=instancegroupseed: DECISION (b), the root of trust's one act. The control plane stamps `author`.
-   *  @param {{slug?: unknown, author?: unknown}} [args] the slug asked, and the stamped author
+   *  @param {GroupSeedArgs} [args] the slug asked, and the stamped author
    *  @returns {InstanceGroupSeedAnswer} */
   instanceGroupSeed({ slug = null, author = null } = {}) {
     const s = typeof slug === "string" ? slug.trim() : "";
@@ -1696,8 +1701,9 @@ export class InstanceSetup {
   /** R6's answer: the display name set, with its history; or the gate's refusal, or `GROUP_DISPLAY_NAME_MALFORMED`.
    *  @typedef {{ok: true, display_name: string, set_at: string, set_by: string | null, history: IdentityEntry[], note: string}
    *          | GroupIdentityRefusal | SetupRefusal<"GROUP_DISPLAY_NAME_MALFORMED">} GroupNameSetAnswer */
+  /** `groupNameSet`'s argument: the name asked, and the stamp. @typedef {{name?: unknown, by?: string | null}} GroupNameSetArgs */
   /** R6, op=groupnameset — §7 point 2. `by` is the control plane's stamp.
-   *  @param {{name?: unknown, by?: string | null}} [args] @returns {GroupNameSetAnswer} */
+   *  @param {GroupNameSetArgs} [args] @returns {GroupNameSetAnswer} */
   groupNameSet({ name = null, by = null } = {}) {
     const gate = this.#groupIdentityGate(by);
     if (gate) return gate;
@@ -1721,10 +1727,11 @@ export class InstanceSetup {
    *  @typedef {({ok: true, domain: string, set_at: string, set_by: string | null, instance_address: string | null,
    *             check: DomainCheck | null, shown_publicly: boolean, history: IdentityEntry[]} & WellKnownAnswer)
    *          | GroupIdentityRefusal | SetupRefusal<"GROUP_DOMAIN_MALFORMED">} GroupDomainSetAnswer */
+  /** `groupDomainSet`'s argument: the domain asked, the stamp, and the request's origin. @typedef {{domain?: unknown, by?: string | null, origin?: unknown}} GroupDomainSetArgs */
   /** R7, op=groupdomainset — §7 point 3. `by` and `origin` are the control plane's stamps: `origin` is the address the
    *  administrator's session reached, which the domain's well-known file must name. Recorded, checked at once (R8),
    *  and the scheduler armed for the re-check (R9; scheduler R9: a later producer arms itself).
-   *  @param {{domain?: unknown, by?: string | null, origin?: unknown}} [args] @returns {Promise<GroupDomainSetAnswer>} */
+   *  @param {GroupDomainSetArgs} [args] @returns {Promise<GroupDomainSetAnswer>} */
   async groupDomainSet({ domain = null, by = null, origin = null } = {}) {
     const gate = this.#groupIdentityGate(by);
     if (gate) return gate;
@@ -1789,7 +1796,7 @@ export class InstanceSetup {
     /** @type {GovernorAdmitAnswer | {admitted: false, reason: string}} */
     let g;
     try { g = this.#governor().governorAdmit({ host: domain }); }
-    catch (e) { g = { admitted: false, reason: localize("instance-setup.setup.the_governor_did_not_answer", "the governor did not answer ({reason})", { reason: String(String(e && /** @type {{message?: unknown}} the value it caught */ (e).message || e).slice(0, 120)) }) }; }
+    catch (e) { g = { admitted: false, reason: localize("instance-setup.setup.the_governor_did_not_answer", "the governor did not answer ({reason})", { reason: String(String(caughtReason(e)).slice(0, 120)) }) }; }
     if (!g || !g.admitted)
       return { verdict: "undetermined", status: null,
                detail: word("instance-setup.domain.detail.held", { domain, reason: String(g && g.reason) }) };
@@ -1864,13 +1871,15 @@ export class InstanceSetup {
     const last = dom ? this.#domainLatestCheck(dom.value) : null;
     /* THE VERDICT GATE: the one line that decides whether a claimed domain reaches a stranger. */
     const verified = !!(slug && dom && last && last.verdict === "verified");
-    return { ok: true, group: slug,
-             display_name: slug && name ? name.value : null,
-             domain: verified ? dom.value : null,
-             domain_verified_at: verified ? last.checked_at : null,
-             /* R84: whether the group has a logo set; its bytes are served at /app/assets/group-logo. */
-             logo: this.#logoCurrent() !== null,
-             ...(slug ? {} : { detail: NO_GROUP_RECORDED }) };
+    /** @type {GroupIdentityPublic} */
+    const out = { ok: true, group: slug,
+                  display_name: slug && name ? name.value : null,
+                  domain: verified ? dom.value : null,
+                  domain_verified_at: verified ? last.checked_at : null,
+                  /* R84: whether the group has a logo set; its bytes are served at /app/assets/group-logo. */
+                  logo: this.#logoCurrent() !== null };
+    if (!slug) out.detail = NO_GROUP_RECORDED;
+    return out;
   }
 
   /** R11's answer: R10's, the display name recorded and its history, the domain claim (with its latest verdict and the
@@ -1935,11 +1944,12 @@ export class InstanceSetup {
   /** R77's answer: the stake recorded (null: cleared), by whom and when, and its history; or a refusal.
    *  @typedef {{ok: true, stake: string | null, set_by: string, set_at: string, history: StakeEntry[], note: string}
    *          | RosterNotAnAdmin | SetupRefusal<"STAKE_MALFORMED"> | CoreRefusal} DeclaredStakeSetAnswer */
+  /** `declaredStakeSet`'s argument: the stake asked, and the stamp. @typedef {{stake?: unknown, by?: unknown}} DeclaredStakeSetArgs */
   /** R77, op=declaredstakeset: an administrator records the group's declared stake, or clears it with `stake: null`.
    *  `by` is the control plane's stamp (R29). Refusals, each writing nothing: `NOT_AN_ADMIN` (a machine included);
    *  `STAKE_MALFORMED`. Recorded through record-core's `setSetting` with `by`, then appended with who and when; a refusal
    *  of `setSetting`'s is answered as it gave it.
-   *  @param {{stake?: unknown, by?: unknown}} [args] @returns {DeclaredStakeSetAnswer} */
+   *  @param {DeclaredStakeSetArgs} [args] @returns {DeclaredStakeSetAnswer} */
   declaredStakeSet({ stake = undefined, by = null } = {}) {
     const who = typeof by === "string" ? by.trim() : "";
     if (!who || isMachineIdentity(who) || !this.#isAdmin(who))
@@ -2047,11 +2057,12 @@ export class InstanceSetup {
 
   /** R85's answer: the languages now answered, by whom, and a note; or a refusal (`setSetting`'s as it gave it).
    *  @typedef {(GroupLanguagesAnswer & {set_by: string, note: string}) | RosterNotAnAdmin | LanguageRefusal | CoreRefusal} GroupLanguagesSetAnswer */
+  /** `groupLanguagesSet`'s argument: the languages asked, and the stamp. @typedef {{languages?: unknown, by?: unknown}} GroupLanguagesSetArgs */
   /** R85, op=grouplanguagesset: an administrator sets the languages, 1 to 20 tags `jurisdictions.isLocale` accepts, kept
    *  in their canonical form, in order, each once. `by` is the control plane's stamp (R29). Refusals, each writing
    *  nothing: `NOT_AN_ADMIN` (a machine included); `LANGUAGE_MALFORMED`. Recorded through `setSetting` with `by`; a
    *  refusal of `setSetting`'s is answered as it gave it.
-   *  @param {{languages?: unknown, by?: unknown}} [args] @returns {GroupLanguagesSetAnswer} */
+   *  @param {GroupLanguagesSetArgs} [args] @returns {GroupLanguagesSetAnswer} */
   groupLanguagesSet({ languages = undefined, by = null } = {}) {
     const who = typeof by === "string" ? by.trim() : "";
     if (!who || isMachineIdentity(who) || !this.#isAdmin(who))
@@ -2098,7 +2109,7 @@ export class InstanceSetup {
       return { ok: true, languages: out };
     } catch (e) {
       return { ok: false, reason: "STORE_DID_NOT_ANSWER", code: "STORE_DID_NOT_ANSWER",
-               detail: localize("instance-setup.setup.the_languages_could_not_be", "the languages could not be read ({reason}).", { reason: String(String(e && /** @type {{message?: unknown}} the value it caught */ (e).message || e).slice(0, 160)) }) };
+               detail: localize("instance-setup.setup.the_languages_could_not_be", "the languages could not be read ({reason}).", { reason: String(String(caughtReason(e)).slice(0, 160)) }) };
     }
   }
 
@@ -2148,7 +2159,8 @@ export class InstanceSetup {
       return { recorded: false, bound: true, why };
     }
     const set = core.setSetting("jurisdiction_profiles", unique, "bootstrap");
-    return set && set.ok ? { recorded: true, profiles: unique } : { recorded: false, bound: true, why: set && set.reason };
+    if (set && set.ok) return { recorded: true, profiles: unique };
+    return { recorded: false, bound: true, why: set && set.reason };
   }
 
   /** R12: an active profile with its name and what it covers, or, for an id no longer held, `held: false`.
@@ -2178,7 +2190,8 @@ export class InstanceSetup {
     /** @type {ActiveProfile[]} */
     const active = ids.map((id) => {
       const p = J.get(id);
-      return p ? { id, name: p.name, covers: p.covers } : { id, name: null, covers: null, held: false };
+      if (p) return { id, name: p.name, covers: p.covers };
+      return { id, name: null, covers: null, held: false };
     });
     /** @type {JurisCombination} */
     const combined = ids.length ? J.combine(ids) : { ok: true, conflicts: [] };
@@ -2221,7 +2234,7 @@ export class InstanceSetup {
         }
       }
     } catch (e) {
-      return { stage_findings: null, stage_findings_detail: word("instance-setup.profiles.detail.stages_unchecked", { why: String(e && /** @type {{message?: unknown}} the value it caught */ (e).message || e).slice(0, 160) }) };
+      return { stage_findings: null, stage_findings_detail: word("instance-setup.profiles.detail.stages_unchecked", { why: String(caughtReason(e)).slice(0, 160) }) };
     }
     return { stage_findings: out };
   }
@@ -2232,8 +2245,9 @@ export class InstanceSetup {
    *          | (SetupRefusal<"PROFILES_NOT_ADMIN"> & {by: unknown}) | SetupRefusal<"NOT_A_LIST">
    *          | (SetupRefusal<"UNKNOWN_PROFILE"> & {profiles: unknown[]}) | (SetupRefusal<"PROFILE_IS_TEST"> & {profiles: unknown[]})
    *          | CoreRefusal} ProfilesSetAnswer */
+  /** `profilesSet`'s argument: the profiles asked, and the stamp. @typedef {{profiles?: unknown, by?: unknown}} ProfilesSetArgs */
   /** R14, op=profilesset: replaces the list. `by` is the control plane's stamp of an administrator's own session.
-   *  @param {{profiles?: unknown, by?: unknown}} [args] @returns {ProfilesSetAnswer} */
+   *  @param {ProfilesSetArgs} [args] @returns {ProfilesSetAnswer} */
   profilesSet({ profiles = undefined, by = null } = {}) {
     /* DEC-49 REGION is-profiles-admin */
     if (typeof by !== "string" || !by || !this.#membership().isAdministrator(by))
@@ -2337,7 +2351,7 @@ export class InstanceSetup {
    *  and note, the source row the identifier rests on (`row`, and `source`, kept in the ledger as JSON), and an
    *  organisation's sector and forum kind.
    *  @typedef {{p: Profile, ident: JurisSchemeId, kind: string, label: unknown, note: string, row: string,
-   *             source: {readonly [field: string]: unknown}, sector?: string, forumKind?: string}} SeedEntityAsk */
+   *             source: object, sector?: string, forumKind?: string}} SeedEntityAsk */
   /** @param {SeedEntityAsk} ask @returns {SeedOutcome} */
   #seedEntity({ p, ident, kind, label, note, row, source, sector, forumKind }) {
     const why = InstanceSetup.#identWhy(p, ident, kind);
@@ -2358,8 +2372,11 @@ export class InstanceSetup {
     /** @type {string | null | undefined} */
     let entityId = mine ? mine.entity_id : null;
     if (!entityId) {
-      const made = E.createEntity({ kind, label, note, declaredBy: SEED_MACHINE, ...(sector ? { sector } : {}),
-                                    ...(forumKind ? { forum_kind: forumKind } : {}) });
+      /** @type {CreateEntityArgs} */
+      const ask = { kind, label, note, declaredBy: SEED_MACHINE };
+      if (sector) ask.sector = sector;
+      if (forumKind) ask.forum_kind = forumKind;
+      const made = E.createEntity(ask);
       if (!made || made.ok !== true) return { state: "unseeded", why: word("setup.why.registry_refused_entity", { made: String(made && (made.reason || made.detail)) }) };
       entityId = made.entity_id;
       this.#ledgerEntity(ident, entityId, kind, label, source);
@@ -2374,7 +2391,7 @@ export class InstanceSetup {
     return { state: "already" in id && id.already ? "already" : "seeded", entity_id: entityId };
   }
   /** @param {JurisSchemeId} ident @param {string | undefined} entityId @param {string} kind @param {unknown} label
-   *  @param {{readonly [field: string]: unknown}} source @returns {void} */
+   *  @param {object} source @returns {void} */
   #ledgerEntity(ident, entityId, kind, label, source) {
     this.#db().exec(`INSERT INTO seed_entities (scheme, id, entity_id, kind, label, source, seeded_at) VALUES (?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT(scheme, id) DO NOTHING`, ident.scheme, ident.id, entityId, kind, label, JSON.stringify(source), this.#iso());
@@ -2390,8 +2407,8 @@ export class InstanceSetup {
     const held = /** @type {{line_id: string} | null} this module's own row */ (
       this.#one(`SELECT line_id FROM seed_lines WHERE key = ?`, key));
     if (held) return { state: "already", line_id: held.line_id };
-    const r = this.#lines().recordLine({ kind, from, to, ...(capacity ? { capacity } : {}), ...(valid ? { valid } : {}),
-                                         basis, by: SEED_MACHINE });
+    const ask = { kind, from, to, ...(capacity ? { capacity } : {}), ...(valid ? { valid } : {}), basis, by: SEED_MACHINE };
+    const r = this.#lines().recordLine(ask);
     /* lines states no answer of its own yet: each member is read only where it is (a read of one absent is undefined) */
     if (!r || !("ok" in r) || r.ok !== true)
       return { state: "unseeded", why: word("setup.why.lines_refused", { r: String(r && (("reason" in r ? r.reason : undefined) || ("detail" in r ? r.detail : undefined))) }) };
@@ -2415,11 +2432,12 @@ export class InstanceSetup {
    *  @typedef {{ok: true, seeded: SeedItem[], already: SeedItem[], unseeded: SeedItem[], by: string | null, detail?: string,
    *             forums?: ForumListed[], counts?: {seeded: number, already: number, unseeded: number}}} OfficesSeeded */
   /** @typedef {OfficesSeeded | RosterNotAnAdmin} OfficesSeedResult */
+  /** `officesSeed`'s argument: the stamp, and whether it is the machine's act at setup. @typedef {{by?: string | null, boot?: boolean}} OfficesSeedArgs */
   /** R50, op=officesseed: each office the active profiles name (jurisdictions R24) seeded as an `office`, its body as a
    *  `body`, each under the profile's identifier for it, with `post_in` from the office to its body and `part_of` from
    *  the body to the organisation the profile names it within. An administrator's act (`by`, the control plane's stamp);
    *  at setup the boot runs it once after R13 (`boot: true`). Answers what was seeded, already held, and could not be.
-   *  @param {{by?: string | null, boot?: boolean}} [args] `by` the control plane's stamp; `boot` true at setup, the machine's act
+   *  @param {OfficesSeedArgs} [args] `by` the control plane's stamp; `boot` true at setup, the machine's act
    *  @returns {OfficesSeedResult} */
   officesSeed({ by = null, boot = false } = {}) {
     if (!boot && (typeof by !== "string" || !by || !this.#membership().isAdministrator(by)))
@@ -2439,7 +2457,7 @@ export class InstanceSetup {
         const role = cp && typeof cp.role === "string" ? cp.role.trim() : "";
         const body = cp && typeof cp.body === "string" ? cp.body.trim() : "";
         const where = { profile, entry, role, body };
-        /** @type {{office?: unknown, body?: unknown}} */
+        /** @type {{readonly office?: unknown, readonly body?: unknown}} */
         const ids = cp && cp.ids && typeof cp.ids === "object" ? cp.ids : {};
         const officeId = InstanceSetup.#ident(ids.office), bodyId = InstanceSetup.#ident(ids.body);
         const source = { profile, entry };
@@ -2539,7 +2557,7 @@ export class InstanceSetup {
       if (!firstIdent) {
         /** @type {SeedOutcome} */
         const r = { state: "unseeded", why: word("setup.why.profile_names_identifier", { what: "forum", field: "ids" }) };
-        put(r, where); listed.push({ ...where, state: r.state, why: r.why });
+        put(r, where); listed.push({ what: where.what, label: where.label, forum_kind: where.forum_kind, state: r.state, why: r.why });
         continue;
       }
       /** @param {JurisSchemeId} id @returns {HeldActive} */
@@ -2565,7 +2583,11 @@ export class InstanceSetup {
         else if (!("already" in got && got.already) && r.state === "already") r = { state: "seeded", entity_id: r.entity_id };
       }
       put(r, { ...where, ident: firstIdent });
-      listed.push({ ...where, state: r.state, ...(r.entity_id ? { entity_id: r.entity_id } : {}), ...(r.why ? { why: r.why } : {}) });
+      /** @type {ForumListed} */
+      const item = { what: where.what, label: where.label, forum_kind: where.forum_kind, state: r.state };
+      if (r.entity_id) item.entity_id = r.entity_id;
+      if (r.why) item.why = r.why;
+      listed.push(item);
     }
     return listed;
   }
@@ -2686,7 +2708,8 @@ export class InstanceSetup {
    *  @typedef {{profile: string, entry: string, role: string, body: string, form: string,
    *             bodies: {BodyId: unknown, name: unknown}[], why?: string}} SeatMatch */
   /** R52: a seat whose holder is not recorded, and why (`person` and `seat` the entities, where they were seeded).
-   *  @typedef {{OfficeRecordId: unknown, BodyId: unknown, PersonId: unknown, why: string, person?: string, seat?: string}} HolderUndetermined */
+   *  @typedef {{readonly OfficeRecordId: unknown, readonly BodyId: unknown, readonly PersonId: unknown, readonly why: string,
+   *             readonly person?: string, readonly seat?: string}} HolderUndetermined */
   /** R51, R52's answer: the matches and the profile bodies not matched; each item seeded, already held and not seeded;
    *  the seats whose holders are not recorded; the matched bodies Legistar holds no office record for; the persons
    *  Legistar lists under more than one id; who seeded them; with no profile active, why (`detail`); the office records'
@@ -2694,24 +2717,25 @@ export class InstanceSetup {
    *  @typedef {{ok: true, matches: SeatMatch[], unmatched: BodyMatch[], seeded: SeedItem[], already: SeedItem[],
    *             unseeded: SeedItem[], holders_undetermined: HolderUndetermined[],
    *             bodies_without_records: {BodyId: unknown, body: string, why: string}[],
-   *             same_names: {PersonId: unknown, name: unknown, same_name_as: unknown[]}[], by: string, detail?: string,
-   *             records?: {pages: number, complete: boolean, conflicts: unknown[], refused: unknown[], why?: string},
+   *             same_names: {PersonId: unknown, name: unknown, same_name_as: readonly unknown[]}[], by: string, detail?: string,
+   *             records?: {pages: number, complete: boolean, conflicts: readonly unknown[], refused: readonly unknown[], why?: string},
    *             counts?: {matched: number, unmatched: number, seeded: number, already: number, unseeded: number,
    *                       holders_undetermined: number}}} SeatsSeeded */
   /** R51, R52's answer, or a refusal.
    *  @typedef {SeatsSeeded | RosterNotAnAdmin | (SetupRefusal<"SEED_CAPTURE_UNREADABLE"> & {endpoint: string, capture?: string})
    *          | (SetupRefusal<"SEED_CAPTURE_NOT_LEGISTAR"> & {endpoint: string, capture: string})} SeatsSeedResult */
+  /** `seatsSeed`'s argument: each capture's sha, and the stamp. @typedef {{bodies?: unknown, persons?: unknown, officerecords?: unknown, by?: unknown}} SeatsSeedArgs */
   /** R51, R52, op=seatsseed: from held captures of the client's `bodies`, `persons` and `officerecords` (each a sha, the
    *  office records one or more pages), the profile bodies matched to Legistar bodies (R51), each match's `BodyId`s held
    *  on the body entity, and each seat on a matched body seeded with its holder (R52). An administrator's act.
-   *  @param {{bodies?: unknown, persons?: unknown, officerecords?: unknown, by?: unknown}} [args] each capture's sha (the
+   *  @param {SeatsSeedArgs} [args] each capture's sha (the
    *    office records' one or a list), and `by`, the control plane's stamp
    *  @returns {Promise<SeatsSeedResult>} */
   async seatsSeed({ bodies = null, persons = null, officerecords = null, by = null } = {}) {
     if (typeof by !== "string" || !by || !this.#membership().isAdministrator(by))
       return notAnAdmin(by ?? null, localize("instance-setup.setup.what_seeding_seats", "seeding the seats Legistar records"));
     const active = this.#activeProfiles();
-    /** @type {{bodies: unknown[], persons: unknown[], officerecords: unknown[]}} */
+    /** @type {{[endpoint: string]: unknown[]}} */
     const want = { bodies: [bodies], persons: [persons], officerecords: Array.isArray(officerecords) ? officerecords : [officerecords] };
     /** @type {{[endpoint: string]: SeedPage[]}} */
     const parsed = {};
@@ -2737,7 +2761,7 @@ export class InstanceSetup {
           /** @type {JurisVocabulary} */
           const vocabulary = Object.assign({}, ...active.map(({ p }) => p.vocabulary || {}));
           one = legistarParse({ locator: cap.locator, text: cap.text, at: cap.at ?? null, view: { vocabulary } });
-        } catch (e) { one = { why: String(e && /** @type {{message?: unknown}} the value it caught */ (e).message || e) }; }
+        } catch (e) { one = { why: String(caughtReason(e)) }; }
         /* a parse carries no `why` and the caught one no `endpoint`: each is read only where it is (a read of one absent
            is undefined, which fails the same test) */
         if (!one || ("why" in one && one.why) || !("endpoint" in one) || one.endpoint !== endpoint)
@@ -2793,8 +2817,8 @@ export class InstanceSetup {
           /* `#identWhy` above found the scheme's systems, so the read below meets one */
           const got = this.#entities().addIdentifier({ entityId: office.body_entity, scheme: ident.scheme, id: ident.id, by: SEED_MACHINE,
                                                        basis: { system: sch.systems?.[0], row: `legistar:body:${b.BodyId}` } });
-          r = got && got.ok === true ? { state: "already" in got && got.already ? "already" : "seeded", entity_id: office.body_entity }
-            : { state: "unseeded", why: word("setup.why.registry_refused_identifier_2", { got: String(got && (got.reason || got.detail)) }) };
+          if (got && got.ok === true) r = { state: "already" in got && got.already ? "already" : "seeded", entity_id: office.body_entity };
+          else r = { state: "unseeded", why: word("setup.why.registry_refused_identifier_2", { got: String(got && (got.reason || got.detail)) }) };
           if (r.state !== "unseeded") {
             this.#ledgerEntity(ident, office.body_entity, "body", m.body, { capture: bodiesCap.sha, row: b.source });
             seatBodies.set(b.BodyId, { entity: office.body_entity, p, profile: m.profile, label: m.body, ident,
@@ -2810,8 +2834,8 @@ export class InstanceSetup {
     for (const r of personsCap.rows) people.set(r.facts.PersonId, r);
     const records = legistarPages(recordPages);
     const recRows = Array.isArray(records.rows) ? records.rows : [];
-    out.records = { pages: records.pages, complete: records.complete, conflicts: records.conflicts, refused: records.refused,
-                    ...(records.why ? { why: records.why } : {}) };
+    out.records = { pages: records.pages, complete: records.complete, conflicts: records.conflicts, refused: records.refused };
+    if (records.why) out.records.why = records.why;
     /** @param {LegistarReadRow} row */
     const pageOf = (row) => recordPages.find((pg) => pg.rows.includes(row)) || recordPages[0];
     /** @type {Set<unknown>} */
@@ -2840,7 +2864,7 @@ export class InstanceSetup {
                            to: sb.entity, basis: basis({ from: seatIdent, to: sb.ident }) }), { what: "seat_on", ...where });
       const pr = people.get(f.PersonId);
       if (!Number.isInteger(f.PersonId) || !pr) {
-        out.holders_undetermined.push({ ...where, why: Number.isInteger(f.PersonId)
+        out.holders_undetermined.push({ OfficeRecordId: where.OfficeRecordId, BodyId: where.BodyId, PersonId: where.PersonId, why: Number.isInteger(f.PersonId)
           ? word("setup.why.persons_capture_holds", { person_id: String(f.PersonId) }) : word("setup.why.office_record_names") });
         continue;
       }
@@ -2868,7 +2892,8 @@ export class InstanceSetup {
       /* no capacity is none of the capacities, as `includes` answers it */
       const capacity = map && map.capacity !== undefined && LINE_CAPACITIES.includes(map.capacity) ? map.capacity : null;
       if (!capacity) {
-        out.holders_undetermined.push({ ...where, person: person.entity_id, seat: seat.entity_id,
+        out.holders_undetermined.push({ OfficeRecordId: where.OfficeRecordId, BodyId: where.BodyId, PersonId: where.PersonId,
+          person: person.entity_id, seat: seat.entity_id,
           why: word("setup.why.profile_maps_capacity", { member_type: String(JSON.stringify(memberType)), body: sb.organisation ? ` on ${sb.organisation}` : ` ${word("setup.why.body")}` }) });
         continue;
       }
@@ -2944,7 +2969,7 @@ export class InstanceSetup {
     try { return this.#aiAccounts().aiKeptAway(); }
     catch (e) {
       return { ok: false, reason: "STORE_DID_NOT_ANSWER", code: "STORE_DID_NOT_ANSWER",
-               detail: localize("instance-setup.setup.whether_your_team_keeps_its", "whether your team keeps its material away from every assistant did not answer ({reason}), so no ask is put to an assistant and no run starts.", { reason: String(String(e && /** @type {{message?: unknown}} the value caught */ (e).message || e)
+               detail: localize("instance-setup.setup.whether_your_team_keeps_its", "whether your team keeps its material away from every assistant did not answer ({reason}), so no ask is put to an assistant and no run starts.", { reason: String(String(caughtReason(e))
                  .slice(0, 160)) }) };
     }
   }
@@ -2956,10 +2981,11 @@ export class InstanceSetup {
    *         | SetupCodeRefusal | (SetupCodeRefusal & {member: string, by: unknown})} DisclosureShownAnswer
    */
 
+  /** `disclosureShown`'s argument: the member and version asked, and the stamp. @typedef {{member?: unknown, version?: unknown, by?: unknown}} DisclosureShownArgs */
   /** R54, op=disclosureshown: the disclosure was shown to `member` before they connected their own account (a reference
    *  set, or her own Claude subscription signed in: T46, N897 (3)). `by` is
    *  the control plane's stamp and must be that member's own session: no one records it on another's behalf.
-   *  @param {{member?: unknown, version?: unknown, by?: unknown}} [args] the request's `member` and `version`, `by` the stamp
+   *  @param {DisclosureShownArgs} [args] the request's `member` and `version`, `by` the stamp
    *  @returns {DisclosureShownAnswer} */
   disclosureShown({ member = null, version = null, by = null } = {}) {
     const m = typeof member === "string" ? member.trim() : "";
@@ -3061,9 +3087,10 @@ export class InstanceSetup {
       .some((x) => typeof x === "string" && termFold(x) === want);
   }
 
+  /** `placeWantedSet`'s argument: the name asked, and the stamp. @typedef {{name?: unknown, by?: unknown}} PlaceWantedSetArgs */
   /** R60, op=placewanted: an administrator names the place the group works in that no held profile covers, or clears
    *  it with `name: null`. `by` is the control plane's stamp (R29). Each set or clear is appended with who and when.
-   *  @param {{name?: unknown, by?: unknown}} [args] the request's `name` (null clears it), `by` the stamp
+   *  @param {PlaceWantedSetArgs} [args] the request's `name` (null clears it), `by` the stamp
    *  @returns {PlaceWantedSetAnswer} */
   placeWantedSet({ name = undefined, by = null } = {}) {
     if (typeof by !== "string" || !by || !this.#membership().isAdministrator(by))
@@ -3174,8 +3201,9 @@ export class InstanceSetup {
    * @typedef {{ok: true, language: string | null, set_at: string | null}} MemberLanguageState
    */
 
+  /** `memberLanguageSet`'s argument: the language asked, and the stamp. @typedef {{language?: unknown, by?: unknown}} MemberLanguageSetArgs */
   /** R64, op=memberlanguageset: `by` (the control plane's stamp) is the member, and nobody sets it for another.
-   *  @param {{language?: unknown, by?: unknown}} [args] the request's `language` (null clears it), `by` the stamp
+   *  @param {MemberLanguageSetArgs} [args] the request's `language` (null clears it), `by` the stamp
    *  @returns {MemberLanguageSetAnswer} */
   memberLanguageSet({ language = undefined, by = null } = {}) {
     const who = typeof by === "string" ? by.trim() : "";
@@ -3233,11 +3261,12 @@ export class InstanceSetup {
    *         | (SetupCodeRefusal & {by: unknown}) | SetupCodeRefusal} InfoLevelSetAnswer
    */
 
+  /** `infoLevelSet`'s argument: the level and `asked` asked, and the stamp. @typedef {{level?: unknown, asked?: unknown, by?: unknown}} InfoLevelSetArgs */
   /** R79, op=infolevelset: `by` (the control plane's stamp, R29) is the member, and nobody sets it for another. Refusals,
    *  each writing nothing: a missing or machine `by` `MACHINE_CANNOT_SET_INFO_LEVEL`; a `level` other than `prompt` or
    *  `pause`, or an `asked` other than absent, `true` or `false`, `INFO_LEVEL_UNKNOWN` (K2996). Each set is appended with
    *  when.
-   *  @param {{level?: unknown, asked?: unknown, by?: unknown}} [args] the request's `level` and `asked`, `by` the stamp
+   *  @param {InfoLevelSetArgs} [args] the request's `level` and `asked`, `by` the stamp
    *  @returns {InfoLevelSetAnswer} */
   infoLevelSet({ level = undefined, asked = undefined, by = null } = {}) {
     const who = typeof by === "string" ? by.trim() : "";
@@ -3297,7 +3326,7 @@ export class InstanceSetup {
   adminRecoveryStep({ viewer = null } = {}) {
     /** @param {string} what @param {unknown} e what was caught, or why the answer is unreadable @returns {StoreDidNotAnswer} */
     const silent = (what, e) => ({ ok: false, reason: "STORE_DID_NOT_ANSWER", code: "STORE_DID_NOT_ANSWER",
-      detail: localize("instance-setup.setup.what_did_not_answer_string", "{what} did not answer ({reason}), so whether the step is met is not known", { what: String(what), reason: String(String(e && /** @type {{message?: unknown}} the value caught */ (e).message || e).slice(0, 160)) }) });
+      detail: localize("instance-setup.setup.what_did_not_answer_string", "{what} did not answer ({reason}), so whether the step is met is not known", { what: String(what), reason: String(String(caughtReason(e)).slice(0, 160)) }) });
     const who = typeof viewer === "string" ? viewer.trim() : "";
     /** @type {boolean} */
     let admin;
@@ -3452,7 +3481,7 @@ export class InstanceSetup {
     try {
       const t = this.#translationsSvc();
       this.#languageRegistered = t.registerMemberLanguageRead(({ viewer = null } = {}) => this.memberLanguage({ viewer }));
-    } catch (e) { return { ok: false, detail: String(e && /** @type {{message?: unknown}} the value caught */ (e).message || e).slice(0, 200) }; }
+    } catch (e) { return { ok: false, detail: String(caughtReason(e)).slice(0, 200) }; }
     return this.#languageRegistered;
   }
 
@@ -3560,7 +3589,7 @@ export class InstanceSetup {
     /** @type {NoticeAsk} */
     let got;
     try { got = await this.#askNotice(); }
-    catch (e) { got = { outcome: "unreachable", detail: localize("instance-setup.setup.check_did_not_complete", "The check did not complete ({why}).", { why: String(e && /** @type {{message?: unknown}} the value caught */ (e).message || e).slice(0, 160) }) }; }
+    catch (e) { got = { outcome: "unreachable", detail: localize("instance-setup.setup.check_did_not_complete", "The check did not complete ({why}).", { why: String(caughtReason(e)).slice(0, 160) }) }; }
     this.#db().exec(`INSERT INTO update_checks (at, outcome, version, detail) VALUES (?, ?, ?, ?)`,
                    at, got.outcome, got.version ?? null, got.detail ? String(got.detail).slice(0, 300) : null);
     return { at, outcome: got.outcome, ...(got.version ? { version: got.version } : {}), ...(got.detail ? { detail: got.detail } : {}) };
@@ -3576,7 +3605,7 @@ export class InstanceSetup {
     /** @type {AdmitAnswer | {admitted: false, reason: string}} */
     let g;
     try { g = this.#governor().governorAdmit({ host }); }
-    catch (e) { g = { admitted: false, reason: localize("instance-setup.setup.the_governor_did_not_answer_2", "the governor did not answer ({reason})", { reason: String(String(e && /** @type {{message?: unknown}} the value caught */ (e).message || e).slice(0, 120)) }) }; }
+    catch (e) { g = { admitted: false, reason: localize("instance-setup.setup.the_governor_did_not_answer_2", "the governor did not answer ({reason})", { reason: String(String(caughtReason(e)).slice(0, 120)) }) }; }
     if (!g || !g.admitted)
       return { outcome: "unreachable", detail: word("instance-setup.updates.detail.held", { host, reason: String(g && g.reason) }) };
     if (g.wait_ms) await this.#sleep(g.wait_ms);
@@ -3720,14 +3749,15 @@ export class InstanceSetup {
     const count = (f) => { const n = read(f); return typeof n === "number" && Number.isInteger(n) && n >= 0 ? n : null; };
     /* R103: a signed-in viewer's own screen language (R64) and the stamp of the team's adoptions (`translations` R20), in the
        same answer so `bootstrap` makes one hop for both; a stamp that cannot be read is `null`, never guessed. */
-    const viewerOut = viewer ? { language: text(() => this.memberLanguage({ viewer }).language),
-                                 words_version: text(() => this.#translationsSvc().wordsVersion()) } : {};
+    /** @type {BootstrapOwn} */
+    const own = {};
+    if (viewer) { own.language = text(() => this.memberLanguage({ viewer }).language);
+                  own.words_version = text(() => this.#translationsSvc().wordsVersion()); }
     /* R104 (G118b): the fleet's parts the object keeps, in the same visit, only when asked; the default answer is unchanged. */
-    const keptOut = parts ? { kept_parts: this.keptFleetParts() } : {};
-    if (!facts) return { ...viewerOut, ...keptOut };
+    if (parts) own.kept_parts = this.keptFleetParts();
+    if (!facts) return own;
     return {
-      ...viewerOut,
-      ...keptOut,
+      ...own,
       team_name: text(() => this.groupIdentityPublic().display_name),
       installed_at: text(() => this.#runningOut().installed_at),
       last_used_at: text(() => this.#credentials().lastActivity()),
@@ -3775,7 +3805,7 @@ export class InstanceSetup {
   /** @param {string} what @param {unknown} e the value caught @returns {StoreDidNotAnswer} */
   #updateSilence(what, e) {
     return { ok: false, reason: "STORE_DID_NOT_ANSWER", code: "STORE_DID_NOT_ANSWER",
-             detail: localize("instance-setup.setup.what_could_not_be_read", "{what} could not be read ({reason}), so it is not known.", { what: String(what), reason: String(String(e && /** @type {{message?: unknown}} the value caught */ (e).message || e).slice(0, 160)) }) };
+             detail: localize("instance-setup.setup.what_could_not_be_read", "{what} could not be read ({reason}), so it is not known.", { what: String(what), reason: String(String(caughtReason(e)).slice(0, 160)) }) };
   }
 
   /**
@@ -3899,9 +3929,10 @@ export class InstanceSetup {
     return at;
   }
 
+  /** `updateStart`'s argument: the version asked, and the stamp. @typedef {{version?: unknown, by?: unknown}} UpdateStartArgs */
   /** R90, op=updatestart: an administrator chooses to update to the release ready, and gets the installer's update page
    *  set to that release and no other. Nothing is installed by this act, which carries no credential, slug or member.
-   *  @param {{version?: unknown, by?: unknown}} [args] the request's `version`, `by` the stamp
+   *  @param {UpdateStartArgs} [args] the request's `version`, `by` the stamp
    *  @returns {{ok: true, version: string, kind: "start", by: string, at: string, address: string, note: string}
    *            | RowRefusal | UpdateNotReady} */
   updateStart({ version = null, by = null } = {}) {
@@ -3915,9 +3946,10 @@ export class InstanceSetup {
              note: word("setup.note.installed_whoever_holds") };
   }
 
+  /** `updateLater`'s argument: the version asked, and the stamp. @typedef {{version?: unknown, by?: unknown}} UpdateLaterArgs */
   /** R90, op=updatelater: an administrator sets the release ready aside: for 14 days, or, for a security release, until
    *  the start of the next local day (`civil-time`, the profile's zone, else UTC). A newer release replaces it at once.
-   *  @param {{version?: unknown, by?: unknown}} [args] the request's `version`, `by` the stamp
+   *  @param {UpdateLaterArgs} [args] the request's `version`, `by` the stamp
    *  @returns {{ok: true, version: string, kind: "later", by: string, at: string, until: string, zone?: string}
    *            | RowRefusal | UpdateNotReady} */
   updateLater({ version = null, by = null } = {}) {
@@ -3955,9 +3987,10 @@ export class InstanceSetup {
     return { until: new Date(nowMs + 86_400_000).toISOString(), zone: "UTC" };
   }
 
+  /** `updateSkip`'s argument: the version and reason asked, and the stamp. @typedef {{version?: unknown, reason?: unknown, by?: unknown}} UpdateSkipArgs */
   /** R90, op=updateskip: an administrator skips the release ready, with a reason (1 to 1,000 characters on one line):
    *  recorded with who and when and never erased; the release is never ready again, and the next one is offered.
-   *  @param {{version?: unknown, reason?: unknown, by?: unknown}} [args] the request's `version` and `reason`, `by` the stamp
+   *  @param {UpdateSkipArgs} [args] the request's `version` and `reason`, `by` the stamp
    *  @returns {{ok: true, version: string, kind: "skip", by: string, at: string, reason: string}
    *            | RowRefusal | UpdateNotReady | (SetupCodeRefusal & {version: string})} */
   updateSkip({ version = null, reason = null, by = null } = {}) {
@@ -4061,16 +4094,19 @@ export class InstanceSetup {
     const metrics = /** @type {ObservationRow[]} rows of its own `runtime_observations` */ (this.#rows(`SELECT * FROM runtime_observations ORDER BY metric`)).map((r) => {
       const unit = r.unit || unitOfMetric(r.metric);
       const mean = r.samples ? r.total_ms / r.samples : null;
-      return { metric: r.metric, unit, peak: r.peak_ms, peak_at: r.peak_at, peak_detail: r.peak_detail ?? null,
-               last: r.last_ms, last_at: r.last_at, samples: r.samples, total: r.total_ms, mean,
-               ...(unit === "ms" ? { peak_ms: r.peak_ms, last_ms: r.last_ms, total_ms: r.total_ms, mean_ms: mean } : {}) };
+      /** @type {RuntimeMetric} */
+      const one = { metric: r.metric, unit, peak: r.peak_ms, peak_at: r.peak_at, peak_detail: r.peak_detail ?? null,
+                    last: r.last_ms, last_at: r.last_at, samples: r.samples, total: r.total_ms, mean };
+      if (unit === "ms") { one.peak_ms = r.peak_ms; one.last_ms = r.last_ms; one.total_ms = r.total_ms; one.mean_ms = mean; }
+      return one;
     });
     return { metrics,
       note: localize("instance-setup.setup.each_metric_is_stated_in", "each metric is stated in its own unit. A metric in ms is measured wall time across synchronous compute segments, not billed CPU time; a metric in bytes is a count of the work a run handled, not a time. peak is the run that would die first if a ceiling were near; a mean would hide it.") };
   }
 
+  /** `recordCpuProbeStart`'s argument: the run, its iterations, budget and instant. @typedef {{run?: unknown, iterations?: number | null, budgetMs?: number | null, at?: string | null}} CpuProbeStartArgs */
   /** R40: a probe run begins. Its steps are numbered and timed from this run's own start.
-   *  @param {{run?: unknown, iterations?: number | null, budgetMs?: number | null, at?: string | null}} [start] the request's
+   *  @param {CpuProbeStartArgs} [start] the request's
    *  @returns {ProbeRunRecorded} */
   recordCpuProbeStart({ run, iterations = null, budgetMs = null, at = null } = {}) {
     if (typeof run !== "string" || !run) return { recorded: false };
@@ -4079,9 +4115,10 @@ export class InstanceSetup {
     return { run, recorded: true };
   }
 
+  /** `recordCpuProbeStep`'s argument: the run, the step, its timing and instant. @typedef {{run?: string, step?: number, elapsedMs?: number, iterations?: number, at?: string | null}} CpuProbeStepArgs */
   /** R35: one completed step of one run (`run`, R40): its number, its elapsed time from its run's start, its
    *  iterations and the instant. Never throws for a well-formed call.
-   *  @param {{run?: string, step?: number, elapsedMs?: number, iterations?: number, at?: string | null}} [done] the request's
+   *  @param {CpuProbeStepArgs} [done] the request's
    *  @returns {{run: string, step: number | undefined, elapsed_ms: number | undefined}} */
   recordCpuProbeStep({ run = LEGACY_PROBE_RUN, step, elapsedMs, iterations, at = null } = {}) {
     const now = at || stampInstant("second", this.#now());
@@ -4096,8 +4133,9 @@ export class InstanceSetup {
     return { run, step, elapsed_ms: elapsedMs };
   }
 
+  /** `recordCpuProbeEnd`'s argument: the run, its completion, timing, reason and instant. @typedef {{run?: unknown, completed?: number | null, elapsedMs?: number | null, reason?: string | null, at?: string | null}} CpuProbeEndArgs */
   /** R40: a probe run returned, with what it completed and why it stopped. A run with no end is one cut off.
-   *  @param {{run?: unknown, completed?: number | null, elapsedMs?: number | null, reason?: string | null, at?: string | null}} [end]
+   *  @param {CpuProbeEndArgs} [end]
    *  the request's
    *  @returns {ProbeRunRecorded} */
   recordCpuProbeEnd({ run, completed = null, elapsedMs = null, reason = null, at = null } = {}) {
@@ -4132,12 +4170,14 @@ export class InstanceSetup {
       }
       const last = own[own.length - 1] || null;
       const returned = r.ended_at ? true : r.reason === "unrecorded" ? null : false;
-      return { run: r.run, started_at: r.started_at, iterations: r.iterations, budget_ms: r.budget_ms ?? null,
-               steps: own, returned,
-               ...(r.ended_at ? { ended: { at: r.ended_at, completed: r.completed, elapsed_ms: r.elapsed_ms, reason: r.reason } } : {}),
-               ...(returned === false ? { bracket: { last_completed_step: last ? last.step : 0,
-                                                     above_ms: last ? last.elapsed_ms : 0,
-                                                     next_step: (last ? last.step : 0) + 1 } } : {}) };
+      /** @type {ProbeRun} */
+      const one = { run: r.run, started_at: r.started_at, iterations: r.iterations, budget_ms: r.budget_ms ?? null,
+                    steps: own, returned };
+      if (r.ended_at) one.ended = { at: r.ended_at, completed: r.completed, elapsed_ms: r.elapsed_ms, reason: r.reason };
+      if (returned === false) one.bracket = { last_completed_step: last ? last.step : 0,
+                                              above_ms: last ? last.elapsed_ms : 0,
+                                              next_step: (last ? last.step : 0) + 1 };
+      return one;
     });
     const cut = runOut.filter((r) => r.returned === false && r.steps.length);
     return { steps: rows.length, highest_completed: top ? top.step : 0, elapsed_at_highest_ms: top ? top.elapsed_ms : 0,
@@ -4225,32 +4265,33 @@ export function instanceSetupOps(m, url, body) {
   const q = (k) => url.searchParams.get(k);
   /* The body is this module's own routes' request (R2), read as the fields it names; the same value, never a copy. */
   const b = /** @type {RouteBody} */ (body);
+  /* An arm handing the body to a method reads it, by the same cast, as that method's own argument. */
   return {
     instancegroup: () => m.instanceGroup(),
     instancegrouppublic: () => m.instanceGroupPublic(),
-    instancegroupseed: () => m.instanceGroupSeed({ ...(b || {}), author: q("author") }),
-    groupnameset: () => m.groupNameSet({ ...(b || {}), by: q("by") }),
-    groupdomainset: () => m.groupDomainSet({ ...(b || {}), by: q("by"), origin: q("origin") }),
+    instancegroupseed: () => m.instanceGroupSeed({ ...(/** @type {GroupSeedArgs | null | undefined} */ (body) || {}), author: q("author") }),
+    groupnameset: () => m.groupNameSet({ ...(/** @type {GroupNameSetArgs | null | undefined} */ (body) || {}), by: q("by") }),
+    groupdomainset: () => m.groupDomainSet({ ...(/** @type {GroupDomainSetArgs | null | undefined} */ (body) || {}), by: q("by"), origin: q("origin") }),
     groupidentity: () => m.groupIdentity(),
     groupidentitypublic: () => m.groupIdentityPublic(),
     profiles: () => m.profiles(),
-    profilesset: () => m.profilesSet({ ...(b || {}), by: q("by") }),
+    profilesset: () => m.profilesSet({ ...(/** @type {ProfilesSetArgs | null | undefined} */ (body) || {}), by: q("by") }),
     runtimeobservations: () => m.runtimeObservations(),
     cpuprobestate: () => m.cpuProbeState(),
-    cpuprobestart: () => m.recordCpuProbeStart(b || {}),
-    recordcpuprobestep: () => m.recordCpuProbeStep(b || {}),
-    cpuprobeend: () => m.recordCpuProbeEnd(b || {}),
+    cpuprobestart: () => m.recordCpuProbeStart(/** @type {CpuProbeStartArgs | null | undefined} */ (body) || {}),
+    recordcpuprobestep: () => m.recordCpuProbeStep(/** @type {CpuProbeStepArgs | null | undefined} */ (body) || {}),
+    cpuprobeend: () => m.recordCpuProbeEnd(/** @type {CpuProbeEndArgs | null | undefined} */ (body) || {}),
     assistantstate: () => m.assistantState(),
-    disclosureshown: () => m.disclosureShown({ ...(b || {}), by: q("by") }),
+    disclosureshown: () => m.disclosureShown({ ...(/** @type {DisclosureShownArgs | null | undefined} */ (body) || {}), by: q("by") }),
     disclosureof: () => m.disclosureOf({ member: q("member") ?? (b || {}).member, version: q("version") ?? (b || {}).version }),
-    officesseed: () => m.officesSeed({ ...(b || {}), boot: false, by: q("by") }),
-    seatsseed: () => m.seatsSeed({ ...(b || {}), by: q("by") }),
-    placewanted: () => m.placeWantedSet({ ...(b || {}), by: q("by") }),
+    officesseed: () => m.officesSeed({ ...(/** @type {OfficesSeedArgs | null | undefined} */ (body) || {}), boot: false, by: q("by") }),
+    seatsseed: () => m.seatsSeed({ ...(/** @type {SeatsSeedArgs | null | undefined} */ (body) || {}), by: q("by") }),
+    placewanted: () => m.placeWantedSet({ ...(/** @type {PlaceWantedSetArgs | null | undefined} */ (body) || {}), by: q("by") }),
     placewantedstate: () => m.placeWanted({ viewer: q("viewer") }),
-    memberlanguageset: () => m.memberLanguageSet({ ...(b || {}), by: q("by") }),
+    memberlanguageset: () => m.memberLanguageSet({ ...(/** @type {MemberLanguageSetArgs | null | undefined} */ (body) || {}), by: q("by") }),
     memberlanguage: () => m.memberLanguage({ viewer: q("viewer") }),
     /* R79 (T46): a member's own explanation level. */
-    infolevelset: () => m.infoLevelSet({ ...(b || {}), by: q("by") }),
+    infolevelset: () => m.infoLevelSet({ ...(/** @type {InfoLevelSetArgs | null | undefined} */ (body) || {}), by: q("by") }),
     infolevel: () => m.infoLevel({ viewer: q("viewer") }),
     adminrecoverystep: () => m.adminRecoveryStep({ viewer: q("viewer") }),
     /* R95 (T51): the seven facts `op=bootstrap` states to a credentialed caller; a store-internal route (no spec), asked
@@ -4268,15 +4309,15 @@ export function instanceSetupOps(m, url, body) {
       ? m.groupLogoSet({ raw: b.raw, rawType: b.rawType ?? null, by: q("by") })
       : m.groupLogoSet({ raw: body ?? undefined, rawType: q("rawType"), by: q("by") })),
     grouplogo: () => m.groupLogoResponse(),
-    grouplanguagesset: () => m.groupLanguagesSet({ ...(b || {}), by: q("by") }),
+    grouplanguagesset: () => m.groupLanguagesSet({ ...(/** @type {GroupLanguagesSetArgs | null | undefined} */ (body) || {}), by: q("by") }),
     grouplanguages: () => m.groupLanguages(),
     /* R77 (T45): the administrators' act setting the group's declared stake. */
-    declaredstakeset: () => m.declaredStakeSet({ ...(b || {}), by: q("by") }),
+    declaredstakeset: () => m.declaredStakeSet({ ...(/** @type {DeclaredStakeSetArgs | null | undefined} */ (body) || {}), by: q("by") }),
     /* R89, R90 (T48; N1047): the update notice and the administrators' three choices; `by` and `viewer` are the stamps. */
     updatenotice: () => m.updateNotice({ viewer: q("viewer") }),
-    updatestart: () => m.updateStart({ ...(b || {}), by: q("by") }),
-    updatelater: () => m.updateLater({ ...(b || {}), by: q("by") }),
-    updateskip: () => m.updateSkip({ ...(b || {}), by: q("by") }),
+    updatestart: () => m.updateStart({ ...(/** @type {UpdateStartArgs | null | undefined} */ (body) || {}), by: q("by") }),
+    updatelater: () => m.updateLater({ ...(/** @type {UpdateLaterArgs | null | undefined} */ (body) || {}), by: q("by") }),
+    updateskip: () => m.updateSkip({ ...(/** @type {UpdateSkipArgs | null | undefined} */ (body) || {}), by: q("by") }),
   };
 }
 /** A route's request body as these arms read it (R2: this module's own routes' request): a decoded JSON object's fields,
@@ -4603,7 +4644,11 @@ async function bootstrapFactsOf(stub, doAnswer, { facts = true, viewer = null, p
   /** @type {{readonly [key: string]: unknown} | null} */
   let got = null;
   try {
-    const q = new URLSearchParams({ facts: facts ? "1" : "0", ...(viewer ? { viewer } : {}), ...(parts ? { parts: "1" } : {}) });
+    /** @type {{[name: string]: string}} */
+    const query = { facts: facts ? "1" : "0" };
+    if (viewer) query.viewer = viewer;
+    if (parts) query.parts = "1";
+    const q = new URLSearchParams(query);
     const a = await doAnswer(stub.fetch(new Request(`http://do/bootstrapfacts?${q}`)));
     /* the store's own `bootstrapfacts` route's answer (R2), read as the keys it names */
     got = a.answered && a.result && typeof a.result === "object" ? /** @type {{readonly [key: string]: unknown}} */ (a.result) : null;
@@ -4680,7 +4725,7 @@ export async function selftest(env, storeName, { cls = null, viewer = "", scratc
       .fetch(`http://x/stats?capacity=${cls === "admin" ? "1" : "0"}&viewer=${encodeURIComponent(viewer ?? "")}`));
     if (!sOut.answered) { out.ok = false; out.store = "ERR the store did not answer /stats"; }
     else out.store = sOut.result;
-  } catch (e) { out.ok = false; out.store = "ERR " + String(e && /** @type {{message?: unknown}} the caught value */ (e).message || e); }
+  } catch (e) { out.ok = false; out.store = "ERR " + String(caughtReason(e)); }
   /* R105 (K5170; extraction R110): an administrator is told each migration's counts, read only; a store that does not answer
      states none, which is not a health failure. */
   if (cls === "admin") {
@@ -4702,7 +4747,7 @@ export async function selftest(env, storeName, { cls = null, viewer = "", scratc
       out.captures = (await back.text()) === "ok" ? "read-write ok" : "MISMATCH";
       if (out.captures !== "read-write ok") out.ok = false;
       await env.CAPTURES.delete(key);
-    } catch (e) { out.ok = false; out.captures = "ERR " + String(e && /** @type {{message?: unknown}} the caught value */ (e).message || e); }
+    } catch (e) { out.ok = false; out.captures = "ERR " + String(caughtReason(e)); }
   } else {
     out.captures = "not configured";
   }
