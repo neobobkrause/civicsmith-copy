@@ -28,6 +28,63 @@ import { translationsOf } from "../translations/index.mjs";
 import { DISPATCH_CHECKS } from "../answer-envelope/checks.mjs";
 import { pullAndFile } from "./pull.mjs";
 import { localize } from "../setup-words/index.mjs";
+/** @import { Storage as CredentialsStorage } from "../credentials/index.mjs" */
+/** @import { SqlStore, Refusal as AiAccountsRefusal, ServedAccount } from "../ai-accounts/index.mjs" */
+/** @import { DoorbellStorage } from "../doorbell/index.mjs" */
+/** @import { ExtractionStorage } from "../extraction/index.mjs" */
+/** @import { RecordStorage } from "../record-core/index.mjs" */
+/** @import { SourcesStorage } from "../sources/index.mjs" */
+/** @import { AiUseStorage } from "../ai-use/index.mjs" */
+/** @import { Storage as ProvenanceStorage } from "../provenance/index.mjs" */
+/** @import { SqlBinding, ExistenceRefusal } from "../membership/index.mjs" */
+
+/**
+ * The Durable Object's state the owners' instances are made over: its `storage`, as each owner this door reaches states
+ * the storage it reads (credentials, ai-accounts, doorbell, extraction, record-core, sources, ai-use and answers,
+ * provenance, membership), and the state's own `blockConcurrencyWhile` and `waitUntil` where it has them (extraction's).
+ * @typedef {{storage: CredentialsStorage & {sql: SqlStore} & DoorbellStorage & ExtractionStorage & RecordStorage & SourcesStorage & AiUseStorage & ProvenanceStorage, blockConcurrencyWhile?: unknown, waitUntil?: (run: Promise<unknown>) => void}} StoreHost
+ */
+/** A value JSON text reads as. @typedef {null | boolean | number | string | JsonList | JsonRecord} Json */
+/** A JSON list. @typedef {readonly Json[]} JsonList */
+/** A JSON object. @typedef {{readonly [key: string]: Json}} JsonRecord */
+/**
+ * The request's body as the door hands it on: the parsed JSON of a POST (null when empty or a GET), or, for an upload
+ * (`STREAMED_BODY_OPS`), the request's own stream, unread.
+ * @typedef {Json | ReadableStream<Uint8Array>} DoorBody
+ */
+/** An object read member by member. @typedef {{readonly [member: string]: unknown}} Members */
+/** A list read item by item. @typedef {readonly unknown[]} List */
+/** One route of a map: a function of no arguments answering its owner's answer (or a promise of it, or a `Response`). @typedef {() => unknown} Route */
+/** A route map: an op's name to its route (the `membershipOps` pattern). @typedef {{readonly [op: string]: Route}} RouteMap */
+/**
+ * Membership's instance, as R2's existence answer asks it: the sight index's setting (`visibilityOf`) and C-70.1
+ * (`existenceAct`).
+ * @typedef {{
+ *   visibilityOf(projectId: string): "discoverable" | "hidden",
+ *   existenceAct<P extends SqlBinding>(projectId: P, viewer: string): ExistenceRefusal<P> | null
+ * }} ExistenceReader
+ */
+/**
+ * A read served under a grant, as the door hands it to `store.logRead` (R11): the grant, the op, the read's arguments
+ * (the query's, the stamped viewer and any query grant aside, then the body's), the route's answer and the viewer.
+ * @typedef {{grant: string, op: string, args: {[arg: string]: unknown}, answer: unknown, viewer: string | undefined}} ReadLogEntry
+ */
+/**
+ * The store the door serves (R1): its route map for the request (`plane`'s one map, its R5), membership for R2 (asked
+ * only for a stamped read naming a project), the object's own name and `actions`' hold reader for R4 (each asked at a
+ * purge only; one not handed, or not a function, reads as the real record's and refuses), and the read log for R11
+ * (asked only for a read under a grant). One asked and not handed throws to R6's catch.
+ * @typedef {Object} DoorStore
+ * @property {(url: URL, body: DoorBody, grant: string | null) => RouteMap} routes
+ * @property {() => ExistenceReader} [membership]
+ * @property {() => unknown} [namespace]
+ * @property {(asked: {bundleId: string | null}) => unknown} [purgeHeld]
+ * @property {(entry: ReadLogEntry) => unknown} [logRead]
+ */
+/** @type {(v: unknown) => v is Members} the guard every object read member by member passes */
+const isMembers = (v) => !!v && typeof v === "object";
+/** @type {(v: unknown) => v is List} */
+const isList = (v) => Array.isArray(v);
 
 /* ===== REC-196 — A READ NAMING A DISCOVERABLE PROJECT'S OWN ID IS ANSWERED POSITIONALLY (Membership v2 §7, item
  * 7.14, RULED 2026-09-23 by BOB #32, (a)).
@@ -51,7 +108,8 @@ import { localize } from "../setup-words/index.mjs";
  *
  * COST, STATED: one indexed lookup on `project_sight` per named parameter of a stamped read, and `#sight` only for
  * an id that row calls discoverable. A viewer never sent (an internal call) is not asked. */
-export const PROJECT_NAMING_READS = Object.freeze({
+/** @type {{[op: string]: readonly string[]}} */
+const projectNamingReads = {
   image: ["id"], file: ["id"], projection: ["id"], excludedby: ["id"], backlinks: ["target"],
   reevaluations: ["target"], inquirystrength: ["id", "ids"], earnedbasis: ["id"], partitionindependence: ["id"],
   narrowcandidates: ["target"], versionnotice: ["target"], basisversions: ["id", "project"],
@@ -92,21 +150,28 @@ export const PROJECT_NAMING_READS = Object.freeze({
   statusreportassist: ["plan"],
   /* K2900: case-account's checks of a member's own text name her project (the query's, else the body's; plane's route). */
   advocacychecks: ["project"],
-});
+};
+/* each read naming a project: the parameters that carry a bundle id (the kind `projectNamingReads` states, frozen) */
+export const PROJECT_NAMING_READS = Object.freeze(projectNamingReads);
 /* R2 (fix round 6, G12c; K4571): the batch reads. Each key below is a LIST of bundle ids, named in the table above beside the
    single read's key (`casedrafts` `projects`, review R19; `inquirystrength` `ids`, strength R6), and every id in it is fenced
    exactly as the single read fences its one. A list is an array (the body), or a string holding a JSON array, a comma list
    or the same key repeated (the query): `listedIds` reads all of them, splitting on anything that cannot be in an id, so no
    spelling a route accepts leaves an id unasked. `reviewcopy`'s `drafts` are DRAFT ids, so the read stays among those naming
    no project (below), as its single key does. */
-export const PROJECT_NAMING_LISTS = Object.freeze({ casedrafts: ["projects"], inquirystrength: ["ids"] });
+/** @type {{[op: string]: readonly string[]}} */
+const projectNamingLists = { casedrafts: ["projects"], inquirystrength: ["ids"] };
+/* each batch read: its keys that carry a list of bundle ids (the kind `projectNamingLists` states, frozen) */
+export const PROJECT_NAMING_LISTS = Object.freeze(projectNamingLists);
 const ID_SEPARATORS = /[\s,;|[\]"']+/;
+/** @param {unknown} value @param {string[]} [out] @returns {string[]} */
 function listedIds(value, out = []) {
-  if (Array.isArray(value)) for (const v of value) listedIds(v, out);
+  if (isList(value)) for (const v of value) listedIds(v, out);
   else if (typeof value === "string") for (const t of value.split(ID_SEPARATORS)) if (t !== "") out.push(t);
   return out;
 }
-export const PROJECT_NAMING_READS_NOT = Object.freeze({
+/** @type {{[op: string]: string}} */
+const projectNamingReadsNot = {
   content: "`id` is a content row's fixed key, hash(capture, extent, chain) — never a bundle id",
   concerns: "`id` is an ENTITY id", connections: "`id` is an ENTITY id", instance: "`id` is an ENTITY id",
   exceptions: "`id` is an ENTITY id", transcription: "`id` is a transcription's content id",
@@ -192,11 +257,20 @@ export const PROJECT_NAMING_READS_NOT = Object.freeze({
   projectquestions: "`project` names a PROJECT, and one the viewer does not see at FULL is answered an empty page "
     + "(basis-versions R50), never refused, so no existence answer is given for it",
   projectlist: "names nothing: `limit` is a count, and it lists the projects the viewer sees at FULL (project-roster R26)",
-});
+};
+/* each read declared to name no project, with the reason (the kind `projectNamingReadsNot` states, frozen) */
+export const PROJECT_NAMING_READS_NOT = Object.freeze(projectNamingReadsNot);
 
 /* R2 (REC-196): the answer for a read naming a discoverable project's own id, asked by a caller at EXISTENCE: C-70.1
    through membership's `existenceAct`, before the route runs. `visibilityOf(id)` is the sight index's setting, so
    `existenceAct` is asked only of an id the index calls discoverable (the cost stated above). */
+/**
+ * @param {() => ExistenceReader} membershipOf membership's instance, asked only for a stamped read naming a project
+ * @param {string} op
+ * @param {URL} url the request's address, its stamps among its parameters
+ * @param {unknown} body the request's body
+ * @returns {ExistenceRefusal<string> | null} C-70.1 for the read's project, or null where the read runs
+ */
 export function existenceRead(membershipOf, op, url, body) {
   const params = Object.hasOwn(PROJECT_NAMING_READS, op) ? PROJECT_NAMING_READS[op] : null;
   const viewer = url.searchParams.get("viewer");
@@ -204,17 +278,19 @@ export function existenceRead(membershipOf, op, url, body) {
   const lists = Object.hasOwn(PROJECT_NAMING_LISTS, op) ? PROJECT_NAMING_LISTS[op] : [];
   const membership = membershipOf();
   /* one lookup per distinct id; the answer is the single read's for that id */
-  const asked = new Map();
+  const asked = new Map(/** @type {[string, ExistenceRefusal<string> | null][]} */ ([]));
+  /** @param {string} id */
   const existenceOf = (id) => {
     if (!asked.has(id)) asked.set(id, membership.visibilityOf(id) === "discoverable" ? membership.existenceAct(id, viewer) : null);
     return asked.get(id);
   };
   for (const p of params) {
-    const fromBody = body && typeof body === "object" ? body[p] : undefined;
-    if (lists.includes(p)) {
+    const fromBody = isMembers(body) ? body[p] : undefined;
+    if (lists && lists.includes(p)) {
       /* a list: every id asked, and where several are at EXISTENCE the lowest id answers, so the answer does not depend on
          the order the caller listed them in */
       const ids = listedIds([...url.searchParams.getAll(p), fromBody]);
+      /** @type {ExistenceRefusal<string> | null} */
       let found = null;
       for (const id of [...new Set(ids)].sort()) {
         const existence = existenceOf(id);
@@ -239,14 +315,26 @@ export function existenceRead(membershipOf, op, url, body) {
    CORRELATION id, the one thing the caller and the log share. The caller receives the code, the canned translation
    and the id — no stack, no message (a thrown message is written for a developer and routinely carries the same
    material), no path. `ok` stays false and the status 500, so every reader of the envelope treats it as no answer. */
+/**
+ * The store's answer when an op threw (C-69.4).
+ * @typedef {{ok: false, error: "internal error", reason: "STORE_INTERNAL_ERROR", code: "STORE_INTERNAL_ERROR", check: string, translation: string, correlation: string}} StoreInternalAnswer
+ */
+/**
+ * @param {unknown} e what the op threw (logged, never answered)
+ * @param {unknown} op the op asked
+ * @returns {StoreInternalAnswer}
+ */
 export function storeInternalError(e, op) {
   const correlation = crypto.randomUUID();
   const answer = internalAnswer(correlation);
-  /* The log line names the code by READING the answer, never by a second literal: one code, one mint site. */
+  /* The log line names the code by READING the answer, never by a second literal: one code, one mint site. The thrown
+     value is read for its stack alone, where it carries one (this module's own catch). */
+  const thrown = (e && (typeof e === "object" || typeof e === "function") && "stack" in e && e.stack) || e;
   console.error(JSON.stringify({ event: answer.reason, correlation, op: String(op || "").slice(0, 200),
-                                 stack: String(e && e.stack || e) }));
+                                 stack: String(thrown) }));
   return answer;
 }
+/** @param {string} correlation @returns {StoreInternalAnswer} */
 function internalAnswer(correlation) {
   const row = DISPATCH_CHECKS.STORE_INTERNAL_ERROR;
   /* DEC-49 REGION is-store-internal-error */
@@ -263,8 +351,14 @@ function internalAnswer(correlation) {
    action, project or member. `bundleId` is read as record-core's arm reads it (its R72). */
 const PURGE_OP = "purge";
 const SCRATCH_NAMESPACE = "scratch";
+/**
+ * R4's refusal (C-69.5): the hold reader's answer was not exactly `false`.
+ * @typedef {{ok: false, error: string, reason: "PURGE_HOLD_IN_PLACE", code: "PURGE_HOLD_IN_PLACE", check: string, translation: string, bundleId: string | null, detail: string}} PurgeHoldRefusal
+ */
+/** @param {DoorStore} store @param {URL} url @returns {PurgeHoldRefusal | null} */
 function purgeHoldRefusal(store, url) {
   /* the object's own name, asked at the purge (plane R2, R14); a name it cannot give reads as the real record's */
+  /** @type {unknown} */
   let namespace = null;
   try { namespace = typeof store.namespace === "function" ? store.namespace() : null; } catch { namespace = null; }
   if (namespace === SCRATCH_NAMESPACE) return null;
@@ -296,30 +390,47 @@ function purgeHoldRefusal(store, url) {
    and `aicredentialmint`'s) reaches the owners' maps only in the internal request's body, handed on as it arrived: the
    door sets none on the URL, reads no header for it, and removes one found in the query before any map receives the URL
    (or the read log its arguments), so no owner can read one there. */
+/** @type {"x-bio-session"} */
 export const SESSION_HEADER = "x-bio-session";
+/** @type {"x-bio-grant"} */
 export const GRANT_HEADER = "x-bio-grant";
+/** @type {"x-bio-credential-sha"} */
 export const CREDENTIAL_SHA_HEADER = "x-bio-credential-sha";
+/** @param {Request} req @param {string} name @returns {string | null} */
 const headerOf = (req, name) => {
   const v = req.headers.get(name);
   return typeof v === "string" && v !== "" ? v : null;
 };
+/** @param {Request} req @returns {string | null} the ask's grant, from its header (R9) */
 export function grantOf(req) { return headerOf(req, GRANT_HEADER); }
 /* R9: each header's value handed to its owner's map on the in-process URL object `store.routes(url, body)` receives (no
    request's address): the session as `session` (credentials' sign-out routes) and `t` (credentials' `session`), the
    grant as `grant` (answers' `rule` and `answercheck`), the digest as `sha` (credentials' `aicredentiallook`). A header
    absent leaves the parameter as the Worker sent it, so the owners' maps are unchanged. */
+/** @type {"secretSha"} */
 export const SECRET_SHA_PARAM = "secretSha";
-const HANDED = Object.freeze([[SESSION_HEADER, ["session", "t"]], [GRANT_HEADER, ["grant"]], [CREDENTIAL_SHA_HEADER, ["sha"]]]);
+/** @type {readonly (readonly [string, readonly string[]])[]} */
+const handed = [[SESSION_HEADER, ["session", "t"]], [GRANT_HEADER, ["grant"]], [CREDENTIAL_SHA_HEADER, ["sha"]]];
+const HANDED = Object.freeze(handed);
+/** @param {Request} req @param {URL} url */
 function handOn(req, url) {
   for (const [name, keys] of HANDED) {
     const v = headerOf(req, name);
     if (v !== null) for (const k of keys) url.searchParams.set(k, v);
   }
 }
+/**
+ * @param {DoorStore} store @param {string | null} grant
+ * @param {[string, string][]} asked the read's own parameters, as they stood before the headers' credentials were handed on
+ * @param {string} op @param {DoorBody} body @param {unknown} answer the route's answer
+ * @returns {unknown} the answer, or as the read log recorded it
+ */
 function underGrant(store, grant, asked, op, body, answer) {
   if (!grant || op === "rule" || !askAdmits(op)) return answer;
-  const { grant: _g, viewer, ...args } = asked;
-  return store.logRead({ grant, op, args: { ...args, ...(body && typeof body === "object" ? body : {}) }, answer, viewer });
+  const { grant: _g, viewer, ...args } = Object.fromEntries(asked);
+  /* a store with no read log cannot record the read, so it throws (as calling none would) to R6's catch */
+  if (typeof store.logRead !== "function") throw new TypeError("store.logRead is not a function");
+  return store.logRead({ grant, op, args: { ...args, ...(isMembers(body) ? body : {}) }, answer, viewer });
 }
 
 /* R10 (DEC-152, DEC-153, DEC-172; K1755, K1837, K231, K2200, K2201; T40: N812, K2373; T41: K2500): THE ASSISTANT,
@@ -339,6 +450,7 @@ function underGrant(store, grant, asked, op, body, answer) {
    `{assistant}`. */
 const ACCOUNT_UNREAD = Object.freeze({ ok: false, reason: "ACCOUNT_UNREADABLE",
   detail: localize("store-door.dispatch.the_account_that_would_serve", "the account that would serve this draft could not be read; nothing was used") });
+/** @param {StoreHost} ctx @param {string | null} by the stamped member */
 async function assistantFor(ctx, by) {
   const member = typeof by === "string" && by ? by : null;
   const away = aiAccountsOf(ctx).aiKeptAway({ use: "draft" });
@@ -354,12 +466,15 @@ async function assistantFor(ctx, by) {
    paid, its `owner` as `ai-accounts.accountFor` answers it for the member's act of that mode (answers' `ownerOf`, ai-use
    R1's spelling), "not recorded" when no account answers (ai-use counts it toward no limit). A mode that is neither an
    ask's nor a draft's reads no account, and ai-use refuses it. */
+/** @param {StoreHost} ctx @param {string | null} member @param {unknown} mode @returns {Promise<string | null>} */
 async function usageOwner(ctx, member, mode) {
   if (mode !== "ask" && mode !== "draft") return null;
+  /** @type {AiAccountsRefusal | ServedAccount | null} */
   let account = null;
   try { account = await aiAccountsOf(ctx).accountFor({ member, act: { kind: mode, member } }); } catch { account = null; }
   return account && account.ok === true ? ownerOf(account, member) : null;
 }
+/** @param {StoreHost} ctx @param {string | null} by the stamped member */
 function adminRefusal(ctx, by) {
   const member = typeof by === "string" && by ? by : null;
   if (membershipOf(ctx).isAdministrator(member && member.startsWith("member:") ? member.slice(7) : member)) return null;
@@ -370,13 +485,20 @@ function adminRefusal(ctx, by) {
    `store.namespace()` (the object's own name, plane R2) and `store.purgeHeld({bundleId})` (`actions`' R60 reader, plane
    R14), each a function asked at a purge and never before, for R4. The headers' credentials (R9) are set on the URL the
    map receives, and the grant is also handed as its third argument, which this module's `askcheck` (R11) reads. */
+/** @type {readonly string[]} the ops whose body is the request's own stream */
 export const STREAMED_BODY_OPS = Object.freeze(["captureupload", "captureuploadpart"]);
+/**
+ * @param {Request} req the internal request (its address names the op; its headers carry R9's credentials)
+ * @param {DoorStore} store
+ * @returns {Promise<Response>} R1's envelope, R13's byte answer as given, or a refusal (400, 409, 500)
+ */
 export async function dispatch(req, store) {
   const url = new URL(req.url);
   const op = url.pathname.slice(1);
   /* D-39. An empty POST body used to throw here, BEFORE any op was dispatched, so the caller saw a Cloudflare worker
      exception (error 1101) rather than a BIO refusal. An absent body is null, which is what a GET already passes; a
      body that is present but not JSON is refused by name. */
+  /** @type {DoorBody} */
   let body = null;
   /* R11, R19 (K2585, K4928; control-plane R72; capture R113): an upload's body, or a parted upload's part, is the
      request's own stream, handed on unread (never parsed, never BAD_JSON), so the arm streams it to capture as its
@@ -385,7 +507,8 @@ export async function dispatch(req, store) {
   else if (req.method === "POST") {
     const raw = await req.text();
     if (raw.trim() !== "") {
-      try { body = JSON.parse(raw); }
+      /* the request's own body, decoded here (this door's own channel): JSON text reads as a JSON value */
+      try { body = /** @type {Json} */ (JSON.parse(raw)); }
       catch {
         return Response.json({ ok: false, reason: "BAD_JSON",
           detail: "the request body is not valid JSON" }, { status: 400 });
@@ -399,7 +522,7 @@ export async function dispatch(req, store) {
     /* R9: a query's `secretSha` removed first; then the read's own parameters, taken before the headers' credentials are
        handed on, so none is logged (R11) */
     url.searchParams.delete(SECRET_SHA_PARAM);
-    const asked = Object.fromEntries(url.searchParams);
+    const asked = [...url.searchParams];
     handOn(req, url);
     const map = store.routes(url, body, grant);
     /* R1: the map's own keys only, so an inherited name (`toString`, `constructor`) is no route. */
@@ -408,8 +531,14 @@ export async function dispatch(req, store) {
       const held = purgeHoldRefusal(store, url);
       if (held) return Response.json(held, { status: 409 });
     }
-    const existence = existenceRead(() => store.membership(), op, url, body);
+    const existence = existenceRead(() => {
+      /* asked only for a stamped read naming a project; a store with none throws (as calling none would) to R6's catch */
+      if (typeof store.membership !== "function") throw new TypeError("store.membership is not a function");
+      return store.membership();
+    }, op, url, body);
     if (existence) return Response.json({ ok: true, result: existence });
+    /* an own key holding no function throws as calling it would, to R6's catch */
+    if (typeof map[op] !== "function") throw new TypeError("map[op] is not a function");
     const answer = await map[op]();
     /* R13 (K2157; control-plane R61): a byte answer (file-safety's `openoriginal`, `openwithwarning`, `safeview`,
        `safecopy`) is a Response, returned as its owner made it: never wrapped, so its status, headers and bytes reach the
@@ -426,11 +555,22 @@ export async function dispatch(req, store) {
    in the body, with `by` and `viewer` stamped from the query (R10). `assistant` is resolved by the door and never read from
    the body, so it is declared nowhere. An absent or malformed `answers` is refused by name (GROUP_DRAFT_ANSWERS_MALFORMED,
    instance-setup R65), so `answers` is both accepted and required. */
-export const DECLARED_OPS = Object.freeze({
+/**
+ * An op's full declaration beside its map (op-declarations R80, op-grades R49): who may send it, whether it writes, the
+ * stamps it reads, its weight and sentence, and the body fields it accepts and requires.
+ * @typedef {{
+ *   classes: string[], machineClasses: string[], mutating: boolean, stamps: string[], weight: string,
+ *   description: string, fields: {accepts: string[], requires: string[]}
+ * }} DeclaredOp
+ */
+/** @type {{readonly groupdescriptiondraft: DeclaredOp}} */
+const declaredOps = {
   groupdescriptiondraft: { classes: ["admin", "member"], machineClasses: [], mutating: false, stamps: ["viewer", "by"], weight: "read",
     description: localize("store-door.declared.groupdescriptiondraft", "draft: answers a labeled machine draft into a member's own field; writes nothing of the record; the member's words only by the member's own act of keeping it"),
     fields: { accepts: ["answers"], requires: ["answers"] } },
-});
+};
+/* each op this door declares beside its map (the kind `declaredOps` states, frozen) */
+export const DECLARED_OPS = Object.freeze(declaredOps);
 
 /* N364, N13: the routes this module adds to plane's one map (plane R5), each passing R1's frame: queue's, tasks' and
    affordances' maps; `sources`' own map (N379, K566: its acts, its reads and the no-account `knockerconsent`, which no
@@ -441,21 +581,44 @@ export const DECLARED_OPS = Object.freeze({
    pull, a route of its own beside doorbell's `inboxpull`, which the Worker's `op=inboxpull` (and `op=inboxresolve` at
    `pulled`) addresses; R11's ask routes; and R10's three drafts. The map keeps control-plane's name for it, so plane's
    composition is unchanged. */
+/**
+ * @param {StoreHost} ctx the Durable Object's state the owners' instances are made over
+ * @param {URL} url the request's address, its stamps and R9's credentials among its parameters
+ * @param {unknown} body the request's body, as the door hands it on
+ * @param {string | null} [grant] the ask's grant the door read from its header (R9, R11)
+ * @returns {RouteMap} each route a function of no arguments answering its owner's answer (or a promise of it)
+ */
 export function controlPlaneRoutes(ctx, url, body, grant = null) {
+  /** @param {string} k */
   const q = (k) => url.searchParams.get(k);
-  const b = body && typeof body === "object" && !Array.isArray(body) ? body : {};
+  /** @type {Members} the body's fields (this door's own request) */
+  const b = isMembers(body) && !Array.isArray(body) ? body : {};
   /* sources' instance is made only when one of its routes runs (its map's closures read it at the call), so no other
      route builds it. */
   const sourceRoutes = Object.fromEntries(Object.keys(sourcesOps(null, url, body))
     .map((op) => [op, () => sourcesOps(sourcesOf(ctx), url, body)[op]()]));
   /* N13: queue's, tasks' and affordances' own maps (the `membershipOps` pattern), dispatched here (once legacy-store's,
      deleted at T20), made the same way: an instance is reached only when one of its routes runs. */
-  const lazily = (ops, of) => Object.fromEntries(Object.keys(ops(null, url, body)).map((op) => [op, () => ops(of(ctx), url, body)[op]()]));
+  /**
+   * @param {(instance: unknown, url: URL, body: unknown) => {readonly [op: string]: Route}} ops the owner's map
+   * @param {(ctx: StoreHost) => unknown} of the owner's instance
+   */
+  const lazily = (ops, of) => {
+    /** @type {{[op: string]: Route}} each of the map's keys, in its order, an own route (each a written-out op name) */
+    const lazy = {};
+    for (const op of Object.keys(ops(null, url, body))) lazy[op] = () => {
+      const routes = ops(of(ctx), url, body);
+      /* the same map's keys, so each holds its route; one that does not throws as calling it would */
+      if (typeof routes[op] !== "function") throw new TypeError("ops(...)[op] is not a function");
+      return routes[op]();
+    };
+    return lazy;
+  };
   return {
-    ...lazily(queueOps, queueOf),
-    ...lazily(tasksOps, tasksOf),
+    ...lazily(queueOps, (c) => queueOf(c)),
+    ...lazily(tasksOps, (c) => tasksOf(c)),
     /* N13 (K723 A): affordances' facts route (its R13–R16), the facts `op=affordances` derives an object's acts from. */
-    ...lazily(affordancesOps, affordancesOf),
+    ...lazily(affordancesOps, (c) => affordancesOf(c)),
     ...sourceRoutes,
     signerregister: () => credentialsOf(ctx).signerRegisterOwn({ ...b, by: q("by") }),
     signerrevoke: () => credentialsOf(ctx).signerRevokeOwn({ ...b, by: q("by") }),
@@ -529,7 +692,9 @@ export function controlPlaneRoutes(ctx, url, body, grant = null) {
                                      { knockId: (typeof b.knockId === "string" && b.knockId) || q("id"),
                                        by: q("by"), identity: q("identity"), viewer: q("viewer"),
                                        /* R7 (doorbell R3; DEC-88 (2)): the `pulled` resolve, marked by the Worker's
-                                          own stamp, carries the body's reason; a direct pull carries none */
-                                       ...(q("resolve") === "pulled" ? { resolve: true, reason: b.reason } : {}) }),
+                                          own stamp, carries the body's reason; a direct pull carries none (`resolve`
+                                          false and no reason, as `pullAndFile` reads one left out) */
+                                       resolve: q("resolve") === "pulled",
+                                       reason: q("resolve") === "pulled" ? b.reason : undefined }),
   };
 }

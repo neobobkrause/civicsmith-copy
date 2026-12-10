@@ -14,18 +14,78 @@
 import { createSha256 } from "../record-grammar/index.mjs";
 import { stampInstant } from "../record-core/index.mjs";
 import { word, localize } from "../setup-words/index.mjs";
+/** @import { Doorbell, PullAnswer, Pulled, AlreadyPulled, HeldPull, PulledDocument, BadStatus, ResolveNoReason, Resolved } from "../doorbell/index.mjs" */
+/** @import { PromoteAnswer, StepRefusal } from "../promotion/index.mjs" */
+/** @import { RecordCore } from "../record-core/index.mjs" */
+/** @import { Home } from "../provenance/index.mjs" */
+/** @import { HeldReading } from "../extraction/index.mjs" */
+
+/**
+ * What the pull is handed, of one record (T42, N826): the doorbell's own instance (`doorbellOf`, never capture's copy),
+ * promotion's (`promote`), record-core's, provenance's (`homeOf`, its register) and, where a reading may already be
+ * held, extraction's (`readingOf`).
+ * @typedef {Object} PullDeps
+ * @property {Doorbell} doorbell
+ * @property {{readonly promote: (pkg: PullPackage) => PromoteAnswer}} promotion
+ * @property {RecordCore} record
+ * @property {{readonly homeOf: (captureSha: string) => Home | null}} provenance
+ * @property {{readonly readingOf: (captureSha: string) => HeldReading | null} | null} [extraction]
+ */
+/**
+ * The pull's arguments: the knock, the control plane's stamps (`by` the puller, `identity`, `viewer`), `resolve` for
+ * `op=inboxresolve` at `pulled` with the member's `reason`, and the clock (`Date.now` when none).
+ * @typedef {Object} PullArgs
+ * @property {string | null | undefined} [knockId]
+ * @property {string | null | undefined} [by]
+ * @property {string | null | undefined} [identity]
+ * @property {string | null | undefined} [viewer]
+ * @property {boolean} [resolve]
+ * @property {unknown} [reason] the member's reason, checked by the doorbell's `inboxResolve`
+ * @property {typeof Date.now} [now]
+ */
+/** Who filed, and when: the pull's stamps and its instant. @typedef {{knockId: string | null | undefined, by: string | null | undefined, identity: string | null | undefined, viewer: string | null | undefined, at: string}} PullWho */
+/** A file of the package: a text file, or the knock's bytes as a blob. @typedef {{path: string, text: string, bytes: number, sha256: string} | {path: string, blobSha: string, sha256: string, bytes: number}} PullFile */
+/**
+ * The package the pull hands `promotion.promote` (capture-requests R38's shape).
+ * @typedef {Object} PullPackage
+ * @property {string} bundleId
+ * @property {null} base
+ * @property {string} snapKey
+ * @property {string | null | undefined} author
+ * @property {string | null | undefined} actorMemberId
+ * @property {string | null | undefined} actorIdentity
+ * @property {string | null | undefined} actorViewer
+ * @property {PullFile[]} files
+ * @property {{object_type: "information", title: string, current_state: "collected", prior_state: null, created: string, last_updated: string, criticality: "supporting"}} meta
+ * @property {{sha256: string, path: string, encoding: "binary", bytes: number}[]} register
+ */
+/** What a promotion the pull made answered, as `within` hands it back: its bundle and digest. @typedef {{bundleId: string, bundleSha?: unknown}} PullPromoted */
+/** The bundle a pull filed, or the one already holding its capture (`existed`). @typedef {{bundleId: string, bundleSha: unknown, existed?: true}} PullBundle */
+/**
+ * An accepted pull: the doorbell's answer, `within` carried as `bundle` (null when the document could not be filed), and
+ * the document's digest and whether its reading is still pending (R18).
+ * @typedef {(HeldPull & PullFiledParts) | (AlreadyPulled & PullFiledParts) | (Pulled & PullFiledParts)} PullFiled
+ */
+/** What the pull adds to the doorbell's accepted answer. @typedef {{bundle: PullBundle | null, sha?: string, reading_pending?: boolean}} PullFiledParts */
+/** A knock already pulled whose late promotion refused: the promotion's refusal, the knock, and the door's sentence. @typedef {StepRefusal & {knockId: string | null | undefined, detail: string}} PullNotFiled */
+/** `pullAndFile`'s answer: a refusal of the doorbell's, as it came, or the pull filed, or its late promotion refused. @typedef {PullAnswer | BadStatus | ResolveNoReason | Resolved | PullFiled | PullNotFiled} PullFileAnswer */
 
 /* The id's stem is record-core's `INFO-<year>-NNNN`; the slug says where the material came from. */
 export const PULL_BUNDLE_SLUG = "doorbell-knock";
 
+/** @param {Uint8Array} b */
 const hexOf = (b) => [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 /* The knock's instant as a date a member reads ("30 September 2026"), from its ISO instant; an instant that does not parse is
    given as written, never a knock id. */
+/** @param {string} instant @returns {string} */
 function dateOf(instant) {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(instant ?? ""));
-  return m && MONTHS[+m[2] - 1] ? `${+m[3]} ${MONTHS[+m[2] - 1]} ${m[1]}` : String(instant ?? "");
+  /* the pattern's three groups are each matched whenever `m` is */
+  const month = m && m[2] !== undefined ? MONTHS[+m[2] - 1] : undefined;
+  return m && month && m[3] !== undefined ? `${+m[3]} ${month} ${m[1]}` : String(instant ?? "");
 }
+/** @param {string} text */
 const enc = (text) => {
   const b = new TextEncoder().encode(text);
   return { text, bytes: b.length, sha256: createSha256().update(b).hex() };
@@ -34,6 +94,7 @@ const enc = (text) => {
 /* The bundle, capture-requests R38's shape: the document as `bio/bundle.md`, the doorbell's provenance document as
    `data/provenance.json`, the bytes as a blob at the document's own `file`, and one register row. No contact is in any
    of it (doorbell R13, R16): the document carries none, and nothing here reads the inbox's `contact`. */
+/** @param {RecordCore} record @param {PulledDocument} doc @param {PullWho} who @returns {PullPackage} */
 function filing(record, doc, { knockId, by, identity, viewer, at }) {
   const cap = doc.capture || {};
   const id = `${record.allocId("INFO", at.slice(0, 4)).id}-${PULL_BUNDLE_SLUG}`;
@@ -78,6 +139,7 @@ function filing(record, doc, { knockId, by, identity, viewer, at }) {
 }
 
 /* The promotion of a document, its id drawn in the same transaction; a refusal rolls both back. */
+/** @param {PullDeps} deps @param {PulledDocument} doc @param {PullWho} who */
 const promoteIn = ({ record, promotion }, doc, who) =>
   record.transact(() => {
     const pkg = filing(record, doc, who);
@@ -88,21 +150,38 @@ const promoteIn = ({ record, promotion }, doc, who) =>
 /* Inside the pull: a throw still rolls the pull back, and the doorbell answers `PULL_WITHIN_FAILED` with its own fixed
    sentence (doorbell R13), never the thrown message (R6's rule for a thrown error); it is thrown here with no message of
    the store's in it all the same, so nothing of the store's could reach an answer by any route. */
+/** @param {PullDeps} deps @param {PulledDocument} doc @param {PullWho} who @throws {Error} */
 function promoteOrFault(deps, doc, who) {
   try { return promoteIn(deps, doc, who); }
   catch { throw new Error("the promotion did not complete"); }
 }
 
+/* A knock already pulled, promoted in a transaction of its own: a throw is answered PROMOTE_FAILED. */
+/** @param {PullDeps} deps @param {PulledDocument} doc @param {PullWho} who */
+function promoteLate(deps, doc, who) {
+  try { return promoteIn(deps, doc, who); }
+  catch { return { ok: /** @type {const} */ (false), reason: "PROMOTE_FAILED", status: 502, detail: localize("store-door.pull.the_promotion_did_not_complete", "the promotion did not complete.") }; }
+}
+
+/** @param {PullPromoted} p @returns {PullBundle} */
 const bundleOf = (p) => ({ bundleId: p.bundleId, bundleSha: p.bundleSha ?? null });
 
 /* R18 (fix round 4b, F6; K4487): the pull files a document the doorbell built with no reading, and `projectPromotion`
    skips a document with none, so the answer names the document's digest and whether it is still unread: the door reads a
    pending one (control-plane R123). A document carrying a reading, or one `deps.extraction` already holds a reading for,
-   is not pending. */
-function readingOfAnswer(deps, answer) {
-  const sha = (answer.capture && answer.capture.sha256) || (answer.document && answer.document.capture && answer.document.capture.sha256) || null;
+   is not pending. The answer's `capture` and `document` are handed in as the answer holds them (`document` absent from
+   an answer that holds none). */
+/**
+ * @param {PullDeps} deps
+ * @param {{sha256: string}} capture the answer's `capture`
+ * @param {PulledDocument | undefined} document the answer's `document`
+ * @returns {{sha: string, reading_pending: boolean} | {sha?: undefined, reading_pending?: undefined}}
+ */
+function readingOfAnswer(deps, capture, document) {
+  const sha = (capture && capture.sha256) || (document && document.capture && document.capture.sha256) || null;
   if (typeof sha !== "string" || !sha) return {};
-  const held = (answer.document && answer.document.reading)
+  /* a document the doorbell built carries no reading; one handed on with its reading carries it as `reading` */
+  const held = (document && "reading" in document && document.reading)
     || (deps.extraction && typeof deps.extraction.readingOf === "function" && deps.extraction.readingOf(sha));
   return { sha, reading_pending: !held };
 }
@@ -115,29 +194,44 @@ function readingOfAnswer(deps, answer) {
  *  refusals come first and in its order (`NO_SUCH_KNOCK`; a reason absent, not a string, blank or over its bound
  *  `RESOLVE_NO_REASON`, C-118.7, 400), each before anything is written, and which records the reason on the knock's
  *  row inside the pull, one act with the promotion through the same `within`. A direct pull is
- *  `pullKnock`'s and takes no reason (doorbell R13). */
+ *  `pullKnock`'s and takes no reason (doorbell R13).
+ * @param {PullDeps} deps
+ * @param {PullArgs} [args]
+ * @returns {Promise<PullFileAnswer>}
+ */
 export async function pullAndFile(deps, { knockId, by, identity, viewer, resolve = false, reason, now = Date.now } = {}) {
   const { doorbell, provenance } = deps;
   /* N386: the pull's instant, to the second, through record-core's one stamping helper (its R47). */
   const at = stampInstant("second", +now());
+  /** @type {PullWho} */
   const who = { knockId, by, identity, viewer, at };
   /* The pull and its promotion, one transaction (doorbell R13's `within`): a refusal of either writes nothing. */
+  /** @param {PulledDocument} doc */
   const within = (doc) => promoteOrFault(deps, doc, who);
   const pulled = await (resolve ? doorbell.inboxResolve({ knockId, status: "pulled", by, reason, at, within, viewer })
                                 : doorbell.pullKnock({ knockId, by, at, within, viewer }));
   if (!pulled || pulled.ok !== true) return pulled;
-  const { within: filed, ...answer } = pulled;
-  if (!pulled.existed) return { ...answer, ...readingOfAnswer(deps, answer), bundle: bundleOf(filed) };
-  /* A knock already pulled: its bundle is the one holding its capture. */
+  /* The resolve is asked at `pulled`, so it answers as `pullKnock` does (doorbell R3): an accepted answer is a pull's,
+     which says whether the knock `existed`. */
+  if (!("existed" in pulled)) return pulled;
+  if (!pulled.existed) {
+    const { within: filed, ...answer } = pulled;
+    /* `within` is what this pull's own `within` answered (doorbell R13: an accepted promotion, refusals having refused the
+       pull), which the doorbell states as `unknown` */
+    return { ...answer, ...readingOfAnswer(deps, answer.capture, answer.document),
+             bundle: bundleOf(/** @type {PullPromoted} */ (filed)) };
+  }
+  /* A knock already pulled (the doorbell called no `within`, so its answer carries none): its bundle is the one holding
+     its capture. */
+  const { ...answer } = pulled;
+  const document = "document" in pulled ? pulled.document : undefined;
   const home = provenance.homeOf(pulled.capture && pulled.capture.sha256);
-  if (home) return { ...answer, ...readingOfAnswer(deps, answer), bundle: { bundleId: home.bundleId, bundleSha: null, existed: true } };
+  if (home) return { ...answer, ...readingOfAnswer(deps, answer.capture, document), bundle: { bundleId: home.bundleId, bundleSha: null, existed: true } };
   /* A pulled knock no bundle holds (pulled through the doorbell's own route, or before N380): its document is promoted now,
      in a transaction of its own; the knock is already pulled, so a refusal leaves it as it was. */
-  if (!pulled.document) return { ...answer, bundle: null };
-  let again;
-  try { again = promoteIn(deps, pulled.document, { ...who, at: pulled.pulled_at || at }); }
-  catch { again = { ok: false, reason: "PROMOTE_FAILED", status: 502, detail: localize("store-door.pull.the_promotion_did_not_complete", "the promotion did not complete.") }; }
-  if (again && again.ok === true) return { ...answer, ...readingOfAnswer(deps, answer), bundle: bundleOf(again) };
+  if (!document) return { ...answer, bundle: null };
+  const again = promoteLate(deps, document, { ...who, at: pulled.pulled_at || at });
+  if (again && again.ok === true) return { ...answer, ...readingOfAnswer(deps, answer.capture, document), bundle: bundleOf(again) };
   return { ...(again || { ok: false, reason: "PROMOTE_FAILED" }), ok: false, knockId,
            detail: localize("store-door.pull.the_knock_was_already_brought", "the knock was already brought in, and its record was not filed; nothing was written. {String}", { String: String(String((again && again.detail) || "").slice(0, 300)) }) };
 }
