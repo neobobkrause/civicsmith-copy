@@ -5,9 +5,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { A, O, world, gate, urlOf, refused, opCalls, doAnswer, makeEnv, hex64, aik, cred } from "./harness.mjs";
+/** @import { WorkerEnv } from "../../../src/admission/index.mjs" */
 
 const { OPS, SESSION_OPS } = O;
-const PUBLIC = Object.keys(OPS).filter((k) => OPS[k].classes === null);
+/* each public op op-declarations declares, by name with its spec */
+const PUBLIC = Object.entries(OPS).filter(([, spec]) => spec.classes === null);
 
 /* ---------------------------------------------------------------------------------------------------------------- */
 
@@ -21,7 +23,7 @@ test("R3 (T41): handlecheck is among the public ops that address scratch — it 
   const INVITE = "inv_" + hex64();
   for (const token of [undefined, "", "junk", S.ann, S.founder, K.ann, env.ADMIN_TOKEN, env.PROBE_TOKEN]) {
     for (const store of ["scratch", "bio", undefined]) {
-      env.calls.length = 0;
+      env.calls.splice(0);
       const r = await gate(env, { op: "handlecheck", token, params: { store } });
       assert.equal(r.public, true, `${token === undefined ? "nobody" : "a caller"} at store=${store}`);
       assert.equal(r.url.searchParams.get("store"), store ?? null, "the namespace named is the one the op reads");
@@ -30,7 +32,9 @@ test("R3 (T41): handlecheck is among the public ops that address scratch — it 
     refused(await gate(env, { op: "handlecheck", token, params: { store: "Scratch" } }), 400, "NAMESPACE_UNKNOWN", "C-78.1", [token, INVITE]);
   }
   /* R2 before R3: a credential confined to scratch reaches handlecheck in scratch, and is refused bio by name */
-  assert.equal((await gate(env, { op: "handlecheck", token: K.confined })).url.searchParams.get("store"), "scratch");
+  const confined = await gate(env, { op: "handlecheck", token: K.confined });
+  assert.ok(confined.url);
+  assert.equal(confined.url.searchParams.get("store"), "scratch");
   refused(await gate(env, { op: "handlecheck", token: K.confined, params: { store: "bio" } }), 403, "NAMESPACE_CONFINED", "C-78.3", [K.confined]);
   /* at the gate itself */
   assert.equal(A.pinnedNamespaceGate(urlOf({ store: "scratch" }), "handlecheck", OPS.handlecheck), null);
@@ -39,8 +43,8 @@ test("R3 (T41): handlecheck is among the public ops that address scratch — it 
   const body = refused({ refusal: A.pinnedNamespaceGate(urlOf({ store: "scratch" }), "handlecheckx", OPS.handlecheck) },
                        400, "NAMESPACE_PINNED", "C-78.2");
   assert.deepEqual([body.op, body.asked, body.pinned], ["handlecheckx", "scratch", "bio"]);
-  for (const op of PUBLIC) {
-    const pinned = A.pinnedNamespaceGate(urlOf({ store: "scratch" }), op, OPS[op]);
+  for (const [op, spec] of PUBLIC) {
+    const pinned = A.pinnedNamespaceGate(urlOf({ store: "scratch" }), op, spec);
     assert.equal(pinned === null, A.SCRATCH_ADDRESSING_PUBLIC_OPS.includes(op), op);
   }
   for (const op of A.SCRATCH_ADDRESSING_PUBLIC_OPS) assert.equal(OPS[op]?.classes, null, `${op} is a public op`);
@@ -56,12 +60,15 @@ test("R19 (T41, DEC-188 (8)): groupswitchset, retired to accountusesset, is no l
   /* its successor, a session's only (op-declarations R41) */
   const spec = OPS.accountusesset;
   assert.ok(spec, "accountusesset is declared (op-declarations R41)");
+  assert.ok(spec.classes, "accountusesset is a gated op");
   assert.deepEqual([[...spec.classes].sort(), spec.machineClasses, spec.mutating], [["admin", "member"], [], true]);
   const { env, S } = world();
   for (const [cls, t] of [["admin", env.ADMIN_TOKEN], ["probe", env.PROBE_TOKEN], ["daemon", env.DAEMON_TOKEN]]) {
-    env.calls.length = 0;
-    const body = refused(await gate(env, { op: "accountusesset", token: t, params: cls === "probe" ? { store: "scratch" } : {} }),
+    env.calls.splice(0);
+    /* a store left undefined is left out of the address (urlOf) */
+    const body = refused(await gate(env, { op: "accountusesset", token: t, params: { store: cls === "probe" ? "scratch" : undefined } }),
                          403, "CLASS_FORBIDDEN", "C-38.2", [t]);
+    assert.ok(body.code === "CLASS_FORBIDDEN");
     assert.deepEqual([body.op, body.cls], ["accountusesset", cls]);
     assert.equal(env.calls.length, 0, "before any store call");
   }
@@ -80,21 +87,29 @@ test("R19 (T41, DEC-188 (8)): groupswitchset, retired to accountusesset, is no l
 /* ---------------------------------------------------------------------------------------------------------------- */
 
 test("R22 (T41): op=handlecheck answered NO_SUCH_INVITATION is counted once as kind credential, as invitelook's is — with the request's country, none when the request presents a session naming a member — through one POST to bio's securitycount carrying kind and country only; handlecheck's other answers (its own pause, a free or taken handle) and NO_SUCH_INVITATION at an op not named are not counted", async () => {
+  /** @param {string} country @returns {Request} */
   const reqIn = (country) => { const r = new Request("https://plane.example/api"); Object.defineProperty(r, "cf", { value: { country } }); return r; };
   const env = makeEnv();
+  /** @type {WorkerEnv} the fake env, as the tally takes it */
+  const workerEnv = env;
   const INVITE = "inv_" + hex64();
   const refusedInvite = { ok: false, reason: "NO_SUCH_INVITATION", code: "NO_SUCH_INVITATION", check: "C-1.1", translation: "x" };
   const session = hex64();
-  for (const [presented, country] of [[{ token: null }, "NZ"], [{ token: "junk" }, "NZ"], [{ token: session }, null]]) {
-    env.calls.length = 0;
+  /** @type {[{token: string | null}, string | null][]} what is presented, and the country counted */
+  const presentings = [[{ token: null }, "NZ"], [{ token: "junk" }, "NZ"], [{ token: session }, null]];
+  for (const [presented, country] of presentings) {
+    env.calls.splice(0);
     const args = { op: "handlecheck", answer: refusedInvite, presented };
     const before = JSON.stringify(refusedInvite);
     assert.equal(A.securityKindOf(args), "credential");
-    assert.deepEqual(await A.securityTally({ ...args, req: reqIn("NZ"), env, doAnswer }), { kind: "credential", country });
+    assert.deepEqual(await A.securityTally({ op: args.op, answer: args.answer, presented: args.presented, req: reqIn("NZ"), env: workerEnv, doAnswer }),
+                     { kind: "credential", country });
     assert.equal(JSON.stringify(refusedInvite), before, "the refusal is not changed");
     assert.deepEqual(env.calls.map((c) => [c.ns, c.route, c.method, c.href, c.body]),
                      [["bio", "securitycount", "POST", "http://do/securitycount", { kind: "credential", country }]]);
-    assert.equal(env.calls[0].raw.includes(session) || env.calls[0].raw.includes(INVITE), false, "nothing of the request but its country");
+    const [call] = env.calls;
+    assert.ok(call);
+    assert.equal(call.raw.includes(session) || call.raw.includes(INVITE), false, "nothing of the request but its country");
   }
   /* the same as invitelook's, answered relayed (`{status, body}`) or bare */
   for (const answer of [refusedInvite, { status: 200, body: refusedInvite }])
@@ -109,9 +124,10 @@ test("R22 (T41): op=handlecheck answered NO_SUCH_INVITATION is counted once as k
     { op: "groupdescription", answer: refusedInvite },
   ];
   for (const args of notCounted) {
-    env.calls.length = 0;
-    assert.equal(A.securityKindOf({ ...args, presented: { token: null } }), null, JSON.stringify(args));
-    assert.equal(await A.securityTally({ ...args, presented: { token: null }, req: reqIn("NZ"), env, doAnswer }), null, JSON.stringify(args));
+    env.calls.splice(0);
+    assert.equal(A.securityKindOf({ op: args.op, answer: args.answer, presented: { token: null } }), null, JSON.stringify(args));
+    assert.equal(await A.securityTally({ op: args.op, answer: args.answer, presented: { token: null }, req: reqIn("NZ"), env: workerEnv, doAnswer }),
+                 null, JSON.stringify(args));
     assert.equal(env.calls.length, 0, `not counted: ${JSON.stringify(args)}`);
   }
 });
@@ -130,7 +146,7 @@ test("R20 (T41; K2576, op-declarations R42): handlecheck's invite and handle are
   /* through the door's order, for an invitee and a signed-in member alike */
   const { env, S } = world();
   for (const token of [undefined, S.ann]) for (const store of [undefined, "scratch"]) {
-    env.calls.length = 0;
+    env.calls.splice(0);
     const r = await gate(env, { op: "handlecheck", token, params: { invite: INVITE, handle: HANDLE, store } });
     assert.equal(r.public, true);
     assert.deepEqual([r.url.searchParams.has("invite"), r.url.searchParams.has("handle"), r.url.searchParams.get("store")], [false, false, store ?? null]);
