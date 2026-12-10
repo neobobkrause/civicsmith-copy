@@ -140,7 +140,7 @@ const replyFields = (body) => /** @type {Fields} */ (body);
  * @typedef {Object} DoorClock
  * @property {(name: string) => void} begin
  * @property {(name: string) => void} end
- * @property {(entries: {name: string, desc?: string, dur?: string}[]) => void} state
+ * @property {(entries: ({name: string, desc: string} | {name: string, dur: string})[]) => void} state
  * @property {() => {isolate_ms: number, object_ms: number | null}} cold
  * @property {() => number} elapsed
  * @property {() => unknown} door
@@ -443,7 +443,7 @@ async function reviewAnswer(out, op, extra = {}, group = null, batchGroup = null
  * @param {Request} asked.req
  * @param {URL} asked.url
  * @param {PresentedCredential} asked.credential
- * @param {{readonly [key: string]: string | null} | null} asked.reader the reader's own sight, set on the store's address
+ * @param {{readonly viewer: string | null, readonly author?: string | null} | null} asked.reader the reader's own sight, set on the store's address
  * @param {{readonly query: readonly string[], readonly body: readonly string[]} | null} [asked.narrow] a recipient's: the keys the arm takes
  * @returns {Promise<{url: string, body: RequestBody | undefined, headers: {[header: string]: string}}>}
  */
