@@ -199,7 +199,12 @@ const BARE = await importedCase({ accepted: false });
 const IMPORT = (acc) => ({ importedcase: (acc ? ACCEPTED : BARE).answer });
 const IMP = `/app/imported/${ACCEPTED.import}/${ACCEPTED.edition}`;
 const BARE_IMP = `/app/imported/${BARE.import}/${BARE.edition}`;
-const FIRST = ACCEPTED.answer.json.result.edition.findings[0].finding;
+/** The findings of case-import's `importedcase` edition, as its answer hands them back (unknown there), failing plainly where it holds none. @param {unknown} edition */
+function findingsOf(edition) {
+  if (!(typeof edition === "object" && edition !== null && "findings" in edition && Array.isArray(edition.findings))) throw new Error("case-import's imported edition carries no findings");
+  return edition.findings;
+}
+const FIRST = findingsOf(ACCEPTED.answer.json.result.edition)[0].finding;
 const noneChosen = (p) => p.doc.getElementById("im-lens").querySelectorAll("input").every((i) => !i.checked);
 
 test("R58 'View under another lens' offers three lenses none of them chosen; the one chosen sends importregrade with the declared fields and draws the findings that moved, the statement that moved each and the limit sentence", async () => {
@@ -269,7 +274,9 @@ test("R59 an accepted import's finding offers 'Rest one of your team's questions
   fill(bad, { "im-ci-q-0": "INQ-2026-0001" });
   pick(bad, "im-ci-role-0", "cuts_against");
   await press(bad, "citeimported", { reason: "x" });
-  assert.ok(!hasWord("refusal." + malformed.json.result.code) && text(bad).includes(malformed.json.result.translation), "no word is held for it: the plane's own translation is drawn");
+  const malformedAnswer = malformed.json.result;
+  if (!("code" in malformedAnswer && "translation" in malformedAnswer)) throw new Error("citation's answer is no refusal: " + JSON.stringify(malformedAnswer));
+  assert.ok(!hasWord("refusal." + malformedAnswer.code) && text(bad).includes(malformedAnswer.translation), "no word is held for it: the plane's own translation is drawn");
   /* IMPORTED_NOT_ACCEPTED: case-import's real refusal, citation's BASIS_REFUSED carrying it in findings[0].code */
   const refused = await open(IMP, { plane: { ...IMPORT(true), citeimported: await provided.citeimportedRefused() } });
   fill(refused, { "im-ci-q-0": "INQ-2026-0001" });
@@ -420,7 +427,7 @@ test("R59 the assistant helps with the citing note only while it is reachable: i
     assert.equal(help.getAttribute("data-field"), "note");
     assert.equal(help.getAttribute("data-forop"), "citeimported");
     assert.equal(help.getAttribute("data-id"), "im-ci-note-0");
-    const accepted = ACCEPTED.answer.json.result.edition.findings.filter((x) => x.origin?.acceptance).length;
+    const accepted = findingsOf(ACCEPTED.answer.json.result.edition).filter((x) => x.origin?.acceptance).length;
     assert.equal(p.root().querySelectorAll('button[data-act="writinghelp"]').length, accepted, "one citing note per accepted finding, and nothing else");
     await press(p, "writinghelp", { values: { "im-ci-note-0": "schedule 2025" } });
     assert.deepEqual(last(p, "writinghelp").body, { op: "citeimported", field: "note", told: "schedule 2025" });
@@ -445,12 +452,20 @@ test("R57 the details are named by key, Not stated by key and 'Take out' by key;
 });
 
 /* The related works and the "no relationships" standing are case-inputs' own published answers (`casedetailsRelated`, `casedetailsNone`). */
+/** case-inputs' stated `related` works, each a record, failing plainly where the value is no list of records. @param {import("../../../src/case-inputs/index.mjs").DetailJson | undefined} value */
+function relatedOf(value) {
+  if (!Array.isArray(value)) throw new Error("case-inputs' related works are no list: " + JSON.stringify(value));
+  return value.map((r) => {
+    if (typeof r !== "object" || r === null || Array.isArray(r)) throw new Error("a related work is no record: " + JSON.stringify(r));
+    return r;
+  });
+}
 test("R57 a related work is drawn by its relation's word; a published 'no relationships' is drawn by its key", async () => {
   const related = await provided.casedetailsRelated();
   const p = await open(EDITOR, { plane: { casedetails: related.recorded } });
-  for (const r of related.recorded.json.result.details.related.value) assert.ok(drew(p, `screen.case-editor.details.rel.${r.relation}`), r.relation);
+  for (const r of relatedOf(related.recorded.json.result.details.related.value)) assert.ok(drew(p, `screen.case-editor.details.rel.${r.relation}`), r.relation);
   const shown = await open(`/app/published/${C}`, { boot: PUBLIC, plane: { ...publishedPlane([FINDING(F1)]), casedetailspublic: related.publicRead } });
-  for (const r of related.publicRead.json.result.details.related.value) assert.ok(text(shown).includes(r.words), "published draws the work as stated: " + r.words);
+  for (const r of relatedOf(related.publicRead.json.result.details.related.value)) assert.ok(text(shown).includes(r.words), "published draws the work as stated: " + r.words);
   assert.ok(!drew(shown, "screen.case-editor.details.ties.none"), "control: related works stated, no 'none' standing");
   const none = await provided.casedetailsNone();
   const pub = await open(`/app/published/${C}`, { boot: PUBLIC, plane: { ...publishedPlane([FINDING(F1)]), casedetailspublic: none.publicRead } });

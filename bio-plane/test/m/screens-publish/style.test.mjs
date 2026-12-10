@@ -8,8 +8,12 @@ import { interfacePage, HOOK_CLASSES } from "../../../src/interface-shell/index.
 import { ASSET_FILES } from "../../../src/interface-assets/index.mjs";
 import { open, main, text, drew, press, tick, ok, refusedIn, plane, COPY, PREFLIGHT, SCREENS, P, DR, C, provided } from "./fixtures.mjs";
 
+/* Unstated: interface-shell's stated screen contract cannot yet take SCREENS as inferred (its acts' `refusals` gain `?: undefined`
+   members under exactOptionalPropertyTypes); waits on interface-shell's screen contract and the module stating its acts by it. */
+/** @type {any} */
+const screens = SCREENS;
 const tokens = (css) => new Set([...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/\.([A-Za-z_][\w-]*)/g)].map((m) => m[1]));
-const page = interfacePage(SCREENS);
+const page = interfacePage(screens);
 const SERVED = new Set([...tokens(ASSET_FILES["civicsmith.css"].body), ...tokens(ASSET_FILES["shell.css"].body),
   ...tokens((/<style[^>]*>([\s\S]*?)<\/style>/.exec(page) || [])[1] || "")]);
 const drawn = (p) => new Set([...p.root().innerHTML.matchAll(/\bclass="([^"]*)"/g)].flatMap((m) => m[1].split(/\s+/)).filter(Boolean));
@@ -27,7 +31,7 @@ const PUBLIC = { published: true, "docket-public": true, doorbell: true };
 const bootOf = (id) => (PUBLIC[id] ? { session: null } : {});
 
 test("R20 every class the module's screens draw is defined by a served stylesheet (the module's real SCREENS compose; control: the check sees an undefined class)", async () => {
-  assert.equal(typeof interfacePage(SCREENS), "string");
+  assert.equal(typeof interfacePage(screens), "string");
   for (const id of IDS) {
     const p = await open(PATHS[id], { boot: bootOf(id) });
     assert.deepEqual(undefinedIn(p), [], id);

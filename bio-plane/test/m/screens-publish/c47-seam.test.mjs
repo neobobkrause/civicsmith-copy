@@ -54,7 +54,10 @@ function chain() {
 
 /* the outside reader: public-read over the same host, the case and its finding published, asked as the Worker asks it */
 async function reader(w, caseId) {
-  const pr = publicReadOf(w.host, { publication: w.publication, docket: docketOn() });
+  /* Unstated: public-read's stand-in docket cannot be docket's stated `Docket` (a class with private fields); waits on public-read and docket (the docket a reader takes). */
+  /** @type {any} */
+  const docket = docketOn();
+  const pr = publicReadOf(w.host, { publication: w.publication, docket });
   const doc = w.row(`SELECT text FROM case_documents WHERE case_id=? AND edition=1`, caseId).text;
   const fm = w.fm(doc);
   w.ratify({ caseId, edition: 1 });

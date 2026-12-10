@@ -119,8 +119,12 @@ test("R11 no secret is written to storage, an address or a later request: the gr
   assert.ok(!String(q.location.hash).includes(GRANT_SECRET) && !q.location.pathname.includes(GRANT_SECRET));
 });
 
+/* Unstated: interface-shell's stated screen contract cannot yet take SCREENS as inferred (its acts' `refusals` gain `?: undefined`
+   members under exactOptionalPropertyTypes); waits on interface-shell's screen contract and the module stating its acts by it. */
+/** @type {any} */
+const screens = SCREENS;
 test("R10 (interface-shell R21) the nine registry screens, each drawing exactly its registry acts, labelled act.<op>.label.<screen>; the shell serves them", () => {
-  assert.equal(typeof interfacePage(SCREENS), "string", "interface-shell R21's check passes");
+  assert.equal(typeof interfacePage(screens), "string", "interface-shell R21's check passes");
   assert.deepEqual(SCREENS.map((s) => s.id), ["case-editor", "review-copy", "ceremony", "published", "imported", "docket", "docket-public", "doorbell", "review-outside"]);
   for (const s of SCREENS) {
     const reg = REGISTRY.screens.find((x) => x.id === s.id);
