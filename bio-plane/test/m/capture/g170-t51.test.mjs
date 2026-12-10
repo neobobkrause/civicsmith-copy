@@ -11,14 +11,22 @@ const AT = "2026-10-09T12:00:00Z";
 const CSV = te.encode("id,name,amount\n1,alpha,3.14\n2,beta,2.72\n3,gamma,1.41\n");
 const TSV = te.encode("id\tname\tamount\n1\talpha\t3.14\n2\tbeta\t2.72\n3\tgamma\t1.41\n");
 /* an empty ZIP: the end-of-central-directory record alone, so the bytes name the format whatever the name and declaration say */
-const ZIP = Uint8Array.from([0x50, 0x4b, 0x05, 0x06, ...new Array(18).fill(0)]);
+const ZIP = Uint8Array.from([0x50, 0x4b, 0x05, 0x06, ...new Uint8Array(18)]);
 
+/** @param {Uint8Array} bytes @param {{readonly name?: string, readonly type?: string}} [extra] */
 const upload = async (bytes, extra = {}) => {
   const f = fresh({ evidence: bucket(), env: { INSTANCE_NAME: "inst", VERSION: "9.9.9" } });
-  const r = await f.c.uploadCapture({ bytes, statement: STATEMENT, by: "m1", at: AT, ...extra });
+  /* the ask written out for each set of extras handed (name before type, as the callers write them) */
+  const { name, type } = extra;
+  const r = name !== undefined && type !== undefined ? await f.c.uploadCapture({ bytes, statement: STATEMENT, by: "m1", at: AT, name, type })
+    : name !== undefined ? await f.c.uploadCapture({ bytes, statement: STATEMENT, by: "m1", at: AT, name })
+    : type !== undefined ? await f.c.uploadCapture({ bytes, statement: STATEMENT, by: "m1", at: AT, type })
+    : await f.c.uploadCapture({ bytes, statement: STATEMENT, by: "m1", at: AT });
   assert.equal(r.ok, true, JSON.stringify(r).slice(0, 300));
+  assert.ok("document" in r && r.document !== undefined);
   return r.document;
 };
+/** @param {{readonly profile: {readonly format: {readonly format: unknown}}}} d */
 const formatOf = (d) => d.profile.format.format;
 
 test("R107 G170: a CSV named c.csv, declared application/vnd.ms-excel, is profiled csv; the declaration is the uploader's", async () => {

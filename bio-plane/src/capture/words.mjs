@@ -5,8 +5,11 @@
    token; a builders' diagnostic) stay in source. A refusal row's key is `refusal.<CODE>`. */
 import { word } from "../setup-words/index.mjs";
 
+/** @import { WordVars } from "../setup-words/index.mjs" */
+
 /* One reader per key. Each `word` call names its key as a string literal, so the bundle keeps exactly these rows
    (bundler R38, K3958); `say` picks a reader by key and builds no key. Every key this module reads is a row here. */
+/** @type {Readonly<Record<string, (vars?: WordVars) => string>>} */
 const READS = Object.freeze({
   "acquisition.string.attempt_reported": (vars) => word("acquisition.string.attempt_reported", vars),
   "capture.authority_basis": (vars) => word("capture.authority_basis", vars),
@@ -70,16 +73,24 @@ export const WORD_KEYS = Object.freeze(Object.keys(READS));
 
 /* The keys `say` has answered since the module loaded, so a test that drives the module can show every key is read
    (behaviour, never the source's text). */
+/** @type {Set<string>} */
 const asked = new Set();
+/** @returns {Set<string>} */
 export const keysRead = () => new Set(asked);
 
 /** The English of one of this module's keys, `vars` filling its placeholders (`word`, setup-words R11). A key outside
- *  `WORD_KEYS` is a programming fault and throws, so the list above is the module's whole vocabulary. */
+ *  `WORD_KEYS` is a programming fault and throws, so the list above is the module's whole vocabulary.
+ *  @param {string} key
+ *  @param {WordVars} [vars]
+ *  @returns {string} */
 export function say(key, vars = {}) {
-  if (!Object.hasOwn(READS, key)) throw new Error(`capture: ${key} is not one of this module's word keys`);
+  const reader = Object.hasOwn(READS, key) ? READS[key] : undefined;
+  if (!reader) throw new Error(`capture: ${key} is not one of this module's word keys`);
   asked.add(key);
-  return READS[key](vars);
+  return reader(vars);
 }
 
-/** A refusal row's `translation`: its code's words (`refusal.<CODE>`). */
+/** A refusal row's `translation`: its code's words (`refusal.<CODE>`).
+ *  @param {string} code
+ *  @returns {string} */
 export const rowWord = (code) => say(`refusal.${code}`);
