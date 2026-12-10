@@ -72,7 +72,7 @@ const mf = new Miniflare({
 });
 after(() => mf.dispose());
 const ORIGIN = "https://group.example";
-/** @param {string} url @param {RequestInit} [init] */
+/** @param {string} url @param {RequestInit<{}>} [init] */
 const door = (url, init = {}) => mf.dispatchFetch(new URL(url, ORIGIN).href, init);
 /** @param {number} ms @returns {Promise<void>} */
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -88,14 +88,14 @@ async function founder() {
 /** A request the screens' kit sends: its query and, for a POST, its body. @typedef {{query?: {[name: string]: string}, body?: unknown}} KitRequest */
 /** @param {Auth} auth */
 const screenCall = (auth) => ({ now: () => Date.now(), digest: async (/** @type {string} */ s) => createHash("sha256").update(s).digest("hex"),
-  call: async (/** @type {string} */ op, /** @type {KitRequest} */ { query = {}, body } = {}) => (await (body === undefined ? door(`/api/?${new URLSearchParams({ op, ...query })}`, { method: "GET", headers: { authorization: auth.authorization, "content-type": "application/json" } })
-      : door(`/api/?${new URLSearchParams({ op, ...query })}`, { method: "POST", headers: { authorization: auth.authorization, "content-type": "application/json" }, body: JSON.stringify(body) }))).json() });
+  call: async (/** @type {string} */ op, /** @type {KitRequest} */ { query = {}, body } = {}) => (await (body === undefined ? door(`/api/?${new URLSearchParams(Object.fromEntries([["op", op], ...Object.entries(query)]))}`, { method: "GET", headers: { authorization: auth.authorization, "content-type": "application/json" } })
+      : door(`/api/?${new URLSearchParams(Object.fromEntries([["op", op], ...Object.entries(query)]))}`, { method: "POST", headers: { authorization: auth.authorization, "content-type": "application/json" }, body: JSON.stringify(body) }))).json() });
 /** @param {Auth} auth */
 const rawForwarded = (auth) => Object.fromEntries(Object.keys(OPS).map((op) => [op, async (/** @type {PageRequest} */ req) => {
   /** @type {unknown} the page's own body, of no kind the harness states */
   const body = req.body;
-  const r = await (body === undefined ? door(`/api/?${new URLSearchParams({ ...req.query, op })}`, { method: "GET", headers: { authorization: auth.authorization, "content-type": "application/json" } })
-      : door(`/api/?${new URLSearchParams({ ...req.query, op })}`, { method: "POST", headers: { authorization: auth.authorization, "content-type": "application/json" }, body: JSON.stringify(body) }));
+  const r = await (body === undefined ? door(`/api/?${new URLSearchParams(Object.fromEntries([...Object.entries(req.query), ["op", op]]))}`, { method: "GET", headers: { authorization: auth.authorization, "content-type": "application/json" } })
+      : door(`/api/?${new URLSearchParams(Object.fromEntries([...Object.entries(req.query), ["op", op]]))}`, { method: "POST", headers: { authorization: auth.authorization, "content-type": "application/json" }, body: JSON.stringify(body) }));
   return { status: r.status, json: await r.json().catch(() => null) };
 }]));
 /** every forwarding function is counted, so `settle()` waits on a late forwarded read (interface-shell K5242) @param {Auth} auth */

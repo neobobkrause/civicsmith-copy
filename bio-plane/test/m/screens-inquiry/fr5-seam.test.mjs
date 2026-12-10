@@ -39,6 +39,8 @@ const at = (v, ...path) => {
 };
 /** @param {unknown} v @returns {v is unknown[]} */
 const isList = (v) => Array.isArray(v);
+/** Whether a value is a list, as `Array.isArray` answers (a plain answer, no narrowing). @param {unknown} v @returns {boolean} */
+const isArray = (v) => Array.isArray(v);
 /** An element of interface-shell's document stand-in; null or any other value throws a TypeError, as reading `member`
  *  of it did. @param {unknown} v @param {string} member @returns {Element} */
 const must = (v, member) => {
@@ -100,10 +102,15 @@ const mf = new Miniflare({
 });
 after(() => mf.dispose());
 const ORIGIN = "https://group.example";
-/** @param {string} url @param {RequestInit} [init] */
+/** @param {string} url @param {RequestInit<{}>} [init] */
 const door = (url, init = {}) => mf.dispatchFetch(new URL(url, ORIGIN).href, init);
 /** @param {number} ms @returns {Promise<void>} */
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+/* A label no other upload of this run carries, in the form of the millisecond stamp that stood where it stands (thirteen
+   digits): a count, the plane and its store being this run's own. */
+let labels = 1_765_000_000_000;
+/** @returns {number} */
+const label = () => ++labels;
 /** @typedef {{authorization: string}} Auth the founder's credential, as the header that carries it (`authorization`) */
 
 /** @returns {Promise<Auth>} */
@@ -120,7 +127,7 @@ async function founder() {
 /** @param {Auth} auth */
 const screenCall = (auth) => ({ now: () => Date.now(), digest: async (/** @type {string} */ s) => createHash("sha256").update(s).digest("hex"),
   call: async (/** @type {string} */ op, /** @type {KitRequest} */ { query = {}, body } = {}) => {
-    const u = new URLSearchParams({ op, ...query });
+    const u = new URLSearchParams(Object.fromEntries([["op", op], ...Object.entries(query)]));
     return (await (body === undefined ? door(`/api/?${u}`, { method: "GET", headers: { authorization: auth.authorization, "content-type": "application/json" } })
       : door(`/api/?${u}`, { method: "POST", headers: { authorization: auth.authorization, "content-type": "application/json" }, body: JSON.stringify(body) }))).json();
   } });
@@ -137,7 +144,7 @@ const until = async (p, done, ms = 300000) => {
 const rawForwarded = (auth) => Object.fromEntries(Object.keys(OPS).map((op) => [op, async (/** @type {PageRequest} */ req) => {
   /** @type {unknown} the page's own body, of no kind the harness states */
   const body = req.body; try {
-  const u = new URLSearchParams({ ...req.query, op });
+  const u = new URLSearchParams(Object.fromEntries([...Object.entries(req.query), ["op", op]]));
   const r = await (body === undefined ? door(`/api/?${u}`, { method: "GET", headers: { authorization: auth.authorization, "content-type": "application/json" } })
       : door(`/api/?${u}`, { method: "POST", headers: { authorization: auth.authorization, "content-type": "application/json" }, body: JSON.stringify(body) }));
   const j = await r.json().catch(() => null);
@@ -147,13 +154,14 @@ const rawForwarded = (auth) => Object.fromEntries(Object.keys(OPS).map((op) => [
 const forwarded = (auth) => Object.fromEntries(Object.entries(rawForwarded(auth)).map(([op, f]) => [op, counted(f)]));
 
 test("R129 N5 (the real plane): interface-shell lists readheld among the acts of document: CAUSE-SHELL-4's line, red by name until it merges", () => {
-  assert.ok(isList(RE_POINTS.document) && RE_POINTS.document.includes("readheld"));
+  const points = RE_POINTS.document;   /* interface-shell's own list for the document screen, read as it states it */
+  assert.ok(isArray(points) && points !== undefined && points.includes("readheld"));
 });
 
 test("R129 N5 (the real plane) a copy stored with no reading (its upload promoted while the store held no whole to read, as a record filed before R123 or a reading deferred), draws Read it now; the press reads it through the real op=readheld and the page then draws the reading", async () => {
   const auth = await founder();
   const cs = screenCall(auth);
-  const bytes = Buffer.from(`a photo's words filed unread ${Date.now()}\nline two of the photo\nline three of the photo\n`);
+  const bytes = Buffer.from(`a photo's words filed unread ${label()}\nline two of the photo\nline three of the photo\n`);
   const sha = createHash("sha256").update(bytes).digest("hex");
   const up = at(await (await door("/api/?op=captureupload&statement=seam&name=notes.txt&type=text%2Fplain", { method: "POST", headers: { authorization: auth.authorization }, body: bytes })).json(), "result");
   assert.equal(at(up, "existed"), false);
@@ -213,7 +221,7 @@ test("R129 R3 (the real plane, citation R21; inquiry-grammar R68 as amended) a s
   /* three documents filed under the project with their readings (a question rests on a document by one leg, so the second passage is another document's) */
   /** @param {string} name @param {string} words */
   const fileOne = async (name, words) => {
-    const up = at(await (await door(`/api/?op=captureupload&statement=seam&name=${name}&type=text%2Fplain`, { method: "POST", headers: { authorization: auth.authorization }, body: Buffer.from(`${words} ${Date.now()}${Math.random()}\n`) })).json(), "result");
+    const up = at(await (await door(`/api/?op=captureupload&statement=seam&name=${name}&type=text%2Fplain`, { method: "POST", headers: { authorization: auth.authorization }, body: Buffer.from(`${words} ${label()}${Math.random()}\n`) })).json(), "result");
     /** @type {unknown} screens-intake states no kind for the promotion's answer */
     const filed = await CAPTURE_SCREEN.parts.promoteDocument(cs, { doc: at(up, "document"), title: name, locator: at(up, "document", "locator"), project: projectId });
     assert.equal(at(filed, "refused"), undefined, JSON.stringify(filed).slice(0, 300));

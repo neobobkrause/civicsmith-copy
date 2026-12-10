@@ -41,7 +41,7 @@ import "./sandbox.mjs";               /* D-186: owns $TMPDIR for this process an
 import { Miniflare } from "miniflare";
 import { readFileSync, writeFileSync, mkdtempSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { tmpdir } from "node:os";
 import { createHash } from "node:crypto";
 import { execFileSync, spawnSync } from "node:child_process";
@@ -225,13 +225,14 @@ t("UNLINKABLE: the same member's second observation carries a DIFFERENT referenc
 /* ===================================== 2. THE POPULATION: publish a case resting on the observation */
 console.log("\n--- 2. a group-level case publishes the observation; no published part names its author ---");
 const kdir = mkdtempSync(join(tmpdir(), "mk6-"));
-execFileSync("ssh-keygen", ["-t", "ed25519", "-N", "", "-C", "iris", "-f", join(kdir, "iris"), "-q"]);
+/* ssh-keygen is run in the key folder, so its files are named there by their own names: the key `iris`, each statement by its base name */
+execFileSync("ssh-keygen", ["-t", "ed25519", "-N", "", "-C", "iris", "-f", "iris", "-q"], { cwd: kdir });
 /** @param {string} text @returns {string} */
 const signBytes = (text) => {
   const f = join(kdir, `stmt-${Math.random().toString(36).slice(2)}`);
   writeFileSync(f, text);
-  execFileSync("ssh-keygen", ["-Y", "sign", "-f", join(kdir, "iris"), "-n", "bio-ratify", f],
-    { stdio: ["ignore", "ignore", "ignore"] });
+  execFileSync("ssh-keygen", ["-Y", "sign", "-f", "iris", "-n", "bio-ratify", basename(f)],
+    { cwd: kdir, stdio: ["ignore", "ignore", "ignore"] });
   return readFileSync(f + ".sig", "utf8");
 };
 const keyB64 = readFileSync(join(kdir, "iris.pub"), "utf8").trim().split(/\s+/)[1];

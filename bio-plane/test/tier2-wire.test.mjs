@@ -65,6 +65,7 @@ import "./sandbox.mjs";               /* D-186: owns $TMPDIR for this process an
 import { Miniflare } from "miniflare";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { basename } from "node:path";
 import { createHash } from "node:crypto";
 import { tier2Answer } from "../../pdf-worker/test/fixtures.mjs";
 import { extractPdfStructure } from "../src/pdfstructure.mjs";
@@ -182,7 +183,7 @@ const hex = (b) => createHash("sha256").update(b).digest("hex");
 /** @type {{[arm: string]: Uint8Array}} */
 const BYTES = {};
 for (const [arm, file] of Object.entries(MANIFEST)) {
-  const b = new Uint8Array(readFileSync(FIX + file));
+  const b = new Uint8Array(readFileSync(FIX + basename(file)));   /* the fixture by its own name in the folder */
   BYTES[arm] = b;
   if (b.length < 10_000)
     throw new Error(`REC-98 fixture ${file} is ${b.length} B — the corpus floor is 10,000 B`);

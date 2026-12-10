@@ -100,7 +100,7 @@ const mf = new Miniflare({
 });
 after(() => mf.dispose());
 const ORIGIN = "https://group.example";
-/** @param {string} url @param {RequestInit} [init] */
+/** @param {string} url @param {RequestInit<{}>} [init] */
 const door = (url, init = {}) => mf.dispatchFetch(new URL(url, ORIGIN).href, init);
 /** @param {number} ms @returns {Promise<void>} */
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -120,7 +120,7 @@ async function founder() {
 /** @param {Auth} auth */
 const screenCall = (auth) => ({ now: () => Date.now(), digest: async (/** @type {string} */ s) => createHash("sha256").update(s).digest("hex"),
   call: async (/** @type {string} */ op, /** @type {KitRequest} */ { query = {}, body } = {}) => {
-    const u = new URLSearchParams({ op, ...query });
+    const u = new URLSearchParams(Object.fromEntries([["op", op], ...Object.entries(query)]));
     return (await (body === undefined ? door(`/api/?${u}`, { method: "GET", headers: { authorization: auth.authorization, "content-type": "application/json" } })
       : door(`/api/?${u}`, { method: "POST", headers: { authorization: auth.authorization, "content-type": "application/json" }, body: JSON.stringify(body) }))).json();
   } });
@@ -134,7 +134,7 @@ const until = async (p, done, ms = 30000) => {
 const rawForwarded = (auth) => Object.fromEntries(Object.keys(OPS).map((op) => [op, async (/** @type {PageRequest} */ req) => {
   /** @type {unknown} the page's own body, of no kind the harness states */
   const body = req.body;
-  const u = new URLSearchParams({ ...req.query, op });
+  const u = new URLSearchParams(Object.fromEntries([...Object.entries(req.query), ["op", op]]));
   const r = await (body === undefined ? door(`/api/?${u}`, { method: "GET", headers: { authorization: auth.authorization, "content-type": "application/json" } })
       : door(`/api/?${u}`, { method: "POST", headers: { authorization: auth.authorization, "content-type": "application/json" }, body: JSON.stringify(body) }));
   return { status: r.status, json: await r.json().catch(() => null) };

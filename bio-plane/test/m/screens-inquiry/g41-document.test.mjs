@@ -94,10 +94,15 @@ const stateOf = (m) => { const e = find(m, "[data-text-state]"); return e && e.g
 /* the reading a held sheet's capture answers (the shape `op=reading` composes for a CSV past the inline cells bound: `cells` absent, `cells_held` naming the sheet) */
 /** @type {unknown} the fixtures' held capture, which they hand with no stated kind */
 const HELD_SHA = SHA;
+/** One unit of a reading's text, as `op=reading` lists it. @typedef {{seq: number, extent: {kind: string, sheet: string, range: string}, reference: string, truncated: boolean, text: string}} TextUnit */
 /** @param {Members} [o] more of the answer @param {Members} [rd] more of the reading */
-const sheetReading = (o = {}, rd = {}) => ok({ ok: true, found: true, capture_sha: HELD_SHA, content_type: "text/csv", format: "csv", bytes: 1048660,
-  reading: { content_type: "text/csv", found: true, text_container: "csv", cells_held: ["csv"], ...rd },
-  text_units: [{ seq: 1, extent: { kind: "sheet-range", sheet: "csv", range: "A1:D18098" }, reference: "u1", truncated: false, text: "name,value\nr0,a" }], units_total: 1, ...o });
+const sheetReading = (o = {}, rd = {}) => {
+  /** @type {TextUnit[]} */
+  const units = [{ seq: 1, extent: { kind: "sheet-range", sheet: "csv", range: "A1:D18098" }, reference: "u1", truncated: false, text: "name,value\nr0,a" }];
+  return ok({ ok: true, found: true, capture_sha: HELD_SHA, content_type: "text/csv", format: "csv", bytes: 1048660,
+    reading: { content_type: "text/csv", found: true, text_container: "csv", cells_held: ["csv"], ...rd },
+    text_units: units, units_total: 1, ...o });
+};
 
 test("R3 R96 G41 (a) the page of a CSV whose reading names a held sheet draws the held-cells line, once, read by key; the text is whole so the fact line says so", async () => {
   const p = await open(at, { plane: { reading: sheetReading() } });
@@ -158,7 +163,7 @@ const mf = new Miniflare({
   bindings: { ADMIN_TOKEN: ADM, MEMBER_TOKEN: "mem-g41-0123456789abcdef", PROBE_TOKEN: "prb-g41-0123456789abcdef", VERSION: "4.6.0", INSTANCE_NAME: "g41-town" },
 });
 after(() => mf.dispose());
-/** @param {string} url @param {RequestInit} [init] */
+/** @param {string} url @param {RequestInit<{}>} [init] */
 const door = (url, init = {}) => mf.dispatchFetch(new URL(url, "https://group.example").href, init);
 /** @param {number} ms @returns {Promise<void>} */
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -174,14 +179,14 @@ async function founder() {
 /** A request the screens' kit sends: its query and, for a POST, its body. @typedef {{query?: {[name: string]: string}, body?: unknown}} KitRequest */
 /** @param {Auth} auth */
 const screenCall = (auth) => ({ now: () => Date.now(), digest: async (/** @type {string} */ s) => createHash("sha256").update(s).digest("hex"),
-  call: async (/** @type {string} */ op, /** @type {KitRequest} */ { query = {}, body } = {}) => (await (body === undefined ? door(`/api/?${new URLSearchParams({ op, ...query })}`, { method: "GET", headers: { authorization: auth.authorization, "content-type": "application/json" } })
-      : door(`/api/?${new URLSearchParams({ op, ...query })}`, { method: "POST", headers: { authorization: auth.authorization, "content-type": "application/json" }, body: JSON.stringify(body) }))).json() });
+  call: async (/** @type {string} */ op, /** @type {KitRequest} */ { query = {}, body } = {}) => (await (body === undefined ? door(`/api/?${new URLSearchParams(Object.fromEntries([["op", op], ...Object.entries(query)]))}`, { method: "GET", headers: { authorization: auth.authorization, "content-type": "application/json" } })
+      : door(`/api/?${new URLSearchParams(Object.fromEntries([["op", op], ...Object.entries(query)]))}`, { method: "POST", headers: { authorization: auth.authorization, "content-type": "application/json" }, body: JSON.stringify(body) }))).json() });
 /** @param {Auth} auth */
 const rawForwarded = (auth) => Object.fromEntries(Object.keys(OPS).map((op) => [op, async (/** @type {PageRequest} */ req) => {
   /** @type {unknown} the page's own body, of no kind the harness states */
   const body = req.body;
-  const r = await (body === undefined ? door(`/api/?${new URLSearchParams({ ...req.query, op })}`, { method: "GET", headers: { authorization: auth.authorization, "content-type": "application/json" } })
-      : door(`/api/?${new URLSearchParams({ ...req.query, op })}`, { method: "POST", headers: { authorization: auth.authorization, "content-type": "application/json" }, body: JSON.stringify(body) }));
+  const r = await (body === undefined ? door(`/api/?${new URLSearchParams(Object.fromEntries([...Object.entries(req.query), ["op", op]]))}`, { method: "GET", headers: { authorization: auth.authorization, "content-type": "application/json" } })
+      : door(`/api/?${new URLSearchParams(Object.fromEntries([...Object.entries(req.query), ["op", op]]))}`, { method: "POST", headers: { authorization: auth.authorization, "content-type": "application/json" }, body: JSON.stringify(body) }));
   return { status: r.status, json: await r.json().catch(() => null) };
 }]));
 /** every forwarding function is counted, so `settle()` waits on a late forwarded read (interface-shell K5242) @param {Auth} auth */

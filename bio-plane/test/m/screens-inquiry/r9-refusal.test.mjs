@@ -62,12 +62,14 @@ const unstated = (v) => v;
 
 const SRC = fileURLToPath(new URL("../../../src/plane/index.mjs", import.meta.url));
 /* the member booted from its committed bytes (what ocr-worker's own helper does; ocr-worker is not in this module's `uses`, so the recipe is stated here) */
-/** @param {string} f */
-const MEMBER = (f) => fileURLToPath(new URL("../../../../ocr-worker/" + f, import.meta.url));
-const ocrWorkerDef = () => ({ name: "ocr-worker", modulesRoot: MEMBER(""), compatibilityDate: "2026-07-01", r2Buckets: ["CAPTURES"], bindings: { VERSION: "test" },
-  modules: [{ type: "ESModule", path: MEMBER("dist/ocr-worker.bundled.mjs"), contents: readFileSync(MEMBER("dist/ocr-worker.bundled.mjs"), "utf8") },
-    { type: "CompiledWasm", path: MEMBER("assets/tesseract-core.wasm"), contents: readFileSync(MEMBER("assets/tesseract-core.wasm")) },
-    { type: "Data", path: MEMBER("assets/eng.traineddata"), contents: readFileSync(MEMBER("assets/eng.traineddata")) }] });
+const MEMBER_ROOT = fileURLToPath(new URL("../../../../ocr-worker/", import.meta.url));
+const MEMBER_BUNDLE = fileURLToPath(new URL("../../../../ocr-worker/dist/ocr-worker.bundled.mjs", import.meta.url));
+const MEMBER_WASM = fileURLToPath(new URL("../../../../ocr-worker/assets/tesseract-core.wasm", import.meta.url));
+const MEMBER_DATA = fileURLToPath(new URL("../../../../ocr-worker/assets/eng.traineddata", import.meta.url));
+const ocrWorkerDef = () => ({ name: "ocr-worker", modulesRoot: MEMBER_ROOT, compatibilityDate: "2026-07-01", r2Buckets: ["CAPTURES"], bindings: { VERSION: "test" },
+  modules: [{ type: "ESModule", path: MEMBER_BUNDLE, contents: readFileSync(MEMBER_BUNDLE, "utf8") },
+    { type: "CompiledWasm", path: MEMBER_WASM, contents: readFileSync(MEMBER_WASM) },
+    { type: "Data", path: MEMBER_DATA, contents: readFileSync(MEMBER_DATA) }] });
 const ADM = "adm-r9refuse-0123456789abcdef", PASSWORD = "the founder's long password";
 const mf = new Miniflare({ workers: [
   { name: "plane", modules: true, modulesRoot: "/", scriptPath: SRC, script: readFileSync(SRC, "utf8"),
@@ -81,7 +83,7 @@ const mf = new Miniflare({ workers: [
 ] });
 after(() => mf.dispose());
 const ORIGIN = "https://group.example";
-/** @param {string} url @param {RequestInit} [init] */
+/** @param {string} url @param {RequestInit<{}>} [init] */
 const door = (url, init = {}) => mf.dispatchFetch(new URL(url, ORIGIN).href, init);
 /** @param {number} ms @returns {Promise<void>} */
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -97,14 +99,14 @@ async function founder() {
 /** A request the screens' kit sends: its query and, for a POST, its body. @typedef {{query?: {[name: string]: string}, body?: unknown}} KitRequest */
 /** @param {Auth} auth */
 const screenCall = (auth) => ({ now: () => Date.now(), digest: async (/** @type {string} */ s) => createHash("sha256").update(s).digest("hex"),
-  call: async (/** @type {string} */ op, /** @type {KitRequest} */ { query = {}, body } = {}) => (await (body === undefined ? door(`/api/?${new URLSearchParams({ op, ...query })}`, { method: "GET", headers: { authorization: auth.authorization, "content-type": "application/json" } })
-      : door(`/api/?${new URLSearchParams({ op, ...query })}`, { method: "POST", headers: { authorization: auth.authorization, "content-type": "application/json" }, body: JSON.stringify(body) }))).json() });
+  call: async (/** @type {string} */ op, /** @type {KitRequest} */ { query = {}, body } = {}) => (await (body === undefined ? door(`/api/?${new URLSearchParams(Object.fromEntries([["op", op], ...Object.entries(query)]))}`, { method: "GET", headers: { authorization: auth.authorization, "content-type": "application/json" } })
+      : door(`/api/?${new URLSearchParams(Object.fromEntries([["op", op], ...Object.entries(query)]))}`, { method: "POST", headers: { authorization: auth.authorization, "content-type": "application/json" }, body: JSON.stringify(body) }))).json() });
 /** @param {Auth} auth */
 const rawForwarded = (auth) => Object.fromEntries(Object.keys(OPS).map((op) => [op, async (/** @type {PageRequest} */ req) => {
   /** @type {unknown} the page's own body, of no kind the harness states */
   const body = req.body;
-  const r = await (body === undefined ? door(`/api/?${new URLSearchParams({ ...req.query, op })}`, { method: "GET", headers: { authorization: auth.authorization, "content-type": "application/json" } })
-      : door(`/api/?${new URLSearchParams({ ...req.query, op })}`, { method: "POST", headers: { authorization: auth.authorization, "content-type": "application/json" }, body: JSON.stringify(body) }));
+  const r = await (body === undefined ? door(`/api/?${new URLSearchParams(Object.fromEntries([...Object.entries(req.query), ["op", op]]))}`, { method: "GET", headers: { authorization: auth.authorization, "content-type": "application/json" } })
+      : door(`/api/?${new URLSearchParams(Object.fromEntries([...Object.entries(req.query), ["op", op]]))}`, { method: "POST", headers: { authorization: auth.authorization, "content-type": "application/json" }, body: JSON.stringify(body) }));
   return { status: r.status, json: await r.json().catch(() => null) };
 }]));
 /** every forwarding function is counted, so `settle()` waits on a late forwarded read (interface-shell K5242) @param {Auth} auth */

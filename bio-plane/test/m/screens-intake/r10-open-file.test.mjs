@@ -53,7 +53,7 @@ const mf = new Miniflare({
   bindings: { ADMIN_TOKEN: ADM, MEMBER_TOKEN: "mem-r10of-0123456789abcdef", PROBE_TOKEN: "prb-r10of-0123456789abcdef", VERSION: "4.7.2", INSTANCE_NAME: "r10of-town" },
 });
 after(() => mf.dispose());
-/** @param {string} url @param {RequestInit} [init] @returns {Promise<MfResponse>} */
+/** @param {string} url @param {RequestInit<{}>} [init] @returns {Promise<MfResponse>} */
 const door = (url, init = {}) => mf.dispatchFetch(new URL(url, ORIGIN).href, init);
 
 /** The founder's session, as a request's header. @typedef {{authorization: string}} Auth */

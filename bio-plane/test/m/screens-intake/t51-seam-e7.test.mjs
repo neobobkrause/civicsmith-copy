@@ -83,7 +83,9 @@ await registerDeclared(fileURLToPath(new URL("../../../../", import.meta.url)), 
 const SRC = fileURLToPath(new URL("../../../src/plane/index.mjs", import.meta.url));
 const ADM = "adm-e7-0123456789abcdef", PASSWORD = "the founder's long password, E7", ORIGIN = "https://group.example";
 const ADDRESS = "https://docs.example.org/pub/estimated-tax.txt";
-const LINES = `Estimated Tax for Individuals ${Date.now()}\nPayment vouchers are due in four instalments\nthe third line of the form\n`;
+/* the label is in the form of the millisecond stamp that stood where it stands (thirteen digits); the plane and its store are this run's own, so it need differ from no other */
+const LABEL = 1_765_000_000_001;
+const LINES = `Estimated Tax for Individuals ${LABEL}\nPayment vouchers are due in four instalments\nthe third line of the form\n`;
 const BYTES = Buffer.from(LINES);
 const SHA = createHash("sha256").update(BYTES).digest("hex");
 const WORDS = "Payment vouchers are due in four instalments";
@@ -99,7 +101,7 @@ const mf = new Miniflare({
     ? new Response(BYTES, { headers: { "content-type": "text/plain", "content-length": String(BYTES.length) } }) : new Response("not scripted", { status: 404 }),
 });
 after(() => mf.dispose());
-/** @param {string} url @param {RequestInit} [init] @returns {Promise<MfResponse>} */
+/** @param {string} url @param {RequestInit<{}>} [init] @returns {Promise<MfResponse>} */
 const door = (url, init = {}) => mf.dispatchFetch(new URL(url, ORIGIN).href, init);
 
 /** The founder's session, as a request's header. @typedef {{authorization: string}} Auth */
