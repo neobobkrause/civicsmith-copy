@@ -16,8 +16,7 @@ export const PUBLISHED = Object.freeze({
     const s = String(view.subject || "").split("/");
     // R37: one finding's page is `publishedcase` asked by the finding's id, which `render` reads once, asynchronously (R36), so that a
     // finding several cases pin can be answered by the cases it names (the shell gives a read's refusal no kit to draw them with).
-    const query = { id: s[0], caseId: s[0] };
-    if (s[1]) query.edition = s[1];
+    const query = s[1] ? { id: s[0], caseId: s[0], edition: s[1] } : { id: s[0], caseId: s[0] };
     return s[2] ? { group: { op: "groupidentity" } } : {
       group: { op: "groupidentity" },
       edition: { op: "publishedcase", query: query, subject: true },
@@ -31,7 +30,7 @@ export const PUBLISHED = Object.freeze({
     const group = g ? g.display_name || g.group || "" : "";
     const sub = String(view.subject || "").split("/");
     // R37: one finding's own page, from the read asked by its id (public-read R39), at the case and edition the address names
-    const L = sub[2] ? P.later(cs, view, "finding", "publishedcase", { query: Object.assign({ id: sub[2], caseId: sub[0] }, sub[1] ? { edition: sub[1] } : {}) }) : null;
+    const L = sub[2] ? P.later(cs, view, "finding", "publishedcase", { query: sub[1] ? { id: sub[2], caseId: sub[0], edition: sub[1] } : { id: sub[2], caseId: sub[0] } }) : null;
     const e = L ? (L.state === "ok" ? L.value : null) : P.answer(view);
     const out = [cs.title(e ? e.scope || e.project_reference || e.caseId || null : null, { thing: "case" })];
     if (L && L.state === "failed" && L.refusal) {
@@ -162,7 +161,9 @@ export const PUBLISHED = Object.freeze({
     const dp = P.later(cs, view, "cdpub", "casedetailspublic", { query: { case: caseId } });
     const dd = dp.state === "ok" && dp.value && dp.value.details && typeof dp.value.details === "object" ? dp.value.details : null;
     if (dd) {
+      /** @type {[string, string][]} */
       const rows = [];
+      /** @param {string} f a detail's name, written out */
       const said = function (f) { return dd[f] && dd[f].stated ? dd[f].value : null; };
       const area = said("area"), contact = said("contact"), related = said("related"), rels = said("relationships");
       if (Array.isArray(area)) rows.push(["screen.case-editor.details.name.area", area.map(function (a) { return cs.esc(a.words); }).join(", ")]);
@@ -214,6 +215,7 @@ export const PUBLISHED = Object.freeze({
       // only (R11): nothing is sent, stored or put in an address; with no minimum chosen the whole case is drawn.
       op: "pubfloorset", label: "act.owed_pubfloorset.label.published", rereads: [],
       send: function (view, el, cs) {
+        /** @param {string} id the choice's id, written out */
         const grade = function (id) { const v = String(cs.value(id) || "").toUpperCase(); return /^[A-C]$/.test(v) ? v : ""; };
         const floor = { capture: grade("pb-fl-capture"), connection: grade("pb-fl-connection") };
         cs.set("floor", floor.capture || floor.connection ? floor : null);
@@ -319,7 +321,7 @@ export const PUBLISHED = Object.freeze({
       send: async function (view, el, cs) {
         const P = view.parts;
         const s = String(view.subject || "").split("/");
-        const query = Object.assign({ id: s[0], caseId: s[0] }, s[1] ? { edition: s[1] } : {});
+        const query = s[1] ? { id: s[0], caseId: s[0], edition: s[1] } : { id: s[0], caseId: s[0] };
         const sha = el && el.dataset ? el.dataset.sha : "";
         const download = el && el.dataset && el.dataset.download === "1";
         if (!sha && !download) return { query: query };
