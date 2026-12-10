@@ -6,16 +6,20 @@ import assert from "node:assert/strict";
 import { A, O, world, gate, refused, opCalls, member, founder, hex64, aik, cred, doAnswer, presenting, REAUTH_DUE_ANSWER } from "./harness.mjs";
 import { projectViewer, viewerPredicate, notAnAdmin } from "../../../src/membership/index.mjs";
 import { world as membershipWorld, V } from "../membership/fixture.mjs";
+/** @import { BindValue, SqlRow } from "../../../src/membership/index.mjs" */
 
 const { OPS, REAUTH_ACTS, GOVERNANCE_ACTIONS, CUSTODIAL_ACTIONS, OP_FAMILIES } = O;
 const CAPS = ["contribute", "publish", "create_projects"];
 /* the check id is membership's row, read from its own answer */
 const NOT_AN_ADMIN_CHECK = notAnAdmin("x", "y").check;
+/** @type {{readonly [op: string]: {readonly [field: string]: string}}} the argument that makes each act weighty */
 const ARG = { memberset: { role: "admin" }, memberadd: { role: "admin" }, subscriptionsignin: { step: "start" } };
 
 /* the administrator's own acts, read from op-declarations as R29 states them (its governance and custodial acts and its
    kinds admin and roster), then those REAUTH_ACTS names */
+/** @returns {Set<string>} */
 function administratorsOwn() {
+  /** @type {Set<string>} */
   const own = new Set([...GOVERNANCE_ACTIONS, ...CUSTODIAL_ACTIONS]);
   for (const f of Object.values(OP_FAMILIES))
     for (const [op, kind] of Object.entries(f.kinds)) if (kind === "admin" || kind === "roster") own.add(op);
@@ -36,16 +40,17 @@ test("R29: an administrator's own act REAUTH_ACTS names, asked by a member sessi
     const extraBody = ARG[op] ?? {};
     /* the member, window old or open: NOT_AN_ADMIN, nothing asked of the store about the password or the op */
     for (const token of [old, open]) {
-      env.calls.length = 0;
+      env.calls.splice(0);
       const r = await gate(env, { op, token, extraBody });
       const body = refused(r, 403, "NOT_AN_ADMIN", NOT_AN_ADMIN_CHECK, [token]);
+      assert.ok(body.reason === "NOT_AN_ADMIN" && "by" in body);
       assert.equal(body.by, "cal", `${op}: the member asked`);
       assert.equal(env.calls.filter((c) => c.route === "reauthdue").length, 0, `${op}: the password is not asked`);
       assert.equal(opCalls(env).length, 0, `${op}: nothing of the op`);
     }
     /* the administrators, window old: REAUTH_DUE as R25 states; window open (control): admitted */
     for (const token of [oldAdmin, oldFounder]) {
-      env.calls.length = 0;
+      env.calls.splice(0);
       refused(await gate(env, { op, token, extraBody }), 403, "REAUTH_DUE", REAUTH_DUE_ANSWER.check, [token]);
       assert.equal(env.calls.filter((c) => c.route === "reauthdue").length, 1, `${op}: the password is asked once`);
     }
@@ -67,7 +72,7 @@ test("R29 controls: an act REAUTH_ACTS names that is not an administrator's (cas
   const notNamed = [...own].filter((op) => OPS[op]?.mutating && !Object.hasOwn(REAUTH_ACTS, op) && OPS[op].classes.includes("member"));
   assert.ok(notNamed.length > 5, "there are administrators' acts REAUTH_ACTS does not name");
   for (const op of notNamed) {
-    env.calls.length = 0;
+    env.calls.splice(0);
     const r = await gate(env, { op, token: old });
     assert.notEqual(r.refusal?.body.reason, "NOT_AN_ADMIN", `${op}: unchanged, the owner answers`);
     assert.notEqual(r.refusal?.body.reason, "REAUTH_DUE", op);
@@ -85,6 +90,7 @@ test("R29 controls: an act REAUTH_ACTS names that is not an administrator's (cas
   /* the set is read from the declarations: a table handed in that names an administrator's act the declarations do not
      hold in REAUTH_ACTS is covered with no change here (memberremove-style op: any roster/admin-kind op named) */
   const rosterOp = [...own].find((op) => OPS[op]?.mutating && !Object.hasOwn(REAUTH_ACTS, op) && OPS[op].classes.includes("member"));
+  assert.ok(rosterOp !== undefined);
   const r2 = await gate(env, { op: rosterOp, token: old, reauthActs: { ...REAUTH_ACTS, [rosterOp]: null } });
   assert.equal(r2.refusal?.body.reason, "NOT_AN_ADMIN", `${rosterOp}: named in REAUTH_ACTS, covered`);
 });
@@ -93,7 +99,9 @@ test("R29 controls: an act REAUTH_ACTS names that is not an administrator's (cas
    administrator in neither (membership R149's own fixture). */
 async function twoProjects() {
   const w = await membershipWorld().group("ann", "cal");
-  for (const [p, rec] of [["PROJ-A", "REC-A"], ["PROJ-B", "REC-B"]]) {
+  /** @type {[project: string, record: string][]} */
+  const projects = [["PROJ-A", "REC-A"], ["PROJ-B", "REC-B"]];
+  for (const [p, rec] of projects) {
     w.project(p);
     w.bundle(rec, "information", `record of ${p}`, p);
     w.m.projectClaimOwner({ projectId: p, memberId: "ann" });
@@ -102,6 +110,8 @@ async function twoProjects() {
   w.bundle("LOOSE");
   return w;
 }
+/** What `sees` reads of membership's fixture world: its rows. @typedef {{readonly rows: (q: string, ...a: BindValue[]) => SqlRow[]}} Readable */
+/** The bundles `viewer` sees, by id. @param {Readable} w @param {string | {readonly stamp: string}} viewer */
 const sees = (w, viewer) => {
   const g = viewerPredicate(typeof viewer === "object" ? viewer.stamp : viewer);
   return w.rows(`SELECT b.bundle_id FROM bundles b WHERE ${g.sql} ORDER BY b.bundle_id`, ...g.args).map((r) => r.bundle_id);
@@ -116,12 +126,15 @@ test("R30: callerViewer and readerOf answer an ai caller the viewer its credenti
     [none]: cred({ tokenId: "agent-none", principal: "member:ann" }),
     /* a row whose principal came without its project is not read wider than the project it names */
     [plainRow]: cred({ tokenId: "agent-plain", principal: "member:ann", project: "PROJ-A" }) } });
+  /** @param {string} token @param {{carry?: boolean}} [opts] */
   const viewerOf = async (token, opts) => A.callerViewer((await gate(env, { op: "index", token, method: "GET" })).caller, opts);
+  /** @param {string} token */
   const readerOf = async (token) => (await A.readerOf(new URL("https://plane.example/api"), env, "bio", undefined,
     doAnswer, presenting(token))).viewer;
 
   for (const token of [inA, plainRow]) {
     const carried = await viewerOf(token);
+    assert.ok(carried !== null && typeof carried === "object");
     assert.equal(carried.stamp, projectViewer("member:ann", "PROJ-A"));
     assert.equal(carried.aiCred.project, "PROJ-A", "the credential still rides beside the viewer");
     assert.equal(await viewerOf(token, { carry: false }), projectViewer("member:ann", "PROJ-A"));
@@ -131,6 +144,7 @@ test("R30: callerViewer and readerOf answer an ai caller the viewer its credenti
   }
   /* controls: no project, the plain principal's viewer, sees B and the loose record too */
   const plain = await viewerOf(none);
+  assert.ok(plain !== null && typeof plain === "object");
   assert.equal(plain.stamp, "member:ann");
   assert.equal(await readerOf(none), "member:ann");
   assert.ok(sees(w, plain).includes("REC-B") && sees(w, plain).includes("LOOSE"));

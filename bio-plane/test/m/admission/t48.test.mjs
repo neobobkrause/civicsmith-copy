@@ -17,8 +17,9 @@ test("R26: a member-scoped ai credential is refused AI_BEYOND_TASK_SCOPE (C-29.6
     [both]: cred({ tokenId: "agent-both", principal: "member:ann", writes: [...WHO] }) } });
   /* refused, nothing past the credential's lookup */
   for (const op of WHO) {
-    env.calls.length = 0;
+    env.calls.splice(0);
     const body = refused(await gate(env, { op, token: bare, method: "GET" }), 403, "AI_BEYOND_TASK_SCOPE", "C-29.6", [bare]);
+    assert.ok(body.reason === "AI_BEYOND_TASK_SCOPE");
     assert.deepEqual([body.op, body.cls, body.tokenId, body.declared], [op, "ai", "agent-bare", []]);
     assert.equal(opCalls(env).length, 0, `${op}: before any store call`);
   }
@@ -34,6 +35,8 @@ test("R26: a member-scoped ai credential is refused AI_BEYOND_TASK_SCOPE (C-29.6
   assert.ok(other.length > 0);
   for (const op of other) assert.equal((await gate(env, { op, token: bare, method: "GET" })).caller?.cls, "ai", op);
   /* at the gate itself */
-  assert.equal(A.aiTaskScope(cred({ writes: [] }), "sourceof", OPS.sourceof).refusal.body.reason, "AI_BEYOND_TASK_SCOPE");
+  const unscoped = A.aiTaskScope(cred({ writes: [] }), "sourceof", OPS.sourceof);
+  assert.ok(unscoped.refusal);
+  assert.equal(unscoped.refusal.body.reason, "AI_BEYOND_TASK_SCOPE");
   assert.deepEqual(A.aiTaskScope(cred({ writes: ["sourceof"] }), "sourceof", OPS.sourceof), { ok: true, viewer: "member:ann" });
 });
