@@ -13,7 +13,8 @@
  * This structure is CourtListener's own, the same for every court it publishes, so it stays in code; the
  * address it is served at, and the number forms, come from the view (R15). Nothing is followed: a
  * document link is listed with its label as written, a fee-bearing one ("Buy on PACER") marked `fee`. */
-/** @import { CourtType, FoundElement, Party, Proceeding, ProceedingWhy, RegisterAssessment, RegisterCtx, RegisterDetection, RegisterReading, RegisterRow, AssessedReading, RowDocument, RowLink, Unkeyed } from "./common.mjs" */
+/** @import { CourtType, FoundElement, Party, Proceeding, ProceedingWhy, RegisterAssessment, RegisterDetection, RegisterReading, RegisterRow, AssessedReading, RowDocument, RowLink, Unkeyed } from "./common.mjs" */
+/** @import { DoctypeContext } from "../docprofile/doctypes/index.mjs" */
 /**
  * A labelled header field: its value as written, its markup, and where it was read.
  * @typedef {Object} HeaderField
@@ -48,7 +49,7 @@ function headerFields(html) {
   return out;
 }
 
-/** @param {RegisterCtx | null | undefined} ctx @returns {RegisterDetection} */
+/** @param {DoctypeContext | null | undefined} ctx @returns {RegisterDetection} */
 function detect(ctx) {
   const html = String((ctx && ctx.text) || "");
   const header = HEADER.test(html);
@@ -59,7 +60,7 @@ function detect(ctx) {
 }
 
 /** One register row: its number, date, text and documents, each as written.
- *  @param {RegisterCtx | null | undefined} ctx @param {string} html @param {FoundElement} e
+ *  @param {DoctypeContext | null | undefined} ctx @param {string} html @param {FoundElement} e
  *  @returns {{ row: RegisterRow } | { unkeyed: Unkeyed }} */
 function readRow(ctx, html, e) {
   const id = /\bid\s*=\s*["']((minute-)?entry-([0-9]+))["']/i.exec(e.match[0]);
@@ -106,7 +107,7 @@ function readRow(ctx, html, e) {
   return { row: r };
 }
 
-/** @param {RegisterCtx | null | undefined} ctx @returns {RegisterReading} */
+/** @param {DoctypeContext | null | undefined} ctx @returns {RegisterReading} */
 function parse(ctx) {
   const html = String((ctx && ctx.text) || "");
   const fields = headerFields(html);
