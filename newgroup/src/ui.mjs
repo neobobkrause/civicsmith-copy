@@ -34,6 +34,7 @@ import { leftOutNotice } from "./images.mjs";
 /* R34, R50 (instance-setup R47, R83): who really controls your team's Civicsmith, in instance-setup's words, held there once. */
 import { HOSTING_CONTROL } from "../../bio-plane/src/setup-fleet.mjs";
 
+/** @copyof strength:PRODUCT_NAME the product's name, held here, not imported: an import would add the plane's code to this bundle */
 export const PRODUCT = "Civicsmith";
 export const PUBLISHER = word("installer.publisher");
 /* The example name is not a place (R22): a group names itself for what it does. */
