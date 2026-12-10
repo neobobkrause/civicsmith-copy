@@ -9,10 +9,12 @@ import { open, P, Q, D, SHA, storeWorld, PROJECT_MD } from "./fixtures.mjs";
 /** the ops asked for the same thing twice, by op, query and body; `groupidentity` is read by the frame and by the project's stake (the frame's reads are
  *  interface-shell's, shared with the screens by cause-shell-4: not this module's to remove) */
 const repeats = (p, except = ["groupidentity"]) => {
-  const seen = new Map();
+  /** @type {Map<string, number>} */
+  const seen = new Map([]);
   for (const r of p.requests) { if (except.includes(r.op)) continue; const k = r.op + " " + JSON.stringify(r.query || {}) + " " + JSON.stringify(r.body || null); seen.set(k, (seen.get(k) || 0) + 1); }
   return [...seen.entries()].filter(([, n]) => n > 1).map(([k]) => k);
 };
+/** @param {string} op */
 const ops = (p, op) => p.byOp(op).map((r) => r.query);
 
 test("R1 R9 C14 the project reads its own questions once, their strength in one read, and no project's questions but its own; nothing is read twice for the same thing", async () => {

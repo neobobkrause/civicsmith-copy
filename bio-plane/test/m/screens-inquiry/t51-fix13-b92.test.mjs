@@ -10,6 +10,7 @@ import { CONTRADICTION_SCREEN } from "../../../src/screens-inquiry/contradiction
 
 const OWN = { capabilities: ["contribute", "create_projects"] };
 const PARAGRAPHS = ["The Director shall repair each reported pothole within seven calendar days of the report.", "Repairs are recorded as closed when the crew reports the work complete."];
+/** @param {string[]} paragraphs */
 const pageHtml = (paragraphs) => `<html><head><title>Council minutes</title></head><body>\n<h1>Council minutes</h1>\n${paragraphs.map((t) => `<p>${t}</p>`).join("\n")}\n</body></html>`;
 
 /** `ann` with a project and a web-page copy held by her (read, so its two paragraphs are its passages) */
@@ -20,16 +21,20 @@ async function member() {
   const doc = await world.recipes.hold(ann, "Council minutes", pageHtml(PARAGRAPHS), project, { type: "text/html", read: true });
   return { world, ann, project, sha: doc.sha, bundle: doc.bundle, at: "/app/document/" + doc.bundle };
 }
-/** the page as `as` reads it over the world's door; the answers it has been given are kept by op */
+/** the page as `as` reads it over the world's door; the answers it has been given are kept by op
+ * @param {string} path
+ */
 async function pageOn(world, as, path, screens = SCREENS) {
   const { door, session } = world.boot(as);
   const kept = [];
   const p = await boot({ screens, door: async (req) => { const a = await door(req); kept.push([req.op, a]); return a; }, session, path });
   await p.settle();
-  p.answers = (op) => kept.filter(([k]) => k === op).map(([, a]) => (a.json && a.json.result !== undefined ? a.json.result : a.json));
+  p.answers = (/** @type {string} */ op) => kept.filter(([k]) => k === op).map(([, a]) => (a.json && a.json.result !== undefined ? a.json.result : a.json));
   return p;
 }
-/** the other document chosen in the picker of the flag fold (one radio, not one of the page's controls) */
+/** the other document chosen in the picker of the flag fold (one radio, not one of the page's controls)
+ * @param {string} value
+ */
 async function pickDoc(p, value) {
   const picker = main(p).querySelector('[data-picker="flag"]');
   const r = picker && picker.querySelectorAll("input").find((i) => i.getAttribute("type") === "radio" && i.getAttribute("value") === value && !i.closest("[data-pick-pages]"));

@@ -11,17 +11,23 @@ import { main, actsIn, word, plane, READING, DOCUMENT_MD, SCREENS, D, SHA } from
 process.env.TZ = "UTC";
 const at = "/app/document/" + D;
 const text = (el) => String(el && el.textContent || "");
+/** @param {string} path */
 async function openWith(path, o = {}) {
   const p = await boot({ screens: SCREENS, plane: plane(o), path, ...(o.boot || {}) });
   await p.settle();
   return p;
 }
 const REACH = { assistantstate: ok({ on: true }), accountreference: ok({ held: true }) };
-/** the document's record with a given profile and file name in its register document */
+/** @typedef {{ capture?: Record<string, string>, profile?: { source_content_type?: string, format?: { format: string } }, file?: string }} Reg the test's register document: what it states of a copy */
+/**
+ * the document's record with a given profile and file name in its register document
+ * @param {Reg} [reg]
+ */
 const docWith = (reg = {}, sha = SHA) => ({ [D]: { "bundle.md": DOCUMENT_MD, "data/provenance.json": JSON.stringify({ documents: [{ capture: { sha256: sha, ...(reg.capture || {}) },
   ...Object.fromEntries(Object.entries(reg).filter(([k]) => k !== "capture")) }] }) } });
 /* the reading the pipeline stores for a kind it has no reader for (`failed(doc, null, sentence, {failure: "final", reason: "UNSUPPORTED_FORMAT", kind})`), as `op=reading` answers it */
 const FIXTURE_BASIS = "the fixture's own statement of the kind";
+/** @param {string} kind */
 const unsupported = (kind, o = {}) => ok({ ok: true, found: true, capture_sha: SHA, bundle_id: D, content_type: null, reader_found: false, entity_count: 0, at: "2026-10-22T15:22:10Z",
   reading: { content_type: null, found: false, basis: FIXTURE_BASIS, failure: "final", reason: "UNSUPPORTED_FORMAT", kind, entities: [] }, text_units: [], bytes: 2048, format: "undetermined",
   completeness: { state: "stated", failure: "final", why: FIXTURE_BASIS }, ...o });
@@ -58,6 +64,7 @@ test("R130 G135e a kind the pipeline names that this page does not know is '(typ
 
 test("R130 G135e X10 Ob9 a copy with no reading yet whose record states a kind with no reader (its type, its profiled format or its file's name) is named and offered no 'Read it'", async () => {
   const UNREAD = { reading: ok({ ok: true, found: false, capture_sha: SHA, reading: null }), ...REACH };
+  /** @type {[string, Reg, string][]} */
   const cases = [["a type", { profile: { source_content_type: "application/rtf" } }, "rtf"],
     ["a format", { profile: { format: { format: "tiff" } } }, "tiff"],
     ["a file name", { file: "scan.TIF" }, "tiff"],
@@ -76,9 +83,11 @@ test("R130 G135e X10 Ob9 a copy with no reading yet whose record states a kind w
 
 test("R130 R129 controls: a PDF stored with no reading and a DOCX stored unread still offer 'Read it now' and, pressed, send readheld; a JPEG still offers the assistant's reading of its page", async () => {
   const UNREAD = { reading: ok({ ok: true, found: false, capture_sha: SHA, reading: null }) };
-  for (const [name, reg] of [["a PDF", { profile: { format: { format: "pdf" }, source_content_type: "application/pdf" } }],
+  /** @type {[string, Reg][]} */
+  const stored = [["a PDF", { profile: { format: { format: "pdf" }, source_content_type: "application/pdf" } }],
     ["a DOCX", { profile: { format: { format: "docx" }, source_content_type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" }, file: "memo.docx" }],
-    ["a document with no type stated", {}]]) {
+    ["a document with no type stated", {}]];
+  for (const [name, reg] of stored) {
     const p = await openWith(at, { images: docWith(reg), plane: UNREAD });
     assert.ok(actsIn(main(p)).includes("readheld"), `${name}: Read it now is offered`);
     assert.equal(main(p).querySelector('[data-reading="unsupported"]'), null, `${name}: and no kind is named`);
@@ -102,12 +111,13 @@ test("R130 G135a a repairable statement of a kind with no reader (an earlier rel
 
 /* ------------------------------------------------------------------------------------------------------------------ R131 */
 
+/** @param {[string | null | undefined, string][]} units the kind and the words of each unit */
 const kinded = (units) => ok(READING({ unread_pages: [], text_units: units.map(([kind, textOf], i) => ({ seq: i + 1, extent: { kind: "paragraph", para: i }, reference: "u" + i, truncated: false,
   text: textOf, ...(kind === undefined ? {} : { kind }) })) }));
 
 test("R131 G134d DOCS O4 P3 D1 H6 each passage shows the kind of part it came from, in the member's words by key: every kind of the closed list; a footnote's dollar figure carries 'footnote'", async () => {
   const LIST = ["body", "footnote", "endnote", "header", "footer", "comment", "tracked_deletion", "text_box", "speaker_note", "master_text", "cell_note"];
-  const units = LIST.map((k) => [k, k === "footnote" ? "The repair cost $4,200 per crew." : `Words of the ${k} part.`]);
+  const units = LIST.map(/** @returns {[string, string]} */ (k) => [k, k === "footnote" ? "The repair cost $4,200 per crew." : `Words of the ${k} part.`]);
   const p = await openWith(at, { plane: { reading: kinded(units) } });
   const m = main(p);
   const tags = m.querySelectorAll("[data-part-kind]");

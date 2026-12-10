@@ -12,6 +12,7 @@ const at = "/app/question/" + Q;
 const hist = JSON.stringify({ target: Q, base: null, created: "2026-10-03T10:00:00Z", author: "admin" });
 const images = { [Q]: { "bundle.md": inquiryMd(P, INQUIRY_REFS), "_history/promotion_a.json": hist } };
 /* the members the project screen reads: the founder's row carries her handle (or none), and a member */
+/** @param {string} handle */
 const parts = (handle) => ok({ ok: true, projectId: P, participants: [{ founder: true, handle, state: "joined", owner: 1 },
   { handle: "mai", state: "joined", owner: 0 }] });
 

@@ -10,6 +10,7 @@ import { SCREENS } from "../../../src/screens-inquiry/index.mjs";
 import { open, plane, main, press, actsIn, storeWorld, word, P, SHA, D, DOCUMENT_MD } from "./fixtures.mjs";
 
 /* ---- C-M2 ---- */
+/** @param {{ attestor: string, at: string, counts: boolean }[]} attestations */
 const TYPED = (attestations) => ok({ ok: true, transcriptions: [{ content_id: "c".repeat(64), transcriber: "rosa", at: "2026-10-05T09:00:00Z",
   extent: { kind: "pdf-page", page: 7 }, attestations }] });
 const docAt = "/app/document/" + D;
@@ -44,6 +45,7 @@ const stateB = async (n = 2) => {
   p.question = id;
   return p;
 };
+/** @param {string} id */
 const tick = (p, id) => { p.doc.getElementById(id).checked = true; };
 const save = async (p) => { await press(p, "inquiryground", { reason: "my reading" }); return p.byOp("inquiryground").at(-1).body; };
 
@@ -62,6 +64,11 @@ test("R23 C-M5 a passage answered 'Yes, because of' another that is answered 'No
 /* ---- C-M13 ---- */
 const S = "screen.contradiction.";
 const CAND = "c0".repeat(32), A_DOC = "INFO-2026-0011", B_DOC = "INFO-2026-0012";
+/**
+ * @param {string} id
+ * @param {string} title
+ * @returns {string}
+ */
 const docMd = (id, title) => DOCUMENT_MD.replace("INFO-2026-0004", id).replace(/title: ".*"/, `title: "${title}"`);
 const SIDE_A = { kind: "extent", content_id: "CNT-A", capture_sha: SHA, ref: "pdf-page:2", extent_kind: "pdf-page", text: "The rent adjustment takes effect on November 1, 2026.",
   source: { bundle: A_DOC, ref: "pdf-page:2" }, date: "2024-03-04", doctype: "amendment" };
