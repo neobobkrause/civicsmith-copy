@@ -45,8 +45,8 @@ export const members = {
 
   render(cs, view) {
     const W = cs.w, E = cs.esc, S = "screen.members.";
-    const T = (k, f) => String(W(k, f)).replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => ({ amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" }[e]));
-    const D = (iso) => String(cs.date(iso, { year: true })).replace(/<[^>]*>/g, "").replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => ({ amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" }[e]));
+    const T = (k, f) => String(W(k, f)).replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => (e === "amp" ? "&" : e === "lt" ? "<" : e === "gt" ? ">" : e === "quot" ? '"' : "'"));
+    const D = (iso) => String(cs.date(iso, { year: true })).replace(/<[^>]*>/g, "").replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => (e === "amp" ? "&" : e === "lt" ? "<" : e === "gt" ? ">" : e === "quot" ? '"' : "'"));
     const me = view.me || {};
     const ui = view.ui || {};
     const data = view.data || {};
@@ -97,6 +97,7 @@ export const members = {
       };
       // to a member who does not administer: the roster as a table, each column explained, and who changes it (R47)
       if (!admin) {
+        /** @param {string} k the column, written out */
         const th = (k) => `<th><span class="k" tabindex="0" data-level="1" data-tip="${W("column.members." + k + ".shows")}">${W("column.members." + k + ".name")}</span></th>`;
         return h + `<table class="mk-table" data-list="members"><thead><tr>${th("member")}${th("may-do")}${th("expertise")}</tr></thead><tbody>${active.map((m) => `<tr><td>${nameOf(m)}${isFounder(m) && !founderHandle ? `<span class="mk-small">${W("member.founder.unnamed.help")}</span>` : ""}</td><td>${capsOf(m)}</td><td>${expText(m)}</td></tr>`).join("")}</tbody></table><p class="mk-note">${W(S + "member.note")}</p>`;
       }
@@ -362,15 +363,16 @@ export const members = {
       ready(view, el, cs) {
         const parts = String(cs.value("ms-line") || "").trim().split(/\s+/);
         if (!String(cs.value("ms-who") || "").trim()) return { refuse: "refusal.NO_SUCH_MEMBER" };
-        if (parts.length < 2 || !/^[a-z][a-z0-9@.-]*$/.test(parts[0]) || !/^AAAA[A-Za-z0-9+/=]+$/.test(parts[1])) return { refuse: "refusal.BAD_KEY" };
+        if (parts.length < 2 || !/^[a-z][a-z0-9@.-]*$/.test(parts[0] || "") || !/^AAAA[A-Za-z0-9+/=]+$/.test(parts[1] || "")) return { refuse: "refusal.BAD_KEY" };
       },
       send(view, el, cs) {
         const memberId = String(cs.value("ms-who") || "").trim();
         const parts = String(cs.value("ms-line") || "").trim().split(/\s+/);
         if (!memberId) return { refuse: "refusal.NO_SUCH_MEMBER" };
-        if (parts.length < 2 || !/^[a-z][a-z0-9@.-]*$/.test(parts[0]) || !/^AAAA[A-Za-z0-9+/=]+$/.test(parts[1])) return { refuse: "refusal.BAD_KEY" };
+        const keyB64 = parts[1] || "";
+        if (parts.length < 2 || !/^[a-z][a-z0-9@.-]*$/.test(parts[0] || "") || !/^AAAA[A-Za-z0-9+/=]+$/.test(keyB64)) return { refuse: "refusal.BAD_KEY" };
         const comment = parts.slice(2).join(" ");
-        return { body: comment ? { memberId, keyB64: parts[1], comment } : { memberId, keyB64: parts[1] } };
+        return { body: comment ? { memberId, keyB64, comment } : { memberId, keyB64 } };
       },
       // the public line is not kept in the field once it is registered
       done(view, answer, cs) { cs.fill("ms-line", ""); } },
