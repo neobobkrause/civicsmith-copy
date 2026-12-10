@@ -4,8 +4,11 @@ import "../../sandbox.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { storeWorld } from "./fixtures.mjs";
+/** @import { SignInOptions } from './door.mjs' */
 
+/** @type {SignInOptions} */
 const caps = { capabilities: ["contribute", "create_projects"] };
+/** A page of minutes whose one paragraph is `t`. @param {string} t */
 const html = (t) => `<html><head><title>Minutes</title></head><body><p>${t}</p></body></html>`;
 
 test("R19 recipes.holdAt: a page captured at its address is filed at collected and `heldat` finds it by the address; control: another address is not held", async () => {

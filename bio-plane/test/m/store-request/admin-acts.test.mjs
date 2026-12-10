@@ -5,7 +5,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { storeWorld } from "./fixtures.mjs";
 import { innerRequest, ADMIN_ASKING_OPS } from "../../../src/store-request/index.mjs";
+/** @import { Member, WorldDoor } from './door.mjs' */
 
+/** A POST of `b` as JSON to `op` through the world's door, as `as`.
+ *  @param {{readonly door: WorldDoor}} w @param {Member} as @param {string} op @param {unknown} b */
 const post = (w, as, op, b) => w.door({ url: `/api/?op=${op}`, init: { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b) } }, as);
 
 test("R7: adminremovalsopen and expertisewithdraw carry `by` as the session's bare member id, a forged one dropped", async () => {
@@ -15,7 +18,7 @@ test("R7: adminremovalsopen and expertisewithdraw carry `by` as the session's ba
   assert.deepEqual([...ADMIN_ASKING_OPS], ["adminremovalsopen", "expertisewithdraw"]);
   for (const op of ADMIN_ASKING_OPS) {
     const r = innerRequest({ op, url: `http://h/?op=${op}&by=FORGED`, method: "POST", body: JSON.stringify({ by: "FORGED" }), caller });
-    assert.equal(new URL(r.url).searchParams.get("by"), "rosa", op);
+    assert.equal(new URL(String(r.url)).searchParams.get("by"), "rosa", op);
     assert.equal("by" in JSON.parse(r.body), false, op);
   }
 });
@@ -32,7 +35,9 @@ test("R7 (door): a non-founder administrator, active by the real acts, is answer
   const gone = (await post(w, rosa, "expertisewithdraw", { memberId: "dev", label: "CPA", reason: "no longer holds it" })).json.result;
   assert.equal(gone.ok, true, JSON.stringify(gone));
   assert.equal(gone.by, "rosa");
-  for (const [op, b] of [["adminremovalsopen", {}], ["expertisewithdraw", { memberId: "dev", label: "CPA", reason: "x" }]])
+  /** Each administrator's act and its body. @type {[string, {[member: string]: string}][]} */
+  const asked = [["adminremovalsopen", {}], ["expertisewithdraw", { memberId: "dev", label: "CPA", reason: "x" }]];
+  for (const [op, b] of asked)
     assert.equal((await post(w, dev, op, b)).json.result.reason, "NOT_AN_ADMIN", op);
 });
 

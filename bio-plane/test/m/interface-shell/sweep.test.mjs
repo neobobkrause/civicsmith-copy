@@ -8,23 +8,36 @@ import assert from "node:assert/strict";
 import { wordsOf } from "../../../src/interface-shell/index.mjs";
 import { boot, ok, refused, silent, textNodes, nestedTips, controls, accessibleName } from "./harness.mjs";
 import { ALL, FRONT, DOORBELL, PUBLISHED, JOIN, PERSON } from "./screens.fixture.mjs";
+/** @import { Page } from "./harness.mjs" */
+/** @import { Screen, Guide } from "../../../src/interface-shell/index.mjs" */
 
+/** @satisfies {Guide} */
 const GUIDE = {
   words: [["screen.guide.t.step", "Step {i} of {n}", false]], ops: ["wizardsat"], acts: [{ op: "wizarddraft" }],
+  /** @param {any} cs @param {any} view */
   render(cs, view) { return view.ui.on ? "<p>" + cs.w("screen.guide.t.step", { i: "1", n: "3" }) + "</p>" + cs.act("wizarddraft", { label: "screen.guide.t.step", fills: { i: "1", n: "3" } }) : ""; },
+  /** @param {any} cs */
   marks(cs) { return cs.hint(); },
+  /** @param {unknown} cs @param {any} view */
   start(cs, view) { view.ui.on = true; },
 };
-const GLANCE = { id: "home", reads: () => ({}), acts: [{ op: "promote" }, { op: "startfrom", send: (view, el, cs) => { cs.wizard("W", 1); return null; } }],
-  render: (cs) => cs.title() + cs.reading({ label: "rail.queue.name", value: 3, change: "shell.glance.steady", bars: [1, 2, 3, 4, 5, 6, 7, 8] }) + cs.activity([1, 2, 3, 4, 5, 6, 7, 8], "shell.glance.busy")
+/** @satisfies {Screen} */
+const GLANCE = { id: "home", reads: () => ({}), acts: [{ op: "promote" }, { op: "startfrom", send: /** @param {unknown} view @param {unknown} el @param {any} cs */ (view, el, cs) => { cs.wizard("W", 1); return null; } }],
+  render: /** @param {any} cs */ (cs) => cs.title() + cs.reading({ label: "rail.queue.name", value: 3, change: "shell.glance.steady", bars: [1, 2, 3, 4, 5, 6, 7, 8] }) + cs.activity([1, 2, 3, 4, 5, 6, 7, 8], "shell.glance.busy")
     + cs.initials(["mai", "rosa"]) + cs.path([{ text: "rail.add.name", act: cs.act("promote"), now: true }]) + cs.storyline([{ date: "2026-10-01", text: "rail.home.name", us: true }], { open: { screen: "timeline", subject: "P" } })
     + cs.strip([{ n: 2, label: "rail.queue.name" }]) + cs.save("a.txt", "x") + cs.copy("x") + cs.signout() + cs.appearance() + cs.act("startfrom") };
+/** @satisfies {Screen} */
 const SIGN = { id: "account", reads: () => ({}), acts: [
-  { op: "signerregisterown", async send(view, el, cs) { await cs.signer.register({ keep: false }); return null; } },
-  { op: "signerrevokeown", async send(view, el, cs) { await cs.signer.sign([{ label: "x", bytes: "bio-ratify a b\n", namespace: "bio-ratify" }]); return null; } }],
-  render: (cs) => cs.act("signerregisterown") + cs.act("signerrevokeown") };
+  { op: "signerregisterown",
+    /** @param {unknown} view @param {unknown} el @param {any} cs */
+    async send(view, el, cs) { await cs.signer.register({ keep: false }); return null; } },
+  { op: "signerrevokeown",
+    /** @param {unknown} view @param {unknown} el @param {any} cs */
+    async send(view, el, cs) { await cs.signer.sign([{ label: "x", bytes: "bio-ratify a b\n", namespace: "bio-ratify" }]); return null; } }],
+  render: /** @param {any} cs */ (cs) => cs.act("signerregisterown") + cs.act("signerrevokeown") };
 const DATA = ["River Town", "M", "mai", "rosa", "Dana", "The case", "Kept", "3", "2", "+2", "8", "1, 2, 3, 4, 5, 6, 7, 8", "bio-ratify a b", "x", "R", "D", "1"];
 
+/** @param {Page} p @param {string} op @returns {Promise<void>} */
 async function press(p, op) {
   const b = p.root().querySelector(`button[data-act="${op}"]`);
   if (!b) return;
@@ -34,7 +47,7 @@ async function press(p, op) {
 }
 
 /* every page state worth sweeping, each a function that answers a booted page */
-const CASES = [
+const CASES = /** @satisfies {readonly (readonly [string, string, (phone: boolean) => Promise<Page>])[]} */ ([
   ["front, none", '[data-screen="front"]', (phone) => boot({ phone, screens: [...ALL, FRONT], path: "/app/held", session: null })],
   ["front, ended", '[data-screen="front"]', (phone) => boot({ phone, screens: [...ALL, FRONT], path: "/app/held", plane: { heldcaptures: refused("X", null, 401) } })],
   ["front, locked", '[data-screen="front"]', (phone) => boot({ phone, screens: [...ALL, FRONT], path: "/app/held", plane: { whoami: refused("SESSION_LOCKED", null, 403) } })],
@@ -51,17 +64,22 @@ const CASES = [
   ["unavailable, unreachable", '[data-unavailable="unreachable"]', (phone) => boot({ phone, screens: [...ALL, PERSON], path: "/app/person/x", plane: { person: silent } })],
   ["the whole page unreachable", '[data-unavailable="unreachable"]', (phone) => boot({ phone, screens: ALL, plane: { whoami: silent } })],
   ["glance, guide, bound controls", '[data-panel="guide"]', async (phone) => { const p = await boot({ phone, screens: [GLANCE], guide: GUIDE, plane: { bootstrap: ok({ test_instance: true }) } }); await press(p, "startfrom"); return p; }],
-];
+]);
 
 test("R5 R15 R22 T47's frames, states and dialogs at both widths: every drawn text a word (filled) or the record's data, no explaining element inside another, every control named and every field labelled", async () => {
+  /** @type {(Screen | Guide)[]} */
   const screens = [...ALL, FRONT, DOORBELL, PUBLISHED, JOIN, PERSON, GLANCE, SIGN];
   const words = wordsOf(screens.concat([GUIDE]));
-  const pats = [], pieces = new Set();
+  /** @type {RegExp[]} */
+  const pats = [];
+  /** @type {Set<string>} */
+  const pieces = new Set();
   for (const [, en] of words) {
     const parts = en.split(/\{\w+\}/);
     pats.push(new RegExp("^" + parts.map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("[\\s\\S]*") + "$"));
     for (const x of parts) if (x.trim()) pieces.add(x.trim());
   }
+  /** @param {string} t */
   const isWord = (t) => DATA.includes(t) || pieces.has(t) || pats.some((re) => re.test(t)) || [...pieces].some((x) => x.length > 3 && x.includes(t));
   let n = 0;
   for (const [name, shows, make] of CASES) for (const phone of [false, true]) {
