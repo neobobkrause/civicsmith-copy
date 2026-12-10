@@ -1,6 +1,7 @@
 /* screens-action's T51 fix-round words, group "action" (R37, R38, R40, R43, R52, R54; the keys this group's entries read, each one
    setup-words holds; K3366, K3810). WORDS: keys added to SCREEN_WORDS. EXTRA: keys a screen draws that do not start with its
    `screen.<id>.` prefix, by screen id. */
+/** @type {readonly string[]} */
 export const WORDS = Object.freeze([
   // R38: the full reply form (DEC-376, C66; DEC-387 B424), the design's own rows
   "screen.action.the.day.it.came.or.the", "screen.action.a.real.calendar.day", "screen.action.who.it.came.from", "screen.action.the.office.or.person.who.answered",
@@ -34,6 +35,7 @@ export const WORDS = Object.freeze([
   "screen.action.reply.outcome.partial", "screen.action.reply.outcome.reversed", "screen.action.reply.outcome.affirmed", "screen.action.reply.outcome.none_stated",
   "screen.action.reply.outcome.none_exists",
 ]);
+/** @type {Readonly<{action: readonly string[], hold: readonly string[]}>} */
 export const EXTRA = Object.freeze({
   // R37, R40, R43: the cards of the screens the action opens; R54: the one list of laws
   action: ["screen.due-date.name", "screen.due-date.purpose", "screen.counsel.name", "screen.counsel.purpose", "screen.start-send.name", "screen.start-send.purpose", "law.pick",

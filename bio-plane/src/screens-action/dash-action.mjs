@@ -29,8 +29,15 @@ export const dashAction = Object.freeze({
   parts: {
     readOnly: readOnly, kindWord: kindWord, draftsOf: draftsOf, stepOf: stepOf, later: later, officeLine: officeLine, joinFirst: joinFirst,
     // R30: an action that is not resolved or abandoned is open
+    /** @returns {boolean} */
     isOpen: function (state) { return state !== "resolved" && state !== "abandoned"; },
     // R30: whose move it is, from facts the action states: "theirs", "ours" or ""
+    /**
+     * @param a the action, as the `action` read answers it
+     * @param {string} step where its prepared text stands, as `stepOf` names it ("" for none)
+     * @param {boolean} checkpoint whether a due, unjudged plan checkpoint made the action
+     * @returns {"theirs" | "ours" | ""}
+     */
     whose: function (a, step, checkpoint) {
       const corr = Array.isArray(a.correspondence) ? a.correspondence : [];
       const sentOrds = corr.filter(function (c) { return c.direction === "sent"; }).map(function (c) { return Number(c.ord) || 0; });
@@ -66,7 +73,7 @@ export const dashAction = Object.freeze({
       const ready = full.filter(function (x) { return x.v; });
       // a due, unjudged checkpoint on a plan whose started option made the action is that action's "our move"; a plan with no action counts nowhere
       const cp = view.data.checkpoints && view.data.checkpoints.state === "ok" && view.data.checkpoints.value && Array.isArray(view.data.checkpoints.value.items) ? view.data.checkpoints.value.items : [];
-      const planIds = cp.map(function (c) { return c && c.plan; }).filter(function (id, i, all) { return id && all.indexOf(id) === i; }).slice(0, 40);
+      const planIds = cp.map(function (c) { return c && c.plan; }).filter(/** @param {number} i */ function (id, i, all) { return id && all.indexOf(id) === i; }).slice(0, 40);
       const checkpointed = new Set();
       planIds.forEach(function (id) {
         const pl = P.later(cs, view, "p:" + id, "plan", { id: id }, "");
@@ -79,6 +86,11 @@ export const dashAction = Object.freeze({
       const theirs = move.filter(function (x) { return x.whose === "theirs"; });
       const noreply = theirs.filter(function (x) { const c = P.nextClock(x.v); return c && String(c.date) < today; });
       // the status readings: each the count of the rows below that hold the fact; none drawn at zero
+      /**
+       * @param {string} key the reading's label, a word key
+       * @param {number} n how many rows hold the fact
+       * @param {{key: string, fills: {n: string} | {day: {html: string}}} | null} change the note under the count, a word key and its fills
+       */
       const reading = function (key, n, change) { return n ? cs.reading({ label: key, value: String(n), change: change || null }) : ""; };
       const oursDay = ours.map(function (x) { const c = P.nextClock(x.v); return c ? String(c.date) : ""; }).filter(Boolean).sort()[0] || "";
       const tiles = reading("screen.dash-action.tile.clocks", running.length, week.length ? { key: "screen.dash-action.tile.dueweek", fills: { n: String(week.length) } } : null)
@@ -96,7 +108,8 @@ export const dashAction = Object.freeze({
         if (P.joinFirst(cs, view, x.v.project)) return cs.row("", cs.esc(x.v.title || x.row.id) + '<span class="meta"><a class="cs-ref" href="/app/action/' + encodeURIComponent(x.row.id) + '" data-nav>' + cs.w("screen.start-send.openaction") + "</a></span>", "", "");
         return cs.row("", cs.esc(x.v.title || x.row.id) + '<span class="meta">' + cs.act("filingapprove", { label: "act.filingapprove.label.dash-action", data: { filing: d ? d.filing : "" } }) + "</span>", "", "");
       });
-      const queueRows = mine.map(function (it, i) {
+      const queueRows = mine.map(/** @param {number} i */ function (it, i) {
+        /** @param {string} op an op's name, written out */
         const has = function (op) { return (Array.isArray(it.options) ? it.options : []).some(function (o) { return o && (o.id || o.op) === op; }) || (it.disposition && it.disposition.op === op); };
         const subject = it.subject && it.subject.id ? String(it.subject.id) : "";
         const entry = it.subject && it.subject.entry !== undefined ? String(it.subject.entry) : "0";
@@ -156,6 +169,7 @@ export const dashAction = Object.freeze({
       op: "reminderanswer",
       send: function (view, el, cs) {
         const on = String(cs.value(el.dataset.f) || "").trim();
+        /** @type {{target: string, entry: number, on?: string}} the answer `reminderanswer` is sent: the action, its clock entry, and the next day if one is chosen */
         const body = { target: el.dataset.subject, entry: Number(el.dataset.entry || 0) };
         if (on) body.on = on;
         return { body: body };

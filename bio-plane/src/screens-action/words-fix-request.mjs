@@ -1,6 +1,7 @@
 /* screens-action's T51 fix-round words, group "request" (R39, R46; the keys this group's entries read, each one setup-words holds;
    K3366, K3810). WORDS: keys added to SCREEN_WORDS. EXTRA: keys a screen draws that do not start with its `screen.<id>.` prefix, by
    screen id. */
+/** @type {readonly string[]} */
 export const WORDS = Object.freeze([
   // R46: the pointer to the page where an organization's records lines are kept
   "screen.request.nooffice.pointer.a", "screen.request.nooffice.pointer.b",
@@ -11,6 +12,7 @@ export const WORDS = Object.freeze([
   "screen.request.nameoffice.where", "screen.request.nameoffice.where.help", "screen.request.nameoffice.law", "screen.request.nameoffice.law.help",
   "screen.request.nameoffice.use.help", "screen.request.nameoffice.mark",
 ]);
+/** @type {Readonly<{request: readonly string[]}>} */
 export const EXTRA = Object.freeze({
   // R39: which name the records concern, asked before the offices (`screen.request.subject.*`, DEC-387); R46: the organization's page
   // C64: the act's label; a name left empty is asked for by `findin.fieldneeded`; her reason (`entities` R1's note) is the kit's reason field
