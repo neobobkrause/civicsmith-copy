@@ -5,6 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { storeWorld, doorOf, bootOf, WORLD_UNREACHED, WORLD_TOKENS, WORLD_GROUP } from "./fixtures.mjs";
 import { worldAnswers, unreachedOf } from "./door.mjs";
+/** @import { Presenter } from "./door.mjs" */
 import { innerRequest } from "../../../src/store-request/index.mjs";
 import { OPS, OP_ALIASES } from "../../../src/op-declarations/index.mjs";
 import { createSha256 } from "../../../src/record-grammar/index.mjs";
@@ -103,11 +104,14 @@ test("R15: the world's door makes every store request by innerRequest and by no 
   w.send = (r) => { sent.push(r); return send(r); };
   const door = doorOf(w);
   let compared = 0;
+  /** Each case: the op, its query and its body (none for a GET). @type {[string, {[key: string]: string}, {[key: string]: unknown} | null][]} */
   const cases = [["search", { q: "x", viewer: "admin" }, null], ["list", {}, null], ["memberlist", { administer: "1" }, null], ["stats", {}, null],
     ["projectparticipants", { project: "P" }, null], ["resolve", {}, { resolvedBy: "x", entity: "E" }], ["thread", {}, { threadedBy: "x" }],
     ["biasadopt", { author: "x" }, {}], ["leadlist", { identity: "x" }, null], ["queuemute", { member: "x" }, {}], ["promote", { project: "P" },
     { base: "B", files: [], author: "x", actorIdentity: "x" }], ["allocid", { prefix: "INFO", year: "2026" }, null]];
-  for (const [who, as] of [["founder", f], ["member", m], ["ai", ai]]) for (const [op, query, body] of cases) {
+  /** Each kind of caller and who presents for it. @type {[string, Presenter][]} */
+  const callers = [["founder", f], ["member", m], ["ai", ai]];
+  for (const [who, as] of callers) for (const [op, query, body] of cases) {
     sent.length = 0;
     const req = body === null ? get(op, query) : post(op, body, query);
     await door(req, as);

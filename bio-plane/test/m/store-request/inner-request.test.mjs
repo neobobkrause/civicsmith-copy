@@ -56,7 +56,7 @@ test("R1, R14: for every op OPS declares and each kind of caller the answer is m
   assert.ok(ops.length > 900);
   for (const [kind, c] of KINDS()) for (const op of ops) {
     const a = make(op, c, { args: { mint: { writes: [], confinedTo: null, secretSha: "d".repeat(64) } } });
-    assert.equal(typeof a.then, "undefined", op);
+    assert.equal("then" in a, false, op);   /* R1: synchronous: the answer is no promise */
     if (a.refusal) { assert.equal(op, "promote"); continue; }
     assert.deepEqual(make(op, c, { args: { mint: { writes: [], confinedTo: null, secretSha: "d".repeat(64) } } }), a, `${op} deterministic`);
     assert.match(a.url, /^http:\/\/x\//, op);
