@@ -129,6 +129,138 @@ import { registerReaders, rosterReads, ownHostsOf, officePorts, dutiesFactOf, re
          ratificationWorker, frontDoorFinder, frontDoorPointer, projectReachReaders } from "./wiring.mjs";
 import { ownerOps } from "./owner-ops.mjs";
 
+/** @import { StoreEnv, PlaceEnv } from "../store-place.mjs" */
+/** @import { RecordContext, EvidenceBucket } from "../record-core/index.mjs" */
+/** @import { SheetWorker } from "./wiring.mjs" */
+/** @import { Storage as CredentialsStorage, StoreEnv as CredentialsEnv } from "../credentials/index.mjs" */
+/** @import { SqlStore as AiAccountsSql } from "../ai-accounts/index.mjs" */
+/** @import { DoState as MoneyState } from "../money/index.mjs" */
+/** @import { DoState as LinesState } from "../lines/index.mjs" */
+/** @import { Host as MoneyChecksHost } from "../money-checks/index.mjs" */
+/** @import { Host as CorpusExportHost } from "../corpus-export/index.mjs" */
+/** @import { SchedulerStorage, SchedulerEnv } from "../scheduler/index.mjs" */
+/** @import { ActionClocksHost } from "../action-clocks/index.mjs" */
+/** @import { ActionHoldsHost, ActionHoldsEnv } from "../action-holds/index.mjs" */
+/** @import { ActionPlansHost } from "../action-plans/index.mjs" */
+/** @import { ActionProducersHost } from "../action-producers/index.mjs" */
+/** @import { ActionRecordsHost } from "../action-records/index.mjs" */
+/** @import { ActionsHost, ActionsEnv } from "../actions/index.mjs" */
+/** @import { AiUseContext, AiUseEnv } from "../ai-use/index.mjs" */
+/** @import { AnswersContext } from "../answers/index.mjs" */
+/** @import { BasisVersionsHost } from "../basis-versions/index.mjs" */
+/** @import { BiasStorage, BiasEnv } from "../bias/index.mjs" */
+/** @import { CalcHost } from "../calculations/index.mjs" */
+/** @import { CalibrationStorage } from "../calibration/index.mjs" */
+/** @import { CaptureRequestsHost, CaptureRequestsEnv } from "../capture-requests/index.mjs" */
+/** @import { CaseAccountHost } from "../case-account/index.mjs" */
+/** @import { CaseImportHost } from "../case-import/index.mjs" */
+/** @import { CaseInputsHost } from "../case-inputs/index.mjs" */
+/** @import { CaseTensionsHost } from "../case-tensions/index.mjs" */
+/** @import { CheckHost } from "../case-check/index.mjs" */
+/** @import { CitationHost } from "../citation/index.mjs" */
+/** @import { ConformanceHost } from "../conformance/index.mjs" */
+/** @import { ConsequencesHost } from "../consequences/index.mjs" */
+/** @import { ContentHost } from "../content/index.mjs" */
+/** @import { ContradictionHost } from "../contradiction/index.mjs" */
+/** @import { DisclosuresHost } from "../case-disclosures/index.mjs" */
+/** @import { DocketHost, DocketEnv } from "../docket/index.mjs" */
+/** @import { DoorbellStorage } from "../doorbell/index.mjs" */
+/** @import { DutiesHost } from "../duties/index.mjs" */
+/** @import { EntitiesStorage } from "../entities/index.mjs" */
+/** @import { EscalationHost } from "../escalation/index.mjs" */
+/** @import { ExtractionStorage, ExtractionEnv } from "../extraction/index.mjs" */
+/** @import { FilingsHost, FilingsEnv } from "../filings/index.mjs" */
+/** @import { FollowingHost } from "../following/index.mjs" */
+/** @import { GovernorContext, GovernorEnv } from "../host-governor/index.mjs" */
+/** @import { HypothesesHost } from "../hypotheses/index.mjs" */
+/** @import { InquiryHost } from "../inquiry/index.mjs" */
+/** @import { IntentHost } from "../intent/index.mjs" */
+/** @import { InvestigationHost } from "../investigation/index.mjs" */
+/** @import { LegEarningHost } from "../leg-earning/index.mjs" */
+/** @import { LinkSweepHost } from "../link-sweep/index.mjs" */
+/** @import { MachineryProducersHost } from "../machinery-producers/index.mjs" */
+/** @import { MonitoringHost, MonitoringEnv } from "../monitoring/index.mjs" */
+/** @import { NoticesHost, NoticesEnv } from "../network-notices/index.mjs" */
+/** @import { PlanWorkHost } from "../plan-work/index.mjs" */
+/** @import { ProgressionsHost } from "../progressions/index.mjs" */
+/** @import { ProjectStageHost } from "../project-stage/index.mjs" */
+/** @import { PublicReadHost } from "../public-read/index.mjs" */
+/** @import { PublicationHost } from "../publication/index.mjs" */
+/** @import { QuestionExplorerHost } from "../question-explorer/index.mjs" */
+/** @import { QueueProducersHost } from "../queue-producers/index.mjs" */
+/** @import { RatificationHost } from "../ratification/index.mjs" */
+/** @import { ReadingGuidesHost } from "../reading-guides/index.mjs" */
+/** @import { ReevaluationHost, ReevaluationEnv } from "../reevaluation/index.mjs" */
+/** @import { ReplyHost, ReplyEnv } from "../action-replies/index.mjs" */
+/** @import { RetrievalHost } from "../retrieval/index.mjs" */
+/** @import { ReviewHost } from "../review/index.mjs" */
+/** @import { RoutesHost } from "../provenance-routes/index.mjs" */
+/** @import { RunProductionsHost } from "../run-productions/index.mjs" */
+/** @import { RunsHost, RunsEnv } from "../ai-runs/index.mjs" */
+/** @import { StepsHost } from "../steps/index.mjs" */
+/** @import { TasksHost, TasksEnv } from "../tasks/index.mjs" */
+/** @import { TemplatesHost } from "../filing-templates/index.mjs" */
+/** @import { TranslationsStorage } from "../translations/index.mjs" */
+/** @import { HostStorage as WorkbooksStorage } from "../workbooks/index.mjs" */
+
+/** R4: the part of a Durable Object's state its logical name is read from: the id the runtime made it under, whose
+ *  `equals` compares it with an id the record-object binding makes. Any other object (a suite's private instance) may
+ *  hold none. @template Id @typedef {{readonly id?: {readonly equals: (other: Id) => boolean} | null}} NamespaceHost */
+/** R4: the bindings the logical name is read from: the record-object binding `STORE` beside the room's place
+ *  (`runtime-limits`' `StoreEnv`), or the place's bindings alone where `STORE` is not bound.
+ *  @template Id @typedef {StoreEnv<Id, unknown> | (PlaceEnv & {readonly STORE?: null})} NamespaceEnv */
+/** R1, R90: the Durable Object's state the assembly takes, as the runtime hands it: each module's own stated host, for
+ *  every module that states the host it is built on as one kind; for a module whose host is its state or its storage
+ *  itself, the storage it states (as `scheduler`'s host is written); and the storage, the blocked start (R1, R3) and the
+ *  object's id (R4) the assembly reads itself. Unstated, and waiting on their modules: the hosts of the modules that
+ *  state none (acquisition's interface files, events, people, capture, file-safety, wizard-scripts, admission,
+ *  case-authoring, notice-producers, queue, instance-setup, store-door), and of those whose stated host is a union too
+ *  wide for the checker to join (scheduler, actions, action-plans, action-producers, action-records, case-import,
+ *  consequences, escalation, filings, following, intent, link-sweep, machinery-producers, monitoring, plan-work,
+ *  progressions, queue-producers).
+ *  @typedef {RecordContext & MoneyState & LinesState & MoneyChecksHost & CorpusExportHost & ActionClocksHost
+ *  & ActionHoldsHost & AiUseContext & AnswersContext & BasisVersionsHost & CalcHost & CaptureRequestsHost
+ *  & CaseAccountHost & CaseInputsHost & CaseTensionsHost & CheckHost & CitationHost & ConformanceHost & ContentHost
+ *  & ContradictionHost & DisclosuresHost & DocketHost & DutiesHost & GovernorContext & HypothesesHost & InquiryHost
+ *  & InvestigationHost & LegEarningHost & NoticesHost & ProjectStageHost & PublicReadHost & PublicationHost
+ *  & QuestionExplorerHost & RatificationHost & ReadingGuidesHost & ReevaluationHost & ReplyHost & RetrievalHost
+ *  & ReviewHost & RoutesHost & RunProductionsHost & RunsHost & StepsHost & TasksHost & TemplatesHost
+ *  & {readonly storage: CredentialsStorage & {readonly sql: AiAccountsSql} & BiasStorage & CalibrationStorage
+ *  & DoorbellStorage & EntitiesStorage & ExtractionStorage & TranslationsStorage & WorkbooksStorage & SchedulerStorage}
+ *  & DurableObjectState & {readonly blockConcurrencyWhile: (work: () => Promise<unknown>) => unknown}
+ *  & NamespaceHost<unknown>} AssemblyHost */
+/** R1: the Worker's bindings the assembly reads (`STORE`, `CAPTURES`, `ACCOUNT_SEAL_SECRET`, `RECEIPT_SIGNING_KEY`,
+ *  `INSTANCE_NAME`, `AGENT_WORKER`, `FILE_SCANNER`, `CAPTURE_CREDENTIALS_KEY`, `OWN_HOSTS`, `BIO_NOW_MS`, and the
+ *  `SHEET_WORKER` workbooks recompute through), each optional
+ *  and read where it is used, and each module's own stated bindings, for every module it hands them to that states them.
+ *  @typedef {ExtractionEnv & GovernorEnv & AiUseEnv & ReevaluationEnv & DocketEnv & NoticesEnv & ActionsEnv
+ *  & ActionHoldsEnv & BiasEnv & ReplyEnv & FilingsEnv & CaptureRequestsEnv & MonitoringEnv & TasksEnv & RunsEnv
+ *  & SchedulerEnv & CredentialsEnv & NamespaceEnv<unknown> & {readonly CAPTURES?: EvidenceBucket,
+ *  readonly SHEET_WORKER?: SheetWorker | null,
+ *  readonly ACCOUNT_SEAL_SECRET?: string, readonly RECEIPT_SIGNING_KEY?: unknown, readonly INSTANCE_NAME?: string,
+ *  readonly FILE_SCANNER?: unknown, readonly CAPTURE_CREDENTIALS_KEY?: unknown, readonly OWN_HOSTS?: unknown}} AssemblyEnv */
+/** R1: what `deliver` is handed for one owed row: the object's state and bindings and its namespace (R4), beside the
+ *  row's own members, the owed-work ledger's. @typedef {{readonly ctx: AssemblyHost, readonly env: AssemblyEnv,
+ *  readonly storeName: string}} OwedRender */
+/** R1: `assembleStore`'s options: `deliver`, `control-plane`'s owed-render delivery (`deliverOwedRender`), handed to the
+ *  owed-work ledger (absent, a row that needs it stays owed, R67); `releaseKeys`, a test's keys a release notice is
+ *  verified with, handed to `instance-setup` (the class hands none).
+ *  @typedef {{readonly deliver?: ((owed: OwedRender) => unknown) | null,
+ *  readonly releaseKeys?: readonly string[] | null}} AssemblyOptions */
+/** R8: a read's parameters, each set on the in-process address as text (a null or absent one is left off).
+ *  @typedef {{readonly [param: string]: string | number | boolean | null | undefined}} ReadParams */
+/** R6: the one route map: each op's arm, answering the route's answer. @typedef {{readonly [op: string]: () => unknown}} RouteMap */
+/** R1: the assembled store: the route map (R6), every store request's answer through store-door's frame (R7), the
+ *  object's logical name (R4), the injectable clock in milliseconds (R5), and one synchronous read as the door would
+ *  answer it, or null for an op the map lacks (R8).
+ *  @typedef {{readonly routes: (url: URL, body: unknown, grant?: string | null) => RouteMap,
+ *  readonly dispatch: (req: Request) => Promise<Response>, readonly namespace: () => string,
+ *  readonly nowMs: (explicit?: unknown) => number, readonly read: (op: string, params?: ReadParams | null) => unknown}} AssembledStore */
+/** R7, R49: a read served under a grant, as store-door's frame hands it to be recorded in this object's read log.
+ *  @typedef {{readonly grant?: unknown, readonly op?: unknown, readonly args?: unknown, readonly answer?: unknown,
+ *  readonly viewer?: unknown, readonly use?: unknown}} ReadEntry */
+/** R5: the binding the clock reads, the instant a suite pins (`BIO_NOW_MS`). @typedef {{readonly BIO_NOW_MS?: unknown}} ClockEnv */
+
 /* The name store-door's promotion step (its R5, was control-plane R42) is registered under (K2037). */
 const STEP = "store-door";
 
@@ -142,32 +274,41 @@ export const FIRST_LAYER_11 = "wizard-scripts";
    `legacy-store`'s, so every step's checks and projections, and the order of refusals, are today's. Promotion ranks a name
    the order lacks last (its R39). `stepOrderFrom(order)` is the rule for any order a test hands it (R10); `STEP_ORDER` is
    its answer for `MODULE_ORDER`. */
+/** @param {readonly string[]} order @returns {readonly string[]} */
 export const stepOrderFrom = (order) => {
   const o = order.filter((m) => m !== STEP);
   const at = o.indexOf(FIRST_LAYER_11);
   return Object.freeze(at === -1 ? [...o, STEP] : [...o.slice(0, at), STEP, ...o.slice(at)]);
 };
+/** @type {readonly string[]} */
 export const STEP_ORDER = stepOrderFrom(MODULE_ORDER);
 
 /* D-432: the live rows the PROJ mint site's `taken` reads, as `[prefix, table, column]`, seeded at every boot (record-core
    R40). The CASE rows are ratification's and publication's registered seeds (record-core R70). */
+/** @type {ReadonlyArray<readonly [string, string, string]>} */
 const MINT_LEDGER_LIVE = Object.freeze([["PROJ", "bundles", "bundle_id"]]);
+
+/** R4: the logical names a store object answers to. @type {ReadonlyArray<"bio" | "scratch">} */
+const LOGICAL_NAMES = ["bio", "scratch"];
 
 /** R4: the logical name of the object the runtime says `ctx` is, asked of the runtime and not remembered: the door
  *  routes every call to the room `storeId(env, "bio")` or `storeId(env, "scratch")` (runtime-limits R28: the generation is
  *  on the room's name only), and a Durable Object's id equals the one it was named by. It answers the LOGICAL name
  *  (`"bio"` inside `bio~g2`), so every `store=`, evidence prefix and published prefix is unchanged. Null for any other
  *  object (a suite's private instance), never a guess: a default here would let a resumed run touch the real record
- *  while the run lived in scratch. Pure. */
+ *  while the run lived in scratch. Pure.
+ *  @template Id @param {NamespaceHost<Id> | null | undefined} ctx @param {NamespaceEnv<Id> | null | undefined} env
+ *  @returns {"bio" | "scratch" | null} */
 export function namespaceOf(ctx, env) {
   const ns = env && env.STORE;
   if (!ns || typeof ns.idFromName !== "function" || !ctx || !ctx.id || typeof ctx.id.equals !== "function") return null;
-  for (const name of ["bio", "scratch"]) if (ctx.id.equals(storeId(env, name))) return name;
+  for (const name of LOGICAL_NAMES) if (ctx.id.equals(storeId(env, name))) return name;
   return null;
 }
 
 /** R5: the injectable clock, in milliseconds: an explicit instant, else `BIO_NOW_MS` (so a suite pins "now"), else the
- *  wall clock. An absent param (null or "") falls through to env, not to Number(null) === 0. */
+ *  wall clock. An absent param (null or "") falls through to env, not to Number(null) === 0.
+ *  @param {ClockEnv | null | undefined} env @returns {(explicit?: unknown) => number} */
 export function clockOf(env) {
   return (explicit) => {
     if (explicit !== undefined && explicit !== null && explicit !== "") {
@@ -182,10 +323,12 @@ export function clockOf(env) {
 
 /* R1, R5: the clock handed to `capture`, one function for each storage and reading the latest environment given: `captureOf` refuses a
    caller's different `now` for a storage whose capture holds another (its R58), and a second assembly over one storage must build nothing twice. */
+/** @type {WeakMap<DurableObjectStorage, {env: ClockEnv, now: () => number}>} */
 const CAPTURE_CLOCKS = new WeakMap();
+/** @param {DurableObjectState} ctx @param {ClockEnv} env @returns {() => number} */
 const captureClockOf = (ctx, env) => {
   let held = CAPTURE_CLOCKS.get(ctx.storage);
-  if (!held) { held = { env, now: () => clockOf(held.env)(null) }; CAPTURE_CLOCKS.set(ctx.storage, held); }
+  if (!held) { const made = { env, now: () => clockOf(made.env)(null) }; held = made; CAPTURE_CLOCKS.set(ctx.storage, made); }
   held.env = env;
   return held.now;
 };
@@ -196,16 +339,19 @@ const captureClockOf = (ctx, env) => {
  *  optional and a test's own, is the list of keys instance-setup verifies a release notice against in place of the
  *  product's (`RELEASE_KEYS`): the Durable Object class hands none. The
  *  migration and the starts are work handed to `ctx.blockConcurrencyWhile`, so they run before any request; a module that
- *  fails to build throws here, and the class that called it answers nothing. */
-export function assembleStore(ctx, env, { deliver = null, releaseKeys = null } = {}) {
-  env = env || {};
+ *  fails to build throws here, and the class that called it answers nothing.
+ *  @param {AssemblyHost} ctx @param {AssemblyEnv | null | undefined} givenEnv its bindings @param {AssemblyOptions} [options]
+ *  @returns {AssembledStore} */
+export function assembleStore(ctx, givenEnv, { deliver = null, releaseKeys = null } = {}) {
+  /** @type {AssemblyEnv} */
+  const env = givenEnv || {};
   const sql = ctx.storage.sql;
   const namespace = () => namespaceOf(ctx, env) || "bio";
   const nowMs = clockOf(env);
   /* K1832 (ratification R42): a stub over this object's own door, the assembled store's dispatch (the class's `fetch` less
      its headers and its heal), with `acquire`'s trace stamped as the class stamps it */
+  /** @param {Request} req @returns {Promise<Response>} */
   const door = async (req) => dispatchRequest(await traceStamped(req));
-  let explore = null;
 
   /* R2. record-core: the evidence bucket and its key prefix, handed over at its first construction. */
   recordOf(ctx, { evidence: env.CAPTURES ?? null, evidencePrefix: () => `${namespace()}/captures/` });
@@ -276,7 +422,8 @@ export function assembleStore(ctx, env, { deliver = null, releaseKeys = null } =
   /* explore (K1566): the one read across the registered owners; it holds nothing, so it is kept for the route map. */
   /* explore R29 (T51 fix round 10; walk C C-M8): an `INFO-` node is named by its document's title. The title is record-core's
      (`bundleInfo`, R34); the sight is membership's (`inSight`), so a viewer who may not see a document is answered no title. */
-  const documents = { titlesOf: ({ ids, viewer }) => {
+  const explore = exploreOf(ctx, { events, money, documents: { titlesOf: ({ ids, viewer }) => {
+    /** @type {{[id: string]: string}} */
     const titles = {};
     for (const id of ids) {
       if (!membershipOf(ctx).inSight(id, viewer)) continue;
@@ -284,8 +431,7 @@ export function assembleStore(ctx, env, { deliver = null, releaseKeys = null } =
       if (info && typeof info.title === "string" && info.title.trim() !== "") titles[id] = info.title;
     }
     return { titles };
-  } };
-  explore = exploreOf(ctx, { events, money, documents });
+  } } });
   /* retrieval: its projection and text index join every promotion; R21 (K1593): the projected fields' providers,
      each its owner's rule (`standards.standardsFor`, `lines.holderAt`). */
   const retrieval = retrievalOf(ctx, { now: () => nowMs(null),
@@ -480,21 +626,21 @@ export function assembleStore(ctx, env, { deliver = null, releaseKeys = null } =
      firing is asked at also decides when a row is due; unpinned, it is the wall clock, as before */
   const pending = pendingOf(ctx, { env, store: () => namespace(), deliver, now: () => nowMs(null) });
   recordOf(ctx).declarePurge("store-assembly", ["keeps_pending", "keeps_last", "acquire_stages", "job_unit_attempts", "job_batches"]);   /* R97, R72: the owed-work ledger's tables, this module's own */
-  capture.keepLater = (a) => pending.keepLater(a);
-  capture.owedLater = (a) => pending.owedLater(a);   /* R77, acquisition R100: the ledger's `subresources` and `unpack` entries, registered the same way */
+  capture.keepLater = (/** @type {unknown} */ a) => pending.keepLater(a);
+  capture.owedLater = (/** @type {unknown} */ a) => pending.owedLater(a);   /* R77, acquisition R100: the ledger's `subresources` and `unpack` entries, registered the same way */
   /* R98 (fix round 9, G126; K4835 (2); 2c item 1): THE ONE REGISTRAR. Acquisition, capture and doorbell read it as they read `keepLater`: a
      synchronous write of the job row, made inside the caller's filing transaction; the alarm is armed by `armJobs` after the commit. */
-  capture.registerJob = (e) => pending.registerJob(e);
+  capture.registerJob = (/** @type {unknown} */ e) => pending.registerJob(e);
   capture.armJobs = () => pending.armJobs();
   /* capture R113 (fix round 9, G127f; K4899): the object key of a digest in the evidence bucket, record-core's own (its R38, the prefix R2 hands
      it), so a file past the request-body ceiling is written in parts under the key its whole is read by */
-  capture.evidenceKey = (digest) => `${namespace()}/captures/${digest}`;
+  capture.evidenceKey = (/** @type {string} */ digest) => `${namespace()}/captures/${digest}`;
   /* R83 (fix round 6, G8, G13; extraction R89), R98 (fix round 9; K4898 (1)): extraction's `owe` IS the registrar: its hook is handed `registerJob`
      (synchronous, so a reader may owe inside its own transaction), the alarm armed beside each row kept; every `readHeld` the ledger makes also
      carries `registerJob` and `armJobs` (pending.mjs). Guarded, as extraction's own merge is later than this line. */
   const extraction = extractionOf(ctx);
   if (typeof extraction.registerOwe === "function")
-    extraction.registerOwe((a) => { const r = pending.registerJob(a); if (r && r.ok === true) void pending.armJobs(); return r; });
+    extraction.registerOwe((/** @type {unknown} */ a) => { const r = pending.registerJob(a); if (r && r.ok === true) void pending.armJobs(); return r; });
   /* R37 (T42; N826; K2607 rule 3, K2629, K2630; doorbell R25): doorbell, directly after capture in the modules' order,
      the one instance per host (actions' factory may have reached it first for its hold reader, actions R55); it takes no
      `env` of its own and reads capture's at each use, the instance above. */
@@ -745,6 +891,7 @@ export function assembleStore(ctx, env, { deliver = null, releaseKeys = null } =
 
   /* R6: the one route map, every module's own ops map (the `membershipOps` pattern), then instance-setup's, then the owner
      map (R86), then store-door's, in this order; this module holds no route of its own but the owner map. */
+  /** @param {URL} url @param {unknown} body @param {string | null} [grant] @returns {RouteMap} */
   function routes(url, body, grant = null) {
     /* (T47; K3089; answers R35, R30; R33) a read under a grant: the use its read log opens with is the plane's, `draft`
        for a grant this object's draft path minted, else `ask`, stamped on the in-process address (answers' `rule` reads
@@ -774,14 +921,14 @@ export function assembleStore(ctx, env, { deliver = null, releaseKeys = null } =
       ...signinDoorOps(credentialsOf(ctx), url, body, env),
       /* K2042 (acquisition R43; CONTROL-PLANE #24 J3): the group's co-archive setting, acquisition's one instance per
          host, at acquisition's place before capture's map; `by` is the door's stamp. */
-      coarchiveset: () => acquisitionOf(ctx).coArchiveSet({ on: body ? body.on : undefined, by: url.searchParams.get("by") }),
+      coarchiveset: () => acquisitionOf(ctx).coArchiveSet({ on: body && typeof body === "object" && "on" in body ? body.on : undefined, by: url.searchParams.get("by") }),
       coarchivestate: () => acquisitionOf(ctx).coArchiveState(),
       /* R73 (K4231, K4234): `acquiretimings`, acquisition's stage times of a call still running (its R95), at acquisition's place with the co-archive pair; `acquire` below is handed the timings object it fills, held under the door's `trace`. */
       ...acquireTimingsOps(ctx, url),
       /* R75: the door's deferred reading (control-plane R120), registered for the alarm; store-internal, no caller's own */
       ...pendingOps(pendingOf(ctx), url, { health: () => schedulerOf(ctx, env).health(),
         /* R80, R90: an administrator is the root of trust's credential (`class:admin`), the founder's session (the door stamps the bare `admin`) or a member membership R64 names (an active member of role `admin`) */
-        administers: administersOf((id) => membershipOf(ctx).isAdministrator(id)) }),
+        administers: administersOf((/** @type {string} */ id) => membershipOf(ctx).isAdministrator(id)) }),
       ...captureOps(captureOf(ctx), url, body, env, acquireHandlerParts(ctx, url)),
       /* R37 (N826; K2630): doorbell's nine routes, directly after capture's map, each answered by doorbell's instance
          (capture's copy deleted in T43, N849). */
@@ -915,13 +1062,15 @@ export function assembleStore(ctx, env, { deliver = null, releaseKeys = null } =
 
   /* R7, R9: every store request passes store-door's one frame (K2043), handed the object's namespace (R4) and
      `action-holds`' `purgeHeld` (its R9) on the one instance R34 builds, each asked at the purge only. */
+  /** @param {Request} req @returns {Promise<Response>} */
   function dispatchRequest(req) {
-    return dispatch(req, { routes: (url, body, grant) => routes(url, body, grant), membership: () => membershipOf(ctx),
-      namespace, purgeHeld: (q) => actionHoldsOf(ctx).purgeHeld(q),
+    return dispatch(req, { routes: (/** @type {URL} */ url, /** @type {unknown} */ body, /** @type {string | null} */ grant) => routes(url, body, grant),
+      membership: () => membershipOf(ctx),
+      namespace, purgeHeld: (/** @type {{readonly bundleId?: unknown}} */ q) => actionHoldsOf(ctx).purgeHeld(q),
       /* R49 (B5, K1685; answers R1, R2): a read served under a grant is recorded in this object's read log, scrubbed;
          under a grant this object's draft path minted, with `use: "draft"`, so the rows of projects kept away from drafts are
          removed before the log records them; else the entry's own use. */
-      logRead: (entry) => {
+      logRead: (/** @type {ReadEntry} */ entry) => {
         const use = draftUse(ctx, entry && entry.grant);
         return answersOf(ctx).logRead(use ? { ...entry, use } : entry);
       } });
@@ -929,6 +1078,7 @@ export function assembleStore(ctx, env, { deliver = null, releaseKeys = null } =
 
   /* R8: one read the asking member may make, answered by the route map exactly as the door would answer it, her viewer
      stamp in `params.viewer`; a synchronous read's answer, or null for an op the map lacks. It reaches no write. */
+  /** @param {string} op @param {ReadParams | null} [params] @returns {unknown} */
   function read(op, params) {
     const u = new URL(`http://do/${op}`);
     for (const [k, v] of Object.entries(params || {})) if (v !== null && v !== undefined) u.searchParams.set(k, String(v));
