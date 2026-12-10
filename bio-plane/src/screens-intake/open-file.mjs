@@ -36,6 +36,7 @@ function renderOpenFile(cs, view) {
      words do not hold draws the shell's "could not be read". Only a note that has scanned draws its engine, version and date. */
   const noteLine = (n) => {
     const tool = String(n.tool || ""), result = String(n.result || "");
+    /** @param {string} key a word key */
     const known = (key) => cs.w(key) !== key;
     if (!known("screen.open-file.tool." + tool) || !known("screen.open-file.result." + result)) return `<span>${cs.w("shell.unread")}</span>`;
     const scanned = result !== "not_scanned";
@@ -47,9 +48,11 @@ function renderOpenFile(cs, view) {
   };
   /* a sentence by its own key where the words table holds it, else `alt()`: the nearest held rows stand in until the design's rows reach the table (K4269); the rows
      owed are named in the job record and in `fix-round-10-words.md`. A drawn-screen module holds no English and adds no marker of its own (K4640). */
+  /** @param {string} k a word key */
   const keyedW = (k, f, alt) => { const t = cs.w(k, f); return t === k ? alt() : t; };
   /* R14 (G3): beside a scanner's "Clean" on a file whose inside was not examined, the design's line `screen.open-file.check.inside` ("its inside could not be
      checked"); until its row is held the reasons' own words (the plane's translation of `encrypted`, `unread`, ...) say it, in the "why" line above, and nothing is invented */
+  /** @param {boolean} inside whether a reason says the file's inside was not examined */
   const notesFor = (inside) => cs.state(D.notes, (v) => `<div class="cs-sheet">${v.notes.map((n) => `<div class="cs-row">${noteLine(n)}</div>`).join("")}</div>`
     + (inside && keyedW("screen.open-file.check.inside", {}, () => "") ? `<p class="mk-small" data-unexamined="1">${keyedW("screen.open-file.check.inside", {}, () => "")}</p>` : ""),
     { empty: addedBy ? "screen.open-file.check.notyet" : "screen.open-file.checks.none" });
@@ -142,6 +145,7 @@ function renderOpenFile(cs, view) {
         + `<p class="mk-small muted">${cs.w("screen.open-file.warn.notoffered")}</p>`
         + (o.may_open !== true && o.why && !yours ? said("screen.open-file.closed", { why: o.why }) : "");
     } else {
+      /** @type {string[]} */
       const names = [];
       if (D.findings && D.findings.state === "ok")
         for (const x of (Array.isArray(D.findings.value.findings) ? D.findings.value.findings : []))
