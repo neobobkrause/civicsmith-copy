@@ -50,7 +50,11 @@ test("R1 (N13, N364, N379; K566, K723, K757, K784, K1674): the map this module a
   const mine = D.controlPlaneRoutes(NO_HOST, URL0, null);
   /** @param {(instance: null, url: URL, body: null) => object} ops an owner's route map, listed with no instance */
   const own = (ops) => Object.keys(ops(null, URL0, null));
-  const want = new Set([...own(queueOps), ...own(tasksOps), ...own(affordancesOps), ...Object.keys(sourcesOps(null, URL0, null)),
+  /* sources' keys are listed with no instance, as the door lists them (dispatch.mjs); its stated `Sources` parameter does not
+     yet say so, so the null is handed on unstated (ARCH #72, 10 Dec 2026: "A conversion leaves unstated what a provider cannot yet take") */
+  /** @type {any} */
+  const noSources = null;
+  const want = new Set([...own(queueOps), ...own(tasksOps), ...own(affordancesOps), ...Object.keys(sourcesOps(noSources, URL0, null)),
     "signerregister", "signerrevoke", "wizardrefusaltally", "aigrantadmit", "aikeptaway", "subscriptionconnected", "reauthdue", "askceiling", "askusage", "askcheck",
     "groupdescriptiondraft", "writinghelp", "translationdraft", "inboxpullfile"]);
   assert.deepEqual(new Set(Object.keys(mine)), want);
