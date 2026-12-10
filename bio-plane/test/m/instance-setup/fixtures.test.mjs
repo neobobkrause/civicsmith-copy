@@ -10,7 +10,9 @@ import { NO_GROUP_RECORDED, BOOTSTRAP_FACT_KEYS } from "../../../src/setup.mjs";
 test("fixture bootstrapFacts (R95): the real seven facts of an instance set up by real acts, the team named and the counts as the caller states", async () => {
   const f = await bootstrapFacts();
   assert.deepEqual(Object.keys(f).sort(), [...BOOTSTRAP_FACT_KEYS].sort());
+  assert.ok("team_name" in f);   /* one of the seven keys just asserted */
   assert.equal(f.team_name, "River Town");
+  assert.ok(typeof f.installed_at === "string" && typeof f.last_used_at === "string");   /* each is read as an instant below */
   assert.equal(Date.parse(f.installed_at), Date.parse("2026-10-10T08:00:00Z"), "installed when the running release was first seen");
   assert.equal(Date.parse(f.last_used_at), Date.parse("2026-10-14T17:45:00Z"), "the newest of the three held sessions");
   assert.deepEqual([f.count_projects, f.count_documents, f.count_published, f.count_members], [2, 5, 1, 3]);
@@ -18,6 +20,7 @@ test("fixture bootstrapFacts (R95): the real seven facts of an instance set up b
 
 test("fixture bootstrapFacts (R95): the team name and each count are the ones the caller states, and a count of none is 0, never null", async () => {
   const f = await bootstrapFacts({ team: "Oak Hill", members: 5, projects: 1, documents: 0, published: 0 });
+  assert.ok("team_name" in f);   /* the team's name is read below */
   assert.equal(f.team_name, "Oak Hill");
   assert.deepEqual([f.count_projects, f.count_documents, f.count_published, f.count_members], [1, 0, 0, 5]);
 });
@@ -52,13 +55,19 @@ test("fixture selftestAnswer: a copy whose store binding is not bound is not hea
   assert.equal(r.ok, false);
   assert.equal(r.bindings.STORE, false);
   assert.equal(r.bindingsAllPresent, false);
+  assert.ok(typeof r.store === "string");   /* matched below */
   assert.match(r.store, /^ERR /);
   assert.equal(JSON.stringify(r).includes("a-live-admin-token-0123456789"), false, "never returns a secret");
 });
 
 test("fixture fleetReports: the real bootstrap body of each lag case installer reads", async () => {
   const r = await fleetReports();
-  for (const k of ["serving", "silent", "misnamed", "unbound", "storeVersionAbsent"]) assert.equal(r[k].status, 200, k);
+  /** @type {("serving" | "silent" | "misnamed" | "unbound" | "storeVersionAbsent")[]} */
+  const asked = ["serving", "silent", "misnamed", "unbound", "storeVersionAbsent"];
+  for (const k of asked) assert.equal(r[k].status, 200, k);
+  /* each answer asked with `members=1` carries each member's build, read below */
+  assert.ok(r.serving.memberVersions && r.silent.memberVersions && r.misnamed.memberVersions && r.unbound.memberVersions);
+  assert.ok(r.silent.memberVersions["pdf-worker"] && r.silent.memberVersions["ocr-worker"]);
   assert.deepEqual(Object.values(r.serving.memberVersions).map((v) => v.state), ["SERVING", "SERVING", "SERVING", "SERVING", "SERVING", "SERVING"]);
   assert.equal(r.serving.storeVersion, "store-7");
   assert.deepEqual([r.silent.memberVersions["pdf-worker"].state, r.silent.memberVersions["ocr-worker"].state], ["SILENT", "SILENT"]);

@@ -12,32 +12,75 @@ import { localize } from "../../../src/setup-words/index.mjs";
 import { registrars } from "../promotion/fixtures.mjs";
 import { groupIdentityRegistrar } from "../public-read/fixtures.mjs";
 import { linesWorld } from "../lines/fixtures.mjs";
+/** @import { DatabaseSync as Database } from "node:sqlite" */
+/** @import { SetupDeps, SetupEnv, DoorRead, DoorJson, DoorIo, RoomStub, ReportEnv, DeploymentEnv } from "../../../src/setup.mjs" */
+/** @import { Bucket } from "../../../src/livefire.mjs" */
+/** @import { DoorAnswer } from "../../../src/public-read/door.mjs" */
+/** @import { Refusal as AiRefusal } from "../../../src/ai-accounts/index.mjs" */
+/** @import { IdentifierScheme, SpaceForm } from "../../../../jurisdictions/types.mjs" */
 
+/** The byte cap workerd puts on a LIKE or GLOB pattern (K313). @type {number} */
 export const WORKERD_PATTERN_CAP = 50;
+
+/** A value the test's SQLite database binds or answers. @typedef {null | number | bigint | string | Uint8Array} TestValue */
+/** A value a statement is handed to bind: a stored value, a boolean (bound 1 or 0) or none (bound null).
+ *  @typedef {TestValue | boolean | undefined} TestBinding */
+/** A row as the test's SQLite database answers it, one value for each column. @typedef {{[column: string]: TestValue}} TestRow */
+/** @param {TestBinding} v @returns {TestValue} */
 const bind = (v) => (v === undefined ? null : typeof v === "boolean" ? (v ? 1 : 0) : v);
 
+/**
+ * What `sql.exec` answers, as workerd's cursor does: read row by row, iterated, all at once (`toArray`), or exactly one.
+ * @typedef {{next(): {done: false, value: TestRow} | {done: true, value: undefined}, [Symbol.iterator](): TestCursor,
+ *            toArray(): TestRow[], one(): TestRow}} TestCursor
+ */
+/** @param {TestRow[]} rows @returns {TestCursor} */
 function cursor(rows) {
   let i = 0;
+  /** @type {TestCursor} */
   const c = {
-    next() { return i < rows.length ? { done: false, value: rows[i++] } : { done: true, value: undefined }; },
+    /* a row is an object, never undefined, so `value` is exactly the row the index names while one is left */
+    next() { const value = rows[i]; if (i < rows.length && value !== undefined) { i++; return { done: false, value }; } return { done: true, value: undefined }; },
     [Symbol.iterator]() { return c; },
     toArray() { const out = rows.slice(i); i = rows.length; return out; },
-    one() { const rest = c.toArray(); if (rest.length !== 1) throw new Error(`expected one row, got ${rest.length}`); return rest[0]; },
+    one() { const rest = c.toArray(); const row = rest[0]; if (rest.length !== 1 || row === undefined) throw new Error(`expected one row, got ${rest.length}`); return row; },
   };
   return c;
 }
 
+/** @param {string} q @param {TestBinding[]} args @returns {string[]} */
 function patternsOf(q, args) {
-  const literal = [...q.matchAll(/\b(?:GLOB|LIKE)\s+'((?:[^']|'')*)'/gi)].map((m) => m[1].replace(/''/g, "'"));
+  /* the group is not optional, so each match holds it */
+  const literal = [...q.matchAll(/\b(?:GLOB|LIKE)\s+'((?:[^']|'')*)'/gi)].map((m) => (m[1] ?? "").replace(/''/g, "'"));
   const bound = /\b(?:GLOB|LIKE)\s+\?|\b(?:glob|like)\s*\(/i.test(q) ? args.filter((a) => typeof a === "string") : [];
   return [...literal, ...bound];
 }
 
-/** One Durable Object storage. `failWrites(pred)` makes a matching write throw, as a store that does not answer. */
+/**
+ * The SQL handle of the test's storage: one statement with its bound values, answering a cursor over the rows it read.
+ * @typedef {{exec(q: string, ...args: TestBinding[]): TestCursor}} TestSql
+ */
+/** A test's choice of the writes that fail: a statement and its bound values, truthy for one that fails.
+ *  @typedef {(q: string, args: TestBinding[]) => unknown} WriteFailure */
+/**
+ * One Durable Object storage over the test's database: its SQL handle, the database, each statement run (in order),
+ * the writes made to fail, and `transactionSync` nesting as savepoints.
+ * @typedef {Object} TestStorage
+ * @property {TestSql} sql
+ * @property {Database} db
+ * @property {string[]} statements
+ * @property {(pred: WriteFailure | null) => void} failWrites
+ * @property {<T>(fn: () => T) => T} transactionSync
+ */
+/** One Durable Object storage. `failWrites(pred)` makes a matching write throw, as a store that does not answer.
+ *  @param {Database} [db] @returns {TestStorage} */
 export function storage(db = new DatabaseSync(":memory:")) {
   let n = 0;
+  /** @type {WriteFailure | null} */
   let failing = null;
+  /** @type {string[]} */
   const statements = [];
+  /** @type {TestSql} */
   const sql = {
     exec(q, ...args) {
       statements.push(q);
@@ -59,6 +102,7 @@ export function storage(db = new DatabaseSync(":memory:")) {
   };
 }
 
+/** record-core's schema pass over a storage's database. @param {TestStorage} st @returns {void} */
 export const applyRecordSchema = (st) => {
   const bare = RECORD_SCHEMA.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
   for (const t of bare.split(";")) if (t.trim()) st.db.exec(t);
@@ -67,14 +111,73 @@ export const applyRecordSchema = (st) => {
 /* public-read's own answers to a registration (its published fixture). */
 const registration = groupIdentityRegistrar();
 
+/**
+ * A consumer as this module registers it with scheduler (its name and key, and its three arms), recorded with its
+ * module. scheduler states no kind yet, so this is what the stand-in holds.
+ * @typedef {{name: string, key: string, due: () => unknown, wake: () => unknown, tick: (now?: number) => unknown}} TestRegistration
+ */
+/** @typedef {TestRegistration & {module: string}} TestConsumer */
+/** What capture hands a `compute` listener, each member as given. @typedef {{metric?: unknown, value?: unknown, detail?: unknown} | null | undefined} TestComputeEvent */
+/** A listener as this module registers it with capture, with its event and module.
+ *  @typedef {{event: string, module: string, fn: (m: TestComputeEvent) => unknown}} TestListener */
+/** What the stand-in governor was asked, in order: an admission of a host, or a host's reported status.
+ *  @typedef {["admit", string] | ["report", string, number]} TestGovernorAsk */
+/** How a request was asked, as the module's two requests out ask it.
+ *  @typedef {{readonly method?: string, readonly redirect?: string, readonly headers?: Headers | Record<string, string>,
+ *             readonly body?: object | string | null}} TestFetchInit */
+/** A request the stand-in fetch was handed: the address and how it was asked. @typedef {{url: string, init: TestFetchInit | undefined}} TestFetched */
+/** The domain's answer to a request: a Response, or a thrown error.
+ *  @typedef {(url: string, init: TestFetchInit | undefined) => Response | Promise<Response>} TestAnswer */
+/** ai-accounts R21's keep-away setting as the stand-in holds it: `on` true, false, or null when it could not be read.
+ *  @typedef {{on: boolean | null, reason: string | null, set_by: string | null, set_at: string | null}} TestKeepAway */
+/**
+ * The providers this module uses, as stand-ins that record what they were asked: what scheduler was handed
+ * (`consumers`, `arms`, `starts`), capture's listeners, the governor's asks (`governed`) and the requests fetched; the
+ * administrators, the governor's hold (a refusal's reason, or null) and the keep-away setting, each set by a test; and
+ * the stand-ins themselves. A test may add a service a stand-in lacks (membership's `memberList` and `hostingAccess`,
+ * public-read's `publishedList`, provenance's `counts`, credentials' `accountReferenceState`).
+ * @typedef {Object} TestProviders
+ * @property {TestConsumer[]} consumers
+ * @property {TestListener[]} listeners
+ * @property {number[]} arms
+ * @property {string[][]} starts
+ * @property {TestGovernorAsk[]} governed
+ * @property {TestFetched[]} fetched
+ * @property {Set<string>} admins
+ * @property {{isAdministrator: (id: string) => boolean, memberList?: () => object, hostingAccess?: () => object}} membership
+ * @property promotion promotion's instance over its own doubles (promotion names no kind for its instance yet)
+ * @property {{register: (module: string, c: TestRegistration) => {ok: true, module: string, name: string, key: string},
+ *             arm: () => Promise<null>, start: () => Promise<null>}} scheduler
+ * @property {{on: (event: string, module: string, fn: (m: TestComputeEvent) => unknown) => {ok: true, event: string, module: string}}} capture
+ * @property {string | null} governorHold
+ * @property {{governorAdmit: (q: {host: string}) => {admitted: false, reason: string} | {admitted: true, wait_ms: number},
+ *             governorReport: (q: {host: string, status: number}) => {recorded: true}}} governor
+ * @property {TestKeepAway} keepAway
+ * @property {{accountReferenceState?: () => object}} credentials
+ * @property {{aiKeepAwayState: () => TestKeepAway, aiKeptAway: () => AiRefusal | null}} aiAccounts
+ * @property {(() => unknown)[]} identities
+ * @property {{registerGroupIdentity: (source?: {readonly identity?: () => unknown}) => {ok: true} | {ok: false, reason: "PROVIDER_MALFORMED" | "PROVIDER_DECLARED", detail: string},
+ *             publishedList?: () => object}} publicRead
+ * @property {{counts: () => object}} [provenance]
+ * @property {TestAnswer} answer
+ * @property {(url: string | URL | Request, init?: TestFetchInit) => Promise<Response>} fetch
+ */
 /* The providers this module uses, as stand-ins that record what they were asked. */
+/** @param {{admins?: string[]}} [options] @returns {TestProviders} */
 export function providers({ admins = ["admin", "member:ada"] } = {}) {
+  /** @type {TestConsumer[]} */
   const consumers = [];
+  /** @type {TestListener[]} */
   const listeners = [];
+  /** @type {number[]} */
   const arms = [];
+  /** @type {string[][]} */
   const starts = [];
+  /** @type {TestGovernorAsk[]} */
   const governed = [];
+  /** @type {TestFetched[]} */
   const fetched = [];
+  /** @type {TestProviders} */
   const p = {
     consumers, listeners, arms, starts, governed, fetched,
     admins: new Set(admins),
@@ -129,7 +232,11 @@ export function providers({ admins = ["admin", "member:ada"] } = {}) {
 /**
  * Boot the module on a storage, as the plane does: record-core is made (and witnesses the first boot) before the
  * record's schema pass, then the module starts. `st` given boots the SAME database again, as a new Durable Object
- * instance over it (a later boot).
+ * instance over it (a later boot). Answers the module (`m`), the storage and the state it is on (`st`, `ctx`), the real
+ * record-core, the stand-ins (`prov`), what `start` answered (`started`, the module's `StartAnswer`, which `setup.mjs`
+ * keeps inside its class, so it is not named here) and the bindings.
+ * @param {{st?: TestStorage | null, env?: SetupEnv, prov?: TestProviders | null, now?: (() => number) | null, more?: SetupDeps}} [options]
+ *   `more` is handed to the module beside the stand-ins, each in place of the one of its name
  */
 export async function boot({ st = null, env = {}, prov = null, now = null, more = {} } = {}) {
   const store = st ? storage(st.db) : storage();
@@ -148,27 +255,48 @@ export async function boot({ st = null, env = {}, prov = null, now = null, more 
    `ok: true` is an answer; `ok: false` below 500 is the store's own refusal, `refused` with its `reply`; anything else
    is a silence, carrying the correlation id of the store's `STORE_INTERNAL_ERROR` when it gave a well-formed one. */
 const CORRELATION_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+/* the store's reply is this module's own routes' answer (R2): its envelope is read member by member, each only where
+   it is present (a member read where it is absent is undefined, as `in` finds it absent) */
+/** @type {DoorRead} */
 export const doAnswer = async (res) => {
-  let r = null, out = null;
+  /** @type {Response | null} */
+  let r = null;
+  /** @type {unknown} */
+  let out = null;
   try { r = await res; out = await r.json(); } catch { out = null; }
   if (!out || typeof out !== "object" || Array.isArray(out)) return { answered: false, result: undefined };
-  const reply = { status: typeof r.status === "number" ? r.status : 200, body: out };
-  if (out.ok === true) return { answered: true, result: out.result, reply };
-  if (out.ok === false && reply.status < 500) return { answered: false, refused: true, result: undefined, reply };
-  const correlation = out.reason === "STORE_INTERNAL_ERROR" && typeof out.correlation === "string"
+  /* `out` was read from `r`, so `r` is held here */
+  const reply = { status: r && typeof r.status === "number" ? r.status : 200, body: out };
+  if ("ok" in out && out.ok === true) return { answered: true, result: "result" in out ? out.result : undefined, reply };
+  if ("ok" in out && out.ok === false && reply.status < 500) return { answered: false, refused: true, result: undefined, reply };
+  const correlation = "reason" in out && out.reason === "STORE_INTERNAL_ERROR" && "correlation" in out && typeof out.correlation === "string"
     && CORRELATION_RE.test(out.correlation) ? out.correlation : undefined;
   return correlation ? { answered: false, result: undefined, correlation } : { answered: false, result: undefined };
 };
+/** @type {DoorJson} */
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
+/**
+ * The plane's door functions as this module's reports are handed them: `json`, `storeSilent`, `doAnswer` and, where the
+ * plane hands it, `storeRefusal` (the store's own envelope at its status, with `extra` fields over it).
+ * A `DoorIo` (setup.mjs's) whose `storeRefusal` is always handed.
+ * @typedef {DoorIo & {storeRefusal: (out: DoorAnswer, extra?: {readonly [field: string]: unknown}) => Response}} TestIo
+ */
 /* The plane's two answers for a reply that is no answer: `storeSilent` (502, the correlation carried when given, no key
    otherwise) and `storeRefusal` (the store's own envelope at its status). `io` hands both, as control-plane does;
    `ioLegacy` hands no `storeRefusal`, as legacy-index's call sites do today. */
+/** @type {TestIo} */
 export const io = {
   json,
   storeSilent: (op, correlation = undefined) => json({ ok: false, reason: "STORE_DID_NOT_ANSWER", op, correlation }, 502),
-  storeRefusal: (out, extra = {}) => json({ ...out.reply.body, ...extra }, out.reply.status),
+  /* the plane relays a refusal only with the reply `doAnswer` read; one without is the TypeError reading it raised */
+  storeRefusal: (/** @type {DoorAnswer} */ out, /** @type {{readonly [field: string]: unknown}} */ extra = {}) => {
+    const reply = out.reply;
+    if (!reply) throw new TypeError(`Cannot read properties of ${reply} (reading 'body')`);
+    return json({ ...reply.body, ...extra }, reply.status);
+  },
   doAnswer,
 };
+/** @type {DoorIo} */
 export const ioLegacy = { json: io.json, storeSilent: io.storeSilent, doAnswer };
 
 /* The frame this module's routes pass on the instance (N348): `control-plane`'s door (its R25, R26, R35), which joins
@@ -177,10 +305,12 @@ export const ioLegacy = { json: io.json, storeSilent: io.storeSilent, doAnswer }
    null, a body that is not JSON is 400 `BAD_JSON` before the route runs, an answer is `{ok: true, result}`, and a route
    that throws is 500 `STORE_INTERNAL_ERROR` with a correlation id and no stack, message or path. `null` for a route
    that is not this module's, so the caller answers it. */
+/** @param {InstanceSetup} m @param {Request} req @returns {Promise<Response | null>} */
 export async function frame(m, req) {
   const url = new URL(req.url);
   const op = url.pathname.slice(1);
   if (!Object.hasOwn(instanceSetupOps(m, url, null), op)) return null;
+  /** @type {unknown} */
   let body = null;
   if (req.method === "POST") {
     const raw = await req.text();
@@ -191,7 +321,10 @@ export async function frame(m, req) {
     }
   }
   try {
-    const answer = await instanceSetupOps(m, url, body)[op]();
+    /* the op is one of the routes (it was found above); each arm is an arrow, so it is called the same on its own */
+    const route = instanceSetupOps(m, url, body)[op];
+    if (!route) throw new TypeError("instanceSetupOps(...)[op] is not a function");
+    const answer = await route();
     /* store-door R13 (K2157): a byte answer (R86's `grouplogo`) is a Response, returned as its owner made it */
     if (answer instanceof Response) return answer;
     return Response.json({ ok: true, result: answer });
@@ -204,7 +337,10 @@ export async function frame(m, req) {
 }
 
 /** A stub whose fetch reaches this module's routes through `frame`, with `extra` answering any other path
- *  (`bootstrap`, `stats`, …). */
+ *  (`bootstrap`, `stats`, …).
+ *  @param {InstanceSetup} m @param {{readonly [path: string]: (req: Request) => unknown}} [extra]
+ *  @param {{silent?: string[]}} [options] the paths answered 500, as a store that does not answer
+ *  @returns {RoomStub} */
 export function stubOver(m, extra = {}, { silent = [] } = {}) {
   return {
     async fetch(input, init) {
@@ -213,38 +349,53 @@ export function stubOver(m, extra = {}, { silent = [] } = {}) {
       if (silent.includes(path)) return new Response("boom", { status: 500 });
       const mine = await frame(m, req);
       if (mine) return mine;
-      if (extra[path]) return Response.json({ ok: true, result: await extra[path](req) });
+      /* each extra answer is an arrow, so it is called the same without `extra` as its receiver */
+      const other = extra[path];
+      if (other) return Response.json({ ok: true, result: await other(req) });
       return Response.json({ ok: false, error: "unknown op: " + path }, { status: 400 });
     },
   };
 }
+/** The Worker's environment over a stub: `STORE` reaching it under any name, beside `more`'s bindings.
+ *  @param {RoomStub} stub @param {DeploymentEnv & {readonly CAPTURES?: Bucket, readonly PUBLISHED?: Bucket}} [more]
+ *  @returns {ReportEnv} */
 export const envOver = (stub, more = {}) => ({ STORE: { idFromName: (n) => n, get: () => stub }, ...more });
 
 export { instanceSetupOps };
 
 /* A small test counter in the style every module suite uses: the title names the requirement. */
+/** A response's status and its body as JSON. @param {Response} res @returns {Promise<{status: number, body: unknown}>} */
 export const read = async (res) => ({ status: res.status, body: await res.json() });
 
+/**
+ * The test's own additions to the registry's view: the schemes, and per space the forms the test's schemes are in.
+ * @typedef {{identifier_schemes?: IdentifierScheme[], spaces?: {readonly [space: string]: {readonly forms?: SpaceForm[]}}}} TestViewAdds
+ */
 /* The registry R50–R52 seed into: the REAL `entities` and `lines` over their own published world (lines' `linesWorld`,
    whose `w.ents` and `w.l` are the modules' real code over a real record). `view()` is what the active profiles add to the
    test profile's view, `{identifier_schemes, spaces}`: its schemes replace any of the same name and its forms in a space
    come before the held ones (the first form to match a value names it). `ents`, `idents` and `lines` read what the
    real modules wrote, from their own tables, for a test to inspect; the world's own entities and lines are not among
    them. `captures` are the shas the record holds, for a line's basis to cite. */
+/** @param {() => TestViewAdds} view @param {string[]} [captures] */
 export async function registryOver(view, captures = []) {
   const { w } = linesWorld();
   captures.forEach((sha, i) => w.held(`INFO-2026-${String(7000 + i)}`, sha));
   const base = w.ents.view();
   const before = new Set(w.rows(`SELECT entity_id FROM entities`).map((r) => r.entity_id));
   const lineBefore = new Set(w.rows(`SELECT line_id FROM lines`).map((r) => r.line_id));
+  /* lines' world always holds its schemes (its test view adds one), so the held list is there */
+  const baseSchemes = base.identifier_schemes ?? [];
   w.ents.view = () => {
     const { identifier_schemes: added = [], spaces: more = {} } = view();
     const names = new Set(added.map((x) => x.scheme));
+    /** @type {{[space: string]: {readonly label?: string, readonly forms?: SpaceForm[]}}} */
     const spaces = { ...base.spaces };
     for (const [k, v] of Object.entries(more)) spaces[k] = { ...(spaces[k] || {}), ...v, forms: [...(v.forms || []), ...((spaces[k] || {}).forms || [])] };
-    return { ...base, identifier_schemes: [...base.identifier_schemes.filter((x) => !names.has(x.scheme)), ...added], spaces, conflicts: [] };
+    return { ...base, identifier_schemes: [...baseSchemes.filter((x) => !names.has(x.scheme)), ...added], spaces, conflicts: [] };
   };
-  const json = (t) => { try { return JSON.parse(t); } catch { return t; } };
+  /** @param {unknown} t @returns {unknown} */
+  const json = (t) => { try { return JSON.parse(String(t)); } catch { return t; } };
   Object.defineProperties(w.ents, {
     ents: { get: () => new Map(w.rows(`SELECT * FROM entities ORDER BY entity_id`).filter((r) => !before.has(r.entity_id)).map((r) => [r.entity_id, r])) },
     idents: { get: () => w.rows(`SELECT * FROM entity_identifiers WHERE withdrawn_at IS NULL ORDER BY rowid`)
