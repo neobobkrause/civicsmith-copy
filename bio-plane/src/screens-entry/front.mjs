@@ -7,6 +7,9 @@
    handle's help is `signin.handle.help`, never a founder hint. R18: a founder signed in with no handle held is taken to
    `setup`, which asks it, before Home. Every function is self-contained (interface-shell R21). */
 
+/** @import { Screen, Read, Identity } from "./index.mjs" */
+
+/** @type {Screen} */
 export const front = {
   id: "front",
 
@@ -21,7 +24,9 @@ export const front = {
   render(cs, view) {
     const W = cs.w, E = cs.esc, S = "screen.front.";
     const data = view.data || {};
+    /** @template T @param {Read<T> | undefined} r @returns {T | null} */
     const ok = (r) => (r && r.state === "ok" ? r.value : null);
+    /** @type {Identity} */
     const id = ok(data.identity) || {};
     // R13: the group's name, or "Your group" while none is set; never its slug
     const named = typeof id.display_name === "string" && id.display_name.trim() ? id.display_name.trim() : "";
@@ -31,11 +36,11 @@ export const front = {
 
     // the masthead (R1, R13): the logo when set (instance-setup R84), served on this origin, else the name's monogram;
     // the name in the design's serif title
-    const initials = named.split(/\s+/).filter((x) => /^[\p{L}\p{N}]/u.test(x)).slice(0, 2).map((x) => [...x][0].toUpperCase()).join("");
+    const initials = named.split(/\s+/).filter((x) => /^[\p{L}\p{N}]/u.test(x)).slice(0, 2).map((x) => String([...x][0]).toUpperCase()).join("");
     const mark = id.logo === true ? `<img class="mk-flogo" src="/app/assets/group-logo" alt="${W("screen.entry.logo", { group })}">`
       : initials ? `<div class="mk-flogo" aria-hidden="true">${E(initials)}</div>` : "";
     out.push(`<header class="mk-fronthead">${mark}<div>`
-      + `<h1 class="grp" tabindex="0">${named ? E(named) : group.html}</h1>`
+      + `<h1 class="grp" tabindex="0">${typeof group === "string" ? E(group) : group.html}</h1>`
       // a part the group keeps from the public is not drawn (DEC-132): the public answer holds only what is public, and
       // a purpose kept from the public (`description: null`) draws nothing
       + (data.description && data.description.state === "empty" ? "" : cs.state(data.description, (v) => {
@@ -61,6 +66,7 @@ export const front = {
       // each case edition's title, edition, signing date and signer as answered; the title and signer of its first
       // finding where the case row answers none
       return '<div class="cs-sheet">' + cases.map((c) => {
+        /** @type {{title?: string, attestor_member?: string, ratified_at?: string}} */
         const first = bundles.find((b) => b && (c.findings || []).indexOf(b.bundle_id) >= 0) || {};
         const title = c.title || first.title || "";
         const signer = c.signer || c.attestor_member || first.attestor_member || "";

@@ -22,10 +22,14 @@
 /* The page holds each function below as its own text, so no value is declared at this module's scope: R34's fact path and zones
    are written inside each function that uses them (S-1). */
 
+/** @import { Screen, Read, Identity, Boot, Me, Fragment, Fills, Profiles, Offices, Tool, Catalogue, Members, Hosting, Choices, ChoiceOption, Ui, Kit, View } from "./index.mjs" */
+
+/** @type {Screen} */
 export const setup = {
   id: "setup",
 
   reads(view) {
+    /** @type {Me} */
     const me = view.me || {};
     // the team's short name (or its name) for the head, public as `groupidentity` is
     if (!me.session) return { boot: { op: "bootstrap" }, identity: { op: "groupidentity" } };
@@ -59,17 +63,25 @@ export const setup = {
     const ZONES = ["America/Los_Angeles", "America/Denver", "America/Phoenix", "America/Chicago", "America/New_York", "America/Anchorage", "Pacific/Honolulu"];
     const ui = view.ui || {};
     const data = view.data || {};
+    /** @template T @param {Read<T> | undefined} r @returns {T | null} */
     const ok = (r) => (r && r.state === "ok" ? r.value : null);
+    /** @type {Me} */
     const me = view.me || {};
     const signed = !!me.session;
+    /** @type {Boot} */
     const boot = ok(data.boot) || {};
+    /** @type {Fragment} */
     const fragment = view.fragment || {};
+    /** @type {Identity} */
     const id = ok(data.identity) || {};
     const named = typeof id.display_name === "string" && id.display_name.trim() ? id.display_name.trim() : "";
+    /** @param {string} key */
     const home = (key) => `<div class="mk-acts"><a class="cs-btn" data-tone="primary" href="/app" data-nav>${W(key)}</a></div>`;
     // an explained term: its words, and the longer explanation behind them (hover, focus or tap)
+    /** @param {string} html @param {string} tipKey */
     const term = (html, tipKey) => `<span class="cs-card" tabindex="0" data-level="1" data-tip="${E(W(tipKey))}">${html}</span>`;
     // a field whose help carries an explanation behind it
+    /** @param {string} field @param {string} tipKey */
     const explained = (field, tipKey) => String(field).replace('class="help"', `class="help cs-card" tabindex="0" data-level="1" data-tip="${E(W(tipKey))}"`);
     // the head: the short name until the team is named, then its name (R22)
     const head = () => `<div class="mk-setuphead"><span class="mk-wordmark">${W("shell.mark")}</span>`
@@ -80,11 +92,14 @@ export const setup = {
       return `<details class="mk-details" id="hosting-control"><summary>${W("screen.hosting.heading")}</summary>${p.join("")}<p>${W("screen.hosting.guide")}</p></details>`;
     };
     // a choice (`.cs-choice`): radios `<name>-<i>`, each its words and its help (an explanation behind either)
+    /** @param {string} name @param {string} legendKey @param {{value: string, key: string, tip?: string, helpKey?: string}[]} options @param {string | null} chosen */
     const pick = (name, legendKey, options, chosen) => `<fieldset class="cs-choice" id="${name}"><legend>${W(legendKey)}</legend>`
       + options.map((x, i) => `<label><input type="radio" name="${name}" id="${name}-${i}" value="${E(x.value)}"${x.value === chosen ? " checked" : ""}>`
         + `<span class="t">${x.tip && !x.helpKey ? term(W(x.key), x.tip) : W(x.key)}</span>`
         + (x.helpKey ? `<span class="help">${x.tip ? term(W(x.helpKey), x.tip) : W(x.helpKey)}</span>` : "") + "</label>").join("") + "</fieldset>";
     // a part (R22): its number (the accepted mark once done), its name, what it is for, its state; open or closed
+    /** @param {number} n @param {string} key @param {string} titleKey @param {string} whyKey @param {string} state @param {string | null} inner
+     *  @param {{open?: boolean, why?: string, skip?: boolean}} [o] */
     const part = (n, key, titleKey, whyKey, state, inner, o = {}) => {
       if (inner === null) return `<div class="cs-part" data-part="${key}" data-state="later"><div class="sum"><span class="n">${n}</span><span class="t">${W(titleKey)}</span><span class="why">${W(whyKey)}</span></div></div>`;
       const skipped = !!(ui.skipped && ui.skipped[key]);
@@ -99,6 +114,7 @@ export const setup = {
     };
     // R23, R25: "Skip for now" sends nothing and records nothing; the part is shown skipped (its mark reads
     // `screen.setup.state.skipped`, explained by `.skipped.help`) while the page is open
+    /** @param {string} key */
     const skip = (key) => `<div class="mk-acts"><label class="cs-btn" data-tone="quiet" data-skip="${key}" tabindex="0" data-level="2" data-tip="${E(W("setup.skip_does"))}">`
       + `<input type="checkbox" class="sr" id="su-skip-${key}"${ui.skipped && ui.skipped[key] ? " checked" : ""}>${W("setup.skip")}</label></div>`;
 
@@ -113,9 +129,11 @@ export const setup = {
       const name = segs.at(-1) || "", folder = segs.length > 1 ? segs[0] : "";
       const text = wk ? (typeof wk.body === "string" ? wk.body : JSON.stringify(wk.body, null, 2)) + "\n" : "";
       const address = wk && claim.domain ? "https://" + claim.domain + wk.path : "";
-      const steps = [["step1"], ["step2", folder && { folder: { html: `<code>${E(folder)}</code>` } }], ["step3"], ["step4", address && { address: { html: `<code>${E(address)}</code>` } }], ["step5"]]
-        .filter(([k, fills]) => (k !== "step2" && k !== "step4") || fills);
+      /** @type {[string, (Fills | "" | undefined)?][]} */
+      const allSteps = [["step1"], ["step2", folder && { folder: { html: `<code>${E(folder)}</code>` } }], ["step3"], ["step4", address && { address: { html: `<code>${E(address)}</code>` } }], ["step5"]];
+      const steps = allSteps.filter(([k, fills]) => (k !== "step2" && k !== "step4") || fills);
       const verdict = claim.latest && typeof claim.latest.verdict === "string" ? claim.latest.verdict : "";
+      /** @param {string} kind */
       const gap = (kind) => `<div class="cs-gap" data-gap="${kind === "undetermined" ? "undetermined" : "refused"}" data-state="${kind}"><span>${W(F + "refused." + kind)}</span></div>`;
       return (["absent", "mismatched", "undetermined"].includes(verdict) ? gap(verdict) : "")
         + `<details class="mk-details" data-domainfile><summary>${W(F + "summary")}</summary><p class="mk-small">${W(F + "what")}</p>`
@@ -125,11 +143,13 @@ export const setup = {
         + `<details class="mk-details"><summary>${W(F + "refused.summary")}</summary><div>${["malformed", "absent", "mismatched", "undetermined", "notadmin"].map(gap).join("")}</div></details></details>`;
     };
     // R30: who recorded the hosting account: the setup or the system have their own words; a member is drawn as before
+    /** @param {string | undefined} by */
     const recordedBy = (by) => {
       if (typeof by !== "string" || !by) return "member";
       const who = by.replace(/^member:/, "");
       return who === "" || who === "admin" || who === "bootstrap" || who === "setup" ? "setup" : /^(token|class|daemon|system|seed|session|accelerator|sweep)/.test(who) ? "system" : "member";
     };
+    /** @param {{holders?: string, recorded_by?: string, at: string}} cur */
     const hostingNow = (cur) => {
       const by = recordedBy(cur.recorded_by);
       return by === "member" ? W(S + "hosting.now", { holders: String(cur.holders || "") })
@@ -165,10 +185,11 @@ export const setup = {
           + cs.field("su-pw2", "screen.entry.again", { type: "password", help: S + "again.help", autocomplete: "new-password" })
           + `<div class="mk-acts">${cs.act("claim", { tone: "primary", label: S + "claim.button" })}</div>`;
         // only part 1 is open; the seven that follow are shown closed beneath it
+        /** @type {[string, string][]} */
+        const later = [["group", "part.group"], ["places", "places"], ["offices", "offices"], ["assistant", "assistant"], ["court", "court"], ["security", "security"], ["admins", "admins"]];
         return part(1, "claim", S + "claim", S + "part.claim.why", "needed", claim, { open: true, skip: false })
           + `<p class="mk-note">${W(S + "coming")}</p><div>`
-          + [["group", "part.group"], ["places", "places"], ["offices", "offices"], ["assistant", "assistant"], ["court", "court"], ["security", "security"], ["admins", "admins"]]
-            .map(([k, t], i) => part(i + 2, k, S + t, S + "part." + k + ".why", "later", null)).join("") + "</div>";
+          + later.map(([k, t], i) => part(i + 2, k, S + t, S + "part." + k + ".why", "later", null)).join("") + "</div>";
       }));
       return out.join("");
     }
@@ -192,23 +213,39 @@ export const setup = {
     }
 
     // ---- signed in, the founder: the parts ----
+    /** @type {Profiles} */
     const profiles = ok(data.profiles) || {};
     const active = Array.isArray(profiles.profiles) ? profiles.profiles : [];
     const choices = Array.isArray(profiles.choices) ? profiles.choices : [];
-    const wanted = (ok(data.place) || {}).name || "";
-    const offices = ok(data.offices) && Array.isArray(data.offices.value.entities) ? data.offices.value.entities : [];
+    /** @type {{name?: string}} */
+    const placeWanted = ok(data.place) || {};
+    const wanted = placeWanted.name || "";
+    const officesRead = ok(data.offices);
+    const offices = officesRead && Array.isArray(officesRead.entities) ? officesRead.entities : [];
+    /** @type {{on?: boolean, reason?: string}} */
     const keep = ok(data.keepaway) || {};
+    /** @type {{held?: boolean, on?: boolean}} */
     const gk = ok(data.groupkey) || {};
+    /** @type {{choice?: string | null}} */
     const court = ok(data.court) || {};
+    /** @type {Hosting} */
     const host = ok(data.hosting) || {};
-    const tools = ok(data.tools) && Array.isArray(data.tools.value.tools) ? data.tools.value.tools : [];
-    const members = ok(data.members) && Array.isArray(data.members.value.members) ? data.members.value.members : null;
+    const toolsRead = ok(data.tools);
+    const tools = toolsRead && Array.isArray(toolsRead.tools) ? toolsRead.tools : [];
+    const membersRead = ok(data.members);
+    const members = membersRead && Array.isArray(membersRead.members) ? membersRead.members : null;
     // a tool is named by its provider's display name (vendor and product, from the catalogue read), never by its id
+    /** @type {Catalogue} */
     const cat = ok(data.catalogue) || {};
-    const providers = [].concat(cat.offered || [], cat.held || [], cat.refused || []).filter((x) => x && x.provider_id);
+    /** @type {Tool[]} */
+    const none = [];
+    const providers = none.concat(cat.offered || [], cat.held || [], cat.refused || []).filter((x) => x && x.provider_id);
+    /** @param {Tool} x */
     const nameOf = (x) => { const c = x && (x.vendor || x.product ? x : providers.find((k) => k.provider_id === x.provider_id)); return c && (c.vendor || c.product) ? [c.vendor, c.product].filter(Boolean).join(" · ") : ""; };
     // R22: each part's state from its own read; a read that does not answer leaves it optional, never done
+    /** @template T @param {Read<T> | undefined} r */
     const answered = (r) => !!r && (r.state === "ok" || r.state === "empty");
+    /** @template T @param {Read<T> | undefined} r @param {() => boolean} test */
     const done = (r, test) => (answered(r) && test() ? "done" : "optional");
     const states = {
       group: done(data.identity, () => !!named),
@@ -220,9 +257,12 @@ export const setup = {
       admins: members ? (members.some((m) => m && m.role === "admin" && m.founder !== true && m.status !== "removed") ? "done" : "optional") : "optional",
     };
     // the choices as the page last drew them, and as the member has changed them since (watched below)
+    /** @type {Choices} */
     const chosen = ui.choices || {};
+    /** @type {Choices} */
     const shown = {};
-    const choice = (name, fallback) => (shown[name] = Object.hasOwn(chosen, name) ? chosen[name] : fallback);
+    /** @param {string} name @param {string} fallback @returns {string} */
+    const choice = (name, fallback) => { const c = chosen[name]; return (shown[name] = Object.hasOwn(chosen, name) && c !== undefined ? c : fallback); };
 
     // the head, the title and what follows the claim
     out.push(head(), cs.title(), `<p class="mk-sub">${W(S + "after")}</p>`);
@@ -253,20 +293,24 @@ export const setup = {
 
     // R34: the team's time zone, a step of part 3. Done once the team itself has stated it (the fact governs by a correction);
     // a zone only a place gives is offered as the choice, not counted as stated. A stated zone is changed under Settings.
+    /** @param {string} z */
     const zoneName = (z) => {
       if (ZONES.includes(z)) return W("label.timezones." + z);
       let generic = "";
       try { const f = new Intl.DateTimeFormat("en", { timeZone: z, timeZoneName: "longGeneric" }).formatToParts(new Date()).find((x) => x.type === "timeZoneName"); generic = f ? f.value : ""; } catch (e) { generic = ""; }
-      const city = String(z).split("/").pop().replace(/_/g, " ");
+      const city = String(String(z).split("/").pop()).replace(/_/g, " ");
       return E(generic ? generic + " (" + city + ")" : city);
     };
     const zoneStep = () => `<div data-zone>` + cs.state(data.zone, (z) => {
       const gov = z && z.governs && typeof z.governs.value === "string" ? z.governs : null;
       const stated = !!gov && gov.origin === "corrected";
       const head = `<p class="mk-note"><b>${W(S + "zone")}</b>${stated ? ` <span class="cs-due" data-due="met" data-state="zonedone">${W(S + "state.done")}</span>` : ""}</p><p class="mk-note">${W(S + "zone.help")}</p>`;
-      if (stated) return head + `<p data-state="timezone">${W("screen.group.timezone.governs.local", { zone: { html: zoneName(gov.value) } })}</p>`;
-      const cur = gov ? gov.value : ZONES[0];
-      const options = [...ZONES.map((x) => [x, "label.timezones." + x]), ...(ZONES.includes(cur) ? [] : [{ value: cur, text: String(zoneName(cur)).replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => ({ amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" }[e])) }])];
+      if (stated) return head + `<p data-state="timezone">${W("screen.group.timezone.governs.local", { zone: { html: zoneName(String(gov.value)) } })}</p>`;
+      const cur = String(gov ? gov.value : ZONES[0]);
+      /** @type {{[name: string]: string}} */
+      const entities = { amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" };
+      /** @type {ChoiceOption[]} */
+      const options = [...ZONES.map(/** @returns {ChoiceOption} */ (x) => [x, "label.timezones." + x]), ...(ZONES.includes(cur) ? [] : [{ value: cur, text: String(zoneName(cur)).replace(/&(amp|lt|gt|quot|#39);/g, (m, /** @type {string} */ e) => String(entities[e])) }])];
       return head + cs.choice("su-zone", "screen.group.timezone", options, { value: cur })
         + cs.field("su-zone-how", "screen.group.timezone.how", { autocomplete: "off" })
         + cs.field("su-zone-src", "screen.group.timezone.source", { help: "screen.group.timezone.source.help", autocomplete: "off" })
@@ -276,7 +320,7 @@ export const setup = {
     // 3 Where your team works: the place chosen among those Civicsmith knows, or "Somewhere else", which opens the place
     // wanted; then the team's time zone (R34)
     const known = [...active, ...choices.filter((c) => !active.some((a) => a.id === c.id))];
-    const place = choice("su-pick", active.length ? String(active[0].id) : known.length ? "" : "other");
+    const place = choice("su-pick", active.length ? String(active[0]?.id) : known.length ? "" : "other");
     out.push(part(3, "places", S + "places", S + "part.places.why", states.places, cs.state(data.profiles, () =>
       `<p class="mk-note">${W(S + "places.intro")}</p>`
       + (active.length ? `<p class="mk-note">${W(S + "places.chosen", { place: active.map((x) => x.name || x.id).join(", ") })}</p>` : "")
@@ -298,6 +342,7 @@ export const setup = {
       + `<div class="mk-acts">${cs.act("entitycreate")}</div>`));
 
     // 5 The AI assistant: keeping AI out hides everything else about it; the team's key only if the team pays
+    /** @type {string} */
     let ai;
     if (keep.on === true) {
       ai = `<p data-state="keepaway">${W(S + "keepaway.on")} <span class="rec">${E(keep.reason || "")}</span></p><p class="mk-note">${W(S + "ai.off")}</p>`;
@@ -340,6 +385,7 @@ export const setup = {
       const ns = sc.no_signatures && typeof sc.no_signatures === "object" ? sc.no_signatures : null;
       if (!ns) return sc.scanner && (sc.scanner.unreachable === true || sc.scanner.bound === false) ? "" : `<p class="mk-note" data-state="scanner">${W(S + "security.scanner")}</p>`;
       // the key's word where the list holds it and every fill is answered; else the answer's own words
+      /** @param {string | undefined} key @param {string | undefined} words @param {Fills} fills */
       const said1 = (key, words, fills) => { const t = typeof key === "string" ? String(W(key, fills)) : ""; return t && t !== E(key) && !/\{\w+\}/.test(t) ? t : typeof words === "string" ? E(words) : ""; };
       const status = /^REFUSED:[^:]*:(\d{3})$/.exec(String(ns.reason || ""));
       const first = said1(ns.key, ns.words, ns.since ? { date: { html: cs.date(ns.since) } } : {});
@@ -369,7 +415,7 @@ export const setup = {
     // the hosting account (HOSTING_CONTROL's words are the claim's, before her password)
     out.push(part(8, "admins", S + "admins", S + "part.admins.why", states.admins,
       `<p class="mk-note">${W(S + "admins.what")}</p>`
-      + (ui.invite ? `<div class="cs-row" data-shown="invite"><p>${W(S + "admins.shown", { date: { html: cs.date(ui.invite.expires) } })}</p><p><code>${E(ui.invite.link)}</code></p></div>` : "")
+      + (ui.invite && typeof ui.invite === "object" ? `<div class="cs-row" data-shown="invite"><p>${W(S + "admins.shown", { date: { html: cs.date(ui.invite.expires) } })}</p><p><code>${E(ui.invite.link)}</code></p></div>` : "")
       + cs.field("su-adm-id", S + "admins.id", { help: S + "admins.id.help", autocomplete: "off" })
       + cs.field("su-adm-cover", S + "admins.cover", { autocomplete: "off" })
       + `<div class="mk-acts"><span class="mk-actwrap" data-level="2" data-tip="${E(W("setup.admin.invite_does"))}">${cs.act("memberadd", { tone: "primary", label: "setup.admin.invite" })}</span></div>`
@@ -383,18 +429,27 @@ export const setup = {
     ui.shown = shown;
     if (!ui.watching) {
       ui.watching = true;
+      /** @param {Kit} c @param {View} v */
       const watch = (c, v) => {
+        /** @type {Ui} */
         const u = v.ui || {};
         if (!u.watching) return;
-        const radio = (n, values) => { for (let i = 0; i < values.length; i++) if (c.value(n + "-" + i) === true) return values[i]; return null; };
+        /** @param {string} n @param {string[]} values @returns {string | null} */
+        const radio = (n, values) => { for (let i = 0; i < values.length; i++) if (c.value(n + "-" + i) === true) return String(values[i]); return null; };
+        /** @type {{[name: string]: string | null}} */
         const now = { "su-site": radio("su-site", ["no", "yes"]), "su-ai": radio("su-ai", ["yes", "no"]), "su-pay": radio("su-pay", ["own", "group"]) };
         const sel = c.value("su-pick");
         if (typeof sel === "string" && sel) now["su-pick"] = sel;
+        /** @type {{[name: string]: string}} */
         const owner = { "su-site": "group", "su-ai": "assistant", "su-pay": "assistant", "su-pick": "places" };
+        /** @type {Choices} */
         const seen = u.shown || {};
+        /** @type {string | null | undefined} */
         let moved = null;
+        /** @type {Choices} */
         const next = { ...(u.choices || {}) };
         for (const [n, val] of Object.entries(now)) if (val !== null && Object.hasOwn(seen, n) && seen[n] !== val) { next[n] = val; moved = owner[n]; }
+        /** @type {{[part: string]: boolean}} */
         const skipped = { ...(u.skipped || {}) };
         let skips = false;
         for (const k of ["group", "places", "offices", "assistant", "court", "security", "admins"]) {
@@ -436,7 +491,8 @@ export const setup = {
       // shell, and the ten codes shown once (R20)
       async done(view, answer, cs) {
         const a = answer && answer.result !== undefined ? answer.result : answer;
-        const password = view.ui.pending;
+        const pending = view.ui.pending;
+        const password = pending && typeof pending === "object" ? undefined : pending;
         delete view.ui.pending;
         const handle = a && typeof a.handle === "string" && a.handle ? a.handle : String(cs.value("su-handle") || "").trim();
         const l = await cs.call("login", { body: { handle, password, device: "own" } });
@@ -569,19 +625,21 @@ export const setup = {
         const t = c && c.value && Array.isArray(c.value.offered) ? c.value.offered[Number(el.dataset.tool)] : null;
         if (!t) return { refuse: "screen.setup.security.nopick" };
         const i = el.dataset.tool;
+        /** @type {{[name: string]: string}} */
         const config = {};
         const cfg = Array.isArray(t.config) ? t.config : [];
-        for (let k = 0; k < cfg.length; k++) {
+        for (const [k, f] of cfg.entries()) {
           const v = String(cs.value("su-st-" + i + "-cfg-" + k) || "").trim();
-          if (v) config[cfg[k].name] = v;
-          else if (cfg[k].required) return { refuse: "screen.setup.security.missing", fills: { field: cfg[k].label || cfg[k].name } };
+          if (v) config[f.name] = v;
+          else if (f.required) return { refuse: "screen.setup.security.missing", fills: { field: f.label || f.name } };
         }
+        /** @type {{[name: string]: string}} */
         const credentials = {};
         const names = Array.isArray(t.credentials) ? t.credentials : [];
-        for (let k = 0; k < names.length; k++) {
+        for (const [k, n] of names.entries()) {
           const v = String(cs.value("su-st-" + i + "-cred-" + k) || "").trim();
-          if (!v) return { refuse: "screen.setup.security.missing", fills: { field: names[k] } };
-          credentials[names[k]] = v;
+          if (!v) return { refuse: "screen.setup.security.missing", fills: { field: n } };
+          credentials[n] = v;
         }
         view.ui.toolName = [t.vendor, t.product].filter(Boolean).join(" · ");
         return { body: { providerId: t.provider_id, config, credentials, handlingDigest: t.handling_digest, confirmRetention: cs.value("su-st-" + i + "-keep") === true, use: "on_request" } };

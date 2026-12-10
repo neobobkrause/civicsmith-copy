@@ -7,13 +7,17 @@
    the welcome wizard's join steps counted (screens-wizards R7). The invitation, the link and the password travel only
    in request bodies (R8). Self-contained (interface-shell R21). */
 
+/** @import { Screen, Read, Identity, Reads, Kit, View } from "./index.mjs" */
+
+/** @type {Screen} */
 export const join = {
   id: "join",
 
   reads(view) {
     const f = view.fragment || {};
     const ui = view.ui || {};
-    const invite = ui.invite || (typeof f.invite === "string" && f.invite ? f.invite : "");
+    const invite = (typeof ui.invite === "string" ? ui.invite : "") || (typeof f.invite === "string" && f.invite ? f.invite : "");
+    /** @type {Reads} */
     const r = { identity: { op: "groupidentity" }, languages: { op: "grouplanguages" } };
     if (invite) r.look = { op: "invitelook", body: { invite } };
     return r;
@@ -24,7 +28,9 @@ export const join = {
     const ui = view.ui || {};
     const data = view.data || {};
     const f = view.fragment || {};
+    /** @template T @param {Read<T> | undefined} r @returns {T | null} */
     const ok = (r) => (r && r.state === "ok" ? r.value : null);
+    /** @type {Identity} */
     const id = ok(data.identity) || {};
     // the group's name, or "Your group" while none is set; never its slug (R13's rule, here too)
     const group = typeof id.display_name === "string" && id.display_name.trim() ? id.display_name.trim() : { html: W("screen.entry.group") };
@@ -33,6 +39,7 @@ export const join = {
     const member = `<p class="mk-small">${W(S + "member")} <a href="/app/front" data-nav>${W(S + "member.go")}</a></p>`;
     // state e: a dead link says why it may have stopped; the join link's daily cap is drawn as the design draws it, in its
     // own fold, open whenever drawn (K3742)
+    /** @param {string | true | null | undefined} code */
     const dead = (code) => `<h1 class="t-title">${W(S + "dead")}</h1>` + (code === "JOIN_LINK_DAILY_CAP"
       ? `<details class="mk-details" open data-state="dead"><summary>${W("join.cap.says")}</summary><div class="cs-gap" data-gap="refused"><span>${W("refusal.JOIN_LINK_DAILY_CAP")}</span></div></details>`
       : `<p class="cs-row" data-state="dead">${W(S + "dead.what")}</p>`) + member;
@@ -57,7 +64,8 @@ export const join = {
     if (look && look.state === "failed" && look.refusal && /^NO_SUCH_/.test(String(look.refusal.code || ""))) return dead(null);
     return cs.state(look, (v) => {
       const langs = ok(data.languages);
-      const tags = langs && Array.isArray(langs.languages) ? langs.languages : Array.isArray(langs) ? langs : [];
+      const tags = !langs ? [] : Array.isArray(langs) ? langs : Array.isArray(langs.languages) ? langs.languages : [];
+      /** @param {string} t */
       const own = (t) => { try { const n = new Intl.DisplayNames([t], { type: "language" }).of(t); return n && n !== t ? n.charAt(0).toLocaleUpperCase(t) + n.slice(1) : t; } catch { return t; } };
       const check = ui.check;
       const said = !check ? "" : check.state === "free" ? W("handle.free", { handle: check.handle, group })
@@ -70,7 +78,7 @@ export const join = {
         + cs.field("jn-handle", S + "handle", { help: S + "handle.help", autocomplete: "username" })
         + `<p class="mk-small">${W("handle.fixed")}</p>`
         + `<div class="mk-acts">${cs.act("handlecheck", { tone: "quiet" })}</div>`
-        + (said ? `<p class="cs-due" data-due="${check.state === "free" ? "met" : "near"}" role="status">${said}</p>` : "")
+        + (said && check ? `<p class="cs-due" data-due="${check.state === "free" ? "met" : "near"}" role="status">${said}</p>` : "")
         + cs.field("jn-pw", "screen.entry.password", { type: "password", help: "screen.entry.twelve", autocomplete: "new-password" })
         + cs.field("jn-pw2", "screen.entry.again", { type: "password", autocomplete: "new-password" })
         + `<div class="mk-acts">${cs.act("enroll", { tone: "primary" })}${cs.act("invitelook", { tone: "quiet", label: S + "invite.reread" })}</div>`
@@ -102,7 +110,7 @@ export const join = {
     { op: "invitelook", rereads: ["look"],
       send(view) {
         const f = view.fragment || {};
-        const invite = (view.ui && view.ui.invite) || f.invite;
+        const invite = (view.ui && typeof view.ui.invite === "string" ? view.ui.invite : "") || f.invite;
         return invite ? { body: { invite } } : null;
       } },
     // R31: the act the language field carries; the member has no session until `enroll` answers, so `enroll` sends it
@@ -111,19 +119,20 @@ export const join = {
     { op: "handlecheck", rereads: [],
       send(view, el, cs) {
         const f = view.fragment || {};
-        const invite = (view.ui && view.ui.invite) || f.invite;
+        const invite = (view.ui && typeof view.ui.invite === "string" ? view.ui.invite : "") || f.invite;
         const handle = String(cs.value("jn-handle") || "").trim().toLowerCase();
         if (!handle) return { refuse: "screen.join.handle.empty" };
         view.ui.checked = handle;
         // from here on the field is watched as it is typed
         if (!view.ui.watching) {
           view.ui.watching = true;
+          /** @param {Kit} c @param {View} v */
           const watch = (c, v) => {
             if (!v.ui.watching || v.ui.joined || v.ui.dead) return;
             const h = String(c.value("jn-handle") || "").trim().toLowerCase();
             if (h && h !== v.ui.checked) {
               v.ui.checked = h;
-              c.call("handlecheck", { body: { invite: v.ui.invite || (v.fragment || {}).invite, handle: h } }).then((x) => {
+              c.call("handlecheck", { body: { invite: (typeof v.ui.invite === "string" ? v.ui.invite : "") || (v.fragment || {}).invite, handle: h } }).then((x) => {
                 const a = x && x.result !== undefined ? x.result : x;
                 if (a && a.ok !== false) c.set("check", { handle: a.handle || h, state: a.state, suggestion: a.suggestion || null });
                 else if (a && a.code === "HANDLE_CHECK_PAUSED") c.set("check", { handle: h, paused: true, minutes: Math.max(1, Math.ceil((Number(a.retryAfter) || 60) / 60)) });
@@ -145,7 +154,7 @@ export const join = {
     { op: "enroll", rereads: [],
       send(view, el, cs) {
         const f = view.fragment || {};
-        const invite = (view.ui && view.ui.invite) || f.invite;
+        const invite = (view.ui && typeof view.ui.invite === "string" ? view.ui.invite : "") || f.invite;
         const handle = String(cs.value("jn-handle") || "").trim().toLowerCase();
         const password = String(cs.value("jn-pw") || "");
         if (!handle) return { refuse: "screen.join.handle.empty" };
@@ -158,7 +167,7 @@ export const join = {
       // then `login` (device own), the member's language, and the codes shown once
       async done(view, answer, cs) {
         const a = answer && answer.result !== undefined ? answer.result : answer;
-        const p = view.ui.pending || {};
+        const p = (typeof view.ui.pending === "object" ? view.ui.pending : null) || {};
         delete view.ui.pending;
         view.ui.watching = false;
         const handle = (a && (a.handle || a.memberId)) || String(cs.value("jn-handle") || "").trim().toLowerCase();

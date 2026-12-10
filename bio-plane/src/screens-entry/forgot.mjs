@@ -6,6 +6,9 @@
    a founder hint.
    Self-contained (interface-shell R21). */
 
+/** @import { Screen } from "./index.mjs" */
+
+/** @type {Screen} */
 export const forgot = {
   id: "forgot",
 
@@ -17,7 +20,7 @@ export const forgot = {
     const out = [cs.title(), `<p class="mk-sub">${W(S + "lede")}</p>`];
     if (ui.done) {
       // R12: no count at zero: the last code spent has its own sentence
-      out.push(`<p class="cs-row" data-state="done">${ui.done.remaining > 0 ? W(S + "done", { remaining: String(ui.done.remaining) }) : W(S + "done.last")}</p><div class="mk-acts"><a class="cs-btn" data-tone="primary" href="/app/front" data-nav>${W("screen.entry.signin")}</a></div>`);
+      out.push(`<p class="cs-row" data-state="done">${(ui.done.remaining ?? 0) > 0 ? W(S + "done", { remaining: String(ui.done.remaining) }) : W(S + "done.last")}</p><div class="mk-acts"><a class="cs-btn" data-tone="primary" href="/app/front" data-nav>${W("screen.entry.signin")}</a></div>`);
     } else {
       out.push(cs.sec(S + "codes", cs.field("fg-handle", "screen.front.handle", { help: "forgot.handle.help", autocomplete: "username" })
         + cs.field("fg-code", S + "code", { help: S + "code.help", autocomplete: "off" })
