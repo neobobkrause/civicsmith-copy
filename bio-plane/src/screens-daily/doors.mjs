@@ -7,6 +7,10 @@
    drawn and both reads answered. Self-contained: it refers only to its parameters. */
 
 export function doors() {
+  /**
+   * @param {string} key the list's member in the answer, written out
+   * @param [keep] which of its rows count; absent, every one
+   */
   const none = function (key, keep) {
     return function (v) { return !v || !Array.isArray(v[key]) || v[key].filter(keep || function () { return true; }).length === 0; };
   };
@@ -18,14 +22,26 @@ export function doors() {
       inbox: { op: "inbox", query: { limit: "200" }, empty: none("inbox", function (k) { return k && k.status === "new"; }) },
     };
   };
+  /** @param {string} screen "home" or "queue" */
   const draw = function (cs, view, screen) {
     const rows = [];
+    /**
+     * @param {string} href the screen it opens
+     * @param {string} label its label, a word key
+     * @param {string} name what it counts, a word key, or "" for none
+     * @param {number} n how many
+     * @param {string} icon its icon, written out
+     */
     const door = function (data, href, label, name, n, icon) {
       rows.push(cs.row(cs.icon(icon), '<a class="cs-btn" data-tone="quiet" data-nav href="' + href + '"><b>' + cs.w(label) + "</b></a> "
         + '<span class="meta"><b>' + cs.esc(String(n)) + "</b>" + (name ? " " + cs.w(name) : "") + "</span>", "", ""));
     };
     const held = view.data.held;
     const inbox = view.data.inbox;
+    /**
+     * @param {string} key the list's member in the answer, written out
+     * @param [keep] which of its rows count; absent, every one
+     */
     const count = function (v, key, keep) {
       return v && v.state === "ok" && v.value && Array.isArray(v.value[key]) ? v.value[key].filter(keep || function () { return true; }).length : v && v.state === "empty" ? 0 : null;
     };
