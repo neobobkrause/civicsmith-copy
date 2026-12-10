@@ -39,6 +39,7 @@ test("R56 (walk E C2a (1, 2)): a noncompliant determination against a standard w
   // the body: the team's offices (and bodies), each by its label; a person or a fund is no body of an act
   assert.deepEqual(optionTexts(p, "mt-d-body").filter(Boolean), ["City of Oakland"]);
   assert.ok(!optionTexts(p, "mt-d-body").includes("Pat Quill") && person);
+  /** @type {{[id: string]: string | boolean}} */
   const values = { "mt-d-event": w.events.dated, "mt-d-role": "City Administrator", "mt-d-body": w.office, "mt-d-evidence-0": true, "mt-d-findings-0": true, "mt-d-std": w.open,
     "mt-d-req": "a council vote", "mt-d-did": "no vote was held", "mt-d-rd": "diverges", "mt-d-out-1": true };
   const b = await press(p, "determine", { reason: "recorded", values });
@@ -56,6 +57,7 @@ test("R56 (walk E C2b): the project's determinations are drawn each with its sta
   const w = await matterWorld();
   const office = (await w.me.act("entitycreate", { body: { kind: "office", label: "City of Oakland", note: "The office." } })).entity_id;
   const p = await openIn(w.world, w.me, `/app/matter/${w.project}`);
+  /** @type {{[id: string]: string | boolean}} */
   const values = { "mt-d-event": w.events.dated, "mt-d-role": "City Administrator", "mt-d-body": office, "mt-d-evidence-0": true, "mt-d-findings-0": true, "mt-d-std": w.std.a,
     "mt-d-req": "a council vote", "mt-d-did": "no vote was held", "mt-d-rd": "diverges", "mt-d-out-2": true, "mt-d-q": "Was there a vote?" };
   await press(p, "determine", { reason: "recorded", values });
@@ -94,7 +96,7 @@ test("R56 (walk C C-M11): a concluded question no published case holds is drawn 
 
 /* ---------- Plan (walk E K-words, K4; walk C C-M17) ---------- */
 
-/** The page's plane with the plan's members `o` over the fixture plan's. @param {Readonly<{[member: string]: unknown}>} o */
+/** The page's plane with the plan's members `o` over the fixture plan's. @param {{[member: string]: unknown}} o */
 const withPlan = (o) => ({ ...DATA_PLANE, plan: ok({ ...PLAN, ...o }) });
 
 test("R56 (walk E K-words): a date check that cannot be told for want of a day names its option and phase by name, in the design's words, never ids; a regulated date before its phase draws names and days as dates", async () => {

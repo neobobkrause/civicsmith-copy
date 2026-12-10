@@ -19,7 +19,11 @@ const PUBLISHED = { publishedlist: ok({ bundles: [], cases: [] }) };
 const QUESTIONS = ok({ ok: true, project: PROJECT, items: [{ inquiry: "INQ-1", title: "Did the adjustments cause the higher rent?" }], cursor: null });
 /** What the act sent less the reason the shell asks of a reasoned act (it is no field of the screen). @param {Page} p @param {string} op */
 const sent = (p, op) => { const { reason, ...rest } = last(p, op).body; return rest; };
-/** The plane of an escalation at stage `n`, its other members `o`. @param {number} n @param {Readonly<{[member: string]: unknown}>} [o] */
+/** The fields `base` with `more` filled over them. @param {{[id: string]: string | boolean}} base @param {{[id: string]: string | boolean}} more @returns {{[id: string]: string | boolean}} */
+const filled = (base, more) => ({ ...base, ...more });
+/** An escalation's `proposed` that proposes no stage. @returns {{from: number, to: number, stage: string, says: string}[]} */
+const noneProposed = () => [];
+/** The plane of an escalation at stage `n`, its other members `o`. @param {number} n @param {{[member: string]: unknown}} [o] */
 const STAGE = (n, o = {}) => ({ ...DATA_PLANE, escalation: ok({ ...ESCALATION, stage: n, ...o }) });
 
 // R36
@@ -118,6 +122,7 @@ test("R45 (C6): the event, the passage and the finding are chosen among what the
   assert.ok(text(p).includes("Council minutes") && text(p).includes("The lease"));
   assert.ok(text(p).includes("Did the adjustments cause the higher rent?") && !text(p).includes("Who signed the memo?"));
   assert.ok(!main(p).querySelector("textarea#mt-d-evidence") && !main(p).querySelector("input#mt-d-findings") && !main(p).querySelector("input#mt-d-event"), "no box asks for an id");
+  /** @type {{[id: string]: string | boolean}} */
   const all = { "mt-d-role": "City Administrator", "mt-d-body": "City of Oakland", "mt-d-std": w.std.a, "mt-d-req": "x", "mt-d-did": "y", "mt-d-out-0": true };
   /** Asserts the determination, with `values` filled beside the rest, is refused in the words of `key` and nothing is sent.
       @param {Readonly<{[id: string]: unknown}>} values @param {string} key */
@@ -132,7 +137,7 @@ test("R45 (C6): the event, the passage and the finding are chosen among what the
   await refusedWith({ "mt-d-event": w.events.dated, "mt-d-findings-0": true }, "refusal.ACT_INCOMPLETE");
   await refusedWith({ "mt-d-event": w.events.dated, "mt-d-evidence-0": true }, "refusal.NO_FINDINGS");
   // control: all three chosen sends, with the content id the store minted for the chosen document
-  await press(p, "determine", { reason: "r", values: { ...all, "mt-d-event": w.events.undated, "mt-d-evidence-1": true, "mt-d-findings-0": true } });
+  await press(p, "determine", { reason: "r", values: filled(all, { "mt-d-event": w.events.undated, "mt-d-evidence-1": true, "mt-d-findings-0": true }) });
   assert.deepEqual(p.byOp("contentmint").map((r) => r.body), [{ bundleId: docs[1].bundle, extent: { kind: "document" } }]);
   const b = last(p, "determine").body;
   assert.equal(b.act.event, w.events.undated);
@@ -170,6 +175,7 @@ test("R45: the determination's refusals are drawn by their words (refusal.<CODE>
   const det = await determine(w);
   const path = `/app/matter/${det}`;
   // everything chosen, so the owner's own refusal is what the member reads
+  /** @type {{[id: string]: string | boolean}} */
   const chosen = { "mt-d-event": w.events.dated, "mt-d-evidence-0": true, "mt-d-findings-0": true };
   for (const code of ["NO_FINDINGS", "FINDING_NOT_PUBLISHED"]) {
     const p = await openIn(w.world, w.me, path, { determine: refused(code, "the owner's own sentence") });
@@ -234,7 +240,9 @@ test("R50: what the breach did is recorded with the rule it breached, who was af
   assert.ok(!("causation" in b), "control: no question, no causation");
   assert.equal((await w.me.read("consequencesof", { query: { determination: det } })).parts.length >= 1, true, "the store holds what the page recorded");
   // control: a determination with no noncompliant rule offers no such form
-  const q = await open(AT, { ...DATA_PLANE, determination: ok({ ...DETERMINATION, standards: [{ ...DETERMINATION.standards[1] }] }) });
+  const second = DETERMINATION.standards[1];
+  assert.ok(second);
+  const q = await open(AT, { ...DATA_PLANE, determination: ok({ ...DETERMINATION, standards: [{ ...second }] }) });
   assert.ok(!main(q).querySelector("#mt-mode option[value='consequencerecord']"));
 });
 
@@ -361,7 +369,7 @@ test("R51: 'Hold at this stage, with a reason' and 'Decline to escalate' are two
   assert.deepEqual(last(p, "escalationdecline").body, { id: e.esc, to: 3, reason: "we wait for the reply" });
   assert.equal((await w.me.read("escalation", { query: { id: e.esc } })).state, "open", "the store keeps the escalation open");
   // control: with nothing proposed there is nothing to hold at
-  const q = await open(AT, { ...DATA_PLANE, escalation: ok({ ...ESCALATION, proposed: [] }) });
+  const q = await open(AT, { ...DATA_PLANE, escalation: ok({ ...ESCALATION, proposed: noneProposed() }) });
   assert.ok(!main(q).querySelector("#mt-mode option[value='escalationdecline']"));
   // and with no escalation the matter offers declining, never holding
   const r = await open(BARE, { ...DATA_PLANE, escalationstatus: ok(STATUS_NONE), declinetoescalate: ok({}) });
@@ -380,7 +388,7 @@ test("R51: pausing sends the reason; a paused escalation proposes nothing and is
   await press(p, "escalationsuspend", { values: { "mt-p-why": "the office asked for a month" } });
   assert.deepEqual(last(p, "escalationsuspend").body, { id: ESC, reason: "the office asked for a month" });
   assert.ok(!main(p).querySelector("#mt-mode option[value='escalationresume']"), "control: an open escalation is not resumed");
-  const q = await open(AT, { ...DATA_PLANE, escalation: ok({ ...ESCALATION, state: "suspended", proposed: [] }), escalationresume: ok({}) });
+  const q = await open(AT, { ...DATA_PLANE, escalation: ok({ ...ESCALATION, state: "suspended", proposed: noneProposed() }), escalationresume: ok({}) });
   assert.ok(text(q).includes(W("screen.matter.escstate.suspended")));
   assert.ok(!main(q).querySelector("#mt-mode option[value='escalationsuspend']"), "control: a paused one is not paused again");
   await choose(q, "mt-mode", "escalationresume");
@@ -393,7 +401,10 @@ test("R51: pausing sends the reason; a paused escalation proposes nothing and is
   for (const [op, code, state] of cases) {
     const r = await open(AT, { ...DATA_PLANE, escalation: ok({ ...ESCALATION, state }), [op]: refused(code, "the owner's own sentence") });
     await choose(r, "mt-mode", op);
-    const b = await press(r, op, { values: op === "escalationsuspend" ? { "mt-p-why": "x" } : {} });
+    /** The reason pausing is sent with; resuming is sent with none. @type {{[id: string]: string}} */
+    const values = {};
+    if (op === "escalationsuspend") values["mt-p-why"] = "x";
+    const b = await press(r, op, { values });
     assert.ok(text(r, r.root().querySelector(`[data-slot="${b.getAttribute("data-ai")}"]`)).includes(W(`refusal.${code}`)), code);
   }
 });
@@ -453,6 +464,7 @@ test("R45, R50, R51 (writinghelp): the helper is drawn beside each field the des
     assert.ok(!ops(off).includes("writinghelp"), `${mode}: not while the assistant is unreachable`);
   }
   const on = await open(AT, { ...plane, ...REACH });
+  /** @type {{[mode: string]: number}} */
   const want = { determine: 4, consequencerecord: 2, consequencerevise: 1, addressedrecord: 1, successrecord: 3, escalationattach: 1, escalationdecline: 1, escalationsuspend: 1 };
   for (const [mode, n] of Object.entries(want)) {
     await choose(on, "mt-mode", mode);
@@ -484,6 +496,7 @@ test("R45 (writinghelp control): a help button that names no act sends no help r
 });
 
 // R19 through R45, R50, R51: every sentence a form draws is a key of the word table, read through W
+/** @type {{[mode: string]: string[]}} */
 const FORM_KEYS = {
   determine: ["screen.matter.the_earlier_determination_stays_readable_with_a", "screen.matter.it_is_not_edited", "screen.matter.whether_the_act_met_the_rule_with", "screen.matter.the_event_it_was_part_of",
     "screen.matter.f.body", "screen.matter.f.role", "screen.matter.revise", "screen.matter.replaces", "screen.matter.act", "screen.matter.a_new_determination_that_replaces_the_earlier",
@@ -515,7 +528,7 @@ test("R45, R50, R51 (R19): each form draws its sentences by their keys, and ever
     for (const k of keys) assert.ok(t.includes(PAGE(k)), `${mode}: ${k}`);
     assert.ok(button(p, mode).textContent.includes(PAGE(mode === "determine" ? "screen.matter.record_the_revised_determination" : `act.${mode}.label.matter`)), mode);
   }
-  const r = await open(AT, { ...DATA_PLANE, escalation: ok({ ...ESCALATION, state: "suspended", proposed: [] }) });
+  const r = await open(AT, { ...DATA_PLANE, escalation: ok({ ...ESCALATION, state: "suspended", proposed: noneProposed() }) });
   await choose(r, "mt-mode", "escalationresume");
   for (const k of ["screen.matter.no_stage_is_proposed_while_it_is", "screen.matter.nothing_already_recorded_is_lost", "screen.matter.why_you_are_resuming_it_optional"]) assert.ok(text(r).includes(PAGE(k)), k);
   assert.ok(button(r, "escalationresume").textContent.includes(PAGE("act.escalationresume.label.matter")));

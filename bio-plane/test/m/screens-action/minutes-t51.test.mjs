@@ -14,11 +14,15 @@ const HELD = ok({ held: [{ bundle_id: "DOC-1", title: "Council minutes", collect
 const READING = ok({ text_units: [{ seq: 1, text: "Call to order.", extent: { kind: "pdf-page", page: 0 } },
   { seq: 2, text: "Ms.   Reyes spoke for the group during public comment\nand asked  the council to answer.", extent: EXTENT }] });
 const PUBLIC = { ...ACTION, kind: "public_comment" };
+/** The page's plane with `action` as the action's answer and `over` in place of other answers. @param {unknown} [action] @param {Readonly<{[op: string]: unknown}>} [over] */
 const plane = (action = PUBLIC, over = {}) => ({ ...DATA_PLANE, action: ok(action), affordances: ok(AFFORDANCES), heldcaptures: HELD, reading: READING, actioncorrespond: ok({}), ...over });
 /** The fields the last `actioncorrespond` sent, but its op and reason. @param {Page} p @returns {{[name: string]: string}} */
 const sentOf = (p) => Object.fromEntries(Object.entries(last(p, "actioncorrespond").query).filter(([k]) => k !== "op" && k !== "reason"));
+/** @type {{[id: string]: string}} */
 const MIN = { "reply-at": "2026-10-11", "reply-account": "The minutes.", "minutes-meeting": "Council, regular meeting", "minutes-date": "2026-10-07",
   "minutes-doc": SHA, "minutes-passage": "Ms. Reyes spoke for the group during public comment and asked the council to answer." };
+/** The fields `base` with `more` filled over them. @param {{[id: string]: string}} base @param {{[id: string]: string}} more @returns {{[id: string]: string}} */
+const filled = (base, more) => ({ ...base, ...more });
 /** Chooses `value` in the field `id` as a member does, and lets the page answer the change.
     @param {Page} p @param {string} id @param {string} value @returns {Promise<void>} */
 const choose = async (p, id, value) => { const el = p.doc.getElementById(id); el.value = value; p.fire(el, "change"); await new Promise((r) => setTimeout(r, 0)); await new Promise((r) => setTimeout(r, 0)); };
@@ -53,13 +57,13 @@ test("R55 control: no part of the minutes sends none; a part missing is refused 
   assert.ok(!("minutes" in sentOf(p)));
   const n = p.byOp("actioncorrespond").length;
   await choose(p, "minutes-doc", SHA);
-  const b = await press(p, "actioncorrespond", { reason: "it came", values: { ...MIN, "minutes-meeting": "" } });
+  const b = await press(p, "actioncorrespond", { reason: "it came", values: filled(MIN, { "minutes-meeting": "" }) });
   assert.equal(p.byOp("actioncorrespond").length, n, "nothing is sent");
   assert.ok(beside(p, b).includes(W("findin.fieldneeded", { field: W("screen.action.minutes.meeting.label") })));
-  const c = await press(p, "actioncorrespond", { reason: "it came", values: { ...MIN, "minutes-passage": "Words that no unit holds." } });
+  const c = await press(p, "actioncorrespond", { reason: "it came", values: filled(MIN, { "minutes-passage": "Words that no unit holds." }) });
   assert.equal(p.byOp("actioncorrespond").length, n);
   assert.ok(beside(p, c).includes(W("ai.progress.check.fail", { passage: "Words that no unit holds." })));
-  await press(p, "actioncorrespond", { reason: "it came", values: { ...MIN, "reply-dir": "no_response" } });
+  await press(p, "actioncorrespond", { reason: "it came", values: filled(MIN, { "reply-dir": "no_response" }) });
   assert.ok(!("minutes" in sentOf(p)), "a silence has no minutes");
 });
 

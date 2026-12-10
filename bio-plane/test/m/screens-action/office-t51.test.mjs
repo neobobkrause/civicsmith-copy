@@ -15,6 +15,8 @@ const said = (p, key, vars) => assert.ok(text(p).includes(W(key, vars)), key);
 const HUD = "U.S. Department of Housing and Urban Development, San Francisco Regional Office";
 const FOIA = "5 U.S.C. § 552";
 const LAWS = [{ level: "state", name: "California Public Records Act", citation: "Gov. Code § 7920.000" }, { level: "federal", name: "Freedom of Information Act", citation: FOIA }];
+/** A profile's records laws that list none. @returns {{level: string, name: string, citation: string, response: string}[]} */
+const noLaws = () => [];
 const WITH_LAWS = ok({ ...PROFILES, view: { ...PROFILES.view, records_laws: LAWS } });
 /** A world with the team's one body: `{plane, body, path, x}` (naming.mjs); `base` answers ops beside the real providers', `over` in place of them.
     @param {Readonly<{[op: string]: unknown}>} [base] @param {Readonly<{[op: string]: unknown}>} [over] */
@@ -46,7 +48,9 @@ test("R20, R4 (C64, DEC-402): with no office known a member names one: the fold,
   const doc = last(p, "actioncreate").body.document;
   for (const line of [`role: ${JSON.stringify(HUD)}`, `body: ${JSON.stringify(BODY_NAME)}`, 'action_kind: "records_request"'])
     assert.ok(doc.includes(line), line);
-  assert.match(/entity_id: "(ENT-[^"]+)"/.exec(doc)[1], /^ENT-/, "the office is the entity the team now holds");
+  const entity = /entity_id: "(ENT-[^"]+)"/.exec(doc);
+  assert.ok(entity && entity[1] !== undefined);
+  assert.match(entity[1], /^ENT-/, "the office is the entity the team now holds");
   await until(p, () => /^\/app\/request\/ACTN-/.test(p.location.pathname), "the started request's page");
 });
 
@@ -66,7 +70,7 @@ test("R20 (C64): where requests go is sent as an email, a portal or an address b
   assert.equal(no.doc.getElementById("req-what"), null);
   assert.equal(main(no).querySelector('[data-named="1"]'), null);
   // control: no records law in the profile
-  const { p: bare, body: body_bare } = await start({ profiles: ok({ ...PROFILES, view: { ...PROFILES.view, records_laws: [] } }) });
+  const { p: bare, body: body_bare } = await start({ profiles: ok({ ...PROFILES, view: { ...PROFILES.view, records_laws: noLaws() } }) });
   assert.equal(bare.doc.getElementById("req-noff-law"), null);
   await press(bare, "entitycreate", { values: { ...DAYS, "req-noff-body": body_bare, "req-noff-name": "Records Office", "req-noff-note": "x" } });
   assert.equal(Object.hasOwn(last(bare, "entitycreate").body, "law"), false);

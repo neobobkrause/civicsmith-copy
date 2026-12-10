@@ -14,10 +14,17 @@ import { open, main, text, ops, press, last, ok, W, D, DATA_PLANE, ROUTES, PLAN,
 /** @import { Element } from "../interface-shell/dom.mjs" */
 /** @import { WordVars } from "../../../src/setup-words/index.mjs" */
 
-/** The page's plane with the plan's members `o` over the fixture plan's. @param {Readonly<{[member: string]: unknown}>} o */
+/** The page's plane with the plan's members `o` over the fixture plan's. @param {{[member: string]: unknown}} o */
 const withPlan = (o) => ({ ...DATA_PLANE, plan: ok({ ...PLAN, ...o }) });
 /** The row button that marks `option` as `disposition`. @param {Page} p @param {string} option @param {string} disposition */
 const markBtn = (p, option, disposition) => main(p).querySelectorAll('button[data-act="optiondispose"]').find((/** @type {Element} */ b) => b.dataset.option === option && b.dataset.disposition === disposition);
+
+/** The fields `base` with `more` filled over them. @param {{[id: string]: string}} base @param {{[id: string]: string}} more @returns {{[id: string]: string}} */
+const filled = (base, more) => ({ ...base, ...more });
+/** A profile's records laws that list none. @returns {{level: string, name: string, citation: string, response: string}[]} */
+const noLaws = () => [];
+/** A kind's templates that list no version. @returns {{template: string, name: string, origin: string, state: string, approved_at: string, approved_by: string}[]} */
+const noVersions = () => [];
 
 /* ---------- C53-min: choose without touching the reminder's date ---------- */
 
@@ -56,7 +63,7 @@ const OGIS = "Office of Government Information Services";
    one is registered, so naming twice meets the first entry; `page()` opens the request in the world and reaches the fold that names an office */
 const namingWorld = () => {
   // no law is offered: these tests are of the names, and the real `entities` refuses a law the active profile does not hold
-  const w = naming({ ...DATA_PLANE, profiles: ok({ ...PROFILES, view: { ...PROFILES.view, records_laws: [] } }) });
+  const w = naming({ ...DATA_PLANE, profiles: ok({ ...PROFILES, view: { ...PROFILES.view, records_laws: noLaws() } }) });
   return { ...w, page: async () => { const p = await open(w.path, w.plane); await reach(p, w.body, until); return p; } };
 };
 /** The text of each office the request offers, trimmed. @param {Page} p @returns {string[]} */
@@ -96,20 +103,26 @@ test("R20 (C64-more): naming the same office again returns the first entry, whic
   await press(first, "entitycreate", { values: { ...DAYS, "req-noff-body": body, "req-noff-name": OGIS, "req-noff-note": "x" } });
   await until(first, () => first.doc.getElementById("req-office"), "the office she named to be chosen");
   await press(first, "actioncreate", { values: { "req-what": "A", "req-office": "0" }, reason: "x" });
-  const firstId = /entity_id: "([^"]+)"/.exec(last(first, "actioncreate").body.document)[1];
+  const firstMatch = /entity_id: "([^"]+)"/.exec(last(first, "actioncreate").body.document);
+  assert.ok(firstMatch);
+  const firstId = firstMatch[1];
   const again = await w.page();
   await press(again, "entitycreate", { values: { ...DAYS, "req-noff-body": body, "req-noff-name": ` ${OGIS.toUpperCase()} `, "req-noff-note": "x again" } });
   await until(again, () => again.doc.getElementById("req-office"), "the office she named to be chosen");
   assert.equal(again.byOp("entitycreate").length, 1);
   assert.deepEqual(ops(again), ["actioncreate"], "chosen at once: what is wanted is asked");
   await press(again, "actioncreate", { values: { "req-what": "B", "req-office": "0" }, reason: "x" });
-  assert.equal(/entity_id: "([^"]+)"/.exec(last(again, "actioncreate").body.document)[1], firstId, "the first entry, not another");
+  const againMatch = /entity_id: "([^"]+)"/.exec(last(again, "actioncreate").body.document);
+  assert.ok(againMatch);
+  assert.equal(againMatch[1], firstId, "the first entry, not another");
   // control: another office within the same agency is not the first one
   const other = await w.page();
   await press(other, "entitycreate", { values: { ...DAYS, "req-noff-body": body, "req-noff-name": OGIS, "req-noff-role": "FOIA Public Liaison", "req-noff-note": "x" } });
   await until(other, () => other.doc.getElementById("req-office"), "the office she named to be chosen");
   await press(other, "actioncreate", { values: { "req-what": "C", "req-office": "0" }, reason: "x" });
-  assert.notEqual(/entity_id: "([^"]+)"/.exec(last(other, "actioncreate").body.document)[1], firstId);
+  const otherMatch = /entity_id: "([^"]+)"/.exec(last(other, "actioncreate").body.document);
+  assert.ok(otherMatch);
+  assert.notEqual(otherMatch[1], firstId);
 });
 
 /* ---------- C64-template and C64-law: a federal request through its steps (the walker's, K4429) ---------- */
@@ -213,15 +226,16 @@ test("R9 (C64-law): the action's due dates name the kind in the profile's words,
 
 test("R3, R8 (C64-template): a typed plain request prepares: the period, form and cost are sent only where the text names those blanks; control: a text naming all three sends all three", async () => {
   const p = await open(REQUEST, fedPlane());
+  /** @type {{[id: string]: string}} */
   const boxes = { "req-from": "2025-01-01", "req-to": "2025-12-31", "req-form": "pdf", "req-cost": "$25" };
-  await press(p, "communicationprepare", { values: { ...boxes, "send-text-0": "Please send me the inspection logs for the Oakland field office." }, reason: "ready" });
+  await press(p, "communicationprepare", { values: filled(boxes, { "send-text-0": "Please send me the inspection logs for the Oakland field office." }), reason: "ready" });
   assert.equal(p.byOp("communicationprepare").length, 1, "prepared, not refused in place");
   assert.ok(!("fills" in last(p, "communicationprepare").body), "no blank the text has: no fills");
   const named = await open(REQUEST, fedPlane());
-  await press(named, "communicationprepare", { values: { ...boxes, "send-text-0": "Records for {{period}} in {{ form }}, up to {{cost_limit}}: the inspection logs." }, reason: "ready" });
+  await press(named, "communicationprepare", { values: filled(boxes, { "send-text-0": "Records for {{period}} in {{ form }}, up to {{cost_limit}}: the inspection logs." }), reason: "ready" });
   assert.deepEqual(last(named, "communicationprepare").body.fills, { period: "2025-01-01 – 2025-12-31", form: "pdf", cost_limit: "$25" });
   const some = await open(REQUEST, fedPlane());
-  await press(some, "communicationprepare", { values: { ...boxes, "send-text-0": "Records for {{period}}: the inspection logs." }, reason: "ready" });
+  await press(some, "communicationprepare", { values: filled(boxes, { "send-text-0": "Records for {{period}}: the inspection logs." }), reason: "ready" });
   assert.deepEqual(last(some, "communicationprepare").body.fills, { period: "2025-01-01 – 2025-12-31" }, "only the blank the text names");
   // control: no text is still asked for
   const empty = await open(REQUEST, fedPlane());
@@ -231,10 +245,10 @@ test("R3, R8 (C64-template): a typed plain request prepares: the period, form an
 });
 
 test("R3, R8 (C64-template): when the kind holds no template the request says so in words and never 'Drafted from your team's template'; control: with a template offered it says that", async () => {
-  const none = await open(REQUEST, fedPlane({ templatesforaction: ok({ ...TEMPLATES, versions: [] }) }));
+  const none = await open(REQUEST, fedPlane({ templatesforaction: ok({ ...TEMPLATES, versions: noVersions() }) }));
   said(none, "screen.start-send.text.help");
   unsaid(none, "screen.request.text.help");
-  const read = await open(REQUEST, fedPlane({ templatesforaction: ok({ ...TEMPLATES, versions: [], court_petition: true }) }));
+  const read = await open(REQUEST, fedPlane({ templatesforaction: ok({ ...TEMPLATES, versions: noVersions(), court_petition: true }) }));
   unsaid(read, "screen.request.text.help");
   const offered = await open(REQUEST, fedPlane({ templatesforaction: ok(TEMPLATES) }));
   said(offered, "screen.request.text.help");

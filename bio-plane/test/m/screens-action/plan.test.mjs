@@ -158,13 +158,14 @@ test("R1: control: a closed plan offers no act", async () => {
 
 const RUN = "RUN-2026-00000001";
 /** The plane of a plan whose ask is answered by `o.ask` (else a run started) and whose run reads as `held` holds it (its
-    status, and the proposals the tray then reads); `o.more` adds answers. `o` is left unstated: tests hand it with one member or the other.
-    @param {Readonly<{[member: string]: unknown}>} held */
+    status, and the proposals the tray then reads); `o.more` adds answers. Each answer is as the harness builds it, which states no kind of it.
+    @param {Readonly<{[member: string]: unknown}>} held @param {{ask?: unknown, more?: Readonly<{[op: string]: unknown}>}} [o] */
 const asking = (held, o = {}) => ({ ...DATA_PLANE, ...REACH, planask: o.ask || ok({ ok: true, plan: PLAN_ID, run: RUN, started: true }),
   airun: () => ok({ found: true, session: { id: RUN, status: held.status, ticks: 1 } }),
   planproposals: () => ok({ ...PROPOSALS, proposals: held.proposals || PROPOSALS.proposals }), ...(o.more || {}) });
 
 test("R13: 'Ask the assistant for options' sends planask with the plan, labelled by its key, its run drawn running; control: no optionpropose is sent", async () => {
+  /** @type {{[member: string]: unknown}} */
   const held = { status: "running" };
   const p = await open(ROUTES.plan, asking(held));
   const b = button(p, "planask");
@@ -187,7 +188,7 @@ test("R15: the help drawn for the ask is act.planask.does's, never act.optionpro
 });
 
 test("R13: the run is re-read on the page clock until it ends, and its proposals then reach the tray, labelled machine work; an ended run is not read again", async () => {
-  /** @type {{status: string, proposals: unknown[]}} */
+  /** @type {{[member: string]: unknown}} */
   const held = { status: "running", proposals: [] };
   const p = await open(ROUTES.plan, asking(held));
   await press(p, "planask", { reason: "ask" });
@@ -315,8 +316,14 @@ test("R18: a reference is picked from a list the record answers, never typed; wh
   assert.deepEqual(last(p, "plansubjectadd").body, { plan: PLAN_ID, subject: { kind: "inquiry", inquiry: "INQ-2026-9999999999999999" }, reason: "it decides the memo" });
   // the lists are read for this plan's project only
   assert.deepEqual(p.byOp("determinations").map((r) => r.query.project), [PROJECT]);
-  const taken = await open(ROUTES.plan, { ...DATA_PLANE, projectquestions: ok({ ...PROJECT_QUESTIONS, items: [PROJECT_QUESTIONS.items[0]] }),
-    determinations: ok({ ...DETERMINATIONS, items: [{ ...DETERMINATIONS.items[0], outcomes: [DETERMINATIONS.items[0].outcomes[0]] }] }) });
+  const [question] = PROJECT_QUESTIONS.items;
+  assert.ok(question);
+  const [determination] = DETERMINATIONS.items;
+  assert.ok(determination);
+  const [outcome] = determination.outcomes;
+  assert.ok(outcome);
+  const taken = await open(ROUTES.plan, { ...DATA_PLANE, projectquestions: ok({ ...PROJECT_QUESTIONS, items: [question] }),
+    determinations: ok({ ...DETERMINATIONS, items: [{ ...determination, outcomes: [outcome] }] }) });
   assert.equal(taken.doc.getElementById("plan-subject-id"), null);
   assert.ok(!ops(taken).includes("plansubjectadd"));
 });

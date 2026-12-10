@@ -12,7 +12,7 @@ import { open, main, crumbs, text, ok, W, D, DATA_PLANE, PLAN, PLAN_ID, ACTION, 
 const said = (p, key, vars) => assert.ok(text(p).includes(W(key, vars)), key);
 /** Asserts the page does not draw the word `key` (with `vars`). @param {Page} p @param {string} key @param {WordVars} [vars] */
 const unsaid = (p, key, vars) => assert.ok(!text(p).includes(W(key, vars)), key);
-/** A plane whose plan is the fixture's with the members `o` in place of its own. @param {Readonly<{[member: string]: unknown}>} o */
+/** A plane whose plan is the fixture's with the members `o` in place of its own. @param {{[member: string]: unknown}} o */
 const withPlan = (o) => ({ ...DATA_PLANE, plan: ok({ ...PLAN, ...o }) });
 
 test("R2, R3 (C62): Start and send step 2 names its project in the path, as step 1 does; control: an action in no project names none", async () => {
