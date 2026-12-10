@@ -15,12 +15,16 @@ import { homeOfEmpty } from "../provenance/fixtures.mjs";
 import { disposeProposalRefusal } from "../progressions/fixtures.mjs";
 import { monitoringReads } from "../monitoring/fixtures.mjs";
 import { coreDue } from "../docket/fixtures.mjs";
+/** @import { QueueFeedAnswer } from "../../../src/queue/index.mjs" */
 
 export const NOW = Date.parse("2026-09-01T00:00:00Z");
+/** An instant as the store writes it: ISO 8601 to the second. @param {number} ms @returns {string} */
 export const iso = (ms) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
+/** A value bound as node:sqlite takes it: undefined as null, a boolean as 1 or 0. @param {unknown} v @returns {unknown} */
 const bind = (v) => (v === undefined ? null : typeof v === "boolean" ? (v ? 1 : 0) : v);
 
-/** A workerd-shaped cursor over rows: iterable once, `toArray()`, `one()`. */
+/** A workerd-shaped cursor over rows: iterable once, `toArray()`, `one()`. Its rows are left unstated: record-core's `Row`
+ *  holds a `Uint8Array` that provenance's, which `queueOf`'s host also takes, leaves out (placed against provenance). */
 function cursor(rows) {
   let used = false;
   const it = {
@@ -33,19 +37,23 @@ function cursor(rows) {
 
 /** `bare`: the instance is reached before any table exists (a store's first boot); `w.boot()` then creates them. */
 /** `notices`: `(host, {membership, record}) => provider`, in place of the `notices` fake (the real `noticeProducersOf`, its
- *  own providers faked by the test; K1563 (1)). */
+ *  own providers faked by the test; K1563 (1)).
+ *  @param {{[provider: string]: object}} [fakes] per provider, the methods a test answers with, set over `defaultFakes`' */
 export function world(fakes = {}, { bare = false, notices = null } = {}) {
   const db = new DatabaseSync(":memory:");
+  /** @type {string[]} */
   const statements = [];
   let sp = 0;
-  const sql = { exec(q, ...a) {
+  const sql = { exec(/** @type {string} */ q, /** @type {unknown[]} */ ...a) {
     statements.push(q);
     for (const m of q.matchAll(/(?:LIKE|GLOB)\s+'([^']*)'/gi)) if (m[1].length > 50) throw new Error("LIKE/GLOB over 50 bytes (K313)");
     const st = db.prepare(q);
     if (st.columns().length) return cursor(st.all(...a.map(bind)).map((r) => ({ ...r })));
     st.run(...a.map(bind)); return cursor([]);
   } };
-  const storage = { sql, transactionSync(fn) { const n = `sp${sp++}`; db.exec(`SAVEPOINT ${n}`);
+  const storage = { sql,
+    /** @template T @param {() => T} fn @returns {T} */
+    transactionSync(fn) { const n = `sp${sp++}`; db.exec(`SAVEPOINT ${n}`);
     try { const r = fn(); db.exec(`RELEASE ${n}`); return r; } catch (e) { db.exec(`ROLLBACK TO ${n}`); db.exec(`RELEASE ${n}`); throw e; } } };
   const host = { storage };
   const record = recordOf(host, { evidence: null, evidencePrefix: "bio/captures/" });
@@ -84,31 +92,40 @@ export function world(fakes = {}, { bare = false, notices = null } = {}) {
   if (!bare) q.migrate();
   const w = {
     db, sql, host, record, membership, credentials, q, tasks, fakes: F, statements, now: NOW, zone: "America/Los_Angeles", boot: () => { boot(); tasks.migrate(); q.migrate(); },
-    run: (s, ...a) => db.prepare(s).run(...a.map(bind)),
-    all: (s, ...a) => db.prepare(s).all(...a.map(bind)),
+    run: (/** @type {string} */ s, /** @type {unknown[]} */ ...a) => db.prepare(s).run(...a.map(bind)),
+    all: (/** @type {string} */ s, /** @type {unknown[]} */ ...a) => db.prepare(s).all(...a.map(bind)),
+    /** @param {string} id @param {string} [type] @param {{title?: string, state?: string | null}} [o] @returns {string} */
     bundle(id, type = "information", { title = id, state = null } = {}) {
       const st = state || ({ inquiry: "open", project: "active", information: "collected" }[type] || "collected");
       db.prepare(`INSERT INTO bundles (bundle_id, object_type, group_id, title, current_state, created, last_updated, bundle_sha)
                   VALUES (?,?,?,?,?,?,?,?)`).run(id, type, "g", title, st, iso(NOW), iso(NOW), "sha");
       return id;
     },
+    /** @param {string} id @param {{role?: string, status?: string, created?: string}} [o] @returns {string} */
     member(id, { role = "member", status = "active", created = iso(NOW) } = {}) {
       db.prepare(`INSERT INTO members (member_id, cover, role, status, created, updated, pairing_published) VALUES (?,?,?,?,?,?,0)`)
         .run(id, id, role, status, created, iso(NOW));
       return id;
     },
+    /** @param {string} project @param {string} member @param {{owner?: boolean, state?: string}} [o] */
     join(project, member, { owner = false, state = "joined" } = {}) {
       db.prepare(`INSERT INTO project_participants (project_id, member_id, state, owner, created, updated) VALUES (?,?,?,?,?,?)`)
         .run(project, member, state, owner ? 1 : 0, iso(NOW), iso(NOW));
     },
+    /** @param {string} from @param {string} to @param {string} [kind] */
     cite(from, to, kind = "cites") { db.prepare(`INSERT INTO refs (bundle_id, target_id, kind) VALUES (?,?,?)`).run(from, to, kind); },
+    /** @param {string} inquiry @param {string} target @param {number} [ord] */
     leg(inquiry, target, ord = 0) { db.prepare(`INSERT INTO inquiry_basis (bundle_id, ord, role, target_id) VALUES (?,?,?,?)`).run(inquiry, ord, "supports", target); },
+    /** @param {string} id @param {string} refersTo
+     *  @param {{kind?: string, assignee?: string, role?: string, status?: string, created?: string, resolvedAt?: string | null,
+     *    history?: object[] | null}} [o] */
     task(id, refersTo, { kind = "authority-undetermined", assignee = "unassigned", role = "group-admin", status = "open",
                          created = iso(NOW - 3600000), resolvedAt = null, history = null } = {}) {
       db.prepare(`INSERT INTO tasks (id, kind, refers_to, subject_text, assignee, assignee_role, status, created, resolved_at, history)
                   VALUES (?,?,?,?,?,?,?,?,?,?)`).run(id, kind, refersTo, `about ${refersTo}`, assignee, role, status, created,
         resolvedAt, JSON.stringify(history || [{ at: created, event: "created", actor: "alarm" }]));
     },
+    /** @param {string | null} [member] @param {string} [viewer] @param {number | null} [limit] @returns {QueueFeedAnswer} */
     feed(member = null, viewer = member ? `member:${member}` : "class:admin", limit = null) {
       return q.queueFeed({ member, viewer, limit });
     },
@@ -121,15 +138,19 @@ const PROVENANCE_EMPTY = homeOfEmpty();
 const DISPOSE_REFUSAL = disposeProposalRefusal();
 const MONITORING_EMPTY = (await monitoringReads()).empty;
 const DOCKET_EMPTY = coreDue().unread;
+/** A fresh copy of a provider's answer, so no test's change to one reaches the next. @template T @param {T} v @returns {T} */
 const again = (v) => structuredClone(v);
 
 /** Every provider the feed and the acts reach, answering nothing until a test says otherwise. queue hands the
  *  producers' own (governor … contradiction) to `queue-producers`, whose real `feedItems` then reads them, unless a
- *  test gives `producers` itself. */
+ *  test gives `producers` itself. Each fake is a few of its provider's methods, not its class, which holds private
+ *  members no fake can: so they are handed on unstated (action-producers' world, plan-work's fixture), not checked
+ *  against the classes `QueueDeps` names.
+ *  @returns {*} */
 export function defaultFakes() {
   return {
     governor: { governorHolding: () => [] },
-    provenance: { homeOf: (sha) => PROVENANCE_EMPTY.homeOf(sha) },
+    provenance: { homeOf: (/** @type {string} */ sha) => PROVENANCE_EMPTY.homeOf(sha) },
     capture: { liveCaptureSessions: () => [], taskEvents: () => [], taskEventCount: () => 0, taskEventAttempt: () => true,
                taskEventRemove: () => true, on: () => ({ ok: true }) },
     captureRequests: { completed: () => ({ requests: [] }), leads: () => ({ requests: [] }), rendersHeld: () => ({ requests: [] }) },
@@ -138,12 +159,12 @@ export function defaultFakes() {
                      conclusionRecordOf: () => ({ stance: null }), basisVersions: () => ({ ok: true, versions: [], truncated: false }) },
     progressions: { proposalsFeed: () => ({ instances: [], proposals: [], dispositions: [] }),
                     /* the instance arm names no progression: progressions refuses it as its generic NO_KEY (C-100.1), so the fake does too */
-                    disposeProposal: (a) => (a.progressionKey || (typeof a.key === "string" && a.key.includes("::"))
+                    disposeProposal: (/** @type {{progressionKey?: unknown, key?: unknown}} */ a) => (a.progressionKey || (typeof a.key === "string" && a.key.includes("::"))
                       ? { ok: true, scope: "instance", progression_arm: a }
                       : again(DISPOSE_REFUSAL)) },
     aiRuns: { runFor: () => null },
     bias: { uncleared: () => ({ debts: [], limit: 200, truncated: false }),
-            settled: ({ limit }) => ({ debts: [], limit, truncated: false }) },
+            settled: (/** @type {{limit: number}} */ { limit }) => ({ debts: [], limit, truncated: false }) },
     publication: { caseTensions: () => ({ ok: true, cases: [], limit: 200, cursor: null }) },
     /* publish-schedule (queue-producers R37, K2582): no edition scheduled until a test says otherwise. */
     publishSchedule: { scheduledEditions: () => ({ ok: true, editions: [], limit: 500, cursor: null }) },
@@ -186,7 +207,7 @@ export function defaultFakes() {
                      submittedFor: () => ({ ok: true, entries: [], cursor: null, truncated: false }) },
     /* filing-templates R20, local-facts R4 (queue-producers R20, R21; K921): no review asked and no fact due until a test
        says otherwise. */
-    filingTemplates: { reviewsRequested: ({ limit } = {}) => ({ ok: true, items: [], limit: limit ?? 500, truncated: false, cursor: null }) },
+    filingTemplates: { reviewsRequested: (/** @type {{limit?: number}} */ { limit } = {}) => ({ ok: true, items: [], limit: limit ?? 500, truncated: false, cursor: null }) },
     localFacts: { factsDue: () => ({ ok: true, due: [], unknown: [], absent: [] }) },
     /* notice-producers R1 (queue R51): nothing noticed and no producer failed until a test says otherwise. */
     notices: { noticeItems: () => ({ items: [], facts: {} }) },
