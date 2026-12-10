@@ -782,13 +782,15 @@ test("R21: every label, prompt, ground and vocabulary op=affordances hands a sur
 });
 
 /* ============================================================ R18: the roster agreement */
-test("R18: each roster act is offered exactly where its act accepts the caller (the release precedent: refused only "
-   + "by a parameter), for every caller and project in the fixture — projectleave is driven by the test below", async () => {
+test("R18: each roster act is offered exactly where its act accepts the caller (the release precedent: refused only by a parameter), for every caller and project in the fixture — projectleave is driven by the test below", async () => {
+  /** @type {[string, unknown][]} */
   const CALLERS = [["iris", W.IRIS], ["pam", W.PAM], ["olga", W.OLGA], ["zed", W.ZED], ["ruth", W.RUTH],
     ["founder", W.FOUNDER], ["nell", W.NELL], ["ADM", ADM]];
-  const PROJECTS = ["PA", "PB", "PC", "PR"];
+  const PROJECTS = /** @type {const} */ (["PA", "PB", "PC", "PR"]);
   const NOBODY = "__no_such_handle_aff__";
+  /** @type {ReadonlySet<unknown>} */
   const PARAM_ONLY = new Set(["NO_SUCH_HANDLE", "VOTES_SHORT"]);
+  /** @type {{readonly [act: string]: (tok: unknown, p: unknown, who: string) => Promise<unknown>}} */
   const probe = {
     projectinvite: (tok, p) => POST(`op=projectinvite&token=${tok}&projectId=${p}&handle=${NOBODY}`),
     projectremove: (tok, p) => POST(`op=projectremove&token=${tok}&projectId=${p}&handle=${NOBODY}`),
@@ -796,19 +798,19 @@ test("R18: each roster act is offered exactly where its act accepts the caller (
     projectownerrescue: (tok, p) => POST(`op=projectownerrescue&token=${tok}&projectId=${p}&handle=${NOBODY}&reason=${E("stranded")}`),
     projectownerremove: (tok, p, who) => POST(`op=projectownerremove&token=${tok}&projectId=${p}&handle=${E(who)}&reason=${E("probe")}`),
   };
-  const offer = new Map();
+  const offer = new Map(/** @type {[string, unknown[]][]} */ ([]));
   for (const [, tok] of CALLERS) for (const p of PROJECTS) offer.set(`${tok}|${p}`, await offered(tok, W[p]));
-  const bad = [], seen = {};
+  const bad = /** @type {string[]} */ ([]), seen = /** @type {{[act: string]: Set<boolean>}} */ ({});
   for (const act of Object.keys(probe))
     for (const [who, tok] of CALLERS) for (const p of PROJECTS) {
-      const reason = codeOf(await probe[act](tok, W[p], who));
+      const reason = codeOf(await present(probe[act], act)(tok, W[p], who));
       const accepted = PARAM_ONLY.has(reason);
-      const off = offer.get(`${tok}|${p}`).includes(act);
+      const off = present(offer.get(`${tok}|${p}`), `${tok}|${p}`).includes(act);
       (seen[act] ??= new Set()).add(off);
       if (off !== accepted) bad.push(`${act} ${who}@${p}: offered ${off}, ${reason}`);
     }
   assert.deepEqual(bad, []);
-  assert.deepEqual(Object.keys(seen).filter((a) => seen[a].size !== 2), [], "each act offered somewhere and withheld somewhere");
+  assert.deepEqual(Object.keys(seen).filter((a) => present(seen[a], a).size !== 2), [], "each act offered somewhere and withheld somewhere");
 });
 
 /* d311-roster-affordances' share (T18 convert): join and leave, offer against act, for every caller and project in the
@@ -817,25 +819,26 @@ test("R18: each roster act is offered exactly where its act accepts the caller (
    roster the offers saw (membership R35 makes one owner's leave move another's answer, N45). A join by a caller already
    joined succeeds and changes nothing, so it is not an act the caller can take (REC-186): accepted means the act
    answered ok and the caller was not joined. Machines are offered and accepted neither. */
-test("R18 R9 R10: projectjoin and projectleave are each offered exactly where the act accepts the caller, for every "
-   + "caller and project — join to a participant not yet joined, leave to the joined (an owner only while another owner "
-   + "is committed) — and a machine is offered and accepted neither", async () => {
+test("R18 R9 R10: projectjoin and projectleave are each offered exactly where the act accepts the caller, for every caller and project — join to a participant not yet joined, leave to the joined (an owner only while another owner is committed) — and a machine is offered and accepted neither", async () => {
+  /** @type {[string, unknown][]} */
   const CALLERS = [["iris", W.IRIS], ["pam", W.PAM], ["olga", W.OLGA], ["zed", W.ZED], ["ruth", W.RUTH],
     ["founder", W.FOUNDER], ["nell", W.NELL], ["ADM", ADM]];
-  const PROJECTS = ["PA", "PB", "PC", "PR"];
+  const PROJECTS = /** @type {const} */ (["PA", "PB", "PC", "PR"]);
   const states = async () => {
-    const m = new Map();
+    const m = new Map(/** @type {[string, unknown][]} */ ([]));
     /* D54: an administrator neither invited nor joined reads no hidden project's roster, so each is read as its owner */
     const OWNER = { PA: "iris", PB: "pam", PC: "iris", PR: "vera" };
     for (const p of PROJECTS)
-      for (const row of must(`participants of ${p}`, await DO(`projectparticipants?projectId=${W[p]}&by=${OWNER[p]}`, {})).participants)
-        m.set(`${row.handle}|${p}`, row.state);
+      for (const row of list(get(must(`participants of ${p}`, await DO(`projectparticipants?projectId=${W[p]}&by=${OWNER[p]}`, {})), "participants"), "participants"))
+        m.set(`${get(row, "handle")}|${p}`, get(row, "state"));
     return m;
   };
-  const offer = new Map();
+  const offer = new Map(/** @type {[string, unknown[]][]} */ ([]));
   for (const [, tok] of CALLERS) for (const p of PROJECTS) offer.set(`${tok}|${p}`, await offered(tok, W[p]));
   const stateAt = await states();
-  const rows = [], withdrawn = [];
+  /** One probe of an act: who asked it on which project, whether it was offered and accepted, and the code it answered.
+   *  @typedef {{act: string, who: string, p: string, offered: boolean, accepted: boolean, code: unknown}} Row */
+  const rows = /** @type {Row[]} */ ([]), withdrawn = /** @type {unknown[]} */ ([]);
   for (const act of ["projectleave", "projectjoin"])
     for (const [who, tok] of CALLERS) for (const p of PROJECTS) {
       const code = codeOf(await POST(`op=${act}&token=${tok}&projectId=${W[p]}`));
@@ -848,7 +851,7 @@ test("R18 R9 R10: projectjoin and projectleave are each offered exactly where th
         assert.deepEqual([...stateAt].filter(([k, v]) => after.get(k) !== v), [], "the leave pass leaves the offer-time roster");
       }
       const accepted = code === "ok" && !(act === "projectjoin" && was === "joined");
-      rows.push({ act, who, p, offered: offer.get(`${tok}|${p}`).includes(act), accepted, code });
+      rows.push({ act, who, p, offered: present(offer.get(`${tok}|${p}`), `${tok}|${p}`).includes(act), accepted, code });
     }
   assert.deepEqual(rows.filter((r) => r.offered !== r.accepted).map((r) => `${r.act} ${r.who}@${r.p}: offered ${r.offered}, ${r.code}`), []);
   for (const act of ["projectleave", "projectjoin"]) {
@@ -858,34 +861,37 @@ test("R18 R9 R10: projectjoin and projectleave are each offered exactly where th
   assert.deepEqual(rows.filter((r) => r.who === "ADM" && (r.offered || r.accepted)).map((r) => `${r.act}@${r.p}`), []);
   /* the positions, as measured: join for the invitee and the leaving, not the joined; leave for the joined, not the
      only owner (iris@PA, refused LAST_COMMITTED_OWNER) */
+  /** @param {string} act @param {string} who @param {string} p */
   const at = (act, who, p) => rows.find((r) => r.act === act && r.who === who && r.p === p);
-  assert.deepEqual([at("projectjoin", "olga", "PA").offered, at("projectjoin", "zed", "PA").offered,
-                    at("projectjoin", "pam", "PA").offered, at("projectleave", "pam", "PA").offered,
-                    at("projectleave", "iris", "PA").offered, at("projectleave", "iris", "PA").code,
-                    at("projectleave", "olga", "PA").offered],
+  assert.deepEqual([get(at("projectjoin", "olga", "PA"), "offered"), get(at("projectjoin", "zed", "PA"), "offered"),
+                    get(at("projectjoin", "pam", "PA"), "offered"), get(at("projectleave", "pam", "PA"), "offered"),
+                    get(at("projectleave", "iris", "PA"), "offered"), get(at("projectleave", "iris", "PA"), "code"),
+                    get(at("projectleave", "olga", "PA"), "offered")],
     [true, true, false, true, false, "LAST_COMMITTED_OWNER", false]);
 });
 
-test("R18: projectleave is offered to an owner only while another owner is committed (not leaving), which is when "
-   + "membership R35 accepts it, and owner-remove stays offered where membership R40 accepts it (N45)", async () => {
+test("R18: projectleave is offered to an owner only while another owner is committed (not leaving), which is when membership R35 accepts it, and owner-remove stays offered where membership R40 accepts it (N45)", async () => {
   W.PD = await W.project("Affordances project PD");
   must("iris owns PD", await W.own("PD", "iris"));
-  for (const [h, tok] of [["pam", W.PAM], ["zed", W.ZED]]) {
+  for (const [h, tok] of /** @type {[string, unknown][]} */ ([["pam", W.PAM], ["zed", W.ZED]])) {
     must(`invite ${h} to PD`, await W.invite("PD", h, "iris"));
     must(`${h} joins PD`, await POST(`op=projectjoin&token=${tok}&projectId=${W.PD}`));
   }
   must("pam second owner of PD", await POST(`op=projectowneradd&token=${W.IRIS}&projectId=${W.PD}&handle=pam`));
+  /** @param {unknown} tok */
   const leaveOffered = async (tok) => (await offered(tok, W.PD)).includes("projectleave");
+  /** @param {unknown} tok */
   const leave = async (tok) => codeOf(await POST(`op=projectleave&token=${tok}&projectId=${W.PD}`));
   /* two committed owners and a joined participant: each is offered leave */
   assert.deepEqual([await leaveOffered(W.IRIS), await leaveOffered(W.PAM), await leaveOffered(W.ZED)], [true, true, true]);
   const before = await facts(W.PD, { viewer: "member:pam", identity: "member:pam", by: "pam" });
-  assert.deepEqual([before.roster.owner_floor_clear, before.roster.other_owner_committed], [true, true]);
+  assert.deepEqual([get(before, "roster", "owner_floor_clear"), get(before, "roster", "other_owner_committed")], [true, true]);
   assert.equal(await leave(W.IRIS), "ok");
   /* the two roster facts R9 names (K309): the floor is clear for owner-remove (two owners, one committed); leave's
      other committed owner is iris for pam before iris leaves, and nobody after */
-  const roster = async (by) => (await facts(W.PD, { viewer: `member:${by}`, identity: `member:${by}`, by })).roster;
-  assert.deepEqual([(await roster("pam")).owner_floor_clear, (await roster("pam")).other_owner_committed], [true, false]);
+  /** @param {string} by */
+  const roster = async (by) => get(await facts(W.PD, { viewer: `member:${by}`, identity: `member:${by}`, by }), "roster");
+  assert.deepEqual([get(await roster("pam"), "owner_floor_clear"), get(await roster("pam"), "other_owner_committed")], [true, false]);
   /* iris is leaving, so pam is the last committed owner: neither offered nor accepted */
   assert.equal(await leaveOffered(W.PAM), false);
   assert.equal(await leave(W.PAM), "LAST_COMMITTED_OWNER");
@@ -897,7 +903,7 @@ test("R18: projectleave is offered to an owner only while another owner is commi
      parameter's answer), never LAST_OWNER or LAST_COMMITTED_OWNER */
   assert.ok((await offered(W.PAM, W.PD)).includes("projectownerremove"));
   const rm = codeOf(await POST(`op=projectownerremove&token=${W.PAM}&projectId=${W.PD}&handle=iris&reason=${E("asked to leave")}`));
-  assert.ok(["ok", "VOTES_SHORT"].includes(rm), rm);
+  assert.ok(holds(["ok", "VOTES_SHORT"], rm), `${rm}`);
   assert.equal(await leave(W.ZED), "ok");
 });
 
