@@ -6,13 +6,16 @@ import { fileURLToPath } from "node:url";
 import * as scheduler from "../../../src/scheduler/index.mjs";
 import { world, consumer, NOW } from "./fixture.mjs";
 
+/** A value read by member. @typedef {{readonly [member: string]: unknown}} Members */
+/** Any value but undefined and null is read by member, as the language reads one. @param {unknown} v @returns {v is Members} */
+const isThere = (v) => v !== undefined && v !== null;
 /** A member read off a value as the language reads it: of undefined or null it throws a `TypeError`, as reading a member
  *  of either did; of any other value it is that member, or undefined. @param {unknown} v @param {...string} path @returns {unknown} */
 const field = (v, ...path) => {
   let x = v;
   for (const k of path) {
-    if (x === undefined || x === null) throw new TypeError(`Cannot read properties of ${x} (reading '${k}')`);
-    x = /** @type {{readonly [member: string]: unknown}} a value read by member */ (Object(x))[k];
+    if (!isThere(x)) throw new TypeError(`Cannot read properties of ${x} (reading '${k}')`);
+    x = x[k];
   }
   return x;
 };
@@ -46,7 +49,7 @@ test("R14: no consumer sets an alarm of its own: each firing and each arm sets t
   const { s, st } = world({ "ai-run-reap": { due: 1, wake: NOW + 30 }, "notice-sweep": { due: NOW, wake: NOW + 20 } });
   s.register("m", consumer("c", { key: "c", due: (n) => n, wake: NOW + 10 }));
   for (const act of [() => s.onAlarm(NOW), () => s.arm(NOW), () => s.start(NOW)]) {
-    st.alarm = null; st.log.length = 0;
+    st.alarm = null; st.log.splice(0);
     await act();
     const sets = st.log.filter(([m]) => m === "setAlarm");
     assert.deepEqual(sets, [["setAlarm", NOW + 10]]);

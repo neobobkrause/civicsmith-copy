@@ -23,13 +23,16 @@ const { boot } = await import("../interface-shell/harness.mjs");
    screens-intake, whose parts' kinds interface-shell's screen contract does not yet take (waits on interface-shell). */
 /** @param v */
 const unstated = (v) => v;
+/** A value read by member. @typedef {{readonly [member: string]: unknown}} Members */
+/** Any value but undefined and null is read by member, as the language reads one. @param {unknown} v @returns {v is Members} */
+const isThere = (v) => v !== undefined && v !== null;
 /** A member read off a value as the language reads it: of undefined or null it throws a `TypeError`, as reading a member
  *  of either did; of any other value it is that member, or undefined. @param {unknown} v @param {...string} path @returns {unknown} */
 const field = (v, ...path) => {
   let x = v;
   for (const k of path) {
-    if (x === undefined || x === null) throw new TypeError(`Cannot read properties of ${x} (reading '${k}')`);
-    x = /** @type {{readonly [member: string]: unknown}} a value read by member */ (Object(x))[k];
+    if (!isThere(x)) throw new TypeError(`Cannot read properties of ${x} (reading '${k}')`);
+    x = x[k];
   }
   return x;
 };
@@ -64,7 +67,7 @@ const start = () => {
   });
 };
 after(() => mf && mf.dispose());
-/** @param {string} url @param {RequestInit} [init] */
+/** @param {string} url @param {RequestInit<{}>} [init] */
 const toPlane = (url, init = {}) => must(mf, "mf").dispatchFetch(new URL(url, ORIGIN).href, init);
 /** @param {PlaneResponse} res */
 async function answerOf(res) {
@@ -120,8 +123,11 @@ const text = (el) => (el ? el.textContent : "").replace(/\s+/g, " ").trim();
 
 /** @param {string} t @param {RegExp} re */
 const around = (t, re) => [...t.matchAll(re)].map((m) => t.slice(Math.max(0, m.index - 70), m.index + m[0].length + 50));
-/** @param {string} url @param {RequestInit} [init] @returns {Promise<unknown>} */
-const asFounder = async (url, init = {}) => (await toPlane(url, { ...init, headers: { authorization: `Bearer ${field(session, "t")}`, ...(init.headers || {}) } })).json();
+/* A call under the founder's sign-in. With a body it is a POST of JSON; with none it names no method and sends no body. */
+/** @param {string} url @param {string} [body] @returns {Promise<unknown>} */
+const asFounder = async (url, body) => (await (body === undefined
+  ? toPlane(url, { headers: { authorization: `Bearer ${field(session, "t")}` } })
+  : toPlane(url, { method: "POST", headers: { authorization: `Bearer ${field(session, "t")}`, "content-type": "application/json" }, body }))).json();
 /** @param {string} path @param {string} t */
 const file = (path, t) => ({ path, text: t, bytes: Buffer.byteLength(t), sha256: hex(t) });
 const stamp = () => new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
@@ -131,16 +137,16 @@ async function promoteProject(title) {
   const at = stamp();
   const md = ["---", "object_type: project", "schema: project@1", `title: ${JSON.stringify(title)}`, `objective: ${JSON.stringify(title)}`, "current_state: forming", "prior_state: null",
     `created: "${at}"`, `last_updated: "${at}"`, "references: []", "state_history: []", "---", "", "## Objective", "", "Find out.", "", "## Session Log", ""].join("\n");
-  const r = await asFounder("/api/?op=promote", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({
+  const r = await asFounder("/api/?op=promote", JSON.stringify({
     base: null, snapKey: `${at.replace(/[-:]/g, "")}_c25${String(++keys).padStart(3, "0")}`,
-    meta: { object_type: "project", title, current_state: "forming", prior_state: null, created: at, last_updated: at }, files: [file("bundle.md", md)], register: [] }) });
+    meta: { object_type: "project", title, current_state: "forming", prior_state: null, created: at, last_updated: at }, files: [file("bundle.md", md)], register: [] }));
   assert.equal(field(r, "ok") && opt(field(r, "result"), "ok"), true, JSON.stringify(r).slice(0, 500));
   return field(r, "result", "bundleId");
 }
 
 const GRANT_UNTIL = "2099-01-05T00:00:00.000Z";
 /** @param {string} op @param {unknown} body @param {string} [query] */
-const api = (op, body, query = "") => asFounder(`/api/?op=${op}${query}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+const api = (op, body, query = "") => asFounder(`/api/?op=${op}${query}`, JSON.stringify(body));
 /** @param {unknown} a @returns {unknown} */
 const body = (a) => (a && field(a, "result") !== undefined ? field(a, "result") : a);
 /** @param {string} query */

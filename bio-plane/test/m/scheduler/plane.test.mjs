@@ -14,21 +14,18 @@ import { createHash } from "node:crypto";
 import { list as heldProfiles, combine } from "../../../../jurisdictions/index.mjs";
 import { planeEntry } from "../capture-requests/plane-world.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
-/** @import { RequestInit, Request as PlaneRequest } from "miniflare" */
+/** @import { Request as PlaneRequest } from "miniflare" */
 
-/* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
-   file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). Here: Miniflare's record-object
-   namespace, which miniflare's types give only as `Request_2<any>` (the package's), so the object's stub and its
-   calls are left as Miniflare hands them; what they answer is read as unknown. */
-/** @param v */
-const unstated = (v) => v;
+/** A value read by member. @typedef {{readonly [member: string]: unknown}} Members */
+/** Any value but undefined and null is read by member, as the language reads one. @param {unknown} v @returns {v is Members} */
+const isThere = (v) => v !== undefined && v !== null;
 /** A member read off a value as the language reads it: of undefined or null it throws a `TypeError`, as reading a member
  *  of either did; of any other value it is that member, or undefined. @param {unknown} v @param {...string} path @returns {unknown} */
 const field = (v, ...path) => {
   let x = v;
   for (const k of path) {
-    if (x === undefined || x === null) throw new TypeError(`Cannot read properties of ${x} (reading '${k}')`);
-    x = /** @type {{readonly [member: string]: unknown}} a value read by member */ (Object(x))[k];
+    if (!isThere(x)) throw new TypeError(`Cannot read properties of ${x} (reading '${k}')`);
+    x = x[k];
   }
   return x;
 };
@@ -76,8 +73,8 @@ const mf = new Miniflare({
               VERSION: "1.0.0", INSTANCE_NAME: "sch-plane", GOVERNOR_APPETITE_PER_MIN: "600000",
               CAPTURE_REQUEST_TICK_MS: "3600000", MONITOR_TICK_MS: "3600000",
               ACCOUNT_SEAL_SECRET: "sched-plane-seal-secret" },   /* a member's account reference is kept sealed (credentials R23) */
-  serviceBindings: { SELF: async (/** @type {PlaneRequest} */ request) => must(MF, "MF").dispatchFetch(request) },
-  outboundService(/** @type {PlaneRequest} */ request) {
+  serviceBindings: { SELF: async (/** @type {PlaneRequest<{}>} */ request) => must(MF, "MF").dispatchFetch(request) },
+  outboundService(/** @type {PlaneRequest<{}>} */ request) {
     /* capture-requests R49 (T35-83, K1993): the page a member captures first, whose one outbound link is the address the
        R12 run asks for, so the request names an address the record already holds (capture R27's links) */
     if (new URL(request.url).host === "index.example.org")
@@ -94,18 +91,20 @@ const rP = (r) => (r && typeof r === "object" && "result" in r ? r.result : r);
 /* admission R20 (C-38.10, K2189): a credential is read only from the Authorization header or the body, never the
    address. The suite names its credential as `token=…` in each call, for readability; `send` lifts it out of the
    address into `Authorization: Bearer …` before the request is sent (as membership's members.test.mjs, K2182). */
-/** @param {string} q @param {RequestInit} [init] */
-const send = (q, init = {}) => {
+/** @param {string} q @param {string} [body] a POST's body; with none the call names no method and sends no body */
+const send = (q, body) => {
   const params = new URLSearchParams(q);
   const token = params.get("token");
   params.delete("token");
-  const headers = token === null ? {} : { authorization: `Bearer ${token}` };
-  return mf.dispatchFetch(`http://x/api/?${params}`, { ...init, headers });
+  /** @type {Array<[string, string]>} the headers, as name-value pairs: the credential, or none */
+  const headers = token === null ? [] : [["authorization", `Bearer ${token}`]];
+  return body === undefined ? mf.dispatchFetch(`http://x/api/?${params}`, { headers })
+    : mf.dispatchFetch(`http://x/api/?${params}`, { method: "POST", body, headers });
 };
 /** @param {string} q @returns {Promise<unknown>} */
 const GET = async (q) => rP(await (await send(q)).json());
 /** @param {string} q @param {unknown} body @returns {Promise<unknown>} */
-const POST = async (q, body) => rP(await (await send(q, { method: "POST", body: JSON.stringify(body ?? {}) })).json());
+const POST = async (q, body) => rP(await (await send(q, JSON.stringify(body ?? {}))).json());
 /* An enrolled member's session (admission R5, C-38.11: the shared member token is retired): added by the
    administrator, enrolled with its invitation, signed in. An ordinary member once the group has its two
    administrators; before then, an administrator (membership's ADMINS_FIRST). */
@@ -120,7 +119,17 @@ async function enrolled(memberId) {
   assert.equal(field(en, "ok"), true, JSON.stringify({ a, en }).slice(0, 300));
   return field(await POST("op=login", { handle: memberId, password: `${memberId}-passphrase-1` }), "token");
 }
-const store = async () => { const ns = unstated(await mf.getDurableObjectNamespace("STORE")); return ns.get(ns.idFromName("bio")); };
+/** The object's answer to a request, read as the member used. @typedef {{json(): Promise<unknown>}} StubAnswer */
+/** The record object's stub, read as the members this file calls: the plane's own `onAlarm(now)` and `schedAlarmAt()`
+ *  (store.mjs), whose answers are read as unknown, and its door.
+ *  @typedef {{onAlarm(now: unknown): Promise<unknown>, schedAlarmAt(): Promise<unknown>, fetch(url: string, init: {method: string, body: string}): Promise<StubAnswer>}} Stub */
+/** @typedef {{idFromName(name: string): unknown, get(id: unknown): Stub}} Namespace */
+/** @param {unknown} v @returns {v is Namespace} */
+const isNamespace = (v) => v !== null && typeof v === "object" && "get" in v && typeof v.get === "function" && "idFromName" in v && typeof v.idFromName === "function";
+/** Miniflare's namespace, read as the few members used; anything else throws the `TypeError` calling its `idFromName` threw.
+ *  @param {unknown} v @param {string} what @returns {Namespace} */
+const namespace = (v, what) => { if (!isNamespace(v)) throw new TypeError(`${what}.idFromName is not a function`); return v; };
+const store = async () => { const ns = namespace(await mf.getDurableObjectNamespace("STORE"), "ns"); return ns.get(ns.idFromName("bio")); };
 
 test("R5, R8: the plane's registry is R5's consumers, the later ones registered by their own modules (tasks, queue, instance-setup) in their R5 places", async () => {
   const obj = await store();
