@@ -19,6 +19,10 @@ import { instanceSetupOf } from "../../../src/setup.mjs";
 import { askOp, assistantGateOf } from "../../../src/store-assembly/ask.mjs";
 import { projectReachReaders } from "../../../src/store-assembly/wiring.mjs";
 /** @import { FixtureStoreApi } from "./fixture.mjs" */
+/* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
+   file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). */
+/** @param v */
+const unstated = (v) => v;
 
 /** An answer read member by member. @typedef {{readonly [member: string]: unknown}} Fields */
 /** A list the test reads. @typedef {readonly unknown[]} Items */
@@ -227,8 +231,8 @@ async function askWorld({ wait = 2000 } = {}) {
   /** @param {FixtureStoreApi} t @param {string | symbol} k @returns {unknown} */
   const member = (t, k) => { const v = Reflect.get(t, k); return typeof v === "function" ? v.bind(t) : v; };
   /** @typedef {{method?: string, headers?: Headers | {[name: string]: string}, body?: NodeBodyInit}} StubInit */
-  must(x.env.STORE, "the STORE binding").get = () => new Proxy(x.s, { get: (t, k) => (k === "fetch" ? (/** @type {Request | string} */ r, /** @type {StubInit | undefined} */ init) => t.fetch(r instanceof Request ? r : new Request(r, init))
-                                                                     : member(t, k)) });
+  must(x.env.STORE, "the STORE binding").get = unstated(() => new Proxy(x.s, { get: (t, k) => (k === "fetch" ? (/** @type {Request | string} */ r, /** @type {StubInit | undefined} */ init) => t.fetch(r instanceof Request ? r : new Request(r, init))
+                                                                     : member(t, k)) }));
   return { ...x, sent };
 }
 
@@ -257,7 +261,7 @@ test("R56 (T50; N1195; agent-worker R113; amends plane R6, R114): a producer tha
   const y = await askWorld({ wait: 2000 });
   const req = new Request("http://door/api/?op=ask", { method: "POST", headers: { authorization: `Bearer ${SESSION}`, "content-type": "application/json" },
     body: JSON.stringify({ question: "q" }) });
-  const door = await askOp({ req, url: new URL(req.url), env: y.env, viaSession: true, sessMember: "member:ann", grantMember: null });
+  const door = await askOp({ req, url: new URL(req.url), env: unstated(y.env), viaSession: true, sessMember: "member:ann", grantMember: null });
   assert.equal(door.status, 200);
   const dfirst = await firstChunk(door);
   assert.equal(dfirst.text, LINE1);

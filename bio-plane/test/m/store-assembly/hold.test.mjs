@@ -8,6 +8,10 @@ import { storage, assembleStore } from "./fixture.mjs";
 import { actionHoldsOf } from "../../../src/action-holds/index.mjs";
 import { actionsOf } from "../../../src/actions/index.mjs";
 /** @import { AssemblyHost } from "../../../src/store-assembly/assemble.mjs" */
+/* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
+   file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). */
+/** @param v */
+const unstated = (v) => v;
 
 /** An answer read member by member. @typedef {{readonly [member: string]: unknown}} Fields */
 /** @param {unknown} v @returns {v is Fields} */
@@ -34,7 +38,7 @@ async function named(name) {
   const st = storage();
   const id = { equals: (/** @type {unknown} */ other) => name !== null && other === name, toString: () => String(name) };
   st.ctx.id = id;
-  const s = assembleStore(st.ctx, { STORE: { idFromName: (/** @type {string} */ n) => n } });
+  const s = assembleStore(st.ctx, unstated({ STORE: { idFromName: (/** @type {string} */ n) => n } }));
   for (const p of st.blocked) await p;
   /** @param {string} path */
   const fetch = async (path) => { const r = await s.dispatch(new Request("http://do" + path, { method: "POST" })); return { status: r.status, body: await r.json() }; };
@@ -95,7 +99,7 @@ test("R9 (T45; K2781 (1)), R34: the reader handed is action-holds' one instance,
   x.ctx.storage.sql.exec(`INSERT INTO docket_marks (entry_id, kind, by_member, at) VALUES ('DKT-1', 'pressure', 'bob', 't')`);
   /** @type {PurgeQuestion[]} */
   const asked = [];
-  actionsOf(x.ctx).purgeHeld = (/** @type {PurgeQuestion} */ q) => { asked.push(q); return true; };
+  unstated(actionsOf(x.ctx)).purgeHeld = (/** @type {PurgeQuestion} */ q) => { asked.push(q); return true; };
   const r = await x.fetch("/purge");
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.equal(fields(fields(r.body).result).ok, true);

@@ -18,6 +18,10 @@ import { bindPublishedPlane } from "../../../src/publication/worker.mjs";
 /** @import { AlarmedStore } from "./alarmed-store.mjs" */
 /** @import { Seed } from "./g54-seed.mjs" */
 /** @import { TestMultipartBucket } from "../record-core/storage.mjs" */
+/* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
+   file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). */
+/** @param v */
+const unstated = (v) => v;
 /** The bindings a world is built with: the evidence and published buckets, and the instance's name.
  *  @typedef {{CAPTURES: TestMultipartBucket, PUBLISHED: TestMultipartBucket, INSTANCE_NAME: string}} SweepEnv */
 /** A world: the alarmed store, its bindings and its state. @typedef {{x: AlarmedStore, env: SweepEnv, ctx: AssemblyHost}} SweepWorld */
@@ -39,7 +43,7 @@ const memberOf = (v, key) => (isFields(v) ? v[key] : undefined);
    store-assembly has no Worker, so the test binds it the same way, the published store being the record's own room, the namespace the assembled
    store answers for an object whose name is unknown (R4: `bio`), which is the name plane's index hands */
 const { s: probe } = await store();
-bindPublishedPlane({ json, doAnswer, storeSilent, storeRefusal, requiredArgument, STORE_SILENT_REASON, STORE_SILENT_DETAIL, PUBLISHED_STORE: probe.namespace() });
+bindPublishedPlane({ json, doAnswer, storeSilent, storeRefusal: unstated(storeRefusal), requiredArgument, STORE_SILENT_REASON, STORE_SILENT_DETAIL, PUBLISHED_STORE: probe.namespace() });
 
 const T0 = Date.parse(NOW);
 const MIN = 60_000;

@@ -12,6 +12,10 @@ import { answersOf } from "../../../src/answers/index.mjs";
 import { word, hasWord } from "../../../src/setup-words/index.mjs";
 import { OPS } from "../../../src/op-declarations/index.mjs";
 import { requiredFailures, SCREEN_REGISTRY } from "../../../src/wizard-scripts/index.mjs";
+/* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
+   file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). */
+/** @param v */
+const unstated = (v) => v;
 
 test("R17 (K1869 (2)): every required script of the bundled Civicsmith library passes the checks against the bundled registration, the registry's screens among it (requiredFailures is empty)", () => {
   assert.equal(wizardRegistration().screens, SCREEN_REGISTRY, "the design stream's registry wizard-scripts carries");
@@ -59,7 +63,7 @@ test("R23 (T51): the assembly carries no registry of its own: `store-assembly/sc
   assert.equal(wizardRegistration().screens, SCREEN_REGISTRY);
   const { ctx } = storage();
   assembleStore(ctx, {});
-  assert.equal(answersOf(ctx).deps.screens, SCREEN_REGISTRY, "the composition hands answers the registry, no copy");
+  assert.equal(unstated(answersOf(ctx).deps).screens, SCREEN_REGISTRY, "the composition hands answers the registry, no copy");
 });
 
 test("R23 negative control: an entry naming an op no spec holds, a repeated id, or a missing purpose or name fails the suite; an owed act with no op is no failure; none of the 21 old screens that the registry lacks is invented", () => {

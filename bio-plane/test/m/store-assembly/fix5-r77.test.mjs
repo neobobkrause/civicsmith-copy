@@ -18,6 +18,10 @@ import { DECLARED_OPS as ASSEMBLY_DECLARED_OPS } from "../../../src/store-assemb
 /** @import { FixtureStore } from "./fixture.mjs" */
 /** @import { AlarmedStore } from "./alarmed-store.mjs" */
 /** @import { ReadHeldCall, Fields as ReadFields } from "../../../src/extraction/index.mjs" */
+/* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
+   file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). */
+/** @param v */
+const unstated = (v) => v;
 
 /** An answer read member by member. @typedef {{readonly [member: string]: unknown}} Fields */
 /** A list the test reads. @typedef {readonly unknown[]} Items */
@@ -63,7 +67,7 @@ const stopped = "PAGE_KILLED_READER";
 async function world(db, answer) {
   /** @type {Array<ReadHeldCall | undefined>} */
   const asked = [];
-  const x = Object.assign(await store({ db, env: { CAPTURES: bucketStandIn() } }), { asked });
+  const x = Object.assign(await store({ db, env: { CAPTURES: unstated(bucketStandIn()) } }), { asked });
   extractionOf(x.ctx).readHeld = async (a) => { x.asked.push(a); const k = answer(a); return k === "read" ? readDone() : k; };   /* "read": extraction's published read-to-its-end answer */
   return x;
 }

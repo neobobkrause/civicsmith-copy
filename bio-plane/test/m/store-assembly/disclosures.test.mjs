@@ -26,6 +26,10 @@ const { caseCarriageOf, CASE_CARRIAGE_EXEMPT, obscuredKey } = carriage;
 const OLIVE = "member:olive";
 const CC = [...CASE_CARRIAGE_EXEMPT];
 /** @import { FixtureStore } from "./fixture.mjs" */
+/* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
+   file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). */
+/** @param v */
+const unstated = (v) => v;
 
 /** An answer, read member by member. @typedef {{readonly [field: string]: unknown}} Answer */
 /** @param {unknown} v @returns {v is Answer} */
@@ -135,7 +139,7 @@ async function photoScene({ namespace = null } = {}) {
     st.ctx.id = id;
   }
   const env = { STORE: { idFromName: (/** @type {string} */ n) => n }, CAPTURES };
-  const s = assembleStore(st.ctx, env);
+  const s = assembleStore(st.ctx, unstated(env));
   for (const b of st.blocked) await b;
   const sql = st.ctx.storage.sql;
   instanceSetupOf(st.ctx).instanceGroupSeed({ slug: "oak-watch", author: "admin" });

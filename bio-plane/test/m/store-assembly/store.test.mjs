@@ -13,6 +13,11 @@ import { schedulerOf } from "../../../src/scheduler/index.mjs";
 import { instanceSetupOf } from "../../../src/setup.mjs";
 import { moduleOrderFrom } from "../../../src/membership/index.mjs";
 const STEP = "store-door";   /* store-door's promotion step (its R5, was control-plane R42), registered under its name (K2037) */
+/** @import { SqlHandle } from "../../../src/record-core/index.mjs" */
+/* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
+   file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). */
+/** @param v */
+const unstated = (v) => v;
 const { MODULE_MAPS, ownMaps } = await import("./maps.mjs");   /* after the fixture: control-plane reaches `cloudflare:workers` */
 
 /** An answer, read member by member. @typedef {{readonly [field: string]: unknown}} Answer */
@@ -31,7 +36,7 @@ const at = (v, ...path) => {
 /** @param {unknown} m @returns {m is FileModule} */
 const isFileModule = (m) => isAnswer(m) && typeof m.id === "string" && typeof m.layer === "number";
 
-/** @param {SqlStorage} sql */
+/** @param {SqlHandle} sql */
 const tables = (sql) => [...sql.exec(`SELECT type, name, sql FROM sqlite_master ORDER BY type, name`)].map((r) => ({ ...r }));
 /** @param {Response} res @returns {Promise<{status: number, body: unknown}>} */
 const json = async (res) => ({ status: res.status, body: await res.json() });
@@ -39,7 +44,7 @@ const json = async (res) => ({ status: res.status, body: await res.json() });
 test("R1: construction starts instance-setup once per object: a second construction on the same object starts nothing, and its registrations stand once", async () => {
   const st = storage();
   const env = { STORE: { idFromName: (/** @type {string} */ n) => n } };
-  for (let i = 0; i < 2; i++) { assembleStore(st.ctx, env); for (const p of st.blocked) await p; }
+  for (let i = 0; i < 2; i++) { assembleStore(st.ctx, unstated(env)); for (const p of st.blocked) await p; }
   const again = await instanceSetupOf(st.ctx).start();
   assert.equal(again.started, false, "instance-setup had already started on this object");
   /* Its registrations were made once: the producing-group fact and the group-domain consumer refuse a second. */
@@ -75,7 +80,7 @@ test("R2: record-core is handed the evidence bucket and the prefix of the object
                      head: async (/** @type {string} */ k) => { keys.push(k); return null; } };
     const st = storage();
     st.ctx.id = { equals: (other) => name !== null && other === name, toString: () => String(name) };
-    assembleStore(st.ctx, { STORE: { idFromName: (/** @type {string} */ n) => n }, CAPTURES: bucket });
+    assembleStore(st.ctx, unstated({ STORE: { idFromName: (/** @type {string} */ n) => n }, CAPTURES: bucket }));
     for (const p of st.blocked) await p;
     const ev = recordOf(st.ctx).evidenceStore();
     assert.ok(ev, `${name}: an evidence store`);
@@ -83,7 +88,7 @@ test("R2: record-core is handed the evidence bucket and the prefix of the object
     assert.deepEqual(keys, [`${prefix}ab12`], `${name}: the bucket handed in, under ${prefix}`);
   }
   const st = storage();
-  assembleStore(st.ctx, { STORE: { idFromName: (/** @type {string} */ n) => n } });
+  assembleStore(st.ctx, unstated({ STORE: { idFromName: (/** @type {string} */ n) => n } }));
   for (const p of st.blocked) await p;
   assert.equal(recordOf(st.ctx).evidenceStore(), null, "no bucket bound, no evidence store");
 });
@@ -206,7 +211,7 @@ test("R3: a store written before the additive columns opens: the columns are add
   const cols = (/** @type {string} */ t) => [...old.ctx.storage.sql.exec(`PRAGMA table_info(${t})`)].map((c) => c.name);
   assert.ok(cols("bundles").includes("inquiry_subject_entity"));
   assert.ok(cols("inquiry_basis").includes("content_id"));
-  const shape = (/** @type {SqlStorage} */ sql) => tables(sql).map((t) => ({ type: t.type, name: t.name }));
+  const shape = (/** @type {SqlHandle} */ sql) => tables(sql).map((t) => ({ type: t.type, name: t.name }));
   assert.deepEqual(shape(old.ctx.storage.sql), shape(fresh.ctx.storage.sql));
   const ok = await json(await old.fetch("/stats"));
   assert.equal(at(ok.body, "ok"), true, "it answers");
@@ -215,7 +220,7 @@ test("R3: a store written before the additive columns opens: the columns are add
 test("R3: a migration that throws leaves the object unanswering: the pass is not skipped", async () => {
   const st = storage();
   st.ctx.storage.sql.exec(`CREATE VIEW bundles AS SELECT 1 AS bundle_id`);   /* an object no owner's CREATE can pass */
-  assembleStore(st.ctx, { STORE: { idFromName: (/** @type {string} */ n) => n } });
+  assembleStore(st.ctx, unstated({ STORE: { idFromName: (/** @type {string} */ n) => n } }));
   const settled = await Promise.allSettled(st.blocked);
   assert.equal(settled[0]?.status, "rejected", "the migration pass threw inside blockConcurrencyWhile");
 });
@@ -234,7 +239,7 @@ test("R6: the route map is the union of every module's own ops map, instance-set
   for (const op of ["instancegrouppublic", "groupidentitypublic", "profiles", "stats", "projectvisibility", "content",
                     "inboxlist", "publishedlist", "taskslist", "affordancefacts", "actionkinds"]) {
     if (!Object.hasOwn(map, op)) continue;
-    const mapped = map[op], united = union.get(op);
+    const mapped = new Map(Object.entries(map)).get(op), united = union.get(op);
     assert.ok(mapped && united, `op=${op} is held by both`);
     const a = JSON.stringify(await mapped() ?? null), b = JSON.stringify(await united() ?? null);
     assert.equal(a, b, `op=${op}`);

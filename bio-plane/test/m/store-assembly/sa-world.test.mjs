@@ -4,6 +4,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 /** @import { AssembledStore } from "../../../src/store-assembly/assemble.mjs" */
 
+/** a value the test reads on; absent, it throws a TypeError, as reading a member of it would
+ *  @template T @param {T | null | undefined} v @param {string} what @returns {T} */
+const must = (v, what) => {
+  if (v === null || v === undefined) throw new TypeError(`${what} is absent`);
+  return v;
+};
 /** An answer, read member by member. @typedef {{readonly [field: string]: unknown}} Answer */
 /** @param {unknown} v @returns {v is Answer} */
 const isAnswer = (v) => v !== null && typeof v === "object";
@@ -186,9 +192,10 @@ test("R71 (K5132): under a pinned instance clock a run's measured times are stil
   await ledger.consumer().tick(pinned);
   const [last] = ledger.ledgerLast({ sha });
   assert.equal(last.outcome, "finished");
-  assert.ok(last.own_ms >= 25, `own_ms ${last.own_ms} measures the work`);
-  assert.ok(last.last_ms >= last.own_ms);
-  const row = ledger.jobRow({ sha, kind: "reading" });
+  /* `>=` reads a null as 0, as `Number` does */
+  assert.ok(Number(last.own_ms) >= 25, `own_ms ${last.own_ms} measures the work`);
+  assert.ok(Number(last.last_ms) >= Number(last.own_ms));
+  const row = must(ledger.jobRow({ sha, kind: "reading" }), "the job row");
   assert.equal(row.registered_at, pinned, "the row's instants are the instance clock's");
   assert.equal(row.ended_at, pinned);
 });

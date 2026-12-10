@@ -19,6 +19,10 @@ import { OPS } from "../../../src/op-declarations/index.mjs";
 import { ADMIN_ACTS, ADMIN_SCREENS } from "../../../src/wizard-scripts/index.mjs";
 /** @import { RouteMap } from "../../../src/store-assembly/assemble.mjs" */
 /** @import { FixtureStore } from "./fixture.mjs" */
+/* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
+   file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). */
+/** @param v */
+const unstated = (v) => v;
 
 /** a value the test reads on; absent, it throws a TypeError, as reading a member of it would
  *  @template T @param {T | null | undefined} v @param {string} what @returns {T} */
@@ -67,7 +71,7 @@ test("R17: wizard-scripts is built first in layer 11, creating its tables and de
   const x = await store();
   for (const t of WZ) assert.ok(tableNames(x).includes(t), `table ${t}`);
   const rc = recordOf(x.ctx);
-  for (const t of WZ) assert.equal(declaredByOf(rc.declarePurge("zz-probe", [t])), "wizard-scripts", t);
+  for (const t of WZ) assert.equal(declaredByOf(rc.declarePurge("zz-probe", [unstated(t)])), "wizard-scripts", t);
   const order = declarers(x);
   const at = (/** @type {string} */ m) => { const i = order.indexOf(m); assert.notEqual(i, -1, `${m} declared: ${order.join()}`); return i; };
   assert.ok(at("filing-templates") < at("wizard-scripts") && at("monitoring") < at("wizard-scripts"), "after layers 9 and 10");

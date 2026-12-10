@@ -23,6 +23,10 @@ import { pendingOf, PENDING_KINDS } from "../../../src/store-assembly/pending.mj
 /** @import { AcquireOpts, CaptureStore } from "../../../src/acquisition/index.mjs" */
 /** @import { ReadHeldCall } from "../../../src/extraction/index.mjs" */
 /** @import { OwedRender } from "../../../src/store-assembly/assemble.mjs" */
+/* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
+   file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). */
+/** @param v */
+const unstated = (v) => v;
 
 /** a value the test reads on; absent, it throws a TypeError, as reading a member of it would
  *  @template T @param {T | null | undefined} v @param {string} what @returns {T} */
@@ -66,12 +70,12 @@ async function world(db, { fetchAnswer = null, readAnswer = null } = {}) {
   /* the delivery the assembly is handed (control-plane's `deliverOwedRender` in the class, a later module's): the test's own */
   /** @type {OwedRender[]} */
   const delivered = [];
-  const made = await store({ db, env: { CAPTURES: bucketStandIn() }, deliver: async (a) => { delivered.push(a); return { ok: true }; } });
+  const made = await store({ db, env: { CAPTURES: unstated(bucketStandIn()) }, deliver: async (a) => { delivered.push(a); return { ok: true }; } });
   /** @type {{fetched: Fetched[], read: ReadHeldCall[], delivered: OwedRender[]}} */
   const kept = { fetched: [], read: [], delivered };
   const x = Object.assign(made, kept);
   if (fetchAnswer) acquisitionOf(x.ctx).owedFetch = async (/** @type {CaptureStore} */ cap, /** @type {FetchRow} */ entry, /** @type {AcquireOpts} */ o) => { x.fetched.push({ cap, entry, o }); const k = fetchAnswer(entry, o); return isFields(k) && k.kind ? owedFetchAnswer(k) : k; };   /* `{kind, reason}`: acquisition's published answer of that kind */
-  if (readAnswer) extractionOf(x.ctx).readHeld = async (/** @type {ReadHeldCall} */ a) => { x.read.push(a); const k = readAnswer(a); return k === "read" ? readDone() : k; };   /* "read": extraction's published read-to-its-end answer */
+  if (readAnswer) extractionOf(x.ctx).readHeld = async (/** @type {ReadHeldCall} */ a) => { x.read.push(a); const k = readAnswer(a); return k === "read" ? readDone() : unstated(k); };   /* "read": extraction's published read-to-its-end answer */
   return x;
 }
 
@@ -129,7 +133,7 @@ test("R67 (G2): a fetch is heavy: a tick runs at most one heavy row, whatever it
   const out = fields((await y.s.onAlarm(Date.now() + 1000)).pendingwork);
   assert.deepEqual(list(out.results).map((r) => fields(r).kind).sort(), ["fetch", "subresources"]);
   /* and with no owner: the row is owed, tried again later */
-  const z = await store({ env: { CAPTURES: bucketStandIn() } });
+  const z = await store({ env: { CAPTURES: unstated(bucketStandIn()) } });
   const { owedFetch } = await import("../../../src/acquisition/index.mjs");
   if (typeof owedFetch !== "function") {
     await captureOf(z.ctx).owedLater({ kind: "fetch", session: "s-none" });
@@ -265,7 +269,7 @@ test("R69 (G8, G13): the assembly hands extraction the ledger's `owedLater` at c
   /** @type {unknown[]} */
   const given = [];
   const d = sha("a reading extraction owes at start");
-  const x = await store({ before: (ctx) => { extractionOf(ctx).registerOwe = (fn) => given.push(fn); } });
+  const x = await store({ before: (ctx) => { extractionOf(ctx).registerOwe = unstated((/** @type {unknown} */ fn) => given.push(fn)); } });
   assert.equal(given.length, 1, "handed once, at construction");
   /* R75 (fix round 9; K4898 (1)): the hook IS the registrar, synchronous, answering the row's state */
   const owe = given[0];

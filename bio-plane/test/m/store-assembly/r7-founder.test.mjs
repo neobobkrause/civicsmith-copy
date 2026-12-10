@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import { store } from "./fixture.mjs";
 import { membershipOf } from "../../../src/membership/index.mjs";
 import { administersOf, pendingOps } from "../../../src/store-assembly/pending.mjs";
+/** @import { PendingOpsHolder } from "../../../src/store-assembly/pending.mjs" */
 
 const D = "d".repeat(64);
 const FIELDS = ["alarm_at", "last_run", "oldest_overdue", "stale", "watchdog_seen"];
@@ -65,6 +66,7 @@ test("R66 (G58): `administers` knows the spellings the door stamps: the founder'
 });
 
 test("R66 (K4566): with `health` handed and an administrator asking, a `health` that throws or answers no object gives the five fields as null and a `watchdog_why`; a member still gets none", async () => {
+  /** @type {PendingOpsHolder} */
   const holder = { summary: () => ({}), list: () => [], add: async () => ({ ok: true }) };
   const url = new URL("http://do/owedwork?viewer=admin");
   /** @param {() => unknown} health @param {string} [viewer] @returns {Promise<Answer>} */

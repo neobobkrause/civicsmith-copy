@@ -8,6 +8,7 @@ import { recordOf } from "../../../src/record-core/index.mjs";
 import { promotionOf } from "../../../src/promotion/index.mjs";
 import { instanceSetupOf } from "../../../src/setup.mjs";
 /** @import { AssemblyHost } from "../../../src/store-assembly/assemble.mjs" */
+/** @import { SqlValue } from "../../../src/record-core/index.mjs" */
 
 /** A value the test reads on, asserted present. @template T @param {T | null | undefined} x @param {string} [what] @returns {T} */
 const there = (x, what) => { assert.ok(x !== null && x !== undefined, what); return x; };
@@ -33,7 +34,7 @@ async function world() {
   assert.equal(created.ok, true, JSON.stringify(created));
   return { ...x, created, P: created.bundleId };
 }
-/** The first row a query reads. @param {{readonly ctx: AssemblyHost}} x @param {string} q @param {...SqlStorageValue} a */
+/** The first row a query reads. @param {{readonly ctx: AssemblyHost}} x @param {string} q @param {...SqlValue} a */
 const one = (x, q, ...a) => there([...x.ctx.storage.sql.exec(q, ...a)][0], "a row");
 
 test("R100: store-door's step (was control-plane's), registered under its name (its R42), keeps the projection's answer: a project's creation answers its visibility read back and gains its sight row; a revision answers no visibility", async () => {

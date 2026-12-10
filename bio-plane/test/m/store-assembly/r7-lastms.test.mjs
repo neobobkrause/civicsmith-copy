@@ -13,6 +13,9 @@ import { extractionOf } from "../../../src/extraction/index.mjs";
 const { readHeldAnswer: { read: readDone, piece } } = await import("../extraction/fixtures.mjs");
 
 const D = "a".repeat(64), E = "b".repeat(64);
+/** A member of an entry the entry's stated kind does not name, read as the language reads it: undefined where it has none.
+ *  @param {{readonly [field: string]: unknown}} v @param {string} key @returns {unknown} */
+const memberOf = (v, key) => v[key];
 /** A worker binding as the stand-ins below answer, called through the bindings the reader is handed. @typedef {{fetch: (url: string) => Promise<unknown>}} WorkerStandIn */
 /** @param {unknown} v @returns {v is WorkerStandIn} */
 const isWorker = (v) => v !== null && typeof v === "object" && "fetch" in v && typeof v.fetch === "function";
@@ -46,7 +49,7 @@ test("R71 (G67): control: a row that is the only one of its tick takes the same 
   await h.owe({ kind: "reading", sha: D });
   await h.consumer().tick(t);
   const [r] = h.list({ sha: D });
-  assert.deepEqual([r.last_ms, r.own_ms, r.last_why ?? r.why], [3000, 3000, "SLOW"]);
+  assert.deepEqual([r.last_ms, r.own_ms, memberOf(r, "last_why") ?? r.why], [3000, 3000, "SLOW"]);
 });
 
 test("R71 (G67): a worker awaited by the row is its `wait_ms`, apart from `own_ms`; the row's `last_ms` is both; a call that overlaps another is counted once", async () => {

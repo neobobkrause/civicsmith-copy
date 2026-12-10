@@ -41,6 +41,10 @@ import { registerReaders, rosterReads, ROSTER_CONTENT_TYPES, officePorts, duties
 /** @import { AssemblyHost, AssemblyEnv } from "../../../src/store-assembly/assemble.mjs" */
 /** @import { FixtureStore } from "./fixture.mjs" */
 /** @import { NoticeItemsArgs } from "../../../src/notice-producers/index.mjs" */
+/* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
+   file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). */
+/** @param v */
+const unstated = (v) => v;
 
 /** a value the test reads on; absent, it throws a TypeError, as reading a member of it would
  *  @template T @param {T | null | undefined} v @param {string} what @returns {T} */
@@ -189,7 +193,7 @@ test("R20 (K1541): credentials holds the deployment's seal secret, so a member's
 test("R20 (K1571, K1551): standards' keyed store is the sealed credentials, the deployment's environment and the governor, so the citation lookup reads the group's key", async () => {
   const env = { ACCOUNT_SEAL_SECRET: "a-long-seal-secret-for-the-test-only", VERSION: "9.9.9" };
   const x = await store({ env });
-  const s = standardsOf(x.ctx);
+  const s = standardsOf(x.ctx, undefined);
   const ks = typeof s.keyedStoreRef === "function" ? s.keyedStoreRef() : s.keyedStoreRef;
   assert.equal(ks.credentials, credentialsOf(x.ctx), "the one credentials instance, holding the seal");
   assert.equal(ks.env.VERSION, "9.9.9", "the deployment's environment");
@@ -216,7 +220,7 @@ test("R20 (K1569): duties' factOf answers a closure-list entry as the profile's 
   const x = await store();
   const f = dutiesFactOf(() => localFactsOf(x.ctx));
   assert.deepEqual(f({ list: "court_days", year: 2026, days: [] }), { status: "profile_list" });
-  const r = must(f({ profile: "zz-none", year: 2026, days: [] }), "the entry's fact");
+  const r = must(f(unstated({ profile: "zz-none", year: 2026, days: [] })), "the entry's fact");
   assert.equal(typeof r.status, "string");
   assert.notEqual(r.status, "profile_list");
   /* negative control: no local-facts reachable */
@@ -227,8 +231,8 @@ test("R20 (K1593): retrieval's providers answer the owners' rules: standards for
   /** @type {unknown[][]} */
   const asked = [];
   const t = retrievalTerms({
-    standards: () => ({ standardsFor: (/** @type {{readonly target?: unknown}} */ a) => { asked.push(["standardsFor", a.target]); return { ok: true, items: [{ standard: "STD-1" }, { standard: null }] }; } }),
-    lines: () => ({ holderAt: (/** @type {{readonly office?: unknown, readonly at?: unknown}} */ a) => { asked.push(["holderAt", a.office, a.at]); return a.office === "ENT-o" ? { holder: "ENT-p" } : { undetermined: "no line" }; } }),
+    standards: unstated(() => ({ standardsFor: (/** @type {{readonly target?: unknown}} */ a) => { asked.push(["standardsFor", a.target]); return { ok: true, items: [{ standard: "STD-1" }, { standard: null }] }; } })),
+    lines: unstated(() => ({ holderAt: (/** @type {{readonly office?: unknown, readonly at?: unknown}} */ a) => { asked.push(["holderAt", a.office, a.at]); return a.office === "ENT-o" ? { holder: "ENT-p" } : { undetermined: "no line" }; } })),
     sql: () => ({ exec: () => [{ id: "ENT-o" }, { id: "ENT-q" }] }),
   });
   assert.deepEqual(must(t.standard, "the standard term")({ bundleId: "B-1" }), ["STD-1"]);
@@ -261,7 +265,7 @@ test("R20, R6: every op of each new module's map is in the route map and answers
   const maps = [["events", (c) => eventsOps(eventsOf(c), u, null)], ["lines", (c) => linesOps(linesOf(c), u, null)],
     ["money", (c) => moneyOps(moneyOf(c), u, null)], ["money-checks", (c) => moneyChecksOps(moneyChecksOf(c), u, null)],
     ["duties", (c) => dutiesOps(dutiesOf(c), u, null)], ["people", (c) => peopleOps(peopleOf(c), u, null)],
-    ["explore", () => exploreOps(null, u, null)], ["calculations", (c) => calculationsOps(calculationsOf(c), u, null)],
+    ["explore", () => exploreOps(unstated(null), u, null)], ["calculations", (c) => calculationsOps(calculationsOf(c), u, null)],
     ["workbooks", (c) => workbooksOps(workbooksOf(c), u, null)], ["leg-earning", (c) => legEarningOps(legEarningOf(c), u)],
     ["hypotheses", (c) => hypothesesOps(hypothesesOf(c), u, null)], ["answers", (c) => answersOps(answersOf(c), u, null)],
     ["case-tensions", (c) => caseTensionsOps(caseTensionsOf(c), u, null)], ["following", (c) => followingOps(followingOf(c), u, null)]];
@@ -314,11 +318,11 @@ test("R21 (T33-12; docprofile R36): the content types are registered into docpro
   /* a second registration registers nothing new */
   const n = keys.length;
   registerReaders();
-  assembleStore(storage().ctx, { STORE: { idFromName: (s) => s } });
+  assembleStore(storage().ctx, unstated({ STORE: { idFromName: (/** @type {string} */ s) => s } }));
   assert.equal(doctypes().length, n);
   /* the steps answer in the stated order, generic last */
   assert.deepEqual(registerReaders().map(([m]) => m), ["doctypes", "legistar-reader", "roster-reader", "court-doctypes", "budget-doctypes", "generic"]);
-  assert.equal(registerDoctype({ key: "zz" }).ok, false, "negative control: a type with no detect is refused by the seam");
+  assert.equal(registerDoctype(unstated({ key: "zz" })).ok, false, "negative control: a type with no detect is refused by the seam");
 });
 
 /* N633 (K1730; roster-reader R12): the held rosters of one organisation, seeded as the modules that own them hold them:
@@ -427,7 +431,7 @@ test("R20 (queue R51; K1683): notice-producers is built over the plane's instanc
   const np = noticeProducersOf(x.ctx);
   /* its providers answer: none fails on the plane's host */
   const direct = np.noticeItems({ member: "bob", viewer: "member:bob", now: Date.now(), identity: "member:bob",
-                                  homesOf: () => null, optionsOf: () => [] });
+                                  homesOf: unstated(() => null), optionsOf: () => [] });
   assert.deepEqual(direct.facts.failed ?? [], [], JSON.stringify(direct.facts));
   /* through the door, queue asks the plane's instance */
   /** @type {unknown[]} */

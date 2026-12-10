@@ -12,6 +12,10 @@ import { store } from "./fixture.mjs";
 import { transcriberOf, renderAsked, renderPages, TRANSCRIBE_IMAGE_MAX_BYTES } from "../../../src/store-assembly/transcribe.mjs";
 import { renderPageToPixels } from "../../../../pdf-worker/src/pagepixels.mjs";
 import { renderPictureToPixels, PICTURE_SOURCE_MAX } from "../../../../pdf-worker/src/picturepixels.mjs";
+/* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
+   file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). */
+/** @param v */
+const unstated = (v) => v;
 
 /** An answer, read member by member. @typedef {{readonly [field: string]: unknown}} Answer */
 /** @param {unknown} v @returns {v is Answer} */
@@ -105,8 +109,8 @@ function agentWorker() {
 /** @param {Uint8Array} bytes */
 async function pathFor(bytes) {
   const evidence = bucket(), worker = agentWorker();
-  const env = { STORE: { idFromName: (/** @type {string} */ n) => n }, ACCOUNT_SEAL_SECRET: "a-long-seal-secret-for-the-t44-test", CAPTURES: evidence,
-                AGENT_WORKER: worker };
+  const env = unstated({ STORE: { idFromName: (/** @type {string} */ n) => n }, ACCOUNT_SEAL_SECRET: "a-long-seal-secret-for-the-t44-test", CAPTURES: evidence,
+                AGENT_WORKER: worker });
   const st = await store({ env });
   const d = shaOf(bytes);
   await evidence.put(`bio/captures/${d}`, bytes);
@@ -177,7 +181,7 @@ test("R57 (T44) negative control: a rendered page is posted, and the answer carr
 
 test("R57 (T44; N869): `refused` holds one entry per asked page not sent, in ascending order: the renderer's own key, DECODE_FAILED for a renderer that throws or answers no PNG, IMAGE_TOO_LARGE for a PNG over TRANSCRIBE_IMAGE_MAX_BYTES, `process` only when the renderer's detail names one", async () => {
   const png = (/** @type {number} */ n) => { const b = new Uint8Array(n); b.set([0x89, 0x50, 0x4e, 0x47]); return b; };
-  const render = async (/** @type {Uint8Array} */ bytes, /** @type {number} */ page) => {
+  const render = unstated(async (/** @type {Uint8Array} */ bytes, /** @type {number} */ page) => {
     if (page === 0) return { ok: false, reason: "PAGE_HAS_TEXT_LAYER", why: "w", page };
     if (page === 1) throw new Error("bad");
     if (page === 2) return { ok: true, mediaType: "image/jpeg", bytes: new Uint8Array(10) };
@@ -186,7 +190,7 @@ test("R57 (T44; N869): `refused` holds one entry per asked page not sent, in asc
     if (page === 5) return { ok: false, reason: "NOT_A_PDF" };
     if (page === 6) return { ok: true, mediaType: "image/png", bytes: new Uint8Array(0) };
     return { ok: true, mediaType: "image/png", bytes: png(16) };
-  };
+  });
   const picture = async () => { throw new Error("no picture"); };
   const out = await renderAsked(new Uint8Array(1), [7, 6, 5, 4, 3, 2, 1, 0, 0], render, picture);
   assert.deepEqual(out.refused, [{ page: 0, reason: "PAGE_HAS_TEXT_LAYER" }, { page: 1, reason: "DECODE_FAILED" },
@@ -201,6 +205,6 @@ test("R57 (T44; N869): `refused` holds one entry per asked page not sent, in asc
   const rendered = await renderPages(new Uint8Array(1), [7, 6, 5, 4, 3, 2, 1, 0], render, picture);
   assert.deepEqual(rendered.map((p) => at(p, "page")), [7]);
   /* a picture renderer's refusal after NOT_A_PDF is the picture's, never NOT_A_PDF */
-  const pictured = await renderAsked(new Uint8Array(1), [5], render, async () => ({ ok: false, reason: "NOT_A_PICTURE" }));
+  const pictured = await renderAsked(new Uint8Array(1), [5], render, unstated(async () => ({ ok: false, reason: "NOT_A_PICTURE" })));
   assert.deepEqual(pictured.refused, [{ page: 5, reason: "NOT_A_PICTURE" }]);
 });

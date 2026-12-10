@@ -14,6 +14,10 @@ import { bucketStandIn } from "../case-carriage/fixture.mjs";
 import { sha } from "../provenance/fixture.mjs";
 /** @import { AssemblyHost } from "../../../src/store-assembly/assemble.mjs" */
 /** @import { BucketStandIn } from "../case-carriage/fixture.mjs" */
+/* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
+   file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). */
+/** @param v */
+const unstated = (v) => v;
 
 /** An answer, read member by member. @typedef {{readonly [field: string]: unknown}} Answer */
 /** @param {unknown} v @returns {v is Answer} */
@@ -50,7 +54,7 @@ const receipt = (x, captureSha, via) =>
 async function built({ namespace = null, env = {} } = {}) {
   const st = storage();
   if (namespace) st.ctx.id = { equals: (/** @type {unknown} */ m) => m === namespace, toString: () => namespace };
-  const fullEnv = { STORE: { idFromName: (/** @type {string} */ m) => m }, ...env };
+  const fullEnv = unstated({ STORE: { idFromName: (/** @type {string} */ m) => m }, ...env });
   const s = assembleStore(st.ctx, fullEnv);
   for (const b of st.blocked) await b;
   return { s, ctx: st.ctx, env: fullEnv };

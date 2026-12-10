@@ -23,9 +23,14 @@ import { DECLARED_OPS as ASSEMBLY_DECLARED_OPS } from "../../../src/store-assemb
 /** @import { BucketStandIn } from "../case-carriage/fixture.mjs" */
 /** @import { TestMultipartBucket } from "../record-core/storage.mjs" */
 /** @import { AcquireOpts } from "../../../src/acquisition/index.mjs" */
+/** @import { Fields } from "../../../src/extraction/index.mjs" */
+/* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
+   file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). */
+/** @param v */
+const unstated = (v) => v;
 /** What the test's `readHeld` spy holds: whether the document has a home, what it was asked, and the answer it gives
  *  instead of its owner's (null: the owner's).
- *  @typedef {{home: boolean, asked: unknown[], answer: ((asked: unknown) => unknown) | null}} SpyState */
+ *  @typedef {{home: boolean, asked: unknown[], answer: ((asked: unknown) => Fields) | null}} SpyState */
 
 /** An answer, read member by member. @typedef {{readonly [field: string]: unknown}} Answer */
 /** @param {unknown} v @returns {v is Answer} */
@@ -66,7 +71,7 @@ const wake = (x, at) => pendingOf(x.ctx).consumer().wake(at);
 /** An assembled store over `env` whose `readHeld` is the test's spy, its state held as `state`.
  *  @param {{readonly CAPTURES: BucketStandIn | TestMultipartBucket}} [env] */
 async function world(env = { CAPTURES: bucketStandIn() }) {
-  const x = await store({ env });
+  const x = await store({ env: unstated(env) });
   /** @type {SpyState} */
   const state = { home: false, asked: [], answer: null };
   extractionOf(x.ctx).readHeld = async (a) => { state.asked.push(a); return state.answer ? state.answer(a) : state.home ? await readDone() : await noHome(); };
@@ -223,7 +228,7 @@ test("R64 (R-OLD): a ledger an earlier release wrote (one row for each digest, f
   sql.exec(`INSERT INTO keeps_pending (sha, kind, parts, attempts, registered_at, due_at, last_try, last_why) VALUES (?, 'keep', ?, 5, 100, 999999999999, 200, 'NO_HOME')`, d, JSON.stringify([p]));
   const second = await world();   /* a fresh object over its own storage cannot see it */
   void second;
-  const again = await store({ db: first.db, env: { CAPTURES: bucketStandIn() } });
+  const again = await store({ db: first.db, env: { CAPTURES: unstated(bucketStandIn()) } });
   const [r] = rows(again);
   assert.ok(r, "the old ledger's row is carried over");
   assert.deepEqual([r.sha, r.kind, r.parts, r.attempts, r.final_why, r.detail], [d, "keep", JSON.stringify([p]), 0, null, "{}"]);
@@ -246,7 +251,7 @@ test("R64 B29 (seam, control-plane): the alarm runs a pending render with the `d
   /** @type {OwedRender[]} */
   const calls = [];
   const spy = async (/** @type {OwedRender} */ a) => { calls.push(a); return { ok: true }; };
-  const x = await store({ env: { CAPTURES: bucketStandIn() }, deliver: spy });   /* the assembly is handed `deliver`, as the class hands the door's */
+  const x = await store({ env: { CAPTURES: unstated(bucketStandIn()) }, deliver: spy });   /* the assembly is handed `deliver`, as the class hands the door's */
   /** @type {{opts: AcquireOpts | null | undefined}} the options the alarm handed acquisition's run */
   const handed = { opts: null };
   acquisitionOf(x.ctx).owedRun = async (/** @type {unknown} */ _cap, /** @type {unknown} */ _e, /** @type {AcquireOpts | undefined} */ o) => { handed.opts = o; return owedRunAnswer({ kind: "outstanding" }); };

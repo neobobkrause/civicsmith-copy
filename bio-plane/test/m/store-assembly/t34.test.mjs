@@ -9,6 +9,10 @@ import { store } from "./fixture.mjs";
 import { ratificationWorker } from "../../../src/store-assembly/wiring.mjs";
 import { answersOf } from "../../../src/answers/index.mjs";
 import { retrievalOf } from "../../../src/retrieval/index.mjs";
+/* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
+   file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). */
+/** @param v */
+const unstated = (v) => v;
 
 /** An answer, read member by member. @typedef {{readonly [field: string]: unknown}} Answer */
 /** @param {unknown} v @returns {v is Answer} */
@@ -56,7 +60,7 @@ test("K1868 (2) (queue-producers R38; instance-setup R62): the queue's producers
   assert.equal(again.ok, false, JSON.stringify(again));
   assert.equal(again.reason, "PLACE_ARRIVALS_REGISTERED");
   /* and it is the instance queue reads: a later caller asking for it with other deps gets the same one */
-  assert.equal(queueProducersOf(x.ctx, { docket: {} }), qp);
+  assert.equal(queueProducersOf(x.ctx, { docket: unstated({}) }), qp);
   /* negative control: a bare instance on another storage holds no registration */
   const { storage } = await import("./fixture.mjs");
   assert.equal(queueProducersOf(storage().ctx).registerPlaceArrivals(() => ({ arrivals: [] })).ok, true);

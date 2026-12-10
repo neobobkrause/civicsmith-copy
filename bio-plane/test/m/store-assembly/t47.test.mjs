@@ -20,6 +20,10 @@ import { answersOf } from "../../../src/answers/index.mjs";
 import { draftOnObject } from "../../../src/store-assembly/ask.mjs";
 /** @import { AssemblyEnv } from "../../../src/store-assembly/assemble.mjs" */
 /** @import { FixtureStore } from "./fixture.mjs" */
+/* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
+   file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). */
+/** @param v */
+const unstated = (v) => v;
 
 /** An answer, read member by member. @typedef {{readonly [field: string]: unknown}} Answer */
 /** @param {unknown} v @returns {v is Answer} */
@@ -159,7 +163,7 @@ test("R49 (T47; K3089; answers R35, R30): a grant the draft path minted whose fi
   assert.equal((await c.accountReferenceSet({ member: "member:ann", kind: "apikey", secret: "sk-ant-zz-ann", by: "member:ann" })).ok, true);
   assert.equal((await c.accountUsesSet({ owner: "member:ann", switch: "suggestions", on: true, by: "member:ann" })).ok, true);
   assert.equal(answersOf(x.ctx).ruleServicesSwitch({ on: true, by: "member:ada" }).ok, true);
-  const d = await (await draftOnObject(x.ctx, x.env, { op: "writinghelp", member: "ann", session: SESSION, told: "t", act: "conclude", field: "reason" })).json();
+  const d = await (await draftOnObject(x.ctx, unstated(x.env), { op: "writinghelp", member: "ann", session: SESSION, told: "t", act: "conclude", field: "reason" })).json();
   const grant = at(d, "grant");
   assert.ok(typeof grant === "string", JSON.stringify(d));
   assert.match(grant, /^[0-9a-f]{64}$/, JSON.stringify(d));

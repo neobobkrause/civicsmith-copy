@@ -26,6 +26,10 @@ import { caseImportOf, caseImportOps, CASE_IMPORT_TABLES } from "../../../src/ca
 /** @import { BasisVersions } from "../../../src/basis-versions/index.mjs" */
 /** @import { Reevaluation } from "../../../src/reevaluation/index.mjs" */
 /** @import { CaseCarriage } from "../../../src/case-carriage/index.mjs" */
+/* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
+   file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). */
+/** @param v */
+const unstated = (v) => v;
 
 /** An answer, read member by member. @typedef {{readonly [field: string]: unknown}} Answer */
 /** @param {unknown} v @returns {v is Answer} */
@@ -82,7 +86,7 @@ test("R14: accepted-work's instance is made before inquiry's factory, on the pla
   const seen = [];
   const was = promotion.registerStep.bind(promotion);
   promotion.registerStep = (m, s) => { seen.push(m); return was(m, s); };
-  assembleStore(st.ctx, { STORE: { idFromName: (n) => n } });
+  assembleStore(st.ctx, unstated({ STORE: { idFromName: (/** @type {string} */ n) => n } }));
   for (const p of st.blocked) await p;
   const at = (/** @type {string} */ m) => { const i = seen.indexOf(m); assert.notEqual(i, -1, `${m} registered: ${seen.join()}`); return i; };
   assert.ok(at("accepted-work") < at("inquiry"), "accepted-work's check before inquiry's factory registers its step");
@@ -113,7 +117,7 @@ test("R14: one instance per host is handed to strength, basis-versions, reevalua
   const readers = [["strength", strengthOf(x.ctx)], ["basis-versions", basisVersionsOf(x.ctx)],
                    ["reevaluation", reevaluationOf(x.ctx)], ["publication (case-carriage)", caseCarriageOf(x.ctx)]];
   for (const [name, r] of readers) {
-    const reads = must(r.acceptedWork, `${name}'s accepted work`);
+    const reads = unstated(must(r.acceptedWork, `${name}'s accepted work`));
     assert.equal(reads.acceptedFinding({ ref: REF, edition: 1, viewer: "member:nobody" }), null, name);
     assert.deepEqual(codes(reads.acceptedLegRefusals({ legs: [LEG], viewer: "member:nobody" })),
                      ["IMPORTED_NOT_ACCEPTED"], name);

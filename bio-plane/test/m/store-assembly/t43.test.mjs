@@ -30,6 +30,10 @@ import { pageRefusal } from "../../../../pdf-worker/test/pdf-pixels-fixtures.mjs
 /** An answer, read member by member. @typedef {{readonly [field: string]: unknown}} Answer */
 /** @param {unknown} v @returns {v is Answer} */
 const isAnswer = (v) => v !== null && typeof v === "object";
+/* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
+   file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). */
+/** @param v */
+const unstated = (v) => v;
 /** The value at `path` in an answer, member by member; undefined where a step is no object.
  *  @param {unknown} v @param {...(string | number)} path @returns {unknown} */
 const at = (v, ...path) => {
@@ -144,13 +148,13 @@ test("R57 (T43; N853b): the picture renderer's refusals, and a throw, leave the 
   const big = new Uint8Array(TRANSCRIBE_IMAGE_MAX_BYTES + 1); big.set(PNG_SIG);
   for (const picture of [async () => ({ ok: false, reason: "IMAGE_TOO_LARGE" }), async () => { throw new Error("x"); },
                          async () => ({ ok: true, mediaType: "image/png", bytes: big })])
-    assert.deepEqual(await renderPages(PHOTO, [0], renderPageToPixels, picture), []);
+    assert.deepEqual(await renderPages(PHOTO, [0], renderPageToPixels, unstated(picture)), []);
   /* another refusal of the page renderer is answered as before: no picture asked */
   let pictured = 0;
   /** @param {Uint8Array | ArrayBuffer | PageSource} b @param {number} page @param {PictureOptions} [opts] */
   const count = async (b, page, opts) => { pictured++; return renderPictureToPixels(b, page, opts); };
   const refuse = async () => pageRefusal("PAGE_HAS_TEXT_LAYER");
-  assert.deepEqual(await renderPages(PHOTO, [0], refuse, count), []);
+  assert.deepEqual(await renderPages(PHOTO, [0], unstated(refuse), count), []);
   assert.equal(pictured, 0);
   /* control: a PDF page renders as before, byte for byte, the picture renderer never asked */
   /** @type {List} the pages rendered, read member by member */
@@ -197,7 +201,7 @@ function agentWorker() {
 /** @param {Uint8Array} bytes @param {AgentWorkerStandIn} worker */
 async function planeHolding(bytes, worker) {
   const evidence = bucket();
-  const env = { ACCOUNT_SEAL_SECRET: "a-long-seal-secret-for-the-t43-test", CAPTURES: evidence, AGENT_WORKER: worker };
+  const env = { ACCOUNT_SEAL_SECRET: "a-long-seal-secret-for-the-t43-test", CAPTURES: unstated(evidence), AGENT_WORKER: worker };
   /* R50 (T46): the set ai-runs is built with */
   const { s, ctx } = await store({ env, before: (c) => assistantGateOf(c, { testSet: ONE_MATTER }) });
   const sql = ctx.storage.sql;

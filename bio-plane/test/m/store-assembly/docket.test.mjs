@@ -15,6 +15,10 @@ import { docketOf, docketOps, DOCKET_TABLES } from "../../../src/docket/index.mj
 import { CASE_CARRIAGE_MARK_TABLES, CASE_CARRIAGE_DOCUMENT_TABLES } from "../../../src/case-carriage/index.mjs";
 /** @import { AssemblyHost } from "../../../src/store-assembly/assemble.mjs" */
 /** @import { RecordCore } from "../../../src/record-core/index.mjs" */
+/* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
+   file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). */
+/** @param v */
+const unstated = (v) => v;
 
 /** An answer read member by member. @typedef {{readonly [member: string]: unknown}} Fields */
 /** @param {unknown} v @returns {v is Fields} */
@@ -135,7 +139,7 @@ const mask = (text) => text.replace(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z/g, 
 
 test("R13, R6: every op of docket's map is in the route map and answers through control-plane's door what its own map answers called directly", async () => {
   const u = new URL("http://do/");
-  const ops = Object.keys(docketOps(null, u, null));
+  const ops = Object.keys(docketOps(unstated(null), u, null));
   assert.ok(ops.length > 0 && ops.every((op) => Object.hasOwn(OPS, op)), "docket's map holds only ops op-declarations declares");
   const x = await store(), twin = await store();
   const map = Object.keys(x.s.routes(u, null));
@@ -159,7 +163,7 @@ test("R13: queue is handed the plane's docket, so op=queue through the door asks
                           VALUES ('bob', 'Cover bob', 'h_bob', 'member', 'active', '["contribute"]', 't', 't')`);
   /** @type {Array<{case?: unknown, viewer?: unknown} | undefined>} */
   const asked = [];
-  docketOf(x.ctx).coreDue = (/** @type {{case?: unknown, viewer?: unknown} | undefined} */ a) => { asked.push(a); return { ok: true, cases: [] }; };
+  docketOf(x.ctx).coreDue = (/** @type {{case?: unknown, viewer?: unknown} | undefined} */ a) => { asked.push(a); return unstated({ ok: true, cases: [] }); };
   const r = await (await x.fetch("/queue?member=bob&viewer=member:bob")).json();
   assert.equal(fields(r).ok, true, JSON.stringify(r));
   assert.ok(asked.length >= 1, "the plane's docket was asked for the core due");

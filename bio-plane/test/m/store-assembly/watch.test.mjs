@@ -20,6 +20,10 @@ import { NS_DOCKET, docketStatement } from "../../../src/sshsig.mjs";
 import { signSshsig } from "../../../scripts/sign-sshsig.mjs";
 /** @import { ImportedCaseAnswer } from "../../../src/case-import/index.mjs" */
 /** @import { CadenceTickAnswer } from "../../../src/monitoring/index.mjs" */
+/* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
+   file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). */
+/** @param v */
+const unstated = (v) => v;
 
 /** a value the test reads on; absent, it throws a TypeError, as reading a member of it would
  *  @template T @param {T | null | undefined} v @param {string} what @returns {T} */
@@ -140,7 +144,7 @@ test("R19: queue is handed the plane's case-import, so the producers it reads an
   /* the queue's producers: one per storage, the instance the plane's queue builds and reads (queue-producers R8) */
   queueOf(x.ctx);
   const items = (/** @type {string} */ who) => queueProducersOf(x.ctx).feedItems({ member: who, viewer: `member:${who}`, now: NOW,
-    homesOf: () => new Map(), optionsOf: () => [] }).items.filter((i) => String(i.id).includes(a.import)).map((i) => [i.id, i.kind]).sort();
+    homesOf: unstated(() => new Map()), optionsOf: () => [] }).items.filter((i) => String(i.id).includes(a.import)).map((i) => [i.id, i.kind]).sort();
   /* negative control: before a watch is read, nothing of the import reaches anyone */
   assert.deepEqual(items("alice"), []);
   await x.fetch(`/importwatch?by=${ALICE}&viewer=${ALICE}&import=${a.import}&publisher=${encodeURIComponent(PUB)}`,

@@ -42,6 +42,10 @@ import { wizardScriptsOps } from "../../../src/wizard-scripts/index.mjs";
 import { fileSafetyOps } from "../../../src/file-safety/index.mjs";
 import { caseCarriageOps } from "../../../src/case-carriage/index.mjs";
 /** @import { OpSpec, OpFamily, OpKind, Stamp } from "../../../src/op-declarations/index.mjs" */
+/* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
+   file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). */
+/** @param v */
+const unstated = (v) => v;
 /** @typedef {{readonly [field: string]: unknown}} Body  a request's body, as the test writes it */
 /**
  * @typedef {(svc: never, url: URL, body: never, env: never, h: never) => object} OpsMap
@@ -87,10 +91,10 @@ const both = (op) => SESSION_OPS.member.has(op) && SESSION_OPS.admin.has(op);
 const MAPS = { events: eventsOps, lines: linesOps, money: moneyOps, "money-checks": moneyChecksOps, duties: dutiesOps,
   people: peopleOps, explore: exploreOps, hypotheses: hypothesesOps, calculations: calculationsOps, workbooks: workbooksOps,
   answers: answersOps, following: followingOps, standards: standardsOps, credentials: credentialsOps, sources: sourcesOps,
-  entities: entitiesOps, "ai-runs": aiRunsOps, inquiry: inquiryOps, "corpus-export": corpusExportOps,
+  entities: entitiesOps, "ai-runs": aiRunsOps, inquiry: inquiryOps, "corpus-export": unstated(corpusExportOps),
   /* T48 (R103 of actions; R68): the plane spreads `actionRecordsOps` beside `actionsOps`, and `aiAccountsOps` serves
      the 24 ops that moved from credentials */
-  actions: (a, url, body, ...rest) => ({ ...actionsOps(a, url, body, ...rest), ...actionRecordsOps(a, url, body, ...rest) }),
+  actions: (a, url, body) => ({ ...actionsOps(a, url, body), ...actionRecordsOps(a, url, body) }),
   "ai-accounts": aiAccountsOps,
   "action-clocks": actionClocksOps, "capture-requests": captureRequestsOps, membership: membershipOps, tasks: tasksOps,
   publication: publicationOps, "wizard-scripts": wizardScriptsOps,

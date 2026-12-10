@@ -17,6 +17,10 @@ import { reviewOf } from "../../../src/review/index.mjs";
 import { projectRosterOf, projectRosterOps, PROJECT_ROSTER_TABLES } from "../../../src/project-roster/index.mjs";
 
 /** @import { FixtureStore } from "./fixture.mjs" */
+/* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
+   file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). */
+/** @param v */
+const unstated = (v) => v;
 
 /** An answer, read member by member. @typedef {{readonly [field: string]: unknown}} Answer */
 /** @param {unknown} v @returns {v is Answer} */
@@ -109,7 +113,7 @@ test("R6, R97, R36 (T38-26; N783; T47 N972): project-roster's whole ops map is r
   const names = MODULE_MAPS.map(([mod]) => mod);
   assert.equal(names.indexOf("project-roster"), names.indexOf("membership") + 1, "directly after membership's map");
   /* R41 (T50; K3268, K3729): the ops are read from project-roster's own map, never hand-listed here; T50's three are in it */
-  const OPS = Object.keys(projectRosterOps(projectRosterOf(x.ctx), u, null, x.env));
+  const OPS = Object.keys(projectRosterOps(projectRosterOf(x.ctx), u, null, unstated(x.env)));
   for (const op of ["projectstakeset", "projectstake", "projectownersgone"]) assert.ok(OPS.includes(op), `${op} is project-roster's`);
   const membership = MODULE_MAPS.find(([mod]) => mod === "membership");
   assert.ok(membership, "membership's map is listed");
