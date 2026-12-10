@@ -33,10 +33,23 @@ const INDEX = join(MEMBER, "src/index.mjs");
 const STEPS_DRIVE = join(MEMBER, "..", "agent-steps", "src/drive.mjs");
 const CASCADE = join(MEMBER, "src/cascade.mjs");
 
+/** @param {Buffer} b */
 const sha = (b) => createHash("sha256").update(b).digest("hex");
 const FLOOR = 200;
 mkdirSync(PEN, { recursive: true });
 
+/**
+ * One run of the suite: its exit status, its printed tally (-1 where it printed none) and its output.
+ * @typedef {Object} SuiteRun
+ * @property {number | null} status
+ * @property {number} pass
+ * @property {number} fail
+ * @property {string} out
+ */
+/** What an arm declares: what must fail and what must not. @typedef {{ mustFail: string, mustNot: string }} Declared */
+/** @typedef {{ label: string, run: () => SuiteRun }} Arm */
+
+/** @returns {SuiteRun} */
 function runSuite() {
   const r = spawnSync("node", [SUITE], { cwd: MEMBER, encoding: "utf8" });
   const out = (r.stdout || "") + (r.stderr || "");
@@ -48,6 +61,13 @@ function runSuite() {
 /* Arm by EXACT-STRING replacement, snapshotted and restored with both proofs.
    A replacement that matches nothing THROWS — an arm that armed nothing and
    ran green would read as a defence holding. */
+/**
+ * @param {string} file
+ * @param {string} from
+ * @param {string} to
+ * @param {() => SuiteRun} body
+ * @returns {SuiteRun}
+ */
 function withReplaced(file, from, to, body) {
   const before = readFileSync(file);
   if (before.length < FLOOR) throw new Error(`refusing to arm ${file}: below the byte floor`);
@@ -65,8 +85,13 @@ function withReplaced(file, from, to, body) {
   }
 }
 
+/** @param {string} out */
 const failingLabels = (out) =>
   out.split("\n").filter((l) => l.trim().startsWith("FAIL ")).map((l) => l.trim().slice(5).trim());
+/**
+ * @param {SuiteRun} r
+ * @param {Declared} declared
+ */
 const report = (r, { mustFail, mustNot }) => {
   console.log(`  -> ${r.pass} pass, ${r.fail} fail, exit ${r.status}`);
   console.log(`     MUST FAIL : ${mustFail}`);
@@ -76,6 +101,7 @@ const report = (r, { mustFail, mustNot }) => {
   return r;
 };
 
+/** @type {Record<string, Arm>} */
 const ARMS = {
   baseline: {
     label: "nothing armed — what distinguishes four-arms-working from four-arms-broken, and arm (4): every fixture here is legitimate traffic",
