@@ -21,7 +21,8 @@ export const request = Object.freeze({
     const l = view.data.projects;
     const rows = l && l.state === "ok" && l.value && Array.isArray(l.value.bundles) ? l.value.bundles : [];
     const hit = rows.find(function (b) { return b.bundle_id === id; });
-    return hit ? { project: { id: id, title: hit.title || id } } : {};
+    if (hit) return { project: { id: id, title: hit.title || id } };
+    return {};
   },
 
   reads: function (view) {
