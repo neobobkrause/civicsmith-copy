@@ -60,14 +60,19 @@ test("R20: presentedCredential reads the token from an exact `Authorization: Bea
   assert.deepEqual(P({ body: { secret: S }, url: urlOf({ secret: QS }) }), { token: null, secret: S, inAddress: true });
   assert.deepEqual(P({ req: hdr(`Bearer ${T}`), url: urlOf({ secret: QS }) }), { token: T, secret: null, inAddress: true });
   assert.deepEqual(P({ body: { secret: 9 }, url: urlOf({}) }), { token: null, secret: null, inAddress: false });
-  /* never throws: the hostile parts below are of forms `presentedCredential`'s stated request does not take (a `headers`
-     or a `searchParams` that throws), though its code reads them guarded; so they are handed it unstated until admission
-     states the request its code accepts */
-  const presentUnstated = (o) => A.presentedCredential(o);
-  const hostile = { get headers() { throw new Error("x"); } };
-  for (const o of [undefined, {}, { req: hostile }, { req: { headers: {} } }, { url: {} }, { url: { get searchParams() { throw new Error("y"); } } },
-                   { req: { headers: { get() { throw new Error("z"); } } }, body: { token: T } }])
-    assert.doesNotThrow(() => presentUnstated(o));
+  /* never throws: the hostile parts below (a `headers`, a `searchParams` or a `get` that throws) are of the forms
+     `presentedCredential`'s stated request takes, since a member that throws when read never hands back a value of
+     another kind (`never`, as `boom` answers); its code reads them guarded */
+  /** @param {string} m @returns {never} */
+  const boom = (m) => { throw new Error(m); };
+  /** @type {RequestLike} */
+  const hostile = { get headers() { return boom("x"); } };
+  /** @type {(Held | undefined)[]} */
+  const hostileParts = [undefined, {}, { req: hostile }, { req: { headers: {} } }, { url: {} },
+                        { url: { get searchParams() { return boom("y"); } } },
+                        { req: { headers: { get() { throw new Error("z"); } } }, body: { token: T } }];
+  for (const o of hostileParts)
+    assert.doesNotThrow(() => P(o));
   assert.deepEqual(P(), { token: null, secret: null, inAddress: false });
   assert.equal(P({ req: { headers: { get() { throw new Error("z"); } } }, body: { token: T } }).token, T);
   assert.equal(A.CREDENTIAL_IN_ADDRESS, "CREDENTIAL_IN_ADDRESS");
@@ -143,10 +148,9 @@ test("R10 (K1934 (5); credentials R42): an ai caller whose credential is answere
   /* negative controls: live (expired false, or the field absent as before credentials R42) is admitted */
   assert.equal((await gate(env, { op: "promote", token: live })).caller?.cls, "ai");
   assert.deepEqual(A.aiTaskScope(cred({ principal: "member:ann" }), "index", OPS.index), { ok: true, viewer: "member:ann" });
-  /* a credential whose `expired` is not a boolean, on purpose: the credential's stated kind (the harness's fields, and
-     AiCredential) takes a boolean only, though admission's code refuses only `true`; so its fields are handed unstated */
-  const credUnstated = (fields) => cred(fields);
-  assert.deepEqual(A.aiTaskScope(credUnstated({ principal: "member:ann", expired: "yes" }), "index", OPS.index), { ok: true, viewer: "member:ann" },
+  /* a credential whose `expired` is not a boolean, on purpose: admission's code refuses only `true`, and its stated
+     credential (AiCredential, and the harness's fields) says so */
+  assert.deepEqual(A.aiTaskScope(cred({ principal: "member:ann", expired: "yes" }), "index", OPS.index), { ok: true, viewer: "member:ann" },
                    "only expired: true, as credentials answers it, refuses");
 });
 
@@ -264,13 +268,11 @@ test("R22 (T36: written through credentials' securitycount, its R50): securityTa
     assert.ok(invite);
     assert.deepEqual(await A.securityTally({ op: invite.op, answer: invite.answer, presented: invite.presented, req: new Request("https://plane.example/api") }),
                      { kind: "credential", country: null });
-    /* a value standing for a request, whose `cf` throws: `securityTally`'s stated request (RequestOrNot) has no `cf`, though
-       its code reads one through `countryOf`, which takes any value; so this call is left unstated until admission states
-       the request it takes as `countryOf` does */
+    /* a value standing for a request, whose `cf` throws: `securityTally` takes any value as its request, as `countryOf`
+       does, which alone reads it */
     /** @type {{readonly cf: unknown}} */
     const cfThrows = { get cf() { throw new Error("x"); } };
-    const tallyUnstated = (asked) => A.securityTally(asked);
-    assert.deepEqual(await tallyUnstated({ op: invite.op, answer: invite.answer, presented: invite.presented, req: cfThrows }),
+    assert.deepEqual(await A.securityTally({ op: invite.op, answer: invite.answer, presented: invite.presented, req: cfThrows }),
                      { kind: "credential", country: null });
     /** @type {({op?: unknown, answer?: unknown, presented?: unknown, req?: RequestOrNot, env?: WorkerEnv | null, doAnswer?: DoAnswer | null}
      *    | undefined)[]} malformed asks, each answered null */

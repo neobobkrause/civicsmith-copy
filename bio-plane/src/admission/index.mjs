@@ -115,11 +115,16 @@ import { ADMISSION_CHECKS, NAMESPACE_CHECKS, AI_SCOPE_CHECKS, OPERATOR_FENCE_CHE
  * @property {boolean} [revoked]
  * @property {string | null} [revokedAt]
  * @property {string | null} [revokedBy]
- * @property {boolean} [expired]
+ * @property {unknown} [expired] credentials answers a boolean; only `true` is read as expired, any other value as live
  * @property {string | null} [expiresAt]
  * @property {string | null} [confinedTo]
  * @property {string | null} [run] the run it was minted for, when one
  * @property {string | null} [project] the project it was minted in, when one
+ */
+/**
+ * R2: what `confinedNamespaceGate` reads of an agent credential's row (every `AiCredential` is one): its confinement, and
+ * its id when it may be confined to `scratch`. A row confined to no namespace, or to `bio`, need carry no id.
+ * @typedef {{readonly confinedTo?: string | null, readonly tokenId: string} | {readonly confinedTo?: "bio" | null}} ConfinementRow
  */
 /** R30: what an agent credential's viewer is spelled from. @typedef {{readonly principal: string, readonly project?: string | null}} AiViewerSource */
 /**
@@ -209,9 +214,10 @@ import { ADMISSION_CHECKS, NAMESPACE_CHECKS, AI_SCOPE_CHECKS, OPERATOR_FENCE_CHE
 /** @typedef {RefusalHead<"CLASS_FORBIDDEN"> & {error: string, op: string, cls: CallerClass}} ClassForbidden */
 /** @typedef {RefusalHead<"SCOPE_REFUSED"> & {error: string, tokenClass: CallerClass}} ScopeRefused */
 /**
- * R29: membership's NOT_AN_ADMIN, relayed as `notAnAdmin` gives it; stated here by its head and `detail` only, as
+ * R29: membership's NOT_AN_ADMIN, relayed as `notAnAdmin` gives it; stated here by its head, `by` (the stamped caller
+ * as membership gives it back, null when none; this module hands it the session's member) and `detail` only, as
  * membership's interface exports no kind for it.
- * @typedef {RefusalHead<"NOT_AN_ADMIN"> & {detail: string}} NotAnAdminRelayed
+ * @typedef {RefusalHead<"NOT_AN_ADMIN"> & {by: unknown, detail: string}} NotAnAdminRelayed
  */
 /**
  * R5–R11, R24, R25, R29: every refusal `admit` answers: its own, the session gate's, the agent gate's, credentials'
@@ -378,7 +384,7 @@ export function queryGate(url, op, credential = null) {
        a bio-pinned public op then meets R3, which is why R2 runs first.
    NOT CONFINED, AND MEASURED SO: the credential's own row and a session are read from `bio` (resolving who a caller is
    is not addressing the record's content), and the four binding classes have no row to carry the property. */
-/** @param {URL} url @param {AiCredential | null | undefined} cred @returns {GateRefusal<NamespaceConfined> | null} */
+/** @param {URL} url @param {ConfinementRow | null | undefined} cred @returns {GateRefusal<NamespaceConfined> | null} */
 export function confinedNamespaceGate(url, cred) {
   if (!cred || cred.confinedTo !== SCRATCH) return null;
   if (url.searchParams.has("store") && url.searchParams.get("store") !== SCRATCH) {
@@ -1582,8 +1588,9 @@ export function securityKindOf({ op = null, answer = null, presented = null } = 
    counted, or `null` for a refusal not counted; a count that cannot be written is dropped (named in the log by
    correlation id only), it never throws and never changes the refusal. */
 /**
- * @param {{op?: unknown, answer?: unknown, presented?: unknown, req?: RequestOrNot, env?: WorkerEnv | null,
- *   doAnswer?: DoAnswer | null}} [refused] as `securityKindOf`'s, and the request, the Worker's env and the door's reader
+ * @param {{op?: unknown, answer?: unknown, presented?: unknown, req?: unknown, env?: WorkerEnv | null,
+ *   doAnswer?: DoAnswer | null}} [refused] as `securityKindOf`'s, and the request (any value: it is read only by
+ *   `countryOf`), the Worker's env and the door's reader
  * @returns {Promise<SecurityCount | null>}
  */
 export async function securityTally({ op = null, answer = null, presented = null, req = null, env = null, doAnswer = null } = {}) {

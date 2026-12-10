@@ -8,7 +8,7 @@ import { DatabaseSync } from "node:sqlite";
 /** @import { AdmissionEnv, AiCredential, AiPresented, Caller, DoAnswer, GateRefusal, GatedSpec, PresentedCredential, SessionTables,
  *    Silence, StoreRead, StoreResult, NamespaceUnknown, NamespacePinned, NamespaceConfined, CredentialInAddress, AdmitRefusal,
  *    OperatorTokenCannotGovern, GroupIdentityNeedsSession } from "../../../src/admission/index.mjs" */
-/** @import { TableDeclarer } from "../../../src/admission/window.mjs" */
+/** @import { AdmissionWindow, TableDeclarer } from "../../../src/admission/window.mjs" */
 /** @import { DoorbellContext, DoorbellEnv, DoorbellSql, DoorbellStorage } from "../../../src/doorbell/index.mjs" */
 /** @import { TableEntry } from "../../../src/record-core/index.mjs" */
 const { doorbellOf } = await import("../../../src/doorbell/index.mjs");
@@ -176,7 +176,7 @@ export const member = (id, caps = []) => ({ role: `member:${id}`, capabilities: 
  * @property {boolean} [revoked]
  * @property {string | null} [revokedAt]
  * @property {string | null} [revokedBy]
- * @property {boolean} [expired]
+ * @property {unknown} [expired] as `AiCredential`'s: only `true` is expired
  * @property {string | null} [expiresAt]
  * @property {string | null} [confinedTo]
  * @property {string | null} [run]
@@ -438,8 +438,8 @@ export function storeWorld({ env = {}, flushMs } = {}) {
  * @property {SessionRows} [sessions]
  * @property {CredentialRows} [creds]
  */
-/** The Worker's env, whose store answers `doorwindow` through the store side's own map (as `store-door` would). `w` is
- *  `storeWorld`'s answer, whose window's kind `window.mjs` does not export, so it stays unstated.
+/** The Worker's env, whose store answers `doorwindow` through the store side's own map (as `store-door` would).
+ *  @param {{readonly a: AdmissionWindow}} w `storeWorld`'s answer: its window
  *  @param {BridgeAsk} [asked] */
 export function bridged(w, asked = {}) {
   const { answer = null, env = {}, sessions = {}, creds = {} } = asked;

@@ -105,6 +105,11 @@ const instances = new WeakMap();
  */
 export const WINDOW_FLUSH_MS = 5000;
 
+/**
+ * A storage's window, as `admissionOf` answers it and `admissionOps` takes it: the kind of the class below, named so
+ * that its users may state it (the class itself is not exported).
+ * @typedef {DoorWindow} AdmissionWindow
+ */
 /** A storage's window: its counts in memory, written to its two tables at most every `flushMs`. */
 class DoorWindow {
   /** @param {{storage: DoorbellStorage, fingerprint: Fingerprint, flushMs?: number}} parts */

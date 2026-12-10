@@ -7,6 +7,7 @@ import { word } from "../../../src/setup-words/index.mjs";
 import { A, O, W, doAnswer, refused, storeWorld, bridged, hex64, aik, cred, sha, founder, member } from "./harness.mjs";
 /** @import { BridgeAsk, SessionRows, StoreAnswer, StoreCall, TestEnv } from "./harness.mjs" */
 /** @import { AdmissionEnv, PresentedCredential } from "../../../src/admission/index.mjs" */
+/** @import { AdmissionWindow } from "../../../src/admission/window.mjs" */
 
 const { OPS } = O;
 const T0 = Date.UTC(2026, 9, 7, 12, 0, 0);   /* a bucket's start */
@@ -28,9 +29,8 @@ const reqOf = ({ address = SRC, token, query = "" } = {}) => {
 };
 /** A stored row, each column read as what it is. @typedef {{readonly [column: string]: unknown}} Row */
 /**
- * What `sessionRows` reads of `storeWorld`'s answer (whose window's kind `window.mjs` does not export): the window, to
- * write its counts, and the database.
- * @typedef {{readonly a: {readonly flush: () => void}, readonly sql: {readonly exec: (q: string, ...a: unknown[]) => Row[]}}} Stored
+ * What `sessionRows` reads of `storeWorld`'s answer: the window, to write its counts, and the database.
+ * @typedef {{readonly a: AdmissionWindow, readonly sql: {readonly exec: (q: string, ...a: unknown[]) => Row[]}}} Stored
  */
 /** @param {Stored} w @returns {Row[]} */
 const sessionRows = (w) => (w.a.flush(), w.sql.exec(`SELECT * FROM ${W.SESSION_WINDOW_TABLE} ORDER BY session, bucket`));

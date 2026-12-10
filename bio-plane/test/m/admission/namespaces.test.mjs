@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { A, O, world, gate, urlOf, refused } from "./harness.mjs";
 /** @import { QueryParams } from "./harness.mjs" */
+/** @import { ConfinementRow } from "../../../src/admission/index.mjs" */
 
 const { OPS } = O;
 const PUBLIC = Object.keys(OPS).filter((k) => OPS[k].classes === null);
@@ -47,13 +48,12 @@ test("R2: an ai credential minted confined to scratch is refused 403 NAMESPACE_C
   /* negative controls: scratch named is admitted; an unconfined credential and no credential are untouched */
   assert.equal((await gate(env, { op: "index", token: K.confined, params: { store: "scratch" } })).caller?.storeName, "scratch");
   assert.equal((await gate(env, { op: "index", token: K.ann, params: { store: "bio" } })).caller?.storeName, "bio");
-  /* The gate states its credential as the whole agent row (`AiCredential`), which these partial rows are not; they are
-     handed on unstated until it states the members it reads. */
-  /** @param {URL} u */
-  const confinedGate = (u, c) => A.confinedNamespaceGate(u, c);
-  for (const c of [null, undefined, { confinedTo: null }, { confinedTo: "bio" }]) {
+  /* partial rows, of the members the gate reads (`ConfinementRow`): one confined to no namespace, or to bio, needs no id */
+  /** @type {(ConfinementRow | null | undefined)[]} */
+  const rows = [null, undefined, { confinedTo: null }, { confinedTo: "bio" }];
+  for (const c of rows) {
     const u = urlOf({ store: "bio" });
-    assert.equal(confinedGate(u, c), null);
+    assert.equal(A.confinedNamespaceGate(u, c), null);
     assert.equal(u.searchParams.get("store"), "bio");
   }
 });
