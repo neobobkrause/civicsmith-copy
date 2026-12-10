@@ -26,8 +26,8 @@ import { deliverOwedRender } from "../control-plane/index.mjs";
 
 /* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
    file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). Here: a caller's RPC arguments, which
-   the class hands on as they came, to `store-assembly`'s ask (whose `AskArgs` it states outside its interface files, with
-   `member` always named) and to ai-runs' `dispatchMemberRun` (which states each member's kind, where the class passes on what it was
+   the class hands on as they came, to `store-assembly`'s ask and draft (whose `AskArgs` and `DraftArgs` it states
+   outside its interface files, `member` always named) and to ai-runs' `dispatchMemberRun` (which states each member's kind, where the class passes on what it was
    handed); and the route map's read, which store-assembly states answers `unknown`, handed to its own `draftOnObject`,
    which states a read answers its `ReadAnswer`. Each waits on store-assembly, or on ai-runs. */
 /** @param v */
@@ -87,7 +87,7 @@ export class Store extends DurableObject {
   /** @param {unknown} args the draft, as the door sent it @returns {Promise<Response>} */
   async draft(args) {
     if (this.#retired) return retiredAnswer();
-    return draftOnObject(this.ctx, this.env, args || {}, { read: (op, params) => unstated(assembledOf(this.#assembled).read(op, params)) });
+    return draftOnObject(this.ctx, this.env, unstated(args || {}), { read: (op, params) => unstated(assembledOf(this.#assembled).read(op, params)) });
   }
 
   /* R40 (T46; K2999; control-plane R77), R46 (T47; N955; ai-runs R18, credentials R63): a member's own run's segment

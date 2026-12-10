@@ -49,8 +49,8 @@ import { storeStub } from "../store-place.mjs";
  *  interface, and public-read, affordances, capture and control-plane state none; it waits on store-assembly,
  *  ratification, public-read, affordances, capture and control-plane. @typedef {*} PlaneEnv */
 /** @typedef {*} PlaneStub the store's stub, as `PlaneEnv` says */
-/** The `ai` credential the door admitted, as the hooks read it: its principal and token. @typedef {{readonly principal: string,
- *  readonly tokenId: string}} AiCredential */
+/** The `ai` credential the door admitted, as the hooks read it: its principal and token. @typedef {{principal: string,
+ *  tokenId: string}} AiCredential */
 /** What control-plane's door hands the public hook (control-plane R1–R25; admission R20, R21).
  *  @typedef {Object} PublicHookArgs
  *  @property {Request} req @property {URL} url @property {PlaneEnv} env @property {string} op @property {PlaneStub} stub

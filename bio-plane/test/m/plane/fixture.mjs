@@ -132,7 +132,7 @@ export async function store({ db, env: extra, before = null, retired = false } =
     if (typeof map[op] !== "function") throw new TypeError(`map[op] is not a function`);
     return JSON.parse(JSON.stringify(await map[op]() ?? null));
   };
-  /** @param {string} path @param {{method?: string, headers?: Headers | {[name: string]: string}, body?: NodeBodyInit}} [init] */
+  /** @param {string} path @param {{method?: string, headers?: Headers | {[name: string]: string}, body?: NodeBodyInit, signal?: AbortSignal, redirect?: string}} [init] */
   const fetch = async (path, init) => s.fetch(new Request("http://do" + path, init));
   return { s, ctx: st.ctx, db: st.db, env, routes, call, fetch };
 }
