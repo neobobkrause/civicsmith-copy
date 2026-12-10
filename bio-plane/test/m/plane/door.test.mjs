@@ -12,10 +12,40 @@ const { translationsOf, translationsOps } = await import("../../../src/translati
 const D = await import("../../../src/store-door/dispatch.mjs");
 const { Store } = await import("../../../src/plane/store.mjs");
 const S = await import("../../../src/setup.mjs");
+/** @import { PlaneHost, PlaneEnv } from "../../../src/plane/store.mjs" */
 
+/* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
+   file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). Here: the null an op map is built over
+   to list its op names (`instanceSetupOps`, `translationsOps`, `queueOps`, `tasksOps` state their instance always given;
+   waits on instance-setup, translations, queue and tasks); an op map read by an op name the test drives, which the maps'
+   stated kinds do not index (waits on instance-setup and translations); and the table of queue's, tasks' and affordances'
+   op maps and instances, each over its own stated host kind, which no one row kind takes (waits on queue, tasks and
+   affordances). The test's Durable Object state is a stand-in over node:sqlite, stated as the state the Store takes
+   (`PlaneHost`, which store-assembly leaves unstated). */
+/** @param v */
+const unstated = (v) => v;
+/** A member read off a value as the language reads it: of undefined or null it throws a `TypeError`, as reading a member
+ *  of either did; of any other value it is that member, or undefined. @param {unknown} v @param {...string} path @returns {unknown} */
+const field = (v, ...path) => {
+  let x = v;
+  for (const k of path) {
+    if (x === undefined || x === null) throw new TypeError(`Cannot read properties of ${x} (reading '${k}')`);
+    x = /** @type {{readonly [member: string]: unknown}} a value read by member */ (Object(x))[k];
+  }
+  return x;
+};
+/** A value the test's own assertions guarantee present: absent, it throws a `TypeError`.
+ *  @template T @param {T | undefined} v @param {string} what @returns {T} */
+const must = (v, what) => { if (v === undefined) throw new TypeError(`${what} is undefined`); return v; };
+
+/** A value as node:sqlite binds and reads it. @typedef {null | number | bigint | string | Uint8Array} SqlValue */
+/** A row as node:sqlite reads it. @typedef {{[column: string]: SqlValue}} Row */
+/** @param {SqlValue | boolean | undefined} v @returns {SqlValue} */
 const bind = (v) => (v === undefined ? null : typeof v === "boolean" ? (v ? 1 : 0) : v);
+/** @param {Row[]} rows */
 function cursor(rows) {
   let i = 0;
+  /** @type {{next(): IteratorResult<Row | undefined, undefined>, [Symbol.iterator](): Iterator<Row | undefined, undefined>, toArray(): Row[], one(): Row | undefined}} */
   const c = {
     next() { return i < rows.length ? { done: false, value: rows[i++] } : { done: true, value: undefined }; },
     [Symbol.iterator]() { return c; },
@@ -25,11 +55,16 @@ function cursor(rows) {
   return c;
 }
 
-/** One Durable Object's context. `fail(q)` makes a matching statement throw, as a storage that fails. */
+/** One object's state (a stand-in over node:sqlite, the state the Store takes: plane's `PlaneHost`, which store-assembly
+ *  leaves unstated), bindings and blocked work, and `failWith(pred)`.
+ *  @typedef {{ctx: PlaneHost, env: PlaneEnv, blocked: unknown[], failWith: (pred: (q: string) => boolean) => void}} TestObject */
+/** One Durable Object's context. `fail(q)` makes a matching statement throw, as a storage that fails. @returns {TestObject} */
 function object() {
   const db = new DatabaseSync(":memory:");
+  /** @type {((q: string) => boolean) | null} */
   let fail = null;
   const sql = {
+    /** @param {string} q @param {...(SqlValue | boolean | undefined)} args */
     exec(q, ...args) {
       if (fail && fail(q)) throw new Error("SQLITE_IOERR secret-value /srv/plane/src/setup.mjs:4242");
       const st = db.prepare(q);
@@ -37,22 +72,28 @@ function object() {
     },
     get databaseSize() { return 0; },
   };
+  /** @type {unknown[]} */
   const blocked = [];
   const ctx = {
-    storage: { sql, transactionSync: (fn) => fn(), getAlarm: async () => null, setAlarm: async () => {}, deleteAlarm: async () => {} },
+    storage: { sql, transactionSync: /** @template T @param {() => T} fn @returns {T} */ (fn) => fn(), getAlarm: async () => null, setAlarm: async () => {}, deleteAlarm: async () => {} },
     id: { equals: () => false, toString: () => "do" },
+    /** @template T @param {() => T} fn @returns {T} */
     blockConcurrencyWhile(fn) { const p = fn(); blocked.push(p); return p; },
     waitUntil() {},
   };
-  return { ctx, env: { STORE: { idFromName: (n) => n } }, blocked, failWith(pred) { fail = pred; } };
+  return { ctx, env: { STORE: { idFromName: (/** @type {string} */ n) => n } }, blocked, failWith(pred) { fail = pred; } };
 }
 /* the class holds no route map (R1): the map is the assembled store's over the same storage (store-assembly R1: a second assembly builds nothing twice) */
+/** @param {TestObject} o @param {URL} url @param {unknown} body */
 const routesOf = (o, url, body) => assembledOver(o.ctx, o.env).routes(url, body);
+/** @param {TestObject} o */
 const settle = async (o) => { const out = []; for (const p of o.blocked) out.push(await p); o.blocked.length = 0; return out; };
+/** @param {unknown[]} outs */
 const started = (outs) => outs.filter((x) => x && typeof x === "object" && "started" in x);
 
 /* The instance-setup routes (K1690), each driven with a request that exercises it; the stamps are the ones the Worker
    door sets (R17). Order matters: the writes run before the reads that show them. */
+/** @type {Array<[string, string] | [string, string, unknown]>} */
 const DRIVES = [
   /* T48 (instance-setup R89, R90): the update reads and acts, answered to administrators only (a refusal is an answer) */
   ["updatenotice?viewer=member:nobody", "GET"],
@@ -116,8 +157,10 @@ const DRIVES = [
   /* R105 (K5170; extraction R110; item 85 (1)): the administrators' selftest reads each migration's counts, a read */
   ["selftestmigrations", "GET"],
 ];
-const req = ([path, method, body]) => new Request(`http://do/${path}`, body === undefined ? { method } : { method, body: JSON.stringify(body) });
+/** @param {[string, string] | [string, string, unknown]} drive */
+const req = ([path, method, body]) => body === undefined ? new Request(`http://do/${path}`, { method }) : new Request(`http://do/${path}`, { method, body: JSON.stringify(body) });
 /* Instants differ between two runs; everything else must not. */
+/** @param {string} text */
 const mask = (text) => text.replace(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z/g, "<instant>").replace(/"(at|ms|elapsed_ms|recorded_ms)":\d{10,}/g, '"$1":<n>').replace(/"(ms|feeds_ms)":[\d.]+/g, '"$1":"<n>"');
 
 test("R1: the class whose fetch is control-plane's door: at construction it starts instance-setup once per object, and a second construction on the same storage starts nothing", async () => {
@@ -125,27 +168,27 @@ test("R1: the class whose fetch is control-plane's door: at construction it star
   const first = new Store(o.ctx, o.env);
   const s1 = started(await settle(o));
   assert.equal(s1.length, 1, "instance-setup started once by the construction");
-  assert.equal(s1[0].started, true);
-  assert.equal(s1[0].ok, true);
+  assert.equal(field(s1[0], "started"), true);
+  assert.equal(field(s1[0], "ok"), true);
   /* it started on this object's storage: its tables are there and its read answers from them */
   const r = await first.fetch(new Request("http://do/instancegroup"));
   assert.equal(r.status, 200);
-  assert.equal((await r.json()).result.ok, true);
+  assert.equal(field(await r.json(), "result", "ok"), true);
   /* a second construction on the same storage starts nothing */
   new Store(o.ctx, o.env);
   const s2 = started(await settle(o));
   assert.equal(s2.length, 1);
-  assert.equal(s2[0].started, false);
+  assert.equal(field(s2[0], "started"), false);
   /* negative control: a different object's storage starts on its own */
   const other = object();
   new Store(other.ctx, other.env);
-  assert.equal(started(await settle(other))[0].started, true);
+  assert.equal(field(started(await settle(other))[0], "started"), true);
 });
 
 test("R1, R5, R67 (K1690, K1870, K2162, K2249, K4124): instance-setup's thirty-seven routes (T48: `updatenotice`, `updatestart`, `updatelater`, `updateskip`, R89, R90; T45: `declaredstakeset`, K2896; T46: `infolevelset`, `infolevel`, K3004; T47: `grouplogoset`, `grouplogo`, `grouplanguagesset`, `grouplanguages`, R48) and translations' nine (R61, R67) are part of the route map beside every module's, and each answers through the door, in the door's envelope, what its own route answers called directly", async () => {
-  const ops = Object.keys(S.instanceSetupOps(null, new URL("http://do/"), null));
+  const ops = Object.keys(S.instanceSetupOps(unstated(null), new URL("http://do/"), null));
   assert.equal(ops.length, 37);
-  const translationOpNames = Object.keys(translationsOps(null, new URL("http://do/"), null));
+  const translationOpNames = Object.keys(translationsOps(unstated(null), new URL("http://do/"), null));
   assert.equal(translationOpNames.length, 9, "translations' nine routes");
   assert.deepEqual([...new Set(DRIVES.map(([p]) => p.split("?")[0]))].sort(), [...ops, ...translationOpNames].sort(), "every route is driven");
   const now = object(), before = object();
@@ -163,7 +206,7 @@ test("R1, R5, R67 (K1690, K1870, K2162, K2249, K4124): instance-setup's thirty-s
     const url = new URL(`http://do/${drive[0]}`);
     /* R61 (T50): the nine translation routes are translations' (its own map answers them), not instance-setup's copy */
     const opName = url.pathname.slice(1), tmap = translationsOps(translationsOf(before.ctx), url, drive[2] === undefined ? null : drive[2]);
-    const direct = await (Object.hasOwn(tmap, opName) ? tmap : S.instanceSetupOps(m, url, drive[2] === undefined ? null : drive[2]))[opName]();
+    const direct = await unstated(Object.hasOwn(tmap, opName) ? tmap : S.instanceSetupOps(m, url, drive[2] === undefined ? null : drive[2]))[opName]();
     const at = await a.text();
     /* (T47; instance-setup R86) `grouplogo` answers a Response, the logo's bytes; the door relays it as it is */
     if (direct instanceof Response) {
@@ -172,17 +215,17 @@ test("R1, R5, R67 (K1690, K1870, K2162, K2249, K4124): instance-setup's thirty-s
     }
     assert.equal(a.status, 200, drive[0]);
     assert.deepEqual(JSON.parse(mask(at)), JSON.parse(mask(JSON.stringify({ ok: true, result: direct }))), drive[0]);
-    assert.equal(JSON.parse(at).ok, true, `${drive[0]}: ${at.slice(0, 200)}`);
+    assert.equal(field(JSON.parse(at), "ok"), true, `${drive[0]}: ${at.slice(0, 200)}`);
   }
   /* the other modules' routes answer through the same door, and an unserved route is the door's refusal */
   const alloc = await store.fetch(new Request("http://do/allocid?prefix=T&year=2026"));
-  assert.deepEqual([alloc.status, (await alloc.json()).ok], [200, true]);
+  assert.deepEqual([alloc.status, field(await alloc.json(), "ok")], [200, true]);
   const none = await store.fetch(new Request("http://do/nosuchroute"));
   assert.deepEqual([none.status, await none.json()], [400, { ok: false, error: "unknown op: nosuchroute" }]);
   /* negative control: a translation route's name with a typo is no route of instance-setup's and none of the door's */
   assert.equal(map.includes("translationadopts"), false);
   const typo = await store.fetch(req(["translationadopts?by=member:nobody", "POST", {}]));
-  assert.deepEqual([typo.status, (await typo.json()).error], [400, "unknown op: translationadopts"]);
+  assert.deepEqual([typo.status, field(await typo.json(), "error")], [400, "unknown op: translationadopts"]);
 });
 
 test("R1: an instance-setup route passes the door's body read — a non-JSON POST to instancegroupseed is 400 BAD_JSON and nothing is written; an empty body is null", async () => {
@@ -193,17 +236,17 @@ test("R1: an instance-setup route passes the door's body read — a non-JSON POS
     const r = await store.fetch(new Request("http://do/instancegroupseed?author=token:admin", { method: "POST", body: bad }));
     assert.equal(r.status, 400, bad);
     const j = await r.json();
-    assert.deepEqual([j.ok, j.reason], [false, "BAD_JSON"], bad);
+    assert.deepEqual([field(j, "ok"), field(j, "reason")], [false, "BAD_JSON"], bad);
   }
   const g = await (await store.fetch(new Request("http://do/instancegroup"))).json();
-  assert.equal(g.result.group, null, "nothing was seeded");
+  assert.equal(field(g, "result", "group"), null, "nothing was seeded");
   /* an empty body is null, and the route answers its own refusal inside the envelope */
   const e = await store.fetch(new Request("http://do/instancegroupseed?author=token:admin", { method: "POST" }));
   const ej = await e.json();
-  assert.deepEqual([e.status, ej.ok, ej.result.ok], [200, true, false]);
+  assert.deepEqual([e.status, field(ej, "ok"), field(ej, "result", "ok")], [200, true, false]);
   /* negative control: a JSON body seeds */
   const ok = await store.fetch(new Request("http://do/instancegroupseed?author=token:admin", { method: "POST", body: JSON.stringify({ slug: "grp-x" }) }));
-  assert.equal((await ok.json()).result.ok, true);
+  assert.equal(field(await ok.json(), "result", "ok"), true);
 });
 
 test("R1: a throwing instance-setup route answers STORE_INTERNAL_ERROR (C-69.4) with a correlation id and no stack, message, path or line", async () => {
@@ -211,35 +254,41 @@ test("R1: a throwing instance-setup route answers STORE_INTERNAL_ERROR (C-69.4) 
   const store = new Store(o.ctx, o.env);
   await settle(o);
   o.failWith((q) => /instance_group/.test(q));
-  const logged = [], was = console.error;
+  /** @type {string[]} */
+  const logged = [];
+  const was = console.error;
   console.error = (...a) => logged.push(a.join(" "));
   let r, text;
   try { r = await store.fetch(new Request("http://do/instancegroup")); text = await r.text(); } finally { console.error = was; }
   assert.equal(r.status, 500);
   const j = JSON.parse(text);
-  assert.deepEqual([j.ok, j.reason, j.code, j.check], [false, "STORE_INTERNAL_ERROR", "STORE_INTERNAL_ERROR", "C-69.4"]);
-  assert.match(j.correlation, /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+  assert.deepEqual([field(j, "ok"), field(j, "reason"), field(j, "code"), field(j, "check")], [false, "STORE_INTERNAL_ERROR", "STORE_INTERNAL_ERROR", "C-69.4"]);
+  assert.match(/** @type {string} the object's own answer (R2), matched as it is */ (field(j, "correlation")), /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
   assert.equal(/secret-value|setup\.mjs|SQLITE| at /.test(text), false, text);
   assert.equal(logged.length, 1);
-  assert.deepEqual([JSON.parse(logged[0]).correlation, JSON.parse(logged[0]).op], [j.correlation, "instancegroup"]);
+  assert.deepEqual([field(JSON.parse(must(logged[0], "logged[0]")), "correlation"), field(JSON.parse(must(logged[0], "logged[0]")), "op")], [field(j, "correlation"), "instancegroup"]);
   /* negative control: the same route called directly, outside the frame, throws the storage's message */
   const m = S.instanceSetupOf(o.ctx, o.env);
-  await assert.rejects(async () => S.instanceSetupOps(m, new URL("http://do/instancegroup"), null).instancegroup(), /secret-value/);
+  await assert.rejects(async () => {
+    const routes = S.instanceSetupOps(m, new URL("http://do/instancegroup"), null);
+    if (typeof routes.instancegroup !== "function") throw new TypeError("routes.instancegroup is not a function");
+    return routes.instancegroup();
+  }, /secret-value/);
 });
 
 test("R1: the class alone is the frame — constructed without any wrapper it starts instance-setup once, and instance-setup's routes pass R26's body read and R25's catch", async () => {
   const o = object();
   const store = new Store(o.ctx, o.env);
   const s = started(await settle(o));
-  assert.deepEqual(s.map((x) => x.started), [true], "instance-setup started once, by this class alone");
+  assert.deepEqual(s.map((x) => field(x, "started")), [true], "instance-setup started once, by this class alone");
   const bad = await store.fetch(new Request("http://do/instancegroupseed?author=token:admin", { method: "POST", body: "{" }));
-  assert.deepEqual([bad.status, (await bad.json()).reason], [400, "BAD_JSON"]);
+  assert.deepEqual([bad.status, field(await bad.json(), "reason")], [400, "BAD_JSON"]);
   o.failWith((q) => /instance_group/.test(q));
   const was = console.error;
   console.error = () => {};
   let r, text;
   try { r = await store.fetch(new Request("http://do/instancegroup")); text = await r.text(); } finally { console.error = was; }
-  assert.deepEqual([r.status, JSON.parse(text).reason], [500, "STORE_INTERNAL_ERROR"]);
+  assert.deepEqual([r.status, field(JSON.parse(text), "reason")], [500, "STORE_INTERNAL_ERROR"]);
   assert.equal(/secret-value|SQLITE/.test(text), false);
 });
 
@@ -248,12 +297,12 @@ test("R2, R5 (N13): queue's, tasks' and affordances' maps are part of the route 
   const Q = await import("../../../src/queue/index.mjs");
   const T = await import("../../../src/tasks/index.mjs");
   const u = new URL("http://do/");
-  const qOps = Object.keys(Q.queueOps(null, u, null)), tOps = Object.keys(T.tasksOps(null, u, null));
+  const qOps = Object.keys(Q.queueOps(unstated(null), u, null)), tOps = Object.keys(T.tasksOps(unstated(null), u, null));
   assert.ok(qOps.includes("queue") && tOps.includes("tasks"));
   const o = object();
   const store = new Store(o.ctx, o.env);
   await settle(o);
-  const tables = o.ctx.storage.sql.exec("SELECT name FROM sqlite_master WHERE type='table'").toArray().map((r) => r.name);
+  const tables = o.ctx.storage.sql.exec("SELECT name FROM sqlite_master WHERE type='table'").toArray().map((/** @type {unknown} */ r) => field(r, "name"));
   for (const t of Q.QUEUE_TABLES) assert.ok(tables.includes(t), `queue's ${t}`);
   /* they are control-plane's additions to the map (R5), and the map the class answers holds them */
   const mine = Object.keys(D.controlPlaneRoutes(o.ctx, u, null));
@@ -269,9 +318,9 @@ test("R2, R5 (N13): queue's, tasks' and affordances' maps are part of the route 
   const twin = object();
   new Store(twin.ctx, twin.env);
   await settle(twin);
-  for (const [path, ops, of] of [["tasks?viewer=class:admin", T.tasksOps, T.tasksOf], ["queue?member=ann&viewer=member:ann", Q.queueOps, Q.queueOf],
+  for (const [path, ops, of] of unstated([["tasks?viewer=class:admin", T.tasksOps, T.tasksOf], ["queue?member=ann&viewer=member:ann", Q.queueOps, Q.queueOf],
                                  ["affordancefacts?target=NOPE-1&viewer=class:admin&identity=class:admin&author=token:admin&by=class:admin", A.affordancesOps, A.affordancesOf],
-                                 ["affordancescreens?viewer=member:ann", A.affordancesOps, A.affordancesOf]]) {
+                                 ["affordancescreens?viewer=member:ann", A.affordancesOps, A.affordancesOf]])) {
     const r = await store.fetch(new Request(`http://do/${path}`));
     const url = new URL(`http://do/${path}`);
     const direct = await ops(of(twin.ctx), url, null)[url.pathname.slice(1)]();
