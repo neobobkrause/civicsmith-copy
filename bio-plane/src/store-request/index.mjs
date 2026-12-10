@@ -21,6 +21,81 @@ import { EDGE_ACTIONS, STATE_ACTIONS, ACTION_ACTIONS, DECLARATION_ACTIONS, STRUC
          ACTION_LAYER_ACTIONS, ACTION_LAYER_READS, PLAN_PROPOSAL_ACTIONS, TEMPLATE_PROPOSAL_ACTIONS, LOCAL_FACTS_ACTIONS,
          WHAT_CHANGED_PROPOSAL_ACTIONS, WHAT_CHANGED_READS, NETWORK_NOTICES_ACTIONS, NETWORK_NOTICES_READS,
          NETWORK_NOTICES_BY, DOCKET_ACTIONS, DOCKET_READS, DOCKET_AUTHOR, DOCKET_BY, OP_STAMPS } from "../op-declarations/index.mjs";
+/** @import { OpSpec } from "../op-declarations/index.mjs" */
+
+/* THE KINDS THIS MODULE STATES (R1). What the door hands in is read as these kinds and shaped by this module's own
+   guards: the body's JSON text, once parsed, is read as `Members` (its own channel, the store's request it makes). */
+/** An object's members by name, each of no known kind until read. @typedef {{[member: string]: unknown}} Members */
+/** A list of values of no known kind until read. @typedef {readonly unknown[]} List */
+/** A promotion's `bundle.md` that carries its text: its members by name, its text a string.
+ *  @typedef {{text: string, [member: string]: unknown}} BundleFile */
+/** The body as the door read it: text, or the bytes or stream of an upload, passed as it came.
+ *  @typedef {string | Uint8Array | ArrayBuffer | ReadableStream<Uint8Array> | Blob} RequestBody */
+/** An `ai` caller's credential, as the stamps read it: its token's id, its principal, and the ask grant it carries (R5).
+ *  @typedef {Object} CallerCredential
+ *  @property {string} tokenId
+ *  @property {string} principal
+ *  @property {string | null | undefined} [grant]
+ */
+/** A session's rights, as the stamps read them: whether it administers (R8).
+ *  @typedef {{readonly administer?: unknown}} CallerRights */
+/** The caller `admission.admit` admitted, with the presented session token as `token` (R1): the session's halves, rights and
+ *  capabilities only for a session, `aiCred` only for an `ai` caller, `storeName` the namespace it lands in (absent is `bio`).
+ *  @typedef {Object} RequestCaller
+ *  @property {string | null | undefined} [cls]
+ *  @property {boolean | undefined} [viaSession]
+ *  @property {string | null | undefined} [member]
+ *  @property {string | null | undefined} [viewer]
+ *  @property {string | null | undefined} [identity]
+ *  @property {CallerRights | null | undefined} [rights]
+ *  @property {ReadonlySet<string> | null | undefined} [caps]
+ *  @property {CallerCredential | null | undefined} [aiCred]
+ *  @property {string | null | undefined} [storeName]
+ *  @property {string | null | undefined} [token]
+ */
+/** The door's verdict on a promotion's asserted replay (`control-plane` R16): `proven` the verified record, or none.
+ *  @typedef {{readonly asserted?: unknown, readonly proven?: unknown}} PromotionReplay */
+/** R23: `aicredentialmint`'s declaration as `admission` judged and normalised it, with the digest of the secret it generated.
+ *  @typedef {Object} MintPlan
+ *  @property {readonly string[]} writes
+ *  @property {string | null} confinedTo
+ *  @property {string} secretSha
+ */
+/** R1: what `innerRequest` takes: the op's name after `op-declarations`' alias resolution, the request's address, its method
+ *  (absent is GET) and body (absent or null is none), the caller admitted (none for a public op), and what the door alone knows.
+ *  @typedef {Object} InnerRequestArgs
+ *  @property {string} op
+ *  @property {string | URL} url
+ *  @property {string | undefined} [method]
+ *  @property {RequestBody | null | undefined} [body]
+ *  @property {RequestCaller | null | undefined} [caller]
+ *  @property {string | null | undefined} [source] the keyed digest of `cf-connecting-ip`
+ *  @property {string | null | undefined} [country]
+ *  @property {string | null | undefined} [userAgent]
+ *  @property {string | null | undefined} [origin] the scheme and host of the request's own address
+ *  @property {number | null | undefined} [length] the `Content-Length` header when it is a whole number
+ *  @property {boolean | undefined} [resolving]
+ *  @property {PromotionReplay | null | undefined} [replay]
+ *  @property {boolean | undefined} [deferred]
+ *  @property {string | null | undefined} [secretSha]
+ *  @property {boolean | undefined} [bySecret]
+ *  @property {MintPlan | null | undefined} [mint]
+ */
+/** R5: the internal headers, each only when its value is: `x-bio-session` and `x-bio-grant`. @typedef {{[header: string]: string}} StoreHeaders */
+/** R1: the store's request: the store route's in-process address, the internal headers, and the body to pass (absent when none was sent).
+ *  @typedef {Object} StoreRequest
+ *  @property {string} url
+ *  @property {StoreHeaders} headers
+ *  @property {RequestBody} [body]
+ *  @property {undefined} [refusal]
+ */
+/** R1, R11: a refusal's body as the door answers it: `admission.projectCreationGate`'s, or this function's own failure (`op` named).
+ *  @typedef {{readonly ok: boolean, readonly reason: string, readonly op?: string | undefined}} RefusalBody */
+/** R1, R11: the refusal the door answers as given: its status and body.
+ *  @typedef {{readonly status: number, readonly body: RefusalBody}} RequestRefusal */
+/** R1: a project's creation `admission.projectCreationGate` refuses (R11), or this function's own failure, which the door answers as given.
+ *  @typedef {{readonly refusal: RequestRefusal, readonly url?: undefined, readonly headers?: undefined, readonly body?: undefined}} RefusedRequest */
+/** R1: `innerRequest`'s answer. @typedef {StoreRequest | RefusedRequest} InnerRequest */
 
 /* ---- R24: the lists this function reads, moved with it ---- */
 
@@ -31,11 +106,11 @@ export const QUERY_STAMPS = Object.freeze(["viewer", "identity", "author", "by",
 export const BODY_STAMPS = Object.freeze(["actorIdentity", "actorViewer", "actorMemberId", "ownerMemberId", "assistantPrincipal",
                                           "migrationReplay"]);
 /** R3: what an op takes from its body alone leaves the address. */
-export const BODY_ONLY = Object.freeze({ securitytooladd: Object.freeze(["credentials", "config"]),
-                                         projectkeyset: Object.freeze(["key"]),
-                                         setpassword: Object.freeze(["current", "password", "role"]) });
+export const BODY_ONLY = Object.freeze(/** @type {{readonly [op: string]: readonly string[]}} */ ({
+  securitytooladd: Object.freeze(["credentials", "config"]), projectkeyset: Object.freeze(["key"]),
+  setpassword: Object.freeze(["current", "password", "role"]) }));
 /** R9: the body keys an op drops. */
-export const BODY_DROPPED = Object.freeze({ setpassword: Object.freeze(["role"]) });
+export const BODY_DROPPED = Object.freeze(/** @type {{readonly [op: string]: readonly string[]}} */ ({ setpassword: Object.freeze(["role"]) }));
 /** R9: the ops whose body `member` is the session's own, so the body's is deleted. */
 export const SESSION_MEMBER_BODY_OPS = Object.freeze(["stepsource", "stepsourcewithdraw"]);
 /** R3: the acts whose owner reads `at` as the time the act is recorded: the caller's `at` leaves the address and the body. */
@@ -60,25 +135,39 @@ export const CASE_IMPORT_ACTIONS = Object.freeze(["caseimport", "caseimportdocum
 /** R6: case-import's reads, stamped with the caller's sight. */
 export const CASE_IMPORT_READS = Object.freeze(["importedcases", "importedcase", "importregrade", "rerunread"]);
 /** R12: the ops whose owner reads its actor from the body under a key that is not `by`, op → key. */
-export const BODY_ACTOR = Object.freeze({
+export const BODY_ACTOR = Object.freeze(/** @type {{readonly [op: string]: "author" | "proposer"}} */ ({
   lawrelate: "author", lawwithdraw: "author", courtlink: "author", courttreat: "author", standardforce: "author",
   standardforcewithdraw: "author", standardrelease: "author", standardadoption: "author", standardimpose: "author",
   standardbenchmark: "author", standardinforcethrough: "author", standardinforcethroughwithdraw: "author",
-  lawpropose: "proposer", standardforcepropose: "proposer" });
+  lawpropose: "proposer", standardforcepropose: "proposer" }));
 const BODY_ACTOR_KEYS = Object.freeze([...new Set(Object.values(BODY_ACTOR))]);
 
 /** R2: the ops whose store route has another name. */
 /** R25: an op graded as `publish`, read from the declarations: `publish`'s spec and capability, `author` declared. */
+/** @param {string} op @returns {boolean} */
 const gradedAsPublish = (op) => op !== undefined && NEEDS[op] === "publish" && (OP_STAMPS[op] || []).includes("author")
   && sameSpec(OPS[op], OPS.publish);
-const sameSpec = (a, b) => !!a && !!b && a.mutating === b.mutating && a.classes.join() === b.classes.join()
+/** @param {OpSpec | undefined} a @param {OpSpec | undefined} b @returns {boolean} */
+const sameSpec = (a, b) => !!a && !!b && a.mutating === b.mutating && joinedClasses(a.classes) === joinedClasses(b.classes)
   && JSON.stringify(a.machineClasses) === JSON.stringify(b.machineClasses);
+/** `classes.join()`, which throws for a public op's `null` as reading it always did. @param {readonly string[] | null} classes @returns {string} */
+const joinedClasses = (classes) => {
+  if (classes === null) throw new TypeError("a public op's classes are null");
+  return classes.join();
+};
 /** R7: the translation family's acts, whose `by` is the bare member id. */
 export const TRANSLATION_ACTS = Object.freeze(["translationdraft", "translationgrant", "translationadopt", "translationconfirm",
   "translationrevert", "translationmark"]);
 /** R7: the member-roster acts that ask `membership` whether `by` is an administrator, which reads the bare member id. */
 export const ADMIN_ASKING_OPS = Object.freeze(["adminremovalsopen", "expertisewithdraw"]);
-export const DO_PATH = Object.freeze({ inbox: "inboxlist", publish: "publishcase", inboxpull: "inboxpullfile" });
+export const DO_PATH = Object.freeze(/** @type {{readonly [op: string]: string}} */ ({ inbox: "inboxlist", publish: "publishcase",
+                                                                                     inboxpull: "inboxpullfile" }));
+/** R12: the key an op's owner reads its actor from: the one `BODY_ACTOR` names, else `proposer` for `standardpropose`, else `author`.
+ *  @param {string} op @returns {string} */
+const bodyActorKey = (op) => {
+  const named = Object.hasOwn(BODY_ACTOR, op) ? BODY_ACTOR[op] : undefined;
+  return named !== undefined ? named : op === "standardpropose" ? "proposer" : "author";
+};
 /** R5: the internal headers a stamped session and an ask's grant travel in (`store-door` R9). */
 export const SESSION_HEADER = "x-bio-session";
 export const GRANT_HEADER = "x-bio-grant";
@@ -116,38 +205,59 @@ export const VIEWER_STAMPED_OPS = Object.freeze([...VIEWER_OPS]);
 
 /* R11 (D-526): what a promotion is, derived once from the bytes the caller sent: the document's own `object_type` through
    record-grammar's `normalizeType`, the envelope's only where the document states none, as `promote` derives it. */
+/** The promotion's type: the document's `object_type`, else the envelope's, normalised; an envelope's `object_type` that is
+ *  no legacy spelling is answered as given, whatever it is.
+ *  @param {Members} b the promotion's body
+ *  @returns {unknown} */
 export function promotedTypeOf(b) {
-  const md = Array.isArray(b.files) ? b.files.find((f) => f && f.path === "bundle.md") : null;
-  const fm = md && typeof md.text === "string" ? parseFrontmatter(md.text).data : null;
+  const md = isList(b.files) ? b.files.find((f) => !!f && hasMembers(f) && f.path === "bundle.md") : null;
+  const fm = hasMembers(md) && typeof md.text === "string" ? parseFrontmatter(md.text).data : null;
   const said = fm && typeof fm === "object" ? fm.object_type : undefined;
   if (typeof said === "string" && said.trim() !== "") return normalizeType(said);
-  return b.meta && typeof b.meta === "object" ? normalizeType(b.meta.object_type) : undefined;
+  return isMembers(b.meta) ? normalizeType(b.meta.object_type) : undefined;
 }
 
+/** @param {unknown} b @returns {b is Members} */
 const isObject = (b) => !!b && typeof b === "object" && !Array.isArray(b);
-const parsed = (text) => { try { return JSON.parse(text); } catch { return undefined; } };
+/** An object, whose members `b.member` reads. @param {unknown} b @returns {b is Members} */
+const isMembers = (b) => !!b && typeof b === "object";
+/** An object or a function, whose members `f.member` reads. @param {unknown} f @returns {f is Members} */
+const hasMembers = (f) => (typeof f === "object" && f !== null) || typeof f === "function";
+/** @param {unknown} v @returns {v is List} */
+const isList = (v) => Array.isArray(v);
+/** R11: the body's `bundle.md` that carries its text. @param {unknown} f @returns {f is BundleFile} */
+const isBundleMd = (f) => !!f && hasMembers(f) && f.path === "bundle.md" && typeof f.text === "string";
+/* JSON.parse reads its argument as text (`String`), whatever was handed in */
+/** @param {RequestBody} text @returns {unknown} */
+const parsed = (text) => { try { return JSON.parse(String(text)); } catch { return undefined; } };
 
 /** R1: the store's request `{url, body, headers}` made from a page's, or `{refusal}` for a project creation the capability
- *  gate refuses (R11). Synchronous; never throws; the same answer for the same arguments. */
-export function innerRequest(args = {}) {
+ *  gate refuses (R11). Synchronous; never throws; the same answer for the same arguments.
+ *  @param {InnerRequestArgs} args
+ *  @returns {InnerRequest} */
+export function innerRequest(args) {
   try { return make(args); }
   catch (e) { return { refusal: { status: 500, body: { ok: false, reason: "STORE_REQUEST_FAILED", op: args && args.op } } }; }
 }
 
+/** @param {InnerRequestArgs} args @returns {InnerRequest} */
 function make({ op, url, method = "GET", body, caller, source = null, country = null, userAgent = null, origin = null,
                 length = null, resolving = false, replay = null, deferred = false, secretSha = null, bySecret = false,
                 mint = null }) {
   const page = url instanceof URL ? url : new URL(String(url));
+  /** @type {RequestCaller} */
   const c = caller || {};
   const cls = c.cls ?? null;
   const viaSession = c.viaSession === true;
   const aiCred = c.aiCred ?? null;
   const sessMember = viaSession ? c.member : null, sessViewer = viaSession ? c.viewer : null, sessIdentity = viaSession ? c.identity : null;
+  /** @type {CallerRights} */
   const sessRights = viaSession ? (c.rights || {}) : {};
   const sessCaps = viaSession ? c.caps : null;
   const storeName = c.storeName ?? "bio";
   const isAi = cls === "ai" && !!aiCred;
   const C = cls ? `${MACHINE_CLASS_PREFIX}${cls}` : null;
+  /** @type {string | null} */
   const aiViewer = isAi ? callerViewer(c, { carry: false }) : null;
   /* the expressions, by letter (the requirements' terms) */
   const M = viaSession ? sessMember : C;
@@ -165,6 +275,7 @@ function make({ op, url, method = "GET", body, caller, source = null, country = 
   for (const [k, v] of page.searchParams) if (k !== "token" && k !== "op") inner.searchParams.set(k, v);
   const q = inner.searchParams;
   /* a value that is none is not set (R4): a caller that is not admitted (a public op's) carries no expression */
+  /** @param {string} k @param {string | null | undefined} v */
   const put = (k, v) => { if (v !== null && v !== undefined) q.set(k, v); };
   /* R3: nothing the caller names survives in the address: `identity` first, then the rest */
   q.delete("identity");
@@ -172,22 +283,26 @@ function make({ op, url, method = "GET", body, caller, source = null, country = 
   for (const k of ["secretSha", "bySecret"]) q.delete(k);
   const presentsSecret = SECRET_PRESENTING_OPS.includes(op), issuesGrant = GRANT_ISSUING_OPS.includes(op);
   if (presentsSecret || issuesGrant) q.delete("secret");
-  if (Object.hasOwn(BODY_ONLY, op)) for (const k of BODY_ONLY[op]) q.delete(k);
+  const bodyOnly = Object.hasOwn(BODY_ONLY, op) ? BODY_ONLY[op] : undefined;
+  if (bodyOnly) for (const k of bodyOnly) q.delete(k);
   if (ACT_CLOCK_OPS.includes(op)) q.delete("at");
   if (op === "opencaptures") for (const k of ["at", "now"]) q.delete(k);
 
   /* R4: the declared stamps, from the admitted caller */
   const declared = OP_STAMPS[op] || [];
-  const stampOf = { viewer: V, by: actor, author: AI, proposer: A, member: viaSession ? sessViewer : null,
-                    session: viaSession ? (c.token ?? null) : null, principal: P, owner: I,
-                    source: source ?? null, country: country ?? null };
+  /** @type {Map<string, string | null | undefined>} */
+  const stampOf = new Map([["viewer", V], ["by", actor], ["author", AI], ["proposer", A], ["member", viaSession ? sessViewer : null],
+                           ["session", viaSession ? (c.token ?? null) : null], ["principal", P], ["owner", I],
+                           ["source", source ?? null], ["country", country ?? null]]);
   /* R5: a stamped session travels in a header, never the address */
   q.delete("session");
+  /** @type {string | null | undefined} */
   let sessionCarried = null;
-  for (const k of declared) if (Object.hasOwn(stampOf, k)) {
+  for (const k of declared) if (stampOf.has(k)) {
     q.delete(k);
-    if (k === "session") { sessionCarried = stampOf[k]; continue; }
-    if (stampOf[k] !== null && stampOf[k] !== undefined) put(k, stampOf[k]);
+    const stamp = stampOf.get(k);
+    if (k === "session") { sessionCarried = stamp; continue; }
+    if (stamp !== null && stamp !== undefined) put(k, stamp);
   }
   q.delete("grant");
 
@@ -200,7 +315,7 @@ function make({ op, url, method = "GET", body, caller, source = null, country = 
     put("cls", cls);
     put("session", viaSession ? "1" : "0");
     put("caps", [...(sessCaps || [])].join(","));
-    put("viewer", stampOf.viewer);
+    put("viewer", stampOf.get("viewer"));
     put("author", viaSession ? sessMember : actor);
     put("store", storeName);
   }
@@ -297,10 +412,11 @@ function make({ op, url, method = "GET", body, caller, source = null, country = 
   /* R8: the door's verdict on a held reading's bound, and the declared length of an upload */
   if (op === "readheld") { q.delete("defer"); if (deferred === true) put("defer", "1"); }
   q.delete("declared");
-  if ((op === "captureupload" || op === "captureuploadpart") && Number.isSafeInteger(length) && length >= 0) put("declared", String(length));
+  if ((op === "captureupload" || op === "captureuploadpart") && typeof length === "number" && Number.isSafeInteger(length) && length >= 0) put("declared", String(length));
 
   /* R9–R12: the body. Text is read as JSON where a rule needs it; bytes and streams pass as they came. */
   const post = String(method).toUpperCase() === "POST";
+  /** @type {RequestBody | undefined} */
   let passBody = body === null ? undefined : body;
   const textual = typeof passBody === "string";
   if (textual && passBody) {
@@ -361,15 +477,16 @@ function make({ op, url, method = "GET", body, caller, source = null, country = 
         if (creation) return { refusal: creation };
         b.ownerMemberId = sessMember;
       }
-      if (b.base === null && b.meta && !replayed && promotedType === "inquiry" && Array.isArray(b.files)) {
-        const bm = b.files.find((f) => f && f.path === "bundle.md" && typeof f.text === "string");
+      if (b.base === null && b.meta && !replayed && promotedType === "inquiry" && isList(b.files)) {
+        const bm = b.files.find(isBundleMd);
         if (bm) {
           const want = viaSession ? "human" : "agent";
           const lines = bm.text.split("\n");
           const end = lines.indexOf("---", 1);
           let changed = false;
           for (let i = 1; i < (end === -1 ? lines.length : end); i++) {
-            if (lines[i].startsWith("surfaced_by:")) { lines[i] = "surfaced_by: " + want; changed = true; break; }
+            const line = lines[i];
+            if (line !== undefined && line.startsWith("surfaced_by:")) { lines[i] = "surfaced_by: " + want; changed = true; break; }
           }
           const sentSha = createSha256().update(new TextEncoder().encode(bm.text)).hex();
           const sentOk = bm.sha256 === undefined || bm.sha256 === null
@@ -386,6 +503,7 @@ function make({ op, url, method = "GET", body, caller, source = null, country = 
     }
   }
   /* R12: the actor in the body, per op */
+  /** @param {boolean} when @param {(b: Members) => void} set */
   const stampBody = (when, set) => {
     if (!when) return;
     const emptyAllowed = post && (passBody === undefined || passBody === "");
@@ -393,6 +511,7 @@ function make({ op, url, method = "GET", body, caller, source = null, country = 
     const b = passBody ? parsed(passBody) : {};
     if (isObject(b)) { set(b); passBody = JSON.stringify(b); }
   };
+  /** @param {boolean} when @param {(b: Members) => void} set */
   const stampPresent = (when, set) => {
     if (!when || !(textual && passBody)) return;
     const b = parsed(passBody);
@@ -418,7 +537,7 @@ function make({ op, url, method = "GET", body, caller, source = null, country = 
   });
   stampBody((STANDARDS_ACTIONS.includes(op) || Object.hasOwn(BODY_ACTOR, op)) && post, (b) => {
     for (const k of ["author", "proposer", ...BODY_ACTOR_KEYS]) delete b[k];
-    b[Object.hasOwn(BODY_ACTOR, op) ? BODY_ACTOR[op] : op === "standardpropose" ? "proposer" : "author"] = AI;
+    b[bodyActorKey(op)] = AI;
   });
   stampBody(LOCAL_FACTS_ACTIONS.includes(op) && post, (b) => {
     /* `source` is the correction's own argument (local-facts' `factconfirm` reads it from the body), never a stamp there */
@@ -438,8 +557,9 @@ function make({ op, url, method = "GET", body, caller, source = null, country = 
   if (op === "aicredentialmint") {
     put("who", T);
     const asked = textual && passBody ? parsed(passBody) : {};
-    const m = isObject(mint) ? mint : {};
-    passBody = JSON.stringify({ ...(isObject(asked) ? asked : {}), writes: m.writes, confinedTo: m.confinedTo, secretSha: m.secretSha });
+    const m = mint && typeof mint === "object" && !Array.isArray(mint) ? mint : null;
+    passBody = JSON.stringify({ ...(isObject(asked) ? asked : {}), writes: m ? m.writes : undefined, confinedTo: m ? m.confinedTo : undefined,
+                                secretSha: m ? m.secretSha : undefined });
   }
   if (GRANT_ISSUING_OPS.includes(op) && typeof secretSha === "string") {
     if (passBody === undefined || passBody === "") passBody = JSON.stringify({ secretSha });
@@ -452,9 +572,11 @@ function make({ op, url, method = "GET", body, caller, source = null, country = 
   }
 
   /* R5: the credentials, in headers */
+  /** @type {StoreHeaders} */
   const headers = {};
   if (sessionCarried) headers[SESSION_HEADER] = sessionCarried;
   if (aiCred && aiCred.grant) headers[GRANT_HEADER] = aiCred.grant;
+  /** @type {StoreRequest} */
   const answer = { url: inner.toString(), headers };
   if (passBody !== undefined) answer.body = passBody;
   return answer;
