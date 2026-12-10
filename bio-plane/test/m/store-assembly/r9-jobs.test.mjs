@@ -17,21 +17,54 @@ const { readHeldAnswer: { read: readDone, ...readHeld } } = await import("../ext
 const { owedFetchAnswer } = await import("../acquisition/fixtures.mjs");
 import { pendingOf, pendingOps, administersOf, JOB_KINDS, JOB_STATES, WATCHDOG_FIELDS, PAGE_KILLED_READER, NO_PROGRESS, UNIT_KILLS_MAX, unitOf, TICK_FIGURES }
   from "../../../src/store-assembly/pending.mjs";
+/** @import { DatabaseSync } from "node:sqlite" */
+/** @import { ReadHeldCall } from "../../../src/extraction/index.mjs" */
+/** @import { AlarmedStore } from "./alarmed-store.mjs" */
 
+/** An answer, read member by member. @typedef {{readonly [field: string]: unknown}} Answer */
+/** @param {unknown} v @returns {v is Answer} */
+const isAnswer = (v) => v !== null && typeof v === "object";
+/** The value at `path` in an answer, member by member; undefined where a step is no object.
+ *  @param {unknown} v @param {...(string | number)} path @returns {unknown} */
+const memberAt = (v, ...path) => {
+  let cur = v;
+  for (const k of path) cur = isAnswer(cur) ? cur[k] : undefined;
+  return cur;
+};
+/** a value the test reads on; absent, it throws a TypeError, as reading a member of it would
+ *  @template T @param {T | null | undefined} v @param {string} what @returns {T} */
+const must = (v, what) => {
+  if (v === null || v === undefined) throw new TypeError(`${what} is absent`);
+  return v;
+};
+/** The unit stamp a paged read is handed (R82), called with the unit in flight. @typedef {(unit: string) => unknown} StampUnit */
+/** @param {unknown} v @returns {v is StampUnit} */
+const isStampUnit = (v) => typeof v === "function";
+/** What a scripted owner below the table answers a read: the reader contract's answer, `"read"` for extraction's published
+ *  read-to-its-end answer, or a promise (one that never settles where the case kills the reader).
+ *  @typedef {(a: ReadHeldCall) => unknown} ReadAnswer */
+
+/** @param {string} b */
 const sha = (b) => createHash("sha256").update(b).digest("hex");
 const SESSION_KEYED = ["subresources", "fetch"];
+/** @param {string} kind @param {string} s @returns {{session: string, sha?: undefined} | {sha: string, session?: undefined}} */
 const keyOf = (kind, s) => (SESSION_KEYED.includes(kind) ? { session: `s-${s}` } : { sha: sha(s) });
+/** @param {AlarmedStore} x */
 const rowsOf = (x) => [...x.ctx.storage.sql.exec(`SELECT * FROM keeps_pending ORDER BY registered_at, sha, kind`)];
+/** @type {() => void} */
 let began = () => {};
 const NEVER = () => { began(); return new Promise(() => {}); };
+/** @param {AlarmedStore} x @param {number} at @returns {Promise<unknown>} */
 const alarm = (x, at) => Promise.race([x.s.onAlarm(at), new Promise((r) => { began = () => r("killed"); })]);
 
-async function world(db, { readAnswer = null, workers = null } = {}) {
-  const x = await store({ db, env: { CAPTURES: bucketStandIn() }, before: workers ? (ctx, env) => pendingOf(ctx, { env, workers }) : null });
-  x.read = [];
-  if (readAnswer) extractionOf(x.ctx).readHeld = async (a) => { x.read.push(a); const k = readAnswer(a); return k === "read" ? readDone() : k; };   /* "read": extraction's published read-to-its-end answer */
-  x.jobs = pendingOf(x.ctx);
-  return x;
+/** @param {DatabaseSync} [db] @param {{readonly readAnswer?: ReadAnswer | null}} [options]
+ *  the assembled store, with the reads its scripted owner was asked (`read`) and the job table's holder (`jobs`) */
+async function world(db, { readAnswer = null } = {}) {
+  const x = await store({ ...(db ? { db } : {}), env: { CAPTURES: bucketStandIn() }, before: null });
+  /** @type {ReadHeldCall[]} */
+  const read = [];
+  if (readAnswer) extractionOf(x.ctx).readHeld = async (a) => { read.push(a ?? {}); const k = readAnswer(a ?? {}); return k === "read" ? readDone() : k; };   /* "read": extraction's published read-to-its-end answer */
+  return Object.assign(x, { read, jobs: pendingOf(x.ctx) });
 }
 
 /* ---- R74: the job table ---- */
@@ -63,7 +96,7 @@ test("R74 R77 job_batches: a batch landed twice writes once, by (sha, kind, batc
   assert.equal(x.jobs.landBatch({ sha: d, kind: "ingest", batch: 0 }), false, "a batch lands once");
   assert.equal(x.jobs.landBatch({ sha: d, kind: "ingest", batch: 1 }), true);
   assert.equal(x.jobs.landBatch({ sha: d, kind: "reading", batch: 0 }), true, "another kind's batch 0 is its own");
-  assert.equal([...x.ctx.storage.sql.exec(`SELECT COUNT(*) AS n FROM job_batches`)][0].n, 3);
+  assert.equal([...x.ctx.storage.sql.exec(`SELECT COUNT(*) AS n FROM job_batches`)][0]?.n, 3);
 });
 
 test("R74: a ledger of the old shape opens with every row kept: an owed row is `queued`, a row ended for a stated reason is `final` with it, the new counters start at none", async () => {
@@ -80,7 +113,7 @@ test("R74: a ledger of the old shape opens with every row kept: an owed row is `
   const owed = y.jobs.jobRow({ sha: sha("owed"), kind: "reading" }), ended = y.jobs.jobRow({ sha: sha("ended"), kind: "ocr" });
   assert.deepEqual([owed.state, owed.detail, owed.attempts, owed.interrupted, owed.written, owed.owed, owed.failed], ["queued", { cursor: "c4" }, 2, 1, 0, 0, 0]);
   assert.deepEqual([ended.state, ended.final_why, ended.ended_at], ["final", "PASSWORD_REQUIRED", 300]);
-  assert.deepEqual(y.jobs.list().map((r) => [r.kind, r.state, r.job_state]), [["reading", "owed", "queued"], ["ocr", "final", "final"]]);
+  assert.deepEqual(y.jobs.list().map((/** @type {Answer} */ r) => [r.kind, r.state, r.job_state]), [["reading", "owed", "queued"], ["ocr", "final", "final"]]);
   pendingOf(y.ctx).migrate();
   assert.equal(rowsOf(y).length, 2, "a second migration changes nothing");
 });
@@ -97,7 +130,7 @@ test("R74 jobCounters: the counters a reader answers are written on its row (a p
   let at = Date.now() + 1000;
   await x.s.onAlarm(at);
   let r = x.jobs.jobRow({ sha: d, kind: "reading" });
-  assert.deepEqual([r.state, r.written, r.skipped, r.owed, r.cursor], ["partial", 0, 0, 0, p0.detail]);
+  assert.deepEqual([r.state, r.written, r.skipped, r.owed, r.cursor], ["partial", 0, 0, 0, must(p0, "the first piece").detail]);
   assert.ok(r.last_progress_at !== null);
   await x.s.onAlarm((at += 1000));
   r = x.jobs.jobRow({ sha: d, kind: "reading" });
@@ -105,7 +138,7 @@ test("R74 jobCounters: the counters a reader answers are written on its row (a p
   await x.s.onAlarm((at += 3_600_000));
   await x.s.onAlarm((at += 1000));
   r = x.jobs.jobRow({ sha: d, kind: "reading" });
-  assert.deepEqual([r.state, r.written, r.skipped, r.final_why], ["finished", done.counters.written, done.counters.skipped, null]);
+  assert.deepEqual([r.state, r.written, r.skipped, r.final_why], ["finished", memberAt(done.counters, "written"), memberAt(done.counters, "skipped"), null]);
   assert.deepEqual(x.jobs.list({ sha: d }), [], "the document's page owes nothing");
 });
 
@@ -128,7 +161,7 @@ test("R74 G126j (control): a reading that is held with pictures still owed is no
     await x.s.onAlarm((at = Math.max(at, r.due_at) + 1000));
     r = x.jobs.jobRow({ sha: d, kind: "reading" });
   }
-  assert.deepEqual([r.state, r.owed, r.written], ["finished", 0, held.counters.written]);
+  assert.deepEqual([r.state, r.owed, r.written], ["finished", 0, memberAt(held.counters, "written")]);
 });
 
 test("R74 G129d: a picture whose OCR failed transiently keeps its `ocr` row (an `UNREADABLE` pass that read nothing is no end), and ends once read; nothing owed ends it", async () => {
@@ -161,15 +194,15 @@ test("R74 G127c: a fetch refused for a capture another bundle holds ends `final`
   await x.s.onAlarm(Date.now() + 1000);
   const r = x.jobs.jobRow({ sha: "s-held", kind: "fetch" });
   assert.deepEqual([r.state, r.final_why], ["final", "CAPTURE_HELD_BY_ANOTHER_BUNDLE"]);
-  assert.deepEqual(r.failed_why.CAPTURE_HELD_BY_ANOTHER_BUNDLE, { kind: facts.kind, capture_sha: facts.capture_sha, holder: facts.holder });
-  assert.deepEqual(x.jobs.list({ sha: "s-held" }).map((e) => [e.state, e.why, e.failed_why.CAPTURE_HELD_BY_ANOTHER_BUNDLE.kind]), [["final", "CAPTURE_HELD_BY_ANOTHER_BUNDLE", facts.kind]]);
+  assert.deepEqual(r.failed_why.CAPTURE_HELD_BY_ANOTHER_BUNDLE, { kind: memberAt(facts, "kind"), capture_sha: memberAt(facts, "capture_sha"), holder: memberAt(facts, "holder") });
+  assert.deepEqual(x.jobs.list({ sha: "s-held" }).map((/** @type {Answer} */ e) => [e.state, e.why, memberAt(e.failed_why, "CAPTURE_HELD_BY_ANOTHER_BUNDLE", "kind")]), [["final", "CAPTURE_HELD_BY_ANOTHER_BUNDLE", memberAt(facts, "kind")]]);
 });
 
 test("R97 R74: the assembly's own tables, the job table with `job_unit_attempts` and `job_batches` beside `keeps_last` and `acquire_stages`, are declared to record-core's purge by store-assembly, and no other row is its", async () => {
   const x = await world();
   const { recordOf } = await import("../../../src/record-core/index.mjs");
   for (const t of ["keeps_pending", "keeps_last", "acquire_stages", "job_unit_attempts", "job_batches"])
-    assert.equal(recordOf(x.ctx).declarePurge("zz-probe", [t]).declaredBy, "store-assembly", t);
+    assert.equal(memberAt(recordOf(x.ctx).declarePurge("zz-probe", [t]), "declaredBy"), "store-assembly", t);
 });
 
 /* ---- R75: the one registrar ---- */
@@ -202,7 +235,7 @@ test("R75 registerJob: synchronous, never throws; a malformed entry is refused w
   /* a refusal by the plan step's bound: the row is `refused`, stated */
   const big = sha("a file over its bound");
   assert.deepEqual(reg({ kind: "reading", sha: big, verdict: { ok: false, size: 60, limit: 50, bound_key: "csv.bytes" } }), { ok: true, existed: false, state: "refused" });
-  assert.deepEqual(x.jobs.list({ sha: big }).map((e) => [e.state, e.job_state, e.why]), [["final", "refused", "csv.bytes"]]);
+  assert.deepEqual(x.jobs.list({ sha: big }).map((/** @type {Answer} */ e) => [e.state, e.job_state, e.why]), [["final", "refused", "csv.bytes"]]);
 });
 
 test("R75: the registrar's row commits or rolls back with the caller's transaction; the alarm is armed by `armJobs` after the commit", async () => {
@@ -257,10 +290,10 @@ test("R75: extraction is handed the registrar (`registerJob`, `armJobs`) beside 
   const x = await world(undefined, { readAnswer: () => ({ ok: true, read: true }) });
   x.jobs.registerJob({ kind: "reading", sha: sha("handed") });
   await x.s.onAlarm(Date.now() + 1000);
-  const a = x.read[0];
+  const a = must(x.read[0], "the reader's call");
   assert.equal(typeof a.registerJob, "function");
   assert.equal(typeof a.armJobs, "function");
-  assert.equal(a.registerJob({ kind: "ocr", sha: sha("handed"), owed: 6 }).ok, true, "what the reader owes is a row of the same table");
+  assert.equal(memberAt(must(a.registerJob, "registerJob")({ kind: "ocr", sha: sha("handed"), owed: 6 }), "ok"), true, "what the reader owes is a row of the same table");
   assert.equal(x.jobs.jobRow({ sha: sha("handed"), kind: "ocr" }).owed, 6);
 });
 
@@ -272,11 +305,11 @@ test("R75: notice-producers' `readingsEnded({after, limit})` answers the rows th
   x.jobs.registerJob({ kind: "reading", sha: sha("four") });
   for (let i = 0, at = Date.now() + 1000; i < 3; i++, at += 1000) await x.s.onAlarm(at);
   const all = x.jobs.readingsEnded({});
-  assert.deepEqual(all.rows.map((r) => [r.sha, r.state, r.member]).sort(),
+  assert.deepEqual(all.rows.map((/** @type {Answer} */ r) => [r.sha, r.state, r.member]).sort(),
                    [[sha("one"), "finished", "member:ann"], [sha("three"), "refused", null], [sha("two"), "final", "member:bea"], [sha("four"), "final", null]].sort());
   const p1 = x.jobs.readingsEnded({ limit: 2 }), p2 = x.jobs.readingsEnded({ after: p1.next, limit: 2 });
   assert.equal(p1.rows.length, 2);
-  assert.deepEqual([...p1.rows, ...p2.rows].map((r) => r.sha).sort(), all.rows.map((r) => r.sha).sort(), "paged, none twice");
+  assert.deepEqual([...p1.rows, ...p2.rows].map((/** @type {Answer} */ r) => r.sha).sort(), all.rows.map((/** @type {Answer} */ r) => r.sha).sort(), "paged, none twice");
   const { noticeProducersOf } = await import("../../../src/notice-producers/index.mjs");
   void noticeProducersOf;   /* the callback is handed at composition (store.mjs); notice-producers reads it in its own job (34) */
 });
@@ -285,7 +318,7 @@ test("R75: notice-producers' `readingsEnded({after, limit})` answers the rows th
 
 test("R76 G129a: a step that advances nothing ends the row `final`, NO_PROGRESS, on that tick; a stub reader answering `count: 0` with the cursor it was asked ends stated; a password ends in one tick", async () => {
   const x = await world(undefined, { readAnswer: (q) => (q.sha === sha("pw") ? { ok: false, final: true, why: "PASSWORD_REQUIRED" }
-    : { ok: true, more: true, count: 0, detail: q.detail && q.detail.cursor ? q.detail : { cursor: "c0" }, counters: { written: q.detail && q.detail.cursor ? 0 : 3 } }) });
+    : { ok: true, more: true, count: 0, detail: q.detail && memberAt(q.detail, "cursor") ? q.detail : { cursor: "c0" }, counters: { written: q.detail && memberAt(q.detail, "cursor") ? 0 : 3 } }) });
   x.jobs.registerJob({ kind: "reading", sha: sha("stuck") });
   x.jobs.registerJob({ kind: "reading", sha: sha("pw") });
   let at = Date.now() + 1000;
@@ -336,21 +369,24 @@ test("R76 G129b: a transient failure at tick 2 or later is tried again, never wr
     if (i === 2) assert.equal(r.last_why, failed.why, "the ledger states the reason the owner's answer gave");
   }
   const r = x.jobs.jobRow({ sha: d, kind: "reading" });
-  assert.deepEqual([r.state, r.written, r.failed], ["finished", done.counters.written, 2]);
-  assert.deepEqual(x.read.map((q) => q.detail), [{}, p0.detail, p1.detail, p1.detail, p1.detail], "asked again at the cursor it failed at");
+  assert.deepEqual([r.state, r.written, r.failed], ["finished", memberAt(done.counters, "written"), 2]);
+  const first = must(p0, "the first piece"), second = must(p1, "the second piece");
+  assert.deepEqual(x.read.map((q) => q.detail), [{}, first.detail, second.detail, second.detail, second.detail], "asked again at the cursor it failed at");
 });
 
 test("R76 G129c attemptStamp: a unit's attempt is stamped before its reader runs and cleared when it answers; a run that dies counts one kill of its unit, and a member's kill (`killed`) counts as one", async () => {
   assert.deepEqual([unitOf({}), unitOf({ next_page: 150 }), unitOf({ cursor: "c3" })], ["whole", "p150", "cc3"]);
+  /** @type {unknown[]} */
   const seen = [];
   let x = await world(undefined, { readAnswer: (q) => { seen.push(x.jobs.unitAttempts({ sha: q.sha, kind: q.kind })); return { ok: true, more: true, counters: { written: 30 }, killed: [40] }; } });
   const d = sha("a 300-page scan");
   x.jobs.registerJob({ kind: "ocr", sha: d, detail: { next_page: 1 } });
   await x.s.onAlarm(Date.now() + 1000);
-  assert.ok(seen[0].some((u) => u.unit === "p1" && u.stamped_at !== null), "stamped before the reader ran");
+  const firstSeen = seen[0];
+  assert.ok(Array.isArray(firstSeen) && firstSeen.some((/** @type {Answer} */ u) => u.unit === "p1" && u.stamped_at !== null), "stamped before the reader ran");
   const after = x.jobs.unitAttempts({ sha: d, kind: "ocr" });
-  assert.ok(after.every((u) => u.stamped_at === null), "cleared when it answered");
-  assert.deepEqual(after.find((u) => u.unit === "p40"), { unit: "p40", tries: 1, stamped_at: null }, "the member's kill of page 40 is one attempt against it");
+  assert.ok(after.every((/** @type {Answer} */ u) => u.stamped_at === null), "cleared when it answered");
+  assert.deepEqual(after.find((/** @type {Answer} */ u) => u.unit === "p40"), { unit: "p40", tries: 1, stamped_at: null }, "the member's kill of page 40 is one attempt against it");
 });
 
 test("R76 (2): a unit that is no page (the whole file) killed three times ends the row stated, PAGE_KILLED_READER; `three interruptions end the whole read` is no rule of its own: a row killed on three different pieces is charged to the whole read and ends stated (REPORT)", async () => {
@@ -366,7 +402,8 @@ test("R76 (2): a unit that is no page (the whole file) killed three times ends t
   const e = sha("a text killed once on each of three pieces");
   let n = 0;
   const next = await readHeld.pieces(5);   /* extraction's real ticks of a text of five pieces: four `more`, then read; each kill is a tick that never answers */
-  const pieceAnswer = (q) => { n++; if (n % 2 === 1) return NEVER(); return next[n / 2 - 1]; };
+  /** @type {ReadAnswer} */
+  const pieceAnswer = () => { n++; if (n % 2 === 1) return NEVER(); return next[n / 2 - 1]; };
   let y = await world(undefined, { readAnswer: pieceAnswer });
   const ydb = y.db;
   y.jobs.registerJob({ kind: "reading", sha: e });
@@ -380,6 +417,7 @@ test("R76 (2c item 8, K4904): with the real table, a window cursor stamped three
   const d = sha("a deck whose slide 7 kills its reader");
   /* extraction's real window killed three times: the reader steps past it (`killedCursor`), and the answer reads the text to its end with the window stated */
   const stepped = await readHeld.killedWindow();
+  /** @type {ReadAnswer} */
   const step = (q) => (q.killedCursor === "slide-7" ? stepped.answer : NEVER());
   let x = await world(undefined, { readAnswer: step });
   const db = x.db;
@@ -387,7 +425,7 @@ test("R76 (2c item 8, K4904): with the real table, a window cursor stamped three
   let at = Date.now() + 1000;
   for (let i = 0; i < 3; i++, at += 3_600_000) { assert.equal(await alarm(x, at), "killed"); x = await world(db, { readAnswer: step }); }
   await x.s.onAlarm(at);
-  const last = x.read[x.read.length - 1];
+  const last = must(x.read[x.read.length - 1], "the last call");
   assert.equal(last.killedCursor, "slide-7", "stamped three times: handed to the reader");
   assert.deepEqual(last.killedPages, []);
   const r = pendingOf(x.ctx).jobRow({ sha: d, kind: "reading" });
@@ -401,7 +439,7 @@ test("R65 (plane R103) watchdogRan G94: `watchdog_ran` and `running_since` join 
   const x = await world();
   const health = async () => ({ last_run: 1, alarm_at: 2, stale: false, oldest_overdue: null, watchdog_seen: 3, watchdog_ran: 4, running_since: 5 });
   const administers = administersOf(() => false);
-  const ask = (q) => pendingOps(x.jobs, new URL(`http://do/owedwork?${q}`), { health, administers }).owedwork();
+  const ask = (/** @type {string} */ q) => pendingOps(x.jobs, new URL(`http://do/owedwork?${q}`), { health, administers }).owedwork();
   const admin = await ask("viewer=class:admin"), adminSha = await ask(`viewer=admin&sha=${sha("x")}`);
   for (const a of [admin, adminSha]) assert.deepEqual(WATCHDOG_FIELDS.map((k) => a[k]), [1, 2, false, null, 3, 4, 5]);
   for (const q of ["viewer=member:ann", `viewer=member:ann&sha=${sha("x")}`, ""]) {
@@ -421,9 +459,10 @@ test("R65 (plane R103) watchdogRan G94 (R-SEAM: through the real scheduler, whos
   const after = Date.now();
   const h = await schedulerOf(x.ctx, x.env).health();
   assert.equal(h.watchdog_seen, slot, "the slot, as before");
-  assert.ok(Number.isFinite(h.watchdog_ran) && h.watchdog_ran >= before && h.watchdog_ran <= after, `watchdog_ran ${h.watchdog_ran}: the instant the check ran, not the slot`);
-  const said = (await (await x.fetch("/owedwork?viewer=class:admin")).json()).result;
-  assert.equal(said.watchdog_ran, h.watchdog_ran);
+  const ran = h.watchdog_ran;
+  assert.ok(ran !== null && Number.isFinite(ran) && ran >= before && ran <= after, `watchdog_ran ${ran}: the instant the check ran, not the slot`);
+  const said = memberAt(await (await x.fetch("/owedwork?viewer=class:admin")).json(), "result");
+  assert.equal(memberAt(said, "watchdog_ran"), h.watchdog_ran);
 });
 
 /* ---- R77: alarm handlers idempotent on re-entry ---- */
@@ -431,8 +470,10 @@ test("R65 (plane R103) watchdogRan G94 (R-SEAM: through the real scheduler, whos
 test("R77: a firing run twice over one storage leaves the units of a single run; one cut after its second consumer and restarted goes on by its row's cursor, never afresh, and trusts no call the cut run left in flight", async () => {
   /* extraction's real ticks of a text of three pieces: the piece its row's cursor names (none at first, then each piece's own) */
   const list = await readHeld.pieces(3);
+  /** @type {number[]} */
   const units = [];
-  const answer = (q) => { const i = q.detail.read_through === undefined ? 0 : q.detail.read_through === list[0].detail.read_through ? 1 : 2; units.push(i); return list[i]; };
+  /** @type {ReadAnswer} */
+  const answer = (q) => { const detail = must(q.detail, "the row's detail"); const i = memberAt(detail, "read_through") === undefined ? 0 : memberAt(detail, "read_through") === memberAt(must(list[0], "the first piece").detail, "read_through") ? 1 : 2; units.push(i); return list[i]; };
   let x = await world(undefined, { readAnswer: answer });
   const db = x.db, d = sha("a text read by an alarm that runs twice");
   x.jobs.registerJob({ kind: "reading", sha: d });
@@ -442,6 +483,7 @@ test("R77: a firing run twice over one storage leaves the units of a single run;
   assert.deepEqual(units, [0, 1], "the second run of the firing went on from the cursor the first left; no unit twice");
   /* cut: a run that never returns, the object restarted over its persisted store */
   let first = true;
+  /** @type {ReadAnswer} */
   const cutting = (q) => { if (first) { first = false; return NEVER(); } return answer(q); };
   x = await world(db, { readAnswer: cutting });
   assert.equal(await alarm(x, at + 2000), "killed");
@@ -458,7 +500,7 @@ test("R77: a firing run twice over one storage leaves the units of a single run;
 
 test("R78: each run of the ledger states `max_stretch_ms`, `rows_read`, `rows_written` and `units` on its last run, each a non-negative number or NULL when unmeasured, never a zero standing for none", async () => {
   assert.deepEqual([...TICK_FIGURES], ["max_stretch_ms", "rows_read", "rows_written", "units", "max_run_statements"]);
-  const slow = (q) => new Promise((r) => setTimeout(() => r({ ok: true, read: true, counters: { written: 9 } }), 40));
+  const slow = () => new Promise((r) => setTimeout(() => r({ ok: true, read: true, counters: { written: 9 } }), 40));
   const x = await world(undefined, { readAnswer: slow });
   const d = sha("a measured run");
   x.jobs.registerJob({ kind: "reading", sha: d });
@@ -479,20 +521,22 @@ test("R78: each run of the ledger states `max_stretch_ms`, `rows_read`, `rows_wr
 /* ---- capture R113 (K4899): the composition's evidence key ---- */
 
 test("R75 R2 (capture R113, K4899): the composition assigns capture's `evidenceKey`, record-core's key for a digest, so through the assembled store a parted upload's begin answers `ok` with its parts, never PARTED_UPLOAD_UNAVAILABLE", async () => {
+  /** @type {string[]} */
   const opened = [];
   const bucket = bucketStandIn();
-  bucket.createMultipartUpload = async (key) => { opened.push(key); return { uploadId: "u-1", key }; };
-  bucket.resumeMultipartUpload = (key, id) => ({ key, uploadId: id, uploadPart: async () => ({}), complete: async () => ({}), abort: async () => {} });
+  bucket.createMultipartUpload = async (/** @type {string} */ key) => { opened.push(key); return { uploadId: "u-1", key }; };
+  bucket.resumeMultipartUpload = (/** @type {string} */ key, /** @type {string} */ id) => ({ key, uploadId: id, uploadPart: async () => ({}), complete: async () => ({}), abort: async () => {} });
   const x = await store({ env: { CAPTURES: bucket } });
   const d = sha("a file past the request-body ceiling");
   const r = await x.call("/captureuploadbegin?by=member:ann", { sha256: d, bytes: 200 * 1048576, statement: "handed to me", name: "big.pdf", type: "application/pdf" });
-  assert.equal(r.ok, true, JSON.stringify(r).slice(0, 300));
-  assert.ok(r.parts >= 2, `in parts: ${r.parts}`);
+  assert.equal(memberAt(r, "ok"), true, JSON.stringify(r).slice(0, 300));
+  const parts = memberAt(r, "parts");
+  assert.ok(typeof parts === "number" && parts >= 2, `in parts: ${parts}`);
   assert.deepEqual(opened, [`bio/captures/${d}`], "the key the evidence store reads the whole by");
   /* control: without the key the begin is unavailable, as capture states it */
   captureOf(x.ctx).evidenceKey = null;
   const n = await x.call("/captureuploadbegin?by=member:ann", { sha256: sha("another"), bytes: 200 * 1048576, statement: "handed to me", name: "b.pdf", type: "application/pdf" });
-  assert.equal(n.reason, "PARTED_UPLOAD_UNAVAILABLE");
+  assert.equal(memberAt(n, "reason"), "PARTED_UPLOAD_UNAVAILABLE");
 });
 
 /* ---- R79 (K4916; control-plane R135): one job row by a store-internal route ---- */
@@ -505,10 +549,12 @@ test("R79: `jobrow?sha=&kind=` answers one job row whole, a finished and a refus
   await x.s.onAlarm(Date.now() + 1000);
   const before = rowsOf(x).map((r) => JSON.stringify(r));
   const fin = await x.call(`/jobrow?sha=${done}&kind=reading`), ref = await x.call(`/jobrow?sha=${big}&kind=reading`);
-  assert.equal(fin.ok, true);
-  assert.deepEqual([fin.row.state, fin.row.cursor, fin.row.written, typeof fin.row.last_progress_at], ["finished", "c0", 4, "number"]);
-  assert.deepEqual([ref.row.state, ref.row.verdict, ref.row.final_why], ["refused", { ok: false, size: 60, limit: 50, bound_key: "csv.bytes" }, "csv.bytes"]);
-  assert.deepEqual(Object.keys(fin.row).sort(), Object.keys(x.jobs.jobRow({ sha: done, kind: "reading" })).sort(), "every column");
+  assert.equal(memberAt(fin, "ok"), true);
+  assert.deepEqual([memberAt(fin, "row", "state"), memberAt(fin, "row", "cursor"), memberAt(fin, "row", "written"), typeof memberAt(fin, "row", "last_progress_at")], ["finished", "c0", 4, "number"]);
+  assert.deepEqual([memberAt(ref, "row", "state"), memberAt(ref, "row", "verdict"), memberAt(ref, "row", "final_why")], ["refused", { ok: false, size: 60, limit: 50, bound_key: "csv.bytes" }, "csv.bytes"]);
+  const finRow = memberAt(fin, "row");
+  assert.ok(isAnswer(finRow), "the finished row");
+  assert.deepEqual(Object.keys(finRow).sort(), Object.keys(x.jobs.jobRow({ sha: done, kind: "reading" })).sort(), "every column");
   assert.deepEqual(await x.call(`/jobrow?sha=nope&kind=reading`), { ok: false, reason: "BAD_SHA" });
   assert.deepEqual(await x.call(`/jobrow?sha=&kind=fetch`), { ok: false, reason: "BAD_SHA" });
   assert.deepEqual(await x.call(`/jobrow?sha=${done}&kind=nope`), { ok: false, reason: "BAD_KIND" });
@@ -528,11 +574,12 @@ test("R74 G160: a final answer carries the refusal's `kind`, `capture_sha` and `
   ];
   const x = await world(undefined, {});
   const { acquisitionOf } = await import("../../../src/acquisition/index.mjs");
+  /** @type {unknown[]} */
   const seen = [];
-  acquisitionOf(x.ctx).owedFetch = async (_cap, e) => { seen.push(e.session); const a = answers[seen.length - 1]; return typeof a === "string" ? owedFetchAnswer({ kind: "final", reason: a }) : a; };
+  acquisitionOf(x.ctx).owedFetch = async (/** @type {unknown} */ _cap, /** @type {Answer} */ e) => { seen.push(e.session); const a = answers[seen.length - 1]; return typeof a === "string" ? owedFetchAnswer({ kind: "final", reason: a }) : a; };
   for (let i = 0; i < 3; i++) x.jobs.registerJob({ kind: "fetch", session: `s-facts-${i}` });
   for (let i = 0; i < 3; i++) await x.s.onAlarm(Date.now() + 1000 + i * 3_600_000);
-  const w = (i) => x.jobs.jobRow({ sha: `s-facts-${i}`, kind: "fetch" }).failed_why;
+  const w = (/** @type {number} */ i) => x.jobs.jobRow({ sha: `s-facts-${i}`, kind: "fetch" }).failed_why;
   assert.deepEqual(w(0).CAPTURE_HELD_BY_ANOTHER_BUNDLE, { kind: "whole", capture_sha: held, holder: null }, "no holder named: null");
   assert.deepEqual(w(1).CAPTURE_HELD_BY_ANOTHER_BUNDLE, { kind: "part", capture_sha: held, holder: "INFO-2026-0001" });
   assert.deepEqual(w(2), {}, "control: a final answer with no facts adds none");
@@ -550,11 +597,11 @@ test("R81: registering a `fetch` row due now, with a daily alarm set hours ahead
   assert.equal(r.ok, true);
   await settle();
   const due = x.jobs.jobRow({ sha: "s-arm-1", kind: "fetch" }).due_at;
-  assert.ok((await x.ctx.storage.getAlarm()) <= due, "the alarm is no later than the row's due time");
+  assert.ok(Number(await x.ctx.storage.getAlarm()) <= due, "the alarm is no later than the row's due time");
   /* control: a second row registered beside it leaves the alarm no later than either row's due time */
   x.jobs.registerJob({ kind: "fetch", session: "s-arm-2" });
   await settle();
-  assert.ok((await x.ctx.storage.getAlarm()) <= Date.now(), "the alarm stays at or before the instant both rows are due");
+  assert.ok(Number(await x.ctx.storage.getAlarm()) <= Date.now(), "the alarm stays at or before the instant both rows are due");
   /* the row runs within one tick of that alarm */
   await x.s.onAlarm(due + 1);
   assert.notEqual(x.jobs.jobRow({ sha: "s-arm-1", kind: "fetch" }).attempts, 0, "ran in that tick");
@@ -571,7 +618,7 @@ test("R81: a registration made inside a transaction arms once the transaction ha
   await x.ctx.storage.setAlarm(Date.now() + 8 * 3_600_000);
   x.ctx.storage.transactionSync(() => { x.jobs.registerJob({ kind: "fetch", session: "s-arm-3" }); });
   await settle();
-  assert.ok((await x.ctx.storage.getAlarm()) <= x.jobs.jobRow({ sha: "s-arm-3", kind: "fetch" }).due_at, "armed once the transaction returned");
+  assert.ok(Number(await x.ctx.storage.getAlarm()) <= x.jobs.jobRow({ sha: "s-arm-3", kind: "fetch" }).due_at, "armed once the transaction returned");
 });
 
 /* ---- R82 (K4980, G165): the unit in flight is stamped by the reader ---- */
@@ -579,18 +626,22 @@ test("R81: a registration made inside a transaction arms once the transaction ha
 test("R82 stampUnit: the reader is handed `stampUnit` for a paged read; a scan whose page 5 kills its reader three times ends with `killedPages: [5]`, pages 0-4 and 6-7 read, the row finished", async () => {
   const d = sha("an 8-page scan whose page 5 kills the reader");
   const read = new Set();
+  /** @type {string[]} */
   const handed = [];
-  const answer = async (q) => {
+  const answer = async (/** @type {ReadHeldCall} */ q) => {
     handed.push(typeof q.stampUnit);
+    /** @type {number[]} */
     const pass = [];
+    const killed = must(q.killedPages, "the killed pages");
     for (let p = 0; p < 8; p++) {
-      if (q.killedPages.includes(p)) continue;
+      if (killed.includes(p)) continue;
+      if (!isStampUnit(q.stampUnit)) throw new TypeError("no stampUnit");
       assert.equal(q.stampUnit(`p${p}`), true);   /* synchronously before the member call */
       if (p === 5) return NEVER();
       pass.push(p);
     }
     for (const p of pass) read.add(p);
-    return { ok: true, read: true, counters: { written: pass.length }, refused: q.killedPages.map((k) => ({ page: k, reason: PAGE_KILLED_READER })) };
+    return { ok: true, read: true, counters: { written: pass.length }, refused: killed.map((k) => ({ page: k, reason: PAGE_KILLED_READER })) };
   };
   let x = await world(undefined, { readAnswer: answer });
   const db = x.db;
@@ -607,8 +658,8 @@ test("R82 stampUnit: the reader is handed `stampUnit` for a paged read; a scan w
   assert.equal(row.state, "finished", JSON.stringify(row));
   assert.deepEqual([...read].sort(), [0, 1, 2, 3, 4, 6, 7]);
   const units = pendingOf(x.ctx).unitAttempts({ sha: d, kind: "ocr" });
-  assert.equal(units.find((u) => u.unit === "p5").tries, UNIT_KILLS_MAX, "the kills are charged to page 5");
-  assert.ok(!units.some((u) => u.unit === "whole" && u.tries > 0), "and to the whole none");
+  assert.equal(units.find((/** @type {Answer} */ u) => u.unit === "p5").tries, UNIT_KILLS_MAX, "the kills are charged to page 5");
+  assert.ok(!units.some((/** @type {Answer} */ u) => u.unit === "whole" && Number(u.tries) > 0), "and to the whole none");
   assert.ok(handed.every((t) => t === "function"));
 });
 
@@ -621,12 +672,12 @@ test("R82 control: a whole read with no unit stamped is charged to `whole` as be
   for (let i = 0; i < 4; i++, at += 3_600_000) { await alarm(x, at); x = await world(db, { readAnswer: NEVER }); }
   const r = pendingOf(x.ctx).jobRow({ sha: d, kind: "reading" });
   assert.deepEqual([r.state, r.final_why], ["final", PAGE_KILLED_READER]);
-  assert.deepEqual(pendingOf(x.ctx).unitAttempts({ sha: d, kind: "reading" }).map((u) => [u.unit, u.tries]), [["whole", UNIT_KILLS_MAX]]);
+  assert.deepEqual(pendingOf(x.ctx).unitAttempts({ sha: d, kind: "reading" }).map((/** @type {Answer} */ u) => [u.unit, u.tries]), [["whole", UNIT_KILLS_MAX]]);
   /* a fetch is handed none */
   const y = await world(undefined, {});
   const { acquisitionOf } = await import("../../../src/acquisition/index.mjs");
   let got = "unset";
-  acquisitionOf(y.ctx).owedFetch = async (_c, _e, o) => { got = typeof o.stampUnit; return owedFetchAnswer({ kind: "done" }); };
+  acquisitionOf(y.ctx).owedFetch = async (/** @type {unknown} */ _c, /** @type {unknown} */ _e, /** @type {Answer} */ o) => { got = typeof o.stampUnit; return owedFetchAnswer({ kind: "done" }); };
   y.jobs.registerJob({ kind: "fetch", session: "s-nostamp" });
   await y.s.onAlarm(Date.now() + 1000);
   assert.equal(got, "undefined");
