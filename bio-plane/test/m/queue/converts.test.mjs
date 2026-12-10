@@ -182,6 +182,7 @@ test("R8 (peritem): a task forwarded away from a member leaves her feed and is i
   assert.ok(!ids(w.feed("mona")).includes("TASK-2026-0001-a"));
   assert.ok(ids(w.feed("nate")).includes("TASK-2026-0001-a"));
   const r = w.tasks.taskResolve({ items: [{ id: "TASK-2026-0001-a" }], actor: "mona" });
+  if (!("items" in r) || !r.items) return assert.fail(`not a set's answer: ${JSON.stringify(r).slice(0, 300)}`);
   assert.deepEqual(r.items.map((i) => [i.outcome, i.reason]), [["retained", "TASK_NOT_YOURS"]]);
   assert.ok(ids(w.feed("nate")).includes("TASK-2026-0001-a"), "still live, with the member it is with");
 });

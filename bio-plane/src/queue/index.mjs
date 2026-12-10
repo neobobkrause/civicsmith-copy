@@ -75,16 +75,19 @@ export { QUEUE_MINT_CHECKS, QUEUE_ACT_CHECKS } from "./checks.mjs";
 /** @import { BiasService } from "../bias/index.mjs" */
 /** @import { ProjectRoster } from "../project-roster/index.mjs" */
 /** @import { Investigation, InvestigationHost } from "../investigation/index.mjs" */
-/** @import { Tasks } from "../tasks/index.mjs" */
+/** @import { Tasks, HistoryEntry, SqlCell } from "../tasks/index.mjs" */
 /** @import { Scheduler } from "../scheduler/index.mjs" */
-/** @import { QueueProducers } from "../queue-producers/index.mjs" */
+/** @import { QueueProducers, QueueProducersHost, JsonList as ProducedList } from "../queue-producers/index.mjs" */
 /** @import { NoticeProducers } from "../notice-producers/index.mjs" */
 /** @import { QueueRefusal } from "./checks.mjs" */
 
 /**
  * The Durable Object state this module and the providers it reaches by default run on: what each provider's own `…Of`
- * takes (progressions' host and investigation's), so one host serves them all.
- * @typedef {ProgressionsHost & InvestigationHost} QueueHost
+ * takes (progressions' host, investigation's and queue-producers'), so one host serves them all. The scheduler's host
+ * (`SchedulerHost`) is left out: with queue-producers' it makes a kind the checker cannot represent (too many arms), which
+ * only those providers' own hosts can make smaller; the host is handed to `schedulerOf` unstated (ARCH, "A conversion
+ * leaves unstated what a provider cannot yet take"). It waits on scheduler and queue-producers.
+ * @typedef {ProgressionsHost & InvestigationHost & QueueProducersHost} QueueHost
  */
 /** The storage this module reads and writes its tables through (`storage.sql`). @typedef {{readonly sql: SqlHandle}} QueueStorage */
 /**
@@ -130,7 +133,7 @@ export { QUEUE_MINT_CHECKS, QUEUE_ACT_CHECKS } from "./checks.mjs";
  * `objective-gap` and the contradiction producers ask about and whether each cut, and the readings no team could be named
  * for (their count and the questions they read).
  * @typedef {{objective_gap_projects_bound: JsonValue, objective_gap_projects_truncated: boolean, contradiction_projects_bound: JsonValue,
- *   contradiction_projects_truncated: boolean, unattributed_count: number, unattributed_inquiries: JsonValue}} FactsPublished
+ *   contradiction_projects_truncated: boolean, unattributed_count: number, unattributed_inquiries: ProducedList}} FactsPublished
  */
 /** R94: what a derivation cost: the rows read and written (null where the runtime states none), and the items each feed gave. @typedef {{rows_read?: number | null, rows_written?: number | null, items_by_producer: {[feed: string]: number}}} DeriveMeasure */
 /**
@@ -143,7 +146,7 @@ export { QUEUE_MINT_CHECKS, QUEUE_ACT_CHECKS } from "./checks.mjs";
 /**
  * queue-producers R8, notice-producers R1: what this module hands the producers' one read: whose feed, the viewer, the
  * instant, the identity the options are asked as, and this module's R7 walk and R12 options over the subjects named.
- * @typedef {{member: string | null, viewer: unknown, now: number, identity: string | null,
+ * @typedef {{member: string | null, viewer: string | null, now: number, identity: string | null,
  *   homesOf: (subjects: readonly unknown[] | null | undefined) => Homes,
  *   optionsOf: (subjects: readonly unknown[] | null | undefined) => QueueOption[]}} FeedAsk
  */
@@ -155,7 +158,7 @@ export { QUEUE_MINT_CHECKS, QUEUE_ACT_CHECKS } from "./checks.mjs";
 /**
  * R39: an obligation resolved lately on a subject the viewer sees, with who resolved it (null when no member did) and
  * when, each as `tasks` R6 hands the task.
- * @typedef {{id: JsonValue, class: string, kind: JsonValue, refers_to: JsonValue, summary: JsonValue, resolved_by: JsonValue | undefined,
+ * @typedef {{id: JsonValue, class: string, kind: JsonValue, refers_to: JsonValue, summary: JsonValue, resolved_by: SqlCell | JsonValue | undefined,
  *   resolved_at: JsonValue | undefined}} ResolvedTask
  */
 /**
@@ -215,7 +218,7 @@ export { QUEUE_MINT_CHECKS, QUEUE_ACT_CHECKS } from "./checks.mjs";
  *   ancestor_depth_bound: number, mute: MuteBlock, disposed: DisposedBlock, resolved: Resolved, derivation: Served,
  *   objective_gap_projects_bound: JsonValue, objective_gap_projects_truncated: boolean, contradiction_projects_bound: JsonValue,
  *   contradiction_projects_truncated: boolean, notice_producers: JsonRecord,
- *   unattributed_readings: {count: number, inquiries: JsonValue, detail: string},
+ *   unattributed_readings: {count: number, inquiries: ProducedList, detail: string},
  *   counts: {obligation: number, finding: number, condition: number, ungrouped: number, case_undetermined: number,
  *     suppressed: number}}} FeedListCore
  */
@@ -287,9 +290,9 @@ export { QUEUE_MINT_CHECKS, QUEUE_ACT_CHECKS } from "./checks.mjs";
 /** D-266: a project whose decision took an item out of its open list. @typedef {{id: string, reason: string, detail: string}} DisposedBy */
 /**
  * R7: an item's homes: `determined` with every case above its subjects (`ungrouped` when none), or `undetermined` for
- * the `reasons` named (`out_of_view`, `depth_bound`); `depth_bound` the walk's bound; `disposed_by` the projects whose
+ * the `reasons` named (`out_of_view`, `depth_bound`); `depth_bound` the walk's bound (null on the ungrouped home set a producer gives an item when it was handed no walk); `disposed_by` the projects whose
  * decision removed them (D-266).
- * @typedef {{state: string, ungrouped: boolean, reasons: string[], depth_bound: number, ancestors: HomeCase[],
+ * @typedef {{state: string, ungrouped: boolean, reasons: string[], depth_bound: number | null, ancestors: HomeCase[],
  *   disposed_by?: DisposedBy[]}} Homes
  */
 /** R12: an act offered on an item, as `affordances` derives it (decorated by the control plane, R17). @typedef {{readonly id: string, readonly label: string, readonly weight: string}} QueueOption */
@@ -337,6 +340,16 @@ export const QUEUE_SORTS = Object.freeze(["added", "due", "case", "kind"]);
 /* R6: a limit is clamped to 1–max; absent, blank or not a number, it is the default. */
 /** A list a caller hands in (`kinds`), its members read one by one. @param {unknown} v @returns {v is unknown[]} */
 const isList = (v) => Array.isArray(v);
+
+/* A value read as it is, its kind left unstated where a provider's stated kind cannot yet carry it (ARCH, "A conversion
+   leaves unstated what a provider cannot yet take"). Two uses. (1) The producers' items, which this module mints and
+   hands on as its `QueueItem`s: `queue-producers`' `QueueItem` states its homes' `title` (and `state`) as optional SQL
+   values (`HomeAncestor`), where this module's walk hands each a text or null; `notice-producers`' `NoticeItem` carries
+   `unknown` in its subject (`WordReason.vars`). It waits on queue-producers and notice-producers. (2) The host handed to
+   `schedulerOf`: `SchedulerHost` together with `QueueProducersHost` is a kind the checker cannot represent (too many
+   arms), so `QueueHost` states queue-producers' alone. It waits on scheduler and queue-producers. */
+/** @param v */
+const unstated = (v) => v;
 
 /** The subjects' or cases' ids a caller hands in, each a non-empty text, in order; anything else is passed over.
  *  @param {readonly unknown[]} xs @returns {string[]} */
@@ -444,7 +457,7 @@ export class Queue {
   }
   /** The providers handed on to `queue-producers` (its R8) when a caller gave them. @type {readonly string[]} */
   static PRODUCER_DEPS = PRODUCER_KEYS;
-  get #scheduler() { if (this.#deps.scheduler === undefined) { /** @type {Scheduler} */ const made = schedulerOf(this.#host, this.#env); this.#deps.scheduler = made; return made; } return this.#deps.scheduler; }
+  get #scheduler() { if (this.#deps.scheduler === undefined) { /** @type {Scheduler} */ const made = schedulerOf(unstated(this.#host), this.#env); this.#deps.scheduler = made; return made; } return this.#deps.scheduler; }
   /* R51 (T33-83): `notice-producers`, read beside `queue-producers`. */
   get #notices() { if (this.#deps.notices === undefined) { /** @type {NoticeProducers} */ const made = noticeProducersOf(this.#host); this.#deps.notices = made; return made; } return this.#deps.notices; }
 
@@ -1029,7 +1042,7 @@ export class Queue {
   static QUEUE_DISPOSITION_KEY = ["progression_key", "stage_key"];
   /** R39, R59 (T51; tasks R21; K4213): the history entry that resolved a task: the last `resolved`, or `resolved_undecided`
    *  (a task `taskresolve` put aside before anyone decided it; it carries no `resolved`), else null.
-   *  @param {JsonValue | undefined} history the task's history, as `tasks` R6 hands it @returns {JsonRecord | null} */
+   *  @param {HistoryEntry[] | JsonValue | undefined} history the task's history, as `tasks` R6 hands it @returns {HistoryEntry | JsonRecord | null} */
   static resolvingEntry(history) {
     const hit = [...(Array.isArray(history) ? history : [])].reverse()
       .find((h) => !!h && typeof h === "object" && !Array.isArray(h)
@@ -1493,14 +1506,14 @@ export class Queue {
     /** @type {JsonRecord} */
     const facts = r && r.facts && typeof r.facts === "object" ? r.facts : {};
     const failed = Array.isArray(facts.failed) ? facts.failed.filter((x) => typeof x === "string") : [];
-    return { items: r && Array.isArray(r.items) ? r.items : [], facts, failed };
+    return { items: r && Array.isArray(r.items) ? unstated(r.items) : [], facts, failed };
   }
 
   /** R94 (fix round 8, G116): the one derivation of a viewer's feed at one instant: the tasks' OBLIGATIONs and the producers'
    *  and notices' items, minted (R11), with the project decisions (R13) and the member's mutes (R14) applied, and the figures
    *  every answer made from it needs (the disposed block's rows, the feeds' rows, the all-clear). It reads and writes nothing
    *  else; the list, the count and the bridge's reads are made from it. A refusal of the mint is returned as it is. */
-  /** @param {{me: string | null, viewer: unknown, now: number, identity: string | null}} ask @returns {Derivation | QueueRefusal} */
+  /** @param {{me: string | null, viewer: string | null, now: number, identity: string | null}} ask @returns {Derivation | QueueRefusal} */
   #derive({ me, viewer, now, identity }) {
     /** @type {QueueItem[]} */
     const items = [];
@@ -1578,9 +1591,11 @@ export class Queue {
       homesOf: (subjects) => this.#queueAncestors(subjects, viewer, memo),
       optionsOf: (subjects) => this.#queueOptions(subjects, viewer, identity, memo) });
     const feedsMs = clock.since(tFeeds);
-    const facts = produced && produced.facts && typeof produced.facts === "object" ? produced.facts : {};
+    /* the producers' facts (queue-producers R45), null where the read handed none; `#feedRows` then reads them as `{}` */
+    const stated = produced && produced.facts && typeof produced.facts === "object" ? produced.facts : null;
+    const facts = stated || {};
     const fromProducers = produced && Array.isArray(produced.items) ? produced.items.length : 0;
-    items.push(...(produced && Array.isArray(produced.items) ? produced.items : []));
+    items.push(...(produced && Array.isArray(produced.items) ? unstated(produced.items) : []));
     /* R51 (T33-83): `notice-producers`' one read, beside them, handed the same walk and options, its items treated
        exactly as theirs (minted, homed, muted, decided and sorted below). It writes nothing and never throws (its R1),
        and a producer it names in `facts.failed` contributes no item; the answer states which (`notice_producers`). A
@@ -1829,7 +1844,7 @@ export class Queue {
        DOES have to be able to tell is whose feed each decision governs, and
        `scope` (with `project` beside it) says exactly that on every row. */
     const dispAll = [
-      ...(Array.isArray(facts.dispositions) ? facts.dispositions : []).map((d) => ({
+      ...(stated && Array.isArray(stated.dispositions) ? stated.dispositions : []).map((d) => ({
         /* THE ITEM ID THIS DECISION AGED, in the feed's own spelling, so a
            surface ties a decision to the thing it removed without rebuilding
            the identity from two columns — the drift class IC-53 closed one
@@ -1853,12 +1868,12 @@ export class Queue {
     /* N172, R6 (N345), D-266: what the answer states of the producers' facts (queue-producers R45), read here where they are
        the producers' own: each bound and whether it cut, and the readings no team could be named for. */
     const published = {
-      objective_gap_projects_bound: facts.objective_gap ? facts.objective_gap.bound ?? null : null,
-      objective_gap_projects_truncated: !!(facts.objective_gap && facts.objective_gap.truncated === true),
-      contradiction_projects_bound: facts.contradiction ? facts.contradiction.bound ?? null : null,
-      contradiction_projects_truncated: !!(facts.contradiction && facts.contradiction.truncated === true),
-      unattributed_count: Number(facts.unattributed && facts.unattributed.count) || 0,
-      unattributed_inquiries: facts.unattributed && Array.isArray(facts.unattributed.inquiries) ? facts.unattributed.inquiries : [],
+      objective_gap_projects_bound: stated && stated.objective_gap ? stated.objective_gap.bound ?? null : null,
+      objective_gap_projects_truncated: !!(stated && stated.objective_gap && stated.objective_gap.truncated === true),
+      contradiction_projects_bound: stated && stated.contradiction ? stated.contradiction.bound ?? null : null,
+      contradiction_projects_truncated: !!(stated && stated.contradiction && stated.contradiction.truncated === true),
+      unattributed_count: Number(stated && stated.unattributed && stated.unattributed.count) || 0,
+      unattributed_inquiries: stated && stated.unattributed && Array.isArray(stated.unattributed.inquiries) ? stated.unattributed.inquiries : [],
     };
     return { ok: true, items, suppressed, mutes, itemMutes, published, noticed, feeds, feedsMs, dispAll, classesAnswered, allClear, resolved: null,
              measure: { items_by_producer: { tasks: fromTasks, "queue-producers": fromProducers, "notice-producers": noticed.items.length } } };
@@ -2355,11 +2370,11 @@ export class Queue {
         if (seen.has(t.id)) continue;
         seen.add(t.id);
         const hist = Array.isArray(t.history) ? t.history : [];
-        const latest = hist.reduce((/** @type {number} */ m, /** @type {JsonValue} */ h, /** @type {number} */ i) => (h && fieldOf(h, "event") === "forwarded" ? i : m), -1);
-        hist.forEach((/** @type {JsonValue} */ h, /** @type {number} */ i) => {
-          if (h && fieldOf(h, "event") === "forwarded" && fieldOf(h, "actor") === member && inWindow(fieldOf(h, "at")))
+        const latest = hist.reduce((/** @type {number} */ m, /** @type {HistoryEntry} */ h, /** @type {number} */ i) => (h && h.event === "forwarded" ? i : m), -1);
+        hist.forEach((/** @type {HistoryEntry} */ h, /** @type {number} */ i) => {
+          if (h && h.event === "forwarded" && h.actor === member && inWindow(h.at))
             rows.push({ act: "forwarded", id: t.id, kind: t.kind, title: titleOf(t.refers_to), to: i === latest ? t.assignee : null,
-                        at: fieldOf(h, "at") });
+                        at: h.at });
         });
       }
       for (const r of /** @type {{case_id: string, snoozed_until: string, snoozed_at: string | null}[]} */ (this.#rows(`SELECT case_id, snoozed_until, snoozed_at FROM queue_state WHERE member_id=? AND snoozed_until IS NOT NULL`, member))) {
@@ -3101,7 +3116,7 @@ export function queueOf(ctx, deps = {}) {
     /* R42 (N342): the three figures `op=stats` and purge's proof read (record-core R63). */
     record.registerCounts("queue", [...Queue.COUNT_KEYS], (hid) => made.counts(hid));
     if (!deps || deps.start !== false) {
-      const scheduler = (deps && deps.scheduler) || schedulerOf(ctx, deps && deps.env);
+      const scheduler = (deps && deps.scheduler) || schedulerOf(unstated(ctx), deps && deps.env);
       scheduler.register("queue", made.renotifyConsumer());
     }
     /* R27 (K2523; investigation R2): the project arm's read of a question's own set-aside, registered once with
