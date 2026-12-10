@@ -50,7 +50,7 @@ test("R96 the OCR act sends the capture and ocr=1 and reads the document again; 
   const re = await reextraction();
   assert.partialDeepStrictEqual(re.press.body, { reextraction: { performed: false } }, "the press's real answer: owed, not yet performed");
   assert.ok(re.pass, "the ledger holds the pass");
-  assert.equal(re.pass.reextraction.performed, true, "the ledger's pass is the performed one");
+  assert.partialDeepStrictEqual(re.pass, { reextraction: { performed: true } }, "the ledger's pass is the performed one");
   const partial = READING({ capture_sha: w.sha });
   const p = await pageOn(w.world, w.ann, w.at, { plane: { reading: ok(partial), pdfstructure: { status: re.press.status, json: re.press.body } } });
   assert.ok(says(main(p), "screen.document.ocr.says", { pages: "8–10" }));
