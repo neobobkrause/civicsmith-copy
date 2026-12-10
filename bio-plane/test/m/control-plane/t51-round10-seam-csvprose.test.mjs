@@ -33,7 +33,7 @@ const MINUTES = [
   "Ms. Reyes, the treasurer, reported a balance of $4,200.",
   "After a long discussion, the members agreed, by a show of hands, to postpone the vote, pending a legal opinion.",
   "The meeting adjourned at nine.", ""].join("\n");
-const THREE_COLUMNS = "id,name,amount\n1,Ann,10\n2,Bo,20\n3,Cy,30\n";
+const THREE_COLUMNS = "id,name,amount\n1,Ann,10\n2,Bo,20\n3,Cy,30\n4,Di,40\n";
 
 /** @param {Auth} auth @param {string} name @param {string} type @param {string} text @returns {Promise<{readonly [k: string]: unknown}>} the document's reading */
 async function upload(auth, name, type, text) {

@@ -40,6 +40,10 @@ const ALARM_METHODS = ["getAlarm", "setAlarm", "deleteAlarm"];
 const json = (v, status = 200) => new Response(JSON.stringify(v), { status, headers: { "content-type": "application/json" } });
 
 export class Headline extends Store {
+  #hold = false;
+  /* `/r8/hold?on=1|0` (as `g54-l-entry.mjs` holds): while held the platform's alarm does nothing but delete itself, so a row stays queued and owed with
+     the alarm lost, and no firing runs until the test releases it (plane R102's starting position, reached without watching for a gap between firings) */
+  async alarm() { if (this.#hold) { await this.ctx.storage.deleteAlarm(); return; } return super.alarm(); }
   #passes = 0;
   /** @type {string[]} */
   #results = [];   /* what each completed `readHeld` answered (a ring of the last ten, trimmed): a pass is a call that read, not one that found no home */
@@ -119,6 +123,7 @@ export class Headline extends Store {
       return json({ token });
     }
     if (step === "kill-alarm") { await this.ctx.storage.deleteAlarm(); return json({ deleted: true }); }
+    if (step === "hold") { this.#hold = url.searchParams.get("on") === "1"; if (this.#hold) await this.ctx.storage.deleteAlarm(); return json({ hold: this.#hold }); }
     return json({ error: "no such step" }, 404);
   }
 }

@@ -55,9 +55,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const live = [];
 after(() => Promise.all(live.map((m) => m.dispose().catch(() => {}))));
 
-/** a world: the scanner answers `/scan` after `scanMs` and says when a scan is in flight
- *  @param {{scanMs?: number}} [options] */
-async function world({ scanMs = 0 } = {}) {
+/** a world: the scanner answers `/scan` after `scanMs` and says when a scan is in flight; with `hold`, the object's alarm is held (the entry's
+ *  `/r8/hold`) from before the upload, so the upload's row stays queued and owed and no firing runs until `lose` releases it
+ *  @param {{scanMs?: number, hold?: boolean}} [options] */
+async function world({ scanMs = 0, hold = false } = {}) {
   const flight = { scanning: false, scans: 0 };
   const mf = new Miniflare({
     modules: true, modulesRoot: "/", scriptPath: ENTRY, script: readFileSync(ENTRY, "utf8"),
@@ -88,7 +89,8 @@ async function world({ scanMs = 0 } = {}) {
   /** @param {unknown} tok @param {string} op */
   const door = async (tok, op) => { const r = await mf.dispatchFetch(`http://plane/api/?op=${op}`, { headers: { authorization: `Bearer ${tok}` } }); const j = await r.json(); return { status: r.status, body: at(j, "result") ?? j }; };
   const member = await token("member"), founder = await token("founder");
-  const up = await mf.dispatchFetch(`http://plane/api?op=captureupload&statement=${encodeURIComponent("the clerk's minutes")}&name=minutes.txt&type=text%2Fplain`,
+  if (hold) assert.equal(at(await get("hold?on=1"), "hold"), true, "the object's alarm is held before the upload");
+  const up =await mf.dispatchFetch(`http://plane/api?op=captureupload&statement=${encodeURIComponent("the clerk's minutes")}&name=minutes.txt&type=text%2Fplain`,
     { method: "POST", headers: { authorization: `Bearer ${member}`, "content-type": "application/octet-stream" }, body: textBody() });
   const uj = await up.json(); assert.equal(up.status, 200, JSON.stringify(uj).slice(0, 300));
   const doc = at(uj, "result") ?? uj;
@@ -96,62 +98,61 @@ async function world({ scanMs = 0 } = {}) {
   assert.equal(at(filed, "ok"), true, JSON.stringify(filed).slice(0, 300));
   return { mf, flight, get, door, member, founder, stub };
 }
-/** the first firing has ended (a row is owed and the alarm stands armed or spent): the starting position of a lost alarm */
-/** the firing a request started has ended (its health says it is not running): the same-run signal the arm is read at */
-/** @param {World} w */
+/** the firings a request started have come to rest, read in ONE answer of the object's (`/r8/rows`: its health, its rows and its alarm together): none
+ *  running, and an alarm standing or no row owed. Firings run back to back while work is owed, each setting the next alarm a millisecond on, and the
+ *  platform answers no alarm while one starts, so a health read and an alarm read made apart can fall either side of that moment. Where no alarm ever
+ *  stands (the requirement broken), the last answer is handed back after up to 120 s, for the test's own assertion to state.
+ *  @param {World} w @returns {Promise<unknown>} the entry's rows, read at rest */
 async function firingEnded(w) {
-  for (let i = 0; i < 480; i++) { const s = await w.get("rows"); if (!at(s, "health") || !at(s, "health", "running_since")) return; await sleep(250); }
-  assert.fail("the firing the read started did not end");
-}
-/** @param {World} w @returns {Promise<unknown>} the entry's rows */
-async function settled(w) {
-  for (let i = 0; i < 480; i++) { const s = await w.get("rows"); if (at(s, "health") && at(s, "health", "last_run") && !at(s, "health", "running_since") && at(s, "pending", "length")) return s; await sleep(250); }   /* up to 120 s: a whole-directory run is loaded, and the first firing is slower there */
-  assert.fail("the first firing did not end with a row owed");
+  /** @type {unknown} */
+  let s = null;
+  for (let i = 0; i < 480; i++) {
+    s = await w.get("rows");
+    const running = at(s, "health") && at(s, "health", "running_since");
+    if (!running && (at(s, "alarm") !== null || !Number(at(s, "pending", "length")))) return s;
+    await sleep(250);
+  }
+  return s;
 }
 /** @param {World} w */
-async function lose(w) {   /* the alarm is lost: deleted, a row owed, and no firing in flight that re-arms it (K4787: a firing begun before the delete
-                              sets the alarm again when it ends, so the delete is repeated until a quiet stretch shows the alarm stays lost) */
-  const s = await settled(w);
+async function lose(w) {   /* the alarm is lost: a row owed, the alarm deleted, and no firing in flight that re-arms it. The world was made with its alarm
+                              held from before the upload (`world({hold: true})`), so no firing has run: the row stays queued and owed, and an alarm the
+                              upload's own request armed only deleted itself when it fired; one still standing is deleted here. Then the hold is released. */
+  const s = await w.get("rows");
   assert.ok(Number(at(s, "pending", "length")) >= 1, "a row is owed");
-  for (let i = 0; ; i++) {
-    await w.get("kill-alarm");
-    const before = await w.get("counters");
-    await sleep(1_000);
-    const after = await w.get("counters");
-    if (at(after, "alarm") === null && at(after, "setAlarm") === at(before, "setAlarm")) break;
-    assert.ok(i < 20, "the firings came to rest");
-  }
-  /* the setup's own requests (the upload) had the frame's one look of these five seconds: the test's clock, outside the object, lets them pass */
+  await w.get("kill-alarm");
+  /* the setup's own requests (the upload) had the frame's one look of these five seconds: the test's clock, outside the object, lets them pass
+     (until a test clock can be handed to the scheduler's heal) */
   await sleep(5_500);
   assert.equal(at(await w.get("counters"), "alarm"), null, "and nothing armed it meanwhile");
+  assert.equal(at(await w.get("hold?on=0"), "hold"), false, "the alarm is released before the read");
 }
 
 test("R102 G93 L: a row owed and the alarm deleted, one ordinary read by the founder (op=owedwork) through the real door sets the alarm", { timeout: 180_000 }, async () => {
-  const w = await world();
+  const w = await world({ hold: true });
   assert.equal(at(await w.get("counters"), "wrapped"), true, "the object's alarm calls are counted");
   await lose(w);
   const r = await w.door(w.founder, "owedwork");
   assert.equal(r.status, 200, JSON.stringify(r.body).slice(0, 200));
-  await firingEnded(w);   /* the read starts the row's firing: while it runs the platform answers no alarm (scheduler R29), so the arm is read once it ends */
-  const after = await w.get("counters");
-  assert.ok(typeof at(after, "alarm") === "number", `getAlarm() is ${at(after, "alarm")}: the alarm is not set once the firing the read started has ended`);
-  assert.ok(Number(at(after, "setAlarm")) >= 1, "the object armed it");
+  const rest = await firingEnded(w);   /* the read starts the row's firing: while it runs the platform answers no alarm (scheduler R29), so the arm is read once the firings rest */
+  assert.ok(typeof at(rest, "alarm") === "number", `getAlarm() is ${at(rest, "alarm")}: the alarm is not set once the firings the read started have come to rest`);
+  assert.ok(Number(at(await w.get("counters"), "setAlarm")) >= 1, "the object armed it");
 });
 
 test("R102 G93 L: a member's ordinary read (op=whoami) re-arms a lost alarm as well", { timeout: 180_000 }, async () => {
-  const w = await world();
+  const w = await world({ hold: true });
   await lose(w);
   const r = await w.door(w.member, "whoami");
   assert.equal(r.status, 200, JSON.stringify(r.body).slice(0, 200));
-  await firingEnded(w);   /* a read that starts a firing is read once it ends (scheduler R29) */
-  /* B116: once the firing has ended with work owed, an alarm stands: read at the same instant, the store's own read (never recomputed). The scheduler
-     keeps alarms for its always-due consumers too, so no alarm is not required of a store with no live row. */
-  const rows = await w.get("rows"), alarm = at(await w.get("counters"), "alarm"), live = at(rows, "pending", "length");
+  const rows = await firingEnded(w);   /* a read that starts a firing is read once the firings rest (scheduler R29) */
+  /* B116: once the firing has ended with work owed, an alarm stands: read at the same instant, in the same answer, the store's own read (never recomputed).
+     The scheduler keeps alarms for its always-due consumers too, so no alarm is not required of a store with no live row. */
+  const alarm = at(rows, "alarm"), live = at(rows, "pending", "length");
   if (Number(live) > 0) assert.notEqual(alarm, null, `${live} live row(s) and no alarm: ${JSON.stringify(list(at(rows, "pending"), "rows.pending").map((p) => at(p, "state"))).slice(0, 200)}`);
 });
 
 test("R102 G93 L: a second read within five seconds makes no second look (the frame's calls on the platform's alarm do not move); a read after the five seconds looks again", { timeout: 180_000 }, async () => {
-  const w = await world();
+  const w = await world({ hold: true });
   await lose(w);
   const h0 = at(await w.get("counters"), "heals");
   await w.door(w.member, "whoami");                        /* the first look: re-armed */
