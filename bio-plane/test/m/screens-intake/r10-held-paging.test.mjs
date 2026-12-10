@@ -27,6 +27,15 @@ const get = (v, ...path) => {
   }
   return at;
 };
+/** The query a call sends: `{ op, ...query }`, as the spread makes it, the op first and then each of the query's own
+ *  members (one named `op` taking its value). @param {string} op @param {{readonly [name: string]: string}} query
+ *  @returns {{[name: string]: string}} */
+const withOp = (op, query) => {
+  /** @type {{[name: string]: string}} */
+  const out = { op };
+  for (const [k, v] of Object.entries(query)) out[k] = v;
+  return out;
+};
 
 /* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
    file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). The signed-in member the door
@@ -52,7 +61,7 @@ const held = () => world ||= (async () => {
   const kit = { now: () => Date.now(), digest: async (/** @type {string} */ t) => createHash("sha256").update(t).digest("hex"),
     /** @param {string} op @param {Ask} [ask] @returns {Promise<unknown>} */
     call: async (op, { query = {}, body } = {}) => {
-      const address = `/api/?${new URLSearchParams({ op, ...query })}`, headers = { ...auth, "content-type": "application/json" };
+      const address = `/api/?${new URLSearchParams(withOp(op, query))}`, headers = { ...auth, "content-type": "application/json" };
       return (await (body === undefined ? plane.door(address, { method: "GET", headers })
                                         : plane.door(address, { method: "POST", headers, body: JSON.stringify(body) }))).json();
     } };
@@ -60,13 +69,13 @@ const held = () => world ||= (async () => {
   const ids = [];
   for (let i = 0; i < N; i++) {
     const bytes = Buffer.from(`Held capture number ${i}, a line the plane reads.\n`);
-    const up = await (await plane.door(`/api/?op=captureupload&statement=r10&name=${encodeURIComponent(`held-${String(i).padStart(2, "0")}.txt`)}&type=text%2Fplain`, { method: "POST", headers: auth, body: bytes })).json();
+    const up = await (await plane.door(`/api/?op=captureupload&statement=r10&name=${encodeURIComponent(`held-${String(i).padStart(2, "0")}.txt`)}&type=text%2Fplain`, { method: "POST", headers: { authorization: auth.authorization }, body: bytes })).json();
     assert.equal(get(up, "ok"), true, JSON.stringify(up).slice(0, 200));
     const made = await CAPTURE_SCREEN.parts.promoteDocument(kit, { doc: get(up, "result", "document"), title: `held-${String(i).padStart(2, "0")}`, locator: get(up, "result", "document", "locator"), project: "" });
     assert.equal(get(made, "refused"), undefined, JSON.stringify(made).slice(0, 200));
     ids.push(get(made, "bundleId"));
   }
-  const me = get(await (await plane.door("/api/?op=whoami", { headers: auth })).json(), "result");
+  const me = get(await (await plane.door("/api/?op=whoami", { headers: { authorization: auth.authorization } })).json(), "result");
   return { auth, ids, me };
 })();
 

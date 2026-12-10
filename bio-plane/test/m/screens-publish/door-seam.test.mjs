@@ -29,6 +29,15 @@ const get = (v, ...path) => {
   }
   return at;
 };
+/** The query a call sends: `{ op, ...query }`, as the spread makes it, the op first and then each of the query's own
+ *  members (one named `op` taking its value). @param {string} op @param {{readonly [name: string]: string}} query
+ *  @returns {{[name: string]: string}} */
+const withOp = (op, query) => {
+  /** @type {{[name: string]: string}} */
+  const out = { op };
+  for (const [k, v] of Object.entries(query)) out[k] = v;
+  return out;
+};
 /** A text the code below calls `what` on; anything else throws a TypeError, as calling it did.
  *  @param {unknown} v @param {string} what @returns {string} */
 const text = (v, what) => {
@@ -64,7 +73,7 @@ async function founder() {
 /* each request a literal handed straight to the door, so no value of an open kind is handed into it (R6) */
 /** @param {string} op @param {Ask} [ask] @returns {Promise<DoorAnswer>} */
 const call = async (op, { query = {}, body } = {}) => {
-  const address = `/api/?${new URLSearchParams({ op, ...query })}`, headers = { ...(await founder()), "content-type": "application/json" };
+  const address = `/api/?${new URLSearchParams(withOp(op, query))}`, headers = { ...(await founder()), "content-type": "application/json" };
   const res = body === undefined ? await plane(address, { method: "GET", headers })
                                  : await plane(address, { method: "POST", headers, body: JSON.stringify(body) });
   /** @type {unknown} */

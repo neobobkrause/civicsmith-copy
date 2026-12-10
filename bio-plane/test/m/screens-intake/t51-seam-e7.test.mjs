@@ -37,6 +37,24 @@ const get = (v, ...path) => {
   }
   return at;
 };
+/** The query a call sends: `{ op, ...query }`, as the spread makes it, the op first and then each of the query's own
+ *  members (one named `op` taking its value). @param {string} op @param {{readonly [name: string]: string}} query
+ *  @returns {{[name: string]: string}} */
+const withOp = (op, query) => {
+  /** @type {{[name: string]: string}} */
+  const out = { op };
+  for (const [k, v] of Object.entries(query)) out[k] = v;
+  return out;
+};
+/** `{ ...query, op }`, as the spread makes it: the query's own members, then the op. @param {{readonly [name: string]: string}} query
+ *  @param {string} op @returns {{[name: string]: string}} */
+const opAfter = (query, op) => {
+  /** @type {{[name: string]: string}} */
+  const out = {};
+  for (const [k, v] of Object.entries(query)) out[k] = v;
+  out.op = op;
+  return out;
+};
 /** `const { a, b, ...rest } = v`: v's own members but those named, as object rest takes them; null or undefined throws
  *  the TypeError destructuring it did. @param {unknown} v @param {...string} named @returns {Members} */
 const rest = (v, ...named) => {
@@ -100,7 +118,7 @@ async function founder() {
 const screenCall = (auth) => ({ now: () => Date.now(), digest: async (/** @type {string} */ s) => createHash("sha256").update(s).digest("hex"),
   /** @param {string} op @param {Ask} [ask] @returns {Promise<unknown>} */
   call: async (op, { query = {}, body } = {}) => {
-    const u = new URLSearchParams({ op, ...query }), headers = { ...auth, "content-type": "application/json" };
+    const u = new URLSearchParams(withOp(op, query)), headers = { ...auth, "content-type": "application/json" };
     return (await (body === undefined ? door(`/api/?${u}`, { method: "GET", headers })
                                       : door(`/api/?${u}`, { method: "POST", headers, body: JSON.stringify(body) }))).json();
   } });
@@ -120,7 +138,7 @@ const forwarded = (auth, seen) => {
   const table = {};
   for (const op of Object.keys(OPS)) table[op] = async (req) => {
     seen.push(op);
-    const u = new URLSearchParams({ ...req.query, op }), headers = { ...auth, "content-type": "application/json" };
+    const u = new URLSearchParams(opAfter(req.query, op)), headers = { ...auth, "content-type": "application/json" };
     const r = req.body === undefined ? await door(`/api/?${u}`, { method: "GET", headers })
                                      : await door(`/api/?${u}`, { method: "POST", headers, body: JSON.stringify(req.body) });
     /** @type {unknown} */
@@ -140,12 +158,12 @@ async function press(p, op) {
   for (let i = 0; i < 12; i++) { await p.settle(20); await pause(20); }
 }
 /** @param {Auth} auth @returns {Promise<unknown>} */
-const readingOf = async (auth) => get(await (await door(`/api/?op=reading&sha256=${SHA}`, { headers: auth })).json(), "result");
+const readingOf = async (auth) => get(await (await door(`/api/?op=reading&sha256=${SHA}`, { headers: { authorization: auth.authorization } })).json(), "result");
 
 test("R38 (E7, the real plane) the address press on a held copy stored with no reading sends readheld and op=reading then has the words in text_units; pressed again, nothing more is sent", async () => {
   const auth = await founder();
   const cs = screenCall(auth);
-  const first = await (await door("/api/?op=acquire", { method: "POST", headers: { ...auth, "content-type": "application/json" }, body: JSON.stringify({ locator: ADDRESS }) })).json();
+  const first = await (await door("/api/?op=acquire", { method: "POST", headers: { authorization: auth.authorization, "content-type": "application/json" }, body: JSON.stringify({ locator: ADDRESS }) })).json();
   assert.equal(get(first, "ok"), true, JSON.stringify(first).slice(0, 400));
   assert.equal(get(first, "document", "capture", "sha256"), SHA);
   /* the member's capture screen promotes the document with the whole gone from the store: stored with no reading (as a record filed before R123, or a reading deferred) */

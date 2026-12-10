@@ -33,7 +33,17 @@ const get = (v, ...path) => {
   }
   return at;
 };
-/** @param {unknown} v @returns {v is unknown[]} */
+/** The query a call sends: `{ op, ...query }`, as the spread makes it, the op first and then each of the query's own
+ *  members (one named `op` taking its value). @param {string} op @param {{readonly [name: string]: string}} query
+ *  @returns {{[name: string]: string}} */
+const withOp = (op, query) => {
+  /** @type {{[name: string]: string}} */
+  const out = { op };
+  for (const [k, v] of Object.entries(query)) out[k] = v;
+  return out;
+};
+/** A list read by item. @typedef {unknown[]} Items */
+/** @param {unknown} v @returns {v is Items} */
 const isList = (v) => Array.isArray(v);
 /* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
    file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). op-declarations' registration
@@ -76,13 +86,13 @@ const screenCall = (auth, promoted) => ({ now: () => Date.now(), digest: async (
   /** @param {string} op @param {Ask} [ask] @returns {Promise<unknown>} */
   call: async (op, { query = {}, body } = {}) => {
     if (op === "promote") promoted.push(body);
-    const u = new URLSearchParams({ op, ...query }), headers = { ...auth, "content-type": "application/json" };
+    const u = new URLSearchParams(withOp(op, query)), headers = { ...auth, "content-type": "application/json" };
     return (await (body === undefined ? door(`/api/?${u}`, { method: "GET", headers })
                                       : door(`/api/?${u}`, { method: "POST", headers, body: JSON.stringify(body) }))).json();
   } });
 /** @param {Auth} auth @param {Buffer} bytes @param {string} name @param {string} type @returns {Promise<unknown>} */
 const upload = async (auth, bytes, name, type) => get(await (await door(`/api/?op=captureupload&statement=g126h&name=${encodeURIComponent(name)}&type=${encodeURIComponent(type)}`,
-  { method: "POST", headers: auth, body: bytes })).json(), "result");
+  { method: "POST", headers: { authorization: auth.authorization }, body: bytes })).json(), "result");
 
 /* exactly SIZE bytes of ordinary rows (about 40 B each, none long), the last row `LASTROWMARK`, padded in its own short field to the length */
 /** @returns {Buffer} */
@@ -129,12 +139,12 @@ test("R61 (G126h, the real plane) a sheet past the gate's ceiling through the no
 test("R61 (G126h, the real plane; red by name until job 38 and job 37 merge) a `reading` row exists for the sheet in op=owedwork, and after the ticks its last row is found by op=search", async () => {
   const { auth, made, sha } = await filed();
   assert.equal(get(made, "refused"), undefined, JSON.stringify(made).slice(0, 300));
-  const owed = await (await door(`/api/?op=owedwork&sha=${sha}`, { headers: auth })).json();
+  const owed = await (await door(`/api/?op=owedwork&sha=${sha}`, { headers: { authorization: auth.authorization } })).json();
   assert.ok(JSON.stringify(owed).includes('"kind":"reading"'), "the job row: " + JSON.stringify(owed).slice(0, 300));
   /* the ticks run on the object's alarm; the wait is bounded by a count of asks */
   let found = false;
   for (let i = 0; i < 120 && !found; i++) {
-    const hit = await (await door(`/api/?op=search&q=LASTROWMARK`, { headers: auth })).json();
+    const hit = await (await door(`/api/?op=search&q=LASTROWMARK`, { headers: { authorization: auth.authorization } })).json();
     found = JSON.stringify(hit).includes("LASTROWMARK");
     if (!found) await pause(500);
   }

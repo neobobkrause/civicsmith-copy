@@ -119,7 +119,11 @@ export function realPlane(tag) {
   /** @param {Auth} auth @param {CorpusRecipe} recipe @param {string} name @param {Edits} [edit] @returns {Promise<Page>} */
   async function uploaded(auth, recipe, name, edit = {}) {
     const f = generate(recipe), bytes = Buffer.from(await f.bytes());
-    const p = await open("/app/capture/file", { plane: viaDoor(auth, { captureupload: deferred, ...edit }) });
+    /* `{ captureupload: deferred, ...edit }`, as the spread makes it: the deferred upload, then each named edit */
+    /** @type {{[op: string]: (json: unknown) => unknown}} */
+    const edits = { captureupload: deferred };
+    for (const [op, named] of Object.entries(edit)) edits[op] = named;
+    const p = await open("/app/capture/file", { plane: viaDoor(auth, edits) });
     fill(p, { "ci-file": new File([bytes], name, { type: f.type }), "ci-how-made": true, "ci-where": "City hall", "ci-what": "The scan." });
     await press(p, "captureupload");
     await p.clock.tick(1);

@@ -33,6 +33,15 @@ const get = (v, ...path) => {
   }
   return at;
 };
+/** The query a call sends: `{ op, ...query }`, as the spread makes it, the op first and then each of the query's own
+ *  members (one named `op` taking its value). @param {string} op @param {{readonly [name: string]: string}} query
+ *  @returns {{[name: string]: string}} */
+const withOp = (op, query) => {
+  /** @type {{[name: string]: string}} */
+  const out = { op };
+  for (const [k, v] of Object.entries(query)) out[k] = v;
+  return out;
+};
 
 const SRC = fileURLToPath(new URL("../../../src/plane/index.mjs", import.meta.url));
 const ADM = "adm-r10of-0123456789abcdef", PASSWORD = "the founder's long password, r10 open-file", ORIGIN = "https://group.example";
@@ -66,23 +75,23 @@ async function founder() {
 /** @param {Auth} auth @param {CorpusRecipe} recipe @param {string} name @returns {Promise<{sha: string, plane: OpenFilePlane}>} */
 async function planeAnswers(auth, recipe, name) {
   const file = generate(recipe), bytes = Buffer.from(await file.bytes()), sha = createHash("sha256").update(bytes).digest("hex");
-  const up = await (await door(`/api/?op=captureupload&statement=r10&name=${encodeURIComponent(name)}&type=${encodeURIComponent(file.type)}`, { method: "POST", headers: auth, body: bytes })).json();
+  const up = await (await door(`/api/?op=captureupload&statement=r10&name=${encodeURIComponent(name)}&type=${encodeURIComponent(file.type)}`, { method: "POST", headers: { authorization: auth.authorization }, body: bytes })).json();
   assert.equal(get(up, "ok"), true, JSON.stringify(up).slice(0, 300));
   /* the screen files the upload as a document, as `captureupload`'s done step does (R21), so the capture is one the viewer may open */
   /* each request a literal handed straight to the door, so no value of an open kind is handed into it (R6) */
   const cs = { now: () => Date.now(), digest: async (/** @type {string} */ t) => createHash("sha256").update(t).digest("hex"),
     /** @param {string} op @param {Ask} [ask] @returns {Promise<unknown>} */
     call: async (op, { query = {}, body } = {}) => {
-      const address = `/api/?${new URLSearchParams({ op, ...query })}`, headers = { ...auth, "content-type": "application/json" };
+      const address = `/api/?${new URLSearchParams(withOp(op, query))}`, headers = { ...auth, "content-type": "application/json" };
       return (await (body === undefined ? door(address, { method: "GET", headers })
                                         : door(address, { method: "POST", headers, body: JSON.stringify(body) }))).json();
     } };
   const made = await CAPTURE_SCREEN.parts.promoteDocument(cs, { doc: get(up, "result", "document"), title: name, locator: get(up, "result", "document", "locator"), project: "" });
   assert.equal(get(made, "refused"), undefined, JSON.stringify(made).slice(0, 300));
   /** @param {string} op @param {string} [extra] @returns {Promise<DoorAnswer>} */
-  const read = async (op, extra = "") => ({ status: 200, json: await (await door(`/api/?op=${op}&capture=${sha}${extra}`, { headers: auth })).json() });
+  const read = async (op, extra = "") => ({ status: 200, json: await (await door(`/api/?op=${op}&capture=${sha}${extra}`, { headers: { authorization: auth.authorization } })).json() });
   return { sha, plane: { threatof: await read("threatof"), originalstate: await read("originalstate"), verdictnotes: await read("verdictnotes"),
-                          scanfindings: { status: 200, json: await (await door("/api/?op=scanfindings&limit=1000", { headers: auth })).json() }, captureaccounts: await read("captureaccounts") } };
+                          scanfindings: { status: 200, json: await (await door("/api/?op=scanfindings&limit=1000", { headers: { authorization: auth.authorization } })).json() }, captureaccounts: await read("captureaccounts") } };
 }
 /* the design's row `screen.open-file.image.unread` is owed (K4269); until it is held the sentence is the one the reading's owner holds for the type */
 const OWED = "screen.open-file.image.unread";

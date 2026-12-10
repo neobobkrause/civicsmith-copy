@@ -10,11 +10,13 @@ import { zipChunks64 } from "../../../make-zip.mjs";   /* test-support's ZIP wri
 /** this file's entries (`{name, text, chunks, stored}`) as test-support's (`{name, data, chunks, method}`): each a literal
  *  written out, the object the spreads made
  *  @param {G44Entry[]} entries @returns {ZipStream} */
-const zipChunks = (entries) => zipChunks64(entries.map(({ name, text, chunks, stored }) => {
-  /** @type {ChunkEntry} */
-  const entry = text !== undefined ? (stored ? { name, data: text, method: 0 } : { name, data: text })
-                                   : (stored ? { name, chunks, method: 0 } : { name, chunks });
-  return entry;
+const zipChunks = (entries) => zipChunks64(entries.map(/** @returns {ChunkEntry} */ ({ name, text, chunks, stored }) => {
+  if (text !== undefined) {
+    if (stored) return { name, data: text, method: 0 };
+    return { name, data: text };
+  }
+  if (stored) return { name, chunks, method: 0 };
+  return { name, chunks };
 }));
 
 export const ROW_BYTES = 142;
@@ -47,7 +49,7 @@ export function xlsxFile({ rows, sheets }) {
     { name: "_rels/.rels", text: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>' },
     { name: "xl/workbook.xml", text: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<workbook xmlns="${NS}" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${names.map((n, k) => `<sheet name="${n}" sheetId="${k + 1}" r:id="rId${k + 1}"/>`).join("")}</sheets></workbook>` },
     { name: "xl/_rels/workbook.xml.rels", text: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${names.map((_, k) => `<Relationship Id="rId${k + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${k + 1}.xml"/>`).join("")}</Relationships>` },
-    ...names.map((_, k) => ({ name: `xl/worksheets/sheet${k + 1}.xml`, chunks: sheetChunks(rows) })),
+    ...names.map(/** @returns {G44Entry} */ (_, k) => ({ name: `xl/worksheets/sheet${k + 1}.xml`, chunks: sheetChunks(rows) })),
   ];
   return zipChunks(entries);
 }

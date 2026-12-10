@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { Miniflare } from "miniflare";
 import { governorOp, governorOpResponse, governorRoutes, GOVERNOR_OPS } from "../../../src/host-governor/index.mjs";
 import { world } from "./fixture.mjs";
-/** @import { GovernorBody, GovernorRoutes, GovernorStore, HostGovernor, OpAnswer, OpRefused, OpSilent, StateAnswer }
+/** @import { GovernorBody, GovernorPlane, GovernorRoutes, GovernorStore, HostGovernor, OpAnswer, OpRefused, OpSilent, StateAnswer }
     from "../../../src/host-governor/index.mjs" */
 
 /* ------------------------------------------------------------------ reading what the ops answer
@@ -35,7 +35,8 @@ const get = (v, ...path) => {
 };
 /** `v?.a`: a step from null or undefined reads undefined. @param {unknown} v @param {string} k @returns {unknown} */
 const opt = (v, k) => v === null || v === undefined ? undefined : member(v, k);
-/** @param {unknown} v @returns {v is unknown[]} */
+/** A list read by item. @typedef {unknown[]} Items */
+/** @param {unknown} v @returns {v is Items} */
 const isList = (v) => Array.isArray(v);
 /** A list the code below calls `what` on; anything else throws a TypeError, as calling it would.
  *  @param {unknown} v @param {string} what @returns {unknown[]} */
@@ -165,7 +166,8 @@ const doAnswer = async (res) => {
   const named = out.correlation;
   const correlation = out.reason === "STORE_INTERNAL_ERROR" && typeof named === "string" && UUID.test(named)
     ? named : undefined;
-  return correlation ? { answered: false, result: undefined, correlation } : { answered: false, result: undefined };
+  if (correlation) return { answered: false, result: undefined, correlation };
+  return { answered: false, result: undefined };
 };
 /** The reply a read kept; none throws the TypeError reading its body did. @param {RelayRead} out @returns {RelayReply} */
 const replyOf = (out) => {
@@ -277,10 +279,12 @@ test("R27, R18, R19: with the relay handed, an answer is answered as before, and
   assert.equal(opened.length, 2);
   assert.ok(opened.every((o) => o.answered === true));
   // an answer carrying the governor's own refusal is an answer: relayed at 400, never as the store's refusal or a silence
+  /** @type {GovernorStore} */
   const inBand = { fetch: async () => Response.json({ ok: true, result: w.g.governorConfig({ host: "h.example", appetite_per_min: -1 }) }) };
   const r = await relayed("governorconfig", "op=governorconfig&host=h.example&appetite_per_min=4", inBand);
   assert.deepEqual([r.status, get(r.body, "reason"), get(r.body, "check")], [400, "BAD_APPETITE", "host-governor.R12"]);
   // the refusals decided before the store is asked never reach it
+  /** @type {GovernorStore} */
   const untouched = { fetch: async () => { throw new Error("asked the store"); } };
   assert.equal(get((await relayed("governorconfig", "op=governorconfig&appetite_per_min=4", untouched)).body, "reason"), "NEED_HOST");
   assert.equal(get((await relayed("governorconfig", "op=governorconfig&host=h.example&appetite_per_min=0", untouched)).body, "reason"), "BAD_APPETITE");
@@ -361,7 +365,9 @@ test("R28: the Durable Object's governorstate route never reads a `now` or `nowM
 
 test("R18, R19: the Worker's arm answers exactly the two ops, and null for any other, asking the store nothing", async () => {
   assert.deepEqual([...GOVERNOR_OPS], ["governorstate", "governorconfig"]);
+  /** @type {GovernorStore} */
   const untouched = { fetch: async () => { throw new Error("asked the store"); } };
+  /** @type {GovernorPlane} */
   const plane = { json, doAnswer: unstated(doAnswer), storeRefusal: unstated(storeRefusal), storeSilent };
   for (const op of ["links", "governoradmit", "governorreport", "", "GOVERNORSTATE"])
     assert.equal(await governorOpResponse(op, url(`op=${op}`), untouched, plane), null, op);
