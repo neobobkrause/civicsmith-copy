@@ -57,7 +57,8 @@ after(() => mf.dispose());
 /** An answer, read member by member. @typedef {{readonly [field: string]: unknown}} Answer */
 /** @param {unknown} v @returns {v is Answer} */
 const isAnswer = (v) => v !== null && typeof v === "object";
-/** @param {unknown} v @returns {v is readonly unknown[]} */
+/** A list the plane answered, its elements read member by member. @typedef {readonly unknown[]} Listed */
+/** @param {unknown} v @returns {v is Listed} */
 const isList = (v) => Array.isArray(v);
 /** The value at `path`, member by member, as reading `v.a.b` reads it: a member of null or undefined throws a TypeError,
  *  a member of any other value that is no object is undefined.
@@ -171,7 +172,8 @@ const codeOf = (r) => (r && get(r, "ok") === true) ? "ok" : (r && typeof get(r, 
 /** @param {string} l @param {unknown} r @returns {unknown} */
 const must = (l, r) => { if (!r || get(r, "ok") === false) throw new Error(`${l}: ${JSON.stringify(r).slice(0, 500)}`); return r; };
 const NOW = "2026-07-01T00:00:00Z", LATER = "2026-07-02T00:00:00Z";
-/** @param {unknown} target @param {{viewer?: string, identity?: string, author?: string, by?: string}} [who] */
+/** Whose sight and stamps the facts are asked with. @typedef {{viewer?: string, identity?: string, author?: string, by?: string}} Who */
+/** @param {unknown} target @param {Who} [who] */
 const facts = (target, { viewer = "admin", identity, author, by } = {}) =>
   DO(`affordancefacts?target=${E(target)}&viewer=${E(viewer)}`
     + (identity !== undefined ? `&identity=${E(identity)}` : "")
@@ -443,8 +445,8 @@ test("R15 R18 (N874): roster is null for a credential's `by` — `class:ai/<toke
   const ROSTER = ["projectinvite", "projectjoin", "projectleave", "projectremove", "projectowneradd",
     "projectownerremove", "projectownerrescue"];   /* projectvisibilityset is asked of identity, not `by` (R15) */
   const STAMPS = ["class:ai", "class:ai/tok-aff-1", "class:ai/9f2c", "class:member", "token:member"];
-  /** @type {[unknown, {viewer: string, identity: string, author: string}][]} */
-  const cases = [.../** @type {const} */ (["PA", "PB", "PC"]).map((p) => /** @type {[unknown, {viewer: string, identity: string, author: string}]} */ ([W[p], { viewer: "member:pam", identity: "member:pam", author: "member:pam" }])),
+  /** @type {[unknown, Who][]} */
+  const cases = [.../** @type {const} */ (["PA", "PB", "PC"]).map((p) => /** @type {[unknown, Who]} */ ([W[p], { viewer: "member:pam", identity: "member:pam", author: "member:pam" }])),
     /* PR at EXISTENCE: hidden, its sole owner deactivated, seen by an administrator neither invited nor joined (D54) */
     [W.PR, { viewer: "member:ruth", identity: "member:ruth", author: "member:ruth" }]];
   for (const [p, who] of cases) {
@@ -696,7 +698,7 @@ test("R17 R37: with no target, the catalogue — each act decorated with applies
   /* R67, R68: `proceeding_kinds` (a list) and `action_kind_labels` (a map) are the profiles' own record data, not
      `{values, words}` vocabularies */
   /** @type {{readonly [key: string]: (v: unknown) => unknown}} */
-  const PROFILE_DATA = { proceeding_kinds: Array.isArray, action_kind_labels: (v) => v && typeof v === "object" && !Array.isArray(v) };
+  const PROFILE_DATA = { proceeding_kinds: (v) => Array.isArray(v), action_kind_labels: (v) => v && typeof v === "object" && !Array.isArray(v) };
   for (const [k, isShape] of Object.entries(PROFILE_DATA)) if (extra.includes(k)) assert.ok(isShape(get(r, "vocabularies", k)), k);
   const words = extra.filter((k) => !Object.hasOwn(PROFILE_DATA, k));
   assert.deepEqual(words.filter((k) => !R39_KEYS.includes(k)), []);
