@@ -14,10 +14,19 @@ import { titleLimits, weightLimits, mastheadLimits, coverLimits, projectsLimits,
 import { escapedIn, escapedOnPage, pseudoBody } from "../../../src/journey-check/pseudo.mjs";
 import { word, WORD_ROWS } from "../../../src/setup-words/index.mjs";
 
-let B, dir;
+let B;
+/** @type {string} */
+let dir;
 before(async () => { B = await browser(); dir = mkdtempSync(join(tmpdir(), "jc-dec340-")); });
 after(async () => { await B?.close(); rmSync(dir, { recursive: true, force: true }); });
 
+/**
+ * @template T
+ * @param {string} html the fixture page
+ * @param {(p: unknown) => Promise<T>} fn what is measured on it, handed the Playwright page
+ * @param {{ width: number, height: number }} [viewport]
+ * @returns {Promise<T>}
+ */
 async function on(html, fn, viewport = { width: 1280, height: 900 }) {
   const ctx = await B.newContext({ viewport });
   try { const p = await ctx.newPage(); await p.setContent(html); return await fn(p); } finally { await ctx.close(); }
@@ -29,7 +38,7 @@ test("R28: each screen's tab title is the word of its screen, a public page's th
   assert.deepEqual(await on(`<title>${good}</title>`, (p) => titleLimits(p, "members")), []);
   const bad = await on("<title>Civicsmith</title>", (p) => titleLimits(p, "members"));
   assert.equal(bad.length, 1);
-  assert.equal(bad[0].kind, DEC340.TITLE);
+  assert.equal((bad[0] ?? assert.fail("no limit")).kind, DEC340.TITLE);
   const pub = wordOf("page.title.public", { page: wordOf("screen.front.name"), team: "Lakeshore Tenants" });
   assert.deepEqual(await on(`<title>${pub}</title>`, (p) => titleLimits(p, "front", { isPublic: true })), []);
   assert.equal((await on(`<title>${good}</title>`, (p) => titleLimits(p, "front", { isPublic: true }))).length, 1);
@@ -39,28 +48,28 @@ test("R28: each screen's tab title is the word of its screen, a public page's th
 test("R28: a public page draws no weight mark; control: a working screen keeps its marks (the check is made on public pages only)", async () => {
   const marked = await on('<main id="cs-main"><button data-weighed="1">Save</button></main>', weightLimits);
   assert.equal(marked.length, 1);
-  assert.equal(marked[0].kind, DEC340.WEIGHT);
+  assert.equal((marked[0] ?? assert.fail("no limit")).kind, DEC340.WEIGHT);
   assert.deepEqual(await on('<main id="cs-main"><button>Sign in</button></main>', weightLimits), []);
 });
 
 test("R28: the team's name in the masthead is never cut at 390 px; control: a name that wraps passes", async () => {
-  const head = (css) => `<header class="cs-mast"><a class="mk-grp" href="/app" style="${css}">The Lakeshore Row Tenants and Neighbors Association of Oakland</a></header>`;
+  const head = (/** @type {string} */ css) => `<header class="cs-mast"><a class="mk-grp" href="/app" style="${css}">The Lakeshore Row Tenants and Neighbors Association of Oakland</a></header>`;
   const phone = { width: 390, height: 844 };
   const cut = await on(head("display:block;width:120px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis"), mastheadLimits, phone);
   assert.equal(cut.length, 1);
-  assert.equal(cut[0].kind, DEC340.CUT);
+  assert.equal((cut[0] ?? assert.fail("no limit")).kind, DEC340.CUT);
   assert.deepEqual(await on(head("display:block;width:120px;overflow-wrap:anywhere"), mastheadLimits, phone), []);
 });
 
 test("R28: no explanation covers another control; control: with room it opens clear of every control", async () => {
-  const page = (tipCss) => `<body style="margin:0"><button id="a" data-tip="why" style="position:absolute;left:10px;top:10px;width:80px;height:30px">A</button>
+  const page = (/** @type {string} */ tipCss) => `<body style="margin:0"><button id="a" data-tip="why" style="position:absolute;left:10px;top:10px;width:80px;height:30px">A</button>
 <button id="b" style="position:absolute;left:10px;top:50px;width:80px;height:30px">B</button><div id="cs-tip" hidden style="position:absolute;${tipCss}">why</div>
 <script>const a = document.getElementById("a"), t = document.getElementById("cs-tip");
 a.addEventListener("focus", () => { t.hidden = false; a.setAttribute("aria-describedby", "cs-tip"); });</script></body>`;
   const covering = await on(page("left:10px;top:46px;width:80px;height:40px"), (p) => coverLimits(p));
   assert.equal(covering.length, 1, JSON.stringify(covering));
-  assert.equal(covering[0].kind, DEC340.COVERS);
-  assert.match(covering[0].detail, /covers b/);
+  assert.equal((covering[0] ?? assert.fail("no limit")).kind, DEC340.COVERS);
+  assert.match((covering[0] ?? assert.fail("no limit")).detail, /covers b/);
   assert.deepEqual(await on(page("left:200px;top:10px;width:80px;height:30px"), (p) => coverLimits(p)), []);
 });
 
@@ -73,7 +82,7 @@ test("R28: Projects' search and filter have accessible names; control: named one
 test("R28: a person with no connections draws no graph and no Explore; control: a person with connections is not judged", async () => {
   const none = wordOf("person.graph.none");
   const bad = await on(`<main id="cs-main"><p>${none}</p><div class="cs-graph"></div><a href="/app/explore/p1">Explore</a></main>`, noConnectionLimits);
-  assert.deepEqual(bad.map((x) => x.kind), [DEC340.GRAPH, DEC340.GRAPH]);
+  assert.deepEqual((bad ?? assert.fail("the page was not judged")).map((x) => x.kind), [DEC340.GRAPH, DEC340.GRAPH]);
   assert.deepEqual(await on(`<main id="cs-main"><p>${none}</p></main>`, noConnectionLimits), []);
   assert.equal(await on('<main id="cs-main"><div class="cs-graph"></div></main>', noConnectionLimits), null);
 });
@@ -84,8 +93,8 @@ test("R27: a fixture screen with one sentence from the list and one hard-coded r
   const found = await on(`<main><p>${fromList}</p><p>Please sign in again now</p><p>Ann K</p><p>${"Roof repairs at 14 Lakeshore Row"}</p></main>`,
     (p) => escapedOnPage(p, { entered: ["Roof repairs at 14 Lakeshore Row"] }));
   assert.equal(found.length, 1, JSON.stringify(found));
-  assert.equal(found[0].text, "Please sign in again now");
-  assert.match(found[0].element, /^p/);
+  assert.equal((found[0] ?? assert.fail("nothing found")).text, "Please sign in again now");
+  assert.match((found[0] ?? assert.fail("nothing found")).element, /^p/);
   /* data the screens draw from records and catalogues is not a sentence (K4086): a record reference and a catalogue row name */
   const data = await on('<main id="cs-main"><a class="cs-ref" href="/x">Firsthand observation observed</a><span class="mk-rowname">Splunk HTTP Event Collector</span><p>Please sign in again now</p></main>', (p) => escapedOnPage(p));
   assert.deepEqual(data.map((x) => x.text), ["Please sign in again now"]);
@@ -94,11 +103,12 @@ test("R27: a fixture screen with one sentence from the list and one hard-coded r
 });
 
 test("R27: the page's words are made pseudo before the page draws them: a key the list holds is altered, any other is left alone", async () => {
-  const key = WORD_ROWS[0][0];
-  const body = `x = [["${key}","${WORD_ROWS[0][1].replace(/"/g, '\\"').replace(/\n/g, "\\n")}"],["not.a.key","Plain words here"]]`;
+  const row = WORD_ROWS[0] ?? assert.fail("the list holds no row");
+  const key = row[0];
+  const body = `x = [["${key}","${row[1].replace(/"/g, '\\"').replace(/\n/g, "\\n")}"],["not.a.key","Plain words here"]]`;
   const out = await pseudoBody(body);
   assert.ok(out.includes('["not.a.key","Plain words here"]'));
-  assert.ok(!out.includes(`["${key}","${WORD_ROWS[0][1].replace(/"/g, '\\"').replace(/\n/g, "\\n")}"]`) || WORD_ROWS[0][1].length < 2, "the row was altered");
+  assert.ok(!out.includes(`["${key}","${row[1].replace(/"/g, '\\"').replace(/\n/g, "\\n")}"]`) || row[1].length < 2, "the row was altered");
   assert.match(out, /\["[^"]+","\[/);
 });
 
@@ -106,7 +116,7 @@ test("R23: a page numbered 0 is found by the scan, and fails the step that draws
   assert.equal(pageZero("Page 0 of 3").length, 1);
   assert.equal(pageZero("Pages 0, 2").length, 1);
   assert.equal(pageZero("Page 0.5 of 3, Page 10, Page 1 of 3").length, 0);
-  const stepOn = async (html) => {
+  const stepOn = async (/** @type {string} */ html) => {
     const walk = new Walk({ out: join(dir, String(Math.random()).slice(2)), arm: "local" });
     const ctx = await B.newContext(); const p = walk.watch(await ctx.newPage());
     try { await p.setContent(html); await walk.step(p, "a fixture page", async () => {}); return walk; } finally { await ctx.close(); }
@@ -125,6 +135,7 @@ test("R27 (K4086, K4111; R29): the document step requires document.read.title; t
 
 /* R23: the step on the document the walk captured, over a fixture page drawn in the real screen's words and its picker's markup
    (a `<select id="document-unread-page">` whose choices are pages numbered from 1) */
+/** @param {string} main the fixture's main @returns {Promise<Walk>} */
 async function firstPageOn(main) {
   const walk = new Walk({ out: join(dir, String(Math.random()).slice(2)), arm: "local" });
   const ctx = await B.newContext();
@@ -133,8 +144,10 @@ async function firstPageOn(main) {
   try { await firstPage(walk, p, "http://doc.test/app/document/D1"); } catch (e) { if (!(e instanceof StepFailed)) throw e; } finally { await ctx.close(); }
   return walk;
 }
+/** @param {number} n @param {number} [count] */
 const bar = (n, count = 3) => `<div class="mk-pagebar" data-pagebar="1"><span>${word("document.read.page", { n, count })}</span></div>`;
-const place = (page) => `<blockquote class="mk-passage rec">“Some words.” <span class="mk-small">${word("screen.document.passage.where", { page })}</span></blockquote>`;
+const place = (/** @type {number} */ page) => `<blockquote class="mk-passage rec">“Some words.” <span class="mk-small">${word("screen.document.passage.where", { page })}</span></blockquote>`;
+/** @param {...number} pages */
 const picker = (...pages) => `<select id="document-unread-page">${pages.map((n) => `<option value="${n}">${n}</option>`).join("")}</select>`;
 
 test("R23: the document's first page reads Page 1 in the page bar, in the passage's place and in the picker of unread pages; control: a bar, a place or a picker that reads 0 fails by name, and a capture that states no page is noted", async () => {
@@ -142,12 +155,12 @@ test("R23: the document's first page reads Page 1 in the page bar, in the passag
   assert.deepEqual(good.failures, [], JSON.stringify(good.failures));
   assert.deepEqual(good.notes, []);
   const zeroBar = await firstPageOn(bar(0) + place(1));
-  assert.ok(zeroBar.failures.some((f) => f.kind === FAIL.STEP && f.detail.includes(pageNumbersProblem({ bar: 0, place: null, picker: [] }))), JSON.stringify(zeroBar.failures));
+  assert.ok(zeroBar.failures.some((f) => f.kind === FAIL.STEP && f.detail.includes(pageNumbersProblem({ bar: 0, place: null, picker: [] }) ?? assert.fail("no problem stated"))), JSON.stringify(zeroBar.failures));
   assert.ok(zeroBar.failures.some((f) => f.kind === FAIL.PAGE_ZERO), "and the scan for a page numbered 0 finds it");
   const zeroPlace = await firstPageOn(bar(1) + place(2));
-  assert.ok(zeroPlace.failures.some((f) => f.detail.includes(pageNumbersProblem({ bar: null, place: 2, picker: [] }))), JSON.stringify(zeroPlace.failures));
+  assert.ok(zeroPlace.failures.some((f) => f.detail.includes(pageNumbersProblem({ bar: null, place: 2, picker: [] }) ?? assert.fail("no problem stated"))), JSON.stringify(zeroPlace.failures));
   const zeroPicker = await firstPageOn(bar(1) + place(1) + picker(0, 2));
-  assert.ok(zeroPicker.failures.some((f) => f.detail.includes(pageNumbersProblem({ bar: null, place: null, picker: ["0"] }))), JSON.stringify(zeroPicker.failures));
+  assert.ok(zeroPicker.failures.some((f) => f.detail.includes(pageNumbersProblem({ bar: null, place: null, picker: ["0"] }) ?? assert.fail("no problem stated"))), JSON.stringify(zeroPicker.failures));
   const none = await firstPageOn("<p>The capture states no page.</p>");
   assert.deepEqual(none.failures, [], JSON.stringify(none.failures));
   assert.deepEqual(none.notes, [NO_PAGE_NOTE]);
