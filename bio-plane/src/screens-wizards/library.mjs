@@ -10,6 +10,7 @@
    Every function is self-contained (interface-shell R21): it uses only its parameters, `cs` and the language's globals. */
 
 /* The codes of `wizard-scripts`' step checks (its R2, R12): each answer names the step it refuses, drawn "Step <n>: …". */
+/** @type {string[]} */
 const STEP_CODES = ["WIZARD_STEP_REFUSED", "WIZARD_NO_STEPS", "WIZARD_SCREEN_UNKNOWN", "WIZARD_ACT_UNKNOWN", "WIZARD_STEP_NO_WHY",
   "WIZARD_DRAFT_REFUSED", "WIZARD_VIA_REFUSED", "WIZARD_STEP_CONCLUDES", "WIZARD_RECORDING_CARRIES_VALUES"];
 /* R14: the refusal's words are its key `refusal.<CODE>` (interface-shell R70, R83), the step it names in `{step}`; a code with
@@ -26,6 +27,7 @@ function stepRefusal(r, cs) {
 const REFUSALS = Object.freeze(Object.fromEntries(STEP_CODES.map((c) => [c, stepRefusal])));
 
 /* The states `wizards` lists (wizard-scripts R10; `WIZARDS_STATES_LISTED` and the default `offered`). */
+/** @type {readonly string[]} */
 export const LIBRARY_STATES = Object.freeze(["offered", "draft", "submitted", "withdrawn", "retired", "broken", "proposed"]);
 
 export const library = {
@@ -42,9 +44,9 @@ export const library = {
         empty: (v) => (v && v.state === "proposed" ? !(v.proposals || []).length : !(v && (v.scripts || []).length)) },
       updates: { op: "baseupdates", empty: (v) => !(v && (v.entries || []).length) },
       projects: { op: "projectlist", empty: (v) => !(v && (v.projects || []).length) },
+      // adopting a proposal names one of the member's own drafts (wizard-scripts R4)
+      ...(state === "proposed" ? { drafts: { op: "wizards", query: { state: "draft" }, empty: (v) => !(v && (v.scripts || []).length) } } : {}),
     };
-    // adopting a proposal names one of the member's own drafts (wizard-scripts R4)
-    if (state === "proposed") out.drafts = { op: "wizards", query: { state: "draft" }, empty: (v) => !(v && (v.scripts || []).length) };
     return out;
   },
 
@@ -53,16 +55,16 @@ export const library = {
     const ui = view.ui || {}, data = view.data || {}, me = view.me || {};
     const STATES = ["offered", "draft", "submitted", "withdrawn", "retired", "broken", "proposed"];
     const state = STATES.includes(ui.state) ? ui.state : STATES.includes(view.subject) ? view.subject : "offered";
-    const idOf = (v) => String(v).replace(/[^A-Za-z0-9_-]/g, "_");
+    const idOf = (/** @type {string | number} an id */ v) => String(v).replace(/[^A-Za-z0-9_-]/g, "_");
     // a word by key, or null when the page holds none (the shell draws an unknown key as the key itself, R5)
-    const said = (key, fills) => { const t = W(key, fills); return t === E(key) ? null : t; };
+    const said = (/** @type {string} */ key, fills) => { const t = W(key, fills); return t === E(key) ? null : t; };
     // a Civicsmith script's name by its key `wizard.<id>.name`, a group's as recorded (R1)
     const nameOf = (s) => (s && s.origin === "civicsmith" && said("wizard." + s.id + ".name")) || E((s && s.name) || "");
-    const screenName = (id) => said("screen." + id + ".name") || E(id || "");
-    const actName = (screen, op) => (op ? said("act." + op + ".label." + screen) || E(op) : W(S + "steps.noact"));
+    const screenName = (/** @type {string | null | undefined} a screen's id */ id) => said("screen." + id + ".name") || E(id || "");
+    const actName = (/** @type {string} */ screen, /** @type {string | null | undefined} */ op) => (op ? said("act." + op + ".label." + screen) || E(op) : W(S + "steps.noact"));
     const projects = data.projects && data.projects.state === "ok" ? (data.projects.value.projects || []) : [];
     // the project a recording or a copy is made in: the projects the member sees (`projectlist`), as record data
-    const projectField = (id) => projects.length
+    const projectField = (/** @type {string} a field's id */ id) => projects.length
       ? cs.choice(id, S + "project.field", projects.map((p) => ({ value: p.id, text: p.name || p.id })))
       : "";
     const updates = data.updates && data.updates.state === "ok" ? (data.updates.value.entries || []) : [];
@@ -73,10 +75,10 @@ export const library = {
     if (choice) out.push(`<div class="mk-acts" role="group" aria-label="${W(S + "state.field")}">${choice}</div>`);
 
     // one version's steps, opened from its row (`wizardread`)
-    const opened = (vid) => (ui.opened && ui.opened.id === vid ? ui.opened : null);
+    const opened = (/** @type {string} a version's id */ vid) => (ui.opened && ui.opened.id === vid ? ui.opened : null);
     const stepsList = (s, o) => cs.state(o.read, (a) => {
       const steps = (a && a.version && a.version.steps) || [];
-      const lines = steps.map((st, i) => {
+      const lines = steps.map((st, /** @type {number} */ i) => {
         const n = i + 1;
         const what = (s.origin === "civicsmith" && said("wizard." + s.id + ".step" + n + ".what")) || E(st.what || "");
         const why = (s.origin === "civicsmith" && said("wizard." + s.id + ".step" + n + ".why")) || E(st.why || "");
@@ -95,7 +97,7 @@ export const library = {
       const save = cs.act("wizardrevise", { label: S + "act.save", data: { mode: "edit", version: o.id } });
       if (!save) return "";
       const k = idOf(o.id);
-      return cs.sec(S + "edit.head", steps.map((st, i) => {
+      return cs.sec(S + "edit.head", steps.map((st, /** @type {number} */ i) => {
         const n = String(i + 1);
         return `<fieldset class="cs-field"><legend>${W(S + "edit.what", { n })}</legend>`
           + cs.field(`wz-w-${k}-${i}`, S + "edit.what", { area: true, value: st.what || "", fills: { n } })
@@ -109,7 +111,7 @@ export const library = {
 
     // what changed in a copy's original (`baseupdates`; DEC-158 (4)), with the act that brings it across (R1)
     const changes = (s, v) => updates.filter((u) => u.copy === s.id && (u.copy_version === v.id)).map((u) => {
-      const list = (steps, base) => `<ol class="mk-list">${(steps || []).map((st, i) => {
+      const list = (steps, /** @type {boolean} the original's steps */ base) => `<ol class="mk-list">${(steps || []).map((st, /** @type {number} */ i) => {
         const what = (base && u.base && String(u.base).startsWith("WIZ-") && said("wizard." + u.base + ".step" + (i + 1) + ".what")) || E(st.what || "");
         return `<li>${what} <span class="meta">${screenName(st.screen)} · ${actName(st.screen, st.act)}</span></li>`;
       }).join("")}</ol>`;
@@ -136,7 +138,7 @@ export const library = {
         if (open) p.push(open);
         if (opened(v.id)) p.push(editOf(opened(v.id)));
       }
-      const reason = (id) => cs.field(id, S + "reason.field", { area: true });
+      const reason = (/** @type {string} a field's id */ id) => cs.field(id, S + "reason.field", { area: true });
       const live = !s.retired && v.state === "approved";
       if (live) {
         const copy = cs.act("wizarddraft", { label: S + "act.copy", data: { mode: "copy", version: v.id, name: s.name || "" } });
@@ -156,7 +158,7 @@ export const library = {
     };
 
     // the rows of the listed state: the reading table (own = false), or the authoring table inside the fold (own = true)
-    const rowsOf = (v, own) => {
+    const rowsOf = (v, /** @type {boolean} */ own) => {
       if (v.state === "proposed") {
         const drafts = data.drafts && data.drafts.state === "ok" ? (data.drafts.value.scripts || []).flatMap((s) => (s.versions || [])
           .filter((x) => x.state === "draft" && x.author && x.author.id === me.member).map((x) => ({ id: x.id, name: s.name }))) : [];
@@ -283,13 +285,14 @@ export const library = {
         const k = String(d.version).replace(/[^A-Za-z0-9_-]/g, "_");
         const was = (o.read.value.version && o.read.value.version.steps) || [];
         const kept = [];
-        was.forEach((st, i) => {
+        was.forEach((st, /** @type {number} */ i) => {
           if (cs.value(`wz-x-${k}-${i}`) === true) return;
           const place = Number(cs.value(`wz-p-${k}-${i}`));
+          // built member by member: a draft and a side trip only where the step has them
           const step = { screen: st.screen, act: st.act === undefined ? null : st.act,
-            what: String(cs.value(`wz-w-${k}-${i}`) ?? st.what ?? ""), why: String(cs.value(`wz-y-${k}-${i}`) ?? st.why ?? "") };
-          if (st.draft !== undefined && st.draft !== null) step.draft = st.draft;
-          if (st.via !== undefined && st.via !== null) step.via = st.via;
+            what: String(cs.value(`wz-w-${k}-${i}`) ?? st.what ?? ""), why: String(cs.value(`wz-y-${k}-${i}`) ?? st.why ?? ""),
+            ...(st.draft !== undefined && st.draft !== null ? { draft: st.draft } : {}),
+            ...(st.via !== undefined && st.via !== null ? { via: st.via } : {}) };
           kept.push({ step, place: Number.isFinite(place) ? place : i + 1, i });
         });
         const screen = String(cs.value(`wz-as-${k}`) || "").trim();

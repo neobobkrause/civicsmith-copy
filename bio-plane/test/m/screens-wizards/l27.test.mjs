@@ -6,14 +6,22 @@ import assert from "node:assert/strict";
 import { standIn, unhtml, said } from "./standin.mjs";
 import { team, authored, withSubjects, listed, WELCOME_SCRIPT } from "./world.mjs";
 
-const STEP4 = "wizard." + WELCOME_SCRIPT.id + ".step4";
+/** @import { Json, JsonObject } from "./kit.mjs" */
+
+if (!WELCOME_SCRIPT) throw new Error("the library holds no welcome");
+/** the welcome's id (`WELCOME_SCRIPT`, the library's script by that id) */
+const WELCOME_ID = WELCOME_SCRIPT.id;
+const STEP4 = "wizard." + WELCOME_ID + ".step4";
+/** @param {Json | undefined} j a request's body, as the stand-in records it @returns {JsonObject} its members, or none when it is no object */
+const membersOf = (j) => (j && typeof j === "object" && !Array.isArray(j) ? j : {});
+/** @param {...string} screens @returns {{screen: string, act: null, what: string, why: string}[]} a step on each screen, with no act */
 const stepsOn = (...screens) => screens.map((screen) => ({ screen, act: null, what: "a", why: "b" }));
 
 test("R20 the welcome's step 4 with no question held draws its three none keys in place, navigates nowhere, and the door opens the project choice, then project with Open a question rung", async () => {
   const t = await team();
   const g = standIn({ team: t, as: t.rosa, values: { "wz-subject": t.P2 } });
   await g.enter("wizards");
-  await g.start({ script: WELCOME_SCRIPT.id, at: 4 });
+  await g.start({ script: WELCOME_ID, at: 4 });
   assert.deepEqual(g.nav, [], "step 4 opens no screen on a null subject");
   assert.equal(g.view.screen, "wizards", "the member stays where she was");
   const html = g.render();
@@ -47,7 +55,7 @@ test("R20 the door with no project to choose says wizard.subject.none.project in
   const t = await team();
   const g = standIn({ team: t, as: t.ivy });
   await g.enter("wizards");
-  await g.start({ script: WELCOME_SCRIPT.id, at: 4 });
+  await g.start({ script: WELCOME_ID, at: 4 });
   await g.control("door");
   const html = g.render();
   assert.ok(/<details[^>]* open[ >]/.test(html));
@@ -61,7 +69,7 @@ test("R20 the welcome's step 4 with two questions opens the most recent, asks no
   const subj = await withSubjects(t, { questions: 2 });
   const g = standIn({ team: t, as: t.mai });
   await g.enter("wizards");
-  await g.start({ script: WELCOME_SCRIPT.id, at: 4 });
+  await g.start({ script: WELCOME_ID, at: 4 });
   const latest = (await listed(t.mai, "inquiry")).reduce((a, b) => (String(b.last_updated) > String(a.last_updated) ? b : a)).bundle_id;
   assert.equal(latest, subj.questions[1], "the store gives the later one the later update");
   assert.deepEqual(g.nav, [["question", latest]], "the most recently updated, not the first listed");
@@ -118,11 +126,11 @@ test("R20 the unopened step is counted once, and Back to it opens nothing either
   const t = await team();
   const g = standIn({ team: t, as: t.mai });
   await g.enter("wizards");
-  await g.start({ script: WELCOME_SCRIPT.id, at: 4 });
+  await g.start({ script: WELCOME_ID, at: 4 });
   await g.control("next");
   await g.control("back");
   assert.deepEqual(g.nav.filter(([s]) => s === "question"), []);
-  assert.deepEqual(g.progress().filter((b) => b.script === WELCOME_SCRIPT.id && b.event === "step").map((b) => b.step), [4, 5]);
+  assert.deepEqual(g.progress().filter((b) => membersOf(b).script === WELCOME_ID && membersOf(b).event === "step").map((b) => membersOf(b).step), [4, 5]);
 });
 
 test("R20 a question the member last held opens at once, reads no list; a step on a screen with no subject opens at once", async () => {
@@ -131,7 +139,7 @@ test("R20 a question the member last held opens at once, reads no list; a step o
   const g = standIn({ team: t, as: t.mai });
   await g.enter("question", subj.questions[0]);
   await g.enter("home");
-  await g.start({ script: WELCOME_SCRIPT.id, at: 4 });
+  await g.start({ script: WELCOME_ID, at: 4 });
   assert.deepEqual(g.nav, [["question", subj.questions[0]]]);
   assert.equal(g.requests.filter((r) => r.op === "list").length, 0, "nothing to read");
   const s = await authored(t, { name: "Look", steps: stepsOn("finder") });
