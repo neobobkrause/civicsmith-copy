@@ -120,7 +120,14 @@ const ORIGIN = "https://group.example";
 const door = (url, init = {}) => mf.dispatchFetch(new URL(url, ORIGIN).href, init);
 /** @param {number} ms @returns {Promise<void>} */
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
-/** @typedef {{authorization: string}} Auth the founder's credential, sent in the Authorization header */
+/** @typedef {{[header: string]: string}} Auth the founder's credential, as the header that carries it (`authorization`) */
+/** The door's request as the kit and the forwarder send it: a GET with no body, else a POST of the body's JSON.
+ *  @param {Auth} auth @param {unknown} body @returns {DoorInit} */
+const sendInit = (auth, body) => {
+  /** @type {{[header: string]: string}} */
+  const headers = { ...auth, "content-type": "application/json" };
+  return body === undefined ? { method: "GET", headers } : { method: "POST", headers, body: JSON.stringify(body) };
+};
 /** @type {Auth | null} */
 let AUTH = null;
 /** @returns {Promise<Auth>} */
@@ -135,14 +142,12 @@ async function founder() {
 /** A request the screens' kit sends: its query and, for a POST, its body. @typedef {{query?: {[name: string]: string}, body?: unknown}} KitRequest */
 /** @param {Auth} auth */
 const screenCall = (auth) => ({ now: () => Date.now(), digest: async (/** @type {string} */ s) => createHash("sha256").update(s).digest("hex"),
-  call: async (/** @type {string} */ op, /** @type {KitRequest} */ { query = {}, body } = {}) => (await door(`/api/?${new URLSearchParams({ op, ...query })}`, { method: body === undefined ? "GET" : "POST",
-    headers: { ...auth, "content-type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })).json() });
+  call: async (/** @type {string} */ op, /** @type {KitRequest} */ { query = {}, body } = {}) => (await door(`/api/?${new URLSearchParams({ op, ...query })}`, sendInit(auth, body))).json() });
 /** @param {Auth} auth */
 const rawForwarded = (auth) => Object.fromEntries(Object.keys(OPS).map((op) => [op, async (/** @type {PageRequest} */ req) => {
   /** @type {unknown} the page's own body, of no kind the harness states */
   const body = req.body;
-  const r = await door(`/api/?${new URLSearchParams({ ...req.query, op })}`, { method: body === undefined ? "GET" : "POST", headers: { ...auth, "content-type": "application/json" },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+  const r = await door(`/api/?${new URLSearchParams({ ...req.query, op })}`, sendInit(auth, body));
   return { status: r.status, json: await r.json().catch(() => null) };
 }]));
 /** every forwarding function is counted, so `settle()` waits on a late forwarded read (interface-shell K5242) @param {Auth} auth */
@@ -183,7 +188,7 @@ async function probe(bytes, name, type, { tried = false, ready = () => true } = 
   };
   let reading = await settle();
   if (tried) { /* the ledger's one attempt: what the member's "Read it" does */
-    await (await door("/api/?op=readheld", { method: "POST", headers: { ...auth, "content-type": "application/json" }, body: JSON.stringify({ sha }) })).arrayBuffer();
+    await (await door("/api/?op=readheld", sendInit(auth, { sha }))).arrayBuffer();
     reading = await settle();
   }
   /* the archive screen is booted too: a door to a screen the app does not hold is not drawn as a link (interface-shell R12) */
@@ -197,7 +202,7 @@ async function probe(bytes, name, type, { tried = false, ready = () => true } = 
     return page;
   };
   const page = await open();
-  return { page, reading, sha, bundleId: at(filed, "bundleId"), shown: () => text(main(page)), open, tryRead: async () => (await (await door("/api/?op=readheld", { method: "POST", headers: { ...auth, "content-type": "application/json" }, body: JSON.stringify({ sha }) })).arrayBuffer()) };
+  return { page, reading, sha, bundleId: at(filed, "bundleId"), shown: () => text(main(page)), open, tryRead: async () => (await (await door("/api/?op=readheld", sendInit(auth, { sha }))).arrayBuffer()) };
 }
 /* the size sentence's own tail, read from its key: the stem a non-size reading must never carry */
 const STEM = textOf(textOf(word("screen.document.reading.stated", { size: "@@" }).split("@@")[1], "split").split(".")[0], "trim").trim();

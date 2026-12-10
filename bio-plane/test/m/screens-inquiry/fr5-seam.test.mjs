@@ -104,7 +104,14 @@ const ORIGIN = "https://group.example";
 const door = (url, init = {}) => mf.dispatchFetch(new URL(url, ORIGIN).href, init);
 /** @param {number} ms @returns {Promise<void>} */
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
-/** @typedef {{authorization: string}} Auth the founder's credential, sent in the Authorization header */
+/** @typedef {{[header: string]: string}} Auth the founder's credential, as the header that carries it (`authorization`) */
+/** The door's request as the kit and the forwarder send it: a GET with no body, else a POST of the body's JSON.
+ *  @param {Auth} auth @param {unknown} body @returns {DoorInit} */
+const sendInit = (auth, body) => {
+  /** @type {{[header: string]: string}} */
+  const headers = { ...auth, "content-type": "application/json" };
+  return body === undefined ? { method: "GET", headers } : { method: "POST", headers, body: JSON.stringify(body) };
+};
 
 /** @returns {Promise<Auth>} */
 async function founder() {
@@ -121,8 +128,7 @@ async function founder() {
 const screenCall = (auth) => ({ now: () => Date.now(), digest: async (/** @type {string} */ s) => createHash("sha256").update(s).digest("hex"),
   call: async (/** @type {string} */ op, /** @type {KitRequest} */ { query = {}, body } = {}) => {
     const u = new URLSearchParams({ op, ...query });
-    return (await door(`/api/?${u}`, { method: body === undefined ? "GET" : "POST", headers: { ...auth, "content-type": "application/json" },
-                                       ...(body === undefined ? {} : { body: JSON.stringify(body) }) })).json();
+    return (await door(`/api/?${u}`, sendInit(auth, body))).json();
   } });
 /** The page over a real door answers in real time: settle until `done()` holds or the time is up. The time is a guard against a hang, not a claim of speed:
     the real op=readheld takes about 0.1 s, but a loaded machine stretches every wait of this path (the plane's own start alone is 21 s quiet, 40-125 s starved),
@@ -138,8 +144,7 @@ const rawForwarded = (auth) => Object.fromEntries(Object.keys(OPS).map((op) => [
   /** @type {unknown} the page's own body, of no kind the harness states */
   const body = req.body; try {
   const u = new URLSearchParams({ ...req.query, op });
-  const r = await door(`/api/?${u}`, { method: body === undefined ? "GET" : "POST", headers: { ...auth, "content-type": "application/json" },
-                                       ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+  const r = await door(`/api/?${u}`, sendInit(auth, body));
   const j = await r.json().catch(() => null);
   return { status: r.status, json: j };
   } catch (e) { process.stderr.write("FWDERR " + op + " " + String(e && at(e, "stack")).slice(0, 400) + "\n"); throw e; } }]));

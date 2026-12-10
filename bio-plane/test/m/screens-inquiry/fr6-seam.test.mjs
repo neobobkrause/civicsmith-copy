@@ -104,7 +104,14 @@ const ORIGIN = "https://group.example";
 const door = (url, init = {}) => mf.dispatchFetch(new URL(url, ORIGIN).href, init);
 /** @param {number} ms @returns {Promise<void>} */
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
-/** @typedef {{authorization: string}} Auth the founder's credential, sent in the Authorization header */
+/** @typedef {{[header: string]: string}} Auth the founder's credential, as the header that carries it (`authorization`) */
+/** The door's request as the kit and the forwarder send it: a GET with no body, else a POST of the body's JSON.
+ *  @param {Auth} auth @param {unknown} body @returns {DoorInit} */
+const sendInit = (auth, body) => {
+  /** @type {{[header: string]: string}} */
+  const headers = { ...auth, "content-type": "application/json" };
+  return body === undefined ? { method: "GET", headers } : { method: "POST", headers, body: JSON.stringify(body) };
+};
 
 /** @returns {Promise<Auth>} */
 async function founder() {
@@ -121,8 +128,7 @@ async function founder() {
 const screenCall = (auth) => ({ now: () => Date.now(), digest: async (/** @type {string} */ s) => createHash("sha256").update(s).digest("hex"),
   call: async (/** @type {string} */ op, /** @type {KitRequest} */ { query = {}, body } = {}) => {
     const u = new URLSearchParams({ op, ...query });
-    return (await door(`/api/?${u}`, { method: body === undefined ? "GET" : "POST", headers: { ...auth, "content-type": "application/json" },
-                                       ...(body === undefined ? {} : { body: JSON.stringify(body) }) })).json();
+    return (await door(`/api/?${u}`, sendInit(auth, body))).json();
   } });
 /** @param {Page} p @param {() => boolean} done @param {number} [ms] */
 const until = async (p, done, ms = 30000) => {
@@ -135,8 +141,7 @@ const rawForwarded = (auth) => Object.fromEntries(Object.keys(OPS).map((op) => [
   /** @type {unknown} the page's own body, of no kind the harness states */
   const body = req.body;
   const u = new URLSearchParams({ ...req.query, op });
-  const r = await door(`/api/?${u}`, { method: body === undefined ? "GET" : "POST", headers: { ...auth, "content-type": "application/json" },
-                                       ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+  const r = await door(`/api/?${u}`, sendInit(auth, body));
   return { status: r.status, json: await r.json().catch(() => null) };
 }]));
 /** every forwarding function is counted, so `settle()` waits on a late forwarded read (interface-shell K5242) @param {Auth} auth */

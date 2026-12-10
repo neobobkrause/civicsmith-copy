@@ -81,7 +81,14 @@ const ORIGIN = "https://group.example";
 const door = (url, init = {}) => mf.dispatchFetch(new URL(url, ORIGIN).href, init);
 /** @param {number} ms @returns {Promise<void>} */
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
-/** @typedef {{authorization: string}} Auth the founder's credential, sent in the Authorization header */
+/** @typedef {{[header: string]: string}} Auth the founder's credential, as the header that carries it (`authorization`) */
+/** The door's request as the kit and the forwarder send it: a GET with no body, else a POST of the body's JSON.
+ *  @param {Auth} auth @param {unknown} body @returns {DoorInit} */
+const sendInit = (auth, body) => {
+  /** @type {{[header: string]: string}} */
+  const headers = { ...auth, "content-type": "application/json" };
+  return body === undefined ? { method: "GET", headers } : { method: "POST", headers, body: JSON.stringify(body) };
+};
 /** @returns {Promise<Auth>} */
 async function founder() {
   await (await door("/api/?op=claim", { method: "POST", body: JSON.stringify({ bootstrapToken: ADM, password: PASSWORD }) })).arrayBuffer();
@@ -93,8 +100,7 @@ async function founder() {
 /** A request the screens' kit sends: its query and, for a POST, its body. @typedef {{query?: {[name: string]: string}, body?: unknown}} KitRequest */
 /** @param {Auth} auth */
 const screenCall = (auth) => ({ now: () => Date.now(), digest: async (/** @type {string} */ s) => createHash("sha256").update(s).digest("hex"),
-  call: async (/** @type {string} */ op, /** @type {KitRequest} */ { query = {}, body } = {}) => (await door(`/api/?${new URLSearchParams({ op, ...query })}`, { method: body === undefined ? "GET" : "POST",
-    headers: { ...auth, "content-type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })).json() });
+  call: async (/** @type {string} */ op, /** @type {KitRequest} */ { query = {}, body } = {}) => (await door(`/api/?${new URLSearchParams({ op, ...query })}`, sendInit(auth, body))).json() });
 /* `slow` names ops whose answer is held back that many ms (a loaded machine answers some reads later than others; the page must not lose the member's press to a late redraw) */
 /* the harness's `settle` waits only for the calls of a world's counted door; these are real requests to Miniflare, which it does not see, so a page's late reads (themes, frozen
    editions, reminders, the queue, plans) can land after the test has ticked its radios and pressed, and the redraw takes the press with it. `quiet` waits for them (R-SEAM, K4966). */
@@ -111,8 +117,7 @@ const call = async (auth, slow, op, req) => {
   if (delay) await pause(delay);
   /** @type {unknown} the page's own body, of no kind the harness states */
   const body = req.body;
-  const r = await door(`/api/?${new URLSearchParams({ ...req.query, op })}`, { method: body === undefined ? "GET" : "POST", headers: { ...auth, "content-type": "application/json" },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+  const r = await door(`/api/?${new URLSearchParams({ ...req.query, op })}`, sendInit(auth, body));
   return { status: r.status, json: await r.json().catch(() => null) };
 };
 /** waits until no forwarded request is in flight and none has started for 400 ms: the page has drawn everything it reads */
