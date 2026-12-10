@@ -27,6 +27,7 @@ const SCHEMES = [
 ];
 /* The spaces are the real closed list (idspaces); each test scheme names a form of its own, shaped by what its ids look
    like, so a value is recognised in exactly its scheme's form. */
+/** A test form: its name and the pattern its ids match. @param {string} name @param {string} re */
 const form = (name, re) => ({ form: name, pattern: { re }, normal: [{ group: 1 }], basis: "TEST" });
 const TEST_SPACES = {
   office: { forms: [form("t-office", "^(O-\\d+)$"), form("t-legistar", "^(\\d+)$")] },
@@ -83,6 +84,8 @@ const PERSONS = [
   { PersonId: 101, PersonFullName: "Ada Lovelace", PersonActiveFlag: 1 },
   { PersonId: 102, PersonFullName: "Grace Hopper", PersonActiveFlag: 1 },
 ];
+/** One Legistar office record, with a contact field the seeds must not copy.
+ *  @param {number} id @param {number} person @param {number} body @param {string} type @param {string} start @param {string | null} end */
 const REC = (id, person, body, type, start, end) => ({ OfficeRecordId: id, OfficeRecordPersonId: person, OfficeRecordBodyId: body,
   OfficeRecordMemberType: type, OfficeRecordStartDate: `${start}T00:00:00`, OfficeRecordEndDate: end ? `${end}T00:00:00` : null,
   OfficeRecordEmail: "seat@private.example" });
@@ -159,8 +162,10 @@ test("R50 officesSeed seeds each profile office as an office and its body as a b
 test("R50 a repeat seeds nothing again (already: true for each entity and line), an entity a member already identified is taken as held, and an office the profile no longer names is never deleted, its lines left as they stand", async () => {
   const w = await world();
   const first = w.m.officesSeed({ by: "admin" });
+  assert.ok(first.ok === true);   /* its seeded items are read below */
   const ents = w.reg.entities.ents.size, lines = w.reg.lines.lines.length;
   const again = w.m.officesSeed({ by: "admin" });
+  assert.ok(again.ok === true);   /* its seeded and already items are read below */
   assert.deepEqual(again.seeded, []);
   assert.deepEqual(whats(again.already), whats(first.seeded));
   for (const a of again.already) assert.equal(a.entity_id ?? a.line_id, (first.seeded.find((s) => s.what === a.what && s.role === a.role)).entity_id
@@ -169,6 +174,7 @@ test("R50 a repeat seeds nothing again (already: true for each entity and line),
   /* the profile stops naming the Town Clerk: nothing is deleted, the office keeps its line */
   w.setView(profileView({ drop: [0] }));
   const later = w.m.officesSeed({ by: "admin" });
+  assert.ok(later.ok === true);   /* its already items are read below */
   assert.equal(later.already.some((x) => x.role === "Town Clerk"), false);
   assert.deepEqual([w.reg.entities.ents.size, w.reg.lines.lines.length], [ents, lines]);
   assert.equal(w.m.officeEntityOf({ role: "Town Clerk", body: "City of Port Ellery" }), first.seeded.find((x) => x.what === "office").entity_id);
@@ -177,6 +183,7 @@ test("R50 a repeat seeds nothing again (already: true for each entity and line),
   const mine = w2.reg.entities.createEntity({ kind: "office", label: "the clerk", note: "a member's own", declaredBy: "ruth" });
   w2.reg.entities.addIdentifier({ entityId: mine.entity_id, scheme: "ellery_office", id: "O-1", basis: "the town's list", by: "ruth" });
   const r2 = w2.m.officesSeed({ by: "admin" });
+  assert.ok(r2.ok === true);   /* its items are read below */
   assert.deepEqual(r2.already.map((x) => [x.what, x.role, x.entity_id]), [["office", "Town Clerk", mine.entity_id]]);
   assert.equal(r2.seeded.find((x) => x.what === "post_in" && x.role === "Town Clerk").what, "post_in");
 });
@@ -185,6 +192,7 @@ test("R50 officesSeed is an administrator's act (NOT_AN_ADMIN, membership R84, i
   const w = await world();
   for (const by of [null, "", "ruth", "class:daemon"]) {
     const r = w.m.officesSeed({ by });
+    assert.ok(r.ok === false, String(by));   /* the refusal asserted next */
     assert.deepEqual([r.ok, r.reason], [false, "NOT_AN_ADMIN"], String(by));
   }
   const forged = await (await frame(w.m, new Request("http://do/officesseed?by=ruth", { method: "POST", body: JSON.stringify({ by: "admin", boot: true }) }))).json();
@@ -192,7 +200,10 @@ test("R50 officesSeed is an administrator's act (NOT_AN_ADMIN, membership R84, i
   assert.equal(w.reg.entities.ents.size, 0);
   /* at setup: the first boot records the bound profiles (R13), then seeds their offices as the machine */
   const b = await world({ env: { JURISDICTION_PROFILES: PID } });
+  /* a started first boot, which recorded the profiles and seeded the offices, each read below */
+  assert.ok(b.started.started === true && b.started.profiles);
   assert.equal(b.started.profiles.recorded, true);
+  assert.ok(b.started.offices && b.started.offices.ok === true && b.started.offices.counts);
   assert.deepEqual([b.started.offices.ok, b.started.offices.by, b.started.offices.counts.seeded], [true, SEED_MACHINE, 14]);
   /* a later boot does not seed again */
   const again = await boot({ st: b.st, env: { JURISDICTION_PROFILES: PID }, more: {} });
@@ -201,6 +212,7 @@ test("R50 officesSeed is an administrator's act (NOT_AN_ADMIN, membership R84, i
   const n = await world();
   n.record.setSetting("jurisdiction_profiles", [], "test");
   const none = n.m.officesSeed({ by: "admin" });
+  assert.ok(none.ok === true);   /* asserted next, with its items */
   assert.deepEqual([none.ok, none.seeded.length, none.unseeded.length], [true, 0, 0]);
   assert.equal(none.detail, word("instance-setup.offices.detail.no_profile"));
 });
@@ -208,6 +220,7 @@ test("R50 officesSeed is an administrator's act (NOT_AN_ADMIN, membership R84, i
 test("K1683 officeOf(entityId, profile) answers {role, body} for an office this module seeded from a profile, else null; officeEntityOf({role, body}) answers its entity id, else null", async () => {
   const w = await world();
   const r = w.m.officesSeed({ by: "admin" });
+  assert.ok(r.ok === true);   /* its seeded items are read below */
   const sel = r.seeded.find((x) => x.what === "office" && x.role === "Selectboard").entity_id;
   assert.deepEqual(w.m.officeOf(sel, PID), { role: "Selectboard", body: "Port Ellery Selectboard", profile: PID });
   assert.deepEqual(w.m.officeOf(sel), { role: "Selectboard", body: "Port Ellery Selectboard", profile: PID });
@@ -231,6 +244,8 @@ test("R51 a profile body matches a Legistar body only by exact equality after no
   const un = Object.fromEntries(r.unmatched.map((x) => [x.body, x]));
   assert.deepEqual(Object.keys(un).sort(), ["City of Port Ellery", "Harbour Commission", "Port Ellery Harbour District"]);
   /* a near name is a candidate, never a match */
+  /* each is a profile body left unmatched, read below */
+  assert.ok(un["City of Port Ellery"] && un["City of Port Ellery"].matched === false && un["Harbour Commission"] && un["Harbour Commission"].matched === false);
   assert.deepEqual(un["City of Port Ellery"].candidates, [{ BodyId: 30, name: "Port Ellery City Hall" }]);
   assert.equal(un["City of Port Ellery"].why, word("setup.why.legistar_body_normalized"));
   /* two forms each equal to a different Legistar body: more than one, unmatched, both named */
@@ -245,6 +260,7 @@ test("R51 a profile body matches a Legistar body only by exact equality after no
   /* a profile body R50 could not seed is matched and said to be held nowhere */
   const w2 = await world({ view: Object.assign(profileView(), {}) });
   const unseededBody = await w2.m.seatsSeed({ ...SHAS, by: "admin" });
+  assert.ok(unseededBody.ok === true);   /* its matches are read below */
   for (const x of unseededBody.matches) assert.equal(x.why, word("setup.why.profile_names_identifier", { what: "body", field: "ids.body" }));
   assert.equal(w2.reg.entities.idents.length, 0);
 });
@@ -270,6 +286,7 @@ test("R52 each seat on a matched body is seeded: an office per OfficeRecordId, s
   assert.deepEqual([h.by, h.basis.rule, h.basis.source, h.basis.system, h.basis.recorded_at, h.basis.row, h.valid.precision, h.valid.zone],
     [SEED_MACHINE, "a Legistar office record", "d".repeat(64), "legistar_api", "2026-10-05T22:02:52Z", 0, "day", "America/Halifax"]);
   assert.deepEqual(h.basis.ids, { from: { scheme: LEGISTAR_SCHEMES.person, id: "100" }, to: { scheme: LEGISTAR_SCHEMES.seat, id: "500" } });
+  assert.ok(r.ok === true);   /* its items are read below */
   assert.equal(r.seeded.find((x) => x.what === "holds").dated, "as recorded by Legistar on 2026-10-05T22:02:52Z");
   const seatOn = L.filter((x) => x.kind === "seat_on");
   assert.equal(seatOn.length, 4);
@@ -296,6 +313,7 @@ test("R50 R51 R52 a body the profile identifies is seeded though its office has 
     { member_type: "Chair", organisation: "harbour", capacity: "elected", basis: "TEST" }];
   const w = await world({ view });
   const o = w.m.officesSeed({ by: "admin" });
+  assert.ok(o.ok === true);   /* its items are read below */
   const at = (list, what, role) => list.find((x) => x.what === what && x.role === role);
   assert.ok(at(o.seeded, "body", "Selectboard"), "the body is seeded under ids.body");
   assert.equal(at(o.unseeded, "office", "Selectboard").why, word("setup.why.profile_names_identifier", { what: "office", field: "ids.office" }));
@@ -303,6 +321,7 @@ test("R50 R51 R52 a body the profile identifies is seeded though its office has 
   assert.ok(at(o.seeded, "part_of", "Selectboard"), "the body's part_of line needs only the body and its organisation");
   assert.equal(w.m.officeEntityOf({ role: "Selectboard", body: "Port Ellery Selectboard" }), null);
   const r = await w.m.seatsSeed({ ...SHAS, by: "admin" });
+  assert.ok(r.ok === true);   /* its matches and items are read below */
   assert.deepEqual(r.matches.find((m) => m.body === "Port Ellery Selectboard").bodies.map((b) => b.BodyId), [10, 11]);
   const holds = r.seeded.filter((x) => x.what === "holds");
   /* Member on the selectboard: its organisation's entry (appointed), not the all-bodies one (elected); Alternate on the
@@ -321,15 +340,18 @@ test("R52 two PersonIds with one whitespace-normalised name are two persons, eac
   const p101 = E.idents.find((x) => x.scheme === LEGISTAR_SCHEMES.person && x.id === "101").entity_id;
   assert.notEqual(p100, p101);
   assert.deepEqual([E.ents.get(p100).label, E.ents.get(p101).label], ["Ada Lovelace", "Ada Lovelace"]);
-  const noted = (id, other) => `${word("setup.note.legistar_person", { person_id: id, basis: LEGISTAR_BASIS })} ${word("setup.note.legistar_lists_under", { x: `PersonId ${other}` })}`;
+  /** @param {number} id @param {number} other */
+const noted = (id, other) => `${word("setup.note.legistar_person", { person_id: id, basis: LEGISTAR_BASIS })} ${word("setup.note.legistar_lists_under", { x: `PersonId ${other}` })}`;
   assert.equal(E.ents.get(p100).note, noted(100, 101));
   assert.equal(E.ents.get(p101).note, noted(101, 100));
+  assert.ok(r.ok === true);   /* its same names are read below */
   assert.deepEqual(r.same_names.map((x) => [x.PersonId, x.same_name_as]), [[100, [101]], [101, [100]]]);
   /* no identity claim is made by the machine: nothing but entities, identifiers and lines was written */
   const everything = JSON.stringify([...E.ents.values(), E.idents, w.reg.lines.lines, r]);
   for (const v of [...Object.values(CONTACT), "seat@private.example"]) assert.equal(everything.includes(v), false, v);
   const n = [E.ents.size, E.idents.length, w.reg.lines.lines.length];
   const again = await w.m.seatsSeed({ ...SHAS, by: "admin" });
+  assert.ok(again.ok === true);   /* its items are read below */
   assert.deepEqual(again.seeded, []);
   assert.deepEqual([E.ents.size, E.idents.length, w.reg.lines.lines.length], n);
   assert.ok(again.already.length >= 12);
@@ -339,8 +361,12 @@ test("R51 R52 seatsSeed is an administrator's act and reads only held Legistar c
   const w = await world();
   w.m.officesSeed({ by: "admin" });
   const n = [w.reg.entities.ents.size, w.reg.lines.lines.length];
-  assert.equal((await w.m.seatsSeed({ ...SHAS, by: "ruth" })).reason, "NOT_AN_ADMIN");
+  const ruth = await w.m.seatsSeed({ ...SHAS, by: "ruth" });
+  assert.ok(ruth.ok === false);   /* the refusal asserted next */
+  assert.equal(ruth.reason, "NOT_AN_ADMIN");
+  /** @param {string} endpoint */
   const named = (endpoint) => localize("instance-setup.setup.the_request_names_no_capture", "the request names no capture of Legistar's {endpoint}. Nothing was seeded.", { endpoint });
+  /** @type {[{bodies?: unknown, persons?: unknown, officerecords?: unknown}, "SEED_CAPTURE_UNREADABLE" | "SEED_CAPTURE_NOT_LEGISTAR", string][]} */
   const cases = [
     [{ ...SHAS, persons: null }, "SEED_CAPTURE_UNREADABLE", named("persons")],
     [{ ...SHAS, officerecords: [] }, "SEED_CAPTURE_UNREADABLE", named("officerecords")],
@@ -349,6 +375,7 @@ test("R51 R52 seatsSeed is an administrator's act and reads only held Legistar c
   ];
   for (const [args, code, expected] of cases) {
     const r = await w.m.seatsSeed({ ...args, by: "admin" });
+    assert.ok(r.ok === false);   /* the refusal asserted next */
     assert.deepEqual([r.ok, r.reason, r.check, r.translation], [false, code, INSTANCE_SETUP_CHECKS[code].check, INSTANCE_SETUP_CHECKS[code].translation]);
     assert.equal(r.detail, expected);
   }
@@ -357,6 +384,7 @@ test("R51 R52 seatsSeed is an administrator's act and reads only held Legistar c
   assert.equal(route.result.reason, "NOT_AN_ADMIN");
   w.record.setSetting("jurisdiction_profiles", [], "test");
   const none = await w.m.seatsSeed({ ...SHAS, by: "admin" });
+  assert.ok(none.ok === true);   /* asserted next, with its matches */
   assert.deepEqual([none.ok, none.matches.length, none.seeded.length], [true, 0, 0]);
   assert.equal(none.detail, word("instance-setup.bodies.detail.no_profile"));
 });
@@ -378,18 +406,28 @@ function heldCaptures() {
 
 test("R50 R51 R52 on the first profile as held (N613), measured: each body the profile identifies is seeded under its Legistar BodyId and every office it gives no identifier is not; 3 of its 5 bodies match a Legistar body after normalisation, the Council by its organisation with its cancellation form; the Council's 46 office records seed 46 seats and 46 elected holders by the Council's own MemberType map", async () => {
   const real = heldList().find((p) => p.test !== true);
+  assert.ok(real);   /* the first profile as held, read below */
   const held = heldProfile(real.id);
+  assert.ok(held && held.counterparties);   /* its counterparties are read below */
   const { caps, shas } = heldCaptures();
   const reg = await registryOver(() => ({ identifier_schemes: held.identifier_schemes || [], spaces: held.spaces || {} }), Object.keys(caps));
   const w = await boot({ prov: providers({ admins: ["admin"] }), now: () => Date.parse("2026-10-06T12:00:00Z"),
     more: { entities: reg.entities, lines: reg.lines, readCapture: async (sha) => caps[sha] || null } });
   w.record.setSetting("jurisdiction_profiles", [real.id], "test");
   const o = w.m.officesSeed({ by: "admin" });
+  assert.ok(o.ok === true);   /* its items are read below */
   /* R50: a body is seeded under the profile's own identifier for it, an office only under its own, never by a name */
   const withBody = held.counterparties.filter((c) => c.ids && c.ids.body);
-  assert.deepEqual(o.seeded.map((x) => [x.what, x.body, x.ident.id]), withBody.map((c) => ["body", c.body, c.ids.body.id]));
-  for (const x of o.seeded) assert.deepEqual(reg.entities.idents.find((i) => i.entity_id === x.entity_id).basis,
-    { system: held.identifier_schemes.find((sc) => sc.scheme === "legistar_body_id").systems[0], row: `${real.id}/${x.entry}/body` });
+  /* each seeded item names its identifier, and each counterparty kept names its body's (the filter above) */
+  assert.deepEqual(o.seeded.map((x) => { assert.ok(x.ident && typeof x.ident === "object" && "id" in x.ident); return [x.what, x.body, x.ident.id]; }),
+    withBody.map((c) => { assert.ok(c.ids && c.ids.body); return ["body", c.body, c.ids.body.id]; }));
+  for (const x of o.seeded) {
+    /* the profile's Legistar body scheme, with its systems, read for the basis */
+    const legistar = (held.identifier_schemes || []).find((sc) => sc.scheme === "legistar_body_id");
+    assert.ok(held.identifier_schemes && legistar && legistar.systems);
+    assert.deepEqual(reg.entities.idents.find((i) => i.entity_id === x.entity_id).basis,
+      { system: legistar.systems[0], row: `${real.id}/${x.entry}/body` });
+  }
   const un = o.unseeded.map((x) => `${x.what}:${x.role}`);
   for (const c of held.counterparties) {
     assert.ok(un.includes(`office:${c.role}`), `${c.role}: no ids.office, so no office`);
@@ -405,7 +443,7 @@ test("R50 R51 R52 on the first profile as held (N613), measured: each body the p
     ["Finance Department", "name:finance department", [171]],
     ["Oakland City Council", "organisation:city_council", [1, 226]],
     ["Office Of The City Auditor", "name:office of the city auditor", [16]]]);
-  assert.deepEqual(s.unmatched.map((m) => [m.body, m.candidates]), [["Alameda County Civil Grand Jury", []], ["California State Controller's Office", []]]);
+  assert.deepEqual(s.unmatched.map((m) => [m.body, "candidates" in m ? m.candidates : undefined]), [["Alameda County Civil Grand Jury", []], ["California State Controller's Office", []]]);
   /* the Council's body entity now holds both BodyIds: the profile's own (1, already) and the cancellation form's (226) */
   const council = o.seeded.find((x) => x.role === "City Council").entity_id;
   assert.deepEqual(reg.entities.idents.filter((i) => i.entity_id === council).map((i) => i.id), ["1", "226"]);
@@ -429,6 +467,7 @@ test("R50 R51 R52 on the first profile as held (N613), measured: each body the p
    provenance here is a stand-in coded to R60 (its rows for the capture asked, a sha256: prefix and case ignored),
    holding many receipts at other captures; its every-receipt read throws, so a module that reached for it fails. */
 test("R51 R52 (N756) a held capture is read with its earliest receipt asked of provenance for that one capture (receiptsOfCapture, its R60), never every receipt; a store holding many receipts at other captures seeds the same as one holding only the three", async () => {
+  /** @param {number} noise */
   const run = async (noise) => {
     const asked = [];
     const receipts = [];
@@ -440,6 +479,7 @@ test("R51 R52 (N756) a held capture is read with its earliest receipt asked of p
       receipts.push({ capture_sha: createHash("sha256").update(`other-${i}`).digest("hex"), address: `${API}/bodies`,
                       first_retrieved: "2026-10-01T00:00:00Z", via: "direct" });
     const provenance = {
+      /** @param {{captureSha?: unknown}} [ask] */
       receiptsOfCapture({ captureSha = null } = {}) {
         asked.push(captureSha);
         const s2 = typeof captureSha === "string" ? captureSha.trim().replace(/^sha256:/, "").toLowerCase() : "";
@@ -518,9 +558,11 @@ test("R93 officesSeed seeds each forum of the combined view as a body entity car
   const none = first.unseeded.find((x) => x.what === "forum");
   assert.equal(none.label, "Port Ellery Harbour Commission (test)");
   assert.equal(none.why, word("setup.why.profile_names_identifier", { what: "forum", field: "ids" }));
+  assert.ok(first.forums);   /* the forums listed, read next */
   assert.deepEqual(first.forums.map((f) => [f.label, f.state]), [["Marlow County Bench (test)", "seeded"], ["Port Ellery Harbour Commission (test)", "unseeded"]]);
   const ents = w.reg.entities.ents.size;
   const again = w.m.officesSeed({ by: "admin" });
+  assert.ok(again.ok === true && again.forums && again.forums[0]);   /* its items and forums are read below */
   assert.deepEqual(forumsOf(again).map((x) => x.label + ":" + (again.already.includes(x) ? "already" : again.seeded.includes(x) ? "seeded" : "unseeded")),
     ["Marlow County Bench (test):already", "Port Ellery Harbour Commission (test):unseeded"]);
   assert.equal(w.reg.entities.ents.size, ents, "the second seeding wrote no entity");
