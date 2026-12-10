@@ -141,7 +141,7 @@ export const odfZip = (mimetype, extra = {}) => {
   ]);
 };
 
-/** @import { Detection, FormatEntry, EntrySlot } from '../../../src/formats.mjs' */
+/** @import { Detection, FormatEntry, EntryOptions, PartsAnswer, StructureAnswer, TextAnswer } from '../../../src/formats.mjs' */
 /** The answer `detectFormat` gives at once for whole bytes (R9, R32: only a range source answers later).
  * @param {Detection | Promise<Detection>} r
  * @returns {Detection}
@@ -164,7 +164,7 @@ export function entry(format) {
 /** An entry's slot as a function; an absent or null slot fails the test that calls it.
  * @param {FormatEntry} e
  * @param {"parts" | "structure" | "text"} slot
- * @returns {EntrySlot}
+ * @returns {(input: unknown, opts?: EntryOptions) => PartsAnswer | StructureAnswer | TextAnswer | Promise<PartsAnswer | StructureAnswer | TextAnswer>}
  */
 export function slotOf(e, slot) {
   const f = e[slot];
