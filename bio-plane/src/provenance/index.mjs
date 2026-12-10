@@ -50,17 +50,18 @@ export { registerChecks, RECEIVED_NOT_FETCHED, DOORBELL_ORIGIN, UNPACKED_METHOD,
          UPLOADED_METHOD } from "./register-checks.mjs";
 export { REGISTER_ENTRY_CHECKS, VERSION_CHAIN_CHECKS, PROVENANCE_ACT_CHECKS, TESTIMONY_CHECKS } from "./checks.mjs";
 
-/** @import { RecordCore, Hid } from "../record-core/index.mjs" */
+/** @import { RecordCore, Hid, Row, SqlValue } from "../record-core/index.mjs" */
 /** @import { Membership } from "../membership/index.mjs" */
 /** @import { StepContext, PromoteAnswer } from "../promotion/index.mjs" */
 /** @import { Json, JsonObject, Finding, Resolve, GradeVia, ArchiveOrigin, AuthorityDecision } from "./register-checks.mjs" */
 
 /* ---- the module's own kinds ---- */
 
-/** A value a column of this module's tables holds or a statement binds, as SQLite hands it over. @typedef {string | number | bigint | null} SqlValue */
-/** A row of this module's own tables (or record-core's, read on its read contract), column by column. @typedef {{readonly [column: string]: SqlValue}} Row */
-/** The storage's SQL, as this module asks it. @typedef {{exec(query: string, ...bindings: unknown[]): Iterable<Row, undefined, undefined>}} Sql */
-/** A Durable Object's storage, as this module reads it. @typedef {{sql: Sql}} Storage */
+/* A row of this module's own tables (or record-core's, read on its read contract) is record-core's `Row`, column by
+   column, each value record-core's `SqlValue` as SQLite hands it over (a blob among them). */
+/** The storage's SQL, as this module asks it: each statement's rows, record-core's `Row`. @typedef {{exec(query: string, ...bindings: unknown[]): Iterable<Row, undefined, undefined>}} Sql */
+/** A Durable Object's storage, as this module reads it: its SQL, only read here. @typedef {{readonly sql: Sql}} Storage */
+/** The host `provenanceOf` takes: a Durable Object's state, whose `storage` it reads, only read here. @typedef {{readonly storage: Storage}} ProvenanceHost */
 /** An object read member by member. @typedef {{readonly [member: string]: unknown}} Members */
 /** A refusal carrying its catalogue row. @typedef {{ok: false, reason: string, code: string, check: string, translation: string, detail: string}} RowRefusal */
 /**
@@ -194,6 +195,7 @@ const noFacts = () => new Map(/** @type {[string, Facts][]} */ ([]));
  * @typedef {{capture_sha: string, path: string, bytes: number, encoding: string, registered: string, authored: boolean, whole: 0 | 1, parts?: WholePart[]}} RegisteredRow
  */
 /** R78: a part of a whole. @typedef {{sha256: string, bytes: number}} PartOf */
+/** R11, R73, R74: a register row as `registerOf` answers it. @typedef {{capture_sha: string, bundle_id: string, whole: 0 | 1}} RegisterEntry */
 /** R12, R73: a capture in the order the record first held it. @typedef {{capture_sha: string, held_at: string}} HeldCapture */
 /**
  * R10: the census of displaced homes.
@@ -265,8 +267,9 @@ const RECEIPT_COLUMNS = "address_norm, address, capture_sha, via, retrieval_loca
                       + "observations, reputation, uploads";
 /** @param {SqlValue | undefined} text @returns {Json[] | null} */
 const uploadsOf = (text) => { const a = typeof text === "string" ? safeJson(text) : null; return Array.isArray(a) ? a : null; };
+/* Every column RECEIPT_COLUMNS reads is named here, in its order, so the receipt holds exactly those. */
 /** @param {Row} r @returns {Receipt} */
-const receiptRow = (r) => ({ ...r, address_norm: textOf(r.address_norm), address: textOf(r.address), capture_sha: textOf(r.capture_sha),
+const receiptRow = (r) => ({ address_norm: textOf(r.address_norm), address: textOf(r.address), capture_sha: textOf(r.capture_sha),
                              via: textOf(r.via), retrieval_locator: textOrNull(r.retrieval_locator),
                              first_retrieved: textOf(r.first_retrieved), last_retrieved: textOf(r.last_retrieved),
                              observations: numberOf(r.observations),
@@ -486,6 +489,8 @@ const ROUTE_RANK = new Map([["direct", 0], ["archive", 1], ["unpacked", 2], ["do
    can see this method carries a cap at all. */
 export const VERSION_CHAIN_LIMIT_DEFAULT = 200;
 export const VERSION_CHAIN_LIMIT_MAX = 1000;
+/** `registerOf`: the most names one statement binds, below SQLite's bound on a statement's bindings in a Durable Object (100). */
+export const REGISTER_READ_CHUNK = 90;
 
 /* ==================================================================== *
  * MK-1 / D-184 / IC-133 / IC-134 — THE AUTHORED BUNDLE.
@@ -819,7 +824,8 @@ function testimonyIn(pkg) {
   return t ? /** @type {TestimonyPayload} */ (t) : null;
 }
 
-class Provenance {
+/** The provenance instance (R1–R80): one per host, made by `provenanceOf`, which every user is handed. */
+export class Provenance {
   /** @type {Storage} */ #storage;
   /** @type {Sql} */ #sql;
   /** @type {RecordCore} */ #record;
@@ -1449,6 +1455,33 @@ class Provenance {
       .map((r) => ({ capture_sha: textOf(r.capture_sha), path: textOf(r.path), bytes: numberOf(r.bytes), encoding: textOf(r.encoding),
                      registered: textOf(r.registered), authored: Number(r.authored) === 1, whole: Number(r.whole) === 1 ? 1 : 0,
                      ...(Number(r.whole) === 1 ? { parts: parts.get(textOf(r.capture_sha)) ?? [] } : {}) }));
+  }
+
+  /** R11, R73, R74 — the register's own rows for several bundles or captures at once, the reader a later module asks
+   *  instead of reading the `register` table (R41): each row whose home is one of `bundleIds`, or whose capture is one of
+   *  `captureShas` (a `sha:` prefix and case ignored, as R5's), as `{capture_sha, bundle_id, whole}`, `whole` as R11
+   *  answers it; wholes only (R74), whether or not the home still exists and whatever its sight (the caller judges both).
+   *  Ordered by `capture_sha`, then `bundle_id`, each row once. A value that is no list, and entries that are not
+   *  non-empty strings, ask nothing. Reads only, in statements of at most `REGISTER_READ_CHUNK` names; never throws. */
+  /** @param {{bundleIds?: unknown, captureShas?: unknown}} [asked] @returns {RegisterEntry[]} */
+  registerOf({ bundleIds, captureShas } = {}) {
+    /** @param {unknown} v @param {(s: string) => string} norm @returns {string[]} */
+    const names = (v, norm) => [...new Set(listOf(v).flatMap((x) => (typeof x === "string" && x !== "" ? [norm(x)] : [])))];
+    const bundles = names(bundleIds, (s) => s), captures = names(captureShas, (s) => bareSha(s) ?? "").filter((s) => s !== "");
+    const found = new Map(/** @type {[string, RegisterEntry][]} */ ([]));
+    for (const [column, list] of /** @type {[string, string[]][]} */ ([["bundle_id", bundles], ["capture_sha", captures]])) {
+      for (let i = 0; i < list.length; i += REGISTER_READ_CHUNK) {
+        const part = list.slice(i, i + REGISTER_READ_CHUNK);
+        for (const r of this.#rows(`SELECT capture_sha, bundle_id, whole FROM register
+                                     WHERE ${column} IN (${part.map(() => "?").join(",")})`, ...part)) {
+          /** @type {RegisterEntry} */
+          const row = { capture_sha: textOf(r.capture_sha), bundle_id: textOf(r.bundle_id), whole: Number(r.whole) === 1 ? 1 : 0 };
+          found.set(`${row.capture_sha} ${row.bundle_id}`, row);
+        }
+      }
+    }
+    return [...found.values()].sort((a, b) => (a.capture_sha < b.capture_sha ? -1 : a.capture_sha > b.capture_sha ? 1
+      : a.bundle_id < b.bundle_id ? -1 : a.bundle_id > b.bundle_id ? 1 : 0));
   }
 
   /** R78 — the parts of a whole in order, `[{sha256, bytes}]`, as `register_parts` names them (R74): a function of the
@@ -2570,7 +2603,7 @@ const instances = new WeakMap();
  *  its check and projection (promotion R39), registers the C-18 arms as an audit check (record-core R59) and its figure
  *  (R55; record-core R63). The route marks' audit finding and figure are `provenance-routes`' (its R6, R10; N512). */
 /**
- * @param {{storage: Storage}} host the Durable Object's state
+ * @param {ProvenanceHost} host the Durable Object's state
  * @param {ProvenanceDeps} [deps]
  * @returns {Provenance}
  */
