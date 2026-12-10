@@ -4,11 +4,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, call, opCalls, defaultHooks } from "./harness.mjs";
+/** @import { Sendable, StoreCall } from "./harness.mjs" */
 
 const SHA = "c".repeat(64);
+/** @param {Sendable} result @returns {Response} */
 const ok = (result) => new Response(JSON.stringify({ ok: true, result }), { status: 200, headers: { "content-type": "application/json" } });
 const UNBOUND = { ...defaultHooks(), acquireBoundMs: 10 * 60_000 };
 const doc = () => ({ file: `snapshots/upload-${SHA}`, locator: `upload:${SHA}`, retrieved: "2026-10-16T00:00:00Z", profile: {}, capture: { sha256: SHA, bytes: 9, method: "uploaded" } });
+/** @param {StoreCall} c @returns {Response | null} */
 const landed = (c) => (c.route === "captureupload" || c.route === "captureuploadpart" ? ok({ ok: true, existed: false, capture: { sha256: SHA, bytes: 9 }, document: doc() }) : c.route === "extractread" ? ok({ ok: false }) : null);
 
 for (const op of ["captureupload", "captureuploadpart"]) {
