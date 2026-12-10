@@ -62,9 +62,10 @@ const { Miniflare } = await (async () => {
  * is held as the members this suite calls, and an answer as the members it reads. */
 /** An answer workerd hands back, as this suite reads it.
  *  @typedef {{status: number, headers: Headers, text: () => Promise<string>, json: () => Promise<unknown>}} WorkerdAnswer */
-/** One worker of an instance, asked directly. @typedef {{fetch: (url: string, init?: RequestInit) => Promise<WorkerdAnswer>}} WorkerdWorker */
+/** A request this suite sends workerd, as it writes one. @typedef {{method?: string, body?: string, headers?: {[name: string]: string}}} WorkerdInit */
+/** One worker of an instance, asked directly. @typedef {{fetch: (url: string, init?: WorkerdInit) => Promise<WorkerdAnswer>}} WorkerdWorker */
 /** A workerd instance, as this suite drives it.
- *  @typedef {{dispatchFetch: (url: string, init?: RequestInit) => Promise<WorkerdAnswer>, getWorker: (name: string) => Promise<WorkerdWorker>, dispose: () => Promise<void>}} Workerd */
+ *  @typedef {{dispatchFetch: (url: string, init?: WorkerdInit) => Promise<WorkerdAnswer>, getWorker: (name: string) => Promise<WorkerdWorker>, dispose: () => Promise<void>}} Workerd */
 /** A call the plane mock logged (its script is this suite's own, below), its body the JSON the member sent, else null.
  *  @typedef {{op: string, token: string, store: string | null, method: string, body: Json, query: {[name: string]: string}}} PlaneCall */
 /** One bound's spend, as the plane mock keeps it. @typedef {{allowed: number, consumed: number}} Spend */
@@ -443,7 +444,7 @@ const newMf = (vars = {}, opts = {}) => new Miniflare({
 /* EVERY ANSWER THE MEMBER GIVES in this suite is kept, for the arms that are about every answer (R36, R46, R47). */
 /** @type {Kept[]} */
 const ANSWERS = [];
-/** @param {Workerd} mf @param {string} path @param {RequestInit} init @returns {Promise<Reply>} */
+/** @param {Workerd} mf @param {string} path @param {WorkerdInit} init @returns {Promise<Reply>} */
 const call = async (mf, path, init) => {
   const res = await mf.dispatchFetch(`http://agent-worker/${path}`, init);
   const text = await res.text();
