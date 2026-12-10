@@ -120,7 +120,7 @@ test("R71 what this touches: the reading the project stands on, its plan, a ques
   assert.ok(says(t, "screen.question.touches.heading"), "headed What this touches, by its key");
   assert.ok(says(t, "screen.question.tip078") && says(t, "screen.question.tip079"), "the note that the list is of what she can see");
   assert.ok(!t.textContent.includes("Elsewhere") && !t.textContent.includes("PROJ-2026-0042"), "no other project is named");
-  assert.equal(p.byOp("plans").find((r) => r.query.subject).query.subject, Q);
+  assert.equal(p.byOp("plans").find((r) => r.query.subject)?.query.subject, Q);
   /* control: nothing touched, nothing listed */
   const w = await worldOf();
   const n = await w.page();
@@ -427,7 +427,7 @@ test("R74 on a reading the assistant composed that is not yet accepted: the bias
   for (const [bias, kind, yes, no] of cases) {
     const p = await open(at, withVersions({ plane: { airun: BIAS(bias) } }));
     const f = biasFold(p);
-    assert.equal(p.byOp("airun").find((r) => r.query.run === "RUN-77").query.run, "RUN-77", "read for the version's own run");
+    assert.equal(p.byOp("airun").find((r) => r.query.run === "RUN-77")?.query.run, "RUN-77", "read for the version's own run");
     assert.ok(says(f.querySelector("summary"), "screen.question.say009") && says(f, "screen.question.say010") && says(f, "screen.question.say011"));
     assert.ok(says(f, "screen.question.say012", { member: "mai", date: day("2026-10-08") }) && f.querySelector('.cs-origin[data-origin="machine"]'));
     assert.ok(says(f, "screen.question.say014") && says(f, "screen.question.say015"), "not a comparison with a bias of her own");

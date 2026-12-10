@@ -77,7 +77,7 @@ async function state({ held = ["gate", "gate"], bar = true, graded = true, quest
   const own = events ? [] : null;
   for (const [kind, value, precision] of events || []) own.push((await dev.act("eventcreate", { body: { kind, attestations: [{ testimony: "so it was", value: precision ? { value, precision } : value }] } })).event_id);
   const project = await startProject(world, dev, "Pothole repairs", { refs, ...(tl ? { cites: [...tl.events, office] } : own ? { cites: own } : {}) });
-  for (const [who, h] of [[mai, "mai"], [rosa, "rosa"]]) {
+  for (const { who, h } of [{ who: mai, h: "mai" }, { who: rosa, h: "rosa" }]) {
     await dev.act("projectinvite", { query: { projectId: project, handle: h }, body: {} });
     await who.act("projectjoin", { query: { projectId: project }, body: {} });
   }
@@ -257,7 +257,7 @@ test("R79 the newer-version step: keeping sends the notice; adopting sends the n
   fill(p, { "dp-why-0-why": "It is the signed copy" });
   await p.click(step().querySelector('button[data-act="adoptversion"]'));
   await p.settle();
-  assert.deepEqual(p.byOp("adoptversion").at(-1).body, { notice: t.later.notice.notice, why: "It is the signed copy" });
+  assert.deepEqual(p.byOp("adoptversion").at(-1)?.body, { notice: t.later.notice.notice, why: "It is the signed copy" });
 });
 
 test("R79 This project at a glance: Questions with how many meet the bar, Events and Members, each figure the reads' own; no Documents reading", async () => {

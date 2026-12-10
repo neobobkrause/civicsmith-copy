@@ -33,7 +33,7 @@ test("R35a R96 a copy no read grades: pressing 'Read the grade note' draws a hea
   assert.equal(held.grade.grade, null, "the real answer: no grade");
   const p = await open("/app/document/" + bundle, { images: { [bundle]: await ann.read("image", { query: { id: bundle } }) }, boot: booted, plane: { capturegrade: undefined } });
   await press(p, "gradenote", { reason: "to see why" });
-  assert.equal(p.byOp("gradenote").at(-1).query.capture, sha);
+  assert.equal(p.byOp("gradenote").at(-1)?.query.capture, sha);
   const because = (word("state.undetermined", { reason: "@@" }).split("@@")[0] ?? "").trim();
   const heads = main(p).querySelectorAll("section").map((s) => text(s.querySelector("h2")));
   const head = heads.find((h) => h === (said(NOT_GRADED) || word("mark.gap.unrated.means")));

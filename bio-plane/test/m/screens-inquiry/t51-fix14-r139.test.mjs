@@ -28,8 +28,7 @@ async function pageOn(world, as, path, screens = SCREENS, alter = null) {
   const kept = [];
   const p = await boot({ screens, ...booted, door: async (req) => { const a = await booted.door(req); const b = alter ? alter(req.op, a) : a; kept.push([req.op, b]); return b; }, path });
   await p.settle();
-  p.answers = (op) => kept.filter(([k]) => k === op).map(([, a]) => (a.json && a.json.result !== undefined ? a.json.result : a.json));
-  return p;
+  return { ...p, answers: (op) => kept.filter(([k]) => k === op).map(([, a]) => (a.json && a.json.result !== undefined ? a.json.result : a.json)) };
 }
 /** the other document chosen in the picker of the flag fold (one radio, not one of the page's controls)
  *  @param {string} value the document's id */
@@ -111,7 +110,7 @@ test("R139 C-M2 a typed page a second member confirmed draws screen.document.att
   assert.ok(done && done.ok !== false, "the world recorded ben's confirmation");
   const counted = (await t.ann.read("transcriptions", { query: { bundleId: t.pdf.bundle } })).transcriptions[0].attestations.find((a) => a.counts);
   assert.ok(counted && counted.at, "a confirmation that counts, dated");
-  for (const [who, name] of [[t.ann, "ben"], [t.ben, "ben"]]) {
+  for (const { who, name } of [{ who: t.ann, name: "ben" }, { who: t.ben, name: "ben" }]) {
     const p = await pageOn(t.world, who, t.at);
     assert.ok(says(typedBox(p), "screen.document.attest.checked", { name, date: day(counted.at) }), `${who.handle || who.member} reads who checked it, and when`);
   }

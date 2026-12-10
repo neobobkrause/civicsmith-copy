@@ -15,6 +15,7 @@ import { holdRefusals } from "../hypotheses/fixtures.mjs";
 import { groundAnswers } from "../inquiry/fixtures.mjs";
 import { open, storeWorld, main, actsIn, button, fill, press, rawKeys, inquiryMd, INQUIRY_REFS, LEGS, BASIS, says, section, word, POLICY, SCREENS, P, Q, D } from "./fixtures.mjs";
 import { SHELL_SCREENS } from "./shell.mjs";
+/** @import { PageRequest } from "../interface-shell/harness.mjs" */
 
 /* K4245 (test-support R17): every owner's declarations registered once, before the first read, by the one registrar */
 
@@ -157,9 +158,13 @@ test("R88 / K4203 Keep a hunch sends about: the list holding the question's id f
 });
 
 test("R88 control: a send without about is a mismatch of the owner's declaration; the owner's BAD_ABOUT is drawn by its words and keeps the form", async () => {
-  const row = collectOwnerRows().hypothesishold;
-  assert.deepEqual(fieldMismatches({ query: {}, body: { inquiry: Q, kind: "other", statement: "x" } }, row).map((m) => m.field), ["about"]);
-  assert.deepEqual(fieldMismatches({ query: {}, body: { inquiry: Q, kind: "other", statement: "x", about: [Q] } }, row), []);
+  const declared = collectOwnerRows().hypothesishold;
+  assert.ok(declared && declared.fields, "hypotheses declares the fields of hypothesishold");
+  const row = { ...declared, fields: declared.fields };
+  /** the page's request of `hypothesishold` carrying `body` (only its query and body are checked) @param {{[field: string]: unknown}} body @returns {PageRequest} */
+  const sent = (body) => ({ url: "/api/?op=hypothesishold", op: "hypothesishold", at: 0, query: {}, init: {}, headers: {}, body, method: "POST" });
+  assert.deepEqual(fieldMismatches(sent({ inquiry: Q, kind: "other", statement: "x" }), row).map((m) => m.field), ["about"]);
+  assert.deepEqual(fieldMismatches(sent({ inquiry: Q, kind: "other", statement: "x", about: [Q] }), row), []);
   const p = await open(at, { ...A, plane: { hypothesishold: ok(holdRefusals().BAD_ABOUT) } });
   fill(p, { "question-hunch": "x" });
   const slot = await press(p, "hypothesishold");

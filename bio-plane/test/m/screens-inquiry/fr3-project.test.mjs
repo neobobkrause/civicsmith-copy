@@ -188,7 +188,7 @@ test("R128 a list the plane cuts (`truncated`, `next`) is read to its end, page 
 /** A project started by the real `promote` with no setting chosen (so no history of who can find it, project-roster R28) and, by `created: false`, a record that states no start. Answers its id.
  *  @param {string} title */
 const started = async (world, as, title, { created = true } = {}) => {
-  const iso = new Date(world.now()).toISOString().replace(/\.\d{3}Z$/, "Z");
+  const iso = new Date(Number(world.now())).toISOString().replace(/\.\d{3}Z$/, "Z");
   const text = ["---", "object_type: project", `title: ${JSON.stringify(title)}`, `objective: ${JSON.stringify(title)}`, "current_state: forming", ...(created ? [`created: "${iso}"`] : []),
     `last_updated: "${iso}"`, "---", "", "## Session Log", ""].join("\n");
   const made = await as.act("promote", { body: { base: null, snapKey: iso.replace(/[-:]/g, "") + "_" + title.length, meta: { object_type: "project", title, current_state: "forming", created: iso, last_updated: iso },
@@ -202,11 +202,11 @@ test("R28 C79 a project opened within the minute it was started says it was star
   const world = await storeWorld({ now: Date.now() - DAY });
   let ann = await world.signIn("ann", { capabilities: ["contribute", "create_projects"] });
   const oldId = await started(world, ann, "Old pothole repairs");
-  const oldIso = new Date(world.now()).toISOString();
+  const oldIso = new Date(Number(world.now())).toISOString();
   await world.tick(DAY);
   ann = await world.signIn("ann");
   const id = await started(world, ann, "Pothole repairs");
-  const iso = new Date(world.now()).toISOString();
+  const iso = new Date(Number(world.now())).toISOString();
   assert.equal((await ann.read("projectvisibility", { query: { projectId: id } })).recorded, false, "no history of who can find it yet");
   const p = await pageOf(world, ann, "/app/project/" + id);
   const line = main(p).querySelector('[data-visibility="started"]');

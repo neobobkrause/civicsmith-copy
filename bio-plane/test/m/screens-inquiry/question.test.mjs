@@ -67,7 +67,7 @@ test("R2 reads: the inquiry, its strength, basis versions, hunches, what it wait
   const p = await open(at, A);
   /** @param {string} op */
   const q = (op) => p.byOp(op)[0].query;
-  assert.equal(p.byOp("image").find((r) => r.query.id === Q).query.id, Q);
+  assert.equal(p.byOp("image").find((r) => r.query.id === Q)?.query.id, Q);
   assert.equal(q("inquirystrength").id, Q);
   assert.equal(q("basisversions").id, Q);
   assert.ok(p.byOp("basisversions").some((r) => r.query.project === P), "R25: the reading the project stands on, read with project");

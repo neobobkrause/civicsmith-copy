@@ -39,8 +39,7 @@ async function pageOn(world, as, path, o = {}) {
   const kept = [];
   const p = await boot({ screens: SCREENS, ...b, door: async (req) => { const a = await b.door(req); kept.push([req.op, a]); return a; }, path, ...o });
   await p.settle();
-  p.answers = (/** @type {string} */ op) => kept.filter(([k]) => k === op).map(([, a]) => (a.json && a.json.result !== undefined ? a.json.result : a.json));
-  return p;
+  return { ...p, answers: (/** @type {string} */ op) => kept.filter(([k]) => k === op).map(([, a]) => (a.json && a.json.result !== undefined ? a.json.result : a.json)) };
 }
 /** A copy captured from a public address for a question and brought back from aside (`recipes.setAside`, `heldrestore`): the world's network serves the address, so the copy
  *  can be watched (`monitorset`) and checked (`monitor`); `watched` has her set it watching weekly. */
@@ -207,7 +206,7 @@ test("R3 an unchanged version chain marks nothing changed; the grade note answer
   assert.ok(!main(p).querySelector("[data-changed]"));
   assert.ok(!section(p, "screen.document.versions.head"), "R20: a chain of one version draws no versions section");
   await press(p, "gradenote", { reason: "to see why" });
-  assert.equal(p.byOp("gradenote").at(-1).query.capture, w.sha);
+  assert.equal(p.byOp("gradenote").at(-1)?.query.capture, w.sha);
   const note = (await w.ann.read("gradenote", { query: { capture: w.sha } })).note;
   assert.ok(section(p, "screen.document.gradenote.head", { letter: "B" }).textContent.includes(note), "the owner's own note, drawn whole");
 });

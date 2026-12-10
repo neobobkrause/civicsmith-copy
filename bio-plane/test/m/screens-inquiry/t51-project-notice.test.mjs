@@ -29,7 +29,7 @@ async function ownerWorld({ bound = true } = {}) {
   const world = await storeWorld(bound ? { env: { RECEIPT_SIGNING_KEY: INSTANCE_KEY } } : {});
   const ann = await world.signIn("ann", OWN);
   const project = await world.recipes.project(ann, "Pothole repairs");
-  return { world, ann, project, at: "/app/project/" + project, since: new Date(world.now()).toISOString().slice(0, 10) };
+  return { world, ann, project, at: "/app/project/" + project, since: new Date(Number(world.now())).toISOString().slice(0, 10) };
 }
 /** The project's page as `as` reads it over the world's door (`plane` scripts only the ops it names; `idb` is the device's kept keys); `answers(op)` are the door's own answers, in order. */
 async function pageOn(w, as, o = {}) {
@@ -37,9 +37,7 @@ async function pageOn(w, as, o = {}) {
   const kept = [];
   const p = await boot({ screens: SCREENS, ...booted, door: async (req) => { const a = await booted.door(req); kept.push([req.op, a]); return a; }, path: w.at, ...o });
   await p.settle();
-  p.answers = (op) => kept.filter(([k]) => k === op).map(([, a]) => (a.json && a.json.result !== undefined ? a.json.result : a.json));
-  p.w = w;
-  return p;
+  return { ...p, answers: (op) => kept.filter(([k]) => k === op).map(([, a]) => (a.json && a.json.result !== undefined ? a.json.result : a.json)), w };
 }
 const openOwner = async (o = {}, w = null) => { w = w || await ownerWorld(); return pageOn(w, w.ann, o); };
 /** A notice opened by real acts: the owner prepares it (`noticeprepare`), signs the statement with her registered key and posts it (`noticepost`). Answers `{notice, revision, digest, statement, posted}`. */

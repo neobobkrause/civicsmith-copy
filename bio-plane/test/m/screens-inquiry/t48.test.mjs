@@ -189,8 +189,8 @@ test("R20 over an empty fixture no section is drawn empty and no count is drawn 
   const project = await pageOf("/app/project/" + pid);
   const question = await pageOf("/app/question/" + qid);
   const document = await pageOf("/app/document/" + held.bundle);
-  for (const [p, absent] of [[project, ["screen.project.draw.head"]], [question, ["screen.question.against.head", "screen.question.waits.head"]],
-                             [document, ["screen.document.people.head", "screen.document.versions.head", "screen.document.backlinks.head", "screen.document.unread.head"]]]) {
+  for (const { p, absent } of [{ p: project, absent: ["screen.project.draw.head"] }, { p: question, absent: ["screen.question.against.head", "screen.question.waits.head"] },
+                               { p: document, absent: ["screen.document.people.head", "screen.document.versions.head", "screen.document.backlinks.head", "screen.document.unread.head"] }]) {
     for (const h of absent) assert.ok(!heads(p).includes(word(h)), `${h} is not drawn`);
     for (const s of main(p).querySelectorAll("section")) assert.ok(text(s).length > text(s.querySelector("h2")).length, `${text(s.querySelector("h2"))} holds something`);
     for (const k of ["screen.project.stage.read", "screen.project.stage.legs", "screen.project.stage.concluded"]) assert.ok(!says(main(p), k, { count: "0" }), `${k} at zero`);

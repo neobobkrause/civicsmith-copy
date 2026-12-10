@@ -65,7 +65,7 @@ test("R79 R40 C94 the dashboard names members by handle, never by id: an owner o
   const bob = await world.signIn("bob", { capabilities: ["contribute"] });
   /* the founder's project, with ann and rosa joined and rosa an owner beside her: the founder's member id is `admin`, her handle is not */
   const project = await world.recipes.project(founder, "Pothole repairs");
-  for (const [who, h] of [[ann, "ann"], [rosa, "rosa"]]) {
+  for (const { who, h } of [{ who: ann, h: "ann" }, { who: rosa, h: "rosa" }]) {
     await founder.act("projectinvite", { query: { projectId: project, handle: h }, body: {} });
     await who.act("projectjoin", { query: { projectId: project }, body: {} });
   }

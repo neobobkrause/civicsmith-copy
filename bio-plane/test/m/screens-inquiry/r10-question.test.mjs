@@ -23,10 +23,7 @@ const stateB = async (n = 3) => {
   const id = (await world.recipes.question(ann, project, { title: "Seven days", text: "Do crews repair each pothole within seven days?", legs, draw: true })).id;
   const p = await boot({ screens: SHELL_SCREENS, ...world.boot(ann), path: "/app/question/" + id });
   await p.settle();
-  p.question = id;
-  p.project = project;
-  p.ann = ann;
-  return p;
+  return { ...p, question: id, project, ann };
 };
 /** @param {string} id */
 const tick = (p, id) => { p.doc.getElementById(id).checked = true; };

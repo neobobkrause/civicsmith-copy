@@ -39,8 +39,7 @@ async function pageOn(world, as, path, o = {}) {
   const kept = [];
   const p = await boot({ screens: SCREENS, ...b, door: async (req) => { const a = await b.door(req); kept.push([req.op, a]); return a; }, path, ...o });
   await p.settle();
-  p.answers = (/** @type {string} */ op) => kept.filter(([k]) => k === op).map(([, a]) => (a.json && a.json.result !== undefined ? a.json.result : a.json));
-  return p;
+  return { ...p, answers: (/** @type {string} */ op) => kept.filter(([k]) => k === op).map(([, a]) => (a.json && a.json.result !== undefined ? a.json.result : a.json)) };
 }
 const MINUTES = "<html><head><title>Council minutes</title></head><body><p>The council met on Monday.</p></body></html>";
 /** A member `ann` with a project and, in it, a question `closed` and a question `seven`, and a copy of a page of the council's, held by her. With `forQuestion` the copy was captured from a public address

@@ -36,8 +36,7 @@ async function pageOn(world, as, path, o = {}) {
   const kept = [];
   const p = await boot({ screens: SCREENS, ...booted, door: async (req) => { const a = await booted.door(req); kept.push([req.op, a]); return a; }, path, ...o });
   await p.settle();
-  p.answers = (op) => kept.filter(([k]) => k === op).map(([, a]) => (a.json && a.json.result !== undefined ? a.json.result : a.json));
-  return p;
+  return { ...p, answers: (op) => kept.filter(([k]) => k === op).map(([, a]) => (a.json && a.json.result !== undefined ? a.json.result : a.json)) };
 }
 const PARAGRAPHS = ["The Director shall repair each reported pothole within seven calendar days of the report.", "Repairs are recorded as closed when the crew reports the work complete."];
 /** @param {string[]} paragraphs */

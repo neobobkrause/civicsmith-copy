@@ -26,8 +26,7 @@ async function pageOn(world, as, path, o = {}) {
   const kept = [];
   const p = await boot({ screens: SCREENS, ...b, door: async (req) => { const a = await b.door(req); kept.push([req.op, a]); return a; }, path, ...o });
   await p.settle();
-  p.answers = (/** @type {string} */ op) => kept.filter(([k]) => k === op).map(([, a]) => (a.json && a.json.result !== undefined ? a.json.result : a.json));
-  return p;
+  return { ...p, answers: (/** @type {string} */ op) => kept.filter(([k]) => k === op).map(([, a]) => (a.json && a.json.result !== undefined ? a.json.result : a.json)) };
 }
 /** A member with a PDF (or, `page`, a web page that is read) held in her project, and `others` other projects of hers. */
 async function member(/** @type {{ others?: number, page?: boolean, fonts?: string[] | null }} */ { others = 0, page = false, fonts = null } = {}) {

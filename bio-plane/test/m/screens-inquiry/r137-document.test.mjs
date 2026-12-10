@@ -28,8 +28,7 @@ async function pageOn(world, as, path) {
   const kept = [];
   const p = await boot({ screens: SCREENS, ...b, door: async (req) => { const a = await b.door(req); kept.push([req.op, a]); return a; }, path });
   await p.settle();
-  p.answers = (/** @type {string} */ op) => kept.filter(([k]) => k === op).map(([, a]) => (a.json && a.json.result !== undefined ? a.json.result : a.json));
-  return p;
+  return { ...p, answers: (/** @type {string} */ op) => kept.filter(([k]) => k === op).map(([, a]) => (a.json && a.json.result !== undefined ? a.json.result : a.json)) };
 }
 /** @param {string} kind */
 const picker = (p, kind) => main(p).querySelector(`[data-picker="${kind}"]`);

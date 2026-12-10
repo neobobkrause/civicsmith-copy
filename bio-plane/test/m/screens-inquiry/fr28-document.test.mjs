@@ -38,8 +38,7 @@ async function pageOn(world, as, path, o = {}) {
   const kept = [];
   const p = await boot({ screens: [...SCREENS, PERSON], ...booted, door: async (req) => { const a = await booted.door(req); kept.push([req.op, a]); return a; }, path, ...o });
   await p.settle();
-  p.answers = (op) => kept.filter(([k]) => k === op).map(([, a]) => (a.json && a.json.result !== undefined ? a.json.result : a.json));
-  return p;
+  return { ...p, answers: (op) => kept.filter(([k]) => k === op).map(([, a]) => (a.json && a.json.result !== undefined ? a.json.result : a.json)) };
 }
 /** A copy captured from a public address for a question, then brought back from aside (`recipes.setAside`, `heldrestore`): the copy of a page the world's network serves
  *  (`world.script`), its locator that address, so it can be watched; `watched` also has her set it watching weekly (`monitorset`). */

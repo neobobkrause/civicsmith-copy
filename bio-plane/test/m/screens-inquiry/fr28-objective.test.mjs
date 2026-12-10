@@ -380,7 +380,7 @@ test("R106 writinghelp: drawn beside the member's own-words fields only while th
 });
 
 test("R106 writinghelp: wizard-scripts' real answers are drawn by their words beside the help, her words kept: a draft already held, the assistant unreachable", async () => {
-  for (const [answer, held] of [[writingHelpDraftHeld(), "WRITING_HELP_DRAFT_HELD"], [writingHelpUnreachable(), "AGENT_WORKER_UNBOUND"]]) {
+  for (const { answer, held } of [{ answer: writingHelpDraftHeld(), held: "WRITING_HELP_DRAFT_HELD" }, { answer: writingHelpUnreachable(), held: "AGENT_WORKER_UNBOUND" }]) {
     const code = answer.reason || answer.code;
     assert.equal(code, held, "the real answer names " + held);
     const p = await open({ writinghelp: ok(answer) });
