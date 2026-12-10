@@ -145,8 +145,10 @@ test("R19: contradictiontakeup, graded `reasoned`, is refused without the member
 test("R19: contradictionresolve, graded `reasoned`, concluding through basis-versions' own `conclude` without its conclusion, is refused with a code in JUSTIFICATION_REFUSALS", () => {
   const { w, inquiry } = takenUp();
   /* the real basis-versions over this record answers the conclusion the act delegates (contradiction R36; its R16) */
-  const real = basisVersionsOf(w.host, { record: w.record, membership: w.membership, promotion: w.promotion,
-                                         content: w.content, inquiry: w.k });
+  /* contradiction's fixture states its content helper otherwise than basis-versions' Content: handed on unstated (waits on contradiction) */
+  const realOver = (content) => basisVersionsOf(w.host, { record: w.record, membership: w.membership, promotion: w.promotion,
+                                                          content, inquiry: w.k });
+  const real = realOver(w.content);
   w.bv.conclude = (args) => real.conclude(args);
   assert.equal(RUNGS.contradictionresolve, "reasoned");
   for (const conclusion of NO_WHY) {

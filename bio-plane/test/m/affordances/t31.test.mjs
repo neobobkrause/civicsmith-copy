@@ -134,7 +134,9 @@ test("R1 R12 R24: wizard-scripts' ops — each write decorates with a rung or a 
 
 /* ============================================================ case-import's watch acts (op-grades R12) */
 test("R1 R4 R12: importwatch and importunwatch — case-import's op map holds both, neither is an act, no vocabulary is added — and with the control plane's rows nothing is unaccounted", () => {
-  const ops = Object.keys(caseImportOps({}, new URL("http://x/"), {}));
+  /* case-import's op map is read over a stand-in instance; its kind is left unstated, as case-import states a whole CaseImport (waits on case-import) */
+  const opsOver = (standIn) => Object.keys(caseImportOps(standIn, new URL("http://x/"), {}));
+  const ops = opsOver({});
   for (const op of ["importwatch", "importunwatch"]) assert.ok(ops.includes(op), `case-import's op map holds ${op}`);
   for (const op of ["importwatch", "importunwatch"]) assert.ok(!published().some((a) => a.id === op), op);
   assert.deepEqual(Object.keys(VOCABULARIES).filter((k) => /watch|import/.test(k)), []);

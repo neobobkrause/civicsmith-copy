@@ -245,6 +245,9 @@ test("R14 R8 R18: case_member is measured after a real publication — publish i
   assert.equal(w.publish(P, "alice", [F], { scope: "A second scope.", statement: "A second statement." }).reason,
                "ALREADY_A_CASE_MEMBER");
   assert.equal(ids(after).includes("reopen"), true);
-  const re = w.promotion.reopen({ target: F, reason: "a new memo arrived", viewer: caFix.V("alice"), author: caFix.V("alice") });
+  /* inquiry states the promotion it holds as `InquiryPromotion`, which names no `reopen`: read narrowed (waits on inquiry) */
+  const promotion = w.promotion;
+  if (!("reopen" in promotion) || typeof promotion.reopen !== "function") assert.fail("the promotion services offer reopen");
+  const re = promotion.reopen({ target: F, reason: "a new memo arrived", viewer: caFix.V("alice"), author: caFix.V("alice") });
   assert.equal(re.ok, true, JSON.stringify(re).slice(0, 300));
 });
