@@ -6,17 +6,34 @@ import assert from "node:assert/strict";
 import { storeWorld, WORLD_TOKENS } from "./fixtures.mjs";
 import { innerRequest, QUERY_STAMPS, SECRET_PRESENTING_OPS, GRANT_ISSUING_OPS } from "../../../src/store-request/index.mjs";
 import { LOCAL_FACTS_ACTIONS } from "../../../src/op-declarations/index.mjs";
+/** @import { InnerRequest, RequestCaller } from '../../../src/store-request/index.mjs' */
+/** @import { Member, Presenter, WorldRequest, WorldAnswer, SignInOptions } from './door.mjs' */
 
-let w, ruth, C = {};
+/** The world these tests share, as they ask it once it is made: its door (R17) and its sign-ins (R16).
+ *  @typedef {{readonly door: (req: WorldRequest, as?: Presenter | null) => Promise<WorldAnswer>,
+ *    readonly signIn: (handle: string, o?: SignInOptions) => Promise<Member>}} SharedWorld */
+/** A store request's body as these tests read it back: the JSON text of an object innerRequest wrote (R9), each member as it left it.
+ *  @typedef {{readonly [member: string]: unknown}} ReadBody */
+
+/** @type {SharedWorld} */
+let w;
+/** @type {Member} */
+let ruth;
+/** caller kind → admission's caller, as innerRequest takes it @type {{[kind: string]: RequestCaller}} */
+let C = {};
 before(async () => {
-  w = await storeWorld();
-  const founder = await w.signIn("admin");
-  ruth = await w.signIn("ruth", { capabilities: ["contribute"] });
-  C = { founder: await w.admitted(founder.token), member: await w.admitted(ruth.token), admin: await w.admitted(WORLD_TOKENS.ADMIN_TOKEN) };
+  const made = await storeWorld();
+  w = made;
+  const founder = await made.signIn("admin");
+  ruth = await made.signIn("ruth", { capabilities: ["contribute"] });
+  C = { founder: await made.admitted(founder.token), member: await made.admitted(ruth.token), admin: await made.admitted(WORLD_TOKENS.ADMIN_TOKEN) };
 });
 const FORGED = "FORGED";
-const Q = (r) => new URL(r.url).searchParams;
-const B = (r) => JSON.parse(r.body);
+/* `URL` and `JSON.parse` read their argument as text (`String`), whatever was handed in */
+/** @param {InnerRequest} r */
+const Q = (r) => new URL(String(r.url)).searchParams;
+/** @param {InnerRequest} r @returns {ReadBody} */
+const B = (r) => /** @type {ReadBody} */ (JSON.parse(String(r.body)));
 const TEMPLATE = ["templateread", "templatecomments", "templatereview", "templatecomment"];
 
 test("R23: a secret-presenting op's request carries neither the secret nor a stamp the caller named, in the address and the body; the digest stays", () => {
@@ -74,6 +91,7 @@ test("R12, R3: a LOCAL_FACTS op's body keeps the correction's own `source`, drop
   }
 });
 
+/** @param {Presenter | null} as @param {string} op @param {unknown} b sent as its JSON text */
 const post = (as, op, b) => w.door({ url: `/api/?op=${op}`, init: { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b) } }, as);
 
 test("R12 (door): the founder's correction of a local fact with its source is accepted by the owner, and the same without a source is refused FACT_VALUE_REFUSED (control)", async () => {

@@ -12,9 +12,39 @@ import * as OD from "../../../src/op-declarations/index.mjs";
 import { callerViewer } from "../../../src/admission/index.mjs";
 import { createSha256 } from "../../../src/record-grammar/index.mjs";
 import { readFileSync } from "node:fs";
+/** @import { InnerRequest, InnerRequestArgs, RequestCaller, RequestBody, BundleFile, MintPlan, PromotionReplay } from '../../../src/store-request/index.mjs' */
+
+/** The expressions R4 to R13 name, each computed from the caller (M, T, I, A, AI, P, N, V and the actor).
+ *  @typedef {"M" | "T" | "I" | "A" | "AI" | "P" | "N" | "V" | "actor"} Expr */
+/** Each expression's value for one caller: a member id, a class's or a token's name, an identity, or admission's viewer.
+ *  @typedef {{readonly M: unknown, readonly T: unknown, readonly I: unknown, readonly A: unknown, readonly AI: unknown, readonly P: unknown,
+ *    readonly N: unknown, readonly V: unknown, readonly actor: unknown}} Expected */
+/** What a test hands `make` besides the op and the caller: the address, method and body it sends (else forged ones), and innerRequest's own arguments.
+ *  @typedef {{readonly url?: string, readonly method?: string, readonly body?: RequestBody | undefined, readonly args?: MakeArgs}} MakeOptions */
+/** innerRequest's arguments (`InnerRequestArgs`) beyond the op and the address, as a test hands them to `make`, laid over its own.
+ *  @typedef {Object} MakeArgs
+ *  @property {string | undefined} [method]
+ *  @property {RequestBody | null | undefined} [body]
+ *  @property {RequestCaller | null | undefined} [caller]
+ *  @property {string | null | undefined} [source]
+ *  @property {string | null | undefined} [country]
+ *  @property {string | null | undefined} [userAgent]
+ *  @property {string | null | undefined} [origin]
+ *  @property {number | null | undefined} [length]
+ *  @property {boolean | undefined} [resolving]
+ *  @property {PromotionReplay | null | undefined} [replay]
+ *  @property {boolean | undefined} [deferred]
+ *  @property {string | null | undefined} [secretSha]
+ *  @property {boolean | undefined} [bySecret]
+ *  @property {MintPlan | null | undefined} [mint] */
+/** A store request's body as these tests read it back: the JSON text of an object innerRequest wrote (R9), each member as it left it.
+ *  @typedef {{readonly [member: string]: unknown}} ReadBody */
+/** A promotion's body as these tests read it back (R11): the one file `promoteBody` sends, `bundle.md`, and each other member as innerRequest left it.
+ *  @typedef {{readonly files: readonly [BundleFile], readonly [member: string]: unknown}} PromotionBody */
 
 const { OPS, OP_STAMPS } = OD;
-let C = {};          /* caller kind → admission's caller */
+/** caller kind → admission's caller, as innerRequest takes it @type {{[kind: string]: RequestCaller}} */
+let C = {};
 before(async () => {
   const w = await storeWorld();
   const founder = await w.signIn("admin");
@@ -28,27 +58,42 @@ before(async () => {
 const KINDS = () => Object.entries(C);
 
 /* the requirements' expressions */
+/** @param {RequestCaller} c @returns {Expected} */
 const ex = (c) => {
   const s = c.viaSession, ai = c.cls === "ai", cl = `class:${c.cls}`;
+  /* admission's viewer of an agent, asked only where the expression asks it */
+  const aiViewer = () => callerViewer(c, { carry: false });
   return { M: s ? c.member : cl, T: s ? c.member : `token:${c.cls}`, I: s ? c.identity : cl,
            A: s ? c.member : ai ? `class:ai/${c.aiCred.tokenId}` : cl, AI: s ? c.identity : ai ? `class:ai/${c.aiCred.tokenId}` : cl,
            P: s ? c.identity : ai ? `${c.aiCred.principal}/${c.aiCred.tokenId}` : cl, N: s ? c.identity : ai ? c.aiCred.principal : cl,
-           V: s ? c.viewer : ai ? callerViewer(c, { carry: false }) : cl,
+           V: s ? c.viewer : ai ? aiViewer() : cl,
            actor: s ? c.viewer : ai ? `class:ai/${c.aiCred.tokenId}` : cl };
 };
 const FORGED = "FORGED";
+/** @param {string} op @param {{readonly [key: string]: string}} [extra] */
 const forgedQuery = (op, extra = {}) => `http://h/api/?${new URLSearchParams({ op, token: "t", ...Object.fromEntries(
   [...QUERY_STAMPS, "secretSha", "bySecret", "session", "grant", "declared", "proposer", "principal", "owner", "member", "proposedBy",
    "mintedBy", "attestor", "transcriber", "looker", "sharer", "declarer", "placer", "capacity", "cls", "caps", "store", "defer",
    "resolve", "address"].map((k) => [k, FORGED])), ...extra })}`;
+/** @param {{readonly [key: string]: unknown}} [extra] */
 const forgedBody = (extra = {}) => JSON.stringify({ ...Object.fromEntries([...BODY_STAMPS, "token", "secretSha", "bySecret", "by",
   "viewer", "session", "author", "proposer", "memberId", "declaredBy", "withdrawnBy", "resolvedBy", "threadedBy", "decidedBy",
   "assertedBy", "actor"].map((k) => [k, FORGED])), ...extra });
+/** The op made for the caller with forged stamps unless `o` says otherwise. `op` and `c` are left unstated: the tests hand a family's
+ *  first op, which may be none, and a caller laid over with a grant, which innerRequest's stated `InnerRequestArgs` does not take.
+ *  @param op @param c @param {MakeOptions} [o] @returns {InnerRequest} */
 const make = (op, c, o = {}) => innerRequest({ op, url: o.url ?? forgedQuery(op), method: o.method ?? "POST", body: "body" in o ? o.body : forgedBody(),
                                                 caller: c, ...o.args });
-const Q = (r) => new URL(r.url).searchParams;
-const B = (r) => (typeof r.body === "string" ? JSON.parse(r.body) : r.body);
+/* `URL` reads its argument as text (`String`), whatever was handed in */
+/** @param {InnerRequest} r */
+const Q = (r) => new URL(String(r.url)).searchParams;
+/** @param {InnerRequest} r @returns {ReadBody} */
+const B = (r) => /** @type {ReadBody} */ (typeof r.body === "string" ? JSON.parse(r.body) : r.body);
+/** A promotion's body, read back as `B` reads any body. @param {InnerRequest} r @returns {PromotionBody} */
+const P = (r) => /** @type {PromotionBody} */ (typeof r.body === "string" ? JSON.parse(r.body) : r.body);
+/** @param {string} op @param {string} k */
 const declares = (op, k) => (OP_STAMPS[op] || []).includes(k);
+/** @param {readonly string[]} fam @param {readonly string[]} [not] */
 const firstOf = (fam, not = []) => fam.find((o) => !not.includes(o));
 
 test("R1, R14: for every op OPS declares and each kind of caller the answer is made, synchronously, the same for the same arguments, and no forged stamp survives in the address or the body", () => {
@@ -63,7 +108,8 @@ test("R1, R14: for every op OPS declares and each kind of caller the answer is m
     for (const k of [...QUERY_STAMPS, "secretSha", "bySecret", "session", "grant", "declared"])
       assert.notEqual(Q(a).get(k), FORGED, `${kind} ${op} address ${k}`);
     assert.equal(Q(a).has("token"), false, op); assert.equal(Q(a).has("op"), false, op);
-    const b = a.body === undefined ? null : JSON.parse(a.body);
+    /* JSON.parse reads its argument as text (`String`), whatever was handed in */
+    const b = a.body === undefined ? null : /** @type {ReadBody} */ (JSON.parse(String(a.body)));
     if (b && typeof b === "object") for (const k of [...BODY_STAMPS, "token", "secretSha", "bySecret"]) assert.notEqual(b[k], FORGED, `${kind} ${op} body ${k}`);
   }
 });
@@ -80,9 +126,11 @@ test("R1: a body that is not JSON text of an object passes as it came; bytes and
 
 test("R2: the store route is the op's own name but inbox, publish, inboxpull; the address keeps the page's other parameters", () => {
   const c = C.member;
-  for (const [op, route] of [["inbox", "inboxlist"], ["publish", "publishcase"], ["inboxpull", "inboxpullfile"], ["search", "search"], ["allocid", "allocid"]]) {
+  /** @type {[string, string][]} */
+  const routes = [["inbox", "inboxlist"], ["publish", "publishcase"], ["inboxpull", "inboxpullfile"], ["search", "search"], ["allocid", "allocid"]];
+  for (const [op, route] of routes) {
     const a = innerRequest({ op, url: `http://h/api/?op=${op}&q=water&limit=3&token=t`, caller: c });
-    assert.equal(new URL(a.url).pathname, `/${route}`);
+    assert.equal(new URL(String(a.url)).pathname, `/${route}`);
     assert.equal(Q(a).get("q"), "water"); assert.equal(Q(a).get("limit"), "3");
   }
 });
@@ -108,6 +156,7 @@ test("R4: each declared stamp is set from the admitted caller, and a stamp the o
   const plain = Object.keys(OPS).filter((op) => !VIEWER_STAMPED_OPS.includes(op));
   for (const [kind, c] of KINDS()) {
     const e = ex(c);
+    /** @param {string} k */
     const byDecl = (k) => plain.find((op) => declares(op, k) && (OP_STAMPS[op] || []).length === 1);
     const v = byDecl("viewer"); if (v) assert.equal(Q(make(v, c)).get("viewer"), e.V, `${kind} viewer ${v}`);
     const b = plain.find((op) => declares(op, "by") && !MEMBERSHIP_ADMIN_ACTS.includes(op) && !OD.PROJECT_ACTIONS.includes(op)
@@ -147,10 +196,10 @@ test("R5: a stamped session and an ai caller's grant travel in headers, never th
 });
 
 test("R6: a read is stamped with its caller's sight: one op of each family and of the named set, for each kind of caller; a caller's viewer is gone", () => {
-  const fams = ["EDGE_ACTIONS", "STATE_ACTIONS", "ACTION_ACTIONS", "STRUCTURE_ACTIONS", "VERSION_ACTIONS", "QUEUE_ACTIONS", "INTENT_ACTIONS",
+  const fams = /** @type {const} */ (["EDGE_ACTIONS", "STATE_ACTIONS", "ACTION_ACTIONS", "STRUCTURE_ACTIONS", "VERSION_ACTIONS", "QUEUE_ACTIONS", "INTENT_ACTIONS",
     "INTENT_READS", "REEVALUATION_ACTIONS", "PROJECT_ACTIONS", "ACTION_LAYER_ACTIONS", "ACTION_LAYER_READS", "CONTRADICTION_ACTIONS",
     "CONTRADICTION_READS", "SOURCE_READS", "CAPTURE_VIEWER_ACTIONS", "CAPTURE_READS", "WHAT_CHANGED_PROPOSAL_ACTIONS", "WHAT_CHANGED_READS",
-    "NETWORK_NOTICES_ACTIONS", "NETWORK_NOTICES_READS", "DOCKET_ACTIONS", "DOCKET_READS", "RUN_VERB_ACTIONS"];
+    "NETWORK_NOTICES_ACTIONS", "NETWORK_NOTICES_READS", "DOCKET_ACTIONS", "DOCKET_READS", "RUN_VERB_ACTIONS"]);
   const sample = [...fams.map((f) => OD[f][0]), CASE_IMPORT_ACTIONS[0], CASE_IMPORT_READS[0], WIZARD_VIEWER_OPS[0], "search", "list", "memberlist",
                   "projectstage", "content", "airuns", "dangling", "stats"];
   for (const [kind, c] of KINDS()) for (const op of sample) assert.equal(Q(make(op, c)).get("viewer"), ex(c).V, `${kind} ${op}`);
@@ -158,6 +207,7 @@ test("R6: a read is stamped with its caller's sight: one op of each family and o
 });
 
 test("R7: who acted, one op of each row, for each kind of caller; the caller's value of each key is gone", () => {
+  /** @type {[string, Expr, string | undefined][]} */
   const rows = [["by", "M", "projectinvite"], ["by", "M", OD.GOVERNANCE_ACTIONS[0]], ["by", "M", OD.CUSTODIAL_ACTIONS[0]], ["by", "M", "profilesset"],
     ["by", "M", MEMBERSHIP_ADMIN_ACTS[0]], ["by", "M", "handlechange"], ["by", "M", "captureupload"], ["by", "M", OD.ROSTER_SELF_ACTIONS[0]],
     ["by", "M", OD.OWN_KEY_ACTIONS[0]], ["by", "M", firstOf(OD.CAPTURE_MEMBER_ACTIONS, ["inboxpull"])], ["by", "M", OD.SOURCE_ACTIONS[0]], ["by", "M", "attribute"],
@@ -209,7 +259,7 @@ test("R8: the facts the door states, per op", () => {
     assert.equal(Q(make("versionchain", c, { url: "http://h/?op=versionchain&address=HTTPS://Example.ORG/a/" })).get("address"),
                  Q(make("versionchain", C.member, { url: "http://h/?op=versionchain&address=https://example.org/a/" })).get("address"));
     const pf = make("publishpreflight", c);
-    if (c.cls === "ai") assert.deepEqual(JSON.parse(Q(pf).get("aiCred")), { tokenId: c.aiCred.tokenId, principal: c.aiCred.principal });
+    if (c.cls === "ai") assert.deepEqual(JSON.parse(String(Q(pf).get("aiCred"))), { tokenId: c.aiCred.tokenId, principal: c.aiCred.principal });
     else assert.equal(Q(pf).has("aiCred"), false);
     assert.equal(Q(make("readheld", c, { url: "http://h/?op=readheld&defer=1" })).has("defer"), false);
     assert.equal(Q(make("readheld", c, { args: { deferred: true } })).get("defer"), "1");
@@ -247,13 +297,16 @@ test("R10: an op declaring bodyBy has the actor as the body's by on a POST, an e
   }
 });
 
+/** @param {string} type @param {string} [extra] */
 const bundleMd = (type, extra = "") => `---\nobject_type: ${type}\nsurfaced_by: forged\n${extra}---\n\nbody\n`;
+/** @param {string} type @param {{readonly sha?: string, readonly extra?: {readonly project?: string}}} [o] */
 const promoteBody = (type, o = {}) => {
   const text = bundleMd(type);
   return JSON.stringify({ base: null, meta: { object_type: type }, files: [{ path: "bundle.md", text, ...(o.sha ? { sha256: o.sha } : {}) }],
     ownerMemberId: FORGED, actorMemberId: FORGED, author: FORGED, actorIdentity: FORGED, actorViewer: FORGED, setIn: FORGED,
     personWarningSeen: true, replay: true, migrationReplay: FORGED, memberUserAgent: FORGED, assistantPrincipal: FORGED, project: " PROJ-1 ", ...o.extra });
 };
+/** @param {string} t */
 const sha = (t) => createSha256().update(new TextEncoder().encode(t)).hex();
 
 test("R11: a promotion's body: each key for each kind of caller, every forged value deleted, the project gate, surfaced_by and the digest rule both ways", () => {
@@ -271,17 +324,17 @@ test("R11: a promotion's body: each key for each kind of caller, every forged va
     assert.equal(B(make("promote", c, { url: "http://h/?op=promote&project=PROJ-9", body: promoteBody("information") })).setIn, "PROJ-9");
     assert.equal(B(make("promote", c, { body: promoteBody("information", { extra: { project: "  " } }) })).setIn, undefined);
     /* an inquiry's surfaced_by is the door's; the digest recomputed only when none or the sent text's was sent */
-    const inq = B(make("promote", c, { body: promoteBody("inquiry") }));
+    const inq = P(make("promote", c, { body: promoteBody("inquiry") }));
     const md = inq.files[0];
     assert.match(md.text, new RegExp(`surfaced_by: ${s ? "human" : "agent"}`));
     assert.equal(md.sha256, sha(md.text));
-    const honest = B(make("promote", c, { body: promoteBody("inquiry", { sha: sha(bundleMd("inquiry")) }) })).files[0];
+    const honest = P(make("promote", c, { body: promoteBody("inquiry", { sha: sha(bundleMd("inquiry")) }) })).files[0];
     assert.equal(honest.sha256, sha(honest.text));
-    const lying = B(make("promote", c, { body: promoteBody("inquiry", { sha: "0".repeat(64) }) })).files[0];
+    const lying = P(make("promote", c, { body: promoteBody("inquiry", { sha: "0".repeat(64) }) })).files[0];
     assert.equal(lying.sha256, "0".repeat(64)); assert.match(lying.text, /surfaced_by: forged/);
     /* a verified replay: replay true, migrationReplay the record, no assistantPrincipal */
     const proven = { capture: "a".repeat(64), promotion: "k", bundleMdSha: "b".repeat(64) };
-    const rp = B(make("promote", c, { body: promoteBody("inquiry"), args: { replay: { asserted: true, proven } } }));
+    const rp = P(make("promote", c, { body: promoteBody("inquiry"), args: { replay: { asserted: true, proven } } }));
     assert.equal(rp.replay, true); assert.deepEqual(rp.migrationReplay, proven); assert.equal(rp.assistantPrincipal, undefined);
     assert.match(rp.files[0].text, /surfaced_by: forged/, "a verified replay is not restamped");
   }
@@ -294,6 +347,7 @@ test("R11: a promotion's body: each key for each kind of caller, every forged va
 });
 
 test("R12: the actor in the body, per op: a forged value replaced; an absent body stamped where the rule says; a non-object body unchanged", () => {
+  /** @type {[string | undefined, string, Expr, boolean?][]} */
   const rows = [["expertisedeclare", "memberId", "M"], ["expertiseconfirm", "by", "M"], ["resolutiondefect", "by", "M", true],
     ["entitycreate", "declaredBy", "M"], ["entityalias", "declaredBy", "M"], ["relationdeclare", "declaredBy", "M"], ["progressiondefine", "declaredBy", "M"],
     ["discharge", "declaredBy", "M"], ["aliaswithdraw", "withdrawnBy", "M"], ["relationwithdraw", "withdrawnBy", "M"], ["resolve", "resolvedBy", "M"],
@@ -374,6 +428,7 @@ const listOf = (name) => {
   const m = new RegExp("`" + name + "`(?: \\(R3's [a-z-]+ (?:keys|ops)\\))?: ((?:`[a-zA-Z]+`(?:, )?)+)").exec(R24_LINE);
   return m ? [...m[1].matchAll(/`([a-zA-Z]+)`/g)].map((x) => x[1]) : null;
 };
+/** @type {{readonly [name: string]: readonly string[]}} */
 const ownConstants = { MEMBERSHIP_ADMIN_ACTS, WIZARD_AUTHOR_ACTIONS, WIZARD_PROPOSAL_ACTIONS, WIZARD_VIEWER_OPS, CASE_IMPORT_ACTIONS, CASE_IMPORT_READS,
                        SESSION_MEMBER_BODY_OPS };
 
@@ -390,6 +445,7 @@ test("R24: each constant equals its list; each family equals op-declarations' ex
   }
   /* BODY_ACTOR (op: key), as R24 states it */
   const ba = /`BODY_ACTOR` \(op: key\): `author` for ((?:`[a-z]+`(?:, )?)+); `proposer` for ((?:`[a-z]+`(?:, )?)+)/.exec(R24_LINE);
+  /** @param {string} g */
   const names = (g) => [...g.matchAll(/`([a-z]+)`/g)].map((x) => x[1]);
   assert.deepEqual({ ...BODY_ACTOR }, Object.fromEntries([...names(ba[1]).map((op) => [op, "author"]), ...names(ba[2]).map((op) => [op, "proposer"])]));
   /* every family R24 fixes whose name op-declarations exports: equal to that export */

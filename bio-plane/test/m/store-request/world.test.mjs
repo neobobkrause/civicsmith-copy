@@ -5,19 +5,22 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { storeWorld, doorOf, bootOf, WORLD_UNREACHED, WORLD_TOKENS, WORLD_GROUP } from "./fixtures.mjs";
 import { worldAnswers, unreachedOf } from "./door.mjs";
-/** @import { Presenter } from "./door.mjs" */
+/** @import { Presenter, PageRequest, PageQuery, WorldAnswer, WorldSend } from "./door.mjs" */
 import { innerRequest } from "../../../src/store-request/index.mjs";
 import { OPS, OP_ALIASES } from "../../../src/op-declarations/index.mjs";
 import { createSha256 } from "../../../src/record-grammar/index.mjs";
 
+/** The answer's `result`, else its JSON (each op's answer is its owner's kind, left unstated as the door's `json` is). @param {WorldAnswer} a */
 const resultOf = (a) => (a.json && a.json.result !== undefined ? a.json.result : a.json);
+/** @param {string} op @param {PageQuery} [query] @returns {PageRequest} */
 const get = (op, query = {}) => ({ url: `/api/?${new URLSearchParams({ op, ...query })}` });
+/** @param {string} op @param {unknown} body sent as its JSON text @param {PageQuery} [query] @returns {PageRequest} */
 const post = (op, body, query = {}) => ({ url: `/api/?${new URLSearchParams({ op, ...query })}`, init: { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) } });
 
 test("storeWorld (fixture): the real store with its producing team recorded by the real act, the door, sign-ins, boot and recipes; two worlds share nothing", async () => {
   const a = await storeWorld(), b = await storeWorld();
-  for (const k of ["door", "signIn", "plane", "boot", "session", "admitted", "store", "ctx", "sql", "tick"]) assert.equal(typeof a[k] === "function" || typeof a[k] === "object", true, k);
-  for (const k of ["hold", "project", "trail", "profiles"]) assert.equal(typeof a.recipes[k], "function", k);
+  for (const k of /** @type {const} */ (["door", "signIn", "plane", "boot", "session", "admitted", "store", "ctx", "sql", "tick"])) assert.equal(typeof a[k] === "function" || typeof a[k] === "object", true, k);
+  for (const k of /** @type {const} */ (["hold", "project", "trail", "profiles"])) assert.equal(typeof a.recipes[k], "function", k);
   const group = a.sql.exec("SELECT slug, source FROM instance_group WHERE id=1").toArray()[0];
   assert.equal(group.slug, WORLD_GROUP);
   const fa = await a.signIn("admin");
@@ -85,9 +88,10 @@ test("R17: the door's families: unknown op, admission, a store route per stamp k
   /* the four ops the door shapes itself are reached through this module's functions (R26–R28), never refused as unreached */
   for (const op of ["textcheck", "readtranslate", "airundispatch", "agentpack"]) assert.notEqual((await door(post(op, { text: "t", subject: "s", run: "r" }), f)).status, 501, op);
   /* control: a stamp in the address reaches the store without it */
+  /** @type {WorldSend[]} */
   const sent = [];
   const send = w.send;
-  w.send = (r) => { sent.push(r); return send(r); };
+  w.send = (/** @type {WorldSend} */ r) => { sent.push(r); return send(r); };
   await door(get("search", { q: "x", viewer: "admin", identity: "member:ruth", author: "ruth" }), await w.signIn("ruth"));
   const q = new URL(sent.at(-1).url).searchParams;
   assert.equal(q.get("viewer"), "member:ruth"); assert.equal(q.has("identity"), false); assert.equal(q.has("author"), false);
@@ -99,9 +103,10 @@ test("R15: the world's door makes every store request by innerRequest and by no 
   const f = await w.signIn("admin"), m = await w.signIn("mia", { capabilities: ["contribute", "create_projects"] });
   const minted = await w.door(post("aicredentialmint", { tokenId: "bot1", principalKind: "organisation", writes: [] }), f);
   const ai = { token: minted.json.result.token };
+  /** @type {WorldSend[]} */
   const sent = [];
   const send = w.send;
-  w.send = (r) => { sent.push(r); return send(r); };
+  w.send = (/** @type {WorldSend} */ r) => { sent.push(r); return send(r); };
   const door = doorOf(w);
   let compared = 0;
   /** Each case: the op, its query and its body (none for a GET). @type {[string, {[key: string]: string}, {[key: string]: unknown} | null][]} */
@@ -118,7 +123,8 @@ test("R15: the world's door makes every store request by innerRequest and by no 
     if (!sent.length) continue;   /* refused before the store (admission), so no request was made */
     const caller = await w.admitted(as.token, op).catch(() => null);
     if (!caller) continue;
-    const url = new URL(req.url, "https://group.example");
+    /* `URL` reads its argument as text (`String`), whatever was handed in */
+    const url = new URL(String(req.url), "https://group.example");
     const expected = innerRequest({ op, url, method: body === null ? "GET" : "POST", body: body === null ? undefined : JSON.stringify(body), caller,
                                     origin: url.origin, length: body === null ? null : new TextEncoder().encode(JSON.stringify(body)).length });
     compared++;
@@ -130,12 +136,16 @@ test("R15: the world's door makes every store request by innerRequest and by no 
   assert.ok(compared >= 20, `compared ${compared}`);
 });
 
-test("R18: bootOf answers the door bound to the member and the session record interface-shell's boot takes", async () => {
+test("R18: bootOf answers the door bound to the member, the session record interface-shell's boot takes, and the world's clock the page starts at", async () => {
   const w = await storeWorld();
   const ruth = await w.signIn("ruth");
   const b = bootOf(w, ruth);
-  assert.deepEqual(Object.keys(b).sort(), ["door", "session"]);
+  assert.deepEqual(Object.keys(b).sort(), ["door", "now", "session"]);
   assert.deepEqual(b.session, ruth.session);
+  /* `now` is the world's clock when bootOf is called (where the world signed ruth in), not the real one; control: it moves with the world */
+  assert.equal(b.now, w.now());
+  await w.tick(60_000);
+  assert.equal(bootOf(w, ruth).now, b.now + 60_000);
   const who = await b.door({ url: "/api/?op=whoami", op: "whoami", query: { op: "whoami" }, headers: {}, init: {}, method: "GET" });
   assert.equal(resultOf(who).member, "ruth");
   assert.deepEqual(w.boot(ruth).session, ruth.session);

@@ -4,10 +4,15 @@ import "../../sandbox.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { storeWorld } from "./fixtures.mjs";
+/** @import { PageRequest, PageQuery, WorldAnswer, SignInOptions } from './door.mjs' */
 
+/** @type {SignInOptions} */
 const caps = { capabilities: ["contribute", "create_projects", "publish"] };
+/** @param {string} op @param {PageQuery} query @returns {PageRequest} */
 const get = (op, query) => ({ url: `/api/?${new URLSearchParams({ op, ...query })}` });
+/** @param {string} op @param {PageQuery} query @param {unknown} body sent as its JSON text @returns {PageRequest} */
 const post = (op, query, body) => ({ url: `/api/?${new URLSearchParams({ op, ...query })}`, init: { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) } });
+/** The answer's `result`, else its JSON (each op's answer is its owner's kind, left unstated as the door's `json` is). @param {WorldAnswer} a */
 const resultOf = (a) => (a.json && a.json.result !== undefined ? a.json.result : a.json);
 
 async function draftOf() {
