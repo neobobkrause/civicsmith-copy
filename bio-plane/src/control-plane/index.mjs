@@ -144,7 +144,7 @@ const replyFields = (body) => /** @type {Fields} */ (body);
  * @property {() => {isolate_ms: number, object_ms: number | null}} cold
  * @property {() => number} elapsed
  * @property {() => unknown} door
- * @property {(route: string | null) => number | null} queued
+ * @property {(route: string) => number | null} queued
  * @property {(name: string, ms: number, desc?: string) => void} stateTiming
  * @property {(search: URLSearchParams) => void} shape
  * @property {(op: string) => string} header
@@ -1043,7 +1043,7 @@ function requestDone(seen) {
   if (!seen.began) return;
   const { isolate_ms, object_ms } = seen.clock.cold();
   console.log(JSON.stringify({ event: "request_done", op: seen.op, total_ms: Math.round(seen.clock.elapsed()), stages: seen.stages ?? {}, door: seen.clock.door(),
-                               queued_ms: seen.clock.queued(seen.op), isolate_ms, object_ms }));
+                               queued_ms: seen.op === null ? null : seen.clock.queued(seen.op), isolate_ms, object_ms }));
 }
 
 /**
@@ -1614,7 +1614,7 @@ export function makeFetch(hooks = unstated({})) {
       const dropped = [];
       /** @param {FollowEntry} e */
       const onDropped = (e) => dropped.push(e);
-      const done = await promoteArchive({ stub, doAnswer, docs, project: archiveProject, archiveSha, who: archiveWho, onDropped });
+      const done = await promoteArchive({ stub, doAnswer, docs, project: archiveProject, archiveSha: typeof archiveSha === "string" ? archiveSha : null, who: archiveWho, onDropped }); /* a capture's digest is its sha256 text */
       /* R134 (fix round 9, G162; K4980): EVERY member it filed is followed, not only those filed without their reading: each one's reading is registered as R130 says
          (a stated one has no row), uploaded and fetched archives alike. The archive's own document is followed only when its reading was dropped. */
       const filed = new Map(docs.map((d) => [d.capture.sha256, d.capture.sha256 === archiveSha ? null : d]));
