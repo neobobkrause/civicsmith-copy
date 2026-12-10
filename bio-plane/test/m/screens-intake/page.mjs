@@ -9,6 +9,12 @@ import { OWED_SESSION_TTL_MS } from "../../../src/acquisition/index.mjs";
 
 export { ok, refused, refusedIn, bytes, MEMBER, ADMIN, word, hasWord };
 
+/* SCREENS as the tests hand it to the shell's own functions (interfacePage, interfaceScript, checkScreens, checkClasses), held unstated on purpose:
+   screens-capture's CAPTURE_SCREEN parts do not yet meet interface-shell's stated Screen. Waits on screens-capture (ARCH #73; decision "A conversion
+   leaves unstated what a provider cannot yet take"). */
+/** @type {any} */
+export const SHELL_SCREENS = SCREENS;
+
 /* A fresh real world with the members a test names signed in by the real acts: `members({ mai: ["contribute", "create_projects"], rosa: [] })` answers `{ world, mai, rosa }`. */
 export async function members(spec = {}, opts = {}) {
   const { storeWorld } = await import("../store-request/fixtures.mjs");   

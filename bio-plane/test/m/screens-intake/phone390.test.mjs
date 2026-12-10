@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 import { interfacePage, interfaceScript, scriptPath } from "../../../src/interface-shell/index.mjs";
 import { ASSET_FILES } from "../../../src/interface-assets/index.mjs";
 import { SCREENS } from "../../../src/screens-intake/index.mjs";
-import { members, openWorld, fill, press as pressAct, DOCUMENT_STUB } from "./page.mjs";
+import { members, openWorld, fill, press as pressAct, DOCUMENT_STUB, SHELL_SCREENS } from "./page.mjs";
 
 const root = (p) => fileURLToPath(new URL("../../../../" + p, import.meta.url));
 function engine() {
@@ -86,7 +86,7 @@ async function measure(path, width, interact = async () => {}, at = null) {
   const pw = engine();
   assert.ok(pw && pw.chromium, "playwright-core is needed beside the product (`npm ci` in site/), with Chromium: this test cannot measure without them");
   assert.ok(existsSync(EXE), "Chromium is needed at CHROMIUM or /opt/pw-browsers/chromium");
-  const html = interfacePage(SCREENS), script = interfaceScript(SCREENS);
+  const html = interfacePage(SHELL_SCREENS), script = interfaceScript(SHELL_SCREENS);
   const browser = await pw.chromium.launch({ executablePath: EXE });
   try {
     const ctx = await browser.newContext({ viewport: { width, height: 900 } });
