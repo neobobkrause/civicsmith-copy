@@ -14,12 +14,54 @@ import { createWriteStream, readFileSync, mkdirSync, existsSync, statSync } from
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { join } from "node:path";
+/** @import { Rule, FetchInit, Binding } from "./fixture.mjs" */
 
-const cfg = JSON.parse(process.argv[2]);
+/**
+ * What `realsize.test.mjs` hands this process, as its one argument: the act to drive and the stand-in's world.
+ * @typedef {Object} ChildConfig
+ * @property {string} bundle the installer's built bundle
+ * @property {string} [signer] a key line to arm in place of the shipped ones
+ * @property {string} dir where the stand-in keeps each uploaded module
+ * @property {string} slug
+ * @property {string} [mode] "install" or "update"
+ * @property {string} [chosen] the release an update is of
+ * @property {readonly string[]} [pre] the scripts the account already holds
+ * @property {boolean} [differ] each read-back answers one byte changed
+ * @property {string} [readBack] "multipart", or the module itself
+ * @property {string} [real] the real release's folder, served at its tag
+ * @property {{ manifest: string, asset: string, file: string, extra?: string }} [repo] what the release repository serves
+ * @property {string} [before] the version the copy reports before the act
+ */
+/**
+ * What this process prints, its last line, as JSON.
+ * @typedef {Object} ChildResult
+ * @property {number} peakMB
+ * @property {number} baselineMB
+ * @property {number} maxRssMB
+ * @property {number} rssGrowthMB
+ * @property {[string, number][]} samples
+ * @property {number} uploads
+ * @property {number} reads
+ * @property {string | null} version
+ * @property {string[]} members
+ * @property {string | null | undefined} verify
+ * @property {string | null | undefined} up
+ * @property {string | null | undefined} install
+ * @property {string | null} failed
+ * @property {string} done
+ * @property {(string | undefined)[]} lags
+ * @property {string | null} fleet
+ * @property {number} page
+ * @message stdout
+ */
+
+/* The test's own message to this process, decoded where it is read (R2). */
+const cfg = /** @type {ChildConfig} */ (JSON.parse(process.argv[2]));
 const MB = 1e6;
 /* The live set: the V8 heap, the external memory the bundle's own source holds (read once at the baseline), and whichever is
    larger of the process's ArrayBuffers (Buffers and Blobs, which Node counts in different places) and the external memory's
    growth since the baseline. Read after a full collection, so only what a Worker could not shed is counted. */
+/** @type {number | null} */
 let ext0 = null;
 const live = () => { globalThis.gc(); globalThis.gc(); const u = process.memoryUsage();
   if (ext0 === null) return u.heapUsed + u.external;
@@ -27,14 +69,15 @@ const live = () => { globalThis.gc(); globalThis.gc(); const u = process.memoryU
 /* What the stand-in itself holds while it answers (the body it serves, which a real account holds, not the installer):
    taken off every sample. Released when the installer's next call starts, its answer having been read by then. */
 let mockHeld = 0;
+/** @type {[string, number][]} */
 const samples = [];
 let peak = 0;
-const sample = (what) => { const v = live() - mockHeld; samples.push([what, Math.round(v / MB)]); if (v > peak) peak = v; };
+const sample = (/** @type {string} */ what) => { const v = live() - mockHeld; samples.push([what, Math.round(v / MB)]); if (v > peak) peak = v; };
 const BIG = 1e6;
 
 /* Sample where a large buffer is made or consumed, in the installer's own calls to these. */
 const wrap = (obj, name, after) => { const f = obj[name]; obj[name] = function (...a) { const r = f.apply(this, a); return after(r, a); }; };
-const sizeOf = (x) => x == null ? 0 : typeof x === "string" ? x.length : (x.byteLength ?? x.size ?? 0);
+const sizeOf = (/** @type {string | { byteLength?: number, size?: number } | null | undefined} */ x) => x == null ? 0 : typeof x === "string" ? x.length : (x.byteLength ?? x.size ?? 0);
 wrap(Response.prototype, "arrayBuffer", (p) => p.then((ab) => { if (ab.byteLength >= BIG) sample("arrayBuffer " + Math.round(ab.byteLength / MB)); return ab; }));
 wrap(TextDecoder.prototype, "decode", (r, a) => { if (sizeOf(a[0]) >= BIG || sizeOf(r) >= BIG) sample("decode"); return r; });
 wrap(TextEncoder.prototype, "encode", (r) => { if (sizeOf(r) >= BIG) sample("encode"); return r; });
@@ -43,6 +86,7 @@ crypto.subtle.digest = (alg, data) => { if (sizeOf(data) >= BIG) sample("digest"
 const RealBlob = globalThis.Blob;
 globalThis.Blob = class Blob extends RealBlob { constructor(parts, o) { super(parts, o); if (this.size >= BIG) sample("Blob " + Math.round(this.size / MB)); } };
 
+/** @type {typeof import("../src/index.mjs")} the installer, as built from its source */
 const mod = await import(cfg.bundle);
 const worker = mod.default, { CFG, ARMED_SIGNERS } = mod;
 if (cfg.signer) { ARMED_SIGNERS.length = 0; ARMED_SIGNERS.push(cfg.signer); }
@@ -57,18 +101,28 @@ peak = baseline;
 mkdirSync(cfg.dir, { recursive: true });
 const ORIGIN = "https://newgroup.believeinoakland.workers.dev";
 const slug = cfg.slug;
-const scripts = new Map(), buckets = new Set();
-let prefix = "grp", version = null;
-const ok = (result) => new Response(JSON.stringify({ success: true, result }));
-const bad = (message, status = 400, code = 0) => new Response(JSON.stringify({ success: false, errors: [{ message, code }] }), { status });
-const fileOf = (name) => join(cfg.dir, name + ".mjs");
+/** @type {Map<string, { bindings: readonly Binding[], put: boolean, observability?: unknown }>} */
+const scripts = new Map();
+/** @type {Set<string>} */
+const buckets = new Set();
+let prefix = "grp";
+/** @type {string | null} */
+let version = null;
+const ok = (/** @type {unknown} */ result) => new Response(JSON.stringify({ success: true, result }));
+const bad = (/** @type {string} */ message, status = 400, code = 0) => new Response(JSON.stringify({ success: false, errors: [{ message, code }] }), { status });
+const fileOf = (/** @type {string} */ name) => join(cfg.dir, name + ".mjs");
 for (const name of cfg.pre || []) scripts.set(name, { bindings: [{ type: "secret_text", name: "ACCOUNT_SEAL_SECRET" }, { type: "secret_text", name: "ADMIN_TOKEN" }], put: false });
 let uploads = 0, reads = 0;
+/** @type {Map<string, string | null>} */
 const members = new Map();
 /* The Durable Object classes each uploaded script holds (its migrations) and the Containers applications made for them: the
    release's container members are placed on a class's namespace, so the stand-in answers both as the account does. */
-const classes = new Map(), apps = [];
+/** @type {Map<string, string[]>} */
+const classes = new Map();
+/** @type {{ id: string }[]} */
+const apps = [];
 
+/** @param {string} name @param {FetchInit} init @returns {Promise<Response>} */
 async function putScript(name, init) {
   /* The body is counted as it streams, never held (the stand-in is not the installer, and a real account does not hold it either);
      sampled once it has all gone by, so the installer's own Blob is what stands in the live set. */
@@ -78,7 +132,7 @@ async function putScript(name, init) {
   const meta = JSON.parse(await init.body.get("metadata").text());
   const file = init.body.get("index.mjs");
   await pipeline(Readable.fromWeb(file.stream()), createWriteStream(fileOf(name)));
-  scripts.set(name, { bindings: meta.bindings || [], put: true });
+  scripts.set(name, { bindings: meta.bindings || [], put: true, observability: meta.observability });
   const mig = meta.migrations || {};
   classes.set(name, [...new Set([...(classes.get(name) || []), ...(mig.new_sqlite_classes || []), ...(mig.new_classes || []),
     ...(mig.steps || []).flatMap((st) => [...(st.new_sqlite_classes || []), ...(st.new_classes || [])])])]);
@@ -87,6 +141,7 @@ async function putScript(name, init) {
   return ok({ id: name });
 }
 /* The module as the account hands it back: the multipart body the management API answers with, or the module itself. */
+/** @param {string} name @returns {Response} */
 function readScript(name) {
   reads++;
   const module = readFileSync(fileOf(name));
@@ -102,6 +157,7 @@ function readScript(name) {
 
 /* R61: the built-in release's own members are fetched from its tag; the stand-in serves them from the release's committed files. */
 const TAGGED = /^https:\/\/raw\.githubusercontent\.com\/believeinoakland\/bio\/v[\d.]+\/release\//;
+/** @type {Rule[]} */
 const rules = [
   { m: (u) => TAGGED.test(u), f: (u) => {
     const p = u.replace(TAGGED, "");
@@ -141,7 +197,9 @@ const rules = [
   { m: (u, mth) => u.includes("/scripts/bio-plan-probe") && mth === "DELETE", f: () => ok({}) },
   { m: (u, mth) => /\/workers\/scripts\/[^/]+\/settings$/.test(u) && mth === "GET", f: (u) => {
     const name = u.split("/workers/scripts/")[1].split("/")[0];
-    return scripts.has(name) ? ok({ bindings: scripts.get(name).bindings.map(({ text, ...b }) => b) }) : bad("not found", 404);
+    /* The account states each script's `observability` as its last upload sent it (as fixture.mjs's account does; installer-steps R40). */
+    const held = scripts.get(name);
+    return held ? ok({ ...(held.observability === undefined ? {} : { observability: held.observability }), bindings: held.bindings.map(({ text, ...b }) => b) }) : bad("not found", 404);
   } },
   { m: (u, mth) => /\/workers\/scripts\/[^/]+$/.test(u) && mth === "PUT", f: (u, init) => putScript(u.split("/workers/scripts/")[1], init) },
   { m: (u, mth) => /\/workers\/scripts\/[^/]+$/.test(u) && mth === "GET", f: (u) => {
@@ -162,6 +220,7 @@ const rules = [
     return new Response(JSON.stringify({ ok: false }));
   } },
 ];
+/* Left unstated: assigned at the top of the file, these stand-ins declare the globals' kinds for every file read with it. */
 const realTimeout = globalThis.setTimeout;
 globalThis.setTimeout = (fn) => realTimeout(fn, 0);
 globalThis.fetch = async (input, init = {}) => {
@@ -181,16 +240,19 @@ const state = new URL(j.authorize).searchParams.get("state");
 const res = await worker.fetch(new Request(ORIGIN + `/callback?code=GOODCODE&state=${state}`, { headers: { cookie } }));
 let raw = "";
 for await (const chunk of res.body) raw += Buffer.from(chunk).toString();
-const status = (id) => { const m = [...raw.matchAll(new RegExp(`<script>(ok|no)\\(${JSON.stringify(id).replace(/"/g, '\\"')}`, "g"))]; return m.length ? m.at(-1)[1] : null; };
-const done = (() => { const m = raw.match(/<script>done\((.*?)\)<\/script>/s); return m ? JSON.parse(m[1]) : ""; })();
+const status = (/** @type {string} */ id) => { const m = [...raw.matchAll(new RegExp(`<script>(ok|no)\\(${JSON.stringify(id).replace(/"/g, '\\"')}`, "g"))]; return m.length ? m.at(-1)[1] : null; };
+/* The panel's text, as the installer's page writes it (a JSON string), decoded where it is read (R2). */
+const done = (() => { const m = raw.match(/<script>done\((.*?)\)<\/script>/s); return m ? /** @type {string} */ (JSON.parse(m[1])) : ""; })();
 const failed = (raw.match(/<script>no\(\);fail\((.*?)\)<\/script>/s) || [])[1] || null;
 sample("end");
-console.log(JSON.stringify({
+/** @type {ChildResult} */
+const result = {
   peakMB: Math.round(peak / MB), baselineMB: Math.round(baseline / MB), maxRssMB: Math.round(process.resourceUsage().maxRSS / 1e3), rssGrowthMB: Math.round((process.resourceUsage().maxRSS - rssPeak0) / 1e3),
   samples, uploads, reads, version, members: [...members.keys()],
   verify: status("verify"), up: status("up"), install: status("install"), failed,
   done,
   lags: [...done.matchAll(/<li>(.*?)<\/li>/g)].map((m) => m[1]).slice(0, 6), fleet: (raw.match(/<script>ok\("fleet",(.*?)\)<\/script>/s) || [])[1] || null,
   page: raw.length,
-}));
+};
+console.log(JSON.stringify(result));
 process.exit(0);
