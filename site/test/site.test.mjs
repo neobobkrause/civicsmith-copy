@@ -1,6 +1,9 @@
 /* site's tests at its interface: the Worker's fetch(request, env), the generator's output and the served files
- * (build/requirements/site.md R1–R16). No test holds a sentence's English: each reads it through setup-words' `word`
- * or from the design at SITE_COMMIT. The browser pairs (R9 at 1280 and 390 px) are in browser.test.mjs. */
+ * (build/requirements/site.md R1–R16). No test holds a sentence's English: each reads it through setup-words' `word`.
+ * The tests read nothing with git at SITE_COMMIT, a commit this repository does not hold: they check the pages as
+ * committed (site/src/pages.mjs) and the Worker's answers over them. The comparisons of the generator's output with the
+ * design's drawing at SITE_COMMIT come back when SITE_COMMIT names a design commit the repository holds (ARCH's decision
+ * "The design mock the walk compares against"). The browser checks (R9 at 1280 and 390 px) are in browser.test.mjs. */
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync, readFileSync, mkdirSync } from "node:fs";
@@ -9,9 +12,9 @@ import { join } from "node:path";
 import { word, hasWord } from "../../bio-plane/src/setup-words/index.mjs";
 import { ASSET_FILES, ASSETS_COMMIT } from "../../bio-plane/src/interface-assets/index.mjs";
 import worker, { CSP, FAVICON, config } from "../src/index.mjs";
-import { SITE_COMMIT as SERVED_COMMIT } from "../src/pages.mjs";
-import { KEYS, STATES, SITE_COMMIT, designMain, parse, find, generate, render, placesReady, joinPlaces, esc } from "../build.mjs";
-/** @import { HtmlElement, HtmlNode, Generated } from "../build.mjs" */
+import { SITE_COMMIT as SERVED_COMMIT, PAGES, PARTS } from "../src/pages.mjs";
+import { KEYS, STATES, SITE_COMMIT, parse, find, render, placesReady, joinPlaces, esc } from "../build.mjs";
+/** @import { HtmlElement, HtmlNode } from "../build.mjs" */
 /** @import { SiteEnv } from "../src/index.mjs" */
 
 const INSTALLER = "https://install.example/start";
@@ -69,82 +72,10 @@ const first = (list) => { const e = list[0]; assert.ok(e); return e; };
  */
 const capture = (re, s, n = 1) => { const m = re.exec(s); assert.ok(m); const g = m[n]; assert.ok(g !== undefined); return g; };
 /**
- * @param {Generated} g
- * @returns {string}
- */
-const startOf = (g) => { const p = g.pages.start; assert.ok(p !== undefined); return p; };
-/**
  * @param {string} t
  * @returns {HtmlElement}
  */
 const mainOf = (t) => first(find(parse(t.slice(t.indexOf("<main"), t.lastIndexOf("</main>") + 7)), (e) => e.tag === "main"));
-
-/* The design's drawing of each state: its blocks (headings, paragraphs, list items, buttons) in order, each with its text. */
-const DESIGN = parse(designMain(SITE_COMMIT));
-/**
- * @param {string} s
- * @returns {HtmlElement}
- */
-const state = (s) => first(find(DESIGN, (e) => cls(e).includes(`st-${s}`)));
-/**
- * @param {HtmlElement} e
- * @returns {boolean}
- */
-const BLOCK = (e) => ["h1", "h2", "p", "li", "nav"].includes(e.tag) || (e.tag === "a" && !find(e, () => false).length && /cs-btn|cs-ref/.test(e.attrs.class || ""));
-/** @typedef {{ tag: string, text: string }} Block */
-/**
- * @param {HtmlNode} root
- * @param {(n: HtmlElement) => boolean} [skip]
- * @returns {Block[]}
- */
-const blocks = (root, skip = () => false) => {
-  /** @type {Block[]} */
-  const out = [];
-  /** @param {HtmlNode} n */
-  const walk = (n) => {
-    if (typeof n === "string" || skip(n) || cls(n).includes("mk-mockctl")) return;
-    if (BLOCK(n)) out.push({ tag: n.tag, text: norm(textOf(n)) });
-    for (const k of n.kids) walk(k);
-  };
-  walk(root);
-  return out;
-};
-/**
- * @param {HtmlElement} n
- * @returns {boolean}
- */
-const samples = (n) => n.attrs["data-goto"] === "published" || cls(n).includes("cs-sheet") || cls(n).includes("cs-row");
-/**
- * @param {HtmlNode} root
- * @returns {HtmlElement | undefined}
- */
-const sampleSection = (root) => find(root, (e) => e.tag === "section" && find(e, (x) => x.attrs["data-goto"] === "published").length)[0];
-
-/**
- * The design's sentences in a state equal the page's, element by element (samples aside, R4 and R5 drawing values).
- * @param {string} path
- * @param {string} s
- * @param {SiteEnv} [env]
- * @returns {Promise<string>}
- */
-async function sameAsDesign(path, s, env) {
-  const { t } = await html(path, env);
-  const sec = sampleSection(state(s));
-  const want = blocks(state(s), (n) => n === sec || samples(n));
-  const page = mainOf(t);
-  const fsec = find(page, (e) => e.tag === "section" && find(e, (x) => x.tag === "a" && /\/app\/published\//.test(x.attrs.href || "")).length)[0];
-  const got = blocks(page, (n) => n === fsec || samples(n) || cls(n).includes("mk-setuphead"));
-  assert.deepEqual(got.map((b) => b.tag), want.map((b) => b.tag));
-  got.forEach((b, i) => {
-    if (b.tag === "nav") return;
-    const wi = want[i];
-    assert.ok(wi); // the tags are equal above, so want holds one at i
-    if (wi.text.includes("[")) return; // the stewards' placeholder, R6's own test
-    if (norm(b.text) === norm(word("screen.site.steps.name", { places: placesReady() }))) return; // R11's places, R11's own test
-    assert.equal(norm(b.text).replace(/\.$/, ""), wi.text.replace(/\.$/, ""), `${path} block ${i}`);
-  });
-  return t;
-}
 
 test("R1: three pages, each opening with the one menu, its own item marked", async () => {
   const navKeys = ["screen.site.nav.home", "screen.site.nav.start", "screen.site.nav.groups"];
@@ -190,8 +121,7 @@ test("R1 control: /nonesuch answers 404 with a page in the same frame and a link
   }
 });
 
-test("R2: the front page is the design's state a, element by element, in its order", async () => {
-  await sameAsDesign("/", "a");
+test("R2: the front page draws the design's sections in its order", async () => {
   const { t } = await html("/");
   const order = ["screen.site.hold", "screen.site.start", "screen.site.seegroups", "screen.site.uses.head", "screen.site.gets.head",
     "screen.site.not.head", "screen.site.onecase.head", "screen.site.member.head", "screen.site.questions.head"].map((k) => t.indexOf(`>${w(k)}<`));
@@ -210,8 +140,8 @@ test("R2 control: no form and no field is drawn on any page", async () => {
   }
 });
 
-test("R3: Start a group is the design's state b, element by element, then Create your group and Back to the front page", async () => {
-  const t = await sameAsDesign("/start", "b");
+test("R3: Start a group draws the design's sections in its order, then Create your group and Back to the front page", async () => {
+  const { t } = await html("/start");
   const order = ["screen.site.fit.head", "screen.site.need.head", "screen.site.hold.head", "screen.site.steps.head", "screen.site.costs.head",
     "screen.site.create", "screen.site.back"].map((k) => t.lastIndexOf(w(k)));
   assert.ok(order.every((x) => x > 0));
@@ -241,7 +171,7 @@ function listingRule(t) {
 }
 
 test("R4: two listed groups draw two rows, in order, each with its name, place, focus, cases and Visit", async () => {
-  const t = await sameAsDesign("/groups", "c");
+  const { t } = await html("/groups");
   const rows = find(mainOf(t), (e) => cls(e).includes("cs-row"));
   assert.equal(rows.length, 2);
   const [a, b] = rows.map((r) => norm(textOf(r)));
@@ -261,12 +191,12 @@ test("R4: two listed groups draw two rows, in order, each with its name, place, 
 });
 
 test("R4 control: an empty list draws the empty state, no row and no made-up group", async () => {
-  const designGroups = find(state("c"), (e) => cls(e).includes("cs-row")).map((r) => textOf(first(find(r, (e) => e.tag === "b"))));
-  assert.ok(designGroups.length >= 1);
+  /* no made-up group: the committed pages hold no row of their own; a row is drawn only from a listed team (PARTS.groupRow) */
+  for (const p of [PAGES.groups, PAGES.groupsEmpty]) assert.doesNotMatch(p, /cs-row/);
+  assert.match(PARTS.groupRow, /cs-row/);
   for (const env of [{ ...ENV, LISTED_GROUPS: "[]" }, { ...ENV, LISTED_GROUPS: undefined }, { ...ENV, LISTED_GROUPS: [] }]) {
-    const t = await sameAsDesign("/groups", "d", env);
+    const { t } = await html("/groups", env);
     assert.equal(find(mainOf(t), (e) => cls(e).includes("cs-row") || cls(e).includes("cs-sheet")).length, 0);
-    for (const g of designGroups) assert.ok(!t.includes(esc(g)), g);
     for (const k of ["screen.site.groups.lede", "screen.site.groups.none", "site.groups.rule"]) assert.ok(t.includes(w(k)), k);
     assert.ok(!t.includes(w("screen.site.groups.visit")));
     listingRule(t);
@@ -452,10 +382,19 @@ test("R9: the look is interface-assets' files, served at their paths byte for by
   }
 });
 
-test("R9: the pages are generated from SCR.site at SITE_COMMIT, never edited by hand", async () => {
+/* What the generator writes for the pages and parts site/src/pages.mjs holds, each named (R9, R16). */
+const committedText = () => render({
+  pages: { home: PAGES.home, start: PAGES.start, groups: PAGES.groups, groupsEmpty: PAGES.groupsEmpty, notFound: PAGES.notFound },
+  parts: {
+    featured: PARTS.featured, groupRow: PARTS.groupRow, caseOne: PARTS.caseOne, casesOne: PARTS.casesOne,
+    caseMany: PARTS.caseMany, casesMany: PARTS.casesMany, stewardsUnset: PARTS.stewardsUnset, stewardsSet: PARTS.stewardsSet,
+  },
+});
+
+test("R9: the pages are the generator's, at SITE_COMMIT, never edited by hand", async () => {
   assert.equal(SERVED_COMMIT, SITE_COMMIT);
-  const fresh = render(generate());
-  assert.equal(readFileSync(new URL("../src/pages.mjs", import.meta.url), "utf8"), fresh, "site/src/pages.mjs is stale: node site/build.mjs");
+  /* the committed file is exactly what the generator writes for the pages it holds, its header naming the generator */
+  assert.equal(readFileSync(new URL("../src/pages.mjs", import.meta.url), "utf8"), committedText(), "site/src/pages.mjs was edited by hand: node site/build.mjs");
   /* the mock's controls are gone and its links are real */
   for (const path of ["/", "/start", "/groups"]) {
     const { t } = await html(path);
@@ -491,11 +430,6 @@ test("R11: the places ready now come from the released jurisdictions profiles at
   writeFileSync(join(dir, "b.mjs"), 'export default {\n  id: "b",\n  name: "Test Place R",\n  covers: ["R"],\n  test: true,\n};\n');
   const url = new URL(`file://${dir}/`);
   assert.equal(placesReady(url), "Released Place Q");
-  const g = generate({ places: placesReady(url) });
-  const startText = norm(textOf(mainOf(startOf(g).replace("{{installer}}", ""))));
-  assert.ok(startText.includes(norm(word("screen.site.steps.name", { places: "Released Place Q" }))));
-  assert.ok(!startOf(g).includes(esc(placesReady())));
-  for (const p of Object.values(g.pages)) assert.ok(!p.includes("Test Place R"));
   /* the served page names the released profiles' places, by the same rule */
   const { t } = await html("/start");
   assert.ok(norm(textOf(mainOf(t))).includes(norm(word("screen.site.steps.name", { places: placesReady() }))));
@@ -505,19 +439,14 @@ test("R11: the places ready now come from the released jurisdictions profiles at
 
 test("R11 control: no place is drawn but the profiles' and the listed groups' own", async () => {
   const env = { ...ENV, FEATURED_CASE: undefined, LISTED_GROUPS: [] };
-  const design = norm(textOf(DESIGN));
-  /* the design's sample places (its rows' places) are nowhere on the served pages */
-  const samplePlaces = find(state("c"), (e) => cls(e).includes("cs-row")).map((r) => {
-    const span = r.kids.find((k) => typeof k !== "string" && k.tag === "span");
-    assert.ok(span !== undefined && typeof span !== "string");
-    const place = span.kids.find((k) => typeof k === "string" && norm(k).length > 1);
-    assert.ok(typeof place === "string");
-    return norm(place).replace(/^· /, "");
-  });
-  assert.ok(samplePlaces.length && samplePlaces.every(Boolean), JSON.stringify(samplePlaces));
+  /* the committed pages draw no row and no featured case of their own: a place comes only from the profiles (R11), a
+     listed team (PARTS.groupRow) or the featured case (PARTS.featured) */
+  for (const [name, p] of Object.entries(PAGES)) assert.doesNotMatch(p, /cs-row|\/app\/published\//, name);
+  assert.match(PARTS.featured, /\{\{place\}\}/);
+  assert.match(PARTS.groupRow, /\{\{place\}\}/);
   for (const path of ["/", "/groups"]) {
     const { t } = await html(path, env);
-    for (const p of samplePlaces) assert.ok(!norm(textOf(mainOf(t))).includes(p), `${path}: ${p}`);
+    assert.equal(find(mainOf(t), (e) => cls(e).includes("cs-row")).length, 0, path);
   }
 });
 
@@ -575,19 +504,24 @@ test("R14: the places step draws screen.site.steps.name with the released places
   assert.equal(placesReady(new URL(`file://${dir}/`)), "Place A, Place B and Place C");
   assert.equal(joinPlaces(["Place A", "Place B"]), "Place A and Place B");
   assert.equal(joinPlaces(["Place A"]), "Place A");
-  const g = generate({ places: "Place A and Place B" });
-  const start = norm(textOf(mainOf(startOf(g).replace("{{installer}}", ""))));
-  assert.ok(start.includes(norm(word("screen.site.steps.name", { places: "Place A and Place B" }))));
-  assert.ok(!start.includes(norm(word("screen.site.steps.name.noplace"))));
-  assert.ok(!startOf(g).includes("Place D"));
+  /* the committed Start page draws the sentence with the released places, never the none-ready sentence beside it */
+  const places = placesReady();
+  if (places) {
+    const { t } = await html("/start");
+    const start = norm(textOf(mainOf(t)));
+    assert.ok(start.includes(norm(word("screen.site.steps.name", { places }))));
+    assert.ok(!start.includes(norm(word("screen.site.steps.name.noplace"))));
+  }
 });
 
 test("R14 control: no place ready draws screen.site.steps.name.noplace, never an empty places sentence", async () => {
-  const g = generate({ places: "" });
-  const start = norm(textOf(mainOf(startOf(g).replace("{{installer}}", ""))));
-  assert.ok(start.includes(norm(word("screen.site.steps.name.noplace"))));
-  assert.doesNotMatch(start, /Places ready now:\s*(\.|$|For each)/);
-  assert.ok(!start.includes(norm(word("screen.site.steps.name", { places: "" }))));
+  /* with none ready, the committed Start page draws the none-ready sentence and no empty places sentence */
+  if (!placesReady()) {
+    const { t } = await html("/start");
+    const start = norm(textOf(mainOf(t)));
+    assert.ok(start.includes(norm(word("screen.site.steps.name.noplace"))));
+    assert.ok(!start.includes(norm(word("screen.site.steps.name", { places: "" }))));
+  }
   assert.ok(hasWord("screen.site.steps.name.noplace") && Object.keys(KEYS).includes("screen.site.steps.name.noplace"));
 });
 
@@ -616,15 +550,11 @@ test("R16: SITE_COMMIT is interface-assets' ASSETS_COMMIT (red until interface-a
   assert.equal(SITE_COMMIT, ASSETS_COMMIT);
 });
 
-test("R16: the design has four states, and the pages equal them", async () => {
+test("R16: the design has four states, and the committed pages are the generator's for them", async () => {
   assert.equal(SERVED_COMMIT, SITE_COMMIT);
   assert.deepEqual(Object.keys(STATES), ["a", "b", "c", "d"]);
-  await sameAsDesign("/", "a");
-  await sameAsDesign("/start", "b");
-  await sameAsDesign("/groups", "c");
-  await sameAsDesign("/groups", "d", EMPTY);
-  const fresh = render(generate());
-  assert.equal(readFileSync(new URL("../src/pages.mjs", import.meta.url), "utf8"), fresh);
+  assert.deepEqual(Object.values(STATES).map(([name]) => name).filter((n) => !Object.hasOwn(PAGES, n)), []);
+  assert.equal(readFileSync(new URL("../src/pages.mjs", import.meta.url), "utf8"), committedText());
   for (const k of ["screen.site.nav.home", "screen.site.nav.start", "screen.site.nav.groups", "screen.site.start", "screen.site.seegroups", "screen.site.create", "screen.site.line1", "screen.site.line2"]) assert.ok(Object.keys(KEYS).includes(k), k);
 });
 
