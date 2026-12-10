@@ -16,9 +16,11 @@ const text = (el) => String(el && el.textContent || "");
 /**
  * @param {string} key a word key
  * @param {import("../../../src/setup-words/index.mjs").WordVars} [vars]
+ * @param {string} [_heldKey] the held row's key that once stood in for it; no longer read
+ * @param {import("../../../src/setup-words/index.mjs").WordVars} [_heldVars] that held row's values; no longer read
  * @returns {string}
  */
-const wordOr = (key, vars) => (hasWord(key) ? word(key, vars) : key);
+const wordOr = (key, vars, _heldKey, _heldVars) => (hasWord(key) ? word(key, vars) : key);
 
 /** @param {string} path */
 async function pageOn(world, as, path) {

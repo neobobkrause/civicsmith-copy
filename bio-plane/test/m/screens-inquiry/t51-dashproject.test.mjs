@@ -124,6 +124,7 @@ const open = async (t, o = {}, { as = t.mai, project = t.project, ...boots } = {
 
 /* review's real review copy (its findings are what the page prepares from); the drafts themselves are the world's (`casedrafts`) */
 const COPY = reviewcopy();
+assert.ok("findings" in COPY, "review's answer is the one draft's review copy");
 const draftsOf = () => ({
   reviewcopy: ok(COPY),
   publishpreflight: ok({ ok: true, ready: true, first: null, blockers: [], steps: [{ pinned: COPY.findings.map((f) => ({ target: f.target })) }] }),

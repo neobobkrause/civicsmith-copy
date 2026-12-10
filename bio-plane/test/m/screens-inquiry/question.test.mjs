@@ -148,6 +148,7 @@ test("R2 R34 Supports lists every passage the question cites from its own legs, 
   const waits = section(p, "screen.question.waits.head");
   assert.ok(says(waits, "screen.question.waits.setaside", { document: ASIDE_TITLE, who: "ben", reason: "wrong year" }));
   const hunches = section(p, "screen.question.hunches.head");
+  assert.ok(HUNCHES.ok === true, "hypotheses' answer is the question's hunches");
   assert.ok(says(hunches, "screen.question.hunch.by", { who: HUNCH_BY }) && hunches.textContent.includes(HUNCH.statement), "the live hunch, by who holds it");
   assert.deepEqual(hunches.querySelectorAll("[data-hunch]").map((h) => [h.getAttribute("data-hunch"), h.getAttribute("data-status")]), HUNCHES.hypotheses.map((h) => [h.hypothesis_id, h.status === "withdrawn" ? "withdrawn" : "live"]), "each hunch, the withdrawn one marked so");
 });
@@ -583,7 +584,9 @@ test("R2 controls: a hunch, a check and a narrowing with nothing written are ref
   assert.equal(p.byOp("hypothesishold").length + p.byOp("checkrequest").length + p.byOp("narrow").length, 0);
   fill(p, { "question-hunch": "x" });
   const slot = await press(p, "hypothesishold");
-  assert.ok(slot.textContent.includes(holdRefusals().HYPOTHESIS_NO_STATEMENT.translation), "the refusal in the words the owner gives it");
+  const refusal = holdRefusals().HYPOTHESIS_NO_STATEMENT;
+  assert.ok(refusal.ok === false, "hypotheses refuses a hunch with no statement");
+  assert.ok(slot.textContent.includes(refusal.translation), "the refusal in the words the owner gives it");
   assert.equal(p.doc.getElementById("question-hunch").value, "x");
 });
 

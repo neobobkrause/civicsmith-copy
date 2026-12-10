@@ -422,6 +422,7 @@ test("R114 pressing Conclude in any state the screen draws either succeeds or na
 test("R117 a BASIS_REFUSED partition draws the first finding's detail by the refusal's findings, and not the generic sentence; one with no findings draws the generic sentence", async () => {
   /* inquiry's real refusal of a partition that names a leg cutting against the answer: one finding, its detail the owner's own words */
   const real = groundAnswers().cutsAgainst;
+  assert.ok("findings" in real && Array.isArray(real.findings), "inquiry's refusal, carrying its findings");
   const first = real.findings[0];
   const { findings: _held, ...bare } = real;
   const go = async (answer) => {

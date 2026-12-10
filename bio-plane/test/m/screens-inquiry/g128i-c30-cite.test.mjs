@@ -33,6 +33,7 @@ async function twoCites() {
 
 test("G128i C30: the real second cite of the same document answers ok, cited nothing, alreadyCited it; the page says the question already cited it, at which passage, and links the question", async () => {
   const { first, second } = await twoCites();
+  if (!("cited" in first) || !("cited" in second)) assert.fail("both cites are answered by what was cited, not refused");
   assert.deepEqual([first.ok, first.cited, first.alreadyCited], [true, [D], []], "the first cite cited");
   assert.deepEqual([second.ok, second.cited, second.alreadyCited], [true, [], [D]], "the second found it already cited");
   const p = await openWith(at, { ...QUESTION_WITH_LEG, plane: { cite: ok({ ...second, inquiry: Q }) } });

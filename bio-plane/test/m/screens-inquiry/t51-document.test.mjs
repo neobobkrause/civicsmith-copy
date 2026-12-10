@@ -468,6 +468,7 @@ test("R78 an extent of page 0 draws \"Page 1\" in the passage's place and in the
 /* connections' real theme read (R56, R78): a theme holding a passage of a paged document (page 1, counted from 0) and a whole document */
 test("R78 a theme's placement page and the mention that counts are drawn from one: the placement's own page, by who placed it", async () => {
   const real = themeReadWithPassage();
+  assert.ok(real.ok !== false && "members" in real, "connections' answer is the one theme, with its members");
   const passage = real.members.find((m) => m.target_kind === "content"), whole = real.members.find((m) => m.target_kind === "document");
   const themes = (r) => ok(r.query.id ? real : { ok: true, themes: [{ theme_id: real.theme_id, name: real.name }] });
   const roster = ok({ ok: true, members: [{ member_id: "bob", handle: passage.placed_by_handle }] });

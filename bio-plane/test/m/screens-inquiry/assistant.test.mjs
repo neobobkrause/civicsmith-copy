@@ -238,10 +238,11 @@ test("R4 refusals of the open by their words: mode not deployed, kept away, no a
   const cases = [["AI_RUN_MODE_NOT_DEPLOYED", "ai.refused.notdeployed"], ["AI_NO_ACCOUNT", "ai.refused.noaccount"], ["AI_LIMIT_REACHED", "ai.refused.limit"]];
   for (const [code, key] of cases) {
     const answer = await airunOpenRefusal(code);
+    assert.ok(answer && answer.code !== undefined, code + ": the open is refused, naming its code");
     const p = await dock(Q, stub({ open: ok(answer) }));
     await workOn(p);
-    /* the words' fields are the answer's own (`whose`, `period`, `use`, `when` of the limit), blank where it states none */
-    assert.ok(says(panel(p), key, { whose: answer.whose ?? "", period: answer.period ?? "", use: answer.use ?? "", when: answer.when ?? "" }), code);
+    /* the words' fields are the answer's own (`whose`, `period`, `use`, `when` of the limit), blank where it states none (ai-accounts' refusal states no `period` or `when`) */
+    assert.ok(says(panel(p), key, { whose: answer.whose ?? "", period: ("period" in answer ? answer.period : undefined) ?? "", use: answer.use ?? "", when: ("when" in answer ? answer.when : undefined) ?? "" }), code);
     assert.ok(dockActs(p).includes("airunopen"), "the panel stays, the act stays");
   }
 });

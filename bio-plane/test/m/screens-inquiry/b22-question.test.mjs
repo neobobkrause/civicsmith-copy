@@ -25,7 +25,10 @@ const HELD = await importedAccepting(true);
 const NOT_ACCEPTED = await importedAccepting(false);
 const IMP = HELD.import;
 const EDITION = HELD.list.imports[0].latest_edition;
-const REF1 = HELD.one.edition.findings.find((x) => x.finding === F1).ref;
+assert.ok(HELD.one.ok === true, "case-import's answer is the imported case");
+const FINDING1 = HELD.one.edition.findings.find((x) => x.finding === F1);
+assert.ok(FINDING1 && FINDING1.ref, "the accepted finding is in the edition, with its ref");
+const REF1 = FINDING1.ref;
 const IMPORTS = ok(HELD.list);
 const IMPORTED = ok(HELD.one);
 const withImports = (o = {}) => ({ plane: { importedcases: IMPORTS, importedcase: IMPORTED, ...(o.plane || {}) }, ...(o.images ? { images: o.images } : {}) });
@@ -91,6 +94,7 @@ test("R110 citeimported sends the question, the import, the finding, the edition
 test("R110 IMPORTED_NOT_ACCEPTED, carried inside BASIS_REFUSED as case-import's real citation gives it, is drawn by its words; control: another finding of the refusal draws its own detail", async () => {
   /* the real refusal of citing a finding of an import whose edition the team has not accepted (R16) */
   const real = (await citeimportedRefusalAnswer()).answer;
+  assert.ok("findings" in real && Array.isArray(real.findings), "citation's refusal, carrying its findings");
   assert.equal(real.reason, "BASIS_REFUSED");
   assert.equal(real.findings[0].code, "IMPORTED_NOT_ACCEPTED");
   const go = async (answer) => {
