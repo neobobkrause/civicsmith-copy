@@ -215,8 +215,13 @@ export function sections(kit, counting) {
   const script = new Map([]);  /* page name -> (call number) => the renderer's answer object */
   const RENDERED = "<html><body><main><p>the page as a visitor saw it</p></main></body></html>";
   /** @param {unknown} url @param {RenderAnswer} [more] @returns {RenderAnswer} */
-  const okAnswer = (url, more = {}) => ({ ok: true, html: RENDERED, elapsed_ms: 800, engine: "Chrome", engine_version: "1", viewport: { width: 1280, height: 800 }, dpr: 1, locale: "en-US", timezone: "UTC",
-    navigated_to: url, status: 200, requests: [], scripts: [], wait: { asked: { until: "networkidle", timeout_ms: 15000 }, fired: "networkidle" }, ...more });
+  const okAnswer = (url, more = {}) => {
+    /** @type {RenderAnswer} the answer's own members, then the caller's over them, as `{ ok: true, ..., ...more }` writes them */
+    const answer = { ok: true, html: RENDERED, elapsed_ms: 800, engine: "Chrome", engine_version: "1", viewport: { width: 1280, height: 800 }, dpr: 1, locale: "en-US", timezone: "UTC",
+      navigated_to: url, status: 200, requests: [], scripts: [], wait: { asked: { until: "networkidle", timeout_ms: 15000 }, fired: "networkidle" } };
+    for (const [k, v] of Object.entries(more)) answer[k] = v;
+    return answer;
+  };
   /** @param {MfRequest<{}>} req */
   const renderer = async (req) => {
     const url = at(await req.json(), "url");

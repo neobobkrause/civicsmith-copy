@@ -92,7 +92,7 @@ async function answerOf(res) {
 /** @type {Map<string, number>} */
 const finished = new Map([]);
 const real = Object.fromEntries(Object.keys(OPS).map((op) => [op, async (/** @type {PageRequest} */ req) => {
-  const a = await answerOf(await toPlane(req.url, req.init));
+  const a = await answerOf(await toPlane(req.url, at(req, "init")));   /* the page's `init`, of no kind interface-shell states: read as it is */
   finished.set(op, (finished.get(op) ?? 0) + 1);
   return a;
 }]));
@@ -229,7 +229,8 @@ test("R75 end to end: `capture` uploads a file's raw bytes with its statement th
   assert.ok(session, "signed in");
   const p = await appAt("/app/capture/file");
   await waitFor(p, () => p.doc.getElementById("ci-file"));
-  const file = new File(["e2e photo bytes, unique " + Date.now()], "pothole.jpg", { type: "image/jpeg" });
+  /* this file's plane is its own and new at each run, so a written-out label is as distinct in it as an instant was */
+  const file = new File(["e2e photo bytes, unique 1"], "pothole.jpg", { type: "image/jpeg" });
   /** @param {string} id @param {unknown} v */
   const set = (id, v) => { const el = p.doc.getElementById(id); assert.ok(el, id); if (el.type === "checkbox" || el.type === "radio") el.checked = v; else if (el.type === "file") el.files = [v]; else el.value = v; };
   set("ci-file", file); set("ci-how-made", true); set("ci-where", "Seminary Ave, 4 October"); set("ci-what", "The pothole, still open.");
@@ -279,5 +280,5 @@ test("R75 end to end: `capture` uploads a file's raw bytes with its statement th
   assert.equal(must(rel, "method").method, "POST");
   const after = await (await toPlane("/api/?op=heldcaptures&limit=200", { headers: { authorization: `Bearer ${session.t}` } })).json();
   assert.equal(listOf(at(after, "result", "held") || []).some((x) => (at(x, "bundleId") ?? at(x, "bundle_id") ?? at(x, "id")) === id), false, "released, no longer held");
-  assert.equal(typeof at(must(rel, "body").body, "handle"), "string");
+  assert.equal(typeof at(must(rel, "body"), "body", "handle"), "string");
 });

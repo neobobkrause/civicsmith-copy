@@ -41,7 +41,7 @@ const mf = new Miniflare({
   bindings: { ADMIN_TOKEN: ADM, MEMBER_TOKEN: "mem-r7upl-0123456789abcdef", PROBE_TOKEN: "prb-r7upl-0123456789abcdef", VERSION: "4.7.7", INSTANCE_NAME: "r7upl-town" },
 });
 after(() => mf.dispose());
-/** @param {string} url @param {RequestInit} [init] */
+/** @param {string} url @param {RequestInit<{}>} [init] */
 const plane = (url, init = {}) => mf.dispatchFetch(new URL(url, ORIGIN).href, init);
 /** @param {unknown} j @returns {unknown} */
 const unwrap = (j) => (j && typeof j === "object" && "result" in j ? j.result : j);

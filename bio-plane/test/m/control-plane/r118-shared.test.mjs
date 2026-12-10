@@ -11,7 +11,8 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { Miniflare } from "miniflare";
 import { ownerOps as controlPlaneOwnerOps } from "../../../src/store-assembly/owner-ops.mjs";
-/** @import { Auth, KitInit } from "./r8-kit.mjs" */
+/** @import { Auth } from "./r8-kit.mjs" */
+/** @import { RequestInit } from "miniflare" */
 
 /** A value the plane's door answered, read as a record by member (the plane's own answer, read back by its own tests).
  * @param {unknown} v
@@ -90,7 +91,7 @@ const mf = new Miniflare({
 });
 after(() => mf.dispose());
 const ORIGIN = "https://group.example";
-/** @param {string} url @param {KitInit} [init] */
+/** @param {string} url @param {RequestInit<{}>} [init] */
 const plane = (url, init = {}) => mf.dispatchFetch(new URL(url, ORIGIN).href, init);
 /** @param {string} s */
 const sha = (s) => createHash("sha256").update(s).digest("hex");
@@ -112,8 +113,8 @@ test("R118 (through the door, the real plane): `op=projectlist` answers each pro
   /** @type {Auth} */
   const auth = { authorization: `Bearer ${get(signed, "result", "token")}`, "content-type": "application/json" };
   /** @param {string} url @param {unknown} [body] @returns {Promise<unknown>} */
-  const asFounder = async (url, body) => (await plane(url, body === undefined ? { method: "GET", headers: auth }
-    : { method: "POST", headers: auth, body: JSON.stringify(body) })).json();
+  const asFounder = async (url, body) => (await (body === undefined ? plane(url, { method: "GET", headers: Object.entries(auth) })
+    : plane(url, { method: "POST", headers: Object.entries(auth), body: JSON.stringify(body) }))).json();
   /** @param {string} title @returns {Promise<unknown>} the project's id */
   const project = async (title) => {
     const at = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");

@@ -9,7 +9,13 @@ import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { makeKit } from "./r8-kit.mjs";
 import { readCalls, readEvents, peak, depth, doCalls, r2Calls } from "./wrap-entry.mjs";
-/** @import { WrapEvent } from "./wrap-entry.mjs" */
+/** @import { WrapEvent, Counted } from "./wrap-entry.mjs" */
+/** @import { Headers as MfHeaders } from "miniflare" */
+/** What wrap-entry reads a counted answer from: its header, read through the answer's own headers, so no host value is
+ *  handed as a kind of this folder's (R15).
+ * @param {MfHeaders} headers @returns {Counted}
+ */
+const countedOf = (headers) => ({ headers: { get: (/** @type {string} */ name) => headers.get(name) } });
 
 /** A value the plane's door answered, read as a record by member (the plane's own answer, read back by its own tests).
  * @param {unknown} v
@@ -37,12 +43,15 @@ const GOLDEN_KEYS = ["caseId", "edition", "ok"];
 
 test("R8 (G120, G121): a vouched case signed in one sitting is signed in few awaited calls: the three independent reads together, the case file's heads and puts concurrent (peak at least 6), a chain of at most 25", { timeout: 900000 }, async () => {
   const e = await kit.preparedEdition("r8-ratify-ann", "r8case", { vouch: true });
-  e.auth = { ...e.auth, "x-wrap-events": "1" };
+  /* her sign-in's headers, then the one that asks the door to list its calls, as `{ ...e.auth, "x-wrap-events": "1" }` writes them */
+  const listing = { ...e.auth };
+  listing["x-wrap-events"] = "1";
+  e.auth = listing;
   const { res } = await kit.sitAndSign(e);
   assert.equal(res.status, 200, kit.gateLine(res));
   assert.equal(at(res.body, "ok"), true, kit.gateLine(res));
-  const calls = readCalls({ headers: res.headers });
-  const events = readEvents({ headers: res.headers });
+  const calls = readCalls(countedOf(res.headers));
+  const events = readEvents(countedOf(res.headers));
   assert.ok(events.length > 0, "the request listed its calls: " + [...res.headers].map(([k]) => k).join(","));
   const total = events.length;
   if (process.env.R8_DEBUG) console.log("EVENTS " + events.map((x) => `${x.name}[${x.start}-${x.end}]`).join(" "));

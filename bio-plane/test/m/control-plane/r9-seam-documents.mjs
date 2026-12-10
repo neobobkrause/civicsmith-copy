@@ -142,8 +142,11 @@ export function sections(kit, counting) {
   function world(tag, { faults = null, members = {} } = {}) {
     /** @type {WorldKit} */
     let k;
-    k = makeKit({ tag, bindings: { DAEMON_TOKEN: `dmn-${tag}-0123456789abcdef` },
-                  serviceBindings: { SELF: /** @param {MfRequest<{}>} req */ (req) => k.mf.dispatchFetch(req), ...members } });
+    /* the plane itself by name, then the caller's members, as `{ SELF: ..., ...members }` writes them */
+    /** @type {{[name: string]: unknown}} */
+    const bound = { SELF: /** @param {MfRequest<{}>} req */ (req) => k.mf.dispatchFetch(req) };
+    for (const [name, member] of Object.entries(members)) bound[name] = member;
+    k = makeKit({ tag, bindings: { DAEMON_TOKEN: `dmn-${tag}-0123456789abcdef` }, serviceBindings: bound });
     if (faults) k.ready = k.mf.setOptions({ ...k.OPTIONS, script: FAULT_SCRIPT(faults), scriptPath: join(HERE, "r9-fault-entry.worker.mjs") });
     else k.ready = Promise.resolve();
     worlds.push(k);
@@ -163,10 +166,10 @@ export function sections(kit, counting) {
   }
   /** @param {Kit} k @param {Auth} auth @param {unknown} up @param {{title: string, project?: unknown}} how @returns {Promise<unknown>} the bundle's id */
   const fileIt = async (k, auth, up, { title, project = "" }) => {
-    /** @type {{refused?: unknown, bundleId?: unknown}} what screens-intake's `promoteDocument` answers: `{refused}`, or `{bundleId, ...}` */
+    /** @type {unknown} what screens-intake's `promoteDocument` answers: `{refused}`, or `{bundleId, ...}`, read by member */
     const made = await CAPTURE_SCREEN.parts.promoteDocument(k.screenCall(auth), { doc: at(up, "document"), title, locator: at(up, "document", "locator"), project });
-    assert.equal(made.refused, undefined, "promoted: " + JSON.stringify(made).slice(0, 400));
-    return made.bundleId;
+    assert.equal(at(made, "refused"), undefined, "promoted: " + JSON.stringify(made).slice(0, 400));
+    return at(made, "bundleId");
   };
   /** @param {Kit} k @param {Auth} auth @param {unknown} sha @returns {Promise<unknown>} */
   const readingOf = async (k, auth, sha) => body(await k.get(auth, { op: "reading", sha256: sha }));
@@ -487,10 +490,10 @@ export function sections(kit, counting) {
   async function declareFile(k, auth, bytes, name) {
     const { up } = await upload(k, auth, bytes, { name, type: "text/csv" });
     assert.equal(at(up, "ok"), true, JSON.stringify(up).slice(0, 400));
-    /** @type {{refused?: unknown, bundleId?: unknown}} what screens-intake's `promoteDocument` answers: `{refused}`, or `{bundleId, ...}` */
+    /** @type {unknown} what screens-intake's `promoteDocument` answers: `{refused}`, or `{bundleId, ...}`, read by member */
     const made = await CAPTURE_SCREEN.parts.promoteDocument(k.screenCall(auth), { doc: at(up, "document"), title: name, locator: at(up, "document", "locator"), project: "" });
-    assert.equal(made.refused, undefined, JSON.stringify(made).slice(0, 400));
-    const bundleId = made.bundleId || at(up, "document", "bundleId");
+    assert.equal(at(made, "refused"), undefined, JSON.stringify(made).slice(0, 400));
+    const bundleId = at(made, "bundleId") || at(up, "document", "bundleId");
     assert.ok(bundleId, "the document's bundle: " + JSON.stringify(made).slice(0, 300));
     const minted = await k.post(auth, "contentmint", { bundleId });
     const contentId = at(minted.body, "result") && (at(minted.body, "result", "id") || at(minted.body, "result", "content_id") || at(minted.body, "result", "contentId"));

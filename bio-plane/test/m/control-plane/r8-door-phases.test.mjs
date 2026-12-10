@@ -7,7 +7,7 @@
    `server-timing: object-age;dur=<ms>` (R128); until it does, `object_ms` is null. The second half runs the first web capture of a host never seen, on a fresh
    object with no tick, through the real plane, timed by the test's own clock outside the object (R-CLOCK). */
 import "../../sandbox.mjs";
-import { test, after } from "node:test";
+import { test, after, mock } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -26,10 +26,20 @@ const rec = (v) => /** @type {{readonly [k: string]: unknown}} the plane's own J
  * @returns {unknown}
  */
 const at = (v, ...path) => path.reduce((o, k) => rec(o)[k], v);
-/* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
-   file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). */
-/** @param v */
-const unstated = (v) => v;
+/** The store's stub the door hands a gated op's hook, as the hooks here ask it: its `fetch`.
+ * @typedef {{fetch(url: string, init: {method: string, body: string}): Promise<unknown>}} Stub
+ */
+/** @param {unknown} v @returns {v is Stub} */
+const isStub = (v) => typeof rec(v).fetch === "function";
+/** The stub of a hook's context, `ctx.stub`; a context with none, or one whose stub has no `fetch`, throws a TypeError, as calling it did.
+ * @param {unknown} ctx
+ * @returns {Stub}
+ */
+const stubOf = (ctx) => {
+  const stub = at(ctx, "stub");
+  if (!isStub(stub)) throw new TypeError("ctx.stub.fetch is not a function");
+  return stub;
+};
 
 const SHA = "d".repeat(64);
 /** @param {number} ms @returns {Promise<void>} */
@@ -43,13 +53,14 @@ async function logged(run) {
   const real = console.log;
   /** @type {unknown[]} */
   const lines = [];
-  console.log = (/** @type {unknown[]} */ ...a) => {
+  /* the one member this file replaces, put back by `restoreAll` */
+  mock.method(console, "log", (/** @type {unknown[]} */ ...a) => {
     /** @type {unknown} the door's own structured line */
     let o = null;
     try { o = a.length === 1 && typeof a[0] === "string" ? JSON.parse(a[0]) : null; } catch { o = null; }
     if (o && EVENTS.includes(at(o, "event"))) lines.push(o); else real(...a);
-  };
-  try { await run(); } finally { console.log = real; }
+  });
+  try { await run(); } finally { mock.restoreAll(); }
   return lines;
 }
 /** @param {number | null} age @param {number} [ms] */
@@ -61,7 +72,7 @@ const marked = (inner) => (/** @type {unknown} */ c) => { if (at(c, "route") ===
 /** @param {number} [bound] */
 const hooksFor = (bound) => ({ ...defaultHooks(), ...(bound ? { acquireBoundMs: bound } : {}), async gatedOp(/** @type {unknown} control-plane's hook context, of no kind it states */ ctx) {
   if (at(ctx, "op") !== "acquire") return undefined;
-  await unstated(at(ctx, "stub")).fetch("http://x/acquire", { method: "POST", body: "{}" });
+  await stubOf(ctx).fetch("http://x/acquire", { method: "POST", body: "{}" });
   await later(10);
   // fixtures-own: synthetic a gated op's body, only the door's phase timing is under test, not what the answer says
   return M.json({ ok: true, result: { ok: true, done: true } });
@@ -70,8 +81,7 @@ const hooksFor = (bound) => ({ ...defaultHooks(), ...(bound ? { acquireBoundMs: 
 test("R129 (G106): an `acquire` writes `request_start` before the object is asked and `request_done` after, each with its fields, and the line holds no credential, member or address", async () => {
   const w = world({ answer: marked((c) => (at(c, "route") === "acquire" ? stating(300000) : null)) });
   const lines = await logged(async () => {
-    /* control-plane's harness states no kind yet for its call's options */
-    const r = await call(w.env, unstated({ op: "acquire", token: w.S.ann, method: "POST", hooks: hooksFor(), body: { locator: "https://example.org/secret-path?k=zzz" } }));
+    const r = await call(w.env, { op: "acquire", token: w.S.ann, method: "POST", hooks: hooksFor(), body: { locator: "https://example.org/secret-path?k=zzz" } });
     assert.equal(r.status, 200, r.text);
   });
   assert.deepEqual(lines.map((l) => at(l, "event")), ["request_start", "marker", "request_done"], "the start line is out before the object is reached");
@@ -96,7 +106,7 @@ test("R129 (G106): an `acquire` writes `request_start` before the object is aske
 test("R129 (G106): `captureupload` writes the same two lines, the start before the object is asked", async () => {
   const w = world({ answer: marked() });
   const lines = await logged(async () => {
-    const r = await call(w.env, unstated({ op: "captureupload", token: w.S.ann, method: "POST", params: { statement: "s", name: "n" }, body: "bytes" }));
+    const r = await call(w.env, { op: "captureupload", token: w.S.ann, method: "POST", params: { statement: "s", name: "n" }, body: "bytes" });
     assert.equal(r.status, 200, r.text);
   });
   assert.deepEqual(lines.map((l) => at(l, "event")), ["request_start", "marker", "request_done"]);
@@ -108,7 +118,7 @@ test("R129 (G106): `captureupload` writes the same two lines, the start before t
 test("R129 (G106): a stopped `acquire` carries `timings.door.cold` with both ages (the object's null when it states none); an answer in time carries no timings", async () => {
   const stuck = { ...defaultHooks(), acquireBoundMs: 120, async gatedOp(/** @type {unknown} control-plane's hook context, of no kind it states */ ctx) {
     if (at(ctx, "op") !== "acquire") return undefined;
-    await unstated(at(ctx, "stub")).fetch("http://x/acquire", { method: "POST", body: "{}" });
+    await stubOf(ctx).fetch("http://x/acquire", { method: "POST", body: "{}" });
     await later(1000);
     return M.json({ ok: true, result: { ok: true } });
   } };
@@ -116,7 +126,7 @@ test("R129 (G106): a stopped `acquire` carries `timings.door.cold` with both age
   const ages = [[7000, 7000], [null, null]];
   for (const [age, expected] of ages) {
     const w = world({ answer: (/** @type {unknown} */ c) => (at(c, "route") === "acquire" ? stating(age) : at(c, "route") === "acquiretimings" ? new Response(JSON.stringify({ ok: true, result: { ok: true, stageTimes: null } })) : null) });
-    const late = await call(w.env, unstated({ op: "acquire", token: w.S.ann, method: "POST", hooks: stuck, body: { locator: "https://example.org/x" } }));
+    const late = await call(w.env, { op: "acquire", token: w.S.ann, method: "POST", hooks: stuck, body: { locator: "https://example.org/x" } });
     assert.equal(late.status, 504, late.text);
     const cold = at(late.json, "timings", "door", "cold");
     assert.ok(cold, "cold is there");
@@ -124,7 +134,7 @@ test("R129 (G106): a stopped `acquire` carries `timings.door.cold` with both age
     assert.equal(at(cold, "object_ms"), expected);
   }
   const w = world({ answer: (/** @type {unknown} */ c) => (at(c, "route") === "acquire" ? stating(1) : null) });
-  const quick = await call(w.env, unstated({ op: "acquire", token: w.S.ann, method: "POST", hooks: hooksFor(2000), body: { locator: "https://example.org/small" } }));
+  const quick = await call(w.env, { op: "acquire", token: w.S.ann, method: "POST", hooks: hooksFor(2000), body: { locator: "https://example.org/small" } });
   assert.equal(quick.status, 200, quick.text);
   assert.equal(at(quick.json, "timings"), undefined, "an answer in time carries no timings (R121)");
 });
@@ -132,12 +142,12 @@ test("R129 (G106): a stopped `acquire` carries `timings.door.cold` with both age
 test("R129 control (G106): no other op writes a request line, and a refused `acquire` (no session) writes none for the object it never reached", async () => {
   const w = world();
   const lines = await logged(async () => {
-    await call(w.env, unstated({ op: "projectlist", token: w.S.ann }));
-    await call(w.env, unstated({ op: "whoami", token: w.S.ann }));
+    await call(w.env, { op: "projectlist", token: w.S.ann });
+    await call(w.env, { op: "whoami", token: w.S.ann });
     await call(w.env, { path: "/version" });
   });
   assert.equal(lines.length, 0, JSON.stringify(lines));
-  const refused = await logged(async () => { await call(w.env, unstated({ op: "acquire", method: "POST", body: { locator: "https://example.org/x" } })); });
+  const refused = await logged(async () => { await call(w.env, { op: "acquire", method: "POST", body: { locator: "https://example.org/x" } }); });
   assert.equal(refused.filter((l) => at(l, "event") === "request_start").length, 0, "the object was not asked, so no request began");
 });
 
@@ -156,7 +166,7 @@ const mf = new Miniflare({
   outboundService: () => new Response(PAGE, { headers: { "content-type": "text/html", "content-length": String(PAGE.length) } }),
 });
 after(() => mf.dispose());
-/** @param {string} url @param {RequestInit} [init] */
+/** @param {string} url @param {RequestInit<{}>} [init] */
 const plane = (url, init = {}) => mf.dispatchFetch(new URL(url, ORIGIN).href, init);
 /* each metric of the answer's Server-Timing by name, its parameters by name (a split answers one part at least, so the defaults never apply) */
 /** @param {MfResponse} res */
@@ -164,8 +174,12 @@ const metrics = (res) => Object.fromEntries((res.headers.get("server-timing") ||
   const [name = "", ...ps] = m.split(";");
   /** @type {[string, string | undefined][]} */
   const params = ps.map((p) => { const [k = "", v] = p.split("="); return [k, v]; });
+  /* the parameters by name, as `Object.fromEntries(params)` gathers them */
+  /** @type {{[param: string]: string | undefined}} */
+  const byName = {};
+  for (const [k, v] of params) byName[k] = v;
   /** @type {[string, {[param: string]: string | undefined}]} */
-  const metric = [name, Object.fromEntries(params)];
+  const metric = [name, byName];
   return metric;
 }));
 

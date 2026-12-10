@@ -9,8 +9,14 @@ import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { Miniflare } from "miniflare";
 import { wrapScript, readCalls, doCalls } from "./wrap-entry.mjs";
-/** @import { Auth, KitInit } from "./r8-kit.mjs" */
-/** @import { Response as MfResponse } from "miniflare" */
+/** @import { Auth } from "./r8-kit.mjs" */
+/** @import { Counted } from "./wrap-entry.mjs" */
+/** @import { Response as MfResponse, Headers as MfHeaders, RequestInit } from "miniflare" */
+/** What wrap-entry reads a counted answer from: its header, read through the answer's own headers, so no host value is
+ *  handed as a kind of this folder's (R15).
+ * @param {MfHeaders} headers @returns {Counted}
+ */
+const countedOf = (headers) => ({ headers: { get: (/** @type {string} */ name) => headers.get(name) } });
 
 /** A value the plane's door answered, read as a record by member (the plane's own answer, read back by its own tests).
  * @param {unknown} v
@@ -46,7 +52,7 @@ const mf = new Miniflare({
               INSTANCE_NAME: "r8words-town", GOVERNOR_APPETITE_PER_MIN: "600000" },
 });
 after(() => mf.dispose());
-/** @param {string} url @param {KitInit} [init] */
+/** @param {string} url @param {RequestInit<{}>} [init] */
 const plane = (url, init = {}) => mf.dispatchFetch(new URL(url, ORIGIN).href, init);
 
 let claimed = false;
@@ -59,11 +65,23 @@ async function signIn() {
   return { authorization: `Bearer ${at(signed, "result", "token")}` };
 }
 /** @param {Auth} auth @param {string} op @param {unknown} body @returns {Promise<unknown>} */
-const act = async (auth, op, body) => (await (await plane(`/api/?op=${op}`, { method: "POST", headers: { ...auth, "content-type": "application/json" }, body: JSON.stringify(body) })).json());
+const act = async (auth, op, body) => {
+  /* the sign-in's headers, then the body's type, as `{ ...auth, "content-type": "application/json" }` writes them */
+  const headers = { ...auth };
+  headers["content-type"] = "application/json";
+  return (await (await plane(`/api/?op=${op}`, { method: "POST", headers: Object.entries(headers), body: JSON.stringify(body) })).json());
+};
 /** @param {Auth} auth @returns {Promise<unknown>} */
-const bootstrap = async (auth) => { const r = await (await plane("/api/?op=bootstrap", { headers: auth })).json(); assert.equal(at(r, "ok"), true, "bootstrap: " + JSON.stringify(r).slice(0, 300)); return at(r, "result") ?? r; };
+const bootstrap = async (auth) => { const r = await (await plane("/api/?op=bootstrap", { headers: Object.entries(auth) })).json(); assert.equal(at(r, "ok"), true, "bootstrap: " + JSON.stringify(r).slice(0, 300)); return at(r, "result") ?? r; };
 /** @param {Auth} auth @param {{v?: string, headers?: Auth, language?: string}} [how] */
-const words = (auth, { v, headers = {}, language } = {}) => plane(`/api/?op=interfacewords${v ? `&v=${encodeURIComponent(v)}` : ""}${language ? `&language=${language}` : ""}`, { headers: { "accept-encoding": "identity", ...auth, ...headers } });
+const words = (auth, { v, headers = {}, language } = {}) => {
+  /* no compression asked, then the sign-in's headers, then the caller's own, as `{ "accept-encoding": "identity", ...auth, ...headers }` writes them */
+  /** @type {Auth} */
+  const sent = { "accept-encoding": "identity" };
+  for (const [name, value] of Object.entries(auth)) sent[name] = value;
+  for (const [name, value] of Object.entries(headers)) sent[name] = value;
+  return plane(`/api/?op=interfacewords${v ? `&v=${encodeURIComponent(v)}` : ""}${language ? `&language=${language}` : ""}`, { headers: Object.entries(sent) });
+};
 const YEAR = /max-age=31536000/;
 /* Miniflare's own front door re-encodes a body it forwards (`mf-content-encoding`); the bytes are the answer's, gunzipped when they are Miniflare's gzip, never the door's (these requests accept no compression) */
 /** @param {MfResponse} res @returns {Promise<{text: string, json: () => unknown}>} */
@@ -83,7 +101,7 @@ test("R127 (G113, G114): two sign-ins of one member in one release, language and
   assert.equal(typeof at(b, "words_version"), "string", "and the stamp");
   const v = `${VERSION}~${at(b, "language")}~${at(b, "words_version")}`;
   const a = await words(first, { v });
-  const ca = readCalls(a);
+  const ca = readCalls(countedOf(a.headers));
   const bodyA = (await plain(a)).text;
   assert.equal(a.status, 200, bodyA.slice(0, 300));
   assert.match(must(a.headers.get("cache-control"), "cache-control"), YEAR, "the key names the current release, language and stamp");
@@ -102,8 +120,8 @@ test("R127 (G113, G114): two sign-ins of one member in one release, language and
   const d = await words(second, { v, headers: { "if-none-match": String(a.headers.get("etag")) } });
   assert.equal(d.status, 304);
   assert.equal((await plain(d)).text, "");
-  assert.equal(readCalls(d).do.interfacewords?.n, 1, "the object is asked once for the revalidation too");
-  assert.ok(doCalls(readCalls(d)) <= 4, `a revalidation costs few calls to the object: ${JSON.stringify(readCalls(d).do)}`);
+  assert.equal(readCalls(countedOf(d.headers)).do.interfacewords?.n, 1, "the object is asked once for the revalidation too");
+  assert.ok(doCalls(readCalls(countedOf(d.headers))) <= 4, `a revalidation costs few calls to the object: ${JSON.stringify(readCalls(countedOf(d.headers)).do)}`);
   /* a key that does not carry the current release, language and stamp is answered without the year */
   /** @type {[string, string][]} */
   const keys = [["the release alone", VERSION], ["an old stamp", `${VERSION}~es~old`], ["another language", `${VERSION}~fr~${at(b, "words_version")}`]];
