@@ -20,6 +20,7 @@ const url = new URL("http://x/acquire?cls=member&member=1&sessMember=member%3Aan
 
 test("R73 (T51; K4226): the acquire arm passes a given timings object to acquire as opts.timings, the same object", async () => {
   const { c, seen } = recording();
+  /** @type {*} a stand-in for acquisition's `Timings`, left unstated: the test proves only that the very object reaches acquire */
   const timings = { started: 1, stages: {} };
   await captureOps(c, url, { locator: "https://s.example/p" }, c.env, { timings }).acquire();
   assert.equal(seen.length, 1);
