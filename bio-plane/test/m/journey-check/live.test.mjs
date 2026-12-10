@@ -14,7 +14,7 @@ import { pathToFileURL } from "node:url";
 import { runLive, browser, directFetch } from "../../../src/journey-check/run.mjs";
 import { FAIL, Walk } from "../../../src/journey-check/walker.mjs";
 import { sweepScreens } from "../../../src/journey-check/screens.mjs";
-import { developerWords, assetsCommit, designMock, WIDTHS } from "../../../src/journey-check/design.mjs";
+import { developerWords, checkoutCommit, designMock, WIDTHS } from "../../../src/journey-check/design.mjs";
 import { fakePlane, PUBLISHED_PATH } from "./fake-plane.mjs";
 import { STEP_NAMES, notReady } from "../../../src/journey-check/investigation.mjs";
 import { ACTION_BLOCK_NOT_DRAWN } from "../../../src/journey-check/journeys.mjs";
@@ -148,24 +148,23 @@ test("R6: a working screen the design mock does not draw fails; control: one it 
   assert.ok(r.walk.pairs.includes("pairs/administrator-members-390.png"));
 });
 
-test("R6: each pair is one image, LIVE on the left and DESIGN on the right, the mock read from git at its commit", { timeout: 120000 }, async () => {
+test("R6: each pair is one image, LIVE on the left and DESIGN on the right, the mock read from the checkout being walked, named by its commit", { timeout: 120000 }, async () => {
   const r = await cleanWalk();
   const png = readFileSync(join(r.walk.out, "pairs/administrator-members-1280.png"));
   const width = png.readUInt32BE(16);
   assert.ok(width > 1280 + 1180, `a pair holds both drawings side by side (${width}px)`);
-  /* the mock at a commit is that commit's layouts.html, whatever the working copy holds */
+  /* the mock is the checkout's own layouts.html, under the name of the commit the checkout is at */
   const b = await browser();
   try {
     const m = await designMock(b, { dir: join(dir, "mock"), commit: COMMIT });
     assert.equal(m.commit, COMMIT);
-    assert.ok(readFileSync(join(dir, "mock", `layouts-${COMMIT}.html`)).equals(execFileSync("git", ["show", `${COMMIT}:docs/development/ux-substrate/layouts.html`], { maxBuffer: 64 << 20 })));
+    assert.ok(readFileSync(join(dir, "mock", `layouts-${COMMIT}.html`)).equals(readFileSync(new URL("../../../../docs/development/ux-substrate/layouts.html", import.meta.url))));
     assert.ok(await m.draw("members", 390));
     assert.equal(await m.draw("no-such-screen", 390), null);
     await m.close();
   } finally { await b.close(); }
-  /* by default, the interface's ASSETS_COMMIT, a commit git holds */
-  assert.match(assetsCommit(), /^[0-9a-f]{7,40}$/);
-  assert.equal(execFileSync("git", ["cat-file", "-t", assetsCommit()], { encoding: "utf8" }).trim(), "commit");
+  /* by default, the commit the checkout is at */
+  assert.equal(checkoutCommit(), COMMIT);
 });
 
 test("R6: text a person must never read: a slug, a language tag, a record id, a refusal code; control: words, two-part compounds and addresses pass", () => {

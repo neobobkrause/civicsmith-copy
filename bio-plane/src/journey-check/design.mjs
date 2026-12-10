@@ -1,6 +1,6 @@
 /* journey-check R6: each working screen beside the design mock's drawing of it, at 1280 and 390 px, and the limits a live
-   page fails on. The mock is `layouts.html` as committed at the interface's `ASSETS_COMMIT` (read from git, so the
-   working copy never moves it), drawn through its own walker (`CS_WALK`) in screen mode with the assistant off: `phone`
+   page fails on. The mock is `layouts.html` as the checkout being walked holds it, at the build's own commit
+   (ARCH's decision "The design mock the walk compares against"), drawn through its own walker (`CS_WALK`) in screen mode with the assistant off: `phone`
    at 390, `desktop` at 1280. Each pair is one image, LIVE on the left and DESIGN on the right, as WALK-084 #2 made them,
    in the arm's `pairs/` directory; the report lists them for BOB, who records the comparison before a release is called
    ready. */
@@ -58,8 +58,6 @@ import { localize } from "../setup-words/index.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 export const MOCK_PATH = "docs/development/ux-substrate/layouts.html";
-/* interface-assets' own file, read as data (journey-check imports no module) */
-export const ASSETS_FILE = join(ROOT, "bio-plane", "src", "interface-assets", "index.mjs");
 /** @type {readonly [1280, 390]} */
 export const WIDTHS = Object.freeze([1280, 390]);
 export const PHONE = 390;
@@ -68,14 +66,6 @@ const HEIGHT = new Map([[1280, 900], [390, 844]]);
 export const viewportOf = (width) => ({ width, height: HEIGHT.get(width) || 900 });
 
 export const LIMIT = Object.freeze({ WIDER: "wider", TABS: "tabs", BAND: "band", CLASS: "class", WORDS: "words" });
-
-/* The commit the interface's assets are built from. */
-/** @param {string} [file] @returns {string} */
-export function assetsCommit(file = ASSETS_FILE) {
-  const m = /export const ASSETS_COMMIT = "([0-9a-f]{7,40})"/.exec(readFileSync(file, "utf8"));
-  if (!m) throw new Error(`no ASSETS_COMMIT in ${file}`);
-  return m[1] ?? "";
-}
 
 /* What a person must never read on a screen (R6; WALK-084 #2's C8): a slug, a language tag, a record id, a refusal code.
    `slugs` are the instance's own short names, matched as words. */
@@ -161,20 +151,26 @@ export async function pageLimits(page, { width, slugs = [] }) {
   return out;
 }
 
-/* The design mock: `layouts.html` at `commit`, written into `dir` and opened in its own browser context. `draw(id, width)`
+/* The commit of the checkout being walked: the one its design mock is drawn at. */
+/** @param {string} [root] the checkout @returns {string} */
+export function checkoutCommit(root = ROOT) {
+  return execFileSync("git", ["-C", root, "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+}
+
+/* The design mock: the checkout's `layouts.html`, copied into `dir` under its commit's name and opened in its own browser context. `draw(id, width)`
    answers its drawing of screen `id` as PNG bytes, or `null` when the mock draws no such screen; drawings are kept. */
 /**
  * @param b the Playwright browser
  * @param {Object} [options]
  * @param [options.dir] the directory the mock is written into; a call without it throws
- * @param {string} [options.commit] the commit of `layouts.html` drawn; the interface's `ASSETS_COMMIT` by default
- * @param {string} [options.root] the repository whose history holds it
+ * @param {string} [options.root] the checkout whose `layouts.html` is drawn
+ * @param {string} [options.commit] the commit that checkout is at, named in the report; read from the checkout by default
  * @returns {Promise<DesignMock>}
  */
-export async function designMock(b, { dir, commit = assetsCommit(), root = ROOT } = {}) {
+export async function designMock(b, { dir, root = ROOT, commit = checkoutCommit(root) } = {}) {
   mkdirSync(dir, { recursive: true });
   const file = join(dir, `layouts-${commit}.html`);
-  writeFileSync(file, execFileSync("git", ["-C", root, "show", `${commit}:${MOCK_PATH}`], { maxBuffer: 64 << 20 }));
+  writeFileSync(file, readFileSync(join(root, MOCK_PATH)));
   const ctx = await b.newContext({ viewport: { width: 1600, height: 1200 } });
   /* the mock's own file only: its web fonts are not fetched */
   await ctx.route("**/*", (r) => (r.request().url().startsWith("file:") ? r.continue() : r.abort("blockedbyclient")));

@@ -380,7 +380,7 @@ export async function publicPass(walk, b, base, { pages = publicPages(), registr
    instance directly (R5). Each role signs in, `whoami` must answer it as that role, and it walks every working screen;
    on each, at 1280 and 390 px, the page's limits are measured and the page is paired with the design mock's drawing
    (R6). The administrator must be drawn every act the member is, and somewhere an act the member is not. `screens`
-   narrows the sweep; `commit` names the mock's commit (the interface's ASSETS_COMMIT when not given). */
+   narrows the sweep; `commit` names the commit of the checkout whose mock is drawn (read from the checkout when not given). */
 /**
  * @typedef {Object} LiveOptions
  * @property {string | undefined} [base] the test instance's address; none is refused
@@ -389,7 +389,7 @@ export async function publicPass(walk, b, base, { pages = publicPages(), registr
  * @property {(req: Request) => Promise<Response>} [fetchOf] reaches the instance; directly by default (R5)
  * @property {typeof browser} [launch] launches the browser
  * @property {{ id: string, frame: string, name: string }[] | null} [screens] the screens swept; every working screen by default
- * @property {string | undefined} [commit] the mock's commit; the interface's ASSETS_COMMIT by default
+ * @property {string | undefined} [commit] the commit of the checkout whose mock is drawn; read from the checkout by default
  * @property {boolean} [investigate] false walks neither R9 nor R10
  * @property {typeof askCode} [codeOf] the sign-in's code, as the person types it
  * @property {boolean} [assistant] R20's switch: true walks R9 and R10 whole
