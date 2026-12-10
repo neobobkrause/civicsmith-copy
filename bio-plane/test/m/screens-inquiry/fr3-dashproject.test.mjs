@@ -9,6 +9,11 @@ import { boot, refused } from "../interface-shell/harness.mjs";
 import { storeWorld, WORLD_FOUNDER_HANDLE } from "./fixtures.mjs";
 import { unnamedFounderWorld } from "../store-request/fixtures.mjs";
 import { SHELL_SCREENS } from "./shell.mjs";
+/* this module's screens, handed to interface-shell's `boot` as they are: its `Screen` states `parts` as functions of unknown arguments only, where a screen's
+   parts hold its own constants and functions of stated arguments, so the hand-on is left unstated until the two agree (ARCH, "A conversion leaves unstated
+   what a provider cannot yet take"). */
+/** @param v */
+const unstated = (v) => v;
 
 const SCREEN = dashProjectScreen(COMMON);
 const SCREENS = [SCREEN];
@@ -92,7 +97,7 @@ test("R79 R40 C94 the dashboard names members by handle, never by id: an owner o
   const bare = await unnamedFounderWorld();
   const walker = await bare.signIn("bob", { capabilities: ["contribute"] });
   const q = await bare.recipes.project(bare.unnamed, "Pothole repairs");
-  const b = await boot({ screens: SCREENS, ...bare.boot(walker), path: "/app/dash-project/" + q, plane: seen(["admin", "ghost"]) });
+  const b = await boot({ screens: unstated(SCREENS), ...bare.boot(walker), path: "/app/dash-project/" + q, plane: seen(["admin", "ghost"]) });
   await b.settle();
   assert.ok(said(main(b), "screen.project.notjoined.owners", { owners: word("member.founder.unnamed") + ", " + word("shell.card.member") }), "control: no handle known, the fallback words");
 });

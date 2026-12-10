@@ -14,6 +14,11 @@ import { unnamedFounderWorld } from "../store-request/fixtures.mjs";
 import { reviewcopy } from "../review/fixtures.mjs";
 import { instant, hex } from "../store-request/door.mjs";
 import { SHELL_SCREENS } from "./shell.mjs";
+/* this module's screens, handed to interface-shell's `boot` as they are: its `Screen` states `parts` as functions of unknown arguments only, where a screen's
+   parts hold its own constants and functions of stated arguments, so the hand-on is left unstated until the two agree (ARCH, "A conversion leaves unstated
+   what a provider cannot yet take"). */
+/** @param v */
+const unstated = (v) => v;
 
 
 const GATE = "https://records.example.org/east-gate";
@@ -104,16 +109,17 @@ async function state({ held = ["gate", "gate"], bar = true, graded = true, quest
   for (const [i, kind] of held.entries())
     mine.push(kind === "gate" ? (await holdAt(world, mai, "Gate photo " + (i + 1), GATE, `<html><head><title>Gate ${i + 1}</title></head><body><p>The east gate, photo ${i + 1}.</p></body></html>`, project)).bundle
       : (await world.recipes.hold(mai, "Upload " + (i + 1), "The photo's bytes, " + (i + 1) + ".", project)).bundle);
-  const later = newer ? await world.recipes.newerCapture(dev, { project }) : null;
-  if (later) later.title = (await dev.read("heldcaptures", { query: { project } })).held.find((h) => h.bundle_id === later.document).title;
-  let draft = null;
-  if (drafts === "new") draft = await world.recipes.draftOnly(dev, { project });
+  /* the newer capture as the recipe answers it, with the title the project's held captures state for its document */
+  const seen = newer ? await world.recipes.newerCapture(dev, { project }) : null;
+  const later = seen ? { ...seen, title: (await dev.read("heldcaptures", { query: { project } })).held.find((h) => h.bundle_id === seen.document).title } : null;
+  let made = null;
+  if (drafts === "new") made = (await world.recipes.draftOnly(dev, { project })).draft;
   if (drafts === "unnamed") {
     const found = await world.recipes.finding(dev, project);
-    draft = { draft: (await dev.act("casedraft", { body: { project, targets: [found.id] } })).draftId };
+    made = (await dev.act("casedraft", { body: { project, targets: [found.id] } })).draftId;
   }
-  /* the edition the draft states, as the project's drafts say it */
-  if (draft) draft.edition = (await dev.read("casedrafts", { query: { project } })).drafts.find((d) => d.draft_id === draft.draft).case.edition;
+  /* the draft, with the edition it states, as the project's drafts say it */
+  const draft = made ? { draft: made, edition: (await dev.read("casedrafts", { query: { project } })).drafts.find((d) => d.draft_id === made).case.edition } : null;
   return { world, project, dev, mai, rosa, ana, ben, doc, qs, mine, tl, office, later, draft };
 }
 /** The page of the project, booted as `as` (mai unless given) over the world; `o` scripts an op of another module the world cannot make the state of. */
@@ -170,7 +176,7 @@ test("R79 R39 R40 the head: the project's title, then its objective, owner by ha
   /* R39: a record with no title draws undetermined; R40: the unnamed founder owner by key, never `admin` (a world whose founder was claimed with no handle, her project's record stating no title) */
   const bare = await unnamedFounderWorld();
   const untitled = await bare.recipes.titlelessProject(bare.unnamed, "Pothole repairs");
-  const q = await boot({ screens: [SCREEN], ...bare.boot(bare.unnamed), path: "/app/dash-project/" + untitled });
+  const q = await boot({ screens: unstated([SCREEN]), ...bare.boot(bare.unnamed), path: "/app/dash-project/" + untitled });
   await q.settle();
   assert.ok(said(main(q).querySelector("h1"), "state.undetermined", { reason: "" }));
   assert.ok(said(main(q).querySelector("p.mk-sub"), "screen.projects.owner", { handle: word("member.founder.unnamed") }));
@@ -184,16 +190,16 @@ test("R79 Next for you here: the vouch, the newer version and the ceremony, in t
   const steps = s.querySelectorAll("ol.mk-next > li");
   assert.equal(steps.length, 3);
   assert.ok(said(steps[0], "screen.dash-project.next.vouch", { count: "2", place: GATE }));
-  assert.ok(said(steps[1], "screen.dash-project.next.newer", { document: t.later.title }));
-  assert.ok(said(steps[2], "screen.dash-project.next.prepare", { edition: String(t.draft.edition), count: String(COPY.findings.length) }));
+  assert.ok(said(steps[1], "screen.dash-project.next.newer", { document: t.later?.title }));
+  assert.ok(said(steps[2], "screen.dash-project.next.prepare", { edition: String(t.draft?.edition), count: String(COPY.findings.length) }));
   assert.equal(steps[0].getAttribute("aria-current"), "step");
   assert.equal(steps[1].getAttribute("aria-current"), null);
   assert.deepEqual(acts(steps[0]), ["release"]);
   assert.deepEqual(acts(steps[1]), ["adoptversion", "keepversion"]);
-  assert.ok(said(steps[2], "screen.dash-project.next.prepare.label", { n: String(t.draft.edition) }), "the ceremony, a reference opening `ceremony`, labelled by its own key");
+  assert.ok(said(steps[2], "screen.dash-project.next.prepare.label", { n: String(t.draft?.edition) }), "the ceremony, a reference opening `ceremony`, labelled by its own key");
   assert.ok(String(steps[2].querySelector(".cs-card").getAttribute("data-tip")).includes(word("shell.card.ceremony").replace(/<[^>]*>/g, "").slice(0, 20)), "its card is shell.card.ceremony");
   assert.equal(p.byOp("heldcaptures").filter((r) => r.query.member === "mai").length, 1, "her own held captures only");
-  assert.equal(p.byOp("publishpreflight")[0].body.draft, t.draft.draft);
+  assert.equal(p.byOp("publishpreflight")[0].body.draft, t.draft?.draft);
   assert.deepEqual(p.byOp("publishpreflight")[0].body.targets, COPY.findings.map((f) => f.target));
   /* the section stands under the head, above the glance */
   const h = heads(p);
@@ -218,7 +224,7 @@ test("R79 Next for you here: no step a read does not support; with none, no sect
   assert.equal(section(notReady, "screen.dash-project.next.heading"), undefined, "findings that do not meet the bar prepare nothing");
   /* a draft that names no case states no edition */
   const u = await state({ drafts: "unnamed" });
-  assert.equal(u.draft.edition, null, "the draft states no edition");
+  assert.equal(u.draft?.edition, null, "the draft states no edition");
   const noEdition = await open(u, {}, { as: u.rosa });
   assert.equal(section(noEdition, "screen.dash-project.next.heading"), undefined, "no edition stated, no step composed");
   assert.equal(noEdition.byOp("publishpreflight").length, 0);
@@ -246,7 +252,7 @@ test("R79 the newer-version step: keeping sends the notice; adopting sends the n
   const k = await state({ newer: true, held: [] });
   const kept = await open(k);
   await kept.click(section(kept, "screen.dash-project.next.heading").querySelector('button[data-act="keepversion"]'));
-  assert.deepEqual(kept.byOp("keepversion")[0].body, { notice: k.later.notice.notice });
+  assert.deepEqual(kept.byOp("keepversion")[0].body, { notice: k.later?.notice.notice });
   const t = await state({ newer: true, held: [] });
   const p = await open(t);
   const step = () => section(p, "screen.dash-project.next.heading");
@@ -257,7 +263,7 @@ test("R79 the newer-version step: keeping sends the notice; adopting sends the n
   fill(p, { "dp-why-0-why": "It is the signed copy" });
   await p.click(step().querySelector('button[data-act="adoptversion"]'));
   await p.settle();
-  assert.deepEqual(p.byOp("adoptversion").at(-1)?.body, { notice: t.later.notice.notice, why: "It is the signed copy" });
+  assert.deepEqual(p.byOp("adoptversion").at(-1)?.body, { notice: t.later?.notice.notice, why: "It is the signed copy" });
 });
 
 test("R79 This project at a glance: Questions with how many meet the bar, Events and Members, each figure the reads' own; no Documents reading", async () => {
@@ -309,7 +315,7 @@ test("R79 The story so far: what they did above the line, what the team did belo
   for (const code of ["day", "minute", "second", "edtf"]) assert.ok(!said(s, "screen.dash-project.story.undetermined", { events: unordered, precision: word("screen.dash-project.precision." + code) }), "no one precision is named: " + code);
   const link = s.querySelector("a[href='/app/timeline/" + t.project + "']");
   assert.ok(link && said(link, "shell.glance.timeline"), "Open the timeline");
-  assert.equal(p.byOp("timeline")[0].query.set, [...t.tl.events, t.office].join(","), "the project's set is the people and events its document cites");
+  assert.equal(p.byOp("timeline")[0].query.set, [...(t.tl ? t.tl.events : []), t.office].join(","), "the project's set is the people and events its document cites");
   const docs = (await t.mai.read("heldcaptures", { query: { project: t.project, limit: "200", fields: "picker" } })).held.map((r) => r.capture.sha256);
   assert.equal(docs.length, 1 + t.mine.length, "the lease and the photos she captured");
   assert.deepEqual(p.byOp("timeline")[0].query.captures.split(",").sort(), [...docs].sort(), "the capture digests of the project's documents");

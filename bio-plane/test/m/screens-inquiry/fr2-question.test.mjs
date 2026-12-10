@@ -14,6 +14,9 @@ const OWN = { capabilities: ["contribute", "create_projects"] };
  *  `page(id, opts)` boots a question's page over the world's door. `question(title, {draw})` makes another. */
 /** A leg as the world's question recipe takes it: a target held here (none past the last held) and its place.
  *  @typedef {{target: string | undefined, role: string, extent_kind?: string, extent_para?: number, extent_page?: number}} RecipeLeg */
+/** @import { Leg } from "../store-request/fixtures.mjs" */
+/** The legs as store-request's question recipe takes them: each whose target is held. @param {RecipeLeg[]} legs @returns {Leg[]} */
+const heldLegs = (legs) => legs.flatMap((l) => (l.target === undefined ? [] : [{ ...l, target: l.target }]));
 /** @param {Array<{title: string, paragraphs?: string[]}>} [docs] */
 const worldOf = async (docs = [{ title: "Pothole repair policy" }]) => {
   const world = await storeWorld();
@@ -24,7 +27,7 @@ const worldOf = async (docs = [{ title: "Pothole repair policy" }]) => {
   for (const d of docs) targets.push((await world.recipes.page(ann, d.title, { paragraphs: d.paragraphs || ["The Director shall repair each reported pothole within seven calendar days of the report."], project })).bundle);
   /** @param {string} [title] @param {{draw?: boolean, legs?: ((targets: string[]) => RecipeLeg[]) | null}} [o] */
   const question = async (title = "Seven days", { draw = true, legs = null } = {}) => (await world.recipes.question(ann, project, { title, text: "Is the city repairing reported potholes within seven days?",
-    legs: legs ? legs(targets) : [{ target: targets[0], role: "supports" }], draw })).id;
+    legs: heldLegs(legs ? legs(targets) : [{ target: targets[0], role: "supports" }]), draw })).id;
   /** @param {string} id */
   const page = async (id, o = {}) => {
     const p = await boot({ screens: SHELL_SCREENS, ...world.boot(ann), path: "/app/question/" + id, ...o });
