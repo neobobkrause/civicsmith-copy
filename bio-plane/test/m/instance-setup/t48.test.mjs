@@ -12,7 +12,8 @@ import { INSTANCE_SETUP_TABLES, INSTANCE_SETUP_TABLE_DECLARATIONS, INSTANCE_SETU
 import { HOSTING_CONTROL, FORGOT_HELP, HOSTING_RECOVERY_DEPLOYER, hostingControlBlock } from "../../../src/setup-fleet.mjs";
 import { NS_RELEASE_NOTICE, NS_RELEASE, releaseNoticeStatement } from "../../../src/sshsig.mjs";
 import { signSshsig, signerPublicLine } from "../../../scripts/sign-sshsig.mjs";
-/** @import { InstanceSetup, InstanceSetupCode } from "../../../src/setup.mjs" */
+/** @import { InstanceSetup, InstanceSetupCode, SetupEnv } from "../../../src/setup.mjs" */
+/** @import { TestStorage, TestProviders } from "./fixture.mjs" */
 /** @import { ReleaseNotice, ReleaseNotes } from "../../../src/sshsig.mjs" */
 
 /** @param {Uint8Array} bytes @returns {string} */
@@ -40,7 +41,7 @@ const ZONE_PROFILE = { id: "zone-profile", name: "Zone", time_zone: { value: "Am
 const juris = { list: () => [ZONE_PROFILE], get: /** @param {string} id */ (id) => (id === ZONE_PROFILE.id ? ZONE_PROFILE : null), combine: () => ({ ok: true, conflicts: [] }) };
 
 /** This module at VERSION `version`, a clock the test moves, two administrators and a hosting account held by `second`.
- *  Its options keep the kinds their defaults give them until the fixture states the kinds of `storage` and `providers`. */
+ *  @param {{version?: string, env?: SetupEnv, st?: TestStorage | null, prov?: TestProviders | null, zone?: boolean, minute?: number}} [options] */
 async function world({ version = "0.84.0", env = {}, st = null, prov = null, zone = false, minute = 615 } = {}) {
   const clock = { t: T0 };
   const p = prov || providers({ admins: ["admin", "second"] });
@@ -58,7 +59,7 @@ async function world({ version = "0.84.0", env = {}, st = null, prov = null, zon
     /** Runs the update check now. */
     tick: () => w.m.updateCheckTick(),
     /** The scheduler consumer this module registered for the update check. */
-    consumer: () => w.prov.consumers.find((c) => c.name === "update-check"),
+    consumer: () => { const c = w.prov.consumers.find((c) => c.name === "update-check"); assert.ok(c, "update-check is registered"); return c; },
     /** The rows table `t` holds (COUNT(*), which node:sqlite reads as a number). @param {string} t @returns {number} */
     count: (t) => {
       const row = w.st.db.prepare(`SELECT COUNT(*) AS n FROM ${t}`).get();
@@ -150,7 +151,9 @@ test("R88 a notice signed by a release key in the list, newer than the running r
   assert.equal(w.count("release_notices"), 1);
   assert.deepEqual(w.lastCheck(), { at: "2026-10-14T20:00:00.000Z", outcome: "found", version: "0.85.0", detail: null });
   assert.equal(w.prov.fetched.length, 1);
-  const { url, init } = w.prov.fetched[0];
+  const asked = w.prov.fetched[0];
+  assert.ok(asked);   /* the one request, read next */
+  const { url, init } = asked;
   assert.equal(url, RELEASE_NOTICE_ADDRESS);
   assert.ok(init);
   assert.equal(init.method, "GET");
@@ -635,6 +638,7 @@ test("R91 nothing here sends anything about the group and this module holds no c
   assert.ok(w.prov.fetched.length >= 2);
   for (const f of w.prov.fetched) {
     assert.equal(f.url, RELEASE_NOTICE_ADDRESS);
+    assert.ok(f.init);   /* how it was asked, read next */
     assert.equal(f.init.method, "GET");
     assert.equal(f.init.body, undefined);
     const text = JSON.stringify(f);
