@@ -1324,6 +1324,9 @@ function cmpVersion(a, b) {
  * @typedef {(args?: {member?: string | null}) => DisclosureState} DisclosureRead
  */
 
+/* A value handed on as it is, its kind left unstated (ARCH, "A conversion leaves unstated what a provider cannot yet take"). */
+const unstatedHost = (v) => v;
+
 export class InstanceSetup {
   /** @type {SetupContext} */ #ctx;
   /** @type {SetupEnv} */ #env;
@@ -1368,8 +1371,10 @@ export class InstanceSetup {
   #promotion() { return this.#deps.promotion ?? promotionOf(this.#ctx); }
   /** @returns {HostGovernor} */
   #governor() { return this.#deps.governor ?? governorOf(this.#ctx); }
-  /* scheduler's and capture's instances on this storage: neither states a kind yet. */
-  #scheduler() { return this.#deps.scheduler ?? schedulerOf(this.#ctx, this.#env); }
+  /* scheduler's and capture's instances on this storage. The state is handed to scheduler as it is, its kind left unstated
+     there (ARCH, "A conversion leaves unstated what a provider cannot yet take"): scheduler's host is the whole plane's, a
+     union the reader cannot put together with this module's own context. */
+  #scheduler() { return this.#deps.scheduler ?? schedulerOf(unstatedHost(this.#ctx), this.#env); }
   #capture() { return this.#deps.capture ?? captureOf(this.#ctx, { env: this.#env }); }
   /* `queue-producers`' instance (a later module, so unnamed here), or null when none was handed. */
   #queueProducers() { return this.#deps.queueProducers ?? null; }
