@@ -5,8 +5,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { world, V } from "./fixture.mjs";
 
+/** @import { UnitExtent } from "./fixture.mjs" */
+/** @import { Cell, MeaningAnswer, MeaningRefused, ScopeUnknown, RoutesCrossed, SearchAnswer } from "../../../src/retrieval/index.mjs" */
+/** @param {number} n @returns {UnitExtent} */
 const para = (n) => ({ kind: "doc-para", para: n });
 
+/** @param {number} n */
 function passages(n) {
   const w = world();
   w.withKindColumn();
@@ -16,18 +20,34 @@ function passages(n) {
   return w;
 }
 
-for (const n of [33, 34, 100, 101, 200, 300]) {
-  test(`R95, R98: meaningRows rows=passage at limit 200 over ${n} matching passages answers every row (up to the clamp) with its kind, no statement past 100 variables`, () => {
-    const w = passages(n);
-    const a = w.retrieval.meaningRows({ q: "passage:budget", rows: "passage", limit: 200, viewer: V("vera") });
-    assert.equal(a.ok, true, JSON.stringify(a).slice(0, 300));
-    assert.equal(a.total, n);
-    assert.equal(a.rows.length, Math.min(n, 200));
-    for (const r of a.rows) {
-      assert.ok(["body", "footnote"].includes(r.kind), `row ${r.extent} has kind ${r.kind}`);
-      assert.equal(r.document.bundle_id, "INFO-BUDGET");
-    }
-  });
+/** Every row up to the clamp, each with its kind and its document, over `n` matching passages. @param {number} n */
+function answersEveryRow(n) {
+  const w = passages(n);
+  const a = w.retrieval.meaningRows({ q: "passage:budget", rows: "passage", limit: 200, viewer: V("vera") });
+  assert.equal(a.ok, true, JSON.stringify(a).slice(0, 300));
+  assert.ok(a.ok);
+  assert.equal(a.total, n);
+  assert.equal(a.rows.length, Math.min(n, 200));
+  for (const r of a.rows) {
+    assert.ok(typeof r.kind === "string" && ["body", "footnote"].includes(r.kind), `row ${String(r.extent)} has kind ${String(r.kind)}`);
+    assert.equal(member(r.document, "bundle_id"), "INFO-BUDGET");
+  }
+}
+
+test("R95, R98: meaningRows rows=passage at limit 200 over 33 matching passages answers every row (up to the clamp) with its kind, no statement past 100 variables", () => answersEveryRow(33));
+test("R95, R98: meaningRows rows=passage at limit 200 over 34 matching passages answers every row (up to the clamp) with its kind, no statement past 100 variables", () => answersEveryRow(34));
+test("R95, R98: meaningRows rows=passage at limit 200 over 100 matching passages answers every row (up to the clamp) with its kind, no statement past 100 variables", () => answersEveryRow(100));
+test("R95, R98: meaningRows rows=passage at limit 200 over 101 matching passages answers every row (up to the clamp) with its kind, no statement past 100 variables", () => answersEveryRow(101));
+test("R95, R98: meaningRows rows=passage at limit 200 over 200 matching passages answers every row (up to the clamp) with its kind, no statement past 100 variables", () => answersEveryRow(200));
+test("R95, R98: meaningRows rows=passage at limit 200 over 300 matching passages answers every row (up to the clamp) with its kind, no statement past 100 variables", () => answersEveryRow(300));
+
+/** A member of a row's object cell (a passage row's `document`), read as reading it off the cell did: a cell that is
+ *  no object throws the TypeError that reading threw.
+ *  @param {Cell} cell @param {string} key @returns {Cell} */
+function member(cell, key) {
+  if (cell === null || cell === undefined) throw new TypeError(`Cannot read properties of ${String(cell)} (reading '${key}')`);
+  if (typeof cell !== "object" || Symbol.iterator in cell || cell instanceof ArrayBuffer) return undefined;
+  return cell[key];
 }
 
 /* F-B10 (a): a passage AND that finds nothing offers the OR reading, as `search` does (R9). */
@@ -45,22 +65,30 @@ function twoDocs() {
 
 test("R9: meaningRows rows=passage whose AND finds nothing answers widen {OR, total, q, detail} counting the passages holding any word; a query that finds rows, a single word, and widen:false answer widen null", () => {
   const w = twoDocs();
-  const ask = (q, extra = {}) => w.retrieval.meaningRows({ q, rows: "passage", viewer: V("vera"), ...extra });
+  /** @param {string} q @param {boolean} [widen] */
+  const ask = (q, widen) => (widen === undefined ? w.retrieval.meaningRows({ q, rows: "passage", viewer: V("vera") })
+    : w.retrieval.meaningRows({ q, rows: "passage", viewer: V("vera"), widen }));
+  /** An answer's `widen`, absent where the answer is a refusal. @param {MeaningAnswer | MeaningRefused | ScopeUnknown | RoutesCrossed | SearchAnswer} a */
+  const widenOf = (a) => ("widen" in a ? a.widen : undefined);
+  /** An answer's `total`, absent where the answer is a refusal. @param {MeaningAnswer | MeaningRefused | ScopeUnknown | RoutesCrossed} a */
+  const totalOf = (a) => ("total" in a ? a.total : undefined);
   const none = ask("ordinance zzzqqq");
   assert.equal(none.ok, true);
+  assert.ok(none.ok);
   assert.equal(none.total, 0);
+  assert.ok(none.widen !== null, "the AND that finds nothing offers the OR reading");
   assert.equal(none.widen.interpretation, "OR");
   assert.equal(none.widen.total, 2);
   assert.equal(none.widen.q, "ordinance zzzqqq");
   assert.equal(typeof none.widen.detail, "string");
-  assert.equal(ask("zzzqqq yyyppp").widen, null, "the OR reading finds nothing either: nothing is offered");
-  assert.equal(ask("ordinance council").widen, null, "rows were found");
-  assert.equal(ask("zzzqqq").widen, null, "one atom is not widened");
-  assert.equal(ask("ordinance zzzqqq", { widen: false }).widen, null);
-  assert.equal(ask("council zzzqqq NOT ordinance").total, 0);
-  assert.equal(ask("council zzzqqq NOT ordinance").widen, null, "a NOT is never widened to everything");
+  assert.equal(widenOf(ask("zzzqqq yyyppp")), null, "the OR reading finds nothing either: nothing is offered");
+  assert.equal(widenOf(ask("ordinance council")), null, "rows were found");
+  assert.equal(widenOf(ask("zzzqqq")), null, "one atom is not widened");
+  assert.equal(widenOf(ask("ordinance zzzqqq", false)), null);
+  assert.equal(totalOf(ask("council zzzqqq NOT ordinance")), 0);
+  assert.equal(widenOf(ask("council zzzqqq NOT ordinance")), null, "a NOT is never widened to everything");
   const fields = w.retrieval.search({ q: "levy NOT zzzqqq", viewer: V("vera") });
-  assert.equal(fields.widen, null, "nor is the fields question's");
+  assert.equal(widenOf(fields), null, "nor is the fields question's");
 });
 
 /* F-B11: the sentence the screen draws for the findings level (the meaning level's `why`, UNDETERMINED on every passage and

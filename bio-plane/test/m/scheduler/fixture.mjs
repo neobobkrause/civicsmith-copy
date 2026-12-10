@@ -4,19 +4,210 @@ import { Scheduler } from "../../../src/scheduler/index.mjs";
 import { world as monitoringWorld, NOW_MS as MONITORING_NOW } from "../monitoring/fixture.mjs";
 import { batchTickAnswers } from "../file-safety/fixtures.mjs";
 import { recordTransitionsAnswers } from "../duties/fixtures.mjs";
+/** @import { Instant, WhenFn, TickFn, TickRank, RankNamed, ProbeEnv } from "../../../src/scheduler/index.mjs" */
+
+/* ------------------------------------------------------------------ the kinds this fixture hands the tests */
+
+/** One call the storage double was made, with its instant or key: `getAlarm`, `setAlarm` (the instant set), `deleteAlarm`,
+ *  `get` and `put` (the key; the heartbeat's own are not logged).
+ *  @typedef {["getAlarm"] | ["setAlarm", number] | ["deleteAlarm"] | ["get", string] | ["put", string]} StorageCall */
+/** The storage double: a Durable Object's storage at the members the scheduler uses (`SchedulerStorage`), with the calls
+ *  made to it (`log`), the values it holds by key (`kv`, each a structured clone), the heartbeat apart from them (`beat`,
+ *  under `sched_beat`), and its one alarm (`alarm`, an instant in ms or null), each of which a test may read or set.
+ *  The values held are the scheduler's own channel, read back as `unknown`.
+ *  @typedef {Object} StorageDouble
+ *  @property {StorageCall[]} log
+ *  @property {Map<string, unknown>} kv
+ *  @property {Map<string, unknown>} beat
+ *  @property {number | null} alarm
+ *  @property {() => Promise<number | null>} getAlarm
+ *  @property {(at: number) => Promise<void>} setAlarm
+ *  @property {() => Promise<void>} deleteAlarm
+ *  @property {(key: string) => Promise<unknown>} get
+ *  @property {(key: string, value: unknown) => Promise<void>} put */
+/** What `writes` reads of a storage double: its log. @typedef {{readonly log: readonly StorageCall[]}} StorageLog */
+
+/** Which answer of a consumer's owner a test sets: its due, wake, tick, or (monitoring's) whether it is configured.
+ *  @typedef {"due" | "wake" | "tick" | "configured"} AnswerPart */
+/** R25: what the scheduler hands case-carriage's `copyBatch`, file-safety's batches and people's `evaluateChecks`: no
+ *  member but, for a dated batch, its instant as text. @typedef {{readonly at?: string}} PlainArgs */
+/** capture-requests R11: what the scheduler hands `drain`. @typedef {{readonly actor: string, readonly now: number,
+ *  readonly rank?: TickRank}} DrainArgs */
+/** duties R13: what the scheduler hands `recordTransitions`: the instant as text and the cursor of a pass under way.
+ *  @typedef {{readonly asOf: string, readonly cursor?: string}} TransitionArgs */
+/** money-checks R6: what the scheduler hands `runDetectors`. @typedef {{readonly budgetMs: number,
+ *  readonly cursor: string | null}} DetectorArgs */
+/** What a stand-in hands the answer a test set as a function: the `now` its service was told (an instant in ms, or as
+ *  text for answers, inquiry and publish-schedule), the argument it was handed, or null where it was told neither.
+ *  @typedef {number | string | null | PlainArgs | DrainArgs | TransitionArgs | DetectorArgs} Handed */
+/** An answer a test sets as a function: called with what the service was handed, its result is the service's answer.
+ *  @typedef {(handed: Handed) => unknown} AnswerFn */
+/** An answer a test sets as data, answered as given. @typedef {{readonly [member: string]: unknown}} AnswerData */
+/** An answer a test sets as a value, answered as given.
+ *  @typedef {number | string | boolean | null | AnswerData | readonly unknown[] | Promise<unknown>} AnswerValue */
+/** An answer a test sets, as a value or as a function of what the service was handed. @typedef {AnswerFn | AnswerValue} Answer */
+/** What a test sets for one consumer (or for `monitoring`, `serves` and the notices `file-work`, `copy-work`,
+ *  `ingest-work`): its answers, and which one throws instead (`throws`).
+ *  @typedef {Object} OwnerAnswers
+ *  @property {Answer} [due]
+ *  @property {Answer} [wake]
+ *  @property {Answer} [tick]
+ *  @property {Answer} [configured]
+ *  @property {AnswerPart} [throws] */
+/** What a test sets, by consumer name. @typedef {{[consumer: string]: OwnerAnswers}} OwnerSet */
+/** One argument a stand-in's service was called with. @typedef {Handed | TickRank | RankNamed | undefined} CallArg */
+/** One call made to a stand-in: `owner.method` and its arguments. @typedef {[method: string, ...args: CallArg[]]} OwnerCall */
+
+/** A service asked at `now`. @typedef {(now: number) => unknown} AskAt */
+/** A service asked at `now` as instant text (answers R17, inquiry R57). @typedef {(now: string) => unknown} AskAtText */
+/** A service whose answer is a promise, asked at `now`. @typedef {(now: number) => Promise<unknown>} TickAt */
+/** A batch-bounded service, given the rank with its `now` (R10). @typedef {(now: number, rank: TickRank | undefined) =>
+ *  Promise<unknown>} RankedTickAt */
+/** A notice an owner tells its listeners (file-safety R40, case-carriage R17, calculations R14): its instant, and the
+ *  batch where file-safety names one. @typedef {{readonly at: number | string | null, readonly batch?: string}} WorkNotice */
+/** A listener the scheduler registers with an owner's notice: it arms, answering the alarm's instant, or null inside a
+ *  firing. @typedef {(notice: WorkNotice) => Promise<number | null> | null} WorkListener */
+/** A notice's registration: the module's name and its listener. @typedef {(module: string, fn: WorkListener) => unknown} OnWork */
+
+/** retrieval R22, R51's stand-in. @typedef {{sweepWake: AskAt, sweepSelections: () => unknown}} RetrievalStandIn */
+/** monitoring R19, R20, R34, R35, R50's stand-in (K259).
+ *  @typedef {Object} MonitoringStandIn
+ *  @property {() => unknown} configured
+ *  @property {AskAt} archiveDue
+ *  @property {AskAt} archiveWake
+ *  @property {RankedTickAt} archiveTick
+ *  @property {AskAt} cadenceDue
+ *  @property {AskAt} cadenceWake
+ *  @property {RankedTickAt} cadenceTick
+ *  @property {AskAt} deadlineRecheckDue
+ *  @property {AskAt} deadlineRecheckWake
+ *  @property {TickAt} deadlineRecheck */
+/** link-sweep R4's stand-in. @typedef {{sweepDue: AskAt, sweepWake: AskAt, sweepTick: RankedTickAt}} LinkSweepStandIn */
+/** connections R18's stand-in. @typedef {{wake: AskAt, sweep: () => unknown}} ConnectionsStandIn */
+/** progressions R17's answer as its stand-in gives it: the next deadline as a test sets it.
+ *  @typedef {{overdue_count: number, next_deadline: unknown, next_deadline_at: null}} OverdueScanAnswer */
+/** progressions R17's stand-in. @typedef {{overdueScan: (now: number) => OverdueScanAnswer}} ProgressionsStandIn */
+/** ai-runs R15, R16's stand-in.
+ *  @typedef {{reapDue: AskAt, reapWake: AskAt, reap: AskAt, wakeDue: AskAt, wakeWake: AskAt, wake: TickAt}} AiRunsStandIn */
+/** capture-requests R11, R37's stand-in. @typedef {{drainPending: () => unknown, drainIntervalMs: () => unknown,
+ *  drain: (a: DrainArgs) => Promise<unknown>}} CaptureRequestsStandIn */
+/** calibration R9's stand-in. @typedef {{calibrationDue: AskAt, calibrationWake: (now: number, grace: number) => unknown,
+ *  calibrationTick: AskAt}} CalibrationStandIn */
+/** bias R33, R41's stand-in. @typedef {{biasDebtDue: AskAt, biasDebtWake: AskAt, biasDebtSweep: RankedTickAt}} BiasStandIn */
+/** intent R17, R27's stand-in, and its `servesOf` (R10's rank). @typedef {{ageDue: AskAt, ageWake: AskAt, ageSurfaced: TickAt,
+ *  servesOf: (named: RankNamed) => unknown}} IntentStandIn */
+/** reevaluation R25's stand-in. @typedef {{noticeSweepDue: AskAt, noticeSweepWake: AskAt, noticeSweep: AskAt}} ReevaluationStandIn */
+/** network-notices R12, R14, R15, R17's stand-in. @typedef {{sealDue: AskAt, sealWake: AskAt, sealTick: TickAt,
+ *  attestDue: AskAt, attestWake: AskAt, attestTick: TickAt}} NetworkNoticesStandIn */
+/** following R12, R13's stand-in. @typedef {{followDue: AskAt, followWake: AskAt, followTick: RankedTickAt}} FollowingStandIn */
+/** duties R13's stand-in. @typedef {{recordTransitions: (a: TransitionArgs) => unknown}} DutiesStandIn */
+/** people R23's stand-in. @typedef {{evaluateChecks: (a: PlainArgs) => unknown}} PeopleStandIn */
+/** money-checks R6's stand-in. @typedef {{runDetectors: (a: DetectorArgs) => unknown}} MoneyChecksStandIn */
+/** answers R17's stand-in, told `now` as instant text.
+ *  @typedef {{standingDue: AskAtText, standingWake: AskAtText, standingTick: (now: string) => Promise<unknown>}} AnswersStandIn */
+/** publish-schedule R2's stand-in, `publishDue` told `now` as instant text.
+ *  @typedef {{publishWake: () => unknown, publishDue: (now: string) => Promise<unknown>}} PublishScheduleStandIn */
+/** question-explorer R1's stand-in. @typedef {{exploreDue: AskAt, exploreWake: AskAt, exploreTick: TickAt}} QuestionExplorerStandIn */
+/** file-safety R4, R12, R35, R36, R39, R40, R41's stand-in, with the listeners its notice keeps.
+ *  @typedef {Object} FileSafetyStandIn
+ *  @property {WorkListener[]} listeners
+ *  @property {AskAt} scanWake
+ *  @property {AskAt} renderWake
+ *  @property {AskAt} deeperWake
+ *  @property {AskAt} forwardWake
+ *  @property {AskAt} reputationWake
+ *  @property {(a: PlainArgs) => Promise<unknown>} refreshReputationLists
+ *  @property {OnWork} onFileWork
+ *  @property {(a: PlainArgs) => Promise<unknown>} scanBatch
+ *  @property {(a: PlainArgs) => Promise<unknown>} renderBatch
+ *  @property {(a: PlainArgs) => Promise<unknown>} deeperBatch
+ *  @property {(a: PlainArgs) => Promise<unknown>} forwardSecurityCounts */
+/** case-carriage R15, R17's stand-in, with the listeners its notice keeps. @typedef {{listeners: WorkListener[],
+ *  copyWake: AskAt, copyBatch: (a: PlainArgs) => Promise<unknown>, onCopyWork: OnWork}} CaseCarriageStandIn */
+/** calculations R14's stand-in (G55), with the listeners its notice keeps. @typedef {{listeners: WorkListener[],
+ *  ingestDue: AskAt, ingestWake: AskAt, ingestTick: TickAt, onIngestWork: OnWork}} CalculationsStandIn */
+/** inquiry R57's stand-in, told `now` as instant text.
+ *  @typedef {{datedWaitsDue: AskAtText, datedWaitsWake: AskAtText, datedWaitsTick: AskAtText}} InquiryStandIn */
+/** The owners' stand-ins, by owner. Each is shaped as its owner's services the scheduler calls, and none is its owner's
+ *  instance (each owner's kind is its class).
+ *  @typedef {Object} OwnerStandIns
+ *  @property {RetrievalStandIn} retrieval
+ *  @property {MonitoringStandIn} monitoring
+ *  @property {LinkSweepStandIn} linkSweep
+ *  @property {ConnectionsStandIn} connections
+ *  @property {ProgressionsStandIn} progressions
+ *  @property {AiRunsStandIn} aiRuns
+ *  @property {CaptureRequestsStandIn} captureRequests
+ *  @property {CalibrationStandIn} calibration
+ *  @property {BiasStandIn} bias
+ *  @property {IntentStandIn} intent
+ *  @property {ReevaluationStandIn} reevaluation
+ *  @property {NetworkNoticesStandIn} networkNotices
+ *  @property {FollowingStandIn} following
+ *  @property {DutiesStandIn} duties
+ *  @property {PeopleStandIn} people
+ *  @property {MoneyChecksStandIn} moneyChecks
+ *  @property {AnswersStandIn} answers
+ *  @property {PublishScheduleStandIn} publishSchedule
+ *  @property {QuestionExplorerStandIn} questionExplorer
+ *  @property {FileSafetyStandIn} fileSafety
+ *  @property {CaseCarriageStandIn} caseCarriage
+ *  @property {CalculationsStandIn} calculations
+ *  @property {InquiryStandIn} inquiry */
+/** Any one owner's stand-in. @typedef {RetrievalStandIn | MonitoringStandIn | LinkSweepStandIn | ConnectionsStandIn
+ *  | ProgressionsStandIn | AiRunsStandIn | CaptureRequestsStandIn | CalibrationStandIn | BiasStandIn | IntentStandIn
+ *  | ReevaluationStandIn | NetworkNoticesStandIn | FollowingStandIn | DutiesStandIn | PeopleStandIn | MoneyChecksStandIn
+ *  | AnswersStandIn | PublishScheduleStandIn | QuestionExplorerStandIn | FileSafetyStandIn | CaseCarriageStandIn
+ *  | CalculationsStandIn | InquiryStandIn} OwnerStandIn */
+/** The owners as the scheduler is handed them, each a function answering its stand-in, by owner.
+ *  @typedef {{[owner: string]: () => OwnerStandIn}} OwnerFns */
+/** What `owners` answers: the calls made, the stand-ins by owner, and the functions answering them.
+ *  @typedef {{calls: OwnerCall[], o: OwnerStandIns, of: OwnerFns}} OwnersDouble */
+/** Which owners a world includes beyond the rest (`daily`, `files`, `copies`, `explore`, `ingest`), the group's time
+ *  zone (`zone`), and a storage double in place of a fresh one (`st`).
+ *  @typedef {{daily?: boolean, files?: boolean, copies?: boolean, explore?: boolean, ingest?: boolean,
+ *  zone?: string | null, st?: StorageDouble | null}} WorldOptions */
+/** A world: the scheduler, its storage double, the calls made to its owners' stand-ins, the stand-ins, and what the test
+ *  set, as it was handed. @typedef {{s: Scheduler, st: StorageDouble, calls: OwnerCall[], o: OwnerStandIns,
+ *  set: OwnerSet | null}} World */
+/** What a counting consumer answers when a test sets it: its due and wake as an instant or none or a function of `now`,
+ *  its tick as data or a function of `now` and the rank. @typedef {{key?: string, due?: Instant | WhenFn,
+ *  wake?: Instant | WhenFn, tick?: AnswerValue | ((now: number, rank: TickRank | undefined) => unknown)}} ConsumerAnswers */
+/** A registered consumer answering what it is told, and counting its asks: its ticks (each `[now, rank]`), dues and wakes.
+ *  @typedef {Object} CountingConsumer
+ *  @property {string} name
+ *  @property {string} [key]
+ *  @property {[number, TickRank | undefined][]} ticks
+ *  @property {number} dues
+ *  @property {number} wakes
+ *  @property {WhenFn} due
+ *  @property {WhenFn} wake
+ *  @property {TickFn} tick */
+/** A test's context, as `pinNow` uses it: its mock, replacing the clock's `now`.
+ *  @typedef {{mock: {method: (object: DateConstructor, methodName: "now", implementation: () => number) => unknown}}} ClockContext */
+
+/** A notice's registration answer's `ok`, as a test set it: undefined where the answer has no members to read (null and
+ *  the other scalars), as reading `ok` of them gives. @param {unknown} r @returns {unknown} */
+const okOf = (r) => ((typeof r === "object" || typeof r === "function") && r !== null && "ok" in r ? r.ok : undefined);
 
 /* What each owner answers when a test sets nothing, taken from the owner's own code: monitoring's ticks over an empty world,
    file-safety's five batches on an empty store, duties' finished pass over an empty record. Cloned at every answer. */
 const monitoringIdle = monitoringWorld();
 const MONITORING = { archiveTick: await monitoringIdle.m.archiveTick(MONITORING_NOW, null), cadenceTick: await monitoringIdle.m.cadenceTick(MONITORING_NOW, null),
                      deadlineRecheck: await monitoringIdle.m.deadlineRecheck(MONITORING_NOW) };
+/** @type {{scan: unknown, render: unknown, deeper: unknown, forward: unknown, refresh: unknown}} file-safety's answers, read whole */
 const FILE_IDLE = await batchTickAnswers();
 const DUTIES_IDLE = recordTransitionsAnswers().empty;
 
+/** A fresh storage double, holding no alarm and no value. @returns {StorageDouble} */
 export function storage() {
-  const kv = new Map();
-  const beat = new Map();
+  /** @type {Map<string, unknown>} */
+  const kv = new Map([]);
+  /** @type {Map<string, unknown>} */
+  const beat = new Map([]);
+  /** @type {StorageCall[]} */
   const log = [];
+  /** @type {number | null} */
   let alarm = null;
   return {
     log, kv,
@@ -34,16 +225,22 @@ export function storage() {
 }
 
 /** Owners whose due, wake and tick answer the values in `set` (by consumer name: `{due, wake, tick, throws}`), and
- *  record each call in `calls` as `[owner.method, ...args]`. A consumer with no entry is idle: due and wake null. */
+ *  record each call in `calls` as `[owner.method, ...args]`. A consumer with no entry is idle: due and wake null.
+ *  @param {OwnerSet} [set] @returns {OwnersDouble} */
 export function owners(set = {}) {
+  /** @type {OwnerCall[]} */
   const calls = [];
+  /** @param {string} name @param {AnswerPart} what @param {Handed} now @param {unknown} [dflt] @returns {unknown} */
   const v = (name, what, now, dflt = null) => {
+    /** @type {OwnerAnswers} */
     const s = set[name] || {};
     if (s.throws === what) throw new Error(`${name} ${what} broke`);
     const x = s[what];
     return typeof x === "function" ? x(now) : x === undefined ? dflt : x;
   };
+  /** @template T @param {string} m @param {CallArg[]} args @param {T} r @returns {T} */
   const rec = (m, args, r) => { calls.push([m, ...args]); return r; };
+  /** @type {OwnerStandIns} */
   const o = {
     retrieval: { sweepWake: (now) => rec("retrieval.sweepWake", [now], v("selection-sweep", "wake", now)),
                  sweepSelections: () => rec("retrieval.sweepSelections", [], v("selection-sweep", "tick", null, 0)) },
@@ -159,7 +356,7 @@ export function owners(set = {}) {
         { ok: true, refreshed: [], failed: [], skipped: [] })),
       onFileWork(module, fn) {
         const r = v("file-work", "tick", null, { ok: true });
-        if (r && r.ok) this.listeners.push(fn);
+        if (okOf(r)) this.listeners.push(fn);
         return rec("fileSafety.onFileWork", [module], r);
       },
       scanBatch: async (a) => rec("fileSafety.scanBatch", [a], v("file-scan", "tick", a, structuredClone(FILE_IDLE.scan))),
@@ -177,7 +374,7 @@ export function owners(set = {}) {
         { ok: true, copied: 0, clean: 0, public: 0, refused: 0, failed: 0, remaining: 0 })),
       onCopyWork(module, fn) {
         const r = v("copy-work", "tick", null, { ok: true, module });
-        if (r && r.ok) this.listeners.push(fn);
+        if (okOf(r)) this.listeners.push(fn);
         return rec("caseCarriage.onCopyWork", [module], r);
       },
     },
@@ -192,7 +389,7 @@ export function owners(set = {}) {
         { ok: true, ingest: null, state: "ingesting", rows_done: 0, finished: 0 })),
       onIngestWork(module, fn) {
         const r = v("ingest-work", "tick", null, { ok: true, module });
-        if (r && r.ok) this.listeners.push(fn);
+        if (okOf(r)) this.listeners.push(fn);
         return rec("calculations.onIngestWork", [module], r);
       },
     },
@@ -202,29 +399,47 @@ export function owners(set = {}) {
       datedWaitsTick: (now) => rec("inquiry.datedWaitsTick", [now], v("dated-waits", "tick", now, { marked: [] })),
     },
   };
-  return { calls, o, of: Object.fromEntries(Object.entries(o).map(([k, x]) => [k, () => x])) };
+  /* each owner as a function answering its stand-in as made here, in the order above */
+  const { retrieval, monitoring, linkSweep, connections, progressions, aiRuns, captureRequests, calibration, bias, intent,
+          reevaluation, networkNotices, following, duties, people, moneyChecks, answers, publishSchedule, questionExplorer,
+          fileSafety, caseCarriage, calculations, inquiry } = o;
+  /** @type {OwnerFns} */
+  const of = {
+    retrieval: () => retrieval, monitoring: () => monitoring, linkSweep: () => linkSweep, connections: () => connections,
+    progressions: () => progressions, aiRuns: () => aiRuns, captureRequests: () => captureRequests,
+    calibration: () => calibration, bias: () => bias, intent: () => intent, reevaluation: () => reevaluation,
+    networkNotices: () => networkNotices, following: () => following, duties: () => duties, people: () => people,
+    moneyChecks: () => moneyChecks, answers: () => answers, publishSchedule: () => publishSchedule,
+    questionExplorer: () => questionExplorer, fileSafety: () => fileSafety, caseCarriage: () => caseCarriage,
+    calculations: () => calculations, inquiry: () => inquiry,
+  };
+  return { calls, o, of };
 }
 
 /** The owners of R21's three daily consumers, whose due and wake this module holds: a fresh instance wants their
- *  first pass at once, so a world includes them only when a test asks (`daily`), or names one of them in `set`. */
+ *  first pass at once, so a world includes them only when a test asks (`daily`), or names one of them in `set`.
+ *  @type {Readonly<{[consumer: string]: string}>} */
 export const DAILY_OWNERS = Object.freeze({ "duty-transitions": "duties", "interest-checks": "people", "money-detectors": "moneyChecks" });
 
-/** R24's five consumers: a world includes `file-safety` only when a test asks (`files`), or names one of them in `set`. */
+/** R24's five consumers: a world includes `file-safety` only when a test asks (`files`), or names one of them in `set`.
+ *  @type {readonly string[]} */
 export const FILE_CONSUMERS = Object.freeze(["file-scan", "file-render", "file-deeper", "file-forward", "file-reputation"]);
 
-/** R25's consumer: a world includes `case-carriage` only when a test asks (`copies`), or names it in `set`. */
+/** R25's consumer: a world includes `case-carriage` only when a test asks (`copies`), or names it in `set`. @type {string} */
 export const COPY_CONSUMER = "document-copy";
 
-/** R26's consumer: a world includes `question-explorer` only when a test asks (`explore`), or names it in `set`. */
+/** R26's consumer: a world includes `question-explorer` only when a test asks (`explore`), or names it in `set`. @type {string} */
 export const EXPLORE_CONSUMER = "question-explore";
 
-/** G55's consumer: a world includes `calculations` only when a test asks (`ingest`), or names it in `set`. */
+/** G55's consumer: a world includes `calculations` only when a test asks (`ingest`), or names it in `set`. @type {string} */
 export const INGEST_CONSUMER = "ingest";
 
-/** A scheduler over a fresh storage and the owners above; `env` its bindings; `zone` the group's time zone. */
+/** A scheduler over a fresh storage and the owners above; `env` its bindings; `zone` the group's time zone.
+ *  @param {OwnerSet | null} [set] @param {ProbeEnv | null} [env] @param {WorldOptions} [options] @returns {World} */
 export function world(set = {}, env = null, { daily = false, files = false, copies = false, explore = false, ingest = false, zone = null, st = null } = {}) {
   const store = st || storage();
   const w = owners(set || {});
+  /** @type {OwnerFns} */
   const of = { ...w.of };
   for (const [name, owner] of Object.entries(DAILY_OWNERS)) if (!daily && !(set && name in set)) delete of[owner];
   if (!files && !FILE_CONSUMERS.some((n) => set && n in set)) delete of.fileSafety;
@@ -235,20 +450,29 @@ export function world(set = {}, env = null, { daily = false, files = false, copi
   return { s, st: store, calls: w.calls, o: w.o, set };
 }
 
-/** A registered consumer answering what it is told, and counting its ticks. */
+/** A registered consumer answering what it is told, and counting its ticks.
+ *  @param {string} name @param {ConsumerAnswers} [answers] @returns {CountingConsumer} */
 export function consumer(name, { key, due = null, wake = null, tick = null } = {}) {
-  const c = { name, ticks: [], dues: 0, wakes: 0 };
-  if (key !== undefined) c.key = key;
-  c.due = (now) => { c.dues++; return typeof due === "function" ? due(now) : due; };
-  c.wake = (now) => { c.wakes++; return typeof wake === "function" ? wake(now) : wake; };
-  c.tick = (now, rank) => { c.ticks.push([now, rank]); return typeof tick === "function" ? tick(now, rank) : tick; };
+  /** @type {CountingConsumer} */
+  const c = { name, ticks: [], dues: 0, wakes: 0, ...(key !== undefined ? { key } : null),
+    due: (now) => { c.dues++; return typeof due === "function" ? due(now) : due; },
+    wake: (now) => { c.wakes++; return typeof wake === "function" ? wake(now) : wake; },
+    tick: (now, rank) => { c.ticks.push([now, rank]); return typeof tick === "function" ? tick(now, rank) : tick; } };
   return c;
 }
 
-/** The storage calls other than the probe seam's value: the alarm calls alone, for a test that nothing else is written. */
+/** The storage calls other than the probe seam's value: the alarm calls alone, for a test that nothing else is written.
+ *  @param {StorageLog} st @returns {StorageCall[]} */
 export const writes = (st) => st.log.filter(([m]) => m === "setAlarm" || m === "deleteAlarm" || m === "put");
+/** @type {number} */
 export const NOW = Date.parse("2026-09-28T12:00:00Z");
 
 /** Pins the real clock at `NOW` for the test `t`, so an `arm` a notice makes (it reads `Date.now()`) sees the fixed instants
- *  these tests seed their alarms and wakes at: an alarm more than a minute behind the clock is spent, not armed (R4, R11). */
+ *  these tests seed their alarms and wakes at: an alarm more than a minute behind the clock is spent, not armed (R4, R11).
+ *  @param {ClockContext} t */
 export function pinNow(t) { t.mock.method(Date, "now", () => NOW); }
+
+/* A stand-in handed where the scheduler states a provider's class (its owners, `hand`, `listenTo`, `schedulerOf`'s host),
+   left unstated: no stand-in can be a class with private fields, and no provider offers a structural kind of its
+   services (ARCH, "A conversion leaves unstated what a provider cannot yet take"). Answers what it is given. */
+export const unstated = (v) => v;

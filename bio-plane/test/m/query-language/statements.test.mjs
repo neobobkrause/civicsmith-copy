@@ -6,9 +6,23 @@ import { compile, cachedNotes, viewerPredicate, GATE_MARK, FIELDS, MEANING, PROV
          RANK_ATOMS_MAX } from "../../../src/query.mjs";
 import * as membership from "../../../src/membership/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
+/** @import { CompileArgs } from "../../../src/query.mjs" */
+/** @import { Ran } from "./fixture.mjs" */
 
 const V = "class:member";
+/** @param {ReadonlyArray<unknown>} a */
 const sorted = (a) => [...a].sort();
+/** The rows a shape read, which the test goes on to read. @param {Ran} ran */
+const rowsOf = (ran) => {
+  if (ran.rows === null) assert.fail("the shape answered no statement");
+  return ran.rows;
+};
+/** The first row a shape read, which the test goes on to read. @param {Ran} ran */
+const firstOf = (ran) => {
+  const first = rowsOf(ran)[0];
+  if (first === undefined) assert.fail("the shape read no row");
+  return first;
+};
 
 /* Every shape of every arm, for the walks below. */
 const QUERIES = ["", "water", "water -main state:open", "leg:hunch", "resolves:>=B", "concerns:ENT-1",
@@ -18,8 +32,10 @@ const ROWS = [null, "leg", "resolves", "concerns", "content", "passage"];
 
 test("R7 no member input enters a statement's text: for every value a member can type, the SQL is byte-identical and only args move", () => {
   const hostile = ["x'); DROP TABLE bundles; --", "'; SELECT 1; --", "a\u0000b", "*/ 1=1 /*", "é‮ö", "' OR 1=1 --"];
+  /** @param {string} q @param {string | null} rows @returns {[string, string][]} */
   const shapes = (q, rows) => everyStatement(compile({ q, viewer: V, rows, facets: ["type", "state"] }))
     .map(([k, s]) => [k, s.sql]);
+  /** @type {Array<(v: string) => [string, string]>} */
   const templates = [
     (v) => ["plain", `"${v}"`], (v) => ["text", `text:"${v}"`], (v) => ["title", `title:"${v}"`],
     (v) => ["state", `state:"${v}"`], (v) => ["cmp", `created:>"${v}"`], (v) => ["fm", `fm:a.b="${v}"`],
@@ -111,12 +127,15 @@ test("R11 relevance is over the rows the viewer may see, only the order is publi
   /* D54 (membership R43): the projects are hidden, so an administrator neither invited nor joined, the founder
      included, is as blind to them as ann, and the same rule holds for each. */
   w.member("erin", "admin");
+  /** @type {CompileArgs} */
   const ann = { q: "water budget", viewer: "member:ann", implicitOp: "or" };
   const viewers = ["member:ann", "admin", "member:erin"];
-  const before = Object.fromEntries(viewers.map((v) => [v, w.run({ ...ann, viewer: v }).rows]));
+  const before = Object.fromEntries(viewers.map((v) => [v, rowsOf(w.run({ ...ann, viewer: v }))]));
   for (const v of viewers) {
-    assert.ok(!before[v].some((r) => r.bundle_id === "P1"), v);
-    assert.ok(!before[v].some((r) => "score" in r), "no score is published");
+    const seen = before[v];
+    if (seen === undefined) assert.fail(v);
+    assert.ok(!seen.some((r) => r.bundle_id === "P1"), v);
+    assert.ok(!seen.some((r) => "score" in r), "no score is published");
     assert.deepEqual(before[v], before["member:ann"], `${v} sees what ann sees`);
   }
   w.revise("P1", { body: "budget ".repeat(40) });
@@ -128,15 +147,15 @@ test("R11 relevance is over the rows the viewer may see, only the order is publi
   w.revise("P2", { body: "budget" });
   for (const v of viewers) assert.deepEqual(w.run({ ...ann, viewer: v }, "ids").rows, ids[v], v);
   /* Seen by a viewer who may see the projects, the order does move: the formula reads the viewer's rows. */
-  const all = w.run({ ...ann, viewer: V }).rows.map((r) => r.bundle_id);
+  const all = rowsOf(w.run({ ...ann, viewer: V })).map((r) => r.bundle_id);
   assert.ok(all.includes("P1"));
   /* The control: P1 set discoverable is seen by the administrators (and still not by ann), and moves their order. */
   w.sight("P1", "discoverable");
   for (const v of ["admin", "member:erin"]) {
-    const got = w.run({ ...ann, viewer: v }).rows.map((r) => r.bundle_id);
+    const got = rowsOf(w.run({ ...ann, viewer: v })).map((r) => r.bundle_id);
     assert.ok(got.includes("P1") && !got.includes("P2") && !got.includes("P3"), `${v}: ${got}`);
   }
-  assert.ok(!w.run(ann).rows.some((r) => r.bundle_id === "P1"), "a member who is no administrator: unchanged");
+  assert.ok(!rowsOf(w.run(ann)).some((r) => r.bundle_id === "P1"), "a member who is no administrator: unchanged");
   const many = compile({ q: "a b c d e f g h i", viewer: V });
   assert.ok(many.warnings.includes(word("query.relevance_weighs_terms", { all_terms: 9, rank_atoms_max: RANK_ATOMS_MAX })));
   assert.deepEqual(compile({ q: "a b c d e f g h", viewer: V }).warnings, []);
@@ -146,25 +165,35 @@ test("R11 relevance is over the rows the viewer may see, only the order is publi
 });
 
 test("R12 bounds, each published as applied after clamping", () => {
+  /** @param {unknown} limit */
   const lim = (limit) => compile({ q: "", viewer: V, limit }).limit;
   assert.equal(LIMIT_DEFAULT, 50); assert.equal(LIMIT_MAX, 500); assert.equal(IDS_MAX, 50000);
   assert.deepEqual([lim(undefined), lim(0), lim(-4), lim(1), lim(499.9), lim(9999), lim("x")], [50, 50, 1, 1, 499, 500, 50]);
+  /** @param {unknown} offset */
   const off = (offset) => compile({ q: "", viewer: V, offset }).offset;
   assert.deepEqual([off(-3), off(0), off(7.8), off("x")], [0, 0, 7, 0]);
   const p = compile({ q: "", viewer: V, limit: 3, offset: 4 });
   assert.deepEqual(p.statements.page().args.slice(-2), [3, 4]);
   assert.equal(p.statements.ids().args.at(-1), IDS_MAX);
   assert.equal(p.statements.snapshot().args.at(-1), IDS_MAX);
-  const m = (rowLimit, rowOffset) => compile({ q: "", viewer: V, rows: "leg", rowLimit, rowOffset }).meaning;
+  /** @param {unknown} [rowLimit] @param {unknown} [rowOffset] */
+  const m = (rowLimit, rowOffset) => {
+    const meaning = compile({ q: "", viewer: V, rows: "leg", rowLimit, rowOffset }).meaning;
+    if (meaning === null) assert.fail("rows=leg plans its rows");
+    return meaning;
+  };
   assert.equal(MEANING_LIMIT_DEFAULT, 200); assert.equal(MEANING_LIMIT_MAX, 1000);
   assert.deepEqual([m().limit, m(0).limit, m(-1).limit, m(5000).limit, m(10, -2).offset, m(10, 3).offset], [200, 200, 1, 1000, 0, 3]);
-  assert.deepEqual(compile({ q: "", viewer: V, rows: "leg", rowLimit: 9, rowOffset: 2 }).statements.meaning().args.slice(-2), [9, 2]);
+  const legs = compile({ q: "", viewer: V, rows: "leg", rowLimit: 9, rowOffset: 2 }).statements.meaning();
+  if (legs === null) assert.fail("rows=leg answers a statement");
+  assert.deepEqual(legs.args.slice(-2), [9, 2]);
   /* snippet length: 4–64 tokens, 12 by default. */
+  /** @param {unknown} snippetChars */
   const snip = (snippetChars) => compile({ q: "water", viewer: V, snippetChars }).statements.page().args.find((a) => typeof a === "number");
   assert.deepEqual([snip(undefined), snip(1), snip(100), snip(20.7), snip("x"), snip(null)], [12, 4, 64, 20, 12, 4]);
   const w = world();
   for (let i = 0; i < 12; i++) w.bundle(`B${String(i).padStart(2, "0")}`, { body: "water" });
-  assert.equal(w.run({ q: "water", viewer: V, limit: 5, offset: 10 }).rows.length, 2);
+  assert.equal(rowsOf(w.run({ q: "water", viewer: V, limit: 5, offset: 10 })).length, 2);
 });
 
 test("R14 the bundle-grain shapes: page, count, ids, snapshot, facets and facetScan; ids is an arm; any number of arms compiles", () => {
@@ -172,24 +201,34 @@ test("R14 the bundle-grain shapes: page, count, ids, snapshot, facets and facetS
   w.bundle("A", { body: "water", current_state: "open", criticality: "high", bundle_sha: "s1" });
   w.bundle("B", { body: "water", current_state: "open", criticality: null, bundle_sha: "s2" });
   w.bundle("C", { body: "dry", current_state: "closed", criticality: "low", bundle_sha: "s3" });
-  const page = w.run({ q: "", viewer: V }).rows;
-  assert.deepEqual(Object.keys(page[0]), [...PROVENANCE_COLS, "snippet", "snippet_from", "snippet_unit"], "R33 adds snippet_from and R34 snippet_unit, always columns");
+  const page = rowsOf(w.run({ q: "", viewer: V }));
+  const first = page[0];
+  if (first === undefined) assert.fail("the page read no row");
+  assert.deepEqual(Object.keys(first), [...PROVENANCE_COLS, "snippet", "snippet_from", "snippet_unit"], "R33 adds snippet_from and R34 snippet_unit, always columns");
   assert.ok(page.every((r) => r.snippet === null && r.snippet_from === null), "null when there is no term");
-  const hit = w.run({ q: "water", viewer: V }).rows;
-  assert.ok(hit.every((r) => /\u0001water\u0002/.test(r.snippet)));
+  const hit = rowsOf(w.run({ q: "water", viewer: V }));
+  assert.ok(hit.every((r) => /\u0001water\u0002/.test(String(r.snippet))));
   assert.deepEqual(w.run({ q: "water", viewer: V }, "count").rows, [{ n: 2 }]);
-  assert.deepEqual(w.run({ q: "water", viewer: V }, "ids").rows.map((r) => r.bundle_id), hit.map((r) => r.bundle_id));
+  assert.deepEqual(rowsOf(w.run({ q: "water", viewer: V }, "ids")).map((r) => r.bundle_id), hit.map((r) => r.bundle_id));
   assert.deepEqual(w.run({ q: "", viewer: V }, "snapshot").rows, [{ bundle_id: "C", bundle_sha: "s3" },
     { bundle_id: "B", bundle_sha: "s2" }, { bundle_id: "A", bundle_sha: "s1" }]);
   /* facets: the requested ones (fields only) or DEFAULT_FACETS; both forms count alike, nulls excluded. */
   assert.deepEqual(compile({ q: "", viewer: V }).facetFields, DEFAULT_FACETS);
+  /** @type {CompileArgs} */
   const req = { q: "", viewer: V, facets: ["state", "criticality", "nope", "leg"] };
   assert.deepEqual(compile(req).facetFields, ["state", "criticality"]);
-  const grouped = w.run(req, "facets").rows.map((r) => `${r.field}=${r.value}:${r.n}`).sort();
-  const plan = compile(req), scan = w.all(plan.statements.facetScan()), tally = [];
+  const grouped = rowsOf(w.run(req, "facets")).map((r) => `${r.field}=${r.value}:${r.n}`).sort();
+  const plan = compile(req), scanned = plan.statements.facetScan();
+  if (scanned === null) assert.fail("the facets are counted");
+  /** @type {string[]} */
+  const tally = [];
+  const scan = w.all(scanned);
   plan.facetFields.forEach((f, i) => {
-    const col = plan.facetCols[i], counts = {};
-    for (const r of scan) if (r[col] !== null) counts[r[col]] = (counts[r[col]] || 0) + 1;
+    const col = plan.facetCols[i];
+    if (col === undefined) assert.fail(`a column for ${f}`);
+    /** @type {Record<string, number>} a value's count, by the value as a key holds it */
+    const counts = {};
+    for (const r of scan) if (r[col] !== null) counts[String(r[col])] = (counts[String(r[col])] || 0) + 1;
     for (const [v, n] of Object.entries(counts)) tally.push(`${f}=${v}:${n}`);
   });
   assert.deepEqual(grouped, tally.sort());
@@ -198,10 +237,10 @@ test("R14 the bundle-grain shapes: page, count, ids, snapshot, facets and facetS
   assert.deepEqual(sorted(w.ids({ q: "water", viewer: V, ids: ["A", "C"] })), ["A"]);
   assert.equal(compile({ q: "", viewer: V, ids: ["A"] }).restricted, true);
   /* any number of arms */
-  const q = Array.from({ length: 23 }, (_, i) => `-state:s${i}`).join(" ") + " " +
+  const q = Array.from({ length: 23 }, /** @param {unknown} _ @param {number} i */ (_, i) => `-state:s${i}`).join(" ") + " " +
             Array.from({ length: 11 }, () => "(water OR state:open)").join(" ");
   assert.deepEqual(sorted(w.ids({ q, viewer: V })), ["A", "B"]);
-  assert.deepEqual(sorted(w.ids({ q: Array.from({ length: 30 }, (_, i) => `state:x${i}`).join(" OR ") + " OR water", viewer: V })), ["A", "B"]);
+  assert.deepEqual(sorted(w.ids({ q: Array.from({ length: 30 }, /** @param {unknown} _ @param {number} i */ (_, i) => `state:x${i}`).join(" OR ") + " OR water", viewer: V })), ["A", "B"]);
 });
 
 function meaningWorld() {
@@ -223,17 +262,21 @@ function meaningWorld() {
 test("R15 rows=<arm>: the whole meaning set of each bundle in scope, the gate on the owner and on every named bundle, counted alike", () => {
   const w = meaningWorld();
   const r = w.run({ q: "leg:hunch", viewer: "member:ann", rows: "leg" }, "meaning");
-  assert.deepEqual(r.rows.map((x) => `${x.bundle_id}/${x.ord}`), ["Q1/0", "Q1/1", "Q1/2", "Q1/3", "Q1/4", "Q2/1"],
+  assert.deepEqual(rowsOf(r).map((x) => `${x.bundle_id}/${x.ord}`), ["Q1/0", "Q1/1", "Q1/2", "Q1/3", "Q1/4", "Q2/1"],
     "every leg of Q1, not only the hunch leg; Q2's leg naming the hidden project is absent; PR's legs are absent");
-  assert.deepEqual(r.rows.map((x) => x.target_id_present), [1, 1, 1, 1, 0, 1], "a row naming nothing is returned, flagged");
-  assert.deepEqual(Object.keys(r.rows[0]), ["bundle_id", "bundle_type", ...MEANING.leg.row, ...MEANING.leg.rowJoin.cols,
+  assert.deepEqual(rowsOf(r).map((x) => x.target_id_present), [1, 1, 1, 1, 0, 1], "a row naming nothing is returned, flagged");
+  const leg = MEANING.leg;
+  if (leg === undefined || leg.rowJoin === undefined) assert.fail("the leg arm joins its target");
+  assert.deepEqual(Object.keys(firstOf(r)), ["bundle_id", "bundle_type", ...leg.row, ...leg.rowJoin.cols,
     "target_id_present"]);
   assert.deepEqual(w.run({ q: "leg:hunch", viewer: "member:ann", rows: "leg" }, "meaning", { mode: "count" }).rows, [{ n: 6 }]);
   /* D54 (membership R43): PR is hidden, so the founder and an administrator neither invited nor joined answer as ann
      does, on the owner and on the named bundle; invited, or with PR discoverable, an administrator has it whole. */
   w.member("erin", "admin"); w.member("fay", "admin");
   w.participate("PR", "fay", "invited");
-  const legsOf = (viewer) => w.run({ q: "leg:hunch", viewer, rows: "leg" }, "meaning").rows.map((x) => `${x.bundle_id}/${x.ord}`);
+  /** @param {string} viewer */
+  const legsOf = (viewer) => rowsOf(w.run({ q: "leg:hunch", viewer, rows: "leg" }, "meaning")).map((x) => `${x.bundle_id}/${x.ord}`);
+  /** @param {string} viewer */
   const countOf = (viewer) => w.run({ q: "leg:hunch", viewer, rows: "leg" }, "meaning", { mode: "count" }).rows;
   const hidden = ["Q1/0", "Q1/1", "Q1/2", "Q1/3", "Q1/4", "Q2/1"];
   const whole = ["PR/0", "Q1/0", "Q1/1", "Q1/2", "Q1/3", "Q1/4", "Q2/0", "Q2/1"];
@@ -249,24 +292,27 @@ test("R15 rows=<arm>: the whole meaning set of each bundle in scope, the gate on
   }
   assert.deepEqual(legsOf("member:ann"), hidden, "a member who is no administrator: unchanged");
   const all = w.run({ q: "", viewer: V, rows: "leg" }, "meaning");
-  assert.deepEqual(all.rows.map((x) => `${x.bundle_id}/${x.ord}`),
+  assert.deepEqual(rowsOf(all).map((x) => `${x.bundle_id}/${x.ord}`),
     ["PR/0", "Q1/0", "Q1/1", "Q1/2", "Q1/3", "Q1/4", "Q2/0", "Q2/1"], "ordered by the bundle, then the arm's identity");
   assert.equal(compile({ q: "", viewer: V, rows: "nope" }).statements.meaning(), null);
   /* rows=passage: the units matching the passage: terms (their OR), with the current content row at that extent. */
   const p = world();
   p.bundle("D", { type: "information" });
+  /** @param {number} seq @param {string} text */
   const unit = (seq, text) => p.insert("capture_text", { capture_sha: "s", bundle_id: "D", extent_kind: "pdf-page",
     extent: `{"page":${seq}}`, ref: `p${seq}`, seq, text, chain_kind: "ocr" });
   unit(0, "culvert failed"); unit(1, "budget shortfall"); unit(2, "nothing here");
   p.insert("content", { content_id: "old", capture_sha: "s", bundle_id: "D", extent_kind: "pdf-page", extent: '{"page":0}', stale: 1, at: "1" });
   p.insert("content", { content_id: "cur", capture_sha: "s", bundle_id: "D", extent_kind: "pdf-page", extent: '{"page":0}', stale: 0, at: "2" });
   const pr = p.run({ q: "passage:culvert passage:budget", viewer: V, rows: "passage" }, "meaning");
-  assert.deepEqual(pr.rows.map((x) => [x.ref, x.content_id]), [["p0", "cur"], ["p1", null]]);
-  assert.ok(pr.rows.every((x) => /\u0001/.test(x.snippet)));
+  assert.deepEqual(rowsOf(pr).map((x) => [x.ref, x.content_id]), [["p0", "cur"], ["p1", null]]);
+  assert.ok(rowsOf(pr).every((x) => /\u0001/.test(String(x.snippet))));
+  assert.ok(pr.plan.meaning !== null);
   assert.equal(pr.plan.meaning.matched, true);
   assert.deepEqual(p.run({ q: "passage:culvert passage:budget", viewer: V, rows: "passage" }, "meaning", { mode: "count" }).rows, [{ n: 2 }]);
   const none = p.run({ q: "", viewer: V, rows: "passage" }, "meaning");
-  assert.deepEqual(none.rows.map((x) => [x.ref, x.snippet]), [["p0", null], ["p1", null], ["p2", null]]);
+  assert.deepEqual(rowsOf(none).map((x) => [x.ref, x.snippet]), [["p0", null], ["p1", null], ["p2", null]]);
+  assert.ok(none.plan.meaning !== null);
   assert.equal(none.plan.meaning.matched, false);
 });
 
@@ -282,14 +328,17 @@ test("R16 meaning levels and axis take their scope from the query's other arms",
   w.insert("readings", { capture_sha: "s1" });
   w.insert("observation_log", { seq: 1, level: "content", subject_kind: "capture", authority_kind: "extract", subject: "s1", state: "PRESENT" });
   w.insert("observation_log", { seq: 2, level: "content", subject_kind: "capture", authority_kind: "derive", subject: "s1", state: "PRESENT", bound: 5 });
+  /** @type {CompileArgs} */
   const miss = { q: "passage:zebra state:open", viewer: V, rows: "passage" };
   assert.deepEqual(w.run(miss, "meaning", { mode: "rows" }).rows, []);
   assert.deepEqual(w.run(miss, "meaning", { mode: "levels" }).rows, [{ documents: 2, documents_with_rows: 1 }],
     "a miss never empties its own denominator");
-  const axis = w.run(miss, "meaning", { mode: "axis" }).rows;
+  const axis = rowsOf(w.run(miss, "meaning", { mode: "axis" }));
   assert.deepEqual(axis.map((r) => [r.capture_sha, r.extract_state, r.index_state, r.index_bound, r.has_reading]),
     [["s1", "PRESENT", "PRESENT", 5, 1], ["s2", null, null, null, 0]]);
-  assert.equal(compile(miss).statements.meaning({ mode: "axis" }).args.at(-1), MEANING_AXIS_CAP + 1);
+  const axisStatement = compile(miss).statements.meaning({ mode: "axis" });
+  if (axisStatement === null) assert.fail("rows=passage answers the axis");
+  assert.equal(axisStatement.args.at(-1), MEANING_AXIS_CAP + 1);
   assert.equal(MEANING_AXIS_CAP, 500);
   assert.deepEqual(w.run({ q: "state:none passage:zebra", viewer: V, rows: "passage" }, "meaning", { mode: "levels" }).rows,
     [{ documents: 0, documents_with_rows: null }], "a true zero survives");
@@ -297,19 +346,25 @@ test("R16 meaning levels and axis take their scope from the query's other arms",
 
 test("R17 plan.cached names each cached column and route; cachedNotes publishes only routes that ran, in FIELDS order", () => {
   const cachedCols = Object.values(FIELDS).filter((f) => f.asOf).map((f) => f.col);
-  assert.deepEqual(cachedCols, [FIELDS.capture.col, FIELDS.connection.col, FIELDS.due.col, FIELDS.overdue.col]);
+  const { capture, connection, due, overdue } = FIELDS;
+  if (!capture || !connection || !due || !overdue) assert.fail("capture, connection, due and overdue are fields");
+  assert.deepEqual(cachedCols, [capture.col, connection.col, due.col, overdue.col]);
   const p = compile({ q: "-(connection:A OR x)", viewer: V, sort: "capture", facets: ["type"] });
   assert.deepEqual(Object.fromEntries(Object.entries(p.cached).map(([k, s]) => [k, [...s].sort()])),
-    { [FIELDS.connection.col]: ["filter"], [FIELDS.capture.col]: ["sort"] });
+    { [connection.col]: ["filter"], [capture.col]: ["sort"] });
   const d = compile({ q: "", viewer: V });
   assert.deepEqual(Object.fromEntries(Object.entries(d.cached).map(([k, s]) => [k, [...s]])),
-    { [FIELDS.capture.col]: ["facet"], [FIELDS.connection.col]: ["facet"] }, "default facets are a route");
+    { [capture.col]: ["facet"], [connection.col]: ["facet"] }, "default facets are a route");
   const notes = cachedNotes(p.cached, { facets: true, ordered: true });
   assert.deepEqual(notes.map((n) => [n.field, n.via]), [["capture", ["sort"]], ["connection", ["filter"]]]);
   for (const n of notes) {
-    assert.equal(n.as_of, FIELDS[n.field].asOf);
-    assert.equal(n.authority, FIELDS[n.field].authority);
-    assert.ok(n.detail.includes(FIELDS[n.field].why));
+    const field = FIELDS[n.field];
+    if (field === undefined) assert.fail(`${n.field} is a field`);
+    assert.equal(n.as_of, field.asOf);
+    assert.equal(n.authority, field.authority);
+    const why = field.why;
+    if (why === undefined) assert.fail(`${n.field} says why it is cached`);
+    assert.ok(n.detail.includes(why));
   }
   assert.deepEqual(cachedNotes(p.cached, { ordered: false }).map((n) => n.field), ["connection"]);
   assert.deepEqual(cachedNotes(d.cached, { facets: false }), []);
@@ -321,15 +376,18 @@ test("R31 rows=passage reads bare words as passage: words, with the warning; tex
   const w = world();
   w.bundle("D", { type: "information", body: "notes about nothing" });
   w.bundle("E", { type: "information", body: "pothole in the record text" });
+  /** @param {string} b @param {number} seq @param {string} text */
   const unit = (b, seq, text) => w.insert("capture_text", { capture_sha: `s${b}`, bundle_id: b, extent_kind: "pdf-page",
     extent: `{"page":${seq}}`, ref: `${b}p${seq}`, seq, text, chain_kind: "ocr" });
   unit("D", 0, "a pothole on main street"); unit("D", 1, "nothing here"); unit("D", 2, "pothole repairs near the budget");
   unit("E", 0, "unrelated unit");
-  const refs = (o, mode) => w.run({ viewer: V, rows: "passage", ...o }, "meaning", mode ? { mode } : undefined).rows.map((x) => x.ref);
+  /** @param {CompileArgs} o @param {string} [mode] */
+  const refs = (o, mode) => rowsOf(w.run({ viewer: V, rows: "passage", ...o }, "meaning", mode ? { mode } : undefined)).map((x) => x.ref);
   /* the unit has the word, the record's text does not: the ids arm names D */
   const r = w.run({ q: "pothole", ids: ["D"], viewer: V, rows: "passage" }, "meaning");
-  assert.deepEqual(r.rows.map((x) => x.ref), ["Dp0", "Dp2"]);
+  assert.deepEqual(rowsOf(r).map((x) => x.ref), ["Dp0", "Dp2"]);
   assert.ok(r.plan.warnings.includes(WARN));
+  assert.ok(r.plan.meaning !== null);
   assert.equal(r.plan.meaning.matched, true);
   assert.deepEqual(w.run({ q: "pothole", ids: ["D"], viewer: V, rows: "passage" }, "meaning", { mode: "count" }).rows, [{ n: 2 }]);
   /* phrases, prefixes and NEAR groups */
@@ -337,8 +395,8 @@ test("R31 rows=passage reads bare words as passage: words, with the warning; tex
   assert.deepEqual(refs({ q: "pothol*", ids: ["D"] }), ["Dp0", "Dp2"]);
   assert.deepEqual(refs({ q: "NEAR(pothole budget, 5)", ids: ["D"] }), ["Dp2"]);
   /* the scope is what passage: gives: the levels count the document though its record text lacks the word */
-  assert.deepEqual(w.run({ q: "pothole", ids: ["D"], viewer: V, rows: "passage" }, "meaning", { mode: "levels" }).rows[0].documents, 1);
-  assert.deepEqual(w.run({ q: "pothole", viewer: V, rows: "passage" }, "meaning", { mode: "levels" }).rows[0].documents, 2,
+  assert.deepEqual(firstOf(w.run({ q: "pothole", ids: ["D"], viewer: V, rows: "passage" }, "meaning", { mode: "levels" })).documents, 1);
+  assert.deepEqual(firstOf(w.run({ q: "pothole", viewer: V, rows: "passage" }, "meaning", { mode: "levels" })).documents, 2,
     "the denominator is the other arms' scope: the bare word no longer narrows it to E, whose own text holds it");
   /* the AND of the words, as passage: joins them */
   assert.deepEqual(refs({ q: "pothole zebra", ids: ["D"] }), []);
@@ -349,7 +407,7 @@ test("R31 rows=passage reads bare words as passage: words, with the warning; tex
   assert.deepEqual(refs({ q: "text:pothole", ids: ["E"] }).sort(), ["Ep0"], "the record text holds it; every unit in scope is listed");
   /* with a passage: term, no warning and nothing moves */
   const p = w.run({ q: "passage:pothole", ids: ["D"], viewer: V, rows: "passage" }, "meaning");
-  assert.deepEqual(p.rows.map((x) => x.ref), ["Dp0", "Dp2"]);
+  assert.deepEqual(rowsOf(p).map((x) => x.ref), ["Dp0", "Dp2"]);
   assert.ok(!p.plan.warnings.includes(WARN));
   /* a negated word keeps its meaning (it is not a passage term); selectors are unchanged */
   const n = compile({ q: "pothole -zebra", viewer: V, rows: "passage" });
@@ -372,11 +430,13 @@ test("R32 rows=leg ignores bare words, with the warning; text:, negations and se
   w.bundle("T", { type: "information", body: "a target" });
   w.insert("inquiry_basis", { bundle_id: "Q1", ord: 0, target_id: "T", role: "supports" });
   w.insert("inquiry_basis", { bundle_id: "Q2", ord: 0, target_id: "T", role: "supports" });
+  /** @param {CompileArgs} o @param {string} [mode] */
   const run = (o, mode) => w.run({ viewer: V, rows: "leg", ...o }, "meaning", mode ? { mode } : undefined);
-  const ids = (o) => run(o).rows.map((r) => r.bundle_id).sort();
+  /** @param {CompileArgs} o */
+  const ids = (o) => rowsOf(run(o)).map((r) => r.bundle_id).sort();
   /* the question's own text lacks `repaired`, yet its leg is answered, with the warning */
   const r = run({ q: "crosswalk repaired", ids: ["Q1"] });
-  assert.deepEqual(r.rows.map((x) => x.bundle_id), ["Q1"]);
+  assert.deepEqual(rowsOf(r).map((x) => x.bundle_id), ["Q1"]);
   assert.ok(r.plan.warnings.includes(WARN));
   assert.deepEqual(run({ q: "crosswalk repaired", ids: ["Q1"] }, "count").rows, [{ n: 1 }]);
   /* no ids: the words no longer narrow the scope to Q2, whose own text holds them all */
@@ -409,7 +469,7 @@ test("R32 rows=leg ignores bare words, with the warning; text:, negations and se
 test("R14 an ids list binds one variable whatever its count: 5,000 ids answer the ones held, under the plane's variable ceiling", () => {
   const w = world();
   for (const id of ["P1", "P2", "P3"]) w.bundle(id, { body: "water" });
-  const ids = Array.from({ length: 5000 }, (_, i) => `X${i}`);
+  const ids = Array.from({ length: 5000 }, /** @param {unknown} _ @param {number} i */ (_, i) => `X${i}`);
   ids[0] = "P1"; ids[2500] = "P2"; ids[4999] = "P3";
   assert.deepEqual(sorted(w.ids({ q: "", viewer: V, ids })), ["P1", "P2", "P3"]);
   assert.deepEqual(sorted(w.ids({ q: "water", viewer: V, ids })), ["P1", "P2", "P3"]);

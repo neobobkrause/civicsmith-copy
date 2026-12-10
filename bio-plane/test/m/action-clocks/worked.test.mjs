@@ -10,17 +10,34 @@ import assert from "node:assert/strict";
 import { world, V, actionMd } from "./fixture.mjs";
 import * as clocks from "../../../src/action-clocks/index.mjs";
 import { combine } from "../../../../jurisdictions/index.mjs";
+/** @import { View } from "../../../../jurisdictions/types.mjs" */
+/** @import { FrontMap } from "../../../src/record-grammar/frontmatter.mjs" */
+
+/** The value, which the test expects present: a missing one fails the test here, as reading through it would.
+ *  @template T @param {T | null | undefined} v @returns {T} */
+const present = (v) => { assert.ok(v !== null && v !== undefined); return v; };
+/**
+ * A rule as a test writes it, in the profile's form (`jurisdictions` R26), or as the profile holds it (a `Deadline`).
+ * @typedef {{rule: string, applies_to?: string, units?: string, amount?: number, days?: number, count?: string,
+ *            direction?: string, starts?: string, roll?: boolean, closures?: string, computation?: string}} WrittenRule
+ */
 
 const M = V("alice");
-const FIRST = combine(["oakland-alameda"]).view;
-const held = (rule) => FIRST.deadlines.find((d) => d.rule === rule);
+/** @type {View} */
+const FIRST = present(combine(["oakland-alameda"]).view);
+/** @param {string} rule */
+const held = (rule) => present(present(FIRST.deadlines).find((d) => d.rule === rule));
 const SRC = "2026-10-05 time-law";
+/** @param {string} day @param {string} [kind] @returns {FrontMap} */
 const from = (day, kind = "records_request") => ({ action_kind: kind, counterparty: { state: "audience", description: "the public" },
                                                   correspondence: [{ direction: "sent", at: day }] });
+/** @template {WrittenRule} R @param {R} rule @param {string} day @param {View} [view] */
 const count = (rule, day, view = FIRST) => clocks.computeDeadline({ basis: SRC, status: "researched", ...rule }, from(day, rule.applies_to), view);
+/** @template {WrittenRule} R @param {R} rule @param {string} day @param {View} [view] */
 const date = (rule, day, view) => count(rule, day, view).date;
 /* A view whose list `list` lacks the day `day`: the negative control a wrong calendar would give. */
-const without = (list, day) => ({ ...FIRST, holidays: FIRST.holidays.map((h) => (h.list === list ? { ...h, days: h.days.filter((x) => x.date !== day) } : h)) });
+/** @param {string | undefined} list @param {string} day @returns {View} */
+const without = (list, day) => ({ ...FIRST, holidays: present(FIRST.holidays).map((h) => (h.list === list ? { ...h, days: h.days.filter((x) => x.date !== day) } : h)) });
 
 /* CCP §1005(b): 16 court days before the hearing; CCP §12, §12a on the judicial list. */
 const CCP1005 = { rule: "ccp_1005", units: "days", amount: 16, count: "business", direction: "backward", starts: "filed", closures: "judicial" };
@@ -67,7 +84,7 @@ test("R2 worked examples E1, E2 (published and wrong): the statute's day, never 
 test("R2 worked example R1 (official record, Gov. Code §945.6(a)(1)): six months from 2023-11-17 is 2024-05-17; with the roll the profile's rule asks, a 2024 judicial list not held leaves it undetermined, never counted as though that year had no holidays", () => {
   const r1 = { ...held("claim_suit_after_rejection"), starts: "filed" };
   const c = count(r1, "2023-11-17");
-  assert.equal(c.date, null); assert.match(c.why, /2024/);
+  assert.equal(c.date, null); assert.match(present(c.why), /2024/);
   assert.equal(date({ ...r1, roll: false }, "2023-11-17"), "2024-05-17");
   assert.notEqual(date({ ...r1, roll: false }, "2023-11-17"), "2024-05-18");
 });
@@ -75,16 +92,19 @@ test("R2 worked example R1 (official record, Gov. Code §945.6(a)(1)): six month
 test("R2 worked example C1 (OMC 2.20.070(C)): a Monday special meeting's notice is due by noon the Friday before; the 48 business hours are counted from a time, which a ledger day does not hold", () => {
   const monday = { ...held("omc_special_meeting_monday"), starts: "filed" };
   const c = count(monday, "2026-10-19");
-  assert.deepEqual([c.date, c.due.value, c.due.precision], ["2026-10-16", "2026-10-16T12:00", "minute"]);
-  assert.notEqual(c.due.value, "2026-10-16T12:01");
+  const cdue = present(c.due);
+  if (!("value" in cdue)) assert.fail("the due is a date-time, not candidates");
+  assert.deepEqual([c.date, cdue.value, cdue.precision], ["2026-10-16", "2026-10-16T12:00", "minute"]);
+  assert.notEqual(cdue.value, "2026-10-16T12:01");
   /* not a Monday: the rule does not apply. */
   assert.equal(count(monday, "2026-10-20").date, null);
   const hours = count({ ...held("omc_special_meeting_notice"), starts: "filed" }, "2026-10-14");
-  assert.equal(hours.date, null); assert.match(hours.why, /anchor's time/);
+  assert.equal(hours.date, null); assert.match(present(hours.why), /anchor's time/);
 });
 
 test("R2 worked examples O1–O6 and N6 (the City's portal, CPRA §7922.535): 10 calendar days, rolled on the judicial list the law names, the City's practice answered beside it and never as the rule", () => {
   const cpra = held("records_response");
+  /** @param {string} day */
   const due = (day) => count(cpra, day).date;
   assert.equal(due("2026-10-05"), "2026-10-15", "O1");
   assert.notEqual(due("2026-10-05"), "2026-10-14");
@@ -100,18 +120,20 @@ test("R2 worked examples O1–O6 and N6 (the City's portal, CPRA §7922.535): 10
      practice, on its own list, is Fri 09-25, answered labelled as practice. */
   const n6 = count(cpra, "2026-09-15");
   assert.equal(n6.date, "2026-09-28", "N6: the statutory day");
-  assert.deepEqual(n6.observed.map((o) => [o.label, o.closures, o.date]), [["observed practice", "city", "2026-09-25"]], "O6: the practice, beside it");
+  assert.deepEqual(present(n6.observed).map((o) => [o.label, o.closures, o.date]), [["observed practice", "city", "2026-09-25"]], "O6: the practice, beside it");
   /* the extension, computed (C-2): 14 days from day 10 before the roll (09-25 → 10-09) or after it (09-28 → 10-12),
      both kept, since the sources leave it open (K1504 (2)). */
-  assert.deepEqual(n6.extension.due.candidates.map((x) => x.value), ["2026-10-09", "2026-10-12"]);
+  const n6due = present(n6.extension).due;
+  if (!("candidates" in n6due)) assert.fail("the extension's due is uncertain, with candidates");
+  assert.deepEqual(n6due.candidates.map((x) => x.value), ["2026-10-09", "2026-10-12"]);
   /* O1 through the act: an action's sent entry, the proposal labelled and stored. */
   const w = world({ profiles: ["oakland-alameda"] });
   const A = "ACTN-2026-0001-a";
   assert.equal(w.promote(A, actionMd(A, ["counterparty:", "  state: audience", "  description: the public", "action_kind: records_request"])).ok, true);
   w.actions.actionCorrespond({ target: A, direction: "sent", at: "2026-10-05", account: "sent", viewer: M, author: M });
-  const p = w.c.clockPropose({ target: A, rule: "records_response", proposer: M, viewer: M });
-  assert.deepEqual([p.proposal.entry.date, p.proposal.entry.basis_kind], ["2026-10-15", "rule"]);
-  assert.match(p.proposal.entry.basis, /7922\.535\(a\)/);
+  const p = present(w.c.clockPropose({ target: A, rule: "records_response", proposer: M, viewer: M }).proposal);
+  assert.deepEqual([p.entry.date, p.entry.basis_kind], ["2026-10-15", "rule"]);
+  assert.match(p.entry.basis, /7922\.535\(a\)/);
 });
 
 test("R2 worked examples F1–F3 (derived, FOIA 5 U.S.C. §552(a)(6)): 20 working days on the federal list, its 10-day extension", () => {
@@ -121,11 +143,14 @@ test("R2 worked examples F1–F3 (derived, FOIA 5 U.S.C. §552(a)(6)): 20 workin
   assert.equal(f1.date, "2026-11-03");
   assert.equal(date(foia, "2026-10-05", without("federal", "2026-10-12")), "2026-11-02");
   /* F2: the extension, 10 working days more, Veterans Day 11-11 skipped: Wed 2026-11-18. Negative: 11-17. */
-  assert.equal(f1.extension.due.value, "2026-11-18");
-  assert.notEqual(f1.extension.due.value, "2026-11-17");
+  const f1due = present(f1.extension).due;
+  if (!("value" in f1due)) assert.fail("the extension's due is a date-time, not candidates");
+  assert.equal(f1due.value, "2026-11-18");
+  assert.notEqual(f1due.value, "2026-11-17");
   /* F3: from Wed 2026-11-04, Veterans Day and Thanksgiving skipped: Fri 2026-12-04. Negative: 12-03. */
   assert.equal(date(foia, "2026-11-04"), "2026-12-04");
   assert.notEqual(date(foia, "2026-11-04"), "2026-12-03");
   /* every count states the federal list it read (R10); a pure caller reads no confirmation of it (R12). */
-  assert.ok(f1.calendar.years.length && f1.calendar.years.every((y) => y.list === "federal" && y.status === "not_read"));
+  const f1cal = present(f1.calendar);
+  assert.ok(f1cal.years.length && f1cal.years.every((y) => y.list === "federal" && y.status === "not_read"));
 });

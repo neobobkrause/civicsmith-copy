@@ -7,13 +7,28 @@ import assert from "node:assert/strict";
 import { seeded, V, REASON } from "./fixture.mjs";
 import { WORD, HAS } from "./words.mjs";
 import { STANDARDS_CHECKS, REFUSAL_WORDS } from "../../../src/standards/index.mjs";
+/** @import { World } from "./fixture.mjs" */
 
 const PAGE0 = { kind: "pdf-page", page: 0 };
+/** A refusal's content ids, where it names them. @param {object} r @returns {unknown} */
+const contentIdsOf = (r) => ("content_ids" in r ? r.content_ids : undefined);
+/** A refusal's passages of the group's own sending, where it names them. @param {object} r @returns {unknown} */
+const ownSendingOf = (r) => ("own_sending" in r ? r.own_sending : undefined);
+/** A refusal's passages heard, where it names them. @param {object} r @returns {unknown} */
+const asHeardOf = (r) => ("as_heard" in r ? r.as_heard : undefined);
+/** A refusal's translation, where it carries one. @param {object} r @returns {unknown} */
+const translationOf = (r) => ("translation" in r ? r.translation : undefined);
 const LAYER = [{ step: "layer", tier: 1, container: "pdf", cap: null, measured_by: null, calibration: null }];
+/** @type {("COMMITMENT_AS_HEARD" | "COMMITMENT_OWN_LETTER")[]} */
 const RE_WORDED = ["COMMITMENT_AS_HEARD", "COMMITMENT_OWN_LETTER"];
-const commitment = (w, extra = {}) => w.declare({ cite: "MCBC 2024-7", kind: "commitment", issuer: "Marlow County Commission", ...extra });
+/** The commitment these tests declare, before a test's own fields. @type {{readonly [field: string]: unknown}} */
+const COMMITMENT = { cite: "MCBC 2024-7", kind: "commitment", issuer: "Marlow County Commission" };
+/** @template D @param {World<D>} w @param {{readonly [field: string]: unknown}} [extra] @returns {D} */
+const commitment = (w, extra = {}) => w.declare({ ...COMMITMENT, ...extra });
 
 /* A member's firsthand observation (provenance R28, `testify`), and a passage of it minted as content. */
+/** @param {World<unknown> & {readonly prov: {readonly testify: (args: {words: string, observedAt: string, author: string}) => {readonly ok: unknown, readonly capture_sha: string, readonly bundle_id: string}},
+ *   readonly content: {readonly mint: (args: {bundleId: string, captureSha: string, extent: {kind: string, page: number}, mintedBy: string}) => {readonly ok: unknown, readonly content_id: string}}}} w */
 function heard(w) {
   const t = w.prov.testify({ words: "The chair said the commission will publish the audit by June.", observedAt: "2026-09-01", author: V("bob") });
   assert.equal(t.ok, true, JSON.stringify(t).slice(0, 300));
@@ -37,11 +52,12 @@ test("R55 C-112.63 COMMITMENT_AS_HEARD and C-112.64 COMMITMENT_OWN_LETTER transl
 });
 
 test("R55 the control: every other row of the module keeps its own translation (the rest of the refusals' words are the generic fold's, N1116), none of them the two words", () => {
-  const others = Object.keys(STANDARDS_CHECKS).filter((c) => !RE_WORDED.includes(c));
+  const others = Object.entries(STANDARDS_CHECKS).filter(([c]) => !RE_WORDED.some((r) => r === c));
   assert.ok(others.length > 50, "the family's other rows");
-  for (const code of others) {
-    assert.ok(!Object.values(REFUSAL_WORDS).includes(STANDARDS_CHECKS[code].translation), code);
-    assert.match(STANDARDS_CHECKS[code].translation, /\S/, code);
+  for (const [code, row] of others) {
+    assert.ok(row.translation !== undefined, code);
+    assert.ok(!Object.values(REFUSAL_WORDS).includes(row.translation), code);
+    assert.match(row.translation, /\S/, code);
   }
   assert.throws(() => WORD("refusal.NO_SUCH_STANDARD_ROW_NOBODY_REGISTERED"), /UNKNOWN_WORD/);
 });
@@ -50,20 +66,24 @@ test("R55 R52 R53 the refusals answered at the interface carry the list's words:
   const w = seeded();
   const a = heard(w);
   const ours = w.passage("our-confirming-letter"), theirs = w.passage("commission-reply");
-  w.s.registerOwnSendingCheck("actions", ({ captureSha }) => captureSha === ours.capSha);
+  w.s.registerOwnSendingCheck("actions", (/** @type {{captureSha: string}} */ { captureSha }) => captureSha === ours.capSha);
   const before = w.snapshot();
   const asHeard = commitment(w, { text: [a.contentId] });
-  assert.deepEqual([asHeard.ok, asHeard.reason, asHeard.code, asHeard.check, asHeard.translation, asHeard.content_ids],
+  if (asHeard.ok) assert.fail(JSON.stringify(asHeard).slice(0, 300));
+  assert.deepEqual([asHeard.ok, asHeard.reason, asHeard.code, asHeard.check, asHeard.translation, contentIdsOf(asHeard)],
                    [false, "COMMITMENT_AS_HEARD", "COMMITMENT_AS_HEARD", "C-112.63", WORD("refusal.COMMITMENT_AS_HEARD"), [a.contentId]]);
   const own = commitment(w, { text: [a.contentId, ours.contentId] });
-  assert.deepEqual([own.ok, own.reason, own.code, own.check, own.translation, own.own_sending, own.as_heard],
+  if (own.ok) assert.fail(JSON.stringify(own).slice(0, 300));
+  assert.deepEqual([own.ok, own.reason, own.code, own.check, own.translation, ownSendingOf(own), asHeardOf(own)],
                    [false, "COMMITMENT_OWN_LETTER", "COMMITMENT_OWN_LETTER", "C-112.64", WORD("refusal.COMMITMENT_OWN_LETTER"),
                     [ours.contentId], [a.contentId]]);
   /* R10 answers the same words on an adoption */
-  const p = w.s.standardPropose({ cite: "MCBC 2024-7", kind: "commitment", issuer: "Marlow County Commission", text: [a.contentId],
-                                  why: "Said at the meeting.", proposer: V("carol") }).proposal;
+  const proposed = w.s.standardPropose({ cite: "MCBC 2024-7", kind: "commitment", issuer: "Marlow County Commission", text: [a.contentId],
+                                         why: "Said at the meeting.", proposer: V("carol") });
+  if (!proposed.ok) assert.fail(JSON.stringify(proposed).slice(0, 300));
+  const p = proposed.proposal;
   const snap = w.snapshot();
-  assert.equal(w.s.standardAdopt({ proposal: p.id, author: V("bob"), reason: REASON }).translation, WORD("refusal.COMMITMENT_AS_HEARD"));
+  assert.equal(translationOf(w.s.standardAdopt({ proposal: p.id, author: V("bob"), reason: REASON })), WORD("refusal.COMMITMENT_AS_HEARD"));
   assert.deepEqual(w.snapshot(), snap, "nothing written");
   assert.deepEqual(before.standards, snap.standards, "no standard written by a refusal");
   /* the controls: the body's reply lands, as before */

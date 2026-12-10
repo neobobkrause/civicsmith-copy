@@ -6,12 +6,18 @@ import { seeded, MEMBER, ZONE } from "./fixture.mjs";
 import { sha as digest } from "../provenance/fixtures.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 import { readInterval } from "../../../src/progressions/index.mjs";
+/** @import { World } from "./fixture.mjs" */
+/** @import { PlacementArgs, CaptureProgressions, CaptureInstance, CaptureFinding, OverdueFinding, CaptureBoundOf } from "../../../src/progressions/index.mjs" */
+/** @import { DateTime, Reason } from "../../../src/civil-time/kinds.mjs" */
+/** An overdue_successor finding as `captureProgressions` lists it (R16, R19). @typedef {CaptureFinding & OverdueFinding} Over */
 
+/** @param {World} w @param {PlacementArgs[]} placements @param {string} [entityId] */
 const T = (w, placements, entityId = "ENT-1") =>
   w.p.threadInstance({ progressionKey: "proc", entityId, placements, threadedBy: "member:alice", viewer: MEMBER });
+/** @param {World} w @param {number | null} now @param {string} [sha] @returns {Over[]} */
 const overdueOf = (w, now, sha = "sa") =>
-  (w.p.captureProgressions({ captureSha: sha, nowMs: now }).instances[0]?.findings || []).filter((f) => f.kind === "overdue_successor");
-const at = (s) => Date.parse(s);
+  /** @type {Over[]} each an overdue_successor finding, by the filter */ ((/** @type {CaptureProgressions} */ (w.p.captureProgressions({ captureSha: sha, nowMs: now })).instances[0]?.findings || []).filter((f) => f.kind === "overdue_successor"));
+const at = (/** @type {string} */ s) => Date.parse(s);
 /* a capture registered in provenance is keyed by its sha-256 digest, as the real register holds it */
 const SA = digest("sa"), SD = digest("sd");
 
@@ -27,17 +33,17 @@ test("R16: a missing stage is overdue only once the local day past the latest pr
   assert.deepEqual(overdueOf(w, at("2026-02-15T04:59:59Z")), []);          // still the 14th in the zone: not overdue
   const od = overdueOf(w, at("2026-02-15T05:00:00Z"));
   assert.equal(od.length, 1);
-  const f = od[0];
+  const f = /** @type {Over} */ (od[0]);
   assert.deepEqual([f.stage_key, f.predecessor_stage, f.within_interval, f.deadline, f.deadline_zone, f.overdue, f.predecessor_at,
                     f.grade, f.definition_version],
                    ["award", "need", "30 days", "2026-02-14", ZONE, true, "2026-01-15", "undetermined", 1]);
   assert.deepEqual(f.overdue_by, { amount: 1, unit: "days" });
   assert.equal(f.overdue_by_ms, 0);
-  assert.deepEqual(f.predecessor_dates.map((d) => [d.capture_sha, d.own_date.value, d.own_date_source]),
-                   [["sa", "2026-01-10", "dated_fact"], [SD, "2026-01-15", "dated_fact"]].sort((x, y) => (x[0] < y[0] ? -1 : 1)));
-  assert.deepEqual(overdueOf(w, at("2026-03-16T12:00:00Z"))[0].overdue_by, { amount: 30, unit: "days" });
+  assert.deepEqual(f.predecessor_dates.map((d) => [d.capture_sha, /** @type {DateTime} */ (d.own_date).value, d.own_date_source]),
+                   /** @type {Array<[string, string, string]>} */ ([["sa", "2026-01-10", "dated_fact"], [SD, "2026-01-15", "dated_fact"]]).sort((x, y) => (x[0] < y[0] ? -1 : 1)));
+  assert.deepEqual(/** @type {Over} */ (overdueOf(w, at("2026-03-16T12:00:00Z"))[0]).overdue_by, { amount: 30, unit: "days" });
   // an overdue stage is also a missing predecessor
-  const all = w.p.captureProgressions({ captureSha: "sa", nowMs: at("2026-02-16T00:00:00Z") }).instances[0].findings;
+  const all = /** @type {CaptureInstance} */ (/** @type {CaptureProgressions} */ (w.p.captureProgressions({ captureSha: "sa", nowMs: at("2026-02-16T00:00:00Z") })).instances[0]).findings;
   assert.ok(all.some((x) => x.kind === "missing_predecessor" && x.stage_key === "award"));
 });
 
@@ -48,8 +54,8 @@ test("R16: days and weeks are local calendar days across a daylight-saving chang
   await T(w, [{ stage: "need", captureSha: "sa" }]);
   // 2026-03-01 + 14 days = 2026-03-15, which ends at 04:00Z (UTC-4 after the change), not at 05:00Z
   assert.deepEqual(overdueOf(w, at("2026-03-16T03:59:59Z")), []);
-  assert.equal(overdueOf(w, at("2026-03-16T04:00:00Z"))[0].deadline, "2026-03-15");
-  assert.deepEqual(overdueOf(w, at("2026-03-30T04:00:00Z"))[0].overdue_by, { amount: 2, unit: "weeks" });
+  assert.equal(/** @type {Over} */ (overdueOf(w, at("2026-03-16T04:00:00Z"))[0]).deadline, "2026-03-15");
+  assert.deepEqual(/** @type {Over} */ (overdueOf(w, at("2026-03-30T04:00:00Z"))[0]).overdue_by, { amount: 2, unit: "weeks" });
 });
 
 test("R16: months and years by the calendar; a month-end with no such day is possibly overdue (undetermined) between its two readings, overdue after the later", async () => {
@@ -59,17 +65,17 @@ test("R16: months and years by the calendar; a month-end with no such day is pos
   await T(w, [{ stage: "need", captureSha: "sa" }]);
   assert.deepEqual(overdueOf(w, at("2026-02-28T12:00:00Z")), []);
   const between = overdueOf(w, at("2026-03-01T12:00:00Z"));
-  assert.deepEqual([between[0].overdue, between[0].deadline_earliest, between[0].deadline], ["undetermined", "2026-02-28", "2026-03-01"]);
-  assert.equal(between[0].why.key, "civil-time.rules.possibly_overdue_day");
+  assert.deepEqual([/** @type {Over} */ (between[0]).overdue, /** @type {Over} */ (between[0]).deadline_earliest, /** @type {Over} */ (between[0]).deadline], ["undetermined", "2026-02-28", "2026-03-01"]);
+  assert.equal(/** @type {Reason} */ (/** @type {Over} */ (between[0]).why).key, "civil-time.rules.possibly_overdue_day");
   const after = overdueOf(w, at("2026-03-02T12:00:00Z"));
-  assert.deepEqual([after[0].overdue, after[0].deadline, after[0].overdue_by], [true, "2026-03-01", { amount: 0, unit: "months" }]);
-  assert.deepEqual(overdueOf(w, at("2026-05-02T12:00:00Z"))[0].overdue_by, { amount: 2, unit: "months" });
+  assert.deepEqual([/** @type {Over} */ (after[0]).overdue, /** @type {Over} */ (after[0]).deadline, /** @type {Over} */ (after[0]).overdue_by], [true, "2026-03-01", { amount: 0, unit: "months" }]);
+  assert.deepEqual(/** @type {Over} */ (overdueOf(w, at("2026-05-02T12:00:00Z"))[0]).overdue_by, { amount: 2, unit: "months" });
   const y = seeded();
   y.define("proc", { award: { within: "1 year" } });
   y.fact("sa", "2025-03-01");
   await T(y, [{ stage: "need", captureSha: "sa" }]);
   assert.deepEqual(overdueOf(y, at("2026-03-01T12:00:00Z")), []);
-  assert.equal(overdueOf(y, at("2026-03-02T12:00:00Z"))[0].deadline, "2026-03-01");
+  assert.equal(/** @type {Over} */ (overdueOf(y, at("2026-03-02T12:00:00Z"))[0]).deadline, "2026-03-01");
 });
 
 test("R16 R37: an event's own date anchors the clock in the event's zone; no own date is overdue undetermined, the capture date named as a bound only", async () => {
@@ -79,7 +85,7 @@ test("R16 R37: an event's own date anchors the clock in the event's zone; no own
   await T(w, [{ stage: "need", captureSha: SA, event: "EVT-2026-aaaaaaaaaaaaaaaa" }]);
   // the event's local day in Paris is 2026-01-10; + 30 days = 2026-02-09, ending at 23:00Z (UTC+1)
   assert.deepEqual(overdueOf(w, at("2026-02-09T22:59:59Z"), SA), []);
-  assert.deepEqual(overdueOf(w, at("2026-02-09T23:00:00Z"), SA).map((f) => [f.deadline, f.deadline_zone, f.predecessor_dates[0].own_date_source]),
+  assert.deepEqual(overdueOf(w, at("2026-02-09T23:00:00Z"), SA).map((f) => [f.deadline, f.deadline_zone, /** @type {{ own_date_source: string }} */ (f.predecessor_dates[0]).own_date_source]),
                    [["2026-02-09", "Europe/Paris", "event"]]);
   // no own date: undetermined at any instant, the registration shown as a bound and never used as the date
   const u = seeded();
@@ -89,23 +95,23 @@ test("R16 R37: an event's own date anchors the clock in the event's zone; no own
   await T(u, [{ stage: "need", captureSha: SA }]);
   for (const now of [at("2026-01-04T00:00:00Z"), at("2040-01-01T00:00:00Z")]) {
     const f = overdueOf(u, now, SA);
-    assert.deepEqual([f.length, f[0].overdue, f[0].deadline], [1, "undetermined", null]);
-    assert.match(f[0].why, /no own date/);
-    assert.ok(f[0].why.includes(word("progressions.why.captured_bound_date", { from: "registered", at: registered })));
-    assert.deepEqual(f[0].bounds.map((b) => [b.capture_sha, b.bound.at]), [[SA, registered]]);
+    assert.deepEqual([f.length, /** @type {Over} */ (f[0]).overdue, /** @type {Over} */ (f[0]).deadline], [1, "undetermined", null]);
+    assert.match(/** @type {string} */ (/** @type {Over} */ (f[0]).why), /no own date/);
+    assert.ok(/** @type {string} */ (/** @type {Over} */ (f[0]).why).includes(word("progressions.why.captured_bound_date", { from: "registered", at: registered })));
+    assert.deepEqual(/** @type {CaptureBoundOf[]} */ (/** @type {Over} */ (f[0]).bounds).map((b) => [b.capture_sha, /** @type {{ at: string, from: string }} */ (b.bound).at]), [[SA, registered]]);
   }
   assert.equal(u.p.overdueScan(at("2040-01-01T00:00:00Z")).overdue_count, 0);
   // two dated facts held and none named: no own date (a member names the one); one named: it governs
   u.fact(SA, "2026-01-01", "DF-1");
   u.fact(SA, "2026-01-05", "DF-2");
-  assert.match(overdueOf(u, at("2040-01-01T00:00:00Z"), SA)[0].why, /2 dated facts/);
+  assert.match(/** @type {string} */ (/** @type {Over} */ (overdueOf(u, at("2040-01-01T00:00:00Z"), SA)[0]).why), /2 dated facts/);
   await T(u, [{ stage: "need", captureSha: SA, datedFact: "DF-1" }]);
   assert.deepEqual(overdueOf(u, at("2040-01-01T00:00:00Z"), SA).map((f) => [f.overdue, f.deadline]), [[true, "2026-01-31"]]);
   // a day with no governing zone is undetermined, never read in UTC
   u.tz.zone = null;
   const nz = overdueOf(u, at("2040-01-01T00:00:00Z"), SA);
-  assert.equal(nz[0].overdue, "undetermined");
-  assert.match(nz[0].why, /no time zone governs/);
+  assert.equal(/** @type {Over} */ (nz[0]).overdue, "undetermined");
+  assert.match(/** @type {string} */ (/** @type {Over} */ (nz[0]).why), /no time zone governs/);
 });
 
 test("R16: no placed predecessor, or no parsable within: never overdue, no deadline invented; now is the caller's, the clock's, then the wall's", async () => {

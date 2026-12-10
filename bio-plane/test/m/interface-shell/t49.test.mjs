@@ -13,19 +13,26 @@ import { boot, ok, refused, bytes, SESSION } from "./harness.mjs";
 import { documentOf } from "./dom.mjs";
 import { ALL, FRONT } from "./screens.fixture.mjs";
 import { inWorld, bootAs } from "./world.mjs";
+/** @import { Page } from "./harness.mjs" */
+/** @import { Element } from "./dom.mjs" */
+/** @import { Screen, ScreenFn } from "../../../src/interface-shell/index.mjs" */
 
+/** @param {string} html */
 const styleOf = (html) => /<style>([\s\S]*?)<\/style>/.exec(html)[1];
 const REPLACED = ["cs-menuwrap", "cs-menu", "cs-actwrap", "cs-slot", "cs-rowname", "cs-overlay", "cs-image", "cs-areas-box", "cs-area"];
 /* R67 retired the test band's own `cs-testband`; R92 draws the newer-version band with the design's `cs-testband` and its hook
    `mk-updband`, so the class is written in the program for that band alone and no rule of it is carried in STYLE */
-const classesOf = (root) => { const out = new Set(); for (const el of root.querySelectorAll("[class]")) for (const c of el.getAttribute("class").split(/\s+/)) if (c) out.add(c); return out; };
-const fn = (body) => new Function("cs", "view", body);
+/** @param {Element} root @returns {Set<string>} */
+const classesOf = (root) => { /** @type {Set<string>} */ const out = new Set(); for (const el of root.querySelectorAll("[class]")) for (const c of el.getAttribute("class").split(/\s+/)) if (c) out.add(c); return out; };
+/** @param {string} body @returns {ScreenFn} */
+const fn = (body) => /** @type {ScreenFn} */ (new Function("cs", "view", body));
 const HEX = "9f8e7d6c5b4a39281706f5e4d3c2b1a09f8e7d6c5b4a39281706f5e4d3c2b1a0";
 
 /* a screen drawing every element R65 names: a row with its name cell, an act with its slot, an image, areas over it */
+/** @satisfies {Screen} */
 const ELEMENTS = {
   id: "ceremony", reads: () => ({}), acts: [{ op: "obscuremark" }],
-  render: (cs) => cs.title() + cs.rows({ id: "r", cols: ["shell.row.acts"], items: [{ id: "a", n: "Row A" }], key: (i) => i.id, name: (i) => cs.esc(i.n), cells: () => [], acts: () => cs.act("obscuremark") })
+  render: /** @param {any} cs */ (cs) => cs.title() + cs.rows({ id: "r", cols: ["shell.row.acts"], items: [{ id: "a", n: "Row A" }], key: (i) => i.id, name: (i) => cs.esc(i.n), cells: () => [], acts: () => cs.act("obscuremark") })
     + cs.areas(cs.image("openoriginal", { capture: "p1" }, { alt: { text: "x" } }), { id: "ph", areas: [{ left: 1, top: 2, width: 3, height: 4 }] }),
 };
 
@@ -87,6 +94,7 @@ test("R67 the test-instance band is the design's .cs-band[data-band=test]: the m
 });
 
 test("R68 explanations close: a card opened by a control closes when the control is pressed and when the focus leaves it, never left open over the next field; control: a card opened by hover still opens after 0.5 s", async () => {
+  /** @param {Page} p */
   const tip = (p) => p.doc.getElementById("cs-tip");
   const IMAGE = ok({ title: "A lease", pages: 3, grade: "B", why: "w", project: { id: "P1", title: "Pothole repairs" }, passages: [{ n: 1, text: "Closed" }] });
   const p = await boot({ screens: ALL, path: "/app/document/c1", plane: { image: IMAGE } });
@@ -118,8 +126,8 @@ test("R68 explanations close: a card opened by a control closes when the control
 
 test("R68 nothing clipped at the phone width: a long unbroken name, label or digest the shell draws wraps (a break every 16 characters) or is cut with its full text in its card; the text itself stays whole", async () => {
   const LONG = "Riverbend" + "x".repeat(60);
-  const s = { id: "home", reads: () => ({}), acts: [],
-    render: fn(`return cs.title() + cs.ref("project", "P1", "${HEX}", []) + cs.mark("kind", "todo", { reason: "${HEX}" }) + cs.hint("${HEX}");`) };
+  const s = /** @satisfies {Screen} */ ({ id: "home", reads: () => ({}), acts: [],
+    render: fn(`return cs.title() + cs.ref("project", "P1", "${HEX}", []) + cs.mark("kind", "todo", { reason: "${HEX}" }) + cs.hint("${HEX}");`) });
   const { world, me } = await inWorld();
   await me.act("groupnameset", { body: { name: LONG } });
   const p = await bootAs(world, me, { screens: [s], phone: true });
@@ -139,20 +147,24 @@ test("R68 nothing clipped at the phone width: a long unbroken name, label or dig
   }
 });
 
+/** @param {Element} el @returns {string[]} */
 function textNodesOf(el) {
+  /** @type {string[]} */
   const out = [];
+  /** @param {Element} n */
   const walk = (n) => { for (const c of n.childNodes) { if (c.nodeType === 3) { const t = c.data.trim(); if (t) out.push(t); } else walk(c); } };
   walk(el);
   return out;
 }
 
 test("R68 an expected refusal writes no console line: an act answered REAUTH_DUE that the shell handles (R34) calls no console method from the page's script (measured at START: the 403 line the browser shows is Chromium's own network log of the answer, which no page code can remove, so journey-check's console check admits it)", async () => {
+  /** @type {[string, unknown[]][]} */
   const calls = [];
   const was = {};
   /* the store's own REAUTH_DUE: adding an administrator is one of the acts that always ask the password again (credentials R66) */
   const { world, me } = await inWorld();
-  const adding = { ...ALL.find((x) => x.id === "members"), acts: [{ op: "memberadd", send: fn('return { body: { memberId: "new-admin", cover: "The new administrator", role: "admin" } };') }] };
-  for (const m of ["log", "info", "warn", "error", "debug", "trace"]) { was[m] = console[m]; console[m] = (...a) => { calls.push([m, a]); }; }
+  const adding = /** @satisfies {Screen} */ ({ .../** @type {Screen} the fixture's members screen, which ALL holds */ (ALL.find((x) => x.id === "members")), acts: [{ op: "memberadd", send: fn('return { body: { memberId: "new-admin", cover: "The new administrator", role: "admin" } };') }] });
+  for (const m of ["log", "info", "warn", "error", "debug", "trace"]) { was[m] = console[m]; console[m] = /** @param {...unknown} a */ (...a) => { calls.push([m, a]); }; }
   try {
     const p = await bootAs(world, me, { screens: [adding], path: "/app/members" });
     await p.click('button[data-act="memberadd"]');
@@ -171,6 +183,7 @@ test("R71 the startup bootstrap carries the page's session whenever the page hol
   const signedOut = await boot({ screens: ALL, session: null, path: "/app/home", plane: { bootstrap: ok({ test_instance: false }) } });
   assert.equal(signedOut.byOp("bootstrap")[0].headers.Authorization, undefined);
   /* R73: setup's founderhandleset is the registry's (owed), admitted under its op name once op-declarations declares the op */
+  /** @param {string} id @param {string} op @returns {Screen} */
   const s = (id, op) => ({ id, reads: () => ({}), acts: [{ op }], render: () => "" });
   const owed = (SCREEN_REGISTRY.find((r) => r.id === "setup") || { owed: [] }).owed.some((o) => o.op === "founderhandleset");
   if (owed && Object.hasOwn(OPS, "founderhandleset")) assert.equal(checkScreens([s("setup", "founderhandleset")]), true);

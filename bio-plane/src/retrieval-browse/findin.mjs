@@ -24,6 +24,140 @@ import { extentRelation, canonicalExtent } from "../content/index.mjs";
 import { normAlias } from "../extraction/index.mjs";
 import { say } from "./words.mjs";
 import { localize } from "../setup-words/index.mjs";
+/** @import { RetrievalBrowse, SqlValue, PassageRow, Tally } from './index.mjs' */
+/** @import { EntitiesPort, HeldAlias, AliasesAnswer, RecordedReadFn } from './marks.mjs' */
+/** R9: a reference already found for an entity in a capture. @typedef {{ entity_id: string, capture_sha: string, extent: Extent | null }} PeopleRef */
+/** @import { Figure, Refusal } from '../calc-grammar/decimal.mjs' */
+
+/** A value as JSON holds it. @typedef {string | number | boolean | null | JsonList | JsonRecord} Json */
+/** @typedef {Json[]} JsonList */
+/** @typedef {{ [key: string]: Json }} JsonRecord */
+/**
+ * A place in a capture, in `content`'s extent grammar, as a reading or a text unit holds it (R1).
+ * @typedef {{ kind: string, sheet?: string, cell?: string, range?: string, table?: number, para?: number,
+ *             [key: string]: Json | undefined }} Extent
+ */
+/** A capture of a find's scope, under the first bundle the viewer may see that holds it (R1, R5). @typedef {{ capture_sha: string, bundle_id: string }} CaptureRef */
+/** Where a typed cell was read from (`office-readers`' `source`). @typedef {{ kind?: string, cell?: string, table?: number }} CellSource */
+/**
+ * One typed cell a reading holds (R2, R8): a workbook's or a document table's.
+ * @typedef {{ source?: CellSource | null, value?: Json, type?: string | null, formula?: string | null, cached?: Json, paras?: Json }} Cell
+ */
+/** A reading's typed cells, by sheet or table. @typedef {{ [name: string]: Cell[] }} CellMap */
+/** An item a minutes or agenda reader read (R2's `events`), as the reading holds it.
+ *  @typedef {{ key?: Json, kind?: Json, label?: Json, ref?: Json, facts?: Json, source?: Json }} ReadItem */
+/** The reading `extraction` holds for one capture, as this module reads it (R2, R3, R8).
+ *  @typedef {{ language?: Json, cells?: Json, cells_held?: Json, entities?: Json, [key: string]: Json | undefined }} Reading */
+/**
+ * One text unit of a capture (`capture_text`), in reading order (R2, R20, R21).
+ * @typedef {Object} Unit
+ * @property {number} seq
+ * @property {string} extent_kind
+ * @property {string} extent its extent as stored (JSON)
+ * @property {string} [text] its words, where loaded (R20)
+ * @property {Extent | null} extentObj
+ * @property {string | null} [part] the part kind it was stored with (R21), once read
+ */
+/** A text unit's row as `capture_text` stores it. @typedef {{ seq: number, extent_kind: string, extent: string, ref: string | null, text?: string }} StoredUnit */
+/** One cell of a sheet's grid (R8). @typedef {{ col: string, n: number, at: string, cell: Cell }} GridCell */
+/** A sheet's typed cells by row (R8). @typedef {Map<number, GridCell[]>} Grid */
+/**
+ * One capture as a find reads it.
+ * @typedef {Object} Loaded
+ * @property {{ content_type: SqlValue | undefined, value: Reading | null } | null} reading
+ * @property {Unit[]} units
+ * @property {string | null} language
+ * @property {CellMap | null} cells
+ * @property {Set<string>} cellsHeld
+ * @property {Map<string, Grid | null>} grids
+ */
+/** A recorded item as a recording module's read answers it (`events` R49). @typedef {{ [key: string]: unknown }} RecordedItem */
+/**
+ * R1, R4: who recorded a match: one recorded item whose extent is the match's own or lies inside it.
+ * @typedef {Object} Recorded
+ * @property {string} module
+ * @property {unknown} record
+ * @property {unknown} kind
+ * @property {unknown} field
+ * @property {unknown} extent
+ * @property {string} relation `same` or `narrower` (`content.extentRelation`)
+ * @property {unknown} by
+ * @property {unknown} at
+ * @property {boolean} withdrawn
+ */
+/** R1: a read that refused, threw or answered another shape, with why. @typedef {{ module: string | null, why: string, captures?: number }} RecordedNotRead */
+/** R8: one cell of a matched row. @typedef {{ cell: string, value: Json | null, type: string | null, formula?: string | null | undefined, cached?: null }} RowCell */
+/** R2: a date or amount column, one result naming the table. @typedef {{ capture_sha: string, extent: Extent | null, column: string | null, rows: number | null, column_why?: string }} TableRef */
+/**
+ * R1–R9, R21: one match. Every match has `kind`, `words`, `capture_sha`, `extent` and `origin`; the rest are its kind's.
+ * @typedef {Object} FindItem
+ * @property {string} kind
+ * @property {string} words
+ * @property {string} capture_sha
+ * @property {Extent | null} extent
+ * @property {"search"} origin
+ * @property {string} [extent_why]
+ * @property {string} [as_read]
+ * @property {Figure | Refusal | null} [figure]
+ * @property {string | undefined} [figure_why]
+ * @property {string | null} [date]
+ * @property {string | undefined} [date_why]
+ * @property {boolean} [deadline]
+ * @property {{ amount: number, units: string } | null | undefined} [period]
+ * @property {string} [requirement_word]
+ * @property {TableRef} [table]
+ * @property {{ key: Json, kind: Json, label: Json, ref: Json, facts: Json }} [item]
+ * @property {SqlValue | undefined} [content_type]
+ * @property {{ entity_id: string, kind: string | null, label: string | null }} [entity]
+ * @property {string} [correspondence]
+ * @property {string} [matched_alias]
+ * @property {string} [ref]
+ * @property {string | null} [part]
+ * @property {string} [term]
+ * @property {string} [sheet]
+ * @property {RowCell[] | null} [cells]
+ * @property {boolean} [cells_truncated]
+ * @property {string[]} [not_calculated]
+ * @property {string} [cells_why]
+ * @property {number | null} [row]
+ * @property {Recorded[]} [recorded]
+ * @property {true} [recorded_truncated]
+ * @property {string | null} [title]
+ * @property {SqlValue | null | undefined} [content_id]
+ * @property {boolean} [content_held]
+ * @bound words: at most 500 characters, cut at a word with `…`
+ */
+/** R1: a capture that could not be read for a kind, with why. @typedef {{ capture_sha: string, why: string }} NotRead */
+/** One kind's matches as a find gathers them. @typedef {{ items: FindItem[], not_read: NotRead[], truncated: boolean }} Acc */
+/** Adds one match to a kind's answer. @typedef {(item: FindItem) => void} Add */
+/** Lists a capture in a kind's `not_read`, with why. @typedef {(c: CaptureRef, why: string) => void} Skip */
+/** R2: one hit of a figure matcher. @typedef {MoneyHit | DateHit} FigureHit */
+/** R2: a figure matcher, `matchMoney` or `matchDates`. @typedef {(text: unknown, set: MatcherSet) => FigureHit[]} FigureMatcher */
+/** R2: a match of a figure matcher as an item. @typedef {(m: FigureHit, text: string, extent: Extent | null) => FindItem} ItemOf */
+/** R2: a column of dates or amounts (`#columns`). @typedef {{ col: string, rows: number, first: number, last: number, words: string }} Column */
+/** R2: a typed cell placed by its address. @typedef {{ cell: Cell, at: { col: string, row: number } }} PlacedCell */
+/** R2 (N724): a document table whose cells the reading holds. @typedef {{ table: number, ref: string, cells: Cell[] }} DocTable */
+/**
+ * R1: one kind's answer.
+ * @typedef {Object} KindAnswer
+ * @property {string} kind
+ * @property {FindItem[]} items
+ * @property {number} count
+ * @property {boolean} truncated
+ * @property {boolean} nothing "Nothing here" (DEC-98)
+ * @property {string} [says]
+ * @property {NotRead[]} not_read
+ */
+/** R3: one language's matching words. @typedef {Object} MatcherSet
+ * @property {{ signs: ReadonlyArray<string>, codes: ReadonlyArray<string>, words: ReadonlyArray<string>, multipliers: ReadonlyArray<string> }} money
+ * @property {{ months: ReadonlyArray<ReadonlyArray<string>>, ordinals: ReadonlyArray<string>, period_lead: ReadonlyArray<string>,
+ *              period_units: Readonly<{ [said: string]: string }>, period_qualifiers: ReadonlyArray<string>,
+ *              numbers: Readonly<{ [word: string]: number }> }} dates
+ * @property {ReadonlyArray<string>} requirements
+ */
+/** R2 `money`: one amount found. @typedef {{ index: number, end: number, as_read: string, figure: Figure | Refusal | null, figure_why?: string }} MoneyHit */
+/** R2 `dates`: one date or deadline found. @typedef {{ index: number, end: number, as_read: string, date: string | null, date_why?: string, deadline?: true, period?: { amount: number, units: string } | null }} DateHit */
+/** R2 `requirements`: one sentence found. @typedef {{ index: number, end: number, sentence: string, requirement_word: string }} RequirementHit */
 
 /* R2: the kinds, closed (DEC-164 (2)). */
 export const FIND_KINDS = Object.freeze(["people", "money", "dates", "requirements", "events", "term"]);
@@ -54,12 +188,15 @@ export const RECORDED_NONE_REGISTERED = say("retrieval.recorded_none_registered"
 /* R1 (T50; N1191 (d)): the relations under which a recorded item is the match's: the same extent, or one inside it.
    A fact recorded around the match (the whole document, a whole sheet, the page holding it) marks none of the passages
    inside it, so `wider` is not one. */
+/** @type {ReadonlyArray<string>} */
 const RECORDED_RELATIONS = Object.freeze(["same", "narrower"]);
 
 /* R3 (DEC-99): the matchers' words, held per language in this one place and nowhere else in this module's code: a
    frozen map from a BCP 47 primary language subtag to its vocabularies. A language is added by adding its set, with
    no other change. No set names a place (R17). English is held in T35. */
+/** @template {object} T @param {T} o @returns {Readonly<T>} */
 const deepFreeze = (o) => { for (const v of Object.values(o)) if (v && typeof v === "object") deepFreeze(v); return Object.freeze(o); };
+/** @type {Readonly<{ [language: string]: MatcherSet }>} */
 export const FIND_MATCHERS = deepFreeze({
   en: {
     money: {
@@ -94,12 +231,21 @@ export const FIND_MATCHERS = deepFreeze({
 
 /* ---- the matchers, pure: the same text and set always give the same matches (R3) ---- */
 
+/** @param {string} s @returns {string} */
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** @param {ReadonlyArray<string>} list @returns {string} */
 const alt = (list) => [...list].sort((a, b) => b.length - a.length).map(esc).join("|");
 const NUMBER = String.raw`\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?`;
+/**
+ * One set's regular expressions.
+ * @typedef {{ money: RegExp, date: RegExp, period: RegExp, requirement: RegExp, monthOf: Map<string, number>,
+ *             currencyMark: RegExp, currencyWords: RegExp }} Patterns
+ */
+/** @type {WeakMap<MatcherSet, Patterns>} */
 const compiled = new WeakMap();
 
 /* One set's regular expressions, built once per set from its words alone. */
+/** @param {MatcherSet} set @returns {Patterns} */
 function patterns(set) {
   let p = compiled.get(set);
   if (p) return p;
@@ -108,7 +254,9 @@ function patterns(set) {
   const before = `(?:${alt(m.signs)})\\s?|(?:${alt(m.codes)})\\s`;
   const after = `\\s?(?:${alt(m.signs)})|\\s(?:${alt(m.codes)})(?![\\p{L}])|\\s(?:${alt(m.words)})(?![\\p{L}])`;
   const money = new RegExp(`(?<![\\p{L}\\p{N}])(?:(?:${before})(?:${NUMBER})${mult}|(?:${NUMBER})${mult}(?:${after}))`, "giu");
-  const months = d.months.flatMap((names, i) => names.map((n) => [n, i + 1]));
+  /** @param {string} n @param {number} k @returns {[string, number]} */
+  const pair = (n, k) => [n, k];
+  const months = d.months.flatMap((names, i) => names.map((n) => pair(n, i + 1)));
   const monthWord = `(${alt(months.map(([n]) => n))})\\.?`;
   const ord = `(?:${alt(d.ordinals)})?`;
   const date = new RegExp([
@@ -131,17 +279,18 @@ function patterns(set) {
 }
 
 /* The sentence of `text` holding [start, end): bounded by a sentence end or a line break on either side. */
+/** @param {string} text @param {number} start @param {number} end @returns {string} */
 function sentenceAround(text, start, end) {
   let a = start, b = end;
-  while (a > 0 && !/[.!?;\n]/.test(text[a - 1])) a--;
-  while (b < text.length && !/[.!?;\n]/.test(text[b])) b++;
-  if (b < text.length && /[.!?;]/.test(text[b])) b++;
+  while (a > 0 && !/[.!?;\n]/.test(text.charAt(a - 1))) a--;
+  while (b < text.length && !/[.!?;\n]/.test(text.charAt(b))) b++;
+  if (b < text.length && /[.!?;]/.test(text.charAt(b))) b++;
   return text.slice(a, b).trim();
 }
 
 /** R1, R7: a match's words as written, at most `FIND_WORDS_MAX` characters, cut at a word with `…`. A run of
  *  whitespace holding a line break is one line break, any other run one space, so a title line and the sentence under
- *  it are two lines and never one run. */
+ *  it are two lines and never one run. @param {unknown} s @returns {string} */
 export function cutWords(s) {
   const t = String(s ?? "").replace(/\s+/gu, (run) => (/[\n\r\u2028\u2029\u0085]/u.test(run) ? "\n" : " ")).trim();
   if (t.length <= FIND_WORDS_MAX) return t;
@@ -152,14 +301,17 @@ export function cutWords(s) {
 
 /** R2 `money`: amounts in `text` by the set's currency signs, codes, words and multipliers, each with `as_read` (the
  *  words as written) and `figure` as calc-grammar's figure parser reads it, or `figure: null` with why. A currency
- *  word is read with the amount and left out of what the parser is handed, since a word names no one currency. */
+ *  word is read with the amount and left out of what the parser is handed, since a word names no one currency.
+ *  @param {unknown} text @param {MatcherSet} set @returns {MoneyHit[]} */
 export function matchMoney(text, set) {
-  const p = patterns(set), out = [];
+  const p = patterns(set);
+  /** @type {MoneyHit[]} */
+  const out = [];
   for (const m of String(text ?? "").matchAll(p.money)) {
     const as_read = m[0];
     const figure = parseFigure(as_read.replace(p.currencyWords, ""));
     out.push({ index: m.index, end: m.index + as_read.length, as_read,
-               ...(figure && typeof figure.refused === "string"
+               ...(figure && "refused" in figure && typeof figure.refused === "string"
                  ? { figure: null, figure_why: figure.why } : { figure }) });
   }
   return out;
@@ -167,15 +319,20 @@ export function matchMoney(text, set) {
 
 /** R2 `dates`: calendar dates in the set's forms, each with `date` (`YYYY-MM-DD`) when it names a whole calendar day
  *  (`civil-time.isCalendarDate`), else `date: null` with why; and deadlines, a period counted from something, each with
- *  `period: {amount, units}` only where the words state both plainly, never counted into a due date. */
+ *  `period: {amount, units}` only where the words state both plainly, never counted into a due date.
+ *  @param {unknown} text @param {MatcherSet} set @returns {DateHit[]} */
 export function matchDates(text, set) {
-  const p = patterns(set), t = String(text ?? ""), out = [];
+  const p = patterns(set), t = String(text ?? "");
+  /** @type {DateHit[]} */
+  const out = [];
+  /** @param {unknown} n @returns {string} */
   const two = (n) => String(n).padStart(2, "0");
   for (const m of t.matchAll(p.date)) {
     const g = m.slice(1);
     let date = null, why = null;
-    if (g[0] !== undefined) date = `${g[2]}-${two(p.monthOf.get(g[0].toLowerCase()))}-${two(g[1])}`;
-    else if (g[3] !== undefined) date = `${g[5]}-${two(p.monthOf.get(g[4].toLowerCase()))}-${two(g[3])}`;
+    const [g0, g1, g2, g3, g4, g5] = g;
+    if (g0 !== undefined) date = `${g2}-${two(p.monthOf.get(g0.toLowerCase()))}-${two(g1)}`;
+    else if (g3 !== undefined) date = `${g5}-${two(p.monthOf.get(String(g4).toLowerCase()))}-${two(g3)}`;
     else if (g[6] !== undefined) date = `${g[6]}-${g[7]}-${g[8]}`;
     else if (g[9] !== undefined) why = say("retrieval.why.words_write_day");
     else why = say("retrieval.why.words_name_month");
@@ -186,23 +343,25 @@ export function matchDates(text, set) {
     const [, word, digits, word2, plain, qualifier, unit] = m;
     const amount = digits ? Number(digits) : plain ? Number(plain)
       : set.dates.numbers[String(word || word2).toLowerCase()];
-    const units = `${qualifier ? `${qualifier.toLowerCase()} ` : ""}${set.dates.period_units[unit.toLowerCase()]}`;
+    const units = `${qualifier ? `${qualifier.toLowerCase()} ` : ""}${set.dates.period_units[String(unit).toLowerCase()]}`;
     out.push({ index: m.index, end: m.index + m[0].length, as_read: m[0], date: null, deadline: true,
-               period: Number.isInteger(amount) ? { amount, units } : null });
+               period: typeof amount === "number" && Number.isInteger(amount) ? { amount, units } : null });
   }
   return out.sort((a, b) => a.index - b.index || a.end - b.end);
 }
 
 /** R2 `requirements`: each sentence of `text` carrying one of the set's requirement words, the sentence its words,
- *  with the word found; never a force. */
+ *  with the word found; never a force. @param {unknown} text @param {MatcherSet} set @returns {RequirementHit[]} */
 export function matchRequirements(text, set) {
-  const p = patterns(set), t = String(text ?? ""), out = [];
+  const p = patterns(set), t = String(text ?? "");
+  /** @type {RequirementHit[]} */
+  const out = [];
   for (const s of sentencesOf(t)) {
     const m = p.requirement.exec(s.text);
     if (!m) continue;
     const lead = s.text.length - s.text.trimStart().length;
     out.push({ index: s.index + lead, end: s.index + s.text.trimEnd().length, sentence: s.text.trim(),
-               requirement_word: m[1].toLowerCase() });
+               requirement_word: String(m[1]).toLowerCase() });
   }
   return out;
 }
@@ -213,15 +372,18 @@ export function matchRequirements(text, set) {
 const ABBREVIATION = /(?:^|[^\p{L}])(?:Mr|Mrs|Ms|Dr|Prof|Hon|Rev|Gov|Jr|Sr|St|Ave|Sec|Secs|No|Nos|Art|Ch|Cl|Subd|Para|Cal|Civ|Pen|Proc|Evid|Bus|Lab|Pub|Ord|Res|Stat|Stats|Ann|Supp|Cir|App|Dept|Rep|Reg|Fed|Op|Inc|Corp|Co|Ltd|vs|v)\.$/u;
 const STOPS = ".!?;";
 const AFTER_STOP = /^["'”’)\]]*(?:\s*$|\s+["'“‘(\[]*\p{Lu})/u;
+/** @param {string} t @returns {{ index: number, text: string }[]} */
 function sentencesOf(t) {
+  /** @type {{ index: number, text: string }[]} */
   const out = [];
   let start = 0;
+  /** @param {number} to */
   const cut = (to) => { if (to > start) out.push({ index: start, text: t.slice(start, to) }); };
   for (let i = 0; i < t.length; i++) {
     if (t[i] === "\n") { cut(i); start = i + 1; continue; }
-    if (!STOPS.includes(t[i])) continue;
+    if (!STOPS.includes(t.charAt(i))) continue;
     let j = i;
-    while (j + 1 < t.length && STOPS.includes(t[j + 1])) j++;
+    while (j + 1 < t.length && STOPS.includes(t.charAt(j + 1))) j++;
     if (!AFTER_STOP.test(t.slice(j + 1))) { i = j; continue; }
     if (t[j] === "." && j === i && ABBREVIATION.test(t.slice(start, j + 1))) continue;
     cut(j + 1); start = j + 1; i = j;
@@ -232,36 +394,53 @@ function sentencesOf(t) {
 
 /* ---- the find over the captures one call reads ---- */
 
-const safeJson = (s) => { try { return s == null ? null : JSON.parse(s); } catch { return null; } };
+/** @param {SqlValue | undefined} s @returns {unknown} */
+const safeJson = (s) => { try { return s == null ? null : JSON.parse(String(s)); } catch { return null; } };
 const A1 = /^\$?([A-Z]{1,3})\$?(\d{1,7})$/i;
 const PLAIN_NUMBER = new RegExp(`^(?:${NUMBER})$`);
+/** @param {string} c @returns {number} */
 const colNum = (c) => [...c.toUpperCase()].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0);
+
+/** A capture a find loaded: every capture of the call is loaded before it is read, so a missing one is the same fault as
+ *  reading a member of nothing. @param {Map<string, Loaded>} data @param {string} sha @returns {Loaded} */
+const loadedOf = (data, sha) => {
+  const d = data.get(sha);
+  if (d === undefined) throw new TypeError("Cannot read properties of undefined");
+  return d;
+};
 
 export class Finder {
   /** `r` is the module's context (`index.mjs`): its reads (`rowsOf`, `oneOf`), the host reads it was handed (`sight`,
    *  `planOf`, `runQuery`, `localeOf`, R14) and the services it reaches (`entitiesFor`, `recordedReads`). */
+  /** @param {RetrievalBrowse} r */
   constructor(r) { this.r = r; }
 
   /** R1–R3 over `captures` (`[{capture_sha, bundle_id}]`, every one in the viewer's sight, in capture-sha order, at
    *  most `FIND_CAPTURES_PER_CALL`): one `{kind, items, count, truncated, nothing, not_read}` per kind asked. `whole` is
-   *  true when these captures are the whole scope, so a kind with no match and nothing unread may say "Nothing here". */
+   *  true when these captures are the whole scope, so a kind with no match and nothing unread may say "Nothing here".
+   *  @param {{ captures: CaptureRef[], kinds: string[], term: string, limit: number, viewer: string, whole: boolean }} args
+   *  @returns {KindAnswer[]} */
   find({ captures, kinds, term, limit, viewer, whole }) {
     /* R20: a `term` find takes its hits from the index and reads the stored text of the units holding a hit alone; every other
        kind reads the text it matches over. */
     const withText = kinds.some((k) => k !== "term");
+    /** @type {Map<string, Loaded>} */
     const data = new Map(captures.map((c) => [c.capture_sha, this.#load(c, withText)]));
     const language = this.r.localeOf();
     return kinds.map((kind) => {
+      /** @type {Acc} */
       const acc = { items: [], not_read: [], truncated: false };
+      /** @param {FindItem} item */
       const add = (item) => {
         if (acc.items.length > limit) return;
-        acc.items.push(placed(item, data.get(item.capture_sha)));
+        acc.items.push(placed(item, data.get(item.capture_sha) ?? null));
       };
-      const skip = (c, why) => acc.not_read.push({ capture_sha: c.capture_sha, why });
+      /** @param {CaptureRef} c @param {string} why */
+      const skip = (c, why) => { acc.not_read.push({ capture_sha: c.capture_sha, why }); };
       if (kind === "people") this.#people(captures, data, add, skip, viewer, acc, limit);
       else if (kind === "term") this.#term(captures, data, add, skip, term, viewer, acc);
       else for (const c of captures) {
-        const d = data.get(c.capture_sha);
+        const d = loadedOf(data, c.capture_sha);
         if (kind === "events") { this.#events(c, d, add, skip); continue; }
         if (!d.reading && !d.units.length && !d.cells) { skip(c, localize("retrieval-browse.findin.not_extracted", "not extracted: no reading of this capture is held")); continue; }
         if (!d.units.length && !d.cells) { skip(c, localize("retrieval-browse.findin.no_text", "no text: this capture's reading holds no text to search")); continue; }
@@ -293,18 +472,26 @@ export class Finder {
    *  `limit` RECORDED_BY_LIMIT; each item whose extent stands to the match's (a table item's `table.extent`) as `same`
    *  or `narrower` (`content.extentRelation`; T50: never `wider`, R1) is in the match's `recorded`, `relation` that answer. A read
    *  that throws, rejects, refuses or answers another shape is in `not_read` with why and changes nothing else; a
-   *  promise is never awaited (a find is synchronous), and its rejection is caught. Answers `{read, not_read}`. */
+   *  promise is never awaited (a find is synchronous), and its rejection is caught. Answers `{read, not_read}`.
+   *  @param {KindAnswer[]} kinds @param {CaptureRef[]} captures @param {string} viewer
+   *  @returns {{ read: string[], not_read: RecordedNotRead[] }} */
   recorded(kinds, captures, viewer) {
     const reads = this.r.recordedReads();
+    /** @type {Map<string, { module: string, items: RecordedItem[], truncated: boolean }[]>} */
     const got = new Map(captures.map((c) => [c.capture_sha, []]));
-    const read = [], not_read = [];
+    /** @type {string[]} */
+    const read = [];
+    /** @type {RecordedNotRead[]} */
+    const not_read = [];
     for (const rd of reads) {
-      if (!rd.read) { not_read.push({ module: rd.module, why: rd.why, captures: captures.length }); continue; }
+      if (rd.read === null) { not_read.push({ module: rd.module, why: rd.why, captures: captures.length }); continue; }
       let failed = null, n = 0;
       for (const c of captures) {
         const a = callRead(rd.read, c.capture_sha, viewer);
-        if (a.why) { n++; failed = failed || a.why; continue; }
-        got.get(c.capture_sha).push({ module: rd.module, items: a.items, truncated: a.truncated });
+        if ("why" in a) { n++; failed = failed || a.why; continue; }
+        const held = got.get(c.capture_sha);
+        if (held === undefined) throw new TypeError("Cannot read properties of undefined (reading 'push')");
+        held.push({ module: rd.module, items: a.items, truncated: a.truncated });
       }
       if (failed) not_read.push({ module: rd.module, why: failed, captures: n });
       else if (captures.length) read.push(rd.module);
@@ -331,18 +518,25 @@ export class Finder {
   /** R5, R6 (T50; N1123, N1177): every match carries `title`, the title of the bundle R1 attributes its capture to (null
    *  when that bundle states none), and, with an extent (a table item's `table.extent`), `content_id`, the id of the row
    *  `content` holds for exactly that capture and extent, or null with `content_held: false`. A find mints nothing, so a
-   *  passage nobody has marked citable answers null. A row held in a bundle the viewer may not see is no row to them. */
+   *  passage nobody has marked citable answers null. A row held in a bundle the viewer may not see is no row to them.
+   *  @param {KindAnswer[]} kinds @param {CaptureRef[]} captures @param {string} viewer */
   annotate(kinds, captures, viewer) {
     const bundleOf = new Map(captures.map((c) => [c.capture_sha, c.bundle_id]));
     const sees = this.r.sight(viewer);
-    const titles = new Map(), held = new Map();
+    /** @type {Map<string | null, string | null>} */
+    const titles = new Map();
+    /** @type {Map<string, SqlValue | null | undefined>} */
+    const held = new Map();
+    /** @param {string | null} id @returns {string | null} */
     const titleOf = (id) => {
       if (!titles.has(id)) {
         const row = id ? this.r.oneOf(`SELECT title FROM bundles WHERE bundle_id = ?`, id) : null;
         titles.set(id, row && typeof row.title === "string" && row.title.trim() ? row.title : null);
       }
-      return titles.get(id);
+      const title = titles.get(id);
+      return title === undefined ? null : title;
     };
+    /** @param {string} sha @param {Extent} extent @returns {SqlValue | null | undefined} */
     const contentOf = (sha, extent) => {
       let canon = null;
       try { canon = canonicalExtent(extent); } catch { canon = null; }
@@ -364,16 +558,18 @@ export class Finder {
   }
 
   /* One capture's reading (content type, language, typed cells, items) and its text units in reading order. */
+  /** @param {CaptureRef} c @param {boolean} withText @returns {Loaded} */
   #load(c, withText) {
     const row = this.r.oneOf(`SELECT content_type, reading FROM readings WHERE capture_sha = ?`, c.capture_sha);
-    const reading = row ? safeJson(row.reading) : null;
-    const units = this.r.rowsOf(`SELECT seq, extent_kind, extent, ref${withText ? ", text" : ""} FROM capture_text WHERE capture_sha = ?
-                                  ORDER BY seq, extent_kind, extent`, c.capture_sha)
-      .map((u) => ({ ...u, extentObj: safeJson(u.extent) }));
+    const reading = /** @type {Reading | null} */ (row ? safeJson(row.reading) : null);
+    /** @type {Unit[]} */
+    const units = /** @type {StoredUnit[]} */ (this.r.rowsOf(`SELECT seq, extent_kind, extent, ref${withText ? ", text" : ""} FROM capture_text WHERE capture_sha = ?
+                                  ORDER BY seq, extent_kind, extent`, c.capture_sha))
+      .map((u) => ({ ...u, extentObj: /** @type {Extent | null} */ (safeJson(u.extent)) }));
     const lang = reading && typeof reading.language === "string" && reading.language
-      ? reading.language.split("-")[0].toLowerCase() : null;
+      ? String(reading.language.split("-")[0]).toLowerCase() : null;
     const cells = reading && reading.cells && typeof reading.cells === "object" && !Array.isArray(reading.cells)
-      ? reading.cells : null;
+      ? /** @type {CellMap} */ (reading.cells) : null;
     /* G41 (K4636): the sheets whose typed cells the reading does not list, because they are interpreted from the held file
        for a range when a member opens or cites it; the reading names them in `cells_held`. Their text is in `units` whole. */
     const cellsHeld = new Set(reading && Array.isArray(reading.cells_held) ? reading.cells_held.filter((n) => typeof n === "string") : []);
@@ -383,11 +579,15 @@ export class Finder {
 
   /* `money` and `dates`: over the text units, and over a workbook's typed cells where the reading holds them. A
      table's date or amount column is ONE result naming the table (K1468), never one per row. */
+  /** @param {string} kind @param {CaptureRef} c @param {Loaded} d @param {MatcherSet} set @param {Add} add */
   #figures(kind, c, d, set, add) {
+    /** @type {FigureMatcher} */
     const match = kind === "money" ? matchMoney : matchDates;
+    /* `matchMoney`'s hits carry `figure`, `matchDates`' never: the kind chose the matcher. */
+    /** @type {ItemOf} */
     const item = (m, text, extent) => ({ kind, words: cutWords(sentenceAround(text, m.index, m.end)),
       capture_sha: c.capture_sha, extent, origin: FIND_ORIGIN, as_read: m.as_read,
-      ...(kind === "money" ? { figure: m.figure, ...(m.figure ? {} : { figure_why: m.figure_why }) }
+      ...("figure" in m ? { figure: m.figure, ...(m.figure ? {} : { figure_why: m.figure_why }) }
         : { date: m.date, ...(m.date_why ? { date_why: m.date_why } : {}),
             ...(m.deadline ? { deadline: true, period: m.period } : {}) }) });
     const { sheets, tables } = heldCells(d.cells);
@@ -398,7 +598,7 @@ export class Finder {
     for (const u of d.units) {
       const e = u.extentObj;
       /* A sheet whose typed cells the reading holds is read by its cells below, not by its rendered text. */
-      if (e && e.kind === "sheet-range" && sheets.has(e.sheet)) continue;
+      if (e && e.kind === "sheet-range" && e.sheet !== undefined && sheets.has(e.sheet)) continue;
       if (e && e.kind === "doc-table" && docTables.some((t) => t.table === e.table)) continue;
       if (skipped.has(u)) continue;
       const found = match(u.text, set);
@@ -411,7 +611,7 @@ export class Finder {
               words: cutWords(String(u.text).split("\n")[0]), capture_sha: c.capture_sha, extent: e, origin: FIND_ORIGIN });
         continue;
       }
-      for (const m of found) add(item(m, u.text, e));
+      for (const m of found) add(item(m, u.text ?? "", e));
     }
     for (const t of docTables)
       for (const col of t.columns) {
@@ -419,11 +619,17 @@ export class Finder {
         add({ kind, table: { capture_sha: c.capture_sha, extent, column: col.col, rows: col.rows },
               words: col.words, capture_sha: c.capture_sha, extent, origin: FIND_ORIGIN });
       }
-    for (const sheet of [...sheets].sort()) this.#sheet(kind, c, sheet, d.cells[sheet], set, match, add, item);
+    /* `heldCells` names a sheet only for a list the reading holds under it. */
+    for (const sheet of [...sheets].sort()) {
+      const list = d.cells ? d.cells[sheet] : undefined;
+      if (list) this.#sheet(kind, c, sheet, list, set, match, add, item);
+    }
   }
 
   /* One sheet's typed cells: each date or amount column (`#columns`) is one table result; every other cell is matched
      on its own words. */
+  /** @param {string} kind @param {CaptureRef} c @param {string} sheet @param {Cell[]} cells @param {MatcherSet} set
+   *  @param {FigureMatcher} match @param {Add} add @param {ItemOf} item */
   #sheet(kind, c, sheet, cells, set, match, add, item) {
     const { held, columns, done } = this.#columns(kind, cells, set);
     for (const col of columns) {
@@ -442,27 +648,41 @@ export class Finder {
      header; a column every one of whose other cells is a date (or an amount: a number, or a value written as a plain
      number, under a header naming a currency, or a value the money matcher reads whole) is one result. Answers the
      cells placed (`held`), the columns (`{col, words, rows, first, last}`) and the cells they take (`done`). */
+  /** @param {string} kind @param {Cell[]} cells @param {MatcherSet} set
+   *  @returns {{ held: PlacedCell[], columns: Column[], done: Set<PlacedCell> }} */
   #columns(kind, cells, set) {
+    /** @param {Cell} cell @returns {{ col: string, row: number } | null} */
     const at = (cell) => { const m = cell && cell.source && typeof cell.source.cell === "string" ? A1.exec(cell.source.cell) : null;
-                           return m ? { col: m[1].toUpperCase(), row: Number(m[2]) } : null; };
-    const held = cells.map((cell) => ({ cell, at: at(cell) })).filter((x) => x.at);
-    const columns = [], done = new Set();
+                           return m ? { col: String(m[1]).toUpperCase(), row: Number(m[2]) } : null; };
+    /** @type {PlacedCell[]} */
+    const held = [];
+    for (const cell of cells) { const a = at(cell); if (a) held.push({ cell, at: a }); }
+    /** @type {Column[]} */
+    const columns = [];
+    /** @type {Set<PlacedCell>} */
+    const done = new Set();
     if (!held.length) return { held, columns, done };
     const top = Math.min(...held.map((x) => x.at.row));
+    /** @type {Map<string, { header: Cell | null, body: PlacedCell[] }>} */
     const cols = new Map();
     for (const x of held) {
-      if (!cols.has(x.at.col)) cols.set(x.at.col, { header: null, body: [] });
-      if (x.at.row === top) cols.get(x.at.col).header = x.cell; else cols.get(x.at.col).body.push(x);
+      let col = cols.get(x.at.col);
+      if (!col) { col = { header: null, body: [] }; cols.set(x.at.col, col); }
+      if (x.at.row === top) col.header = x.cell; else col.body.push(x);
     }
-    const whole = (s, m) => m.length === 1 && m[0].index === 0 && m[0].end === String(s).trim().length;
+    /** @param {Json | undefined} s @param {ReadonlyArray<{ index: number, end: number }>} m @returns {boolean} */
+    const whole = (s, m) => { const [h] = m; return m.length === 1 && h !== undefined && h.index === 0 && h.end === String(s).trim().length; };
+    /** @param {PlacedCell} x @returns {boolean} */
     const isDate = (x) => x.cell.type === "date"
       || (x.cell.type === "text" && whole(x.cell.value, matchDates(String(x.cell.value ?? "").trim(), set).filter((m) => m.date)));
+    /** @param {Cell | null} h @returns {boolean} */
     const headerMoney = (h) => !!h && patterns(set).currencyMark.test(String(h.value ?? ""));
+    /** @param {PlacedCell} x @param {Cell | null} h @returns {boolean} */
     const isAmount = (x, h) => (x.cell.type === "number" && headerMoney(h))
       || (x.cell.type === "text" && headerMoney(h) && PLAIN_NUMBER.test(String(x.cell.value ?? "").trim()))
       || (x.cell.type === "text" && whole(x.cell.value, matchMoney(String(x.cell.value ?? "").trim(), set)));
     for (const col of [...cols.keys()].sort((a, b) => colNum(a) - colNum(b))) {
-      const { header, body } = cols.get(col);
+      const { header, body } = cols.get(col) ?? { header: null, body: [] };
       const filled = body.filter((x) => x.cell.value != null && String(x.cell.value).trim() !== "");
       if (!filled.length) continue;
       const fits = kind === "dates" ? filled.every(isDate) : filled.every((x) => isAmount(x, header));
@@ -475,6 +695,7 @@ export class Finder {
     return { held, columns, done };
   }
 
+  /** @param {CaptureRef} c @param {Loaded} d @param {MatcherSet} set @param {Add} add */
   #requirements(c, d, set, add) {
     for (const u of d.units)
       for (const m of matchRequirements(u.text, set))
@@ -483,10 +704,12 @@ export class Finder {
   }
 
   /* `events`: the items, motions and votes the minutes and agenda readers read, as `extraction` holds the reading. */
+  /** @param {CaptureRef} c @param {Loaded} d @param {Add} add @param {Skip} skip */
   #events(c, d, add, skip) {
     if (!d.reading) { skip(c, localize("retrieval-browse.findin.not_extracted", "not extracted: no reading of this capture is held")); return; }
-    if (!FIND_EVENT_TYPES.includes(d.reading.content_type)) { skip(c, localize("retrieval-browse.findin.not_minutes_or_agenda", "not minutes or an agenda")); return; }
-    const list = d.reading.value && Array.isArray(d.reading.value.entities) ? d.reading.value.entities : [];
+    const type = d.reading.content_type;
+    if (!FIND_EVENT_TYPES.some((t) => t === type)) { skip(c, localize("retrieval-browse.findin.not_minutes_or_agenda", "not minutes or an agenda")); return; }
+    const list = d.reading.value && Array.isArray(d.reading.value.entities) ? /** @type {ReadItem[]} */ (d.reading.value.entities) : [];
     for (const e of list) {
       if (!e || typeof e !== "object") continue;
       const { extent, extent_why } = extentOfSource(e.source);
@@ -500,14 +723,18 @@ export class Finder {
 
   /* `people`: each reference of the captures' readings that corresponds to a held name of a registered person or
      office, as `entities.namingDocuments` corresponds them (its R17); nothing is resolved (entities R9). */
+  /** @param {CaptureRef[]} captures @param {Map<string, Loaded>} data @param {Add} add @param {Skip} skip
+   *  @param {string} viewer @param {Acc} acc @param {number} limit */
   #people(captures, data, add, skip, viewer, acc, limit) {
+    /** @type {string[]} */
     const read = [];
     for (const c of captures) {
-      if (data.get(c.capture_sha).reading) read.push(c.capture_sha);
+      if (loadedOf(data, c.capture_sha).reading) read.push(c.capture_sha);
       else skip(c, localize("retrieval-browse.findin.not_extracted", "not extracted: no reading of this capture is held"));
     }
     if (!read.length) return;
     /* DEC-98: a page whose names could not be read is in `not_read`, never "Nothing here". */
+    /** @param {string} why */
     const unread = (why) => { for (const c of captures) if (read.includes(c.capture_sha)) skip(c, why); };
     const entities = this.r.entitiesFor();
     if (!entities) { unread(say("retrieval.unread.read_followed_people")); return; }
@@ -520,16 +747,20 @@ export class Finder {
     }
     if (ans.truncated) acc.truncated = true;
     const byId = new Map((ans.entities || []).map((e) => [e.entity_id, { entity_id: e.entity_id, kind: e.entity_kind, label: e.entity_label }]));
-    const found = (ans.candidates || []).filter((cand) => byId.has(cand.entity_id))
-      .map((cand) => ({ ent: byId.get(cand.entity_id), cand }));
+    const found = (ans.candidates || []).flatMap((cand) => {
+      const ent = byId.get(cand.entity_id);
+      return ent ? [{ ent, cand }] : [];
+    });
     found.sort((a, b) => a.cand.capture_sha.localeCompare(b.cand.capture_sha) || String(a.cand.ref).localeCompare(String(b.cand.ref))
       || a.ent.entity_id.localeCompare(b.ent.entity_id));
+    /** @type {PeopleRef[]} */
     const refs = [];
     for (const { ent, cand } of found) {
-      const pos = this.r.oneOf(`SELECT pos_kind, pos, pos_ref FROM reading_refs WHERE capture_sha = ? AND ref = ?
-                                 ORDER BY seq LIMIT 1`, cand.capture_sha, cand.ref);
+      const pos = /** @type {{ pos_kind: string | null, pos: string | null, pos_ref: string | null } | null} */ (this.r.oneOf(`SELECT pos_kind, pos, pos_ref FROM reading_refs WHERE capture_sha = ? AND ref = ?
+                                 ORDER BY seq LIMIT 1`, cand.capture_sha, cand.ref));
+      /** @type {{ extent: Extent | null, extent_why: string | null }} */
       const { extent, extent_why } = pos && pos.pos_kind
-        ? { extent: { kind: pos.pos_kind, ...(safeJson(pos.pos) || {}) }, extent_why: null }
+        ? { extent: { kind: pos.pos_kind, .../** @type {JsonRecord | null} */ (safeJson(pos.pos) || {}) }, extent_why: null }
         : extentOfSource(null);
       refs.push({ entity_id: ent.entity_id, capture_sha: cand.capture_sha, extent });
       add({ kind: "people", words: cutWords(cand.label ?? cand.key ?? cand.ref), capture_sha: cand.capture_sha, extent,
@@ -546,15 +777,21 @@ export class Finder {
      entity), however many aliases or occurrences match, its `matched_alias` the first in entity then alias order. A name
      two entities hold lists each and nothing is resolved (entities R9). A reference already found for the same entity
      in the same unit stands as it is (the stronger correspondence); a capture with no text unit is in `not_read`. */
+  /** @param {CaptureRef[]} captures @param {string[]} read @param {Map<string, Loaded>} data @param {EntitiesPort} entities
+   *  @param {Add} add @param {Skip} skip @param {Acc} acc @param {string} viewer @param {PeopleRef[]} refs */
   #aliasPeople(captures, read, data, entities, add, skip, acc, viewer, refs) {
+    /** @param {string} why */
     const unreadAll = (why) => { for (const c of captures) if (read.includes(c.capture_sha)) skip(c, why); };
     if (typeof entities.aliasesOf !== "function") {
       unreadAll(say("retrieval.unread.read_followed_people"));
       return;
     }
+    /** @type {HeldAlias[]} */
     const held = [];
+    /** @type {string | null} */
     let after = null;
     for (let page = 0; page < ALIAS_PAGES_MAX; page++) {
+      /** @type {AliasesAnswer | null} */
       let ans = null;
       try { ans = entities.aliasesOf({ kinds: [...FIND_PEOPLE_KINDS], limit: ALIAS_PAGE, after, viewer }); } catch { ans = null; }
       const list = ans && ans.ok === true && Array.isArray(ans.aliases) ? ans.aliases : null;
@@ -567,6 +804,7 @@ export class Finder {
       after = ans.next ?? null;
       if (after === null || page === ALIAS_PAGES_MAX - 1) { acc.truncated = true; break; }
     }
+    /** @type {(HeldAlias & { phrase: string[] })[]} */
     const phrases = [];
     for (const a of held) {
       const phrase = foldTokens(normAlias(a && a.alias));
@@ -574,14 +812,16 @@ export class Finder {
     }
     for (const c of captures) {
       if (!read.includes(c.capture_sha)) continue;
-      const d = data.get(c.capture_sha);
+      const d = loadedOf(data, c.capture_sha);
       if (!d.units.length) { skip(c, localize("retrieval-browse.findin.no_text_unit_for_name", "no text: this capture's reading holds no text unit to find a held name in")); continue; }
       if (!phrases.length) continue;
       for (const u of d.units) {
         const tokens = foldTokens(u.text);
         if (!tokens.length) continue;
+        /** @type {Map<string, number[]>} */
         const at = new Map();
-        tokens.forEach((t, i) => { if (!at.has(t)) at.set(t, []); at.get(t).push(i); });
+        tokens.forEach((t, i) => { let list = at.get(t); if (!list) { list = []; at.set(t, list); } list.push(i); });
+        /** @type {Map<string, HeldAlias & { phrase: string[] }>} */
         const seen = new Map();
         for (const p of phrases) {
           if (seen.has(p.entity_id) || !phraseIn(tokens, at, p.phrase)) continue;
@@ -591,6 +831,7 @@ export class Finder {
           const stands = refs.some((r) => r.entity_id === id && r.capture_sha === c.capture_sha && r.extent && u.extentObj
             && ["same", "narrower"].includes(relationOf(u.extentObj, r.extent)));
           if (stands) continue;
+          /** @type {{ extent: Extent | null, extent_why: string | null }} */
           const { extent, extent_why } = u.extentObj ? { extent: u.extentObj, extent_why: null } : extentOfSource(null);
           add({ kind: "people", words: cutWords(u.text), capture_sha: c.capture_sha, extent, ...(extent_why ? { extent_why } : {}),
                 origin: FIND_ORIGIN, entity: { entity_id: id, kind: p.kind ?? null, label: p.label ?? null },
@@ -603,14 +844,19 @@ export class Finder {
   /* R8: the rows of one sheet holding `phrase` in a cell's value, in row order: each the first matching cell's words, the
      row's `sheet-range`, its cells and the addresses of its formulas the file never calculated. Empty where the reading
      holds no typed cells for the sheet, or no one cell holds the phrase. */
+  /** @param {Loaded} d @param {string} sheet @param {string[]} phrase
+   *  @returns {{ words: string, range: Extent, cells: RowCell[], cells_truncated: boolean, not_calculated: string[] }[]} */
   #sheetRows(d, sheet, phrase) {
     const grid = gridOf(d, sheet);
     if (!grid || !phrase.length) return [];
+    /** @type {{ words: string, range: Extent, cells: RowCell[], cells_truncated: boolean, not_calculated: string[] }[]} */
     const out = [];
     for (const row of [...grid.keys()].sort((a, b) => a - b)) {
-      const hit = grid.get(row).find(({ cell }) => cell.value != null && !uncalculated(cell) && hasPhrase(tokensOf(cell.value), phrase));
+      const hit = (grid.get(row) ?? []).find(({ cell }) => cell.value != null && !uncalculated(cell) && hasPhrase(tokensOf(cell.value), phrase));
       if (!hit) continue;
       const r = rowOf(d, sheet, row);
+      /* The grid holds the row, so `rowOf` answers it. */
+      if (!r) continue;
       out.push({ words: String(hit.cell.value), range: r.range, cells: r.cells, cells_truncated: r.cells_truncated,
                  not_calculated: r.not_calculated });
     }
@@ -618,6 +864,7 @@ export class Finder {
   }
 
   /* R20: one unit's stored text, read when a hit needs it (a `term` find loads no other); the text a load already holds is kept. */
+  /** @param {string} sha @param {Unit} u @returns {string} */
   #textOf(sha, u) {
     if (typeof u.text === "string") return u.text;
     const row = this.r.oneOf(`SELECT text FROM capture_text WHERE capture_sha = ? AND extent_kind = ? AND extent = ?`,
@@ -627,6 +874,7 @@ export class Finder {
   }
 
   /* R17a: the part kind one unit was stored with (extraction R107), null for a unit stored before the kind. */
+  /** @param {string} sha @param {Unit} u @returns {string | null} */
   #partOf(sha, u) {
     if (u.part === undefined) {
       const held = this.r.rowsOf(`PRAGMA table_info(capture_text)`).some((x) => x.name === "kind");
@@ -639,10 +887,13 @@ export class Finder {
 
   /* `term`: the term as written, matched as `search` matches words in a passage (query-language's `passage:` arm,
      through the compiler and the gated executor, R18), each passage one item. */
+  /** @param {CaptureRef[]} captures @param {Map<string, Loaded>} data @param {Add} add @param {Skip} skip @param {string} term
+   *  @param {string} viewer @param {Acc} acc */
   #term(captures, data, add, skip, term, viewer, acc) {
+    /** @type {Set<string>} */
     const shas = new Set();
     for (const c of captures) {
-      const d = data.get(c.capture_sha);
+      const d = loadedOf(data, c.capture_sha);
       if (!d.reading && !d.units.length) skip(c, localize("retrieval-browse.findin.not_extracted", "not extracted: no reading of this capture is held"));
       else if (!d.units.length) skip(c, localize("retrieval-browse.findin.no_text", "no text: this capture's reading holds no text to search"));
       else shas.add(c.capture_sha);
@@ -650,7 +901,9 @@ export class Finder {
     const bundles = [...new Set(captures.filter((c) => shas.has(c.capture_sha)).map((c) => c.bundle_id))].sort();
     const phrase = tokensOf(term);
     const query = `passage:"${String(term).replace(/"/g, " ").trim()}"`;
+    /** @type {PassageRow[]} */
     const rows = [];
+    /** @type {Tally} */
     const tally = { applied: 0 };
     for (let i = 0; i < bundles.length; i += 64) {
       const plan = this.r.planOf({ q: query, viewer, ids: bundles.slice(i, i + 64), rows: "passage",
@@ -665,24 +918,24 @@ export class Finder {
       const k = `${r.capture_sha}\u0000${r.seq}\u0000${r.extent}`;
       if (seen.has(k)) continue;
       seen.add(k);
-      const d = data.get(r.capture_sha);
+      const d = loadedOf(data, r.capture_sha);
       const u = d.units.find((x) => x.seq === r.seq && x.extent === r.extent);
-      const extent = safeJson(r.extent);
+      const extent = /** @type {Extent | null} */ (safeJson(r.extent));
       /* R17a (retrieval R95): the part the hit lies in, from its unit, null where the unit was stored without a kind. */
       const part = u ? this.#partOf(r.capture_sha, u) : null;
       /* R8: a passage of a sheet is found cell by cell, and a match names the row it lies in. */
-      const rows = extent && SHEET_EXTENTS.includes(extent.kind) && typeof extent.sheet === "string"
-        ? this.#sheetRows(d, extent.sheet, phrase) : [];
-      if (rows.length) {
+      const inSheet = extent && SHEET_EXTENTS.includes(extent.kind) && typeof extent.sheet === "string" ? extent.sheet : null;
+      const rows = inSheet !== null ? this.#sheetRows(d, inSheet, phrase) : [];
+      if (inSheet !== null && rows.length) {
         for (const x of rows)
           add({ kind: "term", words: cutWords(x.words), capture_sha: r.capture_sha, extent: x.range, origin: FIND_ORIGIN,
-                part, term: String(term), sheet: extent.sheet, cells: x.cells, cells_truncated: x.cells_truncated,
+                part, term: String(term), sheet: inSheet, cells: x.cells, cells_truncated: x.cells_truncated,
                 not_calculated: x.not_calculated });
         continue;
       }
       /* G41: a held sheet's unit is a block of many rows; its words are the row (line) holding the term, not the block's head. */
       const text = u ? this.#textOf(r.capture_sha, u) : null;
-      const line = text !== null && extent && SHEET_EXTENTS.includes(extent.kind) && d.cellsHeld.has(extent.sheet)
+      const line = text !== null && extent && SHEET_EXTENTS.includes(extent.kind) && extent.sheet !== undefined && d.cellsHeld.has(extent.sheet)
         ? text.split("\n").find((l) => hasPhrase(tokensOf(l), phrase)) : null;
       add({ kind: "term", words: cutWords(line ?? (text !== null ? text : r.snippet ?? "")), capture_sha: r.capture_sha,
             extent, origin: FIND_ORIGIN, part, term: String(term) });
@@ -702,18 +955,23 @@ const SHEET_EXTENTS = Object.freeze(["sheet-cell", "sheet-range"]);
 
 /* A sheet's typed cells by row: `row → [{col, n, at, cell}]` in column order, or null where the reading holds none (a sheet
    it names in `cells_held` has no list: `money` and `dates` read its rendered text, a term hit names its range). */
+/** @param {Loaded} d @param {string} sheet @returns {Grid | null} */
 function gridOf(d, sheet) {
-  if (d.grids.has(sheet)) return d.grids.get(sheet);
-  const list = !d.cellsHeld.has(sheet) && d.cells && Array.isArray(d.cells[sheet]) ? d.cells[sheet] : null;
+  const had = d.grids.get(sheet);
+  if (had !== undefined) return had;
+  const listed = d.cells ? d.cells[sheet] : undefined;
+  const list = !d.cellsHeld.has(sheet) && d.cells && Array.isArray(listed) ? listed : null;
+  /** @type {Grid | null} */
   let grid = null;
   if (list) {
     grid = new Map();
     for (const cell of list) {
       const m = cell && cell.source && typeof cell.source.cell === "string" ? A1.exec(cell.source.cell) : null;
       if (!m) continue;
-      const row = Number(m[2]), col = m[1].toUpperCase();
-      if (!grid.has(row)) grid.set(row, []);
-      grid.get(row).push({ col, n: colNum(col), at: `${col}${row}`, cell });
+      const row = Number(m[2]), col = String(m[1]).toUpperCase();
+      let cellsOfRow = grid.get(row);
+      if (!cellsOfRow) { cellsOfRow = []; grid.set(row, cellsOfRow); }
+      cellsOfRow.push({ col, n: colNum(col), at: `${col}${row}`, cell });
     }
     for (const r of grid.values()) r.sort((a, b) => a.n - b.n);
   }
@@ -722,25 +980,30 @@ function gridOf(d, sheet) {
 }
 
 /* R8: a formula the file carries no cached value for: no figure or date is read from it. */
+/** @param {Cell} cell @returns {boolean} */
 const uncalculated = (cell) => cell.formula != null && cell.formula !== "" && (cell.cached === null || cell.cached === undefined);
 
 /* R8: one row's cells as a match lists them, `[{cell, value, type}]` in column order (a formula with no cached value
    with `value: null`, its `formula` and `cached: null`), at most FIND_ROW_CELLS_MAX with `cells_truncated`, and the
    addresses of the row's uncalculated formulas. Null where the grid holds no such row. */
+/** @param {Loaded} d @param {string} sheet @param {number} row
+ *  @returns {{ cells: RowCell[], cells_truncated: boolean, not_calculated: string[], range: Extent } | null} */
 function rowOf(d, sheet, row) {
   const grid = gridOf(d, sheet), held = grid ? grid.get(row) : null;
   if (!held) return null;
+  /** @type {RowCell[]} */
   const cells = held.slice(0, FIND_ROW_CELLS_MAX).map(({ at, cell }) => (uncalculated(cell)
     ? { cell: at, value: null, type: cell.type ?? null, formula: cell.formula, cached: null }
     : { cell: at, value: cell.value ?? cell.cached ?? null, type: cell.type ?? null }));
   return { cells, cells_truncated: held.length > FIND_ROW_CELLS_MAX,
            not_calculated: held.filter(({ cell }) => uncalculated(cell)).map((x) => x.at),
-           range: { kind: "sheet-range", sheet, range: `A${row}:${held[held.length - 1].col}${row}` } };
+           range: { kind: "sheet-range", sheet, range: `A${row}:${held[held.length - 1]?.col}${row}` } };
 }
 
 /* R8: a match found in a sheet says where, and in which row (N1238). A column result names its sheet beside its table, row
    null; a cell found in the typed cells lists its row's cells and names the row; a term hit already holds its row's cells
    and names the row its range lies in; a match of a unit's own text, where no cell can be named, says so, row null. */
+/** @param {FindItem} item @param {Loaded | null} d @returns {FindItem} */
 function placed(item, d) {
   const e = item.table ? item.table.extent : item.extent;
   if (!e || !SHEET_EXTENTS.includes(e.kind) || typeof e.sheet !== "string") return item;
@@ -753,11 +1016,12 @@ function placed(item, d) {
      why: its cells are made for a range when it is opened or cited. */
   if (!row && d && d.cellsHeld.has(e.sheet))
     return { ...out, cells: null, cells_why: localize("retrieval-browse.findin.cells_held_why", "this sheet's text is read whole and searchable; its cells are interpreted for a range when the sheet is opened or cited, so no row of cells is named here"), row: rowNumberOf(e) };
-  return row ? { ...out, cells: row.cells, cells_truncated: row.cells_truncated, not_calculated: row.not_calculated, row: Number(m[2]) }
+  return row && m ? { ...out, cells: row.cells, cells_truncated: row.cells_truncated, not_calculated: row.not_calculated, row: Number(m[2]) }
              : { ...out, cells: null, cells_why: localize("retrieval-browse.findin.no_cells_named", "the reading holds no typed cells for this sheet, or the words found run across cells, so no row of cells is named"), row: null };
 }
 
 /* R8: the row a `sheet-cell` address, or a row's `sheet-range` (`A<r>:<last column><r>`), lies in; null for a range of several rows. */
+/** @param {Extent} e @returns {number | null} */
 function rowNumberOf(e) {
   if (e.kind === "sheet-cell") { const m = typeof e.cell === "string" ? A1.exec(e.cell) : null; return m ? Number(m[2]) : null; }
   const m = typeof e.range === "string" ? /^\$?[A-Z]{1,3}\$?(\d{1,7}):\$?[A-Z]{1,3}\$?(\d{1,7})$/i.exec(e.range) : null;
@@ -765,10 +1029,12 @@ function rowNumberOf(e) {
 }
 
 /* R9: `entities`' fold of a name (R17): lower-cased, split on anything that is no letter or digit, diacritics kept. */
+/** @param {unknown} s @returns {string[]} */
 const foldTokens = (s) => String(s ?? "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 /* Whether `phrase` stands in order and adjacent in `tokens`, `at` the positions of each token. */
+/** @param {string[]} tokens @param {Map<string, number[]>} at @param {string[]} phrase @returns {boolean} */
 function phraseIn(tokens, at, phrase) {
-  for (const i of at.get(phrase[0]) || []) {
+  for (const i of at.get(String(phrase[0])) || []) {
     let k = 1;
     while (k < phrase.length && tokens[i + k] === phrase[k]) k++;
     if (k === phrase.length) return true;
@@ -778,7 +1044,9 @@ function phraseIn(tokens, at, phrase) {
 
 /* The words of `s` as the text index folds them: lower-cased, diacritics dropped, split on anything that is no letter or
    digit. A phrase is found where its tokens stand in order and adjacent. */
+/** @param {unknown} s @returns {string[]} */
 const tokensOf = (s) => String(s ?? "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+/** @param {string[]} tokens @param {string[]} phrase @returns {boolean} */
 function hasPhrase(tokens, phrase) {
   if (!phrase.length || tokens.length < phrase.length) return false;
   for (let i = 0; i + phrase.length <= tokens.length; i++) {
@@ -789,12 +1057,13 @@ function hasPhrase(tokens, phrase) {
   return false;
 }
 
-/* A reading position (`text-chain.readingSource`: an extent with its `ref`) as an extent in content's grammar; a
-   position the reading does not state is `null` with why, never the whole document. */
+/** A reading position (`text-chain.readingSource`: an extent with its `ref`) as an extent in content's grammar; a
+   position the reading does not state is `null` with why, never the whole document.
+   @param {Json | undefined} source @returns {{ extent: Extent, extent_why: null } | { extent: null, extent_why: string }} */
 export function extentOfSource(source) {
-  if (source && typeof source === "object" && typeof source.kind === "string" && source.kind) {
-    const { ref, ...extent } = source;
-    return { extent, extent_why: null };
+  if (source && typeof source === "object" && !Array.isArray(source) && typeof source.kind === "string" && source.kind) {
+    const { ref, ...rest } = source;
+    return { extent: { ...rest, kind: source.kind }, extent_why: null };
   }
   return { extent: null, extent_why: say("retrieval.extent_why") };
 }
@@ -802,23 +1071,37 @@ export function extentOfSource(source) {
 /* R1 (N715): one recorder read for one capture: its items and `truncated`, or `{why}` when it threw, answered a
    promise (never awaited: a find is synchronous; a rejection is caught here), refused, or answered another shape than
    `events` R49's. */
+/** @param {RecordedReadFn} read @param {string} captureSha @param {string} viewer
+ *  @returns {{ items: RecordedItem[], truncated: boolean } | { why: string }} */
 function callRead(read, captureSha, viewer) {
+  /** @type {unknown} */
   let a;
   try { a = read({ captureSha, limit: RECORDED_BY_LIMIT, viewer }); }
-  catch (e) { return { why: say("retrieval.why.read_threw", { e: String((e && e.message) || e).slice(0, 200) }) }; }
-  if (a && typeof a.then === "function") {
+  catch (e) { return { why: say("retrieval.why.read_threw", { e: String(messageOf(e)).slice(0, 200) }) }; }
+  if (isThenable(a)) {
     Promise.resolve(a).catch(() => {});
     return { why: say("retrieval.why.read_answered_promise") };
   }
-  if (a && typeof a === "object" && a.ok === false)
-    return { why: say("retrieval.why.read_refused", { given: String(a.code ?? a.reason ?? say("monitoring.reason_given")).slice(0, 200) }) };
-  if (!a || typeof a !== "object" || a.ok !== true || !Array.isArray(a.items)
-      || !a.items.every((it) => it && typeof it === "object" && !Array.isArray(it)))
+  if (a && typeof a === "object" && "ok" in a && a.ok === false)
+    return { why: say("retrieval.why.read_refused", { given: String(("code" in a ? a.code : undefined) ?? ("reason" in a ? a.reason : undefined) ?? say("monitoring.reason_given")).slice(0, 200) }) };
+  const items = a && typeof a === "object" && "items" in a ? a.items : undefined;
+  if (!a || typeof a !== "object" || !("ok" in a) || a.ok !== true || !isList(items)
+      || !items.every(isRecord))
     return { why: localize("retrieval-browse.findin.read_another_shape", "the read answered another shape than events R49's") };
-  return { items: a.items, truncated: a.truncated === true };
+  return { items, truncated: "truncated" in a && a.truncated === true };
 }
 
+/** A thrown value's message, or the value itself (R4: a read that threw is named with why). @param {unknown} e @returns {unknown} */
+const messageOf = (e) => (e && typeof e === "object" && "message" in e && e.message) || e;
+/** A value with a `then` to call: a promise, never awaited here. @param {unknown} v @returns {v is PromiseLike<unknown>} */
+const isThenable = (v) => !!v && (typeof v === "object" || typeof v === "function") && "then" in v && typeof v.then === "function";
+/** @param {unknown} v @returns {v is unknown[]} */
+const isList = (v) => Array.isArray(v);
+/** A recorded item as a read answers it: a value with members, not a list. @param {unknown} v @returns {v is RecordedItem} */
+const isRecord = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+
 /* R1: how a recorded item's extent (content's canonical form, or an extent object) stands to a match's. */
+/** @param {unknown} match @param {unknown} extent @returns {string} */
 function relationOf(match, extent) {
   const e = typeof extent === "string" ? safeJson(extent) : extent;
   try { return extentRelation(match, e); } catch { return "unreadable"; }
@@ -826,12 +1109,17 @@ function relationOf(match, extent) {
 
 /* A reading's `cells` split by what holds them: a workbook's sheets (by name) and a document's tables (N724; by
    their `doc-table` ordinal, each table's cells all naming that table), in table order. */
+/** @param {CellMap | null} cells @returns {{ sheets: Set<string>, tables: DocTable[] }} */
 function heldCells(cells) {
-  const sheets = new Set(), tables = [];
+  /** @type {Set<string>} */
+  const sheets = new Set();
+  /** @type {DocTable[]} */
+  const tables = [];
   for (const [name, list] of Object.entries(cells || {})) {
     if (!Array.isArray(list)) continue;
     const src = list.map((c) => (c && c.source && typeof c.source === "object" ? c.source : null));
-    const table = src.length && src[0] && src[0].kind === "doc-table" && Number.isInteger(src[0].table) ? src[0].table : null;
+    const first = src[0];
+    const table = src.length && first && first.kind === "doc-table" && typeof first.table === "number" && Number.isInteger(first.table) ? first.table : null;
     if (table !== null && src.every((x) => x && x.kind === "doc-table" && x.table === table)) tables.push({ table, ref: name, cells: list });
     else sheets.add(name);
   }
@@ -843,7 +1131,9 @@ function heldCells(cells) {
    office-readers R11, carried by reading-pipeline R28), so its paragraphs are found exactly, a vertically merged cell's
    included, never by matching its lines. An ordinal naming no unit (a whitespace-only paragraph, or one the wire bound
    dropped) is passed over; a cell naming no `paras` (a reading made before N758) names no paragraph. */
+/** @param {ReadonlyArray<{ done: Set<PlacedCell> }>} docTables @param {Unit[]} units @returns {Set<Unit>} */
 function paragraphsOf(docTables, units) {
+  /** @type {Set<Json | undefined>} */
   const taken = new Set();
   for (const t of docTables)
     for (const x of t.done)

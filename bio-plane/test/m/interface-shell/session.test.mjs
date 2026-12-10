@@ -8,19 +8,24 @@ import { ALL, FRONT, ENTRY } from "./screens.fixture.mjs";
 import { SESSION_STORE_KEY, SHELL_OPS } from "../../../src/interface-shell/index.mjs";
 import { OPS } from "../../../src/op-declarations/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
+/** @import { Page, SessionRecord } from "./harness.mjs" */
+/** @import { Screen } from "../../../src/interface-shell/index.mjs" */
 
 const SENTINEL = "SENTINEL-tok-7f3a";
 const IMAGE = ok({ title: "A lease", pages: 3, grade: "B", why: "w", project: { id: "P1", title: "Pothole repairs" }, passages: [{ n: 1, text: "Closed" }] });
 const HELD = ok({ items: [{ id: "h1", title: "Minutes", at: "2026-10-01" }, { id: "h2", title: "Budget", at: "2026-10-02" }] });
 const SCREENS = [...ALL, FRONT];
+/** @param {Page} p */
 const authorized = (p) => p.requests.filter((r) => r.headers.Authorization !== undefined);
+/** @param {Page} p */
 const screenOf = (p) => p.root().querySelector("#cs-main").getAttribute("data-screen");
+/** @param {Page} p */
 const stateOf = (p) => (p.doc.getElementById("state") || { textContent: "" }).textContent;
 
 test("R32 the session record is this module's: SESSION_STORE_KEY in localStorage as {t, e, d, w}; a live one is read, by that key", async () => {
   assert.equal(SESSION_STORE_KEY, STORE_KEY);
   const p = await boot({ screens: SCREENS, session: { t: "x", e: Date.now() + 60_000, d: "own", w: "mai" } });
-  assert.equal(p.requests.find((r) => r.op === "whoami").headers.Authorization, "Bearer x");
+  assert.equal(p.requests.find((r) => r.op === "whoami")?.headers.Authorization, "Bearer x");
   assert.equal(screenOf(p), "home");
   /* control: a record in sessionStorage alone (setup-page's old place) is no session */
   const q = await boot({ screens: SCREENS, session: null });
@@ -86,12 +91,13 @@ test("R32 R46 front hands a sign-in over: login's answer written as the record {
   p.doc.getElementById("f-pass").value = "a-password-123";
   await p.click('button[data-act="login"]');
   const login = p.byOp("login")[0];
-  assert.equal(login.headers.Authorization, undefined, "a public act, no header");
-  assert.deepEqual(login.body, { handle: "mai", password: "a-password-123", device: "own" });
-  const rec = JSON.parse(p.local.get(STORE_KEY));
+  assert.equal(login?.headers.Authorization, undefined, "a public act, no header");
+  assert.deepEqual(login?.body, { handle: "mai", password: "a-password-123", device: "own" });
+  /* the session record is this module's own channel (R32), decoded where it is read back */
+  const rec = /** @type {SessionRecord} */ (JSON.parse(String(p.local.get(STORE_KEY))));
   assert.deepEqual(Object.keys(rec).sort(), ["d", "e", "t", "w"]);
   assert.deepEqual([rec.t, rec.d, rec.w], ["tok-new", "own", "mai"]);
-  assert.equal(p.byOp("whoami").at(-1).headers.Authorization, "Bearer tok-new");
+  assert.equal(p.byOp("whoami").at(-1)?.headers.Authorization, "Bearer tok-new");
   assert.equal(p.location.pathname, "/app/held");
   assert.equal(screenOf(p), "held");
   assert.equal(p.store.has(STORE_KEY + ":return"), false, "the kept path is spent");
@@ -132,26 +138,27 @@ test("R32 every tab sees a sign-in, a lock, a sign-out and an end through the st
   /* control: no tab's request carries another's token after the change, and the token is in no address, body or storage but the record */
   for (const p of [a, b, c]) for (const r of p.requests) {
     assert.ok(!r.url.includes("tok-"), r.url);
-    assert.ok(!JSON.stringify(r.body ?? "").includes("tok-"), r.op);
+    assert.ok(!JSON.stringify(r.body ?? "").includes("tok-"), r.op ?? undefined);
   }
   for (const [k, v] of t.local) if (k !== STORE_KEY) assert.ok(!String(v).includes("tok-"), k);
   for (const p of [a, b, c]) for (const v of p.store.values()) assert.ok(!String(v).includes("tok-"));
 });
 
 test("R3 driving every screen and act with a sentinel token, the token is in each request's Authorization header and nowhere else: no address, query, body, link drawn, history entry or storage but the record", async () => {
+  /** @type {string[]} */
   const pushed = [];
   for (const path of ["/app", "/app/held", "/app/document/c1", "/app/members", "/app/settings", "/app/people", "/app/nowhere"]) {
     const p = await boot({ screens: SCREENS, path, session: { t: SENTINEL, e: 0, d: "own", w: "mai" },
       plane: { image: IMAGE, heldcaptures: HELD, whoami: ok({ ...MEMBER, administer: true }), assistantstate: ok({ on: true }), accountreference: ok({ held: true }) } });
     const ph = p.win.history.pushState;
-    p.win.history.pushState = (s, t, u) => { pushed.push(u); ph(s, t, u); };
+    p.win.history.pushState = /** @param {unknown} s @param {unknown} t @param {string} u */ (s, t, u) => { pushed.push(u); ph(s, t, u); };
     for (const b of p.root().querySelectorAll("button[data-act]")) { await p.click(b); for (const c of p.root().querySelectorAll('[data-shell="confirm"], [data-shell="reason-send"]')) { const ta = p.root().querySelector("textarea"); if (ta) ta.value = "because"; await p.click(c); } }
     for (const a of p.root().querySelectorAll("a[data-nav]").slice(0, 4)) await p.click(a);
     for (const r of p.requests) {
       if (r.op === "bootstrap") { assert.equal(r.headers.Authorization, "Bearer " + SENTINEL, "R71: the bootstrap carries the page's session"); assert.ok(!r.url.includes(SENTINEL)); continue; }
-      assert.equal(r.headers.Authorization, "Bearer " + SENTINEL, r.op);
+      assert.equal(r.headers.Authorization, "Bearer " + SENTINEL, r.op ?? undefined);
       assert.ok(!r.url.includes(SENTINEL), r.url);
-      assert.ok(!JSON.stringify(r.body ?? "").includes(SENTINEL), r.op);
+      assert.ok(!JSON.stringify(r.body ?? "").includes(SENTINEL), r.op ?? undefined);
     }
     /* R92: the version poll is public and carries no session at all */
     for (const r of p.polls) { assert.equal(r.headers.Authorization, undefined, "the poll carries no session token"); assert.ok(!r.url.includes(SENTINEL)); }
@@ -164,15 +171,19 @@ test("R3 driving every screen and act with a sentinel token, the token is in eac
 });
 
 test("R3 (K2998) cs.call with a bearer sends that credential alone, for that request only; without one, the session", async () => {
-  const screen = { id: "assistant", reads: () => ({}), acts: [{ op: "airunopen", async send(view, el, cs) { await cs.call("airun", { query: { run: "r1" }, bearer: "AI-CRED-1" }); await cs.call("airunlog", {}); return null; } }],
+  /** @satisfies {Screen} */
+  const screen = { id: "assistant", reads: () => ({}), acts: [{ op: "airunopen",
+    /** @param {any} view @param {any} el @param {any} cs */
+    async send(view, el, cs) { await cs.call("airun", { query: { run: "r1" }, bearer: "AI-CRED-1" }); await cs.call("airunlog", {}); return null; } }],
+    /** @param {any} cs */
     render: (cs) => cs.act("airunopen") };
   const p = await boot({ screens: [screen], plane: { assistantstate: ok({ on: true }), accountreference: ok({ held: true }) } });
   await p.click('[data-shell="dock"]');
   await p.click('button[data-act="airunopen"]');
   const [run] = p.byOp("airun"), [log] = p.byOp("airunlog");
-  assert.equal(run.headers.Authorization, "Bearer AI-CRED-1");
+  assert.equal(run?.headers.Authorization, "Bearer AI-CRED-1");
   assert.ok(!JSON.stringify(run).includes("tok-1"), "no session token on it");
-  assert.equal(log.headers.Authorization, "Bearer tok-1");
+  assert.equal(log?.headers.Authorization, "Bearer tok-1");
   /* a 401 to the bearer's own request ends no session */
   const q = await boot({ screens: [screen], plane: { airun: refused("AI_CREDENTIAL_EXPIRED", null, 401), assistantstate: ok({ on: true }), accountreference: ok({ held: true }) } });
   await q.click('[data-shell="dock"]');
@@ -192,7 +203,7 @@ test("R4 the member's initial opens a menu with Sign out: it sends op=signout, t
     assert.equal(so.textContent, word("shell.signout"));
     await p.click(so);
     assert.equal(p.byOp("signout").length, 1);
-    assert.equal(p.byOp("signout")[0].headers.Authorization, "Bearer tok-1");
+    assert.equal(p.byOp("signout")[0]?.headers.Authorization, "Bearer tok-1");
     assert.equal(p.local.has(STORE_KEY), false);
     assert.equal(screenOf(p), "front");
     assert.equal(stateOf(p), "fx t state signedout");
@@ -214,12 +225,14 @@ test("R24 nothing the shell does records who opened what: no storage holds a rea
   for (const [k, v] of p.local) if (k !== STORE_KEY) assert.doesNotMatch(v, /held|document|home|members|\/app/);
   /* R124 (G12b): the tab keeps the frame's six constants for the session, and nothing else: no read of a screen, no route (R24 holds) */
   assert.deepEqual([...p.store.keys()], [STORE_KEY + ":frame"]);
-  assert.deepEqual(Object.keys(JSON.parse(p.store.get(STORE_KEY + ":frame")).reads).sort(), [...["groupidentity", "infolevel"], ...["assistantstate", "accountreference", "subscriptionsignin", "groupkeystate"]].sort());
-  assert.doesNotMatch(p.store.get(STORE_KEY + ":frame"), /heldcaptures|document|home|members|\/app/);
+  /* the tab's frame record is this module's own channel (R124), decoded where it is read back; the key is there, as the line above holds */
+  const frame = String(p.store.get(STORE_KEY + ":frame"));
+  assert.deepEqual(Object.keys(/** @type {{reads: object}} */ (JSON.parse(frame)).reads).sort(), [...["groupidentity", "infolevel"], ...["assistantstate", "accountreference", "subscriptionsignin", "groupkeystate"]].sort());
+  assert.doesNotMatch(frame, /heldcaptures|document|home|members|\/app/);
   /* the ops the frame and the fixture screens declare they call: the shell's own list, and each fixture screen's reads (R24) */
   const ALLOWED = new Set([...SHELL_OPS, ...SCREENS.flatMap((x) => (x.reads ? Object.values(x.reads({ subject: "s", data: {}, ui: {} })).map((r) => r.op) : []))]);
   for (const op of ALLOWED) assert.ok(Object.hasOwn(OPS, op), op + ": declared by its owner");
-  for (const r of p.requests) assert.ok(ALLOWED.has(r.op), r.op);
+  for (const r of p.requests) assert.ok(ALLOWED.has(r.op), r.op ?? undefined);
   await settle();
   assert.ok(ENTRY.length);
 });

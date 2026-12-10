@@ -168,6 +168,64 @@ import { RECOMMEND_PROMPT, RECOMMEND_PROMPT_SHA256 } from "./contradiction.mjs";
 import { sha256HexSync } from "./record-grammar/index.mjs";
 import { localize } from "./setup-words/index.mjs";
 
+/* THE KINDS THIS MODULE STATES. What the caller hands in (the plane's published answer, a catalogue of check
+   families, a pack to version) is read as `Fields` and shaped by this module's own guards (R2: its own items'
+   arguments); what the pack carries of it is carried unchanged. */
+/** @import { JudgementLayers, AbsentLayer, Layer, PlanningBody, FilingBody, EditionStatementBody, WizardAuthoringBody,
+ *    LegalLookupBody, AskBody, WritingHelpBody, InterfaceTranslationBody, ActionDraftingBody, ReadingTranslationBody,
+ *    ProcedureGuideBody, ReadingGuideBody, SuggestionsBody, EnquireBody, ExploreBody, ReadingBody, CaseAccountBody,
+ *    AccountCheckBody } from "./skilldoctrine.mjs" */
+/** An object's fields, read as values of no known kind. @typedef {{readonly [field: string]: unknown}} Fields */
+/** A machine fence as the pack carries it: the row's code and family, its check, and its canned translation verbatim.
+ *  @typedef {{code: string, family: string, check: {} | null, says: string}} MachineFence */
+/** An act a machine credential cannot reach, as the published catalogue lists it.
+ *  @typedef {{id: unknown, label: {} | null, mode: string, prompt: {} | null}} MemberOnlyAct */
+/** What `renderPack` is handed beside the published answer: the guides the run's caller read for it.
+ *  @typedef {{reading_guides?: unknown, procedure_guides?: unknown}} RenderOptions */
+/**
+ * What `disclosedLayers` renders from: the published vocabularies, catalogue, capture acts and wizard scripts, the
+ * published answer itself, and the guides passed.
+ * @typedef {Object} DisclosedInputs
+ * @property {object} [vocabularies]
+ * @property {readonly unknown[]} [catalog]
+ * @property {unknown} [captureActs]
+ * @property {readonly unknown[] | null} [wizardScripts]
+ * @property {unknown} [published]
+ * @property {unknown} [readingGuides]
+ * @property {unknown} [procedureGuides]
+ */
+/** The wizard scripts layer's stated absence (R9): it carries no script, and says why.
+ *  @typedef {{load_when: string, sourcing: string, body: never[], absent_because: string}} AbsentScripts */
+/**
+ * The progressively-disclosed layers (§14b.1), SK-2's first.
+ * @typedef {JudgementLayers & {
+ *   vocabularies: Layer<object | undefined>,
+ *   acts: Layer<{catalog: readonly unknown[] | undefined, capture_acts: readonly unknown[]}>,
+ *   bounds: Layer<{bounds: typeof RUN_BOUNDS, endings: typeof RUN_ENDINGS}>,
+ *   refusals: Layer<{[code: string]: {check: string, says: string}}>,
+ *   contradiction: AbsentLayer | Layer<{recommend_prompt: string, recommend_prompt_sha256: string}>,
+ *   action_planning: AbsentLayer | Layer<PlanningBody>,
+ *   filing_drafting: AbsentLayer | Layer<FilingBody>,
+ *   edition_statement: AbsentLayer | Layer<EditionStatementBody>,
+ *   wizard_authoring: AbsentLayer | Layer<WizardAuthoringBody>,
+ *   legal_lookup: AbsentLayer | Layer<LegalLookupBody>,
+ *   ask: AbsentLayer | Layer<AskBody>,
+ *   suggestions: Layer<SuggestionsBody>,
+ *   writing_help: AbsentLayer | Layer<WritingHelpBody>,
+ *   interface_translation: AbsentLayer | Layer<InterfaceTranslationBody>,
+ *   action_drafting: AbsentLayer | Layer<ActionDraftingBody>,
+ *   reading_translation: AbsentLayer | Layer<ReadingTranslationBody>,
+ *   procedure_guide: AbsentLayer | Layer<ProcedureGuideBody>,
+ *   wizard_scripts: AbsentScripts | Layer<unknown[]>,
+ *   reading_guide: AbsentLayer | Layer<ReadingGuideBody>,
+ *   enquire: Layer<EnquireBody>,
+ *   explore: Layer<ExploreBody>,
+ *   reading: Layer<ReadingBody>,
+ *   case_account: Layer<CaseAccountBody>,
+ *   account_check: Layer<AccountCheckBody>,
+ * }} DisclosedLayers
+ */
+
 /* WHAT THE PACK IS AND WHICH EDITION OF ITS DOCTRINE THIS IS.
    The edition is the AUTHORED half of the version and moves with a release; the
    digest below moves on its own whenever a rendered word moves. */
@@ -309,12 +367,15 @@ export const SOURCING = {
  *
  *  `catalogue` is passed in rather than imported as a namespace: the control
  *  plane passes its composed families and the suite a catalogue made for the
- *  case, through THE SAME function. There is no second copy. */
+ *  case, through THE SAME function. There is no second copy.
+ *  @param {unknown} catalogue the check families by export name; anything but an object holds none
+ *  @returns {MachineFence[]} sorted by code */
 export function machineFences(catalogue) {
+  /** @type {MachineFence[]} */
   const out = [];
-  for (const [family, rows] of Object.entries(catalogue || {})) {
+  for (const [family, rows] of Object.entries(/** @type {Fields} */ (catalogue || {}))) {
     if (!/_CHECKS$/.test(family) || !rows || typeof rows !== "object") continue;
-    for (const [code, row] of Object.entries(rows)) {
+    for (const [code, row] of Object.entries(/** @type {{readonly [code: string]: Fields | null | undefined}} */ (rows))) {
       if (!code.startsWith(MACHINE_FENCE_PREFIX)) continue;
       if (!row || typeof row.translation !== "string" || !row.translation) continue;
       out.push({ code, family, check: row.check ?? null, says: row.translation });
@@ -339,14 +400,25 @@ const MACHINE_FENCE_PREFIX = "MACHINE_CANNOT_";
  *  credential can perform, because a token class has no member behind it. So the
  *  boundary is EMITTED and this function only reads it; nothing here decides
  *  which acts are a member's, which is precisely the decision a hand-written
- *  pack would have been making. */
+ *  pack would have been making.
+ *  @param {unknown} catalog the published catalogue; anything but a list lists no act
+ *  @returns {MemberOnlyAct[]} sorted by id */
 export function memberOnlyActs(catalog) {
-  const rows = Array.isArray(catalog) ? catalog : [];
-  return rows.filter((a) => a && typeof a.mode === "string" && a.mode !== MACHINE_MODE)
+  const rows = /** @type {readonly (Fields | null | undefined)[]} */ (isList(catalog) ? catalog : []);
+  return rows.filter(/** @param {Fields | null | undefined} a @returns {a is Fields & {readonly mode: string}} */
+    (a) => Boolean(a && typeof a.mode === "string" && a.mode !== MACHINE_MODE))
              .map((a) => ({ id: a.id, label: a.label ?? null, mode: a.mode,
                             prompt: a.prompt ?? null }))
-             .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+             /* The ids compared as the catalogue publishes them, strings. */
+             .sort((a, b) => (/** @type {string} */ (a.id) < /** @type {string} */ (b.id) ? -1
+               : /** @type {string} */ (a.id) > /** @type {string} */ (b.id) ? 1 : 0));
 }
+
+/** A list of values of no known kind, as a caller hands it in. @typedef {readonly unknown[]} List */
+/** @param {unknown} v @returns {v is List} */
+function isList(v) { return Array.isArray(v); }
+/** @param {unknown} v @returns {v is Fields} */
+function isFields(v) { return Boolean(v) && typeof v === "object"; }
 
 /* THE ONE PUBLISHED TOKEN THIS FILE NAMES (R23). `mode` discriminates a field;
    it is not a vocabulary the pack renders to anyone, so it is not in the
@@ -358,6 +430,29 @@ const MACHINE_MODE = "machine";
 
 /* ------------------------------------------------------------- the render */
 
+/** What may be asked for: a disclosed layer's name and the work that loads it. @typedef {{layer: string, load_when: string}} Disclosable */
+/**
+ * The resident layer (§14b.1): the five members a run holds from its first token, and the names of what it may ask for.
+ * @typedef {Object} Resident
+ * @property {{text: string, source: string, sourcing: string}} objective
+ * @property {{rule: string, source: string, sourcing: string, fences: readonly MachineFence[], fences_sourcing: string,
+ *   member_only_acts: MemberOnlyAct[], member_only_sourcing: string, fences_note: string}} boundary
+ * @property {{rule: string, completeness: string, source: string, section: string, sourcing: string,
+ *   levels: typeof OBSERVATION_LEVELS, levels_sourcing: string, answer_shape: string[]}} four_level
+ * @property {{states: typeof OBSERVATION_STATES, sourcing: string}} absence
+ * @property {{clauses: typeof RESEARCH_BOUNDARY_CLAUSES, note: string, sourcing: string}} research_boundary
+ * @property {Disclosable[]} disclosable
+ */
+/**
+ * The pack, rendered: its id and edition, the resident and disclosed layers, the sourcing declared, and its version.
+ * @typedef {Object} Pack
+ * @property {string} id
+ * @property {string} edition
+ * @property {Resident} resident
+ * @property {DisclosedLayers} disclosed
+ * @property {typeof SOURCING} sourcing
+ * @property {string} version `<id>@<edition>+<digest>`
+ */
 /** THE PACK, RENDERED. `published` is the plane's OWN answer to `op=affordances`
  *  with no target — `{ catalog, vocabularies, capture_acts, fences }` — passed
  *  straight in and never reshaped. It is the one input (§1a, K585 (1)): the
@@ -370,11 +465,19 @@ const MACHINE_MODE = "machine";
  *  the words came from the plane. `acquireGradeNote` in `affordances.mjs` is the
  *  precedent: it throws rather than compose a sentence it cannot compose
  *  truthfully. A control that passes while asserting nothing is the failure
- *  D-216's arm 3 measured, and an empty render is how it would arrive here. */
+ *  D-216's arm 3 measured, and an empty render is how it would arrive here.
+ *  @param {unknown} published the plane's own answer to `op=affordances` with no target
+ *  @param {RenderOptions} [options] the reading and procedure guides the run's caller read for it
+ *  @returns {Pack}
+ *  @throws {Error} when the published vocabularies, acts, fences or member-only acts are empty, when contradiction's
+ *    prompt is not the measured one, when a resident clause or the imported levels and states are missing, when a
+ *    published wizard script names what the plane does not publish, or when a layer throws (a named act unpublished,
+ *    a guide's item carrying conduct) */
 export function renderPack(published, { reading_guides: readingGuides = null, procedure_guides: procedureGuides = null } = {}) {
-  const p = published && typeof published === "object" ? published : {};
+  /** @type {Fields} */
+  const p = isFields(published) ? published : {};
   const vocabularies = p.vocabularies && typeof p.vocabularies === "object" ? p.vocabularies : null;
-  const catalog = Array.isArray(p.catalog) ? p.catalog : null;
+  const catalog = isList(p.catalog) ? p.catalog : null;
 
   if (!vocabularies || Object.keys(vocabularies).length === 0)
     throw new Error("the pack renders the plane's PUBLISHED vocabulary and invents none, so it "
@@ -383,7 +486,8 @@ export function renderPack(published, { reading_guides: readingGuides = null, pr
     throw new Error("the pack renders the plane's PUBLISHED act catalogue and invents none, so it "
       + "cannot be rendered against an empty one: op=affordances published no acts");
 
-  const fences = Array.isArray(p.fences) ? p.fences : null;
+  /* The fences as the plane publishes them: `machineFences`' answer, this module's own kind (K585 (1)). */
+  const fences = isList(p.fences) ? /** @type {readonly MachineFence[]} */ (p.fences) : null;
   if (!fences || fences.length === 0)
     throw new Error("the machine/member boundary is rendered from the plane's PUBLISHED fences, in the "
       + "check rows' own canned translations, and this pack writes none of its own: op=affordances "
@@ -419,6 +523,18 @@ export function renderPack(published, { reading_guides: readingGuides = null, pr
     throw new Error("the four-level rule and the absence vocabulary are imported from observation-log and "
       + "one of them is empty; a rule stated in words nobody holds is not a rule");
 
+  /* R10: wizard scripts the plane publishes are validated here, and a step
+     naming a screen the plane does not publish, or an act that is not an op of
+     the screen it names, throws, so a pack rendered at build fails the build.
+     Absent, the layer states its absence (R9). */
+  const wizardScripts = isList(p.wizard_scripts) ? p.wizard_scripts : null;
+  if (wizardScripts) validateWizardScripts(wizardScripts, p.screens);
+
+  const disclosed = disclosedLayers({ vocabularies, catalog, captureActs: p.capture_acts, wizardScripts, published: p,
+                                     readingGuides, procedureGuides });
+  /** @type {{readonly [layer: string]: {readonly load_when: string}}} each disclosed layer, read for its load_when */
+  const loads = disclosed;
+
   /* THE RESIDENT LAYER. Everything a run must hold from its first token, and
      nothing else — the five members named in the header, each with the sourcing
      it was rendered under so a reader of the PACK can tell an authored sentence
@@ -450,19 +566,8 @@ export function renderPack(published, { reading_guides: readingGuides = null, pr
        that does not know a layer exists cannot ask for it — and its bodies are
        not. That is the whole of progressive disclosure as a mechanism rather
        than an intention (§14b.1). */
-    disclosable: null,   /* filled below, from the disclosed layer's own keys */
+    disclosable: Object.entries(loads).map(([k, layer]) => ({ layer: k, load_when: layer.load_when })),
   };
-
-  /* R10: wizard scripts the plane publishes are validated here, and a step
-     naming a screen the plane does not publish, or an act that is not an op of
-     the screen it names, throws, so a pack rendered at build fails the build.
-     Absent, the layer states its absence (R9). */
-  const wizardScripts = Array.isArray(p.wizard_scripts) ? p.wizard_scripts : null;
-  if (wizardScripts) validateWizardScripts(wizardScripts, p.screens);
-
-  const disclosed = disclosedLayers({ vocabularies, catalog, captureActs: p.capture_acts, wizardScripts, published: p,
-                                     readingGuides, procedureGuides });
-  resident.disclosable = Object.keys(disclosed).map((k) => ({ layer: k, load_when: disclosed[k].load_when }));
 
   const pack = { id: SKILL_PACK_ID, edition: DOCTRINE_EDITION, resident, disclosed,
                  sourcing: SOURCING };
@@ -471,7 +576,11 @@ export function renderPack(published, { reading_guides: readingGuides = null, pr
 
 /** THE PROGRESSIVELY-DISCLOSED LAYERS (§14b.1). Each names the work that loads
  *  it, so "loads when the run reaches work that needs them" is a field a
- *  scheduler can read rather than a sentence a model must interpret. */
+ *  scheduler can read rather than a sentence a model must interpret.
+ *  @param {DisclosedInputs} [inputs] what was published, and the guides passed
+ *  @returns {DisclosedLayers}
+ *  @throws {Error} when a layer names an act the catalogue does not publish beside one it does, or a guide's item
+ *    carries conduct */
 export function disclosedLayers({ vocabularies, catalog, captureActs, wizardScripts = null, published = {},
                                   readingGuides = null, procedureGuides = null } = {}) {
   return {
@@ -490,7 +599,7 @@ export function disclosedLayers({ vocabularies, catalog, captureActs, wizardScri
     acts: {
       load_when: "the run needs to know what a member could do next with what it proposes",
       sourcing: SOURCING.acts,
-      body: { catalog, capture_acts: Array.isArray(captureActs) ? captureActs : [] },
+      body: { catalog, capture_acts: isList(captureActs) ? captureActs : [] },
     },
     bounds: {
       load_when: "the run opens, resumes, or must say which bound stopped it",
@@ -501,7 +610,8 @@ export function disclosedLayers({ vocabularies, catalog, captureActs, wizardScri
       load_when: "the run is refused, and must surface the record's own words rather than its own",
       sourcing: SOURCING.refusals,
       body: Object.fromEntries(Object.entries(AI_RUN_CHECKS)
-        .map(([code, row]) => [code, { check: row.check, says: row.translation }])),
+        .map(/** @returns {[string, {check: string, says: string}]} */
+          ([code, row]) => [code, { check: row.check, says: row.translation }])),
     },
     /* N345, R27. The words a run recommends under on a contradiction candidate, contradiction's own and
        unchanged, with the digest they were measured under; carried, never reworded, so the pack's version
@@ -560,10 +670,10 @@ export function disclosedLayers({ vocabularies, catalog, captureActs, wizardScri
     /* R46 (T45; N858). The procedure guides for the kind of action a run or draft concerns, passed by its caller
        (`reading-guides.procedureGuidesFor`, its R13), their items only and scanned by R16, or a stated absence. */
     procedure_guide: procedureGuideLayer(procedureGuides),
-    wizard_scripts: Array.isArray(wizardScripts) ? {
+    wizard_scripts: isList(wizardScripts) ? {
       load_when: "the run guides a member through a path to a result, or must say which steps reach it",
       sourcing: SOURCING.wizard_scripts_published,
-      body: wizardScripts.map(offerableScript),
+      body: wizardScripts.map((w) => offerableScript(w)),
     } : {
       load_when: "never, in this edition",
       sourcing: SOURCING.wizard_scripts,
@@ -596,30 +706,42 @@ export function disclosedLayers({ vocabularies, catalog, captureActs, wizardScri
  *  carrying them made a later segment refuse SKILL_VERSION_MISMATCH. A script's own `version` stays: it moves only
  *  when the script does. */
 const USE_FIELD = /^(finished|approver|approved|started|abandoned|stopped|uses?|used|runs?|count|.*_(count|uses|runs))$/;
+/**
+ * @template T
+ * @param {T} w a published wizard script; anything but a plain object is handed back unchanged
+ * @returns {T | Fields} the script's own fields but its counts of use, or `w` itself
+ */
 export function offerableScript(w) {
-  if (!w || typeof w !== "object" || Array.isArray(w)) return w;
+  if (!isFields(w) || Array.isArray(w)) return w;
   return Object.fromEntries(Object.entries(w).filter(([k]) => !USE_FIELD.test(k)));
 }
 
+/** @param {readonly unknown[]} scripts the published wizard scripts @param {unknown} screens the published screens
+ *  @throws {Error} naming the script and the step, when a step names a screen or an act the plane does not publish */
 function validateWizardScripts(scripts, screens) {
-  const opsByScreen = new Map();
-  for (const sc of Array.isArray(screens) ? screens : []) {
-    if (!sc || typeof sc !== "object" || typeof sc.id !== "string") continue;
-    opsByScreen.set(sc.id, new Set((Array.isArray(sc.acts) ? sc.acts : [])
-      .map((a) => (a && typeof a === "object" ? a.id : a)).filter((a) => typeof a === "string")));
+  /** @type {Map<string, Set<unknown>>} */
+  const opsByScreen = new Map(/** @type {[string, Set<unknown>][]} */ ([]));
+  for (const sc of isList(screens) ? screens : []) {
+    if (!isFields(sc) || typeof sc.id !== "string") continue;
+    opsByScreen.set(sc.id, new Set((isList(sc.acts) ? sc.acts : [])
+      .map((a) => (isFields(a) ? a.id : a)).filter((a) => typeof a === "string")));
   }
-  scripts.forEach((w, i) => {
+  scripts.forEach((script, i) => {
+    const w = /** @type {Fields | null | undefined} */ (script);
     const name = w && typeof w.id === "string" ? w.id : `#${i}`;
-    const steps = w && Array.isArray(w.steps) ? w.steps : [];
+    const steps = w && isList(w.steps) ? w.steps : [];
     if (steps.length === 0)
       throw new Error(`wizard script ${name} has no steps: a wizard script is a path of steps, each naming a `
         + "screen the plane publishes and an op of that screen");
-    steps.forEach((st, j) => {
+    steps.forEach((step, j) => {
+      const st = /** @type {Fields | null | undefined} */ (step);
       const screen = st && st.screen, act = st ? st.act : undefined;
-      if (typeof screen !== "string" || !opsByScreen.has(screen))
+      /* A published screen's ops: absent exactly when the plane does not publish the screen. */
+      const ops = typeof screen === "string" ? opsByScreen.get(screen) : undefined;
+      if (ops === undefined)
         throw new Error(`wizard script ${name} step ${j + 1} names the screen ${JSON.stringify(screen)}, `
           + "which the plane does not publish");
-      if (act !== null && !opsByScreen.get(screen).has(act))
+      if (act !== null && !ops.has(act))
         throw new Error(`wizard script ${name} step ${j + 1} names the act ${JSON.stringify(act)}, `
           + `which is not an op of the screen ${JSON.stringify(screen)}`);
     });
@@ -629,16 +751,18 @@ function validateWizardScripts(scripts, screens) {
 /* --------------------------------------------------------------- the version */
 
 /** Deterministic key order, all the way down. Two renders of the same pack must
- *  produce the same bytes or the version is noise. */
+ *  produce the same bytes or the version is noise.
+ *  @param {unknown} value @returns {string} */
 function canonical(value) {
-  if (value === null || typeof value !== "object") return JSON.stringify(value) ?? "null";
-  if (Array.isArray(value)) return "[" + value.map(canonical).join(",") + "]";
+  if (!isFields(value)) return JSON.stringify(value) ?? "null";   /* null, or not an object */
+  if (isList(value)) return "[" + value.map((v) => canonical(v)).join(",") + "]";
   return "{" + Object.keys(value).sort()
     .map((k) => JSON.stringify(k) + ":" + canonical(value[k])).join(",") + "}";
 }
 
 /** FNV-1a in two lanes with different offset bases, 16 hex. An IDENTITY digest:
- *  it answers "is this the same pack" and nothing gates on it. See the header. */
+ *  it answers "is this the same pack" and nothing gates on it. See the header.
+ *  @param {string} text @returns {string} */
 function digest(text) {
   let a = 0x811c9dc5, b = 0x01000193;
   for (let i = 0; i < text.length; i++) {
@@ -651,9 +775,11 @@ function digest(text) {
 
 /** THE VERSION STRING THE RUN RECORDS. `<id>@<edition>+<digest>`.
  *  Computed over the pack WITHOUT its version field, which is the only way a
- *  digest over a self-describing object terminates. */
+ *  digest over a self-describing object terminates.
+ *  @param {unknown} pack a rendered pack, or anything: an identity digest over whatever it is handed
+ *  @returns {string} */
 export function packVersion(pack) {
-  const { version, ...rest } = pack || {};
+  const { version, ...rest } = /** @type {Fields} */ (pack || {});
   return `${SKILL_PACK_ID}@${DOCTRINE_EDITION}+${digest(canonical(rest))}`;
 }
 

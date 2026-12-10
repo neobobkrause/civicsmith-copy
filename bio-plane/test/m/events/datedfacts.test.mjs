@@ -52,7 +52,9 @@ test("R2 a dated fact's grade is its capture's own, never the caller's; a machin
   const w = world();
   const direct = w.capture("direct");
   const unrouted = w.capture("unrouted", { fetched: false });
-  const a = w.ev.recordDatedFact({ captureSha: direct, extent: doc, kind: "signed", value: "2026-01-02", method: "m", grade: "A", by: MEMBER });
+  /* the caller's grade is passed deliberately and must be ignored (a dated fact's grade is its capture's own) */
+  const withGrade = { captureSha: direct, extent: doc, kind: "signed", value: "2026-01-02", method: "m", grade: "A", by: MEMBER };
+  const a = w.ev.recordDatedFact(withGrade);
   assert.equal(a.dated_fact.grade, w.prov.captureGrade(direct).grade);
   assert.equal(a.dated_fact.grade, "B", "a direct capture earns the ceiling, and the caller's A is not read");
   const b = w.ev.recordDatedFact({ captureSha: unrouted, extent: doc, kind: "signed", value: "2026-01-02", method: "OCR", by: MACHINE });
@@ -74,7 +76,9 @@ test("R3 R4 dated facts are held by a member's act or the after-read hook for an
   assert.deepEqual(w.ev.readOptIn().history.map((h) => h.by), ["member:root"], "the change is recorded with who");
   const s = w.capture("minutes-2", { contentType: "meeting_minutes", facts: { date: "2026-04-14", adopted: "2026-04-20", status: "x", convened: "not a date" } });
   await new Promise((r) => setTimeout(r, 0));
-  const held = w.ev.datedFactsFor({ captureSha: s, viewer: MEMBER }).dated_facts;
+  const heldR = w.ev.datedFactsFor({ captureSha: s, viewer: MEMBER });
+  assert.ok("dated_facts" in heldR);
+  const held = heldR.dated_facts;
   assert.deepEqual(held.map((f) => [f.kind, f.value]).sort(), [["adopted", "2026-04-20"], ["meeting", "2026-04-14"]]);
   for (const f of held) {
     assert.match(f.method, /reader meeting_minutes v1: the field/);
@@ -119,8 +123,13 @@ test("R27 datedFactsFor refuses NO_SHA and answers a capture's dated facts in ex
   const s = w.capture("r27", { pages: 3 });
   for (const [page, v] of [[2, "2026-01-03"], [0, "2026-01-01"], [1, "2026-01-02"]])
     w.ev.recordDatedFact({ captureSha: s, extent: { kind: "pdf-page", page }, kind: "issued", value: v, method: "m", by: MEMBER });
-  assert.equal(w.ev.datedFactsFor({ viewer: MEMBER }).reason, "NO_SHA");
-  const got = w.ev.datedFactsFor({ captureSha: s, viewer: MEMBER }).dated_facts;
-  assert.deepEqual(got.map((f) => f.value), ["2026-01-01", "2026-01-02", "2026-01-03"]);
-  assert.equal(w.ev.datedFactsFor({ captureSha: s }).count, 0, "an absent viewer sees nothing");
+  const noSha = w.ev.datedFactsFor({ viewer: MEMBER });
+  assert.ok(!("dated_facts" in noSha));
+  assert.equal(noSha.reason, "NO_SHA");
+  const gotR = w.ev.datedFactsFor({ captureSha: s, viewer: MEMBER });
+  assert.ok("dated_facts" in gotR);
+  assert.deepEqual(gotR.dated_facts.map((f) => f.value), ["2026-01-01", "2026-01-02", "2026-01-03"]);
+  const absent = w.ev.datedFactsFor({ captureSha: s });
+  assert.ok("count" in absent);
+  assert.equal(absent.count, 0, "an absent viewer sees nothing");
 });

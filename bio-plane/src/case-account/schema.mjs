@@ -3,6 +3,11 @@
  * (K624; N839), so a running store's drafts and acceptances are kept, with no data move. Every other table this module
  * reads is another module's read contract, named where it is read. */
 
+/** @import { SqlHandle } from "../record-core/index.mjs" */
+/** One table as this module declares it to record-core's purge: its name and the columns keying it to a bundle (none).
+ *  @typedef {{readonly name: string, readonly keys: readonly string[]}} PurgeTable */
+
+/** @type {string} */
 export const CASE_ACCOUNT_SCHEMA = `
 -- R1, R2 (D56): THE SYSTEM'S DRAFTS OF A CASE'S ACCOUNT. One row per proposal, append-only: nothing updates
 -- or deletes a row but the whole-store purge. A draft is never the account; a member writes the account from
@@ -58,13 +63,16 @@ CREATE INDEX IF NOT EXISTS advocacy_checks_project ON advocacy_checks(project_id
 `;
 
 /** R8, R13: declared whole to record-core's purge (K23): a whole-store purge clears them, and no bundle keys them. The
- *  advocacy checks are working material, declared in R8's form. */
+ *  advocacy checks are working material, declared in R8's form.
+ *  @type {ReadonlyArray<PurgeTable>} */
 export const CASE_ACCOUNT_TABLES = Object.freeze([{ name: "account_drafts", keys: [] },
                                                   { name: "account_acceptances", keys: [] },
                                                   { name: "advocacy_checks", keys: [] }]);
 
 /** R12: creates the tables where absent (`CREATE TABLE IF NOT EXISTS`, case-authoring's DDL), keeping every row a
- *  running store holds. Idempotent. */
+ *  running store holds. Idempotent.
+ *  @param {SqlHandle} sql the store's SQL handle
+ *  @returns {void} */
 export function migrateCaseAccount(sql) {
   const bare = CASE_ACCOUNT_SCHEMA.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
   for (const s of bare.split(";").map((x) => x.trim()).filter(Boolean)) sql.exec(s);

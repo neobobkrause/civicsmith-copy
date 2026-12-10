@@ -11,6 +11,7 @@
    `question` (R2, T35) is the inquiry bundle a fact was recorded for, or NULL; it is not part of R19's contract.
    `source_ingest` (R31, G55) is the key of the background ingest that wrote the fact, or NULL; `money_ingests` holds the
    keys of ingests not yet closed. */
+/** @type {string} */
 export const MONEY_SCHEMA = `
 CREATE TABLE IF NOT EXISTS money_facts (
   fact_id TEXT PRIMARY KEY,
@@ -68,9 +69,11 @@ CREATE TABLE IF NOT EXISTS money_fund_types (
 CREATE INDEX IF NOT EXISTS money_fund_types_fund ON money_fund_types (fund, seq);
 `;
 
-/** Columns added since a table was first made, `migrate` adds each to a store that lacks it: [column, type]. */
-export const MONEY_ADDED_COLUMNS = Object.freeze([Object.freeze(["question", "TEXT"]), Object.freeze(["source_ingest", "TEXT"])]);
+/** Columns added since a table was first made, `migrate` adds each to a store that lacks it: [column, type].
+ *  @type {ReadonlyArray<readonly [string, string]>} */
+export const MONEY_ADDED_COLUMNS = Object.freeze([Object.freeze(/** @type {const} */ (["question", "TEXT"])),
+  Object.freeze(/** @type {const} */ (["source_ingest", "TEXT"]))]);
 
-/** R21: the tables, in purge order (children before the facts they name). */
+/** R21: the tables, in purge order (children before the facts they name). @type {readonly string[]} */
 export const MONEY_TABLES = Object.freeze(["money_set_proposals", "money_set_acts", "money_sets", "money_withdrawals",
   "money_concerns", "money_codes", "money_facts", "money_ingests", "money_fund_types"]);

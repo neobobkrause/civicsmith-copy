@@ -3,11 +3,17 @@
  * `schema.mjs` at the module's extraction (T12; K4, "each module owns its tables"), which interpolated this text until
  * it was retired (T19); `queueOf(ctx).migrate()` creates them, run by the plane's migration pass (plane R3). The
  * inbox's `tasks` is `tasks`' (its R8; N363). */
+/** @type {readonly string[]} */
 export const QUEUE_TABLES = Object.freeze(["queue_state", "queue_item_mutes", "finding_dispositions"]);
 
-/** A table in a purge list (a name, or `{name, …}`) that is one of queue's. */
-export const queueOwns = (t) => QUEUE_TABLES.includes(typeof t === "string" ? t : t && t.name);
+/** A table in a purge list (a name, or `{name, …}`) that is one of queue's.
+ *  @param {string | {readonly name?: unknown} | null | undefined} t @returns {boolean} */
+export const queueOwns = (t) => {
+  const name = typeof t === "string" ? t : t && t.name;
+  return typeof name === "string" && QUEUE_TABLES.includes(name);
+};
 
+/** The statements that make queue's three tables (R36), each `CREATE TABLE IF NOT EXISTS`. @type {string} */
 export const QUEUE_SCHEMA = `-- REC-21: the PERSONAL half of the queue, and it is a SEPARATE TABLE on
 -- purpose. The record half of an item's state lives on the EVENT (DEC-16: a
 -- task's status, a proposal's disposition), so one member's resolution clears

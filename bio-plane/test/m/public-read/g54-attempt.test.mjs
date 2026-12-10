@@ -6,29 +6,47 @@
    and the code, and nothing else of the attempt. Every case here is the real commit (`publication`), the real store, the real bucket
    shape and the real reader; the failures are the bucket's and the store's own (a `put` that throws, a store that does not answer).
    The ledger is `publication`'s (`recordCaseFileAttempt`, R15), merged first. */
-import { test } from "node:test";
+import { test, mock } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { world, stubOf, bucket, V, NOW } from "./fixture.mjs";
 import { bindPublishedPlane, assembleCaseContainer, recordCaseFileFailure, CASEFILE_CODES } from "../../../src/publication/worker.mjs";
 import { caseFileStateOf, CASEFILE_PUBLIC_STATES } from "../../../src/public-read/casefile.mjs";
+/** @import { DoorAnswer } from "../../../src/public-read/door.mjs" */
+/** @import { Bucket, Stub } from "./fixture.mjs" */
+/** A test world. @typedef {ReturnType<typeof world>} World */
+/** One `casefile_attempt` line the assembly writes, decoded, as these tests read it.
+ *  @typedef {{event?: unknown, ok?: unknown, code?: unknown, step?: unknown, case?: unknown, edition?: unknown, error?: unknown}} AttemptLine */
 
+/** @param {object} o @param {number} [status] */
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
 bindPublishedPlane({
   json, STORE_SILENT_REASON: "STORE_DID_NOT_ANSWER", STORE_SILENT_DETAIL: "silent", PUBLISHED_STORE: "bio",
-  doAnswer: async (res) => { let out = null; try { out = await (await res).json(); } catch { out = null; }
-                             return out && out.ok === true ? { answered: true, result: out.result } : { answered: false }; },
+  /** @param {Promise<Response>} res @returns {Promise<DoorAnswer>} */
+  doAnswer: async (res) => {
+    /** @type {unknown} */
+    let out = null;
+    try { out = await (await res).json(); } catch { out = null; }
+    return out && typeof out === "object" && "ok" in out && out.ok === true
+      ? { answered: true, result: "result" in out ? out.result : undefined } : { answered: false };
+  },
+  /** @param {string} op */
   storeSilent: (op) => json({ ok: false, reason: "STORE_DID_NOT_ANSWER", op }, 502),
+  /** @param {string} op @param {string} argument @param {string} shape @param {string} [error] */
   requiredArgument: (op, argument, shape, error) => ({ ok: false, reason: "REQUIRED_ARGUMENT_MISSING", op, argument, shape, error }),
 });
+/** @param {string} s */
 const enc = (s) => new TextEncoder().encode(s);
+/** @param {Uint8Array} b */
 const hex = (b) => createHash("sha256").update(b).digest("hex");
 const CASE = "CASE-2026-0001", F = "INQ-2026-0001", DOC = "INFO-2026-0001-minutes";
 const MARKER = "MARKER-7f3a-should-never-be-public";
+/** @param {string} ref @param {string} sha @param {object} [extra] */
 const row = (ref, sha, extra = {}) => ({ ref, kind: "document", sha, text_sha: null, origin: null, archived_copy: null, included: true,
                                          rests_under: "load_bearing", ...extra });
 
 /* A complete edition over F resting on DOC (and on `extra` rows), signed, F's bytes in the bucket unless `noFinding`. */
+/** @param {{extra?: object[], noFinding?: boolean, incomplete?: boolean}} [given] */
 function scene({ extra = [], noFinding = false, incomplete = false } = {}) {
   const w = world(), env = { PUBLISHED: bucket() };
   w.doc(DOC);
@@ -49,25 +67,48 @@ function scene({ extra = [], noFinding = false, incomplete = false } = {}) {
   env.PUBLISHED.m.set(`bio/published/${sha}`, enc(`the text of ${DOC}`));
   return { w, env, pin };
 }
+/** A scene: its world, its bucket and the finding's pin. @typedef {ReturnType<typeof scene>} Scene */
+/** @param {World} w */
 const cs = (w) => w.p.caseEditionState(CASE, 1, "parks-group");
+/** @param {World} w */
 const ledger = (w) => w.row(`SELECT manifest_sha, casefile_state, casefile_attempts, casefile_why FROM published_cases WHERE case_id=?`, CASE);
-const owed = (w) => w.p.caseFilesOwed({ now: "2099-01-01T00:00:00Z" }).map((x) => x.case);
+/** @param {World} w */
+const owed = (w) => w.p.caseFilesOwed({ now: "2099-01-01T00:00:00Z" }).map((/** @type {{case?: unknown}} */ x) => x.case);
+/** @param {World} w @param {{PUBLISHED?: Bucket}} env @param {object} [extra] */
 const call = (w, env, extra = {}) => ({ env, stub: stubOf(w), storeName: "bio", cs: cs(w), via: "test", ...extra });
 
 /* the lines the assembly writes: every console.log / console.error call during `run`, parsed */
+/** @template T @param {() => Promise<T>} run @returns {Promise<{result: T, lines: string[]}>} */
 async function lines(run) {
-  const out = [], log = console.log, err = console.error;
-  console.log = (...a) => { out.push(a.join(" ")); };
-  console.error = (...a) => { out.push(a.join(" ")); };
-  try { const result = await run(); return { result, lines: out }; } finally { console.log = log; console.error = err; }
+  /** @type {string[]} */
+  const out = [];
+  mock.method(console, "log", (/** @type {unknown[]} */ ...a) => { out.push(a.join(" ")); });
+  mock.method(console, "error", (/** @type {unknown[]} */ ...a) => { out.push(a.join(" ")); });
+  try { const result = await run(); return { result, lines: out }; } finally { mock.restoreAll(); }
 }
-const attempts = (ls) => ls.map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter((x) => x && x.event === "casefile_attempt");
+/* R2: the assembly's own log lines (`attemptLog`), decoded */
+/** @param {string} line */
+const lineOf = (line) => /** @type {AttemptLine} */ (JSON.parse(line));
+/** @param {string[]} ls */
+const attempts = (ls) => ls.map((l) => { try { return lineOf(l); } catch { return null; } }).filter((x) => x && x.event === "casefile_attempt");
+/* the first attempt line; as reading a member of nothing, a TypeError where there is none */
+/** @param {(AttemptLine | null)[]} l */
+const firstLine = (l) => {
+  const x = l[0];
+  if (!x) throw new TypeError("Cannot read properties of undefined (reading 'ok')");
+  return x;
+};
+/** The manifest's hash an assembly answers, read as reading `.manifest_sha` of it reads it.
+ *  @param {Awaited<ReturnType<typeof assembleCaseContainer>>} out */
+const manifestShaOf = (out) => ("manifest_sha" in out ? out.manifest_sha : undefined);
 /* a bucket whose operations fail: `put` throws (for every key, or only the key `only`) */
+/** @param {{PUBLISHED: Bucket}} env @param {((k: string, v: unknown) => boolean) | null} [only] */
 const failingPut = (env, only = null) => {
   const real = env.PUBLISHED.put.bind(env.PUBLISHED);
   env.PUBLISHED.put = async (k, v) => { if (only === null || only(k, v)) throw new Error(`bucket write refused ${MARKER}`); return real(k, v); };
 };
 /* a store that does not answer the ops named */
+/** @param {World} w @param {string[]} ops @returns {Stub} */
 const silentOps = (w, ops) => {
   const real = stubOf(w);
   return { fetch: async (req, init) => {
@@ -76,12 +117,19 @@ const silentOps = (w, ops) => {
   } };
 };
 
+/** How a case spoils the assembly. @typedef {{fail?: (s: Scene) => void, stub?: (s: Scene) => Stub, scene?: {extra?: object[], noFinding?: boolean}, env?: () => object, prior?: object}} How */
+/** What the case's statement is. @typedef {{step: string, code: string, manifest: boolean}} Want */
+/** @type {[string, How, Want][]} */
 const CASES = [
   ["(a) PUBLISHED.put throws", { fail: (s) => failingPut(s.env) }, { step: "bucket_put", code: "BUCKET_FAILED", manifest: false }],
   ["(b) casefilefacts is not answered", { stub: (s) => silentOps(s.w, ["casefilefacts"]) }, { step: "facts", code: "STORE_SILENT", manifest: false }],
   ["(c) recordcasemanifest is not answered", { stub: (s) => silentOps(s.w, ["recordcasemanifest"]) }, { step: "record", code: "STORE_SILENT", manifest: false }],
   ["(d) a finding's bytes are absent", { scene: { noFinding: true } }, { step: "build", code: "FINDING_MISSING", manifest: false }],
-  ["(e) PUBLISHED.put throws only for the manifest's key", { fail: (s) => failingPut(s.env, (k, v) => { try { return String(JSON.parse(new TextDecoder().decode(v)).format).startsWith("bio-case-file/"); } catch { return false; } }) },
+  ["(e) PUBLISHED.put throws only for the manifest's key", { fail: (s) => failingPut(s.env, (k, v) => { try {
+    /* bytes that are no buffer decode to nothing JSON reads, as decoding them threw or read empty */
+    if (!ArrayBuffer.isView(v) && !(v instanceof ArrayBuffer)) return false;
+    /* R2: what this module's assembly puts, decoded */
+    return String(/** @type {{format?: unknown}} */ (JSON.parse(new TextDecoder().decode(v))).format).startsWith("bio-case-file/"); } catch { return false; } }) },
    { step: "manifest_put", code: "BUCKET_FAILED", manifest: true }],
   ["(f) no PUBLISHED binding", { env: () => ({}) }, { step: "bucket_put", code: "NO_BUCKET", manifest: false }],
   ["(g) a material this copy does not hold (the 4783 shape)", { scene: { extra: [row("INFO-2026-0404-gone", hex(enc("never held")))] } },
@@ -99,8 +147,9 @@ for (const [name, how, want] of CASES) {
     assert.deepEqual([result.code, result.step], [want.code, want.step]);
     const l = attempts(out);
     assert.equal(l.length, 1, `exactly one casefile_attempt line: ${out.join(" | ").slice(0, 300)}`);
-    assert.deepEqual([l[0].ok, l[0].code, l[0].step, l[0].case, l[0].edition], [false, want.code, want.step, CASE, 1]);
-    for (const line of out) { assert.equal(line.includes("the text of"), false, "no text of a document"); assert.ok(String(JSON.parse(line).error ?? "").length <= 160, "the error is cut"); }
+    const l0 = firstLine(l);
+    assert.deepEqual([l0.ok, l0.code, l0.step, l0.case, l0.edition], [false, want.code, want.step, CASE, 1]);
+    for (const line of out) { assert.equal(line.includes("the text of"), false, "no text of a document"); assert.ok(String(lineOf(line).error ?? "").length <= 160, "the error is cut"); }
     const row = ledger(s.w);
     assert.equal(Boolean(row.manifest_sha), want.manifest, "manifest_sha");
     if (how.stub && (want.step === "facts" || want.step === "record")) return;   // the ledger itself was reachable only through the real store
@@ -113,31 +162,37 @@ for (const [name, how, want] of CASES) {
 
 test("R6 G54 a success records building, then built only after the manifest's bytes are in the bucket, and writes one casefile_attempt line", async () => {
   const s = scene();
+  /** @type {string[]} */
   const order = [];
   const put = s.env.PUBLISHED.put.bind(s.env.PUBLISHED);
   const real = stubOf(s.w);
+  /** @type {Stub} */
   const stub = { fetch: async (req, init) => {
     const r = typeof req === "string" ? new Request(req, init) : req;
-    if (new URL(r.url).pathname === "/recordcasefile") order.push(`ledger:${JSON.parse(await r.clone().text()).state}`);
-    if (new URL(r.url).pathname === "/recordcasemanifest") order.push(`manifest:built=${JSON.parse(await r.clone().text()).built}`);
+    /* R2: the bodies this module's assembly sends, decoded */
+    if (new URL(r.url).pathname === "/recordcasefile") order.push(`ledger:${/** @type {{state?: unknown}} */ (JSON.parse(await r.clone().text())).state}`);
+    if (new URL(r.url).pathname === "/recordcasemanifest") order.push(`manifest:built=${/** @type {{built?: unknown}} */ (JSON.parse(await r.clone().text())).built}`);
     return real.fetch(req, init);
   } };
   s.env.PUBLISHED.put = async (k, v) => { order.push(`put:${k.slice(-8)}`); return put(k, v); };
   const { result, lines: out } = await lines(() => assembleCaseContainer(call(s.w, s.env, { stub })));
-  assert.equal(typeof result.manifest_sha, "string");
-  assert.equal(result.case_file, "built");
-  const mKey = `put:${result.manifest_sha.slice(-8)}`;
+  const resultSha = manifestShaOf(result);
+  assert.equal(typeof resultSha, "string");
+  assert.equal("case_file" in result ? result.case_file : undefined, "built");
+  if (typeof resultSha !== "string") throw new TypeError("Cannot read properties of the manifest's hash (reading 'slice')");
+  const mKey = `put:${resultSha.slice(-8)}`;
   /* K5084: the built state is written by the manifest's own record, after its bytes are in the bucket (no separate built write) */
   assert.ok(order.indexOf(mKey) >= 0 && order.indexOf("manifest:built=true") > order.indexOf(mKey) && !order.includes("ledger:built"), `built after the manifest's bytes: ${order.join(" ")}`);
   assert.equal(order[0], "ledger:building");
   const l = attempts(out);
   assert.equal(l.length, 1);
-  assert.deepEqual([l[0].ok, l[0].code], [true, null]);
+  const l0 = firstLine(l);
+  assert.deepEqual([l0.ok, l0.code], [true, null]);
   assert.equal(ledger(s.w).casefile_state, "built");
   assert.deepEqual(owed(s.w), [], "a built edition is never owed");
   /* a second assembly of the same edition changes nothing but is stated as well, and records the same manifest */
   const again = await assembleCaseContainer(call(s.w, s.env));
-  assert.equal(again.manifest_sha, result.manifest_sha);
+  assert.equal(manifestShaOf(again), resultSha);
 });
 
 test("R6 G54 a failed attempt is healed by the next: the edition owed after a bucket that threw is built when the bucket answers, and is no longer owed", async () => {
@@ -149,7 +204,7 @@ test("R6 G54 a failed attempt is healed by the next: the edition owed after a bu
   assert.deepEqual(owed(s.w), [CASE]);
   s.env.PUBLISHED.put = put;
   const second = await assembleCaseContainer(call(s.w, s.env));
-  assert.equal(typeof second.manifest_sha, "string");
+  assert.equal(typeof manifestShaOf(second), "string");
   assert.equal(ledger(s.w).casefile_state, "built");
   assert.equal(ledger(s.w).casefile_attempts, 3, "building, failed, building: each counts; built adds none");
   assert.deepEqual(owed(s.w), []);
@@ -180,6 +235,7 @@ test("R6 G54 an assembly whose caller's copy threw (prior.copy_error) records fa
 
 /* ---- publishedcase: the state and the code, and nothing else of the attempt */
 
+/** @param {World} w */
 const caseFileOf = (w) => w.read("publishedcase", { id: CASE });
 
 test("R23 G54 publishedcase answers case_file {state, code, attempted_at, attempts}: being_prepared for a complete edition never attempted, retrying with its code after a recorded failure, built after the build; the verification states the same and gives no download address until built", async () => {
@@ -198,7 +254,7 @@ test("R23 G54 publishedcase answers case_file {state, code, attempted_at, attemp
   const wire = JSON.stringify(c);
   assert.equal(wire.includes(MARKER), false, "the marker of the thrown error is never public");
   assert.equal(/"step"\\s*:|"error"\\s*:|casefile_why/.test(JSON.stringify(c.case_file)), false);
-  assert.ok((await assembleCaseContainer(call(s.w, s.env))).manifest_sha);
+  assert.ok(manifestShaOf(await assembleCaseContainer(call(s.w, s.env))));
   assert.deepEqual(caseFileOf(s.w).case_file.state, "built");
   assert.equal(caseFileOf(s.w).case_file.code, null);
 });
@@ -236,7 +292,7 @@ test("R23 G54 the closed set maps in one place: a stored code outside it reads U
 
 test("R23 G54 an edition committed before the ledger (a manifest, no state) reads built and is never owed, its answer otherwise what it was", async () => {
   const s = scene();
-  assert.ok((await assembleCaseContainer(call(s.w, s.env))).manifest_sha);
+  assert.ok(manifestShaOf(await assembleCaseContainer(call(s.w, s.env))));
   s.w.st.sql.exec(`UPDATE published_cases SET casefile_state=NULL, casefile_attempts=NULL, casefile_attempted_at=NULL, casefile_why=NULL WHERE case_id=?`, CASE);
   const c = caseFileOf(s.w);
   assert.deepEqual(c.case_file, { state: "built", code: null, attempted_at: null, attempts: 0 });

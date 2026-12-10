@@ -277,7 +277,7 @@ const statusLines = (p) => Array.from(main(p).querySelectorAll('[role="status"]'
 const DOUBLED = /(?<!\.)\.\.(?!\.)/;
 async function testified(t, words) {
   const saw = await open(t, "/app/capture/saw");
-  fill(saw, { "ci-words": words, "ci-where": "6012 Seminary Ave", "ci-when": "2026-10-04T09:10:00Z" });
+  fill(saw, { "ci-words": words, "ci-where": "6012 Seminary Ave", "ci-when": "2026-09-24T09:10:00Z" });
   await press(saw, "testify");
   return saw;
 }

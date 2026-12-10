@@ -5,18 +5,26 @@ import assert from "node:assert/strict";
 import { seeded, MEMBER } from "./fixture.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 
+/** @import { World } from "./fixture.mjs" */
+/** @import { Instance, Finding, Says } from "../../../src/progressions/index.mjs" */
+
+/** A missing step's finding as these tests read it: not yet due, so no `overdue`, and its `says` or none. @typedef {Finding & { overdue?: undefined, says: Says | null }} MissingFinding */
+/** A missing step's finding that says what the step expects (the tests that read its words). @typedef {MissingFinding & { says: Says }} SayingFinding */
+
+/** @param {World} w @param {unknown} placements */
 const T = (w, placements) =>
   w.p.threadInstance({ progressionKey: "proc", entityId: "ENT-1", placements, threadedBy: "member:alice", viewer: MEMBER });
+/** @param {World} w @param {string} stageKey @returns {MissingFinding} */
 const missingOf = (w, stageKey) =>
-  w.p.readInstance({ progressionKey: "proc", entityId: "ENT-1", viewer: MEMBER }).findings
-    .find((f) => f.kind === "missing_predecessor" && f.stage_key === stageKey);
+  /** @type {MissingFinding} */ (/** @type {Finding[]} */ (/** @type {Instance} */ (w.p.readInstance({ progressionKey: "proc", entityId: "ENT-1", viewer: MEMBER })).findings)
+    .find((f) => f.kind === "missing_predecessor" && f.stage_key === stageKey));
 
 test("R49: a step not yet due, its predecessor's own date counted, says progression.expects with its interval, the step's number and the deadline day", async () => {
   const w = seeded();
   w.define("proc", { award: { within: "10 days" } });
   w.fact("sa", "2026-01-10");
   await T(w, [{ stage: "need", captureSha: "sa" }]);
-  const f = missingOf(w, "award");
+  const f = /** @type {SayingFinding} */ (missingOf(w, "award"));
   assert.equal(f.overdue, undefined, "the step is not yet due: it is a missing predecessor, not an overdue one");
   assert.deepEqual([f.says.key, f.says.vars], ["progression.expects", { interval: "10 days", n: 1, date: "2026-01-20" }]);
   assert.deepEqual(f.says.lead, { key: "progression.nodoc", vars: {} });
@@ -28,7 +36,7 @@ test("R49: where the predecessor has no own date the deadline is undetermined an
   const w = seeded();
   w.define("proc", { award: { within: "10 days" } });
   await T(w, [{ stage: "need", captureSha: "sa" }]);
-  const f = missingOf(w, "award");
+  const f = /** @type {SayingFinding} */ (missingOf(w, "award"));
   assert.deepEqual([f.says.key, f.says.vars], ["progression.expects.undetermined", { interval: "10 days", n: 1 }]);
   assert.equal(f.says.words, `${word("progression.nodoc")} ${word("progression.expects.undetermined", { interval: "10 days", n: 1 })}`);
 });

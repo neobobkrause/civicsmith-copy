@@ -6,6 +6,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { acts, all, ancestor, day, has, lacks, open, said, textOf } from "./kit.mjs";
 import * as S from "./seed-connect.mjs";
+/** @import { WordVars } from '../../../src/setup-words/index.mjs' */
 
 const ops = (o) => [...new Set(acts(o.tree).map((b) => b.attrs["data-act"]))].sort();
 const situations = (o) => all(o.tree, (e) => e.attrs["data-situation"]).map((e) => e.attrs["data-situation"]);
@@ -128,8 +129,12 @@ test("R4, R5, R13 connecting, in DEC-156's order: the subscription (only while b
   assert.deepEqual(order, ["subscriptionsignin:start", "subscriptionsignin:code", "reauth"], "the password given beforehand comes last (the registry's reauth)");
   // (R13) the flat `part_signin` (instance-setup R82): `false` not installed, `null` could not be read; the API key either way. The platform's agent-worker
   // is not bound (false), or answers its version without saying whether its runner is bound (null)
-  for (const [part, worker, key, fills] of [[false, false, "instance.part.signin.absent", {}],
-    [null, S.agentWorker({ runner: undefined }), "instance.part.unknown", { part: said("screen.connect.signin.part") }]]) {
+  /** @type {WordVars} no fills */
+  const noFills = {};
+  /** @type {WordVars} the part that could not be read */
+  const signinPart = { part: said("screen.connect.signin.part") };
+  for (const { part, worker, key, fills } of [{ part: false, worker: false, key: "instance.part.signin.absent", fills: noFills },
+    { part: null, worker: S.agentWorker({ runner: undefined }), key: "instance.part.unknown", fills: signinPart }]) {
     const tp = await S.team({ worker });
     await S.disclose(tp.dev);
     assert.equal((await tp.dev.read("bootstrap")).part_signin, part);
@@ -209,12 +214,12 @@ const SIGNIN_CODES = ["ATTEMPT_SUPERSEDED", "BAD_BODY", "BAD_CODE", "BAD_MEMBER"
 const DOOR_CODES = ["AI_KEPT_AWAY", "DISCLOSURE_DUE", "AGENT_WORKER_UNBOUND", "AGENT_WORKER_SILENT"];
 /** A member ready to connect, whose sign-in meets `code`: a code the runner answers (an external answer), or one the door itself gives (the binding gone, the runner
  *  silent, the team keeping its material away, the disclosure lost), made after the page is drawn. Answers the team and the step to press. */
-async function meets(code, runner = { detail: "the runner's detail", translation: "untranslated " + code, trace: "abcdef0123456789" }, o = {}) {
+async function meets(/** @type {string} */ code, runner = { detail: "the runner's detail", translation: "untranslated " + code, trace: "abcdef0123456789" }, o = {}) {
   const t = await S.connecting(o);
   if (!DOOR_CODES.includes(code)) t.worker.refuse(code, runner);
   return t;
 }
-async function pressed(t, code, CODE) {
+async function pressed(t, /** @type {string} */ code, /** @type {string} */ CODE) {
   const a = await page(t);
   if (code === "AGENT_WORKER_UNBOUND") delete t.w.env.AGENT_WORKER;
   if (code === "AGENT_WORKER_SILENT") t.worker.signin = () => new Error("the runner is gone");
@@ -601,7 +606,7 @@ test("R54 a sign-in that has expired draws its date, what it means, the state an
   await S.signedIn(t.dev);
   // the day Anthropic stops accepting it has passed: the team's record is told the day (a sign-in is held for a day or more from now, and the clock
   // a world moves is not the one the record stamps with, so no act brings the day about)
-  const lapsedOn = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 19) + "Z";
+  const lapsedOn = new Date(t.w.now() - 30 * 864e5).toISOString().slice(0, 19) + "Z";
   t.w.sql.exec("UPDATE subscription_connections SET valid_until = ?", lapsedOn);
   assert.equal((await t.dev.read("accountreference")).subscription.valid_until, lapsedOn);
   const o = await page(t);

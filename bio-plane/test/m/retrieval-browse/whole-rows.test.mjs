@@ -9,11 +9,21 @@ import { createHash } from "node:crypto";
 import { world, V, infoMd } from "./fixture.mjs";
 import { FIND_CAPTURES_PER_CALL } from "../../../src/retrieval-browse/index.mjs";
 
+/** @import { World } from './fixture.mjs' */
+/** @import { FindArgs, FindAnswer, FindFound } from '../../../src/retrieval-browse/find.mjs' */
+
 const MIB = 1024 * 1024;
-const sha = (s) => createHash("sha256").update(s, "utf8").digest("hex");
+/** @param {string} s @returns {string} */
+const sha = (s) => createHash("sha256").update(Buffer.from(s, "utf8")).digest("hex");
+/** @param {World} w @param {unknown} scope @param {FindArgs} [extra] @returns {FindAnswer} */
 const find = (w, scope, extra = {}) => w.rb.findIn({ scope, kinds: ["term"], term: "budget", viewer: V("vera"), ...extra });
+/** The value, or a throw where there is none. @template T @param {T | undefined} v @returns {T} */
+function must(v) { if (v === undefined) throw new Error("expected a value, found none"); return v; }
+/** A find that answered, or a throw showing its refusal. @param {FindAnswer} a @returns {FindFound} */
+function found(a) { if (a.ok !== true) throw new Error(JSON.stringify(a)); return a; }
 
 /** A capture of three parts (8 MiB, 8 MiB and a little over 4 MiB) and its whole, with the document that states them. */
+/** @param {string} label */
 function threeParts(label) {
   const sizes = [8 * MIB, 8 * MIB, 4 * MIB + 17];
   const held = sizes.map((bytes, i) => ({ file: `snapshots/${label}.part${String(i).padStart(3, "0")}`, sha256: sha(`${label}:p${i}`), bytes }));
@@ -26,6 +36,7 @@ function threeParts(label) {
 }
 
 /** Promotes a document holding the three-part capture as the real chain does, with its text indexed under the whole. */
+/** @param {World} w @param {string} id @param {string} label */
 function heldInParts(w, id, label) {
   const m = threeParts(label);
   const r = w.promotion.promote({ bundleId: id, base: null, snapKey: `mp-${label}`, author: "member:ann", meta: { object_type: "information" },
@@ -45,8 +56,8 @@ test("R19: the register holds the capture's whole, carrying its parts in order, 
   assert.equal(w.rows(`SELECT capture_sha FROM register WHERE bundle_id = ?`, "INFO-2026-0001-big").length, 1, "the whole alone: a part is no register row (provenance R74)");
   const marks = w.prov.registeredFor("INFO-2026-0001-big");
   assert.deepEqual(marks.map((r) => r.capture_sha), [m.whole]);
-  assert.equal("part_of" in marks[0], false, "part_of is retired (provenance R73)");
-  assert.deepEqual(marks[0].parts.map((p) => p.sha256), m.held.map((p) => p.sha256), "its parts, in order");
+  assert.equal("part_of" in must(marks[0]), false, "part_of is retired (provenance R73)");
+  assert.deepEqual(must(must(marks[0]).parts).map((p) => p.sha256), m.held.map((p) => p.sha256), "its parts, in order");
   assert.deepEqual(marks.filter((r) => r.whole === 1).map((r) => r.capture_sha), [m.whole]);
 });
 
@@ -58,10 +69,10 @@ test("R19: a bundle scope counts a capture held in three parts once and finds it
   assert.equal(ans.scope.captures, 1, "one capture, never one per register row");
   assert.equal(ans.captures_read, 1, "it spends one of the call's captures");
   assert.equal(ans.next, null);
-  const items = ans.kinds[0].items;
+  const items = must(ans.kinds[0]).items;
   assert.equal(items.length, 1, "found once");
-  assert.equal(items[0].capture_sha, m.whole);
-  assert.deepEqual(ans.kinds[0].not_read, [], "no part is reported as a capture that could not be read");
+  assert.equal(must(items[0]).capture_sha, m.whole);
+  assert.deepEqual(must(ans.kinds[0]).not_read, [], "no part is reported as a capture that could not be read");
 });
 
 test("R19: a project scope counts the three-part capture once, beside a single capture it counts as it did", () => {
@@ -76,7 +87,7 @@ test("R19: a project scope counts the three-part capture once, beside a single c
   assert.equal(ans.ok, true);
   assert.equal(ans.scope.captures, 2, "the whole once, the single capture once");
   assert.equal(ans.captures_read, 2);
-  assert.deepEqual(ans.kinds[0].items.map((i) => i.capture_sha).sort(), [m.whole, c.sha].sort());
+  assert.deepEqual(must(ans.kinds[0]).items.map((i) => i.capture_sha).sort(), [m.whole, c.sha].sort());
   assert.ok(ans.captures_read <= FIND_CAPTURES_PER_CALL);
 });
 
@@ -86,14 +97,14 @@ test("R19 control: a bundle holding single captures is scoped as before, each ca
   w.doc("INFO-2026-0003-two", {}, { captures: [a, b] });
   w.unit(a.sha, "INFO-2026-0003-two", 0, "The budget line is set."); w.unit(b.sha, "INFO-2026-0003-two", 0, "The budget is final.");
   const ans = find(w, { ids: ["INFO-2026-0003-two"] });
-  assert.equal(ans.scope.captures, 2);
-  assert.equal(ans.captures_read, 2);
-  assert.deepEqual(ans.kinds[0].items.map((i) => i.capture_sha).sort(), [a.sha, b.sha].sort());
+  assert.equal(found(ans).scope.captures, 2);
+  assert.equal(found(ans).captures_read, 2);
+  assert.deepEqual(must(found(ans).kinds[0]).items.map((i) => i.capture_sha).sort(), [a.sha, b.sha].sort());
   /* a three-part capture in a project only ann sees: vera's find over it holds nothing, and counts nothing */
   const m = heldInParts(w, "INFO-2026-0004-big", "d");
   const p = w.project("Private", "ann", { captures: [] });
   w.st.sql.exec(`UPDATE bundles SET project = ? WHERE bundle_id = ?`, p, "INFO-2026-0004-big");
   assert.ok(m.whole);
   const hidden = find(w, { ids: ["INFO-2026-0004-big"] });
-  assert.equal(hidden.scope.captures, 0, "a hidden bundle's capture is counted nowhere");
+  assert.equal(found(hidden).scope.captures, 0, "a hidden bundle's capture is counted nowhere");
 });

@@ -29,17 +29,95 @@ import { parseFrontmatter, sha256HexSync } from "../record-grammar/index.mjs";
 import { caseDocumentRequiresTensionSection } from "./formats.mjs";
 import { fmSafe } from "./blocks.mjs";
 import { WORDS, caseWordsOf, wordsOfFormat } from "./words.mjs";
+import { isList, isObject, objectsOrLists } from "./kinds.mjs";
+/** @import { FrontMap, FrontValue, FrontList } from "../record-grammar/frontmatter.mjs" */
+/** @import { Row } from "./kinds.mjs" */
 
+/** A front-matter value read back: as the document states it, `"null"` read as null.
+ *  @typedef {string | number | boolean | FrontList | FrontMap | null} EditionValue */
+/** A printed citation read back: any value but null.
+ *  @typedef {string | number | boolean | FrontList | FrontMap} CitationValue */
+/**
+ * R8: what `whatChangedBlockLines` is handed; each member as handed, absent read as its default.
+ * @typedef {Object} WhatChangedGiven
+ * @property {unknown} [statement] absent is `""`
+ * @property {unknown} [began_as] `member` or `machine_draft`
+ * @property {unknown} [draft]
+ * @property {unknown} [adopted_as_drafted]
+ */
+/**
+ * R8: the statement and its block read back.
+ * @typedef {Object} WhatChanged
+ * @property {string | null} statement null when the block's `statement_sha` does not hash it
+ * @property {EditionValue} began_as
+ * @property {EditionValue} draft
+ * @property {boolean | null} adopted_as_drafted
+ */
+/**
+ * R9: a `lens_statements:` row as the writer writes it.
+ * @typedef {Object} LensRow
+ * @property {string | null} bundle
+ * @property {string | null} id
+ * @property {string | null} kind
+ * @property {string | null} subject
+ * @property {string | null} text
+ * @property {string | null} justification
+ * @property {number} withheld
+ * @bound withheld: whole number, zero or more
+ */
+/**
+ * R9: what `lensSectionLines` is handed; each member as handed, absent read as its default.
+ * @typedef {Object} LensSectionGiven
+ * @property {unknown} [acknowledgement] absent is null
+ * @property {unknown} [statements] as `lensBlockLines` takes them; absent is none
+ * @property {unknown} [inForce] true, false for no manifest, null for undetermined; absent is true
+ * @property {unknown} [stated] what is undetermined, with `inForce` null
+ * @property {unknown} [format] absent is the format in force
+ */
+/**
+ * R9: a statement read back, with its printed citations.
+ * @typedef {Object} LensStatement
+ * @property {EditionValue} bundle
+ * @property {EditionValue} id
+ * @property {EditionValue} kind
+ * @property {EditionValue} subject
+ * @property {EditionValue} text
+ * @property {EditionValue} justification
+ * @property {number | null} withheld null when it is not a count
+ * @property {CitationValue[]} citations
+ * @bound withheld: whole number, zero or more
+ */
+/**
+ * R9: the lens blocks read back.
+ * @typedef {Object} Lens
+ * @property {LensStatement[]} statements
+ */
+/**
+ * R8, R9: both read back from a document's text.
+ * @typedef {Object} EditionStatements
+ * @property {WhatChanged | null} what_changed
+ * @property {Lens | null} lens
+ */
+
+/** @param {FrontValue | undefined} v @returns {EditionValue} */
 const val = (v) => (v === undefined || v === null || v === "null" ? null : v);
+/** @param {unknown} v @returns {boolean | null} */
 const bool = (v) => (v === true || v === "true" ? true : v === false || v === "false" ? false : null);
+/** @param {unknown} v @returns {string} */
 const scalar = (v) => (v === null || v === undefined ? "null" : typeof v === "boolean" ? String(v)
   : typeof v === "number" && Number.isFinite(v) ? String(v) : `"${fmSafe(v)}"`);
+/** @param {string} key @param {readonly Row[]} rows @param {readonly string[]} fields @returns {string[]} */
 const rowsBlock = (key, rows, fields) => (rows.length
   ? [`${key}:`, ...rows.flatMap((r) => fields.map((f, i) => `${i ? "   " : "  -"} ${f}: ${scalar(r[f])}`))]
   : [`${key}: []`]);
-const objects = (xs) => (Array.isArray(xs) ? xs.filter((x) => x && typeof x === "object") : []);
+const objects = objectsOrLists;
+/* The rows of a block of the module's own front matter, read member by member (a list among them has none of the
+   members read). */
+/** @param {FrontValue | undefined} xs @returns {readonly FrontMap[]} */
+const rowsOf = (xs) => /** @type {readonly FrontMap[]} the module's own rows, decoded by `parseFrontmatter` */ (objectsOrLists(xs));
 /* The front matter a reader is handed, or that it reads itself from a document's text. */
-const frontOf = (fm) => (fm && typeof fm === "object" ? fm : null);
+/** @param {unknown} fm @returns {FrontMap | null} */
+const frontOf = (fm) => (isObject(fm) ? /** @type {FrontMap} the module's own front matter */ (fm) : null);
 
 /* ===== R8 — WHAT CHANGED IN THIS EDITION, AND WHY (DEC-101) ===== */
 
@@ -50,6 +128,7 @@ export const WHAT_CHANGED_ORIGINS = Object.freeze(["member", "machine_draft"]);
 
 /* The statement's lines as the section holds them: line breaks made `\n`, trailing spaces trimmed, blank lines at
    either end dropped. */
+/** @param {string[]} lines @returns {string[]} */
 const trimmedLines = (lines) => {
   const out = lines.map((l) => l.replace(/[ \t]+$/, ""));
   while (out.length && out[0] === "") out.shift();
@@ -59,14 +138,18 @@ const trimmedLines = (lines) => {
 
 /** R8: the statement's text as the section will hold it, and so the text `statement_sha` hashes: line breaks made
  *  `\n`, trailing spaces trimmed, blank lines at either end dropped, and a line that would begin a heading escaped with
- *  a backslash (Markdown prints it unchanged), so nothing a member writes can end the section early. */
+ *  a backslash (Markdown prints it unchanged), so nothing a member writes can end the section early.
+ *  @param {unknown} statement
+ *  @returns {string} */
 export function whatChangedText(statement) {
   return trimmedLines(String(statement ?? "").split(/\r\n|\r|\n/))
     .map((l) => (/^ {0,3}#/.test(l) ? `\\${l.trimStart()}` : l)).join("\n");
 }
 
 /** R8: the `what_changed:` block's lines, from `{statement, began_as, draft, adopted_as_drafted}`. A statement begun
- *  by the member names no draft and no adoption (both null), whatever it is handed. */
+ *  by the member names no draft and no adoption (both null), whatever it is handed.
+ *  @param {WhatChangedGiven} [given]
+ *  @returns {string[]} */
 export function whatChangedBlockLines({ statement = "", began_as = null, draft = null, adopted_as_drafted = null } = {}) {
   const member = began_as === "member";
   return ["what_changed:",
@@ -76,7 +159,9 @@ export function whatChangedBlockLines({ statement = "", began_as = null, draft =
     `  adopted_as_drafted: ${member ? "null" : scalar(typeof adopted_as_drafted === "boolean" ? adopted_as_drafted : null)}`];
 }
 
-/** R8: the body section's lines: the head, then the statement's text (`whatChangedText`). */
+/** R8: the body section's lines: the head, then the statement's text (`whatChangedText`).
+ *  @param {unknown} statement
+ *  @returns {string[]} */
 export function whatChangedSectionLines(statement) {
   const text = whatChangedText(statement);
   return [WHAT_CHANGED_HEAD, "", ...(text ? text.split("\n") : []), ""];
@@ -84,23 +169,27 @@ export function whatChangedSectionLines(statement) {
 
 /* The section's text in a body: the lines after the head up to the next `## ` heading, trimmed as the writer trims;
    null when the body has no such head. */
+/** @param {unknown} body @returns {string | null} */
 const sectionText = (body) => {
   const lines = String(body ?? "").split(/\r\n|\n/);
   const at = lines.indexOf(WHAT_CHANGED_HEAD);
   if (at < 0) return null;
   let end = at + 1;
-  while (end < lines.length && !lines[end].startsWith("## ")) end++;
+  while (end < lines.length && !String(lines[end]).startsWith("## ")) end++;
   return trimmedLines(lines.slice(at + 1, end)).join("\n");
 };
 
 /** R8: the statement and its block read back, `{statement, began_as, draft, adopted_as_drafted}`, from a `/5`
  *  document's front matter and body; null for a document carrying neither, and for any other format. A section with
  *  no block answers its statement with the block's fields null; a block whose `statement_sha` the section's text does
- *  not hash to (or with no section) answers `statement: null`, undetermined and never filled (R6). Pure; never throws. */
+ *  not hash to (or with no section) answers `statement: null`, undetermined and never filled (R6). Pure; never throws.
+ *  @param {unknown} fm a case document's front matter
+ *  @param {unknown} body its body
+ *  @returns {WhatChanged | null} */
 export function whatChangedOf(fm, body) {
   try {
     const d = frontOf(fm);
-    if (!caseDocumentRequiresTensionSection(d)) return null;
+    if (!d || !caseDocumentRequiresTensionSection(d)) return null;
     const block = d.what_changed && typeof d.what_changed === "object" && !Array.isArray(d.what_changed)
       ? d.what_changed : null;
     const text = sectionText(body);
@@ -131,7 +220,9 @@ export const LENS_KIND_WORDS = WORDS.group.lensKinds;
  *  `/7`-and-earlier words; R33: `lensClosingSentencesOf(fm)` answers the pair for a document's version (the first
  *  sentence is the same in both). */
 export const LENS_CLOSING_SENTENCES = WORDS.group.lensClosing;
-/** R33: the closing sentences of the version a document's front matter `fm` states. Pure; never throws. */
+/** R33: the closing sentences of the version a document's front matter `fm` states. Pure; never throws.
+ *  @param {unknown} fm
+ *  @returns {readonly string[]} */
 export const lensClosingSentencesOf = (fm) => WORDS[caseWordsOf(fm)].lensClosing;
 /** R9: with no manifest in force, the section says so. */
 export const LENS_NONE_SENTENCE = "No manifest was in force when this case was published: no bias set stood adopted for "
@@ -140,20 +231,26 @@ export const LENS_NONE_SENTENCE = "No manifest was in force when this case was p
 export const LENS_UNDETERMINED_SENTENCE = "The lens this case was produced under is undetermined, so no statement is "
   + "printed and nothing is claimed either way";
 
-/** R9: a statement's key in `lens_citations:`: its bundle and its id. */
+/** R9: a statement's key in `lens_citations:`: its bundle and its id.
+ *  @param {unknown} bundle
+ *  @param {unknown} id
+ *  @returns {string} */
 export const lensStatementKey = (bundle, id) => `${bundle ?? ""}#${id ?? ""}`;
 
 /* A statement as the writer is handed it, made into the row it writes and the citations it prints: a string citation
    is printed; `{citation, printed: true}` is printed; every other one is withheld, counted and never written. */
+/** @param {Row} s @returns {{row: LensRow, printed: string[]}} */
 const lensRowOf = (s) => {
+  /** @type {string[]} */
   const printed = [];
   let withheld = 0;
-  for (const c of Array.isArray(s.citations) ? s.citations : []) {
+  for (const c of isList(s.citations) ? s.citations : []) {
     if (typeof c === "string" && c.trim()) printed.push(fmSafe(c));
-    else if (c && typeof c === "object" && c.printed === true && typeof c.citation === "string" && c.citation.trim())
+    else if (isObject(c) && c.printed === true && typeof c.citation === "string" && c.citation.trim())
       printed.push(fmSafe(c.citation));
     else withheld++;
   }
+  /** @param {unknown} v @returns {string | null} */
   const one = (v) => (v === null || v === undefined ? null : fmSafe(v));
   return { row: { bundle: one(s.bundle), id: one(s.id), kind: one(s.kind), subject: one(s.subject), text: one(s.text),
                   justification: one(s.justification), withheld },
@@ -162,7 +259,9 @@ const lensRowOf = (s) => {
 
 /** R9: the `lens_statements:` and `lens_citations:` blocks' lines, from `[{bundle, id, kind, subject, text,
  *  justification, citations: [string | {citation, printed}]}]`, each statement in force in the order given. Empty
- *  blocks (`[]`) with no manifest in force. */
+ *  blocks (`[]`) with no manifest in force.
+ *  @param {unknown} statements
+ *  @returns {string[]} */
 export function lensBlockLines(statements) {
   const made = objects(statements).map(lensRowOf);
   const citations = made.flatMap(({ row, printed }) =>
@@ -176,19 +275,24 @@ export function lensBlockLines(statements) {
  *  acknowledgement first; then each statement, its kind in plain words, its subject and its text, with its
  *  justification, its printed citations and its withheld count (never which) beneath; or, with no manifest in force,
  *  that none was; then the two closing sentences, once. R33: the kind words and the second closing sentence are those of
- *  the version `format` names (the format in force when none is given), so a draft prepared as `/7` stays in its words. */
+ *  the version `format` names (the format in force when none is given), so a draft prepared as `/7` stays in its words.
+ *  @param {LensSectionGiven} [given]
+ *  @returns {string[]} */
 export function lensSectionLines({ acknowledgement = null, statements = [], inForce = true, stated = null, format } = {}) {
   const words = wordsOfFormat(format);
+  /** Each kind's words, looked up by any kind. @type {{readonly [kind: string]: string | undefined}} */
+  const kindWords = words.lensKinds;
   const ack = acknowledgement == null || !String(acknowledgement).trim()
     ? "No acknowledgement is stated." : fmSafe(acknowledgement);
   const made = objects(statements).map(lensRowOf);
+  /** @param {string | null} v @returns {string} */
   const said = (v) => (v == null || v === "" ? "not stated" : v);
   const lens = inForce === true
     ? [`This case was produced under ${made.length} statement${made.length === 1 ? "" : "s"} of declared bias in `
          + `force when it was published, each printed here with its reasons.`,
        "",
        ...made.flatMap(({ row, printed }, i) => [
-         `${i + 1}. **${words.lensKinds[row.kind] ?? `a statement of kind ${said(row.kind)}`}** (\`${said(row.kind)}\`), `
+         `${i + 1}. **${(row.kind === null ? undefined : kindWords[row.kind]) ?? `a statement of kind ${said(row.kind)}`}** (\`${said(row.kind)}\`), `
            + `on ${said(row.subject)}: ${said(row.text)}`,
          `   - Justification: ${said(row.justification)}`,
          `   - Evidence: ${printed.length ? printed.join("; ") : "none printed"}`,
@@ -198,27 +302,31 @@ export function lensSectionLines({ acknowledgement = null, statements = [], inFo
       ? [`${LENS_UNDETERMINED_SENTENCE}${stated == null || !String(stated).trim() ? "." : `: ${fmSafe(stated)}.`}`, ""]
       : [LENS_NONE_SENTENCE, ""];
   return [LENS_HEAD, "", `**The publisher's acknowledgement.** ${ack}`, "", ...lens,
-          words.lensClosing[0], "", words.lensClosing[1], ""];
+          String(words.lensClosing[0]), "", String(words.lensClosing[1]), ""];
 }
 
 /** R9: the lens blocks read back from a `/5` document's front matter, in the document's order: `{statements: [{bundle,
  *  id, kind, subject, text, justification, withheld, citations}]}`, each statement's printed citations attached by its
  *  key; null for a document without `lens_statements:`, and for any other format. A `withheld` that is not a count
- *  reads null, undetermined (R6). Pure; never throws. */
+ *  reads null, undetermined (R6). Pure; never throws.
+ *  @param {unknown} fm a case document's front matter
+ *  @returns {Lens | null} */
 export function lensOf(fm) {
   try {
     const d = frontOf(fm);
-    if (!caseDocumentRequiresTensionSection(d) || !Array.isArray(d.lens_statements)) return null;
-    const citations = objects(d.lens_citations);
+    if (!d || !caseDocumentRequiresTensionSection(d) || !isList(d.lens_statements)) return null;
+    const citations = rowsOf(d.lens_citations);
     return {
-      statements: objects(d.lens_statements).map((r) => {
+      statements: rowsOf(d.lens_statements).map((r) => {
         const key = lensStatementKey(val(r.bundle), val(r.id));
         const w = r.withheld;
         return { bundle: val(r.bundle), id: val(r.id), kind: val(r.kind), subject: val(r.subject), text: val(r.text),
                  justification: val(r.justification),
-                 withheld: Number.isInteger(w) && w >= 0 ? w : null,
-                 citations: citations.filter((c) => c.statement === key && val(c.citation) !== null)
-                   .map((c) => c.citation) };
+                 withheld: typeof w === "number" && Number.isInteger(w) && w >= 0 ? w : null,
+                 citations: citations.flatMap(/** @returns {CitationValue[]} */ (c) => {
+                   const citation = val(c.citation);
+                   return c.statement === key && citation !== null ? [citation] : [];
+                 }) };
       }),
     };
   } catch {
@@ -226,7 +334,9 @@ export function lensOf(fm) {
   }
 }
 
-/** R8, R9 from a document's text: its front matter parsed once (record-grammar), for a reader holding bytes. */
+/** R8, R9 from a document's text: its front matter parsed once (record-grammar), for a reader holding bytes.
+ *  @param {unknown} text
+ *  @returns {EditionStatements} */
 export function editionStatementsOf(text) {
   try {
     const p = parseFrontmatter(String(text ?? ""));

@@ -8,8 +8,10 @@ import { ASK_MODE, DRAFT_MODE, RUN_MODES, DEPLOYMENT_SEQUENCE, DEPLOYED_MODES, d
          draftMayRead } from "../../../src/run-rules/index.mjs";
 import { refusal } from "./helpers.mjs";
 
+/** @type {readonly (keyof typeof ASK_BOUNDS)[]} */
 const NAMES = ["turns", "bytes", "wall_ms", "reads"];
-const DEFAULTS = Object.fromEntries(NAMES.map((k) => [k, ASK_BOUNDS[k].default]));
+const DEFAULTS = { turns: ASK_BOUNDS.turns.default, bytes: ASK_BOUNDS.bytes.default, wall_ms: ASK_BOUNDS.wall_ms.default,
+                   reads: ASK_BOUNDS.reads.default };
 
 test("R16: ASK_MODE describes the mode ask, frozen — read-only with answers' ASK_SCOPE its whole reach, interactive and no run (no run row), deploys apart: not in DEPLOYMENT_SEQUENCE.order, deployed only by its own flag in DEPLOYED_MODES, deployed since T46 (its own reviewed change, the bar asked through R29)", () => {
   assert.ok(Object.isFrozen(ASK_MODE));
@@ -71,7 +73,7 @@ test("R16 (T35): ask and draft each deploy apart by a flag of their own — DEPL
   /* never throws: no flags at all is today's flags */
   for (const x of [null, undefined, 3, "draft", []]) assert.deepEqual([...deployedModesFor(x)], [...DEPLOYED_MODES], String(x));
   /* inherited keys are no flags: an inherited false leaves today's true standing, an inherited true lifts no false */
-  assert.deepEqual([...deployedModesFor(Object.create({ plan: false, draft: false, ask: false }))], [...DEPLOYED_MODES]);
+  assert.deepEqual([...deployedModesFor({ __proto__: { plan: false, draft: false, ask: false } })], [...DEPLOYED_MODES]);
 });
 
 test("R17: ASK_BOUNDS names turns, bytes, wall_ms and reads, each with a provisional positive default; checkAskBounds refuses an unknown name (C-22.15), a missing or zero figure (C-22.16), a non-positive or non-integer figure (C-22.13), a figure above its default's ceiling (C-22.21); never throws", () => {
@@ -88,33 +90,49 @@ test("R17: ASK_BOUNDS names turns, bytes, wall_ms and reads, each with a provisi
   assert.equal(checkAskBounds({ reads: 3, wall_ms: 5, bytes: 7, turns: 2 }), null, "any order");
   /* not a map */
   for (const b of [null, undefined, [], [DEFAULTS], "turns", 3, true]) {
-    const r = refusal(checkAskBounds(b), "AI_RUN_BOUND_UNKNOWN");
-    assert.equal(r.bound, null);
+    const r = checkAskBounds(b);
+    refusal(r, "AI_RUN_BOUND_UNKNOWN");
+    assert.equal(r?.bound, null);
   }
   /* an unknown name, an own key only */
   for (const k of ["turn", "", "Turns", "fetches", "toString", "lease"]) {
-    const r = refusal(checkAskBounds({ ...DEFAULTS, [k]: 1 }), "AI_RUN_BOUND_UNKNOWN");
-    assert.equal(r.bound, k);
+    const r = checkAskBounds({ ...DEFAULTS, [k]: 1 });
+    refusal(r, "AI_RUN_BOUND_UNKNOWN");
+    assert.equal(r?.bound, k);
   }
-  refusal(checkAskBounds({ ...DEFAULTS, ...JSON.parse('{"__proto__": 1}') }), "AI_RUN_BOUND_UNKNOWN");
+  const ownProto = JSON.parse('{"__proto__": 1}');
+  assert.ok(ownProto && typeof ownProto === "object");
+  refusal(checkAskBounds({ ...DEFAULTS, ...ownProto }), "AI_RUN_BOUND_UNKNOWN");
   /* a missing figure: left out, absent or zero */
   for (const k of NAMES) {
     const { [k]: _, ...rest } = DEFAULTS;
-    assert.equal(refusal(checkAskBounds(rest), "AI_RUN_BOUND_NO_ALLOWANCE").bound, k);
-    for (const v of [null, undefined, 0]) assert.equal(refusal(checkAskBounds({ ...DEFAULTS, [k]: v }), "AI_RUN_BOUND_NO_ALLOWANCE").bound, k);
+    const left = checkAskBounds(rest);
+    refusal(left, "AI_RUN_BOUND_NO_ALLOWANCE");
+    assert.equal(left?.bound, k);
+    for (const v of [null, undefined, 0]) {
+      const r = checkAskBounds({ ...DEFAULTS, [k]: v });
+      refusal(r, "AI_RUN_BOUND_NO_ALLOWANCE");
+      assert.equal(r?.bound, k);
+    }
   }
   /* non-positive or not a whole number */
   for (const v of [-1, 1.5, "3", true, NaN, Infinity, -Infinity, 2 ** 53, [1], { n: 1 }])
-    for (const k of NAMES) assert.equal(refusal(checkAskBounds({ ...DEFAULTS, [k]: v }), "AI_RUN_CONSUME_INVALID").bound, k);
+    for (const k of NAMES) {
+      const r = checkAskBounds({ ...DEFAULTS, [k]: v });
+      refusal(r, "AI_RUN_CONSUME_INVALID");
+      assert.equal(r?.bound, k);
+    }
   /* above the ceiling: the default plus one, and far above */
   for (const k of NAMES) for (const v of [DEFAULTS[k] + 1, Number.MAX_SAFE_INTEGER]) {
-    const r = refusal(checkAskBounds({ ...DEFAULTS, [k]: v }), "AI_ASK_BOUND_ABOVE_CEILING");
+    const r = checkAskBounds({ ...DEFAULTS, [k]: v });
+    refusal(r, "AI_ASK_BOUND_ABOVE_CEILING");
+    assert.ok(r);
     assert.deepEqual([r.check, r.bound, r.limit], ["C-22.21", k, DEFAULTS[k]]);
   }
   /* the first fault in the order given wins, then the bounds left out */
-  assert.equal(checkAskBounds({ nope: 1, turns: -1 }).code, "AI_RUN_BOUND_UNKNOWN");
-  assert.equal(checkAskBounds({ turns: -1, nope: 1 }).code, "AI_RUN_CONSUME_INVALID");
-  assert.equal(checkAskBounds({ reads: 1 }).bound, "turns");
+  assert.equal(checkAskBounds({ nope: 1, turns: -1 })?.code, "AI_RUN_BOUND_UNKNOWN");
+  assert.equal(checkAskBounds({ turns: -1, nope: 1 })?.code, "AI_RUN_CONSUME_INVALID");
+  assert.equal(checkAskBounds({ reads: 1 })?.bound, "turns");
 });
 
 test("R17: askBoundReached answers the first bound reached in ASK_BOUNDS' order, or null; a malformed declaration reads as the ceiling, a malformed count as nothing spent; never throws", () => {
@@ -126,8 +144,8 @@ test("R17: askBoundReached answers the first bound reached in ASK_BOUNDS' order,
     assert.equal(askBoundReached(b, { [k]: b[k] + 7 }), k, `${k} past it`);
   }
   /* every pair: the earlier in ASK_BOUNDS' order wins, whatever the used map's order */
-  for (let i = 0; i < NAMES.length; i++) for (let j = i + 1; j < NAMES.length; j++)
-    assert.equal(askBoundReached(b, { [NAMES[j]]: 1e9, [NAMES[i]]: 1e9 }), NAMES[i]);
+  for (const [i, earlier] of NAMES.entries()) for (const later of NAMES.slice(i + 1))
+    assert.equal(askBoundReached(b, { [later]: 1e9, [earlier]: 1e9 }), earlier);
   /* a declared figure absent, invalid or above the ceiling is read as the ceiling */
   for (const bad of [undefined, 0, -1, 1.5, "3", DEFAULTS.turns + 1]) {
     assert.equal(askBoundReached({ ...b, turns: bad }, { turns: DEFAULTS.turns - 1 }), null, String(bad));
@@ -138,7 +156,7 @@ test("R17: askBoundReached answers the first bound reached in ASK_BOUNDS' order,
   for (const bad of ["9", null, true, [9], { n: 9 }, NaN]) assert.equal(askBoundReached(b, { turns: bad }), null, String(bad));
   for (const [x, y] of [[null, null], [3, "x"], [[], []], [undefined, undefined]]) assert.equal(askBoundReached(x, y), null);
   /* own keys only */
-  assert.equal(askBoundReached(b, Object.create({ turns: 99 })), null);
+  assert.equal(askBoundReached(b, { __proto__: { turns: 99 } }), null);
 });
 
 test("R18: startAllowed answers {ok: true} for a member's act; with no member's act, {ok: true, exception: 'standing_question'} only when standing names an author and the mode is ask; otherwise AI_RUN_NOT_A_MEMBER_ACT (C-22.19); never throws", () => {
@@ -161,14 +179,18 @@ test("R18: startAllowed answers {ok: true} for a member's act; with no member's 
   for (const standing of [{}, { author: "" }, { author: "class:daemon" }, { author: "ann" }, "member:ann", true, []])
     refusal(startAllowed({ startedBy: "class:daemon", mode: "ask", standing }), "AI_RUN_NOT_A_MEMBER_ACT");
   for (const mode of ["check", "investigate", "extract", "plan", "", null, "ASK", "asks"]) {
-    const r = refusal(startAllowed({ startedBy: "class:daemon", mode, standing: { author: "member:ann" } }), "AI_RUN_NOT_A_MEMBER_ACT");
+    const r = startAllowed({ startedBy: "class:daemon", mode, standing: { author: "member:ann" } });
+    refusal(r, "AI_RUN_NOT_A_MEMBER_ACT");
+    assert.ok(r.ok === false);
     assert.match(r.detail, /^a standing question starts only an ask/);
   }
-  const plain = refusal(startAllowed(), "AI_RUN_NOT_A_MEMBER_ACT");
+  const plain = startAllowed();
+  refusal(plain, "AI_RUN_NOT_A_MEMBER_ACT");
+  assert.ok(plain.ok === false);
   assert.equal(plain.check, "C-22.19");
   assert.match(plain.detail, /^no member's act started this/);
   /* the detail names nobody */
-  assert.equal(startAllowed({ startedBy: "class:ai/tok9", mode: "check", standing: { author: "member:zed" } }).detail.includes("zed"), false);
+  assert.equal(startAllowed({ startedBy: "class:ai/tok9", mode: "check", standing: { author: "member:zed" } }).detail?.includes("zed"), false);
   for (const x of [null, 3, "x", [], undefined]) refusal(startAllowed(x), "AI_RUN_NOT_A_MEMBER_ACT");
 });
 
@@ -180,15 +202,18 @@ test("R18 (T35): a draft starts only at a member's own act — startAllowed({sta
   /* no member's act: refused with no standing, and with a standing question naming a member author */
   for (const startedBy of [null, undefined, "", "  ", "class:daemon", "class:ai/tok1", "token:x", "ann", "member:", "scheduler", 3, {}])
     for (const standing of [undefined, null, {}, { author: "member:ann" }, { author: "member:ann/tok1" }, { author: "class:daemon" }]) {
-      const r = refusal(startAllowed({ startedBy, mode: "draft", standing }), "AI_RUN_NOT_A_MEMBER_ACT");
+      const r = startAllowed({ startedBy, mode: "draft", standing });
+      refusal(r, "AI_RUN_NOT_A_MEMBER_ACT");
+      assert.ok(r.ok === false);
       assert.equal(r.check, "C-22.19");
       assert.match(r.detail, /^a draft, of whatever kind, starts only at the act of the member who asked for the help/);
       assert.match(r.detail, /exception is an ask's alone/);
       assert.match(r.detail, /Nothing was started$/);
       assert.equal(r.exception, undefined);
     }
-  assert.equal(refusal(startAllowed({ mode: "draft", standing: { author: "member:zed" } }), "AI_RUN_NOT_A_MEMBER_ACT").detail.includes("zed"), false,
-    "the detail names nobody");
+  const zed = startAllowed({ mode: "draft", standing: { author: "member:zed" } });
+  refusal(zed, "AI_RUN_NOT_A_MEMBER_ACT");
+  assert.equal(zed.detail?.includes("zed"), false, "the detail names nobody");
   /* control: the same standing question still starts an ask */
   assert.deepEqual(startAllowed({ startedBy: "class:daemon", mode: "ask", standing: { author: "member:ann" } }),
     { ok: true, exception: "standing_question", author: "member:ann" });
@@ -211,7 +236,9 @@ test("R21: DRAFT_MODE describes the mode draft, frozen — interactive and no ru
   assert.match(DRAFT_MODE.bounds, /^ASK_BOUNDS \(R17\), declared when the draft starts$/);
   const declared = Object.fromEntries(Object.entries(ASK_BOUNDS).map(([k, { default: d }]) => [k, d]));
   assert.equal(checkAskBounds(declared), null);
-  refusal(checkAskBounds({ ...declared, turns: declared.turns + 1 }), "AI_ASK_BOUND_ABOVE_CEILING");
+  const { turns } = declared;
+  assert.ok(turns !== undefined);
+  refusal(checkAskBounds({ ...declared, turns: turns + 1 }), "AI_ASK_BOUND_ABOVE_CEILING");
   assert.equal(askBoundReached(declared, { reads: declared.reads }), "reads");
   /* deploys apart, by its own flag, set in T46 by the change that marks agent-worker's POST /draft served */
   assert.equal(DRAFT_MODE.deploys_apart, true);
@@ -228,6 +255,7 @@ test("R21: DRAFT_MODE describes the mode draft, frozen — interactive and no ru
   assert.equal(Object.prototype.hasOwnProperty.call(DEPLOYMENT_SEQUENCE.deploys_apart, "draft"), false);
   assert.equal(RUN_MODES.includes("draft"), false);
   /* no part of R19's chain: no verification, or every verification, leaves its deployability its own flag's */
+  /** @param {string} mode */
   const v = (mode) => ({ mode, run: `RUN-${mode}`, verified_by: "member:ann", at: "t", evidence: "e" });
   for (const vs of [[], [v("check"), v("investigate"), v("extract")]]) assert.equal(deployable("draft", vs), true);
   /* control: a word that is no mode is still decided false */
@@ -314,7 +342,7 @@ test("R22: draftMayRead({kind, firsthand, suggestions}) is true only for own_wor
   for (const k of DRAFT_KINDS)
     assert.equal(draftMayRead({ kind: k, suggestions: true }), ["own_words", "infractiondraft", "bearingdraft"].includes(k), k);
   /* inherited keys are no arguments */
-  assert.equal(draftMayRead(Object.create({ kind: "own_words", suggestions: true })), false);
+  assert.equal(draftMayRead({ __proto__: { kind: "own_words", suggestions: true } }), false);
   /* never throws: anything that is not a request is false */
   for (const x of [undefined, null, 3, "own_words", true, [], () => 1]) assert.equal(draftMayRead(x), false, String(x));
   assert.equal(draftMayRead(), false);
@@ -325,7 +353,9 @@ test("R22, R18: startAllowed answers for a translation draft as for any draft �
     assert.deepEqual(startAllowed({ startedBy, mode: "draft", kind: "translation" }), { ok: true }, startedBy);
   for (const startedBy of [null, "class:daemon", "class:ai/tok1", "scheduler"])
     for (const standing of [undefined, { author: "member:ann" }]) {
-      const r = refusal(startAllowed({ startedBy, mode: "draft", kind: "translation", standing }), "AI_RUN_NOT_A_MEMBER_ACT");
+      const r = startAllowed({ startedBy, mode: "draft", kind: "translation", standing });
+      refusal(r, "AI_RUN_NOT_A_MEMBER_ACT");
+      assert.ok(r.ok === false);
       assert.match(r.detail, /^a draft, of whatever kind, starts only at the act of the member who asked for the help/);
     }
   /* the kind changes nothing: the same answers as a draft that names none */

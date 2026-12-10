@@ -4,6 +4,8 @@ import { LEVELS } from "../../agent-harness/src/harness.mjs";
 import { spawnContract } from "../../agent-harness/src/subsession.mjs";
 import { checkCondition, DEFINITIVE_STATES } from "../../bio-plane/src/run-rules/index.mjs";
 import { localize } from "../../bio-plane/src/setup-words/index.mjs";
+import { field } from "./kinds.mjs";
+/** @import { Json, JsonObject } from '../../agent-harness/src/harness.mjs' */
 
 /* R92 (R085-8; K3477; WALK-085 F2, cause B) — AN ENTRY THIS MEMBER SENDS IS IN THE RECORD'S OWN WORDS.
  *
@@ -23,14 +25,18 @@ export const LOG_DETAIL_MAX = 500;
 /** The entry as the record takes it: `{entry, governedDowngrade}`. A `condition` outside the vocabulary leaves the
  *  field and is stated in `detail`; a `governed` look stating a definitive state is recorded LOOKED_INDETERMINATE,
  *  with the stated state in `detail` (`governedDowngrade` is then the state it replaced). Anything else is unchanged. */
+/** @param {JsonObject | null} entry @returns {{entry: JsonObject | null, governedDowngrade: string | null}} */
 export function loggable(entry) {
   if (!entry || typeof entry !== "object") return { entry, governedDowngrade: null };
+  /** @type {JsonObject} */
   const out = { ...entry };
+  /** @type {string[]} */
   const said = [];
   if (out.condition != null && out.condition !== "" && checkCondition(out.condition) !== null) {
     said.push(localize("agent-steps.entries.condition_stated_as_stringify_which", "condition stated as {stringify}, which is not a word of the record's condition vocabulary, so none is recorded", { stringify: String(JSON.stringify(String(out.condition).slice(0, 160))) }));
     out.condition = null;
   }
+  /** @type {string | null} */
   let governedDowngrade = null;
   if (out.governed === true && DEFINITIVE_STATES.has(String(out.state))) {
     governedDowngrade = String(out.state);
@@ -50,10 +56,13 @@ export function loggable(entry) {
  * detail, for the model to rewrite; a second one outside it is taken, with `condition` null, the state exactly as stated
  * and `detail` saying what was stated (R92's `loggable`), never as a lower state. The vocabulary is read from the
  * contract `agent-harness` builds (R11: `returns.conditions`), never listed here. */
-export const CONDITIONS = spawnContract({ level: LEVELS[0], payload: {} }).contract?.returns?.conditions ?? [];
+const made = spawnContract({ level: LEVELS[0], payload: {} });
+/** @type {string[]} */
+export const CONDITIONS = (made.ok ? made.contract?.returns?.conditions : undefined) ?? [];
 export const JUDGED_WITH_CONDITION = new Set(["plan", "compose"]);
+/** @param {Json | undefined} input @returns {{code: string, detail: string} | null} */
 export function conditionFault(input) {
-  const stated = input?.condition;
+  const stated = field(input, "condition");
   if (stated == null || stated === "" || checkCondition(stated) === null) return null;
   return { code: "AI_RUN_CONDITION_UNKNOWN",
            detail: localize("agent-steps.entries.string_is_not_one_of", "'{String}' is not one of the record's conditions ({CONDITIONS}); name one of them, or leave condition out", { String: String(String(stated).slice(0, 80)), CONDITIONS: String(CONDITIONS.join(", ")) }) };

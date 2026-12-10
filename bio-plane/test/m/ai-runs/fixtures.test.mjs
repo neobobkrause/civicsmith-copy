@@ -24,12 +24,15 @@ test("R18: airunDispatchRefusal gives each dispatch refusal by its code, from th
 
 test("R52 R78: airunOpenRefusal gives each open refusal by its code — the mode not deployed, no account, and ai-use's limit reached with the figures the screen draws", async () => {
   const mode = await airunOpenRefusal("AI_RUN_MODE_NOT_DEPLOYED");
+  assert.ok(mode && "mode" in mode && "deployed" in mode, "the refusal names the mode and the deployed ones");
   assert.deepEqual([mode.started, mode.code, mode.check, mode.mode, mode.deployed], [false, "AI_RUN_MODE_NOT_DEPLOYED", "C-109.1", "check", []]);
   const none = await airunOpenRefusal("AI_NO_ACCOUNT");
+  assert.ok(none && "started" in none, "the refusal says the run did not start");
   assert.deepEqual([none.started, none.code, none.check], [false, "AI_NO_ACCOUNT", "C-109.10"]);
   const limit = await airunOpenRefusal("AI_LIMIT_REACHED");
+  assert.ok(limit && "ok" in limit && "whose" in limit && "period" in limit && "use" in limit, "ai-use's refusal with its figures");
   assert.deepEqual([limit.ok, limit.code, limit.check], [false, "AI_LIMIT_REACHED", "C-143.1"]);
-  for (const k of ["whose", "period", "use"]) assert.equal(typeof limit[k], "string", k);
+  for (const k of /** @type {const} */ (["whose", "period", "use"])) assert.equal(typeof limit[k], "string", k);
   await assert.rejects(() => airunOpenRefusal("AI_RUN_NO_SUCH_THING"), /no open refusal/);
 });
 

@@ -28,15 +28,52 @@ const options = () => ({
                     FRESH: { className: "StoreFresh", useSQLite: true } },
   durableObjectsPersist: PERSIST,
 });
+/* The few members of Miniflare this test uses (the tool has no description of `miniflare`): a Durable Object namespace
+   by its binding, a stub by an id from a name, the stub's fetch, whose answer's JSON is read here, and dispose. */
+/** @typedef {{json(): Promise<unknown>}} R23Response */
+/** @typedef {{fetch(url: string, init?: {method: string, body: string}): Promise<R23Response>}} R23Stub */
+/** @typedef {{idFromName(name: string): unknown, get(id: unknown): R23Stub}} R23Namespace */
+/** An object, read member by member. @typedef {{readonly [key: string]: unknown}} Obj */
+/**
+ * What `GET /r23` answers (`workerd-entry.mjs`): the notes tables as stored, row by row, and what workerd answered a
+ * `TEMP` table.
+ * @typedef {Obj & {notes: Obj[], turns: Obj[], columns: unknown[], temp: string}} StoreJson
+ */
+/** One note of a page, as these tests compare it: number, text, at, revised, and its turns. @typedef {[unknown, unknown, unknown, unknown, unknown[][]]} PageNote */
+/** @param {unknown} v @returns {v is Obj} */
+const isObj = (v) => !!v && typeof v === "object";
+/** @param {unknown} v @returns {v is unknown[]} */
+const isList = (v) => Array.isArray(v);
+/** @param {unknown} v @returns {v is Obj[]} */
+const isObjList = (v) => isList(v) && v.every(isObj);
+/** @param {unknown} v @returns {Obj[]} */
+const objs = (v) => { if (!isObjList(v)) throw new TypeError(`not a list of objects: ${JSON.stringify(v)}`); return v; };
+
 let mf = new Miniflare(options());
 after(async () => { await mf.dispose(); });
 
-const stub = async (binding) => { const ns = await mf.getDurableObjectNamespace(binding); return ns.get(ns.idFromName("bio")); };
-const store = async (binding) => (await (await stub(binding)).fetch("http://plane/r23")).json();
-const act = async (binding, name, args) =>
-  (await (await stub(binding)).fetch("http://plane/r23", { method: "POST", body: JSON.stringify({ act: name, args }) })).json();
-const page = async (binding, viewer) => (await act(binding, "notesOf", { viewer })).notes
-  .map((n) => [n.note, n.text, n.at, n.revised, n.turned.map((t) => [t.into, t.id])]);
+/** @param {string} binding */
+const stub = async (binding) => {
+  /** @type {unknown} */
+  const raw = await mf.getDurableObjectNamespace(binding);
+  const ns = /** @type {R23Namespace} the namespace Miniflare answers for the binding */ (raw);
+  return ns.get(ns.idFromName("bio"));
+};
+/** @param {string} binding @returns {Promise<StoreJson>} */
+const store = async (binding) => {
+  const v = await (await (await stub(binding)).fetch("http://plane/r23")).json();
+  if (!isObj(v) || !isObjList(v.notes) || !isObjList(v.turns) || !isList(v.columns) || typeof v.temp !== "string") throw new TypeError(`not the store: ${JSON.stringify(v)}`);
+  return { ...v, notes: v.notes, turns: v.turns, columns: v.columns, temp: v.temp };
+};
+/** @param {string} binding @param {string} name @param {Obj} args @returns {Promise<Obj>} */
+const act = async (binding, name, args) => {
+  const v = await (await (await stub(binding)).fetch("http://plane/r23", { method: "POST", body: JSON.stringify({ act: name, args }) })).json();
+  if (!isObj(v)) throw new TypeError(`not an answer: ${JSON.stringify(v)}`);
+  return v;
+};
+/** @param {string} binding @param {string} viewer @returns {Promise<PageNote[]>} */
+const page = async (binding, viewer) => objs((await act(binding, "notesOf", { viewer })).notes)
+  .map((n) => [n.note, n.text, n.at, n.revised, objs(n.turned).map((t) => [t.into, t.id])]);
 
 /* What R14's renumbering owes the seeded store: each member's notes from 1 in their present order, text, at and revised
    kept, their turns following them (newest first, as R12 answers). */
@@ -93,6 +130,7 @@ test("R23 R14 on workerd, after the renumbering the acts carry on from each memb
   assert.deepEqual((await page("SHARED", ANN)).map((n) => n[0]), [4, 3, 1]);
   assert.equal((await act("SHARED", "noteWrite", { text: "ann fifth", by: ANN })).note, 5, "a deleted number is never taken again");
   const [third, ...rest] = await page("SHARED", OUTSIDER);
+  if (!third) throw new TypeError("the outsider's page holds no note");
   assert.deepEqual([third[0], third[1], third[3], third[4], rest], [3, "outsider third", null, [], OUTSIDER_RENUMBERED]);
   /* T34's shape: no revised column, the same notes */
   const t34 = await store("T34");

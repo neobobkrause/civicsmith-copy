@@ -4,7 +4,8 @@ import { DEC27_LIMIT } from "../../../src/skilldoctrine.mjs";
 import { renderPack, SOURCING } from "../../../src/skillpack.mjs";
 import { askLayer, suggestionsLayer, ASK_CLAUSES, SUGGESTION_CLAUSES, ANSWER_CHECKS_KEY, LADDERS_SOURCE, ROLES_SOURCE,
          controlFlowAuthority } from "../../../src/skilldoctrine.mjs";
-import { SRC, read, foundIn, section, canonDocuments, published, stringLiterals } from "./fixture.mjs";
+import { SRC, read, foundIn, section, canonDocuments, published, stringLiterals, valuesOf } from "./fixture.mjs";
+/** @import { Clause } from '../../../src/skilldoctrine.mjs' */
 
 /* `answers`' checks as the plane would publish them (`answers` R4, R24): its family keyed by code, each row with its
    check and translation. Made for the case; the real rows are `answers`' own and are carried, never copied. */
@@ -19,13 +20,15 @@ const SUGGESTIONS_LOAD_WHEN = "the asking member's own suggestions switch is on,
   + "with their own suggestions switch on";
 
 /* The canon sections the clauses are quoted from. */
+/** @returns {{readonly [source: string]: {readonly [section: string]: string}}} each source's sections, by name */
 const sections = () => {
   const ladders = read(LADDERS_SOURCE);
   return { [LADDERS_SOURCE]: { "§2": section(ladders, "2. Design for the ladder"), "§9.4": section(ladders, "9.4 "),
                                "§10": section(ladders, "10. Doctrine") },
            [ROLES_SOURCE]: { "§3": section(read(ROLES_SOURCE), "3. The rules") } };
 };
-const strings = (v) => typeof v === "string" ? [v] : v && typeof v === "object" ? Object.values(v).flatMap(strings) : [];
+/** Every string a value holds, at any depth. @param {unknown} v @returns {string[]} */
+const strings = (v) => typeof v === "string" ? [v] : valuesOf(v).flatMap(strings);
 const DEC27 = DEC27_LIMIT.text;
 
 test("R34 R5 the ask layer, in disclosed after legal_lookup: authored, its load_when R34's sentence, its body the clauses of ladders §9.4 and §10 and DEC-27's limit, each found by R21's normaliser", () => {
@@ -55,8 +58,10 @@ test("R34 R5 the ask layer, in disclosed after legal_lookup: authored, its load_
     assert.match(all, re);
   assert.ok(ASK_CLAUSES.some((c) => c.text === DEC27 && c.source === ROLES_SOURCE), "DEC-27's limit, carried unconditionally");
   /* The lookup can miss: a changed word is not found, and a §9.4 sentence is not §10's. */
-  assert.ok(!foundIn(bySource[LADDERS_SOURCE]["§9.4"], "at most two clarifying questions"));
-  assert.ok(!foundIn(bySource[LADDERS_SOURCE]["§10"], ASK_CLAUSES[2].text));
+  const third = ASK_CLAUSES[2];
+  if (!third) throw new Error("the ask layer carries no third clause");
+  assert.ok(!foundIn(bySource[LADDERS_SOURCE]?.["§9.4"], "at most two clarifying questions"));
+  assert.ok(!foundIn(bySource[LADDERS_SOURCE]?.["§10"], third.text));
 });
 
 test("R34 answers' checks are carried as the plane publishes them, by key, never copied: the very object, every row with its code, check and translation; no code is typed in the source (R23); the version moves with a translation (R11)", () => {
@@ -95,7 +100,9 @@ test("R34 R9 with no answers checks published, the ask layer is a stated absence
     assert.equal(layer.sourcing, "absent");
     assert.equal(SOURCING.ask_unpublished, "absent");
     assert.deepEqual(layer.body, {});
-    assert.match(layer.absent_because, /answer_checks/);
+    const why = layer.absent_because;
+    if (why === undefined) throw new Error("the absent layer states no absent_because");
+    assert.match(why, /answer_checks/);
   }
   for (const odd of [undefined, null, "x"]) assert.equal(askLayer(odd).sourcing, "absent");
   const { disclosed, resident, version } = renderPack(published());
@@ -131,14 +138,18 @@ test("R35 R5 the suggestions layer, in disclosed after ask and before writing_he
   /* DEC-27's limit is carried unconditionally: by the suggestions layer and by the ask layer, the same clause. */
   const dec27 = SUGGESTION_CLAUSES.find((c) => c.text === DEC27);
   assert.ok(dec27, "the suggestions layer carries DEC-27's limit");
-  assert.ok(ASK_CLAUSES.includes(dec27), "and the ask layer the same clause");
-  assert.ok(foundIn(bySource[ROLES_SOURCE]["§3"], DEC27));
-  assert.ok(!foundIn(bySource[ROLES_SOURCE]["§3"], "The assistant may structure what the member SAID and more"));
+  /** @type {readonly Clause[]} */
+  const askClauses = ASK_CLAUSES;
+  assert.ok(askClauses.includes(dec27), "and the ask layer the same clause");
+  assert.ok(foundIn(bySource[ROLES_SOURCE]?.["§3"], DEC27));
+  assert.ok(!foundIn(bySource[ROLES_SOURCE]?.["§3"], "The assistant may structure what the member SAID and more"));
 });
 
 test("R35 R22 this module reads no switch: the pack and its version are the same for every member, whatever a member's switch or the published answer says of one", () => {
   const base = renderPack(published());
-  for (const over of [{ suggestions: true }, { viewer: "member:1", suggestions_switch: true }, { switches: { suggestions: false } }])
+  /** @type {readonly {readonly [field: string]: unknown}[]} the members a published answer may carry beside its own */
+  const overs = [{ suggestions: true }, { viewer: "member:1", suggestions_switch: true }, { switches: { suggestions: false } }];
+  for (const over of overs)
     assert.equal(JSON.stringify(renderPack(published(over))), JSON.stringify(base), JSON.stringify(over));
   assert.equal(suggestionsLayer.length, 0, "the layer takes no argument");
   assert.deepEqual(suggestionsLayer(), suggestionsLayer());

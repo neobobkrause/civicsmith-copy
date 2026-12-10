@@ -6,6 +6,26 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { answersWorld, answer, V } from "./fixture.mjs";
 import { checkAnswer, ANSWER_FIELDS, ANSWERS_CHECKS, ReadLog, figuresIn } from "../../../src/answers/index.mjs";
+/** @import { Checked } from "../../../src/answers/check.mjs" */
+/** @import { Malformed } from "../../../src/answers/sentences.mjs" */
+
+/** A member read down a path as the test's own `a.b.c` reads it (the answer states these members unknown): a step from
+ *  null or undefined throws as that read would. @param {unknown} v @param {...(string | number)} path @returns {unknown} */
+function dig(v, ...path) {
+  let at = v;
+  for (const k of path) {
+    if (at === null || at === undefined) throw new TypeError(`Cannot read properties of ${at} (reading '${k}')`);
+    at = typeof at === "object" ? /** @type {{readonly [k: string]: unknown}} a record or a list, read by member */ (at)[k] : undefined;
+  }
+  return at;
+}
+/** A value the test reads as a string; any other fails the test here. @param {unknown} v @returns {string} */
+function str(v) {
+  if (typeof v !== "string") throw new TypeError(`not a string: ${JSON.stringify(v)}`);
+  return v;
+}
+/** A value the test spreads into a record: a record as it is, nothing else spread. @param {unknown} v @returns {object} */
+const spread = (v) => (typeof v === "object" && v !== null ? v : {});
 
 const BOB = V("bob");
 const CALC = "CALC-2026-0007";
@@ -25,7 +45,12 @@ function logged() {
   return { w, g, log: w.a.readLog(g) };
 }
 
-const codes = (r) => r.withheld.filter((x) => x.sentence).map((x) => [x.sentence, x.code]);
+/** The sentences withheld, with their codes; a refusal has none to read and fails the test here.
+ *  @param {Checked | Malformed} r */
+const codes = (r) => {
+  if (!r.ok) throw new TypeError(`Cannot read properties of undefined (reading 'filter'): ${JSON.stringify(r)}`);
+  return r.withheld.filter((x) => x.sentence).map((x) => [x.sentence, x.code]);
+};
 
 test("R3 an answer of any other shape is refused ANSWER_MALFORMED naming the field, and nothing is shown", () => {
   const { log } = logged();
@@ -35,8 +60,9 @@ test("R3 an answer of any other shape is refused ANSWER_MALFORMED naming the fie
     const a = answer(); delete a[f];
     const r = checkAnswer(a, { readLog: log, viewer: BOB });
     assert.equal(r.ok, false, f); assert.equal(r.code, "ANSWER_MALFORMED"); assert.equal(r.field, f);
-    assert.equal(r.check, ANSWERS_CHECKS.ANSWER_MALFORMED.check); assert.equal(r.answer, undefined);
+    assert.equal(r.check, ANSWERS_CHECKS.ANSWER_MALFORMED.check); assert.equal(dig(r, "answer"), undefined);
   }
+  /** @type {[unknown, string][]} */
   const cases = [
     [answer({ verdict: "guilty" }), "verdict"],
     [answer({ question_as_read: "" }), "question_as_read"],
@@ -67,15 +93,16 @@ test("R6 a rule item names its label; a legal_information item carries its quote
   const { w, g } = logged();
   const id = w.standard({ from: "2020-01-01", to: null });
   const held = await w.a.ruleAnswer({ service: "standard", args: { id }, viewer: BOB, grant: g });
-  assert.equal(held.label, "legal_information");
-  const item = { rule_id: held.rule_id, service: "standard", value: held.value, label: "legal_information", quote: held.value.texts[0].text };
+  assert.equal(dig(held, "label"), "legal_information");
+  /** @type {{[field: string]: unknown}} */
+  const item = { rule_id: dig(held, "rule_id"), service: "standard", value: dig(held, "value"), label: "legal_information", quote: dig(held, "value", "texts", 0, "text") };
   const log = w.a.readLog(g);
-  const bad = (over) => checkAnswer(answer({ rules: [{ ...item, ...over }] }), { readLog: log, viewer: BOB });
+  const bad = (/** @type {{[field: string]: unknown}} */ over) => checkAnswer(answer({ rules: [{ ...item, ...over }] }), { readLog: log, viewer: BOB });
   const noLabel = { ...item }; delete noLabel.label;
-  assert.deepEqual([checkAnswer(answer({ rules: [noLabel] }), { readLog: log, viewer: BOB }).field], ["rules[0].label"]);
-  assert.equal(bad({ label: "legal_advice" }).field, "rules[0].label");
+  assert.deepEqual([dig(checkAnswer(answer({ rules: [noLabel] }), { readLog: log, viewer: BOB }), "field")], ["rules[0].label"]);
+  assert.equal(dig(bad({ label: "legal_advice" }), "field"), "rules[0].label");
   const noQuote = { ...item }; delete noQuote.quote;
-  assert.equal(checkAnswer(answer({ rules: [noQuote] }), { readLog: log, viewer: BOB }).field, "rules[0].quote");
+  assert.equal(dig(checkAnswer(answer({ rules: [noQuote] }), { readLog: log, viewer: BOB }), "field"), "rules[0].quote");
   /* the well-formed item, its quote the held text, rests a rule sentence */
   const r = checkAnswer(answer({ rules: [item], sentences: [{ text: "The bylaw reads as quoted.", kind: "rule", support: ["r1"] }] }),
                         { readLog: log, viewer: BOB });
@@ -102,7 +129,7 @@ test("R4 ANSWER_CITES_UNREAD: a holding the log did not answer, or a quote not b
   const r = checkAnswer(a, { readLog: log, viewer: BOB });
   assert.equal(r.ok, true);
   assert.deepEqual(codes(r), [["s2", "ANSWER_CITES_UNREAD"], ["s3", "ANSWER_CITES_UNREAD"], ["s4", "ANSWER_CITES_UNREAD"], ["s5", "ANSWER_CITES_UNREAD"]]);
-  assert.equal(r.answer.sentences[0].text, a.sentences[0].text);
+  assert.equal(dig(r.answer.sentences, 0, "text"), dig(a, "sentences", 0, "text"));
   assert.deepEqual(r.answer.sentences.slice(1), [null, null, null, null]);   /* withheld, never rewritten */
   assert.deepEqual(r.answer.holdings.map((h) => h !== null), [true, false, false, false]);
   for (const x of r.withheld) assert.equal(x.translation, ANSWERS_CHECKS[x.code].translation);
@@ -135,16 +162,16 @@ test("R4 R22 ANSWER_RULE_NOT_PLANE: a rule item or rule sentence not among the r
   const id = w.standard({ from: "2020-01-01", to: null });
   const held = await w.a.ruleAnswer({ service: "standard", args: { id }, viewer: BOB, grant: g });
   const inForce = await w.a.ruleAnswer({ service: "standardinforce", args: { standard: id, date: "2026-01-01" }, viewer: BOB, grant: g });
-  const quote = held.value.texts[0].text;
-  const plane = { rule_id: held.rule_id, service: "standard", value: held.value, label: "legal_information", quote };
+  const quote = dig(held, "value", "texts", 0, "text");
+  const plane = { rule_id: dig(held, "rule_id"), service: "standard", value: dig(held, "value"), label: "legal_information", quote };
   const a = answer({
     rules: [
       plane,
       { ...plane, rule_id: "rule:99" },                                          /* the model's own rule */
-      { ...plane, value: { ...held.value, cite: "Test Bylaw § 999" } },          /* the plane's answer, altered */
+      { ...plane, value: { ...spread(dig(held, "value")), cite: "Test Bylaw § 999" } },          /* the plane's answer, altered */
       { ...plane, quote: "the town may not do this" },                          /* a quote the answer did not hold */
-      { rule_id: inForce.rule_id, service: "standardinforce", value: inForce.value, label: "computed_fact" },
-      { rule_id: inForce.rule_id, service: "standardinforce", value: inForce.value, label: "legal_information", quote: "in force" },
+      { rule_id: dig(inForce, "rule_id"), service: "standardinforce", value: dig(inForce, "value"), label: "computed_fact" },
+      { rule_id: dig(inForce, "rule_id"), service: "standardinforce", value: dig(inForce, "value"), label: "legal_information", quote: "in force" },
     ],
     sentences: [
       { text: "The bylaw reads as quoted.", kind: "rule", support: ["r1"] },
@@ -160,14 +187,15 @@ test("R4 R22 ANSWER_RULE_NOT_PLANE: a rule item or rule sentence not among the r
   const r = checkAnswer(a, { readLog: w.a.readLog(g), viewer: BOB });
   assert.deepEqual(codes(r), [["s2", "ANSWER_RULE_NOT_PLANE"], ["s3", "ANSWER_RULE_NOT_PLANE"], ["s4", "ANSWER_RULE_NOT_PLANE"],
                               ["s6", "ANSWER_RULE_NOT_PLANE"], ["s7", "ANSWER_RULE_NOT_PLANE"]]);
+  if (!r.ok) throw new TypeError("refused: codes(r) above fails first");
   assert.deepEqual(r.answer.rules.map((x) => x !== null), [true, false, false, false, true, false]);
   /* a court ruling is quote-only (D40): a reading beside its quote is not the plane's */
   const court = w.standards.standardDeclare({ cite: "Marlow Ct. Dec. 4", kind: "court", issuer: "The Marlow Court",
     text: [w.passage("the order of the court")], period: { from: "2020-01-01", to: null }, reason: "a ruling the group cites",
     author: BOB, viewer: BOB });
-  const c = await w.a.ruleAnswer({ service: "standard", args: { id: court.id }, viewer: BOB, grant: g });
-  assert.equal(c.quote_only, true);
-  const citem = { rule_id: c.rule_id, service: "standard", value: c.value, label: "legal_information", quote: c.value.texts[0].text };
+  const c = await w.a.ruleAnswer({ service: "standard", args: { id: str(dig(court, "id")) }, viewer: BOB, grant: g });
+  assert.equal(dig(c, "quote_only"), true);
+  const citem = { rule_id: dig(c, "rule_id"), service: "standard", value: dig(c, "value"), label: "legal_information", quote: dig(c, "value", "texts", 0, "text") };
   const cr = checkAnswer(answer({ rules: [citem, { ...citem, reading: "the court held the town liable" }],
     sentences: [{ text: "The court's words.", kind: "rule", support: ["r1"] }, { text: "What the court meant.", kind: "rule", support: ["r2"] }] }),
     { readLog: w.a.readLog(g), viewer: BOB });
@@ -190,6 +218,7 @@ test("R4 ANSWER_ABSENCE_WITHOUT_LEVEL: an absence names its level, and states it
   const r = checkAnswer(a, { readLog: log, viewer: BOB });
   assert.deepEqual(codes(r), [["s2", "ANSWER_ABSENCE_WITHOUT_LEVEL"], ["s3", "ANSWER_ABSENCE_WITHOUT_LEVEL"],
                               ["s4", "ANSWER_ABSENCE_WITHOUT_LEVEL"], ["s5", "ANSWER_ABSENCE_WITHOUT_LEVEL"]]);
+  if (!r.ok) throw new TypeError("refused: codes(r) above fails first");
   assert.deepEqual(r.answer.looks.map((x) => x !== null), [true, false, false, false]);
 });
 
@@ -201,14 +230,18 @@ test("R4 a summary resting on a withheld sentence is withheld; when nothing rema
     sentences: [{ text: "It was approved.", kind: "quote", support: ["h1"] }, { text: "Unanimously.", kind: "quote", support: ["h2"] }],
   });
   const r = checkAnswer(a, { readLog: log, viewer: BOB });
+  if (!r.ok) throw new TypeError(`refused, so r.answer is undefined: ${JSON.stringify(r)}`);
   assert.equal(r.answer.summary, null);
   assert.ok(r.withheld.some((x) => x.summary && x.code === "ANSWER_CITES_UNREAD"));
   assert.deepEqual(r.answer.not_established, []);
-  const none = checkAnswer(answer({ ...a, sentences: [{ ...a.sentences[1], support: ["h1"] }], summary: { text: "Unanimous.", rests_on: ["s1"] }, holdings: [a.holdings[1]] }),
+  const none = checkAnswer(answer({ ...a, sentences: [{ ...spread(dig(a, "sentences", 1)), support: ["h1"] }], summary: { text: "Unanimous.", rests_on: ["s1"] }, holdings: [dig(a, "holdings", 1)] }),
                            { readLog: log, viewer: BOB });
+  if (!none.ok) throw new TypeError(`refused, so none.answer is undefined: ${JSON.stringify(none)}`);
   assert.deepEqual(none.answer.sentences, [null]);
   assert.deepEqual(none.answer.not_established, [{ withheld: 1, codes: ["ANSWER_CITES_UNREAD"] }]);
-  const loop = answer(); loop.lens = {}; loop.lens.self = loop.lens;
+  /** @type {{[k: string]: unknown}} */
+  const lens = {};
+  const loop = answer(); loop.lens = lens; lens.self = loop.lens;
   assert.doesNotThrow(() => checkAnswer(loop, { readLog: log, viewer: BOB }));
   assert.doesNotThrow(() => checkAnswer(undefined));
 });
@@ -227,7 +260,8 @@ test("R5 closed book: where the read log holds nothing, every sentence but an ab
   });
   const r = checkAnswer(a, { readLog: empty, viewer: V("bob") });
   assert.deepEqual(codes(r), [["s1", "ANSWER_CITES_UNREAD"]]);
-  assert.equal(r.answer.sentences[1].kind, "absence");
+  if (!r.ok) throw new TypeError("refused: codes(r) above fails first");
+  assert.equal(dig(r.answer.sentences, 1, "kind"), "absence");
   assert.deepEqual(r.answer.next_acts, ["capturerequest"]);
   /* a log read under another member's grant is read as nothing (fail closed) */
   const { log } = logged();

@@ -6,17 +6,44 @@ import assert from "node:assert/strict";
 import { declaredOpHolds } from "../../declared-ops.mjs";
 import { DECLARED_OPS, progressionOps } from "../../../src/progressions/index.mjs";
 import { world } from "./fixture.mjs";
-const sameCode = (x, y) => x && y && x.ok === y.ok && (x.code ?? x.reason) === (y.code ?? y.reason);
+/** @import { World } from './fixture.mjs' */
+/** @import { ProgressionOps } from '../../../src/progressions/index.mjs' */
+/** The fields of a call, by name, as the test gives them. @typedef {{[field: string]: unknown}} Fields */
+/** What `.ok`, `.code`, `.reason`, `.error` or `.detail` reads of an answer, which every caller has found truthy: an
+ *  object's member where it has one, and none of a primitive's (whose prototypes hold none of these names).
+ *  @param {unknown} a @param {"ok" | "code" | "reason" | "error" | "detail"} k @returns {unknown} */
+const memberOf = (a, k) => {
+  if (!a || (typeof a !== "object" && typeof a !== "function")) return undefined;
+  switch (k) {
+    case "ok": return "ok" in a ? a.ok : undefined;
+    case "code": return "code" in a ? a.code : undefined;
+    case "reason": return "reason" in a ? a.reason : undefined;
+    case "error": return "error" in a ? a.error : undefined;
+    default: return "detail" in a ? a.detail : undefined;
+  }
+};
+/** @param {unknown} x @param {unknown} y */
+const sameCode = (x, y) => x && y && memberOf(x, "ok") === memberOf(y, "ok")
+  && (memberOf(x, "code") ?? memberOf(x, "reason")) === (memberOf(y, "code") ?? memberOf(y, "reason"));
 
 /* a refusal names a field by its code (the table) or, as the default does, by the field as a whole word of its code or detail */
+/** @param {unknown} v */
 const words = (v) => (v == null ? "" : typeof v === "string" ? v : JSON.stringify(v));
-const named = (codes, strict = false) => (answer, field) => {
+/** @param {{[field: string]: string[]}} codes @param {boolean} [strict] */
+const named = (codes, strict = false) => (/** @type {unknown} */ answer, /** @type {string} */ field) => {
   if (!answer || typeof answer !== "object") return false;
-  if ((codes[field] || []).some((c) => answer.code === c || answer.reason === c || answer.error === c)) return true;
-  return !strict && new RegExp(`(^|[^\\w])${field}($|[^\\w])`).test([answer.code, answer.detail].map(words).join(" "));
+  if ((codes[field] || []).some((c) => memberOf(answer, "code") === c || memberOf(answer, "reason") === c || memberOf(answer, "error") === c)) return true;
+  return !strict && new RegExp(`(^|[^\\w])${field}($|[^\\w])`).test([memberOf(answer, "code"), memberOf(answer, "detail")].map(words).join(" "));
 };
 /* the call as the door runs it: the stamps and every field in the address, the fields as the body, the arm asked of a fresh owner */
-const mk = (op, stamps = {}, setup = null, invoke = null, adapt = null) => async (given) => {
+/**
+ * @param {keyof ProgressionOps} op
+ * @param {{[k: string]: string}} [stamps]
+ * @param {(() => Promise<World>) | null} [setup]
+ * @param {((url: URL, fields: Fields, env: World, op: keyof ProgressionOps) => unknown) | null} [invoke]
+ * @param {((given: Fields, env: World) => Fields) | null} [adapt]
+ */
+const mk = (op, stamps = {}, setup = null, invoke = null, adapt = null) => async (/** @type {Fields} */ given) => {
   const env = setup ? await setup() : await (world());
   const fields = adapt ? adapt(given, env) : given;
   const q = new URLSearchParams({ op, ...stamps, ...Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, typeof v === "string" ? v : JSON.stringify(v)])) });

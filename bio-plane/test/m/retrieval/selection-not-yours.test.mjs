@@ -9,6 +9,7 @@ async function held() {
   const w = world();
   w.doc("INFO-1", { source_status: "live" }, { files: [{ path: "n.md", text: "water" }] });
   const s = await w.retrieval.selectionCreate({ owner: "ann", kind: "enumerated", ids: ["INFO-1"], viewer: V("ann") });
+  assert.ok(s.ok, "the owner's selection is made");
   return { w, handle: s.handle };
 }
 

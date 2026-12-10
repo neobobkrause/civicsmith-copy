@@ -5,28 +5,43 @@ import assert from "node:assert/strict";
 import { inflateSync } from "node:zlib";
 import { world, bucket, V, sha, onePagePdf } from "./fixture.mjs";
 
+/** @import { MintAnswer } from "../../../src/content/index.mjs" */
+/** @import { Extent } from "../../../src/content/extent-core.mjs" */
 const DOC = "INFO-2026-0001-a";
 
+/** The content id of a mint that found or minted its row; anything else fails the test here. @param {MintAnswer} r @returns {string} */
+const mintedId = (r) => {
+  if (!("content_id" in r)) assert.fail(`expected a mint, got ${JSON.stringify(r)}`);
+  return r.content_id;
+};
+
+/** @param {{held?: boolean, bytes?: Uint8Array}} [opts] */
 function setup({ held = true, bytes = onePagePdf() } = {}) {
   const pdfSha = sha(Buffer.from(bytes));
   const w = world({ evidence: bucket(held ? { [`bio/captures/${pdfSha}`]: bytes } : {}) });
   w.doc(DOC, [w.cap("a")]);
   w.read(pdfSha, { pageCount: 1, containerExtent: { container: "pdf", levels: [], images: [{ page: 0, rect: [0, 0, 3, 2] }] } });
-  const mint = (e) => w.content.mint({ bundleId: DOC, captureSha: pdfSha, extent: e, mintedBy: V("bo") }).content_id;
+  /** @param {Extent} e @returns {string} */
+  const mint = (e) => mintedId(w.content.mint({ bundleId: DOC, captureSha: pdfSha, extent: e, mintedBy: V("bo") }));
   return { w, pdfSha, mint };
 }
 
-/** The 8-bit grey samples of a PNG, read back with node's own zlib. */
+/** The 8-bit grey samples of a PNG, read back with node's own zlib. @param {Uint8Array} png
+ *  @returns {{w: number, h: number, out: (number | undefined)[]}} */
 function greySamples(png) {
   const b = Buffer.from(png);
-  let off = 8, idat = [], w = 0, h = 0;
+  /** @type {Buffer[]} */
+  const idat = [];
+  let off = 8, w = 0, h = 0;
   while (off < b.length) {
     const len = b.readUInt32BE(off), type = b.toString("latin1", off + 4, off + 8), data = b.subarray(off + 8, off + 8 + len);
     if (type === "IHDR") { w = data.readUInt32BE(0); h = data.readUInt32BE(4); }
     if (type === "IDAT") idat.push(data);
     off += 12 + len;
   }
-  const raw = inflateSync(Buffer.concat(idat)), out = [];
+  const raw = inflateSync(Buffer.concat(idat));
+  /** @type {(number | undefined)[]} */
+  const out = [];
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) out.push(raw[y * (w + 1) + 1 + x]);
   return { w, h, out };
 }
@@ -38,13 +53,15 @@ test("R32: the crop of a cited PDF image by page and rectangle, through pdf-pixe
   const r = await w.content.cropOf({ contentId: id, viewer: V("bo") });
   assert.deepEqual(w.snapshot(), before, "the crop writes nothing");
   assert.equal(r.ok, true, JSON.stringify(r).slice(0, 300));
+  if (!("bytes_base64" in r)) assert.fail(`expected a crop, got ${JSON.stringify(r).slice(0, 300)}`);
   assert.deepEqual([r.derived, r.rendition, r.content_id, r.capture_sha, r.capture_sha256], [true, "crop", id, pdfSha, pdfSha]);
   assert.match(r.says, /derived rendition/);
   assert.equal(r.mediaType, "image/png");
   /* N119: the file travels as base64, one wire form for every route, and it is the file whose hash the answer states */
   assert.equal("bytes" in r, false, "no raw octets");
   assert.equal(typeof r.bytes_base64, "string");
-  assert.deepEqual(JSON.parse(JSON.stringify(r)).bytes_base64, r.bytes_base64, "it survives the JSON wire as itself");
+  const wire = JSON.parse(JSON.stringify(r));
+  assert.deepEqual(wire && typeof wire === "object" && "bytes_base64" in wire ? wire.bytes_base64 : undefined, r.bytes_base64, "it survives the JSON wire as itself");
   const file = Buffer.from(r.bytes_base64, "base64");
   assert.equal(file.toString("base64"), r.bytes_base64, "standard base64");
   assert.equal(sha(file), r.file_sha256);
@@ -76,7 +93,7 @@ test("R32: an absent or invisible row is NO_SUCH_CONTENT; a row that is not a pa
     const w2 = world({ evidence: bucket({ [`bio/captures/${fake}`]: other }) });
     w2.doc(DOC, [w2.cap("a")]);
     w2.read(fake, { pageCount: 1 });
-    const cid = w2.content.mint({ bundleId: DOC, captureSha: fake, extent: { kind: "image", page: 0, rect: [0, 0, 3, 2] }, mintedBy: V("bo") }).content_id;
+    const cid = mintedId(w2.content.mint({ bundleId: DOC, captureSha: fake, extent: { kind: "image", page: 0, rect: [0, 0, 3, 2] }, mintedBy: V("bo") }));
     const r = await w2.content.cropOf({ contentId: cid, viewer: V("bo") });
     assert.equal(r.reason, "CROP_CAPTURE_MISMATCH");
   }
@@ -84,7 +101,7 @@ test("R32: an absent or invisible row is NO_SUCH_CONTENT; a row that is not a pa
     const w3 = world();
     w3.doc(DOC, [w3.cap("a")]);
     w3.read("e".repeat(64), { pageCount: 1 });
-    const cid = w3.content.mint({ bundleId: DOC, captureSha: "e".repeat(64), extent: { kind: "image", page: 0, rect: [0, 0, 3, 2] }, mintedBy: V("bo") }).content_id;
+    const cid = mintedId(w3.content.mint({ bundleId: DOC, captureSha: "e".repeat(64), extent: { kind: "image", page: 0, rect: [0, 0, 3, 2] }, mintedBy: V("bo") }));
     assert.equal((await w3.content.cropOf({ contentId: cid, viewer: V("bo") })).reason, "CROP_NO_EVIDENCE_STORE");
   }
 });

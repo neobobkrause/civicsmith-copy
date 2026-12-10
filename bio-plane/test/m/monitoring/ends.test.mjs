@@ -7,12 +7,20 @@ import assert from "node:assert/strict";
 import { world, serve, sha, V, NOW_MS, DAEMON } from "./fixture.mjs";
 import { escalationsDue } from "../escalation/fixtures.mjs";
 import { monitoringOps, FREQUENCY_CHECKS, WATCH_END_CHECKS } from "../../../src/monitoring/index.mjs";
+/** @import { World } from "./fixture.mjs" */
+/** @import { FrequencyChecks } from "../../../src/monitoring/checks.mjs" */
+/** @import { ActionClocks, PendingItem } from "../../../src/action-clocks/index.mjs" */
+/** @import { List } from "../../../src/monitoring/index.mjs" */
+/** @import { Escalation } from "../../../src/escalation/index.mjs" */
 
 /* escalation as its real module answers in a world with no escalation open (its published fixture, R16) */
+/** @returns {Escalation} */
 const emptyEscalation = () => escalationsDue().emptyWorld.esc;
 
 const HOUR = 3600000, DAY = 24 * HOUR;
+/** @param {number} ms */
 const iso = (ms) => new Date(ms).toISOString().replace(/\.\d+Z$/, "Z");
+/** @param {World} w @param {string} addr @param {string | undefined} cap @param {string} at */
 const receipt = (w, addr, cap, at) => w.prov.recordReceipt({ address: addr, addressNorm: addr, captureSha: cap, retrieved: at,
   via: "direct", retrievalLocator: addr, context: { authorityKind: "sweep", authority: "x", actorClass: "plane", actor: null, observe: false } });
 
@@ -21,6 +29,7 @@ const TODAY = "2026-09-28", TOMORROW = "2026-09-29", YESTERDAY = "2026-09-27";
 const ADDR = "https://records.example.org/agenda", OTHER = "https://records.example.org/other";
 const P = "PROJ-2026-0950-p", Q = "PROJ-2026-0951-q";
 /* Two monitored versions at ADDR (P's and Q's), a third at OTHER (P's), all daily. */
+/** @returns {World} */
 function watched() {
   const w = world();
   w.inProject(P, { owner: "carol" });
@@ -36,17 +45,32 @@ function watched() {
   w.net.routes[OTHER] = serve("other v1");
   return w;
 }
+/** `addressWatchEnd`'s arguments a test gives in place of the defaults, each as a caller may hand it.
+ *  @typedef {{ address?: unknown, until?: unknown, by?: unknown, viewer?: string }} EndOver */
+/** @param {World} w @param {EndOver} o */
 const end = (w, o) => w.m.addressWatchEnd({ address: ADDR, until: TODAY, by: "carol", viewer: V("carol"), ...o });
-const ends = (w) => w.rows(`SELECT count(*) c FROM monitor_address_end`)[0].c;
-const rowOf = (w, addr, viewer = DAEMON, now = NOW_MS) => w.m.monitoring({ viewer, now }).items.find((r) => r.address === addr) || null;
+/** @param {World} w */
+const ends = (w) => { const row = w.rows(`SELECT count(*) c FROM monitor_address_end`)[0]; assert.ok(row, "the count"); return row.c; };
+/** The address's R32 row as `viewer` reads it at `now`, asserted answered. @param {World} w @param {string} addr */
+const rowOf = (w, addr, viewer = DAEMON, now = NOW_MS) => {
+  const row = w.m.monitoring({ viewer, now }).items.find((r) => r.address === addr) || null;
+  assert.ok(row, `the row of ${addr}`);
+  return row;
+};
+/** Whether a row's member is a list. @param {unknown} v @returns {v is List} */
+const isList = (v) => Array.isArray(v);
+/** The end set, asserted recorded. @param {World} w @param {EndOver} o */
+const endSet = (w, o) => { const r = end(w, o); assert.ok(r.ok, "the end recorded"); return r; };
 
 test("R71 addressWatchEnd refuses, in order, each with its row and nothing written: an empty or machine by (R52's code); an address no visible subject is at, absent and invisible alike (R52's code); until neither a calendar day nor null, or a day before today (WATCH_END_REFUSED); each with its control", () => {
   const w = watched();
+  /** @param {EndOver} o @param {keyof FrequencyChecks | "WATCH_END_REFUSED"} code */
   const refused = (o, code) => {
     const before = ends(w);
     const r = end(w, o);
-    const row = FREQUENCY_CHECKS[code] || WATCH_END_CHECKS[code];
+    const row = code === "WATCH_END_REFUSED" ? WATCH_END_CHECKS[code] : FREQUENCY_CHECKS[code];
     assert.equal(r.ok, false, `${code}: ${JSON.stringify(o)}`);
+    assert.ok(!r.ok, "a refusal");
     assert.deepEqual([r.reason, r.code, r.check, r.translation], [code, code, row.check, row.translation], JSON.stringify(o));
     assert.match(r.detail, /Nothing was written\.$/);
     assert.equal(ends(w), before, `nothing written: ${JSON.stringify(o)}`);
@@ -54,6 +78,7 @@ test("R71 addressWatchEnd refuses, in order, each with its row and nothing writt
   };
   assert.equal(WATCH_END_CHECKS.WATCH_END_REFUSED.check, "C-18.19");
   /* 1: before every other condition (the rest of the request is wrong too) */
+  /** @type {EndOver} */
   const worst = { address: "https://nowhere.example.org/", until: "someday" };
   for (const by of ["", "  ", null, "class:daemon", "token:member", "claude", "class:admin"])
     refused({ ...worst, by }, "MACHINE_CANNOT_SET_FREQUENCY");
@@ -68,7 +93,7 @@ test("R71 addressWatchEnd refuses, in order, each with its row and nothing writt
   assert.equal(ends(w), 0);
   /* the controls: each condition met, it records (a member stamp is the same member) */
   for (const until of [TODAY, TOMORROW, "2027-01-01", null]) assert.equal(end(w, { until }).ok, true, String(until));
-  assert.equal(end(w, { by: "member:carol", until: TOMORROW }).setting.by, "carol");
+  assert.equal(endSet(w, { by: "member:carol", until: TOMORROW }).setting.by, "carol");
   assert.equal(ends(w), 5);
   /* any member who sees the address may record it (following R25 decides who may answer) */
   assert.equal(end(w, { by: "erin", viewer: V("erin"), until: null }).ok, true);
@@ -78,10 +103,10 @@ test("R71 a setting is appended with who and when and never edited; the latest g
   const w = watched();
   const before = rowOf(w, ADDR);
   assert.deepEqual([before.state, before.frequency, before.until, before.ends], ["due", "daily", null, "none_set"]);
-  const s1 = end(w, { until: TOMORROW });
+  const s1 = endSet(w, { until: TOMORROW });
   assert.deepEqual(s1.setting, { address: ADDR, seq: 1, until: TOMORROW, by: "carol", at: iso(NOW_MS) });
   w.clock.ms = NOW_MS + HOUR;
-  const s2 = end(w, { until: null, by: "erin", viewer: V("erin") });
+  const s2 = endSet(w, { until: null, by: "erin", viewer: V("erin") });
   assert.deepEqual(s2.history, [s1.setting, { address: ADDR, seq: 2, until: null, by: "erin", at: iso(NOW_MS + HOUR) }]);
   /* null: the address is back to its frequency, the row as before but for its history */
   const back = rowOf(w, ADDR, DAEMON, NOW_MS + HOUR);
@@ -100,6 +125,7 @@ test("R71 an address ended today is not ticked on the next cadence tick, nor due
   const plan = w.m.schedule(NOW_MS);
   assert.deepEqual(plan.due.map((d) => d.address), [OTHER], "only the address ended tomorrow is due");
   const e = plan.ended.find((r) => r.address === ADDR);
+  assert.ok(e, "the address's plan row ended");
   assert.deepEqual([e.until, e.until_set, e.asked_after_end.sort()],
     [TODAY, { by: "carol", at: iso(NOW_MS) }, ["INFO-2026-0950-a", "INFO-2026-0951-b"]]);
   const looks = w.looks().length;
@@ -111,7 +137,7 @@ test("R71 an address ended today is not ticked on the next cadence tick, nor due
   /* a document that still asks, newly promoted, does not restart it */
   const c = w.monitored("INFO-2026-0953-c", ADDR, "agenda v3", { freq: "hourly", lines: [`project: ${P}`] });
   receipt(w, ADDR, c.cap, "2026-09-03T00:00:00Z");
-  assert.ok(w.m.schedule(NOW_MS + 2 * DAY).ended.find((r) => r.address === ADDR).asked_after_end.includes("INFO-2026-0953-c"));
+  assert.ok(w.m.schedule(NOW_MS + 2 * DAY).ended.find((r) => r.address === ADDR)?.asked_after_end.includes("INFO-2026-0953-c"));
   /* the next day the address ended tomorrow is ended too, and the cadence has nothing due */
   assert.equal(w.m.cadenceDue(NOW_MS + 2 * DAY), null);
   assert.equal(w.m.cadenceWake(NOW_MS + 2 * DAY), null, "an ended address holds no wake");
@@ -127,13 +153,15 @@ test("R71 R31 no monitoring-recheck-due item is drawn for an ended address: its 
   w.st.sql.exec(`UPDATE bundle_projection SET monitor_last_checked=?`, iso(NOW_MS - 3 * DAY));
   w.monitored("INFO-2026-0954-meet", "https://records.example.org/meet", "m v1", { freq: "per_meeting" });
   /* machinery-producers' recheck arm, as it reads R32's rows */
-  const draws = (r) => (r.state === "due" && Number.isFinite(Date.parse(r.due_at)) && NOW_MS - Date.parse(r.due_at) > r.interval_ms)
+  /** @param {{ readonly [member: string]: unknown }} r */
+  const draws = (r) => (r.state === "due" && Number.isFinite(Date.parse(String(r.due_at))) && NOW_MS - Date.parse(String(r.due_at)) > Number(r.interval_ms))
     || r.state === "unscheduled";
   assert.equal(draws(rowOf(w, ADDR)), true, "before its end, overdue: drawn");
   assert.equal(end(w, { until: TODAY }).ok, true);
   const r = rowOf(w, ADDR);
   assert.deepEqual([r.state, r.until, draws(r)], ["ended", TODAY, false]);
   const meet = w.m.monitoring({ viewer: DAEMON, now: NOW_MS }).items.find((i) => i.bundle === "INFO-2026-0954-meet");
+  assert.ok(meet, "the meeting document's row");
   assert.deepEqual([meet.state, draws(meet)], ["unscheduled", true], "an unscheduled address still draws it");
   assert.equal(w.m.monitoring({ viewer: DAEMON, now: NOW_MS }).counts.ended, 1);
 });
@@ -141,7 +169,7 @@ test("R71 R31 no monitoring-recheck-due item is drawn for an ended address: its 
 test("R32 every watched address shows its end date: until with who set it and when, or until null with ends none_set; an ended row's documents still asking name only those the viewer sees", () => {
   const w = watched();
   for (const r of w.m.monitoring({ viewer: DAEMON, now: NOW_MS }).items)
-    assert.deepEqual([r.until, r.ends, "until_set" in r], [null, "none_set", false], r.address);
+    assert.deepEqual([r.until, r.ends, "until_set" in r], [null, "none_set", false], String(r.address));
   assert.equal(end(w, { until: TOMORROW }).ok, true);
   const r = rowOf(w, ADDR);
   assert.deepEqual([r.state, r.until, r.until_set, "ends" in r], ["due", TOMORROW, { by: "carol", at: iso(NOW_MS) }, false]);
@@ -155,7 +183,9 @@ test("R32 every watched address shows its end date: until with who set it and wh
   const dave = rowOf(w, ADDR, V("dave"));
   assert.deepEqual([dave.state, dave.asked_after_end], ["ended", ["INFO-2026-0951-b"]]);
   assert.equal(JSON.stringify(w.m.monitoring({ viewer: V("dave"), now: NOW_MS })).includes("INFO-2026-0950-a"), false);
-  assert.deepEqual(rowOf(w, ADDR, V("carol")).asked_after_end.sort(), ["INFO-2026-0950-a", "INFO-2026-0951-b"]);
+  const asked = rowOf(w, ADDR, V("carol")).asked_after_end;
+  assert.ok(isList(asked), "the documents still asking");
+  assert.deepEqual([...asked].sort(), ["INFO-2026-0950-a", "INFO-2026-0951-b"]);
 });
 
 test("R71 with no zone held for the instance, today cannot be read: a day is refused WATCH_END_REFUSED (never the UTC day), null is accepted, and a held day is stated undetermined, the address still watched", () => {
@@ -163,11 +193,13 @@ test("R71 with no zone held for the instance, today cannot be read: a day is ref
   assert.equal(end(w, { until: TOMORROW }).ok, true);
   assert.equal(w.record.setSetting("jurisdiction_profiles", [], V("admin")).ok, true, "no profile active: no zone held");
   const r = end(w, { until: "2099-01-01" });
+  assert.ok(!r.ok, "a refusal");
   assert.deepEqual([r.ok, r.reason], [false, "WATCH_END_REFUSED"]);
   assert.match(r.detail, /no time zone is held/);
   w.clock.ms = NOW_MS + 3 * DAY;
   const row = rowOf(w, ADDR, DAEMON, NOW_MS + 3 * DAY);
   assert.deepEqual([row.state, row.until], ["due", TOMORROW]);
+  assert.ok(typeof row.end_undetermined === "string", "why the end is undetermined");
   assert.match(row.end_undetermined, /no time zone is held/);
   assert.equal(end(w, { until: null }).ok, true, "null still clears");
 });
@@ -199,12 +231,16 @@ test("R72 addressWatchers answers the projects whose documents ask to be monitor
 });
 
 /* R34, R50: an action with clock entries, some carrying a time of day (`due_at`, `due_zone`), by a member. */
+/** A clock entry of `actionMd`: its text, its date, and its time of day and zone where it carries them.
+ *  @typedef {{ text: string, date: string, at?: string | null, zone?: string | null }} ClockEntry */
+/** @param {string} id @param {ClockEntry[]} clock */
 const actionMd = (id, clock) => ["---", `id: ${id}`, "object_type: action", `title: ${id}`, "current_state: planned",
   'created: "2026-09-01T00:00:00Z"', 'last_updated: "2026-09-01T00:00:00Z"', "action_kind: records_request", "risk_tier: 1",
   "counterparty:", "  state: named", "  role: Town Clerk", "  body: Town of Port Ellery",
   "clock:", ...clock.flatMap(({ text, date, at = null, zone = null }) => [`  - text: ${text}`, `    description: ${text} window`,
     `    date: ${date}`, "    basis: statute", "    status: pending", ...(at ? [`    due_at: "${date}T${at}"`] : []),
     ...(zone ? [`    due_zone: ${zone}`] : [])]), "---", "", "An action.", ""].join("\n");
+/** @param {World} w @param {string} id @param {ClockEntry[]} clock */
 const createAction = (w, id, clock) => {
   const md = actionMd(id, clock);
   const r = w.promotion.promote({ bundleId: id, base: null, snapKey: `20260920T000000Z_${id.slice(10, 14)}`, author: V("alice"),
@@ -217,6 +253,14 @@ const clockWorld = () => world({ realActions: true, escalation: emptyEscalation(
 const NOON = Date.parse(`${TODAY}T15:00:00Z`);
 
 const MINUTE = 60000;
+/** The deadline recheck at `now`, asserted run (not refused). @param {World} w @param {number} now */
+const recheck = async (w, now) => { const r = await w.m.deadlineRecheck(now); assert.ok(r.ok, "the recheck ran"); return r; };
+/** The action's clock entries as its front matter holds them, asserted a list of maps. @param {World} w @param {string} id */
+const clockOf = (w, id) => {
+  const clock = w.fm(id)?.clock;
+  assert.ok(Array.isArray(clock), "the action's clock");
+  return clock.map((e) => { assert.ok(e !== null && typeof e === "object" && !Array.isArray(e), "a clock entry"); return e; });
+};
 
 /* K2874 (B3): held as `test.todo` from T45 until actions R33's machine bound admitted a timed entry's move once its
    instant has passed (its R98, T46-32); made tests by R73 (T46-41, N922). */
@@ -225,20 +269,20 @@ test("R34 R73 an entry due 12:00 in the office's zone is marked at a tick at 12:
   const id = "ACTN-2026-0960-noon";
   createAction(w, id, [{ text: "noon", date: TODAY, at: "12:00" }, { text: "day", date: TODAY }]);
   w.clock.ms = NOON - MINUTE;
-  const early = await w.m.deadlineRecheck(NOON - MINUTE);
+  const early = await recheck(w, NOON - MINUTE);
   assert.deepEqual([early.ok, early.marked, early.failed], [true, [], []]);
-  assert.deepEqual(w.fm(id).clock.map((e) => e.status), ["pending", "pending"], "11:59: not yet past");
+  assert.deepEqual(clockOf(w, id).map((e) => e.status), ["pending", "pending"], "11:59: not yet past");
   w.clock.ms = NOON + MINUTE;
-  const r = await w.m.deadlineRecheck(NOON + MINUTE);
+  const r = await recheck(w, NOON + MINUTE);
   assert.deepEqual(r.marked.map((m) => [m.action, m.ords]), [[id, [0]]], "12:01: past at that instant");
-  assert.deepEqual(w.fm(id).clock.map((e) => e.status), ["overdue", "pending"], "the date-only entry of the same day is not");
-  assert.equal(w.manifest(id).at(-1).operation, "deadline-recheck");
+  assert.deepEqual(clockOf(w, id).map((e) => e.status), ["overdue", "pending"], "the date-only entry of the same day is not");
+  assert.equal(w.manifest(id).at(-1)?.operation, "deadline-recheck");
   /* the date-only entry: not at the last instant of its day, marked at the start of the next */
   const next = Date.parse(`${TOMORROW}T03:00:00Z`);
   w.clock.ms = next - 1000;
-  assert.deepEqual((await w.m.deadlineRecheck(next - 1000)).marked, []);
+  assert.deepEqual((await recheck(w, next - 1000)).marked, []);
   w.clock.ms = next;
-  assert.deepEqual((await w.m.deadlineRecheck(next)).marked.map((m) => m.ords), [[1]]);
+  assert.deepEqual((await recheck(w, next)).marked.map((m) => m.ords), [[1]]);
 });
 
 test("R34 R73 the time of day is read in the entry's own zone when it names one (due_zone), else the office's; a wall time the zone skips or repeats that day is read by its date alone, never marked early", async () => {
@@ -248,15 +292,15 @@ test("R34 R73 the time of day is read in the entry's own zone when it names one 
   createAction(w, id, [{ text: "west", date: TODAY, at: "12:00", zone: "America/Los_Angeles" }]);
   const west = Date.parse(`${TODAY}T19:00:00Z`);
   w.clock.ms = west - MINUTE;
-  assert.deepEqual((await w.m.deadlineRecheck(west - MINUTE)).marked, [], "noon in Halifax is not noon in Los Angeles");
+  assert.deepEqual((await recheck(w, west - MINUTE)).marked, [], "noon in Halifax is not noon in Los Angeles");
   w.clock.ms = west;
-  assert.deepEqual((await w.m.deadlineRecheck(west)).marked.map((m) => m.action), [id], "past at that instant");
+  assert.deepEqual((await recheck(w, west)).marked.map((m) => m.action), [id], "past at that instant");
   /* 01:30 on 2026-11-01 happens twice in Halifax: read by its date alone */
   const x = clockWorld();
   createAction(x, "ACTN-2026-0962-twice", [{ text: "twice", date: "2026-11-01", at: "01:30" }]);
   const late = Date.parse("2026-11-01T12:00:00Z");
   x.clock.ms = late;
-  assert.deepEqual((await x.m.deadlineRecheck(late)).marked, [], "not marked on its day");
+  assert.deepEqual((await recheck(x, late)).marked, [], "not marked on its day");
   assert.equal(x.m.deadlineRecheckWake(NOW_MS), Date.parse("2026-11-02T04:00:00Z"), "its wake is the next local day's start");
 });
 
@@ -281,27 +325,38 @@ test("R73 R34 a timed entry's instant is read from the pendingClocks item (its d
   const w = clockWorld();
   const id = "ACTN-2026-0966-item";
   createAction(w, id, [{ text: "noon", date: TODAY, at: "12:00" }]);
-  const real = w.clocks.pendingClocks.bind(w.clocks);
+  const clocks = w.clocks;
+  assert.ok(clocks, "the real action-clocks module");
+  const real = clocks.pendingClocks.bind(clocks);
   /* the control: action-clocks answers the entry's instant and zone (its R19) */
-  const asRead = real({ before: TOMORROW, viewer: DAEMON }).items.find((x) => x.action === id);
+  const read = real({ before: TOMORROW, viewer: DAEMON });
+  assert.ok(read.ok, "action-clocks' answer");
+  const asRead = read.items.find((x) => x.action === id);
+  assert.ok(asRead, "the entry's item");
   assert.deepEqual([asRead.due_at, asRead.due_zone], [`${TODAY}T12:00`, "America/Halifax"]);
   /* the item stripped of its time of day: the document's due_at is not read in its place */
-  w.clocks.pendingClocks = (q) => { const p = real(q); return { ...p, items: p.items.map((x) => ({ ...x, due_at: null, due_zone: null })) }; };
+  clocks.pendingClocks = (q) => { const p = real(q); assert.ok(p.ok, "action-clocks' answer"); return { ...p, items: p.items.map(/** @returns {PendingItem} */ (x) => ({ ...x, due_at: null, due_zone: null })) }; };
   w.clock.ms = NOON + MINUTE;
-  assert.deepEqual((await w.m.deadlineRecheck(NOON + MINUTE)).marked, [], "a date-only item is not past on its own day");
+  assert.deepEqual((await recheck(w, NOON + MINUTE)).marked, [], "a date-only item is not past on its own day");
   assert.equal(w.m.deadlineRecheckWake(NOON + MINUTE), Date.parse(`${TOMORROW}T03:00:00Z`), "its wake is the next local day's start");
-  assert.equal(w.fm(id).clock[0].status, "pending");
+  assert.equal(clockOf(w, id)[0]?.status, "pending");
   /* the item as answered: marked at its instant */
-  w.clocks.pendingClocks = real;
+  clocks.pendingClocks = real;
   assert.equal(w.m.deadlineRecheckWake(NOON - MINUTE), NOON);
-  assert.deepEqual((await w.m.deadlineRecheck(NOON + MINUTE)).marked.map((m) => [m.action, m.ords]), [[id, [0]]]);
-  assert.equal(w.fm(id).clock[0].status, "overdue");
+  assert.deepEqual((await recheck(w, NOON + MINUTE)).marked.map((m) => [m.action, m.ords]), [[id, [0]]]);
+  assert.equal(clockOf(w, id)[0]?.status, "overdue");
 });
 
 test("R73 R50 the wake reads each item's own instant without reading any document: an item with due_at and due_zone offers that instant; one answering both null, one naming no zone, and one whose due_at is not on its date are read by their date alone (each a control of the others)", () => {
+  /** An item's time of day and zone, as a test hands them. @typedef {{ due_at?: string | null, due_zone?: string | null }} ItemDue */
+  /** @param {ItemDue} o */
   const item = (o) => ({ action: "ACTN-2026-0967-none", ord: 0, date: TODAY, ...o });
+  /** @param {ItemDue & { action: string, ord: number, date: string }} it */
   const wake = (it) => {
-    const w = world({ actionClocks: { pendingClocks: () => ({ ok: true, items: [it], truncated: false, cursor: null }) } });
+    /* action-clocks stands in: `pendingClocks` answers the one item, with only the members the wake reads */
+    const actionClocks = /** @type {ActionClocks} a stand-in, at the member monitoring asks */ (/** @type {unknown} */ (
+      { pendingClocks: () => ({ ok: true, items: [it], truncated: false, cursor: null }) }));
+    const w = world({ actionClocks });
     w.record.readImage = () => { throw new Error("the action's document is not read"); };
     return w.m.deadlineRecheckWake(NOW_MS);
   };

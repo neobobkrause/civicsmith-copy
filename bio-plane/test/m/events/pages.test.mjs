@@ -4,7 +4,7 @@
    transaction keeps nothing, so it is the reference: each node computed alone. */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { world, metered, MEMBER, OUTSIDER, ZONE } from "./fixture.mjs";
+import { world, metered, got, MEMBER, OUTSIDER, ZONE } from "./fixture.mjs";
 import { BOUNDS, hubBoundOf } from "../../../src/connection-grammar/index.mjs";
 
 const doc = { kind: "document" };
@@ -104,7 +104,7 @@ test("R35 R40 R10 an answer kept between reads lasts only while the store is unc
   const hidden = w.ev.createEvent({ kind: "vote", attestations: [{ datedFactId: f }], by: MEMBER,
     participants: [{ entityId: voter, role: "present", attestation: 0 }] }).event_id;
   assert.equal(ask(w, hidden).items.length, 1);
-  assert.equal(w.ev.neighbours({ node: hidden, at: AT, viewer: OUTSIDER, scope: null }).items.length, 0, "the viewer is part of what is asked");
+  assert.equal(got(w.ev.neighbours({ node: hidden, at: AT, viewer: OUTSIDER, scope: null })).items.length, 0, "the viewer is part of what is asked");
   w.st.sql.exec(`DELETE FROM project_participants WHERE project_id=?`, "PROJ-2026-0001-f");
   assert.equal(ask(w, hidden).items.length, 0, "a sight withdrawn shows at once");
 

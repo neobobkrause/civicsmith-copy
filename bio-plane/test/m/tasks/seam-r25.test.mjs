@@ -7,16 +7,20 @@ import assert from "node:assert/strict";
 import { world, sha } from "../provenance-routes/fixture.mjs";
 import { captureOf } from "../../../src/capture/index.mjs";
 import { tasksOf } from "../../../src/tasks/index.mjs";
+import { present } from "./world.mjs";
+/** @import { PromoteAnswer } from "../../../src/promotion/index.mjs" */
 
 const RETRIEVED = "2026-09-27T00:00:00Z";
 const LOCATOR = "https://example.org/big.pdf";
 
 /** A capture of `parts` (text), promoted as screen promotes a multipart one: the files name the parts, the register is one whole row carrying them,
-    and the register document names the whole digest with its parts (provenance D-533). */
+    and the register document names the whole digest with its parts (provenance D-533).
+    @param {{readonly promotion: {readonly promote: (pkg: unknown) => PromoteAnswer}}} w @param {string} bundleId
+    @param {readonly {path: string, text: string}[]} parts */
 function promoteCapture(w, bundleId, parts) {
   const whole = Buffer.concat(parts.map((p) => Buffer.from(p.text, "utf8")));
   const W = sha(whole);
-  const doc = { file: parts[0].path, locator: LOCATOR, retrieved: RETRIEVED, authority: "the publisher",
+  const doc = { file: present(parts[0], "path").path, locator: LOCATOR, retrieved: RETRIEVED, authority: "the publisher",
                 authority_state: "determined", authority_basis: "named on the document",
                 capture: { method: "acquire", grade: "B", actor_class: "session", sha256: W, encoding: "binary", bytes: whole.length },
                 origin: { kind: "named_request" },
@@ -44,7 +48,7 @@ function composed() {
   w.st.sql.exec("CREATE TABLE IF NOT EXISTS refs (bundle_id TEXT, target_id TEXT, kind TEXT)");
   const cap = captureOf(w.host, { record: w.record, provenance: w.prov });
   cap.migrate();
-  const tasks = tasksOf(w.host, { record: w.record, membership: w.membership, promotion: w.promotion, provenance: w.prov,
+  const tasks = tasksOf(w.host, { record: w.record, membership: w.membership, promotion: w.promotion, provenance: present(w.prov, "homeOf"),
                                     capture: cap, start: false });
   tasks.migrate();
   return { w, cap, tasks };
@@ -52,6 +56,7 @@ function composed() {
 
 /* Three parts. The production capture is 20 MB; promotion stores a file inline only up to its bound (about 7 MB), so the
    parts here are small. The register path tested does not depend on size: the parts are what the register names. */
+/** @param {number} n */
 const big = (n) => ({ path: `snapshots/big-part${n}.txt`, text: "p".repeat(64 * 1024) + n });
 
 test("R25 control: a one-part capture's authority event, promoted by the real chain, becomes its task at one drain", async () => {

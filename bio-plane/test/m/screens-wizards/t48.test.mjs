@@ -61,10 +61,19 @@ test("R10 a failed `startfrom` read draws no line and stops nothing", async () =
 });
 
 /** A group wizard whose steps are all on `members`, one act each; the viewer's gate (`cs.can`) is the shell's side, so an administrator's act is
- *  one the gate lets only an administrator through. */
+ *  one the gate lets only an administrator through.
+ *  @param {string} name the wizard's name
+ *  @param {string[]} acts each step's act, in order */
 const onMembers = (t, name, acts) => authored(t, { name, steps: acts.map((a) => ({ screen: "members", act: a, what: "w", why: "y" })) });
-/** The acts the store's scripts on `members` use, as `wizardsat` lists them: the ones this test's gate keeps from a member. */
+/** The acts the store's scripts on `members` use, as `wizardsat` lists them: the ones this test's gate keeps from a member.
+ *  @returns {Set<string>} the acts' ops */
 const actsOf = (scripts) => new Set(scripts.flatMap((s) => s.steps.map((st) => st.act).filter(Boolean)));
+/**
+ * The viewer's gate (`cs.can`): an administrator passes every act, a member none of `only`.
+ * @param {boolean} admin
+ * @param {Set<string>} only
+ * @returns {(op: string) => boolean}
+ */
 const canFor = (admin, only) => (op) => admin || !only.has(op);
 
 test("R11 a screen's wizard marks are one chip counting the scripts this viewer can walk; none walkable, no chip", async () => {
@@ -84,7 +93,10 @@ test("R11 a screen's wizard marks are one chip counting the scripts this viewer 
   assert.equal((a.marks().match(/cs-wizmark/g) || []).length, 1, "one chip");
   assert.ok(!a.marks().includes('data-guide="start"'), "the list is beneath the chip until it is pressed");
   // a script one of whose acts is gated is left out; the rest are counted, one reads in the singular
-  const free = SCREEN_REGISTRY.find((r) => r.id === "members").acts.find((a) => !only.has(a));
+  const members = SCREEN_REGISTRY.find((r) => r.id === "members");
+  /* reading the acts of a screen the registry lacks fails, as it always has */
+  if (members === undefined) throw new TypeError("no members screen in the registry");
+  const free = members.acts.find((a) => !only.has(a));
   assert.ok(free, "an act on `members` that no script the store offers there uses");
   await onMembers(t, "Make one", [free]);
   const mixed = standIn({ team: t, as: t.mai, kit: { can: canFor(false, only) } });

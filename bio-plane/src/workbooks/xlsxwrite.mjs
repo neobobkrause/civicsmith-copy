@@ -4,6 +4,10 @@
  * (`t="inlineStr"`), so no shared-strings part is needed. Zip entries are STORED with their CRC-32, which every reader
  * accepts. It computes nothing: a formula cell carries the formula text and the cached value it is handed. */
 
+/** One cell as `writeXlsx` writes it: a number written as the decimal string given, text, a boolean, or a formula with
+ *  its cached value. @typedef {{t: "n" | "s", v: string} | {t: "b", v: boolean} | {f: string, cached?: {t: "n" | "s" | "b" | "e", v: string | boolean}}} XCell */
+/** A sheet: its name and its rows of cells, a missing cell null. @typedef {{name: string, rows: Array<Array<XCell | null>>}} XSheet */
+
 const enc = new TextEncoder();
 
 const CRC_TABLE = (() => {
@@ -15,15 +19,20 @@ const CRC_TABLE = (() => {
   }
   return t;
 })();
+/** @param {Uint8Array} bytes @returns {number} */
 function crc32(bytes) {
   let c = 0xffffffff;
-  for (const x of bytes) c = CRC_TABLE[(c ^ x) & 0xff] ^ (c >>> 8);
+  for (const x of bytes) c = (CRC_TABLE[(c ^ x) & 0xff] ?? 0) ^ (c >>> 8);
   return (c ^ 0xffffffff) >>> 0;
 }
 
-/** A stored zip of `entries` ([[name, string | Uint8Array]]), in the order given. */
+/** A stored zip of `entries` ([[name, string | Uint8Array]]), in the order given.
+ *  @param {ReadonlyArray<readonly [string, string | Uint8Array]>} entries @returns {Uint8Array} */
 export function zipStored(entries) {
-  const parts = [], central = [];
+  /** @type {Array<Uint8Array | null>} */
+  const parts = [];
+  /** @type {Uint8Array[]} */
+  const central = [];
   let offset = 0;
   for (const [name, content] of entries) {
     const data = typeof content === "string" ? enc.encode(content) : content;
@@ -48,13 +57,13 @@ export function zipStored(entries) {
   /* the file is laid into one buffer, each part released as it is placed, so no second copy of the parts is held */
   const out = new Uint8Array(offset + cdSize + 22);
   let at = 0;
-  for (let i = 0; i < parts.length; i++) { out.set(parts[i], at); at += parts[i].length; parts[i] = null; }
+  for (let i = 0; i < parts.length; i++) { const p = parts[i]; if (p) { out.set(p, at); at += p.length; } parts[i] = null; }
   for (const p of central) { out.set(p, at); at += p.length; }
   out.set(new Uint8Array(end.buffer), at);
   return out;
 }
 
-/** XML text escaping; characters XML 1.0 cannot hold are dropped. */
+/** XML text escaping; characters XML 1.0 cannot hold are dropped. @param {unknown} s @returns {string} */
 export function xmlText(s) {
   return String(s)
     .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f￾￿]/g, "")
@@ -64,24 +73,26 @@ export function xmlText(s) {
 /** R22: the last column a sheet has, XFD; nothing is written past it. */
 export const XLSX_MAX_COLUMNS = 16384;
 
-/** 1 → A, 27 → AA (bijective base 26). */
+/** 1 → A, 27 → AA (bijective base 26). @param {number} n @returns {string} */
 export function colName(n) {
   let s = "";
   for (let x = n; x > 0; x = Math.floor((x - 1) / 26)) s = String.fromCharCode(65 + ((x - 1) % 26)) + s;
   return s;
 }
+/** @param {number} row @param {number} col @returns {string} */
 export const a1 = (row, col) => `${colName(col)}${row}`;
 
-/** A sheet name quoted for a formula reference when it needs it. */
+/** A sheet name quoted for a formula reference when it needs it. @param {string} name @returns {string} */
 export function sheetRef(name) {
   return /^[A-Za-z_][A-Za-z0-9_]*$/.test(name) && !/^[A-Za-z]{1,3}[0-9]+$/.test(name) ? name : `'${name.replace(/'/g, "''")}'`;
 }
 
 /* One cell's XML. A cell is `{t: "n", v}` (a number written as the decimal string given), `{t: "s", v}` (text),
    `{t: "b", v}` (a boolean) or `{f, cached: {t, v}}` (a formula with its cached value). */
+/** @param {string} ref @param {XCell | null | undefined} c @returns {string} */
 function cellXml(ref, c) {
   if (c == null) return "";
-  if (c.f !== undefined) {
+  if ("f" in c) {
     const k = c.cached || { t: "s", v: "" };
     const t = k.t === "n" ? "" : k.t === "b" ? ` t="b"` : k.t === "e" ? ` t="e"` : ` t="str"`;
     const v = k.t === "b" ? (k.v ? "1" : "0") : xmlText(k.v);
@@ -92,6 +103,7 @@ function cellXml(ref, c) {
   return `<c r="${ref}" t="inlineStr"><is><t xml:space="preserve">${xmlText(c.v)}</t></is></c>`;
 }
 
+/** @param {Array<Array<XCell | null> | null>} rows @returns {string} */
 function sheetXml(rows) {
   const body = rows.map((cells, i) => {
     const r = i + 1;
@@ -103,12 +115,17 @@ function sheetXml(rows) {
     + `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${body}</sheetData></worksheet>`;
 }
 
+/** @param {string} name @param {string} text @returns {[string, string]} */
+const entry = (name, text) => [name, text];
+
 /** The package for `sheets` ([{name, rows: [[cell]]}]), as bytes. Sheet names are the caller's, already unique and at
- *  most 31 characters with none of `[]:*?/\`. */
+ *  most 31 characters with none of `[]:*?/\`.
+ *  @param {XSheet[]} sheets @returns {Uint8Array} */
 export function writeXlsx(sheets) {
   const ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
   const rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
   const head = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n`;
+  /** @type {Array<[string, string]>} */
   const entries = [
     ["[Content_Types].xml", head + `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">`
       + `<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>`
@@ -131,7 +148,7 @@ export function writeXlsx(sheets) {
       + `<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>`
       + `<cellXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/></cellXfs>`
       + `<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`],
-    ...sheets.map((s, i) => [`xl/worksheets/sheet${i + 1}.xml`, sheetXml(s.rows)]),
+    ...sheets.map((s, i) => entry(`xl/worksheets/sheet${i + 1}.xml`, sheetXml(s.rows))),
   ];
   return zipStored(entries);
 }

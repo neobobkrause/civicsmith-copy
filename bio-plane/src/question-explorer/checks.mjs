@@ -6,11 +6,35 @@
 
 import { rowWord } from "./words.mjs";
 
+/**
+ * A refusal row (R3, R4, R6, R9, R10, R13): its code's number in the family, the site that mints it, and its plain words.
+ * @typedef {Object} CheckRow
+ * @property {string} check
+ * @property {string} where
+ * @property {string} translation
+ */
+/**
+ * R3, R4, R6, R9, R10, R13: the codes this module mints, each the key of its row.
+ * @typedef {"EXPLORE_PERSON_NOT_TIED" | "EXPLORE_PERSON_CAP_REACHED" | "EXPLORE_NO_RUN" | "EXPLORE_RUN_ENDED"
+ *   | "EXPLORE_FIND_UNKNOWN" | "EXPLORE_BEARING_INVALID" | "EXPLORE_READ_KEPT_AWAY" | "EXPLORE_PAGES_BOUND"
+ *   | "EXPLORE_NO_SUCH_FIND" | "EXPLORE_ACCEPT_INVALID" | "EXPLORE_MUTE_IN_PROJECT"} ExploreCheckCode
+ */
+/**
+ * The family's table, a row by code.
+ * @typedef {Readonly<{EXPLORE_PERSON_NOT_TIED: Readonly<CheckRow>, EXPLORE_PERSON_CAP_REACHED: Readonly<CheckRow>,
+ *   EXPLORE_NO_RUN: Readonly<CheckRow>, EXPLORE_RUN_ENDED: Readonly<CheckRow>, EXPLORE_FIND_UNKNOWN: Readonly<CheckRow>,
+ *   EXPLORE_BEARING_INVALID: Readonly<CheckRow>, EXPLORE_READ_KEPT_AWAY: Readonly<CheckRow>,
+ *   EXPLORE_PAGES_BOUND: Readonly<CheckRow>, EXPLORE_NO_SUCH_FIND: Readonly<CheckRow>,
+ *   EXPLORE_ACCEPT_INVALID: Readonly<CheckRow>, EXPLORE_MUTE_IN_PROJECT: Readonly<CheckRow>}>} ExploreChecks
+ */
+
 /* The family is C-145 (K2482): each row's number is its place in this table, never reused. */
 let n = 0;
+/** @param {string} where @param {string} translation @returns {Readonly<CheckRow>} */
 const row = (where, translation) => Object.freeze({ check: `C-145.${++n}`, where: `src/question-explorer/index.mjs ${where}`,
                                                     translation });
 
+/** @type {ExploreChecks} */
 export const EXPLORE_CHECKS = Object.freeze({
   /* R9: a look aimed at a person no member tied to the question. Recorded on the run; the run goes on. */
   EXPLORE_PERSON_NOT_TIED: row("look", rowWord("EXPLORE_PERSON_NOT_TIED")),
@@ -37,4 +61,5 @@ export const EXPLORE_CHECKS = Object.freeze({
   EXPLORE_MUTE_IN_PROJECT: row("doors", rowWord("EXPLORE_MUTE_IN_PROJECT")),
 });
 
+/** The family's codes, in the table's order. @type {readonly string[]} */
 export const EXPLORE_CHECK_KEYS = Object.freeze(Object.keys(EXPLORE_CHECKS));

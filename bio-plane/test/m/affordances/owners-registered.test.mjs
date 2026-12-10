@@ -12,6 +12,10 @@ import { REGISTERED } from "./register-owners.mjs";
 const ROOT = fileURLToPath(new URL("../../../../", import.meta.url));
 const { modules } = JSON.parse(readFileSync(join(ROOT, "build", "modules.json"), "utf8"));
 
+/** A value the test reads on, asserted present. @template T @param {T | null | undefined} x @param {string} [what] @returns {T} */
+const there = (x, what) => { assert.ok(x !== null && x !== undefined, what); return x; };
+
+/** @param {string} path @returns {string[]} */
 const sourcesOf = (path) => {
   const abs = join(ROOT, path);
   if (!statSync(abs).isDirectory()) return [abs];
@@ -20,6 +24,7 @@ const sourcesOf = (path) => {
 };
 
 test("R12: every module that exports a DECLARED_OPS is registered, each with every op it declares and the row as the owner wrote it, so no declared op of any owner goes unseen (K5159)", async () => {
+  /** Each owner's declarations as its source exports them, `{owner: {op: row}}`. @type {{[owner: string]: {[op: string]: unknown}}} */
   const owners = {};
   for (const mod of modules) for (const path of mod.paths ?? []) for (const file of sourcesOf(path)) {
     if (!/^export const DECLARED_OPS\b/m.test(readFileSync(file, "utf8"))) continue;
@@ -28,7 +33,7 @@ test("R12: every module that exports a DECLARED_OPS is registered, each with eve
   assert.ok(Object.keys(owners).length > 0, "no owner found");
   assert.deepEqual(Object.keys(REGISTERED).sort(), Object.keys(owners).sort(), "an owner that declares ops is not registered");
   for (const [owner, declared] of Object.entries(owners)) {
-    assert.deepEqual(Object.keys(REGISTERED[owner]).sort(), Object.keys(declared).sort(), `${owner}: a declared op is not registered`);
-    for (const [op, row] of Object.entries(declared)) assert.equal(REGISTERED[owner][op], row, `${op} (${owner}) is not registered with its owner's row`);
+    assert.deepEqual(Object.keys(there(REGISTERED[owner])).sort(), Object.keys(declared).sort(), `${owner}: a declared op is not registered`);
+    for (const [op, row] of Object.entries(declared)) assert.equal(there(REGISTERED[owner])[op], row, `${op} (${owner}) is not registered with its owner's row`);
   }
 });

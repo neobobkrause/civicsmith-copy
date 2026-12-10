@@ -10,13 +10,16 @@ import { join } from "node:path";
 const SRC = new URL("../../../src/", import.meta.url).pathname;
 const RX = /\brefus(?:al|e)\("([A-Z][A-Z_]+)"/g;
 
+/** @param {string} dir @returns {string[]} */
 const walk = (dir) => readdirSync(dir).flatMap((f) => {
   const p = join(dir, f);
   return statSync(p).isDirectory() ? walk(p) : p.endsWith(".mjs") && !/dist|bundle/.test(p) ? [p] : [];
 });
 
 /* the codes each module answers, by module directory */
+/** @returns {Record<string, Set<string | undefined>>} */
 function codesByModule() {
+  /** @type {Record<string, Set<string | undefined>>} */
   const out = {};
   for (const m of readdirSync(SRC).filter((d) => statSync(join(SRC, d)).isDirectory()))
     for (const f of walk(join(SRC, m)))
@@ -31,7 +34,7 @@ test("R29 the census finds no BAD_PERIOD answered by any money act", () => {
 
 test("R29 control: the census sees money's own codes, and the fiscal period code belongs to money alone", () => {
   const codes = codesByModule();
-  assert.ok(codes.money.has("MONEY_BAD_PERIOD"));
-  const elsewhere = Object.keys(codes).filter((m) => m !== "money" && codes[m].has("MONEY_BAD_PERIOD"));
+  assert.ok(codes.money?.has("MONEY_BAD_PERIOD"));
+  const elsewhere = Object.keys(codes).filter((m) => m !== "money" && codes[m]?.has("MONEY_BAD_PERIOD"));
   assert.deepEqual(elsewhere, []);
 });

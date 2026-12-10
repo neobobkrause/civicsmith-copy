@@ -263,7 +263,8 @@ export const CASE_IMPORT_TABLES = Object.freeze(["case_imports", "case_import_ed
   "case_import_edition_keys", "case_import_group_fields", "case_import_watches", "case_import_watch_ends", "case_import_docket_reads",
   "case_import_docket_entries", "case_import_reruns", "case_import_rerun_pairs"]);
 
-/** Creates the tables; idempotent. */
+/** Creates the tables; idempotent.
+ *  @param {{exec: (query: string) => unknown}} sql the storage's SQL handle */
 export function migrateCaseImport(sql) {
   const bare = CASE_IMPORT_SCHEMA.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
   for (const s of bare.split(";").map((x) => x.trim()).filter(Boolean)) sql.exec(s);

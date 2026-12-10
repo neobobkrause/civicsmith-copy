@@ -40,8 +40,55 @@ import { derivedId } from "../connection-grammar/shape.mjs";
 import { OCCURRENCE_KEY_RE } from "../duties/vocab.mjs";
 import { LEAD_CHECKS, INQUIRY_GRAMMAR_CHECKS } from "./checks.mjs";
 import { localize } from '../setup-words/index.mjs';
+/** @import { Finding, FrontMap, FrontValue } from '../record-grammar/frontmatter.mjs' */
+
+/* ---- the kinds this module's entries accept and hand back ---- */
+
+/** A registry handed in (the published cases, what each target earns), read member by member.
+ *  @typedef {{readonly [member: string]: unknown}} Registry */
+/** What an arm of this module reads of the context it is handed (record-grammar's `BundleContext` is one): the
+ *  document's front matter and, for the leg grammar, the published and earned registries.
+ *  @typedef {{readonly fm: FrontMap | null | undefined, readonly publishedRegistry?: unknown, readonly earnedRegistry?: unknown}} InquiryCtx */
+/** The slot a claimant's arm is called in (record-core R67): its name, and `rest()`, the slot's later claimants.
+ *  @typedef {{readonly slot?: string, readonly rest?: () => Promise<void> | undefined}} SlotWhere */
+/** A field of a bias application (R18). @typedef {'statement' | 'effect' | 'from' | 'to'} BiasField */
+/** A bias application as a row's numbered keys state it (R18): each field as the row holds it, those it states.
+ *  @typedef {{statement?: FrontValue | undefined, effect?: FrontValue | undefined, from?: FrontValue | undefined, to?: FrontValue | undefined}} BiasApplication */
+/** An imported finding reference's two parts (R11). @typedef {{import: string, finding: string}} ImportedFindingRef */
+/** A duty occurrence reference's two parts (R15). @typedef {{duty: string, key: string}} OccurrenceRef */
+/** What `biasAppliedFindings` may be told (R18): the effects and the rule, a grammar at another grain's own.
+ *  @typedef {{effects?: readonly string[], checkId?: string}} BiasAppliedOptions */
+
+/** As `v && typeof v === 'object'` reads a registry. @param {unknown} v @returns {v is Registry} */
+const isRegistry = (v) => typeof v === 'object' && v !== null;
+/** As `v && v.k` reads a member of a registry: `v` itself when it is an object, else no member at all (a scalar has
+ *  none of the members read here). @param {unknown} v @returns {Registry} */
+const membersOf = (v) => (isRegistry(v) ? v : {});
+/** As `v && v.k` reads a member of a front-matter value: its map, else no member at all (a scalar or a list has none of
+ *  the members read here). @param {FrontValue | undefined} v @returns {FrontMap} */
+const fieldsOf = (v) => (typeof v === 'object' && v !== null && !Array.isArray(v) ? v : {});
+/** As `list.includes(v)` reads it, for a list of words. @param {readonly string[]} list @param {unknown} v
+ *  @returns {boolean} */
+const listed = (list, v) => typeof v === 'string' && list.includes(v);
+/** As `BASIS_GRADES.indexOf(v)` reads it. @param {unknown} v @returns {number} */
+const gradeRank = (v) => (typeof v === 'string' ? BASIS_GRADES.indexOf(v) : -1);
+/** As `v.toUpperCase()` reads a member that should be a string: its capitals, and the same TypeError otherwise.
+ *  @param {unknown} v @returns {string} */
+const upperOf = (v) => {
+  if (typeof v === 'string') return v.toUpperCase();
+  throw new TypeError(v === null || v === undefined ? `Cannot read properties of ${v} (reading 'toUpperCase')`
+    : 'on.state.toUpperCase is not a function');
+};
+/** record-grammar's `ID_TABLE` form for `prefix` (record-grammar R3): one is held for every prefix named here.
+ *  @param {string} prefix @returns {RegExp} */
+const patternFor = (prefix) => {
+  const re = idPattern(prefix);
+  if (!re) throw new Error(`inquiry-grammar: record-grammar holds no id pattern for ${prefix}`);
+  return re;
+};
 
 // R69: field and value words, shown in plain words (an underscore becomes a space).
+/** @param {unknown} v @returns {string} */
 const words = (v) => String(v).replace(/_/g, " ");
 const FIELD_WORD = {
   statement: localize("inquiry-grammar.grammar.field_word_statement", "the statement"),
@@ -51,8 +98,11 @@ const FIELD_WORD = {
 };
 
 /** A finding, record-grammar's shape (its R11), with the optional `code` (REC-56 / D-206): a discriminator within a
- *  rule, minted at the same call site as the finding it describes. */
+ *  rule, minted at the same call site as the finding it describes.
+ *  @param {string} check @param {'error'} severity @param {string} message @param {string[]} [repairs]
+ *  @param {string} [code] @returns {Finding} */
 function f(check, severity, message, repairs, code) {
+  /** @type {Finding} */
   const out = { check, severity, message };
   if (repairs) { out.repairable = true; out.repairs = repairs; }
   if (code) out.code = code;
@@ -62,7 +112,7 @@ function f(check, severity, message, repairs, code) {
 /* The subject registry's own key shape, with no slug (unlike a bundle id). Shape only. R12 (S0-4, T33-43): it is
    record-grammar's `ID_TABLE` form for `ENT` (sequential: a 4-digit year and a counter of four or more digits), read
    from there and never copied, so `ENT-2026-10000` is a key and `ENT-2026-999` is not. */
-const ENTITY_ID_RE = idPattern('ENT');
+const ENTITY_ID_RE = patternFor('ENT');
 
 /** REC-16: WHAT A `supersedes` EDGE MUST CARRY.
  *
@@ -83,11 +133,14 @@ const ENTITY_ID_RE = idPattern('ENT');
  *  construction rather than by agreement: C-6.2's resolver arm (record-grammar's references arm) catches it
  *  wherever a resolver is injected, and the store resolves it directly at the
  *  write. A supersedes edge to nothing points a reader at a question that does
- *  not exist, which is worse than no edge — it asserts a lineage. */
+ *  not exist, which is worse than no edge — it asserts a lineage.
+ *  @param {FrontMap | null | undefined} fm the document's front matter
+ *  @param {Finding[]} findings pushed to in place
+ *  @returns {void} */
 export function supersedesEdgeFindings(fm, findings) {
   const refs = Array.isArray(fm?.references) ? fm.references : [];
   refs.forEach((r, i) => {
-    if (!r || typeof r !== 'object' || r.rel !== 'supersedes') return;
+    if (!r || typeof r !== 'object' || Array.isArray(r) || r.rel !== 'supersedes') return;
     if (typeof r.reason !== 'string' || r.reason.trim() === '') {
       findings.push(f('C-6.1', 'error', localize("inquiry-grammar.grammar.references_i_is_a_supersedes_p", "reference {i} links this inquiry as a replacement for another, with no reason given: a replacement with no account of why cannot be checked by anyone", { i: String(i) }),
         [localize("inquiry-grammar.grammar.author_the_reason_this_supersedes_p", "give the reason this replaces its target"), localize("inquiry-grammar.grammar.or_use_relates_to_which_p", "or use the relates-to link, which claims nothing about replacement")]));
@@ -124,7 +177,10 @@ export function supersedesEdgeFindings(fm, findings) {
  *  child alone; the store answers it at the write against the parent's own
  *  `division.into`, and refuses NO_SIBLING_DISCLOSURE. Both halves are needed:
  *  this one makes an incoherent child impossible to author, and that one makes a
- *  quietly incomplete one impossible to land. */
+ *  quietly incomplete one impossible to land.
+ *  @param {FrontMap | null | undefined} fm the document's front matter
+ *  @param {Finding[]} findings pushed to in place
+ *  @returns {void} */
 export function divisionDisclosureFindings(fm, findings) {
   /* SCOPED TO AN INQUIRY SUPERSEDING AN INQUIRY, which is the division shape and
      today the only shape supersession has: this item is `supersedes`'s first
@@ -137,17 +193,17 @@ export function divisionDisclosureFindings(fm, findings) {
      that already exists is `relates_to`, which claims no replacement at all. */
   if (normalizeType(fm?.object_type) !== 'inquiry') return;
   const refs = Array.isArray(fm?.references) ? fm.references : [];
-  const supers = refs.filter((r) => r && typeof r === 'object' && r.rel === 'supersedes'
+  const supers = refs.map(fieldsOf).filter((r) => r.rel === 'supersedes'
     && typeof r.target === 'string'
-    && normalizeType(OBJECT_TYPES[r.target.split('-')[0]]) === 'inquiry');
+    && normalizeType(OBJECT_TYPES[r.target.split('-')[0] ?? '']) === 'inquiry');
   const parent = typeof fm?.division_parent === 'string' && fm.division_parent !== 'null' ? fm.division_parent : null;
   const sibsRaw = fm?.division_siblings;
-  const sibs = Array.isArray(sibsRaw) ? sibsRaw.filter((x) => typeof x === 'string' && x !== '') : null;
+  const sibs = Array.isArray(sibsRaw) ? sibsRaw.filter((x) => typeof x === 'string').filter((x) => x !== '') : null;
 
   if (!parent && supers.length === 0) return;   // nothing to disclose, nothing claimed
 
   if (supers.length && !parent) {
-    findings.push(f('C-6.1', 'error', localize("inquiry-grammar.grammar.this_document_carries_a_supersedes_p", "this inquiry replaces {target} but names no parent division: an inquiry that replaced another discloses which division it came out of, so a reader who can see one half can see that the other half exists", { target: String(supers[0].target) }),
+    findings.push(f('C-6.1', 'error', localize("inquiry-grammar.grammar.this_document_carries_a_supersedes_p", "this inquiry replaces {target} but names no parent division: an inquiry that replaced another discloses which division it came out of, so a reader who can see one half can see that the other half exists", { target: String(supers[0]?.target) }),
       [localize("inquiry-grammar.grammar.set_division_parent_to_the_p", "name as the parent division the inquiry this was divided out of"), localize('inquiry-grammar.grammar.or_sever_the_supersedes_edge', 'or sever the supersedes edge')]));
   }
   if (parent && !supers.some((r) => r.target === parent)) {
@@ -163,24 +219,28 @@ export function divisionDisclosureFindings(fm, findings) {
   for (const s of sibs) {
     if (!BUNDLE_ID_RE.test(s)) findings.push(f('C-6.1', 'error', localize("inquiry-grammar.grammar.division_siblings_names_string_which_p", "the sibling list names '{String}', which is not a valid record reference", { String: String(String(s).slice(0, 40)) })));
     if (s === parent) findings.push(f('C-6.1', 'error', localize("inquiry-grammar.grammar.division_siblings_names_s_which_p", "the sibling list names {s}, which is this inquiry's parent division: the parent is disclosed as the parent, and listing it as a sibling would hide that one of the halves is missing", { s: String(s) })));
-    if (typeof fm.id === 'string' && s === fm.id) findings.push(f('C-6.1', 'error', localize("inquiry-grammar.grammar.division_siblings_names_this_document_p", "the sibling list names this inquiry itself: a sibling list that counts the inquiry can look complete while a real sibling is absent")));
+    if (typeof fm?.id === 'string' && s === fm.id) findings.push(f('C-6.1', 'error', localize("inquiry-grammar.grammar.division_siblings_names_this_document_p", "the sibling list names this inquiry itself: a sibling list that counts the inquiry can look complete while a real sibling is absent")));
   }
 }
 
 /** C-15: recheck coverage on inquiries (né Focuses), all dispositions.
  *  The comparison is against 'inquiry' because normalizeType now maps both
  *  legacy spellings there — left at 'focus' this check would silently stop
- *  firing for every document, old and new. */
+ *  firing for every document, old and new.
+ *  @param {InquiryCtx} ctx read for `fm`, the document's front matter
+ *  @param {Finding[]} findings pushed to in place
+ *  @returns {undefined} */
 export function checkRecheckCoverage(ctx, findings) {
-  if (normalizeType(ctx.fm?.object_type) !== 'inquiry') return;
-  const rts = Array.isArray(ctx.fm.recheck_triggers) ? ctx.fm.recheck_triggers : [];
+  const fm = ctx.fm;
+  if (normalizeType(fm?.object_type) !== 'inquiry' || !fm) return;
+  const rts = Array.isArray(fm.recheck_triggers) ? fm.recheck_triggers : [];
   if (rts.length === 0) {
     findings.push(f('C-15.1', 'error', localize('inquiry-grammar.grammar.every_problem_in_every_disposition', 'every Problem, in every disposition including dismissed, carries at least one recheck trigger'), [localize('inquiry-grammar.grammar.author_a_trigger_dual_audience', 'author a trigger, dual-audience shape, dated when time-bound')]));
     return;
   }
   for (let i = 0; i < rts.length; i++) {
     const t = rts[i];
-    if (typeof t !== 'object' || !t?.text || !t?.description) {
+    if (typeof t !== 'object' || Array.isArray(t) || !t?.text || !t?.description) {
       findings.push(f('C-15.1', 'error', localize("inquiry-grammar.grammar.recheck_triggers_i_lacks_the_p", "recheck trigger {i} lacks its text or its description: every trigger has both", { i: String(i) })));
     } else if (t.date !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(String(t.date))) {
       findings.push(f('C-15.1', 'error', localize("inquiry-grammar.grammar.recheck_triggers_i_date_date_p", "recheck trigger {i} has the date '{date}', which is not in the form YYYY-MM-DD", { i: String(i), date: String(t.date) })));
@@ -193,6 +253,7 @@ export function checkRecheckCoverage(ctx, findings) {
 }
 
 /* C-6 (T33-43): a date is a calendar date as civil-time judges it (its R6), never a shape alone. */
+/** @param {unknown} v @returns {boolean} */
 const isDate = (v) => typeof v === 'string' && isCalendarDate(v);
 
 /* C-2.8, renamed from checkFocusExtension by REC-10. Keeps surfaced_by and
@@ -205,13 +266,19 @@ const isDate = (v) => typeof v === 'string' && isCalendarDate(v);
    division and subject-entity findings and before the leg grammar, where the catalogue called
    `basisVersionFindings`. With no `where` this runs as the catalogue's did, synchronously; with one whose `rest()`
    answers a promise, the leg grammar runs once it settles, and the promise is answered. */
+/**
+ * @param {InquiryCtx} ctx read for `fm`, `publishedRegistry` and `earnedRegistry`
+ * @param {Finding[]} findings pushed to in place
+ * @param {SlotWhere} [where] the slot, with `rest()`, when called through record-core's `grammars()`
+ * @returns {Promise<void> | undefined} a promise when `rest()` answered one, settled once the leg grammar has run
+ */
 export function checkInquiryExtension(ctx, findings, where) {
-  if (normalizeType(ctx.fm?.object_type) !== 'inquiry') return;
   const fm = ctx.fm;
-  if (!['agent', 'human'].includes(fm.surfaced_by)) {
+  if (normalizeType(fm?.object_type) !== 'inquiry' || !fm) return;
+  if (!listed(['agent', 'human'], fm.surfaced_by)) {
     findings.push(f('C-2.8', 'error', localize("inquiry-grammar.grammar.surfaced_by_surfaced_by_is_p", "who surfaced this inquiry is '{surfaced_by}', which is not one of: agent, human", { surfaced_by: String(fm.surfaced_by) })));
   }
-  if (['deferred', 'dismissed'].includes(fm.current_state)) {
+  if (listed(['deferred', 'dismissed'], fm.current_state)) {
     if (typeof fm.disposition_reason !== 'string' || fm.disposition_reason.trim() === '') {
       findings.push(f('C-2.8', 'error', localize("inquiry-grammar.grammar.current_state_state_requires_a_p", "the {current_state} state requires a non-empty reason", { current_state: String(fm.current_state) })));
     }
@@ -393,6 +460,7 @@ export function checkInquiryExtension(ctx, findings, where) {
  *  per-leg judgment is recorded per leg IN THE APPORTIONMENT ITSELF, and the
  *  counterweight to the friction asymmetry with severance is DISCLOSURE, not
  *  ceremony. Nothing here should be read as an invitation to add one. */
+/** @param {FrontMap} fm @param {Finding[]} findings @returns {void} */
 function checkDividedExtension(fm, findings) {
   const d = (typeof fm.division === 'object' && fm.division && !Array.isArray(fm.division)) ? fm.division : null;
   if (!d) {
@@ -446,10 +514,12 @@ function checkDividedExtension(fm, findings) {
       [localize('inquiry-grammar.grammar.author_one_apportionment_row_per', 'author one apportionment row per basis leg, naming the child it went to')]));
     return;
   }
-  const homes = new Map();            // ord -> Set(child)
-  rows.forEach((r, i) => {
-    if (!r || typeof r !== 'object') { findings.push(f('C-2.8', 'error', localize("inquiry-grammar.grammar.division_apportionment_i_is_not_p", "apportionment row {i} is not an object", { i: String(i) }))); return; }
-    if (!Number.isInteger(r.ord) || r.ord < 0 || r.ord >= legs.length) {
+  const homes = new Map(/** @type {Array<[number, Set<string>]>} */ ([]));            // ord -> Set(child)
+  rows.forEach((item, i) => {
+    if (!item || typeof item !== 'object') { findings.push(f('C-2.8', 'error', localize("inquiry-grammar.grammar.division_apportionment_i_is_not_p", "apportionment row {i} is not an object", { i: String(i) }))); return; }
+    const r = fieldsOf(item);
+    const ord = r.ord;
+    if (typeof ord !== 'number' || !Number.isInteger(ord) || ord < 0 || ord >= legs.length) {
       findings.push(f('C-2.8', 'error', localize("inquiry-grammar.grammar.division_apportionment_i_ord_ord_p", "apportionment row {i} names leg {ord}, which is not a leg of this inquiry's basis (0 to {v1}): a leg is addressed by its position, because one document legitimately carries two legs", { i: String(i), ord: String(r.ord), v1: String(legs.length - 1) })));
       return;
     }
@@ -457,17 +527,19 @@ function checkDividedExtension(fm, findings) {
       findings.push(f('C-2.8', 'error', localize("inquiry-grammar.grammar.division_apportionment_i_to_to_p", "apportionment row {i} sends its leg to '{to}', which is not one of the children named in the division: a leg's home is a child of THIS division", { i: String(i), to: String(r.to) })));
       return;
     }
-    const leg = legs[r.ord];
-    if (leg && typeof leg === 'object' && typeof r.target === 'string' && r.target !== leg.target) {
-      findings.push(f('C-2.8', 'error', localize("inquiry-grammar.grammar.division_apportionment_i_names_target_p", "apportionment row {i} names '{target}' for leg {ord}, where the basis carries '{target_2}': the account and the basis are two views of one document and cannot disagree", { i: String(i), target: String(r.target), ord: String(r.ord), target_2: String(leg.target) })));
+    const leg = legs[ord];
+    if (leg && typeof leg === 'object' && typeof r.target === 'string' && r.target !== fieldsOf(leg).target) {
+      findings.push(f('C-2.8', 'error', localize("inquiry-grammar.grammar.division_apportionment_i_names_target_p", "apportionment row {i} names '{target}' for leg {ord}, where the basis carries '{target_2}': the account and the basis are two views of one document and cannot disagree", { i: String(i), target: String(r.target), ord: String(r.ord), target_2: String(fieldsOf(leg).target) })));
     }
-    if (!homes.has(r.ord)) homes.set(r.ord, new Set());
-    homes.get(r.ord).add(r.to);
+    let home = homes.get(ord);
+    if (!home) { home = new Set(); homes.set(ord, home); }
+    home.add(r.to);
   });
+  /** @type {number[]} */
   const orphans = [];
   for (let i = 0; i < legs.length; i++) if (!homes.has(i)) orphans.push(i);
   if (orphans.length) {
-    const cutting = orphans.filter((i) => legs[i] && legs[i].role === 'cuts_against');
+    const cutting = orphans.filter((i) => legs[i] && fieldsOf(legs[i]).role === 'cuts_against');
     findings.push(f('C-2.8', 'error', localize("inquiry-grammar.grammar.basis_leg_v1_orphans_v2_p", "basis leg{v1} {orphans} {v2} no home in the apportionment{v3}: every leg gets a home on a child, because division moves material to a child and only severance removes it", { v1: String(orphans.length === 1 ? '' : 's'), orphans: String(orphans.join(', ')), v2: String(orphans.length === 1 ? 'has' : 'have'), v3: String(cutting.length ? localize('inquiry-grammar.grammar.including_length_that_cutv1_against', ' (including {length} that cut{v1} AGAINST this inquiry)', { length: String(cutting.length), v1: String(cutting.length === 1 ? 's' : '') }) : '') }),
       [localize('inquiry-grammar.grammar.apportion_the_remaining_leg_s', 'apportion the remaining leg(s) to a child'), localize('inquiry-grammar.grammar.or_sever_them_with_a', 'or sever them with a reason, which is the act that removes material')]));
   }
@@ -541,7 +613,12 @@ export const GROUND_LABEL_RE = /^[a-z0-9][a-z0-9 _-]{0,47}$/i;
  *
  *  AN ABSENT EXTENT IS `document` AND IS NEVER REFUSED (Bob's 5.3, no
  *  `unstated`), which is what makes every existing leg in the record promote
- *  byte-identically through this arm. */
+ *  byte-identically through this arm.
+ *  @param {FrontValue | undefined} leg the leg, read for its extent fields and `content_id`
+ *  @param {string} label the leg as a member reads it, in the sentence
+ *  @param {string} checkId the leg grammar's rule (C-2.8, C-25.10)
+ *  @param {Finding[]} findings pushed to in place
+ *  @returns {void} */
 export function checkLegExtentGrammar(leg, label, checkId, findings) {
   const bad = checkContentExtent(legExtent(leg), CONTENT_EXTENT_DOCUMENT_ONLY);
   if (bad)
@@ -575,7 +652,7 @@ export function checkLegExtentGrammar(leg, label, checkId, findings) {
         .filter((v) => v.landed).map((v) => v.human).sort().join('; ')) }),
        localize('inquiry-grammar.grammar.or_drop_the_extent_fields', 'or drop the extent fields entirely: a citation that names no part means the WHOLE document, which is always a legal thing to cite')],
       bad.code));
-  const cid = leg && typeof leg === 'object' ? leg.content_id : undefined;
+  const cid = leg && typeof leg === 'object' ? fieldsOf(leg).content_id : undefined;
   if (cid !== undefined && cid !== null && cid !== '') {
     if (typeof cid !== 'string' || !CONTENT_ID_RE.test(cid.trim()))
       findings.push(f(checkId, 'error', localize("inquiry-grammar.grammar.label_content_id_string_is_p", "the content id on {label} ('{String}') is not a content id: a part of a document is named by the 64-character lowercase hexadecimal address this record gives it, and nothing shorter or longer can be one", { label: String(label), String: String(String(cid).slice(0, 40)) }),
@@ -588,6 +665,12 @@ export function checkLegExtentGrammar(leg, label, checkId, findings) {
   }
 }
 
+/** REC-11: the basis[] leg grammar (above), with the grounds, over one document's front matter.
+ *  @param {FrontMap | null | undefined} fm the document's front matter
+ *  @param {Finding[]} findings pushed to in place
+ *  @param {unknown} [publishedRegistry] the published cases, read by target; absent is none
+ *  @param {unknown} [earnedRegistry] what each target earns; absent is none
+ *  @returns {void} */
 export function checkInquiryBasis(fm, findings, publishedRegistry, earnedRegistry) {
   const legs = fm?.basis;
   /* R4 (K766, K775 (1)): the VERSION block is no longer called from here. It is `basis-versions`' own grammar (its
@@ -610,20 +693,22 @@ export function checkInquiryBasis(fm, findings, publishedRegistry, earnedRegistr
     findings.push(f('C-2.8', 'error', localize('inquiry-grammar.grammar.basis_is_not_an_array', 'basis is not an array')));
     return;
   }
-  const refTargets = new Set((Array.isArray(fm.references) ? fm.references : [])
-    .filter((r) => r && typeof r === 'object' && typeof r.target === 'string')
-    .map((r) => r.target));
+  const refTargets = new Set((Array.isArray(fm?.references) ? fm.references : [])
+    .map(fieldsOf)
+    .flatMap((r) => (typeof r.target === 'string' ? [r.target] : [])));
   for (let i = 0; i < legs.length; i++) {
-    const leg = legs[i];
-    if (typeof leg !== 'object' || leg === null) {
+    const item = legs[i];
+    if (typeof item !== 'object' || item === null) {
       findings.push(f('C-2.8', 'error', localize("inquiry-grammar.grammar.basis_i_is_not_an_p", "basis leg {i} is not an object", { i: String(i) })));
       continue;
     }
+    /* the leg's fields as they are read below; a list carries none of them */
+    const leg = fieldsOf(item);
     /* MK-4 / C-54.1: a LEAD is refused BY NAME before the generic target grammar
        can answer "not a canonical record id" about it — see `leadLegFindings`. */
-    if (leadLegFindings(`basis leg ${i}`, leg, findings)) continue;
+    if (leadLegFindings(`basis leg ${i}`, item, findings)) continue;
     /* D-162 / C-81.1: a THEME, or membership in one, is refused BY NAME at the same door (§8.4 fence 4). */
-    if (themeLegFindings(`basis leg ${i}`, leg, findings)) continue;
+    if (themeLegFindings(`basis leg ${i}`, item, findings)) continue;
     /* R11 (N522): a leg on another group's finding is judged by its own arm IN PLACE OF the target arm below; role,
        note and grounds are asked as of any leg. The grade, axis, source, hunch, testimony, earned, inherited and
        extent arms stay silent: every field they judge is already one C-21.3 departure on such a leg, and a second
@@ -633,17 +718,17 @@ export function checkInquiryBasis(fm, findings, publishedRegistry, earnedRegistr
        is its chain's), so every field the grade and extent arms judge is already one departure here. None is a
        reference (K1601), so C-6.3 asks none. */
     const label = `basis leg ${i}`;
-    const derivedKind = importedLegFindings(label, leg, findings) || calculationLegFindings(label, leg, findings)
-      || occurrenceLegFindings(label, leg, findings) || derivedConnectionLegFindings(label, leg, findings);
+    const derivedKind = importedLegFindings(label, item, findings) || calculationLegFindings(label, item, findings)
+      || occurrenceLegFindings(label, item, findings) || derivedConnectionLegFindings(label, item, findings);
     if (derivedKind) {
-      if (!BASIS_ROLES.includes(leg.role)) {
+      if (!listed(BASIS_ROLES, leg.role)) {
         findings.push(f('C-2.8', 'error', localize("inquiry-grammar.grammar.basis_i_role_role_is_p", "the role of basis leg {i} is '{role}', which is not one of: {BASIS_ROLES}", { i: String(i), role: words(leg.role), BASIS_ROLES: BASIS_ROLES.map(words).join(', ') })));
       }
       if (leg.note !== undefined && leg.note !== null && typeof leg.note !== 'string') {
         findings.push(f('C-2.8', 'error', localize("inquiry-grammar.grammar.basis_i_note_is_not_p", "the note on basis leg {i} is not text", { i: String(i) })));
       }
       /* R18 (D59): a bias application is judged on a derived leg as on any leg. */
-      biasAppliedFindings(label, leg, findings);
+      biasAppliedFindings(label, item, findings);
       continue;
     }
     const t = leg.target;
@@ -652,11 +737,12 @@ export function checkInquiryBasis(fm, findings, publishedRegistry, earnedRegistr
        second derivation of it here would be a second answer waiting to
        disagree. Null while the target is unusable, so the arm below stays
        silent rather than adding a second complaint about one broken leg. */
+    /** @type {string | null | undefined} */
     let targetType = null;
     if (typeof t !== 'string' || !BUNDLE_ID_RE.test(t)) {
       findings.push(f('C-2.8', 'error', localize("inquiry-grammar.grammar.basis_i_target_string_is_p", "basis leg {i} names '{String}', which is not a valid record reference", { i: String(i), String: String(String(t).slice(0, 40)) })));
     } else {
-      const tt = targetType = normalizeType(OBJECT_TYPES[t.split('-')[0]]);
+      const tt = targetType = normalizeType(OBJECT_TYPES[t.split('-')[0] ?? '']);
       /* R13 (K1447 (iii), T33-43): a held standard is a leg target, referenced like an information target and read
          as one by every other arm; its axis is judged below. */
       if (tt !== 'information' && tt !== 'inquiry' && tt !== 'standard') {
@@ -668,17 +754,17 @@ export function checkInquiryBasis(fm, findings, publishedRegistry, earnedRegistr
           [localize("inquiry-grammar.grammar.add_a_references_entry_for_p", "add a reference for '{t}'", { t: String(t) }), localize('inquiry-grammar.grammar.remove_the_basis_leg', 'remove the basis leg')]));
       }
     }
-    if (!BASIS_ROLES.includes(leg.role)) {
+    if (!listed(BASIS_ROLES, leg.role)) {
       findings.push(f('C-2.8', 'error', localize("inquiry-grammar.grammar.basis_i_role_role_is_2_p", "the role of basis leg {i} is '{role}', which is not one of: {BASIS_ROLES}", { i: String(i), role: words(leg.role), BASIS_ROLES: BASIS_ROLES.map(words).join(', ') })));
     }
     const graded = leg.grade !== undefined && leg.grade !== null;
-    if (graded && !BASIS_GRADES.includes(leg.grade)) {
+    if (graded && !listed(BASIS_GRADES, leg.grade)) {
       findings.push(f('C-2.8', 'error', localize("inquiry-grammar.grammar.basis_i_grade_grade_is_p", "the grade of basis leg {i} is '{grade}', which is not one of: {BASIS_GRADES} (an empty grade means undetermined, and is stated as such)", { i: String(i), grade: String(leg.grade), BASIS_GRADES: BASIS_GRADES.join(', ') })));
     }
-    if (leg.grade_axis !== undefined && leg.grade_axis !== null && !GRADE_AXES.includes(leg.grade_axis)) {
+    if (leg.grade_axis !== undefined && leg.grade_axis !== null && !listed(GRADE_AXES, leg.grade_axis)) {
       findings.push(f('C-2.8', 'error', localize("inquiry-grammar.grammar.basis_i_grade_axis_grade_p", "the grade axis of basis leg {i} is '{grade_axis}', which is not one of: {GRADE_AXES}", { i: String(i), grade_axis: String(leg.grade_axis), GRADE_AXES: GRADE_AXES.join(', ') })));
     }
-    if (leg.grade_source !== undefined && leg.grade_source !== null && !GRADE_SOURCES.includes(leg.grade_source)) {
+    if (leg.grade_source !== undefined && leg.grade_source !== null && !listed(GRADE_SOURCES, leg.grade_source)) {
       findings.push(f('C-2.8', 'error', localize("inquiry-grammar.grammar.basis_i_grade_source_grade_p", "the grade source of basis leg {i} is '{grade_source}', which is not one of: {GRADE_SOURCES}", { i: String(i), grade_source: String(leg.grade_source), GRADE_SOURCES: GRADE_SOURCES.join(', ') })));
     }
     /* R13: a standard's grade is the capture grade its captured text earns, and nothing else. A connection or
@@ -686,12 +772,12 @@ export function checkInquiryBasis(fm, findings, publishedRegistry, earnedRegistr
        then stay silent on the leg (a second complaint about one broken field helps nobody). */
     const standardAxis = targetType === 'standard' && standardLegFindings(`basis leg ${i}`, leg, findings);
     if (graded) {
-      if (!GRADE_AXES.includes(leg.grade_axis)) {
+      if (!listed(GRADE_AXES, leg.grade_axis)) {
         /* MK-2: the axes are LISTED from the vocabulary rather than typed as a
            pair, so a third one cannot leave this sentence naming two. */
         findings.push(f('C-2.8', 'error', localize("inquiry-grammar.grammar.basis_i_carries_a_grade_p", "basis leg {i} carries a grade with no grade axis: the axis is not derivable from the target, so a graded leg states which axis its grade is on ({GRADE_AXES})", { i: String(i), GRADE_AXES: GRADE_AXES.join(', ') })));
       }
-      if (!GRADE_SOURCES.includes(leg.grade_source)) {
+      if (!listed(GRADE_SOURCES, leg.grade_source)) {
         findings.push(f('C-2.8', 'error', localize("inquiry-grammar.grammar.basis_i_carries_a_grade_2_p", "basis leg {i} carries a grade with no grade source: a grade with no account of where it came from is an invented one ({GRADE_SOURCES})", { i: String(i), GRADE_SOURCES: GRADE_SOURCES.join(', ') })));
       }
     }
@@ -791,7 +877,7 @@ export function checkInquiryBasis(fm, findings, publishedRegistry, earnedRegistr
        been refused for exactly this since REC-14 (checkInheritedLeg below);
        this extends the same refusal to the two sources that can stand alone.
        An honestly undetermined leg states NO grade AND NO grade_source. */
-    if ((leg.grade_source === 'testimony' || EARNED_GRADE_SOURCES.includes(leg.grade_source)) && !graded) {
+    if ((leg.grade_source === 'testimony' || listed(EARNED_GRADE_SOURCES, leg.grade_source)) && !graded) {
       findings.push(f('C-2.8', 'error', localize("inquiry-grammar.grammar.basis_i_states_grade_source_p", "basis leg {i} states a grade source '{grade_source}' with no grade: a source is an account of where a grade came from, and there is no grade here to account for", { i: String(i), grade_source: String(leg.grade_source) }),
         [localize('inquiry-grammar.grammar.state_the_grade_this_source', 'state the grade this source produced'), localize("inquiry-grammar.grammar.or_drop_grade_source_an_p", "or drop the grade source — an undetermined leg states neither, and is read as present and not yet load-bearing")]));
     }
@@ -800,7 +886,7 @@ export function checkInquiryBasis(fm, findings, publishedRegistry, earnedRegistr
     }
     /* R18 (D59): the bias statements applied at this leg, their form only; it moves no grade, so the grade arms around
        it judge the leg's stated grade exactly as without it. */
-    biasAppliedFindings(label, leg, findings);
+    biasAppliedFindings(label, item, findings);
     /* REC-84 / IC-84 (1): THE EXTENT, at C-2.8 and through the ONE checker. The
        bundle-id target grammar above is KEPT exactly as it was — the leg still
        names a document or another question — and this adds WHICH PART of it.
@@ -808,7 +894,7 @@ export function checkInquiryBasis(fm, findings, publishedRegistry, earnedRegistr
        extent is a fact about the leg's own bytes and does not need the target to
        resolve, and a member who typed `extent_kind: pdf-pge` should be told so
        in the same pass rather than on the next one. */
-    checkLegExtentGrammar(leg, `basis leg ${i}`, 'C-2.8', findings);
+    checkLegExtentGrammar(item, `basis leg ${i}`, 'C-2.8', findings);
     /* MK-2: BEFORE checkEarnedLeg, so a capture letter on an authored
        observation is refused BY NAME as what it is, rather than as a generic
        undetermined capture — and checkEarnedLeg stays silent on that one case. */
@@ -868,12 +954,16 @@ export function checkInquiryBasis(fm, findings, publishedRegistry, earnedRegistr
  *
  *  Q14's contradiction case stays SEPARATE and UNDESIGNED: grounds AGREE on the
  *  conclusion, and two conclusions disagreeing is a different thing entirely.
- *  Nothing here should be read as modelling it. */
+ *  Nothing here should be read as modelling it.
+ *  @param {FrontMap | null | undefined} fm @param {readonly FrontValue[]} legs @param {Finding[]} findings
+ *  @returns {void} */
 function checkGrounds(fm, legs, findings) {
   const rows = fm?.grounds;
+  /** @type {Array<[number, string]>} */
   const labelled = [];        // [i, label] for every leg that names a ground
-  legs.forEach((leg, i) => {
-    if (!leg || typeof leg !== 'object') return;
+  legs.forEach((item, i) => {
+    if (!item || typeof item !== 'object') return;
+    const leg = fieldsOf(item);
     const g = leg.ground;
     /* R68 (K4194): a leg that cuts against is not a reason FOR the conclusion, so it never belongs to a ground and the
        totality below counts the other legs only. Naming one in a ground is its own finding. */
@@ -904,7 +994,7 @@ function checkGrounds(fm, legs, findings) {
     findings.push(f('C-2.8', 'error', localize('inquiry-grammar.grammar.grounds_is_not_an_array', 'grounds is not an array')));
     return;
   }
-  const declared = new Map();          // label -> row index
+  const declared = new Map(/** @type {Array<[string, number]>} */ ([]));          // label -> row index
   rows.forEach((r, i) => {
     if (!r || typeof r !== 'object' || Array.isArray(r)) {
       findings.push(f('C-2.8', 'error', localize("inquiry-grammar.grammar.grounds_i_is_not_an_p", "grounds row {i} is not an object", { i: String(i) })));
@@ -1059,14 +1149,18 @@ function checkGrounds(fm, legs, findings) {
  *  capture not applicable a refused connection grade would leave the leg
  *  invisible to the bar. This module's R4 test of a connection grade on an
  *  observation (`test/m/inquiry-grammar/grammar.test.mjs`) proves it. */
+/** @param {FrontMap} leg @param {number} i @param {boolean} graded @param {string | null | undefined} targetType
+ *  @param {unknown} registry @param {Finding[]} findings @returns {void} */
 function checkTestimonyLeg(leg, i, graded, targetType, registry, findings) {
   if (!graded) return;
   const target = typeof leg.target === 'string' ? leg.target : null;
-  const observation = registry && registry.earned && registry.earned.testimony && target
-    ? registry.earned.testimony[target] || null : null;
+  const earnedAll = registry ? membersOf(registry).earned : null;
+  const testimony = earnedAll ? membersOf(earnedAll).testimony : null;
+  const observation = testimony && target ? membersOf(testimony)[target] || null : null;
+  const obs = membersOf(observation);
   if (leg.grade_axis === 'capture' && targetType === 'information' && observation) {
-    findings.push(f('C-2.8', 'error', localize("inquiry-grammar.grammar.basis_i_states_a_capture_3_p", "basis leg {i} states a capture grade of {grade} for {target}, which is a member's authored observation: the capture axis measures the act of reading a document in, and nobody read these words in from anywhere — they are the member's own. Its grade is testimony, {grade_2}, on the testimony axis, and its capture axis is not applicable", { i: String(i), grade: String(leg.grade), target: String(target), grade_2: String(observation.grade) }),
-      [localize("inquiry-grammar.grammar.grade_basis_i_on_the_2_p", "grade basis leg {i} on the testimony axis: grade axis testimony, grade {grade}, grade source testimony", { i: String(i), grade: String(observation.grade) }),
+    findings.push(f('C-2.8', 'error', localize("inquiry-grammar.grammar.basis_i_states_a_capture_3_p", "basis leg {i} states a capture grade of {grade} for {target}, which is a member's authored observation: the capture axis measures the act of reading a document in, and nobody read these words in from anywhere — they are the member's own. Its grade is testimony, {grade_2}, on the testimony axis, and its capture axis is not applicable", { i: String(i), grade: String(leg.grade), target: String(target), grade_2: String(obs.grade) }),
+      [localize("inquiry-grammar.grammar.grade_basis_i_on_the_2_p", "grade basis leg {i} on the testimony axis: grade axis testimony, grade {grade}, grade source testimony", { i: String(i), grade: String(obs.grade) }),
        localize("inquiry-grammar.grammar.or_state_no_grade_on_p", "or state no grade on basis leg {i} — the leg stays in the basis, present and not yet load-bearing", { i: String(i) })],
       'testimony-leg-capture-graded'));
     return;
@@ -1106,16 +1200,18 @@ function checkTestimonyLeg(leg, i, graded, targetType, registry, findings) {
      answer rather than against the constant alone, so the registry is the one
      authority for what a target earns on this axis and the arm that lets an
      attestation move it is caught at the write. */
-  if (leg.grade !== observation.grade) {
-    findings.push(f('C-2.8', 'error', localize("inquiry-grammar.grammar.basis_i_states_a_testimony_6_p", "basis leg {i} states a testimony grade of {grade} for {target}, but the record holds {grade_2} for it. {v1}", { i: String(i), grade: String(leg.grade), target: String(target), grade_2: String(observation.grade), v1: String(observation.why ?? '') }).trimEnd(),
-      [localize("inquiry-grammar.grammar.state_grade_grade_on_basis_p", "state grade {grade} on basis leg {i}", { grade: String(observation.grade), i: String(i) })],
+  if (leg.grade !== obs.grade) {
+    findings.push(f('C-2.8', 'error', localize("inquiry-grammar.grammar.basis_i_states_a_testimony_6_p", "basis leg {i} states a testimony grade of {grade} for {target}, but the record holds {grade_2} for it. {v1}", { i: String(i), grade: String(leg.grade), target: String(target), grade_2: String(obs.grade), v1: String(obs.why ?? '') }).trimEnd(),
+      [localize("inquiry-grammar.grammar.state_grade_grade_on_basis_p", "state grade {grade} on basis leg {i}", { grade: String(obs.grade), i: String(i) })],
       'testimony-grade-unearned'));
   }
 }
 
+/** @param {FrontMap} leg @param {number} i @param {boolean} graded @param {string | null | undefined} targetType
+ *  @param {unknown} registry @param {Finding[]} findings @returns {void} */
 function checkEarnedLeg(leg, i, graded, targetType, registry, findings) {
   const src = leg.grade_source;
-  if (!EARNED_GRADE_SOURCES.includes(src)) return;
+  if (typeof src !== 'string' || !EARNED_GRADE_SOURCES.includes(src)) return;
   /* The no-grade case already produced its own finding in the loop above; a
      second complaint about one broken leg helps nobody. */
   if (!graded) return;
@@ -1125,7 +1221,10 @@ function checkEarnedLeg(leg, i, graded, targetType, registry, findings) {
        localize('inquiry-grammar.grammar.or_state_the_grade_as', 'or state the grade as testimony (grade D, with an author and a date) if it is a member\'s account')]));
     return;
   }
-  const wantAxis = EARNED_SOURCE_AXIS[src];
+  const reg = membersOf(registry);
+  /* the axis `src` is a source for, read by its name: EARNED_GRADE_SOURCES are the two the table pairs */
+  const wantAxis = src === 'resolution' ? EARNED_SOURCE_AXIS.resolution
+    : src === 'capture' ? EARNED_SOURCE_AXIS.capture : undefined;
   /* REC-31's arm already refuses a capture-axis grade on an inquiry leg and says
      it better (the axis has no referent, which is the deeper fault). Silent here
      rather than adding a second complaint about one broken leg — the same
@@ -1147,14 +1246,16 @@ function checkEarnedLeg(leg, i, graded, targetType, registry, findings) {
        localize("inquiry-grammar.grammar.or_if_the_target_is_p", "or, if the target is a published case, inherit its frozen connection grade (grade source: inherited)")]));
     return;
   }
-  if (src === 'resolution' && !registry.subject_entity) {
+  if (src === 'resolution' && !reg.subject_entity) {
     findings.push(f('C-2.8', 'error', localize("inquiry-grammar.grammar.basis_i_claims_an_earned_2_p", "basis leg {i} claims an EARNED resolution grade, but this inquiry names no subject entity: an earned connection grade is the strongest resolution of the target's captures to the inquiry's subject, and with no subject named there is nothing to have resolved to", { i: String(i) }),
       [localize("inquiry-grammar.grammar.add_subject_entity_ent_yyyy_p", "add a subject entity: the registry entry this inquiry is about"),
        localize("inquiry-grammar.grammar.or_state_no_grade_at_p", "or state no grade at all — an inquiry with no subject entity has no A/B/C available to it, and that is honest")]));
     return;
   }
-  const earned = registry.earned && registry.earned[wantAxis]
-    ? registry.earned[wantAxis][leg.target] : null;
+  const earnedAll = reg.earned;
+  const onAxis = earnedAll ? membersOf(earnedAll)[String(wantAxis)] : undefined;
+  const earned = earnedAll && onAxis ? membersOf(onAxis)[String(leg.target)] : null;
+  const e = membersOf(earned);
   /* REC-88 / D-349 · THE UNDETERMINED BOUND, AND IT IS A DIFFERENT FACT FROM AN
      ABSENT ENTRY — which is why it is judged BEFORE the branch below.
      *
@@ -1186,17 +1287,17 @@ function checkEarnedLeg(leg, i, graded, targetType, registry, findings) {
      which axis its grade belongs on. Silent here, for the one cause and only
      for it — the MK-1 repair list this branch used to carry for it (no
      transcription to measure) moved with the refusal. */
-  if (earned && earned.undetermined_because === 'CAPTURE_AXIS_AUTHORED') return;
-  if (earned && earned.mode === 'ceiling' && earned.grade == null) {
-    findings.push(f('C-2.8', 'error', localize("inquiry-grammar.grammar.basis_i_states_an_earned_p", "basis leg {i} states an EARNED capture grade of {grade} for {target}, but what that document's capture can support is UNDETERMINED, not {grade_2}. {v1}", { i: String(i), grade: String(leg.grade), target: String(leg.target), grade_2: String(leg.grade), v1: String(earned.why ?? '') }),
+  if (earned && e.undetermined_because === 'CAPTURE_AXIS_AUTHORED') return;
+  if (earned && e.mode === 'ceiling' && e.grade == null) {
+    findings.push(f('C-2.8', 'error', localize("inquiry-grammar.grammar.basis_i_states_an_earned_p", "basis leg {i} states an EARNED capture grade of {grade} for {target}, but what that document's capture can support is UNDETERMINED, not {grade_2}. {v1}", { i: String(i), grade: String(leg.grade), target: String(leg.target), grade_2: String(leg.grade), v1: String(e.why ?? '') }),
       [localize("inquiry-grammar.grammar.state_no_capture_grade_on_p", "state NO capture grade on basis leg {i} — an undetermined axis is stated, not filled in, and the leg stays in the basis naming what it rests on", { i: String(i) }),
        localize('inquiry-grammar.grammar.or_have_the_transcription_measured', 'or have the transcription measured (the MEASUREMENTS ledger, per engine, per version) and state the letter the record then earns'),
        localize('inquiry-grammar.grammar.or_state_this_leg_as', 'or state this leg as testimony (grade D, with an author and a date) if it is a member\'s own account')]));
     return;
   }
-  if (!earned || !earned.grade) {
+  if (!earned || !e.grade) {
     findings.push(f('C-2.8', 'error', src === 'resolution'
-      ? localize("inquiry-grammar.grammar.basis_i_states_an_earned_2_p", "basis leg {i} states an EARNED resolution grade of {grade} for {target}, but the record holds no A/B/C resolution of that document to {subject_entity}: nothing was earned here. The recogniser never mints a D, so a document known to concern the subject only by a member's testimony earns nothing either — that leg is testimony and says so", { i: String(i), grade: String(leg.grade), target: String(leg.target), subject_entity: String(registry.subject_entity) })
+      ? localize("inquiry-grammar.grammar.basis_i_states_an_earned_2_p", "basis leg {i} states an EARNED resolution grade of {grade} for {target}, but the record holds no A/B/C resolution of that document to {subject_entity}: nothing was earned here. The recogniser never mints a D, so a document known to concern the subject only by a member's testimony earns nothing either — that leg is testimony and says so", { i: String(i), grade: String(leg.grade), target: String(leg.target), subject_entity: String(reg.subject_entity) })
       : localize("inquiry-grammar.grammar.basis_i_states_an_earned_3_p", "basis leg {i} states an EARNED capture grade of {grade} for {target}, but the record holds no registered capture for that document: there are no bytes here whose arrival this grade could be measuring", { i: String(i), grade: String(leg.grade), target: String(leg.target) }),
       src === 'resolution'
         ? [localize("inquiry-grammar.grammar.resolve_the_document_to_the_p", "resolve the document to the subject with the resolve act, then state the grade it earned"),
@@ -1228,19 +1329,19 @@ function checkEarnedLeg(leg, i, graded, targetType, registry, findings) {
      * so the very same line now refuses a B on a document this plane OCR'd at
      * C. That is the point: the rule was always "no leg may claim more than the
      * record can earn", and what moved is what the record admits it can earn.
-     * `earned.why` carries the reason and is composed where the bound is
+     * `e.why` carries the reason and is composed where the bound is
      * computed, so the sentence a member reads names the engine's measured
      * fidelity rather than this file guessing at it. */
-  if (earned.mode === 'ceiling') {
-    if (BASIS_GRADES.indexOf(leg.grade) < BASIS_GRADES.indexOf(earned.grade)) {
-      findings.push(f('C-2.8', 'error', localize("inquiry-grammar.grammar.basis_i_states_a_capture_4_p", "basis leg {i} states a capture grade of {grade} for {target}, which is stronger than the {grade_2} the record can earn for it. {why} {v1}", { i: String(i), grade: String(leg.grade), target: String(leg.target), grade_2: String(earned.grade), why: String(earned.why), v1: String(earned.ceiling ?? '') }),
-        [localize("inquiry-grammar.grammar.state_grade_grade_or_weaker_p", "state grade {grade} or weaker on basis leg {i} — the earned-basis check answers what each target earns before you write it", { grade: String(earned.grade), i: String(i) })]));
+  if (e.mode === 'ceiling') {
+    if (gradeRank(leg.grade) < gradeRank(e.grade)) {
+      findings.push(f('C-2.8', 'error', localize("inquiry-grammar.grammar.basis_i_states_a_capture_4_p", "basis leg {i} states a capture grade of {grade} for {target}, which is stronger than the {grade_2} the record can earn for it. {why} {v1}", { i: String(i), grade: String(leg.grade), target: String(leg.target), grade_2: String(e.grade), why: String(e.why), v1: String(e.ceiling ?? '') }),
+        [localize("inquiry-grammar.grammar.state_grade_grade_or_weaker_p", "state grade {grade} or weaker on basis leg {i} — the earned-basis check answers what each target earns before you write it", { grade: String(e.grade), i: String(i) })]));
     }
     return;
   }
-  if (earned.grade !== leg.grade) {
-    findings.push(f('C-2.8', 'error', localize("inquiry-grammar.grammar.basis_i_states_an_earned_4_p", "basis leg {i} states an EARNED {wantAxis} grade of {grade} for {target}, but the record earns {grade_2}: an earned grade is computed by the record and a caller does not hand it to us in either direction. {why}", { i: String(i), wantAxis: String(wantAxis), grade: String(leg.grade), target: String(leg.target), grade_2: String(earned.grade), why: String(earned.why) }),
-      [localize("inquiry-grammar.grammar.state_grade_grade_on_basis_2_p", "state grade {grade} on basis leg {i} — the earned-basis check answers what each target earns before you write it", { grade: String(earned.grade), i: String(i) })]));
+  if (e.grade !== leg.grade) {
+    findings.push(f('C-2.8', 'error', localize("inquiry-grammar.grammar.basis_i_states_an_earned_4_p", "basis leg {i} states an EARNED {wantAxis} grade of {grade} for {target}, but the record earns {grade_2}: an earned grade is computed by the record and a caller does not hand it to us in either direction. {why}", { i: String(i), wantAxis: String(wantAxis), grade: String(leg.grade), target: String(leg.target), grade_2: String(e.grade), why: String(e.why) }),
+      [localize("inquiry-grammar.grammar.state_grade_grade_on_basis_2_p", "state grade {grade} on basis leg {i} — the earned-basis check answers what each target earns before you write it", { grade: String(e.grade), i: String(i) })]));
   }
 }
 
@@ -1269,6 +1370,8 @@ function checkEarnedLeg(leg, i, graded, targetType, registry, findings) {
  *  citing edition 1 when edition 2 appears; REC-17's re-evaluation obligation
  *  surfaces the newer edition and the MEMBER decides. Nothing recomputes a
  *  strength on their behalf, because the strength was not changed for them. */
+/** @param {FrontMap} leg @param {number} i @param {boolean} graded @param {unknown} registry @param {Finding[]} findings
+ *  @returns {void} */
 function checkInheritedLeg(leg, i, graded, registry, findings) {
   const target = typeof leg.target === 'string' ? leg.target : null;
   /* D-598 (BOB #34, 2026-09-25 03:00Z; BIO_Publication_v0_1.md §3 rule 5): THE RULE IS OVER PUBLISHED
@@ -1278,8 +1381,9 @@ function checkInheritedLeg(leg, i, graded, registry, findings) {
      published evidence ungradeable, the record claiming LESS than it can support. An entry with NO
      object_type (a registry built before the key, or a caller's) is held to the inquiry rule: undetermined
      is not evidence. */
-  const entry = registry && target ? registry[target] : null;
-  const pub = entry && (entry.object_type == null || entry.object_type === 'inquiry') ? entry : null;
+  const entry = registry && target ? membersOf(registry)[target] : null;
+  const en = membersOf(entry);
+  const pub = entry && (en.object_type == null || en.object_type === 'inquiry') ? en : null;
   if (leg.grade_source === 'inherited' && !pub) {
     findings.push(f('C-2.8', 'error', localize("inquiry-grammar.grammar.basis_i_states_grade_source_4_p", "basis leg {i} states grade source 'inherited' but its target {v1}: a grade is inherited from a case the team SIGNED, at a stated edition, and from nothing else", { i: String(i), v1: String(registry ? localize('inquiry-grammar.grammar.is_not_a_published_case', 'is not a published case') : localize('inquiry-grammar.grammar.cannot_be_checked_against_the', 'cannot be checked against the published record here')) }),
       [localize('inquiry-grammar.grammar.cite_a_published_case_and', 'cite a published case and name its edition'), localize('inquiry-grammar.grammar.or_state_where_this_grade_2', 'or state where this grade actually came from')]));
@@ -1306,25 +1410,27 @@ function checkInheritedLeg(leg, i, graded, registry, findings) {
       [localize("inquiry-grammar.grammar.add_target_edition_to_basis_p", "add the target edition to basis leg {i}", { i: String(i) })]));
     return;
   }
-  const frozen = pub.editions ? pub.editions[String(ed)] : null;
+  const editions = pub.editions;
+  const frozen = editions ? membersOf(editions)[String(ed)] : null;
   if (!frozen) {
-    findings.push(f('C-21.2', 'error', localize("inquiry-grammar.grammar.basis_i_names_edition_ed_p", "basis leg {i} names edition {ed} of {target}, which is not in the published record (published editions: {v1})", { i: String(i), ed: String(ed), target: String(target), v1: String(pub.editions ? Object.keys(pub.editions).join(', ') || 'none' : 'none') })));
+    findings.push(f('C-21.2', 'error', localize("inquiry-grammar.grammar.basis_i_names_edition_ed_p", "basis leg {i} names edition {ed} of {target}, which is not in the published record (published editions: {v1})", { i: String(i), ed: String(ed), target: String(target), v1: String(editions ? Object.keys(editions).join(', ') || 'none' : 'none') })));
     return;
   }
   const axis = leg.grade_axis;
   /* MK-2: every axis in the vocabulary, not a typed pair — a testimony axis a
      published case froze is inherited on the same per-axis rule, and one an
      older edition never froze reads ABSENT below rather than passing. */
-  if (!GRADE_AXES.includes(axis)) return;   // C-2.8 named it already
-  const on = frozen[axis];
-  if (!on || on.state !== 'graded') {
-    findings.push(f('C-21.2', 'error', localize("inquiry-grammar.grammar.basis_i_inherits_axis_grade_p", "basis leg {i} inherits {axis} grade {grade} from {target} edition {ed}, whose {axis_2} axis is {v1}: {v2}", { i: String(i), axis: String(axis), grade: String(leg.grade), target: String(target), ed: String(ed), axis_2: String(axis), v1: String(on ? on.state.toUpperCase() : 'ABSENT'), v2: String(on && on.state === 'unrated' ? localize('inquiry-grammar.grammar.nothing_on_that_axis_was', 'nothing on that axis was ever established there, so a grade taken from it would be invented outright') : localize('inquiry-grammar.grammar.what_lies_beneath_is_unknown', 'what lies beneath is unknown rather than absent, so a grade taken from it would be a claim about material nobody has seen')) }),
+  if (typeof axis !== 'string' || !GRADE_AXES.includes(axis)) return;   // C-2.8 named it already
+  const on = membersOf(frozen)[axis];
+  const o = membersOf(on);
+  if (!on || o.state !== 'graded') {
+    findings.push(f('C-21.2', 'error', localize("inquiry-grammar.grammar.basis_i_inherits_axis_grade_p", "basis leg {i} inherits {axis} grade {grade} from {target} edition {ed}, whose {axis_2} axis is {v1}: {v2}", { i: String(i), axis: String(axis), grade: String(leg.grade), target: String(target), ed: String(ed), axis_2: String(axis), v1: String(on ? upperOf(o.state) : 'ABSENT'), v2: String(on && o.state === 'unrated' ? localize('inquiry-grammar.grammar.nothing_on_that_axis_was', 'nothing on that axis was ever established there, so a grade taken from it would be invented outright') : localize('inquiry-grammar.grammar.what_lies_beneath_is_unknown', 'what lies beneath is unknown rather than absent, so a grade taken from it would be a claim about material nobody has seen')) }),
       [localize("inquiry-grammar.grammar.state_no_grade_on_basis_p", "state no grade on basis leg {i} — undetermined, stated, is the honest answer", { i: String(i) })]));
     return;
   }
-  if (BASIS_GRADES.indexOf(leg.grade) < BASIS_GRADES.indexOf(on.grade)) {
-    findings.push(f('C-21.2', 'error', localize("inquiry-grammar.grammar.basis_i_inherits_axis_grade_2_p", "basis leg {i} inherits {axis} grade {grade} from {target} edition {ed}, whose frozen {axis_2} strength is {grade_2}: a case built on a case cannot be stronger than the case beneath it, and the comparison is per axis — this leg's {axis_3} grade against that edition's {axis_4} grade, never against a composed letter", { i: String(i), axis: String(axis), grade: String(leg.grade), target: String(target), ed: String(ed), axis_2: String(axis), grade_2: String(on.grade), axis_3: String(axis), axis_4: String(axis) }),
-      [localize("inquiry-grammar.grammar.set_basis_i_grade_to_p", "set the grade on basis leg {i} to {grade}, the frozen {axis} strength of that edition", { i: String(i), grade: String(on.grade), axis: String(axis) })]));
+  if (gradeRank(leg.grade) < gradeRank(o.grade)) {
+    findings.push(f('C-21.2', 'error', localize("inquiry-grammar.grammar.basis_i_inherits_axis_grade_2_p", "basis leg {i} inherits {axis} grade {grade} from {target} edition {ed}, whose frozen {axis_2} strength is {grade_2}: a case built on a case cannot be stronger than the case beneath it, and the comparison is per axis — this leg's {axis_3} grade against that edition's {axis_4} grade, never against a composed letter", { i: String(i), axis: String(axis), grade: String(leg.grade), target: String(target), ed: String(ed), axis_2: String(axis), grade_2: String(o.grade), axis_3: String(axis), axis_4: String(axis) }),
+      [localize("inquiry-grammar.grammar.set_basis_i_grade_to_p", "set the grade on basis leg {i} to {grade}, the frozen {axis} strength of that edition", { i: String(i), grade: String(o.grade), axis: String(axis) })]));
   }
 }
 
@@ -1335,14 +1441,20 @@ function checkInheritedLeg(leg, i, graded, registry, findings) {
  *  fields a leg can name a referent through — the target and the REC-82 content
  *  id — because a lead cited through the second is still a lead cited. Returns
  *  true when it pushed a finding, so the caller skips its own target complaint
- *  about the same leg rather than answering twice with the wrong name. */
+ *  about the same leg rather than answering twice with the wrong name.
+ *  @param {string} label the leg as a member reads it, in the sentence
+ *  @param {FrontValue | undefined} leg the leg, read for `target` and `content_id`
+ *  @param {Finding[]} findings pushed to in place
+ *  @returns {boolean} true when it pushed a finding */
 export function leadLegFindings(label, leg, findings) {
-  const l = leg && typeof leg === 'object' ? leg : {};
+  const l = fieldsOf(leg);
   /* The family helper, by name: DEC-49's guard judges `refusal("CODE"` at the site. */
+  /** @param {'LEAD_NOT_EVIDENCE'} code @param {string} message @param {string[]} repairs @returns {Finding} */
   const refusal = (code, message, repairs) => f(LEAD_CHECKS[code].check, 'error', message, repairs, code);
   /* DEC-49 REGION is-lead-not-evidence */
   for (const field of ['target', 'content_id']) {
-    const v = typeof l[field] === 'string' ? l[field].trim() : '';
+    const named = l[field];
+    const v = typeof named === 'string' ? named.trim() : '';
     if (v && LEAD_ID_RE.test(v)) {
       findings.push(refusal("LEAD_NOT_EVIDENCE",
         localize("inquiry-grammar.grammar.label_field_v_is_a_p", "the {field} on {label} ('{v}') is a LEAD, and a lead is never evidence: it says where to look, not what was found, so no leg can rest on it", { label: String(label), field: words(field), v: String(v) }),
@@ -1377,35 +1489,47 @@ const BUNDLE_BODY = BUNDLE_ID_RE.source.replace(/^\^/, '').replace(/\$$/, '');
 /** R11: exactly `imported:<import>/<finding>`; capture 1 is the import, the last capture the finding. */
 export const IMPORTED_FINDING_RE = new RegExp(`^imported:(${IMPORT_ID})/(${BUNDLE_BODY})$`);
 
-/** R11: `{import, finding}` for a ref, else null. Never throws. */
+/** R11: `{import, finding}` for a ref, else null. Never throws.
+ *  @param {unknown} s @returns {ImportedFindingRef | null} */
 export function parseImportedFindingRef(s) {
   if (typeof s !== 'string') return null;
   const m = IMPORTED_FINDING_RE.exec(s);
-  return m ? { import: m[1], finding: m[2] } : null;
+  /* both groups take part in every match, so neither is ever absent */
+  return m ? { import: m[1] ?? '', finding: m[2] ?? '' } : null;
 }
 
 /** R11: the ref spelled from its two parts, or null when they would not spell one IMPORTED_FINDING_RE matches, so
- *  nothing this spells is a ref the grammar refuses. Never throws. */
+ *  nothing this spells is a ref the grammar refuses. Never throws.
+ *  @param {unknown} importId @param {unknown} finding @returns {string | null} */
 export function importedFindingRef(importId, finding) {
   if (typeof importId !== 'string' || typeof finding !== 'string') return null;
   const s = `imported:${importId}/${finding}`;
   return IMPORTED_FINDING_RE.test(s) ? s : null;
 }
 
+/** @param {unknown} v @returns {boolean} */
 const isRef = (v) => typeof v === 'string' && IMPORTED_FINDING_RE.test(v.trim());
+/** @param {unknown} v @returns {boolean} */
 const carries = (v) => v !== undefined && v !== null && v !== '';
 
 /** R11: the leg arm. A leg whose target is a ref gains one C-21.3 error, IMPORTED_LEG_MALFORMED, for each departure,
  *  naming the leg and the field, and the answer is true; any other leg (a non-object read as an empty one) gains
  *  nothing and the answer is false, so the caller runs its own target arm. `checkId` lets a leg grammar at another
- *  grain relabel the rule, as checkLegExtentGrammar does; the code travels. Pure; never throws. */
+ *  grain relabel the rule, as checkLegExtentGrammar does; the code travels. Pure; never throws.
+ *  @param {string} label the leg as a member reads it, in the sentence
+ *  @param {FrontValue | undefined} leg the leg
+ *  @param {Finding[]} findings pushed to in place
+ *  @param {string} [checkId] the leg grammar's rule; absent is C-21.3
+ *  @returns {boolean} true when the leg's target is a ref */
 export function importedLegFindings(label, leg, findings, checkId = INQUIRY_GRAMMAR_CHECKS.IMPORTED_LEG_MALFORMED.check) {
-  const l = leg && typeof leg === 'object' ? leg : {};
-  if (!isRef(l.target)) return false;
-  const ref = l.target.trim();
+  const l = fieldsOf(leg);
+  const target = l.target;
+  if (typeof target !== 'string' || !isRef(target)) return false;
+  const ref = target.trim();
+  /** @param {string} message @param {string[]} repairs @returns {Finding} */
   const refusal = (message, repairs) => importedRefusal(checkId, message, repairs);
   const ed = l.target_edition;
-  if (!Number.isInteger(ed) || ed < 1) {
+  if (typeof ed !== 'number' || !Number.isInteger(ed) || ed < 1) {
     findings.push(refusal(localize("inquiry-grammar.grammar.label_target_edition_string_does_p", "the target edition on {label} ('{String}') does not name an edition of {ref}: a leg on another team's finding names the one edition it rests on, a positive whole number, because each edition is a separate document with its own published grades", { label: String(label), String: String(String(ed).slice(0, 40)), ref: String(ref) }),
       [localize("inquiry-grammar.grammar.set_label_target_edition_to_p", "set the target edition on {label} to the edition this team accepted", { label: String(label) })]));
   }
@@ -1431,9 +1555,11 @@ export function importedLegFindings(label, leg, findings, checkId = INQUIRY_GRAM
 }
 
 /** R11: the one site the code IMPORTED_LEG_MALFORMED is minted, for the leg arm and the references arm alike: the rule
- *  (`checkId`) is the caller's, the code and its row this module's. */
+ *  (`checkId`) is the caller's, the code and its row this module's.
+ *  @param {string} checkId @param {string} message @param {string[]} repairs @returns {Finding} */
 function importedRefusal(checkId, message, repairs) {
   /* The family helper, by name: DEC-49's guard judges `refusal("CODE"` at the site. */
+  /** @param {'IMPORTED_LEG_MALFORMED'} code @returns {Finding} */
   const refusal = (code) => f(checkId, 'error', message, repairs, code);
   /* DEC-49 REGION is-imported-leg-form */
   return refusal("IMPORTED_LEG_MALFORMED");
@@ -1441,13 +1567,14 @@ function importedRefusal(checkId, message, repairs) {
 }
 
 /** R11: each references[] entry naming a ref is one C-21.3 error. Such a leg is not a reference (C-6.3 does not ask
- *  it), so an entry naming one would make the published graph claim an edge into another group's case. */
+ *  it), so an entry naming one would make the published graph claim an edge into another group's case.
+ *  @param {FrontMap | null | undefined} fm @param {Finding[]} findings @returns {void} */
 function importedReferenceFindings(fm, findings) {
   const refs = Array.isArray(fm?.references) ? fm.references : [];
   refs.forEach((r, i) => {
-    if (!r || typeof r !== 'object' || !isRef(r.target)) return;
+    if (!r || typeof r !== 'object' || Array.isArray(r) || !isRef(r.target)) return;
     findings.push(importedRefusal(INQUIRY_GRAMMAR_CHECKS.IMPORTED_LEG_MALFORMED.check,
-      localize("inquiry-grammar.grammar.references_i_target_names_another_p", "reference {i} names another team's finding ({target}): a leg on it is not a reference, so the references do not list it", { i: String(i), target: String(r.target.trim()) }),
+      localize("inquiry-grammar.grammar.references_i_target_names_another_p", "reference {i} names another team's finding ({target}): a leg on it is not a reference, so the references do not list it", { i: String(i), target: String(String(r.target).trim()) }),
       [localize("inquiry-grammar.grammar.remove_references_i_the_basis_p", "remove reference {i}; the basis leg alone names that finding", { i: String(i) })]));
   });
 }
@@ -1475,13 +1602,18 @@ function importedReferenceFindings(fm, findings) {
 /** R13: a leg on a held standard. A `target_portion` that is not a portion path (`standards.isPortionPath`, its R31,
  *  never spelled here; N583) is one C-2.8 error. A `connection` or
  *  `testimony` axis, or a `hunch` source, is one C-2.8 error STANDARD_LEG_AXIS naming the leg, and the answer is true
- *  (the caller keeps its grade arms silent on that leg); otherwise false. Pure; never throws. */
+ *  (the caller keeps its grade arms silent on that leg); otherwise false. Pure; never throws.
+ *  @param {string} label the leg as a member reads it, in the sentence
+ *  @param {FrontMap} leg the leg
+ *  @param {Finding[]} findings pushed to in place
+ *  @returns {boolean} */
 export function standardLegFindings(label, leg, findings) {
   const p = leg.target_portion;
   if (carries(p) && !isPortionPath(p)) {
     findings.push(f('C-2.8', 'error', localize("inquiry-grammar.grammar.label_target_portion_string_is_p", "the target portion on {label} ('{String}') is not a portion path: it names a section within the standard's instrument, as text of at most {PORTION_PATH_MAX} characters", { label: String(label), String: String(String(p).slice(0, 40)), PORTION_PATH_MAX: String(PORTION_PATH_MAX) }),
       [localize('inquiry-grammar.grammar.name_the_portions_path_on', 'name the portion\'s path on {label}', { label: String(label) }), localize("inquiry-grammar.grammar.or_drop_target_portion_the_p", "or drop the target portion — the leg then rests on the whole standard")]));
   }
+  /** @type {string[]} */
   const wrong = [];
   if (leg.grade_axis === 'connection' || leg.grade_axis === 'testimony') wrong.push(localize('inquiry-grammar.grammar.a_grade_axis_axis', 'a {grade_axis} axis', { grade_axis: String(leg.grade_axis) }));
   if (leg.grade_source === 'hunch') wrong.push(localize('inquiry-grammar.grammar.a_hunch', 'a hunch'));
@@ -1492,9 +1624,10 @@ export function standardLegFindings(label, leg, findings) {
   return true;
 }
 
-/** R16: the one site STANDARD_LEG_AXIS is minted. */
+/** R16: the one site STANDARD_LEG_AXIS is minted. @param {string} message @param {string[]} repairs @returns {Finding} */
 function standardLegRefusal(message, repairs) {
   /* The family helper, by name: DEC-49's guard judges `refusal("CODE"` at the site. */
+  /** @param {'STANDARD_LEG_AXIS'} code @returns {Finding} */
   const refusal = (code) => f(INQUIRY_GRAMMAR_CHECKS[code].check, 'error', message, repairs, code);
   /* DEC-49 REGION is-standard-leg-axis */
   return refusal("STANDARD_LEG_AXIS");
@@ -1504,7 +1637,9 @@ function standardLegRefusal(message, repairs) {
 /* The fields a derived leg (R14, R15, R17) states none of, in the order a departure is named: its grade, then its part. */
 const DERIVED_LEG_GRADE = ['grade', 'grade_axis', 'grade_source'];
 
-/** R14, R15, R17: one departure each for a grade field, a content id, an extent and an extent capture on a derived leg. */
+/** R14, R15, R17: one departure each for a grade field, a content id, an extent and an extent capture on a derived leg.
+ *  @param {string} label @param {FrontMap} l @param {string} what @param {string} why
+ *  @param {(message: string, repairs: string[]) => void} refusal @returns {void} */
 function derivedLegDepartures(label, l, what, why, refusal) {
   for (const field of DERIVED_LEG_GRADE) {
     if (carries(l[field])) {
@@ -1526,14 +1661,18 @@ function derivedLegDepartures(label, l, what, why, refusal) {
   }
 }
 
-/** R14: exactly a calculation's id, `record-grammar`'s `ID_TABLE` form for `CALC`. */
-export const CALCULATION_REF_RE = idPattern('CALC');
+/** R14: exactly a calculation's id, `record-grammar`'s `ID_TABLE` form for `CALC`. @type {RegExp} */
+export const CALCULATION_REF_RE = patternFor('CALC');
 
 /** R14: a leg whose target is a calculation's id gains one C-2.8 error CALCULATION_LEG_MALFORMED per departure (a
  *  grade, axis or source; a content id, extent or extent capture), naming the field, and the answer is true; any other
- *  leg (a non-object read as an empty one) gains nothing and the answer is false. Pure; never throws. */
+ *  leg (a non-object read as an empty one) gains nothing and the answer is false. Pure; never throws.
+ *  @param {string} label the leg as a member reads it, in the sentence
+ *  @param {FrontValue | undefined} leg the leg
+ *  @param {Finding[]} findings pushed to in place
+ *  @returns {boolean} true when the leg's target is a calculation's id */
 export function calculationLegFindings(label, leg, findings) {
-  const l = leg && typeof leg === 'object' ? leg : {};
+  const l = fieldsOf(leg);
   if (typeof l.target !== 'string' || !CALCULATION_REF_RE.test(l.target)) return false;
   derivedLegDepartures(label, l, localize('inquiry-grammar.grammar.the_calculation_target', 'the calculation {target}', { target: String(l.target) }),
     localize('inquiry-grammar.grammar.its_grades_are_derived_from', 'its grades are derived from the inputs it reads, the weakest input\'s capture capped by its derivation'),
@@ -1541,16 +1680,18 @@ export function calculationLegFindings(label, leg, findings) {
   return true;
 }
 
-/** R16: the one site CALCULATION_LEG_MALFORMED is minted. */
+/** R16: the one site CALCULATION_LEG_MALFORMED is minted. @param {string} message @param {string[]} repairs
+ *  @returns {Finding} */
 function calculationLegRefusal(message, repairs) {
   /* The family helper, by name: DEC-49's guard judges `refusal("CODE"` at the site. */
+  /** @param {'CALCULATION_LEG_MALFORMED'} code @returns {Finding} */
   const refusal = (code) => f(INQUIRY_GRAMMAR_CHECKS[code].check, 'error', message, repairs, code);
   /* DEC-49 REGION is-calculation-leg-form */
   return refusal("CALCULATION_LEG_MALFORMED");
   /* END DEC-49 REGION is-calculation-leg-form */
 }
 
-const DUTY_CORE = idPattern('DUT').source.slice(1, -1);
+const DUTY_CORE = patternFor('DUT').source.slice(1, -1);
 /** R15 (N675; K1799): duties' occurrence key form (its R9, R24), imported from `duties/vocab.mjs`, which imports nothing
  *  of the record, and re-exported as the same binding, so the form has one statement and no copy here can drift. */
 export { OCCURRENCE_KEY_RE };
@@ -1560,51 +1701,61 @@ const OCCURRENCE_KEY = OCCURRENCE_KEY_RE.source.replace(/^\^/, '').replace(/\$$/
 /** R15: exactly `occurrence:<DUT id>/<key>`; capture 1 is the duty, the last capture the key. */
 export const OCCURRENCE_REF_RE = new RegExp(`^occurrence:(${DUTY_CORE})/(${OCCURRENCE_KEY})$`);
 
-/** R15: `{duty, key}` for an occurrence ref, else null. Never throws. */
+/** R15: `{duty, key}` for an occurrence ref, else null. Never throws.
+ *  @param {unknown} s @returns {OccurrenceRef | null} */
 export function parseOccurrenceRef(s) {
   if (typeof s !== 'string') return null;
   const m = OCCURRENCE_REF_RE.exec(s);
-  return m ? { duty: m[1], key: m[2] } : null;
+  /* both groups take part in every match, so neither is ever absent */
+  return m ? { duty: m[1] ?? '', key: m[2] ?? '' } : null;
 }
 
 /** R15: the ref spelled from its two parts, or null when they would not spell one OCCURRENCE_REF_RE matches. Never
- *  throws. */
+ *  throws. @param {unknown} duty @param {unknown} key @returns {string | null} */
 export function occurrenceRef(duty, key) {
   if (typeof duty !== 'string' || typeof key !== 'string') return null;
   const s = `occurrence:${duty}/${key}`;
   return OCCURRENCE_REF_RE.test(s) ? s : null;
 }
 
+/** @param {unknown} v @returns {boolean} */
 const isOccurrenceRef = (v) => typeof v === 'string' && OCCURRENCE_REF_RE.test(v.trim());
 
 /** R15: a leg whose target is an occurrence ref (read trimmed, as a lead or an imported ref is) gains one C-2.8 error
  *  OCCURRENCE_LEG_MALFORMED per departure (a grade, axis or source; a content id, extent or extent capture), naming the
  *  field, and the answer is true; any other leg gains nothing and the answer is false. A `references[]` entry naming
- *  one is refused by `checkInquiryBasis`. Pure; never throws. */
+ *  one is refused by `checkInquiryBasis`. Pure; never throws.
+ *  @param {string} label the leg as a member reads it, in the sentence
+ *  @param {FrontValue | undefined} leg the leg
+ *  @param {Finding[]} findings pushed to in place
+ *  @returns {boolean} true when the leg's target is an occurrence ref */
 export function occurrenceLegFindings(label, leg, findings) {
-  const l = leg && typeof leg === 'object' ? leg : {};
+  const l = fieldsOf(leg);
   if (!isOccurrenceRef(l.target)) return false;
-  derivedLegDepartures(label, l, localize('inquiry-grammar.grammar.an_occurrence_of_a_duty', 'an occurrence of a duty ({v1})', { v1: String(l.target.trim()) }),
+  derivedLegDepartures(label, l, localize('inquiry-grammar.grammar.an_occurrence_of_a_duty', 'an occurrence of a duty ({v1})', { v1: String(String(l.target).trim()) }),
     localize('inquiry-grammar.grammar.what_it_rests_on_is', 'what it rests on is derived from the duty\'s source in force, its trigger date, its due date and the level searched'),
     (message, repairs) => findings.push(occurrenceLegRefusal(message, repairs)));
   return true;
 }
 
-/** R16: the one site OCCURRENCE_LEG_MALFORMED is minted, for the leg arm and the references arm alike. */
+/** R16: the one site OCCURRENCE_LEG_MALFORMED is minted, for the leg arm and the references arm alike.
+ *  @param {string} message @param {string[]} repairs @returns {Finding} */
 function occurrenceLegRefusal(message, repairs) {
   /* The family helper, by name: DEC-49's guard judges `refusal("CODE"` at the site. */
+  /** @param {'OCCURRENCE_LEG_MALFORMED'} code @returns {Finding} */
   const refusal = (code) => f(INQUIRY_GRAMMAR_CHECKS[code].check, 'error', message, repairs, code);
   /* DEC-49 REGION is-occurrence-leg-form */
   return refusal("OCCURRENCE_LEG_MALFORMED");
   /* END DEC-49 REGION is-occurrence-leg-form */
 }
 
-/** R15: each `references[]` entry naming an occurrence ref is one C-2.8 error: the leg alone names the occurrence. */
+/** R15: each `references[]` entry naming an occurrence ref is one C-2.8 error: the leg alone names the occurrence.
+ *  @param {FrontMap | null | undefined} fm @param {Finding[]} findings @returns {void} */
 function occurrenceReferenceFindings(fm, findings) {
   const refs = Array.isArray(fm?.references) ? fm.references : [];
   refs.forEach((r, i) => {
-    if (!r || typeof r !== 'object' || !isOccurrenceRef(r.target)) return;
-    findings.push(occurrenceLegRefusal(localize("inquiry-grammar.grammar.references_i_target_names_an_p", "reference {i} names an occurrence of a duty ({target}): a leg on it is not a reference, so the references do not list it", { i: String(i), target: String(r.target.trim()) }),
+    if (!r || typeof r !== 'object' || Array.isArray(r) || !isOccurrenceRef(r.target)) return;
+    findings.push(occurrenceLegRefusal(localize("inquiry-grammar.grammar.references_i_target_names_an_p", "reference {i} names an occurrence of a duty ({target}): a leg on it is not a reference, so the references do not list it", { i: String(i), target: String(String(r.target).trim()) }),
       [localize("inquiry-grammar.grammar.remove_references_i_the_basis_2_p", "remove reference {i}; the basis leg alone names that occurrence", { i: String(i) })]));
   });
 }
@@ -1622,28 +1773,38 @@ function occurrenceReferenceFindings(fm, findings) {
  * or hunch hop, is `hypotheses` R6's store-side check (through `explore.rederive`); this arm judges only the form.
  * ===================================================================== */
 
-/** R17: a derived connection's id, 64 lowercase hexadecimal digits (`connection-grammar.derivedId`'s answer). */
+/** R17: a derived connection's id, 64 lowercase hexadecimal digits (`connection-grammar.derivedId`'s answer).
+ *  @type {RegExp} */
 export const DERIVED_CONNECTION_ID_RE = /^[0-9a-f]{64}$/;
 
-/** R17: the five fields a leg on a derived connection carries, in `derivedId`'s order: `derivation_<k>` for its `<k>`. */
+/** R17: the five fields a leg on a derived connection carries, in `derivedId`'s order: `derivation_<k>` for its `<k>`.
+ *  @type {readonly string[]} */
 export const DERIVATION_FIELDS = Object.freeze(['kind', 'from', 'to', 'as_of', 'method'].map((k) => `derivation_${k}`));
 
 /** R17: a leg whose target is a derived connection's id gains one C-2.8 error DERIVED_LEG_MALFORMED per departure,
  *  naming the field: a `derivation_*` field missing or empty; a target that is not `derivedId` of the five (asked only
  *  when all five are stated); a grade, axis or source; a content id, extent or extent capture. The answer is true; any
- *  other leg (a non-object read as an empty one) gains nothing and the answer is false. Pure; never throws. */
+ *  other leg (a non-object read as an empty one) gains nothing and the answer is false. Pure; never throws.
+ *  @param {string} label the leg as a member reads it, in the sentence
+ *  @param {FrontValue | undefined} leg the leg
+ *  @param {Finding[]} findings pushed to in place
+ *  @returns {boolean} true when the leg's target is a derived connection's id */
 export function derivedConnectionLegFindings(label, leg, findings) {
-  const l = leg && typeof leg === 'object' ? leg : {};
+  const l = fieldsOf(leg);
   if (typeof l.target !== 'string' || !DERIVED_CONNECTION_ID_RE.test(l.target)) return false;
+  /** @param {string} message @param {string[]} repairs @returns {number} */
   const refuse = (message, repairs) => findings.push(derivedLegRefusal(message, repairs));
-  const missing = DERIVATION_FIELDS.filter((k) => typeof l[k] !== 'string' || l[k].trim() === '');
+  const missing = DERIVATION_FIELDS.filter((k) => { const v = l[k]; return typeof v !== 'string' || v.trim() === ''; });
   for (const k of missing) {
     refuse(localize("inquiry-grammar.grammar.label_k_is_missing_or_p", "the {k} on {label} is missing or empty, on a leg on a derived connection ({target}): the leg carries the five fields the connection was derived from ({DERIVATION_FIELDS}), each a non-empty string, so a reader can derive it again", { label: String(label), k: words(k), target: String(l.target), DERIVATION_FIELDS: DERIVATION_FIELDS.map(words).join(', ') }),
       [localize("inquiry-grammar.grammar.state_k_on_label_as_p", "state the {k} on {label}, as the connection's derivation gives it", { k: words(k), label: String(label) })]);
   }
-  if (!missing.length) {
-    const id = derivedId({ kind: l.derivation_kind, from: l.derivation_from, to: l.derivation_to,
-                           as_of: l.derivation_as_of, method: l.derivation_method });
+  const kind = l.derivation_kind, from = l.derivation_from, to = l.derivation_to, as_of = l.derivation_as_of,
+        method = l.derivation_method;
+  /* none missing is each of the five a non-empty string */
+  if (!missing.length && typeof kind === 'string' && typeof from === 'string' && typeof to === 'string'
+      && typeof as_of === 'string' && typeof method === 'string') {
+    const id = derivedId({ kind, from, to, as_of, method });
     if (id !== l.target) {
       refuse(localize("inquiry-grammar.grammar.label_target_target_is_not_p", "the target on {label}, {target}, is not the id of the derivation the leg carries ({id}): a derived connection is named by the SHA-256 of its five fields, so a leg whose target and fields disagree names two different connections", { label: String(label), target: String(l.target), id: String(id) }),
         [localize("inquiry-grammar.grammar.set_label_target_to_id_p", "set the target on {label} to {id}, the id its derivation fields give", { label: String(label), id: String(id) }),
@@ -1655,9 +1816,11 @@ export function derivedConnectionLegFindings(label, leg, findings) {
   return true;
 }
 
-/** R16: the one site DERIVED_LEG_MALFORMED is minted. */
+/** R16: the one site DERIVED_LEG_MALFORMED is minted. @param {string} message @param {string[]} repairs
+ *  @returns {Finding} */
 function derivedLegRefusal(message, repairs) {
   /* The family helper, by name: DEC-49's guard judges `refusal("CODE"` at the site. */
+  /** @param {'DERIVED_LEG_MALFORMED'} code @returns {Finding} */
   const refusal = (code) => f(INQUIRY_GRAMMAR_CHECKS[code].check, 'error', message, repairs, code);
   /* DEC-49 REGION is-derived-leg-form */
   return refusal("DERIVED_LEG_MALFORMED");
@@ -1689,31 +1852,40 @@ function derivedLegRefusal(message, repairs) {
  * `grade_lowered` row is not compared with that grade, and nothing here derives one from the other.
  * ===================================================================== */
 
-/** R18: the effects a bias application at a leg may name, in R18's order. */
+/** R18: the effects a bias application at a leg may name, in R18's order. @type {readonly string[]} */
 export const BIAS_EFFECTS = Object.freeze(['grade_lowered', 'leg_excluded', 'inference_refused']);
 
 /* R18: the fields an application carries, in the order the encoding writes them; the caps K2479 sets. */
+/** @type {readonly BiasField[]} */
 const BIAS_APPLICATION_KEYS = Object.freeze(['statement', 'effect', 'from', 'to']);
+/** As `BIAS_APPLICATION_KEYS.includes(k)` reads it. @param {string | undefined} k @returns {k is BiasField} */
+const isBiasField = (k) => BIAS_APPLICATION_KEYS.some((x) => x === k);
 const BIAS_MAX = 32, BIAS_STATEMENT_MAX = 200;
 /* a key of the encoding: `bias_<digits>_<rest>`; any other `bias_` key (a conclusion row's `bias_statements_sha`) is
    not this encoding's */
 const BIAS_KEY_RE = /^bias_(\d+)_(.*)$/s;
-const isCanonicalN = (d) => /^[1-9]\d*$/.test(d);
-const plainObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+/** @param {string | undefined} d @returns {boolean} */
+const isCanonicalN = (d) => /^[1-9]\d*$/.test(String(d));
 
 /** R18 (K2479): the applications list written as the encoding's keys, `{bias_1_statement, bias_1_effect, bias_1_from?,
  *  bias_1_to?, bias_2_…}`, numbered from 1 in list order, each field present on its item copied as it is (absent,
  *  undefined, left out). `{}` for absent, null, '' or an empty list; null when the value cannot be written so (not a
  *  list, an item not an object, or a field outside the four), so nothing it answers loses part of what it was handed.
- *  It judges nothing else: `biasAppliedFindings` judges what it wrote. Pure; never throws. */
+ *  It judges nothing else: `biasAppliedFindings` judges what it wrote. Pure; never throws.
+ *  @param {FrontValue | undefined} list the applications, as a document's list holds them
+ *  @returns {FrontMap | null} each field as its item held it, under its key */
 export function flattenBiasApplied(list) {
   if (!carries(list)) return {};
   if (!Array.isArray(list)) return null;
+  /** @type {FrontMap} */
   const out = {};
   for (let j = 0; j < list.length; j++) {
     const a = list[j];
-    if (!plainObject(a) || Object.keys(a).some((k) => !BIAS_APPLICATION_KEYS.includes(k))) return null;
-    for (const k of BIAS_APPLICATION_KEYS) if (a[k] !== undefined) out[`bias_${j + 1}_${k}`] = a[k];
+    if (typeof a !== 'object' || a === null || Array.isArray(a) || Object.keys(a).some((k) => !isBiasField(k))) return null;
+    for (const k of BIAS_APPLICATION_KEYS) {
+      const v = a[k];
+      if (v !== undefined) out[`bias_${j + 1}_${k}`] = v;
+    }
   }
   return out;
 }
@@ -1721,19 +1893,25 @@ export function flattenBiasApplied(list) {
 /** R18 (K2479): the applications a row (a leg, or a conclusion row) carries in the encoding, as a list in number order,
  *  each `{statement?, effect?, from?, to?}` with the fields its keys state. `[]` for a row with none, or anything that is
  *  not a row. Keys outside the encoding's form, and gaps in the numbering, are not read here (they are
- *  `biasAppliedFindings`' departures). Pure; never throws. */
+ *  `biasAppliedFindings`' departures). Pure; never throws.
+ *  @param {FrontValue | undefined} row a leg or a conclusion row
+ *  @returns {BiasApplication[]} */
 export function readBiasApplied(row) {
-  if (!plainObject(row)) return [];
-  const byN = new Map();
+  if (typeof row !== 'object' || row === null || Array.isArray(row)) return [];
+  const byN = new Map(/** @type {Array<[number, BiasApplication]>} */ ([]));
   for (const k of Object.keys(row)) {
     const m = BIAS_KEY_RE.exec(k);
-    if (!m || !isCanonicalN(m[1]) || !BIAS_APPLICATION_KEYS.includes(m[2])) continue;
+    const field = m ? m[2] : undefined;
+    if (!m || !isCanonicalN(m[1]) || !isBiasField(field)) continue;
     const n = Number(m[1]);
-    if (!byN.has(n)) byN.set(n, {});
-    byN.get(n)[m[2]] = row[k];
+    let e = byN.get(n);
+    if (!e) { e = {}; byN.set(n, e); }
+    e[field] = row[k];
   }
   return [...byN.keys()].sort((a, b) => a - b).map((n) => {
-    const e = byN.get(n), o = {};
+    const e = byN.get(n) ?? {};
+    /** @type {BiasApplication} */
+    const o = {};
     for (const k of BIAS_APPLICATION_KEYS) if (k in e) o[k] = e[k];
     return o;
   });
@@ -1752,17 +1930,25 @@ export function readBiasApplied(row) {
  *      `to` at all; a statement applied with the same effect twice.
  *  `effects` and `checkId` let a grammar at another grain (`basis-versions` R48, a conclusion's) use the same shape
  *  with its own effects and rule; the code and its row are this module's. Answers the number of departures. Pure;
- *  never throws; reads no record and no lens. */
+ *  never throws; reads no record and no lens.
+ *  @param {string} label the row as a member reads it, in the sentence
+ *  @param {FrontValue | undefined} value a row carrying the encoding, or the list itself
+ *  @param {Finding[]} findings pushed to in place
+ *  @param {BiasAppliedOptions} [options] absent is R18's effects and C-2.8
+ *  @returns {number} the number of departures */
 export function biasAppliedFindings(label, value, findings, { effects = BIAS_EFFECTS, checkId = INQUIRY_GRAMMAR_CHECKS.BIAS_APPLICATION_MALFORMED.check } = {}) {
   let n = 0;
+  /** @param {string} message @param {string[]} repairs @returns {void} */
   const refuse = (message, repairs) => { findings.push(biasApplicationRefusal(checkId, message, repairs)); n++; };
   const FORM = 'bias_<n>_statement, bias_<n>_effect, bias_<n>_from, bias_<n>_to, n from 1';
+  /** @type {Array<{a: BiasApplication | FrontMap, item: string, field: (k: BiasField) => string}>} */
   let entries;          // [{a, item, field}] to judge, in order
-  if (plainObject(value)) {
+  if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
     if (carries(value.bias_applied)) {
       refuse(localize("inquiry-grammar.grammar.label_bias_applied_is_not_p", "the bias applications on {label} are not written the way the record holds them: each one is recorded beside the leg as its own numbered entry, with its statement, its effect and, for a lowered grade, the grades from and to", { label: String(label), FORM: String(FORM) }),
         [localize("inquiry-grammar.grammar.write_each_application_as_form_p", "record each application as its own numbered entry on {label}, and remove the bias applied list from {label}", { FORM: String(FORM), label: String(label) })]);
     }
+    /** @type {Set<number>} */
     const numbers = new Set();
     for (const k of Object.keys(value)) {
       const m = BIAS_KEY_RE.exec(k);
@@ -1771,13 +1957,14 @@ export function biasAppliedFindings(label, value, findings, { effects = BIAS_EFF
       if (!isCanonicalN(m[1])) {
         refuse(localize("inquiry-grammar.grammar.label_shown_is_not_a_p", "a numbered entry on {label} is not part of a bias application: its number is written as 1, 2, 3 and so on", { label: String(label), shown: String(shown) }),
           [localize("inquiry-grammar.grammar.renumber_shown_on_label_the_p", "renumber the applications on {label} from 1, with none left out", { shown: String(shown), label: String(label) })]);
-      } else if (!BIAS_APPLICATION_KEYS.includes(m[2])) {
+      } else if (!isBiasField(m[2])) {
         refuse(localize("inquiry-grammar.grammar.label_shown_is_not_a_2_p", "an entry on {label} is not part of a bias application, which records {BIAS_APPLICATION_KEYS} only", { label: String(label), shown: String(shown), BIAS_APPLICATION_KEYS: BIAS_APPLICATION_KEYS.join(', ') }),
           [localize("inquiry-grammar.grammar.remove_shown_from_label_p", "remove that entry from {label}", { shown: String(shown), label: String(label) })]);
       } else numbers.add(Number(m[1]));
     }
     const top = numbers.size ? Math.max(...numbers) : 0;
     if (numbers.size !== top) {
+      /** @type {number[]} */
       const gaps = [];
       for (let i = 1; i <= top && gaps.length < 5; i++) if (!numbers.has(i)) gaps.push(i);
       refuse(localize('inquiry-grammar.grammar.label_s_bias_applications_are', '{label}\'s bias applications are numbered up to {top} with {gaps}{v1} missing: they are numbered from 1 with none left out, so a reader can tell none was dropped', { label: String(label), top: String(top), gaps: String(gaps.join(', ')), v1: String(gaps.length === 5 ? localize('inquiry-grammar.grammar.and_more', ' and more') : '') }),
@@ -1797,13 +1984,13 @@ export function biasAppliedFindings(label, value, findings, { effects = BIAS_EFF
     entries = [];
     value.forEach((a, j) => {
       const item = localize("inquiry-grammar.grammar.application_n_of_at", "application {n} of {at}", { n: String(j + 1), at: String(at) });
-      if (!plainObject(a)) {
+      if (typeof a !== 'object' || a === null || Array.isArray(a)) {
         refuse(localize("inquiry-grammar.grammar.item_is_not_an_object_p", "{item} is not an object: an application names the statement applied and its effect", { item: String(item) }),
           [localize("inquiry-grammar.grammar.state_item_as_statement_effect_p", "state {item} as a statement and an effect, with from and to when the effect is grade lowered", { item: String(item) })]);
         return;
       }
       for (const k of Object.keys(a)) {
-        if (!BIAS_APPLICATION_KEYS.includes(k)) {
+        if (!isBiasField(k)) {
           refuse(localize("inquiry-grammar.grammar.item_k_is_not_part_p", "{item} holds an entry that is not part of a bias application, which carries {BIAS_APPLICATION_KEYS} only", { item: String(item), k: String(k.slice(0, 40)), BIAS_APPLICATION_KEYS: BIAS_APPLICATION_KEYS.join(', ') }),
             [localize("inquiry-grammar.grammar.remove_v1_from_item_p", "remove that entry from {item}", { v1: String(k.slice(0, 40)), item: String(item) })]);
         }
@@ -1816,7 +2003,7 @@ export function biasAppliedFindings(label, value, findings, { effects = BIAS_EFF
     refuse(localize('inquiry-grammar.grammar.label_carries_count_bias_applications', '{label} carries {count} bias applications: at most {BIAS_MAX} are recorded in one place', { label: String(label), count: String(count), BIAS_MAX: String(BIAS_MAX) }),
       [localize('inquiry-grammar.grammar.keep_the_bias_max_applications', 'keep the {BIAS_MAX} applications that bear on it, or divide the question', { BIAS_MAX: String(BIAS_MAX) })]);
   }
-  const seen = new Map();          // `${statement}\u0000${effect}` -> the item that applied it first
+  const seen = new Map(/** @type {Array<[string, string]>} */ ([]));          // `${statement}\u0000${effect}` -> the item that applied it first
   for (const { a, item, field } of entries) {
     const st = a.statement;
     if (typeof st !== 'string' || st.trim() === '') {
@@ -1833,18 +2020,20 @@ export function biasAppliedFindings(label, value, findings, { effects = BIAS_EFF
       continue;
     }
     if (effect === 'grade_lowered') {
-      const okFrom = BASIS_GRADES.includes(a.from), okTo = BASIS_GRADES.includes(a.to);
+      const okFrom = listed(BASIS_GRADES, a.from), okTo = listed(BASIS_GRADES, a.to);
       if (!okFrom) refuse(localize("inquiry-grammar.grammar.field_string_is_not_one_2_p", "{field} is '{String}', which is not one of: {BASIS_GRADES}: a lowered grade names the letter it was lowered from", { field: String(field('from')), String: String(String(a.from).slice(0, 40)), BASIS_GRADES: BASIS_GRADES.join(', ') }),
         [localize('inquiry-grammar.grammar.state_field_the_grade_before', 'state {field}, the grade before the statement was applied', { field: String(field('from')) })]);
       if (!okTo) refuse(localize("inquiry-grammar.grammar.field_string_is_not_one_3_p", "{field} is '{String}', which is not one of: {BASIS_GRADES}: a lowered grade names the letter it was lowered to", { field: String(field('to')), String: String(String(a.to).slice(0, 40)), BASIS_GRADES: BASIS_GRADES.join(', ') }),
         [localize('inquiry-grammar.grammar.state_field_the_grade_after', 'state {field}, the grade after the statement was applied', { field: String(field('to')) })]);
-      if (okFrom && okTo && BASIS_GRADES.indexOf(a.to) <= BASIS_GRADES.indexOf(a.from)) {
+      if (okFrom && okTo && gradeRank(a.to) <= gradeRank(a.from)) {
         refuse(localize("inquiry-grammar.grammar.item_lowers_the_grade_from_p", "{item} lowers the grade from {from} to {to}, which is not lower: a statement applied as grade lowered names a weaker letter than the one it started from", { item: String(item), from: String(a.from), to: String(a.to) }),
           [localize('inquiry-grammar.grammar.state_the_letters_the_grade', 'state the letters the grade moved between, {field} weaker than {field_2}', { field: String(field('to')), field_2: String(field('from')) }),
            localize('inquiry-grammar.grammar.or_name_another_effect_a', 'or name another effect — a statement that changed no letter did not lower one')]);
       }
     } else {
-      for (const k of ['from', 'to']) {
+      /** @type {BiasField[]} */
+      const lettered = ['from', 'to'];
+      for (const k of lettered) {
         if (carries(a[k])) refuse(localize("inquiry-grammar.grammar.field_is_set_on_a_p", "{field} is set on a {effect} application: only a grade lowered names the letters a grade moved between", { field: String(field(k)), effect: words(effect) }),
           [localize('inquiry-grammar.grammar.remove_v1', 'remove {v1}', { v1: String(field(k)) })]);
       }
@@ -1861,9 +2050,11 @@ export function biasAppliedFindings(label, value, findings, { effects = BIAS_EFF
 }
 
 /** R18: the one site BIAS_APPLICATION_MALFORMED is minted: the rule (`checkId`) is the caller's, the code and its row
- *  this module's. */
+ *  this module's.
+ *  @param {string} checkId @param {string} message @param {string[]} repairs @returns {Finding} */
 function biasApplicationRefusal(checkId, message, repairs) {
   /* The family helper, by name: DEC-49's guard judges `refusal("CODE"` at the site. */
+  /** @param {'BIAS_APPLICATION_MALFORMED'} code @returns {Finding} */
   const refusal = (code) => f(checkId, 'error', message, repairs, code);
   /* DEC-49 REGION is-bias-application-form */
   return refusal("BIAS_APPLICATION_MALFORMED");

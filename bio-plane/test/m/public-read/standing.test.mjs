@@ -7,8 +7,12 @@ import assert from "node:assert/strict";
 import { world, caseDoc, V, NOW } from "./fixture.mjs";
 import { standingOf, CASE_DOCUMENT_FORMAT_V7, CASE_DOCUMENT_FORMAT_V6 } from "../../../src/case-grammar/index.mjs";
 import { standingsOf } from "../../../src/public-read/index.mjs";
+/** A bar as the document records it. @typedef {{declared: boolean, capture: string | null, connection: string | null}} Bar */
+/** A member of the published case as these tests read it: its finding and its standing.
+ *  @typedef {{bundle_id: unknown, standing: {meets: unknown, short: unknown}}} MemberRead */
 
 const CASE = "CASE-2026-0001", F = "INQ-2026-0001", G = "INQ-2026-0002";
+/** @param {string} c */
 const SHA = (c) => c.repeat(64);
 const MATERIALS = {
   materials: [
@@ -24,6 +28,7 @@ const METHOD = { grading: "bio-grading/1", checks: "1.57.0" };
 
 /* A case document of `format`, its members F (load-bearing) and G (supporting), their frozen pairs, the bar it records
    (`required_strength`), and, for /6, the method and materials blocks. */
+/** @param {{format?: string, bar?: Bar, pins: {[id: string]: unknown}}} given */
 function docOf({ format = CASE_DOCUMENT_FORMAT_V6, bar = { declared: true, capture: "B", connection: "C" }, pins }) {
   const text = caseDoc(CASE, 1, { format, project: "PROJ-1", method: METHOD, ...MATERIALS,
     roles: [{ target: F, version_sha: pins[F], role: "load_bearing" }, { target: G, version_sha: pins[G], role: "supporting" }],
@@ -36,6 +41,7 @@ function docOf({ format = CASE_DOCUMENT_FORMAT_V6, bar = { declared: true, captu
   return [...lines.slice(0, close), ...extra, ...lines.slice(close)].join("\n");
 }
 
+/** @param {{format?: string, bar?: Bar}} [opts] */
 function published(opts = {}) {
   const w = world();
   w.member("olive");
@@ -53,7 +59,13 @@ function published(opts = {}) {
   assert.equal(w.signFinding(G).ok, true);
   return { w, text };
 }
-const memberOf = (c, id) => c.findings.find((f) => f.bundle_id === id);
+/* the member `id` of the answer; as reading a member of nothing, a TypeError where it holds none */
+/** @param {{findings: MemberRead[]}} c @param {string} id @returns {MemberRead} */
+const memberOf = (c, id) => {
+  const m = c.findings.find((f) => f.bundle_id === id);
+  if (!m) throw new TypeError(`no member ${id}`);
+  return m;
+};
 
 test("R22 each member answers `standing`: case-grammar.standingOf over its role, the document's bar and its frozen pair, read from the signed document", () => {
   const { w } = published();
@@ -83,17 +95,20 @@ test("R22 negative controls: a document recording no bar answers `no_bar`; one s
   const s = standingsOf({ format: CASE_DOCUMENT_FORMAT_V6, case_roles: [{ target: F, role: "load_bearing" }],
                           case_strength: [{ target: F, axis: "capture", grade: "B" }, { target: F, axis: "connection", grade: "C" }],
                           required_strength: { declared: true, capture: "B", connection: "C" } });
-  assert.equal(s.get(F).meets, true);
-  assert.match(s.get(F).line, /meets this project's bar \(capture B, connection C\)/);
+  /* as reading a member of nothing, a TypeError where no standing is answered for F */
+  const sf = s ? s.get(F) : undefined;
+  if (!sf) throw new TypeError(`no standing for ${F}`);
+  assert.equal(sf.meets, true);
+  assert.match(sf.line, /meets this project's bar \(capture B, connection C\)/);
 });
 
 test("R3 a /6 document answers its `method` and `materials` blocks as signed (case-grammar R11, R12); any other format answers null for both", () => {
   const { w } = published();
   const c = w.read("publishedcase", { id: CASE });
   assert.deepEqual(c.method, METHOD);
-  assert.deepEqual(c.materials.materials.map((m) => [m.ref, m.kind, m.sha, m.included, m.rests_under]),
+  assert.deepEqual(c.materials.materials.map(/** @param {{ref: unknown, kind: unknown, sha: unknown, included: unknown, rests_under: unknown}} m */ (m) => [m.ref, m.kind, m.sha, m.included, m.rests_under]),
     [["INFO-2026-0001", "document", SHA("a"), true, "load_bearing"], ["OBS-2026-0001", "observation", SHA("c"), false, "supporting"]]);
-  assert.deepEqual(c.materials.attestations.map((a) => [a.ref, a.by_kind, a.by, a.level, a.signature]),
+  assert.deepEqual(c.materials.attestations.map(/** @param {{ref: unknown, by_kind: unknown, by: unknown, level: unknown, signature: unknown}} a */ (a) => [a.ref, a.by_kind, a.by, a.level, a.signature]),
     [["INFO-2026-0001", "group", "parks-group", null, "case"], ["INFO-2026-0001", "member", null, "group", null]],
     "a member row at group level carries no handle and no signature, as signed");
   const five = published({ format: "bio-case-document/5" }).w.read("publishedcase", { id: CASE });
@@ -109,5 +124,7 @@ test("R3 a /7 document, identical in fields to /6 (case-grammar R1; DEC-124), an
   assert.equal(seven.ok, true);
   assert.deepEqual(seven.method, METHOD);
   assert.deepEqual(seven.materials, six.materials, "the same blocks as the /6 document's");
-  assert.deepEqual(seven.findings.map((f) => f.standing), six.findings.map((f) => f.standing), "and the same standings (R22)");
+  /** @param {{standing: unknown}} f */
+  const standingOfMember = (f) => f.standing;
+  assert.deepEqual(seven.findings.map(standingOfMember), six.findings.map(standingOfMember), "and the same standings (R22)");
 });

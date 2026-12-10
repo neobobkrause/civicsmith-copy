@@ -40,7 +40,7 @@ test("R66 each binding is drawn by its kind in the design's words, from the stan
   const a = rowOf(p, "adoption");
   assert.ok(a, "the adoption row");
   assert.equal(a.textContent, word("screen.standard.binding.adoption", { body: "City Council", act: "Municipal Code 12.04", edition: "2021" })
-    + word("screen.standard.binding.adoption.meta", { mode: word("screen.standard.mode.by_reference"), from: dayOf(FROM), ...who }));
+    + word("screen.standard.binding.adoption.meta", { mode: word("screen.standard.mode.by_reference"), from: dayOf(FROM), author: who.author, date: who.date }));
   assert.equal(rowOf(p, "imposition").textContent, word("screen.standard.binding.imposition", { body: "Oakland Public Works", law: "Municipal Code 12.04" }) + word("screen.standard.binding.recorded", { author: me.handle, date: day(impose.at) }));
   assert.equal(rowOf(p, "benchmark").textContent, word("screen.standard.binding.benchmark", { body: "Oakland Public Works" }) + word("screen.standard.binding.recorded", { author: me.handle, date: day(bench.at) }));
   const text2 = main(p).textContent;

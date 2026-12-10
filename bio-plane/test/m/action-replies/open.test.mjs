@@ -4,10 +4,13 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, M, BOB, INQ, INQ2, INQ3, INFO, RFC, RFC2, REQ, PROJ2, leg, WINDOW } from "./fixture.mjs";
 import { ActionReplies, actionRepliesOf } from "../../../src/action-replies/index.mjs";
+/** @import { OpenArgs } from '../../../src/action-replies/index.mjs' */
+/** @import { Actions } from '../../../src/actions/index.mjs' */
 import { caseInputsOf } from "../../../src/case-inputs/index.mjs";
 import { actionsForRefusal } from "../actions/fixtures.mjs";
 
 const RFC3 = "ACTN-2026-0004-rfc", RFC4 = "ACTN-2026-0005-rfc", RFC5 = "ACTN-2026-0006-rfc", RFC6 = "ACTN-2026-0007-rfc";
+/** A case's members as `case-inputs` R8 hands them. @param {...string} ids @returns {{bundle_id: string, version_sha: string}[]} */
 const members = (...ids) => ids.map((bundle_id) => ({ bundle_id, version_sha: "a".repeat(64) }));
 const WHOM = "Town Clerk, Town of Port Ellery";
 
@@ -70,19 +73,19 @@ test("R3 answers: null with a reply but no layout; the latest layout's claims, a
   w.say(RFC, "sent", "2026-09-10");
   const got = w.say(RFC, "received", "2026-09-20");
   const on = () => w.r.openRequestsOn({ members: members(INQ), viewer: M })[0];
-  assert.equal(on().answers, null, "a reply recorded with no layout");
+  assert.equal(on()?.answers, null, "a reply recorded with no layout");
   w.r.actionReplyBearing({ target: RFC, ord: got, claims: [{ claim: INQ, bearing: "not_addressed" }], author: M, viewer: M });
-  assert.deepEqual(on().answers, { answered: 0, claims: 1 });
+  assert.deepEqual(on()?.answers, { answered: 0, claims: 1 });
   w.r.actionReplyBearing({ target: RFC, ord: got, claims: [{ claim: INQ, bearing: "disputed_without_evidence" }], author: M, viewer: M });
-  assert.deepEqual(on().answers, { answered: 1, claims: 1 }, "the latest layout");
+  assert.deepEqual(on()?.answers, { answered: 1, claims: 1 }, "the latest layout");
   /* a proposal is not a layout */
   w.r.actionBearingPropose({ target: RFC, ord: got, claims: [{ claim: INQ, bearing: "not_addressed" }], proposer: "class:ai", viewer: "class:ai" });
-  assert.deepEqual(on().answers, { answered: 1, claims: 1 });
+  assert.deepEqual(on()?.answers, { answered: 1, claims: 1 });
   /* a window stated only as waived reads null */
   const x = world();
   x.rfc(RFC, { clock: WINDOW("2026-10-15", "waived") });
   x.say(RFC, "sent", "2026-09-10");
-  assert.equal(x.r.openRequestsOn({ members: members(INQ), viewer: M })[0].window_closes, null);
+  assert.equal(x.r.openRequestsOn({ members: members(INQ), viewer: M })[0]?.window_closes, null);
 });
 
 test("R3 R4 a request the viewer may not see is not answered; when the requests cannot be read it throws, and case-inputs answers undetermined, never []", () => {
@@ -98,19 +101,22 @@ test("R3 R4 a request the viewer may not see is not answered; when the requests 
   const refused = actionsForRefusal().unknownRead;
   /* a read refusing with a code other than NO_SUCH_ACTION, which this module skips by design (R4); actions gives no other for actionRead */
   const broken = { ok: false, reason: "BROKEN" }; // fixtures-generic: BROKEN
+  /* each a stand-in for `actions` on purpose, a provider that cannot read (R3, R4): handed in through unknown as the stated kind */
   for (const actions of [{ actionsFor: () => refused }, { actionsFor: () => { throw new Error("down"); } },
                          { actionsFor: () => ({ ok: true, items: [{ id: RFC, state: "active" }] }), actionRead: () => broken }]) {
-    const r = new ActionReplies({ storage: w.st, record: w.record, membership: w.membership, actions });
+    const r = new ActionReplies({ storage: w.st, record: w.record, membership: w.membership,
+                                  actions: /** @type {Actions} */ (/** @type {unknown} */ (actions)) });
     assert.throws(() => r.openRequestsOn({ members: members(INQ), viewer: M }), /could not be read|down/);
   }
 });
 
 test("R3 through the seam, this source when it cannot read is undetermined, never []", () => {
   const w = world();
+  /* a stand-in for `actions` on purpose, a provider that cannot read (R3): handed in through unknown as the stated kind */
   const broken = new ActionReplies({ storage: w.st, record: w.record, membership: w.membership,
-                                     actions: { actionsFor: () => actionsForRefusal().unknownRead } });
+    actions: /** @type {Actions} */ (/** @type {unknown} */ ({ actionsFor: () => actionsForRefusal().unknownRead })) });
   const ci = caseInputsOf(w.host);
-  assert.equal(ci.registerOpenRequests("action-replies", { openRequestsOn: (a) => broken.openRequestsOn(a) }).ok, true);
+  assert.equal(ci.registerOpenRequests("action-replies", { openRequestsOn: (/** @type {OpenArgs} */ a) => broken.openRequestsOn(a) }).ok, true);
   const r = ci.openRequestsOn({ case: "c", members: members(INQ), viewer: M });
   assert.deepEqual([r.ok, r.undetermined], [false, true]);
 });
@@ -132,7 +138,7 @@ test("R8 control: a request with a reply recorded and no claims laid out answers
   assert.deepEqual(on()[0], { whom: WHOM, asked_at: "2026-09-10", window_closes: "2026-10-15", answers: { answered: 1, claims: 1 }, replied: true, quotable: true });
   /* a sent entry or a non-response is not a reply */
   w.a.actionCorrespond({ target: RFC2, direction: "no_response", at: "2026-09-25", account: "nothing came", viewer: M, author: M });
-  assert.equal(on()[1].replied, false);
+  assert.equal(on()[1]?.replied, false);
   /* every row is a boolean, and case-inputs R8 takes each row as well formed */
   assert.ok(on().every((r) => typeof r.replied === "boolean"));
   const seam = w.ci.openRequestsOn({ case: "c", members: members(INQ), viewer: M });

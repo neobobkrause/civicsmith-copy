@@ -14,6 +14,7 @@ test("R6 undetermined is stated and never filled: an older document's citations,
                               ...tensionLines({ rows: [] })]);
     if (format !== "bio-case-document/4") {
       const c = CG.signedCitations(text);
+      assert.ok(c.state === "undetermined");
       assert.deepEqual([c.state, c.rows, c.stated], ["undetermined", null, CG.CITATIONS_UNDETERMINED_SENTENCE]);
     }
     const b = CG.caseDocumentBlocks(text);
@@ -24,13 +25,19 @@ test("R6 undetermined is stated and never filled: an older document's citations,
   /* a /5 capture the block is silent about acknowledging carries no acknowledgement, and no filled value */
   const silent = CG.caseDocumentBlocks(doc("bio-case-document/5", [
     "captures:", `  - capture: "${sha("x")}"`, "    member: INQ-2026-0001", "sources: []"]));
-  assert.equal("acknowledgement" in silent.captures[0], false);
-  assert.deepEqual([silent.captures[0].grade, silent.captures[0].co_attested, silent.captures[0].late,
-                    silent.captures[0].self_attested_only, silent.captures[0].timestamp_at], [null, null, null, null, null]);
+  assert.ok(silent.captures);
+  const quiet = silent.captures[0];
+  assert.ok(quiet);
+  assert.equal("acknowledgement" in quiet, false);
+  assert.deepEqual([quiet.grade, quiet.co_attested, quiet.late,
+                    quiet.self_attested_only, quiet.timestamp_at], [null, null, null, null, null]);
   /* a /5 acknowledgement with a field unwritten reads that field null, never a default */
   const partial = CG.caseDocumentBlocks(doc("bio-case-document/5", [
     "captures:", `  - capture: "${sha("x")}"`, "    acknowledged_by: member:olive", "sources: []"]));
-  assert.deepEqual(partial.captures[0].acknowledgement, { reason: null, acknowledged_by: "member:olive", at: null, sentence: null });
+  assert.ok(partial.captures);
+  const half = partial.captures[0];
+  assert.ok(half);
+  assert.deepEqual(half.acknowledgement, { reason: null, acknowledged_by: "member:olive", at: null, sentence: null });
   assert.equal(CG.BLOCK_UNREADABLE_SENTENCE.includes("undetermined"), true);
   assert.equal(CG.TENSIONS_UNREADABLE_SENTENCE.includes("undetermined"), true);
 });

@@ -7,11 +7,13 @@ import { readingTranslationLayer, READING_TRANSLATION_CLAUSES, READING_TRANSLATI
          INTERFACE_TRANSLATION_CLAUSES, OFFICIAL_LOCAL_NAMES, GROUP_LOCAL_WORDS, INTERACTION_SOURCE, DECISIONS_SOURCE,
          LANGUAGE_SECTION, controlFlowAuthority } from "../../../src/skilldoctrine.mjs";
 import { DRAFT_MODE } from "../../../src/run-rules/index.mjs";
-import { SRC, read, foundIn, section, canonDocuments, published, stringLiterals } from "./fixture.mjs";
+import { SRC, read, foundIn, section, canonDocuments, published, stringLiterals, valuesOf } from "./fixture.mjs";
+/** @import { Clause } from '../../../src/skilldoctrine.mjs' */
 
 /* The act R49 names, as `op=affordances` would publish it once its op is declared (op-declarations R64; plane R50): an
    entry of the plane's shape, open to a member's session only. */
 const ACT = "readtranslate";
+/** @param {string} id */
 const entry = (id) => ({ id, label: `the ${id} act`, weight: null, needs: "contribute", mode: "session", rung: null,
                          rung_absence: null, prompt: null });
 const readCatalog = () => [...published().catalog, entry(ACT)];
@@ -19,16 +21,19 @@ const LOAD_WHEN = "a member asks to read a note, question, finding or notice in 
 const PLACES = ["Oakland", "Alameda", "California", "Berkeley", "San Francisco"];
 
 /* Where each clause is quoted from: §L of the Interaction Constructs, and a DEC's ruling, its `response:` line. */
+/** @param {string} dec */
 const decRuling = (dec) => section(read(DECISIONS_SOURCE), `${dec} `).split("\n").find((l) => l.startsWith("response:")) ?? "";
 /* DEC-127's points (3) and (4), the part of its ruling R49 names: from "(3) " to "(5) ". */
 const dec127Points34 = () => { const r = decRuling("DEC-127"); return r.slice(r.indexOf("(3) "), r.indexOf("(5) ")); };
 /* DEC-157's point (6). */
 const dec157Point6 = () => { const r = decRuling("DEC-157"); return r.slice(r.indexOf("(6) ")); };
 const L = () => section(read(INTERACTION_SOURCE), "L · ");
+/** @param {Clause} c */
 const where = (c) => (c.source === INTERACTION_SOURCE && c.section === LANGUAGE_SECTION ? L()
   : c.source === DECISIONS_SOURCE && c.section === "DEC-127" ? dec127Points34()
   : c.source === DECISIONS_SOURCE && c.section === "DEC-157" ? dec157Point6() : "");
-const strings = (v) => typeof v === "string" ? [v] : v && typeof v === "object" ? Object.values(v).flatMap(strings) : [];
+/** Every string a value holds, at any depth. @param {unknown} v @returns {string[]} */
+const strings = (v) => typeof v === "string" ? [v] : valuesOf(v).flatMap(strings);
 const all = () => READING_TRANSLATION_CLAUSES.map((c) => c.text).join(" ");
 
 test("R49 R5 the reading_translation layer, in disclosed after action_drafting: authored, its load_when R49's sentence, its body the clauses of §L, DEC-127 (3), (4) and DEC-157 (6), each found by R21's normaliser in canon", () => {
@@ -46,6 +51,7 @@ test("R49 R5 the reading_translation layer, in disclosed after action_drafting: 
   const canon = readme.slice(readme.indexOf("## Canon"), readme.indexOf("## Reference, not canon"));
   assert.match(canon.split("\n").find((l) => l.includes(DECISIONS_SOURCE)) ?? "", /DEC-n.*\| each ruling \|/);
   assert.ok(READING_TRANSLATION_CLAUSES.length > 0);
+  /** @type {Set<string>} */
   const seen = new Set();
   for (const c of READING_TRANSLATION_CLAUSES) {
     assert.deepEqual(Object.keys(c).sort(), ["section", "source", "text"]);
@@ -57,6 +63,7 @@ test("R49 R5 the reading_translation layer, in disclosed after action_drafting: 
   assert.deepEqual([...seen].sort(), ["DEC-127", "DEC-157", "§L"], "each source R49 names is quoted");
   /* The lookup can miss: a changed word is not found, and DEC-127's (3) is not in its (1), (2), (5) or (6). */
   const [own] = READING_TRANSLATION_CLAUSES.filter((c) => c.section === "DEC-127" && /own words stay theirs/.test(c.text));
+  if (!own) throw new Error("no DEC-127 clause keeps a member's own words");
   assert.ok(!foundIn(dec127Points34(), own.text.replace("stay theirs", "stay the group's")));
   const r = decRuling("DEC-127");
   assert.ok(!foundIn(r.slice(0, r.indexOf("(3) ")) + r.slice(r.indexOf("(5) ")), own.text));
@@ -101,11 +108,13 @@ test("R49 acts: readtranslate, the published catalogue's own entry read by id wi
   const { acts } = renderPack(published({ catalog })).disclosed.reading_translation.body;
   assert.deepEqual(Object.keys(acts), ["drafts"]);
   assert.deepEqual(acts.drafts.map((a) => a.id), [ACT]);
-  assert.equal(acts.drafts[0].act, catalog.find((a) => a.id === ACT), "the catalogue's own entry, unchanged");
-  assert.equal(acts.drafts[0].defined_by, "plane R50");
+  const [draft] = acts.drafts;
+  if (!draft) throw new Error("the layer names no draft act");
+  assert.equal(draft.act, catalog.find((a) => a.id === ACT), "the catalogue's own entry, unchanged");
+  assert.equal(draft.defined_by, "plane R50");
   assert.equal(READING_TRANSLATION_ACT.id, ACT);
   const relabelled = catalog.map((a) => (a.id === ACT ? { ...a, label: "relabelled by the test" } : a));
-  assert.equal(readingTranslationLayer(relabelled).body.acts.drafts[0].act.label, "relabelled by the test");
+  assert.equal(readingTranslationLayer(relabelled).body.acts.drafts[0]?.act.label, "relabelled by the test");
   const lits = SRC.flatMap((f) => stringLiterals(read(f)));
   assert.equal(lits.filter((l) => l === ACT).length, 1, `${ACT} is named once`);
   assert.ok(!lits.includes(`the ${ACT} act`));
@@ -119,7 +128,9 @@ test("R49 R9 control: without readtranslate published, the layer is R9's stated 
     assert.equal(layer.sourcing, "absent");
     assert.equal(SOURCING.reading_translation_unpublished, "absent");
     assert.deepEqual(layer.body, {});
-    assert.match(layer.absent_because, new RegExp(ACT));
+    const why = layer.absent_because;
+    if (why === undefined) throw new Error("the absent layer states no absent_because");
+    assert.match(why, new RegExp(ACT));
   }
   const bare = renderPack(published());
   assert.equal(bare.disclosed.reading_translation.sourcing, "absent");
@@ -138,7 +149,9 @@ test("R49 R9 control: without readtranslate published, the layer is R9's stated 
 
 test("R49 R22 this module reads no account, language or passage: the layer and the pack are the same for every member and every language", () => {
   const base = renderPack(published({ catalog: readCatalog() }));
-  for (const over of [{ account: "group-key" }, { language: "es" }, { text: "a note" }, { keep_away: true }, { viewer: "m1" }])
+  /** @type {readonly {readonly [field: string]: unknown}[]} the members a published answer may carry beside its own */
+  const overs = [{ account: "group-key" }, { language: "es" }, { text: "a note" }, { keep_away: true }, { viewer: "m1" }];
+  for (const over of overs)
     assert.equal(JSON.stringify(renderPack(published({ catalog: readCatalog(), ...over }))), JSON.stringify(base), JSON.stringify(over));
   assert.match(base.disclosed.reading_translation.body.note, /reads no account, language or passage/);
 });

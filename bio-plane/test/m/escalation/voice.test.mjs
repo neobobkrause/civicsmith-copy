@@ -21,8 +21,10 @@ test("R3 R14 DEC-149: PROVIDER_UNAVAILABLE's translation (C-116.44) says your gr
       missing === "actions"
         ? w.esc.escalationAttach({ reason: "This act serves the stage.", id: w.E, action: w.N, author: V("bob"), viewer: V("bob") })
         : w.esc.escalationOpen({ reason: "Worth pursuing.", determination: w.D, author: V("alice"), viewer: V("alice") })];
-    for (const r of answers)
+    for (const r of answers) {
+      assert.ok("provider" in r, missing);
       assert.deepEqual([r.reason, r.check, r.translation, r.provider], ["PROVIDER_UNAVAILABLE", "C-116.44", PROVIDER_UNAVAILABLE, missing], missing);
+    }
   }
 });
 

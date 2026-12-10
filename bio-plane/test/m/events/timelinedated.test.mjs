@@ -1,7 +1,7 @@
 /* events: the timeline's third list, the dated facts of a set of captures (R53; N1193, JOURNEYS V4 B-33), at the interface. */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { world, testView, sha, MEMBER, OUTSIDER } from "./fixture.mjs";
+import { world, testView, sha, datedFacts, MEMBER, OUTSIDER } from "./fixture.mjs";
 import { CAPTURES_MAX, eventsOps } from "../../../src/events/index.mjs";
 
 const doc = { kind: "document" };
@@ -30,7 +30,7 @@ test("R53 timeline takes captures: with a set of no entity and no lanes it answe
   }
   const f = t.dated.items[0];
   assert.deepEqual([f.capture_sha, f.kind, f.value, f.precision, f.by, f.extent], [b, "signed", "2026-03-04", "day", MEMBER, doc]);
-  assert.deepEqual(f, { ...w.ev.datedFactsFor({ captureSha: b, viewer: MEMBER }).dated_facts[0], when: f.when, order: f.order },
+  assert.deepEqual(f, { ...datedFacts(w.ev.datedFactsFor({ captureSha: b, viewer: MEMBER }))[0], when: f.when, order: f.order },
     "an item is the dated fact as datedFactsFor answers it");
   assert.deepEqual(t.world.items, []);
   assert.deepEqual(t.world.placed_nowhere, []);

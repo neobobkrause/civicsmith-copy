@@ -7,6 +7,14 @@ import { uploadUpdate } from "./uploads.mjs";
 import { uploadMember } from "./members.mjs";
 import { containerPartsOf, lacksFor, WORKER_PART_LACKS, VPC_MEMBER, VPC_BINDING, vpcServiceOk, containerConditions, conditionWhy, placeContainer, setSchedules } from "./containers.mjs";
 import { word } from "../../../bio-plane/src/setup-words/index.mjs";
+/** @import { Session } from "./api.mjs" */
+/**
+ * @typedef {Object} CfNamespace a Durable Object namespace, as Cloudflare lists it (`listNamespaces`): only the members read
+ *   here
+ * @property {unknown} [script] the script that exports its class
+ * @property {string} class
+ */
+/** @import { Emit, Release, FleetCtx, FleetResult, ContainerClass, ClassBind, OwnBucket, ClassesMigration, VpcBinding, BucketBinding, ObjectBinding, MemberExtra, Conditions, BindOpts, BindResult } from "./kinds.mjs" */
 
 /* Install (or refresh — the PUT is the same act) every member `loadFleet` verified. DEGRADES PER MEMBER, never fails the
    install: a team's plane must not be lost over a member it can add at the next update, and what was left out is SAID
@@ -15,6 +23,12 @@ import { word } from "../../../bio-plane/src/setup-words/index.mjs";
    placed application `{member, id, appName, config}`, which `confirmContainers` (verify.mjs) restarts when its member still serves the old build. */
 /* F10: a class a later release adds to a container member that is already installed is created by a migration from the tag it
    holds, in order, on an update as on a first install; nothing when it holds every class. */
+/**
+ * @param {string | null} heldTag the migration tag the script holds; null is none
+ * @param {readonly string[]} heldClasses the classes the account holds for the member's script
+ * @param {readonly ContainerClass[]} classes the member's classes, as its release states them
+ * @returns {{ migrations?: ClassesMigration }} the migration creating the classes missing; none when it holds every class
+ */
 function classMigration(heldTag, heldClasses, classes) {
   const missing = classes.map((d) => d.class_name).filter((c) => !heldClasses.includes(c));
   if (!missing.length) return {};
@@ -22,13 +36,29 @@ function classMigration(heldTag, heldClasses, classes) {
   return { migrations: { ...(heldTag ? { old_tag: heldTag } : {}), new_tag: `v${at ? Number(at[1]) + 1 : 2}`, new_sqlite_classes: missing } };
 }
 
+/**
+ * @param {Emit} emit
+ * @param {Session} token the run's session
+ * @param {string} acct the account's id
+ * @param {string} slug the copy's slug
+ * @param release the release (`Release`; unstated here: its `man` is read as present, which `loaded` holding members
+ *   guarantees, since `loadFleet` skips a release without one, and the checker cannot follow that)
+ * @param loaded what `loadFleet` answered (`Loaded`; unstated here: its members are read once `skip` is absent, a narrowing
+ *   the checker cannot follow without a run-time change)
+ * @param {FleetCtx} [ctx] absent is none of its members
+ * @returns {Promise<FleetResult | undefined>} undefined when the fleet was skipped
+ * @throws {Error} only an `approveAgain` or a `lasting` error (R17)
+ */
 async function installFleet(emit, token, acct, slug, release, loaded, ctx = {}) {
   await emit.step("fleet", word("installer.step.helpers"));
   if (loaded.skip) { emit.ok("fleet", loaded.skip); return; }
   const names = ctx.names;
   const man = release.man;
+  /** @type {string[]} */
   const done = [], left = [], notes = [], imageLags = [], completed = [], containers = [];
+  /** @type {Map<string, ObjectBinding[]>} the cross-script bindings each member is uploaded with, by member */
   const classOf = new Map();
+  /** @type {Conditions | null} asked once, at the first container member */
   let conditions = null, leftover = false, vpcTaken = false;
   const scripts = await listScripts(apiOf(token, acct)).catch((e) => { if (approve(e)) throw e; return new Map(); });
   const spaces = await listNamespaces(apiOf(token, acct)).catch((e) => { if (approve(e)) throw e; return []; });
@@ -38,11 +68,12 @@ async function installFleet(emit, token, acct, slug, release, loaded, ctx = {}) 
        scope, not Workers Paid, a part missing or unreadable) is LEFT OUT, named here with why and what the copy lacks; it is
        not a failed upload and the verdict does not wait on it (`out`). A member whose upload was attempted and failed is. */
     const isContainer = containerPartsOf(m).length > 0;
-    if (L.error) { left.push({ member: m.member, why: L.error, ...(lacksFor(m) ? { lacks: lacksFor(m) } : {}), ...(isContainer ? { out: true } : {}) }); continue; }
+    if (L.error) { left.push({ member: m.member, why: L.error, ...(lacksFor(m) ? { lacks: lacksFor(m) } : {}), ...(isContainer ? { out: /** @type {const} */ (true) } : {}) }); continue; }
     let uploaded = false, attempted = false;
     try {
       const { box, limits, own, classes } = L;
       /* R18: this member's bytes, fetched again at its first upload and let go with the member. */
+      /* Its kind (`MemberBytes`) is unstated: `fetchHeld` sets it before any upload reads it, which the checker cannot follow. */
       let held = null;
       const fetchHeld = async () => {
         try { held = await L.bytes(); }
@@ -50,13 +81,17 @@ async function installFleet(emit, token, acct, slug, release, loaded, ctx = {}) 
       };
       /* Said once the member is installed (a member left out is named with its own reason). */
       const lacking = !L.workerPart && WORKER_PART_LACKS.includes(m.member) ? word("installer.fleet.note.scanner", { member: m.member }) : null;
-      const ownBindings = own.r2_buckets.map((b) => ({ type: "r2_bucket", name: b.binding, bucket_name: names.role(b.bucket) }));
-      const vpcBindings = vpcServiceOk(ctx.vpc) && m.member === VPC_MEMBER ? [{ type: "vpc_service", name: VPC_BINDING, service_id: ctx.vpc }] : [];
+      /** @type {BucketBinding[]} */
+      const ownBindings = own.r2_buckets.map(/** @param {OwnBucket} b */ (b) => ({ type: "r2_bucket", name: b.binding, bucket_name: names.role(b.bucket) }));
+      /** @type {VpcBinding[]} */
+      const vpcBindings = vpcServiceOk(ctx.vpc) && m.member === VPC_MEMBER ? [{ type: "vpc_service", name: VPC_BINDING, service_id: /** @type {string} */ (ctx.vpc) }] : [];
       const heldTag = scripts.get(names.member(m.member))?.migration_tag ?? null;
+      /** @param {MemberExtra} extra */
       const send = (extra) => uploadMember(token, acct, slug, m, String(man.version), held.bundle, held.partBytes,
         { ...extra, names, fleet: loaded.fleet, heldTag, objects: own.durable_objects });
       /* R45: a VPC binding refused (the permission may not reach the service, or the id names none) leaves out that
          binding alone, named; the member is uploaded again without it. */
+      /** @param {MemberExtra} extra */
       const upload = async (extra) => {
         const bindings = [...(extra.bindings || []), ...ownBindings];
         if (!vpcBindings.length) return send({ ...extra, bindings });
@@ -93,10 +128,11 @@ async function installFleet(emit, token, acct, slug, release, loaded, ctx = {}) 
       const binds = () => { for (const d of classes) for (const b of d.bind) if (b.member !== m.member)
         classOf.set(b.member, [...(classOf.get(b.member) || []),
           { type: "durable_object_namespace", name: b.binding, class_name: d.class_name, script_name: names.member(m.member) }]); };
-      const selfBinds = classes.flatMap((d) => d.bind.filter((b) => b.member === m.member)
-        .map((b) => ({ type: "durable_object_namespace", name: b.binding, class_name: d.class_name })));
+      /** @type {ObjectBinding[]} */
+      const selfBinds = classes.flatMap(/** @param {ContainerClass} d */ (d) => d.bind.filter(/** @param {ClassBind} b */ (b) => b.member === m.member)
+        .map(/** @param {ClassBind} b */ (b) => ({ type: "durable_object_namespace", name: b.binding, class_name: d.class_name })));
       const fresh = !scripts.has(names.member(m.member));
-      const heldClasses = spaces.filter((n) => n && n.script === names.member(m.member)).map((n) => n.class);
+      const heldClasses = /** @type {CfNamespace[]} */ (spaces).filter((n) => n && n.script === names.member(m.member)).map((n) => n.class);
       conditions ??= await containerConditions(token, acct, ctx);
       leftover = !!conditions.leftover;
       if (!conditions.ok) {
@@ -108,7 +144,7 @@ async function installFleet(emit, token, acct, slug, release, loaded, ctx = {}) 
       await fetchHeld();
       attempted = true;
       await upload({ limits, bindings: [...(classOf.get(m.member) || []), ...selfBinds],
-        ...(fresh ? { migrations: { new_tag: "v1", new_sqlite_classes: classes.map((d) => d.class_name) } } : classMigration(heldTag, heldClasses, classes)) });
+        ...(fresh ? { migrations: { new_tag: "v1", new_sqlite_classes: classes.map(/** @param {ContainerClass} d */ (d) => d.class_name) } } : classMigration(heldTag, heldClasses, classes)) });
       uploaded = true;
       for (const d of classes) {
         const placed = await placeContainer(token, acct, m, d, names.app(m.member, d.class_name, multi), names);
@@ -121,7 +157,7 @@ async function installFleet(emit, token, acct, slug, release, loaded, ctx = {}) 
       if (lacking) notes.push(lacking);
     } catch (e) {
       if (special(e)) throw e;
-      left.push({ member: m.member, why: String(e && e.fleetWhy ? e.fleetWhy : e && e.message || e), ...(lacksFor(m) ? { lacks: lacksFor(m) } : {}), ...(isContainer && !attempted ? { out: true } : {}) });
+      left.push({ member: m.member, why: String(e && e.fleetWhy ? e.fleetWhy : e && e.message || e), ...(lacksFor(m) ? { lacks: lacksFor(m) } : {}), ...(isContainer && !attempted ? { out: /** @type {const} */ (true) } : {}) });
     }
   }
   /* R45: a VPC service named that no member installed here takes is said, never dropped in silence. */
@@ -149,12 +185,24 @@ async function installFleet(emit, token, acct, slug, release, loaded, ctx = {}) 
    against a script that already carries it, which nothing here has established Cloudflare accepts. Nothing to add ->
    no PUT. A refusal DEGRADES, never fails the act: the members stay installed, the step is marked, and the verify step
    names each member the plane cannot reach (servingVerdict) — never a success over it. */
+/**
+ * @param {Emit} emit
+ * @param {Session} token the run's session
+ * @param {string} acct the account's id
+ * @param {string} slug the copy's slug
+ * @param {Release} release
+ * @param {readonly string[]} already the bindable members the plane is bound to already
+ * @param {FleetResult | undefined} fleet what `installFleet` answered; undefined when it installed nothing
+ * @param {BindOpts} opts
+ * @returns {Promise<BindResult>}
+ */
 async function bindMembers(emit, token, acct, slug, release, already, fleet, opts) {
   const want = [...BINDING_OF.keys()]
     .filter((m) => already.includes(m) || (fleet?.done || []).includes(m));
   const added = want.filter((m) => !already.includes(m));
   /* R47: on the install, this is also the upload that first tells the copy its own hosts, so it runs when they are
      known even with no member to add. An update states them in its own upload, and restates them here. */
+  /** @type {readonly (string | null)[] | null} */
   const hosts = opts.writeHosts && Array.isArray(opts.ownHosts) && opts.ownHosts.length ? opts.ownHosts : null;
   if (added.length === 0 && !hosts) return { bound: already, unbound: [] };
   await emit.step("bind", added.length ? word("installer.step.connect") : word("installer.step.connect.address"));

@@ -5,9 +5,23 @@ import assert from "node:assert/strict";
 import { world, sha, MACHINE } from "./fixture.mjs";
 import { entitiesOf, entitiesOps, Entities } from "../../../src/entities/index.mjs";
 import { hiddenBundles } from "../../../src/membership/index.mjs";
+/** @import { EntitiesOps, OpsUrl, SqlRow } from "../../../src/entities/index.mjs" */
+/** the subjects and relation a seeded world holds, as its acts answered their ids @typedef {{a: unknown, b: unknown, rel: unknown}} Seeds */
+/**
+ * one arm driven: its op, the query and body it is sent, and the named service's call it must answer as
+ * @typedef {[keyof EntitiesOps, (s: Seeds) => [Record<string, unknown>, unknown], (e: Entities, s: Seeds) => unknown]} Case
+ */
+
+/** The request's URL as the arms read it: its query, each value as text.
+ *  @param {Record<string, unknown>} q @returns {OpsUrl} */
+const url = (q) => {
+  const params = new URLSearchParams();
+  for (const [k, v] of Object.entries(q)) params.set(k, String(v));
+  return { searchParams: { get: (name) => params.get(name) } };
+};
 
 /* The ops this module's map holds (R40), read from that map, its own declaration (K3268): no hand-list of them is kept. */
-const OPS = Object.keys(entitiesOps({}, new URL("https://do.invalid/"), {}));
+const OPS = Object.keys(entitiesOps(world().e, url({}), {}));
 
 /* A world with a registry, a reading, resolutions, a relation and a defect report, the same every time it is built. */
 function seeded() {
@@ -23,10 +37,10 @@ function seeded() {
   w.held("INFO-2", sha("held"), ["https://minutes.port-ellery.example/a/1"]);
   return { ...w, a, b, rel };
 }
+/** @param {{rows: (q: string, ...a: unknown[]) => SqlRow[]}} w */
 const dump = (w) => ["entities", "entity_aliases", "entity_relations", "resolutions", "resolution_defects", "entity_identifiers",
                      "entity_sectors", "entity_proceedings"]
   .map((t) => w.rows(`SELECT * FROM ${t}`));
-const url = (q) => new URL(`https://do.invalid/?${new URLSearchParams(q)}`);
 
 test("R40 R43 R51 R57 R59 R60 entitiesOps holds exactly the ops it holds, resolve and resolvetestify, R43's entityidentify, R51's entitieskind and T51's entityidonly, subjectsnamed and entitysimilar, each a function of no arguments", () => {
   const { e } = seeded();
@@ -36,6 +50,7 @@ test("R40 R43 R51 R57 R59 R60 entitiesOps holds exactly the ops it holds, resolv
 });
 
 test("R40 every arm answers what its named service answers, reading its parameters from the query (the stamps among them) and its act's arguments from the body ({} when absent); resolve and resolvetestify take the body as given, resolvedBy the stamp", () => {
+  /** @type {Case[]} */
   const cases = [
     ["readingname", (s) => [{ entity: s.a, limit: "5", viewer: MACHINE }, null],
                     (e, s) => e.namingDocuments({ entityId: s.a, limit: "5", viewer: MACHINE })],
@@ -114,10 +129,12 @@ test("R40 every arm answers what its named service answers, reading its paramete
 test("R40 resolve through the map mints what the recogniser mints and resolvetestify records D in the stamped name; neither reads a field the body does not carry", () => {
   const s = seeded();
   const r = entitiesOps(s.e, url({ resolvedBy: "member:forged" }), { captureSha: sha("ops"), resolvedBy: "class:ai" }).resolve();
-  assert.deepEqual(r.resolved.map((m) => [m.ref, m.grade, m.kept ? "kept" : m.resolved_by]).sort(),
+  assert.ok(r.ok && "resolved" in r, JSON.stringify(r));
+  assert.deepEqual(r.resolved.map((m) => [m.ref, m.grade, "kept" in m ? "kept" : m.resolved_by]).sort(),
                    [["ho:1", "A", "kept"], ["q:2", "C", "class:ai"], ["q:3", "C", "class:ai"]],
                    "the body's stamp, never the query's; the A already held is kept");
   const t = entitiesOps(s.e, url({}), { captureSha: sha("ops"), ref: "ho:1", entityId: s.b, basis: "b", resolvedBy: "member:ann" }).resolvetestify();
+  assert.ok(t.ok && "method" in t, JSON.stringify(t));
   assert.deepEqual([t.ok, t.grade, t.resolved_by, t.established], [true, "D", "member:ann", false]);
   assert.match(t.method, /member:ann/);
 });
@@ -128,12 +145,14 @@ test("R41 the four figures are registered once at start through record-core's re
   const e = entitiesOf(host, { record: s.record, membership: s.membership, provenance: s.prov });
   assert.equal(entitiesOf(host), e, "one instance per storage, so one registration");
   assert.deepEqual(Entities.COUNT_KEYS, ["entities", "entityAliases", "entityRelations", "resolutions"]);
+  /** @type {{[figure: string]: number}} */
   const want = { entities: 3, entityAliases: 4, entityRelations: 1, resolutions: 1 };
   const all = s.record.counts(null);
   for (const [k, v] of Object.entries(want)) assert.equal(all[k], v, k);
   assert.deepEqual(e.counts(null), want);
   assert.deepEqual(e.counts(), want);
   const again = s.record.registerCounts("entities", [...Entities.COUNT_KEYS], () => ({}));
+  assert.equal(again.ok, false); if (again.ok) return;
   assert.deepEqual([again.ok, again.code], [false, "COUNTS_DECLARED"], "a second registration is refused");
 });
 

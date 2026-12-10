@@ -3,6 +3,8 @@
  * withdrawal (R6), each a pointer the read contract names (R20). Versions, proposals, matches and transitions are rows
  * of their own, kept whole. No due date is stored anywhere (R9, R21): it is computed by `civil-time` on each read. */
 
+/** @import { SqlHandle } from "../record-core/index.mjs" */
+
 export const DUTIES_SCHEMA = `
 -- R2: a duty a rule computed or the machine proposed, held apart and never tracked until a member adopts it.
 CREATE TABLE IF NOT EXISTS duty_proposals (
@@ -101,6 +103,9 @@ export const DUTIES_TABLES = Object.freeze([
   { name: "duty_use_links", keys: [], purge: "clear", expunge: "none", export: "yes", sight: "source", derive: "stored", version_chain: true },
 ]);
 
+/** R22: creates this module's tables and indexes where they are missing; never rewrites a row.
+ *  @param {SqlHandle} sql
+ *  @returns {void} */
 export function migrateDuties(sql) {
   const bare = DUTIES_SCHEMA.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
   for (const s of bare.split(";").map((x) => x.trim()).filter(Boolean)) sql.exec(s);

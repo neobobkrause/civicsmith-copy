@@ -14,6 +14,12 @@ import { word, hasWord } from "../../../src/setup-words/index.mjs";
 import * as CG from "../../../src/case-grammar/index.mjs";
 import { contentIdFor } from "../../../src/content/extent.mjs";
 import { caseFile, gradingFacts, sha, A, B, C, MINUTES_SHA } from "./fixture.mjs";
+/** @import { FactLeg } from "./fixture.mjs" */
+/** @import { Says } from "../../../src/case-checker/standards.mjs" */
+
+/** `v`, failing the test where it is null or undefined: where the old code read a member of it and threw a TypeError.
+ *  @template T @param {T | null | undefined} v @returns {T} */
+const present = (v) => { assert.ok(v !== null && v !== undefined, "a value is present"); return v; };
 
 const BENCH = "STD-2026-0001-peer-times";      // a benchmark (binds: false), paywalled
 const CODE = "STD-2026-0002-lease-code";       // binds the body, free
@@ -29,10 +35,12 @@ const criteria = () => [
     access: "free", body: BODY, binds: true, passages: [], captures: [], label: "Standard · binds the board", access_words: word("label.standardaccess.free") }];
 const facts = () => {
   const f = gradingFacts();
+  /** @param {string} target @returns {FactLeg} */
   const std = (target) => ({ target, kind: "standard", role: "supports", grade: "B", grade_axis: "capture", grade_source: "capture", ground: null });
-  f[A].legs.push(std(BENCH)); f[C].legs.push(std(CODE));
+  present(f[A]).legs.push(std(BENCH)); present(f[C]).legs.push(std(CODE));
   return f;
 };
+/** @param {{readonly [finding: string]: string}} claims @returns {string[]} */
 const conclusions = (claims) => ["case_conclusions:", ...[A, C].flatMap((m) => [`  - target: ${m}`, "    relationship: project",
   "    project: PROJ-2026-0001-parks", "    version: null", "    claim_state: adopted", `    claim: "${claims[m]}"`,
   '    claim_detail: ""', '    falsifier: "a later record"', "    concluded_by: alice", '    concluded_at: "2026-10-01T00:00:00Z"'])];
@@ -42,6 +50,7 @@ const refusing = () => caseFile({ facts: facts(), criteria: criteria(),
   docLines: conclusions({ [A]: "The board violated the peer average.", [C]: "Fine." }) });
 
 const FIELDS = ["standard", "sha", "content", "finding", "word", "field"];
+/** @param {unknown} v @param {(v: unknown) => void} f @returns {void} */
 const walk = (v, f) => { f(v); if (v && typeof v === "object") for (const x of Object.values(v)) walk(x, f); };
 
 /* One fixture per code, at the interface `checkStandardsUse`. */
@@ -53,6 +62,7 @@ const doc = ["---", "format: bio-case-document/7", "case_id: CASE-2026-0001", "c
 const standardArgs = () => ({ text: doc,
   criteria: [{ standard: BENCH, portion: null, access: "paywalled", body: null, binds: false, captures: [MINUTES_SHA], passages: [{ content: LOOSE, text: "x" }] }],
   materials: [{ ref: "INFO-2026-0001-m", kind: "document", sha: MINUTES_SHA, included: true }], passages: [] });
+/** @type {{readonly [code: string]: () => object}} */
 const FIXTURES = {
   MALFORMED: () => ({}),
   COPYRIGHTED_TEXT_CARRIED: standardArgs,
@@ -64,14 +74,16 @@ test("R26: each of the four codes answers a departure whose says is {key: refusa
   assert.deepEqual(CC.STANDARDS_USE_CODES, Object.keys(FIXTURES));
   assert.deepEqual(CC.STANDARDS_USE_KEYS, CC.STANDARDS_USE_CODES.map((c) => `refusal.${c}`));
   for (const code of CC.STANDARDS_USE_CODES) {
-    const r = CC.checkStandardsUse(FIXTURES[code]());
-    const d = r.refusals.find((x) => x.code === code);
+    const r = CC.checkStandardsUse(present(FIXTURES[code])());
+    const d = present(r.refusals).find((x) => x.code === code);
     assert.ok(d, `${code} is answered for its fixture`);
     const { code: _c, says, ...vars } = d;
+    /** @type {Says} */
+    const said = says;
     assert.deepEqual(says, { key: `refusal.${code}`, vars }, code);
     assert.ok(Object.keys(vars).every((k) => FIELDS.includes(k)), `${code}: only the departure's own fields`);
     assert.equal(hasWord(says.key), true, says.key);
-    const sentence = word(says.key, says.vars);
+    const sentence = word(said.key, said.vars);
     assert.equal(typeof sentence, "string");
     assert.ok(sentence.trim().length > 0, code);
     /* identifiers stay: nothing member-facing is answered beside the code and the fields */
@@ -81,12 +93,12 @@ test("R26: each of the four codes answers a departure whose says is {key: refusa
 
 test("R26: every refusal of an answer that names several carries its own says, in the arms' order; MALFORMED names each field it says", () => {
   const r = CC.checkStandardsUse(standardArgs());
-  assert.deepEqual(r.refusals.map((x) => x.code), ["COPYRIGHTED_TEXT_CARRIED", "COPYRIGHTED_PASSAGE_UNRELIED", "BENCHMARK_CALLED_NONCONFORMING"]);
-  for (const d of r.refusals) assert.equal(d.says.key, `refusal.${d.code}`);
+  assert.deepEqual(present(r.refusals).map((x) => x.code), ["COPYRIGHTED_TEXT_CARRIED", "COPYRIGHTED_PASSAGE_UNRELIED", "BENCHMARK_CALLED_NONCONFORMING"]);
+  for (const d of present(r.refusals)) assert.equal(d.says.key, `refusal.${d.code}`);
   const bad = CC.checkStandardsUse({ text: 5, criteria: "x", materials: [], passages: [] });
-  assert.deepEqual(bad.refusals.map((x) => x.says), [{ key: "refusal.MALFORMED", vars: { field: "text" } }, { key: "refusal.MALFORMED", vars: { field: "criteria" } }]);
+  assert.deepEqual(present(bad.refusals).map((x) => x.says), [{ key: "refusal.MALFORMED", vars: { field: "text" } }, { key: "refusal.MALFORMED", vars: { field: "criteria" } }]);
   for (const hostile of [undefined, null, 7, { get text() { throw new Error("boom"); } }])
-    assert.deepEqual(CC.checkStandardsUse(hostile).refusals.map((x) => x.says), [{ key: "refusal.MALFORMED", vars: { field: "arguments" } }]);
+    assert.deepEqual(present(CC.checkStandardsUse(hostile).refusals).map((x) => x.says), [{ key: "refusal.MALFORMED", vars: { field: "arguments" } }]);
   /* R16: the same arguments, the same answer */
   assert.deepEqual(CC.checkStandardsUse(standardArgs()), CC.checkStandardsUse(standardArgs()));
 });
@@ -94,11 +106,13 @@ test("R26: every refusal of an answer that names several carries its own says, i
 test("R26 R22: checkCaseFile answers standards_use with the same says on each departure, and no finding's result changes", async () => {
   const cf = refusing();
   const r = await CC.checkCaseFile({ parts: cf.parts });
-  assert.deepEqual(r.standards_use.refusals.map((x) => x.code), ["COPYRIGHTED_TEXT_CARRIED", "COPYRIGHTED_PASSAGE_UNRELIED", "BENCHMARK_CALLED_NONCONFORMING"]);
-  for (const d of r.standards_use.refusals) {
+  assert.deepEqual(present(present(r.standards_use).refusals).map((x) => x.code), ["COPYRIGHTED_TEXT_CARRIED", "COPYRIGHTED_PASSAGE_UNRELIED", "BENCHMARK_CALLED_NONCONFORMING"]);
+  for (const d of present(present(r.standards_use).refusals)) {
     const { code, says, ...vars } = d;
+    /** @type {Says} */
+    const said = says;
     assert.deepEqual(says, { key: `refusal.${code}`, vars }, code);
-    assert.ok(word(says.key, says.vars).trim().length > 0, code);
+    assert.ok(word(said.key, said.vars).trim().length > 0, code);
   }
   assert.deepEqual(Object.fromEntries(r.findings.map((f) => [f.finding, f.result])), { [A]: "recreated", [C]: "recreated", [B]: "recreated" });
 });
@@ -117,8 +131,9 @@ test("R26 (control): an {ok: true} answer carries no says, nor does a standards_
 test("R26 R13: the program carries the rows of the keys it uses as data and prints each departure as the sentence word(key, vars) reads, in-process and run offline from a fresh build", async () => {
   const cf = refusing();
   const expected = await CC.checkCaseFile({ parts: cf.parts });
-  const sentences = expected.standards_use.refusals.map((d) => word(d.says.key, d.says.vars));
+  const sentences = present(present(expected.standards_use).refusals).map((d) => word(d.says.key, d.says.vars));
   assert.equal(sentences.length, 3);
+  /** @type {Map<string | undefined, Uint8Array | undefined>} */
   const files = new Map([["a.zip", cf.parts[0]]]);
   const inProcess = await CC.runProgram(["a.zip"], async (p) => files.get(p));
   const lines = inProcess.text.split("\n");
@@ -126,7 +141,9 @@ test("R26 R13: the program carries the rows of the keys it uses as data and prin
   assert.deepEqual(lines.slice(results, results + sentences.length), sentences);
   assert.equal(lines[results + sentences.length], "");
   /* the whole answer after them is checkCaseFile's own, with its says */
-  assert.deepEqual(JSON.parse(inProcess.text.slice(inProcess.text.indexOf("{"))).standards_use.refusals, JSON.parse(JSON.stringify(expected.standards_use.refusals)));
+  /* the program's printed answer, read back as this module's own JSON (R2, R16: the module decodes its own channel) */
+  const printed = /** @type {{standards_use: {refusals: unknown}}} */ (JSON.parse(inProcess.text.slice(inProcess.text.indexOf("{"))));
+  assert.deepEqual(printed.standards_use.refusals, JSON.parse(JSON.stringify(present(expected.standards_use).refusals)));
   /* a fresh build of the program (not the committed program.mjs, which BOB regenerates at the layer's close) run from an empty directory */
   const built = await buildProgram();
   const dir = mkdtempSync(join(tmpdir(), "case-checker-says-"));

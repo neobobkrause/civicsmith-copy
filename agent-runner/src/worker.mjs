@@ -21,6 +21,8 @@ import member from '../fleet-member.json' with { type: 'json' };
 import pkg from '../package.json' with { type: 'json' };
 import { SIGNIN_HOLD_MS, WAITING_HEADER, TRACE_HEADER } from './waits.mjs';
 import { says } from './says.mjs';
+/** @import { OutboundHandlerContext, StopParams } from '@cloudflare/containers' */
+
 
 const UNKNOWN = JSON.stringify({ ok: false, code: 'UNKNOWN' });
 const UNAVAILABLE = JSON.stringify({ ok: false, code: 'REMOTE_UNAVAILABLE' });
@@ -30,26 +32,36 @@ const HOLD_KEY = 'signin_hold_until';
 const LIBRARY_DETAIL_MAX = 120;
 const STARTED_WORDS = says('RUNNER_NOT_STARTED');
 
+/** @type {(line: object) => void} */
 const log = (line) => console.log(JSON.stringify(line));
 // The first 12 hex characters of the Durable Object id (R30).
+/** @type {(id: unknown) => string} */
 const instanceRef = (id) => String(id ?? '').replace(/[^0-9a-f]/gi, '').slice(0, 12).toLowerCase();
 // A path with each segment longer than 24 characters as `:id`; never a query (R30).
+/** @type {(url: string) => string | null} */
 const pathTemplate = (url) => {
+  /** @type {string} */
   let p;
   try { p = new URL(url).pathname; } catch { return null; }
   return p.split('/').map((seg) => (seg.length > 24 ? ':id' : seg)).join('/');
 };
 // The library's words, scrubbed as R29 says and cut to 120 characters (R26).
+/** @type {(text: unknown) => string} */
 const libraryWords = (text) => String(text ?? '')
   .replace(/(\b[a-z][a-z0-9+.-]*:\/\/[^\s?#]*)[?#]\S*/gi, '$1')
   .replace(/sk-ant-\S*/g, '[redacted]')
   .replace(/eyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]*\.[A-Za-z0-9_-]*/g, '[redacted]')
   .replace(/[A-Za-z0-9._-]{32,}/g, '[redacted]')
   .replace(/\s+/g, ' ').trim().slice(0, LIBRARY_DETAIL_MAX);
+/** @type {(request: Request) => string} */
 const traceOf = (request) => { const v = request.headers.get(TRACE_HEADER); return v && /^[A-Za-z0-9._:-]{1,128}$/.test(v) ? v : crypto.randomUUID(); };
 
 // R30: one egress handler per allowed host, passing the request to `fetch` unchanged and logging what it reached and
 // Anthropic's status, never its query, headers or body. The library refuses any other host before a handler runs (R10).
+/**
+ * @param {string} host
+ * @returns {(request: Request, env: unknown, ctx: OutboundHandlerContext) => Promise<Response>}
+ */
 function egressHandler(host) {
   return async (request, env, ctx) => {
     const t0 = Date.now();
@@ -70,8 +82,13 @@ function egressHandler(host) {
 // library's own export name. R34: its refusal of a host outside `egress` (520 "Origin is disallowed", before any
 // handler) is returned unchanged, with one line saying which host, method and path template; never query, headers or body.
 const REFUSED_WORDS = 'Origin is disallowed';
+/** @type {(url: string) => string | null} */
 const hostOf = (url) => { try { return new URL(url).hostname.toLowerCase().replace(/\.$/, ''); } catch { return null; } };
 class RefusalLoggingProxy extends ContainerProxy {
+  /**
+   * @param {Request} request
+   * @returns {Promise<Response>}
+   */
   async fetch(request) {
     const res = await super.fetch(request);
     try {
@@ -99,10 +116,16 @@ export class AgentRunner extends Container {
   static HOLD_KEY = HOLD_KEY;
 
   get instanceRef() { return instanceRef(this.ctx.id); }
+  /** @returns {Promise<boolean>} */
   async held() {
     const until = await this.ctx.storage.get(HOLD_KEY);
     return typeof until === 'number' && Date.now() < until;
   }
+  /**
+   * @param {string} what
+   * @param {{} | { ms: number } | { error_head: string }} [extra]
+   * @returns {Promise<void>}
+   */
   async lifecycle(what, extra = {}) {
     let hold = false;
     try { hold = await this.held(); } catch { /* storage unread: no hold */ }
@@ -111,6 +134,10 @@ export class AgentRunner extends Container {
 
   // R35: every request, whatever its method, path or upgrade, is answered 410 before the container, its port or the
   // class's storage is touched; the line names the method and path template only, never a query, header or body.
+  /**
+   * @param {Request} request
+   * @returns {Promise<Response>}
+   */
   async fetch(request) {
     log({ event: 'runner.local.disabled', method: request.method, path_template: pathTemplate(request.url), status: 410 });
     return new Response(DISABLED, { status: 410, headers: { 'content-type': 'application/json' } });
@@ -119,7 +146,12 @@ export class AgentRunner extends Container {
   // Suspended while R35 holds (nothing calls it): every request to the image's one port; a caller cannot pick another.
   // R26: an answer that is not the image's JSON (the library's own text) is answered JSON 503 RUNNER_NOT_STARTED. R25: a
   // sign-in's answers set and clear the hold, read from their path, status and the waiting header alone, never a body.
+  /**
+   * @param {Request} request
+   * @returns {Promise<Response>}
+   */
   async passThrough(request) {
+    /** @type {Response} */
     let res;
     try { res = await this.containerFetch(request, this.defaultPort); }
     catch (e) { res = new Response(`Failed to reach the container: ${e && e.message ? e.message : e}`, { status: 500 }); }
@@ -132,6 +164,11 @@ export class AgentRunner extends Container {
     return res;
   }
 
+  /**
+   * @param {string} path
+   * @param {Response} res
+   * @returns {Promise<void>}
+   */
   async holdAfter(path, res) {
     const waiting = res.headers.get(WAITING_HEADER) === '1';
     if (path === '/signin') {
@@ -167,6 +204,9 @@ export class AgentRunner extends Container {
     await this.lifecycle('started', this.startedAt ? { ms: Date.now() - this.startedAt } : {});
     return super.onStart();
   }
+  /**
+   * @param {StopParams} params
+   */
   async onStop(params) {
     await this.lifecycle('stop');
     return super.onStop(params);
@@ -183,7 +223,12 @@ export class AgentRunner extends Container {
 // `agent-worker` R110 still answers ASSISTANT_REMOTE_NOT_READY, its check record naming no passed check) and every other
 // request, WebSocket upgrade included, 503 REMOTE_UNAVAILABLE. It reads no body, touches no storage and holds no credential (R8).
 export class RemoteSession extends DurableObject {
+  /**
+   * @param {Request} request
+   * @returns {Promise<Response>}
+   */
   async fetch(request) {
+    /** @type {{ [name: string]: string }} */
     const json = { 'content-type': 'application/json' };
     if (request.method === 'GET' && new URL(request.url).pathname === '/remote/version')
       return new Response(JSON.stringify({ ok: true, name: member.name, version: pkg.version, capabilities: [] }), { status: 200, headers: json });
@@ -193,6 +238,8 @@ export class RemoteSession extends DurableObject {
 
 // R15: the module's default export, so wrangler deploys the class and its container. It holds no state.
 export default {
+  // The runtime calls it with the request, the Worker's environment and its execution context; it reads none of them.
+  /** @type {(request: Request, env: unknown, ctx: unknown) => Response} */
   fetch() {
     return new Response(UNKNOWN, { status: 404, headers: { 'content-type': 'application/json' } });
   },

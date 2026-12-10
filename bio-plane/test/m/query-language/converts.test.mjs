@@ -13,12 +13,23 @@ import { MACHINE_CLASS_PREFIX } from "../../../src/record-grammar/actors.mjs";
 
 const V = "class:member";
 const UNDETERMINED = "undetermined";
+/** @template T @param {ReadonlyArray<T>} a @returns {T[]} */
 const sorted = (a) => [...a].sort();
+/** @template T @param {ReadonlyArray<T>} a @returns {T[]} */
 const uniq = (a) => [...new Set(a)];
+/** @import { Ran } from "./fixture.mjs" */
+/** A row a statement read, by column. @typedef {Readonly<Record<string, unknown>>} Row */
+/** The rows a run read; a shape that answered no statement fails here. @param {Ran} ran @returns {ReadonlyArray<Row>} */
+const rowsOf = (ran) => {
+  assert.ok(ran.rows !== null, "the shape answered a statement");
+  return ran.rows;
+};
 
 /* ---- meaningquery ---- */
 
 /* The corpus the old suite promoted, declared once: five inquiries and their legs, two documents, and a resolution. */
+/** @typedef {{target: string, role: string, grade?: string, grade_axis?: string, grade_source?: string, ground?: string}} Leg */
+/** @type {ReadonlyArray<{id: string, legs: ReadonlyArray<Leg>}>} */
 const LEGGED = [
   { id: "H1", legs: [{ target: "DA", role: "supports", grade: "B", grade_axis: "connection", grade_source: "hunch" },
                      { target: "DB", role: "supports" }] },
@@ -40,6 +51,7 @@ function leggedWorld() {
   w.insert("resolutions", { bundle_id: "DA", capture_sha: "s", ref: "office:x", entity_id: "ENT-2", grade: "C" });
   return w;
 }
+/** @param {(l: Leg) => boolean} pred */
 const withLeg = (pred) => sorted(LEGGED.filter((f) => f.legs.some(pred)).map((f) => f.id));
 const INQUIRIES = sorted(LEGGED.map((f) => f.id));
 
@@ -47,12 +59,13 @@ test("R14 R5 (meaningquery) any number of meaning and metadata arms runs under w
   assert.equal(WORKERD_COMPOUND_SELECT, 5);
   const w = leggedWorld();
   /* The ceiling is live in the fixture: a flat compound of six terms is refused by the engine itself. */
-  assert.throws(() => w.db.prepare(Array.from({ length: 6 }, (_, i) => `SELECT ${i}`).join(" UNION ")).all(),
+  assert.throws(() => w.db.prepare(Array.from({ length: 6 }, (/** @type {unknown} */ _, /** @type {number} */ i) => `SELECT ${i}`).join(" UNION ")).all(),
     /too many terms in compound SELECT/);
+  /** @param {string} q */
   const ids = (q) => sorted(w.ids({ q, viewer: V }));
   /* One to eight meaning arms of one kind: every shape runs, and a conjunction of distinct targets is empty. */
   for (let k = 1; k <= 8; k++) {
-    const q = Array.from({ length: k }, (_, i) => `leg:target=T-${i}`).join(" ");
+    const q = Array.from({ length: k }, (/** @type {unknown} */ _, /** @type {number} */ i) => `leg:target=T-${i}`).join(" ");
     for (const [shape, s] of everyStatement(compile({ q, viewer: V, rows: "leg" }))) assert.doesNotThrow(() => w.all(s), `${k} arms: ${shape}`);
     assert.deepEqual(ids(q), []);
   }
@@ -71,6 +84,7 @@ test("R14 R5 (meaningquery) any number of meaning and metadata arms runs under w
 
 test("R1 R5 R14 (meaningquery) has:leg, quoted and case-folded meaning values, one row per bundle, and OR and NOT between arms", () => {
   const w = leggedWorld();
+  /** @param {string} q */
   const ids = (q) => sorted(w.ids({ q, viewer: V }));
   const hunch = withLeg((l) => l.grade_source === "hunch");
   const testimony = withLeg((l) => l.grade_source === "testimony");
@@ -81,6 +95,7 @@ test("R1 R5 R14 (meaningquery) has:leg, quoted and case-folded meaning values, o
   assert.deepEqual(ids("legs:>2"), [], "`legs:` the projected count is a field, not the arm");
   /* R1/R5: a quoted value is the value; the arm's words and its name are case-folded; a qualified spelling is the
      bare one. Each pair compiles to the same statement and the same arm, and answers the same rows. */
+  /** @type {Array<[string, string]>} */
   const same = [["leg:hunch", 'leg:"hunch"'], ["leg:hunch", "leg:HUNCH"], ["leg:hunch", "LEG:hunch"],
     ["leg:hunch", "leg:source=hunch"], ["resolves:C", "resolves:c"], ["resolves:C", "resolves:grade=C"],
     ["concerns:ENT-1", "concerns:entity=ENT-1"], ["concerns:ENT-1", 'concerns:"ENT-1"']];
@@ -94,9 +109,9 @@ test("R1 R5 R14 (meaningquery) has:leg, quoted and case-folded meaning values, o
     .every((v) => typeof v !== "string" || !v.includes('"')), "no argument keeps a quote");
   /* R5/R14: a bundle with several matching meaning rows appears once, on every bundle-grain shape. */
   w.insert("inquiry_basis", { bundle_id: "H1", ord: 7, target_id: "DB", role: "supports", grade_source: "hunch" });
-  const page = w.run({ q: "leg:hunch", viewer: V }).rows.map((r) => r.bundle_id);
+  const page = rowsOf(w.run({ q: "leg:hunch", viewer: V })).map((r) => r.bundle_id);
   assert.deepEqual(sorted(page), hunch);
-  assert.deepEqual(sorted(w.run({ q: "leg:hunch", viewer: V }, "ids").rows.map((r) => r.bundle_id)), hunch);
+  assert.deepEqual(sorted(rowsOf(w.run({ q: "leg:hunch", viewer: V }, "ids")).map((r) => r.bundle_id)), hunch);
   assert.deepEqual(w.run({ q: "leg:hunch", viewer: V }, "count").rows, [{ n: hunch.length }]);
   /* OR and negation between two meaning arms, and the partition the negation makes. */
   assert.deepEqual(ids("leg:hunch OR leg:source=testimony"), sorted(uniq([...hunch, ...testimony])));
@@ -124,6 +139,7 @@ test("R1 R14 (search) a quoted field value: a column phrase scoped to its column
   w.bundle("C", { type: normalizeType("problem"), title: "Fund oversight is absent", body: "no committee reviews it",
     current_state: "surfaced", annotations_open: 1, schema_id: "problem@1", locator: "https://records.example/opengov",
     fm: { monitoring: { frequency: "monthly" } } });
+  /** @param {string} q */
   const ids = (q) => sorted(w.ids({ q, viewer: V }));
   /* The phrase is in no title: the honest answer is none, though the unquoted words (AND across columns) find A. */
   assert.deepEqual(ids('title:"Fund general"'), []);
@@ -159,6 +175,7 @@ function contentWorld() {
   const w = world();
   w.member("mina");
   for (const id of ["OCR", "LAYER", "BARE", "NONE", "VER", "IMG", "INQ"]) w.bundle(id, { type: id === "INQ" ? "inquiry" : "information" });
+  /** @param {string} content_id @param {string} bundle_id @param {Record<string, string | number | null>} o */
   const row = (content_id, bundle_id, o) => w.insert("content", { content_id, capture_sha: `s-${bundle_id}`, bundle_id,
     extent_kind: "document", extent: `{"c":"${content_id}"}`, ref: content_id, chain: '[{"step":"layer"}]',
     derivation_cap: null, minted_by: CONTENT_MINTED_BY_PLANE, stale: 0, cited_as: "text", chain_kind: "layer", at: "t", ...o });
@@ -170,9 +187,10 @@ function contentWorld() {
   row("ver-doc", "VER", {});
   row("img", "IMG", { extent_kind: "image", chain: null, chain_kind: null, cited_as: "bytes" });
   /* Live legs cite three rows; a basis version's leg cites one no live leg names. */
+  /** @type {Record<string, number>} */
   const cites = { "ocr-doc": 0, "ocr-page": 1, "layer-doc": 2 };
   for (const [content_id, ord] of Object.entries(cites))
-    w.insert("inquiry_basis", { bundle_id: "INQ", ord, target_id: content_id.split("-")[0].toUpperCase(), role: "supports", content_id });
+    w.insert("inquiry_basis", { bundle_id: "INQ", ord, target_id: content_id.split("-")[0]?.toUpperCase(), role: "supports", content_id });
   w.insert("inquiry_basis", { bundle_id: "INQ", ord: 3, target_id: "BARE", role: "supports", content_id: null });
   w.insert("inquiry_basis_version_legs", { bundle_id: "INQ", version: 1, ord: 0, content_id: "ver-doc" });
   return { w, cited: new Set([...Object.keys(cites), "ver-doc"]) };
@@ -180,29 +198,35 @@ function contentWorld() {
 
 test("R6 R18 (content-arm) rows=content's `cited` and `chain_last` state what the row cannot, one definition with the filters", () => {
   const { w, cited } = contentWorld();
-  const all = w.run({ q: "has:content", viewer: V, rows: "content" }, "meaning").rows;
+  const all = rowsOf(w.run({ q: "has:content", viewer: V, rows: "content" }, "meaning"));
   assert.equal(all.length, 7);
   /* R18: a row carries exactly the arm's published columns, and the chain blob is not among them. */
+  const contentVocabulary = meaningVocabulary().content;
+  assert.ok(contentVocabulary !== undefined);
   for (const r of all)
     assert.deepEqual(Object.keys(r).filter((k) => k !== "bundle_id" && k !== "bundle_type").sort(),
-      [...meaningVocabulary().content.rows.columns].sort());
-  assert.ok(!("chain" in all[0]));
+      [...contentVocabulary.rows.columns].sort());
+  const first = all[0];
+  assert.ok(first !== undefined);
+  assert.ok(!("chain" in first));
   /* `cited`: a live leg or a version leg names the row; both sides are present, and the version-only row is cited. */
-  assert.deepEqual(all.filter((r) => !!r.cited !== cited.has(r.content_id)).map((r) => r.content_id), []);
+  assert.deepEqual(all.filter((r) => !!r.cited !== (typeof r.content_id === "string" && cited.has(r.content_id))).map((r) => r.content_id), []);
   assert.ok(all.some((r) => r.cited) && all.some((r) => !r.cited));
-  assert.equal(all.find((r) => r.content_id === "ver-doc").cited, 1, "cited only by a recorded version");
+  assert.equal(all.find((r) => r.content_id === "ver-doc")?.cited, 1, "cited only by a recorded version");
   /* ...and the column and the filter are one definition: the documents holding a cited row are `content:cited`'s. */
+  /** @param {(r: Row) => unknown} pred */
   const docsWith = (pred) => sorted(uniq(all.filter(pred).map((r) => r.bundle_id)));
   assert.deepEqual(sorted(w.ids({ q: "content:cited", viewer: V })), docsWith((r) => r.cited));
   assert.deepEqual(sorted(w.ids({ q: "content:uncited", viewer: V })), docsWith((r) => !r.cited));
   /* `chain_last`: the chain's last step off the column; a bytes row says does-not-apply; no chain is null. And the cap
      of a bytes row reads the same word, where a text row's cap is its column. */
-  const by = Object.fromEntries(all.map((r) => [r.content_id, r]));
-  assert.deepEqual(["ocr-doc", "layer-doc", "bare-member", "img"].map((id) => by[id].chain_last),
+  /** @type {Map<unknown, Row>} */
+  const by = new Map(all.map(/** @returns {[unknown, Row]} */ (r) => [r.content_id, r]));
+  assert.deepEqual(["ocr-doc", "layer-doc", "bare-member", "img"].map((id) => by.get(id)?.chain_last),
     ["ocr", "layer", null, CHAIN_DOES_NOT_APPLY]);
-  assert.deepEqual(["ocr-doc", "layer-doc", "img"].map((id) => by[id].derivation_cap), ["C", null, CAP_DOES_NOT_APPLY]);
+  assert.deepEqual(["ocr-doc", "layer-doc", "img"].map((id) => by.get(id)?.derivation_cap), ["C", null, CAP_DOES_NOT_APPLY]);
   for (const kind of ["layer", "ocr"])
-    assert.deepEqual(w.run({ q: `content:${kind}`, viewer: V, rows: "content" }, "meaning").rows
+    assert.deepEqual(rowsOf(w.run({ q: `content:${kind}`, viewer: V, rows: "content" }, "meaning"))
       .filter((r) => docsWith((x) => x.chain_last === kind).includes(r.bundle_id) && r.chain_last !== kind)
       .map((r) => r.content_id), [], `content:${kind}: the rows of the documents it selects say ${kind} where they are`);
   assert.deepEqual(sorted(w.ids({ q: `content:chain=${CHAIN_DOES_NOT_APPLY}`, viewer: V })), docsWith((r) => r.chain_last === CHAIN_DOES_NOT_APPLY));
@@ -212,13 +236,13 @@ test("R6 R18 (content-arm) rows=content's `cited` and `chain_last` state what th
 test("R15 (content-arm) rows=content returns each selected document's whole content set, and rows=leg one row per leg with its content", () => {
   const { w } = contentWorld();
   /* A machine marked one passage of LAYER: the rows are every content row of LAYER, each carrying `minted_by`. */
-  const m = w.run({ q: "content:machine", viewer: V, rows: "content" }, "meaning").rows;
+  const m = rowsOf(w.run({ q: "content:machine", viewer: V, rows: "content" }, "meaning"));
   assert.deepEqual(sorted(m.map((r) => r.content_id)), ["layer-doc", "layer-machine"]);
   assert.ok(m.every((r) => "minted_by" in r));
   assert.deepEqual(w.run({ q: "content:machine", viewer: V, rows: "content" }, "meaning", { mode: "count" }).rows, [{ n: 2 }]);
   /* rows=leg: the content row's extent kind and ref ride on the leg, a leg with none reads null, and the join on the
      content row's key never multiplies a leg: the rows and the count are the legs. */
-  const legs = w.run({ q: "has:leg", viewer: V, rows: "leg" }, "meaning").rows;
+  const legs = rowsOf(w.run({ q: "has:leg", viewer: V, rows: "leg" }, "meaning"));
   assert.deepEqual(legs.map((r) => [r.ord, r.content_id, r.extent_kind, r.ref]),
     [[0, "ocr-doc", "document", "ocr-doc"], [1, "ocr-page", "pdf-page", "ocr-page"], [2, "layer-doc", "document", "layer-doc"],
      [3, null, null, null]]);
@@ -237,12 +261,15 @@ test("R15 R12 (meaningread) the meaning grain: inert unless named, case-folded, 
     compile({ q: "leg:hunch", viewer: V, rows: "leg" }).statements.meaning());
   /* One selection, two grains: the bundles answered at grain are exactly the selected bundles that carry a leg, an
      inquiry the bundle grain names once is named once per leg, and the basis comes whole. */
-  const legsOf = Object.fromEntries(LEGGED.map((f) => [f.id, f.legs.length]));
+  /** @type {Record<string, number>} */
+  const legsOf = Object.fromEntries(LEGGED.map(/** @returns {[string, number]} */ (f) => [f.id, f.legs.length]));
+  /** @param {unknown} id */
+  const legCount = (id) => (typeof id === "string" ? legsOf[id] : undefined);
   for (const q of ["leg:hunch", "has:leg", "leg:ground=*", "type:inquiry -leg:hunch", "(has:leg OR leg:hunch) type:inquiry"]) {
     const selected = sorted(w.ids({ q, viewer: V }));
-    const rows = w.run({ q, viewer: V, rows: "leg" }, "meaning").rows;
-    assert.deepEqual(sorted(uniq(rows.map((r) => r.bundle_id))), selected.filter((id) => (legsOf[id] ?? 0) > 0), q);
-    for (const id of uniq(rows.map((r) => r.bundle_id))) assert.equal(rows.filter((r) => r.bundle_id === id).length, legsOf[id], `${q}: ${id}`);
+    const rows = rowsOf(w.run({ q, viewer: V, rows: "leg" }, "meaning"));
+    assert.deepEqual(sorted(uniq(rows.map((r) => r.bundle_id))), selected.filter((id) => (legCount(id) ?? 0) > 0), q);
+    for (const id of uniq(rows.map((r) => r.bundle_id))) assert.equal(rows.filter((r) => r.bundle_id === id).length, legCount(id), `${q}: ${String(id)}`);
   }
   assert.deepEqual(w.run({ q: "(has:leg OR leg:hunch) type:inquiry", viewer: V, rows: "leg" }, "meaning").rows,
     w.run({ q: "has:leg", viewer: V, rows: "leg" }, "meaning").rows, "an equally correct phrasing answers the same rows");
@@ -251,9 +278,10 @@ test("R15 R12 (meaningread) the meaning grain: inert unless named, case-folded, 
     w.run({ q: "has:resolves", viewer: V, rows: "resolves" }, "meaning").rows);
   /* Paging by the grain's identity covers the set exactly once; the count is not paged. */
   const all = LEGGED.reduce((n, f) => n + f.legs.length, 0);
+  /** @type {string[]} */
   const seen = [];
   for (let off = 0; off < all + 2; off += 2)
-    seen.push(...w.run({ q: "has:leg", viewer: V, rows: "leg", rowLimit: 2, rowOffset: off }, "meaning").rows.map((r) => `${r.bundle_id}#${r.ord}`));
+    seen.push(...rowsOf(w.run({ q: "has:leg", viewer: V, rows: "leg", rowLimit: 2, rowOffset: off }, "meaning")).map((r) => `${r.bundle_id}#${r.ord}`));
   assert.deepEqual([seen.length, new Set(seen).size], [all, all]);
   assert.deepEqual(w.run({ q: "has:leg", viewer: V, rows: "leg", rowLimit: 2 }, "meaning", { mode: "count" }).rows, [{ n: all }]);
   /* A parser warning reaches the plan the grain is answered from. */
@@ -268,7 +296,8 @@ test("R15 R16 R8 (meaningread) a meaning row whose bundle the viewer may not see
   w.participate("PRJ", "carol");
   for (const b of ["DOC", "PRJ"])
     w.insert("resolutions", { bundle_id: b, capture_sha: `s-${b}`, ref: "vendor:77", entity_id: "ENT-1", grade: "A" });
-  const run = (viewer, mode) => w.run({ q: "has:resolves", viewer, rows: "concerns" }, "meaning", mode ? { mode } : undefined).rows;
+  /** @param {string} viewer @param {string} [mode] */
+  const run = (viewer, mode) => rowsOf(w.run({ q: "has:resolves", viewer, rows: "concerns" }, "meaning", mode ? { mode } : undefined));
   assert.deepEqual(uniq(run("member:carol").map((r) => r.bundle_id)), ["DOC", "PRJ"], "the participant sees the project's row");
   assert.deepEqual(uniq(run("member:dave").map((r) => r.bundle_id)), ["DOC"], "the uninvited member's answer does not hold it");
   assert.ok(run("member:dave").every((r) => typeof r.bundle_id === "string" && r.entity_id === "ENT-1" && r.grade === "A"),
@@ -300,12 +329,19 @@ test("R15 R16 R8 (meaningread) a meaning row whose bundle the viewer may not see
 
 /* ---- passage-arm ---- */
 
+/** The page an extent's JSON names. @param {unknown} extent @returns {unknown} */
+function pageOf(extent) {
+  const e = JSON.parse(String(extent));
+  return typeof e === "object" && e !== null && "page" in e ? e.page : undefined;
+}
+
 function passageWorld() {
   const w = world();
   w.bundle("PACKET", { title: "Info packet", body: "our notes on the packet" });
   w.bundle("BIG", { title: "Info oversize" });
   w.bundle("READ", { title: "scopeprobe read" });
   w.bundle("UNREAD", { title: "scopeprobe unread" });
+  /** @param {string} bundle @param {string} sha @param {number} seq @param {string} text @param {number} [truncated] */
   const unit = (bundle, sha, seq, text, truncated = 0) => w.insert("capture_text", { capture_sha: sha, bundle_id: bundle,
     extent_kind: "pdf-page", extent: `{"page":${seq}}`, ref: `page ${seq + 1}`, seq, text, truncated, chain_kind: "layer" });
   unit("PACKET", "s-packet", 0, "the layer read this page as quorum absent and hydrostatic pressure rising");
@@ -323,6 +359,7 @@ function passageWorld() {
 
 test("R6 R1 (passage-arm) passage: searches what the captures say and text: the group's notes; phrases, prefixes, presence and composition hold", () => {
   const w = passageWorld();
+  /** @param {string} q */
   const ids = (q) => sorted(w.ids({ q, viewer: V }));
   assert.deepEqual(ids("passage:hydrostatic"), ["BIG", "PACKET"]);
   assert.deepEqual(ids("text:hydrostatic"), [], "the term is in no note, title or frontmatter");
@@ -339,21 +376,23 @@ test("R6 R1 (passage-arm) passage: searches what the captures say and text: the 
 test("R15 (passage-arm) rows=passage: only the units that matched, each an address with its snippet, ref, seq, chain and truncation", () => {
   const w = passageWorld();
   const hit = w.run({ q: "passage:hydrostatic", viewer: V, rows: "passage" }, "meaning");
-  assert.equal(hit.plan.meaning.matched, true);
-  assert.deepEqual(hit.rows.map((r) => [r.bundle_id, JSON.parse(r.extent).page, r.ref, r.seq, r.chain_kind, r.truncated, r.content_id]),
+  assert.equal(hit.plan.meaning?.matched, true);
+  assert.deepEqual(rowsOf(hit).map((r) => [r.bundle_id, pageOf(r.extent), r.ref, r.seq, r.chain_kind, r.truncated, r.content_id]),
     [["BIG", 0, "page 1", 0, "layer", 1, null], ["BIG", 1, "page 2", 1, "layer", 0, "cur"], ["PACKET", 0, "page 1", 0, "layer", 0, null]],
     "one of the packet's three pages; both truncation values carried; a content id only where a current row exists");
-  assert.ok(hit.rows.every((r) => r.snippet.includes("\u0001hydrostatic\u0002")), "the snippet centres on the term");
+  assert.ok(rowsOf(hit).every((r) => typeof r.snippet === "string" && r.snippet.includes("\u0001hydrostatic\u0002")), "the snippet centres on the term");
   assert.deepEqual(w.run({ q: "passage:hydrostatic", viewer: V, rows: "passage" }, "meaning", { mode: "count" }).rows, [{ n: 3 }]);
   const bare = w.run({ q: "id:PACKET", viewer: V, rows: "passage" }, "meaning");
-  assert.equal(bare.plan.meaning.matched, false);
-  assert.deepEqual(bare.rows.map((r) => [r.ref, r.snippet]), [["page 1", null], ["page 2", null], ["page 3", null]]);
+  assert.equal(bare.plan.meaning?.matched, false);
+  assert.deepEqual(rowsOf(bare).map((r) => [r.ref, r.snippet]), [["page 1", null], ["page 2", null], ["page 3", null]]);
 });
 
 test("R16 R8 (passage-arm) a miss is counted over the documents the other arms put in scope, the true zero survives, and a denied viewer sees nothing", () => {
   const w = passageWorld();
-  const levels = (q, viewer = V) => w.run({ q, viewer, rows: "passage" }, "meaning", { mode: "levels" }).rows[0];
-  const axis = (q, viewer = V) => w.run({ q, viewer, rows: "passage" }, "meaning", { mode: "axis" }).rows;
+  /** @param {string} q @param {string} [viewer] */
+  const levels = (q, viewer = V) => rowsOf(w.run({ q, viewer, rows: "passage" }, "meaning", { mode: "levels" }))[0];
+  /** @param {string} q @param {string} [viewer] */
+  const axis = (q, viewer = V) => rowsOf(w.run({ q, viewer, rows: "passage" }, "meaning", { mode: "axis" }));
   const scope = sorted(w.ids({ q: "title:scopeprobe", viewer: V }));
   assert.deepEqual(scope, ["READ", "UNREAD"]);
   const miss = "passage:zzzznotaword title:scopeprobe";
@@ -362,7 +401,7 @@ test("R16 R8 (passage-arm) a miss is counted over the documents the other arms p
   assert.deepEqual(axis(miss).map((r) => r.capture_sha), ["s-read", "s-unread"], "the axis counts the same scope's captures");
   assert.deepEqual(levels("passage:zzzznotaword title:nosuchword"), { documents: 0, documents_with_rows: null }, "the true zero survives");
   const hit = levels("passage:hydrostatic");
-  assert.ok(hit.documents_with_rows < hit.documents, "documents_with_rows is a measurement, not the scope again");
+  assert.ok(Number(hit?.documents_with_rows) < Number(hit?.documents), "documents_with_rows is a measurement, not the scope again");
   for (const q of ["passage:hydrostatic", miss]) {
     assert.deepEqual(w.run({ q, viewer: "nobody", rows: "passage" }, "meaning").rows, [], q);
     assert.deepEqual(axis(q, "nobody"), [], q);

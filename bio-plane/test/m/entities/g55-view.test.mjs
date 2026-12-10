@@ -5,10 +5,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { world } from "./fixture.mjs";
 import { get } from "../../../../jurisdictions/index.mjs";
+/** @import { Entities, EntityByIdentifierAnswer } from "../../../src/entities/index.mjs" */
 
 const PE = ["test-port-ellery"];
 const NOTE = "a subject the test registers";
 
+/** @param {string[]} [profiles] */
 function held(profiles = PE) {
   const w = world({ profiles });
   const pat = w.e.createEntity({ note: NOTE, kind: "person", label: "Pat Quill" }).entity_id;
@@ -16,23 +18,28 @@ function held(profiles = PE) {
   assert.equal(add.ok, true);
   return { ...w, pat };
 }
+/** @param {{e: Entities}} w @param {string} [id] */
 const look = (w, id = "bar 12345") => w.e.entityByIdentifier({ scheme: "marlow_bar", id });
+/** The entity the lookup answers held, or null where it answers none or an undetermined holder (whose `entity_id` reads
+    as absent). @param {EntityByIdentifierAnswer | undefined} r */
+const holder = (r) => (r && "entity_id" in r ? r : null);
 
 test("R44 1,000 entityByIdentifier calls over a set profile build the view at most once, and answer the entity held", () => {
   const w = held();
   const before = w.e.viewBuilds();
+  /** @type {EntityByIdentifierAnswer | undefined} */
   let last;
   for (let i = 0; i < 1000; i++) last = look(w);
   assert.ok(w.e.viewBuilds() - before <= 1, `builds rose by ${w.e.viewBuilds() - before}`);
-  assert.equal(last.entity_id, w.pat);
-  assert.equal(last.normal, "BAR12345");
+  assert.equal(holder(last)?.entity_id, w.pat);
+  assert.equal(holder(last)?.normal, "BAR12345");
   assert.equal(look(w, "bar 99999"), null, "an identifier nobody holds is null, as before");
-  assert.equal(look(w).entity_id, w.pat);
+  assert.equal(holder(look(w))?.entity_id, w.pat);
 });
 
 test("R20 a changed jurisdiction_profiles setting is seen by the next call: one more build, and the new view answers", () => {
   const w = held();
-  assert.equal(look(w).entity_id, w.pat);
+  assert.equal(holder(look(w))?.entity_id, w.pat);
   const mid = w.e.viewBuilds();
   look(w); look(w);
   assert.equal(w.e.viewBuilds(), mid, "unchanged setting, no build");
@@ -42,7 +49,7 @@ test("R20 a changed jurisdiction_profiles setting is seen by the next call: one 
   look(w); look(w);
   assert.equal(w.e.viewBuilds(), mid + 1);
   w.record.setSetting("jurisdiction_profiles", PE, "test");
-  assert.equal(look(w).entity_id, w.pat, "the setting back, the lookup answers again");
+  assert.equal(holder(look(w))?.entity_id, w.pat, "the setting back, the lookup answers again");
   assert.equal(w.e.viewBuilds(), mid + 2);
 });
 
@@ -72,7 +79,7 @@ test("R20 the held view is frozen to its depth and an attempt to change it throw
   assert.throws(() => { v.identifier_schemes.push({}); }, TypeError);
   assert.throws(() => { v.identifier_schemes[0].scheme = "x"; }, TypeError);
   assert.throws(() => { v.added = 1; }, TypeError);
-  assert.equal(look(w).entity_id, w.pat, "and a lookup afterwards answers as before");
+  assert.equal(holder(look(w))?.entity_id, w.pat, "and a lookup afterwards answers as before");
 });
 
 test("R20 the held view is the instance's own: another instance builds its own, and a profile jurisdictions hands out is still the caller's copy", () => {

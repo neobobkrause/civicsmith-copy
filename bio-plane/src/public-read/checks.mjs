@@ -11,7 +11,23 @@
 
 import { word } from "../setup-words/index.mjs";
 
+/**
+ * One of this module's refusal rows: its catalogue number, where it is raised, and the stranger's sentence.
+ * @typedef {Object} CheckRow
+ * @property {string} check the catalogue row's number, `C-<family>.<n>`
+ * @property {string} where the raising site, `<file> <function> > <is-condition>`
+ * @property {string} translation the canned sentence, as setup-words gives it
+ */
+/**
+ * A refusal built from one of this module's rows (R17): its code with that row's check and translation.
+ * @typedef {Object} RowRefusal
+ * @property {string} code
+ * @property {string} check
+ * @property {string} translation
+ */
+
 /* C-44.2 — D-309's read (R3). Its family, C-44, is the case identity: the act's half (C-44.1) is case-authoring's. */
+/** @type {{FINDING_IN_SEVERAL_CASES: CheckRow}} */
 export const CASE_RESOLUTION_CHECKS = {
   /* UI-81 (2026-09-23) — D-309's OTHER HALF, the READ, given its row. `op=publishedcase` handed a
      finding id that several cases pin refuses and names every case (IC-74), because each case is
@@ -30,6 +46,7 @@ export const CASE_RESOLUTION_CHECKS = {
 };
 
 /* C-68.5 — the published-store complaint (R5), at both public reads. Its family, C-68, is the installation's. */
+/** @type {{NO_PUBLISHED_STORE: CheckRow}} */
 export const PUBLISHED_STORE_CHECKS = {
   /* D-549. The one row in this family whose reader is most likely NOT whoever installed the copy:
      `publishedbytes` and `publishedcase` are PUBLIC, so the sentence is written for a member of the
@@ -71,6 +88,9 @@ export const PUBLISHED_STORE_CHECKS = {
    part answers to that hash", which was FALSE of it; it now answers OBJECT_MISSING, the code `publishedcase`
    already used for the same condition, minted at one shared site.
    =========================================================================== */
+/** @type {{NO_PUBLISHED_PART: CheckRow, OBJECT_MISSING: CheckRow, NOT_A_CONTAINER: CheckRow, MANIFEST_UNREADABLE: CheckRow,
+ *   PART_MISSING: CheckRow, DUPLICATE_PATH: CheckRow, CONTAINER_TOO_LARGE: CheckRow, NOT_PUBLISHED: CheckRow,
+ *   CASE_DOCUMENT_UNSERVABLE: CheckRow, PUBLIC_READ_NOT_REGISTERED: CheckRow, WITHHELD_BY_COURT_ORDER: CheckRow}} */
 export const PUBLISHED_READ_CHECKS = {
   NO_PUBLISHED_PART: {
     check: 'C-98.1',
@@ -140,11 +160,20 @@ export const PUBLISHED_READ_CHECKS = {
 };
 
 /** A refusal from one of this module's rows: `reason` and `code` one literal, with its check and translation (R17). The
- *  code is a string literal at every call site (DEC-49); a code with no row here is a defect and throws, loudly. */
+ *  code is a string literal at every call site (DEC-49); a code with no row here is a defect and throws, loudly.
+ *  @param {string} code
+ *  @returns {RowRefusal}
+ *  @throws {Error} when no row here has that code with a canned translation */
 export function rowOf(code) {
-  const row = Object.hasOwn(CASE_RESOLUTION_CHECKS, code) ? CASE_RESOLUTION_CHECKS[code]
-    : Object.hasOwn(PUBLISHED_STORE_CHECKS, code) ? PUBLISHED_STORE_CHECKS[code]
-    : Object.hasOwn(PUBLISHED_READ_CHECKS, code) ? PUBLISHED_READ_CHECKS[code] : null;
+  /** @type {{[code: string]: CheckRow}} the three families, each read by code */
+  const resolution = CASE_RESOLUTION_CHECKS;
+  /** @type {{[code: string]: CheckRow}} */
+  const store = PUBLISHED_STORE_CHECKS;
+  /** @type {{[code: string]: CheckRow}} */
+  const read = PUBLISHED_READ_CHECKS;
+  const row = Object.hasOwn(resolution, code) ? resolution[code]
+    : Object.hasOwn(store, code) ? store[code]
+    : Object.hasOwn(read, code) ? read[code] : null;
   if (!row || typeof row.translation !== "string" || !row.translation)
     throw new Error(`public-read: ${code} has no row with a canned translation (DEC-49)`);
   return { code, check: row.check, translation: row.translation };

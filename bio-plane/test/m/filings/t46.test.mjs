@@ -19,6 +19,10 @@ const WORDS = new Map(JSON.parse(readFileSync(new URL("../../../../docs/developm
   .words.map((w) => [w.key, w.en]));
 /* the keys this module reads that the design holds (words-reads.json: the module's own declaration), refusals aside */
 const READS = JSON.parse(readFileSync(new URL("../../../../docs/development/ux-substrate/screens/words-reads.json", import.meta.url), "utf8")).modules.filings.reads;
+/** Asserts `v` holds, as `assert.ok` does, so the checker reads what follows as holding it.
+ *  @param {unknown} v @param {string} [why] @returns {asserts v} */
+function ensure(v, why) { assert.ok(v, why); }
+/** @param {string} key @param {{ readonly [blank: string]: unknown }} o */
 const fill = (key, o) => WORDS.get(key).replace(/\{(\w+)\}/g, (m, k) => (k in o ? String(o[k]) : m));
 
 const COUNSEL = { name: "A. Counsel", organisation: "Test Chambers" };
@@ -67,9 +71,12 @@ test("R51 R52 (words) every row of C-115 this module answers translates by words
   const taken = { CONTRADICTED_HELD: "C-115.45", SELF_BENEFIT_ASK: "C-115.46", NOT_A_PARTNER: "C-115.48",
                   JOINT_FINGERPRINT_MISMATCH: "C-115.49", SECOND_APPROVAL_NEEDED: "C-115.50", SAME_APPROVER: "C-115.51",
                   ASSERTION_UNRESOLVED: "C-115.52", ASSERTION_RESOLUTION_REFUSED: "C-115.53" };
+  const rows = new Map(Object.entries(FILINGS_CHECKS));
   for (const [code, check] of Object.entries(taken)) {
     assert.ok(WORDS.has(`refusal.${code}`), code);
-    assert.deepEqual([FILINGS_CHECKS[code].check, FILINGS_CHECKS[code].translation], [check, WORDS.get(`refusal.${code}`)], code);
+    const row = rows.get(code);
+    ensure(row, code);
+    assert.deepEqual([row.check, row.translation], [check, WORDS.get(`refusal.${code}`)], code);
   }
   /* every other row too: the English words.json holds for its code, never a copy */
   for (const [code, row] of Object.entries(FILINGS_CHECKS)) {
@@ -88,6 +95,7 @@ test("R51 R52 (words) every row of C-115 this module answers translates by words
   const nap = await approve(f, d.id, { release: [{ ord: 1, reason: "stated openly" }] });
   assert.equal(nap.ok, true, JSON.stringify(nap).slice(0, 300));
   const np = f.jointSignatory({ filing: d.id, organisation: "Nobody Ltd", body_sha: nap.body_sha, account: "by letter", author: V("bo"), viewer: V("bo") });
+  ensure("translation" in np, JSON.stringify(np).slice(0, 300));
   assert.deepEqual([np.reason, np.translation], ["NOT_A_PARTNER", WORDS.get("refusal.NOT_A_PARTNER")]);
   /* relayed: action-holds' row, as it holds it */
   const nh = x.f.holdNoticePrepare({ place: { target: A }, preparer: V("bo"), viewer: V("bo") });
@@ -144,7 +152,10 @@ test("R52 control: each keyed sentence of a draft, packet or communication reads
   assert.deepEqual(s.voice_says, { key: "voice.self.means", text: WORDS.get("voice.self.means"), voice: { key: "voice.self", text: WORDS.get("voice.self") } });
   assert.equal("voice_says" in comm(f, A), false, "control: no voice stated, none answered");
   /* R39's election notice: {fact} and {citation} from the governing view's legal fact */
-  const fact = combine([PROFILE]).view.legal_facts.find((l) => l.trigger === "pending_measure_or_candidate");
+  const { view } = combine([PROFILE]);
+  ensure(view && view.legal_facts);
+  const fact = view.legal_facts.find((l) => l.trigger === "pending_measure_or_candidate");
+  ensure(fact);
   const el = prep(f, A, { names_pending: true }).notices.find((n) => n.kind === "election");
   assert.equal(el.text, fill("filings.election.notice", { fact: fact.statement || fact.key, citation: fact.citation }));
   /* R45's reminder */
@@ -158,12 +169,19 @@ test("R52 control: each keyed sentence of a draft, packet or communication reads
   const two = prep(f, B, { text: "Two." });
   await approve(f, two.id);
   const sa = f.filingSecondApprove({ filing: two.id, author: V("cy"), viewer: V("cy") });
+  ensure("given" in sa && typeof sa.at === "string", JSON.stringify(sa).slice(0, 300));
   const given = fill("filings.secondapproval.given", { member: V("cy"), date: sa.at.slice(0, 10) });
   assert.deepEqual(sa.given, { key: "filings.secondapproval.given", text: given });
-  assert.deepEqual(f.filingsFor({ action: B, viewer: V("bo") }).drafts[0].second_approval.given.text, given);
+  const listed = f.filingsFor({ action: B, viewer: V("bo") });
+  ensure(listed.ok, JSON.stringify(listed).slice(0, 300));
+  const [first] = listed.drafts;
+  ensure(first && first.second_approval);
+  assert.deepEqual(first.second_approval.given.text, given);
   /* R10's privilege marking */
   assert.equal(roster.projectScopeSet({ projectId: x.proj, scope: "counsel_matter", reason: "counsel is briefed", by: "olive", viewer: V("olive") }).ok, true);
   const p = x.f.counselPacket({ reason: WHY, action: x.action({ kind: "commitment_claim" }), counsel: COUNSEL, author: V("olive"), viewer: V("olive") });
+  ensure(p.ok, JSON.stringify(p).slice(0, 300));
+  ensure(p.privileged, "R10: a counsel matter's packet is marked privileged");
   assert.deepEqual([p.privileged.text, p.privileged.warning.text], [WORDS.get("packet.privileged"), WORDS.get("packet.privileged.warning")]);
 });
 

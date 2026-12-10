@@ -6,7 +6,18 @@
 
 import { word, localize } from "../setup-words/index.mjs";
 
+/**
+ * One row of this module's catalogue: its check, where it is checked, and the member's translation (DEC-49).
+ * @typedef {{readonly check: string, readonly where: string, readonly translation: string}} CheckRow
+ */
+/**
+ * A refusal this module answers: the row's fields beside its code, and what the act adds.
+ * @typedef {{ok: false, reason: string, code: string, check: string | null, translation: string | null, detail: string}} AnswersRefusal
+ */
+
+/** @param {string} fn @param {string} region @returns {string} */
 const at = (fn, region) => `src/answers/${fn} > ${region}`;
+/** @param {number} n @param {string} fn @param {string} region @param {string} translation @returns {CheckRow} */
 const row = (n, fn, region, translation) => Object.freeze({ check: `C-135.${n}`, where: at(fn, region), translation });
 
 export const ANSWERS_CHECKS = Object.freeze({
@@ -44,9 +55,19 @@ export const ANSWERS_CHECKS = Object.freeze({
     word("refusal.STANDING_ENDED")),
 });
 
-/** The row's fields beside a refusal: `{ok: false, reason, code, check, translation, detail, ...extra}`. */
-export function refusal(code, detail, extra = {}) {
-  const r = ANSWERS_CHECKS[code];
+/** The rows by any code: a code the catalogue does not hold has none. @type {{readonly [code: string]: CheckRow | undefined}} */
+const ROWS = ANSWERS_CHECKS;
+
+/**
+ * The row's fields beside a refusal: `{ok: false, reason, code, check, translation, detail, ...extra}`.
+ * @template {{[key: string]: unknown}} X
+ * @param {string} code
+ * @param {string} detail
+ * @param {X} [extra] absent is nothing beside the row
+ * @returns {AnswersRefusal & X}
+ */
+export function refusal(code, detail, extra = /** @type {X} */ ({})) {
+  const r = ROWS[code];
   return { ok: false, reason: code, code, check: r ? r.check : null, translation: r ? r.translation : null, detail,
            ...extra };
 }

@@ -11,8 +11,30 @@ import { open, all, acts, has, squash, textOf, rowOf } from "./kit.mjs";
 import { decode } from "../interface-shell/dom.mjs";
 import { libraryTeam, team, authored, withSubjects, refusalOf } from "./world.mjs";
 
-const t = (n) => squash(decode(textOf(n)));
+/** @import { HtmlEl, HtmlRoot, Fills } from "./kit.mjs" */
+/** @import { Plain, StandInFills } from "./standin.mjs" */
+
+/**
+ * An element's text, as a member reads it.
+ * @param {HtmlEl | undefined} n
+ * @returns {string}
+ */
+const t = (n) => {
+  /* reading the text of no element fails, as it always has */
+  if (n === undefined) throw new TypeError("t: no element");
+  return squash(decode(textOf(n)));
+};
+/** @param {string} vid @returns {string} a version's id as a field's id carries it */
 const K = (vid) => vid.replace(/[^A-Za-z0-9_-]/g, "_");
+/**
+ * The HTML a fill puts in as it is (`v.html`): a fill that is missing fails, a plain value has none.
+ * @param {Plain | {html: string}} v
+ * @returns {string | undefined}
+ */
+const htmlOf = (v) => {
+  if (v === undefined || v === null) throw new TypeError("htmlOf: no fill");
+  return typeof v === "object" ? v.html : undefined;
+};
 const FINDER = [{ screen: "finder", act: "search", what: "W", why: "Y" }];
 
 /* ---------------- R13 ---------------- */
@@ -23,8 +45,10 @@ test("R13 the module holds no English: SCREEN_WORDS is empty and what the librar
   // the library over the store: a sample of its keys, drawn as the list holds them
   const lt = await libraryTeam();
   const a = await open("wizards", { team: lt, as: lt.rosa });
-  for (const [key, vars] of [["screen.wizards.purpose"], ["screen.wizards.own.fold"], ["screen.wizards.own.says"], ["screen.wizards.record.head"],
-    ["screen.wizards.col.whose"], ["screen.wizards.showing", { state: word("screen.wizards.state.offered") }]]) {
+  /** @type {[string, Fills?][]} each key, and its fills where it has any */
+  const sample = [["screen.wizards.purpose"], ["screen.wizards.own.fold"], ["screen.wizards.own.says"], ["screen.wizards.record.head"],
+    ["screen.wizards.col.whose"], ["screen.wizards.showing", { state: word("screen.wizards.state.offered") }]];
+  for (const [key, vars] of sample) {
     assert.ok(a.text.includes(squash(word(key, vars))), key);
   }
   // the guide's panel: its running step, its stop, its key
@@ -38,8 +62,11 @@ test("R13 the module holds no English: SCREEN_WORDS is empty and what the librar
 });
 
 test("R13 a check's refusal naming its step keeps its {step} fill and is drawn by its key, never by a stub translation", () => {
-  const fn = SCREENS[0].acts.find((x) => x.op === "wizardsubmit").refusals.WIZARD_ACT_UNKNOWN;
-  const cs = { w: (k, f = {}) => (hasWord(k) ? word(k, Object.fromEntries(Object.entries(f).map(([a, v]) => [a, v && v.html ? v.html : v]))) : k), esc: (s) => String(s) };
+  const lib = SCREENS[0];
+  if (lib === undefined) throw new TypeError("no library screen");
+  const fn = lib.acts.find((x) => x.op === "wizardsubmit").refusals.WIZARD_ACT_UNKNOWN;
+  const cs = { w: (/** @type {string} */ k, /** @type {StandInFills} */ f = {}) => (hasWord(k) ? word(k, Object.fromEntries(Object.entries(f).map(([a, v]) => [a, v && typeof v === "object" && v.html ? v.html : v]))) : k),
+    esc: (/** @type {Plain} */ s) => String(s) };
   const held = fn({ code: "WIZARD_ACT_UNKNOWN", translation: "STUB", step: 3 }, cs);
   assert.equal(held, word("screen.wizards.refusal.step", { step: "3", words: word("refusal.WIZARD_ACT_UNKNOWN") }));
   assert.ok(!held.includes("STUB"));
@@ -61,10 +88,13 @@ test("R14 a refusal of the library is asserted by its key (hasWord) and drawn as
   const a = await open("wizards", { team: lt, as: lt.rosa, faults: { wizardretire: notTheGroups.result } });
   const kc = K(lt.copy.version);
   await a.press("wizardretire", { data: { field: "wz-rr-" + kc }, values: { ["wz-rr-" + kc]: "replaced" } });
-  assert.equal(a.refused.text, squash(word("refusal.WIZARD_NOT_THE_GROUPS")));
+  assert.equal(a.refused?.text, squash(word("refusal.WIZARD_NOT_THE_GROUPS")));
   // control: a step code with no key is drawn as interface-shell R83 says: the answer's own translation, else refusal.uncatalogued and the code
-  const fn = SCREENS[0].acts.find((x) => x.op === "wizardsubmit").refusals.WIZARD_ACT_UNKNOWN;
-  const bare = { w: (k, f = {}) => (k === "refusal.uncatalogued" ? word(k) : k === "screen.wizards.refusal.step" ? word(k, { step: f.step, words: f.words.html }) : k), esc: (x) => String(x) };
+  const lib = SCREENS[0];
+  if (lib === undefined) throw new TypeError("no library screen");
+  const fn = lib.acts.find((x) => x.op === "wizardsubmit").refusals.WIZARD_ACT_UNKNOWN;
+  const bare = { w: (/** @type {string} */ k, /** @type {StandInFills} */ f = {}) => (k === "refusal.uncatalogued" ? word(k) : k === "screen.wizards.refusal.step" ? word(k, { step: f.step, words: htmlOf(f.words) }) : k),
+    esc: (/** @type {Plain} */ x) => String(x) };
   assert.equal(fn({ code: "WIZARD_ACT_UNKNOWN", translation: "its own words" }, bare), "its own words");
   assert.equal(fn({ code: "WIZARD_ACT_UNKNOWN" }, bare), word("refusal.uncatalogued") + " WIZARD_ACT_UNKNOWN");
 });
@@ -138,7 +168,9 @@ test("R15 saving a recording: the guide says the draft was saved, by name, and D
 
 test("R16 the wizard mark reads wizard.marks.chip (wizard.marks.chip.one for one); on connect no chip is drawn once the member is connected, and every other screen keeps it", async () => {
   const lt = await team();
+  /** @param {string} screen @returns {Promise<number>} how many scripts the store offers on `screen` */
   const countOn = async (screen) => (await lt.mai.read("wizardsat", { query: { screen } })).scripts.length;
+  /** @param {number} n @returns {string} */
   const chip = (n) => (n === 1 ? word("wizard.marks.chip.one") : word("wizard.marks.chip", { n: String(n) }));
   const nConnect = await countOn("connect");
   assert.ok(nConnect >= 1, "the store offers a wizard on connect");
@@ -176,12 +208,18 @@ test("R16 Wizards draws the wizards in use and the list's states first; writing,
   const first = all(fold, (e) => e.tag === "p")[0];
   assert.equal(t(first), squash(word("screen.wizards.own.says")));
   // the five writing acts are inside it and nowhere else; the reads are outside: each state of the list draws the acts that apply to it
-  const inside = new Set(), outside = new Set();
+  /** @type {Set<string | undefined>} the acts drawn inside the fold */
+  const inside = new Set();
+  /** @type {Set<string | undefined>} the acts drawn outside it */
+  const outside = new Set();
+  /** @param {{tree: HtmlRoot}} o what `open` answered */
   const note = (o) => {
     const f = all(o.tree, (e) => e.tag === "details" && e.attrs["data-wizards-own"] !== undefined)[0];
     for (const b of acts(o.tree)) {
       let within = false;
-      for (let e = b.parent; e; e = e.parent) if (e === f) within = true;
+      /** @type {HtmlEl | HtmlRoot | undefined} */
+      let e = b.parent;
+      for (; e; e = e.parent) if (e === f) within = true;
       (within ? inside : outside).add(b.attrs["data-act"]);
     }
   };
@@ -193,6 +231,7 @@ test("R16 Wizards draws the wizards in use and the list's states first; writing,
   for (const op of ["wizarddraft", "wizardrevise", "wizardsubmit", "wizardapprove", "wizardretire"]) assert.ok(inside.has(op), `${op} in the fold`);
   assert.deepEqual([...outside], ["wizards"]);
   // the wizards in use and the states come first
+  /** @param {string} s @returns {number} */
   const at = (s) => a.html.indexOf(s);
   assert.ok(at('data-state="offered"') < at("data-wizards-own") && at('data-table="library"') < at("data-wizards-own"));
   // no capability gate is drawn for "Record a new wizard": a member holding only `contribute` records
@@ -238,7 +277,10 @@ test("R17 with no project to choose it says wizard.subject.none.project in a fol
   await g.start({ script: w.script });
   const html = g.render();
   assert.ok(/<details[^>]* open[ >]/.test(html), "open whenever drawn");
-  assert.ok(unhtml(html.match(/<summary>(.*?)<\/summary>/)[1]) === unhtml(word("wizard.subject.none.summary")));
+  const summary = html.match(/<summary>(.*?)<\/summary>/);
+  /* reading the summary of a panel that draws none fails, as it always has */
+  if (summary === null) throw new TypeError("no summary drawn");
+  assert.ok(unhtml(String(summary[1])) === unhtml(word("wizard.subject.none.summary")));
   assert.ok(g.text().includes(unhtml(word("wizard.subject.none.project"))));
   assert.ok(html.includes('data-guide="next"') && !html.includes('id="wz-subject"'));
   assert.deepEqual(g.nav, []);

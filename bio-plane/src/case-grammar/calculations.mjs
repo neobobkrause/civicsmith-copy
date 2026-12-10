@@ -24,6 +24,38 @@ import { canonicalJson } from "../record-grammar/index.mjs";
 import { resultKey } from "../calc-grammar/index.mjs";
 import { caseDocumentRequiresMaterials } from "./formats.mjs";
 import { unexact, exactRowsBlock } from "./facts.mjs";
+import { isList, isRow, objects, textOrNull } from "./kinds.mjs";
+/** @import { JsonMap, Row } from "./kinds.mjs" */
+
+/**
+ * R18: a calculation's inputs, each name's SHA-256.
+ * @typedef {{[name: string]: string}} CalculationInputs
+ * @bound each value: 64 lowercase hex digits
+ */
+/**
+ * R18: a `calculations:` row read back (`calculationsOf`); a value the writer could not have written reads null.
+ * @typedef {Object} CalculationRow
+ * @property {string | null} calc
+ * @property {JsonMap | null} recipe
+ * @property {CalculationInputs | null} inputs
+ * @property {string | null} method_version
+ * @property {JsonMap | null} results
+ * @property {string | null} result_key 64 lowercase hex digits
+ * @property {string | null} recompute one of `RECOMPUTE_STATUSES`
+ * @property {string | null} disclosed
+ */
+/* A row as the writer spells it, from what it is handed: its recipe and results as handed. */
+/**
+ * @typedef {Object} CalculationWritten
+ * @property {string | null} calc
+ * @property {Row | null} recipe
+ * @property {CalculationInputs | null} inputs
+ * @property {string | null} method_version
+ * @property {Row | null} results
+ * @property {string | null} result_key
+ * @property {string | null} recompute
+ * @property {string | null} disclosed
+ */
 
 /** R18: the fields of a `calculations:` row, in the order they are written. */
 export const CALCULATION_FIELDS = Object.freeze(["calc", "recipe", "inputs", "method_version", "results", "result_key",
@@ -35,16 +67,24 @@ export const RECOMPUTE_STATUSES = Object.freeze(["agrees", "differs", "unbound",
   "not_recomputed"]);
 
 const HEX64 = /^[0-9a-f]{64}$/;
-const plain = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
-const objects = (xs) => (Array.isArray(xs) ? xs.filter(plain) : []);
-const str = (v) => (typeof v === "string" && v ? v : null);
+const plain = isRow;
+const str = textOrNull;
+/** @param {unknown} v @returns {string | null} */
+const statusOf = (v) => (typeof v === "string" && RECOMPUTE_STATUSES.includes(v) ? v : null);
+/* A value's canonical JSON; an object's is always text (`canonicalJson` answers `undefined` only for a value JSON
+   cannot hold, written null as `JSON.stringify` writes it in a list). */
+/** @param {unknown} v an object @returns {string} */
+const jsonText = (v) => canonicalJson(v) ?? "null";
 
 /* The inputs as `{name: sha256}`: handed as that map, or as `[{name, sha256}]`. Null when any input is not a name with
    a 64-hex SHA-256, or a name repeats: an input stated wrongly is undetermined, never half-written. */
+/** @param {unknown} v @returns {CalculationInputs | null} */
 function inputsOf(v) {
-  const pairs = Array.isArray(v) ? v.map((x) => (plain(x) ? [x.name, x.sha256] : [null, null]))
+  /** @type {[unknown, unknown][] | null} */
+  const pairs = isList(v) ? v.map(/** @returns {[unknown, unknown]} */ (x) => (plain(x) ? [x.name, x.sha256] : [null, null]))
     : plain(v) ? Object.entries(v) : null;
   if (!pairs) return null;
+  /** @type {CalculationInputs} */
   const out = {};
   for (const [name, sha] of pairs) {
     if (typeof name !== "string" || !name || typeof sha !== "string" || !HEX64.test(sha) || Object.hasOwn(out, name)) return null;
@@ -54,6 +94,7 @@ function inputsOf(v) {
 }
 
 /* `calc-grammar`'s key of a row, or null when the row cannot be keyed. */
+/** @param {Row | null} recipe @param {CalculationInputs | null} inputs @param {string | null} method @returns {string | null} */
 function keyOf(recipe, inputs, method) {
   try {
     return plain(recipe) && inputs && typeof method === "string" && method ? resultKey(recipe, inputs, { methodVersion: method }) : null;
@@ -63,19 +104,22 @@ function keyOf(recipe, inputs, method) {
 }
 
 /* A row as written: each field in its words, or null. */
+/** @param {Row} r @returns {CalculationWritten} */
 function calculationRow(r) {
   const recipe = plain(r.recipe) ? r.recipe : null;
   const inputs = inputsOf(r.inputs);
   const method = str(r.method_version);
   return { calc: str(r.calc), recipe, inputs, method_version: method, results: plain(r.results) ? r.results : null,
            result_key: keyOf(recipe, inputs, method),
-           recompute: RECOMPUTE_STATUSES.includes(r.recompute) ? r.recompute : null,
+           recompute: statusOf(r.recompute),
            disclosed: str(r.disclosed) };
 }
 
 /** R18: the `calculations:` block's lines, from rows `{calc, recipe, inputs ({name: sha256} or [{name, sha256}]),
  *  method_version, results, recompute, disclosed}`, in the order given; `result_key` is computed (above), never taken
- *  from the row. `calculations: []` when there are none. */
+ *  from the row. `calculations: []` when there are none.
+ *  @param {unknown} rows
+ *  @returns {string[]} */
 export function calculationsLines(rows) {
   return exactRowsBlock("calculations", objects(rows).map(calculationRow), CALCULATION_FIELDS);
 }
@@ -83,17 +127,19 @@ export function calculationsLines(rows) {
 /** R18: the block read back from a `/6` or later document's front matter: `[{calc, recipe, inputs, method_version,
  *  results, result_key, recompute, disclosed}]`, in the document's order, every value as written (a value the writer
  *  could not have written reads null). A document without the block, and any other format, answers `[]`. Pure; never
- *  throws. */
+ *  throws.
+ *  @param {unknown} fm a case document's front matter
+ *  @returns {CalculationRow[]} */
 export function calculationsOf(fm) {
   try {
     const d = plain(fm) ? fm : null;
-    if (!caseDocumentRequiresMaterials(d) || !Array.isArray(d.calculations)) return [];
+    if (!d || !caseDocumentRequiresMaterials(d) || !isList(d.calculations)) return [];
     return objects(d.calculations).map((r) => {
       const v = Object.fromEntries(CALCULATION_FIELDS.map((f) => [f, unexact(r[f])]));
       return { calc: str(v.calc), recipe: plain(v.recipe) ? v.recipe : null, inputs: inputsOf(v.inputs),
                method_version: str(v.method_version), results: plain(v.results) ? v.results : null,
                result_key: typeof v.result_key === "string" && HEX64.test(v.result_key) ? v.result_key : null,
-               recompute: RECOMPUTE_STATUSES.includes(v.recompute) ? v.recompute : null, disclosed: str(v.disclosed) };
+               recompute: statusOf(v.recompute), disclosed: str(v.disclosed) };
     });
   } catch {
     return [];
@@ -107,9 +153,13 @@ export const PROV_NAMESPACE = "http://www.w3.org/ns/prov#";
 /** R19: the names the rendering gives its nodes: an input by its SHA-256, a calculation and its plan by its id, a result
  *  by the calculation and its key in `results`. */
 export const provIds = Object.freeze({
+  /** @param {string} sha @returns {string} */
   input: (sha) => `urn:sha256:${sha}`,
+  /** @param {string} calc @returns {string} */
   calculation: (calc) => `urn:bio:calculation:${encodeURIComponent(calc)}`,
+  /** @param {string} calc @returns {string} */
   plan: (calc) => `urn:bio:calculation:${encodeURIComponent(calc)}:plan`,
+  /** @param {string} calc @param {string} key @returns {string} */
   result: (calc, key) => `urn:bio:calculation:${encodeURIComponent(calc)}:result:${encodeURIComponent(key)}`,
 });
 const CONTEXT = Object.freeze({ prov: PROV_NAMESPACE, bio: "urn:bio:terms:" });
@@ -120,39 +170,52 @@ const CONTEXT = Object.freeze({ prov: PROV_NAMESPACE, bio: "urn:bio:terms:" });
  *  `prov:value` as canonical JSON), with its recipe and method version as the activity's `prov:Plan` (through a
  *  qualified association). A rendering of carried data: it adds no fact (no time, no agent, nothing not in a row), and
  *  a row with no `calc` is not rendered. The same rows always give the same bytes (canonical JSON, the rows' order
- *  kept). Rows as `calculationsOf` reads them, or as `calculationsLines` takes them. Pure; never throws. */
+ *  kept). Rows as `calculationsOf` reads them, or as `calculationsLines` takes them. Pure; never throws.
+ *  @param {unknown} rows
+ *  @returns {string} */
 export function provOf(rows) {
   try {
+    /** @type {Row[]} */
     const graph = [];
-    const inputs = new Map();
+    /** @type {Map<string, Row>} */
+    const inputs = new Map([]);
     for (const r of objects(rows).map(calculationRow)) {
-      if (!r.calc) continue;
-      const names = Object.keys(r.inputs || {}).sort();
-      const keys = Object.keys(r.results || {}).sort();
-      for (const n of names) if (!inputs.has(r.inputs[n])) inputs.set(r.inputs[n], { "@id": provIds.input(r.inputs[n]), "@type": "prov:Entity" });
+      const calc = r.calc;
+      if (!calc) continue;
+      const ins = r.inputs || {};
+      const results = r.results || {};
+      /* Each name's SHA-256, as `inputsOf` wrote it under that name. */
+      /** @param {string} n @returns {string} */
+      const shaOf = (n) => String(ins[n]);
+      const names = Object.keys(ins).sort();
+      const keys = Object.keys(results).sort();
+      for (const n of names) if (!inputs.has(shaOf(n))) inputs.set(shaOf(n), { "@id": provIds.input(shaOf(n)), "@type": "prov:Entity" });
       graph.push({
-        "@id": provIds.calculation(r.calc), "@type": "prov:Activity",
-        "prov:used": names.map((n) => ({ "@id": provIds.input(r.inputs[n]) })),
-        "prov:qualifiedUsage": names.map((n) => ({ "@type": "prov:Usage", "prov:entity": { "@id": provIds.input(r.inputs[n]) },
+        "@id": provIds.calculation(calc), "@type": "prov:Activity",
+        "prov:used": names.map((n) => ({ "@id": provIds.input(shaOf(n)) })),
+        "prov:qualifiedUsage": names.map((n) => ({ "@type": "prov:Usage", "prov:entity": { "@id": provIds.input(shaOf(n)) },
                                                    "prov:hadRole": { "@id": `bio:input/${encodeURIComponent(n)}` } })),
-        "prov:generated": keys.map((k) => ({ "@id": provIds.result(r.calc, k) })),
-        "prov:qualifiedAssociation": { "@type": "prov:Association", "prov:hadPlan": { "@id": provIds.plan(r.calc) } },
+        "prov:generated": keys.map((k) => ({ "@id": provIds.result(calc, k) })),
+        "prov:qualifiedAssociation": { "@type": "prov:Association", "prov:hadPlan": { "@id": provIds.plan(calc) } },
         "bio:resultKey": r.result_key, "bio:recompute": r.recompute,
       });
-      graph.push({ "@id": provIds.plan(r.calc), "@type": ["prov:Entity", "prov:Plan"],
+      graph.push({ "@id": provIds.plan(calc), "@type": ["prov:Entity", "prov:Plan"],
                    "bio:recipe": r.recipe === null ? null : canonicalJson(r.recipe), "bio:methodVersion": r.method_version });
       for (const k of keys)
-        graph.push({ "@id": provIds.result(r.calc, k), "@type": "prov:Entity",
-                     "prov:wasGeneratedBy": { "@id": provIds.calculation(r.calc) }, "prov:value": canonicalJson(r.results[k]) });
+        graph.push({ "@id": provIds.result(calc, k), "@type": "prov:Entity",
+                     "prov:wasGeneratedBy": { "@id": provIds.calculation(calc) }, "prov:value": canonicalJson(results[k]) });
     }
     graph.push(...[...inputs.values()]);
-    return canonicalJson({ "@context": CONTEXT, "@graph": graph });
+    return jsonText({ "@context": CONTEXT, "@graph": graph });
   } catch {
-    return canonicalJson({ "@context": CONTEXT, "@graph": [] });
+    return jsonText({ "@context": CONTEXT, "@graph": [] });
   }
 }
 
-/** R18 R13: one calculation's file in a case file (`calculations/<calc>/calculation.json`): the row's canonical JSON. */
+/** R18 R13: one calculation's file in a case file (`calculations/<calc>/calculation.json`): the row's canonical JSON;
+ *  null when it cannot be spelled.
+ *  @param {unknown} row
+ *  @returns {string | null} */
 export const calculationFileText = (row) => {
-  try { return canonicalJson(calculationRow(plain(row) ? row : {})); } catch { return null; }
+  try { return jsonText(calculationRow(plain(row) ? row : {})); } catch { return null; }
 };

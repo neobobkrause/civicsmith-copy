@@ -8,18 +8,8 @@
  * of this module takes it): its `core.evidenceStore()` and its `provenance`. */
 
 /** @import { EvidenceStore } from '../record-core/index.mjs' */
+/** @import { HeldPart, RangeStore, RangeAnswer } from './index.mjs' */
 
-/**
- * R113: one part of a whole held in parts, as the register names it (`provenance.partsOf`, its R78).
- * @typedef {{readonly sha256: string, readonly bytes: number}} HeldPart
- */
-/**
- * R113: what `readRange` reads of the capture store handed in: the record's evidence store, and the register's parts.
- * @typedef {Object} RangeStore
- * @property {{readonly evidenceStore?: (() => EvidenceStore | null) | null | undefined} | null | undefined} [core] the record, whose evidence store is read
- * @property {{readonly partsOf?: ((sha: string) => readonly HeldPart[] | null) | null | undefined} | null | undefined} [provenance] the register, asked for the parts of a whole not held whole
- */
-/** R113: the bytes of a range, or why they could not be read. @typedef {Uint8Array | {ok: false, reason: string}} RangeAnswer */
 
 const HEX64 = /^[0-9a-f]{64}$/;
 /** @param {unknown} n @returns {n is number} */

@@ -2,6 +2,7 @@
  * (R1, R17), and the selections (R18–R22).
  * Every statement here is idempotent: `migrate()` runs them at every start. */
 import { FTS_COLUMNS } from "../query.mjs";
+/** @import { Relation } from "../query.mjs" */
 
 /* S-10 step 1: the metadata projection the retrieval surface filters and sorts on. Probe 2
    (development/RETRIEVAL-SUBSTRATE.md) measured that the original nine columns cover about half of what real
@@ -24,6 +25,7 @@ import { FTS_COLUMNS } from "../query.mjs";
    S-10 step 2: `fts_id`, the row key the text index is aligned on. FTS5 addresses rows by integer rowid, and probe 2
    chose an integer join over a string join for text-plus-metadata queries, so a bundle needs a stable integer of its
    own. NOT the table's implicit rowid: that is an implementation detail SQLite is entitled to renumber. */
+/** @type {ReadonlyArray<readonly [string, string]>} */
 export const PROJECTION_COLUMNS = Object.freeze([
   ["schema_id", "TEXT"], ["produced_mode", "TEXT"], ["capability_tier", "TEXT"], ["source_locator", "TEXT"],
   ["source_authority", "TEXT"], ["source_retrieved", "TEXT"], ["source_status", "TEXT"], ["content_hash", "TEXT"],
@@ -41,6 +43,7 @@ export const PROJECTION_COLUMNS = Object.freeze([
    overdue" are the Actions rail's own three seeks; the other three are read WITH a row, and an index nobody seeks on is
    cost with no reader (REC-12's reason). `strength`'s two axis columns are indexed by their writer, not here. Each
    index is `bundle_projection_<column>`. */
+/** @type {readonly string[]} */
 export const PROJECTION_INDEXED = Object.freeze(["schema_id", "produced_mode", "source_authority", "source_status",
   "monitor_enabled", "monitor_frequency", "reeval_flag", "annotations_open",
   "action_kind", "action_resolution", "action_clock_overdue"]);
@@ -48,8 +51,11 @@ export const PROJECTION_INDEXED = Object.freeze(["schema_id", "produced_mode", "
 /* R61: the projection's relation, as `query-language`'s `compile` takes it (its R25): the table, and the key that
    equals `bundles.bundle_id`. Every compile this module runs names it, and so does every reader of a projection column
    in a later module (a JOIN on `bundle_id`). */
+/** @type {string} */
 export const PROJECTION_TABLE = "bundle_projection";
+/** @type {Readonly<Relation>} */
 export const PROJECTION_RELATION = Object.freeze({ table: PROJECTION_TABLE, key: "bundle_id" });
+/** @type {string[]} */
 export const PROJECTION_SCHEMA = [
   `CREATE TABLE IF NOT EXISTS ${PROJECTION_TABLE} (
          bundle_id  TEXT PRIMARY KEY,
@@ -68,6 +74,7 @@ export const PROJECTION_SCHEMA = [
    R33: `bundle_id` is an UNINDEXED column after the five, so the table is keyed to a bundle in record-core's purge form
    (its R46) and a bundle's purge removes its own row. UNINDEXED: no term matches it, and it is last, so every column
    number the compiler's `snippet()` and `highlight()` name is unchanged. */
+/** @type {string} */
 export const FTS_SCHEMA = `CREATE VIRTUAL TABLE IF NOT EXISTS bundles_fts USING fts5(
          ${FTS_COLUMNS.join(", ")}, bundle_id UNINDEXED, tokenize='unicode61')`;
 
@@ -86,6 +93,7 @@ export const FTS_SCHEMA = `CREATE VIRTUAL TABLE IF NOT EXISTS bundles_fts USING 
  *
  * Collapsing the two would mean a large enumeration silently became a query at whatever size a storage cap sat, which
  * changes what the operator's click meant. So the cap on an enumeration is a REFUSAL, not a fallback (R18). */
+/** @type {string[]} */
 export const SELECTION_SCHEMA = [
   `CREATE TABLE IF NOT EXISTS selections (
          handle     TEXT PRIMARY KEY,
@@ -115,12 +123,14 @@ export const SELECTION_SCHEMA = [
    gate, ranking and limit arguments sharing the same budget. 64 leaves headroom for arguments a future CTE arm adds
    without silently reintroducing the failure. Every id list this module binds (a selection's chunks, R18, R19; the
    frontier's index-state read, D-390) is cut at it, and the selection tests cross the boundary on purpose. */
+/** @type {number} */
 export const SELECTION_ID_CHUNK = 64;
 
 /* R33 (K23), R61: the tables this module declares to record-core's purge. The projection and the text index are each
    keyed to their bundle by a `bundle_id` column, so a bundle's purge removes its projection row and its index row. The two selection tables are cleared only by the whole-store form: a per-bundle purge
    leaves an enumerated item in place, so the next resolve reports it as `drift.purged` (R19) rather than the item
    silently leaving the set. */
+/** @type {ReadonlyArray<Readonly<{name: string, keys: readonly string[]}>>} */
 export const RETRIEVAL_PURGE = Object.freeze([
   { name: PROJECTION_TABLE, keys: ["bundle_id"] },
   { name: "bundles_fts", keys: ["bundle_id"] },

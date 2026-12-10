@@ -22,3 +22,9 @@ Kept by the coordinator (build text 2, section 8). One line per subject below: i
 - Dropping tranche t3, and converting every module — owner/dropping-tranche-t3-and-converting-every-module.md
 - The development dashboard and the state store — owner/the-development-dashboard-and-the-state-store.md
 - Cleaning up the mis-started law-relations and standards jobs — owner/cleaning-up-the-mis-started-law-relations-and-standards-jobs.md
+- Putting a module first — owner/putting-a-module-first.md
+- Keeping case-authoring's session — owner/keeping-case-authoring-s-session.md
+- Finishing only the named open jobs — owner/finishing-only-the-named-open-jobs.md
+- The purposes after converting every module — owner/the-purposes-after-converting-every-module.md
+- following's test correction — owner/following-s-test-correction.md
+- Release's fresh-build change during the conversion purpose — owner/release-s-fresh-build-change-during-the-conversion-purpose.md

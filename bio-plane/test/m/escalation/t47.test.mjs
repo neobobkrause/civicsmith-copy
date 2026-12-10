@@ -6,16 +6,37 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { seeded, opened, toStage, V, ms } from "./fixture.mjs";
 import { ESCALATION_CHECKS, ESCALATION_WORDS, escalationOps } from "../../../src/escalation/index.mjs";
+/** @import { EscalationWordKey } from "../../../src/escalation/checks.mjs" */
 
+/** A value read member by member: words.json's text as parsed, an entry of its list. @param {unknown} v @returns {v is {[key: string]: unknown}} */
+const isObj = (v) => !!v && typeof v === "object";
+/** A list read entry by entry. @param {unknown} v @returns {v is readonly unknown[]} */
+const isList = (v) => Array.isArray(v);
 const LIST = JSON.parse(readFileSync(new URL("../../../../docs/development/ux-substrate/screens/words.json", import.meta.url), "utf8"));
-const WORD = (key) => { const w = LIST.words.find((x) => x.key === key); if (!w) throw new Error(`words.json holds no ${key}`); return w.en; };
-const by = (who) => ({ author: V(who), viewer: V(who) });
-const URL_OF = (q) => new URL(`https://plane.test/op?${new URLSearchParams(q)}`);
+/** words.json's `en` for the key. @param {string} key @returns {unknown} */
+const WORD = (key) => {
+  const words = isObj(LIST) && isList(LIST.words) ? LIST.words : assert.fail("words.json holds a list of words");
+  const w = words.find((x) => isObj(x) && x.key === key);
+  if (!isObj(w)) throw new Error(`words.json holds no ${key}`);
+  return w.en;
+};
+/** A request's query: the stamps, a read's arguments and a `now` the map ignores.
+ *  @typedef {{ author?: string, viewer?: string, id?: string, limit?: string, determination?: string, now?: string }} Query */
+/** The request's URL: the query's fields in the order a request writes them, each where stated. @param {Query} q */
+const URL_OF = (q) => {
+  const params = new URLSearchParams();
+  /** @type {[string, string | undefined][]} */
+  const fields = [["author", q.author], ["viewer", q.viewer], ["id", q.id], ["limit", q.limit], ["determination", q.determination], ["now", q.now]];
+  for (const [k, v] of fields) if (v !== undefined) params.append(k, v);
+  return new URL(`https://plane.test/op?${params}`);
+};
 
 test("R36 C-116.41 ESCALATION_BY_ACT_ONLY and C-116.14 ALREADY_ATTACHED take their translations from words.json, read by key (refusal.ESCALATION_BY_ACT_ONLY, refusal.ALREADY_ATTACHED): each row's translation equals its key's sentence, ESCALATION_WORDS holding it verbatim; codes, numbers and wheres unmoved; the first names stop pursuing and reopen among the acts; control: C-116.27 NOT_OPEN keeps its own translation (R35)", () => {
-  const rows = { ESCALATION_BY_ACT_ONLY: ["C-116.41", "src/escalation/index.mjs check > is-escalation-act"],
-                 ALREADY_ATTACHED: ["C-116.14", "src/escalation/index.mjs escalationAttach > is-attached-once"] };
-  for (const [code, [check, where]] of Object.entries(rows)) {
+  /** @type {["ESCALATION_BY_ACT_ONLY" | "ALREADY_ATTACHED", [string, string]][]} */
+  const rows = [["ESCALATION_BY_ACT_ONLY", ["C-116.41", "src/escalation/index.mjs check > is-escalation-act"]],
+                ["ALREADY_ATTACHED", ["C-116.14", "src/escalation/index.mjs escalationAttach > is-attached-once"]]];
+  for (const [code, [check, where]] of rows) {
+    /** @type {EscalationWordKey} */
     const key = `refusal.${code}`;
     assert.equal(ESCALATION_WORDS[key], WORD(key), key);
     assert.deepEqual([ESCALATION_CHECKS[code].check, ESCALATION_CHECKS[code].where, ESCALATION_CHECKS[code].translation],
@@ -27,14 +48,15 @@ test("R36 C-116.41 ESCALATION_BY_ACT_ONLY and C-116.14 ALREADY_ATTACHED take the
   assert.notEqual(ESCALATION_CHECKS.NOT_OPEN.translation, WORD("refusal.NOT_OPEN"));
   /* driven: a member's raw promotion of an escalation's document is answered with the word, nothing written */
   const w = seeded();
-  opened(w);
-  const head = w.record.head(w.E);
-  const before = w.text(w.E);
-  const raw = w.promotion.promote({ bundleId: w.E, base: head.bundleSha, snapKey: "20260928T110000Z_0000c47a", author: V("bob"),
+  const E = opened(w).id;
+  const head = w.record.head(E);
+  assert.ok(head, "the escalation is held");
+  const before = w.text(E);
+  const raw = w.promotion.promote({ bundleId: E, base: head.bundleSha, snapKey: "20260928T110000Z_0000c47a", author: V("bob"),
                                     files: [{ path: "bundle.md", text: before }], meta: {} });
   assert.deepEqual([raw.ok, raw.reason, raw.check, raw.translation],
                    [false, "ESCALATION_BY_ACT_ONLY", "C-116.41", WORD("refusal.ESCALATION_BY_ACT_ONLY")]);
-  assert.equal(w.text(w.E), before);
+  assert.equal(w.text(E), before);
 });
 
 test("R36 R34 an ALREADY_ATTACHED answered to a viewer who may not see the escalation carries no escalation id, stage or count, translation included, the translation being refusal.ALREADY_ATTACHED's sentence; control: a viewer who may see it is named the escalation and stage in the fields, with the same translation", () => {
@@ -43,21 +65,28 @@ test("R36 R34 an ALREADY_ATTACHED answered to a viewer who may not see the escal
   /* alice's escalation of D2, in a project bob may not see, at stage 2, holding an action bob may see */
   const P2 = w.project("Harbour watch", "alice");
   const D2 = w.determine({ project: P2, outcomes: [{ standard: "STD-2026-0001-a", outcome: "noncompliant" }] });
-  const E2 = w.esc.escalationOpen({ reason: "Worth pursuing.", determination: D2, ...by("alice") }).id;
-  assert.equal(w.esc.escalationAdvance({ id: E2, to: 2, reason: "Go.", ...by("alice") }).ok, true);
+  const open2 = w.esc.escalationOpen({ reason: "Worth pursuing.", determination: D2, author: V("alice"), viewer: V("alice") });
+  assert.ok(open2.ok);
+  const E2 = open2.id;
+  assert.equal(w.esc.escalationAdvance({ id: E2, to: 2, reason: "Go.", author: V("alice"), viewer: V("alice") }).ok, true);
   const shared = w.action({ project: w.P, restsOn: [w.D, D2] });
-  const attach = (who) => w.esc.escalationAttach({ reason: "This act serves the stage.", id: w.E, action: shared, ...by(who) });
-  assert.equal(w.esc.escalationAttach({ reason: "Here.", id: E2, action: shared, ...by("alice") }).ok, true);
+  /** @param {string} who */
+  const attach = (who) => w.esc.escalationAttach({ reason: "This act serves the stage.", id: w.E, action: shared, author: V(who), viewer: V(who) });
+  assert.equal(w.esc.escalationAttach({ reason: "Here.", id: E2, action: shared, author: V("alice"), viewer: V("alice") }).ok, true);
   const before = w.snapshot();
   const blind = attach("bob");
+  assert.ok(!blind.ok);
   assert.deepEqual([blind.reason, blind.check, blind.translation], ["ALREADY_ATTACHED", "C-116.14", WORD("refusal.ALREADY_ATTACHED")]);
   assert.deepEqual(Object.keys(blind).sort(), ["check", "code", "detail", "ok", "reason", "translation"]);
   for (const s of [blind.translation, blind.detail]) {
+    assert.ok(typeof s === "string");
     assert.equal(s.includes(E2), false, "no escalation id");
     assert.doesNotMatch(s, /\d/, "no stage or count");
   }
   /* control: alice may see E2, and is named it and its stage; the translation is the same sentence */
   const seen = attach("alice");
+  assert.ok(!seen.ok);
+  assert.ok("escalation" in seen);
   assert.deepEqual([seen.reason, seen.escalation, seen.stage, seen.translation], ["ALREADY_ATTACHED", E2, 2, blind.translation]);
   assert.deepEqual(w.snapshot(), before, "no refusal writes anything");
 });
@@ -67,45 +96,68 @@ test("R36 R34 an ALREADY_ATTACHED answered to a viewer who may not see the escal
 function atDeadline() {
   const w = seeded();
   opened(w);
-  w.esc.escalationAdvance({ id: w.E, to: 2, reason: "Notify.", ...by("bob") });
+  w.esc.escalationAdvance({ id: w.E, to: 2, reason: "Notify.", author: V("bob"), viewer: V("bob") });
   w.N = w.action({ project: w.P, restsOn: [w.D], clock: [{ date: "2026-09-20", text: "reply due" }] });
-  assert.equal(w.esc.escalationAttach({ reason: "The notice.", id: w.E, action: w.N, ...by("bob") }).ok, true);
+  assert.equal(w.esc.escalationAttach({ reason: "The notice.", id: w.E, action: w.N, author: V("bob"), viewer: V("bob") }).ok, true);
   w.correspond(w.N, "sent", "2026-09-02");
-  assert.equal(w.esc.escalationAdvance({ id: w.E, to: 3, reason: "Sent.", ...by("bob") }).ok, true);
+  assert.equal(w.esc.escalationAdvance({ id: w.E, to: 3, reason: "Sent.", author: V("bob"), viewer: V("bob") }).ok, true);
   return w;
 }
 const BEFORE = "2026-09-21T02:59:59Z", AFTER = "2026-09-21T03:00:00Z";
 
 test("R37 the reads routed through the map (escalation, escalationsdue, escalationreasondraft) answer a request carrying now in the query, or now or nowMs in the body, byte-identically to the same request without it; control: the same instant passed to the service in-plane does change the answer, so the ignored now would have mattered", () => {
   const w = atDeadline();
+  const E = w.E;
+  assert.ok(E);
   w.clock.now = BEFORE;
   const late = String(ms("2026-12-01T00:00:00Z"));
+  /** @type {Query} */
   const base = { author: V("bob"), viewer: V("bob") };
-  const arms = { escalation: { id: w.E }, escalationsdue: { limit: "50" }, escalationreasondraft: { determination: w.D } };
-  for (const [op, q] of Object.entries(arms)) {
+  /** @type {["escalation" | "escalationsdue" | "escalationreasondraft", Query][]} */
+  const arms = [["escalation", { id: E }], ["escalationsdue", { limit: "50" }], ["escalationreasondraft", { determination: w.D }]];
+  /** @type {[Query, { now?: string, nowMs?: number } | null][]} */
+  const extras = [[{ now: late }, null], [{ now: "" }, null], [{ now: "soon" }, null],
+                  [{}, { now: late, nowMs: Number(late) }], [{ now: late }, { nowMs: Number(late) }]];
+  for (const [op, q] of arms) {
     const plain = JSON.stringify(escalationOps(w.esc, URL_OF({ ...base, ...q }), null)[op]());
-    for (const [extra, body] of [[{ now: late }, null], [{ now: "" }, null], [{ now: "soon" }, null],
-                                 [{}, { now: late, nowMs: Number(late) }], [{ now: late }, { nowMs: Number(late) }]])
+    for (const [extra, body] of extras)
       assert.equal(JSON.stringify(escalationOps(w.esc, URL_OF({ ...base, ...q, ...extra }), body)[op]()), plain,
                    `${op} ${JSON.stringify(extra)} ${JSON.stringify(body)}`);
   }
   /* control: in-plane, the service at that instant proposes 3→4, lists it due and states the date passed */
   const at = Number(late);
-  assert.deepEqual(w.esc.escalationRead({ id: w.E, nowMs: at, viewer: V("bob") }).proposed.map((p) => p.to), [4]);
-  assert.equal(w.esc.escalationsDue({ nowMs: at, viewer: V("bob") }).items.length, 1);
-  assert.match(w.esc.escalationReasonDraft({ determination: w.D, nowMs: at, viewer: V("bob") }).text, /passed without a response/);
+  const inPlane = w.esc.escalationRead({ id: E, nowMs: at, viewer: V("bob") });
+  assert.ok(inPlane.ok);
+  assert.deepEqual(inPlane.proposed.map((p) => p.to), [4]);
+  const dueAt = w.esc.escalationsDue({ nowMs: at, viewer: V("bob") });
+  assert.ok(dueAt.ok);
+  assert.equal(dueAt.items.length, 1);
+  const draftAt = w.esc.escalationReasonDraft({ determination: w.D, nowMs: at, viewer: V("bob") });
+  assert.ok(draftAt.ok);
+  assert.match(draftAt.text, /passed without a response/);
   /* while through the map, at the module's clock, none of them does */
-  const read = escalationOps(w.esc, URL_OF({ ...base, id: w.E, now: late }), null).escalation();
+  const read = escalationOps(w.esc, URL_OF({ ...base, id: E, now: late }), null).escalation();
+  assert.ok(read.ok);
   assert.deepEqual([read.as_of, read.proposed], [BEFORE, []]);
 });
 
 test("R37 the instant is the module's own clock (escalationOf's now): moving it across the clock entry's deadline moves the proposal, the due list and the draft's passed date through the map's arms; the age is counted from it", () => {
   const w = atDeadline();
+  const E = w.E;
+  assert.ok(E);
+  /** @param {Query} extra */
   const q = (extra) => URL_OF({ author: V("bob"), viewer: V("bob"), ...extra });
-  const read = () => escalationOps(w.esc, q({ id: w.E }), null).escalation();
-  const due = () => escalationOps(w.esc, q({}), null).escalationsdue().items.map((x) => [x.id, x.to]);
-  const passed = () => escalationOps(w.esc, q({ determination: w.D }), null).escalationreasondraft().parts
-    .filter((p) => p.text.startsWith("The date ")).map((p) => p.id);
+  const read = () => { const r = escalationOps(w.esc, q({ id: E }), null).escalation(); assert.ok(r.ok); return r; };
+  const due = () => {
+    const d = escalationOps(w.esc, q({}), null).escalationsdue();
+    assert.ok(d.ok);
+    return d.items.map((x) => [x.id, x.to]);
+  };
+  const passed = () => {
+    const d = escalationOps(w.esc, q({ determination: w.D }), null).escalationreasondraft();
+    assert.ok(d.ok);
+    return d.parts.filter((p) => p.text.startsWith("The date ")).map((p) => p.id);
+  };
   w.clock.now = BEFORE;
   assert.deepEqual([read().as_of, read().proposed, due(), passed()], [BEFORE, [], [], []]);
   w.clock.now = AFTER;
@@ -114,7 +166,9 @@ test("R37 the instant is the module's own clock (escalationOf's now): moving it 
   assert.deepEqual(due(), [[w.E, 4]]);
   assert.deepEqual(passed(), [w.N]);
   w.clock.now = "2026-09-23T03:00:00Z";
-  assert.equal(read().proposed[0].age_ms, ms("2026-09-23T03:00:00Z") - ms(AFTER));
+  const first = read().proposed[0];
+  assert.ok(first);
+  assert.equal(first.age_ms, ms("2026-09-23T03:00:00Z") - ms(AFTER));
   /* and the advance, an act, reads the same clock */
-  assert.equal(w.esc.escalationAdvance({ id: w.E, to: 4, reason: "Past due.", ...by("bob") }).ok, true);
+  assert.equal(w.esc.escalationAdvance({ id: E, to: 4, reason: "Past due.", author: V("bob"), viewer: V("bob") }).ok, true);
 });

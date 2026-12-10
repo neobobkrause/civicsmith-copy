@@ -19,7 +19,7 @@ async function team() {
   await founder.act("projectinvite", { query: { projectId: trees, handle: "ana" } });   // invited, not joined
   return { w, founder, dev, ana, trees, quiet };
 }
-const cellsOf = (o, m) => all(rowOf(o.tree, m.member_id, m.handle), (e) => e.tag === "td").map((c) => squash(textOf(c)));
+const cellsOf = (o, m) => { const row = rowOf(o.tree, m.member_id, m.handle); assert.ok(row, `${m.handle}'s row is drawn`); return all(row, (e) => e.tag === "td").map((c) => squash(textOf(c))); };
 const projectsColumn = (o) => all(o.tree, (e) => e.tag === "th").map((th) => squash(textOf(th))).indexOf(said("screen.projects.name"));
 
 test("R80 R47 an administrator's roster has a Projects column: each member's joined projects by name, owner of or works on; a project known only by its existence, and one only invited to, are not listed", async () => {
@@ -60,7 +60,10 @@ test("R80 R47 control: a projectlist that cannot be read is drawn failed for a m
   const col = projectsColumn(o), roster = (await admin.read("memberlist")).members;
   for (const m of roster) {
     const joined = m.projects.some((p) => p.state === "joined");
-    const cell = all(rowOf(o.tree, m.member_id, m.handle), (e) => e.tag === "td")[col];
+    const row = rowOf(o.tree, m.member_id, m.handle);
+    assert.ok(row, `${m.handle}'s row is drawn`);
+    const cell = all(row, (e) => e.tag === "td")[col];
+    assert.ok(cell, `${m.handle}'s Projects cell is drawn`);
     assert.equal(all(cell, (e) => e.attrs["data-state"] === "failed").length, joined ? 1 : 0, `${m.handle}: drawn failed only where there are projects to name`);
     if (!joined) assert.equal(squash(textOf(cell)), "", `${m.handle}: nothing`);
   }

@@ -7,11 +7,21 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import * as IG from "../../../src/inquiry-grammar/index.mjs";
 import { BUNDLE_ID_RE } from "../../../src/record-grammar/index.mjs";
-import { INFO, INQ, PUBLISHED, EARNED, REF, IMPORT, IMPORTED_BUNDLE_CASES, REGISTRY_VARIANTS } from "./corpus.mjs";
-import { run, plain, judge } from "./fixture.mjs";
+import { INFO, INQ, PUBLISHED, EARNED, REF, IMPORT, IMPORTED_BUNDLE_CASES, REGISTRY_VARIANTS, frontMap, merge } from "./corpus.mjs";
+import { run, plain, judge, freezeAll } from "./fixture.mjs";
 import { localize } from "../../../src/setup-words/index.mjs";
+/** @import { Finding, FrontMap, FrontList, FrontValue } from "../../../src/record-grammar/frontmatter.mjs" */
+/** @import { Fields } from "./corpus.mjs" */
+/** @param {number} i @param {string} field */
 const newHead = (i, field) => (field.startsWith(" ") ? `basis leg ${i}${field}` : `the ${field.slice(1).replace(/_/g, " ")} on basis leg ${i}`);
-const fieldKey = (m) => m.replace(/'[^']*'/g, "").split(/ is | names | must | has | states | carries | cannot | lowers | requires | rests | holds | applies | are |[(:,]/)[0].trim();
+/** @param {string} m */
+const fieldKey = (m) => (m.replace(/'[^']*'/g, "").split(/ is | names | must | has | states | carries | cannot | lowers | requires | rests | holds | applies | are |[(:,]/)[0] ?? "").trim();
+/** The finding at `i`, which the test has already shown is there. @param {readonly Finding[]} xs @param {number} i @returns {Finding} */
+const nth = (xs, i) => {
+  const x = xs[i];
+  if (x === undefined) assert.fail(`no finding ${i}`);
+  return x;
+};
 
 const { IMPORTED_FINDING_RE, importedFindingRef, parseImportedFindingRef, importedLegFindings, checkInquiryBasis,
         checkInquiryExtension, INQUIRY_GRAMMARS, INQUIRY_GRAMMAR_CHECKS } = IG;
@@ -53,25 +63,33 @@ test("R11 importedFindingRef spells the ref, parseImportedFindingRef reads it ba
 });
 
 test("R11 the leg on a ref: one C-21.3 error, code IMPORTED_LEG_MALFORMED, per departure, naming the leg and the field: target_edition a positive integer; no grade, grade_axis, grade_source; no content_id, extent or extent_capture", () => {
-  const legOf = (over) => ({ target: REF, role: "supports", target_edition: 1, ...over });
+  /** The leg, a field `undefined` drops left out (as a parsed document has it). @param {Fields} over */
+  const legOf = (over) => frontMap(merge({ target: REF, role: "supports", target_edition: 1 }, over));
+  /** @param {Fields} over */
   const judgeLeg = (over) => { const r = run((f) => importedLegFindings("basis leg 4", legOf(over), f)); assert.equal(r.answer, true); return plain(r.findings); };
   assert.deepEqual(judgeLeg({}), [], "a well-formed leg: nothing");
   assert.deepEqual(judgeLeg({ target_edition: 7, note: "why" }), []);
+  /** @param {Fields} over @param {string} field */
   const one = (over, field) => {
     const got = judgeLeg(over);
     assert.equal(got.length, 1, JSON.stringify([over, got]));
-    assert.deepEqual([got[0].check, got[0].severity, got[0].code], ["C-21.3", "error", "IMPORTED_LEG_MALFORMED"]);
-    assert.ok(got[0].message.startsWith(newHead(4, field)), `${got[0].message} names ${field}`);
-    assert.ok(Array.isArray(got[0].repairs) && got[0].repairs.length, "a repair is named");
-    return got[0];
+    const first = nth(got, 0);
+    assert.deepEqual([first.check, first.severity, first.code], ["C-21.3", "error", "IMPORTED_LEG_MALFORMED"]);
+    assert.ok(first.message.startsWith(newHead(4, field)), `${first.message} names ${field}`);
+    assert.ok(Array.isArray(first.repairs) && first.repairs.length, "a repair is named");
+    return first;
   };
-  for (const ed of [undefined, null, 0, -1, 1.5, "2", NaN, true, [2]]) one({ target_edition: ed }, ".target_edition");
+  /** @type {(FrontValue | undefined)[]} */
+  const editions = [undefined, null, 0, -1, 1.5, "2", NaN, true, [2]];
+  for (const ed of editions) one({ target_edition: ed }, ".target_edition");
   for (const field of ["grade", "grade_axis", "grade_source"])
     for (const v of ["B", "connection", "inherited", 0, false]) one({ [field]: v }, `.${field}`);
   one({ content_id: "a".repeat(64) }, ".content_id");
   one({ content_id: "nonsense" }, ".content_id");
-  for (const ext of [{ extent_kind: "pdf-page" }, { extent_page: 0 }, { extent_kind: "document" }, { extent_ref: "p.3" },
-                     { extent_sheet: "S" }, { extent_part: "x.png" }, { extent_cited_as: "bytes" }])
+  /** @type {Fields[]} */
+  const extents = [{ extent_kind: "pdf-page" }, { extent_page: 0 }, { extent_kind: "document" }, { extent_ref: "p.3" },
+                   { extent_sheet: "S" }, { extent_part: "x.png" }, { extent_cited_as: "bytes" }];
+  for (const ext of extents)
     one(ext, " names an extent");
   one({ extent_capture: "b".repeat(64) }, ".extent_capture");
   /* absent is undefined, null or "" for every "carries no" field */
@@ -86,12 +104,14 @@ test("R11 the leg on a ref: one C-21.3 error, code IMPORTED_LEG_MALFORMED, per d
   /* the C-number is the caller's at another grain (as checkLegExtentGrammar's), the code travels */
   const relabelled = run((f) => importedLegFindings("basis_version_legs[0]", legOf({ grade: "B" }), f, "C-25.14")).findings;
   assert.deepEqual(relabelled.map((x) => [x.check, x.code]), [["C-25.14", "IMPORTED_LEG_MALFORMED"]]);
-  assert.match(relabelled[0].message, /^the grade on basis_version_legs\[0\] is set/);
+  assert.match(nth(relabelled, 0).message, /^the grade on basis_version_legs\[0\] is set/);
 });
 
 test("R11 importedLegFindings answers false and pushes nothing for any leg whose target is not a ref (a local id, a lead, a near miss, a non-object), so the caller's own target arm runs", () => {
-  for (const leg of [{ target: INFO }, { target: INQ, grade: "B" }, { target: "LEAD-2026-0101-abc" }, { target: `imported:${HEX}/bad` },
-                     { target: `imported:${HEX.toUpperCase()}/INQ-2026-0001-a`, grade: "A" }, { content_id: REF }, {}, null, REF, 5, [REF]]) {
+  /** @type {(FrontValue | undefined)[]} */
+  const legs = [{ target: INFO }, { target: INQ, grade: "B" }, { target: "LEAD-2026-0101-abc" }, { target: `imported:${HEX}/bad` },
+                { target: `imported:${HEX.toUpperCase()}/INQ-2026-0001-a`, grade: "A" }, { content_id: REF }, {}, null, REF, 5, [REF]];
+  for (const leg of legs) {
     const r = run((f) => importedLegFindings("basis leg 0", leg, f));
     assert.equal(r.answer, false, JSON.stringify(leg));
     assert.deepEqual(r.findings, []);
@@ -102,12 +122,13 @@ test("R11 importedLegFindings answers false and pushes nothing for any leg whose
 });
 
 test("R11 in checkInquiryBasis the arm replaces the target arm for a leg on a ref: no 'not a canonical record id', no C-6.3; lead and theme first, role and note and grounds unchanged; the grade and extent arms silent; registries never consulted", () => {
-  const basis = (legs, extra = {}) => plain(run((f) => checkInquiryBasis({ object_type: "inquiry", references: [{ target: INFO }], basis: legs, ...extra },
+  /** @param {FrontList} legs @param {FrontMap} [extra] */
+  const basis = (legs, extra = {}) => plain(run((f) => checkInquiryBasis(merge({ object_type: "inquiry", references: [{ target: INFO }], basis: legs }, extra),
     f, PUBLISHED, EARNED)).findings);
-  const leg = (over = {}) => ({ target: REF, role: "supports", target_edition: 2, ...over });
+  /** @param {FrontMap} [over] @returns {FrontMap} */
+  const leg = (over = {}) => merge({ target: REF, role: "supports", target_edition: 2 }, over);
   assert.deepEqual(basis([leg(), { target: INFO, role: "supports" }]), [], "a well-formed leg on a ref beside a local one: clean");
-  for (const v of Object.keys(REGISTRY_VARIANTS)) {
-    const [pub, earned] = REGISTRY_VARIANTS[v];
+  for (const [v, [pub, earned]] of Object.entries(REGISTRY_VARIANTS)) {
     assert.deepEqual(plain(run((f) => checkInquiryBasis({ object_type: "inquiry", basis: [leg()] }, f, pub, earned)).findings), [],
       `${v}: no registry is asked of a leg on a ref`);
   }
@@ -122,7 +143,7 @@ test("R11 in checkInquiryBasis the arm replaces the target arm for a leg on a re
   const AT = "2026-07-01T00:00:00Z";
   assert.deepEqual(basis([leg({ ground: "a" }), { target: INFO, role: "supports", ground: "a" }],
     { grounds: [{ ground: "a", asserted_by: "member:a", at: AT }] }), []);
-  assert.match(basis([leg({ ground: "a" }), { target: INFO, role: "supports" }])[0].message, /names a ground, but there is no grounds section/);
+  assert.match(nth(basis([leg({ ground: "a" }), { target: INFO, role: "supports" }]), 0).message, /names a ground, but there is no grounds section/);
   /* lead and theme are still asked first: a lead in content_id on a ref leg is refused by name, and nothing more */
   assert.deepEqual(basis([leg({ content_id: "LEAD-2026-0101-abc" })]).map((x) => x.code), ["LEAD_NOT_EVIDENCE"]);
   assert.deepEqual(basis([leg({ theme: "x" })]).map((x) => x.check), ["C-81.1"]);
@@ -134,13 +155,14 @@ test("R11 in checkInquiryBasis the arm replaces the target arm for a leg on a re
 });
 
 test("R11 a references[] entry naming a ref is refused, one C-21.3 error each naming the entry, for an inquiry with or without legs; other entries and other documents are not asked", () => {
+  /** @type {FrontList} */
   const refs = [{ target: INFO }, { target: REF, rel: "cites" }, null, { target: ` ${REF}` }, { target: `imported:${HEX}/bad` }];
   for (const basis of [undefined, [], [{ target: REF, role: "supports", target_edition: 1 }]]) {
-    const got = plain(run((f) => checkInquiryBasis({ object_type: "inquiry", references: refs, basis }, f, null, null)).findings);
+    const got = plain(run((f) => checkInquiryBasis(frontMap({ object_type: "inquiry", references: refs, basis }), f, null, null)).findings);
     assert.deepEqual(got.map((x) => [x.check, x.code, fieldKey(x.message)]),
       [["C-21.3", "IMPORTED_LEG_MALFORMED", "reference 1"], ["C-21.3", "IMPORTED_LEG_MALFORMED", "reference 3"]],
       JSON.stringify(basis));
-    assert.ok(got.every((x) => x.repairs.length === 1));
+    assert.ok(got.every((x) => x.repairs?.length === 1));
   }
   assert.deepEqual(plain(run((f) => checkInquiryBasis({ references: "x", basis: [] }, f)).findings), []);
   /* through the entry arm: an information document naming a ref is not this grammar's to judge */
@@ -150,6 +172,7 @@ test("R11 a references[] entry naming a ref is refused, one C-21.3 error each na
 test("R11 through record-grammar's checkBundle with INQUIRY_GRAMMARS: a concluded inquiry resting on a ref leg (with no references[] entry for it) has no finding from this module's slots; a malformed one has exactly the C-21.3 and role findings", async () => {
   /* what this module's slots add: the findings with its grammar less those without it (record-grammar's own C-6.1 on a
      references[] target that is no canonical id stays record-grammar's, and appears in both) */
+  /** @param {string} id @param {string} v */
   const mine = async (id, v) => {
     const bare = (await judge(id, v, [])).map((x) => JSON.stringify(x));
     return (await judge(id, v, INQUIRY_GRAMMARS)).filter((x) => {
@@ -171,16 +194,20 @@ test("R11 through record-grammar's checkBundle with INQUIRY_GRAMMARS: a conclude
       ["C-21.3", "IMPORTED_LEG_MALFORMED", "the content id on basis leg 0"],
       ["C-2.8", null, "the role of basis leg 0"]], v);
   }
-  assert.ok(IMPORTED_BUNDLE_CASES["INQ-2026-0200-imported-clean"].basis[0].target.startsWith(`imported:${IMPORT}/`));
+  const cleanLegs = IMPORTED_BUNDLE_CASES["INQ-2026-0200-imported-clean"]?.basis;
+  const firstLeg = Array.isArray(cleanLegs) ? cleanLegs[0] : undefined;
+  assert.ok(firstLeg && typeof firstLeg === "object" && !Array.isArray(firstLeg) && typeof firstLeg.target === "string"
+    && firstLeg.target.startsWith(`imported:${IMPORT}/`));
 });
 
-test("R11 pure: the same leg gives the same findings, nothing handed in is changed, and no clock or network is read", () => {
-  const realNow = Date.now, realFetch = globalThis.fetch;
-  Date.now = () => { throw new Error("the clock was read"); };
-  globalThis.fetch = () => { throw new Error("the network was used"); };
+test("R11 pure: the same leg gives the same findings, nothing handed in is changed, and no clock or network is read", (t) => {
+  t.mock.method(Date, "now", () => { throw new Error("the clock was read"); });
+  t.mock.method(globalThis, "fetch", () => { throw new Error("the network was used"); });
   try {
-    const fm = Object.freeze({ object_type: "inquiry", references: Object.freeze([Object.freeze({ target: REF })]),
-      basis: Object.freeze([Object.freeze({ target: REF, role: "supports", grade: "B", target_edition: 0 })]) });
+    /** @type {FrontMap} */
+    const fm = { object_type: "inquiry", references: [{ target: REF }],
+      basis: [{ target: REF, role: "supports", grade: "B", target_edition: 0 }] };
+    freezeAll(fm);
     const a = plain(run((f) => checkInquiryBasis(fm, f, PUBLISHED, EARNED)).findings);
     const b = plain(run((f) => checkInquiryBasis(fm, f, PUBLISHED, EARNED)).findings);
     assert.deepEqual(a, b);
@@ -190,5 +217,5 @@ test("R11 pure: the same leg gives the same findings, nothing handed in is chang
       assert.doesNotThrow(() => importedFindingRef(weird, weird));
       assert.doesNotThrow(() => importedLegFindings("x", weird, []));
     }
-  } finally { Date.now = realNow; globalThis.fetch = realFetch; }
+  } finally { t.mock.restoreAll(); }
 });

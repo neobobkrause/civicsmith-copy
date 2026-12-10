@@ -10,6 +10,7 @@ import { WORD, FILLED } from "./words.mjs";
 import { ACTION_KEYS, WORDS_CANON, KEPT } from "../../../src/action-producers/index.mjs";
 import { word, localize, hasWord } from "../../../src/setup-words/index.mjs";
 
+/** @param {object} [fakes] */
 function people(fakes) {
   const w = world(fakes);
   w.member("ada", { role: "admin" }); w.member("alice"); w.member("bob"); w.member("olga");
@@ -161,7 +162,7 @@ test("R23, R11: each door's label is words.json's door.<op> where it holds one; 
   w.bundle("ESC-1", "escalation");
   const r = w.read("alice");
   const seen = new Map();
-  for (const it of r.items) for (const o of it.options) if (o.id !== "opt") seen.set(o.id, o.label);
+  for (const it of r.items) for (const o of it.options) if (o.id !== "opt") seen.set(o.id, "label" in o ? o.label : undefined);
   const KEYED = { actioncorrespond: "door.actioncorrespond", promote: "door.clockentrystate", itemtakeup: "door.itemtakeup",
     checkpointrecord: "door.checkpointrecord", escalationadvance: "door.escalationadvance", escalationdecline: "door.escalationdecline",
     reminderanswer: "door.reminderanswer", actionhold: "door.actionhold", watchanswer: "door.watchanswer",

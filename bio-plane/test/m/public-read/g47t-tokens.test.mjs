@@ -8,14 +8,20 @@ import assert from "node:assert/strict";
 import { world, bucket, caseDoc, V, NOW, sha } from "./fixture.mjs";
 
 const CASE = "CASE-2026-0001", F = "INQ-2026-0001", DOC = "INFO-2026-0001-minutes";
+/** A test world. @typedef {ReturnType<typeof world>} World */
+/** @param {string} n */
 const bodyOf = (n) => `capture ${n} of ${DOC}`;
+/** @param {string} n */
 const tokenOf = (n) => `TSA-TOKEN-${n}`;
+/** @param {string} ref @param {string | null} capture */
 const cohold = (ref, capture) => ({ ref, by_kind: "co_attestation", by: "tsa.example", level: null, at: NOW, signature: null,
   recorded_in: null, ...(capture ? { sha: capture } : {}) });
+/** @param {string} capture */
 const material = (capture) => ({ ref: DOC, kind: "document", sha: capture, text_sha: null, origin: null, archived_copy: null,
   included: true, rests_under: "load_bearing" });
 
 /* One source, two captures each with a token, committed by the real commit; `attestations` as given. */
+/** @param {object[]} attestations @param {{captures?: string[]}} [how] */
 function published(attestations, { captures = ["A", "B"] } = {}) {
   const w = world();
   w.member("olive");
@@ -42,9 +48,11 @@ function published(attestations, { captures = ["A", "B"] } = {}) {
   assert.equal(w.signFinding(F).ok, true);
   return w;
 }
+/** One co-attestation entry of `casefilefacts`, as these tests read it. @typedef {{row: {sha?: unknown}, held: {text: unknown}[]}} HeldEntry */
+/** @param {World} w */
 const heldBy = async (w) => (await w.read("casefilefacts", { caseId: CASE, edition: 1 })).attestations
-  .map((a) => [a.row.sha ?? null, a.held.map((h) => h.text).sort()]);
-const [A, B] = ["A", "B"].map((n) => sha(bodyOf(n)));
+  .map(/** @param {HeldEntry} a */ (a) => [a.row.sha ?? null, a.held.map((h) => h.text).sort()]);
+const A = sha(bodyOf("A")), B = sha(bodyOf("B"));
 
 test("R23 G47t (seam: CASE-GRAMMAR #20, CASE-CARRIAGE #15, PUBLICATION #36) two captures of one source, each with a token: a row stating its capture carries that capture's token only", async () => {
   const w = published([cohold(DOC, A), cohold(DOC, B)]);

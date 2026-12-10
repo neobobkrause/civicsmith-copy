@@ -54,13 +54,17 @@ export const PUBLISHED_PARTS = Object.freeze({
   },
 
   /* A finding's grade on `axis` as a letter (A to D), or "" when its frozen pair does not state one. */
+  /** @param {string} axis "capture" or "connection", written out */
   gradeOf: function (f, axis) {
     const st = f && Array.isArray(f.strength) ? f.strength : [];
     const x = st.find(function (y) { return y && y.axis === axis; });
     const g = x && typeof x.grade === "string" ? x.grade.trim().toUpperCase() : "";
     return /^[A-D]$/.test(g) ? g : "";
   },
-  rank: function (letter) { return { A: 4, B: 3, C: 2, D: 1 }[letter] || 0; },
+  /** @param {string} letter "" or a letter A to D, from `gradeOf` or the reader's minimum (no other value reaches it) */
+  rank: function (letter) {
+    return letter === "A" ? 4 : letter === "B" ? 3 : letter === "C" ? 2 : letter === "D" ? 1 : 0;
+  },
 
   /* R38: the reader's minimum, `{capture, connection}` each "" or a letter; null when none is set. */
   floorOf: function (view) {
@@ -105,6 +109,11 @@ export const PUBLISHED_PARTS = Object.freeze({
   /* R6, R37–R39: one finding as the case page draws it: its place, its conclusion in the author's words, its two strengths
      and whether it meets the project's bar (`standing`, case-grammar R15; nothing is said when the bar was not asked).
      `o.link` makes its name the way to its own page (R37); `o.open` adds the sources it rests on, for the print (R39). */
+  /**
+   * @param {number} n the finding's place in the edition, 1-based
+   * @param {string} caseId the case's id, as text
+   * @param {{link?: boolean, open?: boolean}} o its name is the way to its own page; its sources are added, for the print
+   */
   card: function (cs, view, f, n, e, caseId, o) {
     const P = view.parts, body = f.body || {}, edition = e && e.edition !== undefined ? e.edition : "";
     const stand = f.standing && typeof f.standing === "object" ? f.standing : {};
@@ -117,6 +126,7 @@ export const PUBLISHED_PARTS = Object.freeze({
       + (meets ? " " + cs.w(meets === "yes" ? "screen.published.meets" : "screen.published.below", { capture: String(bar.capture || "–"), connection: String(bar.connection || "–") }) : "");
     // C47: what would change it, and the evidence entries each by its document's name and place, as the signed case states them
     const why = P.falsifierOf(view, f);
+    /** @type {string[]} */
     const docs = o && (o.link || o.open) ? P.legs(f).map(function (l) { return P.docLine(cs, l); }).filter(Boolean) : [];
     return '<article class="mk-finding" data-finding="' + cs.esc(id) + '">' + head + '<p class="rec mk-fbody">' + cs.esc(P.claimOf(view, f) || body.question || f.title || "")
       + "</p><p>" + line + "</p>"
@@ -138,6 +148,7 @@ export const PUBLISHED_PARTS = Object.freeze({
      not publish is not named, and nothing of it is drawn. */
   sources: function (cs, view, f) {
     const P = view.parts, legs = P.legs(f);
+    /** @param {boolean} cut the documents that cut against it, else those it rests on */
     const part = function (cut) {
       const named = legs.filter(function (l) { return l.served !== true && P.cuts(l) === cut; }).length;
       const served = legs.filter(function (l) { return l.served === true && P.cuts(l) === cut && P.titleOf(l); });

@@ -33,6 +33,7 @@ import { pageWorld, TOK, ORIGIN, req, begin, callback, cookieOf, cookieValue, b6
   SIGNER, STRANGER, armWith, disarm, restoreSigners, sha, bump, CAPABLE_SRC, PRE116_SRC, MEMBER_SRC, bindingOf,
   parsePage, LIMITS, LIMITS_STATEMENT, CRONS_STATEMENT, UNSTATED_SRC, BUILTIN_LIMITS, DEFAULT_VERSION, DESCRIPTOR, IMAGE, RUNNER,
   SCANNER, SCANNER_CLASSES, SCANNER_WORKER, SCAN_IMAGE, RENDER_IMAGE, VPC_ID, signer, headOf, like } from "./fixture.mjs";
+/** @import { Call, Binding, CopyAnswers, RunOptions, ReleaseOptions, Release, Signer, HeldScripts } from "./fixture.mjs" */
 
 after(restoreSigners);
 const NEXT = bump(RELEASE_VERSION);
@@ -40,20 +41,32 @@ const NEXT = bump(RELEASE_VERSION);
 const REGISTERED_SCOPES = ["workers-scripts.write", "workers-r2.write", "account-settings.read", "containers.write", "connectivity-directory.bind", "account-logs.read"];
 /* R55: the update page is drawn for the release chosen (the address `instance-setup` R90 answers). */
 const UPDATE_PATH = "/update?version=" + NEXT;
-const text = async (path) => (await req(path)).text();
+const text = async (/** @type {string} */ path) => (await req(path)).text();
 /* A key's sentence as a page draws it as text, and the part of it before its `{said}` (what tells one stop from another). */
-const h = (s) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+/** @param {string} s @returns {string} */
+const h = (s) => s.replace(/[&<>"']/g, (c) => c === "&" ? "&amp;" : c === "<" ? "&lt;" : c === ">" ? "&gt;" : c === '"' ? "&quot;" : "&#39;");
 /* Whether `text` holds the key's sentence with `{said}` filled by anything (Cloudflare's own words). */
-const isWord = (text, key, vars = {}) => { const [a, b] = word(key, { said: "\u0000", ...vars }).split("\u0000"); return text.includes(a) && text.includes(b); };
+/** @param {string} text @param {string} key @param {Readonly<Record<string, unknown>>} [vars] @returns {boolean} */
+const isWord = (text, key, vars = {}) => { const [a, b] = word(key, { said: "\u0000", ...vars }).split("\u0000"); return text.includes(String(a)) && text.includes(String(b)); };
+/* `w` is what `run` hands back, whose page the fixture leaves unstated. */
+/** @param {string} key @param {Readonly<Record<string, unknown>>} [vars] */
 const stoppedWith = (w, key, vars = {}) => w.page.failed?.said.startsWith(headOf(key, vars));
 const secretsOf = (put) => (put?.meta?.bindings || []).filter((b) => b.type === "secret_text");
 /* Every page this suite renders, for R19, R22, R31 and R35, which hold over all of them: its words, and (R35) each page
    as the browser receives it, the streamed page's own scripts included. */
-const PAGES = [], RAW = [];
+/** @type {string[]} */
+const PAGES = [];
+/** @type {string[]} */
+const RAW = [];
+/**
+ * @template {string | { readonly page: { readonly words: string }, readonly raw: string }} T
+ * @param {T} x @returns {T}
+ */
 const seen = (x) => { PAGES.push(typeof x === "string" ? x : x.page.words); RAW.push(typeof x === "string" ? x : x.raw); return x; };
 const MEMBERS = FLEET_BINDINGS.map(([m]) => m), BINDINGS = FLEET_BINDINGS.map(([, b]) => b);
 /* R21's choices are `jurisdictions`' data, shown as data: R22 and R31 hold over every other word of every page, so
    exactly the rendered name and coverage of each choice is taken out before they read a page. */
+/** @param {string} page @returns {string} */
 const withoutChoices = (page) => page.replace(/<span class="pname">[^<]*<\/span>/g, "")
   .replace(/<span class="small pcovers">[^<]*<\/span>/g, "")
   .replace(/<input type="checkbox" name="profile" value="[^"]*">/g, "");
@@ -69,9 +82,11 @@ test("R1 GET / serves the install page and GET /update the update page; any othe
   assert.match(home.headers.get("content-type"), /text\/html/);
   assert.ok(hb.includes('mode:"install"') && !hb.includes('mode:"update"'), "the install page begins an install");
   assert.ok(ub.includes('mode:"update"') && !ub.includes('mode:"install"'), "the update page begins an update");
-  for (const [path, init] of [["/nothing", {}], ["/update/x", {}], ["/begin", {}], ["/callback", { method: "POST" }],
-                              ["/", { method: "POST" }], ["/favicon.ico", {}], ["/app/assets/nothing", {}], ["/app/assets/", {}],
-                              ["/app/assets/civicsmith.css", { method: "POST" }], ["/app/assets/fonts", {}]]) {
+  /** @type {readonly [string, { method?: string, headers?: Record<string, string>, body?: string, signal?: AbortSignal, redirect?: string }][]} */
+  const notFound = [["/nothing", {}], ["/update/x", {}], ["/begin", {}], ["/callback", { method: "POST" }],
+                    ["/", { method: "POST" }], ["/favicon.ico", {}], ["/app/assets/nothing", {}], ["/app/assets/", {}],
+                    ["/app/assets/civicsmith.css", { method: "POST" }], ["/app/assets/fonts", {}]];
+  for (const [path, init] of notFound) {
     const r = await req(path, init);
     const b = seen(await r.text());
     assert.equal(r.status, 404, path);
@@ -132,7 +147,7 @@ test("R2 POST /begin: the slug grammar and the wizard's own name refused 400 in 
 
 test("R3 GET /callback always clears the cookie; a refusal, a missing code, a missing or unreadable cookie, a state mismatch or a stale cookie create nothing; otherwise it streams the install or the update", async () => {
   const calls = script([]);
-  const cleared = (r) => /Max-Age=0/.test(r.headers.get("set-cookie") || "");
+  const cleared = (/** @type {Response} */ r) => /Max-Age=0/.test(r.headers.get("set-cookie") || "");
   const { cookie, state } = await begin("oak-watch");
   const stale = "bio_wiz=" + b64url(JSON.stringify({ ...cookieValue(cookie), t: Date.now() - 16 * 60 * 1000 }));
   const refused = await callback("error=access_denied&error_description=User+refused", cookie);
@@ -140,10 +155,12 @@ test("R3 GET /callback always clears the cookie; a refusal, a missing code, a mi
   assert.ok(cleared(refused.r));
   assert.ok(refused.raw.includes(h(word("installer.callback.denied.title"))));
   assert.ok(refused.raw.includes(h(word("installer.callback.denied.what"))));
-  for (const [qs, ck, why] of [[`state=${state}`, cookie, "no code"], [`code=C&state=${state}`, null, "no cookie"],
+  /** @type {readonly [string, string | null, string][]} */
+  const unverified = [[`state=${state}`, cookie, "no code"], [`code=C&state=${state}`, null, "no cookie"],
        [`code=C&state=${state}`, "bio_wiz=%%%not-base64", "unreadable cookie"],
        [`code=C&state=${state}`, "bio_wiz=" + b64url("not json"), "cookie not JSON"],
-       ["code=C&state=WRONG", cookie, "state mismatch"], [`code=C&state=${state}`, stale, "older than 15 minutes"]]) {
+       ["code=C&state=WRONG", cookie, "state mismatch"], [`code=C&state=${state}`, stale, "older than 15 minutes"]];
+  for (const [qs, ck, why] of unverified) {
     const out = await callback(qs, ck);
     seen(out);
     assert.ok(cleared(out.r), why);
@@ -164,10 +181,12 @@ test("R3 GET /callback always clears the cookie; a refusal, a missing code, a mi
 
 /* ------------------------------------------------------------------------------------------------ the install */
 
+/** @param {{ readonly acct: ReadonlyMap<string, readonly Binding[]>, readonly buckets: ReadonlySet<string> }} w */
 const created = (w) => ({ scripts: [...w.acct.keys()].filter((k) => k !== "bio-plan-probe"), buckets: [...w.buckets] });
 
 test("R4 a refusal at any step before `install` says nothing was created, and nothing was; the plan probe is deleted or named; the first account listed is used and named", async () => {
   /* R75: each stop is one sentence by key, which says that nothing was created. */
+  /** @type {readonly [string, RunOptions, string][]} */
   const cases = [
     ["auth", { tokenFail: true }, "installer.install.stopped.permission"], ["acct", { accountsFail: true }, "installer.install.stopped.account"],
     ["acct", { accounts: [] }, "installer.install.stopped.account"], ["plan", { plan: "free" }, "screen.install.stopped.plan"],
@@ -231,6 +250,7 @@ test("R5 `fresh`: an existing script named for the slug is refused and nothing i
 test("R6 `plan` is found by upload: a probe with limits.cpu_ms refused 100328 is Free and refused saying Workers Paid and how; any other failure is unknown and refused; Paid is confirmed", async () => {
   const paid = seen(await run({ slug: "plan-paid" }));
   const probe = paid.calls.find((c) => c.method === "PUT" && c.u.endsWith("/scripts/bio-plan-probe"));
+  assert.ok(probe, "the plan probe is uploaded");
   assert.ok(JSON.parse(await probe.init.body.get("metadata").text()).limits.cpu_ms > 0);
   /* The release is chosen first (R20 with R4: before anything is created); it is read from the public repository, not the account. */
   const before = paid.calls.slice(0, paid.calls.indexOf(probe)).filter((c) => !c.u.startsWith(CFG.RELEASE_LATEST))
@@ -272,6 +292,7 @@ test("R7 `r2`: both evidence buckets exist afterwards (\"already exists\" counts
 
 test("R8 `rel`: the repository's release installs only when newer, hashing to its manifest and (armed) signed in the release namespace by an armed key; otherwise the built-in installs and the page says why", async () => {
   const builtin = RELEASE_VERSION;
+  /** @type {readonly [string, (ReleaseOptions & { tamperPlane?: boolean }) | null, string, string][]} */
   const cases = [
     ["newer, signed", { version: NEXT }, "repository", word("installer.release.newer.signed", { version: NEXT, builtin })],
     ["not newer", { version: RELEASE_VERSION }, "built-in", word("installer.release.current", { builtin })],
@@ -284,6 +305,7 @@ test("R8 `rel`: the repository's release installs only when newer, hashing to it
   ];
   armWith(SIGNER.line);
   for (const [why, opts, from, says] of cases) {
+    /** @type {Release | null} */
     let rel = null;
     if (opts) { rel = await release({ ...opts, fleet: false }); if (opts.tamperPlane) rel.assets["bio-plane.bundled.mjs"] = "tampered"; }
     const w = seen(await run({ slug: "rel-" + why.replace(/\W+/g, "-"), rel }));
@@ -375,6 +397,7 @@ test("R11 `fleet`: members install only from a reachable repository whose signed
   for (const member of MEMBERS) assert.ok(full.acct.has(`${member}-fleet-all`), member);
   assert.deepEqual(full.acct.get("agent-worker-fleet-all").find((b) => b.name === "PLANE"), { type: "service", name: "PLANE", service: "fleet-all" });
   assert.ok(full.page.label("fleet").startsWith(headOf("installer.fleet.done.other", { n: MEMBERS.length })));
+  /** @param {string} why @param {ReleaseOptions | null} opts @param {RegExp} says @param {RunOptions} [runOpts] */
   const noneOf = async (why, opts, says, runOpts = {}) => {
     const w = seen(await run({ slug: "fleet-" + why, rel: opts && await release({ version: NEXT, ...opts }), ...runOpts }));
     for (const member of MEMBERS) assert.ok(!w.acct.has(`${member}-fleet-${why}`), `${why}: ${member} not installed`);
@@ -439,6 +462,7 @@ test("R11 `fleet`: members install only from a reachable repository whose signed
   assert.ok(sheet.acct.has("sheet-worker-fleet-sheet"));
   assert.match(sheet.page.label("fleet"), like("installer.fleet.done.other", { n: new Set([...MEMBERS, "sheet-worker"]).size, names: /[\s\S]*sheet-worker[\s\S]*/ }));
   const ocr = full.calls.find((c) => c.method === "PUT" && c.u.endsWith("/scripts/ocr-worker-fleet-all"));
+  assert.ok(ocr, "ocr-worker is uploaded");
   assert.equal(ocr.init.body.get("assets/x.wasm").type, "application/wasm", "a part is uploaded under its stated type");
   restoreSigners();
 });
@@ -447,6 +471,7 @@ test("R12 `bind`: the plane bound first to the members already present, then the
   armWith(SIGNER.line);
   const rel = await release({ version: NEXT });
   /* R64: every member's worker is named for the slug it serves; a copy under the older fixed names keeps them. */
+  /** @param {string} slug @param {string} [scheme] */
   const RIGHT = (slug, scheme = "slug") => Object.fromEntries(FLEET_BINDINGS.map(([m, b]) => [b, scheme === "legacy" ? m : `${m}-${slug}`]));
   const targets = (bindings) => Object.fromEntries(BINDINGS.map((b) => [b, (bindings || []).find((x) => x.name === b)?.service ?? null]));
   const fresh = seen(await run({ slug: "bind-fresh", rel }));
@@ -461,6 +486,7 @@ test("R12 `bind`: the plane bound first to the members already present, then the
   assert.equal(fresh.planePuts[1].meta.migrations, undefined, "the re-upload takes the update's shape");
   assert.match(fresh.page.label("bind"), like("installer.connect.done"));
   /* Members already present: under R32 only an update meets them (R17 runs `bind` as here), so the first act is shown there. */
+  /** @type {Binding[]} */
   const old = [{ type: "plain_text", name: "VERSION", text: "0.1.0" }];
   const had = seen(await run({ slug: "bind-had", mode: "update", rel,
     pre: { "bind-had": planeBase("bind-had"), ...Object.fromEntries(MEMBERS.map((m) => [m, old])) } }));
@@ -500,7 +526,9 @@ test("R14 `addr`: the account's workers.dev prefix is used; with none, one is re
   assert.equal(refusedName.page.status("room"), "no");
   assert.ok(stoppedWith(refusedName, "installer.install.stopped.lookup"));
   assert.deepEqual(created(refusedName), { scripts: [], buckets: [] });
-  for (const opts of [{ enableFail: true }]) {
+  /** @type {readonly RunOptions[]} */
+  const unenabled = [{ enableFail: true }];
+  for (const opts of unenabled) {
     const w = seen(await run({ slug: "addr-fails", ...opts }));
     assert.equal(w.page.status("addr"), "no");
     assert.ok(stoppedWith(w, "installer.install.stopped.noaddress"), "installed, but no address yet");
@@ -509,7 +537,9 @@ test("R14 `addr`: the account's workers.dev prefix is used; with none, one is re
   }
   /* R66 (F4): a Cloudflare that keeps answering with a server error is waited on within the bound, then ends the named lasting
      stop rather than a refusal; the copy stays installed. */
-  for (const opts of [{ subdomain: null, subdomainPut: "down", choose: { subdomain: "addr-down" } }]) {
+  /** @type {readonly RunOptions[]} */
+  const down = [{ subdomain: null, subdomainPut: "down", choose: { subdomain: "addr-down" } }];
+  for (const opts of down) {
     const w = seen(await run({ slug: "addr-down", ...opts }));
     assert.equal(w.page.failed.said, word("screen.install.stopped.lasting"));
     assert.equal(w.page.failed.s, word("installer.stopped.at", { step: word("installer.step.room") }));
@@ -554,17 +584,20 @@ test("R15 `verify`: op=selftest with the probe credential until it answers withi
   /* R66: each lag case's `bootstrap` answer is the store's part from credentials' published fixture and the member entries from instance-setup's, never built by hand. */
   const fleet = await fleetReports();
   const { status: _status, version: _plane, memberVersions: _members, ...storeAbsent } = fleet.storeVersionAbsent;
+  /* Each `bootstrap` passes on the members the fixture hands it (`MemberState`), of which credentials' `bootstrapVersions`
+     states a narrower kind: they are left unstated. */
+  /** @type {readonly [CopyAnswers, readonly [string, Readonly<Record<string, unknown>>?]][]} */
   const lags = [
     [{ storeVersion: "0.1.0" }, ["installer.lag.store.version", { version: "0.1.0" }]],
     [{ memberVersion: "0.1.0" }, ["installer.lag.member.version", { name: "pdf-worker", version: "0.1.0" }]],
-    [{ bootstrap: async (q, s) => jres({ ...storeAbsent, version: s.v, memberVersions: s.members }) }, ["installer.lag.store.unreported"]],
-    [{ bootstrap: async (q, s) => jres(await bootstrapVersions({ storeVersion: null, version: s.v, memberVersions: s.members })) }, ["installer.lag.store.unknown"]],
-    [{ bootstrap: async (q, s) => jres(await bootstrapVersions({ storeVersion: s.v, version: s.v })) }, ["installer.lag.members.unreported"]],
-    [{ bootstrap: async (q, s) => jres(await bootstrapVersions({ storeVersion: s.v, version: "0.1.0", memberVersions: s.members })) }, ["installer.lag.address.version", { version: "0.1.0" }]],
-    [{ bootstrap: async (q, s) => jres(await bootstrapVersions({ storeVersion: s.v, version: s.v, memberVersions: { ...s.members, "ocr-worker": fleet.silent.memberVersions["ocr-worker"] } })) }, ["installer.lag.member.silent.installed", { name: "ocr-worker" }]],
-    [{ bootstrap: async (q, s) => jres(await bootstrapVersions({ storeVersion: s.v, version: s.v, memberVersions: { ...s.members, "pdf-worker": fleet.misnamed.memberVersions["pdf-worker"] } })) }, ["installer.lag.member.misnamed", { name: "pdf-worker", other: "ocr-worker" }]],
-    [{ bootstrap: async (q, s) => jres(await bootstrapVersions({ storeVersion: s.v, version: s.v, memberVersions: { ...s.members, "ocr-worker": fleet.unbound.memberVersions["ocr-worker"] } })) }, ["installer.lag.member.unbound", { name: "ocr-worker" }]],
-    [{ bootstrap: async (q, s) => { const mv = { ...s.members }; delete mv["ocr-worker"]; return jres(await bootstrapVersions({ storeVersion: s.v, version: s.v, memberVersions: mv })); } }, ["installer.lag.member.unknown", { name: "ocr-worker" }]],
+    [{ bootstrap: async (/** @type {URLSearchParams} */ q, /** @type {{ v: string, members: * }} */ s) => jres({ ...storeAbsent, version: s.v, memberVersions: s.members }) }, ["installer.lag.store.unreported"]],
+    [{ bootstrap: async (/** @type {URLSearchParams} */ q, /** @type {{ v: string, members: * }} */ s) => jres(await bootstrapVersions({ storeVersion: null, version: s.v, memberVersions: s.members })) }, ["installer.lag.store.unknown"]],
+    [{ bootstrap: async (/** @type {URLSearchParams} */ q, /** @type {{ v: string, members: * }} */ s) => jres(await bootstrapVersions({ storeVersion: s.v, version: s.v })) }, ["installer.lag.members.unreported"]],
+    [{ bootstrap: async (/** @type {URLSearchParams} */ q, /** @type {{ v: string, members: * }} */ s) => jres(await bootstrapVersions({ storeVersion: s.v, version: "0.1.0", memberVersions: s.members })) }, ["installer.lag.address.version", { version: "0.1.0" }]],
+    [{ bootstrap: async (/** @type {URLSearchParams} */ q, /** @type {{ v: string, members: * }} */ s) => jres(await bootstrapVersions({ storeVersion: s.v, version: s.v, memberVersions: { ...s.members, "ocr-worker": fleet.silent.memberVersions?.["ocr-worker"] } })) }, ["installer.lag.member.silent.installed", { name: "ocr-worker" }]],
+    [{ bootstrap: async (/** @type {URLSearchParams} */ q, /** @type {{ v: string, members: * }} */ s) => jres(await bootstrapVersions({ storeVersion: s.v, version: s.v, memberVersions: { ...s.members, "pdf-worker": fleet.misnamed.memberVersions?.["pdf-worker"] } })) }, ["installer.lag.member.misnamed", { name: "pdf-worker", other: "ocr-worker" }]],
+    [{ bootstrap: async (/** @type {URLSearchParams} */ q, /** @type {{ v: string, members: * }} */ s) => jres(await bootstrapVersions({ storeVersion: s.v, version: s.v, memberVersions: { ...s.members, "ocr-worker": fleet.unbound.memberVersions?.["ocr-worker"] } })) }, ["installer.lag.member.unbound", { name: "ocr-worker" }]],
+    [{ bootstrap: async (/** @type {URLSearchParams} */ q, /** @type {{ v: string, members: * }} */ s) => { const mv = { ...s.members }; delete mv["ocr-worker"]; return jres(await bootstrapVersions({ storeVersion: s.v, version: s.v, memberVersions: mv })); } }, ["installer.lag.member.unknown", { name: "ocr-worker" }]],
   ];
   for (const [copy, [key, vars]] of lags) {
     const named = key;
@@ -588,6 +621,7 @@ test("R16 the final panel shows the address, the one-time password and the probe
   const AI = "aik-" + "c".repeat(24);
   const w = seen(await run({ slug: "panel", ai: AI }));
   const s = Object.fromEntries(secretsOf(w.planePuts[0]).map((b) => [b.name, b.text]));
+  /** @param {string} hay @param {string} needle */
   const count = (hay, needle) => hay.split(needle).length - 1;
   assert.equal(count(w.raw, s.ADMIN_TOKEN), 1);
   assert.equal(count(w.raw, s.PROBE_TOKEN), 1);
@@ -605,13 +639,15 @@ test("R16 the final panel shows the address, the one-time password and the probe
 });
 
 test("R34 the wizard's last screen shows, before the hand-over to your team's Civicsmith where the founder chooses a password, instance-setup R47's block in DEC-109's words (the same export), and asks for and records no acknowledgement; it names what it hands over to as \"your team's Civicsmith\" (R40)", async () => {
-  const escd = (x) => String(x).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  const escd = (/** @type {string} */ x) => String(x).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   /* DEC-109's five points, each held in the one export both pages read. The words are instance-setup's (R47, which its
      own T34 job re-words for DEC-149), so each point is read by its meaning, not its exact wording. */
   const S = HOSTING_CONTROL.sentences;
-  for (const [i, says] of [[0, /hosting account.*controls.*replace the one-time password.*claim.*again.*read everything.*lock everyone else out.*no vote of the team's administrators can stop them/s],
+  /** @type {readonly [number, RegExp][]} */
+  const points = [[0, /hosting account.*controls.*replace the one-time password.*claim.*again.*read everything.*lock everyone else out.*no vote of the team's administrators can stop them/s],
       [1, /team account.*not anyone's personal login/], [2, /at least one other trusted person/],
-      [3, /someone other than the team's administrators hold it/], [4, /same account is the way back in if the password you choose is lost/]])
+      [3, /someone other than the team's administrators hold it/], [4, /same account is the way back in if the password you choose is lost/]];
+  for (const [i, says] of points)
     assert.match(S[i], says, `point ${i + 1}`);
   const block = hostingControlBlock("notice", { deployer: true });
   armWith(SIGNER.line);
@@ -646,14 +682,17 @@ test("R34 the wizard's last screen shows, before the hand-over to your team's Ci
   assert.ok(!/<a\b/.test(block) && block.includes(escd(HOSTING_CONTROL.guide.sentence)), "the installer's screen states the guide as text");
   for (const w of ends) assert.ok(w.page.done.includes(block), "the installer's screen shows that block");
 });
+/** @param {readonly { readonly raw: string }[]} ends */
 const w0 = (ends) => ({ raw: ends.map((w) => w.raw).join("\n") });
 
 /* ------------------------------------------------------------------------------------------------ the update */
 
+/** @param {string} slug @param {string} [v] @returns {Binding[]} */
 const planeBase = (slug, v = "0.1.0") => [{ type: "durable_object_namespace", name: "STORE", class_name: "Store" },
   { type: "plain_text", name: "VERSION", text: v }, { type: "secret_text", name: "ADMIN_TOKEN", text: "admin-kept" },
   { type: "secret_text", name: "PROBE_TOKEN", text: "probe-kept" }, { type: "service", name: "SELF", service: slug }];
 /* A copy installed before T36: it holds the shared member key and the assistant choice an earlier installer bound. */
+/** @param {string} slug @param {string} [v] @returns {Binding[]} */
 const planeBefore36 = (slug, v = "0.1.0") => [...planeBase(slug, v), { type: "secret_text", name: "MEMBER_TOKEN", text: "member-kept" },
   { type: "plain_text", name: "ASSISTANT_ENABLED", text: "on" }];
 
@@ -700,6 +739,7 @@ test("R17 the update: no script refused unchanged; buckets where possible; the r
 });
 
 test("R18 an update of a copy that records no producing team tells it (what the copy refuses until it is recorded, and that running the installer again records it), conditional when the version before is unknown or the copy did not answer; nothing is said of a copy that records one; the update never performs the act", async () => {
+  /** @param {{ readonly calls: readonly Call[] }} w */
   const groupCalls = (w) => w.calls.filter((c) => /op=instancegroup/.test(c.u));
   const told = (w) => w.page.done.includes(h(word("installer.team.unrecorded.head")));
   const first = "0.71.0";
@@ -730,9 +770,12 @@ test("R18 an update of a copy that records no producing team tells it (what the 
 /* ------------------------------------------------------------------------------------------------ custody and the release */
 
 test("R19 the Cloudflare token and every credential appear in no page, log or error text but R16's panel; text from the management API is escaped", async () => {
+  /** @type {string[]} */
   const logs = [];
   const orig = { log: console.log, error: console.error, warn: console.warn };
-  for (const k of Object.keys(orig)) console[k] = (...a) => logs.push(a.join(" "));
+  /** @type {readonly ["log", "error", "warn"]} the keys of `orig` */
+  const streams = ["log", "error", "warn"];
+  for (const k of streams) console[k] = (/** @type {unknown[]} */ ...a) => logs.push(a.join(" "));
   const hostile = [{ id: "A1", name: `</script><script>window.pwned=1</script><img src=x onerror=alert(1)>` }];
   let w;
   try { w = seen(await run({ slug: "custody", accounts: hostile, ai: "aik-" + "h".repeat(20) })); }
@@ -757,12 +800,15 @@ test("R19 the Cloudflare token and every credential appear in no page, log or er
 });
 
 test("R20 the plane's limits are read from the signed release R8 chose and sent exactly, on install and update; a release stating none or unreadably is passed over by name, and with a built-in stating none the act is refused before anything is created; the fleet statement is unchanged", async () => {
+  /** @param {string} stmt @param {string} [q] */
   const plane = (stmt, q = '"') => `export default { fetch(){ return Response.json({ storeVersion: 'x', memberVersions: {} }); } }; export class Store {}; export const S = ${q}${stmt}${q}; export const C = "${CRONS_STATEMENT}";`;
   const limitsOf = (w) => w.planePuts.map((p) => p.meta.limits);
   armWith(SIGNER.line);
   /* Exactly the release's statement, whatever it says, in any quote style a bundler prints: the installer has no value of its own. */
-  for (const [stmt, q, want] of [[LIMITS_STATEMENT, '"', LIMITS], ["bio-plane-limits/1 cpu_ms=30000 subrequests=500", "'", { cpu_ms: 30000, subrequests: 500 }],
-      ["bio-plane-limits/1 subrequests=7", "`", { subrequests: 7 }]]) {
+  /** @type {readonly [string, string, Readonly<Record<string, number>>][]} */
+  const stated = [[LIMITS_STATEMENT, '"', LIMITS], ["bio-plane-limits/1 cpu_ms=30000 subrequests=500", "'", { cpu_ms: 30000, subrequests: 500 }],
+      ["bio-plane-limits/1 subrequests=7", "`", { subrequests: 7 }]];
+  for (const [stmt, q, want] of stated) {
     const rel = await release({ version: NEXT, src: plane(stmt, q) + ` const again = "${stmt}";` });
     const i = seen(await run({ slug: "lim-install", rel }));
     assert.equal(i.planePuts.length, 2, "the install PUT and its step-3 re-PUT");
@@ -772,6 +818,7 @@ test("R20 the plane's limits are read from the signed release R8 chose and sent 
     assert.ok(limitsOf(u).every((l) => JSON.stringify(l) === JSON.stringify(want)), stmt);
   }
   /* A verified release stating none, or stating them unreadably, is not used, and the page names why as R8 names a failed one. */
+  /** @type {readonly [string, string][]} */
   const bad = [[UNSTATED_SRC, "installer.release.nolimits"],
     [plane("bio-plane-limits/1 subrequests=10000") + ' const b = "bio-plane-limits/1 subrequests=500";', "installer.release.badlimits"],
     [plane("bio-plane-limits/1 subrequests=10000 cpu_ms=5"), "installer.release.badlimits"],
@@ -837,11 +884,15 @@ test("R21 the install offers the held non-test jurisdiction profiles by name and
   /* /begin refuses, by name, what it cannot bind: a profile not offered (unknown, or a test profile), a repeat, not a
      list, and any choice on an update. */
   const ids = offered.map((p) => p.id);
-  const testId = held.find((p) => p.test).id;
-  for (const [profiles, mode, says] of [[["no-such-profile"], "install", /Not a jurisdiction profile this installer offers: "no-such-profile"/],
+  const testProfile = held.find((p) => p.test);
+  assert.ok(testProfile, "a test profile is held");
+  const testId = testProfile.id;
+  /** @type {readonly [unknown, string, RegExp][]} */
+  const refusals = [[["no-such-profile"], "install", /Not a jurisdiction profile this installer offers: "no-such-profile"/],
       [[testId], "install", new RegExp(`Not a jurisdiction profile this installer offers: "${testId}"`)],
       [[ids[0], ids[0]], "install", /chosen twice/], [ids[0], "install", /must be a list/], [[7], "install", /offers: 7/],
-      [ids, "update", /An update never changes which jurisdiction profiles/]]) {
+      [ids, "update", /An update never changes which jurisdiction profiles/]];
+  for (const [profiles, mode, says] of refusals) {
     const r = await req("/begin", { method: "POST", body: JSON.stringify({ slug: "prof-refused", mode, profiles, version: NEXT }) });
     const j = await r.json();
     assert.deepEqual([r.status, j.ok], [400, false], JSON.stringify(profiles));
@@ -861,7 +912,9 @@ test("R21 the install offers the held non-test jurisdiction profiles by name and
   for (const put of w.planePuts) assert.deepEqual(bindingOf(put, "JURISDICTION_PROFILES"), { type: "plain_text", name: "JURISDICTION_PROFILES", text: ids.join(",") });
   assert.equal(w.acct.get("prof-chosen").filter((b) => b.name === "JURISDICTION_PROFILES").length, 1, "the copy holds it after the act");
   /* None chosen (an empty list, or none sent) binds nothing, and the install proceeds. */
-  for (const extra of [{ profiles: [] }, {}]) {
+  /** @type {readonly Readonly<Record<string, unknown>>[]} */
+  const noneChosen = [{ profiles: [] }, {}];
+  for (const extra of noneChosen) {
     const b = await begin("prof-none", "install", extra);
     assert.equal(b.j.ok, true);
     const n = seen(await run({ slug: "prof-none", cookie: b.cookie, state: b.state }));
@@ -889,7 +942,9 @@ test("R22 every page names Civicsmith and the installing group, by its chosen na
   assert.ok(before["/update"].includes(`<title>${h(word("installer.update.page.title"))}</title>`));
   assert.ok(before.invitation.includes(`<title>${word("installer.invite.title")}</title>`));
   assert.ok(before.invitation.includes('href="https://newgroup.believeinoakland.workers.dev/"'), "the address stays where it runs");
-  for (const path of ["/", "/update"]) assert.ok(before[path].includes(`placeholder="${EXAMPLE_SLUG}"`), path);
+  /** @type {readonly ["/", "/update"]} */
+  const routes = ["/", "/update"];
+  for (const path of routes) assert.ok(before[path].includes(`placeholder="${EXAMPLE_SLUG}"`), path);
   const places = jurisdictions.list().flatMap((p) => p.covers).flatMap((c) => c.toLowerCase().split(/\W+/)).filter((x) => x.length > 2);
   assert.ok(places.length > 0, "the held profiles name places to compare with");
   assert.deepEqual(EXAMPLE_SLUG.split("-").filter((w) => places.includes(w)), [], "the example is not a place");
@@ -937,6 +992,7 @@ test("R17 (K1541) an update gives a copy that holds no seal secret a fresh one, 
   assert.equal(Buffer.from(sent(none)[0].text, "base64url").length, 32);
   assert.equal(none.raw.includes(sent(none)[0].text), false, "never shown");
   assert.match(none.page.label("keys"), /now holds the secret that seals each member's own Claude account or API key/);
+  /** @type {Binding} */
   const OLD = { type: "secret_text", name: "ACCOUNT_SEAL_SECRET", text: "seal-kept" };
   const held = seen(await run({ slug: "seal-held", mode: "update", pre: { "seal-held": [...planeBase("seal-held"), OLD] } }));
   assert.equal(sent(held).length, 0, "never restated over one held");
@@ -1015,12 +1071,15 @@ test("R38 a container member installs only with the Containers scope granted, Wo
   armWith(SIGNER.line);
   const rel = await release({ version: NEXT, container: true });
   /* R64: a new install names every part by its slug (the update below, of a copy under the older fixed names, keeps them). */
+  /** @param {string} [script] */
   const RUNNER_BINDING = (script = RUNNER) => ({ type: "durable_object_namespace", name: "RUNNER", class_name: "AgentRunner", script_name: script });
+  /** @param {{ readonly acct: ReadonlyMap<string, readonly Binding[]> }} w @param {string} [slug] */
   const runnerOf = (w, slug) => (w.acct.get(slug ? `agent-worker-${slug}` : "agent-worker") || []).filter((b) => b.name === "RUNNER");
   /* All conditions hold: the Worker with its class's migration, the application with the image under `default`, and
      agent-worker bound to the class. */
   const ok = seen(await run({ slug: "box-ok", rel }));
   const put = ok.calls.find((c) => c.method === "PUT" && c.u.endsWith("/scripts/" + RUNNER + "-box-ok"));
+  assert.ok(put, "the container member is uploaded");
   const meta = JSON.parse(await put.init.body.get("metadata").text());
   assert.deepEqual(meta.migrations, { new_tag: "v1", new_sqlite_classes: ["AgentRunner"] });
   assert.equal(put.init.body.get("container.json"), null, "the descriptor is read, never uploaded");
@@ -1029,9 +1088,11 @@ test("R38 a container member installs only with the Containers scope granted, Wo
   assert.deepEqual(runnerOf(ok, "box-ok"), [RUNNER_BINDING(RUNNER + "-box-ok")]);
   assert.deepEqual(ok.refused, []);
   assert.ok(ok.page.label("fleet").startsWith(headOf("installer.fleet.done.other", { n: new Set([...MEMBERS, RUNNER]).size })));
+  /** @param {{ readonly calls: readonly Call[] }} w */
   const upload = (w) => w.calls.filter((c) => c.method === "PUT" && /\/workers\/scripts\/[^/]+$/.test(c.u)).map((c) => c.u.split("/scripts/")[1]);
   assert.ok(upload(ok).indexOf(RUNNER + "-box-ok") < upload(ok).indexOf("agent-worker-box-ok"), "the container before the member bound to it");
   /* Each condition failing: left out, named, the copy serving the assistant by members' own API keys, the rest installed. */
+  /** @param {string} why @param {RunOptions} opts @param {RegExp} says */
   const leftOut = async (why, opts, says) => {
     const w = seen(await run({ slug: "box-" + why, rel, ...opts }));
     assert.equal(w.apps.length, 0, why);
@@ -1053,13 +1114,15 @@ test("R38 a container member installs only with the Containers scope granted, Wo
   assert.ok(unasked.page.failed.said.length > 0, "it says why");
   assert.ok(unasked.page.done.includes("data-begin"), "the page offers the approval again");
   assert.deepEqual([...unasked.buckets], []);
-  for (const [why, d, says] of [
+  /** @type {readonly [string, unknown, RegExp][]} */
+  const descriptors = [
       ["unpinned", { ...DESCRIPTOR, image: "docker.io/civicos/agent-runner:latest" }, like("installer.fleet.why.unpinned")],
       ["private", { ...DESCRIPTOR, image: "registry.cloudflare.com/acct/agent-runner@sha256:" + "b".repeat(64) }, like("installer.fleet.why.unpullable")],
       ["policy", { ...DESCRIPTOR, scheduling_policy: "durable_object" }, like("installer.fleet.why.container.policy")],
       ["noclass", { ...DESCRIPTOR, class_name: "" }, like("installer.fleet.why.container.class")], ["max", { ...DESCRIPTOR, max_instances: 0 }, like("installer.fleet.why.container.size")],
       ["bind", { ...DESCRIPTOR, bind: [{ member: "agent-worker", binding: "runner" }] }, like("installer.fleet.why.container.bindings")],
-      ["garbled", "{not json", like("installer.fleet.why.container.parse")]]) {
+      ["garbled", "{not json", like("installer.fleet.why.container.parse")]];
+  for (const [why, d, says] of descriptors) {
     const w = await leftOut(why, { rel: await release({ version: NEXT, container: true, descriptor: d }) }, says);
     /* R70 (F2) reads the applications once, before anything is created; nothing is written to the Containers API. */
     assert.equal(w.calls.some((c) => c.u.includes("/containers/") && c.method !== "GET"), false, `${why}: the Containers API written`);
@@ -1073,7 +1136,9 @@ test("R38 a container member installs only with the Containers scope granted, Wo
   await leftOut("tampered", { rel: tampered }, like("installer.fleet.why.integrity"));
   /* An update: re-consent. Without the scope, everything else updates and the container is named; a container held
      from before keeps its binding; with the scope and Paid, the application is rolled out to the image. */
+  /** @type {Binding[]} */
   const old = [{ type: "plain_text", name: "VERSION", text: "0.1.0" }];
+  /** @type {HeldScripts} */
   const preAll = { "box-upd": planeBase("box-upd"), ...Object.fromEntries(MEMBERS.map((m) => [m, old])), [RUNNER]: old };
   const noScope = seen(await run({ slug: "box-upd", mode: "update", rel, pre: preAll, preClasses: { [RUNNER]: ["AgentRunner"] },
     preApps: [{ id: "app9", name: RUNNER }], grantedScope: "workers-scripts.write workers-r2.write account-settings.read" }));
@@ -1097,10 +1162,14 @@ test("R38 a container member installs only with the Containers scope granted, Wo
 
 /* ------------------------------------------------------------------------------------------------ T36: the retired key, the file scanner, the logs, the hosts */
 
+/* The upload's metadata is installer-steps', which states no kind for it yet: what it holds is left unstated. */
+/** @param {{ readonly calls: readonly Call[] }} w @param {string} name */
 const metaOf = async (w, name) => {
   const c = w.calls.filter((x) => x.method === "PUT" && x.u.endsWith("/workers/scripts/" + name)).at(-1);
   return c ? JSON.parse(await c.init.body.get("metadata").text()) : null;
 };
+/* A page's words; it is handed a run's panel too, which the fixture's page leaves unstated: `page` is left unstated. */
+/** @returns {string} */
 const words = (page) => page.replace(/<[^>]+>/g, " ").replace(/&#39;/g, "'").replace(/\s+/g, " ");
 
 test("R17 (T36) the update writes no MEMBER_TOKEN and no ASSISTANT_ENABLED and leaves neither behind: a held one is deleted, a refused delete named", async () => {
@@ -1125,7 +1194,9 @@ test("R17 (T36) the update writes no MEMBER_TOKEN and no ASSISTANT_ENABLED and l
 });
 
 test("R23 (T36) the install and invitation pages state that the Containers permission installs the built-in file scanner and safe view, without which files are kept and shown but not scanned, and a high-risk file opens only in its safe view once one can be made", async () => {
-  for (const [where, page] of [["install page", await text("/")], ["invitation page", INVITATION], ["update page", await text(UPDATE_PATH)]]) {
+  /** @type {readonly [string, string][]} */
+  const pages = [["install page", await text("/")], ["invitation page", INVITATION], ["update page", await text(UPDATE_PATH)]];
+  for (const [where, page] of pages) {
     const w = words(page);
     assert.match(w, /containers/i, where);
     assert.match(w, /built-in file scanner and (the )?safe view/, where);
@@ -1143,6 +1214,7 @@ test("R38 (T36) a container member with two or more classes (file-scanner) is de
   const meta = await metaOf(ok, SCANNER + "-two-ok");
   assert.deepEqual(meta.migrations, { new_tag: "v1", new_sqlite_classes: ["FileScanner", "SafeViewRenderer"] });
   const put = ok.calls.filter((c) => c.method === "PUT" && c.u.endsWith("/scripts/" + SCANNER + "-two-ok")).at(-1);
+  assert.ok(put, "file-scanner is uploaded");
   for (const c of SCANNER_CLASSES) assert.equal(put.init.body.get(`container/${c.class_name}.json`), null, "a descriptor is read, never uploaded");
   assert.equal(put.init.body.get("worker.json"), null);
   /* Each class bound into the member itself, by the binding its descriptor names, with no script name (its own). */
@@ -1160,6 +1232,10 @@ test("R38 (T36) a container member with two or more classes (file-scanner) is de
   assert.ok(both.apps.some((a) => a.name === RUNNER + "-two-both"));
   /* Left out, each with why and what the copy then lacks; every other member installs; the install finishes. */
   const LACKS = like("installer.image.lacks.scanner");
+  /**
+   * @param {string} why @param {ReleaseOptions} relOpts @param {RegExp} says @param {RunOptions} [runOpts]
+   * @param {((r: Release) => void) | null} [mutate]
+   */
   const out = async (why, relOpts, says, runOpts = {}, mutate = null) => {
     const r = await release({ version: NEXT, scanner: true, ...relOpts });
     if (mutate) mutate(r);
@@ -1178,6 +1254,7 @@ test("R38 (T36) a container member with two or more classes (file-scanner) is de
   await out("ghcr", { scannerParts: { "container/SafeViewRenderer.json": { ...SCANNER_CLASSES[1], image: "ghcr.io/believeinoakland/file-scanner-renderer@sha256:" + "e".repeat(64) } } },
     like("installer.fleet.why.unpullable"));
   /* An update rolls each class's application out to its own image. */
+  /** @type {Binding[]} */
   const old = [{ type: "plain_text", name: "VERSION", text: "0.1.0" }];
   const up = seen(await run({ slug: "two-upd", mode: "update", rel, pre: { "two-upd": planeBase("two-upd"), [SCANNER]: old },
     preClasses: { [SCANNER]: ["FileScanner", "SafeViewRenderer"] },
@@ -1189,6 +1266,7 @@ test("R38 (T36) a container member with two or more classes (file-scanner) is de
 });
 
 /* T46 (N897 (4)): no public registry yet; GitHub's registry is one the default scheduling policy cannot pull from. */
+/** @param {string} name @param {string} c */
 const GHCR = (name, c) => `ghcr.io/believeinoakland/${name}@sha256:${c.repeat(64)}`;
 
 test("R38 (T46) a container member left out because its image is not in a registry your Cloudflare account can pull is named with \"this release's image is not yet published where your Cloudflare account can pull it\" beside what your team's Civicsmith then lacks, never \"not a public registry image\"; every other member installs, on the install and the update; control: images pinned by digest on Docker Hub install", async () => {
@@ -1196,7 +1274,9 @@ test("R38 (T46) a container member left out because its image is not in a regist
   const rel = await release({ version: NEXT, container: true, descriptor: { ...DESCRIPTOR, image: GHCR("agent-runner", "a") }, scanner: true,
     scannerParts: { "container/FileScanner.json": { ...SCANNER_CLASSES[0], image: GHCR("file-scanner-scanner", "d") },
       "container/SafeViewRenderer.json": { ...SCANNER_CLASSES[1], image: GHCR("file-scanner-renderer", "e") } } });
-  for (const [mode, pre] of [["install", {}], ["update", { "r38-ghcr": planeBase("r38-ghcr") }]]) {
+  /** @type {readonly [string, HeldScripts][]} */
+  const modes = [["install", {}], ["update", { "r38-ghcr": planeBase("r38-ghcr") }]];
+  for (const [mode, pre] of modes) {
     const w = seen(await run({ slug: "r38-ghcr", mode, rel, pre }));
     const said = w.page.label("fleet");
     assert.ok(!w.acct.has(RUNNER + "-r38-ghcr") && !w.acct.has(SCANNER + "-r38-ghcr"), `${mode}: neither container member installed`);
@@ -1241,7 +1321,9 @@ test("R23 (T46) when the release this installer carries names, for a container m
   /* The pages: the statement for the release this installer carries (its signed fleet's classes, recorded by the embed),
      before the act that begins the install, on the install page and the update page alike. */
   assert.equal(LEFT_OUT, leftOutNotice(RELEASE_CONTAINERS, RELEASE_VERSION));
-  for (const [where, page] of [["install page", seen(await text("/"))], ["update page", seen(await text(UPDATE_PATH))]]) {
+  /** @type {readonly [string, string][]} */
+  const pages = [["install page", seen(await text("/"))], ["update page", seen(await text(UPDATE_PATH))]];
+  for (const [where, page] of pages) {
     const named = partsLeftOut(RELEASE_CONTAINERS).map((p) => p.member);
     for (const m of named) {
       const at = page.indexOf(`id="left-out-${m}"`);
@@ -1260,6 +1342,7 @@ test("R23 (T46) when the release this installer carries names, for a container m
 
 test("R23 (T46) the embed records the container classes the release's signed fleet statement names (member, class, image), only from a fleet that verifies against the installer's keys and parts whose bytes it signs; a release naming no signed fleet names none; the shipped embed is the release's own", async () => {
   const rel = await release({ version: "1.2.3", container: true, scanner: true });
+  /** @param {string} member @param {string} path */
   const readPart = (member, path) => { const t = rel.assets[`${member}/${path}`]; if (t === undefined) throw new Error("missing"); return Buffer.from(t); };
   assert.deepEqual(await releaseContainers({ manifest: rel.manifest, readPart, signers: [SIGNER.line] }),
     [{ member: RUNNER, class_name: "AgentRunner", image: IMAGE },
@@ -1268,14 +1351,14 @@ test("R23 (T46) the embed records the container classes the release's signed fle
   assert.deepEqual(await releaseContainers({ manifest: { ...rel.manifest, fleetSig: undefined }, readPart, signers: [SIGNER.line] }), []);
   await assert.rejects(releaseContainers({ manifest: rel.manifest, readPart, signers: [STRANGER.line] }), /fleet signature does not verify .*UNKNOWN_KEY/);
   await assert.rejects(releaseContainers({ manifest: rel.manifest, signers: [SIGNER.line],
-    readPart: (m, p) => p === "container.json" ? Buffer.from(JSON.stringify({ ...DESCRIPTOR, image: GHCR("x", "f") })) : readPart(m, p) }), /agent-runner\/container\.json is not the part the fleet statement signs/);
+    readPart: (/** @type {string} */ m, /** @type {string} */ p) => p === "container.json" ? Buffer.from(JSON.stringify({ ...DESCRIPTOR, image: GHCR("x", "f") })) : readPart(m, p) }), /agent-runner\/container\.json is not the part the fleet statement signs/);
   await assert.rejects(releaseContainers({ manifest: rel.manifest, signers: [SIGNER.line],
-    readPart: (m, p) => { if (p === "container/FileScanner.json") throw new Error("gone"); return readPart(m, p); } }), /is missing/);
+    readPart: (/** @type {string} */ m, /** @type {string} */ p) => { if (p === "container/FileScanner.json") throw new Error("gone"); return readPart(m, p); } }), /is missing/);
   /* The shipped embed: exactly what the release in release/ signs, read again from its files. */
   const root = new URL("../../release/", import.meta.url);
   const manifest = JSON.parse(readFileSync(new URL("RELEASE.json", root), "utf8"));
   restoreSigners();
-  assert.deepEqual(RELEASE_CONTAINERS, await releaseContainers({ manifest, readPart: (m, p) => readFileSync(new URL(`${m}/${p}`, root)) }));
+  assert.deepEqual(RELEASE_CONTAINERS, await releaseContainers({ manifest, readPart: (/** @type {string} */ m, /** @type {string} */ p) => readFileSync(new URL(`${m}/${p}`, root)) }));
   assert.ok(Object.isFrozen(RELEASE_CONTAINERS) && RELEASE_CONTAINERS.every(Object.isFrozen));
 });
 
@@ -1283,7 +1366,9 @@ test("R43 the installer verifies against exactly the armed public lines, the fre
   /* A pair made in the test stands for the two lines Bob's signer-page sitting makes (no key is entered by this job). */
   const RELEASE_KEY = await signer("bio-release"), RECOVERY_KEY = await signer("bio-release-recovery"), DEV = await signer("bio-release-dev");
   armWith(RELEASE_KEY.line, RECOVERY_KEY.line);
-  for (const [who, k] of [["release key", RELEASE_KEY], ["recovery key", RECOVERY_KEY]]) {
+  /** @type {readonly [string, Signer][]} */
+  const keys = [["release key", RELEASE_KEY], ["recovery key", RECOVERY_KEY]];
+  for (const [who, k] of keys) {
     const rel = await release({ version: NEXT, signWith: k });
     const w = seen(await run({ slug: "keys-ok", rel }));
     w.planePuts.length && null;
@@ -1299,7 +1384,9 @@ test("R43 the installer verifies against exactly the armed public lines, the fre
   assert.match(await checkSignedAsset({ manifest: rel.manifest, bytes: new TextEncoder().encode(rel.src), version: NEXT, signers: [RELEASE_KEY.line, RECOVERY_KEY.line] }), /does not verify .*UNKNOWN_KEY/);
   /* A fleet statement signed by another key, beside a plane signed by an armed one: no member installed, named. */
   const mixed = await release({ version: NEXT, signWith: RELEASE_KEY });
-  mixed.manifest.fleetSig = (await release({ version: NEXT, signWith: DEV })).manifest.fleetSig;
+  const devFleetSig = (await release({ version: NEXT, signWith: DEV })).manifest.fleetSig;
+  assert.ok(devFleetSig, "the development key signs a fleet statement");
+  mixed.manifest.fleetSig = devFleetSig;
   const m = seen(await run({ slug: "keys-fleet", rel: mixed }));
   assert.match(m.page.label("fleet"), like("installer.fleet.skip.signature", { reason: "UNKNOWN_KEY" }));
   restoreSigners();
@@ -1308,7 +1395,9 @@ test("R43 the installer verifies against exactly the armed public lines, the fre
 test("R44 the install and the update install file-scanner with exactly the bindings its signed statement names: the copy's CAPTURES bucket by role (from its `Worker` part), its two classes, SECURITY_VPC only as R45 says; its schedule as the part gives it; a release without that part installs it without them and the page names what it lacks; the plane is bound to it as FILE_SCANNER; a member left out is named and the install never fails", async () => {
   armWith(SIGNER.line);
   const rel = await release({ version: NEXT, scanner: true });
-  for (const [mode, pre] of [["install", {}], ["update", { "r44-update": planeBase("r44-update") }]]) {
+  /** @type {readonly [string, HeldScripts][]} */
+  const modes = [["install", {}], ["update", { "r44-update": planeBase("r44-update") }]];
+  for (const [mode, pre] of modes) {
     const slug = "r44-" + mode;
     const w = seen(await run({ slug, mode, rel, pre }));
     const FS = `${SCANNER}-${slug}`;                   /* R64: named for the slug */
@@ -1327,8 +1416,10 @@ test("R44 the install and the update install file-scanner with exactly the bindi
   const pub = seen(await run({ slug: "r44-pub", rel: await release({ version: NEXT, scanner: true, scannerWorker: { r2_buckets: [{ binding: "OUT", bucket: "published" }], crons: [] } }) }));
   assert.deepEqual((await metaOf(pub, SCANNER + "-r44-pub")).bindings.filter((b) => b.type === "r2_bucket"), [{ type: "r2_bucket", name: "OUT", bucket_name: "bio-published-r44-pub" }]);
   assert.equal(pub.schedules.has(SCANNER + "-r44-pub"), false, "no cron stated, none set");
-  for (const [why, part, says] of [["role", { r2_buckets: [{ binding: "CAPTURES", bucket: "bio-captures" }] }, like("installer.fleet.why.program")],
-      ["cron", { crons: ["every day"] }, like("installer.fleet.why.program")], ["garbled", "{nope", like("installer.fleet.why.program")]]) {
+  /** @type {readonly [string, unknown, RegExp][]} */
+  const unreadable = [["role", { r2_buckets: [{ binding: "CAPTURES", bucket: "bio-captures" }] }, like("installer.fleet.why.program")],
+      ["cron", { crons: ["every day"] }, like("installer.fleet.why.program")], ["garbled", "{nope", like("installer.fleet.why.program")]];
+  for (const [why, part, says] of unreadable) {
     const w = seen(await run({ slug: "r44-" + why, rel: await release({ version: NEXT, scanner: true, scannerWorker: part }) }));
     assert.ok(!w.acct.has(`${SCANNER}-r44-${why}`), why);
     assert.match(w.page.label("fleet"), says, why);
@@ -1368,7 +1459,9 @@ test("R45 the final panel and the update's last screen say the organization's ow
   const rel = await release({ version: NEXT, scanner: true });
   const VPC = { type: "vpc_service", name: "SECURITY_VPC", service_id: VPC_ID };
   /* Named: file-scanner, and no other member, is bound to it, on the install and on the update. */
-  for (const [mode, pre] of [["install", {}], ["update", { "r45-update": planeBase("r45-update") }]]) {
+  /** @type {readonly [string, HeldScripts][]} */
+  const modes = [["install", {}], ["update", { "r45-update": planeBase("r45-update") }]];
+  for (const [mode, pre] of modes) {
     const w = seen(await run({ slug: "r45-" + mode, mode, rel, pre, vpc: VPC_ID }));
     assert.deepEqual((await metaOf(w, `${SCANNER}-r45-${mode}`)).bindings.filter((b) => b.type === "vpc_service"), [VPC], mode);
     for (const m of MEMBERS.filter((x) => x !== SCANNER)) assert.equal(((await metaOf(w, `${m}-r45-${mode}`))?.bindings || []).some((b) => b.type === "vpc_service"), false, m);
@@ -1377,7 +1470,9 @@ test("R45 the final panel and the update's last screen say the organization's ow
     assert.ok(w.page.done.includes(h(word("installer.security.note.named"))), mode);
   }
   /* None named: no such binding, and the panel and the update's last screen say a tunnelled tool answers REACH_NOT_BOUND. */
-  for (const [mode, pre] of [["install", {}], ["update", { "r45-none": planeBase("r45-none") }]]) {
+  /** @type {readonly [string, HeldScripts][]} */
+  const noneModes = [["install", {}], ["update", { "r45-none": planeBase("r45-none") }]];
+  for (const [mode, pre] of noneModes) {
     const w = seen(await run({ slug: "r45-none", mode, rel, pre }));
     assert.equal((await metaOf(w, SCANNER + "-r45-none")).bindings.some((b) => b.type === "vpc_service"), false, mode);
     assert.ok(w.page.done.includes(h(word("installer.security.note.none"))), mode);
@@ -1399,21 +1494,28 @@ test("R45 the final panel and the update's last screen say the organization's ow
 test("R46 before verify succeeds, the install and the update list the account's Logpush jobs and name as a failure each job over workers_trace_events whose filter does not exclude the copy's Workers; no success while one is named; a list the permission cannot read is stated undetermined with the manual check, never passed", async () => {
   /* The filter, as Logpush's grammar reads it: only a ScriptName condition that leaves every one of the copy's Workers out excludes them. */
   const names = ["grp", "pdf-worker"];
-  const F = (where) => JSON.stringify({ where });
-  for (const [filter, want] of [[null, false], ["", false], ["{not json", false], [F({ key: "Outcome", operator: "eq", value: "ok" }), false],
+  const F = (/** @type {unknown} */ where) => JSON.stringify({ where });
+  /** @type {readonly [string | null, boolean][]} */
+  const filters = [[null, false], ["", false], ["{not json", false], [F({ key: "Outcome", operator: "eq", value: "ok" }), false],
       [F({ key: "ScriptName", operator: "!in", value: ["grp", "pdf-worker", "x"] }), true], [F({ key: "ScriptName", operator: "!in", value: ["grp"] }), false],
       [F({ key: "ScriptName", operator: "in", value: ["other"] }), true], [F({ key: "ScriptName", operator: "eq", value: "grp" }), false],
       [F({ and: [{ key: "Outcome", operator: "eq", value: "ok" }, { key: "ScriptName", operator: "!in", value: names }] }), true],
-      [F({ or: [{ key: "ScriptName", operator: "!in", value: names }] }), false], [F({ key: "ScriptName", operator: "!eq", value: "grp" }), false]])
+      [F({ or: [{ key: "ScriptName", operator: "!in", value: names }] }), false], [F({ key: "ScriptName", operator: "!eq", value: "grp" }), false]];
+  for (const [filter, want] of filters)
     assert.equal(installer.filterExcludes(filter, names), want, String(filter));
   armWith(SIGNER.line);
   const rel = await release({ version: NEXT });
-  const all = (slug) => [slug, ...MEMBERS.map((m) => `${m}-${slug}`)];
+  const all = (/** @type {string} */ slug) => [slug, ...MEMBERS.map((m) => `${m}-${slug}`)];
+  /** @param {string} slug @param {string | null} filter @param {Readonly<Record<string, unknown>>} [extra] */
   const trace = (slug, filter, extra = {}) => ({ id: 7, name: "trace all", dataset: "workers_trace_events", enabled: true, filter, ...extra });
-  for (const [mode, pre] of [["install", (s) => ({})], ["update", (s) => ({ [s]: planeBase(s) })]]) {
+  /** @type {readonly [string, (s: string) => HeldScripts][]} */
+  const modes = [["install", (s) => ({})], ["update", (s) => ({ [s]: planeBase(s) })]];
+  for (const [mode, pre] of modes) {
     /* None, a job over another dataset, or one whose filter leaves the copy's Workers out: clear, and verify succeeds. */
-    for (const [why, jobs] of [["none", []], ["other", [{ id: 1, name: "http", dataset: "http_requests", filter: null }]],
-        ["excluded", [trace("lp-x", F({ key: "ScriptName", operator: "!in", value: all("lp-x") }))]]]) {
+    /** @type {readonly [string, readonly unknown[]][]} */
+    const clear = [["none", []], ["other", [{ id: 1, name: "http", dataset: "http_requests", filter: null }]],
+        ["excluded", [trace("lp-x", F({ key: "ScriptName", operator: "!in", value: all("lp-x") }))]]];
+    for (const [why, jobs] of clear) {
       const w = seen(await run({ slug: "lp-x", mode, rel, pre: pre("lp-x"), logpush: jobs }));
       assert.equal(w.page.status("logs"), "ok", `${mode} ${why}`);
       assert.equal(w.page.status("verify"), "ok", `${mode} ${why}`);
@@ -1443,14 +1545,18 @@ test("R47 the install binds OWN_HOSTS, the copy's own host names (its workers.de
   assert.equal(hostsOf(w.planePuts[0]), null, "not before the address is enabled");
   assert.deepEqual(hostsOf(w.planePuts.at(-1)), { type: "plain_text", name: "OWN_HOSTS", text: "hosts.grp.workers.dev" });
   assert.deepEqual(w.acct.get("hosts").filter((b) => b.name === "OWN_HOSTS").map((b) => b.text), ["hosts.grp.workers.dev"]);
-  const at = (id) => w.calls.findIndex((c) => id === "enable" ? c.u.endsWith("/scripts/hosts/subdomain") : false);
-  assert.ok(w.calls.indexOf(w.calls.filter((c) => c.method === "PUT" && c.u.endsWith("/scripts/hosts")).at(-1)) > at("enable"), "written after the address is enabled");
+  const at = (/** @type {string} */ id) => w.calls.findIndex((c) => id === "enable" ? c.u.endsWith("/scripts/hosts/subdomain") : false);
+  const lastPut = w.calls.filter((c) => c.method === "PUT" && c.u.endsWith("/scripts/hosts")).at(-1);
+  assert.ok(lastPut, "the plane is uploaded");
+  assert.ok(w.calls.indexOf(lastPut) > at("enable"), "written after the address is enabled");
   assert.match(w.page.label("bind"), /now knows its own address \(hosts\.grp\.workers\.dev\)/);
   /* A prefix registered by the install: the host is the one it registered. */
   const reg = seen(await run({ slug: "hosts-new", subdomain: null, choose: { subdomain: "hosts-new" } }));
   assert.equal(hostsOf(reg.planePuts.at(-1)).text, `hosts-new.${reg.prefix()}.workers.dev`);
   /* No address: never written, and said. */
-  for (const opts of [{ enableFail: true }]) {
+  /** @type {readonly RunOptions[]} */
+  const unenabled = [{ enableFail: true }];
+  for (const opts of unenabled) {
     const n = seen(await run({ slug: "hosts-none", ...opts }));
     assert.ok(n.planePuts.every((p) => hostsOf(p) === null), JSON.stringify(opts));
     assert.ok(stoppedWith(n, "installer.install.stopped.noaddress"), "the copy is not told an address of its own");
@@ -1491,6 +1597,7 @@ test("R49 the installer never writes, reads or names CIVICSMITH_TEST_INSTANCE: n
   const NAME = "CIVICSMITH_TEST_INSTANCE";
   armWith(SIGNER.line);
   const rel = await release({ version: NEXT, container: true, scanner: true });
+  /** @type {Binding} */
   const held = { type: "secret_text", name: NAME, text: "r49-upd" };
   const b = await begin("r49-inst", "install", { [NAME]: "r49-inst", testInstance: true, test_instance: "yes" });
   assert.equal(b.j.ok, true);
@@ -1498,7 +1605,8 @@ test("R49 the installer never writes, reads or names CIVICSMITH_TEST_INSTANCE: n
   const i = seen(await run({ slug: "r49-inst", rel, cookie: b.cookie, state: b.state }));
   const u = seen(await run({ slug: "r49-upd", mode: "update", rel, pre: { "r49-upd": [...planeBase("r49-upd"), held] } }));
   restoreSigners();
-  for (const [what, w] of [["install", i], ["update", u]]) {
+  for (const w of [i, u]) {
+    const what = w === i ? "install" : "update";
     const puts = w.calls.filter((c) => c.method === "PUT" && /\/workers\/scripts\/[^/]+$/.test(c.u));
     assert.ok(puts.length >= 4, `${what}: the plane's uploads and the members'`);
     for (const c of puts) assert.equal((await c.init.body.get("metadata").text()).includes(NAME), false, `${what}: ${c.u}`);
@@ -1524,6 +1632,7 @@ test("R49 the installer never writes, reads or names CIVICSMITH_TEST_INSTANCE: n
 
 /* ------------------------------------------------------------------------------------------------ the embed step */
 
+/** @param {string} dir @param {{ pkgV?: string, cfgV?: string, secrets?: string }} [files] */
 const planeFiles = (dir, { pkgV = "1.2.3", cfgV = pkgV, secrets = "ADMIN_TOKEN=published-admin-value\n" } = {}) => {
   mkdirSync(join(dir, "plane", "dist"), { recursive: true });
   writeFileSync(join(dir, "plane", "package.json"), JSON.stringify({ name: "bio-plane", version: pkgV }));
@@ -1532,10 +1641,11 @@ const planeFiles = (dir, { pkgV = "1.2.3", cfgV = pkgV, secrets = "ADMIN_TOKEN=p
 };
 
 test("R25 resolveVersion returns package.json's version, and throws naming the files and what to change when it is not semver, when the plane's config declares no VERSION, or when that VERSION differs", () => {
-  const pkg = (v) => JSON.stringify({ version: v }), cfg = (v) => `{ "vars": { "VERSION": "${v}" } }`;
+  const pkg = (/** @type {string | undefined} */ v) => JSON.stringify({ version: v }), cfg = (/** @type {string} */ v) => `{ "vars": { "VERSION": "${v}" } }`;
   assert.equal(resolveVersion({ packageJson: pkg("0.48.0"), wranglerJsonc: cfg("0.48.0") }), "0.48.0");
   assert.equal(resolveVersion({ packageJson: pkg("1.0.0-rc.1"), wranglerJsonc: cfg("1.0.0-rc.1") }), "1.0.0-rc.1");
-  const throws = (p, c) => { try { resolveVersion({ packageJson: p, wranglerJsonc: c }); return null; } catch (e) { return e.message; } };
+  /** @param {string} p @param {string} c */
+  const throws = (p, c) => { try { resolveVersion({ packageJson: p, wranglerJsonc: c }); return null; } catch (e) { assert.ok(e instanceof Error, "resolveVersion throws an Error"); return e.message; } };
   for (const v of ["latest", "1.2", "", undefined]) assert.match(throws(pkg(v), cfg("1.2.3")), /bio-plane\/package\.json has no usable "version"/);
   assert.match(throws("{not json", cfg("1.2.3")), /bio-plane\/package\.json does not parse/);
   assert.match(throws(pkg("1.2.3"), '{ "vars": {} }'), /bio-plane\/wrangler\.jsonc declares no VERSION var.*agree with package\.json \(1\.2\.3\)/s);
@@ -1553,7 +1663,7 @@ test("R26 checkSignedAsset returns null only for the signed release of that vers
   const good = { version: "1.2.3", sha256: await sha(src), asset: "bio-plane.bundled.mjs", sig: await SIGNER.sign(bytes) };
   const signers = [SIGNER.line];
   assert.equal(await checkSignedAsset({ manifest: good, bytes, version: "1.2.3", signers }), null);
-  const why = async (o) => checkSignedAsset({ manifest: good, bytes, version: "1.2.3", signers, ...o });
+  const why = async (/** @type {Readonly<Record<string, unknown>>} */ o) => checkSignedAsset({ manifest: good, bytes, version: "1.2.3", signers, ...o });
   assert.match(await why({ manifest: null }), /missing or does not parse/);
   const unsigned = await why({ version: "1.2.4" });
   assert.match(unsigned, /RELEASE\.json is "1\.2\.3" but bio-plane\/package\.json is 1\.2\.4/);
@@ -1630,6 +1740,7 @@ test("R28 its configuration pins the project's Cloudflare account", () => {
 
 test("R29 one verifier: the installer accepts a release signature exactly when signatures' verifySshsig does", async () => {
   armWith(SIGNER.line);
+  /** @type {readonly [string, boolean][]} */
   const cases = [["good", true], ["stranger", false], ["wrong-ns", false]];
   for (const [sig, _] of cases) {
     const rel = await release({ version: NEXT, sig, fleet: false });
@@ -1645,8 +1756,8 @@ test("R29 one verifier: the installer accepts a release signature exactly when s
 test("R30 the slug grammar and the member binding names are instance-setup's, imported, never copied: /begin accepts exactly GROUP_SLUG_RE's slugs (less its own name), the plane is bound under exactly FLEET_BINDINGS' names, and the installer exports no grammar or table of its own", async () => {
   /* The grammar: every length from 0 to 42, and every printable ASCII character (and two beyond it) at the start, the
      middle and the end of a slug, each accepted by /begin exactly when GROUP_SLUG_RE accepts it. */
-  const chars = [...Array(95)].map((_, i) => String.fromCharCode(32 + i)).concat(["é", "\u2028"]);
-  const corpus = [...Array(43)].map((_, n) => "a".repeat(n))
+  const chars = Array.from({ length: 95 }, (_, i) => String.fromCharCode(32 + i)).concat(["é", "\u2028"]);
+  const corpus = Array.from({ length: 43 }, (_, n) => "a".repeat(n))
     .concat(chars.flatMap((c) => [c + "bc", "a" + c + "c", "ab" + c]), ["newgroup", "a-b-c", "0-0", "--a", "a--b"]);
   let accepted = 0;
   for (const slug of corpus) {
@@ -1690,19 +1801,25 @@ test("R31 no place is named in the installer's behaviour: no page it serves or s
 test("R32 (replaced by R62 and R64) an install into an account already holding a copy (either evidence bucket, or a fleet worker, under the older fixed names) is no longer refused as one copy per account: nothing is created or changed, the account is told and offered the three ways on; an empty account installs under per-slug names; an update is not stopped by it", async () => {
   armWith(SIGNER.line);
   const rel = await release({ version: NEXT });
+  /** @type {Binding[]} */
   const old = [{ type: "plain_text", name: "VERSION", text: "0.1.0" }];
   /* Nothing written: no call but a read reached the account, and the account is exactly as it was. */
+  /**
+   * @param {{ readonly calls: readonly Call[], readonly acct: ReadonlyMap<string, readonly Binding[]>, readonly buckets: ReadonlySet<string> }} w
+   * @param {HeldScripts} pre @param {readonly string[]} preBuckets @param {string} why
+   */
   const untouched = (w, pre, preBuckets, why) => {
     assert.deepEqual(w.calls.filter((c) => c.method !== "GET" && c.u.startsWith(CFG.API)).map((c) => `${c.method} ${c.u}`), [], why);
     assert.deepEqual([...w.acct.keys()].sort(), Object.keys(pre).sort(), why);
     for (const [k, v] of Object.entries(pre)) assert.deepEqual(w.acct.get(k), v, why);
     assert.deepEqual([...w.buckets].sort(), preBuckets.slice().sort(), why);
   };
+  /** @type {readonly [string, HeldScripts, readonly string[]][]} */
   const cases = [
     ["bucket bio-captures", {}, ["bio-captures"]],
     ["bucket bio-published", {}, ["bio-published"]],
     ["both buckets", {}, ["bio-captures", "bio-published"]],
-    ...MEMBERS.map((m) => [`worker ${m}`, { [m]: old }, []]),
+    ...MEMBERS.map(/** @returns {[string, HeldScripts, readonly string[]]} */ (m) => [`worker ${m}`, { [m]: old }, []]),
   ];
   for (const [why, pre, preBuckets] of cases) {
     const w = seen(await run({ slug: "one-copy", rel, pre, preBuckets }));
@@ -1746,8 +1863,11 @@ test("R33 the install and the update read back the uploaded plane's content and 
     assert.equal(w.page.status("verify"), "ok", readBack);
     assert.ok(w.page.done.includes(h(word("installer.success.running"))), readBack);
   }
+  /** @type {number[]} */
   const reads = [];
-  for (const [readBack, named] of [["differ", like("installer.lag.bytes.differ", { version: NEXT })], ["fail", like("installer.lag.bytes.unread", { version: /[0-9.]+/ })]]) {
+  /** @type {readonly [string, RegExp][]} */
+  const unmatched = [["differ", like("installer.lag.bytes.differ", { version: NEXT })], ["fail", like("installer.lag.bytes.unread", { version: /[0-9.]+/ })]];
+  for (const [readBack, named] of unmatched) {
     const w = seen(await run({ slug: "rb-bad", rel, readBack }));
     reads.push(w.reads.length);
     assert.match(w.page.done.replace(/&#39;/g, "'"), named, readBack);
@@ -1761,11 +1881,13 @@ test("R33 the install and the update read back the uploaded plane's content and 
     assert.ok(quiet.page.done.includes(h(word("installer.success.lagging.asleep"))), "the address has not woken up yet");
   }
   /* Update: the same, on its plane upload. */
-  const base = (slug) => ({ [slug]: planeBase(slug) });
+  const base = (/** @type {string} */ slug) => ({ [slug]: planeBase(slug) });
   const good = seen(await run({ slug: "rb-upd", mode: "update", rel, pre: base("rb-upd") }));
   assert.ok(good.reads.includes("rb-upd"));
   assert.ok(good.page.done.includes(h(word("installer.update.done.says", { to: NEXT, from: "0.1.0" }))));
-  for (const [readBack, named] of [["differ", MISMATCH], ["multipart", null]]) {
+  /** @type {readonly [string, RegExp | null][]} */
+  const updates = [["differ", MISMATCH], ["multipart", null]];
+  for (const [readBack, named] of updates) {
     const w = seen(await run({ slug: "rb-upd", mode: "update", rel, readBack, pre: base("rb-upd") }));
     if (!named) { assert.ok(w.page.done.includes(h(word("installer.update.done.says", { to: NEXT, from: "0.1.0" }))), readBack); continue; }
     assert.match(w.page.done.replace(/&#39;/g, "'"), named, readBack);
@@ -1784,7 +1906,9 @@ test("R33 the install and the update read back the uploaded plane's content and 
 /* R35: every load a page names, with its value: any `src`, `srcset`, `poster`, `data` or `background`; any `href` but a
    link's (`<a>`, which the reader follows: not a load); any CSS `@import` or `url()`; any script `fetch` or `import()`.
    One on another origin is one whose value names a scheme (other than `data:`, `blob:`, `about:`) or starts `//`. */
+/** @param {string} page @returns {string[]} */
 const loadsIn = (page) => {
+  /** @type {string[]} */
   const out = [];
   for (const [, tag, attrs] of page.matchAll(/<([a-z][a-z0-9-]*)\b([^>]*)>/gi))
     for (const a of attrs.matchAll(/(?:^|\s)(src|srcset|poster|data|background|href)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi)) {
@@ -1797,7 +1921,7 @@ const loadsIn = (page) => {
   for (const m of page.matchAll(/\b(?:fetch|import)\(\s*["'`]([^"'`]+)/g)) out.push(m[1]);
   return out;
 };
-const elsewhere = (v) => /^\s*\/\//.test(v) || (/^\s*[a-z][a-z0-9+.-]*:/i.test(v) && !/^\s*(data|blob|about):/i.test(v));
+const elsewhere = (/** @type {string} */ v) => /^\s*\/\//.test(v) || (/^\s*[a-z][a-z0-9+.-]*:/i.test(v) && !/^\s*(data|blob|about):/i.test(v));
 
 test("R35 every page the installer serves, and the invitation page, names no resource on another origin in any src, href, @import or url(); typefaces are the device's; a link the reader follows is not a load", async () => {
   /* The reading itself: it finds each kind of load on another origin, the invitation page's old Google Fonts head among
@@ -1836,8 +1960,10 @@ test("R35 every page the installer serves, and the invitation page, names no res
 /* ------------------------------------------------------------------------------------------------ a member's own limits */
 
 test("R39 a fleet member's limits are read from its signed bundle (`bio-member-limits/1 …`) and sent exactly at its upload, on install and update, the installer holding no value of its own; a member stating none is uploaded with none; one stating them unreadably is left out, named, and the install never fails over it; the fleet statement is unchanged", async () => {
+  /** @param {string} stmt @param {string} [q] */
   const member = (stmt, q = '"') => `export default { fetch(){ return new Response('member'); } }; export const L = ${q}${stmt}${q};`;
   const SHEET = "sheet-worker", ALL = [...new Set([...MEMBERS, SHEET])];
+  /** @param {{ readonly calls: readonly Call[] }} w @param {string} name */
   const putOf = async (w, name) => {
     const c = w.calls.filter((x) => x.method === "PUT" && x.u.endsWith("/workers/scripts/" + name)).at(-1);
     return c ? JSON.parse(await c.init.body.get("metadata").text()) : null;
@@ -1845,8 +1971,10 @@ test("R39 a fleet member's limits are read from its signed bundle (`bio-member-l
   armWith(SIGNER.line);
   /* Exactly the bundle's statement, in any quote style a bundler prints, on the install and on the update; a member that
      states none is uploaded with no limits, as before. */
-  for (const [stmt, q, want] of [["bio-member-limits/1 cpu_ms=300000", '"', { cpu_ms: 300000 }],
-      ["bio-member-limits/1 cpu_ms=30000 subrequests=50", "'", { cpu_ms: 30000, subrequests: 50 }], ["bio-member-limits/1 cpu_ms=7", "`", { cpu_ms: 7 }]]) {
+  /** @type {readonly [string, string, Readonly<Record<string, number>>][]} */
+  const stated = [["bio-member-limits/1 cpu_ms=300000", '"', { cpu_ms: 300000 }],
+      ["bio-member-limits/1 cpu_ms=30000 subrequests=50", "'", { cpu_ms: 30000, subrequests: 50 }], ["bio-member-limits/1 cpu_ms=7", "`", { cpu_ms: 7 }]];
+  for (const [stmt, q, want] of stated) {
     const rel = await release({ version: NEXT, members: ALL, memberSrc: { [SHEET]: member(stmt, q) + ` const again = "${stmt}";` } });
     const i = seen(await run({ slug: "mlim-install", rel }));
     assert.deepEqual((await putOf(i, SHEET + "-mlim-install")).limits, want, stmt);
@@ -1860,9 +1988,11 @@ test("R39 a fleet member's limits are read from its signed bundle (`bio-member-l
   const box = seen(await run({ slug: "mlim-box", rel: boxed }));
   assert.deepEqual((await putOf(box, RUNNER + "-mlim-box")).limits, { cpu_ms: 900 });
   /* Unreadable: that member is left out, named with why; every other member installs; the install finishes. */
-  for (const [src, says] of [[member("bio-member-limits/1 cpu_ms=300000") + ' const b = "bio-member-limits/1 cpu_ms=5";', like("installer.fleet.why.limits")],
+  /** @type {readonly [string, RegExp][]} */
+  const unreadableLimits = [[member("bio-member-limits/1 cpu_ms=300000") + ' const b = "bio-member-limits/1 cpu_ms=5";', like("installer.fleet.why.limits")],
       [member("bio-member-limits/1 subrequests=5 cpu_ms=5"), like("installer.fleet.why.limits")], [member("bio-member-limits/1 cpu_ms=0"), like("installer.fleet.why.limits")],
-      [member("bio-member-limits/1 cpu_ms=lots"), like("installer.fleet.why.limits")], [member("bio-member-limits/1 cpu_ms=1 cpu_ms=2"), like("installer.fleet.why.limits")]]) {
+      [member("bio-member-limits/1 cpu_ms=lots"), like("installer.fleet.why.limits")], [member("bio-member-limits/1 cpu_ms=1 cpu_ms=2"), like("installer.fleet.why.limits")]];
+  for (const [src, says] of unreadableLimits) {
     const w = seen(await run({ slug: "mlim-bad", rel: await release({ version: NEXT, members: ALL, memberSrc: { [SHEET]: src } }) }));
     assert.ok(!w.acct.has(SHEET + "-mlim-bad"), "left out");
     for (const m of ALL.filter((x) => x !== SHEET)) assert.ok(w.acct.has(m + "-mlim-bad"), `${m} still installs`);
@@ -1881,7 +2011,10 @@ test("R39 a fleet member's limits are read from its signed bundle (`bio-member-l
   /* The member this tree builds states its limits as this reads them (`sheet-worker` R17), equal to its own
      `wrangler.jsonc`'s `limits`: built here by the bundler's own recipe, the bytes a release would sign. */
   const { discoverMembers, buildMember } = await import("../../bio-plane/scripts/fleet-bundle.mjs");
-  const sheet = discoverMembers().find((m) => m.name === SHEET);
+  const found = discoverMembers().find((m) => m.name === SHEET);
+  const bundle = found?.bundle;
+  assert.ok(found && bundle, "sheet-worker is a member the bundler finds, with its bundle block");
+  const sheet = { ...found, bundle };
   const built = await buildMember(sheet, { write: false });
   const cfgLimits = JSON.parse(readFileSync(new URL("../../sheet-worker/wrangler.jsonc", import.meta.url), "utf8").match(/"limits":\s*(\{[^}]*\})/)[1]);
   assert.deepEqual(installer.memberLimits(built.bytes), { ok: true, limits: cfgLimits });
@@ -1893,7 +2026,8 @@ test("R39 a fleet member's limits are read from its signed bundle (`bio-member-l
    export, R34, its words that module's), codes, binding and field names, and identifiers taken out; and the meanings of
    "copy" R40 keeps (a release's built-in or repository copy; the Copy buttons) and BOB's kept line ("someone else's
    servers", K1785) taken out. What is left must never call the group's own Civicsmith a copy, instance, plane or server. */
-const blockText = (x) => String(x).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+const blockText = (/** @type {string} */ x) => String(x).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+/** @param {string} page @returns {string} */
 const memberWords = (page) => {
   let t = page.replace(/<style>[\s\S]*?<\/style>/g, " ").replace(/<script>[\s\S]*?<\/script>/g, " ");
   for (const x of [HOSTING_CONTROL.heading, ...HOSTING_CONTROL.sentences]) t = t.split(blockText(x)).join(" ").split(x).join(" ");
@@ -2021,7 +2155,9 @@ test("R42 where the installer's pages and the invitation page say in one line wh
   assert.ok(hasWord("public-read.free_software_groups") && hasWord("public-read.neighborhood_issue_groups"));
   assert.deepEqual([DESCRIPTION, WHO], [LINE, SECOND]);
   const home = await text("/");
-  for (const [where, page] of [["install page", home], ["invitation page", INVITATION]]) {
+  /** @type {readonly [string, string][]} */
+  const described = [["install page", home], ["invitation page", INVITATION]];
+  for (const [where, page] of described) {
     assert.ok(page.includes(`<meta name="description" content="${LINE}">`), `${where}: its description`);
     assert.equal([...page.matchAll(/<p class="what">([^<]*)<\/p>/g)].map((m) => m[1]).join("|"), LINE, `${where}: the one line`);
     assert.equal([...page.matchAll(/<p class="small who">([^<]*)<\/p>/g)].map((m) => m[1]).join("|"), SECOND, `${where}: the second line`);

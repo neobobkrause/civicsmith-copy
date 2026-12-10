@@ -12,6 +12,10 @@ import { DurableObject } from "cloudflare:workers";
 import { recordOf } from "../../../src/record-core/index.mjs";
 import { membershipOf } from "../../../src/membership/index.mjs";
 import { hypothesesOf } from "../../../src/hypotheses/index.mjs";
+/** @import { Hypotheses, HypothesesHost, SqlHandle, Row } from "../../../src/hypotheses/index.mjs" */
+/** The seed a store is laid with before the boot. @typedef {"shared" | "t34" | "fresh"} SeedShape */
+/** An act or read the door calls. @typedef {"noteWrite" | "noteRevise" | "notesOf" | "noteTurn" | "noteDelete" | "migrate"} R23Act */
+/** An object, read member by member. @typedef {{readonly [key: string]: unknown}} Obj */
 
 const NOTES_SHARED = `CREATE TABLE member_notes (note_id INTEGER PRIMARY KEY AUTOINCREMENT, member TEXT NOT NULL, text TEXT NOT NULL,
   at TEXT NOT NULL, revised TEXT)`;
@@ -39,6 +43,7 @@ export const SEED_TURNS = Object.freeze([
   [5, "outsider", "question", "INQ-2026-0003-q"],
 ]);
 
+/** @param {SqlHandle} sql @param {SeedShape} shape */
 function seed(sql, shape) {
   if (shape === "fresh") return;
   if ([...sql.exec(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'member_notes'`)].length) return;
@@ -55,31 +60,51 @@ function seed(sql, shape) {
              note, member, into, id, "2026-10-08T00:00:00.000Z");
 }
 
+/** @param {SqlHandle} sql @param {string} q @param {unknown[]} a @returns {Row[]} */
 const rows = (sql, q, ...a) => [...sql.exec(q, ...a)].map((r) => ({ ...r }));
+/** @param {unknown} v @param {number} [status] */
 const json = (v, status = 200) => new Response(JSON.stringify(v), { status, headers: { "content-type": "application/json" } });
 const ACTS = new Set(["noteWrite", "noteRevise", "notesOf", "noteTurn", "noteDelete", "migrate"]);
+/** @param {unknown} v @returns {v is Obj} */
+const isObj = (v) => !!v && typeof v === "object";
+/** @param {unknown} v @returns {v is R23Act} */
+const isAct = (v) => typeof v === "string" && ACTS.has(v);
+/* each act or read the door calls, on the module's one instance, with the body's args (an object, or none) */
+/** @param {Hypotheses} h @param {Obj | undefined} a */
+const arms = (h, a) => ({
+  noteWrite: () => h.noteWrite(a), noteRevise: () => h.noteRevise(a), notesOf: () => h.notesOf(a),
+  noteTurn: () => h.noteTurn(a), noteDelete: () => h.noteDelete(a), migrate: () => h.migrate(),
+});
 
+/** @param {SeedShape} shape */
 function seeded(shape) {
   return class extends DurableObject {
+    /** @type {HypothesesHost} the Durable Object's state, as this module reads it */ #host;
+    /** @param {HypothesesHost} ctx the Durable Object's state, as this module reads it @param {unknown} env */
     constructor(ctx, env) {
       super(ctx, env);
+      this.#host = ctx;
       seed(ctx.storage.sql, shape);
       const record = recordOf(ctx, { evidence: null, evidencePrefix: "bio/captures/" });
       record.migrate();
       membershipOf(ctx, { record }).migrate();
       hypothesesOf(ctx, { record });
     }
+    /** @param {Request} req */
     async fetch(req) {
       const url = new URL(req.url);
       if (url.pathname !== "/r23") return new Response("not found", { status: 404 });
-      const sql = this.ctx.storage.sql;
+      const sql = this.#host.storage.sql;
       if (req.method === "POST") {
-        const { act, args } = await req.json();
-        if (!ACTS.has(act)) return json({ error: `no act ${act}` }, 400);
-        return json(hypothesesOf(this.ctx)[act](args));
+        /** @type {unknown} */
+        const body = await req.json();
+        const { act, args } = isObj(body) ? body : {};
+        if (!isAct(act)) return json({ error: `no act ${String(act)}` }, 400);
+        return json(arms(hypothesesOf(this.#host), isObj(args) ? args : undefined)[act]());
       }
+      /** @type {string} */
       let temp;
-      try { sql.exec(`CREATE TEMP TABLE r23_probe (a INTEGER)`); temp = "allowed"; } catch (e) { temp = String(e && e.message ? e.message : e); }
+      try { sql.exec(`CREATE TEMP TABLE r23_probe (a INTEGER)`); temp = "allowed"; } catch (e) { temp = String(isObj(e) && e.message ? e.message : e); }
       return json({
         notes: rows(sql, `SELECT * FROM member_notes ORDER BY member, note_id`),
         turns: rows(sql, `SELECT note_id, member, turned_into, made_id FROM member_note_turns ORDER BY seq`),

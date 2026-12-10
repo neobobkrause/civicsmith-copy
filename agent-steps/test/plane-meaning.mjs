@@ -32,7 +32,8 @@
 import { MEANING } from "../../bio-plane/src/query.mjs";
 import { MEANING_READ_CHECKS } from "../../bio-plane/src/retrieval/checks.mjs";
 
-/** The arms the plane's compiler actually holds, in its order. */
+/** The arms the plane's compiler actually holds, in its order.
+ *  @type {string[]} */
 export const MEANING_ARMS = Object.keys(MEANING);
 
 /** The refusal rows, verbatim from the catalog — code, C-number, translation. */
@@ -48,7 +49,9 @@ const CHECKS = {
  *  it may no longer do is stage a success for an arm the record does not hold.
  *
  *  The branch expects the mock's own `op` and `url` locals, which all three
- *  mocks already have. */
+ *  mocks already have.
+ *  @param {string} [rowsExpr] the rows of a successful answer, as an expression; absent is `[]`
+ *  @returns {string} */
 export const meaningRowsBranch = (rowsExpr = "[]") => `
     /* D-276: DERIVED FROM THE PLANE'S OWN REGISTRY by test/plane-meaning.mjs.
        This branch REFUSES an arm the record does not hold, in the plane's own

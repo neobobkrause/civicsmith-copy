@@ -4,16 +4,24 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { world, OPEN, INQ, PROJ } from "./world.mjs";
 import { STANDARD_BASIS } from "../../../src/run-rules/index.mjs";
+/** @import { World } from "./world.mjs" */
+/** @import { OpenArgs } from "../../../src/ai-runs/index.mjs" */
 
 const INFO = "INFO-2026-0003", INFO2 = "INFO-2026-0004", HIDDEN = "PROJ-2026-0009", INQ2 = "INQ-2026-0002";
 
-/** A leg of `inq` on `target`, at the extent `ref` (null: the leg names none; "document": the whole document). */
+/** A leg of `inq` on `target`, at the extent `ref` (null: the leg names none; "document": the whole document).
+ *  @param {World} w @param {string} inq @param {number} ord @param {string} target @param {string | null} [ref] @param {string} [kind] */
 function leg(w, inq, ord, target, ref = null, kind = "doc-para") {
   const cid = ref === null ? null : `c-${inq}-${ord}`;
   if (cid) w.sql.exec(`INSERT INTO content (content_id, extent_kind, ref) VALUES (?, ?, ?)`, cid, kind, ref);
   w.sql.exec(`INSERT INTO inquiry_basis (bundle_id, ord, target_id, content_id) VALUES (?, ?, ?, ?)`, inq, ord, target, cid);
 }
-const subjects = async (w, run, viewer = "admin") => (await w.runs.spawnPayload({ run, viewer, half: "search" })).payload.subjects;
+/** @param {World} w @param {string} run @param {string} [viewer] */
+const subjects = async (w, run, viewer = "admin") => {
+  const payload = (await w.runs.spawnPayload({ run, viewer, half: "search" })).payload;
+  assert.ok(payload);
+  return payload.subjects;
+};
 
 async function subjectWorld() {
   const w = world();
@@ -54,6 +62,7 @@ test("R85: for a run over a project, the subjects are those of each question R19
   leg(w, INQ, 0, INFO, "¶1"); leg(w, INQ2, 0, INFO, "¶1"); leg(w, INQ2, 1, INFO, "¶2");
   await w.runs.open(OPEN({ run: "P1", contextType: "project", contextId: PROJ, actor: "bob", viewer: "member:bob", principalPlane: "member:bob" }));
   const r = (await w.runs.read({ run: "P1", viewer: "member:bob" })).session;
+  assert.ok(r);
   assert.deepEqual(r.context.questions, [INQ, INQ2]);
   const s = await subjects(w, "P1", "member:bob");
   const legs = s.items.filter((i) => i.kind === "leg");
@@ -73,10 +82,15 @@ test("R86: a run over a question in a project takes the project's bar — none-r
   w.project(HIDDEN, "ann");
   w.cites(PROJ, INQ); w.cites(INQ, PROJ);
   w.cites(HIDDEN, INQ2); w.cites(INQ2, HIDDEN);
+  /** @param {string} run @param {OpenArgs} o @param {string} [viewer] */
   const bar = async (run, o, viewer = "member:bob") => {
     await w.runs.open(OPEN({ run, ...o }));
-    const r = (await w.runs.read({ run, viewer })).session.standard;
-    assert.deepEqual((await w.runs.spawnPayload({ run, viewer })).payload.standard, r, "both readers answer alike");
+    const session = (await w.runs.read({ run, viewer })).session;
+    assert.ok(session);
+    const r = session.standard;
+    const payload = (await w.runs.spawnPayload({ run, viewer })).payload;
+    assert.ok(payload);
+    assert.deepEqual(payload.standard, r, "both readers answer alike");
     return r;
   };
   const inProject = await bar("B1", {});

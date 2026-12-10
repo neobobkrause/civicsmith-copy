@@ -4,8 +4,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { A, O, world, gate, refused, opCalls, aik, cred } from "./harness.mjs";
+/** @import { OpSpec } from "../../../src/op-declarations/index.mjs" */
 
 const { OPS } = O;
+/** op-declarations' row for `op`, which its `OPS` declares. @param {string} op @returns {OpSpec} */
+const declared = (op) => {
+  const spec = OPS[op];
+  assert.ok(spec, `${op}: declared`);
+  return spec;
+};
 const WHO = ["sourceof", "sourcerung"];
 
 test("R26: a member-scoped ai credential is refused AI_BEYOND_TASK_SCOPE (C-29.6) at sourceof and sourcerung unless its declared task scope names the op, before any store call; controls: a credential naming the op is admitted, the member's own session is admitted, and the same credential is admitted to another read its member reaches", async () => {
@@ -17,8 +24,9 @@ test("R26: a member-scoped ai credential is refused AI_BEYOND_TASK_SCOPE (C-29.6
     [both]: cred({ tokenId: "agent-both", principal: "member:ann", writes: [...WHO] }) } });
   /* refused, nothing past the credential's lookup */
   for (const op of WHO) {
-    env.calls.length = 0;
+    env.calls.splice(0);
     const body = refused(await gate(env, { op, token: bare, method: "GET" }), 403, "AI_BEYOND_TASK_SCOPE", "C-29.6", [bare]);
+    assert.ok(body.reason === "AI_BEYOND_TASK_SCOPE");
     assert.deepEqual([body.op, body.cls, body.tokenId, body.declared], [op, "ai", "agent-bare", []]);
     assert.equal(opCalls(env).length, 0, `${op}: before any store call`);
   }
@@ -30,10 +38,15 @@ test("R26: a member-scoped ai credential is refused AI_BEYOND_TASK_SCOPE (C-29.6
   /* control: the member's own session is admitted */
   for (const op of WHO) assert.equal((await gate(env, { op, token: S.ann, method: "GET" })).caller?.cls, "member", op);
   /* control: the same credential is admitted to another read its member reaches */
-  const other = Object.keys(OPS).filter((k) => OPS[k].classes !== null && !OPS[k].mutating && !WHO.includes(k) && A.aiReachesAsMember(OPS[k], k)).slice(0, 10);
+  const other = Object.keys(OPS).filter((k) => {
+    const spec = declared(k);
+    return spec.classes !== null && !spec.mutating && !WHO.includes(k) && A.aiReachesAsMember(spec, k);
+  }).slice(0, 10);
   assert.ok(other.length > 0);
   for (const op of other) assert.equal((await gate(env, { op, token: bare, method: "GET" })).caller?.cls, "ai", op);
   /* at the gate itself */
-  assert.equal(A.aiTaskScope(cred({ writes: [] }), "sourceof", OPS.sourceof).refusal.body.reason, "AI_BEYOND_TASK_SCOPE");
-  assert.deepEqual(A.aiTaskScope(cred({ writes: ["sourceof"] }), "sourceof", OPS.sourceof), { ok: true, viewer: "member:ann" });
+  const unscoped = A.aiTaskScope(cred({ writes: [] }), "sourceof", declared("sourceof"));
+  assert.ok(unscoped.refusal);
+  assert.equal(unscoped.refusal.body.reason, "AI_BEYOND_TASK_SCOPE");
+  assert.deepEqual(A.aiTaskScope(cred({ writes: ["sourceof"] }), "sourceof", declared("sourceof")), { ok: true, viewer: "member:ann" });
 });

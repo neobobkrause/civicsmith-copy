@@ -30,8 +30,10 @@ Written only by ARCH (Process4 build text 2, section 8). One line per subject be
 - The screens' paths the shell draws — arch/the-screens-paths-the-shell-draws.md
 - Test helpers other modules import — arch/test-helpers-other-modules-import.md
 - The facility list — arch/the-facility-list.md
+- agent-runner is a boundary module; package facilities are named — arch/agent-runner-is-a-boundary-module-package-facilities-are-named.md
 - Stated types that claim more than the code hands back — arch/stated-types-that-claim-more-than-the-code-hands-back.md
 - Host facilities that modules' tests use — arch/host-facilities-that-modules-tests-use.md
+- test-support's helpers reach out as tests do — arch/test-support-s-helpers-reach-out-as-tests-do.md
 - The declared-operations checks in op-grades' tests — arch/the-declared-operations-checks-in-op-grades-tests.md
 - Language facilities the tool leaves unclassified — arch/language-facilities-the-tool-leaves-unclassified.md
 - The fleet workers are boundary modules; build and release scripts reach out as tests do — arch/the-fleet-workers-are-boundary-modules-build-and-release-scripts-reach-out-as-te.md
@@ -44,3 +46,11 @@ Written only by ARCH (Process4 build text 2, section 8). One line per subject be
 - acquisition states its callers' own kinds (ownHosts, renderAdmit.cap, recordCaptureLimit, recordSiteAssets, siteAssets) — arch/acquisition-states-its-callers-own-kinds-ownhosts-renderadmit-cap-recordcapturel.md
 - Further providers state their own code (civil-time, id-spaces, subresources, record-core, attestation, entities) — arch/further-providers-state-their-own-code-civil-time-id-spaces-subresources-record-.md
 - Unknown values a module reads from its own channel (R2) — arch/unknown-values-a-module-reads-from-its-own-channel.md
+- A user states the host its providers accept — arch/a-user-states-the-host-its-providers-accept.md
+- A conversion leaves unstated what a provider cannot yet take — arch/a-conversion-leaves-unstated-what-a-provider-cannot-yet-take.md
+- inquiry's tests pinned to inquiry-grammar's old wording — arch/inquiry-s-tests-pinned-to-inquiry-grammar-s-old-wording.md
+- A listing the tool cannot write — arch/a-listing-the-tool-cannot-write.md
+- A module's test that walks every other module's families — arch/a-module-s-test-that-walks-every-other-module-s-families.md
+- Counsel's version acts and their help, taken into the conversion purpose — arch/counsel-s-version-acts-and-their-help-taken-into-the-conversion-purpose.md
+- The earlier process's one-off scripts leave the reader — arch/the-earlier-process-s-one-off-scripts-leave-the-reader.md
+- The Document screen's names section and its "Find the people" act — arch/the-document-screen-s-names-section-and-its-resolve-act.md

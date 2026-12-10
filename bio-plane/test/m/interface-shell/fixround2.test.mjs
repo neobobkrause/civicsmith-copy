@@ -10,22 +10,28 @@ import { word } from "../../../src/setup-words/index.mjs";
 import { boot, ok, refused, pending, httpError, fitSend, ADMIN, MEMBER } from "./harness.mjs";
 import { inWorld, bootAs, doorAs } from "./world.mjs";
 import { ALL } from "./screens.fixture.mjs";
+/** @import { Page, PageRequest } from "./harness.mjs" */
+/** @import { Element } from "./dom.mjs" */
+/** @import { Screen, ScreenAct, ScreenFn } from "../../../src/interface-shell/index.mjs" */
 
+/** @param {string} h @returns {string} */
 const textOf = (h) => String(h).replace(/<[^>]*>/g, "").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").trim();
+/** @param {string} id @param {ScreenFn} render @param {readonly ScreenAct[]} [acts] @returns {Screen} */
 const standIn = (id, render, acts = [], extra = {}) => ({ id, words: [], reads() { return {}; }, acts, render, ...extra });
 
 /* ---------- C24 · R7: a place has one built screen; the rail's Find opens the working finder ---------- */
 
-const FINDER = standIn("finder", new Function("cs", "return cs.title('x');"));
-const ANSWERS = standIn("answers", new Function("cs", "return cs.title('x');"));
-const railHref = (p, k) => p.root().querySelectorAll(".cs-rail a").find((a) => a.textContent.includes(textOf(word("rail." + k + ".name")))).getAttribute("href");
+const FINDER = standIn("finder", /** @type {ScreenFn} */ (new Function("cs", "return cs.title('x');")));
+const ANSWERS = standIn("answers", /** @type {ScreenFn} */ (new Function("cs", "return cs.title('x');")));
+/** @param {Page} p @param {string} k */
+const railHref = (p, k) => p.root().querySelectorAll(".cs-rail a").find((/** @type {Element} */ a) => a.textContent.includes(textOf(word("rail." + k + ".name")))).getAttribute("href");
 
 test("R7 (C24) the rail's Find, the tab and the masthead's search all open the finder, the one screen `find` maps to; control: another place's href is unchanged", async () => {
   const p = await boot({ screens: [FINDER, ANSWERS, ...ALL] });
   assert.deepEqual(PLACE_SCREENS.find, ["finder"], "one built screen for the place");
   assert.equal(railHref(p, "find"), "/app/finder");
   assert.equal(p.root().querySelector("a.mk-mastsearch").getAttribute("href"), "/app/finder");
-  assert.equal(p.root().querySelectorAll(".cs-tabs a").find((a) => a.textContent.includes(textOf(word("rail.find.name")))).getAttribute("href"), "/app/finder");
+  assert.equal(p.root().querySelectorAll(".cs-tabs a").find((/** @type {Element} */ a) => a.textContent.includes(textOf(word("rail.find.name")))).getAttribute("href"), "/app/finder");
   assert.equal(railHref(p, "projects"), "/app/projects", "another place is unchanged");
   assert.equal(railHref(p, "home"), "/app");
 });
@@ -41,15 +47,21 @@ test("R7 R9 (C24) an address of the place itself (/app/find) opens the place's b
 
 /* ---------- C76 · R11, R107: the mark and the asking agree ---------- */
 
-/* every working-frame screen of the registry, drawing each of its acts (the real ids and ops, read from the registry and the declarations) */
+/* every working-frame screen of the registry, drawing each of its acts (the real ids and ops, read from the registry and the declarations);
+   `reg`, a screen of wizard-scripts' registry, is left unstated: wizard-scripts states its kind outside its interface files */
 const ADMIN_ALL = { ...ADMIN, capabilities: [...new Set(Object.values(NEEDS).filter((x) => typeof x === "string"))].concat(["contribute", "administer", "create_projects", "publish"]) };
 const actsOf = (reg) => [...reg.acts, ...(reg.owed || []).map((o) => o.op)].filter((op, i, all) => all.indexOf(op) === i && Object.hasOwn(OPS, op) && !Object.hasOwn(browserActs(), op));
 const working = SCREEN_REGISTRY.filter((r) => !Object.hasOwn(FRAMES, r.id) && actsOf(r).length);
-const drawAll = (reg) => standIn(reg.id, new Function("cs", `return ${JSON.stringify(actsOf(reg))}.map(function (o) { return cs.act(o, { label: 'x' }); }).join('');`),
+const drawAll = (reg) => standIn(reg.id, /** @type {ScreenFn} */ (new Function("cs", `return ${JSON.stringify(actsOf(reg))}.map(function (o) { return cs.act(o, { label: 'x' }); }).join('');`)),
   actsOf(reg).map((op) => ({ op, send: fitSend(op) })));
 
 test("R11 R107 (C76) over every act of every working screen the registry lists: an act drawn with a Reasoned mark asks its reason before it is sent; a read carries no mark; control: memberadd still marks and asks", async () => {
-  const marked = [], bad = [], readMarked = [];
+  /** @type {string[]} */
+  const marked = [];
+  /** @type {string[]} */
+  const bad = [];
+  /** @type {string[]} */
+  const readMarked = [];
   for (const reg of working) {
     const p = await boot({ screens: [drawAll(reg)], path: "/app/" + reg.id, plane: { whoami: ok(ADMIN_ALL) } });
     for (const btn of p.root().querySelectorAll("button[data-act]")) {
@@ -71,23 +83,24 @@ test("R11 R107 (C76) over every act of every working screen the registry lists: 
 
 test("R107 (C76) control: a reasoned act sent with its reason carries it; a Reversible-marked act and a sign-in act still run on press", async () => {
   const reg = SCREEN_REGISTRY.find((r) => actsOf(r).includes("memberadd") && !Object.hasOwn(FRAMES, r.id));
-  const screen = standIn(reg.id, new Function("cs", "return cs.act('memberadd', { label: 'x' }) + cs.act('memberset', { label: 'x' });"),
+  const screen = standIn(reg.id, /** @type {ScreenFn} */ (new Function("cs", "return cs.act('memberadd', { label: 'x' }) + cs.act('memberset', { label: 'x' });")),
     [{ op: "memberadd", send: fitSend("memberadd") }, { op: "memberset", send: fitSend("memberset") }]);
   const { world, me } = await inWorld();
   const p = await bootAs(world, me, { screens: [screen], path: "/app/" + reg.id, plane: { whoami: ok(ADMIN_ALL) } });
   await p.click('button[data-act="memberadd"]');
   p.root().querySelector("textarea").value = "because";
   await p.click('button[data-shell="reason-send"]');
-  assert.equal(p.byOp("memberadd")[0].body.reason, "because");
+  assert.equal(p.byOp("memberadd")[0]?.body.reason, "because");
   const login = SCREEN_REGISTRY.find((r) => r.acts.includes("login"));
-  const lp = await bootAs(world, null, { screens: [standIn(login.id, new Function("cs", "return cs.act('login', { label: 'x' });"), [{ op: "login", send: fitSend("login") }])], path: "/app/" + login.id });
+  const lp = await bootAs(world, null, { screens: [standIn(login.id, /** @type {ScreenFn} */ (new Function("cs", "return cs.act('login', { label: 'x' });")), [{ op: "login", send: fitSend("login") }])], path: "/app/" + login.id });
   await lp.click('button[data-act="login"]');
   assert.equal(lp.byOp("login").length, 1, "a sign-in runs on press");
 });
 
 /* ---------- C77 · R109: passwords are cleared only after an act that sent one ---------- */
 
-const joinish = (invite) => standIn("join", new Function("cs", "return cs.field('j-handle', 'x') + cs.field('j-pass', 'x', { type: 'password' }) + cs.field('j-pass2', 'x', { type: 'password' }) + cs.act('handlecheck', { label: 'x' }) + cs.act('enroll', { label: 'x' });"),
+/** @param {unknown} invite the invitation `memberadd` answered */
+const joinish = (invite) => standIn("join", /** @type {ScreenFn} */ (new Function("cs", "return cs.field('j-handle', 'x') + cs.field('j-pass', 'x', { type: 'password' }) + cs.field('j-pass2', 'x', { type: 'password' }) + cs.act('handlecheck', { label: 'x' }) + cs.act('enroll', { label: 'x' });")),
   [{ op: "handlecheck", send: fitSend("handlecheck", "{ handle: cs.value('j-handle') }") },
     { op: "enroll", send: fitSend("enroll", `{ invite: ${JSON.stringify(invite)}, handle: cs.value('j-handle'), password: cs.value('j-pass') }`) }]);
 
@@ -117,12 +130,13 @@ test("R109 (C77) control: a refused act keeps what was typed, passwords included
   p.doc.getElementById("j-pass").value = "pw-one-one-one";
   await p.click('button[data-act="enroll"]');
   assert.equal(p.byOp("enroll").length, 1);
-  assert.equal(p.byOp("enroll")[0].body.handle, me.handle);
+  assert.equal(p.byOp("enroll")[0]?.body.handle, me.handle);
   assert.equal(p.doc.getElementById("j-pass").value, "pw-one-one-one");
 });
 
 /* ---------- C78 · R68: a tip closes on the press ---------- */
 
+/** @param {Page} p */
 const tipOpen = (p) => !p.doc.getElementById("cs-tip").hidden;
 
 test("R68 (C78) a tip open on an act closes on its press and stays closed through the redraw that follows; control: hovering opens it after 0.5 s", async () => {
@@ -172,7 +186,7 @@ test("R60 (C80) before groupidentity answers the masthead draws nothing as the t
   let release;
   const gate = new Promise((r) => { release = r; });
   /* only the delay is the test's: the answer, once released, is the door's */
-  const p = await bootAs(world, me, { screens: ALL, plane: { groupidentity: async (req) => { await gate; return door(req); } } });
+  const p = await bootAs(world, me, { screens: ALL, plane: { groupidentity: async (/** @type {PageRequest} */ req) => { await gate; return door(req); } } });
   assert.equal(p.root().querySelector(".cs-mast .mk-grp"), null, "no link and no placeholder while it is unknown");
   assert.ok(!p.root().querySelector(".cs-mast").textContent.includes(unnamed()), "nowhere in the masthead");
   release();
@@ -194,12 +208,12 @@ test("R60 (C80) the last known name, kept on the device, is drawn while the read
 
 /* ---------- C94 · R111: members are named by handle ---------- */
 
-const NAMES = standIn("home", new Function("cs", "return ['admin', 'u-2', 'u-3', 'rosa', 'nobody', ''].map(function (id) { return '<p data-nm=\"1\">' + cs.esc(cs.memberName(id)) + '</p>'; }).join('');"));
+const NAMES = standIn("home", /** @type {ScreenFn} */ (new Function("cs", "return ['admin', 'u-2', 'u-3', 'rosa', 'nobody', ''].map(function (id) { return '<p data-nm=\"1\">' + cs.esc(cs.memberName(id)) + '</p>'; }).join('');")));
 const memberlist = ok({ members: [{ member_id: "admin", handle: "sparky", founder: true }, { member_id: "u-2", handle: "rosa" }, { member_id: "u-3", handle: null }] });
 
 test("R111 (C94) memberName answers the handle of the founder and of an ordinary member, and a handle as itself; an unknown id and an id with no handle answer a word, never the id", async () => {
   const p = await boot({ screens: [NAMES], plane: { memberlist, whoami: ok({ ...MEMBER, member: "admin", handle: "sparky" }) } });
-  const names = p.root().querySelectorAll("p[data-nm]").map((x) => x.textContent);
+  const names = p.root().querySelectorAll("p[data-nm]").map((/** @type {Element} */ x) => x.textContent);
   assert.equal(names[0], "sparky", "the founder");
   assert.equal(names[1], "rosa", "a member");
   assert.equal(names[3], "rosa", "a handle is answered as itself");
@@ -212,7 +226,7 @@ test("R111 (C94) memberName answers the handle of the founder and of an ordinary
 
 test("R111 (C94) the signed-in member is named from whoami before the roster answers, the founder too; a roster that cannot be read leaves only that", async () => {
   const p = await boot({ screens: [NAMES], plane: { memberlist: pending, whoami: ok({ ...MEMBER, member: "admin", handle: "sparky" }) } });
-  const names = p.root().querySelectorAll("p[data-nm]").map((x) => x.textContent);
+  const names = p.root().querySelectorAll("p[data-nm]").map((/** @type {Element} */ x) => x.textContent);
   assert.equal(names[0], "sparky");
   assert.equal(names[1], textOf(word("shell.card.member")));
 });
@@ -256,12 +270,12 @@ test("R5 (C15, fix round 3 P1) the words request carries the release version the
   const { world, me } = await inWorld();
   const p = await bootAs(world, me, { screens: ALL, version: "0.86.0" });
   const words = p.byOp("interfacewords");
-  assert.equal(words[0].query.v, "0.86.0", "asked for by the page's release version, in hand before bootstrap answers");
+  assert.equal(words[0]?.query.v, "0.86.0", "asked for by the page's release version, in hand before bootstrap answers");
   assert.notEqual((await me.read("bootstrap")).version, "0.86.0", "the plane's own release is not the page's: the page's names the words");
-  for (const w of words.slice(1)) assert.ok(w.query.v.startsWith("0.86.0~"), "a later ask names the same release first (R128)");
+  for (const w of words.slice(1)) assert.ok(w.query.v?.startsWith("0.86.0~"), "a later ask names the same release first (R128)");
   const down = await bootAs(world, me, { screens: ALL, version: "0.86.0", plane: { bootstrap: httpError(500) } });
   assert.equal(down.byOp("interfacewords").length, 1, "a bootstrap that fails never holds the words back");
-  assert.equal(down.byOp("interfacewords")[0].query.v, "0.86.0");
+  assert.equal(down.byOp("interfacewords")[0]?.query.v, "0.86.0");
   const bare = await bootAs(world, me, { screens: ALL });
   assert.ok(bare.byOp("interfacewords").length >= 1);
   for (const w of bare.byOp("interfacewords")) assert.equal(w.query.v, undefined, "control: the page names no version, so no field");
@@ -270,7 +284,9 @@ test("R5 (C15, fix round 3 P1) the words request carries the release version the
 /* ---------- B4 · R90, R11: a place word explains the act in the confirmation dialog too ---------- */
 
 test("R90 R11 (C48) an act drawn with a here word confirms with that word, not .does; control: an act with none confirms with .does", async () => {
-  const draw = (extra) => standIn("ceremony", new Function("cs", `return cs.act('publish', { label: 'x'${extra} });`), [{ op: "publish", send: fitSend("publish") }]);
+  /** @param {string} extra more of the act's options, as source */
+  const draw = (extra) => standIn("ceremony", /** @type {ScreenFn} */ (new Function("cs", `return cs.act('publish', { label: 'x'${extra} });`)), [{ op: "publish", send: fitSend("publish") }]);
+  /** @param {string} extra @returns {Promise<string>} */
   const dialogOf = async (extra) => {
     const p = await boot({ screens: [draw(extra)], path: "/app/ceremony/C-1", plane: { whoami: ok(ADMIN_ALL) } });
     await p.click('button[data-act="publish"]');
@@ -283,7 +299,7 @@ test("R90 R11 (C48) an act drawn with a here word confirms with that word, not .
 });
 
 test("R11 (C76) op-grades marks no read above Reversible: every op in MARKS that its owner declares not mutating is Reversible (bootstrap's 'Irreversible' among them)", () => {
-  const reads = Object.keys(MARKS).filter((op) => Object.hasOwn(OPS, op) && OPS[op].mutating === false);
+  const reads = Object.keys(MARKS).filter((op) => Object.hasOwn(OPS, op) && OPS[op]?.mutating === false);
   assert.ok(reads.includes("bootstrap") && reads.length > 20);
   assert.deepEqual(reads.filter((op) => MARKS[op] !== "Reversible"), []);
   assert.ok(Object.keys(MARKS).some((op) => Object.hasOwn(OPS, op) && OPS[op].mutating !== false && MARKS[op] !== "Reversible"), "control: an act keeps a mark above Reversible");

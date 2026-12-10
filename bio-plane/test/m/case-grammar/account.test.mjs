@@ -11,9 +11,15 @@ import * as CG from "../../../src/case-grammar/index.mjs";
 import { doc, sha, NOW } from "./helpers.mjs";
 import { caseFileFixture, editionInput, manifestFor, ACCOUNT, BIAS_APPLICATIONS, REVIEW_COMMENTS, APPROVALS, A, C,
          MINUTES } from "./casefile-fixture.mjs";
+/** @import { FixtureOptions } from "./casefile-fixture.mjs" */
 
+/** @param {string} text */
 const fmOf = (text) => parseFrontmatter(text).data;
+/** @param {string} text */
 const clean = (text) => assert.deepEqual(parseFrontmatter(text).findings, [], "the grammar reads every line");
+/** The text a case file holds at a path, which the fixture writes.
+ *  @param {ReadonlyMap<string, string>} files @param {string} path @returns {string} */
+const fileAt = (files, path) => { const t = files.get(path); assert.ok(t !== undefined, path); return t; };
 const V7 = CG.CASE_DOCUMENT_FORMAT;
 const OLDER = ["bio-case-document/5", "bio-case-document/4", "bio-case-document/1", null];
 const HARD = "It's \"final\" \\ here # not a comment,\nnext line: ünïcödé — [a, b] {c: d}";
@@ -40,7 +46,8 @@ test("R23 the account: block round-trips exactly: one flat row per sentence {ord
   const text = doc(V7, lines);
   clean(text);
   const fm = fmOf(text);
-  for (const r of fm.account) assert.deepEqual(Object.keys(r), [...CG.ACCOUNT_FIELDS], "one flat row");
+  assert.ok(fm && Array.isArray(fm.account));
+  for (const r of fm.account) { assert.ok(r !== null); assert.deepEqual(Object.keys(r), [...CG.ACCOUNT_FIELDS], "one flat row"); }
   const back = CG.accountOf(fm);
   assert.deepEqual(back, [
     { ord: 1, text: "The board voted.", kind: "account", bias_statement: null, began_as: "member", draft: null,
@@ -49,10 +56,12 @@ test("R23 the account: block round-trips exactly: one flat row per sentence {ord
       cites: [{ kind: "material", ref: MINUTES, ord: null }] },
     { ord: 3, text: "What changed: the 2019 minutes.", kind: "what_changed", bias_statement: null, began_as: "member", draft: null, cites: [] },
   ]);
-  assert.equal(back[1].text, HARD, "the words read back byte for byte, for the offline re-check");
+  assert.ok(back);
+  assert.equal(back[1]?.text, HARD, "the words read back byte for byte, for the offline re-check");
   /* /6 reads it too; rows with the same ord keep their written order */
   assert.deepEqual(CG.accountOf(fmOf(doc("bio-case-document/6", lines))), back);
   const tied = CG.accountOf(fmOf(doc(V7, CG.accountLines([{ ord: 1, text: "b" }, { ord: 1, text: "a" }, { text: "c" }]))));
+  assert.ok(tied);
   assert.deepEqual(tied.map((r) => r.text), ["b", "a", "c"], "no ord reads last");
 });
 
@@ -91,7 +100,7 @@ test("R23 the body prints the account under its head, in ord order, each bias-fr
     "The minutes say: \"No vote was taken on item 7 <the lease>.\" It's on page 3 # here.",
     "The vendor's filing, which this group checks twice, names no vote. [framing that follows the declared bias statement s1]", ""]);
   /* negative controls: a sentence not bias-marked carries no mark; no account sentence states so */
-  assert.equal(CG.accountSectionLines(ACCOUNT)[2].includes("framing"), false);
+  assert.equal(CG.accountSectionLines(ACCOUNT)[2]?.includes("framing"), false);
   assert.deepEqual(CG.accountSectionLines(ACCOUNT.filter((r) => r.kind !== "account")), ["## The Account", "", CG.SENTENCES.noAccount, ""]);
   assert.deepEqual(CG.accountSectionLines([{ ord: 1, kind: "account", text: "one\nline" }]).slice(2, 3), ["one line"]);
 });
@@ -106,7 +115,9 @@ test("R24 the bias_applications: block round-trips: one flat row per application
                 { finding: C, target: "conclusion", statement: "s2", effect: "inference_refused" }];
   const text = doc(V7, CG.biasApplicationsLines(rows));
   clean(text);
-  for (const r of fmOf(text).bias_applications) assert.deepEqual(Object.keys(r), [...CG.BIAS_APPLICATION_FIELDS]);
+  const fm = fmOf(text);
+  assert.ok(fm && Array.isArray(fm.bias_applications));
+  for (const r of fm.bias_applications) { assert.ok(r !== null); assert.deepEqual(Object.keys(r), [...CG.BIAS_APPLICATION_FIELDS]); }
   assert.deepEqual(CG.biasApplicationsOf(fmOf(text)), [
     { finding: A, ord: 1, target: "leg", statement: "s1", effect: "grade_lowered", from: "A", to: "B" },
     { finding: A, ord: null, target: "conclusion", statement: "s1", effect: "scrutiny_raised", from: null, to: null },
@@ -169,7 +180,9 @@ test("R26 the approval rule in force at signing and each approval {by, at} round
   assert.deepEqual([...CG.APPROVAL_FIELDS], ["by", "at"]);
   const text = doc(V7, CG.approvalsLines(APPROVALS));
   clean(text);
-  for (const r of fmOf(text).approvals) assert.deepEqual(Object.keys(r), [...CG.APPROVAL_FIELDS]);
+  const fm = fmOf(text);
+  assert.ok(fm && Array.isArray(fm.approvals));
+  for (const r of fm.approvals) { assert.ok(r !== null); assert.deepEqual(Object.keys(r), [...CG.APPROVAL_FIELDS]); }
   assert.deepEqual(CG.approvalsOf(fmOf(text)), APPROVALS);
   const off = CG.approvalsLines({ rule: null, approvals: [] });
   assert.deepEqual(off, ["approval_rule: null", "approvals: []"]);
@@ -191,14 +204,22 @@ test("R26 negative controls: a rule that is not an object is null; approvers tha
 test("R13 (T41) the case file carries R23–R26's blocks inside the case document: no new file kind, the manifest meets the rule, and each block reads back from case.md", () => {
   const before = caseFileFixture({ fileFormat: CG.CASE_FILE_FORMAT });
   const { manifest, files } = caseFileFixture({ t41: true, fileFormat: CG.CASE_FILE_FORMAT });
-  assert.deepEqual(CG.caseFileManifestCheck(manifest, { materials: CG.materialsOf(fmOf(files.get("case.md"))).materials }), []);
+  const materials = CG.materialsOf(fmOf(fileAt(files, "case.md")));
+  assert.ok(materials);
+  assert.deepEqual(CG.caseFileManifestCheck(manifest, { materials: materials.materials }), []);
   assert.deepEqual(manifest.files.map((f) => [f.path, f.kind]), before.manifest.files.map((f) => [f.path, f.kind]), "the same files, the same kinds");
   assert.equal(CG.CASE_FILE_KINDS.some((k) => /account|bias|review|approval/.test(k)), false);
-  const text = files.get(CG.caseFilePath("case_document"));
+  const documentPath = CG.caseFilePath("case_document");
+  assert.ok(documentPath);
+  const text = fileAt(files, documentPath);
   clean(text);
   const fm = fmOf(text);
-  assert.deepEqual(CG.accountOf(fm).map((r) => r.ord), [1, 2, 3]);
-  assert.equal(CG.biasApplicationsOf(fm).length, 2);
+  const account = CG.accountOf(fm);
+  assert.ok(account);
+  assert.deepEqual(account.map((r) => r.ord), [1, 2, 3]);
+  const applications = CG.biasApplicationsOf(fm);
+  assert.ok(applications);
+  assert.equal(applications.length, 2);
   assert.deepEqual(CG.reviewCommentsOf(fm), REVIEW_COMMENTS);
   assert.deepEqual(CG.approvalsOf(fm), APPROVALS);
   /* negative control: a manifest naming a file kind for them departs */
@@ -210,8 +231,11 @@ test("R13 (T41) the case file carries R23–R26's blocks inside the case documen
 
 /* ===== R14 ===== */
 
+/** @param {string} s */
 const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
-const heads = (html) => [...html.matchAll(/<h2>(\d+)\. ([^<]+)<\/h2>/g)].map((m) => [Number(m[1]), m[2]]);
+/** Each h2's number and words (a match always holds both groups). @param {string} html */
+const heads = (html) => [...html.matchAll(/<h2>(\d+)\. ([^<]+)<\/h2>/g)].map(/** @returns {[number, string]} */ (m) => [Number(m[1]), m[2] ?? ""]);
+/** @param {string} html @param {string} name */
 const section = (html, name) => { const at = html.indexOf(`. ${name}</h2>`); return html.slice(at, html.indexOf("<h2>", at + 1)); };
 
 test("R14 (T41) the complete edition prints the account right after the claims, each bias-framed sentence marked and its statement named, and the included review comments and the approvals before how to check it", () => {
@@ -224,12 +248,14 @@ test("R14 (T41) the complete edition prints the account right after the claims, 
   assert.deepEqual(heads(html).map(([n]) => n), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], "numbered as rendered");
   /* the account: the sentences in ord order, the bias-framed one marked, its statement named with what the lens prints */
   const acc = section(html, CG.ACCOUNT_HEADING);
-  const first = esc(ACCOUNT[1].text);
-  const framed = esc(`${ACCOUNT[0].text} ${CG.accountBiasMark("s1")} (${CG.LENS_KIND_WORDS.scrutiny}, on ENT-2026-0001: Vendor filings need a second source)`);
+  const [framedRow, firstRow, statementRow] = ACCOUNT;
+  assert.ok(framedRow && firstRow && statementRow);
+  const first = esc(firstRow.text);
+  const framed = esc(`${framedRow.text} ${CG.accountBiasMark("s1")} (${CG.LENS_KIND_WORDS.scrutiny}, on ENT-2026-0001: Vendor filings need a second source)`);
   assert.equal(acc.includes(`<p>${first}</p>`), true, "an unframed sentence carries no mark");
   assert.equal(acc.includes(`<p>${framed}</p>`), true, "the framed sentence, marked, its statement named");
-  assert.equal(acc.indexOf(first) < acc.indexOf(esc(ACCOUNT[0].text)), true, "in ord order");
-  assert.equal(acc.includes(esc(ACCOUNT[2].text)), false, "a statement's row is the check's, not printed as the account");
+  assert.equal(acc.indexOf(first) < acc.indexOf(esc(framedRow.text)), true, "in ord order");
+  assert.equal(acc.includes(esc(statementRow.text)), false, "a statement's row is the check's, not printed as the account");
   /* the review comments, the count left out, the approvals */
   const rc = section(html, CG.REVIEW_COMMENTS_HEADING);
   assert.equal(rc.includes(`<li>${esc(`heron, on ${NOW}: Check the 2019 minutes too.`)}</li>`), true);
@@ -242,15 +268,21 @@ test("R14 (T41) the complete edition prints the account right after the claims, 
   assert.equal(CG.completeEditionOf({ ...input, files: [...input.files].reverse() }), html);
 });
 
-const GOLDEN = JSON.parse(readFileSync(new URL("./complete-v7-pre-t37-golden.json", import.meta.url), "utf8"));
+/** The pinned renders, by name, decoded from this module's own golden file. */
+const GOLDEN = /** @type {{readonly [name: string]: {readonly html: string}}} */ (
+  JSON.parse(readFileSync(new URL("./complete-v7-pre-t37-golden.json", import.meta.url), "utf8")));
+/** @type {[string, FixtureOptions][]} each pinned render's name and the fixture it was made from */
+const PINNED = [["v7", {}], ["v7_t33", { t33: true }]];
 
 test("R14 (T41) negative controls: an edition whose document carries none of the blocks renders the bytes it rendered before T41; each section is added only with its block; a bias statement the lens does not print is still marked, never filled", () => {
-  for (const [name, opts] of [["v7", {}], ["v7_t33", { t33: true }]]) {
+  for (const [name, opts] of PINNED) {
     const { manifest, files } = caseFileFixture(opts);
-    assert.equal(CG.completeEditionOf(editionInput(manifest, files)), GOLDEN[name].html, name);
+    assert.equal(CG.completeEditionOf(editionInput(manifest, files)), GOLDEN[name]?.html, name);
   }
   const base = caseFileFixture({ fileFormat: CG.CASE_FILE_FORMAT });
-  const withLines = (lines) => { const m = new Map(base.files); m.set("case.md", base.files.get("case.md").replace("\nsearched:", `\n${lines.join("\n")}\nsearched:`)); return CG.completeEditionOf(editionInput(base.manifest, m)); };
+  /** @param {readonly string[]} lines */
+  const withLines = (lines) => { const m = new Map(base.files); m.set("case.md", fileAt(base.files, "case.md").replace("\nsearched:", `\n${lines.join("\n")}\nsearched:`)); return CG.completeEditionOf(editionInput(base.manifest, m)); };
+  /** @param {readonly string[]} lines */
   const only = (lines) => heads(withLines(lines)).map(([, h]) => h).filter((h) => [CG.ACCOUNT_HEADING, CG.REVIEW_COMMENTS_HEADING, CG.APPROVALS_HEADING].includes(h));
   assert.deepEqual(only(CG.accountLines(ACCOUNT)), [CG.ACCOUNT_HEADING]);
   assert.deepEqual(only(CG.reviewCommentsLines(REVIEW_COMMENTS)), [CG.REVIEW_COMMENTS_HEADING]);
@@ -275,7 +307,7 @@ test("R14 (T41) negative controls: an edition whose document carries none of the
 });
 
 test("R26 (K2528) approvalSubjectSha: the SHA-256 of the case document with its R26 block removed, the same before the block is written and after", () => {
-  const without = caseFileFixture({}).files.get("case.md");
+  const without = fileAt(caseFileFixture({}).files, "case.md");
   const withBlock = without.replace("\nsearched:", `\n${CG.approvalsLines(APPROVALS).join("\n")}\nsearched:`);
   assert.notEqual(withBlock, without);
   assert.equal(CG.approvalSubjectSha(without), sha(without), "a document with no R26 block: its own digest");
@@ -284,18 +316,20 @@ test("R26 (K2528) approvalSubjectSha: the SHA-256 of the case document with its 
   for (const given of [{ rule: null, approvals: [] }, { rule: APPROVALS.rule, approvals: [{ by: "olive", at: NOW }] }])
     assert.equal(CG.approvalSubjectSha(without.replace("\nsearched:", `\n${CG.approvalsLines(given).join("\n")}\nsearched:`)), sha(without));
   /* the fixture's whole T41 document: R23–R25's blocks stay in what is approved */
-  const t41 = caseFileFixture({ t41: true }).files.get("case.md");
+  const t41 = fileAt(caseFileFixture({ t41: true }).files, "case.md");
   assert.equal(CG.approvalSubjectSha(t41), sha(t41.replace(`${CG.approvalsLines(APPROVALS).join("\n")}\n`, "")));
   assert.notEqual(CG.approvalSubjectSha(t41), sha(without));
 });
 
 test("R26 (K2528) negative controls: any other change to the document changes the digest; a body line spelled like the block is kept; odd input answers null and never throws", () => {
-  const base = caseFileFixture({ t41: true }).files.get("case.md");
+  const base = fileAt(caseFileFixture({ t41: true }).files, "case.md");
   const d = CG.approvalSubjectSha(base);
-  for (const [what, changed] of [["a byte of the account", base.replace("names no vote.", "names no vote!")],
-                                 ["the scope", base.replace("Who approved the lease, and on what record.\"", "Who approved it.\"")],
-                                 ["the count left out", base.replace("review_comments_left_out: 2", "review_comments_left_out: 1")],
-                                 ["the body", `${base}more`], ["a blank line", base.replace("\n---\n", "\n\n---\n")]]) {
+  /** @type {[string, string][]} each change and what it changes */
+  const changes = [["a byte of the account", base.replace("names no vote.", "names no vote!")],
+                   ["the scope", base.replace("Who approved the lease, and on what record.\"", "Who approved it.\"")],
+                   ["the count left out", base.replace("review_comments_left_out: 2", "review_comments_left_out: 1")],
+                   ["the body", `${base}more`], ["a blank line", base.replace("\n---\n", "\n\n---\n")]];
+  for (const [what, changed] of changes) {
     assert.notEqual(changed, base, what);
     assert.notEqual(CG.approvalSubjectSha(changed), d, what);
   }
@@ -318,14 +352,14 @@ test("R25 (K2533) review_comments_left_out null, a count that could not be deter
                    "the null alone still states the block");
   const base = caseFileFixture({ fileFormat: CG.CASE_FILE_FORMAT });
   const m = new Map(base.files);
-  m.set("case.md", base.files.get("case.md").replace("\nsearched:", `\n${lines.join("\n")}\nsearched:`));
+  m.set("case.md", fileAt(base.files, "case.md").replace("\nsearched:", `\n${lines.join("\n")}\nsearched:`));
   const rc = section(CG.completeEditionOf(editionInput(base.manifest, m)), CG.REVIEW_COMMENTS_HEADING);
   assert.equal(rc.includes(esc(CG.SENTENCES.leftOutUnstated)), true);
   /* negative control: a determined count, 0 included, is never read or rendered as undetermined */
   for (const n of [0, 2]) {
-    assert.equal(CG.reviewCommentsOf(fmOf(doc(V7, CG.reviewCommentsLines({ comments: [], left_out: n })))).left_out, n);
+    assert.equal(CG.reviewCommentsOf(fmOf(doc(V7, CG.reviewCommentsLines({ comments: [], left_out: n }))))?.left_out, n);
     const m2 = new Map(base.files);
-    m2.set("case.md", base.files.get("case.md").replace("\nsearched:", `\n${CG.reviewCommentsLines({ comments: [], left_out: n }).join("\n")}\nsearched:`));
+    m2.set("case.md", fileAt(base.files, "case.md").replace("\nsearched:", `\n${CG.reviewCommentsLines({ comments: [], left_out: n }).join("\n")}\nsearched:`));
     assert.equal(section(CG.completeEditionOf(editionInput(base.manifest, m2)), CG.REVIEW_COMMENTS_HEADING).includes("not stated"), false, String(n));
   }
 });

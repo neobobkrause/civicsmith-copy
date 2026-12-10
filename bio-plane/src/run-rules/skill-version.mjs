@@ -5,9 +5,25 @@
 import { AI_RUN_OWN_CHECKS } from "./checks.mjs";
 import { localize } from "../setup-words/index.mjs";
 
-function refusal(key, detail) {
-  const row = AI_RUN_OWN_CHECKS[key];
-  return { ok: false, code: key, check: row.check, translation: row.translation, detail };
+/** C-22.7's refusal, the one this module mints.
+ *  @typedef {Object} SkillVersionRefusal
+ *  @property {false} ok
+ *  @property {"AI_RUN_SKILL_VERSION_UNNAMED"} code
+ *  @property {string} check
+ *  @property {string} translation
+ *  @property {string} detail
+ */
+/** The pack, edition and digest a recorded version names.
+ *  @typedef {Object} SkillVersion
+ *  @property {string} pack
+ *  @property {string} edition
+ *  @property {string | null} digest absent after the edition is null
+ */
+
+/** @param {string} detail @returns {SkillVersionRefusal} */
+function refusal(detail) {
+  const row = AI_RUN_OWN_CHECKS.AI_RUN_SKILL_VERSION_UNNAMED;
+  return { ok: false, code: "AI_RUN_SKILL_VERSION_UNNAMED", check: row.check, translation: row.translation, detail };
 }
 
 
@@ -40,12 +56,14 @@ function refusal(key, detail) {
  *  would make the two indistinguishable by making the older one impossible —
  *  which is the property SK-1 is judged on, removed by its own guard. Any pack's
  *  well-formed version is accepted, including a pack this repository never
- *  wrote. */
+ *  wrote.
+ *  @param {unknown} version
+ *  @returns {SkillVersionRefusal | null} */
 export function checkSkillVersion(version) {
   const v = typeof version === "string" ? version.trim() : "";
   if (/^[^\s@]+@[^\s@]+$/.test(v)) return null;
   /* ONE site mints the code (DEC-49: one code, one condition); the two ways to fail differ only in the detail. */
-  return refusal("AI_RUN_SKILL_VERSION_UNNAMED", !v
+  return refusal(!v
     ? "this run named no skill version. §11 records the conditions a run was formed under — the "
       + "manifest in force, the standard pair, and the skill version it ran under — because a "
       + "version is only interpretable against them"
@@ -57,7 +75,9 @@ export function checkSkillVersion(version) {
 
 /** The pack id and edition a recorded version names, or null if it names none.
  *  Exported so a reader RESOLVES a version it received rather than parsing one
- *  it computed — DEC-8's direction, one field over. */
+ *  it computed — DEC-8's direction, one field over.
+ *  @param {unknown} version
+ *  @returns {SkillVersion | null} */
 export function parseSkillVersion(version) {
   const v = typeof version === "string" ? version.trim() : "";
   if (checkSkillVersion(v)) return null;

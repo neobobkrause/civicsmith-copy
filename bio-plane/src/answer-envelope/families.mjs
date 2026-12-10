@@ -166,20 +166,35 @@ import * as OWN from "./checks.mjs";
    table is a plain binding to a proxy over an empty target of the right kind; the first operation on it fills the target,
    freezes it, and every operation after is forwarded to the filled, frozen target, so a read answers value for value as
    before (entries, `length`, `Array.isArray`, frozenness, a write refused in strict code). */
+/** @template {object} T @param {T} target the empty table @param {(t: T) => void} fill fills it, once @returns {T} */
 function lazyTable(target, fill) {
   let ready = false;
+  /** @returns {T} */
   const get = () => { if (!ready) { fill(target); Object.freeze(target); ready = true; } return target; };
-  const forward = (op) => (_t, ...args) => Reflect[op](get(), ...args);
   return new Proxy(target, {
     get: (_t, key) => Reflect.get(get(), key),
-    has: forward("has"), ownKeys: forward("ownKeys"), getOwnPropertyDescriptor: forward("getOwnPropertyDescriptor"),
-    getPrototypeOf: forward("getPrototypeOf"), isExtensible: forward("isExtensible"),
-    set: forward("set"), defineProperty: forward("defineProperty"), deleteProperty: forward("deleteProperty"),
-    setPrototypeOf: forward("setPrototypeOf"), preventExtensions: forward("preventExtensions"),
+    has: (_t, key) => Reflect.has(get(), key),
+    ownKeys: () => Reflect.ownKeys(get()),
+    getOwnPropertyDescriptor: (_t, key) => Reflect.getOwnPropertyDescriptor(get(), key),
+    getPrototypeOf: () => Reflect.getPrototypeOf(get()),
+    isExtensible: () => Reflect.isExtensible(get()),
+    set: (_t, key, value, receiver) => Reflect.set(get(), key, value, receiver),
+    defineProperty: (_t, key, attributes) => Reflect.defineProperty(get(), key, attributes),
+    deleteProperty: (_t, key) => Reflect.deleteProperty(get(), key),
+    setPrototypeOf: (_t, proto) => Reflect.setPrototypeOf(get(), proto),
+    preventExtensions: () => Reflect.preventExtensions(get()),
   });
 }
 
+/** A file of families: its path under `bio-plane/`, and its namespace, whose exports named `…_CHECKS` are its families.
+ *  @typedef {readonly [string, object]} FamilyFile */
+/** A catalogue row as its owner writes it (`{check, where, translation, …}`, DEC-49). @typedef {object} FamilyRow */
+/** The composed catalogue: each family's rows by code, each code once. @typedef {Readonly<Record<string, Readonly<Record<string, FamilyRow>>>>} Families */
+/** A code's row as `dec49Row` hands it back: its check id (null where its owner names none) and its canned translation.
+ *  @typedef {{check: string | null, translation: string}} CatalogueRow */
+
 /* The sources, in the order a code is resolved: `[path under bio-plane/, namespace]`. */
+/** @type {readonly FamilyFile[]} */
 const FILE_LIST = [
   ["src/record-grammar/acts.mjs", RECORD_GRAMMAR_ACTS],
   ["src/textchain.mjs", TEXT_CHAIN],
@@ -272,19 +287,27 @@ const FILE_LIST = [
   ["src/admission/checks.mjs", ADMISSION],
   ["src/answer-envelope/checks.mjs", OWN],
 ];
-export const CHECK_FAMILY_FILES = lazyTable([], (t) => { for (const e of FILE_LIST) t.push(Object.freeze(e)); });
+/** @type {(readonly [string, object])[]} */
+const fileTarget = [];
+/** The files of families, in the order a code is resolved: each `[path under bio-plane/, namespace]` (R7).
+ *  @type {readonly (readonly [string, object])[]} */
+export const CHECK_FAMILY_FILES = lazyTable(fileTarget, (t) => { for (const e of FILE_LIST) t.push(Object.freeze(e)); });
 
-const translated = (row) => !!row && typeof row === "object" && typeof row.translation === "string" && row.translation !== "";
+/** @param {FamilyRow} row @returns {boolean} */
+const translated = (row) => !!row && typeof row === "object" && "translation" in row && typeof row.translation === "string" && row.translation !== "";
 
 /* Fills `out` (the target of `CHECK_FAMILIES`) from the sources: each code once, in its first-holding family. */
+/** @param {Record<string, Record<string, FamilyRow>>} out */
 function compose(out) {
-  const first = new Map();   /* code → [family, row], the row that keeps the code */
+  /* code → [family, row], the row that keeps the code */
+  const first = new Map(/** @type {[string, [string, FamilyRow]][]} */ ([]));
   for (const [, source] of FILE_LIST)
     for (const family of Object.keys(source).sort()) {
       if (!/_CHECKS$/.test(family)) continue;
-      const rows = source[family];
+      /** @type {unknown} */
+      const rows = Reflect.get(source, family);
       if (!rows || typeof rows !== "object" || Array.isArray(rows)) continue;
-      for (const [code, row] of Object.entries(rows)) {
+      for (const [code, row] of Object.entries(/** @type {Readonly<Record<string, unknown>>} */ (rows))) {
         if (!row || typeof row !== "object") continue;
         const held = first.get(code);
         if (!held || (!translated(held[1]) && translated(row))) first.set(code, [family, row]);
@@ -294,13 +317,29 @@ function compose(out) {
   for (const f of Object.keys(out)) Object.freeze(out[f]);
 }
 
-export const CHECK_FAMILIES = lazyTable({}, compose);
+/** @type {Record<string, Record<string, FamilyRow>>} */
+const familyTarget = {};
+/** The composed catalogue (R2, R7): each family's rows by code, each code once. @type {Families} */
+export const CHECK_FAMILIES = lazyTable(familyTarget, compose);
+
+/** A row's check id and canned translation, as `dec49Row` hands it back; none for a row with no translation.
+ *  @param {FamilyRow} row @returns {CatalogueRow | null} */
+function catalogueRow(row) {
+  if (!("translation" in row) || typeof row.translation !== "string" || row.translation === "") return null;
+  const check = "check" in row ? row.check : undefined;
+  return { check: typeof check === "string" ? check : null, translation: row.translation };
+}
 
 /* R2: a code's row, `{check, translation}`, or null when no source holds one with a canned translation. Read on first use (R18). */
+/** @type {Map<string, CatalogueRow> | null} */
 let ROWS = null;
+/** @param {string} code @returns {CatalogueRow | null} */
 export function dec49Row(code) {
-  ROWS ??= new Map(Object.values(CHECK_FAMILIES).flatMap((rows) => Object.entries(rows))
-    .filter(([, row]) => translated(row)).map(([code, row]) => [code, { check: row.check ?? null, translation: row.translation }]));
+  if (!ROWS) {
+    ROWS = new Map(/** @type {[string, CatalogueRow][]} */ ([]));
+    for (const rows of Object.values(CHECK_FAMILIES))
+      for (const [held, row] of Object.entries(rows)) { const kept = catalogueRow(row); if (kept) ROWS.set(held, kept); }
+  }
   const row = ROWS.get(code);
   return row ? { ...row } : null;
 }

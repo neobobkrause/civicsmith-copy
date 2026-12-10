@@ -42,6 +42,7 @@
 
 import { word, localize } from "../setup-words/index.mjs";
 
+/** @param {string} fn @param {string} region @returns {string} */
 const at = (fn, region) => `src/conformance/index.mjs ${fn} > ${region}`;
 
 /* R38 (T46; DEC-194, N913), R40 (T50): the rows whose translations are `words.json`'s `refusal.<CODE>`, each read by
@@ -54,8 +55,10 @@ const at = (fn, region) => `src/conformance/index.mjs ${fn} > ${region}`;
    standing link, this cure's or another's). */
 const TAKEN_CODES = Object.freeze(["NO_FINDINGS", "DETERMINATION_NOT_ADOPTABLE", "MACHINE_CANNOT_LINK_CURE",
   "CURE_TARGET_NOT_NONCOMPLIANT", "CURE_NOT_COMPLIANT", "CURE_OTHER_OFFICE", "CURE_NOT_LATER"]);
+/** Each taken row's translation, by its key `refusal.<CODE>`. @type {Readonly<{[key: string]: string}>} */
 export const CONFORMANCE_WORDS = Object.freeze(Object.fromEntries(
   TAKEN_CODES.map((code) => [`refusal.${code}`, word(`refusal.${code}`)])));
+/** @param {string} code @returns {string | undefined} */
 const words = (code) => CONFORMANCE_WORDS[`refusal.${code}`];
 
 export const CONFORMANCE_CHECKS = Object.freeze({
@@ -229,8 +232,18 @@ export const CONFORMANCE_CHECKS = Object.freeze({
   },
 });
 
-/** A refusal with its row: `{ok: false, reason, code, check, translation, detail, …extra}`. */
-export function refusal(code, detail, extra = {}) {
+/** A code this module's rows name. @typedef {keyof typeof CONFORMANCE_CHECKS} ConformanceCode */
+/** A refusal this module answers with its row (DEC-49): the row's fields beside the code and the site's `detail`.
+ *  @typedef {{ok: false, reason: ConformanceCode, code: ConformanceCode, check: string, translation: string | undefined,
+ *    detail: string}} ConformanceRefusal */
+
+/** A refusal with its row: `{ok: false, reason, code, check, translation, detail, …extra}`.
+ *  @template {object} [X={}]
+ *  @param {ConformanceCode} code
+ *  @param {string} detail
+ *  @param {X} [extra] absent is nothing beside the row
+ *  @returns {ConformanceRefusal & X} */
+export function refusal(code, detail, extra = /** @type {X} */ ({})) {
   const row = CONFORMANCE_CHECKS[code];
   return { ok: false, reason: code, code, check: row.check, translation: row.translation, detail, ...extra };
 }

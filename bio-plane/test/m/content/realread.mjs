@@ -6,12 +6,17 @@
 import { crc32 } from "node:zlib";
 import { createHash } from "node:crypto";
 import { read } from "../../../src/reading-pipeline/index.mjs";
+/** @import { ReadingFacts } from "./fixture.mjs" */
 
 const PREFIX = "bio/captures/";
+/** @param {string | Uint8Array} s @returns {Uint8Array} */
 const enc = (s) => (typeof s === "string" ? new TextEncoder().encode(s) : s);
 
+/** A member of a zip: its name and its bytes (text is UTF-8). @typedef {{name: string | Uint8Array, data: string | Uint8Array}} ZipMember */
 /** A stored zip of `[{name, data}]` (no compression; local headers, central directory, end record). */
+/** @param {readonly ZipMember[]} members @returns {Uint8Array} */
 export function zip(members) {
+  /** @type {Uint8Array[]} */
   const locals = [], centrals = [];
   let offset = 0;
   for (const m of members) {
@@ -37,11 +42,16 @@ export function zip(members) {
 
 const S = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
 const R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+/** @param {readonly (readonly [string, string, string])[]} list @returns {string} */
 const rels = (list) => `<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">`
   + list.map(([id, type, target]) => `<Relationship Id="${id}" Type="${R}/${type}" Target="${target}"/>`).join("") + `</Relationships>`;
 
+/** A cell of a sheet: its A1 address `r`, type `t`, value `v` and formula `f`. @typedef {{r: string, t?: string, v?: string | number | boolean | null, f?: string | null}} XlsxCell */
+/** A workbook's core properties. @typedef {{creator: string, lastModifiedBy: string, created: string, modified: string}} XlsxCore */
 /** An .xlsx: `sheets` `[{name, rows: [[{r, t?, v?, f?}]]}]`, a shared-string table, and core properties. */
+/** @param {{sheets: readonly {name: string, rows: readonly (readonly XlsxCell[])[]}[], shared?: readonly string[], core?: XlsxCore | null}} workbook @returns {Uint8Array} */
 export function xlsx({ sheets, shared = [], core = null }) {
+  /** @param {XlsxCell} c */
   const cell = (c) => `<c r="${c.r}"${c.t ? ` t="${c.t}"` : ""}>${c.f != null ? `<f>${c.f}</f>` : ""}${c.v != null ? `<v>${c.v}</v>` : ""}</c>`;
   const members = [
     { name: "[Content_Types].xml", data: `<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">`
@@ -66,12 +76,18 @@ export function xlsx({ sheets, shared = [], core = null }) {
 }
 
 /** Reads `bytes` through the real pipeline as a capture of `format`, answering `read`'s `{reading, text_units, …}`. */
+/** `read`'s answer with the capture's digest: `reading` is absent on a refusal (`refused`).
+ *  @typedef {{reading?: {readonly [member: string]: unknown}, digest: string, [member: string]: unknown}} RealRead */
+/** @param {string | Uint8Array} bytes @param {{format: string, ct: string, fromText?: boolean}} capture @returns {Promise<RealRead>} */
 export async function readReal(bytes, { format, ct, fromText = false }) {
   const u8 = enc(bytes);
   const digest = createHash("sha256").update(u8).digest("hex");
   const held = new Map([[`${PREFIX}${digest}`, Buffer.from(u8)]]);
-  const get = (k) => (held.has(k) ? { arrayBuffer: async () => { const b = held.get(k); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length); } } : null);
-  const evidence = { head: async (d) => (held.has(`${PREFIX}${d}`) ? { size: u8.length } : null), get: async (d) => get(`${PREFIX}${d}`),
+  /** @param {string} k */
+  const get = (k) => { const b = held.get(k); return b !== undefined ? { arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.length) } : null; };
+  /** @param {string} d */
+  const head = async (d) => (held.has(`${PREFIX}${d}`) ? { size: u8.length } : null);
+  const evidence = { head, get: /** @param {string} d */ async (d) => get(`${PREFIX}${d}`),
                      put: async () => null };
   const document = {
     file: "snapshots/x", locator: "https://a.example/x", retrieved: "2026-09-27T00:00:00Z",
@@ -85,6 +101,7 @@ export async function readReal(bytes, { format, ct, fromText = false }) {
 }
 
 /** What extraction's `readingOf` answers for a persisted reading (its R30), as content's stand-in takes it. */
+/** @param {{readonly [member: string]: unknown}} reading @param {string | null} format @returns {ReadingFacts} */
 export const readingFacts = (reading, format) => ({
   reading, chain: reading.text_source ?? null, pageCount: reading.page_count ?? null,
   containerExtent: reading.container_extent, textContainer: reading.text_container ?? null, captureFormat: format,

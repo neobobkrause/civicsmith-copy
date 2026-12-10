@@ -3,6 +3,12 @@
  * record is a new row, the latest per part being its state (R9). Each table is keyed to the part's own bundle (a part
  * is a `CONS-` record object, R14) and declared to record-core's purge (K23), so a purge of that bundle clears them. */
 
+/** @import { SqlHandle } from "../record-core/index.mjs" */
+
+/** A purge declaration of one of this module's tables: its name, and the columns keying a row to a part's bundle.
+ *  @typedef {Readonly<{ name: string, keys: readonly string[] }>} KeyedTable */
+
+/** The DDL of this module's tables. @type {string} */
 export const CONSEQUENCES_SCHEMA = `
 -- R1–R6, R14: ONE ROW PER PART, the part's bundle id its key. determination,
 -- standard and project are the breach it is recorded against (the project is
@@ -134,7 +140,8 @@ CREATE TABLE IF NOT EXISTS consequence_carries (
 CREATE INDEX IF NOT EXISTS consequence_carries_record ON consequence_carries (record_id, seq);
 `;
 
-/** R13: the tables, as record-core's purge takes them (its R21, R46): each keyed to the part's bundle. */
+/** R13: the tables, as record-core's purge takes them (its R21, R46): each keyed to the part's bundle.
+ *  @type {readonly (string | KeyedTable)[]} */
 export const CONSEQUENCES_TABLES = Object.freeze([
   "consequence_parts",
   Object.freeze({ name: "consequence_operands", keys: Object.freeze(["part_id"]) }),
@@ -145,8 +152,11 @@ export const CONSEQUENCES_TABLES = Object.freeze([
 
 /* The columns T33 added to `consequence_operands` (R2's money and calculation operands, exact values), added to a table
    created before them. */
+/** @type {readonly (readonly [string, string])[]} */
 const OPERAND_COLUMNS_T33 = Object.freeze([["kind", "TEXT"], ["result_key", "TEXT"], ["exact", "TEXT"]]);
 
+/** Creates this module's tables and adds the columns later tasks added to a table created before them.
+ *  @param {SqlHandle} sql the store's SQL @returns {void} */
 export function migrateConsequences(sql) {
   const bare = CONSEQUENCES_SCHEMA.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
   for (const stmt of bare.split(";")) if (stmt.trim()) sql.exec(stmt.trim());

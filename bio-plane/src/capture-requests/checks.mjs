@@ -64,6 +64,12 @@
  *  already named does not have to misdescribe that either. */
 import { word } from '../setup-words/index.mjs';
 
+/**
+ * One refusal row of this module's families: its check number, the site it names, and its sentence.
+ * @typedef {{readonly check: string, readonly where: string, readonly translation: string}} CheckRow
+ */
+
+/** @type {readonly string[]} */
 export const CAPTURE_PURPOSES = Object.freeze(['investigate', 'acquire']);
 
 /** The two LEGIBLE user-agent forms, and there is no third. `civicsmith` is the
@@ -72,17 +78,22 @@ export const CAPTURE_PURPOSES = Object.freeze(['investigate', 'acquire']);
  *  is permitted for publicly available documents and is a member speaking as
  *  themselves through a tool they run. A fabricated string is neither, and this
  *  door cannot express one. */
+/** @type {readonly string[]} */
 export const CAPTURE_UA_MODES = Object.freeze(['civicsmith', 'member-browser']);
 
 /** R14 (DEC-124, K1365 (4)): the names a mode was written under before, each read as the mode it names now. `civicos`
  *  is the product's name before T31: accepted on input, read in a stored row as `civicsmith`, never written. An alias
  *  is not a third form: it names one of the two. */
+/** @type {Readonly<{civicos: 'civicsmith'}>} */
 export const CAPTURE_UA_MODE_ALIASES = Object.freeze({ civicos: 'civicsmith' });
 
-/** R14: a mode as this module answers and judges it, an alias read as the mode it names; any other value as it is. */
+/** R14: a mode as this module answers and judges it, an alias read as the mode it names; any other value as it is.
+ *  @template T
+ *  @param {T} mode
+ *  @returns {T | 'civicsmith'} */
 export function uaModeOf(mode) {
-  return typeof mode === 'string' && Object.prototype.hasOwnProperty.call(CAPTURE_UA_MODE_ALIASES, mode)
-    ? CAPTURE_UA_MODE_ALIASES[mode] : mode;
+  return typeof mode === 'string' && mode === 'civicos' && Object.prototype.hasOwnProperty.call(CAPTURE_UA_MODE_ALIASES, mode)
+    ? CAPTURE_UA_MODE_ALIASES.civicos : mode;
 }
 
 /** Is this user-agent LEGIBLE — does it name a contact a third party can reach?
@@ -92,10 +103,31 @@ export function uaModeOf(mode) {
  *  reachability test: whether the URL resolves is SOURCE-ACCESS.md's own open
  *  item, and a conduct check that fetches would be a conduct check that can fail
  *  for the network's reasons. */
+/** @param {unknown} ua @returns {boolean} */
 export function userAgentIsLegible(ua) {
   if (typeof ua !== 'string' || ua.trim() === '') return false;
   return /\(\+https?:\/\/[^\s)]+/.test(ua);
 }
+/**
+ * C-28's rows, by code.
+ * @typedef {Readonly<{
+ *   CAPTURE_REQUEST_NO_RUN: CheckRow, CAPTURE_REQUEST_NOT_PUBLIC: CheckRow, CAPTURE_REQUEST_NOT_AN_INQUIRY: CheckRow,
+ *   CAPTURE_REQUEST_CARRIES_A_CAPTURE: CheckRow, CAPTURE_CONDUCT_UA_ILLEGIBLE: CheckRow,
+ *   CAPTURE_CONDUCT_UA_UNRECORDED: CheckRow, CAPTURE_CONDUCT_NO_PURPOSE: CheckRow, CAPTURE_CONDUCT_HOST_HELD: CheckRow,
+ *   CAPTURE_CONDUCT_TICK_SPENT: CheckRow, CAPTURE_ATTRIBUTION_ONE_PRINCIPAL: CheckRow,
+ *   CAPTURE_REQUEST_LEAD_NOT_AN_INQUIRY: CheckRow, CAPTURE_REQUEST_LEAD_IS_THE_TARGET: CheckRow,
+ *   CAPTURE_REQUEST_RENDER_MALFORMED: CheckRow, CAPTURE_FETCH_FAILED: CheckRow, CAPTURE_REQUEST_NOT_RETRYABLE: CheckRow,
+ *   CAPTURE_SWEEP_OUT_OF_SCOPE: CheckRow, MEMBER_CAPTURE_ONLY: CheckRow, CAPTURE_REQUEST_SITE_KIND_UNKNOWN: CheckRow,
+ *   CAPTURE_PLATFORM_MARK_REFUSED: CheckRow, CAPTURE_REQUEST_ADDRESS_TOO_LONG: CheckRow,
+ *   CAPTURE_REQUEST_ADDRESS_NOT_HELD: CheckRow, CAPTURE_REQUEST_CO_ARCHIVE_NOT_A_MEMBERS: CheckRow,
+ *   CAPTURE_REQUEST_CO_ARCHIVE_MALFORMED: CheckRow, MACHINE_CANNOT_REQUEST_RECORDS: CheckRow,
+ *   RECORDS_REQUEST_NOT_CITED: CheckRow, RECORDS_ANSWER_NO_CAPTURE: CheckRow, RECORDS_ANSWER_NO_GROUND: CheckRow,
+ *   NO_SUCH_RECORDS_REQUEST: CheckRow, RECORDS_REQUEST_ANSWERED: CheckRow, RECORDS_ANSWER_UNKNOWN: CheckRow,
+ *   CAPTURE_REQUEST_NO_STEP: CheckRow
+ * }>} CaptureRequestChecks
+ */
+/** @typedef {keyof CaptureRequestChecks} CaptureRequestCode */
+/** @type {CaptureRequestChecks} */
 export const CAPTURE_REQUEST_CHECKS = Object.freeze({
   /* ---- THE DOOR. Refused at the request, before any row exists. These are
      SHAPE rules and NOT conduct: conduct is enforced once, at the drain. ---- */
@@ -388,6 +420,7 @@ for (const row of Object.values(CAPTURE_REQUEST_CHECKS)) Object.freeze(row);
 
 /* C-108: capture-requests' own refusal family (K181 (2); K174's pattern: a new family is held in its module, the
  * catalogue untouched). One row: the source's own refusal of a request (R40, K103 (3)). */
+/** @type {Readonly<{CAPTURE_SOURCE_REFUSED: CheckRow}>} */
 export const CAPTURE_SOURCE_CHECKS = Object.freeze({
   /* R40, R42: THE SOURCE TURNED THE REQUEST AWAY and said why (401/407 a login, 402 a payment, 403/406 an agent it will
      not admit, 451 another reason). Terminal, and the one refusal a member can answer: supply what the source asked

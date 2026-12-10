@@ -14,9 +14,32 @@ import assert from "node:assert/strict";
 import { world, V, T0 } from "./fixture.mjs";
 import { PROJECTION_RELATION } from "../../../src/retrieval/index.mjs";
 import { MEANING, cachedNotes, compile } from "../../../src/query.mjs";
+/** @import { Cell, LegGradesFn, MeaningAnswer, MeaningRefused, RoutesCrossed, ScopeUnknown, SearchAnswer, Viewer } from "../../../src/retrieval/index.mjs" */
+/** @import { SqlValue } from "../../../src/record-core/index.mjs" */
+/** A world as the fixture makes it. @typedef {import("./fixture.mjs").World} World */
+/** A leg as the test writes it into `inquiry_basis`, as inquiry writes one.
+ *  @typedef {{target: string, type?: string, role?: string, grade?: string, axis?: string, source?: string, ground?: string}} Leg */
+
+/** A search's answer, which the test goes on to read. @param {SearchAnswer | ScopeUnknown | RoutesCrossed} s @returns {SearchAnswer} */
+const answered = (s) => {
+  if ("ok" in s) assert.fail(`a search answer, not ${s.reason}`);
+  return s;
+};
+/** A meaning read's answer, which the test goes on to read.
+ *  @param {MeaningAnswer | MeaningRefused | ScopeUnknown | RoutesCrossed} a @returns {MeaningAnswer} */
+const meaning = (a) => {
+  if (!a.ok) assert.fail(`a meaning answer, not ${a.reason}`);
+  return a;
+};
+/** A part of an answer the test goes on to read. @template T @param {T | undefined} v @param {string} what @returns {T} */
+const need = (v, what) => {
+  if (v === undefined) assert.fail(`the answer carries ${what}`);
+  return v;
+};
 
 /* The old suite's corpus: two documents, five inquiries (two carrying hunch debt, one of them twice, one argued the
    other way, one testimony, one grounded, one resting on nothing). Ground truth is computed from this, never read back. */
+/** @type {ReadonlyArray<{id: string, legs: Leg[]}>} */
 const FIX = [
   { id: "INQ-HUNCH-1", legs: [
       { target: "INFO-A", role: "supports", grade: "B", axis: "connection", source: "hunch" },
@@ -31,6 +54,7 @@ const FIX = [
 const hunchLegs = FIX.flatMap((f) => f.legs.filter((l) => l.source === "hunch").map(() => f.id));
 const HUNCH = [...new Set(hunchLegs)].sort();
 
+/** @param {World} w @param {string} inq @param {number} ord @param {Leg} l */
 const writeLeg = (w, inq, ord, l) => w.st.sql.exec(
   `INSERT INTO inquiry_basis (bundle_id, ord, target_id, target_type, role, grade, grade_axis, grade_source, at, ground)
    VALUES (?,?,?,?,?,?,?,?,?,?)`, inq, ord, l.target, l.type || "information", l.role || "supports", l.grade ?? null,
@@ -47,57 +71,64 @@ function corpus() {
   return w;
 }
 
-const ids = (w, q, viewer = V("vera")) => w.retrieval.search({ q, viewer, mode: "ids" });
+/** @param {World} w @param {string} q @param {Viewer} [viewer] */
+const ids = (w, q, viewer = V("vera")) => answered(w.retrieval.search({ q, viewer, mode: "ids" }));
 
 test("R6, R7: a meaning arm answered by search at bundle grain — exactly the bundles carrying a matching row, each once however many rows match; total agrees with the ids; every statement ran through the gate; paging covers the set exactly once; the facets count the arm's scope, not the corpus", () => {
   const w = corpus();
   assert.ok(hunchLegs.length > HUNCH.length, "one inquiry carries two hunch legs, so a join would repeat it");
   const got = ids(w, "leg:hunch");
-  assert.deepEqual([...got.ids].sort(), HUNCH);
-  assert.equal(new Set(got.ids).size, got.ids.length, "each bundle once");
+  assert.deepEqual([...need(got.ids, "ids")].sort(), HUNCH);
+  assert.equal(new Set(got.ids).size, need(got.ids, "ids").length, "each bundle once");
   assert.equal(got.total, HUNCH.length);
   assert.ok(got.gate.applied > 0);
-  const page = w.retrieval.search({ q: "leg:hunch", viewer: V("vera") });
-  assert.deepEqual([page.total, page.hits.length, new Set(page.hits.map((h) => h.bundle_id)).size], [2, 2, 2]);
+  const page = answered(w.retrieval.search({ q: "leg:hunch", viewer: V("vera") }));
+  assert.deepEqual([page.total, need(page.hits, "hits").length, new Set(need(page.hits, "hits").map((h) => h.bundle_id)).size], [2, 2, 2]);
   /* The other questions the old suite asked, each against ground truth. */
+  /** @param {(l: Leg) => boolean} pred */
   const withLeg = (pred) => FIX.filter((f) => f.legs.some(pred)).map((f) => f.id).sort();
-  for (const [q, want] of [["leg:cuts_against", withLeg((l) => l.role === "cuts_against")],
+  /** @type {[string, string[]][]} each question and the inquiries it should find */
+  const asked = [["leg:cuts_against", withLeg((l) => l.role === "cuts_against")],
                            ["leg:source=testimony", withLeg((l) => l.source === "testimony")],
                            ["leg:ground=*", withLeg((l) => !!l.ground)],
                            ["leg:grade=C", withLeg((l) => l.grade === "C")],
                            ["leg:axis=connection", withLeg((l) => l.axis === "connection")],
-                           ["has:leg", withLeg(() => true)]]) {
+                           ["has:leg", withLeg(() => true)]];
+  for (const [q, want] of asked) {
     const r = ids(w, q);
-    assert.deepEqual([[...r.ids].sort(), r.total], [want, want.length], q);
+    assert.deepEqual([[...need(r.ids, "ids")].sort(), r.total], [want, want.length], q);
   }
-  assert.equal(ids(w, "has:leg").ids.includes("INQ-LEGLESS"), false, "absence is real");
+  assert.equal(need(ids(w, "has:leg").ids, "ids").includes("INQ-LEGLESS"), false, "absence is real");
   /* Paging over an arm, one bundle a page, sorted: every bundle exactly once. */
   const legged = withLeg(() => true);
+  /** @type {Cell[]} */
   const pages = [];
   for (let off = 0; off < legged.length + 1; off++)
-    pages.push(...w.retrieval.search({ q: "has:leg", viewer: V("vera"), sort: "updated", limit: 1, offset: off, facets: false })
-      .hits.map((h) => h.bundle_id));
+    pages.push(...need(answered(w.retrieval.search({ q: "has:leg", viewer: V("vera"), sort: "updated", limit: 1, offset: off, facets: false }))
+      .hits, "hits").map((h) => h.bundle_id));
   assert.deepEqual(pages.sort(), legged);
   /* The facets over the arm's scope: two inquiries, not the corpus's five, nor the three hunch legs. */
-  const f = w.retrieval.search({ q: "leg:hunch", viewer: V("vera"), facets: ["type"] }).facets;
+  const f = need(answered(w.retrieval.search({ q: "leg:hunch", viewer: V("vera"), facets: ["type"] })).facets, "facets");
   assert.deepEqual(f.type, [{ value: "inquiry", n: HUNCH.length }]);
   /* Composed with a metadata filter the arm keeps its set; with one that excludes it, nothing. */
-  assert.deepEqual([...ids(w, "leg:hunch type:inquiry").ids].sort(), HUNCH);
+  assert.deepEqual([...need(ids(w, "leg:hunch type:inquiry").ids, "ids")].sort(), HUNCH);
   assert.deepEqual(ids(w, "leg:hunch type:information").ids, []);
 });
 
 test("R11: the same arm at meaning grain — rows=leg with q=leg:hunch answers every leg of each inquiry the arm selects, one row per leg (a basis is never returned in part), total counting rows, not bundles, and the grain in words", () => {
   const w = corpus();
-  const r = w.retrieval.meaningRows({ q: "leg:hunch", rows: "leg", viewer: V("vera") });
+  const r = meaning(w.retrieval.meaningRows({ q: "leg:hunch", rows: "leg", viewer: V("vera") }));
   assert.equal(r.ok, true);
   const scoped = FIX.filter((f) => HUNCH.includes(f.id)).flatMap((f) => f.legs.map((l, i) => [f.id, i, l.source ?? null]));
   assert.ok(scoped.length > hunchLegs.length, "the scope holds a leg that is not a hunch");
-  assert.deepEqual([r.arm, r.grain, r.count, r.total], ["leg", MEANING.leg.rowGrain, scoped.length, scoped.length]);
+  const legArm = MEANING.leg;
+  if (legArm === undefined) throw new TypeError("Cannot read properties of undefined (reading 'rowGrain')");
+  assert.deepEqual([r.arm, r.grain, r.count, r.total], ["leg", legArm.rowGrain, scoped.length, scoped.length]);
   assert.deepEqual(r.rows.map((x) => [x.bundle_id, x.ord, x.grade_source]).sort(), scoped.sort());
   assert.equal(new Set(r.rows.map((x) => `${x.bundle_id}/${x.ord}`)).size, r.rows.length, "each leg once");
   assert.deepEqual(r.query.meaningArms.map((a) => `${a.arm}.${a.column}`), ["leg.grade_source"]);
   /* The bundle grain and the meaning grain of one question: 2 bundles, 3 rows, both right. */
-  assert.equal(w.retrieval.search({ q: "leg:hunch", viewer: V("vera"), mode: "count" }).total, HUNCH.length);
+  assert.equal(answered(w.retrieval.search({ q: "leg:hunch", viewer: V("vera"), mode: "count" })).total, HUNCH.length);
 });
 
 /* A capture carrying references, and the resolutions entities writes for them: INFO-R (visible) and a project only ann
@@ -108,6 +139,7 @@ function resolved() {
   w.doc("INFO-R", {}, { captures: [c] });
   const h = w.cap("hidden", "a hidden document naming the same subject");
   const proj = w.project("Hidden Oversight", "ann", { captures: [h] });
+  /** @param {string} capSha @param {string} bundleId @param {string} ref @param {string} entity @param {string} grade */
   const res = (capSha, bundleId, ref, entity, grade) => w.st.sql.exec(
     `INSERT INTO resolutions (capture_sha, bundle_id, ref, entity_id, grade, method, basis, established, resolved_by, at)
      VALUES (?,?,?,?,?, 'recogniser', ?, 0, 'test', ?)`, capSha, bundleId, ref, entity, grade, ref, T0);
@@ -119,21 +151,23 @@ function resolved() {
 
 test("R6, R11: resolves: and concerns: answer at both grains — the document carrying such a resolution, a grade or subject nothing resolved at finds nothing (not everything), and composition with a type that cannot carry it is empty", () => {
   const { w, proj } = resolved();
-  for (const [q, want] of [["resolves:C", ["INFO-R"]], ["resolves:A", ["INFO-R"]], ["resolves:grade=Z", []],
-                           ["concerns:ENT-1", ["INFO-R"]], ["concerns:ENT-2", ["INFO-R"]], ["concerns:ENT-9999", []],
-                           ["concerns:ENT-1 type:information", ["INFO-R"]], ["concerns:ENT-1 type:inquiry", []]]) {
+  /** @type {[string, string[]][]} each question and the documents it should find */
+  const asked = [["resolves:C", ["INFO-R"]], ["resolves:A", ["INFO-R"]], ["resolves:grade=Z", []],
+                 ["concerns:ENT-1", ["INFO-R"]], ["concerns:ENT-2", ["INFO-R"]], ["concerns:ENT-9999", []],
+                 ["concerns:ENT-1 type:information", ["INFO-R"]], ["concerns:ENT-1 type:inquiry", []]];
+  for (const [q, want] of asked) {
     const r = ids(w, q);
     assert.deepEqual([r.ids, r.total], [want, want.length], q);
   }
   /* The resolution rows at meaning grain: both of INFO-R's, one per row; the hidden project's is not among them. */
-  const rows = w.retrieval.meaningRows({ q: "", rows: "resolves", viewer: V("vera") });
+  const rows = meaning(w.retrieval.meaningRows({ q: "", rows: "resolves", viewer: V("vera") }));
   assert.deepEqual([rows.count, rows.total], [2, 2]);
   assert.deepEqual(rows.rows.map((r) => [r.bundle_id, r.entity_id, r.grade]).sort(), [["INFO-R", "ENT-1", "C"], ["INFO-R", "ENT-2", "A"]]);
   /* concerns:ENT-1 selects INFO-R and the project; their whole resolution sets are the rows. */
-  const c = w.retrieval.meaningRows({ q: "concerns:ENT-1", rows: "concerns", viewer: V("ann") });
+  const c = meaning(w.retrieval.meaningRows({ q: "concerns:ENT-1", rows: "concerns", viewer: V("ann") }));
   assert.deepEqual(c.rows.map((r) => [r.bundle_id, r.entity_id]).sort(),
     [["INFO-R", "ENT-1"], ["INFO-R", "ENT-2"], [proj, "ENT-1"]].sort(), "the entitled viewer reads the project's row");
-  assert.deepEqual(w.retrieval.meaningRows({ q: "concerns:ENT-1", rows: "concerns", viewer: V("vera") }).rows
+  assert.deepEqual(meaning(w.retrieval.meaningRows({ q: "concerns:ENT-1", rows: "concerns", viewer: V("vera") })).rows
     .map((r) => [r.bundle_id, r.entity_id]).sort(), [["INFO-R", "ENT-1"], ["INFO-R", "ENT-2"]]);
 });
 
@@ -142,7 +176,7 @@ test("R29: hidden answers as absent through a meaning arm — the project's reso
   const vera = ids(w, "resolves:C");
   assert.deepEqual([vera.ids, vera.total], [["INFO-R"], 1]);
   const ann = ids(w, "resolves:C", V("ann"));
-  assert.deepEqual([[...ann.ids].sort(), ann.total], [["INFO-R", proj].sort(), 2]);
+  assert.deepEqual([[...need(ann.ids, "ids")].sort(), ann.total], [["INFO-R", proj].sort(), 2]);
   /* Byte-identical to a world where the project never existed. */
   const base = corpus();
   const c = base.cap("named", "a document naming two subjects");
@@ -150,6 +184,7 @@ test("R29: hidden answers as absent through a meaning arm — the project's reso
   for (const [ref, entity, grade] of [["vendor:77", "ENT-1", "C"], ["office:sanitation", "ENT-2", "A"]])
     base.st.sql.exec(`INSERT INTO resolutions (capture_sha, bundle_id, ref, entity_id, grade, method, basis, established, resolved_by, at)
                       VALUES (?, 'INFO-R', ?, ?, ?, 'recogniser', ?, 0, 'test', ?)`, c.sha, ref, entity, grade, ref, T0);
+  /** @param {World} x */
   const answers = (x) => JSON.stringify([
     x.retrieval.search({ q: "resolves:C", viewer: V("vera"), facets: ["type", "state"] }),
     x.retrieval.search({ q: "concerns:ENT-1", viewer: V("vera"), mode: "ids" }),
@@ -158,16 +193,16 @@ test("R29: hidden answers as absent through a meaning arm — the project's reso
   assert.equal(answers(w), answers(base));
   /* The fail-closed half: an unrecognised viewer, every statement, one query. */
   for (const viewer of ["whoever", null]) {
-    const s = w.retrieval.search({ q: "leg:hunch", viewer });
+    const s = answered(w.retrieval.search({ q: "leg:hunch", viewer }));
     assert.deepEqual([s.total, s.hits, s.gate.scope], [0, [], "DENY"], String(viewer));
-    assert.ok(Object.values(s.facets).every((l) => l.length === 0), "no facet counts what the page withheld");
+    assert.ok(Object.values(need(s.facets, "facets")).every((l) => l.length === 0), "no facet counts what the page withheld");
     assert.deepEqual(ids(w, "leg:hunch", viewer).ids, []);
-    assert.equal(w.retrieval.search({ q: "resolves:C", viewer, mode: "count" }).total, 0);
-    const m = w.retrieval.meaningRows({ q: "leg:hunch", rows: "leg", viewer });
+    assert.equal(answered(w.retrieval.search({ q: "resolves:C", viewer, mode: "count" })).total, 0);
+    const m = meaning(w.retrieval.meaningRows({ q: "leg:hunch", rows: "leg", viewer }));
     assert.deepEqual([m.count, m.total], [0, 0]);
   }
   /* The same query, a recognised viewer: armed against real rows. */
-  assert.equal(w.retrieval.search({ q: "leg:hunch", viewer: V("vera") }).total, HUNCH.length);
+  assert.equal(answered(w.retrieval.search({ q: "leg:hunch", viewer: V("vera") })).total, HUNCH.length);
 });
 
 test("R16: the syntax sentences name the meaning arms a member would type — leg:hunch as hunch debt, resolves: and concerns: — and say they answer at record grain; no arm is published as a projected field", () => {
@@ -190,23 +225,29 @@ test("R12, R55: rows=leg through a registered resolver — a leg authored B on t
   writeLeg(w, "INQ-MOVER", 0, { target: "INFO-OCR", grade: "B", axis: "capture", source: "capture" });
   writeLeg(w, "INQ-CLEAN", 0, { target: "INFO-TYPED", grade: "B", axis: "capture", source: "capture" });
   const WHY = "the capture was re-read by OCR capped at C, so the record can support no more than C for this leg";
+  /** @type {{grade: SqlValue | undefined, target_id: string}[][]} the legs each call was handed */
   const calls = [];
-  assert.equal(w.retrieval.registerLegGrades("inquiry", (legs) => {
+  /** @type {LegGradesFn} the test's resolver, standing in for inquiry's */
+  const resolver = (legs) => {
     calls.push(legs);
     return legs.map((l) => (l.target_id === "INFO-OCR" ? { grade: "C", why: WHY } : null));
-  }).ok, true);
-  const mr = w.retrieval.meaningRows({ q: "type:inquiry", rows: "leg", viewer: V("vera"), limit: 500 });
+  };
+  assert.equal(w.retrieval.registerLegGrades("inquiry", resolver).ok, true);
+  const mr = meaning(w.retrieval.meaningRows({ q: "type:inquiry", rows: "leg", viewer: V("vera"), limit: 500 }));
   assert.equal(calls.length, 1, "one resolver call for the page");
-  assert.deepEqual(calls[0].map((l) => [l.target_id, l.grade]).sort(), [["INFO-OCR", "B"], ["INFO-TYPED", "B"]]);
+  assert.deepEqual(need(calls[0], "a call").map((l) => [l.target_id, l.grade]).sort(), [["INFO-OCR", "B"], ["INFO-TYPED", "B"]]);
+  /** @param {string} inq */
   const leg = (inq) => mr.rows.filter((r) => r.bundle_id === inq);
   assert.equal(leg("INQ-MOVER").length, 1);
   const [m] = leg("INQ-MOVER");
+  if (m === undefined) throw new TypeError("Cannot read properties of undefined (reading 'grade')");
   assert.deepEqual({ earned: m.grade, authored: m.grade_authored, axis: m.grade_axis, why: m.grade_why, target: m.target_id },
     { earned: "C", authored: "B", axis: "capture", why: WHY, target: "INFO-OCR" });
   const [c] = leg("INQ-CLEAN");
+  if (c === undefined) throw new TypeError("Cannot read properties of undefined (reading 'grade')");
   assert.deepEqual([c.grade, c.grade_authored, c.grade_why], ["B", "B", null]);
   /* The selector reads the authored column; the row it returns answers with the earned letter beside it. */
-  const sel = w.retrieval.meaningRows({ q: "leg:grade=B leg:axis=capture", rows: "leg", viewer: V("vera") });
+  const sel = meaning(w.retrieval.meaningRows({ q: "leg:grade=B leg:axis=capture", rows: "leg", viewer: V("vera") }));
   assert.deepEqual(sel.rows.map((r) => [r.bundle_id, r.grade, r.grade_authored]).sort(),
     [["INQ-CLEAN", "B", "B"], ["INQ-MOVER", "C", "B"]]);
   /* It reads inquiry_basis live: no cached column, so the note is an empty statement, key present. */
@@ -218,13 +259,13 @@ test("R8, R11: a leg read filtered on a cached field states it by the filter rou
   const w = corpus();
   w.st.sql.exec(`UPDATE bundles SET inquiry_capture_strength='B', inquiry_connection_strength='C' WHERE bundle_id LIKE 'INQ-%'`);
   for (const q of ["capture:B", "capture:B sort:capture", "capture:B connection:C sort:connection"]) {
-    const r = w.retrieval.meaningRows({ q, rows: "leg", viewer: V("vera") });
+    const r = meaning(w.retrieval.meaningRows({ q, rows: "leg", viewer: V("vera") }));
     const plan = compile({ q, viewer: V("vera"), rows: "leg" }, { projection: PROJECTION_RELATION });
     assert.deepEqual(r.cached, cachedNotes(plan.cached, { facets: false, ordered: false }), q);
     assert.ok(r.cached.length > 0 && r.cached.every((n) => n.via.join("+") === "filter"), q);
-    assert.ok(r.total > 0, `${q}: armed against real rows`);
+    assert.ok(Number(r.total) > 0, `${q}: armed against real rows`);
   }
-  const both = w.retrieval.meaningRows({ q: "capture:B connection:C", rows: "leg", viewer: V("vera") });
+  const both = meaning(w.retrieval.meaningRows({ q: "capture:B connection:C", rows: "leg", viewer: V("vera") }));
   assert.deepEqual(both.cached.map((n) => n.field), ["capture", "connection"]);
-  assert.deepEqual(w.retrieval.meaningRows({ q: "leg:hunch", rows: "leg", viewer: V("vera") }).cached, [], "no cached column read");
+  assert.deepEqual(meaning(w.retrieval.meaningRows({ q: "leg:hunch", rows: "leg", viewer: V("vera") })).cached, [], "no cached column read");
 });

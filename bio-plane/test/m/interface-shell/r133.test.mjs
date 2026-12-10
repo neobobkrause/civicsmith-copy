@@ -4,12 +4,17 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { boot, ok } from "./harness.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
+/** @import { Page } from "./harness.mjs" */
+/** @import { Screen } from "../../../src/interface-shell/index.mjs" */
 
+/** @param {Page} p @param {string} op */
 const btn = (p, op) => p.root().querySelector(`button[data-act="${op}"]`);
 /* a form in a fold, as `screens-daily` draws "Start the project" and `screens-inquiry` the contradiction flag: a pick, a field, an act */
+/** @satisfies {Screen} */
 const FOLD = {
   id: "connect", words: [["screen.home.t.fold", "fx fold", false]],
   reads() { return { late: { op: "queue" } }; },
+  /** @param {any} cs @param {any} view */
   render(cs, view) {
     return "<h1>x</h1>" + '<details class="mk-details" data-fold="form"><summary>' + cs.w("screen.home.t.fold") + "</summary>"
       + cs.choice("pick", "shell.reason", [{ value: "", text: "" }, { value: "0", text: "First passage" }, { value: "1", text: "Second passage" }], { value: "" }) + cs.field("note", "shell.reason")
@@ -20,6 +25,7 @@ const FOLD = {
   },
   acts: [{ op: "disclosureshown", send: () => ({ refuse: "shell.picked", fills: { n: "1/1" } }) }],
 };
+/** @param {Page} p @param {string} name */
 const fold = (p, name) => p.root().querySelector(`details[data-fold="${name}"]`);
 
 test("R133 R13 C-M16 a fold holding a pressed act's refusal is open when the refusal is drawn and stays open across every redraw (control: a fold with no refusal stays as it was)", async () => {

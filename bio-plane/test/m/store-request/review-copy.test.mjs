@@ -4,10 +4,15 @@ import "../../sandbox.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { storeWorld } from "./fixtures.mjs";
+/** @import { PageRequest, PageQuery, WorldAnswer, SignInOptions } from './door.mjs' */
 
+/** @type {SignInOptions} */
 const caps = { capabilities: ["contribute", "create_projects", "publish"] };
+/** @param {string} op @param {PageQuery} query @returns {PageRequest} */
 const get = (op, query) => ({ url: `/api/?${new URLSearchParams({ op, ...query })}` });
+/** @param {string} op @param {PageQuery} query @param {unknown} body sent as its JSON text @returns {PageRequest} */
 const post = (op, query, body) => ({ url: `/api/?${new URLSearchParams({ op, ...query })}`, init: { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) } });
+/** The answer's `result`, else its JSON (each op's answer is its owner's kind, left unstated as the door's `json` is). @param {WorldAnswer} a */
 const resultOf = (a) => (a.json && a.json.result !== undefined ? a.json.result : a.json);
 
 async function draftOf() {
@@ -42,7 +47,8 @@ test("R23 (door): a member's `reviewcomment` and a list of `drafts` are read as 
   assert.equal(resultOf(comment).ok, true, JSON.stringify(comment.json).slice(0, 400));
   const refused = await w.door(post("reviewcomment", { draft }, { text: "I am no one here." }), other);
   assert.equal(resultOf(refused).reason, "NO_REVIEW_COPY");
-  const grant = await owner.act("reviewgrant", { body: { draft, recipient: "A neighbour", until: new Date(w.now() + 60 * 86_400_000).toISOString().replace(/\.\d{3}Z$/, "Z") } });
+  /* the end date from the clock review reads: the real one (store-assembly hands review no world clock; ARCH #72) */
+  const grant = await owner.act("reviewgrant", { body: { draft, recipient: "A neighbour", until: new Date(Date.now() + 60 * 86_400_000).toISOString().replace(/\.\d{3}Z$/, "Z") } });
   const viaSecret = await w.door({ url: `/api/?${new URLSearchParams({ op: "reviewcopy", draft })}`, init: { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ secret: grant.secret }) } }, null);
   assert.equal(resultOf(viaSecret).ok, true, JSON.stringify(viaSecret.json).slice(0, 400));
 });

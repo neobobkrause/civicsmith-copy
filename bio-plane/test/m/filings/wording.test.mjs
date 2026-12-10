@@ -16,7 +16,9 @@ test("R7 R16 (DEC-149) MACHINE_CANNOT_FILE's translation (C-115.13) and an appro
   for (const [code, row] of Object.entries(FILINGS_CHECKS)) assert.doesNotMatch(row.translation, OLD, code);
   const x = world();
   const d = x.f.filingPrepare({ action: x.action(), text: WORDS, preparer: MACHINE, viewer: MACHINE });
+  if (!d.ok) throw new Error(JSON.stringify(d).slice(0, 300));
   const r = x.f.filingRecordSent({ filing: d.id, at: "2026-09-29", account: "by hand", author: MACHINE, viewer: MACHINE });
+  if (r.ok) throw new Error(JSON.stringify(r).slice(0, 300));
   assert.deepEqual([r.reason, r.translation], ["MACHINE_CANNOT_FILE", FILINGS_CHECKS.MACHINE_CANNOT_FILE.translation]);
   const a = await x.f.filingApprove({ filing: d.id, text: d.text.replace("[UNFILLED: law]", LAW), author: V("bo"), viewer: V("bo") });
   assert.equal(a.ok, true, JSON.stringify(a).slice(0, 300));
@@ -27,18 +29,26 @@ test("R20 R9 R3 (DEC-149) with no jurisdiction profile active the answer says yo
   const none = world({ profiles: [] });
   const p = none.f.counselPacket({ action: none.action(), counsel: COUNSEL, reason: WHY, author: V("olive"), viewer: V("olive") });
   assert.equal(p.ok, true, JSON.stringify(p).slice(0, 300));
+  if (!p.ok) throw new Error(JSON.stringify(p).slice(0, 300));
   const noProfile = word("filings.why.group_civicsmith_active");
   assert.equal(p.sections.deadlines.says, word("filings.says.claim_deadline_known", { why: noProfile }));
   const t = none.f.filingPrepare({ action: none.action(), preparer: V("bo"), viewer: V("bo") });
+  if (t.ok) throw new Error(JSON.stringify(t).slice(0, 300));
   assert.equal(t.reason, "TEMPLATE_NOT_NAMED");
+  if (typeof t.detail !== "string") throw new Error(JSON.stringify(t).slice(0, 300));
   assert.ok(t.detail.startsWith(`${noProfile}: name a template`), t.detail);
   assert.equal(p.sections.exhibits.venue_standard.why, word("filings.why.venue_standard_undetermined", { why: noProfile }));
   for (const s of [p.sections.deadlines.says, p.sections.exhibits.venue_standard.why, t.detail]) assert.doesNotMatch(s, OLD);
   const x = world();
-  assert.notEqual(x.f.counselPacket({ action: x.action(), counsel: COUNSEL, reason: WHY, author: V("olive"), viewer: V("olive") })
-    .sections.deadlines.says, word("filings.says.claim_deadline_known", { why: noProfile }), "negative control: a profile is active");
+  const withProfile = x.f.counselPacket({ action: x.action(), counsel: COUNSEL, reason: WHY, author: V("olive"), viewer: V("olive") });
+  if (!withProfile.ok) throw new Error(JSON.stringify(withProfile).slice(0, 300));
+  assert.notEqual(withProfile.sections.deadlines.says, word("filings.says.claim_deadline_known", { why: noProfile }), "negative control: a profile is active");
   const G = x.action();
-  const prep = () => x.f.filingPrepare({ action: G, text: "From {{group}}.", preparer: V("bo"), viewer: V("bo") });
+  const prep = () => {
+    const r = x.f.filingPrepare({ action: G, text: "From {{group}}.", preparer: V("bo"), viewer: V("bo") });
+    if (!r.ok) throw new Error(JSON.stringify(r).slice(0, 300));
+    return r;
+  };
   x.groupRef.value = null;
   const u = prep();
   assert.deepEqual(u.unfilled, [{ name: "group", why: word("filings.why.producing_group_recorded") }]);

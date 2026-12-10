@@ -13,29 +13,54 @@ import { canonicalExtent } from "../../../src/content/index.mjs";
 import { fresh, hold, doc, docx, wp, wr } from "../extraction/fixture.mjs";
 import { namingInRefused } from "../entities/fixtures.mjs";
 
+/** @import { World, Capture, FixtureExtent } from './fixture.mjs' */
+/** @import { FindArgs, FindAnswer, FindFound } from '../../../src/retrieval-browse/find.mjs' */
+/** @import { KindAnswer, FindItem } from '../../../src/retrieval-browse/findin.mjs' */
+/** @import { Recorder } from '../../../src/retrieval-browse/marks.mjs' */
+/** @import { Deps } from '../../../src/retrieval-browse/index.mjs' */
+
+/** `x`, or a throw naming `what` where it is absent: a test reading a member that is not there fails loudly, as before.
+ *  @template T @param {T | null | undefined} x @param {string} what @returns {T} */
+function must(x, what) { if (x === null || x === undefined) throw new Error(`absent: ${what}`); return x; }
+/** A find's answer that found, or a throw carrying the refusal. @param {FindAnswer} a @returns {FindFound} */
+function found(a) { if (a.ok !== true) throw new Error(JSON.stringify(a)); return a; }
+
 const DOCX_CT = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
-/** A recording module's read as events R49 states it, over `rows` `{capture, extent, record}`. */
+/** A fact a stand-in recording module holds: its capture, extent and record. @typedef {{capture: string, extent: {kind: string, [member: string]: string | number}, record: string}} RecordedRow */
+/** A recording module's read as events R49 states it, over `rows` `{capture, extent, record}`.
+ *  @param {string} module @param {RecordedRow[]} [rows] @returns {Recorder} */
 function recorder(module, rows = []) {
   return {
     recordedBy(a) {
       const items = rows.filter((r) => r.capture === a.captureSha)
-        .map((r) => ({ module, record: r.record, kind: "money_fact", field: "source", extent: JSON.parse(canonicalExtent(r.extent)),
+        .map((r) => ({ module, record: r.record, kind: "money_fact", field: "source", extent: JSON.parse(must(canonicalExtent(r.extent), "the canonical extent")),
                        relation: null, by: V("ann"), at: "2026-10-08T00:00:00Z", withdrawn: false }));
       return { ok: true, module, capture_sha: a.captureSha, items, truncated: false };
     },
   };
 }
+/** @returns {{[module: string]: Recorder}} */
 const quiet = () => Object.fromEntries(RECORDED_BY_MODULES.map((m) => [m, recorder(m)]));
 
+/** A world with `read`, a reading's writer. @typedef {World & {read: (cap: Capture, bundleId: string, extra?: {[member: string]: unknown}) => void}} T37World */
+/** @param {{[module: string]: Recorder}} [recorders] @returns {T37World} */
 function corpus(recorders = quiet()) {
   const w = world({ deps: { recorders } });
-  w.read = (cap, bundleId, extra = {}) => w.st.sql.exec(`INSERT OR REPLACE INTO readings (capture_sha, bundle_id, content_type,
+  /** @param {Capture} cap @param {string} bundleId @param {{[member: string]: unknown}} [extra] */
+  const read = (cap, bundleId, extra = {}) => { w.st.sql.exec(`INSERT OR REPLACE INTO readings (capture_sha, bundle_id, content_type,
       reader_version, found, entity_count, reading, at) VALUES (?,?,?,1,0,0,?,?)`, cap.sha, bundleId, "generic",
-    JSON.stringify({ content_type: "generic", entities: [], ...extra }), "2026-10-08T00:00:00Z");
-  return w;
+    JSON.stringify({ content_type: "generic", entities: [], ...extra }), "2026-10-08T00:00:00Z"); };
+  return Object.assign(w, { read });
 }
 
+/* What this test reads of the .docx reading extraction's read answers (reading-pipeline's answer states no type): a cell's
+   address and the ordinals of its paragraphs (office-readers R11's `paras`), and a text unit's seq, words and extent. */
+/** @typedef {{source: {cell: string}, paras?: number[]}} DocxCell */
+/** @typedef {{[table: string]: DocxCell[]}} DocxCells */
+/** @typedef {{seq: number, text: string, extent: FixtureExtent & {para?: number}}} DocxUnit */
+/** @param {T37World} w @param {string} bundleId @param {string} body
+ *  @returns {Promise<{cap: Capture, cells: DocxCells, units: DocxUnit[]}>} */
 async function heldDocx(w, bundleId, body) {
   const x = fresh();
   const bytes = docx(body);
@@ -49,16 +74,26 @@ async function heldDocx(w, bundleId, body) {
 }
 
 /* A cell: its paragraphs, and `vm` "restart" or "cont" for a vertically merged one. */
+/** @param {string | string[]} paras @param {string} [vm] */
 const tc = (paras, vm) => `<w:tc>${vm ? `<w:tcPr><w:vMerge${vm === "restart" ? ' w:val="restart"' : ""}/></w:tcPr>` : ""}`
   + `${(Array.isArray(paras) ? paras : [paras]).map((t) => (t ? wp(wr(t)) : "<w:p/>")).join("")}</w:tc>`;
-const tbl = (rows) => `<w:tbl><w:tblGrid>${rows[0].map(() => "<w:gridCol/>").join("")}</w:tblGrid>`
+/** @param {string[][]} rows */
+const tbl = (rows) => `<w:tbl><w:tblGrid>${must(rows[0], "the first row").map(() => "<w:gridCol/>").join("")}</w:tblGrid>`
   + rows.map((r) => `<w:tr>${r.join("")}</w:tr>`).join("") + "</w:tbl>";
 
+/** @param {World} w @param {FindArgs} args @returns {FindAnswer} */
 const find = (w, args) => w.rb.findIn({ viewer: V("vera"), ...args });
-const kindOf = (ans, k) => ans.kinds.find((x) => x.kind === k);
+/** The kind's answer, or a throw. @param {FindAnswer} ans @param {string} k @returns {KindAnswer} */
+const kindOf = (ans, k) => must(found(ans).kinds.find((x) => x.kind === k), `kind ${k}`);
+/** @param {FindItem} i */
 const show = (i) => (i.table ? ["table", i.words, i.table.column, i.table.rows, i.table.extent]
-                              : ["para", i.as_read, i.extent.kind, i.extent.para]);
-const paraOf = (units, text) => units.find((u) => u.text === text).extent.para;
+                              : ["para", i.as_read, must(i.extent, "the extent").kind, must(i.extent, "the extent").para]);
+/** @param {DocxUnit[]} units @param {string} text */
+const paraOf = (units, text) => must(units.find((u) => u.text === text), `the unit "${text}"`).extent.para;
+/** The unit `n` from the end's paragraph ordinal. @param {DocxUnit[]} units @param {number} n */
+const paraAt = (units, n) => must(units.at(n), `the unit at ${n}`).extent.para;
+/** The cell at `ref` of the reading's first table, or a throw. @param {DocxCells} cells @param {string} ref @returns {DocxCell} */
+const cellAt = (cells, ref) => must(must(cells["table 1"], "table 1").find((c) => c.source.cell === ref), `the cell ${ref}`);
 
 test("R2 (N758; K2118): a vertically merged .docx table — its amount and date columns are each one result, exactly the paragraphs of the cells they took are left out (found by the cells' paras), and every other paragraph is matched, one whose text equals a column's cell included", async () => {
   const w = corpus();
@@ -70,17 +105,18 @@ test("R2 (N758; K2118): a vertically merged .docx table — its amount and date 
     + wp(wr("$1,250.00")) + wp(wr("2026-04-15"));
   const { cap, cells, units } = await heldDocx(w, "INFO-VM", body);
   /* The fixture is what the old line match could not read: the merged cell's paragraphs are not one run. */
-  const merged = cells["table 1"].find((c) => c.source.cell === "C2");
+  const merged = cellAt(cells, "C2");
   assert.deepEqual(merged.paras, [paraOf(units, "Hall rental"), paraOf(units, "$20 deposit")]);
-  assert.ok(merged.paras[1] - merged.paras[0] > 1, "the merged cell's paragraphs are apart in reading order");
+  const mergedParas = must(merged.paras, "the merged cell's paras");
+  assert.ok(must(mergedParas[1], "the second para") - must(mergedParas[0], "the first para") > 1, "the merged cell's paragraphs are apart in reading order");
   const ans = find(w, { scope: { capture: cap.sha }, kinds: ["money", "dates"] });
   assert.deepEqual(kindOf(ans, "money").items.map(show), [
     ["para", "$20", "doc-para", paraOf(units, "$20 deposit")],
-    ["para", "$1,250.00", "doc-para", units.at(-2).extent.para],
+    ["para", "$1,250.00", "doc-para", paraAt(units, -2)],
     ["table", "Amount ($)", "B", 3, { kind: "doc-table", table: 0 }]],
     "the column once; the merged cell's amount and the body's copy of a column cell found as paragraphs");
   assert.deepEqual(kindOf(ans, "dates").items.map(show), [
-    ["para", "2026-04-15", "doc-para", units.at(-1).extent.para],
+    ["para", "2026-04-15", "doc-para", paraAt(units, -1)],
     ["table", "Paid on", "A", 3, { kind: "doc-table", table: 0 }]]);
   /* A merged cell inside a taken column: the restart cell's paragraph is the cell's, left out by its paras, and the
      body's paragraph of the same text found. */
@@ -90,10 +126,10 @@ test("R2 (N758; K2118): a vertically merged .docx table — its amount and date 
     [tc("$7", "restart"), tc("first")],
     [tc("", "cont"), tc("second, $3")],
     [tc("$9"), tc("third")]]) + wp(wr("$7")));
-  assert.deepEqual(k2["table 1"].find((c) => c.source.cell === "A2").paras, [u2.find((u) => u.text === "$7").extent.para]);
+  assert.deepEqual(cellAt(k2, "A2").paras, [must(u2.find((u) => u.text === "$7"), "the unit $7").extent.para]);
   assert.deepEqual(kindOf(find(w2, { scope: { capture: c2.sha }, kinds: ["money"] }), "money").items.map(show), [
     ["para", "$3", "doc-para", paraOf(u2, "second, $3")],
-    ["para", "$7", "doc-para", u2.at(-1).extent.para],
+    ["para", "$7", "doc-para", paraAt(u2, -1)],
     ["table", "Fee", "A", 2, { kind: "doc-table", table: 0 }]]);
 });
 
@@ -103,25 +139,26 @@ test("R2 (N758; K2197): a cell's paras ordinal naming no doc-para unit — a whi
     [tc("Amount (USD)"), tc("Payee")],
     [tc(["   ", "$5"]), tc("Hall")],
     [tc("$6"), tc("Chairs")]]) + wp(wr("$6")) + wp(wr("$5")));
-  const cell = cells["table 1"].find((c) => c.source.cell === "A2");
+  const cell = cellAt(cells, "A2");
   const held = new Set(units.map((u) => u.extent.para));
-  assert.equal(cell.paras.length, 2);
-  assert.ok(!held.has(cell.paras[0]), "the whitespace-only paragraph has no unit");
-  const expect = (u) => [["para", "$6", "doc-para", u.at(-2).extent.para], ["para", "$5", "doc-para", u.at(-1).extent.para],
+  assert.equal(must(cell.paras, "the cell's paras").length, 2);
+  assert.ok(!held.has(must(cell.paras, "the cell's paras")[0]), "the whitespace-only paragraph has no unit");
+  /** @param {DocxUnit[]} u */
+  const expect = (u) => [["para", "$6", "doc-para", paraAt(u, -2)], ["para", "$5", "doc-para", paraAt(u, -1)],
                          ["table", "Amount (USD)", "A", 2, { kind: "doc-table", table: 0 }]];
   const ans = find(w, { scope: { capture: cap.sha }, kinds: ["money"] });
   assert.equal(ans.ok, true);
   assert.deepEqual(kindOf(ans, "money").items.map(show), expect(units));
   /* The wire bound dropped the unit of B3's "$6" cell: its ordinal names nothing, and the body's "$6" is still found. */
-  const dropped = cells["table 1"].find((c) => c.source.cell === "A3").paras[0];
-  const seq = units.find((u) => u.extent.para === dropped).seq;
+  const dropped = must(cellAt(cells, "A3").paras, "the cell's paras")[0];
+  const seq = must(units.find((u) => u.extent.para === dropped), "the dropped unit").seq;
   w.st.sql.exec(`DELETE FROM capture_text WHERE capture_sha = ? AND seq = ?`, cap.sha, seq);
   const again = find(w, { scope: { capture: cap.sha }, kinds: ["money"] });
   assert.equal(again.ok, true);
   assert.deepEqual(kindOf(again, "money").items.map(show), expect(units));
   /* A cell naming no paras at all (a reading made before N758) names no paragraph: its own is matched as one. */
-  const old = JSON.parse(JSON.stringify(cells));
-  for (const c of old["table 1"]) delete c.paras;
+  /* A copy of the cells with every first-table cell's `paras` left out, as a JSON copy with them deleted holds them. */
+  const old = { ...cells, "table 1": must(cells["table 1"], "table 1").map(({ paras, ...c }) => c) };
   w.read(cap, "INFO-WS", { cells: old });
   const legacy = kindOf(find(w, { scope: { capture: cap.sha }, kinds: ["money"] }), "money").items.map(show);
   assert.deepEqual(legacy.filter((i) => i[0] === "table"), [["table", "Amount (USD)", "A", 2, { kind: "doc-table", table: 0 }]]);
@@ -141,6 +178,7 @@ test("R1 (N759; K2122): a fact recorded at one cell of a found column — a shee
     { capture: dsha, extent: { kind: "doc-table", table: 0 }, record: "MF-DOC-TABLE" },
     { capture: dsha, extent: { kind: "doc-table", table: 1, cell: "A1" }, record: "MF-DOC-OTHER" }]);
   const w = corpus(rec);
+  /** @param {string} c @param {string} value @param {string} type */
   const cell = (c, value, type) => ({ source: { kind: "sheet-cell", ref: `S!${c}`, sheet: "S", cell: c }, value, type,
                                       declared: null, cached: null, formula: null });
   const x = w.cap("book.xlsx", "x");
@@ -148,8 +186,9 @@ test("R1 (N759; K2122): a fact recorded at one cell of a found column — a shee
   w.read(x, "INFO-X", { cells: { S: [cell("A1", "Item", "text"), cell("B1", "Cost (USD)", "text"),
     cell("A2", "Paving", "text"), cell("B2", "5", "number"), cell("A3", "Lights", "text"), cell("B3", "7", "number"),
     cell("A4", "Signs", "text"), cell("B4", "9", "number")] } });
+  /** @param {FindAnswer} ans */
   const named = (ans) => kindOf(ans, "money").items.filter((i) => i.table)
-    .map((i) => [i.table.extent, i.recorded.map((r) => [r.record, r.relation])]);
+    .map((i) => [must(i.table, "the table").extent, must(i.recorded, "recorded").map((r) => [r.record, r.relation])]);
   assert.deepEqual(named(find(w, { scope: { capture: x.sha }, kinds: ["money"] })), [
     [{ kind: "sheet-range", sheet: "S", range: "B2:B4" }, [["MF-CELL", "narrower"], ["MF-RANGE", "same"]]]]);
   const { cap: d } = await heldDocx(w, "INFO-DT", tbl([[tc("Item"), tc("Cost ($)")], [tc("Paving"), tc("$5")], [tc("Lights"), tc("$7")]])
@@ -160,6 +199,7 @@ test("R1 (N759; K2122): a fact recorded at one cell of a found column — a shee
 });
 
 /* Flaws found in this job (T37-13), fixed in this module. */
+/** @param {Deps} [deps] */
 function plain(deps = {}) {
   const w = world({ deps: { recorders: quiet(), ...deps } });
   const c = w.cap("a.pdf", "a bytes");
@@ -175,7 +215,7 @@ test("R1 (DEC-98): people — when the followed people and offices cannot be rea
     const { w, c } = plain({ entities });
     const k = kindOf(find(w, { scope: { capture: c.sha }, kinds: ["people"] }), "people");
     assert.deepEqual([k.nothing, k.items, k.not_read.map((x) => x.capture_sha)], [false, [], [c.sha]]);
-    assert.match(k.not_read[0].why, /followed people and offices could not be read/);
+    assert.match(must(k.not_read[0], "the unread capture").why, /followed people and offices could not be read/);
   }
 });
 
@@ -198,5 +238,5 @@ test("R2, R1 (DEC-98): requirements — a reading holding typed cells and no tex
     JSON.stringify({ cells: { S: [{ source: { kind: "sheet-cell", sheet: "S", cell: "A1" }, value: "The Clerk shall pay.", type: "text" }] } }));
   const k = kindOf(find(w, { scope: { capture: x.sha }, kinds: ["requirements"] }), "requirements");
   assert.deepEqual([k.nothing, k.not_read.map((n) => n.capture_sha)], [false, [x.sha]]);
-  assert.match(k.not_read[0].why, /no text/);
+  assert.match(must(k.not_read[0], "the unread capture").why, /no text/);
 });

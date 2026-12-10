@@ -1,9 +1,11 @@
 /* The answers this module publishes for its users' tests (K4990, K4993, K4995): each is made by this module's real ops when
    the test calls it, over a world built that call (never stored, never written by hand). A user's test takes its value from
    here instead of building the answer by hand. Every answer is the op's own answer, as the door sends it (reviewOps). */
-import { standard, P, V, SECRET } from "./fixture.mjs";
+import { standard, P, V, SECRET, drafted, granted } from "./fixture.mjs";
 import { reviewOps } from "../../../src/review/index.mjs";
 import { preflightAnswer } from "../case-authoring/fixtures.mjs";
+/** @import { DraftAnswer, GrantAnswer, PublishAnswer, Review } from "../../../src/review/index.mjs" */
+/** What these answers read of a world: its module. @typedef {{r: Review}} World */
 
 const INQ = "INQ-2026-0001-c";
 const QUESTION = "The Act requires a reply in 20 days.";
@@ -17,20 +19,23 @@ function concludedWorld() {
   return w;
 }
 /* the op set as a door calls it, with the query the door would send */
+/** @param {World} w @param {{[key: string]: string}} query @param {unknown} [body] */
 const ops = (w, query, body) => reviewOps(w.r, new URL(`http://x/?${new URLSearchParams(query)}`), body);
 const asMember = { author: "ann", viewer: V("ann") };
 
 /* a draft over the concluded question, made by the casedraft op */
+/** @param {World} w @returns {DraftAnswer} */
 function draftOf(w) {
   const d = ops(w, asMember, { project: P, targets: [INQ] }).casedraft();
   if (d.ok !== true) throw new Error(`fixtures: the draft was refused: ${JSON.stringify(d).slice(0, 300)}`);
-  return d;
+  return drafted(d);
 }
 /* a grant the reviewgrant op makes for the shared secret, so an outside reader holds the link */
+/** @param {World} w @param {string} draftId @returns {GrantAnswer} */
 function grantOf(w, draftId) {
   const g = ops(w, asMember, { draft: draftId, recipient: "Reader", secretSha: SHARED }).reviewgrant();
   if (g.ok !== true) throw new Error(`fixtures: the grant was refused: ${JSON.stringify(g).slice(0, 300)}`);
-  return g;
+  return granted(g);
 }
 
 /* The casedraft answer: a draft over a concluded question, made by the module's casedraft op. */
@@ -45,7 +50,7 @@ export function reviewcopy() {
   const w = concludedWorld();
   const d = draftOf(w);
   const { first: refused } = preflightAnswer().blocked;
-  w.ca.gate = () => refused;
+  w.ca.gate = () => /** @type {PublishAnswer} case-authoring's own answer, as the dry run hands it back */ (refused);
   return ops(w, { ...asMember, draft: d.draftId }).reviewcopy();
 }
 

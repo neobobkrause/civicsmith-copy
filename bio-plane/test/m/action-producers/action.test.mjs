@@ -12,11 +12,12 @@ import { WORD } from "./words.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 
 const DAY = 86400000;
-const day = (ms) => iso(ms).slice(0, 10);
-const page = (items, extra = {}) => ({ ok: true, items, limit: 500, truncated: false, cursor: null, ...extra });
-const ofKind = (r, kind) => r.items.filter((i) => i.kind === kind);
+const day = (/** @type {number} */ ms) => iso(ms).slice(0, 10);
+const page = (/** @type {unknown[]} */ items, /** @type {object} */ extra = {}) => ({ ok: true, items, limit: 500, truncated: false, cursor: null, ...extra });
+const ofKind = (r, /** @type {string} */ kind) => r.items.filter((i) => i.kind === kind);
 
 /* Three members and an administrator; PRJ-1 owned by olga, PRJ-H a project alice may not see. */
+/** @param {object} [fakes] */
 function people(fakes) {
   const w = world(fakes);
   w.member("ada", { role: "admin" }); w.member("alice"); w.member("bob"); w.member("olga");
@@ -361,7 +362,7 @@ test("R26: every item names an action by its title, never its id: the legal-thre
   w.run(`UPDATE bundles SET title=?, project='PRJ-1' WHERE bundle_id='ACT-1'`, TITLE);
   w.run(`UPDATE bundles SET title='', project='PRJ-1' WHERE bundle_id='ACT-2'`);
   const r = w.read("alice");
-  const of = (kind, action) => r.items.filter((i) => i.kind === kind && (i.subject?.id === action || i.basis?.action === action || i.basis?.actions?.includes(action)));
+  const of = (/** @type {string} */ kind, /** @type {string} */ action) => r.items.filter((i) => i.kind === kind && (i.subject?.id === action || i.basis?.action === action || (Array.isArray(i.basis?.actions) && i.basis.actions.includes(action))));
   for (const kind of ["action-reminder", "litigation-hold", "litigation-hold-released", "local-fact-due"]) {
     const [it] = of(kind, "ACT-1");
     assert.ok(it, `${kind}: the item on the titled action is drawn`);

@@ -3,7 +3,7 @@
    attestation in sight (R40), at the interface. */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { world, MEMBER, OUTSIDER, MACHINE, ZONE } from "./fixture.mjs";
+import { world, got, MEMBER, OUTSIDER, MACHINE, ZONE } from "./fixture.mjs";
 import { ITEM_PARTICIPANTS_MAX } from "../../../src/events/index.mjs";
 import { word, localize } from "../../../src/setup-words/index.mjs";
 
@@ -227,9 +227,10 @@ test("R51 R35 precedes is one of the event links: neighbours answers it as an ev
   const s = w.capture("link");
   const rid = w.ev.relate({ from: a, to: b, kind: "precedes", attestation: { captureSha: s, extent: doc }, by: MEMBER }).relation.relation_id;
   const n = w.ev.neighbours({ node: a, kinds: ["event_precedes"], at: { value: "2026-07-01", precision: "day", zone: ZONE }, viewer: MEMBER, scope: null });
-  assert.deepEqual(n.items.map((i) => [i.id, i.from, i.to, i.kind]), [[`events:event_precedes:${rid}`, a, b, "event_precedes"]]);
-  assert.deepEqual(n.items[0].evidence, [{ source: `capture:${s}`, extent: doc }]);
-  assert.deepEqual(n.items[0].grade, { assertion: "B", ends: ["B", "B"] });
+  const nItems = got(n).items;
+  assert.deepEqual(nItems.map((i) => [i.id, i.from, i.to, i.kind]), [[`events:event_precedes:${rid}`, a, b, "event_precedes"]]);
+  assert.deepEqual(nItems[0]?.evidence, [{ source: `capture:${s}`, extent: doc }]);
+  assert.deepEqual(nItems[0]?.grade, { assertion: "B", ends: ["B", "B"] });
   const v = w.ev.readEvent({ eventId: b, viewer: MEMBER }).event.relations;
   assert.deepEqual(v.map((r) => [r.kind, r.direction, r.from]), [["precedes", "in", a]]);
 });

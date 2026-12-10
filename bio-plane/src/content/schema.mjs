@@ -7,6 +7,8 @@
 
 import { unitChainKind, unitTargetOf } from "./extent.mjs";
 
+/** @import { SqlHandle, Row, SqlValue } from "../record-core/index.mjs" */
+
 export const CONTENT_SCHEMA = `
 -- CPDF-10: TEXT ATTESTATIONS. A member says they compared a document's text
 -- against the image of the page and it matches, OVER A STATED EXTENT.
@@ -239,7 +241,9 @@ CREATE INDEX IF NOT EXISTS transcription_attestations_bundle ON transcription_at
 /** The tables this module owns (R39), each keyed to a bundle by its `bundle_id`. */
 export const CONTENT_TABLES = ["content", "transcriptions", "transcription_attestations", "text_attestations"];
 
-const safeJson = (s) => { try { return s == null ? null : JSON.parse(s); } catch { return null; } };
+/** The content table's `chain` and `extent` are this module's own TEXT columns (R2); each is read back and decoded here.
+ *  @param {SqlValue | null | undefined} s @returns {unknown} */
+const safeJson = (s) => { try { return s == null ? null : JSON.parse(String(s)); } catch { return null; } };
 
 /** Brings a store created under an earlier shape to this one, then runs the schema. THREE THINGS ARE LOAD-BEARING.
  *  (1) The conversions run BEFORE the schema's statements, because `CREATE INDEX content_chain_kind` would otherwise
@@ -251,6 +255,7 @@ const safeJson = (s) => { try { return s == null ? null : JSON.parse(s); } catch
  *      then sits inside that line's trailing `--` comment, and the schema no longer parses. So the table as declared
  *      here, every row copied by the columns both shapes hold, the old one dropped and the new one renamed into place;
  *      then every row's kind is recomputed ONCE by the mint's own function. */
+/** @param {SqlHandle} sql @returns {void} */
 export function migrateContent(sql) {
   const bare = CONTENT_SCHEMA.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
   const stmts = bare.split(";").map((x) => x.trim()).filter(Boolean);
@@ -263,7 +268,9 @@ export function migrateContent(sql) {
       if (had) {
         const now = [...sql.exec(`PRAGMA table_xinfo(content)`)];
         const cols = now.filter((r) => !r.hidden && r.name !== "chain_kind").map((r) => r.name).join(",");
+        /** the table statement is always present in this module's own CONTENT_SCHEMA (R2: own channel) */
         const stmt = stmts.find((x) => x.startsWith("CREATE TABLE IF NOT EXISTS content ("));
+        if (stmt === undefined) throw new TypeError("content: CONTENT_SCHEMA holds no content table statement");
         sql.exec(stmt.replace("CREATE TABLE IF NOT EXISTS content (", "CREATE TABLE content__d686 ("));
         sql.exec(`INSERT INTO content__d686 (${cols}) SELECT ${cols} FROM content`);
         sql.exec(`DROP TABLE content`);

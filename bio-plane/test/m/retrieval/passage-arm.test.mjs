@@ -12,15 +12,53 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { world, V, T0 } from "./fixture.mjs";
 import { MARK_OPEN, MARK_CLOSE } from "../../../src/query.mjs";
+/** @import { MeaningAnswer, MeaningRefused, ScopeUnknown, RoutesCrossed, SearchAnswer, SearchArgs, Viewer } from "../../../src/retrieval/index.mjs" */
+/** @import { Capture } from "./fixture.mjs" */
+/** @typedef {import("./fixture.mjs").World} World */
 
+/** A meaning read answered, not refused. @param {MeaningAnswer | MeaningRefused | ScopeUnknown | RoutesCrossed} r */
+const meant = (r) => {
+  if (!r.ok) assert.fail(`the meaning read is refused: ${r.reason}`);
+  return r;
+};
+/** A search answered, not refused. @param {SearchAnswer | ScopeUnknown | RoutesCrossed} r */
+const searched = (r) => {
+  if ("ok" in r) assert.fail(`the search is refused: ${r.reason}`);
+  return r;
+};
+/** A value the test goes on to read a member of (undefined throws as that read throws).
+ *  @template T @param {T | undefined} v @returns {T} */
+const got = (v) => {
+  if (v === undefined) throw new TypeError("Cannot read properties of undefined");
+  return v;
+};
+/** A list's item the test goes on to read. @template T @param {ReadonlyArray<T>} list @param {number} i @returns {T} */
+const at = (list, i) => got(list[i]);
+/** A value the test goes on to read as text. @param {unknown} v @returns {string} */
+const asText = (v) => {
+  if (typeof v !== "string") assert.fail("a text value");
+  return v;
+};
+/** The page of an extent's text, as `JSON.parse(extent).page` reads it. @param {unknown} extent @returns {unknown} */
+const pageOf = (extent) => {
+  const e = JSON.parse(asText(extent));
+  if (e === null || e === undefined) throw new TypeError("Cannot read properties of null (reading 'page')");
+  return typeof e === "object" && "page" in e ? e.page : undefined;
+};
+
+/** @param {string} word */
 const marked = (word) => new RegExp(`${MARK_OPEN}${word}${MARK_CLOSE}`);
 
 /* One observation of a capture at the content level: `extract` for its extraction, `derive` for its index. */
+/** @param {World} w @param {Capture} c @param {string} bundle @param {string} [state] */
 const ex = (w, c, bundle, state = "PRESENT") => w.observe({ level: "content", subject_kind: "capture", subject: c.sha,
   authority_kind: "extract", authority: bundle, state });
+/** @param {World} w @param {Capture} c @param {string} bundle @param {string} [state] */
 const ix = (w, c, bundle, state = "PRESENT") => w.observe({ level: "content", subject_kind: "capture", subject: c.sha,
   authority_kind: "derive", authority: bundle, state });
 /* A unit whose per-unit flag and chain step are the test's to say (the fixture's `unit` writes 0 and 'layer'). */
+/** @param {World} w @param {string} capSha @param {string} bundleId @param {number} seq @param {string} text
+ *  @param {{truncated?: number, chain?: string}} [options] */
 const unitAs = (w, capSha, bundleId, seq, text, { truncated = 0, chain = "layer" } = {}) => {
   const extent = { kind: "pdf-page", page: seq };
   w.st.sql.exec(`INSERT INTO capture_text (capture_sha, bundle_id, extent_kind, extent, ref, seq, text, truncated, chain_kind)
@@ -28,13 +66,17 @@ const unitAs = (w, capSha, bundleId, seq, text, { truncated = 0, chain = "layer"
     text, truncated, chain);
 };
 /* One content row over an extent, as content mints it. */
+/** @param {World} w @param {string} capSha @param {string} bundleId @param {number} page @param {string} id
+ *  @param {{stale?: number}} [options] */
 const mint = (w, capSha, bundleId, page, id, { stale = 0 } = {}) => w.st.sql.exec(
   `INSERT INTO content (content_id, capture_sha, bundle_id, extent_kind, extent, ref, chain, derivation_cap, page_count,
    minted_by, at, stale) VALUES (?,?,?, 'pdf-page', ?, ?, NULL, NULL, NULL, 'member:ann', ?, ?)`,
   id, capSha, bundleId, JSON.stringify({ kind: "pdf-page", page }), `page ${page + 1}`, T0, stale);
 
-const ids = (w, q, viewer = V("vera")) => w.retrieval.search({ q, viewer, mode: "ids" }).ids;
-const rowsOf = (w, q, viewer = V("vera")) => w.retrieval.meaningRows({ q, rows: "passage", viewer });
+/** @param {World} w @param {string} q @param {Viewer} [viewer] */
+const ids = (w, q, viewer = V("vera")) => got(searched(w.retrieval.search({ q, viewer, mode: "ids" })).ids);
+/** @param {World} w @param {string} q @param {Viewer} [viewer] */
+const rowsOf = (w, q, viewer = V("vera")) => meant(w.retrieval.meaningRows({ q, rows: "passage", viewer }));
 
 test("R15: at bundle grain passage: finds a term that is only in a captured page and text: does not, while text: finds a frontmatter term; passage:* is the documents holding indexed text; a word in no unit narrows to nothing; passage: and text: compose as one conjunction; searching mints no content row", () => {
   const w = world();
@@ -52,7 +94,7 @@ test("R15: at bundle grain passage: finds a term that is only in a captured page
   assert.deepEqual(ids(w, "passage:zzqx"), []);
   assert.deepEqual(ids(w, "passage:hydrostatic text:Document"), ["INFO-PKT"]);
   assert.deepEqual(ids(w, "passage:hydrostatic text:note"), [], "two arms, two tables, one conjunction");
-  assert.equal(w.retrieval.search({ q: "passage:reserve", viewer: V("vera"), mode: "count" }).total, 1);
+  assert.equal(searched(w.retrieval.search({ q: "passage:reserve", viewer: V("vera"), mode: "count" })).total, 1);
   assert.equal(w.count("content"), before, "searching mints nothing");
 });
 
@@ -71,21 +113,22 @@ test("R11, R15, R54: rows=passage answers only the units that matched — one of
   const before = w.count("content");
   const one = rowsOf(w, "passage:reserve");
   assert.deepEqual([one.ok, one.arm, one.table, one.level, one.count, one.total], [true, "passage", "capture_text", "content", 1, 1]);
-  assert.deepEqual([one.rows[0].bundle_id, JSON.parse(one.rows[0].extent), one.rows[0].extent_kind, one.rows[0].ref,
-                    one.rows[0].seq, one.rows[0].chain_kind, one.rows[0].truncated, one.rows[0].content_id],
+  const first = at(one.rows, 0);
+  assert.deepEqual([first.bundle_id, JSON.parse(asText(first.extent)), first.extent_kind, first.ref,
+                    first.seq, first.chain_kind, first.truncated, first.content_id],
     ["INFO-PKT", { kind: "pdf-page", page: 1 }, "pdf-page", "page 2", 1, "ocr", 0, null]);
-  assert.match(one.rows[0].snippet, marked("reserve"));
+  assert.match(asText(first.snippet), marked("reserve"));
   assert.equal(one.levels.content.matched, true, "the rows matched a term");
   const h = rowsOf(w, "passage:hydrostatic");
   assert.deepEqual([h.count, h.total], [3, 3]);
-  const by = Object.fromEntries(h.rows.map((r) => [`${r.bundle_id}/${JSON.parse(r.extent).page}`, r]));
+  const by = Object.fromEntries(h.rows.map((r) => [`${r.bundle_id}/${pageOf(r.extent)}`, r]));
   assert.deepEqual(Object.keys(by).sort(), ["INFO-BIG/0", "INFO-BIG/1", "INFO-PKT/0"]);
-  assert.deepEqual([by["INFO-BIG/0"].truncated, by["INFO-BIG/1"].truncated], [1, 0], "the flag is per unit");
-  assert.deepEqual([by["INFO-PKT/0"].content_id, by["INFO-BIG/0"].content_id, by["INFO-BIG/1"].content_id], ["C-live", null, null]);
-  assert.ok(h.rows.every((r) => marked("hydrostatic").test(r.snippet)), "every snippet centres on the term");
+  assert.deepEqual([got(by["INFO-BIG/0"]).truncated, got(by["INFO-BIG/1"]).truncated], [1, 0], "the flag is per unit");
+  assert.deepEqual([got(by["INFO-PKT/0"]).content_id, got(by["INFO-BIG/0"]).content_id, got(by["INFO-BIG/1"]).content_id], ["C-live", null, null]);
+  assert.ok(h.rows.every((r) => marked("hydrostatic").test(String(r.snippet))), "every snippet centres on the term");
   /* Paging stays at the unit grain. */
-  const p1 = w.retrieval.meaningRows({ q: "passage:hydrostatic", rows: "passage", viewer: V("vera"), limit: 2 });
-  const p2 = w.retrieval.meaningRows({ q: "passage:hydrostatic", rows: "passage", viewer: V("vera"), limit: 2, offset: 2 });
+  const p1 = meant(w.retrieval.meaningRows({ q: "passage:hydrostatic", rows: "passage", viewer: V("vera"), limit: 2 }));
+  const p2 = meant(w.retrieval.meaningRows({ q: "passage:hydrostatic", rows: "passage", viewer: V("vera"), limit: 2, offset: 2 }));
   assert.deepEqual([p1.count, p1.total, p2.count], [2, 3, 1]);
   assert.deepEqual([...p1.rows, ...p2.rows].map((r) => `${r.bundle_id}/${r.extent}`), h.rows.map((r) => `${r.bundle_id}/${r.extent}`));
   assert.equal(w.count("content"), before, "searching mints nothing");
@@ -166,7 +209,7 @@ test("R13, R14: says tells the empties and the hits apart — no document in sco
 test("R13, R14: a passage miss's content level is the coverage of the text index, never the citation sentence a content: answer gives over the same scope; the internet level is named undetermined", () => {
   const w = scoped();
   const miss = rowsOf(w, "passage:zzqx text:scopeprobe");
-  const cited = w.retrieval.meaningRows({ q: "text:scopeprobe", rows: "content", viewer: V("vera") });
+  const cited = meant(w.retrieval.meaningRows({ q: "text:scopeprobe", rows: "content", viewer: V("vera") }));
   assert.deepEqual([miss.level, miss.levels.content.state, miss.levels.content.matched], ["content", "COUNTED", true]);
   assert.match(miss.levels.content.why, /THE ABSENCE OF A HIT IS NOT EVIDENCE OF ABSENCE UNTIL THE COVERAGE IS READ/);
   assert.match(miss.levels.content.why, /1 never extracted — nobody has read them/);
@@ -179,6 +222,7 @@ test("R13, R14: a passage miss's content level is the coverage of the text index
 
 test("R29, R28: a passage in a project the viewer is not in is withheld whole — no row, total, bundle id, snippet or tally capture — and every answer is byte-identical to one where it is absent; the participant sees it; an absent or unrecognised viewer gets no row and a zero tally", () => {
   const w = scoped();
+  /** @param {Viewer} viewer */
   const answers = (viewer) => JSON.stringify([
     rowsOf(w, "passage:culverts", viewer), rowsOf(w, "passage:zzqx", viewer), rowsOf(w, "", viewer), rowsOf(w, "passage:*", viewer),
     w.retrieval.search({ q: "passage:culverts", viewer, mode: "ids" }), w.retrieval.search({ q: "passage:*", viewer }),
@@ -208,14 +252,16 @@ test("R79: op=meaningrows with snippet=64 answers a passage row's snippet longer
   w.doc("INFO-PKT", {}, { captures: [pkt] });
   const words = Array.from({ length: 80 }, (_, i) => `w${i}`).join(" ");
   unitAs(w, pkt.sha, "INFO-PKT", 0, `${words} hydrostatic ${words}`);
-  const snip = (extra) => w.retrieval.meaningRows({ q: "passage:hydrostatic", rows: "passage", viewer: V("vera"), ...extra }).rows[0].snippet;
+  /** @param {SearchArgs} extra */
+  const snip = (extra) => asText(at(meant(w.retrieval.meaningRows({ q: "passage:hydrostatic", rows: "passage", viewer: V("vera"), ...extra })).rows, 0).snippet);
   const none = snip({}), long = snip({ snippetChars: 64 }), short = snip({ snippetChars: 4 }), twelve = snip({ snippetChars: 12 });
   assert.match(long, marked("hydrostatic"));
   assert.ok(long.length > none.length, "snippet=64 is longer than the default");
   assert.ok(short.length < none.length, "snippet=4 is shorter than the default");
   assert.equal(none, twelve, "no snippet is R12's default of 12");
-  const route = (params) => retrievalRoutes(w.retrieval, new URL(`http://x/meaningrows?${new URLSearchParams({
-    q: "passage:hydrostatic", rows: "passage", viewer: V("vera"), ...params })}`), null).meaningrows().rows[0].snippet;
+  /** @param {{[param: string]: string}} params */
+  const route = (params) => at(meant(retrievalRoutes(w.retrieval, new URL(`http://x/meaningrows?${new URLSearchParams({
+    q: "passage:hydrostatic", rows: "passage", viewer: V("vera"), ...params })}`), null).meaningrows()).rows, 0).snippet;
   assert.equal(route({ snippet: "64" }), long, "the op forwards snippet as the service takes it");
   assert.equal(route({}), none, "the op with no snippet answers the default");
 });

@@ -10,14 +10,24 @@
 
 import { word } from "../setup-words/index.mjs";
 
+/**
+ * A refusal carrying its row: `ok` false, its reason and code, the row's check id and translation (for the rows
+ * `REFUSAL_WORDS` holds, read by key from it), and its detail.
+ * @template {string} C
+ * @typedef {{ok: false, reason: C, code: C, check: string, translation: string, detail: string}} StandardsRefusal
+ */
+
+/** @param {string} fn @param {string} region @param {string} [file] @returns {string} */
 const at = (fn, region, file = "index.mjs") => `src/standards/${file} ${fn} > ${region}`;
 
 /* R55 (T46; DEC-194, N913), N1132 (T50): the refusal words this module answers, read by key through `setup-words`' `word`
    (`words.json`'s `refusal.<CODE>`, as `membership`'s `HANDLE_WORDS` and `extraction`'s `TRANSCRIBE_WORDS` are); a row's
    `translation` is the word itself, never a copy of the sentence. Only the codes the list holds as `refusal.<CODE>` are
    here: every other row keeps its own translation. */
-export const REFUSAL_WORDS = Object.freeze(Object.fromEntries(
-  ["refusal.COMMITMENT_AS_HEARD", "refusal.COMMITMENT_OWN_LETTER"].map((key) => [key, word(key)])));
+export const REFUSAL_WORDS = Object.freeze({
+  "refusal.COMMITMENT_AS_HEARD": word("refusal.COMMITMENT_AS_HEARD"),
+  "refusal.COMMITMENT_OWN_LETTER": word("refusal.COMMITMENT_OWN_LETTER"),
+});
 
 export const STANDARDS_CHECKS = Object.freeze({
   MACHINE_CANNOT_DECLARE_STANDARD: {
@@ -245,7 +255,11 @@ export const STANDARDS_CHECKS = Object.freeze({
 });
 
 /** A refusal carrying its row: its reason, code, check id and translation. Called with the code as a literal at each
- *  site, so the DEC-49 guard reads which code a marked region mints. */
+ *  site, so the DEC-49 guard reads which code a marked region mints.
+ *  @template {keyof typeof STANDARDS_CHECKS} C
+ *  @template {{readonly [field: string]: unknown}} [E={}]
+ *  @param {C} code @param {string} detail @param {E | null} [extra]
+ *  @returns {StandardsRefusal<C> & (E | {})} */
 export function refusal(code, detail, extra) {
   const row = STANDARDS_CHECKS[code];
   return { ok: false, reason: code, code, check: row.check, translation: row.translation, detail, ...(extra || {}) };

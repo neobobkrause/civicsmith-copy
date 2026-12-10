@@ -6,8 +6,9 @@
    sentence no key holds is a REPORT to BOB for the design lane (the job's record names them). A refusal row's key is
    `refusal.<CODE>`. */
 import { word } from "../setup-words/index.mjs";
+/** @import { WordVars } from "../setup-words/index.mjs" */
 
-/** Every key this module reads. */
+/** Every key this module reads. @type {readonly string[]} */
 export const WORD_KEYS = Object.freeze([
   "refusal.MEANING_ROWS_NO_ARM",
   "refusal.MEANING_ROWS_UNKNOWN_ARM",
@@ -63,11 +64,17 @@ export const WORD_KEYS = Object.freeze([
 const KEYS = new Set(WORD_KEYS);
 /* The keys `say` has answered since the module loaded, so a test that drives the module can show every key is read
    (behaviour, never the source's text). */
+/** @type {Set<string>} */
 const asked = new Set();
+/** The keys `say` has answered so far, a copy. @returns {Set<string>} */
 export const keysRead = () => new Set(asked);
 
 /** The English of one of this module's keys, `vars` filling its placeholders (`word`, setup-words R11). A key outside
- *  `WORD_KEYS` is a programming fault and throws, so the list above is the module's whole vocabulary. */
+ *  `WORD_KEYS` is a programming fault and throws, so the list above is the module's whole vocabulary.
+ *  @param {string} key one of `WORD_KEYS`
+ *  @param {WordVars} [vars] the placeholders' values; absent is none
+ *  @returns {string}
+ *  @throws {Error} when `key` is not one of `WORD_KEYS`; `word`'s own errors pass through */
 export function say(key, vars = {}) {
   if (!KEYS.has(key)) throw new Error(`retrieval: ${key} is not one of this module's word keys`);
   asked.add(key);

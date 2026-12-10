@@ -4,7 +4,9 @@ import "../../sandbox.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { storeWorld, WORLD_TOKENS } from "./fixtures.mjs";
+/** @import { Member, SignInOptions } from './door.mjs' */
 
+/** @type {SignInOptions} */
 const caps = { capabilities: ["contribute"] };
 // the secret is an input the test feeds the door and then looks for in every answer; the key is the instance's own secret, which no call ever sends
 const SECRET = "tok-world-capture-secret-5d1a9e07c3b8";
@@ -14,7 +16,9 @@ async function team() {
   const w = await storeWorld({ env: { CAPTURE_CREDENTIALS_KEY: KEY } });
   return { w, ann: await w.signIn("ann", caps), bo: await w.signIn("bo", caps) };
 }
+/** @param {Member} as @param {string} [host] */
 const supply = (as, host = "records.example.gov") => as.act("capturecredentialsupply", { body: { kind: "login", host, secret: SECRET, scope: "member" } });
+/** @param {Member} as */
 const mine = async (as) => (await as.read("capturecredentiallist")).entries;
 
 test("R4 (capture-sources R72): a member who is not the founder supplies, lists and withdraws a capture credential through the door; the secret is never in an answer", async () => {

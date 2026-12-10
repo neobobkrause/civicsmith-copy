@@ -6,10 +6,20 @@ import assert from "node:assert/strict";
 import { world, block, version, merge } from "./fixture.mjs";
 import { BASIS_VERSION_CHECKS } from "../../../src/basis-versions/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
+/** @import { PromoteAnswer } from "../../../src/promotion/index.mjs" */
+/** @import { BlockInput, World } from "./fixture.mjs" */
+
+/** A finding of this module's step refusal (`BASIS_VERSION_REFUSED`, R6), as its `check` writes it.
+ *  @typedef {{check: string, detail: string, code: string | undefined, translation: string | undefined, repairs?: string[]}} StepFinding */
 
 const DOC = "INFO-2026-0001-a", Q = "INQ-2026-0001-q";
-const codesOf = (r) => (r.findings ?? []).map((f) => f.code).filter((c) => c.startsWith("VERSION_NAME"));
+/** The findings this module's step refusal carries, as promote relays them; none on any other answer.
+ *  @param {PromoteAnswer} r @returns {StepFinding[] | undefined} */
+const findingsOf = (r) => /** @type {StepFinding[] | undefined} */ ("findings" in r ? r.findings : undefined);
+/** @param {PromoteAnswer} r @returns {(string | undefined)[]} */
+const codesOf = (r) => (findingsOf(r) ?? []).map((f) => f.code).filter((c) => (c ?? assert.fail("a finding without a code")).startsWith("VERSION_NAME"));
 
+/** @param {string} name @param {BlockInput} [extra] @returns {{w: World, r: PromoteAnswer}} */
 function offer(name, extra = {}) {
   const w = world();
   w.doc(DOC);
@@ -19,8 +29,8 @@ function offer(name, extra = {}) {
 test("R54: a name of 65 characters gives VERSION_NAME_MALFORMED and not VERSION_NAME_NOT_UNIQUE, with the row's number and the list's words; nothing lands", () => {
   const { w, r } = offer("n".repeat(65));
   assert.deepEqual([r.ok, r.reason, codesOf(r)], [false, "BASIS_VERSION_REFUSED", ["VERSION_NAME_MALFORMED"]]);
-  const f = r.findings.find((x) => x.code === "VERSION_NAME_MALFORMED");
-  assert.deepEqual([f.check, f.translation], ["C-25.36", word("refusal.VERSION_NAME_MALFORMED")]);
+  const f = findingsOf(r)?.find((x) => x.code === "VERSION_NAME_MALFORMED");
+  assert.deepEqual([f?.check, f?.translation], ["C-25.36", word("refusal.VERSION_NAME_MALFORMED")]);
   assert.equal(BASIS_VERSION_CHECKS.VERSION_NAME_MALFORMED.translation, word("refusal.VERSION_NAME_MALFORMED"));
   assert.equal(w.record.head(Q), null, "nothing landed");
   for (const bad of ["with/slash", " ", "-leads with a dash", 'a"quote']) {
@@ -33,7 +43,7 @@ test("R54: a duplicate gives VERSION_NAME_NOT_UNIQUE and not VERSION_NAME_MALFOR
   const dup = { versions: [{ name: "twin", description: "a second reading under the same name", relationship: "and", state: "suggested" }] };
   const { w, r } = offer("twin", dup);
   assert.deepEqual([r.ok, codesOf(r)], [false, ["VERSION_NAME_NOT_UNIQUE"]]);
-  assert.equal(r.findings.find((x) => x.code === "VERSION_NAME_NOT_UNIQUE").check, "C-25.2");
+  assert.equal(findingsOf(r)?.find((x) => x.code === "VERSION_NAME_NOT_UNIQUE")?.check, "C-25.2");
   assert.equal(w.record.head(Q), null);
 });
 

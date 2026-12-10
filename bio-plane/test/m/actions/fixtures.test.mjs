@@ -8,6 +8,7 @@ test("R29 R106: the actionRead fixture reads a visible action, and answers an un
   const f = actionRead();
   assert.deepEqual([f.read.ok, f.read.id, f.read.current_state], [true, f.action, "planned"]);
   for (const [r, id] of [[f.unknownAnswer, f.unknown], [f.unseenAnswer, f.action], [f.notAnActionAnswer, f.notAnAction]]) {
+    assert.ok(typeof r === "object" && !("current_state" in r));
     assert.deepEqual([r.ok, r.reason, r.action], [false, "NO_SUCH_ACTION", id]);
     assert.deepEqual(r, actions.noSuchAction(id));
   }

@@ -11,8 +11,9 @@ import { AI_RUN_OPEN_CHECKS } from "../../../src/run-rules/index.mjs";
 import { RECOMMEND_PROMPT } from "../../../src/contradiction.mjs";
 import { BASIS_ROLES, EARNED_GRADE_SOURCES } from "../../../src/record-grammar/index.mjs";
 import { BASIS_VERSION_CHECKS, CONCLUDE_ACT_CHECKS } from "../../../src/basis-versions/index.mjs";
-import { ROOT, SRC, owners, read, norm, foundIn, section, canonDocuments, published, stringLiterals }
-  from "./fixture.mjs";
+import { ROOT, SRC, owners, read, norm, foundIn, section, canonDocuments, published, stringLiterals, isList, isFields,
+         valuesOf, entriesOf } from "./fixture.mjs";
+/** @import { AnyFields } from './fixture.mjs' */
 
 const { DEFERRED_ROWS, JUDGED_ROWS, TABLE_SOURCE, CLAUSES, controlFlowAuthority, CONTROL_FLOW_AUTHORITY,
         PROHIBITIONS, PERMITTED_AUTO_COMPOSITION, SURVEY_SOURCE, DESIGN_SOURCE, DEPLOYMENT_SEQUENCE, GATE_ADDRESS,
@@ -26,9 +27,10 @@ function table() {
   const lines = read(TABLE_SOURCE).split("\n");
   const h = lines.findIndex((l) => /^\| deterministic — code, not skill \| the model's judgement \|$/.test(l));
   assert.ok(h >= 0, "§14b.4's table is where TABLE_SOURCE says");
+  /** @type {string[][]} */
   const rows = [];
-  for (let i = h + 2; i < lines.length && lines[i].startsWith("|"); i++)
-    rows.push(lines[i].split("|").slice(1, -1).map((c) => c.trim()));
+  for (let i = h + 2; i < lines.length && (lines[i] ?? "").startsWith("|"); i++)
+    rows.push((lines[i] ?? "").split("|").slice(1, -1).map((c) => c.trim()));
   return { left: rows.map((r) => r[0]), right: rows.map((r) => r[1]).filter((c) => c !== "—") };
 }
 
@@ -36,19 +38,30 @@ function table() {
    strength's, run-productions', run-rules' (C-22.7 is held only in run-rules' AI_RUN_CHECKS, its R11; N299, K617),
    basis-versions' (C-25, C-32.2) and the fence owners' (the fixture's `owners`). The check catalogue is read
    nowhere (rule 1). */
+/** @returns {Set<string>} */
 function keyedNumbers() {
+  /** @type {Set<string>} */
   const out = new Set();
-  for (const rows of [strength.VERSION_STRENGTH_CHECKS, SUGGEST_CHECKS, AI_RUN_CHECKS, BASIS_VERSION_CHECKS,
-                      CONCLUDE_ACT_CHECKS, ...Object.values(owners)])
-    for (const row of Object.values(rows)) if (row && typeof row.check === "string") out.add(row.check);
+  /** @type {readonly unknown[]} */
+  const families = [strength.VERSION_STRENGTH_CHECKS, SUGGEST_CHECKS, AI_RUN_CHECKS, BASIS_VERSION_CHECKS,
+                    CONCLUDE_ACT_CHECKS, ...valuesOf(owners)];
+  for (const rows of families) {
+    if (!isFields(rows)) throw new TypeError("a check family is an object");
+    for (const row of Object.values(rows)) if (isFields(row) && typeof row.check === "string") out.add(row.check);
+  }
   return out;
 }
 /* The one number R15 lets the doctrine type: C-32.6, whose holder (case-authoring) is later in the order (P4; K787
    (6), K811). C-2.8 is read from inquiry-grammar's keyed rows since its T33 job (K1609). */
 const TYPED = ["C-32.6"];
 
+/* An export called with any two arguments, as R24 drives every function export. */
+/** @param {unknown} v @returns {v is (a: unknown, b: unknown) => unknown} */
+const isCallable = (v) => typeof v === "function";
+
 /* Every string anywhere inside a value. */
-const strings = (v) => typeof v === "string" ? [v] : v && typeof v === "object" ? Object.values(v).flatMap(strings) : [];
+/** @param {unknown} v @returns {string[]} */
+const strings = (v) => typeof v === "string" ? [v] : isFields(v) ? Object.values(v).flatMap(strings) : [];
 
 test("R14 DEFERRED_ROWS and JUDGED_ROWS are §14b.4's two columns, verbatim and in order", () => {
   const t = table();
@@ -61,6 +74,7 @@ test("R14 DEFERRED_ROWS and JUDGED_ROWS are §14b.4's two columns, verbatim and 
 
 test("R15 every clause judges within JUDGED_ROWS and defers within DEFERRED_ROWS, the defers cover DEFERRED_ROWS, and each is enforced by a keyed C-number or says why not", () => {
   const keyed = keyedNumbers();
+  /** @type {Set<string>} */
   const ids = new Set();
   for (const c of CLAUSES) {
     assert.ok(!ids.has(c.id), `clause ids are distinct: ${c.id}`); ids.add(c.id);
@@ -85,6 +99,7 @@ test("R15 every clause judges within JUDGED_ROWS and defers within DEFERRED_ROWS
 });
 
 test("R16 controlFlowAuthority finds each control-flow pattern and finds none in the clauses' grants, the prohibitions or the deployment record", () => {
+  /** @type {{readonly [name: string]: string}} */
   const trips = {
     "a bound stated as a quantity": "Search at most three passes before reporting.",
     "a bound stated as a numeral": "Run 4 fetches and then compose.",
@@ -119,11 +134,13 @@ test("R17 five prohibitions, each text and because verbatim in its source, named
     assert.ok(typeof p.does_not_reach === "string" && p.does_not_reach.trim(), `${p.id} does_not_reach`);
     if (p.enforced_by.length === 0) assert.ok(p.unenforced_because?.trim(), `${p.id} says why unenforced`);
   }
-  assert.equal(PROHIBITIONS[4].source, DESIGN_SOURCE, "the fifth is the design document's own");
+  assert.equal(PROHIBITIONS[4]?.source, DESIGN_SOURCE, "the fifth is the design document's own");
   assert.ok(PROHIBITIONS.slice(0, 4).every((p) => p.source === SURVEY_SOURCE));
   assert.ok(!PROHIBITIONS.some((p) => p.id === PERMITTED_AUTO_COMPOSITION.id), "not a sixth prohibition");
   const survey = read(PERMITTED_AUTO_COMPOSITION.source);
-  for (const k of ["text", "permitted_because", "the_line", "and_the_other_side"])
+  /** @type {readonly ("text" | "permitted_because" | "the_line" | "and_the_other_side")[]} */
+  const permittedKeys = ["text", "permitted_because", "the_line", "and_the_other_side"];
+  for (const k of permittedKeys)
     assert.ok(foundIn(survey, PERMITTED_AUTO_COMPOSITION[k]), `permitted ${k} in the survey`);
   assert.ok(foundIn(is, PERMITTED_AUTO_COMPOSITION.also_named_in));
   assert.ok(PERMITTED_AUTO_COMPOSITION.stops_at.startsWith("the first new word"));
@@ -133,7 +150,9 @@ test("R17 five prohibitions, each text and because verbatim in its source, named
 });
 
 test("R18 R29 the deployment sequence is run-rules' own, re-exported unchanged: check, investigate, extract, plan last, check first, unverified, enforced by the plane's C-109.1, holding no flag, predicate or decision; the gate is agent-worker's, at its address in agent-harness' files", () => {
-  for (const k of ["DEPLOYMENT_SEQUENCE", "GATE_ADDRESS", "SEQUENCING_SOURCE", "SEQUENCING_ALSO_NAMED_IN"])
+  /** @type {readonly ("DEPLOYMENT_SEQUENCE" | "GATE_ADDRESS" | "SEQUENCING_SOURCE" | "SEQUENCING_ALSO_NAMED_IN")[]} */
+  const reexported = ["DEPLOYMENT_SEQUENCE", "GATE_ADDRESS", "SEQUENCING_SOURCE", "SEQUENCING_ALSO_NAMED_IN"];
+  for (const k of reexported)
     assert.equal(doctrine[k], deployment[k], `${k} is run-rules' own export, not a copy`);
   assert.deepEqual(DEPLOYMENT_SEQUENCE.order, ["check", "investigate", "extract", "plan"]);
   assert.equal(DEPLOYMENT_SEQUENCE.order.at(-1), "plan", "R29: the plan mode last (run-rules R14)");
@@ -147,13 +166,14 @@ test("R18 R29 the deployment sequence is run-rules' own, re-exported unchanged: 
   /* No predicate anywhere, and no flag but run-rules' own for a mode that deploys apart (its R14), which the plane's
      open reads there (DEPLOYED_MODES) and nothing reads from this module. */
   const apartFlag = /^DEPLOYMENT_SEQUENCE\.deploys_apart\.([a-z]+)\.deployed$/;
+  /** @param {unknown} v @param {string} path @returns {void} */
   const walk = (v, path) => {
     assert.notEqual(typeof v, "function", `${path} is a function`);
     if (typeof v === "boolean") {
       const m = apartFlag.exec(path);
-      assert.ok(m && DEPLOYMENT_SEQUENCE.order.includes(m[1]), `${path} is a flag`);
+      assert.ok(m && DEPLOYMENT_SEQUENCE.order.includes(m[1] ?? ""), `${path} is a flag`);
     }
-    if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) walk(x, `${path}.${k}`);
+    if (isFields(v)) for (const [k, x] of Object.entries(v)) walk(x, `${path}.${k}`);
   };
   walk(DEPLOYMENT_SEQUENCE, "DEPLOYMENT_SEQUENCE");
   walk(GATE_ADDRESS, "GATE_ADDRESS");
@@ -182,10 +202,13 @@ test("R18 the re-exported record names who owns each later mode's enabling condi
   const holds = DEPLOYMENT_SEQUENCE.holds_no_gate;
   assert.equal(typeof holds, "string", "a sentence, never a flag");
   assert.match(holds, /refuses nothing/);
-  for (const f of ["text", "role", "because", "satisfies", "also_named_in", "enabling_condition",
-                   "enabling_condition_owned_by", "enables_how", "does_not_reach", "holds_no_gate"])
+  /** @type {readonly ("text" | "role" | "because" | "satisfies" | "also_named_in" | "enabling_condition"
+   *    | "enabling_condition_owned_by" | "enables_how" | "does_not_reach" | "holds_no_gate")[]} */
+  const fields = ["text", "role", "because", "satisfies", "also_named_in", "enabling_condition",
+                  "enabling_condition_owned_by", "enables_how", "does_not_reach", "holds_no_gate"];
+  for (const f of fields)
     assert.deepEqual(controlFlowAuthority(String(DEPLOYMENT_SEQUENCE[f] ?? "")), [], f);
-  assert.deepEqual(controlFlowAuthority(Object.values(GATE_ADDRESS).map(String).join(" ")), [], "the gate's address");
+  assert.deepEqual(controlFlowAuthority(valuesOf(GATE_ADDRESS).map(String).join(" ")), [], "the gate's address");
   const layer = judgementLayers().deployment_sequence;
   assert.equal(layer.sourcing, "authored");
   assert.match(layer.body.note, /INSTRUCTION/);
@@ -215,10 +238,11 @@ test("R18 (T47) the order has four members with plan last; check and plan are th
   const layer = judgementLayers().deployment_sequence;
   const { sequence, ...rest } = layer.body;
   assert.equal(sequence, DEPLOYMENT_SEQUENCE);
+  /** @param {unknown} v @param {string} path @returns {void} */
   const noFlag = (v, path) => {
     assert.notEqual(typeof v, "boolean", `${path} is a flag`);
     assert.notEqual(typeof v, "function", `${path} is a predicate`);
-    if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) noFlag(x, `${path}.${k}`);
+    if (isFields(v)) for (const [k, x] of Object.entries(v)) noFlag(x, `${path}.${k}`);
   };
   noFlag(rest, "deployment_sequence.body");
   const note = layer.body.note;
@@ -237,15 +261,18 @@ test("R18 (T47) the order has four members with plan last; check and plan are th
 });
 
 test("R19 absenceByLevel: one entry per level in order, the level's fact, the next level, both spellings, and the states split by the definitive set", () => {
-  const facts = { meaning: "nothing derived", content: "nothing extracted", document: "no document", internet: "nobody looked" };
+  const facts = new Map([["meaning", "nothing derived"], ["content", "nothing extracted"], ["document", "no document"],
+                         ["internet", "nobody looked"]]);
   const levels = Object.keys(OBSERVATION_LEVELS);
   const out = absenceByLevel();
+  /** Level `l`'s entry, which a level of the vocabulary has. @param {string} l */
+  const at = (l) => { const e = out[l]; if (!e) throw new TypeError(`${l} has no entry`); return e; };
   assert.deepEqual(Object.keys(out), levels);
   const states = Object.keys(OBSERVATION_STATES);
   const yes = states.filter((s) => DEFINITIVE_STATES.has(s)), no = states.filter((s) => !DEFINITIVE_STATES.has(s));
   levels.forEach((level, i) => {
-    const e = out[level];
-    assert.equal(e.states_when_absent, Object.hasOwn(facts, level) ? facts[level] : null, level);
+    const e = at(level);
+    assert.equal(e.states_when_absent, facts.has(level) ? facts.get(level) : null, level);
     assert.equal(e.ask_next, i + 1 < levels.length ? levels[i + 1] : null);
     assert.equal(e.logged_as, level);
     assert.equal(e.reported_as, reportsAs(level));
@@ -253,17 +280,19 @@ test("R19 absenceByLevel: one entry per level in order, the level's fact, the ne
     assert.deepEqual(e.licenses_a_conclusion, yes);
     assert.deepEqual(e.licenses_nothing, no);
   });
-  const stated = levels.map((l) => out[l].states_when_absent).filter((x) => x !== null);
+  const stated = levels.map((l) => at(l).states_when_absent).filter((x) => x !== null);
   assert.equal(new Set(stated).size, stated.length, "the four facts are pairwise distinct");
   assert.deepEqual(LICENSES_A_CONCLUSION, yes);
   assert.deepEqual(LICENSES_NOTHING, no);
-  assert.equal(out[levels.at(-1)].ask_next, null);
+  const last = levels.at(-1);
+  if (last === undefined) throw new TypeError("no level");
+  assert.equal(at(last).ask_next, null);
 });
 
 test("R20 reportsAs is the SUGGEST_LEVELS member equal to the level or the level plus s, else null; never throws", () => {
   for (const level of Object.keys(OBSERVATION_LEVELS)) {
     const r = reportsAs(level);
-    assert.ok(SUGGEST_LEVELS.includes(r), `${level} reports as ${r}`);
+    assert.ok(r !== null && SUGGEST_LEVELS.includes(r), `${level} reports as ${r}`);
     assert.ok(r === level || r === level + "s");
   }
   for (const s of SUGGEST_LEVELS) assert.equal(reportsAs(s), s);
@@ -272,10 +301,15 @@ test("R20 reportsAs is the SUGGEST_LEVELS member equal to the level or the level
 
 test("R21 every authored sentence is found in the canon document its source names; the four-level sentences and the four facts are §14.3's own, in its order", () => {
   const canon = canonDocuments();
-  const sources = [...Object.values(pack.AUTHORED_SOURCES), TABLE_SOURCE, FACTS_SOURCE, SEQUENCING_SOURCE];
+  const sources = [...valuesOf(pack.AUTHORED_SOURCES).map(String), TABLE_SOURCE, FACTS_SOURCE, SEQUENCING_SOURCE];
   for (const s of sources) assert.ok(canon.has(s), `${s} is canon`);
-  for (const [k, src] of Object.entries(pack.AUTHORED_SOURCES))
-    assert.ok(foundIn(read(src), pack[k]), `${k} is in ${src}`);
+  /* The authored texts by their export names, a fixed set; a name it lacks reads as no text, as the namespace does. */
+  /** @type {readonly ("OBJECTIVE" | "BOUNDARY" | "FOUR_LEVEL_RULE" | "SEARCH_COMPLETENESS")[]} */
+  const authored = ["OBJECTIVE", "BOUNDARY", "FOUR_LEVEL_RULE", "SEARCH_COMPLETENESS"];
+  for (const [k, src] of entriesOf(pack.AUTHORED_SOURCES)) {
+    const name = authored.find((n) => n === k);
+    assert.ok(foundIn(read(String(src)), name === undefined ? undefined : pack[name]), `${k} is in ${src}`);
+  }
   assert.equal(pack.AUTHORED_SOURCES.FOUR_LEVEL_RULE, FRAMEWORK);
   assert.equal(pack.AUTHORED_SOURCES.SEARCH_COMPLETENESS, FRAMEWORK);
   assert.equal(FACTS_SOURCE, FRAMEWORK);
@@ -286,10 +320,11 @@ test("R21 every authored sentence is found in the canon document its source name
   const resident = pack.renderPack(published()).resident;
   assert.equal(resident.four_level.section, "Part II §14.3");
   const levels = Object.keys(OBSERVATION_LEVELS);
-  const facts = levels.map((l) => absenceByLevel()[l].states_when_absent);
+  const facts = levels.map((l) => absenceByLevel()[l]?.states_when_absent);
   const text = norm(s143).toLowerCase();
   let at = -1;
   for (const f of facts) {
+    if (typeof f !== "string") throw new TypeError(`${f} is not a fact`);
     const i = text.indexOf(f.toLowerCase(), at + 1);
     assert.ok(i > at, `"${f}" is in §14.3, after the fact before it`);
     at = i;
@@ -299,7 +334,8 @@ test("R21 every authored sentence is found in the canon document its source name
 });
 
 test("R23 no member of an imported or driven vocabulary appears in the module's source as a string literal; the machine mode is its one published token", () => {
-  const corpus = new Map();
+  const corpus = new Map(/** @type {[string, string][]} */ ([]));
+  /** @param {string} name @param {readonly string[]} xs */
   const add = (name, xs) => { for (const x of xs) corpus.set(x, name); };
   add("OBSERVATION_LEVELS", Object.keys(OBSERVATION_LEVELS));
   add("OBSERVATION_STATES", Object.keys(OBSERVATION_STATES));
@@ -310,7 +346,7 @@ test("R23 no member of an imported or driven vocabulary appears in the module's 
   add("BASIS_ROLES", BASIS_ROLES);
   add("EARNED_GRADE_SOURCES", EARNED_GRADE_SOURCES);
   add("VERSION_STRENGTH_INERT_SOURCES", strength.VERSION_STRENGTH_INERT_SOURCES);
-  add("AI_RUN_CHECKS", Object.keys(AI_RUN_CHECKS).filter((k) => !pack.SKILL_CHECK_KEYS.includes(k)));
+  add("AI_RUN_CHECKS", Object.keys(AI_RUN_CHECKS).filter((k) => !pack.SKILL_CHECK_KEYS.some((s) => s === k)));
   add("the published act modes", ["session", "admin-session"]);
   let machine = 0;
   for (const f of SRC) {
@@ -323,7 +359,7 @@ test("R23 no member of an imported or driven vocabulary appears in the module's 
   }
   assert.equal(machine, 1, "the machine act mode is named once");
   /* The imported recommender prompt (N345) is not typed here either, whole or by its first line. */
-  const firstLine = RECOMMEND_PROMPT.split("\n")[0];
+  const firstLine = RECOMMEND_PROMPT.split("\n")[0] ?? "";
   assert.ok(firstLine.length > 20, "the prompt was read");
   for (const f of SRC) assert.ok(!stringLiterals(read(f)).some((l) => l.includes(firstLine)), `${f} types contradiction's prompt`);
   assert.deepEqual(pack.memberOnlyActs([{ id: "m", mode: "machine" }, { id: "s", mode: "session" }]).map((a) => a.id), ["s"],
@@ -334,29 +370,44 @@ test("R23 no member of an imported or driven vocabulary appears in the module's 
 });
 
 test("R24 it holds no gate: across every export and every input, the only refusal is C-22.7, and the rendered grants carry no control-flow authority", () => {
+  /** @type {readonly unknown[]} */
   const inputs = [undefined, null, "", "3", "pack@1", 0, {}, [], published(), owners];
+  /** @type {Set<unknown>} */
   const refusals = new Set();
+  /** @param {unknown} v @param {number} [depth] @returns {void} */
   const collect = (v, depth = 0) => {
-    if (!v || typeof v !== "object" || depth > 12) return;
+    if (!isFields(v) || depth > 12) return;
     if (v.ok === false) refusals.add(v.code);
     for (const x of Object.values(v)) collect(x, depth + 1);
   };
   for (const mod of [pack, doctrine])
-    for (const [name, fn] of Object.entries(mod)) {
-      if (typeof fn !== "function") continue;
+    for (const [name, fn] of entriesOf(mod)) {
+      if (!isCallable(fn)) continue;
       for (const a of inputs) for (const b of [undefined, owners]) {
         try { collect(fn(a, b)); } catch (e) { assert.ok(e instanceof Error, `${name} throws only Errors`); }
       }
     }
   assert.deepEqual([...refusals], ["AI_RUN_SKILL_VERSION_UNNAMED"]);
   const rendered = pack.renderPack(published());
-  const all = Object.values(rendered.disclosed).flatMap((l) => (l.body && Array.isArray(l.body.clauses) ? l.body.clauses : []));
-  const clauses = all.filter((c) => c && typeof c === "object" && "decides" in c);
+  const all = valuesOf(rendered.disclosed).flatMap((l) => {
+    const body = isFields(l) ? l.body : undefined;
+    return isFields(body) && isList(body.clauses) ? body.clauses : [];
+  });
+  /** @type {AnyFields[]} */
+  const clauses = all.filter(isFields).filter((c) => "decides" in c);
   assert.equal(clauses.length, CLAUSES.length, "every clause is rendered");
-  for (const c of clauses) assert.deepEqual(controlFlowAuthority(c.decides), [], c.id);
+  for (const c of clauses) assert.deepEqual(controlFlowAuthority(c.decides), [], String(c.id));
   /* The quoted clauses of the other layers (R28–R35) carry none either. */
-  for (const c of all) for (const s of typeof c === "string" ? [c] : [c.text, ...(c.sentences ?? [])].filter(Boolean))
-    assert.deepEqual(controlFlowAuthority(s), [], s);
+  /** A quoted clause's texts: itself if a string, else its text and sentences. @param {unknown} c @returns {unknown[]} */
+  const textsOf = (c) => {
+    if (typeof c === "string") return [c];
+    if (!isFields(c)) throw new TypeError("a clause is an object");
+    const sentences = c.sentences ?? [];
+    if (!isList(sentences)) throw new TypeError("a clause's sentences are a list");
+    return [c.text, ...sentences].filter(Boolean);
+  };
+  for (const c of all) for (const s of textsOf(c))
+    assert.deepEqual(controlFlowAuthority(s), [], String(s));
   assert.deepEqual(controlFlowAuthority(RECOMMEND_PROMPT), [], "the recommender prompt the pack renders once measured (N345)");
   if (rendered.disclosed.contradiction.body.recommend_prompt !== undefined)
     assert.deepEqual(controlFlowAuthority(rendered.disclosed.contradiction.body.recommend_prompt), []);

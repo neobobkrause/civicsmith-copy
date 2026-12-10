@@ -11,6 +11,23 @@
 
 import { word, localize } from '../setup-words/index.mjs';
 
+/** A scalar a refusal carries. @typedef {string | number | boolean | null} RefusalScalar */
+/**
+ * A value a refusal carries under a key its site adds: a scalar, a list of them (the vocabulary it names), or a record
+ * of them (a subject, an offer).
+ * @typedef {RefusalScalar | readonly RefusalScalar[] | { readonly [member: string]: RefusalScalar | readonly RefusalScalar[] }} RefusalValue
+ */
+/** The fields a refusing site adds beside a refusal's code and detail, under its own keys. @typedef {{ readonly [field: string]: RefusalValue }} RefusalFields */
+/** A row of the catalogue (DEC-49): its check, the site that mints it, and the member's translation. @typedef {{ check: string, where: string, translation: string }} CheckRow */
+/** A code this module mints, one per row of `ACTION_PLAN_CHECKS`. @typedef {keyof typeof ACTION_PLAN_CHECKS} PlanCheckCode */
+/**
+ * A refusal this module mints (DEC-49): `ok` false, its code as `reason` and `code`, its row's `check` and
+ * `translation`, the site's `detail` sentence, and the fields its site adds beside them.
+ * @typedef {{ ok: false, reason: string, detail: string, code: string, check: string, translation: string,
+ *             readonly [field: string]: RefusalValue }} Refusal
+ */
+
+/** The site a row names: a function of index.mjs and its region. @param {string} fn @param {string} region @returns {string} */
 const at = (fn, region) => `src/action-plans/index.mjs ${fn} > ${region}`;
 
 /* R47 (T46; DEC-194, N913): the words of `words.json` (`docs/development/ux-substrate/screens/words.json`) this module
@@ -315,7 +332,8 @@ export const ACTION_PLAN_CHECKS = Object.freeze({
 });
 
 /** One constructor for every refusal minted here: `reason`, the site's own `detail` and keys, then `code`, `check` and
- *  `translation` from the row. */
+ *  `translation` from the row.
+ *  @param {PlanCheckCode} code @param {string} detail @param {RefusalFields | null} [extra] @returns {Refusal} */
 export function refusal(code, detail, extra) {
   const row = ACTION_PLAN_CHECKS[code];
   return { ok: false, reason: code, detail, ...(extra || {}), code, check: row.check, translation: row.translation };

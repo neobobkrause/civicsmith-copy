@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { standard, WORDS } from "./fixture.mjs";
 import { AI_USE_WORDS, LIMIT_FIELD_WORD } from "../../../src/ai-use/index.mjs";
 import { USE_KINDS } from "../../../src/ai-accounts/index.mjs";
+/** @import { UseRefusal, Barred } from "../../../src/ai-use/index.mjs" */
 
 const AT = "2026-10-09T12:00:00Z";
 const PLACEHOLDER = /\{[A-Za-z_]+\}/;
@@ -15,7 +16,27 @@ const MONTHS = ["january", "february", "march", "april", "may", "june", "july", 
 /* The uses with an AI path in T43, whose `ai.use.*` keys R13 required then (all nine since T44: `t44.test.mjs`). */
 const NAMED_USES = ["ask", "draft", "run", "standing", "explore", "transcribe"];
 
-/** Every key whose `en` differs between `held` and `file`, or that `file` lacks. */
+/* AI_USE_WORDS read by a computed key: its fixed keys seen as strings (a key it lacks reads undefined). */
+/** @type {{readonly [key: string]: string | undefined}} */
+const HELD = AI_USE_WORDS;
+/* A words.json sentence the file holds (each key read here is one the tests assert is held). */
+/** @param {string} key @returns {string} */
+const en = (key) => { const s = WORDS[key]; if (s === undefined) assert.fail(`${key} in words.json`); return s; };
+/* The answer a refusal is: asserts it is present and `ok` false (node:assert/strict's `equal` narrows the union). */
+/** @param {UseRefusal | {ok: true} | null} r @returns {UseRefusal} */
+const refused = (r) => { assert.ok(r); assert.equal(r.ok, false); return r; };
+/* Who may not act: asserts `ok` false. */
+/** @template {{ok: true}} T @param {Barred | T} r @returns {Barred} */
+const barred = (r) => { assert.equal(r.ok, false); return r; };
+/* The field a refusal names, as `r.field` reads it (only ai-use's own refusals declare one). */
+/** @param {Barred} r @returns {unknown} */
+const fieldOf = (r) => ("field" in r ? r.field : undefined);
+/* A refusal's sentence, read where it is used as a string. */
+/** @param {UseRefusal} r @returns {string} */
+const text = (r) => { if (r.translation === null) assert.fail(`${r.code} has a translation`); return r.translation; };
+
+/** Every key whose `en` differs between `held` and `file`, or that `file` lacks.
+ *  @param {{readonly [key: string]: string | undefined}} held @param {{readonly [key: string]: string | undefined}} file */
 const differences = (held, file) => Object.entries(held).filter(([k, en]) => typeof file[k] !== "string" || file[k] !== en)
   .map(([k]) => k);
 
@@ -31,13 +52,12 @@ test("R13 (T43) every AI_USE_WORDS entry equals its words.json en verbatim, ai.r
     ...MONTHS.map((m) => `date.month.${m}`), ...Object.values(LIMIT_FIELD_WORD),
     ...NAMED_USES.flatMap((u) => [`ai.use.${u}.name`, `ai.use.${u}.inline`])];
   for (const k of named) {
-    assert.equal(typeof AI_USE_WORDS[k], "string", `${k} held`);
+    assert.equal(typeof HELD[k], "string", `${k} held`);
     assert.equal(typeof WORDS[k], "string", `${k} in words.json`);
   }
   /* negative control: one character changed in any entry, held or file side, is found */
-  for (const k of Object.keys(AI_USE_WORDS)) {
-    const en = AI_USE_WORDS[k];
-    const changed = en.slice(0, -1) + (en.endsWith(".") ? "!" : ".");
+  for (const [k, held] of Object.entries(AI_USE_WORDS)) {
+    const changed = held.slice(0, -1) + (held.endsWith(".") ? "!" : ".");
     assert.deepEqual(differences({ ...AI_USE_WORDS, [k]: changed }, WORDS), [k], k);
     assert.deepEqual(differences(AI_USE_WORDS, { ...WORDS, [k]: changed }), [k], k);
   }
@@ -52,26 +72,29 @@ test("R3 (T43) a limit that cannot be judged (the counter unreadable, the use no
   w.u.aiLimitSet({ owner: "member:ann", scope: "overall", unit: "calls", period: "day", amount: 1, by: "ann" });
   w.count("member:ann", "ann", "ask");
   /* negative control: reached, it is judged */
-  const reached = w.u.useCheck({ owner: "member:ann", member: "ann", use: "ask", at: AT });
+  const reached = refused(w.u.useCheck({ owner: "member:ann", member: "ann", use: "ask", at: AT }));
   assert.deepEqual([reached.code, reached.scope, reached.unit, reached.period, reached.unjudged],
     ["AI_LIMIT_REACHED", "overall", "calls", "day", undefined]);
   assert.notEqual(reached.word, "ai.refused.limit.unjudged");
-  const unjudged = (r, whose) => {
+  /** @param {UseRefusal | null} answer @param {string} whose */
+  const unjudged = (answer, whose) => {
+    const r = refused(answer);
     assert.equal(r.code, "AI_LIMIT_REACHED");
     assert.equal(r.unjudged, true);
     for (const f of ["scope", "unit", "period"]) assert.equal(Object.prototype.hasOwnProperty.call(r, f), false, f);
     assert.equal(r.word, "ai.refused.limit.unjudged");
-    assert.equal(r.translation, WORDS["ai.refused.limit.unjudged"].replace("{whose}", WORDS[`ai.whose.${whose}`]));
-    assert.doesNotMatch(r.translation, PLACEHOLDER);
+    assert.equal(r.translation, en("ai.refused.limit.unjudged").replace("{whose}", en(`ai.whose.${whose}`)));
+    assert.doesNotMatch(text(r), PLACEHOLDER);
   };
   unjudged(w.u.useCheck({ owner: "project:P", member: "bob", use: "chat", at: AT }), "project");
   unjudged(w.u.useCheck({ owner: "nobody", member: "bob", use: "ask", at: AT }), "group");
   w.db.exec(`ALTER TABLE ai_usage RENAME TO ai_usage_away`);
   const r = w.u.useCheck({ owner: "member:ann", member: "ann", use: "ask", at: AT });
   unjudged(r, "own");
+  assert.ok(r);
   assert.equal(r.whose, "own");
   w.db.exec(`ALTER TABLE ai_usage_away RENAME TO ai_usage`);
-  assert.equal(w.u.useCheck({ owner: "member:ann", member: "ann", use: "ask", at: AT }).unjudged, undefined, "readable again, judged");
+  assert.equal(refused(w.u.useCheck({ owner: "member:ann", member: "ann", use: "ask", at: AT })).unjudged, undefined, "readable again, judged");
 });
 
 /* ===== R13: every fill by key ===== */
@@ -79,16 +102,17 @@ test("R3 (T43) a limit that cannot be judged (the counter unreadable, the use no
 test("R13 (T43) every fill is read by key: {use} from ai.use.<use>.inline (transcribe's included), {period} from ai.period.*, {when} from ai.when.day or ai.when.month with the next month from date.month.* for every month; a different period reads a different fill (negative control)", async () => {
   const w = await standard();
   assert.equal(w.a.accountUsesSet({ owner: "member:ann", switch: "explore", on: "yes", by: "ann" }).ok, true);
+  /** @param {string} use @param {string} period @param {string} start */
   const sentence = (use, period, start) => {
     const next = MONTHS[Number(start.slice(5, 7)) % 12];
-    const when = period === "day" ? WORDS["ai.when.day"] : WORDS["ai.when.month"].replace("{month}", WORDS[`date.month.${next}`]);
-    return WORDS["ai.refused.limit"].replace("{whose}", WORDS["ai.whose.own"]).replace("{period}", WORDS[`ai.period.${period}`])
-      .replace("{use}", WORDS[`ai.use.${use}.inline`]).replace("{when}", when);
+    const when = period === "day" ? en("ai.when.day") : en("ai.when.month").replace("{month}", en(`date.month.${next}`));
+    return en("ai.refused.limit").replace("{whose}", en("ai.whose.own")).replace("{period}", en(`ai.period.${period}`))
+      .replace("{use}", en(`ai.use.${use}.inline`)).replace("{when}", when);
   };
   for (const use of NAMED_USES) {
     w.u.aiLimitSet({ owner: "member:ann", scope: use, unit: "calls", period: "day", amount: 1, by: "ann" });
     w.count("member:ann", "ann", use);
-    const r = w.u.useCheck({ owner: "member:ann", member: "ann", use, at: AT });
+    const r = refused(w.u.useCheck({ owner: "member:ann", member: "ann", use, at: AT }));
     assert.deepEqual([r.scope, r.word], [use, "ai.refused.limit"], use);
     assert.equal(r.translation, sentence(use, "day", "2026-10-09"), use);
     w.u.aiLimitSet({ owner: "member:ann", scope: use, unit: "calls", period: "day", amount: null, by: "ann" });
@@ -97,15 +121,15 @@ test("R13 (T43) every fill is read by key: {use} from ai.use.<use>.inline (trans
   for (let m = 1; m <= 12; m++) {
     const at = `2027-${String(m).padStart(2, "0")}-15T12:00:00Z`;
     w.count("member:ann", "ann", "transcribe", { at });
-    const r = w.u.useCheck({ owner: "member:ann", member: "ann", use: "transcribe", at });
+    const r = refused(w.u.useCheck({ owner: "member:ann", member: "ann", use: "transcribe", at }));
     assert.equal(r.translation, sentence("transcribe", "month", at.slice(0, 10)), at);
-    assert.ok(r.translation.includes(`reading unclear pages is reached. It works again ${WORDS["ai.when.month"]
-      .replace("{month}", WORDS[`date.month.${MONTHS[m % 12]}`])}.`), at);
+    assert.ok(text(r).includes(`reading unclear pages is reached. It works again ${en("ai.when.month")
+      .replace("{month}", en(`date.month.${MONTHS[m % 12]}`))}.`), at);
   }
   /* negative control: the day's limit reads the day's fills, not the month's */
   w.u.aiLimitSet({ owner: "member:ann", scope: "transcribe", unit: "calls", period: "month", amount: null, by: "ann" });
   w.u.aiLimitSet({ owner: "member:ann", scope: "transcribe", unit: "calls", period: "day", amount: 1, by: "ann" });
-  assert.equal(w.u.useCheck({ owner: "member:ann", member: "ann", use: "transcribe", at: "2027-12-15T13:00:00Z" }).translation,
+  assert.equal(refused(w.u.useCheck({ owner: "member:ann", member: "ann", use: "transcribe", at: "2027-12-15T13:00:00Z" })).translation,
     sentence("transcribe", "day", "2027-12-15"));
 });
 
@@ -120,10 +144,11 @@ test("R13 (T43) {field} is read from ai.limitfield.<field> for every field AI_LI
     use: w.u.estimate({ owner: "group", use: "x", viewer: "admin" }),
     count: w.u.estimate({ owner: "group", use: "ask", count: 0, viewer: "admin" }),
   };
-  for (const [field, r] of Object.entries(invalid)) {
-    assert.deepEqual([r.code, r.field], ["AI_LIMIT_INVALID", field]);
-    assert.equal(r.translation, WORDS["ai.refused.limitinvalid"].replace("{field}", WORDS[`ai.limitfield.${field}`]), field);
-    assert.notEqual(r.translation, WORDS["ai.refused.limitinvalid"].replace("{field}", WORDS[`ai.limitfield.${field === "owner" ? "scope" : "owner"}`]));
+  for (const [field, answer] of Object.entries(invalid)) {
+    const r = barred(answer);
+    assert.deepEqual([r.code, fieldOf(r)], ["AI_LIMIT_INVALID", field]);
+    assert.equal(r.translation, en("ai.refused.limitinvalid").replace("{field}", en(`ai.limitfield.${field}`)), field);
+    assert.notEqual(r.translation, en("ai.refused.limitinvalid").replace("{field}", en(`ai.limitfield.${field === "owner" ? "scope" : "owner"}`)));
   }
 });
 
@@ -137,6 +162,6 @@ test("R2 (T43, Terms) a use is an ai-accounts.USE_KINDS entry, its R14's nine: e
     assert.equal(w.count("member:ann", "ann", use).ok, true, use);
     assert.equal(w.u.aiLimitSet({ owner: "member:ann", scope: use, unit: "calls", period: "day", amount: 5, by: "ann" }).ok, true, use);
   }
-  assert.equal(w.count("member:ann", "ann", "suggestions").code, "AI_RUN_CONSUME_INVALID", "a switch, not a use");
-  assert.equal(w.u.aiLimitSet({ owner: "member:ann", scope: "suggestions", unit: "calls", period: "day", amount: 5, by: "ann" }).field, "scope");
+  assert.equal(refused(w.count("member:ann", "ann", "suggestions")).code, "AI_RUN_CONSUME_INVALID", "a switch, not a use");
+  assert.equal(fieldOf(barred(w.u.aiLimitSet({ owner: "member:ann", scope: "suggestions", unit: "calls", period: "day", amount: 5, by: "ann" }))), "scope");
 });

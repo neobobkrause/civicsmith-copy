@@ -9,7 +9,18 @@ import { memberTieLines } from "../../../src/case-grammar/index.mjs";
 import * as PUB from "../../../src/publication/index.mjs";
 
 const F = "INQ-2026-0001", CASE = "CASE-2026-0001", CASE2 = "CASE-2026-0002";
-const docOf = (w, c = CASE, e = 1) => w.row(`SELECT doc_sha, text, sig_armored FROM case_documents WHERE case_id=? AND edition=?`, c, e);
+/** @import { FixtureRow, FixtureStorage, RosterRow } from "./fixture.mjs" */
+/** @import { Publication } from "../../../src/publication/index.mjs" */
+/** @import { RecordCore } from "../../../src/record-core/index.mjs" */
+/** A case's member, as a test names it. @typedef {{target: string, version_sha: string | null}} Role */
+/** @param {FixtureRow | null} row @returns {FixtureRow} the row; a TypeError where none was read */
+const got = (row) => { if (row === null) throw new TypeError("no row was read"); return row; };
+/** @param {FixtureRow} row @returns {string} its `text`, which the test requires */
+const textOf = (row) => { const t = row.text; assert.ok(typeof t === "string"); return t; };
+/** @param {object} r @returns {unknown} its reason */
+const reasonOf = (r) => ("reason" in r ? r.reason : undefined);
+/** @param {{row: (q: string, ...a: unknown[]) => FixtureRow | null}} w @param {string} [c] @param {number} [e] */
+const docOf = (w, c = CASE, e = 1) => got(w.row(`SELECT doc_sha, text, sig_armored FROM case_documents WHERE case_id=? AND edition=?`, c, e));
 
 function base() {
   const w = world();
@@ -23,13 +34,21 @@ function base() {
 /* publish-schedule R8's registration, played: `waiting` the case editions it holds waiting (`<case>#<edition>` → the
    instant signed), `signers` who signed and delivered each (`<case>#<edition>` → {signer, delivered_by}), every call
    kept with whether a transaction was open when it was made. */
+/** @param {{st: FixtureStorage}} w @param {{[edition: string]: string}} [waiting]
+ *  @param {{[edition: string]: {signer: string, delivered_by: string}}} [signers] */
 function source(w, waiting = {}, signers = {}) {
+  /** @type {unknown[][]} */
   const calls = [];
-  const open = () => w.st.db.isTransaction;
+  /* node:sqlite's isTransaction, which the host's stated types (the pinned @types/node) do not yet name */
+  const open = () => { const db = w.st.db; return "isTransaction" in db ? db.isTransaction : undefined; };
+  /** @param {string} c @param {number} e */
   const held = (c, e) => Object.hasOwn(waiting, `${c}#${e}`);
   return { calls, waiting, signers,
+    /** @param {string} c @param {number} e */
     isWaiting(c, e) { calls.push(["isWaiting", c, e, open()]); return held(c, e); },
+    /** @param {string} c @param {number} e */
     signedAtOf(c, e) { calls.push(["signedAtOf", c, e, open()]); return waiting[`${c}#${e}`] ?? null; },
+    /** @param {string} c @param {number} e */
     signerOf(c, e) { calls.push(["signerOf", c, e, open()]); return held(c, e) ? signers[`${c}#${e}`] ?? null : null; } };
 }
 
@@ -39,14 +58,14 @@ test("R77 registerWaitingEditions takes the source (isWaiting, signedAtOf, signe
   const { w, proj, roles, roster } = base();
   assert.deepEqual(w.p.waitingSource(), { registered: false, module: null });
   const doors = { isWaiting() {}, signedAtOf() {}, signerOf() {} };
-  const without = (d) => Object.fromEntries(Object.entries(doors).filter(([k]) => k !== d));
+  const without = (/** @type {string} */ d) => Object.fromEntries(Object.entries(doors).filter(([k]) => k !== d));
   for (const bad of [null, {}, without("isWaiting"), without("signedAtOf"), without("signerOf"), { ...doors, isWaiting: 1 }, "x"])
-    assert.equal(w.p.registerWaitingEditions("publish-schedule", bad).reason, "PROVIDER_MALFORMED", JSON.stringify(bad));
-  assert.equal(w.p.registerWaitingEditions({ isWaiting() {} }).reason, "PROVIDER_MALFORMED", "the one-argument form");
+    assert.equal(reasonOf(w.p.registerWaitingEditions("publish-schedule", bad)), "PROVIDER_MALFORMED", JSON.stringify(bad));
+  assert.equal(reasonOf(w.p.registerWaitingEditions({ isWaiting() {} })), "PROVIDER_MALFORMED", "the one-argument form");
   assert.deepEqual(w.p.waitingSource(), { registered: false, module: null }, "nothing registered");
   /* none registered: today's behaviour of a store holding no waiting edition */
   w.prepare(CASE, 1, { project: proj, roles });
-  const again = w.p.storeCaseDocument({ case: CASE, edition: 1, text: docOf(w).text + "\nchanged", author: V("olive") });
+  const again = w.p.storeCaseDocument({ case: CASE, edition: 1, text: textOf(docOf(w)) + "\nchanged", author: V("olive") });
   assert.equal(again.stored, true, "an unsigned preparation is replaced: none waits");
   assert.equal(w.signCase(CASE, 1, { project: proj, roster, at: "2026-09-28T03:00:00Z" }).ok, true);
   assert.deepEqual(w.row(`SELECT signed_at, published_at FROM published_cases WHERE case_id=?`, CASE),
@@ -55,7 +74,7 @@ test("R77 registerWaitingEditions takes the source (isWaiting, signedAtOf, signe
   const s = source(w);
   assert.deepEqual(w.p.registerWaitingEditions("publish-schedule", s), { ok: true, module: "publish-schedule" });
   const dup = w.p.registerWaitingEditions({ module: "other", isWaiting: () => true, signedAtOf: () => null, signerOf: () => null });
-  assert.deepEqual([dup.ok, dup.reason, dup.module], [false, "PROVIDER_DECLARED", "publish-schedule"]);
+  assert.deepEqual([dup.ok, reasonOf(dup), "module" in dup ? dup.module : undefined], [false, "PROVIDER_DECLARED", "publish-schedule"]);
   assert.deepEqual(w.p.waitingSource(), { registered: true, module: "publish-schedule" });
   const w2 = base().w;
   assert.deepEqual(w2.p.registerWaitingEditions({ module: "publish-schedule", ...source(w2) }), { ok: true, module: "publish-schedule" });
@@ -71,7 +90,7 @@ test("R77 (N823, K2438) publishing at a set time is publish-schedule's: this mod
   assert.equal(w.row(`SELECT name FROM sqlite_master WHERE name='scheduled_editions'`), null, "no table of publish-schedule's");
   /* with no such table, R21 stores and replaces and R70's commit answers its own instant */
   w.prepare(CASE, 1, { project: proj, roles });
-  assert.equal(w.p.storeCaseDocument({ case: CASE, edition: 1, text: docOf(w).text + "\nchanged", author: V("olive") }).stored, true);
+  assert.equal(w.p.storeCaseDocument({ case: CASE, edition: 1, text: textOf(docOf(w)) + "\nchanged", author: V("olive") }).stored, true);
   assert.equal(w.signCase(CASE, 1, { project: proj, roster }).ok, true);
   assert.deepEqual(w.row(`SELECT signed_at, published_at FROM published_cases WHERE case_id=?`, CASE), { signed_at: NOW, published_at: NOW });
   /* the control: the seam itself is this module's */
@@ -87,20 +106,21 @@ test("R21 R77 a document the source answers waiting counts as signed: neither st
   const s = source(w, { [`${CASE}#1`]: NOW });
   w.p.registerWaitingEditions("publish-schedule", s);
   const held = docOf(w), before = w.snapshot();
-  const st = w.record.transact(() => w.p.storeCaseDocument({ case: CASE, edition: 1, text: held.text + "\nchanged", author: V("olive") }));
+  const st = w.record.transact(() => w.p.storeCaseDocument({ case: CASE, edition: 1, text: textOf(held) + "\nchanged", author: V("olive") }));
   assert.deepEqual([st.ok, st.stored, st.doc_sha], [true, false, held.doc_sha], "answers what the store holds");
   const a = w.record.transact(() => w.p.reauthorSection({ case: CASE, edition: 1, docSha: held.doc_sha, section: "acknowledgements",
                                                          lines: { frontmatter: [], body: [] } }));
   assert.deepEqual([a.ok, a.reauthored, a.doc_sha], [true, false, held.doc_sha]);
+  assert.ok("why" in a);
   assert.match(a.why, /waits to be published/);
   assert.deepEqual(w.snapshot(), before, "nothing written");
   assert.ok(s.calls.length >= 2 && s.calls.every(([door, c, e, open]) => door === "isWaiting" && c === CASE && e === 1 && open),
             "asked of this case edition, synchronously, inside the caller's transaction");
   /* negative controls: another edition, which the source does not hold, is replaced; and this one once it no longer waits
      (publish-schedule R3's cancel) */
-  assert.equal(w.p.storeCaseDocument({ case: CASE2, edition: 1, text: docOf(w, CASE2).text + "\nchanged", author: V("olive") }).stored, true);
+  assert.equal(w.p.storeCaseDocument({ case: CASE2, edition: 1, text: textOf(docOf(w, CASE2)) + "\nchanged", author: V("olive") }).stored, true);
   delete s.waiting[`${CASE}#1`];
-  assert.equal(w.p.storeCaseDocument({ case: CASE, edition: 1, text: held.text + "\nchanged", author: V("olive") }).stored, true,
+  assert.equal(w.p.storeCaseDocument({ case: CASE, edition: 1, text: textOf(held) + "\nchanged", author: V("olive") }).stored, true,
                "a preparation again");
   assert.equal(docOf(w).sig_armored, null);
 });
@@ -115,9 +135,12 @@ test("R70 R77 at the commit signed_at is the source's signedAtOf for an edition 
   /* publish-schedule's publisher commits a due edition while it still waits (its R2) */
   assert.equal(w.signCase(CASE2, 1, { project: proj, roster, at: "2026-10-01T12:00:05Z" }).ok, true);
   assert.ok(s.calls.some(([door, c, e, open]) => door === "signedAtOf" && c === CASE2 && e === 1 && open), "asked inside the commit");
-  const d2 = w.p.caseEditionState(CASE2, 1).document;
+  const state = w.p.caseEditionState(CASE2, 1);
+  assert.ok(state !== null && state.document !== null);
+  const d2 = state.document;
   assert.deepEqual([d2.signed_at, d2.published_at], ["2026-09-28T01:30:00Z", "2026-10-01T12:00:05Z"]);
   const r2 = w.p.caseDocument(CASE2, 1, null);
+  assert.ok("signed_at" in r2);
   assert.deepEqual([r2.signed_at, r2.published_at], ["2026-09-28T01:30:00Z", "2026-10-01T12:00:05Z"]);
   /* negative control: an edition published at signing, which the source answers null for: one instant */
   assert.equal(w.signCase(CASE, 1, { project: proj, roster, at: "2026-09-28T02:00:00Z" }).ok, true);
@@ -130,6 +153,9 @@ test("R70 R77 at the commit signed_at is the source's signedAtOf for an edition 
 
 /* A case document with the rows that carry a handle: `attest` a member's `material_attestations:` row ({by, level}),
    `ties` `member_ties:` rows ({shown, level}), `attributions` `observation_attributions:` rows ({shown, level}). */
+/** @param {string} caseId @param {number} edition @param {string} proj @param {Role[]} roles
+ *  @param {{attest?: Array<{by: string, level: string}>, ties?: Array<{shown: string, level: string}>,
+ *           attributions?: Array<{shown: string, level: string}> | null}} [options] */
 function docWith(caseId, edition, proj, roles, { attest = [], ties = [], attributions = null } = {}) {
   const text = caseDoc(caseId, edition, { project: proj, roles,
     attestations: attest.map((a) => ({ ref: "INFO-2026-0009-x", by_kind: "member", by: a.by, level: a.level, at: NOW, signature: SIG(5), recorded_in: null })),
@@ -139,8 +165,11 @@ function docWith(caseId, edition, proj, roles, { attest = [], ties = [], attribu
   const i = text.indexOf("\n---\n", 4);
   return `${text.slice(0, i)}\n${lines.join("\n")}${text.slice(i)}`;
 }
+/** @param {{p: Publication}} w @param {string} caseId @param {number} edition @param {string} text @param {string} [author] */
 const store = (w, caseId, edition, text, author = "olive") =>
   assert.equal(w.p.storeCaseDocument({ case: caseId, edition, text, author: V(author), at: NOW }).ok, true);
+/** @param {{record: RecordCore, p: Publication}} w @param {string} proj @param {RosterRow[]} roster @param {string} caseId
+ *  @param {{signer?: string, deliveredBy?: string, at?: string}} [options] */
 const commit = (w, proj, roster, caseId, { signer = "olive", deliveredBy = V(signer), at = NOW } = {}) =>
   w.record.transact(() => w.p.commitCaseEdition({ case: caseId, edition: 1, project: proj, scope: "The question.", roster,
     sigArmored: SIG(1), attestorKey: KEY, attestorMember: signer, gateVersion: "plane-gate/test", deliveredBy, at }));
@@ -209,7 +238,7 @@ test("R76 at start it is registered once with membership.registerHandleGuard (it
   const { w, proj, roles, roster } = base();
   assert.deepEqual(w.p.handleGuard, { ok: true, module: "publication" }, "registered at start");
   const dup = w.membership.registerHandleGuard("other", () => null);
-  assert.deepEqual([dup.ok, dup.reason, dup.module], [false, "LISTENER_DECLARED", "publication"], "the slot is this module's");
+  assert.deepEqual([dup.ok, reasonOf(dup), "module" in dup ? dup.module : undefined], [false, "LISTENER_DECLARED", "publication"], "the slot is this module's");
   store(w, CASE, 1, docWith(CASE, 1, proj, roles), "cy");
   assert.equal(commit(w, proj, roster, CASE, { signer: "olive" }).ok, true);
   /* the control: the fact the guard answers stands, olive's work in a published case and gus's in none */
@@ -218,7 +247,7 @@ test("R76 at start it is registered once with membership.registerHandleGuard (it
   const before = w.snapshot();
   const fixed = w.membership.handleChange({ handle: "olive-new", by: "olive" });
   const none = w.membership.handleChange({ handle: "gus-new", by: "gus" });
-  for (const [who, a] of [["olive", fixed], ["gus", none]]) {
+  for (const { who, a } of [{ who: "olive", a: fixed }, { who: "gus", a: none }]) {
     assert.deepEqual([a.ok, a.reason, a.code], [false, "HANDLE_FIXED", "HANDLE_FIXED"], who);
     assert.equal("case" in a || "edition" in a, false, `${who}: no case is named`);
   }

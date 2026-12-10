@@ -12,6 +12,7 @@ import { QueueProducers } from "../../../src/queue-producers/index.mjs";
 /* R1's seventeen, N345's two duties among them (DEC-85's unseen one included), N375's self-registered key, the Action
    layer's three (K608, K614), the litigation hold (K899 (7)), K921's review request and local fact, the unchosen
    credit level (queue-producers R23, DEC-102 item 3) and the docket's core item (queue-producers R30, DEC-116 item 2). */
+/** @type {ReadonlyArray<keyof typeof QUEUE_OBLIGATION_KINDS>} */
 const OBLIGATION = ["authority-undetermined", "bias-debt", "endorsement-owed", "expertise-confirmation-owed",
   "membership-request", "project-owners-inactive", "contradiction-duty", "contradiction-duty-unseen",
   "signer-self-registered", "plan-checkpoint-due", "escalation-stage-proposed", "action-reminder", "litigation-hold",
@@ -33,6 +34,7 @@ const OBLIGATION = ["authority-undetermined", "bias-debt", "endorsement-owed", "
 /* R1's twenty-nine, `cardinality_exceeded` (N107, K209), `newer-capture-affects-reference` (N172), N345's five, the two
    docket kinds (queue-producers R31, DEC-116 items 3, 7) and the released hold (queue-producers R29, DEC-113) among
    them. */
+/** @type {ReadonlyArray<keyof typeof QUEUE_FINDING_KINDS>} */
 const FINDING = ["missing_predecessor", "overdue_successor", "temporal-expectation-due", "source-modified",
   "source-removed", "duplicate-document", "link-verdict-changed", "reused-asset-changed", "assistant-surfaced-focus",
   "grade-improvable", "objective-gap", "measure-decay", "export-performed", "audit-finding", "register-unbacked",
@@ -65,31 +67,37 @@ const FINDING = ["missing_predecessor", "overdue_successor", "temporal-expectati
 /* observation-log's twenty (R5): its twelve, the five sweep kinds (link-sweep R11, queue-producers R26) and the three
    notice kinds (network-notices R12, R13, queue-producers R27) its R33 added in T23 (K1099); and the overdue action
    clock (K611). */
+/** @type {ReadonlyArray<keyof typeof CONDITION_KINDS>} */
 const SWEEP_CONDITION = ["sweep-held-backlog", "sweep-yield-anomaly", "sweep-seed-unreachable",
   "sweep-redirect-out-of-scope", "sweep-silent"];
+/** @type {ReadonlyArray<keyof typeof CONDITION_KINDS>} */
 const NOTICE_CONDITION = ["notice-attestation-missed", "notice-lapse-near", "notice-project-closed"];
+/** @type {ReadonlyArray<keyof typeof CONDITION_KINDS>} */
 const LOOK_CONDITION = ["monitoring-recheck-due", "archive-fallback-eligible", "capture-session-ttl-expiring",
   "source-unreachable-governed", "capture-completed-unattended", "partial-capture-outstanding", "text-undetermined",
   "client-rendered-shell", "invitation-spent-or-expired", "governor-holding-host", "runtime-ceiling-reached",
   "render-deferred", ...SWEEP_CONDITION, ...NOTICE_CONDITION];
 /* Beside them, the conditions no look carries: the overdue action clock (K611) and the unreadable followed docket
    (queue-producers R35, T31; the reading J1 asks BOB to fold into R5). */
+/** @type {ReadonlyArray<keyof typeof QUEUE_CONDITION_KINDS>} */
 const QUEUE_ONLY_CONDITION = ["action-clock-overdue", "cited-docket-unreadable",
   /* T51 fix round 7 (G61): queue-producers R37 (a waiting scheduled edition), R38 (an arrived place profile) and
      action-producers R25 (a request approved and left unsent) */
   "edition-scheduled", "place-profile-arrived", "request-unsent"];
 const CONDITION = [...LOOK_CONDITION, ...QUEUE_ONLY_CONDITION];
 /* What each of the eight says, as R1 states it: the sentence is observation-log's, and it says this. */
-const NEW_CONDITION_SAYS = {
-  "sweep-held-backlog": /sweep is held: its backlog .* is at or over its ceiling, so it does not run/,
-  "sweep-yield-anomaly": /sweep's last run .* filed far more than, or nothing against, the median of its recent runs/,
-  "sweep-seed-unreachable": /seed of a monitoring sweep failed on the sweep's last run/,
-  "sweep-redirect-out-of-scope": /sweep's last run met a redirect to an address outside the sweep's scope/,
-  "sweep-silent": /sweep is silent: its last four runs each filed nothing/,
-  "notice-attestation-missed": /monthly attestation of a project's working-on notice was missed for want of an instance key/,
-  "notice-lapse-near": /working-on notice will lapse within 7 days/,
-  "notice-project-closed": /project closed while its working-on notice was open/,
-};
+/** @type {ReadonlyArray<[keyof typeof CONDITION_KINDS, RegExp]>} */
+const NEW_CONDITION_SAYS = [
+  ["sweep-held-backlog", /sweep is held: its backlog .* is at or over its ceiling, so it does not run/],
+  ["sweep-yield-anomaly", /sweep's last run .* filed far more than, or nothing against, the median of its recent runs/],
+  ["sweep-seed-unreachable", /seed of a monitoring sweep failed on the sweep's last run/],
+  ["sweep-redirect-out-of-scope", /sweep's last run met a redirect to an address outside the sweep's scope/],
+  ["sweep-silent", /sweep is silent: its last four runs each filed nothing/],
+  ["notice-attestation-missed", /monthly attestation of a project's working-on notice was missed for want of an instance key/],
+  ["notice-lapse-near", /working-on notice will lapse within 7 days/],
+  ["notice-project-closed", /project closed while its working-on notice was open/]
+];
+/** @param {readonly string[]} a @returns {string[]} */
 const sorted = (a) => [...a].sort();
 
 test("R1: every catalogued kind answers its class, anything else null, and every kind has its sentence", () => {
@@ -103,8 +111,10 @@ test("R1: every catalogued kind answers its class, anything else null, and every
   for (const v of [undefined, null, "", 7, {}, [], true, "no-such-kind", "N-1", "FINDING", "toString", "__proto__",
                    "hasOwnProperty", " bias-debt", "BIAS-DEBT"])
     assert.equal(classOfKind(v), null, String(v));
-  for (const vocab of [QUEUE_OBLIGATION_KINDS, QUEUE_FINDING_KINDS, QUEUE_CONDITION_KINDS])
-    for (const [k, s] of Object.entries(vocab)) assert.ok(typeof s === "string" && s.trim().length > 0, k);
+  // every kind of the three, which are exactly the lists above, has its sentence
+  for (const k of OBLIGATION) { const s = QUEUE_OBLIGATION_KINDS[k]; assert.ok(typeof s === "string" && s.trim().length > 0, k); }
+  for (const k of FINDING) { const s = QUEUE_FINDING_KINDS[k]; assert.ok(typeof s === "string" && s.trim().length > 0, k); }
+  for (const k of CONDITION) { const s = QUEUE_CONDITION_KINDS[k]; assert.ok(typeof s === "string" && s.trim().length > 0, k); }
   // N375: the self-registered key is an OBLIGATION whose sentence says what happened and what may be done
   assert.match(QUEUE_OBLIGATION_KINDS["signer-self-registered"], /registered their own signing key; you may revoke it/);
   // the Action layer's kinds (K608, K611, K614): each sentence says what came and what a member does about it
@@ -134,7 +144,7 @@ test("R1: every catalogued kind answers its class, anything else null, and every
   assert.match(QUEUE_OBLIGATION_KINDS["attribution-unchosen"], /a case edition being prepared reaches an observation you authored and you have chosen no credit level for it; choose one/);
   assert.match(QUEUE_CONDITION_KINDS["action-clock-overdue"], /deadline on one of the team's actions passed while its entry is still pending/);
   // T23 (K1099): the five sweep kinds and the three notice kinds are CONDITIONs, each with observation-log's sentence
-  for (const [k, says] of Object.entries(NEW_CONDITION_SAYS)) {
+  for (const [k, says] of NEW_CONDITION_SAYS) {
     assert.equal(classOfKind(k), "CONDITION", k);
     assert.equal(QUEUE_CONDITION_KINDS[k], CONDITION_KINDS[k], k);
     assert.match(QUEUE_CONDITION_KINDS[k], says, k);
@@ -145,13 +155,14 @@ test("R1: every catalogued kind answers its class, anything else null, and every
                    "CONDITION::sweep-silent"])
     assert.equal(classOfKind(v), null, v);
   // T36 (notice-producers R12–R15): the four security and policy kinds are FINDINGs, each with R1's sentence, naming no one
-  const T36_SAYS = {
-    "security-level-high": /the team's security level became High: an unusual run of refused attempts, or something got through; counts only, naming no one/,
-    "policy-changed-noticed": /a policy the team follows changed at its address without an announced amendment; review it/,
-    "scan-found": /a file you can see was held after a scanner found something in it; its safe view stays open/,
-    "security-tool-off": /one of the team's security tools was switched off because it did not confirm its private mode/,
-  };
-  for (const [k, says] of Object.entries(T36_SAYS)) {
+  /** @type {ReadonlyArray<[keyof typeof QUEUE_FINDING_KINDS, RegExp]>} */
+  const T36_SAYS = [
+    ["security-level-high", /the team's security level became High: an unusual run of refused attempts, or something got through; counts only, naming no one/],
+    ["policy-changed-noticed", /a policy the team follows changed at its address without an announced amendment; review it/],
+    ["scan-found", /a file you can see was held after a scanner found something in it; its safe view stays open/],
+    ["security-tool-off", /one of the team's security tools was switched off because it did not confirm its private mode/]
+  ];
+  for (const [k, says] of T36_SAYS) {
     assert.equal(classOfKind(k), "FINDING", k);
     assert.match(QUEUE_FINDING_KINDS[k], says, k);
     assert.equal(catalogueIdOf(k), null, k);
@@ -181,6 +192,7 @@ test("R3: itemClassOf reads FINDING:: and CONDITION:: ids with a non-blank rest,
 });
 
 test("R4: suppressedBy names the first muted ancestor holding the kind, with no wildcard; the item form and the codec", () => {
+  /** @param {string} kind @param {readonly string[]} ids @param {string} [cls] */
   const item = (kind, ids, cls = "CONDITION") => ({ id: `${cls}::${kind}::1`, class: cls, kind,
     case: { ancestors: ids.map((id) => ({ id })) } });
   const mutes = new Map([["INQ-1", new Set(["governor-holding-host"])], ["PRJ-1", new Set(["governor-holding-host", "render-deferred"])]]);
@@ -192,7 +204,7 @@ test("R4: suppressedBy names the first muted ancestor holding the kind, with no 
   assert.equal(suppressedBy(item("governor-holding-host", ["PRJ-9"]), mutes), null);
   assert.equal(suppressedBy(item("governor-holding-host", []), mutes), null);
   assert.equal(suppressedBy({ kind: "governor-holding-host" }, mutes), null);
-  assert.equal(suppressedBy(item("governor-holding-host", ["INQ-1"]), new Map()), null);
+  assert.equal(suppressedBy(item("governor-holding-host", ["INQ-1"]), new Map([])), null);
   assert.equal(suppressedBy(null, mutes), null);
   assert.equal(suppressedBy(item("", ["INQ-1"]), new Map([["INQ-1", new Set([""])]])), null);
   // the item form: only a CONDITION or FINDING whose id is in the set
@@ -212,13 +224,13 @@ test("R4: suppressedBy names the first muted ancestor holding the kind, with no 
   assert.deepEqual(parseMutedKinds(""), []);
   assert.deepEqual(parseMutedKinds(null), []);
   for (const kinds of [["render-deferred"], CONDITION, ["x", "y"]])
-    assert.deepEqual(parseMutedKinds(serializeMutedKinds(kinds)), sorted(new Set(kinds)));
+    assert.deepEqual(parseMutedKinds(serializeMutedKinds(kinds)), sorted([...new Set(kinds)]));
 });
 
 test("R5: the condition kinds are observation-log's vocabulary with action-clock-overdue and cited-docket-unreadable, re-exported as QUEUE_CONDITION_KINDS", () => {
   assert.deepEqual(sorted(Object.keys(CONDITION_KINDS)), sorted(LOOK_CONDITION));
   // every one of observation-log's, with its own sentence, and action-clock-overdue beside them; nothing else
-  for (const [k, s] of Object.entries(CONDITION_KINDS)) assert.equal(QUEUE_CONDITION_KINDS[k], s, k);
+  for (const k of LOOK_CONDITION) assert.equal(QUEUE_CONDITION_KINDS[k], CONDITION_KINDS[k], k);
   assert.deepEqual(sorted(Object.keys(QUEUE_CONDITION_KINDS)), sorted([...Object.keys(CONDITION_KINDS), ...QUEUE_ONLY_CONDITION]));
   assert.equal(Object.keys(QUEUE_CONDITION_KINDS).length, 25);
   // T23 (K1099): the eight new kinds are among them, each with observation-log's own sentence
@@ -228,7 +240,7 @@ test("R5: the condition kinds are observation-log's vocabulary with action-clock
   }
   // negative control: a kind outside observation-log's vocabulary, other than action-clock-overdue, is not carried
   for (const k of Object.keys(QUEUE_CONDITION_KINDS))
-    assert.ok(k in CONDITION_KINDS || QUEUE_ONLY_CONDITION.includes(k), k);
+    assert.ok(k in CONDITION_KINDS || QUEUE_ONLY_CONDITION.some((q) => q === k), k);
   for (const v of ["sweep-unknown", "notice-posted", "bias-debt", "export-performed"]) {
     assert.ok(!(v in QUEUE_CONDITION_KINDS), v);
     assert.notEqual(classOfKind(v), "CONDITION", v);
@@ -242,15 +254,29 @@ test("R5: the condition kinds are observation-log's vocabulary with action-clock
    themselves and the catalogue's lists with themselves; nothing held one against the other, so a member who ran an ingest
    had her whole Queue refused `NO_SUCH_KIND` (R11) on a kind the catalogue did not know. */
 test("R1 (G61): every kind notice-producers and queue-producers mint is named by the catalogue, in the class the producer mints it", () => {
-  const minted = { ...NOTICE_KINDS };
-  for (const [cls, kind] of Object.values(QueueProducers.SCHEDULED_KINDS)) minted[kind] = cls;
+  /* notice-producers' whole table, every kind it mints, held to its keys below */
+  /** @type {ReadonlyArray<keyof typeof NOTICE_KINDS>} */
+  const NOTICED = ["interest-check-noticed", "money-detector-noticed", "standing-answer", "temporal-expectation-due",
+    "inquiry-recheck-due", "security-level-high", "policy-changed-noticed", "scan-found", "security-tool-off",
+    "explore-ask", "ai-limit-reached", "project-account-suspended", "question-find", "step-later-found", "step-date-due",
+    "step-reminder", "milestone-overdue", "milestone-reminder", "project-quiet", "step-cost-shared", "step-cost-message",
+    "review-comment-left-out", "watched-changed", "fetch-done", "ingest-done", "ingest-stopped", "reading-ended"];
+  assert.deepEqual(sorted(Object.keys(NOTICE_KINDS)), sorted(NOTICED));
+  /** @type {Map<string, string>} */
+  const minted = new Map([]);
+  for (const k of NOTICED) minted.set(k, NOTICE_KINDS[k]);
+  const scheduled = QueueProducers.SCHEDULED_KINDS;
+  for (const [cls, kind] of [scheduled.waiting, scheduled.published, scheduled.stopped])
+    if (cls !== undefined && kind !== undefined) minted.set(kind, cls);
+  /** @type {ReadonlyArray<keyof typeof QUEUE_FINDING_KINDS>} */
+  const BACKGROUND = ["ingest-done", "ingest-stopped", "fetch-done"];
   // the three the walker's ingest and fetch minted (B.md:22), and the others found beside them
-  for (const k of ["ingest-done", "ingest-stopped", "fetch-done"]) assert.ok(k in minted, `${k} is minted`);
-  for (const [kind, cls] of Object.entries(minted)) assert.equal(classOfKind(kind), cls, kind);
-  const missing = Object.keys(minted).filter((k) => classOfKind(k) === null);
+  for (const k of BACKGROUND) assert.ok(minted.has(k), `${k} is minted`);
+  for (const [kind, cls] of minted) assert.equal(classOfKind(kind), cls, kind);
+  const missing = [...minted.keys()].filter((k) => classOfKind(k) === null);
   assert.deepEqual(missing, []);
   // the two ingest notices and the fetch notice are FINDINGs a recipient disposes of (never muted as an OBLIGATION)
-  for (const k of ["ingest-done", "ingest-stopped", "fetch-done"]) {
+  for (const k of BACKGROUND) {
     assert.equal(classOfKind(k), "FINDING", k);
     assert.ok(QUEUE_FINDING_KINDS[k].trim().length > 0, k);
   }

@@ -13,10 +13,49 @@
 
 import { word, localize } from "../setup-words/index.mjs";
 
+/** A catalogue row (DEC-49): the check's number, where it is made, and its translation.
+ *  @typedef {{check: string, where: string, translation: string}} HypothesesCheckRow */
+/** Every code this module answers. @typedef {"NO_SUCH_BUNDLE" | "NOT_AN_INQUIRY" | "MACHINE_CANNOT_HYPOTHESISE" | "UNKNOWN_HYPOTHESIS_KIND" | "HYPOTHESIS_NO_STATEMENT" | "BAD_ABOUT" | "HYPOTHESIS_NO_REASON" | "NO_SUCH_HYPOTHESIS" | "HYPOTHESIS_WITHDRAWN" | "HYPOTHESIS_NOT_A_LEG" | "LEAD_NOT_A_LEG" | "LEG_NOT_REDERIVED" | "MACHINE_CANNOT_NOTE" | "NOTE_NO_TEXT" | "NOTE_TOO_LONG" | "NO_SUCH_NOTE" | "NOTE_TURN_UNKNOWN" | "NOTE_TURN_NOT_MADE" | "NOTE_TOO_LONG_FOR_HUNCH" | "PROPOSAL_NO_HOW" | "PROPOSAL_NO_RATE" | "HYPOTHESIS_PROPOSAL_NO_RUN" | "NO_SUCH_HYPOTHESIS_PROPOSAL" | "PROPOSAL_NOT_OPEN" | "PROPOSAL_FORM_UNKNOWN" | "PROPOSAL_NO_REASON" | "NO_SUCH_SHARE" | "NARRATIVE_NOT_A_LEG"} HypothesesCode */
+/**
+ * The module's rows, one for each code.
+ * @typedef {Object} HypothesesChecks
+ * @property {HypothesesCheckRow} NO_SUCH_BUNDLE
+ * @property {HypothesesCheckRow} NOT_AN_INQUIRY
+ * @property {HypothesesCheckRow} MACHINE_CANNOT_HYPOTHESISE
+ * @property {HypothesesCheckRow} UNKNOWN_HYPOTHESIS_KIND
+ * @property {HypothesesCheckRow} HYPOTHESIS_NO_STATEMENT
+ * @property {HypothesesCheckRow} BAD_ABOUT
+ * @property {HypothesesCheckRow} HYPOTHESIS_NO_REASON
+ * @property {HypothesesCheckRow} NO_SUCH_HYPOTHESIS
+ * @property {HypothesesCheckRow} HYPOTHESIS_WITHDRAWN
+ * @property {HypothesesCheckRow} HYPOTHESIS_NOT_A_LEG
+ * @property {HypothesesCheckRow} LEAD_NOT_A_LEG
+ * @property {HypothesesCheckRow} LEG_NOT_REDERIVED
+ * @property {HypothesesCheckRow} MACHINE_CANNOT_NOTE
+ * @property {HypothesesCheckRow} NOTE_NO_TEXT
+ * @property {HypothesesCheckRow} NOTE_TOO_LONG
+ * @property {HypothesesCheckRow} NO_SUCH_NOTE
+ * @property {HypothesesCheckRow} NOTE_TURN_UNKNOWN
+ * @property {HypothesesCheckRow} NOTE_TURN_NOT_MADE
+ * @property {HypothesesCheckRow} NOTE_TOO_LONG_FOR_HUNCH
+ * @property {HypothesesCheckRow} PROPOSAL_NO_HOW
+ * @property {HypothesesCheckRow} PROPOSAL_NO_RATE
+ * @property {HypothesesCheckRow} HYPOTHESIS_PROPOSAL_NO_RUN
+ * @property {HypothesesCheckRow} NO_SUCH_HYPOTHESIS_PROPOSAL
+ * @property {HypothesesCheckRow} PROPOSAL_NOT_OPEN
+ * @property {HypothesesCheckRow} PROPOSAL_FORM_UNKNOWN
+ * @property {HypothesesCheckRow} PROPOSAL_NO_REASON
+ * @property {HypothesesCheckRow} NO_SUCH_SHARE
+ * @property {HypothesesCheckRow} NARRATIVE_NOT_A_LEG
+ */
+
+/** @param {string} fn @returns {string} */
 const act = (fn) => `src/hypotheses/index.mjs ${fn}`;
+/** @param {...string} fns @returns {string} */
 const acts = (...fns) => fns.map(act).join("; ");
 const leg = "src/hypotheses/index.mjs legRefusals";
 
+/** @type {HypothesesChecks} */
 export const HYPOTHESES_CHECKS = {
   NO_SUCH_BUNDLE: { check: "C-134.1", where: act("hold"),
     translation: localize("hypotheses.checks.there_is_no_inquiry_here", "There is no inquiry here by that id that you can see. Nothing was written.") },

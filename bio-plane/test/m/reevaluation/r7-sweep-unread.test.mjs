@@ -22,6 +22,7 @@ function cited() {
   const cid = w.passage(OLD, a.sha);
   w.inquiry(Q, { legs: [{ target: OLD, content_id: cid }] });
   const first = w.r.noticeSweep(NOW);
+  assert.ok("raised" in first, "the sweep ran a pass");
   assert.deepEqual([first.examined, first.count], [1, 0], "nothing newer is held");
   assert.equal(w.r.noticeSweepDue(NOW), null, "the pass is complete");
   return { w, a, b, cid };
@@ -36,6 +37,7 @@ test("R25 R14 (G66, C69): the capture arrives, the sweep runs, and only then is 
   w.at(b.sha, "ex.org/doc", "2026-09-20T00:00:00Z");
   assert.equal(w.r.noticeSweepDue(NOW + 1), NOW + 1, "the receipt was counted");
   const early = w.r.noticeSweep(NOW + 1);
+  assert.ok("raised" in early, "the sweep ran a pass");
   assert.deepEqual([early.examined, early.chain_unread, early.count], [1, 0, 0], "the chain does not hold the new copy yet");
   assert.equal(w.r.noticeSweepDue(NOW + 2), null, "the pass is complete and no receipt has come since");
   /* the press files the page and its text is read */
@@ -45,7 +47,8 @@ test("R25 R14 (G66, C69): the capture arrives, the sweep runs, and only then is 
   assert.equal(w.r.noticeSweepWake(NOW + 3), NOW + 3 + 1000);
   assert.equal(again(w).noticeSweepDue(NOW + 3), NOW + 3, "and that is stored, so a restarted object reads it");
   const late = w.r.noticeSweep(NOW + 3);
-  assert.deepEqual(late.raised.map((n) => [n.holder, n.newer_capture, n.affects]), [[Q, b.sha, "affected"]]);
+  assert.ok("raised" in late, "the sweep ran a pass");
+  assert.deepEqual(late.raised.map((n) => ["holder" in n ? n.holder : undefined, n.newer_capture, n.affects]), [[Q, b.sha, "affected"]]);
   assert.equal(w.r.noticeSweepDue(NOW + 4), null, "the pass completes and the sweep rests");
   assert.equal(w.r.notices({ viewer: "class:admin" }).notices.length, 1);
 });
@@ -54,6 +57,7 @@ test("R25 (G66): a filing in the very second the last pass began still makes the
   const { w, b } = cited();
   w.at(b.sha, "ex.org/doc", "2026-09-20T00:00:00Z");
   const t = w.r.noticeSweep(NOW + 1);
+  assert.ok("raised" in t, "the sweep ran a pass");
   assert.equal(t.cursor, null);
   w.doc(NEW, [b]);
   w.read(b.sha, [U(0, "alpha"), U(1, "something else entirely")]);
@@ -66,6 +70,7 @@ test("R25 (G66): the control: a filing that adds no version to a cited address m
   w.doc(OTHER, [c]);
   assert.equal(w.r.noticeSweepDue(NOW + 1), NOW + 1, "a filing is read as a possible new version");
   const r = w.r.noticeSweep(NOW + 1);
+  assert.ok("raised" in r, "the sweep ran a pass");
   assert.deepEqual([r.examined, r.count], [1, 0]);
   assert.equal(w.r.noticeSweepDue(NOW + 2), null, "no further filing: the sweep rests");
   assert.deepEqual(w.r.noticeSweep(NOW + 2), { pending: false });
@@ -76,6 +81,7 @@ test("R14 (G66): a newer copy filed but not yet read raises its notice at once a
   w.doc(NEW, [b]);
   w.at(b.sha, "ex.org/doc", "2026-09-20T00:00:00Z");   /* no reading of b: extraction holds no text of it */
   const r = w.r.noticeSweep(NOW + 1);
+  assert.ok("raised" in r, "the sweep ran a pass");
   assert.deepEqual(r.raised.map((n) => [n.newer_capture, n.grade, n.affects]), [[b.sha, "UNDETERMINED", "undetermined"]]);
   assert.equal(w.r.noticeSweepDue(NOW + 2), null);
 });

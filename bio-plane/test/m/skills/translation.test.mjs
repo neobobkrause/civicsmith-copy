@@ -6,7 +6,9 @@ import { interfaceTranslationLayer, writingHelpLayer, INTERFACE_TRANSLATION_CLAU
          controlFlowAuthority } from "../../../src/skilldoctrine.mjs";
 import { DRAFT_MODE } from "../../../src/run-rules/index.mjs";
 import { PROPOSAL_STATES, proposalLabel } from "../../../src/record-grammar/index.mjs";
-import { SRC, read, wordFold, foundIn, section, canonDocuments, published, stringLiterals } from "./fixture.mjs";
+import { SRC, read, wordFold, foundIn, section, canonDocuments, published, stringLiterals, valuesOf } from "./fixture.mjs";
+/** @import { Clause } from '../../../src/skilldoctrine.mjs' */
+/** @import { AnyFields } from './fixture.mjs' */
 
 /* The acts R39 names, as `op=affordances` would publish them once their ops are declared (L11, T37-31): the draft act
    open to a member's request and served by the assistant, and the member's acts on a word, each an entry of the
@@ -14,8 +16,10 @@ import { SRC, read, wordFold, foundIn, section, canonDocuments, published, strin
 const PROPOSES = ["translationdraft"];
 const MEMBER = ["translationadopt", "translationconfirm", "translationrevert"];
 const DIRECTIONS = ["to_language", "to_english"];
+/** An act R39 names, as the plane would publish it. @param {string} id @param {string} mode */
 const entry = (id, mode) => ({ id, label: `the ${id} act`, weight: null, needs: "contribute", mode, rung: null,
                                rung_absence: null, prompt: null });
+/** The fixture's catalogue with R39's acts, but those dropped. @param {readonly string[]} [drop] */
 const translationCatalog = (drop = []) => [...published().catalog,
   ...PROPOSES.map((id) => entry(id, "session")), ...MEMBER.map((id) => entry(id, "session"))]
   .filter((a) => !drop.includes(a.id));
@@ -25,10 +29,17 @@ const PLACES = ["Oakland", "Alameda", "California", "Berkeley", "San Francisco"]
 
 /* Where each clause is quoted from: §L of the Interaction Constructs ("L · ACCESS AND LANGUAGE"), and each DEC's ruling,
    its `response:` line (the ruling is canon; its `owed:` line is BOB's work list, not the ruling). */
+/** @param {string} dec @returns {string} */
 const decRuling = (dec) => section(read(DECISIONS_SOURCE), `${dec} `).split("\n").find((l) => l.startsWith("response:")) ?? "";
+/** @param {Clause} c @returns {string} */
 const where = (c) => (c.source === INTERACTION_SOURCE && c.section === LANGUAGE_SECTION
   ? section(read(INTERACTION_SOURCE), "L · ") : c.source === DECISIONS_SOURCE ? decRuling(c.section) : "");
-const strings = (v) => typeof v === "string" ? [v] : v && typeof v === "object" ? Object.values(v).flatMap(strings) : [];
+/** @param {unknown} v @returns {string[]} */
+const strings = (v) => typeof v === "string" ? [v] : valuesOf(v).flatMap(strings);
+/** The three states a proposal's label names, written out (record-grammar's R50).
+ *  @type {readonly ("machine_proposed" | "member_proposed" | "unstated")[]} */
+const STATES = ["machine_proposed", "member_proposed", "unstated"];
+/** @param {RegExp} re */
 const text = (re) => INTERFACE_TRANSLATION_CLAUSES.filter((c) => re.test(wordFold(c.text)));
 
 test("R39 R5 the interface_translation layer, in disclosed after writing_help and before action_drafting (R45): authored, its load_when R39's sentence, its body the clauses of §L and the rulings of DEC-127, DEC-157 and DEC-179, each found by R21's normaliser in canon", () => {
@@ -51,6 +62,7 @@ test("R39 R5 the interface_translation layer, in disclosed after writing_help an
   assert.match(canon.split("\n").find((l) => l.includes(DECISIONS_SOURCE)) ?? "", /DEC-n.*\| each ruling \|/);
   assert.equal(DECISIONS_SOURCE, "docs/development/DECISIONS.md");
   assert.ok(INTERFACE_TRANSLATION_CLAUSES.length > 0);
+  /** @type {Set<string>} */
   const seen = new Set();
   for (const c of INTERFACE_TRANSLATION_CLAUSES) {
     assert.deepEqual(Object.keys(c).sort(), ["section", "source", "text"]);
@@ -64,6 +76,7 @@ test("R39 R5 the interface_translation layer, in disclosed after writing_help an
   assert.deepEqual([...seen].sort(), ["DEC-127", "DEC-157", "DEC-179", "§L"], "each source R39 names is quoted");
   /* §L's clauses are the three paragraphs R39 names: "Translation by groups", "Translation", "The word list". */
   const L = section(read(INTERACTION_SOURCE), "L · ");
+  /** @param {string} head */
   const para = (head) => L.slice(L.indexOf(head), L.indexOf("\n\n", L.indexOf(head)) < 0 ? L.length : L.indexOf("\n\n", L.indexOf(head)));
   const byGroups = para("**Translation by groups"), translation = L.slice(L.indexOf("**Translation (Bob"), L.indexOf("**The word list")),
         wordList = L.slice(L.indexOf("**The word list"), L.indexOf("**Ruled 2026-10-06 by Bob (DEC-149"));
@@ -72,6 +85,7 @@ test("R39 R5 the interface_translation layer, in disclosed after writing_help an
     assert.ok([byGroups, translation, wordList].some((p) => foundIn(p, c.text)), `in one of §L's three paragraphs: ${c.text}`);
   /* The lookup can miss: a changed word is not found, a ruling is not another's, and the `owed:` line is not a ruling. */
   const draft = text(/granted speaker reads each/)[0];
+  assert.ok(draft);
   assert.ok(!foundIn(decRuling("DEC-157"), draft.text.replace("keeps or corrects it", "keeps it")));
   assert.ok(!foundIn(decRuling("DEC-127"), draft.text));
   assert.ok(!foundIn(decRuling("DEC-157"), "never translated as ordinary words"), "the owed line's words are not the ruling's");
@@ -86,7 +100,7 @@ test("R39 (a) the assistant drafts only the words missing from the group's langu
     assert.match(wordFold(all), re);
   /* The label the draft carries is record-grammar's, shown as "Draft", not the group's wording until a granted member
      adopts it (its R50). */
-  for (const s of Object.values(INTERFACE_TRANSLATION_LABELS)) {
+  for (const s of STATES.map((k) => INTERFACE_TRANSLATION_LABELS[k])) {
     assert.match(wordFold(s), /shown to members as "Draft"/);
     assert.match(wordFold(s), /not the group's wording until a member granted that language adopts it/);
   }
@@ -99,8 +113,8 @@ test("R39 (b) a draft translates the word list's English under its stable key, t
                     /each carry a note on what they mean, so every language says the same thing/,
                     /renaming words within a language stays out/])
     assert.match(wordFold(all), re);
-  assert.equal(text(/marks a placeholder/)[0].section, "DEC-179");
-  assert.equal(text(/renaming words within a language stays out/)[0].section, "DEC-127");
+  assert.equal(text(/marks a placeholder/)[0]?.section, "DEC-179");
+  assert.equal(text(/renaming words within a language stays out/)[0]?.section, "DEC-127");
 });
 
 test("R39 (c) official local names are never translated as ordinary words: they stay as they are, and an official translation the place publishes is used with its source", () => {
@@ -141,7 +155,9 @@ test("R39 (e) the reading back into English is the assistant's translation an ad
   assert.match(layer.body.held_by_code, /a draft whose placeholders changed is dropped when it is recorded/);
   assert.match(layer.body.held_by_code, /a reading back into English is of exactly one kept word and records nothing/);
   assert.match(layer.body.held_by_code, /every draft is recorded under the label above/);
-  assert.ok(!INTERFACE_TRANSLATION_CLAUSES.includes(layer.body.held_by_code));
+  /** @type {readonly unknown[]} */
+  const clauses = INTERFACE_TRANSLATION_CLAUSES;
+  assert.ok(!clauses.includes(layer.body.held_by_code));
 });
 
 test("R39 labels: record-grammar's PROPOSAL_STATES table for translation (its R50), the very object, carried unchanged; the same sentences proposalLabel answers; none typed in the source (R23)", () => {
@@ -150,10 +166,12 @@ test("R39 labels: record-grammar's PROPOSAL_STATES table for translation (its R5
   assert.equal(INTERFACE_TRANSLATION_LABELS, PROPOSAL_STATES.translation);
   assert.ok(Object.isFrozen(layer.body.labels));
   assert.deepEqual(Object.keys(layer.body.labels), ["machine_proposed", "member_proposed", "unstated"]);
-  for (const [by, state] of [["", "unstated"], ["member:alice", "member_proposed"]])
+  /** @type {[string, "unstated" | "member_proposed"][]} */
+  const states = [["", "unstated"], ["member:alice", "member_proposed"]];
+  for (const [by, state] of states)
     assert.equal(proposalLabel(by, "translation").says, layer.body.labels[state]);
   const lits = SRC.flatMap((f) => stringLiterals(read(f)));
-  for (const s of Object.values(PROPOSAL_STATES.translation)) assert.ok(!lits.some((l) => l.includes(s.slice(0, 40))), s);
+  for (const s of STATES.map((k) => PROPOSAL_STATES.translation[k])) assert.ok(!lits.some((l) => l.includes(s.slice(0, 40))), s);
 });
 
 test("R39 acts: translationdraft (both its directions, to_language and to_english), and the member-only translationadopt, translationconfirm and translationrevert, each the published catalogue's own entry read by id with the requirement that defines it; each id and direction named once, as a selector (R23)", () => {
@@ -164,12 +182,12 @@ test("R39 acts: translationdraft (both its directions, to_language and to_englis
   assert.deepEqual(acts.leaves_to_a_member.map((a) => a.id), MEMBER);
   for (const a of [...acts.proposes, ...acts.leaves_to_a_member])
     assert.equal(a.act, byId.get(a.id), `${a.id} is the catalogue's own entry, unchanged`);
-  assert.deepEqual(acts.proposes[0].directions, DIRECTIONS);
+  assert.deepEqual(acts.proposes[0]?.directions, DIRECTIONS);
   assert.deepEqual(acts.proposes.map((a) => a.defined_by), ["instance-setup R67"]);
   for (const a of acts.leaves_to_a_member) assert.match(a.defined_by, /^instance-setup /);
   const relabelled = catalog.map((a) => (a.id === "translationconfirm" ? { ...a, label: "Confirm, relabelled" } : a));
   const got = interfaceTranslationLayer(relabelled).body.acts.leaves_to_a_member.find((a) => a.id === "translationconfirm");
-  assert.equal(got.act.label, "Confirm, relabelled");
+  assert.equal(got?.act.label, "Confirm, relabelled");
   const lits = SRC.flatMap((f) => stringLiterals(read(f)));
   for (const id of [...PROPOSES, ...MEMBER, ...DIRECTIONS]) assert.equal(lits.filter((l) => l === id).length, 1, `${id} is named once`);
   for (const id of [...PROPOSES, ...MEMBER]) assert.ok(!lits.includes(`the ${id} act`));
@@ -197,7 +215,7 @@ test("R39 R9 with no translationdraft published (T37: its ops are declared only 
     assert.equal(layer.sourcing, "absent");
     assert.equal(SOURCING.interface_translation_unpublished, "absent");
     assert.deepEqual(layer.body, {});
-    assert.match(layer.absent_because, /translationdraft/);
+    assert.match(layer.absent_because ?? "", /translationdraft/);
   }
   const { disclosed, resident, version } = renderPack(published());
   assert.equal(disclosed.interface_translation.sourcing, "absent");
@@ -206,15 +224,18 @@ test("R39 R9 with no translationdraft published (T37: its ops are declared only 
   assert.notEqual(version, full.version);
   /* The digest is over what is rendered: the clauses and the labels are carried, so either moving moves the version. */
   const json = JSON.stringify(full);
+  /** @param {string} s */
   const carried = (s) => json.includes(JSON.stringify(s).slice(1, -1));
   for (const c of INTERFACE_TRANSLATION_CLAUSES) assert.ok(carried(c.text), c.text);
-  for (const s of Object.values(PROPOSAL_STATES.translation)) assert.ok(carried(s), s);
+  for (const s of STATES.map((k) => PROPOSAL_STATES.translation[k])) assert.ok(carried(s), s);
 });
 
 test("R39 R22 this module reads no account, grant, keep-away setting, language or word list: the layer and the pack are the same for every member and every language", () => {
   const base = renderPack(published({ catalog: translationCatalog() }));
-  for (const over of [{ account: "group-key" }, { language: "es" }, { grants: { es: ["member:1"] } }, { keep_away: true },
-                      { words: [{ key: "act.publish.does", english: "x", protected: true }] }, { viewer: "admin:1" }])
+  /** @type {AnyFields[]} */
+  const overs = [{ account: "group-key" }, { language: "es" }, { grants: { es: ["member:1"] } }, { keep_away: true },
+                 { words: [{ key: "act.publish.does", english: "x", protected: true }] }, { viewer: "admin:1" }];
+  for (const over of overs)
     assert.equal(JSON.stringify(renderPack(published({ catalog: translationCatalog(), ...over }))), JSON.stringify(base),
       JSON.stringify(over));
   assert.equal(interfaceTranslationLayer.length, 1, "the layer takes the catalogue alone");

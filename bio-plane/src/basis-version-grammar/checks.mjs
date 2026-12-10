@@ -123,7 +123,9 @@ export const SUFFICIENCY_CLAIM_STATES = {
  *  `machine_stamped` is NOT a legal value of the field: both gates refuse it
  *  and neither is changed here. It is answered anyway, for the reason
  *  `#axisResult` gives one field over — a row may reach a projection around a
- *  gate, and the reading of one must not be a member's claim. */
+ *  gate, and the reading of one must not be a member's claim.
+ *  @param {unknown} assertedBy the field as written; trimmed, a blank (or absent) one is `unstated`
+ *  @returns {'claimed' | 'unclaimed' | 'unstated' | 'machine_stamped'} */
 export function sufficiencyClaimState(assertedBy) {
   const s = String(assertedBy ?? '').trim();
   if (s === '') return 'unstated';
@@ -137,7 +139,9 @@ export function sufficiencyClaimState(assertedBy) {
 
 /** Is this the explicit no-claim state? Case-folded, because the value reaches
  *  a check hand-written in a document exactly as `token:member` does, and
- *  `None:Independent-Sufficiency` is the same statement. */
+ *  `None:Independent-Sufficiency` is the same statement.
+ *  @param {unknown} assertedBy the field as written
+ *  @returns {boolean} true exactly when `sufficiencyClaimState` answers `unclaimed` */
 export function isSufficiencyUnclaimed(assertedBy) {
   return sufficiencyClaimState(assertedBy) === 'unclaimed';
 }
@@ -408,7 +412,11 @@ export const VERSION_MACHINE = {
    six acts (`./index.mjs`) import `versionNeedsReason`; the grammar
    (`./grammar.mjs`) calls it; there is no third spelling. */
 export const VERSION_REASON_REQUIRED = ['considering', 'rejected'];
-export const versionNeedsReason = (to) => VERSION_REASON_REQUIRED.includes(to);
+/** R4: whether moving a version into `to` needs a reason: true exactly for `considering` and `rejected`, false for
+ *  anything else (a value that is not a string among it).
+ *  @param {unknown} to the state moved into
+ *  @returns {boolean} */
+export const versionNeedsReason = (to) => typeof to === 'string' && VERSION_REASON_REQUIRED.includes(to);
 
 /* The two ways a composition can compose, and DEC-32's own words for them. NOT a
    surface vocabulary: DEC-32's elicitation clause 1 bans "ground partition" and

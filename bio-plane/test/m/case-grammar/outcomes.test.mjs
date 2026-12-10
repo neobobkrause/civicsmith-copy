@@ -9,7 +9,9 @@ import { parseFrontmatter } from "../../../src/record-grammar/index.mjs";
 import * as CG from "../../../src/case-grammar/index.mjs";
 import { doc, sha, NOW } from "./helpers.mjs";
 import { caseFileFixture, editionInput, A, MINUTES, ACCOUNT } from "./casefile-fixture.mjs";
+/** @import { FixtureOptions } from "./casefile-fixture.mjs" */
 
+/** @param {string} text */
 const fmOf = (text) => { const p = parseFrontmatter(text); assert.deepEqual(p.findings, [], "the grammar reads every line"); return p.data; };
 const V7 = CG.CASE_DOCUMENT_FORMAT;
 const OLDER = ["bio-case-document/5", "bio-case-document/4", "bio-case-document/1", null];
@@ -22,6 +24,8 @@ const OUTCOMES = [
   { outcome: "OUT-2026-0003", kind: "harm_addressed", text: "The overcharged tenants were refunded.", cites: [],
     on: "2026-06-01", carried_by: "member:olive", carried_at: NOW },
 ];
+/** A row as R29's reader answers it: each cite's `ord` stated, a leg's only.
+ *  @param {{readonly cites: readonly {readonly kind: string, readonly ref: string, readonly ord?: number | undefined}[]}} r */
 const read = (r) => ({ ...r, cites: r.cites.map((c) => ({ kind: c.kind, ref: c.ref, ord: c.kind === "leg" ? c.ord : null })) });
 
 /* ===== R29 ===== */
@@ -35,11 +39,12 @@ test("R29 the outcomes: block: one flat row per outcome {outcome, kind, text, ci
                "the cites' canonical JSON in one quoted value");
   for (const format of [V7, "bio-case-document/6"]) {
     const fm = fmOf(doc(format, lines));
-    for (const r of fm.outcomes) assert.deepEqual(Object.keys(r), [...CG.OUTCOME_FIELDS], "one flat row");
+    assert.ok(fm && Array.isArray(fm.outcomes));
+    for (const r of fm.outcomes) { assert.ok(r !== null); assert.deepEqual(Object.keys(r), [...CG.OUTCOME_FIELDS], "one flat row"); }
     /* control: a round trip keeps the order (as carried, never sorted by id or date) */
     assert.deepEqual(CG.outcomesOf(fm), OUTCOMES.map(read), format);
   }
-  assert.equal(CG.outcomesOf(fmOf(doc(V7, lines)))[1].text, HARD, "the text byte for byte, for the account check");
+  assert.equal(CG.outcomesOf(fmOf(doc(V7, lines)))[1]?.text, HARD, "the text byte for byte, for the account check");
   const reversed = [...OUTCOMES].reverse();
   assert.deepEqual(CG.outcomesOf(fmOf(doc(V7, CG.outcomesLines(reversed)))).map((r) => r.outcome), reversed.map((r) => r.outcome));
 });
@@ -50,10 +55,13 @@ test("R29 no row states a cause: the row is its seven fields and nothing else, w
   const lines = CG.outcomesLines([handed]);
   for (const word of ["cause", "figures", "sequence", "our demand", "victory"]) assert.equal(lines.join("\n").includes(word), false, word);
   const [back] = CG.outcomesOf(fmOf(doc(V7, lines)));
+  assert.ok(back);
   assert.deepEqual(Object.keys(back), [...CG.OUTCOME_FIELDS]);
   assert.deepEqual([back.kind, back.on, back.cites], [null, null, [{ kind: null, ref: "R", ord: null }, { kind: null, ref: null, ord: null }]]);
   /* a row that cannot be read is left out, the rest written */
-  assert.deepEqual(CG.outcomesOf(fmOf(doc(V7, CG.outcomesLines([{ get outcome() { throw new Error("boom"); } }, OUTCOMES[0]])))), [read(OUTCOMES[0])]);
+  const [cure] = OUTCOMES;
+  assert.ok(cure);
+  assert.deepEqual(CG.outcomesOf(fmOf(doc(V7, CG.outcomesLines([{ get outcome() { throw new Error("boom"); } }, cure])))), [read(cure)]);
 });
 
 test("R29 controls: a document without the block answers []; an older format, odd input and a block that is not a list answer []; the writer writes nothing for none; never throws", () => {
@@ -83,19 +91,26 @@ test("R29 the body prints the outcomes under one heading, \"Outcomes since the l
     `- Success, on 2026-05-14: ${HARD} Rests on: material ${MINUTES}; passage ${sha("p")}.`,
     "- Harm addressed, on 2026-06-01: The overcharged tenants were refunded. Rests on: none stated.", ""]);
   assert.equal(lines.filter((l) => l.startsWith("## ")).length, 1, "one heading, nothing inside it ending the section");
-  assert.equal(CG.outcomesSectionLines([{ ...OUTCOMES[0], text: "one\nline" }])[2].includes("one line"), true);
+  assert.equal(CG.outcomesSectionLines([{ ...OUTCOMES[0], text: "one\nline" }])[2]?.includes("one line"), true);
   assert.equal(CG.outcomeWords({ text: "x" }), "An outcome of a kind not stated, on a date not stated: x Rests on: none stated.", "undetermined is stated");
 });
 
 /* ===== R14 ===== */
 
+/** @param {string} s */
 const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
-const heads = (html) => [...html.matchAll(/<h2>(\d+)\. ([^<]+)<\/h2>/g)].map((m) => [Number(m[1]), m[2]]);
+/** Each h2's number and words (a match always holds both groups). @param {string} html */
+const heads = (html) => [...html.matchAll(/<h2>(\d+)\. ([^<]+)<\/h2>/g)].map(/** @returns {[number, string]} */ (m) => [Number(m[1]), m[2] ?? ""]);
+/** @param {string} html @param {string} name */
 const section = (html, name) => { const at = html.indexOf(`. ${name}</h2>`); return html.slice(at, html.indexOf("<h2>", at + 1)); };
+/** The text a case file holds at a path, which the fixture writes.
+ *  @param {ReadonlyMap<string, string>} files @param {string} path @returns {string} */
+const fileAt = (files, path) => { const t = files.get(path); assert.ok(t !== undefined, path); return t; };
+/** @param {FixtureOptions} opts @param {readonly string[]} lines */
 const withLines = (opts, lines) => {
   const base = caseFileFixture({ ...opts, fileFormat: CG.CASE_FILE_FORMAT });
   const m = new Map(base.files);
-  m.set("case.md", base.files.get("case.md").replace("\nsearched:", `\n${lines.join("\n")}\nsearched:`));
+  m.set("case.md", fileAt(base.files, "case.md").replace("\nsearched:", `\n${lines.join("\n")}\nsearched:`));
   return { html: CG.completeEditionOf(editionInput(base.manifest, m)), input: editionInput(base.manifest, m) };
 };
 
@@ -116,12 +131,16 @@ test("R14 (T45) the complete edition prints R29's outcomes after the claims and 
   assert.deepEqual(heads(both).map(([, h]) => h).slice(0, 4), ["The claims", CG.ACCOUNT_HEADING, CG.OUTCOMES_HEADING, "The findings"]);
 });
 
-const GOLDEN = JSON.parse(readFileSync(new URL("./complete-v7-pre-t37-golden.json", import.meta.url), "utf8"));
+/** The pinned renders, by name, decoded from this module's own golden file. */
+const GOLDEN = /** @type {{readonly [name: string]: {readonly html: string}}} */ (
+  JSON.parse(readFileSync(new URL("./complete-v7-pre-t37-golden.json", import.meta.url), "utf8")));
+/** @type {[string, FixtureOptions][]} each pinned render's name and the fixture it was made from */
+const PINNED = [["v7", {}], ["v7_t33", { t33: true }]];
 
 test("R14 (T45) controls: an edition whose document carries no outcomes: block renders byte for byte as before; an older format carrying it adds no section; an empty block says it carries none", () => {
-  for (const [name, opts] of [["v7", {}], ["v7_t33", { t33: true }]]) {
+  for (const [name, opts] of PINNED) {
     const { manifest, files } = caseFileFixture(opts);
-    assert.equal(CG.completeEditionOf(editionInput(manifest, files)), GOLDEN[name].html, name);
+    assert.equal(CG.completeEditionOf(editionInput(manifest, files)), GOLDEN[name]?.html, name);
   }
   /* a T41 edition (the account, reviewers, approvals) without the block: its headings as before T45 */
   const t41 = caseFileFixture({ t41: true, fileFormat: CG.CASE_FILE_FORMAT });
@@ -141,17 +160,20 @@ test("R14 (T45) controls: an edition whose document carries no outcomes: block r
 
 test("R23 (T45) kind takes outcome: a row carrying a carried outcome's text with its cites round-trips; the body's account and the edition's account print no outcome row", () => {
   assert.equal(CG.ACCOUNT_KINDS.includes("outcome"), true);
-  const row = { ord: 4, text: OUTCOMES[0].text, kind: "outcome", cites: OUTCOMES[0].cites, began_as: "member" };
+  const [cure] = OUTCOMES;
+  assert.ok(cure);
+  const row = { ord: 4, text: cure.text, kind: "outcome", cites: cure.cites, began_as: "member" };
   const back = CG.accountOf(fmOf(doc(V7, CG.accountLines([...ACCOUNT, row]))));
-  assert.deepEqual(back.at(-1), { ord: 4, text: OUTCOMES[0].text, kind: "outcome", bias_statement: null, began_as: "member", draft: null,
-                                  cites: read(OUTCOMES[0]).cites });
+  assert.ok(back);
+  assert.deepEqual(back.at(-1), { ord: 4, text: cure.text, kind: "outcome", bias_statement: null, began_as: "member", draft: null,
+                                  cites: read(cure).cites });
   /* control: a document without such a row reads as before */
   assert.deepEqual(CG.accountOf(fmOf(doc(V7, CG.accountLines(ACCOUNT)))), back.slice(0, -1));
   /* printed by the outcomes section, never as the account */
   assert.deepEqual(CG.accountSectionLines([...ACCOUNT, row]), CG.accountSectionLines(ACCOUNT));
   const base = caseFileFixture({ t41: true, fileFormat: CG.CASE_FILE_FORMAT });
   const m = new Map(base.files);
-  m.set("case.md", base.files.get("case.md").replace(CG.accountLines(ACCOUNT).join("\n"), CG.accountLines([...ACCOUNT, row]).join("\n")));
+  m.set("case.md", fileAt(base.files, "case.md").replace(CG.accountLines(ACCOUNT).join("\n"), CG.accountLines([...ACCOUNT, row]).join("\n")));
   assert.notEqual(m.get("case.md"), base.files.get("case.md"));
   assert.equal(section(CG.completeEditionOf(editionInput(base.manifest, m)), CG.ACCOUNT_HEADING),
                section(CG.completeEditionOf(editionInput(base.manifest, base.files)), CG.ACCOUNT_HEADING));

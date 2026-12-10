@@ -29,9 +29,16 @@ function signed() {
   w.prepare(UNSIGNED, 1, { project: proj, roles });
   return w;
 }
+/** @param {{[field: string]: unknown}} [over] */
 const body = (over = {}) => ({ caseId: CASE, edition: 1, manifest: { format: "bio-case-container/6", case: CASE },
                                manifestSha: SHA, bytes: 42, ...over });
-const without = (k) => { const b = body(); delete b[k]; return b; };
+/** @param {string} k */
+const without = (k) => {
+  /** @type {{[field: string]: unknown}} */
+  const b = body();
+  delete b[k];
+  return b;
+};
 
 /* Every body the op can be handed that R15 refuses, with the refusal it names. */
 const MALFORMED_BODIES = [null, undefined, {}, without("caseId"), without("edition"), without("manifest"),
@@ -48,12 +55,16 @@ const NO_SUCH_BODIES = [body({ caseId: "CASE-NONE" }), body({ edition: 2 }), bod
 test("R15 recordcasemanifest answers its op on every refused body: an object naming MALFORMED or NO_SUCH_CASE_EDITION, never MANIFEST_NOT_RECORDED, and every table untouched", () => {
   const w = signed();
   const before = w.snapshot();
+  /** @type {unknown[]} */
   const answered = [];
-  for (const [bodies, reason] of [[MALFORMED_BODIES, "MALFORMED"], [NO_SUCH_BODIES, "NO_SUCH_CASE_EDITION"]])
+  /** @type {Array<[unknown[], string]>} */
+  const refused = [[MALFORMED_BODIES, "MALFORMED"], [NO_SUCH_BODIES, "NO_SUCH_CASE_EDITION"]];
+  for (const [bodies, reason] of refused)
     for (const b of bodies) {
       const r = w.op("recordcasemanifest", {}, b);
       const at = JSON.stringify(b);
-      assert.ok(r && typeof r === "object", `${at}: the op answers an object, so the Worker's fallback is never reached`);
+      assert.ok(r && typeof r === "object" && "ok" in r && "reason" in r,
+                `${at}: the op answers an object, so the Worker's fallback is never reached`);
       assert.deepEqual([r.ok, r.reason], [false, reason], at);
       assert.notEqual(r.reason, "MANIFEST_NOT_RECORDED", at);
       assert.deepEqual(w.snapshot(), before, `${at}: a refusal writes nothing`);
@@ -61,15 +72,17 @@ test("R15 recordcasemanifest answers its op on every refused body: an object nam
     }
   assert.equal(answered.length, MALFORMED_BODIES.length + NO_SUCH_BODIES.length);
   /* an unsigned case edition is no case edition: its document is held, and no manifest is recorded for it */
-  assert.equal(w.row(`SELECT COUNT(*) AS n FROM case_documents WHERE case_id=?`, UNSIGNED).n, 1);
-  assert.equal(w.row(`SELECT COUNT(*) AS n FROM published_cases WHERE case_id=?`, UNSIGNED).n, 0);
+  assert.equal(w.row(`SELECT COUNT(*) AS n FROM case_documents WHERE case_id=?`, UNSIGNED)?.n, 1);
+  assert.equal(w.row(`SELECT COUNT(*) AS n FROM published_cases WHERE case_id=?`, UNSIGNED)?.n, 0);
   assert.deepEqual([w.row(`SELECT manifest_sha, manifest FROM published_cases WHERE case_id=?`, CASE)],
                    [{ manifest_sha: null, manifest: null }]);
 });
 
 test("R15 recorded once: the first record writes only its case row and its hash, a retry of the same manifest answers ok and writes nothing, another hash is MANIFEST_EXISTS with nothing written; no answer is ever MANIFEST_NOT_RECORDED", () => {
   const w = signed();
+  /** @type {unknown[]} */
   const answers = [];
+  /** @param {unknown} b */
   const rec = (b) => { const r = w.op("recordcasemanifest", {}, b); answers.push(r); return r; };
   const before = w.snapshot();
   const first = rec(body());
@@ -87,26 +100,30 @@ test("R15 recorded once: the first record writes only its case row and its hash,
     assert.deepEqual(rec(retry), retried, JSON.stringify(retry));
     assert.deepEqual(w.snapshot(), after, "a retry writes nothing");
   }
-  assert.deepEqual(JSON.parse(w.row(`SELECT manifest FROM published_cases WHERE case_id=?`, CASE).manifest), body().manifest);
+  const manifest = w.row(`SELECT manifest FROM published_cases WHERE case_id=?`, CASE)?.manifest;
+  assert.ok(typeof manifest === "string");
+  assert.deepEqual(JSON.parse(manifest), body().manifest);
   /* another hash under the same edition: refused, naming the one it holds, and nothing moves */
   const other = rec(body({ manifestSha: OTHER, manifest: { format: "bio-case-container/6", case: CASE, other: true } }));
+  assert.ok(other && typeof other === "object" && "ok" in other && "reason" in other && "caseId" in other && "edition" in other
+            && "manifest_sha" in other && "detail" in other);
   assert.deepEqual([other.ok, other.reason, other.caseId, other.edition, other.manifest_sha], [false, "MANIFEST_EXISTS", CASE, 1, SHA]);
   assert.equal(typeof other.detail, "string");
   assert.deepEqual(w.snapshot(), after, "MANIFEST_EXISTS writes nothing");
   /* the recorded hash still answers after the refusal, and the refused one never became published */
   assert.deepEqual(rec(body()), retried);
-  assert.equal(w.row(`SELECT COUNT(*) AS n FROM published_shas WHERE sha256=?`, OTHER).n, 0);
-  assert.equal(w.p.caseEditionState(CASE, 1).manifest_sha, SHA);
+  assert.equal(w.row(`SELECT COUNT(*) AS n FROM published_shas WHERE sha256=?`, OTHER)?.n, 0);
+  assert.equal(w.p.caseEditionState(CASE, 1)?.manifest_sha, SHA);
   /* the refusals after a record, too, answer by name and write nothing */
   for (const b of [...MALFORMED_BODIES, ...NO_SUCH_BODIES]) {
     const r = rec(b);
-    assert.ok(r && typeof r === "object" && REFUSALS.includes(r.reason), JSON.stringify(b));
+    assert.ok(r && typeof r === "object" && "reason" in r && REFUSALS.some((x) => x === r.reason), JSON.stringify(b));
   }
   assert.deepEqual(w.snapshot(), after);
   assert.ok(answers.length > 20);
   for (const r of answers) {
     assert.ok(r && typeof r === "object");
-    assert.ok(r.ok === true || REFUSALS.includes(r.reason), JSON.stringify(r));
-    assert.notEqual(r.reason, "MANIFEST_NOT_RECORDED");
+    assert.ok(("ok" in r && r.ok === true) || ("reason" in r && REFUSALS.some((x) => x === r.reason)), JSON.stringify(r));
+    assert.notEqual("reason" in r ? r.reason : undefined, "MANIFEST_NOT_RECORDED");
   }
 });

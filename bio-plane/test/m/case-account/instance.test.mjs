@@ -11,10 +11,14 @@ import { caseDisclosuresOf } from "../../../src/case-disclosures/index.mjs";
 import { projectRosterOf } from "../../../src/project-roster/index.mjs";
 import { basisVersionsOf } from "../../../src/basis-versions/index.mjs";
 import { checkAccount } from "../../../src/case-checker/index.mjs";
+/** @import { AccountSentence, CommentsReader, CaseAccountDeps } from "../../../src/case-account/index.mjs" */
+/** @import { Inquiry } from "../../../src/inquiry/index.mjs" */
+/** @import { CaseDisclosures } from "../../../src/case-disclosures/index.mjs" */
 
 const DOC = "INFO-2026-0001-a", Q = "INQ-2026-0001-q", RUN = "RUN-2026-0001", CASE = "CASE-2026-0001";
 const AI = "class:ai";
 
+/** @param {{group?: string, deps?: CaseAccountDeps, create?: boolean}} [opts] */
 function setup(opts) {
   const w = world(opts);
   for (const m of ["alice", "bo"]) w.member(m);
@@ -78,21 +82,26 @@ test("R12, R8, R13: at its creation it creates account_drafts and account_accept
 test("R12: no service throws on another module's failed read — a run read, a basis read, a judgment, a review-comments read or publication's tables that fail are answered as R1–R7 state", () => {
   const boom = () => { throw new Error("down"); };
   const { w } = setup();
-  const { w: w2 } = setup();
+  const w2 = setup().w;
   /* a run read that throws: NO_SUCH_RUN */
   const runsDown = new CaseAccount({ storage: w.st, record: w.record, runs: { runFor: boom }, now: w.deps.now });
-  assert.equal(runsDown.accountPropose({ case: CASE, framing: "by_rule", text: "x", run: RUN, proposedBy: AI, viewer: AI }).reason, "NO_SUCH_RUN");
+  const runless = runsDown.accountPropose({ case: CASE, framing: "by_rule", text: "x", run: RUN, proposedBy: AI, viewer: AI });
+  assert.equal("reason" in runless && runless.reason, "NO_SUCH_RUN");
   /* a basis read and a judgment that throw: no legs, no holding, ACCOUNT_CHECK_UNDETERMINED */
-  const down = new CaseAccount({ storage: w.st, record: w.record, inquiry: { basisFor: boom },
-    disclosures: { accountJudged: boom }, now: w.deps.now });
-  const judged = down.accountJudged({ sentences: [{ text: "A.", cites: [{ kind: "leg", ref: Q, ord: 1 }] }], statementCites: null,
+  /* test-only stand-ins: an inquiry whose basis read throws, a case-disclosures whose judgment throws */
+  const down = new CaseAccount({ storage: w.st, record: w.record, inquiry: /** @type {Inquiry} */ (/** @type {unknown} */ ({ basisFor: boom })),
+    disclosures: /** @type {CaseDisclosures} */ (/** @type {unknown} */ ({ accountJudged: boom })), now: w.deps.now });
+  /* a sentence handed without `bias_statement`, as a caller may (read as none) */
+  const judged = down.accountJudged({ sentences: /** @type {AccountSentence[]} */ (/** @type {unknown} */ ([{ text: "A.", cites: [{ kind: "leg", ref: Q, ord: 1 }] }])), statementCites: null,
     statement: "S.", prepared: [{ id: Q }], reached: null, lens: null, caseId: CASE, viewer: V("alice") });
   assert.equal(judged.refusal.reason, "ACCOUNT_CHECK_UNDETERMINED");
   assert.deepEqual(down.citedFor(judged.rows, [], null, V("alice")).holdings, []);
   /* a reader that throws: REVIEW_COMMENTS_UNREAD when chosen, undetermined when not */
   down.registerReviewComments(boom);
-  assert.equal(down.reviewCommentsChosen({ included: ["RVC-1"] }, CASE, 1, V("alice"), null).reason, "REVIEW_COMMENTS_UNREAD");
-  assert.equal(down.reviewCommentsChosen(null, CASE, 1, V("alice"), null).left_out, null);
+  const unread = down.reviewCommentsChosen({ included: ["RVC-1"] }, CASE, 1, V("alice"), null);
+  assert.equal("reason" in unread && unread.reason, "REVIEW_COMMENTS_UNREAD");
+  const unchosen = down.reviewCommentsChosen(null, CASE, 1, V("alice"), null);
+  assert.equal("left_out" in unchosen && unchosen.left_out, null);
   /* publication's tables unreadable: NO_SUCH_CASE, as R10 answers an absent case */
   const absent = JSON.stringify(w2.cacc.accountDrafts({ case: "CASE-2026-9999", viewer: V("alice") }));
   w2.st.db.exec(`DROP TABLE cases`);
@@ -107,17 +116,21 @@ test("R11: no place is named in the module's behaviour or outward text — every
   w.cacc.registerReviewComments(() => [{ comment_id: "RVC-1", reviewer: "bo", text: "Fine.", at: T0 }]);
   w.judgeAccount = () => ({ ok: true, refusals: [] });
   const d = w.cacc.accountPropose({ case: CASE, framing: "by_rule", text: "Words.", run: RUN, proposedBy: AI, viewer: AI });
+  if (d.ok !== true) assert.fail("the draft is proposed");
+  /** Sentences handed as `{text}` alone, as a caller may: cast, the values unchanged. @param {unknown} v @returns {AccountSentence[]} */
+  const sentences = (v) => /** @type {AccountSentence[]} */ (v);
+  /** @type {unknown[]} */
   const answers = [
     d, w.cacc.accountPropose({ case: CASE, kind: "account_check", flags: [{ ord: 1, text: "Not cited.", cites: [] }], run: RUN, proposedBy: "bo", viewer: V("bo") }),
     w.cacc.accountPropose({ case: CASE, framing: "by_rule", text: "Words.", run: RUN, proposedBy: null, viewer: AI }),
     ...[{ case: "CASE-2026-9999" }, { kind: "x" }, { framing: "x" }, { run: "x" }].map((a) =>
       w.cacc.accountPropose({ case: CASE, framing: "by_rule", text: "Words.", run: RUN, proposedBy: AI, viewer: AI, ...a })),
     w.cacc.accountDrafts({ case: CASE, viewer: V("alice") }),
-    w.cacc.accountDraftJudged("ACD-2026-0404", CASE, [{ text: "A." }]), w.cacc.accountDraftJudged(d.draft.id, CASE, [{ text: "Words." }]),
-    w.cacc.accountDraftJudged({ draft: d.draft.id, form: "x" }, CASE, [{ text: "A." }]),
-    w.cacc.accountShaped("x"), w.cacc.accountShaped(null, { x: [] }),
+    w.cacc.accountDraftJudged("ACD-2026-0404", CASE, sentences([{ text: "A." }])), w.cacc.accountDraftJudged(d.draft.id, CASE, sentences([{ text: "Words." }])),
+    w.cacc.accountDraftJudged({ draft: d.draft.id, form: "x" }, CASE, sentences([{ text: "A." }])),
+    w.cacc.accountShaped("x", undefined), w.cacc.accountShaped(null, { x: [] }),
     w.cacc.reviewCommentsChosen({ included: ["RVC-9"] }, CASE, 1, V("alice"), null), w.cacc.reviewCommentsChosen("x", CASE, 1, V("alice"), null),
-    w.cacc.registerReviewComments(() => []), w.cacc.registerReviewComments(7),
+    w.cacc.registerReviewComments(() => []), w.cacc.registerReviewComments(/** @type {CommentsReader} */ (/** @type {unknown} */ (7))),
     reviewCommentBodyLines({ comments: [], left_out: 1 }), reviewCommentBodyLines({ comments: [], left_out: null }),
   ];
   /* (T45) R13's answers: each refusal, a check and the list */
@@ -127,7 +140,7 @@ test("R11: no place is named in the module's behaviour or outward text — every
     answers.push(w.cacc.advocacyCheck({ project: MINE, sentences: [{ text: "Mine.", cites: [] }], author: V("alice"), viewer: V("alice"), ...a }));
   answers.push(w.cacc.advocacyChecksOf({ project: MINE, viewer: V("alice") }), w.cacc.advocacyChecksOf({ project: MINE, viewer: V("bo") }));
   w.judgeAccount = () => null;
-  answers.push(w.cacc.accountJudged({ sentences: [{ text: "A.", cites: [] }], caseId: CASE, prepared: [], viewer: V("alice") }));
+  answers.push(w.cacc.accountJudged({ sentences: sentences([{ text: "A.", cites: [] }]), caseId: CASE, prepared: [], viewer: V("alice") }));
   const PLACES = /\b(Oakland|Alameda|California|Berkeley|county of|city of)\b/i;
   const text = JSON.stringify(answers);
   assert.equal(PLACES.test(text), false, text.match(PLACES)?.[0]);

@@ -10,6 +10,7 @@ import { word, localize } from "../setup-words/index.mjs";
 
 /* T50 (N1116; K3366, K3368; DEC-257, DEC-258): a refusal row's `translation` is the words of its key, `refusal.<CODE>`
    (`setup-words`' `word`), and this module holds none of the English. */
+/** @type {(code: string) => string} */
 const rowWord = (code) => word(`refusal.${code}`);
 
 export const IDSPACE_CHECKS = Object.freeze({
@@ -32,8 +33,24 @@ export const IDSPACE_CHECKS = Object.freeze({
 
 /* The row for a code, throwing on one with no sentence behind it (DEC-49: a missing sentence is silent and
    reaches a person; a throw is loud). */
+/**
+ * One of C-91's three idmatch refusal codes (`IDSPACE_CHECKS`' keys).
+ * @typedef {"IDSPACE_UNKNOWN" | "IDSPACE_VALUE_NOT_IN_SPACE" | "IDSPACE_CAPTURE_NOT_HELD"} IdspaceCode
+ */
+/**
+ * A C-91 idmatch refusal's own fields: `reason` and `code` the same code, its row's `check` and `translation`.
+ * @typedef {{ok: false, reason: string, code: string, check: string, translation: string}} IdspaceRefusalRow
+ */
+/**
+ * @template {object} F
+ * @param {string} code one of `IDSPACE_CHECKS`' keys; any other throws
+ * @param {F} fields the caller's own fields, spread after the row's
+ * @returns {IdspaceRefusalRow & F}
+ * @throws {Error} when `code` has no C-91 row with a canned translation
+ */
 export function idspaceRefusal(code, fields) {
-  const row = IDSPACE_CHECKS[code];
+  const row = code === "IDSPACE_UNKNOWN" || code === "IDSPACE_VALUE_NOT_IN_SPACE" || code === "IDSPACE_CAPTURE_NOT_HELD"
+    ? IDSPACE_CHECKS[code] : undefined;
   if (!row || typeof row.translation !== "string" || !row.translation)
     throw new Error(`idspaceRefusal: ${code} has no C-91 row with a canned translation (DEC-49)`);
   return { ok: false, reason: code, code, check: row.check, translation: row.translation, ...fields };

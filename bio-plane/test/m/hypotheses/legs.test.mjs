@@ -6,10 +6,35 @@ import assert from "node:assert/strict";
 import { world, ANN, OUTSIDER, INQ, E1, E2, E3 } from "./fixture.mjs";
 import { createRegistry, derivedId, DECLARED_LABEL, LOWEST_GRADE } from "../../../src/connection-grammar/index.mjs";
 import { exploreOf } from "../../../src/explore/index.mjs";
+/** @import { CalculationsRead, ExploreRead } from "../../../src/hypotheses/index.mjs" */
+/** @import { NeighboursArgs } from "../../../src/connection-grammar/index.mjs" */
+/** @import { Leg } from "./fixture.mjs" */
 
 const VALID = { from: "2000-01-01", to: "2099-12-31", precision: "day", zone: "UTC" };
 const AS_OF = "2026-09-01";
 const METHOD = "shared-officer/1";
+
+/**
+ * A stand-in owner's connection, in connection-grammar's shape.
+ * @typedef {{id: string, from: string, to: string, kind: string, owner: string, valid: {from: string, to: string, precision: string, zone: string},
+ *   evidence: {source: string}[], grade: {assertion: string, ends: string[]}, derived: {method: string, inputs: string[], as_of: string} | null,
+ *   label?: string}} StandIn
+ */
+/** @typedef {{readonly [key: string]: unknown}} Obj an answer, read member by member */
+/** An answer a test reads member by member: it must be an object. @param {unknown} v @returns {Obj} */
+function obj(v) {
+  assert.ok(v !== null && typeof v === "object" && !Array.isArray(v), `an object: ${String(v)}`);
+  return /** @type {Obj} a test reads its members */ (v);
+}
+/** @param {unknown} v @returns {v is readonly unknown[]} */
+const isList = (v) => Array.isArray(v);
+/** A list a test reads: it must be an array. @param {unknown} v @returns {readonly unknown[]} */
+function list(v) {
+  if (isList(v)) return v;
+  return assert.fail(`a list: ${String(v)}`);
+}
+/** A refusal's findings, each read member by member. @param {unknown} r @returns {Obj[]} */
+const findingsOf = (r) => list(obj(r).findings).map(obj);
 
 /* A registry with three stand-in owners: `std-ev` (evidentiary), `std-dec` (declared) and `std-der` (derived), whose
    derived connections E1→E2 rest on the inputs named in `inputs`. */
@@ -19,15 +44,18 @@ function standIns() {
                evidence: [{ source: "capture:abc" }], grade: { assertion: "B", ends: ["B", "B"] }, derived: null };
   const dec = { id: "REL-2026-0001", from: E1, to: E3, kind: "std-dec", owner: "std-dec", valid: VALID, evidence: [],
                 grade: { assertion: LOWEST_GRADE, ends: [LOWEST_GRADE, LOWEST_GRADE] }, derived: null, label: DECLARED_LABEL };
+  /** @param {{from: string, to: string}} c @param {string} node */
   const at = (c, node) => c.from === node || c.to === node;
   registry.registerOwner({ owner: "std-ev", kinds: [{ kind: "std-ev", word: "an officer in common", class: "evidentiary" }],
-                           neighbours: ({ node }) => ({ items: [ev].filter((c) => at(c, node)) }) });
+                           neighbours: (/** @type {NeighboursArgs} */ { node }) => ({ items: [ev].filter((c) => at(c, node)) }) });
   registry.registerOwner({ owner: "std-dec", kinds: [{ kind: "std-dec", word: "declared part of", class: "declared" }],
-                           neighbours: ({ node }) => ({ items: [dec].filter((c) => at(c, node)) }) });
+                           neighbours: (/** @type {NeighboursArgs} */ { node }) => ({ items: [dec].filter((c) => at(c, node)) }) });
+  /** @type {StandIn[]} */
   const derived = [];
+  /** @param {string} kind @param {string} input @returns {StandIn} */
   const der = (kind, input) => {
     const c = { from: E1, to: E2, kind, owner: "std-der", valid: VALID, evidence: [{ source: "derivation" }],
-                grade: { assertion: "B", ends: ["B", "B"] }, derived: { method: METHOD, inputs: [input], as_of: AS_OF } };
+                grade: { assertion: "B", ends: ["B", "B"] }, derived: { method: METHOD, inputs: [input], as_of: AS_OF }, id: "" };
     c.id = derivedId({ kind, from: E1, to: E2, as_of: AS_OF, method: METHOD });
     derived.push(c);
     return c;
@@ -35,11 +63,12 @@ function standIns() {
   const onEv = der("std-der-ev", ev.id), onDec = der("std-der-dec", dec.id);
   registry.registerOwner({ owner: "std-der", kinds: [{ kind: "std-der-ev", word: "linked through an officer", class: "derived" },
                                                     { kind: "std-der-dec", word: "linked through a grouping", class: "derived" }],
-                           neighbours: ({ node, kinds }) => ({ items: derived.filter((c) => at(c, node) && (!kinds || kinds.includes(c.kind))) }) });
+                           neighbours: (/** @type {NeighboursArgs} */ { node, kinds }) => ({ items: derived.filter((c) => at(c, node) && (!kinds || kinds.includes(c.kind))) }) });
   return { registry, onEv, onDec, dec };
 }
 
 /* A leg citing a derived connection, its derivation in the five flat fields a document's frontmatter holds. */
+/** @param {StandIn} c @returns {Leg} */
 const derivedLeg = (c) => ({ target: c.id, derivation_kind: c.kind, derivation_from: c.from, derivation_to: c.to,
                              derivation_as_of: AS_OF, derivation_method: METHOD });
 
@@ -50,15 +79,20 @@ test("R5 every promotion of an inquiry with a leg whose target is a hypothesis i
   const id = "INQ-2026-0002-q";
   const ok = w.promote(id, [{ target: "INFO-2026-0001-doc" }]);
   assert.equal(ok.ok, true, JSON.stringify(ok).slice(0, 300));
-  const sha = w.record.head(id).bundleSha;
-  for (const legs of [[{ target: hyp }], [{ target: "INFO-2026-0001-doc" }, { target: hyp, role: "weakens" }], [{ target: "HYP-2026-0404" }]]) {
+  /** @param {string} b @returns {string} */
+  const shaOf = (b) => { const head = w.record.head(b); if (head === null) throw new Error(`no head for ${b}`); return head.bundleSha; };
+  const sha = shaOf(id);
+  /** @type {Leg[][]} */
+  const cases = [[{ target: hyp }], [{ target: "INFO-2026-0001-doc" }, { target: hyp, role: "weakens" }], [{ target: "HYP-2026-0404" }]];
+  for (const legs of cases) {
     const r = w.promote(id, legs);
     assert.equal(r.reason, "BASIS_REFUSED");
-    assert.equal(r.findings.length, 1);
-    const f = r.findings[0];
-    assert.deepEqual([f.code, f.check, f.ord, f.target], ["HYPOTHESIS_NOT_A_LEG", "C-134.10", legs.length - 1, legs[legs.length - 1].target]);
-    assert.ok(f.detail.includes(legs[legs.length - 1].target) && f.translation.length > 10);
-    assert.equal(w.record.head(id).bundleSha, sha, "nothing was written");
+    assert.equal(findingsOf(r).length, 1);
+    const f = obj(findingsOf(r)[0]);
+    const target = String(legs[legs.length - 1]?.target);
+    assert.deepEqual([f.code, f.check, f.ord, f.target], ["HYPOTHESIS_NOT_A_LEG", "C-134.10", legs.length - 1, target]);
+    assert.ok(typeof f.detail === "string" && f.detail.includes(target) && typeof f.translation === "string" && f.translation.length > 10);
+    assert.equal(shaOf(id), sha, "nothing was written");
   }
   /* a creation, and the legRefusals read itself */
   assert.equal(w.promote("INQ-2026-0003-q", [{ target: hyp }]).reason, "BASIS_REFUSED");
@@ -81,8 +115,9 @@ test("R6 a leg on a derived connection id is re-derived through explore: one who
   assert.equal(pass.ok, true, JSON.stringify(pass).slice(0, 400));
   const lead = w.promote(id, [derivedLeg(onDec)]);
   assert.equal(lead.reason, "BASIS_REFUSED");
-  assert.deepEqual(lead.findings.map((f) => [f.code, f.check, f.ord, f.target, f.hop]), [["LEAD_NOT_A_LEG", "C-134.11", 0, onDec.id, dec.id]]);
-  assert.ok(lead.findings[0].detail.includes(dec.id));
+  assert.deepEqual(findingsOf(lead).map((f) => [f.code, f.check, f.ord, f.target, f.hop]), [["LEAD_NOT_A_LEG", "C-134.11", 0, onDec.id, dec.id]]);
+  const leadDetail = obj(findingsOf(lead)[0]).detail;
+  assert.ok(typeof leadDetail === "string" && leadDetail.includes(dec.id));
   /* cannot be re-derived: no derivation, a wrong id, a derivation the owner does not hold, a viewer refused */
   const cases = [
     { target: onEv.id },
@@ -93,9 +128,10 @@ test("R6 a leg on a derived connection id is re-derived through explore: one who
   for (const leg of cases) {
     const r = w.promote(id, [leg]);
     assert.equal(r.reason, "BASIS_REFUSED", JSON.stringify(leg));
-    assert.deepEqual([r.findings[0].code, r.findings[0].check], ["LEG_NOT_REDERIVED", "C-134.12"]);
+    const f = obj(findingsOf(r)[0]);
+    assert.deepEqual([f.code, f.check], ["LEG_NOT_REDERIVED", "C-134.12"]);
   }
-  assert.equal(w.h.legRefusals({ legs: [{ target: onEv.id, derivation: { kind: onEv.kind, from: E1, to: E2, as_of: AS_OF, method: METHOD } }], viewer: null })[0].code,
+  assert.equal(w.h.legRefusals({ legs: [{ target: onEv.id, derivation: { kind: onEv.kind, from: E1, to: E2, as_of: AS_OF, method: METHOD } }], viewer: null })[0]?.code,
     "LEG_NOT_REDERIVED", "an absent viewer re-derives nothing");
   assert.deepEqual(w.h.legRefusals({ legs: [{ target: onEv.id, derivation: { kind: onEv.kind, from: E1, to: E2, as_of: AS_OF, method: METHOD } }], viewer: ANN }), [],
     "the object form of a derivation passes too");
@@ -112,31 +148,33 @@ test("R6 a hunch hop in the chain is a lead; explore failing, throwing or absent
     [{ ok: true, matches: true, declared_or_hunch: false, rests_on: [] }, null],
   ];
   for (const [answer, code] of answers) {
+    /** @type {ExploreRead} */
     const explore = { rederive: () => { if (answer === "throw") throw new Error("boom"); return answer; } };
     const w = world({ explore });
     const got = w.h.legRefusals({ legs: [leg], viewer: ANN });
     assert.deepEqual(got.map((f) => f.code), code ? [code] : [], JSON.stringify(answer));
-    if (code === "LEAD_NOT_A_LEG") assert.equal(got[0].hop, "HYP-2026-0001");
+    if (code === "LEAD_NOT_A_LEG") assert.equal(got[0]?.hop, "HYP-2026-0001");
   }
 });
 
 test("R6 a leg's derived connection is re-derived with the leg's inquiry as scope: one resting on a hunch of that inquiry is a lead, LEAD_NOT_A_LEG naming the hunch; without the inquiry's scope it cannot be re-derived, never passed", () => {
   const { registry } = standIns();
   const explore = exploreOf(undefined, { registry });
+  /** @type {unknown[]} */
   const asked = [];
-  const w = world({ registry, explore: { rederive: (a) => { asked.push(a.scope ?? null); return explore.rederive(a); } } });
+  const w = world({ registry, explore: { rederive: (a) => { asked.push(obj(a).scope ?? null); return explore.rederive(a); } } });
   assert.equal(w.promote(INQ, []).ok, true, "the inquiry, held through a promotion");
   const hunch = w.hold({ about: { from: E1, to: E3 } });
   const c = { from: E1, to: E2, kind: "std-der-hunch", owner: "std-der2", valid: VALID, evidence: [{ source: "derivation" }],
-              grade: { assertion: "B", ends: ["B", "B"] }, derived: { method: METHOD, inputs: [hunch], as_of: AS_OF } };
+              grade: { assertion: "B", ends: ["B", "B"] }, derived: { method: METHOD, inputs: [hunch], as_of: AS_OF }, id: "" };
   c.id = derivedId({ kind: c.kind, from: E1, to: E2, as_of: AS_OF, method: METHOD });
   registry.registerOwner({ owner: "std-der2", kinds: [{ kind: "std-der-hunch", word: "linked through a hunch", class: "derived" }],
-                           neighbours: ({ node }) => ({ items: [c].filter((x) => x.from === node || x.to === node) }) });
+                           neighbours: (/** @type {NeighboursArgs} */ { node }) => ({ items: [c].filter((x) => x.from === node || x.to === node) }) });
   const leg = derivedLeg(c);
   /* the check every promotion runs passes the promoted inquiry as the scope */
   const r = w.promote(INQ, [leg]);
   assert.equal(r.reason, "BASIS_REFUSED", JSON.stringify(r).slice(0, 400));
-  assert.deepEqual(r.findings.map((f) => [f.code, f.check, f.ord, f.target, f.hop]), [["LEAD_NOT_A_LEG", "C-134.11", 0, c.id, hunch]]);
+  assert.deepEqual(findingsOf(r).map((f) => [f.code, f.check, f.ord, f.target, f.hop]), [["LEAD_NOT_A_LEG", "C-134.11", 0, c.id, hunch]]);
   assert.deepEqual(asked.at(-1), { inquiry: INQ });
   /* the read itself, with and without the inquiry */
   assert.deepEqual(w.h.legRefusals({ legs: [leg], viewer: ANN, inquiry: INQ }).map((f) => [f.code, f.hop]), [["LEAD_NOT_A_LEG", hunch]]);
@@ -158,9 +196,12 @@ test("R6 a leg's derived connection is re-derived with the leg's inquiry as scop
 
 test("R6 a calculation leg (either CALC- form) is read synchronously through calculations.gradeFactsOf with the promotion's author: an input naming a hypothesis is HYPOTHESIS_NOT_A_LEG; one naming a derived connection is judged as a leg on it; a calculation not found, or a read that throws or answers no such shape, is LEG_NOT_REDERIVED, never passed", () => {
   const { registry, onEv, onDec } = standIns();
+  /** @param {StandIn} c */
   const dv = (c) => ({ kind: c.kind, from: E1, to: E2, as_of: AS_OF, method: METHOD });
   const OPAQUE = "CALC-2026-abcdefgh12345678";
+  /** @param {unknown[]} inputs */
   const facts = (inputs) => ({ found: true, accepted: true, capture: { grade: "B", why: "w" }, inputs, method: { recipe: {}, method_version: "1" } });
+  /** @type {{readonly [calcId: string]: unknown}} */
   const held = {
     "CALC-2026-0001": facts([{ name: "t", kind: "table", ref: "c".repeat(64), grade: "B", why: "w" },
                              { name: "f", kind: "figure", ref: "d".repeat(64), grade: "B", why: "w" },
@@ -177,7 +218,9 @@ test("R6 a calculation leg (either CALC- form) is read synchronously through cal
     "CALC-2026-0009": { found: true },
     "CALC-2026-0010": null,
   };
+  /** @type {unknown[]} */
   const viewers = [];
+  /** @type {CalculationsRead} */
   const calculations = { gradeFactsOf: ({ calcId, viewer }) => {
     viewers.push(viewer);
     const f = Object.hasOwn(held, calcId) ? held[calcId] : { found: false };
@@ -185,6 +228,7 @@ test("R6 a calculation leg (either CALC- form) is read synchronously through cal
     return f;
   } };
   const w = world({ registry, explore: exploreOf(undefined, { registry }), calculations });
+  /** @param {string} calc @param {string | null} [viewer] */
   const codes = (calc, viewer = ANN) => w.h.legRefusals({ legs: [{ target: calc }], viewer, inquiry: INQ }).map((f) => f.code);
   assert.deepEqual(codes("CALC-2026-0001"), [], "a table's, a figure's and a set's sha are not connections; a value is no id");
   assert.deepEqual(codes("CALC-2026-0002"), ["LEAD_NOT_A_LEG"]);
@@ -196,13 +240,14 @@ test("R6 a calculation leg (either CALC- form) is read synchronously through cal
   for (const calc of ["CALC-2026-0404", "CALC-2026-0007", "CALC-2026-0008", "CALC-2026-0009", "CALC-2026-0010"]) {
     const f = w.h.legRefusals({ legs: [{ target: calc }], viewer: ANN });
     assert.deepEqual(f.map((x) => [x.code, x.check, x.target]), [["LEG_NOT_REDERIVED", "C-134.12", calc]], calc);
-    assert.ok(f[0].detail.includes(calc));
+    assert.ok(f[0]?.detail.includes(calc));
   }
   assert.deepEqual(codes("CALC-2026-0003", null), ["LEG_NOT_REDERIVED"], "no viewer: the read answers not found, refused");
   /* through a promotion: the author is the viewer, and the finding names the leg */
   viewers.length = 0;
   const r = w.promote("INQ-2026-0002-q", [{ target: "INFO-2026-0001-doc" }, { target: "CALC-2026-0004" }], { author: "member:outsider" });
-  assert.deepEqual([r.reason, r.findings[0].code, r.findings[0].ord, r.findings[0].target], ["BASIS_REFUSED", "HYPOTHESIS_NOT_A_LEG", 1, "CALC-2026-0004"]);
+  const f0 = obj(findingsOf(r)[0]);
+  assert.deepEqual([r.reason, f0.code, f0.ord, f0.target], ["BASIS_REFUSED", "HYPOTHESIS_NOT_A_LEG", 1, "CALC-2026-0004"]);
   assert.deepEqual(viewers, ["member:outsider"]);
   assert.equal(w.promote("INQ-2026-0003-q", [{ target: "CALC-2026-0001" }]).ok, true, "the negative control lands");
   /* the arm always asks: a calculations instance that answers nothing refuses, and none reachable refuses */

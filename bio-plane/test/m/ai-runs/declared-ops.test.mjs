@@ -6,22 +6,50 @@ import assert from "node:assert/strict";
 import { declaredOpHolds } from "../../declared-ops.mjs";
 import { DECLARED_OPS, aiRunsOps } from "../../../src/ai-runs/index.mjs";
 import { world, OPEN, INQ } from "./world.mjs";
-const sameCode = (x, y) => x && y && x.ok === y.ok && x.started === y.started && x.found === y.found && x.terminated === y.terminated && (x.code ?? x.reason) === (y.code ?? y.reason);
+/** @import { OpFields } from "../../declared-ops.mjs" */
+/** @import { World, WorldOpName } from "./world.mjs" */
+/**
+ * An answer of this module's ops as these checks read it, field by field, each perhaps absent.
+ * @typedef {{readonly ok?: unknown, readonly started?: unknown, readonly found?: unknown, readonly terminated?: unknown,
+ *   readonly code?: unknown, readonly reason?: unknown, readonly error?: unknown, readonly detail?: unknown}} AnswerRead
+ */
+/**
+ * The codes that name each field, by field.
+ * @typedef {{readonly [field: string]: readonly string[]}} FieldCodes
+ */
+/** @param {unknown} given @returns {AnswerRead | null | undefined} */
+const answerOf = (given) => /** @type {AnswerRead | null | undefined} this module's own op answer, read field by field (R2) */ (given);
+/** @param {unknown} ax @param {unknown} ay */
+const sameCode = (ax, ay) => { const x = answerOf(ax), y = answerOf(ay);
+  return x && y && x.ok === y.ok && x.started === y.started && x.found === y.found && x.terminated === y.terminated && (x.code ?? x.reason) === (y.code ?? y.reason); };
 /* a group of members and one question; the close's world holds a run of it, open (R1) */
 const mkGroup = async () => { const w = world(); await w.group("ann", "bob"); w.bundle(INQ); return w; };
 const mkRunning = async () => { const w = await mkGroup(); const o = await w.runs.open(OPEN()); assert.equal(o.started, true, JSON.stringify(o).slice(0, 300)); return w; };
 /* an answer names the run when it says no such run is held */
-const runNamed = (codes) => (answer, field) => (field === "run" && answer && answer.found === false) || (answer && (codes[field] || []).includes(answer.code));
+/** @param {FieldCodes} codes @returns {(answer: unknown, field: string) => unknown} */
+const runNamed = (codes) => (given, field) => { const answer = answerOf(given);
+  return (field === "run" && answer && answer.found === false) || (answer && /** @type {readonly unknown[]} */ (codes[field] || []).includes(answer.code)); };
 
 /* a refusal names a field by its code (the table) or, as the default does, by the field as a whole word of its code or detail */
+/** @param {unknown} v @returns {string} */
 const words = (v) => (v == null ? "" : typeof v === "string" ? v : JSON.stringify(v));
-const named = (codes, strict = false) => (answer, field) => {
+/** @param {FieldCodes} codes @param {boolean} [strict] @returns {(answer: unknown, field: string) => boolean} */
+const named = (codes, strict = false) => (given, field) => {
+  const answer = answerOf(given);
   if (!answer || typeof answer !== "object") return false;
   if ((codes[field] || []).some((c) => answer.code === c || answer.reason === c || answer.error === c)) return true;
   return !strict && new RegExp(`(^|[^\\w])${field}($|[^\\w])`).test([answer.code, answer.detail].map(words).join(" "));
 };
 /* the call as the door runs it: the stamps and every field in the address, the fields as the body, the arm asked of a fresh owner */
-const mk = (op, stamps = {}, setup = null, invoke = null, adapt = null) => async (given) => {
+/**
+ * @param {WorldOpName} op
+ * @param {{readonly [stamp: string]: string}} [stamps]
+ * @param {(() => Promise<World>) | null} [setup]
+ * @param {((url: URL, fields: OpFields, env: World, op: WorldOpName) => unknown) | null} [invoke]
+ * @param {((given: OpFields, env: World) => OpFields) | null} [adapt]
+ * @returns {(given: OpFields) => Promise<unknown>}
+ */
+const mk =(op, stamps = {}, setup = null, invoke = null, adapt = null) => async (given) => {
   const env = setup ? await setup() : await (mkGroup());
   const fields = adapt ? adapt(given, env) : given;
   const q = new URLSearchParams({ op, ...stamps, ...Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, typeof v === "string" ? v : JSON.stringify(v)])) });

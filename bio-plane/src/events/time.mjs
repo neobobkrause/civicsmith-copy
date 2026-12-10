@@ -6,6 +6,14 @@ import { bounds, compare, isCalendarDate } from "../civil-time/index.mjs";
 import { localize } from "../setup-words/index.mjs";
 import { reason, reasonText } from "./reasons.mjs";
 
+/** @typedef {import("./reasons.mjs").Reason} Reason */
+/** @typedef {{ value: string, precision: string, zone: string | null }} DateValue a stated date as events reads it */
+/** @typedef {{ bad: string }} BadDate why a stated date could not be read */
+/** R9: the time an attestation's date gives; `start`/`end` the half-open span in `zone`, null where not stated; a
+ *  day is its whole local day, an upper bound (R24) has `start` null and `precision` `upper_bound`.
+ *  @typedef {{ start: string | null, end: string | null, precision: string, zone: string | null, value: string }} When */
+/** @typedef {{ undetermined: true, why: Reason | string }} Undetermined why a sequence is undetermined */
+
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const MINUTE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
 const SECOND = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/;
@@ -13,9 +21,14 @@ const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/;
 
 /** A stated date as a date-time `{value, precision, zone}`, or `{bad: why}`. `v` is a day `YYYY-MM-DD`, a minute
  *  `YYYY-MM-DDTHH:MM`, a second, a UTC instant, or a date-time object; `zone` is the view's, used when `v` gives none.
- *  A day that is no calendar day (2026-02-31) is bad (civil-time R6). */
+ *  A day that is no calendar day (2026-02-31) is bad (civil-time R6).
+ *  @param {unknown} v
+ *  @param {string | null} [zone]
+ *  @returns {DateValue | BadDate} */
 export function readDate(v, zone) {
-  let value, precision, z = zone ?? null;
+  /** @type {string | undefined} */ let value;
+  /** @type {string | undefined} */ let precision;
+  /** @type {string | null} */ let z = zone ?? null;
   if (typeof v === "string") {
     const s = v.trim();
     if (DAY.test(s)) { value = s; precision = "day"; }
@@ -23,34 +36,37 @@ export function readDate(v, zone) {
     else if (SECOND.test(s)) { value = s; precision = "second"; }
     else if (INSTANT.test(s)) { value = s.slice(0, 19); precision = "second"; z = "UTC"; }
     else return { bad: localize("events.time.value_is_not_a_date", "{value} is not a date: write a day as YYYY-MM-DD, with a time of day if it has one", { value: String(s.slice(0, 60)) }) };
-  } else if (v && typeof v === "object" && !Array.isArray(v) && typeof v.value === "string" && typeof v.precision === "string") {
-    value = v.value; precision = v.precision; if (typeof v.zone === "string" && v.zone) z = v.zone;
+  } else if (v && typeof v === "object" && !Array.isArray(v) && "value" in v && "precision" in v && typeof v.value === "string" && typeof v.precision === "string") {
+    value = v.value; precision = v.precision; if ("zone" in v && typeof v.zone === "string" && v.zone) z = v.zone;
   } else return { bad: localize("events.time.a_date_is_written_as", "a date is written as a day (YYYY-MM-DD), with a time of day if it has one, or given with its precision and its zone") };
   if (precision !== "edtf" && !isCalendarDate(value.slice(0, 10)))
     return { bad: localize("events.time.day_is_not_a_day", "{day} is not a day of the calendar", { day: String(value.slice(0, 10)) }) };
   if (z !== null) {
+    /** @type {{ earliest: string | null, latest: string | null } | { refused: string, why: string }} */
     let b;
-    try { b = bounds({ value, precision, zone: z }); } catch (e) { return { bad: String(e && e.message || e) }; }
-    if (b.refused) return { bad: reasonText(b.why) };
-    if (b.undetermined) return { bad: reasonText(b.why) };
+    try { b = bounds({ value, precision, zone: z }); } catch (e) { return { bad: String(e instanceof Error ? e.message : e) }; }
+    if ("refused" in b) return { bad: reasonText(b.why) };
   } else if (!["day", "minute", "second", "edtf"].includes(precision)) return { bad: localize("events.time.precision_is_not_a_precision", "{precision} is not a precision", { precision: String(precision) }) };
   return { value, precision, zone: z };
 }
 
 /** R9, R24: the when an attestation's date gives, `{start, end, precision, zone, value}`; an upper bound has `start`
- *  null. With no zone the span is not known: `start` and `end` are null and the precision and value are kept. */
+ *  null. With no zone the span is not known: `start` and `end` are null and the precision and value are kept.
+ *  @param {{ value: string | null, precision: string, zone: string | null, upper_bound?: number }} dt
+ *  @returns {When | null} */
 export function whenOf({ value, precision, zone, upper_bound = 0 }) {
   if (value == null) return null;
   if (!zone) return { start: null, end: null, precision, zone: null, value };
   const b = bounds({ value, precision, zone });
-  if (!b || b.refused || b.undetermined) return { start: null, end: null, precision, zone, value };
+  if ("refused" in b) return { start: null, end: null, precision, zone, value };
   if (upper_bound) return { start: null, end: b.latest, precision: "upper_bound", zone, value };
   return { start: b.earliest, end: b.latest, precision, zone, value };
 }
 
-const dt = (w) => ({ value: w.value, precision: w.precision, zone: w.zone });
-
-/** R31: `before`, `after` or `{undetermined, why}`, comparing two whens; never a guess, never stored. */
+/** R31: `before`, `after` or `{undetermined, why}`, comparing two whens; never a guess, never stored.
+ *  @param {When | null} a
+ *  @param {When | null} b
+ *  @returns {"before" | "after" | Undetermined} */
 export function sequenceOf(a, b) {
   if (!a || !b) return { undetermined: true, why: reason("events.why.placed_nowhere_event") };
   if (a.precision === "upper_bound" || b.precision === "upper_bound" || !a.zone || !b.zone) {
@@ -59,20 +75,26 @@ export function sequenceOf(a, b) {
     const why = !a.zone || !b.zone ? reason("events.text.held_zone_span") : reason("events.text.upper_bound_says");
     return { undetermined: true, why };
   }
-  const c = compare(dt(a), dt(b));
+  const c = compare({ value: a.value, precision: a.precision, zone: a.zone }, { value: b.value, precision: b.precision, zone: b.zone });
   if (c === "before" || c === "after") return c;
-  return { undetermined: true, why: c && c.why ? c.why : reason("events.why.precision_held_settle") };
+  return { undetermined: true, why: "why" in c && c.why ? c.why : reason("events.why.precision_held_settle") };
 }
 
-/** A time a caller names (`from`, `to`, `at`): a day, a minute or an instant, as a span in `zone`; null when absent. */
+/** A time a caller names (`from`, `to`, `at`): a day, a minute or an instant, as a span in `zone`; null when absent.
+ *  @param {unknown} v
+ *  @param {string | null} [zone]
+ *  @returns {When | BadDate | null} */
 export function spanOfBound(v, zone) {
   if (v === undefined || v === null || v === "") return null;
   const d = readDate(v, zone || "UTC");
-  if (d.bad) return { bad: d.bad };
+  if ("bad" in d) return { bad: d.bad };
   return whenOf(d);
 }
 
-/** Whether a when lies wholly before (`before`), wholly after (`after`) a bound span, or overlaps it. */
+/** Whether a when lies wholly before (`before`), wholly after (`after`) a bound span, or overlaps it.
+ *  @param {When | null} w
+ *  @param {{ start: string | null, end: string | null } | null} s
+ *  @returns {"before" | "after" | "overlaps" | "unknown"} */
 export function placeAgainst(w, s) {
   if (!w || !s) return "unknown";
   if (w.end && s.start && w.end <= s.start) return "before";
@@ -81,21 +103,31 @@ export function placeAgainst(w, s) {
 }
 
 /** R29: order a list of `{when, …}` items by start then end then id, each marked with the neighbours its order with is
- *  undetermined (a band with its bounds, R31), the items with no `when` listed apart as "placed nowhere". */
+ *  undetermined (a band with its bounds, R31), the items with no `when` listed apart as "placed nowhere".
+ *  @template {{ when: When | null }} T
+ *  @param {readonly T[]} items
+ *  @param {(i: T) => string} idOf
+ *  @returns {{ placed: Array<T & { order: { undetermined: false } | { undetermined: true, with: string[], band: { start: string | null, end: string | null } } }>, nowhere: T[] }} */
 export function orderByWhen(items, idOf) {
-  const placed = items.filter((i) => i.when), nowhere = items.filter((i) => !i.when);
+  /** @param {T} i @returns {i is T & { when: When }} */
+  const isPlaced = (i) => i.when != null;
+  const placed = items.filter(isPlaced), nowhere = items.filter((i) => !i.when);
+  /** @param {When} w */
   const key = (w) => w.start || w.end || "";
   placed.sort((x, y) => (key(x.when) < key(y.when) ? -1 : key(x.when) > key(y.when) ? 1 : 0)
     || String(x.when.end || "").localeCompare(String(y.when.end || "")) || String(idOf(x)).localeCompare(String(idOf(y))));
   const out = placed.map((i, n) => {
+    /** @type {string[]} */
     const with_ = [];
     for (let k = Math.max(0, n - 25); k < Math.min(placed.length, n + 26); k++) {
       if (k === n) continue;
-      const s = sequenceOf(i.when, placed[k].when);
-      if (s && s.undetermined) with_.push(idOf(placed[k]));
+      const other = placed[k];
+      if (!other) continue;
+      const s = sequenceOf(i.when, other.when);
+      if (typeof s === "object" && s.undetermined) with_.push(idOf(other));
     }
-    return { ...i, order: with_.length ? { undetermined: true, with: with_, band: { start: i.when.start, end: i.when.end } }
-                                       : { undetermined: false } };
+    return { ...i, order: with_.length ? { undetermined: /** @type {const} */ (true), with: with_, band: { start: i.when.start, end: i.when.end } }
+                                       : { undetermined: /** @type {const} */ (false) } };
   });
   return { placed: out, nowhere };
 }

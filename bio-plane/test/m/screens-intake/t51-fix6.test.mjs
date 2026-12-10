@@ -41,6 +41,7 @@ const bigFile = (t, address = ADDRESS) => {
 };
 const fetching = (p) => main(p).querySelectorAll("[data-fetching]").length;
 const size = word_n("15.2");
+/** @param {string} n @returns {[string, {n: string}]} */
 function word_n(n) { return ["size.mb", { n }]; }
 const pressCapture = async (p) => { fill(p, { "ci-address": ADDRESS }); await press(p, "acquire"); };
 
@@ -216,7 +217,7 @@ test("R21 (G6; G127a, G127c) a multipart upload is registered as its whole, one 
 test("R58 (G2 seam) capture's own declaration of acquire accepts `project` (capture, the G2 provider; red until it merges)", () => {
   const row = realRows().acquire;
   assert.ok(row && row.fields, "acquire is declared by its owner");
-  const accepted = [...row.fields.accepts, ...row.fields.requires].flat();
+  const accepted = [...(row.fields.accepts ?? []), ...(row.fields.requires ?? [])].flat();
   assert.ok(accepted.includes("project"), "acquire accepts project");
 });
 

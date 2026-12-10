@@ -8,6 +8,11 @@ import { world } from "./fixture.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 import { notAProceeding, NOT_A_PROCEEDING_DETAIL, noSuchEntity, noEntity, ENTITY_CHECKS, IDSPACE_CHECKS }
   from "../../../src/entities/index.mjs";
+/** @import { SqlRow } from "../../../src/entities/index.mjs" */
+
+/* The first row a statement answers; reading a column of none throws, as reading a member of none did. */
+/** @param {SqlRow[]} rows @returns {SqlRow} */
+const first = (rows) => { const r = rows[0]; if (r === undefined) throw new TypeError("Cannot read properties of undefined (reading 'n')"); return r; };
 
 const TRANSLATION = word("refusal.NOT_A_PROCEEDING");
 
@@ -67,13 +72,14 @@ test("R53 notAProceeding's extra adds a caller's own fields (such as entity_id o
 test("R53 notAProceeding writes nothing: a pure function of its arguments, the registry untouched", () => {
   const { e, rows } = world();
   const office = e.createEntity({ note: "a subject the test registers", kind: "office", label: "Harbour Office" }).entity_id;
-  const count = () => rows(`SELECT (SELECT COUNT(*) FROM entities) + (SELECT COUNT(*) FROM entity_aliases)
-                             + (SELECT COUNT(*) FROM entity_proceedings) AS n`)[0].n;
+  const count = () => first(rows(`SELECT (SELECT COUNT(*) FROM entities) + (SELECT COUNT(*) FROM entity_aliases)
+                             + (SELECT COUNT(*) FROM entity_proceedings) AS n`)).n;
   const before = count();
   notAProceeding("asked of a proceeding", { entity_id: office });
   assert.equal(count(), before);
   /* the condition it answers: the entity is held and of another kind; R45's proceedingOf agrees it is no proceeding */
   assert.equal(e.has(office), true);
-  assert.equal(e.readEntity({ entityId: office }).entity.kind, "office");
+  const read = e.readEntity({ entityId: office });
+  assert.equal(("entity" in read ? read.entity : undefined)?.kind, "office");
   assert.equal(e.proceedingOf(office), null);
 });

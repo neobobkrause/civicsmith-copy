@@ -9,10 +9,28 @@ import { computeDeadline } from "../action-clocks/index.mjs";
 import { word, said } from "./words.mjs";
 import { localize } from "../setup-words/index.mjs";
 
+/** @import { Rule, View as CivilView } from "../civil-time/kinds.mjs" */
+/** @import { FrontValue } from "../record-grammar/frontmatter.mjs" */
+
+/**
+ * What `deadlineDate` takes, each part absent or null where the caller has none. `start`, `days` and `count` are read as
+ * given: a start that is not a real `YYYY-MM-DD` day, days that are not a whole number zero or more, or a count other
+ * than `calendar` or `business`, is undetermined with why.
+ * @typedef {Object} DeadlineArgs
+ * @property {unknown} [start] the day of the start event this module's R9 found
+ * @property {unknown} [days] the rule's days
+ * @property {unknown} [count] the rule's count, `calendar` or `business`
+ * @property {Rule | null | undefined} [rule] the profile's rule as written (its `closures`, `roll` and the like)
+ * @property {CivilView | null | undefined} [view] the combined profile view
+ * @property {FrontValue | undefined} [counterparty] the action's counterparty
+ * @property {FrontValue | undefined} [kind] the action's kind
+ * @property {unknown} [factOf] each holiday entry's confirmation (`action-clocks.factReader`, its R12)
+ */
+
 export const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 export const COUNTED_FROM = word("filings.counted_day_start");
 
-/** A `YYYY-MM-DD` that names a real calendar day, as that string; else null. */
+/** A `YYYY-MM-DD` that names a real calendar day, as that string; else null. @param {unknown} v @returns {string | null} */
 export function realDate(v) {
   const m = DATE_RE.exec(String(v ?? ""));
   if (!m) return null;
@@ -30,19 +48,22 @@ export function realDate(v) {
  *  date and a packet's deadline are counted by): here the start is the one this module's R9 found (the act, or a ledger
  *  event), handed to it as the event its rule starts from, with the rest of the profile's `rule` as written (its
  *  `closures`, `roll` and the like: jurisdictions R26, R47, so a count reads the closure list its rule names and no
- *  other). `calendar` is its statement of the calendar it read (R30). */
+ *  other). `calendar` is its statement of the calendar it read (R30).
+ *  @param {DeadlineArgs} [args] */
 export function deadlineDate({ start = null, days = null, count = null, rule = null, view = null, counterparty = null,
                                kind = null, factOf = null } = {}) {
   const from = realDate(start);
   if (!from) return { state: "undetermined", why: word("filings.why.start_event_recorded") };
-  if (!Number.isInteger(days) || days < 0)
+  if (!Number.isInteger(days) || /** @type {number} a whole number, as `Number.isInteger` found */ (days) < 0)
     return { state: "undetermined", why: word("filings.why.rule_states_whole") };
   if (count !== "calendar" && count !== "business")
     return { state: "undetermined", why: word("filings.why.rule_states_count") };
-  if (count === "business" && days > 2600)
+  if (count === "business" && /** @type {number} a whole number, as found above */ (days) > 2600)
     return { state: "undetermined", why: word("filings.why.count_runs_past") };
+  /** @type {CivilView} */
   const v = view && typeof view === "object" ? view : {};
-  const c = computeDeadline({ ...(rule && typeof rule === "object" ? rule : {}), starts: "filed", days, count },
+  const c = computeDeadline({ ...(rule && typeof rule === "object" ? rule : {}), starts: "filed",
+                              days: /** @type {number} a whole number zero or more, as found above */ (days), count },
                             { correspondence: [{ direction: "sent", at: from }], counterparty, action_kind: kind }, v,
                             { factOf: typeof factOf === "function" ? factOf : null });
   const calendar = c.calendar ? { calendar: c.calendar } : {};

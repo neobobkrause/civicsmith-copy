@@ -15,26 +15,37 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { world, stubOf, bucket, V, NOW } from "./fixture.mjs";
+import { world, stubOf, bucket, V, NOW, okOf, resultOf } from "./fixture.mjs";
 import { bindPublishedPlane, publishedRoutes, assembleCaseContainer } from "../../../src/publication/worker.mjs";
 import { caseFilePath } from "../../../src/case-grammar/index.mjs";
+/** @import { Bucket, MaterialRow, Query } from "./fixture.mjs" */
+/** @import { SceneManifest, ScenePart } from "./g50-scenes.mjs" */
 
+/** @param {unknown} o @param {number} [status] */
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
 bindPublishedPlane({
   json, STORE_SILENT_REASON: "STORE_DID_NOT_ANSWER", STORE_SILENT_DETAIL: "silent", PUBLISHED_STORE: "bio",
-  doAnswer: async (res) => { let out = null; try { out = await (await res).json(); } catch { out = null; }
-                             return out && out.ok === true ? { answered: true, result: out.result } : { answered: false }; },
+  doAnswer: /** @param {Promise<Response> | Response} res */ async (res) => {
+                             /** @type {unknown} */ let out = null; try { out = await (await res).json(); } catch { out = null; }
+                             return okOf(out) === true ? { answered: true, result: resultOf(out) } : { answered: false }; },
+  /** @param {string} op */
   storeSilent: (op) => json({ ok: false, reason: "STORE_DID_NOT_ANSWER", op }, 502),
+  /** @param {string} op @param {string} argument @param {string} shape @param {string} [error] */
   requiredArgument: (op, argument, shape, error) => ({ ok: false, reason: "REQUIRED_ARGUMENT_MISSING", op, argument, shape, error }),
 });
+/** @param w the world @param {{PUBLISHED: Bucket}} env @param {string} op @param {Query} q */
 const call = async (w, env, op, q) => {
   const url = new URL(`https://plane/?op=${op}`);
   for (const [k, v] of Object.entries(q)) url.searchParams.set(k, String(v));
   return publishedRoutes({ op, url, env, stub: stubOf(w) });
 };
+/** @param {Response} r */
 const bytesOf = async (r) => new Uint8Array(await r.arrayBuffer());
+/** @param {Uint8Array} b */
 const dec = (b) => new TextDecoder().decode(b);
+/** @param {string} s */
 const enc = (s) => new TextEncoder().encode(s);
+/** @param {Uint8Array} b */
 const hex = (b) => createHash("sha256").update(b).digest("hex");
 
 const CASE = "CASE-2026-0001", F = "INQ-2026-0001";
@@ -46,11 +57,16 @@ const SECOND = enc("a second capture of the same source, held whole");
 const SECOND_SHA = hex(SECOND);
 const OTHER_SHA = hex(enc("a capture the team lists and does not include"));
 
+/** @param {string} ref @param {string} s @param {{included?: boolean, rests_under?: string, obscured?: {copy: string, label: string}}} [extra]
+ *  @returns {MaterialRow} */
 const docRow = (ref, s, extra = {}) => ({ ref, kind: "document", sha: s, text_sha: null, origin: null, archived_copy: null,
                                           included: true, rests_under: "load_bearing", ...extra });
+/** @param {string} ref @param {string} original @param {string} [copy] */
 const copyRow = (ref, original, copy = COPY_SHA) => docRow(ref, original, { included: false, obscured: { copy, label: LABEL } });
+/** @param w the world @param {string} id */
 const capOf = (w, id) => w.row(`SELECT capture_sha FROM register WHERE bundle_id=?`, id).capture_sha;
 
+/** @param w the world @param {{PUBLISHED: Bucket}} env @param {string} ref @param {Uint8Array} [bytes] */
 function registerCopy(w, env, ref, bytes = COPY) {
   const s = hex(bytes);
   w.st.sql.exec(`INSERT INTO published_shas (sha256,bundle_id,path,kind,bytes,published) VALUES (?,?,?,?,?,?)
@@ -58,6 +74,8 @@ function registerCopy(w, env, ref, bytes = COPY) {
   env.PUBLISHED.m.set(`bio/published/${s}`, bytes);
 }
 
+/** @param {string} name @param {(caps: {original: string, docSha: string}) => MaterialRow[]} materials
+ *  @param {{extraBytes?: Uint8Array[], copies?: string[]}} [opts] */
 async function build(name, materials, { extraBytes = [], copies = [] } = {}) {
   const w = world(), env = { PUBLISHED: bucket() };
   w.doc(DOC); w.doc(PHOTO);
@@ -77,21 +95,28 @@ async function build(name, materials, { extraBytes = [], copies = [] } = {}) {
   for (const ref of copies) registerCopy(w, env, ref);
   const out = await assembleCaseContainer({ env, stub: stubOf(w), storeName: "bio",
                                             cs: w.p.caseEditionState(CASE, 1, "parks-group"), via: "test" });
-  assert.equal(typeof out.manifest_sha, "string", `${name}: ${JSON.stringify(out).slice(0, 400)}`);
-  const manifest = JSON.parse(dec(await bytesOf(await call(w, env, "publishedbytes", { sha256: out.manifest_sha }))));
+  const outSha = "manifest_sha" in out ? out.manifest_sha : undefined;
+  assert.equal(typeof outSha, "string", `${name}: ${JSON.stringify(out).slice(0, 400)}`);
+  /* checked just above; a hash that is no string fails there first */
+  if (typeof outSha !== "string") throw new TypeError(`${name}: the case file has no manifest hash`);
+  /* this module's own case file manifest, decoded from the bytes it serves (R2) */
+  const manifest = /** @type {SceneManifest} */ (JSON.parse(dec(await bytesOf(await call(w, env, "publishedbytes", { sha256: outSha })))));
+  /** @type {ScenePart[]} */
   const parts = [];
   for (const p of manifest.parts) {
-    const zip = await bytesOf(await call(w, env, "publishedbytes", { sha256: out.manifest_sha, format: "zip", part: p.index }));
+    const zip = await bytesOf(await call(w, env, "publishedbytes", { sha256: outSha, format: "zip", part: p.index }));
     parts.push({ index: p.index, sha256: hex(zip), bytes_b64: Buffer.from(zip).toString("base64") });
   }
   const ce = manifest.files.find((f) => f.kind === "complete_edition");
+  /* reading the hash of no file is a TypeError */
+  if (!ce) throw new TypeError("the manifest lists no complete_edition file");
   const complete_edition = dec(await bytesOf(await call(w, env, "publishedbytes", { sha256: ce.sha256 })));
   /* a court order sealing the included document's path: the files `publishedcase` then marks withheld */
   const sealed = [...new Set(rows.filter((m) => m.included === true && m.obscured == null).map((m) => caseFilePath("document", m.ref)))];
   w.stamps.stamp({ case: CASE, editions: [1], entry: { seq: 7 }, effect: "seal", parts: sealed });
   const withheld = w.read("publishedcase", { id: CASE }).files.filter((f) => f.withheld).map((f) => f.path).sort();
   return { rows: rows.map((m) => ({ ref: m.ref, sha: m.sha, included: m.included, obscured: m.obscured ?? null })),
-           manifest_sha: out.manifest_sha, manifest, parts, complete_edition, order_on: sealed, withheld };
+           manifest_sha: outSha, manifest, parts, complete_edition, order_on: sealed, withheld };
 }
 
 const golden = {
@@ -103,5 +128,6 @@ const golden = {
 };
 void V;
 writeFileSync(fileURLToPath(new URL("./g50-old-goldens.json", import.meta.url)), JSON.stringify(golden, null, 1) + "\n");
-console.log("g50-old-goldens.json written:", Object.entries(golden).filter(([, v]) => v && v.manifest)
-  .map(([k, v]) => `${k} ${v.manifest.format} ${v.manifest.files.length} files, withheld ${v.withheld.length}`).join("; "));
+/* each scene (the note is text, and carries no manifest) */
+console.log("g50-old-goldens.json written:", Object.entries(golden).flatMap(([k, v]) => (typeof v === "object" && v.manifest
+  ? [`${k} ${v.manifest.format} ${v.manifest.files.length} files, withheld ${v.withheld.length}`] : [])).join("; "));

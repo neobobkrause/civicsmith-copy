@@ -10,6 +10,7 @@ import { DRAFT_KINDS, ACTION_DRAFT_KINDS, DRAFT_REACH, DRAFT_MODE, ACTION_DRAFTS
 import { refusal } from "./helpers.mjs";
 
 const SET = Object.freeze({ id: "fixture", version: 1, matters: Object.freeze([{ id: "M1" }]) });
+/** @param {string} part */
 const bar = (part) => ({ part, set: SET.id, set_version: SET.version, false_alarm_rate: 0, passed: true, graded_by: "harness",
                          at: "2026-10-14T00:00:00Z" });
 
@@ -30,7 +31,9 @@ test("R33: reading is R21's mode in every other respect — interactive, no run 
   assert.match(DRAFT_MODE.bounds, /^ASK_BOUNDS \(R17\)/);
   const declared = Object.fromEntries(Object.entries(ASK_BOUNDS).map(([k, b]) => [k, b.default]));
   assert.equal(checkAskBounds(declared), null);
-  refusal(checkAskBounds({ ...declared, reads: declared.reads + 1 }), "AI_ASK_BOUND_ABOVE_CEILING");
+  const { reads } = declared;
+  assert.ok(reads !== undefined);
+  refusal(checkAskBounds({ ...declared, reads: reads + 1 }), "AI_ASK_BOUND_ABOVE_CEILING");
   assert.equal(askBoundReached(declared, { turns: declared.turns }), "turns");
   /* no run: not a run mode, not in the order, not a mode the chain decides */
   assert.equal(RUN_MODES.includes("reading"), false);
@@ -57,8 +60,8 @@ test("R33: reading deploys under draft's own flag — draftKindDeployed answers 
   /* control: an action draft still needs both flags */
   assert.equal(draftKindDeployed({ kind: "textcheck", flags: { draft: true, action_drafts: false } }), false);
   /* own keys only; anything that is not a request is false */
-  assert.equal(draftKindDeployed({ kind: "reading", flags: Object.create({ draft: false }) }), true, "an inherited false is no flag");
-  assert.equal(draftKindDeployed(Object.create({ kind: "reading" })), false);
+  assert.equal(draftKindDeployed({ kind: "reading", flags: { __proto__: { draft: false } } }), true, "an inherited false is no flag");
+  assert.equal(draftKindDeployed({ __proto__: { kind: "reading" } }), false);
   for (const kind of ["Reading", " reading", "read", "draft:reading", "readings"])
     assert.equal(draftKindDeployed({ kind, flags: { draft: true } }), false, kind);
 });
@@ -75,7 +78,7 @@ test("R33: its test-bar part is draft:reading (TEST_BAR_PARTS follows DRAFT_KIND
     assert.deepEqual(partAdmitted("draft:reading", {}), { admitted: false, untested: null });
     assert.deepEqual(partAdmitted("draft:reading", {}, { testInstance: true }), { admitted: true, untested: untestedLabel("draft:reading") });
   }
-  assert.equal(untestedLabel("draft:reading").part, "draft:reading");
+  assert.equal(untestedLabel("draft:reading")?.part, "draft:reading");
 });
 
 test("R33: its reach (DRAFT_REACH) is none — only the passage the door hands in — so draftMayRead is false for it whatever the rest; control: draftMayRead({kind: 'reading', suggestions: true}) is false where own_words with the same arguments is true", () => {
@@ -99,7 +102,9 @@ test("R33: started only at the asking member's own act (R18) — with no member'
     assert.deepEqual(startAllowed({ startedBy, mode: "draft", kind: "reading" }), { ok: true }, startedBy);
   for (const startedBy of [null, undefined, "", "class:daemon", "class:ai/tok1", "scheduler", "member:"])
     for (const standing of [undefined, null, { author: "member:ann" }]) {
-      const r = refusal(startAllowed({ startedBy, mode: "draft", kind: "reading", standing }), "AI_RUN_NOT_A_MEMBER_ACT");
+      const r = startAllowed({ startedBy, mode: "draft", kind: "reading", standing });
+      refusal(r, "AI_RUN_NOT_A_MEMBER_ACT");
+      assert.ok(r.ok === false);
       assert.equal(r.check, "C-22.19");
       assert.match(r.detail, /^a draft, of whatever kind, starts only at the act of the member who asked for the help/);
       assert.equal(r.detail.includes("ann"), false, "the detail names nobody");

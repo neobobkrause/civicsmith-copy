@@ -10,28 +10,30 @@ import { CONFORMANCE_CHECKS } from "../../../src/conformance/index.mjs";
 
 const PLANE = join(dirname(fileURLToPath(import.meta.url)), "../../..");
 
-/* The lines of function `fn` in the file `where` names: from its definition (`fn(`, `#fn(`, `async fn(`,
-   `function fn(`) to the closing brace at the definition's own indentation; null when the file or function is absent. */
+/** The lines of function `fn` in the file `where` names: from its definition (`fn(`, `#fn(`, `async fn(`,
+   `function fn(`) to the closing brace at the definition's own indentation; null when the file or function is absent.
+   @param {string} file @param {string} fn @returns {string[] | null} */
 function functionLines(file, fn) {
   const path = join(PLANE, file);
   if (!existsSync(path)) return null;
   const lines = readFileSync(path, "utf8").split("\n");
   const name = fn.replace(/[$#]/g, "\\$&");
   const def = new RegExp(`^(\\s*)(?:export\\s+)?(?:async\\s+)?(?:function\\s+|static\\s+)?${name}\\s*\\(`);
-  for (let i = 0; i < lines.length; i++) {
-    const m = def.exec(lines[i]);
-    if (!m || /^\s*(?:return|if|for|while|const|let)\b/.test(lines[i])) continue;
+  for (const [i, line] of lines.entries()) {
+    const m = def.exec(line);
+    if (!m || /^\s*(?:return|if|for|while|const|let)\b/.test(line)) continue;
     const close = lines.findIndex((l, j) => j > i && l.startsWith(`${m[1]}}`));
     return close < 0 ? null : lines.slice(i, close + 1);
   }
   return null;
 }
 
-/* What is wrong with a row's `where`, or null when its function holds its region. */
+/** What is wrong with a row's `where`, or null when its function holds its region.
+   @param {{where?: string}} row @returns {string | null} */
 function whereFault(row) {
   const m = /^(\S+) (\S+) > (\S+)$/.exec(row.where ?? "");
   if (!m) return `where ${JSON.stringify(row.where)} is not "<file> <function> > <region>"`;
-  const [, file, fn, region] = m;
+  const [, file = "", fn = "", region = ""] = m;
   const body = functionLines(join(file), fn);
   if (!body) return `${file} defines no function ${fn}`;
   const open = body.findIndex((l) => l.includes(`/* DEC-49 REGION ${region} */`));

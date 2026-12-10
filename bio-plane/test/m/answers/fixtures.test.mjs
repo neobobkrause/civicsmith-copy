@@ -14,6 +14,7 @@ test("R30 fixture limitsUnreadable is the real refusal of an ask whose paying li
 test("R16 R34 fixture standingQuestions holds the real refusals of the end acts: another's question as absent, an ended one STANDING_ENDED", () => {
   const f = standingQuestions();
   assert.equal(f.noSuch.ok, false); assert.equal(f.noSuch.code, "NO_SUCH_STANDING_QUESTION");
+  if (f.noSuchEndSet.ok) throw new Error(`noSuchEndSet was not refused: ${JSON.stringify(f.noSuchEndSet)}`);
   assert.equal(f.noSuchEndSet.code, "NO_SUCH_STANDING_QUESTION");
   assert.equal(f.noSuch.translation, ANSWERS_CHECKS.NO_SUCH_STANDING_QUESTION.translation);
   assert.equal(f.ending.ok, true);
@@ -26,10 +27,13 @@ test("R19 R20 fixture standingAnswersHeldBack is the real standingAnswersFor ans
   assert.equal(r.ok, true);
   assert.equal(r.entries.length, 1);
   const [e] = r.entries;
+  assert.ok(e);
   assert.equal(e.answer, null);
   assert.deepEqual(e.held_back, { condition: "switch_off", switch: "copy" });
-  assert.equal(e.finds.ids.length, 1);
-  assert.match(e.finds.ids[0], /^INFO-2026-\d{4}-/);
+  /* a run's finds as the module records them for a saved query: the ids found (R20) */
+  const finds = /** @type {{ids: string[]}} */ (e.finds);
+  assert.equal(finds.ids.length, 1);
+  assert.match(finds.ids[0] ?? "", /^INFO-2026-\d{4}-/);
   assert.equal(e.label, STANDING_LABEL);
   assert.equal(e.question.question, "Anything new on the budget?");
 });
@@ -37,8 +41,10 @@ test("R19 R20 fixture standingAnswersHeldBack is the real standingAnswersFor ans
 test("R20 fixture standingAnswersHeldBack takes the member it is asked for: carol's own question's entry", async () => {
   const r = await standingAnswersHeldBack({ member: "carol", finds: "Budget for carol" });
   assert.equal(r.entries.length, 1);
-  assert.equal(r.entries[0].question.question, "Anything new on the budget?");
-  assert.deepEqual(r.entries[0].held_back, { condition: "switch_off", switch: "copy" });
+  const [e] = r.entries;
+  assert.ok(e);
+  assert.equal(e.question.question, "Anything new on the budget?");
+  assert.deepEqual(e.held_back, { condition: "switch_off", switch: "copy" });
 });
 
 test("R7 fixture ruleServicesState is the real read of the rule services' switch: off on a fresh team, on after the administrator's switch", () => {

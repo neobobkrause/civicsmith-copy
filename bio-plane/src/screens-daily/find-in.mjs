@@ -12,7 +12,7 @@ export const findIn = Object.freeze({
   parts: { frontTitle, forms },
 
   reads: function (view) {
-    const s = String(view.subject || "").split("/")[0];
+    const s = String(view.subject || "").split("/")[0] || "";
     const out = {
       // The team's time zone, read by its own path (local-facts R21): the bounds of a person fact are counted in it.
       zone: { op: "factstatus", query: { path: "@team/time_zone" } },
@@ -37,7 +37,7 @@ export const findIn = Object.freeze({
 
   // The path's project step (interface-shell R8) when the scope is a project: by its title, never its address (R26).
   place: function (view) {
-    const s = String(view.subject || "").split("/")[0];
+    const s = String(view.subject || "").split("/")[0] || "";
     if (s.indexOf("PROJ-") !== 0) return null;
     const r = view.data && view.data.project;
     const title = r && r.state === "ok" ? view.parts.frontTitle(r.value) : null;
@@ -55,6 +55,11 @@ export const findIn = Object.freeze({
     const PARTS = ["footnote", "endnote", "header", "footer", "comment", "tracked_deletion", "text_box", "speaker_note", "master_text", "cell_note"];
     const RECORD = { people: "recordpersonfact", money: "recordfact", dates: "recorddatedfact", events: "recorddatedfact", requirements: "standarddeclare", term: "cite" };
     // The forms each recording act asks the member (R47, R48), drawn in place in a disclosure with the act and read by its `send`.
+    /**
+     * @param {string} op the recording act, written out
+     * @param {number} ki the kind's place in the answer
+     * @param {number} ii the result's place in its kind
+     */
     const recordAct = function (op, ki, ii, it) {
       const f = "fr-" + ki + "-" + ii;
       const button = cs.act(op, { label: "act." + op + ".label.find-in", data: { k: String(ki), i: String(ii), f: f } });
@@ -86,6 +91,7 @@ export const findIn = Object.freeze({
     const ptitle = form === "project" ? (typeof foundScope.title === "string" && foundScope.title.trim() ? foundScope.title : pr && pr.state === "ok" ? view.parts.frontTitle(pr.value) : null) : null;
     const dtitle = form === "document" ? (typeof foundScope.title === "string" && foundScope.title.trim() ? foundScope.title : null) : null;
     // The scope's sentence: a project by its title and how many documents it holds (once the answer says), a document by its title.
+    /** @param {string} kind the reference's kind, written out */
     const ref = function (kind, title) { return { html: cs.ref(kind, s, title, []) }; };
     const named = form === "project" ? (ptitle && typeof foundScope.captures === "number"
         ? cs.w("screen.find-in.scope.project", { project: ref("project", ptitle), count: String(foundScope.captures) }) : ptitle ? cs.ref("project", s, ptitle, []) : "")
@@ -107,6 +113,7 @@ export const findIn = Object.freeze({
     const hits = view.data.questions && view.data.questions.state === "ok" && view.data.questions.value && Array.isArray(view.data.questions.value.hits)
       ? view.data.questions.value.hits : [];
     // C35: whose project each question is in: each project's questions read once (page memory `qs:<id>`); a question no read names stays by its title.
+    /** @type {Object<string, string>} */
     const ownerOf = {};
     const pl = view.data.projects && view.data.projects.state === "ok" && view.data.projects.value && Array.isArray(view.data.projects.value.projects) ? view.data.projects.value.projects : [];
     if (!pq) pl.forEach(function (p) {
@@ -122,6 +129,7 @@ export const findIn = Object.freeze({
         m.items.forEach(function (q) { ownerOf[q] = String(p.name || id); });
       }
     });
+    /** @type {Object<string, boolean>} */
     const seen = {};
     const qs = pq || hits.filter(function (h) { const k = String(h.bundle_id); if (seen[k]) return false; seen[k] = true; return true; });
     // R39 (K3562): the question the route chose stays chosen, though the list of questions does not name it.
@@ -143,7 +151,7 @@ export const findIn = Object.freeze({
     const fm = view.parts.forms();
     const recorded = ui.recorded && typeof ui.recorded === "object" ? ui.recorded : {};
     const found = ui.found && typeof ui.found === "object" ? ui.found : null;
-    const results = !found ? "" : (Array.isArray(found.kinds) ? found.kinds : []).map(function (k, ki) {
+    const results = !found ? "" : (Array.isArray(found.kinds) ? found.kinds : []).map(/** @param {number} ki the kind's place */ function (k, ki) {
       const items = Array.isArray(k.items) ? k.items : [];
       const n = typeof k.count === "number" ? k.count : items.length;
       // R21: no count at zero: a kind with none is named alone, and says "Nothing here" (R5).
@@ -155,7 +163,7 @@ export const findIn = Object.freeze({
         ? '<p class="mk-note">' + (k.not_read.length === 1 ? cs.w("screen.find-in.notread.one") : cs.w("screen.find-in.notread", { n: String(k.not_read.length) })) + "</p>" : "";
       const body = !items.length
         ? (k.nothing ? '<p class="mk-note"><b>' + cs.w("screen.find-in.nothing") + "</b></p>" : "") + notRead
-        : cs.sheet(items.map(function (it, ii) {
+        : cs.sheet(items.map(/** @param {number} ii the result's place */ function (it, ii) {
           const extent = it.extent && typeof it.extent === "object" ? it.extent : {};
           const p = extent.passage !== undefined ? extent.passage : extent.paragraph;
           // R26, R49: the result by its document's title and its place in it; a document the answer does not title is not named by its digest.
@@ -213,8 +221,11 @@ export const findIn = Object.freeze({
       send: function (view, el, cs) {
         const s = String(view.subject || "").split("/")[0];
         if (!s) return { refuse: "screen.find-in.scope.none" };
+        /** @type {Array<"people" | "money" | "dates" | "requirements" | "events" | "term">} */
         const KINDS = ["people", "money", "dates", "requirements", "events"];
+        /** @param {string} id the field's id */
         const on = function (id) { const v = cs.value(id); return v === true || v === "on" || v === "true"; };
+        /** @type {Object<string, boolean>} */
         const ticked = {};
         const kinds = KINDS.filter(function (k) { ticked[k] = on("findin-kind-" + k); return ticked[k]; });
         const term = String(cs.value("findin-term") || "").trim();
@@ -230,6 +241,7 @@ export const findIn = Object.freeze({
         const fd = pj && Array.isArray(pj.documents) && pj.documents[0] && pj.documents[0].capture ? String(pj.documents[0].capture.sha256 || "") : "";
         const cap = /^[0-9a-f]{64}$/.test(fd) ? fd : s;
         const scope = s.indexOf("PROJ-") === 0 ? { project: s } : s.indexOf("sel-") === 0 ? { selection: s } : { capture: cap };
+        /** @type {{scope: {project: string} | {selection: string} | {capture: string}, kinds: Array<"people" | "money" | "dates" | "requirements" | "events" | "term">, term?: string}} */
         let body = { scope: scope, kinds: kinds };
         if (kinds.indexOf("term") >= 0) body.term = term;
         // G16: "Show more" continues the same find from the cursor the last answer gave (its scope, kinds and term as first asked).
@@ -246,7 +258,7 @@ export const findIn = Object.freeze({
         const read = typeof a.captures_read === "number" ? a.captures_read : 0;
         if ((view.ui || {}).findCont && had && Array.isArray(had.kinds)) {
           // The later pages add to each kind below what is drawn, so the results already drawn keep their places (the recording acts name them).
-          const merged = had.kinds.map(function (k, i) {
+          const merged = had.kinds.map(/** @param {number} i the kind's place */ function (k, i) {
             const more = kinds.filter(function (x) { return x && x.kind === k.kind; })[0] || {};
             return Object.assign({}, k, { items: (k.items || []).concat(more.items || []), count: (k.items || []).length + (more.items || []).length,
               truncated: !!(k.truncated || more.truncated), nothing: false, not_read: (k.not_read || []).concat(more.not_read || []) });
@@ -263,6 +275,7 @@ export const findIn = Object.freeze({
         const s = String(view.subject || "").split("/")[0];
         if (!s) return { refuse: "screen.find-in.scope.none" };
         const KINDS = ["people", "money", "dates", "requirements", "events"];
+        /** @param {string} id the field's id */
         const on = function (id) { const v = cs.value(id); return v === true || v === "on" || v === "true"; };
         const kinds = KINDS.filter(function (k) { return on("findin-kind-" + k); });
         const term = String(cs.value("findin-term") || "").trim();
@@ -280,6 +293,7 @@ export const findIn = Object.freeze({
         const fd = pj && Array.isArray(pj.documents) && pj.documents[0] && pj.documents[0].capture ? String(pj.documents[0].capture.sha256 || "") : "";
         const cap = /^[0-9a-f]{64}$/.test(fd) ? fd : s;
         const scope = s.indexOf("PROJ-") === 0 ? { project: s } : s.indexOf("sel-") === 0 ? { selection: s } : { capture: cap };
+        /** @type {{scope: {project: string} | {selection: string} | {capture: string}, kinds: string[], term?: string}} */
         const find = { scope: scope, kinds: kinds };
         if (kinds.indexOf("term") >= 0) find.term = term;
         const ends = new Date(cs.now() + 365 * 86400000).toISOString().slice(0, 10);

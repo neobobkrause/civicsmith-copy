@@ -2,9 +2,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, everyStatement } from "./fixture.mjs";
 import { compile, viewerPredicate, GATE_MARK } from "../../../src/query.mjs";
+/** @import { CompileArgs, Relation } from '../../../src/query.mjs' */
 
 const V = "class:member";
 /* A relation of the caller's own naming, its key not `bundle_id`: nothing here may assume retrieval's names. */
+/** @type {Relation} */
 const REL = { table: "proj_rel", key: "bid" };
 
 /* One corpus, written into a world with the projection on `bundles` and into one with it in REL. */
@@ -47,26 +49,31 @@ const QUERIES = ["", "water", "water -main state:open", "water main", "leg:hunch
   "annotations:1..9 -reeval:true", "actionkind:letter risk:>=2", "overdue:true", "has:monitored", "id:A OR id:C",
   "capture:<=B connection:C", "-schema:s2", Array.from({ length: 9 }, (_, i) => `schema:x${i}`).join(" OR ") + " OR water"];
 const ROWS = [null, "leg", "resolves", "content", "passage"];
+/** @type {CompileArgs[]} */
 const OPTS = [{}, { ids: ["A", "B", "PR"] }, { sort: "schema", dir: "asc" }, { sort: "annotations" }, { sort: "retrieved" },
   { facets: ["status", "schema", "risk", "capture", "type", "tier"] }];
 
 test("R25 the projection is read through the relation the caller names, keyed by its key and its fts_id; with none, from bundles", () => {
   const [flat, split] = both();
+  assert.ok(flat !== undefined && split !== undefined);
   let compared = 0;
   for (const viewer of [V, "member:ann", "admin", "member:erin", null])
     for (const q of QUERIES)
       for (const rows of ROWS)
         for (const o of OPTS) {
+          /** @type {CompileArgs} */
           const opts = { q, viewer, rows, ...o };
           const plain = compile(opts), named = compile(opts, { projection: REL });
           const a = everyStatement(plain), b = everyStatement(named);
           assert.deepEqual(b.map(([k]) => k), a.map(([k]) => k));
           const gate = viewerPredicate(viewer);
           b.forEach(([shape, s], i) => {
+            const was = a[i];
+            assert.ok(was !== undefined, shape);
             /* The same answer, row for row, though `bundles` in `split` holds none of the projection's columns. */
-            assert.deepEqual(split.all(s), flat.all(a[i][1]), `${shape} ${JSON.stringify(opts)}`);
+            assert.deepEqual(split.all(s), flat.all(was[1]), `${shape} ${JSON.stringify(opts)}`);
             assert.ok(s.sql.includes(REL.table), `${shape} reads the named relation`);
-            assert.ok(!a[i][1].sql.includes(REL.table), `${shape} names the relation only when given`);
+            assert.ok(!was[1].sql.includes(REL.table), `${shape} names the relation only when given`);
             /* R8 holds through the relation: every gate mark is the one gate's. */
             assert.equal(s.sql.split(GATE_MARK).length - 1, s.sql.split(gate.sql).length - 1, shape);
             compared++;
@@ -75,7 +82,9 @@ test("R25 the projection is read through the relation the caller names, keyed by
   assert.ok(compared > 3000, `${compared} statements compared`);
   /* D54 through the relation: the hidden PR is withheld from the founder and an administrator as from ann, on the
      page, the count and a relevance order; the discoverable PD is theirs, and not ann's. */
-  for (const [viewer, want] of [[V, ["PD", "PR"]], ["member:ann", []], ["admin", ["PD"]], ["member:erin", ["PD"]]]) {
+  /** @type {Array<[string, string[]]>} */
+  const sights = [[V, ["PD", "PR"]], ["member:ann", []], ["admin", ["PD"]], ["member:erin", ["PD"]]];
+  for (const [viewer, want] of sights) {
     const named = compile({ q: "water type:project", viewer }, { projection: REL });
     assert.deepEqual(split.all(named.statements.page()).map((r) => r.bundle_id).sort(), want, viewer);
     assert.deepEqual(split.all(named.statements.count()), [{ n: want.length }], viewer);
@@ -84,6 +93,7 @@ test("R25 the projection is read through the relation the caller names, keyed by
   for (const [, s] of everyStatement(compile({ q: "water schema:s1", viewer: V, rows: "leg" }, { projection: { table: "t9", key: "k9" } })))
     assert.ok(!/bundle_projection/.test(s.sql) && /\bt9\b/.test(s.sql));
   /* R7 through the relation: member input still moves only args. */
+  /** @param {string} q */
   const sqlOf = (q) => everyStatement(compile({ q, viewer: V, rows: "leg" }, { projection: REL })).map(([, s]) => s.sql);
   assert.deepEqual(sqlOf(`schema:"x'); DROP TABLE bundles; --" fm:a="' OR 1=1 --"`), sqlOf(`schema:"y" fm:a="z"`));
   /* Not a relation: said, and the projection read from bundles; never interpolated, never a throw. */

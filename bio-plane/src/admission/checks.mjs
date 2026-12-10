@@ -31,10 +31,40 @@ import { word } from "../setup-words/index.mjs";
    getter holds no sentence and keeps the row's `{check, translation}` shape for the readers of the families: the
    envelope's decoration, the door). DOOR_RATE_LIMITED's one placeholder is left as written, `{minutes}`, since a row
    knows no wait; the refusal itself (index.mjs `doorRateLimited`) fills it. */
+/**
+ * One refusal row: its check id and its site in `index.mjs`. Each row this file exports also carries `translation`,
+ * the member's sentence (the word `refusal.<CODE>`), an enumerable getter `worded` defines on it (R28); the row as
+ * written holds none, so its kind does not state it, and a reader of it reads it as present (`"translation" in row`).
+ * @typedef {{readonly check: string, readonly where: string}} CheckRow
+ */
+/** C-38's rows, the admission gate (R14).
+ * @typedef {{readonly NOT_AUTHENTICATED: CheckRow, readonly CLASS_FORBIDDEN: CheckRow,
+ *   readonly MACHINE_CREDENTIAL_REQUIRED: CheckRow, readonly SESSION_ROLE_CANNOT_REACH_OP: CheckRow,
+ *   readonly SESSION_ROUTE_NOT_RECORDED: CheckRow, readonly ROOT_OF_TRUST_REQUIRED: CheckRow, readonly NOT_CAPABLE: CheckRow,
+ *   readonly SCOPE_REFUSED: CheckRow, readonly DOOR_RATE_LIMITED: CheckRow, readonly CREDENTIAL_IN_ADDRESS: CheckRow,
+ *   readonly MEMBER_TOKEN_RETIRED: CheckRow}} AdmissionChecks
+ */
+/** C-78's rows, a namespace.
+ * @typedef {{readonly NAMESPACE_UNKNOWN: CheckRow, readonly NAMESPACE_PINNED: CheckRow,
+ *   readonly NAMESPACE_CONFINED: CheckRow}} NamespaceChecks
+ */
+/** C-29.6–.10 and C-29.30's rows, an agent credential's reach.
+ * @typedef {{readonly AI_BEYOND_TASK_SCOPE: CheckRow, readonly AI_CREDENTIAL_REVOKED: CheckRow,
+ *   readonly AI_CREDENTIAL_EXPIRED: CheckRow, readonly AI_SCOPE_UNKNOWN_OP: CheckRow,
+ *   readonly AI_SCOPE_BEYOND_MEMBER_REACH: CheckRow, readonly AI_CONFINEMENT_NOT_SCRATCH: CheckRow}} AiScopeChecks
+ */
+/** C-32.17's row, the operator fence. @typedef {{readonly OPERATOR_TOKEN_CANNOT_GOVERN: CheckRow}} OperatorFenceChecks */
+/** C-64.4's row, the group identity fence. @typedef {{readonly GROUP_IDENTITY_NEEDS_SESSION: CheckRow}} GroupIdentityFenceChecks */
+
+/**
+ * @template {Readonly<Record<string, CheckRow>>} T
+ * @param {T} rows
+ * @returns {T} the same rows, each with its `translation` getter defined
+ */
 function worded(rows) {
   for (const code of Object.keys(rows)) {
-    const vars = code === "DOOR_RATE_LIMITED" ? { minutes: "{minutes}" } : {};
-    Object.defineProperty(rows[code], "translation", { enumerable: true, get: () => word(`refusal.${code}`, vars) });
+    Object.defineProperty(rows[code], "translation", { enumerable: true, get: () => (code === "DOOR_RATE_LIMITED"
+      ? word(`refusal.${code}`, { minutes: "{minutes}" }) : word(`refusal.${code}`, {})) });
   }
   return rows;
 }
@@ -42,6 +72,7 @@ function worded(rows) {
 /* C-38 · THE ADMISSION GATE (REC-79): every refusal a caller meets before their op runs. ADDITIVE ON THE WIRE: each
    refusal keeps its `error` sentence byte-identical beside the code (IC-REC-79). `MACHINE_CREDENTIAL_REQUIRED` is named
    for what it requires, not what it forbids, and does not match the doctrine pack's `MACHINE_CANNOT_` prefix. */
+/** @type {AdmissionChecks} */
 export const ADMISSION_CHECKS = worded({
   /* Absent identity, and it is the FIRST thing a stranger meets. It says what to
      do rather than what happened, because a person reading this has not yet done
@@ -183,6 +214,7 @@ export const ADMISSION_CHECKS = worded({
 });
 
 /* C-78 · A NAMESPACE (D-456, D-461, D-463). */
+/** @type {NamespaceChecks} */
 export const NAMESPACE_CHECKS = worded({
   NAMESPACE_UNKNOWN: {
     check: 'C-78.1',
@@ -210,6 +242,7 @@ export const NAMESPACE_CHECKS = worded({
 
 /* C-29.6–.10 · AN AGENT CREDENTIAL'S REACH (PL-11 / IS-5, D-199): the gate on every call (.6, .7) and the declaration
    judged at the mint (.8–.10). The mint's and the revocation's rows are credentials'. */
+/** @type {AiScopeChecks} */
 export const AI_SCOPE_CHECKS = worded({
   /* ---- THE GATE. WHAT A DECLARED SCOPE ADMITS, ON EVERY CALL. ---- */
 
@@ -269,6 +302,7 @@ export const AI_SCOPE_CHECKS = worded({
 });
 
 /* C-32.17 · THE OPERATOR FENCE ON SECTION 4 GOVERNANCE (D-136). */
+/** @type {OperatorFenceChecks} */
 export const OPERATOR_FENCE_CHECKS = worded({
   /* D-136 / C-32.17 — D-421's RULING APPLIED TO SECTION 4 GOVERNANCE, and it is
      the same doctrine rather than a new one: *the credential that delivers an
@@ -292,6 +326,7 @@ export const OPERATOR_FENCE_CHECKS = worded({
 });
 
 /* C-64.4 · THE SAME FENCE FOR THE GROUP'S PUBLIC IDENTITY (REC-164). */
+/** @type {GroupIdentityFenceChecks} */
 export const GROUP_IDENTITY_FENCE_CHECKS = worded({
   /* REC-164 — BIO_Publication_v0_1.md §7 points 2 and 3: the display name and the domain are set by an
      administrator's own signed-in session, and the record names who set each one. */

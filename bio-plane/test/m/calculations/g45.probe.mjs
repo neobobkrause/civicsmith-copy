@@ -2,6 +2,9 @@
    node --expose-gc --max-old-space-size=CAP --import bio-plane/test/platform-sqlite.mjs g45.probe.mjs ROWS [build]
    prints one JSON line. "build" makes the table and the binding and stops (the act's baseline). */
 import { seeded, V } from "./fixture.mjs";
+/** A provider's answer, or a value past its stated kind, read as it is: its kind left unstated until the provider takes what this file
+ *  reads (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). @param v */
+const unstated = (v) => v;
 const rows = Number(process.argv[2] || 18098), buildOnly = process.argv[3] === "build";
 const w = seeded();
 w.person("Pat Quill", "P001"); w.person("Lee Quill", "P002");
@@ -16,7 +19,7 @@ globalThis.gc?.(); globalThis.gc?.();
 const idle = process.memoryUsage().heapUsed + process.memoryUsage().arrayBuffers;
 if (buildOnly) { console.log(JSON.stringify({ rows, tableBytes: text.length, idleMB: +(idle / 1048576).toFixed(1), maxRssMB: Math.round(process.resourceUsage().maxRSS / 1024) })); process.exit(0); }
 const t0 = performance.now();
-const r = await w.c.ingestMoney({ binding: b.binding, rows: "all", reason: "measure", by: V("bob") });
+const r = unstated(await w.c.ingestMoney({ binding: b.binding, rows: "all", reason: "measure", by: V("bob") }));
 const ms = Math.round(performance.now() - t0);
 const answer = JSON.stringify(r);
 globalThis.gc?.(); globalThis.gc?.();

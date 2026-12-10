@@ -5,21 +5,28 @@
 import "./register-declared.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { M, O, world, call, refused, FORGED, QUERY_STAMPS } from "./harness.mjs";
+import { M, O, world, call, refused, FORGED, QUERY_STAMPS, at } from "./harness.mjs";
+/** @import { Named, StoreAnswerer } from "./harness.mjs" */
+/** @import { DoorStub } from "../../../src/control-plane/index.mjs" */
 const { DECLARED_OPS } = await import("../../../src/case-inputs/index.mjs");
 const { publicReadDoorOp } = await import("../../../src/public-read/door.mjs");
 const D = await import("../../../src/store-door/dispatch.mjs");
 
 const { OPS } = O;
 const U = new URL("http://do/");
+/* A stand-in handed where a provider states a kind that is not met here: the store host the routes map is built over (only its
+   names are read), and the envelope's helpers, which answer-envelope states in kinds public-read's `DoorHelpers` does not yet take.
+   Left unstated (ARCH, "A conversion leaves unstated what a provider cannot yet take"); each waits on its owner. */
+/** @param v */
+const unstated = (v) => v;
 /* case-inputs' own credential-free reads (its rows with `classes: null`, none of them acts) */
-const PUBLIC_READS = Object.keys(DECLARED_OPS).filter((op) => DECLARED_OPS[op].classes === null && DECLARED_OPS[op].mutating === false);
+const PUBLIC_READS = Object.entries(DECLARED_OPS).filter(([, row]) => row.classes === null && row.mutating === false).map(([op]) => op);
 
 /* The plane's public hook as plane/door.mjs calls public-read's door: without the control-plane's list, so a name is answered by
    that list alone, and `op=publicread&name=` by the door's own route. */
-const hooks = { async publicOp({ op, url, env, stub }) {
-  return (await publicReadDoorOp(op, url, env, stub, { json: M.json, requiredArgument: M.requiredArgument, storeSilent: M.storeSilent,
-                                                storeRefusal: M.storeRefusal, doAnswer: M.doAnswer }))
+const hooks = { async publicOp(/** @type {{op: string, url: URL, env: object, stub: DoorStub}} */ { op, url, env, stub }) {
+  return (await publicReadDoorOp(op, url, env, stub, unstated({ json: M.json, requiredArgument: M.requiredArgument, storeSilent: M.storeSilent,
+                                                storeRefusal: M.storeRefusal, doAnswer: M.doAnswer })))
     ?? M.json({ ok: true, publicOp: op });
 } };
 
@@ -27,22 +34,26 @@ test("R49, R2, R26 (case-inputs R24; K4230): case-inputs' public read is declare
   assert.deepEqual(PUBLIC_READS, ["casedetailspublic"], "case-inputs declares one public read");
   for (const op of PUBLIC_READS) {
     assert.equal(OPS[op]?.classes, null, `${op} is public`);
-    assert.equal(OPS[op].mutating, false, op);
-    assert.equal(Object.hasOwn(D.controlPlaneRoutes({}, U, null), op), false, `${op}: no route of this module's`);
+    assert.equal(OPS[op]?.mutating, false, op);
+    assert.equal(Object.hasOwn(D.controlPlaneRoutes(unstated({}), U, null), op), false, `${op}: no route of this module's`);
   }
+  /** @type {StoreAnswerer} */
   const answer = (c) => (c.route === "publicread"
     ? new Response(JSON.stringify({ ok: true, result: { ok: true, read: c.params.name, module: "case-inputs", result: { held: true } } })) : null);
   const { env, S } = world({ answer });
+  /** The two ways a public read is asked: by its own name, and as `op=publicread&name=`. @param {string} name @returns {{op: string, params: Named}[]} */
+  const asksOf = (name) => [{ op: name, params: {} }, { op: "publicread", params: { name } }];
   for (const name of PUBLIC_READS) for (const token of [undefined, S.ann, env.ADMIN_TOKEN, "junk"])
-    for (const asked of [{ op: name, params: {} }, { op: "publicread", params: { name } }]) {
+    for (const asked of asksOf(name)) {
       env.calls.length = 0;
       const r = await call(env, { op: asked.op, token, hooks,
         params: { ...asked.params, case: "C1", viewer: FORGED, by: FORGED, author: FORGED } });
       assert.equal(r.status, 200, `${asked.op}/${name}: ${r.text.slice(0, 200)}`);
-      assert.deepEqual([r.json.ok, r.json.read], [true, name]);
+      assert.deepEqual([at(r.json, "ok"), at(r.json, "read")], [true, name]);
       /* admission R27: a presented live session is resolved once (a `session` lookup) before the one read */
       assert.deepEqual(env.calls.map((x) => x.route), [...(token === S.ann ? ["session"] : []), "publicread"], `${name}: one read`);
       const c = env.calls.at(-1);
+      assert.ok(c, `${name}: the read`);
       assert.deepEqual([c.route, c.ns, c.params.name, c.params.case], ["publicread", "bio", name, "C1"]);
       for (const k of ["token", ...QUERY_STAMPS]) assert.equal(c.params[k] ?? null, null, `${name}: ?${k} reaches the read`);
       env.calls.length = 0;

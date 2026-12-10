@@ -1,11 +1,11 @@
 /* accepted-work: the leg check (R3). */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { world, importer, REF, REF2, ALICE } from "./fixture.mjs";
+import { world, obj, list, importer, REF, REF2, ALICE } from "./fixture.mjs";
 import { ACCEPTED_WORK_CHECKS } from "../../../src/accepted-work/index.mjs";
 
 const NOT_ACCEPTED = ACCEPTED_WORK_CHECKS.IMPORTED_NOT_ACCEPTED, UNREADABLE = ACCEPTED_WORK_CHECKS.ACCEPTED_WORK_UNREADABLE;
-const local = (t) => ({ target: t, role: "supports" });
+const local = (/** @type {string} */ t) => ({ target: t, role: "supports" });
 
 test("R3 a leg on a ref is refused C-21.4 IMPORTED_NOT_ACCEPTED when the finding is not held at that edition, the viewer may not see it, or no acceptance of that edition is in force (another edition's acceptance does not count); an accepted one passes; each refusal names the leg's ord and ref", () => {
   const w = world();
@@ -34,15 +34,15 @@ test("R3 a leg on a ref is refused C-21.4 IMPORTED_NOT_ACCEPTED when the finding
     assert.ok(f.detail.includes(`basis[${f.ord}]`) && f.detail.includes(REF));
   }
   /* an `ord` the leg carries is the one named */
-  assert.equal(w.aw.acceptedLegRefusals({ legs: [{ target: REF, target_edition: 2, ord: 9 }], viewer: ALICE })[0].ord, 9);
+  assert.equal(w.aw.acceptedLegRefusals({ legs: [{ target: REF, target_edition: 2, ord: 9 }], viewer: ALICE })[0]?.ord, 9);
   /* a viewer who may not see the import */
   w.source.hidden.add("member:mallory");
-  assert.equal(w.aw.acceptedLegRefusals({ legs: [{ target: REF, target_edition: 1 }], viewer: "member:mallory" })[0].code,
+  assert.equal(w.aw.acceptedLegRefusals({ legs: [{ target: REF, target_edition: 1 }], viewer: "member:mallory" })[0]?.code,
                "IMPORTED_NOT_ACCEPTED");
   /* an answer at another edition than the one asked is not an acceptance of the one asked */
   const w2 = world({ register: false });
   const s = importer();
-  w2.aw.registerAcceptedWork("case-import", { ...s.fns, finding: ({ ref }) => ({ ref, edition: 1,
+  w2.aw.registerAcceptedWork("case-import", { ...s.fns, finding: (/** @type {{ref: unknown}} */ { ref }) => ({ ref, edition: 1,
     acceptance: { by: ALICE, at: "t", reason: "r", checked: [], gaps: [] } }) });
   assert.deepEqual(w2.aw.acceptedLegRefusals({ legs: [{ target: REF, target_edition: 2 }], viewer: ALICE }).map((f) => f.code),
                    ["IMPORTED_NOT_ACCEPTED"]);

@@ -5,6 +5,9 @@
  * and is declared to record-core's purge by this module (K23). `migrateInquiry` brings a store created under an
  * earlier shape to this one. `inquiry_basis` is `leg-earning`'s since T33 (K1505 (2)), which creates and declares it. */
 
+/** @import { SqlHandle } from "../record-core/index.mjs" */
+
+/** @type {string} */
 export const INQUIRY_SCHEMA = `
 
 -- R12, R29, R40 (T33-45; K1505 (2)): the INQUIRY BASIS, inquiry_basis, its comments, columns and indexes, is
@@ -186,6 +189,7 @@ CREATE INDEX IF NOT EXISTS inquiry_ground_changes_bundle ON inquiry_ground_chang
 `;
 
 /** R36: the tables this module declares to purge, each keyed to a bundle by its `bundle_id`. */
+/** @type {string[]} */
 export const INQUIRY_TABLES = ["inquiry_exclusions", "inquiry_migration_replays", "inquiry_member_agents",
                               "inquiry_contradiction_links", "inquiry_bundle_facts", "inquiry_findings",
                               "inquiry_dated_waits", "inquiry_person_warnings", "inquiry_ground_changes"];
@@ -195,6 +199,11 @@ export const INQUIRY_TABLES = ["inquiry_exclusions", "inquiry_migration_replays"
  *  was read for (R53); the dated waits told to their setter alone, `sight: "owner"` (R54, R55). */
 const CLASSES = Object.freeze({ purge: "clear", expunge: "none", export: "admin-only", sight: "bundle", derive: "stored",
                                 version_chain: false });
+/**
+ * R36: one table's declaration to record-core (its R21): its name, its classes, and its keys where more than one.
+ * @typedef {Readonly<{ name: string, purge: string, expunge: string, export: string, sight: string, derive: string, version_chain: boolean, keys?: string[] }>} InquiryDeclaration
+ */
+/** @type {readonly InquiryDeclaration[]} */
 export const INQUIRY_DECLARATIONS = Object.freeze(INQUIRY_TABLES.map((name) => Object.freeze({
   name, ...CLASSES,
   ...(name === "inquiry_findings" ? { keys: ["bundle_id", "project_id"] } : {}),
@@ -202,19 +211,24 @@ export const INQUIRY_DECLARATIONS = Object.freeze(INQUIRY_TABLES.map((name) => O
 
 /** R36 (N136): the table holding the leg count and the superseded-by index, and the relation `legs` is read through
  *  (retrieval R62). */
+/** @type {string} */
 export const BUNDLE_FACTS = "inquiry_bundle_facts";
+/** @type {Readonly<{ table: string, key: string, col: string }>} */
 export const LEGS_RELATION = Object.freeze({ table: BUNDLE_FACTS, key: "bundle_id", col: "inquiry_basis_count" });
 /** R36: the two columns this module held on `bundles` before T18, moved once by `moveBundleFacts`. */
 const MOVED = ["inquiry_basis_count", "inquiry_superseded_by"];
 /** R36, R40 (N136's rest): the subject entity, held on `bundles` until T19, moved once by `moveSubjectEntity`. */
+/** @type {string} */
 export const SUBJECT_COLUMN = "inquiry_subject_entity";
 
 /* R54 (T41): `set_in`, the project the promoting act named, added to a dated-waits table created before T41. */
+/** @type {Array<[string, string, string]>} */
 const ADDITIVE = [[BUNDLE_FACTS, SUBJECT_COLUMN, "TEXT"], ["inquiry_dated_waits", "set_in", "TEXT"]];
 
 /** Create the tables, then add a column an earlier shape lacks (an absent table has no columns and was just created
  *  whole). Idempotent: every boot. The subject entity is moved off `bundles` on the boot that gives this module's table
  *  its column (the table created, or the column added), and never again. */
+/** @param {SqlHandle} sql @returns {void} */
 export function migrateInquiry(sql) {
   const bare = INQUIRY_SCHEMA.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
   const subjectHeld = [...sql.exec(`PRAGMA table_info(${BUNDLE_FACTS})`)].some((r) => r.name === SUBJECT_COLUMN);
@@ -232,16 +246,18 @@ export function migrateInquiry(sql) {
  *  a store whose `bundles` never had the columns, or holds no value in them, copies nothing. The columns are left on
  *  such a store's `bundles`, inert: nothing writes or reads them after the move, and dropping a column of record-core's
  *  table is not this module's to do. */
+/** @param {SqlHandle} sql @returns {number} */
 export function moveBundleFacts(sql) {
   const have = new Set([...sql.exec(`PRAGMA table_info(bundles)`)].map((r) => r.name));
   const cols = MOVED.filter((c) => have.has(c));
   if (!cols.length) return 0;
-  const [{ n }] = [...sql.exec(`SELECT COUNT(*) AS n FROM ${BUNDLE_FACTS}`)];
+  /* a count's one row (R2) */
+  const [{ n }] = /** @type {[{ n: number }]} */ ([...sql.exec(`SELECT COUNT(*) AS n FROM ${BUNDLE_FACTS}`)]);
   if (n) return 0;
   sql.exec(`INSERT INTO ${BUNDLE_FACTS} (bundle_id, ${cols.join(", ")})
             SELECT bundle_id, ${cols.join(", ")} FROM bundles WHERE ${cols.map((c) => `${c} IS NOT NULL`).join(" OR ")}
             ON CONFLICT(bundle_id) DO NOTHING`);
-  const [{ m }] = [...sql.exec(`SELECT COUNT(*) AS m FROM ${BUNDLE_FACTS}`)];
+  const [{ m }] = /** @type {[{ m: number }]} */ ([...sql.exec(`SELECT COUNT(*) AS m FROM ${BUNDLE_FACTS}`)]);
   return m;
 }
 
@@ -251,10 +267,11 @@ export function moveBundleFacts(sql) {
  *  same rows. A bundle that already has a row keeps its other facts. A store whose `bundles` never had the column copies
  *  nothing. The column is left on such a store's `bundles`, inert: nothing writes or reads it after the move, and
  *  dropping a column of record-core's table is not this module's to do. Answers the number of values copied. */
+/** @param {SqlHandle} sql @returns {number} */
 export function moveSubjectEntity(sql) {
   const have = [...sql.exec(`PRAGMA table_info(bundles)`)].some((r) => r.name === SUBJECT_COLUMN);
   if (!have) return 0;
-  const [{ n }] = [...sql.exec(`SELECT COUNT(*) AS n FROM bundles WHERE ${SUBJECT_COLUMN} IS NOT NULL AND ${SUBJECT_COLUMN} <> ''`)];
+  const [{ n }] = /** @type {[{ n: number }]} */ ([...sql.exec(`SELECT COUNT(*) AS n FROM bundles WHERE ${SUBJECT_COLUMN} IS NOT NULL AND ${SUBJECT_COLUMN} <> ''`)]);
   if (!n) return 0;
   sql.exec(`INSERT INTO ${BUNDLE_FACTS} (bundle_id, ${SUBJECT_COLUMN})
             SELECT bundle_id, ${SUBJECT_COLUMN} FROM bundles WHERE ${SUBJECT_COLUMN} IS NOT NULL AND ${SUBJECT_COLUMN} <> ''

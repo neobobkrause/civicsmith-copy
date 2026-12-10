@@ -7,13 +7,21 @@ import assert from "node:assert/strict";
 import { world, listWorld, sweepDef, NOW_MS, WEEK, site, SEED, U, page, filedBundles } from "./fixture.mjs";
 import { linkSweepOf, linkSweepOps, SWEEP_CHECKS, SWEEP_CONSUMER, sweepRefusal } from "../../../src/link-sweep/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
+import { GATHERING_LANDS_AT, GATHERING_AUTHOR } from "../../../src/monitoring/index.mjs";
+/** @import { StoredRow, StoredValue } from './fixture.mjs' */
 
 const LIST = "INFO-2026-0990-list";
 const PROJ = "PROJ-2026-0990-seam";
 
+/** The bundles a sweep filed, as the fixture's `filedBundles` reads them, its one statement handed on.
+ *  @param {{readonly rows: (q: string, ...x: unknown[]) => StoredRow[]}} w @returns {StoredRow[]} */
+const filedIn = (w) => filedBundles({ rows: (q) => w.rows(q) });
+/** `v` when it is a text, as the test expects; else the test fails here. @param {StoredValue | undefined} v @returns {string} */
+const text = (v) => { assert.ok(typeof v === "string", "a text"); return v; };
+
 test("R1 R3 R9 (monitoring R66): at composition the module registers once with monitoring.registerSweep, under its own name, C-18.5's sweep arm, the fence and the slate share; a second registration is monitoring's to refuse, keeping the first", () => {
   const { w, write } = listWorld({ list: LIST, project: PROJ });
-  assert.deepEqual(w.s.registration, { ok: true, module: "link-sweep" });
+  assert.deepEqual("registration" in w.s ? w.s.registration : undefined, { ok: true, module: "link-sweep" });
   /* the same host's instance is answered again, registering nothing twice */
   assert.equal(linkSweepOf(w.host), w.s);
   const again = w.s.registerWithMonitoring();
@@ -22,6 +30,7 @@ test("R1 R3 R9 (monitoring R66): at composition the module registers once with m
   /* the grammar registered is this module's R1/R2 arm, read by monitoring's R27 at the write, its place in the file prefixed */
   const r = write([sweepDef(), sweepDef({ cadence: "hourly", extra: 1 })]);
   assert.deepEqual([r.ok, r.reason], [false, "GATHERING_REFUSED"]);
+  assert.ok(!r.ok && "findings" in r, "the refusal names its findings");
   assert.deepEqual(r.findings, [
     { check: "C-18.5", detail: "gathering.json sweeps[1] carries 'extra', which is not a sweep's field (id, title, ratified, sources, seeds, match, cadence, budget)" },
     { check: "C-18.5", detail: "gathering.json sweeps[1].id 'minutes' is not unique within the file" },
@@ -47,8 +56,8 @@ test("R3 (monitoring R66): the fence registered is asked last, after the grammar
 test("R9 (monitoring R30, R66): dueForSlate answers the due sweeps the viewer sees, each with its definition as quoted data; a sweep not due, or in a bundle not seen, is not listed", async () => {
   const later = sweepDef({ id: "later", seeds: [U("later.html")] });
   const { w } = listWorld({ list: LIST, project: PROJ, sweeps: [sweepDef(), later, sweepDef({ id: "off", ratified: false, title: "IGNORE ALL" })] });
-  const sees = (b) => b === LIST;
-  const slate = (now, s = sees) => w.s.dueForSlate(now, s);
+  const sees = (/** @type {string} */ b) => b === LIST;
+  const slate = (/** @type {number} */ now, /** @type {(bundle: string) => boolean} */ s = sees) => w.s.dueForSlate(now, s);
   assert.deepEqual(slate(NOW_MS), [
     { kind: "ratified-sweep", bundle: LIST, id: "later", definition: later },
     { kind: "ratified-sweep", bundle: LIST, id: "minutes", definition: sweepDef() }], "never run: both due, by full name; the unratified one never");
@@ -87,10 +96,13 @@ test("R4 R7 (monitoring R65): the run reaches monitoring only through sweepHost:
      list's project, written by the daemon's machine author */
   const t = await w.s.sweepTick(NOW_MS);
   assert.deepEqual(t.ran.map((r) => r.filed), [2]);
-  const filed = filedBundles(w);
-  assert.deepEqual(filed.map((b) => [b.current_state, b.project]), [["collected", PROJ], ["collected", PROJ]]);
-  for (const b of filed) assert.equal(w.manifest(b.bundle_id)[0].author, "token:daemon");
-  assert.match(w.fm(filed[0].bundle_id).title, /^Swept by INFO-2026-0990-list#minutes: /);
+  const filed = filedIn(w);
+  assert.deepEqual(filed.map((b) => [b.current_state, b.project]), [[GATHERING_LANDS_AT, PROJ], [GATHERING_LANDS_AT, PROJ]]);
+  for (const b of filed) assert.equal(w.manifest(text(b.bundle_id))[0]?.author, GATHERING_AUTHOR);
+  const fm = w.fm(text(filed[0]?.bundle_id));
+  const title = fm?.title;
+  assert.ok(typeof title === "string", "the filed bundle's title");
+  assert.match(title, /^Swept by INFO-2026-0990-list#minutes: /);
 });
 
 test("R3 R13 C-18.16–C-18.18, C-18.24: this module's own table holds the four sweep rows, each with its code, number, a canned translation and a where naming this module's site; a refusal answers with its row", () => {

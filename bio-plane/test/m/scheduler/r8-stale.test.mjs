@@ -5,12 +5,21 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Scheduler } from "../../../src/scheduler/index.mjs";
 import { alarmDouble } from "../../alarm-double.mjs";
+/** @import { BeatFields, Fields } from "../../../src/scheduler/index.mjs" */
+/** @import { AlarmDouble } from "../../alarm-double.mjs" */
 
 const NOW = Date.parse("2026-10-20T12:00:00Z");
 const S = 1000;
 
+/** Whether a value the storage holds can be read member by member (the heartbeat, `sched_beat`, this module's own channel).
+ *  @param {unknown} v @returns {v is Fields} */
+const isFields = (v) => typeof v === "object" && v !== null;
+
+/** What a world is built with: the consumers' wakes, the heartbeat a platform run left, and an alarm already set.
+ *  @typedef {{wakes?: number[], beat?: BeatFields | null, alarm?: number | null}} WorldOptions */
 /** A scheduler over the alarm double with the given consumers' wakes (a number owed since, or a later instant) and the
- *  heartbeat a platform run left (`ended` the last firing's end, `running_since` a firing in progress). */
+ *  heartbeat a platform run left (`ended` the last firing's end, `running_since` a firing in progress).
+ *  @param {WorldOptions} [options] @returns {{s: Scheduler, d: AlarmDouble}} */
 function world({ wakes = [], beat = null, alarm = null } = {}) {
   const d = alarmDouble();
   const s = new Scheduler({ storage: d.storage });
@@ -19,6 +28,7 @@ function world({ wakes = [], beat = null, alarm = null } = {}) {
   if (alarm !== null) d.storage.setAlarm(alarm);
   return { s, d };
 }
+/** @param {WorldOptions} o @returns {Promise<boolean>} */
 const stale = async (o) => (await world(o).s.health(NOW)).stale;
 
 test("R28: stale is true for the walker's numbers: the oldest wake owed 691 s, no firing completed in the last 300 s, no firing in progress", async () => {
@@ -67,6 +77,7 @@ test("R29: watch records the cron's slot as watchdog_seen and the instant it ran
   const r = await s.watch(slot, NOW);
   assert.equal(r.watchdog_ran, NOW);
   const beat = d.storage.kv.get("sched_beat");
+  assert.ok(isFields(beat), "the heartbeat is held");
   assert.deepEqual([beat.watchdog_seen, beat.watchdog_ran], [slot, NOW]);
   const h = await s.health(NOW);
   assert.deepEqual([h.watchdog_seen, h.watchdog_ran], [slot, NOW]);

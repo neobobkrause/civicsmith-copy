@@ -66,6 +66,423 @@ import { noticeRule, meetingsOf, dueBefore } from "./meetings.mjs";
 import { portalKey, readDataset, diffRows, storedRows } from "./snapshot.mjs";
 import { followRefusal } from "./checks.mjs";
 
+/** @import { RecordCore, Row, SqlHandle } from "../record-core/index.mjs" */
+/** @import { FollowRefusal, RefusalExtra } from "./checks.mjs" */
+/** @import { LegistarBodyId } from "./legistar.mjs" */
+/** @import { KeyedRow, FieldChange, DiffUndetermined } from "./snapshot.mjs" */
+/** @import { JsonObject } from "../../../legistar-reader/index.mjs" */
+/** @import { NoSuchEntityRefusal, NotAProceedingRefusal } from "../entities/index.mjs" */
+/** @import { Undetermined, Refusal as CivilRefusal } from "../civil-time/kinds.mjs" */
+/** @import { Membership } from "../membership/index.mjs" */
+/** @import { Entities, EntitiesStorage } from "../entities/index.mjs" */
+/** @import { Events } from "../events/index.mjs" */
+/** @import { Standards } from "../standards/index.mjs" */
+/** @import { Duties } from "../duties/index.mjs" */
+/** @import { Answers, AnswersContext } from "../answers/index.mjs" */
+/** @import { ActionsHost } from "../actions/index.mjs" */
+/** @import { ActionClocksHost } from "../action-clocks/index.mjs" */
+/** @import { Retrieval, RetrievalHost } from "../retrieval/index.mjs" */
+/** @import { View, IdentifierScheme } from "../../../jurisdictions/types.mjs" */
+
+/**
+ * What `followingOf` is handed: a Durable Object's state, its storage under `storage`, stated as the host every
+ * provider this module makes on it accepts (record-core, membership, entities, standards, duties, answers, actions,
+ * action-clocks, retrieval; ARCH: "A user states the host its providers accept").
+ * @typedef {ActionsHost & ActionClocksHost & RetrievalHost & AnswersContext & {storage: EntitiesStorage}} FollowingHost
+ */
+/** The storage this module runs its own SQL on (`storage.sql`): the host's. @typedef {{readonly sql: SqlHandle}} FollowingStorage */
+/** The module's clock: the instance clock in milliseconds. @typedef {() => number} FollowingClock */
+/** A capture's bytes by its digest, or null when they are not held. @typedef {(sha: string) => Promise<Uint8Array | null> | Uint8Array | null} BytesReader */
+/**
+ * The modules and values `followingOf` takes beside its host (each module reached through its factory on the same
+ * host unless given; a test passes its own). `capture`, `monitoring`, `actionPlans` and `planWork` are as their
+ * modules hand them (their kinds not yet stated by them); `standards`, `duties`, `answers`, `actions`, `actionClocks`,
+ * `retrieval` and `view` are left as handed, since the stand-ins this module's tests hand are not their providers'
+ * stated kinds (ARCH: "A conversion leaves unstated what a provider cannot yet take").
+ * @typedef {Object} FollowingDeps
+ * @property {RecordCore} [record]
+ * @property {Membership} [membership]
+ * @property [capture] capture's instance
+ * @property {Entities} [entities]
+ * @property {Events} [events]
+ * @property [monitoring] monitoring's instance
+ * @property [standards] standards' instance
+ * @property [actionPlans] action-plans' instance
+ * @property [planWork] plan-work's instance
+ * @property [duties] duties' instance
+ * @property [answers] answers' instance
+ * @property [actions] actions' instance
+ * @property [actionClocks] action-clocks' instance
+ * @property [retrieval] retrieval's instance
+ * @property [view] the jurisdiction view, or a function answering it
+ * @property {FollowingClock | null} [now]
+ * @property {BytesReader | null} [bytes]
+ */
+/**
+ * R1, R7–R10, R12, R14, R20, R22 (G21): a follow, as this module reads `follows`.
+ * @typedef {{follow_id: number, kind: string, subject: string, home: string | null, author: string, from_day: string | null,
+ *   until_day: string | null, cadence: string, gated: string | null, at: string, ended_at: string | null, ended_by: string | null,
+ *   last_read: string | null, last_outcome: string | null, ended_reason: string | null, body_cursor: string | null}} FollowRow
+ * @storedrows follows
+ */
+/**
+ * R23: a link of a watch to the plan that set it running, as this module reads `watch_links`.
+ * @typedef {{link_id: number, plan: string, matters: string | null, watch_kind: string, watch_id: string, home: string | null,
+ *   author: string, at: string}} WatchLinkRow
+ * @storedrows watch_links
+ */
+/**
+ * R25: the one answer to a link's question, as this module reads `watch_answers`.
+ * @typedef {{link_id: number, answer: string, until_day: string | null, cause: string, author: string, home: string | null,
+ *   at: string}} WatchAnswerRow
+ * @storedrows watch_answers
+ */
+/**
+ * R2, R3, R7–R10: the last capture taken at an address a follow reads, as this module reads `follow_reads`.
+ * @typedef {{follow_id: number, address: string, capture_sha: string, bundle_id: string | null, facts: string | null,
+ *   at: string}} FollowReadRow
+ * @storedrows follow_reads
+ */
+/**
+ * R4, R5: the per-meeting link of a watched address, as this module reads `per_meeting_links`.
+ * @typedef {{seq: number, address: string, bundle_id: string, body: string | null, notice: string | null, author: string,
+ *   at: string}} PerMeetingLinkRow
+ * @storedrows per_meeting_links
+ */
+/**
+ * R10, R11: a portal snapshot, as this module reads `portal_snapshots`.
+ * @typedef {{follow_id: number, seq: number, capture_sha: string, bundle_id: string | null, at: string, rows: string | null,
+ *   why: string | null}} SnapshotRow
+ * @storedrows portal_snapshots
+ */
+/**
+ * R22: an end date setting of a follow, as this module reads `follow_ends`.
+ * @typedef {{seq: number, follow_id: number, ends: string | null, by: string | null, at: string}} FollowEndRow
+ * @storedrows follow_ends
+ */
+/**
+ * R4, R6: a per-meeting capture taken, as this module reads `per_meeting_captures`.
+ * @typedef {{address: string, meeting: string, bundle_id: string, due_at: string, taken_at: string, lateness_ms: number,
+ *   outcome: string}} PerMeetingCaptureRow
+ * @storedrows per_meeting_captures
+ */
+/**
+ * R10 (G46): a piece of a snapshot's rows, as this module reads `portal_snapshot_parts`.
+ * @typedef {{follow_id: number, seq: number, part: number, bundle_id: string | null, chunk: string}} SnapshotPartRow
+ * @storedrows portal_snapshot_parts
+ */
+/**
+ * R20, R21: a version a policy watch has seen, as this module reads `policy_versions`.
+ * @typedef {{change_id: number, follow_id: number, seq: number, capture_sha: string, bundle_id: string | null, at: string}} PolicyVersionRow
+ * @storedrows policy_versions
+ */
+/**
+ * R32: a setting or taking off of a member's watch mark, as this module reads `watch_marks`.
+ * @typedef {{seq: number, item: string, bundle_id: string | null, member: string, on_mark: number, at: string}} WatchMarkRow
+ * @storedrows watch_marks
+ */
+/**
+ * R33: a second-look flag, as this module reads `second_looks`.
+ * @typedef {{flag_id: number, item: string, bundle_id: string | null, raised_by: string, note: string, at: string,
+ *   cleared_by: string | null, cleared_at: string | null}} SecondLookRow
+ * @storedrows second_looks
+ */
+/**
+ * What a follow follows, as this module writes it in `follows.subject` (each kind's own members).
+ * @typedef {{kind?: string, id?: string, legistar?: LegistarBodyId | null, address?: string, render?: boolean,
+ *   proceeding?: string, register?: string, scheme?: unknown, value?: string, person?: string | null, key?: string,
+ *   standard?: string, access?: string | null}} SubjectWritten
+ */
+/**
+ * What a follow follows, as this module reads `follows.subject` back: each member another kind's follow does not hold
+ * reads as undefined.
+ * @typedef {{kind: string | undefined, id: string | undefined, legistar: LegistarBodyId | null | undefined,
+ *   address: string | undefined, render: boolean | undefined, proceeding: string | undefined, register: string | undefined,
+ *   scheme: unknown, value: string | undefined, person: string | null | undefined, key: string | undefined,
+ *   standard: string | undefined, access: string | null | undefined}} FollowSubject
+ */
+/** R8: an account or fee gate, as this module writes it in `follows.gated` (`#gated`): a fee gate always with its price.
+ *  @typedef {{kind: "account", price?: undefined} | {kind: "fee", price: string}} Gate */
+/**
+ * G21: how far a body's read has gone, as this module writes it in `follows.body_cursor`: the pass under way, or
+ * `{done, meetings}` once it is whole.
+ * @typedef {{done?: boolean, meetings: number, phase?: string, addr?: string, idx?: number, vi?: number | null, base?: number,
+ *   size?: number, got?: boolean, walk?: boolean, more?: boolean}} BodyCursor
+ */
+/** R21: a kept capture of a policy's watched address, and when it was taken. @typedef {{capture: string, at: string}} PolicyVersion */
+/**
+ * R21: one change of a watched policy: the two versions whose bytes differ, and whether standards holds an amendment
+ * effective between them.
+ * @typedef {{watch: number, standard: string | undefined, address: string | undefined, before: PolicyVersion, after: PolicyVersion,
+ *   amendment_held: boolean}} PolicyChange
+ */
+/** R21: the policy changes a member reviews, after a cursor. @typedef {{ok: true, changes: PolicyChange[], cursor: string | null,
+ *  since_invalid?: true, note: string}} PolicyChanges */
+/** R34: the answer to this module's registration with retrieval's door. @typedef {{ok: true, module: string}
+ *  | {ok: false, reason: "NO_BROWSE_DOOR", detail?: string}} RegisterAnswer */
+/** R32: an item as a viewer may see it. @typedef {{id: string, bundle: string | null}} MarkItem */
+/** R34: what the marks read is asked. @typedef {{readonly viewer?: unknown, readonly only?: unknown, readonly limit?: unknown,
+ *  readonly ids?: unknown}} MarksAsk */
+/** R32: a mark act refused for its author, with its row's code. @typedef {{ok: false, reason: string, code: string, check: null,
+ *  translation: string, detail: string, refusal?: undefined, item?: undefined}} MarkRefused */
+/** R23–R26: one watch as a viewer sees it, in its owner's terms. @typedef {{kind: unknown, id: string, words: unknown,
+ *  ends: unknown, ended: boolean, policy?: boolean}} WatchView */
+
+/** R1, R7–R10: a follow recorded: its id, kind, instant and end date (null: none); a register followed in its static
+ *  form says so (`form`, `note`). @typedef {{ok: true, follow: number, kind: string, at: string, ends: string | null,
+ *  form?: string, note?: string}} FollowRecorded */
+/** R10: a portal's query already followed, answered with its follow. @typedef {{ok: true, already: true, follow: number}} FollowHeld */
+/** R1: a follow ended by its author now, or already ended (`already`). @typedef {{ok: true, already?: true, follow: number,
+ *  ended_at: string}} FollowEnded */
+/** R22, R25: a follow's end date set: `ends` null or absent is none, said by `ends_state`. @typedef {{ok: true, follow: number,
+ *  ends: string | null | undefined, ends_state?: string, at: string}} EndsSet */
+/** R4: the body and notice period named for a per-meeting watch. @typedef {{ok: true, address: string, body: string,
+ *  notice: string | null, at: string}} MeetingBodyNamed */
+/** R10: a snapshot's validity: its capture instant at second precision. @typedef {{from: string, to: string, precision: string,
+ *  zone: string}} Vintage */
+/** R10: one snapshot of a portal follow, a vintage, with whether it is valid at a date asked (`civil-time` `validAt`) and why
+ *  it holds no rows. @typedef {{seq: number, capture: string, at: string, valid: Vintage,
+ *  valid_at?: "in" | "out" | Undetermined | CivilRefusal, why?: string}} SnapshotEntry */
+/** R10: a portal follow's snapshots. @typedef {{ok: true, follow: number, snapshots: SnapshotEntry[]}} Snapshots */
+/** R11: a snapshot a diff names. @typedef {{seq: number, at: string, valid: Vintage}} SnapshotAt */
+/** R11: a snapshot whose rows cannot be read, in a diff. @typedef {{key: null, snapshot: number, why: string}} SnapshotUnread */
+/** R11: the two snapshots of one portal follow a diff compares, and the key it compares them by. @typedef {{ok: true,
+ *  follow: number, key: string | undefined, from: SnapshotAt, to: SnapshotAt, note: string}} SnapshotPair */
+/** R11: what two snapshots of one portal follow say apart, by key. @typedef {SnapshotPair & {added: KeyedRow[],
+ *  removed: KeyedRow[], changed: FieldChange[], undetermined: (DiffUndetermined | SnapshotUnread)[]}} SnapshotDiffAnswer */
+/** R32: a member's watch mark on an item set or taken off, or already so (`existed`). @typedef {{ok: true, existed?: true,
+ *  item: string, watched: boolean, at?: string}} ItemWatched */
+/** R33: a second-look flag as a reader sees it: who raised it and who cleared it as handles. @typedef {{flag: number, item: string,
+ *  by: string | null, at: string, note: string, cleared_by: string | null, cleared_at: string | null}} FlagView */
+/** R33: a flag raised or cleared, or already open (`existed`). @typedef {FlagView & {ok: true, existed?: true}} FlagAnswer */
+/** R33: the flags raised on an item. @typedef {{ok: true, item: string, flags: FlagView[]}} FlagsOf */
+/** R35: each member whose watch mark on the item is set now, and when it was last set. @typedef {{ok: true,
+ *  watchers: {member: string, at: string}[]}} ItemWatchers */
+
+/** G21: how far a followed body's read has gone, as `bodyProgress` says it. @typedef {{read: number, total: number,
+ *  more: boolean, whole: boolean, phase: string}} BodyProgress */
+/** R4, R6, R13: a per-meeting capture's read on the tick, by its subject, with its lateness once captured.
+ *  @typedef {{subject: string, outcome: string, lateness_ms?: number}} MeetingRead */
+/** R2, R3, R13 (G21): a followed body's read on the tick: the fetches it made, the captures handed to events, how far the
+ *  read has gone, and `truncated` where the tick's bound stopped it. @typedef {{follow: number, kind: "body",
+ *  outcome: string, fetches: number, imported: number, meetings: BodyProgress | null, truncated?: true}} BodyRead */
+/**
+ * R7, R9, R13, R29: a register's (or a person query's) read on the tick: what events wrote of a register followed for a
+ * proceeding, and the static form a register followed so is read in.
+ * @typedef {Object} RegisterRead
+ * @property {number} follow
+ * @property {string} kind
+ * @property {string} outcome
+ * @property [capture] the capture's digest as capture answers it; absent when the read failed
+ * @property {number} [entries_written]
+ * @property {string} [form]
+ * @property {string} [note]
+ */
+/**
+ * R10, R13: a portal's read on the tick, with the snapshot it wrote.
+ * @typedef {Object} PortalRead
+ * @property {number} follow
+ * @property {"portal"} kind
+ * @property {string} outcome
+ * @property [capture] the capture's digest as capture answers it; absent when the read failed
+ * @property {number} [snapshot]
+ */
+/**
+ * R20, R13: a watched policy's read on the tick.
+ * @typedef {Object} PolicyRead
+ * @property {number} follow
+ * @property {"policy"} kind
+ * @property {string | undefined} standard
+ * @property {string} outcome
+ * @property [capture] the capture's digest as capture answers it; absent when the read failed
+ */
+/** R13: one subject's read, as the tick lists it in `read`. @typedef {MeetingRead | BodyRead | RegisterRead | PortalRead
+ *  | PolicyRead} TickRead */
+/**
+ * R4, R6: a per-meeting capture taken before its meeting, with its lateness and whether the meeting had begun.
+ * @typedef {Object} MeetingCapture
+ * @property {"per_meeting"} kind
+ * @property {string} address
+ * @property {string} bundle
+ * @property {string} meeting
+ * @property {string} due_at
+ * @property {string} taken_at
+ * @property {number} lateness_ms
+ * @property {boolean} after_meeting_began
+ * @property [capture] the capture's digest as monitoring's check answers it
+ */
+/**
+ * R2, R3: a page of a body's Legistar records captured anew, with a matter's enactment record where it moved.
+ * @typedef {Object} BodyCapture
+ * @property {"legistar"} kind
+ * @property {number} follow
+ * @property {string} address
+ * @property capture the capture's digest as capture answers it
+ * @property bundle the bundle it landed in, as the host answers it
+ * @property {JsonObject} [enactment]
+ */
+/**
+ * R7, R9: a register (or a person query) captured anew.
+ * @typedef {Object} RegisterCapture
+ * @property {string} kind
+ * @property {number} follow
+ * @property {string | undefined} address
+ * @property capture the capture's digest as capture answers it
+ * @property bundle the bundle it landed in, as the host answers it
+ */
+/**
+ * R10: a portal's answer captured anew, as a snapshot valid at its capture instant.
+ * @typedef {Object} PortalCapture
+ * @property {"portal"} kind
+ * @property {number} follow
+ * @property {string | undefined} address
+ * @property capture the capture's digest as capture answers it
+ * @property bundle the bundle it landed in, as the host answers it
+ * @property {number} snapshot
+ * @property {Vintage} valid
+ */
+/**
+ * R20, R21: a watched policy's new version, with the version before it where one was kept.
+ * @typedef {Object} PolicyCapture
+ * @property {number} follow
+ * @property {"policy"} kind
+ * @property {string | undefined} standard
+ * @property {string | undefined} address
+ * @property capture the capture's digest as capture answers it
+ * @property bundle the bundle it landed in, as the host answers it
+ * @property {PolicyVersion} [before]
+ */
+/** R13: what one tick captured, by its kind. @typedef {MeetingCapture | BodyCapture | RegisterCapture | PortalCapture
+ *  | PolicyCapture} TickCapture */
+/**
+ * R4, R6: a per-meeting capture whose check did not answer it, with its lateness.
+ * @typedef {Object} MeetingFailure
+ * @property {string} address
+ * @property {string} bundle
+ * @property {string} meeting
+ * @property {string} due_at
+ * @property {string} taken_at
+ * @property {number} lateness_ms
+ * @property {boolean} after_meeting_began
+ * @property [capture] the capture's digest as monitoring's check answers it
+ * @property reason why, as monitoring's check answers it, else this module's sentence
+ */
+/**
+ * R2, R3, R7, R9, R10: an address of a follow that was not read.
+ * @typedef {Object} FollowFailure
+ * @property {number} follow
+ * @property {string | undefined} address
+ * @property reason why, as capture answers it, else this module's sentence
+ */
+/**
+ * R29: a register's read events refused (`by: "events"`), with its reason and detail.
+ * @typedef {Object} EventsRefusedRead
+ * @property {number} follow
+ * @property {string | undefined} address
+ * @property reason events' reason, as events answers it
+ * @property {"events"} by
+ * @property [detail] what events said beside its refusal, as it answers it
+ */
+/**
+ * R20: a watched policy's address that was not read.
+ * @typedef {Object} PolicyFailure
+ * @property {number} follow
+ * @property {"policy"} kind
+ * @property {string | undefined} standard
+ * @property {string | undefined} address
+ * @property reason why, as capture answers it, else this module's sentence
+ */
+/** R13: a subject whose read threw, by its key, with the error's words. @typedef {{subject: string, reason: string}} SubjectThrew */
+/** R13: what failed on one tick, by its kind. @typedef {MeetingFailure | FollowFailure | EventsRefusedRead | PolicyFailure
+ *  | SubjectThrew} TickFailure */
+/** R20, R15: a policy behind an account or a fee, read only by a member's own act. @typedef {{follow: number, kind: string,
+ *  standard: string | undefined, gate: string, why: string}} PolicyActRequired */
+/** R8, R15: a register behind an account or a fee, read only by its member's own act, with the fee's price.
+ *  @typedef {{follow: number, kind: string, gate: "account" | "fee", price?: string, why: string}} RegisterActRequired */
+/** R8, R15, R20: a follow the tick does not read, since only a member's own act reads it. @typedef {PolicyActRequired
+ *  | RegisterActRequired} MemberActRequired */
+/**
+ * R4, R5: a per-meeting watch with no capture scheduled, and why.
+ * @typedef {Object} TickUnscheduled
+ * @property address the watched address, as monitoring holds it
+ * @property bundle the watch's bundle, as monitoring holds it
+ * @property {string} [body]
+ * @property {string | undefined} reason
+ */
+/**
+ * R13: what one subject's read hands the tick: its read, what it captured and what failed, the follow's outcome, and
+ * whether a body's read goes on (`pending`); or that only a member's own act reads it.
+ * @typedef {{read: TickRead, captured?: TickCapture[], failed?: TickFailure[], outcome?: string, pending?: boolean,
+ *   member_act_required?: undefined} | {member_act_required: MemberActRequired, outcome: string, read?: undefined,
+ *   captured?: undefined, failed?: undefined, pending?: undefined}} SubjectRead
+ */
+/**
+ * R13: a tick's answer: what it read, captured, found unscheduled, left to a member's act, and what failed, under the
+ * epoch it opened; `note` while the daemon is paused, `busy` while another tick runs, `skipped` the subjects another
+ * epoch holds.
+ * @typedef {Object} TickAnswer
+ * @property {true} configured
+ * @property {string} at
+ * @property epoch the epoch monitoring's host opened, as it hands it; null before one is opened
+ * @property {TickRead[]} read
+ * @property {TickCapture[]} captured
+ * @property {TickUnscheduled[]} unscheduled
+ * @property {MemberActRequired[]} member_act_required
+ * @property {TickFailure[]} failed
+ * @property paused whether the daemon is paused, as monitoring's host hands it
+ * @property {string} [note]
+ * @property {true} [busy]
+ * @property {string[]} [skipped]
+ */
+/**
+ * R29: a register's capture events refused, stated beside the capture: its reason and detail as events answers them.
+ * @typedef {Object} RegisterImportRefused
+ * @property {false} ok
+ * @property reason events' reason, as events answers it
+ * @property [detail] what events said beside it, as it answers it
+ */
+/** R29: the entries events wrote of a register's capture. @typedef {{ok: true, written: number}} RegisterImported */
+/**
+ * R8, R29: a gated register refreshed by its member's own act: the capture, whether it was unchanged, marked not
+ * reproducible by the public; for a register followed for a proceeding, what events answered of it.
+ * @typedef {Object} RegisterRefreshed
+ * @property {true} ok
+ * @property {number} follow
+ * @property capture the capture's digest as capture answers it
+ * @property {boolean} unchanged
+ * @property {false} reproducible_by_public
+ * @property {string} note
+ * @property {string | undefined} [proceeding]
+ * @property {RegisterImportRefused | RegisterImported} [register_import]
+ */
+/**
+ * R14, R22, G21: one follow as `follows` lists it: its subject, author, period, cadence, last read, next due and end;
+ * when ended, when, by whom and why; a gated one's or a policy behind an account's unscheduled reason; a policy watch's
+ * word; a register followed in its static form says so.
+ * @typedef {{follow: number, kind: string, subject: FollowSubject, author: string | null, home: string | null,
+ *   period: {from: string | null, until: string | null} | null, body_read?: BodyProgress | null, cadence: string, at: string,
+ *   proceeding: string | null, last_read: string | null, last_outcome: string | null, next_due: string | null,
+ *   ends: string | null, ends_state?: string, ended_at?: string, ended_by?: string | null, ended_reason?: string | null,
+ *   gated?: Gate, unscheduled?: string, watch?: string, form?: string, note?: string}} FollowItem
+ */
+/**
+ * R4, R14: what a per-meeting watch watches: the address and its bundle as monitoring holds them, and the body named.
+ * @typedef {Object} MeetingSubject
+ * @property address the watched address, as monitoring holds it
+ * @property bundle the watch's bundle, as monitoring holds it
+ * @property {string | null} body
+ */
+/**
+ * R4, R5, R14: a per-meeting watch as `follows` lists it with its next capture: the meeting, its source, the notice rule
+ * and the instant due (as `dueBefore` answers it); and its last capture.
+ * @typedef {{kind: "per_meeting", subject: MeetingSubject, notice: string, meeting: string, meeting_source: string,
+ *   next_due: string | null | undefined, last_capture: Row | null}} MeetingScheduledItem
+ */
+/** R5, R14: a per-meeting watch as `follows` lists it with why no capture is scheduled, and its last capture.
+ *  @typedef {{kind: "per_meeting", subject: MeetingSubject, unscheduled: string, last_capture: Row | null}} MeetingUnscheduledItem */
+/** R4, R5, R14: a per-meeting watch as `follows` lists it. @typedef {MeetingScheduledItem | MeetingUnscheduledItem} MeetingItem */
+/** R14: what `follows` lists, by kind. @typedef {{ok: true, as_of: string, items: (FollowItem | MeetingItem)[]}} FollowsList */
+
 export { FOLLOWING_SCHEMA, FOLLOWING_TABLES, migrateFollowing } from "./schema.mjs";
 export { legistarSystems, bodySchemes, legistarBodyId } from "./legistar.mjs";
 export { noticeRule, meetingsOf, dueBefore, MEETING_HORIZON_MONTHS } from "./meetings.mjs";
@@ -115,36 +532,81 @@ const STATIC_ONLY = word("following.static_only");
 const NOT_PUBLIC = word("following.not_public");
 const POLICY_PAGE = 200;
 
+/** @param {unknown} v @returns {v is string} */
 const said = (v) => typeof v === "string" && v.trim() !== "";
 /* every refusal carries its C-137 row (DEC-49; `checks.mjs`) */
+/** @param {string} code @param {string} detail @param {RefusalExtra} [extra] @returns {FollowRefusal & RefusalExtra} */
 const refuse = (code, detail, extra) => (code === "WATCH_END_REFUSED" ? watchEndRefusal(detail, extra) : followRefusal(code, detail, extra));
 /* R22, R25 (K2871): a watch's end refused with monitoring's own row (C-18.19, its R71), minted there once; this module
    mints none. Answered bare (no row) only on a monitoring that does not hold it. */
+/** @param {string} detail @param {RefusalExtra} [extra] */
 function watchEndRefusal(detail, extra = {}) {
   try { return frequencyRefusal("WATCH_END_REFUSED", detail, extra); }
   catch { return { ok: false, reason: "WATCH_END_REFUSED", code: "WATCH_END_REFUSED", check: null, translation: null, detail, ...extra }; }
 }
+/** @param {string | null | undefined} v */
 const json = (v) => { try { return v == null ? null : JSON.parse(v); } catch { return null; } };
+/* This module's own columns read back as it wrote them (`json`'s null for none, or for text it cannot read). */
+/** R1, R7–R10: a follow's subject (`follows.subject`); unreadable, it holds no member. @param {string} v @returns {FollowSubject} */
+const subjectOf = (v) => /** @type {FollowSubject} */ (json(v) || {});
+/** R8: a follow's gate (`follows.gated`), null for a public register. @param {string | null} v @returns {Gate | null} */
+const gateOf = (v) => /** @type {Gate | null} */ (json(v));
+/** G21: how far a body's read has gone (`follows.body_cursor`), null before its first read. @param {string | null} v @returns {BodyCursor | null} */
+const cursorOf = (v) => /** @type {BodyCursor | null} */ (json(v));
+/** @param {string} s */
 const ms = (s) => Date.parse(s);
+/** @param {number} t */
 const instant = (t) => stampInstant("second", t);
 /* R21: an instant (ms since the epoch, or a non-empty string `Date.parse` reads, record-core R48's "readable instant")
    as the first whole second at or after it, in the record's `…:SSZ` spelling; else null (as `bias` R44 reads one). */
+/** @param {unknown} v @returns {string | null} */
 function wholeSecondFrom(v) {
   const t = typeof v === "number" ? v : typeof v === "string" && v.trim() ? Date.parse(v) : NaN;
   if (!Number.isFinite(t)) return null;
   try { return instant(Math.ceil(t / 1000) * 1000); } catch { return null; }
 }
 
+/**
+ * Rows of this module's own tables (R17), read by SQL: `tables` names each table the statement reads (its keys), and
+ * the store runs the statement with its bindings.
+ * @carriestable keys
+ * @param {{[table: string]: true}} tables
+ * @param {SqlHandle} store
+ * @param {string} query
+ * @param {...unknown} bindings
+ * @returns {readonly Row[]}
+ */
+function tableRows(tables, store, query, ...bindings) { return [...store.exec(query, ...bindings)]; }
+/**
+ * The first row a statement reads of this module's own tables (R17), or null: `tables` names each table the statement
+ * reads (its keys).
+ * @carriestable keys
+ * @param {{[table: string]: true}} tables
+ * @param {SqlHandle} store
+ * @param {string} query
+ * @param {...unknown} bindings
+ * @returns {Row | null}
+ */
+function tableRow(tables, store, query, ...bindings) { const r = [...store.exec(query, ...bindings)]; return r[0] ?? null; }
+
 /* ---- the instance (K61) ---- */
 
 const instances = new WeakMap();
 
+/**
+ * K61: the one Following for this host's storage, made on the first call with `deps`.
+ * @param {FollowingHost} host
+ * @param {FollowingDeps} [deps] read on the first call for that host only
+ * @returns {Following}
+ */
 export function followingOf(host, deps = {}) {
-  const storage = host && host.storage ? host.storage : host;
+  /* the host's storage; a bare storage handed in is its own (the code reads both; the domain stated is the host) */
+  const storage = /** @type {FollowingStorage} */ (host && host.storage ? host.storage : host);
   let f = instances.get(storage);
   if (!f) {
     const record = deps.record || recordOf(host);
     const membership = deps.membership || membershipOf(host, { record });
+    /** @template T @param {T | null | undefined} given @param {() => T} make @returns {() => T} */
     const lazy = (given, make) => { let v = given || null; return () => (v ||= make()); };
     f = new Following({ storage, record, membership, now: deps.now || null, view: deps.view || null, bytes: deps.bytes || null,
       capture: lazy(deps.capture, () => captureOf(host)),
@@ -167,11 +629,44 @@ export function followingOf(host, deps = {}) {
   return f;
 }
 
-export class Following {
-  #sql; #declared = false; #listeners = [];
+/**
+ * What the `Following` constructor takes: the host's storage, record-core and membership in hand, and each other
+ * module as a function answering it on first use.
+ * @typedef {Object} FollowingMade
+ * @property {FollowingStorage} storage
+ * @property {RecordCore} record
+ * @property {Membership} membership
+ * @property {FollowingClock | null} now
+ * @property view the jurisdiction view, or a function answering it (combined here when absent)
+ * @property {BytesReader | null} bytes
+ * @property capture capture's instance, reached on first use
+ * @property entities entities' instance, reached on first use
+ * @property events events' instance, reached on first use
+ * @property standards standards' instance, reached on first use
+ * @property monitoring monitoring's instance, reached on first use
+ * @property actionPlans action-plans' instance, reached on first use
+ * @property planWork plan-work's instance, reached on first use
+ * @property duties duties' instance, reached on first use
+ * @property answers answers' instance, reached on first use
+ * @property actions actions' instance, reached on first use
+ * @property actionClocks action-clocks' instance, reached on first use
+ * @property retrieval retrieval's instance, reached on first use
+ */
+/** R19: a listener told after a follow's act. @typedef {(told: {follow: number | string, due: string | null}) => unknown} FollowListener */
 
+export class Following {
+  /** @type {SqlHandle} */ #sql;
+  #declared = false;
+  /** @type {{module: string, fn: FollowListener}[]} */ #listeners = [];
+
+  /** @param {FollowingMade} made */
   constructor({ storage, record, membership, now, view, bytes, capture, entities, events, standards, monitoring, actionPlans, planWork, duties,
                 answers, actions, actionClocks, retrieval }) {
+    /** R26: plan-work's answer to this module's watch-reader registration, as plan-work hands it; set by `followingOf`.
+     *  @type {unknown} */
+    this.registered;
+    /** R34: retrieval's answer to this module's marks-read registration; set by `followingOf`. @type {RegisterAnswer | undefined} */
+    this.marksRegistered;
     this.#sql = storage.sql;
     this.record = record;
     this.membership = membership;
@@ -181,23 +676,33 @@ export class Following {
     this.dep = { capture, entities, events, standards, monitoring, actionPlans, planWork, duties, answers, actions, actionClocks, retrieval };
   }
 
+  /** @param {string} q @param {...unknown} a @returns {Row[]} */
   #rows(q, ...a) { return [...this.#sql.exec(q, ...a)]; }
-  #one(q, ...a) { const r = this.#rows(q, ...a); return r.length ? r[0] : null; }
+  /** @param {string} q @param {...unknown} a @returns {Row | null} */
+  #one(q, ...a) { const r = this.#rows(q, ...a); return r[0] ?? null; }
   get capture() { return this.dep.capture(); }
+  /** @returns {Entities} */
   get entities() { return this.dep.entities(); }
+  /** @returns {Events} */
   get events() { return this.dep.events(); }
+  /** @returns {Standards} */
   get standards() { return this.dep.standards(); }
   get monitoring() { return this.dep.monitoring(); }
   get actionPlans() { return this.dep.actionPlans(); }
   get planWork() { return this.dep.planWork(); }
+  /** @returns {Duties} */
   get duties() { return this.dep.duties(); }
+  /** @returns {Answers} */
   get answers() { return this.dep.answers(); }
+  /* left unstated: actions' kind, written out through this class, is longer than the listing can write (ARCH: "A listing the tool cannot write") */
   get actions() { return this.dep.actions(); }
+  /* left unstated: action-clocks' kind, written out through this class, is longer than the listing can write (ARCH: "A listing the tool cannot write") */
   get actionClocks() { return this.dep.actionClocks(); }
+  /** @returns {Retrieval} */
   get retrieval() { return this.dep.retrieval(); }
   get host() { return this.monitoring.sweepHost(); }
 
-  /** R17: the tables, and their declaration with their classes, once. */
+  /** R17: the tables, and their declaration with their classes, once. @returns {{ok: true}} */
   migrate() {
     migrateFollowing(this.#sql);
     if (!this.#declared && this.record && typeof this.record.declareTable === "function") {
@@ -216,6 +721,7 @@ export class Following {
     return c && c.ok ? c.view : {};
   }
   /* K5292 (jurisdictions R98): the team's governing zone (its stated `team_time_zone`, else the profiles'), else the view's. */
+  /** @returns {string} */
   zone() {
     try {
       const g = typeof this.record.getSetting === "function"
@@ -225,6 +731,7 @@ export class Following {
     const z = this.view().time_zone; return z && typeof z.value === "string" ? z.value : "UTC";
   }
 
+  /** @param {string} sha @returns {Promise<Uint8Array | null>} */
   async #bytes(sha) {
     if (this.bytesOpt) return this.bytesOpt(sha);
     const store = typeof this.record.evidenceStore === "function" ? this.record.evidenceStore() : null;
@@ -234,7 +741,7 @@ export class Following {
 
   /** R19 (K1666): one listener per module, told `{follow, due}` after a follow is recorded, ended, or its next due
    *  instant changes, so `scheduler` re-arms its wake. A malformed or second registration is refused through
-   *  `membership.listenerRefusal`. */
+   *  `membership.listenerRefusal`. @param {string} module @param {FollowListener} fn */
   onFollowed(module, fn) {
     const refused = listenerRefusal(this.#listeners, module, fn);
     if (refused) return refused;
@@ -242,10 +749,12 @@ export class Following {
     return { ok: true, module };
   }
   /* R19: each listener once, after the act; one that throws never undoes it, nor stops the others. */
+  /** @param {number | string} follow @param {string | null} due */
   #tell(follow, due) {
     for (const l of this.#listeners) { try { l.fn({ follow, due }); } catch { /* the act stands (R19) */ } }
   }
   /* R19: a follow's next due instant as R12 computes it (null when it is ended). */
+  /** @param {unknown} id @returns {string | null} */
   #nextDue(id) {
     const f = this.#follow(id);
     if (!f || f.ended_at) return null;
@@ -254,8 +763,10 @@ export class Following {
     return f.last_read ? instant(ms(f.last_read) + iv) : instant(this.now());
   }
   /* G21: a followed body whose read is not yet whole is due again at once. */
-  #pending(f) { const c = f.kind === "body" ? json(f.body_cursor) : null; return !!c && !c.done; }
+  /** @param {FollowRow} f @returns {boolean} */
+  #pending(f) { const c = f.kind === "body" ? cursorOf(f.body_cursor) : null; return !!c && !c.done; }
   /* R19: a per-meeting watch's next capture instant, or null when it is unscheduled. */
+  /** @param {string} address */
   #meetingDue(address) {
     const m = this.#meetingPlan(this.now()).find((x) => x.address === address);
     return m && !m.unscheduled ? m.due_at : null;
@@ -266,6 +777,7 @@ export class Following {
    * ===================================================================== */
 
   /* R1: the refusals every follow shares: a machine (or absent) author, and a home the author may not see. */
+  /** @param {unknown} author @param {unknown} viewer @param {unknown} home @returns {FollowRefusal | null} */
   #actorRefusal(author, viewer, home) {
     if (!said(author) || isMachineIdentity(author))
       return refuse("MACHINE_CANNOT_FOLLOW", localize("following.index.follow_is_member_act", "a follow is a member's own act; the machine follows nothing of its own accord"));
@@ -273,42 +785,49 @@ export class Following {
       return refuse("NO_SUCH_HOME", localize("following.index.follow_home_visible_bundle", "the follow's home is a bundle you may see, whose project it lives in"));
     return null;
   }
-  #cadence(c) { return c == null || c === "" ? "daily" : FOLLOW_CADENCES.includes(c) ? c : null; }
+  /** @param {unknown} c @returns {string | null} */
+  #cadence(c) { return c == null || c === "" ? "daily" : typeof c === "string" && FOLLOW_CADENCES.includes(c) ? c : null; }
   /* `lastRead`: R20's watch counts its policy's own text capture as its first read, so it is next due 7 days after it. */
+  /** @param {string} kind @param {SubjectWritten} subject @param {{home?: unknown, author: unknown, from?: string | null, until?: string | null, cadence?: string, gated?: Gate | null | undefined, at?: string | null, lastRead?: string | null, ends?: string | null | undefined}} opts @returns {FollowRecorded} */
   #insert(kind, subject, { home = null, author, from = null, until = null, cadence = "daily", gated = null, at: given = null,
                            lastRead = null, ends = null }) {
     const at = given || instant(this.now());
     this.#sql.exec(`INSERT INTO follows (kind, subject, home, author, from_day, until_day, cadence, gated, at, last_read, last_outcome)
                     VALUES (?,?,?,?,?,?,?,?,?,?,?)`, kind, JSON.stringify(subject), home, author, from, until, cadence,
                    gated ? JSON.stringify(gated) : null, at, lastRead, lastRead ? "held" : null);
-    const id = Number(this.#one(`SELECT max(follow_id) AS n FROM follows`).n);
+    const id = Number(/** @type {{n: number}} */ (tableRow({ follows: true }, this.#sql, `SELECT max(follow_id) AS n FROM follows`)).n);
     if (ends) this.#sql.exec(`INSERT INTO follow_ends (follow_id, ends, by, at) VALUES (?,?,?,?)`, id, ends, author, at);
     this.#tell(id, lastRead ? this.#nextDue(id) : at);
     return { ok: true, follow: id, kind, at, ends: ends || null, ...(kind === "register" && !subject.render ? { form: "static", note: STATIC_ONLY } : {}) };
   }
   /* R22: a follow's end date as given: none, or a calendar day after today's local day in the instance's zone. Answers
      `{ends}` (null: none) or `{bad}`. */
+  /** @param {number} [nowMs] */
   #endsGiven(v, nowMs = this.now()) {
     if (v == null) return { ends: null };
     if (!said(v) || !isCalendarDate(v.trim())) return { bad: word("following.bad.end_date_calendar") };
     if (v.trim() <= this.#today(nowMs)) return { bad: word("following.bad.end_date_day", { today: this.#today(nowMs) }) };
     return { ends: v.trim() };
   }
+  /** @param {number} [nowMs] */
   #today(nowMs = this.now()) { return localDay(instant(nowMs), this.zone()); }
   /* R22: a follow's present end date (the latest setting), or null. */
+  /** @param {unknown} id @returns {string | null} */
   #endsOf(id) {
-    const r = this.#one(`SELECT ends FROM follow_ends WHERE follow_id=? ORDER BY seq DESC LIMIT 1`, Number(id));
+    const r = /** @type {{ends: string | null} | null} */ (tableRow({ follow_ends: true }, this.#sql, `SELECT ends FROM follow_ends WHERE follow_id=? ORDER BY seq DESC LIMIT 1`, Number(id)));
     return r ? r.ends ?? null : null;
   }
   /* R22: the instant a follow's end day is over: the start of the next local day in the instance's zone. */
+  /** @param {string} day @returns {string | null} */
   #endInstant(day) {
-    try { const r = dayRange(day, day, this.zone()); return r && r.end ? r.end : null; } catch { return null; }
+    try { const r = dayRange(day, day, this.zone()); return r && "end" in r && r.end ? r.end : null; } catch { return null; }
   }
   /* R22: every live follow whose end day is over is ended by itself, once, with no one as its ender; its listeners told. */
+  /** @param {number} nowMs */
   #endExpired(nowMs) {
-    for (const r of this.#rows(`SELECT f.follow_id, e.ends FROM follows f JOIN follow_ends e ON e.follow_id = f.follow_id
+    for (const r of /** @type {readonly {follow_id: number, ends: string}[]} */ (tableRows({ follows: true, follow_ends: true }, this.#sql, `SELECT f.follow_id, e.ends FROM follows f JOIN follow_ends e ON e.follow_id = f.follow_id
                                 AND e.seq = (SELECT max(seq) FROM follow_ends WHERE follow_id = f.follow_id)
-                                WHERE f.ended_at IS NULL AND e.ends IS NOT NULL`)) {
+                                WHERE f.ended_at IS NULL AND e.ends IS NOT NULL`))) {
       const end = this.#endInstant(r.ends);
       if (!end || ms(end) > nowMs) continue;
       this.#sql.exec(`UPDATE follows SET ended_at=?, ended_by=NULL, ended_reason='ends' WHERE follow_id=? AND ended_at IS NULL`, end, r.follow_id);
@@ -316,15 +835,16 @@ export class Following {
     }
   }
   /* R8: an account or fee gate as declared by the following member; anything else is a public register. */
+  /** @param {unknown} g @returns {{gated: Gate | null, bad?: undefined} | {bad: string, gated?: undefined}} */
   #gated(g) {
     if (g == null || g === false) return { gated: null };
     if (typeof g !== "object") return { bad: "a gate is {kind: 'account' | 'fee', price?}" };
-    if (g.kind === "account") return { gated: { kind: "account" } };
-    if (g.kind === "fee" && said(g.price)) return { gated: { kind: "fee", price: g.price.trim() } };
+    if ("kind" in g && g.kind === "account") return { gated: { kind: "account" } };
+    if ("kind" in g && g.kind === "fee" && "price" in g && said(g.price)) return { gated: { kind: "fee", price: g.price.trim() } };
     return { bad: word("following.bad.fee_bearing_register") };
   }
 
-  /** R1: a member's follow of a body for a period. */
+  /** R1: a member's follow of a body for a period. @param {{body?: unknown, from?: unknown, until?: unknown, cadence?: unknown, home?: unknown, ends?: unknown, author?: unknown, viewer?: unknown}} [args] @returns {FollowRefusal | FollowRecorded} */
   followBody({ body, from, until = null, cadence = null, home = null, ends = null, author, viewer = null } = {}) {
     const r = this.#actorRefusal(author, viewer, home);
     if (r) return r;
@@ -342,13 +862,14 @@ export class Following {
     return this.#insert("body", { kind: "body", id: body.trim(), legistar: id }, { home, author, from: from.trim(),
       until: until == null ? null : until.trim(), cadence: c, ends: e.ends });
   }
+  /** @param {string} body */
   #legistarId(body) {
     let ids = null;
     try { ids = this.entities.identifiersOf(body); } catch { ids = null; }
     return legistarBodyId(ids && ids.ok ? ids.identifiers : [], this.view());
   }
 
-  /** R1: a follow ends only by its author's act. */
+  /** R1: a follow ends only by its author's act. @param {{follow?: unknown, author?: unknown}} [args] @returns {FollowRefusal | FollowEnded} */
   unfollow({ follow, author } = {}) {
     const row = this.#follow(follow);
     if (!row) return refuse("NO_SUCH_FOLLOW", localize("following.index.no_follow_held", "no follow by that id is held"));
@@ -361,7 +882,7 @@ export class Following {
   }
 
   /** R22: a follow's end date changed later, by its author (or by R25's answer, `#setEnds`); `ends: null` removes it.
-   *  A policy watch takes none (R20). */
+   *  A policy watch takes none (R20). @param {{follow?: unknown, ends?: unknown, by?: unknown, viewer?: unknown}} [args] @returns {FollowRefusal | EndsSet} */
   followEnd({ follow, ends, by, viewer = null } = {}) {
     if (!said(by) || isMachineIdentity(by))
       return refuse("MACHINE_CANNOT_FOLLOW", localize("following.index.end_date_member_act", "a follow's end date is set by a member's own act"));
@@ -377,6 +898,7 @@ export class Following {
     return this.#setEnds(row, e.ends, by);
   }
   /* R22, R25: append an end date setting and tell the listeners (the next due is unchanged; the follow's end moved). */
+  /** @param {FollowRow} row @param {string | null | undefined} ends @param {unknown} by @returns {EndsSet} */
   #setEnds(row, ends, by) {
     const at = instant(this.now());
     this.#sql.exec(`INSERT INTO follow_ends (follow_id, ends, by, at) VALUES (?,?,?,?)`, Number(row.follow_id), ends, by, at);
@@ -384,15 +906,17 @@ export class Following {
     return { ok: true, follow: Number(row.follow_id), ends, ...(ends ? {} : { ends_state: "none_set" }), at };
   }
   /* R25: a follow ended now by the answer to its once-only question. */
+  /** @param {FollowRow} row @param {unknown} by @returns {string} */
   #endByAnswer(row, by) {
     const at = instant(this.now());
     this.#sql.exec(`UPDATE follows SET ended_at=?, ended_by=?, ended_reason='answer' WHERE follow_id=? AND ended_at IS NULL`, at, by, Number(row.follow_id));
     this.#tell(Number(row.follow_id), null);
     return at;
   }
-  #follow(id) { const n = Number(id); return Number.isSafeInteger(n) ? this.#one(`SELECT * FROM follows WHERE follow_id=?`, n) : null; }
+  /** @param {unknown} id @returns {FollowRow | null} */
+  #follow(id) { const n = Number(id); return Number.isSafeInteger(n) ? /** @type {FollowRow | null} */ (tableRow({ follows: true }, this.#sql, `SELECT * FROM follows WHERE follow_id=?`, n)) : null; }
 
-  /** R7, R8: a member switching a watch on for a register. */
+  /** R7, R8: a member switching a watch on for a register. @param {{address?: unknown, render?: unknown, gated?: unknown, cadence?: unknown, home?: unknown, ends?: unknown, proceeding?: unknown, author?: unknown, viewer?: unknown}} [args] @returns {FollowRefusal | NoSuchEntityRefusal | NotAProceedingRefusal | FollowRecorded} */
   followRegister({ address, render = false, gated = null, cadence = null, home = null, ends = null, proceeding = null, author, viewer = null } = {}) {
     const r = this.#actorRefusal(author, viewer, home);
     if (r) return r;
@@ -414,6 +938,7 @@ export class Following {
   /* R29, R30, R31: `{id}` for a registered entity of kind `proceeding` that `viewer` may see; else `{refusal}`: absent or
      unseen alike `NO_SUCH_ENTITY` (`entities.noSuchEntity`), another kind `NOT_A_PROCEEDING` (`entities.notAProceeding`,
      the one site minting it). `asked` finishes the sentence naming what was asked of it. */
+  /** @param {unknown} value @param {unknown} viewer @param {string} asked */
   #proceedingNamed(value, viewer, asked) {
     const id = typeof value === "string" ? value.trim() : "";
     let r = null;
@@ -427,6 +952,7 @@ export class Following {
 
   /* R29: the newest capture of a register followed for a proceeding handed to `events.followedRegister` (its R38), as
      the machine's; its answer as given, or its refusal's reason. Never throws. */
+  /** @param {string} captureSha @param {string} proceeding */
   #handRegister(captureSha, proceeding) {
     try {
       const r = this.events.followedRegister({ captureSha, proceeding, by: MACHINE });
@@ -434,7 +960,7 @@ export class Following {
     } catch (e) { return { ok: false, reason: String((e && e.message) || e).slice(0, 160) }; }
   }
 
-  /** R9: a register's own query for one identifier a member names for a person. */
+  /** R9: a register's own query for one identifier a member names for a person. @param {{register?: unknown, scheme?: unknown, value?: unknown, address?: unknown, person?: unknown, gated?: unknown, cadence?: unknown, home?: unknown, ends?: unknown, author?: unknown, viewer?: unknown}} [args] @returns {FollowRefusal | FollowRecorded} */
   followPersonQuery({ register, scheme, value, address, person = null, gated = null, cadence = null, home = null, ends = null, author, viewer = null } = {}) {
     const r = this.#actorRefusal(author, viewer, home);
     if (r) return r;
@@ -458,12 +984,14 @@ export class Following {
     return this.#insert("person-query", { kind: "person-query", register, scheme, value: String(value).trim(), address: address.trim(),
       person: person == null ? null : person.trim() }, { home, author, cadence: c, gated: g.gated, ends: e.ends });
   }
+  /** @param {View} view @param {IdentifierScheme} sch @param {unknown} value @returns {boolean} */
   #inScheme(view, sch, value) {
     if (value == null || String(value).trim() === "") return false;
     const space = view.spaces && view.spaces[sch.space];
     const forms = (space && Array.isArray(space.forms) ? space.forms : []).filter((f) => !sch.form || f.form === sch.form);
     return forms.some((f) => { try { return new RegExp(f.pattern.re, f.pattern.flags || "").test(String(value).trim()); } catch { return false; } });
   }
+  /** @param {View} view @param {string} origin @param {string} address @returns {boolean} */
   #ofRegister(view, origin, address) {
     let u;
     try { u = new URL(address); } catch { return false; }
@@ -474,7 +1002,7 @@ export class Following {
     });
   }
 
-  /** R10: a portal's dataset, keyed to its query, with a declared key field. */
+  /** R10: a portal's dataset, keyed to its query, with a declared key field. @param {{address?: unknown, query?: unknown, key?: unknown, cadence?: unknown, home?: unknown, ends?: unknown, author?: unknown, viewer?: unknown}} [args] @returns {FollowRefusal | FollowHeld | FollowRecorded} */
   followPortal({ address, query = null, key, cadence = null, home = null, ends = null, author, viewer = null } = {}) {
     const r = this.#actorRefusal(author, viewer, home);
     if (r) return r;
@@ -486,13 +1014,13 @@ export class Following {
     if (!c) return refuse("BAD_FOLLOW_CADENCE", localize("following.index.a_follow_is_read_daily_4", "a follow is read daily or at a longer cadence: {FOLLOW_CADENCES}", { FOLLOW_CADENCES: String(FOLLOW_CADENCES.join(", ")) }));
     const e = this.#endsGiven(ends);
     if (e.bad) return refuse("WATCH_END_REFUSED", e.bad);
-    const held = this.#rows(`SELECT follow_id, subject FROM follows WHERE kind='portal' AND ended_at IS NULL`)
-      .find((x) => { const s = json(x.subject); return s && s.address === q && s.key === key.trim(); });
+    const held = /** @type {readonly {follow_id: number, subject: string}[]} */ (tableRows({ follows: true }, this.#sql, `SELECT follow_id, subject FROM follows WHERE kind='portal' AND ended_at IS NULL`))
+      .find((x) => { const s = /** @type {FollowSubject | null} */ (json(x.subject)); return s && s.address === q && s.key === key.trim(); });
     if (held) return { ok: true, already: true, follow: Number(held.follow_id) };
     return this.#insert("portal", { kind: "portal", address: q, key: key.trim() }, { home, author, cadence: c, ends: e.ends });
   }
 
-  /** R4 (K1505 (15)): the body and notice period of a `per_meeting` watch. */
+  /** R4 (K1505 (15)): the body and notice period of a `per_meeting` watch. @param {{address?: unknown, body?: unknown, notice?: unknown, author?: unknown, viewer?: unknown}} [args] @returns {FollowRefusal | MeetingBodyNamed} */
   perMeetingBody({ address, body, notice = null, author, viewer = null } = {}) {
     if (!said(author) || isMachineIdentity(author))
       return refuse("MACHINE_CANNOT_FOLLOW", localize("following.index.watch_body_member_act", "naming a watch's body is a member's own act"));
@@ -512,6 +1040,7 @@ export class Following {
    * ===================================================================== */
 
   /* The `per_meeting` subjects monitoring holds (its R14, R16: unscheduled, no interval). */
+  /** @param {number} nowMs */
   #perMeetingSubjects(nowMs) {
     let s = null;
     try { s = this.monitoring.schedule(nowMs); } catch { s = null; }
@@ -519,24 +1048,26 @@ export class Following {
   }
 
   /* R4, R5: each per_meeting watch's next capture, or why it is unscheduled. */
+  /** @param {number} nowMs */
   #meetingPlan(nowMs) {
     const out = [];
     const view = this.view(), zone = this.zone();
     for (const sub of this.#perMeetingSubjects(nowMs)) {
-      const link = this.#one(`SELECT * FROM per_meeting_links WHERE address=? ORDER BY seq DESC LIMIT 1`, sub.address);
+      const link = /** @type {PerMeetingLinkRow | null} */ (tableRow({ per_meeting_links: true }, this.#sql, `SELECT * FROM per_meeting_links WHERE address=? ORDER BY seq DESC LIMIT 1`, sub.address));
       const base = { kind: "meeting", address: sub.address, bundle: sub.bundle };
       if (!link || !link.body) { out.push({ ...base, unscheduled: word("following.unscheduled.watch_names_body") }); continue; }
       const n = noticeRule(view, link.notice);
-      if (n.why) { out.push({ ...base, body: link.body, unscheduled: n.why }); continue; }
+      /* `noticeRule` answers `{rule}` only with a rule found and `{why}` only with a sentence, so this takes the old `n.why` branch */
+      if (n.why || !n.rule) { out.push({ ...base, body: link.body, unscheduled: n.why }); continue; }
       let label = null, observed = [];
-      try { const e = this.entities.readEntity({ entityId: link.body, viewer: MACHINE }); label = e && e.entity ? e.entity.label : null; } catch { label = null; }
+      try { const e = this.entities.readEntity({ entityId: link.body, viewer: MACHINE }); label = e && "entity" in e && e.entity ? e.entity.label : null; } catch { label = null; }
       try { const e = this.events.eventsFor({ entity: link.body, kinds: ["meeting"], viewer: MACHINE, limit: 500 }); observed = e && e.ok ? e.events : []; } catch { observed = []; }
       const since = ms(link.at);
       const m = meetingsOf({ view, bodyLabel: label, observed, fromMs: since, zone });
       if (m.why) { out.push({ ...base, body: link.body, unscheduled: m.why }); continue; }
       let next = null, why = null;
       for (const meeting of m.meetings) {
-        if (this.#one(`SELECT 1 AS x FROM per_meeting_captures WHERE address=? AND meeting=?`, sub.address, meeting.instant)) continue;
+        if (tableRow({ per_meeting_captures: true }, this.#sql, `SELECT 1 AS x FROM per_meeting_captures WHERE address=? AND meeting=?`, sub.address, meeting.instant)) continue;
         const d = dueBefore(meeting, n.rule, view);
         if (d.why) { why = d.why; continue; }
         if (ms(meeting.instant) < since) continue;
@@ -551,22 +1082,25 @@ export class Following {
   }
 
   /* R12: each live follow's next read: due daily (or at its longer cadence) from its last read; never read, now. */
+  /** @param {number} nowMs */
   #followPlan(nowMs) {
-    return this.#rows(`SELECT * FROM follows WHERE ended_at IS NULL ORDER BY follow_id`).map((f) => {
+    return /** @type {readonly FollowRow[]} */ (tableRows({ follows: true }, this.#sql, `SELECT * FROM follows WHERE ended_at IS NULL ORDER BY follow_id`)).map((f) => {
       const iv = MONITOR_CADENCE_MS[f.cadence] ?? MONITOR_CADENCE_MS.daily;
       const due = f.last_read && !this.#pending(f) ? ms(f.last_read) + iv : null;
       return { kind: "follow", follow: f, id: Number(f.follow_id), due_at: due == null ? null : instant(due), dueMs: due ?? 0 };
     });
   }
 
-  /** R12: everything due now, oldest due first, and the earliest instant one falls due. */
+  /** R12: everything due now, oldest due first, and the earliest instant one falls due. @param {unknown} [now] */
   plan(now) {
-    const nowMs = Number.isFinite(now) ? now : this.now();
+    const nowMs = typeof now === "number" && Number.isFinite(now) ? now : this.now();
     this.#syncPolicies(nowMs);
     this.#endExpired(nowMs);
     const follows = this.#followPlan(nowMs), meetings = this.#meetingPlan(nowMs);
     const due = [], unscheduled = [];
+    /** @type {number | null} */
     let wake = null;
+    /** @param {number} t */
     const consider = (t) => { if (wake === null || t < wake) wake = t; };
     for (const f of follows) {
       if (f.dueMs <= nowMs) due.push(f); else consider(f.dueMs);
@@ -585,11 +1119,11 @@ export class Following {
     return { due, unscheduled, wake };
   }
 
-  /** R12: due while any follow or per-meeting capture is due. */
+  /** R12: due while any follow or per-meeting capture is due. @param {unknown} [now] @returns {boolean} */
   followDue(now) { return this.plan(now).due.length > 0; }
-  /** R12: the earliest instant one falls due (now when one is), or null. */
+  /** R12: the earliest instant one falls due (now when one is), or null. @param {unknown} [now] @returns {number | null} */
   followWake(now) {
-    const nowMs = Number.isFinite(now) ? now : this.now();
+    const nowMs = typeof now === "number" && Number.isFinite(now) ? now : this.now();
     const p = this.plan(nowMs);
     return p.due.length ? nowMs : p.wake;
   }
@@ -598,11 +1132,12 @@ export class Following {
    * THE TICK (R13), and each subject's read (R2, R3, R4, R6–R10).
    * ===================================================================== */
 
-  /** R13: at most 50 due subjects, oldest due first or in the rank's order, each claimed under the host's epoch. */
+  /** R13: at most 50 due subjects, oldest due first or in the rank's order, each claimed under the host's epoch. @param {unknown} [now] @param {unknown} [rank] @returns {Promise<TickAnswer>} */
   async followTick(now, rank = null) {
     const h = this.host;
-    const nowMs = Number.isFinite(now) ? now : this.now();
+    const nowMs = typeof now === "number" && Number.isFinite(now) ? now : this.now();
     const at = instant(nowMs);
+    /** @type {TickAnswer} */
     const answer = { configured: true, at, epoch: null, read: [], captured: [], unscheduled: [], member_act_required: [], failed: [], paused: h.paused() };
     if (answer.paused.paused) return { ...answer, note: word("following.note.daemon_paused_administrator") };
     if (h.running.has(FOLLOW_CONSUMER)) return { ...answer, busy: true };
@@ -632,9 +1167,11 @@ export class Following {
       return answer;
     } finally { h.running.delete(FOLLOW_CONSUMER); }
   }
+  /** @param {{kind: unknown, address?: unknown, meeting?: unknown, id?: unknown}} x @returns {string} */
   #subjectKey(x) { return x.kind === "meeting" ? `meeting:${x.address}@${x.meeting}` : `follow:${x.id}`; }
 
   /* R4, R6: the watch's capture before its meeting, through monitoring's own check of the document, with the lateness. */
+  /** @param {{address: string, bundle: string, meeting: string, due_at: string}} x @param {number} nowMs @returns {Promise<SubjectRead>} */
   async #readMeeting(x, nowMs) {
     const r = await this.monitoring.monitor({ bundleId: x.bundle, viewer: MACHINE, actorClass: "machine", actor: MACHINE });
     const b = (r && r.body) || {};
@@ -651,12 +1188,14 @@ export class Following {
   }
 
   /* One follow's read, by its kind. */
+  /** @param {FollowRow} f @param {number} nowMs @returns {Promise<SubjectRead>} */
   async #readFollow(f, nowMs) {
-    const subject = json(f.subject) || {};
+    const subject = subjectOf(f.subject);
     const at = instant(nowMs);
-    const gated = json(f.gated);
+    const gated = gateOf(f.gated);
+    /** @type {SubjectRead} */
     let r;
-    if (f.kind === "policy" && POLICY_GATED_ACCESS.includes(subject.access)) {
+    if (f.kind === "policy" && typeof subject.access === "string" && POLICY_GATED_ACCESS.includes(subject.access)) {
       /* R20, R8, R15: a policy behind an account or a fee is never read on the tick, nothing fetched */
       r = { member_act_required: { follow: Number(f.follow_id), kind: f.kind, standard: subject.standard, gate: subject.access,
             why: word("following.why.policy_read_member") }, outcome: "member_act_required" };
@@ -684,9 +1223,10 @@ export class Following {
 
   /* One address read through acquire's capture-request arm (R2, R7, R9, R10), held bytes compared, and landed when new.
      `member` and `credential` are R8's (a member's own act); the tick passes neither (R15). */
+  /** @param {FollowRow} f @param {string | undefined} address @param {number} nowMs @param {{render?: boolean, reading?: ((bytes: Uint8Array, locator: string, at: string) => object | null) | null, member?: string | null, credential?: unknown, notPublic?: boolean, title?: string | null, home?: string | null}} [opts] */
   async #take(f, address, nowMs, { render = false, reading = null, member = null, credential = null, notPublic = false, title = null,
                                    home = f.home } = {}) {
-    const held = this.#one(`SELECT * FROM follow_reads WHERE follow_id=? AND address=?`, f.follow_id, address);
+    const held = /** @type {FollowReadRow | null} */ (tableRow({ follow_reads: true }, this.#sql, `SELECT * FROM follow_reads WHERE follow_id=? AND address=?`, f.follow_id, address));
     const opts = { cls: member ? "member" : "daemon", member: !!member, sessMember: member || null,
       captureRequest: { locator: address, purpose: FOLLOW_PURPOSE, agent: null, render: render === true,
         ...(held ? { heldSha: held.capture_sha } : {}), ...(credential ? { credential } : {}) } };
@@ -721,16 +1261,23 @@ export class Following {
   /* R2, R3: a body's Legistar records for its followed period, each read handed to `legistar-reader` and to events.
      G21 (K4571): one pass reads every page of the meetings and of the matters; a tick that reaches BODY_READ_FETCHES
      keeps where it stopped (`follows.body_cursor`) and the next tick goes on from there, until the pass is whole. */
+  /** @param {FollowRow} f @param {FollowSubject} s @param {number} nowMs @returns {Promise<SubjectRead>} */
   async #readBody(f, s, nowMs) {
     const { client, id } = s.legistar || {};
     const to = f.until_day || null;
     const period = { from: f.from_day, to: f.until_day };
-    const captured = [], failed = [], imported = [];
+    /** @type {BodyCapture[]} */
+    const captured = [];
+    /** @type {FollowFailure[]} */
+    const failed = [];
+    const imported = [];
     let fetches = 0, truncated = false;
+    /** @param {Uint8Array} bytes @param {string} locator @param {string} at */
     const legistarReading = (bytes, locator, at) => {
       try { return { content_type: LEGISTAR_KEY, reader_version: 1, found: true, at, entities: [], facts: parseLegistar({ locator, bytes, at }) }; }
       catch { return null; }
     };
+    /** @param {string} address @param {boolean} [imports] */
     const read = async (address, imports = true) => {
       if (fetches >= BODY_READ_FETCHES) { truncated = true; return null; }
       fetches++;
@@ -746,15 +1293,17 @@ export class Following {
       }
       return t;
     };
+    /** @param {Uint8Array | null} bytes @param {string} locator */
     const parsed = (bytes, locator) => {
       if (!bytes) return null;
       try { const p = parseLegistar({ locator, bytes, at: null }); return { rows: p.rows, next: (p.page && p.page.next) || null }; } catch { return null; }
     };
     /* One page's rows and the address of the next. `held`: the page this pass already took, read from the held bytes
        with no fetch. `walk` is false for a page whose bytes equal the last pass's (its rows were walked then). */
+    /** @param {string} address @param {boolean} imports @param {boolean} held */
     const pageOf = async (address, imports, held) => {
       if (held) {
-        const h = this.#one(`SELECT capture_sha FROM follow_reads WHERE follow_id=? AND address=?`, f.follow_id, address);
+        const h = /** @type {{capture_sha: string} | null} */ (tableRow({ follow_reads: true }, this.#sql, `SELECT capture_sha FROM follow_reads WHERE follow_id=? AND address=?`, f.follow_id, address));
         const p = h ? parsed(await this.#bytes(h.capture_sha), address) : null;
         if (p) return { ...p, walk: true };
       }
@@ -763,6 +1312,7 @@ export class Following {
       return p ? { ...p, walk: !t.same } : null;
     };
     /* a meeting's items, or an item's votes, are one Legistar page (1,000 rows): more is said, never read in part */
+    /** @param {string} address @param {boolean} held */
     const listOf = async (address, held) => {
       const p = await pageOf(address, true, held);
       if (p && p.next) failed.push({ follow: Number(f.follow_id), address, reason: "PAGE_LIMIT" });
@@ -773,6 +1323,7 @@ export class Following {
        (`base`) and on it (`size`), whether the page is already taken (`got`) and whether more pages follow (`more`) */
     let st = prior && !prior.done ? prior
       : { phase: "events", addr: eventsAddress(client, id, f.from_day, to), idx: 0, vi: null, base: 0, size: 0, got: false, walk: false, more: false, meetings: 0 };
+    /** @param {string} phase @param {string} addr */
     const advance = (phase, addr) => {
       const meetings = st.phase === "events" && phase === "matters" ? st.base + st.size : st.meetings;
       st = { ...st, phase, addr, idx: 0, vi: null, got: false, walk: false, base: phase === st.phase ? st.base + st.size : 0, size: 0, more: phase === "events", meetings };
@@ -806,7 +1357,7 @@ export class Following {
         const m = p.rows[st.idx];
         const key = matterAddress(client, m.ids.MatterId);
         const now = enactmentOf(m);
-        const held = this.#one(`SELECT facts FROM follow_reads WHERE follow_id=? AND address=?`, f.follow_id, key);
+        const held = /** @type {{facts: string | null} | null} */ (tableRow({ follow_reads: true }, this.#sql, `SELECT facts FROM follow_reads WHERE follow_id=? AND address=?`, f.follow_id, key));
         if (held && JSON.stringify(json(held.facts)) === JSON.stringify(now)) continue;
         const t = await read(key, false);
         if (!t && truncated) break;
@@ -825,6 +1376,7 @@ export class Following {
   }
 
   /* R7, R9: a public register (or a person query on one), re-read, or re-rendered when the follow says so. */
+  /** @param {FollowRow} f @param {FollowSubject} s @param {number} nowMs @returns {Promise<SubjectRead>} */
   async #readRegister(f, s, nowMs) {
     const t = await this.#take(f, s.address, nowMs, { render: s.render === true, title: word("following.title.followed_register", { address: s.address }) });
     const form = f.kind === "register" && !s.render ? { form: "static", note: STATIC_ONLY } : {};
@@ -833,7 +1385,9 @@ export class Following {
     const captured = t.same ? [] : [{ kind: f.kind, follow: Number(f.follow_id), address: s.address, capture: t.sha, bundle: t.bundle }];
     /* R29: each read of a register followed for a proceeding hands its newest capture to events (an unchanged read too,
        so an import events refused is asked again); a refusal is a failure of this read and the follow stays due */
-    let handed = {}, failed;
+    let handed = {};
+    /** @type {EventsRefusedRead[] | undefined} */
+    let failed;
     if (f.kind === "register" && s.proceeding) {
       const imp = this.#handRegister(t.sha, s.proceeding);
       if (imp.ok === false) {
@@ -845,11 +1399,12 @@ export class Following {
   }
 
   /* R10: a portal's answer as a snapshot, a vintage valid at its capture instant. */
+  /** @param {FollowRow} f @param {FollowSubject} s @param {number} nowMs @returns {Promise<SubjectRead>} */
   async #readPortal(f, s, nowMs) {
     const t = await this.#take(f, s.address, nowMs, { title: word("following.title.portal_snapshot", { address: s.address }) });
     if (t.failed) return { read: { follow: Number(f.follow_id), kind: "portal", outcome: "failed" }, failed: [{ follow: Number(f.follow_id), ...t.failed }], outcome: "failed" };
     /* G46 (R-OLD): a capture held without its snapshot (a read that failed after `#take` held it) is written once, not answered unchanged */
-    if (t.same && this.#one(`SELECT 1 AS n FROM portal_snapshots WHERE follow_id=? AND capture_sha=?`, f.follow_id, t.sha))
+    if (t.same && tableRow({ portal_snapshots: true }, this.#sql, `SELECT 1 AS n FROM portal_snapshots WHERE follow_id=? AND capture_sha=?`, f.follow_id, t.sha))
       return { read: { follow: Number(f.follow_id), kind: "portal", outcome: "unchanged", capture: t.sha }, outcome: "unchanged" };
     const bytes = await this.#bytes(t.sha);
     let ds;
@@ -862,7 +1417,7 @@ export class Following {
     const stored = ds.rows ? storedRows(ds.rows) : { value: null, pieces: [] };
     /* the snapshot row and its pieces are one write: a throw leaves neither (G46) */
     const write = () => {
-      const seq = Number(this.#one(`SELECT COALESCE(max(seq), 0) + 1 AS n FROM portal_snapshots WHERE follow_id=?`, f.follow_id).n);
+      const seq = Number(/** @type {{n: number}} */ (tableRow({ portal_snapshots: true }, this.#sql, `SELECT COALESCE(max(seq), 0) + 1 AS n FROM portal_snapshots WHERE follow_id=?`, f.follow_id)).n);
       this.#sql.exec(`INSERT INTO portal_snapshots (follow_id, seq, capture_sha, bundle_id, at, rows, why) VALUES (?,?,?,?,?,?,?)`,
                      f.follow_id, seq, t.sha, t.bundle, at, stored.value, ds.why || null);
       stored.pieces.forEach((chunk, part) => this.#sql.exec(`INSERT INTO portal_snapshot_parts (follow_id, seq, part, bundle_id, chunk) VALUES (?,?,?,?,?)`,
@@ -877,21 +1432,22 @@ export class Following {
 
   /* R10, R11 (G46): a snapshot's rows as a list: whole in `rows`, or joined from its pieces; null when it holds none (a reason
      stands in `why`) or its pieces are not all held. */
+  /** @param {SnapshotRow} snap */
   #rowsOf(snap) {
     if (!snap.rows) return null;
     const v = json(snap.rows);
     if (Array.isArray(v)) return v;
     if (!v || typeof v !== "object" || !Number.isInteger(v.parts)) return null;
-    const chunks = this.#rows(`SELECT chunk FROM portal_snapshot_parts WHERE follow_id=? AND seq=? ORDER BY part`, snap.follow_id, snap.seq);
+    const chunks = /** @type {readonly {chunk: string}[]} */ (tableRows({ portal_snapshot_parts: true }, this.#sql, `SELECT chunk FROM portal_snapshot_parts WHERE follow_id=? AND seq=? ORDER BY part`, snap.follow_id, snap.seq));
     if (chunks.length !== v.parts) return null;
     return json(chunks.map((c) => c.chunk).join("")) || null;
   }
 
-  /** R8: a register behind an account or a fee, refreshed only by the act of the member whose credential it uses. */
+  /** R8: a register behind an account or a fee, refreshed only by the act of the member whose credential it uses. @param {{follow?: unknown, author?: unknown, credential?: unknown, price?: unknown}} [args] @returns {Promise<FollowRefusal | RegisterRefreshed>} */
   async refreshRegister({ follow, author, credential = null, price = null } = {}) {
     const f = this.#follow(follow);
     if (!f || f.ended_at || !["register", "person-query"].includes(f.kind)) return refuse("NO_SUCH_FOLLOW", localize("following.index.no_live_register_follow", "no live register follow by that id is held"));
-    const gated = json(f.gated);
+    const gated = gateOf(f.gated);
     if (!gated) return refuse("NOT_GATED", localize("following.index.public_register_read_tick", "a public register is read on the tick; a member's refresh is for one behind an account or a fee"));
     if (!said(author) || isMachineIdentity(author) || author !== f.author)
       return refuse("NOT_THE_FOLLOWER", localize("following.index.only_follower_refreshes", "only the member who follows this register refreshes it, with their own credential"));
@@ -899,7 +1455,7 @@ export class Following {
       return refuse("PRICE_FIRST", localize("following.index.this_register_charges_price_the", "this register charges {price}; the refresh runs only once that price is accepted as shown", { price: String(gated.price) }), { price: gated.price });
     if (gated.kind === "account" && (!credential || typeof credential !== "object"))
       return refuse("NO_CREDENTIAL", localize("following.index.account_gated_member_credential", "an account-gated register is read with the member's own credential"));
-    const s = json(f.subject) || {};
+    const s = subjectOf(f.subject);
     const t = await this.#take(f, s.address, this.now(), { render: s.render === true, member: author, credential, notPublic: true,
       title: word("following.title.refreshed_member", { address: s.address }) });
     if (t.failed) return refuse("NOT_READ", t.failed.reason);
@@ -932,10 +1488,11 @@ export class Following {
           if ((p.held || "text") !== "text" || p.superseded_by) continue;
           const bundleSight = p.sight && p.sight.class === "bundle";
           for (const contentId of Array.isArray(p.text) ? p.text : []) {
-            const c = this.#one(`SELECT capture_sha, bundle_id FROM content WHERE content_id=?`, contentId);
+            /* content's and provenance's tables, read in place (their readers not yet stated) */
+            const c = /** @type {{capture_sha: string, bundle_id: string | null} | null} */ (this.#one(`SELECT capture_sha, bundle_id FROM content WHERE content_id=?`, contentId));
             if (!c) continue;
-            for (const l of this.#rows(`SELECT address, first_retrieved FROM captured_locators WHERE capture_sha=? AND via='direct'
-                                         ORDER BY first_retrieved`, c.capture_sha)) {
+            for (const l of /** @type {{address: unknown, first_retrieved: string}[]} */ (this.#rows(`SELECT address, first_retrieved FROM captured_locators WHERE capture_sha=? AND via='direct'
+                                         ORDER BY first_retrieved`, c.capture_sha))) {
               if (!said(l.address) || !isPublicHttpsLocator(l.address)) continue;
               const key = `${p.id}\n${l.address}`;
               const was = out.get(key);
@@ -954,12 +1511,13 @@ export class Following {
 
   /* R20: the watches made when a policy's text is first held and ended when it is superseded or no longer watchable;
      each make and end tells R19's listeners. Nothing changes when standards cannot be read. */
+  /** @param {number} nowMs */
   #syncPolicies(nowMs) {
     const held = this.#heldPolicies();
     if (!held) return;
     const live = new Map();
-    for (const w of this.#rows(`SELECT follow_id, subject FROM follows WHERE kind='policy' AND ended_at IS NULL`)) {
-      const s = json(w.subject) || {};
+    for (const w of /** @type {readonly {follow_id: number, subject: string}[]} */ (tableRows({ follows: true }, this.#sql, `SELECT follow_id, subject FROM follows WHERE kind='policy' AND ended_at IS NULL`))) {
+      const s = subjectOf(w.subject);
       live.set(`${s.standard}\n${s.address}`, Number(w.follow_id));
     }
     for (const [key, id] of live) {
@@ -982,6 +1540,7 @@ export class Following {
 
   /* R14, R20: why a policy's watch ended: the policy was superseded, or is no longer held with its text at a public
      address (withdrawn from being watched). */
+  /** @param {unknown} standard @returns {string} */
   #policyEndReason(standard) {
     try { const a = this.standards.standardRead({ id: standard, viewer: MACHINE }); if (a && a.ok !== false && a.superseded_by) return "superseded"; }
     catch { /* not read: withdrawn */ }
@@ -990,6 +1549,7 @@ export class Following {
 
   /* R20: one policy watch's read: its address, compared with the last version seen; bytes that differ are kept as a new
      version beside every earlier one, landed with the policy's sight. */
+  /** @param {FollowRow} f @param {FollowSubject} s @param {number} nowMs @returns {Promise<SubjectRead>} */
   async #readPolicy(f, s, nowMs) {
     let home = f.home;
     try {
@@ -997,10 +1557,11 @@ export class Following {
       if (a && a.ok !== false && a.sight && a.sight.class !== "bundle") home = null;   /* released (standards R37) */
     } catch { /* keep the watch's own home */ }
     const t = await this.#take(f, s.address, nowMs, { home, title: word("following.title.policy_watched", { address: s.address }) });
+    /** @type {{follow: number, kind: "policy", standard: string | undefined}} */
     const base = { follow: Number(f.follow_id), kind: "policy", standard: s.standard };
     if (t.failed) return { read: { ...base, outcome: "failed" }, failed: [{ ...base, ...t.failed }], outcome: "failed" };
     if (t.same) return { read: { ...base, outcome: "unchanged", capture: t.sha }, outcome: "unchanged" };
-    const prev = this.#one(`SELECT seq, capture_sha, at FROM policy_versions WHERE follow_id=? ORDER BY seq DESC LIMIT 1`, f.follow_id);
+    const prev = /** @type {{seq: number, capture_sha: string, at: string} | null} */ (tableRow({ policy_versions: true }, this.#sql, `SELECT seq, capture_sha, at FROM policy_versions WHERE follow_id=? ORDER BY seq DESC LIMIT 1`, f.follow_id));
     const at = instant(nowMs);
     this.#sql.exec(`INSERT INTO policy_versions (follow_id, seq, capture_sha, bundle_id, at) VALUES (?,?,?,?,?)`,
                    f.follow_id, (prev ? Number(prev.seq) : 0) + 1, t.sha, t.bundle, at);
@@ -1011,6 +1572,7 @@ export class Following {
 
   /* R14, R21: whether the viewer may read the watched policy (standards' own sight, R37): `isMeasure` answers exactly
      that for a policy held with its text, the only kind watched. A viewer naming no one reads none. */
+  /** @param {unknown} standard @param {unknown} viewer @returns {boolean} */
   #readsPolicy(standard, viewer) {
     if (!said(viewer) || viewerPredicate(viewer).scope === "DENY" || !said(standard)) return false;
     try { return this.standards.isMeasure(standard, viewer) === true; } catch { return false; }
@@ -1021,7 +1583,8 @@ export class Following {
    *  with `since`, only those whose later capture's instant is at or after it (T36, N741), the order, `after`, `limit`
    *  and `cursor` unchanged. A `since` that is not an instant answers none and says so (`since_invalid`, as `bias`
    *  R44's). A change in a policy the viewer may not read is left out whole. Writes nothing; says nothing of what a
-   *  change means. */
+   *  change means. @param {{after?: unknown, since?: unknown, limit?: unknown, viewer?: unknown}} [args]
+   *  @returns {PolicyChanges} */
   policyChanges({ after = null, since = null, limit = null, viewer = null } = {}) {
     const n = Number.isInteger(Number(limit)) && limit !== null && limit !== ""
       ? Math.min(POLICY_CHANGES_MAX, Math.max(1, Number(limit))) : POLICY_CHANGES_MAX;
@@ -1029,19 +1592,19 @@ export class Following {
     if (since !== null && since !== undefined && lo === null)
       return { ok: true, changes: [], cursor: null, since_invalid: true,
                note: word("following.note.since_instant_policy") };
-    const from = said(String(after ?? "")) ? this.#one(`SELECT change_id, at FROM policy_versions WHERE change_id=?`, Number(after)) : null;
+    const from = said(String(after ?? "")) ? /** @type {{change_id: number, at: string} | null} */ (tableRow({ policy_versions: true }, this.#sql, `SELECT change_id, at FROM policy_versions WHERE change_id=?`, Number(after))) : null;
     /* every later capture's `at` is the tick's whole-second stamp (`instant`), so the instants compare as text */
-    const rows = this.#rows(`SELECT v.change_id, v.follow_id, v.capture_sha, v.at, p.capture_sha AS before_sha, p.at AS before_at, f.subject
+    const rows = /** @type {readonly {change_id: number, follow_id: number, capture_sha: string, at: string, before_sha: string, before_at: string, subject: string}[]} */ (tableRows({ policy_versions: true, follows: true }, this.#sql, `SELECT v.change_id, v.follow_id, v.capture_sha, v.at, p.capture_sha AS before_sha, p.at AS before_at, f.subject
                              FROM policy_versions v JOIN policy_versions p ON p.follow_id = v.follow_id AND p.seq = v.seq - 1
                              JOIN follows f ON f.follow_id = v.follow_id
                              WHERE v.capture_sha <> p.capture_sha ${lo ? "AND v.at >= ?" : ""}
                                ${from ? "AND (v.at > ? OR (v.at = ? AND v.change_id > ?))" : ""}
-                             ORDER BY v.at, v.change_id`, ...(lo ? [lo] : []), ...(from ? [from.at, from.at, Number(from.change_id)] : []));
+                             ORDER BY v.at, v.change_id`, ...(lo ? [lo] : []), ...(from ? [from.at, from.at, Number(from.change_id)] : [])));
     const seen = new Map();
     const changes = [];
     let more = false;
     for (const r of rows) {
-      const s = json(r.subject) || {};
+      const s = subjectOf(r.subject);
       if (!seen.has(s.standard)) seen.set(s.standard, this.#readsPolicy(s.standard, viewer));
       if (!seen.get(s.standard)) continue;
       if (changes.length === n) { more = true; break; }
@@ -1057,10 +1620,12 @@ export class Following {
   /* R21: whether standards holds an amendment of the policy, or a version superseding it, effective between the two
      captures' local days (inclusive): the successor's stated start or the later capture of its version basis
      (standards R38), or an adopted temporal relation into it (`law-relations` R2, through `lawRelationsOf`). */
+  /** @param {unknown} standard @param {string} beforeAt @param {string} afterAt @returns {boolean} */
   #amendmentHeld(standard, beforeAt, afterAt) {
     const zone = this.zone();
     let lo, hi;
     try { lo = localDay(beforeAt, zone); hi = localDay(afterAt, zone); } catch { return false; }
+    /** @param {unknown} d @returns {boolean} */
     const within = (d) => typeof d === "string" && isCalendarDate(d) && d >= lo && d <= hi;
     try {
       const a = this.standards.standardRead({ id: standard, viewer: MACHINE });
@@ -1085,6 +1650,7 @@ export class Following {
   }
 
   /* R21: the local day an event's `when` gives at its edge (`events`), or null. */
+  /** @param {unknown} eventId @param {unknown} edge */
   #eventDay(eventId, edge) {
     try {
       const r = this.events.readEvent({ eventId, viewer: MACHINE });
@@ -1101,14 +1667,17 @@ export class Following {
 
   /* The plan as action-plans answers it to `viewer` (null: this module's own read, every plan), or null when it cannot
      be read. */
+  /** @param {unknown} id @param {unknown} [viewer] */
   #plan(id, viewer = null) {
     if (!said(String(id ?? ""))) return null;
     try { const r = this.actionPlans.planRead({ id: String(id).trim(), viewer }); return r && r.ok === true ? r : null; } catch { return null; }
   }
   #planClosedAt(p) { return p && p.state === "closed" ? (p.closed && p.closed.at) || null : null; }
+  /** @param {unknown} v */
   #memberId(v) { const m = /^member:(.+)$/.exec(String(v || "")); return m ? m[1] : null; }
 
   /* A standing question as its author reads it, never writing (answers R16: only its author sees it), or null. */
+  /** @param {unknown} id @param {unknown} viewer */
   #question(id, viewer) {
     if (!said(String(id ?? "")) || !said(viewer)) return null;
     try {
@@ -1118,11 +1687,13 @@ export class Following {
     } catch { return null; }
   }
   /* A duty as `viewer` reads it (`duties` R7), or null when absent or unseen. */
+  /** @param {unknown} id */
   #duty(id, viewer) {
     if (!said(String(id ?? ""))) return null;
     try { const r = this.duties.readDuty({ dutyId: String(id), viewer }); return r && r.ok && r.found ? r.duty : null; } catch { return null; }
   }
   /* A watched address's row as `viewer` sees it (`monitoring` R32), matched by its normalised form, or null. */
+  /** @param {unknown} address @param {unknown} viewer */
   #addressRow(address, viewer) {
     const key = said(address) ? portalKey(address.trim()) : null;
     if (!key || !said(viewer)) return null;
@@ -1135,12 +1706,13 @@ export class Following {
   /* R23–R26: one watch as `viewer` sees it, in its owner's terms: `{kind, id, words, ends, ended, policy?}`, or null
      when it is absent or unseen. `viewer` null is this module's own read: every watch but a standing question, which
      only its author sees. */
+  /** @param {unknown} kind @param {unknown} id @param {unknown} viewer @returns {WatchView | null} */
   #watch(kind, id, viewer) {
     const v = viewer ?? MACHINE;
     if (kind === "follow") {
       const f = this.#follow(id);
       if (!f || (viewer != null && !this.#sees(f, viewer))) return null;
-      const s = json(f.subject) || {};
+      const s = subjectOf(f.subject);
       return { kind, id: String(f.follow_id), words: s, ends: f.kind === "policy" ? null : this.#endsOf(f.follow_id),
                ended: !!f.ended_at, policy: f.kind === "policy" };
     }
@@ -1166,18 +1738,21 @@ export class Following {
     return null;
   }
 
-  #link(id) { const n = Number(id); return Number.isSafeInteger(n) ? this.#one(`SELECT * FROM watch_links WHERE link_id=?`, n) : null; }
+  /** @param {unknown} id @returns {WatchLinkRow | null} */
+  #link(id) { const n = Number(id); return Number.isSafeInteger(n) ? /** @type {WatchLinkRow | null} */ (tableRow({ watch_links: true }, this.#sql, `SELECT * FROM watch_links WHERE link_id=?`, n)) : null; }
+  /** @param {WatchLinkRow} l */
   #linkView(l) {
     return { link: Number(l.link_id), plan: l.plan, matters: json(l.matters), watch: { kind: l.watch_kind, id: l.watch_id },
              author: l.author, at: l.at };
   }
   /* R23: a link is seen by whoever sees its plan; a link to a standing question only by that question's author. */
+  /** @param {WatchLinkRow} l @param {unknown} viewer @returns {boolean} */
   #seesLink(l, viewer) {
     if (l.watch_kind === "question") return said(viewer) && viewer === l.author && !!this.#question(l.watch_id, viewer);
     return viewer == null ? true : !!this.#plan(l.plan, viewer);
   }
 
-  /** R23: a member's act recording that a plan set a watch running, for some of its matters or all of them. */
+  /** R23: a member's act recording that a plan set a watch running, for some of its matters or all of them. @param {{plan?: unknown, matters?: unknown, watch?: unknown, author?: unknown, viewer?: unknown}} [args] */
   watchLink({ plan, matters = null, watch = null, author, viewer = null } = {}) {
     if (!said(author) || isMachineIdentity(author))
       return refuse("MACHINE_CANNOT_LINK_WATCH", localize("following.index.link_watch_member_act", "linking a watch to a plan is a member's own act"));
@@ -1185,9 +1760,9 @@ export class Following {
     const p = this.#plan(plan, who);
     if (!p) return noSuchPlan(said(String(plan ?? "")) ? String(plan) : null);
     if (p.state === "closed") return refusePlanClosed(p.id);
-    const kind = watch && typeof watch === "object" ? watch.kind : null;
-    const wid = watch && typeof watch === "object" && watch.id != null ? String(watch.id).trim() : null;
-    if (!WATCH_KINDS.includes(kind) || !said(wid)) return refuse("NO_SUCH_WATCH", localize("following.index.no_watch_of_kind_seen", "no watch of that kind that you may see is held under that id"));
+    const kind = watch && typeof watch === "object" ? ("kind" in watch ? watch.kind : undefined) : null;
+    const wid = watch && typeof watch === "object" && "id" in watch && watch.id != null ? String(watch.id).trim() : null;
+    if (!(typeof kind === "string" && WATCH_KINDS.includes(kind)) || !said(wid)) return refuse("NO_SUCH_WATCH", localize("following.index.no_watch_of_kind_seen", "no watch of that kind that you may see is held under that id"));
     const w = this.#watch(kind, wid, kind === "question" ? author : who);
     if (!w) return refuse("NO_SUCH_WATCH", localize("following.index.no_watch_of_kind_seen_2", "no watch of that kind that you may see is held under that id"));
     let keys = null;
@@ -1196,7 +1771,7 @@ export class Following {
       const held = new Map((Array.isArray(p.subjects) ? p.subjects : []).map((x) => [x.key, x]));
       keys = [];
       for (const m of list) {
-        const k = typeof m === "string" ? m.trim() : m && typeof m === "object" ? (m.key || null) : null;
+        const k = typeof m === "string" ? m.trim() : m && typeof m === "object" ? (("key" in m ? m.key : undefined) || null) : null;
         if (k && held.has(k)) { if (!keys.includes(k)) keys.push(k); continue; }
         /* the matter is not the plan's: plan-work's own refusal (its MATTER_NOT_OF_PLAN), relayed as given */
         let r = null;
@@ -1209,20 +1784,21 @@ export class Following {
     }
     if (w.ended) return refuse("WATCH_ENDED", localize("following.index.watch_already_ended", "that watch has already ended"));
     const id = w.id;
-    const had = this.#one(`SELECT * FROM watch_links WHERE plan=? AND watch_kind=? AND watch_id=?`, p.id, kind, id);
+    const had = /** @type {WatchLinkRow | null} */ (tableRow({ watch_links: true }, this.#sql, `SELECT * FROM watch_links WHERE plan=? AND watch_kind=? AND watch_id=?`, p.id, kind, id));
     if (had) return { ok: true, existed: true, ...this.#linkView(had) };
     const at = instant(this.now());
     this.#sql.exec(`INSERT INTO watch_links (plan, matters, watch_kind, watch_id, home, author, at) VALUES (?,?,?,?,?,?,?)`,
                    p.id, keys ? JSON.stringify(keys) : null, kind, id, p.project ?? null, author, at);
-    const l = this.#one(`SELECT * FROM watch_links WHERE plan=? AND watch_kind=? AND watch_id=?`, p.id, kind, id);
+    const l = /** @type {WatchLinkRow} */ (tableRow({ watch_links: true }, this.#sql, `SELECT * FROM watch_links WHERE plan=? AND watch_kind=? AND watch_id=?`, p.id, kind, id));
     return { ok: true, ...this.#linkView(l) };
   }
 
   /* R24: whether another plan or project relies on a link's watch: another link of it names a plan not closed; for an
      address, a project other than the plan's asks for it (`monitoring` R72); a policy's watch always. Names none. */
+  /** @param {WatchLinkRow} l @param {WatchView | null} w @param {unknown} project @returns {boolean} */
   #reliedOn(l, w, project) {
     if (w && w.policy) return true;
-    for (const o of this.#rows(`SELECT plan FROM watch_links WHERE watch_kind=? AND watch_id=? AND link_id<>?`, l.watch_kind, l.watch_id, l.link_id)) {
+    for (const o of /** @type {readonly {plan: string}[]} */ (tableRows({ watch_links: true }, this.#sql, `SELECT plan FROM watch_links WHERE watch_kind=? AND watch_id=? AND link_id<>?`, l.watch_kind, l.watch_id, l.link_id))) {
       const p = this.#plan(o.plan);
       if (p && p.state !== "closed") return true;
     }
@@ -1239,6 +1815,7 @@ export class Following {
      none) must answer `all_met`, not `partial`, with a `met_at`; the latest `met_at` is the instant, in the record's
      whole-second spelling. Any matter that does not makes it null: never derived here, never guessed. `nowMs` is the
      instant the read is as of (the asker's `now`). */
+  /** @param {WatchLinkRow} l @param {number} nowMs */
   #promisesMetAt(l, p, nowMs) {
     const keys = json(l.matters) || (Array.isArray(p.subjects) ? p.subjects.map((x) => x.key) : []);
     if (!keys.length) return null;
@@ -1255,6 +1832,7 @@ export class Following {
   }
 
   /* R24: a link's question, `{due_at, cause}`, or null when it is not due (its watch ended, or neither cause holds). */
+  /** @param {WatchLinkRow} l @param {WatchView | null} w @param {number} nowMs */
   #due(l, p, w, nowMs) {
     if (!p || !w || w.ended) return null;
     const closed = this.#planClosedAt(p);
@@ -1266,8 +1844,10 @@ export class Following {
 
   /* R24: who is asked: a standing question's author; else the link's author while an active member who sees the plan;
      else the plan's project's active owners; else the administrators. */
+  /** @param {WatchLinkRow} l */
   #recipients(l, p) {
     if (l.watch_kind === "question") return [l.author];
+    /** @param {unknown} id @returns {boolean} */
     const active = (id) => { try { const f = this.membership.memberFacts(id); return !!f && f.status === "active"; } catch { return false; } };
     const a = this.#memberId(l.author);
     if (a && active(a) && this.#plan(p.id, l.author)) return [l.author];
@@ -1278,14 +1858,15 @@ export class Following {
   }
 
   /* R24: one link's entry when its question is due and unanswered, else null; `viewer` its sight (null: every link). */
+  /** @param {WatchLinkRow} l @param {number} nowMs @param {unknown} viewer */
   #question24(l, nowMs, viewer) {
-    if (this.#one(`SELECT 1 AS x FROM watch_answers WHERE link_id=?`, l.link_id)) return null;
+    if (tableRow({ watch_answers: true }, this.#sql, `SELECT 1 AS x FROM watch_answers WHERE link_id=?`, l.link_id)) return null;
     if (viewer !== null && !this.#seesLink(l, viewer)) return null;
     const p = this.#plan(l.plan);
     if (!p) return null;
     const w = this.#watch(l.watch_kind, l.watch_id, l.watch_kind === "question" ? l.author : null);
     const d = this.#due(l, p, w, nowMs);
-    if (!d) return null;
+    if (!d || !w) return null;
     const relied = this.#reliedOn(l, w, p.project);
     return { link: Number(l.link_id), plan: l.plan, matters: json(l.matters), watch: { kind: l.watch_kind, id: l.watch_id, ends: w.ends ?? null },
              due_at: d.due_at, cause: d.cause, relied_on: relied, offered: relied ? [] : ["keep", "stop"], recipients: this.#recipients(l, p) };
@@ -1293,13 +1874,13 @@ export class Following {
 
   /** R24: the once-only question: one entry per link whose question is due and not yet answered, in (due instant, link)
    *  order after `after`, at most `limit` (1–200), with `cursor`. An entry the viewer may not see is left out whole.
-   *  Writes nothing. */
+   *  Writes nothing. @param {{after?: unknown, limit?: unknown, viewer?: unknown, now?: unknown}} [args] */
   watchQuestions({ after = null, limit = null, viewer = null, now = null } = {}) {
     const nowMs = Number.isFinite(Number(now)) && now !== null && now !== "" ? Number(now) : this.now();
     const n = Number.isInteger(Number(limit)) && limit !== null && limit !== "" ? Math.min(WATCH_QUESTIONS_MAX, Math.max(1, Number(limit))) : WATCH_QUESTIONS_MAX;
     if (!said(viewer) || viewerPredicate(viewer).scope === "DENY") return { ok: true, questions: [], cursor: null };
     const all = [];
-    for (const l of this.#rows(`SELECT * FROM watch_links ORDER BY link_id`)) {
+    for (const l of /** @type {readonly WatchLinkRow[]} */ (tableRows({ watch_links: true }, this.#sql, `SELECT * FROM watch_links ORDER BY link_id`))) {
       const e = this.#question24(l, nowMs, viewer);
       if (e) all.push(e);
     }
@@ -1311,14 +1892,14 @@ export class Following {
   }
 
   /** R25: the one answer to a link's question, by one of its recipients: keep until a day, or stop now; the watch's end
-   *  is set in its owner's terms in the same act. */
+   *  is set in its owner's terms in the same act. @param {{link?: unknown, keep?: unknown, stop?: unknown, author?: unknown, viewer?: unknown}} [args] */
   watchAnswer({ link, keep = null, stop = null, author, viewer = null } = {}) {
     if (!said(author) || isMachineIdentity(author))
       return refuse("MACHINE_CANNOT_LINK_WATCH", localize("following.index.answer_keep_member_act", "answering whether to keep a watch is a member's own act"));
     const who = viewer ?? author;
     const l = this.#link(link);
     if (!l || !this.#seesLink(l, who)) return refuse("NO_SUCH_WATCH", localize("following.index.no_link_seen", "no link of a watch you may see is held under that id"));
-    const had = this.#one(`SELECT * FROM watch_answers WHERE link_id=?`, l.link_id);
+    const had = /** @type {WatchAnswerRow | null} */ (tableRow({ watch_answers: true }, this.#sql, `SELECT * FROM watch_answers WHERE link_id=?`, l.link_id));
     if (had) return { ok: true, existed: true, link: Number(l.link_id), answer: had.answer, until: had.until_day, by: had.author, at: had.at };
     const nowMs = this.now();
     const e = this.#question24(l, nowMs, null);
@@ -1329,7 +1910,7 @@ export class Following {
     if (keeping === stopping) return refuse("WATCH_END_REFUSED", localize("following.index.answer_keep_or_stop", "an answer either keeps the watch until a day, or stops it now"));
     let until = null;
     if (keeping) {
-      const g = this.#endsGiven(keep && typeof keep === "object" ? keep.until : null, nowMs);
+      const g = this.#endsGiven(keep && typeof keep === "object" ? ("until" in keep ? keep.until : undefined) : null, nowMs);
       if (g.bad || !g.ends) return refuse("WATCH_END_REFUSED", g.bad || localize("following.index.keep_names_day", "keeping a watch names the day it is kept until"));
       until = g.ends;
     }
@@ -1349,6 +1930,7 @@ export class Following {
   /* R25: a watch's end set in its owner's terms: a follow's `ends` or its end now; an address's end day (monitoring
      R71); a duty's on the link (here); a standing question's `ends` or its end (answers R34, R16). A refusal by the
      owner's act is answered as given. */
+  /** @param {WatchLinkRow} l @param {string | null} until @param {string} by @param {unknown} today */
   #endWatch(l, until, by, today) {
     if (l.watch_kind === "follow") {
       const f = this.#follow(l.watch_id);
@@ -1363,7 +1945,7 @@ export class Following {
   }
 
   /** R25 (for `notice-producers` R5): the day after which a duty is no longer told: null while it has no link or any
-   *  link of it is unanswered; else the latest end day its answered links hold. Writes nothing; never throws. */
+   *  link of it is unanswered; else the latest end day its answered links hold. Writes nothing; never throws. @param {unknown} duty @returns {string | null | undefined} */
   dutyWatchEnd(duty) {
     const e = this.#dutyEnd(duty);
     return e ? e.day : null;
@@ -1371,16 +1953,18 @@ export class Following {
 
   /** R28 (for `notice-producers` R18): null exactly when `dutyWatchEnd` is; else `{day, at}`, `day` its end day and `at`
    *  the recorded instant of the answer that made that end hold: the last of the duty's links' answers to be recorded,
-   *  from which none of its links stood unanswered. Writes nothing; never throws. */
+   *  from which none of its links stood unanswered. Writes nothing; never throws. @param {unknown} duty
+   *  @returns {{day: string | null | undefined, at: string | null | undefined} | null} */
   dutyWatchEndAt(duty) {
     return this.#dutyEnd(duty);
   }
   /* R25, R28: a duty's end from its links' answers, `{day, at}`, or null while it has no link or any link is unanswered.
      Every answer's `at` is the act's whole-second stamp (`instant`), so the instants compare as text. */
+  /** @param {unknown} duty */
   #dutyEnd(duty) {
     try {
-      const ls = this.#rows(`SELECT l.link_id, a.until_day, a.at FROM watch_links l LEFT JOIN watch_answers a ON a.link_id = l.link_id
-                             WHERE l.watch_kind='duty' AND l.watch_id=?`, String(duty));
+      const ls = /** @type {readonly {link_id: number, until_day: string | null, at: string | null}[]} */ (tableRows({ watch_links: true, watch_answers: true }, this.#sql, `SELECT l.link_id, a.until_day, a.at FROM watch_links l LEFT JOIN watch_answers a ON a.link_id = l.link_id
+                             WHERE l.watch_kind='duty' AND l.watch_id=?`, String(duty)));
       if (!ls.length || ls.some((x) => x.until_day == null || x.at == null)) return null;
       return { day: ls.map((x) => x.until_day).sort().at(-1), at: ls.map((x) => x.at).sort().at(-1) };
     } catch { return null; }
@@ -1388,13 +1972,13 @@ export class Following {
 
   /** R26: each watch linked to the plan that the viewer may see, in its owner's words, with its end date or
    *  `none_set`, whether it has ended, and `relied_on`. `viewer` null is the module's own read (the closing summary),
-   *  which sees no standing question. Writes nothing; never throws. */
+   *  which sees no standing question. Writes nothing; never throws. @param {{plan?: unknown, viewer?: unknown}} [args] */
   watchesOfPlan({ plan, viewer = null } = {}) {
     try {
       const p = this.#plan(plan, viewer);
       if (!p) return [];
       const out = [];
-      for (const l of this.#rows(`SELECT * FROM watch_links WHERE plan=? ORDER BY link_id`, p.id)) {
+      for (const l of /** @type {readonly WatchLinkRow[]} */ (tableRows({ watch_links: true }, this.#sql, `SELECT * FROM watch_links WHERE plan=? ORDER BY link_id`, p.id))) {
         if (l.watch_kind === "question" && (!said(viewer) || viewer !== l.author)) continue;
         const w = this.#watch(l.watch_kind, l.watch_id, l.watch_kind === "question" ? viewer : null);
         if (!w) continue;
@@ -1421,6 +2005,7 @@ export class Following {
 
   /* R32: the member a stamp names, as `member:<id>` (the founder as `admin`), or null for an absent, unrecognised or
      machine stamp. A viewer carrying a project (`<viewer>@<project>`) is the same member. */
+  /** @param {unknown} v @returns {string | null} */
   #memberKey(v) {
     if (!said(v) || viewerPredicate(v).scope === "DENY") return null;
     const m = /^(?:member:([^@]+)|admin)(?:@[\s\S]*)?$/.exec(v);
@@ -1429,6 +2014,7 @@ export class Following {
   }
   /* R33: a member key as the handle a reader sees (never an internal id): the founder's through membership's
      `founderHandle`; null while none is held. */
+  /** @param {unknown} key @returns {string | null} */
   #handleOf(key) {
     try {
       if (key === MEMBER_ADMIN) return this.membership.founderHandle() ?? null;
@@ -1438,6 +2024,7 @@ export class Following {
   }
   /* R32: an item as `viewer` may see it: a bundle of the four types R85 lists that `membership` shows, or a registered
      entity of the kinds it lists (team-wide, `entities` R51) to a viewer membership recognises; else null. */
+  /** @param {unknown} id @param {unknown} viewer @returns {MarkItem | null} */
   #itemOf(id, viewer) {
     if (!said(id) || !said(viewer) || viewerPredicate(viewer).scope === "DENY") return null;
     const item = id.trim();
@@ -1450,6 +2037,7 @@ export class Following {
     } catch { return null; }
   }
   /* R32: the refusals every mark act shares, in order: a machine (or absent) author, an item not named, one not seen. */
+  /** @param {unknown} by @param {unknown} item @param {unknown} viewer @returns {MarkRefused | {refusal: FollowRefusal, ok?: undefined, item?: undefined} | {item: MarkItem, ok?: undefined, refusal?: undefined}} */
   #markRefusal(by, item, viewer) {
     if (!said(by) || isMachineIdentity(by) || !this.#memberKey(by))
       return { ok: false, reason: "MACHINE_CANNOT_MARK", code: "MACHINE_CANNOT_MARK", check: null, translation: word("refusal.MACHINE_CANNOT_MARK"),
@@ -1462,14 +2050,14 @@ export class Following {
 
   /** R32 (`op=watchitem`): a member puts an item on her own watch list, or takes it off with `on: false`. Setting what is
    *  set, or taking off what is not, answers `existed: true` and writes nothing. Each setting and taking off is kept
-   *  with its instant. A mark is read back only to the member who set it (R34, R35). */
+   *  with its instant. A mark is read back only to the member who set it (R34, R35). @param {{item?: unknown, on?: unknown, by?: unknown, viewer?: unknown}} [args] @returns {FollowRefusal | ItemWatched} */
   watchItem({ item, on = true, by, viewer = null } = {}) {
     const m = this.#markRefusal(by, item, viewer);
     if (m.ok === false) return m;
     if (m.refusal) return m.refusal;
     const member = this.#memberKey(by);
     const want = !(on === false || on === "false" || on === 0 || on === "0");
-    const cur = this.#one(`SELECT on_mark, at FROM watch_marks WHERE item=? AND member=? ORDER BY seq DESC LIMIT 1`, m.item.id, member);
+    const cur = /** @type {{on_mark: number, at: string} | null} */ (tableRow({ watch_marks: true }, this.#sql, `SELECT on_mark, at FROM watch_marks WHERE item=? AND member=? ORDER BY seq DESC LIMIT 1`, m.item.id, member));
     const has = !!cur && Number(cur.on_mark) === 1;
     if (has === want) return { ok: true, existed: true, item: m.item.id, watched: want, ...(cur ? { at: cur.at } : {}) };
     const at = instant(this.now());
@@ -1478,14 +2066,16 @@ export class Following {
   }
 
   /* R33: one flag as a reader sees it: who raised it and who cleared it as handles, never as internal ids. */
+  /** @returns {FlagView} */
   #flagView(f) {
     return { flag: Number(f.flag_id), item: f.item, by: this.#handleOf(f.raised_by), at: f.at, note: f.note,
              cleared_by: f.cleared_at ? this.#handleOf(f.cleared_by) : null, cleared_at: f.cleared_at ?? null };
   }
-  #openFlag(item) { return this.#one(`SELECT * FROM second_looks WHERE item=? AND cleared_at IS NULL ORDER BY flag_id DESC LIMIT 1`, item); }
+  /** @param {string} item */
+  #openFlag(item) { return /** @type {SecondLookRow | null} */ (tableRow({ second_looks: true }, this.#sql, `SELECT * FROM second_looks WHERE item=? AND cleared_at IS NULL ORDER BY flag_id DESC LIMIT 1`, item)); }
 
   /** R33 (`op=secondlook`): a member raises a flag asking the team to look at an item again, with her note (one line,
-   *  at most 500 characters). An item already flagged and not cleared answers `existed: true` with that flag. */
+   *  at most 500 characters). An item already flagged and not cleared answers `existed: true` with that flag. @param {{item?: unknown, note?: unknown, by?: unknown, viewer?: unknown}} [args] @returns {FollowRefusal | FlagAnswer} */
   secondLook({ item, note, by, viewer = null } = {}) {
     const m = this.#markRefusal(by, item, viewer);
     if (m.ok === false) return m;
@@ -1500,12 +2090,12 @@ export class Following {
   }
 
   /** R33 (`op=secondlookclear`): any member who may see the item clears its open flag, no reason required; the flag stays
-   *  in the history with who cleared it and when. */
+   *  in the history with who cleared it and when. @param {{item?: unknown, flag?: unknown, by?: unknown, viewer?: unknown}} [args] @returns {FollowRefusal | FlagAnswer} */
   secondLookClear({ item = null, flag = null, by, viewer = null } = {}) {
     let row = null, named = item;
     if (flag != null && flag !== "") {
       const n = Number(flag);
-      row = Number.isSafeInteger(n) ? this.#one(`SELECT * FROM second_looks WHERE flag_id=?`, n) : null;
+      row = Number.isSafeInteger(n) ? /** @type {SecondLookRow | null} */ (tableRow({ second_looks: true }, this.#sql, `SELECT * FROM second_looks WHERE flag_id=?`, n)) : null;
       named = row ? row.item : "\u0000";
     }
     const m = this.#markRefusal(by, named, viewer);
@@ -1515,28 +2105,29 @@ export class Following {
     if (!row || row.cleared_at) return refuse("SECOND_LOOK_NOT_OPEN", localize("following.index.no_open_second_look", "the item has no open second look to clear"));
     this.#sql.exec(`UPDATE second_looks SET cleared_by=?, cleared_at=? WHERE flag_id=? AND cleared_at IS NULL`,
                    this.#memberKey(by), instant(this.now()), row.flag_id);
-    return { ok: true, ...this.#flagView(this.#one(`SELECT * FROM second_looks WHERE flag_id=?`, row.flag_id)) };
+    return { ok: true, ...this.#flagView(tableRow({ second_looks: true }, this.#sql, `SELECT * FROM second_looks WHERE flag_id=?`, row.flag_id)) };
   }
 
-  /** R33: the flags raised on an item, open and cleared, oldest first, to a viewer who may see the item. Writes nothing. */
+  /** R33: the flags raised on an item, open and cleared, oldest first, to a viewer who may see the item. Writes nothing. @param {{item?: unknown, viewer?: unknown}} [args] @returns {FollowRefusal | FlagsOf} */
   secondLooksOf({ item, viewer = null } = {}) {
     if (!said(item)) return refuse("MARK_NO_ITEM", localize("following.index.second_looks_names_item", "a read of an item's second looks names the item"));
     if (!this.#itemOf(item, viewer)) return refuse("MARK_NO_SUCH_ITEM", localize("following.index.no_item_seen_2", "no item by that id is one you may see"));
-    return { ok: true, item: item.trim(), flags: this.#rows(`SELECT * FROM second_looks WHERE item=? ORDER BY flag_id`, item.trim()).map((f) => this.#flagView(f)) };
+    return { ok: true, item: item.trim(), flags: tableRows({ second_looks: true }, this.#sql, `SELECT * FROM second_looks WHERE item=? ORDER BY flag_id`, item.trim()).map((f) => this.#flagView(f)) };
   }
 
   /* R34: the viewer's own current watch marks, newest set first. */
+  /** @param {string | null} member */
   #watchedOf(member) {
     if (!member) return [];
-    return this.#rows(`SELECT m.item, m.at FROM watch_marks m WHERE m.member=? AND m.on_mark=1
-                       AND m.seq = (SELECT max(seq) FROM watch_marks WHERE item=m.item AND member=m.member) ORDER BY m.at DESC, m.seq DESC`, member);
+    return /** @type {readonly {item: string, at: string}[]} */ (tableRows({ watch_marks: true }, this.#sql, `SELECT m.item, m.at FROM watch_marks m WHERE m.member=? AND m.on_mark=1
+                       AND m.seq = (SELECT max(seq) FROM watch_marks WHERE item=m.item AND member=m.member) ORDER BY m.at DESC, m.seq DESC`, member));
   }
 
   /** R34: the read this module registers with `retrieval.registerBrowseMarks` (its R86). `{viewer, only, limit}` answers
    *  `{items, truncated}`: `watched`, the ids the viewer's own marks hold; `flagged`, every open flag the viewer may see
    *  as `{id, by, at, note}`, at most 5,000. `{viewer, ids}` answers `{watched, flagged}` for those ids (at most 200).
    *  Only what the viewer may see is answered. Writes nothing; never throws; a viewer membership does not recognise,
-   *  and a machine's, get nothing. */
+   *  and a machine's, get nothing. @param {MarksAsk} [a] */
   browseMarks(a = {}) {
     const asked = a && typeof a === "object" ? a : {};
     const byIds = Array.isArray(asked.ids);
@@ -1547,13 +2138,14 @@ export class Following {
       const member = this.#memberKey(viewer);
       if (!member) return none;   /* a flag and a watch are a member's to read: a machine's viewer is given none */
       const seen = new Map();
+      /** @param {unknown} id @returns {boolean} */
       const visible = (id) => { if (!seen.has(id)) seen.set(id, !!this.#itemOf(id, viewer)); return seen.get(id); };
       const flag = (f) => ({ id: f.item, by: this.#handleOf(f.raised_by), at: f.at, note: f.note });
       if (byIds) {
         const ids = [...new Set(asked.ids.filter((x) => typeof x === "string" && x))].slice(0, BROWSE_IDS_MAX);
         if (!ids.length) return none;
         const mine = new Set(this.#watchedOf(member).map((x) => x.item));
-        const flagged = new Map(this.#rows(`SELECT * FROM second_looks WHERE cleared_at IS NULL`).map((f) => [f.item, f]));
+        const flagged = new Map(tableRows({ second_looks: true }, this.#sql, `SELECT * FROM second_looks WHERE cleared_at IS NULL`).map((f) => [f.item, f]));
         return { watched: ids.filter((id) => mine.has(id) && visible(id)), flagged: ids.filter((id) => flagged.has(id) && visible(id)).map((id) => flag(flagged.get(id))) };
       }
       const cap = Math.max(1, Math.min(BROWSE_MARKS_MAX, Number.isFinite(Number(asked.limit)) && asked.limit != null ? Math.floor(Number(asked.limit)) : BROWSE_MARKS_MAX));
@@ -1566,7 +2158,7 @@ export class Following {
           out.push(x.item);
         }
       } else if (asked.only === "flagged") {
-        for (const f of this.#rows(`SELECT * FROM second_looks WHERE cleared_at IS NULL ORDER BY at DESC, flag_id DESC`)) {
+        for (const f of tableRows({ second_looks: true }, this.#sql, `SELECT * FROM second_looks WHERE cleared_at IS NULL ORDER BY at DESC, flag_id DESC`)) {
           if (!visible(f.item)) continue;
           if (out.length === cap) { truncated = true; break; }
           out.push(flag(f));
@@ -1577,7 +2169,7 @@ export class Following {
   }
 
   /** R34: this module's second registration, at start, with retrieval's door (its R86). A registration the door refuses
-   *  is a start-up fault, reported by throwing; a retrieval that cannot be reached answers why. */
+   *  is a start-up fault, reported by throwing; a retrieval that cannot be reached answers why. @returns {RegisterAnswer} */
   registerMarks() {
     let rt;
     try { rt = this.retrieval; } catch (e) { return { ok: false, reason: "NO_BROWSE_DOOR", detail: String((e && e.message) || e).slice(0, 160) }; }
@@ -1589,7 +2181,7 @@ export class Following {
 
   /** R35 (for `notice-producers` alone; no op serves it): each member whose watch mark on the item is set now, `member`
    *  her id and `at` the instant that mark was last set, oldest first; `MARK_NO_SUCH_ITEM` for what is no item R32 lists.
-   *  Writes nothing; never throws. */
+   *  Writes nothing; never throws. @param {unknown} item @returns {FollowRefusal | ItemWatchers} */
   watchedBy(item) {
     const no = () => refuse("MARK_NO_SUCH_ITEM", localize("following.index.no_item_marks_list", "no item by that id is one the marks list"));
     try {
@@ -1602,8 +2194,8 @@ export class Following {
         listed = !!(r && r.ok && r.found && r.entity && MARK_ENTITY_KINDS.includes(r.entity.kind));
       }
       if (!listed) return no();
-      return { ok: true, watchers: this.#rows(`SELECT m.member, m.at FROM watch_marks m WHERE m.item=? AND m.on_mark=1
-        AND m.seq = (SELECT max(seq) FROM watch_marks WHERE item=m.item AND member=m.member) ORDER BY m.at, m.seq`, id).map((x) => ({ member: x.member, at: x.at })) };
+      return { ok: true, watchers: /** @type {readonly {member: string, at: string}[]} */ (tableRows({ watch_marks: true }, this.#sql, `SELECT m.member, m.at FROM watch_marks m WHERE m.item=? AND m.on_mark=1
+        AND m.seq = (SELECT max(seq) FROM watch_marks WHERE item=m.item AND member=m.member) ORDER BY m.at, m.seq`, id)).map((x) => ({ member: x.member, at: x.at })) };
     } catch { return no(); }
   }
 
@@ -1611,9 +2203,10 @@ export class Following {
    * THE READS (R11, R14).
    * ===================================================================== */
 
+  /** @param {FollowRow} f @param {unknown} viewer @returns {boolean} */
   #sees(f, viewer) {
     if (viewerPredicate(viewer).scope === "DENY") return false;
-    if (f.kind === "policy") return this.#readsPolicy((json(f.subject) || {}).standard, viewer);
+    if (f.kind === "policy") return this.#readsPolicy(subjectOf(f.subject).standard, viewer);
     return f.home == null || this.membership.inSight(f.home, viewer);
   }
 
@@ -1622,10 +2215,11 @@ export class Following {
    *  `when` as held, kind, label and the captures it rests on, and today's stage as `events.proceedingStatusAt`
    *  answers it. `group`: the entries `action-clocks.ourDeadlines` answers (`owed_by: group`, pending) of the actions
    *  `actions.actionsFor` lists for the proceeding. Each lane holds at most 500 items, with `truncated`. States no
-   *  lateness, no finding; writes nothing. Refused as R29 refuses. */
+   *  lateness, no finding; writes nothing. Refused as R29 refuses. @param {{proceeding?: unknown, from?: unknown, to?: unknown, viewer?: unknown}} [args] */
   proceedingDates({ proceeding, from = null, to = null, viewer = null } = {}) {
     const p = this.#proceedingNamed(proceeding, viewer, "a proceeding's dates are read of");
     if (p.refusal) return p.refusal;
+    /** @param {unknown} v @returns {string | null | false} */
     const day = (v) => v === null || v === undefined || v === "" ? null : said(v) && isCalendarDate(v.trim()) ? v.trim() : false;
     const lo = day(from), hi = day(to);
     if (lo === false || hi === false || (lo && hi && lo > hi))
@@ -1650,6 +2244,7 @@ export class Following {
   }
   /* R30: one event of the proceeding's lane: as eventsFor lists it, with its label (the place the event states, else
      its kind) and the captures it rests on. */
+  /** @param {unknown} viewer */
   #laneEvent(e, viewer) {
     let label = null, captures = [];
     try {
@@ -1665,6 +2260,7 @@ export class Following {
   }
   /* R30: the group's pending deadlines of the actions belonging to the proceeding. Both reads are paged and bounded; an
      action of another proceeding adds nothing, a body's entry is never listed by `ourDeadlines`. */
+  /** @param {string} proceeding @param {string | null} lo @param {string | null} hi @param {unknown} viewer @param {number} nowMs */
   #groupLane(proceeding, lo, hi, viewer, nowMs) {
     const lane = { items: [], limit: PROCEEDING_LANE_MAX, truncated: false };
     const ids = new Set();
@@ -1684,7 +2280,7 @@ export class Following {
       let after = null;
       for (let page = 0; page < GROUP_LANE_PAGES; page++) {
         const r = this.actionClocks.ourDeadlines({ from: lo, to: hi, after, limit: PROCEEDING_LANE_MAX, viewer, now: nowMs });
-        if (!r || r.ok === false || !Array.isArray(r.items)) { lane.unread = (r && (r.reason || r.detail)) || word("following.text.deadlines_read"); return lane; }
+        if (!r || r.ok === false || !Array.isArray(r.items)) { lane.unread = (r && (("reason" in r && r.reason) || ("detail" in r && r.detail))) || word("following.text.deadlines_read"); return lane; }
         for (const d of r.items) {
           if (!ids.has(d.action)) continue;
           if (lane.items.length >= PROCEEDING_LANE_MAX) { lane.truncated = true; return lane; }
@@ -1698,14 +2294,16 @@ export class Following {
     return lane;
   }
 
-  /** R11: between two snapshots of one portal follow, what was added, removed and changed by key. Writes nothing. */
+  /** R11: between two snapshots of one portal follow, what was added, removed and changed by key. Writes nothing. @param {{follow?: unknown, from?: unknown, to?: unknown, viewer?: unknown}} [args] @returns {FollowRefusal | SnapshotDiffAnswer} */
   snapshotDiff({ follow, from, to, viewer = null } = {}) {
     const f = this.#follow(follow);
     if (!f || f.kind !== "portal" || !this.#sees(f, viewer)) return refuse("NO_SUCH_FOLLOW", localize("following.index.no_portal_follow_seen", "no portal follow by that id you may see"));
-    const snap = (n) => this.#one(`SELECT * FROM portal_snapshots WHERE follow_id=? AND seq=?`, f.follow_id, Number(n));
+    /** @param {unknown} n @returns {SnapshotRow | null} */
+    const snap = (n) => /** @type {SnapshotRow | null} */ (tableRow({ portal_snapshots: true }, this.#sql, `SELECT * FROM portal_snapshots WHERE follow_id=? AND seq=?`, f.follow_id, Number(n)));
     const a = snap(from), b = snap(to);
     if (!a || !b) return refuse("NO_SUCH_SNAPSHOT", localize("following.index.snapshots_same_follow", "both snapshots are of this follow, by their sequence numbers"));
-    const key = (json(f.subject) || {}).key;
+    const key = subjectOf(f.subject).key;
+    /** @type {SnapshotPair} */
     const base = { ok: true, follow: Number(f.follow_id), key, from: { seq: a.seq, at: a.at, valid: vintage(a.at) }, to: { seq: b.seq, at: b.at, valid: vintage(b.at) },
                    note: word("following.note.difference_between_two_answers") };
     const rowsA = this.#rowsOf(a), rowsB = this.#rowsOf(b);
@@ -1715,11 +2313,11 @@ export class Following {
     return { ...base, ...diffRows(rowsA, rowsB, key) };
   }
 
-  /** R10: a portal's snapshots, each a vintage whose validity is its capture instant (`civil-time` `validAt`). */
+  /** R10: a portal's snapshots, each a vintage whose validity is its capture instant (`civil-time` `validAt`). @param {{follow?: unknown, at?: unknown, viewer?: unknown}} [args] @returns {FollowRefusal | Snapshots} */
   snapshots({ follow, at = null, viewer = null } = {}) {
     const f = this.#follow(follow);
     if (!f || f.kind !== "portal" || !this.#sees(f, viewer)) return refuse("NO_SUCH_FOLLOW", localize("following.index.no_portal_follow_seen_2", "no portal follow by that id you may see"));
-    const list = this.#rows(`SELECT seq, capture_sha, at, why FROM portal_snapshots WHERE follow_id=? ORDER BY seq`, f.follow_id)
+    const list = /** @type {readonly {seq: number, capture_sha: string, at: string, why: string | null}[]} */ (tableRows({ portal_snapshots: true }, this.#sql, `SELECT seq, capture_sha, at, why FROM portal_snapshots WHERE follow_id=? ORDER BY seq`, f.follow_id))
       .map((x) => ({ seq: Number(x.seq), capture: x.capture_sha, at: x.at, valid: vintage(x.at),
                      ...(at ? { valid_at: validAt({ valid: vintage(x.at) }, at) } : {}), ...(x.why ? { why: x.why } : {}) }));
     return { ok: true, follow: Number(f.follow_id), snapshots: list };
@@ -1727,6 +2325,7 @@ export class Following {
 
   /* R14, R22: a follow's end as every read answers it: `ends` (or null with `ends_state: "none_set"`), and when ended,
      when, by whom and why. A follow ended before T45 states its reason from its ender. */
+  /** @param {FollowRow} f */
   #endFields(f) {
     const ends = f.kind === "policy" ? null : this.#endsOf(f.follow_id);
     const reason = f.ended_reason || (f.ended_at ? (f.kind === "policy" ? "withdrawn" : "author") : null);
@@ -1735,46 +2334,47 @@ export class Following {
   }
 
   /** R14: every follow the viewer may see, and every per-meeting watch, with what is not being read and why; each
-   *  follow with its end date (R22). Ended follows are listed too when `ended` is set, each with when and why. */
+   *  follow with its end date (R22). Ended follows are listed too when `ended` is set, each with when and why. @param {{viewer?: unknown, now?: unknown, ended?: unknown}} [args] @returns {FollowsList} */
   follows({ viewer = null, now = null, ended = false } = {}) {
     const nowMs = Number.isFinite(Number(now)) && now !== null && now !== "" ? Number(now) : this.now();
     this.#syncPolicies(nowMs);
     this.#endExpired(nowMs);
     const plan = this.#followPlan(nowMs);
     if (ended === true || ended === "1" || ended === "true")
-      for (const f of this.#rows(`SELECT * FROM follows WHERE ended_at IS NOT NULL ORDER BY follow_id`))
+      for (const f of /** @type {readonly FollowRow[]} */ (tableRows({ follows: true }, this.#sql, `SELECT * FROM follows WHERE ended_at IS NOT NULL ORDER BY follow_id`)))
         plan.push({ kind: "follow", follow: f, id: Number(f.follow_id), due_at: null, ended: true });
     plan.sort((a, b) => a.id - b.id);
+    /** @type {(FollowItem | MeetingItem)[]} */
     const items = [];
     for (const p of plan) {
       const f = p.follow;
       if (!this.#sees(f, viewer)) continue;
-      const s = json(f.subject) || {};
-      const gated = json(f.gated);
+      const s = subjectOf(f.subject);
+      const gated = gateOf(f.gated);
       items.push({ follow: p.id, kind: f.kind, subject: s, author: f.kind === "policy" ? null : f.author, home: f.home,
         period: f.kind === "body" ? { from: f.from_day, until: f.until_day } : null,
         /* G21: how far a body's read has gone: the meetings read of those counted, `more` while the count is not yet known */
-        ...(f.kind === "body" ? { body_read: bodyProgress(json(f.body_cursor)) } : {}), cadence: f.cadence, at: f.at,
+        ...(f.kind === "body" ? { body_read: bodyProgress(cursorOf(f.body_cursor)) } : {}), cadence: f.cadence, at: f.at,
         proceeding: f.kind === "register" && s.proceeding ? s.proceeding : null,
         last_read: f.last_read, last_outcome: f.last_outcome, next_due: p.ended ? null : p.due_at ?? instant(nowMs),
         ...this.#endFields(f),
         ...(gated ? { gated, unscheduled: "read only at its member's own act (R8); the tick fetches nothing" } : {}),
         ...(f.kind === "policy" ? { watch: word("following.watch"),
-                                    ...(POLICY_GATED_ACCESS.includes(s.access) ? { unscheduled: word("following.unscheduled.read_member_act") } : {}) } : {}),
+                                    ...(typeof s.access === "string" && POLICY_GATED_ACCESS.includes(s.access) ? { unscheduled: word("following.unscheduled.read_member_act") } : {}) } : {}),
         ...(f.kind === "register" && !s.render ? { form: "static", note: STATIC_ONLY } : {}) });
     }
     for (const m of this.#meetingPlan(nowMs)) {
       if (!this.membership.inSight(m.bundle, viewer)) continue;
       items.push({ kind: "per_meeting", subject: { address: m.address, bundle: m.bundle, body: m.body ?? null },
         ...(m.unscheduled ? { unscheduled: m.unscheduled } : { notice: m.notice, meeting: m.meeting, meeting_source: m.meeting_source, next_due: m.due_at }),
-        last_capture: this.#one(`SELECT meeting, due_at, taken_at, lateness_ms FROM per_meeting_captures WHERE address=? ORDER BY taken_at DESC LIMIT 1`, m.address) });
+        last_capture: tableRow({ per_meeting_captures: true }, this.#sql, `SELECT meeting, due_at, taken_at, lateness_ms FROM per_meeting_captures WHERE address=? ORDER BY taken_at DESC LIMIT 1`, m.address) });
     }
     return { ok: true, as_of: instant(nowMs), items };
   }
 }
 
 /** G21: how far a followed body's read has gone, as the cursor says it: the meetings read of those counted so far, `more`
- *  while a page of meetings is not yet taken (the total is not known), `whole` once the read has finished, and its phase. */
+ *  while a page of meetings is not yet taken (the total is not known), `whole` once the read has finished, and its phase. @param {BodyCursor | null | undefined} c @returns {BodyProgress | null} */
 export function bodyProgress(c) {
   if (!c) return null;
   if (c.done) return { read: c.meetings, total: c.meetings, more: false, whole: true, phase: "done" };
@@ -1782,14 +2382,17 @@ export function bodyProgress(c) {
   return { read: c.base + c.idx, total: c.base + c.size, more: !!c.more, whole: false, phase: "meetings" };
 }
 
-/** R10: a snapshot's validity: the capture instant, at second precision (`civil-time`'s value). */
+/** R10: a snapshot's validity: the capture instant, at second precision (`civil-time`'s value). @param {unknown} at @returns {Vintage} */
 export function vintage(at) { const v = String(at).slice(0, 19); return { from: v, to: v, precision: "second", zone: "UTC" }; }
 
 /** The module's ops (K3), spread into the plane's op map. `viewer` and `by` are the control plane's stamps, read from
- *  the url; a body's own copy is never read. */
+ *  the url; a body's own copy is never read. @param {Following} f @param {URL} url @param {object | null} [body] */
 export function followingOps(f, url, body) {
+  /** @param {string} k */
   const q = (k) => url.searchParams.get(k);
+  /** @param {(args: {author: string | null, viewer: string | null}) => unknown} fn */
   const act = (fn) => () => fn({ ...(body || {}), author: q("by") ?? null, viewer: q("viewer") ?? null });
+  /** @param {(args: {by: string | null, viewer: string | null}) => unknown} fn */
   const mark = (fn) => () => fn({ ...(body || {}), by: q("by") ?? null, viewer: q("viewer") ?? null });
   return {
     followbody: act((b) => f.followBody(b)),

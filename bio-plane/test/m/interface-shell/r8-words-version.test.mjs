@@ -6,16 +6,27 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { boot, ok, httpError } from "./harness.mjs";
 import { inWorld, bootAs, doorAs, translated } from "./world.mjs";
+/** @import { Page, PageRequest, PlaneTable, BootOptions } from "./harness.mjs" */
+/** @import { Screen } from "../../../src/interface-shell/index.mjs" */
+/* `world` and `me` (store-request's world and its signed-in member) are left unstated, as world.mjs leaves them. The stand-in
+   screen's render is called in the page with the kit (`cs`) and the view, of no kind the module states (`any`). */
 
+/** @satisfies {Screen} */
 const held = { id: "held", words: [], reads: () => ({ h: { op: "heldcaptures", query: { limit: "5" } } }), acts: [],
+  /** @param {any} cs @param {any} view */
   render: (cs, view) => cs.state("h", view, () => '<p id="seen">held</p>') };
 const REL = "0.86.0";
+/** @param {PlaneTable} [more] @returns {PlaneTable} */
 const plane = (more = {}) => ({ heldcaptures: ok({ items: [{ id: "h1" }] }), ...more });
+/** `more` is left unstated: a test below hands it each of a list of pairs whose members are of no one kind. @param world @param me @param more @param {BootOptions} [o] @returns {Promise<Page>} */
 const page = (world, me, more = {}, o = {}) => bootAs(world, me, { screens: [held], path: "/app/held", version: REL, plane: plane(more), ...o });
+/** @param {Page} p */
 const vs = (p) => p.byOp("interfacewords").map((r) => r.query.v);
 /* the language and the stamp the store answers `bootstrap` with for the member: what the page then names, read from the world and not copied */
 const facts = async (me) => { const b = await me.read("bootstrap"); return { language: b.language, stamp: b.words_version }; };
+/** @param {string} member @param {string} l @param {unknown} s the stamp @returns {{[key: string]: string}} */
 const NOTE = (member, l, s) => ({ ["cs-words:" + member]: JSON.stringify({ l, s }) });
+/** @param {{language: string | null, stamp: string}} facts @returns {string} */
 const named = ({ language, stamp }) => REL + "~" + (language || "") + "~" + stamp;
 /* a founder's world where the team offers es and fr, holds "Inicio" in es, and the founder reads es */
 const spanish = async () => {
@@ -70,6 +81,7 @@ test("R128 another member's note is not used; control: a bootstrap that names no
   const other = await page(world, me, {}, { local: NOTE("someone-else", "de", "zz") });
   assert.equal(vs(other)[0], REL, "another member's note is not this member's");
   const door = doorAs(world, me).door;
+  /** @param {PageRequest} req */
   const unstamped = async (req) => { const a = await door(req); delete a.json.words_version; return a; };
   for (const [name, more] of [["no stamp", { bootstrap: unstamped }], ["failed", { bootstrap: httpError(500) }]]) {
     const p = await page(world, me, more);

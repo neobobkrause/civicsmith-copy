@@ -3,12 +3,28 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { seeded, opened, V, ms } from "./fixture.mjs";
+/** @import { OpenableWorld, ClockGiven } from "./fixture.mjs" */
+/** @import { EscalationReadAnswer } from "../../../src/escalation/index.mjs" */
 
-const read = (w, nowMs) => w.esc.escalationRead({ id: w.E, viewer: V("bob"), ...(nowMs ? { nowMs } : {}) });
-const edge = (r, to) => r.triggers.find((t) => t.to === to);
+/** The escalation as bob reads it, at `nowMs` where given; the read answers it (a refusal fails here).
+ *  @param {OpenableWorld} w @param {number} [nowMs] @returns {EscalationReadAnswer} */
+const read = (w, nowMs) => {
+  const r = nowMs ? w.esc.escalationRead({ id: w.E, viewer: V("bob"), nowMs }) : w.esc.escalationRead({ id: w.E, viewer: V("bob") });
+  assert.ok(r.ok, JSON.stringify(r).slice(0, 300));
+  return r;
+};
+/** The read's edge to `to`; the read holds one (its absence fails here).
+ *  @param {EscalationReadAnswer} r @param {number} to */
+const edge = (r, to) => {
+  const t = r.triggers.find((x) => x.to === to);
+  assert.ok(t, `an edge to ${to}`);
+  return t;
+};
 
+/** @param {OpenableWorld} w @param {number} to */
 const adv = (w, to) => w.esc.escalationAdvance({ id: w.E, to, reason: `to ${to}`, author: V("bob"), viewer: V("bob") });
 
+/** @param {ClockGiven[]} clock */
 function stage3With(clock) {
   const w = seeded();
   opened(w); adv(w, 2);
@@ -42,7 +58,9 @@ test("R39 an action whose only clock entry is stored overdue meets the stage 3 t
     const r = read(w, now);
     assert.equal(edge(r, 4).met, false);
     assert.equal(r.notes.filter((x) => x.action === n).length, 1);
-    assert.match(r.notes.find((x) => x.action === n).says, /never triggers by time/);
+    const note = r.notes.find((x) => x.action === n);
+    assert.ok(note);
+    assert.match(note.says, /never triggers by time/);
   }
   /* control: a pending entry not yet past: no trigger and no note */
   {

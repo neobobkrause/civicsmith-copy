@@ -4,14 +4,16 @@ import { renderPack, SOURCING } from "../../../src/skillpack.mjs";
 import { writingHelpLayer, suggestionsLayer, WRITING_HELP_CLAUSES, WRITING_HELP_ACTS, WRITING_HELP_ACT,
          INTERACTION_SOURCE, ROLES_SOURCE, PILOT_SOURCE, controlFlowAuthority } from "../../../src/skilldoctrine.mjs";
 import { DRAFT_MODE } from "../../../src/run-rules/index.mjs";
-import { SRC, read, wordFold, foundIn, section, canonDocuments, published, stringLiterals } from "./fixture.mjs";
+import { SRC, read, wordFold, foundIn, section, canonDocuments, published, stringLiterals, valuesOf } from "./fixture.mjs";
 
 /* The acts R36 names, as `op=affordances` would publish them once their ops land (L11): the draft acts open to the
    assistant and the description's setting left to a member, each an entry of the plane's shape. */
 const PROPOSES = ["writinghelp", "groupdescriptiondraft"];
 const MEMBER = ["groupdescriptionset"];
+/** @param {string} id @param {string} mode */
 const entry = (id, mode) => ({ id, label: `the ${id} act`, weight: null, needs: "contribute", mode, rung: null,
                                rung_absence: null, prompt: null });
+/** @param {string[]} [drop] the ids left out */
 const helpCatalog = (drop = []) => [...published().catalog,
   ...PROPOSES.map((id) => entry(id, "machine")), ...MEMBER.map((id) => entry(id, "admin-session"))]
   .filter((a) => !drop.includes(a.id));
@@ -20,12 +22,14 @@ const LOAD_WHEN = "the member asks for help writing in one of their own-words fi
 
 /* The canon sections the clauses are quoted from: the Interaction Constructs' §P (the "P · THE ASSISTANT" section,
    where DEC-153's paragraph sits), the Roles canon's §3 and the pilot's §3. */
+/** @returns {{readonly [source: string]: {readonly [section: string]: string}}} each source's sections, by name */
 const sections = () => ({
   [INTERACTION_SOURCE]: { "§P": section(read(INTERACTION_SOURCE), "P · THE ASSISTANT") },
   [ROLES_SOURCE]: { "§3": section(read(ROLES_SOURCE), "3. The rules") },
   [PILOT_SOURCE]: { "§3": section(read(PILOT_SOURCE), "3 · ") },
 });
-const strings = (v) => typeof v === "string" ? [v] : v && typeof v === "object" ? Object.values(v).flatMap(strings) : [];
+/** Every string a value holds, at any depth. @param {unknown} v @returns {string[]} */
+const strings = (v) => typeof v === "string" ? [v] : valuesOf(v).flatMap(strings);
 
 test("R36 R5 the writing_help layer, in disclosed after suggestions and before interface_translation (R39): authored, its load_when R36's sentence, its body the clauses of DEC-153 (Interaction Constructs §P), Roles §3 rules 1, 7, 9 and the pilot's §3, each found by R21's normaliser", () => {
   const { disclosed, resident } = renderPack(published({ catalog: helpCatalog() }));
@@ -50,7 +54,8 @@ test("R36 R5 the writing_help layer, in disclosed after suggestions and before i
     assert.ok(foundIn(where, c.text), `"${c.text}" is in ${c.section} of ${c.source}`);
   }
   /* The §P clauses are DEC-153's own paragraph, with K1841's fold. */
-  const P = bySource[INTERACTION_SOURCE]["§P"];
+  const P = bySource[INTERACTION_SOURCE]?.["§P"];
+  if (P === undefined) throw new Error("§P is not read");
   const para = P.slice(P.indexOf("**Help with writing"), P.indexOf("\n\n", P.indexOf("**Help with writing")));
   assert.match(para, /DEC-153/);
   for (const c of WRITING_HELP_CLAUSES.filter((x) => x.source === INTERACTION_SOURCE))
@@ -68,13 +73,16 @@ test("R36 R5 the writing_help layer, in disclosed after suggestions and before i
     /a draft becomes the member's words only by the member's own act of keeping or editing it/,      // (e), K1364
   ]) assert.match(wordFold(all), re);
   /* The lookup can miss: a changed word is not found, and §P's paragraph is not the Roles canon's. */
-  assert.ok(!foundIn(P, WRITING_HELP_CLAUSES[0].text.replace("never adds a fact", "may add a fact")));
-  assert.ok(!foundIn(bySource[ROLES_SOURCE]["§3"], WRITING_HELP_CLAUSES[0].text));
+  const first = WRITING_HELP_CLAUSES[0];
+  if (!first) throw new Error("the layer carries no clause");
+  assert.ok(!foundIn(P, first.text.replace("never adds a fact", "may add a fact")));
+  assert.ok(!foundIn(bySource[ROLES_SOURCE]?.["§3"], first.text));
 });
 
 test("R36 acts: writinghelp and groupdescriptiondraft, and the member-only groupdescriptionset, each the published catalogue's own entry read by id with the requirement that defines it; each id named once, as a selector (R23)", () => {
   const catalog = helpCatalog();
   const { acts } = renderPack(published({ catalog })).disclosed.writing_help.body;
+  /** @type {Map<string, unknown>} */
   const byId = new Map(catalog.map((a) => [a.id, a]));
   assert.deepEqual(acts.proposes.map((a) => a.id), PROPOSES);
   assert.deepEqual(acts.leaves_to_a_member.map((a) => a.id), MEMBER);
@@ -83,7 +91,7 @@ test("R36 acts: writinghelp and groupdescriptiondraft, and the member-only group
   assert.deepEqual(acts.proposes.map((a) => a.defined_by), ["wizard-scripts R27", "instance-setup R65"]);
   assert.deepEqual(acts.leaves_to_a_member.map((a) => a.defined_by), ["membership R109"]);
   const relabelled = catalog.map((a) => (a.id === "groupdescriptionset" ? { ...a, label: "Set, relabelled" } : a));
-  assert.equal(writingHelpLayer(relabelled).body.acts.leaves_to_a_member[0].act.label, "Set, relabelled");
+  assert.equal(writingHelpLayer(relabelled).body.acts.leaves_to_a_member[0]?.act.label, "Set, relabelled");
   const lits = SRC.flatMap((f) => stringLiterals(read(f)));
   for (const id of [...PROPOSES, ...MEMBER]) assert.equal(lits.filter((l) => l === id).length, 1, `${id} is named once`);
   for (const id of [...PROPOSES, ...MEMBER]) assert.ok(!lits.includes(`the ${id} act`));
@@ -111,19 +119,25 @@ test("R36 R9 with no writinghelp published, the layer is a stated absence in R9'
     assert.equal(layer.sourcing, "absent");
     assert.equal(SOURCING.writing_help_unpublished, "absent");
     assert.deepEqual(layer.body, {});
-    assert.match(layer.absent_because, /writinghelp/);
+    const why = layer.absent_because;
+    if (why === undefined) throw new Error("the absent layer states no absent_because");
+    assert.match(why, /writinghelp/);
   }
   const { disclosed, resident, version } = renderPack(published());
   assert.equal(disclosed.writing_help.sourcing, "absent");
   assert.ok(resident.disclosable.some((d) => d.layer === "writing_help" && d.load_when === "never, in this edition"));
   assert.notEqual(version, renderPack(published({ catalog: helpCatalog() })).version);
   /* The version moves when a clause's words move (R11): the pack digests the clauses it carries. */
-  assert.ok(JSON.stringify(renderPack(published({ catalog: helpCatalog() }))).includes(WRITING_HELP_CLAUSES[1].text));
+  const second = WRITING_HELP_CLAUSES[1];
+  if (!second) throw new Error("the layer carries no second clause");
+  assert.ok(JSON.stringify(renderPack(published({ catalog: helpCatalog() }))).includes(second.text));
 });
 
 test("R36 R35 R22 this module reads no switch and no field: the layer and the pack are the same for every member and field; the suggestions switch governs writing help's reach in the suggestions layer's load_when", () => {
   const base = renderPack(published({ catalog: helpCatalog() }));
-  for (const over of [{ suggestions: true }, { field: "reason" }, { firsthand: true }, { viewer: "member:1" }])
+  /** @type {readonly {readonly [field: string]: unknown}[]} the members a published answer may carry beside its own */
+  const overs = [{ suggestions: true }, { field: "reason" }, { firsthand: true }, { viewer: "member:1" }];
+  for (const over of overs)
     assert.equal(JSON.stringify(renderPack(published({ catalog: helpCatalog(), ...over }))), JSON.stringify(base));
   assert.equal(writingHelpLayer.length, 1, "the layer takes the catalogue alone");
   assert.match(base.disclosed.writing_help.body.note, /reads no switch and no field/);

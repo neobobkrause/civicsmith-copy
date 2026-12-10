@@ -7,20 +7,30 @@ import { world, V, MACHINE, STRANGER, F, CASE, PROFILE, WHY } from "./fixture.mj
 import { COUNSEL_SENTENCE, TIER_WORDS, filingsOf } from "../../../src/filings/index.mjs";
 import { combine } from "../../../../jurisdictions/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
+/** @import { DetermineOver } from "./fixture.mjs" */
+
+/** Asserts `v` holds, as `assert.ok` does, so the checker reads what follows as holding it.
+ *  @param {unknown} v @param {string} [why] @returns {asserts v} */
+function ensure(v, why) { assert.ok(v, why); }
 
 const COUNSEL = { name: "A. Counsel", organisation: "Test Chambers" };
+/** R15's tier words, read by a kind's numeric tier. @type {Readonly<{[tier: number]: string}>} */
+const TIER_BY_NUMBER = TIER_WORDS;
 
 async function busy() {
   const x = world();
   const A = x.action();
   const T3 = x.action({ kind: "commitment_claim" });
   const d1 = x.f.filingPrepare({ action: A, preparer: MACHINE, viewer: MACHINE });
+  ensure(d1.ok, JSON.stringify(d1).slice(0, 300));
   x.clock.now = "2026-09-28T02:00:00Z";
   const d2 = x.f.filingPrepare({ action: A, preparer: V("bo"), viewer: V("bo") });
+  ensure(d2.ok, JSON.stringify(d2).slice(0, 300));
   const text = d2.text.replace("[UNFILLED: bylaw]", "P.E.B.L. § 12");
   (await x.f.filingApprove({ filing: d2.id, text, author: V("bo"), viewer: V("bo") }));
   x.f.filingRecordSent({ filing: d2.id, at: "2026-09-29", account: "handed in", author: V("bo"), viewer: V("bo") });
   const p1 = x.f.counselPacket({ reason: WHY, action: T3, counsel: COUNSEL, author: V("olive"), viewer: V("olive") });
+  ensure(p1.ok, JSON.stringify(p1).slice(0, 300));
   (await x.f.counselPacketExport({ id: p1.id, version: 1, author: V("olive"), viewer: V("olive") }));
   x.clock.now = "2026-09-28T03:00:00Z";
   const p2 = x.f.counselPacket({ reason: WHY, action: T3, counsel: { name: "B. Counsel", organisation: "Other Chambers" }, author: V("olive"), viewer: V("olive") });
@@ -31,26 +41,37 @@ async function busy() {
 test("R13 filingsFor lists the action's drafts (tier, label, approval, sending) and its counsel packets (each version with counsel, basis_changed and exports), in creation order; NO_SUCH_ACTION for an absent or invisible action", async () => {
   const { x, A, T3, d1, d2, p1 } = await busy();
   const r = x.f.filingsFor({ action: A, viewer: V("bo") });
-  assert.deepEqual(r.drafts.map((d) => [d.filing, d.tier, d.label.state]), [[d1.id, 1, "machine_proposed"], [d2.id, 1, "member_proposed"]]);
+  ensure(r.ok && Array.isArray(r.drafts), JSON.stringify(r).slice(0, 300));
+  assert.deepEqual(r.drafts.map((d) => [d.filing, "tier" in d ? d.tier : undefined, d.label.state]), [[d1.id, 1, "machine_proposed"], [d2.id, 1, "member_proposed"]]);
+  ensure(r.drafts[0] && r.drafts[1], "two drafts");
   assert.equal(r.drafts[0].approval, null);
   assert.equal(r.drafts[0].sending, null);
+  ensure(r.drafts[1].approval && r.drafts[1].sending, "the second is approved and sent");
   assert.deepEqual([r.drafts[1].approval.approved_by, r.drafts[1].sending.ord, r.drafts[1].sending.sent_on], [V("bo"), 0, "2026-09-29"]);
   assert.deepEqual(r.packets, []);
   const t = x.f.filingsFor({ action: T3, viewer: V("bo") });
+  ensure(t.ok && Array.isArray(t.packets), JSON.stringify(t).slice(0, 300));
   assert.deepEqual(t.packets.map((p) => [p.packet, p.version, p.counsel.name, p.basis_changed, p.exports.length]),
                    [[p1.id, 1, "A. Counsel", null, 1], [p1.id, 2, "B. Counsel", null, 0]]);
+  ensure(t.packets[0] && t.packets[0].exports[0], "the first version's export");
   assert.equal(t.packets[0].exports[0].exported_by, V("olive"));
   const absent = x.f.filingsFor({ action: "ACTION-NONE", viewer: V("bo") });
   const hidden = x.f.filingsFor({ action: A, viewer: STRANGER });
+  ensure("reason" in absent && "reason" in hidden, "both refused");
   assert.deepEqual([absent.reason, absent.detail], [hidden.reason, hidden.detail]);
   assert.equal(absent.reason, "NO_SUCH_ACTION");
   assert.equal(x.op("filingsfor", { action: A, viewer: V("olive") }).drafts.length, 2, "the op answers the same read");
 });
 
-/* conformance's R7: a determination of the same act superseding `id` (`over` its other fields); answers its id. */
+/* conformance's R7: a determination of the same act superseding `id` (`over` its other fields); answers its id. The
+   world `x` is left unstated under ARCH's decision "A conversion leaves unstated what a provider cannot yet take":
+   it reads the act's id from conformance's `determinationRead`, whose answer conformance leaves unstated. */
+/** @param {string} id @param {DetermineOver} [over] */
 const supersede = (x, id, over = {}) => x.determine({ supersedes: id, reason: "corrected",
   act: { ...x.act, id: x.conformance.determinationRead({ id, viewer: MACHINE }).act.id }, ...over });
 
+/* R15's block as publication serves it. The world `x` is left unstated under ARCH's decision "A conversion leaves
+   unstated what a provider cannot yet take": public-read's `publishedCase` states its evidence package as unknown. */
 function block(x) {
   const c = x.pr.publishedCase({ caseId: CASE });
   return c.evidence_package.blocks.available_actions;
@@ -60,8 +81,9 @@ test("R15 the available-actions block of a published case a live determination r
   const { x } = (await busy());
   const b = block(x);
   const view = combine([PROFILE]).view;
+  ensure(view && view.action_kinds && view.legal_organisations, "the test profile's view");
   assert.deepEqual(b.kinds.map((k) => [k.kind, k.label, k.tier, k.words]),
-                   view.action_kinds.map((k) => [k.kind, k.label, k.tier, TIER_WORDS[k.tier]]));
+                   view.action_kinds.map((k) => [k.kind, k.label, k.tier, k.tier === undefined ? undefined : TIER_BY_NUMBER[k.tier]]));
   assert.deepEqual(b.metadata.risk_classification, Object.fromEntries(view.action_kinds.map((k) => [k.kind, k.tier])));
   const t3 = b.kinds.find((k) => k.kind === "commitment_claim");
   assert.equal(t3.counsel, COUNSEL_SENTENCE);
@@ -73,7 +95,7 @@ test("R15 the available-actions block of a published case a live determination r
   assert.deepEqual(d.tier3.factual_basis, [{ finding: F, case: CASE, edition: 1 }]);
   assert.equal(d.tier3.counsel, COUNSEL_SENTENCE);
   const bytes = JSON.stringify(b);
-  for (const k of view.action_kinds.filter((k) => k.template)) assert.equal(bytes.includes(k.template), false, `no template of ${k.kind}`);
+  for (const k of view.action_kinds.filter((k) => k.template)) assert.equal(bytes.includes(String(k.template)), false, `no template of ${k.kind}`);
   assert.equal(bytes.includes("A breach."), false, "no candidate theory");
   assert.equal(bytes.includes("Not for filing"), false, "no packet content");
   /* the profile names no legal organisation: said so */
@@ -95,6 +117,7 @@ test("R15 the available-actions block of a published case a live determination r
 test("R15 the block is registered with publication once, at start, and computed at each read", async () => {
   const { x } = (await busy());
   const again = x.pr.registerEvidenceBlock("filings", "available_actions", () => 1);
+  ensure("reason" in again, "refused");
   assert.equal(again.reason, "PROVIDER_DECLARED");
   assert.equal(filingsOf(x.host), x.f, "one instance per host");
   const first = block(x);
@@ -126,6 +149,7 @@ test("R21 availableActions answers R15's block for a determination's offices, fr
 test("R18 every filled value, packet item and chronology event names the record source it was read from; an undetermined fact is stated as undetermined, never defaulted", async () => {
   const { x, A, T3, d2 } = (await busy());
   const d = x.f.filingPrepare({ action: A, preparer: V("bo"), viewer: V("bo") });
+  ensure(d.ok, JSON.stringify(d).slice(0, 300));
   for (const b of d.blanks) assert.ok(typeof b.source === "string" && b.source, b.name);
   for (const u of d.unfilled) assert.ok(typeof u.why === "string" && u.why, u.name);
   assert.ok(d2.blanks.length);
@@ -133,20 +157,34 @@ test("R18 every filled value, packet item and chronology event names the record 
   x.event({ value: "2026-04-02", concerns: [x.SUBJECT] });
   x.event({ concerns: [x.SUBJECT] });
   const p3 = x.f.counselPacket({ reason: WHY, action: T3, counsel: COUNSEL, author: V("olive"), viewer: V("olive") });
+  ensure(p3.ok, JSON.stringify(p3).slice(0, 300));
   assert.deepEqual([p3.sections.chronology.lanes.world.items.length, p3.sections.chronology.lanes.world.placed_nowhere.length], [2, 1], "the act's event and the subject's");
-  const s = x.f.counselPacketRead({ id: p3.id, viewer: V("olive") }).sections;
+  const read = x.f.counselPacketRead({ id: p3.id, viewer: V("olive") });
+  ensure(read.ok, JSON.stringify(read).slice(0, 300));
+  const s = read.sections;
+  ensure(s, "the packet's sections");
   for (const [name, sec] of Object.entries(s)) {
     /* R33: the chronology's items are its lanes' */
-    const items = name === "chronology"
-      ? [...sec.lanes.world.items, ...sec.lanes.world.placed_nowhere, ...sec.lanes.ours.sources.flatMap((o) => o.items || [])]
-      : sec.items;
+    let items = sec.items;
+    if (name === "chronology") {
+      const worldLane = sec.lanes && sec.lanes.world, oursLane = sec.lanes && sec.lanes.ours;
+      ensure(worldLane && worldLane.items && worldLane.placed_nowhere && oursLane && oursLane.sources, `${name}: its lanes`);
+      items = [...worldLane.items, ...worldLane.placed_nowhere, ...oursLane.sources.flatMap((o) => o.items || [])];
+    }
+    ensure(items, `${name}: its items`);
     for (const item of items) {
-      if (name === "exhibits") assert.ok(item.cited_by.length && item.sha256, name);
+      if (name === "exhibits") {
+        ensure(Array.isArray(item.cited_by), name);
+        assert.ok(item.cited_by.length && item.sha256, name);
+      }
       else assert.ok(typeof item.source === "string" && item.source, `${name}: ${JSON.stringify(item).slice(0, 80)}`);
     }
     for (const u of sec.undated || []) assert.ok(u.source && u.why);
   }
-  const dl = s.deadlines.items[0];
+  const deadlines = s.deadlines;
+  ensure(deadlines && deadlines.items, "the deadlines section's items");
+  const dl = deadlines.items[0];
+  ensure(dl && typeof dl.date === "object" && dl.date !== null && "state" in dl.date && "why" in dl.date, "the first deadline's date");
   assert.equal(dl.date.state, "undetermined");
   assert.ok(dl.date.why);
   /* an act whose event is placed nowhere starts no single day: the chronology reads from the earliest event (R33), and
@@ -154,6 +192,7 @@ test("R18 every filled value, packet item and chronology event names the record 
   const Dp = x.determine({ act: { ...x.act, event: x.event({ kind: "adoption" }) }, standards: [{ standard: x.S1, outcome: "compliant" }, { standard: x.S2, outcome: "compliant" }] });  /* conformance R27: no date binds */
   const P = x.action({ kind: "commitment_claim", legs: [{ target: Dp, kind: "rests_on" }] });
   const pp = x.f.counselPacket({ reason: WHY, action: P, counsel: COUNSEL, author: V("olive"), viewer: V("olive") });
+  ensure(pp.ok, JSON.stringify(pp).slice(0, 300));
   assert.deepEqual([pp.sections.chronology.from, pp.sections.chronology.from_says === word("filings.act_states_date")], [null, true]);
   assert.equal(pp.sections.deadlines.items.find((i) => i.starts === "act")?.date.state ?? "undetermined", "undetermined");
 });
@@ -168,22 +207,32 @@ test("R19 drafts, approvals, sendings, packets, exports and proposals are append
   (await x.f.filingApprove({ filing: d2.id, text: "again", author: V("cy"), viewer: V("cy") }));
   const after = x.snapshot(tables);
   for (const t of tables) {
-    const before = JSON.parse(snap[t]), now = JSON.parse(after[t]);
+    const was = snap[t], is = after[t];
+    ensure(was !== undefined && is !== undefined, `${t}: snapshotted`);
+    const before = JSON.parse(was), now = JSON.parse(is);
     assert.deepEqual(now.slice(0, before.length), before, `${t}: earlier rows unchanged`);
   }
   /* purge of one action clears its rows only */
   const report = x.record.purge({ bundleId: A });
   for (const t of tables) assert.ok(t in report.removed, `${t} is declared`);
-  assert.equal(x.row(`SELECT COUNT(*) AS n FROM filing_drafts WHERE action_id=?`, A).n, 0);
-  assert.equal(x.row(`SELECT COUNT(*) AS n FROM filing_approvals WHERE action_id=?`, A).n, 0);
-  assert.ok(x.row(`SELECT COUNT(*) AS n FROM counsel_packets WHERE action_id=?`, T3).n > 0, "another action's rows stay");
+  const drafts = x.row(`SELECT COUNT(*) AS n FROM filing_drafts WHERE action_id=?`, A);
+  const approvals = x.row(`SELECT COUNT(*) AS n FROM filing_approvals WHERE action_id=?`, A);
+  const packets = x.row(`SELECT COUNT(*) AS n FROM counsel_packets WHERE action_id=?`, T3);
+  ensure(drafts && approvals && packets, "each count is read");
+  assert.equal(drafts.n, 0);
+  assert.equal(approvals.n, 0);
+  ensure(typeof packets.n === "number", "a count");
+  assert.ok(packets.n > 0, "another action's rows stay");
   /* invisible answers as absent, in every read */
   assert.equal(x.f.counselPacketRead({ id: p1.id, viewer: STRANGER }).reason, "NO_SUCH_PACKET");
-  assert.equal(x.f.filingsFor({ action: T3, viewer: STRANGER }).reason, "NO_SUCH_ACTION");
+  const unseen = x.f.filingsFor({ action: T3, viewer: STRANGER });
+  ensure("reason" in unseen, "refused");
+  assert.equal(unseen.reason, "NO_SUCH_ACTION");
   assert.equal(x.f.theoryPropose({ action: T3, theory: "t", standards: [x.S1], why: "w", proposer: V("bo"), viewer: STRANGER }).reason,
                "NO_SUCH_ACTION");
   const B = x.action();
   const d = x.f.filingPrepare({ action: B, preparer: V("bo"), viewer: V("bo") });
+  ensure(d.ok, JSON.stringify(d).slice(0, 300));
   assert.equal((await x.f.filingApprove({ filing: d.id, text: "t", author: V("bo"), viewer: STRANGER })).reason, "NO_SUCH_FILING");
   assert.equal(d1.ok, true);
 });

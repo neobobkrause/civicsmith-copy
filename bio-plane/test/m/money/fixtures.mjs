@@ -9,19 +9,22 @@ export function readFactNotFound() {
 }
 
 /** `money.readFact({factId})` for a fact recorded over the seeded world (fields of the fact overridden by `over`):
- *  `{ok:true, found:true, fact}`, the fact as money answers it (R8). */
+ *  `{ok:true, found:true, fact}`, the fact as money answers it (R8).
+ *  @param {object} [over] */
 export function readFactOf(over = {}) {
   const s = seeded();
   return s.m.readFact({ factId: s.rec(over), viewer: ANN });
 }
 
-/** `money.checkConstant` for a value money can read (R7): `{ok:true, role}`. */
+/** `money.checkConstant` for a value money can read (R7): `{ok:true, role}`.
+ *  @param {string} [role] @param {string} [value] */
 export function checkConstantOk(role = "period", value = "2026-01-01/2026-12-31") {
   return seeded().m.checkConstant({ role, value });
 }
 
 /** `money.checkConstant` for a value money cannot read (R7): money's own refusal beside the role, `MONEY_BAD_PERIOD` for the
- *  period `"2026"`. */
+ *  period `"2026"`.
+ *  @param {string} [role] @param {string} [value] */
 export function checkConstantRefused(role = "period", value = "2026") {
   return seeded().m.checkConstant({ role, value });
 }

@@ -4,6 +4,7 @@
  * (R22), and a proposal is stored apart from determinations and never turned into one (R12). Each is keyed to the bundle it is about and declared to record-core's purge (K23), so a purge
  * of that bundle clears its rows. */
 
+/** @type {string} */
 export const CONFORMANCE_SCHEMA = `
 -- R1, R7, R17: ONE ROW PER DETERMINATION. determination_id is the id of its
 -- record object (a CONF- bundle promoted through promotion, R17). The act is
@@ -194,7 +195,8 @@ CREATE TABLE IF NOT EXISTS comparison_proposal_uses (
 `;
 
 /** R16 (K23): each table keyed to the bundle it is about, so a single-bundle purge clears its rows. A determination's
- *  rows go with its own bundle; a project's purge takes its determinations' head rows and its proposals. */
+ *  rows go with its own bundle; a project's purge takes its determinations' head rows and its proposals.
+ *  @type {readonly {name: string, keys: string[]}[]} */
 export const CONFORMANCE_TABLES = Object.freeze([
   { name: "determinations", keys: ["determination_id", "project_id"] },
   { name: "determination_standards", keys: ["determination_id"] },
@@ -223,7 +225,10 @@ const ADDITIVE = Object.freeze([
   ["determination_findings", "accepted_by", "TEXT"], ["determination_findings", "accepted_at", "TEXT"],
 ]);
 
-/** Creates the tables, and the columns a store made before T33 or T35 lacks; idempotent. */
+/** @import { SqlHandle } from "../record-core/index.mjs" */
+
+/** Creates the tables, and the columns a store made before T33 or T35 lacks; idempotent.
+ *  @param {SqlHandle} sql the store's SQL handle @returns {void} */
 export function migrateConformance(sql) {
   const bare = CONFORMANCE_SCHEMA.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
   for (const s of bare.split(";").map((x) => x.trim()).filter(Boolean)) sql.exec(s);

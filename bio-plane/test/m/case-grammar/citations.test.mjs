@@ -5,6 +5,8 @@ import assert from "node:assert/strict";
 import { signedCitations, CITATIONS_UNDETERMINED_SENTENCE, publishedGraphEdges } from "../../../src/case-grammar/index.mjs";
 import { doc, sha } from "./helpers.mjs";
 
+/** A citation row as a test writes it. @typedef {{target: string, version: string, capture?: string | null}} CitationRow */
+/** @param {readonly CitationRow[]} rows */
 const citations = (rows) => ["case_citations:", ...rows.flatMap((c) => [`  - target: ${c.target}`,
   `    version: ${c.version}`, ...(c.capture !== undefined ? [`    capture: ${c.capture ?? "null"}`] : [])])];
 const ROWS = [{ target: "INFO-2026-0001-minutes", version: "pinned", capture: sha("bytes") },

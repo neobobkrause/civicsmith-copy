@@ -10,9 +10,25 @@ import { T33_RUNGS, T33_RUNG_ABSENT, T33_NON_ACTS } from "../../../src/op-grades
 import { T34_RUNGS, T34_RUNG_ABSENT, T34_NON_ACTS } from "../../../src/op-grades/t34.mjs";
 import { readRows, declaredSentence, doesSentence, declaredAliases, ownerReads, collectDeclaredOps, reqText, tickedAll } from "./declared.mjs";
 
-const gradeOf = (op) => Object.hasOwn(RUNGS, op) ? RUNGS[op] : Object.hasOwn(RUNG_ABSENT, op) ? RUNG_ABSENT[op].ground : null;
+/** The ground an op's absence row holds, which it must hold. @param {string} op */
+const absentOf = (op) => {
+  const e = RUNG_ABSENT[op];
+  assert.ok(e, `${op} holds a ground`);
+  return e;
+};
+/** The NON_ACTS reason an op holds, which it must hold. @param {string} op @returns {string} */
+const nonActOf = (op) => {
+  const r = NON_ACTS[op];
+  assert.ok(r !== undefined, `${op} holds a NON_ACTS reason`);
+  return r;
+};
+/** @param {string} op */
+const gradeOf = (op) => Object.hasOwn(RUNGS, op) ? RUNGS[op] : Object.hasOwn(RUNG_ABSENT, op) ? absentOf(op).ground : null;
+/** @param {string} op */
 const isRead = (op) => typeof NON_ACTS[op] === "string" && NON_ACTS[op].startsWith("read: ");
+/** @param {readonly string[]} ops */
 const notMachine = (ops) => assert.deepEqual(ops.filter((op) => Object.hasOwn(MACHINE_REFUSALS, op)), []);
+/** @param {object} ops each op written to its grade */
 const grades = (ops) => Object.fromEntries(Object.keys(ops).map((op) => [op, gradeOf(op)]));
 
 /* ---- R6 ------------------------------------------------------------------------------------------------------------ */
@@ -24,12 +40,12 @@ test("R6: filing-templates' and local-facts' ops — templateretire and factconf
     templatecomment: "undetermined", templateapprove: "undetermined" };
   assert.deepEqual(grades(W), W);
   for (const c of ["TEMPLATE_REASON_REFUSED", "FACT_HOW_REFUSED"]) assert.ok(JUSTIFICATION_REFUSALS.includes(c), c);
-  assert.equal(RUNG_ABSENT.templatereviewgrant.ground, RUNG_ABSENT.reviewgrant.ground);
+  assert.equal(absentOf("templatereviewgrant").ground, absentOf("reviewgrant").ground);
   const T = "template-directed: keyed by a template or one of its versions, reached from the template library; writes "
     + "this module's rows and moves no bundle";
-  for (const op of Object.keys(W).filter((op) => op.startsWith("template"))) assert.ok(NON_ACTS[op].startsWith(T), op);
+  for (const op of Object.keys(W).filter((op) => op.startsWith("template"))) assert.ok(nonActOf(op).startsWith(T), op);
   for (const op of ["templatereview", "templatecomment", "templateread", "templatecomments"])
-    assert.match(NON_ACTS[op], /reached also through a review grant's door$/, op);
+    assert.match(nonActOf(op), /reached also through a review grant's door$/, op);
   assert.equal(NON_ACTS.factconfirm, declaredSentence("local-facts", "factconfirm"));
   for (const op of ["templates", "factstatus", "factsdue"]) assert.ok(isRead(op), op);
 });
@@ -37,7 +53,7 @@ test("R6: filing-templates' and local-facts' ops — templateretire and factconf
 /* ---- R7 ------------------------------------------------------------------------------------------------------------ */
 test("R7: T23's ops — whatchangedpropose `undetermined`, noticepost `attested` as caseratify, each with its NON_ACTS "
    + "reason, the reads `read:` and network-notices' public reads `read: public, no credential`", () => {
-  assert.equal(RUNG_ABSENT.whatchangedpropose.ground, "undetermined");
+  assert.equal(absentOf("whatchangedpropose").ground, "undetermined");
   assert.equal(RUNGS.noticepost, "attested");
   assert.equal(RUNGS.noticepost, RUNGS.caseratify);
   assert.equal(NON_ACTS.whatchangedpropose, declaredSentence("case-inputs", "whatchangedpropose"));
@@ -205,16 +221,16 @@ test("R13 R3: every op T33 publishes is graded — each write its rung or one gr
   /* the owner's declared sentence as its row holds it (K5157: a sentence whose key rows.mjs has not yet got is the owner's en, not a missing word) */
   for (const { op, sentence } of OWNER_READS) assert.equal(NON_ACTS[op], sentence, op);
   for (const op of Object.keys(T33_WRITES).filter((op) => !UNGATED_WRITES.includes(op) && !ACTS_NOW.includes(op)))
-    assert.ok(!isRead(op) && NON_ACTS[op].length > 20, op);
+    assert.ok(!isRead(op) && nonActOf(op).length > 20, op);
   for (const op of ACTS_NOW) assert.ok(!Object.hasOwn(NON_ACTS, op) && Object.hasOwn(MACHINE_REFUSALS, op), op);
   for (const op of UNGATED_WRITES) assert.ok(!Object.hasOwn(NON_ACTS, op), op);
-  assert.deepEqual(Object.keys(T33_WRITES).filter((op) => T33_WRITES[op] === "reversible").sort(),
+  assert.deepEqual(Object.entries(T33_WRITES).filter(([, g]) => g === "reversible").map(([op]) => op).sort(),
     Object.keys(TAKEN_BACK_BY).sort(), "every reversible T33 op names the act that takes it back");
   for (const [op, by] of Object.entries(TAKEN_BACK_BY)) {
     assert.equal(RUNGS[op], "reversible", op);
     assert.notEqual(gradeOf(by), null, by);
   }
-  const reasoned = Object.keys(T33_WRITES).filter((op) => T33_WRITES[op] === "reasoned");
+  const reasoned = Object.entries(T33_WRITES).filter(([, g]) => g === "reasoned").map(([op]) => op);
   assert.deepEqual(reasoned.sort(), Object.keys(REASON_CODE).sort());
   for (const [op, code] of Object.entries(REASON_CODE)) assert.ok(JUSTIFICATION_REFUSALS.includes(code), `${op}: ${code}`);
   notMachine([...Object.keys(T33_WRITES).filter((op) => !ACTS_NOW.includes(op)), ...T33_READS]);
@@ -227,7 +243,7 @@ test("R13 R3: every op T33 publishes is graded — each write its rung or one gr
    typed here): each must be a NON_ACT, so a missing row fails. */
 const DECLARED = await collectDeclaredOps(new URL("../../../../", import.meta.url).pathname);
 const R13_OWNERS = new Set(tickedAll(reqText(13)).filter((m) => Object.values(DECLARED.owners).includes(m)));
-const R13_DECLARED_READS = Object.keys(DECLARED.ops).filter((op) => DECLARED.ops[op].weight === "read" && R13_OWNERS.has(DECLARED.owners[op]));
+const R13_DECLARED_READS = Object.entries(DECLARED.ops).filter(([op, row]) => row.weight === "read" && R13_OWNERS.has(String(DECLARED.owners[op]))).map(([op]) => op);
 
 test("R13 (K5159): every read an owner R13 names declares is a NON_ACT, with no rung or ground; a declared read with no row fails "
    + "here; control: the same owners' writes are graded, not read", () => {
@@ -236,8 +252,10 @@ test("R13 (K5159): every read an owner R13 names declares is a NON_ACT, with no 
   for (const op of R13_DECLARED_READS) assert.equal(gradeOf(op), null, op);
   /* control: a write of an owner R13 names is not a read: answers declares standingquestionset as a mutating act */
   assert.equal(DECLARED.owners.standingquestionset, "answers");
-  assert.equal(DECLARED.ops.standingquestionset.mutating, true);
-  assert.notEqual(DECLARED.ops.standingquestionset.weight, "read");
+  const standingQuestionSet = DECLARED.ops.standingquestionset;
+  assert.ok(standingQuestionSet, "answers declares standingquestionset");
+  assert.equal(standingQuestionSet.mutating, true);
+  assert.notEqual(standingQuestionSet.weight, "read");
 });
 
 /* ---- R14 ----------------------------------------------------------------------------------------------------------- */
@@ -260,8 +278,8 @@ test("R15: notewrite and noteturn `caller-owned` as reminderset, note-directed, 
    + "refusal; HYPOTHESIS_NO_REASON joins the family and NO_REASON stays", () => {
   const ND = declaredSentence("hypotheses", "notewrite");
   for (const op of ["notewrite", "noteturn"]) {
-    assert.equal(RUNG_ABSENT[op].ground, "caller-owned", op);
-    assert.equal(RUNG_ABSENT[op].ground, RUNG_ABSENT.reminderset.ground, op);
+    assert.equal(absentOf(op).ground, "caller-owned", op);
+    assert.equal(absentOf(op).ground, absentOf("reminderset").ground, op);
     assert.equal(NON_ACTS[op], ND, op);
     assert.equal(phoneOf(op), true, op);
   }
@@ -291,23 +309,25 @@ const T34_WRITES = {
   groupkeynoticeseen: "caller-owned", placewanted: "substrate", memberlanguageset: "caller-owned",
 };
 /* a read its owner words without the "read: " lead holds the owner's sentence (K4168): startfrom */
-const T34_READS = [...readRows(T34_NON_ACTS), ...Object.keys(T34_NON_ACTS).filter((op) => T34_NON_ACTS[op] === doesSentence(op))];
+const T34_READS = [...readRows(T34_NON_ACTS), ...Object.entries(T34_NON_ACTS).filter(([op, sentence]) => sentence === doesSentence(op)).map(([op]) => op)];
 const T34_PUBLIC = ["websiteinvite", "joinlinkinvite", "groupdescription", "courtnotice"];
 test("R17: every op T34 declares carries the grade read from its owner, each gated op its NON_ACTS reason, the public "
    + "ones none; checkrecord's CHECK_NO_REASON is in the family", () => {
   assert.deepEqual(grades(T34_WRITES), T34_WRITES);
   assert.deepEqual([...Object.keys(T34_RUNGS), ...Object.keys(T34_RUNG_ABSENT)].sort(), Object.keys(T34_WRITES).sort());
   for (const [op, e] of Object.entries(T34_RUNG_ABSENT)) assert.ok(e.is.length > 40, op);
-  for (const [op, like] of [["groupkeyset", "keyedserviceset"], ["groupkeyswitch", "keyedserviceswitch"],
+  /** @type {[string, string][]} each op and the op it is graded as */
+  const graded = [["groupkeyset", "keyedserviceset"], ["groupkeyswitch", "keyedserviceswitch"],
     ["courtnoticeset", "groupnameset"], ["placewanted", "officesseed"], ["websiteinvite", "knock"],
-    ["groupkeynoticeseen", "disclosureshown"], ["memberlanguageset", "standingset"]])
+    ["groupkeynoticeseen", "disclosureshown"], ["memberlanguageset", "standingset"]];
+  for (const [op, like] of graded)
     assert.equal(gradeOf(op), gradeOf(like), op);
   /* `startfrom` is declared in its owner's words, which do not lead with "read: " (K4168) */
   for (const op of T34_READS) { assert.ok(op === "startfrom" ? NON_ACTS[op] === doesSentence(op) : isRead(op), op); assert.equal(gradeOf(op), null, op); }
   for (const op of T34_PUBLIC) assert.ok(!Object.hasOwn(NON_ACTS, op), op);
   const gated = Object.keys(T34_WRITES).filter((op) => !T34_PUBLIC.includes(op));
   assert.deepEqual(Object.keys(T34_NON_ACTS).sort(), [...gated, ...T34_READS].sort());
-  for (const op of gated) assert.ok(NON_ACTS[op].length > 30 && !isRead(op), op);
+  for (const op of gated) assert.ok(nonActOf(op).length > 30 && !isRead(op), op);
   assert.ok(JUSTIFICATION_REFUSALS.includes("CHECK_NO_REASON"));
   notMachine([...Object.keys(T34_WRITES), ...T34_READS]);
 });

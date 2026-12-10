@@ -8,30 +8,78 @@ import { MODEL_FOR_MODE, SUBSESSION_MODEL } from "../../agent-model/src/model.mj
 import { LEVELS, REPORTING_LEVEL, CONTROL_FLOW, NOT_JUDGEABLE } from "../../agent-harness/src/harness.mjs";
 import { ACCOUNT } from "./account.mjs";
 import { world, body, CHECK, SCOPED } from "./world.mjs";
+/** @import { Json, JsonList, JsonObject } from '../../agent-harness/src/harness.mjs' */
+/** @import { HoldingsWithIds } from '../src/holdings.mjs' */
+/** @import { Ended, Refused, TraceStep } from '../src/kinds.mjs' */
+/** @import { WorldConfig } from './world.mjs' */
+
+/**
+ * @typedef {Object} Script what the scripted model answers: reads {level: [input, ...]}, reports {level: [input, ...]},
+ *   judge {step: input}
+ * @property {{[level: string]: JsonList}} [reads]
+ * @property {{[level: string]: JsonList}} [reports]
+ * @property {{[step: string]: Json}} [judge]
+ */
+/**
+ * @typedef {Object} RunOut the test shell's `/run` answer, under the wire's names, as this suite reads it
+ * @property {boolean} [ok]
+ * @property {string} [code]
+ * @property {string[]} [fields]
+ * @property {TraceStep[]} [trace]
+ * @property {Ended | null} [ended]
+ * @property {number} [logged]
+ * @property {number} [reports_taken]
+ * @property {Refused[]} [reports_refused]
+ * @property {HoldingsWithIds | null} [holdings]
+ */
 
 let pass = 0, fail = 0;
+/** @param {string} label @param {unknown} got @param {unknown} want */
 const t = (label, got, want) => {
   const ok = JSON.stringify(got) === JSON.stringify(want);
   console.log(`  ${ok ? "PASS" : "FAIL"}  ${label}${ok ? "" : `\n         want ${JSON.stringify(want)}\n         got  ${JSON.stringify(got)}`}`);
   ok ? pass++ : fail++;
 };
-const section = (s) => console.log(`\n--- ${s} ---`);
+const section = (/** @type {string} */ s) => console.log(`\n--- ${s} ---`);
 
-const text = (m) => (typeof m.content === "string" ? m.content : (Array.isArray(m.content) ? m.content.map((c) => c.text ?? "").join("") : ""));
+/**
+ * @typedef {Object} ModelBlock one block of a message's content, as this suite reads it
+ * @property {string} type
+ * @property {string} [text]
+ * @property {string} [name]
+ */
+/** @typedef {{role: string, content: string | ModelBlock[]}} ModelMessage one message of a model request */
+/** @typedef {{model?: string, tools?: Array<{name: string}>, messages: ModelMessage[]}} ModelRequest a request the model API is sent */
+/** @typedef {{type: string, id: string, name: string, input: Json | undefined}} ModelToolUse a tool call the scripted model answers */
+
+/** @param {ModelMessage | undefined} m @returns {string} */
+const text = (m) => {
+  /* A missing message has no content to read; reading it throws, as reading `content` off it did. */
+  if (m === undefined) throw new TypeError("Cannot read properties of undefined (reading 'content')");
+  const { content } = m;
+  return typeof content === "string" ? content : (Array.isArray(content) ? content.map((c) => c.text ?? "").join("") : "");
+};
 /** spec: reads {level: [input, ...]} (each a meaningrows tool input, in order), reports {level: [input, ...]} (the attempts, the
  *  last repeated), judge {step: input}. Records the requests as `seen`. */
+/** @param {Script} [spec] */
 function scripted(spec = {}) {
+  /** @type {ModelRequest[]} */
   const seen = [];
+  /** @param {ModelRequest} sent @returns {ModelToolUse[]} */
   const answer = (sent) => {
     seen.push(sent);
     const names = (sent.tools || []).map((x) => x.name);
     if (names.includes("report")) {
       const level = (/Search the (\w+) level/.exec(text(sent.messages[0])) || [])[1];
-      const uses = sent.messages.filter((m) => m.role === "assistant" && Array.isArray(m.content)).flatMap((m) => m.content).filter((b) => b.type === "tool_use");
+      /** @type {ModelBlock[]} */
+      const blocks = [];
+      for (const m of sent.messages) if (m.role === "assistant" && Array.isArray(m.content)) blocks.push(...m.content);
+      const uses = blocks.filter((b) => b.type === "tool_use");
       const reads = uses.filter((u) => u.name === "meaningrows").length, reports = uses.filter((u) => u.name === "report").length;
-      const plan = spec.reads?.[level] || [];
+      const plan = spec.reads?.[String(level)] || [];
       if (reads < plan.length) return [{ type: "tool_use", id: `q${reads}`, name: "meaningrows", input: plan[reads] }];
-      const attempts = spec.reports?.[level] || [{ state: "LOOKED_ABSENT", summary: "nothing here" }];
+      /** @type {JsonList} */
+      const attempts = spec.reports?.[String(level)] || [{ state: "LOOKED_ABSENT", summary: "nothing here" }];
       return [{ type: "tool_use", id: `r${reports}`, name: "report", input: attempts[Math.min(reports, attempts.length - 1)] }];
     }
     const prompt = [...sent.messages].reverse().filter((m) => m.role === "user").map(text).find((c) => /judge_/.test(c)) || "";
@@ -40,28 +88,34 @@ function scripted(spec = {}) {
   };
   return { answer, seen };
 }
+/** @param {Script} spec @param {WorldConfig} [cfg] @param {JsonObject} [extra] */
 async function model(spec, cfg = {}, extra = {}) {
   const sc = scripted(spec), w = world(cfg), saved = globalThis.fetch;
-  globalThis.fetch = async (url, init) => Response.json({ id: "msg", type: "message", role: "assistant", content: sc.answer(JSON.parse(init.body)), stop_reason: "tool_use", usage: { input_tokens: 1, output_tokens: 1 } });
+  globalThis.fetch = async (/** @type {unknown} */ url, /** @type {{body: string}} */ init) => Response.json({ id: "msg", type: "message", role: "assistant", content: sc.answer(/** @type {ModelRequest} */ (JSON.parse(init.body))), stop_reason: "tool_use", usage: { input_tokens: 1, output_tokens: 1 } });
   try {
     const res = await shell.fetch(new Request("http://steps/run", { method: "POST", body: JSON.stringify(body({ judgements: undefined, ...extra })) }),
       { PLANE: { fetch: w.fetch }, VERSION: "w" });
-    return { status: res.status, out: await res.json(), rec: w.rec, seen: sc.seen };
+    /* The test shell answers its `/run` in JSON, under the wire's names. */
+    return { status: res.status, out: /** @type {RunOut} */ (await res.json()), rec: w.rec, seen: sc.seen };
   } finally { globalThis.fetch = saved; }
 }
+/** @param {WorldConfig} cfg @param {unknown} judgements handed to `body` as given @param {JsonObject} [extra] */
 const stub = async (cfg, judgements, extra = {}) => {
   const w = world(cfg);
   const res = await shell.fetch(new Request("http://steps/run", { method: "POST", body: JSON.stringify(body({ judgements, ...extra })) }), { PLANE: { fetch: w.fetch }, VERSION: "w" });
-  return { status: res.status, out: await res.json(), rec: w.rec };
+  /* The test shell answers its `/run` in JSON, under the wire's names. */
+  return { status: res.status, out: /** @type {RunOut} */ (await res.json()), rec: w.rec };
 };
+/** @param {string} address @param {JsonObject} [extra] @returns {JsonObject} */
 const PRESENT = (address, extra = {}) => ({ state: "PRESENT", summary: "found it", citations: [{ address }], ...extra });
+/** @param {RunOut} out @param {string} step */
 const noteOf = (out, step) => (out.trace || []).find((x) => x.step === step)?.note ?? "";
 
 section("R21 · a run's tick entries and its sub-agents' reports reach the log");
 {
   const run = await model({ reports: { meaning: [PRESENT("INFO-1")], content: [{ state: "LOOKED_ABSENT" }] } }, { hits: { "INFO-1": { bundle_id: "INFO-1", source_locator: "upload:a" } } });
   t("R21: a check run's tick entries are appended (logged > 0, the plane holds them) and every sub-agent's report is located and taken",
-    [run.status, run.out.logged > 0, run.out.logged === run.rec.log.length, run.out.reports_taken, run.out.reports_refused], [200, true, true, LEVELS.length, []]);
+    [run.status, Number(run.out.logged) > 0, run.out.logged === run.rec.log.length, run.out.reports_taken, run.out.reports_refused], [200, true, true, LEVELS.length, []]);
   t("R21: each report's observed_at is the address of its own logged look (log:<seq>), and the look is in the record",
     run.rec.log.filter((e) => /sub-session/.test(String(e.subject || ""))).length > 0, true);
   const unlocated = await stub({}, CHECK([{ level: "meaning", state: "LOOKED_ABSENT" }]));
@@ -72,6 +126,7 @@ section("R21 · a run's tick entries and its sub-agents' reports reach the log")
 
 section("R22 · a sub-session's report is checked before it is taken; a refused one is handed back once");
 {
+  /** @param {number} n @returns {JsonObject} */
   const long = (n) => ({ state: "LOOKED_ABSENT", summary: "x".repeat(n) });
   const fixed = await model({ reports: { content: [long(700), long(300)] } });
   t("R22: a first report with a 700-character summary is handed back once with the refusal, and the second (300) is taken", [fixed.out.reports_taken, (fixed.out.reports_refused || []).map((r) => r.level)], [LEVELS.length, []]);
@@ -90,22 +145,27 @@ section("R23 · a check's sub-sessions call converse with the subsession role; n
   const coord = run.seen.filter((s) => !(s.tools || []).some((x) => x.name === "report"));
   const subConversations = new Set(sub.map((s) => text(s.messages[0]).match(/Search the (\w+) level/)?.[1]));
   t("R23: each of the four sub-sessions ran on the sub-session model", [[...subConversations].sort(), [...new Set(sub.map((s) => s.model))]], [[...LEVELS].sort(), [SUBSESSION_MODEL]]);
-  t("R23 (control): the coordinating rows ran on the mode's model, none on the sub-session's", [[...new Set(coord.map((s) => s.model))], SUBSESSION_MODEL !== MODEL_FOR_MODE.check], [[MODEL_FOR_MODE.check], true]);
+  /** @type {string} */
+  const subsessionModel = SUBSESSION_MODEL;
+  t("R23 (control): the coordinating rows ran on the mode's model, none on the sub-session's", [[...new Set(coord.map((s) => s.model))], subsessionModel !== MODEL_FOR_MODE.check], [[MODEL_FOR_MODE.check], true]);
 }
 
 section("R37 · a run does not go around the fence of its credential");
 {
+  /** @param {string} id @returns {JsonObject} */
   const V = (id) => ({ bundle_id: id, capture_sha: "s".repeat(8) });
   const A = "INFO-2026-0001-a", B = "INFO-2026-0002-b";
+  /** @type {{[id: string]: JsonObject}} */
   const hits = { [A]: { bundle_id: A, source_locator: "upload:a" } };
-  const cite = (...a) => ({ level: "meaning", state: "PRESENT", observed_at: "log:1", summary: "there", citations: a.map((address) => ({ address })) });
+  const cite = (/** @type {string[]} */ ...a) => ({ level: "meaning", state: "PRESENT", observed_at: "log:1", summary: "there", citations: a.map((address) => ({ address })) });
+  /** @type {{[address: string]: JsonList}} */
   const chains = { "upload:a": [V(A)], "upload:b": [V(B)] };
   const fenced = await stub({ hits, chains }, CHECK([cite(A, B)]));
   t("R37: a cited record the plane does not answer to the credential gets no record_id and no capture in holdings, counts as no document, and is named UNDETERMINED in the note",
-    [fenced.out.holdings.documents, fenced.out.holdings.by_document.map((d) => d.record_id), JSON.stringify([fenced.out.holdings.by_document, fenced.out.holdings.unchained_items]).includes(B) || fenced.out.holdings.undetermined_items.some((u) => u.citation === B && ("record_id" in u || "capture_sha" in u)), new RegExp(B).test(noteOf(fenced.out, "collect")), /UNDETERMINED/.test(noteOf(fenced.out, "collect"))],
+    [fenced.out.holdings?.documents, fenced.out.holdings?.by_document.map((d) => d.record_id), JSON.stringify([fenced.out.holdings?.by_document, fenced.out.holdings?.unchained_items]).includes(B) || fenced.out.holdings?.undetermined_items.some((u) => u.citation === B && ("record_id" in u || "capture_sha" in u)), new RegExp(B).test(noteOf(fenced.out, "collect")), /UNDETERMINED/.test(noteOf(fenced.out, "collect"))],
     [1, [A], false, true, true]);
   const open = await stub({ hits: { ...hits, [B]: { bundle_id: B, source_locator: "upload:b" } }, chains }, CHECK([cite(A, B)]));
-  t("R37 (control): with both records answered, both are held", [open.out.holdings.documents, open.out.holdings.by_document.map((d) => d.record_id).sort()], [2, [A, B]]);
+  t("R37 (control): with both records answered, both are held", [open.out.holdings?.documents, open.out.holdings?.by_document.map((d) => d.record_id).sort()], [2, [A, B]]);
   t("R37: the module's reads all go under the run's one credential", [...new Set(fenced.rec.calls.map((c) => c.token))].length, 1);
 }
 section("R38 · a disagreement between levels is stated and read once, never looped");
@@ -128,7 +188,7 @@ section("R38 · a disagreement between levels is stated and read once, never loo
 
 section("R39 · a condition outside the record's vocabulary is handed back once");
 {
-  const withCondition = (condition) => PRESENT("INFO-1", { condition });
+  const withCondition = (/** @type {string} */ condition) => PRESENT("INFO-1", { condition });
   const once = await model({ reports: { meaning: [withCondition("the source was slow"), withCondition("runtime-ceiling-reached")] } });
   t("R39: a report PRESENT with prose in `condition` is handed back once and taken when the second names a vocabulary condition", [once.out.reports_taken, (once.out.reports_refused || []).length], [LEVELS.length, 0]);
   t("R39: the hand-back carries the code and the vocabulary", once.seen.some((s) => /AI_RUN_CONDITION_UNKNOWN/.test(JSON.stringify(s.messages)) && /runtime-ceiling-reached/.test(JSON.stringify(s.messages))), true);
@@ -144,9 +204,11 @@ section("R39 · a condition outside the record's vocabulary is handed back once"
 
 section("R40 · the shell sets each level's scope from what its sub-session's reads stated");
 {
+  /** @param {number | undefined} docs @returns {(q: {[name: string]: string}) => JsonObject} */
   const scoped = (docs) => (q) => ({ ok: true, arm: q.rows, rows: [], count: 0, ...(docs === undefined ? {} : { scope: { documents: docs, documents_with_rows: 0, documents_without_rows: docs } }) });
+  /** @type {{[limit: number]: number}} */
   const stated = { 11: 0, 12: 2, 13: 0 };
-  const rows = (q) => scoped(stated[Number(q.limit)])(q);
+  const rows = (/** @type {{[name: string]: string}} */ q) => scoped(stated[Number(q.limit)])(q);
   const run = await model({ reads: { meaning: [{ rows: "leg", q: "", limit: 11 }, { rows: "leg", q: "", limit: 12 }], content: [{ rows: "leg", q: "", limit: 13 }], document: [{ rows: "leg", q: "", limit: 14 }] } },
     { rows, session: { state: null } });
   const written = run.rec.wrote;
@@ -156,8 +218,10 @@ section("R40 · the shell sets each level's scope from what its sub-session's re
   t("R40: one whose reads all state 0 has documents 0: none is written for it (agent-harness R18)", written.includes(`level-empty-${REPORTING_LEVEL.content}`), false);
   t("R40: a level whose reads state no documents is left out of the scope, and gets none (the table fails closed)", [written.includes(`level-empty-${REPORTING_LEVEL.document}`), written.includes(`level-empty-${REPORTING_LEVEL.internet}`)], [false, false]);
   const scopeTick = [...run.rec.ticks].reverse().find((tk) => tk.state && tk.state.scope);
+  const scope = scopeTick?.state?.scope;
   t("R40: the published scope holds {reads, documents} per level, reads counting the answered reads, documents the greatest stated",
-    [scopeTick?.state.scope.meaning, scopeTick?.state.scope.content, "document" in (scopeTick?.state.scope ?? {}) ? scopeTick.state.scope.document : "absent"],
+    /* The tick found has a state with a scope; none found reads as nothing. */
+    [scope?.meaning, scope?.content, "document" in (scope ?? {}) ? scope?.document : "absent"],
     [{ reads: 2, documents: 2 }, { reads: 1, documents: 0 }, { reads: 1 }]);
   const supplied = await stub({ session: { state: SCOPED } }, CHECK(ABSENT_ALL()));
   t("R40: reports a caller supplies carry no reads: those levels get a scope only from the run's published state", supplied.rec.wrote.length, LEVELS.length);
@@ -179,6 +243,7 @@ section("R41 · it never writes runtime-ceiling-reached or any ending itself");
 
 section("R42 · no judgement sets the mode, the step, the pass count or limit, the budget, a bound, the run, the namespace or the target");
 {
+  /** @type {JsonObject} */
   const offending = { mode: "plan", step: "close", pass: 9, maxPasses: 9, budget: {}, bound: "wallclock", run: "RUN-X", store: "bio", target: "INQ-X" };
   const results = [];
   for (const [key, value] of Object.entries(offending)) {

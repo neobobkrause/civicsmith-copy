@@ -15,6 +15,8 @@ const FIELDS = [{ name: "payer", type: "string" }, { name: "payee", type: "strin
 const HEADER = FIELDS.map((f) => f.name);
 const ROLES = { payer: { role: "payer", scheme: "ellery_person" }, payee: { role: "payee", scheme: "ellery_person" }, amount: { role: "amount" } };
 const CEREMONY = `/app/ceremony/${CE.P}/${CE.DR}`;
+/* The kits (`makeKit`, `r8-kit.mjs`) are plane's test file, a later module's, so their values are left unstated here, and
+   screens-publish's page fixture's with them (ARCH: a conversion leaves unstated what a provider cannot yet take). */
 const BUCKET_MS = 5000; /* queue's QUEUE_COUNT_BUCKET_MS (src/queue/index.mjs), the width of the count key's clock bucket */
 
 export function sections(kit, counting) {
@@ -63,6 +65,7 @@ export function sections(kit, counting) {
   /* ======================================== C · G101 ======================================== */
 
   /* a CSV of `rows` data rows under the declared header in the delimiter `sep`, made distinct by `tag` (the round-7 seam's csvOf) */
+  /** @param {number} rows @param {string} tag @param {string} [sep] */
   const csvOf = (rows, tag, sep = ",") => {
     const lines = [HEADER.join(sep)];
     for (let i = 0; i < rows; i++) lines.push([`P${tag}${String(i).padStart(6, "0")}`, "P002", (i % 97) + 1].join(sep));
@@ -105,6 +108,7 @@ export function sections(kit, counting) {
   const timing = (res) => res.headers.get("server-timing") || "";
   const markOf = (res) => { const m = /(?:^|,)\s*queue-count\s*;\s*desc\s*=\s*"?(hit|miss)"?/i.exec(timing(res)); return m ? m[1].toLowerCase() : null; };
   const hasRows = (res) => /(?:^|,)\s*rows-queue\s*(;|,|$)/.test(timing(res));
+  /** @param {string} n @returns {string} */
   const NO_MARK = (n) => `the \`queue-count;desc=hit|miss\` mark is absent from ${n} of the answers (G116 adds it; red until queue has merged)`;
   /* one call through the counting door, as the walker sends it: a foreground read of the member's own session */
   async function ask(auth, query) {
@@ -115,6 +119,7 @@ export function sections(kit, counting) {
   const COUNT = { op: "queue", count: "true" };
   const countOf = (a) => { assert.equal(a.status, 200, JSON.stringify(a.body).slice(0, 300)); return R(a.body).count; };
   /* the 5 s boundaries a case's own wall crossed (R-NOLOAD): the key's bucket may move that many times, and the instants are the test's own, with a margin for the object's clock */
+  /** @param {number} from @param {number} to @returns {number} */
   const crossed = (from, to) => Math.floor((to + 100) / BUCKET_MS) - Math.floor((from - 100) / BUCKET_MS);
   const missesOf = (answers) => answers.filter((a) => a.mark === "miss").length;
   const marked = (answers) => {
@@ -122,6 +127,7 @@ export function sections(kit, counting) {
     assert.equal(absent, 0, NO_MARK(`${absent}/${answers.length}`));
   };
   /* a real member of the owners' kind with `tasks` to-dos made by her own acts: she asks a check of herself on a project of hers, and each request is a task in her Queue */
+  /** @param {string} handle @param {number} [tasks] */
   async function viewerWith(handle, tasks = 2) {
     const { auth } = await counting.ownerOf(handle);
     const project = await counting.projectOf(auth, `Count ${handle} project`);
