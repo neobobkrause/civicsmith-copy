@@ -26,14 +26,20 @@ const WORDS_INDEX = 'bio-plane/src/setup-words/index.mjs';
 const PH = /\{([A-Za-z0-9_]+)\}/g;
 const HAS_PH = /\{[A-Za-z0-9_]+\}/;
 const HTML = /<\/?[A-Za-z!][^>]*>/;
+/** @type {(s: string) => string} */
 const nlx = (s) => s.replace(/\r\n/g, '\n');
 
+/**
+ * @param {string} v
+ * @returns {string}
+ */
 export function excerpt(v) {
   const s = v.replace(/\s+/g, ' ').trim();
   return JSON.stringify(s.length > 70 ? s.slice(0, 67) + '...' : s);
 }
 
 // ---- parsing ----------------------------------------------------------------------------------------------------------
+/** @param {string} src */
 export function parseSource(src) {
   for (const sourceType of ['module', 'script']) {
     const comments = [];
@@ -42,6 +48,7 @@ export function parseSource(src) {
   return null;
 }
 
+/** @param {boolean} inTpl */
 function walk(node, parent, inTpl, visit) {
   node._p = parent;
   visit(node, inTpl);
@@ -55,6 +62,7 @@ function walk(node, parent, inTpl, visit) {
 }
 
 // every name the file binds anywhere (declaration, parameter, destructuring, import, catch, function/class name)
+/** @param {Set<string>} out */
 function patNames(p, out) {
   if (!p) return;
   switch (p.type) {
@@ -65,7 +73,9 @@ function patNames(p, out) {
     case 'RestElement': patNames(p.argument, out); break;
   }
 }
+/** @returns {Set<string>} */
 function boundNames(ast, skipSpec) {
+  /** @type {Set<string>} */
   const out = new Set();
   walk(ast, null, false, (n) => {
     switch (n.type) {
@@ -85,10 +95,15 @@ function boundNames(ast, skipSpec) {
 }
 
 // ---- names, ids, source text --------------------------------------------------------------------------------------------
+/**
+ * @param {string} text
+ * @returns {string}
+ */
 export function slug(text) {
   const words = text.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/['’]/g, '').split(/[^a-z0-9]+/).filter(Boolean);
   return words.slice(0, 5).join('_') || 's';
 }
+/** @type {(file: string) => string} */
 const stemOf = (file) => basename(file).replace(/\.[^.]*$/, '').toLowerCase().replace(/[^a-z0-9_-]/g, '_');
 const TOSTR = new Set(['toString', 'toFixed', 'toISOString', 'toLocaleString', 'toLocaleDateString', 'toLocaleTimeString', 'join', 'trim', 'slice', 'toUpperCase', 'toLowerCase', 'padStart', 'padEnd']);
 function exprName(e) {
@@ -105,6 +120,11 @@ function exprName(e) {
     default: return null;
   }
 }
+/**
+ * @param {string} s
+ * @param {string} q the quote character
+ * @returns {string}
+ */
 export function quoteStr(s, q) {
   let o = '';
   for (const ch of s) {
@@ -115,7 +135,7 @@ export function quoteStr(s, q) {
     else if (ch === '\r') o += '\\r';
     else if (ch === '\t') o += '\\t';
     else if (c === 0x2028 || c === 0x2029) o += '\\u' + c.toString(16);
-    else if (c < 0x20) o += '\\x' + c.toString(16).padStart(2, '0');
+    else if (c !== undefined && c < 0x20) o += '\\x' + c.toString(16).padStart(2, '0'); // c: a character's code point, never undefined
     else o += ch;
   }
   return q + o + q;
@@ -124,6 +144,7 @@ export function quoteStr(s, q) {
 // ---- why a site is not converted, from its place in the tree ----------------------------------------------------------------
 // `+` chains: a string-valued `+` node (one whose operands include a string literal or a template, so the whole sum is a
 // concatenation from the start) is flattened to its operands; a numeric sum such as `a + b` inside it stays one operand.
+/** @returns {boolean} */
 const isStrNode = (n) => (n.type === 'Literal' && typeof n.value === 'string') || n.type === 'TemplateLiteral' || (n.type === 'BinaryExpression' && n.operator === '+' && (isStrNode(n.left) || isStrNode(n.right)));
 export function flat(n, out = []) {
   if (n.type === 'BinaryExpression' && n.operator === '+' && isStrNode(n)) { flat(n.left, out); flat(n.right, out); } else out.push(n);
@@ -156,6 +177,10 @@ function checkerText(operands) {
 }
 const chainRoot = (n) => { let r = n; while (r._p && r._p.type === 'BinaryExpression' && r._p.operator === '+') r = r._p; return r; };
 
+/**
+ * @param {boolean} isTest
+ * @returns {string | null}
+ */
 function contextReason(node, isTest) {
   const p = node._p;
   if (!p) return null;
@@ -182,6 +207,7 @@ function contextReason(node, isTest) {
 }
 
 // ---- the words table ------------------------------------------------------------------------------------------------------
+/** @param {string} root */
 function loadRows(root) {
   const p = join(root, WORDS_JSON);
   const rows = existsSync(p) ? (JSON.parse(readFileSync(p, 'utf8')).words || []) : [];
@@ -203,6 +229,79 @@ export const LEAVES = new Set(['bio-plane/src/duties/vocab.mjs', 'bio-plane/src/
 const BANNED = /labelled/i;
 
 // ---- the conversion -----------------------------------------------------------------------------------------------------------
+/**
+ * A site left for judgment, with its reason.
+ * @typedef {Object} Judgment
+ * @property {string} module
+ * @property {string} file
+ * @property {number} line
+ * @property {string} reason
+ * @property {string} excerpt
+ */
+/**
+ * A planned conversion of one site.
+ * @typedef {Object} Site
+ * @property {string} module
+ * @property {string} file
+ * @property {number} line
+ * @property {'a' | 'b' | 'c' | 'd'} rule
+ * @property {string | null} fn 'word' or 't'
+ * @property {string} id
+ * @property {string | null} en
+ * @property {string} origSrc
+ * @property {string} call
+ * @property {number} start
+ * @property {number} end
+ * @property {boolean} viaConcat
+ * @property {string} tag
+ */
+/**
+ * A converted site, as the report records it.
+ * @typedef {Object} ConvertedSite
+ * @property {string} module
+ * @property {string} file
+ * @property {number} line
+ * @property {'a' | 'b' | 'c' | 'd'} rule
+ * @property {string | null} fn 'word' or 't'
+ * @property {string} id
+ * @property {string} origSrc
+ * @property {string} call
+ * @property {number | undefined} newStart set once the file's edits are placed
+ * @property {number | undefined} newEnd
+ * @property {boolean} viaConcat
+ */
+/** @typedef {{ a: number, b: number, c: number, d: number }} RuleCounts */
+/** @typedef {{ id: string, en: string | null, file: string, line: number }} IdRow a marker id the conversion minted */
+/**
+ * The conversion's report, as convert hands it back and --verify reads it from its file (the words check's own summary,
+ * which the report carries as well, aside: the check states no kind for it).
+ * @typedef {Object} Report
+ * @property {string} root
+ * @property {boolean} written
+ * @property {boolean} coerce
+ * @property {Record<string, RuleCounts>} counts
+ * @property {RuleCounts} totals
+ * @property {Judgment[]} judgments
+ * @property {Record<string, number>} judgmentCounts
+ * @property {IdRow[]} ids
+ * @property {string[]} filesEdited
+ * @property {string[]} usesAdded
+ * @property {ConvertedSite[]} converted
+ * @property {{ itemsConverted: number, itemsJudged: Record<string, number> }} concat
+ */
+/**
+ * A difference the verifier finds.
+ * @typedef {Object} Mismatch
+ * @property {string} where
+ * @property {string} why
+ * @property {string} [want]
+ * @property {string} [got]
+ */
+
+/**
+ * @param {string} root
+ * @param {{ write?: boolean, coerce?: boolean, leaves?: Set<string> }} [options]
+ */
 export async function convert(root, { write = false, coerce = true, leaves = LEAVES } = {}) {
   root = resolve(root);
   const rows = loadRows(root);
@@ -210,7 +309,21 @@ export async function convert(root, { write = false, coerce = true, leaves = LEA
   const owner = ownerIndex(state);
   const target = resolve(root, WORDS_INDEX);
   const chk = await checkWords(root);
-  const rep = { root, written: write, coerce, summary: chk.summary, counts: {}, totals: { a: 0, b: 0, c: 0, d: 0 }, judgments: [], judgmentCounts: {}, ids: [], filesEdited: [], usesAdded: [], converted: [], concat: { itemsConverted: 0, itemsJudged: {} } };
+  /** @type {Record<string, RuleCounts>} */ const counts = {};
+  /** @type {Judgment[]} */ const judgments = [];
+  /** @type {Record<string, number>} */ const judgmentCounts = {};
+  /** @type {IdRow[]} */ const ids = [];
+  /** @type {string[]} */ const filesEdited = [];
+  /** @type {string[]} */ const usesAdded = [];
+  /** @type {ConvertedSite[]} */ const converted = [];
+  /** @type {Record<string, number>} */ const itemsJudged = {};
+  const rep = { root, written: write, coerce, summary: chk.summary, counts, totals: { a: 0, b: 0, c: 0, d: 0 }, judgments, judgmentCounts, ids, filesEdited, usesAdded, converted, concat: { itemsConverted: 0, itemsJudged } };
+  /**
+   * @param {string} module
+   * @param {string} file
+   * @param {number} line
+   * @param {string | undefined} raw
+   */
   const J = (module, file, line, reason, raw) => {
     const key = reason.replace(/\(.*\)/, '').replace(/: .*$/, '').trim();
     rep.judgments.push({ module, file, line, reason, excerpt: excerpt(raw ?? '') });
@@ -244,6 +357,7 @@ export async function convert(root, { write = false, coerce = true, leaves = LEA
     const abs = join(root, file);
     const own = owner(file);
     const isTest = own?.role === 'tests';
+    /** @param {string} reason */
     const judgeAll = (reason) => { for (const it of items) J(it.module, file, it.line, reason, it.raw); };
     let src;
     try { src = readFileSync(abs, 'utf8'); } catch { judgeAll('unreadable'); continue; }
@@ -299,6 +413,7 @@ export async function convert(root, { write = false, coerce = true, leaves = LEA
     const sites = [];       // planned conversions of this file
     const done = new Map(); // site key (start) -> outcome, so a chain hit by several findings is planned once
     items.sort((a, b) => a.line - b.line);
+    /** @type {(viaConcat: boolean, outcome: true | string) => void} */
     const tally = (viaConcat, outcome) => { if (!viaConcat) return; if (outcome === true) rep.concat.itemsConverted++; else rep.concat.itemsJudged[outcome] = (rep.concat.itemsJudged[outcome] || 0) + 1; };
 
     for (const it of items) {
@@ -325,6 +440,7 @@ export async function convert(root, { write = false, coerce = true, leaves = LEA
       const node = target_.node;
       const key = node.start;
       if (done.has(key)) { const o = done.get(key); if (o.reason) J(it.module, file, it.line, o.reason, it.raw); tally(viaConcat, o.reason ?? true); continue; }
+      /** @param {string} r */
       const jj = (r) => { done.set(key, { reason: r }); J(it.module, file, it.line, r, it.raw); tally(viaConcat, r.replace(/\(.*\)/, '').replace(/: .*$/, '').trim()); };
 
       const cr = contextReason(node, isTest);
@@ -344,7 +460,10 @@ export async function convert(root, { write = false, coerce = true, leaves = LEA
         return e.type === 'SequenceExpression' ? `(${s})` : s;
       };
       const staticText = cooked.join('{}');
-      let rule = null, fn = null, rowKey = null, vars = null;
+      /** @type {'a' | 'b' | 'c' | 'd' | null} */ let rule = null;
+      /** @type {'word' | 't' | null} */ let fn = null;
+      let rowKey = null;
+      /** @type {Array<[string, string]> | null} */ let vars = null;
       if (nexp === 0) {
         const keys = rows.byEn.get(cooked.join(''));
         if (keys?.length === 1) { rule = isTest ? 'd' : 'a'; fn = 'word'; rowKey = keys[0]; vars = []; }
@@ -352,7 +471,7 @@ export async function convert(root, { write = false, coerce = true, leaves = LEA
       } else {
         const ms = (rows.byNorm.get(staticText) || []).filter((m) => m.names.length === nexp);
         if (ms.length === 1) {
-          const map = new Map(); let bad = false;
+          /** @type {Map<string, string>} */ const map = new Map(); let bad = false;
           ms[0].names.forEach((nm, i) => { const s = exprSrc(exprs[i]); if (map.has(nm) && map.get(nm) !== s) bad = true; map.set(nm, s); });
           if (bad) { jj('row placeholder repeated with different expressions'); continue; }
           rule = isTest ? 'd' : 'a'; fn = 'word'; rowKey = ms[0].key; vars = [...map];
@@ -371,7 +490,7 @@ export async function convert(root, { write = false, coerce = true, leaves = LEA
       let id = null, enArg = null, enText = null;
       if (keyed) { id = rowKey; enText = rows.en.get(rowKey); enArg = quoteStr(enText, quote); }
       else if (fn === 't') {
-        const used = new Set(); let vi = 0; let text = '';
+        /** @type {Set<string>} */ const used = new Set(); let vi = 0; let text = '';
         vars = [];
         for (let i = 0; i < cooked.length; i++) {
           text += cooked[i];
@@ -393,6 +512,7 @@ export async function convert(root, { write = false, coerce = true, leaves = LEA
       const L = local[fn];
       const varsTxt = vars.length ? `, { ${vars.map(([nm, s]) => (nm === s ? nm : `${nm}: ${s}`)).join(', ')} }` : '';
       const call = fn === 'word' ? `${L}(${quoteStr(rowKey, quote)}${varsTxt})` : `${L}(${quoteStr(id, quote)}, ${enArg}${varsTxt})`;
+      /** @type {Site} */
       const site = { module: it.module, file, line: it.line, rule, fn, id: fn === 't' ? id : rowKey, en: enText, origSrc: src.slice(node.start, node.end), call, start: node.start, end: node.end, viaConcat, tag: it.tag };
       done.set(key, { site });
       sites.push(site);
@@ -412,15 +532,18 @@ export async function convert(root, { write = false, coerce = true, leaves = LEA
     fr.sites = keep;
   }
 
+  /** @type {(m: string, r: 'a' | 'b' | 'c' | 'd') => void} */
   const bump = (m, r) => { (rep.counts[m] ??= { a: 0, b: 0, c: 0, d: 0 })[r]++; rep.totals[r]++; };
+  /** @type {Set<string>} */
   const gained = new Set();
   for (const fr of fileResults) {
     const { file, abs, src, ast, imports, existing, have, q1, semi, nl, sites } = fr;
     if (!sites.length) continue;
     const dir = dirname(abs);
+    /** @type {Array<{ start: number, end: number, text: string, site?: Site, newStart?: number, newEnd?: number }>} */
     const edits = sites.map((s) => ({ start: s.start, end: s.end, text: s.call, site: s }));
     const need = new Set(sites.map((s) => s.fn));
-    const add = ['word', 't'].filter((n) => need.has(n) && !have[n]).map((n) => (n === 't' ? MARKER : n));
+    const add = /** @type {const} */ (['word', 't']).filter((n) => need.has(n) && !have[n]).map((n) => (n === 't' ? MARKER : n));
     if (add.length) {
       const named = existing?.specifiers.filter((s) => s.type === 'ImportSpecifier');
       if (existing && named.length) edits.push({ start: named[named.length - 1].end, end: named[named.length - 1].end, text: add.map((n) => `, ${n}`).join('') });
@@ -472,14 +595,25 @@ export async function convert(root, { write = false, coerce = true, leaves = LEA
 }
 
 // ---- the verifier ---------------------------------------------------------------------------------------------------------------
+/**
+ * @param {string} en
+ * @param {Record<string, string>} vars
+ * @param {string} what
+ * @returns {string}
+ */
 function fill(en, vars, what) {
   return en.replace(PH, (_, n) => {
     if (!Object.hasOwn(vars, n) || vars[n] == null) throw new Error(`${what} needs {${n}}`);
     return String(vars[n]);
   });
 }
+/**
+ * @param {Report} rep
+ * @returns {Mismatch[]}
+ */
 export function verify(rep) {
   const rows = loadRows(rep.root);
+  /** @type {Mismatch[]} */
   const mism = [];
   for (const c of rep.converted) {
     const where = `${c.file}:${c.line}`;
@@ -495,7 +629,8 @@ export function verify(rep) {
       const lit = (a) => { if (a?.type !== 'Literal' || typeof a.value !== 'string') throw new Error('argument is not a string literal'); return a.value; };
       const first = lit(args[0]);
       const objArg = c.fn === 'word' ? args[1] : args[2];
-      const vars = {}, valueSrc = {};
+      /** @type {Record<string, string>} */ const vars = {};
+      /** @type {Record<string, string>} */ const valueSrc = {};
       if (objArg) for (const p of objArg.properties) { const k = p.key.name ?? p.key.value; vars[k] = `«${k}»`; valueSrc[k] = cs.slice(p.value.start, p.value.end); }
       let en;
       if (c.fn === 'word') { if (!rows.en.has(first)) throw new Error(`UNKNOWN_WORD ${first}`); en = rows.en.get(first); }
@@ -518,11 +653,15 @@ export function verify(rep) {
         }
       });
       if (got !== want) mism.push({ where, why: 'text differs', want, got });
-    } catch (e) { mism.push({ where, why: e.message }); }
+    } catch (e) { mism.push({ where, why: e instanceof Error ? e.message : String(e) }); }
   }
   return mism;
 }
 
+/**
+ * @param {Report} rep
+ * @returns {string}
+ */
 export function summarize(rep) {
   const L = [];
   L.push(`words-convert ${rep.written ? '(written)' : '(dry, nothing written)'} in ${rep.root}`);
@@ -534,11 +673,13 @@ export function summarize(rep) {
   return L.join('\n');
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
+/** The command line: a conversion, or with --verify the check of a report it wrote. */
+async function main() {
   const args = process.argv.slice(2);
+  /** @param {string} f */
   const val = (f) => { const i = args.indexOf(f); return i < 0 ? null : args[i + 1]; };
   if (args.includes('--verify')) {
-    const rep = JSON.parse(readFileSync(val('--verify'), 'utf8'));
+    const rep = /** @type {Report} the report this tool wrote (its own file) */ (JSON.parse(readFileSync(val('--verify'), 'utf8')));
     const mism = verify(rep);
     for (const m of mism) console.log(`MISMATCH ${m.where}: ${m.why}${m.want !== undefined ? `\n  want ${JSON.stringify(m.want)}\n  got  ${JSON.stringify(m.got)}` : ''}`);
     console.log(`verify: ${rep.converted.length} sites, ${mism.length} mismatches`);
@@ -553,3 +694,5 @@ if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
     console.log(text);
   }
 }
+
+if (import.meta.url === pathToFileURL(process.argv[1] || '').href) await main();
