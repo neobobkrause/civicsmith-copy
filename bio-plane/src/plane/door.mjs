@@ -41,6 +41,9 @@ import { storeStub } from "../store-place.mjs";
 /** @import { ExtractionStamps, AcquireReadingStamps } from "../extraction/ops.mjs" */
 /** @import { OpStamps } from "../connections/ops.mjs" */
 /** @import { RatifyCtx } from "../ratification/ops.mjs" */
+/** @import { AffordancesDoor } from "../affordances.mjs" */
+/** @import { Handlers as CaptureHandlers } from "../capture/ops.mjs" */
+/** @import { AiPresented, PresentedCredential } from "../admission/index.mjs" */
 
 /** The Worker's bindings and the store's stub as control-plane's door hands them to the hooks, which hand them on to the
  *  arms. Left unstated (ARCH, "A conversion leaves unstated what a provider cannot yet take"): no kind of this module's
@@ -55,8 +58,8 @@ import { storeStub } from "../store-place.mjs";
  *  @typedef {Object} PublicHookArgs
  *  @property {Request} req @property {URL} url @property {PlaneEnv} env @property {string} op @property {PlaneStub} stub
  *  @property {string} fp the caller's fingerprint
- *  @property {{readonly cred?: unknown}} presentedAi the `ai` credential the caller presented, as the door read it
- *  @property {string | null} [credential] the caller's presented credential (header or body, never the query)
+ *  @property {AiPresented} presentedAi the `ai` credential the caller presented, as the door read it (admission's)
+ *  @property {PresentedCredential | null} [credential] the caller's presented credential (header or body, never the query)
  *  @property {string | null} [country] Cloudflare's country of the request
  *  @property {TimingSink | null} [stateTiming] the door's timing sink (R96)
  */
@@ -80,15 +83,15 @@ import { storeStub } from "../store-place.mjs";
    and `storeRefusal` (and, for publication and provenance, its `storeSilent`), where an arm states a function of another
    kind (each waits on answer-envelope and on that arm: public-read, publication, doorbell, instance-setup, queue,
    provenance, attestation, host-governor, monitoring, extraction, connections, ratification); control-plane's
-   `caseReader`, which states no kind for the credential it takes (its default is null) and whose answer, handed to
+   `caseReader`, whose answer, handed to
    publication's `readerOf`, may be a silence without a viewer where publication states a viewer always present (waits on
-   control-plane, admission and publication); extraction's `acquireReadingOp`, handed capture's acquired answer, which
-   capture states no kind for (waits on capture); bias's `withBiasChecks`, which states a gate ratification's
+   control-plane, admission and publication); extraction's `acquireReadingOp`, handed capture's acquired answer as the
+   door reads it (waits on capture and extraction, which each state the answer in a kind of its own); bias's `withBiasChecks`, which states a gate ratification's
    `WithBiasChecks` does not take (waits on bias and ratification); and the stamps an arm states narrower than the door
    hands them: queue's `viewer` and `member`, instance-setup's `viewer`, connections' `viewer` and `identity`, always text,
    where a session's stamps may be null, and ratification's `sessViewer`, always text (waits on queue, instance-setup,
    connections and ratification). */
-/** @param v */
+/** @param {*} v @returns {*} */
 const unstated = (v) => v;
 
 /** The `ai` credential of an `ai` caller, which the door hands with every `ai` caller; read of no credential, it throws a
@@ -116,7 +119,7 @@ export async function publicOp({ req, url, env, op, stub, fp, presentedAi, crede
   {
     /** @type {PublicationHelpers & Timed} */
     const io = { json, storeSilent: unstated(storeSilent), storeRefusal: unstated(storeRefusal), doAnswer: unstated(doAnswer), sha256Hex, NS_RATIFY,
-      caseRatifyStatement, readerOf: () => unstated(caseReader(url, env, "bio", presentedAi.cred, unstated(credential))),
+      caseRatifyStatement, readerOf: () => unstated(caseReader(url, env, "bio", presentedAi.cred, credential)),
       /* publication R73 (F1; K2011): the request's body, read on a copy and only when its door asks for it, so the
          review copy's secret arrives in the body and the request stays readable by the arms after it. */
       body: () => req.clone().json() };
@@ -137,7 +140,7 @@ export async function publicOp({ req, url, env, op, stub, fp, presentedAi, crede
   /** @type {BootstrapCaller | null} */
   let caller = null;
   try {
-    const reader = await caseReader(url, env, "bio", presentedAi.cred, unstated(credential));
+    const reader = await caseReader(url, env, "bio", presentedAi.cred, credential);
     if (!reader.silent) {
       /* the reader's class and viewer, absent from a silence (admission's `caseReader` answer) */
       const cls = "cls" in reader ? reader.cls : undefined;
@@ -161,7 +164,6 @@ export async function publicOp({ req, url, env, op, stub, fp, presentedAi, crede
 /** @param {GatedHookArgs} args @returns {Promise<unknown>} the handler's answer, or undefined for control-plane's generic forward */
 export async function gatedOp({ req, url, env, op, cls, viaSession, sessMember, sessViewer, sessIdentity, sessRights,
                                 sessCaps, aiCred, storeName, stub, grantMember, trace = null, memberRef = null, timings = null, deferReading = null, stateTiming = null }) {
-  const hook = typeof stateTiming === "function" ? { stateTiming } : {};
   /** @returns {PlaneStub} */
   const store = () => storeStub(env, storeName);
   /* The stamps, from the authenticated caller: a session's member, viewer and identity; an `ai` credential's principal
@@ -194,9 +196,13 @@ export async function gatedOp({ req, url, env, op, cls, viaSession, sessMember, 
     timed(door, stateTiming);
     return actionDraftOp(door);
   }
-  if (op === "affordances")
-    return affordancesOp(url, store(), { json, doAnswer, storeSilent, storeRefusal, gate: ACT_GATE, viewer, identity, author,
-      by, storeName, cls, ...hook });
+  if (op === "affordances") {
+    /** @type {AffordancesDoor<Response | Promise<Response> | null | undefined, Response, Response, Response> & Timed} */
+    const io = { json, doAnswer, storeSilent, storeRefusal, gate: ACT_GATE, viewer, identity, author,
+      by, storeName, cls };
+    timed(io, stateTiming);
+    return affordancesOp(url, store(), io);
+  }
   if (QUEUE_DOOR_OPS.includes(op)) {
     /** @type {DoorStamps<Response> & Timed} */
     const io = { json, doAnswer: unstated(doAnswer), storeRefusal: unstated(storeRefusal), storeSilent, gate: ACT_GATE,
@@ -206,7 +212,7 @@ export async function gatedOp({ req, url, env, op, cls, viaSession, sessMember, 
   }
   if (op === "registeraudit") {
     const st = store();
-    /** @type {AuditOpHelpers<Response, Response, Response> & Timed} */
+    /** @type {AuditOpHelpers<Response, Response, Response, Response> & Timed} */
     const io = { json, doAnswer: unstated(doAnswer), storeSilent: unstated(storeSilent), storeRefusal: unstated(storeRefusal), captureKey,
       storeName, cls };
     timed(io, stateTiming);
@@ -232,9 +238,10 @@ export async function gatedOp({ req, url, env, op, cls, viaSession, sessMember, 
     return governorOpResponse(op, url, store, io);
   }
   {
-    const c = await captureOp(op, req, url, env, store, { json, storeSilent, storeRefusal, doAnswer, storageAbsent,
+    /** @type {CaptureHandlers & Timed} */
+    const io = { json, storeSilent, storeRefusal, doAnswer, storageAbsent,
       requiredArgument, cls, member: viaSession, sessMember, storeName, key: (/** @type {string} */ s) => captureKey(storeName, s), viewer,
-      timings, trace, ...hook,   /* control-plane R115: `acquire`'s stage timings; capture R99: the door's `trace`, sent to the object as a header so it holds them under it (plane R73) */
+      timings, trace,   /* control-plane R115: `acquire`'s stage timings; capture R99: the door's `trace`, sent to the object as a header so it holds them under it (plane R73) */
       readAcquired: async (/** @type {{document?: unknown} | null | undefined} */ answer, /** @type {PlaneStub} */ st) => {
         /* R75 (K4440; control-plane R120): the door asks of the document just filed whether its reading will not fit the bound; if so the read
            step is skipped and the document answered with `reading_pending: true`, the reading following by `readHeld` and the object's alarm.
@@ -246,7 +253,9 @@ export async function gatedOp({ req, url, env, op, cls, viaSession, sessMember, 
         const stamps = { json, storeSilent, storeRefusal: unstated(storeRefusal), doAnswer: unstated(doAnswer), storeName };
         return deferred ? { body: { ...answer, reading_pending: true } }
                         : acquireReadingOp(unstated(answer), st, stamps);
-      } });
+      } };
+    timed(io, stateTiming);
+    const c = await captureOp(op, req, url, env, store, io);
     if (c) return c;
   }
   if (EXTRACTION_OPS.includes(op)) {
@@ -282,7 +291,7 @@ export async function gatedOp({ req, url, env, op, cls, viaSession, sessMember, 
     return monitorOp(req, st, io);
   }
   /** @type {RatifyCtx & Timed} */
-  const io = { env, json, doAnswer: unstated(doAnswer), storeSilent, storeRefusal, storeName, cls, aiCred, viaSession,
+  const io = { env, json, doAnswer: unstated(doAnswer), storeSilent, storeRefusal: (out) => storeRefusal(out), storeName, cls, aiCred, viaSession,
     sessViewer: unstated(sessViewer), sessRights, withBiasChecks: unstated(withBiasChecks), STORE_SILENT_REASON, STORE_SILENT_DETAIL };
   timed(io, stateTiming);
   return ratificationOp(op, req, stub, io);

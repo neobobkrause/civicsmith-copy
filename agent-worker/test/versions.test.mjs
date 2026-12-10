@@ -42,9 +42,8 @@ import { ACCOUNT, MEMBER, ACCOUNT_SECRET, withAccount } from "./account.mjs";
 import "../../bio-plane/test/sandbox.mjs";
 
 import { readFileSync } from "node:fs";
-import { createRequire } from "node:module";
 import { createHash } from "node:crypto";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 
 import { PLANE_OPS } from "../src/ops.mjs";
 import { documentHoldings, holdingsNote } from "../../agent-harness/src/subsession.mjs";
@@ -56,11 +55,14 @@ import { meaningRowsBranch } from "../../agent-steps/test/plane-meaning.mjs";
 const at = (v, ...path) => {
   let x = v;
   for (const k of path) {
-    if (x === undefined || x === null) throw new TypeError(`Cannot read properties of ${x} (reading '${k}')`);
-    x = /** @type {{readonly [member: string]: unknown}} the plane's own answer, read by member (R2) */ (x)[k];
+    if (!hasMembers(x)) throw new TypeError(`Cannot read properties of ${x} (reading '${k}')`);
+    x = x[k];
   }
   return x;
 };
+/** A value read by member: the plane's own answer (R2). @typedef {{readonly [member: string]: unknown}} Members */
+/** Whether a member can be read of a value: of any but undefined and null. @param {unknown} v @returns {v is Members} */
+function hasMembers(v) { return v !== undefined && v !== null; }
 /** A member read as `v?.k` reads it: of undefined or null, undefined; of any other value, that member.
  *  @param {unknown} v @param {string} k @returns {unknown} */
 const maybe = (v, k) => (v === undefined || v === null ? undefined : at(v, k));
@@ -135,12 +137,22 @@ console.log("\n=== PART A · documentHoldings: the document is the chain's addre
  * ================================================================ */
 console.log("\n=== PART B · the collect row, through the op, over the REAL plane's version chain ===");
 
-const { Miniflare } = await (async () => {
-  try { return await import("miniflare"); } catch { /* fall through */ }
-  const planePkg = fileURLToPath(new URL("../../bio-plane/package.json", import.meta.url));
-  const resolved = createRequire(planePkg).resolve("miniflare");
-  return await import(pathToFileURL(resolved).href);
-})();
+/* the PLANE's install (this directory has none of its own: its package declares no dependency) */
+const { Miniflare } = await import("../../bio-plane/node_modules/miniflare/dist/src/index.js");
+/* The few members of Miniflare this suite uses: a request to a worker and its answer, a worker by its name, a Durable
+   Object's stub by its binding and name, and the runtime's disposal. Guarded where it is made. */
+/** An answer, as this suite reads one. @typedef {{status: number, json(): Promise<unknown>}} MfAnswer */
+/** A request, as this suite sends one. @typedef {{method?: string, headers?: {[name: string]: string}, body?: string}} MfInit */
+/** A worker, or a Durable Object's stub. @typedef {{fetch(url: string, init?: MfInit): Promise<MfAnswer>}} MfWorker */
+/** A Durable Object namespace. @typedef {{idFromName(name: string): unknown, get(id: unknown): MfWorker}} MfNamespace */
+/** @typedef {{dispatchFetch(url: string, init?: MfInit): Promise<MfAnswer>, getWorker(name: string): Promise<MfWorker>,
+ *  getDurableObjectNamespace(binding: string, worker: string): Promise<MfNamespace>, dispose(): Promise<void>}} Mf */
+/** @param {unknown} v @returns {v is Mf} */
+const isMf = (v) => hasMembers(v) && typeof v.dispatchFetch === "function" && typeof v.getWorker === "function"
+  && typeof v.getDurableObjectNamespace === "function" && typeof v.dispose === "function";
+/** The runtime made, guarded to the members used: one that is none throws the `TypeError` calling them threw.
+ *  @param {unknown} made @returns {Mf} */
+const mfOf = (made) => { if (!isMf(made)) throw new TypeError("mf.dispatchFetch is not a function"); return made; };
 
 const WORKER_SRC_PATH = fileURLToPath(new URL("../src/index.mjs", import.meta.url));
 const WORKER_SRC = readFileSync(WORKER_SRC_PATH, "utf8");
@@ -218,7 +230,7 @@ export default {
   },
 };`;
 
-const mf = new Miniflare({
+const mf = mfOf(new Miniflare({
   workers: [
     { name: "agent-worker", modules: true, modulesRoot: "/", scriptPath: WORKER_SRC_PATH, script: WORKER_SRC,
       modulesRules: [{ type: "ESModule", include: ["**/*.mjs"] }],
@@ -236,7 +248,7 @@ const mf = new Miniflare({
       bindings: { ADMIN_TOKEN: ADM, PROBE_TOKEN: "prb-d220-aw",
                   VERSION: "test", TASK_DRAIN_DELAY_MS: "600000" } },
   ],
-});
+}));
 
 /* The run below names `store: "scratch"`, so the fixture is written there too:
    the same namespace the run's reads are addressed to, named on every call. */
@@ -246,8 +258,9 @@ const real = await mf.getWorker("real-plane");
 const rP = (r) => (r && typeof r === "object" && "result" in r) ? r.result : r;
 /* An enrolled member, signed in with their own password: the session the fixture is written and read under. */
 /** @param {string} op @param {string | null} token @param {unknown} body @returns {Promise<unknown>} the plane's own answer */
-const signIn = async (op, token, body) => rP(await (await real.fetch(`http://real/api/?op=${op}`, { method: "POST",
-  headers: token ? { authorization: `Bearer ${token}` } : {}, body: JSON.stringify(body) })).json());
+const signIn = async (op, token, body) => rP(await (await (token
+  ? real.fetch(`http://real/api/?op=${op}`, { method: "POST", headers: { authorization: `Bearer ${token}` }, body: JSON.stringify(body) })
+  : real.fetch(`http://real/api/?op=${op}`, { method: "POST", headers: {}, body: JSON.stringify(body) }))).json());
 const added = await signIn("memberadd", ADM, { memberId: MEMBER_ID, cover: "c-" + MEMBER_ID, role: "admin",
                                               capabilities: ["contribute", "publish"] });
 await signIn("enroll", null, { invite: at(added, "invite"), handle: MEMBER_ID, password: MEMBER_ID + "-passphrase-1" });

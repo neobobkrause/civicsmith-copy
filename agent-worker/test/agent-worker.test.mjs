@@ -64,18 +64,11 @@ import "../../bio-plane/test/sandbox.mjs";
 
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { createRequire } from "node:module";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 
-/* Prefer this directory's own install; fall back to the PLANE's, which is
-   present wherever the plane's own tests can run at all. Neither path is a guess: both are
-   resolved and the one that answers is used. */
-const { Miniflare } = await (async () => {
-  try { return await import("miniflare"); } catch { /* fall through */ }
-  const planePkg = fileURLToPath(new URL("../../bio-plane/package.json", import.meta.url));
-  const resolved = createRequire(planePkg).resolve("miniflare");
-  return await import(pathToFileURL(resolved).href);
-})();
+/* The PLANE's install, which is present wherever the plane's own tests can run at all (this directory has none of
+   its own: its package declares no dependency). */
+const { Miniflare } = await import("../../bio-plane/node_modules/miniflare/dist/src/index.js");
 
 /* FL-3: the pinned op set lives in `harness.mjs`, beside the table rows that
    use it, rather than being retyped here where a copy would age separately —
@@ -107,17 +100,21 @@ import { localize } from "../../bio-plane/src/setup-words/index.mjs";
 import { driveMember, AIK as INPROCESS_AIK, AIK_SECOND as INPROCESS_AIK_SECOND,
          CLAUDE_TOKEN as INPROCESS_CLAUDE } from "./inprocess.mjs";
 /* The writes this member declares: exactly the mutating members of `PLANE_OPS`, pinned floor and ceiling (R37). */
+/** @import { RunContext } from "../../agent-harness/src/harness.mjs" */
 const DECLARED_WRITES = ["airunclose", "airuntick", "capturerequest", "optionpropose", "suggest"];
 /** A member of an answer by its path, read as `v.a.b` reads it: of undefined or null it throws a `TypeError`, as reading a
  *  member of either did (the member's, the mock's and the plane's answers, read back by this suite). @param {unknown} v @param {...string} path @returns {unknown} */
 const field = (v, ...path) => {
   let x = v;
   for (const k of path) {
-    if (x === undefined || x === null) throw new TypeError(`Cannot read properties of ${x} (reading '${k}')`);
-    x = /** @type {{readonly [member: string]: unknown}} the plane's own answer, read by member (R2) */ (x)[k];
+    if (!hasMembers(x)) throw new TypeError(`Cannot read properties of ${x} (reading '${k}')`);
+    x = x[k];
   }
   return x;
 };
+/** A value read by member: the plane's own answer (R2). @typedef {{readonly [member: string]: unknown}} Members */
+/** Whether a member can be read of a value: of any but undefined and null. @param {unknown} v @returns {v is Members} */
+function hasMembers(v) { return v !== undefined && v !== null; }
 /** A member by its path, read as `v?.a?.b` reads it: undefined at the first undefined or null.
  *  @param {unknown} v @param {...string} path @returns {unknown} */
 const chain = (v, ...path) => {
@@ -133,7 +130,7 @@ function isList(v) { return Array.isArray(v); }
 /** A text the code below calls a text's method on; anything else throws a `TypeError`, as that call did.
  *  @param {unknown} v @param {string} what @returns {string} */
 const text = (v, what) => { if (typeof v !== "string") throw new TypeError(`${what} is not a function`); return v; };
-/* The few members of Miniflare this suite uses (it is loaded by the fallback above, whose kind no description holds):
+/* The few members of Miniflare this suite uses:
    a request to a worker and its answer, a worker by its name, and the runtime's disposal. Guarded where it is made. */
 /** An answer, as this suite reads one. @typedef {{status: number, json(): Promise<unknown>}} Answer */
 /** A request, as this suite sends one. @typedef {{method?: string, headers?: {[name: string]: string}, body?: string}} Sent */
@@ -677,8 +674,9 @@ console.log("\n--- 8 · D-276: the meaning ARM, driven against the REAL plane in
   /* Asked as an enrolled member signed in with their own password: the shared member token is retired (C-38.11), and
      a credential travels in the Authorization header only (C-38.10). */
   /** @param {string} op @param {string | null} token @param {unknown} body @returns {Promise<unknown>} the plane's own answer */
-  const post = async (op, token, body) => { const j = await (await plane.dispatchFetch(`http://x/api/?op=${op}`, { method: "POST",
-    headers: token ? { authorization: `Bearer ${token}` } : {}, body: JSON.stringify(body) })).json();
+  const post = async (op, token, body) => { const j = await (await (token
+    ? plane.dispatchFetch(`http://x/api/?op=${op}`, { method: "POST", headers: { authorization: `Bearer ${token}` }, body: JSON.stringify(body) })
+    : plane.dispatchFetch(`http://x/api/?op=${op}`, { method: "POST", headers: {}, body: JSON.stringify(body) }))).json();
     return j && typeof j === "object" && "result" in j ? j.result : j; };
   const invited = await post("memberadd", "adm-d276", { memberId: "dana", cover: "c-dana", role: "member", capabilities: ["contribute"] });
   await post("enroll", null, { invite: field(invited, "invite"), handle: "dana", password: "dana-passphrase-1" });
@@ -778,7 +776,7 @@ console.log("\n--- 8 · D-276: the meaning ARM, driven against the REAL plane in
 console.log("\n--- D-451: runContextTarget over a project run's published questions ---");
 {
   const { runContextTarget } = await import("../../agent-harness/src/harness.mjs");
-  /** @param {{type: string, id: string, questions?: string[]}} ctx */
+  /** @param {RunContext} ctx */
   const at = (ctx) => runContextTarget({ context: ctx });
   const P = "PROJ-2026-9451-d451";
   t("D-451a: a project run publishing ONE question seeds it, and says why",

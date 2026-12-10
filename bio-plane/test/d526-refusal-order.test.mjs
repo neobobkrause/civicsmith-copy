@@ -38,18 +38,20 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
-/** @import { RequestInit } from "miniflare" */
 
 /** A member read off a value as the language reads it: of undefined or null it throws a `TypeError`, as reading a member
  *  of either did; of any other value it is that member, or undefined. @param {unknown} v @param {...string} path @returns {unknown} */
 const field = (v, ...path) => {
   let x = v;
   for (const k of path) {
-    if (x === undefined || x === null) throw new TypeError(`Cannot read properties of ${x} (reading '${k}')`);
-    x = /** @type {{readonly [member: string]: unknown}} a value read by member */ (Object(x))[k];
+    if (!hasMembers(x)) throw new TypeError(`Cannot read properties of ${x} (reading '${k}')`);
+    x = x[k];
   }
   return x;
 };
+/** A value read by member. @typedef {{readonly [member: string]: unknown}} Members */
+/** Whether a member can be read of a value: of any but undefined and null. @param {unknown} v @returns {v is Members} */
+function hasMembers(v) { return v !== undefined && v !== null; }
 /** A member read through `?.`: of undefined or null it is undefined. @param {unknown} v @param {string} k @returns {unknown} */
 const opt = (v, k) => (v === undefined || v === null ? undefined : field(v, k));
 /** @param {unknown} v @returns {v is readonly unknown[]} */
@@ -85,18 +87,16 @@ const mf = new Miniflare({
 const rP = (r) => (r && typeof r === "object" && "result" in r) ? r.result : r;
 /* RE-READ 2026-10-08 (PROMOTION #35, T37): a credential travels in the Authorization header, never the address, which
    admission refuses CREDENTIAL_IN_ADDRESS (C-38.10, T36 L11); a call with no credential sends none. */
-/** @param {unknown} token @returns {RequestInit} */
-const auth = (token) => {
-  if (token) return { headers: { Authorization: `Bearer ${token}` } };
-  return {};
-};
 /** @param {string} qs @param {unknown} [token] @returns {Promise<unknown>} */
 const get = async (qs, token = "adm-d526") =>
-  rP(await (await mf.dispatchFetch(`http://x/api/?${qs}`, auth(token))).json());
+  rP(await (await (token
+    ? mf.dispatchFetch(`http://x/api/?${qs}`, { headers: { Authorization: `Bearer ${token}` } })
+    : mf.dispatchFetch(`http://x/api/?${qs}`, {}))).json());
 /** @param {string} op @param {unknown} body @param {unknown} [token] @returns {Promise<unknown>} */
 const post = async (op, body, token) =>
-  rP(await (await mf.dispatchFetch(`http://x/api/?op=${op}`,
-    { method: "POST", body: JSON.stringify(body), ...auth(token) })).json());
+  rP(await (await (token
+    ? mf.dispatchFetch(`http://x/api/?op=${op}`, { method: "POST", body: JSON.stringify(body), headers: { Authorization: `Bearer ${token}` } })
+    : mf.dispatchFetch(`http://x/api/?op=${op}`, { method: "POST", body: JSON.stringify(body) }))).json());
 
 /** @param {string} id @param {string} type @param {string} schema @param {string} title @param {string} state */
 const HEAD = (id, type, schema, title, state) => [

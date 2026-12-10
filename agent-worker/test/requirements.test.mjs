@@ -14,8 +14,7 @@
 import "../../bio-plane/test/sandbox.mjs";
 
 import { readFileSync } from "node:fs";
-import { createRequire } from "node:module";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 
 import { CONTROL_FLOW, FIRST_STEP, LEVELS, MODES, REPORTING_LEVEL, JUDGEABLE, NOT_JUDGEABLE, BUDGET_BOUNDS, nextStep, stopBecause, applyJudgement, runContextTarget, stepLog, publishableState, stateBytes, resumableState } from "../../agent-harness/src/harness.mjs";
 import { PLANE_OPS } from "../src/ops.mjs";
@@ -50,11 +49,14 @@ import { localize } from "../../bio-plane/src/setup-words/index.mjs";
 /** @import { Json, JsonList, JsonObject, JudgementResult, RunContext, RunState } from "../../agent-harness/src/harness.mjs" */
 /** @import { CascadeStatus } from "../src/cascade.mjs" */
 
-const { Miniflare } = await (async () => {
-  try { return await import("miniflare"); } catch { /* fall through */ }
-  const planePkg = fileURLToPath(new URL("../../bio-plane/package.json", import.meta.url));
-  return await import(pathToFileURL(createRequire(planePkg).resolve("miniflare")).href);
-})();
+/* the PLANE's install (this directory has none of its own: its package declares no dependency) */
+const { Miniflare } = await import("../../bio-plane/node_modules/miniflare/dist/src/index.js");
+/** @param {unknown} v @returns {v is Workerd} */
+const isWorkerd = (v) => isMembers(v) && typeof v.dispatchFetch === "function" && typeof v.getWorker === "function"
+  && typeof v.dispose === "function";
+/** The instance made, guarded to the members this suite calls: one that is none throws the TypeError calling them threw.
+ *  @param {unknown} made @returns {Workerd} */
+const workerdOf = (made) => { if (!isWorkerd(made)) throw new TypeError("mf.dispatchFetch is not a function"); return made; };
 
 /* ------------------------------------------------------------------ what this suite drives, as it drives it
  *
@@ -110,17 +112,20 @@ function dig(v, ...path) {
   let at = v;
   for (const k of path) {
     if (at === null || at === undefined) throw new TypeError(`Cannot read properties of ${at} (reading '${k}')`);
-    at = typeof at === "object" ? /** @type {{readonly [k: string]: unknown}} a record or a list, read by member */ (at)[k] : undefined;
+    at = isMembers(at) ? at[k] : undefined;
   }
   return at;
 }
+/** A record or a list, read by member. @typedef {{readonly [k: string]: unknown}} Members */
+/** @param {unknown} v @returns {v is Members} */
+function isMembers(v) { return typeof v === "object" && v !== null; }
 /** `v?.a?.b`: a step from null or undefined ends the read at undefined. @param {unknown} v @param {...(string | number)} path
  *  @returns {unknown} */
 function opt(v, ...path) {
   let at = v;
   for (const k of path) {
     if (at === null || at === undefined) return undefined;
-    at = typeof at === "object" ? /** @type {{readonly [k: string]: unknown}} a record or a list, read by member */ (at)[k] : undefined;
+    at = isMembers(at) ? at[k] : undefined;
   }
   return at;
 }
@@ -160,13 +165,13 @@ function jsonMember(v, k) {
 }
 /** A JSON object read as the record of its members, to spread or list: anything else as the empty record.
  *  @param {unknown} v @returns {{readonly [k: string]: unknown}} */
-const recordOf = (v) => (typeof v === "object" && v !== null ? /** @type {{readonly [k: string]: unknown}} a record, read by member */ (v) : {});
+const recordOf = (v) => (isMembers(v) ? v : {});
 /** A value read as an object to spread or take apart: an object as it is, anything else as the empty object.
  *  @param {unknown} v @returns {object} */
 const objectOf = (v) => (typeof v === "object" && v !== null ? v : {});
 /* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
    file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). */
-/** @param v */
+/** @param {*} v @returns {*} */
 const unstated = (v) => v;
 /** @template T @param {T} v @param {string} what @returns {T & {}} */
 function must(v, what) {
@@ -204,13 +209,12 @@ const wide = [{ bound: "fetches", allowed: 50 }, { bound: "subsessions", allowed
               { bound: "wallclock", allowed: 500000 }, { bound: "runtime", allowed: 5000 }];
 
 /* ============================================================ THE REAL PLANE, asked what only it can answer */
-/** @type {Workerd} */
-const real = new Miniflare({
+const real = workerdOf(new Miniflare({
   modules: true, modulesRoot: "/", scriptPath: PLANE_ENTRY, script: readFileSync(PLANE_ENTRY, "utf8"),
   compatibilityDate: "2026-07-01", compatibilityFlags: ["nodejs_compat"],
   durableObjects: { STORE: { className: "Store", useSQLite: true } }, r2Buckets: ["CAPTURES", "PUBLISHED"],
   bindings: { ADMIN_TOKEN: "adm-req", PROBE_TOKEN: "prb-req", VERSION: "test" },
-});
+}));
 /* The real plane is asked as an enrolled member signed in with their own password: the shared member token is retired
    (C-38.11), and a credential travels in the Authorization header only (C-38.10). */
 /** @param {string} op @param {string | null} token @param {object} body @returns {Promise<unknown>} */
@@ -427,7 +431,7 @@ export default {
 `;
 
 /** @param {{[name: string]: string}} [vars] @param {{noPlane?: boolean}} [opts] @returns {Workerd} */
-const newMf = (vars = {}, opts = {}) => new Miniflare({
+const newMf = (vars = {}, opts = {}) => workerdOf(new Miniflare({
   workers: [
     { name: "agent-worker", modules: true, modulesRoot: "/", scriptPath: WORKER_SRC,
       modulesRules: [{ type: "ESModule", include: ["**/*.mjs"] }],
@@ -440,7 +444,7 @@ const newMf = (vars = {}, opts = {}) => new Miniflare({
     { name: "model-mock", modules: true, script: MODEL_MOCK,
       compatibilityDate: "2026-07-01", compatibilityFlags: ["nodejs_compat"] },
   ],
-});
+}));
 
 /* EVERY ANSWER THE MEMBER GIVES in this suite is kept, for the arms that are about every answer (R36, R46, R47). */
 /** @type {Kept[]} */
@@ -841,7 +845,7 @@ section("agent-harness R3 · stopBecause: fetches, subsessions, wallclock, then 
   /** @type {JsonObject} */
   const full = { fetches: { allowed: 1, consumed: 1 }, subsessions: { allowed: 1, consumed: 1 }, wallclock: { allowed: 1, consumed: 1 } };
   /** @type {JsonObject} */
-  const fetchesLeft = { ...full, fetches: { allowed: 2, consumed: 1 } };
+  const fetchesLeft = { fetches: { allowed: 2, consumed: 1 }, subsessions: { allowed: 1, consumed: 1 }, wallclock: { allowed: 1, consumed: 1 } };
   t("agent-harness R3: the bounds are asked in order fetches, subsessions, wallclock, and the first spent one closes",
     [stopBecause({ budget: full, pass: 0, maxPasses: 3 }),
      stopBecause({ budget: fetchesLeft, pass: 0, maxPasses: 3 }),
@@ -969,19 +973,19 @@ section("agent-harness R5 · the report contract, each breach refused by its own
   t("agent-harness R5: the keys are level, state, observed_at, summary, citations, governed, condition",
     Object.keys(REPORT_KEYS), ["level", "state", "observed_at", "summary", "citations", "governed", "condition"]);
   /* Each breach is a report of its own, stated as agent-harness's JsonObject. */
-  /** @type {JsonObject} */ const unknownField = { ...good, bytes: "x" };
+  /** @type {JsonObject} */ const unknownField = { level: "document", state: "PRESENT", observed_at: "log:7", summary: "s", citations: [{ address: "a" }], bytes: "x" };
   /** @type {JsonObject} */ const stateOnly = { state: "PRESENT" };
   /** @type {JsonObject} */ const levelOnly = { level: "meaning" };
-  /** @type {JsonObject} */ const gossip = { ...good, level: "gossip" };
-  /** @type {JsonObject} */ const found = { ...good, state: "FOUND" };
-  /** @type {JsonObject} */ const noCitation = { ...good, citations: [] };
-  /** @type {JsonObject} */ const partialUncited = { ...good, state: "partial", citations: undefined };
-  /** @type {JsonObject} */ const tooManyCitations = { ...good, citations: Array.from({ length: CITATIONS_MAX + 1 }, /** @param {unknown} _ @param {number} i @returns {Json} */ (_, i) => ({ address: `a${i}` })) };
-  /** @type {JsonObject} */ const citationWithText = { ...good, citations: [{ address: "a", text: "x" }] };
-  /** @type {JsonObject} */ const emptyAddress = { ...good, citations: [{ address: "" }] };
-  /** @type {JsonObject} */ const longAddress = { ...good, citations: [{ address: "a".repeat(ADDRESS_MAX + 1) }] };
-  /** @type {JsonObject} */ const longSummary = { ...good, summary: "s".repeat(SUMMARY_MAX + 1) };
-  /** @type {JsonObject} */ const summaryNotProse = { ...good, summary: { pages: [] } };
+  /** @type {JsonObject} */ const gossip = { level: "gossip", state: "PRESENT", observed_at: "log:7", summary: "s", citations: [{ address: "a" }] };
+  /** @type {JsonObject} */ const found = { level: "document", state: "FOUND", observed_at: "log:7", summary: "s", citations: [{ address: "a" }] };
+  /** @type {JsonObject} */ const noCitation = { level: "document", state: "PRESENT", observed_at: "log:7", summary: "s", citations: [] };
+  /** @type {JsonObject} */ const partialUncited = { level: "document", state: "partial", observed_at: "log:7", summary: "s", citations: undefined };
+  /** @type {JsonObject} */ const tooManyCitations = { level: "document", state: "PRESENT", observed_at: "log:7", summary: "s", citations: Array.from({ length: CITATIONS_MAX + 1 }, /** @param {unknown} _ @param {number} i @returns {Json} */ (_, i) => ({ address: `a${i}` })) };
+  /** @type {JsonObject} */ const citationWithText = { level: "document", state: "PRESENT", observed_at: "log:7", summary: "s", citations: [{ address: "a", text: "x" }] };
+  /** @type {JsonObject} */ const emptyAddress = { level: "document", state: "PRESENT", observed_at: "log:7", summary: "s", citations: [{ address: "" }] };
+  /** @type {JsonObject} */ const longAddress = { level: "document", state: "PRESENT", observed_at: "log:7", summary: "s", citations: [{ address: "a".repeat(ADDRESS_MAX + 1) }] };
+  /** @type {JsonObject} */ const longSummary = { level: "document", state: "PRESENT", observed_at: "log:7", summary: "s".repeat(SUMMARY_MAX + 1), citations: [{ address: "a" }] };
+  /** @type {JsonObject} */ const summaryNotProse = { level: "document", state: "PRESENT", observed_at: "log:7", summary: { pages: [] }, citations: [{ address: "a" }] };
   /** @type {[JsonObject, string][]} */
   const cases = [
     [unknownField, "REPORT_UNKNOWN_FIELD"],
@@ -1005,7 +1009,7 @@ section("agent-harness R5 · the report contract, each breach refused by its own
     [checkReport({ level: "meaning", state: "NEVER_LOOKED" }), checkReport({ level: "meaning", state: "LOOKED_ABSENT", observed_at: "l" })],
     [null, null]);
   /** @type {JsonObject} */
-  const atBounds = { ...good, summary: "s".repeat(SUMMARY_MAX),
+  const atBounds = { level: "document", state: "PRESENT", observed_at: "log:7", summary: "s".repeat(SUMMARY_MAX),
     citations: Array.from({ length: CITATIONS_MAX }, /** @param {unknown} _ @param {number} i @returns {Json} */ (_, i) => ({ address: String(i).padEnd(ADDRESS_MAX, "x") })) };
   t("agent-harness R5: at the bounds exactly (20 citations of 200 characters, a 500-character summary) is accepted, inside REPORT_MAX_BYTES",
     checkReport(atBounds), null);
@@ -1208,7 +1212,8 @@ section("R49 · the state a tick publishes stays within ai-runs' AI_RUN_STATE_MA
   t("R49: next-pass and close keep their own step when restarted",
     ["next-pass", "close", "fanout", "adjust"].map((step) => {
       /** @type {RunState} */
-      const atStep = { ...over, step };
+      const atStep = { step, pass: over.pass, candidates: over.candidates, queue: over.queue, reports: over.reports,
+                       submission: over.submission, adjusted: over.adjusted };
       return publishableState(atStep, LIMIT).state.step;
     }),
     ["next-pass", "close", "plan", "plan"]);

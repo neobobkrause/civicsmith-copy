@@ -24,7 +24,7 @@ export { Store } from "./store.mjs";
    a reply and a refusal those two do not take (waits on answer-envelope, public-read and instance-setup); and control-plane's
    door (`makeFetch`), which states no kind for the hooks it takes or the call it answers, called with the runtime's
    context beside the request and the bindings (waits on control-plane). */
-/** @param v */
+/** @param {*} v @returns {*} */
 const unstated = (v) => v;
 
 bindPublishedPlane({ json, doAnswer: unstated(doAnswer), storeSilent, storeRefusal: unstated(storeRefusal), requiredArgument, STORE_SILENT_REASON,
@@ -42,16 +42,20 @@ const OBJECT_CALLS = "object-calls";
  *  @typedef {{readonly [key: string | symbol]: unknown}} Members */
 /** @param {unknown} v @returns {v is (...args: unknown[]) => unknown} */
 const isCall = (v) => typeof v === "function";
+/** @param {unknown} v @returns {v is Members} an object, whose members are read as they come */
+const isObject = (v) => !!v && typeof v === "object";
+/** @param {unknown} v @returns {v is Members} an object or a function, whose members are read as they come */
+const isBound = (v) => !!v && (typeof v === "object" || typeof v === "function");
 
 /* R105: the request's `env`, its `STORE` namespace's stubs counting each `fetch` to the object (RPC methods are not route calls and are not
    counted). Every other binding is the env's own. */
 /** @param {unknown} env the Worker's bindings @param {{n: number}} tally @returns {unknown} the bindings, counted */
 function counted(env, tally) {
-  if (!env || typeof env !== "object") return env;
-  const bindings = /** @type {Members} the Worker's own bindings (R2) */ (env);
+  if (!isObject(env)) return env;
+  const bindings = env;   /* the Worker's own bindings (R2) */
   const bound = bindings.STORE;
-  if (!bound || (typeof bound !== "object" && typeof bound !== "function")) return env;
-  const ns = /** @type {Members} the record-object binding of the Worker's own bindings (R2) */ (bound);
+  if (!isBound(bound)) return env;
+  const ns = bound;   /* the record-object binding of the Worker's own bindings (R2) */
   if (!isCall(ns.get)) return env;
   const STORE = new Proxy(ns, { get(target, key) {
     const v = target[key];
@@ -90,6 +94,7 @@ function stated(res, n) {
 const fetch = async function fetch(req, env, ctx) {
   logArrival(req);   /* R24 (d): an upload's arrival, stated before anything is awaited */
   const tally = { n: 0 };
+  /** @type {Response} the door's answer */
   const res = await unstated(door)(req, counted(env, tally), ctx);
   return stated(res, tally.n);
 };

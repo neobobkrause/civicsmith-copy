@@ -49,13 +49,13 @@ export function planeEntry() {
   const plane = join(root, "bio-plane");
   mkdirSync(plane);
   for (const name of readdirSync(PLANE_DIR)) if (name !== "src") symlinkSync(join(PLANE_DIR, name), join(plane, name));
-  const src = join(plane, "src");
+  const src = join(root, "bio-plane", "src");
   cpSync(join(PLANE_DIR, "src"), src, { recursive: true });
-  const setPath = join(src, "run-rules", "test-set.mjs");
+  const setPath = join(root, "bio-plane", "src", "run-rules", "test-set.mjs");
   const text = readFileSync(setPath, "utf8");
   if (text.split(EMPTY).length !== 2) throw new Error("plane-world: Civicsmith's test set no longer reads as one empty set");
   writeFileSync(setPath, text.replace(EMPTY, ONE_MATTER));
-  const path = join(src, "plane", "test-world.mjs");
+  const path = join(root, "bio-plane", "src", "plane", "test-world.mjs");
   writeFileSync(path, ENTRY);
   return { path, script: ENTRY, dispose: () => rmSync(root, { recursive: true, force: true }) };
 }

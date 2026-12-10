@@ -30,7 +30,7 @@ import { deliverOwedRender } from "../control-plane/index.mjs";
    outside its interface files, `member` always named) and to ai-runs' `dispatchMemberRun` (which states each member's kind, where the class passes on what it was
    handed); and the route map's read, which store-assembly states answers `unknown`, handed to its own `draftOnObject`,
    which states a read answers its `ReadAnswer`. Each waits on store-assembly, or on ai-runs. */
-/** @param v */
+/** @param {*} v @returns {*} */
 const unstated = (v) => v;
 
 /** R78 (K4530, B34; fix round 6, G12e): the response header `server-timing: object;dur=<ms>`, the milliseconds of I/O time the object spent on a

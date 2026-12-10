@@ -73,8 +73,8 @@ import "../../bio-plane/test/sandbox.mjs";
 
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { createRequire } from "node:module";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { mock } from "node:test";
+import { fileURLToPath } from "node:url";
 
 import { CONTROL_FLOW, FIRST_STEP, LEVELS, MODES, BUDGET_BOUNDS, SPENT_NOT_WATCHED, NOT_OUR_BOUNDS, JUDGEABLE, NOT_JUDGEABLE, nextStep, stopBecause, stepLog, applyJudgement, adjustedFrom, canonical, emptyLevelCandidates } from "../../agent-harness/src/harness.mjs";
 import { PLANE_OPS } from "../src/ops.mjs";
@@ -180,7 +180,7 @@ const holds = (k, v) => {
 /* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
    file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). Here the mock's recorded request
    body, which agent-harness's `canonical` states it takes only as its own `Json`. */
-/** @param v */
+/** @param {*} v @returns {*} */
 const unstated = (v) => v;
 /** A value the code below reads a member of: null or undefined throws the TypeError reading a member of it threw.
  *  @template T @param {T | null | undefined} v @param {string} member @returns {T} */
@@ -294,8 +294,7 @@ async function harnessPurity() {
   const exported = Object.entries(H).filter(([, v]) => typeof v === "function").map(([k]) => k);
   const uncalled = exported.filter((k) => !corpus[k]);
   const trapped = { fetch: 0, clock: 0, random: 0, process: 0 };
-  const saved = { fetch: globalThis.fetch, now: Date.now, Date: globalThis.Date, random: Math.random,
-                  process: globalThis.process };
+  const saved = { process: globalThis.process };
   const RealDate = Date;
   let calls = 0;
   const pass = () => JSON.stringify(Object.keys(corpus).map((k) => { const r = must(corpus[k], k)(); calls += isList(r) ? r.length : 1; return r; }));
@@ -304,15 +303,16 @@ async function harnessPurity() {
   /** @type {string | undefined} */
   let second;
   try {
-    globalThis.fetch = () => { trapped.fetch += 1; throw new Error("the harness may not fetch"); };
-    Date.now = () => { trapped.clock += 1; return 0; };
-    globalThis.Date = new Proxy(RealDate, { construct() { trapped.clock += 1; return new RealDate(0); } });
-    Math.random = () => { trapped.random += 1; return 0.5; };
+    /* the network, the clock and randomness are replaced through the runner's mock, and put back by it */
+    mock.property(globalThis, "fetch", () => { trapped.fetch += 1; throw new Error("the harness may not fetch"); });
+    mock.method(Date, "now", () => { trapped.clock += 1; return 0; });
+    mock.property(globalThis, "Date", new Proxy(RealDate, { construct() { trapped.clock += 1; return new RealDate(0); } }));
+    mock.property(Math, "random", () => { trapped.random += 1; return 0.5; });
     globalThis.process = new Proxy(saved.process, { get(t, k) { trapped.process += 1; return Reflect.get(t, k); } });
     first = pass();
     second = pass();
   } finally {
-    globalThis.fetch = saved.fetch; Date.now = saved.now; globalThis.Date = saved.Date; Math.random = saved.random;
+    mock.restoreAll();
     globalThis.process = saved.process;
   }
   return { calls, uncalled, trapped, first, second };
@@ -743,8 +743,8 @@ console.log("\n--- A9 · query-never-load: the ops are PINNED, and every one is 
  * ================================================================ */
 console.log("\n=== PART B · the same table driven through the op, over a real service binding ===");
 
-/* MINIFLARE, AS THIS SUITE USES IT. The member has no packages of its own, so the module is found beside the plane's
-   when it is not found here; the tool has no description of it from this folder, so it is read as unknown and its class
+/* MINIFLARE, AS THIS SUITE USES IT. The member has no packages of its own, so the module is the plane's install;
+   it is read as unknown and its class
    and instances guarded to the few members this suite uses: a run through `POST /run`, a worker's own `fetch`, and
    `dispose`. Each answer's JSON is this suite's own to read (R2, case 6). */
 /** An answer, read as the members used. @typedef {{status: number, json(): Promise<unknown>}} MfAnswer */
@@ -758,12 +758,7 @@ const isMfClass = (v) => typeof v === "function";
 /** @param {unknown} v @returns {v is Mf} */
 const isMf = (v) => isMembers(v) && typeof v.dispatchFetch === "function" && typeof v.getWorker === "function"
   && typeof v.dispose === "function";
-const Miniflare = get(await (/** @returns {Promise<unknown>} */ async () => {
-  try { return await import("miniflare"); } catch { /* fall through */ }
-  const planePkg = fileURLToPath(new URL("../../bio-plane/package.json", import.meta.url));
-  const resolved = createRequire(planePkg).resolve("miniflare");
-  return await import(pathToFileURL(resolved).href);
-})(), "Miniflare");
+const Miniflare = get(await import("../../bio-plane/node_modules/miniflare/dist/src/index.js"), "Miniflare");
 /** A new instance: a class that is none throws the TypeError constructing it threw, and an instance without the members
  *  used throws one too. @param {MfOptions} options @returns {Mf} */
 const miniflare = (options) => {
