@@ -136,9 +136,9 @@
       "path": "process/decisions/arch.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 6059,
+      "bytes": 6157,
       "header": null,
-      "lines": 56,
+      "lines": 57,
       "last_section": null,
       "homes": [
         {
@@ -405,6 +405,11 @@
           "subject": "The Document screen's names section and its \"Find",
           "line": 56,
           "key": "process/decisions/arch.md§the document screen s names section and its"
+        },
+        {
+          "subject": "ai-runs counts usage on the store's clock —",
+          "line": 57,
+          "key": "process/decisions/arch.md§ai runs counts usage on the store s"
         }
       ]
     },
@@ -517,6 +522,22 @@
           "subject": "agent-worker's checks of later modules",
           "line": 1,
           "key": "agent-worker's checks of later modules"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/ai-runs-counts-usage-on-the-store-s-clock.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 1116,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "ai-runs counts usage on the store's clock",
+          "line": 1,
+          "key": "ai-runs counts usage on the store's clock"
         }
       ]
     },
