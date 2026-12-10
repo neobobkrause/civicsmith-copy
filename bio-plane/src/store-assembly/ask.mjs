@@ -845,6 +845,6 @@ export function assembleRecords(ctx, { kind, matter = null, action = null, reply
     }
     return { ok: true, records: { record: { plan: said(m.plan) ? plan : null, actions, correspondence, findings } } };
   } catch (e) {
-    return { ok: false, reason: "UNDETERMINED", detail: word("ai.draft.recordsunread"), cause: String((isObject(e) && e.message) || e).slice(0, 120) };
+    return { ok: false, reason: "UNDETERMINED", detail: word("ai.draft.recordsunread"), cause: String((e && (typeof e === "object" || typeof e === "function") && "message" in e && e.message) || e).slice(0, 120) };
   }
 }
