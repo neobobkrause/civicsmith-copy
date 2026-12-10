@@ -9,9 +9,15 @@ import { open, main, text, ops, press, last, ok, W, D, DATA_PLANE, PLAN, PLAN_ID
 import { entitieskind as entitiesListing } from "../entities/fixtures.mjs";
 import { dateBeforePhase } from "../action-plans/fixtures.mjs";
 import { seeded, opened, V } from "../action-plans/fixture.mjs";
+/** @import { Page } from "../interface-shell/harness.mjs" */
+/** @import { Element } from "../interface-shell/dom.mjs" */
 
+/** The slot drawn beside the act button `b`. @param {Page} p @param {Element} b */
 const slotOf = (p, b) => p.root().querySelector(`[data-slot="${b.getAttribute("data-ai")}"]`);
+/** The text of each option of the choice `id`, trimmed. @param {Page} p @param {string} id @returns {string[]} */
 const optionTexts = (p, id) => p.doc.getElementById(id).querySelectorAll("option").map((o) => o.textContent.trim());
+/** What `f` answers once it answers something, the page settling between tries; fails naming `what` after 40.
+ *  @template T @param {Page} p @param {() => T} f @param {string} what @returns {Promise<T>} */
 const until = async (p, f, what) => { for (let i = 0; i < 40; i++) { const v = f(); if (v) return v; await p.settle(); } throw new Error("waited for " + what); };
 
 /* ---------- Matter (walk E C2a, C2b; walk C C-M11) ---------- */
@@ -105,22 +111,29 @@ test("R56 (walk E K-words): a date check that cannot be told for want of a day n
   for (const raw of ["opt-1", "p1", "2026-11-30", "2026-12-01"]) assert.ok(!strip.includes(raw), `${raw} is not drawn`);
   // a determined check from action-plans' own fixture carries the day the phase starts: worded by its key, names and dates, no ids
   const f = dateBeforePhase();
+  assert.equal(f.read.ok, true, JSON.stringify(f.read));
   const q = await open(ROUTES.plan, { ...DATA_PLANE, plan: ok(f.read) });
   const starts = f.read.checks.filter((c) => c.check === "date_before_phase");
   assert.ok(starts.length > 0 && starts.every((c) => typeof c.start === "string"));
   const drawn = text(q, main(q).querySelector(".mk-checks2"));
-  for (const c of starts) assert.ok(drawn.includes(W("action-plans.says.regulated_date_falls", { oid: f.read.options.find((o) => o.id === c.option).summary, id: "A", date: D(c.date), start: D(c.start) })));
+  for (const c of starts) {
+    const option = f.read.options.find((o) => o.id === c.option);
+    assert.ok(option && c.date !== undefined && typeof c.start === "string", "the check names a chosen option, its date and the day the phase starts");
+    assert.ok(drawn.includes(W("action-plans.says.regulated_date_falls", { oid: option.summary, id: "A", date: D(c.date), start: D(c.start) })));
+  }
   for (const c of starts) assert.ok(!drawn.includes(c.date) && !drawn.includes(c.start), "no ISO day");
 });
 
 test("R56, R59 (walk E K4; walk C C-M17; DEC-439 K4): an option to an office, the press or an organization with its role or its body empty draws the owner's refusal naming the empty part", async () => {
   const w = seeded();
   opened(w, [w.SI, w.S1]);
+  /** The real `optionAdd` of an option to `addressee`. @param {unknown} addressee */
   const refusal = (addressee) => w.ap.optionAdd({ plan: w.PL, summary: "Tell the story", category: "awareness", subjects: [w.S1], addressee, author: V("bob"), viewer: V("bob") });
   const cases = [{ state: "named", kind: "press", role: "", organisation: "" }, { state: "named", kind: "press", role: "Reporter", organisation: "" },
     { state: "named", kind: "office", role: "", body: "Office of the City Clerk" }];
   for (const [i, addressee] of cases.entries()) {
     const real = refusal(addressee);
+    assert.equal(real.ok, false, JSON.stringify(real));
     assert.equal(real.reason, "ADDRESSEE_INCOMPLETE");
     const p = await open(ROUTES.plan, { ...DATA_PLANE, optionadd: ok(real) });
     const kind = addressee.kind;
@@ -217,13 +230,16 @@ test("R56 (walk E H1): a request offers the team's named offices again, picked b
   const bare = await actionWorld();
   const q = await openIn(bare.world, bare.me, `/app/request/${bare.project}`);
   assert.ok(text(q).includes(W("screen.request.nooffice")));
-  assert.ok(entitiesListing({ kind: "office" }).entities.length > 0);
+  const offices = entitiesListing({ kind: "office" });
+  assert.equal(offices.ok, true, JSON.stringify(offices));
+  assert.ok(offices.entities.length > 0);
 });
 
 /* ---------- The action page (walk E K12) ---------- */
 
 test("R56 (walk E K12): 'Waiting on' is drawn only while the action is neither resolved nor abandoned, whatever the plane says is owed", async () => {
   const [before, after] = W("screen.action.waiting", { office: "@@" }).split("@@");
+  /** Whether the page draws "Waiting on" for an action in `state`, a reply `owed` or not. @param {string} state @param {boolean} [owed] @returns {Promise<boolean>} */
   const waiting = async (state, owed = true) => {
     const p = await open(ROUTES.action, { ...DATA_PLANE, action: ok({ ...ACTION, current_state: state, reply_owed: { owed, history: [] } }) });
     return text(p).includes(before) && text(p).includes(after);

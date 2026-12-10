@@ -5,21 +5,30 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { main, text, ops, press, last, ok, W, D, button } from "./page.mjs";
 import { realWorld, realPlane, realProfiles, profilesOf, open, until, V } from "./real.mjs";
+import { Entities } from "../../../src/entities/index.mjs";
+/** @import { Page, PlaneEntry } from "../interface-shell/harness.mjs" */
+/** @import { WordVars } from "../../../src/setup-words/index.mjs" */
 
 const OGIS = "Office of Government Information Services";
 const FED = "5 U.S.C. § 552";
+/** Asserts the page draws the word `key` (with `vars`). @param {Page} p @param {string} key @param {WordVars} [vars] */
 const said = (p, key, vars) => assert.ok(text(p).includes(W(key, vars)), key);
 
+/** The laws the started request offers to pick, each by its drawn text. @param {Page} q @returns {string[]} */
 const lawsPick = (q) => q.doc.getElementById("req-law").querySelectorAll("option").map((o) => o.textContent.trim());
 /* The walker's path, by the member's own presses. `profiles` is the op that answers the place's facts: the real `instance-setup` or, while
    its `profiles()` omits the laws (instance-setup R12, INSTANCE-SETUP #27), `jurisdictions.combine`'s view in its place. */
+/** @param {PlaneEntry} profiles @returns {Promise<void>} */
 async function walk(profiles) {
   const x = realWorld();
   // R56 (walk E H1): the team's named offices are offered again, so the world's own seeded office would be; the walker's team holds none
   x.w.st.sql.exec(`DELETE FROM entities WHERE kind = 'office'`);
   // R57: the office she names is a post in a body the team holds (a body is registered by an administrator, never by a member naming an office)
   const BODY = "National Archives";
-  const bodyId = x.ents.createEntity({ kind: "body", label: BODY, note: "the agency the office is in", declaredBy: V("olive") }).entity_id;
+  assert.ok(x.ents instanceof Entities, "the world's registry is the real entities");
+  const agency = x.ents.createEntity({ kind: "body", label: BODY, note: "the agency the office is in", declaredBy: V("olive") });
+  assert.equal(agency.ok, true, JSON.stringify(agency));
+  const bodyId = agency.entity_id;
   const plane = realPlane(x, V("olive"), { peopledirectory: ok({ rows: [{ entity: bodyId, kind: "body", name: BODY }], truncated: false }), profiles,
     list: ok({ bundles: [{ bundle_id: x.proj, object_type: "project", title: "Parks" }], limit: 500, cursor: null, total: 1 }) });
   const p = await open(`/app/request/${x.proj}`, plane);
@@ -28,6 +37,7 @@ async function walk(profiles) {
   await until(p, () => p.doc.getElementById("req-noff-name"), "the fold that names an office");
   said(p, "screen.request.nooffice");
   // she names the office herself: the agency alone, where requests go, the federal law (a name with no comma, drawn once)
+  /** The laws the office fold offers, each by its drawn text. @param {Page} q @returns {string[]} */
   const lawsIn = (q) => q.doc.getElementById("req-noff-law").querySelectorAll("option").map((o) => o.textContent.trim());
   const at = lawsIn(p).findIndex((t) => t.includes(FED));
   assert.ok(at >= 0, "the federal law is among the profile's records laws");
@@ -51,7 +61,9 @@ async function walk(profiles) {
   const lawAt = lawsPick(p).findIndex((t) => t.includes(FED));
   await press(p, "actionlaws", { values: { "req-law": String(lawAt) }, reason: "federal" });
   assert.deepEqual(last(p, "actionlaws").body, { target: ACTN, laws: [{ level: "federal", citation: FED }] });
-  assert.deepEqual(x.actions.actionRead({ id: ACTN, viewer: V("olive") }).governing_laws.laws, [{ level: "federal", citation: FED }], "stored");
+  const read = x.actions.actionRead({ id: ACTN, viewer: V("olive") });
+  assert.equal(read.ok, true, JSON.stringify(read));
+  assert.deepEqual(read.governing_laws.laws, [{ level: "federal", citation: FED }], "stored");
   // the text: a plain request prepares although the period, form and cost boxes are filled (the text names no blank for them)
   const boxes = { "req-from": "2024-01-01", "req-to": "2024-12-31", "req-form": "pdf", "req-cost": "$25" };
   await press(p, "communicationprepare", { values: { ...boxes, "send-text-0": "Please send me the records of how the Archives handled federal records requests in 2024." }, reason: "ready" });
