@@ -9,9 +9,12 @@ import { read } from "../../../src/reading-pipeline/index.mjs";
 import { visibleTextOfHtml, visibleTextOfHtmlYielding, HTML_STRETCH } from "../../../src/reading-pipeline/html.mjs";
 import { visibleTextOfHtmlOld } from "./html-oracle.mjs";
 import { bucket, evidenceStore, hold, doc } from "./fixture.mjs";
+/** @import { HtmlStats } from '../../../src/reading-pipeline/html.mjs' */
 
 const FIXTURES = ["acgov-org-home.html", "justice-gov-home.html", "nps-gov-grca-index.htm", "nps-gov-yose-index.htm"];
+/** @type {(f: string) => string} */
 const fixture = (f) => readFileSync(new URL(`./fixtures/${f}`, import.meta.url), "utf8");
+/** @type {(h: string) => number} */
 const tags = (h) => (h.match(/</g) || []).length;
 
 test("R51 R32 (control): a captured page with no table or link list gives the very text the pass before R51 gave, byte for byte", () => {
@@ -21,6 +24,7 @@ test("R51 R32 (control): a captured page with no table or link list gives the ve
 });
 
 test("R51 (G131f, DOCS H4): closed nested div to depth 2,000, 4,000 and 8,000, 16,000 unclosed p and 20,000 unbalanced div titles are walked in a count of tokens linear in the page, the stretch between yields bounded", async () => {
+  /** @type {{[name: string]: string}} */
   const shapes = {
     "div 2000": "<div>".repeat(2000) + "deep text here" + "</div>".repeat(2000),
     "div 4000": "<div>".repeat(4000) + "deep text here" + "</div>".repeat(4000),
@@ -30,10 +34,11 @@ test("R51 (G131f, DOCS H4): closed nested div to depth 2,000, 4,000 and 8,000, 1
     "main named 3000": "<main>" + '<div class="footer">'.repeat(3000) + "x" + "</div>".repeat(3000) + "</main>",
   };
   for (const [name, html] of Object.entries(shapes)) {
+    /** @type {HtmlStats} */
     const stats = {};
     const text = await visibleTextOfHtmlYielding(html, { yieldNow: async () => {}, stats });
-    assert.ok(stats.total <= 20 * tags(html) + 64, `${name}: ${stats.total} tokens walked of ${tags(html)} tags`);
-    assert.ok(stats.longest <= HTML_STRETCH + 1, `${name}: the longest stretch ${stats.longest}`);
+    assert.ok(Number(stats.total) <= 20 * tags(html) + 64, `${name}: ${stats.total} tokens walked of ${tags(html)} tags`);
+    assert.ok(Number(stats.longest) <= HTML_STRETCH + 1, `${name}: the longest stretch ${stats.longest}`);
     if (name.startsWith("div")) assert.match(text, /deep text here/);
     if (name === "p 16000") assert.equal(text.split("word").length - 1, 16000);
   }
@@ -42,10 +47,11 @@ test("R51 (G131f, DOCS H4): closed nested div to depth 2,000, 4,000 and 8,000, 1
 test("R51 (G131f, DOCS H4): the yielding pass gives the turn back every stretch, and its text is the sync pass's", async () => {
   const html = "<div><p>alpha</p>".repeat(60000) + "</div>".repeat(60000);
   let yields = 0;
+  /** @type {HtmlStats} */
   const stats = {};
   const text = await visibleTextOfHtmlYielding(html, { yieldNow: async () => { yields++; }, stats, stretch: 5000 });
-  assert.ok(yields >= stats.total / 5000 - 2, `${yields} yields for ${stats.total} tokens`);
-  assert.ok(stats.longest <= 5001, `longest ${stats.longest}`);
+  assert.ok(yields >= Number(stats.total) / 5000 - 2, `${yields} yields for ${stats.total} tokens`);
+  assert.ok(Number(stats.longest) <= 5001, `longest ${stats.longest}`);
   assert.equal(text, visibleTextOfHtml(html));
 });
 
@@ -65,11 +71,14 @@ test("R51 R35 R15 (G131f, SHEET D02): a 500 x 20 table keeps its rows and column
   const b = bucket();
   const d = await hold(b, html);
   const out = await read(doc({ digest: d, bytes: Buffer.byteLength(html), ct: "text/html", format: "html", fromText: true }), { evidence: evidenceStore(b), env: {}, storeName: "bio", unitsBudget: Infinity });
+  assert.ok(out.text_units);
   const units = out.text_units.map((u) => u.text);
   assert.equal(units.length, 502, "Before., 500 rows, After.");
   assert.equal(units[1], Array.from({ length: 20 }, (_, c) => `r0c${c}`).join("\t"));
   assert.equal(units[8], Array.from({ length: 20 }, (_, c) => (c === 3 ? "" : `r7c${c}`)).join("\t"), "the empty cell keeps its column");
+  assert.ok(units[500] !== undefined);
   assert.equal(units[500].split("\t").at(-1), "r499c19", "the last cell of the last row");
+  assert.ok(out.reading);
   assert.equal(out.reading.words_total, 2 + 500 * 20 - 1);
 });
 
@@ -84,10 +93,14 @@ test("R51 R40 (G131h, DOCS H2): the pieces of a 6 MB page of 90,000 paragraphs r
   const other = await hold(b, "<html><body><p>Another page entirely, of a few words.</p></body></html>");
   const otherDoc = doc({ digest: other, bytes: 80, ct: "text/html", format: "html", fromText: true });
   const whole = await read(document, { evidence: evidenceStore(b), env: {}, storeName: "bio", unitsBudget: Infinity });
+  assert.ok(whole.text_units);
   const wholeUnits = whole.text_units.map((u) => [u.extent.para, u.seq, u.text]);
   for (const restartAt of [null, 3]) {
     b.served = 0;
-    let cursor = null, n = 0;
+    /** @type {string | null | undefined} */
+    let cursor = null;
+    let n = 0;
+    /** @type {[unknown, number, string][]} */
     const got = [];
     for (; n < 400; n++) {
       if (restartAt === n) await read(otherDoc, { evidence: evidenceStore(b), env: {}, storeName: "bio", cursor: null, unitsBudget: 1 << 20 });   /* another page replaces the held one */
@@ -98,13 +111,16 @@ test("R51 R40 (G131h, DOCS H2): the pieces of a 6 MB page of 90,000 paragraphs r
     }
     assert.ok(n > 8, `${n + 1} pieces`);
     assert.deepEqual(got, wholeUnits, "the pieces are the whole's units, each once, in order");
-    assert.ok(got.at(-1)[2].includes("ENDMARKER"), "the last line is read");
+    const last = got.at(-1);
+    assert.ok(last);
+    assert.ok(last[2].includes("ENDMARKER"), "the last line is read");
     const limit = restartAt === null ? 2 * size : 3 * size;
     assert.ok(b.served <= (restartAt === null ? 1.2 * size : limit), `${b.served} bytes served for a ${size} B page${restartAt === null ? "" : " (a restart re-reads once)"}`);
   }
 });
 
 /* R51 (fix round 10, cause 18b; walk C8): a block inside a table cell (a p, a div, a list item) does not end the row */
+/** @type {(html: string) => Promise<string[]>} */
 const unitsOfHtml = async (html) => {
   const b = bucket();
   const d = await hold(b, html);
@@ -128,6 +144,7 @@ test("R51 R35 (cause 18b; walk C8): a 500 x 20 table whose cells hold a p reads 
   const units = await unitsOfHtml(`<html><body><p>Before.</p><table>${rows.join("")}</table><p>After.</p></body></html>`);
   assert.equal(units.length, 502, "Before., 500 rows, After.");
   assert.equal(units[1], Array.from({ length: 20 }, (_, c) => `r0c${c}`).join("\t"));
+  assert.ok(units[500] !== undefined);
   assert.equal(units[500].split("\t").at(-1), "r499c19");
 });
 

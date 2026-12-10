@@ -6,6 +6,7 @@ import "../../sandbox.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { collectOwnerRows, fieldMismatches } from "../interface-shell/harness.mjs";
+/** @import { PageRequest } from "../interface-shell/harness.mjs" */
 import { storeWorld } from "../store-request/fixtures.mjs";
 import { hex, instant, resultOf } from "../store-request/door.mjs";
 import { open as openRaw, refused, text, press as pressRaw, beside, last, main, word, hasWord, dmy, withScreens, settle, screen } from "./page.mjs";
@@ -248,9 +249,9 @@ test("R58: Snooze sends queuesnooze once for each distinct case among the chosen
   const address = "https://records.example.org/minutes-nocase.html";
   w.script(address, async () => new Response("<html><head><title>Minutes</title></head><body><p>The council met.</p></body></html>", { status: 200, headers: { "content-type": "text/html" } }));
   await rosa.act("capturerequest", { body: { address, target: question.id } });
-  await w.door({ url: "/api/?op=capturerequestdrain", init: { method: "POST", headers: { "content-type": "application/json" }, body: "{}" } }, { token: w.env.DAEMON_TOKEN });
+  await w.door({ url: "/api/?op=capturerequestdrain", init: { method: "POST", headers: { "content-type": "application/json" }, body: "{}" } }, { token: String(w.env.DAEMON_TOKEN) });
   await w.tick(120_000);
-  await w.door({ url: "/api/?op=taskdrain", init: { method: "POST", headers: { "content-type": "application/json" }, body: "{}" } }, { token: w.env.ADMIN_TOKEN });
+  await w.door({ url: "/api/?op=taskdrain", init: { method: "POST", headers: { "content-type": "application/json" }, body: "{}" } }, { token: String(w.env.ADMIN_TOKEN) });
   const items = await itemsOf(rosa);
   const todo = items.filter((i) => i.kind === "check-requested"), f1 = findingOf(items, q1), t3 = items.find((i) => i.kind === "authority-undetermined");
   assert.equal(todo.length, 2);
@@ -283,7 +284,7 @@ async function undetermined(w, rosa, project, n) {
     w.script(address, async () => new Response(`<html><head><title>Minutes ${i}</title></head><body><p>The council met.</p></body></html>`, { status: 200, headers: { "content-type": "text/html" } }));
     await rosa.act("capturerequest", { body: { address, target: q.id } });
   }
-  await w.door({ url: "/api/?op=capturerequestdrain", init: { method: "POST", headers: { "content-type": "application/json" }, body: "{}" } }, { token: w.env.DAEMON_TOKEN });
+  await w.door({ url: "/api/?op=capturerequestdrain", init: { method: "POST", headers: { "content-type": "application/json" }, body: "{}" } }, { token: String(w.env.DAEMON_TOKEN) });
   await w.tick(120_000);
   return (await rosa.read("tasks")).tasks;
 }
@@ -455,9 +456,13 @@ test("R61: the set-aside findings are listed on the answered page with the decis
   await press(p, "proposedispose", { nth: 0, reason: "enough" });
   assert.deepEqual(last(p, "proposedispose").body, { key: "prog::stage", definitionVersion: 3, to: "dismissed", reason: "enough" });
   // R70: control: the old spelling fails the guard over the owner's declaration.
-  const declared = collectOwnerRows().proposedispose;
-  assert.deepEqual(fieldMismatches({ query: {}, body: { key: "k", definition_version: 3, to: "dismissed", reason: "r" } }, declared).map((m) => m.field), ["definition_version"]);
-  assert.deepEqual(fieldMismatches({ query: {}, body: { key: "k", definitionVersion: 3, to: "dismissed", reason: "r" } }, declared), []);
+  const owners = collectOwnerRows().proposedispose;
+  assert.ok(owners && owners.fields, "its owner declares proposedispose's fields");
+  const declared = { ...owners, fields: owners.fields };
+  /** @param {{[field: string]: string | number}} body the act's body @returns {PageRequest} a page's request for the act, with that body and no query */
+  const asked = (body) => ({ url: "/api/?op=proposedispose", op: "proposedispose", at: 0, query: {}, init: {}, headers: {}, body, method: "POST" });
+  assert.deepEqual(fieldMismatches(asked({ key: "k", definition_version: 3, to: "dismissed", reason: "r" }), declared).map((m) => m.field), ["definition_version"]);
+  assert.deepEqual(fieldMismatches(asked({ key: "k", definitionVersion: 3, to: "dismissed", reason: "r" }), declared), []);
 });
 
 test("R61: Dismiss on a deferred finding of a project, as the real store lists it (its row carries a `project::finding` key), sends the project and the finding and the store sets it aside", timeout, async () => {

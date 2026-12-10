@@ -8,11 +8,14 @@ import { bucket, evidenceStore, hold, doc } from "./fixture.mjs";
 
 test("R37 R53 R24: the published fixture storeFailedTransient is a failed reading, transient, no units, from the module's real read", async () => {
   const out = await storeFailedTransient();
+  assert.ok(out.reading);
   assert.equal(out.reading.found, false);
   assert.equal(out.reading.failure, "transient", "a store that failed is tried again, never the document's own");
   assert.equal(out.text_units, undefined);
+  assert.ok(out.counters);
   assert.equal(out.counters.failed, 1);
   assert.equal(out.next, null);
+  assert.ok(typeof out.reading.basis === "string");
   assert.match(out.reading.basis, /evidence store/);
 });
 
@@ -21,6 +24,8 @@ test("R37 R53 R24: control: the same capture over a store that answers is read, 
   const b = bucket();
   const d = await hold(b, text);
   const out = await read(doc({ digest: d, bytes: text.length, ct: "text/plain", format: "undetermined", fromText: true }), { evidence: evidenceStore(b), env: {}, storeName: "bio" });
+  assert.ok(out.reading);
   assert.notEqual(out.reading.failure, "transient");
+  assert.ok(out.text_units);
   assert.ok(out.text_units.length > 0);
 });
