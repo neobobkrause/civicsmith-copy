@@ -22,15 +22,10 @@
 /* The page holds each function below as its own text, so no value is declared at this module's scope: R34's fact path and zones
    are written inside each function that uses them (S-1). */
 
-/** @import { Screen, Read, Identity, Boot, Me, Fragment, Fills, Profiles, Tool, Catalogue, Hosting, Choices, ChoiceOption, Ui, Kit, View, Reads } from "./index.mjs" */
-
-/** @type {Screen} */
 export const setup = {
   id: "setup",
 
-  /** @param {View} view @returns {Reads} */
   reads(view) {
-    /** @type {Me} */
     const me = view.me || {};
     // the team's short name (or its name) for the head, public as `groupidentity` is
     if (!me.session) return { boot: { op: "bootstrap" }, identity: { op: "groupidentity" } };
@@ -64,16 +59,11 @@ export const setup = {
     const ZONES = ["America/Los_Angeles", "America/Denver", "America/Phoenix", "America/Chicago", "America/New_York", "America/Anchorage", "Pacific/Honolulu"];
     const ui = view.ui || {};
     const data = view.data || {};
-    /** @template T @param {Read<T> | undefined} r @returns {T | null} */
     const ok = (r) => (r && r.state === "ok" ? r.value : null);
-    /** @type {Me} */
     const me = view.me || {};
     const signed = !!me.session;
-    /** @type {Boot} */
     const boot = ok(data.boot) || {};
-    /** @type {Fragment} */
     const fragment = view.fragment || {};
-    /** @type {Identity} */
     const id = ok(data.identity) || {};
     const named = typeof id.display_name === "string" && id.display_name.trim() ? id.display_name.trim() : "";
     /** @param {string} key */
@@ -94,7 +84,7 @@ export const setup = {
       return `<details class="mk-details" id="hosting-control"><summary>${W("screen.hosting.heading")}</summary>${p.join("")}<p>${W("screen.hosting.guide")}</p></details>`;
     };
     // a choice (`.cs-choice`): radios `<name>-<i>`, each its words and its help (an explanation behind either)
-    /** @param {string} name @param {string} legendKey @param {{value: string, key: string, tip?: string, helpKey?: string}[]} options @param {string | null} chosen */
+    /** @param {string} name @param {string} legendKey @param {string | null} chosen */
     const pick = (name, legendKey, options, chosen) => `<fieldset class="cs-choice" id="${name}"><legend>${W(legendKey)}</legend>`
       + options.map((x, i) => `<label><input type="radio" name="${name}" id="${name}-${i}" value="${E(x.value)}"${x.value === chosen ? " checked" : ""}>`
         + `<span class="t">${x.tip && !x.helpKey ? term(W(x.key), x.tip) : W(x.key)}</span>`
@@ -131,7 +121,6 @@ export const setup = {
       const name = segs.at(-1) || "", folder = segs.length > 1 ? segs[0] : "";
       const text = wk ? (typeof wk.body === "string" ? wk.body : JSON.stringify(wk.body, null, 2)) + "\n" : "";
       const address = wk && claim.domain ? "https://" + claim.domain + wk.path : "";
-      /** @type {[string, (Fills | "" | undefined)?][]} */
       const allSteps = [["step1"], ["step2", folder && { folder: { html: `<code>${E(folder)}</code>` } }], ["step3"], ["step4", address && { address: { html: `<code>${E(address)}</code>` } }], ["step5"]];
       const steps = allSteps.filter(([k, fills]) => (k !== "step2" && k !== "step4") || fills);
       const verdict = claim.latest && typeof claim.latest.verdict === "string" ? claim.latest.verdict : "";
@@ -145,13 +134,11 @@ export const setup = {
         + `<details class="mk-details"><summary>${W(F + "refused.summary")}</summary><div>${["malformed", "absent", "mismatched", "undetermined", "notadmin"].map(gap).join("")}</div></details></details>`;
     };
     // R30: who recorded the hosting account: the setup or the system have their own words; a member is drawn as before
-    /** @param {string | undefined} by */
     const recordedBy = (by) => {
       if (typeof by !== "string" || !by) return "member";
       const who = by.replace(/^member:/, "");
       return who === "" || who === "admin" || who === "bootstrap" || who === "setup" ? "setup" : /^(token|class|daemon|system|seed|session|accelerator|sweep)/.test(who) ? "system" : "member";
     };
-    /** @param {{holders?: string, recorded_by?: string, at: string}} cur */
     const hostingNow = (cur) => {
       const by = recordedBy(cur.recorded_by);
       return by === "member" ? W(S + "hosting.now", { holders: String(cur.holders || "") })
@@ -216,39 +203,29 @@ export const setup = {
     }
 
     // ---- signed in, the founder: the parts ----
-    /** @type {Profiles} */
     const profiles = ok(data.profiles) || {};
     const active = Array.isArray(profiles.profiles) ? profiles.profiles : [];
     const choices = Array.isArray(profiles.choices) ? profiles.choices : [];
-    /** @type {{name?: string}} */
     const placeWanted = ok(data.place) || {};
     const wanted = placeWanted.name || "";
     const officesRead = ok(data.offices);
     const offices = officesRead && Array.isArray(officesRead.entities) ? officesRead.entities : [];
-    /** @type {{on?: boolean, reason?: string}} */
     const keep = ok(data.keepaway) || {};
-    /** @type {{held?: boolean, on?: boolean}} */
     const gk = ok(data.groupkey) || {};
-    /** @type {{choice?: string | null}} */
     const court = ok(data.court) || {};
-    /** @type {Hosting} */
     const host = ok(data.hosting) || {};
     const toolsRead = ok(data.tools);
     const tools = toolsRead && Array.isArray(toolsRead.tools) ? toolsRead.tools : [];
     const membersRead = ok(data.members);
     const members = membersRead && Array.isArray(membersRead.members) ? membersRead.members : null;
     // a tool is named by its provider's display name (vendor and product, from the catalogue read), never by its id
-    /** @type {Catalogue} */
     const cat = ok(data.catalogue) || {};
-    /** @type {Tool[]} */
     const none = [];
     const providers = none.concat(cat.offered || [], cat.held || [], cat.refused || []).filter((x) => x && x.provider_id);
-    /** @param {Tool} x */
     const nameOf = (x) => { const c = x && (x.vendor || x.product ? x : providers.find((k) => k.provider_id === x.provider_id)); return c && (c.vendor || c.product) ? [c.vendor, c.product].filter(Boolean).join(" · ") : ""; };
     // R22: each part's state from its own read; a read that does not answer leaves it optional, never done
-    /** @template T @param {Read<T> | undefined} r */
     const answered = (r) => !!r && (r.state === "ok" || r.state === "empty");
-    /** @template T @param {Read<T> | undefined} r @param {() => boolean} test */
+    /** @param {() => boolean} test */
     const done = (r, test) => (answered(r) && test() ? "done" : "optional");
     const states = {
       group: done(data.identity, () => !!named),
@@ -260,9 +237,8 @@ export const setup = {
       admins: members ? (members.some((m) => m && m.role === "admin" && m.founder !== true && m.status !== "removed") ? "done" : "optional") : "optional",
     };
     // the choices as the page last drew them, and as the member has changed them since (watched below)
-    /** @type {Choices} */
     const chosen = ui.choices || {};
-    /** @type {Choices} */
+    /** @type {{[name: string]: string}} */
     const shown = {};
     /** @param {string} name @param {string} fallback @returns {string} */
     const choice = (name, fallback) => { const c = chosen[name]; return (shown[name] = Object.hasOwn(chosen, name) && c !== undefined ? c : fallback); };
@@ -312,8 +288,7 @@ export const setup = {
       const cur = String(gov ? gov.value : ZONES[0]);
       /** @type {{[name: string]: string}} */
       const entities = { amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" };
-      /** @type {ChoiceOption[]} */
-      const options = [...ZONES.map(/** @returns {ChoiceOption} */ (x) => [x, "label.timezones." + x]), ...(ZONES.includes(cur) ? [] : [{ value: cur, text: String(zoneName(cur)).replace(/&(amp|lt|gt|quot|#39);/g, (m, /** @type {string} */ e) => String(entities[e])) }])];
+      const options = [...ZONES.map((x) => [x, "label.timezones." + x]), ...(ZONES.includes(cur) ? [] : [{ value: cur, text: String(zoneName(cur)).replace(/&(amp|lt|gt|quot|#39);/g, (m, /** @type {string} */ e) => String(entities[e])) }])];
       return head + cs.choice("su-zone", "screen.group.timezone", options, { value: cur })
         + cs.field("su-zone-how", "screen.group.timezone.how", { autocomplete: "off" })
         + cs.field("su-zone-src", "screen.group.timezone.source", { help: "screen.group.timezone.source.help", autocomplete: "off" })
@@ -388,7 +363,6 @@ export const setup = {
       const ns = sc.no_signatures && typeof sc.no_signatures === "object" ? sc.no_signatures : null;
       if (!ns) return sc.scanner && (sc.scanner.unreachable === true || sc.scanner.bound === false) ? "" : `<p class="mk-note" data-state="scanner">${W(S + "security.scanner")}</p>`;
       // the key's word where the list holds it and every fill is answered; else the answer's own words
-      /** @param {string | undefined} key @param {string | undefined} words @param {Fills} fills */
       const said1 = (key, words, fills) => { const t = typeof key === "string" ? String(W(key, fills)) : ""; return t && t !== E(key) && !/\{\w+\}/.test(t) ? t : typeof words === "string" ? E(words) : ""; };
       const status = /^REFUSED:[^:]*:(\d{3})$/.exec(String(ns.reason || ""));
       const first = said1(ns.key, ns.words, ns.since ? { date: { html: cs.date(ns.since) } } : {});
@@ -432,9 +406,7 @@ export const setup = {
     ui.shown = shown;
     if (!ui.watching) {
       ui.watching = true;
-      /** @param {Kit} c @param {View} v */
       const watch = (c, v) => {
-        /** @type {Ui} */
         const u = v.ui || {};
         if (!u.watching) return;
         /** @param {string} n @param {string[]} values @returns {string | null} */
@@ -445,14 +417,11 @@ export const setup = {
         if (typeof sel === "string" && sel) now["su-pick"] = sel;
         /** @type {{[name: string]: string}} */
         const owner = { "su-site": "group", "su-ai": "assistant", "su-pay": "assistant", "su-pick": "places" };
-        /** @type {Choices} */
         const seen = u.shown || {};
         /** @type {string | null | undefined} */
         let moved = null;
-        /** @type {Choices} */
         const next = { ...(u.choices || {}) };
         for (const [n, val] of Object.entries(now)) if (val !== null && Object.hasOwn(seen, n) && seen[n] !== val) { next[n] = val; moved = owner[n]; }
-        /** @type {{[part: string]: boolean}} */
         const skipped = { ...(u.skipped || {}) };
         let skips = false;
         for (const k of ["group", "places", "offices", "assistant", "court", "security", "admins"]) {

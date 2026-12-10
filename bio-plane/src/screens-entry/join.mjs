@@ -7,21 +7,14 @@
    the welcome wizard's join steps counted (screens-wizards R7). The invitation, the link and the password travel only
    in request bodies (R8). Self-contained (interface-shell R21). */
 
-/** @import { Screen, Read, Identity, Reads, Kit, View } from "./index.mjs" */
-
-/** @type {Screen} */
 export const join = {
   id: "join",
 
-  /** @param {View} view @returns {Reads} */
   reads(view) {
     const f = view.fragment || {};
     const ui = view.ui || {};
     const invite = (typeof ui.invite === "string" ? ui.invite : "") || (typeof f.invite === "string" && f.invite ? f.invite : "");
-    /** @type {Reads} */
-    const r = { identity: { op: "groupidentity" }, languages: { op: "grouplanguages" } };
-    if (invite) r.look = { op: "invitelook", body: { invite } };
-    return r;
+    return { identity: { op: "groupidentity" }, languages: { op: "grouplanguages" }, ...(invite ? { look: { op: "invitelook", body: { invite } } } : {}) };
   },
 
   render(cs, view) {
@@ -29,9 +22,7 @@ export const join = {
     const ui = view.ui || {};
     const data = view.data || {};
     const f = view.fragment || {};
-    /** @template T @param {Read<T> | undefined} r @returns {T | null} */
     const ok = (r) => (r && r.state === "ok" ? r.value : null);
-    /** @type {Identity} */
     const id = ok(data.identity) || {};
     // the group's name, or "Your group" while none is set; never its slug (R13's rule, here too)
     const group = typeof id.display_name === "string" && id.display_name.trim() ? id.display_name.trim() : { html: W("screen.entry.group") };
@@ -40,7 +31,6 @@ export const join = {
     const member = `<p class="mk-small">${W(S + "member")} <a href="/app/front" data-nav>${W(S + "member.go")}</a></p>`;
     // state e: a dead link says why it may have stopped; the join link's daily cap is drawn as the design draws it, in its
     // own fold, open whenever drawn (K3742)
-    /** @param {string | true | null | undefined} code */
     const dead = (code) => `<h1 class="t-title">${W(S + "dead")}</h1>` + (code === "JOIN_LINK_DAILY_CAP"
       ? `<details class="mk-details" open data-state="dead"><summary>${W("join.cap.says")}</summary><div class="cs-gap" data-gap="refused"><span>${W("refusal.JOIN_LINK_DAILY_CAP")}</span></div></details>`
       : `<p class="cs-row" data-state="dead">${W(S + "dead.what")}</p>`) + member;
@@ -127,7 +117,6 @@ export const join = {
         // from here on the field is watched as it is typed
         if (!view.ui.watching) {
           view.ui.watching = true;
-          /** @param {Kit} c @param {View} v */
           const watch = (c, v) => {
             if (!v.ui.watching || v.ui.joined || v.ui.dead) return;
             const h = String(c.value("jn-handle") || "").trim().toLowerCase();

@@ -7,13 +7,9 @@
    handle's help is `signin.handle.help`, never a founder hint. R18: a founder signed in with no handle held is taken to
    `setup`, which asks it, before Home. Every function is self-contained (interface-shell R21). */
 
-/** @import { Screen, Read, Identity, Reads } from "./index.mjs" */
-
-/** @type {Screen} */
 export const front = {
   id: "front",
 
-  /** @returns {Reads} */
   reads() {
     return {
       identity: { op: "groupidentity" },
@@ -25,9 +21,7 @@ export const front = {
   render(cs, view) {
     const W = cs.w, E = cs.esc, S = "screen.front.";
     const data = view.data || {};
-    /** @template T @param {Read<T> | undefined} r @returns {T | null} */
     const ok = (r) => (r && r.state === "ok" ? r.value : null);
-    /** @type {Identity} */
     const id = ok(data.identity) || {};
     // R13: the group's name, or "Your group" while none is set; never its slug
     const named = typeof id.display_name === "string" && id.display_name.trim() ? id.display_name.trim() : "";

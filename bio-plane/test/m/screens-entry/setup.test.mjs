@@ -8,8 +8,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { open, served, has, lacks, said, date, all, texts, textOf, actOps, links, word, sentence, unescape, squash, SCREENS, worldOf, act, viaDoor, scannerBinding, SEAL, enrol } from "./kit.mjs";
-/** @import { Opened, HtmlElement, SentRequest, Answered, Answer, Fault, RefusedShown, ShellMe } from "./kit.mjs" */
-/** @import { FieldValue, OpBody, Identity, Hosting, ScanStatus, Boot, Tool } from "../../../src/screens-entry/index.mjs" */
+/** @import { Opened, HtmlElement, SentRequest, Answered, Fault, RefusedShown, FieldValue } from "./kit.mjs" */
 
 const OTP = "otp-sentinel-5d1e";
 const PW = "founder long password";
@@ -62,15 +61,15 @@ const first = (list) => list[0] ?? assert.fail("none found");
 const last = (list) => list.at(-1) ?? assert.fail("none found");
 /** How the plane answered a request. @param {SentRequest | undefined} r @returns {Answered} */
 const answered = (r) => r?.answer ?? assert.fail(`no answer to ${r?.op}`);
-/** What the plane answered a request with (its result). @param {SentRequest | undefined} r @returns {Answer} */
+/** What the plane answered a request with (its result). @param {SentRequest | undefined} r */
 const valueOf = (r) => { const a = answered(r); return a.kind === "ok" ? a.value : assert.fail(`${r?.op} answered ${a.kind}`); };
 /** The code the plane refused a request with (none where it did not refuse). @param {SentRequest | undefined} r @returns {string | undefined} */
 const codeOf = (r) => { const a = answered(r); return a.kind === "refused" ? a.code : undefined; };
-/** A request's body. @param {SentRequest | undefined} r @returns {OpBody} */
+/** A request's body. @param {SentRequest | undefined} r */
 const bodyOf = (r) => (r ?? assert.fail("no request")).body ?? assert.fail(`${r?.op} sent no body`);
 /** The refusal drawn beside the last act. @param {Opened} o @returns {RefusedShown} */
 const refusedOf = (o) => o.refused ?? assert.fail("nothing refused");
-/** Who the shell reads as signed in. @param {Opened} o @returns {ShellMe} */
+/** Who the shell reads as signed in. @param {Opened} o */
 const meOf = (o) => o.view.me ?? assert.fail("no one signed in");
 /** A key an answer names; none drawn as empty, as `said` drew a missing key before. @param {string | undefined} key @returns {string} */
 const keyOf = (key) => key ?? "";
@@ -191,7 +190,6 @@ test("R20 the ten codes shown once under setup.codes.once, with 'Copy them' and 
   // shown once: the screen opened again holds them in no state of its own, and the act that issues them is not offered
   // once she holds codes (the plane says so: recoverycodesstate)
   const again = await open("setup", { world: o.world, as: o.as });
-  /** @type {Answer & {held?: boolean}} */
   const state = valueOf(again.requests.find((r) => r.op === "recoverycodesstate"));
   assert.equal(state.held, true);
   assert.ok(!again.drawn().includes(first(CODES)));
@@ -289,7 +287,7 @@ test("R19 a member, or an administrator who is not the founder, opening setup se
     const o = await open("setup", { world: f.world, as: who, session: { state: "live", handle } });
     const me = meOf(o);
     assert.equal(me.rootOfTrust, false);
-    // the shell's whoami as the plane answers it: the stand-in's `ShellMe` states no `administer`
+    // the shell's whoami as the plane answers it: its kind is store-request's, unstated here
     assert.equal("administer" in me ? me.administer : undefined, handle === "dev");
     assert.deepEqual(o.requests, [], "nothing is read");
     has(o, "setup.member.heading"); has(o, "setup.member.sub"); has(o, "setup.member.home");
@@ -305,7 +303,6 @@ test("R19 a member, or an administrator who is not the founder, opening setup se
   await world.claim({ password: PW, handle: HANDLE });
   const login = (await viaDoor(world, "login", { body: { handle: HANDLE, password: PW, device: "own" } })).json.result;
   const before = await open("setup", { world, as: { token: login.token } });
-  /** @type {Answer & {held?: boolean}} */
   const state = valueOf(before.requests.find((r) => r.op === "recoverycodesstate"));
   assert.equal(state.held, false);
   assert.ok(actOps(before.tree).includes("recoverycodesissue"));
@@ -361,16 +358,15 @@ test("R6 after the claim every part is the registry's act for it, each drawn onc
 
 test("R6 the real store walked from the claim to Finished: each part sends its act's body", async () => {
   const o = await opened();
-  /** @param {string} op @param {{[id: string]: FieldValue}} values @param {{[name: string]: string}} [data] @returns {Promise<(OpBody | undefined)[]>} */
+  /** @param {string} op @param {{[id: string]: FieldValue}} values @param {{[name: string]: string}} [data] */
   const sent = async (op, values, data = {}) => (await o.press(op, { values, data })).sent.filter((x) => x.op === op).map((x) => x.body);
-  /** @param {string} op @returns {Answer} */
+  /** @param {string} op */
   const answerOf = (op) => valueOf(o.requests.findLast((x) => x.op === op));
   assert.deepEqual(await sent("groupnameset", { "su-name": " River Town Tenants " }), [{ name: "River Town Tenants" }]);
   assert.equal((await viaDoor(o.world, "groupidentity", {}, o.token)).json.result.display_name, "River Town Tenants", "the plane holds the name");
   assert.deepEqual(await sent("groupdomainset", { "su-domain": "walked-team.example" }), [{ domain: "walked-team.example" }]);
   assert.deepEqual(await sent("profilesset", { "su-pick": PLACE }), [{ profiles: [PLACE] }]);
   assert.deepEqual(await sent("officesseed", {}), [{}]);
-  /** @type {Answer & {seeded?: unknown[]}} */
   const seeded = answerOf("officesseed");
   assert.ok((seeded.seeded ?? assert.fail("none seeded")).length > 0, "the plane seeded the place's public offices");
   assert.deepEqual(await sent("entitycreate", { "su-office": "The records office", "su-office-note": "Where the team files its requests" }), [{ kind: "office", label: "The records office", note: "Where the team files its requests" }]);
@@ -453,7 +449,6 @@ test("R6 every part is resumable: what the reads answer is drawn as done, and th
     await act(world, as, "memberadd", { body: { memberId: "dev", cover: "Dev", role: "admin" } });
   } });
   has(o, "screen.setup.name.now", { name: "River Town" }); has(o, "screen.setup.domain.verified", { domain: "resumed-team.example" });
-  /** @type {Answer & Hosting} */
   const hosting = valueOf(o.requests.findLast((r) => r.op === "hostingaccess"));
   has(o, "screen.setup.court.now.tell"); has(o, "screen.group.hosting.now.setup", { date: { html: date((hosting.current ?? assert.fail("no hosting record")).at) } });
   assert.ok(o.text.includes("The treasurer"), "who holds the hosting account");
@@ -508,7 +503,6 @@ test("R22 before the claim only part 1, 'Make it yours', is open; the seven part
   // the act as the design names it
   assert.equal(first(all(o.tree, (e) => e.attrs["data-act"] === "claim")).children.map((c) => c.text).join(""), word("screen.setup.claim.button"));
   // the head names the short name (the team's, as the plane answers it) until the team is named
-  /** @type {Answer & Identity} */
   const identity = valueOf(o.requests.find((r) => r.op === "groupidentity"));
   const slug = identity.group;
   assert.deepEqual(all(o.tree, (e) => e.attrs.class === "muted").map((e) => e.children.map((c) => c.text).join("")), [slug]);
@@ -538,7 +532,6 @@ test("R22 just claimed: screen.setup.after heads the parts, each with its number
 
 test("R22 a saved name draws screen.setup.name.now with the accepted mark beside the field, and the team's name replaces the short name in the head; its help explains what changes", async () => {
   const o = await claimed();
-  /** @type {Answer & Identity} */
   const identity = valueOf(o.requests.find((r) => r.op === "groupidentity"));
   const slug = identity.group;
   assert.deepEqual(all(o.tree, (e) => e.attrs.class === "muted").map((e) => e.children.map((c) => c.text).join("")), [slug], "the short name until named");
@@ -788,7 +781,6 @@ test("R6 a security tool is drawn by its vendor and product from the catalogue r
   assert.ok(!o.drawn().includes(String(cat.provider_id)), "the provider's id drawn");
   // control: the catalogue cannot be read, so the held tool is named by nothing the page knows: no id is drawn in its place
   const blind = await open("setup", { world: o.world, as: o.as, table: { securitytoolcatalogue: "none" } });
-  /** @type {Answer & {tools?: Tool[]}} */
   const tools = valueOf(blind.requests.find((r) => r.op === "securitytools"));
   assert.equal((tools.tools ?? assert.fail("no tools")).length, 1, "the plane holds the tool");
   assert.ok(!blind.drawn().includes(String(cat.provider_id)), "no id drawn for a tool the catalogue does not name");
@@ -823,7 +815,6 @@ async function withClaim(serve = "none", { env } = {}) {
     if (web) world.script(new RegExp(DOMAIN.replace(/\./g, "\\.")), web);
     claim = await act(world, as, "groupdomainset", { body: { domain: DOMAIN } });
   } });
-  /** @type {Answer & Identity} */
   const identity = valueOf(o.requests.find((r) => r.op === "groupidentity"));
   return { o, domain: DOMAIN, claim: identity.domain_claim };
 }
@@ -865,7 +856,6 @@ test("R26 control: an answer with no file draws the steps without one; no claim 
   o.world.sql.exec("DELETE FROM instance_group");
   await o.readAll(null);
   const fold = first(folds(o));
-  /** @type {Answer & Identity} */
   const identity = valueOf(o.requests.findLast((r) => r.op === "groupidentity"));
   assert.equal((identity.domain_claim ?? assert.fail("no claim")).well_known, null, "the plane gives no file");
   assert.equal(all(fold, (e) => e.tag === "pre").length, 0);
@@ -884,7 +874,6 @@ test("R26 control: an answer with no file draws the steps without one; no claim 
 test("R26 the verifier's refusals are drawn by their words: the claim's latest check beside the act, and each refusal in its fold", async () => {
   for (const verdict of ["absent", "mismatched", "undetermined"]) {
     const { o } = await withClaim(verdict === "undetermined" ? "none" : verdict);
-    /** @type {Answer & Identity} */
     const identity = valueOf(o.requests.find((r) => r.op === "groupidentity"));
     assert.equal(identity.domain_claim?.latest?.verdict, verdict, "the plane's own verdict");
     const key = "screen.domainfile.refused." + verdict;
@@ -895,7 +884,6 @@ test("R26 the verifier's refusals are drawn by their words: the claim's latest c
     assert.deepEqual(gapsOf(inner), verifierWords.map((k) => said(k)));
   }
   const { o: ok } = await withClaim("served");
-  /** @type {Answer & Identity} */
   const identity = valueOf(ok.requests.find((r) => r.op === "groupidentity"));
   assert.equal(identity.domain_claim?.latest?.verdict, "verified");
   assert.equal(gapsOf(first(folds(ok))).length, 5);
@@ -930,7 +918,6 @@ test("R30 where setup shows who recorded hosting access, the setup and the syste
   const records = [["admin", "screen.group.hosting.now.setup"], ["bootstrap", "screen.group.hosting.now.setup"], ["system:seed", "screen.group.hosting.now.system"], ["token:ops", "screen.group.hosting.now.system"]];
   for (const [by, key] of records) {
     const o = await returned({ after: async ({ world, as }) => { if (by === "admin") await act(world, as, "hostingaccessset", { body: { holders, note: null } }); else seed(world, by); } });
-    /** @type {Answer & Hosting} */
     const hosting = valueOf(o.requests.findLast((r) => r.op === "hostingaccess"));
     const at = (hosting.current ?? assert.fail("no hosting record")).at;
     assert.equal((hosting.current ?? assert.fail("no hosting record")).recorded_by, by, "the plane's record");
@@ -944,7 +931,6 @@ test("R30 where setup shows who recorded hosting access, the setup and the syste
     const dev = await enrol(world, as, PW, "dev", { admin: true });
     await act(world, dev, "hostingaccessset", { body: { holders, note: null } });
   } });
-  /** @type {Answer & Hosting} */
   const hosting = valueOf(member.requests.findLast((r) => r.op === "hostingaccess"));
   const cur = hosting.current ?? assert.fail("no hosting record");
   assert.equal(cur.recorded_by, "dev");
@@ -964,7 +950,6 @@ const securityText = (o) => squash(textOf(partOf(o, "security")));
 test("R33 a scanner holding no signatures draws since when and why, from the answer, and not the checked sentence; control: signatures held draw the checked sentence and none of those words", async () => {
   const o = await returned({ env: { FILE_SCANNER: scannerBinding(NOSIG("REFUSED:main.cvd:403")) } });
   assert.ok(o.requests.some((r) => r.op === "scanstatus" && r.header), "the administrator's own read, under her session");
-  /** @type {Answer & ScanStatus} */
   const scan = valueOf(o.requests.find((r) => r.op === "scanstatus"));
   const ns = scan.no_signatures ?? assert.fail("signatures held");
   assert.equal(ns.since, "2026-10-15T03:00:00.000Z", "the plane's own date");
@@ -975,7 +960,6 @@ test("R33 a scanner holding no signatures draws since when and why, from the ans
   assert.ok(!o.drawn().includes("REFUSED:main.cvd"), "never the scanner's own code");
   // the date and the reason follow the answer
   const other = await returned({ env: { FILE_SCANNER: scannerBinding(NOSIG("ENOTFOUND", "2026-09-02T00:00:00Z")) } });
-  /** @type {Answer & ScanStatus} */
   const scan2 = valueOf(other.requests.find((r) => r.op === "scanstatus"));
   const ns2 = scan2.no_signatures ?? assert.fail("signatures held");
   const t2 = securityText(other);
@@ -985,7 +969,6 @@ test("R33 a scanner holding no signatures draws since when and why, from the ans
   assert.ok(!t2.includes(said("file-safety.index.signatures_refused", { status: "403" })));
   // no date known, no download yet: the answer's other keys
   const none = await returned({ env: { FILE_SCANNER: scannerBinding(NOSIG(null, null)) } });
-  /** @type {Answer & ScanStatus} */
   const scan3 = valueOf(none.requests.find((r) => r.op === "scanstatus"));
   const ns3 = scan3.no_signatures ?? assert.fail("signatures held");
   const t3 = securityText(none);
@@ -993,7 +976,6 @@ test("R33 a scanner holding no signatures draws since when and why, from the ans
   assert.ok(!t3.includes(said("screen.setup.security.scanner")));
   // control: signatures held (the answer carries no `no_signatures`)
   const held = await returned({ env: { FILE_SCANNER: scannerBinding() } });
-  /** @type {Answer & ScanStatus} */
   const scan4 = valueOf(held.requests.find((r) => r.op === "scanstatus"));
   assert.equal(scan4.no_signatures, undefined);
   const th = securityText(held);
@@ -1005,7 +987,6 @@ test("R33 a scanner holding no signatures draws since when and why, from the ans
 test("R33 control: no scanner part draws neither the checked sentence nor a no-signature state; a read that does not answer, or a scanner that cannot be reached, draws no 'checked'", async () => {
   // no scanner bound: the part is not built in (part_scanner false), whatever the scanner would say
   const off = await returned({});
-  /** @type {Answer & Boot} */
   const boot = valueOf(off.requests.find((r) => r.op === "bootstrap"));
   assert.equal(boot.part_scanner, false);
   const text = securityText(off);

@@ -4,8 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { open, has, lacks, said, all, actOps, links, textOf, squash, SCREENS, team, act, viaDoor } from "./kit.mjs";
 import { checkScreens } from "../../../src/interface-shell/index.mjs";
-/** @import { Opened, SentRequest, Answered, Answer } from "./kit.mjs" */
-/** @import { FieldValue } from "../../../src/screens-entry/index.mjs" */
+/** @import { Opened, SentRequest, Answered, FieldValue } from "./kit.mjs" */
 
 const PW = "a member's long password";
 /** @type {{[id: string]: FieldValue}} */
@@ -29,12 +28,12 @@ const must = (x, what) => (x == null ? assert.fail(what) : x);
  *  @param {SentRequest | undefined} r @returns {Answered} */
 const answered = (r) => must(must(r, "no such request").answer, "the request was not answered");
 /** The value the plane answered a request with; the test fails where it did not answer it ok.
- *  @param {SentRequest | undefined} r @returns {Answer} */
+ *  @param {SentRequest | undefined} r */
 const valueOf = (r) => { const a = answered(r); return a.kind === "ok" ? a.value : assert.fail(`not answered ok: ${a.kind}`); };
 /** The code the plane refused a request with; none where it did not refuse it.
  *  @param {SentRequest | undefined} r @returns {string | undefined} */
 const codeOf = (r) => { const a = answered(r); return a.kind === "refused" ? a.code : undefined; };
-/** @param {Opened} o @param {string} op @returns {Answer} */
+/** @param {Opened} o @param {string} op */
 const answerOf = (o, op) => valueOf(o.requests.find((r) => r.op === op));
 
 test("R7 #invite= reads invitelook with the invitation in its body, and draws the form: language among the group's, handle, password twice", async () => {

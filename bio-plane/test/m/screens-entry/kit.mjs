@@ -18,9 +18,9 @@ import { toSource } from "../../../src/interface-shell/index.mjs";
 import { storeWorld } from "../store-request/fixtures.mjs";
 import { scanner } from "../file-safety/fixture.mjs";
 export { SCREENS, SCREEN_WORDS, word, hasWord };
-/** @import { Kit, View, EntryScreen, EntryData, Read, OpAnswer, OpBody, Me, SessionView, Fragment, Fills, FieldValue, ChoiceOption, ActOptions, Ui, UiValue, Sent, After } from "../../../src/screens-entry/index.mjs" */
-
-/* ---- The kinds this kit states, for every test file of the module ---- */
+/* ---- The kinds this kit states, for every test file of the module: the stand-in's own (its kit, its view, its fault table and
+   its records), written out here. What a screen hands the stand-in and what the plane answers are interface-shell's and
+   store-request's kinds: they are left unstated until those modules state them. ---- */
 
 /**
  * An element of the drawn HTML as `html` reads it: its tag (lower case; `#root` for the tree's root), its attributes by name
@@ -40,59 +40,115 @@ export { SCREENS, SCREEN_WORDS, word, hasWord };
  * @property {undefined} [tag] text has no tag
  */
 /** An element or a run of text. @typedef {HtmlElement | HtmlText} HtmlNode */
+/** A word's fill as the stand-in's `w` takes it: text, escaped, or HTML already made (`{html}`). @typedef {string | {html: string}} Fill */
+/** Each fill by its placeholder's name, as the stand-in's `w` takes them; one left undefined is drawn empty. @typedef {{[name: string]: Fill | undefined}} Fills */
+/** What a field holds, as a test fills it or the stand-in reads it from the drawing: its text, a box's or radio's state, or none. @typedef {string | boolean | null} FieldValue */
 /**
- * An op's answer as the stand-in plane hands it on: the module's `OpAnswer` (the envelope `{ok, result}` or the result itself),
- * and the `reason` a refusal may carry in place of its code.
- * @typedef {OpAnswer & {reason?: string, result?: Answer}} Answer
+ * An answer a test's table gives an op in place of the world: a refusal `{ok: false, code}` (the code may be left out, or a
+ * `reason` given in its place), or an envelope `{ok, result}`.
+ * @typedef {{ok?: boolean, code?: string, reason?: string, result?: Answer}} Answer
  */
 /**
  * A fault a test's table answers an op with, in place of the world: `"none"` (no answer), `"pending"` (never answered), a
  * refusal `{ok: false, code}` (the code may be left out), or an answer.
  * @typedef {"none" | "pending" | null | Answer} Fault
  */
-/** A table's entry: a fault, or a function of the request's body and query giving one. @typedef {Fault | ((body: OpBody | undefined, query: {[name: string]: string}) => Fault)} FaultEntry */
+/** A request's parts as the stand-in and the tests send them: the JSON body and the address's query, either left out. @typedef {{body?: {[name: string]: unknown} | undefined, query?: {[name: string]: string} | undefined}} Asked */
+/** A table's entry: a fault, or a function of the request's body and query giving one. @typedef {Fault | ((body: Asked["body"], query: {[name: string]: string}) => Fault)} FaultEntry */
 /** The faults by op (`open`'s `table`). @typedef {{[op: string]: FaultEntry}} FaultTable */
 /**
- * How the plane answered a request, as the shell reads it: no answer (`silent`), `pending`, `refused` (its code, and the
- * refusal's own members), or `ok` (the result, `value`, and the envelope, `json`).
- * @typedef {{kind: "silent"} | {kind: "pending"} | {kind: "refused", code: string, fields: Answer} | {kind: "ok", value: Answer, json: Answer}} Answered
+ * A request the plane refused, as the shell reads it: its code, and the refusal's own members.
+ * @typedef {Object} AnsweredRefused
+ * @property {"refused"} kind
+ * @property {string} code
+ * @property fields the refusal's own members, as the plane (store-request's world) or the table answered them
  */
-/** A request's parts as the stand-in sends them: the JSON body and the address's query, either left out. @typedef {{body?: OpBody | undefined, query?: {[name: string]: string} | undefined}} Asked */
+/**
+ * A request the plane answered, as the shell reads it: the result, `value`, and the envelope, `json`.
+ * @typedef {Object} AnsweredOk
+ * @property {"ok"} kind
+ * @property value the result, as the plane (store-request's world) or the table answered it
+ * @property json the envelope, as the plane answered it
+ */
+/**
+ * How the plane answered a request, as the shell reads it: no answer (`silent`), `pending`, `refused` or `ok`.
+ * @typedef {{kind: "silent"} | {kind: "pending"} | AnsweredRefused | AnsweredOk} Answered
+ */
 /**
  * One request the screen made, as the plane saw it.
  * @typedef {Object} SentRequest
  * @property {string} op
  * @property {{[name: string]: string}} query the address's query (`{}` for none)
- * @property {OpBody | undefined} body
+ * @property body the body, as the screen sent it
  * @property {boolean} header whether it carried the session's token
  * @property {string | null} token the token it carried
  * @property {Answered | null} answer how the plane answered (null until it has)
  */
 /**
- * Who is signed in, as the stand-in shell reads `whoami` (interface-shell R12, R32): the module's `Me`, and what the shell's
- * gate reads of it.
- * @typedef {Me & {member?: string, capabilities?: string[], tokenClass?: string}} ShellMe
+ * A read as the stand-in records it (`readAll`): its state, the answer, and why it failed.
+ * @typedef {Object} ReadRecord
+ * @property {"loading" | "ok" | "empty" | "failed"} state
+ * @property value the answer, as the plane answered it (null where none)
+ * @property {{code: string | null, words: string} | null} refusal why it failed
  */
-/** The reads' answers by name, as `readAll` writes them. @typedef {{[name: string]: Read<object>}} Data */
-/** The screen's page memory by name, as the kit's `set` writes it. @typedef {{[name: string]: UiValue}} UiStore */
+/** The reads' answers by name, as `readAll` writes them. @typedef {{[name: string]: ReadRecord}} Data */
+/** The screen's page memory by name, as the stand-in's `set` writes it: whatever the screen keeps. @typedef {{[name: string]: unknown}} UiStore */
+/** The session record's state, as a test gives it (`open`'s `session`). @typedef {{state?: string, handle?: string | null}} SessionGiven */
+/** What the shell took from the address's fragment, as a test gives it (`open`'s `fragment`). @typedef {{boot?: string, reset?: string, invite?: string, join?: string}} FragmentGiven */
 /**
- * The view the stand-in shell hands a screen (a `View`): who is signed in as the shell reads it, and the shell's parts (none here).
+ * The view the stand-in shell hands a screen: the reads' answers, the page memory, who is signed in as the shell reads it, the
+ * session record, the fragment, the address's subject, the page's origin, and the shell's parts (none here).
  * @typedef {Object} ShellView
- * @property {EntryData} data
- * @property {Ui} ui
- * @property {ShellMe | null} me
- * @property {SessionView} session
- * @property {Fragment} fragment
+ * @property {Data} data
+ * @property {UiStore} ui
+ * @property me who is signed in, as the plane's `whoami` answered it (null for none)
+ * @property {SessionGiven} session
+ * @property {FragmentGiven} fragment
  * @property {string | null} subject
  * @property {string} origin
  * @property {{[part: string]: string}} parts
  */
 /** How a session was handed to the shell (`cs.signin`'s options as given). @typedef {{device?: string, handle?: string, stay?: boolean}} SignInGiven */
 /**
- * The stand-in kit: the module's `Kit`, and what the stand-in adds (the shell's gate, `can`, and the page clock, `now`).
- * @typedef {Kit & {can: (op: string) => boolean, now: () => number}} StandInKit
+ * A session handed to the shell: the answer handed on, and the options given.
+ * @typedef {Object} SignInHanded
+ * @property answer the answer the screen handed on, as the plane answered it
+ * @property {SignInGiven} opts
  */
-/** A timer a screen set (`cs.later`): when it is due, and what it runs (none once run). @typedef {{at: number, fn: ((cs: Kit, view: View) => void) | null}} Timer */
+/** A field's options, as the stand-in's `field` reads them. @typedef {{type?: string, help?: string, autocomplete?: string, value?: string, area?: boolean, rec?: boolean, fills?: Fills}} FieldGiven */
+/** An act's options, as the stand-in's `act` reads them. @typedef {{tone?: string, label?: string, data?: {[name: string]: string}, fills?: Fills}} ActGiven */
+/** A choice's option, as the stand-in's `choice` reads it: by key, `[value, key, fills]`, or record data, `{value, text}`. @typedef {[string, string, Fills?] | {value: string, text: string}} ChoiceGiven */
+/** What a timer runs (`cs.later`): handed the stand-in's kit and view. @typedef {(cs: StandInKit, view: ShellView) => void | Promise<void>} TimerFn */
+/**
+ * The stand-in kit a screen is handed (the shell's `cs`, interface-shell R21, R27, R46, R47, as the stand-in answers it), and
+ * what the stand-in adds (the shell's gate, `can`, and the page clock, `now`).
+ * @typedef {Object} StandInKit
+ * @property {(key: string | undefined, fills?: Fills) => string} w
+ * @property {(s: string | number | boolean | null | undefined) => string} esc
+ * @property {(iso: string | null | undefined) => string} date
+ * @property me who is signed in, as the plane's `whoami` answered it
+ * @property {(op: string) => boolean} can
+ * @property {(id: string) => FieldValue} value
+ * @property {(name: string, value: unknown) => void} set
+ * @property {(id: string, value: FieldValue) => void} fill
+ * @property {(screen: string, sub?: string) => void} go
+ * @property {(ms: number, fn: TimerFn) => void} later
+ * @property {() => number} now
+ * @property {(op: string, req?: Asked) => Promise<AnsweredOk["json"]>} call answers what the plane answered
+ * @property {(answer: SignInHanded["answer"], opts?: SignInGiven) => Promise<boolean>} signin
+ * @property {(script: string, version: null, o: {joined: boolean}) => void} wizard
+ * @property {(name: string, text: string, o?: {label?: string}) => string} save
+ * @property {(text: string, o?: {label?: string}) => string} copy
+ * @property {(o?: {label?: string}) => string} signout
+ * @property {(r: ReadRecord | string | undefined, inner: (value: ReadRecord["value"]) => string, o?: {empty?: string}) => string} state
+ * @property {(op: string, o?: ActGiven) => string} act
+ * @property {(t?: string | null) => string} title
+ * @property {(key: string, inner: string, o?: {fills?: Fills}) => string} sec
+ * @property {(id: string, key: string, o?: FieldGiven) => string} field
+ * @property {(id: string, key: string, options: ChoiceGiven[], o?: {value?: string}) => string} choice
+ * @property {(id: string, key: string, options: [string, string, boolean][], o?: {radio?: boolean}) => string} checks
+ */
+/** A timer a screen set (`cs.later`): when it is due, and what it runs (none once run). @typedef {{at: number, fn: TimerFn | null}} Timer */
 /** What was drawn beside a refused act: the key a screen refused with itself, or the plane's code, and the words drawn. @typedef {{key?: string, code?: string | undefined, text: string}} RefusedShown */
 /** `press`'s options: the button's `data-*` to match, the fields to fill. @typedef {{data?: {[name: string]: string | number | boolean}, values?: {[id: string]: FieldValue}}} PressOptions */
 /** `press`'s answer: the requests the act made, and whether it was refused. @typedef {{sent: SentRequest[], refused: boolean}} Pressed */
@@ -100,9 +156,9 @@ export { SCREENS, SCREEN_WORDS, word, hasWord };
  * `open`'s options.
  * @typedef {Object} OpenOptions
  * @property {FaultTable} [table] the faults only, by op
- * @property {SessionView} [session] the session record's state (`view.session`)
- * @property {Fragment} [fragment] what the shell took from the address
- * @property {ShellMe | null} [me] who is signed in (else read from the world as `as`)
+ * @property {SessionGiven} [session] the session record's state (`view.session`)
+ * @property {FragmentGiven} [fragment] what the shell took from the address
+ * @property [me] who is signed in, as `whoami` answers it (else read from the world as `as`)
  * @property {string | null} [subject] the address's subject
  * @property {unknown} [world] the plane behind the screen: store-request's world (its `storeWorld()`)
  * @property {{token: string | null} | null} [as] the member signed in: her token
@@ -111,9 +167,9 @@ export { SCREENS, SCREEN_WORDS, word, hasWord };
 /**
  * A screen opened: what it was drawn from, what it asked and did, and what it drew.
  * @typedef {Object} Opened
- * @property {Readonly<EntryScreen>} spec
+ * @property spec the screen, as the module holds it
  * @property {SentRequest[]} requests every request, in order
- * @property {{answer: OpAnswer | null | undefined, opts: SignInGiven}[]} signins each session handed to the shell
+ * @property {SignInHanded[]} signins each session handed to the shell
  * @property {string[]} gone each screen it went to (`screen/sub`)
  * @property {[string, null, {joined: boolean}][]} wizards each wizard started
  * @property {{name: string, text: string}[]} saves each file offered
@@ -137,10 +193,9 @@ export { SCREENS, SCREEN_WORDS, word, hasWord };
 
 /** A screen as the served page holds it (interface-shell R21, "self-contained"): every function by its own text, evaluated outside the
  *  module, so a name the module declares at its own scope is not there (a `ReferenceError` when the function runs, as in the page).
- *  @param {Readonly<EntryScreen>} spec
- *  @returns {Readonly<EntryScreen>} */
+ *  @param spec the screen, as the module holds it */
 export function served(spec) {
-  /** @param {unknown} v @returns {unknown} */
+  /** @param {unknown} v */
   const back = (v) => {
     if (typeof v === "function") return (0, eval)("(" + toSource(v) + ")");
     if (Array.isArray(v)) {
@@ -155,8 +210,8 @@ export function served(spec) {
     }
     return v;
   };
-  // the page's own text evaluated has no type: the screen it was made from is what it holds (S9, listed)
-  return /** @type {Readonly<EntryScreen>} */ (back(spec));
+  // the page's own text evaluated has no type: the screen it was made from is what it holds, a kind interface-shell states (listed)
+  return back(spec);
 }
 
 /** A fresh world over the real store (store-request R16–R19): claimed by the founder, or unclaimed when a test walks the claim.
@@ -536,7 +591,6 @@ export async function open(id, { table = {}, session = { state: "none" }, fragme
       later(ms, fn) { o.timers.push({ at: o.now + ms, fn }); },
       now: () => o.now,
       async call(op, req = {}) { const a = await request(op, req); return a.kind === "ok" ? a.json : a.kind === "refused" ? a.fields : null; },
-      /** @param {OpAnswer | null | undefined} answer @param {SignInGiven} [opts] */
       async signin(answer, opts = {}) {
         o.signins.push({ answer, opts }); if (!(answer && answer.token)) return false; o.token = answer.token;
         // the member the shell reads once the session is handed over (whoami, interface-shell R32): the world's own answer
@@ -552,15 +606,10 @@ export async function open(id, { table = {}, session = { state: "none" }, fragme
       copy(text, opt = {}) { o.copies.push(text); return `<button type="button" class="cs-btn" data-shell="copy">${w(opt.label)}</button>`; },
       /** @param {{label?: string}} [opt] */
       signout(opt = {}) { return `<button type="button" class="cs-btn" data-shell="signout">${w(opt.label)}</button>`; },
-      /**
-       * @template T
-       * @param {Read<T> | string | undefined} r a read, or a read's name
-       * @param {(value: T) => string} inner
-       * @param {{empty?: string}} [opt]
-       */
+      // `r` a read, or a read's name
       state(r, inner, opt = {}) {
         // a read by name: the kit's own record, whose answer is the one that read's (the stand-in's wider form; no screen of this module uses it)
-        if (typeof r === "string") r = /** @type {Read<T> | undefined} */ (data[r]);
+        if (typeof r === "string") r = data[r];
         if (!r || r.state === "loading") return `<p class="cs-state" data-state="loading">${w("state.loading")}</p>`;
         if (r.state === "failed") return `<p class="cs-state" data-state="failed">${w("state.failed", { reason: { html: r.refusal ? r.refusal.words ?? "" : "" } })}</p>`;
         const value = r.value;
@@ -568,7 +617,6 @@ export async function open(id, { table = {}, session = { state: "none" }, fragme
         if (r.state === "empty" || value === null) return `<p class="cs-state" data-state="empty">${w(opt.empty || "state.empty")}</p>`;
         return inner(value);
       },
-      /** @param {string} op @param {ActOptions & {fills?: Fills}} [opt] */
       act(op, opt = {}) {
         const a = spec.acts.find((x) => x.op === op);
         if (!a || !can(op)) return "";
@@ -587,7 +635,7 @@ export async function open(id, { table = {}, session = { state: "none" }, fragme
       },
       // interface-shell R27 (N986): options by key `[value, key]`, or record data `{value, text}` drawn escaped
       choice(fid, k, options, opt = {}) {
-        /** @param {[string, string, Fills?] | ChoiceOption} x @returns {[string, string]} */
+        /** @param {ChoiceGiven} x @returns {[string, string]} */
         const opt1 = (x) => (Array.isArray(x) ? [x[0], w(x[1], x[2])] : [x.value, esc(x.text)]);
         return `<div class="cs-field"><label for="${esc(fid)}">${w(k)}</label><select id="${esc(fid)}" class="cs-input">${options.map((x) => { const [v, t] = opt1(x); return `<option value="${esc(v)}"${opt.value === v ? " selected" : ""}>${t}</option>`; }).join("")}</select></div>`;
       },
@@ -611,7 +659,6 @@ export async function open(id, { table = {}, session = { state: "none" }, fragme
       const a = await request(r.op, { query: r.query, body: r.body });
       if (a.kind === "pending") { data[n] = { state: "loading", value: null, refusal: null }; continue; }
       if (a.kind === "ok") {
-        /** @type {object} */
         const v = a.value;
         const empty = r.empty ? !!r.empty(v) : v === null || v === undefined || (Array.isArray(v) && !v.length);
         data[n] = { state: empty ? "empty" : "ok", value: v, refusal: null };
@@ -636,7 +683,6 @@ export async function open(id, { table = {}, session = { state: "none" }, fragme
     o.refused = null;
     const el = { dataset: Object.fromEntries(Object.entries(btn.attrs).filter(([k]) => k.startsWith("data-") && k !== "data-act").map(([k, v]) => [k.slice(5).replace(/-([a-z])/g, (m) => m.slice(1).toUpperCase()), v])) };
     const cs = kitOf();
-    /** @type {Sent | undefined} */
     let req;
     try { req = a.send ? await a.send(view, el, cs) : { body: {} }; } catch (e) { throw new Error(`${id}: ${op}'s send threw: ${e instanceof Error ? e.message : undefined}`); }
     if (!req) return { sent: o.requests.slice(before), refused: false };
@@ -653,7 +699,6 @@ export async function open(id, { table = {}, session = { state: "none" }, fragme
     }
     // interface-shell R21 (K3009): every password field cleared after a successful act
     for (const e of all(o.tree, (x) => x.tag === "input" && x.attrs.type === "password")) delete o.fields[String(e.attrs.id)];
-    /** @type {After | null} */
     let after = null;
     if (a.done) after = await a.done(view, ans.value, cs);
     if (after && after.stay) draw(); else await readAll(a.rereads || null);

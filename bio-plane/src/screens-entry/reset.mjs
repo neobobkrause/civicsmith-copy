@@ -6,13 +6,9 @@
    `groupidentity` answers it publicly, or the unnamed-team word while none is set, never the short name.
    Self-contained (interface-shell R21). */
 
-/** @import { Screen, View, Reads } from "./index.mjs" */
-
-/** @type {Screen} */
 export const reset = {
   id: "reset",
 
-  /** @param {View} view @returns {Reads} */
   reads(view) {
     const link = view.fragment && typeof view.fragment.reset === "string" ? view.fragment.reset : "";
     if (!link) return {};

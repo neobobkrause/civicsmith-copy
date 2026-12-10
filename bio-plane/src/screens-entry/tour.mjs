@@ -3,9 +3,6 @@
    asked, no op is read or sent, and nothing is stored. "Stop here" returns to `front`; the fifth step links the
    doorbell. Self-contained (interface-shell R21). */
 
-/** @import { Screen } from "./index.mjs" */
-
-/** @type {Screen} */
 export const tour = {
   id: "tour",
 

@@ -4,8 +4,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { open, all, texts, WORDS, SCREENS, SCREEN_WORDS, word, hasWord, sentence, unescape, squash, used, scenes, team, act, worldOf } from "./kit.mjs";
 import { OPS } from "../../../src/op-declarations/index.mjs";
-/** @import { Opened, OpenOptions } from "./kit.mjs" */
-/** @import { FieldValue } from "../../../src/screens-entry/index.mjs" */
+/** @import { Opened, OpenOptions, FieldValue } from "./kit.mjs" */
 
 /* the design's JSON files are read as data, each value as the file holds it */
 /** A member of a value read from a file, none where it is no object or has no such member. @param {unknown} v @param {string} name @returns {unknown} */

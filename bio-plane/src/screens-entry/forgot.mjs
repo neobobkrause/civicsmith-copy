@@ -6,9 +6,6 @@
    a founder hint.
    Self-contained (interface-shell R21). */
 
-/** @import { Screen } from "./index.mjs" */
-
-/** @type {Screen} */
 export const forgot = {
   id: "forgot",
 

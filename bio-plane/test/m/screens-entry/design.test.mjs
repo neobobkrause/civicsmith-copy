@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { open, has, lacks, said, all, texts, SCREENS, scenes, team, act, worldOf } from "./kit.mjs";
 import * as SHELL from "../../../src/interface-shell/index.mjs";
-/** @import { Opened, Scene, HtmlElement, SentRequest, Answered, Answer } from "./kit.mjs" */
+/** @import { Opened, Scene, HtmlElement, SentRequest, Answered } from "./kit.mjs" */
 
 /** The thing itself; the test fails, naming what is missing, where the old reading threw on it.
  *  @template T @param {T | null | undefined} x @param {string} what @returns {T} */
@@ -15,7 +15,7 @@ const must = (x, what) => (x == null ? assert.fail(what) : x);
  *  @param {SentRequest | undefined} r @returns {Answered} */
 const answered = (r) => must(must(r, "no such request").answer, "the request was not answered");
 /** The value the plane answered a request with; the test fails where it did not answer it ok.
- *  @param {SentRequest | undefined} r @returns {Answer} */
+ *  @param {SentRequest | undefined} r */
 const valueOf = (r) => { const a = answered(r); return a.kind === "ok" ? a.value : assert.fail(`not answered ok: ${a.kind}`); };
 
 // ---- the served stylesheets (interface-shell R56): its own check over what each screen draws, no stand-in ----
@@ -184,7 +184,7 @@ test("R13 the head: the monogram (or the logo) and the group's name in the serif
   const invite = (await act(bare.world, bare.admin, "memberadd", { body: { memberId: "ann", cover: "Ann" } })).invite;
   const link = (await act(bare.world, bare.admin, "joinlinkenable", { body: { capabilities: ["contribute"], dailyCap: 5 } })).link;
   const u = await open("front", { world: bare.world });
-  /* the plane's own answer: `group` and `display_name` are `groupidentity`'s members, which the kit's `Answer` does not state */
+  /* the plane's own answer, `groupidentity`'s: its kind is store-request's and interface-shell's, unstated here */
   const identity = valueOf(u.requests.find((r) => r.op === "groupidentity"));
   const slug = "group" in identity && typeof identity.group === "string" ? identity.group : assert.fail("no slug answered");
   assert.equal("display_name" in identity ? identity.display_name : undefined, null);
