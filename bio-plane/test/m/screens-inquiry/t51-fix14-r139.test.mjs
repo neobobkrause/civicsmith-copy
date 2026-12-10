@@ -31,8 +31,8 @@ async function pageOn(world, as, path, screens = SCREENS, alter = null) {
   p.answers = (op) => kept.filter(([k]) => k === op).map(([, a]) => (a.json && a.json.result !== undefined ? a.json.result : a.json));
   return p;
 }
-/** the other document chosen in the picker of the flag fold (one radio, not one of the page's controls) */
-/** @param {string} value the document's id */
+/** the other document chosen in the picker of the flag fold (one radio, not one of the page's controls)
+ *  @param {string} value the document's id */
 async function pickDoc(p, value) {
   const picker = main(p).querySelector('[data-picker="flag"]');
   const r = picker && picker.querySelectorAll("input").find((i) => i.getAttribute("type") === "radio" && i.getAttribute("value") === value && !i.closest("[data-pick-pages]"));
@@ -165,8 +165,8 @@ test("R139 C-M13 control: a reader id the design holds no row for draws no label
 });
 
 /* ---- Question ---- */
-/** `ann`'s project and a question of it resting on `n` documents she holds, the passages (cited, with no grade and no partition) */
-/** @param {number} n */
+/** `ann`'s project and a question of it resting on `n` documents she holds, the passages (cited, with no grade and no partition)
+ *  @param {number} n */
 async function asked(n, { role = "supports" } = {}) {
   const world = await storeWorld();
   const ann = await world.signIn("ann", { capabilities: ["contribute", "create_projects", "publish"] });

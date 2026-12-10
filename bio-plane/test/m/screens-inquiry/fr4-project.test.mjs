@@ -29,8 +29,8 @@ const worldOf = async () => {
   const q2 = (await world.recipes.question(ann, project, { title: "Does closed mean repaired?", text: "Does closed mean repaired?", legs: [{ target: doc, role: "supports" }], draw: true })).id;
   return { world, ann, project, doc, q, q2, at: "/app/project/" + project };
 };
-/** The page at `path` as `as` reads it, over the world's door (`plane` overrides only the ops it names). */
-/** @param {string} path */
+/** The page at `path` as `as` reads it, over the world's door (`plane` overrides only the ops it names).
+ *  @param {string} path */
 const pageOf = async (world, as, path, o = {}) => {
   const { door, session } = world.boot(as);
   const p = await boot({ screens: SCREENS, door, session, path, ...o });

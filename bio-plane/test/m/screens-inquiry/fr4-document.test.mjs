@@ -64,13 +64,13 @@ async function member({ forQuestion = false, vouch = false } = {}) {
   }
   return { world, ann, project, seven, closed, document: doc.bundle, sha: doc.sha, at: "/app/document/" + doc.bundle };
 }
-/** @typedef {{ capture?: Record<string, string>, profile?: { source_content_type?: string, format?: { format: string } }, file?: string, title?: string }} Reg the test's register document: what it states of a copy */
+/** @typedef {{ capture?: { file_name?: string }, profile?: { source_content_type?: string, format?: { format: string } }, file?: string, title?: string }} Reg the test's register document: what it states of a copy */
 /**
  * the document's record with a given profile, file name and title for its register document
  * @param {string} md the record's bundle.md
  * @param {Reg} [reg]
  */
-const docWith = (md, reg = {}, sha = SHA) => ({ [D]: { "bundle.md": md, "data/provenance.json": JSON.stringify({ documents: [{ capture: { sha256: sha, ...(reg.capture || {}) }, ...Object.fromEntries(Object.entries(reg).filter(([k]) => k !== "capture")) }] }) } });
+const docWith = (md, { capture, ...rest } = {}, sha = SHA) => ({ [D]: { "bundle.md": md, "data/provenance.json": JSON.stringify({ documents: [{ capture: { sha256: sha, ...(capture || {}) }, ...rest }] }) } });
 const PDF_MD = DOCUMENT_MD.replace('title: "Pothole repair policy, Administrative Instruction 4.12"', 'title: "ai-4-12.pdf"');
 
 /* ---- C16 / R3: the reads ---- */

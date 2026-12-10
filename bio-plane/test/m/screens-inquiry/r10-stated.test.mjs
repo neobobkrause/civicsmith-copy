@@ -63,8 +63,8 @@ const rawForwarded = (auth) => Object.fromEntries(Object.keys(OPS).map((op) => [
     ...(req.body === undefined ? {} : { body: JSON.stringify(req.body) }) });
   return { status: r.status, json: await r.json().catch(() => null) };
 }]));
-/** every forwarding function is counted, so `settle()` waits on a late forwarded read (interface-shell K5242) */
-/** @param {{authorization: string}} auth */
+/** every forwarding function is counted, so `settle()` waits on a late forwarded read (interface-shell K5242)
+ *  @param {{authorization: string}} auth */
 const forwarded = (auth) => Object.fromEntries(Object.entries(rawForwarded(auth)).map(([op, f]) => [op, counted(f)]));
 /** @param {{authorization: string}} auth @param {Uint8Array} bytes @param {string} name @param {string} type */
 const upload = async (auth, bytes, name, type) => (await (await door(`/api/?op=captureupload&statement=r10stated&name=${encodeURIComponent(name)}&type=${encodeURIComponent(type)}`, { method: "POST", headers: auth, body: bytes })).json()).result;
@@ -75,8 +75,8 @@ const until = async (p, done, ms = 90000) => {
 const text = (el) => String(el && el.textContent || "");
 const bytesOf = async (recipe) => Buffer.from(await generate(recipe).bytes());
 
-/** The member's own act: upload, filed by the screen's own promotion; then the plane's reading, waited for until it has said what it will say; then the page over the real door. */
-/** @param {Uint8Array} bytes @param {string} name @param {string} type */
+/** The member's own act: upload, filed by the screen's own promotion; then the plane's reading, waited for until it has said what it will say; then the page over the real door.
+ *  @param {Uint8Array} bytes @param {string} name @param {string} type */
 async function probe(bytes, name, type, { tried = false, ready = () => true } = {}) {
   const auth = await founder();
   const cs = screenCall(auth);

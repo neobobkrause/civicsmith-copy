@@ -10,8 +10,8 @@ const OWN = { capabilities: ["contribute", "create_projects"] };
 const KEY = "sk-ant-api03-" + "7".repeat(40);
 /** The project's AI account over the real world (K5054): `ann` makes the project and is its only owner (`sole: false`: `dev` is invited and joins);
  *  `key` holds an API key for it (her password asked again first, as the page's re-ask does), switched on unless `on: false`; `keep` keeps its
- *  material away from AI with that reason; `hidden` hides the project from members who are not in it. All by real acts. */
-/** @param {{sole?: boolean, key?: boolean, on?: boolean, keep?: string | null, hidden?: boolean}} [options] */
+ *  material away from AI with that reason; `hidden` hides the project from members who are not in it. All by real acts.
+ *  @param {{sole?: boolean, key?: boolean, on?: boolean, keep?: string | null, hidden?: boolean}} [options] */
 const worldOf = async ({ sole = true, key = true, on = true, keep = null, hidden = false } = {}) => {
   const world = await storeWorld({ ai: true });
   const ann = await world.signIn("ann", OWN);

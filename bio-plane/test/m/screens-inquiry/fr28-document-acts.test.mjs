@@ -33,6 +33,7 @@ const state = (p) => { const e = main(p).querySelector("[data-text-state]"); ret
 /* ---- R96 ---- */
 test("R96 each of the four states of a document's text is drawn from the answer: full, partial, none, unread", async () => {
   const u = [{ seq: 1, extent: { kind: "pdf-page", page: 0 }, reference: "u1", truncated: false, text: "Words." }];
+  /** @type {Array<[string, unknown]>} */
   const cases = [["full", READING({ text_units: u, unread_pages: [] })], ["partial", READING({ text_units: u, unread_pages: [2, 3] })],
     ["none", READING({ text_units: [], unread_pages: [] })], ["unread", { ok: true, found: false }]];
   for (const [want, reading] of cases) {
@@ -94,6 +95,7 @@ test("A-23 an unread document page draws readheld and never pdfstructure: pressi
 });
 
 /* ---- R97 ---- */
+/** @param {string} by */
 const TYPED = (by) => ok({ ok: true, transcriptions: [{ content_id: "c".repeat(64), transcriber: by, at: "2026-10-05T09:00:00Z", extent: { kind: "pdf-page", page: 7 } }] });
 /** A PDF of ten pages held by ann, in a project that rosa has joined, and a page rosa typed: all by real acts (`transcribe` is refused to a member who cannot read the document, so she joins first). */
 async function typedBy() {
@@ -262,6 +264,7 @@ test("R97 entry 3 (B22): the document's typings are read (`transcriptions`, `bun
 });
 
 test("R98 entry 3 (B22): the standing route is read as `provenanceroutes` answers it for the document (`bundleId`) and drawn before any press: never looked at, not shown, shown; a read that fails is drawn failed", async () => {
+  /** @param {string} finding */
   const route = (finding) => ok({ ok: true, bundleId: D, state: "verified", objectType: "information", route: { applies: true, finding } });
   const fresh = await open(at);
   assert.equal(fresh.byOp("provenanceroutes")[0].query.bundleId, D);

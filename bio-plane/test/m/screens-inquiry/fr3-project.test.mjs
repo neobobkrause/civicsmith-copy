@@ -185,8 +185,8 @@ test("R128 a list the plane cuts (`truncated`, `next`) is read to its end, page 
 
 /* ------------------------------------------------------------------------------------------------------------------ C79 */
 
-/** A project started by the real `promote` with no setting chosen (so no history of who can find it, project-roster R28) and, by `created: false`, a record that states no start. Answers its id. */
-/** @param {string} title */
+/** A project started by the real `promote` with no setting chosen (so no history of who can find it, project-roster R28) and, by `created: false`, a record that states no start. Answers its id.
+ *  @param {string} title */
 const started = async (world, as, title, { created = true } = {}) => {
   const iso = new Date(world.now()).toISOString().replace(/\.\d{3}Z$/, "Z");
   const text = ["---", "object_type: project", `title: ${JSON.stringify(title)}`, `objective: ${JSON.stringify(title)}`, "current_state: forming", ...(created ? [`created: "${iso}"`] : []),

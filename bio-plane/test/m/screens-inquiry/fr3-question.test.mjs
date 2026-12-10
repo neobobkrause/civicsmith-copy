@@ -11,8 +11,9 @@ const at = "/app/question/" + Q;
 const OWN = { capabilities: ["contribute", "create_projects"] };
 /** A project of `ann`'s with a held page for each of `docs` (`{title, paragraphs?}`) and a question of hers resting on them (`legs[i]` overrides leg i's keys), drawn into the project, by real acts.
  *  Answers `{world, ann, project, targets, id, page(opts)}`; `page` boots the question's page over the world's door.
+ * @typedef {{ extent_kind?: string, extent_para?: number, grade?: string, grade_axis?: string, grade_source?: string }} LegKeys the keys a test sets on a leg
  * @param {{ title: string, paragraphs?: string[], plain?: string, read?: boolean }[]} docs
- * @param {{ extent_kind?: string, extent_para?: number, grade?: string, grade_axis?: string, grade_source?: string }[]} [legs]
+ * @param {LegKeys[]} [legs]
  */
 const worldOf = async (docs, legs = []) => {
   const world = await storeWorld();
@@ -37,7 +38,10 @@ const severLeg = async (w, target, reason = "the wrong year's orders") => {
 };
 /** the partition held, by the act the page's "Save the answers" makes */
 const ground = (w, /** @type {{ ground: string, legs: number[] }[]} */ grounds, reason = "my reading") => w.ann.act("inquiryground", { body: { target: w.id, grounds, reason } });
-/** @param {string} grade */
+/**
+ * @param {string} grade
+ * @returns {LegKeys}
+ */
 const CAPTURE = (grade) => ({ grade, grade_axis: "capture", grade_source: "capture" });
 
 /* ------------------------------------------------------------------------------------------------------------------ C36 */

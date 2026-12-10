@@ -33,8 +33,8 @@ const worldOf = async (docs = [{ title: "Pothole repair policy" }]) => {
   };
   return { world, ann, project, targets, question, page };
 };
-/** the finding concluded within the project (its own state still open), by her real act */
-/** @param {string} id */
+/** the finding concluded within the project (its own state still open), by her real act
+ *  @param {string} id */
 const concludeIn = (w, id) => w.ann.act("conclude", { query: { target: id, project: w.project, reading: "Yes: repairs are made within seven days.", falsifier: "Work orders dated later show otherwise." } });
 
 /* ------------------------------------------------------------------------------------------------------------------ C34 */

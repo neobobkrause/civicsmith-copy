@@ -19,7 +19,8 @@ const GATE = "https://records.example.org/east-gate";
 const OBJECTIVE = "Is the city repairing reported potholes as its own policy requires?";
 const SCREEN = dashProjectScreen(COMMON);
 
-/** A project started as Home's "Start a project" starts it, with the document's own references (the people and events it cites), by the real `promote`. */
+/** A project started as Home's "Start a project" starts it, with the document's own references (the people and events it cites), by the real `promote`. 
+ *  @param {string} title */
 async function startProject(world, as, title, { refs = true, hidden = false, cites = ["ENT-17", "EVT-4"] } = {}) {
   const now = instant(world);
   const text = ["---", "object_type: project", `title: ${JSON.stringify(title)}`, `objective: ${JSON.stringify(OBJECTIVE)}`, "current_state: forming", `created: "${now}"`, `last_updated: "${now}"`,
@@ -32,7 +33,8 @@ async function startProject(world, as, title, { refs = true, hidden = false, cit
 }
 
 /** A page of a public address held in the project by `as`, as the capture screen holds it: the member's own `acquire` of the address (the world's network answers
- *  it, scripted), then the document promoted at `collected` with that address as its place. (The world has no recipe for it: `recipes.hold` holds an upload.) */
+ *  it, scripted), then the document promoted at `collected` with that address as its place. (The world has no recipe for it: `recipes.hold` holds an upload.) 
+ *  @param {string} name @param {string} address @param {string} text @param {string} projectId */
 async function holdAt(world, as, name, address, text, projectId) {
   world.script(address, async () => new Response(text, { status: 200, headers: { "content-type": "text/html" } }));
   const doc = (await as.act("acquire", { body: { locator: address, project: projectId } })).document;
@@ -59,7 +61,9 @@ async function holdAt(world, as, name, address, text, projectId) {
  *  `questions: false` holds no document and asks nothing; `refs: false` cites no person or event. `newer` adds a newer capture of a page cited in a question of the project (the
  *  recipe's: the queue's finding, which `dev`, who made it, and the project's members read, and the notice); `drafts: "new"` a draft of a new case over a finding in it (`recipes.draftOnly`),
  *  `drafts: "unnamed"` a draft that names no case (`casedraft` without `newCase`); `timeline` the world's timeline (`recipes.timeline`, made in a project of its own: its events
- *  are the ones the dashboard's project cites); `events: [[kind, when, precision?], ..]` events of the members' own testimony (`eventcreate`), which the project cites. */
+ *  are the ones the dashboard's project cites); `events: [[kind, when, precision?], ..]` events of the members' own testimony (`eventcreate`), which the project cites.
+ *  @param {{held?: string[], bar?: boolean, graded?: boolean, questions?: boolean, refs?: boolean, newer?: boolean, drafts?: string | null, timeline?: boolean,
+ *    events?: ReadonlyArray<ReadonlyArray<string | undefined>> | null}} [options] */
 async function state({ held = ["gate", "gate"], bar = true, graded = true, questions = true, refs = true, newer = false, drafts = null, timeline = false, events = null } = {}) {
   const world = await storeWorld();
   const dev = await world.signIn("dev", { capabilities: ["contribute", "create_projects", "publish"] });
@@ -78,6 +82,7 @@ async function state({ held = ["gate", "gate"], bar = true, graded = true, quest
   }
   await dev.act("projectinvite", { query: { projectId: project, handle: "ana" }, body: {} });
   let doc = null;
+  /** @type {string[]} */
   const qs = [];
   if (questions) {
     doc = await world.recipes.hold(dev, "The 2024 lease amendment", "The lease was amended in 2024.", project);
@@ -93,6 +98,7 @@ async function state({ held = ["gate", "gate"], bar = true, graded = true, quest
     await dev.act("actioncorrespond", { query: { target: action, direction: "sent", at: "2026-09-19", medium: "email", party: "Town Clerk", account: "asked" }, body: {} });
   }
   if (bar) await dev.act("projectbarset", { body: { project, capture: "B", expected: { capture: null, connection: null }, reason: "the council meets on it" } });
+  /** @type {string[]} */
   const mine = [];
   for (const [i, kind] of held.entries())
     mine.push(kind === "gate" ? (await holdAt(world, mai, "Gate photo " + (i + 1), GATE, `<html><head><title>Gate ${i + 1}</title></head><body><p>The east gate, photo ${i + 1}.</p></body></html>`, project)).bundle
@@ -130,10 +136,13 @@ const timelineOf = async (t, p) => { const { op, ...query } = p.byOp("timeline")
 const ourItems = (tl) => tl.ours.sources.flatMap((x) => x.items.filter((i) => !i.placed_nowhere));
 
 const main = (p) => p.doc.getElementById("cs-main");
+/** @param {string} key @param {Readonly<Record<string, unknown>>} [vars] as `word` takes them */
 const said = (el, key, vars) => String(el && el.textContent || "").includes(word(key, vars || {}));
+/** @param {string} key */
 const section = (p, key) => main(p).querySelectorAll("section").find((s) => s.querySelector("h2").textContent === word(key, {}));
 const heads = (p) => main(p).querySelectorAll("section h2").map((h) => h.textContent);
 const acts = (el) => el.querySelectorAll("button[data-act]").map((b) => b.getAttribute("data-act"));
+/** @param {Record<string, string>} v each field's id and its value */
 const fill = (p, v) => { for (const [id, x] of Object.entries(v)) { const el = p.doc.getElementById(id); assert.ok(el, id); el.value = x; } };
 
 test("R79 the screen is registered by this module: `dash-project`, its subject read marked, drawn at /app/dash-project/<project>", async () => {
@@ -256,6 +265,7 @@ test("R79 This project at a glance: Questions with how many meet the bar, Events
   const tl = await timelineOf(t, p);
   const s = section(p, "screen.dash-project.glance.heading");
   const tiles = s.querySelectorAll(".mk-tile");
+  /** @param {string} key */
   const by = (key) => tiles.find((t) => t.textContent.includes(word(key)));
   const q = by("screen.dash-project.tile.questions");
   assert.equal(q.querySelector("b.v").textContent, "3", "the three questions the project holds");

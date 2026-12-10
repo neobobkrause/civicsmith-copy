@@ -14,6 +14,7 @@ import { main, actsIn, fill, press, says, section, word, plane, storeWorld, WORL
 process.env.TZ = "UTC";
 const at = "/app/document/" + D;
 const text = (el) => String(el && el.textContent || "");
+/** @param {string} path */
 async function openWith(path, o = {}) {
   const p = await boot({ screens: SCREENS, plane: plane(o), path, ...(o.boot || {}) });
   await p.settle();
@@ -39,10 +40,12 @@ async function pageOn(world, as, path, o = {}) {
   return p;
 }
 const PARAGRAPHS = ["The Director shall repair each reported pothole within seven calendar days of the report.", "Repairs are recorded as closed when the crew reports the work complete."];
+/** @param {string[]} paragraphs */
 const pageHtml = (paragraphs) => `<html><head><title>Council minutes</title></head><body>\n<h1>Council minutes</h1>\n${paragraphs.map((t) => `<p>${t}</p>`).join("\n")}\n</body></html>`;
 /** A member `ann` with a project, two questions in it (`seven`, `closed`) and a copy of a web page held by her (read: its passages are the two paragraphs). With `forQuestion` the copy was
  *  captured from a public address for `closed` (`acquire` with `for`, the address served by the world's network, `world.script`) and filed as held (`recipes.hold` of the same bytes),
- *  so its held row names that question; with `vouch` she has also vouched for it (`select`, `release`). `cites` are questions of the project made resting on the copy (their titles). */
+ *  so its held row names that question; with `vouch` she has also vouched for it (`select`, `release`). `cites` are questions of the project made resting on the copy (their titles).
+ *  @param {{forQuestion?: boolean, vouch?: boolean, cites?: string[]}} [options] */
 async function member({ forQuestion = false, vouch = false, cites = [] } = {}) {
   const world = await storeWorld();
   const ann = await world.signIn("ann", OWN);
@@ -60,6 +63,7 @@ async function member({ forQuestion = false, vouch = false, cites = [] } = {}) {
     const sel = await ann.act("select", { body: { ids: [doc.bundle] } });
     await ann.act("release", { query: { handle: sel.handle, acknowledgment: "Checked against the site", mitigation: "None needed" } });
   }
+  /** @type {string[]} */
   const citing = [];
   for (const title of cites) citing.push((await world.recipes.question(ann, project, { title, text: title, legs: [{ target: doc.bundle, role: "supports" }], draw: true })).id);
   const units = (await ann.read("reading", { query: { sha256: doc.sha } })).text_units;
@@ -148,7 +152,7 @@ test("R123 R113 C33 retire answered CITED draws the questions that cite the copy
   assert.deepEqual(refs.map((a) => a.getAttribute("href")).sort(), w.citing.map((q) => "/app/question/" + q).sort(), "both questions, each a door to its page");
   assert.deepEqual(refs.map(text).sort(), ["Does closed mean repaired?", "Seven days?"], "named by their titles");
   assert.ok(!says(slot, "refusal.ILLEGAL_TRANSITION"), "never the release act's sentence");
-  assert.ok(text(slot).includes(word("screen.document.retire.refused.cited", { questions: "" }).split("{")[0].trim().slice(0, 20)), "the cited sentence is drawn by its key");
+  assert.ok(text(slot).includes((word("screen.document.retire.refused.cited", { questions: "" }).split("{")[0] ?? "").trim().slice(0, 20)), "the cited sentence is drawn by its key");
   /* a refusal that lists no offenders cannot exist: the owner's CITED always names the offending copy and its citers (promotion/index.mjs:802) */
 });
 
@@ -182,6 +186,7 @@ const WEB = DOCUMENT_MD;
 const HTTP_MD = DOCUMENT_MD.replace("https://example.org/ai-4-12.pdf", "http://example.org/ai-4-12.pdf");
 const TESTIMONY_MD = ["---", `id: ${D}`, "object_type: information", "title: \"The pothole at 4th and Main\"", `project: ${P}`, "source:", "  locator: \"a member's firsthand observation, authored in this record\"",
   "  retrieved: 2026-10-04T09:00:00Z", "---", "", "## Provenance Notes", "", "Authored through op=testify.", ""].join("\n");
+/** @param {string} md */
 const withMd = (md) => ({ images: { [D]: { "bundle.md": md, "data/provenance.json": provenanceOf(SHA) } } });
 
 /** A copy captured from a public address for a question and brought back from aside (`recipes.setAside`, `heldrestore`): the world's network serves the address. */
@@ -215,6 +220,7 @@ test("R55 C40 attest sends the digest, the archive request and the document's pu
 
 test("R55 C40 attest says which of the two is still missing, in words that exist; both obtained says done only; neither is refused as before", async () => {
   /* the time-stamping authority and the archive stand in the world's network as `recipes.attested` makes them answer (up or down); the page's own press is the second ask of the owner */
+  /** @param {{tsa: boolean, archive: boolean}} net whether the time-stamping authority and the archive answer */
   const pressed = async (net) => {
     const world = await storeWorld();
     const ann = await world.signIn("ann", OWN);
@@ -237,6 +243,7 @@ test("R55 C40 attest says which of the two is still missing, in words that exist
 
 /* ---- C42 / R124 / R69: a move of citations only where it can be done ---- */
 const NOTICE = (newer = NEWER) => (r) => ok({ ok: true, notices: r.query.holder === Q ? [{ notice: "REN-1", id: "REN-1", holder: Q, target: D, state: "open", capture_sha: SHA, newer_capture: newer, affects: "unaffected" }] : [] });
+/** @param {string[]} shas */
 const CHAIN = (shas) => ok({ ok: true, at_index: 0, versions: shas.map((s, i) => ({ capture_sha: s, first_retrieved: `2026-10-0${i + 2}T09:00:00Z` })) });
 const legRow = (p) => main(p).querySelector(`[data-leg-row="${Q}"]`);
 
@@ -327,10 +334,13 @@ test("R96 R3 C17 a reading that counts its words draws Read N of M words beside 
 
 /* ---- C41 / R117 / R35 / R50: the unplaced legs ---- */
 const LEG_A = "INFO-2026-0005", LEG_B = "INFO-2026-0006", LEG_C = "INFO-2026-0007";
+/** @param {string} id @param {string} title */
 const docMd = (id, title) => ["---", `id: ${id}`, "object_type: information", `title: ${JSON.stringify(title)}`, "---", "", "## Summary", ""].join("\n");
+/** @param {string[] | null} legs */
 const adoptRefused = (legs) => ({ status: 200, json: { ok: true, result: { ok: false, reason: "BASIS_VERSION_REFUSED", code: "BASIS_VERSION_REFUSED",
   findings: [{ check: "C-2.8", code: "VERSION_PARTITION_INCOMPLETE", detail: "a supporting leg has no ground", ...(legs ? { legs } : {}) }, { check: "C-9.9", detail: "second finding" }] } } });
 const noticeOpen = (r) => ok({ ok: true, notices: r.query.holder === Q ? [{ id: "REN-1", state: "open", capture_sha: SHA, newer_capture: NEWER }] : [] });
+/** @param {string[] | null} legs */
 async function adoptWith(legs) {
   const base = plane();
   const p = await openWith(at, { plane: { reevaluationnotices: noticeOpen, adoptversion: adoptRefused(legs),
@@ -417,6 +427,7 @@ test("R127 DEC-394 contradictionflag: a passage here and a passage in another do
 
 /* scripted: heldcaptures (needs a recipe that holds a copy whose upload is not whole, `whole: false`) */
 test("R55 R123 capture R77 a held row that is not whole (whole: false) withholds the vouch box and the OCR re-read; whole: true and whole: null draw them", async () => {
+  /** @param {boolean | null} whole */
   const row = (whole) => ok({ ok: true, held: [{ ...HELD_ROW, whole }] });
   const no = await openWith(at, { plane: { heldcaptures: row(false) } });
   assert.equal(main(no).querySelector("[data-held]"), null, "no vouch box on a copy that is not whole");

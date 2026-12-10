@@ -18,13 +18,13 @@ async function openWith(path, o = {}) {
   return p;
 }
 const REACH = { assistantstate: ok({ on: true }), accountreference: ok({ held: true }) };
-/** @typedef {{ capture?: Record<string, string>, profile?: { source_content_type?: string, format?: { format: string } }, file?: string }} Reg the test's register document: what it states of a copy */
+/** @typedef {{ capture?: { file_name?: string }, profile?: { source_content_type?: string, format?: { format: string } }, file?: string }} Reg the test's register document: what it states of a copy */
 /**
  * the document's record with a given profile and file name in its register document
  * @param {Reg} [reg]
  */
-const docWith = (reg = {}, sha = SHA) => ({ [D]: { "bundle.md": DOCUMENT_MD, "data/provenance.json": JSON.stringify({ documents: [{ capture: { sha256: sha, ...(reg.capture || {}) },
-  ...Object.fromEntries(Object.entries(reg).filter(([k]) => k !== "capture")) }] }) } });
+const docWith = ({ capture, ...rest } = {}, sha = SHA) => ({ [D]: { "bundle.md": DOCUMENT_MD, "data/provenance.json": JSON.stringify({ documents: [{ capture: { sha256: sha, ...(capture || {}) },
+  ...rest }] }) } });
 /* the reading the pipeline stores for a kind it has no reader for (`failed(doc, null, sentence, {failure: "final", reason: "UNSUPPORTED_FORMAT", kind})`), as `op=reading` answers it */
 const FIXTURE_BASIS = "the fixture's own statement of the kind";
 /** @param {string} kind */
