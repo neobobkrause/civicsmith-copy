@@ -25,6 +25,10 @@ import { TRACE_HEADER, MEMBER_REF_HEADER } from "../../../src/signin-door/index.
 import { partRefusal } from "../../../src/run-rules/index.mjs";
 /** @import { FixtureStore } from "./fixture.mjs" */
 /** @import { ConditionItemsAnswer } from "../../../src/machinery-producers/index.mjs" */
+/* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
+   file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). */
+/** @param v */
+const unstated = (v) => v;
 
 /** a value the test reads on; absent, it throws a TypeError, as reading a member of it would
  *  @template T @param {T | null | undefined} v @param {string} what @returns {T} */
@@ -220,10 +224,10 @@ test("R53 (T48; N670): a notice is read through network-notices for her, the pro
   const nn = networkNoticesOf(x.ctx);
   /** @type {unknown[]} */
   const asked = [];
-  nn.noticesOf = (q) => { asked.push(q); return q.project === "PROJ-2026-0001-harbour"
+  nn.noticesOf = unstated((/** @type {{readonly project?: unknown}} */ q) => { asked.push(q); return q.project === "PROJ-2026-0001-harbour"
     ? { ok: true, project: q.project, notices: [{ notice: "NOTICE-1", revisions: [{ revision: 1, json: { wording: "Old wording." } },
         { revision: 2, json: { wording: "We are working on the harbour contract.", body: "Details follow.", matter: "Harbour" } }] }] }
-    : { ok: false, reason: "NO_SUCH_PROJECT", project: q.project }; };
+    : { ok: false, reason: "NO_SUCH_PROJECT", project: q.project }; });
   const r = await x.draft({ op: "readtranslate", subject: { kind: "notice", id: "NOTICE-1", project: "PROJ-2026-0001-harbour" } });
   assert.equal(r.body.ok, true, JSON.stringify(r.body));
   assert.deepEqual(asked[0], { project: "PROJ-2026-0001-harbour", viewer: "member:ann" });
@@ -234,7 +238,7 @@ test("R53 (T48; N670): a notice is read through network-notices for her, the pro
   /* the project keeps its material away from drafts: refused before any account is read */
   const away = aiAccountsOf(x.ctx);
   const real = away.aiKeptAway.bind(away);
-  away.aiKeptAway = (q) => (q && q.project === "PROJ-2026-0001-harbour" ? { ok: false, reason: "AI_KEPT_AWAY", code: "AI_KEPT_AWAY" } : real(q));
+  away.aiKeptAway = (q) => (q && q.project === "PROJ-2026-0001-harbour" ? unstated({ ok: false, reason: "AI_KEPT_AWAY", code: "AI_KEPT_AWAY" }) : real(q));
   const kept = await x.draft({ op: "readtranslate", subject: { kind: "notice", id: "NOTICE-1", project: "PROJ-2026-0001-harbour" } });
   assert.equal(kept.body.reason, "AI_KEPT_AWAY");
   assert.equal(kept.status, 403);
@@ -293,7 +297,7 @@ function noticeRead(x) {
   /** @type {unknown[][]} */
   const asked = [];
   const real = setup.updateNoticeState.bind(setup);
-  setup.updateNoticeState = (/** @type {unknown[]} */ ...a) => { asked.push(a); return real(...a); };
+  setup.updateNoticeState = (/** @type {Parameters<typeof real>} */ ...a) => { asked.push(a); return real(...a); };
   /** @param {string} [version] */
   const store = (version = "99.0.0") => x.ctx.storage.sql.exec(
     `INSERT INTO release_notices (version, date, manifest, security, notes, sig, found_at) VALUES (?, '2026-10-10', '{}', 0, '{}', 'sig', '2026-10-12T00:00:00Z')`, version);
@@ -408,7 +412,7 @@ test("R55 (T48; N1015): the door's trace and member ref reach agent-worker as x-
 test("R55 (T48): the Worker's ask arm passes the door's trace and member ref on to the ask on the bio object, and the transcriber's call to /transcribe carries them; control: the Worker arm sends none of its own when the door handed none", async () => {
   /** @type {unknown[]} */
   const seen = [];
-  const env = { STORE: { idFromName: (/** @type {string} */ n) => n, get: () => ({ ask: async (/** @type {unknown} */ args) => { seen.push(args); return new Response("{}"); } }) } };
+  const env = unstated({ STORE: { idFromName: (/** @type {string} */ n) => n, get: () => ({ ask: async (/** @type {unknown} */ args) => { seen.push(args); return new Response("{}"); } }) } });
   const req = new Request("https://x/ask", { method: "POST", body: JSON.stringify({ question: "q" }) });
   await askOp({ req, url: new URL("https://x/ask"), env, viaSession: true, sessMember: "ann", grantMember: null, trace: TRACE, memberRef: REF });
   assert.equal(fields(seen[0]).trace, TRACE);

@@ -11,6 +11,10 @@ import { bucketStandIn } from "../case-carriage/fixture.mjs";
 import { caseInputsOf } from "../../../src/case-inputs/index.mjs";
 import { publicReadOf } from "../../../src/public-read/index.mjs";
 /** @import { FixtureStore } from "./fixture.mjs" */
+/* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
+   file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). */
+/** @param v */
+const unstated = (v) => v;
 
 /** An answer read member by member. @typedef {{readonly [member: string]: unknown}} Fields */
 /** A list the test reads. @typedef {readonly unknown[]} Items */
@@ -182,7 +186,7 @@ test("R6 (T51; K4213, K4219): link-sweep's arms are handed the request body, as 
 test("R60 (T51; K4236): door -> captureOp header -> the object's timings under the trace -> `acquiretimings`: a stalled `acquire` is read while it runs and after it ends; controls: another trace, none, an address trace, an unkeyed call, the bound", async () => {
   const { acquireTimingsOf, HOLD_MAX } = await import("../../../src/store-assembly/acquire-timings.mjs");
   const { TRACE_HEADER } = await import("../../../src/signin-door/index.mjs");
-  const x = await store({ env: { CAPTURES: bucketStandIn() } });
+  const x = await store({ env: { CAPTURES: unstated(bucketStandIn()) } });
   const real = globalThis.fetch;
   /** @type {((value: unknown) => void) | undefined} */
   let release; const gate = new Promise((/** @type {(value: unknown) => void} */ r) => { release = r; });

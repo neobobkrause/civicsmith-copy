@@ -19,6 +19,10 @@ import { declaredFields, OPS } from "../../../src/op-declarations/index.mjs";
 /** @import { AssemblyEnv } from "../../../src/store-assembly/assemble.mjs" */
 /** @import { FixtureStore, FixtureArgs } from "./fixture.mjs" */
 /** @import { OpFields } from "../../declared-ops.mjs" */
+/* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
+   file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). */
+/** @param v */
+const unstated = (v) => v;
 
 /** An answer, read member by member. @typedef {{readonly [field: string]: unknown}} Answer */
 /** @param {unknown} v @returns {v is Answer} */
@@ -84,7 +88,7 @@ const asking = (x) => async (fields) => {
   const url = new URL(`http://plane/ask${named ? `?store=${encodeURIComponent(String(named))}` : ""}`);
   const req = new Request(url, { method: "POST", headers: { authorization: `Bearer ${SESSION}` }, body: JSON.stringify(body) });
   const env = { STORE: { idFromName: (/** @type {string} */ n) => n, get: () => ({ ask: (/** @type {FixtureArgs} */ a) => x.s.ask(a) }) } };
-  return askOp({ req, url, env, viaSession: true, sessMember: "ann" });
+  return askOp({ req, url, env: unstated(env), viaSession: true, sessMember: "ann" });
 };
 /** @param {FixtureStore} x @returns {(fields: OpFields) => Promise<Response>} */
 const reading =(x) => async (fields) =>

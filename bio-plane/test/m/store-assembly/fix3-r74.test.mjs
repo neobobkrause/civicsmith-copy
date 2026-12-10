@@ -9,6 +9,10 @@ const { readHeldAnswer: { noHome } } = await import("../extraction/fixtures.mjs"
 import { extractionOf } from "../../../src/extraction/index.mjs";
 import { projectRosterOf } from "../../../src/project-roster/index.mjs";
 /** @import { ReadHeldCall } from "../../../src/extraction/index.mjs" */
+/* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
+   file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). */
+/** @param v */
+const unstated = (v) => v;
 
 /** An answer, read member by member. @typedef {{readonly [field: string]: unknown}} Answer */
 /** @param {unknown} v @returns {v is Answer} */
@@ -61,7 +65,7 @@ test("R61 (fix round 3; K4389) control: the store's getters are lazy, so a store
   const x = await store();
   const roster = projectRosterOf(x.ctx);
   let called = 0;
-  roster.projectList = () => { called += 1; return { rows: [] }; };
+  roster.projectList = () => { called += 1; return unstated({ rows: [] }); };
   const ex = extractionOf(x.ctx);
   let read = 0;
   ex.readHeld = async () => { read += 1; return noHome(); };

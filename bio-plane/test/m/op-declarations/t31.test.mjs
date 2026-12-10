@@ -10,6 +10,10 @@ import { wizardScriptsOps } from "../../../src/wizard-scripts/index.mjs";
 import { REGISTERED } from "./register-owners.mjs";
 
 /** @import { OpSpec } from "../../../src/op-declarations/index.mjs" */
+/* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
+   file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). */
+/** @param v */
+const unstated = (v) => v;
 
 const { OPS, SESSION_OPS, NEEDS, UNATTENDED_BY_DECISION, ACT_GATE, PLAN_RUN_SCOPE } = O;
 /** a value the test reads on; absent, it throws a TypeError, as reading a member of it would
@@ -147,7 +151,7 @@ test("R15, R4: the wizard lists are exactly R15's ops — the progress tally and
 });
 
 test("R16, R6: every op case-import's ops map serves has a spec and is named by the tables, the watch ops among them; case-import's acts list names exactly the map's mutating ops (negative control: an op added to the map without a spec is seen)", () => {
-  const served = Object.keys(caseImportOps({}, new URL("https://instance.invalid/"), {}));
+  const served = Object.keys(caseImportOps(unstated({}), new URL("https://instance.invalid/"), {}));
   for (const op of Object.keys(R16)) assert.ok(served.includes(op), `${op} is not served`);
   /* an op case-import declares that no act list names is stamped by its declaration (R80, K3268): read, not listed */
   const DECLARED = Object.keys(must(REGISTERED["case-import"], "case-import's declarations"));

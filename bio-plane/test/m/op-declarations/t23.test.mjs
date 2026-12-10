@@ -9,6 +9,10 @@ import { linkSweepOps } from "../../../src/link-sweep/index.mjs";
 
 const { OPS, SESSION_OPS, NEEDS, UNATTENDED_BY_DECISION, ACT_GATE, PLAN_RUN_SCOPE } = O;
 /** @import { OpSpec } from "../../../src/op-declarations/index.mjs" */
+/* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
+   file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). */
+/** @param v */
+const unstated = (v) => v;
 /** A spec as the test compares it, or a drifted copy of one: any member may be missing.
  *  @typedef {{readonly classes?: readonly string[] | null, readonly machineClasses?: readonly string[], readonly mutating?: boolean}} SpecLike */
 /** a value the test reads on; absent, it throws a TypeError, as reading a member of it would
@@ -184,7 +188,7 @@ test("R10, R6: every op T23's modules serve has a spec the door answers by name 
 });
 
 test("R10, R6 (N506, K1207): sweeps is declared for link-sweep's map — every op link-sweep's ops map serves has a spec, the ones its owner declares (R80) held by their declarations, and the one this module declares by hand is sweeps, R10's read; link-sweep's read list names exactly the map's reads (negative control: an op added to the map without a spec is seen)", () => {
-  const served = Object.keys(linkSweepOps({}, new URL("https://instance.invalid/")));
+  const served = Object.keys(linkSweepOps(unstated({}), new URL("https://instance.invalid/"), undefined));
   assert.ok(served.includes("sweeps"), "link-sweep's map does not serve sweeps");
   /* the ops link-sweep declares are read from its own declaration (K3268), never a hand list */
   const declared = Object.keys(REGISTERED["link-sweep"] ?? {});

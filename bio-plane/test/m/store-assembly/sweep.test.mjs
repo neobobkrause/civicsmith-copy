@@ -14,6 +14,10 @@ import { recordOf } from "../../../src/record-core/index.mjs";
 import { captureOf } from "../../../src/capture/index.mjs";
 /** @import { AssemblyHost } from "../../../src/store-assembly/assemble.mjs" */
 /** @import { EvidenceBytes } from "../../../src/record-core/index.mjs" */
+/* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
+   file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). */
+/** @param v */
+const unstated = (v) => v;
 
 /** An answer, read member by member. @typedef {{readonly [field: string]: unknown}} Answer */
 /** @param {unknown} v @returns {v is Answer} */
@@ -49,7 +53,7 @@ function bucket() {
            async delete(k) { held.delete(k); },
            async list() { return { objects: [...held.keys()].map((key) => ({ key })), truncated: false }; } };
 }
-const ENV = { STORE: { idFromName: (/** @type {string} */ n) => n }, ...DAEMON, CAPTURES: bucket() };
+const ENV = unstated({ STORE: { idFromName: (/** @type {string} */ n) => n }, ...DAEMON, CAPTURES: bucket() });
 
 /* One object over a fresh storage, `before(ctx)` run on the storage before the class is constructed. */
 /** @param {(ctx: AssemblyHost) => unknown} [before] */
@@ -114,23 +118,23 @@ test("R2 (K1210; scheduler R5): the scheduler's `gathering-sweep` owner reaches 
   assert.ok(schedulerOf(x.ctx).consumers().includes("gathering-sweep"), "the scheduler holds gathering-sweep");
   assert.equal(composed.registerSweepScope(), true);
   /* the scheduler's default owner is `linkSweepOf(ctx)`: the same instance, created by the plane before it */
-  assert.equal(linkSweepOf(x.ctx, { captureRequests: null }), composed, "first call wins: the plane's");
+  assert.equal(linkSweepOf(x.ctx, { captureRequests: unstated(null) }), composed, "first call wins: the plane's");
   assert.equal(composed.sweepWake(Date.now()), null, "no sweep defined: nothing to wake for");
 });
 
 test("R6 (N506; link-sweep R9): `op=sweeps` is link-sweep's in the route map, at monitoring's place, and answers through control-plane's door what link-sweep's own map answers called directly", async () => {
   const u = new URL("http://do/sweeps?viewer=class:admin");
-  assert.deepEqual(Object.keys(linkSweepOps(null, u)), ["sweeps", "sweepset", "sweepratify"]);
-  assert.equal(Object.hasOwn(monitoringOps(null, u, null), "sweeps"), false, "monitoring's map no longer holds it");
+  assert.deepEqual(Object.keys(linkSweepOps(unstated(null), u, undefined)), ["sweeps", "sweepset", "sweepratify"]);
+  assert.equal(Object.hasOwn(monitoringOps(unstated(null), u, null), "sweeps"), false, "monitoring's map no longer holds it");
   const x = await store(), twin = await store();
   const map = Object.keys(x.s.routes(u, null));
   const i = (/** @type {string} */ op) => map.indexOf(op);
   assert.ok(i("sweeps") !== -1, "the route map holds sweeps");
-  const lastOfMonitoring = Object.keys(monitoringOps(null, u, null)).at(-1);
+  const lastOfMonitoring = Object.keys(monitoringOps(unstated(null), u, null)).at(-1);
   assert.ok(lastOfMonitoring !== undefined, "monitoring's map holds ops");
   assert.equal(i(lastOfMonitoring) + 1, i("sweeps"), "directly after monitoring's ops");
   const res = await json(await x.fetch("/sweeps?viewer=class:admin"));
-  const direct = JSON.parse(JSON.stringify(await linkSweepOps(linkSweepOf(twin.ctx), u).sweeps()));
+  const direct = JSON.parse(JSON.stringify(await linkSweepOps(linkSweepOf(twin.ctx), u, undefined).sweeps()));
   assert.equal(res.status, 200);
   assert.deepEqual(res.body, { ok: true, result: direct });
   assert.ok(Array.isArray(at(res.body, "result", "formats")), "link-sweep R9's formats");

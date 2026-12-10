@@ -26,6 +26,10 @@ import { untestedLabel, partRefusal } from "../../../src/run-rules/index.mjs";
 /** @import { FixtureStore } from "./fixture.mjs" */
 /** @import { AssemblyEnv } from "../../../src/store-assembly/assemble.mjs" */
 /** @import { Refusal as AiRefusal, ReferenceState } from "../../../src/ai-accounts/index.mjs" */
+/* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
+   file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). */
+/** @param v */
+const unstated = (v) => v;
 
 /** An answer read member by member. @typedef {{readonly [member: string]: unknown}} Fields */
 /** A list the test reads. @typedef {readonly unknown[]} Items */
@@ -198,11 +202,11 @@ async function statusReport(w, { plan = "PLAN-2026-0007-harbour", project = "PRO
   const c = aiAccountsOf(w.ctx), a = answersOf(w.ctx);
   const ka = c.aiKeptAway.bind(c), acc = a.askAccount.bind(a);
   /* the group's own keep-away (instance-setup's `assistantGate`, asked with no project) is answered as it stands */
-  c.aiKeptAway = (q) => { if (q === undefined) return ka(); order.push(["aiKeptAway", q]); return keptAway ?? ka(q); };
+  c.aiKeptAway = (q) => { if (q === undefined) return ka(); order.push(["aiKeptAway", q]); return unstated(keptAway) ?? ka(q); };
   a.askAccount = async (q) => { order.push(["askAccount", must(q, "the question").kind]); return acc(q); };
   try {
-    const res = await draftOnObject(w.ctx, w.env, { op: "statusreportdraft", member: "ann", session: SESSION, plan, items: ITEMS },
-      { read: read || ((/** @type {string} */ op, /** @type {Fields} */ p) => (op === "plan" ? { ok: true, id: p.id, project, viewer: p.viewer } : null)) });
+    const res = await draftOnObject(w.ctx, unstated(w.env), { op: "statusreportdraft", member: "ann", session: SESSION, plan, items: ITEMS },
+      { read: unstated(read || ((/** @type {string} */ op, /** @type {Fields} */ p) => (op === "plan" ? { ok: true, id: p.id, project, viewer: p.viewer } : null))) });
     return { status: res.status, body: fields(await res.json()), order };
   } finally { c.aiKeptAway = ka; a.askAccount = acc; }
 }
@@ -379,7 +383,7 @@ const worker = (status, answer) => ({ seen: 0, async fetch() { this.seen++;
 /** @param {Binding} w @param {{account?: string}} [options] */
 async function scanned(w, { account = "apikey" } = {}) {
   const captures = bucket();
-  const x = await doors({ gate: { testSet: ONE_MATTER }, env: { CAPTURES: captures }, worker: w, account });
+  const x = await doors({ gate: { testSet: ONE_MATTER }, env: { CAPTURES: unstated(captures) }, worker: w, account });
   assert.equal(aiRunsOf(x.ctx).testBarRecord({ part: "transcribe", set: "t46-set", set_version: 1, false_alarm_rate: 0, passed: true,
                                                 graded_by: "harness", at: "2026-10-01T00:00:00Z" }).ok, true);
   const d = shaOf(SCAN);
@@ -406,8 +410,8 @@ test("R57 (was plane R36; T46; N886; K2940; extraction R75; agent-worker R72): a
   assert.deepEqual([n.status, fields(n.body).code], [409, "NO_ACCOUNT"]);
   /* the AI path itself answers the status beside the code */
   const p = await transcriberOf(r.x.ctx, r.x.env).transcription({ member: "member:ann", at: "2026-10-12T00:00:00Z" })
-    .transcribe({ account: { ok: true, kind: "apikey", level: "member", key: "sk" }, capture_sha: shaOf(SCAN), pages: [0] });
-  assert.deepEqual([p.ok, p.reason, p.status], [false, "BAD_PAGES", 400]);
+    .transcribe({ account: unstated({ ok: true, kind: "apikey", level: "member", key: "sk" }), capture_sha: shaOf(SCAN), pages: [0] });
+  assert.deepEqual([p.ok, p.reason, fields(p).status], [false, "BAD_PAGES", 400]);
   /* control */
   const fine = worker(200, { ok: true, engine: "claude-test", version: null, pages: [{ page: 0, text: "words" }], not_transcribed: [] });
   const ok = fields(fields(JSON.parse((await scanned(fine)).text)).result);

@@ -8,6 +8,10 @@ import assert from "node:assert/strict";
 import { RUNGS, RUNG_ABSENT, NON_ACTS, MEMBER_SCREEN_ACTS, memberMayDo, phoneOf } from "../../../src/op-grades/index.mjs";
 import { collectDeclaredOps } from "./declared.mjs";
 /** @import { DeclaredRow } from "../../../src/op-grades/declared.mjs" */
+/* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
+   file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). */
+/** @param v */
+const unstated = (v) => v;
 /** A fresh instance of the module. @typedef {typeof import("../../../src/op-grades/index.mjs")} OpGrades */
 /** An owner's row as the test hands it: op-grades' row, with the classes the owner's declaration carries beside it.
  *  @typedef {DeclaredRow & {readonly classes?: readonly string[]}} OwnerRow */
@@ -51,7 +55,7 @@ async function registered() {
 test("C64 a member's entitycreate is admitted from the request screen and refused from any other; control: other ops are admitted nowhere by it, and entitycreate's weight is unchanged", () => {
   assert.deepEqual(MEMBER_SCREEN_ACTS, { entitycreate: ["request"] });
   assert.equal(memberMayDo("entitycreate", "request"), true);
-  for (const screen of ["people", "places", "setup", "proceeding", "home", "", undefined]) assert.equal(memberMayDo("entitycreate", screen), false, String(screen));
+  for (const screen of ["people", "places", "setup", "proceeding", "home", "", undefined]) assert.equal(memberMayDo("entitycreate", unstated(screen)), false, String(screen));
   assert.equal(memberMayDo("entityalias", "request"), false, "no other op is admitted by it");
   assert.equal(memberMayDo("scanmirror", "request"), false);
   assert.equal(RUNGS.entitycreate, "reasoned", "the grade of entitycreate itself is unchanged");

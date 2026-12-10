@@ -30,6 +30,10 @@ import { recordOf } from "../../../src/record-core/index.mjs";
 
 /** @import { AssemblyHost } from "../../../src/store-assembly/assemble.mjs" */
 /** @import { FixtureStore } from "./fixture.mjs" */
+/* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
+   file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). */
+/** @param v */
+const unstated = (v) => v;
 /** An answer, read member by member. @typedef {{readonly [field: string]: unknown}} Answer */
 /** @param {unknown} v @returns {v is Answer} */
 const isAnswer = (v) => v !== null && typeof v === "object";
@@ -110,7 +114,7 @@ test("R34 (K2815, reconciliation R19; doorbell R3, ratification R45, case-author
   held(caseInputsOf(c).registerOpenRequests("zz-probe", { openRequestsOn: f }), "action-replies", "case-inputs' open requests");
   assert.equal(caseAuthoringOf(c).inputs, caseInputsOf(c), "case-authoring's case-inputs is the one the plane routes");
   held(stepsOf(c).registerDueHolder("zz-probe", f), "action-clocks", "steps' due holder");
-  held(standardsOf(c).registerOwnSendingCheck("zz-probe", f), "actions", "standards' own-sending check");
+  held(standardsOf(c, undefined).registerOwnSendingCheck("zz-probe", f), "actions", "standards' own-sending check");
   held(consequencesModule(c).registerOwnActReader(f, "zz-probe"), "actions", "consequences' own-act reader");
   held(planWorkOf(c).registerWatchReader("zz-probe", f), "following", "plan-work's watch reader");
   held(actionPlansOf(c).registerCloseSnapshot("zz-probe", f), "plan-work", "action-plans' close snapshot");
@@ -157,14 +161,14 @@ test("R34, R6 (op-declarations R49; K2839): every op of action-holds', action-re
                   ["case-check", "review"]];
   for (const [mod, after] of places)
     assert.equal(names.indexOf(mod), names.indexOf(after) + 1, `${mod}'s map directly after ${after}'s`);
-  const maps = { "action-holds": [actionHoldsOps, actionHoldsOf], "action-replies": [actionRepliesOps, actionRepliesOf],
-                 "plan-work": [planWorkOps, planWorkOf], "case-check": [caseCheckOps, caseCheckOf] };
+  const maps = unstated({ "action-holds": [actionHoldsOps, actionHoldsOf], "action-replies": [actionRepliesOps, actionRepliesOf],
+                 "plan-work": [planWorkOps, planWorkOf], "case-check": [caseCheckOps, caseCheckOf] });
   for (const [mod, [ops]] of Object.entries(maps)) {
     const own = Object.keys(ops({}, u, null));
     assert.ok(own.length > 0, mod);
     for (const op of own) assert.ok(keys.includes(op), `${mod}: the route map lacks ${op}`);
   }
-  assert.deepEqual(Object.keys(caseCheckOps({}, u, null)), ["publishcheck", "casecheck"]);
+  assert.deepEqual(Object.keys(caseCheckOps(unstated({}), u, null)), ["publishcheck", "casecheck"]);
   /** @type {Array<["action-holds" | "action-replies" | "plan-work" | "case-check", string]>} each module and an op of its, addressed */
   const asked = [["action-holds", "projectholds?viewer=member:nobody&projects=PROJ-2026-none"],
                  ["action-replies", "actionreplybearing?viewer=member:nobody&author=member:nobody&target=ACT-2026-none"],
@@ -377,7 +381,7 @@ test("R51 (K2824): the records are assembled from the asking member's own reads 
     return null;
   };
   /** @type {unknown} the records, read member by member */
-  const b = assembleRecords(w.host, { kind: "bearingdraft", action: RFC, reply: ord, viewer: M, read });
+  const b = assembleRecords(w.host, { kind: "bearingdraft", action: RFC, reply: ord, viewer: M, read: unstated(read) });
   assert.equal(at(b, "ok"), true, JSON.stringify(b));
   assert.equal(at(b, "records", "action_record", "id"), RFC);
   assert.deepEqual(at(b, "records", "action_record"), JSON.parse(JSON.stringify(read("action", { id: RFC, viewer: M }))), "the action as she reads it");
@@ -386,18 +390,18 @@ test("R51 (K2824): the records are assembled from the asking member's own reads 
   assert.equal(at(b, "records", "reply_record", "text", "state"), "undetermined", "no reading holds the reply's text");
   /* a sent entry is not a reply */
   const sent = w.say(RFC, "sent");
-  assert.equal(at(assembleRecords(w.host, { kind: "bearingdraft", action: RFC, reply: sent, viewer: M, read }), "reason"), "BAD_TASK");
+  assert.equal(at(assembleRecords(w.host, { kind: "bearingdraft", action: RFC, reply: sent, viewer: M, read: unstated(read) }), "reason"), "BAD_TASK");
   /** @type {unknown} the records, read member by member */
-  const f = assembleRecords(w.host, { kind: "infractiondraft", matter: { actions: [RFC] }, viewer: M, read });
+  const f = assembleRecords(w.host, { kind: "infractiondraft", matter: { actions: [RFC] }, viewer: M, read: unstated(read) });
   assert.equal(at(f, "ok"), true, JSON.stringify(f));
   assert.deepEqual(listAt(f, "records", "record", "actions").map((a) => at(a, "id")), [RFC]);
   assert.deepEqual(listAt(f, "records", "record", "correspondence").map((c) => [at(c, "action"), listAt(c, "entries").map((e) => at(e, "ord"))]), [[RFC, [ord, sent]]]);
   assert.deepEqual(listAt(f, "records", "record", "findings").map((x) => at(x, "id")), [INQ], "the finding the action's leg cites");
   /* control: a viewer the gate admits to nothing (an unrecognised stamp, DENY) sees none of it */
   /** @type {unknown} the records, read member by member */
-  const none = assembleRecords(w.host, { kind: "infractiondraft", matter: { actions: [RFC] }, viewer: "nobody", read });
+  const none = assembleRecords(w.host, { kind: "infractiondraft", matter: { actions: [RFC] }, viewer: "nobody", read: unstated(read) });
   assert.deepEqual(at(none, "records", "record"), { plan: null, actions: [], correspondence: [], findings: [] });
-  assert.equal(at(assembleRecords(w.host, { kind: "bearingdraft", action: RFC, reply: ord, viewer: "nobody", read }), "reason"),
+  assert.equal(at(assembleRecords(w.host, { kind: "bearingdraft", action: RFC, reply: ord, viewer: "nobody", read: unstated(read) }), "reason"),
                "NO_SUCH_ACTION");
 });
 
@@ -432,7 +436,7 @@ test("R34 (K2888; action-producers R13): action-producers is built at start over
   assert.deepEqual(r.facts.failed, [], JSON.stringify(r.facts.failed));
   assert.ok(asked.length > 0, "the plane's action-holds instance was read");
   /* control: a later caller's own deps change nothing; the one instance per storage is the plane's */
-  assert.equal(actionProducersOf(x.ctx, { actionHolds: { holdsDue: () => { throw new Error("not the plane's"); } } }), p);
+  assert.equal(actionProducersOf(x.ctx, { actionHolds: unstated({ holdsDue: () => { throw new Error("not the plane's"); } }) }), p);
 });
 
 import { localFactsOf } from "../../../src/local-facts/index.mjs";

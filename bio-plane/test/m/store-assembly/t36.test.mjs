@@ -21,6 +21,10 @@ import { CAPTURE_CREDENTIAL_CHECKS } from "../../../src/capture-sources/credenti
 /** @import { CheckRow } from "../../../src/capture-sources/credentials.mjs" */
 /** @import { EvidenceBytes } from "../../../src/record-core/index.mjs" */
 /** @import { FixtureStore } from "./fixture.mjs" */
+/* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
+   file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). */
+/** @param v */
+const unstated = (v) => v;
 
 /** An answer, read member by member. @typedef {{readonly [field: string]: unknown}} Answer */
 /** @param {unknown} v @returns {v is Answer} */
@@ -379,7 +383,7 @@ test("R26 (K2087, K2155; N774; capture R73, acquisition R44): the reputation rea
 
 test("K2141 (citation R13, retrieval R76): the boot makes citation before the first request, so its recordedBy read is registered with retrieval at construction", async () => {
   const st = storage();
-  assembleStore(st.ctx, { STORE: { idFromName: (n) => n } }, { deliver: null });
+  assembleStore(st.ctx, unstated({ STORE: { idFromName: (/** @type {string} */ n) => n } }), { deliver: null });
   for (const p of st.blocked) await p;
   const r = retrievalOf(st.ctx).registerRecordedBy("citation", () => ({ ok: true, items: [] }));
   assert.equal(r.ok, false, "the registration is held already, by citation");

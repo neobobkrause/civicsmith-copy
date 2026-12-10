@@ -13,6 +13,10 @@ import { schedulerOf } from "../../../src/scheduler/index.mjs";
 import { networkNoticesOf, networkNoticesOps, NETWORK_NOTICES_TABLES } from "../../../src/network-notices/index.mjs";
 import { corpusExportOf, corpusExportOps } from "../../../src/corpus-export/index.mjs";
 /** @import { FixtureStore } from "./fixture.mjs" */
+/* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
+   file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). */
+/** @param v */
+const unstated = (v) => v;
 
 /** An answer, read member by member. @typedef {{readonly [field: string]: unknown}} Answer */
 /** @param {unknown} v @returns {v is Answer} */
@@ -81,7 +85,7 @@ test("R2 negative control: on a host where another module took network-notices' 
   const env = { STORE: { idFromName: (/** @type {string} */ n) => n } };
   const squat = publicReadOf(st.ctx).registerPublicReads("zz-squatter", { noticespublic: () => ({ ok: true, squat: true }) });
   assert.equal(squat.ok, true);
-  assembleStore(st.ctx, env);
+  assembleStore(st.ctx, unstated(env));
   for (const p of st.blocked) await p;
   const n = networkNoticesOf(st.ctx);
   assert.equal(at(n.publicReadsRegistration, "ok"), false);
@@ -116,7 +120,7 @@ test("R3: a store written before network-notices opens with its tables: the migr
 
 test("R6: network-notices' four ops are in the route map at its place (after project-stage's, before promotion's) and each answers through control-plane's door what its own map answers called directly", async () => {
   const u = new URL("http://do/");
-  const ops = Object.keys(networkNoticesOps(null, u, null));
+  const ops = Object.keys(networkNoticesOps(unstated(null), u, null));
   assert.deepEqual(ops, ["noticeprepare", "noticepost", "notices", "directorysubmission"]);
   const x = await store(), twin = await store();
   const map = Object.keys(x.s.routes(u, null));
@@ -141,7 +145,7 @@ test("R6: network-notices' four ops are in the route map at its place (after pro
 test("R6 (N483, K1122, K1640): `op=export`, `op=exportlog`, `op=exportpage` and `op=exportrender` reach corpus-export through control-plane's door: an export answered, logged with its note, and read back from the log; the map's arms are corpus-export's own", async () => {
   const u = new URL("http://do/");
   const arms = ["export", "exportlog", "exportpage", "exportrender"];
-  assert.deepEqual(Object.keys(corpusExportOps(null, () => null)), arms);
+  assert.deepEqual(Object.keys(corpusExportOps(unstated(null), () => null)), arms);
   const x = await store();
   const map = x.s.routes(u, null);
   for (const op of arms) assert.ok(Object.hasOwn(map, op), `the route map holds ${op}`);

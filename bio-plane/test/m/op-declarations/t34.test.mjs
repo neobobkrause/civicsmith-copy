@@ -27,6 +27,10 @@ import { answersOps } from "../../../src/answers/ops.mjs";
 import { hypothesesOps } from "../../../src/hypotheses/index.mjs";
 /** @import { OpSpec, OpFamily } from "../../../src/op-declarations/index.mjs" */
 /** @import { ActRegistry } from "./browser.mjs" */
+/* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
+   file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). */
+/** @param v */
+const unstated = (v) => v;
 /** @typedef {{readonly [field: string]: unknown}} Body  a request's body, as the test writes it */
 /** @typedef {{readonly query?: {readonly [key: string]: string}, readonly body?: Body}} Where  what a request carries */
 /**
@@ -402,7 +406,7 @@ test("R24, R20 (T41, DEC-188 (8): groupswitchset retired to R41's accountusesset
   assert.ok(JSON.stringify(await drive(aiAccountsOps, "groupkeyset", { body: { key: SENT } })).includes(SENT));
   /* T41 (DEC-188 (8); K2484): the group's switches are set only by R41's accountusesset (`owner` group) */
   assert.ok(inNoTable("groupswitchset"), "groupswitchset is declared");
-  assert.ok(!Object.keys(credentialsOps({}, new URL("http://plane/"), {}, {}, {})).includes("groupswitchset"));
+  assert.ok(!Object.keys(credentialsOps(unstated({}), new URL("http://plane/"), {}, {})).includes("groupswitchset"));
   assert.ok(!Object.keys(aiAccountsOps(standIn({}), new URL("http://plane/"), {}, {})).includes("groupswitchset"));
   assert.ok(Object.hasOwn(OPS, "accountusesset"));
   /* R20: the key is reached through R24's acts only — no other op names it (network-notices' public read of the

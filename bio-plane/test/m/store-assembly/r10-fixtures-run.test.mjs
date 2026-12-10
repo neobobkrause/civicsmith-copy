@@ -14,6 +14,10 @@ import { captureOf } from "../../../src/capture/index.mjs";
 // fixtures-own: harness the shared stub IS the contract this provider test runs (FIX-L): its cases are run against the real registrar and the two are compared
 import { jobRegistrarStub } from "../../job-registrar-stub.mjs";
 /** @import { FixtureStore } from "./fixture.mjs" */
+/* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
+   file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). */
+/** @param v */
+const unstated = (v) => v;
 
 /** An answer read member by member. @typedef {{readonly [member: string]: unknown}} Fields */
 /** A list the test reads. @typedef {readonly unknown[]} Items */
@@ -55,7 +59,7 @@ const must = (v, what) => {
 
 /** @param {string} b */
 const sha = (b) => createHash("sha256").update(b).digest("hex");
-const world = async () => { const x = await store({ env: { CAPTURES: bucketStandIn() } }); return Object.assign(x, { cap: captureOf(x.ctx) }); };
+const world = async () => { const x = await store({ env: { CAPTURES: unstated(bucketStandIn()) } }); return Object.assign(x, { cap: captureOf(x.ctx) }); };
 /** @param {FixtureStore} x @param {string} key @param {string} kind */
 const rowOf = async (x, key, kind) => fields(await x.call(`/jobrow?sha=${encodeURIComponent(key)}&kind=${kind}`)).row;
 const D = sha("a capture"), E = sha("another capture"), P1 = sha("part 1"), P2 = sha("part 2");

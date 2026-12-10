@@ -9,6 +9,10 @@ import * as O from "../../../src/op-declarations/index.mjs";
 import { caseImportOps } from "../../../src/case-import/index.mjs";
 import { REGISTERED } from "./register-owners.mjs";
 /** @import { OpSpec } from "../../../src/op-declarations/index.mjs" */
+/* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
+   file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). */
+/** @param v */
+const unstated = (v) => v;
 
 const { OPS, SESSION_OPS, NEEDS, UNATTENDED_BY_DECISION, ACT_GATE, PLAN_RUN_SCOPE } = O;
 /** A list, read entry by entry. @param {unknown} v @returns {v is readonly unknown[]} */
@@ -147,7 +151,7 @@ test("R14: publish and publishpreflight keep their specs, NEEDS rows and lists â
 });
 
 test("R14, R6: every op case-import's ops map serves has a spec the door answers by name, and the tables name each one â€” OPS, NEEDS, an act list and both session sets; case-checker's two public reads (its R15) are specced and in neither set (negative control: an op added to the map without a spec is seen)", () => {
-  const served = Object.keys(caseImportOps({}, new URL("https://instance.invalid/"), {}));
+  const served = Object.keys(caseImportOps(unstated({}), new URL("https://instance.invalid/"), {}));
   /* The map also serves R16's two watch ops (N534), declared and tested in `t31.test.mjs`, and the ops case-import declares
      (R33, T51 fix round), read from its registered declarations and never listed here (K3268, R80). */
   const caseImportRows = REGISTERED["case-import"];

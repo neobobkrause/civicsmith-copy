@@ -11,6 +11,10 @@ import { localFactsOf, localFactsOps, LOCAL_FACTS_TABLES } from "../../../src/lo
 import { filingTemplatesOf, filingTemplatesOps, FILING_TEMPLATES_TABLES, MIGRATED_NOTE } from "../../../src/filing-templates/index.mjs";
 /** @import { RouteMap } from "../../../src/store-assembly/assemble.mjs" */
 /** @import { FixtureStore } from "./fixture.mjs" */
+/* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
+   file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). */
+/** @param v */
+const unstated = (v) => v;
 
 /** a value the test reads on; absent, it throws a TypeError, as reading a member of it would
  *  @template T @param {T | null | undefined} v @param {string} what @returns {T} */
@@ -149,11 +153,11 @@ test("R11: queue is handed the composed filing-templates and local-facts, so op=
   /* The plane's own instances answer: a review asked of bob, and one live action reading one fact. */
   const asked = { template: "TPL-a", version: "TPL-a@1", name: "Records request", kind: "records_request", member: "bob",
                   asked_by: { id: "olga", name: "Olga" }, asked_at: "2026-09-01T00:00:00Z" };
-  filingTemplatesOf(x.ctx).reviewsRequested = () => ({ ok: true, items: [asked], limit: 500, truncated: false, cursor: null });
+  filingTemplatesOf(x.ctx).reviewsRequested = () => ({ ok: true, items: [unstated(asked)], limit: 500, truncated: false, cursor: null });
   const PATH = "profile:p/time_zone";
   /** @type {unknown[]} */
   const dueAsked = [];
-  actionClocksOf(x.ctx).calendarFactsRead = () => ({ ok: true, paths: [{ path: PATH, actions: [{ action: "ACT-1", project: null, created_by: "bob" }] }] });
+  actionClocksOf(x.ctx).calendarFactsRead = () => unstated({ ok: true, paths: [{ path: PATH, actions: [{ action: "ACT-1", project: null, created_by: "bob" }] }] });
   localFactsOf(x.ctx).factsDue = (a) => { dueAsked.push(a); return { ok: true, due: [], unknown: [] }; };
   /* queue R94: a derivation is kept while the record's write counter is unchanged, so the swapped answers are read only after a row is written */
   x.ctx.storage.sql.exec(`INSERT INTO members (member_id, cover, handle, role, status, capabilities, created, updated)

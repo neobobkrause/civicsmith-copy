@@ -28,6 +28,10 @@ import { draftUse } from "../../../src/store-assembly/ask.mjs";
 
 /** @import { AssemblyHost, AssemblyEnv } from "../../../src/store-assembly/assemble.mjs" */
 /** @import { Investigation } from "../../../src/investigation/index.mjs" */
+/* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
+   file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). */
+/** @param v */
+const unstated = (v) => v;
 
 /** An answer, read member by member. @typedef {{readonly [field: string]: unknown}} Answer */
 /** @param {unknown} v @returns {v is Answer} */
@@ -83,10 +87,10 @@ test("R27, R29, R30 (K2567): a fresh store and a store constructed a second time
 test("R27 (K2567): stepsOf, readingGuidesOf, questionExplorerOf and investigationOf each answer the plane's one instance, built before the first request with its registrations held; op=stats carries steps' three figures", async () => {
   const x = await store();
   /* one instance per host: a later call with other deps answers the instance the plane made */
-  assert.equal(stepsOf(x.ctx, { record: null }), stepsOf(x.ctx));
-  assert.equal(investigationOf(x.ctx, { record: null }), investigationOf(x.ctx));
+  assert.equal(stepsOf(x.ctx, { record: unstated(null) }), stepsOf(x.ctx));
+  assert.equal(investigationOf(x.ctx, { record: unstated(null) }), investigationOf(x.ctx));
   assert.equal(readingGuidesOf(x.ctx, { groupSlug: () => "other" }), readingGuidesOf(x.ctx));
-  assert.equal(questionExplorerOf(x.ctx, { held: "other" }), questionExplorerOf(x.ctx));
+  assert.equal(questionExplorerOf(x.ctx, { held: unstated("other") }), questionExplorerOf(x.ctx));
   /* the registrations each factory makes at start are held: a second one under the same name is refused */
   const again = investigationOf(x.ctx).registerRunHolder("ai-runs", () => null);
   assert.equal(again.ok, false, JSON.stringify(again));
@@ -183,7 +187,7 @@ test("R30 (N823; K2438; ratification R43): publish-schedule is the one instance 
   assert.ok(schedulerOf(x.ctx).consumers().includes("scheduled-publish"));
   const u = new URL("http://do/x?viewer=member:nobody&by=member:nobody");
   const map = x.s.routes(u, {});
-  const own = publishScheduleOps(ps, u, {});
+  const own = publishScheduleOps(unstated(ps), u, {});
   assert.deepEqual(OPS(own), ["publishatmove", "publishatcancel", "publishschedule"]);
   const keys = OPS(map);
   const at = keys.indexOf("obscuremarkwithdraw");
@@ -328,8 +332,8 @@ test("R31 (K2585; control-plane R71, R72): control-plane's owner map is spread i
                           VALUES ('ann', 'Cover ann', 'h_ann', 'member', 'active', '["contribute"]', 't', 't')`);
   const u = new URL("http://do/x?viewer=member:ann&by=member:ann");
   const none = () => { throw new Error("not asked"); };
-  const own = OPS(ownerOps({ aiUse: none, aiRuns: none, caseAccount: none, review: none, legEarning: none,
-                                         capture: none, steps: none, investigation: none, questionExplorer: none }, u, {}));
+  const own = OPS(ownerOps(unstated({ aiUse: none, aiRuns: none, caseAccount: none, review: none, legEarning: none,
+                                         capture: none, steps: none, investigation: none, questionExplorer: none }), u, {}));
   assert.ok(own.includes("stepcreate") && own.includes("aiestimate"), own.join());
   const keys = OPS(x.s.routes(u, {}));
   for (const op of own) assert.ok(keys.includes(op), `op=${op} routed`);

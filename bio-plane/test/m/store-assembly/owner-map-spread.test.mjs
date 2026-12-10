@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { store } from "./fixture.mjs";
 import { ownerOps } from "../../../src/store-assembly/owner-ops.mjs";
 import { ownerGettersOf } from "../../../src/store-assembly/owners.mjs";
+/** @import { OwnerGetters } from "../../../src/store-assembly/owner-ops.mjs" */
 import { captureOps, captureOf } from "../../../src/capture/index.mjs";
 import { projectRosterOps, projectRosterOf } from "../../../src/project-roster/index.mjs";
 import { extractionOf } from "../../../src/extraction/index.mjs";
@@ -12,6 +13,10 @@ import { reviewOf } from "../../../src/review/index.mjs";
 import { promotionOf } from "../../../src/promotion/index.mjs";
 import { instanceSetupOf } from "../../../src/setup.mjs";
 import { controlPlaneRoutes } from "../../../src/store-door/dispatch.mjs";
+/* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
+   file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). */
+/** @param v */
+const unstated = (v) => v;
 
 const SHA = "c".repeat(64);
 /** An answer, read member by member. @typedef {{readonly [field: string]: unknown}} Answer */
@@ -60,7 +65,7 @@ test("R89: the route map holds each key once, the owner map is spread after ever
   assert.ok(Object.keys(mine).length > 50 && "projectlist" in mine);
   for (const k of Object.keys(mine)) assert.ok(Object.hasOwn(routes, k), `the route map holds ${k}`);
   /* the owners' own maps that hold a key of the owner map: project-roster's `projectlist`, capture's four parted-upload ops */
-  const own = { ...captureOps(captureOf(x.ctx), url, null, x.env, {}), ...projectRosterOps(projectRosterOf(x.ctx), url, null, x.env) };
+  const own = { ...captureOps(captureOf(x.ctx), url, null, x.env, {}), ...projectRosterOps(projectRosterOf(x.ctx), url, null, unstated(x.env)) };
   const both = Object.keys(mine).filter((k) => Object.hasOwn(own, k));
   assert.ok(both.includes("projectlist"), "projectlist is in an owner's own map and in this one");
   const routeArms = new Map(Object.entries(routes)), mineArms = new Map(Object.entries(mine)), ownArms = new Map(Object.entries(own));
@@ -122,7 +127,17 @@ test("R88: through the real store `readheldfor` reaches extraction's one instanc
   /** @type {string[]} */
   const asked = [];
   const real2 = ownerGettersOf(x.ctx, x.env);
-  const of = Object.fromEntries(Object.entries(real2).map(([k, f]) => [k, () => { asked.push(k); return f(); }]));
+  /** A getter that logs its name when asked, then answers the plane's getter's instance.
+   *  @template T @param {string} k @param {() => T} f @returns {() => T} */
+  const logged = (k, f) => () => { asked.push(k); return f(); };
+  /** @type {OwnerGetters} every getter of the plane's, each logged, in the plane's order */
+  const of = { aiUse: logged("aiUse", real2.aiUse), aiRuns: logged("aiRuns", real2.aiRuns),
+    caseAccount: logged("caseAccount", real2.caseAccount), review: logged("review", real2.review),
+    legEarning: logged("legEarning", real2.legEarning), capture: logged("capture", real2.capture),
+    steps: logged("steps", real2.steps), investigation: logged("investigation", real2.investigation),
+    questionExplorer: logged("questionExplorer", real2.questionExplorer), actionClocks: logged("actionClocks", real2.actionClocks),
+    filings: logged("filings", real2.filings), actionPlans: logged("actionPlans", real2.actionPlans),
+    extraction: logged("extraction", real2.extraction), projectRoster: logged("projectRoster", real2.projectRoster) };
   /** An op of the owner map served over the wrapped getters. @param {string} path @returns {Promise<unknown>} */
   const serve = async (path) => { const u = new URL("http://do" + path); return held(new Map(Object.entries(ownerOps(of, u, null))), u.pathname.slice(1))(); };
   await serve("/approvedunsent?viewer=member:alice");
@@ -139,6 +154,6 @@ test("R88: through the real store `readheldfor` reaches extraction's one instanc
   assert.deepEqual([...new Set(asked)].sort(), ["projectRoster", "review"]);
   /* control: the arms exist once their getter is handed */
   const url = new URL("http://do/x");
-  assert.equal("readheldfor" in ownerOps({}, url, null), false);
-  assert.equal("projectlist" in ownerOps({ review: real2.review }, url, null), false);
+  assert.equal("readheldfor" in ownerOps(unstated({}), url, null), false);
+  assert.equal("projectlist" in ownerOps(unstated({ review: real2.review }), url, null), false);
 });

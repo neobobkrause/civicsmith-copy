@@ -19,6 +19,10 @@ import { acquireTimingsOf, HOLD_MAX } from "../../../src/store-assembly/acquire-
 /** @import { FixtureStore } from "./fixture.mjs" */
 /** @import { TestMultipartBucket } from "../record-core/storage.mjs" */
 /** @import { ReadHeldCall, Fields as ReadFields } from "../../../src/extraction/index.mjs" */
+/* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
+   file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). */
+/** @param v */
+const unstated = (v) => v;
 
 /** An answer read member by member. @typedef {{readonly [member: string]: unknown}} Fields */
 /** A list the test reads. @typedef {readonly unknown[]} Items */
@@ -177,7 +181,7 @@ test("R62 R64 (C5c): after a keep, a digest with no home yet owes nothing (G79: 
 
 /* the stage record (R60 as R62 amends it) */
 test("R62 R60 (C5a): the stage record of an acquisition survives a restart: a second construction over the same storage answers the stages that ran and the one running when the object stopped, marked restarted; controls: the live object does not say so, another trace has none", async () => {
-  const x = await store({ env: { CAPTURES: bucketStandIn() } });
+  const x = await store({ env: { CAPTURES: unstated(bucketStandIn()) } });
   const real = globalThis.fetch;
   /** @type {((value: unknown) => void) | undefined} */
   let release; const gate = new Promise((/** @type {(value: unknown) => void} */ r) => { release = r; });
@@ -193,7 +197,7 @@ test("R62 R60 (C5a): the stage record of an acquisition survives a restart: a se
     const live = await read(x, "T-75");
     assert.equal(typeof fields(live.stageTimes).running, "string", "the live object names the running stage");
     assert.equal(live.restarted, undefined, "the live object is not a restart");
-    const y = await store({ db: x.db, env: { CAPTURES: bucketStandIn() } });
+    const y = await store({ db: x.db, env: { CAPTURES: unstated(bucketStandIn()) } });
     const after = await read(y, "T-75");
     assert.equal(after.ok, true);
     assert.equal(after.restarted, true, "answered from the object's storage");

@@ -17,6 +17,10 @@ import { membershipOf } from "../../../src/membership/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 /** @import { AssemblyHost, AssemblyEnv } from "../../../src/store-assembly/assemble.mjs" */
 /** @import { WorkProductsRegistered } from "../../../src/bias/index.mjs" */
+/* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
+   file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). */
+/** @param v */
+const unstated = (v) => v;
 
 /** A value the test reads on, asserted present. @template T @param {T | null | undefined} x @param {string} [what] @returns {T} */
 const there = (x, what) => { assert.ok(x !== null && x !== undefined, what); return x; };
@@ -146,8 +150,7 @@ test("R12: on the composition root, a question concluded under its project's len
 
 test("R12 negative control: on a composed host whose `finding` kind is not inquiry's, the same lens change raises no debt on the finding", async () => {
   const st = storage();
-  /** @type {AssemblyEnv} */
-  const env = { STORE: { idFromName: (/** @type {string} */ n) => n } };
+  const env = unstated({ STORE: { idFromName: (/** @type {string} */ n) => n } });
   /* the kind is taken before the plane registers it: the plane's registration is refused, so inquiry's findings are
      not bias's work products on this host */
   const empty = { list: () => [], read: async () => null, visible: async () => false };
