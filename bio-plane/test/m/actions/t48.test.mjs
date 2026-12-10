@@ -52,7 +52,7 @@ test("R103 actionsOps publishes this module's own arms only: none for action-rec
 });
 
 /* A registered entity (entities R1); a proceeding with its facet (entities R45). */
-/** @param {{a: {entities: Entities}}} w the world, as far as entities' registry the instance reaches
+/** @param {{readonly a: {readonly entities: Entities}}} w the world, as far as entities' registry the instance reaches
  *  @param {string} kind @param {string} label @returns {string | undefined} the entity's id, as entities answers it */
 function ent(w, kind, label) {
   const proceeding = kind === "proceeding"
@@ -69,6 +69,34 @@ function ent(w, kind, label) {
 const entityIdOf = (r) => ("entity_id" in r ? r.entity_id : undefined);
 /** @param {PromoteAnswer} r @returns {unknown} */
 const kindOf = (r) => ("kind" in r ? r.kind : undefined);
+
+/* A member of what an act answers, as the language reads it. actions states its answers as unions whose arms name different
+   members, so the member is read where the answer holds it: undefined where it holds none; null or undefined throws the
+   TypeError the read itself throws. No runtime change. */
+/** @param {unknown} v @param {string} member the member the read names @returns {object} */
+const holder = (v, member) => {
+  if (v === null || v === undefined) throw new TypeError(`Cannot read properties of ${v} (reading '${member}')`);
+  return typeof v === "object" ? v : {};
+};
+/** @param {unknown} v @returns {unknown} */
+const reasonOf = (v) => { const o = holder(v, "reason"); return "reason" in o ? o.reason : undefined; };
+/** @param {unknown} v @returns {unknown} */
+const codeOf = (v) => { const o = holder(v, "code"); return "code" in o ? o.code : undefined; };
+/** @param {unknown} v @returns {unknown} */
+const checkOf = (v) => { const o = holder(v, "check"); return "check" in o ? o.check : undefined; };
+/** @param {unknown} v @returns {unknown} */
+const translationOf = (v) => { const o = holder(v, "translation"); return "translation" in o ? o.translation : undefined; };
+/** @param {unknown} v @returns {unknown} */
+const detailOf = (v) => { const o = holder(v, "detail"); return "detail" in o ? o.detail : undefined; };
+/** @param {unknown} v @returns {unknown} */
+const targetOf = (v) => { const o = holder(v, "target"); return "target" in o ? o.target : undefined; };
+/** @param {unknown} v @returns {unknown} */
+const atOf = (v) => { const o = holder(v, "at"); return "at" in o ? o.at : undefined; };
+/** @param {unknown} v @returns {unknown} */
+const artifactShaOf = (v) => { const o = holder(v, "artifact_sha"); return "artifact_sha" in o ? o.artifact_sha : undefined; };
+/** One case of R101: the code, the check, the act's answer and the site its row's where names.
+ *  @template R @param {string} code @param {string} check @param {R} r @param {string} fn @returns {[string, string, R, string]} */
+const kase = (code, check, r, fn) => [code, check, r, fn];
 
 test("R104 R65's refusal of an entity not of kind proceeding is entities.notAProceeding's answer: its code, row and fixed fields, the caller's own entity_id and kind beside them; a proceeding lands", () => {
   const w = world();
@@ -90,27 +118,27 @@ test("R101 actionCorrespond answers C-32.4, C-33.6, C-33.7, C-33.8 and C-33.9 ea
   const { sha } = await import("./fixture.mjs");
   const w = world();
   w.action(A);
-  /** @param {{[member: string]: unknown}} o */
+  /** the act itself, its arguments beside the ones every call here gives @type {typeof w.a.actionCorrespond} */
   const c = (o) => w.a.actionCorrespond({ target: A, direction: "sent", at: "2026-09-02", account: "asked", viewer: M, author: M, ...o });
   const registered = sha("registered bytes");
   const cases = [
-    ["MACHINE_CANNOT_CORRESPOND", "C-32.4", c({ author: "class:daemon" }), "correspondFence"],
-    ["BAD_DATE", "C-33.6", c({ at: "2026-02-31" }), "correspondEntryRefusal"],
-    ["CAPTURE_AND_TESTIMONY", "C-33.7", c({ artifactSha: registered }), "correspondEntryRefusal"],
-    ["NEITHER_CAPTURE_NOR_TESTIMONY", "C-33.8", c({ account: "" }), "correspondEntryRefusal"],
-    ["UNREGISTERED_ARTIFACT", "C-33.9", c({ account: "", artifactSha: registered }), "unregisteredArtifact"],
+    kase("MACHINE_CANNOT_CORRESPOND", "C-32.4", c({ author: "class:daemon" }), "correspondFence"),
+    kase("BAD_DATE", "C-33.6", c({ at: "2026-02-31" }), "correspondEntryRefusal"),
+    kase("CAPTURE_AND_TESTIMONY", "C-33.7", c({ artifactSha: registered }), "correspondEntryRefusal"),
+    kase("NEITHER_CAPTURE_NOR_TESTIMONY", "C-33.8", c({ account: "" }), "correspondEntryRefusal"),
+    kase("UNREGISTERED_ARTIFACT", "C-33.9", c({ account: "", artifactSha: registered }), "unregisteredArtifact"),
   ];
   for (const [code, check, r, fn] of cases) {
-    assert.deepEqual([r.ok, r.reason, r.code, r.check], [false, code, code, check], code);
-    assert.equal(r.translation, byCheck[check].translation, `${code}: its row's translation`);
+    assert.deepEqual([r.ok, reasonOf(r), codeOf(r), checkOf(r)], [false, code, code, check], code);
+    assert.equal(translationOf(r), byCheck[check].translation, `${code}: its row's translation`);
     assert.ok(byCheck[check].where.startsWith(`src/action-records/index.mjs ${fn} >`), `${code}: where names action-records' site`);
-    assert.equal(typeof r.detail, "string", `${code}: the act's own detail`);
-    if (code !== "MACHINE_CANNOT_CORRESPOND") assert.equal(r.target, A, `${code}: target`);
+    assert.equal(typeof detailOf(r), "string", `${code}: the act's own detail`);
+    if (code !== "MACHINE_CANNOT_CORRESPOND") assert.equal(targetOf(r), A, `${code}: target`);
   }
-  assert.equal((cases[1] ?? assert.fail("no case 1"))[2].at, "2026-02-31");
-  assert.equal((cases[4] ?? assert.fail("no case 4"))[2].artifact_sha, registered);
+  assert.equal(atOf((cases[1] ?? assert.fail("no case 1"))[2]), "2026-02-31");
+  assert.equal(artifactShaOf((cases[4] ?? assert.fail("no case 4"))[2]), registered);
   const dir = c({ direction: "sideways" });
-  assert.deepEqual([dir.reason, dir.legal.includes("sent")], ["BAD_DIRECTION", true]);
+  assert.deepEqual([reasonOf(dir), dir.legal.includes("sent")], ["BAD_DIRECTION", true]);
   assert.equal(byCheck["C-33.5"].where, "src/actions/index.mjs actionCorrespond > is-correspond-direction");
   assert.equal(c({}).ok, true, "control: a well-formed entry lands");
 });
