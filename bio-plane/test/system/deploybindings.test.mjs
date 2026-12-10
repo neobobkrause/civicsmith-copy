@@ -50,26 +50,47 @@
  */
 import "../stdio.mjs";
 import "../sandbox.mjs";
+import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { deriveBindings, serviceTargets, deriveLimits, limitsReadBack } from "../../scripts/derive-bindings.mjs";
-import { stripJsonc } from "../../scripts/jsonc.mjs";   /* bundler R11: the module's one JSONC reader (T22, D5) */
+import { parseJsonc } from "../../scripts/jsonc.mjs";   /* bundler R11: the module's one JSONC reader (T22, D5) */
+/** @import { Binding, DeriveArgs, Limits, WranglerConfig } from '../../scripts/derive-bindings.mjs' */
+/** @import { JsonValue, JsonObject } from '../../scripts/jsonc.mjs' */
 
 let pass = 0, fail = 0;
+/** @param {string} name @param {unknown} got @param {unknown} want */
 const t = (name, got, want) => {
   const ok = JSON.stringify(got) === JSON.stringify(want);
   ok ? pass++ : fail++;
   console.log(`  ${ok ? "PASS" : "FAIL"}  ${name}`);
   if (!ok) console.log(`        got ${JSON.stringify(got)} want ${JSON.stringify(want)}`);
 };
-const refusal = (fn) => { try { fn(); return "no refusal"; } catch (e) { return String(e.message).match(/REFUSED \[([A-Z_]+)\]/)?.[1] ?? "unrecognised: " + e.message; } };
+/** @param {unknown} e a failure caught here @returns {unknown} its message */
+const messageOf = (e) => (typeof e === "object" && e !== null && "message" in e ? e.message : undefined);
+/** @param {() => unknown} fn @returns {string} the refusal's code */
+const refusal = (fn) => { try { fn(); return "no refusal"; } catch (e) { return String(messageOf(e)).match(/REFUSED \[([A-Z_]+)\]/)?.[1] ?? `unrecognised: ${messageOf(e)}`; } };
+/** A refusal caught as a value. @typedef {{REFUSED: string}} Refused */
 /* A should-succeed derivation observed safely: a refusal comes back as a value
    the assertions FAIL on by name, never as a crash that eats the tally (the
    D-93-inside-a-control lesson, paid three times in one day before this line). */
-const derive = (cfg, opts) => { try { return deriveBindings(cfg, opts); } catch (e) { return { REFUSED: String(e.message).slice(0, 80) }; } };
+/** @param {WranglerConfig} cfg @param {DeriveArgs} [opts] @returns {Binding[] | Refused} */
+const derive = (cfg, opts) => { try { return deriveBindings(cfg, opts); } catch (e) { return { REFUSED: String(messageOf(e)).slice(0, 80) }; } };
+/** @param {Binding[] | Refused} b @param {string} name @returns {Binding | Refused | undefined} */
 const named = (b, name) => Array.isArray(b) ? b.find((x) => x.name === name) : { REFUSED: b.REFUSED };
+/** What a binding points at, where its class has the member. @param {Binding | Refused | undefined} x @returns {string | undefined} */
+const serviceOf = (x) => (x && "service" in x ? x.service : undefined);
+/** @param {Binding | Refused | undefined} x @returns {string | undefined} */
+const textOf = (x) => (x && "text" in x ? x.text : undefined);
+/** @param {string} type */
+const isDurableObject = (type) => type === "durable_object_namespace";
+/** @param {JsonValue | undefined} v @returns {JsonObject} v, checked to be a JSON object */
+function jsonObject(v) { assert.ok(v && typeof v === "object" && !Array.isArray(v)); return v; }
+/** @param {JsonValue | undefined} v @returns {string} v, checked to be a string */
+function jsonText(v) { assert.ok(typeof v === "string"); return v; }
 
 console.log("\n--- derive-bindings: the config deploys, the phantom does not ---");
 
+/** @type {WranglerConfig & {name: string}} */
 const CFG = {
   name: "bio-plane",
   vars: { VERSION: "9.9.9", EXTRA_VAR: "kept" },
@@ -89,44 +110,47 @@ const CFG = {
   const b = derive(CFG, { slug: "oak-town", version: "0.57.0" });
   t("the derivation succeeds on the healthy config", Array.isArray(b), true);
   t("SELF's phantom target becomes the instance slug",
-    named(b, "SELF")?.service, "oak-town");
+    serviceOf(named(b, "SELF")), "oak-town");
   t("a member target stays literal — members deploy under their own names",
-    named(b, "PDF_WORKER")?.service, "pdf-worker");
+    serviceOf(named(b, "PDF_WORKER")), "pdf-worker");
   t("VERSION is the deploy argument, the string the rollout gate waits for",
-    named(b, "VERSION")?.text, "0.57.0");
+    textOf(named(b, "VERSION")), "0.57.0");
   t("INSTANCE_NAME is the slug (D-102)",
-    named(b, "INSTANCE_NAME")?.text, "oak-town");
+    textOf(named(b, "INSTANCE_NAME")), "oak-town");
   t("other config vars are carried",
-    named(b, "EXTRA_VAR")?.text, "kept");
+    textOf(named(b, "EXTRA_VAR")), "kept");
   t("both buckets derive",
-    (Array.isArray(b) ? b : []).filter((x) => x.type === "r2_bucket").map((x) => x.bucket_name).sort(),
+    (Array.isArray(b) ? b : []).filter((x) => x.type === "r2_bucket").map((x) => ("bucket_name" in x ? x.bucket_name : undefined)).sort(),
     ["bio-captures", "bio-published"]);
   /* the census: nothing declared was dropped, nothing undeclared appeared */
   t("nothing dropped, nothing invented — the derived set is exactly the declared one plus the two deploy-owned names",
-    (Array.isArray(b) ? b : [b.REFUSED]).map((x) => x.name ?? x).sort(),
+    (Array.isArray(b) ? b : [b.REFUSED]).map((x) => (typeof x === "string" ? x : x.name ?? x)).sort(),
     ["CAPTURES", "EXTRA_VAR", "INSTANCE_NAME", "PDF_WORKER", "PUBLISHED", "SELF", "VERSION"]);
   t("no durable_object_namespace is SENT — STORE rides keep_bindings, deliberately",
-    (Array.isArray(b) ? b : []).some((x) => x.type === "durable_object_namespace"), false);
+    (Array.isArray(b) ? b : []).some((x) => isDurableObject(x.type)), false);
   t("the phantom survives nowhere — and a refusal here is a FAILURE with the refusal shown, not a crash",
-    Array.isArray(b) ? b.some((x) => x.service === "bio-plane") : b, false);
+    Array.isArray(b) ? b.some((x) => serviceOf(x) === "bio-plane") : b, false);
 }
 
 /* ---- K1502: never a Claude credential, even when one is offered ---------- */
 {
-  const withTok = derive(CFG, { slug: "s", version: "1", instanceClaudeToken: "tok-x" });
+  /** @type {DeriveArgs & {instanceClaudeToken: string}} a Claude credential offered beside the arguments */
+  const offered = { slug: "s", version: "1", instanceClaudeToken: "tok-x" };
+  const withTok = derive(CFG, offered);
   const without = derive(CFG, { slug: "s", version: "1" });
   t("R13: no Claude credential is derived, whether or not one is offered (K1502)",
     [withTok, without].map((d) => (Array.isArray(d) ? d : [{ name: "REFUSED" }])
-      .filter((x) => x.type === "secret_text" || /CLAUDE/i.test(x.name) || x.text === "tok-x").length), [0, 0]);
+      .filter((x) => ("type" in x && x.type === "secret_text") || /CLAUDE/i.test(x.name) || ("text" in x && x.text === "tok-x")).length), [0, 0]);
 }
 
 /* ---- DIST-9: the organisation `ai` credential, carried and NEVER invented ---- */
 {
   const withAi = derive(CFG, { slug: "s", version: "1", instanceAiToken: "aik-operator-value-0123456789" });
   const none = derive(CFG, { slug: "s", version: "1" });
+  /** @param {Binding[] | Refused} b */
   const ai = (b) => (Array.isArray(b) ? b : []).filter((x) => x.name === "INSTANCE_AI_TOKEN");
   t("DIST-9: INSTANCE_AI_TOKEN is SENT, as a secret, carrying exactly the environment's value",
-    ai(withAi).map((x) => [x.type, x.text]), [["secret_text", "aik-operator-value-0123456789"]]);
+    ai(withAi).map((x) => [x.type, "text" in x ? x.text : undefined]), [["secret_text", "aik-operator-value-0123456789"]]);
   t("DIST-9 NO-INVENTION: with no INSTANCE_AI_TOKEN in the environment, no such binding is derived (none generated)",
     ai(none).length, 0);
 }
@@ -154,29 +178,30 @@ const CFG = {
 
 /* ---- the live arm, the ratchet: the real config derives cleanly ---------- */
 {
-  const real = JSON.parse(stripJsonc(
+  const real = jsonObject(parseJsonc(
     readFileSync(new URL("../../wrangler.jsonc", import.meta.url), "utf8")));
-  const b = derive(real, { slug: "biosmoke7", version: real.vars.VERSION });
+  const b = derive(real, { slug: "biosmoke7", version: jsonText(jsonObject(real.vars).VERSION) });
   t("the real config derives without refusal and SELF targets the instance",
-    named(b, "SELF")?.service, "biosmoke7");
+    serviceOf(named(b, "SELF")), "biosmoke7");
   /* N696 (K1864): SHEET_WORKER/sheet-worker joined the real config; five service bindings since T34.
      T36-2 (BUNDLER #10; rev. 2 §2 R10, plane uses file-scanner): FILE_SCANNER/file-scanner, which the plane's config
      has carried since T36-49; six since. */
   t("the real config's six service bindings all derive",
-    (Array.isArray(b) ? b : [b]).filter((x) => x.type === "service").map((x) => x.name).sort(),
+    (Array.isArray(b) ? b : [b]).filter((x) => "type" in x && x.type === "service").map((x) => ("name" in x ? x.name : undefined)).sort(),
     ["AGENT_WORKER", "FILE_SCANNER", "OCR_WORKER", "PDF_WORKER", "SELF", "SHEET_WORKER"]);
   t("the real config's fleet targets pre-flight (self excluded)",
     Array.isArray(b) ? serviceTargets(b, "biosmoke7").sort() : b, ["agent-worker", "file-scanner", "ocr-worker", "pdf-worker", "sheet-worker"]);
   t("no phantom leaves the real derivation",
-    Array.isArray(b) ? b.some((x) => x.service === "bio-plane") : b, false);
+    Array.isArray(b) ? b.some((x) => serviceOf(x) === "bio-plane") : b, false);
 }
 
 /* ---- DIST-11 (IC-252): the `browser` class is CARRIED, never refused or invented ---- */
 console.log("\n--- DIST-11: the Browser Rendering binding is carried from the config ---");
 {
-  const real = JSON.parse(stripJsonc(readFileSync(new URL("../../wrangler.jsonc", import.meta.url), "utf8")));
+  const real = jsonObject(parseJsonc(readFileSync(new URL("../../wrangler.jsonc", import.meta.url), "utf8")));
+  /** @param {Binding[] | Refused} b */
   const br = (b) => (Array.isArray(b) ? b : []).filter((x) => x.type === "browser");
-  const rb = derive(real, { slug: "biosmoke7", version: real.vars.VERSION });
+  const rb = derive(real, { slug: "biosmoke7", version: jsonText(jsonObject(real.vars).VERSION) });
   t("DIST-11: the REAL config derives exactly one browser binding, named BROWSER (the name render.mjs reads)",
     Array.isArray(rb) ? br(rb).map((x) => x.name) : rb, ["BROWSER"]);
   t("DIST-11: a config WITHOUT `browser` derives none and does not refuse (the binding is an optimisation)",
@@ -188,7 +213,8 @@ console.log("\n--- DIST-11: the Browser Rendering binding is carried from the co
 /* ---- D-54: the subrequest ceiling is declared, carried, read back -------- */
 console.log("\n--- D-54: limits.subrequests is a decision, not the platform's default ---");
 {
-  const lim = (cfg) => { try { return deriveLimits(cfg); } catch (e) { return { REFUSED: String(e.message).slice(0, 80) }; } };
+  /** @param {WranglerConfig} cfg @returns {Limits | Refused} */
+  const lim = (cfg) => { try { return deriveLimits(cfg); } catch (e) { return { REFUSED: String(messageOf(e)).slice(0, 80) }; } };
   t("an explicit ceiling derives exactly as declared",
     lim({ ...CFG, limits: { subrequests: 10000 } }), { subrequests: 10000 });
   t("a config with NO limits block refuses by name — no limits sent is the month's default (D-54)",
@@ -213,8 +239,10 @@ console.log("\n--- D-54: limits.subrequests is a decision, not the platform's de
   /* The SHAPE measured on biosmoke7 2026-09-23 (GET .../scripts/biosmoke7/settings,
      success true): keys placement, compatibility_date, compatibility_flags,
      usage_model, tags, tail_consumers, logpush, annotations, bindings — NO limits. */
+  /** @type {object} the settings biosmoke7 answered, which state no limits */
+  const measured = { placement: {}, compatibility_date: "2026-07-01", usage_model: "standard", bindings: [] };
   t("read-back: settings stating no limits (biosmoke7's measured shape) are UNDETERMINED, never a match",
-    limitsReadBack({ placement: {}, compatibility_date: "2026-07-01", usage_model: "standard", bindings: [] }, want).verdict,
+    limitsReadBack(measured, want).verdict,
     "UNDETERMINED");
   t("read-back: unreadable settings are UNDETERMINED",
     limitsReadBack(null, want).verdict, "UNDETERMINED");
@@ -223,8 +251,9 @@ console.log("\n--- D-54: limits.subrequests is a decision, not the platform's de
 /* ---- D-54's live arm: the real config's ceiling, and the release path ------ */
 {
   const src = readFileSync(new URL("../../wrangler.jsonc", import.meta.url), "utf8");
-  const real = JSON.parse(stripJsonc(src));
-  let got; try { got = deriveLimits(real); } catch (e) { got = { REFUSED: String(e.message).slice(0, 80) }; }
+  const real = jsonObject(parseJsonc(src));
+  /** @type {Limits | Refused} */
+  let got; try { got = deriveLimits(real); } catch (e) { got = { REFUSED: String(messageOf(e)).slice(0, 80) }; }
   t("the real config states an explicit subrequest ceiling the release path derives",
     got, { subrequests: 10000, cpu_ms: 300000 });
   /* RETIRED 2026-10-02 (BUNDLER #6, T23; N482, K1020, K1113): two assertions here pinned SOURCE TEXT (P7): the
