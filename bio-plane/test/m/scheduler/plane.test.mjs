@@ -131,6 +131,18 @@ const isNamespace = (v) => v !== null && typeof v === "object" && "get" in v && 
 const namespace = (v, what) => { if (!isNamespace(v)) throw new TypeError(`${what}.idFromName is not a function`); return v; };
 const store = async () => { const ns = namespace(await mf.getDurableObjectNamespace("STORE"), "ns"); return ns.get(ns.idFromName("bio")); };
 
+/** R9: the alarm after an act that arms a sweep's wake `delay` ms after now. The scheduler never pushes a set alarm
+ *  later, so where an alarm already stood earlier than the sweep's wake it still stands, at that instant; otherwise the
+ *  alarm is at the sweep's wake: no earlier than `delay` after `t0` (the instant taken before the act, less `slack` ms)
+ *  and no later than `delay` after now.
+ *  @param {number} at the alarm after the act @param {number | null} before the alarm before it
+ *  @param {number} t0 @param {number} delay @param {number} slack @param {string} what */
+const armedAtWake = (at, before, t0, delay, slack, what) => {
+  const latest = Date.now() + delay;
+  if (before !== null && before < t0 + delay - slack) assert.equal(at, before, `an alarm stood earlier than the sweep's wake, and stands: ${at} (was ${before})`);
+  else assert.ok(at >= t0 + delay - slack && at <= latest, what);
+};
+
 test("R5, R8: the plane's registry is R5's consumers, the later ones registered by their own modules (tasks, queue, instance-setup) in their R5 places", async () => {
   const obj = await store();
   /** @type {unknown} */
@@ -150,7 +162,7 @@ test("R9: a selection created on an idle instance leaves the alarm armed at the 
   assert.equal(typeof field(sel, "handle"), "string", JSON.stringify(sel));
   const at = alarmAt(await obj.schedAlarmAt());
   assert.ok(at !== null && (before === null || at <= before), `armed: ${at} (was ${before})`);
-  assert.ok(at >= t0 + 330_000 - 5 && at <= Date.now() + 330_000, "at now + the selection lifetime + 30 s (retrieval R51)");
+  armedAtWake(at, before, t0, 330_000, 5, "at now + the selection lifetime + 30 s (retrieval R51)");
 });
 
 /* An information bundle carrying one captured document whose reading names an ordinance, in the register's shape
@@ -222,7 +234,7 @@ test("R9: a resolution that marks an entity leaves the alarm armed at the connec
   }
   const at = alarmAt(await obj.schedAlarmAt());
   assert.ok(at !== null && (before === null || at <= before), `armed: ${at} (was ${before})`);
-  assert.ok(at >= t0 + 60_000 - 5 && at <= Date.now() + 60_000, "at now + the sweep's delay (connections R18's 60 s)");
+  armedAtWake(at, before, t0, 60_000, 5, "at now + the sweep's delay (connections R18's 60 s)");
   /** @type {unknown} */
   const fired = await obj.onAlarm(at);
   assert.deepEqual([opt(field(fired, "connderive"), "entities"), opt(field(fired, "connderive"), "remaining")], [1, 0], "the sweep derives the marked entity");
@@ -416,5 +428,6 @@ test("R9: in the plane, a promotion that ratifies a sweep on an idle instance le
   const t0 = Date.now();
   await write(true);
   const at = alarmAt(await obj.schedAlarmAt());
-  assert.ok(at !== null && at >= t0 + 1000 && at <= Date.now() + 1000, `armed at the sweep's wake, now + 1 s while due: ${at} (t0 ${t0})`);
+  assert.ok(at !== null, `armed at the sweep's wake, now + 1 s while due: ${at} (t0 ${t0})`);
+  armedAtWake(at, before, t0, 1000, 0, `armed at the sweep's wake, now + 1 s while due: ${at} (t0 ${t0})`);
 });
