@@ -9,7 +9,8 @@ import { DECLARED_OPS, tasksOps } from "../../../src/tasks/index.mjs";
 import { world, NOW, iso, projectOf, historyOf } from "./world.mjs";
 import { seeded } from "./authority.mjs";
 
-/** @import { OpDeclaration } from "../../declared-ops.mjs" */
+/** @import { OpDeclaration, OpFields } from "../../declared-ops.mjs" */
+/** @import { Tasks } from "../../../src/tasks/index.mjs" */
 
 /* an answer's members as these helpers read them: absent, or the answer no object, undefined */
 /** @param {unknown} a */
@@ -32,13 +33,17 @@ const named = (codes) => (/** @type {unknown} */ answer, /** @type {string} */ f
 /* the same outcome: the answer's ok and its refusal code, never a minted id */
 /** @param {unknown} x @param {unknown} y */
 const sameCode = (x, y) => x && y && okOf(x) === okOf(y) && (codeOf(x) ?? reasonOf(x)) === (codeOf(y) ?? reasonOf(y));
+/* The fields a call sends, as test-support's helper hands them (any declared field, any value: its R15), handed to the door
+   as they are: tasks' TasksOpsBody states each field's kind as its arm reads it, which test-support's OpFields is not held
+   to, so their kind is left unstated here (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). */
+/** @param v */
+const unstated = (v) => v;
 /**
- * @template T
- * @param {{t: T}} w
+ * @param {{t: Tasks}} w
  * @param {"taskdecide" | "taskforward" | "taskresolve" | "checkrequest" | "signrequest"} op
- * @param {{[key: string]: string}} query @param {object} body
+ * @param {{[key: string]: string}} query @param {OpFields} body
  */
-const door = (w, op, query, body) => tasksOps(w.t, new URL(`http://do/x?${new URLSearchParams(query)}`), body)[op]();
+const door = (w, op, query, body) => tasksOps(w.t, new URL(`http://do/x?${new URLSearchParams(query)}`), unstated(body))[op]();
 /* One op's declaration as test-support's helper takes it: its accepts and requires, each handed as a list of its own. */
 /** @param {readonly string[]} accepts @param {readonly (string | readonly string[])[]} requires @returns {OpDeclaration} */
 const declarationOf = (accepts, requires) => ({ fields: { accepts: [...accepts], requires: requires.map((r) => (typeof r === "string" ? r : [...r])) } });
@@ -111,7 +116,7 @@ test("R23 tasks declares checkrequest: its requires alone raise no refusal namin
   /** @type {{[key: string]: string}} */
   const q = { op: "checkrequest", by: "member:olga", viewer: "member:olga" };
   assert.equal(door(w, "checkrequest", q, { target: FIND, member: "cpa1" }).ok, true);
-  assert.equal(door(w, "checkrequest", q, { target: FIND, member: "cpa1", label: "CPA" }).code, "CHECK_ADDRESS_ONE");
+  assert.equal(codeOf(door(w, "checkrequest", q, { target: FIND, member: "cpa1", label: "CPA" })), "CHECK_ADDRESS_ONE");
 });
 
 test("R23 tasks declares signrequest: its requires alone raise no refusal naming a field, each missing one is refused naming it, and a field outside accepts is dropped", async () => {

@@ -31,6 +31,10 @@ function seeded() {
   w.task("TASK-2026-0001-a", "INF-1"); w.task("TASK-2026-0002-b", PRJ_H); w.task("TASK-2026-0003-c", PRJ_A);
   return w;
 }
+/* A value past the stated kind of what `counts` takes (a hid whose `sql` is no text), handed as it is to show it is read as
+   no hid: its kind left unstated (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). */
+/** @param v */
+const unstated = (v) => v;
 /** @param {Reads} w */
 const direct = (w) => first(w.all(`SELECT count(*) c FROM tasks`), "c").c;
 
@@ -55,7 +59,7 @@ test("R5: under a hid, a task naming a hidden bundle by refers_to is left out; a
   assert.equal(w.record.counts(hid).tasks, 2);
   w.run(`DELETE FROM tasks WHERE id='TASK-2026-0002-b'`);
   assert.deepEqual([w.t.counts(hid).tasks, w.t.counts(null).tasks], [2, 2], "the task on the hidden project was the one left out");
-  assert.deepEqual(w.t.counts({ sql: 1 }), { tasks: 2 }, "a malformed hid is no hid");
+  assert.deepEqual(w.t.counts(unstated({ sql: 1 })), { tasks: 2 }, "a malformed hid is no hid");
   w.db.exec(`DROP TABLE tasks`);
   assert.deepEqual(w.t.counts(hid), { tasks: null });
   assert.equal(w.record.counts(hid).tasks, null);
@@ -101,7 +105,7 @@ test("R5: without an explicit seed the drain's first mint seeds first", (t) => {
   const r = w.t.taskDrain({ actor: "alarm", now: iso(NOW) });
   // every draw is 0042, which stands in a live row: the seed recorded it, so the mint is exhausted rather than reusing it
   assert.deepEqual(r.created, []);
-  assert.equal(r.waiting[0].code, "MINT_EXHAUSTED");
+  assert.equal(first(r.waiting, "code").code, "MINT_EXHAUSTED");
   assert.equal(first(w.all(`SELECT source FROM minted_ids WHERE id='TASK-2026-0042-subject'`), "source").source, "live", "seeded from the live row");
 });
 

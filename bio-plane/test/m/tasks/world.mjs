@@ -4,12 +4,14 @@
    by their read contracts (record-core R37, connections R58) are their owners' schemas where an owner publishes one
    (record-core's, membership's, credentials'), else created here with exactly the contracted columns. */
 import { DatabaseSync } from "node:sqlite";
+import assert from "node:assert/strict";
 import { recordOf, RECORD_SCHEMA } from "../../../src/record-core/index.mjs";
 import { membershipOf } from "../../../src/membership/index.mjs";
 import { credentialsOf } from "../../../src/credentials/index.mjs";
 import { tasksOf } from "../../../src/tasks/index.mjs";
 import { homeOfEmpty, homeOfProject, registeredHomes, sha } from "../provenance/fixtures.mjs";
 /** @import { ProvenanceService, Home } from "../../../src/provenance/index.mjs" */
+/** @import { TasksProvenance, TasksPromotion } from "../../../src/tasks/index.mjs" */
 
 /** A value node:sqlite binds. @typedef {null | number | bigint | string | Uint8Array} SqlBinding */
 /** A value a column of the test's database holds, as node:sqlite answers it; none of its tables holds a blob.
@@ -41,8 +43,9 @@ import { homeOfEmpty, homeOfProject, registeredHomes, sha } from "../provenance/
 /** The scheduler as the inbox reaches it: its registry and its arming. @typedef {{register: (module: string, consumer: Consumer) => {ok: boolean}, arm: () => Promise<number | null>}} SchedulerFake */
 /** What a test fills of the scheduler. @typedef {{register?: (module: string, consumer: Consumer) => {ok: boolean}, arm?: () => Promise<number | null>}} SchedulerFill */
 /** What provenance's `declareAuthority` takes (its R65). @typedef {{bundle?: unknown, capture?: unknown, outcome?: unknown, authority?: unknown, basis?: unknown, by?: unknown, viewer?: unknown}} AuthorityArgs */
-/** What a test fills of provenance: a capture's home (its R4) and a member's decision (its R65).
- *  @typedef {{homeOf?: (captureSha: string) => Home | null, declareAuthority?: (args: AuthorityArgs) => object}} ProvenanceFill */
+/** What a test fills of provenance: a capture's home (its R4) and a member's decision (its R65), whose answer the inbox
+ *  reads for `ok`.
+ *  @typedef {{homeOf?: (captureSha: string) => Home | null, declareAuthority?: (args: AuthorityArgs) => {ok: boolean} | null | undefined}} ProvenanceFill */
 /** What a test fills of promotion: its gate steps and its commit notice (its R45).
  *  @typedef {{registerStep?: (module: string, step: {check: (c: object) => unknown}) => {ok: boolean}, onCommitted?: (module: string, fn: (notice: object) => Promise<null>) => {ok: boolean}}} PromotionFill */
 /**
@@ -71,6 +74,27 @@ export const firstTwo = (rows) => [present(rows[0], "id"), present(rows[1], "id"
 /** A task's history, decoded from the text this module's `tasks` table stores in its `history` column (as the test reads
  *  back its own table). @param {unknown} text the column's value @returns {HistoryEntry[]} */
 export const historyOf = (text) => /** @type {HistoryEntry[]} */ (JSON.parse(/** @type {string} */ (text)));
+/* An answer stated as a choice of its arms (`{ok: false, ...} | {ok: true, ...}`), where a test reads the arm it expects:
+   the other arm (or an answer with no `ok`) fails the test, naming the answer; the expected one is handed back as that arm
+   (a copy, member for member the same). No runtime change to a passing test. */
+/** The accepted arm of an answer. @template {object} R @param {R} r @param {string} [what] what the test asked
+ *  @returns {R & {ok: true}} */
+export const okOf = (r, what = "the answer") => {
+  if (!("ok" in r) || r.ok !== true) assert.fail(`${what}: expected accepted, got ${JSON.stringify(r)}`);
+  return { ...r, ok: true };
+};
+/** The refused arm of an answer. @template {object} R @param {R} r @param {string} [what] what the test asked
+ *  @returns {R & {ok: false}} */
+export const refusalOf = (r, what = "the answer") => {
+  if (!("ok" in r) || r.ok !== false) assert.fail(`${what}: expected refused, got ${JSON.stringify(r)}`);
+  return { ...r, ok: false };
+};
+/** A column this module's tables hold as text (an id), where a test hands it on as text: any other value fails the test.
+ *  @param {unknown} v the column's value @param {string} what the column @returns {string} */
+export const textOf = (v, what) => {
+  if (typeof v !== "string") assert.fail(`${what}: expected text, got ${String(v)}`);
+  return v;
+};
 
 /** A project made by provenance's real creation (`homeOfProject`): the record mints its `PROJ-` id, which a test takes as
  *  `projectOf(title).projectId`. `labels` are the captures registered in it (a test names a capture by its label). The
@@ -139,9 +163,34 @@ export function host({ bare = false } = {}) {
   return { db, sql, host: h, record, membership, credentials, statements, boot };
 }
 
-/* a plain object fills a default fake's members; a real module's instance (provenance's fixtures) is the provider itself */
-/** @param {object} v */
-const plain = (v) => Object.getPrototypeOf(v) === Object.prototype;
+/* What the inbox asks of provenance (its TasksProvenance), answered by what a test hands `world`: a plain object's members
+   as it gives them (a member it leaves out is absent, and asking it throws as calling an absent member would), or a real
+   module's instance (provenance's fixtures), whose own members answer. The world's capture queue holds each event's digest
+   as text (`TaskEvent`), which is what the inbox asks a home of. */
+/** @param {ProvenanceService | ProvenanceFill} p @returns {TasksProvenance} */
+const provenanceAsked = (p) => ({
+  homeOf: (captureSha) => {
+    if (!p.homeOf) throw new TypeError("provenance.homeOf is not a function");
+    return p.homeOf(textOf(captureSha, "the queued event's captureSha"));
+  },
+  declareAuthority: (args) => {
+    if (!p.declareAuthority) throw new TypeError("provenance.declareAuthority is not a function");
+    return p.declareAuthority(args);
+  },
+});
+/* What the inbox asks of promotion (its TasksPromotion), answered by a test's fill: each member as the fill gives it; a
+   member it leaves out is absent, and asking it throws as calling an absent member would. */
+/** @param {PromotionFill} fill @returns {TasksPromotion} */
+const promotionAsked = (fill) => ({
+  registerStep: (owner, step) => {
+    if (!fill.registerStep) throw new TypeError("promotion.registerStep is not a function");
+    return fill.registerStep(owner, step);
+  },
+  onCommitted: (owner, notice) => {
+    if (!fill.onCommitted) throw new TypeError("promotion.onCommitted is not a function");
+    return fill.onCommitted(owner, notice);
+  },
+});
 
 /** `bare`: the instance is reached before any table exists (a store's first boot); `w.boot()` then creates them.
  *  @param {Fakes} [fakes] @param {{bare?: boolean, start?: boolean}} [opts] */
@@ -150,11 +199,11 @@ export function world(fakes = {}, { bare = false, start = false } = {}) {
   const { db, record, membership } = base;
   const D = defaultFakes();
   const F = {
-    provenance: fakes.provenance === undefined ? D.provenance : plain(fakes.provenance) ? { ...D.provenance, ...fakes.provenance } : fakes.provenance,
+    provenance: fakes.provenance === undefined ? D.provenance : provenanceAsked(fakes.provenance),
     capture: fakes.capture === undefined ? D.capture : { ...D.capture, ...fakes.capture },
     connections: fakes.connections === undefined ? D.connections : { ...D.connections, ...fakes.connections },
     scheduler: fakes.scheduler === undefined ? D.scheduler : { ...D.scheduler, ...fakes.scheduler },
-    ...(fakes.promotion === undefined ? {} : { promotion: { ...fakes.promotion } }),
+    ...(fakes.promotion === undefined ? {} : { promotion: promotionAsked(fakes.promotion) }),
   };
   const t = tasksOf(base.host, { record, membership, start, now: /** @returns {number} */ () => w.now, ...F });
   if (!bare) t.migrate();

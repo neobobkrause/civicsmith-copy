@@ -9,6 +9,7 @@ import { inbox, ev, NOW, iso, present, first } from "./world.mjs";
 import { QUEUE_INBOX_CHECKS, checkInboxGrammar } from "../../../src/tasks/index.mjs";
 import { promotionOf } from "../../../src/promotion/index.mjs";
 import { idPattern } from "../../../src/record-grammar/index.mjs";
+/** @import { InboxFinding } from "../../../src/tasks/checks.mjs" */
 
 const DOC2 = "INFO-2026-0002-other";
 /** @param {string} t */
@@ -40,8 +41,12 @@ function promoting() {
     files: [file("bundle.md", infoMd(id)), ...(inboxText === null ? [] : [file("data/inbox.json", inboxText)])] });
   return Object.assign(w, { promote });
 }
-/** @param {string} text @param {(id: string) => boolean} [resolveTarget] */
-const grammar = (text, resolveTarget) => { const f = []; checkInboxGrammar({ files: new Map([["data/inbox.json", text]]), resolveTarget }, f); return f; };
+/** @param {string} text @param {(id: unknown) => boolean} [resolveTarget] @returns {InboxFinding[]} */
+const grammar = (text, resolveTarget) => {
+  /** @type {InboxFinding[]} */
+  const f = [];
+  checkInboxGrammar({ files: new Map([["data/inbox.json", text]]), resolveTarget }, f); return f;
+};
 
 test("R4: a non-replay promotion carrying a malformed data/inbox.json is refused INBOX_REFUSED with its C-19.1 findings; nothing is written", () => {
   const w = promoting();
@@ -73,7 +78,7 @@ test("R4: a replay is admitted whatever its inbox; a bundle without data/inbox.j
   assert.equal(w.t.inboxCheck({ pkg: { replay: true }, files: [file("data/inbox.json", bad)] }), null);
   assert.equal(w.t.inboxCheck({ files: [file("data/inbox.json", "{not json")] }), null);
   assert.equal(w.t.inboxCheck(null), null);
-  assert.equal(w.t.inboxCheck({ files: [file("data/inbox.json", bad)] }).reason, "INBOX_REFUSED");
+  assert.equal(present(w.t.inboxCheck({ files: [file("data/inbox.json", bad)] }), "reason").reason, "INBOX_REFUSED");
 });
 
 test("R4: the audit reports each C-19.1 error once, through record-core's registration, resolving references against the store", async () => {
@@ -102,18 +107,19 @@ test("R4: the drain runs the same function over each candidate task: its refused
   const task = { id: "TASK-2026-0000-x", kind: "authority-undetermined", refers_to: DOC2, subject: { text: long },
                  locators: ["https://x.example/d"], assignee: "unassigned", assignee_role: "group-admin", status: "open",
                  created: at0, history: [{ at: at0, event: "created", actor: "consumer" }] };
-  assert.deepEqual(r.refused[0].findings, grammar(JSON.stringify({ tasks: [task] })).map((x) => ({ check: x.check, detail: x.message })));
+  assert.deepEqual(first(r.refused, "findings").findings, grammar(JSON.stringify({ tasks: [task] })).map((x) => ({ check: x.check, detail: x.message })));
   // and a task whose subject is a non-canonical bundle id is refused at the write, the event not retried
   const ODD = "INFO-2026-0701-Weird_Id";
   const w2 = inbox([ev("c1")], { c1: ODD }); w2.bundle(ODD);
   const d = w2.t.taskDrain({ now: at0 });
   assert.deepEqual([d.created.length, d.refused.length, d.drained, w2.queue.length], [0, 1, 1, 0]);
-  assert.ok(d.refused[0].findings.some((f) => f.check === "C-19.1" && /canonical record ID/.test(f.detail)));
+  assert.ok(first(d.refused, "findings").findings.some((f) => f.check === "C-19.1" && /canonical record ID/.test(f.detail)));
   assert.equal(first(w2.all(`SELECT count(*) c FROM tasks`), "c").c, 0);
 });
 
 /* ---- N367: the grammar both ways, one bound per fixture ---- */
 
+/** @type {ReadonlySet<unknown>} */
 const KNOWN = new Set([DOC2]);
 /** A task's subject as a fixture writes it. @typedef {{text: unknown, description?: unknown}} SubjectFixture */
 /** A task as a fixture writes it into data/inbox.json: a bound's fixture may break any member, so each is as wide as the
@@ -178,7 +184,8 @@ const BOUNDS = [
 test("R4 (N367): the reference task is clean, and absence is not a finding", () => {
   assert.deepEqual(errorsOf([good()]), []);
   assert.deepEqual(errorsOf([]), []);
-  const none = []; checkInboxGrammar({ files: new Map() }, none); assert.deepEqual(none, []);
+  /** @type {InboxFinding[]} */
+  const none = []; checkInboxGrammar({ files: new Map(/** @type {[string, string][]} */ ([])) }, none); assert.deepEqual(none, []);
   assert.deepEqual(grammar(JSON.stringify({})), [], "no tasks key is an empty inbox");
   assert.deepEqual(grammar("{not json"), [], "an unparsable file is C-14.3's to report");
   // at the bounds, allowed
@@ -195,6 +202,7 @@ test("R4 (N367): the reference task is clean, and absence is not a finding", () 
   assert.deepEqual(grammar("[]").map((x) => x.message), ["data/inbox.json must be a JSON object"]);
   assert.deepEqual(grammar(JSON.stringify({ tasks: {} })).map((x) => x.message), ["inbox.json tasks must be an array"]);
   assert.deepEqual(grammar(JSON.stringify({ tasks: [null] })).map((x) => x.message), ["inbox.json tasks[0] is not an object"]);
+  /** @type {InboxFinding[]} */
   const bytes = []; checkInboxGrammar({ files: new Map([["data/inbox.json", new TextEncoder().encode("[]")]]) }, bytes);
   assert.equal(bytes.length, 1, "bytes are read as text");
 });
@@ -206,9 +214,10 @@ const byBound = (i) => () => {
   const t = good(); mutate(t);
   const f = errorsOf([t]);
   assert.equal(f.length, 1, JSON.stringify(f));
-  assert.deepEqual([f[0].check, f[0].severity], ["C-19.1", "error"]);
-  assert.match(f[0].message, /^inbox\.json tasks\[0\]/);
-  assert.match(f[0].message, message);
+  const f0 = first(f, "check");
+  assert.deepEqual([f0.check, f0.severity], ["C-19.1", "error"]);
+  assert.match(f0.message, /^inbox\.json tasks\[0\]/);
+  assert.match(f0.message, message);
 };
 test("R4 (N367): an id not matching the TASK grammar is refused, by that bound alone", byBound(0));
 test("R4 (N367): a GATH id is not a TASK id is refused, by that bound alone", byBound(1));
@@ -251,7 +260,7 @@ test("R4 (N367): two tasks sharing an id are refused; the repair of an unresolva
   const f = errorsOf([good(), good()]);
   assert.deepEqual(f.map((x) => x.message), ["inbox.json tasks[1] repeats id 'TASK-2026-0001-subject'"]);
   const t = good(); t.refers_to = "INFO-2026-9999-absent";
-  const [r] = errorsOf([t]);
+  const r = first(errorsOf([t]), "repairable");
   assert.deepEqual([r.repairable, r.repairs], [true, ["re-point the task at the successor record", "resolve the task with a reason if its subject is gone"]]);
   assert.equal(BOUNDS.length >= 31, true, "every per-bound arm of the retired suite is carried");
 });
@@ -319,4 +328,6 @@ test("R12: every id valid before T33 stays valid, and every finding on an inbox 
 /* Under `--test --test-force-exit` the runner lost reports of this file's tests (the burst of sub-millisecond synchronous
    ones above): all ran, but a one-process run of the module reported 103 to 134 of 134. A turn of the event loop after each test
    lets the reporter drain; K5117, build/jobs/T51/tasks.md. */
-afterEach(() => new Promise((done) => setImmediate(done)));
+/** @returns {Promise<void>} */
+const turn = () => new Promise((done) => setImmediate(done));
+afterEach(turn);

@@ -48,7 +48,7 @@ function composed() {
   w.st.sql.exec("CREATE TABLE IF NOT EXISTS refs (bundle_id TEXT, target_id TEXT, kind TEXT)");
   const cap = captureOf(w.host, { record: w.record, provenance: w.prov });
   cap.migrate();
-  const tasks = tasksOf(w.host, { record: w.record, membership: w.membership, promotion: w.promotion, provenance: w.prov,
+  const tasks = tasksOf(w.host, { record: w.record, membership: w.membership, promotion: w.promotion, provenance: present(w.prov, "homeOf"),
                                     capture: cap, start: false });
   tasks.migrate();
   return { w, cap, tasks };
