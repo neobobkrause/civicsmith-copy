@@ -43,6 +43,7 @@ import { g44Plan, xlsxFile, odsFile, bytesOfStream } from "./g44-gen.mjs";
 /** @import { SheetRecipe, SheetTruth, Mark } from "../../../sheetgen.mjs" */
 /** @import { EvidenceBytes } from "../../../../src/record-core/index.mjs" */
 /** @import { Completeness, HeldCells } from "../../../../src/extraction/index.mjs" */
+/** @import { SqlValue, FixtureRow } from "../fixture.mjs" */
 
 /**
  * The plan of a G44 file, as `g44-gen.mjs`'s `g44Plan` makes it: rows a sheet, sheets, cells and the declared bytes.
@@ -102,9 +103,9 @@ import { g44Plan, xlsxFile, odsFile, bytesOfStream } from "./g44-gen.mjs";
 /** One tick of the ledger's alarm.
  *  @typedef {{ev: "tick", n: number, ms: number, counts: TickCounts, threw: string | null, injected: string[],
  *    poked: {status: number, armedBefore: boolean, armedAfter: boolean} | null, readingFor: TickReading | null, largest: Largest, peakMB: number,
- *    aboveBaseMB: number, peakRssMB: number, rows: SqlRow[], units: number, left: unknown[]}} TickEvent */
+ *    aboveBaseMB: number, peakRssMB: number, rows: (SqlRow | undefined)[], units: number, left: unknown[]}} TickEvent */
 /** The end: the ticks, what is left, the text index's rows and state, the marks found and searched, and the generator's truth.
- *  @typedef {{ev: "done", ticks: number, totalMs: number, left: unknown[], rows: SqlRow[], units: number, state: SqlRow | null, extents: SqlRow[],
+ *  @typedef {{ev: "done", ticks: number, totalMs: number, left: unknown[], rows: (SqlRow | undefined)[], units: number, state: SqlRow | null, extents: (SqlRow | undefined)[],
  *    last: SqlRow | null, found: {[term: string]: number}, markExtents?: {[term: string]: ([number, number] | null)[]},
  *    search: {[term: string]: SearchSeen}, largest: Largest, gen: Gen, baseMB: number, peakMB: number, peakRssMB: number, door: DoorCount,
  *    wbRows?: {workbooks: unknown, cells: unknown} | null}} DoneEvent */
@@ -153,7 +154,9 @@ const at = (v, ...path) => path.reduce((o, k) => rec(o)[k], v);
  */
 const must = (v, what) => { if (v === null || v === undefined) throw new TypeError(`Cannot read properties of ${v} (reading '${what}')`); return v; };
 /* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
-   file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). */
+   file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). Among them the fixture's ctx handed to
+   extraction (`extractionOf`) and content (`contentOf`): their stated contexts take a cursor of rows, the fixture's states
+   `FixtureRow | undefined`; it waits on plane's fixture or on extraction and content. */
 /** @param v */
 const unstated = (v) => v;
 /** A held value's `byteLength`, read as the code read it (none on a text). @param {EvidenceBytes} b @returns {number | undefined} */
@@ -256,7 +259,7 @@ export function report(label, r) {
   if (r.fed && r.fed.format) L.push(`  upload profile format: ${JSON.stringify(r.fed.format)}`);
   if (r.fed && r.fed.held) L.push(`  held in the stand-in bucket (key tail, real bytes, stated length): ${JSON.stringify(r.fed.held)}`);
   if (r.fed) L.push(`  fed: ${r.fed.bytes} B in ${r.fed.parts} part(s), upload ${r.fed.uploadMs} ms, keep_pending ${r.fed.keep_pending}, idle heap ${r.fed.idleMB} MB, ledger [${r.fed.ledger}], stubs ${r.fed.door.stubs}, stub faults ${r.fed.door.threw}`);
-  for (const t of r.ticks) L.push(`  tick ${t.n}: ${t.ms} ms (node's wall time, reported only), counts ${JSON.stringify(t.counts)}, peak heap+buffers ${t.peakMB} MB (${t.aboveBaseMB} above base), rows [${t.rows.map((x) => `${x.kind} att ${x.attempts} int ${x.interrupted}${x.final_why ? " final: " + x.final_why : ""}`)}], units ${t.units}${t.readingFor ? `, readingFor ${JSON.stringify(t.readingFor)}` : ""}`);
+  for (const t of r.ticks) L.push(`  tick ${t.n}: ${t.ms} ms (node's wall time, reported only), counts ${JSON.stringify(t.counts)}, peak heap+buffers ${t.peakMB} MB (${t.aboveBaseMB} above base), rows [${t.rows.map((x) => must(x, "kind")).map((x) => `${x.kind} att ${x.attempts} int ${x.interrupted}${x.final_why ? " final: " + x.final_why : ""}`)}], units ${t.units}${t.readingFor ? `, readingFor ${JSON.stringify(t.readingFor)}` : ""}`);
   if (r.done) { const d = r.done; L.push(`  done: ${d.ticks} ticks, ${d.totalMs} ms, max tick ${Math.max(0, ...r.ticks.map((t) => t.ms))} ms, peak ${d.peakMB} MB, units ${d.units}, state ${JSON.stringify(d.state)}, found ${JSON.stringify(d.found)}, search ${JSON.stringify(d.search)}, extents ${JSON.stringify(d.extents)}, left [${d.left}]`); }
   for (const o of r.ops || []) L.push(`  op ${o.label}: status ${o.status}${o.err ? " ERR " + o.err : ""}, ${o.ms} ms, peak ${o.peakMB} MB, answer ${o.answerBytes} B, ok ${o.ok}${o.reason ? " " + o.reason : ""}${o.kind ? " kind " + o.kind : ""}${o.cells != null && typeof o.cells === "number" ? " cells " + o.cells : ""}${o.bound_cells != null ? " bound_cells " + o.bound_cells : ""}${o.size != null ? " size " + o.size : ""}${o.bound != null ? " bound " + o.bound : ""}${o.renderer_reason ? " " + o.renderer_reason : ""}${o.sheets ? " sheets " + JSON.stringify(o.sheets) : ""}${o.sheets_total != null ? " sheets_total " + o.sheets_total : ""} | ${o.head}`);
   if (r.done && r.done.largest) L.push(`  largest stored value: ${r.largestStored} B (readings ${r.done.largest.readings}, reading_history ${r.done.largest.history}, capture_text ${r.done.largest.text}); bound ${STORED_VALUE_BOUND} B: ${r.overBound ? "OVER" : "within"}; shim ${r.shim}`);
@@ -323,20 +326,22 @@ async function child(spec) {
   const faults = { failWrites: false, deadCtx: new WeakSet([]), killAfterSql: null };
   /** @param {typeof ctx} c */
   const instrument = (c) => { const sqlApi = c.storage.sql, raw = sqlApi.exec.bind(sqlApi);
-    /** @param {SqlRow[]} rows */
-    const cur = (rows) => { let i = 0; const k = { next() { return i < rows.length ? { done: false, value: rows[i++] } : { done: true, value: undefined }; }, [Symbol.iterator]() { return k; },
+    /** @param {FixtureRow[]} rows */
+    const cur = (rows) => { let i = 0;
+      /** @type {ReturnType<typeof raw>} the fixture's cursor, as `raw` answers it */
+      const k = { next() { return i < rows.length ? { done: false, value: rows[i++] } : { done: true, value: undefined }; }, [Symbol.iterator]() { return k; },
       toArray() { const o = rows.slice(i); i = rows.length; return o; }, one() { const r = k.toArray(); if (r.length !== 1) throw new Error(`expected one row, got ${r.length}`); return r[0]; } }; return k; };
-    sqlApi.exec = /** @param {string} q @param {...unknown} a */ (q, ...a) => {
+    sqlApi.exec = /** @param {string} q @param {...(SqlValue | boolean | undefined)} a */ (q, ...a) => {
       if (faults.deadCtx.has(c)) throw new Error("the object was killed");
       if (faults.killAfterSql != null && ct.sql >= faults.killAfterSql) { faults.killAfterSql = null; faults.deadCtx.add(c); throw new Error("the object was killed"); }
       if (faults.failWrites && /^\s*(INSERT|UPDATE|DELETE|REPLACE)/i.test(q)) throw Object.assign(new Error("the store did not answer"), { transient: true });
       if (++ct.sql % 64 === 0) hook.sample();
-      /** @type {SqlRow[]} */
+      /** @type {FixtureRow[]} */
       const rows = raw(q, ...a).toArray(); ct.rowsOut += rows.length; return cur(rows); }; };
   instrument(ctx);
-  /** @returns {SqlRow[]} */
+  /** The rows as the fixture's cursor states them: a row, or `undefined`. @returns {(SqlRow | undefined)[]} */
   const rows = () => [...ctx.storage.sql.exec(`SELECT kind, attempts, interrupted, final_why, last_why, last_ms, last_mem, started_at FROM keeps_pending WHERE state <> 'finished'`)];
-  const open = () => rows().filter((r) => r.final_why == null);
+  const open = () => rows().filter((r) => must(r, "final_why").final_why == null);
 
   /* the member's bytes, as a stream (lazy: no whole copy in the child) */
   /** @param {number} i */
@@ -436,17 +441,17 @@ async function child(spec) {
     meta: { object_type: "information", title, current_state: "collected", created: now, last_updated: now }, files, register,
     ...(projectId ? { project: projectId } : {}), author: "ann", actorMemberId: "ann", actorIdentity: "member:ann", actorViewer: "member:ann" });
   /* the door's owed reading (a keep's own owner enters the reading it owes), through the door's stub */
-  if (!spec.noReading && !open().some((r) => r.kind === "keep")) { const r = await call(`http://do/pendingadd?kind=reading&sha=${sha}&store=bio`, { method: "POST" }); if (r.status !== 200) { emit({ ev: "error", message: "pendingadd " + r.status }); process.exit(4); } }
+  if (!spec.noReading && !open().some((r) => must(r, "kind").kind === "keep")) { const r = await call(`http://do/pendingadd?kind=reading&sha=${sha}&store=bio`, { method: "POST" }); if (r.status !== 200) { emit({ ev: "error", message: "pendingadd " + r.status }); process.exit(4); } }
   global.gc(); global.gc();
   const base = used();
   /** @type {number} the heap in use, as v8's statistics state it */
   const idle = v8.getHeapStatistics().used_heap_size;
-  emit({ ev: "fed", sha, bytes, parts, keep_pending: keepPending, uploadMs, baseMB: mb(base), idleMB: mb(idle), ledger: rows().map((r) => r.kind), door, fault: !!spec.fault, format: document.profile && document.profile.format, held: [...bucket.held].map(([k, v]) => [k.slice(-12), byteLengthOf(v), lengthOf(v)]) });
+  emit({ ev: "fed", sha, bytes, parts, keep_pending: keepPending, uploadMs, baseMB: mb(base), idleMB: mb(idle), ledger: rows().map((r) => must(r, "kind").kind), door, fault: !!spec.fault, format: document.profile && document.profile.format, held: [...bucket.held].map(([k, v]) => [k.slice(-12), byteLengthOf(v), lengthOf(v)]) });
 
   /* THE TICKS: one alarm each, as the platform fires them, until nothing is owed */
-  /** @param {string} q @param {...unknown} a @returns {SqlRow[]} */
+  /** @param {string} q @param {...(SqlValue | boolean | undefined)} a @returns {(SqlRow | undefined)[]} as `rows` */
   const sql = (q, ...a) => [...ctx.storage.sql.exec(q, ...a)];
-  /** @param {string} q @param {...unknown} a */
+  /** @param {string} q @param {...(SqlValue | boolean | undefined)} a */
   const count = (q, ...a) => Number(Object.values(sql(q, ...a)[0] || { n: 0 })[0]);
   const units = () => count(`SELECT count(*) FROM capture_text WHERE capture_sha=?`, sha);
   /* the largest value stored (bytes) across the ledger-adjacent tables a reading reaches: G41's bound is 1 MiB for one stored value */
@@ -521,7 +526,7 @@ async function child(spec) {
     if (F.storeFailAt === nth) { faults.failWrites = true; injected.push("storeFail"); }
     /** @type {(() => void) | null} */
     let restoreEntry = null;
-    if (F.entryThrowsAt === nth) { const ex = extractionOf(ctx), real = ex.readHeld; ex.readHeld = async () => { throw new Error("the reading owner threw at its entry"); }; restoreEntry = () => { ex.readHeld = real; }; injected.push("entryThrows"); }
+    if (F.entryThrowsAt === nth) { const ex = extractionOf(unstated(ctx)), real = ex.readHeld; ex.readHeld = async () => { throw new Error("the reading owner threw at its entry"); }; restoreEntry = () => { ex.readHeld = real; }; injected.push("entryThrows"); }
     if (F.objectGoneAt === nth) { bucket.held.delete(`bio/captures/${sha}`); injected.push("objectGone"); }
     if (F.killAt === nth) { faults.killAfterSql = ct.sql + (F.killAfterSql ?? 40); injected.push("kill"); }
     /** @type {string | null} */
@@ -548,13 +553,13 @@ async function child(spec) {
     /** @type {TickReading | null} */
     let rd = null;
     if (spec.readingEachTick) { const tr = Date.now();
-      try { const answer = extractionOf(ctx).readingFor(sha, "class:admin");
+      try { const answer = extractionOf(unstated(ctx)).readingFor(sha, "class:admin");
             const g = answer.ok ? answer : undefined;   /* a refusal (NO_SHA) holds none of the members read here: each reads as absent, as it did */
             rd = { ms: Date.now() - tr, state: g?.completeness && g.completeness.state, read_through: g?.read_through, total: g?.total, more: g?.more, units: (g?.text_units || []).length, failure: g?.reading && g.reading.failure }; }
       catch (e) { rd = { error: String(e && at(e, "message") || e).slice(0, 200) }; }
       sample(); }
     const counts = { gets: ct.gets - before.gets, bytesServed: ct.bytes - before.bytes, sql: ct.sql - before.sql, rowsOut: ct.rowsOut - before.rowsOut, unitsWritten: units() - before.units };
-    emit({ ev: "tick", n, ms, counts, threw, injected, poked, readingFor: rd, largest: largest(false), peakMB: mb(peak), aboveBaseMB: mb(peak - base), peakRssMB: mb(peakRss), rows: rows(), units: units(), left: open().map((r) => r.kind) });
+    emit({ ev: "tick", n, ms, counts, threw, injected, poked, readingFor: rd, largest: largest(false), peakMB: mb(peak), aboveBaseMB: mb(peak - base), peakRssMB: mb(peakRss), rows: rows(), units: units(), left: open().map((r) => must(r, "kind").kind) });
   }
  
   /* G123b: search is judged by EXTENT: each mark is found in the text rows whose range holds the row the generator put it on (the truth), not by `total >= 1` alone */
@@ -564,7 +569,7 @@ async function child(spec) {
   const markExtents = {};
   for (const term of [...(doc.marks || []), ...(spec.marks || [])]) {
     markExtents[String(term)] = sql(`SELECT extent FROM capture_text WHERE capture_sha=? AND rowid IN (SELECT rowid FROM capture_text_fts WHERE capture_text_fts MATCH ?)`, sha, `"${term}"`)
-      .map((r) => { try { return rowsOfRange(at(JSON.parse(String(r.extent)), "range")); } catch { return null; } }); }
+      .map((r) => { try { return rowsOfRange(at(JSON.parse(String(must(r, "extent").extent)), "range")); } catch { return null; } }); }
   /** @type {{[term: string]: number}} */
   const found = {}; for (const term of [...(doc.marks || []), ...(spec.marks || [])]) found[String(term)] = count(`SELECT count(*) FROM capture_text_fts WHERE capture_text_fts MATCH ?`, `"${term}"`);
   const state = sql(`SELECT state, offered, written, over_bound FROM capture_text_state WHERE capture_sha=?`, sha)[0] || null;
@@ -577,13 +582,13 @@ async function child(spec) {
           const j = await r.json(); const res = at(j, "result") || {}; search[term] = { status: r.status, total: at(res, "total") ?? null, hits: Array.isArray(at(res, "hits")) ? listOf(at(res, "hits")).length : null, first: at(res, "hits") && at(res, "hits", "0") ? { raw: JSON.stringify(at(res, "hits", "0")).slice(0, 900), bundle: at(res, "hits", "0", "bundle_id"), snippet: JSON.stringify(at(res, "hits", "0")).includes(term) ? term : (JSON.stringify(at(res, "hits", "0")).match(/ENDMARKER|FIRSTROWMARK|MIDROWMARK|LASTROWMARK/)?.[0] ?? null) } : null }; }
     catch (e) { search[term] = { error: String(at(e, "message") || e).slice(0, 200) }; }
   }
-  emit({ ev: "done", ticks: n, totalMs: Date.now() - T0, left: open().map((r) => r.kind), rows: rows(), units: units(), state, extents, last, found, markExtents, search, largest: largest(true), gen,
+  emit({ ev: "done", ticks: n, totalMs: Date.now() - T0, left: open().map((r) => must(r, "kind").kind), rows: rows(), units: units(), state, extents, last, found, markExtents, search, largest: largest(true), gen,
          baseMB: mb(base), peakMB: mb(peakAll), peakRssMB: mb(peakRss), door });
   /* then the typed cells of the last row, made from the held file (extraction `cellsOf`, G41 D4): the same cap, the generator's cells expected */
   if (spec.cellsOf && gen.lastRow) {
     const tc = Date.now(); peak = used();
     try {
-      const ex = extractionOf(ctx);
+      const ex = extractionOf(unstated(ctx));
       if (typeof ex.cellsOf !== "function") throw new Error("extraction.cellsOf is not provided");
       const sheet = gen.sheet || (await import("../../../../src/csv-reader/index.mjs")).CSV_SHEET_NAME;
       const got = await ex.cellsOf(sha, sheet, { fromRow: gen.lastRow, toRow: gen.lastRow }); sample();
@@ -602,7 +607,7 @@ async function child(spec) {
   /* G123f (S-36): a range of cells CITED and read back, equal to the generator's truth cell for cell: the last row, a range crossing a block edge of the reading's own text rows, and a range over the call's
      bound (CELLS_RANGE_MAX) read to its end by `next_row`; then the ops asked of the same file (`spec.opsAfter`: `workbookadd`, `tabledeclare`) */
   if (spec.cellRanges && gen.lastRow) {
-    const ex = extractionOf(ctx), { cellAddress, CELLS_RANGE_MAX } = await import("../../../../src/extraction/index.mjs");
+    const ex = extractionOf(unstated(ctx)), { cellAddress, CELLS_RANGE_MAX } = await import("../../../../src/extraction/index.mjs");
     const sheet = gen.sheet || (await import("../../../../src/csv-reader/index.mjs")).CSV_SHEET_NAME;
     /* `doc.headerRows ?? NaN` is what `r <= undefined` and `r - undefined` read */
     /** @param {number} r @returns {string[] | null} */
@@ -610,7 +615,7 @@ async function child(spec) {
       : r === 1 ? ["id", "name", "amount", "note"] : r === gen.lastRow ? gen.lastCells
       : [String(r - 2), `name ${r - 2}`, `${((r - 2) * 37) % 9973}.${(r - 2) % 100}`, r === 2 ? "FIRSTROWMARK" : r === gen.markRows.MIDROWMARK ? "MIDROWMARK" : `council note ${r - 2} budget line`];
     const width = doc.kind === "gensheet" ? must(sheetTruth, "cols").cols : 4;
-    const blocks = sql(`SELECT extent FROM capture_text WHERE capture_sha=? AND extent_kind='sheet-range' ORDER BY seq`, sha).map((r) => { try { return rowsOfRange(at(JSON.parse(String(r.extent)), "range")); } catch { return null; } }).filter((b) => b !== null);   /* what `filter(Boolean)` kept: a range is a pair */
+    const blocks = sql(`SELECT extent FROM capture_text WHERE capture_sha=? AND extent_kind='sheet-range' ORDER BY seq`, sha).map((r) => { try { return rowsOfRange(at(JSON.parse(String(must(r, "extent").extent)), "range")); } catch { return null; } }).filter((b) => b !== null);   /* what `filter(Boolean)` kept: a range is a pair */
     const edge = blocks.length >= 2 ? must(blocks[Math.floor((blocks.length - 1) / 2)], "1")[1] : null;
     const boundRows = Math.min(gen.lastRow, Math.ceil(CELLS_RANGE_MAX / width) * 2 + 10);
     /** @type {{[label: string]: [number, number]}} */
@@ -643,7 +648,7 @@ async function child(spec) {
     /** @type {{[label: string]: CitedSeen | string}} */
     const cited = {};
     try {
-      const { contentOf } = await import("../../../../src/content/index.mjs"), content = contentOf(ctx), last = String.fromCharCode(64 + width);
+      const { contentOf } = await import("../../../../src/content/index.mjs"), content = contentOf(unstated(ctx)), last = String.fromCharCode(64 + width);
       /** @type {{[label: string]: [number, number]}} */
       const citeOf = edge ? { edge: [edge - 2, edge + 3], bound: [1, boundRows] } : { bound: [1, boundRows] };
       for (const [label, [from, to]] of Object.entries(citeOf)) {
@@ -664,14 +669,14 @@ async function child(spec) {
     emit({ ev: "ranges", blocks: blocks.length, edge, ranges, cited });
   }
   if (spec.opsAfter) {
-    try { const { contentOf } = await import("../../../../src/content/index.mjs"); const m = contentOf(ctx).contentMint({ bundleId: id, extent: { kind: "document" }, mintedBy: "member:ann", viewer: "member:ann", at: now }); ids.doc = m && ("content_id" in m ? m.content_id : undefined) || null; } catch { /* no document id: the op states it */ }
+    try { const { contentOf } = await import("../../../../src/content/index.mjs"); const m = contentOf(unstated(ctx)).contentMint({ bundleId: id, extent: { kind: "document" }, mintedBy: "member:ann", viewer: "member:ann", at: now }); ids.doc = m && ("content_id" in m ? m.content_id : undefined) || null; } catch { /* no document id: the op states it */ }
     await runOps(spec.opsAfter);
   }
   /* then the member's own read of the finished reading (`op=reading`, extraction's `readingFor`): up to 4,096 units in one answer */
   if (spec.readingFor !== false) {
     emit({ ev: "stage", name: "readingFor" });
     const tr = Date.now(); peak = used();
-    const answer = extractionOf(ctx).readingFor(sha, "class:admin");
+    const answer = extractionOf(unstated(ctx)).readingFor(sha, "class:admin");
     const answerBytes = JSON.stringify(answer).length; sample();
     const got = answer.ok ? answer : undefined;   /* a refusal (NO_SHA) holds none of the members read here: each reads as absent, as it did */
     emit({ ev: "reading", ms: Date.now() - tr, peakMB: mb(peak), answerBytes, unitsInAnswer: (got?.text_units || []).length, next: got?.next ?? null, more: got?.more, read_through: got?.read_through, total: got?.total,
@@ -685,7 +690,7 @@ async function child(spec) {
       /** @type {number | null} */
       let after = got.next;
       while (after != null) {
-        const page = extractionOf(ctx).readingFor(sha, "class:admin", { after });
+        const page = extractionOf(unstated(ctx)).readingFor(sha, "class:admin", { after });
         const b = JSON.stringify(page).length; sample();
         const pg = page.ok ? page : undefined;   /* as above: a refusal's members read as absent */
         pages++; units += (pg?.text_units || []).length; largest = Math.max(largest, b);
