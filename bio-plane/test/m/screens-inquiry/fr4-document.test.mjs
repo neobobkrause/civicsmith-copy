@@ -35,9 +35,9 @@ const copyReads = (p) => p.byOp("heldcaptures").filter((r) => r.query.bundle_id 
 const OWN = { capabilities: ["contribute", "create_projects"] };
 /** @param {string} path */
 async function pageOn(world, as, path, o = {}) {
-  const { door, session } = world.boot(as);
+  const b = world.boot(as);
   const kept = [];
-  const p = await boot({ screens: SCREENS, door: async (req) => { const a = await door(req); kept.push([req.op, a]); return a; }, session, path, ...o });
+  const p = await boot({ screens: SCREENS, ...b, door: async (req) => { const a = await b.door(req); kept.push([req.op, a]); return a; }, path, ...o });
   await p.settle();
   p.answers = (/** @type {string} */ op) => kept.filter(([k]) => k === op).map(([, a]) => (a.json && a.json.result !== undefined ? a.json.result : a.json));
   return p;

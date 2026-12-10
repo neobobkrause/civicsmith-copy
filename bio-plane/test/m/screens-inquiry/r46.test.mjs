@@ -28,8 +28,7 @@ test("R46 the founder's credential as the opener is drawn by her handle the memb
   await world.unnamed.act("projectinvite", { query: { projectId: project, handle: "mai" }, body: {} });
   await mai.act("projectjoin", { query: { projectId: project }, body: {} });
   const opened = (await world.recipes.question(world.unnamed, project, { title: "Seven days", text: "Is it so?", draw: true })).id;
-  const { door, session } = world.boot(mai);
-  const none = await boot({ screens: SCREENS, door, session, path: "/app/question/" + opened });
+  const none = await boot({ screens: SCREENS, ...world.boot(mai), path: "/app/question/" + opened });
   await none.settle();
   const text = main(none).querySelector(".mk-sub").textContent;
   assert.ok(text.includes(word("member.founder.unnamed").trim()), "the unnamed founder when none is named: " + text);

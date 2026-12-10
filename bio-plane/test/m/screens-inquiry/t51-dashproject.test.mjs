@@ -117,8 +117,7 @@ async function state({ held = ["gate", "gate"], bar = true, graded = true, quest
 }
 /** The page of the project, booted as `as` (mai unless given) over the world; `o` scripts an op of another module the world cannot make the state of. */
 const open = async (t, o = {}, { as = t.mai, project = t.project, ...boots } = {}) => {
-  const { door, session } = t.world.boot(as);
-  const p = await boot({ screens: [SCREEN], door, session, plane: o, path: "/app/dash-project/" + project, ...boots });
+  const p = await boot({ screens: [SCREEN], ...t.world.boot(as), plane: o, path: "/app/dash-project/" + project, ...boots });
   await p.settle();
   return p;
 };
@@ -383,8 +382,7 @@ test("R79 R21 bare, not found: only 'Nothing is here' (interface-shell R61); R60
 test("R79 R20 the module's real SCREENS compose under the shell with `dash-project` among them, each class defined; a request writes nothing", async () => {
   const { SCREENS } = await import("../../../src/screens-inquiry/index.mjs");
   const t = await state();
-  const { door, session } = t.world.boot(t.mai);
-  const p = await boot({ screens: SCREENS, door, session, path: "/app/dash-project/" + t.project });
+  const p = await boot({ screens: SCREENS, ...t.world.boot(t.mai), path: "/app/dash-project/" + t.project });
   await p.settle();
   assert.ok(main(p).querySelector("h1") && section(p, "screen.dash-project.glance.heading"));
   const writes = p.requests.filter((r) => r.method !== "GET" && !["whoami"].includes(r.op) && /^(release|select|adoptversion|keepversion)$/.test(r.op || ""));

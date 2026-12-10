@@ -13,8 +13,7 @@ const text = (el) => String(el && el.textContent || "");
 /* the real world (store-assembly's store with the real door; the state is made by real acts, K5054): a page as `as` reads it over the world's door, `plane` scripting only the ops it names */
 const OWN = { capabilities: ["contribute", "create_projects"] };
 async function pageOn(world, as, path, o = {}) {
-  const { door, session } = world.boot(as);
-  const p = await boot({ screens: SCREENS, door, session, path, ...o });
+  const p = await boot({ screens: SCREENS, ...world.boot(as), path, ...o });
   await p.settle();
   return p;
 }

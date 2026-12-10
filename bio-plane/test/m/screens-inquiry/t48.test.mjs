@@ -54,8 +54,7 @@ const worldOf = async ({ own = false, key = false } = {}) => {
  *  @param {string} subject */
 async function dock(w, subject, extra = {}, as = w.ann) {
   const screen = /^PROJ-/.test(subject) ? "project" : /^INFO-/.test(subject) ? "document" : "question";
-  const { door, session } = w.world.boot(as);
-  const p = await boot({ screens: SERVING, door, session, path: `/app/${screen}/${subject}`, ...(Object.keys(extra).length ? { plane: extra } : {}) });
+  const p = await boot({ screens: SERVING, ...w.world.boot(as), path: `/app/${screen}/${subject}`, ...(Object.keys(extra).length ? { plane: extra } : {}) });
   await p.settle();
   await p.click(p.root().querySelector('.cs-mast [data-shell="dock"]'));
   await p.settle();
@@ -158,8 +157,7 @@ test("R20 every labelled field is drawn with cs.field: no screen draws cs-form o
   /* the AI account screen over the real project: her key held and on, as the page's panel reads it */
   const w = await worldOf({ key: true });
   const ai = async () => {
-    const { door, session } = w.world.boot(w.ann);
-    const p = await boot({ screens: OWN_ONLY, door, session, path: "/app/projectai/" + w.project });
+    const p = await boot({ screens: OWN_ONLY, ...w.world.boot(w.ann), path: "/app/projectai/" + w.project });
     await p.settle();
     return p;
   };
@@ -183,8 +181,7 @@ test("R20 over an empty fixture no section is drawn empty and no count is drawn 
   const held = await world.recipes.hold(ann, "Policy memo", "The Director shall repair each reported pothole within seven days.", pid);
   const qid = (await world.recipes.question(ann, pid, { title: "Seven days", text: "Do crews repair each pothole within seven days?", legs: [], draw: true })).id;
   const pageOf = async (path, screens) => {
-    const { door, session } = world.boot(ann);
-    const p = await boot({ screens: screens || SCREENS, door, session, path });
+    const p = await boot({ screens: screens || SCREENS, ...world.boot(ann), path });
     await p.settle();
     return p;
   };

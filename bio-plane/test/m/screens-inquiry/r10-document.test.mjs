@@ -28,10 +28,10 @@ test("R35a R96 a copy no read grades: pressing 'Read the grade note' draws a hea
   const world = await storeWorld();
   const ann = await world.signIn("ann", { capabilities: ["contribute"] });
   const { sha, bundle } = await world.recipes.hold(ann, "Minutes", "The council met on Monday.");
-  const { door, session } = world.boot(ann);
+  const booted = world.boot(ann);
   const held = await ann.read("capturegrade", { query: { capture: sha } });
   assert.equal(held.grade.grade, null, "the real answer: no grade");
-  const p = await open("/app/document/" + bundle, { images: { [bundle]: await ann.read("image", { query: { id: bundle } }) }, boot: { door, session }, plane: { capturegrade: undefined } });
+  const p = await open("/app/document/" + bundle, { images: { [bundle]: await ann.read("image", { query: { id: bundle } }) }, boot: booted, plane: { capturegrade: undefined } });
   await press(p, "gradenote", { reason: "to see why" });
   assert.equal(p.byOp("gradenote").at(-1).query.capture, sha);
   const because = (word("state.undetermined", { reason: "@@" }).split("@@")[0] ?? "").trim();

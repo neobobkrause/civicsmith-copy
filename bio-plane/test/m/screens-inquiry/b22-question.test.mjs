@@ -38,8 +38,7 @@ const worldOf = async ({ accept = true } = {}) => {
   const imp = await world.recipes.imported(ann, { accept, title: TITLES[F1] });
   const question = async (title = "Seven days") => (await world.recipes.question(ann, project, { title, text: "Is the city repairing reported potholes within seven days?", legs: [{ target: doc, role: "supports" }], draw: true })).id;
   const pageOf = async (/** @type {string} */ id, o = {}) => {
-    const { door, session } = world.boot(ann);
-    const p = await boot({ screens: SCREENS, door, session, path: "/app/question/" + id, ...o });
+    const p = await boot({ screens: SCREENS, ...world.boot(ann), path: "/app/question/" + id, ...o });
     await p.settle();
     return p;
   };

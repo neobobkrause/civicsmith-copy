@@ -101,8 +101,7 @@ function plane(o = {}) {
 /** The page as `mai` reads it over the world's door (`world`, else the shared team): `plane` overrides only the ops it names; a key set to undefined is the world's own answer. */
 const open = async (o = {}, boots = {}) => {
   const { world: w = T, ...rest } = boots;
-  const { door, session } = w.world.boot(w.mai);
-  const p = await boot({ screens: SCREENS, door, session, plane: plane(o), path: "/app/objective/" + w.project, ...rest });
+  const p = await boot({ screens: SCREENS, ...w.world.boot(w.mai), plane: plane(o), path: "/app/objective/" + w.project, ...rest });
   await p.settle();
   return p;
 };

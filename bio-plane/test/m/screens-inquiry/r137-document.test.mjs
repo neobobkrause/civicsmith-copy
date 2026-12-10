@@ -22,9 +22,9 @@ const wordOr = (key, vars) => (hasWord(key) ? word(key, vars) : key);
 
 /** @param {string} path */
 async function pageOn(world, as, path) {
-  const { door, session } = world.boot(as);
+  const b = world.boot(as);
   const kept = [];
-  const p = await boot({ screens: SCREENS, door: async (req) => { const a = await door(req); kept.push([req.op, a]); return a; }, session, path });
+  const p = await boot({ screens: SCREENS, ...b, door: async (req) => { const a = await b.door(req); kept.push([req.op, a]); return a; }, path });
   await p.settle();
   p.answers = (/** @type {string} */ op) => kept.filter(([k]) => k === op).map(([, a]) => (a.json && a.json.result !== undefined ? a.json.result : a.json));
   return p;

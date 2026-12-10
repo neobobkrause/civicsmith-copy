@@ -32,9 +32,9 @@ async function choose(p, id, value) {
    only the ops it names; `answers(op)` are the door's own answers to that op, in order */
 const OWN = { capabilities: ["contribute", "create_projects"] };
 async function pageOn(world, as, path, o = {}) {
-  const { door, session } = world.boot(as);
+  const booted = world.boot(as);
   const kept = [];
-  const p = await boot({ screens: SCREENS, door: async (req) => { const a = await door(req); kept.push([req.op, a]); return a; }, session, path, ...o });
+  const p = await boot({ screens: SCREENS, ...booted, door: async (req) => { const a = await booted.door(req); kept.push([req.op, a]); return a; }, path, ...o });
   await p.settle();
   p.answers = (op) => kept.filter(([k]) => k === op).map(([, a]) => (a.json && a.json.result !== undefined ? a.json.result : a.json));
   return p;

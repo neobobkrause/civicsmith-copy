@@ -18,9 +18,9 @@ async function stateWorld() {
   const leg = { target: doc, role: "supports", grade: "B", grade_axis: "capture", grade_source: "capture" };
   const id = (await world.recipes.question(ann, project, { title: "Seven days", text: "Do crews repair each pothole within seven days?", legs: [leg], draw: true })).id;
   const bare = (await world.recipes.question(ann, project, { title: "Resting on nothing", text: "Is anything held?", legs: [], draw: true })).id;
-  const { door, session } = world.boot(ann);
-  const page = async (/** @type {string} */ qid, o = {}) => { const p = await boot({ screens: SCREENS, door, session, path: "/app/question/" + qid, ...o }); await p.settle(); return p; };
-  return { world, ann, project, id, bare, door, page };
+  const b = world.boot(ann);
+  const page = async (/** @type {string} */ qid, o = {}) => { const p = await boot({ screens: SCREENS, ...b, path: "/app/question/" + qid, ...o }); await p.settle(); return p; };
+  return { world, ann, project, id, bare, door: b.door, page };
 }
 /** @param {string} own the member's own reading */
 const fillAll = (p, own) => fill(p, { "question-conclude-own": own, "question-conclude-falsifier": "records showing repair took longer", "question-conclude-reason": "the passage says so" });

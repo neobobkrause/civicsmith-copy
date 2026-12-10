@@ -49,8 +49,7 @@ const worldOf = async ({ n = 2, filed = true } = {}) => {
   const question = async (title = "Seven days", o = {}) => (await world.recipes.question(ann, filed ? project : null, { title, text: "Is the city repairing reported potholes within seven days?", legs: targets.map((target) => ({ target, role: "supports" })), draw: filed, ...o })).id;
   const id = await question();
   const page = async (o = {}, who = ann, path = "/app/question/" + id) => {
-    const { door, session } = world.boot(who);
-    const p = await boot({ screens: SCREENS, door, session, path, ...o });
+    const p = await boot({ screens: SCREENS, ...world.boot(who), path, ...o });
     await p.settle();
     return p;
   };
@@ -226,8 +225,7 @@ const gradedWorld = async () => {
   const today = await ann.read("inquirystrength", { query: { id, project } });
   const retrieved = /^\s+retrieved: (\S+)/m.exec((await ann.read("image", { query: { id: memo } }))["bundle.md"])[1] ?? "";
   const page = async (plane = {}) => {
-    const { door, session } = world.boot(ann);
-    const p = await boot({ screens: SCREENS, door, session, path: "/app/question/" + id, plane });
+    const p = await boot({ screens: SCREENS, ...world.boot(ann), path: "/app/question/" + id, plane });
     await p.settle();
     return p;
   };
@@ -449,8 +447,7 @@ test("R74 an accept, a weigh and a reject sent from the fold carry the version; 
   const ann = await world.signIn("ann", OWN);
   const project = await world.recipes.project(ann, "Pothole repairs");
   const machine = await world.recipes.machineReading(admin, ann, project);
-  const { door, session } = world.boot(ann);
-  const p = await boot({ screens: SCREENS, door, session, path: "/app/question/" + machine.question });
+  const p = await boot({ screens: SCREENS, ...world.boot(ann), path: "/app/question/" + machine.question });
   await p.settle();
   await press(p, "versionconsider", { within: biasFold(p, machine.version), reason: "weigh it" });
   await press(p, "versionaccept", { within: biasFold(p, machine.version) });

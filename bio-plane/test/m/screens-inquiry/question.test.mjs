@@ -26,8 +26,7 @@ const stateWorld = async ({ n = 2, legs = null, role = "supports", world = null,
   const made = docs.map((target, i) => ({ target, role, grade: "B", grade_axis: "capture", grade_source: "capture", ...(legs ? legs[i] : {}) }));
   const id = (await world.recipes.question(ann, project, { title: "Seven days", text: "Do crews repair each pothole within seven days?", legs: made, draw: true })).id;
   const page = async (o = {}, who = ann) => {
-    const { door, session } = world.boot(who);
-    const p = await boot({ screens: SCREENS, door, session, path: "/app/question/" + id, ...o });
+    const p = await boot({ screens: SCREENS, ...world.boot(who), path: "/app/question/" + id, ...o });
     await p.settle();
     return p;
   };
@@ -57,8 +56,7 @@ const openRun = async (w, run = "RUN-" + "c".repeat(16)) => {
 };
 /** the question's page, as `who` reads it over the world */
 const pageOf = async (world, who, id, o = {}) => {
-  const { door, session } = world.boot(who);
-  const p = await boot({ screens: SCREENS, door, session, path: "/app/question/" + id, ...o });
+  const p = await boot({ screens: SCREENS, ...world.boot(who), path: "/app/question/" + id, ...o });
   await p.settle();
   return p;
 };

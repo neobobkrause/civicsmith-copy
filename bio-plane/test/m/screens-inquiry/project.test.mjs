@@ -22,7 +22,7 @@ const options = (p, id) => p.doc.getElementById(id).querySelectorAll("option").m
 /* the world (store-request's `storeWorld`): a member `ann` who makes projects, a page booted over its real door (op-tables, K5054) */
 const MAKER = { capabilities: ["contribute", "create_projects"] };
 /** @param {string} path */
-const pageOf = async (world, as, path, plane = {}, screens = SCREENS) => { const { door, session } = world.boot(as); const b = await boot({ screens, door, session, path, plane }); await b.settle(); return b; };
+const pageOf = async (world, as, path, plane = {}, screens = SCREENS) => { const b = await boot({ screens, ...world.boot(as), path, plane }); await b.settle(); return b; };
 const worldWith = async (title = "Pothole repairs") => {
   const world = await storeWorld();
   const ann = await world.signIn("ann", MAKER);
@@ -404,7 +404,7 @@ test("R30 R54 state c: an administrator at a hidden project's existence, its own
   const since = (await rosa.read("projectownersgone", { query: { projectId: project } })).since;
   assert.ok(since, "the plane states when the last owner stopped being active");
   /** @param {string} path */
-  const page = async (as, path, plane = {}) => { const { door, session } = world.boot(as); const b = await boot({ screens: SCREENS, door, session, path, plane }); await b.settle(); return b; };
+  const page = async (as, path, plane = {}) => { const b = await boot({ screens: SCREENS, ...world.boot(as), path, plane }); await b.settle(); return b; };
   const p = await page(rosa, "/app/project/" + project);
   const s = section(p, "project.rescue.title", { date: day(since) });
   assert.ok(s, "the title carries the date the last owner stopped being active (`projectownersgone`'s since)");

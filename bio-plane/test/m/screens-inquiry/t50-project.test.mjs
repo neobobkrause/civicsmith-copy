@@ -47,8 +47,7 @@ async function stormwater() {
 }
 /** @param {string} path */
 async function pageAs(world, me, path) {
-  const { door, session } = world.boot(me);
-  const p = await boot({ screens: SCREENS, door, session, path });
+  const p = await boot({ screens: SCREENS, ...world.boot(me), path });
   await p.settle();
   return p;
 }

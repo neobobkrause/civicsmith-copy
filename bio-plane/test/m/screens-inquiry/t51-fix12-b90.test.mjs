@@ -24,8 +24,7 @@ async function member() {
 /** the page as `as` reads it over the world's door (the kit's own redraws and acts run as a member's would)
  *  @param {string} path */
 async function pageOn(world, as, path) {
-  const { door, session } = world.boot(as);
-  const p = await boot({ screens: SCREENS, door, session, path });
+  const p = await boot({ screens: SCREENS, ...world.boot(as), path });
   await p.settle();
   return p;
 }

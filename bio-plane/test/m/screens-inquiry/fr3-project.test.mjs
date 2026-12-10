@@ -39,7 +39,7 @@ const roster = async () => {
   return { world, founder, rosa, ana, project };
 };
 /** @param {string} path */
-const pageOf = async (world, as, path, plane = {}) => { const { door, session } = world.boot(as); const b = await boot({ screens: SCREENS, door, session, path, plane }); await b.settle(); return b; };
+const pageOf = async (world, as, path, plane = {}) => { const b = await boot({ screens: SCREENS, ...world.boot(as), path, plane }); await b.settle(); return b; };
 const NOHANDLE = /\badmin\b/;
 
 test("R29 R40 R54 C94 the members the project names from the record are drawn by handle, never by id: the participants, the visibility history's setters (the founder by her handle), the stake's, the owners' vote; control: a member who is no owner reads the same names", async () => {

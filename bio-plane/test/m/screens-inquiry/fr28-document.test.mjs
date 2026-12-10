@@ -33,9 +33,9 @@ async function openWith(path, o = {}) {
    the `plane` it is given scripting only the ops the world cannot answer as the test needs */
 const OWN = { capabilities: ["contribute", "create_projects"] };
 async function pageOn(world, as, path, o = {}) {
-  const { door, session } = world.boot(as);
+  const booted = world.boot(as);
   const kept = [];
-  const p = await boot({ screens: [...SCREENS, PERSON], door: async (req) => { const a = await door(req); kept.push([req.op, a]); return a; }, session, path, ...o });
+  const p = await boot({ screens: [...SCREENS, PERSON], ...booted, door: async (req) => { const a = await booted.door(req); kept.push([req.op, a]); return a; }, path, ...o });
   await p.settle();
   p.answers = (op) => kept.filter(([k]) => k === op).map(([, a]) => (a.json && a.json.result !== undefined ? a.json.result : a.json));
   return p;

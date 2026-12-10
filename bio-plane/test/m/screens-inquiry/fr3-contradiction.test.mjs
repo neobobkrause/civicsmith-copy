@@ -46,8 +46,7 @@ const at = "/app/contradiction/" + CAND;
 const OWN = { capabilities: ["contribute", "create_projects"] };
 /** @param {string} path */
 async function pageOn(world, as, path, o = {}) {
-  const { door, session } = world.boot(as);
-  const p = await boot({ screens: SERVED, door, session, path, ...o });
+  const p = await boot({ screens: SERVED, ...world.boot(as), path, ...o });
   await p.settle();
   return p;
 }

@@ -33,8 +33,7 @@ const worldOf = async ({ sole = true, key = true, on = true, keep = null, hidden
 };
 /** The page as `as` reads it over the world's door (`plane` overrides only the ops it names). */
 const pageOf = async (w, as, o = {}) => {
-  const { door, session } = w.world.boot(as);
-  const p = await boot({ screens: SCREENS, door, session, path: w.at, ...o });
+  const p = await boot({ screens: SCREENS, ...w.world.boot(as), path: w.at, ...o });
   await p.settle();
   return p;
 };

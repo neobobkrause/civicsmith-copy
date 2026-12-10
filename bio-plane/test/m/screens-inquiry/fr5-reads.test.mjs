@@ -23,8 +23,7 @@ test("R1 R9 C14 the project reads its own questions once, their strength in one 
   const ann = await world.signIn("ann", { capabilities: ["contribute", "create_projects"] });
   const mine = await world.recipes.project(ann, "Pothole repairs");
   for (let i = 0; i < 11; i++) await world.recipes.project(ann, "Project " + i);
-  const { door, session } = world.boot(ann);
-  const p = await open("/app/project/" + mine, { images: { [mine]: { "bundle.md": PROJECT_MD.replace(P, mine) } }, boot: { door, session } });
+  const p = await open("/app/project/" + mine, { images: { [mine]: { "bundle.md": PROJECT_MD.replace(P, mine) } }, boot: world.boot(ann) });
   assert.deepEqual(ops(p, "projectquestions").map((q) => q.project), [mine], "only this project's questions, once");
   assert.equal(p.byOp("inquirystrength").length, 1, "one strength read for its two questions (G12c: strength's batch)");
   assert.deepEqual(repeats(p), [], "nothing is asked twice");

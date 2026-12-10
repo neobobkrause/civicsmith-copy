@@ -39,8 +39,7 @@ async function revisedCopy() {
   }
   const revisions = (await ann.read("bundlehistory", { query: { bundle } })).revisions;
   const [current, mid] = revisions;
-  const { door, session } = world.boot(ann);
-  return { bundle, door, session, revisions, current, mid, image: await ann.read("image", { query: { id: bundle } }) };
+  return { bundle, boot: world.boot(ann), revisions, current, mid, image: await ann.read("image", { query: { id: bundle } }) };
 }
 /* the question's basis leg on the copy, pinned to a capture (`extent_capture`) or named by a content row alone (`content_id`) */
 /** @param {string} leg the leg's line that pins it */
@@ -49,7 +48,7 @@ const questionWithLeg = (copy, leg) => inquiryMd(P, INQUIRY_REFS, { legs: [{ tar
 /** The copy's page, its question's bundle as given (the question the copy's backlinks name), and the copy's history (`bundlehistory`), read by the world's door.
  * @param {string} questionMd
  */
-const citing = (copy, questionMd) => open("/app/document/" + copy.bundle, { images: { [copy.bundle]: copy.image, [Q]: { "bundle.md": questionMd } }, boot: { door: copy.door, session: copy.session },
+const citing = (copy, questionMd) => open("/app/document/" + copy.bundle, { images: { [copy.bundle]: copy.image, [Q]: { "bundle.md": questionMd } }, boot: copy.boot,
   plane: { backlinks: ok({ ok: true, target: copy.bundle, backlinks: [{ from: Q, from_type: "inquiry", from_title: "Seven days?", rel: "cites" }] }), reading: readingWith() } });
 const tabs = (p) => main(p).querySelectorAll('input[type="radio"][name="document-read-tab"]');
 /** @param {string} value */

@@ -29,17 +29,16 @@ const stated = (o = {}) => ok({ ok: true, found: true, capture_sha: WHOLE, bundl
 async function openIn(path, { images = {}, reading, world = null, as = null } = {}) {
   const w = world || await storeWorld();
   const me = as || await w.signIn("ann", { capabilities: ["contribute"] });
-  const { door, session } = w.boot(me);
+  const booted = w.boot(me);
   const plane = { image: (r) => ok(Object.hasOwn(images, r.query.id) ? images[r.query.id] : null), ...(reading ? { reading } : {}) };
-  const p = await boot({ screens: SCREENS, door, session, path, plane });
+  const p = await boot({ screens: SCREENS, ...booted, path, plane });
   await p.settle();
   return p;
 }
 /** The page of a document the world holds, as `as` sees it over the world's own door: nothing scripted.
  *  @param {string} bundle */
 async function openRealDocument(world, as, bundle) {
-  const { door, session } = world.boot(as);
-  const p = await boot({ screens: SCREENS, door, session, path: "/app/document/" + bundle });
+  const p = await boot({ screens: SCREENS, ...world.boot(as), path: "/app/document/" + bundle });
   await p.settle();
   return p;
 }

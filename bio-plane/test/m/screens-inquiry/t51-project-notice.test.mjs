@@ -21,7 +21,7 @@ const day = (iso) => { const [y, m, d] = iso.slice(0, 10).split("-").map(Number)
 const DIGEST = "ab12" + "0".repeat(56) + "ef90";
 const NID = "NOTICE-2026-0001-x1y2z3";
 const WORDING = "Checking whether the city repairs reported potholes within its own seven-day rule";
-const today = () => new Date().toISOString().slice(0, 10);
+const today = (w) => new Date(w.world.now()).toISOString().slice(0, 10);
 /* the real world: ann made the project and owns it. The team's Civicsmith holds a signing key of its own (the operator's binding, `RECEIPT_SIGNING_KEY`), without which a notice is never prepared. */
 const OWN = { capabilities: ["contribute", "create_projects"] };
 const INSTANCE_KEY = generateKeyPairSync("ed25519").privateKey.export({ format: "der", type: "pkcs8" }).toString("base64");
@@ -33,9 +33,9 @@ async function ownerWorld({ bound = true } = {}) {
 }
 /** The project's page as `as` reads it over the world's door (`plane` scripts only the ops it names; `idb` is the device's kept keys); `answers(op)` are the door's own answers, in order. */
 async function pageOn(w, as, o = {}) {
-  const { door, session } = w.world.boot(as);
+  const booted = w.world.boot(as);
   const kept = [];
-  const p = await boot({ screens: SCREENS, door: async (req) => { const a = await door(req); kept.push([req.op, a]); return a; }, session, path: w.at, ...o });
+  const p = await boot({ screens: SCREENS, ...booted, door: async (req) => { const a = await booted.door(req); kept.push([req.op, a]); return a; }, path: w.at, ...o });
   await p.settle();
   p.answers = (op) => kept.filter(([k]) => k === op).map(([, a]) => (a.json && a.json.result !== undefined ? a.json.result : a.json));
   p.w = w;
@@ -240,10 +240,10 @@ test("R76 a wording of 281 characters, a wording that is empty, a missing date a
   await attempt({ "project-notice-wording": "x".repeat(281) }, "NOTICE_WORDING_MALFORMED");
   await attempt({ "project-notice-wording": "" }, "NOTICE_WORDING_MALFORMED");
   await attempt({ "project-notice-since": "" }, "NOTICE_SINCE_MALFORMED");
-  const tomorrow = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10);
+  const tomorrow = new Date(p.w.world.now() + 2 * 86400000).toISOString().slice(0, 10);
   await attempt({ "project-notice-since": tomorrow }, "NOTICE_SINCE_IN_FUTURE");
   /* controls: 280 characters is sent; today is a date the form takes */
-  fill(p, { ...FORM, "project-notice-wording": "x".repeat(280), "project-notice-since": today() });
+  fill(p, { ...FORM, "project-notice-wording": "x".repeat(280), "project-notice-since": today(p.w) });
   await pressMode(p, "noticeprepare", "preview");
   assert.equal(p.byOp("noticeprepare").length, 1);
   assert.equal(p.byOp("noticeprepare")[0].body.wording.length, 280);

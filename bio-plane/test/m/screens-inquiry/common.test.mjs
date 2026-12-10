@@ -57,8 +57,8 @@ const GRADED = await (async () => {
   await world.recipes.question(ann, project, { title: "Is the city repairing reported potholes within seven days?", subject, draw: true, legs: [
     { target: dir.bundle, role: "supports", grade: "B", grade_axis: "connection", grade_source: "resolution" },
     { target: memo, role: "supports", grade: "B", grade_axis: "capture", grade_source: "capture" }] });
-  const { door, session } = world.boot(ann);
-  return { open: async () => { const b = await boot({ screens: SCREENS, door, session, path: "/app/project/" + project }); await b.settle(); return b; } };
+  const booted = world.boot(ann);
+  return { open: async () => { const b = await boot({ screens: SCREENS, ...booted, path: "/app/project/" + project }); await b.settle(); return b; } };
 })();
 /** @param {string} id a screen's id */
 const base = (id) => (id === "projectai" ? AI : {});

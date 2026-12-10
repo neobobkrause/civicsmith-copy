@@ -11,8 +11,7 @@ import { open, main, actsIn, fill, press, says, section, plane, word, SCREENS, P
 /** The page `path` as `me`, over the real world's door and the session her sign-in made (op-tables §5.3).
  *  @param {string} path */
 async function pageAs(world, me, path) {
-  const { door, session } = world.boot(me);
-  const p = await boot({ screens: SCREENS, door, session, path });
+  const p = await boot({ screens: SCREENS, ...world.boot(me), path });
   await p.settle();
   return p;
 }

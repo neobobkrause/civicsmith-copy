@@ -19,8 +19,7 @@ const stateWorld = async ({ n = 0 } = {}) => {
   const id = (await world.recipes.question(ann, project, { title: "Seven days", text: "Do crews repair each pothole within seven days?", legs: docs.map((target) => ({ target, role: "supports", grade: "B", grade_axis: "capture", grade_source: "capture" })), draw: true })).id;
   await world.recipes.assistant(admin, { readers: [ann] });
   const page = async (o = {}, who = ann) => {
-    const { door, session } = world.boot(who);
-    const p = await boot({ screens: SCREENS, door, session, path: "/app/question/" + id, ...o });
+    const p = await boot({ screens: SCREENS, ...world.boot(who), path: "/app/question/" + id, ...o });
     await p.settle();
     return p;
   };

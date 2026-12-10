@@ -22,8 +22,7 @@ const worldOf = async (withExtents = true) => {
     legs: docs.map((target) => ({ target, role: "supports", ...(withExtents ? { extent_kind: "doc-para", extent_para: 1 } : {}) })), draw: true })).id;
   await ann.act("inquiryground", { body: { target: id, grounds: [{ ground: "part 1", legs: [0, 1] }, { ground: "part 2", legs: [2] }], reason: "my reading" } });
   const page_ = async (o = {}) => {
-    const { door, session } = world.boot(ann);
-    const p = await boot({ screens: SCREENS, door, session, path: "/app/question/" + id, ...o });
+    const p = await boot({ screens: SCREENS, ...world.boot(ann), path: "/app/question/" + id, ...o });
     await p.settle();
     return p;
   };
@@ -73,15 +72,15 @@ test("R2 R24 R25 C14 the question reads what depends on the reading shown once t
   let release;
   /** @type {Promise<void>} */
   const gate = new Promise((r) => { release = r; });
-  const { door, session } = w.world.boot(w.ann);
+  const booted = w.world.boot(w.ann);
   const slow = async (req) => {
-    if (req.op !== "basisversions") return door(req);
+    if (req.op !== "basisversions") return booted.door(req);
     if (req.query.project) await gate;
-    const answer = await door(req);
+    const answer = await booted.door(req);
     if (!req.query.project) release();
     return answer;
   };
-  const p = await boot({ screens: SCREENS, door: slow, session, path: "/app/question/" + w.id });
+  const p = await boot({ screens: SCREENS, ...booted, door: slow, path: "/app/question/" + w.id });
   await p.settle();
   const ind = p.byOp("partitionindependence");
   assert.equal(ind.length, 1, "the independence is asked once, for the reading the project stands on: " + JSON.stringify(ind.map((r) => r.query)));

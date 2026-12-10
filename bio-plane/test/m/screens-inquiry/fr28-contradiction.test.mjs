@@ -293,8 +293,7 @@ test("R105 R36 conclude, one is wrong, two rules conflict, and nothing could cha
   const world = await storeWorld();
   const ann = await world.signIn("ann", { capabilities: ["contribute"] });
   assert.deepEqual((await ann.read("basisversions", { query: { id: INQ } })).versions, [], "the store holds no accepted reading of it");
-  const { door, session } = world.boot(ann);
-  const r = await open("/app/contradiction/" + CAND, { ...TAKEN(), plane: { ...TAKEN().plane, basisversions: undefined }, boot: { door, session } });
+  const r = await open("/app/contradiction/" + CAND, { ...TAKEN(), plane: { ...TAKEN().plane, basisversions: undefined }, boot: world.boot(ann) });
   fill(r, { "cd-concl": "C.", "cd-fals": "F." });
   assert.equal(r.doc.getElementById("cd-version"), null);
   await r.click(act(r, "contradictionresolve"));
@@ -329,8 +328,7 @@ test("R105 R51 ask to resolve: the candidate, her project and her words are sent
 /* the real world (store-assembly's store with the real door; the state is made by real acts, K5054): a page as `as` reads it over the world's door, `plane` scripting only the ops it names */
 /** @param {string} path */
 async function pageOn(world, as, path, o = {}) {
-  const { door, session } = world.boot(as);
-  const p = await boot({ screens: SERVED, door, session, path, ...o });
+  const p = await boot({ screens: SERVED, ...world.boot(as), path, ...o });
   await p.settle();
   return p;
 }

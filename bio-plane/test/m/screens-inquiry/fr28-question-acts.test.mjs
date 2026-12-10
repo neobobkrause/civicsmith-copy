@@ -37,8 +37,7 @@ const stateWorld = async ({ n = 3, world = null } = {}) => {
     return m;
   };
   const page = async (o = {}, who = ann) => {
-    const { door, session } = world.boot(who);
-    const p = await boot({ screens: SCREENS, door, session, path: "/app/question/" + id, ...o });
+    const p = await boot({ screens: SCREENS, ...world.boot(who), path: "/app/question/" + id, ...o });
     await p.settle();
     return p;
   };
@@ -184,8 +183,7 @@ const changedWorld = async () => {
   const ann = await world.signIn("ann", OWN);
   const made = await world.recipes.newerCapture(ann);
   const page = async (id = made.question) => {
-    const { door, session } = world.boot(made.as);
-    const p = await boot({ screens: SCREENS, door, session, path: "/app/question/" + id });
+    const p = await boot({ screens: SCREENS, ...world.boot(made.as), path: "/app/question/" + id });
     await p.settle();
     return p;
   };

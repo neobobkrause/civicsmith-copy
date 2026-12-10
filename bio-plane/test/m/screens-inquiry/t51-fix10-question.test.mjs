@@ -22,8 +22,7 @@ const worldOf = async (docs) => {
   const id = (await world.recipes.question(ann, project, { title: "Seven days", text: "Is the city repairing reported potholes within seven days?",
     legs: targets.map((target) => ({ target, role: "supports" })), draw: true })).id;
   const page = async () => {
-    const { door, session } = world.boot(ann);
-    const p = await boot({ screens: SCREENS, door, session, path: "/app/question/" + id });
+    const p = await boot({ screens: SCREENS, ...world.boot(ann), path: "/app/question/" + id });
     await p.settle();
     return p;
   };

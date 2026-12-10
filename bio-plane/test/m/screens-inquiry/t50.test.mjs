@@ -18,8 +18,7 @@ const stateWorld = async ({ n = 1, world = null } = {}) => {
   const made = docs.map((target) => ({ target, role: "supports", grade: "B", grade_axis: "capture", grade_source: "capture" }));
   const id = (await world.recipes.question(ann, project, { title: "Seven days", text: "Do crews repair each pothole within seven days?", legs: made, draw: true })).id;
   const page = async (o = {}, who = ann) => {
-    const { door, session } = world.boot(who);
-    const p = await boot({ screens: SCREENS, door, session, path: "/app/question/" + id, ...o });
+    const p = await boot({ screens: SCREENS, ...world.boot(who), path: "/app/question/" + id, ...o });
     await p.settle();
     return p;
   };
@@ -197,8 +196,7 @@ test("R55 R56 the document: a held copy is vouched for and replaced by the vouch
   await ann.act("themeplace", { body: { theme: made.theme_id, target: held.bundle, note: "ref" } });
   const at = "/app/document/" + held.bundle;
   const pageOf = async (who) => {
-    const { door, session } = world.boot(who);
-    const page = await boot({ screens: SCREENS, door, session, path: at });
+    const page = await boot({ screens: SCREENS, ...world.boot(who), path: at });
     await page.settle();
     return page;
   };
@@ -212,8 +210,7 @@ test("R55 R56 the document: a held copy is vouched for and replaced by the vouch
   /* control: a document the viewer did not capture draws no held banner */
   const theirs = await world.recipes.hold(ann, "Her own memo", "Held by Ann alone.");
   const rosa = await world.signIn("rosa", { capabilities: ["contribute", "create_projects"] });
-  const { door, session } = world.boot(rosa);
-  const o = await boot({ screens: SCREENS, door, session, path: "/app/document/" + theirs.bundle });
+  const o = await boot({ screens: SCREENS, ...world.boot(rosa), path: "/app/document/" + theirs.bundle });
   await o.settle();
   assert.ok(main(o).textContent.includes("Her own memo"), "the document itself is drawn");
   assert.equal(main(o).querySelector("[data-held]"), null);

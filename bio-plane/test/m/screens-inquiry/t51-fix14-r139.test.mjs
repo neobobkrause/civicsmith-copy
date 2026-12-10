@@ -24,9 +24,9 @@ async function member() {
 }
 /** the page as `as` reads it over the world's door; the answers it has been given are kept by op */
 async function pageOn(world, as, path, screens = SCREENS, alter = null) {
-  const { door, session } = world.boot(as);
+  const booted = world.boot(as);
   const kept = [];
-  const p = await boot({ screens, door: async (req) => { const a = await door(req); const b = alter ? alter(req.op, a) : a; kept.push([req.op, b]); return b; }, session, path });
+  const p = await boot({ screens, ...booted, door: async (req) => { const a = await booted.door(req); const b = alter ? alter(req.op, a) : a; kept.push([req.op, b]); return b; }, path });
   await p.settle();
   p.answers = (op) => kept.filter(([k]) => k === op).map(([, a]) => (a.json && a.json.result !== undefined ? a.json.result : a.json));
   return p;

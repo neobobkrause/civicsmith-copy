@@ -34,8 +34,7 @@ const worldOf = async (legs, /** @type {{ fonts?: string[] | null }} */ { fonts 
   return { world, ann, project, docs, id };
 };
 const pageOf = async (w, o = {}) => {
-  const { door, session } = w.world.boot(w.ann);
-  const p = await boot({ screens: SCREENS, door, session, path: "/app/question/" + w.id, ...o });
+  const p = await boot({ screens: SCREENS, ...w.world.boot(w.ann), path: "/app/question/" + w.id, ...o });
   await p.settle();
   return p;
 };
@@ -184,8 +183,7 @@ test("R2 R113 every act of the question screen declares the reads it changes: a 
 
 /** A page of the question `qid`, served by the world for `as`, over the plane's own answers but for the ones a test overrides. */
 const worldPage = async (world, as, /** @type {string} */ qid, plane = {}) => {
-  const { door, session } = world.boot(as);
-  const page = await boot({ screens: SCREENS, door, session, path: "/app/question/" + qid, plane });
+  const page = await boot({ screens: SCREENS, ...world.boot(as), path: "/app/question/" + qid, plane });
   await page.settle();
   return page;
 };

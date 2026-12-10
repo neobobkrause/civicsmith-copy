@@ -32,8 +32,7 @@ async function holdFlows(dev) {
 }
 /** The objective page of `project` as `me`, over the world's door; `plane` overrides an op the world cannot answer as the test needs. */
 async function openAs(world, me, project, plane = {}) {
-  const { door, session } = world.boot(me);
-  const p = await boot({ screens: SCREENS, door, session, plane, path: "/app/objective/" + project });
+  const p = await boot({ screens: SCREENS, ...world.boot(me), plane, path: "/app/objective/" + project });
   await p.settle();
   return p;
 }

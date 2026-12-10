@@ -38,8 +38,7 @@ test("R44 over fixtures, what the screens draw for a sample of their keys equals
   await w.recipes.questions(own, proj, 2);
   const held = (await own.read("projectstage", { query: { project: proj } })).questions.read;
   assert.equal(held, 2);
-  const { door: pd, session: ps } = w.boot(own);
-  const p = await boot({ screens: SCREENS, door: pd, session: ps, path: "/app/project/" + proj });
+  const p = await boot({ screens: SCREENS, ...w.boot(own), path: "/app/project/" + proj });
   await p.settle();
   assert.ok(section(p, "screen.project.stage.head") && says(main(p), "screen.project.stage.read", { count: String(held) }));
   assert.equal(main(p).querySelector('button[data-act="promote"]').childNodes[0].data || main(p).querySelector('button[data-act="promote"]').textContent.split(word("weight.reversible.name"))[0],
@@ -52,8 +51,7 @@ test("R44 over fixtures, what the screens draw for a sample of their keys equals
   const world = await storeWorld();
   const ann = await world.signIn("ann", { capabilities: ["contribute", "create_projects"] });
   const project = await world.recipes.project(ann, "Stormwater");
-  const { door, session } = world.boot(ann);
-  const a = await boot({ screens: SCREENS, door, session, path: "/app/projectai/" + project });
+  const a = await boot({ screens: SCREENS, ...world.boot(ann), path: "/app/projectai/" + project });
   await a.settle();
   assert.ok(says(main(a), "screen.projectai.account.none") && says(main(a), "screen.projectai.keepaway.off"));
 });

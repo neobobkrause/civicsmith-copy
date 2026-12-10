@@ -51,8 +51,7 @@ async function questionsWorld(n) {
 }
 /** @param {string} path */
 const pageAs = async (world, me, path) => {
-  const { door, session } = world.boot(me);
-  const p = await boot({ screens: SCREENS, door, session, path });
+  const p = await boot({ screens: SCREENS, ...world.boot(me), path });
   await p.settle();
   return p;
 };

@@ -42,8 +42,7 @@ const worldOf = async (/** @type {{ titles?: string[], legs?: { grade?: string, 
     await ann.act("withdrawconclusion", { query: { target: id, project, reason: "new evidence" } });
   }
   const page = async (o = {}, path = "/app/question/" + id) => {
-    const { door, session } = world.boot(ann);
-    const p = await boot({ screens: SCREENS, door, session, path, ...o });
+    const p = await boot({ screens: SCREENS, ...world.boot(ann), path, ...o });
     await p.settle();
     return p;
   };
@@ -74,8 +73,8 @@ const narrowWorld = async () => {
   await ann.act("withdrawconclusion", { query: { target: id, project, reason: "new evidence" } });
   const w = { world, ann, project, targets: [target], id, reading: "reading-1" };
   const cands = ok(candidatesOf(w, target));
-  const { door, session } = world.boot(ann);
-  return { w, page: async () => { const p = await boot({ screens: SCREENS, door, session, path: "/app/question/" + id, plane: { narrowcandidates: cands } }); await p.settle(); return p; } };
+  const b = world.boot(ann);
+  return { w, page: async () => { const p = await boot({ screens: SCREENS, ...b, path: "/app/question/" + id, plane: { narrowcandidates: cands } }); await p.settle(); return p; } };
 };
 
 test("R87 Narrow on a reading's piece of evidence reads narrowcandidates for its target, version and ord, lists the proposed parts as machine work; choosing one sends narrow with the declared fields (the guard accepts it)", async () => {
@@ -336,9 +335,9 @@ test("R91 acts act for the question's home project: the address <question>/<proj
     await ann.act("versionaccept", { query: { target: id, version: "alt", project }, body: {} });
     await ann.act("withdrawconclusion", { query: { target: id, project, reason: "new evidence" } });
     const want = part ? other : project;
-    const { door, session } = world.boot(ann);
+    const b = world.boot(ann);
     const path = "/app/question/" + id + (part ? "/" + other : "");
-    const pageOf = async () => { const p = await boot({ screens: SCREENS, door, session, path }); await p.settle(); return p; };
+    const pageOf = async () => { const p = await boot({ screens: SCREENS, ...b, path }); await p.settle(); return p; };
     /* each act on a page drawn before it: the owner's answer to the one before changes what the page draws */
     const cur = await pageOf();
     const alt = main(cur).querySelector('[data-reading="alt"]');

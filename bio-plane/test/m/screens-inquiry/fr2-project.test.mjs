@@ -24,8 +24,7 @@ const worldOf = async (legs) => {
  * @param {string} path
  */
 const pageOf = async (world, as, path, o = {}) => {
-  const { door, session } = world.boot(as);
-  const p = await boot({ screens: SCREENS, door, session, path, ...o });
+  const p = await boot({ screens: SCREENS, ...world.boot(as), path, ...o });
   await p.settle();
   return p;
 };

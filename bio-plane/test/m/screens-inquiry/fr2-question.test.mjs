@@ -26,8 +26,7 @@ const worldOf = async (docs = [{ title: "Pothole repair policy" }]) => {
     legs: legs ? legs(targets) : [{ target: targets[0], role: "supports" }], draw })).id;
   /** @param {string} id */
   const page = async (id, o = {}) => {
-    const { door, session } = world.boot(ann);
-    const p = await boot({ screens: SCREENS, door, session, path: "/app/question/" + id, ...o });
+    const p = await boot({ screens: SCREENS, ...world.boot(ann), path: "/app/question/" + id, ...o });
     await p.settle();
     return p;
   };
