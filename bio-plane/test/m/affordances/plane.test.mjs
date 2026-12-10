@@ -102,6 +102,16 @@ const valuesOf = (v) => {
   if (v === null || v === undefined) throw new TypeError("Cannot convert undefined or null to object");
   return isAnswer(v) ? Object.values(v) : typeof v === "string" ? v.split("") : [];
 };
+/** `Object.hasOwn(v, k)`. @param {unknown} v @param {unknown} k @returns {boolean} */
+const hasOwnOf = (v, k) => {
+  if (v === null || v === undefined) throw new TypeError("Cannot convert undefined or null to object");
+  return isAnswer(v) && Object.hasOwn(v, typeof k === "symbol" ? k : String(k));
+};
+/** `k in v`. @param {string} k @param {unknown} v @returns {boolean} */
+const inOf = (k, v) => {
+  if (!isAnswer(v)) throw new TypeError(`Cannot use 'in' operator to search for '${k}' in ${v}`);
+  return k in v;
+};
 /** The members spreading `v` into an object copies. @param {unknown} v @returns {Answer} */
 const membersOf = (v) => (isAnswer(v) ? v : {});
 /** `l.includes(v)`, for a list of names and a value the plane answered. @param {readonly unknown[]} l @param {unknown} v */
@@ -659,85 +669,84 @@ test("R55 R14 R16 R18: on an information target, sever is offered where a visibl
 });
 
 /* ============================================================ R17, R21: op=affordances */
-test("R17 R37: with no target, the catalogue — each act decorated with appliesTo, the vocabularies, the capture acts, "
-   + "the set acts with set_key, item_keys, shared_keys and max_items, and the screens and offered wizard scripts", async () => {
+test("R17 R37: with no target, the catalogue — each act decorated with appliesTo, the vocabularies, the capture acts, the set acts with set_key, item_keys, shared_keys and max_items, and the screens and offered wizard scripts", async () => {
   const r = await GET(`op=affordances&token=${W.IRIS}`);
   /* R17's six keys, all present; the control plane's door may add its own decoration beside them (`fences`, `pack`:
      control-plane R41, K585 (1), K730) and nothing else */
   const SIX = ["capture_acts", "catalog", "detail", "set_acts", "target", "vocabularies", "screens", "wizard_scripts" /* R37 */,
     "answer_checks" /* K1601 */, "writing_help_refused" /* R44 */, "act_help" /* R49 */];
-  assert.deepEqual(SIX.filter((k) => !Object.hasOwn(r, k)), []);
-  assert.deepEqual(Object.keys(r).filter((k) => !SIX.includes(k) && !["fences", "pack"].includes(k)), []);
-  assert.equal(r.target, null);
+  assert.deepEqual(SIX.filter((k) => !hasOwnOf(r, k)), []);
+  assert.deepEqual(keysOf(r).filter((k) => !SIX.includes(k) && !["fences", "pack"].includes(k)), []);
+  assert.equal(get(r, "target"), null);
   /* R49: ACT_HELP (R48), every key and text, through the wire */
-  assert.deepEqual(r.act_help, { ...ACT_HELP });
-  assert.deepEqual(r.catalog.map((a) => a.id), ACTS.map((a) => a.id));
-  for (const [i, a] of r.catalog.entries()) {
+  assert.deepEqual(get(r, "act_help"), Object.assign({}, ACT_HELP));
+  assert.deepEqual(idsOf(get(r, "catalog"), "catalog"), ACTS.map((a) => a.id));
+  for (const [i, a] of list(get(r, "catalog"), "catalog").entries()) {
     const d = decorate(ACTS[i], null);
-    assert.deepEqual(a.appliesTo, ACTS[i].types);
-    for (const k of ["id", "label", "weight", "rung", "rung_absence", "prompt"]) assert.deepEqual(a[k], d[k], `${a.id}.${k}`);
-    assert.ok(["session", "admin-session", "machine"].includes(a.mode));
+    assert.deepEqual(get(a, "appliesTo"), present(ACTS[i], `ACTS[${i}]`).types);
+    for (const k of ["id", "label", "weight", "rung", "rung_absence", "prompt"]) assert.deepEqual(get(a, k), get(d, k), `${get(a, "id")}.${k}`);
+    assert.ok(holds(["session", "admin-session", "machine"], get(a, "mode")));
   }
-  assert.deepEqual(r.capture_acts.map((a) => a.id), CAPTURE_ACTS.map((a) => a.id));
-  assert.deepEqual(r.set_acts.map((a) => [a.id, a.set_key, a.item_keys, a.shared_keys, a.max_items]),
+  assert.deepEqual(idsOf(get(r, "capture_acts"), "capture_acts"), CAPTURE_ACTS.map((a) => a.id));
+  assert.deepEqual(list(get(r, "set_acts"), "set_acts").map((a) => [get(a, "id"), get(a, "set_key"), get(a, "item_keys"), get(a, "shared_keys"), get(a, "max_items")]),
     PER_ITEM_ACTS.map((a) => [a.id, a.set_key, a.item_keys, a.shared_keys, PER_ITEM_MAX]));
   /* R4 R39: every fixed vocabulary as the module holds it; beside them only R39's, each `{values, words}`, for the owners
      the plane composed (words.mjs; t33.test.mjs holds their content) */
   const fixed = JSON.parse(JSON.stringify(VOCABULARIES));
-  assert.deepEqual(Object.fromEntries(Object.keys(fixed).map((k) => [k, r.vocabularies[k]])), fixed);
-  const extra = Object.keys(r.vocabularies).filter((k) => !Object.hasOwn(fixed, k));
+  assert.deepEqual(Object.fromEntries(keysOf(fixed).map((k) => /** @type {[string, unknown]} */ ([k, get(r, "vocabularies", k)]))), fixed);
+  const extra = keysOf(get(r, "vocabularies")).filter((k) => !hasOwnOf(fixed, k));
   /* R67, R68: `proceeding_kinds` (a list) and `action_kind_labels` (a map) are the profiles' own record data, not
      `{values, words}` vocabularies */
+  /** @type {{readonly [key: string]: (v: unknown) => unknown}} */
   const PROFILE_DATA = { proceeding_kinds: Array.isArray, action_kind_labels: (v) => v && typeof v === "object" && !Array.isArray(v) };
-  for (const [k, isShape] of Object.entries(PROFILE_DATA)) if (extra.includes(k)) assert.ok(isShape(r.vocabularies[k]), k);
+  for (const [k, isShape] of Object.entries(PROFILE_DATA)) if (extra.includes(k)) assert.ok(isShape(get(r, "vocabularies", k)), k);
   const words = extra.filter((k) => !Object.hasOwn(PROFILE_DATA, k));
   assert.deepEqual(words.filter((k) => !R39_KEYS.includes(k)), []);
-  for (const k of words) assert.deepEqual(Object.keys(r.vocabularies[k]).sort(), ["values", "words"], k);
+  for (const k of words) assert.deepEqual(keysOf(get(r, "vocabularies", k)).sort(), ["values", "words"], k);
   assert.ok(extra.includes("connection_kinds"), "the plane composes connection owners");
   /* R37: the plane registers the bundled screen registry (plane R19); each is a list, and every script offered starts on
      a registered screen */
-  assert.ok(Array.isArray(r.screens) && Array.isArray(r.wizard_scripts));
-  const ids = new Set(r.screens.map((s) => s.id));
-  assert.deepEqual(r.wizard_scripts.filter((s) => !ids.has(s.steps?.[0]?.screen)).map((s) => s.id), []);
-  assert.deepEqual(r.wizard_scripts.filter((s) => s.draft === true).map((s) => s.id), []);
+  assert.ok(Array.isArray(get(r, "screens")) && Array.isArray(get(r, "wizard_scripts")));
+  const ids = new Set(idsOf(get(r, "screens"), "screens"));
+  assert.deepEqual(idsOf(list(get(r, "wizard_scripts"), "wizard_scripts").filter((s) => !ids.has(opt(get(s, "steps"), 0, "screen"))), "wizard_scripts"), []);
+  assert.deepEqual(idsOf(list(get(r, "wizard_scripts"), "wizard_scripts").filter((s) => get(s, "draft") === true), "wizard_scripts"), []);
   const t = await GET(`op=affordances&token=${W.IRIS}&target=${E(W.INFO)}`);
-  assert.ok(!("screens" in t) && !("wizard_scripts" in t), "a targeted answer carries neither");
+  assert.ok(!inOf("screens", t) && !inOf("wizard_scripts", t), "a targeted answer carries neither");
 });
 
 /* skillpack's share (T18 convert): what the doctrine pack reads as the machine/member boundary (INVESTIGATIVE-SESSION
    §4: the AI holds no op that accepts), measured at the published catalogue. */
-test("R17: every act the catalogue publishes carries a mode, and none is the machine's — no published catalogue act is "
-   + "reachable by a machine credential", async () => {
+test("R17: every act the catalogue publishes carries a mode, and none is the machine's — no published catalogue act is reachable by a machine credential", async () => {
   const r = await GET(`op=affordances&token=${W.IRIS}`);
-  assert.ok(r.catalog.length > 0, "the catalogue is not empty");
-  assert.deepEqual(r.catalog.filter((a) => typeof a.mode !== "string" || !a.mode).map((a) => a.id), [], "every act carries a mode");
-  assert.deepEqual(r.catalog.filter((a) => a.mode === "machine").map((a) => a.id), []);
-  assert.ok(r.catalog.every((a) => ["session", "admin-session"].includes(a.mode)));
+  assert.ok(list(get(r, "catalog"), "catalog").length > 0, "the catalogue is not empty");
+  assert.deepEqual(idsOf(list(get(r, "catalog"), "catalog").filter((a) => typeof get(a, "mode") !== "string" || !get(a, "mode")), "catalog"), [], "every act carries a mode");
+  assert.deepEqual(idsOf(list(get(r, "catalog"), "catalog").filter((a) => get(a, "mode") === "machine"), "catalog"), []);
+  assert.ok(list(get(r, "catalog"), "catalog").every((a) => holds(["session", "admin-session"], get(a, "mode"))));
 });
 
-test("R17: with a target, R13's refusal as given, else the target's type, state, acts (R8–R10 decorated), the "
-   + "vocabularies and the capture acts, never filtered by the target", async () => {
+test("R17: with a target, R13's refusal as given, else the target's type, state, acts (R8–R10 decorated), the vocabularies and the capture acts, never filtered by the target", async () => {
   const absent = await call(`op=affordances&token=${W.NELL}&target=PRJ-2026-9999-nowhere`);
   const hidden = await call(`op=affordances&token=${W.NELL}&target=${W.PA}`);
   assert.deepEqual([absent.status, hidden.status], [404, 404]);
-  assert.deepEqual([absent.body.reason, hidden.body.reason], ["NO_SUCH_BUNDLE", "NO_SUCH_BUNDLE"]);
+  assert.deepEqual([get(absent.body, "reason"), get(hidden.body, "reason")], ["NO_SUCH_BUNDLE", "NO_SUCH_BUNDLE"]);
+  /** @type {unknown} */
   let captureActs = null;
-  for (const [tok, who] of [[W.IRIS, "iris"], [W.OLGA, "olga"], [W.PAM, "pam"]])
+  for (const [tok, who] of /** @type {[unknown, string][]} */ ([[W.IRIS, "iris"], [W.OLGA, "olga"], [W.PAM, "pam"]]))
     for (const id of [W.INFO, W.INFO2, W.INQ, W.INQ2, W.ACTN, W.PA]) {
       const r = await GET(`op=affordances&token=${tok}&target=${E(id)}`);
-      if (!r || !r.acts) continue;   // not visible to this caller: R13's answer, above
-      assert.deepEqual(Object.keys(r).sort(), ["acts", "capture_acts", "current_state", "object_type", "target", "vocabularies"]);
+      if (!r || !get(r, "acts")) continue;   // not visible to this caller: R13's answer, above
+      assert.deepEqual(keysOf(r).sort(), ["acts", "capture_acts", "current_state", "object_type", "target", "vocabularies"]);
       const f = await facts(id, { viewer: `member:${who}`, identity: `member:${who}`, author: `member:${who}`, by: who });
-      assert.deepEqual([r.target, r.object_type, r.current_state], [f.target, f.object_type, f.current_state]);
-      assert.deepEqual(r.acts.map((a) => a.id), deriveActs(f).map((a) => a.id), `${who} on ${id}`);
-      for (const a of r.acts) {
-        const d = decorate(ACTS.find((x) => x.id === a.id), null);
-        assert.deepEqual(Object.keys(a).sort(), Object.keys(d).sort());
-        for (const k of ["label", "weight", "rung", "rung_absence", "prompt"]) assert.deepEqual(a[k], d[k]);
+      assert.deepEqual([get(r, "target"), get(r, "object_type"), get(r, "current_state")], [get(f, "target"), get(f, "object_type"), get(f, "current_state")]);
+      assert.deepEqual(idsOf(get(r, "acts"), "acts"), idsOf(deriveActs(f), "acts"), `${who} on ${id}`);
+      for (const a of list(get(r, "acts"), "acts")) {
+        const d = decorate(ACTS.find((x) => x.id === get(a, "id")), null);
+        assert.deepEqual(keysOf(a).sort(), Object.keys(d).sort());
+        for (const k of ["label", "weight", "rung", "rung_absence", "prompt"]) assert.deepEqual(get(a, k), get(d, k));
       }
-      captureActs ??= r.capture_acts;
-      assert.deepEqual(r.capture_acts, captureActs);
-      assert.deepEqual(r.capture_acts.map((a) => a.id), CAPTURE_ACTS.map((a) => a.id));
+      captureActs ??= get(r, "capture_acts");
+      assert.deepEqual(get(r, "capture_acts"), captureActs);
+      assert.deepEqual(idsOf(get(r, "capture_acts"), "capture_acts"), CAPTURE_ACTS.map((a) => a.id));
     }
 });
 
@@ -745,38 +754,39 @@ test("R17: with a target, R13's refusal as given, else the target's type, state,
    `actionKinds`), so a profile an administrator makes active (`op=profilesset`) adds its kinds to the next answer, and
    clearing the profiles takes them away. The profile is chosen from the held, non-test profiles as the one whose view
    adds kinds, never named here (R25). */
-test("R26: op=affordances publishes as vocabularies.action_kind the kinds this instance's actions accepts at the moment "
-   + "of the call — the product's alone with no profile active, the active profile's added once it is made active — "
-   + "and risk_tiers is action-grammar's", async () => {
-  const vocab = async (q = "") => (await GET(`op=affordances&token=${W.IRIS}${q}`)).vocabularies;
+test("R26: op=affordances publishes as vocabularies.action_kind the kinds this instance's actions accepts at the moment of the call — the product's alone with no profile active, the active profile's added once it is made active — and risk_tiers is action-grammar's", async () => {
+  /** @param {string} [q] */
+  const vocab = async (q = "") => get(await GET(`op=affordances&token=${W.IRIS}${q}`), "vocabularies");
+  /** @param {string[]} profiles */
   const setProfiles = async (profiles) => must(`profilesset ${JSON.stringify(profiles)}`,
     await POST(`op=profilesset&token=${W.FOUNDER}`, { profiles }));
   const adds = listProfiles().filter((p) => !p.test)
-    .map((p) => [p.id, actionGrammar.actionKinds(combineProfiles([p.id]).view)])
+    .map((p) => /** @type {[string, string[]]} */ ([p.id, actionGrammar.actionKinds(combineProfiles([p.id]).view)]))
     .filter(([, kinds]) => kinds.length > actionGrammar.PRODUCT_KINDS.length);
   assert.ok(adds.length > 0, "a held profile adds kinds, so the instrument sees the call");
-  const [id, kinds] = adds[0];
+  const [id, kinds] = present(adds[0], "adds[0]");
   await setProfiles([]);
   for (const q of ["", `&target=${E(W.ACTN)}`]) {
     const v = await vocab(q);
-    assert.deepEqual(v.action_kind, [...actionGrammar.PRODUCT_KINDS], `none active${q}`);
-    assert.deepEqual(v.risk_tiers, JSON.parse(JSON.stringify(actionGrammar.RISK_TIERS)));
+    assert.deepEqual(get(v, "action_kind"), [...actionGrammar.PRODUCT_KINDS], `none active${q}`);
+    assert.deepEqual(get(v, "risk_tiers"), JSON.parse(JSON.stringify(actionGrammar.RISK_TIERS)));
   }
   await setProfiles([id]);
-  for (const q of ["", `&target=${E(W.ACTN)}`]) assert.deepEqual((await vocab(q)).action_kind, kinds, `active${q}`);
+  for (const q of ["", `&target=${E(W.ACTN)}`]) assert.deepEqual(get(await vocab(q), "action_kind"), kinds, `active${q}`);
   await setProfiles([]);
-  assert.deepEqual((await vocab()).action_kind, [...actionGrammar.PRODUCT_KINDS], "cleared");
+  assert.deepEqual(get(await vocab(), "action_kind"), [...actionGrammar.PRODUCT_KINDS], "cleared");
 });
 
 test("R21: every label, prompt, ground and vocabulary op=affordances hands a surface is this module's own value", async () => {
   const r = await GET(`op=affordances&token=${W.IRIS}`);
-  for (const a of [...r.catalog, ...r.capture_acts, ...r.set_acts]) {
-    const src = [...ACTS, ...CAPTURE_ACTS, ...PER_ITEM_ACTS].find((x) => x.id === a.id);
-    assert.equal(a.label, src.label); assert.equal(a.prompt, src.prompt ?? null);
-    if (a.rung_absence !== null) assert.ok(Object.hasOwn(r.vocabularies.rung_absence_grounds, a.rung_absence));
+  for (const a of [...list(get(r, "catalog"), "catalog"), ...list(get(r, "capture_acts"), "capture_acts"), ...list(get(r, "set_acts"), "set_acts")]) {
+    const src = [...ACTS, ...CAPTURE_ACTS, ...PER_ITEM_ACTS].find((x) => x.id === get(a, "id"));
+    assert.equal(get(a, "label"), get(src, "label")); assert.equal(get(a, "prompt"), get(src, "prompt") ?? null);
+    if (get(a, "rung_absence") !== null) assert.ok(hasOwnOf(get(r, "vocabularies", "rung_absence_grounds"), get(a, "rung_absence")));
   }
-  assert.deepEqual(r.vocabularies.rung_absence_grounds, VOCABULARIES.rung_absence_grounds);
-  assert.equal(r.vocabularies.rung_correction_key, VOCABULARIES.rung_correction_key);
+  assert.deepEqual(get(r, "vocabularies", "rung_absence_grounds"), VOCABULARIES.rung_absence_grounds);
+  assert.equal(get(r, "vocabularies", "rung_correction_key"), VOCABULARIES.rung_correction_key);
+
 });
 
 /* ============================================================ R18: the roster agreement */
