@@ -18,6 +18,11 @@
  * @template Id, Stub
  * @typedef {PlaceEnv & {readonly STORE: StoreBinding<Id, Stub>}} StoreEnv
  */
+/** The environment `storeId` and `storeStub` accept: the place's bindings, and the record-object binding where it is
+ *  bound. Over one with no binding (absent, undefined or null) each throws the TypeError its read of the binding raises.
+ * @template Id, Stub
+ * @typedef {PlaceEnv & {readonly STORE?: StoreBinding<Id, Stub> | null | undefined}} RoomEnv
+ */
 
 /** @type {readonly string[]} */
 export const STORE_HINTS = Object.freeze(["wnam", "enam", "sam", "weur", "eeur", "apac", "apac-ne", "apac-se", "oc", "afr", "me"]);
@@ -46,11 +51,22 @@ const roomName = (env, name) => {
   return g === 1 ? name : `${name}~g${g}`;
 };
 
-/** @template Id, Stub @param {StoreEnv<Id, Stub>} env @param {string} name @returns {Id} */
-export const storeId = (env, name) => env.STORE.idFromName(roomName(env, name));
+/* With no binding, the TypeError a read of `idFromName` on the absent binding raises, word for word: a caller that
+   states it (the self-test's report) or catches it (a look that answers null) meets the same error as ever. */
+/** @param {null | undefined} store @returns {TypeError} */
+const noBinding = (store) => new TypeError(`Cannot read properties of ${store} (reading 'idFromName')`);
 
-/** @template Id, Stub @param {StoreEnv<Id, Stub>} env @param {string} name @returns {Stub} */
+/** @template Id, Stub @param {RoomEnv<Id, Stub>} env @param {string} name @returns {Id}
+ *  @throws {TypeError} when `env` holds no `STORE` binding */
+export const storeId = (env, name) => {
+  if (env.STORE === undefined || env.STORE === null) throw noBinding(env.STORE);
+  return env.STORE.idFromName(roomName(env, name));
+};
+
+/** @template Id, Stub @param {RoomEnv<Id, Stub>} env @param {string} name @returns {Stub}
+ *  @throws {TypeError} when `env` holds no `STORE` binding */
 export const storeStub = (env, name) => {
+  if (env.STORE === undefined || env.STORE === null) throw noBinding(env.STORE);
   const id = storeId(env, name);
   const hint = storeHint(env);
   return hint ? env.STORE.get(id, { locationHint: hint }) : env.STORE.get(id);

@@ -3,26 +3,34 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { M, O, world, call, opCalls, sha, hex64, aik, cred, member, founder, refused,
-         QUERY_STAMPS, BODY_STAMPS, FORGED } from "./harness.mjs";
+         QUERY_STAMPS, BODY_STAMPS, FORGED, at, obj, listOf } from "./harness.mjs";
+/** @import { Json, Named, StoreCall, World } from "./harness.mjs" */
+/** A kind of caller, with what R17 says the server stamps for it: its name, credential and query, its viewer, identity and
+ *  administer stamps, and every value derived from its credential. @typedef {{name: string, token: string | undefined,
+ *  params: Named, viewer: string, identity: string, administer: string, own: string[]}} Caller */
 
 const { OPS, NEEDS, GOVERNANCE_ACTIONS, IDENTITY_ACTIONS } = O;
 /* (T47; K3167) the ops whose handler is signin-door's (its R1–R5): it sends the store and the runner only what it names,
    the member the door stamps; their routing is driven in `t37-door.test.mjs` */
 const SIGNIN_DOOR_OPS = Object.freeze(["subscriptionsignin", "subscriptiondisconnect", "signintrace"]);
-const GATED = Object.keys(OPS).filter((k) => OPS[k].classes !== null && k !== "whoami" && !SIGNIN_DOOR_OPS.includes(k));
+const GATED = Object.keys(OPS).filter((k) => OPS[k]?.classes !== null && k !== "whoami" && !SIGNIN_DOOR_OPS.includes(k));
 const ORIGIN = "https://plane.example";
 
 /* Every kind of caller, with what R17 says the server stamps for it. */
+/** @returns {{w: World, list: Caller[]}} */
 function callers() {
   const admAdmin = hex64();
   const wide = aik(), org = aik();
   const w = world({ sessions: { [admAdmin]: member("dee", ["contribute", "publish", "create_projects"], { administer: true }) },
                     creds: { [wide]: cred({ tokenId: "agent-ann", principal: "member:ann", writes: Object.keys(OPS) }),
                              [org]: cred({ tokenId: "agent-org", principal: "class:ai", writes: Object.keys(OPS) }) } });
+  /** @param {string} c @param {string | undefined} token @param {Named} [params] @returns {Caller} */
   const bind = (c, token, params = {}) => ({ name: c, token, params, viewer: `class:${c}`, identity: `class:${c}`,
     administer: c === "admin" ? "1" : "0", own: [`class:${c}`, `token:${c}`, ""] });
+  /** @param {string} name @param {string} token @param {string} id @param {string} viewer @param {string} administer @returns {Caller} */
   const sess = (name, token, id, viewer, administer) => ({ name, token, params: {}, viewer, identity: `member:${id}`,
     administer, own: [id, `member:${id}`, viewer] });
+  /** @param {string} name @param {string} token @param {string} principal @param {string} tokenId @returns {Caller} */
   const ai = (name, token, principal, tokenId) => ({ name, token, params: {}, viewer: principal, identity: principal,
     administer: "0", own: [principal, "class:ai", `class:ai/${tokenId}`, `${principal}/${tokenId}`, "token:ai", ""] });
   return { w, list: [
@@ -34,10 +42,16 @@ function callers() {
   ] };
 }
 
+/** Whether a stamp's value is one derived from the caller's credential. @param {Caller} c @param {Json | undefined} v */
+const owns = (c, v) => typeof v === "string" && c.own.includes(v);
+
+/** @param {StoreCall} c @returns {{[stamp: string]: Json | undefined}} */
 const stampsOf = (c) => {
+  /** @type {{[stamp: string]: Json | undefined}} */
   const out = {};
   for (const k of QUERY_STAMPS) if (k in c.params) out[`?${k}`] = c.params[k];
-  if (c.body && typeof c.body === "object") for (const k of [...QUERY_STAMPS, ...BODY_STAMPS]) if (k in c.body) out[`#${k}`] = c.body[k];
+  const body = c.body;
+  if (body && typeof body === "object") for (const k of [...QUERY_STAMPS, ...BODY_STAMPS]) if (k in body) out[`#${k}`] = at(body, k);
   return out;
 };
 
@@ -47,6 +61,7 @@ test("R17: every stamp an op declares is the server's value from the authenticat
   const forgedQ = Object.fromEntries(QUERY_STAMPS.map((k) => [k, FORGED]));
   const forgedB = Object.fromEntries([...QUERY_STAMPS, ...BODY_STAMPS].map((k) => [k, FORGED]));
   let declared = 0;
+  /** @type {Set<string>} */
   const seen = new Set();
   for (const c of list) for (const op of GATED) {
     env.calls.length = 0;
@@ -61,15 +76,15 @@ test("R17: every stamp an op declares is the server's value from the authenticat
       for (const [k, v] of Object.entries(b)) {
         declared++; seen.add(`${op}${k}`);
         const where = `${op} ${k} for ${c.name}`;
-        assert.equal(forged[i][k], v, `${where}: the caller's value replaced the server's`);
+        assert.equal(forged[i]?.[k], v, `${where}: the caller's value replaced the server's`);
         assert.notEqual(v, FORGED, where);
         const f = k.slice(1);
-        if (op === "translations" && f === "viewer") assert.ok(c.own.includes(v), `${where}: the bare member id (store-request R7)`);
+        if (op === "translations" && f === "viewer") assert.ok(owns(c, v), `${where}: the bare member id (store-request R7)`);
         else if (f === "viewer" || f === "actorViewer") assert.equal(v, c.viewer, where);
         else if (f === "identity" || f === "actorIdentity") assert.equal(v, c.identity, where);
         else if (f === "administer") assert.equal(v, c.administer, where);
         else if (f === "origin") assert.equal(v, ORIGIN, where);
-        else assert.ok(c.own.includes(v), `${where}: ${JSON.stringify(v)} is not derived from the credential`);
+        else assert.ok(owns(c, v), `${where}: ${JSON.stringify(v)} is not derived from the credential`);
       }
     });
   }
@@ -82,13 +97,15 @@ test("R17: every stamp an op declares is the server's value from the authenticat
 
 test("R17: the founder's session author is `admin`, a member's its id; origin is the origin the request reached; ownerMemberId and migrationReplay are the server's alone", async () => {
   const { env, S } = world();
-  for (const [token, want] of [[S.founder, "admin"], [S.ann, "ann"]]) {
+  /** @type {[string, string][]} */
+  const sessions = [[S.founder, "admin"], [S.ann, "ann"]];
+  for (const [token, want] of sessions) {
     env.calls.length = 0;
     await call(env, { op: "cite", token, params: { author: FORGED }, method: "POST", body: {} });
-    assert.equal(opCalls(env)[0].params.author, want);
+    assert.equal(opCalls(env)[0]?.params.author, want);
     env.calls.length = 0;
     await call(env, { op: "groupnameset", token, params: { origin: "https://evil.example" }, method: "POST", body: {} });
-    assert.equal(opCalls(env)[0].params.origin, ORIGIN);
+    assert.equal(opCalls(env)[0]?.params.origin, ORIGIN);
   }
   /* a project creation through a session: ownerMemberId is the session's member, never the caller's */
   const md = "---\nobject_type: project\ntitle: p\n---\n";
@@ -96,14 +113,14 @@ test("R17: the founder's session author is `admin`, a member's its id; origin is
   await call(env, { op: "promote", token: S.ann, method: "POST",
                     body: { base: null, meta: { object_type: "project" }, ownerMemberId: "mallory", migrationReplay: { x: 1 },
                             files: [{ path: "bundle.md", text: md }] } });
-  const b = opCalls(env)[0].body;
+  const b = obj(opCalls(env)[0]?.body);
   assert.deepEqual([b.ownerMemberId, b.actorMemberId, b.author, "migrationReplay" in b], ["ann", "ann", "ann", false]);
   /* a bearer's creation carries no owner and no acting member */
   env.calls.length = 0;
   await call(env, { op: "promote", token: env.ADMIN_TOKEN, method: "POST",
                     body: { base: null, meta: { object_type: "project" }, ownerMemberId: "mallory", actorMemberId: "mallory",
                             files: [{ path: "bundle.md", text: md }] } });
-  const m = opCalls(env)[0].body;
+  const m = obj(opCalls(env)[0]?.body);
   assert.deepEqual(["ownerMemberId" in m, "actorMemberId" in m, m.author, m.assistantPrincipal], [false, false, "token:admin", "class:admin"]);
 });
 
@@ -113,12 +130,14 @@ test("R17: the founder's session author is `admin`, a member's its id; origin is
    action-layer acts is `member:admin`, not `admin`. The tests above accept any value derived from the credential. */
 
 /* Every stamp field sent, forged, in the query and in the body; the inner request must carry none of them. */
+/** @param {boolean} onlyDeclaring */
 async function forgedSweep(onlyDeclaring) {
   const { w, list } = callers();
   const env = w.env;
   const q = Object.fromEntries(QUERY_STAMPS.map((k) => [k, FORGED]));
   const b = Object.fromEntries(BODY_STAMPS.map((k) => [k, FORGED]));
   let ops = 0;
+  /** @type {string[]} */
   const leaks = [];
   for (const c of list) for (const op of GATED) {
     if (onlyDeclaring) {
@@ -140,8 +159,8 @@ async function forgedSweep(onlyDeclaring) {
         continue;
       }
       if (x.body && typeof x.body === "object") {
-        for (const k of BODY_STAMPS) if (x.body[k] === FORGED) leaks.push(`${op}#${k} (${c.name})`);
-        if (x.route === op && !["aicredentialmint"].includes(op)) assert.equal(x.body.note, "kept", `${op}: the rest of the body is the caller's`);
+        for (const k of BODY_STAMPS) if (at(x.body, k) === FORGED) leaks.push(`${op}#${k} (${c.name})`);
+        if (x.route === op && !["aicredentialmint"].includes(op)) assert.equal(at(x.body, "note"), "kept", `${op}: the rest of the body is the caller's`);
       }
     }
   }
@@ -158,7 +177,7 @@ test("R17: for every op, every stamp the caller sends (query or body) is deleted
   /* negative control: a parameter that is not a stamp still reaches the op */
   const { env } = world();
   await call(env, { op: "index", token: env.ADMIN_TOKEN, params: { limit: "5", viewer: FORGED } });
-  assert.deepEqual([opCalls(env)[0].params.limit, opCalls(env)[0].params.viewer], ["5", "class:admin"]);
+  assert.deepEqual([opCalls(env)[0]?.params.limit, opCalls(env)[0]?.params.viewer], ["5", "class:admin"]);
 });
 
 test("R29: no handler receives a caller-supplied value for any stamp — driven for every op that declares a stamp, for every kind of caller", async () => {
@@ -174,33 +193,39 @@ test("R18: memberlist's administer is 1 exactly for a session that administers a
     env.calls.length = 0;
     const r = await call(env, { op: "memberlist", token: c.token, params: c.params });
     if (r.status !== 200) continue;
-    assert.equal(opCalls(env)[0].params.administer, c.administer, c.name);
+    assert.equal(opCalls(env)[0]?.params.administer, c.administer, c.name);
   }
   const vocab = [...new Set(Object.values(NEEDS).filter(Boolean))].sort();
-  const who = async (token, params = {}) => (await call(env, { op: "whoami", token, params })).json.result;
-  const f = await who(w.S.founder);
+  /** @param {string | undefined} token @param {Named} [params] @returns {Promise<Json | undefined>} */
+  const who = async (token, params = {}) => at((await call(env, { op: "whoami", token, params })).json, "result");
+  const f = obj(await who(w.S.founder));
   assert.deepEqual({ ...f, vocabulary: undefined, detail: undefined },
     { tokenClass: "admin", session: true, member: "admin", handle: "founder", administer: true, rootOfTrust: true,
       capabilities: ["contribute", "create_projects", "publish"], vocabulary: undefined, confinedTo: null, detail: undefined });
-  assert.deepEqual([...f.vocabulary].sort(), vocab);
-  const a = await who(w.S.ann);
+  assert.deepEqual([...listOf(f.vocabulary)].sort(), vocab);
+  const a = obj(await who(w.S.ann));
   assert.deepEqual([a.tokenClass, a.session, a.member, a.handle, a.administer, a.rootOfTrust, a.confinedTo],
                    ["member", true, "ann", "ann", false, false, null]);
-  for (const [token, c, params, adm] of [[env.ADMIN_TOKEN, "admin", {}, true],
-                                         [env.PROBE_TOKEN, "probe", { store: "scratch" }, false]]) {
-    const m = await who(token, params);
+  /** @type {[string | undefined, string, Named, boolean][]} */
+  const bindings = [[env.ADMIN_TOKEN, "admin", {}, true],
+                    [env.PROBE_TOKEN, "probe", { store: "scratch" }, false]];
+  for (const [token, c, params, adm] of bindings) {
+    const m = obj(await who(token, params));
     assert.deepEqual([m.tokenClass, m.session, m.member, m.handle, m.administer, m.rootOfTrust, m.capabilities, m.confinedTo],
                      [c, false, null, null, adm, false, null, null]);
     /* whoami and the memberlist stamp say the same thing for one caller */
     env.calls.length = 0;
     await call(env, { op: "memberlist", token, params });
-    assert.equal(opCalls(env)[0].params.administer, adm ? "1" : "0", c);
+    assert.equal(opCalls(env)[0]?.params.administer, adm ? "1" : "0", c);
   }
   const dee = list.find((c) => c.name.startsWith("dee"));
-  assert.equal((await who(dee.token)).administer, true);
-  const ag = await who(list.find((c) => c.name === "agent").token);
+  assert.ok(dee);
+  assert.equal(at(await who(dee.token), "administer"), true);
+  const agent = list.find((c) => c.name === "agent");
+  assert.ok(agent);
+  const ag = obj(await who(agent.token));
   assert.deepEqual([ag.tokenClass, ag.session, ag.administer, ag.capabilities, ag.confinedTo], ["ai", false, false, null, null]);
-  assert.equal((await who(w.A.confined, { store: "scratch" })).confinedTo, "scratch");
+  assert.equal(at(await who(w.A.confined, { store: "scratch" }), "confinedTo"), "scratch");
   /* whoami forwards nothing */
   env.calls.length = 0;
   await who(env.ADMIN_TOKEN);
@@ -217,6 +242,7 @@ test("R20: reviewcopy, reviewcomment and statementack admit a grant's secret, of
                                 body: op === "reviewcomment" ? { text: "hello", author: FORGED } : undefined });
     assert.equal(r.status, 200, op);
     const [inner] = env.calls;
+    assert.ok(inner);
     /* R64 (N761): the digest in the internal request's body alone, the door's mark `bySecret` in its query */
     assert.deepEqual(inner.params, { draft: "D1", bySecret: "1" }, op);
     assert.deepEqual(inner.body, op === "reviewcomment" ? { text: "hello", secretSha: sha(secret) } : { secretSha: sha(secret) }, op);
@@ -232,18 +258,18 @@ test("R20: reviewcopy, reviewcomment and statementack admit a grant's secret, of
   for (const r of [copy, noSecret, list]) assert.equal(r.status, 404);
   assert.equal(copy.text, list.text);
   assert.equal(copy.text, noSecret.text);
-  assert.equal(copy.json.reason, "NO_REVIEW_COPY");
+  assert.equal(at(copy.json, "reason"), "NO_REVIEW_COPY");
   /* negative control: a copy the fence admits answers 200 with its in-band quartet */
   const live = world({ answer: (c) => (c.route === "reviewcopy"
     ? new Response(JSON.stringify({ ok: true, result: { ok: true, draft: "D1", text: "t", updated_by: "ann", last_change: { at: "2026-09-01" } } })) : null) });
   const lc = await call(live.env, { op: "reviewcopy", params: { secret: "rv1_x", draft: "D1" } });
   assert.equal(lc.status, 200);
-  assert.ok(lc.json.inband);
+  assert.ok(at(lc.json, "inband"));
   /* without a secret the caller's own credential is resolved and stamped as the viewer */
   env.calls.length = 0;
   await call(env, { op: "reviewcopy", token: env.ADMIN_TOKEN, params: { draft: "D1", viewer: FORGED } });
-  assert.equal(opCalls(env)[0].params.viewer, "class:admin");
+  assert.equal(opCalls(env)[0]?.params.viewer, "class:admin");
   env.calls.length = 0;
   await call(env, { op: "reviewcopy", params: { draft: "D1", viewer: FORGED } });
-  assert.equal(opCalls(env)[0].params.viewer, "");
+  assert.equal(opCalls(env)[0]?.params.viewer, "");
 });

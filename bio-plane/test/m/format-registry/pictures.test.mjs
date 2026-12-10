@@ -165,7 +165,7 @@ async function structureOnePage(P) {
     // a fresh answer each call: a caller that changes one cannot change the next
     const page = r.text.pages[0];
     assert.ok(page);
-    page.text = "changed"; r.text.undetermined.push("x");
+    page.text = "changed"; r.text.undetermined.push({ page: 9, reason: "changed", font: null, codes: "", count: 0 });
     assert.deepEqual(await structure(b), onePage());
   }
   // the bytes after the signature are never read: garbage, or a megabyte of it, answers the same

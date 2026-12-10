@@ -5,6 +5,7 @@
 import { writeFileSync } from "node:fs";
 import { CASES, readCase, WHOLE_BOUND } from "../g48-cases.mjs";
 
+/** @type {{recorded_on: string, whole_bound: number, cases: {[name: string]: unknown}}} the record, as `g48-answers.json` keeps it */
 const out = { recorded_on: process.argv[2] || "the tip before G48", whole_bound: WHOLE_BOUND, cases: {} };
 for (const c of CASES) {
   const { asks } = await readCase(c);

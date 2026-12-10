@@ -26,7 +26,12 @@ const QUEUE_KINDS = ["question-find", "step-later-found", "step-date-due", "step
 const ELSEWHERE_KINDS = ["legalaid", "selfhelp", "service", "agency", "representative", "tipline"];
 // R55: the item states the table draws a chip for (the design's sixteen).
 const ITEM_STATES = ["review", "reviewed", "retired", "open", "concluded", "published", "waiting", "flagged", "watched", "deferred", "dismissed", "divided", "planned", "active", "resolved", "abandoned"];
+/** @param {string[]} kinds the marks' kinds, written out */
 const MARKS = (kinds) => kinds.flatMap((k) => [`mark.${k}.name`, `mark.${k}.means`]);
+/**
+ * @param {string} screen the screen, written out
+ * @param {string[]} ops its acts' ops, written out
+ */
 const ACTS = (screen, ops) => ops.flatMap((op) => [`act.${op}.label.${screen}`, `act.${op}.does`]);
 const KEYED_QUEUE = [...QUEUE_KINDS.flatMap((k) => [`queue.${k}.summary`, `queue.${k}.detail`]), "queue.project-invitation.summary.unnamed"];
 // R50: a kind's plain name on the muted list (DEC-309 (1)), every `queue.kind.*` the list of words holds.
@@ -34,6 +39,7 @@ const KIND_NAMES = WORD_ROWS.map((r) => r[0]).filter((k) => k.startsWith("queue.
 // R60: the feeds the word list names (`queue.feed.<id>`), the ones `queue-states.mjs` can name when one did not answer.
 const KIND_FEEDS = WORD_ROWS.map((r) => r[0]).filter((k) => k.startsWith("queue.feed."));
 // G16, G20 (fix round 6): a list or a search that stops says so, in the nearest held words until the design gives its own.
+/** @type {{[screen: string]: string[]}} */
 const CUT_EXTRA = { home: ["screen.held.more"], queue: ["screen.held.more"],
   finder: ["screen.held.archivemore", "observation-log.partial.looked_got_part", "find.browse.more", "find.browse.showmore"],
   "find-in": ["screen.held.archivemore", "screen.people.more", "find.browse.more", "find.browse.showmore"] };
@@ -45,6 +51,7 @@ const OURS = ["due.ours.passed", "due.ours.passed_says"];
 // R22: the source notices, one item of each kind with its count; R28: a subject with no title; R31: a reply not recorded.
 const SOURCES = ["queue.source-modified.one", "queue.source-modified.many", "queue.source-removed.one", "queue.source-removed.many",
   "queue.source.detail", "queue.source.untitled", "document.untitled.web"];
+/** @param {string} w the rows' word family, written out */
 const PROJECT_ROWS = (w) => [`${w}.questions.one`, `${w}.questions.many`, `${w}.owner`, `${w}.owner.none`, `${w}.lastchange`, `${w}.lastchange.none`,
   `${w}.truncated`, `${w}.stage.means`, `${w}.stage.none`, ...["forming", "investigating", "matured", "closed"].map((s) => `${w}.stage.${s}`),
   "member.founder.unnamed", "screen.matter.unknown", "shell.glance.busy", "shell.glance.steady", "shell.glance.quiet", "project.rescue.title.nodate"];
@@ -67,9 +74,11 @@ const ROUTED = ["screen.queue.forward.to", "refusal.ALREADY_THEIRS", "screen.que
   "queue.endorsement-owed.owner.detail", "queue.expertise-confirmation-owed.summary", "queue.expertise-confirmation-owed.detail"];
 // R82: the invitation `adminendorse` answers, kept and shown once with the sentence that no email is sent (as Members does).
 const INVITE = ["screen.members.invite.shown", "screen.members.invite.noemail"];
+/** @param {string} screen the screen, written out */
 const ROUTED_ACTS = (screen) => [...ACTS(screen, ["adminendorse", "projectowneradd", "expertiseconfirm", "taskforward"]), `act.owed_taskdecide.label.${screen}`, "act.owed_taskdecide.does"];
 
 // R65: the doors to Held captures and the Inbox, on Home and the queue; on Home, the line that says how many wait for a member to look.
+/** @param {string} screen the screen, written out */
 const DOORS_TO = (screen) => [`act.release.label.${screen}`, "screen.held.name", "screen.inbox.name", "screen.home.waiting.counts", ...(screen === "queue" ? ["shell.queue.waiting"] : [])];
 
 // R17 (B21): the to-dos to vouch for the photos she captured (the dashboard's sentence for one photo at a place, Home's having none) and the

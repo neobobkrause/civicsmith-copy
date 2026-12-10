@@ -12,15 +12,18 @@ import { RELEASE_VERSION } from "../src/release.mjs";
 import { RELEASE_KEYS } from "../../bio-plane/src/sshsig.mjs";
 import { pageWorld, req, run, begin, cookieValue, release, armWith, disarm, restoreSigners, SIGNER, bump, UNSTATED_SRC,
   BUILTIN_LIMITS, script, realFetch } from "./fixture.mjs";
+/** @import { Release, Binding } from './fixture.mjs' */
 
 after(restoreSigners);
 const NEXT = bump(RELEASE_VERSION);
-const text = async (path) => (await req(path)).text();
+const text = async (/** @type {string} */ path) => (await req(path)).text();
+/** @param {string} slug @param {string} [v] @returns {Binding[]} */
 const planeBase = (slug, v = "0.70.0") => [{ type: "durable_object_namespace", name: "STORE", class_name: "Store" },
   { type: "plain_text", name: "VERSION", text: v }, { type: "secret_text", name: "ADMIN_TOKEN", text: "admin-kept" },
   { type: "secret_text", name: "PROBE_TOKEN", text: "probe-kept" }, { type: "service", name: "SELF", service: slug }];
-const h = (s) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const h = (/** @type {string} */ s) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 /* The part of a key's sentence before its `{said}`: what tells one stop from another. */
+/** @param {string} key @param {Readonly<Record<string, unknown>>} [vars] */
 const headOf = (key, vars = {}) => word(key, { said: "\u0000", ...vars }).split("\u0000")[0];
 const nonGet = (w) => w.calls.filter((c) => c.method !== "GET" && c.u.startsWith(CFG.API));
 const plain = (html) => html.replace(/<[^>]+>/g, " ").replace(/&#39;/g, "'").replace(/\s+/g, " ").replace(/ ([.,;])/g, "$1");
@@ -190,7 +193,9 @@ test("R55 the newer-than-built-in rule of R8 does not choose for an update: V do
 });
 
 test("R55 a release of V that fails a check is not installed, and the stop names why and that the group's Civicsmith runs as before: a key outside the release keys, no signature, a changed byte, a repository that does not answer, no keys to check against, stated limits missing", async () => {
+  /** @param {string} slug @param {string} [v] */
   const pre = (slug, v) => ({ [slug]: planeBase(slug, v) });
+  /** @type {[string, Release, string][]} */
   const cases = [];
   const stranger = await release({ version: NEXT, sig: "stranger" });
   const unsigned = await release({ version: NEXT, sig: "none" });

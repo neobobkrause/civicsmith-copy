@@ -438,7 +438,7 @@ export const finder = Object.freeze({
     // R45: Watch, for what is picked, one `watchitem` for each picked item in order; one row's "Take off my watch list" is the
     // same act with `on: false`. A refusal stops the rest and is drawn.
     { op: "watchitem", label: "act.owed_watchitem.label.finder", rereads: ["browse"],
-      refusals: { MARK_NO_ITEM: "refusal.MARK_NO_ITEM", MARK_NO_SUCH_ITEM: "refusal.MARK_NO_SUCH_ITEM", MACHINE_CANNOT_MARK: "refusal.MACHINE_CANNOT_MARK" },
+      refusals: /** @type {{[code: string]: string}} each code this act draws, to its word */ ({ MARK_NO_ITEM: "refusal.MARK_NO_ITEM", MARK_NO_SUCH_ITEM: "refusal.MARK_NO_SUCH_ITEM", MACHINE_CANNOT_MARK: "refusal.MACHINE_CANNOT_MARK" }),
       send: function (view, el, cs) {
         if (el.dataset.item) return { body: { item: el.dataset.item, on: el.dataset.off ? false : true } };
         const ui = view.ui || {};
@@ -462,8 +462,8 @@ export const finder = Object.freeze({
       done: function (view, answer, cs) { cs.set("page1", null); cs.set("more", null); } },
     // R45: Flag for a second look…, one note for each picked item (the first refusal stops the rest and is drawn).
     { op: "secondlook", label: "act.owed_secondlook.label.finder", rereads: ["browse"],
-      refusals: { MARK_NO_ITEM: "refusal.MARK_NO_ITEM", MARK_NO_SUCH_ITEM: "refusal.MARK_NO_SUCH_ITEM", MACHINE_CANNOT_MARK: "refusal.MACHINE_CANNOT_MARK",
-        SECOND_LOOK_NO_NOTE: "refusal.SECOND_LOOK_NO_NOTE", SECOND_LOOK_NOT_OPEN: "refusal.SECOND_LOOK_NOT_OPEN" },
+      refusals: /** @type {{[code: string]: string}} each code this act draws, to its word */ ({ MARK_NO_ITEM: "refusal.MARK_NO_ITEM", MARK_NO_SUCH_ITEM: "refusal.MARK_NO_SUCH_ITEM", MACHINE_CANNOT_MARK: "refusal.MACHINE_CANNOT_MARK",
+        SECOND_LOOK_NO_NOTE: "refusal.SECOND_LOOK_NO_NOTE", SECOND_LOOK_NOT_OPEN: "refusal.SECOND_LOOK_NOT_OPEN" }),
       send: function (view, el, cs) {
         const note = String(cs.value("finder-note") || "").trim();
         if (!note || note.length > 500 || /[\r\n]/.test(note)) return { refuse: "refusal.SECOND_LOOK_NO_NOTE" };
@@ -488,7 +488,7 @@ export const finder = Object.freeze({
       done: function (view, answer, cs) { cs.set("page1", null); cs.set("more", null); } },
     // R45: Clear, on a flagged row: any member who may see the item, no reason asked; the row leaves.
     { op: "secondlookclear", label: "act.secondlookclear.label.finder", rereads: ["browse"],
-      refusals: { MARK_NO_SUCH_ITEM: "refusal.MARK_NO_SUCH_ITEM", MACHINE_CANNOT_MARK: "refusal.MACHINE_CANNOT_MARK", SECOND_LOOK_NOT_OPEN: "refusal.SECOND_LOOK_NOT_OPEN" },
+      refusals: /** @type {{[code: string]: string}} each code this act draws, to its word */ ({ MARK_NO_SUCH_ITEM: "refusal.MARK_NO_SUCH_ITEM", MACHINE_CANNOT_MARK: "refusal.MACHINE_CANNOT_MARK", SECOND_LOOK_NOT_OPEN: "refusal.SECOND_LOOK_NOT_OPEN" }),
       send: function (view, el) { return el.dataset.item ? { body: { item: el.dataset.item } } : null; },
       done: function (view, answer, cs) { cs.set("page1", null); cs.set("more", null); } },
   ],

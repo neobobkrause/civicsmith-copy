@@ -2,6 +2,17 @@
    text a reporter or steward supplied is escaped where it is shown. */
 import { localize } from "../../bio-plane/src/setup-words/index.mjs";
 import { KINDS, CAPS } from "./config.mjs";
+/** @import { Kind, SharedService, Config } from "./config.mjs" */
+/** @import { ReportSummary, ReportRow, DecisionRow, StandingRow } from "./store.mjs" */
+
+/** A line of the public register (R22): a standing withdrawal, without the report's reference.
+ * @typedef {{service: SharedService, item: string, since: number, kind: Kind}} PublicRegisterRow */
+/** A report whole, with its decisions and the withdrawals it made that still stand (R11).
+ * @typedef {{report: ReportRow, decisions: ReadonlyArray<DecisionRow>, standing: ReadonlyArray<StandingRow>}} ReportDetail */
+/** What the notice to the stewards' address says of a report (R14).
+ * @typedef {{ref: string, kind: Kind, received: number, stewardsPage: string}} NoticeFacts */
+/** The characters `esc` replaces.
+ * @typedef {"&"|"<"|">"|'"'|"'"} Escaped */
 
 export const PUBLISHER = "Believe in Oakland";
 export const STEWARDS = "Civicsmith's stewards";
@@ -49,9 +60,12 @@ export const DECISION_WORDS = Object.freeze({
 
 /* A sentence that holds one link: the link's place is a marker in the sentence, put back after the sentence is escaped. */
 const MARK = "\u0001";
+/** @param {string} sentence @param {string} html @returns {string} */
 const embed = (sentence, html) => esc(sentence).replace(MARK, () => html);
 
-export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+/** @param {unknown} s @returns {string} */
+export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[/** @type {Escaped} one of the characters matched */ (c)]);
+/** @param {number} ms @returns {string} */
 export const when = (ms) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
 
 const CSS = `body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;max-width:44rem;margin:0 auto;padding:1rem;line-height:1.5;color:#1b1b1b;background:#fff}
@@ -62,6 +76,7 @@ button{margin-top:1rem;font:inherit;padding:.5rem 1rem}.notice{border-left:4px s
 table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #8884;padding:.3rem;text-align:left;vertical-align:top}
 .small{font-size:.9rem}footer{margin-top:2rem;font-size:.9rem}`;
 
+/** @param {string} title @param {string} body @param {{steward?: boolean}} [options] @returns {string} */
 export function page(title, body, { steward = false } = {}) {
   const header = steward ? localize("stewards.ui.header_stewards", "Civicsmith · for Civicsmith's stewards")
     : localize("stewards.ui.header_public", "Civicsmith · reporting abuse to Civicsmith's stewards");
@@ -73,17 +88,20 @@ export function page(title, body, { steward = false } = {}) {
     + `</footer></body></html>`;
 }
 
+/** @param {string} body @param {number} [status] @param {Record<string, string>} [headers] @returns {Response} */
 export const html = (body, status = 200, headers = {}) =>
   new Response(body, { status, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-frame-options": "DENY",
     "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'", ...headers } });
 
 /* R1: while not yet open. */
 export const NOT_YET_OPEN_HEADING = localize("stewards.ui.not_yet_open_heading", "Reporting to Civicsmith's stewards is not yet open");
+/** @returns {string} */
 export const notYetOpenPage = () => page(localize("stewards.ui.not_yet_open_title", "Not yet open"), `<h1>${esc(NOT_YET_OPEN_HEADING)}</h1>`
   + `<p>${esc(localize("stewards.ui.not_yet_open_body", "The service that receives reports of abuse of Civicsmith itself is not yet open, so it cannot take a report now."))}</p>`
   + `<p><a href="/guide">${esc(localize("stewards.ui.link_guide", "What a team holds, and who could compel it"))}</a></p>`);
 
 /* R5: the notice's sentences, in order; the address's place in the e-mail sentence is MARK. */
+/** @param {Readonly<{contactDays: number | null, reportDays: number | null}>} cfg the retention periods, as the configuration holds them @returns {string[]} */
 export const noticeSentences = (cfg) => [
   localize("stewards.ui.notice_purpose", "Use this form to report abuse of Civicsmith itself: fabricated evidence, harassment or impersonation, or other abuse, by or about a team's public identity or a published case."),
   localize("stewards.ui.notice_limits", "{stewards} read every report. They may only withdraw a shared service (a shared profile contribution, an item of the template library, a public listing). They never edit or delete a team's record, and they have no way into any team's Civicsmith.", { stewards: STEWARDS }),
@@ -94,6 +112,7 @@ export const noticeSentences = (cfg) => [
   RESPONSIBLE,
 ];
 
+/** @param {Config} cfg @returns {string} */
 export function reportPage(cfg) {
   const kinds = KINDS.map((k) => `<option value="${k}">${esc(KIND_WORDS[k])}</option>`).join("");
   const mail = `<a href="mailto:${esc(cfg.address)}">${esc(cfg.address)}</a>`;
@@ -119,17 +138,20 @@ export const RECEIVED = Object.freeze({
   withContact: localize("stewards.ui.received_with_contact", "A steward replies only by the contact you gave, if a reply is needed."),
   withoutContact: localize("stewards.ui.received_without_contact", "You gave no contact, so the stewards cannot reply to you."),
 });
+/** @param {string} ref @param {boolean} hasContact @returns {string} */
 export const receivedPage = (ref, hasContact) => page(localize("stewards.ui.received_title", "Report received"), `<h1>${esc(localize("stewards.ui.received_heading", "Your report has been received"))}</h1>
 <p>${embed(localize("stewards.ui.received_reference", "Its reference is {ref}.", { ref: MARK }), `<strong id="ref">${esc(ref)}</strong>`)}</p>
 <p>${esc(hasContact ? RECEIVED.withContact : RECEIVED.withoutContact)}</p>
 <p><a href="/">${esc(localize("stewards.ui.link_back", "Back"))}</a></p>`);
 
+/** @param {number} status @param {string} code @param {string} words @param {{steward?: boolean}} [options] @returns {string} */
 export const refusedPage = (status, code, words, { steward = false } = {}) => {
   const title = localize("stewards.ui.refused_title", "Not accepted");
   return page(title, `<h1>${esc(title)}</h1><p>${esc(words)}</p><p class="small">${esc(code)}</p>`, { steward });
 };
 
 /* R7. */
+/** @param {boolean} open @returns {string} */
 export function guidePage(open) {
   const [head, ...paras] = GUIDE_PARAGRAPHS;
   const [h2, ...more] = SERVICE_HOLDS;
@@ -140,6 +162,7 @@ export function guidePage(open) {
 }
 
 /* R22. */
+/** @param {ReadonlyArray<PublicRegisterRow>} rows @returns {string} */
 export const publicRegisterPage = (rows) => page(localize("stewards.ui.register_title", "Withdrawn shared services"), `<h1>${esc(localize("stewards.ui.register_heading", "Shared services withdrawn by Civicsmith's stewards"))}</h1>
 <p>${esc(localize("stewards.ui.register_intro", "Each line is a shared service the stewards have withdrawn and not reinstated, with the kind of abuse reported. No team's record is ever changed by a withdrawal."))}</p>`
   + (rows.length ? `<table><thead><tr><th>${esc(localize("stewards.ui.column_service", "Shared service"))}</th><th>${esc(localize("stewards.ui.column_item", "Item"))}</th><th>${esc(localize("stewards.ui.column_since", "Since"))}</th><th>${esc(localize("stewards.ui.column_kind_of_abuse", "Kind of abuse"))}</th></tr></thead><tbody>`
@@ -147,22 +170,27 @@ export const publicRegisterPage = (rows) => page(localize("stewards.ui.register_
     + `</tbody></table>` : `<p>${esc(localize("stewards.ui.register_none", "None stands."))}</p>`));
 
 /* The stewards' pages (R8, R11–R13). */
+/** @returns {string} */
 export const signinPage = () => page(localize("stewards.ui.signin_title", "Stewards' sign-in"), `<h1>${esc(localize("stewards.ui.signin_heading", "Sign in, Civicsmith's stewards"))}</h1>
 <form method="post" action="/steward/signin"><label for="name">${esc(localize("stewards.ui.label_name", "Name"))}</label><input id="name" name="name" required autocomplete="username">
 <label for="key">${esc(localize("stewards.ui.label_key", "Key"))}</label><input id="key" name="key" type="password" required autocomplete="current-password">
 <button type="submit">${esc(localize("stewards.ui.button_signin", "Sign in"))}</button></form>`, { steward: true });
 
+/** @param {string} name @returns {string} */
 export const stewardHome = (name) => page(localize("stewards.ui.home_title", "Stewards"), `<h1>${esc(localize("stewards.ui.home_heading", "Civicsmith's stewards"))}</h1><p>${esc(localize("stewards.ui.home_signed_in", "Signed in as {name}.", { name }))}</p>
 <p><a href="/steward/reports">${esc(localize("stewards.ui.link_reports", "Reports"))}</a> · <a href="/steward/withdrawals">${esc(localize("stewards.ui.link_register_json", "The register (JSON)"))}</a></p>
 <form method="post" action="/steward/signout"><button type="submit">${esc(localize("stewards.ui.button_signout", "Sign out"))}</button></form>`, { steward: true });
 
+/** @param {ReadonlyArray<ReportSummary>} reports @param {number} n @param {boolean} more @returns {string} */
 export const reportsPage = (reports, n, more) => page(localize("stewards.ui.reports_title", "Reports"), `<h1>${esc(localize("stewards.ui.reports_title", "Reports"))}</h1><table><thead><tr><th>${esc(localize("stewards.ui.column_reference", "Reference"))}</th><th>${esc(localize("stewards.ui.column_kind", "Kind"))}</th><th>${esc(localize("stewards.ui.column_concerns", "Concerns"))}</th><th>${esc(localize("stewards.ui.column_received", "Received"))}</th><th>${esc(localize("stewards.ui.column_state", "State"))}</th></tr></thead><tbody>`
   + reports.map((r) => `<tr><td><a href="/steward/report/${esc(r.ref)}">${esc(r.ref)}</a></td><td>${esc(KIND_WORDS[r.kind])}</td><td>${esc(r.concerns)}</td><td>${esc(when(r.received))}</td><td>${esc(STATE_WORDS[r.state] || r.state)}</td></tr>`).join("")
   + `</tbody></table><p>${n > 1 ? `<a href="${n === 2 ? "/steward/reports" : `/steward/reports/${n - 1}`}">${esc(localize("stewards.ui.link_newer", "Newer"))}</a> ` : ""}${more ? `<a href="/steward/reports/${n + 1}">${esc(localize("stewards.ui.link_older", "Older"))}</a>` : ""}</p><p><a href="/steward">${esc(localize("stewards.ui.link_home", "Home"))}</a></p>`, { steward: true });
 
+/** @param {ReportDetail} detail @returns {string} */
 export function reportDetailPage({ report: r, decisions, standing }) {
   const services = Object.entries(SERVICE_WORDS).map(([k, w]) => `<option value="${k}">${esc(w)}</option>`).join("");
   const reason = esc(localize("stewards.ui.label_reason", "Reason"));
+  /** @param {DecisionRow} d @returns {string} */
   const decided = (d) => `<li>${esc(when(d.at))} · ${esc(d.steward)} · ${esc(DECISION_WORDS[d.decision] || d.decision)}`
     + `${d.service ? ` · ${esc(SERVICE_WORDS[d.service] || d.service)} ${esc(d.item)}${d.already ? ` ${esc(localize("stewards.ui.already_withdrawn", "(already withdrawn)"))}` : ""}` : ""}: ${esc(d.reason)}</li>`;
   return page(localize("stewards.ui.detail_title", "Report {ref}", { ref: r.ref }), `<h1>${esc(localize("stewards.ui.detail_title", "Report {ref}", { ref: r.ref }))}</h1>
@@ -180,6 +208,7 @@ export function reportDetailPage({ report: r, decisions, standing }) {
 }
 
 /* R14: the notice to the stewards' address, a line at a time. No description, concerns, contact, key or session. */
+/** @param {NoticeFacts} facts @returns {string[]} */
 export const noticeLines = ({ ref, kind, received, stewardsPage }) => [
   localize("stewards.ui.notice_arrived", "A report has arrived at Civicsmith's stewards' reporting service."),
   "",
@@ -189,4 +218,5 @@ export const noticeLines = ({ ref, kind, received, stewardsPage }) => [
   "",
   localize("stewards.ui.notice_read", "Read it, signed in, at {page}", { page: stewardsPage }),
 ];
+/** @param {NoticeFacts} facts @returns {string} */
 export const notifyText = (facts) => `${noticeLines(facts).join("\r\n")}\r\n`;

@@ -136,9 +136,9 @@
       "path": "process/decisions/arch.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 5799,
+      "bytes": 6367,
       "header": null,
-      "lines": 54,
+      "lines": 59,
       "last_section": null,
       "homes": [
         {
@@ -395,6 +395,31 @@
           "subject": "Counsel's version acts and their help, taken into",
           "line": 54,
           "key": "process/decisions/arch.md§counsel s version acts and their help taken"
+        },
+        {
+          "subject": "The earlier process's one-off scripts leave the reader",
+          "line": 55,
+          "key": "process/decisions/arch.md§the earlier process s one off scripts leave"
+        },
+        {
+          "subject": "The Document screen's names section and its \"Find",
+          "line": 56,
+          "key": "process/decisions/arch.md§the document screen s names section and its"
+        },
+        {
+          "subject": "ai-runs counts usage on the store's clock —",
+          "line": 57,
+          "key": "process/decisions/arch.md§ai runs counts usage on the store s"
+        },
+        {
+          "subject": "reading-pipeline's memory test samples what is held —",
+          "line": 58,
+          "key": "process/decisions/arch.md§reading pipeline s memory test samples what is"
+        },
+        {
+          "subject": "journey-check's conversion corrections — arch/journey-check-s-conversion-corrections.md",
+          "line": 59,
+          "key": "process/decisions/arch.md§journey check s conversion corrections arch journey check"
         }
       ]
     },
@@ -450,7 +475,7 @@
       "path": "process/decisions/arch/a-user-states-the-host-its-providers-accept.md",
       "group": "record-arch",
       "kind": "subject",
-      "bytes": 1367,
+      "bytes": 2522,
       "header": null,
       "lines": 4,
       "last_section": null,
@@ -507,6 +532,22 @@
           "subject": "agent-worker's checks of later modules",
           "line": 1,
           "key": "agent-worker's checks of later modules"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/ai-runs-counts-usage-on-the-store-s-clock.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 1227,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "ai-runs counts usage on the store's clock",
+          "line": 1,
+          "key": "ai-runs counts usage on the store's clock"
         }
       ]
     },
@@ -671,6 +712,22 @@
       ]
     },
     {
+      "path": "process/decisions/arch/journey-check-s-conversion-corrections.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 1552,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "journey-check's conversion corrections",
+          "line": 1,
+          "key": "journey-check's conversion corrections"
+        }
+      ]
+    },
+    {
       "path": "process/decisions/arch/language-facilities-the-tool-leaves-unclassified.md",
       "group": "record-arch",
       "kind": "subject",
@@ -783,6 +840,22 @@
       ]
     },
     {
+      "path": "process/decisions/arch/reading-pipeline-s-memory-test-samples-what-is-held.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 1259,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "reading-pipeline's memory test samples what is held",
+          "line": 1,
+          "key": "reading-pipeline's memory test samples what is held"
+        }
+      ]
+    },
+    {
       "path": "process/decisions/arch/requirements-place-and-form.md",
       "group": "record-arch",
       "kind": "subject",
@@ -818,7 +891,7 @@
       "path": "process/decisions/arch/stores-written-by-past-releases.md",
       "group": "record-arch",
       "kind": "subject",
-      "bytes": 1702,
+      "bytes": 2318,
       "header": null,
       "lines": 5,
       "last_section": null,
@@ -943,10 +1016,42 @@
       ]
     },
     {
+      "path": "process/decisions/arch/the-document-screen-s-names-section-and-its-resolve-act.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 1491,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "The Document screen's names section and its \"Find the people\" act",
+          "line": 1,
+          "key": "The Document screen's names section and its \"Find the people\" act"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/the-earlier-process-s-one-off-scripts-leave-the-reader.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 1149,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "The earlier process's one-off scripts leave the reader",
+          "line": 1,
+          "key": "The earlier process's one-off scripts leave the reader"
+        }
+      ]
+    },
+    {
       "path": "process/decisions/arch/the-facility-list.md",
       "group": "record-arch",
       "kind": "subject",
-      "bytes": 1384,
+      "bytes": 2022,
       "header": null,
       "lines": 4,
       "last_section": null,
@@ -1202,9 +1307,9 @@
       "path": "process/decisions/owner.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 2707,
+      "bytes": 2889,
       "header": null,
-      "lines": 29,
+      "lines": 31,
       "last_section": null,
       "homes": [
         {
@@ -1336,6 +1441,16 @@
           "subject": "following's test correction — owner/following-s-test-correction.md",
           "line": 29,
           "key": "process/decisions/owner.md§following s test correction owner following s test"
+        },
+        {
+          "subject": "Release's fresh-build change during the conversion purpose —",
+          "line": 30,
+          "key": "process/decisions/owner.md§release s fresh build change during the conversion"
+        },
+        {
+          "subject": "Model and effort — owner/model-and-effort.md",
+          "line": 31,
+          "key": "process/decisions/owner.md§model and effort owner model and effort md"
         }
       ]
     },
@@ -1487,9 +1602,9 @@
       "path": "process/decisions/owner/halting-development.md",
       "group": "record-owner",
       "kind": "subject",
-      "bytes": 4731,
+      "bytes": 5420,
       "header": null,
-      "lines": 24,
+      "lines": 25,
       "last_section": null,
       "homes": [
         {
@@ -1548,6 +1663,22 @@
       ]
     },
     {
+      "path": "process/decisions/owner/model-and-effort.md",
+      "group": "record-owner",
+      "kind": "subject",
+      "bytes": 1007,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "Model and effort",
+          "line": 1,
+          "key": "Model and effort"
+        }
+      ]
+    },
+    {
       "path": "process/decisions/owner/notice-only-follow-up-checks.md",
       "group": "record-owner",
       "kind": "subject",
@@ -1567,9 +1698,9 @@
       "path": "process/decisions/owner/process-version.md",
       "group": "record-owner",
       "kind": "subject",
-      "bytes": 15109,
+      "bytes": 16848,
       "header": null,
-      "lines": 50,
+      "lines": 55,
       "last_section": null,
       "homes": [
         {
@@ -1612,12 +1743,28 @@
       ]
     },
     {
+      "path": "process/decisions/owner/release-s-fresh-build-change-during-the-conversion-purpose.md",
+      "group": "record-owner",
+      "kind": "subject",
+      "bytes": 951,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "Release's fresh-build change during the conversion purpose",
+          "line": 1,
+          "key": "Release's fresh-build change during the conversion purpose"
+        }
+      ]
+    },
+    {
       "path": "process/decisions/owner/slots.md",
       "group": "record-owner",
       "kind": "subject",
-      "bytes": 8228,
+      "bytes": 8893,
       "header": null,
-      "lines": 32,
+      "lines": 33,
       "last_section": null,
       "homes": [
         {

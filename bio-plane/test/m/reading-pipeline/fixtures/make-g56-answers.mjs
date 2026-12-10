@@ -6,8 +6,11 @@
 import { writeFileSync } from "node:fs";
 import { LIGHT, HEAVY, worldOf, inPieces, summary } from "../g56-cases.mjs";
 
+/** @type {{recorded_on: string, range_pages_asked: number, cases: {[name: string]: unknown}}} the record, as `g56-answers.json` keeps it */
 const out = { recorded_on: process.argv[2] || "the tip before G56", range_pages_asked: 200, cases: {} };
-for (const [name, synth] of [["light", LIGHT], ["heavy", HEAVY]]) {
+/** @type {Array<[string, {pages: number, linesPerPage: number, targetBytes: number}]>} each case's name and its synthetic PDF */
+const RUNS = [["light", LIGHT], ["heavy", HEAVY]];
+for (const [name, synth] of RUNS) {
   const w = await worldOf(synth);
   const s = summary(await inPieces(w, { rangePages: 200 }));
   out.cases[name] = { synth, file_bytes: w.bytes.length, bytes_per_page: w.bytes.length / synth.pages, ...s };

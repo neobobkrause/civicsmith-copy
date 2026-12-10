@@ -32,6 +32,7 @@ export const home = Object.freeze({
   // key's use (`aiuseovertime`). Once the member has written what happened, the matching work from `search` (R9).
   reads: function (view) {
     const ui = view.ui || {};
+    /** @param {string} key the list's member in the answer, written out */
     const list = function (key) { return function (v) { return !v || !Array.isArray(v[key]) || v[key].length === 0; }; };
     const out = {
       group: { op: "groupidentity" },
@@ -72,6 +73,7 @@ export const home = Object.freeze({
   },
 
   render: function (cs, view) {
+    /** @type {{[cls: string]: string}} an item's class, written out, to its kind mark */
     const CLASS_KIND = { OBLIGATION: "todo", FINDING: "noticed", CONDITION: "status" };
     const ui = view.ui || {};
     const me = view.me || {};
@@ -102,6 +104,7 @@ export const home = Object.freeze({
     const pv0 = ok(data.projects);
     const place = view.parts.participation(cs, view, pv0 && Array.isArray(pv0.projects) ? pv0.projects : []);
     const invitedAll = pv0 && Array.isArray(pv0.projects) ? pv0.projects.filter(function (p) { return p && place[String(p.id)] === "invited"; }) : [];
+    /** @type {{[project: string]: boolean}} the projects she is invited to, by id */
     const invitedIds = {};
     invitedAll.forEach(function (p) { invitedIds[String(p.id)] = true; });
     const dup = function (it) { return !!it && it.kind === "project-invitation" && !!it.subject && invitedIds[String(it.subject.id)] === true; };
@@ -109,6 +112,7 @@ export const home = Object.freeze({
     const forMe = own.filter(mine);
     const forGroup = own.filter(function (it) { return !mine(it); });
     // C96: each Join says which project it joins, so two invitations are told apart (the accessible name; the row beside it names her).
+    /** @param {string} name the project's name, or its id */
     const joinOf = function (html, name) {
       return html ? html.replace("<button", '<button aria-label="' + cs.esc(cs.w("act.projectjoin.label.home") + " " + name) + '"') : html;
     };
@@ -117,6 +121,7 @@ export const home = Object.freeze({
     // its due date, and, on "Needs the group", whose move it is.
     // An item's options (R3) among Home's registered acts: resolving a task, and adopting or keeping a newer version (its
     // reason asked in place); any other way to act is "Open", its subject's screen.
+    /** @type {{[op: string]: string}} an option's op, written out, to the act Home registers for it */
     const HOME_ACTS = { taskresolve: "taskresolve", adoptversion: "adoptversion", versionadopt: "adoptversion", keepversion: "keepversion", versionkeep: "keepversion",
       projectjoin: "projectjoin", projectrequestanswer: "projectrequestanswer", filingapprove: "filingapprove" };
     let seq = 0;
@@ -140,19 +145,20 @@ export const home = Object.freeze({
           // one place for each request, by the project and the requester, so a word written for one is never sent with another
           const f = ("ha-" + data.project + "-" + data.who).replace(/[^A-Za-z0-9_-]/g, "_");
           const buttons = answers.map(function (a) {
-            return cs.act(op, { label: "screen.home.request." + (String(a.answer) === "decline" ? "decline" : "grant"), data: Object.assign({ answer: String(a.answer), f: f }, data) });
+            return cs.act(op, { label: "screen.home.request." + (String(a.answer) === "decline" ? "decline" : "grant"), data: { answer: String(a.answer), f: f, ...data } });
           }).join("");
           return buttons ? cs.field(f + "-comment", "screen.plan.judge.note", { max: 280 }) + buttons : "";
         }
         if (op === "projectjoin") return joinOf(cs.act(op, { label: "act." + op + ".label.home", data: data }), String(it.subject && typeof it.subject.name === "string" && it.subject.name.trim() ? it.subject.name : data.project));
         if (op !== "adoptversion") return cs.act(op, { label: "act." + op + ".label.home", data: data });
         const f = "ha-" + (seq++);
-        const button = cs.act(op, { label: "act." + op + ".label.home", data: Object.assign({ f: f }, data) });
+        const button = cs.act(op, { label: "act." + op + ".label.home", data: { f: f, ...data } });
         return button ? '<details class="mk-details"><summary>' + cs.w("act." + op + ".label.home") + "</summary>"
           + cs.field(f + "-why", "screen.home.why", {}) + button + "</details>" : "";
       }).join("");
     };
     const detailOf = function (it) { return it.detail && typeof it.detail === "object" ? it.detail : {}; };
+    /** @param {boolean} group drawn on "Needs the group", with whose move it is */
     const itemRow = function (it, group) {
       const mark = cs.mark("kind", CLASS_KIND[it.class] || "status");
       if (it.sources) {
@@ -186,6 +192,10 @@ export const home = Object.freeze({
       }
       return cs.row(mark, words + '<span class="meta">' + whose + open + "</span>", it.due ? (iw.ours(cs, it) || cs.due(String(it.due), "")) : "", "");
     };
+    /**
+     * @param {string} key the block's heading, a word key
+     * @param {boolean} group drawn on "Needs the group", with whose move it is
+     */
     const block = function (key, list, group) {
       return cs.sec(key, cs.sheet(src.fold(list).map(function (it) { return itemRow(it, group); }).join("")));
     };
@@ -203,6 +213,11 @@ export const home = Object.freeze({
     const rosterAll = founderIs ? [{ member_id: "admin", handle: founderRow ? founderRow.handle : null, role: "admin", status: "active", founder: true }].concat(listed) : listed;
     const active = members ? rosterAll.filter(function (m) { return m.status === "active"; }).length : null;
     const fresh = admin && data.projects && data.projects.state === "empty" && !(active !== null && active > 1);
+    /**
+     * @param {string} href the screen it opens
+     * @param {string} label its label, a word key
+     * @param {string} tone "primary" or "quiet"
+     */
     const button = function (href, label, tone) {
       return '<a class="cs-btn" data-tone="' + tone + '" data-nav href="' + href + '">' + cs.w(label) + "</a>";
     };
@@ -296,6 +311,7 @@ export const home = Object.freeze({
       const dir = ok(data.directory);
       const rq = ok(data.requests);
       const mineOpen = rq && Array.isArray(rq.requests) ? rq.requests.filter(function (r) { return r && r.state === "open"; }) : [];
+      /** @type {{[project: string]: boolean}} the projects she has asked to join, by id */
       const askedIds = {};
       mineOpen.forEach(function (r) { askedIds[String(r.project)] = true; });
       const findable = dir && Array.isArray(dir.projects) ? dir.projects.filter(function (p) { return p && !askedIds[String(p.id)] && !(p.request && p.request.state === "open"); }) : [];
@@ -324,10 +340,21 @@ export const home = Object.freeze({
 
     // Each of the four areas at a glance (DEC-219 (2)): what needs the member in it, its readings, a line of what changed,
     // the area's name its reference. A reading at zero is not drawn, and an area with nothing to show is left out.
+    /**
+     * @param {number | string | null} n the reading: a count, or the release; none at zero
+     * @param {string} one its words for one, a word key
+     * @param {string} many its words for more than one, a word key
+     */
     const rd = function (n, one, many) {
       if (n === null || n === undefined || n === 0 || n === "" || n === "0") return "";
       return '<span class="mk-rd"><b>' + cs.esc(String(n)) + "</b> " + (n === 1 && one ? cs.w(one) : cs.w(many)) + "</span>";
     };
+    /**
+     * @param {string} k the area, written out
+     * @param {string} href the screen its name opens
+     * @param {number} need how many of its items need the member
+     * @param {string[]} rds its readings, as `rd` draws them
+     */
     const area = function (k, href, need, rds, lines, fails) {
       const readingsHtml = rds.join("");
       if (!need && !readingsHtml && !lines.length && !fails.length) return "";
@@ -474,7 +501,8 @@ export const home = Object.freeze({
         if (!(el.dataset.project && el.dataset.who && el.dataset.answer)) return null;
         // R104: the member's word, when she wrote one, goes with the answer as `comment`.
         const comment = String(cs.value(el.dataset.f + "-comment") || "").trim();
-        return { query: Object.assign({ projectId: el.dataset.project, handle: el.dataset.who, answer: el.dataset.answer }, comment ? { comment: comment } : {}) };
+        return { query: comment ? { projectId: el.dataset.project, handle: el.dataset.who, answer: el.dataset.answer, comment: comment }
+          : { projectId: el.dataset.project, handle: el.dataset.who, answer: el.dataset.answer } };
       } },
     {
       // R1, R23, R25, R30: a new project, its title the member's and written as its `title`, its visibility the member's

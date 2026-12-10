@@ -9,8 +9,13 @@ import { boot, FieldMismatch, fieldMismatches, collectOwnerRows, collectedDuplic
 import { browserActs } from "../../../src/interface-shell/index.mjs";
 import { OPS } from "../../../src/op-declarations/index.mjs";
 
+/* the stand-in screens here, the kit `cs` and the page `boot` answers are interface-shell's screen contract and test harness, which
+   state no kind these can be handed as: left unstated (decision "A conversion leaves unstated what a provider cannot yet take");
+   they wait on interface-shell */
+/** @param v */
+const unstated = (v) => v;
 /* a stand-in screen on a real registry id whose one act, `promote` (it runs on press), sends the body its button carries */
-const SENDER = {
+const SENDER = unstated({
   id: "home", words: [],
   reads() { return {}; },
   render(cs) {
@@ -20,9 +25,10 @@ const SENDER = {
       + cs.act("promote", { label: "act.promote.label.home", data: { which: "alt", body: JSON.stringify({ title: "A", id: "1" }) } });
   },
   acts: [{ op: "promote", send(view, el) { return { body: JSON.parse(el.dataset.body) }; } }],
-};
+});
 /* the owner's fixture row: `title` required, `note` and `id` accepted; one required entry is a list of alternatives */
 const ROW = { classes: ["member"], mutating: true, weight: "reversible", description: "x", fields: { accepts: ["title", "note", "id"], requires: [["title", "name"]] } };
+/** @param page the booted page (unstated, above) @param {string} which */
 const press = (page, which) => page.click(page.root().querySelector(`[data-act="promote"][data-which="${which}"]`));
 
 test("R104 a request whose fields match the owner's declaration passes (control), and a field the op does not accept fails the test that pressed the act, naming the op and the field", async () => {
@@ -77,17 +83,30 @@ test("R104 an op with no owner declaration is let through and counted; control: 
   assert.ok(Object.hasOwn({ ...ROW }, "fields"));
 });
 
-/* the nine screen modules, imported by name as `t50.test.mjs` does (R73, R87): they follow this module in the order, so the import is made at run time */
-const MODS = ["screens-entry", "screens-wizards", "screens-settings", "screens-intake", "screens-daily", "screens-inquiry", "screens-investigate", "screens-publish", "screens-action"];
-
+/* the nine screen modules, each imported by its written-out name, in this order (R73, R87): they follow this module in the order,
+   so the import is made at run time */
 test("R104 declared N of M ops: every act of every screen module's SCREENS is enumerated and counted against the owners' declarations (the metric the census prints before each release)", async () => {
-  const modules = {};
-  for (const m of MODS) modules[m] = (await import(`../../../src/${m}/index.mjs`)).SCREENS;
+  const modules = {
+    "screens-entry": (await import("../../../src/screens-entry/index.mjs")).SCREENS,
+    "screens-wizards": (await import("../../../src/screens-wizards/index.mjs")).SCREENS,
+    "screens-settings": (await import("../../../src/screens-settings/index.mjs")).SCREENS,
+    "screens-intake": (await import("../../../src/screens-intake/index.mjs")).SCREENS,
+    "screens-daily": (await import("../../../src/screens-daily/index.mjs")).SCREENS,
+    "screens-inquiry": (await import("../../../src/screens-inquiry/index.mjs")).SCREENS,
+    "screens-investigate": (await import("../../../src/screens-investigate/index.mjs")).SCREENS,
+    "screens-publish": (await import("../../../src/screens-publish/index.mjs")).SCREENS,
+    "screens-action": (await import("../../../src/screens-action/index.mjs")).SCREENS,
+  };
   const rows = collectOwnerRows();
+  /** @type {Map<string, string[]>} */
   const ops = new Map();
   for (const [m, list] of Object.entries(modules)) {
     assert.ok(Array.isArray(list) && list.length > 0, `${m} registers screens`);
-    for (const s of list) for (const a of s.acts) if (typeof a.op === "string" && !Object.hasOwn(browserActs(), a.op)) { if (!ops.has(a.op)) ops.set(a.op, []); ops.get(a.op).push(`${m}/${s.id}`); }
+    for (const s of list) for (const a of s.acts) if (typeof a.op === "string" && !Object.hasOwn(browserActs(), a.op)) {
+      let where = ops.get(a.op);
+      if (!where) { where = []; ops.set(a.op, where); }
+      where.push(`${m}/${s.id}`);
+    }
   }
   const declaredOps = [...ops.keys()].filter((op) => rows[op] && rows[op].fields);
   console.log(`declared ${declaredOps.length} of ${ops.size} ops`);
@@ -97,7 +116,7 @@ test("R104 declared N of M ops: every act of every screen module's SCREENS is en
   /* a fixture row makes an op declared: control that the count moves with the rows */
   const some = [...ops.keys()][0];
   const withRow = [...ops.keys()].filter((op) => op === some || (rows[op] && rows[op].fields));
-  assert.equal(withRow.length, declaredOps.length + (declaredOps.includes(some) ? 0 : 1));
+  assert.equal(withRow.length, declaredOps.length + (some !== undefined && declaredOps.includes(some) ? 0 : 1));
 });
 
 test("R104 the owners' rows are the collector's, and an op it lists as declared by two modules fails", () => {
@@ -111,18 +130,18 @@ test("R104 B18 the reason the shell adds to a Reasoned act is a shell mark, not 
   assert.deepEqual(fieldMismatches({ query: { op: "memberadd" }, body: { title: "A", reason: "r", colour: "red" } }, row), [{ kind: "unknown", field: "colour" }]);
   assert.deepEqual(fieldMismatches({ query: { op: "memberadd" }, body: { title: "A" } }, { fields: { accepts: ["title"], requires: ["reason"] } }), [{ kind: "missing", field: "reason" }], "an owner that requires reason still has it checked");
   /* through the page: a Reasoned act's reason box adds `reason`, and an owner declaring none passes */
-  const act = { id: "members", words: [], reads: () => ({}), acts: [{ op: "memberadd", send: () => ({ body: { title: "A" } }) }], render: (cs) => cs.act("memberadd", { label: "act.memberadd.label.members" }) };
+  const act = unstated({ id: "members", words: [], reads: () => ({}), acts: [{ op: "memberadd", send: () => ({ body: { title: "A" } }) }], render: (cs) => cs.act("memberadd", { label: "act.memberadd.label.members" }) });
   const who = { tokenClass: "member", session: true, member: "rosa", handle: "rosa", administer: true, rootOfTrust: false, capabilities: ["contribute", "administer"], vocabulary: [], confinedTo: null };
   const page = await boot({ screens: [act], path: "/app/members", plane: { whoami: { status: 200, json: { ok: true, result: who } } }, declared: { memberadd: row } });
   await page.click(page.root().querySelector('button[data-act="memberadd"]'));
   page.root().querySelector(".mk-slot textarea").value = "because";
   await page.click(page.root().querySelector('[data-shell="reason-send"]'));
   assert.equal(page.byOp("memberadd").length, 1);
-  assert.equal(page.byOp("memberadd")[0].body.reason, "because");
+  assert.equal(page.byOp("memberadd")[0]?.body.reason, "because");
 });
 
 test("R104 B19 control: against the owners' real declarations a stand-in sending an undeclared field still fails the guard, and one sending what the owner declares passes", async () => {
-  const bad = { id: "doorbell", words: [], reads: () => ({}), acts: [{ op: "knock", send: () => ({ body: { text: "a memo" } }) }], render: (cs) => cs.act("knock") };
+  const bad = unstated({ id: "doorbell", words: [], reads: () => ({}), acts: [{ op: "knock", send: () => ({ body: { text: "a memo" } }) }], render: (cs) => cs.act("knock") });
   const good = { ...bad, acts: [{ op: "knock", send: () => ({ body: { content: "a memo" } }) }] };
   const a = await boot({ screens: [bad], path: "/app/doorbell", session: null });
   await assert.rejects(() => a.click('button[data-act="knock"]'), (e) => e instanceof FieldMismatch && e.op === "knock" && e.mismatches.some((m) => m.kind === "unknown" && m.field === "text"));

@@ -5,14 +5,17 @@ import assert from "node:assert/strict";
 import { seeded, V } from "./fixture.mjs";
 import { SCREEN_REGISTRY, CIVICSMITH_LIBRARY } from "../../../src/wizard-scripts/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
+/** @import { RegistrationParts, StartAnswer } from "../../../src/wizard-scripts/index.mjs" */
 
 /* a local op table: every act and owed op the carried registry names, so the carried library is registered whole */
 const OPS = [...new Set(SCREEN_REGISTRY.flatMap((s) => [...s.acts, ...(s.owed || []).map((o) => o.op)]))];
 const ADMIN_ACTS = ["groupdescriptionset", "memberadd", "membercaps", "websitekeycreate"];
 const ADMIN_SCREENS = ["updates"];
 const SETUP = [word("wizard.WIZ-4d42b0233d48913f.name"), word("wizard.WIZ-8e7e2fac33d069f8.name"), word("wizard.WIZ-7de505135a9ecd4f.name")];   /* DEC-281's team pass renamed two (R42) */
+/** @param {StartAnswer} r */
 const named = (r) => r.scripts.map((s) => s.name);
 
+/** @param {RegistrationParts} [extra] */
 function world(extra = { adminActs: ADMIN_ACTS, adminScreens: ADMIN_SCREENS }) {
   const w = seeded({ register: false });
   assert.equal(w.wz.wizardRegister({ screens: SCREEN_REGISTRY, ops: OPS, library: CIVICSMITH_LIBRARY, ...extra }).ok, true);

@@ -7,9 +7,15 @@
  * caption and status as written and the register's rows, keyed the way each register allows; `assess`
  * compares two readings row by row. It registers no proceeding and writes no event (R14): those are
  * `entities`' and `events`' acts. */
-/** @import { CourtType } from "./common.mjs" */
 /**
- * docprofile's registry seam as this module calls it: `register(type)`, whose answer is handed back unread.
+ * One of the three content types (R1 to R12), in docprofile's content-type shape: its key, label and version, its watching
+ * contract, and its three answers. `detect` and `parse` take docprofile's own reading context (`DoctypeContext`), so
+ * docprofile's `registerDoctype` takes each type as it is.
+ * @typedef {import("./common.mjs").CourtType} CourtType
+ */
+/**
+ * docprofile's registry seam as this module calls it: `register(type)`, whose answer is handed back unread. docprofile's
+ * own `registerDoctype` is one (`registerCourtTypes(registerDoctype)`).
  * @typedef {(type: CourtType) => void} RegisterFn
  */
 /**

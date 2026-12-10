@@ -2,14 +2,24 @@
    message (R28), at the module's interface. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { seeded, approved, registration, V, LIBRARY } from "./fixture.mjs";
+import { seeded, approved, registration, V, LIBRARY, present } from "./fixture.mjs";
 import * as wz from "../../../src/wizard-scripts/index.mjs";
+/** @import { Door } from "../../../src/wizard-scripts/index.mjs" */
+/** @import { StartRumourRefusal } from "../../../src/wizard-scripts/start.mjs" */
 
 const F = V("frank"), D = V("dave");
+/* the test library's second script, which it holds */
+const LIB1 = present(LIBRARY[1], "the library's second script");
+/** A refusal of `checkStartProposal`, which the test expects: an answer fails here, as reading a refusal's fields through it would.
+ *  @param {{ok: true} | StartRumourRefusal} r @returns {StartRumourRefusal} */
+const rumourOf = (r) => { if (r.ok) return assert.fail(`not refused: ${JSON.stringify(r).slice(0, 300)}`); return r; };
 /* A world registered with a front door: a finder that answers what it is asked, recording each call, and a pointer. */
+/** @param {{findExisting?: (message: string, viewer: unknown) => unknown, pointer?: (viewer: unknown) => unknown}} [door] */
 function doored({ findExisting, pointer } = {}) {
   const w = seeded({ register: false });
+  /** @type {[string, unknown][]} */
   const calls = [];
+  /** @type {Door} */
   const door = {
     findExisting: findExisting ?? ((message, viewer) => { calls.push([message, viewer]); return [
       { kind: "question", id: "QST-1", name: "Who paid for the fence?" }, { kind: "project", id: w.P, name: "budget" },
@@ -37,7 +47,7 @@ test("R23 (T41; D52, D53) startFrom answers one front door for both paths: the g
   assert.deepEqual(r.matches, [{ kind: "question", id: "QST-1", name: "Who paid for the fence?" }, { kind: "project", id: w.P, name: "budget" },
                                { kind: "step", id: "STP-1", name: "How a budget is read" }]);
   assert.deepEqual(calls, [["The fence on our street was paid twice", F]], "the finder is asked once, with the message and the viewer");
-  assert.ok(r.scripts.some((s) => s.id === a.script) && r.scripts.some((s) => s.id === LIBRARY[1].id), "the guided starts");
+  assert.ok(r.scripts.some((s) => s.id === a.script) && r.scripts.some((s) => s.id === LIB1.id), "the guided starts");
   assert.ok(!("proposal" in r), "no reading given, no proposal");
   assert.deepEqual(w.snapshot(), before, "writes nothing, records no use");
   assert.deepEqual(wz.START_ROUTES.map((x) => x.route), r.routes.map((x) => x.route));
@@ -65,7 +75,7 @@ test("R23 matches: none without a message or without a finder; a finder that thr
   const bare = seeded();
   const r = bare.wz.startFrom({ viewer: F, message: "x" });
   assert.deepEqual([r.matches, r.routes[5]], [[], { route: "elsewhere", pointer: null }]);
-  assert.equal(doored({ pointer: () => { throw new Error("x"); } }).w.wz.startFrom({ viewer: F }).routes[5].pointer, null);
+  assert.equal(present(doored({ pointer: () => { throw new Error("x"); } }).w.wz.startFrom({ viewer: F }).routes[5]).pointer, null);
   /* D54's sight is the finder's: a member who cannot see P is asked for as herself */
   const seen = doored();
   seen.w.wz.startFrom({ viewer: D, message: "x" });
@@ -86,20 +96,22 @@ test("R28 proposeStart: a message read as tangled is proposed as one project wit
   assert.deepEqual(wz.proposeStart({ parts: [{ subject: "A", rumour: "true" }, { text: "no subject" }, null, 3] }).proposals,
                    [{ route: "project", subject: "A", questions: [0] }, { route: "project", subject: null, questions: [1] }]);
   for (const odd of [undefined, {}, { parts: "x" }, { parts: [] }]) assert.deepEqual(wz.proposeStart(odd).proposals, []);
-  assert.equal(wz.proposeStart({ parts: Array.from({ length: 80 }, () => ({ subject: "A" })) }).proposals[0].questions.length, wz.PARTS_MAX);
+  const many = present(wz.proposeStart({ parts: Array.from({ length: 80 }, () => ({ subject: "A" })) }).proposals[0]);
+  if (many.route !== "project") assert.fail("the parts are one project's questions");
+  assert.equal(many.questions.length, wz.PARTS_MAX);
   /* through the front door: the assistant's reading of the message, proposed; nothing written */
   const w = seeded();
   const before = w.snapshot();
   const r = w.wz.startFrom({ viewer: F, message: "a tangle", parts: [{ subject: "Fence" }, { subject: "Fence", rumour: true }] });
-  assert.deepEqual(r.proposal.proposals, [{ route: "project", subject: "Fence", questions: [0] }, { route: "lead", part: 1, watch: false }]);
+  assert.deepEqual(present(r.proposal).proposals, [{ route: "project", subject: "Fence", questions: [0] }, { route: "lead", part: 1, watch: false }]);
   assert.deepEqual(w.snapshot(), before);
   const op = wz.wizardScriptsOps(w.wz, new URL(`https://x/?viewer=${encodeURIComponent(F)}`), { message: "a tangle", parts: [{ subject: "Fence" }] }).startfrom();
-  assert.deepEqual(op.proposal.proposals, [{ route: "project", subject: "Fence", questions: [0] }]);
+  assert.deepEqual(present(op.proposal).proposals, [{ route: "project", subject: "Fence", questions: [0] }]);
 });
 
 test("R28 checkStartProposal (K2574): a proposal holding a rumour part among a project's questions is refused START_RUMOUR_AS_QUESTION (C-131.42), naming the part; proposeStart's own proposals pass; a rumour as a lead passes; one that cannot be read through is refused; writes nothing", () => {
   const parts = [{ subject: "Fence" }, { subject: "Fence", rumour: true }, { subject: "Library" }];
-  const r = wz.checkStartProposal({ proposal: { proposals: [{ route: "project", subject: "Fence", questions: [0, 1] }] }, parts });
+  const r = rumourOf(wz.checkStartProposal({ proposal: { proposals: [{ route: "project", subject: "Fence", questions: [0, 1] }] }, parts }));
   const row = wz.WIZARD_SCRIPTS_CHECKS.START_RUMOUR_AS_QUESTION;
   assert.deepEqual([r.ok, r.reason, r.code, r.check, r.translation, r.part], [false, "START_RUMOUR_AS_QUESTION", "START_RUMOUR_AS_QUESTION", "C-131.42", row.translation, 1]);
   assert.equal(row.check, "C-131.42");
@@ -109,7 +121,9 @@ test("R28 checkStartProposal (K2574): a proposal holding a rumour part among a p
   assert.deepEqual(wz.checkStartProposal({ proposal: [{ route: "lead", part: 1 }, { route: "project", questions: [0, 2] }], parts }), { ok: true });
   assert.deepEqual(wz.checkStartProposal({ proposal: [{ route: "project", questions: [1] }], parts: [{ subject: "Fence", rumour: "yes" }, { subject: "x" }] }), { ok: true },
                    "only a part read as a rumour");
-  for (const odd of [undefined, {}, { proposal: null }]) assert.deepEqual(wz.checkStartProposal(odd), { ok: true }, "nothing to check");
+  /** @type {({proposal?: unknown, parts?: unknown} | undefined)[]} */
+  const odds = [undefined, {}, { proposal: null }];
+  for (const odd of odds) assert.deepEqual(wz.checkStartProposal(odd), { ok: true }, "nothing to check");
   const trap = { proposals: [{ route: "project", get questions() { throw new Error("x"); } }] };
-  assert.deepEqual([wz.checkStartProposal({ proposal: trap, parts }).code, wz.checkStartProposal({ proposal: trap, parts }).part], ["START_RUMOUR_AS_QUESTION", null], "fail closed");
+  assert.deepEqual([rumourOf(wz.checkStartProposal({ proposal: trap, parts })).code, rumourOf(wz.checkStartProposal({ proposal: trap, parts })).part], ["START_RUMOUR_AS_QUESTION", null], "fail closed");
 });
