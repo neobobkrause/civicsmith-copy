@@ -85,7 +85,9 @@ export { MONITOR_FREQ, INFORMATION_GRAMMAR, checkInformationExtension } from "./
 /** @import { CaptureGovernor, ReceiptSignature, Acquisition, CaptureEnv, KeepLater, OwedLater, JobEntry, JobAnswer, ReputationScanner, ReputationTool, CaptureStore, AcquireBodyIn, AcquireOpts, AcquireAnswer, Answer as AcquisitionAnswer, UnpackArgs, UnpackAnswer, ArchiveListArgs, ArchiveListAnswer, OpenCapture } from '../acquisition/index.mjs' */
 /** The storage this module keeps its tables in: the Durable Object's SQL handle and its synchronous transaction.
  *  @typedef {{readonly sql: SqlHandle, readonly transactionSync: <T>(fn: () => T) => T}} CaptureStorage */
-/** What `captureOf` is handed: a Durable Object's state (`{storage}`) or the storage itself. @typedef {{storage: CaptureStorage} | CaptureStorage} CaptureContext */
+/** What `captureOf` is handed: a Durable Object's state (`{storage}`), the host provenance's `provenanceOf` takes; the code still
+ *  reads a bare storage as the storage itself, which no caller hands (ARCH: "A user states the host its providers accept").
+ *  @typedef {{storage: CaptureStorage}} CaptureContext */
 /** The evidence bucket binding when it offers R2's own multipart upload (R113), as this module asks it.
  *  @typedef {Object} PartedBucket
  *  @property {(key: string, options?: {sha256?: string}) => Promise<PartedUpload>} createMultipartUpload
@@ -112,8 +114,9 @@ export { MONITOR_FREQ, INFORMATION_GRAMMAR, checkInformationExtension } from "./
  *             receiptsOfCapture?(args?: {captureSha?: unknown}): CaptureReceipts | null,
  *             recordReceipt?(args?: ReceiptArgs): CaptureReceiptRecorded}} CaptureRegister */
 /** provenance R5's `registerHolds` answer as this module reads it (and hands it to attestation's `holds`): whether a receipt
- *  names the digest (`acquired`) or the register files it (`registered`), each read only for being `true`. Provenance's
- *  `Holds` is one. @typedef {{readonly registered?: unknown, readonly acquired?: unknown}} CaptureHolds */
+ *  names the digest (`acquired`) or the register files it (`registered`), each read only for being `true`, and `null` where it
+ *  could not ask. Provenance's `Holds` is one, and acquisition's `RegisterHolds` takes it.
+ *  @typedef {{readonly registered?: boolean | null, readonly acquired?: boolean | null}} CaptureHolds */
 /** provenance R60's `receiptsOfCapture` answer as this module reads it: its rows (anything else is none), each read only
  *  for its route (`via`). @typedef {{readonly rows?: ({readonly via?: SqlValue | undefined} | null)[] | null}} CaptureReceipts */
 /** provenance R13's `recordReceipt` answer as this module reads it: written or not, and the observation a written one
@@ -420,11 +423,17 @@ export function captureOf(ctx, opts = {}) {
   const storage = !ctx || !("storage" in ctx) ? ctx : ctx.storage || ctx;
   let c = instances.get(storage);
   if (!c) {
-    const record = opts.record ?? recordOf(ctx), provenance = opts.provenance ?? provenanceOf(ctx);
+    /** @type {*} the host handed to provenance, left unstated until provenance's `Sql` takes record-core's `SqlHandle`
+        (whose rows end `void`, where provenance states `undefined`) */
+    const provenanceHost = ctx;
+    const record = opts.record ?? recordOf(ctx), provenance = opts.provenance ?? provenanceOf(provenanceHost);
+    /** @type {*} the register handed to attestation's seam, left unstated: the seam asks `homeOf`, which a register a caller
+        hands in may lack, and giving the stand-ins one would change what acquisition reads of them (a run-time change) */
+    const seam = provenance;
     c = new Capture(storage, { ...opts, record, provenance,
                                governor: opts.governor ?? governorOf(ctx, { env: opts.env ?? null }),
                                /* attestation's own instance for this host, over the record and provenance capture holds */
-                               attestation: opts.attestation ?? attestationOf(ctx, { record, provenance }),
+                               attestation: opts.attestation ?? attestationOf(ctx, { record, provenance: seam }),
                                /* acquisition's own instance for this host (its archive records, R38–R41; B3, K1953),
                                   made when first reached */
                                acquisition: opts.acquisition ?? null, acquisitionHost: opts.acquisition ? null : ctx });
@@ -1051,6 +1060,8 @@ export class Capture {
   /** @returns {Acquisition | null} */
   get acquisition() {
     if (!this.#acquisition && this.#acquisitionHost) {
+      /** @type {*} the host handed to acquisition, left unstated until acquisition's storage takes record-core's `SqlHandle`
+          (its `AcquisitionStorage` states membership's, whose rows hold no bytes) */
       const host = this.#acquisitionHost;
       this.#acquisitionHost = null;
       try { this.#acquisition = acquisitionOf(host, { record: this.core ?? null, provenance: this.provenance }); }
