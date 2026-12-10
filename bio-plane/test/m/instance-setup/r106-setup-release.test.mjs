@@ -9,6 +9,8 @@ const T0 = Date.parse("2026-10-14T20:00:00Z");
 const DAY = 86_400_000;
 const ADMIN = "admin";
 
+/** A copy booted at T0 with ADMIN its one administrator; `opts` are `boot`'s own, laid over these.
+ *  @param {object} [opts] */
 const copy = (opts = {}) => boot({ prov: providers({ admins: [ADMIN] }), now: () => T0, ...opts });
 
 test("R106 a copy set up on one release, then running a second, answers the first as setup and the second as running", async () => {
@@ -23,6 +25,7 @@ test("R106 a copy set up on one release, then running a second, answers the firs
 test("R106 control: a copy on its first release answers that same release as both setup and running, with the same instant", async () => {
   const w = await copy({ env: { VERSION: "0.84.0" } });
   const r = w.m.updateNotice({ viewer: ADMIN });
+  assert.ok("setup" in r);
   assert.deepEqual(r.setup, { version: "0.84.0", installed_at: "2026-10-14T20:00:00.000Z" });
   assert.equal(r.setup.version, r.running.version);
   assert.equal(r.setup.installed_at, r.running.installed_at);
@@ -32,6 +35,7 @@ test("R106 control: an empty running_releases table answers setup: null, and the
   const w = await copy({ env: { VERSION: "0.84.0" } });
   w.st.db.exec("DELETE FROM running_releases");
   const r = w.m.updateNotice({ viewer: ADMIN });
+  assert.ok("setup" in r);
   assert.equal(r.setup, null);
   assert.equal(r.running.version, "0.84.0");
   assert.equal(r.running.installed_at, null);
