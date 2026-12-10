@@ -36,9 +36,16 @@ const must = (v, what) => { if (v === null || v === undefined) throw new TypeErr
  * @param {string} what the method the old code called
  * @returns {unknown[]}
  */
-const list = (v, what) => { if (!isList(v)) throw new TypeError(`${typeof v}.${what} is not a function`); return v; };
-/** @param {unknown} v @returns {v is unknown[]} */
+const list = (v, what) => { if (!isList(v)) throw new TypeError(`${typeof v}.${what} is not a function`); return /** @type {unknown[]} a list, checked above */ (v); };
+/** Whether a value is a list, as `Array.isArray` answers (a plain answer, no narrowing). @param {unknown} v @returns {boolean} */
 const isList = (v) => Array.isArray(v);
+/** A member of the assembled store by its name, one of R1's five, each written out (S3); any other name has none here
+ *  (the keys are asserted to be the five before it is asked).
+ * @param {{readonly dispatch: unknown, readonly namespace: unknown, readonly nowMs: unknown, readonly read: unknown, readonly routes: unknown}} a the assembled store, read by these five
+ * @param {string} k @returns {unknown}
+ */
+const memberOf = (a, k) => (k === "dispatch" ? a.dispatch : k === "namespace" ? a.namespace : k === "nowMs" ? a.nowMs
+  : k === "read" ? a.read : k === "routes" ? a.routes : undefined);
 /** A row's name and count as `Object.fromEntries` reads a pair: the name as a key, as it would read it.
  * @param {unknown} k @param {unknown} v @returns {[string, unknown]}
  */
@@ -86,7 +93,7 @@ test("R1: assembleStore answers the assembled store {routes, dispatch, namespace
   const st = storage();
   const a = assembleStore(st.ctx, env0());
   assert.deepEqual(Object.keys(a).sort(), ["dispatch", "namespace", "nowMs", "read", "routes"]);
-  for (const [k, v] of Object.entries(a)) assert.equal(typeof v, "function", k);
+  for (const k of Object.keys(a)) assert.equal(typeof memberOf(a, k), "function", k);
   assert.ok(Object.isFrozen(a));
   const answers = await settle(st.blocked);
   assert.equal(answers.length, 3, "the migration, the scheduler's start, instance-setup's start");

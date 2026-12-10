@@ -9,6 +9,13 @@ import assert from "node:assert/strict";
 import { makeKit } from "./r8-kit.mjs";
 import { readCalls, doCalls } from "./wrap-entry.mjs";
 /** @import { Auth } from "./r8-kit.mjs" */
+/** @import { Counted } from "./wrap-entry.mjs" */
+/** @import { Headers as MfHeaders } from "miniflare" */
+/** What wrap-entry reads a counted answer from: its header, read through the answer's own headers, so no host value is
+ *  handed as a kind of this folder's (R15).
+ * @param {MfHeaders} headers @returns {Counted}
+ */
+const countedOf = (headers) => ({ headers: { get: (/** @type {string} */ name) => headers.get(name) } });
 
 const kit = makeKit({ tag: "r8hops", counting: true });
 after(() => kit.mf.dispose());
@@ -41,7 +48,7 @@ async function measure(auth) {
   for (const op of TARGET.keys()) {
     const res = await kit.plane(`/api/?op=${op}`, { headers: auth });
     await res.arrayBuffer();
-    seen.set(op, { status: res.status, calls: doCalls(readCalls(res)), routes: Object.keys(readCalls(res).do).join(",") });
+    seen.set(op, { status: res.status, calls: doCalls(readCalls(countedOf(res.headers))), routes: Object.keys(readCalls(countedOf(res.headers)).do).join(",") });
   }
   return seen;
 }
@@ -66,7 +73,7 @@ test("R8 control (G119): `doorwindow` stays (the protective limit), and the sess
   const ann = await kit.person("r8-hops-bea");
   const res = await kit.plane("/api/?op=groupidentity", { headers: ann });
   await res.arrayBuffer();
-  const calls = readCalls(res);
+  const calls = readCalls(countedOf(res.headers));
   assert.equal(calls.do.doorwindow?.n, 1, `the window is read once: ${JSON.stringify(calls.do)}`);
   assert.equal(calls.do.session?.n, 1, `the session is read once for the request: ${JSON.stringify(calls.do)}`);
   assert.equal(calls.do.groupidentity?.n, 1);

@@ -40,9 +40,9 @@ async function publishedCase() {
   const up = at(await (await kit.plane(`/api/?op=captureupload&statement=${encodeURIComponent("w10bdkt-column")}&name=w10bdkt-column&type=text%2Fplain`, { method: "POST", headers: e.auth, body: bytes })).json(), "result");
   assert.equal(at(up, "ok"), true, JSON.stringify(up).slice(0, 400));
   /* filed in her project as the Capture screen files it, so the register holds it with its origin locator */
-  /** @type {{refused?: unknown, bundleId?: unknown}} what screens-intake's `promoteDocument` answers: `{refused}`, or `{bundleId, ...}` */
+  /** @type {unknown} what screens-intake's `promoteDocument` answers (`{refused}`, or `{bundleId, ...}`), which it states no kind for */
   const filed = await CAPTURE_SCREEN.parts.promoteDocument(e.cs, { doc: at(up, "document"), title: "w10bdkt-column", locator: at(up, "document", "locator"), project: e.project });
-  assert.equal(filed.refused, undefined, JSON.stringify(filed).slice(0, 400));
+  assert.equal(at(filed, "refused"), undefined, JSON.stringify(filed).slice(0, 400));
   chain = { e, capture: kit.sha(bytes) };
   return chain;
 }

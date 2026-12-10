@@ -38,14 +38,14 @@ const rec = (v) => /** @type {{readonly [k: string]: unknown}} the plane's own J
  * @returns {unknown}
  */
 const at = (v, ...path) => path.reduce((o, k) => rec(o)[k], v);
-/** @param {unknown} v @returns {v is unknown[]} */
+/** Whether a value is a list, as `Array.isArray` answers (a plain answer, no narrowing). @param {unknown} v @returns {boolean} */
 const isList = (v) => Array.isArray(v);
 /** A list, or the TypeError calling `what` on a value that is none threw before.
  * @param {unknown} v
  * @param {string} what the list method the old code called
  * @returns {unknown[]}
  */
-const list = (v, what) => { if (!isList(v)) throw new TypeError(`${typeof v}.${what} is not a function`); return v; };
+const list = (v, what) => { if (!isList(v)) throw new TypeError(`${typeof v}.${what} is not a function`); return /** @type {unknown[]} a list, checked above */ (v); };
 /** A text, or the TypeError calling `what` on a value that is none threw before.
  * @param {unknown} v
  * @param {string} what the text method the old code called
@@ -161,9 +161,9 @@ async function person(handle, role = "member", capabilities = null) {
 /** @param {Auth} auth */
 const screenCall = (auth) => ({ now: () => Date.now(), digest: async (/** @type {string} */ s) => createHash("sha256").update(s).digest("hex"),
   /** @param {string} op @param {CallOptions} [options] @returns {Promise<unknown>} */
-  call: async (op, { query = {}, body } = {}) => (await plane(`/api/?${searchOf(query, op)}`, body === undefined
-    ? { method: "GET", headers: headersOf(auth, true) }
-    : { method: "POST", headers: headersOf(auth, true), body: JSON.stringify(body) })).json() });
+  call: async (op, { query = {}, body } = {}) => (await (body === undefined
+    ? plane(`/api/?${searchOf(query, op)}`, { method: "GET", headers: headersOf(auth, true) })
+    : plane(`/api/?${searchOf(query, op)}`, { method: "POST", headers: headersOf(auth, true), body: JSON.stringify(body) }))).json() });
 /** @param {Auth} auth @param {Query} query @returns {Promise<unknown>} */
 const get = async (auth, query) => (await plane(`/api/?${searchOf(query)}`, { method: "GET", headers: headersOf(auth, false) })).json();
 /** @param {Auth} auth @param {string} op @param {unknown} body @param {Query} [query] @returns {Promise<{status: number, body: unknown}>} */
@@ -258,7 +258,7 @@ async function captureAndFile(auth, address, project) {
 const rowsOfKind = (feed, kind) => {
   /** @type {object[]} */
   const rows = [];
-  (/** @param {unknown} v */ function walk(v) { if (isList(v)) v.forEach(walk); else if (v && typeof v === "object") { if ("kind" in v && v.kind === kind) rows.push(v); Object.values(rec(v)).forEach(walk); } })(feed);
+  (/** @param {unknown} v */ function walk(v) { if (isList(v)) list(v, "forEach").forEach(walk); else if (v && typeof v === "object") { if ("kind" in v && v.kind === kind) rows.push(v); Object.values(rec(v)).forEach(walk); } })(feed);
   return rows;
 };
 
