@@ -10,7 +10,7 @@ import { main, text, W, D } from "./page.mjs";
 /** The plan screen's path for a project. @param {string} project @returns {string} */
 const PATH = (project) => `/app/plan/${project}`;
 /** Each reference to a plan the main region draws: its link and its text. @param {Page} p @returns {string[][]} */
-const links = (p) => main(p).querySelectorAll("a.cs-ref").map((/** @type {Element} */ a) => [a.getAttribute("href"), a.textContent.trim()]).filter((/** @type {string[]} */ [h]) => h.startsWith("/app/plan/"));
+const links = (p) => main(p).querySelectorAll("a.cs-ref").map((/** @type {Element} */ a) => [a.getAttribute("href"), a.textContent.trim()]).filter((/** @type {[string, string]} */ [h]) => h.startsWith("/app/plan/"));
 
 test("R25: a project with one open plan opens that plan at once, with no list; the read is `plans` for the project", async () => {
   const { world, me, project } = await actionWorld();

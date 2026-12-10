@@ -60,6 +60,7 @@ test("R9: control: a profile naming no faster request draws only the law it name
 /* ---------- R22 (T50; N1121; K3369; DEC-262; jurisdictions R93): the records help is filled from the profile ---------- */
 
 const HELP = RECORDS_HELP;
+/** `profiles` answering the test profile with `help` as its records help (a block, whole or cut). @param {unknown} help */
 const withHelp = (help) => ok(PROFILES_WITH_HELP(help));
 /** The fills of each sentence of what the office must do, by its number, as the test profile's block gives them. @type {Readonly<{[n: number]: WordVars}>} */
 const FILLS = {

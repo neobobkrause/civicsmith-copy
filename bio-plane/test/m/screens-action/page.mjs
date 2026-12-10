@@ -11,7 +11,7 @@ import { word, hasWord } from "../../../src/setup-words/index.mjs";
 import { wordsOf, interfacePage } from "../../../src/interface-shell/index.mjs";
 import { boot, ok, refused, refusedIn, settle, textNodes, MEMBER, ADMIN } from "../interface-shell/harness.mjs";
 import { entitieskind as entitiesListing } from "../entities/fixtures.mjs";
-/** @import { Page, PageRequest } from "../interface-shell/harness.mjs" */
+/** @import { Page, PageRequest, BootOptions } from "../interface-shell/harness.mjs" */
 /** @import { Element } from "../interface-shell/dom.mjs" */
 /** @import { WordVars } from "../../../src/setup-words/index.mjs" */
 
@@ -38,9 +38,10 @@ const DOCS = join(dirname(fileURLToPath(import.meta.url)), "../../../../docs/dev
 export function servedClasses() {
   const css = (/** @type {string} */ t) => t.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\{[^{}]*\}/g, "{}").replace(/"[^"]*"/g, '""');
   const page = readFileSync(join(DOCS, "screens/page.src.html"), "utf8");
-  const parts = [readFileSync(join(DOCS, "visual-language/civicsmith.css"), "utf8"), ...[...page.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map((m) => m[1]),
-    ...[...interfacePage(SCREENS).matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map((m) => m[1])];
-  return new Set(parts.flatMap((t) => [...css(t).matchAll(/\.([A-Za-z_][\w-]*)/g)].map((m) => m[1])));
+  const parts = [readFileSync(join(DOCS, "visual-language/civicsmith.css"), "utf8"), ...[...page.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map((m) => m[1] ?? ""),
+    ...[...interfacePage(SCREENS).matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map((m) => m[1] ?? "")];
+  // each pattern's one group always matches, so no match lacks it
+  return new Set(parts.flatMap((t) => [...css(t).matchAll(/\.([A-Za-z_][\w-]*)/g)].flatMap((m) => (m[1] === undefined ? [] : [m[1]]))));
 }
 /** The screen registered as `id`. @param {string} id */
 export const screen = (id) => SCREENS.find((s) => s.id === id);
@@ -61,8 +62,9 @@ export const READER = { ...MEMBER, capabilities: [] };
 export const NOW = 1794312000000; // 2026-11-10T12:00:00Z
 /** The day `NOW` falls on, as an ISO date. */
 export const TODAY = "2026-11-10";
-/** The page booted at `path` over `plane` (each op's answer), on the fixtures' clock; `o` as `boot` takes it. `path`, `plane` and `o`
-    are left unstated, as `boot` leaves them: tests hand them from lists of mixed cases. */
+/** The page booted at `path` over `plane` (each op's answer), on the fixtures' clock; `o` as `boot` takes it. `path` and `plane`
+    are whatever `boot` takes, which states no kind of either: tests hand them from lists of mixed cases.
+    @param {unknown} path @param {unknown} [plane] @param {BootOptions} [o] */
 export const open = (path, plane = {}, o = {}) => boot({ screens: SCREENS, plane, path, now: NOW, ...o });
 /** The path's steps, as the kit draws them (a link or span per earlier step, the current page last). @param {Page} p @returns {string[]} */
 export const crumbs = (p) => main(p).querySelector("nav.cs-crumbs").children.filter((/** @type {Element} */ e) => e.localName !== "i").map((/** @type {Element} */ e) => e.textContent.trim());
@@ -70,8 +72,9 @@ export const crumbs = (p) => main(p).querySelector("nav.cs-crumbs").children.fil
 export const main = (p) => p.doc.getElementById("cs-main");
 /** The text `el` (the main region) draws, whitespace collapsed. @param {Page} p @param {Element | null} [el] @returns {string} */
 export const text = (p, el = main(p)) => (el ? el.textContent : "").replace(/\s+/g, " ").trim();
-/** Each act's button in the main region: its op and its `data-` attributes. @param {Page} p */
-export const acts = (p) => main(p).querySelectorAll("button[data-act]").map((b) => [b.getAttribute("data-act"), b.dataset]);
+/** Each act's button in the main region: its op (the `data-act` the button is found by, so never absent) and its `data-` attributes.
+    @param {Page} p @returns {[string, {[name: string]: string}][]} */
+export const acts = (p) => main(p).querySelectorAll("button[data-act]").map((/** @type {Element} */ b) => [b.getAttribute("data-act"), b.dataset]);
 /** The ops of the main region's act buttons, in order. @param {Page} p */
 export const ops = (p) => acts(p).map(([op]) => op);
 /** The `nth` button of `op` in the main region, or null. @param {Page} p @param {string} op @param {number} [nth] */
@@ -84,10 +87,13 @@ export function fill(p, values) {
     if (el.type === "checkbox" || el.type === "radio") el.checked = !!v; else el.value = v;
   }
 }
+/** What `press` takes beside the page and the op, each member absent or undefined for its default: `nth` which of the op's buttons (the first),
+    `values` the fields filled first (none), `reason` what a reasoned act's reason field is answered with (not answered), `confirm` whether a dialog
+    is confirmed (not).
+    @typedef {{nth?: number | undefined, values?: Readonly<{[id: string]: unknown}> | undefined, reason?: unknown, confirm?: unknown}} PressOptions */
 /** Presses `op`'s `nth` button; a reasoned act's reason field is answered with `reason`, a dialog confirmed by `confirm`.
     `op` is an op, whose `nth` button is pressed, or the button itself; `values` the fields filled first. Answers the button.
-    The options are left unstated: tests hand them from lists of mixed cases.
-    @param {Page} p @param {string | Element} op */
+    @param {Page} p @param {string | Element} op @param {PressOptions} [options] */
 export async function press(p, op, { nth = 0, values = {}, reason, confirm = false } = {}) {
   fill(p, values);
   const b = typeof op === "string" ? button(p, op, nth) : op;
@@ -214,7 +220,10 @@ export const draft = (o = {}) => ({ filing: FILING, form: "communication", purpo
 export const STAKE = (o = {}) => ({ ok: true, action: ACTION_ID, higher_stakes: false, governing_tier: 1, group_stake: "Some members rent from landlords the city licenses.",
   matter_stake: { stake: "Two members live in buildings on the city's list of slow repairs.", set_by: "dev", set_at: "2026-10-09T09:00:00Z", source: "project" },
   project: PROJECT, ...o });
-export const FUTURE_ACTION = Object.freeze({ ...ACTION, clock: ACTION.clock.map((c) => ({ ...c, date: "2099-10-26" })) });
+const FUTURE = { ...ACTION, clock: ACTION.clock.map((c) => ({ ...c, date: "2099-10-26" })) };
+/** `ACTION` with every date of its clock still to come. */
+export const FUTURE_ACTION = Object.freeze(FUTURE);
+/** `filingsfor` as filings answers it for the action: `drafts` its drafts, each as `draft` makes one. @param {readonly unknown[]} [drafts] */
 export const FILINGS = (drafts = []) => ({ action: ACTION_ID, drafts, drafts_truncated: false, packets: [], packets_truncated: false });
 export const PROFILES = { profiles: [{ id: "p", name: "p", covers: [] }], conflicts: [], choices: [], stage_findings: [],
   view: { deadlines: [
@@ -234,6 +243,7 @@ export const RECORDS_HELP = { law: "Testland Records Act", days: 7, extra_days: 
   faster: { ordinance: "Testville Open Ordinance", window: "two business days", request: "quick request", citation: "TOO § 1" },
   citations: { answer: "TRA § 1", extend: "TRA § 2", assist: "TRA § 3", segregate: "TRA § 5", refuse_in_writing: "TRA § 6", electronic: "TRA § 7",
     cost: "TRA § 8", cost_electronic: "TRA § 9", inspect_photograph: "TRA § 10", purpose: "TRA § 11" } };
+/** `PROFILES` with the view named and `help` as its `records_help`: the test profile's block, or one a test cut. @param {unknown} [help] */
 export const PROFILES_WITH_HELP = (help = RECORDS_HELP) => ({ ...PROFILES, view: { ...PROFILES.view, name: "Testville", records_help: help } });
 
 export const DETERMINATION = { id: DET, project: PROJECT, act: ACT, event: { id: ACT.id, kind: "vote", status: "EventScheduled", when: ACT.when },
@@ -288,12 +298,17 @@ export const DATA_PLANE = {
   affordances: ok(AFFORDANCES), holdsdue: ok(HOLDS_DUE), projectlist: ok(ROSTER), templatesforaction: ok(TEMPLATES), procedureguides: ok(GUIDES),
   actions: ok(ACTIONS), queue: ok({ items: [] }),
   // R56: the team's bodies as `entities` lists them (its published fixture: the real `entitiesOfKind`); the team holds no office until a test says so
-  entitieskind: (req) => ok(req.query.kind === "body" ? entitiesListing({ kind: "body" }) : { ...entitiesListing({ kind: req.query.kind }), entities: [], count: 0 }),
+  entitieskind: (/** @type {PageRequest} */ req) => {
+    const kind = req.query.kind;
+    return ok(kind === "body" ? entitiesListing({ kind: "body" }) : { ...entitiesListing(kind === undefined ? {} : { kind }), entities: [], count: 0 });
+  },
   // R3: the language the member states for a draft (`memberlanguage`) among those the team's profiles answer (`grouplanguages`)
   memberlanguage: ok({ language: "en" }), grouplanguages: ok({ languages: ["en", "es"] }),
   // the roster the fixtures' member ids are named from (C94, interface-shell R111): each id's handle is its own
   memberlist: ok({ members: ["mai", "dev", "ana", "asha"].map((h) => ({ member_id: h, handle: h })) }),
 };
+/** Each screen's route in the fixtures, by the screen's id. @type {Readonly<{[id: string]: string}> & {plan: string, "start-send": string, request: string, action: string, matter: string,
+    "help-records": string, actionnew: string, hold: string, holdnotice: string, counsel: string, "dash-action": string}} */
 export const ROUTES = {
   plan: `/app/plan/${PLAN_ID}`, "start-send": `/app/start-send/${PLAN_ID}~opt-1`, request: `/app/request/${ACTION_ID}`,
   action: `/app/action/${ACTION_ID}`, matter: `/app/matter/${DET}~${ESC}`, "help-records": "/app/help-records",

@@ -105,7 +105,9 @@ test("R56 (walk E K-words): a date check that cannot be told for want of a day n
   ];
   const p = await open(ROUTES.plan, withPlan({ checks }));
   const strip = text(p, main(p).querySelector(".mk-checks2"));
-  const name = PLAN.options[0].summary, why = W("action-plans.time_zone_held_place");
+  const first = PLAN.options[0];
+  assert.ok(first, "the fixture plan's first option");
+  const name = first.summary, why = W("action-plans.time_zone_held_place");
   assert.ok(strip.includes(W("action-plans.says.whether_regulated_date", { id: name, date: D("2026-11-30"), day_undetermined: why })));
   assert.ok(strip.includes(W("action-plans.says.whether_regulated_date_falls", { oid: name, id: "Phase 1", date: D("2026-11-30"), day_undetermined: why })));
   assert.ok(strip.includes(`${name}'s regulated date ${D("2026-11-30")} falls before phase Phase 1 can start (${D("2026-12-01")})`));
@@ -117,12 +119,16 @@ test("R56 (walk E K-words): a date check that cannot be told for want of a day n
   const starts = f.read.checks.filter((c) => c.check === "date_before_phase");
   assert.ok(starts.length > 0 && starts.every((c) => typeof c.start === "string"));
   const drawn = text(q, main(q).querySelector(".mk-checks2"));
+  const options = f.read.options;
   for (const c of starts) {
-    const option = f.read.options.find((o) => o.id === c.option);
+    const option = options.find((o) => o.id === c.option);
     assert.ok(option && c.date !== undefined && typeof c.start === "string", "the check names a chosen option, its date and the day the phase starts");
     assert.ok(drawn.includes(W("action-plans.says.regulated_date_falls", { oid: option.summary, id: "A", date: D(c.date), start: D(c.start) })));
   }
-  for (const c of starts) assert.ok(!drawn.includes(c.date) && !drawn.includes(c.start), "no ISO day");
+  for (const c of starts) {
+    assert.ok(c.date !== undefined && typeof c.start === "string");
+    assert.ok(!drawn.includes(c.date) && !drawn.includes(c.start), "no ISO day");
+  }
 });
 
 test("R56, R59 (walk E K4; walk C C-M17; DEC-439 K4): an option to an office, the press or an organization with its role or its body empty draws the owner's refusal naming the empty part", async () => {
@@ -240,6 +246,7 @@ test("R56 (walk E H1): a request offers the team's named offices again, picked b
 
 test("R56 (walk E K12): 'Waiting on' is drawn only while the action is neither resolved nor abandoned, whatever the plane says is owed", async () => {
   const [before, after] = W("screen.action.waiting", { office: "@@" }).split("@@");
+  assert.ok(before !== undefined && after !== undefined, "the sentence holds the office's place");
   /** Whether the page draws "Waiting on" for an action in `state`, a reply `owed` or not. @param {string} state @param {boolean} [owed] @returns {Promise<boolean>} */
   const waiting = async (state, owed = true) => {
     const p = await open(ROUTES.action, { ...DATA_PLANE, action: ok({ ...ACTION, current_state: state, reply_owed: { owed, history: [] } }) });

@@ -43,13 +43,15 @@ test("R24, R28: the kinds offered are the vocabulary's, each in its words (the d
 
 test("R24, R28: a kind a profile defines, offered under the family's words, is drawn in the other screens the same way (the action page, start-send in lower case)", async () => {
   const prof = { ...AFFORDANCES.vocabularies, action_kind_labels: { profile_kind_x: "Hearing statement" } };
-  const a = await open(ROUTES.action, { ...DATA_PLANE, action: ok({ ...ACTION, kind: "grand_jury" }), affordances: ok({ vocabularies: prof }) });
+  /* the action under each kind, a value of its own made from the fixture's */
+  const grandJury = { ...ACTION, kind: "grand_jury" }, profileKind = { ...ACTION, kind: "profile_kind_x" }, unlabelled = { ...ACTION, kind: "profile_kind_unlabelled" };
+  const a = await open(ROUTES.action, { ...DATA_PLANE, action: ok(grandJury), affordances: ok({ vocabularies: prof }) });
   /** The text of the page's subtitle. @param {Page} x @returns {string} */
   const sub = (x) => text(x, main(x).querySelector("p.mk-sub"));
   assert.ok(sub(a).startsWith(W("screen.action.kind.grand_jury")));
-  const b = await open(ROUTES.action, { ...DATA_PLANE, action: ok({ ...ACTION, kind: "profile_kind_x" }), affordances: ok({ vocabularies: prof }) });
+  const b = await open(ROUTES.action, { ...DATA_PLANE, action: ok(profileKind), affordances: ok({ vocabularies: prof }) });
   assert.ok(sub(b).startsWith("Hearing statement"), "a profile kind by its own label");
-  const c = await open(ROUTES.action, { ...DATA_PLANE, action: ok({ ...ACTION, kind: "profile_kind_unlabelled" }), affordances: ok({ vocabularies: prof }) });
+  const c = await open(ROUTES.action, { ...DATA_PLANE, action: ok(unlabelled), affordances: ok({ vocabularies: prof }) });
   assert.ok(!sub(c).startsWith(W("screen.action.kind.other")), "a kind with neither is never drawn as Other");
   // start-send: the same kind in lower case, in the preview and in the stake question's sentence
   const preview = { ...PREVIEW, action: { ...PREVIEW.action, kind: "grand_jury" } };
@@ -59,7 +61,7 @@ test("R24, R28: a kind a profile defines, offered under the family's words, is d
   assert.ok(kinds.some(([v, t]) => v === "grand_jury" && t === W("screen.start-send.kind.grand_jury")));
   assert.ok(kinds.some(([v, t]) => v === "profile_kind_x" && t === "Hearing statement"));
   assert.ok(!kinds.some(([v]) => v === "profile_kind_unlabelled"));
-  const st = await open(`/app/start-send/${ACTION_ID}`, { ...DATA_PLANE, action: ok({ ...ACTION, kind: "grand_jury" }), filingsfor: ok(FILINGS([draft()])),
+  const st = await open(`/app/start-send/${ACTION_ID}`, { ...DATA_PLANE, action: ok(grandJury), filingsfor: ok(FILINGS([draft()])),
     stakeatpreparation: ok(STAKE({ higher_stakes: true, governing_tier: 2 })), groupidentity: ok({ display_name: "River Town" }), filingread: ok(READ()) });
   const kindWord = W("screen.start-send.kind.grand_jury");
   assert.ok(text(st).includes(kindWord.charAt(0).toUpperCase() + kindWord.slice(1)), "stake.ask.says reads the same family");

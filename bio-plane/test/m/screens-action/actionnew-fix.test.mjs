@@ -6,10 +6,14 @@ import { actionWorld, question, answerOf, openIn } from "./world-C.mjs";
 import { open, main, text, press, last, ok, beside, choose, W, DATA_PLANE, ROUTES, ACTION_ID, QUESTION, AFFORDANCES, OFFICES, refusedIn } from "./page.mjs";
 
 const PLANE = { ...DATA_PLANE, addresseesuggest: ok(OFFICES) };
+/** What a test's refusal carries beside its code: the findings, each with what it holds of its check, its detail and its code.
+    @typedef {{findings?: readonly {check?: string, detail?: string, code?: string}[]}} RefusalExtra */
+/** `actioncreate` refused ACTION_BASIS_REFUSED in its result, with `extra`. @param {RefusalExtra} extra */
 const WITH = (extra) => ({ status: 200, json: { ok: true, result: { ok: false, reason: "ACTION_BASIS_REFUSED", code: "ACTION_BASIS_REFUSED", ...extra } } });
 const VALUES = { "an-ask": "Comment on the draft standard", "an-who": "City Administrator", "an-leg": QUESTION, "an-legk": "advances", "an-due-text": "Comments close",
   "an-due-date": "2026-10-30", "an-due-because": "the notice of the draft standard" };
 
+/** The page after `actioncreate` was pressed and refused with `extra`, and the button pressed. @param {RefusalExtra} extra */
 async function refusedWith(extra) {
   const p = await open(ROUTES.actionnew, { ...PLANE, actioncreate: WITH(extra), affordances: ok(AFFORDANCES) });
   await choose(p, "an-kind", "request_for_comment");

@@ -93,7 +93,8 @@ test("R30: Needs you lists the member's queue items of Action's kinds, each with
 });
 
 test("R30: 'Start an action' opens the composer on the project chosen and writes nothing; a team with no action draws only that first step", async () => {
-  const p = await open(ROUTES["dash-action"], { ...DATA_PLANE, actions: ok({ ...ACTIONS, items: [] }) });
+  const noActions = { ...ACTIONS, items: [] };
+  const p = await open(ROUTES["dash-action"], { ...DATA_PLANE, actions: ok(noActions) });
   assert.equal(rows(p).length, 0);
   assert.equal(main(p).querySelectorAll(".mk-tiles").length, 0, "no reading drawn at zero");
   assert.equal(section(p, "screen.dash-action.every.heading"), undefined, "no empty table");

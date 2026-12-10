@@ -4,6 +4,7 @@
    back from the world's own answers, never copied from a literal. */
 import { inWorld, bootAs } from "../interface-shell/world.mjs";
 /** @import { InWorldOptions } from "../interface-shell/world.mjs" */
+/** @import { BootOptions } from "../interface-shell/harness.mjs" */
 const { SCREENS } = await import("../../../src/screens-action/index.mjs");
 
 export { inWorld };
@@ -19,7 +20,7 @@ export const actionDoc = (project, { title = "Inspection logs, 2025", kind = "re
  *  (`world` and `me` as `inWorld` answers them). `title` is the project's; the rest as `inWorld` takes them.
  *  @param {InWorldOptions & {title?: string}} [options] */
 export async function actionWorld({ handle = "olive", title = "Stormwater", ...o } = {}) {
-  const { world, me } = await inWorld({ handle, ...o });
+  const { world, me } = await inWorld({ ...o, handle });
   const project = await world.recipes.project(me, title);
   const made = await me.act("actioncreate", { body: { document: actionDoc(project), project } });
   return { world, me, project, action: made.id };
@@ -34,8 +35,9 @@ export async function correspond(me, action, direction, { at = "2026-09-30", pre
   return r.ord;
 }
 
-/** `boot` of the screens as `me` over the world's door; `plane` is the table of ops the test still scripts (none of an earlier module's). `path`, `plane` and `options` are left unstated, as `boot` leaves them:
-    tests hand them from lists of mixed cases. */
+/** `boot` of the screens as `me` over the world's door; `plane` is the table of ops the test still scripts (none of an earlier module's). `path` and `plane` are whatever `boot` takes, which states
+    no kind of either: tests hand them from lists of mixed cases. `world` and `me` are left unstated, as `bootAs` leaves them (store-request states no kind of either yet).
+    `options` as `boot` takes them. @param world @param me @param {unknown} path @param {unknown} [plane] @param {BootOptions} [options] */
 export const openIn = (world, me, path, plane = {}, options = {}) => bootAs(world, me, { screens: SCREENS, path, plane, ...options });
 
 /** A hidden project the member makes a counsel matter (`promote` with `visibility: "hidden"`, then `projectscopeset`). Answers its bundle id.

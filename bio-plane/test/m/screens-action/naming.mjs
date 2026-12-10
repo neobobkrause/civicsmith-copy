@@ -12,7 +12,8 @@ export const BODY_NAME = "City of Port Ellery";
 export const DAYS = { "req-noff-since": "2000-01-01", "req-noff-until": "2099-12-31" };
 
 /** `{x, plane, body}`: the real world with no office held and one body (registered as an administrator registers one), `plane` answering the real
- *  providers' ops and the team's names (the body) as `base` otherwise. */
+ *  providers' ops and the team's names (the body) as `base` otherwise. `base` is left unstated: it is handed on to real.mjs's `realPlane`,
+ *  which states no kind of the plane it takes but its default's. */
 export function naming(base) {
   const x = realWorld();
   x.w.st.sql.exec(`DELETE FROM entities WHERE kind = 'office'`);
