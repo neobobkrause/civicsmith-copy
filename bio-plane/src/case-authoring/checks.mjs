@@ -17,7 +17,15 @@
 
 import { word, localize } from '../setup-words/index.mjs';
 
+/** @param {string} fn @param {string} region @returns {string} */
 const at = (fn, region) => `src/case-authoring/index.mjs ${fn} > ${region}`;
+
+/** One catalogue row of this module's families: its check id, the method and region that raise it, and the member's
+ *  translation. @typedef {{readonly check: string, readonly where: string, readonly translation: string}} CheckRow */
+/** The codes of `PUBLISH_ACT_CHECKS`' rows. @typedef {"MACHINE_CANNOT_PUBLISH" | "NO_STATEMENT" | "CALCULATION_NOT_DISCLOSED"
+ *  | "STANDARDS_USE_REFUSED" | "CASE_DOCUMENT_TOO_LARGE"} ActCode */
+/** The codes of `CASE_DERIVATION_CHECKS`' rows. @typedef {"CASE_IDENTITY_AMBIGUOUS" | "PUBLISH_DRAFT_NOT_FOUND"
+ *  | "PUBLISH_DRAFT_NOT_THIS_CASE" | "PUBLISH_DRAFT_ALREADY_BOUND" | "CASE_EDITION_WAITING"} DerivationCode */
 
 /* C-32.6, C-33.14 — op=publish's own two rows from the catalogue's machine-fence and act-shape families (R1, R3; K6,
    K529), copied with their ids, codes, `where`s and translations unchanged; stamped by promotion (T19 layer 2). */
