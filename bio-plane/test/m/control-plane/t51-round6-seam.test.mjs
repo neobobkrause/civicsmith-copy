@@ -131,7 +131,6 @@ const mf = new Miniflare({
     const name = new URL(req.url).pathname.split("/").pop() ?? "";   /* a split answers one part at least, so `pop` never answers undefined */
     const f = upstream.get(name);
     if (!f) return new Response("not scripted", { status: 404 });
-    /** @type {{[name: string]: string}} */
     const headers = { "content-type": f.type, ...(f.length ? { "content-length": String(f.bytes.length) } : {}) };
     return new Response(f.rate ? slowBody(name, f.bytes, f.rate) : f.bytes, { headers });
   },

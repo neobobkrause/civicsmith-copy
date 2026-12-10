@@ -21,7 +21,8 @@ import { CAPTURE_SCREEN } from "../../../src/screens-intake/capture.mjs";
 import { WRAP, readCalls, doCalls } from "./wrap-entry.mjs";
 /** @import { RequestInit, Request as MfRequest, Response as MfResponse } from "miniflare" */
 /** @import { Auth, ScreenCall } from "./r8-kit.mjs" */
-/** @import { Calls } from "./wrap-entry.mjs" */
+/** @import { Calls, Counted } from "./wrap-entry.mjs" */
+/** @import { Headers as MfHeaders } from "miniflare" */
 
 /** One call the OCR member was asked: whether it was made inside a request, and the pages it was asked. @typedef {{inside: boolean, pages: number[]}} OcrCall */
 /**
@@ -105,6 +106,11 @@ const isNamespace = (v) => v !== null && typeof v === "object" && "get" in v && 
 /** Miniflare's namespace, read as the few members used; anything else throws the `TypeError` calling its `idFromName` threw.
  *  @param {unknown} v @returns {Namespace} */
 const namespace = (v) => { if (!isNamespace(v)) throw new TypeError("ns.idFromName is not a function"); return v; };
+/** What wrap-entry reads a counted answer from: its header, read through the answer's own headers, so no host value is
+ *  handed as a kind of this folder's (R15).
+ * @param {MfHeaders} headers @returns {Counted}
+ */
+const countedOf = (headers) => ({ headers: { get: (/** @type {string} */ name) => headers.get(name) } });
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PLANE = join(HERE, "../../../src/plane/index.mjs");
@@ -405,7 +411,7 @@ export function world({ tag, ocr = ocrMember(), bindings = {}, serviceBindings =
     for (const [k, v] of Object.entries(query)) q.set(k, String(v));
     const res = await plane(`/api/?${q}`, { method: body === undefined ? "GET" : "POST", headers: { ...auth, "content-type": "application/json", ...extra },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
-    return { status: res.status, body: await res.json(), calls: readCalls(res), res };
+    return { status: res.status, body: await res.json(), calls: readCalls(countedOf(res.headers)), res };
   };
   /** @type {Auth | null} */
   let founderOnce = null;
@@ -415,7 +421,8 @@ export function world({ tag, ocr = ocrMember(), bindings = {}, serviceBindings =
     await (await plane("/api/?op=claim", { method: "POST", body: JSON.stringify({ bootstrapToken: ADM, password: PASSWORD }) })).arrayBuffer();
     const signed = await (await plane("/api/?op=login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ handle: "admin", password: PASSWORD, device: "own" }) })).json();
     assert.equal(get(signed, "ok"), true, JSON.stringify(signed).slice(0, 300));
-    return (founderOnce = { authorization: `Bearer ${get(signed, "result", "token")}` });
+    founderOnce = { authorization: `Bearer ${get(signed, "result", "token")}` };
+    return founderOnce;
   };
   /** @type {Map<string, Auth>} */
   const people = new Map([]);
@@ -432,6 +439,7 @@ export function world({ tag, ocr = ocrMember(), bindings = {}, serviceBindings =
     assert.equal(get((await call({}, "enroll", {}, { invite, handle, password: pw })).body, "ok"), true, "enrolled");
     const signed = await call({}, "login", {}, { handle, password: pw, device: "own" });
     assert.equal(get(signed.body, "ok"), true, "signed in: " + JSON.stringify(signed.body).slice(0, 300));
+    /** @type {Auth} */
     const auth = { authorization: `Bearer ${get(signed.body, "result", "token")}` };
     people.set(handle, auth);
     return auth;
@@ -444,7 +452,7 @@ export function world({ tag, ocr = ocrMember(), bindings = {}, serviceBindings =
   const upload = async (auth, bytes, { name = "doc.bin", type = "application/octet-stream", statement = name, headers = {} } = {}) => {
     const res = await plane(`/api/?${new URLSearchParams({ op: "captureupload", statement, name, type })}`, { method: "POST", headers: { ...auth, ...headers }, body: bytes });
     const body = await res.json();
-    return { status: res.status, body, result: get(body, "result"), calls: readCalls(res), res };
+    return { status: res.status, body, result: get(body, "result"), calls: readCalls(countedOf(res.headers)), res };
   };
   /** @param {Auth} auth @param {Upload} up @param {string} title */
   const file = async (auth, up, title) => {
@@ -457,7 +465,9 @@ export function world({ tag, ocr = ocrMember(), bindings = {}, serviceBindings =
   const owed = async (sha) => {
     const a = await call(await founder(), "owedwork", { sha });
     const r = get(a.body, "result") ?? a.body;
-    return { ...rec(r), rows: Array.isArray(get(r, "owed")) ? listOf(get(r, "owed")) : [] };
+    /** @type {Owed} */
+    const o = { ...rec(r), rows: Array.isArray(get(r, "owed")) ? listOf(get(r, "owed")) : [] };
+    return o;
   };
   /** @param {Auth} auth @param {string} sha @returns {Promise<unknown>} */
   const reading = async (auth, sha) => get((await call(auth, "reading", { sha256: sha })).body, "result");
