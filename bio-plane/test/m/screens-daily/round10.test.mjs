@@ -24,7 +24,7 @@ async function team() {
   const address = "https://site1.example.org/minutes.html";
   w.script(address, async () => new Response("<html><head><title>Minutes 1</title></head><body><p>The council met.</p></body></html>", { status: 200, headers: { "content-type": "text/html" } }));
   await rosa.act("capturerequest", { body: { address, target: q.id } });
-  await w.door({ url: "/api/?op=capturerequestdrain", init: { method: "POST", headers: { "content-type": "application/json" }, body: "{}" } }, { token: w.env.DAEMON_TOKEN });
+  await w.door({ url: "/api/?op=capturerequestdrain", init: { method: "POST", headers: { "content-type": "application/json" }, body: "{}" } }, { token: String(w.env.DAEMON_TOKEN) });
   await w.tick(120_000);
   const task = (await rosa.read("tasks")).tasks[0];
   assert.ok(task, "the to-do");
@@ -217,9 +217,10 @@ test("R28: a project changed in the same second as her last look, before it, is 
   const w = await storeWorld();
   const rosa = await w.signIn("rosa", { admin: true });
   for (const name of ["Before the look", "Same second", "After the look"]) await w.recipes.project(rosa, name);
-  const at = { "Before the look": "2026-10-26T07:42:46Z", "Same second": "2026-10-26T07:42:47Z", "After the look": "2026-10-26T07:42:48Z" };
+  /** Each project's last change, by its name written out. @param {unknown} name */
+  const at = (name) => (name === "Before the look" ? "2026-10-26T07:42:46Z" : name === "Same second" ? "2026-10-26T07:42:47Z" : name === "After the look" ? "2026-10-26T07:42:48Z" : undefined);
   const p = await openW(w, rosa, "/app", {
-    projectlist: shaped(w, rosa, (r) => { for (const x of r.projects) x.lastChange = at[x.name]; }),
+    projectlist: shaped(w, rosa, (r) => { for (const x of r.projects) x.lastChange = at(x.name); }),
     lookedsince: () => ok({ since: "2026-10-26T07:42:47.304Z" }),
   });
   await settle();

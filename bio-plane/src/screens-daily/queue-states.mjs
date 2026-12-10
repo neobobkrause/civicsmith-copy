@@ -15,6 +15,10 @@ export function queueStates() {
     "local-fact-due", "member-left-items", "watch-keep-or-stop", "plan-review-due", "plan-look-again", "request-unsent",
     "tasks", "bias-debts", "sources", "proposals", "shared-inquiries", "leads", "exports", "references", "objectives", "machinery", "contradictions", "signing-keys",
     "action", "attribution", "docket", "cited-cases", "wizards", "schedule", "places", "projects"];
+  /**
+   * @param {string} href the path it leads to, written out
+   * @param {string} key its words, a word key
+   */
   const link = function (cs, href, key) { return '<a class="cs-btn" data-tone="quiet" data-nav href="' + href + '">' + cs.w(key) + "</a>"; };
   // A moment as people read it: its day and the time on the 12-hour clock (`time.at`, `time.clock`, DEC-335).
   const when = function (cs, iso) {
@@ -28,13 +32,19 @@ export function queueStates() {
   // R79 (c): the day a snooze comes back is chosen on a date input whose earliest day is tomorrow, helped by `screen.queue.snooze.pick`;
   // a day before tomorrow is not sent.
   const tomorrow = function (cs) { return new Date(cs.now() + 86400000).toISOString().slice(0, 10); };
+  /** @param {string} id the field's id */
   const dayField = function (cs, id) {
     return cs.field(id, "screen.queue.snooze.until", { type: "date", help: "screen.queue.snooze.pick" }).replace('type="date"', 'type="date" min="' + tomorrow(cs) + '"');
   };
+  /**
+   * @param {string} id the field's id
+   * @returns {{refuse: "screen.queue.fieldfirst" | "screen.queue.snooze.pick", until?: undefined} | {until: string, refuse?: undefined}} the day chosen, or why none is sent
+   */
   const dayOf = function (cs, id) {
     const until = String(cs.value(id) || "").trim();
     if (!until) return { refuse: "screen.queue.fieldfirst" };
-    return until < tomorrow(cs) ? { refuse: "screen.queue.snooze.pick" } : { until: until };
+    if (until < tomorrow(cs)) return { refuse: "screen.queue.snooze.pick" };
+    return { until: until };
   };
 
   /* ---- R58: choosing several items ---- */
@@ -43,6 +53,7 @@ export function queueStates() {
     return cs.row(cs.icon("hold"), cs.w("queue.multi.entry"), link(cs, "/app/queue/choose", "queue.multi.choose") + link(cs, "/app/queue/answered", "queue.answered.title"), "");
   };
   // The identity a set act takes for one item: a task's `id`; a finding's `key` and version, or `project` and `finding`.
+  /** @param {string} op the set act, written out */
   const identity = function (op, it, near) {
     const d = it.disposition || {};
     if (op === "proposedispose") {
@@ -55,6 +66,7 @@ export function queueStates() {
   };
   // Whether a set act reaches an item: a to-do's own door is `taskresolve` (queue R12); a finding with a disposition is dismissed;
   // any item in a case is snoozed with its case. An item no set act reaches carries its own door (`instead`).
+  /** @param {string} op the set act, written out */
   const reaches = function (op, it, near) {
     const d = it.disposition || {};
     if (op === "queuesnooze") return !!near;
@@ -63,6 +75,7 @@ export function queueStates() {
   };
   // Runs one set act over the chosen items: every call of it in order, the first refusal of the whole stopping the rest, and
   // the outcome kept in the screen's page memory for the list that follows. `near(it)` answers an item's nearest case.
+  /** @param {string} op the set act, written out */
   const run = function (op, view, el, cs, extra) {
     const ui = view.ui;
     // An item's case, a project (the snooze's), and its nearest home case, a question or a project (a finding's project, queue R12).
@@ -83,6 +96,7 @@ export function queueStates() {
     const picked = Array.isArray(ui["pick:queue"]) ? ui["pick:queue"] : [];
     const chosen = q.filter(function (it) { return it && picked.indexOf(String(it.id)) >= 0; });
     if (!chosen.length) return Promise.resolve({ refuse: "screen.finder.pickfirst" });
+    /** @type {{[field: string]: string}} the fields every call of the act carries */
     const shared = {};
     if (op === "taskforward") {
       // C75: a member chosen from the group's, never oneself.
@@ -101,6 +115,7 @@ export function queueStates() {
     sendable.forEach(function (r) { r.sent = true; });
     const calls = [];
     if (op === "queuesnooze") {
+      /** @type {string[]} */
       const cases = [];
       sendable.forEach(function (r) { const c = caseOf(r.it); if (cases.indexOf(String(c.id)) < 0) cases.push(String(c.id)); });
       cases.forEach(function (c) { calls.push({ body: { case: c, until: shared.until }, rows: sendable.filter(function (r) { return String(caseOf(r.it).id) === c; }), whole: true }); });
@@ -110,6 +125,7 @@ export function queueStates() {
         calls.push({ body: Object.assign({ items: part.map(function (r) { return identity(op, r.it, near(r.it)); }) }, shared), rows: part, whole: false });
       }
     }
+    /** @param {number} i the call's place among `calls` */
     const go = function (i) {
       if (i >= calls.length) return Promise.resolve(true);
       const c = calls[i];
@@ -156,7 +172,13 @@ export function queueStates() {
       + '<p class="mk-acts">' + link(cs, "/app/queue", "queue.multi.back") + link(cs, "/app/queue/answered", "queue.answered.title") + "</p>";
   };
   // The choosing state's hold strip: the number chosen and the four acts, each with the fields it asks in place.
+  /** @param {number} n how many are chosen */
   const strip = function (cs, n, forwardTo) {
+    /**
+     * @param {string} op the act, written out
+     * @param {string} key its label, a word key
+     * @param {{[field: string]: string}} [data] what else its button carries
+     */
     const act = function (op, key, extraHtml, data) {
       const b = cs.act(op, { label: key, data: Object.assign({ multi: "1" }, data || {}) });
       return b ? (extraHtml ? '<details class="mk-details"><summary>' + cs.w(key) + "</summary>" + extraHtml + b + "</details>" : b) : "";
@@ -170,6 +192,7 @@ export function queueStates() {
 
   /* ---- R60: the feeds' honesty ---- */
   // The failed feeds, each named where the word list holds a name, with "Try again" (the same read asked again).
+  /** @param {string} again the path that asks the same read again */
   const failedFeeds = function (cs, q, again) {
     const feeds = Array.isArray(q.feeds) ? q.feeds : [];
     const failed = feeds.filter(function (f) { return f && f.answered === false; });
@@ -184,6 +207,7 @@ export function queueStates() {
   // Nothing waiting and every feed answered: each class "none here", then the up-to-date row and the door to Home.
   const allClear = function (cs, q) {
     const clear = q.all_clear && typeof q.all_clear === "object" ? q.all_clear : {};
+    /** @type {[string, string][]} each class, and the kind it is drawn as */
     const classes = [["OBLIGATION", "todo"], ["FINDING", "noticed"], ["CONDITION", "status"]];
     const lines = classes.filter(function (c) { return clear[c[0]] === true; }).map(function (c) {
       return cs.row(cs.mark("kind", c[1]), "<b>" + cs.w("queue.none." + c[1]) + "</b> " + cs.w("queue.none." + c[1] + "2"), "", "");
@@ -197,6 +221,7 @@ export function queueStates() {
     const title = typeof r.title === "string" && r.title.trim() ? '<span class="rec">' + cs.esc(r.title) + "</span>" : cs.w("queue.source.untitled", { date: { html: cs.date(String(r.at || "")) } });
     const at = when(cs, r.at);
     // R79 (d): each row says what was done, never a name and a day alone.
+    /** @param {string} key a word key */
     const said = function (key, fills) { return cs.w(key, fills); };
     if (r.act === "resolved") {
       const byYou = r.by_you === true;
@@ -239,6 +264,7 @@ export function queueStates() {
   // day it comes back (`screen.queue.snoozed.until`) and "Bring back" (`queuesnooze` with `clear`, the case).
   const snoozed = function (cs, items) {
     const cases = [];
+    /** @type {{[caseId: string]: number}} each case's place among `cases` */
     const at = {};
     (Array.isArray(items) ? items : []).forEach(function (it) {
       const snz = it && it.snoozed && Array.isArray(it.snoozed.cases) ? it.snoozed.cases : [];

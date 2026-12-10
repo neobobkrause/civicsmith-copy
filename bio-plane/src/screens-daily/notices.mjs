@@ -12,8 +12,13 @@ export function notices() {
     const own = it && it.disposition && it.disposition.notice ? String(it.disposition.notice) : "";
     return list.length ? list.join(",") : own;
   };
+  /**
+   * @param {string} op the act's op, written out
+   * @param {{[field: string]: string}} fields the act's own fields, sent with each notice
+   */
   const send = async function (cs, op, el, fields) {
     const all = String(el.dataset.notices || el.dataset.notice || "").split(",").filter(Boolean);
+    /** @param {string | undefined} n a notice */
     const one = function (n) { return { body: Object.assign({ notice: n }, fields) }; };
     for (let i = 0; i < all.length - 1; i++) {
       const a = await cs.call(op, one(all[i]));

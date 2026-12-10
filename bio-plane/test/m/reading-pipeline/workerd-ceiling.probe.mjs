@@ -11,9 +11,17 @@ import { mkdirSync, writeFileSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 
+/**
+ * What the worker this probe writes answers a read (R2: its own channel).
+ * @typedef {{ok: boolean, found?: boolean, failure: string | null, pages?: number, units: number}} CeilingAnswer
+ */
+
+/** @param {string} p @returns {string} */
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
 const [dir, ...files] = process.argv.slice(2);
 if (!dir || !files.length) { console.error("usage: workerd-ceiling.probe.mjs <dir> <pdf file in <dir>/pdfs>..."); process.exit(2); }
+/** the scratch folder the command line names (present: checked just above) */
+const DIR = dir;
 const BIN = here("../../../node_modules/.bin/");
 mkdirSync(dir, { recursive: true });
 writeFileSync(join(dir, "worker.mjs"), `
@@ -37,23 +45,24 @@ export default { async fetch(req, env) {
 execFileSync(BIN + "esbuild", [join(dir, "worker.mjs"), "--bundle", "--format=esm", "--platform=neutral", "--main-fields=module,main",
   "--conditions=workerd,worker,import", "--external:node:*", `--outfile=${join(dir, "worker.bundle.mjs")}`, "--log-level=warning"]);
 
+/** @param {string} file @param {number} oldSpaceMB @returns {Promise<boolean>} */
 async function survives(file, oldSpaceMB) {
   const port = 19000 + Math.floor(Math.random() * 900);
-  writeFileSync(join(dir, "config.capnp"), `using Workerd = import "/workerd/workerd.capnp";
+  writeFileSync(join(DIR, "config.capnp"), `using Workerd = import "/workerd/workerd.capnp";
 const config :Workerd.Config = (
-  services = [(name = "main", worker = .w), (name = "disk", disk = (path = ${JSON.stringify(join(dir, "pdfs"))}, writable = false))],
+  services = [(name = "main", worker = .w), (name = "disk", disk = (path = ${JSON.stringify(join(DIR, "pdfs"))}, writable = false))],
   sockets = [(name = "http", address = "127.0.0.1:${port}", http = (), service = "main")],
   v8Flags = ["--max-old-space-size=${oldSpaceMB}"]);
 const w :Workerd.Worker = (modules = [(name = "worker", esModule = embed "worker.bundle.mjs")],
   compatibilityDate = "2026-07-01", compatibilityFlags = ["nodejs_compat"], bindings = [(name = "DISK", service = "disk")]);
 `);
-  const p = spawn(BIN + "workerd", ["serve", join(dir, "config.capnp")], { stdio: "ignore" });
+  const p = spawn(BIN + "workerd", ["serve", join(DIR, "config.capnp")], { stdio: "ignore" });
   try {
     let up = false;
-    for (let i = 0; i < 60 && !up; i++) { try { up = (await fetch(`http://127.0.0.1:${port}/idle`)).ok; } catch { await new Promise((r) => setTimeout(r, 200)); } }
+    for (let i = 0; i < 60 && !up; i++) { try { up = (await fetch(`http://127.0.0.1:${port}/idle`)).ok; } catch { await new Promise(/** @param {(value: void) => void} r */ (r) => setTimeout(r, 200)); } }
     if (!up) return false;
-    const size = statSync(join(dir, "pdfs", file)).size;
-    const r = await fetch(`http://127.0.0.1:${port}/?f=${file}&size=${size}`).then((x) => x.json()).catch(() => null);
+    const size = statSync(join(DIR, "pdfs", file)).size;
+    const r = await fetch(`http://127.0.0.1:${port}/?f=${file}&size=${size}`).then((x) => /** @type {Promise<CeilingAnswer>} the answer of the worker this probe wrote (R2: its own channel) */ (x.json())).catch(() => null);
     if (process.env.PROBE_DEBUG) console.error(oldSpaceMB, JSON.stringify(r)); return !!(r && r.ok && r.pages);
   } finally { p.kill("SIGKILL"); }
 }

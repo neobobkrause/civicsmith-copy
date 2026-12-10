@@ -7,16 +7,19 @@
    her own). Self-contained: it refers only to its parameters. */
 
 export function forward() {
+  /** @returns {{id: string, handle: string}[]} the active members who have a handle */
   const members = function (view) {
     const r = view.data && view.data.roster && view.data.roster.state === "ok" ? view.data.roster.value : null;
     return (r && Array.isArray(r.members) ? r.members : []).filter(function (m) { return m && m.status === "active" && typeof m.handle === "string" && m.handle && m.member_id; })
       .map(function (m) { return { id: String(m.member_id), handle: String(m.handle) }; });
   };
+  /** @param {string} id the field's id */
   const field = function (cs, view, id) {
     const list = members(view);
     if (!list.length) return cs.field(id, "screen.queue.forward.to", {});
     return cs.choice(id, "screen.queue.forward.to", [{ value: "", text: "" }].concat(list.map(function (m) { return { value: m.id, text: m.handle }; })), { value: "" });
   };
+  /** @param {string} id the field's id */
   const to = function (cs, view, id) {
     const v = String(cs.value(id) || "").trim().replace(/^@/, "");
     if (!v) return { refuse: "screen.queue.fieldfirst" };
