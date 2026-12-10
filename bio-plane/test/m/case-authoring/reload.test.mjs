@@ -4,6 +4,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, V, AUTHORED } from "./fixture.mjs";
+import { membersOf } from "./read.mjs";
+/** @import { PublishArgs } from "../../../src/case-authoring/index.mjs" */
 
 const DOC = "INFO-2026-0001-a", Q = "INQ-2026-0001-q";
 const NONE = { case: null, prepared: null, published: null };
@@ -14,10 +16,12 @@ function setup() {
   w.doc(DOC);
   w.finding(Q, [{ target: DOC }]);
   const P = w.project("Team", "alice", [Q]);
+  /** @param {string} id @param {PublishArgs} [extra] */
   const draftOf = (id, extra = {}) => {
     w.draft(id, P, { ...AUTHORED, targets: [Q], roles: { [Q]: "load_bearing" }, ...extra });
     return id;
   };
+  /** @param {string} draft @param {PublishArgs} [over] */
   const as = (draft, over = {}) => ({ draft, project: P, viewer: V("alice"), author: "alice", ...over });
   return { w, P, draftOf, as };
 }
@@ -26,7 +30,7 @@ test("R83 (C48 / N6): a draft that names no case, prepared, states its case and 
   const { w, draftOf, as } = setup();
   const draft = draftOf("DRAFT-A");
   assert.deepEqual(w.reload().publishPreflight(as(draft, { tieAttested: true })).editions, NONE, "control: before it is prepared");
-  const done = w.ca.publishCase(as(draft, { tieAttested: true }));
+  const done = membersOf(w.ca.publishCase(as(draft, { tieAttested: true })));
   assert.equal(done.ok, true, JSON.stringify(done).slice(0, 300));
   assert.equal(done.minted, true, "the pre-flight's rolled-back run left no case behind");
   assert.deepEqual(w.reload().publishPreflight(as(draft, { tieAttested: true })).editions,
@@ -36,7 +40,7 @@ test("R83 (C48 / N6): a draft that names no case, prepared, states its case and 
 test("R83 (C48 / N6): a draft that asks for a new case (newCase), prepared, states its case and prepared 1 on a reload in a fresh instance, found by the draft that made the document", () => {
   const { w, draftOf, as } = setup();
   const draft = draftOf("DRAFT-N", { newCase: true });
-  const done = w.ca.publishCase(as(draft, { tieAttested: true }));
+  const done = membersOf(w.ca.publishCase(as(draft, { tieAttested: true })));
   assert.equal(done.ok, true, JSON.stringify(done).slice(0, 300));
   assert.deepEqual(w.reload().publishPreflight(as(draft, { tieAttested: true })).editions,
                    { case: done.caseId, prepared: 1, published: null });
@@ -50,7 +54,7 @@ test("R83 (fix round 4, C48; K4467): the walker's path: a new-case draft whose p
   const refused = w.ca.publishPreflight(as(draft));
   assert.ok(refused.first, "the pre-flight first refuses");
   assert.deepEqual(refused.editions, NONE, "control: never prepared");
-  const done = w.ca.publishCase(as(draft, { tieAttested: true }));
+  const done = membersOf(w.ca.publishCase(as(draft, { tieAttested: true })));
   assert.equal(done.ok, true, JSON.stringify(done).slice(0, 300));
   const pre = w.reload().publishPreflight(as(draft));
   assert.ok(pre.first, "the reloaded pre-flight refuses first as before");
