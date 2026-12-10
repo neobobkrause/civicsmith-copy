@@ -75,11 +75,9 @@ test("R92 queue declares queuesnooze: its requires alone raise no refusal naming
 });
 
 test("R92: the three rows are the ops' existing rows (control): classes, mutating, weight, description, and a field the arm reads is declared", async () => {
-  const O = await import("../../../src/op-declarations/index.mjs?queue-declared");
   const G = await import("../../../src/op-grades/index.mjs?queue-declared");
   assert.deepEqual(G.registerDeclaredOps({ queue: DECLARED_OPS }).agreed.sort(), ["proposedispose", "queuemute", "queuesnooze"]);
-  O.registerDeclaredOps({ queue: DECLARED_OPS });
-  for (const op of ["proposedispose", "queuemute", "queuesnooze"]) assert.deepEqual(O.declaredFields(op), DECLARED_OPS[op].fields, op);
+  /* op-declarations' read-back of these fields from the assembled table is store-assembly's (its declarations.test.mjs) */
   /* `definitionVersion` is what the instance arm reads (the disposition's `requires`), never the snake-case spelling */
   assert.ok(DECLARED_OPS.proposedispose.fields.accepts.includes("definitionVersion"));
   assert.ok(!DECLARED_OPS.proposedispose.fields.accepts.includes("definition_version"));
