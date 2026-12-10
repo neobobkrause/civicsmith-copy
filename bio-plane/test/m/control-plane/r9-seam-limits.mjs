@@ -33,6 +33,7 @@ import { CAPTURE_SCREEN } from "../../../src/screens-intake/capture.mjs";
 import { READING_DEFER_OTHER_BYTES } from "../../../src/control-plane/reading-gate.mjs";
 import { makeKit } from "./r8-kit.mjs";
 import { wrapScript, readCalls } from "./wrap-entry.mjs";
+/** @import { OwnerGetters } from "../../../src/store-assembly/owner-ops.mjs" */
 
 const MiB = 1048576;
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../../../..");
@@ -300,7 +301,17 @@ export function sections(kit, counting) {
     w.core.transact = (fn) => { try { return real(() => x.ctx.storage.transactionSync(() => { const out = fn(); if (out && typeof out === "object" && "ok" in out && out.ok === false) throw Object.assign(new Error("refused"), { refused: out }); return out; })); } catch (e) { if (e && e.refused) return e.refused; throw e; } };
     /* the ledger the door builds is the one capture is handed: seen through a spy on the method the owner-ops map calls */
     let seen = null, declared = null;
-    const of = { capture: () => ({ uploadCapture: (a) => { seen = a.ledger; declared = a.declared; return w.c.uploadCapture(a); } }) };
+    /* every getter but capture's is unasked: the map asks only the served op's owner */
+    /** @param {string} name @returns {never} */
+    const unasked = (name) => { throw new TypeError(`of.${name} is not a function`); };
+    /** @type {OwnerGetters} */
+    const of = { aiUse: () => unasked("aiUse"), aiRuns: () => unasked("aiRuns"), caseAccount: () => unasked("caseAccount"),
+      review: () => unasked("review"), legEarning: () => unasked("legEarning"), capture: () => w.c,
+      steps: () => unasked("steps"), investigation: () => unasked("investigation"),
+      questionExplorer: () => unasked("questionExplorer"), actionClocks: () => unasked("actionClocks"),
+      filings: () => unasked("filings"), actionPlans: () => unasked("actionPlans") };
+    const upload = w.c.uploadCapture.bind(w.c);
+    w.c.uploadCapture = (a = {}) => { seen = a.ledger; declared = a.declared; return upload(a); };
     const size = 24 * MiB;
     const text = new Uint8Array(size).map((_, i) => (i % 61 === 60 ? 10 : 97 + (i % 26)));
     let at = 0;
@@ -318,9 +329,10 @@ export function sections(kit, counting) {
     /* control: a ledger the door was not handed (a direct call) counts nothing, and the ledger of another request is another ledger */
     /** @type {unknown[]} */
     const again = [];
-    const of2 = { capture: () => ({ uploadCapture: (a) => { again.push(a.ledger); return { ok: true }; } }) };
-    controlPlaneOwnerOps(of2, u, new ReadableStream()).captureupload();
-    controlPlaneOwnerOps(of2, u, new ReadableStream()).captureupload();
+    /* the control's capture uploads nothing: it notes the ledger it is handed and answers as the upload above did */
+    w.c.uploadCapture = async (a = {}) => { again.push(a.ledger); return out; };
+    await controlPlaneOwnerOps(of, u, new ReadableStream()).captureupload();
+    await controlPlaneOwnerOps(of, u, new ReadableStream()).captureupload();
     assert.notEqual(again[0], again[1], "one ledger a request");
   });
 

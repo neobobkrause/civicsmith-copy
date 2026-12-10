@@ -45,8 +45,9 @@ const cred = { kind: "login", credential: "CRD-1", supplied_by: MEMBER };
  *  @param {FollowRefusal | NoSuchEntityRefusal | NotAProceedingRefusal | FollowRecorded | FollowHeld} answer */
 const followOf = (answer) => ("follow" in answer ? answer.follow : undefined);
 
-/** What a case's act answers: a refusal, or, where the act did not refuse, any answer with `ok: true`.
- *  @typedef {FollowRefusal | NoSuchEntityRefusal | NotAProceedingRefusal | {ok: true}} CaseAnswer */
+/** What a case's act answers: a refusal, or, where the act did not refuse, any answer with `ok: true`; or an answer an act
+ *  relays from a module it reads (`proceedingDates`, from the lane's read), which carries no code of following's.
+ *  @typedef {FollowRefusal | NoSuchEntityRefusal | NotAProceedingRefusal | {ok: true} | {ok: boolean, reason?: string, detail?: string, code?: undefined, check?: undefined, translation?: undefined}} CaseAnswer */
 /* Each code, and the act that refuses with it. */
 /** @type {{[code: string]: (w: ChecksWorld) => Promise<CaseAnswer[]>}} */
 const CASES = {
@@ -113,15 +114,8 @@ const CASES = {
   SECOND_LOOK_NOT_OPEN: async (w) => [w.f.secondLookClear({ item: "INFO-2026-0002-a", by: MEMBER, viewer: MEMBER })],
   BAD_PROCEEDING_DATES: async (w) => {
     const p = w.proceeding("Ellery v. Marlow");
-    /* each is following's own coded refusal; an uncoded one relayed from the lane's read is not what this case drives */
-    /** @type {CaseAnswer[]} */
-    const coded = [];
-    for (const a of [w.f.proceedingDates({ proceeding: p, from: "October", viewer: MEMBER }),
-      w.f.proceedingDates({ proceeding: p, from: "2026-11-01", to: "2026-10-01", viewer: MEMBER })]) {
-      assert.ok("code" in a, JSON.stringify(a));
-      coded.push(a);
-    }
-    return coded;
+    return [w.f.proceedingDates({ proceeding: p, from: "October", viewer: MEMBER }),
+      w.f.proceedingDates({ proceeding: p, from: "2026-11-01", to: "2026-10-01", viewer: MEMBER })];
   },
 };
 
@@ -159,8 +153,7 @@ for (const [code, row] of Object.entries(FOLLOWING_CHECKS)) {
     for (const r of answers) {
       assert.equal(r.ok, false, JSON.stringify(r));
       assert.deepEqual([r.reason, r.code, r.check, r.translation], [code, code, row.check, row.translation], JSON.stringify(r));
-      assert.equal(typeof r.detail, "string");
-      assert.ok(r.detail.length > 0);
+      assert.ok(typeof r.detail === "string" && r.detail.length > 0, JSON.stringify(r));
     }
     /* a refusal writes nothing beyond what the case itself set up */
     const again = await CASES[code](w);
