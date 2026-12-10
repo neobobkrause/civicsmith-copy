@@ -10,36 +10,40 @@ import { fresh, reader, ofKind, texts, notHintFailures, JUDGMENT } from "./fixtu
 import { HINT_MARK, NOTICE_KINDS, SECURITY_LEVELS } from "../../../src/notice-producers/index.mjs";
 import { SECURITY_DAYS } from "../../../src/credentials/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
+/** @import { NoticeProducersDeps } from "../../../src/notice-producers/index.mjs" */
 
 const KIND = "security-level-high";
 const H = 3600e3;
 /* "Now": half past an hour, two days on, so every hour named below is whole. */
 const NOW = (Math.floor(Date.now() / H) + 48) * H + 30 * 60e3;
 const HOUR = Math.floor(NOW / H);
-const iso = (ms) => new Date(ms).toISOString().replace(/\.\d+Z$/, "Z");
+const iso = (/** @type {number} */ ms) => new Date(ms).toISOString().replace(/\.\d+Z$/, "Z");
+/** @param {{sql: {exec: (q: string, ...a: (string | number)[]) => unknown}}} w @param {string} kind @param {number} hour @param {number} n @param {string} [country] */
 const lay = (w, kind, hour, n, country = "") =>
   w.sql.exec(`INSERT INTO security_counts (kind, hour, country, count) VALUES (?,?,?,?)
               ON CONFLICT(kind, hour, country) DO UPDATE SET count=count+excluded.count`, kind, hour, country, n);
 const MONTH = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
 /* an instant as the sentences name a moment in UTC (R25: `time.at` of `date.daymonthyear` and `time.clock`, with "UTC" after it) */
-const moment = (ms) => {
+const moment = (/** @type {number} */ ms) => {
   const d = new Date(ms), h = d.getUTCHours();
   const date = word("date.daymonthyear", { day: String(d.getUTCDate()), month: word(`date.month.${MONTH[d.getUTCMonth()]}`), year: String(d.getUTCFullYear()) });
   const time = word("time.clock", { hour: String(h % 12 || 12), minute: String(d.getUTCMinutes()).padStart(2, "0"), ampm: word(h < 12 ? "time.am" : "time.pm") });
   return `${word("time.at", { date, time })} UTC`;
 };
+/** @template T @param {number} t @param {() => T} fn @returns {T} */
 function at(t, fn) {
   const real = Date.now;
   Date.now = () => t;
   try { return fn(); } finally { Date.now = real; }
 }
+/** @param {NoticeProducersDeps} [over] */
 async function setup(over = {}) {
   const w = await world().group("alice");
   w.sql.exec(`CREATE TABLE IF NOT EXISTS duties (duty_id TEXT, obligor TEXT)`);   /* duties' table, empty (R5) */
   const n = fresh(w.ctx, { membership: w.m, credentials: w.c, ...over });
   const { read } = reader(n);
   /* a read at `t` (both the read's `now` and the modules' clock), as each member */
-  const items = (member, t = NOW) => at(t, () => ofKind(read(member, { now: t }), KIND));
+  const items = (/** @type {string | null} */ member, t = NOW) => at(t, () => ofKind(read(member, { now: t }), KIND));
   return { w, n, read, items };
 }
 
@@ -54,15 +58,17 @@ test("R12: while the level is Ordinary or Raised no item is raised; when it is H
   const a = items("admin"), s = items("second");
   assert.equal(a.length, 1);
   assert.equal(s.length, 1);
-  assert.equal(a[0].id, s[0].id, "one episode, one key, for each administrator");
-  assert.deepEqual(a[0].recipients, ["admin"]);
-  assert.deepEqual(s[0].recipients, ["second"]);
-  assert.equal(a[0].class, "FINDING");
+  const [a0] = a, [s0] = s;
+  assert.ok(a0 && s0, "one item each");
+  assert.equal(a0.id, s0.id, "one episode, one key, for each administrator");
+  assert.deepEqual(a0.recipients, ["admin"]);
+  assert.deepEqual(s0.recipients, ["second"]);
+  assert.equal(a0.class, "FINDING");
   assert.equal(NOTICE_KINDS[KIND], "FINDING");
-  assert.equal(a[0].label, "noticed");
-  assert.deepEqual(a[0].subject.kind, "civicsmith", "the team's Civicsmith, no bundle");
-  assert.equal(a[0].subject.id, null);
-  assert.deepEqual(a[0].case.ancestors, []);
+  assert.equal(a0.label, "noticed");
+  assert.deepEqual(a0.subject.kind, "civicsmith", "the team's Civicsmith, no bundle");
+  assert.equal(a0.subject.id, null);
+  assert.deepEqual(a0.case.ancestors, []);
   for (const m of ["alice", "nobody", null]) assert.deepEqual(items(m), [], `not an administrator: ${m}`);
   /* an administrator who is no longer active receives none */
   w.sql.exec(`UPDATE members SET status='revoked' WHERE member_id='second'`);
@@ -74,14 +80,17 @@ test("R12: the item is keyed by its episode's start, to the hour, and opens the 
   lay(w, "rate", HOUR - 8, 3);                       /* not unusual: the hour before the episode */
   for (let h = HOUR - 7; h < HOUR; h++) lay(w, "rate", h, 40);
   const [it] = items("admin");
+  assert.ok(it, "an item");
   const start = iso((HOUR - 7) * H);
   assert.equal(it.id, `FINDING::${KIND}::${start}`);
   assert.deepEqual(it.screen, { op: "securitymap", from: start, to: iso(NOW) });
   assert.ok(it.detail.includes(`since ${moment((HOUR - 7) * H)}`), "R25: the instant is written in words");
   /* the screen it opens answers that period */
-  const m = at(NOW, () => w.c.securityMap({ from: it.screen.from, to: it.screen.to, by: "admin" }));
+  const screen = it.screen;
+  assert.ok(screen, "it opens a screen");
+  const m = at(NOW, () => w.c.securityMap({ from: screen.from, to: screen.to, by: "admin" }));
   assert.equal(m.ok, true);
-  assert.equal(m.level, "High");
+  assert.equal("level" in m ? m.level : undefined, "High");
 });
 
 test("R12: an episode is an unbroken run: an earlier unusual hour before a quiet one is not part of it; a through starts it at its own hour; a through in the current hour starts it then", async () => {
@@ -89,12 +98,13 @@ test("R12: an episode is an unbroken run: an earlier unusual hour before a quiet
     const { w, items } = await setup();
     lay(w, "rate", HOUR - 10, 40);                     /* unusual, then a quiet hour */
     for (let h = HOUR - 8; h < HOUR; h++) lay(w, "rate", h, 40);
-    assert.equal(items("admin")[0].screen.from, iso((HOUR - 8) * H));
+    assert.equal(items("admin")[0]?.screen?.from, iso((HOUR - 8) * H));
   }
   {
     const { w, items } = await setup();
     lay(w, "through", HOUR - 3, 1);
     const [it] = items("admin");
+    assert.ok(it, "an item");
     assert.equal(it.id, `FINDING::${KIND}::${iso((HOUR - 3) * H)}`);
     assert.ok(it.detail.includes(word("notice-producers.got_through_paused", { through: "1", through_2: word("notice-producers.sign_recovery") })));
   }
@@ -102,7 +112,8 @@ test("R12: an episode is an unbroken run: an earlier unusual hour before a quiet
     const { w, items } = await setup();
     lay(w, "through", HOUR, 2);
     const [it] = items("admin");
-    assert.equal(it.screen.from, iso(HOUR * H));
+    assert.ok(it, "an item");
+    assert.equal(it.screen?.from, iso(HOUR * H));
     assert.ok(it.detail.includes(word("notice-producers.got_through_paused", { through: "2", through_2: word("notice-producers.sign_ins_recoveries") })));
   }
 });
@@ -110,7 +121,8 @@ test("R12: an episode is an unbroken run: an earlier unusual hour before a quiet
 test("R12: raised once per episode: while it lasts, later reads answer the same key; once a read answers Raised or Ordinary it has ended, and a later episode raises a fresh one", async () => {
   const { w, items } = await setup();
   for (let h = HOUR - 3; h < HOUR; h++) lay(w, "rate", h, 40);
-  const first = items("admin")[0].id;
+  const first = items("admin")[0]?.id;
+  assert.ok(first, "an item");
   lay(w, "rate", HOUR, 40);
   assert.deepEqual(items("admin", NOW + H).map((i) => i.id), [first], "an hour on, the same episode");
   lay(w, "rate", HOUR + 1, 40);
@@ -122,14 +134,14 @@ test("R12: raised once per episode: while it lasts, later reads answer the same 
   lay(w, "rate", HOUR + 4, 40);
   const later = items("admin", NOW + 5 * H);
   assert.deepEqual(later.map((i) => i.id), [`FINDING::${KIND}::${iso((HOUR + 4) * H)}`]);
-  assert.notEqual(later[0].id, first);
+  assert.notEqual(later[0]?.id, first);
 });
 
 test("R12: an episode longer than one securityMap read is read back hour by hour across reads; one reaching the days kept starts at the first hour kept", async () => {
   {
     const { w, items } = await setup();
     for (let h = HOUR - 100; h < HOUR; h++) lay(w, "rate", h, 40);
-    assert.equal(items("admin")[0].screen.from, iso((HOUR - 100) * H));
+    assert.equal(items("admin")[0]?.screen?.from, iso((HOUR - 100) * H));
   }
   {
     const { w, read } = await setup();
@@ -137,7 +149,7 @@ test("R12: an episode longer than one securityMap read is read back hour by hour
     for (let h = first; h <= HOUR; h += 20) lay(w, "through", h, 1);
     const r = at(NOW, () => read("admin", { now: NOW }));
     const [it] = ofKind(r, KIND);
-    assert.equal(it.screen.from, iso(first * H));
+    assert.equal(it?.screen?.from, iso(first * H));
     assert.deepEqual(r.facts.security_level, { days: SECURITY_DAYS, truncated: true });
   }
 });
@@ -146,6 +158,7 @@ test("R12: its detail is one plain sentence: the level is High, since when, whet
   const { w, items } = await setup();
   for (let h = HOUR - 2; h < HOUR; h++) { lay(w, "signin", h, 30, "NZ"); lay(w, "rate", h, 30, "FR"); }
   const [it] = items("admin");
+  assert.ok(it, "an item");
   /* the sentence's parts are words; the sentence itself is held by the design stream's words (none given yet, so it is not copied here) */
   assert.ok(it.detail.includes(moment((HOUR - 2) * H)) && it.detail.includes(word("notice-producers.nothing_got_through")), "the instant and the count, in words");
   const words = [it.summary, it.detail].join(" ");
@@ -159,6 +172,7 @@ test("R12 R20: the security-level item keeps its plain sentence: words.json hold
   const { w, items } = await setup();
   for (let h = HOUR - 2; h < HOUR; h++) { lay(w, "signin", h, 30, "NZ"); lay(w, "rate", h, 30, "FR"); }
   const [it] = items("admin");
+  assert.ok(it, "an item");
   assert.equal("summary_key" in it, false);
   assert.equal("detail_key" in it, false);
   const { WORDS } = await import("../ai-use/fixture.mjs");
@@ -200,15 +214,16 @@ test("R12: a securityLevel or securityMap that throws or does not answer contrib
 
 test("R25 (T51; DEC-299, DEC-333, DEC-335) the security item's instant is a plain date and time in the team's zone: an episode starting 2026-10-16T16:00:00Z for a team in the Pacific zone reads 9:00 AM; with no zone the UTC reading and UTC; control: id and screen.from stay ISO, and a second read in the episode keeps the id", async () => {
   const START = Date.parse("2026-10-16T16:00:00Z"), NOW_R25 = Date.parse("2026-10-17T12:30:00Z");
-  const episode = async (over) => {
+  const episode = async (/** @type {NoticeProducersDeps} */ over) => {
     const { w, items } = await setup(over);
     lay(w, "rate", START / H - 1, 3);                  /* not unusual: the hour before the episode */
     for (let h = START / H; h < NOW_R25 / H; h++) lay(w, "rate", h, 40);
-    return { items: (member) => items(member, NOW_R25) };
+    return { items: (/** @type {string} */ member) => items(member, NOW_R25) };
   };
   const PACIFIC = () => ({ time_zone: { value: "America/Los_Angeles" } });
   const pac = await episode({ view: PACIFIC });
   const [it] = pac.items("admin");
+  assert.ok(it, "an item");
   const date = word("date.daymonthyear", { day: "16", month: word("date.month.october"), year: "2026" });
   const time = word("time.clock", { hour: "9", minute: "00", ampm: word("time.am") });
   assert.ok(it.detail.includes(`since ${word("time.at", { date, time })}, `), "the Pacific reading, 9:00 AM");
@@ -216,10 +231,11 @@ test("R25 (T51; DEC-299, DEC-333, DEC-335) the security item's instant is a plai
   /* control: the same episode with no zone held reads the UTC reading (4:00 PM), with UTC after it */
   const none = await episode({});
   const [utc] = none.items("admin");
+  assert.ok(utc, "an item");
   assert.ok(utc.detail.includes(`since ${moment(START)}, `), "no zone: the UTC reading and UTC");
   assert.ok(utc.detail.includes(word("time.clock", { hour: "4", minute: "00", ampm: word("time.pm") })), "4:00 PM in UTC");
   /* the identifiers keep the ISO instant, and a second read in the episode answers the same id */
   assert.equal(it.id, `FINDING::${KIND}::2026-10-16T16:00:00Z`);
-  assert.equal(it.screen.from, "2026-10-16T16:00:00Z");
-  assert.equal(pac.items("admin")[0].id, it.id);
+  assert.equal(it.screen?.from, "2026-10-16T16:00:00Z");
+  assert.equal(pac.items("admin")[0]?.id, it.id);
 });

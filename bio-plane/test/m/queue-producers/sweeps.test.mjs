@@ -4,14 +4,26 @@
    handed. `link-sweep.sweepConditions` and `network-notices.noticesOf` are fakes in their requirements' shapes. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { world, byId, NOW, iso, said } from "./world.mjs";
+import { world, byId, providers, NOW, iso, said } from "./world.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 import { corpusExportOf, EXPORT_LOG_LIMIT_DEFAULT } from "../../../src/corpus-export/index.mjs";
 import { QueueProducers } from "../../../src/queue-producers/index.mjs";
 
+/** @import { LimitArgs } from "./world.mjs" */
+/** @import { JsonValue, JsonRecord, QueueItem } from "../../../src/queue-producers/index.mjs" */
+
+/** A member read as a record; the test fails when it is not one. @param {JsonValue | undefined} v @param {string} what @returns {JsonRecord} */
+const rec = (v, what) => {
+  if (typeof v !== "object" || v === null || Array.isArray(v) || v instanceof Uint8Array || v instanceof ArrayBuffer) assert.fail(what);
+  return v;
+};
+/** The item by id; the test fails when there is none. @param {{ [id: string]: QueueItem | undefined }} m @param {string} id @returns {QueueItem} */
+const item = (m, id) => { const it = m[id]; if (!it) assert.fail(id); return it; };
+
 const DAY = 86400000;
 const SWEEP_KINDS = ["sweep-held-backlog", "sweep-yield-anomaly", "sweep-seed-unreachable", "sweep-redirect-out-of-scope", "sweep-silent"];
 
+/** @param {string} sweep @param {string} [at] */
 const allFive = (sweep, at = iso(NOW - 3 * DAY)) => [
   { sweep, kind: "sweep-held-backlog", since: at, detail: { backlog: 40, limit: 40 } },
   { sweep, kind: "sweep-yield-anomaly", since: at, detail: { filed: 30, median: 3 } },
@@ -19,6 +31,7 @@ const allFive = (sweep, at = iso(NOW - 3 * DAY)) => [
   { sweep, kind: "sweep-redirect-out-of-scope", since: at, detail: { redirects: [{ address: "https://x.example/a", target: "https://y.example/b" }] } },
   { sweep, kind: "sweep-silent", since: iso(NOW - 10 * DAY), detail: { runs: 4 } }];
 
+/** @param {string} id @param {string} status @param {JsonRecord} [extra] */
 const notice = (id, status, extra = {}) => ({ notice: id, status, opened_at: "2026-05-01T10:00:00Z", revisions: [],
   attestations: [{ kind: "posted", as_of: "2026-05-01", published_at: "2026-05-01T10:00:00Z", json: { activity: { level: "Active" } } }],
   level: null, next_monthly: status === "open" ? "2026-10-01" : null, lapse_date: null, missed_monthlies: [], ...extra });
@@ -47,16 +60,17 @@ test("R8 (K1850; machinery-producers R4, R5): feedItems answers the sweep and no
     assert.doesNotMatch(`${it.summary} ${it.detail}`, /\b(obligation|condition)s?\b/i, `${id}: R24's words`);
   }
   /* the sweep's homes: its project at depth 0 and the walk from its bundle (queue R7) */
-  assert.deepEqual(m["CONDITION::sweep-silent::GATH-1#agendas"].case.ancestors.map((a) => [a.id, a.depth]), [["INQ-1", 1], ["PRJ-1", 0]]);
+  assert.deepEqual(item(m, "CONDITION::sweep-silent::GATH-1#agendas").case.ancestors.map((a) => [a.id, a.depth]), [["INQ-1", 1], ["PRJ-1", 0]]);
   assert.ok(w.asked.homes.some((s) => s.length === 1 && s[0] === "GATH-1"), "the walk asked from the sweep's bundle");
   assert.ok(w.asked.options.some((s) => s.length === 1 && s[0] === "GATH-1"));
-  assert.deepEqual(m["CONDITION::notice-attestation-missed::WO-1"].options, [{ id: "opt", on: ["PRJ-1"] }]);
+  assert.deepEqual(item(m, "CONDITION::notice-attestation-missed::WO-1").options, [{ id: "opt", on: ["PRJ-1"] }]);
   /* without the walk, nothing is given a home it was not handed */
   const bare = w.read("olga", "member:olga", { homes: false, options: false });
-  for (const it of bare.items) assert.deepEqual(it.case.ancestors.filter((a) => a.depth > 0), [], it.id);
+  for (const it of bare.items) assert.deepEqual(it.case.ancestors.filter((a) => (a.depth ?? 0) > 0), [], it.id);
 });
 
 test("N483 (R2): export-performed reads corpus-export's log through its own dep, its default bound corpus-export's, and nothing of publication's", () => {
+  /** @type {LimitArgs | null} */
   let asked = null;
   const w = world({ corpusExport: { exportLog: (a) => { asked = a; return { ok: true, limit: a.limit, truncated: true,
     exports: [{ seq: 7, at: iso(NOW - 60000), scope: "working-corpus", bundles: 2, files: 3, note: "hand-off" }] }; } },
@@ -65,7 +79,10 @@ test("N483 (R2): export-performed reads corpus-export's log through its own dep,
   const it = byId(w.read("ada"))["FINDING::export-performed::7"];
   assert.deepEqual(asked, { limit: EXPORT_LOG_LIMIT_DEFAULT }, "corpus-export's own default bound (its R2: 200)");
   assert.equal(EXPORT_LOG_LIMIT_DEFAULT, 200);
-  assert.deepEqual([it.basis.seq, it.basis.bounds.limit, it.basis.bounds.truncated, it.age.ms], [7, 200, true, 60000]);
+  assert.ok(it, "FINDING::export-performed::7");
+  const bounds = rec(it.basis.bounds, "its basis's bounds");
+  if (it.age.state !== "determined") assert.fail("aged from the export");
+  assert.deepEqual([it.basis.seq, bounds.limit, bounds.truncated, it.age.ms], [7, 200, true, 60000]);
   assert.equal(it.detail, [said("queue.export-performed.detail", { scope: "" }), word("queue.export-performed.detail.note", { note: "hand-off" })].join(" "),
     "R43: the note is its own sentence, and {scope} (a bare code corpus-export states) is left empty");
 });
@@ -76,11 +93,12 @@ test("N483 (R2): handed no export-log dep, the producers read the host's one cor
   const { corpusExport, ...rest } = w.fakes;
   void corpusExport;
   const p = new QueueProducers({ host: w.host, storage: w.host.storage,
-    deps: { record: w.record, membership: w.membership, credentials: w.credentials, ...rest } });
+    deps: { record: w.record, membership: w.membership, credentials: w.credentials, ...providers(rest) } });
   const ce = corpusExportOf(w.host, { record: w.record });
   ce.exportManifest({ note: "the drill" });
   const [row] = ce.exportLog({}).exports;
-  const feed = (member) => p.feedItems({ member, viewer: `member:${member}`, now: NOW });
+  assert.ok(row, "the export it logged");
+  const feed = (/** @type {string} */ member) => p.feedItems({ member, viewer: `member:${member}`, now: NOW });
   const it = byId(feed("ada"))[`FINDING::export-performed::${row.seq}`];
   assert.ok(it, "the logged export reaches the administrator through corpus-export's own instance");
   assert.equal(it.basis.note, "the drill");

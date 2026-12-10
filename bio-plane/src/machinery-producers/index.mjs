@@ -39,10 +39,397 @@ import { word, localize } from "../setup-words/index.mjs";
 import { runPrincipalOf } from "../run-rules/index.mjs";
 import { networkNoticesOf } from "../network-notices/index.mjs";
 
+/** @import { RecordContext, SqlHandle, Row, JsonValue, AuthorEntry, BundleInfo } from "../record-core/index.mjs" */
+/** @import { StoreContext, Participation, SqlValue as MemberValue } from "../membership/index.mjs" */
+/** @import { GovernorContext, GovernorRow } from "../host-governor/index.mjs" */
+/** @import { Storage as ProvenanceStorage, Home, RegisteredRow } from "../provenance/index.mjs" */
+/** @import { CaptureRequestsHost, RequestView, Attributed } from "../capture-requests/index.mjs" */
+/** @import { MonitoringHost, ArchiveEligibleRead, MonitoringRead, Fields } from "../monitoring/index.mjs" */
+/** @import { LinkSweepHost } from "../link-sweep/index.mjs" */
+/** @import { ActionsHost, ActionsView } from "../actions/index.mjs" */
+/** @import { NoticesHost, MemberNotices, MemberNotice, MemberAttestation, NoticeRefusal, RequiredRefusal } from "../network-notices/index.mjs" */
+
+/* ------------------------------------------------------------------ the kinds this module takes and hands back */
+
+/**
+ * The Durable Object's state `machineryProducersOf` is handed: the state each provider this module reaches through its
+ * factory on the same state takes (record-core, membership, host-governor, provenance, capture-requests, monitoring,
+ * link-sweep, actions, network-notices), whose storage holds the SQL handle this module's statements run on.
+ * @typedef {RecordContext & StoreContext & GovernorContext & {readonly storage: ProvenanceStorage} & CaptureRequestsHost
+ *           & MonitoringHost & LinkSweepHost & ActionsHost & NoticesHost
+ *           & {readonly storage: MachineryProducersStorage}} MachineryProducersHost
+ */
+/** The storage this module's statements run on: its SQL handle, as record-core states one.
+ *  @typedef {{readonly sql: SqlHandle}} MachineryProducersStorage */
+/** A storage handed in bare, in place of the state that holds it (it holds no `storage` of its own).
+ *  @typedef {{readonly sql: SqlHandle, readonly storage?: undefined}} MachineryProducersBareStorage */
+/** Who reads: the control plane's stamp (`member:<id>`, `class:<cls>`, `admin`), as membership's gate reads it; null is
+ *  no one. @typedef {string | null} Viewer */
+
+/** record-core, as this module asks it: a setting (R10's zone), the manifest by author (its R53) and a bundle's head
+ *  (its R34).
+ * @typedef {Object} RecordDep
+ * @property {(name: string, options?: unknown) => JsonValue | Readonly<{unreadable: true}>} getSetting
+ * @property {(args: {authorPrefix: string, after: string, limit: number}) => {bundles: {bundleId: string, latest: AuthorEntry | null, firstOther: AuthorEntry | null}[], cursor: string | null}} manifestByAuthor
+ * @property {(bundleId: string) => BundleInfo | null} bundleInfo
+ */
+/** membership, as this module asks it: one id in sight (R80), the founder's and a member's handle (R144), a project's
+ *  owners (R65), a member's participation (R74) and the active administrators (R86).
+ * @typedef {Object} MembershipDep
+ * @property {(bundleId: string, viewer: Viewer) => boolean} inSight
+ * @property {() => string | null} founderHandle
+ * @property {(memberId: string) => {readonly handle: string | null} | null} memberFacts
+ * @property {(projectId: string) => (MemberValue | undefined)[]} projectOwners
+ * @property {(projectId: string, memberId: string) => Participation | null} participation
+ * @property {() => string[]} activeAdmins
+ */
+/** host-governor, as this module asks it: the hosts held at an instant (its R14).
+ * @typedef {{governorHolding: (query: {now: number}) => GovernorRow[]}} GovernorDep */
+/** provenance, as this module asks it: a capture's home (its R4) and the wholes registered under a bundle (its R73).
+ * @typedef {{homeOf: (captureSha: string) => Home | null, registeredFor: (bundleId: string) => RegisteredRow[]}} ProvenanceDep */
+/**
+ * capture R46's live session, as this module reads it: capture states no kind for it yet, so this is what its
+ * requirements publish. `state` is the session's ledger state as capture parsed it, null when it did not parse.
+ * @typedef {Object} LiveCaptureSession
+ * @property {string} session
+ * @property {string} locator
+ * @property {string} primarySha
+ * @property {string} created
+ * @property {string} updated
+ * @property {string} expires
+ * @property {number} ticks
+ * @property {unknown} state
+ */
+/** capture, as this module asks it: the live sessions at an instant (its R46).
+ * @typedef {{liveCaptureSessions: (now: string) => LiveCaptureSession[]}} CaptureDep */
+/** capture-requests, as this module asks it: the completed requests and the renders held (its R26), each page the
+ *  viewer's, of which this module reads the requests.
+ * @typedef {{completed: (page: {viewer: Viewer}) => {requests: RequestView[]}, rendersHeld: (page: {viewer: Viewer}) => {requests: RequestView[]}}} CaptureRequestsDep */
+/** monitoring, as this module asks it: what the next archive tick would find eligible (its R47) and the plan as the
+ *  viewer reads it (its R32).
+ * @typedef {{archiveEligible: (now: number) => ArchiveEligibleRead, monitoring: (args: {viewer: Viewer, now: number}) => MonitoringRead}} MonitoringDep */
+/** link-sweep, as this module asks it: the conditions that need a member's look (its R11). The kind of a condition is
+ *  not yet in link-sweep's interface files, so what the read answers is read here field by field.
+ * @typedef {{sweepConditions: (args: {viewer: Viewer, now: number}) => {readonly ok?: unknown, readonly conditions?: unknown}}} LinkSweepDep */
+/** R4: one condition `sweepConditions` answers, each field of no stated kind until checked where it is read.
+ * @typedef {{readonly sweep?: unknown, readonly kind?: unknown, readonly since?: unknown, readonly detail?: unknown}} SweepConditionRead */
+/** actions, as this module asks it: the place whose zone R10 reads (its R12).
+ * @typedef {{place: () => ActionsView | null | undefined}} ActionsDep */
+/** network-notices, as this module asks it: a project's notices as the viewer reads them (its R22).
+ * @typedef {{noticesOf: (args: {project: string, viewer: Viewer}) => MemberNotices | NoticeRefusal | RequiredRefusal}} NetworkNoticesDep */
+/** R12: `instance-setup`'s notice read (its R89), handed in by the plane's composition: what it answers is read here as
+ *  a value of no stated kind and checked field by field. @typedef {() => unknown} UpdateNoticeRead */
+
+/**
+ * What `machineryProducersOf` is handed beside the state: each provider this module reaches (Uses), else that
+ * provider's instance on the same state, reached when first asked; and the notice read (R12), never reached by default.
+ * A test passes its own.
+ * @typedef {Object} MachineryProducersDeps
+ * @property {RecordDep} [record]
+ * @property {MembershipDep} [membership]
+ * @property {GovernorDep} [governor]
+ * @property {ProvenanceDep} [provenance]
+ * @property {CaptureDep} [capture]
+ * @property {CaptureRequestsDep} [captureRequests]
+ * @property {MonitoringDep} [monitoring]
+ * @property {LinkSweepDep} [linkSweep]
+ * @property {ActionsDep} [actions]
+ * @property {NetworkNoticesDep} [networkNotices]
+ * @property {UpdateNoticeRead} [updateNotice]
+ */
+/**
+ * What the constructor is handed: the state, its storage, and the providers given (none is none given).
+ * @typedef {Object} MachineryProducersInit
+ * @property {MachineryProducersHost} host
+ * @property {MachineryProducersStorage} storage
+ * @property {MachineryProducersDeps | null} [deps]
+ */
+
+/** The subjects a walk or an option read is asked about: bundle ids, a request's target null when it has none.
+ *  @typedef {readonly (string | null)[]} SubjectIds */
+/** One home of an item (queue R7): a case or an ancestor above it, at its depth; a case this module names itself also
+ *  carries its title, state and whether that state is terminal.
+ * @typedef {Object} HomeAncestor
+ * @property {string} id
+ * @property {string} type
+ * @property {number} depth
+ * @property {string | null} [title]
+ * @property {string | null} [state]
+ * @property {boolean | null} [terminal]
+ */
+/** An item's home set (queue R7, the `case`): whether the walk is determined, whether the item is ungrouped, why not,
+ *  the depth bound, and the homes.
+ * @typedef {Object} HomeSet
+ * @property {string} state `determined` or `undetermined`
+ * @property {boolean} ungrouped
+ * @property {readonly string[]} reasons
+ * @property {number | null} depth_bound
+ * @property {readonly HomeAncestor[]} ancestors
+ */
+/** An act on an item: queue's options (its R12), or the act that answers a notice (R5).
+ * @typedef {{readonly id: string, readonly label?: string, readonly weight?: string}} ItemOption */
+/** queue's R7 walk, as `queue-producers` hands it in (R1). @typedef {(subjectIds: SubjectIds) => HomeSet} HomesOf */
+/** queue's R12 options, as `queue-producers` hands them in (R1); none answered is none.
+ *  @typedef {(subjectIds: SubjectIds) => readonly ItemOption[] | null | undefined} OptionsOf */
+
+/**
+ * `conditionItems`' argument (R1): the member and viewer read for, the read's instant (ms since the epoch, or its text;
+ * absent, null or empty is the clock), and queue's walk and options, each absent or null when none is handed.
+ * @typedef {Object} ConditionItemsArgs
+ * @property {string | null} [member]
+ * @property {Viewer} [viewer]
+ * @property {number | string | null} [now]
+ * @property {HomesOf | null | undefined} [homesOf]
+ * @property {OptionsOf | null | undefined} [optionsOf]
+ */
+/** `conditionItems`' answer (R1, R12): the items, and, when the notice read failed, the facts naming `update-ready`.
+ *  @typedef {{items: MachineryItem[]} | {items: MachineryItem[], facts: {failed: string[]}}} ConditionItemsAnswer */
+
+/** An item's age: determined, since an instant (with the whole local days, R10, where they are counted: null when
+ *  unknown), or undetermined and why. @typedef {{state: "determined", since: string, ms: number}
+ *    | {state: "determined", since: string, ms: number, days: number | null}
+ *    | {state: "undetermined", reason: string, detail: string}} ItemAge */
+/** R3: the grade note of one capture an item names. @typedef {{capture_sha: string, note: string}} GradeNote */
+/**
+ * What every CONDITION item carries beside its kind, subject and basis (queue-producers' item contract): its id, its
+ * home set (`case`), its words, its age, no assignee, and its options.
+ * @typedef {Object} ConditionHead
+ * @property {string} id
+ * @property {"CONDITION"} class
+ * @property {HomeSet} case
+ * @property {string} summary
+ * @property {string} detail
+ * @property {ItemAge} age
+ * @property {null} assignee
+ * @property {null} assignee_role
+ * @property {readonly ItemOption[]} options
+ */
+/** R2: `governor-holding-host`, about a host and the documents captured from it.
+ * @typedef {ConditionHead & {kind: "governor-holding-host", subject: {kind: "host", id: null, host: string, bundles: string[]},
+ *   basis: GovernorBasis}} GovernorHoldingItem */
+/**
+ * @typedef {Object} GovernorBasis the governor's row (host-governor R13, R14)
+ * @property {"host_governor"} source
+ * @property {string} host
+ * @property {number} cooloff_until
+ * @property {number} retry_in_ms
+ * @property {number} refusals
+ * @property {number | null} last_refusal_status
+ * @property {number | null} last_refusal_at
+ * @property {number | null} appetite_per_min
+ * @property {number} granted
+ * @property {number} refused_total
+ * @property {string} detail
+ */
+/** R2: `partial-capture-outstanding`, about the bundle the capture's bytes were registered under, else the capture.
+ * @typedef {ConditionHead & {kind: "partial-capture-outstanding",
+ *   subject: {kind: "bundle", id: string, capture_sha: string, locator: string} | {kind: "capture", id: null, capture_sha: string, locator: string},
+ *   basis: PartialCaptureBasis}} PartialCaptureItem */
+/**
+ * @typedef {Object} PartialCaptureBasis the capture session's row (capture R46)
+ * @property {"capture_sessions"} source
+ * @property {string} session
+ * @property {string} locator
+ * @property {string} primary_sha
+ * @property {string | null} bundle_id
+ * @property {number} ticks
+ * @property {string} created
+ * @property {string} updated
+ * @property {string} expires
+ * @property {number | null} outstanding
+ * @property {number | null} discovered
+ * @property {number | null} spent
+ * @property {boolean} state_readable
+ * @property {string} detail
+ */
+/** R2, R3, R13: `capture-completed-unattended` from the manifest, about the bundle a machine finished.
+ * @typedef {ConditionHead & {kind: "capture-completed-unattended", subject: {kind: "bundle", id: string},
+ *   basis: ManifestBasis}} UnattendedCaptureItem */
+/**
+ * @typedef {Object} ManifestBasis the latest, machine-written entry and the earliest by a person (record-core R53)
+ * @property {"manifest"} source
+ * @property {string} bundle_id
+ * @property {string | null} completed_by
+ * @property {string} completed_snap_key
+ * @property {string} completed_created
+ * @property {string} completed_kind
+ * @property {string | null} writer
+ * @property {string | null} operation
+ * @property {string | null} started_by
+ * @property {string} started_snap_key
+ * @property {string} started_created
+ * @property {GradeNote[]} grade_notes
+ * @property {string} detail
+ */
+/** R2, R3, R15: `capture-completed-unattended` from a completed capture request, about the request.
+ * @typedef {ConditionHead & {kind: "capture-completed-unattended", subject: {kind: "capture_request", id: string},
+ *   basis: RequestBasis}} RequestedCaptureItem */
+/**
+ * @typedef {Object} RequestBasis the request as capture-requests reads it (its R24, R26), with its attribution (R10)
+ * @property {"capture_requests"} source
+ * @property {string} request
+ * @property {string | null} run
+ * @property {string | null} inquiry
+ * @property {string} address
+ * @property {string} host
+ * @property {string} purpose
+ * @property {string} ua_mode
+ * @property {string | null} capture_sha
+ * @property {string | null} captured_at
+ * @property {GradeNote[]} grade_notes
+ * @property {Attributed} attribution
+ * @property {string} detail
+ */
+/** R2: `render-deferred`, about a render request held or expired.
+ * @typedef {ConditionHead & {kind: "render-deferred", subject: {kind: "capture_request", id: string},
+ *   basis: RenderBasis}} RenderDeferredItem */
+/**
+ * @typedef {Object} RenderBasis the request as capture-requests reads it (its R26), with its code's row (its R25)
+ * @property {"capture_requests"} source
+ * @property {string} request
+ * @property {string | null} run
+ * @property {string | null} inquiry
+ * @property {string} address
+ * @property {string} host
+ * @property {{state: "expired" | "deferred", content: "undetermined"}} render
+ * @property {string | null} code
+ * @property {string | null} check
+ * @property {string | null} translation
+ * @property {number} attempts
+ * @property {string} expires
+ * @property {string} updated
+ * @property {string | null} plane_detail
+ * @property {string} detail
+ */
+/** R2: `archive-fallback-eligible`, about an address and the documents captured at it. Its basis also carries the
+ *  daemon's pause as monitoring reads it, whose kind is not in monitoring's interface files and is left unstated here.
+ * @typedef {ConditionHead & {kind: "archive-fallback-eligible", subject: {kind: "address", id: null, address: string, bundles: string[]},
+ *   basis: ArchiveFallbackBasis}} ArchiveFallbackItem */
+/** The address as `monitoring.archiveEligible` answers it (its R47), with capture's answer on its reachability.
+ * @typedef {{source: "monitoring.archiveEligible", address: string, readonly reachability: Fields | null,
+ *   bound: {limit: number | null, truncated: boolean}, detail: string}} ArchiveFallbackBasis */
+/** R2: `monitoring-recheck-due`, about a monitored document and its address.
+ * @typedef {ConditionHead & {kind: "monitoring-recheck-due", subject: {kind: "address", id: string, address: string | null},
+ *   basis: RecheckBasis}} RecheckDueItem */
+/**
+ * @typedef {Object} RecheckBasis the plan's row as `monitoring({viewer})` answers it (its R16, R32)
+ * @property {"monitoring"} source
+ * @property {string} state
+ * @property {string} bundle
+ * @property {string | null} address
+ * @property {string | null} frequency
+ * @property {string | null} due_at
+ * @property {number | null} interval_ms
+ * @property {string | null} reason
+ * @property {boolean} truncated
+ * @property {string} detail
+ */
+/** R4: `sweep-*`, about the sweep's bundle in its project. Its basis also carries the condition's `since` and `detail`
+ *  as link-sweep answers them, whose kinds are not in link-sweep's interface files and are left unstated here.
+ * @typedef {ConditionHead & {kind: SweepKind, subject: {kind: "bundle", id: string, sweep: string, sweep_id: string, project: string},
+ *   basis: SweepBasis}} SweepItem */
+/** R4: the five kinds `link-sweep.sweepConditions` answers (its R11), as link-sweep's `SWEEP_CONDITION_KINDS` lists them:
+ *  a copy, since link-sweep states that list as text of no kind of its own.
+ *  @copyof link-sweep:SWEEP_CONDITION_KINDS
+ *  @typedef {"sweep-held-backlog" | "sweep-yield-anomaly" | "sweep-seed-unreachable" | "sweep-redirect-out-of-scope" | "sweep-silent"} SweepKind */
+/**
+ * @typedef {Object} SweepBasis the condition as `link-sweep.sweepConditions` answers it (its R11)
+ * @property {"link-sweep.sweepConditions"} source
+ * @property {string} sweep
+ * @property {string} bundle
+ * @property {string} sweep_id
+ * @property {string} project
+ * @property {SweepKind} kind
+ * @property {"project_members_who_see_the_bundle"} recipients_rule
+ * @property {string} detail
+ */
+/** R5: `notice-*`, about a working-on notice, to its project's owners. A lapse's basis also carries the notice's level as
+ *  network-notices reads it, whose kind is not stated by name and is left unstated here.
+ * @typedef {ConditionHead & {kind: "notice-attestation-missed" | "notice-lapse-near" | "notice-project-closed",
+ *   subject: {kind: "notice", id: string, project: string, status: string}, basis: NoticeBasis,
+ *   recipients: (MemberValue | undefined)[]}} NoticeItem */
+/**
+ * The notice as `network-notices.noticesOf` answers it (its R22), with the facts of its kind: a missed monthly's, a lapse's
+ * or a closing's.
+ * @typedef {NoticeBasisHead & (NoticeMissedFacts | NoticeLapseFacts | NoticeClosedFacts)} NoticeBasis
+ */
+/**
+ * @typedef {Object} NoticeBasisHead
+ * @property {"network-notices.noticesOf"} source
+ * @property {string} notice
+ * @property {string} project
+ * @property {string} status
+ * @property {"project_owners"} recipients_rule
+ * @property {string | null} zone
+ * @property {{projects_bound: number, projects_truncated: boolean}} bound
+ * @property {string} detail
+ */
+/** @typedef {{month: string, missed_at: string | null, missed: number}} NoticeMissedFacts */
+/** @typedef {{lapse_date: string, window_days: number}} NoticeLapseFacts */
+/** @typedef {{closed_at: string | null, window_days: number}} NoticeClosedFacts */
+/**
+ * R11: `update-ready`, the administrators' to-do for a release ready to install.
+ * @typedef {Object} UpdateReadyItem
+ * @property {string} id
+ * @property {"OBLIGATION"} class
+ * @property {"update-ready"} kind
+ * @property {HomeSet} case
+ * @property {{kind: "release", id: null, version: string}} subject
+ * @property {string} summary
+ * @property {{version: string, date: string, security: boolean}} detail
+ * @property {UpdateBasis} basis
+ * @property {ItemAge} age
+ * @property {null} assignee
+ * @property {"admin"} assignee_role
+ * @property {string[]} recipients
+ * @property {readonly ItemOption[]} options
+ */
+/**
+ * @typedef {Object} UpdateBasis the notice read's ready release and running version (instance-setup R89)
+ * @property {"instance-setup.updateNoticeState"} source
+ * @property {string} version
+ * @property {string} date
+ * @property {boolean} security
+ * @property {string} found_at
+ * @property {string} running
+ * @property {string} detail
+ */
+/**
+ * One item `conditionItems` answers. Each part is told apart by its own mark: `basis.source` (the two read from
+ * capture-requests, a completed request's and a held render's, by `kind`), `subject.kind` and `age.state`. Every kind
+ * but a sweep's is written out, so `kind` tells the items apart too; a sweep item's `kind` is link-sweep's, a text.
+ * @typedef {GovernorHoldingItem | PartialCaptureItem | UnattendedCaptureItem | RequestedCaptureItem | RenderDeferredItem
+ *   | ArchiveFallbackItem | RecheckDueItem | SweepItem | NoticeItem | UpdateReadyItem} MachineryItem
+ */
+
+/** R5: a notice item's kind. @typedef {"notice-attestation-missed" | "notice-lapse-near" | "notice-project-closed"} NoticeKind */
+/** R5: what a notice item is built from beside its kind and notice: its age's start, its words, its kind's facts and
+ *  its options. @typedef {{since: string | null, summary: string, detail: string,
+ *    facts: NoticeMissedFacts | NoticeLapseFacts | NoticeClosedFacts, options: readonly ItemOption[]}} NoticeParts */
+
+/* The notice read (R12) as this module decodes it, each field of no stated kind until checked where it is read. */
+/** @typedef {{readonly running?: unknown, readonly ready?: unknown, readonly decisions?: unknown}} NoticeStateRead */
+/** @typedef {{readonly version?: unknown}} RunningRead */
+/** @typedef {{readonly version?: unknown, readonly date?: unknown, readonly found_at?: unknown, readonly security?: unknown,
+ *             readonly decision?: unknown}} ReadyRead */
+/** @typedef {{readonly kind?: unknown, readonly version?: unknown, readonly at?: unknown, readonly until?: unknown}} DecisionRead */
+
+/** A list, its members of no stated kind until each is read. @typedef {readonly unknown[]} UnreadList */
+/** @param {unknown} v @returns {v is UnreadList} */
+const isList = (v) => Array.isArray(v);
+/** R4: whether `k` is one of the kinds link-sweep lists (its `SWEEP_CONDITION_KINDS`).
+ *  @param {string} k @returns {k is SweepKind} */
+const isSweepKind = (k) => MachineryProducers.SWEEP_CONDITION_KINDS.includes(k);
+
+/** `o`, frozen as `Object.freeze` freezes it, answered as the value it is. @template {object} T @param {T} o @returns {T} */
+function frozen(o) { Object.freeze(o); return o; }
+
 /* The walk queue passes in answers this shape; with none passed, an item is ungrouped rather than given a home. */
-const UNGROUPED = Object.freeze({ state: "determined", ungrouped: true, reasons: [], depth_bound: null, ancestors: [] });
+/** @type {HomeSet} */
+const UNGROUPED = frozen({ state: "determined", ungrouped: true, reasons: [], depth_bound: null, ancestors: [] });
 
 /* A wait as a member reads it (T51 A-04): whole seconds, rounded up, in minutes and seconds; never milliseconds. */
+/** @param {number} ms @returns {string} */
 function waitInWords(ms) {
   const secs = Math.ceil(ms / 1000);
   const m = Math.floor(secs / 60);
@@ -54,41 +441,66 @@ function waitInWords(ms) {
 }
 
 export class MachineryProducers {
-  #host; #deps;
+  /** @type {MachineryProducersHost} */
+  #host;
+  /** @type {MachineryProducersDeps} */
+  #deps;
   /* The read's two functions (R1), held for one synchronous `conditionItems` call and cleared after it. */
-  #homesFn = null; #optionsFn = null;
+  /** @type {HomesOf | null} */
+  #homesFn = null;
+  /** @type {OptionsOf | null} */
+  #optionsFn = null;
   /* R10: the instance's zone, read once per `conditionItems` call (undefined until asked) and cleared after it. */
+  /** @type {string | null | undefined} */
   #zone = undefined;
-  constructor({ host, storage, deps = {} } = {}) {
+  /** @param {MachineryProducersInit} [init] what every caller hands (`machineryProducersOf`, the tests). The `= {}` default is
+   *  kept as it was, so no argument still fails at reading `storage.sql`; its cast is a listed place (R16). */
+  constructor({ host, storage, deps = {} } = /** @type {MachineryProducersInit} */ ({})) {
     this.#host = host;
+    /** @type {SqlHandle} the storage's SQL handle, which this module's statements run on */
     this.sql = storage.sql;
     this.#deps = deps || {};
   }
 
-  /* ------------------------------------------------------------------ the providers (Uses), reached lazily */
-  #dep(name, make) {
-    if (!(name in this.#deps) || this.#deps[name] === undefined) this.#deps[name] = make();
-    return this.#deps[name];
+  /* ------------------------------------------------------------------ the providers (Uses), reached lazily
+     Each is the one given in `deps`, else that provider's instance on the same state, made when first asked and kept
+     in `deps`. */
+  /** @returns {RecordDep} */
+  get #record() { const d = this.#deps; if (d.record === undefined) d.record = recordOf(this.#host); return d.record; }
+  /** @returns {MembershipDep} */
+  get #membership() { const d = this.#deps; if (d.membership === undefined) d.membership = membershipOf(this.#host); return d.membership; }
+  /** @returns {GovernorDep} */
+  get #governor() { const d = this.#deps; if (d.governor === undefined) d.governor = governorOf(this.#host); return d.governor; }
+  /** @returns {ProvenanceDep} */
+  get #provenance() { const d = this.#deps; if (d.provenance === undefined) d.provenance = provenanceOf(this.#host); return d.provenance; }
+  /** @returns {CaptureDep} */
+  get #capture() {
+    const d = this.#deps;
+    if (d.capture === undefined) { /** @type {CaptureDep} capture's instance, of no stated kind yet */ const made = captureOf(this.#host); d.capture = made; return made; }
+    return d.capture;
   }
-  get #record() { return this.#dep("record", () => recordOf(this.#host)); }
-  get #membership() { return this.#dep("membership", () => membershipOf(this.#host)); }
-  get #governor() { return this.#dep("governor", () => governorOf(this.#host)); }
-  get #provenance() { return this.#dep("provenance", () => provenanceOf(this.#host)); }
-  get #capture() { return this.#dep("capture", () => captureOf(this.#host)); }
-  get #captureRequests() { return this.#dep("captureRequests", () => captureRequestsOf(this.#host)); }
-  get #monitoring() { return this.#dep("monitoring", () => monitoringOf(this.#host)); }
-  get #actions() { return this.#dep("actions", () => actionsOf(this.#host)); }
-  get #networkNotices() { return this.#dep("networkNotices", () => networkNoticesOf(this.#host)); }
+  /** @returns {CaptureRequestsDep} */
+  get #captureRequests() { const d = this.#deps; if (d.captureRequests === undefined) d.captureRequests = captureRequestsOf(this.#host); return d.captureRequests; }
+  /** @returns {MonitoringDep} */
+  get #monitoring() { const d = this.#deps; if (d.monitoring === undefined) d.monitoring = monitoringOf(this.#host); return d.monitoring; }
+  /** @returns {ActionsDep} */
+  get #actions() { const d = this.#deps; if (d.actions === undefined) d.actions = actionsOf(this.#host); return d.actions; }
+  /** @returns {NetworkNoticesDep} */
+  get #networkNotices() { const d = this.#deps; if (d.networkNotices === undefined) d.networkNotices = networkNoticesOf(this.#host); return d.networkNotices; }
   /* N506: a sweep's statuses are link-sweep's (its R11), split from monitoring. */
-  get #linkSweep() { return this.#dep("linkSweep", () => linkSweepOf(this.#host)); }
+  /** @returns {LinkSweepDep} */
+  get #linkSweep() { const d = this.#deps; if (d.linkSweep === undefined) d.linkSweep = linkSweepOf(this.#host); return d.linkSweep; }
 
+  /** @param {string} q @param {unknown[]} a @returns {Row[]} */
   #rows(q, ...a) { return [...this.sql.exec(q, ...a)]; }
+  /** @param {string} q @param {unknown[]} a @returns {Row | null | undefined} */
   #one(q, ...a) { const r = this.#rows(q, ...a); return r.length ? r[0] : null; }
 
   /* ------------------------------------------------------------------ the viewer gate (membership R43, R80)
      membership offers the ONE predicate (`viewerPredicate`) and the one-id answer (`inSight`), so this module compiles
      its own gate from the predicate, as queue did. A machine credential (`scope: member`) is not filtered; an absent or
      unrecognised viewer compiles to DENY. */
+  /** @param {string} col @param {Viewer} viewer @returns {{sql: string, args: MemberValue[]}} */
   #bundleGate(col, viewer) {
     if (typeof col !== "string" || !/^[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*$/.test(col))
       throw new Error(`REFUSED: the D-15 bundle gate needs a QUALIFIED column (got ${col}). `
@@ -103,12 +515,14 @@ export class MachineryProducers {
     };
   }
 
-  /** The same question of ONE id, memoised per read: the id when the viewer sees it (membership R80), else null. */
+  /** The same question of ONE id, memoised per read: the id when the viewer sees it (membership R80), else null.
+   *  @param {Viewer} viewer @returns {(id: string | null | undefined) => string | null} */
   #bundleRedactor(viewer) {
     const gate = viewerPredicate(viewer);
     if (gate.scope === "member") return (id) => id ?? null;
     if (gate.scope === "DENY") return (id) => (id ? null : id ?? null);
-    const memo = new Map();
+    /** @type {Map<string, boolean>} */
+    const memo = new Map(/** @type {[string, boolean][]} */ ([]));
     return (id) => {
       if (!id) return id ?? null;
       if (!memo.has(id)) memo.set(id, this.#membership.inSight(id, viewer));
@@ -117,7 +531,9 @@ export class MachineryProducers {
   }
 
   /* queue's R7 walk and R12 options, as this read was handed them (R1). */
+  /** @param {SubjectIds} subjectIds @returns {HomeSet} */
   #homesOf(subjectIds) { return this.#homesFn ? this.#homesFn(subjectIds || []) : { ...UNGROUPED }; }
+  /** @param {SubjectIds} subjectIds @returns {readonly ItemOption[]} */
   #optionsOf(subjectIds) { return this.#optionsFn ? this.#optionsFn(subjectIds || []) || [] : []; }
 
   /* ------------------------------------------------------------------ R10: the local day, through civil-time
@@ -125,9 +541,11 @@ export class MachineryProducers {
      the UTC day; with no zone held, the day and the age are undetermined, stated, never counted on UTC (K1444 (iii)). */
 
   /** The zone `actions` R12 reads (`zoneOf` over `actions.place()`: the active profiles' combined view's `time_zone`),
-   *  held for the length of one read; null when none is held, or when the runtime does not know it. R5's windows. */
+   *  held for the length of one read; null when none is held, or when the runtime does not know it. R5's windows.
+   *  @returns {string | null} */
   #instanceZone() {
     if (this.#zone === undefined) {
+      /** @type {string | null} */
       let z = null;
       try {
         const a = this.#actions, r = this.#record;
@@ -140,13 +558,15 @@ export class MachineryProducers {
     return this.#zone;
   }
 
+  /** @param {unknown} z @returns {string | null} */
   static #knownZone(z) {
     if (typeof z !== "string" || !z.trim()) return null;
     try { return typeof localDay("2000-01-01T00:00:00Z", z.trim()) === "string" ? z.trim() : null; } catch { return null; }
   }
 
   /** The local day of a day or an instant in `zone`: a `YYYY-MM-DD` is already a local day and is answered as it is;
-   *  an instant is read in the zone (civil-time R1). Null when neither, or when the instant needs a zone none holds. */
+   *  an instant is read in the zone (civil-time R1). Null when neither, or when the instant needs a zone none holds.
+   *  @param {string | null} v @param {string | null} zone @returns {string | null} */
   static #localDayOf(v, zone) {
     const raw = typeof v === "string" ? v.trim() : "";
     if (isCalendarDate(raw)) return raw;
@@ -154,33 +574,38 @@ export class MachineryProducers {
     try { const d = localDay(raw, zone); return typeof d === "string" ? d : null; } catch { return null; }
   }
 
-  /** The first instant of a local day (`edge` "start") or the first instant after it ("end") in `zone` (civil-time R7). */
+  /** The first instant of a local day (`edge` "start") or the first instant after it ("end") in `zone` (civil-time R7).
+   *  @param {string} day @param {string | null} zone @param {"start" | "end"} edge @returns {string | null} */
   static #dayEdge(day, zone, edge) {
     if (!zone || !isCalendarDate(day)) return null;
-    try { const r = dayRange(day, day, zone); return r && typeof r[edge] === "string" ? r[edge] : null; } catch { return null; }
+    try { const r = dayRange(day, day, zone); return r && "start" in r && typeof r[edge] === "string" ? r[edge] : null; } catch { return null; }
   }
 
-  /** The local day of the read's instant in `zone`. */
+  /** The local day of the read's instant in `zone`. @param {number} now @param {string | null} zone @returns {string | null} */
   static #today(now, zone) {
     if (!zone) return null;
     try { const d = localDay(stampInstant("second", now), zone); return typeof d === "string" ? d : null; } catch { return null; }
   }
 
-  /** R10: the whole local days from `from` to `to` (civil-time R24's `span`), never fewer than none; null when unknown. */
+  /** R10: the whole local days from `from` to `to` (civil-time R24's `span`), never fewer than none; null when unknown.
+   *  @param {string} from @param {string | null} to @param {string | null} zone @returns {number | null} */
   static #daysBetween(from, to, zone) {
-    if (!zone || !isCalendarDate(from) || !isCalendarDate(to)) return null;
+    if (!zone || !isCalendarDate(from) || to === null || !isCalendarDate(to)) return null;
     if (to < from) return 0;
     try {
       const s = span({ value: from, precision: "day", zone }, { value: to, precision: "day", zone }, { unit: "days" });
-      return s && Number.isFinite(s.min) ? Math.max(0, s.min) : null;
+      return s && "min" in s && Number.isFinite(s.min) ? Math.max(0, s.min) : null;
     } catch { return null; }
   }
 
+  /** @type {string} */
   static ZONE_UNDETERMINED = word("machinery-producers.zone_undetermined");
 
   /** R10: an item's `age` from a day or an instant, counted on local days in `zone`: a day ages from its first local
    *  instant, an instant from itself; `days` the whole local days since. With no zone held it is undetermined
-   *  (`zone_undetermined`); with nothing readable, undetermined for `reason`. */
+   *  (`zone_undetermined`); with nothing readable, undetermined for `reason`.
+   *  @param {string | null} v @param {string | null} zone @param {number} now @param {string} reason @param {string} detail
+   *  @returns {ItemAge} */
   static #localAge(v, zone, now, reason, detail) {
     const raw = typeof v === "string" ? v.trim() : "";
     const day = isCalendarDate(raw);
@@ -190,32 +615,38 @@ export class MachineryProducers {
     const since = day ? MachineryProducers.#dayEdge(raw, zone, "start") : raw;
     const from = MachineryProducers.#localDayOf(raw, zone);
     const sinceMs = since ? Date.parse(since) : NaN;
-    if (!Number.isFinite(sinceMs) || !from) return { state: "undetermined", reason, detail };
+    if (!since || !Number.isFinite(sinceMs) || !from) return { state: "undetermined", reason, detail };
     return { state: "determined", since, ms: Math.max(0, now - sinceMs),
              days: MachineryProducers.#daysBetween(from, MachineryProducers.#today(now, zone), zone) };
   }
 
   /* ------------------------------------------------------------------ the bounds */
-  /** Which object types can BE a case (queue's R7 vocabulary, through normalizeType): an inquiry or a project. */
+  /** Which object types can BE a case (queue's R7 vocabulary, through normalizeType): an inquiry or a project.
+   *  @type {string[]} */
   static QUEUE_CASE_TYPES = ["inquiry", "project"];
-  /** How many subject bundles one item names (queue-producers R2: at most 8), the bound queue's options read under too. */
+  /** How many subject bundles one item names (queue-producers R2: at most 8), the bound queue's options read under too.
+   *  @type {number} */
   static QUEUE_OPTION_SUBJECTS_MAX = 8;
   /** R2: how many SUBJECT documents one CONDITION may gather before the gathering is reported `subject_bound`.
-   *  Sixteen: twice the option bound, because a home set is cheaper than an affordances derivation. */
+   *  Sixteen: twice the option bound, because a home set is cheaper than an affordances derivation. @type {number} */
   static QUEUE_CONDITION_SUBJECTS_MAX = 16;
   /** The prefix the control plane stamps on a MACHINE credential's `author`, `token:<class>`, imported from
-   *  record-grammar so the stamp and the read are the same string (REC-46); what `capture-completed-unattended` reads. */
+   *  record-grammar so the stamp and the read are the same string (REC-46); what `capture-completed-unattended` reads.
+   *  @type {string} */
   static QUEUE_MACHINE_AUTHOR_PREFIX = MACHINE_AUTHOR_PREFIX;
-  /** N95: the page `manifestByAuthor` is read in (record-core R53's bound). */
+  /** N95: the page `manifestByAuthor` is read in (record-core R53's bound). @type {number} */
   static QUEUE_UNATTENDED_PAGE = 200;
-  /** The page `#ownedProjects` reads projects in (queue-producers' bound of the same name). */
+  /** The page `#ownedProjects` reads projects in (queue-producers' bound of the same name). @type {number} */
   static QUEUE_OBJECTIVE_GAP_PAGE = 200;
+  /** @type {number} */
   static DAY_MS = 86400000;
 
   /* ================================================================== R1 · conditionItems
    * queue-producers' ONE read of this module (its R8, where `#queueConditions` stood). Every producer here is a pure
    * read; the items are R2's in catalogue order, then R4's and R5's. queue sorts before it cuts (its R6, R49), so the
    * published order is unchanged. */
+  /** @param {ConditionItemsArgs} [args] absent is none of them given
+   *  @returns {ConditionItemsAnswer} */
   conditionItems({ member = null, viewer = null, now = null, homesOf = null, optionsOf = null } = {}) {
     const me = typeof member === "string" && member.trim() ? member.trim() : null;
     const at = Number.isFinite(Number(now)) && now !== null && now !== "" ? Number(now) : Date.now();
@@ -223,6 +654,7 @@ export class MachineryProducers {
     this.#optionsFn = typeof optionsOf === "function" ? optionsOf : null;
     this.#zone = undefined;
     try {
+      /** @type {MachineryItem[]} */
       const items = [
         /* R2, R3: the machinery's own conditions. */
         ...this.#queueConditions(viewer, at),
@@ -290,7 +722,8 @@ export class MachineryProducers {
    *  `subject_bound` rather than as a quietly shorter home set. Same rule as
    *  `depth_bound`, same reason, and deliberately a DIFFERENT word, because
    *  "we stopped walking up" and "we stopped gathering subjects" are different
-   *  facts and a surface should be able to say which happened. */
+   *  facts and a surface should be able to say which happened.
+   *  @param {SubjectIds} subjectIds @param {Viewer} viewer @param {boolean} [bounded] @returns {HomeSet} */
   #conditionHomes(subjectIds, viewer, bounded = false) {
     const homes = this.#homesOf(subjectIds);
     if (!bounded) return homes;
@@ -312,7 +745,8 @@ export class MachineryProducers {
    *  prefix is asked as a RANGE over the text, `prefix <= address_norm < upper`, where `upper` is the prefix with
    *  its last character (`/` or `:`) raised by one: under SQLite's binary collation that is exactly "begins with",
    *  and it is a seek on the `address_norm` key. No LIKE or GLOB pattern is built (N270): a pattern grows with the
-   *  host, and workerd refuses one over 50 bytes (K313), so a long hostname failed the whole read on the plane. */
+   *  host, and workerd refuses one over 50 bytes (K313), so a long hostname failed the whole read on the plane.
+   *  @param {string} host @param {Viewer} viewer @returns {{ids: string[], bounded: boolean}} */
   #conditionBundlesForHost(host, viewer) {
     const cap = MachineryProducers.QUEUE_CONDITION_SUBJECTS_MAX;
     if (typeof host !== "string" || !host) return { ids: [], bounded: false };
@@ -326,7 +760,7 @@ export class MachineryProducers {
           AND (${seen.sql})
         ORDER BY r.bundle_id LIMIT ?`,
       ...ranges, ...seen.args, cap + 1);
-    const ids = rows.map((r) => r.bundle_id);
+    const ids = rows.flatMap((r) => (typeof r.bundle_id === "string" ? [r.bundle_id] : []));
     return { ids: ids.slice(0, cap), bounded: ids.length > cap };
   }
 
@@ -347,8 +781,10 @@ export class MachineryProducers {
    *
    *  IT RESOLVES BY THE HOLD ENDING, and for everyone at once. There is no act
    *  to take and none is offered: `options[]` are the acts available on the
-   *  DOCUMENTS behind it, derived exactly as every other item's are. */
+   *  DOCUMENTS behind it, derived exactly as every other item's are.
+   *  @param {Viewer} viewer @param {number} now @returns {GovernorHoldingItem[]} */
   #conditionsGovernorHolding(viewer, now) {
+    /** @type {GovernorHoldingItem[]} */
     const out = [];
     for (const r of this.#governor.governorHolding({ now })) {
       const subj = this.#conditionBundlesForHost(r.host, viewer);
@@ -402,8 +838,10 @@ export class MachineryProducers {
    *  the ordinary viewer posture applies — invisible subject, withheld whole. If
    *  they were not, the session names no bundle at all (the intake doctrine's
    *  own words), so there is nothing to withhold and the item stands ungrouped
-   *  about a capture rather than about a document. */
+   *  about a capture rather than about a document.
+   *  @param {Viewer} viewer @param {number} now @returns {PartialCaptureItem[]} */
   #conditionsPartialCapture(viewer, now) {
+    /** @type {PartialCaptureItem[]} */
     const out = [];
     const nowIso = stampInstant("second", now);
     const redact = this.#bundleRedactor(viewer);
@@ -412,19 +850,25 @@ export class MachineryProducers {
     for (const s of this.#capture.liveCaptureSessions(nowIso)) {
       /* R2 (G25; K4577): a large fetch acquisition parked as owed work (`state.fetch_pending`, a zero digest for its primary) has
          captured nothing and reached no ceiling; it is the Capture screen's "being fetched", not a partial capture. */
-      if (s.state && typeof s.state === "object" && s.state.fetch_pending) continue;
+      if (s.state && typeof s.state === "object" && "fetch_pending" in s.state && s.state.fetch_pending) continue;
       const r = { ...s, primary_sha: s.primarySha };
       const home = this.#provenance.homeOf(r.primary_sha);
       const bundleId = home ? home.bundleId : null;
       /* REC-30: a condition about a bundle this viewer may not see is withheld
          WHOLE and with no count. The count is the leak. */
       if (bundleId && redact(bundleId) === null) continue;
-      let outstanding = null, discovered = null, spent = null, parsed = true;
+      /** @type {number | null} */
+      let outstanding = null;
+      /** @type {number | null} */
+      let discovered = null;
+      /** @type {number | null} */
+      let spent = null;
+      let parsed = true;
       const st = r.state;
       if (st && typeof st === "object") {
-        outstanding = Array.isArray(st.queue) ? st.queue.length : null;
-        discovered = Number.isFinite(st.discovered) ? st.discovered : null;
-        spent = Number.isFinite(st.spent) ? st.spent : null;
+        outstanding = "queue" in st && isList(st.queue) ? st.queue.length : null;
+        discovered = "discovered" in st && typeof st.discovered === "number" && Number.isFinite(st.discovered) ? st.discovered : null;
+        spent = "spent" in st && typeof st.spent === "number" && Number.isFinite(st.spent) ? st.spent : null;
       } else parsed = false;
       const createdMs = Date.parse(r.created);
       out.push({
@@ -460,19 +904,25 @@ export class MachineryProducers {
    *  carries (`ACQUIRE_GRADE_NOTE`, capture's export, as its R76 answers them), read synchronously. A capture is named,
    *  and held, by its `register` row (provenance R48): those under the item's bundle, at most the option bound (queue-producers R2), or a
    *  request's own digest. A capture the viewer may not see (its register row's bundle out of sight) carries none. R16 (K4509):
-   *  a capture held in parts is one capture, its whole's: `registeredFor` answers wholes only (provenance R73, R74). */
+   *  a capture held in parts is one capture, its whole's: `registeredFor` answers wholes only (provenance R73, R74).
+   *  @param {{bundle?: string | null, sha?: string | null}} of the item's bundle, else a request's digest
+   *  @param {(id: string | null | undefined) => string | null} visible the viewer's redactor
+   *  @returns {GradeNote[]} */
   #gradeNotes({ bundle = null, sha = null }, visible) {
     const rows = bundle
       ? this.#provenance.registeredFor(bundle)
           .slice(0, MachineryProducers.QUEUE_OPTION_SUBJECTS_MAX).map((r) => ({ capture_sha: r.capture_sha, bundle_id: bundle }))
       : typeof sha === "string" && sha
         ? this.#rows(`SELECT r.capture_sha, r.bundle_id FROM register r WHERE r.capture_sha=?`, sha.toLowerCase())
+            .flatMap((r) => (typeof r.capture_sha === "string" && typeof r.bundle_id === "string"
+              ? [{ capture_sha: r.capture_sha, bundle_id: r.bundle_id }] : []))
         : [];
     return rows.filter((r) => visible(r.bundle_id) !== null).map((r) => ({ capture_sha: r.capture_sha, note: ACQUIRE_GRADE_NOTE }));
   }
 
   /** R3, R15: the detail's sentence carrying the notes, read by key (`queue.capture-completed-unattended.gradenote`) once
-   *  for each distinct note, each led by a space; the captures a note is of are on the basis's `grade_notes`. */
+   *  for each distinct note, each led by a space; the captures a note is of are on the basis's `grade_notes`.
+   *  @param {GradeNote[]} notes @returns {string} */
   static #gradeNoteSentence(notes) {
     return [...new Set(notes.map((n) => n.note))]
       .map((note) => ` ${word("queue.capture-completed-unattended.gradenote", { note })}`).join("");
@@ -480,12 +930,14 @@ export class MachineryProducers {
 
   /** R13 (T49; DEC-272): what `{member}` says of the person who started a capture: the handle the founder or a member holds,
    *  or, with none held (a credential that is no member, or a member with no handle), the word for an unnamed starter. The
-   *  id is never said: a member's id is their record's key, not their name. */
+   *  id is never said: a member's id is their record's key, not their name.
+   *  @param {string | null} author @returns {string} */
   #starterOf(author) {
     return this.#handleOf(author) || word("queue.capture-completed-unattended.who");
   }
 
-  /** The handle a member or the founder holds, else null (a member with none, or an id that is no member): never the id. */
+  /** The handle a member or the founder holds, else null (a member with none, or an id that is no member): never the id.
+   *  @param {string | null} memberId @returns {string | null} */
   #handleOf(memberId) {
     if (typeof memberId !== "string" || !memberId) return null;
     const handle = memberId === Membership.ROOT_ADMIN ? this.#membership.founderHandle() : this.#membership.memberFacts(memberId)?.handle;
@@ -494,7 +946,8 @@ export class MachineryProducers {
 
   /** R15: the member a completed capture request was made for, by handle, else null. A member's own request names her in
    *  `at_the_request_of.member` (capture-requests R56); a run's names the member in the attribution's `principals.plane`,
-   *  read through `runPrincipalOf` (a credential that member minted is the member's; any other principal is nobody). */
+   *  read through `runPrincipalOf` (a credential that member minted is the member's; any other principal is nobody).
+   *  @param {Attributed} attribution @returns {string | null} */
   #requesterOf(attribution) {
     const at = attribution && attribution.at_the_request_of;
     if (!at || typeof at !== "object") return null;
@@ -533,14 +986,17 @@ export class MachineryProducers {
    *  snapshots stamped at the same instant would otherwise be ordered by a hash.
    *  #revisionKind reads the latest manifest entry by this SAME order since
    *  D-171 (it tiebroke on `snap_key DESC` until then, and named the wrong
-   *  writer on a tie); the two sites agree on purpose. */
+   *  writer on a tie); the two sites agree on purpose.
+   *  @param {Viewer} viewer @param {number} now @returns {UnattendedCaptureItem[]} */
   #conditionsCaptureUnattended(viewer, now) {
+    /** @type {UnattendedCaptureItem[]} */
     const out = [];
     /* N95: record-core's `manifestByAuthor` (its R53) answers, per held bundle with a machine-written entry, its
        latest entry and its earliest entry by anybody else, in the order described above; which of them this viewer
        sees is membership's to answer (R43, R80). Paged by its cursor to the end, as the walk was whole before. */
     const visible = this.#bundleRedactor(viewer);
     const page = MachineryProducers.QUEUE_UNATTENDED_PAGE;
+    /** @type {{bundleId: string, latest: AuthorEntry | null, firstOther: AuthorEntry | null}[]} */
     const found = [];
     for (let after = ""; ;) {
       const r = this.#record.manifestByAuthor({ authorPrefix: MachineryProducers.QUEUE_MACHINE_AUTHOR_PREFIX, after, limit: page });
@@ -562,6 +1018,7 @@ export class MachineryProducers {
       const title = this.#record.bundleInfo(b.bundle_id);
       const notes = this.#gradeNotes({ bundle: b.bundle_id }, visible);
       /* R13 (T49; N1138; DEC-272): the words are read by key, the starter by handle and the title by its own, never an id. */
+      /** @type {{readonly [field: string]: unknown}} */
       const fills = { member: this.#starterOf(started.author),
                       title: title && title.title ? title.title : word("screen.held.untitled") };
       out.push({
@@ -622,8 +1079,10 @@ export class MachineryProducers {
    *  kind's class decides whether leaving the list is a personal mute or an
    *  authored record act (D-125, DEC-16), and moving one to match a sentence in
    *  a plan would be changing doctrine to fix a citation. The discrepancy is
-   *  reported rather than silently absorbed. */
+   *  reported rather than silently absorbed.
+   *  @param {Viewer} viewer @param {number} now @returns {RequestedCaptureItem[]} */
   #conditionsCaptureRequested(viewer, now) {
+    /** @type {RequestedCaptureItem[]} */
     const out = [];
     const visible = this.#bundleRedactor(viewer);
     for (const r of this.#captureRequests.completed({ viewer }).requests) {
@@ -639,16 +1098,21 @@ export class MachineryProducers {
          costs a reader a moment, an unreachable code costs the whole family its
          floor. */
       if (!attribution.ok) continue;
-      const capturedMs = Date.parse(r.captured_at);
+      const capturedMs = Date.parse(String(r.captured_at));
       const notes = this.#gradeNotes({ sha: r.capture_sha }, visible);
       /* R15 (T50; N1143; DEC-274): told by key, composing no English. {member} the requester's handle, {title} the title of
          the document the capture is registered under, or the untitled word when none is held or the viewer may not see it. */
       const requester = this.#requesterOf(attribution);
       const home = typeof r.capture_sha === "string" && r.capture_sha
         ? this.#one(`SELECT bundle_id FROM register WHERE capture_sha=?`, r.capture_sha.toLowerCase()) : null;
-      const info = home && visible(home.bundle_id) !== null ? this.#record.bundleInfo(home.bundle_id) : null;
+      const homeId = home && typeof home.bundle_id === "string" ? home.bundle_id : null;
+      const info = homeId !== null && visible(homeId) !== null ? this.#record.bundleInfo(homeId) : null;
       const title = info && typeof info.title === "string" && info.title.trim() ? info.title : word("screen.held.untitled");
-      const fills = requester ? { member: requester, title } : { title };
+      /** @type {{readonly [field: string]: unknown}} */
+      const named = { member: requester, title };
+      /** @type {{readonly [field: string]: unknown}} */
+      const unnamed = { title };
+      const fills = requester ? named : unnamed;
       const k = "queue.capture-completed-unattended.request";
       const byRun = attribution.at_the_request_of && attribution.at_the_request_of.run !== undefined
         && attribution.at_the_request_of.run !== null;
@@ -666,7 +1130,7 @@ export class MachineryProducers {
                  capture_sha: r.capture_sha, captured_at: r.captured_at, grade_notes: notes,
                  attribution,
                  detail: localize("machinery-producers.index.both_principals_are_named_dec", "BOTH PRINCIPALS ARE NAMED (DEC-27(b), DEC-55.4): the act is the daemon's, performed at the session's request, under the plane credential the run holds and paid for by the level of the Claude-account cascade the run named. Never a token value, and never a person's name on the act itself.") },
-        age: Number.isFinite(capturedMs)
+        age: Number.isFinite(capturedMs) && r.captured_at !== null
           ? { state: "determined", since: r.captured_at, ms: Math.max(0, now - capturedMs) }
           : { state: "undetermined", reason: "unparseable_captured_at",
               detail: localize("machinery-producers.index.request_completion_unreadable", "the request row carries a completion stamp this producer cannot read as an instant") },
@@ -682,23 +1146,30 @@ export class MachineryProducers {
   /** A home set made of the named cases themselves (each at depth 0, when this viewer sees it and it is a case) and
    *  every ancestor above them (queue R7): for an item that is ABOUT a case rather than about a document under one.
    *  `walkFrom` (R4) names the subjects the walk starts from when they are not the cases themselves: a sweep's
-   *  item is homed under its project at depth 0 and under whatever its bundle's own walk reaches. */
+   *  item is homed under its project at depth 0 and under whatever its bundle's own walk reaches.
+   *  @param {string[]} caseIds @param {Viewer} viewer @param {SubjectIds} [walkFrom] @returns {HomeSet} */
   #homesAt(caseIds, viewer, walkFrom = caseIds) {
     const up = this.#homesOf(walkFrom);
     const gate = viewerPredicate(viewer);
+    /** @type {HomeAncestor[]} */
     const own = [];
     for (const id of [...new Set((caseIds || []).filter((x) => typeof x === "string" && x))]) {
       const row = this.#one(
         `SELECT b.bundle_id, b.object_type, b.current_state, b.title FROM bundles b
           WHERE b.bundle_id=? AND (${gate.sql})`, id, ...gate.args);
       if (!row) continue;
-      const ty = normalizeType(row.object_type);
+      /* the row's columns, each the text its table holds (record-core R37's read contract) */
+      const bundleId = row.bundle_id, objectType = row.object_type, current = row.current_state, rowTitle = row.title;
+      if (typeof bundleId !== "string" || typeof objectType !== "string") continue;
+      const ty = normalizeType(objectType);
       if (!MachineryProducers.QUEUE_CASE_TYPES.includes(ty)) continue;
-      const spec = vocabFor(STATES, row.object_type);
+      const spec = vocabFor(STATES, objectType);
       const edges = spec && spec.edges ? spec.edges : null;
-      const terminal = edges && Object.prototype.hasOwnProperty.call(edges, row.current_state)
-        ? edges[row.current_state].length === 0 : null;
-      own.push({ id: row.bundle_id, type: ty, title: row.title ?? null, state: row.current_state ?? null, terminal, depth: 0 });
+      const next = edges && typeof current === "string" && Object.prototype.hasOwnProperty.call(edges, current)
+        ? edges[current] : undefined;
+      const terminal = next ? next.length === 0 : null;
+      own.push({ id: bundleId, type: ty, title: typeof rowTitle === "string" ? rowTitle : null,
+                 state: typeof current === "string" ? current : null, terminal, depth: 0 });
     }
     const ancestors = [...own, ...up.ancestors.filter((a) => !own.some((o) => o.id === a.id))]
       .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
@@ -706,30 +1177,35 @@ export class MachineryProducers {
   }
 
   /** The documents captured at one address (provenance R48's read contract), viewer-gated and bounded as
-   *  `#conditionBundlesForHost` is. */
+   *  `#conditionBundlesForHost` is.
+   *  @param {string} addressNorm @param {Viewer} viewer @returns {{ids: string[], bounded: boolean}} */
   #conditionBundlesForAddress(addressNorm, viewer) {
     const cap = MachineryProducers.QUEUE_CONDITION_SUBJECTS_MAX;
     const seen = this.#bundleGate("r.bundle_id", viewer);
     const ids = this.#rows(
       `SELECT DISTINCT r.bundle_id FROM captured_locators cl JOIN register r ON r.capture_sha = cl.capture_sha
         WHERE cl.address_norm = ? AND (${seen.sql}) ORDER BY r.bundle_id LIMIT ?`,
-      addressNorm, ...seen.args, cap + 1).map((r) => r.bundle_id);
+      addressNorm, ...seen.args, cap + 1).flatMap((r) => (typeof r.bundle_id === "string" ? [r.bundle_id] : []));
     return { ids: ids.slice(0, cap), bounded: ids.length > cap };
   }
 
   /** `archive-fallback-eligible` (N229, N330; monitoring R47; capture R8): one CONDITION per address
    *  `monitoring.archiveEligible` answers, what the next archive tick would find eligible (K406 Q2), asked as the tick
    *  asks and writing nothing. Its bound, whether it cut, and the daemon's pause are published on each item: a pause
-   *  never empties the list, since eligibility is capture's fact about our attempts. */
+   *  never empties the list, since eligibility is capture's fact about our attempts.
+   *  @param {Viewer} viewer @param {number} now @returns {ArchiveFallbackItem[]} */
   #conditionsArchiveEligible(viewer, now) {
     const page = this.#monitoring.archiveEligible(now) || {};
     const list = page.ok !== false && Array.isArray(page.eligible) ? page.eligible : [];
+    /** @type {ArchiveFallbackItem[]} */
     const out = [];
     for (const r of list) {
       const address = r && typeof r.address === "string" && r.address ? r.address : null;
       if (!address) continue;
       const subj = this.#conditionBundlesForAddress(address, viewer);
-      const sinceMs = Date.parse(r.first_failure_since ?? "");
+      const sinceMs = Date.parse(String(r.first_failure_since ?? ""));
+      /* the daemon's pause, carried whole in the kind monitoring answers it in (not in its interface files) */
+      const pause = { paused: page.paused ?? null };
       out.push({
         id: `CONDITION::archive-fallback-eligible::${address}`,
         class: "CONDITION",
@@ -741,9 +1217,9 @@ export class MachineryProducers {
         detail: localize("machinery-producers.index.our_own_attempts_at", "our own attempts at this address have failed enough times, for long enough, that the archive fallback may fetch a replay in its place. This is a fact about our attempts, not a finding about the publisher."),
         basis: { source: "monitoring.archiveEligible", address, reachability: r.reachability ?? null,
                  bound: { limit: page.limit ?? null, truncated: page.truncated === true },
-                 paused: page.paused ?? null,
+                 ...pause,
                  detail: localize("machinery-producers.index.eligibility_is_captures_rule", "eligibility is capture's rule (its R8), read as the next archive tick would read it (monitoring R47); the tick itself fires the fallback, and this item clears when the address answers again.") },
-        age: Number.isFinite(sinceMs)
+        age: Number.isFinite(sinceMs) && typeof r.first_failure_since === "string"
           ? { state: "determined", since: r.first_failure_since, ms: Math.max(0, now - sinceMs) }
           : { state: "undetermined", reason: "no_first_failure",
               detail: localize("machinery-producers.index.failing_run_no_first_failure", "the failing run carries no first-failure instant this producer can read") },
@@ -757,13 +1233,18 @@ export class MachineryProducers {
 
   /** `monitoring-recheck-due` (N229; monitoring R16, R31, R32): one CONDITION per monitored address monitoring's plan
    *  shows this viewer as overdue by more than its own interval, or unscheduled (no interval can be derived), so a
-   *  document that is not being checked is visible. A document never checked is due now and is not yet overdue. */
+   *  document that is not being checked is visible. A document never checked is due now and is not yet overdue.
+   *  Each row's fields are monitoring's plan row (its R16, R32), stated by monitoring as fields of no kind: each is read
+   *  here as the text or number that plan row holds.
+   *  @param {Viewer} viewer @param {number} now @returns {RecheckDueItem[]} */
   #conditionsRecheckDue(viewer, now) {
     const plan = this.#monitoring.monitoring({ viewer, now });
+    /** @type {RecheckDueItem[]} */
     const out = [];
     for (const r of (plan && Array.isArray(plan.items) ? plan.items : [])) {
-      const dueMs = r.due_at ? Date.parse(r.due_at) : NaN;
-      const overdue = r.state === "due" && Number.isFinite(dueMs) && Number.isFinite(r.interval_ms)
+      if (typeof r.state !== "string" || typeof r.bundle !== "string") continue;
+      const dueMs = r.due_at ? Date.parse(String(r.due_at)) : NaN;
+      const overdue = r.state === "due" && Number.isFinite(dueMs) && typeof r.interval_ms === "number" && Number.isFinite(r.interval_ms)
         && now - dueMs > r.interval_ms;
       if (!(overdue || r.state === "unscheduled")) continue;
       const key = r.address || r.bundle;
@@ -772,18 +1253,20 @@ export class MachineryProducers {
         class: "CONDITION",
         kind: "monitoring-recheck-due",
         case: this.#conditionHomes([r.bundle], viewer),
-        subject: { kind: "address", id: r.bundle, address: r.address ?? null },
+        subject: { kind: "address", id: r.bundle, address: typeof r.address === "string" ? r.address : null },
         summary: word(overdue ? "machinery-producers.summary.overdue_check_interval" : "machinery-producers.summary.monitored_check_scheduled",
           { bundle: r.address || r.bundle }),
         detail: overdue
-          ? localize("machinery-producers.index.it_was_due_at_due", "it was due at {due_at} and is checked every {round} hours; the check has not run since. Nothing about the source is claimed here.", { due_at: String(r.due_at), round: String(Math.round(r.interval_ms / 3600000)) })
+          ? localize("machinery-producers.index.it_was_due_at_due", "it was due at {due_at} and is checked every {round} hours; the check has not run since. Nothing about the source is claimed here.", { due_at: String(r.due_at), round: String(Math.round(Number(r.interval_ms) / 3600000)) })
           : localize("machinery-producers.index.no_interval_can_be_derived", "no interval can be derived for it ({v1}), so no check is scheduled.", { v1: String(r.reason || "no reason recorded") }),
-        basis: { source: "monitoring", state: r.state, bundle: r.bundle, address: r.address ?? null,
-                 frequency: r.frequency ?? null, due_at: r.due_at ?? null, interval_ms: r.interval_ms ?? null,
-                 reason: r.reason ?? null, truncated: plan.truncated === true,
+        basis: { source: "monitoring", state: r.state, bundle: r.bundle, address: typeof r.address === "string" ? r.address : null,
+                 frequency: typeof r.frequency === "string" ? r.frequency : null,
+                 due_at: typeof r.due_at === "string" ? r.due_at : null,
+                 interval_ms: typeof r.interval_ms === "number" ? r.interval_ms : null,
+                 reason: typeof r.reason === "string" ? r.reason : null, truncated: plan.truncated === true,
                  detail: localize("machinery-producers.index.the_plan_is_monitorings_its", "the plan is monitoring's (its R16, R32); this item is our own machinery falling behind or unable to schedule, and it clears when the check runs or a cadence is set.") },
         age: overdue
-          ? { state: "determined", since: r.due_at, ms: Math.max(0, now - dueMs) }
+          ? { state: "determined", since: String(r.due_at), ms: Math.max(0, now - dueMs) }
           : { state: "undetermined", reason: "unscheduled",
               detail: localize("machinery-producers.index.unscheduled_no_instant", "an unscheduled address has no instant it fell due") },
         assignee: null,
@@ -794,7 +1277,8 @@ export class MachineryProducers {
     return out;
   }
 
-  /** R2's generators, in catalogue order. Every one of them is a pure read. */
+  /** R2's generators, in catalogue order. Every one of them is a pure read.
+   *  @param {Viewer} viewer @param {number} now @returns {MachineryItem[]} */
   #queueConditions(viewer, now) {
     return [
       ...this.#conditionsGovernorHolding(viewer, now),
@@ -826,8 +1310,10 @@ export class MachineryProducers {
    *  options are the acts on the question the request was asked under, derived as every other item's are.
    *
    *  GATED AT THE TARGET through `#bundleGate`, exactly as the completion notification one producer up is: a
-   *  request under a question the viewer cannot see is absent from their feed as it is from op=capturerequests. */
+   *  request under a question the viewer cannot see is absent from their feed as it is from op=capturerequests.
+   *  @param {Viewer} viewer @param {number} now @returns {RenderDeferredItem[]} */
   #conditionsRenderDeferred(viewer, now) {
+    /** @type {RenderDeferredItem[]} */
     const out = [];
     for (const r of this.#captureRequests.rendersHeld({ viewer }).requests) {
       /* EVERY RENDER THE DRAIN HAS HELD, UNDER WHATEVER CODE IT LAST CARRIED, and every one that EXPIRED. A render
@@ -873,23 +1359,30 @@ export class MachineryProducers {
     return out;
   }
 
-  /** The projects this viewer sees that the member OWNS (membership R65), in id order, at most `cap`. */
+  /** The projects this viewer sees that the member OWNS (membership R65), in id order, at most `cap`.
+   *  @param {string} me @param {Viewer} viewer @param {number} cap
+   *  @returns {{projects: string[], bound: number, truncated: boolean}} */
   #ownedProjects(me, viewer, cap) {
     const gate = viewerPredicate(viewer);
+    /** @type {string[]} */
     const out = [];
-    let after = "", truncated = false;
+    /** @type {unknown} the cursor: the last id read, bound as the next page's lower bound */
+    let after = "";
+    let truncated = false;
     for (;;) {
       const rows = this.#rows(
         `SELECT b.bundle_id FROM bundles b WHERE b.object_type='project' AND b.bundle_id > ? AND (${gate.sql})
           ORDER BY b.bundle_id LIMIT ?`, after, ...gate.args, MachineryProducers.QUEUE_OBJECTIVE_GAP_PAGE);
       for (const r of rows) {
-        const owners = this.#membership.projectOwners(r.bundle_id) || [];
+        const id = r.bundle_id;
+        if (typeof id !== "string") continue;
+        const owners = this.#membership.projectOwners(id) || [];
         if (!owners.includes(me)) continue;
         if (out.length === cap) { truncated = true; break; }
-        out.push(r.bundle_id);
+        out.push(id);
       }
       if (truncated || rows.length < MachineryProducers.QUEUE_OBJECTIVE_GAP_PAGE) break;
-      after = rows[rows.length - 1].bundle_id;
+      after = rows[rows.length - 1]?.bundle_id;
     }
     return { projects: out, bound: cap, truncated };
   }
@@ -902,39 +1395,48 @@ export class MachineryProducers {
    * item contract; `ux-experience.json` UC-035): the sentences here say the fact plainly and claim nothing beyond it.
    * ====================================================================== */
 
-  /** R4: the five kinds `link-sweep.sweepConditions` answers (its R11), as link-sweep exports them. */
+  /** R4: the five kinds `link-sweep.sweepConditions` answers (its R11), as link-sweep exports them.
+   *  @type {readonly string[]} */
   static SWEEP_CONDITION_KINDS = SWEEP_CONDITION_KINDS;
   /** R5: how many owned projects one read asks `network-notices` about; the window `notice-lapse-near` opens in before
-   *  a lapse, and how long `notice-project-closed` stands after the closing. */
+   *  a lapse, and how long `notice-project-closed` stands after the closing. @type {number} */
   static QUEUE_NOTICE_PROJECTS = 50;
+  /** @type {number} */
   static NOTICE_LAPSE_NEAR_DAYS = 7;
+  /** @type {number} */
   static NOTICE_CLOSED_DAYS = 30;
-  /** R5: the act that answers a notice (network-notices R6, R11): a new revision, or a stop with an optional handoff. */
-  static NOTICE_REVISE = Object.freeze({ id: "noticeprepare", label: word("machinery-producers.label.revise_notice_stop"), weight: "single" });
-  static NOTICE_STOP = Object.freeze({ id: "noticeprepare", label: word("machinery-producers.label.stop_notice_handoff"), weight: "single" });
+  /** R5: the act that answers a notice (network-notices R6, R11): a new revision, or a stop with an optional handoff.
+   *  @type {{readonly id: string, readonly label: string, readonly weight: string}} */
+  static NOTICE_REVISE = frozen({ id: "noticeprepare", label: word("machinery-producers.label.revise_notice_stop"), weight: "single" });
+  /** @type {{readonly id: string, readonly label: string, readonly weight: string}} */
+  static NOTICE_STOP = frozen({ id: "noticeprepare", label: word("machinery-producers.label.stop_notice_handoff"), weight: "single" });
 
-  /** R4's sentences, one per kind, each saying what the condition's `detail` gives and nothing more. */
+  /** R4's sentences, one per kind, each saying what the condition's `detail` gives and nothing more. Each field of the
+   *  detail is read where it is held (link-sweep's kinds for it are not yet in its interface files).
+   *  @param {string} kind @param {object} d @param {string} title @returns {{summary: string, detail: string}} */
   static #sweepWords(kind, d, title) {
+    /** @param {unknown} v @returns {number | string} */
     const n = (v) => (Number.isFinite(Number(v)) ? Number(v) : word("machinery-producers.text.undetermined_number"));
-    const list = (xs, f) => (Array.isArray(xs) && xs.length ? xs.map(f).join("; ") : "none named");
+    /** @param {unknown} xs @param {(x: unknown) => string} f @returns {string} */
+    const list = (xs, f) => (isList(xs) && xs.length ? xs.map(f).join("; ") : "none named");
     switch (kind) {
       case "sweep-held-backlog":
         return { summary: word("machinery-producers.summary.sweep_held_captures", { title }),
-                 detail: localize("machinery-producers.index.n_of_its_captures_are", "{n} of its captures are still awaiting review, at or over its backlog limit of {n_2}. It runs again when members review or set aside enough of them.", { n: String(n(d.backlog)), n_2: String(n(d.limit)) }) };
+                 detail: localize("machinery-producers.index.n_of_its_captures_are", "{n} of its captures are still awaiting review, at or over its backlog limit of {n_2}. It runs again when members review or set aside enough of them.", { n: String(n("backlog" in d ? d.backlog : undefined)), n_2: String(n("limit" in d ? d.limit : undefined)) }) };
       case "sweep-yield-anomaly":
         return { summary: word("machinery-producers.summary.sweep_filed_unusual", { title }),
-                 detail: localize("machinery-producers.index.its_last_run_filed_n", "its last run filed {n} against a median of {n_2} over its recent runs. Nothing else changed: the run's note says only that the number was unusual.", { n: String(n(d.filed)), n_2: String(n(d.median)) }) };
+                 detail: localize("machinery-producers.index.its_last_run_filed_n", "its last run filed {n} against a median of {n_2} over its recent runs. Nothing else changed: the run's note says only that the number was unusual.", { n: String(n("filed" in d ? d.filed : undefined)), n_2: String(n("median" in d ? d.median : undefined)) }) };
       case "sweep-seed-unreachable":
         return { summary: word("machinery-producers.summary.listing_page_sweep", { title }),
-                 detail: localize("machinery-producers.index.on_its_last_run_these", "on its last run these could not be fetched: {list}. The sweep's other pages were read; each one's reachability is on the basis.", { list: String(list(d.seeds, (x) => String(x && x.seed))) }) };
+                 detail: localize("machinery-producers.index.on_its_last_run_these", "on its last run these could not be fetched: {list}. The sweep's other pages were read; each one's reachability is on the basis.", { list: String(list("seeds" in d ? d.seeds : undefined, (x) => String(x && (typeof x === "object" && "seed" in x ? x.seed : undefined)))) }) };
       case "sweep-redirect-out-of-scope":
         return { summary: word("machinery-producers.summary.sweep_met_redirect", { title }),
                  detail: `on its last run these addresses redirected outside the sweep's sources, and nothing at the target `
-                       + `was fetched: ${list(d.redirects, (x) => (x && typeof x === "object"
-                         ? `${x.address ?? "an address"} to ${x.target ?? "an undetermined target"}` : String(x)))}.` };
+                       + `was fetched: ${list("redirects" in d ? d.redirects : undefined, (x) => (x && typeof x === "object"
+                         ? `${("address" in x ? x.address : undefined) ?? "an address"} to ${("target" in x ? x.target : undefined) ?? "an undetermined target"}` : String(x)))}.` };
       default:
-        return { summary: word("machinery-producers.summary.sweep_filed_last", { title, runs: n(d.runs) }),
-                 detail: localize("machinery-producers.index.its_last_n_runs_each", "its last {n} runs each filed nothing, and it is not held. Its seeds or its match may no longer find what it was set up to find.", { n: String(n(d.runs)) }) };
+        return { summary: word("machinery-producers.summary.sweep_filed_last", { title, runs: n("runs" in d ? d.runs : undefined) }),
+                 detail: localize("machinery-producers.index.its_last_n_runs_each", "its last {n} runs each filed nothing, and it is not held. Its seeds or its match may no longer find what it was set up to find.", { n: String(n("runs" in d ? d.runs : undefined)) }) };
     }
   }
 
@@ -943,16 +1445,22 @@ export class MachineryProducers {
    *  membership R74) who may see its bundle and to nobody else: a caller with no member is none of them, and a sweep in
    *  no project has no members. Its subject the sweep's bundle, homed under the project at depth 0 and the bundle's own
    *  walk; its `age` from the condition's `since`; its `detail` the condition's, carried whole on the basis and said in
-   *  the sentence. It leaves when the condition leaves (the read no longer answers it). */
+   *  the sentence. It leaves when the condition leaves (the read no longer answers it).
+   *  @param {string | null} me @param {Viewer} viewer @param {number} now @returns {SweepItem[]} */
   #conditionsSweep(me, viewer, now) {
     if (!me) return [];
     const r = this.#linkSweep.sweepConditions({ viewer, now });
-    const list = r && r.ok !== false && Array.isArray(r.conditions) ? r.conditions : [];
+    const list = r && r.ok !== false && isList(r.conditions) ? r.conditions : [];
     const visible = this.#bundleRedactor(viewer);
-    const joined = new Map();
+    /** @type {Map<string, boolean>} */
+    const joined = new Map(/** @type {[string, boolean][]} */ ([]));
+    /** @type {SweepItem[]} */
     const out = [];
-    for (const c of list) {
-      if (!c || typeof c.sweep !== "string" || !MachineryProducers.SWEEP_CONDITION_KINDS.includes(c.kind)) continue;
+    for (const entry of list) {
+      if (!entry || typeof entry !== "object") continue;
+      /** @type {SweepConditionRead} the condition, each field checked where it is read */
+      const c = entry;
+      if (typeof c.sweep !== "string" || typeof c.kind !== "string" || !isSweepKind(c.kind)) continue;
       const hash = c.sweep.indexOf("#");
       if (hash <= 0 || hash === c.sweep.length - 1) continue;
       const bundle = c.sweep.slice(0, hash), sweepId = c.sweep.slice(hash + 1);
@@ -968,7 +1476,10 @@ export class MachineryProducers {
       const d = c.detail && typeof c.detail === "object" ? c.detail : {};
       const title = info && info.title ? `"${info.title}" (${sweepId})` : c.sweep;
       const words = MachineryProducers.#sweepWords(c.kind, d, title);
-      const sinceMs = Date.parse(c.since ?? "");
+      const sinceMs = Date.parse(String(c.since ?? ""));
+      /* the condition's `since` and `detail`, carried whole in the kinds link-sweep answers them in (not yet in its
+         interface files, so left unstated on the basis) */
+      const carried = { since: c.since ?? null, condition: d };
       out.push({
         id: `CONDITION::${c.kind}::${c.sweep}`,
         class: "CONDITION",
@@ -978,9 +1489,9 @@ export class MachineryProducers {
         summary: words.summary,
         detail: words.detail,
         basis: { source: "link-sweep.sweepConditions", sweep: c.sweep, bundle, sweep_id: sweepId, project, kind: c.kind,
-                 since: c.since ?? null, condition: d, recipients_rule: "project_members_who_see_the_bundle",
+                 ...carried, recipients_rule: "project_members_who_see_the_bundle",
                  detail: localize("machinery-producers.index.a_sweeps_status_is_link", "a sweep's status is link-sweep's (its R8, R11): derived on read from the sweep's own runs and backlog, read here and never restated. It goes to the members of the sweep's project who may see its record, and it leaves on the first read after it stops holding.") },
-        age: Number.isFinite(sinceMs)
+        age: Number.isFinite(sinceMs) && typeof c.since === "string"
           ? { state: "determined", since: c.since, ms: Math.max(0, now - sinceMs) }
           : { state: "undetermined", reason: "no_condition_instant",
               detail: localize("machinery-producers.index.sweep_status_no_instant", "the sweep's status carries no instant this producer can read") },
@@ -1000,7 +1511,8 @@ export class MachineryProducers {
    *  - a notice whose project closed while it was open (status `closed`; an owner's stop makes it `stopped`), for 30
    *    days from the closing.
    *  Each keyed `CONDITION::<kind>::<notice>`, to the project's owners and to nobody else: a caller with no member, or
-   *  a member who owns none, is told nothing. Each leaves on the first read after its fact stops holding. */
+   *  a member who owns none, is told nothing. Each leaves on the first read after its fact stops holding.
+   *  @param {string | null} me @param {Viewer} viewer @param {number} now @returns {NoticeItem[]} */
   #conditionsNotice(me, viewer, now) {
     if (!me) return [];
     const scope = this.#ownedProjects(me, viewer, MachineryProducers.QUEUE_NOTICE_PROJECTS);
@@ -1010,12 +1522,14 @@ export class MachineryProducers {
        its age is undetermined. */
     const zone = this.#instanceZone();
     const today = MachineryProducers.#today(now, zone);
+    /** @type {NoticeItem[]} */
     const out = [];
     for (const project of scope.projects) {
       const r = this.#networkNotices.noticesOf({ project, viewer });
       if (!r || r.ok !== true || !Array.isArray(r.notices)) continue;
       const owners = this.#membership.projectOwners(project) || [];
-      const title = (this.#record.bundleInfo(project) || {}).title || project;
+      const title = this.#record.bundleInfo(project)?.title || project;
+      /** @param {NoticeKind} kind @param {MemberNotice} n @param {NoticeParts} parts */
       const item = (kind, n, { since, summary, detail, facts, options }) => {
         out.push({
           id: `CONDITION::${kind}::${n.notice}`,
@@ -1040,6 +1554,7 @@ export class MachineryProducers {
         if (!n || typeof n.notice !== "string" || !n.notice) continue;
         const atts = Array.isArray(n.attestations) ? n.attestations : [];
         /* an attestation's instant: its publication, else the first local instant of its `as_of` day */
+        /** @param {MemberAttestation} a @returns {number} */
         const instant = (a) => Date.parse((a && (a.published_at || MachineryProducers.#dayEdge(a.as_of, zone, "start"))) || "");
         if (n.status === "open") {
           const misses = Array.isArray(n.missed_monthlies) ? n.missed_monthlies.filter((m) => m && m.month) : [];
@@ -1058,12 +1573,14 @@ export class MachineryProducers {
           const lapse = typeof n.lapse_date === "string" && isCalendarDate(n.lapse_date.slice(0, 10)) ? n.lapse_date.slice(0, 10) : null;
           const opens = lapse ? MachineryProducers.#addDays(lapse, -MachineryProducers.NOTICE_LAPSE_NEAR_DAYS) : null;
           const reached = today || MachineryProducers.#today(now, "Etc/GMT-14");
-          if (opens && reached && opens <= reached) {
+          if (lapse && opens && reached && opens <= reached) {
+            /* the notice's level is carried whole, in the kind network-notices answers it in (left unstated) */
+            const facts = { lapse_date: lapse, window_days: MachineryProducers.NOTICE_LAPSE_NEAR_DAYS,
+                            level: n.level ?? null };
             item("notice-lapse-near", n, { since: opens,
-              summary: word("machinery-producers.summary.working_notice_will", { title, lapse_date: n.lapse_date.slice(0, 10) }),
+              summary: word("machinery-producers.summary.working_notice_will", { title, lapse_date: lapse }),
               detail: localize("machinery-producers.index.the_notice_has_been_dormant", "the notice has been Dormant at its last monthly attestation, and a second Dormant month with no revision lapses it. A revision or a stop answers this; so does the lapse itself."),
-              facts: { lapse_date: n.lapse_date.slice(0, 10), window_days: MachineryProducers.NOTICE_LAPSE_NEAR_DAYS,
-                       level: n.level ?? null },
+              facts,
               options: [MachineryProducers.NOTICE_REVISE] });
           }
         } else if (n.status === "closed") {
@@ -1072,7 +1589,7 @@ export class MachineryProducers {
           const closedDay = MachineryProducers.#localDayOf(since, zone);
           /* 30 local days from the closing; with no zone held, 30 days elapsed from a published instant, else it stands */
           const closedMs = Date.parse(closed && closed.published_at || "");
-          const stands = closedDay && today ? MachineryProducers.#daysBetween(closedDay, today, zone) < MachineryProducers.NOTICE_CLOSED_DAYS
+          const stands = closedDay && today ? Number(MachineryProducers.#daysBetween(closedDay, today, zone)) < MachineryProducers.NOTICE_CLOSED_DAYS
             : !Number.isFinite(closedMs) || now - closedMs < MachineryProducers.NOTICE_CLOSED_DAYS * DAY;
           if (stands) {
             item("notice-project-closed", n, { since,
@@ -1094,12 +1611,13 @@ export class MachineryProducers {
    * first read after the notice read answers a decision or a running version that settles it.
    * ====================================================================== */
 
-  /** A dotted release number as its numbers, else null. */
+  /** A dotted release number as its numbers, else null. @param {unknown} v @returns {number[] | null} */
   static #versionParts(v) {
     return typeof v === "string" && /^\d+(\.\d+)*$/.test(v.trim()) ? v.trim().split(".").map(Number) : null;
   }
 
-  /** -1, 0 or 1 comparing two parsed release numbers, a missing part being 0. */
+  /** -1, 0 or 1 comparing two parsed release numbers, a missing part being 0.
+   *  @param {number[]} a @param {number[]} b @returns {number} */
   static #compareVersions(a, b) {
     for (let i = 0; i < Math.max(a.length, b.length); i++) {
       const d = (a[i] ?? 0) - (b[i] ?? 0);
@@ -1109,43 +1627,60 @@ export class MachineryProducers {
   }
 
   /** The latest decision on `version` among those the read answers (the ready release's own `decision`, R89, and the
-   *  `decisions` list), by `at`, a later entry winning a tie; null when none; `undefined` when one is malformed. */
-  static #latestDecision(version, state) {
-    const all = [state.ready.decision, ...(Array.isArray(state.decisions) ? state.decisions : [])]
+   *  `decisions` list), by `at`, a later entry winning a tie; null when none; `undefined` when one is malformed.
+   *  @param {string} version @param {ReadyRead} ready the read's ready release @param {NoticeStateRead} state the read
+   *  @returns {DecisionRead | null | undefined} */
+  static #latestDecision(version, ready, state) {
+    const all = [ready.decision, ...(isList(state.decisions) ? state.decisions : [])]
       .filter((d) => d !== null && d !== undefined);
+    /** @type {DecisionRead | null} */
     let best = null;
-    for (const d of all) {
-      if (typeof d !== "object" || typeof d.kind !== "string" || !["start", "later", "skip"].includes(d.kind)) return undefined;
+    for (const entry of all) {
+      if (typeof entry !== "object" || entry === null) return undefined;
+      /** @type {DecisionRead} a decision, each field checked here */
+      const d = entry;
+      if (typeof d.kind !== "string" || !["start", "later", "skip"].includes(d.kind)) return undefined;
       if (d.version !== undefined && d.version !== version) continue;
       if (best === null || String(d.at ?? "") >= String(best.at ?? "")) best = d;
     }
     return best;
   }
 
-  /** R11, R12: `{items, failed}`. Only an active administrator is asked at all. */
+  /** R11, R12: `{items, failed}`. Only an active administrator is asked at all.
+   *  @param {string | null} me @param {number} now @returns {{items: UpdateReadyItem[], failed: boolean}} */
   #updateTodo(me, now) {
+    /** @type {{items: UpdateReadyItem[], failed: boolean}} */
     const none = { items: [], failed: false };
     if (!me) return none;
+    /** @type {string[]} */
     let admins;
     try { admins = this.#membership.activeAdmins(); } catch { return none; }
     if (!Array.isArray(admins) || !admins.includes(me)) return none;
+    /** @type {{items: UpdateReadyItem[], failed: boolean}} */
     const failed = { items: [], failed: true };
     const read = this.#deps.updateNotice;
     if (typeof read !== "function") return failed;
+    /** @type {unknown} */
     let st;
     try { st = read(); } catch { return failed; }
     if (!st || typeof st !== "object") return failed;
-    const running = MachineryProducers.#versionParts(st.running && st.running.version);
-    if (!running) return failed;
-    if (st.ready === null || st.ready === undefined) return none;
-    const r = st.ready;
+    /** @type {NoticeStateRead} the notice read, decoded here: each field is checked where it is read */
+    const s = st;
+    /** @type {RunningRead | null} */
+    const ru = s.running && typeof s.running === "object" ? s.running : null;
+    const running = MachineryProducers.#versionParts(ru ? ru.version : undefined);
+    if (!running || !ru || typeof ru.version !== "string") return failed;
+    const runningVersion = ru.version;
+    if (s.ready === null || s.ready === undefined) return none;
+    /** @type {ReadyRead} */
+    const r = typeof s.ready === "object" ? s.ready : {};
     const ver = MachineryProducers.#versionParts(r && r.version);
-    if (!ver || typeof r.date !== "string" || !r.date || typeof r.found_at !== "string" || !Number.isFinite(Date.parse(r.found_at)))
+    if (!ver || typeof r.version !== "string" || typeof r.date !== "string" || !r.date || typeof r.found_at !== "string" || !Number.isFinite(Date.parse(r.found_at)))
       return failed;
     const version = r.version.trim();
     /* the running version is that release or newer: nothing to install */
     if (MachineryProducers.#compareVersions(ver, running) <= 0) return none;
-    const decision = MachineryProducers.#latestDecision(version, st);
+    const decision = MachineryProducers.#latestDecision(version, r, s);
     if (decision === undefined) return failed;
     if (decision) {
       if (decision.kind !== "later") return none;                               // started or skipped, by any administrator
@@ -1171,7 +1706,7 @@ export class MachineryProducers {
       summary: word(security ? "machinery-producers.summary.new_release_group" : "machinery-producers.summary.new_release_group_civicsmith", { version }),
       detail: { version, date: r.date, security },
       basis: { source: "instance-setup.updateNoticeState", version, date: r.date, security, found_at: r.found_at,
-               running: st.running.version,
+               running: runningVersion,
                detail: localize("machinery-producers.index.the_to_do_is_derived", "the to-do is derived on read from the signed notice your team's Civicsmith already holds. It goes to every administrator and leaves every administrator's queue when one of them updates, puts it aside until a later day or skips it, or when your team is running that release or a newer one.") },
       age: MachineryProducers.#localAge(r.found_at, this.#instanceZone(), now, "no_release_instant",
         word("machinery-producers.age.notice_carries_instant_producer")),
@@ -1183,10 +1718,11 @@ export class MachineryProducers {
   }
 
   /** A calendar day `n` days from `day` in the proleptic Gregorian calendar: arithmetic on the date's own numbers, no
-   *  instant and no zone (civil-time R6's calendar). */
+   *  instant and no zone (civil-time R6's calendar).
+   *  @param {string} day @param {number} n @returns {string | null} */
   static #addDays(day, n) {
     if (!isCalendarDate(day)) return null;
-    const [y, m, d] = day.split("-").map(Number);
+    const [y = NaN, m = NaN, d = NaN] = day.split("-").map(Number);
     const t = new Date(0);
     t.setUTCFullYear(y, m - 1, d + n);
     const yy = t.getUTCFullYear();
@@ -1194,12 +1730,19 @@ export class MachineryProducers {
   }
 }
 
-const OF = new WeakMap();
+/** @type {WeakMap<object, MachineryProducers>} */
+const OF = new WeakMap(/** @type {[object, MachineryProducers][]} */ ([]));
+/** A state's storage; a storage handed in bare is its own.
+ *  @param {MachineryProducersHost | MachineryProducersBareStorage} ctx @returns {MachineryProducersStorage} */
+const storageOf = (ctx) => (ctx && ctx.storage ? ctx.storage : ctx);
 
 /** The one machinery-producers instance for this Durable Object's storage (`ctx`, or the storage itself). It registers
- *  nothing. */
+ *  nothing.
+ *  @param {MachineryProducersHost} ctx the Durable Object's state
+ *  @param {MachineryProducersDeps | null} [deps] read on the first call for that storage only; absent is none given
+ *  @returns {MachineryProducers} the same instance for every caller over one storage */
 export function machineryProducersOf(ctx, deps = {}) {
-  const storage = ctx && ctx.storage ? ctx.storage : ctx;
+  const storage = storageOf(ctx);
   let p = OF.get(storage);
   if (!p) {
     p = new MachineryProducers({ host: ctx, storage, deps: { ...(deps || {}) } });

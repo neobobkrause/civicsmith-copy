@@ -9,19 +9,32 @@ import { world, byId, NOW, iso } from "./world.mjs";
 import { busy, everyKind } from "./every.mjs";
 import { hasWord } from "../../../src/setup-words/index.mjs";
 
+/** @import { FeedAnswer } from "../../../src/queue-producers/index.mjs" */
+/** @import { WorldStandIns } from "./world.mjs" */
+
+/** A read a broken feed's provider answers with in place of its own: it throws, or answers a refusal or undetermined.
+ *  @typedef {() => unknown} Answer */
+/** How a feed is made to fail: the one provider read it makes, among the world's stand-ins, set to answer as `how` says.
+ *  @typedef {(fakes: WorldStandIns, how: Answer) => void} Breaker */
+
 const REASONS = ["threw", "refused", "undetermined", "partial"];
 const FEEDS = ["bias-debts", "proposals", "shared-inquiries", "leads", "exports", "references", "objectives", "sources", "machinery",
   "contradictions", "signing-keys", "action", "attribution", "docket", "cited-cases", "wizards", "schedule", "places", "projects", "members"];
 /* R50: the provider read each broken feed names when its provider answers a refusal or undetermined (`<module>.<read>`). */
+/** @type {{ readonly [feed: string]: string }} */
 const READ = {
   "bias-debts": "bias.uncleared", proposals: "progressions.proposalsFeed", "shared-inquiries": "basis-versions.basisVersions",
   leads: "capture-requests.leads", exports: "corpus-export.exportLog", references: "reevaluation.notices", objectives: "intent.gaps",
   sources: "monitoring.flagged", contradictions: "contradiction.candidatesFor", docket: "docket.coreDue",
   "cited-cases": "case-import.watchItems", wizards: "wizard-scripts.brokenScripts", schedule: "publish-schedule.scheduledEditions" };
 const boom = () => { throw new Error("the provider threw"); };
+/** @param {FeedAnswer} r */
 const ids = (r) => r.items.map((i) => i.id).sort();
+/** A value the test found, asserted present. @template T @param {T | undefined} x @param {string} what @returns {T} */
+const found = (x, what) => { if (x === undefined) assert.fail(`not found: ${what}`); return x; };
 
 /* The kinds each feed raises (R45's list), for the feeds `busy` and `everyKind` make speak. */
+/** @type {{ readonly [feed: string]: string[] }} */
 const KINDS = {
   "bias-debts": ["bias-debt"], proposals: ["missing_predecessor", "overdue_successor", "cardinality_exceeded"],
   "shared-inquiries": ["stance-changed-here-not-elsewhere", "new-version-arrived-from-another-team", "shared-inquiry-concluded-by-another-project"],
@@ -35,46 +48,51 @@ const KINDS = {
   schedule: ["edition-scheduled", "edition-published-as-scheduled", "scheduled-edition-stopped"], places: ["place-profile-arrived"] };
 
 /* How each feed is made to fail: the one provider read it makes answers as `how` says. */
+/** @satisfies {{ readonly [feed: string]: Breaker }} */
 const BREAK = {
-  "bias-debts": (how) => ({ bias: { uncleared: how } }),
-  proposals: (how) => ({ progressions: { proposalsFeed: how } }),
-  "shared-inquiries": (how) => ({ basisVersions: { basisVersions: how } }),
-  leads: (how) => ({ captureRequests: { leads: how } }),
-  exports: (how) => ({ corpusExport: { exportLog: how } }),
-  references: (how) => ({ reevaluation: { notices: how } }),
-  objectives: (how) => ({ intent: { gaps: how } }),
-  sources: (how) => ({ monitoring: { flagged: how } }),
-  contradictions: (how) => ({ contradiction: { candidatesFor: how } }),
-  attribution: (how) => ({ publication: { caseDocumentFacts: how } }),
-  docket: (how) => ({ docket: { coreDue: how } }),
-  "cited-cases": (how) => ({ caseImport: { watchItems: how } }),
-  wizards: (how) => ({ wizardScripts: { brokenScripts: how } }),
-  schedule: (how) => ({ publishSchedule: { scheduledEditions: how } }) };
+  "bias-debts": (f, how) => { f.bias.uncleared = how; },
+  proposals: (f, how) => { f.progressions.proposalsFeed = how; },
+  "shared-inquiries": (f, how) => { f.basisVersions.basisVersions = how; },
+  leads: (f, how) => { f.captureRequests.leads = how; },
+  exports: (f, how) => { f.corpusExport.exportLog = how; },
+  references: (f, how) => { f.reevaluation.notices = how; },
+  objectives: (f, how) => { f.intent.gaps = how; },
+  sources: (f, how) => { f.monitoring.flagged = how; },
+  contradictions: (f, how) => { f.contradiction.candidatesFor = how; },
+  attribution: (f, how) => { f.publication.caseDocumentFacts = how; },
+  docket: (f, how) => { f.docket.coreDue = how; },
+  "cited-cases": (f, how) => { f.caseImport.watchItems = how; },
+  wizards: (f, how) => { f.wizardScripts.brokenScripts = how; },
+  schedule: (f, how) => { f.publishSchedule.scheduledEditions = how; } };
 
 test("R45: a feed whose read throws contributes no item and is named {feed, reason: 'threw'}; every other feed's items are unchanged, and feedItems never throws as a whole (a monitoring.flagged that throws names `sources`)", () => {
   const base = everyKind().read("alice");
   assert.deepEqual(base.facts.failed, [{ feed: "machinery", reason: "partial" }], "this world's own baseline: the update read machinery-producers names as failed");
-  for (const feed of Object.keys(BREAK)) {
+  for (const [feed, lay] of Object.entries(BREAK)) {
     const w = everyKind();
-    for (const [k, v] of Object.entries(BREAK[feed](boom))) Object.assign(w.fakes[k], v);
+    lay(w.fakes, boom);
     const r = w.read("alice");
     /* R50: a read that threw inside a read the feed names carries that read alone (the contradictions feed names its four) */
     assert.deepEqual(r.facts.failed.filter((f) => f.feed !== "machinery"), [{ feed, reason: "threw", ...(feed === "contradictions" ? { read: READ[feed] } : {}) }], `${feed}: named, and nothing else`);
     const gone = ids(base).filter((id) => !ids(r).includes(id));
     assert.ok(gone.length > 0, `${feed}: the fixture makes it speak, so its items go`);
-    const kindOf = (id) => base.items.find((x) => x.id === id).kind;
-    assert.ok(gone.every((id) => KINDS[feed].includes(kindOf(id))), `${feed}: only its own items go: ${gone.map(kindOf).join(", ")}`);
+    /** @param {string} id */
+    const kindOf = (id) => found(base.items.find((x) => x.id === id), id).kind;
+    const kinds = found(KINDS[feed], `${feed}'s kinds`);
+    assert.ok(gone.every((id) => kinds.includes(kindOf(id))), `${feed}: only its own items go: ${gone.map(kindOf).join(", ")}`);
     assert.deepEqual(ids(r).filter((id) => !gone.includes(id)), ids(base).filter((id) => !gone.includes(id)), `${feed}: every other feed's items stand`);
   }
 });
 
 test("R45: a provider that answers a refusal names the feed `refused`, one that answers undetermined names it `undetermined`; a refused intent.gaps names `objectives`", () => {
   /* attribution's per-edition `ok: false` is publication's NO_CASE_DOCUMENT, an edition with nothing to say, not a feed unread */
-  for (const feed of Object.keys(BREAK).filter((f) => f !== "attribution")) {
+  for (const [feed, lay] of Object.entries(BREAK).filter(([f]) => f !== "attribution")) {
     // fixtures-generic: REFUSED (a sentinel code: fourteen providers' reads each answer it in turn, and the module carries whatever code a provider gives; most of those reads have no refusal of their own to publish) */
-    for (const [answer, reason] of [[() => ({ ok: false, reason: "REFUSED", detail: "x" }), "refused"], [() => ({ ok: true, state: "undetermined" }), "undetermined"]]) {
+    /** @type {[Answer, string][]} */
+    const answers = [[() => ({ ok: false, reason: "REFUSED", detail: "x" }), "refused"], [() => ({ ok: true, state: "undetermined" }), "undetermined"]];
+    for (const [answer, reason] of answers) {
       const w = everyKind();
-      for (const [k, v] of Object.entries(BREAK[feed](answer))) Object.assign(w.fakes[k], v);
+      lay(w.fakes, answer);
       const r = w.read("alice");
       /* R50: the read it asked and, for a refusal, the code the provider gave (`REFUSED`) */
       assert.deepEqual(r.facts.failed.filter((f) => f.feed === feed), [{ feed, reason, read: READ[feed], ...(reason === "refused" ? { code: "REFUSED" } : {}) }], `${feed}: ${reason}`);
@@ -90,6 +108,7 @@ test("R45: a provider that answers a refusal names the feed `refused`, one that 
 test("R45: the places feed, the signing-keys feed and the projects feed fail on their own: a registered read that throws, a credentials that throws, a project-roster that throws", () => {
   const w1 = world(); w1.member("ada", { role: "admin" });
   w1.p.registerPlaceArrivals(() => { throw new Error("no"); });
+  /** @param {FeedAnswer} r */
   const own = (r) => r.facts.failed.filter((f) => f.feed !== "machinery");   // an administrator's update read, machinery-producers' own
   assert.deepEqual(own(w1.read("ada")), [{ feed: "places", reason: "threw" }]);
   const w2 = world({ credentials: { signerList: boom } }); w2.member("ada", { role: "admin" });
@@ -124,8 +143,7 @@ test("R45: every feed answering means `failed` is [] and the items are R8's as b
   assert.deepEqual(r.facts.failed, []);
   const all = world();
   all.member("alice");
-  for (const [k, v] of Object.entries({ ...BREAK.proposals(boom), ...BREAK.leads(boom), ...BREAK.sources(boom), ...BREAK.docket(() => ({ ok: false })) }))
-    Object.assign(all.fakes[k], v);
+  BREAK.proposals(all.fakes, boom); BREAK.leads(all.fakes, boom); BREAK.sources(all.fakes, boom); BREAK.docket(all.fakes, () => ({ ok: false }));
   const failed = all.read("alice").facts.failed;
   assert.equal(failed.length, 4);
   for (const f of failed) {

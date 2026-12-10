@@ -15,34 +15,50 @@ import { standard as reviewStandard, P as RP, Q as RQ, V, SECRET } from "../revi
 import { fresh, reader, ofKind, sentences, texts, dayOn } from "./fixture.mjs";
 import { NOTICE_KINDS, HINT_MARK, INVESTIGATION_ITEMS_MAX } from "../../../src/notice-producers/index.mjs";
 import { WORDS } from "../ai-use/fixture.mjs";
+/** @import { NoticeItem, NoticeAnswer, NoticeProducersDeps } from "../../../src/notice-producers/index.mjs" */
+/** A kind queue R1 classes. @typedef {keyof typeof NOTICE_KINDS} NoticeKind */
 
 const UTC = () => ({ time_zone: { value: "UTC" } });
+/** @param {{sql: {exec(q: string): unknown}}} st */
 const duties = (st) => st.sql.exec(`CREATE TABLE IF NOT EXISTS duties (duty_id TEXT, obligor TEXT)`);   /* duties' table, empty (R5) */
+/** @param {string} v */
 const bare = (v) => v.replace(/^member:/, "");
 /* `words.json`'s sentence of `key`, its placeholders filled (a key the file lacks fails here) */
+/** @param {string} key @param {{[name: string]: string}} [fills] @returns {string} */
 const say = (key, fills = {}) => {
-  assert.equal(typeof WORDS[key], "string", `${key} is in words.json`);
-  return WORDS[key].replace(/\{([A-Za-z_]+)\}/g, (m, k) => (k in fills ? fills[k] : m));
+  const s = WORDS[key];
+  assert.equal(typeof s, "string", `${key} is in words.json`);
+  return String(s).replace(/\{([A-Za-z_]+)\}/g, (m, k) => (k in fills ? String(fills[k]) : m));
 };
+/** @param {number} d @param {string} month */
 const day = (d, month) => dayOn(d, month);
 /* R17 (DEC-189 (2)): the item's summary and detail are its kind's keys with these fills, every placeholder filled */
+/** @param {NoticeItem} it @param {{[name: string]: string}} fills */
 const words = (it, fills) => {
   assert.equal(it.summary, say(`queue.${it.kind}.summary`, fills), `${it.kind} summary`);
   assert.equal(it.detail, say(`queue.${it.kind}.detail`, fills), `${it.kind} detail`);
   for (const t of [it.summary, it.detail]) assert.doesNotMatch(t, /\{[A-Za-z_]+\}/, t);
 };
 /* This module over one provider world: `deps` the real providers, a read as `viewer` at `now`. */
+/** @param {{st: {sql: {exec(q: string): unknown}}, host: unknown, membership: unknown}} w @param {NoticeProducersDeps} deps
+ *  @returns {(viewer: string, kind: string, now: string) => NoticeItem[]} */
 function over(w, deps) {
   duties(w.st);
   const n = fresh(w.host, { membership: w.membership, view: UTC, ...deps });
   const { read } = reader(n);
   return (viewer, kind, now) => ofKind(read(bare(viewer), { now: Date.parse(now) }), kind);
 }
-const check = (it, cls, kind, key) => {
+/** The item, its key and its class (an absent item fails here).
+ *  @param {NoticeItem | undefined} it @param {NoticeItem["class"]} cls @param {NoticeKind} kind @param {string} key
+ *  @returns {asserts it is NoticeItem} */
+function check(it, cls, kind, key) {
+  assert.ok(it, `${kind}: an item`);
   assert.equal(it.id, key.startsWith(`${cls}::${kind}::`) ? key : `${cls}::${kind}::${key}`, "keyed as its source says");
   assert.equal(it.class, cls);
   assert.equal(NOTICE_KINDS[kind], cls, "the class queue R1 takes for it");
-};
+}
+/** The first of a source's entries (none fails here). @template T @param {T[]} xs @returns {T} */
+const first = (xs) => { const x = xs[0]; assert.ok(x !== undefined, "an entry"); return x; };
 
 test("R17 step-later-found: one FINDING per entry steps.laterFound answers, keyed by its key, to each it answers and to nobody else; told once", () => {
   const w = stepsWorld();
@@ -67,8 +83,8 @@ test("R17 step-later-found: one FINDING per entry steps.laterFound answers, keye
     assert.equal(it.subject.id, id);
     words(it, { what: w.s.step({ step: id, viewer: v }).work, date: day(9, "october") });
   }
-  assert.equal(items(ANN, "step-later-found", later)[0].summary, "Found later: Ask the clerk for the 2025 contract file", "the step's work");
-  assert.notEqual(items(ANN, "step-later-found", later)[0].summary, say("queue.step-later-found.summary", { what: id }), "negative control: not the step's id");
+  assert.equal(items(ANN, "step-later-found", later)[0]?.summary, "Found later: Ask the clerk for the 2025 contract file", "the step's work");
+  assert.notEqual(items(ANN, "step-later-found", later)[0]?.summary, say("queue.step-later-found.summary", { what: id }), "negative control: not the step's id");
   assert.deepEqual(items(OUT, "step-later-found", later), [], "not a recipient and not the doer");
   assert.deepEqual(items(ANN, "step-later-found", later).map((i) => i.id), items(ANN, "step-later-found", later).map((i) => i.id), "the same key: told once");
 });
@@ -113,7 +129,7 @@ test("R17 (T45) a step whose byWhen an action's clock entry holds (steps R29) dr
   assert.deepEqual(plain.items(ANN, "step-date-due", at).map((i) => i.subject.id).sort(), [plain.held, plain.own].sort(),
     "control: no holder, each past date is its step's own item");
   const x = make();
-  assert.deepEqual(x.w.s.registerDueHolder("action-clocks", ({ step }) => (step === x.held ? { entry: { clock: "CLK-1" } } : null)), { ok: true, module: "action-clocks" });
+  assert.deepEqual(x.w.s.registerDueHolder("action-clocks", (/** @type {{step?: unknown}} */ { step }) => (step === x.held ? { entry: { clock: "CLK-1" } } : null)), { ok: true, module: "action-clocks" });
   assert.deepEqual(x.w.s.step({ step: x.held, viewer: ANN }).by_when_held, { module: "action-clocks", entry: { clock: "CLK-1" } });
   const due = x.items(ANN, "step-date-due", at);
   assert.deepEqual(due.map((i) => i.subject.id), [x.own], "the held step draws none; the unheld one keeps its own");
@@ -135,7 +151,7 @@ test("R17 step-cost-shared and step-cost-message: FINDINGs from steps.costShares
   for (const v of [ANN, BOB]) {
     const [it] = items(v, "step-cost-shared", at);
     check(it, "FINDING", "step-cost-shared", key);
-    assert.deepEqual(it.subject.projects.map((p) => p.name), ["Project One", "Project Two"]);
+    assert.deepEqual(it.subject.projects?.map((p) => p.name), ["Project One", "Project Two"]);
     words(it, { step: w.s.step({ step: id, viewer: v }).work, totals: "40 USD", projects: "Project One, Project Two" });
   }
   assert.deepEqual(items(DAN, "step-cost-shared", at), [], "not an owner of either");
@@ -155,10 +171,12 @@ test("R17 step-cost-shared and step-cost-message: FINDINGs from steps.costShares
 test("R17 milestone-overdue (FINDING, to each joined participant) and milestone-reminder (OBLIGATION, to the member who asked), from investigation.milestonesOverdue, keyed by its key", () => {
   const w = invWorld();
   const items = over(w, { investigation: w.inv });
-  const { milestone } = w.inv.milestoneSet({ project: IP1, name: "M", date: "2026-11-01", waitsOn: [IQ1], by: IANN });
+  const set = w.inv.milestoneSet({ project: IP1, name: "M", date: "2026-11-01", waitsOn: [IQ1], by: IANN });
+  assert.ok(set.ok === true, JSON.stringify(set));
+  const { milestone } = set;
   const at = "2026-11-05T18:00:00Z";
   assert.deepEqual(items(IANN, "milestone-overdue", "2026-10-30T18:00:00Z"), [], "negative control: not before its date");
-  const key = w.inv.milestonesOverdue({ viewer: IANN, at }).due[0].key;
+  const key = first(w.inv.milestonesOverdue({ viewer: IANN, at }).due).key;
   for (const v of [IANN, IBOB]) {
     const [it] = items(v, "milestone-overdue", at);
     check(it, "FINDING", "milestone-overdue", key);
@@ -167,11 +185,15 @@ test("R17 milestone-overdue (FINDING, to each joined participant) and milestone-
     words(it, { milestone: "M", date: day(1, "november") });
   }
   for (const v of [IOUT, IDAN]) assert.deepEqual(items(v, "milestone-overdue", at), [], v);
-  const late = w.inv.milestoneSet({ project: IP1, name: "Later", date: "2026-12-01", waitsOn: [IQ1], by: IANN }).milestone;
+  const setLate = w.inv.milestoneSet({ project: IP1, name: "Later", date: "2026-12-01", waitsOn: [IQ1], by: IANN });
+  assert.ok(setLate.ok === true, JSON.stringify(setLate));
+  const late = setLate.milestone;
   assert.equal(w.inv.milestoneReminder({ milestone: late, at: "2026-11-20", by: IBOB }).ok, true);
   const on = "2026-11-20T18:00:00Z";
   const [r] = items(IBOB, "milestone-reminder", on);
-  check(r, "OBLIGATION", "milestone-reminder", w.inv.milestonesOverdue({ viewer: IBOB, at: on }).due.find((d) => d.kind === "reminder").key);
+  const reminder = w.inv.milestonesOverdue({ viewer: IBOB, at: on }).due.find((d) => d.kind === "reminder");
+  assert.ok(reminder, "investigation answers the reminder");
+  check(r, "OBLIGATION", "milestone-reminder", reminder.key);
   words(r, { milestone: "Later" });
   assert.notEqual(r.summary, say("queue.milestone-overdue.summary", { milestone: "Later" }), "negative control: a reminder is not overdue");
   assert.deepEqual(items(IANN, "milestone-reminder", on), [], "hers alone");
@@ -186,7 +208,7 @@ test("R17 project-quiet: one FINDING per quiet spell from investigation.quietPro
   w.gapsOf.set(IP1, [{ key: "intent::g1", basis: { says: "the vote record is to be requested" } }]);
   w.progress.set(IP1, { ok: true, project: IP1, objective: "Know whether the award was proper", computable: true,
                         condition: { progression: "PRG-1" }, satisfied: false, matched: 2, meeting: 1, short: [], undetermined: [] });
-  const key = w.inv.quietPrompts({ viewer: IANN, at }).prompts[0].key;
+  const key = first(w.inv.quietPrompts({ viewer: IANN, at }).prompts).key;
   for (const v of [IANN, IBOB]) {
     const [it] = items(v, "project-quiet", at);
     check(it, "FINDING", "project-quiet", key);
@@ -208,14 +230,15 @@ test("R17 question-find: one FINDING per find question-explorer.findsFor answers
   assert.deepEqual(items("alice", "question-find", at), [], "negative control: nothing found");
   const o = await w.openRun(`project:${PROJ}`);
   w.p.find({ run: o.run, kind: "capture", ref: CAP, bearing: "supports", how: "the minutes record the vote", caller: CALLER });
-  const name = w.rows(`SELECT title FROM bundles WHERE bundle_id = ?`, PROJ)[0]?.title ?? PROJ;
+  const name = String(w.rows(`SELECT title FROM bundles WHERE bundle_id = ?`, PROJ)[0]?.title ?? PROJ);
   const [a] = items("alice", "question-find", at);
-  check(a, "FINDING", "question-find", w.p.findsFor({ viewer: "member:alice" }).finds[0].key);
+  check(a, "FINDING", "question-find", first(w.p.findsFor({ viewer: "member:alice" }).finds).key);
   assert.equal(a.mark, HINT_MARK);
   words(a, { question: QQ, what: "the minutes record the vote" });
   assert.equal(a.label, say("ai.label.explored", { owner: name }), "alice owns the paying account");
   assert.equal(a.word, "ai.label.explored");
   const [b] = items("bob", "question-find", at);
+  assert.ok(b);
   assert.equal(b.id, a.id, "one key per find and question");
   assert.equal(b.label, say("ai.label.explored.member"), "bob does not own the paying account: the label naming no account");
   assert.equal(b.word, "ai.label.explored.member");
@@ -230,21 +253,29 @@ test("R17 review-comment-left-out: one FINDING per entry review.reviewCommentsLe
   const CASE = "CASE-2026-0001";
   w.publishedCase(CASE, RP, 1);
   const A = w.r.act({ act: "draft", author: "ann", project: RP, statement: "S", caseId: CASE });
-  const c1 = w.r.comment({ draft: A.draftId, viewer: V("ivy"), text: "first" }).comment;
-  const c2 = w.r.comment({ draft: A.draftId, viewer: V("ivy"), text: "second" }).comment;
+  assert.ok("draftId" in A, JSON.stringify(A));
+  const w1 = w.r.comment({ draft: A.draftId, viewer: V("ivy"), text: "first" });
+  assert.ok("comment" in w1, JSON.stringify(w1));
+  const c1 = w1.comment;
+  const w2 = w.r.comment({ draft: A.draftId, viewer: V("ivy"), text: "second" });
+  assert.ok("comment" in w2, JSON.stringify(w2));
+  const c2 = w2.comment;
   /* the signed document's front matter as case-grammar R25 writes its review_comments block (format 7), held as data */
+  /** @param {unknown} v */
   const q = (v) => `'${JSON.stringify(v)}'`;
+  /** @param {{reviewer: unknown, text: unknown, at: unknown}[]} rows */
   const block = (rows) => ["---", "format: bio-case-document/7",
     ...(rows.length ? ["review_comments:", ...rows.flatMap((r) => [`  - reviewer: ${q(r.reviewer)}`, `    text: ${q(r.text)}`, `    at: ${q(r.at)}`])]
       : ["review_comments: []"]),
     "review_comments_left_out: null", "---", ""].join("\n");
+  /** @param {typeof c1} x */
   const carry = (x) => ({ reviewer: x.author, text: x.text, at: x.at });
   const items = over(w, { review: w.r });
   const at = "2026-09-28T01:00:00Z";
   w.caseDocument(CASE, 2, { text: block([carry(c1)]), signed: true });
   w.publishedCase(CASE, RP, 2);
   const [it] = items("ivy", "review-comment-left-out", at);
-  const key = w.r.reviewCommentsLeftOut({ viewer: V("ivy") }).items[0].key;
+  const key = first(w.r.reviewCommentsLeftOut({ viewer: V("ivy") }).items).key;
   assert.equal(key, `FINDING::review-comment-left-out::${CASE}::2::ivy`);
   check(it, "FINDING", "review-comment-left-out", key);
   assert.deepEqual(it.recipients, ["ivy"]);
@@ -256,6 +287,7 @@ test("R17 review-comment-left-out: one FINDING per entry review.reviewCommentsLe
 });
 
 /* steps' own `laterFound`, over `n` looks that each found something later: the real answer, one entry per address looked at */
+/** @param {number} n */
 function laterWorld(n) {
   const w = stepsWorld();
   duties(w.st);
@@ -277,6 +309,7 @@ function laterWorld(n) {
 test("R17 R1 each source's bound and truncated stated; a source that throws or refuses contributes no item and is named in facts.failed; the read writes nothing", () => {
   const w = laterWorld(INVESTIGATION_ITEMS_MAX + 1);
   const NOW = Date.parse("2026-10-09T18:00:00Z");
+  /** @param {NoticeProducersDeps} deps */
   const run = (deps, world = w) => reader(fresh(world.host, { membership: world.membership, view: UTC, steps: world.s, ...deps })).read("ann", { now: NOW });
   assert.equal(w.s.laterFound({ viewer: ANN, at: "2026-10-09T18:00:00Z" }).found.length, INVESTIGATION_ITEMS_MAX + 1, "steps' own answer holds one more than the bound");
   const r = run({});
@@ -284,10 +317,12 @@ test("R17 R1 each source's bound and truncated stated; a source that throws or r
   assert.deepEqual(r.facts.step_later_found, { bound: INVESTIGATION_ITEMS_MAX, truncated: true });
   assert.deepEqual(run({}, laterWorld(3)).facts.step_later_found, { bound: INVESTIGATION_ITEMS_MAX, truncated: false }, "negative control: within the bound");
   const boom = () => { throw new Error("down"); };
-  for (const [deps, name] of [[{ steps: { laterFound: boom, stepsDue: () => ({ ok: true, due: [] }), costShares: () => ({ ok: true, shares: [] }), costMessages: () => ({ ok: true, messages: [] }) } }, "steps"],
+  /** @type {[NoticeProducersDeps, string][]} */
+  const failing = [[{ steps: { laterFound: boom, stepsDue: () => ({ ok: true, due: [] }), costShares: () => ({ ok: true, shares: [] }), costMessages: () => ({ ok: true, messages: [] }) } }, "steps"],
                               [{ questionExplorer: { findsFor: () => ({ ok: false }) } }, "question-explorer"],
                               [{ investigation: { milestonesOverdue: boom, quietPrompts: () => ({ ok: true, prompts: [] }) } }, "investigation"],
-                              [{ review: { reviewCommentsLeftOut: () => null } }, "review"]])
+                              [{ review: { reviewCommentsLeftOut: () => null } }, "review"]];
+  for (const [deps, name] of failing)
     assert.deepEqual(run(deps).facts.failed, [name], name);
   const before = w.snapshot();
   run({});
@@ -297,15 +332,19 @@ test("R17 R1 each source's bound and truncated stated; a source that throws or r
 
 test("R17 step-later-found's {date} is the look's own local day when steps answers it (looked_at), else the entry's (J1 (4)); {what} the step's work, else its id", () => {
   const w = stepsWorld();
+  /** @param {{[name: string]: unknown}} x */
   const entry = (x) => ({ step: "STP-9", look: 1, observation: 2, at: "2026-12-01T00:00:00Z", questions: [], key: "k", ...x });
+  /** @param {unknown} e @param {() => unknown} [step] */
   const run = (e, step) => ofKind(reader(fresh(w.host, { membership: w.membership, view: UTC, steps: { laterFound: () => ({ ok: true, found: [e] }),
     stepsDue: () => ({ ok: true, due: [] }), costShares: () => ({ ok: true, shares: [] }), costMessages: () => ({ ok: true, messages: [] }), ...(step ? { step } : {}) } }))
     .read("ann", { now: Date.parse("2026-12-02T00:00:00Z") }), "step-later-found")[0];
   duties(w.st);
   const looked = run(entry({ looked_at: "2026-10-09T18:00:00Z" }), () => ({ ok: true, step: "STP-9", work: "Ask the clerk" }));
+  assert.ok(looked);
   assert.equal(looked.detail, say("queue.step-later-found.detail", { date: day(9, "october") }));
   assert.equal(looked.summary, say("queue.step-later-found.summary", { what: "Ask the clerk" }));
   const plain = run(entry({}), () => stepRead().unknownAnswer);
+  assert.ok(plain);
   assert.equal(plain.detail, say("queue.step-later-found.detail", { date: day(1, "december") }), "negative control: no looked_at, the entry's own day");
   assert.equal(plain.summary, say("queue.step-later-found.summary", { what: "STP-9" }), "a step the read does not answer: its id");
   const boom = reader(fresh(w.host, { membership: w.membership, view: UTC, steps: { laterFound: () => ({ ok: true, found: [entry({})] }),
@@ -323,15 +362,21 @@ test("R17 (T44) each {date}: step-later-found, step-date-due and milestone-overd
   const w = stepsWorld();
   duties(w.st);
   const LA = () => ({ time_zone: { value: "America/Los_Angeles" } });
+  /** @param {{found?: unknown[], due?: unknown[], milestones?: unknown[]}} sources @param {string} now @param {() => {time_zone: {value: string}}} [view] */
   const run = ({ found = [], due = [], milestones = [] }, now, view = LA) => reader(fresh(w.host, { membership: w.membership, view,
     steps: { laterFound: () => ({ ok: true, found }), stepsDue: () => ({ ok: true, due }), costShares: () => ({ ok: true, shares: [] }),
-             costMessages: () => ({ ok: true, messages: [] }), step: ({ step }) => ({ ok: true, step, work: "Ask the clerk" }) },
+             costMessages: () => ({ ok: true, messages: [] }), step: (/** @type {{step?: unknown}} */ { step }) => ({ ok: true, step, work: "Ask the clerk" }) },
     investigation: { milestonesOverdue: () => ({ ok: true, due: milestones }), quietPrompts: () => ({ ok: true, prompts: [] }) } }))
     .read("ann", { now: Date.parse(now) });
-  const date = (d, m, y) => dayOn(d, m, y);
+  /** @param {string} d @param {string} m @param {string} [y] */
+  const date = (d, m, y) => dayOn(Number(d), m, y === undefined ? y : Number(y));
+  /** @param {string | null} looked_at @param {string} [at] */
   const later = (looked_at, at = "2026-10-09T18:00:00Z") => ({ step: "STP-9", look: 1, observation: 2, at, looked_at, questions: [], key: `k-${looked_at}` });
+  /** @param {string} d */
   const stepDue = (d) => ({ step: "STP-9", work: "Ask the clerk", kind: "past_date", date: d, key: `k-${d}` });
+  /** @param {string} d */
   const ms = (d) => ({ kind: "overdue", milestone: 3, project: null, name: "draft out", date: d, key: `m-${d}` });
+  /** @param {NoticeAnswer} r @param {string} kind */
   const detail = (r, kind) => ofKind(r, kind).map((i) => i.detail);
   /* in the current local year: no year; the day with no leading zero */
   const now = "2026-10-11T18:00:00Z";
@@ -339,7 +384,7 @@ test("R17 (T44) each {date}: step-later-found, step-date-due and milestone-overd
   assert.deepEqual(detail(inYear, "step-later-found"), [say("queue.step-later-found.detail", { date: date("6", "october") })], "the look's local day");
   assert.deepEqual(detail(inYear, "step-date-due"), [say("queue.step-date-due.detail", { date: date("8", "october") })]);
   assert.deepEqual(detail(inYear, "milestone-overdue"), [say("queue.milestone-overdue.detail", { date: date("1", "october") })]);
-  assert.ok(detail(inYear, "milestone-overdue")[0].includes(day(1, "october")));
+  assert.ok(first(detail(inYear, "milestone-overdue")).includes(day(1, "october")));
   for (const t of inYear.items.map((i) => i.detail)) assert.doesNotMatch(t, /\b2026\b|\b0\d /, t);
   const utc = run({ found: [later("2026-10-07T03:00:00Z")] }, now, UTC);
   assert.deepEqual(detail(utc, "step-later-found"), [say("queue.step-later-found.detail", { date: date("7", "october") })], "control: in UTC, the 7th");
@@ -349,7 +394,7 @@ test("R17 (T44) each {date}: step-later-found, step-date-due and milestone-overd
   assert.deepEqual(detail(outYear, "step-later-found"), [say("queue.step-later-found.detail", { date: date("20", "december", "2025") })]);
   assert.deepEqual(detail(outYear, "step-date-due"), [say("queue.step-date-due.detail", { date: date("30", "december", "2025") })]);
   assert.deepEqual(detail(outYear, "milestone-overdue"), [say("queue.milestone-overdue.detail", { date: date("15", "november", "2025") })]);
-  assert.ok(detail(outYear, "step-date-due")[0].includes(dayOn(30, "december", 2025)));
+  assert.ok(first(detail(outYear, "step-date-due")).includes(dayOn(30, "december", 2025)));
   /* control: the same sources' days in the year being read name none */
   const sameYear = run({ due: [stepDue("2026-01-02")], milestones: [ms("2026-01-01")] }, early);
   assert.deepEqual(detail(sameYear, "step-date-due"), [say("queue.step-date-due.detail", { date: date("2", "january") })]);
@@ -365,6 +410,7 @@ test("R17 (T44) each {date}: step-later-found, step-date-due and milestone-overd
    stepsDue's own bound is in play; the items drawn are unchanged. */
 test("R19 a member with 1,001 open dated steps has facts.step_due truncated (stepsDue's own bound reached), the items drawn unchanged; control: with 1,000, not; and 1,001 reminders due likewise (control: 1,000)", () => {
   const at = "2026-10-10T06:30:00Z";
+  /** @param {number} n @param {object} [args] */
   const many = (w, n, args = {}) => {
     const ids = [];
     w.st.db.exec("BEGIN");
@@ -400,6 +446,7 @@ test("R19 a member with 1,001 open dated steps has facts.step_due truncated (ste
   /* control, at the interface: a stepsDue answering the same 1,000 entries with no truncated is not truncated by its bound, only by this module's own cut */
   const due = m.s.stepsDue({ viewer: BOB, at }).due;
   assert.equal(due.length, 1000);
+  /** @param {unknown} answer */
   const stub = (answer) => reader(fresh(m.host, { membership: m.membership, view: UTC, steps: { ...NONE_STEPS, stepsDue: () => answer } })).read("bob", { now: Date.parse(at) }).facts.step_due;
   assert.deepEqual(stub({ ok: true, due: due.slice(0, INVESTIGATION_ITEMS_MAX) }), { bound: INVESTIGATION_ITEMS_MAX, truncated: false }, "control: within both bounds");
   assert.deepEqual(stub({ ok: true, due: due.slice(0, INVESTIGATION_ITEMS_MAX), truncated: true }), { bound: INVESTIGATION_ITEMS_MAX, truncated: true }, "stepsDue's truncated alone");
