@@ -20,41 +20,144 @@ import { PUBLISHED_TOKEN_HASHES } from "./tokens.mjs";
 import { localize } from "./setup-words/index.mjs";
 /* R102 (runtime-limits R28): the room is obtained through the one helper. */
 import { storeStub } from "./store-place.mjs";
+/** @import { StoreEnv } from "./store-place.mjs" */
 
+/** The team's room as the battery calls it, through `storeStub`: the module's own channel to the store, one request
+ *  answered by one response.
+ * @typedef {{fetch(request: Request): Promise<Response>}} StoreChannel */
+/** An object the battery reads back from an R2 bucket, as it calls it.
+ * @typedef {Object} BucketObject
+ * @property {() => Promise<string>} text
+ * @property {() => Promise<ArrayBuffer>} arrayBuffer */
+/** An object's head as the battery reads it: the checksum R2 computed, when it returns one.
+ * @typedef {{checksums?: {sha256?: ArrayBuffer}}} BucketHead */
+/** An R2 bucket binding as the battery calls it, on keys it has itself just written under `scratch/`. A `get` of a key
+ *  that is not there answers nothing readable, and the arm that read it fails by its throw, caught and named.
+ * @typedef {Object} Bucket
+ * @property {(key: string, options?: {range: {offset: number, length: number}}) => Promise<BucketObject>} get
+ * @property {(key: string, value: Uint8Array, options?: {sha256: ArrayBuffer}) => Promise<unknown>} put
+ * @property {(key: string) => Promise<BucketHead | null>} head
+ * @property {(key: string) => Promise<unknown>} delete */
+/** The part of the Worker's environment the battery reads by name: the instance clock, the two R2 buckets (either
+ *  absent), and the record-object binding the room is obtained through. The three credentials it vets are read by a name
+ *  from its list and are left unstated: stated, the reads after the list's filter are refused, the filter's check not
+ *  being carried to them.
+ * @typedef {{readonly BIO_NOW_MS?: unknown, readonly CAPTURES?: Bucket, readonly PUBLISHED?: Bucket}} BatteryEnv */
+/** @template Id @typedef {BatteryEnv & StoreEnv<Id, StoreChannel>} LivefireEnv */
+/** One assertion of the battery: its name and whether it held; a failing one carries what was wanted and what was got.
+ * @typedef {Object} Assertion
+ * @property {string} name
+ * @property {boolean} ok
+ * @property {unknown} [want]
+ * @property {unknown} [got]
+ * @property {string} [note] */
+/** One size of the R2 throughput pass: its timings, or the length mismatch that reported no number.
+ * @typedef {{sizeMB: number, error: string}
+ *   | {sizeMB: number, putMs: number, getMs: number, putMBps: number, getMBps: number}} R2Size */
+/** The R2 arm's report: `configured` whether both buckets are bound, and each round trip's result when they are.
+ * @typedef {Object} R2Report
+ * @property {boolean} ok
+ * @property {R2Size[]} sizes
+ * @property {boolean} [configured]
+ * @property {boolean} [roundTrip]
+ * @property {boolean | "not returned"} [serverSideChecksum]
+ * @property {boolean} [rangeRead]
+ * @property {string} [error] */
+/** A file of the canary's package as the battery sends it.
+ * @typedef {{path: string, text: string, bytes: number, sha256: string}} CanaryFile */
+/** The canary's package, as the battery sends it to op=promote with its `base`.
+ * @typedef {Object} CanaryPackage
+ * @property {string} bundleId
+ * @property {string} snapKey
+ * @property {string} author
+ * @property {{object_type: string, title: string, current_state: string, created: string, last_updated: string}} meta
+ * @property {CanaryFile[]} files
+ * @property {never[]} register */
+/** The battery's answer (D-506): `ok` is the op answering, `verdict` the canary's result, `failing` each failing
+ *  assertion's name.
+ * @typedef {Object} LivefireReport
+ * @property {true} ok
+ * @property {"pass" | "fail"} verdict
+ * @property {string[]} failing
+ * @property {string} ranAt
+ * @property {string} store
+ * @property {string} nonce
+ * @property {number} totalMs
+ * @property {string} summary
+ * @property {Assertion[]} assertions
+ * @property {R2Report} r2
+ * @property {{readonly [key: string]: unknown}} storeState the store's stats, with the dangling count and the pass's time
+ * @property {string} note */
+/* What the battery reads of the store's answers (each the `result` of the store's JSON answer, over the module's own
+   channel to it): each value is compared whole by an assertion, or read as named here. */
+/** op=promote's answer, each field compared whole.
+ * @typedef {{readonly ok?: unknown, readonly reason?: unknown, readonly bundleSha?: unknown, readonly rowVersion?: unknown}} PromoteAnswer */
+/** op=image's answer: the bundle's files by path, the text of each (a bundle never written answers null, read as `{}`).
+ * @typedef {{readonly [path: string]: string}} ImageAnswer */
+/** op=allocid's answer: the id allocated, `<prefix>-<year>-<n>`.
+ * @typedef {{readonly id: string}} AllocAnswer */
+/** op=lease's answer, each field compared whole.
+ * @typedef {{readonly ok?: unknown, readonly base?: unknown}} LeaseAnswer */
+/** op=stats' answer, spread whole into the report.
+ * @typedef {{readonly [key: string]: unknown}} StatsAnswer */
+/** op=dangling's answer: the dangling references, counted.
+ * @typedef {{readonly dangling: readonly unknown[]}} DanglingAnswer */
+
+/** @param {string | Uint8Array} s @returns {Promise<string>} the SHA-256 of `s` (a string as UTF-8), in hex */
 const sha256 = async (s) => {
   const b = await crypto.subtle.digest("SHA-256", typeof s === "string" ? new TextEncoder().encode(s) : s);
   return [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
 };
 /* The instance clock (K5132): `env.BIO_NOW_MS` when pinned, else the wall. Recorded instants read it; durations stay on Date.now(). */
+/** @param {{readonly BIO_NOW_MS?: unknown}} env @returns {string} an ISO instant */
 const instantOf = (env) => {
   const raw = env.BIO_NOW_MS;
   if (raw !== undefined && raw !== null && raw !== "") { const v = Number(raw); if (Number.isFinite(v) && v >= 0) return new Date(v).toISOString(); }
   return new Date().toISOString();
 };
 
+/**
+ * The battery, run against the store named `storeName` (the scratch namespace, the door's gate).
+ * @template Id
+ * @param {LivefireEnv<Id>} env
+ * @param {string} storeName
+ * @param {{capacity?: boolean, viewer?: string | null}} [options] `capacity` asks the store's byte count (the admin class);
+ *   `viewer` is the door's viewer stamp for the caller
+ * @returns {Promise<LivefireReport>}
+ */
 export async function livefire(env, storeName, { capacity = false, viewer = null } = {}) {
   const t0 = Date.now();
   const stub = storeStub(env, storeName);
+  /** @param {string} op @param {unknown} body @returns {Promise<PromoteAnswer>} the store's `result` */
   const post = async (op, body) => {
     const r = await stub.fetch(new Request("http://x/" + op, { method: "POST", body: JSON.stringify(body) }));
-    return (await r.json()).result;
+    return /** @type {{result: PromoteAnswer}} the store's answer on the module's own channel */ (await r.json()).result;
   };
+  /** @template T the answer's kind, as the reading binding states it @param {string} path @returns {Promise<T>} the store's `result` */
   const get = async (path) => {
     const r = await stub.fetch(new Request("http://x/" + path));
-    return (await r.json()).result;
+    return /** @type {{result: T}} the store's answer on the module's own channel */ (await r.json()).result;
   };
 
+  /** @type {Assertion[]} */
   const A = [];
+  /** @param {string} name @param {unknown} got @param {unknown} want @param {string} [note] @returns {boolean} */
   const assert = (name, got, want, note) => {
     const ok = JSON.stringify(got) === JSON.stringify(want);
-    A.push({ name, ok, ...(ok ? {} : { want, got }), ...(note ? { note } : {}) });
+    /** @type {Assertion} */
+    const a = { name, ok };
+    if (!ok) { a.want = want; a.got = got; }
+    if (note) a.note = note;
+    A.push(a);
     return ok;
   };
 
   const NONCE = crypto.randomUUID();
   const id = `INFO-2026-9001-livefire-${NONCE.slice(0, 8)}`;
+  /** @param {string} state @param {number} rev @returns {string} */
   const md = (state, rev) =>
     `---\nid: ${id}\nobject_type: information\ncurrent_state: ${state}\nnonce: ${NONCE}\n---\n\n## Summary\n\nrev ${rev}\n`;
+  /** @param {string} state @param {number} rev @param {CanaryFile[]} [extra] @returns {Promise<CanaryPackage>} */
   const pkgFor = async (state, rev, extra = []) => {
     const body = md(state, rev);
     return {
@@ -93,8 +196,9 @@ export async function livefire(env, storeName, { capacity = false, viewer = null
   /* D-436: `|| {}` — a store recording no producing group REFUSES the canary's creation (C-64.1), and the image of a
      bundle that was never written is null. Read bare, the next line threw a TypeError and this battery answered a
      500 with no JSON at all; now the refusal is REPORTED, as the assertions it fails, by name. */
+  /** @type {ImageAnswer} */
   const live = (await get(`image?id=${id}&viewer=class:probe`)) || {};
-  assert("live state is the winning revision", /rev 3/.test(live["bundle.md"]), true);
+  assert("live state is the winning revision", /rev 3/.test(String(live["bundle.md"])), true);
   /* REC-176: the revision (rev 3) snapshots what it superseded under ITS OWN key, `_r3`; the creation's own record is
      `_r1`. Both used to be the one shared key, which is how the creation's row was being replaced. */
   assert("history holds the superseded revision", /rev 1/.test(live["_history/bundle_20260723T190000Z_livefire_r3.md"] || ""), true);
@@ -109,17 +213,21 @@ export async function livefire(env, storeName, { capacity = false, viewer = null
   assert("oversize inline refused at the write", (await post("promote", { ...overPkg, base: sha2 })).reason, "OVERSIZE_INLINE");
 
   /* ---- the canary: a store that did nothing cannot pass this ---- */
-  assert("canary nonce survived the round trip", new RegExp(NONCE).test(live["bundle.md"]), true,
+  assert("canary nonce survived the round trip", new RegExp(NONCE).test(String(live["bundle.md"])), true,
     "proves the battery actually wrote and read real storage");
 
   /* ---- coordination ---- */
   const y = "9001";
+  /** @type {AllocAnswer} */
   const a1 = await get(`allocid?prefix=LFIRE&year=${y}`);
+  /** @type {AllocAnswer} */
   const a2 = await get(`allocid?prefix=LFIRE&year=${y}`);
   assert("allocid increments without gaps",
     Number(a2.id.split("-").pop()) - Number(a1.id.split("-").pop()), 1);
+  /** @type {LeaseAnswer} */
   const l1 = await get(`lease?id=${id}&actor=probe-a`);
   assert("lease returns live sha as edit base", l1.base, sha2);
+  /** @type {LeaseAnswer} */
   const l2 = await get(`lease?id=${id}&actor=probe-b`);
   assert("second actor denied while lease holds", l2.ok, false);
 
@@ -142,6 +250,7 @@ export async function livefire(env, storeName, { capacity = false, viewer = null
        act under a member's session or an `aik-` agent credential, never a shared member bearer. */
     const names = ["ADMIN_TOKEN", "PROBE_TOKEN", "DAEMON_TOKEN"];
     const configured = names.filter((n) => typeof env[n] === "string" && env[n].length > 0);
+    /** @type {string[]} */
     const published = [];
     for (const n of configured) {
       if (PUBLISHED_TOKEN_HASHES.has(await sha256(env[n]))) published.push(n);
@@ -154,11 +263,12 @@ export async function livefire(env, storeName, { capacity = false, viewer = null
   /* ---- R2 through the binding: no access key exists anywhere ----
      Absence is a first-class state, declared rather than silent: a group can
      run with no card and no buckets. Half a fence is still a defect. */
+  /** @type {R2Report} */
   const r2 = { ok: true, sizes: [] };
   const capturesBound = typeof env.CAPTURES?.get === "function";
   const publishedBound = typeof env.PUBLISHED?.get === "function";
   r2.configured = capturesBound && publishedBound;
-  if (!r2.configured) {
+  if (!(capturesBound && publishedBound)) {
     assert("R2 absence is symmetric: both buckets or neither", capturesBound, publishedBound,
       "one bucket bound without the other breaks the fence");
     assert("R2 not configured is declared, not silent", r2.configured, false);
@@ -198,14 +308,16 @@ export async function livefire(env, storeName, { capacity = false, viewer = null
     }
     assert("R2 capture round trip through binding", r2.roundTrip, true);
     assert("R2 range read", r2.rangeRead, true);
-  } catch (e) { r2.ok = false; r2.error = String(e && e.message || e); assert("R2 exercised without error", false, true); }
+  } catch (e) { r2.ok = false; r2.error = String(e && /** @type {{message?: unknown}} the value caught */ (e).message || e); assert("R2 exercised without error", false, true); }
 
   /* ---- whole-store pass on real storage ---- */
   const tw = Date.now();
   /* REC-131 / IC-148: the store's stats under op=stats' one stamp — `dbBytes` for the admin class only
      (`instanceSetupOp` decides `capacity` from the class the door authenticated). D-464: and under its VIEWER
      stamp too, which the door sets from the same class — the store counts through it and fails closed on an absent one. */
+  /** @type {StatsAnswer} */
   const stats = await get(`stats?capacity=${capacity ? "1" : "0"}&viewer=${encodeURIComponent(viewer ?? "")}`);
+  /** @type {DanglingAnswer} */
   const dang = await get("dangling");
   const wholeMs = Date.now() - tw;
 
@@ -243,6 +355,10 @@ export async function livefire(env, storeName, { capacity = false, viewer = null
      one asserting `failing` NAMES it, and no second variable moves to confuse the reading. A verdict
      chained off `failing.length` would flip to `pass` under that arm and refute nothing. */
   const verdict = A.every((a) => a.ok) && r2.ok ? "pass" : "fail";
+  /** @type {{[key: string]: unknown}} */
+  const storeState = { ...stats };
+  storeState.danglingRefs = dang.dangling.length;
+  storeState.wholeStorePassMs = wholeMs;
   return {
     ok: true,
     verdict,
@@ -252,7 +368,7 @@ export async function livefire(env, storeName, { capacity = false, viewer = null
     summary: `${passed}/${A.length} assertions passed`,
     assertions: A,
     r2,
-    storeState: { ...stats, danglingRefs: dang.dangling.length, wholeStorePassMs: wholeMs },
+    storeState,
     note: localize("instance-setup.livefire.confined_to_the_scratch_namespace", "Confined to the scratch namespace. Live state is unreachable from this token class."),
   };
 }

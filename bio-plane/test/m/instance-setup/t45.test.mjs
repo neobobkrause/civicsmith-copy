@@ -9,15 +9,30 @@ import { INSTANCE_SETUP_CHECKS, INSTANCE_SETUP_TABLES, INSTANCE_SETUP_TABLE_DECL
 import { combine as realCombine, get as realGet, list as realList } from "../../../../jurisdictions/index.mjs";
 import { PublicRead, DECLARED_STAKE_SETTING as PR_SETTING, STAKE_NONE_SENTENCE } from "../../../src/public-read/index.mjs";
 import { notAnAdmin } from "../../../src/membership/index.mjs";
+/** @import { DatabaseSync } from "node:sqlite" */
+/** @import { InstanceSetup } from "../../../src/setup.mjs" */
 
+/** @param {InstanceSetup} m @param {string} path @param {unknown} body */
 const post = async (m, path, body) => doAnswer(stubOver(m).fetch(new Request(`http://do/${path}`,
   { method: "POST", body: JSON.stringify(body) })));
+/** An answer's fields. @param {unknown} v @returns {v is {readonly [field: string]: unknown}} */
+const isFields = (v) => typeof v === "object" && v !== null;
+/** A route's answer as the door read it (this module's own routes): its `result`, an object of fields.
+ *  @param {{result?: unknown}} answer */
+const resultOf = (answer) => {
+  const r = answer.result;
+  assert.ok(isFields(r));
+  return r;
+};
+/** @param {{st: {db: DatabaseSync}}} w */
 const historyRows = (w) => w.st.db.prepare(`SELECT * FROM declared_stake_history`).all();
+/** @param {{st: {db: DatabaseSync}}} w */
 const settingRows = (w) => w.st.db.prepare(`SELECT * FROM settings WHERE name = 'declared_stake'`).all();
 
 /* ---- R77, R11: the group's declared stake ---- */
 
 /* The refusal's sentence for a stake that is not one: by what is wrong with it, each a whole sentence of this module's own (R96). */
+/** @param {unknown} bad @returns {string} */
 const stakeSentence = (bad) => {
   const max = DECLARED_STAKE_MAX;
   if (typeof bad !== "string") return localize("instance-setup.setup.stake_none_given", "The request names no stake. A stake is one line of 1 to {max} characters with no control characters; null clears it. Nothing was changed.", { max });
@@ -41,7 +56,9 @@ test("R77 R11 an administrator's set is recorded through record-core's setSettin
   /* recorded with by, so the change is dated and attributed in record-core's own record */
   const rows = settingRows(w);
   assert.equal(rows.length, 1);
-  assert.equal(rows[0].set_by, "admin");
+  const first = rows[0];
+  assert.ok(first);
+  assert.equal(first.set_by, "admin");
   const id = w.m.groupIdentity();
   assert.deepEqual(id.declared_stake, { stake: "We are tenants of the buildings we write about.", set_by: "admin", set_at: r.set_at });
   assert.deepEqual(id.declared_stake_history, [{ stake: "We are tenants of the buildings we write about.", set_by: "admin", set_at: r.set_at }]);
@@ -90,12 +107,14 @@ test("R77 refusals: a by that is not an administrator, a machine credential incl
 test("R77 STAKE_MALFORMED (C-64.27): a stake of 1,001 characters, with a line break or a control character, empty, blank, or not text, is refused with its row and nothing is written; a stake already set stays", async () => {
   const w = await boot({ env: { INSTANCE_NAME: "river-town" } });
   assert.equal(w.m.declaredStakeSet({ stake: "Held before.", by: "admin" }).ok, true);
+  /** @type {[number, number]} */
   const before = [settingRows(w).length, historyRows(w).length];
   const row = INSTANCE_SETUP_CHECKS.STAKE_MALFORMED;
   assert.equal(row.check, "C-64.27");
   for (const bad of ["x".repeat(DECLARED_STAKE_MAX + 1), "two\nlines", "carriage\rreturn", "a b", "tab\there", "\u0007bell",
                      "", "   ", 42, true, {}, ["a"], undefined]) {
     const r = w.m.declaredStakeSet({ stake: bad, by: "admin" });
+    assert.ok(r.ok === false, JSON.stringify(bad));
     assert.deepEqual([r.ok, r.reason, r.code, r.check, r.translation], [false, "STAKE_MALFORMED", "STAKE_MALFORMED", "C-64.27", row.translation],
       JSON.stringify(bad));
     assert.equal(r.detail, stakeSentence(bad));
@@ -119,13 +138,16 @@ test("R77 R11 null clears the stake: getSetting answers null, R11 answers stake:
   assert.equal(w.record.getSetting("declared_stake"), null);
   w.m.declaredStakeSet({ stake: "Our stake.", by: "admin" });
   const c = w.m.declaredStakeSet({ stake: null, by: "member:ada" });
+  assert.ok(c.ok === true);
   assert.deepEqual([c.ok, c.stake, c.set_by], [true, null, "member:ada"]);
   assert.equal(w.record.getSetting("declared_stake"), null);
   const id = w.m.groupIdentity();
   assert.deepEqual(id.declared_stake, { stake: null, set_by: "member:ada", set_at: c.set_at });
   assert.deepEqual(id.declared_stake_history.map((h) => [h.stake, h.set_by]), [["Our stake.", "admin"], [null, "member:ada"]]);
   /* an absent stake is no clear: it is malformed, and nothing is written */
-  assert.equal(w.m.declaredStakeSet({ by: "admin" }).reason, "STAKE_MALFORMED");
+  const absent = w.m.declaredStakeSet({ by: "admin" });
+  assert.ok(absent.ok === false);
+  assert.equal(absent.reason, "STAKE_MALFORMED");
   assert.equal(historyRows(w).length, 2);
   /* public-read's reader, the real one, reads the latest through getSetting: a set, then a clear (its "none declared") */
   const pr = new PublicRead({ storage: w.st, publication: {}, docket: {}, record: () => w.record });
@@ -138,26 +160,29 @@ test("R77 R11 null clears the stake: getSetting answers null, R11 answers stake:
 test("R77 R29 op=declaredstakeset: by is the control plane's stamp, read from the query after the body, so a body naming its own by is overwritten", async () => {
   const w = await boot({ env: { INSTANCE_NAME: "river-town" } });
   const refused = await post(w.m, "declaredstakeset?by=member:mallory", { stake: "Ours.", by: "admin" });
-  assert.equal(refused.result.reason, "NOT_AN_ADMIN");
+  assert.equal(resultOf(refused).reason, "NOT_AN_ADMIN");
   assert.equal(w.record.getSetting("declared_stake"), null);
   const set = await post(w.m, "declaredstakeset?by=admin", { stake: "Ours.", by: "member:mallory" });
-  assert.deepEqual([set.result.ok, set.result.set_by], [true, "admin"]);
+  assert.deepEqual([resultOf(set).ok, resultOf(set).set_by], [true, "admin"]);
   assert.equal(w.m.groupIdentity().declared_stake.set_by, "admin");
   const cleared = await post(w.m, "declaredstakeset?by=admin", { stake: null });
-  assert.equal(cleared.result.stake, null);
+  assert.equal(resultOf(cleared).stake, null);
   /* the credentialed read over the routes carries it */
   const id = await doAnswer(stubOver(w.m).fetch("http://do/groupidentity"));
-  assert.deepEqual(id.result.declared_stake_history.map((h) => h.stake), ["Ours.", null]);
+  const history = resultOf(id).declared_stake_history;
+  assert.ok(Array.isArray(history));
+  assert.deepEqual(history.map((/** @type {{stake: unknown}} */ h) => h.stake), ["Ours.", null]);
   /* the public projection (R10) does not: who set the stake is the administrators' */
   const pub = await doAnswer(stubOver(w.m).fetch("http://do/groupidentitypublic"));
-  assert.equal("declared_stake" in pub.result, false);
-  assert.equal("declared_stake_history" in pub.result, false);
+  assert.equal("declared_stake" in resultOf(pub), false);
+  assert.equal("declared_stake_history" in resultOf(pub), false);
 });
 
 test("R77 R28 the stake's history is this module's own table, append-only (no statement updates or deletes a row), declared to record-core exempt from purge, and a purge in either form leaves it and the setting", async () => {
   const w = await boot({ env: { INSTANCE_NAME: "river-town" } });
   assert.ok(INSTANCE_SETUP_TABLES.includes("declared_stake_history"));
   const d = INSTANCE_SETUP_TABLE_DECLARATIONS.find((t) => t.name === "declared_stake_history");
+  assert.ok(d);
   assert.deepEqual([d.purge, d.version_chain, d.export], ["exempt", true, "admin-only"]);
   w.m.declaredStakeSet({ stake: "Ours.", by: "admin" });
   w.m.declaredStakeSet({ stake: null, by: "admin" });
@@ -175,13 +200,14 @@ test("R77 R28 the stake's history is this module's own table, append-only (no st
 /* A held, non-test profile whose combined view is real jurisdictions' `combine` over the test profile, its records laws
    replaced by `laws` (each as a profile states it: `stages` optional). The profile id is held and not a test, so
    `profilesSet` records it. */
+/** @param {unknown} laws @param {{combineThrows?: boolean}} [opts] */
 function jurisdictionsWith(laws, { combineThrows = false } = {}) {
   const base = realGet("test-port-ellery");
   const p = { ...base, id: "loaded-place", test: false };
   return {
     list: () => [...realList(), { id: p.id, name: p.name, covers: p.covers, test: false }],
-    get: (id) => (id === p.id ? p : realGet(id)),
-    combine: (ids) => {
+    get: (/** @type {unknown} */ id) => (id === p.id ? p : realGet(id)),
+    combine: (/** @type {string[]} */ ids) => {
       if (combineThrows) throw new Error("no combine");
       const c = realCombine(["test-port-ellery"]);
       return ids.includes(p.id) ? { ...c, view: { ...c.view, records_laws: laws } } : realCombine(ids);
@@ -269,13 +295,17 @@ test("R76 a lawStagesFindings that throws is answered stage_findings: null with 
 
 test("R78 at start this module registers once as public-read's group-identity source, its identity answering R10's groupIdentityPublic; a second start registers nothing", async () => {
   const w = await boot({ env: { INSTANCE_NAME: "river-town" } });
+  assert.ok("identity" in w.started);
   assert.deepEqual(w.started.identity, { ok: true });
   assert.equal(w.prov.identities.length, 1);
   const identity = w.prov.identities[0];
+  assert.ok(identity);
   assert.deepEqual(identity(), w.m.groupIdentityPublic());
   /* it answers R10 as it stands at each read, never a value read once */
   w.m.groupNameSet({ name: "River Town Tenants", by: "admin" });
-  assert.equal(identity().display_name, "River Town Tenants");
+  const named = identity();
+  assert.ok(isFields(named));
+  assert.equal(named.display_name, "River Town Tenants");
   assert.deepEqual(identity(), w.m.groupIdentityPublic());
   const again = await w.m.start();
   assert.equal(again.started, false);
@@ -288,6 +318,7 @@ test("R78 through the real public-read: groupFields answers the group, its displ
   /* a real PublicRead over the same storage and record, registered by a second boot of the same database */
   const pr = new PublicRead({ storage: st0.st, publication: {}, docket: {}, record: () => st0.record });
   const w = await boot({ st: st0.st, prov, more: { publicRead: pr } });
+  assert.ok("identity" in w.started);
   assert.deepEqual(w.started.identity, { ok: true });
   w.m.groupNameSet({ name: "River Town Tenants", by: "admin" });
   const f = pr.groupFields();
@@ -296,10 +327,13 @@ test("R78 through the real public-read: groupFields answers the group, its displ
   assert.equal(f.group, "river-town");
   /* a second registration is refused by public-read; the start says so and stands */
   const w2 = await boot({ st: st0.st, prov, more: { publicRead: pr } });
+  assert.ok("identity" in w2.started && w2.started.identity && w2.started.identity.ok === false);
   assert.deepEqual([w2.started.ok, w2.started.identity.ok, w2.started.identity.reason], [true, false, "PROVIDER_DECLARED"]);
   /* none to register with, or one that throws */
   const none = await boot({ more: { publicRead: null } });
+  assert.ok("identity" in none.started && none.started.identity);
   assert.deepEqual([none.started.ok, none.started.identity.ok], [true, false]);
   const throws = await boot({ more: { publicRead: { registerGroupIdentity: () => { throw new Error("boom"); } } } });
+  assert.ok("identity" in throws.started && throws.started.identity);
   assert.deepEqual([throws.started.ok, throws.started.identity.ok], [true, false]);
 });

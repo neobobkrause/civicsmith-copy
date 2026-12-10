@@ -59,6 +59,7 @@ export const answers = Object.freeze({
       if (a) {
         const holdings = Array.isArray(a.holdings) ? a.holdings : [];
         const looks = Array.isArray(a.looks) ? a.looks : [];
+        /** @param {number} i the holding's place in the answer's list, counted here */
         const holdingLink = function (i) {
           const h = holdings[i];
           if (!h) return "";
@@ -119,6 +120,7 @@ export const answers = Object.freeze({
     const hitsOf = function (x) { return x && x.state === "ok" && x.value && Array.isArray(x.value.hits) ? x.value.hits : []; };
     let results = "";
     if (f) {
+      /** @type {{[id: string]: boolean}} */
       const seen = {};
       const merged = hitsOf(f).concat(hitsOf(p)).filter(function (h) { const id = String(h.bundle_id); return seen[id] ? false : (seen[id] = true); });
       if (!settled(f) || (p && !settled(p))) results = cs.state(f.state === "loading" ? f : p, null);
@@ -212,7 +214,9 @@ export const answers = Object.freeze({
         let ev = answer;
         if (typeof ev === "string") {
           const lines = ev.split("\n").filter(function (l) { return l.trim(); });
-          try { ev = JSON.parse(lines[lines.length - 1]); } catch (e) { ev = null; }
+          // The last line the split made; with none, JSON.parse would refuse it and the event is null all the same.
+          const last = lines[lines.length - 1];
+          try { ev = last === undefined ? null : JSON.parse(last); } catch (e) { ev = null; }
         }
         if (Array.isArray(ev)) ev = ev[ev.length - 1];
         if (ev && ev.result && !ev.answer) ev = ev.result;

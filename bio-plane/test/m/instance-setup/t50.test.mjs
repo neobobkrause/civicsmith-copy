@@ -13,6 +13,12 @@ import { InstanceSetup, INSTANCE_SETUP_TABLES, INSTANCE_SETUP_TABLE_DECLARATIONS
          instanceSetupOps } from "../../../src/setup.mjs";
 import { translationsOf, translationsOps, interfaceWords as translationsWords } from "../../../src/translations/index.mjs";
 import { list as jList, get as jGet, combine as jCombine } from "../../../../jurisdictions/index.mjs";
+/** @import { Translations } from "../../../src/translations/index.mjs" */
+
+/* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
+   file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). */
+/** @param v */
+const unstated = (v) => v;
 
 const TABLES = ["translation_grants", "translation_drafts", "translation_adoptions", "translation_confirmations",
                 "translation_undos", "translation_marks", "translation_readings"];
@@ -28,6 +34,7 @@ async function world() {
   return { ...w, c };
 }
 /* The nine routes are `translations`' (store.mjs filters them out of instance-setup's map), so they are asked of its one instance. */
+/** @param {Translations} T translations' instance @param {string} path @param {unknown} [body] */
 const callT = async (T, path, body) => {
   const url = new URL(`http://do/${path}`);
   return { ok: true, result: await translationsOps(T, url, body === undefined ? null : body)[url.pathname.slice(1)]() };
@@ -35,7 +42,8 @@ const callT = async (T, path, body) => {
 
 test("R94 the nine translation routes are `translations`' alone: instance-setup's map holds none of them, and each answers through translations' one instance what `translations` answers: grant, adopt, mark, the workspace and the words, and the door's draft, hand-back, confirm and undo; a body naming its own `by` grants nothing (control)", async () => {
   const w = await world();
-  const T = translationsOf(w.ctx);
+  const T = translationsOf(unstated(w.ctx));
+  /** @param {object} ops */
   const names = (ops) => Object.keys(ops).filter((k) => /^translation|^interfacewords$/.test(k)).sort();
   assert.deepEqual(names(instanceSetupOps(w.m, new URL("http://do/x"), {})), []);
   assert.equal(names(translationsOps(T, new URL("http://do/x"), {})).length, 9);
@@ -65,19 +73,26 @@ test("R94 the nine translation routes are `translations`' alone: instance-setup'
 
 test("R94 memberLanguageSet then interfacewords with no language answers the set language; the delegates read it through the registration at start; control: a member with none set is answered every word in English", async () => {
   const w = await world();
+  assert.ok("language" in w.started);
   assert.deepEqual(w.started.language, { ok: true });
-  const T = translationsOf(w.ctx);
+  const T = translationsOf(unstated(w.ctx));
   T.translationGrant({ member: "ruth", language: "es", by: "admin" });
   T.translationAdopt({ language: "es", key: ORDINARY.key, text: "Algo", by: "ruth" });
   w.m.memberLanguageSet({ language: "es", by: "sam" });
   const r = T.interfaceWords({ viewer: "sam" });
   assert.equal(r.language, "es");
-  assert.equal(r.words.find((x) => x.key === ORDINARY.key).text, "Algo");
+  assert.ok("words" in r);
+  const algo = r.words.find((x) => x.key === ORDINARY.key);
+  assert.ok(algo);
+  assert.equal(algo.text, "Algo");
   assert.deepEqual(T.readingLanguage({ member: "sam" }), { ok: true, language: "es", source: "member" });
   const none = T.interfaceWords({ viewer: "tom" });
   assert.equal(none.language, null);
+  assert.ok("words" in none);
   assert.equal(none.words.every((x) => x.fallback === true && x.text === x.en), true);
-  assert.equal(T.readingLanguage({ member: "tom" }).reason, "LANGUAGE_NOT_SET");
+  const unset = T.readingLanguage({ member: "tom" });
+  assert.ok("reason" in unset);
+  assert.equal(unset.reason, "LANGUAGE_NOT_SET");
 });
 
 /* This module over a bare storage and its own stand-ins, never started. */
@@ -87,18 +102,20 @@ function bare() {
   const record = recordOf(ctx);
   applyRecordSchema(store);
   const p = providers();
-  return { store, ctx, m: new InstanceSetup(ctx, {}, { record, membership: p.membership, aiAccounts: p.aiAccounts, jurisdictions }) };
+  return { store, ctx, m: new InstanceSetup(unstated(ctx), {}, { record, membership: unstated(p.membership), aiAccounts: unstated(p.aiAccounts), jurisdictions }) };
 }
 
 test("R94 an InstanceSetup built and not started registers no member-language read (its start does), so the translations answer every word in English until then; the first registration stands", async () => {
   const { ctx, m } = bare();
   m.migrate();
   m.memberLanguageSet({ language: "es", by: "sam" });
-  const T = translationsOf(ctx);
+  const T = translationsOf(unstated(ctx));
   assert.equal(T.interfaceWords({ viewer: "sam" }).language, null, "not started: no read registered");
+  /** @param {{viewer?: string | null}} [q] */
   const read = ({ viewer = null } = {}) => ({ ok: true, language: viewer === "sam" ? "es" : null });
   assert.equal(T.registerMemberLanguageRead(read).ok, true);
   const again = T.registerMemberLanguageRead(() => ({ ok: true, language: "fr" }));
+  assert.ok("reason" in again);
   assert.equal(again.reason, "PROVIDER_DECLARED");
   assert.equal(T.interfaceWords({ viewer: "sam" }).language, "es", "the first registration stands");
   assert.equal(T.interfaceWords({ viewer: "tom" }).language, null, "control: a member with none set reads English");
@@ -106,15 +123,18 @@ test("R94 an InstanceSetup built and not started registers no member-language re
 
 
 test("R94 this module's declaration lists none of the seven translation tables and creates none of them; `translations` holds them; the word list is re-exported as `translations` holds it", async () => {
+  /** @type {readonly string[]} */
+  const tables = INSTANCE_SETUP_TABLES;
   for (const t of TABLES) {
-    assert.equal(INSTANCE_SETUP_TABLES.includes(t), false, t);
+    assert.equal(tables.includes(t), false, t);
     assert.equal(INSTANCE_SETUP_TABLE_DECLARATIONS.some((d) => d.name === t), false, t);
   }
   const { store, ctx, m } = bare();
   m.migrate();
+  /** @param {string} t */
   const has = (t) => store.db.prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?`).get(t);
   for (const t of TABLES) assert.equal(has(t), undefined, `${t} is not created by this module's migrate`);
-  translationsOf(ctx);
+  translationsOf(unstated(ctx));
   for (const t of TABLES) assert.ok(has(t), `${t} is created by translations, at its construction`);
   assert.equal(interfaceWords(), translationsWords());
 });
@@ -126,5 +146,7 @@ test("R99 the module exports no readingLanguage and holds no translation delegat
     assert.equal(name in InstanceSetup.prototype, false, name);
   }
   const w = await world();
-  assert.equal(translationsOf(w.ctx).readingLanguage({ member: "sam" }).reason, "LANGUAGE_NOT_SET");
+  const unset = translationsOf(unstated(w.ctx)).readingLanguage({ member: "sam" });
+  assert.ok("reason" in unset);
+  assert.equal(unset.reason, "LANGUAGE_NOT_SET");
 });
