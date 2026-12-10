@@ -144,9 +144,10 @@ test("R48 R53 R54 R56 R57 R61 R62: ACT_HELP is a frozen module constant holding 
   assert.ok(Object.isFrozen(ACT_HELP));
   assert.ok(meetsR48(ACT_HELP));
   for (const t of Object.values(ACT_HELP)) assert.ok(typeof t === "string" && t.trim().length > 0);
-  /* the arithmetic: every `does` word of the reads list is read once, but the seven named (R62) */
+  /* the arithmetic: every `does` word of the reads list is read once, but the seven named (R62), and each B14 key once, whether or not
+     the reads list now gives it too */
   const does = READS.reads.filter(readsHeld);
-  assert.equal(new Set(Object.values(ACT_HELP_KEYS)).size, does.length + B14_KEYS.length);
+  assert.equal(new Set(Object.values(ACT_HELP_KEYS)).size, new Set([...does, ...B14_KEYS]).size);
   /* R61, R65: no held key starts owed_; the owed texts are held under their ops, read from the `owed_` words the list holds */
   assert.deepEqual(Object.keys(ACT_HELP).filter((k) => k.startsWith("owed_")), []);
   for (const op of [...OWED_NOW, ...OWED_NOW_T50, "aliaswithdraw"]) {
