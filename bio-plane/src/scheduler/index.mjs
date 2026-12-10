@@ -126,8 +126,6 @@ import { localize } from "../setup-words/index.mjs";
  *  @param {unknown} v @returns {v is Fields} */
 const isFields = (v) => typeof v === "object" && v !== null;
 /** A list read item by item, each item checked where it is read. @typedef {readonly unknown[]} List */
-/** Whether `v` is a list. @param {unknown} v @returns {v is List} */
-const isList = (v) => Array.isArray(v);
 /** Whether a consumer's `due` or `wake` a registering module hands in can be called (R8): its own function, answering
  *  an instant or none. @param {unknown} v @returns {v is WhenFn} */
 const isWhen = (v) => typeof v === "function";
@@ -136,9 +134,6 @@ const isTick = (v) => typeof v === "function";
 /** Whether an owner handed in (R24, R26) is already its function, rather than the instance itself.
  *  @param {unknown} v @returns {v is () => unknown} */
 const isOwnerFn = (v) => typeof v === "function";
-/** An owner from its function, as the registry reaches it (K61): the function's answer, or null where it is none.
- *  @template T @param {(() => T) | undefined} f @returns {T | null} */
-const ownerOf = (f) => (typeof f === "function" ? f() : null);
 
 /** The Durable Object's storage, at the members this module uses: its one alarm (an instant in ms, or none; `setAlarm`
  *  sets it, `deleteAlarm` removes it) and the values it keeps under its own keys (the heartbeat, the probe seam's and
@@ -223,13 +218,6 @@ const isDaily = (v) => typeof v === "object" && v !== null;
 /** R13: one test probe's state: its period, the firings it has left, its next instant, and the instants it fired at.
  *  @typedef {{period: number, remaining: number, next: number | null, fires: number[]}} ProbeEntry */
 /** R13: the probe seam's state in `sched_probe`, by probe name. @typedef {{[name: string]: ProbeEntry}} ProbeState */
-/** Whether a value read back from `sched_probe` is the probe state this module wrote there (its own channel, R2).
- *  @param {unknown} v @returns {v is ProbeState} */
-const isProbeState = (v) => typeof v === "object" && v !== null;
-/** Whether one entry of `SCHED_PROBE` names a probe (R13): a name, a period above zero and a count of firings.
- *  @param {unknown} p @returns {p is ProbeSpec} */
-const isProbeSpec = (p) => isFields(p) && typeof p.name === "string" && p.name !== "" && typeof p.period === "number"
-  && Number.isFinite(p.period) && p.period > 0 && typeof p.fires === "number" && Number.isFinite(p.fires);
 
 /** R31: a consumer's call: the instant its own work began, whether it has settled and outlasted a firing's budget, the
  *  instant it ended, and its result or what it threw.
@@ -392,18 +380,23 @@ const HEALTH_CYCLE_MS = 5 * 60e3;
 /** `heal()` looks at the alarm at most this often per instance, so a request path may call it on every request (R28). */
 const HEAL_EVERY_MS = 5e3;
 const DAY_MS = 86_400_000;
+/* The options a scheduler made with none reads, as before: an empty object, never written (each member its default; a
+   scheduler so made has no storage, as `SchedulerOptions` states it must). */
+/** @type {any} */
+const NO_OPTIONS = {};
 /** What a caught value says (R2: the module's own catch): its message where it carries one, else the value as `String`
  *  writes it, at most 500 characters. @param {unknown} e @returns {string} */
-const message = (e) => String((isFields(e) && e.message) || e).slice(0, 500);
+const message = (e) => {
+  /** @type {any} */
+  const raw = e;   /* read as before: any value but none has its `message` read */
+  return String((raw && raw.message) || raw).slice(0, 500);
+};
 /* An instant in ms as civil-time's instant text, at the second (ISO_TS_RE). */
 /** @param {number} ms @returns {string} */
 const instantText = (ms) => new Date(Math.floor(ms / 1000) * 1000).toISOString().replace(/\.\d{3}Z$/, "Z");
 /* An owner's instant: a number in ms, or instant text read to ms; anything else is none. */
 /** @param {unknown} v @returns {number | null} */
 const msOf = (v) => (typeof v === "number" && Number.isFinite(v) ? v : typeof v === "string" && Number.isFinite(Date.parse(v)) ? Date.parse(v) : null);
-/* An owner's due as an instant: `true` is now, an instant (ms or text) is itself, anything else none. */
-/** @param {unknown} v @param {number} now @returns {number | null} */
-const dueOf = (v, now) => (v === true ? now : msOf(v));
 /** @param {string} date @returns {string} */
 const nextDate = (date) => new Date(Date.parse(`${date}T00:00:00Z`) + DAY_MS).toISOString().slice(0, 10);
 
@@ -416,8 +409,12 @@ export function localDayOf(ms, zone) {
     try {
       const date = localDay(instantText(ms), zone);
       if (typeof date === "string") {
-        const a = dayRange(date, date, zone), b = dayRange(nextDate(date), nextDate(date), zone);
-        if ("start" in a && typeof a.start === "string" && "start" in b && typeof b.start === "string")
+        /* civil-time's answers read as before: one that is none, or names no start, is the UTC day below */
+        /** @type {any} */
+        const a = dayRange(date, date, zone);
+        /** @type {any} */
+        const b = dayRange(nextDate(date), nextDate(date), zone);
+        if (a && typeof a.start === "string" && b && typeof b.start === "string")
           return { date, zone, start: Date.parse(a.start), next: Date.parse(b.start) };
       }
     } catch { /* read as the UTC day below */ }
@@ -446,33 +443,33 @@ export function viewZone(record) {
  *  of `items` ranks nothing; an item that is not an object is left out.
  *  @param {RankServes | null | undefined} serves @param {unknown} items @param {number} [now] @returns {RankedItem[]} */
 export function rankBy(serves, items, now) {
-  const list = isList(items) ? items.filter(isFields) : [];
-  /** @type {RankNamed} */
+  const list = Array.isArray(items) ? items.filter((x) => x && typeof x === "object") : [];
+  /* the subjects by kind (a `RankNamed`), and each item's kind looked up as a key of `bucket`, as before */
+  /** @type {any} */
   const named = { addresses: [], bundles: [], requests: [] };
-  /** @param {unknown} k @returns {"addresses" | "bundles" | "requests" | null} */
-  const bucket = (k) => (k === "address" ? "addresses" : k === "bundle" ? "bundles" : k === "request" ? "requests" : null);
+  /** @type {any} */
+  const bucket = { address: "addresses", bundle: "bundles", request: "requests" };
   /* the subject intent is asked about: a sweep's is its bundle, the part of its full name before `#` */
-  /** @param {Fields} x @returns {[unknown, unknown]} */
+  /** @param {any} x */
   const subject = (x) => (x.kind === "sweep" && typeof x.id === "string" && x.id.includes("#")
     ? ["bundle", x.id.slice(0, x.id.indexOf("#"))] : [x.kind, x.id]);
-  for (const x of list) { const [k, id] = subject(x); const b = bucket(k); if (b && !named[b].includes(id)) named[b].push(id); }
-  /** @type {List} */
+  for (const x of list) { const [k, id] = subject(x); if (bucket[k] && !named[bucket[k]].includes(id)) named[bucket[k]].push(id); }
+  /* intent's answer and each of its entries are read as before (an entry that is none throws, as it did) */
+  /** @type {any[]} */
   let served = [];
-  try { const a = serves ? serves(named) : null; served = (isFields(a) && isList(a.serves)) ? a.serves : []; } catch { served = []; }
-  /** @param {unknown} s @returns {[string, Fields]} */
-  const entry = (s) => { /** @type {Fields} */ const e = isFields(s) ? s : {}; return [`${e.kind}\u0000${e.id}`, e]; };
-  const of = new Map(served.map(entry));
+  try {
+    /** @type {any} */
+    const a = serves ? serves(named) : null;
+    served = (a && Array.isArray(a.serves)) ? a.serves : [];
+  } catch { served = []; }
+  const of = new Map(served.map((s) => [`${s.kind}\u0000${s.id}`, s]));
   const t = typeof now === "number" && Number.isFinite(now) ? now : Date.now();
   const ranked = list.map((x, i) => {
     const [k, id] = subject(x);
-    /** @type {Fields} */
     const s = of.get(`${k}\u0000${id}`) || {};
-    const since = x.waitingSince, cadence = x.cadenceMs;
-    const waited = typeof since === "number" && Number.isFinite(since) ? Math.max(0, t - since) : 0;
-    const overdue = typeof cadence === "number" && Number.isFinite(cadence) && cadence > 0 && waited > cadence;
-    /** @type {ItemRank} */
-    const rank = { overdue, gaps: filled(s.gaps), aspirations: filled(s.aspirations), waited_ms: waited };
-    return { x, i, rank };
+    const waited = Number.isFinite(x.waitingSince) ? Math.max(0, t - x.waitingSince) : 0;
+    const overdue = Number.isFinite(x.cadenceMs) && x.cadenceMs > 0 && waited > x.cadenceMs;
+    return { x, i, rank: { overdue, gaps: (s.gaps || []).length > 0, aspirations: (s.aspirations || []).length > 0, waited_ms: waited } };
   });
   /** @param {ItemRank} r */
   const tier = (r) => (r.overdue ? 0 : r.gaps ? 1 : r.aspirations ? 2 : 3);
@@ -480,15 +477,11 @@ export function rankBy(serves, items, now) {
   return ranked.map(({ x, rank }) => ({ ...x, rank }));
 }
 
-/** Whether `(v || []).length > 0`, as the rank reads a subject's `gaps` and `aspirations` (R10): a list or text with
- *  something in it, or an object whose `length` reads above zero. @param {unknown} v @returns {boolean} */
-const filled = (v) => { const x = v || []; return (isFields(x) || typeof x === "string") && Number(x.length) > 0; };
-
 export class Scheduler {
   /** @type {SchedulerStorage} */ #storage;
   /** @type {ProbeEnv} */ #env;
   /** @type {OwnerTable} */ #owners;
-  /** @type {Map<string, Consumer>} */ #registered = new Map([]);
+  /** @type {Map<string, Consumer>} */ #registered = new Map();
   /** @type {string[]} */ #registeredOrder = [];
   /* deadline-recheck: the firing instant of its last tick that marked nothing, or null (see the consumer). */
   /** @type {number | null} */
@@ -516,7 +509,7 @@ export class Scheduler {
   #beat = null;
   /* R27: the registered consumers held, by name, at the wake that did not advance (see `#holding`). */
   /** @type {Map<string, number>} */
-  #held = new Map([]);
+  #held = new Map();
   /* G70: the instant this instance last set the alarm for (null once deleted, undefined before any), so the next firing can say what it was scheduled for;
      the heartbeat's `next_set_for` answers it after a restart, when the alarm is no longer readable (the platform clears it while the handler runs). */
   /** @type {number | null | undefined} */
@@ -529,7 +522,7 @@ export class Scheduler {
   /* R31: the consumers whose call outlasted a firing's budget, by name: `{started, settled, result, error, ended}`. A call
      is a promise of this isolate, so a restart empties the set (the call died with the isolate; R33). */
   /** @type {Map<string, Inflight>} */
-  #inflight = new Map([]);
+  #inflight = new Map();
 
   /** `storage` is the Durable Object's storage (its alarm, and the probe seam's and the daily consumers' values);
    *  `owners` answers each consumer's owner (`retrieval`, `monitoring`, `connections`, `progressions`, `aiRuns`,
@@ -538,7 +531,7 @@ export class Scheduler {
    *  `questionExplorer`), each a function returning the owner, so an
    *  owner is reached only when the registry is built; `zone()` answers the group's time zone or null (R21's local day).
    *  @param {SchedulerOptions} options */
-  constructor({ storage, env = null, owners = {}, zone = null, budgetMs = FIRING_BUDGET_MS, slowMs = SLOW_CONSUMER_MS }) {
+  constructor({ storage, env = null, owners = {}, zone = null, budgetMs = FIRING_BUDGET_MS, slowMs = SLOW_CONSUMER_MS } = NO_OPTIONS) {
     this.#budgetMs = Number.isFinite(budgetMs) && budgetMs > 0 ? budgetMs : FIRING_BUDGET_MS;
     this.#slowMs = Number.isFinite(slowMs) && slowMs > 0 ? slowMs : SLOW_CONSUMER_MS;
     this.#storage = storage;
@@ -572,7 +565,7 @@ export class Scheduler {
   /** @template {object | null | undefined} R
    *  @param {string} name @param {string} key
    *  @param {(now: number, cursor: string | null) => R | Promise<R>} run
-   *  @param {(answer: R & {}) => DailyRead} read  called only with an answer that is not refused
+   *  @param {(answer: any) => DailyRead} read  called with an answer that is not refused, or `{}` for none
    *  @returns {ConsumerParts} */
   #dailyConsumer(name, key, run, read) {
     /** @returns {DailyEntry} */
@@ -592,24 +585,34 @@ export class Scheduler {
         this.#dailyPoked.delete(name);
         /** @param {DailyEntry} v */
         const settle = (v) => { this.#daily = { ...(this.#daily || {}), [name]: v }; };
-        /** @type {R} */
+        /* the owner's answer, read as before: any value but none has its `ok` read, and none is read as `{}` */
+        /** @type {any} */
         let r;
         try { r = await run(now, s.more ? s.cursor ?? null : null); }
         catch (e) { settle({ day: today.date, cursor: null, more: false }); throw e; }
-        const ok = !(r && "ok" in r && r.ok === false);
-        /* an answer that is none reads as no pass under way (each read finds nothing in it) */
-        const { more = false, cursor = null, nothing = false } = ok && r ? read(r) : {};
+        const ok = !(r && r.ok === false);
+        const { more = false, cursor = null, nothing = false } = ok ? read(r || {}) : {};
         settle(more ? { day: s.day ?? null, cursor, more: true } : { day: today.date, cursor: null, more: false });
         if (!more && nothing) this.#dailyIdle.add(name); else this.#dailyIdle.delete(name);
         return { [key]: { ...(r && typeof r === "object" ? r : { answer: r }), local_day: { date: today.date, zone: today.zone } } };
       } };
   }
 
+  /** An owner, reached through its function at each call (K61): the function's answer, or null where the owner held is
+   *  no function. Its answer is read as each call site reads it (the owners' kinds are `OwnerTable`'s).
+   *  @param {string} name */
+  #owner(name) {
+    /** @type {any} */
+    const f = this.#owners[name];
+    return typeof f === "function" ? f() : null;
+  }
+
   /* R24: the five consumers over `file-safety`, each its due and wake R39's answer for its batch at `now`, asked afresh
      every time, so nothing is kept here (R7, R18). An answer that is not an instant in ms is none. A refusal is the
      tick's answer, and the next wake is again R39's. */
-  /** @param {() => FileSafety} o file-safety's owner @returns {OwnConsumers} */
-  #fileSafety(o) {
+  /** @returns {OwnConsumers} */
+  #fileSafety() {
+    const o = () => this.#owner("fileSafety");
     /** @param {number} now */
     const at = (now) => new Date(now).toISOString();
     /** @param {unknown} v */
@@ -629,10 +632,11 @@ export class Scheduler {
   }
 
   /* ---- R5, R6: this module's own consumers, each calling its owner's services ---- */
-  /* Each owner is its function as held when the registry is built: an owner once held is never replaced (`hand`). */
+  /* Each owner is reached through `#owner` at every call, as held when the call is made. */
   /** @returns {OwnConsumers} */
   #own() {
-    const ow = this.#owners;
+    /** @param {string} n */
+    const o = (n) => this.#owner(n);
     /** @param {number} n */
     const due = (n) => n > 0;
     /* An owner's due answered as an instant, or as `true` for "now". */
@@ -640,14 +644,13 @@ export class Scheduler {
     const instant = (v, now) => (v === true ? now : typeof v === "number" && Number.isFinite(v) ? v : null);
     /** @type {OwnConsumers} */
     const c = {};
-    const monitoring = ow.monitoring;
-    if (monitoring) {
+    if (this.#owners.monitoring) {
       c["archive-monitor"] = {   /* monitoring R20 */
-        due: (now) => instant(monitoring().archiveDue(now), now), wake: (now) => monitoring().archiveWake(now),
-        tick: async (now, rank) => ({ monitor: await monitoring().archiveTick(now, rank) }) };
+        due: (now) => instant(o("monitoring").archiveDue(now), now), wake: (now) => o("monitoring").archiveWake(now),
+        tick: async (now, rank) => ({ monitor: await o("monitoring").archiveTick(now, rank) }) };
       c["monitor-cadence"] = {   /* monitoring R19 */
-        due: (now) => instant(monitoring().cadenceDue(now), now), wake: (now) => monitoring().cadenceWake(now),
-        tick: async (now, rank) => ({ monitorcadence: await monitoring().cadenceTick(now, rank) }) };
+        due: (now) => instant(o("monitoring").cadenceDue(now), now), wake: (now) => o("monitoring").cadenceWake(now),
+        tick: async (now, rank) => ({ monitorcadence: await o("monitoring").cadenceTick(now, rank) }) };
       /* monitoring R34, R35, its due and wake R50. An entry R34 cannot mark stays `pending`, so R50's wake stays in
          the past and every reconcile would find it due again at once: the alarm would spin. So when a tick marks
          nothing, a wake at or before that tick is held to the start of the next UTC day, R50's own granularity (the
@@ -659,64 +662,53 @@ export class Scheduler {
         return idle !== null && w <= idle ? Math.floor(idle / DAY_MS) * DAY_MS + DAY_MS : w;
       };
       c["deadline-recheck"] = {
-        due: (now) => { const d = held(instant(monitoring().deadlineRecheckDue(now), now)); return d !== null && d <= now ? d : null; },
-        wake: (now) => held(monitoring().deadlineRecheckWake(now)),
+        due: (now) => { const d = held(instant(o("monitoring").deadlineRecheckDue(now), now)); return d !== null && d <= now ? d : null; },
+        wake: (now) => held(o("monitoring").deadlineRecheckWake(now)),
         tick: async (now) => {
           this.#deadlineIdleAt = now;
-          const r = await monitoring().deadlineRecheck(now);
+          const r = await o("monitoring").deadlineRecheck(now);
           if (r && r.ok !== false && Array.isArray(r.marked) && r.marked.length) this.#deadlineIdleAt = null;
           return { deadlinerecheck: r };
         } };
     }
-    const linkSweep = ow.linkSweep;
-    if (linkSweep) c["gathering-sweep"] = {   /* link-sweep R4: the ratified sweeps, batch-bounded, given the rank (R10) */
-      due: (now) => instant(linkSweep().sweepDue(now), now), wake: (now) => linkSweep().sweepWake(now),
-      tick: async (now, rank) => ({ gatheringsweep: await linkSweep().sweepTick(now, rank) }) };
-    const retrieval = ow.retrieval;
-    if (retrieval) c["selection-sweep"] = {   /* retrieval R22, its wake R51 */
-      due: (now) => now, wake: (now) => retrieval().sweepWake(now),
-      tick: () => ({ swept: retrieval().sweepSelections() }) };
-    const connections = ow.connections;
-    if (connections) c["connection-derive"] = {   /* connections R18 */
-      due: (now) => now, wake: (now) => connections().wake(now),
-      tick: () => ({ connderive: connections().sweep() }) };
-    const progressions = ow.progressions;
-    if (progressions) c["overdue-scan"] = {   /* progressions R17 */
-      due: (now) => now, wake: (now) => progressions().overdueScan(now).next_deadline,
-      tick: (now) => ({ overduescan: progressions().overdueScan(now) }) };
-    const aiRuns = ow.aiRuns;
-    if (aiRuns) {
+    if (this.#owners.linkSweep) c["gathering-sweep"] = {   /* link-sweep R4: the ratified sweeps, batch-bounded, given the rank (R10) */
+      due: (now) => instant(o("linkSweep").sweepDue(now), now), wake: (now) => o("linkSweep").sweepWake(now),
+      tick: async (now, rank) => ({ gatheringsweep: await o("linkSweep").sweepTick(now, rank) }) };
+    if (this.#owners.retrieval) c["selection-sweep"] = {   /* retrieval R22, its wake R51 */
+      due: (now) => now, wake: (now) => o("retrieval").sweepWake(now),
+      tick: () => ({ swept: o("retrieval").sweepSelections() }) };
+    if (this.#owners.connections) c["connection-derive"] = {   /* connections R18 */
+      due: (now) => now, wake: (now) => o("connections").wake(now),
+      tick: () => ({ connderive: o("connections").sweep() }) };
+    if (this.#owners.progressions) c["overdue-scan"] = {   /* progressions R17 */
+      due: (now) => now, wake: (now) => o("progressions").overdueScan(now).next_deadline,
+      tick: (now) => ({ overduescan: o("progressions").overdueScan(now) }) };
+    if (this.#owners.aiRuns) {
       c["ai-run-reap"] = {   /* ai-runs R15 */
-        due: (now) => (due(aiRuns().reapDue(now)) ? now : null), wake: (now) => aiRuns().reapWake(now),
-        tick: (now) => ({ airunreap: aiRuns().reap(now) }) };
+        due: (now) => (due(o("aiRuns").reapDue(now)) ? now : null), wake: (now) => o("aiRuns").reapWake(now),
+        tick: (now) => ({ airunreap: o("aiRuns").reap(now) }) };
       c["ai-run-wake"] = {   /* ai-runs R16, R17, R41 */
-        due: (now) => (due(aiRuns().wakeDue(now)) ? now : null), wake: (now) => aiRuns().wakeWake(now),
-        tick: async (now) => ({ airunwake: await aiRuns().wake(now) }) };
+        due: (now) => (due(o("aiRuns").wakeDue(now)) ? now : null), wake: (now) => o("aiRuns").wakeWake(now),
+        tick: async (now) => ({ airunwake: await o("aiRuns").wake(now) }) };
     }
-    const captureRequests = ow.captureRequests;
-    /* the drain is batch-bounded (R10), so its tick is always given the rank: it is handed on whenever given */
-    if (captureRequests) c["capture-request-drain"] = {   /* capture-requests R11, its due and wake R37 */
-      due: (now) => (due(captureRequests().drainPending()) ? now : null),
-      wake: (now) => (due(captureRequests().drainPending()) ? now + captureRequests().drainIntervalMs() : null),
-      tick: async (now, rank) => ({ capturerequests: await (rank === undefined ? captureRequests().drain({ actor: "alarm", now })
-        : captureRequests().drain({ actor: "alarm", now, rank })) }) };
-    const calibration = ow.calibration;
-    if (calibration) c["calibration-reprobe"] = {   /* calibration R9, given the grace (K74) */
-      due: (now) => (due(calibration().calibrationDue(now)) ? now : null),
-      wake: (now) => calibration().calibrationWake(now, SCHED_GRACE_MS),
-      tick: (now) => ({ calibration: calibration().calibrationTick(now) }) };
-    const bias = ow.bias;
-    if (bias) c["bias-debt"] = {   /* bias R33, its due and wake R41 */
-      due: (now) => bias().biasDebtDue(now), wake: (now) => bias().biasDebtWake(now),
-      tick: async (now, rank) => ({ biasdebt: await bias().biasDebtSweep(now, rank) }) };
-    const intent = ow.intent;
-    if (intent) c["intent-age"] = {   /* intent R17, its due and wake R27 */
-      due: (now) => intent().ageDue(now), wake: (now) => intent().ageWake(now),
-      tick: async (now) => ({ intentage: await intent().ageSurfaced(now) }) };
-    const reevaluation = ow.reevaluation;
-    if (reevaluation) c["notice-sweep"] = {   /* reevaluation R25 */
-      due: (now) => reevaluation().noticeSweepDue(now), wake: (now) => reevaluation().noticeSweepWake(now),
-      tick: (now) => ({ noticesweep: reevaluation().noticeSweep(now) }) };
+    /* the drain is batch-bounded (R10): it is handed `{actor, now, rank}`, `rank` given or not */
+    if (this.#owners.captureRequests) c["capture-request-drain"] = {   /* capture-requests R11, its due and wake R37 */
+      due: (now) => (due(o("captureRequests").drainPending()) ? now : null),
+      wake: (now) => (due(o("captureRequests").drainPending()) ? now + o("captureRequests").drainIntervalMs() : null),
+      tick: async (now, rank) => ({ capturerequests: await o("captureRequests").drain({ actor: "alarm", now, rank }) }) };
+    if (this.#owners.calibration) c["calibration-reprobe"] = {   /* calibration R9, given the grace (K74) */
+      due: (now) => (due(o("calibration").calibrationDue(now)) ? now : null),
+      wake: (now) => o("calibration").calibrationWake(now, SCHED_GRACE_MS),
+      tick: (now) => ({ calibration: o("calibration").calibrationTick(now) }) };
+    if (this.#owners.bias) c["bias-debt"] = {   /* bias R33, its due and wake R41 */
+      due: (now) => o("bias").biasDebtDue(now), wake: (now) => o("bias").biasDebtWake(now),
+      tick: async (now, rank) => ({ biasdebt: await o("bias").biasDebtSweep(now, rank) }) };
+    if (this.#owners.intent) c["intent-age"] = {   /* intent R17, its due and wake R27 */
+      due: (now) => o("intent").ageDue(now), wake: (now) => o("intent").ageWake(now),
+      tick: async (now) => ({ intentage: await o("intent").ageSurfaced(now) }) };
+    if (this.#owners.reevaluation) c["notice-sweep"] = {   /* reevaluation R25 */
+      due: (now) => o("reevaluation").noticeSweepDue(now), wake: (now) => o("reevaluation").noticeSweepWake(now),
+      tick: (now) => ({ noticesweep: o("reevaluation").noticeSweep(now) }) };
     /* R22: publish-schedule R2's waiting editions, each taken at the first firing at or after its set time (R2 takes only at
        or before `now`, so a firing inside the grace before it takes nothing and the reconcile re-arms at the time).
        Its `publishDue` awaits each answer of ratification's publisher, so the tick awaits it (R1). An edition still
@@ -724,92 +716,89 @@ export class Scheduler {
        in the past and the alarm firing at once, again and again: so that time is held, wanting no wake, until
        publish-schedule's next notice (its R6: every take, set, move and cancel tells it) or the instance's next start (R11),
        never retried on an interval of this module's (R7). */
-    const publishSchedule = ow.publishSchedule;
-    if (publishSchedule) {
-      const wake = () => { const w = msOf(publishSchedule().publishWake()); return w !== null && this.#publishHeld !== null && w <= this.#publishHeld ? null : w; };
+    if (this.#owners.publishSchedule) {
+      const wake = () => { const w = msOf(o("publishSchedule").publishWake()); return w !== null && this.#publishHeld !== null && w <= this.#publishHeld ? null : w; };
       c["scheduled-publish"] = {
         due: () => wake(), wake: () => wake(),
         tick: async (now) => {
           this.#publishTicking = true;
-          try { return { scheduledpublish: await publishSchedule().publishDue(new Date(now).toISOString()) }; }
+          try { return { scheduledpublish: await o("publishSchedule").publishDue(new Date(now).toISOString()) }; }
           finally {
             this.#publishTicking = false;
             /** @type {number | null} */
             let w = null;
-            try { w = msOf(publishSchedule().publishWake()); } catch { w = null; }
+            try { w = msOf(o("publishSchedule").publishWake()); } catch { w = null; }
             this.#publishHeld = w !== null && w <= now ? w : null;
           }
         } };
     }
-    const networkNotices = ow.networkNotices;
-    if (networkNotices) {
+    if (this.#owners.networkNotices) {
       c["working-on-seal"] = {   /* network-notices R14, R15: the weekly seal */
-        due: (now) => instant(networkNotices().sealDue(now), now), wake: (now) => networkNotices().sealWake(now),
-        tick: async (now) => ({ workingonseal: await networkNotices().sealTick(now) }) };
+        due: (now) => instant(o("networkNotices").sealDue(now), now), wake: (now) => o("networkNotices").sealWake(now),
+        tick: async (now) => ({ workingonseal: await o("networkNotices").sealTick(now) }) };
       c["working-on-attest"] = {   /* network-notices R12, R17: the monthly, closed and lapsed attestations, the retried openings */
-        due: (now) => instant(networkNotices().attestDue(now), now), wake: (now) => networkNotices().attestWake(now),
-        tick: async (now) => ({ workingonattest: await networkNotices().attestTick(now) }) };
+        due: (now) => instant(o("networkNotices").attestDue(now), now), wake: (now) => o("networkNotices").attestWake(now),
+        tick: async (now) => ({ workingonattest: await o("networkNotices").attestTick(now) }) };
     }
     /* ---- R21: the consumers of T33's new work ---- */
+    /* An owner's due as an instant: `true` is now, an instant (ms or text) is itself, anything else none. */
+    /** @param {unknown} v @param {number} now @returns {number | null} */
+    const dueOf = (v, now) => (v === true ? now : msOf(v));
     /* answers R17's due is how many questions are due: any is now. */
     /** @param {unknown} v @param {number} now */
     const counted = (v, now) => (typeof v === "number" && v > 0 ? now : null);
-    const following = ow.following;
-    if (following) c["follow"] = {   /* following R12, R13: batch-bounded, given the rank (R10) */
-      due: (now) => dueOf(following().followDue(now), now), wake: (now) => msOf(following().followWake(now)),
-      tick: async (now, rank) => ({ follow: await following().followTick(now, rank) }) };
-    const duties = ow.duties;
-    if (duties) c["duty-transitions"] = this.#dailyConsumer("duty-transitions", "dutytransitions",   /* duties R13 */
-      (now, cursor) => (cursor ? duties().recordTransitions({ asOf: instantText(now), cursor }) : duties().recordTransitions({ asOf: instantText(now) })),
-      (r) => ({ more: "done" in r && r.done === false, cursor: "cursor" in r ? r.cursor ?? null : null, nothing: "duties_read" in r && r.duties_read === 0 }));
-    const people = ow.people;
-    if (people) c["interest-checks"] = this.#dailyConsumer("interest-checks", "interestchecks",   /* people R23 */
-      () => people().evaluateChecks({}),   /* people holds its own cursor */
-      (r) => ({ more: "remaining" in r && r.remaining === true, cursor: null, nothing: "evaluated" in r && r.evaluated === 0 }));
-    const moneyChecks = ow.moneyChecks;
-    if (moneyChecks) c["money-detectors"] = this.#dailyConsumer("money-detectors", "moneydetectors",   /* money-checks R6 */
-      (now, cursor) => moneyChecks().runDetectors({ budgetMs: DETECTORS_BUDGET_MS, cursor }),
-      (r) => ({ more: ("remaining" in r && r.remaining === true) || ("cursor" in r && !!r.cursor), cursor: "cursor" in r ? r.cursor ?? null : null,
-                nothing: "detectors" in r && r.detectors === 0 }));
+    if (this.#owners.following) c["follow"] = {   /* following R12, R13: batch-bounded, given the rank (R10) */
+      due: (now) => dueOf(o("following").followDue(now), now), wake: (now) => msOf(o("following").followWake(now)),
+      tick: async (now, rank) => ({ follow: await o("following").followTick(now, rank) }) };
+    /* each daily owner's answer is read as before (`read` is handed it, or `{}` for none) */
+    if (this.#owners.duties) c["duty-transitions"] = this.#dailyConsumer("duty-transitions", "dutytransitions",   /* duties R13 */
+      (now, cursor) => o("duties").recordTransitions({ asOf: instantText(now), ...(cursor ? { cursor } : {}) }),
+      (r) => ({ more: r.done === false, cursor: r.cursor ?? null, nothing: r.duties_read === 0 }));
+    if (this.#owners.people) c["interest-checks"] = this.#dailyConsumer("interest-checks", "interestchecks",   /* people R23 */
+      () => o("people").evaluateChecks({}),   /* people holds its own cursor */
+      (r) => ({ more: r.remaining === true, cursor: null, nothing: r.evaluated === 0 }));
+    if (this.#owners.moneyChecks) c["money-detectors"] = this.#dailyConsumer("money-detectors", "moneydetectors",   /* money-checks R6 */
+      (now, cursor) => o("moneyChecks").runDetectors({ budgetMs: DETECTORS_BUDGET_MS, cursor }),
+      (r) => ({ more: r.remaining === true || !!r.cursor, cursor: r.cursor ?? null, nothing: r.detectors === 0 }));
     /* answers R17 and inquiry R57 read `now` as instant text and answer wakes as instant text. A consumer due now
        wants now, whatever its owner's wake says of later days. */
-    const answers = ow.answers;
-    if (answers) c["standing-questions"] = {
-      due: (now) => counted(answers().standingDue(instantText(now)), now),
-      wake: (now) => (counted(answers().standingDue(instantText(now)), now) !== null ? now : msOf(answers().standingWake(instantText(now)))),
-      tick: async (now) => ({ standingquestions: await answers().standingTick(instantText(now)) }) };
-    const inquiry = ow.inquiry;
-    if (inquiry) c["dated-waits"] = {
-      due: (now) => (inquiry().datedWaitsDue(instantText(now)) === true ? now : null),
-      wake: (now) => (inquiry().datedWaitsDue(instantText(now)) === true ? now : msOf(inquiry().datedWaitsWake(instantText(now)))),
-      tick: async (now) => ({ datedwaits: await inquiry().datedWaitsTick(instantText(now)) }) };
-    const fileSafety = ow.fileSafety;
-    if (fileSafety) Object.assign(c, this.#fileSafety(fileSafety));   /* R24 */
+    if (this.#owners.answers) c["standing-questions"] = {
+      due: (now) => counted(o("answers").standingDue(instantText(now)), now),
+      wake: (now) => (counted(o("answers").standingDue(instantText(now)), now) !== null ? now : msOf(o("answers").standingWake(instantText(now)))),
+      tick: async (now) => ({ standingquestions: await o("answers").standingTick(instantText(now)) }) };
+    if (this.#owners.inquiry) c["dated-waits"] = {
+      due: (now) => (o("inquiry").datedWaitsDue(instantText(now)) === true ? now : null),
+      wake: (now) => (o("inquiry").datedWaitsDue(instantText(now)) === true ? now : msOf(o("inquiry").datedWaitsWake(instantText(now)))),
+      tick: async (now) => ({ datedwaits: await o("inquiry").datedWaitsTick(instantText(now)) }) };
+    if (this.#owners.fileSafety) Object.assign(c, this.#fileSafety());   /* R24 */
     /* R25: case-carriage R15's member documents' copies; its due and wake `copyWake(now)`, asked afresh every time (an
        instant in ms, or null), so a restarted instance re-derives them from its tables; a refusal is the tick's answer. */
-    const caseCarriage = ow.caseCarriage;
-    if (caseCarriage) {
+    if (this.#owners.caseCarriage) {
       /** @param {unknown} v */
       const ms = (v) => (typeof v === "number" && Number.isFinite(v) ? v : null);
       c["document-copy"] = {
-        due: (now) => ms(caseCarriage().copyWake(now)), wake: (now) => ms(caseCarriage().copyWake(now)),
-        tick: async () => ({ doccopy: await caseCarriage().copyBatch({}) }) };
+        due: (now) => ms(o("caseCarriage").copyWake(now)), wake: (now) => ms(o("caseCarriage").copyWake(now)),
+        tick: async () => ({ doccopy: await o("caseCarriage").copyBatch({}) }) };
     }
     /* R26 (K2568): question-explorer R1. `exploreDue(now)` counts the questions a tick would consider: any is now. Its
        wake is `exploreWake(now)` (now while any is due; else an Ask's re-check, its own instant; else null), asked afresh
        every time, so nothing is kept here (R7, R18). No arming notice: the wake is weighed at every firing, arm and start. */
-    const questionExplorer = ow.questionExplorer;
-    if (questionExplorer) c["question-explore"] = {
-      due: async (now) => counted(await questionExplorer().exploreDue(now), now),
-      wake: async (now) => msOf(await questionExplorer().exploreWake(now)),
-      tick: async (now) => ({ explore: await questionExplorer().exploreTick(now) }) };
+    if (this.#owners.questionExplorer) c["question-explore"] = {
+      due: async (now) => counted(await o("questionExplorer").exploreDue(now), now),
+      wake: async (now) => msOf(await o("questionExplorer").exploreWake(now)),
+      tick: async (now) => ({ explore: await o("questionExplorer").exploreTick(now) }) };
     /* G55 (R7, R24): calculations R14's background ingest. Due while a record is `ingesting` (`ingestDue`), its wake
        `ingestWake`, both asked afresh every time from calculations' own tables, so a restarted instance re-derives them
        (R11) and nothing is kept here (R7, R18). A tick that fails is calculations' to count: after its third failed
        attempt the record is stopped and neither due nor wake is any more, so the consumer never spins (R3). An owner
        that does not offer the services wants nothing. */
-    const calculations = ow.calculations;
-    if (calculations) c["ingest"] = ingestConsumer(calculations);
+    if (this.#owners.calculations) {
+      /** @param {string} m @param {number} now */
+      const ask = (m, now) => { const k = o("calculations"); return k && typeof k[m] === "function" ? k[m](now) : null; };
+      c["ingest"] = {
+        due: (now) => dueOf(ask("ingestDue", now), now), wake: (now) => msOf(ask("ingestWake", now)),
+        tick: async (now) => ({ ingest: await o("calculations").ingestTick(now) }) };
+    }
     return c;
   }
 
@@ -848,8 +837,9 @@ export class Scheduler {
        leaves is another row's own, equal to the one before when several rows share an instant, and holding it would strand those rows. */
     /** @param {unknown} r @param {string} key */
     const endedWork = (r, key) => {
-      const inner = isFields(r) ? r[key] : null;
-      const a = isFields(r) ? (isFields(inner) ? inner : r) : null;
+      /** @type {any} */
+      const raw = r;   /* read as before: the member under its key read again each time it is named */
+      const a = raw && typeof raw === "object" ? (raw[key] && typeof raw[key] === "object" ? raw[key] : raw) : null;
       return !!a && [a.finished, a.final].some((n) => typeof n === "number" && n > 0);
     };
     const held = this.#held, name = c.name;
@@ -892,20 +882,23 @@ export class Scheduler {
     /** @type {Consumer[]} */
     const reg = [];
     for (const name of SCHEDULER_ORDER) {
-      const o = own[name];
       /* every name of R5's order has its key */
-      const c = o ? { name, key: SCHEDULER_KEYS[name] ?? name, module: "scheduler", ...o } : this.#registered.get(name);
+      const c = own[name] ? { name, key: SCHEDULER_KEYS[name] ?? name, module: "scheduler", ...own[name] } : this.#registered.get(name);
       if (c) reg.push(c);
     }
-    for (const name of this.#registeredOrder) { const r = this.#registered.get(name); if (!SCHEDULER_ORDER.includes(name) && r) reg.push(r); }
-    for (const [name, st] of Object.entries(probe || {})) {
+    /* every name registered is held (`register` sets both at once and neither is ever removed) */
+    for (const name of this.#registeredOrder) if (!SCHEDULER_ORDER.includes(name)) { const r = this.#registered.get(name); if (r) reg.push(r); }
+    /* the probes' state, read as before: each probe's entry read by its name, after the check that it is not registered */
+    /** @type {any} */
+    const state = probe;
+    for (const name of Object.keys(state || {})) {
       if (reg.some((c) => c.name === name)) continue;
+      const st = state[name];
       reg.push({ name, key: name, probe: true,
         due: () => (st.remaining > 0 ? st.next : null),
         wake: () => (st.remaining > 0 ? st.next : null),
-        /* `next` is none only once no firing remains; `+` reads none as 0, as before */
         tick: (now) => { st.fires.push(now); st.remaining -= 1;
-                         st.next = st.remaining > 0 ? Number(st.next) + st.period : null; return { probe: name }; } });
+                         st.next = st.remaining > 0 ? st.next + st.period : null; return { probe: name }; } });
     }
     return reg;
   }
@@ -918,7 +911,7 @@ export class Scheduler {
   /** The rank a batch-bounded tick receives: `rank(items, now?)` orders its due work by what intent's `servesOf`
    *  answers each item serves (`rankBy`). @param {unknown} items @param {number} [now] @returns {RankedItem[]} */
   rank(items, now = Date.now()) {
-    const intent = this.#owners.intent ? ownerOf(this.#owners.intent) : null;
+    const intent = this.#owners.intent ? this.#owner("intent") : null;
     return rankBy(intent && typeof intent.servesOf === "function" ? (named) => intent.servesOf(named) : null, items, now);
   }
 
@@ -940,7 +933,8 @@ export class Scheduler {
     /** @type {number | null} */ let scheduledFor;
     /** @type {number | null} */ let previousEnd;
     /** @type {Consumer[]} */ let reg;
-    /** @type {{[key: string]: unknown}} */
+    /* each consumer's answer under its key, as it answered it (read below as it was read before) */
+    /** @type {{[key: string]: any}} */
     const answers = {};
     /** @type {string[]} */
     const probes = [];
@@ -1017,13 +1011,14 @@ export class Scheduler {
       try { await this.#storage.put(DAILY_KEY, this.#daily); } catch { /* kept in memory */ }
     }
     /* R2: the drain's counts (zero when it did not tick); a drain that threw is answered under its key (R3). */
+    /* the drain's answer is read as before: any value but none has its `error` read and is spread over the zeros */
     const { swept = 0, drain = null, ...rest } = answers;
-    const d = isFields(drain) && !drain.error ? { ...DRAIN_ZERO, ...drain } : DRAIN_ZERO;
+    const d = drain && !drain.error ? { ...DRAIN_ZERO, ...drain } : DRAIN_ZERO;
     /** @param {unknown} x */
-    const count = (x) => (isList(x) ? x.length : Number(x) || 0);
+    const count = (x) => (Array.isArray(x) ? x.length : Number(x) || 0);
     return { swept, drained: d.drained, created: count(d.created), folded: count(d.folded), refused: count(d.refused),
              waiting: count(d.waiting), remaining: d.remaining, rearmed: nextAt !== null, nextAt, probes,
-             ...(isFields(drain) && drain.error ? { drain } : {}), ...rest };
+             ...(drain && drain.error ? { drain } : {}), ...rest };
     } finally { await this.#beatWrite({ running_since: null }); }   /* R29: a run that ends, however it ends, is no longer running */
   }
 
@@ -1037,12 +1032,7 @@ export class Scheduler {
 
   /* R31: `{name: started}` of the calls still running past an earlier firing's budget. */
   /** @returns {{[name: string]: number}} */
-  #inflightRecord() {
-    /** @type {{[name: string]: number}} */
-    const running = {};
-    for (const [n, f] of this.#inflight) if (!f.settled) running[n] = f.started;
-    return running;
-  }
+  #inflightRecord() { return Object.fromEntries([...this.#inflight].filter(([, f]) => !f.settled).map(([n, f]) => [n, f.started])); }
 
   /* R30, R32: one consumer's call. It is told the instant its own work began, and is recorded as one structured line
      `{"scheduler_consumer": {name, started, ended, outcome}}`: written when the call runs past the slow threshold (outcome
@@ -1204,16 +1194,17 @@ export class Scheduler {
    *  @param {number | null} [at] @param {number} [now] @returns {Promise<WatchAnswer>} */
   async watch(at, now = Date.now()) {
     const seen = typeof at === "number" && Number.isFinite(at) ? at : now;
+    /* the heartbeat, its members read as before (`>=` compares the slot held as it is held, whatever it is) */
+    /** @type {any} */
     let beat = await this.#beatRead();
-    /* G94: `watchdog_seen` is the cron's slot (never backwards); `watchdog_ran` the instant this call ran, from its own clock.
-       `>=` reads a slot of none as 0. */
-    if (Number(beat.watchdog_seen) >= seen) await this.#beatWrite({ watchdog_ran: now });
+    /* G94: `watchdog_seen` is the cron's slot (never backwards); `watchdog_ran` the instant this call ran, from its own clock. */
+    if (beat.watchdog_seen >= seen) await this.#beatWrite({ watchdog_ran: now });
     else await this.#beatWrite({ watchdog_ran: now, watchdog_seen: seen });
-    beat = this.#beat ?? beat;   /* the heartbeat just written */
+    beat = this.#beat;   /* the heartbeat just written */
     const alarm = await this.#storage.getAlarm();
-    const running = typeof beat.running_since === "number" && Number.isFinite(beat.running_since) && now - beat.running_since < RUNNING_BOUND_MS;
+    const running = Number.isFinite(beat.running_since) && now - beat.running_since < RUNNING_BOUND_MS;
     const none = alarm === null || alarm === undefined;
-    const fresh = typeof beat.last_run === "number" && Number.isFinite(beat.last_run) && now - beat.last_run <= 2 * HEALTH_CYCLE_MS;
+    const fresh = Number.isFinite(beat.last_run) && now - beat.last_run <= 2 * HEALTH_CYCLE_MS;
     /** @type {"no_alarm" | "spent" | "stale" | null} */
     let why = null;
     if (none && !running) why = "no_alarm";
@@ -1263,7 +1254,7 @@ export class Scheduler {
       /** @type {unknown} */
       let r;
       try {
-        const fs = ownerOf(this.#owners.fileSafety);
+        const fs = this.#owner("fileSafety");
         r = fs && typeof fs.onFileWork === "function"
           ? fs.onFileWork("scheduler", () => (this.#firing ? null : this.arm().catch(() => null)))
           : { ok: false, reason: "NOTICE_ABSENT", detail: localize("scheduler.index.the_file_safety_owner_offers_no_onfilework", "the file-safety owner offers no onFileWork") };
@@ -1276,9 +1267,11 @@ export class Scheduler {
   /* A notice's registration answered `{ok: false}`: kept as a start-up fault and logged (R23, R24). */
   /** @param {string} notice @param {unknown} r */
   #fault(notice, r) {
-    if (!(isFields(r) && r.ok === false)) return;
+    /** @type {any} */
+    const raw = r;   /* read as before: any value but none has its `ok` read */
+    if (!(raw && raw.ok === false)) return;
     /** @type {Fault} */
-    const fault = { notice, reason: r.reason ?? r.code ?? null, detail: r.detail ?? null };
+    const fault = { notice, reason: raw.reason ?? raw.code ?? null, detail: raw.detail ?? null };
     this.#faults.push(fault);
     try { console.error(`scheduler: the ${notice} notice refused its registration`, JSON.stringify(fault)); } catch { /* logged where it can be */ }
   }
@@ -1289,8 +1282,11 @@ export class Scheduler {
    *  unreadable. @returns {ProbeSpec[]} */
   #probeSpecs() {
     try {
-      const s = JSON.parse(String((this.#env && this.#env.SCHED_PROBE) || "[]"));
-      return isList(s) ? s.filter(isProbeSpec) : [];
+      /** @type {any} */
+      const env = this.#env;   /* the binding is handed to `JSON.parse` as it is held, as before */
+      const s = JSON.parse((env && env.SCHED_PROBE) || "[]");
+      return Array.isArray(s) ? s.filter((p) => p && typeof p.name === "string" && p.name
+        && Number.isFinite(p.period) && p.period > 0 && Number.isFinite(p.fires)) : [];
     } catch { return []; }
   }
   /** The probes' state, made (and stored) when `create` and none is held. @param {number} now @param {boolean} create
@@ -1298,21 +1294,25 @@ export class Scheduler {
   async #probeState(now, create) {
     const specs = this.#probeSpecs();
     if (!specs.length) return null;
-    const held = await this.#storage.get(PROBE_KEY);
-    if (!held && !create) return null;
-    if (!held) {
-      /** @type {ProbeState} */
-      const st = {};
+    /* the value held, answered as it is held when it is anything but none, as before */
+    /** @type {any} */
+    let st = await this.#storage.get(PROBE_KEY);
+    if (!st && !create) return null;
+    if (!st) {
+      st = {};
       for (const s of specs) st[s.name] = { period: s.period, remaining: s.fires, next: now + s.period, fires: [] };
       await this.#storage.put(PROBE_KEY, st);
-      return st;
     }
-    return isProbeState(held) ? held : null;
+    return st;
   }
   /** R13: arms as `arm` does. @param {number} [now] @returns {Promise<number | null>} */
   async probeArm(now = Date.now()) { return await this.arm(now); }
   /** R13: the probes' state as stored, each probe's firings in `fires`; empty when none is held. @returns {Promise<ProbeState>} */
-  async probeLog() { const held = await this.#storage.get(PROBE_KEY); return isProbeState(held) ? held : {}; }
+  async probeLog() {
+    /** @type {any} */
+    const held = await this.#storage.get(PROBE_KEY);   /* answered as it is held when it is anything but none, as before */
+    return held || {};
+  }
   /** R13: the alarm as the storage holds it, or null. @returns {Promise<number | null>} */
   async alarmAt() { return await this.#storage.getAlarm(); }
 
@@ -1338,7 +1338,7 @@ export class Scheduler {
     /** @param {(m: Monitoring) => unknown} ask */
     const monitoring = (ask) => {
       if (!this.#owners.monitoring) return false;
-      try { const m = ownerOf(this.#owners.monitoring); return !!(m && ask(m)); } catch { return false; }
+      try { const m = this.#owner("monitoring"); return !!(m && ask(m)); } catch { return false; }
     };
     const configured = () => monitoring((m) => m.configured());
     /* monitoring R50: an action holding a `pending` clock entry wants the deadline re-check's wake. */
@@ -1346,8 +1346,13 @@ export class Scheduler {
     /* link-sweep R4: a ratified sweep due or waiting to run wants the gathering sweep's wake. */
     const sweepPending = () => {
       if (!this.#owners.linkSweep) return false;
-      try { const l = ownerOf(this.#owners.linkSweep); return !!(l && l.sweepWake(Date.now()) != null); } catch { return false; }
+      try { const l = this.#owner("linkSweep"); return !!(l && l.sweepWake(Date.now()) != null); } catch { return false; }
     };
+    /* promotion and calculations are read unstated (see `Producers`), each reached as before */
+    /** @type {any} */
+    const promo = promotion;
+    /** @type {any} */
+    const calc = calculations;
     /** @type {Registrations} */
     const out = {};
     if (retrieval) out.retrieval = retrieval.onSelectionCreated("scheduler", arm);                 /* retrieval R52 */
@@ -1355,7 +1360,7 @@ export class Scheduler {
     /* promotion R45: a promotion may leave a bundle monitored, a lens moved, an action holding a `pending` clock entry
        or a sweep ratified or re-ratified; the reconcile weighs monitoring's, the debt's, the re-check's and the
        sweep's own wakes, so the arm is asked whenever any could want one. */
-    if (promotion) out.promotion = onCommitted(promotion, async () =>
+    if (promotion) out.promotion = promo.onCommitted("scheduler", async () =>
       (configured() || clockPending() || sweepPending() || (bias && bias.biasDebtDue(Date.now()) !== null) ? await arm() : null));
     if (capture) out.capture = capture.on("source-outcome", "scheduler",   /* capture R44 */
       async (o) => (o && o.counted && o.outcome !== "success" && configured() ? await arm() : null));
@@ -1399,7 +1404,8 @@ export class Scheduler {
     if (caseCarriage) out.caseCarriage = caseCarriage.onCopyWork("scheduler", () => (this.#firing ? null : told()));
     /* G55 (calculations R14): a background ingest started, told after the act commits; arms at once, except inside a firing,
        whose own reconcile stands (R1). An owner that does not offer the notice is not registered with. */
-    ingestNotice(calculations, out, () => (this.#firing ? null : told()));
+    if (calc && typeof calc.onIngestWork === "function")
+      out.calculations = calc.onIngestWork("scheduler", () => (this.#firing ? null : told()));
     for (const [notice, r] of Object.entries(out)) this.#fault(notice, r);
     return out;
   }
@@ -1412,45 +1418,6 @@ export class Scheduler {
 /* R21: each daily consumer and the owner it calls. */
 /** @type {ReadonlyArray<readonly [string, "duties" | "people" | "moneyChecks"]>} */
 const DAILY_OWNER = Object.freeze([["duty-transitions", "duties"], ["interest-checks", "people"], ["money-detectors", "moneyChecks"]]);
-
-/** G55 (R7, R24): calculations R14's background ingest, its owner read unstated: calculations states `ingestDue()` and
- *  `ingestTick()` with no `now`, where R14 hands each one, and an owner may offer none of the services; until calculations
- *  states them, `o` (its function) states no kind (ARCH, "A conversion leaves unstated what a provider cannot yet take").
- *  @returns {ConsumerParts} */
-function ingestConsumer(o) {
-  /** @param {string} m @param {number} now */
-  const ask = (m, now) => { const k = ownerOf(o); return k && typeof k[m] === "function" ? k[m](now) : null; };
-  return {
-    due: (now) => dueOf(ask("ingestDue", now), now), wake: (now) => msOf(ask("ingestWake", now)),
-    tick: async (now) => ({ ingest: await ownerOf(o).ingestTick(now) }) };
-}
-
-/** R9 (promotion R45): promotion's registration, its producer read unstated: promotion offers no kind of its instance in
- *  its interface files, so `promotion` states none (ARCH, "A conversion leaves unstated what a provider cannot yet take").
- *  @param {() => Promise<number | null>} fn @returns {unknown} */
-function onCommitted(promotion, fn) { return promotion.onCommitted("scheduler", fn); }
-
-/** G55 (calculations R14): a background ingest started, told after the act commits; its producer read unstated with its
- *  owner (see `ingestConsumer`). An owner that does not offer the notice is not registered with.
- *  @param {Registrations} out @param {() => unknown} fn */
-function ingestNotice(calculations, out, fn) {
-  if (calculations && typeof calculations.onIngestWork === "function")
-    out.calculations = calculations.onIngestWork("scheduler", fn);
-}
-
-/** The default owners of a Durable Object's scheduler, each reached through its factory on the object (K61).
- *  @param {SchedulerHost} ctx @param {SchedulerEnv} e @returns {SchedulerOwners} */
-function defaultOwners(ctx, e) {
-  return {
-    retrieval: () => retrievalOf(ctx), monitoring: () => monitoringOf(ctx), connections: () => connectionsOf(ctx), progressions: () => progressionsOf(ctx, { env: e }),
-    aiRuns: () => aiRunsOf(ctx, e), captureRequests: () => captureRequestsOf(ctx), calibration: () => calibrationOf(ctx),
-    bias: () => biasOf(ctx), intent: () => intentOf(ctx), reevaluation: () => reevaluationOf(ctx),
-    networkNotices: () => networkNoticesOf(ctx, { env: e }), linkSweep: () => linkSweepOf(ctx),
-    duties: () => dutiesOf(ctx), people: () => peopleOf(ctx), moneyChecks: () => moneyChecksOf(ctx),
-    answers: () => answersOf(ctx), inquiry: () => inquiryOf(ctx), following: () => followingOf(ctx),
-    publishSchedule: () => publishScheduleOf(ctx), caseCarriage: () => caseCarriageOf(ctx), calculations: () => calculationsOf(ctx),
-  };
-}
 
 /** @type {WeakMap<object, Scheduler>} */
 const instances = new WeakMap();
@@ -1465,7 +1432,16 @@ export function schedulerOf(ctx, env = null, deps = {}) {
   if (!s) {
     /** @type {SchedulerEnv} */
     const e = env || {};
-    const owners = deps.owners || defaultOwners(ctx, e);
+    /* the default owners, each reached through its factory on the object (K61) */
+    const owners = deps.owners || {
+      retrieval: () => retrievalOf(ctx), monitoring: () => monitoringOf(ctx), connections: () => connectionsOf(ctx), progressions: () => progressionsOf(ctx, { env: e }),
+      aiRuns: () => aiRunsOf(ctx, e), captureRequests: () => captureRequestsOf(ctx), calibration: () => calibrationOf(ctx),
+      bias: () => biasOf(ctx), intent: () => intentOf(ctx), reevaluation: () => reevaluationOf(ctx),
+      networkNotices: () => networkNoticesOf(ctx, { env: e }), linkSweep: () => linkSweepOf(ctx),
+      duties: () => dutiesOf(ctx), people: () => peopleOf(ctx), moneyChecks: () => moneyChecksOf(ctx),
+      answers: () => answersOf(ctx), inquiry: () => inquiryOf(ctx), following: () => followingOf(ctx),
+      publishSchedule: () => publishScheduleOf(ctx), caseCarriage: () => caseCarriageOf(ctx), calculations: () => calculationsOf(ctx),
+    };
     const zone = deps.zone || (() => viewZone(recordOf(ctx)));
     s = new Scheduler({ storage: deps.storage || ctx.storage, env: e, owners, zone });
     instances.set(ctx, s);
