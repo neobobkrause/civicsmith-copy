@@ -5,12 +5,12 @@ import { readFileSync } from "node:fs";
 import { hold, instant, signIn, profiles } from "./door.mjs";
 import { question } from "./recipes.mjs";
 /** @import { World, Member } from './door.mjs' */
-/** @import { StoreWorldOptions, RecipeWorld, Timeline, ConnectedSignIn, Investigating, MentionedTogether } from './fixtures.mjs' */
+/** @import { StoreWorldOptions, RecipeWorld, Unnamed, Timeline, ConnectedSignIn, Investigating, MentionedTogether } from './fixtures.mjs' */
 
 /** R19: a founder with no handle: an unclaimed world claimed with a password and no handle (`claim`), the founder signed in as `admin`. Takes the world factory (`storeWorld`), since the
  *  state is the claim's. Answers the world, with `unnamed` the founder signed in; `projectparticipants` names her `{founder: true, handle: null}`. Other options are the world's.
  *  @template {RecipeWorld} W
- *  @param {(options: StoreWorldOptions) => Promise<W>} makeWorld @param {StoreWorldOptions} [opts] @returns {Promise<W & {unnamed: Member}>} */
+ *  @param {(options: StoreWorldOptions) => Promise<W>} makeWorld @param {StoreWorldOptions} [opts] @returns {Promise<W & Unnamed>} */
 export async function unnamedFounder(makeWorld, opts = {}) {
   const world = await makeWorld({ ...opts, claimed: false });
   await world.claim({ password: "a-long-founder-passphrase" });
