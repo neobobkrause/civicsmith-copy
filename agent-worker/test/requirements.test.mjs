@@ -48,6 +48,7 @@ import * as HARNESS from "../../agent-harness/src/harness.mjs";
 import { discoverMembers, verifyStatic, verifyFresh } from "../../bio-plane/scripts/fleet-bundle.mjs";
 import { localize } from "../../bio-plane/src/setup-words/index.mjs";
 /** @import { Json, JsonList, JsonObject, JudgementResult, RunContext, RunState } from "../../agent-harness/src/harness.mjs" */
+/** @import { CascadeStatus } from "../src/cascade.mjs" */
 
 const { Miniflare } = await (async () => {
   try { return await import("miniflare"); } catch { /* fall through */ }
@@ -156,9 +157,16 @@ function jsonMember(v, k) {
   if (v === null || v === undefined) throw new TypeError(`Cannot read properties of ${v} (reading '${k}')`);
   return typeof v === "object" && !Array.isArray(v) ? v[k] : undefined;
 }
+/** A JSON object read as the record of its members, to spread or list: anything else as the empty record.
+ *  @param {unknown} v @returns {{readonly [k: string]: unknown}} */
+const recordOf = (v) => (typeof v === "object" && v !== null ? /** @type {{readonly [k: string]: unknown}} a record, read by member */ (v) : {});
 /** A value read as an object to spread or take apart: an object as it is, anything else as the empty object.
  *  @param {unknown} v @returns {object} */
 const objectOf = (v) => (typeof v === "object" && v !== null ? v : {});
+/* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
+   file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). */
+/** @param v */
+const unstated = (v) => v;
 /** @template T @param {T} v @param {string} what @returns {T & {}} */
 function must(v, what) {
   if (v === null || v === undefined) throw new TypeError(`${what} is ${v}`);
@@ -482,6 +490,10 @@ const overreachOf = (r) => ("overreach" in r ? r.overreach : undefined);
 /** A judgement's result as `result.state` reads it: the state applied, and undefined for a refusal.
  *  @param {JudgementResult} r @returns {RunState | undefined} */
 const stateOf = (r) => ("state" in r ? r.state : undefined);
+/** @param {CascadeStatus} s */ const kindOf = (s) => ("kind" in s ? s.kind : undefined);
+/** @param {CascadeStatus} s */ const memberOf = (s) => ("member" in s ? s.member : undefined);
+/** @param {CascadeStatus} s */ const reasonOf = (s) => ("reason" in s ? s.reason : undefined);
+/** @param {CascadeStatus} s */ const detailOf = (s) => ("detail" in s ? s.detail : undefined);
 /** @param {Workerd} mf */
 const seen = async (mf) => { for (const l of (await planeState(mf)).log) OPS_SEEN.add(l.op); };
 
@@ -1231,23 +1243,24 @@ section("R28 · the 200 answer carries exactly its fields");
   await reset(mf);
   const r = await runOp(mf, { ...base, judgements: J() });
   t("R28: the answer's keys, in order",
-    Object.keys(r.out), ["ok", "run_id", "store", "stage", "turns_run", "judgement_source", "judgement_note", "claude_account",
+    keysOf(r.out), ["ok", "run_id", "store", "stage", "turns_run", "judgement_source", "judgement_note", "claude_account",
       "mode", "trace", "passes", "ended", "logged", "log_refused", "present_unbacked", "submitted", "refusals", "adjusted",
       "verbatim_resubmits", "resumed_from", "target", "fanout", "reports_taken", "reports_refused", "citations_reread",
       "holdings", "budget", "segment", "plane_says", "principal", "principal_source", "plane", "worker"]);
   t("R28: ok, stage, target {id, basis}, fanout {of_pass, levels, scope, contracts}, plane_says, plane and worker",
-    [dig(r.out, "ok"), dig(r.out, "stage"), Object.keys(dig(r.out, "target")), Object.keys(dig(r.out, "fanout")), Object.keys(dig(r.out, "plane_says")),
+    [dig(r.out, "ok"), dig(r.out, "stage"), keysOf(dig(r.out, "target")), keysOf(dig(r.out, "fanout")), keysOf(dig(r.out, "plane_says")),
      dig(r.out, "plane"), dig(r.out, "worker")],
     [true, "harness", ["id", "basis"], ["of_pass", "levels", "scope", "contracts"], ["token_class", "store", "session"],
      { version: "plane-test", op: "whoami" }, { name: "agent-worker", version: "req-test" }]);
   /* R99: the wallclock bound is measured, so its consumption is the segment's elapsed milliseconds, not zero. */
-  const wallBudget = r.out.budget.find((b) => b.bound === "wallclock");
+  const wallBudget = list(dig(r.out, "budget"), "budget").find((b) => dig(b, "bound") === "wallclock");
+  const spent = new Map([["fetches", { allowed: 50, consumed: 0 }], ["subsessions", { allowed: 50, consumed: 4 }],
+    ["wallclock", { allowed: 500000, consumed: 0 }]]);
   t("R28: budget lists the three spendable bounds as the record holds them after the segment",
-    r.out.budget.map((b) => (b.bound === "wallclock" ? { ...b, consumed: 0 } : b)),
-    BUDGET_BOUNDS.map((b) => ({ bound: b, ...{ fetches: { allowed: 50, consumed: 0 }, subsessions: { allowed: 50, consumed: 4 },
-      wallclock: { allowed: 500000, consumed: 0 } }[b] })));
+    list(dig(r.out, "budget"), "budget").map((b) => (dig(b, "bound") === "wallclock" ? { ...objectOf(b), consumed: 0 } : b)),
+    BUDGET_BOUNDS.map((b) => ({ bound: b, ...spent.get(b) })));
   t("R28, R99: …and the wallclock consumed is a non-negative whole number of milliseconds",
-    [Number.isInteger(wallBudget.consumed), wallBudget.consumed >= 0], [true, true]);
+    [Number.isInteger(dig(wallBudget, "consumed")), Number(dig(wallBudget, "consumed")) >= 0], [true, true]);
 }
 
 section("R29 · claude_account and principal");
@@ -1279,22 +1292,24 @@ section("R29 · claude_account and principal");
     [{ available: true, kind: "apikey", level: "group", member: MEMBER }, false]);
   const n = await call(mf, "run", { method: "POST", body: JSON.stringify({ ...base, judgements: J() }) });
   t("R29: with none, the answer is never a 200: R6 refused it before any step, {available: false} never reaches the wire",
-    [n.status, dig(n.out, "code"), "claude_account" in n.out], [409, "NO_ACCOUNT", false]);
+    [n.status, dig(n.out, "code"), has(n.out, "claude_account")], [409, "NO_ACCOUNT", false]);
   t("R29: principal is null and principal_source states no op an ai credential may call publishes it",
-    [dig(a.out, "principal"), /no read op an ai credential may call states its own principal/.test(dig(a.out, "principal_source"))], [null, true]);
+    [dig(a.out, "principal"), /no read op an ai credential may call states its own principal/.test(String(dig(a.out, "principal_source")))], [null, true]);
 }
 
 section("R30, R31 · GET /version; anything else 404 UNKNOWN");
 {
   const v = await call(mf, "version", { method: "GET" });
   t("R30, R58: GET /version -> 200 {ok, name, version: env.VERSION} and the one statement of when model turns run",
-    [v.status, dig(v.out, "ok"), dig(v.out, "name"), dig(v.out, "version"), /through agent-model exactly when the Claude account that serves the member's act \(the member's own reference or sign-in, a project's account, or the team's API key\) arrives/.test(dig(v.out, "model_turns"))],
+    [v.status, dig(v.out, "ok"), dig(v.out, "name"), dig(v.out, "version"), /through agent-model exactly when the Claude account that serves the member's act \(the member's own reference or sign-in, a project's account, or the team's API key\) arrives/.test(String(dig(v.out, "model_turns")))],
     [200, true, "agent-worker", "req-test", true]);
   const bare = newMf({ VERSION: "" });
-  t("R30: and \"0.0.0\" when env.VERSION is empty", (await call(bare, "version", { method: "GET" })).out.version, "0.0.0");
+  t("R30: and \"0.0.0\" when env.VERSION is empty", dig((await call(bare, "version", { method: "GET" })).out, "version"), "0.0.0");
   await bare.dispose();
+  /** @type {[string, string][]} */
   const others = [["GET", "run"], ["GET", ""], ["POST", "version"], ["PUT", "run"], ["GET", "nope"], ["POST", "run/extra"],
                   ["GET", "ask"], ["PUT", "ask"], ["POST", "ask/extra"]];
+  /** @type {unknown[][]} */
   const got = [];
   for (const [method, path] of others) {
     const r = await call(mf, path, { method, ...(method === "GET" ? {} : { body: "{}" }) });
@@ -1308,8 +1323,11 @@ section("R30, R31 · GET /version; anything else 404 UNKNOWN");
 /* ============================================================ the cascade, pure */
 section("R32, R33 · the cascade: the one account that arrived, at its own level (project, member or group)");
 {
-  const PUBLISHED_VALUE = readFileSync(fileURLToPath(new URL("../../bio-plane/dist/SECRETS.txt", import.meta.url)), "utf8")
-    .split("\n").find((l) => l.startsWith("ADMIN_TOKEN=")).split("=")[1].trim();
+  const SECRETS = readFileSync(fileURLToPath(new URL("../../bio-plane/dist/SECRETS.txt", import.meta.url)), "utf8");
+  /* read as `.find(...).split("=")[1].trim()` reads it: a line or part missing throws */
+  const PUBLISHED_VALUE = must(must(SECRETS.split("\n").find((l) => l.startsWith("ADMIN_TOKEN=")), "the ADMIN_TOKEN line")
+    .split("=")[1], "the ADMIN_TOKEN value").trim();
+  /** @param {unknown} a */
   const st = async (a) => (await resolveClaudeCascade(a)).levels.map((l) => `${l.level}:${l.state}`);
   t("R32, R71: three levels, a project's, the member's own and the group's, in credentials' order; no instance level is judged, held or answered", [...CASCADE_ORDER], ["project", "member", "group"]);
   t("R32: unset (no non-empty secret), revoked_by_publication, or available, at the account's own level — no shape check "
@@ -1325,20 +1343,20 @@ section("R32, R33 · the cascade: the one account that arrived, at its own level
      ["group:available"], ["group:unset"], ["group:revoked_by_publication"], ["group:unset"], ["project:unset"],
      ["member:unset"], ["member:unset"], ["member:unset"], ["group:unset"], ["member:unset"], ["member:revoked_by_publication"]]);
   const si = await resolveClaudeCascade(SIGNIN);
-  t("R32 (T38): a sign-in resolves with its kind, its level and the wire's member", [si.available, si.level, si.kind, si.member],
+  t("R32 (T38): a sign-in resolves with its kind, its level and the wire's member", [si.available, si.level, kindOf(si), memberOf(si)],
     [true, "member", "signin", MEMBER]);
   const r = await resolveClaudeCascade(ACCOUNTS);
-  t("R32: available resolves with its kind and level", [r.available, r.level, r.kind, r.member], [true, "member", "apikey", MEMBER]);
+  t("R32: available resolves with its kind and level", [r.available, r.level, kindOf(r), memberOf(r)], [true, "member", "apikey", MEMBER]);
   const rg = await resolveClaudeCascade(GROUP_ACCOUNT);
   t("R32 (K1755): the group's API key resolves at the group level, for the member whose act it serves",
-    [rg.available, rg.level, rg.kind, rg.member], [true, "group", "apikey", MEMBER]);
+    [rg.available, rg.level, kindOf(rg), memberOf(rg)], [true, "group", "apikey", MEMBER]);
   const none = await resolveClaudeCascade({ ...ACCOUNTS, secret: PUBLISHED_VALUE });
   t("R32: anything else -> {available:false, reason:NO_ACCOUNT, level (the account's own), detail}",
-    [none.available, none.reason, none.level, typeof none.detail], [false, "NO_ACCOUNT", "member", "string"]);
+    [none.available, reasonOf(none), none.level, typeof detailOf(none)], [false, "NO_ACCOUNT", "member", "string"]);
   const noneG = await resolveClaudeCascade({ ...GROUP_ACCOUNT, secret: "" });
-  t("R32: …at the group level for the group's account", [noneG.available, noneG.reason, noneG.level], [false, "NO_ACCOUNT", "group"]);
+  t("R32: …at the group level for the group's account", [noneG.available, reasonOf(noneG), noneG.level], [false, "NO_ACCOUNT", "group"]);
   const absent = await resolveClaudeCascade(undefined);
-  t("R32: …and member when none arrived", [absent.available, absent.reason, absent.level], [false, "NO_ACCOUNT", "member"]);
+  t("R32: …and member when none arrived", [absent.available, reasonOf(absent), absent.level], [false, "NO_ACCOUNT", "member"]);
   t("R32: the status never carries a secret", [r, rg, none, noneG, si].some((x) => JSON.stringify(x).includes(CLAUDE_TOKEN)
     || JSON.stringify(x).includes(SIGNIN_TOKEN)), false);
   t("R33: cascadeToken returns {level, reference} in agent-model's terms, level the account's own, exactly when R32 "
@@ -1358,7 +1376,8 @@ section("R34 · SURFACE and fleet-member.json");
       draft: { method: "POST", mutating: false }, signin: { method: "POST", mutating: false },
       transcribe: { method: "POST", mutating: false }, version: { method: "GET", mutating: false } });
   t("R34: the manifest names the entry, the surface, the test directory and the bundle recipe",
-    [MANIFEST.entry, MANIFEST.surface, MANIFEST.testDir, MANIFEST.bundle?.entry, MANIFEST.bundle?.outfile, MANIFEST.bundle?.manifest],
+    [dig(MANIFEST, "entry"), dig(MANIFEST, "surface"), dig(MANIFEST, "testDir"), opt(dig(MANIFEST, "bundle"), "entry"), opt(dig(MANIFEST, "bundle"), "outfile"),
+     opt(dig(MANIFEST, "bundle"), "manifest")],
     ["src/index.mjs", "SURFACE", "test", "src/index.mjs", "dist/agent-worker.bundled.mjs", "dist/agent-worker.bundle.json"]);
 }
 
@@ -1366,8 +1385,8 @@ section("R34 · SURFACE and fleet-member.json");
 section("R48 · in the model mode the pack is the one the plane serves on op=agentpack, and a run under another pack is refused before any turn");
 {
   t("R48: the REAL plane's op=agentpack answers {ok: true, fences, pack} apart, the pack with its version, resident and disclosed layers",
-    [PUBLISHED?.ok, PUBLISHED_ANSWER?.ok, Array.isArray(PUBLISHED_ANSWER?.fences), typeof PUBLISHED_ANSWER?.pack?.version,
-     typeof PUBLISHED_ANSWER?.pack?.resident, typeof PUBLISHED_ANSWER?.pack?.disclosed],
+    [opt(PUBLISHED, "ok"), opt(PUBLISHED_ANSWER, "ok"), Array.isArray(opt(PUBLISHED_ANSWER, "fences")), typeof opt(PUBLISHED_ANSWER, "pack", "version"),
+     typeof opt(PUBLISHED_ANSWER, "pack", "resident"), typeof opt(PUBLISHED_ANSWER, "pack", "disclosed")],
     [true, true, true, "string", "object", "object"]);
   await reset(mf, { skill: "investigative-session@1+0000000000000000" });
   const r = await runOp(mf, { ...base, account: ACCOUNTS });
@@ -1380,7 +1399,7 @@ section("R48 · in the model mode the pack is the one the plane serves on op=age
   await reset(mf, { refuse_op: { agentpack: { status: 403, body: { ok: false, reason: "AI_BEYOND_TASK_SCOPE", check: "C-29.9" } } } });
   const ref = await runOp(mf, { ...base, account: ACCOUNTS });
   t("R48: a refused op=agentpack -> 403 PLANE_REFUSED, no turn", [ref.status, dig(ref.out, "reason"), (await modelState(mf)).calls.length], [403, "PLANE_REFUSED", 0]);
-  await reset(mf, { published: { ...PUBLISHED_ANSWER, pack: null, pack_absent: "renderPack: no fences published" } });
+  await reset(mf, { published: { ...objectOf(PUBLISHED_ANSWER), pack: null, pack_absent: "renderPack: no fences published" } });
   const absent = await runOp(mf, { ...base, account: ACCOUNTS });
   t("R48: an answer whose pack the plane could not render -> 409 carrying both versions, the published one UNDETERMINED, no turn",
     [absent.status, dig(absent.out, "code"), dig(absent.out, "recorded"), dig(absent.out, "rendered"), dig(absent.out, "rendered_basis"), dig(absent.out, "pack_absent"),
@@ -1392,7 +1411,7 @@ section("R48 · in the model mode the pack is the one the plane serves on op=age
     ["pack" in PUBLISHED_NO_PACK, none.status, dig(none.out, "code"), dig(none.out, "rendered"), dig(none.out, "rendered_basis"),
      (await modelState(mf)).calls.length],
     [false, 409, "SKILL_VERSION_MISMATCH", null, "UNDETERMINED", 0]);
-  await reset(mf, { published: { ...PUBLISHED_ANSWER, pack: { version: PACK.version } } });
+  await reset(mf, { published: { ...objectOf(PUBLISHED_ANSWER), pack: { version: PACK.version } } });
   const partial = await runOp(mf, { ...base, account: ACCOUNTS });
   t("R48: a partial pack (a version and no layers) is never used: 409, UNDETERMINED, no turn",
     [partial.status, dig(partial.out, "rendered"), (await modelState(mf)).calls.length], [409, null, 0]);
@@ -1401,7 +1420,7 @@ section("R48 · in the model mode the pack is the one the plane serves on op=age
   t("R48: until turns run it changes nothing: the supplied mode never asks for the pack",
     (await planeState(mf)).log.some((l) => l.op === "agentpack" || l.op === "affordances"), false);
   const bundle = JSON.parse(readFileSync(fileURLToPath(new URL("../dist/agent-worker.bundle.json", import.meta.url)), "utf8"));
-  const inputs = (bundle.inputs || []).map((i) => String(i.path ?? i.file ?? i));
+  const inputs = list(dig(bundle, "inputs") || [], "inputs").map((i) => String(dig(i, "path") ?? dig(i, "file") ?? i));
   t("R48: it renders nothing and imports neither the check catalogue nor skills' code: no such input in its bundle",
     [inputs.length > 0, inputs.filter((f) => /bio-checks\.mjs$|skillpack\.mjs$|skilldoctrine\.mjs$/.test(f))], [true, []]);
 }
@@ -1414,9 +1433,9 @@ section("R58 · model turns run under the resolved account and the run's pack, w
   const r = await runOp(mf, { ...base, account: ACCOUNTS });
   const calls = (await modelState(mf)).calls;
   const bodies = calls.map((c) => JSON.parse(c.raw));
-  const parent = bodies.filter((b) => !(b.tools || []).some((x) => x.name === "report"));
+  const parent = bodies.filter((b) => !list(dig(b, "tools") || [], "tools").some((x) => dig(x, "name") === "report"));
   t("R58: the run completed with judgements the model made: the model's candidate landed",
-    [r.status, dig(r.out, "judgement_source"), (await planeState(mf)).suggested.map((s) => s.name).includes("model-made")], [200, "model", true]);
+    [r.status, dig(r.out, "judgement_source"), (await planeState(mf)).suggested.map((s) => dig(s, "name")).includes("model-made")], [200, "model", true]);
   t("R58: every model call went to the model API with the resolved account's token and the API version",
     [[...new Set(calls.map((c) => c.url))], [...new Set(calls.map((c) => c.key))], [...new Set(calls.map((c) => c.version))]],
     [[MODEL_ENDPOINT], [CLAUDE_TOKEN], ["2023-06-01"]]);
@@ -1424,12 +1443,17 @@ section("R58 · model turns run under the resolved account and the run's pack, w
   t("R58: the parent is instructed by the run's pack: its system names the pack's version and carries the resident layer",
     [parent.every((b) => sysText(b).includes(PACK.version)), parent.every((b) => sysText(b).includes(JSON.stringify(PACK.resident)))], [true, true]);
   t("R58: a disclosed layer the model asked for was loaded from the pack",
-    parent.some((b) => b.messages.some((m) => Array.isArray(m.content) && m.content.some((c) => c.type === "tool_result"
-      && c.content === JSON.stringify(PACK.disclosed.prohibitions)))), true);
+    parent.some((b) => list(dig(b, "messages"), "messages").some((m) => (listOrNull(dig(m, "content")) ?? []).some((c) => dig(c, "type") === "tool_result"
+      && dig(c, "content") === JSON.stringify(PACK.disclosed.prohibitions)))), true);
   t("R58: the parent judged plan, compose, dedup — collect's judgements are the sub-sessions' reports",
-    [...new Set(parent.map((b) => (/Answer by calling judge_([a-z]+)/.exec([...b.messages].reverse()
-      .map((m) => (m.role !== "user" ? "" : typeof m.content === "string" ? m.content
-        : Array.isArray(m.content) ? m.content.filter((c) => c.type === "text").map((c) => c.text).join("") : ""))
+    [...new Set(parent.map((b) => (/Answer by calling judge_([a-z]+)/.exec([...list(dig(b, "messages"), "messages")].reverse()
+      .map((m) => {
+        if (dig(m, "role") !== "user") return "";
+        const content = dig(m, "content");
+        const blocks = listOrNull(content);
+        return typeof content === "string" ? content
+          : blocks ? blocks.filter((c) => dig(c, "type") === "text").map((c) => dig(c, "text")).join("") : "";
+      })
       .find((c) => /judge_/.test(c)) ?? "") || [])[1]))], ["plan", "compose", "dedup"]);
   t("R58: the segment publishes what it sent the model", [opt(r.out, "segment", "bytes_sent"), opt(r.out, "segment", "bytes_bound"), opt(r.out, "segment", "stopped")],
     [calls.reduce((n, c) => n + c.bytes, 0), DEFAULT_MAX_SEGMENT_BYTES, null]);
@@ -1475,33 +1499,36 @@ section("agent-harness R7 · sub-sessions run, one per level, each under its con
     internet: "silent" } });
   const r = await runOp(mf, { ...base, account: ACCOUNTS });
   const calls = (await modelState(mf)).calls.map((c) => JSON.parse(c.raw));
-  const subs = calls.filter((b) => (b.tools || []).some((x) => x.name === "report"));
+  const subs = calls.filter((b) => list(dig(b, "tools") || [], "tools").some((x) => dig(x, "name") === "report"));
   /* agent-model R12 (T35, K1987): a sub-session's opening is three turns, its own words, a `read_facts` call and that
      call's result, which holds the contract's fields from the record; its system carries only the table's own fields
      (level, scope, returns). So a first request is one whose transcript is that opening, and its brief is the two put
      back together. */
-  const firsts = subs.filter((b) => b.messages.length === 3);
-  const factsOfOpening = (b) => JSON.parse(b.messages[2].content[0].content.map((c) => c.text).join(""));
+  const firsts = subs.filter((b) => dig(b, "messages", "length") === 3);
+  /** @param {unknown} b @returns {unknown} */
+  const factsOfOpening = (b) => JSON.parse(list(dig(b, "messages", 2, "content", 0, "content"), "content").map((c) => dig(c, "text")).join(""));
+  /** The spawn contract a sub-session's system carries, as `JSON.parse(text.split(...)[1])` reads it. @param {unknown} b @returns {unknown} */
+  const contractOf = (b) => JSON.parse(String(sysText(b).split("YOUR SPAWN CONTRACT:\n")[1]));
   t("agent-harness R7: one sub-session per level, each starting its own conversation (nothing shared with the parent or another level)",
-    firsts.map((b) => JSON.parse(sysText(b).split("YOUR SPAWN CONTRACT:\n")[1]).level), LEVELS);
+    firsts.map((b) => dig(contractOf(b), "level")), LEVELS);
   t("agent-harness R7, R61: each is briefed with its own spawn contract, exactly as published: the table's fields in its system, the record's as read_facts' result",
-    firsts.map((b) => JSON.stringify(Object.fromEntries(Object.entries({ ...JSON.parse(sysText(b).split("YOUR SPAWN CONTRACT:\n")[1]),
-                                                                          ...factsOfOpening(b) }).sort(([a], [c]) => a.localeCompare(c))))),
-    list(opt(r.out, "fanout", "contracts") || [], "the list read").map((c) => JSON.stringify(Object.fromEntries(Object.entries(c).sort(([a], [d]) => a.localeCompare(d))))));
+    firsts.map((b) => JSON.stringify(Object.fromEntries(Object.entries({ ...recordOf(contractOf(b)),
+                                                                          ...recordOf(factsOfOpening(b)) }).sort(([a], [c]) => a.localeCompare(c))))),
+    list(opt(r.out, "fanout", "contracts") || [], "the list read").map((c) => JSON.stringify(Object.fromEntries(Object.entries(recordOf(must(c, "a contract"))).sort(([a], [d]) => a.localeCompare(d))))));
   t("agent-harness R7: its tools are its contract's scope, `report` and agent-model's `read_facts`, nothing else",
-    [...new Set(subs.map((b) => b.tools.map((x) => x.name).join(",")))], ["meaningrows,report,read_facts"]);
+    [...new Set(subs.map((b) => list(dig(b, "tools"), "tools").map((x) => dig(x, "name")).join(",")))], ["meaningrows,report,read_facts"]);
   t("agent-harness R7: no sub-session was handed the lens or a credential", subs.some((b) => /LENS|aik-|sk-ant/.test(JSON.stringify(b))), false);
   const st = await planeState(mf);
   t("agent-harness R7: a sub-session's meaningrows reached the plane through the parent's reader",
     st.log.filter((l) => l.op === "meaningrows" && l.query.limit === "5").length >= 4, true);
-  const looks = st.runlog.filter((e) => /^sub-session /.test(e.subject ?? ""));
+  const looks = st.runlog.filter((e) => /^sub-session /.test(String(dig(e, "subject") ?? "")));
   t("agent-harness R7: each sub-session that looked was logged at its level (PRESENT as LOOKED_INDETERMINATE)",
-    looks.map((e) => [e.level, e.state]), [["meaning", "LOOKED_INDETERMINATE"], ["content", "LOOKED_ABSENT"], ["document", "LOOKED_INDETERMINATE"]]);
+    looks.map((e) => [dig(e, "level"), dig(e, "state")]), [["meaning", "LOOKED_INDETERMINATE"], ["content", "LOOKED_ABSENT"], ["document", "LOOKED_INDETERMINATE"]]);
   t("agent-harness R7: its report's observed_at is that entry's address, log:<seq>, and the level-empty candidate cites it",
-    st.log.find((l) => l.op === "suggest" && l.body?.kind === "level-empty")?.body?.observed_at,
-    `log:${looks.find((e) => e.level === "content")?.seq}`);
+    opt(st.log.find((l) => l.op === "suggest" && opt(l.body, "kind") === "level-empty"), "body", "observed_at"),
+    `log:${opt(looks.find((e) => dig(e, "level") === "content"), "seq")}`);
   t("agent-harness R7: reports are held to agent-harness R5 at collect: the one carrying bytes refused, the silent one named, neither an absence",
-    [dig(r.out, "reports_taken"), list(dig(r.out, "reports_refused") || [], "the list read").map((x) => [x.level, x.code]).sort()],
+    [dig(r.out, "reports_taken"), list(dig(r.out, "reports_refused") || [], "the list read").map((x) => [dig(x, "level"), dig(x, "code")]).sort()],
     [2, [["document", "REPORT_UNKNOWN_FIELD"], ["internet", "SUBSESSION_NO_REPORT"]]]);
   t("agent-harness R7: the cited address was re-read by the parent", dig(r.out, "citations_reread"), 1);
 }
@@ -1512,12 +1539,12 @@ section("R35 · its only binding is PLANE; the plane is reached by no other rout
   /* R91 (R085): and this member's own segment driver, one object per run, holding nothing of the record. */
   t("R35, R91, R109: wrangler declares exactly one service binding, PLANE, the remote class's DO binding cross-script (REMOTE; no RUNNER), the "
     + "segment driver SEGMENTS (its own SegmentDriver), and no other Durable Object, R2, KV, D1, queue or secret binding",
-    [WRANGLER_CFG.services, WRANGLER_CFG.durable_objects, ["r2_buckets", "kv_namespaces", "d1_databases", "queues",
-      "secrets_store_secrets", "secrets", "containers"].filter((k) => k in WRANGLER_CFG)],
+    [dig(WRANGLER_CFG, "services"), dig(WRANGLER_CFG, "durable_objects"), ["r2_buckets", "kv_namespaces", "d1_databases", "queues",
+      "secrets_store_secrets", "secrets", "containers"].filter((k) => has(WRANGLER_CFG, k))],
     [[{ binding: "PLANE", service: "bio-plane" }],
      { bindings: [{ name: "REMOTE", class_name: "RemoteSession", script_name: "agent-runner" },
                   { name: "SEGMENTS", class_name: "SegmentDriver" }, { name: "CHECKS", class_name: "CheckRecord" }] }, []]);
-  t("R35: its vars hold no token and no plane URL", Object.keys(WRANGLER_CFG.vars), ["VERSION"]);
+  t("R35: its vars hold no token and no plane URL", keysOf(dig(WRANGLER_CFG, "vars")), ["VERSION"]);
   await reset(mf, {});
   await runOp(mf, { ...base, account: ACCOUNTS });
   t("R35: across a whole model-mode run, every global fetch went to the model API and nowhere else",
@@ -1546,11 +1573,11 @@ section("R37 · it judges no scope; PLANE_OPS is exactly its ops, and it calls n
 {
   /* R53 (K660) adds mode plan's: plan, plans, the R51 reads, and the write optionpropose. */
   t("R37, R53, R78: PLANE_OPS is exactly the reads and the writes the plane makes",
-    [Object.keys(PLANE_OPS).filter((o) => !PLANE_OPS[o].mutating).sort(), Object.keys(PLANE_OPS).filter((o) => PLANE_OPS[o].mutating).sort()],
+    [Object.entries(PLANE_OPS).filter(([, op]) => !op.mutating).map(([o]) => o).sort(), Object.entries(PLANE_OPS).filter(([, op]) => op.mutating).map(([o]) => o).sort()],
     PLANE_OPS_PINNED);  /* N1073: ai-runs', capture-requests' and action-plans' ops are read from their owners (owners.mjs) */
   await seen(mf);
   t("R37: the ops the member called across this suite's last run are all in PLANE_OPS",
-    [...OPS_SEEN].filter((o) => !PLANE_OPS[o]), []);
+    [...OPS_SEEN].filter((o) => !(o in PLANE_OPS)), []);
   t("R37: none of its ops returns document bytes: no answer this suite received carries a data URL or a long base64 run",
     ANSWERS.filter((a) => /data:[\w/+.-]+;base64,|[A-Za-z0-9+/]{400,}={0,2}/.test(a.text)).length, 0);
 }
@@ -1564,7 +1591,8 @@ section("R38 · it never writes runtime-ceiling-reached or any ending itself");
     [opt(r.out, "ended", "condition"), st.log.filter((l) => /runtime-ceiling-reached/.test(JSON.stringify(l.body ?? null))).length],
     ["runtime-ceiling-reached", 0]);
   t("R38: no tick it sent named an ending as a bound or condition",
-    st.log.filter((l) => l.op === "airuntick").flatMap((l) => l.body.log || []).filter((e) => e.condition || (e.bound && e.bound !== "completed")).length, 0);
+    st.log.filter((l) => l.op === "airuntick").flatMap((l) => list(dig(l.body, "log") || [], "log"))
+      .filter((e) => dig(e, "condition") || (dig(e, "bound") && dig(e, "bound") !== "completed")).length, 0);
 }
 
 section("R39 · no model judgement sets mode, step, pass count or limit, budget, bound, run, namespace or target");
@@ -1587,13 +1615,13 @@ section("R43 · a refusal reaching the member is never reworded");
   const plane = { ok: false, reason: "AI_CREDENTIAL_REVOKED", code: "AI_CREDENTIAL_REVOKED", check: "C-29.7",
     translation: "This agent credential has been withdrawn by a member of the group, so it no longer reaches anything here." };
   await reset(mf);
-  t("R43 (R8): the plane's refusal body passed through whole", (await runOp(mf, { ...base, credential: REVOKED })).out.plane, plane);
+  t("R43 (R8): the plane's refusal body passed through whole", dig((await runOp(mf, { ...base, credential: REVOKED })).out, "plane"), plane);
   const inner = suggestRefusals().unwritableState;
   for (const op of ["airun", "airunlog", "airunspawn", "basisversions", "suggest", "airuntick", "airunclose"]) {
     const body = { ok: true, result: inner };
     await reset(mf, { target: "INQ-R43", refuse_op: { [op]: { body } } });
     const r = await runOp(mf, { ...base, judgements: J([], [{ kind: "basis-version", name: "v", description: "a reading in full" }]) });
-    const carried = [dig(r.out, "plane"), ...list(dig(r.out, "refusals") || [], "the list read").map((x) => x.plane)].filter(Boolean);
+    const carried = [dig(r.out, "plane"), ...list(dig(r.out, "refusals") || [], "the list read").map((x) => dig(x, "plane"))].filter(Boolean);
     t(`R43: a refusal of op=${op} carries the plane's body unchanged`,
       carried.some((p) => JSON.stringify(p) === JSON.stringify(body) || JSON.stringify(p) === JSON.stringify(body.result)), true);
   }
@@ -1606,12 +1634,12 @@ section("R44 · its copies equal their sources, both ways");
   t("R44: REPORTING_LEVEL is total over LEVELS and agrees with skills' reportsAs",
     [Object.keys(REPORTING_LEVEL), LEVELS.map((l) => REPORTING_LEVEL[l] === reportsAs(l))], [LEVELS, LEVELS.map(() => true)]);
   t("R44: NAMESPACES is the plane's (the member's refusal and the real plane's list the same set)",
-    (await runOp(mf, { run_id: "r", store: "x", credential: AIK })).out.namespaces, planeNamespaces);
+    dig((await runOp(mf, { run_id: "r", store: "x", credential: AIK })).out, "namespaces"), planeNamespaces);
   /* R44 as R53 reads it since T46 (Bob's K2892; run-rules R14): the order's first member and plan are deployed, by
      plan's own reviewed act: MODES' deployed set is run-rules' DEPLOYED_MODES among the order's modes, both ways
      (DEPLOYED_MODES also names ask and draft, which are not run modes). */
   t("R44, R53 (T46): MODES' keys are DEPLOYMENT_SEQUENCE.order, and its deployed modes are run-rules' DEPLOYED_MODES' run modes: check and plan",
-    [Object.keys(MODES), Object.keys(MODES).filter((k) => MODES[k].deployed),
+    [Object.keys(MODES), Object.keys(MODES).filter((k) => must(MODES[k], k).deployed),
      DEPLOYMENT_SEQUENCE.order.filter((m) => DEPLOYED_MODES.includes(m))],
     [DEPLOYMENT_SEQUENCE.order, ["check", "plan"], ["check", "plan"]]);
   t("R44, R53 (T46): plan is the order's last member and deploys apart, its flag and MODES.plan set together",
@@ -1623,15 +1651,19 @@ section("N53 · the skills doctrine's pins on this member, owned here (agent-har
 {
   /* Moved from `bio-plane/test/skillsequencing.test.mjs` BLOCKS B and D (N53, K81): the skills doctrine cites this
      member's gate by address, and this member's own suite holds the address true. */
+  /* A name run-rules' GATE_ADDRESS gives, held as one of agent-harness's exports: the arm below is what proves it is one
+     (a name that is not reads `undefined`, and the arm fails). */
+  /** @param {string} name @returns {keyof typeof HARNESS} */
+  const harnessExport = (name) => /** @type {keyof typeof HARNESS} a name the arm proves an export */ (name);
   t("R44 (N53): every export GATE_ADDRESS names exists here, and its row is a row of the table",
-    [typeof HARNESS[GATE_ADDRESS.modes_export], typeof HARNESS[GATE_ADDRESS.table_export],
-     typeof HARNESS[GATE_ADDRESS.first_step_export], typeof HARNESS[GATE_ADDRESS.decision_function],
+    [typeof HARNESS[harnessExport(GATE_ADDRESS.modes_export)], typeof HARNESS[harnessExport(GATE_ADDRESS.table_export)],
+     typeof HARNESS[harnessExport(GATE_ADDRESS.first_step_export)], typeof HARNESS[harnessExport(GATE_ADDRESS.decision_function)],
      Object.prototype.hasOwnProperty.call(CONTROL_FLOW, GATE_ADDRESS.row), GATE_ADDRESS.file],
     /* T34-32 (N586; K1603, K1615): run-rules' GATE_ADDRESS names agent-harness' file, where the gate's code lives;
        agent-worker's `src/harness.mjs` is only a re-export until its importers re-point (T35). */
     ["object", "object", "string", "function", true, "agent-harness/src/harness.mjs"]);
   t("agent-harness R2 (N53): the gate is the first row every run takes, and nothing in it is judged",
-    [FIRST_STEP === GATE_ADDRESS.row, CONTROL_FLOW[GATE_ADDRESS.row].judged], [true, null]);
+    [FIRST_STEP === GATE_ADDRESS.row, must(CONTROL_FLOW[GATE_ADDRESS.row], GATE_ADDRESS.row).judged], [true, null]);
   t("agent-harness R2 (N53): the gate is reached before any bound — an undeployed mode with a spent budget still stops on the mode",
     nextStep({ step: "gate-mode", mode: "investigate", pass: 9, maxPasses: 3,
                budget: { fetches: { allowed: 1, consumed: 999 } } }).bound, "mode-not-deployed");
@@ -1642,10 +1674,12 @@ section("N53 · the skills doctrine's pins on this member, owned here (agent-har
 
 section("R45 · the committed bundle is a fresh build of src/index.mjs, its manifest naming every input");
 {
-  const member = discoverMembers().find((m) => m.name === "agent-worker");
+  const member = must(discoverMembers().find((m) => m.name === "agent-worker"), "the agent-worker member");
   const stat = verifyStatic(member);
   t("R45: the static check finds nothing", stat.findings, []);
-  const fresh = await verifyFresh(member, stat.committed);
+  /* `committed` is null where the static half found no bundle; the fresh half is handed it as it is (bundler states
+     only a Buffer), its kind left unstated. */
+  const fresh = await verifyFresh(member, unstated(stat.committed));
   t("R45: a fresh build is byte-identical to the committed bundle", [fresh.checked, fresh.findings], [true, []]);
   const inputs = (stat.manifest?.inputs || []).map((i) => i.path);
   t("R45, R119: the manifest names every input, bio-plane/src/tokens.mjs and the agent-steps files included",
@@ -1661,13 +1695,13 @@ section("R46 · no place is named in its behaviour or outward text; its account 
   t("R46: no answer this suite received names a place", ANSWERS.filter((a) => PLACES.test(a.text.replace(/"[^"]*(?:ruth|believe-in-oakland)[^"]*"/g, ""))).length, 0);
   t("R46: no instruction it sends the model names a place",
     (await modelState(mf)).calls.some((c) => PLACES.test(sysText(JSON.parse(c.raw)).replace(JSON.stringify(PACK.resident), ""))), false);
-  t("R46: its account_id is the project's one Cloudflare account", WRANGLER_CFG.account_id, "20b533579290b9b93168345edd3b7f72");
+  t("R46: its account_id is the project's one Cloudflare account", dig(WRANGLER_CFG, "account_id"), "20b533579290b9b93168345edd3b7f72");
 }
 
 section("R47 · reachable only through the plane's service binding");
 {
-  t("R47: wrangler sets workers_dev false and preview_urls false", [WRANGLER_CFG.workers_dev, WRANGLER_CFG.preview_urls], [false, false]);
-  t("R47: and it declares no route", ["routes", "route"].filter((k) => k in WRANGLER_CFG), []);
+  t("R47: wrangler sets workers_dev false and preview_urls false", [dig(WRANGLER_CFG, "workers_dev"), dig(WRANGLER_CFG, "preview_urls")], [false, false]);
+  t("R47: and it declares no route", ["routes", "route"].filter((k) => has(WRANGLER_CFG, k)), []);
   t("R47: no answer this suite received carries access-control-allow-origin",
     [ANSWERS.length > 50, ANSWERS.filter((a) => "access-control-allow-origin" in a.headers).length], [true, 0]);
 }
