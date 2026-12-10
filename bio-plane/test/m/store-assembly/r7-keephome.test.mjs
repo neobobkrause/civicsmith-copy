@@ -29,7 +29,9 @@ async function world(home) {
   };
   await pendingOf(x.ctx).keepLater({ sha: whole, parts });
   await pendingOf(x.ctx).consumer().tick(Date.now() + 1000);
-  return { x, read, whole, rows: pendingOf(x.ctx).list() };
+  /** @type {unknown} the rows the ledger still holds */
+  const rows = pendingOf(x.ctx).list();
+  return { x, read, whole, rows };
 }
 test("R64 R73 (G79): a keep that ends before the document is filed (no home) ends owing nothing: no keep row, no reading row", async () => {
   const { read, rows, whole } = await world(false);

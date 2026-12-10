@@ -193,9 +193,13 @@ test("R57 (T44; N869): `refused` holds one entry per asked page not sent, in asc
     { page: 2, reason: "DECODE_FAILED" }, { page: 3, reason: "IMAGE_TOO_LARGE" },
     { page: 4, reason: "UNSUPPORTED_JPEG_PROCESS", process: "lossless-huffman" }, { page: 5, reason: "DECODE_FAILED" },
     { page: 6, reason: "DECODE_FAILED" }]);
-  assert.deepEqual(out.sent.map((p) => p.page), [7]);
+  const sent = out.sent;
+  assert.ok(isList(sent), "the pages sent are listed");
+  assert.deepEqual(sent.map((p) => at(p, "page")), [7]);
   /* renderPages answers the same pages sent */
-  assert.deepEqual((await renderPages(new Uint8Array(1), [7, 6, 5, 4, 3, 2, 1, 0], render, picture)).map((p) => p.page), [7]);
+  /** @type {List} the pages rendered, read member by member */
+  const rendered = await renderPages(new Uint8Array(1), [7, 6, 5, 4, 3, 2, 1, 0], render, picture);
+  assert.deepEqual(rendered.map((p) => at(p, "page")), [7]);
   /* a picture renderer's refusal after NOT_A_PDF is the picture's, never NOT_A_PDF */
   const pictured = await renderAsked(new Uint8Array(1), [5], render, async () => ({ ok: false, reason: "NOT_A_PICTURE" }));
   assert.deepEqual(pictured.refused, [{ page: 5, reason: "NOT_A_PICTURE" }]);
