@@ -38,8 +38,32 @@ import * as projectRoster from "../../../src/project-roster/index.mjs";
 import { combine } from "../../../../jurisdictions/index.mjs";
 import { list as profiles, get as profile } from "../../../../jurisdictions/index.mjs";
 
+/** @import { View } from "../../../../jurisdictions/types.mjs" */
+
 const { ACTS, CAPTURE_ACTS, PER_ITEM_ACTS, VOCABULARIES } = A;
 const { NON_ACTS, RUNGS, RUNG_ABSENT, RUNG_LADDER, RUNG_ABSENCE_GROUNDS, IRREVERSIBLE_CORRECTION_KEY, MACHINE_REFUSALS, JUSTIFICATION_REFUSALS } = G;
+/** An answer, read member by member. @typedef {{readonly [field: string]: unknown}} Answer */
+/** @param {unknown} v @returns {v is Answer} */
+const isAnswer = (v) => v !== null && typeof v === "object";
+/** The value at `path` in an answer, member by member; undefined where a step is no object.
+ *  @param {unknown} v @param {...(string | number)} path @returns {unknown} */
+const memberAt = (v, ...path) => {
+  let cur = v;
+  for (const k of path) cur = isAnswer(cur) ? cur[k] : undefined;
+  return cur;
+};
+/** a value the test reads on; absent, it throws a TypeError, as reading a member of it would
+ *  @template T @param {T | null | undefined} v @param {string} what @returns {T} */
+const must = (v, what) => {
+  if (v === null || v === undefined) throw new TypeError(`${what} is absent`);
+  return v;
+};
+/** the test's stand-in for an owner's instance, body or environment where its map is only listed, never called (no
+ *  instance of the owner's kind: kept to this one place) @param {object} fake @returns {never} */
+const standIn = (fake) => /** @type {never} */ (fake);
+/** an owner's op map, as the test lists it: over stand-ins for the owner's instance, body and environment
+ *  @typedef {(svc: never, url: URL, body: never, env: never) => object} OpsMap */
+/** @param {ReadonlyArray<{readonly id: string}>} xs @returns {string[]} */
 const ids = (xs) => xs.map((a) => a.id).sort();
 /* R51 (T45), R52 (T46): the acts an action offers are derived, not listed: every ACTS row whose `types` name an action,
    beside R1's own four (actionmove, actioncorrespond, actionlaws, actionrisktier). That each is an op its owner serves
@@ -74,12 +98,12 @@ test("R1 R51 R52: ACTS holds exactly the object-directed acts, each at its weigh
 test("R9 R17: cite, sever and reinstate each declare exactly the types R9 offers them on — an information bundle, a "
    + "project and an inquiry", () => {
   for (const id of ["cite", "sever", "reinstate"])
-    assert.deepEqual([...ACTS.find((a) => a.id === id).types].sort(), ["information", "inquiry", "project"], id);
+    assert.deepEqual([...must(ACTS.find((a) => a.id === id), id).types].sort(), ["information", "inquiry", "project"], id);
 });
 
 test("R1: CAPTURE_ACTS holds attest, monitor and attesttext, with no weight", () => {
   assert.deepEqual(ids(CAPTURE_ACTS), ["attest", "attesttext", "monitor"]);
-  for (const a of CAPTURE_ACTS) { assert.equal(a.weight, undefined); assert.ok(a.label.length > 0); }
+  for (const a of CAPTURE_ACTS) { assert.equal(memberAt(a, "weight"), undefined); assert.ok(a.label.length > 0); }
 });
 
 test("R1: PER_ITEM_ACTS holds the four set acts, weight per-item, set key items, with their identity groups and shareable fields", () => {
@@ -119,6 +143,7 @@ test("R4 R36 R51: VOCABULARIES carries exactly the named vocabularies", () => {
 });
 
 test("R4 R51: each fixed value is the very object its enforcing module refuses against — the same reference, never a copy", () => {
+  /** @type {Array<[string, unknown]>} each vocabulary's key and its enforcing module's object */
   const same = [
     ["law_levels", actionGrammar.LAW_LEVELS], ["dispositions", inquiry.DISPOSITIONS],
     ["subject_positions", ratification.SUBJECT_POSITIONS], ["basis_roles", inquiry.BASIS_ROLES],
@@ -155,15 +180,17 @@ test("R4 R51: each fixed value is the very object its enforcing module refuses a
     ["matter_states", planWork.MATTER_STATES], ["addressed_words", consequences.ADDRESSED_WORDS],
     ["project_scopes", projectRoster.ProjectRoster.PROJECT_SCOPES],
   ];
-  assert.deepEqual(same.filter(([k, v]) => VOCABULARIES[k] !== v).map(([k]) => k), []);
+  assert.deepEqual(same.filter(([k, v]) => memberAt(VOCABULARIES, k) !== v).map(([k]) => k), []);
   assert.equal(same.length + 1, Object.keys(VOCABULARIES).length, "every key but action_kind is a fixed value checked here");
 });
 
 /* R26: the kinds come from actions at the moment of the call (its R10, R40), through action-grammar's `actionKinds` (its
    R1), the reader actions answers with; the tiers are action-grammar's (K768). Every
    profile the jurisdictions module lists is taken alone and all together, so a view that adds kinds is exercised. */
+/** @returns {Array<[string, View | null | undefined]>} each view by its name */
 const views = () => {
   const ids = profiles().map((p) => p.id);
+  /** @type {Array<[string, View | null | undefined]>} */
   const out = [["no profile active", null]];
   for (const id of ids) { const c = combine([id]); if (c && c.ok) out.push([id, c.view]); }
   const all = combine(ids); if (all && all.ok) out.push([ids.join("+"), all.view]);
@@ -188,7 +215,7 @@ test("R26 R4: vocabulariesFor(kinds) publishes as action_kind exactly the kinds 
     assert.deepEqual(v.action_kind.slice(0, actionGrammar.PRODUCT_KINDS.length), [...actionGrammar.PRODUCT_KINDS], name);
     /* R39: beside VOCABULARIES' keys, only the composed owners' T33 vocabularies (t33.test.mjs) */
     assert.deepEqual(Object.keys(v).slice(0, Object.keys(VOCABULARIES).length), Object.keys(VOCABULARIES), name);
-    for (const k of Object.keys(VOCABULARIES)) if (k !== "action_kind") assert.equal(v[k], VOCABULARIES[k], `${name}: ${k}`);
+    for (const k of Object.keys(VOCABULARIES)) if (k !== "action_kind") assert.equal(memberAt(v, k), memberAt(VOCABULARIES, k), `${name}: ${k}`);
   }
   for (const bad of [undefined, null, [], "records_request", [1], [""], [null]])
     assert.equal(A.vocabulariesFor(bad).action_kind, actionGrammar.PRODUCT_KINDS, JSON.stringify(bad));
@@ -206,8 +233,10 @@ test("R26: no action kind is held in this module — none of the action grammar'
 
 test("R5: inquirydivide carries DIVIDE_PROMPT, inquiryground GROUND_PROMPT, attest ATTEST_FENCE, publish "
    + "SELF_ATTESTED_PROMPT and sourceconsent CONSENT_PROMPT, and every other act's prompt is null", () => {
+  /** @param {string} id @param {unknown} prompt @returns {[string, unknown]} */
+  const entry = (id, prompt) => [id, prompt];
   const prompts = Object.fromEntries([...ACTS, ...CAPTURE_ACTS, ...PER_ITEM_ACTS]
-    .map((a) => [a.id, A.decorate(a, null).prompt]));
+    .map((a) => entry(a.id, A.decorate(a, null).prompt)));
   const WANT = { inquirydivide: A.DIVIDE_PROMPT, inquiryground: A.GROUND_PROMPT, attest: A.ATTEST_FENCE,
                  publish: A.SELF_ATTESTED_PROMPT, sourceconsent: A.CONSENT_PROMPT };
   for (const [id, p] of Object.entries(WANT)) assert.equal(prompts[id], p, id);
@@ -229,9 +258,9 @@ test("R28: SELF_ATTESTED_PROMPT is DEC-81 item 3's reader sentence, verbatim, an
   assert.ok(from > at && from < dec.indexOf("### DEC-82"), "item 3's reader sentence is in DEC-81");
   const rest = dec.slice(from + lead.length);
   const sentence = rest.slice(0, rest.indexOf("\n")).trim();
-  assert.equal(A.SELF_ATTESTED_PROMPT, sentence[0].toUpperCase() + sentence.slice(1));
+  assert.equal(A.SELF_ATTESTED_PROMPT, must(sentence[0], "the sentence's first letter").toUpperCase() + sentence.slice(1));
   assert.equal(A.SELF_ATTESTED_PROMPT, caseAuthoring.SELF_ATTESTED_SENTENCE, "the same string, not a copy that agrees");
-  assert.equal(ACTS.find((a) => a.id === "publish").prompt, A.SELF_ATTESTED_PROMPT);
+  assert.equal(must(ACTS.find((a) => a.id === "publish"), "publish").prompt, A.SELF_ATTESTED_PROMPT);
 });
 
 /* R29 (N364): DEC-78 item 5(d), stated in the two sentences sources' consent acts answer with (its R7). */
@@ -242,7 +271,7 @@ test("R29: CONSENT_PROMPT states that consent to publish is permanent for what i
   assert.match(p, /stays published, even if the consent is later withdrawn/);
   assert.match(p, /withdrawal binds only later publications/);
   assert.equal(p, `${sources.CONSENT_STATEMENT} ${sources.WITHDRAWAL_STATEMENT}`);
-  assert.equal(ACTS.find((a) => a.id === "sourceconsent").prompt, p);
+  assert.equal(must(ACTS.find((a) => a.id === "sourceconsent"), "sourceconsent").prompt, p);
   const dec = DECISIONS();
   assert.match(dec.slice(dec.indexOf("### DEC-78"), dec.indexOf("### DEC-79")),
     /\(d\) Consent to go public is asked at the moment of publishing, stated as permanent; a source may withdraw consent for future publications, and what is published stays published\./);
@@ -265,12 +294,14 @@ test("R5: the fence's composer throws when either letter is absent; op=acquire's
    + "is held here (N80)", () => {
   for (const [c, u] of [[null, "A"], ["B", null], [undefined, undefined], ["", "A"], ["B", ""]])
     assert.throws(() => A.attestFence(c, u));
-  assert.equal(A.acquireGradeNote, undefined);
-  assert.equal(A.ACQUIRE_GRADE_NOTE, undefined);
+  assert.equal(memberAt(A, "acquireGradeNote"), undefined);
+  assert.equal(memberAt(A, "ACQUIRE_GRADE_NOTE"), undefined);
 });
 
 test("R5: GROUND_PROMPT and every label use none of AND, OR, disjunction, branch or ground (DEC-32 clause 1)", () => {
-  const texts = [["GROUND_PROMPT", A.GROUND_PROMPT], ...[...ACTS, ...CAPTURE_ACTS, ...PER_ITEM_ACTS].map((a) => [a.id, a.label])];
+  /** @param {string} where @param {string} t @returns {[string, string]} */
+  const text = (where, t) => [where, t];
+  const texts = [text("GROUND_PROMPT", A.GROUND_PROMPT), ...[...ACTS, ...CAPTURE_ACTS, ...PER_ITEM_ACTS].map((a) => text(a.id, a.label))];
   const bad = texts.filter(([, t]) => /\bAND\b|\bOR\b/.test(t) || /\bdisjunctions?\b|\bbranch(es)?\b|\bground(s|ed|ing)?\b/i.test(t));
   assert.deepEqual(bad, []);
 });
@@ -288,7 +319,7 @@ test("R6: DISPOSITIONS is inquiry's, STAGE_REQUIREDNESS progressions', ENTITY_KI
 
 test("R1 R12: NON_ACTS names no act, and a reason begins `capture-directed:` exactly for the members of CAPTURE_ACTS", () => {
   assert.deepEqual(ACTS.map((a) => a.id).filter((id) => Object.hasOwn(NON_ACTS, id)), []);
-  assert.deepEqual(Object.keys(NON_ACTS).filter((op) => NON_ACTS[op].startsWith("capture-directed:")).sort(),
+  assert.deepEqual(Object.keys(NON_ACTS).filter((op) => must(NON_ACTS[op], op).startsWith("capture-directed:")).sort(),
     ids(CAPTURE_ACTS));
 });
 
@@ -320,20 +351,24 @@ test("R24: no decorated act, capture act or set act reaches a caller with a null
 });
 
 /* R25: the places come from the jurisdiction profiles' own data, never a list typed here. */
+/** @returns {string[]} */
 const placeTerms = () => {
-  const terms = new Set();
+  /** @type {string[]} */
+  const none = [];
+  const terms = new Set(none);
   for (const { id } of profiles()) {
-    const p = profile(id);
+    const p = must(profile(id), id);
     for (const c of p.covers ?? []) {
       terms.add(c);
       terms.add(c.replace(/^(City|County|Town|Port) of /, "").replace(/ (County|City)$/, ""));
     }
+    /** @param {unknown} o @param {number} [d] */
     const walk = (o, d = 0) => {
-      if (!o || typeof o !== "object" || d > 4) return;
+      if (!isAnswer(o) || d > 4) return;
       for (const [k, v] of Object.entries(o)) {
         if (typeof v === "string" && /^(name|label)$/.test(k)) {
-          for (const m of v.matchAll(/\(([^)]+)\)/g)) terms.add(m[1]);
-          const lead = /^([A-Z][A-Za-z.]+),/.exec(v); if (lead) terms.add(lead[1]);
+          for (const m of v.matchAll(/\(([^)]+)\)/g)) terms.add(must(m[1], "a parenthesis' words"));
+          const lead = /^([A-Z][A-Za-z.]+),/.exec(v); if (lead) terms.add(must(lead[1], "a leading name"));
         } else walk(v, d + 1);
       }
     };
@@ -341,11 +376,14 @@ const placeTerms = () => {
   }
   return [...terms].filter((t) => t.length > 2);
 };
+/** @returns {Array<[string, string]>} each outward text, by where it is published */
 const outward = () => {
+  /** @type {Array<[string, string]>} */
   const out = [];
+  /** @param {string} where @param {unknown} v */
   const add = (where, v) => { if (typeof v === "string") out.push([where, v]);
-    else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) add(`${where}.${k}`, x); };
-  for (const a of [...ACTS, ...CAPTURE_ACTS, ...PER_ITEM_ACTS]) { add(`${a.id}.label`, a.label); add(`${a.id}.prompt`, a.prompt); }
+    else if (isAnswer(v)) for (const [k, x] of Object.entries(v)) add(`${where}.${k}`, x); };
+  for (const a of [...ACTS, ...CAPTURE_ACTS, ...PER_ITEM_ACTS]) { add(`${a.id}.label`, a.label); add(`${a.id}.prompt`, memberAt(a, "prompt")); }
   add("NON_ACTS", NON_ACTS); add("RUNG_ABSENT", RUNG_ABSENT); add("RUNG_ABSENCE_GROUNDS", RUNG_ABSENCE_GROUNDS);
   add("IRREVERSIBLE_CORRECTION_KEY", IRREVERSIBLE_CORRECTION_KEY);
   add("VOCABULARIES", VOCABULARIES); add("MACHINE_REFUSALS", MACHINE_REFUSALS);
@@ -357,7 +395,8 @@ test("R25 R48: no place any jurisdiction profile names appears in this module's 
   const terms = placeTerms();
   assert.ok(terms.includes("Oakland") && terms.includes("Legistar") && terms.includes("APN") && terms.includes("C.M.S."),
     `the instrument reads the profiles (${terms.join(", ")})`);
-  const esc = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const esc = (/** @type {string} */ t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  /** @type {string[]} */
   const hits = [];
   for (const [where, text] of outward())
     for (const t of terms) if (new RegExp(`(^|[^A-Za-z])${esc(t)}([^A-Za-z]|$)`).test(text)) hits.push(`${where}: ${t}`);
@@ -398,7 +437,7 @@ import { filingTemplatesOps } from "../../../src/filing-templates/index.mjs";
 import { localFactsOps } from "../../../src/local-facts/index.mjs";
 const MAPS = () => {
   const url = new URL("http://x/");
-  const keys = (f) => Object.keys(f({}, url, {}, {}));
+  const keys = (/** @type {OpsMap} */ f) => Object.keys(f(standIn({}), url, standIn({}), standIn({})));
   return { standards: keys(standardsOps), conformance: keys(conformanceOps), consequences: keys(consequencesOps),
     filings: keys(filingsOps), actions: keys(actionsOps), actionHolds: keys(actionHoldsOps), actionPlans: keys(actionPlansOps),
     actionClocks: keys(actionClocksOps), escalation: keys(escalationOps), actionReplies: keys(actionRepliesOps),
@@ -408,16 +447,27 @@ const MAPS = () => {
     entities: keys(entities.entitiesOps), filingTemplates: keys(filingTemplatesOps), localFacts: keys(localFactsOps) };
 };
 /* the ops of the named owners, once each, from their own maps */
-const opsOf = (...owners) => { const m = MAPS(); return [...new Set(owners.flatMap((o) => m[o]))].sort(); };
+/** @param {...string} owners @returns {string[]} */
+const opsOf = (...owners) => {
+  /** @type {{readonly [owner: string]: string[]}} each owner's ops, read by any owner */
+  const m = MAPS();
+  return [...new Set(owners.flatMap((o) => must(m[o], `${o}'s map`)))].sort();
+};
+/** @param {string} op */
 const isAct = (op) => [...ACTS, ...CAPTURE_ACTS, ...PER_ITEM_ACTS].some((a) => a.id === op);
+/** @param {string} op */
 const isMutating = (op) => Object.hasOwn(RUNGS, op) || Object.hasOwn(RUNG_ABSENT, op);
+/** @param {string} op */
 const isGated = (op) => Object.hasOwn(NON_ACTS, op) || isAct(op);
+/** @param {string} op */
 const rowOf = (op) => ({ op, mutating: isMutating(op), gated: isGated(op) });
 /* R24: an op decorates with a rung or a stated absence, never both and never neither */
+/** @param {string} op @returns {boolean} */
 const ranked = (op) => { const d = A.decorate({ id: op, label: "x" }, null); return (d.rung === null) !== (d.rung_absence === null); };
 /* R12 over derived rows: with the registries' own classification of each op nothing is unaccounted; and the negative controls, run
    over the real ops: carried by no row a named op reads stale (K4279: a NON_ACT carried ungated, an owner's declared read, does not),
    an op no registry names is reported unpublished (gated) and unranked (mutating), and a made-up op, `unnamed`, is both. */
+/** @param {string[]} ops @param {string} unnamed */
 function totality(ops, unnamed) {
   assert.ok(ops.length > 0, "the owners' maps hold ops");
   const table = ops.map(rowOf);
@@ -494,7 +544,7 @@ test("R1 R12 R24 R52: T46's layer 9 ops — escalation's and action-clocks' maps
    that write) and no `NON_ACTS` row (a row for an ungated op reads `stale`, R12), and no registry names it. */
 test("R12: op=projectstage, an ungated read, is named in no registry, and a table carrying it as one leaves "
    + "nothing unaccounted; carried as mutating or gated, it would be named", () => {
-  const named = (op) => Object.hasOwn(NON_ACTS, op) || Object.hasOwn(RUNGS, op) || Object.hasOwn(RUNG_ABSENT, op)
+  const named = (/** @type {string} */ op) => Object.hasOwn(NON_ACTS, op) || Object.hasOwn(RUNGS, op) || Object.hasOwn(RUNG_ABSENT, op)
     || [...ACTS, ...CAPTURE_ACTS, ...PER_ITEM_ACTS].some((a) => a.id === op);
   assert.equal(named("projectstage"), false);
   const row = { op: "projectstage", mutating: false, gated: false };
@@ -530,7 +580,7 @@ test("R1 R12 R24: N345's ops — contradiction's op map, with resolutiondefect a
 
 /* K516: contradiction's measures (its R39, R40) are in-process and no op, so no registry names them. */
 test("R12: contradiction's measures are no op and are named in no registry", () => {
-  assert.ok(!Object.keys(contradictionOps({}, new URL("http://x/"), {})).includes("contradictionmeasures"));
+  assert.ok(!Object.keys(contradictionOps(standIn({}), new URL("http://x/"), {})).includes("contradictionmeasures"));
   for (const t of [NON_ACTS, RUNGS, RUNG_ABSENT]) assert.ok(!Object.hasOwn(t, "contradictionmeasures"));
   assert.ok(![...ACTS, ...CAPTURE_ACTS, ...PER_ITEM_ACTS].some((a) => a.id === "contradictionmeasures"));
 });
@@ -574,7 +624,7 @@ test("R1 R12: N364's ops — the op maps of sources, capture, the doorbell and c
 test("R1 R4 R12 R24 R51: actionhold and actionholdrelease — action-holds' op map holds them and their two reads, both are "
    + "acts and no non-act, each decorates with a rung and never a bare null, the release's consequence statement is "
    + "published by reference; with the control plane's rows nothing is unaccounted", () => {
-  const ops = Object.keys(actionHoldsOps({}, new URL("http://x/"), {}));
+  const ops = Object.keys(actionHoldsOps(standIn({}), new URL("http://x/"), {}));
   for (const op of ["actionhold", "actionholdrelease", "actionholdpreview", "projectholds"]) assert.ok(ops.includes(op), op);
   for (const op of ["actionhold", "actionholdrelease"]) {
     assert.ok(ACTS.some((a) => a.id === op) && !Object.hasOwn(NON_ACTS, op), op);
@@ -648,14 +698,14 @@ test("R12: T22's new ops — escalation's, capture's, the doorbell's and monitor
    + "and capture's three reads named in NON_ACTS, escalationstatus and doorbellrefused named nowhere — and with the "
    + "control plane's rows for them nothing is unaccounted", () => {
   const url = new URL("http://x/");
-  const esc = Object.keys(escalationOps({}, url, {})), cap = Object.keys(captureOps({}, url, {}, {})),
-        mon = Object.keys(monitoringOps({}, url, {})), door = Object.keys(doorbellOps({}, url, {}));
+  const esc = Object.keys(escalationOps(standIn({}), url, {})), cap = Object.keys(captureOps({}, url, {}, {})),
+        mon = Object.keys(monitoringOps(standIn({}), url, {})), door = Object.keys(doorbellOps(standIn({}), url, {}));
   for (const op of ["declinetoescalate", "escalationstatus"]) assert.ok(esc.includes(op), op);
   for (const op of ["heldsetaside", "heldrestore", "heldcaptures", "gradenote"]) assert.ok(cap.includes(op), op);
   /* T42 (N826): the tally and the Worker's refused count are the doorbell's (its R19) */
   for (const op of ["doorbelltally", "doorbellrefused"]) assert.ok(door.includes(op), op);
   assert.ok(mon.includes("addressfrequencyset"));
-  const named = (op) => Object.hasOwn(NON_ACTS, op) || Object.hasOwn(RUNGS, op) || Object.hasOwn(RUNG_ABSENT, op)
+  const named = (/** @type {string} */ op) => Object.hasOwn(NON_ACTS, op) || Object.hasOwn(RUNGS, op) || Object.hasOwn(RUNG_ABSENT, op)
     || [...ACTS, ...CAPTURE_ACTS, ...PER_ITEM_ACTS].some((a) => a.id === op);
   const WRITES = ["declinetoescalate", "heldsetaside", "heldrestore", "addressfrequencyset"];
   const READS = ["heldcaptures", "gradenote", "doorbelltally"];
@@ -685,7 +735,7 @@ test("R1 R12 R24: T23's ops — case-inputs' and escalation's op maps hold their
    + "or a stated absence, none is an act — and with the control plane's rows for them nothing is unaccounted; an "
    + "ungated read is not stale (K4279) and an op left out is seen", () => {
   const url = new URL("http://x/");
-  const ca = Object.keys(caseInputsOps({}, url, {})), esc = Object.keys(escalationOps({}, url, {}));
+  const ca = Object.keys(caseInputsOps(standIn({}), url, {})), esc = Object.keys(escalationOps(standIn({}), url, {}));
   for (const op of ["whatchangedpropose", "whatchangeddrafts"]) assert.ok(!Object.keys(caseAuthoringOps({}, url, {})).includes(op), op);
   for (const op of ["whatchangedpropose", "whatchangeddrafts"]) assert.ok(ca.includes(op), op);
   assert.ok(esc.includes("escalationreasondraft"));
@@ -722,12 +772,12 @@ test("R1 R12 R19 R24: case-inputs' ops — its op map holds every op it declares
    + "unaccounted; an op left out is seen", () => {
   const url = new URL("http://x/");
   const declared = caseInputs.DECLARED_OPS;
-  const mapOps = Object.keys(caseInputsOps({}, url, {})).sort();
+  const mapOps = Object.keys(caseInputsOps(standIn({}), url, {})).sort();
   /* K4225: the op set is the owner's, read from its ops map and its DECLARED_OPS, never a list kept here. A declared op
      the map lacks is a read the public-read door serves (case-inputs R24); a map op the owner does not declare is one
      whose grade a hand row holds. */
   const served = Object.keys(declared).filter((op) => !mapOps.includes(op));
-  for (const op of served) assert.deepEqual([declared[op].mutating, declared[op].weight], [false, "read"], `${op} is a read the door serves`);
+  for (const op of served) assert.deepEqual([memberAt(declared, op, "mutating"), memberAt(declared, op, "weight")], [false, "read"], `${op} is a read the door serves`);
   const unlisted = mapOps.filter((op) => !Object.hasOwn(declared, op));
   for (const op of unlisted) assert.ok([RUNGS, RUNG_ABSENT, NON_ACTS].some((t) => Object.hasOwn(t, op)), `${op}: a hand grade`);
   const left = Object.keys(caseAuthoringOps({}, url, {}));
@@ -735,14 +785,14 @@ test("R1 R12 R19 R24: case-inputs' ops — its op map holds every op it declares
   assert.equal(typeof caseInputs.caseInputsOf, "function", "the namespace answers its factory");
   assert.ok(Object.hasOwn(caseInputs.STATEMENT_ACK_CHECKS, "STATEMENT_ACK_NO_REASON"), "a row of case-inputs' checks");
   assert.ok(JUSTIFICATION_REFUSALS.includes("STATEMENT_ACK_NO_REASON"));
-  const mutates = (op) => (Object.hasOwn(declared, op) ? declared[op].mutating : Object.hasOwn(RUNGS, op) || Object.hasOwn(RUNG_ABSENT, op));
+  const mutates = (/** @type {string} */ op) => (Object.hasOwn(declared, op) ? memberAt(declared, op, "mutating") : Object.hasOwn(RUNGS, op) || Object.hasOwn(RUNG_ABSENT, op));
   const WRITES = mapOps.filter(mutates), READS = mapOps.filter((op) => !mutates(op));
   assert.ok(WRITES.length > 0 && READS.length > 0, "the owner has writes and reads");
   for (const op of WRITES) {
     const d = A.decorate({ id: op, label: "x" }, null);
     assert.equal((d.rung === null) !== (d.rung_absence === null), true, `R24: ${op}`);
     /* the grade is the one the owner declares, as op-grades R49 registers it */
-    if (Object.hasOwn(declared, op)) assert.equal(d.rung ?? d.rung_absence, declared[op].weight, `${op}: the declared weight`);
+    if (Object.hasOwn(declared, op)) assert.equal(d.rung ?? d.rung_absence, memberAt(declared, op, "weight"), `${op}: the declared weight`);
   }
   assert.ok(![...ACTS, ...CAPTURE_ACTS, ...PER_ITEM_ACTS].some((a) => [...WRITES, ...READS, ...served].includes(a.id)));
   /* the control plane's rows (op-declarations): every write mutating, every op gated — `statementack` has a NEEDS row since
@@ -772,7 +822,7 @@ import { attestOp } from "../../../src/attestation/index.mjs";
 test("R1 R5 R12 (N512): provenance-routes' op map holds its three ops and attestation answers `attest` — the two route "
    + "writes no act, `attest` a capture act with the fence and no ACTS row — and with the control plane's rows nothing is "
    + "unaccounted; an unnamed op is seen", () => {
-  const routeOps = Object.keys(provenanceRouteOps({}, new URL("http://x/"), {})).sort();
+  const routeOps = Object.keys(provenanceRouteOps(standIn({}), new URL("http://x/"), {})).sort();
   assert.deepEqual(routeOps, ["provenancechain", "provenanceroute", "provenanceroutes"]);
   assert.equal(typeof attestOp, "function");
   const WRITES = ["provenancechain", "provenanceroute"];
@@ -827,7 +877,7 @@ test("R19: the justification family holds DEC-88's and T22's codes, each a row i
     PACKET_NO_REASON: filingsChecks, STATEMENT_ACK_NO_REASON: caseInputsChecks,
     VERSION_ADOPT_NO_REASON: reevaluationChecks, NO_RATIONALE: consequencesChecks,
   };
-  const rowIn = (mod, code) => Object.values(mod).some((t) => t && typeof t === "object" && Object.hasOwn(t, code));
+  const rowIn = (/** @type {Answer} */ mod, /** @type {string} */ code) => Object.values(mod).some((t) => t && typeof t === "object" && Object.hasOwn(t, code));
   for (const [code, mod] of Object.entries(OWNERS)) {
     assert.ok(JUSTIFICATION_REFUSALS.includes(code), code);
     assert.ok(rowIn(mod, code), `${code} is a row of its owner's checks`);
@@ -845,7 +895,7 @@ const DOCKET_PUBLIC = ["docketpublic", "docketfeed"];
 test("R1 R4 R12 R19 R24 R34: the docket's ops — docket's op map holds exactly them, DOCKET_NO_REASON is a row of its "
    + "owner's checks, each write decorates with a rung or a stated absence, none is an act, its four vocabularies are "
    + "the owner's objects — and with the control plane's rows nothing is unaccounted; an op left out is seen", () => {
-  const ops = Object.keys(docket.docketOps({}, new URL("http://x/"), {})).sort();
+  const ops = Object.keys(docket.docketOps(standIn({}), new URL("http://x/"), {})).sort();
   assert.deepEqual(ops, [...DOCKET_WRITES, ...DOCKET_READS].sort(), "docket's op map holds exactly these");
   assert.ok(Object.hasOwn(docket.DOCKET_CHECKS, "DOCKET_NO_REASON"), "a row of its owner's checks");
   assert.ok(JUSTIFICATION_REFUSALS.includes("DOCKET_NO_REASON"), "in the family");
@@ -856,7 +906,7 @@ test("R1 R4 R12 R19 R24 R34: the docket's ops — docket's op map holds exactly 
   const ALL = [...DOCKET_WRITES, ...DOCKET_READS, ...DOCKET_PUBLIC];
   assert.ok(![...ACTS, ...CAPTURE_ACTS, ...PER_ITEM_ACTS].some((a) => ALL.includes(a.id)));
   /* R4, R34: the four vocabularies, docket's own objects (its DOCKET_VOCABULARIES), by reference */
-  for (const [k, v] of Object.entries(docket.DOCKET_VOCABULARIES)) assert.equal(VOCABULARIES[k], v, k);
+  for (const [k, v] of Object.entries(docket.DOCKET_VOCABULARIES)) assert.equal(memberAt(VOCABULARIES, k), v, k);
   /* the control plane's rows (op-declarations R13): the four writes mutating, every op gated */
   const table = [...DOCKET_WRITES.map((op) => ({ op, mutating: true, gated: true })),
     ...[...DOCKET_READS, ...DOCKET_PUBLIC].map((op) => ({ op, mutating: false, gated: true }))];
@@ -880,29 +930,31 @@ test("R1 R4 R12 R19 R24: case-import's ops — its op map holds every op it decl
    + "none is an act, no vocabulary is added — and with the control plane's rows nothing is unaccounted; an op left out is "
    + "seen", () => {
   const declared = DECLARED_OPS;
-  const isAct = (op) => [...ACTS, ...CAPTURE_ACTS, ...PER_ITEM_ACTS].some((a) => a.id === op);
+  const isAct = (/** @type {string} */ op) => [...ACTS, ...CAPTURE_ACTS, ...PER_ITEM_ACTS].some((a) => a.id === op);
   /* K4225: the op set is the owner's, read from its ops map and its DECLARED_OPS, never a list kept here. op-grades R12's
      watch acts (T31) are acts, held in t31.test.mjs; they are told by being published, not by name. */
-  const mapOps = Object.keys(caseImportOps({}, new URL("http://x/"), {})).filter((op) => !isAct(op)).sort();
+  const mapOps = Object.keys(caseImportOps(standIn({}), new URL("http://x/"), {})).filter((op) => !isAct(op)).sort();
   for (const op of Object.keys(declared).filter((o) => !isAct(o))) assert.ok(mapOps.includes(op), `${op}: declared, so in the map`);
   const unlisted = mapOps.filter((op) => !Object.hasOwn(declared, op));
   for (const op of unlisted) assert.ok([RUNGS, RUNG_ABSENT, NON_ACTS].some((t) => Object.hasOwn(t, op)), `${op}: a hand grade`);
   /* R19: each code a declared refusal names is a row of its owner's checks, in the family; no other code of them is */
-  const codes = [...new Set(Object.values(declared).map((r) => r.refusal).filter(Boolean))];
+  /** @param {unknown} c @returns {c is string} a code a declared refusal names */
+  const isCode = (c) => typeof c === "string" && Boolean(c);
+  const codes = [...new Set(Object.values(declared).map((r) => memberAt(r, "refusal")).filter(isCode))];
   assert.ok(codes.length > 0);
   for (const c of codes) {
     assert.ok(Object.hasOwn(CASE_IMPORT_CHECKS, c), `${c} is a row of its owner's checks`);
     assert.ok(JUSTIFICATION_REFUSALS.includes(c), c);
   }
   for (const c of Object.keys(CASE_IMPORT_CHECKS).filter((k) => !codes.includes(k))) assert.ok(!JUSTIFICATION_REFUSALS.includes(c), `${c} stays out`);
-  const mutates = (op) => (Object.hasOwn(declared, op) ? declared[op].mutating : Object.hasOwn(RUNGS, op) || Object.hasOwn(RUNG_ABSENT, op));
+  const mutates = (/** @type {string} */ op) => (Object.hasOwn(declared, op) ? memberAt(declared, op, "mutating") : Object.hasOwn(RUNGS, op) || Object.hasOwn(RUNG_ABSENT, op));
   const IMPORT_WRITES = mapOps.filter(mutates), IMPORT_READS = mapOps.filter((op) => !mutates(op));
   assert.ok(IMPORT_WRITES.length > 0 && IMPORT_READS.length > 0, "the owner has writes and reads");
   for (const op of IMPORT_WRITES) {
     const d = A.decorate({ id: op, label: "x" }, null);
     assert.equal((d.rung === null) !== (d.rung_absence === null), true, `R24: ${op}`);
     /* the grade is the one the owner declares, as op-grades R49 registers it */
-    if (Object.hasOwn(declared, op)) assert.equal(d.rung ?? d.rung_absence, declared[op].weight, `${op}: the declared weight`);
+    if (Object.hasOwn(declared, op)) assert.equal(d.rung ?? d.rung_absence, memberAt(declared, op, "weight"), `${op}: the declared weight`);
   }
   const ALL = [...IMPORT_WRITES, ...IMPORT_READS, ...IMPORT_PUBLIC];
   assert.ok(!ALL.some(isAct));
@@ -932,7 +984,7 @@ test("R64: each act's label is word(act.<id>.name) over the 57 ACTS and the 3 CA
   assert.equal(PER_ITEM_ACTS.length, 4);
   for (const a of [...ACTS, ...CAPTURE_ACTS]) assert.equal(a.label, word(`act.${a.id}.name`), a.id);
   for (const a of PER_ITEM_ACTS) assert.equal(a.label, word(`act.${a.id}.name.selected`), a.id);
-  for (const id of ["retire", "conclude", "reopen", "projectleave"]) assert.equal(ACTS.find((a) => a.id === id).label, word(`act.${id}.name`), id);
+  for (const id of ["retire", "conclude", "reopen", "projectleave"]) assert.equal(must(ACTS.find((a) => a.id === id), id).label, word(`act.${id}.name`), id);
   /* the decorated act (R11) and the catalogue answer carry the same words */
   const { catalog, capture_acts, set_acts } = A.affordancesAnswer({ kinds: null, gate: null });
   for (const d of [...catalog, ...capture_acts]) assert.equal(d.label, word(`act.${d.id}.name`), d.id);
@@ -958,7 +1010,7 @@ test("R64 R41: the sentence explainRefusal gives for a code no catalogue row hol
    + "composes one (NOT_CATALOGUED is gone)", () => {
   const e = A.explainRefusal({ op: "conclude", code: "SOMETHING_NEW", rowOf: () => null });
   assert.deepEqual([e.translation, e.check, e.detail], [null, null, word("refusal.uncatalogued")]);
-  assert.equal(A.NOT_CATALOGUED, undefined);
+  assert.equal(memberAt(A, "NOT_CATALOGUED"), undefined);
   /* control: a catalogued code answers its row and no detail */
   const c = A.explainRefusal({ op: "conclude", code: "NO_CONCLUSION", rowOf: () => ({ translation: "x", check: "C-1" }) });
   assert.deepEqual([c.translation, c.check, c.detail], ["x", "C-1", null]);
