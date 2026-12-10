@@ -11,6 +11,8 @@ import { credentialsOf } from "../../../src/credentials/index.mjs";
 import { promotionOf } from "../../../src/promotion/index.mjs";
 import { provenanceOf } from "../../../src/provenance/index.mjs";
 
+/** @import { EvidenceBytes } from "../../../src/record-core/index.mjs" */
+
 /** A value node:sqlite binds or answers. @typedef {null | number | bigint | string | Uint8Array} SqlValue */
 /** A value of the test's tables, none of which holds a blob. @typedef {null | number | bigint | string} ColumnValue */
 /** A row node:sqlite answers, column to value. @typedef {{readonly [column: string]: ColumnValue}} Row */
@@ -105,8 +107,14 @@ export function evidence(objects = {}, { checksum = true } = {}) {
       const b = held.get(k) ?? new Uint8Array();
       return { arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.length) };
     },
-    /** @param {string} k @param {string | Uint8Array} bytes */
-    async put(k, bytes) { calls.push(["put", k]); held.set(k, typeof bytes === "string" ? Buffer.from(bytes) : Buffer.from(bytes)); return { key: k }; },
+    /** Holds the bytes as record-core's evidence store takes them (its `EvidenceBytes`), a stream read to its end.
+     *  @param {string} k @param {EvidenceBytes} bytes */
+    async put(k, bytes) {
+      calls.push(["put", k]);
+      held.set(k, typeof bytes === "string" ? Buffer.from(bytes)
+        : bytes instanceof ReadableStream ? Buffer.from(await new Response(bytes).arrayBuffer()) : Buffer.from(bytes));
+      return { key: k };
+    },
   };
 }
 
