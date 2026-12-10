@@ -12,8 +12,12 @@ import { SETTING_UNREADABLE } from "../../../src/record-core/index.mjs";
 import { combine } from "../../../../jurisdictions/index.mjs";
 import { world, V } from "../actions/fixture.mjs";
 import { VOCABULARY_NAMES } from "./vocabulary-names.mjs";
+/** @import { ProfileVocabularies } from "../../../src/affordances.mjs" */
+/** A test world, as the `actions` fixture builds it. @typedef {ReturnType<typeof world>} World */
 
+/** @param {World} w @param {object} [deps] @returns {ProfileVocabularies} */
 const read = (w, deps = {}) => affordancesOf(w.host, { record: w.record, actions: w.a, ...deps }).profileVocabularies();
+/** @param {{readonly proceeding_kinds?: readonly {readonly kind: string}[] | undefined}} view @param {"proceeding_kinds"} key */
 const kindsOf = (view, key) => (view[key] || []).map((k) => k.kind);
 
 test("R67: the combined view of the active profiles answers its proceeding kinds as {kind, label, forum_kind}, in its order, every kind once, read at the call; a profile's own label travels as record data", () => {
@@ -30,11 +34,15 @@ test("R67: the combined view of the active profiles answers its proceeding kinds
   if (!oakland) assert.fail("the profile's combined view is read");
   assert.deepEqual(read(w).proceeding_kinds, (oakland.proceeding_kinds ?? []).map(({ kind, label, forum_kind }) => ({ kind, label, forum_kind })));
   w.record.setSetting("jurisdiction_profiles", ["test-port-ellery", "oakland-alameda"], V("admin"));
-  assert.deepEqual(kindsOf(read(w), "proceeding_kinds"), kindsOf(combine(["test-port-ellery", "oakland-alameda"]).view, "proceeding_kinds"));
+  const answered = kindsOf(read(w), "proceeding_kinds");
+  const both = combine(["test-port-ellery", "oakland-alameda"]).view;
+  if (!both) assert.fail("the two profiles' combined view is read");
+  assert.deepEqual(answered, kindsOf(both, "proceeding_kinds"));
 });
 
 test("R67: two profiles naming different kinds answer both, a kind both name once, an entry without a string kind left out, a label that is not a string null", () => {
   const w = world({ profiles: ["test-port-ellery"] });
+  /** @param {unknown} view a combined view, its entries deliberately malformed */
   const stand = (view) => ({ combine: () => ({ ok: true, view }) });
   const got = read(w, stand({ proceeding_kinds: [
     { kind: "a_suit", label: "A suit", forum_kind: "court" }, { kind: "b_inquiry", label: "B inquiry", forum_kind: "commission" },
@@ -72,14 +80,14 @@ test("R68: a profile-defined kind with a label answers kind to label and appears
   /* the published answer: `action_kind` is the list of names and the labels beside it, neither disagreeing about which kinds exist */
   const v = vocabulariesFor(kinds, got);
   assert.deepEqual(v.action_kind, kinds);
-  assert.deepEqual(kinds.filter((k) => !PRODUCT_KINDS.includes(k)).sort(), Object.keys(v.action_kind_labels).sort());
+  assert.deepEqual(kinds.filter((k) => !PRODUCT_KINDS.includes(k)).sort(), Object.keys(v.action_kind_labels ?? assert.fail("the labels are published")).sort());
   /* several profiles: the combined view's kinds, a product kind still not here */
   w.record.setSetting("jurisdiction_profiles", ["test-port-ellery", "oakland-alameda"], V("admin"));
   const both = read(w);
-  assert.deepEqual(Object.keys(both.action_kind_labels).sort(), w.a.kinds().filter((k) => !PRODUCT_KINDS.includes(k)).sort());
+  assert.deepEqual(Object.keys(both.action_kind_labels ?? assert.fail("the labels are read")).sort(), w.a.kinds().filter((k) => !PRODUCT_KINDS.includes(k)).sort());
   const grandJury = combine(["oakland-alameda"]).view?.action_kinds?.find((k) => k.kind === "grand_jury");
   if (!grandJury) assert.fail("the oakland-alameda profile names a grand_jury kind");
-  assert.equal(both.action_kind_labels.grand_jury, grandJury.label);
+  assert.equal((both.action_kind_labels ?? assert.fail("the labels are read")).grand_jury, grandJury.label);
 });
 
 test("R68: a kind with no label, or an empty one, is left out of the labels and stays in `action_kind`; a kind a confirmed group rule adds, with a label, appears in both (the governing view, `local-facts` R12)", () => {
