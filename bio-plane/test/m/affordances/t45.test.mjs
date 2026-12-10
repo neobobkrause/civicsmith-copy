@@ -50,8 +50,8 @@ test("R51 R14: an action's facts are asked through the reads its acts' refusals 
   assert.equal(ask().action?.entries?.received_unmarked, 0, "a marked entry is counted marked");
   assert.equal(w.h.actionHold({ target: A, ord: 1, hold: "in_place", reason: "preserving", viewer: ALICE, author: ALICE }).ok, true);
   assert.equal(ask().action?.holds_in_place, 1, "the hold at the entry is in place");
-  /* a type that is not an action carries none */
-  w.docIn("INFO-2026-0001-d", w.project("alice"));
+  /* a type that is not an action carries none (an information the actions world makes, which every member sees) */
+  w.doc("INFO-2026-0001-d");
   const doc = affordancesOf(w.host).affordanceFacts({ target: "INFO-2026-0001-d", viewer: ALICE, identity: ALICE, author: ALICE, by: "alice" });
   assert.equal(doc.action, null);
 });

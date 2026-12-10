@@ -492,6 +492,22 @@ test("R70: ACT_HELP is re-generated at the design commit `8c5e692e19`: actionhol
   assert.equal(meetsR48({ ...ACT_HELP, afifthentry: ACT_HELP.actionhold }), false);
 });
 
+/* act-help R72 (T51; DEC-444 E-K7, DEC-434): the three ops the design's reads list now gives this module's `does` words for */
+const R72_OPS = ["counselpacketread", "counselpacketexport", "linecurrentthrough"];
+test("R72: counselpacketread, counselpacketexport and linecurrentthrough are held in ACT_HELP, each read from its `act.<op>.does` key as R70 reads the others; a table without one of them, or with an entry that names no op, departs (R48)", () => {
+  for (const op of R72_OPS) {
+    assert.equal(ACT_HELP_KEYS[op], `act.${op}.does`, op);
+    assert.ok(READS.reads.includes(`act.${op}.does`), `${op}: the reads list gives its key`);
+    assert.ok(hasWord(`act.${op}.does`), `${op}: the list holds its text`);
+    assert.equal(helpOf(op), word(`act.${op}.does`), op);
+  }
+  /* controls (K874) */
+  /** @param {string} op */
+  const without = (op) => Object.fromEntries(Object.entries(ACT_HELP).filter(([k]) => k !== op));
+  for (const op of R72_OPS) assert.equal(meetsR48(without(op)), false, op);
+  assert.equal(meetsR48({ ...ACT_HELP, anentrywithnoop: helpOf("counselpacketread") }), false);
+});
+
 test("B12 (T51, K4258; R48, R62): `strengthbarset`, the op strength declares and screens-settings sends, is held under its own name from `act.strengthbarset.does`; `strengthbar`, whose text the design does not give and which no screen sends, is held none; each other entry is as before, and the table departs from R48 with either change left out", () => {
   assert.ok(READS.reads.includes("act.strengthbarset.does"), "the reads list gives the text");
   assert.ok(T51_DESIGN_OPS.includes("strengthbarset"), "strengthbarset is one of the declared ops the reads list explains (K4248)");
