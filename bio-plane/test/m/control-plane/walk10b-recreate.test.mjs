@@ -16,22 +16,52 @@ const kit = makeKit({ tag: "w10brec" });
 const room2 = makeKit({ tag: "w10brec2" });
 after(async () => { await kit.mf.dispose(); await room2.mf.dispose(); });
 const R = kit.R;
+/** @import { Edition } from "./r8-kit.mjs" */
 
+/** A value the plane's door answered, read as a record by member (the plane's own answer, read back by its own tests).
+ * @param {unknown} v
+ * @returns {{readonly [k: string]: unknown}}
+ */
+const rec = (v) => /** @type {{readonly [k: string]: unknown}} the plane's own JSON answer */ (v);
+/** A list the plane's door answered (the plane's own answer, read back by its own tests).
+ * @param {unknown} v
+ * @returns {unknown[]}
+ */
+const listOf = (v) => /** @type {unknown[]} the plane's own JSON answer */ (v);
+/** A member of an answer by its path, read as `v.a.b` reads it (a member of a missing value throws as it did).
+ * @param {unknown} v
+ * @param {...string} path
+ * @returns {unknown}
+ */
+const at = (v, ...path) => path.reduce((o, k) => rec(o)[k], v);
+/** A member of an answer read as `v?.k` reads it: undefined when the value is null or undefined.
+ * @param {unknown} v
+ * @param {string} k
+ * @returns {unknown}
+ */
+const maybe = (v, k) => (v === null || v === undefined ? undefined : rec(v)[k]);
+
+/** The published case, made once: the owner's edition, the case file's zip parts and the finding.
+ * @typedef {{e: Edition, parts: Buffer[], finding: unknown}} Chain
+ */
+/** @type {Chain | null} */
 let chain = null;
+/** @returns {Promise<Chain>} */
 async function published() {
   if (chain) return chain;
   const e = await kit.preparedEdition("w10brec-owner", "w10brec", { vouch: true });
   const { res } = await kit.sitAndSign(e);
-  assert.equal(res.body.ok, true, kit.gateLine(res));
-  const container = R(res.body).container;
-  assert.ok(container && Array.isArray(container.part_addresses) && container.part_addresses.length >= 1, "the case file is assembled: " + kit.gateLine(res));
+  assert.equal(at(res.body, "ok"), true, kit.gateLine(res));
+  const container = at(R(res.body), "container");
+  assert.ok(container && Array.isArray(at(container, "part_addresses")) && listOf(at(container, "part_addresses")).length >= 1, "the case file is assembled: " + kit.gateLine(res));
+  /** @type {Buffer[]} */
   const parts = [];
-  for (const p of container.part_addresses) {
-    const got = await kit.plane(`/api/?${p.zip}`);
-    assert.equal(got.status, 200, "the part is served: " + p.zip);
+  for (const p of listOf(at(container, "part_addresses"))) {
+    const got = await kit.plane(`/api/?${at(p, "zip")}`);
+    assert.equal(got.status, 200, "the part is served: " + at(p, "zip"));
     parts.push(Buffer.from(await got.arrayBuffer()));
   }
-  chain = { e, parts, finding: e.prepared.findings[0].target };
+  chain = { e, parts, finding: at(e.prepared, "findings", "0", "target") };
   return chain;
 }
 
@@ -39,11 +69,11 @@ test("R17, R29 (case-disclosures R15; diag2-10b C1): the served checker, run as 
   const c = await published();
   /* the program is a public read: no credential */
   const prog = R(await (await kit.plane("/api/?op=casechecker")).json());
-  const text = prog.program ?? prog.text;
+  const text = at(prog, "program") ?? at(prog, "text");
   assert.equal(typeof text, "string", "the program is served: " + JSON.stringify(prog).slice(0, 300));
   const dir = mkdtempSync(join(tmpdir(), "w10brec-"));
   try {
-    writeFileSync(join(dir, "case-checker.mjs"), text);
+    writeFileSync(join(dir, "case-checker.mjs"), String(text));
     c.parts.forEach((p, i) => writeFileSync(join(dir, `part${i + 1}.zip`), p));
     const out = execFileSync(process.execPath, ["case-checker.mjs", ...c.parts.map((_, i) => `part${i + 1}.zip`)], { cwd: dir, encoding: "utf8", env: { PATH: process.env.PATH } });
     const line = out.split("\n").find((l) => l.startsWith(`${c.finding}:`));
@@ -57,8 +87,8 @@ test("R17, R29 (case-disclosures R15; diag2-10b C1): `caseimport` of the publish
   const member = await room2.ownerOf("w10brec-importer");
   const body = { parts: c.parts.map((p) => p.toString("base64")) };
   const imp = await room2.post(member.auth, "caseimport", body);
-  assert.equal(R(imp.body).ok, true, room2.gateLine(imp));
-  const rec = R(imp.body).recreation;
-  assert.ok(rec && Array.isArray(rec.findings) && rec.findings.length >= 1, "a recreation is recorded: " + room2.gateLine(imp));
-  assert.equal(rec.findings.find((f) => (f.finding ?? f.id) === c.finding)?.result ?? rec.findings[0].result, "recreated", room2.gateLine(imp));
+  assert.equal(at(R(imp.body), "ok"), true, room2.gateLine(imp));
+  const rec = at(R(imp.body), "recreation");
+  assert.ok(rec && Array.isArray(at(rec, "findings")) && listOf(at(rec, "findings")).length >= 1, "a recreation is recorded: " + room2.gateLine(imp));
+  assert.equal(maybe(listOf(at(rec, "findings")).find((f) => (at(f, "finding") ?? at(f, "id")) === c.finding), "result") ?? at(rec, "findings", "0", "result"), "recreated", room2.gateLine(imp));
 });
