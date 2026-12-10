@@ -6,7 +6,17 @@ import { world, NOW, iso, sha, homed, MONITORING } from "./world.mjs";
 import { busy, everyKind } from "./every.mjs";
 import { readRefusals } from "../contradiction/fixtures.mjs";
 
+/** @import { FeedAnswer, JsonRecord, JsonValue } from "../../../src/queue-producers/index.mjs" */
+/** @import { World } from "./world.mjs" */
+
+/** A member read as a record, failing the test when it is not one. @param {JsonValue | undefined} v @param {string} what @returns {JsonRecord} */
+const rec = (v, what) => { if (v === null || typeof v !== "object" || Array.isArray(v) || v instanceof Uint8Array || v instanceof ArrayBuffer) assert.fail(what); return v; };
+/** A member read as a list, failing the test when it is not one. @param {JsonValue | undefined} v @param {string} what @returns {JsonValue[]} */
+const list = (v, what) => { if (!Array.isArray(v)) assert.fail(what); return v; };
+
+/** A claim side of inquiry `inquiry`. @param {string} inquiry */
 const side = (inquiry) => ({ kind: "claim", inquiry });
+/** A read's item ids, sorted. @param {FeedAnswer} r */
 const ids = (r) => r.items.map((i) => i.id).sort();
 
 /* ------------------------------------------------------------------------------------------------ R51 */
@@ -23,7 +33,8 @@ test("R51: facts.ms has whole non-negative milliseconds for each feed read, the 
                                  archiveEligible: () => MONITORING.empty.archiveEligible } });
   const rt = t.read("alice");
   assert.ok(rt.facts.failed.some((f) => f.feed === "sources"));
-  assert.ok(Number.isInteger(rt.facts.ms.sources) && rt.facts.ms.sources >= 0, "the feed that threw has its milliseconds");
+  const sources = rt.facts.ms.sources;
+  assert.ok(typeof sources === "number" && Number.isInteger(sources) && sources >= 0, "the feed that threw has its milliseconds");
   /* a feed with no provider composed is not read */
   const a = world(); a.member("ada", { role: "admin" });
   const ra = a.read("ada");
@@ -42,6 +53,8 @@ test("R51 (control): with every provider answering, failed is [] and the items a
 
 /* ------------------------------------------------------------------------------------------------ R50 */
 
+/** Each of the contradictions feed's four reads, and how a test sets the stand-in's answer to it.
+ *  @type {[string, (w: World, how: () => unknown) => void][]} */
 const FOUR = [
   ["contradiction.candidatesFor", (w, how) => { w.fakes.contradiction.candidatesFor = how; }],
   ["reevaluation.correctedDependents", (w, how) => { w.fakes.reevaluation.correctedDependents = how; }],
@@ -86,8 +99,8 @@ test("R50: with no candidate index (nothing makes candidates, the assistant bein
 
 test("R50, R7: a project contradiction.conflictNotices tells this viewer nothing about (NOT_A_PARTICIPANT, NO_SUCH_PROJECT) has no notice for her and is no failure; another refusal still names the feed", () => {
   const real = readRefusals();
-  for (const [name, refusal] of [["notAParticipant", real.notAParticipant], ["unknownProject", real.unknownProject]]) {
-    const code = refusal.code;
+  for (const [name, refusal] of /** @type {const} */ ([["notAParticipant", real.notAParticipant], ["unknownProject", real.unknownProject]])) {
+    const code = "code" in refusal ? refusal.code : undefined;
     const w = everyKind();
     w.fakes.contradiction.conflictNotices = ({ project }) => (project === "PRJ-A"
       ? refusal
@@ -110,9 +123,11 @@ test("R50, R7: a project contradiction.conflictNotices tells this viewer nothing
    projects, over four inquiries), M corrected dependents (over the same four), M flagged documents (half with no title, half captured on
    a day), N published cases with tensions. The providers that take one project at a time are counted; the module's own statements are those
    the world's storage saw. */
+/** @param {number} N @param {number} M */
 function scaled(N, M) {
   const counts = { candidates: 0, notices: 0, tensions: 0, gaps: 0 };
   const projects = Array.from({ length: N }, (_, i) => `PRJ-${String(i + 1).padStart(3, "0")}`);
+  /** The `j`th candidate. @param {number} j */
   const cand = (j) => ({ candidate: `cc-${String(j).padStart(3, "0")}`, weight: "duty", state: "open", a: side(`INQ-${j % 4}`), b: side("INQ-X"),
     between_projects: [], machine: { at: iso(NOW - 1000 - j) } });
   const w = world({
@@ -147,11 +162,11 @@ function scaled(N, M) {
   return { w, counts, projects };
 }
 
-/** What this module asked: the statements its storage saw, and the walks and options it asked queue for. */
+/** What this module asked: the statements its storage saw, and the walks and options it asked queue for. @param {number} N @param {number} M */
 function measure(N, M) {
   const { w, counts } = scaled(N, M);
   w.read("alice");                                  // warm: migrations, schemas
-  for (const k of Object.keys(counts)) counts[k] = 0;
+  for (const k of Object.keys(counts)) Object.assign(counts, { [k]: 0 });
   const before = { s: w.statements.length, h: w.asked.homes.length, o: w.asked.options.length };
   const r = w.read("alice");
   return { r, counts, statements: w.statements.length - before.s, homes: w.asked.homes.slice(before.h), options: w.asked.options.slice(before.o), w };
@@ -159,7 +174,8 @@ function measure(N, M) {
 
 test("R49: the module's own statements do not grow with the number of items or of projects, homes and options are asked once for each distinct subject set, and each project-keyed provider read is made once for each project", () => {
   const small = measure(2, 4), large = measure(8, 32);
-  for (const [name, m, N, M] of [["small", small, 2, 4], ["large", large, 8, 32]]) {
+  for (const [name, m, N, M] of /** @type {const} */ ([["small", small, 2, 4], ["large", large, 8, 32]])) {
+    /** How many items of kind `k` the read has. @param {string} k */
     const kinds = (k) => m.r.items.filter((i) => i.kind === k).length;
     assert.equal(kinds("contradiction-duty"), M, `${name}: one item per candidate, however many projects it reaches`);
     assert.equal(kinds("side-corrected"), M);
@@ -182,7 +198,7 @@ test("R49: the module's own statements do not grow with the number of items or o
 
 test("R49 (control): the items and their order are the same as before the change: the answer at the small size", () => {
   const { r } = measure(2, 4);
-  const shape = r.items.map((i) => [i.id, i.case.ancestors.map((a) => `${a.id}@${a.depth}`), i.options.map((o) => o.on.join("+"))]);
+  const shape = r.items.map((i) => [i.id, i.case.ancestors.map((a) => `${a.id}@${a.depth}`), i.options.map((o) => list(o.on, "an option's subjects").join("+"))]);
   assert.deepEqual(shape, SMALL_SHAPE);
 });
 
@@ -205,6 +221,7 @@ test("R49 (control): items that share their subjects are homed once, and an item
 });
 
 test("R49: the proposals feed reads the bundles behind its instances once for all of them: the statements do not grow with the number of proposals", () => {
+  /** @param {number} K */
   const run = (K) => {
     const proposals = Array.from({ length: K }, (_, j) => ({ key: `p::s${j}`, progression_key: "p", progression_label: "P", stage_key: `s${j}`, stage_label: `S${j}`,
       required: "always", definition_version: 1, n: 1, kinds: ["missing_predecessor"], grade: null, grade_determined: false, overdue: false, overdue_count: 0,
@@ -220,11 +237,12 @@ test("R49: the proposals feed reads the bundles behind its instances once for al
   const small = run(2), large = run(20);
   assert.equal(small.r.items.filter((i) => i.kind === "missing_predecessor").length, 2);
   assert.equal(large.r.items.filter((i) => i.kind === "missing_predecessor").length, 20);
-  assert.deepEqual(small.r.items[0].subject.bundles, ["DOC-0"]);
+  assert.deepEqual(small.r.items[0]?.subject.bundles, ["DOC-0"]);
   assert.equal(large.statements, small.statements, `${small.statements} statements at 2 proposals, ${large.statements} at 20`);
 });
 
 test("R49: the leads read where their captures are registered and what points at those bundles once for all of them: the statements do not grow with the number of leads, and each lead's basis entry is its own", () => {
+  /** @param {number} K */
   const run = (K) => {
     const requests = Array.from({ length: K }, (_, j) => ({ request: `CR-${j}`, run: "r", target: "INQ-A", lead_inquiry: "INQ-S", address: `https://x.example/${j}`,
       host: "x.example", purpose: "investigate", ua_mode: "civicos", capture_sha: sha(`sha${j}`), captured_at: iso(NOW), attribution: { ok: true, statement: "s" } }));
@@ -238,7 +256,12 @@ test("R49: the leads read where their captures are registered and what points at
     return { r, statements: w.statements.length - before };
   };
   const small = run(3), large = run(24);
-  const entry = (r, j) => r.items.find((i) => i.id === `FINDING::out-of-inquiry-lead::CR-${j}`).basis.basis_entry;
+  /** The basis entry of the `j`th lead. @param {FeedAnswer} r @param {number} j */
+  const entry = (r, j) => {
+    const lead = r.items.find((i) => i.id === `FINDING::out-of-inquiry-lead::CR-${j}`);
+    if (!lead) assert.fail(`no lead for CR-${j}`);
+    return rec(lead.basis.basis_entry, `CR-${j}: a basis entry`);
+  };
   assert.deepEqual([entry(small.r, 0).state, entry(small.r, 0).basis_legs, entry(small.r, 0).bundle_id], ["absent", 0, "DOC-0"]);
   assert.deepEqual([entry(small.r, 1).state, entry(small.r, 1).basis_legs, entry(small.r, 1).bundle_state], ["present", 1, "collected"]);
   assert.equal(large.r.items.filter((i) => i.kind === "out-of-inquiry-lead").length, 24);

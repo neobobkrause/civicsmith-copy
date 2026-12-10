@@ -71,105 +71,284 @@ import { ROOT_ADMIN } from "../member-roster/index.mjs";
 import { word, localize } from "../setup-words/index.mjs";
 import { proposalFindingItems } from "./proposals.mjs";
 import { say, holds, joined, fillWord, reasonWord, dayText, localDayOf, instantText, setText } from "./words.mjs";
+/** @import { RecordCore, RecordContext } from "../record-core/index.mjs" */
+/** @import { Membership, StoreContext } from "../membership/index.mjs" */
+/** @import { Credentials, MovedServices } from "../credentials/index.mjs" */
+/** @import { ProvenanceService, Storage as ProvenanceStorage, Home } from "../provenance/index.mjs" */
+/** @import { CaptureRequests, CaptureRequestsHost } from "../capture-requests/index.mjs" */
+/** @import { BasisVersions, BasisVersionsHost, ProjectsDrawing } from "../basis-versions/index.mjs" */
+/** @import { Progressions, ProgressionsHost, FeedDecision } from "../progressions/index.mjs" */
+/** @import { AiRuns, RunsHost } from "../ai-runs/index.mjs" */
+/** @import { BiasService, BiasHost } from "../bias/index.mjs" */
+/** @import { Contradiction, ContradictionHost } from "../contradiction/index.mjs" */
+/** @import { Publication, PublicationHost } from "../publication/index.mjs" */
+/** @import { CaseTensions, CaseTensionsHost } from "../case-tensions/index.mjs" */
+/** @import { PublishSchedule, ScheduleHost } from "../publish-schedule/index.mjs" */
+/** @import { CorpusExport, Host as CorpusExportHost } from "../corpus-export/index.mjs" */
+/** @import { Reevaluation, ReevaluationHost } from "../reevaluation/index.mjs" */
+/** @import { Intent, IntentHost } from "../intent/index.mjs" */
+/** @import { Monitoring, MonitoringHost } from "../monitoring/index.mjs" */
+/** @import { Docket, DocketHost } from "../docket/index.mjs" */
+/** @import { CaseImport, CaseImportHost } from "../case-import/index.mjs" */
+/** @import { WizardScripts } from "../wizard-scripts/index.mjs" */
+/** @import { ActionProducers, ActionProducersDeps } from "../action-producers/index.mjs" */
+/** @import { ProjectRoster } from "../project-roster/index.mjs" */
+
+/* ------------------------------------------------------------------ the kinds this module reads and answers */
+
+/** A value as an item's subject and basis and the facts beside the items carry it: JSON's, or a provider's stored column value
+ *  as that provider states it (a whole number past JSON's, or bytes), carried as handed.
+ *  @typedef {string | number | boolean | null | bigint | Uint8Array | ArrayBuffer | JsonList | JsonRecord} JsonValue */
+/** @typedef {JsonValue[]} JsonList */
+/** A record as JSON carries it; a member that is `undefined` is left out when it is written. @typedef {{[key: string]: JsonValue | undefined}} JsonRecord */
+/** A plain object read member by member, each member checked where it is read. @typedef {{readonly [member: string]: unknown}} Fields */
+
+/** A column's value as the host's SQL hands it back. @typedef {string | number | bigint | Uint8Array | null} SqlValue */
+/** A row a statement answers, read column by column. @typedef {{readonly [column: string]: SqlValue}} Row */
+/** The host's SQL handle, the part this module uses: one statement, its bindings, and the rows it answers.
+ *  @typedef {{exec: (query: string, ...bindings: unknown[]) => Iterable<Row, unknown, undefined>}} QueueProducersSql */
+/** The storage this module reads through its SQL handle. @typedef {{readonly sql: QueueProducersSql}} QueueProducersStorage */
+/** The Durable Object state this module is made over, which each provider it reaches is made over too: the host every one of
+ *  their factories accepts.
+ *  @typedef {RecordContext & StoreContext & {readonly storage: ProvenanceStorage & QueueProducersStorage} & CaptureRequestsHost
+ *  & BasisVersionsHost & ProgressionsHost & RunsHost & BiasHost & ContradictionHost & PublicationHost & CaseTensionsHost
+ *  & ScheduleHost & CorpusExportHost & ReevaluationHost & IntentHost & MonitoringHost & DocketHost & CaseImportHost
+ *  & {readonly storage: {transactionSync: <T>(fn: () => T) => T}, readonly env?: {readonly BIO_NOW_MS?: string | number} | null}}
+ *  QueueProducersHost */
+
+/**
+ * The providers this module reads (Uses), each the one handed in or, where none is, its module's instance on the same host,
+ * made when first asked. The moved producers' own providers (governor, capture, linkSweep, networkNotices for
+ * `machinery-producers`; action-producers' own, as its `ActionProducersDeps` states them) ride in the same object to
+ * `machinery-producers` and `action-producers`, which read them.
+ * @typedef {Object} QueueProducersOwnDeps
+ * @property {RecordCore} [record]
+ * @property {Membership} [membership]
+ * @property {Membership} [memberRoster] who owes an endorsement and which expertise awaits confirmation (R46, R48): the one membership
+ * @property {Credentials & MovedServices} [credentials]
+ * @property {ProvenanceService} [provenance]
+ * @property {CaptureRequests} [captureRequests]
+ * @property {BasisVersions} [basisVersions]
+ * @property {Progressions} [progressions]
+ * @property {AiRuns} [aiRuns]
+ * @property {BiasService} [bias]
+ * @property {Contradiction} [contradiction]
+ * @property {Publication} [publication]
+ * @property {Reevaluation} [reevaluation]
+ * @property {Intent} [intent]
+ * @property {Monitoring} [monitoring]
+ * @property {CorpusExport} [corpusExport]
+ * @property {MachineryProducers} [machinery]
+ * @property {ActionProducers} [actionProducers]
+ * @property {Docket} [docket]
+ * @property {CaseImport} [caseImport]
+ * @property {WizardScripts} [wizardScripts]
+ * @property {CaseTensions} [caseTensions]
+ * @property {PublishSchedule} [publishSchedule]
+ * @property {ProjectRoster} [projectRoster]
+ * @property {unknown} [governor] machinery-producers' providers, carried on to it and not read here
+ * @property {unknown} [capture]
+ * @property {unknown} [linkSweep]
+ * @property {unknown} [networkNotices]
+ */
+/** The providers, this module's own and those carried on to action-producers (T45). @typedef {QueueProducersOwnDeps & ActionProducersDeps} QueueProducersDeps */
+/** What `QueueProducers` is made with: the host its providers are reached on, the storage its SQL reads, and its providers.
+ *  @typedef {{host: QueueProducersHost, storage: QueueProducersStorage, deps?: QueueProducersDeps}} QueueProducersParts */
+
+/** A home queue's R7 walk found: the case's id, and its type and depth as the walk states them. Further fields are carried as handed.
+ *  @typedef {{id: string, type: string, depth: number, title?: SqlValue | null, state?: SqlValue | null, terminal?: boolean | null,
+ *   [field: string]: JsonValue | undefined}} HomeAncestor */
+/** queue's R7 walk's answer for a set of subjects (a home set), carried on the item as queue handed it: whether it is determined,
+ *  whether it found no home, the homes found, and what the walk states beside them (its reasons, its depth bound, the homes this
+ *  module drops as the item's own subject, `excluded`).
+ *  @typedef {{state: string, ungrouped: boolean, reasons: string[], depth_bound: number | null, ancestors: HomeAncestor[],
+ *   [field: string]: JsonValue | undefined}} HomeSet */
+/** One of queue's R12 options, or an act this module offers itself, carried on the item as it stands: each names its act (`id`).
+ *  @typedef {{id: string, [field: string]: JsonValue | undefined}} ItemOption */
+/** queue's R7 walk, closed over the read's viewer: the home set of a set of subjects. @typedef {(subjectIds: string[]) => HomeSet} HomesOf */
+/** queue's R12 options, closed over the read's viewer and identity: the options on a set of subjects.
+ *  @typedef {(subjectIds: string[]) => ItemOption[]} OptionsOf */
+/** An item's `age`: since when, in milliseconds to `now`, or undetermined with its reason.
+ *  @typedef {{state: "determined", since: string, ms: number} | {state: "undetermined", reason: string, detail: string}} ItemAge */
+/**
+ * An item (`queue`'s item, its Provides, without `disposition` and `catalogue_id`, which `queue` gives it): its key, class and
+ * kind, its home set (`case`), its subject, its words (each with the key it was read by, R43), the basis it rests on, its age,
+ * and the options it offers; and, by kind, the further fields its requirement names (`recipients`, `title`, `quote`, `door`,
+ * `fills`, ...), each a value as JSON carries it.
+ * @typedef {{id: string, class: "OBLIGATION" | "FINDING" | "CONDITION", kind: string, case: HomeSet, subject: JsonRecord,
+ *   summary: string, detail: string, basis: JsonRecord, age: ItemAge, options: ItemOption[],
+ *   [field: string]: JsonValue | undefined}} QueueItem */
+
+/** R45: a feed's id, a code (never a sentence). @typedef {"bias-debts" | "proposals" | "shared-inquiries" | "leads" | "exports"
+ *  | "references" | "objectives" | "sources" | "machinery" | "contradictions" | "signing-keys" | "action" | "attribution"
+ *  | "docket" | "cited-cases" | "wizards" | "schedule" | "places" | "projects" | "members"} FeedId */
+/** R45, R50: a feed that could not be read: why (a code), and, when known, the provider read and its own code.
+ *  @typedef {{feed: FeedId, reason: "threw" | "refused" | "undetermined" | "partial", read?: string, code?: string}} FailedFeed */
+/** R2, R4: a project bound a feed read under, and whether it cut. @typedef {{bound: number, truncated: boolean}} ProjectBound */
+/**
+ * What `feedItems` answers beside the items (R8): the project bounds R2 and R4 read under (`queue` R6 publishes them), the readings
+ * of a shared question no team could be read for, the proposals feed's recorded decisions, action-producers' own facts, the feeds
+ * that failed (R45, R50) and those with no provider composed, and what each feed read cost (R51).
+ * @typedef {{objective_gap: ProjectBound, unattributed: {count: number, inquiries: JsonList}, contradiction: ProjectBound,
+ *   dispositions: FeedDecision[], action: JsonRecord, failed: FailedFeed[], absent: FeedId[], ms: {[feed: string]: number}}} FeedFacts */
+/** R8: `feedItems`'s answer. @typedef {{items: QueueItem[], facts: FeedFacts}} FeedAnswer */
+/**
+ * R8: what `feedItems` is asked with: the member and viewer (the control plane's stamps), the instant read at (ms since the
+ * epoch), the identity queue's options are closed over, and queue's walk and options.
+ * @typedef {Object} FeedArgs
+ * @property {string | null} [member]
+ * @property {string | null} [viewer]
+ * @property {number | string | null} [now]
+ * @property {string | null} [identity]
+ * @property {HomesOf | null} [homesOf]
+ * @property {OptionsOf | null} [optionsOf]
+ */
+
+/** A provider's cursor-paged answer as `#pages` follows it: its entries under `items`, whether it was cut, and the cursor.
+ *  @template E @typedef {{readonly items?: readonly E[] | undefined, readonly truncated?: boolean | null | undefined,
+ *  readonly cursor?: string | null | undefined}} PagedAnswer */
+/** R49: the one-id sight question of a read (`#bundleRedactor`): the id when the viewer sees it, else null; and `prefetch`,
+ *  which asks it of every id a feed is about to name by one statement.
+ *  @typedef {((id: string | null | undefined) => string | null) & {prefetch: (ids: readonly unknown[]) => void}} Redactor */
+/** R49: the shared questions a read walks (the `refs` targets cited by more than one bundle), with the bound and whether it cut.
+ *  @typedef {string[] & {truncated: boolean, bound: number}} SharedList */
+/** R49: a shared question's row as the viewer sees it, and the projects drawing on it; or neither, where the viewer does not see it.
+ *  @typedef {{q: {bundle_id: string, title: string | null, object_type: string}, drawing: ProjectsDrawing} | {q: null, drawing: null}} SharedQuestion */
+/** R49: a lead bundle's facts: its state, and how many legs of the inquiries' bases and of the proposed readings point at it.
+ *  @typedef {{state: SqlValue | undefined, legs: SqlValue, vlegs: SqlValue}} LeadFacts */
+/**
+ * R49: what one `feedItems` read has asked, so a kind of fact is asked once for every item that names it: each bundle's sight,
+ * title, case row, author, capture day and scope; each project's owners and each case's project; each member's name; the lead's
+ * homes and facts; queue's walk and options for each set of subjects; and the shared questions.
+ * @typedef {{seen: Map<string, boolean>, titles: Map<string, string | null>, cases: Map<string, Row | null>, owners: Map<string, string[]>,
+ *   names: Map<string, string>, caseProject: Map<string, string | null>, scopes: Map<string, SqlValue>, authors: Map<string, SqlValue>,
+ *   captured: Map<string, string>, lead: {homes: Map<string, Home | null>, facts: Map<string, LeadFacts>},
+ *   homes: Map<string, HomeSet>, options: Map<string, ItemOption[]>, shared: {list: SharedList, byInq: Map<string, SharedQuestion>} | null}} ReadMemo */
+
+/** Whether `v` is an object whose members can be read by name. @param {unknown} v @returns {v is Fields} */
+const isFields = (v) => typeof v === "object" && v !== null;
 
 export { proposalFindingItems, CARDINALITY_EXCEEDED } from "./proposals.mjs";
 
 /** R45: why a feed's provider answered no list: `refused` (it refused), `undetermined` (it said it could not tell). A read that
  *  throws is `threw`. Codes, never English. */
 class FeedFail extends Error {
+  /** @param {"refused" | "undetermined" | "threw"} reason @param {string | null} [read] @param {string | null} [code] */
   constructor(reason, read = null, code = null) { super(`feed unread: ${reason}`); this.reason = reason; this.read = read; this.code = code; }
 }
 
 /** R50: a refusal `contradiction.conflictNotices` answers for a project it tells this viewer nothing about (R7): not a failure. */
 const TOLD_NOTHING = Object.freeze(["NOT_A_PARTICIPANT", "NO_SUCH_PROJECT", "PROJECT_SEEN_NOT_A_PARTICIPANT"]);
 /** R50: a provider's own code as a code, never a sentence. */
+/** @param {unknown} r @returns {string | null} */
 const codeOf = (r) => {
-  const c = r && typeof r === "object" ? (typeof r.code === "string" && r.code ? r.code : typeof r.reason === "string" ? r.reason : "") : "";
+  const f = /** @type {Fields | null} a provider's answer, read member by member */ (r && typeof r === "object" ? r : null);
+  const c = f ? (typeof f.code === "string" && f.code ? f.code : typeof f.reason === "string" ? f.reason : "") : "";
   return /^[A-Za-z0-9_.:-]{1,80}$/.test(c) ? c : null;
 };
 
 /* The walk queue passes in answers this shape; with none passed, an item is ungrouped rather than given a home. */
+/** @type {Readonly<HomeSet>} */
+/* A value read as it is, its kind left unstated where a provider's stated kind cannot yet carry it (ARCH, "A conversion leaves
+   unstated what a provider cannot yet take"): action-producers' `actionItems` states its `ActionItem`'s `class` a bare string, and
+   its subject's and basis's values (`ItemValue`) may be `unknown` (`HeldVenue.body`, `WatchSeen.kind`, `.ends`), so they cannot
+   stand as this module's `QueueItem`. It waits on action-producers. */
+/** @param v */
+const unstated = (v) => v;
 const UNGROUPED = Object.freeze({ state: "determined", ungrouped: true, reasons: [], depth_bound: null, ancestors: [] });
 
 export class QueueProducers {
-  #host; #deps;
+  /** @type {QueueProducersHost} */ #host;
+  /** @type {QueueProducersDeps} */ #deps;
   /* The read's two functions from queue (R8), held for one synchronous `feedItems` call and cleared after it. */
-  #homesFn = null; #optionsFn = null;
-  constructor({ host, storage, deps = {} } = {}) {
+  /** @type {HomesOf | null} */ #homesFn = null;
+  /** @type {OptionsOf | null} */ #optionsFn = null;
+  /** @param {QueueProducersParts} parts */
+  constructor({ host, storage, deps = {} }) {
     this.#host = host;
     this.sql = storage.sql;
     this.#deps = deps || {};
   }
 
   /* ------------------------------------------------------------------ the providers (Uses), reached lazily */
-  #dep(name, make) {
-    if (!(name in this.#deps) || this.#deps[name] === undefined) this.#deps[name] = make();
-    return this.#deps[name];
-  }
-  get #record() { return this.#dep("record", () => recordOf(this.#host)); }
-  get #membership() { return this.#dep("membership", () => membershipOf(this.#host)); }
-  get #credentials() { return this.#dep("credentials", () => credentialsOf(this.#host)); }
-  get #provenance() { return this.#dep("provenance", () => provenanceOf(this.#host)); }
-  get #captureRequests() { return this.#dep("captureRequests", () => captureRequestsOf(this.#host)); }
-  get #basisVersions() { return this.#dep("basisVersions", () => basisVersionsOf(this.#host)); }
-  get #progressions() { return this.#dep("progressions", () => progressionsOf(this.#host)); }
-  get #aiRuns() { return this.#dep("aiRuns", () => aiRunsOf(this.#host)); }
-  get #bias() { return this.#dep("bias", () => biasOf(this.#host)); }
-  get #contradiction() { return this.#dep("contradiction", () => contradictionOf(this.#host)); }
-  get #publication() { return this.#dep("publication", () => publicationOf(this.#host)); }
-  get #reevaluation() { return this.#dep("reevaluation", () => reevaluationOf(this.#host)); }
-  get #intent() { return this.#dep("intent", () => intentOf(this.#host)); }
-  get #monitoring() { return this.#dep("monitoring", () => monitoringOf(this.#host)); }
+  /* Each provider is the one handed in, or, where none is (absent or undefined), its module's instance made when first asked
+     and kept in `deps`, so a provider made on this host reaches machinery-producers and action-producers too. */
+  get #record() { const d = this.#deps; if (d.record === undefined) d.record = recordOf(this.#host); return d.record; }
+  get #membership() { const d = this.#deps; if (d.membership === undefined) d.membership = membershipOf(this.#host); return d.membership; }
+  get #credentials() { const d = this.#deps; if (d.credentials === undefined) d.credentials = credentialsOf(this.#host); return d.credentials; }
+  get #provenance() { const d = this.#deps; if (d.provenance === undefined) d.provenance = provenanceOf(this.#host); return d.provenance; }
+  get #captureRequests() { const d = this.#deps; if (d.captureRequests === undefined) d.captureRequests = captureRequestsOf(this.#host); return d.captureRequests; }
+  get #basisVersions() { const d = this.#deps; if (d.basisVersions === undefined) d.basisVersions = basisVersionsOf(this.#host); return d.basisVersions; }
+  get #progressions() { const d = this.#deps; if (d.progressions === undefined) d.progressions = progressionsOf(this.#host); return d.progressions; }
+  get #aiRuns() { const d = this.#deps; if (d.aiRuns === undefined) d.aiRuns = aiRunsOf(this.#host); return d.aiRuns; }
+  get #bias() { const d = this.#deps; if (d.bias === undefined) d.bias = biasOf(this.#host); return d.bias; }
+  get #contradiction() { const d = this.#deps; if (d.contradiction === undefined) d.contradiction = contradictionOf(this.#host); return d.contradiction; }
+  get #publication() { const d = this.#deps; if (d.publication === undefined) d.publication = publicationOf(this.#host); return d.publication; }
+  get #reevaluation() { const d = this.#deps; if (d.reevaluation === undefined) d.reevaluation = reevaluationOf(this.#host); return d.reevaluation; }
+  get #intent() { const d = this.#deps; if (d.intent === undefined) d.intent = intentOf(this.#host); return d.intent; }
+  get #monitoring() { const d = this.#deps; if (d.monitoring === undefined) d.monitoring = monitoringOf(this.#host); return d.monitoring; }
   /* N483 (K1122): the export log is corpus-export's (its R2), read from the host's one instance. */
-  get #corpusExport() { return this.#dep("corpusExport", () => corpusExportOf(this.#host)); }
+  get #corpusExport() { const d = this.#deps; if (d.corpusExport === undefined) d.corpusExport = corpusExportOf(this.#host); return d.corpusExport; }
   /* K1850: the CONDITIONs about our own machinery are machinery-producers' (its R1–R5, was this module's R3, R22, R26, R27),
      built over this module's own deps, so whatever a caller injected here reaches it too. */
-  get #machinery() { return this.#dep("machinery", () => machineryProducersOf(this.#host, this.#deps)); }
+  get #machinery() { const d = this.#deps; if (d.machinery === undefined) d.machinery = machineryProducersOf(this.#host, this.#deps); return d.machinery; }
   /* T45 (K2781 (1)): the Action layer's to-dos are action-producers' (its R1–R12, was this module's R15–R21, R29), built
      over this module's own deps as machinery-producers is, so whatever a caller injected here (queue's providers, a
      test's fakes) reaches it too. */
-  get #actionProducers() { return this.#dep("actionProducers", () => actionProducersOf(this.#host, this.#deps)); }
+  get #actionProducers() { const d = this.#deps; if (d.actionProducers === undefined) d.actionProducers = actionProducersOf(this.#host, this.#deps); return d.actionProducers; }
   /* N520: a case's required core is docket's (its R9). */
-  get #docket() { return this.#dep("docket", () => docketOf(this.#host)); }
+  get #docket() { const d = this.#deps; if (d.docket === undefined) d.docket = docketOf(this.#host); return d.docket; }
   /* N534: a watch's entries are case-import's (its R20). */
-  get #caseImport() { return this.#dep("caseImport", () => caseImportOf(this.#host)); }
+  get #caseImport() { const d = this.#deps; if (d.caseImport === undefined) d.caseImport = caseImportOf(this.#host); return d.caseImport; }
   /* N528: a wizard script's breaks and its submissions are wizard-scripts' (its R13, R17). */
-  get #wizardScripts() { return this.#dep("wizardScripts", () => wizardScriptsOf(this.#host)); }
+  get #wizardScripts() { const d = this.#deps; if (d.wizardScripts === undefined) d.wizardScripts = wizardScriptsOf(this.#host); return d.wizardScripts; }
   /* N612 (K1505 (1)): a case's tensions after publication are case-tensions' (its R4, was publication R50). Its provider is
      registered by publication at start (K1505 (3)), so publication is reached first, as case-authoring does. */
-  get #caseTensions() { return this.#dep("caseTensions", () => { void this.#publication; return caseTensionsOf(this.#host); }); }
+  get #caseTensions() { const d = this.#deps; if (d.caseTensions === undefined) { void this.#publication; d.caseTensions = caseTensionsOf(this.#host); } return d.caseTensions; }
   /* N823 (K2438): a case edition set to publish at a time is publish-schedule's (its R4, was publication R69). */
-  get #publishSchedule() { return this.#dep("publishSchedule", () => publishScheduleOf(this.#host)); }
+  get #publishSchedule() { const d = this.#deps; if (d.publishSchedule === undefined) d.publishSchedule = publishScheduleOf(this.#host); return d.publishSchedule; }
   /* T50 (R41, R42; N1091): a project's participants and requests to join are project-roster's (its R1, R14, R26, R34). */
-  get #projectRoster() { return this.#dep("projectRoster", () => projectRosterOf(this.#host, { record: this.#record, membership: this.#membership })); }
+  get #projectRoster() { const d = this.#deps; if (d.projectRoster === undefined) d.projectRoster = projectRosterOf(this.#host, { record: this.#record, membership: this.#membership }); return d.projectRoster; }
   /* T51's fix round (R46, R48): who owes an endorsement and which expertise awaits confirmation are member-roster's (its R77, R78),
      read through the one membership instance, which delegates both: it is the roster credentials told the copy is claimed, so the
      founder is among the administrators (a second `membersOf` instance is never told, and drops her). */
-  get #memberRoster() { return this.#dep("memberRoster", () => this.#membership); }
+  get #memberRoster() { const d = this.#deps; if (d.memberRoster === undefined) d.memberRoster = this.#membership; return d.memberRoster; }
   /* R38: the read instance-setup registers at start (its R62), or null while none is. */
-  #placeArrivals = null;
+  /** @type {PlaceArrivalsRead | null} */ #placeArrivals = null;
   /* R43: this read's clock, the group's zone and the current local day in it, held for the length of one `feedItems` call, so a
      date inside a sentence is read in the zone the group keeps (civil-time) and names its year only when it is not this one. */
-  #nowMs = Date.now(); #zoneMemo = undefined; #todayMemo = undefined;
+  /** @type {number} */ #nowMs = Date.now();
+  /** @type {string | null | undefined} */ #zoneMemo = undefined;
+  /** @type {string | null | undefined} */ #todayMemo = undefined;
   /* R49: what this one read has already asked, cleared with it, so a kind of fact is asked once for all the items that name it. */
-  #memo = null;
+  /** @type {ReadMemo | null} */ #memo = null;
+  /** What this read has asked, held only while a `feedItems` call holds it.
+   *  @returns {ReadMemo} */
+  get #held() { if (!this.#memo) throw new TypeError("a read's memo is held only inside feedItems"); return this.#memo; }
+  /** @returns {ReadMemo} */
   #fresh() {
     return { titles: new Map(), cases: new Map(), owners: new Map(), seen: new Map(), names: new Map(), caseProject: new Map(), scopes: new Map(),
              authors: new Map(), captured: new Map(), lead: { homes: new Map(), facts: new Map() }, homes: new Map(), options: new Map(), shared: null };
   }
   /** The ids of `ids` that are strings, once each, that `held` has not answered yet. */
-  static #missing(held, ids) { return [...new Set((ids || []).filter((x) => typeof x === "string" && x))].filter((x) => !held.has(x)); }
+  /** @param {{has: (id: string) => boolean}} held @param {readonly unknown[] | null | undefined} ids @returns {string[]} */
+  static #missing(held, ids) { return [...new Set((ids || []).filter(/** @returns {x is string} */ (x) => typeof x === "string" && x !== ""))].filter((x) => !held.has(x)); }
   /** The group's zone, asked of publish-schedule once per read and only when a sentence needs a date or a time. */
+  /** @returns {string | null} */
   #zoneNow() { if (this.#zoneMemo === undefined) this.#zoneMemo = this.#groupZone(); return this.#zoneMemo; }
+  /** @returns {string | null} */
   #todayNow() { if (this.#todayMemo === undefined) this.#todayMemo = this.#todayIn(this.#zoneNow()); return this.#todayMemo; }
 
+  /** @param {string} q @param {...unknown} a the bound values @returns {Row[]} */
   #rows(q, ...a) { return [...this.sql.exec(q, ...a)]; }
-  #one(q, ...a) { const r = this.#rows(q, ...a); return r.length ? r[0] : null; }
+  /** @param {string} q @param {...unknown} a the bound values @returns {Row | null} */
+  #one(q, ...a) { const r = this.#rows(q, ...a); return r[0] ?? null; }
 
   /* ------------------------------------------------------------------ the viewer gate (membership R43, R80)
      membership offers the ONE predicate (`viewerPredicate`) and the one-id answer (`inSight`), so this module compiles
      its own gate from the predicate, as queue did. A machine credential (`scope: member`) is not filtered; an absent or
      unrecognised viewer compiles to DENY. */
+  /** @param {string} col @param {unknown} viewer @returns {{sql: string, args: unknown[]}} */
   #bundleGate(col, viewer) {
     if (typeof col !== "string" || !/^[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*$/.test(col))
       throw new Error(`REFUSED: the D-15 bundle gate needs a QUALIFIED column (got ${col}). `
@@ -187,11 +366,15 @@ export class QueueProducers {
   /** The same question of ONE id, memoised per read: the id when the viewer sees it (membership R80), else null. `seen.prefetch(ids)`
    *  (R49) asks it of every id the feed is about to name, by one statement over `membership.viewerGate` (what `inSight` asks of
    *  one id), so a loop over items reads no row for each. */
+  /** @param {unknown} viewer @returns {Redactor} */
   #bundleRedactor(viewer) {
     const gate = viewerPredicate(viewer);
-    if (gate.scope === "member") return Object.assign((id) => id ?? null, { prefetch: () => {} });
-    if (gate.scope === "DENY") return Object.assign((id) => (id ? null : id ?? null), { prefetch: () => {} });
-    const memo = this.#memo.seen;
+    /** @type {(ids: readonly unknown[]) => void} */
+    const none = () => {};
+    if (gate.scope === "member") return Object.assign(/** @param {string | null | undefined} id */ (id) => id ?? null, { prefetch: none });
+    if (gate.scope === "DENY") return Object.assign(/** @param {string | null | undefined} id */ (id) => (id ? null : id ?? null), { prefetch: none });
+    const memo = this.#held.seen;
+    /** @param {readonly unknown[]} ids */
     const prefetch = (ids) => {
       const todo = QueueProducers.#missing(memo, ids);
       if (!todo.length) return;
@@ -200,7 +383,7 @@ export class QueueProducers {
                                       JSON.stringify(todo), ...g.args).map((r) => r.id));
       for (const id of todo) memo.set(id, sees.has(id));
     };
-    return Object.assign((id) => {
+    return Object.assign(/** @param {string | null | undefined} id */ (id) => {
       if (!id) return id ?? null;
       if (!memo.has(id)) prefetch([id]);
       return memo.get(id) ? id : null;
@@ -209,32 +392,38 @@ export class QueueProducers {
 
   /* ------------------------------------------------------------------ the providers' services, by the names the moved
      code already used (connections R22; basis-versions R22, R37; membership R64, R86) */
-  #projectsDrawingOn(...a) { return this.#basisVersions.projectsDrawingOn(...a); }
-  #conclusionOf(...a) { return this.#basisVersions.conclusionOf(...a); }
-  #conclusionRecordOf(...a) { return this.#basisVersions.conclusionRecordOf(...a); }
-  #isAdminMember(...a) { return this.#membership.isAdministrator(...a); }
-  #activeAdmins(...a) { return this.#membership.activeAdmins(...a); }
+  /** @param {unknown} inquiryId @param {unknown} viewer */
+  #projectsDrawingOn(inquiryId, viewer) { return this.#basisVersions.projectsDrawingOn(inquiryId, viewer); }
+  /** @param {unknown} projectId @param {unknown} inquiryId @param {unknown} viewer */
+  #conclusionOf(projectId, inquiryId, viewer) { return this.#basisVersions.conclusionOf(projectId, inquiryId, viewer); }
+  /** @param {unknown} projectId @param {unknown} inquiryId @param {unknown} viewer */
+  #conclusionRecordOf(projectId, inquiryId, viewer) { return this.#basisVersions.conclusionRecordOf(projectId, inquiryId, viewer); }
+  /** @param {unknown} memberId */
+  #isAdminMember(memberId) { return this.#membership.isAdministrator(memberId); }
+  #activeAdmins() { return this.#membership.activeAdmins(); }
 
   /* ------------------------------------------------------------------ the words' facts (R43) */
   /** R49: the titles of `ids`, every one not yet held read by one statement (`bundles` is record-core's stated read contract). */
+  /** @param {readonly unknown[]} ids @returns {Map<string, string | null>} */
   #titlesOf(ids) {
-    const held = this.#memo.titles;
+    const held = this.#held.titles;
     const todo = QueueProducers.#missing(held, ids);
     if (!todo.length) return held;
     const found = new Map(this.#rows(`SELECT bundle_id, title FROM bundles WHERE bundle_id IN (SELECT value FROM json_each(?))`,
                                       JSON.stringify(todo)).map((r) => [r.bundle_id, r.title]));
-    for (const id of todo) held.set(id, typeof found.get(id) === "string" && found.get(id) ? found.get(id) : null);
+    for (const id of todo) { const t = found.get(id); held.set(id, typeof t === "string" && t ? t : null); }
     return held;
   }
-  /** An id's title, or null when it names no titled bundle. */
+  /** An id's title, or null when it names no titled bundle. @param {unknown} id @returns {string | null} */
   #titleOf(id) {
     if (typeof id !== "string" || !id) return null;
     return this.#titlesOf([id]).get(id) ?? null;
   }
   /** R43: the scope of each of `ids` that is a published case, from publication's `published_cases` (its R40, a stated read
    *  contract): the newest edition that states one; null for an id that is no case or states none. One statement for all not yet held. */
+  /** @param {readonly unknown[]} ids @returns {Map<string, SqlValue>} */
   #scopesOf(ids) {
-    const held = this.#memo.scopes;
+    const held = this.#held.scopes;
     const todo = QueueProducers.#missing(held, ids);
     if (todo.length) {
       const found = this.#one(`SELECT 1 AS x FROM sqlite_master WHERE type='table' AND name='published_cases'`)
@@ -242,34 +431,38 @@ export class QueueProducers {
                               AND p.scope IS NOT NULL AND p.scope <> ''
                               AND p.edition = (SELECT MAX(q.edition) FROM published_cases q WHERE q.case_id = p.case_id AND q.scope IS NOT NULL AND q.scope <> '')`,
                               JSON.stringify(todo)).map((r) => [r.case_id, r.scope]))
-        : new Map();
+        : new Map(/** @type {[SqlValue, SqlValue][]} */ ([]));
       for (const id of todo) held.set(id, found.get(id) ?? null);
     }
     return held;
   }
-  /** What a sentence calls a holder: a bundle by its title, a published case by its scope (its reading name), else its id (R43). */
+  /** What a sentence calls a holder: a bundle by its title, a published case by its scope (its reading name), else its id (R43).
+   *  @param {unknown} id @returns {string} */
   #nameOf(id) {
     const title = this.#titleOf(id);
     if (title) return title;
-    if (typeof id === "string" && id) { const scope = this.#scopesOf([id]).get(id); if (scope) return scope; }
+    if (typeof id === "string" && id) { const scope = this.#scopesOf([id]).get(id); if (scope) return /** @type {string} published_cases' scope column is text */ (scope); }
     return id === undefined || id === null ? "" : String(id);
   }
   /** What a sentence calls a member (C94): her handle; the founder by the handle she holds, else `member.founder.unnamed`'s word
    *  (DEC-230), never `admin`; any other member with no handle by her id, as R46 states (the word list holds no key for a member
    *  who has none: named in the job's QUESTION). */
+  /** @param {unknown} id @returns {string} */
   #memberName(id) {
     if (typeof id !== "string" || !id) return "";
-    if (!this.#memo.names.has(id)) {
+    const names = this.#held.names;
+    if (!names.has(id)) {
       let facts = null, founder = null;
       try { facts = this.#membership.memberFacts(id); } catch { facts = null; }
       if (id === ROOT_ADMIN) { try { founder = this.#membership.founderHandle(); } catch { founder = null; } }
       const handle = facts && typeof facts.handle === "string" && facts.handle ? facts.handle : typeof founder === "string" && founder ? founder : null;
-      this.#memo.names.set(id, handle ?? (id === ROOT_ADMIN ? word("member.founder.unnamed") : id));
+      names.set(id, handle ?? (id === ROOT_ADMIN ? word("member.founder.unnamed") : id));
     }
-    return this.#memo.names.get(id);
+    return names.get(id) ?? id;
   }
   /** B7 (K4245): a name the roster answers as a member's handle, or null when it is an id (the member holds no handle): held
    *  by a member's row or by the founder. The fill `fills.who` carries it; the sentence keeps the name either way. */
+  /** @param {unknown} name @returns {string | null} */
   #heldHandle(name) {
     if (typeof name !== "string" || !name) return null;
     try {
@@ -278,6 +471,7 @@ export class QueueProducers {
     } catch { return null; }
   }
   /** The group's time zone as publish-schedule R1 carries it (its `groupZone`), or null when none is held. */
+  /** @returns {string | null} */
   #groupZone() {
     try {
       const ps = this.#publishSchedule;
@@ -286,22 +480,26 @@ export class QueueProducers {
     } catch { return null; }
   }
   /** The current local day in `zone` (the UTC day when none is held; a sentence's, never an age's or a comparison's, R36). */
+  /** @param {string | null} zone @returns {string | null} */
   #todayIn(zone) { return localDayOf(new Date(this.#nowMs).toISOString().replace(/\.\d{3}Z$/, "Z"), zone); }
   /** A date a provider states (a day, or an instant) as the sentence names it, in the group's zone; empty when it is neither. */
+  /** @param {string | null | undefined} value @returns {string} */
   #dayWord(value) {
     const day = localDayOf(value, this.#zoneNow());
     return day ? dayText(day, this.#todayNow()) : "";
   }
   /** `queue.source.untitled`'s `{date}`: the local day of the earliest retrieval of the captures registered under a bundle,
    *  from provenance's register and receipts (R11's stated read contract, its R48); empty when none can be read. */
+  /** @param {string} bundleId @returns {string} */
   #capturedDay(bundleId) {
-    const held = this.#memo.captured;
+    const held = this.#held.captured;
     if (!held.has(bundleId)) this.#prefetchCaptured([bundleId]);
     return held.get(bundleId) ?? "";
   }
   /** R49: the capture days of `ids` at once, one statement; none readable (a store without the tables) leaves each empty. */
+  /** @param {readonly unknown[]} ids */
   #prefetchCaptured(ids) {
-    const held = this.#memo.captured;
+    const held = this.#held.captured;
     const todo = QueueProducers.#missing(held, ids);
     if (!todo.length) return;
     try {
@@ -315,31 +513,38 @@ export class QueueProducers {
 
   /** R45: the list a provider's answer states under `key`, or a `FeedFail` naming why it gave none, with `read` the provider read
    *  (`<module>.<read>`) and the provider's own code when it gave one (R50). */
-  static #answered(r, key, read = null) {
-    if (r && typeof r === "object" && !Array.isArray(r) && r.ok !== false && r.state !== "undetermined" && Array.isArray(r[key])) return r[key];
-    throw new FeedFail(r && typeof r === "object" && (r.state === "undetermined" || r.undetermined === true) ? "undetermined" : "refused", read, codeOf(r));
+  /** @template E @param {unknown} r the provider's answer @param {readonly E[] | null | undefined} list what it states under its
+   *  list's key (`r?.<key>`), read by the caller @param {string | null} [read] @returns {readonly E[]} */
+  static #answered(r, list, read = null) {
+    const f = isFields(r) && !Array.isArray(r) ? r : null;
+    if (f && f.ok !== false && f.state !== "undetermined" && Array.isArray(list)) return list;
+    throw new FeedFail(f && (f.state === "undetermined" || f.undetermined === true) ? "undetermined" : "refused", read, codeOf(r));
   }
-  /** R50: a provider read that threw is named by its read. */
+  /** R50: a provider read that threw is named by its read. @template T @param {string} read @param {() => T} fn @returns {T} */
   static #via(read, fn) {
     try { return fn(); } catch (e) { throw e instanceof FeedFail ? e : new FeedFail("threw", read); }
   }
 
   /* queue's R7 walk and R12 options, as this read was handed them (R8), asked once for each distinct set of subjects (R49): the
      same set is answered again from what was answered, a copy of it, so an item never shares an object with another. */
+  /** @param {string[] | null | undefined} subjectIds @returns {HomeSet} */
   #homesOf(subjectIds) {
     if (!this.#homesFn) return { ...UNGROUPED };
-    const ids = subjectIds || [], key = JSON.stringify(ids);
-    if (this.#memo.homes.has(key)) return structuredClone(this.#memo.homes.get(key));
+    const ids = subjectIds || [], key = JSON.stringify(ids), homes = this.#held.homes;
+    const had = homes.get(key);
+    if (had !== undefined) return structuredClone(had);
     const answer = this.#homesFn(ids);
-    try { this.#memo.homes.set(key, structuredClone(answer)); } catch { /* an answer that cannot be copied is asked again */ }
+    try { homes.set(key, structuredClone(answer)); } catch { /* an answer that cannot be copied is asked again */ }
     return answer;
   }
+  /** @param {string[] | null | undefined} subjectIds @returns {ItemOption[]} */
   #optionsOf(subjectIds) {
     if (!this.#optionsFn) return [];
-    const ids = subjectIds || [], key = JSON.stringify(ids);
-    if (this.#memo.options.has(key)) return structuredClone(this.#memo.options.get(key));
+    const ids = subjectIds || [], key = JSON.stringify(ids), options = this.#held.options;
+    const had = options.get(key);
+    if (had !== undefined) return structuredClone(had);
     const answer = this.#optionsFn(ids) || [];
-    try { this.#memo.options.set(key, structuredClone(answer)); } catch { /* an answer that cannot be copied is asked again */ }
+    try { options.set(key, structuredClone(answer)); } catch { /* an answer that cannot be copied is asked again */ }
     return answer;
   }
 
@@ -357,14 +562,18 @@ export class QueueProducers {
   static QUEUE_PAGES = 20;
 
   /** A provider's paged read followed by its cursor, at most QUEUE_PAGES pages; `truncated` when it was cut. */
+  /** @template E @param {(after: string | null) => PagedAnswer<E> | null | undefined} read @param {string | null} [name]
+   *  @returns {{items: E[], truncated: boolean}} */
   #pages(read, name = null) {
+    /** @type {E[]} */
     const items = [];
+    /** @type {string | null} */
     let after = null, cut = false;
     for (let page = 0; ; page += 1) {
       if (page === QueueProducers.QUEUE_PAGES) { cut = true; break; }
       const r = read(after);
-      items.push(...QueueProducers.#answered(r, "items", name));
-      if (!r.truncated || !r.cursor) break;
+      items.push(...QueueProducers.#answered(r, r?.items, name));
+      if (!r || !r.truncated || !r.cursor) break;
       after = r.cursor;
     }
     return { items, truncated: cut };
@@ -380,6 +589,7 @@ export class QueueProducers {
    * shared question no team could be read for (D-266); and `dispositions`, the proposals feed's recorded decisions,
    * from the same `proposalsFeed` read the FINDINGs came from, so R2 and queue R15 cannot disagree; and `action`,
    * action-producers' own facts (its R13: each of its producers' bound and cut, and any provider that failed). */
+  /** @param {FeedArgs} [args] @returns {FeedAnswer} */
   feedItems({ member = null, viewer = null, now = null, identity = null, homesOf = null, optionsOf = null } = {}) {
     void identity;        // queue's options are closed over it already (its R12); named here as R8 names it
     const me = typeof member === "string" && member.trim() ? member.trim() : null;
@@ -391,13 +601,20 @@ export class QueueProducers {
     this.#todayMemo = undefined;
     this.#memo = this.#fresh();
     try {
+      /** @type {QueueItem[]} */
       const items = [];
       /* R45: every producer is a feed read on its own. One whose read throws, or whose provider answers a refusal or
          `undetermined` instead of its list, contributes no item and is named in `facts.failed`; the others stand. A feed with
          no provider composed at this host is neither failed nor answered: it is named in `facts.absent`. */
-      const failed = [], absent = [], ms = {};
+      /** @type {FailedFeed[]} */
+      const failed = [];
+      /** @type {FeedId[]} */
+      const absent = [];
+      /** @type {{[feed: string]: number}} */
+      const ms = {};
       /* R50: a feed that could not be read names, beside its reason, the provider read and its code when they are known; R51: and
          every feed read, a feed that threw included, says in `facts.ms` what it cost. */
+      /** @template T @param {FeedId} id @param {() => T} read @returns {T | null} */
       const feed = (id, read) => {
         const t0 = performance.now();
         try { return read(); }
@@ -407,14 +624,20 @@ export class QueueProducers {
           return null;
         } finally { ms[id] = Math.max(0, Math.round(performance.now() - t0)); }
       };
+      /** @param {readonly QueueItem[] | null} list */
       const add = (list) => { if (Array.isArray(list)) items.push(...list); };
       /* OBLIGATION · R1: the bias debts. */
       add(feed("bias-debts", () => this.#obligationsBiasDebt(viewer, me, at)));
       /* FINDING · R2: the proposals feed, read ONCE (its dispositions are published from this same read). */
+      /** @type {FeedDecision[]} */
       let dispositions = [];
       add(feed("proposals", () => {
         const read = this.#progressions.proposalsFeed(at);
-        if (!read || typeof read !== "object" || read.ok === false || read.state === "undetermined") throw new FeedFail(read && read.state === "undetermined" ? "undetermined" : "refused", "progressions.proposalsFeed", codeOf(read));
+        /* the answer as read, checked for a refusal its stated kind does not name */
+        /** @type {unknown} */
+        const raw = read;
+        const f = isFields(raw) ? raw : null;
+        if (!f || f.ok === false || f.state === "undetermined") throw new FeedFail(f && f.state === "undetermined" ? "undetermined" : "refused", "progressions.proposalsFeed", codeOf(read));
         const findingSeen = this.#bundleGate("pi.bundle_id", viewer);
         /* R49: the bundles behind every instance the feed names, read at once by one statement (the keys and entities named, then
            the pairs asked), not by one for each instance each time it is asked */
@@ -442,6 +665,7 @@ export class QueueProducers {
         return found;
       }));
       /* FINDING · R2: the three shared-inquiry kinds (stance, new reading, concluded elsewhere). */
+      /** @type {{count: number, inquiries: JsonList}} */
       let unattributed = { count: 0, inquiries: [] };
       add(feed("shared-inquiries", () => {
         const stance = this.#findingsStanceDiverged(viewer, at);
@@ -455,6 +679,7 @@ export class QueueProducers {
       add(feed("leads", () => this.#findingsOutOfInquiryLead(viewer, at)));
       add(feed("exports", () => this.#findingsExportPerformed(me, viewer, at)));
       add(feed("references", () => this.#findingsNewerCapture(viewer, at)));
+      /** @type {ProjectBound} */
       let gapFacts = { bound: QueueProducers.QUEUE_OBJECTIVE_GAP_PROJECTS, truncated: false };
       add(feed("objectives", () => {
         const gaps = this.#findingsObjectiveGap(me, viewer, at);
@@ -472,6 +697,7 @@ export class QueueProducers {
         return machinery.items;
       }));
       /* N345 · R4–R7: the contradictions. */
+      /** @type {ProjectBound} */
       let contradictionFacts = { bound: QueueProducers.QUEUE_CONTRADICTION_PROJECTS, truncated: false };
       add(feed("contradictions", () => {
         const scope = this.#contradictionProjects(me, viewer);
@@ -486,10 +712,11 @@ export class QueueProducers {
       add(feed("signing-keys", () => this.#obligationsSignerSelfRegistered(me, viewer, at)));
       /* The Action layer (T45; K2781 (1)): its to-dos are action-producers' (its R1–R12, was this module's R15–R21, R29),
          answered as machinery-producers' are, through the same walk and options this read was handed. */
+      /** @type {JsonRecord} */
       let actionFacts = {};
       add(feed("action", () => {
-        const action = this.#actionProducers.actionItems({ member: me, viewer, now: at, homesOf: this.#homesFn ? (x) => this.#homesOf(x) : undefined,
-                                                           optionsOf: this.#optionsFn ? (x) => this.#optionsOf(x) : undefined });
+        const action = unstated(this.#actionProducers.actionItems({ member: me, viewer, now: at, homesOf: this.#homesFn ? (x) => this.#homesOf(x) : undefined,
+                                                                    optionsOf: this.#optionsFn ? (x) => this.#optionsOf(x) : undefined }));
         if (!action || !Array.isArray(action.items)) throw new FeedFail("refused", "action-producers.actionItems");
         actionFacts = action.facts && typeof action.facts === "object" ? action.facts : {};
         if (Array.isArray(actionFacts.failed) && actionFacts.failed.length) failed.push({ feed: "action", reason: "partial" });
@@ -551,27 +778,35 @@ export class QueueProducers {
    *  one stands at every read, and its basis names every status and fact it stands for); any other item equal to an earlier one in
    *  everything but its id (class, kind, subject, summary, detail and basis) is that item again. Two matters, however alike their words,
    *  are two items: a different subject, or a different basis, is a different matter. */
+  /** @param {readonly QueueItem[]} items @returns {QueueItem[]} */
   static #onePerMatter(items) {
+    /** @param {QueueItem} it @returns {string} */
     const matterOf = (it) => {
       if (it && it.kind === "local-fact-due" && it.subject && typeof it.subject.id === "string" && it.subject.id) return `fact::${it.subject.id}`;
       try { const { id, ...rest } = it; void id; return `same::${canonicalJson([rest.class, rest.kind, rest.subject ?? null, rest.summary ?? null, rest.detail ?? null, rest.basis ?? null])}`; }
       catch { return `id::${it && it.id}`; }
     };
-    const groups = new Map(), order = [];
+    /** @type {Map<string, QueueItem[]>} */
+    const groups = new Map();
+    /** @type {string[]} */
+    const order = [];
     for (const it of items) {
       if (!it || typeof it !== "object") continue;
       const key = matterOf(it);
-      if (!groups.has(key)) { groups.set(key, []); order.push(key); }
-      groups.get(key).push(it);
+      let group = groups.get(key);
+      if (!group) { group = []; groups.set(key, group); order.push(key); }
+      group.push(it);
     }
+    /** @type {QueueItem[]} */
     const out = [];
     for (const key of order) {
-      const g = groups.get(key);
+      const g = groups.get(key) ?? [];
       const seenId = new Set(), unique = g.filter((x) => (seenId.has(x.id) ? false : (seenId.add(x.id), true)));
       const chosen = unique.reduce((a, b) => (String(b.id) < String(a.id) ? b : a));
       if (key.startsWith("fact::")) {
         const basis = chosen.basis && typeof chosen.basis === "object" ? chosen.basis : {};
-        const uniq = (xs) => [...new Set(xs.filter((x) => typeof x === "string" && x))].sort();
+        /** @param {readonly (JsonValue | undefined)[]} xs @returns {string[]} */
+        const uniq = (xs) => [...new Set(xs.filter(/** @returns {x is string} */ (x) => typeof x === "string" && x !== ""))].sort();
         out.push({ ...chosen, basis: { ...basis, statuses: uniq(unique.map((x) => x.basis && x.basis.status)),
                                        paths: uniq(unique.map((x) => x.basis && x.basis.path)) } });
       } else out.push(chosen);
@@ -609,19 +844,27 @@ export class QueueProducers {
    *  under, so with no row there is no bundle to ask about and the honest answer
    *  is that this producer could not determine it — which is a different fact
    *  from "it is in no case", and the two must never be published as one word. */
+  /** What the lead's basis absence answers (its `basis_entry`): undetermined, with why, where no bundle can be asked about; else
+   *  the bundle the capture is registered under, its state, and the legs counted in each basis projection.
+   *  @typedef {{state: "undetermined", reason: "no_capture_sha" | "unregistered_capture", bundle_id: null, bundle_state: null,
+   *   basis_legs: null, version_legs: null, detail: string}
+   *  | {state: "absent" | "present", reason: "not_made_part_of_the_case" | "carried_by_a_reading", bundle_id: string,
+   *   bundle_state: string | null, basis_legs: number, version_legs: number, detail: string}} LeadBasisEntry */
+  /** @param {unknown} captureSha @returns {LeadBasisEntry} */
   #leadBasisAbsence(captureSha) {
     const sha = typeof captureSha === "string" ? captureSha.trim() : "";
     if (!sha)
       return { state: "undetermined", reason: "no_capture_sha", bundle_id: null, bundle_state: null,
                basis_legs: null, version_legs: null,
                detail: localize("queue-producers.index.the_request_records_no_capture", "the request records no capture digest, so there is no document to ask about. That this producer could not look is a different fact from the document being part of nothing, and it is reported as the first rather than the second.") };
-    const home = this.#memo.lead.homes.has(sha) ? this.#memo.lead.homes.get(sha) : this.#provenance.homeOf(sha);
+    const home = this.#held.lead.homes.has(sha) ? this.#held.lead.homes.get(sha) : this.#provenance.homeOf(sha);
     const reg = home ? { bundle_id: home.bundleId } : null;
     if (!reg)
       return { state: "undetermined", reason: "unregistered_capture", bundle_id: null, bundle_state: null,
                basis_legs: null, version_legs: null,
                detail: localize("queue-producers.index.no_register_entry_answers_to", "no register entry answers to this capture, so the bytes are not attached to a document this store can name and there is nothing whose place in a case could be asked. Undetermined, and STATED (D-9/D-45's unbacked-register shape).") };
-    const held = this.#leadFacts([reg.bundle_id]).get(reg.bundle_id);
+    const held = /** @type {{state: string | undefined, legs: number, vlegs: number}} the facts `#leadFacts` holds for every bundle it
+                    is asked about, as its statements read them */ (this.#leadFacts([reg.bundle_id]).get(reg.bundle_id));
     const b = held.state === undefined ? null : { current_state: held.state };
     const legs = held.legs;
     const vlegs = held.vlegs;
@@ -640,16 +883,20 @@ export class QueueProducers {
 
   /** R49: what the leads' basis absence asks of each bundle the captures are registered under (its state, and how many legs of the
    *  inquiries' bases and of the proposed readings point at it), every bundle not yet held read at once by three statements. */
+  /** @param {readonly unknown[]} bundleIds @returns {Map<string, LeadFacts>} */
   #leadFacts(bundleIds) {
-    const held = this.#memo.lead.facts;
+    const held = this.#held.lead.facts;
     const todo = QueueProducers.#missing(held, bundleIds);
     if (todo.length) {
       const json = JSON.stringify(todo);
-      const states = new Map(this.#rows(`SELECT bundle_id, current_state FROM bundles WHERE bundle_id IN (SELECT value FROM json_each(?))`, json)
+      const states = new Map(/** @type {{bundle_id: string, current_state: string}[]} the columns this statement reads */
+        (this.#rows(`SELECT bundle_id, current_state FROM bundles WHERE bundle_id IN (SELECT value FROM json_each(?))`, json))
         .map((r) => [r.bundle_id, r.current_state]));
-      const legs = new Map(this.#rows(`SELECT target_id, COUNT(*) AS n FROM inquiry_basis WHERE target_id IN (SELECT value FROM json_each(?)) GROUP BY target_id`, json)
+      const legs = new Map(/** @type {{target_id: string, n: number}[]} the columns this statement reads */
+        (this.#rows(`SELECT target_id, COUNT(*) AS n FROM inquiry_basis WHERE target_id IN (SELECT value FROM json_each(?)) GROUP BY target_id`, json))
         .map((r) => [r.target_id, r.n]));
-      const vlegs = new Map(this.#rows(`SELECT target_id, COUNT(*) AS n FROM inquiry_basis_version_legs WHERE target_id IN (SELECT value FROM json_each(?)) GROUP BY target_id`, json)
+      const vlegs = new Map(/** @type {{target_id: string, n: number}[]} the columns this statement reads */
+        (this.#rows(`SELECT target_id, COUNT(*) AS n FROM inquiry_basis_version_legs WHERE target_id IN (SELECT value FROM json_each(?)) GROUP BY target_id`, json))
         .map((r) => [r.target_id, r.n]));
       for (const id of todo) held.set(id, { state: states.has(id) ? states.get(id) : undefined, legs: legs.get(id) ?? 0, vlegs: vlegs.get(id) ?? 0 });
     }
@@ -704,19 +951,23 @@ export class QueueProducers {
    *  lead a member can act on: the point of D-213's answer is that the DOCUMENT
    *  IS IN THE STORE, and announcing one before the bytes arrive would offer a
    *  member acts over something that may still be refused at the drain. */
+  /** @param {unknown} viewer @param {number} now @returns {QueueItem[]} */
   #findingsOutOfInquiryLead(viewer, now) {
+    /** @type {QueueItem[]} */
     const out = [];
     const seen = this.#bundleRedactor(viewer);
-    const requests = QueueProducers.#answered(this.#captureRequests.leads({ viewer }), "requests", "capture-requests.leads");
+    const leads = this.#captureRequests.leads({ viewer });
+    const requests = QueueProducers.#answered(leads, leads?.requests, "capture-requests.leads");
     /* R49: the sight and titles of the questions the leads name, read at once */
     seen.prefetch(requests.map((r) => r && r.target)); this.#titlesOf(requests.flatMap((r) => (r ? [r.target, r.lead_inquiry] : [])));
     /* and where each capture is registered, and what points at those bundles (R49): the register read for each capture, the legs at once */
+    /** @type {string[]} */
     const registered = [];
     for (const r of requests) {
       const sha = r && r.attribution && r.attribution.ok && typeof r.capture_sha === "string" ? r.capture_sha.trim() : "";
-      if (!sha || this.#memo.lead.homes.has(sha)) continue;
+      if (!sha || this.#held.lead.homes.has(sha)) continue;
       const home = this.#provenance.homeOf(sha);
-      this.#memo.lead.homes.set(sha, home);
+      this.#held.lead.homes.set(sha, home);
       if (home) registered.push(home.bundleId);
     }
     this.#leadFacts(registered);
@@ -733,13 +984,15 @@ export class QueueProducers {
          unreachable CODE costs its family the floor that proves codes fire. */
       if (!attribution.ok) continue;
       const basisEntry = this.#leadBasisAbsence(r.capture_sha);
-      const capturedMs = Date.parse(r.captured_at);
+      /* the stamp as the row states it: an absent one parses to no instant, as it did read directly */
+      const capturedAt = r.captured_at;
+      const capturedMs = Date.parse(capturedAt ?? "");
       out.push({
         id: `FINDING::out-of-inquiry-lead::${r.request}`,
         class: "FINDING",
         kind: "out-of-inquiry-lead",
         /* INQUIRY B'S ANCESTORS. The one line this item exists for. */
-        case: this.#homesOf([r.lead_inquiry]),
+        case: this.#homesOf([/** @type {string} `leads` answers only rows that name a lead (capture-requests R26) */ (r.lead_inquiry)]),
         subject: { kind: "capture_request", id: r.request,
                    inquiry: r.lead_inquiry, address: r.address,
                    capture_sha: r.capture_sha ?? null,
@@ -765,8 +1018,9 @@ export class QueueProducers {
           basis_entry: basisEntry,
           detail: localize("queue-producers.index.both_principals_are_named_dec", "BOTH PRINCIPALS ARE NAMED (DEC-27(b), DEC-55.4) and BOTH QUESTIONS ARE NAMED (D-213): the act is the daemon's, performed at the session's request, and the session was working one question when it met evidence for another. The absence of a basis entry is MEASURED and reported on `basis_entry` rather than left to be inferred from an empty field — absence at one level is not evidence of absence at the next, and which one is true is the answer, not a footnote (CLAUDE.md)."),
         },
-        age: Number.isFinite(capturedMs)
-          ? { state: "determined", since: r.captured_at, ms: Math.max(0, now - capturedMs) }
+        /* an absent stamp is no instant (its parse is not finite), so the first test decides nothing the second did not */
+        age: capturedAt !== null && Number.isFinite(capturedMs)
+          ? { state: "determined", since: capturedAt, ms: Math.max(0, now - capturedMs) }
           : { state: "undetermined", reason: "unparseable_captured_at",
               detail: localize("queue-producers.index.the_request_row_carries_a", "the request row carries a completion stamp this producer cannot read as an instant") },
         assignee: null,
@@ -871,6 +1125,7 @@ export class QueueProducers {
    *  confirmation and the per-project frontmatter read still run afterwards in
    *  `#projectsDrawingOn` and can still take the real count back below two, in
    *  which case no item is minted. */
+  /** @param {unknown} viewer @returns {SharedList} */
   #queueSharedInquiryCandidates(viewer) {
     const cap = QueueProducers.QUEUE_SHARED_INQUIRIES_MAX;
     const hid = hiddenBundles(viewer);
@@ -879,13 +1134,12 @@ export class QueueProducers {
        keeps the unfiltered classes measurably unmoved. */
     const where = hid ? ` AND rf.bundle_id NOT IN ${hid.sql} AND rf.target_id NOT IN ${hid.sql}` : "";
     const args = hid ? [...hid.args, ...hid.args] : [];
-    const rows = this.#rows(
+    const rows = /** @type {{target_id: string}[]} the column this statement reads */ (this.#rows(
       `SELECT rf.target_id AS target_id FROM refs rf WHERE rf.kind='cites'${where}
         GROUP BY rf.target_id HAVING COUNT(DISTINCT rf.bundle_id) > 1
-        ORDER BY rf.target_id LIMIT ?`, ...args, cap + 1);
-    const out = rows.slice(0, cap).map((r) => r.target_id);
-    out.truncated = rows.length > cap;
-    out.bound = cap;
+        ORDER BY rf.target_id LIMIT ?`, ...args, cap + 1));
+    /* the list, then whether it cut and its bound, set on it in that order as two assignments did */
+    const out = Object.assign(rows.slice(0, cap).map((r) => r.target_id), { truncated: rows.length > cap, bound: cap });
     return out;
   }
 
@@ -926,26 +1180,32 @@ export class QueueProducers {
    *  ABOUT is named in its own `summary`, `detail` and `subject` — REC-30's
    *  posture is that an item about a bundle a viewer may not see is withheld
    *  WHOLE, and this is where that happens for these two kinds. */
+  /** @param {string} inquiryId @param {unknown} viewer
+   *  @returns {{bundle_id: string, title: string | null, object_type: string} | null} */
   #queueSharedInquiry(inquiryId, viewer) {
     const gate = this.#bundleGate("bx.bundle_id", viewer);
-    return this.#one(
+    return /** @type {{bundle_id: string, title: string | null, object_type: string} | null} the columns this statement reads */ (this.#one(
       `SELECT bx.bundle_id, bx.title, bx.object_type FROM bundles bx
-        WHERE bx.bundle_id=? AND (${gate.sql})`, inquiryId, ...gate.args) || null;
+        WHERE bx.bundle_id=? AND (${gate.sql})`, inquiryId, ...gate.args)) || null;
   }
 
   /** R49: the shared questions, and each one's row and the projects drawing on it, asked ONCE for the three shared-inquiry kinds
    *  of one read (they walk the same questions), not once for each. */
+  /** @param {unknown} viewer @returns {{list: SharedList, byInq: Map<string, SharedQuestion>}} */
   #shared(viewer) {
-    if (!this.#memo.shared) this.#memo.shared = { list: this.#queueSharedInquiryCandidates(viewer), byInq: new Map() };
-    return this.#memo.shared;
+    if (!this.#held.shared) this.#held.shared = { list: this.#queueSharedInquiryCandidates(viewer), byInq: new Map() };
+    return this.#held.shared;
   }
+  /** @param {string} inq @param {unknown} viewer @returns {SharedQuestion} */
   #sharedQuestion(inq, viewer) {
     const byInq = this.#shared(viewer).byInq;
-    if (!byInq.has(inq)) {
-      const q = this.#queueSharedInquiry(inq, viewer);
-      byInq.set(inq, q ? { q, drawing: this.#projectsDrawingOn(inq, viewer) } : { q: null, drawing: null });
-    }
-    return byInq.get(inq);
+    /* every entry is an object, so an absent one is the one not yet asked */
+    const had = byInq.get(inq);
+    if (had !== undefined) return had;
+    const q = this.#queueSharedInquiry(inq, viewer);
+    const asked = q ? { q, drawing: this.#projectsDrawingOn(inq, viewer) } : { q: null, drawing: null };
+    byInq.set(inq, asked);
+    return asked;
   }
 
   /** `stance-changed-here-not-elsewhere` (PL-13 / IS-3) — ONE ITEM PER
@@ -981,7 +1241,9 @@ export class QueueProducers {
    *  to know WHICH reading the other team is on to decide whether the
    *  difference matters, and "2 projects differ" is the shape that reads as
    *  disagreement when it may be one project that simply has not caught up. */
+  /** @param {unknown} viewer @param {number} now @returns {QueueItem[]} */
   #findingsStanceDiverged(viewer, now) {
+    /** @type {QueueItem[]} */
     const out = [];
     const shared = this.#shared(viewer).list;
     for (const inq of shared) {
@@ -991,9 +1253,11 @@ export class QueueProducers {
       const qname = q.title || inq;
       for (const p of drawing) {
         if (!p.current || !p.current.version) continue;
+        /* the stance just tested, held by a const so the test still holds inside the filter below (R19) */
+        const here = p.current;
         const elsewhere = drawing
           .filter((q) => q.id !== p.id
-                      && (!q.current || q.current.version !== p.current.version))
+                      && (!q.current || q.current.version !== here.version))
           .map((q) => ({ project: q.id, title: q.title,
                          version: q.current ? q.current.version : null,
                          at: q.current ? q.current.at : null,
@@ -1049,7 +1313,8 @@ export class QueueProducers {
              clock. A pointer whose date cannot be parsed reports UNDETERMINED
              rather than falling back to now: a stance dated by the reader is a
              fact about the reader. */
-          age: Number.isFinite(movedMs)
+          /* an absent date parses to no instant, so its test decides nothing the parse's did not */
+          age: p.current.at !== null && Number.isFinite(movedMs)
             ? { state: "determined", since: p.current.at, ms: Math.max(0, now - movedMs) }
             : { state: "undetermined", reason: "unparseable_stance_date",
                 detail: localize("queue-producers.index.this_projects_pointer_carries_no", "this project's pointer carries no date this producer can read as an instant, so how long the two teams have stood apart is undetermined and is reported as such rather than measured from this read") },
@@ -1104,7 +1369,10 @@ export class QueueProducers {
    *  HIDDEN VERSIONS ARE INCLUDED AND FLAGGED, NEVER FILTERED (D-214,
    *  DEC-29(b)). Hiding is a display decision one project made; it is not a
    *  reason another project should never learn the reading was proposed. */
+  /** @param {unknown} viewer @param {number} now
+   *  @returns {QueueItem[] & {unattributed: number, unattributed_inquiries: string[]}} the items, carrying D-266's count and its questions */
   #findingsVersionFromAnotherTeam(viewer, now) {
+    /** @type {QueueItem[]} */
     const out = [];
     /* D-266 — THE SILENCE, COUNTED. Not attributed: counted.
      *
@@ -1133,6 +1401,7 @@ export class QueueProducers {
      * stored column of `ai_runs`, which this reader's declared role forbids —
      * so the two are counted together and the answer says they are. */
     let unattributed = 0;
+    /** @type {string[]} */
     const unattributedIn = [];
     const shared = this.#shared(viewer).list;
     for (const inq of shared) {
@@ -1147,7 +1416,8 @@ export class QueueProducers {
          row, so nothing here reaches a member except the number itself. */
       /* basis-versions R8–R9: the question's versions as the viewer may read them, at its largest page. */
       const held = this.#basisVersions.basisVersions({ id: inq, limit: QueueProducers.QUEUE_SHARED_VERSIONS_READ, viewer });
-      const heldVersions = QueueProducers.#answered(held, "versions", "basis-versions.basisVersions");
+      /* a refusal's list is never read (`#answered` refuses on its `ok: false` first), so it is handed none */
+      const heldVersions = QueueProducers.#answered(held, held?.ok === false ? null : held?.versions, "basis-versions.basisVersions");
       {
         const n = heldVersions.filter((v) => !(typeof v.run === "string" && v.run)).length;
         if (n > 0) { unattributed += n; if (!unattributedIn.includes(inq)) unattributedIn.push(inq); }
@@ -1194,7 +1464,8 @@ export class QueueProducers {
         const receiving = drawing.filter((p) => p.id !== src);
         if (receiving.length === 0) continue;
         const homes = this.#homesOf([inq]);
-        const kept = homes.ancestors.filter((a) => a.id !== src);
+        const kept = /** @type {HomeAncestor[]} the homes queue's walk states, which this producer has always read as present */ (homes.ancestors)
+          .filter((a) => a.id !== src);
         const arrivedMs = Date.parse(v.at ?? "");
         const srcRow = from;
         out.push({
@@ -1244,7 +1515,8 @@ export class QueueProducers {
             },
             detail: localize("queue-producers.index.d_216_measured_that_one", "D-216 measured that one question sits beneath several projects and that each reads the whole version set (2026-08-08): after two projects diverged, each still saw every version and every leg of the other's. So this item announces an arrival, not a disclosure — the reading was already readable here, and what was missing was anybody being told it had appeared."),
           },
-          age: Number.isFinite(arrivedMs)
+          /* an absent instant parses to none, so its test decides nothing the parse's did not */
+          age: v.at !== null && Number.isFinite(arrivedMs)
             ? { state: "determined", since: v.at, ms: Math.max(0, now - arrivedMs) }
             : { state: "undetermined", reason: "unparseable_version_date",
                 detail: localize("queue-producers.index.the_version_row_carries_no", "the version row carries no authored instant this producer can read, so how long this reading has been standing unanswered is undetermined") },
@@ -1262,10 +1534,8 @@ export class QueueProducers {
     /* D-266 — CARRIED ON THE ARRAY, the way `#projectsDrawingOn` already
        carries `truncated` and `bound`. The producer's contract is its ITEMS;
        this is a fact ABOUT THE READ that has no item to sit on, precisely
-       because the readings it counts minted none. */
-    out.unattributed = unattributed;
-    out.unattributed_inquiries = unattributedIn;
-    return out;
+       because the readings it counts minted none. Set on the array in that order, as two assignments did. */
+    return Object.assign(out, { unattributed, unattributed_inquiries: unattributedIn });
   }
 
   /** `shared-inquiry-concluded-by-another-project` (REC-124 / INVESTIGATIVE-SESSION.md
@@ -1283,8 +1553,10 @@ export class QueueProducers {
    *
    *  FINDING AND NOT CONDITION, for §7's reason: another team having concluded
    *  the question you share is a fact about the world of the work, and one
-   *  member's inbox hygiene must not make it vanish for the team. */
+   *  member's inbox hygiene must not make it vanish for the team.
+   *  @param {string | null} viewer @param {number} now @returns {QueueItem[]} */
   #findingsConcludedElsewhere(viewer, now) {
+    /** @type {QueueItem[]} */
     const out = [];
     const shared = this.#shared(viewer).list;
     for (const inq of shared) {
@@ -1349,7 +1621,8 @@ export class QueueProducers {
             detail: localize("queue-producers.index.a_conclusion_is_the_concluding", "a conclusion is the concluding project's own dated row (§7.1), read through basis-versions' one reader (its R22) for each project drawing on this shared question, and the others' own conclusions beside it. Derived on read: nothing is stored, and nobody else's stance moved."),
           },
           age: Number.isFinite(atMs)
-            ? { state: "determined", since: c.at, ms: Math.max(0, now - atMs) }
+            /* `c.at ?? ""` is `c.at` here: an instant Date.parse reads is never null */
+            ? { state: "determined", since: c.at ?? "", ms: Math.max(0, now - atMs) }
             : { state: "undetermined", reason: "unparseable_conclusion_date",
                 detail: localize("queue-producers.index.the_conclusion_row_carries_no", "the conclusion row carries no authored instant this producer can read") },
           assignee: null,
@@ -1383,19 +1656,23 @@ export class QueueProducers {
    *  leaves by an authored disposition or a member's personal mute; the disposition is scoped to a
    *  project and an export has none, and the personal mute of a finding (D-125) is ruled and not built.
    *  So the notice is bounded to the log's newest `EXPORT_LOG_LIMIT_DEFAULT` rows instead, and the bound
-   *  is published. */
+   *  is published.
+   *  @param {string | null} me @param {string | null} viewer @param {number} now @returns {QueueItem[]} */
   #findingsExportPerformed(me, viewer, now) {
     const admin = me ? this.#isAdminMember(me) : viewer === `${MACHINE_CLASS_PREFIX}admin`;
     if (!admin) return [];
     const cap = EXPORT_LOG_LIMIT_DEFAULT;
     /* The export log is `corpus-export`'s (its R1, R2; K1043), read from its own instance since N483 (K1122). */
     const log = this.#corpusExport.exportLog({ limit: cap });
-    const page = QueueProducers.#answered(log, "exports", "corpus-export.exportLog");
+    const page = QueueProducers.#answered(log,
+      /** @type {{seq: number, at: string, scope: string, bundles: number, files: number, note: string | null, format: string | null}[]}
+       *  the columns `export_log` holds (corpus-export's schema: seq and the counts INTEGER, at and scope TEXT NOT NULL) */ (log?.exports),
+      "corpus-export.exportLog");
     if (page.length === 0) return [];
     const truncated = log.truncated === true;
     const raisedTo = this.#activeAdmins();
     const homes = this.#homesOf([]);
-    return page.map((r) => {
+    return page.map(/** @returns {QueueItem} */ (r) => {
       const atMs = Date.parse(r.at ?? "");
       return {
         id: `FINDING::export-performed::${r.seq}`,
@@ -1448,9 +1725,10 @@ export class QueueProducers {
    * is bounded, the bound stated where a member could otherwise read a short list as a complete one.
    * ====================================================================== */
 
-  /** R49: the rows of `ids` this viewer sees (`null` for one it does not), every one not yet held read by one statement. */
+  /** R49: the rows of `ids` this viewer sees (`null` for one it does not), every one not yet held read by one statement.
+   *  @param {readonly unknown[] | null | undefined} ids @param {unknown} viewer @returns {Map<string, Row | null>} */
   #caseRows(ids, viewer) {
-    const held = this.#memo.cases;
+    const held = this.#held.cases;
     const todo = QueueProducers.#missing(held, ids);
     if (todo.length) {
       const gate = viewerPredicate(viewer);
@@ -1464,21 +1742,24 @@ export class QueueProducers {
   }
 
   /** A home set made of the named cases themselves (each at depth 0, when this viewer sees it and it is a case) and
-   *  every ancestor above them (queue R7): for an item that is ABOUT a case rather than about a document under one. */
+   *  every ancestor above them (queue R7): for an item that is ABOUT a case rather than about a document under one.
+   *  @param {string[] | null | undefined} caseIds @param {unknown} viewer @returns {HomeSet} */
   #homesAt(caseIds, viewer) {
     const up = this.#homesOf(caseIds);
+    /** @type {HomeAncestor[]} */
     const own = [];
     const ids = [...new Set((caseIds || []).filter((x) => typeof x === "string" && x))];
     const rows = this.#caseRows(ids, viewer);
     for (const id of ids) {
-      const row = rows.get(id);
+      const row = /** @type {{bundle_id: string, object_type: string, current_state: string, title: string | null} | null | undefined}
+                     the columns `#caseRows` reads (record-core's `bundles`: all TEXT, NOT NULL but the title) */ (rows.get(id));
       if (!row) continue;
       const ty = normalizeType(row.object_type);
       if (!QueueProducers.QUEUE_CASE_TYPES.includes(ty)) continue;
       const spec = vocabFor(STATES, row.object_type);
       const edges = spec && spec.edges ? spec.edges : null;
       const terminal = edges && Object.prototype.hasOwnProperty.call(edges, row.current_state)
-        ? edges[row.current_state].length === 0 : null;
+        ? edges[row.current_state]?.length === 0 : null; /* `?.` is `.` here: an own state of `edges` holds a list */
       own.push({ id: row.bundle_id, type: ty, title: row.title ?? null, state: row.current_state ?? null, terminal, depth: 0 });
     }
     const ancestors = [...own, ...up.ancestors.filter((a) => !own.some((o) => o.id === a.id))]
@@ -1489,10 +1770,12 @@ export class QueueProducers {
   /** `newer-capture-affects-reference` (N172; reevaluation R14): one FINDING per open notice on a holder this viewer
    *  sees, read through `reevaluation.notices`, which withholds a notice on a hidden holder and blanks what the viewer
    *  may not see of the newer capture. Homed under the holder and its ancestors. Its door is reevaluation's R15
-   *  (`versionadopt`, `versionkeep`), published on its disposition (queue R12). At most one page of notices is read. */
+   *  (`versionadopt`, `versionkeep`), published on its disposition (queue R12). At most one page of notices is read.
+   *  @param {string | null} viewer @param {number} now @returns {QueueItem[]} */
   #findingsNewerCapture(viewer, now) {
     const page = this.#reevaluation.notices({ state: "open", viewer, limit: QueueProducers.QUEUE_NOTICES_MAX });
-    const list = QueueProducers.#answered(page, "notices", "reevaluation.notices");
+    const list = QueueProducers.#answered(page, page?.notices, "reevaluation.notices");
+    /** @type {QueueItem[]} */
     const out = [];
     const seen = this.#bundleRedactor(viewer);
     /* R49: the sight, titles and homes of the targets and holders the notices name, read at once */
@@ -1501,8 +1784,10 @@ export class QueueProducers {
     /* R52 (C69): one item per (holder, target, newer version), standing where the first stood, the least notice id surviving (so the
        same one stands at every read) and its basis naming every notice it stands for. A notice whose newer version the viewer cannot
        see has no version to key on and stays its own matter. */
+    /** @param {import("../reevaluation/index.mjs").NoticeView} n @returns {string} */
     const matterOf = (n) => (n.newer_capture ?? n.newer_bundle)
       ? `${n.holder}\u0000${n.target ?? ""}\u0000${n.newer_capture ?? n.newer_bundle}` : `notice\u0000${n.notice}`;
+    /** @type {Map<string, {first: import("../reevaluation/index.mjs").NoticeView, notices: string[]}>} */
     const standing = new Map();
     for (const n of list) {
       if (!n || typeof n.notice !== "string" || !n.notice) continue;
@@ -1556,37 +1841,49 @@ export class QueueProducers {
 
   /** The projects `objective-gap` asks intent about (N172): those this viewer sees in which the member participates
    *  (joined or leaving; membership R74), or every visible project when there is no member, in id order, at most
-   *  QUEUE_OBJECTIVE_GAP_PROJECTS; `truncated` when a further one qualifies. */
+   *  QUEUE_OBJECTIVE_GAP_PROJECTS; `truncated` when a further one qualifies.
+   *  @param {string | null} me @param {unknown} viewer @returns {ProjectScope} */
   #objectiveGapProjects(me, viewer) {
     return this.#participatingProjects(me, viewer, QueueProducers.QUEUE_OBJECTIVE_GAP_PROJECTS);
   }
 
+  /** R2, R4, R6: the projects a feed asks about, in id order, with the bound it read under and whether a further one qualified.
+   *  @typedef {{projects: string[], bound: number, truncated: boolean}} ProjectScope */
   /** The projects this viewer sees in which the member participates (joined or leaving; membership R74), or every
-   *  visible project when there is no member, in id order, at most `cap`; `truncated` when a further one qualifies. */
+   *  visible project when there is no member, in id order, at most `cap`; `truncated` when a further one qualifies.
+   *  @param {string | null} me @param {unknown} viewer @param {number} cap @returns {ProjectScope} */
   #participatingProjects(me, viewer, cap) {
     /* R49: ONE statement, the member's participations joined to the projects this viewer sees (`project_participants` is
        membership's stated read contract, its R120: what `participation` answers of one project, `joined` or `leaving`), never
        a read of her participation in each project. One past the bound is read, so a further qualifying project is observed. */
     const gate = viewerPredicate(viewer);
-    const rows = me
+    const rows = /** @type {{bundle_id: string}[]} the one column these statements read (`bundles.bundle_id`, TEXT) */ (me
       ? this.#rows(`SELECT b.bundle_id FROM bundles b JOIN project_participants mine ON mine.project_id = b.bundle_id
                      AND mine.member_id = ? AND mine.state IN ('joined', 'leaving')
                      WHERE b.object_type='project' AND (${gate.sql}) ORDER BY b.bundle_id LIMIT ?`, me, ...gate.args, cap + 1)
       : this.#rows(`SELECT b.bundle_id FROM bundles b WHERE b.object_type='project' AND (${gate.sql}) ORDER BY b.bundle_id LIMIT ?`,
-                   ...gate.args, cap + 1);
+                   ...gate.args, cap + 1));
     return { projects: rows.slice(0, cap).map((r) => r.bundle_id), bound: cap, truncated: rows.length > cap };
   }
 
   /** `objective-gap` (N172; intent R6): one FINDING per gap intent answers for each project `#objectiveGapProjects`
-   *  names, homed under its project. A gap is a proposal intent derives on read; it is read here and never restated. */
+   *  names, homed under its project. A gap is a proposal intent derives on read; it is read here and never restated.
+   *  @param {string | null} me @param {string | null} viewer @param {number} now @returns {QueueItem[] & ProjectBound} */
   #findingsObjectiveGap(me, viewer, now) {
     const scope = this.#objectiveGapProjects(me, viewer);
+    /** @type {QueueItem[]} */
     const items = [];
     this.#titlesOf(scope.projects); this.#caseRows(scope.projects, viewer);
     for (const project of scope.projects) {
       const g = this.#intent.gaps({ project, viewer });
-      for (const gap of QueueProducers.#answered(g, "gaps", "intent.gaps")) {
+      /* a refusal states no `gaps`; read through the kind every answer is, so `#answered` names it */
+      /** @type {{readonly ok: boolean, readonly gaps?: readonly import("../intent/index.mjs").Gap[]}} */
+      const listed = g;
+      for (const gap of QueueProducers.#answered(g, listed?.gaps, "intent.gaps")) {
         const b = gap.basis || {};
+        /* the members only one of a basis's two shapes states (the stages missing, or the grades), read where they are absent too */
+        /** @type {{readonly says: string, readonly stages_missing?: readonly string[], readonly grade_reached?: unknown, readonly grade_required?: unknown}} */
+        const stated = b;
         items.push({
           id: `FINDING::objective-gap::${gap.key}`,
           class: "FINDING",
@@ -1597,9 +1894,9 @@ export class QueueProducers {
           ...(b.says
             ? { summary: say("queue.objective-gap.summary", { project: this.#nameOf(project), says: b.says }), summary_key: "queue.objective-gap.summary" }
             : { summary: say("queue.objective-gap.summary.gap", { project: this.#nameOf(project) }), summary_key: "queue.objective-gap.summary.gap" }),
-          ...(Array.isArray(b.stages_missing)
-            ? { detail: say("queue.objective-gap.detail.stages", { stages: b.stages_missing.join(", ") }), detail_key: "queue.objective-gap.detail.stages" }
-            : { detail: say("queue.objective-gap.detail.grade", { reached: b.grade_reached, required: b.grade_required }), detail_key: "queue.objective-gap.detail.grade" }),
+          ...(Array.isArray(stated.stages_missing)
+            ? { detail: say("queue.objective-gap.detail.stages", { stages: stated.stages_missing.join(", ") }), detail_key: "queue.objective-gap.detail.stages" }
+            : { detail: say("queue.objective-gap.detail.grade", { reached: stated.grade_reached, required: stated.grade_required }), detail_key: "queue.objective-gap.detail.grade" }),
           basis: { source: "intent.gaps", key: gap.key, project, progression: b.progression ?? null,
                    entity: b.entity ?? null, grade: gap.grade ?? null, instances: gap.instances ?? [],
                    gap: b, surfaced_by: gap.surfaced_by ?? "machine",
@@ -1612,18 +1909,18 @@ export class QueueProducers {
         });
       }
     }
-    items.bound = scope.bound;
-    items.truncated = scope.truncated;
-    return items;
+    return Object.assign(items, { bound: scope.bound, truncated: scope.truncated });
   }
 
   /** `source-modified` and `source-removed` (N229, N330; monitoring R48): one FINDING per monitored document this viewer
    *  may see whose latest tick flagged `reeval_pending` from its `source_status`, read through `monitoring.flagged`,
    *  which gates by sight inside its read (a hidden document is neither listed nor counted) and bounds it, the bound
-   *  and whether it cut published on each item. Homed under the document's ancestors. */
+   *  and whether it cut published on each item. Homed under the document's ancestors.
+   *  @param {string | null} viewer @param {number} now @returns {QueueItem[]} */
   #findingsSourceFlagged(viewer, now) {
     const page = this.#monitoring.flagged({ viewer });
-    const list = QueueProducers.#answered(page, "items", "monitoring.flagged");
+    const list = QueueProducers.#answered(page, page?.items, "monitoring.flagged");
+    /** @type {QueueItem[]} */
     const out = [];
     /* R49: the flagged documents' titles are read at once, and the capture days of the untitled ones */
     const flagged = list.map((r) => (r && typeof r.bundleId === "string" && r.bundleId ? r.bundleId : null)).filter(Boolean);
@@ -1654,7 +1951,8 @@ export class QueueProducers {
                  bound: { limit: page.limit ?? null, truncated: page.truncated === true },
                  detail: localize("queue-producers.index.monitorings_tick_records_what_it", "monitoring's tick records what it saw and never decides what a change means (its R8): this item is that flag, as monitoring reads it (its R48).") },
         age: Number.isFinite(sinceMs)
-          ? { state: "determined", since: r.since, ms: Math.max(0, now - sinceMs) }
+          /* `r.since ?? ""` is `r.since` here: an instant Date.parse reads is never null */
+          ? { state: "determined", since: r.since ?? "", ms: Math.max(0, now - sinceMs) }
           : { state: "undetermined", reason: "unparseable_since",
               detail: localize("queue-producers.index.the_flag_carries_no_instant", "the flag carries no instant this producer can read") },
         assignee: null,
@@ -1672,12 +1970,14 @@ export class QueueProducers {
   /** D-86: the OBLIGATION items the sweep raised, for `queueFeed`. Synchronous, like every producer there. The
    *  row is gated by `#bundleGate` over the run's `context_id` — the predicate `aiRunRead` compiles for the run
    *  itself, so an item about a run is shown exactly to the readers of that run. A member who is not a recipient
-   *  is skipped unless the producer could name nobody, which is stated on the item. */
+   *  is skipped unless the producer could name nobody, which is stated on the item.
+   *  @param {string | null} viewer @param {string | null} me @param {number} now @returns {QueueItem[]} */
   #obligationsBiasDebt(viewer, me, now) {
     /* N171: bias's `uncleared` (its R43), gated by membership's predicate over the context, newest raised first. */
     const debts = this.#bias.uncleared({ gate: viewerPredicate(viewer), limit: QueueProducers.BIAS_DEBT_QUEUE_MAX });
+    /** @type {QueueItem[]} */
     const items = [];
-    for (const row of QueueProducers.#answered(debts, "debts", "bias.uncleared")) {
+    for (const row of QueueProducers.#answered(debts, debts?.debts, "bias.uncleared")) {
       const named = Array.isArray(row.recipients) ? row.recipients.filter((x) => typeof x === "string") : [];
       if (me && named.length && !named.includes(me)) continue;
       const raisedMs = Date.parse(row.raised);
@@ -1735,23 +2035,28 @@ export class QueueProducers {
 
   /** The projects R4 and R7 ask about: those this viewer sees that the member has joined (joined or leaving,
    *  membership R74), every visible project when there is no member; at most 50 in id order, `truncated` when a
-   *  further one qualifies. The same rule as `objective-gap`'s projects, under R4's own bound. */
+   *  further one qualifies. The same rule as `objective-gap`'s projects, under R4's own bound.
+   *  @param {string | null} me @param {unknown} viewer @returns {ProjectScope} */
   #contradictionProjects(me, viewer) {
     return this.#participatingProjects(me, viewer, QueueProducers.QUEUE_CONTRADICTION_PROJECTS);
   }
 
   /** The bundles a side lives in, as `contradiction` answers a side (its R25, R50): a claim's, a leg's or a stance's
    *  inquiry, a stance's project, and the document a leg's or an extent's content row is in. Each is a subject the
-   *  item is homed from (queue R7, as `#homesAt`: a case side at depth 0 and everything above it). */
+   *  item is homed from (queue R7, as `#homesAt`: a case side at depth 0 and everything above it).
+   *  @param {unknown} side @returns {string[]} */
   static #sideSubjects(side) {
-    if (!side || typeof side !== "object") return [];
+    /* `isFields(v)` is `typeof v === "object"` for a `v` that is truthy */
+    if (!side || !isFields(side)) return [];
     const ids = [side.inquiry, side.kind === "stance" ? side.project : null,
-                 side.source && typeof side.source === "object" ? side.source.bundle : null];
-    return [...new Set(ids.filter((x) => typeof x === "string" && x))];
+                 side.source && isFields(side.source) ? side.source.bundle : null];
+    return [...new Set(ids.filter(/** @returns {x is string} */ (x) => typeof x === "string" && x !== ""))];
   }
 
   /** R4's kinds: a duty open, taken up or explained and not shown; a lead open; a plurality open. Nothing else is an
-   *  item: a dismissed or resolved candidate has left, and `not_shown` is never answered. */
+   *  item: a dismissed or resolved candidate has left, and `not_shown` is never answered.
+   *  @param {string} weight @param {string} state
+   *  @returns {{cls: "OBLIGATION" | "FINDING", kind: "contradiction-duty" | "contradiction-lead" | "contradiction-plurality"} | null} */
   static #contradictionKind(weight, state) {
     if (weight === "duty" && ["open", "taken_up", "explained_not_shown"].includes(state))
       return { cls: "OBLIGATION", kind: "contradiction-duty" };
@@ -1760,33 +2065,64 @@ export class QueueProducers {
     return null;
   }
 
+  /** R4: a candidate as `contradiction.candidatesFor` answers it (its R25, which states no named kind for it): the members this
+   *  module reads, each as contradiction answers it (its `Weight`, `State`, `Shown`, `Resolution`, `Cell`).
+   *  @typedef {{candidate: string, key: string, why: string | null, weight: import("../contradiction/index.mjs").Weight,
+   *   state: import("../contradiction/index.mjs").State, a: import("../contradiction/index.mjs").Shown | null,
+   *   b: import("../contradiction/index.mjs").Shown | null, machine: {label: string, reason: string, run: string, proposed_by: string,
+   *   at: string, origin: string, machine_work: boolean, says: string} | null, resolution: ShownResolution, inquiry: string | null,
+   *   reach: {projects: string[], truncated: boolean} | null, between_projects?: ShownParty[]}} ShownCandidate */
+  /** R4: a candidate's resolution as `candidatesFor` answers it: the contradiction inquiry's, or the members' act's.
+   *  @typedef {{kind: string | null, family: string | null, by: string, inquiry: string,
+   *   resolution: import("../contradiction/index.mjs").Resolution | null}
+   *   | {kind: string | null, family: string, by: string, member: string | undefined, at: string | undefined,
+   *   choice: string | null | undefined, coordinates: string[] | null | undefined, explanation: string | null | undefined,
+   *   evidence: JsonValue[] | null | undefined, wrong_side: string | null | undefined, reason: string | null | undefined,
+   *   qualifiers: {a?: string, b?: string} | null | undefined} | null} ShownResolution */
+  /** R4: one of the member's own party projects as `candidatesFor` names it (`between_projects`), with its opt-in.
+   *  @typedef {{responses: {project: {id: string, name: import("../contradiction/index.mjs").Cell}, at: string, email?: string,
+   *   email_says?: string, cover?: string, response: string, text: string}[], responses_truncated: boolean,
+   *   parties?: {id: string | null, name: import("../contradiction/index.mjs").Cell}[] | null,
+   *   opted_in: {member: string | null, at: string, words: string | null} | null, asked_by_another: boolean, revealed: boolean,
+   *   project: string}} ShownParty */
   /** `contradiction-duty`, `contradiction-lead` and `contradiction-plurality` (R4; N345): one item per candidate
    *  `contradiction.candidatesFor({on: {project}})` answers for each project of `scope`, counted once whatever number
-   *  of those projects it reaches, and homed under both sides. */
+   *  of those projects it reaches, and homed under both sides.
+   *  @param {ProjectScope} scope @param {string | null} viewer @param {number} now @returns {QueueItem[]} */
   #contradictionItems(scope, viewer, now) {
+    /** @type {Map<string, {c: ShownCandidate, projects: string[]}>} */
     const found = new Map();
     let cut = false;
     for (const project of scope.projects) {
+      /** @type {unknown} the cursor as the provider answered it, handed back as it came */
       let after = null;
       for (let page = 0; ; page += 1) {
         if (page === QueueProducers.QUEUE_CONTRADICTION_PAGES) { cut = true; break; }
         const r = QueueProducers.#via("contradiction.candidatesFor", () => this.#contradiction.candidatesFor({ on: { project }, after, viewer }));
-        for (const c of QueueProducers.#answered(r, "candidates", "contradiction.candidatesFor")) {
+        for (const c of QueueProducers.#answered(r, r?.candidates, "contradiction.candidatesFor")) {
           if (!c || typeof c.candidate !== "string" || !QueueProducers.#contradictionKind(c.weight, c.state)) continue;
+          /** @type {{c: ShownCandidate, projects: string[]}} */
           const e = found.get(c.candidate) || { c, projects: [] };
           if (!e.projects.includes(project)) e.projects.push(project);
           found.set(c.candidate, e);
         }
-        if (!r.truncated || !r.cursor) break;
-        after = r.cursor;
+        /* the cursor, which an undetermined answer does not state, read where it is absent too; `isFields` holds of an answer
+           `#answered` took */
+        /** @type {unknown} */
+        const paged = r;
+        if (!r.truncated || !isFields(paged) || !paged.cursor) break;
+        after = paged.cursor;
       }
     }
+    /** @type {QueueItem[]} */
     const out = [];
     const ordered = [...found.values()].sort((x, y) => (x.c.candidate < y.c.candidate ? -1 : 1));
     /* R49: the rows every item's sides are homed from, read for all the candidates at once */
     this.#caseRows(ordered.flatMap(({ c }) => [...QueueProducers.#sideSubjects(c.a), ...QueueProducers.#sideSubjects(c.b)]), viewer);
     for (const { c, projects } of ordered) {
-      const { cls, kind } = QueueProducers.#contradictionKind(c.weight, c.state);
+      const sorted = QueueProducers.#contradictionKind(c.weight, c.state);
+      if (!sorted) continue; /* never taken: every candidate held was sorted above, by the same weight and state */
+      const { cls, kind } = sorted;
       const subjects = [...new Set([...QueueProducers.#sideSubjects(c.a), ...QueueProducers.#sideSubjects(c.b)])];
       const atMs = Date.parse((c.machine && c.machine.at) ?? "");
       out.push({
@@ -1813,7 +2149,8 @@ export class QueueProducers {
                           pages_bound: QueueProducers.QUEUE_CONTRADICTION_PAGES, pages_truncated: cut },
                  detail: localize("queue-producers.index.a_candidate_is_contradictions_its", "a candidate is contradiction's (its R24–R26): its weight comes from the machine's label and its key, and its state from the members' acts, both read here and never restated. The machine's label and reason stay the machine's.") },
         age: Number.isFinite(atMs)
-          ? { state: "determined", since: c.machine.at, ms: Math.max(0, now - atMs) }
+          /* `c.machine?.at ?? ""` is `c.machine.at` here: an instant Date.parse reads came from a machine that is there */
+          ? { state: "determined", since: c.machine?.at ?? "", ms: Math.max(0, now - atMs) }
           : { state: "undetermined", reason: "no_candidate_instant",
               detail: localize("queue-producers.index.the_candidate_carries_no_instant", "the candidate carries no instant this producer can read") },
         assignee: null,
@@ -1826,48 +2163,57 @@ export class QueueProducers {
 
   /** `side-corrected` (R5; N345, DEC-84 item 7): one FINDING per (dependent, candidate) `reevaluation`
    *  `correctedDependents` answers the viewer (its R27, which withholds a hidden dependent and does not count it), homed
-   *  under the dependent and its ancestors. It leaves when the cause closes (a recorded re-evaluation, its R16). */
+   *  under the dependent and its ancestors. It leaves when the cause closes (a recorded re-evaluation, its R16).
+   *  @param {string | null} viewer @param {number} now @returns {QueueItem[]} */
   #findingsSideCorrected(viewer, now) {
+    /** @type {QueueItem[]} */
     const out = [];
+    /** @type {string | null} */
     let after = null, cut = false, read = true;
-    /* R49: the pages are followed first, then every dependent's title and home are read at once, and the items made */
+    /* R49: the pages are followed first, then every dependent's title and home are read at once, and the items made; each entry
+       is held with its candidate as checked (R19) */
+    /** @type {{e: import("../reevaluation/index.mjs").CorrectedEntry, candidate: string, read: boolean, cut: boolean}[]} */
     const held = [];
     for (let page = 0; ; page += 1) {
       if (page === QueueProducers.QUEUE_CONTRADICTION_PAGES) { cut = true; break; }
       const r = QueueProducers.#via("reevaluation.correctedDependents", () => this.#reevaluation.correctedDependents({ after, limit: QueueProducers.QUEUE_CORRECTED_PAGE, viewer }));
-      const entries = QueueProducers.#answered(r, "entries", "reevaluation.correctedDependents");
+      const entries = QueueProducers.#answered(r, r?.entries, "reevaluation.correctedDependents");
       if (r.corrections_read === false) read = false;
       for (const e of entries) {
         if (!e || typeof e.dependent !== "string" || !e.dependent || typeof e.candidate !== "string" || !e.candidate)
           continue;
-        held.push({ e, read, cut });
+        held.push({ e, candidate: e.candidate, read, cut });
       }
       if (!r.truncated || !r.cursor) break;
       after = r.cursor;
     }
     this.#titlesOf(held.map((x) => x.e.dependent)); this.#caseRows(held.map((x) => x.e.dependent), viewer);
-    for (const { e, read, cut } of held) {
+    for (const { e, candidate, read, cut } of held) {
       const name = this.#nameOf(e.dependent);
       const sinceMs = Date.parse(e.since ?? "");
+      /* the members an entry states only where it names them (its inquiry, its act), read where they are absent too */
+      /** @type {{readonly dependent: string, readonly inquiry?: string, readonly act?: string}} */
+      const named = e;
       out.push({
-        id: `FINDING::side-corrected::${e.dependent}::${e.candidate}`,
+        id: `FINDING::side-corrected::${e.dependent}::${candidate}`,
         class: "FINDING",
         kind: "side-corrected",
         case: this.#homesAt([e.dependent], viewer),
-        subject: { kind: "bundle", id: e.dependent, candidate: e.candidate },
+        subject: { kind: "bundle", id: e.dependent, candidate },
         summary: say("queue.side-corrected.summary", { name }),
         summary_key: "queue.side-corrected.summary",
         detail: e.reason ? say("queue.side-corrected.detail.reason", { reason: e.reason }) : say("queue.side-corrected.detail"),
         detail_key: e.reason ? "queue.side-corrected.detail.reason" : "queue.side-corrected.detail",
-        basis: { source: "reevaluation.correctedDependents", dependent: e.dependent, candidate: e.candidate,
+        basis: { source: "reevaluation.correctedDependents", dependent: e.dependent, candidate,
                  cause: e.kind ?? "corrected", reason: e.reason ?? null, member: e.member ?? null,
-                 since: e.since ?? null, inquiry: e.inquiry ?? null, act: e.act ?? null,
+                 since: e.since ?? null, inquiry: named.inquiry ?? null, act: named.act ?? null,
                  legs: Array.isArray(e.legs) ? e.legs : [],
                  bound: { limit: QueueProducers.QUEUE_CORRECTED_PAGE, pages_bound: QueueProducers.QUEUE_CONTRADICTION_PAGES,
                           truncated: cut, corrections_read: read },
                  detail: localize("queue-producers.index.the_cause_is_reevaluations_its_3", "the cause is reevaluation's (its R27): a live leg of this finding rests on a side contradiction marks stale. It is read here, never raised, and no strength, conclusion or case moved.") },
         age: Number.isFinite(sinceMs)
-          ? { state: "determined", since: e.since, ms: Math.max(0, now - sinceMs) }
+          /* `e.since ?? ""` is `e.since` here: an instant Date.parse reads is never null */
+          ? { state: "determined", since: e.since ?? "", ms: Math.max(0, now - sinceMs) }
           : { state: "undetermined", reason: "no_marking_instant",
               detail: localize("queue-producers.index.the_marking_act_carries_no", "the marking act carries no instant this producer can read") },
         assignee: null,
@@ -1878,26 +2224,30 @@ export class QueueProducers {
     return out;
   }
 
-  /** The projects this viewer sees that the member OWNS (membership R65), in id order, at most `cap`. */
+  /** The projects this viewer sees that the member OWNS (membership R65), in id order, at most `cap`.
+   *  @param {string | null} me @param {unknown} viewer @param {number} cap @returns {ProjectScope} */
   #ownedProjects(me, viewer, cap) {
     /* R49: ONE statement, as `#participatingProjects`: the projects she owns (`owner` in membership's R120 contract, what
        `projectOwners` lists), that this viewer sees. */
     const gate = viewerPredicate(viewer);
-    const rows = this.#rows(`SELECT b.bundle_id FROM bundles b JOIN project_participants mine ON mine.project_id = b.bundle_id
+    const rows = /** @type {{bundle_id: string}[]} the one column this statement reads (`bundles.bundle_id`, TEXT) */ (this.#rows(`SELECT b.bundle_id FROM bundles b JOIN project_participants mine ON mine.project_id = b.bundle_id
                               AND mine.member_id = ? AND mine.owner = 1
-                              WHERE b.object_type='project' AND (${gate.sql}) ORDER BY b.bundle_id LIMIT ?`, me, ...gate.args, cap + 1);
+                              WHERE b.object_type='project' AND (${gate.sql}) ORDER BY b.bundle_id LIMIT ?`, me, ...gate.args, cap + 1));
     return { projects: rows.slice(0, cap).map((r) => r.bundle_id), bound: cap, truncated: rows.length > cap };
   }
 
   /** R49: the member who authored each observation of `ids` (`register`'s `authored` rows, provenance R48), every one not yet held
-   *  read at once by one statement; null for one with no authored row. */
+   *  read at once by one statement; null for one with no authored row.
+   *  @param {readonly unknown[] | null | undefined} ids @returns {Map<string, SqlValue>} */
   #authorsOf(ids) {
-    const held = this.#memo.authors;
+    const held = this.#held.authors;
     const todo = QueueProducers.#missing(held, ids);
     if (todo.length) {
+      /** @type {Map<string, string | null>} */
       const found = new Map();
-      for (const r of this.#rows(`SELECT r.bundle_id, r.author FROM register r WHERE r.authored=1
-                                    AND r.bundle_id IN (SELECT value FROM json_each(?)) ORDER BY r.rowid`, JSON.stringify(todo)))
+      for (const r of /** @type {{bundle_id: string, author: string | null}[]} the columns this statement reads (provenance's
+                           `register`: bundle_id TEXT NOT NULL, author TEXT) */ (this.#rows(`SELECT r.bundle_id, r.author FROM register r WHERE r.authored=1
+                                    AND r.bundle_id IN (SELECT value FROM json_each(?)) ORDER BY r.rowid`, JSON.stringify(todo))))
         if (!found.has(r.bundle_id)) found.set(r.bundle_id, r.author ?? null);
       for (const id of todo) held.set(id, found.get(id) ?? null);
     }
@@ -1905,16 +2255,20 @@ export class QueueProducers {
   }
 
   /** R49: the owners of `projects` (membership R65: `owner` in R120's `project_participants`, in the order they became owners), each
-   *  project not yet held read at once by one statement. */
+   *  project not yet held read at once by one statement.
+   *  @param {readonly unknown[] | null | undefined} projects @returns {Map<string, string[]>} */
   #ownersOf(projects) {
-    const held = this.#memo.owners;
+    const held = this.#held.owners;
     const todo = QueueProducers.#missing(held, projects);
     if (todo.length) {
-      const by = new Map(todo.map((id) => [id, []]));
-      for (const r of this.#rows(`SELECT project_id, member_id FROM project_participants WHERE owner=1
+      /** @type {Map<string, string[]>} */
+      const by = new Map(todo.map(/** @returns {[string, string[]]} */ (id) => [id, []]));
+      for (const r of /** @type {{project_id: string, member_id: string}[]} the columns this statement reads (membership's
+                           `project_participants`: both TEXT NOT NULL) */ (this.#rows(`SELECT project_id, member_id FROM project_participants WHERE owner=1
                                     AND project_id IN (SELECT value FROM json_each(?))
-                                   ORDER BY project_id, COALESCE(owner_order, 0), created, member_id`, JSON.stringify(todo)))
-        by.get(r.project_id).push(r.member_id);
+                                   ORDER BY project_id, COALESCE(owner_order, 0), created, member_id`, JSON.stringify(todo))))
+        /* `?.` is `.` here: the statement answers only the projects asked, each held in `by` */
+        by.get(r.project_id)?.push(r.member_id);
       for (const [id, owners] of by) held.set(id, owners);
     }
     return held;
@@ -1923,23 +2277,27 @@ export class QueueProducers {
   /** `tension-after-publication` (R6; N345, DEC-84 item 13): one FINDING per (case, candidate) `case-tensions`
    *  `caseTensions({project})` answers (its R4, was publication R50; N612), for each project the member owns, at most 50. It goes to those
    *  owners and to nobody else: a caller with no member, or a member who owns no project, gets none. It leaves when a
-   *  later edition discloses it or the candidate resolves (the read no longer answers it). */
+   *  later edition discloses it or the candidate resolves (the read no longer answers it).
+   *  @param {string | null} me @param {string | null} viewer @param {number} now @returns {QueueItem[]} */
   #findingsTensionAfterPublication(me, viewer, now) {
     void now;
     if (!me) return [];
     const scope = this.#ownedProjects(me, viewer, QueueProducers.QUEUE_TENSION_PROJECTS);
     const visible = this.#bundleRedactor(viewer);
+    /** @type {Map<string, TensionFound>} */
     const found = new Map();
     let cut = false;
     for (const project of scope.projects) {
+      /** @type {string | null} */
       let after = null;
       for (let page = 0; ; page += 1) {
         if (page === QueueProducers.QUEUE_CONTRADICTION_PAGES) { cut = true; break; }
         const r = QueueProducers.#via("case-tensions.caseTensions", () => this.#caseTensions.caseTensions({ project, after }));
-        for (const c of QueueProducers.#answered(r, "cases", "case-tensions.caseTensions")) {
+        for (const c of QueueProducers.#answered(r, r?.cases, "case-tensions.caseTensions")) {
           for (const t of (c && Array.isArray(c.tensions) ? c.tensions : [])) {
             if (!t || typeof t.candidate !== "string" || !t.candidate) continue;
             const key = `${c.case}::${t.candidate}`;
+            /** @type {TensionFound} */
             const e = found.get(key) || { c, t, project, members: [], named: [] };
             if (typeof t.member === "string") e.named.push(t.member);
             found.set(key, e);
@@ -1955,9 +2313,12 @@ export class QueueProducers {
       for (const m of e.named) if (visible(m) !== null && !e.members.includes(m)) e.members.push(m);
     this.#caseRows([...found.values()].map((e) => e.project), viewer);
     this.#caseRows([...found.values()].flatMap((e) => e.members), viewer);
+    /** @type {QueueItem[]} */
     const out = [];
     for (const [key, { c, t, project, members }] of [...found.entries()].sort()) {
       if (members.length === 0) continue;           // R11: a case whose members this viewer cannot see names nothing
+      /** @type {unknown} the edition as stated, checked below for a value its kind says it cannot hold */
+      const stated = c.edition;
       out.push({
         id: `FINDING::tension-after-publication::${key}`,
         class: "FINDING",
@@ -1965,7 +2326,7 @@ export class QueueProducers {
         case: this.#homesAt([project], viewer),
         subject: { kind: "case", id: c.case, edition: c.edition ?? null, project, candidate: t.candidate,
                    bundles: members.slice(0, QueueProducers.QUEUE_OPTION_SUBJECTS_MAX) },
-        ...(c.edition !== undefined && c.edition !== null && c.edition !== ""
+        ...(stated !== undefined && stated !== null && stated !== ""
           ? { summary: say("queue.tension-after-publication.summary", { case: c.case, edition: c.edition }), summary_key: "queue.tension-after-publication.summary" }
           : { summary: say("queue.tension-after-publication.summary.unnumbered", { case: c.case }), summary_key: "queue.tension-after-publication.summary.unnumbered" }),
         detail: say("queue.tension-after-publication.detail"),
@@ -1988,24 +2349,42 @@ export class QueueProducers {
     return out;
   }
 
+  /** R6: one (case, candidate) a project's tensions name: the case's edition and the tension as case-tensions answers them, the
+   *  owned project read, and the members the tension names (`named`) and those of them this viewer sees (`members`).
+   *  @typedef {{c: import("../case-tensions/index.mjs").CaseTensionsOfCase, t: import("../case-tensions/index.mjs").Tension,
+   *   project: string, members: string[], named: string[]}} TensionFound */
+  /** R7: one of the member's projects a notice reaches, as the item states it: its opt-in, whether another party asked, the
+   *  reveal and, after it, the parties, the relayed responses, and why the reveal could not be told where it could not.
+   *  @typedef {{project: string, opted_in: {member: string | null, at: string, words: string | null} | null,
+   *   asked_by_another: boolean, revealed: boolean,
+   *   parties?: {id: string | null, name: import("../contradiction/index.mjs").Cell | null}[],
+   *   responses: import("../contradiction/index.mjs").Relayed[], reveal_undetermined?: true, reveal_why?: string | null}} NoticeParty */
+
   /** `contradiction-duty-unseen` and `contradiction-plurality-unseen` (R7; DEC-85, K456): for each project of R4's
    *  scope, one item per notice `contradiction.conflictNotices({project})` answers (its R50), counted once whatever
    *  number of the member's projects it reaches. Its only subject is the side the member may see, so its homes are
    *  walked from that side alone. It carries the notice's fixed sentence, `asked_by_another`, each of the member's party
    *  projects with its opt-in, the parties once revealed, and the relay; and no count, bound or flag of its own, since
    *  any would say something of the other side or of how many parties there are (R11). A caller with no member is no
-   *  project's joined participant and is told nothing (contradiction R50's refusal). */
+   *  project's joined participant and is told nothing (contradiction R50's refusal).
+   *  @param {string | null} me @param {{readonly projects: readonly unknown[]}} scope the projects R4 reads, each handed to
+   *  `conflictNotices` as it stands @param {string | null} viewer @returns {QueueItem[]} */
   #contradictionUnseenItems(me, scope, viewer) {
     if (!me) return [];
+    /** @type {Map<string, {n: import("../contradiction/index.mjs").Notice, parties: NoticeParty[]}>} */
     const found = new Map();
     for (const project of scope.projects) {
+      /** @type {string | null} */
       let after = null;
       for (let page = 0; page < QueueProducers.QUEUE_CONTRADICTION_PAGES; page += 1) {
         const r = QueueProducers.#via("contradiction.conflictNotices", () => this.#contradiction.conflictNotices({ project, after, viewer }));
         /* R50: a project this viewer is told nothing about (not a participant, or the project not hers to see) has no notice for her */
-        if (r && r.ok === false && TOLD_NOTHING.includes(codeOf(r))) break;
-        for (const n of QueueProducers.#answered(r, "notices", "contradiction.conflictNotices")) {
+        if (r && r.ok === false && /** @type {readonly (string | null)[]} */ (TOLD_NOTHING).includes(codeOf(r))) break;
+        /* past the refusal, the answer that states notices: a refusal names none, and `#answered` refuses it whatever it states */
+        const told = r && r.ok !== false ? r : null;
+        for (const n of QueueProducers.#answered(r, told?.notices, "contradiction.conflictNotices")) {
           if (!n || typeof n.candidate !== "string" || (n.weight !== "duty" && n.weight !== "plurality")) continue;
+          /** @type {{n: import("../contradiction/index.mjs").Notice, parties: NoticeParty[]}} */
           const e = found.get(n.candidate) || { n, parties: [] };
           if (!e.parties.some((p) => p.project === n.project))
             e.parties.push({ project: n.project, opted_in: n.opted_in ?? null, asked_by_another: n.asked_by_another === true,
@@ -2014,16 +2393,19 @@ export class QueueProducers {
                              ...(n.reveal_undetermined ? { reveal_undetermined: true, reveal_why: n.reveal_why ?? null } : {}) });
           found.set(n.candidate, e);
         }
-        if (!r.truncated || !r.cursor) break;
-        after = r.cursor;
+        /* `told` is `r` here: an answer `#answered` let through is one that states its notices */
+        if (!told || !told.truncated || !told.cursor) break;
+        after = told.cursor;
       }
     }
+    /** @type {QueueItem[]} */
     const out = [];
     this.#caseRows([...found.values()].flatMap(({ n }) => QueueProducers.#sideSubjects(n.side)), viewer);
     for (const [candidate, { n, parties }] of [...found.entries()].sort()) {
       const duty = n.weight === "duty";
       const cls = duty ? "OBLIGATION" : "FINDING";
       const subjects = QueueProducers.#sideSubjects(n.side);
+      /** @type {import("../contradiction/index.mjs").Relayed[]} */
       const responses = [];
       for (const p of parties)
         for (const x of p.responses)
@@ -2066,17 +2448,19 @@ export class QueueProducers {
    *  `admin` machine credential as export-performed's reader is, one OBLIGATION per key `credentials.signerList`
    *  answers `active` with `origin: "self"`, naming the key's comment and its member, aged from its `added` instant, and
    *  offering credentials R7's revoke. Every other reader gets none, and not a count. It leaves when the key is no longer
-   *  `active`, or when its row carries `known_by` (R55; credentials R83's `signerKnown`): the list is read at every read, so nothing is stored to clear. */
+   *  `active`, or when its row carries `known_by` (R55; credentials R83's `signerKnown`): the list is read at every read, so nothing is stored to clear.
+   *  @param {string | null} me @param {string | null} viewer @param {number} now @returns {QueueItem[]} */
   #obligationsSignerSelfRegistered(me, viewer, now) {
     const admin = me ? this.#isAdminMember(me) : viewer === `${MACHINE_CLASS_PREFIX}admin`;
     if (!admin) return [];
     const list = this.#credentials.signerList();
-    const keys = QueueProducers.#answered(list, "signers", "credentials.signerList")
+    const keys = QueueProducers.#answered(list, list?.signers, "credentials.signerList")
       .filter((k) => k && k.status === "active" && k.origin === "self" && typeof k.key_b64 === "string" && k.key_b64
         && !k.known_by);                                       // R55: an administrator said they know of it (credentials R83)
     if (keys.length === 0) return [];
     const raisedTo = this.#activeAdmins();
     const homes = this.#homesOf([]);
+    /** @param {{readonly registered_by: string, readonly member_id: string}} k a key's row as `signerList` answers it @returns {string} */
     const registrant = (k) => (k.registered_by && k.registered_by !== "not recorded" ? k.registered_by : k.member_id);
     /* A-03 (K5257): the member who registered a key is told nothing of it: she did it, and has nothing to decide. */
     return keys.filter((k) => !me || registrant(k) !== me).map((k) => {
@@ -2130,29 +2514,35 @@ export class QueueProducers {
    *  `register`'s (`authored = 1`, `author`; provenance R48), never publication's. Nothing names the author to anyone
    *  else: the item is the author's alone and carries no count. It leaves when the member chooses a level, or the
    *  edition no longer reaches the observation, or it is signed or replaced (the reads no longer answer it); raised
-   *  once (DEC-69, DEC-94). Its age runs from the edition's preparation (`authored_at`). */
+   *  once (DEC-69, DEC-94). Its age runs from the edition's preparation (`authored_at`).
+   *  @param {string | null} me @param {string | null} viewer @param {number} now @returns {QueueItem[]} */
   #obligationsAttributionUnchosen(me, viewer, now) {
     if (!me) return [];
     const cap = QueueProducers.QUEUE_PREPARED_EDITIONS_MAX;
     /* A store publication has not migrated holds no case document (the plane migrates it with every module; a caller's
        test world may not), so it prepares none: asked, never thrown over. */
     if (!this.#one(`SELECT 1 AS x FROM sqlite_master WHERE type='table' AND name='case_documents'`)) return [];
-    const rows = this.#rows(
+    const rows = /** @type {{case_id: string, edition: number, authored_at: string}[]} the columns this statement reads (publication's
+                     `case_documents`, its R56: each NOT NULL) */ (this.#rows(
       `SELECT cd.case_id, cd.edition, cd.authored_at FROM case_documents cd
         WHERE cd.sig_armored IS NULL
           AND NOT EXISTS (SELECT 1 FROM case_documents later WHERE later.case_id = cd.case_id AND later.edition > cd.edition)
-        ORDER BY cd.case_id, cd.edition LIMIT ?`, cap + 1);
+        ORDER BY cd.case_id, cd.edition LIMIT ?`, cap + 1));
     const truncated = rows.length > cap;
+    /** @type {{e: {case_id: string, edition: number, authored_at: string}, current: import("../case-tensions/index.mjs").AttributionStatement[]}[]} */
     const prepared = [];
     for (const e of rows.slice(0, cap)) {
       const facts = this.#publication.caseDocumentFacts(e.case_id, Number(e.edition), viewer);
-      if (!facts || facts.ok !== true || !facts.doc || facts.doc.sig_armored) continue;
+      /* `"doc" in facts` adds nothing to `!facts.doc` (an answer without it has none) and tells the arms apart */
+      if (!facts || facts.ok !== true || !("doc" in facts) || !facts.doc || facts.doc.sig_armored) continue;
       prepared.push({ e, current: facts.attribution && Array.isArray(facts.attribution.current) ? facts.attribution.current : [] });
     }
     /* R49: the authors and titles of every observation the editions reach are read at once */
     const reached = prepared.flatMap(({ current }) => current.map((row) => (row && typeof row.observation === "string" ? row.observation : "")).filter(Boolean));
     const authors = this.#authorsOf(reached); this.#titlesOf(reached);
+    /** @param {string} obs */
     const authored = (obs) => authors.get(obs) ?? null;
+    /** @type {QueueItem[]} */
     const out = [];
     for (const { e, current } of prepared) {
       for (const row of current) {
@@ -2201,22 +2591,25 @@ export class QueueProducers {
   static DOCKET_DECLINE = Object.freeze({ id: "docketdecline", label: word("queue-producers.label.decline_containing_redactions"), weight: "single" });
   /** R30: the core items docket R9 (a)–(c) names, each read as `queue.docket-core-due.what.<kind>`. */
   static DOCKET_CORE_KINDS = Object.freeze(["response", "statement", "edition", "tension"]);
-  /** R31: the item kind of each docket cause (reevaluation R30 (a), (b)). */
+  /** R31: the item kind of each docket cause (reevaluation R30 (a), (b)), read by the cause a listing names.
+   *  @type {Readonly<{[cause: string]: "edition-withdrawn" | "edition-contested"}>} */
   static DOCKET_CAUSE_KINDS = Object.freeze({ withdrawal: "edition-withdrawn", contested: "edition-contested" });
   /** R31: the page `reevaluation.docketDependents` is read in (its R30's largest). */
   static QUEUE_DOCKET_PAGE = 200;
 
   /** R49: the project of each of `caseIds`, from publication's `cases` (its R40, a stated read contract); null when none. Every case
-   *  not yet held is read at once by one statement. */
+   *  not yet held is read at once by one statement.
+   *  @param {readonly unknown[]} caseIds @returns {Map<string, string | null>} */
   #caseProjects(caseIds) {
-    const held = this.#memo.caseProject;
+    const held = this.#held.caseProject;
     const todo = QueueProducers.#missing(held, caseIds);
     if (todo.length) {
       const found = this.#one(`SELECT 1 AS x FROM sqlite_master WHERE type='table' AND name='cases'`)
-        ? new Map(this.#rows(`SELECT case_id, project_id FROM cases WHERE case_id IN (SELECT value FROM json_each(?))`, JSON.stringify(todo))
+        ? new Map(/** @type {{case_id: string, project_id: string}[]} the columns this statement reads (publication's `cases`, its
+                     R40: each NOT NULL) */ (this.#rows(`SELECT case_id, project_id FROM cases WHERE case_id IN (SELECT value FROM json_each(?))`, JSON.stringify(todo)))
                     .map((r) => [r.case_id, r.project_id]))
-        : new Map();
-      for (const id of todo) held.set(id, typeof found.get(id) === "string" && found.get(id) ? found.get(id) : null);
+        : new Map(/** @type {[string, string][]} */ ([]));
+      for (const id of todo) { const p = found.get(id); held.set(id, typeof p === "string" && p ? p : null); }
     }
     return held;
   }
@@ -2225,12 +2618,14 @@ export class QueueProducers {
    *  keyed by the case, the item's kind and its reference, to the case's manager (its project's owners, membership R65)
    *  and to nobody else: a caller with no member is none of them. Its subject the case, naming the item and its edition;
    *  offering placement and, for a submission (a response or a statement), the decline; aged from the item's `since`.
-   *  It leaves when the item is done (the read no longer answers it); raised once (DEC-69, DEC-94). */
+   *  It leaves when the item is done (the read no longer answers it); raised once (DEC-69, DEC-94).
+   *  @param {string | null} me @param {string | null} viewer @param {number} now @returns {QueueItem[]} */
   #obligationsDocketCoreDue(me, viewer, now) {
     if (!me) return [];
     const r = this.#docket.coreDue({ viewer });
-    const list = QueueProducers.#answered(r, "items", "docket.coreDue");
+    const list = QueueProducers.#answered(r, r?.items, "docket.coreDue");
     const visible = this.#bundleRedactor(viewer);
+    /** @type {QueueItem[]} */
     const out = [];
     /* R49: the cases' projects, the projects' sight and owners and their homes, each read for every item at once */
     const projects = this.#caseProjects(list.map((x) => (x && typeof x.case === "string" ? x.case : null)));
@@ -2241,8 +2636,9 @@ export class QueueProducers {
           || x.ref === undefined || x.ref === null || x.ref === "") continue;
       const project = projects.get(x.case) ?? null;
       if (!project || visible(project) === null) continue;
+      /* `#ownersOf` has just held a list for `project`, so `managers` is never undefined here */
       const managers = this.#ownersOf([project]).get(project);
-      if (!managers.includes(me)) continue;
+      if (!managers?.includes(me)) continue;
       /* a kind docket names that the word list holds no `what` for is left empty (R43; named in the job's REPORT) */
       const known = QueueProducers.DOCKET_CORE_KINDS.includes(x.kind);
       const what = known ? say(`queue.docket-core-due.what.${x.kind}`) : "";
@@ -2277,20 +2673,31 @@ export class QueueProducers {
     return out;
   }
 
+  /** R31, R34: an item whose basis states the bound its pages were read under, marked truncated once the read is cut.
+   *  @typedef {QueueItem & {basis: JsonRecord & {bound: JsonRecord & {truncated: boolean}}}} BoundItem */
+
   /** `edition-withdrawn` and `edition-contested` (R31; reevaluation R30; DEC-116 items 3, 7): one FINDING per
    *  (dependent, entry) `reevaluation.docketDependents` answers the viewer (which withholds a hidden dependent and does
    *  not count it), keyed by the kind, the dependent and the entry the listing names (`<case>#<seq>` for a withdrawal;
    *  for a contesting entry, its record entry id), homed under the dependent and its ancestors. It leaves when the cause
-   *  closes (a recorded re-evaluation, reevaluation R16), as R5's. */
+   *  closes (a recorded re-evaluation, reevaluation R16), as R5's.
+   *  @param {string | null} viewer @param {number} now @returns {QueueItem[]} */
   #findingsDocketDependents(viewer, now) {
+    /** @type {BoundItem[]} */
     const out = [];
-    let after = null, cut = false, flags = {};
+    /** @type {string | null} */
+    let after = null;
+    let cut = false;
+    /** @type {{docket_absent?: true, docket_read?: false}} */
+    let flags = {};
     for (let page = 0; ; page += 1) {
       if (page === QueueProducers.QUEUE_CONTRADICTION_PAGES) { cut = true; break; }
       const r = this.#reevaluation.docketDependents({ after, limit: QueueProducers.QUEUE_DOCKET_PAGE, viewer });
-      const entries = QueueProducers.#answered(r, "entries", "reevaluation.docketDependents");
-      if (r.docket_absent) flags = { ...flags, docket_absent: true };
-      if (r.docket_read === false) flags = { ...flags, docket_read: false };
+      const entries = QueueProducers.#answered(r, r?.entries, "reevaluation.docketDependents");
+      /** @type {unknown} the answer, whose docket flags its kind states in arms, read member by member */
+      const raw = r;
+      if (isFields(raw) && raw.docket_absent) flags = { ...flags, docket_absent: true };
+      if (isFields(raw) && raw.docket_read === false) flags = { ...flags, docket_read: false };
       /* R49: the page's dependents' titles and homes are read at once */
       this.#titlesOf(entries.map((e) => e && e.dependent)); this.#caseRows(entries.map((e) => e && e.dependent), viewer);
       for (const e of entries) {
@@ -2298,9 +2705,10 @@ export class QueueProducers {
         if (!kind || typeof e.dependent !== "string" || !e.dependent || typeof e.entry !== "string" || !e.entry) continue;
         const name = this.#nameOf(e.dependent);
         const withdrawn = kind === "edition-withdrawn";
+        /* `in` adds nothing to the reads after it (an entry without the member has it undefined) and tells the arms apart */
         const editions = withdrawn
-          ? (Array.isArray(e.withdrawn_editions) ? e.withdrawn_editions : [])
-          : (e.edition !== undefined && e.edition !== null ? [e.edition] : []);
+          ? ("withdrawn_editions" in e && Array.isArray(e.withdrawn_editions) ? e.withdrawn_editions : [])
+          : ("edition" in e && e.edition !== undefined && e.edition !== null ? [e.edition] : []);
         const cs = typeof e.case === "string" && e.case ? say("queue.docket-case.named", { case: e.case }) : say("queue.docket-case.unnamed");
         const sinceMs = Date.parse(e.since ?? "");
         const summaryKey = withdrawn ? "queue.edition-withdrawn.summary" : "queue.edition-contested.summary";
@@ -2323,8 +2731,9 @@ export class QueueProducers {
                    bound: { limit: QueueProducers.QUEUE_DOCKET_PAGE, pages_bound: QueueProducers.QUEUE_CONTRADICTION_PAGES,
                             truncated: cut },
                    detail: localize("queue-producers.index.the_cause_is_reevaluations_its", "the cause is reevaluation's (its R30): a live leg of this finding rests on a member finding of a withdrawn case edition, or this finding is a member of an edition a filed response contests. It is read here, never raised, and nothing was regraded.") },
+          /* a finite `sinceMs` is a parsed `e.since`, never nullish, so `?? ""` leaves it as it is */
           age: Number.isFinite(sinceMs)
-            ? { state: "determined", since: e.since, ms: Math.max(0, now - sinceMs) }
+            ? { state: "determined", since: e.since ?? "", ms: Math.max(0, now - sinceMs) }
             : { state: "undetermined", reason: "no_cause_instant",
                 detail: localize("queue-producers.index.the_cause_carries_no_instant", "the cause carries no instant this producer can read") },
           assignee: null,
@@ -2349,6 +2758,7 @@ export class QueueProducers {
 
   /** R34: the item kind of each publisher move (reevaluation R33 (a), (b)), and the page its listing is read in (its
    *  largest). */
+  /** @type {Readonly<{[move: string]: "cited-newer-edition" | "cited-edition-withdrawn"}>} */
   static CITED_MOVE_KINDS = Object.freeze({ edition: "cited-newer-edition", withdrawal: "cited-edition-withdrawn" });
   static QUEUE_CITED_PAGE = 200;
   /** R35: the acts a watch's item offers (case-import R4, R17): reading the imported case with its docket entries, and,
@@ -2358,26 +2768,29 @@ export class QueueProducers {
   static IMPORT_UNWATCH = Object.freeze({ id: "importunwatch", label: word("queue-producers.label.stop_following_case"), weight: "single" });
 
   /** The words naming another group's case, as far as the viewer is told it (reevaluation R33 states the group and case
-   *  only where the viewer sees the imported reference): `queue.cited-case.both|case|group|none`. */
+   *  only where the viewer sees the imported reference): `queue.cited-case.both|case|group|none`.
+   *  @param {unknown} group @param {unknown} cs @returns {string} */
   #citedCaseWords(group, cs) {
     const g = typeof group === "string" && group ? group : null, c = typeof cs === "string" && cs ? cs : null;
     return say(`queue.cited-case.${c && g ? "both" : c ? "case" : g ? "group" : "none"}`, { case: c, group: g });
   }
 
   /** What one entry seen at a publisher's docket says, quoted, as sentences: a move's `what_changed` or `reason`, its
-   *  signing key where it is not among those the imported case file lists, and its take-back (R34, R35). */
+   *  signing key where it is not among those the imported case file lists, and its take-back (R34, R35).
+   *  @param {Fields} e the entry, read member by member @param {{key?: boolean}} [opts] @returns {string[]} */
   #entryWords(e, { key = true } = {}) {
     const said = e.kind === "edition" && typeof e.what_changed === "string" && e.what_changed
       ? say("queue.docket-entry.said.edition", { said: e.what_changed })
       : e.kind === "withdrawal" && typeof e.reason === "string" && e.reason
         ? say("queue.docket-entry.said.withdrawal", { said: e.reason }) : "";
     const unlisted = key && e.key_listed === false ? say("queue.docket-entry.key-unlisted") : "";
-    const back = e.taken_back && typeof e.taken_back === "object"
+    const taken = e.taken_back;
+    const back = isFields(taken)
       ? (() => {
-          const numbered = e.taken_back.seq !== undefined && e.taken_back.seq !== null && e.taken_back.seq !== "";
-          const date = e.taken_back.date ? this.#dayWord(String(e.taken_back.date)) : "";
+          const numbered = taken.seq !== undefined && taken.seq !== null && taken.seq !== "";
+          const date = taken.date ? this.#dayWord(String(taken.date)) : "";
           const k = `queue.docket-entry.taken-back${numbered ? "" : ".unnumbered"}${date ? ".dated" : ""}`;
-          return say(k, { seq: e.taken_back.seq, date });
+          return say(k, { seq: taken.seq, date });
         })() : "";
     return [said, unlisted, back];
   }
@@ -2388,28 +2801,38 @@ export class QueueProducers {
    *  and its ancestors. Its detail names the group, the case, the cited edition, the edition the move names, and quotes
    *  `what_changed` or `reason`; it says when the entry's signing key is not among the keys the imported case file lists,
    *  and when the move was taken back (the cause still stands). It leaves when the cause closes (a recorded
-   *  re-evaluation, reevaluation R16), as R31's. */
+   *  re-evaluation, reevaluation R16), as R31's.
+   *  @param {string | null} viewer @param {number} now @returns {QueueItem[]} */
   #findingsCitedCaseMoved(viewer, now) {
+    /** @type {BoundItem[]} */
     const out = [];
+    /** @type {Set<string>} */
     const seen = new Set();
-    let after = null, cut = false, flags = {};
+    /** @type {string | null} */
+    let after = null;
+    let cut = false;
+    /** @type {{accepted_work_absent?: true, accepted_work_unreadable?: true}} */
+    let flags = {};
     for (let page = 0; ; page += 1) {
       if (page === QueueProducers.QUEUE_CONTRADICTION_PAGES) { cut = true; break; }
       const r = this.#reevaluation.citedCaseDependents({ after, limit: QueueProducers.QUEUE_CITED_PAGE, viewer });
-      const entries = QueueProducers.#answered(r, "entries", "reevaluation.citedCaseDependents");
-      if (r.accepted_work_absent) flags = { ...flags, accepted_work_absent: true };
-      if (r.accepted_work_unreadable) flags = { ...flags, accepted_work_unreadable: true };
+      const entries = QueueProducers.#answered(r, r?.entries, "reevaluation.citedCaseDependents");
+      /** @type {unknown} the answer, whose accepted-work flags its kind states in arms, read member by member */
+      const raw = r;
+      if (isFields(raw) && raw.accepted_work_absent) flags = { ...flags, accepted_work_absent: true };
+      if (isFields(raw) && raw.accepted_work_unreadable) flags = { ...flags, accepted_work_unreadable: true };
       this.#titlesOf(entries.map((e) => e && e.dependent)); this.#caseRows(entries.map((e) => e && e.dependent), viewer);
       for (const e of entries) {
-        const kind = e ? QueueProducers.CITED_MOVE_KINDS[e.kind] : null;
+        /* `String(e.kind)` is the key `[e.kind]` reads (a null or undefined kind reads "null" or "undefined") */
+        const kind = e ? QueueProducers.CITED_MOVE_KINDS[String(e.kind)] : null;
         if (!kind || typeof e.dependent !== "string" || !e.dependent || typeof e.import !== "string" || !e.import
-            || !Number.isInteger(Number(e.seq)) || e.seq === null || e.seq === "") continue;
+            || !Number.isInteger(Number(e.seq)) || e.seq === null || /** @type {unknown} checked for a value its kind says it cannot hold */ (e.seq) === "") continue;
         const id = `FINDING::${kind}::${e.dependent}::${e.import}#${Number(e.seq)}`;
         if (seen.has(id)) continue;
         seen.add(id);
         const name = this.#nameOf(e.dependent);
         const legs = Array.isArray(e.legs) ? e.legs : [];
-        const cited = [...new Set(legs.map((l) => l && l.cited_edition).filter((x) => x !== undefined && x !== null))]
+        const cited = [...new Set(legs.map((l) => l && l.cited_edition).filter(/** @returns {x is number} */ (x) => x !== undefined && x !== null))]
           .sort((a, b) => Number(a) - Number(b));
         const edition = e.edition === "all" ? "all" : e.edition === undefined || e.edition === null ? null : Number(e.edition);
         const withdrawn = kind === "cited-edition-withdrawn";
@@ -2436,17 +2859,21 @@ export class QueueProducers {
                          entryDay ? say("queue.cited-docket.detail.dated", { date: entryDay }) : "",
                          ...this.#entryWords(e), say("queue.cited-docket.detail.tail")),
           detail_key: detailKey,
+          /* `kind` was found under `String(e.kind)`, a key "null" and "undefined" are not, so `e.kind ?? null` is `e.kind` */
           basis: { source: "reevaluation.citedCaseDependents", dependent: e.dependent, move: e.move ?? null, import: e.import,
-                   group: e.group ?? null, case: e.case ?? null, move_kind: e.kind, edition, seq: Number(e.seq),
+                   group: e.group ?? null, case: e.case ?? null, move_kind: e.kind ?? null, edition, seq: Number(e.seq),
                    date: e.date ?? null, since: e.since ?? null,
-                   ...(e.kind === "edition" ? { what_changed: e.what_changed ?? null } : { reason: e.reason ?? null }),
+                   /* `in` adds nothing (an entry without the member has it undefined) and tells the arms apart */
+                   ...(e.kind === "edition" ? { what_changed: ("what_changed" in e ? e.what_changed : undefined) ?? null }
+                     : { reason: ("reason" in e ? e.reason : undefined) ?? null }),
                    key_listed: typeof e.key_listed === "boolean" ? e.key_listed : null, taken_back: e.taken_back ?? null,
                    cited_editions: cited, legs, cause_detail: e.detail ?? null, ...flags,
                    bound: { limit: QueueProducers.QUEUE_CITED_PAGE, pages_bound: QueueProducers.QUEUE_CONTRADICTION_PAGES,
                             truncated: cut },
                    detail: localize("queue-producers.index.the_cause_is_reevaluations_its_2", "the cause is reevaluation's (its R33): a live leg of this finding rests on another team's finding at an edition whose publisher has since listed a later edition or withdrawn it on its docket, a verified entry your team's Civicsmith read. It is read here, never raised, and nothing was regraded.") },
+          /* a finite `sinceMs` is a parsed `e.since`, never nullish, so `?? ""` leaves it as it is */
           age: Number.isFinite(sinceMs)
-            ? { state: "determined", since: e.since, ms: Math.max(0, now - sinceMs) }
+            ? { state: "determined", since: e.since ?? "", ms: Math.max(0, now - sinceMs) }
             : { state: "undetermined", reason: "no_cause_instant",
                 detail: localize("queue-producers.index.the_cause_carries_no_instant_2", "the cause carries no instant this producer can read") },
           assignee: null,
@@ -2461,8 +2888,21 @@ export class QueueProducers {
     return out;
   }
 
+  /** R35: who a watch's items go to, and the rule that chose them. @typedef {{rule: string, members: string[]}} WatchRecipients */
+  /** R35: what `case-import.watchItems` answers (its R20), each list as its `watchItems` builds it: it states each entry
+   *  only as an object read member by member (`Obj`), so each list is read here at the members that build makes.
+   *  @typedef {{import: string, group: string, case: string, set_by: string, seq: number | null, kind: string | null,
+   *   edition: number | "all" | null, date: string | null, key_listed: boolean, seen_at: string, move: boolean,
+   *   what_changed?: string | null, reason?: string | null, taken_back: {seq: number, date: string | null} | null}} WatchEntry */
+  /** @typedef {{import: string, group: string, case: string, set_by: string, seq: number | null, failed: string | null,
+   *   detail: string | null, seen_at: string}} WatchRefused */
+  /** @typedef {{import: string, group: string, case: string, set_by: string, docket: string, sentence: string,
+   *   reason: string | null, at: string}} WatchUnreadable */
+  /** R35: a refused entry's item, whose basis names every check its copies failed. @typedef {QueueItem & {basis: JsonRecord & {failed: string[]}}} RefusedItem */
+
   /** Who a watch's items go to (R35): the member who set the watch in force, while an active member (membership R68's
-   *  status); else the administrators (membership R86); with the rule that chose them. */
+   *  status); else the administrators (membership R86); with the rule that chose them.
+   *  @param {unknown} setBy @returns {WatchRecipients} */
   #watchRecipients(setBy) {
     const who = typeof setBy === "string" ? setBy.trim() : "";
     const facts = who ? this.#membership.memberFacts(who) : null;
@@ -2484,26 +2924,36 @@ export class QueueProducers {
    *  - one CONDITION per watch in force whose latest read is unreadable, keyed `CONDITION::cited-docket-unreadable::<import>`,
    *    its detail opening with DOCKET_UNREADABLE's sentence (docket R15) and giving the reason and the instant, aged from
    *    it; it leaves when a read succeeds or the watch ends.
-   *  The findings are raised once and leave when their recipient disposes of them (queue's mint). */
+   *  The findings are raised once and leave when their recipient disposes of them (queue's mint).
+   *  @param {string | null} me @param {string | null} viewer @param {number} now @returns {QueueItem[]} */
   #watchItems(me, viewer, now) {
     if (!me) return [];
     const r = this.#caseImport.watchItems({ viewer });
-    if (!r || typeof r !== "object" || r.ok === false || r.state === "undetermined") throw new FeedFail(r && r.state === "undetermined" ? "undetermined" : "refused", "case-import.watchItems", codeOf(r));
+    /** @type {unknown} the answer, checked for a refusal or `undetermined` its kind does not state, read member by member */
+    const raw = r;
+    if (!isFields(raw) || raw.ok === false || raw.state === "undetermined") throw new FeedFail(isFields(raw) && raw.state === "undetermined" ? "undetermined" : "refused", "case-import.watchItems", codeOf(r));
+    /** @type {Map<string, WatchRecipients>} */
     const recipients = new Map();
+    /** @param {unknown} setBy */
     const to = (setBy) => {
       const k = typeof setBy === "string" ? setBy : "";
       if (!recipients.has(k)) recipients.set(k, this.#watchRecipients(setBy));
       return recipients.get(k);
     };
     const complete = r.complete === false ? { complete: false } : {};
+    /** @param {{readonly import: string, readonly group: string, readonly case: string}} x */
     const subjectOf = (x) => ({ kind: "import", id: x.import, group: x.group ?? null, case: x.case ?? null });
+    /** @param {{readonly group: string, readonly case: string}} x */
     const whose = (x) => this.#citedCaseWords(x.group ?? null, x.case ?? null);
+    /** @type {QueueItem[]} */
     const out = [];
+    /** @type {Map<string, QueueItem>} */
     const findings = new Map();
-    for (const e of Array.isArray(r.entries) ? r.entries : []) {
+    /* `to` has just held the recipients of every key it is asked, so `rec` is never undefined below */
+    for (const e of Array.isArray(r.entries) ? /** @type {WatchEntry[]} as case-import's `watchItems` builds them */ (r.entries) : []) {
       if (!e || typeof e.import !== "string" || !e.import || !Number.isInteger(e.seq)) continue;
       const rec = to(e.set_by);
-      if (!rec.members.includes(me)) continue;
+      if (!rec?.members.includes(me)) continue;
       const id = `FINDING::followed-case-entry::${e.import}#${e.seq}`;
       if (findings.has(id)) continue;
       const edition = e.edition === "all" ? "all" : e.edition === undefined || e.edition === null ? null : Number(e.edition);
@@ -2512,6 +2962,7 @@ export class QueueProducers {
         : e.kind === "withdrawal" ? `queue.followed-case-entry.summary.withdrawal.${edition === "all" ? "all" : numbered ? "numbered" : "unnumbered"}`
           : "queue.followed-case-entry.summary.other";
       const entryDay = e.date ? this.#dayWord(String(e.date)) : "";
+      /** @type {QueueItem} */
       const it = {
         id,
         class: "FINDING",
@@ -2543,15 +2994,16 @@ export class QueueProducers {
       findings.set(id, it);
       out.push(it);
     }
-    for (const e of Array.isArray(r.refused) ? r.refused : []) {
+    for (const e of Array.isArray(r.refused) ? /** @type {WatchRefused[]} as case-import's `watchItems` builds them */ (r.refused) : []) {
       if (!e || typeof e.import !== "string" || !e.import) continue;
       const rec = to(e.set_by);
-      if (!rec.members.includes(me)) continue;
+      if (!rec?.members.includes(me)) continue;
       const seq = Number.isInteger(e.seq) ? e.seq : null;
       const id = `FINDING::cited-docket-entry-refused::${e.import}#${seq === null ? "unnumbered" : seq}`;
       /* a refused entry whose check is named by no code leaves `{checks}` empty (R43; named in the job's REPORT) */
       const failed = typeof e.failed === "string" && e.failed ? e.failed : null;
-      const held = findings.get(id);
+      /* an id keyed `cited-docket-entry-refused` is held only by the item this loop makes below */
+      const held = /** @type {RefusedItem | undefined} */ (findings.get(id));
       if (held) {
         if (failed !== null && !held.basis.failed.includes(failed)) {
           held.basis.failed.push(failed);
@@ -2565,6 +3017,7 @@ export class QueueProducers {
         }
         continue;
       }
+      /** @type {RefusedItem} */
       const it = {
         id,
         class: "FINDING",
@@ -2588,13 +3041,14 @@ export class QueueProducers {
       findings.set(id, it);
       out.push(it);
     }
-    for (const u of Array.isArray(r.unreadable) ? r.unreadable : []) {
+    for (const u of Array.isArray(r.unreadable) ? /** @type {WatchUnreadable[]} as case-import's `watchItems` builds them */ (r.unreadable) : []) {
       if (!u || typeof u.import !== "string" || !u.import) continue;
       const rec = to(u.set_by);
-      if (!rec.members.includes(me)) continue;
+      if (!rec?.members.includes(me)) continue;
       const id = `CONDITION::cited-docket-unreadable::${u.import}`;
       if (findings.has(id)) continue;
       const atMs = Date.parse(u.at ?? "");
+      /** @type {QueueItem} */
       const it = {
         id,
         class: "CONDITION",
@@ -2629,16 +3083,19 @@ export class QueueProducers {
   }
 
   /** R35 (N546): an entry's item ages from the instant this copy read it, case-import R20's `seen_at` (the docket read
-   *  that first recorded it), never the publisher's date nor this read's clock; undetermined when none can be read. */
+   *  that first recorded it), never the publisher's date nor this read's clock; undetermined when none can be read.
+   *  @param {string | null | undefined} seenAt @param {number} now @returns {ItemAge} */
   static #seenAge(seenAt, now) {
     const ms = typeof seenAt === "string" && seenAt ? Date.parse(seenAt) : NaN;
+    /* a finite `ms` is a parsed `seenAt`, never nullish, so `?? ""` leaves it as it is */
     return Number.isFinite(ms)
-      ? { state: "determined", since: seenAt, ms: Math.max(0, now - ms) }
+      ? { state: "determined", since: seenAt ?? "", ms: Math.max(0, now - ms) }
       : { state: "undetermined", reason: "no_seen_instant",
           detail: localize("queue-producers.index.the_entry_carries_no_instant", "the entry carries no instant this copy read it at that this producer can read") };
   }
 
-  /** R35: the refused entry's sentence and its key, naming every check its copies failed by the code case-import gives it. */
+  /** R35: the refused entry's sentence and its key, naming every check its copies failed by the code case-import gives it.
+   *  @param {number | null} seq @param {readonly string[]} failed @returns {{detail: string, detail_key: string}} */
   static #refusedWords(seq, failed) {
     const words = failed.map((c) => fillWord("check", c)).filter(Boolean);
     const key = `queue.cited-docket-entry-refused.detail.${seq === null ? "unnumbered." : ""}${failed.length <= 1 ? "one" : "other"}`;
@@ -2650,7 +3107,8 @@ export class QueueProducers {
    * Each reads the one fact its owning module offers, derived on read and writing nothing.
    * ====================================================================== */
 
-  /** R32: the item kinds of a break and a return (wizard-scripts R13); R33: the act that answers a submission (its R7). */
+  /** R32: the item kinds of a break and a return (wizard-scripts R13); R33: the act that answers a submission (its R7).
+   *  @type {{readonly [kind: string]: "wizard-withdrawn" | "wizard-restored"}} */
   static WIZARD_BREAK_KINDS = Object.freeze({ withdrawn: "wizard-withdrawn", restored: "wizard-restored" });
   static WIZARD_APPROVE = Object.freeze({ id: "wizardapprove", label: word("queue-producers.label.read_wizard_script"), weight: "single" });
   static WIZARD_READ = Object.freeze({ id: "wizardread", label: word("queue-producers.label.read_wizard_script_2"), weight: "single" });
@@ -2660,7 +3118,8 @@ export class QueueProducers {
    *  to the script's project owners (membership R65) and its version's author, and to nobody else; a group script's
    *  owners are the administrators (membership R86; K1397, as wizard-scripts R17's). Its subject the version, naming its
    *  name and, for a withdrawal, the first refusal by its row's translation. Homed under the script's project (none for a
-   *  group script). Raised once: it leaves when its recipient disposes of it (queue's mint), never by anything here. */
+   *  group script). Raised once: it leaves when its recipient disposes of it (queue's mint), never by anything here.
+   *  @param {string | null} me @param {string | null} viewer @param {number} now @returns {QueueItem[]} */
   #findingsWizardBroken(me, viewer, now) {
     if (!me) return [];
     const page = this.#pages((after) => {
@@ -2668,7 +3127,9 @@ export class QueueProducers {
       return r && Array.isArray(r.entries) ? { ...r, items: r.entries } : r;
     }, "wizard-scripts.brokenScripts");
     const visible = this.#bundleRedactor(viewer);
+    /** @type {Map<string, readonly string[] | undefined>} the project's owners (a group script's: the administrators), by project */
     const owners = new Map();
+    /** @type {QueueItem[]} */
     const out = [];
     /* R49: the projects the items name are read for sight, owners and home at once */
     const named = [...new Set(page.items.map((x) => (x && typeof x.project === "string" && x.project ? x.project : null)).filter(Boolean))];
@@ -2684,7 +3145,7 @@ export class QueueProducers {
       if (!owners.has(key)) owners.set(key, project ? this.#ownersOf([project]).get(project) : this.#activeAdmins());
       const author = typeof x.author === "string" && x.author && !x.author.startsWith(MACHINE_AUTHOR_PREFIX)
         && !x.author.startsWith(MACHINE_CLASS_PREFIX) ? x.author : null;
-      const recipients = [...new Set([...owners.get(key), ...(author ? [author] : [])])];
+      const recipients = [...new Set([...(owners.get(key) ?? []), ...(author ? [author] : [])])];
       if (!recipients.includes(me)) continue;
       const version = `${x.script}@${x.version}`;
       const withdrawn = kind === "wizard-withdrawn";
@@ -2723,7 +3184,8 @@ export class QueueProducers {
    *  `wizard-scripts.submittedFor` answers the viewer, keyed `OBLIGATION::wizard-approval-requested::<script>@<version>::<owner>`,
    *  to that owner and to nobody else; its subject the version, naming its name and author, aged from the
    *  submission, homed under the script's project (none for a group script). It leaves when the version is approved,
-   *  withdrawn or its script retired (the read no longer answers it); raised once (DEC-69, DEC-94). */
+   *  withdrawn or its script retired (the read no longer answers it); raised once (DEC-69, DEC-94).
+   *  @param {string | null} me @param {string | null} viewer @param {number} now @returns {QueueItem[]} */
   #obligationsWizardApproval(me, viewer, now) {
     if (!me) return [];
     const page = this.#pages((after) => {
@@ -2731,6 +3193,7 @@ export class QueueProducers {
       return r && Array.isArray(r.entries) ? { ...r, items: r.entries } : r;
     }, "wizard-scripts.submittedFor");
     const visible = this.#bundleRedactor(viewer);
+    /** @type {QueueItem[]} */
     const out = [];
     /* R49: the projects the items name are read for sight, owners and home at once */
     const named = [...new Set(page.items.map((x) => (x && typeof x.project === "string" && x.project ? x.project : null)).filter(Boolean))];
@@ -2786,10 +3249,11 @@ export class QueueProducers {
   static PUBLISH_AT_MOVE = Object.freeze({ id: "publishatmove", label: word("queue-producers.label.move_time_publishes"), weight: "single" });
   static PUBLISH_AT_CANCEL = Object.freeze({ id: "publishatcancel", label: word("queue-producers.label.cancel_publishing_time"), weight: "single" });
   /** R37: each state's class and kind (publish-schedule R2, R4); a cancelled edition earns no item. */
+  /** @type {{readonly [state: string]: readonly ["CONDITION" | "FINDING", string]}} */
   static SCHEDULED_KINDS = Object.freeze({
-    waiting: Object.freeze(["CONDITION", "edition-scheduled"]),
-    published: Object.freeze(["FINDING", "edition-published-as-scheduled"]),
-    stopped: Object.freeze(["FINDING", "scheduled-edition-stopped"]) });
+    waiting: Object.freeze(/** @satisfies {["CONDITION", string]} */ (["CONDITION", "edition-scheduled"])),
+    published: Object.freeze(/** @satisfies {["FINDING", string]} */ (["FINDING", "edition-published-as-scheduled"])),
+    stopped: Object.freeze(/** @satisfies {["FINDING", string]} */ (["FINDING", "scheduled-edition-stopped"])) });
   /** R38: the act that answers an arrival (instance-setup R14, `op=profilesset`): choosing the profile under Places. */
   static PLACE_CHOOSE = Object.freeze({ id: "profilesset", label: word("queue-producers.label.choose_profile_under"), weight: "single" });
   /** R39: the acts a copy's editors are offered (wizard-scripts R4, R26): seeing what changed (both versions, read), and
@@ -2797,16 +3261,22 @@ export class QueueProducers {
   static WIZARD_BASE_READ = Object.freeze({ id: "wizardread", label: word("queue-producers.label.see_changed_wizard"), weight: "single" });
   static WIZARD_BASE_ADOPT = Object.freeze({ id: "wizardrevise", label: word("queue-producers.label.bring_change_copy"), weight: "single" });
 
-  /** A person's id, never a machine credential's. */
+  /** A person's id, never a machine credential's. @param {unknown} x @returns {boolean} */
   static #person(x) {
     return typeof x === "string" && x.trim() !== "" && !x.startsWith(MACHINE_AUTHOR_PREFIX) && !x.startsWith(MACHINE_CLASS_PREFIX);
   }
 
-  /** An instant's age, or undetermined for `reason`. */
+  /** An instant's age, or undetermined for `reason`.
+   *  @param {unknown} v @param {number} now @param {string} reason @param {string} detail @returns {ItemAge} */
   static #instantAge(v, now, reason, detail) {
-    const ms = typeof v === "string" && v ? Date.parse(v) : NaN;
-    return Number.isFinite(ms) ? { state: "determined", since: v, ms: Math.max(0, now - ms) } : { state: "undetermined", reason, detail };
+    const at = typeof v === "string" && v ? v : null;
+    const ms = at ? Date.parse(at) : NaN;
+    return at !== null && Number.isFinite(ms) ? { state: "determined", since: at, ms: Math.max(0, now - ms) } : { state: "undetermined", reason, detail };
   }
+
+  /** R37: publish-schedule's R4 answer (`scheduledEditions`) as it is read here: its list and cursor, which its refusal does not carry.
+   *  @typedef {import("../publish-schedule/schedule.mjs").EditionsAnswer
+   *   & {readonly editions?: import("../publish-schedule/schedule.mjs").ScheduleEntry[] | undefined, readonly cursor?: string | null | undefined}} ScheduleListed */
 
   /** `edition-scheduled`, `edition-published-as-scheduled` and `scheduled-edition-stopped` (R37; publish-schedule R1–R4;
    *  DEC-147 (2), (3), (5)): for each case edition `publishSchedule.scheduledEditions` answers read as the plane (its R4),
@@ -2823,10 +3293,12 @@ export class QueueProducers {
    *  The two findings are raised once and leave by their recipient's disposition (DEC-69, DEC-70). A cancelled edition
    *  earns no item.
    *  The provider is asked whenever there is a member, never first tested for the read (N823): a provider that lost it
-   *  fails loudly rather than leaving every scheduled item silently unraised. */
+   *  fails loudly rather than leaving every scheduled item silently unraised.
+   *  @param {string | null} me @param {string | null} viewer @param {number} now @returns {QueueItem[]} */
   #scheduledEditionItems(me, viewer, now) {
     if (!me) return [];
     const page = this.#pages((after) => {
+      /** @type {ScheduleListed} */
       const r = this.#publishSchedule.scheduledEditions({ after });
       return r && Array.isArray(r.editions) ? { ...r, items: r.editions, truncated: !!r.cursor } : r;
     }, "publish-schedule.scheduledEditions");
@@ -2834,8 +3306,11 @@ export class QueueProducers {
     /* R49: the projects the items name are read for sight, owners and home at once */
     const named = [...new Set(page.items.map((x) => (x && typeof x.project === "string" && x.project ? x.project : null)).filter(Boolean))];
     visible.prefetch(named); this.#ownersOf(named); this.#caseRows(named, viewer);
+    /** @type {Map<string, readonly string[] | undefined>} the case's project's owners, by project */
     const owners = new Map();
+    /** @type {Set<string>} */
     const seen = new Set();
+    /** @type {QueueItem[]} */
     const out = [];
     for (const e of page.items) {
       const k = e ? QueueProducers.SCHEDULED_KINDS[e.state] : null;
@@ -2845,13 +3320,14 @@ export class QueueProducers {
       const key = project || "";
       if (!owners.has(key)) owners.set(key, project ? this.#ownersOf([project]).get(project) : []);
       const setter = QueueProducers.#person(e.set_by) ? e.set_by : null;
-      const recipients = [...new Set([...(setter ? [setter] : []), ...owners.get(key)])];
+      const recipients = [...new Set([...(setter ? [setter] : []), ...(owners.get(key) ?? [])])];
       if (!recipients.includes(me)) continue;
       const [cls, kind] = k;
       const edition = Number(e.edition);
       const id = `${cls}::${kind}::${e.case}@${edition}`;
       if (seen.has(id)) continue;
       seen.add(id);
+      /** @type {{date?: string, time?: string, zone?: string}} the time as set, or none readable */
       const at = e.at && typeof e.at === "object" ? e.at : {};
       const zone = typeof at.zone === "string" && at.zone ? at.zone : null;
       /* R37, R43: the set time as set, in the group's zone as publish-schedule R4 carries it, never converted (R36); with
@@ -2860,9 +3336,19 @@ export class QueueProducers {
       const when = setText(at.date, at.time, today);
       const caseName = e.case;
       const moves = Array.isArray(e.moves) ? e.moves : [];
-      const reasons = (Array.isArray(e.reasons) ? e.reasons : []).filter((x) => x && typeof x === "object")
+      const reasons = /** @type {import("../record-core/index.mjs").JsonRecord[]} R2's stop entries: those of them the filter keeps, each an object */
+        ((Array.isArray(e.reasons) ? e.reasons : /** @type {import("../record-core/index.mjs").JsonList} */ ([])).filter((x) => x && typeof x === "object"))
         .map((x) => ({ code: x.code ?? null, translation: typeof x.translation === "string" ? x.translation : null }));
-      let summary, detail, age, options, detailKey;
+      /** @type {string} */
+      let summary;
+      /** @type {string} */
+      let detail;
+      /** @type {ItemAge} */
+      let age;
+      /** @type {ItemOption[]} */
+      let options;
+      /** @type {string} */
+      let detailKey;
       const summaryKey = `queue.${kind}.summary`;
       if (kind === "edition-scheduled") {
         summary = say(summaryKey, { when, case: caseName, edition });
@@ -2914,13 +3400,31 @@ export class QueueProducers {
     return out;
   }
 
+  /** R38: a held profile as an arrival names it (instance-setup R62): by its id, or as the profile with its name and coverage.
+   *  @typedef {{readonly id?: string | null, readonly profile?: string | null, readonly name?: string | null,
+   *   readonly covers?: string[] | null}} ArrivedProfile */
+  /** R38: one arrival as the registered read answers it (instance-setup R62): the place the group named, the held profile, its
+   *  name and coverage, and when it was first found. Each member is checked where it is read.
+   *  @typedef {{readonly name?: string | null, readonly profile?: string | ArrivedProfile | null, readonly profile_name?: string | null,
+   *   readonly covers?: string[] | null, readonly found_at?: string | null} | null} PlaceArrival */
+  /** R38: the read `instance-setup` registers (its R62), asked as the plane: its arrivals, as a list or under `arrivals`, or its
+   *  refusal (`ok: false`) or `state: "undetermined"`.
+   *  @typedef {(asked: {viewer: null}) => PlaceArrival[] | {readonly ok?: boolean, readonly state?: string, readonly undetermined?: boolean,
+   *   readonly code?: string, readonly reason?: string, readonly arrivals?: PlaceArrival[] | null} | null | undefined} PlaceArrivalsRead */
+
   /** R38 (DEC-150 (3); instance-setup R62): the one door through which `instance-setup` registers, once at start, its
    *  `placeArrivals` read (a function, or an object offering `placeArrivals`), K31's pattern since it comes later in
    *  layer 11. A second registration is refused `PLACE_ARRIVALS_REGISTERED`, a read that is neither
-   *  `PLACE_ARRIVALS_MALFORMED`: programming errors answered to the caller, never a member's refusal. */
+   *  `PLACE_ARRIVALS_MALFORMED`: programming errors answered to the caller, never a member's refusal.
+   *  @param {unknown} read the read (a `PlaceArrivalsRead`), or an object offering it as `placeArrivals`; anything else is refused
+   *  @returns {{ok: true} | {ok: false, reason: "PLACE_ARRIVALS_MALFORMED" | "PLACE_ARRIVALS_REGISTERED", detail: string}} */
   registerPlaceArrivals(read) {
-    const fn = typeof read === "function" ? read
-      : read && typeof read === "object" && typeof read.placeArrivals === "function" ? (a) => read.placeArrivals(a) : null;
+    /* the caller's value, guarded here (a function, or an object whose `placeArrivals` is one) and shaped as the read it offers */
+    const offer = isFields(read) && typeof read.placeArrivals === "function"
+      ? /** @type {{readonly placeArrivals: PlaceArrivalsRead}} an object offering the read */ (read) : null;
+    /** @type {PlaceArrivalsRead | null} */
+    const fn = typeof read === "function" ? /** @type {PlaceArrivalsRead} the read handed in */ (read)
+      : offer ? (a) => offer.placeArrivals(a) : null;
     if (!fn)
       return { ok: false, reason: "PLACE_ARRIVALS_MALFORMED", detail: localize("queue-producers.index.the_registered_read_is_placearrivals", "the registered read is placeArrivals, a function") };
     if (this.#placeArrivals)
@@ -2933,13 +3437,17 @@ export class QueueProducers {
    *  arrival it answers read as the plane, one CONDITION keyed `CONDITION::place-profile-arrived::<profile>`, to every
    *  active administrator (membership R64, R86) and to nobody else, with no project home. It names the place the group
    *  named and the held profile's name and coverage, and offers choosing it under Places (instance-setup R14). Raised once
-   *  per arrival; it leaves when the arrival leaves (the profile made active, or the name cleared or changed). */
+   *  per arrival; it leaves when the arrival leaves (the profile made active, or the name cleared or changed).
+   *  @param {string | null} me @param {string | null} viewer @param {number} now @returns {QueueItem[]} */
   #conditionsPlaceArrived(me, viewer, now) {
     if (!this.#placeArrivals || !me || !this.#isAdminMember(me)) return [];
     const r = this.#placeArrivals({ viewer: null });
-    const list = Array.isArray(r) ? r : QueueProducers.#answered(r, "arrivals", "instance-setup.placeArrivals");
+    const list = Array.isArray(r) ? r : QueueProducers.#answered(r, r?.arrivals, "instance-setup.placeArrivals");
+    /** @type {Set<string>} */
     const seen = new Set();
+    /** @type {QueueItem[]} */
     const out = [];
+    /** @type {string[] | null} */
     let admins = null;
     for (const a of list) {
       if (!a || typeof a !== "object") continue;
@@ -2986,7 +3494,8 @@ export class QueueProducers {
    *  recipient and to nobody else: a caller with no member is none of them. Its subject the copy, naming the copy's name,
    *  its base's name and the base's new version, homed under the copy's project, a project this viewer may not see
    *  yielding none (R11); offering to see what changed and to bring it across by the member's own revision (wizard-scripts
-   *  R4's `adopt: {base}`). Raised once and never repeated; it leaves when its recipient disposes of it (DEC-69, DEC-70). */
+   *  R4's `adopt: {base}`). Raised once and never repeated; it leaves when its recipient disposes of it (DEC-69, DEC-70).
+   *  @param {string | null} me @param {string | null} viewer @param {number} now @returns {QueueItem[]} */
   #findingsWizardBaseUpdated(me, viewer, now) {
     if (!me || typeof this.#wizardScripts.baseUpdates !== "function") return [];
     const page = this.#pages((after) => {
@@ -2997,7 +3506,9 @@ export class QueueProducers {
     /* R49: the projects the items name are read for sight, owners and home at once */
     const named = [...new Set(page.items.map((x) => (x && typeof x.project === "string" && x.project ? x.project : null)).filter(Boolean))];
     visible.prefetch(named); this.#ownersOf(named); this.#caseRows(named, viewer);
+    /** @type {Set<string>} */
     const seen = new Set();
+    /** @type {QueueItem[]} */
     const out = [];
     for (const x of page.items) {
       if (!x || typeof x.copy !== "string" || !x.copy || x.base_version === undefined || x.base_version === null
@@ -3051,12 +3562,20 @@ export class QueueProducers {
   /** R41, R42: how many projects each producer asks about (R4's bound). */
   static QUEUE_PROJECT_ITEMS_MAX = 50;
 
+  /** R44: an invitation as `project-roster.projectInvitations` lists it (its R35), as read here: its project, who invited (the
+   *  founder marked as such when the read marks her) and when.
+   *  @typedef {{readonly projectId: string, readonly invited_by: {readonly member: string, readonly handle: string | null,
+   *   readonly founder?: boolean} | null, readonly invited_at: string | null}} ListedInvitation */
+
   /** The member's invitations as `project-roster.projectInvitations` answers them (R44; its R35), keyed by project, following
    *  `next` while it says the page was cut and at most `cap` of them. A read that throws or answers a refusal reads as no
-   *  invitation listed: the items are still raised from `projectList` (R41), their inviter then unnamed. */
+   *  invitation listed: the items are still raised from `projectList` (R41), their inviter then unnamed.
+   *  @param {string | null} viewer @param {number} cap @returns {Map<string, ListedInvitation>} */
   #invitationsOf(viewer, cap) {
+    /** @type {Map<string, ListedInvitation>} */
     const found = new Map();
     try {
+      /** @type {string | null} */
       let after = null;
       for (let page = 0; page < QueueProducers.QUEUE_PAGES && found.size < cap; page += 1) {
         const r = this.#projectRoster.projectInvitations({ viewer, ...(after ? { after } : {}) });
@@ -3075,20 +3594,25 @@ export class QueueProducers {
    *  project and offers `projectjoin`. The inviter and the instant come from `projectInvitations` (R44: the handle, the
    *  founder with no handle as `member.founder.unnamed`, never `admin`); an invitation that read does not list is still
    *  raised, unnamed, aged from her own row's `created` in `projectParticipants` (R1: for an `invited` row, the
-   *  invitation's instant). It leaves when her state changes. */
+   *  invitation's instant). It leaves when her state changes.
+   *  @param {string | null} me @param {string | null} viewer @param {number} now @returns {QueueItem[]} */
   #obligationsProjectInvitation(me, viewer, now) {
     if (!me) return [];
     const list = this.#projectRoster.projectList({ viewer });
-    if (!list || list.ok !== true || !Array.isArray(list.projects)) throw new FeedFail(list && list.state === "undetermined" ? "undetermined" : "refused", "project-roster.projectList", codeOf(list));
+    /** @type {unknown} its answer, read for a `state` its kind does not state */
+    const raw = list;
+    if (!list || list.ok !== true || !Array.isArray(list.projects)) throw new FeedFail(isFields(raw) && raw.state === "undetermined" ? "undetermined" : "refused", "project-roster.projectList", codeOf(list));
     const cap = QueueProducers.QUEUE_PROJECT_ITEMS_MAX;
     const invited = list.projects.filter((p) => p && typeof p.id === "string" && p.id && p.participation === "invited");
     const listed = this.#invitationsOf(viewer, cap);
     const handle = this.#membership.memberFacts(me)?.handle ?? me;
+    /** @type {QueueItem[]} */
     const out = [];
     for (const p of invited.slice(0, cap)) {
       const inv = listed.get(p.id) ?? null;
       const by = inv && inv.invited_by && typeof inv.invited_by === "object" ? inv.invited_by : null;
       const who = !by ? null : by.founder === true && !by.handle ? word("member.founder.unnamed") : (by.handle ?? (by.member ? this.#memberName(by.member) : null));
+      /** @type {{readonly created: string} | null | undefined} her own row, read only when the invitation names no instant */
       let own = null;
       if (!(inv && inv.invited_at)) {
         const roster = this.#projectRoster.projectParticipants({ projectId: p.id, by: me });
@@ -3124,13 +3648,19 @@ export class QueueProducers {
     return out;
   }
 
+  /** R42: project-roster R14's answer (`projectRequests`) as it is read here: the requests it lists, the bound and whether it cut,
+   *  which its refusals do not carry; each request's state, the requester's handle, her comment and when she asked.
+   *  @typedef {{readonly ok?: boolean, readonly requests?: readonly {readonly state: string, readonly handle?: string | null, readonly comment: string | null,
+   *   readonly asked: string}[] | undefined, readonly limit?: number | undefined, readonly truncated?: boolean | undefined}} RequestsListed */
+
   /** `project-request` (R42; DEC-286): for each project the member owns, at most 50 in id order, one OBLIGATION per open
    *  request `projectRequests({projectId})` answers (project-roster R14), keyed
    *  `OBLIGATION::project-request::<project>::<requester>` (the requester by handle), to each owner of the project
    *  (membership R65) and to nobody else, with no project home. The requester is named by handle; her own comment is
    *  carried apart as `quote`, her words and not this module's. It offers `projectrequestanswer` with its two answers.
    *  Aged from the request's `asked`. It leaves for every owner at once when one owner answers it or the requester
-   *  withdraws (the read no longer answers it). */
+   *  withdraws (the read no longer answers it).
+   *  @param {string | null} me @param {string | null} viewer @param {number} now @returns {QueueItem[]} */
   #obligationsProjectRequest(me, viewer, now) {
     if (!me) return [];
     /* A store project-roster has not migrated holds no request (the plane migrates it with every module; a caller's test
@@ -3138,11 +3668,13 @@ export class QueueProducers {
     if (!this.#one(`SELECT 1 AS x FROM sqlite_master WHERE type='table' AND name='project_join_requests'`)) return [];
     const cap = QueueProducers.QUEUE_PROJECT_ITEMS_MAX;
     const scope = this.#ownedProjects(me, viewer, cap);
+    /** @type {QueueItem[]} */
     const out = [];
     this.#titlesOf(scope.projects); this.#ownersOf(scope.projects);
     for (const project of scope.projects) {
+      /** @type {RequestsListed} */
       const r = this.#projectRoster.projectRequests({ projectId: project, by: me, viewer });
-      const requests = QueueProducers.#answered(r, "requests", "project-roster.projectRequests");
+      const requests = QueueProducers.#answered(r, r?.requests, "project-roster.projectRequests");
       const owners = this.#ownersOf([project]).get(project);
       const name = this.#nameOf(project);
       for (const q of requests) {
@@ -3167,7 +3699,7 @@ export class QueueProducers {
           age: QueueProducers.#instantAge(q.asked, now, "no_request_instant", localize("queue-producers.index.the_request_carries_no_instant", "the request carries no instant this producer can read")),
           assignee: null,
           assignee_role: null,
-          recipients: [...owners],
+          recipients: [...(owners ?? [])],
           options: [{ id: "projectrequestanswer", label: word("act.projectrequestanswer.label.queue"), weight: "single",
                       answers: [{ answer: "grant", label: word("screen.home.request.grant") },
                                 { answer: "decline", label: word("screen.home.request.decline") }] }],
@@ -3177,6 +3709,11 @@ export class QueueProducers {
     return out;
   }
 
+  /** R54: project-roster R1's answer (`projectParticipants`) as it is read here: the rows it lists, which its refusal does not
+   *  carry; each row's state, whether she owns, her handle and her note.
+   *  @typedef {{readonly ok?: boolean, readonly participants?: readonly {readonly state: string, readonly owner: number, readonly handle: string | null,
+   *   readonly comment: string | null}[] | undefined}} ParticipantsListed */
+
   /** `project-leave` (R54; K5157; membership R35): for each project the member owns, at most 50 in id order, one OBLIGATION per
    *  participant whose row `projectParticipants` (project-roster R1) answers as `leaving`, keyed
    *  `OBLIGATION::project-leave::<project>::<handle>`, to each owner of the project (membership R65) and to nobody else, with no
@@ -3184,16 +3721,19 @@ export class QueueProducers {
    *  `projectremove`, the owners' act: only an owner removes a participant (membership v2 §7.7). It leaves when an owner removes
    *  her or she withdraws the request (her row is no longer `leaving`). An owner who asks to leave is removed by the owners' vote
    *  (R47), not by this act, so she makes no item here. The project is read only for its owners, who are participants, so a
-   *  hidden project names nothing to anyone else. */
+   *  hidden project names nothing to anyone else.
+   *  @param {string | null} me @param {string | null} viewer @param {number} now @returns {QueueItem[]} */
   #obligationsProjectLeave(me, viewer, now) {
     if (!me) return [];
     const cap = QueueProducers.QUEUE_PROJECT_ITEMS_MAX;
     const scope = this.#ownedProjects(me, viewer, cap);
+    /** @type {QueueItem[]} */
     const out = [];
     this.#titlesOf(scope.projects); this.#ownersOf(scope.projects);
     for (const project of scope.projects) {
+      /** @type {ParticipantsListed} */
       const r = this.#projectRoster.projectParticipants({ projectId: project, by: me });
-      const rows = QueueProducers.#answered(r, "participants", "project-roster.projectParticipants");
+      const rows = QueueProducers.#answered(r, r?.participants, "project-roster.projectParticipants");
       const owners = this.#ownersOf([project]).get(project);
       const name = this.#nameOf(project);
       for (const q of rows) {
@@ -3217,7 +3757,7 @@ export class QueueProducers {
           age: QueueProducers.#instantAge(null, now, "no_leave_instant", localize("queue-producers.index.the_row_carries_no_leave_instant", "the participant's row carries no instant for the request that this producer can read")),
           assignee: null,
           assignee_role: null,
-          recipients: [...owners],
+          recipients: [...(owners ?? [])],
           options: [{ id: "projectremove", label: word("act.projectremove.label.project"), weight: "single" }],
         });
       }
@@ -3238,9 +3778,11 @@ export class QueueProducers {
   static OWNER_REMOVE = Object.freeze({ id: "projectownerremove", label: localize("queue-producers.index.agree_to_remove_an_owner", "Agree to remove an owner"), weight: "single" });
   static EXPERTISE_CONFIRM = Object.freeze({ id: "expertiseconfirm", label: word("act.expertiseconfirm.label.queue"), weight: "single" });
 
-  /** The names a member goes by in the reads that name members by handle: her id, her handle, and the founder's held handle. */
+  /** The names a member goes by in the reads that name members by handle: her id, her handle, and the founder's held handle.
+   *  @param {string} me @returns {Set<string>} */
   #namesOf(me) {
     const names = new Set([me]);
+    /** @type {import("../member-roster/index.mjs").MemberFacts | null} */
     let facts = null;
     try { facts = this.#membership.memberFacts(me); } catch { facts = null; }
     if (facts && typeof facts.handle === "string" && facts.handle) names.add(facts.handle);
@@ -3253,11 +3795,13 @@ export class QueueProducers {
   /** `endorsement-owed` on a proposed administrator (R46; member-roster R77): one OBLIGATION for each member `endorsementsOwed({by: member})`
    *  answers, keyed `OBLIGATION::endorsement-owed::admin::<proposed member>::<member>`, to that administrator alone, with no project
    *  home, aged from `proposed_at`, offering `adminendorse` and naming it as its `door`. It leaves when she endorses, the member is no
-   *  longer `proposed`, or the proposal is withdrawn (the read no longer lists it). */
+   *  longer `proposed`, or the proposal is withdrawn (the read no longer lists it).
+   *  @param {string | null} me @param {number} now @returns {QueueItem[]} */
   #obligationsEndorsementOwed(me, now) {
     if (!me) return [];
     const rows = QueueProducers.#via("member-roster.endorsementsOwed", () => this.#memberRoster.endorsementsOwed({ by: me }));
     if (!Array.isArray(rows)) throw new FeedFail("refused", "member-roster.endorsementsOwed", codeOf(rows));
+    /** @type {QueueItem[]} */
     const out = [];
     for (const row of rows.slice(0, QueueProducers.QUEUE_PROJECT_ITEMS_MAX)) {
       if (!row || typeof row.memberId !== "string" || !row.memberId) continue;
@@ -3294,27 +3838,39 @@ export class QueueProducers {
     return out;
   }
 
+  /** R47: project-roster R30's answer (`projectOwnerVotes`) as it is read here: the changes it lists, which its refusals do not
+   *  carry; each change's kind and target, who proposed it and when, and who agrees and who is awaited.
+   *  @typedef {{readonly ok?: boolean, readonly changes?: readonly ({readonly change: string, readonly target: string | null,
+   *   readonly proposed_by: string | null, readonly proposed_at: string, readonly agreed: (string | null)[],
+   *   readonly awaiting: (string | null)[]} | null)[] | undefined}} OwnerVotesListed */
+
   /** `endorsement-owed` on an owner change (R47; project-roster R30): for each project the member owns, at most 50 in id order, one
    *  OBLIGATION for each change `projectOwnerVotes({projectId, viewer})` lists with her among its `awaiting`, keyed
    *  `OBLIGATION::endorsement-owed::owner::<project>::<change>:<target>::<member>`, to her only, with no project home, offering the
    *  change's own act (`projectowneradd` or `projectownerremove`), which is also its `door`. It leaves when she votes or the change
    *  is carried or withdrawn (the read no longer lists it for her). A project whose votes the read answers as absent to this viewer
-   *  has none for her. */
+   *  has none for her.
+   *  @param {string | null} me @param {string | null} viewer @param {number} now @returns {QueueItem[]} */
   #obligationsOwnerVoteOwed(me, viewer, now) {
     if (!me) return [];
     const scope = this.#ownedProjects(me, viewer, QueueProducers.QUEUE_PROJECT_ITEMS_MAX);
     if (!scope.projects.length) return [];
+    /** @type {ReadonlySet<string | null>} */
     const mine = this.#namesOf(me);
     this.#titlesOf(scope.projects);
+    /** @type {QueueItem[]} */
     const out = [];
     for (const project of scope.projects) {
+      /** @type {OwnerVotesListed} */
       const r = QueueProducers.#via("project-roster.projectOwnerVotes", () => this.#projectRoster.projectOwnerVotes({ projectId: project, viewer }));
       if (r && r.ok === false && codeOf(r) === "NO_SUCH_PROJECT") continue;
       const name = this.#nameOf(project);
-      for (const c of QueueProducers.#answered(r, "changes", "project-roster.projectOwnerVotes")) {
+      for (const c of QueueProducers.#answered(r, r?.changes, "project-roster.projectOwnerVotes")) {
+        /** @type {(string | null)[]} */
         const awaiting = c && Array.isArray(c.awaiting) ? c.awaiting : [];
         if (!c || (c.change !== "add" && c.change !== "remove") || typeof c.target !== "string" || !c.target
             || !awaiting.some((x) => mine.has(x))) continue;
+        /** @type {(string | null)[]} */
         const agreed = Array.isArray(c.agreed) ? c.agreed : [];
         const fills = { who: c.target, project: name, agreed: agreed.length, awaiting: awaiting.length };
         const who = this.#heldHandle(c.target);
@@ -3360,11 +3916,13 @@ export class QueueProducers {
    *  answers, keyed `OBLIGATION::expertise-confirmation-owed::<member declared>::<label>` (the same for every administrator it
    *  reaches, so one confirmation clears it for all), to each active administrator and to nobody else, with no project home, aged from
    *  `declared_at`, offering `expertiseconfirm` as its `door`. It leaves when any administrator confirms, the label is withdrawn or the
-   *  member is no longer active (the read no longer lists it). */
+   *  member is no longer active (the read no longer lists it).
+   *  @param {string | null} me @param {number} now @returns {QueueItem[]} */
   #obligationsExpertiseOwed(me, now) {
     if (!me) return [];
     const rows = QueueProducers.#via("member-roster.expertiseAwaitingConfirmation", () => this.#memberRoster.expertiseAwaitingConfirmation({ by: me }));
     if (!Array.isArray(rows)) throw new FeedFail("refused", "member-roster.expertiseAwaitingConfirmation", codeOf(rows));
+    /** @type {QueueItem[]} */
     const out = [];
     for (const row of rows.slice(0, QueueProducers.QUEUE_PROJECT_ITEMS_MAX)) {
       if (!row || typeof row.memberId !== "string" || !row.memberId || typeof row.label !== "string" || !row.label) continue;
@@ -3402,11 +3960,15 @@ export class QueueProducers {
 
 }
 
+/** @type {WeakMap<object, QueueProducers>} */
 const OF = new WeakMap();
 
-/** The one producers instance for this Durable Object's storage (`ctx`, or the storage itself). It registers nothing. */
+/** The one producers instance for this Durable Object's storage (`ctx`, or the storage itself). It registers nothing.
+ *  @param {QueueProducersHost} ctx the Durable Object's state, whose storage holds the SQL handle
+ *  @param {QueueProducersDeps | null} [deps] read on the first call for that storage only
+ *  @returns {QueueProducers} the same instance for every caller over one storage */
 export function queueProducersOf(ctx, deps = {}) {
-  const storage = ctx && ctx.storage ? ctx.storage : ctx;
+  const storage = /** @type {QueueProducersStorage} the host's storage; a storage handed as the host is its own */ (ctx && ctx.storage ? ctx.storage : ctx);
   let p = OF.get(storage);
   if (!p) {
     p = new QueueProducers({ host: ctx, storage, deps: { ...(deps || {}) } });

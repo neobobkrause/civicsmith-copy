@@ -5,12 +5,32 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, byId, NOW, iso } from "./world.mjs";
 import { Queue } from "../../../src/queue/index.mjs";
+/** @import { FeedAsk, QueueFeedAnswer, FeedList, AnsweredList } from "../../../src/queue/index.mjs" */
+
+/**
+ * The feed an `op=queue` answer holds, failing loudly where it is a refusal or another list.
+ * @param {QueueFeedAnswer} r
+ * @returns {FeedList}
+ */
+function feedOf(r) {
+  if (!r.ok || !("items" in r)) assert.fail(`not a feed: ${JSON.stringify(r).slice(0, 300)}`);
+  return r;
+}
+/**
+ * What left a member's queue, as `op=queue` with `answered` lists it, failing loudly on any other answer.
+ * @param {QueueFeedAnswer} r
+ * @returns {AnsweredList}
+ */
+function answeredOf(r) {
+  if (!r.ok || !("answered" in r)) assert.fail(`not the answered list: ${JSON.stringify(r).slice(0, 300)}`);
+  return r;
+}
 
 const FACTS = { dispositions: [], unattributed: { count: 0, inquiries: [] } };
 /* a world whose producers mint `make()`'s OBLIGATIONs (with their own `door` where the test gives one), counting each read */
 function produced(make) {
   const reads = { n: 0 };
-  const w = world({ producers: { feedItems: (a) => { reads.n += 1; return { facts: FACTS,
+  const w = world({ producers: { feedItems: (/** @type {FeedAsk} */ a) => { reads.n += 1; return { facts: FACTS,
     items: make().map(({ subjects = [], ...it }) => ({ subject: { kind: "bundle", id: subjects[0] ?? null }, summary: it.kind, detail: null,
       basis: { source: "stub", detail: "stubbed" }, age: { state: "undetermined", reason: "derived_on_read" },
       assignee: "alice", assignee_role: "group-admin", options: a.optionsOf(subjects), ...it, case: a.homesOf(subjects) })) }; } } });
@@ -18,6 +38,7 @@ function produced(make) {
   w.reads = reads;
   return w;
 }
+/** @param {string} kind @param {string} rest */
 const obl = (kind, rest, extra = {}) => ({ id: `OBLIGATION::${kind}::${rest}`, class: "OBLIGATION", kind, subjects: ["DOC-1"], ...extra });
 const pd = (w, a) => w.q.proposeDispose({ to: "deferred", reason: "r", decidedBy: "alice", viewer: "member:alice", identity: "member:alice", ...a });
 
@@ -79,6 +100,7 @@ test("R28 (C62): the bridge names the door the caller's live item declares, else
   w.member("bob");
   const other = w.q.proposeDispose({ to: "deferred", reason: "r", decidedBy: "bob", viewer: "member:bob", identity: "member:bob",
                                      key: "OBLIGATION::endorsement-owed::E1" });
+  if (other.ok) assert.fail(`not a refusal: ${JSON.stringify(other).slice(0, 300)}`);
   assert.equal(other.reason, "CLASS_NOT_DISPOSED");
   assert.equal(w.all(`SELECT count(*) c FROM finding_dispositions`)[0].c, 0);
 });
@@ -104,10 +126,10 @@ test("R39, R59 (K4213): a task put aside by taskresolve carries resolved_undecid
     history: [{ at: iso(NOW - 7200000), event: "created", actor: "alarm" }, { at, event: "resolved_undecided", actor: "bob" }] });
   w.task("TASK-2026-0002-a", "DOC-1", { assignee: "alice", status: "resolved", resolvedAt: at,
     history: [{ at: iso(NOW - 7200000), event: "created", actor: "alarm" }, { at, event: "decided", actor: "alice" }, { at, event: "resolved", actor: "alice" }] });
-  const f = w.feed("alice");
+  const f = feedOf(w.feed("alice"));
   const by = Object.fromEntries(f.resolved.obligations.map((o) => [o.id, o.resolved_by]));
   assert.deepEqual(by, { "TASK-2026-0001-a": "bob", "TASK-2026-0002-a": "alice" });
-  const ans = w.q.queueFeed({ member: "alice", viewer: "member:alice", answered: true });
+  const ans = answeredOf(w.q.queueFeed({ member: "alice", viewer: "member:alice", answered: true }));
   const rows = Object.fromEntries(ans.answered.filter((r) => r.act === "resolved").map((r) => [r.id, [r.by, r.by_you]]));
   assert.deepEqual(rows, { "TASK-2026-0001-a": ["bob", false], "TASK-2026-0002-a": ["alice", true] });
   /* a history with neither event names nobody, as before */
