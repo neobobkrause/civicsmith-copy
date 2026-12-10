@@ -11,6 +11,7 @@ import { fresh, hold, doc, sha } from "./fixture.mjs";
 import { getFormat } from "../../../src/formats.mjs";
 /** @import { ReadAnswer, ContainerExtent } from '../../../src/reading-pipeline/index.mjs' */
 /** @import { World, DocOptions } from './fixture.mjs' */
+/** @import { FormatEntry, TextAnswer } from '../../../src/formats.mjs' */
 /**
  * @typedef {object} ZipFile a member the zip assembler writes
  * @property {string} name
@@ -202,8 +203,8 @@ async function readAs(w, bytes, format, ct, extra = {}) {
   const out = await w.read(doc({ digest: d, bytes: bytes.length, ct, format, headers: [["content-type", ct]], ...extra }));
   return { digest: d, ...out };
 }
-/* the entry's own answer, which format-registry hands as an `object` (the entry's own module states it): left unstated */
-const produced = async (entry, bytes) => entry.text(await entry.parts(bytes));
+/** @type {(entry: FormatEntry | null | undefined, bytes: Uint8Array) => Promise<TextAnswer>} the entry's own answer: the entry called directly */
+const produced = async (entry, bytes) => { assert.ok(entry && entry.text && entry.parts); return entry.text(await entry.parts(bytes)); };
 const XLSX_GRID = { rows: 1048576, cols: 16384 };
 /** @type {(answer: ReadAnswer) => ContainerExtent} the extent a case's reading states, which each case here reads a member of */
 const extentOf = (answer) => { assert.ok(answer.reading && answer.reading.container_extent); return answer.reading.container_extent; };
@@ -227,7 +228,9 @@ test("R12 R21 (capture-container-extent §1): a real xlsx, docx and pptx each ca
     container: "pptx", levels: ["slides", "images"], sheets: null, paragraphs: null,
     slides: [{ shapes: 2 }, { shapes: 2 }, { shapes: 2 }], deckLength: 3, images: [] });
   /* the record holds the producer's own figures: the entry called directly over the same bytes */
-  const ps = (await produced(getFormat("xlsx"), XLSX)).sheets, pd = (await produced(getFormat("pptx"), PPTX)).slides;
+  const px = await produced(getFormat("xlsx"), XLSX), pp = await produced(getFormat("pptx"), PPTX);
+  assert.ok("sheets" in px && px.sheets && "slides" in pp && pp.slides);
+  const ps = px.sheets, pd = pp.slides;
   assert.ok(book.container_extent && book.container_extent.sheets);
   assert.deepEqual(book.container_extent.sheets.map((s) => [s.rows, s.cols, s.usedRows, s.usedCols]), ps.map((s) => [s.rows, s.cols, s.usedRows, s.usedCols]));
   assert.ok(slides.container_extent && slides.container_extent.slides);
@@ -242,6 +245,7 @@ test("R12 R21 (capture-container-extent §4b, §4b'): the slide map is keyed on 
   assert.deepEqual([trailing.slides, trailing.deckLength], [[{ shapes: 3 }, { shapes: 1 }, { shapes: null }], TRAILING.length]);
   /* the fixture arms: the entry's readable list is one short of the deck it declares */
   const tp = await produced(getFormat("pptx"), PPTX_TRAILING);
+  assert.ok("slides" in tp && tp.slides && "deckLength" in tp);
   assert.deepEqual([tp.slides.map((s) => s.slide), tp.deckLength], [[1, 2], TRAILING.length]);
   const over = extentOf(await readAs(w, PPTX_OVERBOUND, "pptx", PPTX_CT));
   assert.deepEqual([over.levels, over.slides, over.deckLength], [["slides", "images"], TRAILING.map(() => ({ shapes: null })), TRAILING.length]);

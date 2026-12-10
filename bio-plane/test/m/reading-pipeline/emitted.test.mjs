@@ -200,7 +200,7 @@ test("R28: a .docx reading carries cells keyed by each table's ref, exactly as t
   const r = await readDocx(w, bytes);
   assert.ok(r.reading);
   assert.equal(r.reading.text_container, "docx");
-  assert.deepEqual(r.reading.cells, Object.fromEntries(tables.map((t) => [t.ref, t.cells])));
+  assert.deepEqual(r.reading.cells, Object.fromEntries(tables.map((t) => [t.ref, "cells" in t ? t.cells : undefined])));
   assert.ok(r.reading.cells);
   assert.deepEqual(r.reading.cells["table 1"], [dc("table 1, A1", "Date", [1]), dc("table 1, B1", "Amount", [2]),
                                                 dc("table 1, A2", "2026-03-14", [3]), dc("table 1, B2", "$1,250.00", [4])]);
@@ -228,7 +228,7 @@ test("R28: a vertically merged .docx table: each cell's paras carried exactly as
   assert.ok(r.reading);
   const tables = "tables" in own ? own.tables : undefined;
   assert.ok(Array.isArray(tables));
-  assert.deepEqual(r.reading.cells, Object.fromEntries(tables.map((t) => [t.ref, t.cells])), "carried as emitted");
+  assert.deepEqual(r.reading.cells, Object.fromEntries(tables.map((t) => [t.ref, "cells" in t ? t.cells : undefined])), "carried as emitted");
   assert.ok(r.reading.cells);
   const got = r.reading.cells["table 1"];
   assert.deepEqual(got, [

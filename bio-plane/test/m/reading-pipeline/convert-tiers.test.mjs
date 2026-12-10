@@ -47,7 +47,9 @@ function realMember(w) {
 const tier1 = async (bytes) => {
   const entry = getFormat("pdf");
   assert.ok(entry && entry.structure);
-  return (await entry.structure(bytes)).text;
+  const st = await entry.structure(bytes);
+  assert.ok("text" in st && "producer" in st.text, "the pdf entry's own structure, with its text");
+  return st.text;
 };
 /** @type {(w: World, bytes: Uint8Array, env: WorldEnv) => Promise<PipelineReading | undefined>} */
 const readPdf = async (w, bytes, env) => {
@@ -139,7 +141,7 @@ test("R3 R10 (tier2-wire): the tier-1 producer marker is carried when the member
   const w = fresh();
   const pw = realMember(w);
   const t1 = await tier1(ABBYY);
-  assert.deepEqual([t1.producer.determination, t1.producer.ocr.engine], ["ocr", "ABBYY FineReader 15"], "the arm is real");
+  assert.deepEqual([t1.producer.determination, t1.producer.ocr && t1.producer.ocr.engine], ["ocr", "ABBYY FineReader 15"], "the arm is real");
   const r = await readPdf(w, ABBYY, { PDF_WORKER: pw });
   assert.equal("producer" in pw.calls[0].answer.text, false, "the member supplies no producer");
   assert.ok(r);

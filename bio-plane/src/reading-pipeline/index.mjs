@@ -1195,7 +1195,7 @@ export const LEGIBLE_SHARE = 0.8;
  * @returns {T} `given`, its members written
  */
 function stateOcr(given, left, t3, text) {
-  const i2text = /** @type {I2Text | null | undefined} the text the reading holds (an entry's, a member's or a merge's), read member by member as it always was (R2; format-registry states an entry's text `object`) */ (text);
+  const i2text = /** @type {I2Text | null | undefined} the text the reading holds (an entry's, a member's or a merge's), read member by member as it always was (R2) */ (text);
   const target = /** @type {OcrStated} the members tier 3 states, written onto the caller's object */ (given);
   if (left) target.ocr_left = { cursor: left.cursor, pages: left.pages.length };
   if (!t3) t3 = {};
@@ -1249,7 +1249,7 @@ export const ENCRYPTED = "ENCRYPTED";
  * @returns {string | null}
  */
 const encryptedReasonOf = (given) => {
-  const text = /** @type {I2Text | null | undefined} the text the reading holds (an entry's, a member's or a merge's), read member by member as it always was (R2; format-registry states an entry's text `object`) */ (given);
+  const text = /** @type {I2Text | null | undefined} the text the reading holds (an entry's, a member's or a merge's), read member by member as it always was (R2) */ (given);
   const marks = text && isList(text.undetermined) ? text.undetermined : [];
   return marks.some((m) => isSome(m) && m.reason === "password_required") ? PASSWORD_REQUIRED
     : marks.some((m) => isSome(m) && m.reason === "encrypted") ? ENCRYPTED : null;
@@ -1542,7 +1542,7 @@ const linesIn = (t) => { let n = 1; for (let i = t.indexOf("\n"); i >= 0; i = t.
  * @returns {TextUnit[] | null}
  */
 function allUnitsOf(given) {
-  const i2text = /** @type {I2Text | null | undefined} the text the reading holds (an entry's, a member's or a merge's), read member by member as it always was (R2; format-registry states an entry's text `object`) */ (given);
+  const i2text = /** @type {I2Text | null | undefined} the text the reading holds (an entry's, a member's or a merge's), read member by member as it always was (R2) */ (given);
   if (!i2text) return null;
   /* R47 (G166; K4985): a paragraph a part names in its `paras` (`office-readers` R38: indices into `paragraphs`) is that part's words
      alone, so it is no body unit; its number stays what it was. */
@@ -1807,7 +1807,7 @@ const squashHtmlRun = (p) => p.replace(/[ \f\v\u00a0\r\n]+/g, " ").replace(/^[ ]
  * @property {(digest: unknown) => Promise<unknown>} [head]
  */
 /** @import { OpenedRange } from '../pdfstructure.mjs' */
-/** @import { Detection } from '../formats.mjs' */
+/** @import { Detection, TextAnswer } from '../formats.mjs' */
 /** @import { DecodedText } from '../ooxml.mjs' */
 /** @typedef {{para: number, text: string}} TextParagraph a paragraph (or line) of a text read as text (R32, R33) */
 /** @typedef {{paragraphs: TextParagraph[]}} TextParagraphs the paragraphs of a text read as text */
@@ -2405,7 +2405,7 @@ function sheetBlockAt(u, sheet, plan, k, seq) {
    `base` is `allUnitsOf(i2text)` when the caller holds it. */
 /** @param {unknown} given an I2 text @param {TextUnit[]} [base] @returns {UnitPlan} */
 function pieceUnitPlan(given, base = allUnitsOf(given) || []) {
-  const i2text = /** @type {I2Text | null | undefined} the text the reading holds (an entry's, a member's or a merge's), read member by member as it always was (R2; format-registry states an entry's text `object`) */ (given);
+  const i2text = /** @type {I2Text | null | undefined} the text the reading holds (an entry's, a member's or a merge's), read member by member as it always was (R2) */ (given);
   const held = i2text && i2text.sheets;   /* read once: the value `Array.isArray(i2text && i2text.sheets) ? i2text.sheets : []` takes */
   const sheets = Array.isArray(held) ? held : [];
   /** @type {PlanEntry[]} */
@@ -3001,7 +3001,7 @@ async function csvWindowCursorOf(evidence, args) {
 }
 /** @param {ReadStore | null} evidence @param {CsvCursorArgs} args @returns {Promise<string | null>} */
 async function csvWindowCursorIn(evidence, { sha, whole, size, i2text: given, meta, next, read, total }) {
-  const i2text = /** @type {I2Text | null | undefined} the text the reading holds (an entry's, a member's or a merge's), read member by member as it always was (R2; format-registry states an entry's text `object`) */ (given);
+  const i2text = /** @type {I2Text | null | undefined} the text the reading holds (an entry's, a member's or a merge's), read member by member as it always was (R2) */ (given);
   if (!whole || !meta || !meta.plan || !Number.isInteger(size) || typeof size !== "number" || !i2text || i2text.container !== "csv") return null;
   const enc = i2text.dialect ? i2text.dialect.encoding : undefined;
   if (!(enc === "utf-8" || enc === "us-ascii" || enc === null)) return null;
@@ -3046,14 +3046,13 @@ async function csvWindowCursorIn(evidence, { sha, whole, size, i2text: given, me
 /* A later piece of a CSV, from the window the cursor names: the blocks R41 makes of the sheet's lines, built from the lines of the
    records in a window, and the head the entry's signatures need before it. The lines are the entry's own (its text of the head
    and the window together), so a line, its row and its words are what the whole read gives. */
-/* `first0` (the entry's answer over the head, for the first piece of a read by range) is left unstated: format-registry states no
-   kind for what an entry's `text` answers (the decision "A conversion leaves unstated what a provider cannot yet take"). */
 /**
  * @param {ReadStore | null} evidence
  * @param {string} sha
  * @param {CsvWindowCursor} c
  * @param {{budget: number, maxUnits: number, windowBytes: number}} ask
  * @param {PieceSource | null} [src]
+ * @param {{len: number, res: TextAnswer | I2Text | null | undefined} | null} [first0] the entry's answer over the head (its text, as the reading holds it), for the first piece of a read by range
  * @returns {Promise<PieceRefusal | PieceGone | WindowPiece>}
  */
 async function csvWindowTick(evidence, sha, c, { budget, maxUnits, windowBytes }, src = null, first0 = null) {
@@ -3162,9 +3161,9 @@ async function csvWindowTick(evidence, sha, c, { budget, maxUnits, windowBytes }
     /* K4868: the first piece of a read by range is handed the entry's answer over the head, which is the first chunk's bytes */
     const res = first0 && start === 0 && !withHead && region.length === first0.len ? first0.res : await entry.text(input, { inlineCellsMax: 0, yieldNow });
     await yieldNow();
-    const sheet = res && res.ok !== false && Array.isArray(res.sheets) ? res.sheets[0] : null;
-    if (!sheet || typeof sheet.text !== "string" || !Array.isArray(sheet.lineRows)) throw new Error("the csv entry gave no sheet for a window");
-    if (ro && Number.isInteger(sheet.usedCols) && sheet.usedCols > cols) cols = sheet.usedCols;
+    const sheet = res && !("ok" in res && res.ok === false) && "sheets" in res && Array.isArray(res.sheets) ? res.sheets[0] : null;
+    if (!sheet || !("text" in sheet) || typeof sheet.text !== "string" || !Array.isArray(sheet.lineRows)) throw new Error("the csv entry gave no sheet for a window");
+    if (ro && "usedCols" in sheet && typeof sheet.usedCols === "number" && Number.isInteger(sheet.usedCols) && sheet.usedCols > cols) cols = sheet.usedCols;
     const rows = sheet.lineRows, all = rows.length ? sheet.text.split("\n") : [];
     if (all.length !== rows.length) throw new Error("the csv entry's lines and their rows differ for a window");
     if (headLine === null) {
@@ -3253,12 +3252,11 @@ async function csvRangedHead(evidence, doc, { recorded, declared }) {
   if (!(probe instanceof Uint8Array) || probe.length < CSV_HEAD_BYTES + 2 * CSV_SLACK_BYTES) return null;
   if (recorded !== "csv" && formatOf(detectFormat(probe, declared)) !== "csv") return null;
   const entry = getFormat("csv");
-  /* format-registry's `FormatEntry` states no `dialect`, which the csv entry carries beside its slots: `typeof entry.dialect === "function"` */
-  const dialect = entry && "dialect" in entry && typeof entry.dialect === "function" ? await entry.dialect(probe) : null;
+  const dialect = entry && typeof entry.dialect === "function" ? await entry.dialect(probe) : null;
   if (!dialect) return null;
   const enc = dialect.encoding;
   if (!(enc === "utf-8" || enc === "us-ascii" || enc === null)) return null;
-  const dl = DELIMITER_BYTE[dialect.delimiter] ?? 0x2c;
+  const dl = DELIMITER_BYTE[String(dialect.delimiter)] ?? 0x2c;   /* `String`: a null delimiter names none here, as in `delimiterByteOf` */
   /** @type {number[]} */
   const bounds = [];
   const st = newScan(dl);
@@ -4845,7 +4843,7 @@ async function readInner(doc, { evidence, env, storeName, view, planeVersion, li
     }
     /* R13: an entry with a decoding choice but no text answers its dialect over the same bytes. */
     try {
-      if (entry && "dialect" in entry && typeof entry.dialect === "function") readDialect = readingDialect(await entry.dialect(bytes));
+      if (entry && typeof entry.dialect === "function") readDialect = readingDialect(await entry.dialect(bytes));
     } catch { readDialect = undefined; }
     /* R33: a reading given text units carries the chain they were formed by, the plane's layer at tier null (R14 stays
        true), so `extraction` stores it and `content`'s extent gate finds one. A reading with no unit list has none. */
@@ -4958,7 +4956,7 @@ async function readInner(doc, { evidence, env, storeName, view, planeVersion, li
       } else if (typeof entry.structure === "function") {   /* always: the entry is wireable, and its `text` is no function */
         const st = await entry.structure(bytes);
         bytes = null;   /* the parse is done: the capture's bytes are held no longer (R2, the reading's memory) */
-        /* the entry's own answer, read member by member as format-registry states it (`object`) */
+        /* the entry's own answer, one of the roster's kinds as format-registry states them, read member by member */
         if (!(st && ("ok" in st ? st.ok : undefined))) refusal = refusalOf(st);
         if (st && "ok" in st && st.ok) {
           i2text = ("text" in st ? st.text : undefined) || null; wiredTier = 1;
@@ -4994,7 +4992,7 @@ async function readInner(doc, { evidence, env, storeName, view, planeVersion, li
       /* R46 (G129a): the range moved as far as the pages it carries, not as far as it asked; one that carries none ends stated: a
          file needing a user password `PASSWORD_REQUIRED` (pdf-worker's marker), an encrypted one tier 2 could not open `ENCRYPTED` */
       if (rangeScope) {
-        const carried = new Set((i2text && Array.isArray(i2text.pages) ? i2text.pages : []).map((x) => x && x.page)
+        const carried = new Set((i2text && "pages" in i2text && Array.isArray(i2text.pages) ? i2text.pages : []).map((x) => x && x.page)
           .filter((pg) => Number.isInteger(pg) && pg >= rangeScope.from && pg < rangeScope.total));
         let last = -1;
         for (const pg of carried) if (pg > last) last = pg;
@@ -5003,7 +5001,7 @@ async function readInner(doc, { evidence, env, storeName, view, planeVersion, li
       } else if (!refusal && !memberDown && fmt === "pdf") {
         /* R46 (G155): a whole read states it as a range does: no page carried and the text marked locked is the file's refusal */
         const why = encryptedReasonOf(i2text);
-        if (why && !(i2text && Array.isArray(i2text.pages) && i2text.pages.length)) refusal = { reason: why };
+        if (why && !(i2text && "pages" in i2text && Array.isArray(i2text.pages) && i2text.pages.length)) refusal = { reason: why };
       }
       /* R54 (G135d): a size or structure bound an entry left as a marker in its text is the file's refusal, stated with its figures */
       if (!refusal && i2text && wiredTier === 1) refusal = guardRefusalOf(i2text);
@@ -5029,7 +5027,7 @@ async function readInner(doc, { evidence, env, storeName, view, planeVersion, li
         }
         if (t4.aiNote) ocrNote = ocrNote ? `${ocrNote}; ${t4.aiNote}` : t4.aiNote;
       }
-      if (i2text && Object.prototype.hasOwnProperty.call(i2text, "dialect")) {
+      if (i2text && Object.prototype.hasOwnProperty.call(i2text, "dialect") && "dialect" in i2text) {
         try { readDialect = readingDialect(i2text.dialect); } catch { readDialect = undefined; }
       }
       /* R17 over the text in hand, then the joined copy let go: the stages below read the pages. */
@@ -5053,7 +5051,7 @@ async function readInner(doc, { evidence, env, storeName, view, planeVersion, li
           stateOcr(facts, ocrLeft, ocrFacts, i2text);
           /* K4911 (B47): the chain of this range's own pages, as the whole read's `text_source` restricted to them (the tiers that read them: layer, ocr, ...), so what the
              range's units are stored under is theirs and not the first piece's; absent when no page of the range holds text */
-          const hasText = (Array.isArray(i2text && i2text.pages) ? i2text.pages : []).some((pg) => pg && typeof pg.text === "string" && glyphCount(pg.text) > 0);
+          const hasText = (i2text && "pages" in i2text && Array.isArray(i2text.pages) ? i2text.pages : []).some((pg) => pg && typeof pg.text === "string" && glyphCount(pg.text) > 0);
           const pieceChain = hasText ? (chain || layerChainFor(i2text, { tier: wiredTier, container: fmt })) : null;
           if (Array.isArray(pieceChain)) facts.piece_chain = pieceChain;
           return { ...(textUnits ? { text_units: textUnits } : undefined), ...p.fields, piece: p.piece,
@@ -5062,10 +5060,10 @@ async function readInner(doc, { evidence, env, storeName, view, planeVersion, li
       } else if (rangedCsv && pieceAsk !== null) {   /* `pieceAsk` is never null here: a CSV read by range outside pieces returned above */
         /* K4868: the first piece of a CSV read by range: its units are the windows' from the first row; the head's text gave the reading's
            facts, and what only the whole could give (the document's words, rows and columns) is stated by the last piece or not at all */
-        const sheet0 = Array.isArray(i2text && i2text.sheets) ? i2text.sheets[0] : null;
+        const sheet0 = i2text && "sheets" in i2text && Array.isArray(i2text.sheets) ? i2text.sheets[0] : null;
         const c0 = { m: "c", s: sha, n: rangedCsv.size, ob: 0, rw: 1, li: 0, sk: 0, bi: 0, rt: 0, tt: rangedCsv.size, he: rangedCsv.he, hr: rangedCsv.hr,
-                     dl: rangedCsv.dl, lr: 0, lc: "", rg: "", sh: sheet0 && typeof sheet0.name === "string" && sheet0.name ? sheet0.name : "csv",
-                     ro: 1, cn: sheet0 && sheet0.usedCols > 0 ? sheet0.usedCols : 1, wr: 0 };
+                     dl: rangedCsv.dl, lr: 0, lc: "", rg: "", sh: sheet0 && "name" in sheet0 && typeof sheet0.name === "string" && sheet0.name ? sheet0.name : "csv",
+                     ro: 1, cn: sheet0 && "usedCols" in sheet0 && typeof sheet0.usedCols === "number" && sheet0.usedCols > 0 ? sheet0.usedCols : 1, wr: 0 };
         const w = await csvWindowTick(evidence, sha, c0, pieceAsk, rangedCsv.src, { len: rangedCsv.he, res: i2text });
         if ("refused" in w && w.refused) return w;
         if ("gone" in w && w.gone) return early(failed(doc, null, localize("reading-pipeline.index.bytes_not_held", "the capture's bytes are not held in the evidence store, so nothing was read"), { failure: FAILURE_TRANSIENT }));
@@ -5132,7 +5130,7 @@ async function readInner(doc, { evidence, env, storeName, view, planeVersion, li
          reading and owed to the caller's ledger. */
       stateOcr(reading, ocrLeft, ocrFacts, i2text);
       /* R34: a determined reading carries the title its entry's metadata states, else null; a failed one carries none. */
-      if (wired && wired.determined) reading.title = titleOfMetadata(i2text && i2text.metadata) ?? titleOfMetadata(structMeta);
+      if (wired && wired.determined) reading.title = titleOfMetadata(i2text && "metadata" in i2text ? i2text.metadata : undefined) ?? titleOfMetadata(structMeta);
       /* R29: the pages the AI read, labeled as its reading. */
       if (aiRead) reading.ai_transcription = aiRead;
       /* R12: never zero. */
@@ -5228,7 +5226,7 @@ async function readInner(doc, { evidence, env, storeName, view, planeVersion, li
 export async function cellsInRange(evidence, doc, { format, sheet, fromRow, toRow, fromCol, toCol, maxCells } = {}) {
   try {
     const entry = typeof format === "string" && format ? getFormat(format) : null;
-    if (!entry || !("cellsIn" in entry) || typeof entry.cellsIn !== "function")
+    if (!entry || typeof entry.cellsIn !== "function")
       return { ok: false, reason: CELLS_NOT_INTERPRETABLE };
     /** @type {HeldBytes} */
     let got;
@@ -5250,7 +5248,7 @@ export async function cellsInRange(evidence, doc, { format, sheet, fromRow, toRo
     const out = await entry.cellsIn(got.bytes, ask);
     if (!out || typeof out !== "object" || typeof out.ok !== "boolean") return { ok: false, reason: CELLS_NOT_INTERPRETABLE };
     /* K4656: one refusal shape whatever the entry: `reason`, set from the entry's `why` when that is all it answers, `why` kept */
-    if (out.ok === false && typeof out.reason !== "string") return { ...out, reason: typeof out.why === "string" ? out.why : CELLS_NOT_INTERPRETABLE };
+    if (out.ok === false && !("reason" in out && typeof out.reason === "string")) return { ...out, reason: "why" in out && typeof out.why === "string" ? out.why : CELLS_NOT_INTERPRETABLE };
     return out;
   } catch (e) {
     return { ok: false, reason: CELLS_NOT_INTERPRETABLE, why: String(e && e.message || e).slice(0, 200) };
