@@ -247,7 +247,9 @@ test("R42 at start this module registers capture's compute listener, which recor
   const w = await boot();
   const l = w.prov.listeners.filter((x) => x.event === "compute");
   assert.deepEqual(l.map((x) => x.module), ["instance-setup"]);
-  await l[0].fn({ metric: "capture_work_bytes", value: 2048, detail: "3 calls, 2048 bytes, 1 fetched, 0 discovered" });
+  const listener = l[0];
+  assert.ok(listener);   /* the one listener, asserted above */
+  await listener.fn({ metric: "capture_work_bytes", value: 2048, detail: "3 calls, 2048 bytes, 1 fetched, 0 discovered" });
   const [m] = w.m.runtimeObservations().metrics;
   assert.ok(m);
   assert.deepEqual([m.metric, m.unit, m.peak, m.peak_detail], ["capture_work_bytes", "bytes", 2048, "3 calls, 2048 bytes, 1 fetched, 0 discovered"]);

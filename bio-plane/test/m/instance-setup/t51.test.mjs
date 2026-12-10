@@ -14,6 +14,7 @@ import { NS_RELEASE_NOTICE, releaseNoticeStatement } from "../../../src/sshsig.m
 import { signSshsig, signerPublicLine } from "../../../scripts/sign-sshsig.mjs";
 /** @import { DatabaseSync } from "node:sqlite" */
 /** @import { InstanceSetup, BootstrapEnv } from "../../../src/setup.mjs" */
+/** @import { TestProviders, TestStorage } from "./fixture.mjs" */
 /** @import { StoreContext } from "../../../src/credentials/index.mjs" */
 /** @import { ReleaseNotice } from "../../../src/sshsig.mjs" */
 
@@ -60,12 +61,19 @@ async function copy({ members = ["admin", "ruth", "ada"], documents = 5, publish
   return w;
 }
 const storeAnswer = { claimed: false, rearmed: false, consumedAt: null, storeVersion: "s-1" };
+/** An answer's fields. @param {unknown} v @returns {v is {readonly [field: string]: unknown}} */
+const isFields = (v) => typeof v === "object" && v !== null;
 /* `caller` is left unstated: the test hands `undefined` as well, which `bootstrapReport`'s stated `caller` does not yet take
    as a key present. */
-/** @param {{m: InstanceSetup}} w @param caller who asks, as the control plane resolved it
- *  @param {{env?: BootstrapEnv, extra?: {[key: string]: unknown}, silent?: string[]}} [options] */
-const asked = async (w, caller, { env = { VERSION: "plane-9" }, extra = {}, silent = [] } = {}) =>
-  (await read(await bootstrapReport(env, "fp", { stub: stubOver(w.m, { bootstrap: () => ({ ...storeAnswer, ...extra }) }, { silent }), ...io, caller }))).body;
+/** What `bootstrap` answers the caller, its fields (each answer read here is an object of them).
+ *  @param {{m: InstanceSetup}} w @param caller who asks, as the control plane resolved it
+ *  @param {{env?: BootstrapEnv, extra?: {[key: string]: unknown}, silent?: string[]}} [options]
+ *  @returns {Promise<{readonly [field: string]: unknown}>} */
+const asked = async (w, caller, { env = { VERSION: "plane-9" }, extra = {}, silent = [] } = {}) => {
+  const body = (await read(await bootstrapReport(env, "fp", { stub: stubOver(w.m, { bootstrap: () => ({ ...storeAnswer, ...extra }) }, { silent }), ...io, caller }))).body;
+  assert.ok(isFields(body));
+  return body;
+};
 const ADMIN = { cls: "admin" };
 
 test("R95 asked with an administrator's credential, op=bootstrap states the team's name, the release date, the last use and the four counts, each the copy's own figure taken whole, as flat scalars; the counts are projects, documents, published editions and active members", async () => {
@@ -119,8 +127,8 @@ test("R95 control: the same store asked with no credential (or one of another cl
 
 test("R95 a read that fails answers that key null and every other key unchanged, never omitted and never 0; the answer to a caller whose facts do not come at all states all seven null", async () => {
   const good = await asked(await copy(), ADMIN);
-  /* `mutate` is left unstated: the world it is handed is the fixture's, unstated there. */
-  /** @param mutate @param {string} key */
+  /** @param {(w: {prov: TestProviders, st: TestStorage}) => void} mutate what fails, made on the copy's stand-ins or store
+   *  @param {string} key */
   const one = async (mutate, key) => {
     const w = await copy();
     mutate(w);
@@ -131,8 +139,9 @@ test("R95 a read that fails answers that key null and every other key unchanged,
   };
   await one((w) => { w.prov.membership.memberList = () => { throw new Error("no answer"); }; }, "count_members");
   await one((w) => { w.prov.membership.memberList = () => ({ members: "none" }); }, "count_members");
-  await one((w) => { w.prov.provenance.counts = () => { throw new Error("no answer"); }; }, "count_documents");
-  await one((w) => { w.prov.provenance.counts = () => ({ register: -1 }); }, "count_documents");
+  /* `copy` hands provenance's stand-in, so each of these finds it */
+  await one((w) => { assert.ok(w.prov.provenance); w.prov.provenance.counts = () => { throw new Error("no answer"); }; }, "count_documents");
+  await one((w) => { assert.ok(w.prov.provenance); w.prov.provenance.counts = () => ({ register: -1 }); }, "count_documents");
   await one((w) => { w.prov.publicRead.publishedList = () => { throw new Error("no answer"); }; }, "count_published");
   await one((w) => { w.prov.publicRead.publishedList = () => ({ cases: null }); }, "count_published");
   await one((w) => { w.st.db.exec(`DROP TABLE sessions`); }, "last_used_at");

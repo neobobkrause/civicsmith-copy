@@ -5,7 +5,7 @@ import { boot, providers } from "./fixture.mjs";
 import { GROUP_DOMAIN_CHECKS_MAX, GROUP_WELL_KNOWN_MAX_BYTES, NO_GROUP_RECORDED } from "../../../src/setup.mjs";
 import { civicsmithUserAgent } from "../../../src/acquisition/index.mjs";
 /** @import { SetupEnv } from "../../../src/setup.mjs" */
-/** @import { TestFetched } from "./fixture.mjs" */
+/** @import { TestFetched, TestProviders } from "./fixture.mjs" */
 
 /** What the domain answers a fetch of `url`, as the providers' stand-in calls it.
  *  @typedef {(url?: string, init?: unknown) => Response} DomainAnswer */
@@ -20,6 +20,9 @@ const world = async (env = { INSTANCE_NAME: "river-town" }) => {
   w.prov.admins = new Set(["admin", "member:ada"]);
   return w;
 };
+/** The first consumer this module registered with scheduler (group-domain-recheck, registered first).
+ *  @param {{prov: TestProviders}} w */
+const firstConsumer = (w) => { const c = w.prov.consumers[0]; assert.ok(c, "a consumer is registered"); return c; };
 
 test("R5 both sets are refused GROUP_IDENTITY_NOT_ADMIN (C-64.5) unless by is an administrator, before anything is read or validated", async () => {
   const w = await world();
@@ -137,7 +140,7 @@ test("R8 the check fetches /.well-known/civicsmith-group.json through the govern
     assert.equal(check.trigger, "set");
     assert.match(check.checked_at, /^\d{4}-\d\d-\d\dT/);
     assertGoverned(w, want);
-    const t = await w.prov.consumers[0].tick(Date.now());
+    const t = await firstConsumer(w).tick(Date.now());
     /* the consumer's tick answers this module's `groupDomainTick`, read as the object it is (scheduler states no kind) */
     assert.ok(t && typeof t === "object" && "groupdomain" in t && t.groupdomain && typeof t.groupdomain === "object"
       && "verdict" in t.groupdomain && "trigger" in t.groupdomain);
@@ -167,7 +170,7 @@ test("R8 when /.well-known/civicsmith-group.json is absent (404, 410 or a redire
   assert.deepEqual([r.check.verdict, w.prov.fetched.map((f) => f.url)], ["undetermined", [NEW_FILE]]);
   /* on the alarm too: a group that published only the file from before T31 stays verified */
   const old = await checkOver({ [OLD_FILE]: file(GOOD) });
-  const t = await old.w.prov.consumers[0].tick(Date.now());
+  const t = await firstConsumer(old.w).tick(Date.now());
   assert.ok(t && typeof t === "object" && "groupdomain" in t && t.groupdomain && typeof t.groupdomain === "object"
     && "verdict" in t.groupdomain && "trigger" in t.groupdomain);
   assert.deepEqual([t.groupdomain.verdict, t.groupdomain.trigger], ["verified", "alarm"]);
@@ -208,6 +211,7 @@ test("R8 at most 16 KiB of either file is read: the file's first 16 KiB are its 
 test("R9 the current claim is re-checked on the reconciling alarm one interval after its latest verdict; an instance claiming no domain holds no wake", async () => {
   const w = await world();
   const c = w.prov.consumers.find((x) => x.name === "group-domain-recheck");
+  assert.ok(c);   /* registered at start, read below */
   assert.deepEqual([c.module, c.key], ["instance-setup", "groupdomain"]);
   /* the consumer's `due` and `wake` read no argument (each is this module's `groupDomainWake`) */
   assert.equal(c.wake(), null);
@@ -228,13 +232,13 @@ test("R9 the current claim is re-checked on the reconciling alarm one interval a
   quick.prov.answer = file("", 404);
   const q = await quick.m.groupDomainSet({ domain: "river.example.org", by: "admin", origin: ADDR });
   assert.ok(q.ok && q.check);
-  assert.equal(quick.prov.consumers[0].wake(), Date.parse(q.check.checked_at) + 60000);
+  assert.equal(firstConsumer(quick).wake(), Date.parse(q.check.checked_at) + 60000);
   for (const bad of ["0", "-5", "soon"]) {
     const x = await world({ INSTANCE_NAME: "river-town", GROUP_DOMAIN_RECHECK_MS: bad });
     x.prov.answer = file("", 404);
     const y = await x.m.groupDomainSet({ domain: "river.example.org", by: "admin", origin: ADDR });
     assert.ok(y.ok && y.check, bad);
-    assert.equal(x.prov.consumers[0].wake(), Date.parse(y.check.checked_at) + 86_400_000, bad);
+    assert.equal(firstConsumer(x).wake(), Date.parse(y.check.checked_at) + 86_400_000, bad);
   }
 });
 
@@ -253,11 +257,11 @@ test("R10 the public projection: the slug, the name only beside a slug, the doma
                                                domain: "river.example.org", domain_verified_at: v.check.checked_at, logo: false });
   /* a later verdict that is not verified withdraws it */
   w.prov.answer = file("", 500);
-  await w.prov.consumers[0].tick(Date.now());
+  await firstConsumer(w).tick(Date.now());
   assert.equal(w.m.groupIdentityPublic().domain, null);
   /* a new claim not yet verified is not shown, though an earlier claim was */
   w.prov.answer = file({ instance: ADDR, group: "river-town" });
-  await w.prov.consumers[0].tick(Date.now());
+  await firstConsumer(w).tick(Date.now());
   assert.equal(w.m.groupIdentityPublic().domain, "river.example.org");
   w.prov.answer = file("", 404);
   await w.m.groupDomainSet({ domain: "new.example.org", by: "admin", origin: ADDR });
@@ -271,7 +275,7 @@ test("R11 the credentialed read: R10, the recorded name, both histories oldest f
   w.prov.answer = file("", 404);
   await w.m.groupDomainSet({ domain: "first.example", by: "admin", origin: ADDR });
   await w.m.groupDomainSet({ domain: "second.example", by: "admin", origin: ADDR });
-  for (let i = 0; i < GROUP_DOMAIN_CHECKS_MAX - 2; i++) await w.prov.consumers[0].tick(Date.now());
+  for (let i = 0; i < GROUP_DOMAIN_CHECKS_MAX - 2; i++) await firstConsumer(w).tick(Date.now());
   let r = w.m.groupIdentity();
   assert.equal(r.display_name_recorded, "Two");
   assert.deepEqual(r.display_name_history.map((h) => [h.value, h.set_by]), [["One", "admin"], ["Two", "member:ada"]]);
@@ -288,7 +292,7 @@ test("R11 the credentialed read: R10, the recorded name, both histories oldest f
   assert.ok(oldest);
   assert.equal(oldest.domain, "first.example");   // newest first
   for (const k of ["group", "display_name", "domain", "domain_verified_at"]) assert.ok(k in r, k);
-  await w.prov.consumers[0].tick(Date.now());
+  await firstConsumer(w).tick(Date.now());
   r = w.m.groupIdentity();
   assert.equal(r.domain_checks.length, 20);
   assert.equal(r.domain_checks_truncated, true);

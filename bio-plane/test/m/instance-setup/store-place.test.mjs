@@ -66,7 +66,7 @@ const PATHS = [
   ["livefire", async (s, room) => { try { await livefire(s.env, room); } catch { /* the stub is no real store; the get was made first */ } }],
 ];
 
-/** @param path an EntryPath (left unstated here: its call is handed the fixture's `io`, which does not yet state `DoorIo`)
+/** @param {EntryPath} path the entry path, its call handed the fixture's `io`
  *  @param {Scenario} scenario @param {string} room */
 async function drive([name, call], [label, more, want], room) {
   const w = await boot();
