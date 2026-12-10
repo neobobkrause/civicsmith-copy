@@ -15,14 +15,15 @@ import * as P from "../../../src/promotion/index.mjs";
 import { censusRows } from "../../system/row-census.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 const CENSUS = (await censusRows(fileURLToPath(new URL("../../../..", import.meta.url)))).rows;
+/** @param {string} code @param {string} owner @returns {string} */
 const checkOf = (code, owner) => {
   const ids = [...new Set(CENSUS.filter((r) => r.code === code && r.where && r.where.includes(`src/${owner}/`)).map((r) => r.check))];
   assert.equal(ids.length, 1, `${code} is held by exactly one row of src/${owner}/: ${ids.join(", ") || "none"}`);
-  return ids[0];
+  return ids[0] ?? "";
 };
 
-const SRC = (f) => fileURLToPath(new URL("../../../src/" + f, import.meta.url));
-const sha = (s) => createHash("sha256").update(s).digest("hex");
+const SRC = (/** @type {string} */ f) => fileURLToPath(new URL("../../../src/" + f, import.meta.url));
+const sha = (/** @type {string} */ s) => createHash("sha256").update(s).digest("hex");
 /* The plane's exported Store (`src/plane/index.mjs`, the composition root; K867: not the `src/index.mjs` re-export, which
    plane's T20 job deleted), which starts instance-setup's registrations (the fact `producingGroup`, K414); a probe beside
    it relays each request to that Store, as the deleted `store.mjs`'s default fetch did. */
@@ -32,28 +33,44 @@ const mf = new Miniflare({ modules: true, script: PROBE, modulesRoot: "/",
   scriptPath: SRC("write-path-probe.mjs"), compatibilityDate: "2026-07-01", compatibilityFlags: ["nodejs_compat"],
   durableObjects: { STORE: { className: "Store", useSQLite: true } } });
 test.after(() => mf.dispose());
-const call = async (p, body) => (await (await mf.dispatchFetch("http://x" + p,
-  body ? { method: "POST", body: JSON.stringify(body) } : {})).json()).result;
+/** @param {string} p @param {unknown} [body] */
+const call = async (p, body) => (await (body ? await mf.dispatchFetch("http://x" + p, { method: "POST", body: JSON.stringify(body) })
+  : await mf.dispatchFetch("http://x" + p, {})).json()).result;
 
 const NOW = "2026-07-01T00:00:00Z";
 let seq = 0;
+/**
+ * @typedef {Object} PromoteOptions what a probe adds to a promote request beside its bundle
+ * @property {string | null} [base]
+ * @property {{[field: string]: string}} [meta]
+ * @property {boolean} [replay]
+ * @property {string} [visibility]
+ * @property {string} [ownerMemberId]
+ */
+/** @param {unknown} id @param {string} text @param {PromoteOptions} [options] */
 const promote = (id, text, { base = null, meta = {}, ...extra } = {}) => call("/promote", {
   ...(id ? { bundleId: id } : {}), base, snapKey: `k${++seq}`, author: "member:ruth",
   files: [{ path: "bundle.md", text }], meta, ...extra });
+/** @param {string | null} id @param {string} type @param {string} schema @param {string} title @param {string} state
+ *  @param {string[]} [extra] @returns {string[]} */
 const common = (id, type, schema, title, state, extra = []) => ["---", ...(id ? [`id: ${id}`] : []),
   `object_type: ${type}`, `schema: ${schema}`, `title: "${title}"`, `current_state: ${state}`, "prior_state: null",
   `created: "${NOW}"`, `last_updated: "${NOW}"`, "produced_by:", "  mode: human", "  capability_tier: member",
   "group: test-group", "state_history: []", "annotations_open: 0",
   "reeval_pending:", "  flag: false", "  since: null", "  source: null", "visuals: []", ...extra];
+/** @param {string} id @param {string[]} [extra] */
 const info = (id, extra = []) => [...common(id, "information", "information@1", `Info ${id}`, "collected", ["references: []", ...extra]),
   "---", "", "## Summary", "", "x", "", "## Provenance Notes", "", "## Session Log", "", "## Review Notes", ""].join("\n");
+/** @param {string} id @param {string[]} [extra] @param {string} [surfaced] */
 const inquiry = (id, extra = [], surfaced = "surfaced_by: human") => [...common(id, "inquiry", "inquiry@1", `Question ${id}`, "open",
   [surfaced, 'disposition_reason: ""', ...extra]), "---", "", "## Question", "", `Question ${id}`, "", word("conformance.rests"), "",
   "## Conclusion", "", word("conformance.falsify"), "", "## Session Log", "", "## Review Notes", ""].join("\n");
+/** @param {string} id @param {string[]} [extra] */
 const action = (id, extra = []) => [...common(id, "action", "action@1", "Records request", "planned",
   ["references: []", "action_kind: other", ...extra, "counterparty:", "  state: named", "  role: Town Clerk",
    "  body: Town of Port Ellery"]),
   "---", "", "## Plan", "", "Ask.", "", "## Status", "", "## Correspondence", "", "## Session Log", "", "## Review Notes", ""].join("\n");
+/** @param {string} id @param {string} state @param {string[]} statements */
 const bias = (id, state, statements) => [...common(id, "bias", "bias@1", "House lens", state,
   ["references: []", "statements:", ...statements]), "---", "", "## Statements", "", "The lens.", "", "## Adoption", "", "Adopted.", "",
   "## What This Does Not Enforce", "", "BIO checks that each statement below names a registered subject and carries a justification. "
@@ -62,10 +79,10 @@ const bias = (id, state, statements) => [...common(id, "bias", "bias@1", "House 
 const STATEMENT = ["  - id: s1", "    kind: scrutiny", "    subject: ENT-2026-0007",
   '    text: "Claims from the office need a second, independent record."', '    justification: "The office is a party."',
   "    citations: []", "    locked: false"];
-const legs = (targets) => ["basis:", ...targets.flatMap((t) => [`  - target: ${t}`, "    role: supports"])];
-const refs = (targets) => targets.length ? ["references:", ...targets.flatMap((t) => [`  - target: ${t}`, "    rel: cites", "    status: confirmed"])]
+const legs = (/** @type {string[]} */ targets) => ["basis:", ...targets.flatMap((t) => [`  - target: ${t}`, "    role: supports"])];
+const refs = (/** @type {string[]} */ targets) => targets.length ? ["references:", ...targets.flatMap((t) => [`  - target: ${t}`, "    rel: cites", "    status: confirmed"])]
   : ["references: []"];
-const versions = (v) => ["basis_versions:", ...v];
+const versions = (/** @type {string[]} */ v) => ["basis_versions:", ...v];
 
 /* The probes: each row sited at this write path, the package that meets it, and what the write answers. */
 const PROBES = {};
@@ -119,9 +136,10 @@ probe("SURFACED_BY_REWRITTEN", async () => {
   const a = await promote(id, inquiry(id, refs([])));
   return promote(id, inquiry(id, refs([]), "surfaced_by: agent"), { base: a.bundleSha });
 });
-const V1 = (desc) => [...versions(['  - name: "v1"', `    description: "${desc}"`, '    relationship: "and"',
+const V1 = (/** @type {string} */ desc) => [...versions(['  - name: "v1"', `    description: "${desc}"`, '    relationship: "and"',
   '    state: "suggested"', "    derived_from: null", "    hidden: false", '    author: "ruth"', `    at: "${NOW}"`]),
   "basis_version_grounds:", '  - version: "v1"', '    ground: "g1"', '    asserted_by: "ruth"', `    at: "${NOW}"`, '    statement: "one ground"'];
+/** @param {string} target @param {string} [role] */
 const VLEG = (target, role = "supports") => ["basis_version_legs:", '  - version: "v1"', `    target: "${target}"`, `    role: "${role}"`, '    ground: "g1"'];
 probe("VERSION_LEG_UNRESOLVED", () => promote("INQ-2026-0119-s", inquiry("INQ-2026-0119-s", [...refs([]), ...V1("one reading of the ledger"),
   ...VLEG("INFO-2026-0999-nothing")])));
@@ -134,6 +152,8 @@ probe("VERSION_FROZEN", async () => {
 
 /* This module's own `PROMOTION_CHECKS` (C-86.5–.15, C-1.1, C-2.1; R7, R9, R11–R15, R17, R56), each met through the whole
    write path as `promote.test.mjs` meets it at the module (PROMOTION #39, T41: the suite named only four of the tables). */
+/** @typedef {{ path?: string, text?: string, blobSha?: string, sha256?: string, bytes?: number }} FileArg a promoted file as a probe states it */
+/** @param {string} bundleId @param {FileArg[]} files @param {{ snapKey?: string }} [extra] */
 const raw = (bundleId, files, extra = {}) => call("/promote", { ...(bundleId ? { bundleId } : {}), base: null,
   snapKey: `k${++seq}`, author: "member:ruth", meta: {}, files, ...extra });
 const INFO2 = "INFO-2026-0123-w";
@@ -191,6 +211,7 @@ test("R18: every refusal sited at the promote write is enforced there — each r
   const own = { PROMOTED_TYPE_CHECKS: P.PROMOTED_TYPE_CHECKS, PROJECT_CREATION_VISIBILITY_CHECKS: P.PROJECT_CREATION_VISIBILITY_CHECKS,
                 PROMOTION_ROW_CHECKS: P.PROMOTION_ROW_CHECKS, PROJECT_MINT_CHECKS: P.PROJECT_MINT_CHECKS,
                 PROMOTION_CHECKS: P.PROMOTION_CHECKS };
+  /** @type {{ family: string, code: string, check: string, where: string }[]} */
   const rows = [];
   for (const [family, table] of Object.entries(own))
     for (const [code, row] of Object.entries(table))
@@ -198,6 +219,7 @@ test("R18: every refusal sited at the promote write is enforced there — each r
   /* The rows later modules hold and enforce at this write through the steps they register (R39), stated here: this
      module cannot import a later one's table (P4), and the catalogue that held them left at T19's close (K785). The version
      grammar's document findings (C-25, C-27.15) are relayed whole (RELAYED, below). */
+  /** @type {[string, string, string][]} */
   const LATER = [["SELF_BASIS", checkOf("SELF_BASIS", "inquiry"), "inquiry"],
                  ["BASIS_CYCLE", checkOf("BASIS_CYCLE", "inquiry"), "inquiry"],
                  ["VERSION_FROZEN", checkOf("VERSION_FROZEN", "basis-versions"), "basis-versions"],
@@ -224,7 +246,7 @@ test("R18: a check the write runs through a registered step is relayed whole: th
     const arms = new Set();
     for (const [i, text] of relay.docs.entries()) {
       const fm = parseFrontmatter(text).data;
-      const want = [...relay.want[i]].sort();
+      const want = [...(relay.want[i] ?? [])].sort();
       assert.ok(want.length, "the fixture meets at least one arm");
       want.forEach((c) => arms.add(c));
       const r = await promote(fm.id, text);
@@ -239,7 +261,7 @@ test("R17: through the whole write path, an unreadable revision gets the readabi
   const id = "ACTN-2026-0140-y";
   const a = await promote(id, action(id, ["risk_tier: 3"]));
   assert.equal(a.ok, true, JSON.stringify(a));
-  const rev = (files) => call("/promote", { bundleId: id, base: a.bundleSha, snapKey: `k${++seq}`, author: "member:ruth",
+  const rev = (/** @type {FileArg[]} */ files) => call("/promote", { bundleId: id, base: a.bundleSha, snapKey: `k${++seq}`, author: "member:ruth",
     files, meta: { object_type: "action" } });
   assert.equal((await rev([])).reason, "NO_BUNDLE_MD");
   assert.equal((await rev([{ path: "n.txt", text: "x" }])).reason, "NO_BUNDLE_MD");
@@ -265,8 +287,8 @@ test("R38 (N854): through the whole write path, a padded id is refused BUNDLE_ID
 });
 
 test("R16 (rec-181): through the whole write path, an item a live edge cites is refused its retirement CITED, naming the citer and `to: retired`; with no edge it retires", async () => {
-  const verified = (id) => info(id).replace("current_state: collected", "current_state: verified");
-  const retired = (id) => info(id).replace("current_state: collected", "current_state: retired")
+  const verified = (/** @type {string} */ id) => info(id).replace("current_state: collected", "current_state: verified");
+  const retired = (/** @type {string} */ id) => info(id).replace("current_state: collected", "current_state: retired")
     .replace("prior_state: null", "prior_state: verified");
   const cited = "INFO-2026-0150-z", free = "INFO-2026-0151-z", citer = "INQ-2026-0152-z";
   const c = await promote(cited, verified(cited), { replay: true });
@@ -287,6 +309,7 @@ test("R53 (N426): through the whole write path, a plan's and an escalation's bun
   assert.equal(proj.ok, true, JSON.stringify(proj));
   const P1 = proj.bundleId;
   const pln = "PLN-2026-0160-a", esc = "ESC-2026-0161-b", free = "INFO-2026-0162-c";
+  /** @param {string} id @param {string} type @param {string} schema @param {string} title @param {string} state */
   const stated = (id, type, schema, title, state) => [...common(id, type, schema, title, state, [`project: ${P1}`, "references: []"]),
     "---", "", "## Session Log", ""].join("\n");
   /* A plan and an escalation change only through their own acts, which promote them; filed here as replays (a migrated
@@ -295,7 +318,7 @@ test("R53 (N426): through the whole write path, a plan's and an escalation's bun
   const b = await promote(esc, stated(esc, "escalation", "escalation@1", "An escalation", "drafted"), { replay: true });
   const c = await promote(free, info(free));
   assert.deepEqual([a.ok, b.ok, c.ok], [true, true, true], JSON.stringify([a, b, c]));
-  const listed = async (viewer) => {
+  const listed = async (/** @type {string} */ viewer) => {
     const r = await call(`/list?viewer=${encodeURIComponent(viewer)}`);
     return new Set((r.bundles || r.items || r).map((x) => x.bundle_id ?? x.id));
   };
