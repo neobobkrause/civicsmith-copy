@@ -32,13 +32,20 @@ export const finder = Object.freeze({
       const KINDS = ["all", "document", "question", "action", "entity", "plan"];
       const ONLY = ["any", "new_since", "watched", "flagged"];
       const parts = subject.charAt(0) === "~" ? subject.slice(1).split("~") : [];
+      /**
+       * @param {string} id the choice's id, written out
+       * @param {string[]} list its values, written out
+       * @param {string} seed the value before one is chosen
+       */
       const chosen = function (id, list, seed) { const v = ui["choice:" + id]; return list.indexOf(v) >= 0 ? v : seed; };
       const lk = view.data && view.data.lookedat && view.data.lookedat.state === "ok" ? view.data.lookedat.value : null;
       const since = lk && typeof lk.since === "string" ? lk.since : null;
       const asTable = chosen("finder-view", ["list", "table"], "list") === "table";
-      const kind = asTable ? "all" : chosen("finder-kind", KINDS, KINDS.indexOf(parts[0]) >= 0 ? parts[0] : "all");
-      const only = asTable ? "any" : chosen("finder-state", ONLY, ONLY.indexOf(parts[1]) >= 0 ? parts[1] : "any");
+      const kindSeed = parts[0] || "", onlySeed = parts[1] || "";
+      const kind = asTable ? "all" : chosen("finder-kind", KINDS, KINDS.indexOf(kindSeed) >= 0 ? kindSeed : "all");
+      const only = asTable ? "any" : chosen("finder-state", ONLY, ONLY.indexOf(onlySeed) >= 0 ? onlySeed : "any");
       if (only !== "new_since" || since) {
+        /** @type {{limit: string, kinds?: string, only?: string, since?: string | null}} */
         const query = { limit: "50" };
         if (!asTable) {
           if (kind !== "all") query.kinds = kind;
@@ -51,9 +58,12 @@ export const finder = Object.freeze({
     if (ui.handle) out.selection = { op: "selection", query: { handle: String(ui.handle) } };
     // R67: "See where nobody looked" reads the frontier at each of its four levels; a level's answer is never "empty" (it states what was looked at).
     if (ui.frontier) {
-      ["document", "content", "meaning", "internet"].forEach(function (level) {
-        out["frontier_" + level] = { op: "frontier", query: { level: level }, empty: function () { return false; } };
-      });
+      /** @param {string} level the level, written out */
+      const frontierAt = function (level) { return { op: "frontier", query: { level: level }, empty: function () { return false; } }; };
+      out.frontier_document = frontierAt("document");
+      out.frontier_content = frontierAt("content");
+      out.frontier_meaning = frontierAt("meaning");
+      out.frontier_internet = frontierAt("internet");
     }
     return out;
   },
@@ -67,6 +77,7 @@ export const finder = Object.freeze({
     // The screen each kind of thing opens, by what the hit or browse row says it is.
     const SCREEN_OF = { information: "document", document: "document", inquiry: "question", question: "question", project: "project",
       action: "action", action_plan: "plan", plan: "plan", person: "person", organization: "person" };
+    /** @param {string} id the hit's or row's id, as text */
     const screenOf = function (type, id) {
       const t = SCREEN_OF[String(type || "").toLowerCase()];
       if (t) return t;
@@ -83,14 +94,21 @@ export const finder = Object.freeze({
     // the route's `~kind~only` seeds the first values, so a link to `/app/finder/~document~new_since` still opens that browse.
     const KINDS = ["all", "document", "question", "action", "entity", "plan"];
     const ONLY = ["any", "new_since", "watched", "flagged"];
-    const ONLY_KEY = { any: "find.state.any", new_since: "find.state.new", watched: "find.state.watched", flagged: "find.state.secondlook" };
+    /** @param {string} o one of `ONLY` */
+    const onlyKey = function (o) { return o === "any" ? "find.state.any" : o === "new_since" ? "find.state.new" : o === "watched" ? "find.state.watched" : "find.state.secondlook"; };
     const parts = subject.charAt(0) === "~" ? subject.slice(1).split("~") : [];
+    /**
+     * @param {string} id the choice's id, written out
+     * @param {string[]} list its values, written out
+     * @param {string} seed the value before one is chosen
+     */
     const chosen = function (id, list, seed) { const v = ui["choice:" + id]; return list.indexOf(v) >= 0 ? v : seed; };
     const lk = view.data.lookedat;
     const since = ok(lk) && typeof ok(lk).since === "string" ? ok(lk).since : null;
     const asTable = chosen("finder-view", ["list", "table"], "list") === "table";
-    const kind = asTable ? "all" : chosen("finder-kind", KINDS, KINDS.indexOf(parts[0]) >= 0 ? parts[0] : "all");
-    const only = asTable ? "any" : chosen("finder-state", ONLY, ONLY.indexOf(parts[1]) >= 0 ? parts[1] : "any");
+    const kindSeed = parts[0] || "", onlySeed = parts[1] || "";
+    const kind = asTable ? "all" : chosen("finder-kind", KINDS, KINDS.indexOf(kindSeed) >= 0 ? kindSeed : "all");
+    const only = asTable ? "any" : chosen("finder-state", ONLY, ONLY.indexOf(onlySeed) >= 0 ? onlySeed : "any");
     const themes = ok(view.data.themes);
     const themeList = themes && Array.isArray(themes.themes) ? themes.themes : [];
     const themeId = asTable ? "" : String(ui["choice:finder-theme"] || "");
@@ -102,7 +120,7 @@ export const finder = Object.freeze({
       : since ? note(cs.w("find.browse.new.means")) : "";
     const filters = !browsing ? "" : '<div class="mk-grid2">'
       + (asTable ? "" : cs.choice("finder-kind", "find.kind.label", KINDS.map(function (k) { return [k, "find.kind." + k]; }), { value: kind, redraw: "choice:finder-kind" })
-        + cell(cs.choice("finder-state", "find.state.label", onlyList.map(function (o) { return [o, ONLY_KEY[o]]; }), { value: only, redraw: "choice:finder-state" }), onlyHelp))
+        + cell(cs.choice("finder-state", "find.state.label", onlyList.map(function (o) { return [o, onlyKey(o)]; }), { value: only, redraw: "choice:finder-state" }), onlyHelp))
       + cell(cs.choice("finder-view", "screen.finder.showas", [["list", "screen.finder.showas.list"], ["table", "screen.finder.showas.table"]], { value: "list", redraw: "choice:finder-view" }), note(cs.w("screen.finder.table.view.help")))
       + (!asTable && themeList.length ? cell(cs.choice("finder-theme", "theme.filter", [["", "theme.filter.any"]].concat(themeList.map(function (t) {
           return { value: String(t.theme_id), text: String(t.name || t.theme_id) };
@@ -112,6 +130,7 @@ export const finder = Object.freeze({
     // R44, R55: the browse's pages, read once per (view, kind, only, since) and kept in the screen's page memory: "Show more" adds the next.
     const key = (asTable ? "table" : kind + "|" + only) + "|" + (only === "new_since" ? since : "");
     const base = function () {
+      /** @type {{limit: string, kinds?: string, only?: string, since?: string}} */
       const query = { limit: "50" };
       if (!asTable) {
         if (kind !== "all") query.kinds = kind;
@@ -120,6 +139,7 @@ export const finder = Object.freeze({
       }
       return query;
     };
+    /** @param {{limit: string, kinds?: string, only?: string, since?: string}} query the browse's request, from `base` */
     const getBrowse = function (query, merge) {
       return cs.call("browse", { query: query }).then(function (a) {
         const v = a && typeof a === "object" && a.result && typeof a.result === "object" ? a.result : a;
@@ -171,6 +191,7 @@ export const finder = Object.freeze({
       }, function () { cs.set("themeRead", { id: themeId, state: "failed", value: null }); });
     }
 
+    /** @param {string} id the hit's or row's id, as text */
     const pickBox = function (id, title) {
       // R92: the kit's pick class, so the phone rule makes the box a 44 px target (06 §19 (d)).
       return '<input type="checkbox" class="mk-pick" id="finder-pick-' + cs.esc(id) + '" aria-label="' + cs.w("screen.finder.pick", { title: title }) + '">';
@@ -184,6 +205,7 @@ export const finder = Object.freeze({
       }
       return bits;
     };
+    /** @param {string} sc the screen it opens, from `screenOf` */
     const kindWord = function (it, sc) {
       return cs.w("find.row.kind." + (it.kind === "organization" || it.kind === "person" ? it.kind : sc === "question" ? "question" : sc === "action" ? "action" : sc === "plan" ? "plan" : "document"));
     };
@@ -213,6 +235,7 @@ export const finder = Object.freeze({
       results = cs.state(theme && theme.state === "ok" ? { state: "ok", value: theme.value } : theme && theme.state === "failed" ? { state: "failed", refusal: null } : { state: "loading" }, function (v) {
         const members = Array.isArray(v.members) ? v.members : [];
         const hunches = Array.isArray(v.hunches) ? v.hunches : [];
+        /** @type {string[]} */
         const wanted = [];
         placements(v).forEach(function (p) { const id = docOf(p); if (id && !named(p) && wanted.indexOf(id) < 0) wanted.push(id); });
         const key = themeId + "|" + wanted.slice().sort().join(" ");
@@ -239,7 +262,7 @@ export const finder = Object.freeze({
         const held = typeof browse.total === "number" && browse.total > 0
           ? '<p class="mk-small"><b>' + (browse.total === 1 ? cs.w("screen.finder.table.count.one", { m: String(browse.awaiting || 0) }) : cs.w("screen.finder.table.count.other", { n: String(browse.total), m: String(browse.awaiting || 0) })) + "</b></p>" : "";
         // C23: an empty list under a filter names the filter that found nothing.
-        const named = (kind !== "all" ? [cs.w("find.kind." + kind)] : []).concat(only !== "any" ? [cs.w(ONLY_KEY[only])] : []);
+        const named = (kind !== "all" ? [cs.w("find.kind." + kind)] : []).concat(only !== "any" ? [cs.w(onlyKey(only))] : []);
         const nothing = named.length ? '<p class="cs-state" data-state="empty">' + named.join(" · ") + ": " + cs.w("state.empty") + "</p>" : cs.state({ state: "empty" }, null);
         results = held + (items.length ? cs.sheet(items.map(function (it) {
           const id = String(it.id);
@@ -345,16 +368,16 @@ export const finder = Object.freeze({
         const b = ui.browse;
         const list = hits.length ? hits.map(function (h) { return { id: String(h.bundle_id), title: String(h.title || "") }; })
           : b && b.state === "ok" && Array.isArray(b.items) ? b.items.filter(function (x) { return x.kind === "document"; }).map(function (x) { return { id: String(x.id), title: String(x.title || "") }; }) : [];
-        const picked = list.filter(function (h) {
+        const picked = list.filter(/** @param {{id: string, title: string}} h */ function (h) {
           const v = cs.value("finder-pick-" + h.id);
           return v === true || v === "on" || v === "true";
         });
         if (!picked.length) return { refuse: "screen.finder.pickfirst" };
         const titles = Object.assign({}, ui.titles || {});
-        picked.forEach(function (h) { if (h.title) titles[h.id] = h.title; });
+        picked.forEach(/** @param {{id: string, title: string}} h */ function (h) { if (h.title) titles[h.id] = h.title; });
         ui.titles = titles;
         const q = typeof ui.q === "string" ? ui.q : (String(view.subject || "").charAt(0) === "~" ? "" : String(view.subject || ""));
-        return { query: { kind: "enumerated", q: q }, body: { ids: picked.map(function (h) { return h.id; }) } };
+        return { query: { kind: "enumerated", q: q }, body: { ids: picked.map(/** @param {{id: string, title: string}} h */ function (h) { return h.id; }) } };
       },
       done: function (view, answer, cs) {
         const a = answer && answer.handle ? answer : (answer && answer.result) || {};
@@ -422,9 +445,10 @@ export const finder = Object.freeze({
         const hits = view.parts.finderStates().hits(view);
         const list = hits.length ? hits.map(function (h) { return String(h.bundle_id); })
           : ui.browse && ui.browse.state === "ok" ? (ui.browse.items || []).map(function (x) { return String(x.id); }) : [];
-        const ids = list.filter(function (id) { const v = cs.value("finder-pick-" + id); return v === true || v === "on" || v === "true"; });
+        const ids = list.filter(/** @param {string} id */ function (id) { const v = cs.value("finder-pick-" + id); return v === true || v === "on" || v === "true"; });
         if (!ids.length) return { refuse: "screen.finder.pickfirst" };
         const rest = ids.slice(0, -1);
+        /** @param {number} i the next of `rest` to send */
         const run = function (i) {
           if (i >= rest.length) return Promise.resolve({ body: { item: ids[ids.length - 1], on: true } });
           return cs.call("watchitem", { body: { item: rest[i], on: true } }).then(function (a) {
@@ -447,9 +471,10 @@ export const finder = Object.freeze({
         const hits = view.parts.finderStates().hits(view);
         const list = hits.length ? hits.map(function (h) { return String(h.bundle_id); })
           : ui.browse && ui.browse.state === "ok" ? (ui.browse.items || []).map(function (x) { return String(x.id); }) : [];
-        const ids = list.filter(function (id) { const v = cs.value("finder-pick-" + id); return v === true || v === "on" || v === "true"; });
+        const ids = list.filter(/** @param {string} id */ function (id) { const v = cs.value("finder-pick-" + id); return v === true || v === "on" || v === "true"; });
         if (!ids.length) return { refuse: "screen.finder.pickfirst" };
         const rest = ids.slice(0, -1);
+        /** @param {number} i the next of `rest` to send */
         const run = function (i) {
           if (i >= rest.length) return Promise.resolve({ body: { item: ids[ids.length - 1], note: note } });
           return cs.call("secondlook", { body: { item: rest[i], note: note } }).then(function (a) {

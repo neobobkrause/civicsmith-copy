@@ -27,8 +27,8 @@ export const teamai = {
 
   render(cs, view) {
     const W = cs.w, E = cs.esc, S = "screen.teamai.", M = "screen.members.";
-    const T = (k, f) => String(W(k, f)).replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => ({ amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" }[e]));
-    const D = (iso) => String(cs.date(iso, { year: true })).replace(/<[^>]*>/g, "").replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => ({ amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" }[e]));
+    const T = (k, f) => String(W(k, f)).replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => (e === "amp" ? "&" : e === "lt" ? "<" : e === "gt" ? ">" : e === "quot" ? '"' : "'"));
+    const D = (iso) => String(cs.date(iso, { year: true })).replace(/<[^>]*>/g, "").replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => (e === "amp" ? "&" : e === "lt" ? "<" : e === "gt" ? ">" : e === "quot" ? '"' : "'"));
     const me = view.me || {};
     const ui = view.ui || {};
     const data = view.data || {};
@@ -70,6 +70,10 @@ export const teamai = {
 
     // a part that opens and closes (the design's `.cs-part`): a number, its title and one line of why; empty parts are not drawn (R28)
     let n = 0;
+    /**
+     * @param {string} title the part's heading, a word key
+     * @param {boolean} open drawn open
+     */
     const part = (title, why, inner, open) => {
       if (!inner) return;
       n += 1;
@@ -143,7 +147,7 @@ export const teamai = {
       refusals: { SWITCH_VALUE_INVALID: "ai.refused.switchvalue" } },
     { op: "ailimitset", rereads: ["limits", "over"],
       send(view, el, cs) { return view.parts.aiPanelSend("ailimitset", "group", el, cs); },
-      refusals: { AI_LIMIT_INVALID: (r, cs) => cs.w("ai.refused.limitinvalid", { field: String(cs.w("ai.limitfield." + (["owner", "scope", "unit", "period", "amount", "inclusive", "use", "count"].indexOf(r && r.field) >= 0 ? r.field : "amount"))).replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => ({ amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" }[e])) }), LIMIT_UNIT_UNAVAILABLE: "ai.refused.unitunavailable" } },
+      refusals: { AI_LIMIT_INVALID: (r, cs) => cs.w("ai.refused.limitinvalid", { field: String(cs.w("ai.limitfield." + (["owner", "scope", "unit", "period", "amount", "inclusive", "use", "count"].indexOf(r && r.field) >= 0 ? r.field : "amount"))).replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => (e === "amp" ? "&" : e === "lt" ? "<" : e === "gt" ? ">" : e === "quot" ? '"' : "'")) }), LIMIT_UNIT_UNAVAILABLE: "ai.refused.unitunavailable" } },
     // on only with a reason of 1 to 2,000 characters in the administrator's own words, its field the act's reason
     // (interface-shell R11's `reasonField`; credentials R51); off with the reason for turning it off
     { op: "aikeepaway", rereads: ["keepaway", "history", "uses"], reasonField: "reason",

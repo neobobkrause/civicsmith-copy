@@ -4,21 +4,28 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { world, gate, founder, member, hex64, refused, REAUTH_DUE_ANSWER, opCalls } from "./harness.mjs";
+/** @import { SessionRows, TestEnv } from "./harness.mjs" */
 
 const CAPS = ["contribute", "publish", "create_projects"];
 const ACTS = { caseratify: null };
+/** @param {number} ms @returns {Promise<void>} */
 const delay = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /* A world whose store answers `session` and `reauthdue` after a pause and records, at the first answer, which of the
    two questions had reached the store: one hop if both had. */
+/** @param {SessionRows} sessions */
 function paced(sessions) {
+  /** @type {{atFirstAnswer: string[] | null}} */
   const seen = { atFirstAnswer: null };
+  /** @type {TestEnv | null} the world's env, set once the world is made (before any question is asked) */
   let envRef = null;
   const w = world({ sessions, answer: async (call) => {
     if (call.route !== "session" && call.route !== "reauthdue") return null;
     await delay(25);
-    if (seen.atFirstAnswer === null)
+    if (seen.atFirstAnswer === null) {
+      assert.ok(envRef);
       seen.atFirstAnswer = envRef.calls.map((c) => c.route).filter((r) => r === "session" || r === "reauthdue").sort();
+    }
     return null;
   } });
   envRef = w.env;
@@ -37,7 +44,7 @@ test("R33: an act that asks the password again has the session and the re-authen
     assert.equal(c.href.includes(shut), false, "the token is never in the address");
   }
   /* answers unchanged: outside the window REAUTH_DUE as credentials gives it; inside it the caller is admitted */
-  assert.deepEqual(refused(r, 403, "REAUTH_DUE", REAUTH_DUE_ANSWER.check, [shut]), { ...REAUTH_DUE_ANSWER });
+  assert.deepEqual(refused(r, 403, "REAUTH_DUE", REAUTH_DUE_ANSWER.check, [shut]), REAUTH_DUE_ANSWER);
   assert.equal(opCalls(env).length, 0);
   const { env: env2 } = paced({ [open]: { ...founder(CAPS), reauthUntil: Date.now() + 60 * 60e3 } });
   const admitted = await gate(env2, { op: "caseratify", token: open, reauthActs: ACTS });
@@ -48,12 +55,13 @@ test("R33: every other answer of the chain is unchanged when the two are issued 
   const locked = hex64(), bare = hex64(), stranger = hex64(), shut = hex64();
   const { env } = world({ sessions: { [locked]: { ...founder(CAPS), locked: true }, [bare]: member("bea", []),
                                       [shut]: founder(CAPS) } });
-  const body = async (token, extra = {}) => gate(env, { op: "caseratify", token, reauthActs: ACTS, ...extra });
+  /** @param {string} token */
+  const body = async (token) => gate(env, { op: "caseratify", token, reauthActs: ACTS });
   const l = await body(locked);
-  assert.equal(l.refusal.status, 401);
-  assert.equal(l.refusal.body.reason, "SESSION_LOCKED");
-  assert.equal((await body(stranger)).refusal.body.reason, "NOT_AUTHENTICATED", "an unknown session is not authenticated, whatever the question answered");
-  assert.equal((await body(bare)).refusal.body.reason, "NOT_CAPABLE", "the capability is judged before the password");
+  assert.equal(l.refusal?.status, 401);
+  assert.equal(l.refusal?.body.reason, "SESSION_LOCKED");
+  assert.equal((await body(stranger)).refusal?.body.reason, "NOT_AUTHENTICATED", "an unknown session is not authenticated, whatever the question answered");
+  assert.equal((await body(bare)).refusal?.body.reason, "NOT_CAPABLE", "the capability is judged before the password");
   /* a silence of the session read is the session's, though the question was also on the wire */
   const silentSession = world({ sessions: { [shut]: founder(CAPS) }, answer: (c) => (c.route === "session" ? new Response("<html>") : null) });
   const s1 = await gate(silentSession.env, { op: "caseratify", token: shut, reauthActs: ACTS });
@@ -74,7 +82,7 @@ test("R33: controls — an act that asks only the session makes one store call a
   const r = await gate(env, { op: "promote", token: ann, reauthActs: ACTS });
   assert.ok(r.caller, JSON.stringify(r).slice(0, 200));
   assert.deepEqual(env.calls.map((c) => c.route), ["session"], "one store call");
-  env.calls.length = 0;
+  env.calls.splice(0);
   const own = await gate(env, { op: "adminendorse", token: old, reauthActs: { adminendorse: null } });
   assert.equal(own.refusal?.body.reason, "NOT_AN_ADMIN");
   assert.equal(env.calls.filter((c) => c.route === "reauthdue").length, 0, "the password is not asked of a member who may not take the act");

@@ -183,7 +183,8 @@ export const OWNERS = Object.freeze({
  *  own). Refused before any registration is called, naming the op and both modules, when an op is in two modules' rows;
  *  a registration's own refusal (a disagreement with a hand row, a late call) passes through unchanged. Answers `owners`. */
 export function assembleDeclaredOps(owners = OWNERS, registrars = [registerOpDeclarations, registerOpGrades]) {
-  const held = new Map();
+  /** @type {Map<string, string>} each op to the first module that declares it */
+  const held = new Map([]);
   for (const [id, ops] of Object.entries(owners)) {
     for (const op of Object.keys(ops && typeof ops === "object" ? ops : {})) {
       if (held.has(op)) throw new TypeError(`store-assembly: ${op}: declared by two modules, ${held.get(op)} and ${id} (R83)`);
