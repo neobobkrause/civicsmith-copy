@@ -71,8 +71,9 @@ const NOT_NAMED = { project: ["owed:projectstakeset K3230"], assistant: ["ask"] 
 /* T50: the registry still owes `projectstakeset` (K3230, "owed:"); R53 draws it, re-pointed by interface-shell. Labels the requirements name by key. */
 /* fix round 4 (R129): `readheld` on `document` is interface-shell's re-point (R117) until the registry lists it, labelled by the nearest held row until the design writes its own */
 /* R139 (T51 fix round 10): `leggrade` on `question` ("Record this grade", citation R24), drawn before the registry this test reads lists it (ARCH #73) */
+/* R139 (T51 fix round 10): `resolve` on `document` ("Find the people", entities' `resolve`), drawn before the registry this test reads lists it */
 /** @type {Record<string, string[]>} */
-const OWED = { project: ["projectstakeset"], document: ["readheld"], question: ["leggrade"] };
+const OWED = { project: ["projectstakeset"], document: ["readheld", "resolve"], question: ["leggrade"] };
 /** @type {Record<string, string | Record<string, string>>} */
 const LABEL = { readheld: "document.read.title", citeimported: "act.owed_citeimported.label.question", withdrawimported: "act.owed_withdrawimported.label.question", projectstakeset: "stake.project.save", themeplace: { question: "theme.question.place", document: "theme.place" }, themepropose: "theme.propose", thread: "progression.thread.here",
   hashcopy: "shell.copy", revisioncompare: "screen.document.revisions.compare.act", linkopen: "act.owed_linkopen.label.document",
