@@ -16,15 +16,55 @@ import { feedWithItem } from "../queue/fixtures.mjs";
 import { fitSend, boot, ok, refused, httpError, ndjson, pending, settle, MEMBER, ADMIN, SESSION, STORE_KEY, served, scriptOf } from "./harness.mjs";
 import { inWorld, bootAs, doorAs } from "./world.mjs";
 import { ALL, HOME, HELD, DOORBELL, PUBLISHED } from "./screens.fixture.mjs";
+/** @import { Screen, ScreenFn, Guide } from "../../../src/interface-shell/index.mjs" */
+/** @import { Page, PageRequest, PlaneAnswer } from "./harness.mjs" */
+/** @import { Json } from "../control-plane/harness.mjs" */
 
+/* Left unstated (ARCH, "A conversion leaves unstated what a provider cannot yet take"): interface-shell's kit `cs`, the screen's view
+   and what the screen contract hands a screen's functions (`render`, `send`, `done`, `onEvent`), the document stand-in's elements
+   (`dom.mjs`' finders) and the page's window (`Page.win`), and store-request's world and member (`inWorld`). The stand-ins' functions
+   built as text (`new Function`) stay so: the page runs a screen's functions from their source, so each must be whole text, with no
+   name of the test's around it. */
+
+/** The nine screen modules, each loaded by its written-out address (S2), in this order. */
+const SCREEN_MODULES = [
+  () => import("../../../src/screens-entry/index.mjs"), () => import("../../../src/screens-wizards/index.mjs"),
+  () => import("../../../src/screens-settings/index.mjs"), () => import("../../../src/screens-intake/index.mjs"),
+  () => import("../../../src/screens-daily/index.mjs"), () => import("../../../src/screens-inquiry/index.mjs"),
+  () => import("../../../src/screens-investigate/index.mjs"), () => import("../../../src/screens-publish/index.mjs"),
+  () => import("../../../src/screens-action/index.mjs"),
+];
+
+/** @param {string} s @returns {string} */
 const h = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+/** @param {Page} p @param {string} op */
 const btn = (p, op) => p.root().querySelector(`button[data-act="${op}"]`);
-const gate = () => { let go; const p = new Promise((r) => { go = r; }); return { p, go }; };
+/** A promise the test resolves when it chooses (`go`). @typedef {{p: Promise<void>, go: () => void}} Gate */
+/** @returns {Gate} */
+const gate = () => {
+  /** @type {() => void} set below, as the promise is made */
+  let go = () => {};
+  /** @type {Promise<void>} */
+  const p = new Promise((r) => { go = () => r(); });
+  return { p, go };
+};
+/** A promise answered `ms` later on the page's clock. @param {Page} p @param {number} ms @returns {Promise<void>} */
+const after = (p, ms) => new Promise((r) => p.clock.setTimeout(() => r(), ms));
+/** A stand-in screen `id` drawing `render`, with an act for each of `ops`; `render` is left unstated (the screen contract).
+    @param {string} id @param {readonly string[]} ops @param {{reads?: ScreenFn}} [extra] */
 const stand = (id, ops, render, extra = {}) => ({ id, reads: () => ({}), acts: ops.map((op) => ({ op, send: fitSend(op) })), render, ...extra });
+/** The page's audio, made in the page: each oscillator started records its frequency, as the page set it.
+    @param {Page} p @returns {(number | undefined)[]} */
 const audio = (p) => {
+  /** @type {(number | undefined)[]} */
   const made = [];
-  p.win.AudioContext = class { constructor() { this.destination = {}; this.currentTime = 0; }
-    createOscillator() { const o = { frequency: {}, connect() {}, start() { made.push(o.frequency.value); }, stop() {} }; return o; }
+  p.win.AudioContext = class { destination = {}; currentTime = 0;
+    createOscillator() {
+      /** @type {{value?: number}} the page sets `value` */
+      const frequency = {};
+      const o = { frequency, connect() {}, start() { made.push(o.frequency.value); }, stop() {} };
+      return o;
+    }
     createGain() { return { gain: {}, connect() {} }; } };
   return made;
 };
@@ -39,19 +79,23 @@ test("R73 the registry is the design's: RE_POINTS holds only the named exception
     assert.ok(reg, id + " is a registry screen");
     assert.ok(!reg.acts.includes(op) && !(reg.owed || []).some((o) => o.op === op), id + " " + op + " is listed by the registry, so it must leave RE_POINTS");
   }
-  const mods = ["screens-entry", "screens-wizards", "screens-settings", "screens-intake", "screens-daily", "screens-inquiry", "screens-investigate", "screens-publish", "screens-action"];
-  const screens = []; let guide = null;
-  for (const m of mods) { const x = await import(`../../../src/${m}/index.mjs`); screens.push(...x.SCREENS); if (x.GUIDE) guide = x.GUIDE; }
+  /** @type {Screen[]} */
+  const screens = [];
+  /** @type {Guide | null} */
+  let guide = null;
+  for (const load of SCREEN_MODULES) { const x = await load(); screens.push(...x.SCREENS); if ("GUIDE" in x && x.GUIDE) guide = x.GUIDE; }
   assert.equal(checkScreens(screens), true, "every act of the nine modules' screens is admitted");
   assert.ok(interfaceScript(screens, { guide }).length > 100000);
+  /** @param {string} id @param {...string} ops @returns {Screen} */
   const r = (id, ...ops) => ({ id, render: () => "", acts: ops.map((op) => ({ op })) });
   /* control: an op the registry lists on a screen is admitted whatever RE_POINTS holds; one neither lists throws, naming the screen */
   const reg = SCREEN_REGISTRY.find((s) => s.id === "queue");
+  assert.ok(reg && reg.acts[0] !== undefined, "queue is a registry screen with an act");
   assert.equal(checkScreens([r("queue", reg.acts[0])]), true);
   assert.throws(() => checkScreens([r("queue", "stepsourcewithdraw")]), /queue.*stepsourcewithdraw/);
   assert.throws(() => checkScreens([r("ceremony", "ratify")]), /ceremony.*ratify/);
   /* an owed act is admitted under its op name */
-  const owed = SCREEN_REGISTRY.flatMap((s) => (s.owed || []).map((o) => [s.id, o.op])).find(([, op]) => Object.hasOwn(OPS, op));
+  const owed = SCREEN_REGISTRY.flatMap((s) => (s.owed || []).map((o) => /** @type {const} */ ([s.id, o.op]))).find(([, op]) => Object.hasOwn(OPS, op));
   if (owed) assert.equal(checkScreens([r(owed[0], owed[1])]), true, owed.join(" "));
 });
 
@@ -97,6 +141,7 @@ test("R74 an act button answers the press: busy while the request is out, a seco
 });
 
 test("R74 a Terminal, Signed, Irreversible or outward act is disabled after success and stays so until the screen is redrawn from a read", async () => {
+  /** @type {Gate | null} */
   let hold = null;
   const doc = { id: "document", reads: () => ({ x: { op: "image" } }), acts: [{ op: "retire", send: fitSend("retire") }, { op: "release", outward: true, send: fitSend("release") }], render: (cs) => cs.act("retire") + cs.act("release") };
   const p = await boot({ screens: [doc], path: "/app/document/x", plane: { image: async () => { if (hold) await hold.p; return ok({ title: "t" }); }, retire: ok({}), release: ok({}) } });
@@ -123,7 +168,8 @@ test("R74 a Terminal, Signed, Irreversible or outward act is disabled after succ
 
 test("R74 the Sounds setting is off for a new member and kept on the device, never sent; with it on a press plays a soft click and a refusal beside an act a low tone, made in the page; with it off nothing sounds; cs.sounds draws the control", async () => {
   const doc = stand("document", ["cite"], (cs) => cs.act("cite") + cs.sounds());
-  const plane = { cite: () => (plane.refuse ? refused("ZZ_REFUSED", "No.") : ok({})) };
+  const answering = { refuse: false };
+  const plane = { cite: () => (answering.refuse ? refused("ZZ_REFUSED", "No.") : ok({})) };
   const p = await boot({ screens: [doc], path: "/app/document/x", plane });
   const made = audio(p);
   const group = p.root().querySelector('[aria-label="' + h(word("screen.account.sounds")) + '"]');
@@ -135,17 +181,17 @@ test("R74 the Sounds setting is off for a new member and kept on the device, nev
   assert.equal(made.length, 0, "off: nothing sounds");
   await p.click('[data-sounds-to="on"]');
   assert.equal(p.local.get("cs-sounds"), "on");
-  made.length = 0;
+  made.splice(0);
   await p.click(btn(p, "cite"));
   assert.deepEqual(made.length, 1, "a press asks the page's audio once");
-  assert.ok(made[0] > 400, "a soft click");
-  made.length = 0;
-  plane.refuse = true;
+  assert.ok(Number(made[0]) > 400, "a soft click");
+  made.splice(0);
+  answering.refuse = true;
   await p.click(btn(p, "cite"));
   assert.equal(made.length, 2, "the press, then the refusal");
-  assert.ok(made[1] < 300, "a low tone");
+  assert.ok(Number(made[1]) < 300, "a low tone");
   await p.click('[data-sounds-to="off"]');
-  made.length = 0;
+  made.splice(0);
   await p.click(btn(p, "cite"));
   assert.equal(made.length, 0);
   assert.equal(p.local.get("cs-sounds"), "off");
@@ -183,22 +229,27 @@ test("R75 the member's initial opens Your menu by the design's keys: who is sign
   assert.equal(p.local.get(STORE_KEY), undefined);
   /* the question: Home only, once, of a member whose level is the default; the answers sent with asked: true */
   const MONTH = 31 * 24 * 3600 * 1000;
-  const first = { "cs-first:mai": String(Date.now() - MONTH) };
-  const q = await boot({ screens: [...ALL, ACCOUNT], local: first });
+  /* the page's clock starts at a written-out instant (R22), the first day this device served her a month before it */
+  const NOW = Date.UTC(2026, 9, 1);
+  /** @type {Readonly<{[key: string]: string}>} */
+  const first = { "cs-first:mai": String(NOW - MONTH) };
+  const q = await boot({ screens: [...ALL, ACCOUNT], local: first, now: NOW });
   assert.equal(q.root().querySelector("#cs-main").children[0].getAttribute("data-level-note"), "ask");
   assert.equal(q.root().querySelector('[data-level-note="ask"] p').textContent, word("level.keep.ask"));
   await q.click('[data-level-to="pause"]');
-  assert.deepEqual(q.byOp("infolevelset")[0].body, { level: "pause", asked: true });
+  assert.deepEqual(q.byOp("infolevelset")[0]?.body, { level: "pause", asked: true });
   assert.equal(q.root().querySelector('[data-level-note="later"] p').textContent, word("level.keep.later"));
   assert.equal(q.root().querySelector('[data-level-note="ask"]'), null, "either answer closes it for good");
-  const again = await boot({ screens: [...ALL, ACCOUNT], local: Object.fromEntries(q.local) });
+  const again = await boot({ screens: [...ALL, ACCOUNT], local: Object.fromEntries(q.local), now: NOW });
   assert.equal(again.root().querySelector('[data-level-note]'), null);
-  const other = await boot({ screens: [...ALL, ACCOUNT], path: "/app/account", local: first });
+  const other = await boot({ screens: [...ALL, ACCOUNT], path: "/app/account", local: first, now: NOW });
   assert.equal(other.root().querySelector('[data-level-note]'), null, "no other screen asks");
   /* the dialog: headed session.reauth.head, says session.reauth, Go on and Cancel explained; a wrong password resends nothing */
   /* the store's own REAUTH_DUE (adding an administrator always asks the password again) and its own refusal of a wrong password */
   const { world, me } = await inWorld();
-  const adding = { ...ALL.find((x) => x.id === "members"), acts: [{ op: "memberadd", send: new Function("view", "el", "cs", 'return { body: { memberId: "new-admin", cover: "The new administrator", role: "admin" } };') }] };
+  const members = ALL.find((x) => x.id === "members");
+  assert.ok(members, "the stand-ins hold members");
+  const adding = { ...members, acts: [{ op: "memberadd", send: () => ({ body: { memberId: "new-admin", cover: "The new administrator", role: "admin" } }) }] };
   const r = await bootAs(world, me, { screens: [adding], path: "/app/members" });
   await r.click(btn(r, "memberadd"));
   const reason = r.root().querySelector('[data-slot="m:0"] textarea');
@@ -244,7 +295,7 @@ test("R76 the masthead's explanations button names itself and its setting (shell
     for (const b of q.root().querySelectorAll("button[data-act]")) {
       const tip = b.getAttribute("data-tip");
       if (!tip) continue;
-      const text = (s) => { const d = q.doc.createElement("div"); d.innerHTML = s; return d.textContent.trim(); };
+      const text = (/** @type {string} */ s) => { const d = q.doc.createElement("div"); d.innerHTML = s; return d.textContent.trim(); };
       assert.notEqual(text(tip), b.textContent.replace(b.querySelector(".w") ? b.querySelector(".w").textContent : "", "").trim(), "not its label");
       const next = b.parentElement && b.parentElement.nextElementSibling;
       if (next) assert.notEqual(text(tip), next.textContent.trim(), "nor its neighbour's text");
@@ -288,12 +339,14 @@ test("R77 the weight mark only above Reversible: a Reversible act draws no dots 
 
 /* ---------- R78 ---------- */
 
-/* a streamed body whose lines arrive two seconds apart on the page's clock */
+/* a streamed body whose lines arrive two seconds apart on the page's clock; a line that is text is sent as it is, any other as its
+   JSON and a newline */
+/** @param {Page} p @param {readonly Json[]} lines @param {string} [type] */
 const streamed = (p, lines, type = "application/x-ndjson") => async () => {
   const enc = new TextEncoder();
   let i = 0;
-  return { status: 200, ok: true, headers: { get: (k) => (k.toLowerCase() === "content-type" ? type : null) },
-    body: { getReader: () => ({ read: async () => { if (i >= lines.length) return { done: true }; const line = lines[i++]; await new Promise((r) => p.clock.setTimeout(r, 2000)); return { done: false, value: enc.encode(typeof line === "string" ? line : JSON.stringify(line) + "\n") }; } }) },
+  return { status: 200, ok: true, headers: { get: (/** @type {string} */ k) => (k.toLowerCase() === "content-type" ? type : null) },
+    body: { getReader: () => ({ read: async () => { if (i >= lines.length) return { done: true }; const line = lines[i++]; await after(p, 2000); return { done: false, value: enc.encode(typeof line === "string" ? line : JSON.stringify(line) + "\n") }; } }) },
     text: async () => lines.map((l) => (typeof l === "string" ? l : JSON.stringify(l))).join("\n") };
 };
 const ASKER = {
@@ -306,7 +359,7 @@ const ASKER = {
 test("R78 a streamed answer is handed on as it arrives: onEvent is called with each complete line at the instant it arrives, in order, the screen redrawn at each; the promise still answers the whole list, the answer the last; control: an ok:false last line is still a refusal beside the act, and a body that is not ndjson is read whole", async () => {
   const p = await boot({ screens: [ASKER], path: "/app/answers" });
   const real = p.win.fetch;
-  p.win.fetch = (url, init) => (new URL(url, "https://x").searchParams.get("op") === "ask" ? streamed(p, [{ event: "a" }, { event: "b" }, { ok: true, answer: "c" }])() : real(url, init));
+  p.win.fetch = (/** @type {string} */ url, /** @type {unknown} the page's own `fetch` options, handed on */ init) => (new URL(url, "https://x").searchParams.get("op") === "ask" ? streamed(p, [{ event: "a" }, { event: "b" }, { ok: true, answer: "c" }])() : real(url, init));
   p.doc.getElementById("question").value = "why";
   await p.click(btn(p, "ask"));
   const seen = () => (p.win.__seen || []).length;
@@ -322,7 +375,7 @@ test("R78 a streamed answer is handed on as it arrives: onEvent is called with e
   const q = await boot({ screens: [ASKER], path: "/app/answers" });
   const realQ = q.win.fetch;
   // fixtures-generic: ZZ_STOP
-  q.win.fetch = (url, init) => (new URL(url, "https://x").searchParams.get("op") === "ask" ? streamed(q, [{ event: "a" }, { ok: false, code: "ZZ_STOP", translation: "Stopped." }])() : realQ(url, init));
+  q.win.fetch = (/** @type {string} */ url, /** @type {unknown} */ init) => (new URL(url, "https://x").searchParams.get("op") === "ask" ? streamed(q, [{ event: "a" }, { ok: false, code: "ZZ_STOP", translation: "Stopped." }])() : realQ(url, init));
   q.doc.getElementById("question").value = "why";
   await q.click(btn(q, "ask"));
   await q.clock.tick(2000); await q.clock.tick(2000); await q.settle();
@@ -346,7 +399,7 @@ test("R78 a streamed answer is handed on as it arrives: onEvent is called with e
 const TOUR = stand("tour", [], (cs) => cs.title());
 
 test("R79 an address outside the team's pages: a path that is not /, not under /app, not /doorbell and not /tour draws unavailable in the public frame (unavailable.public, a link unavailable.public.go to /) with no session read and no Authorization header; /doorbell and /tour draw their screens in the public frame at that address; control: /app/nonesuch is Nothing is here and / is unchanged", async () => {
-  const noAuth = (p) => p.requests.every((r) => r.headers.Authorization === undefined && r.op !== "whoami");
+  const noAuth = (/** @type {Page} */ p) => p.requests.every((r) => r.headers.Authorization === undefined && r.op !== "whoami");
   const u = await boot({ screens: [...ALL, DOORBELL, TOUR], path: "/nonesuch/deeper", session: SESSION });
   assert.equal(u.root().querySelector(".cs-frame").getAttribute("data-frame"), "public");
   assert.equal(u.root().querySelector("#cs-main").textContent.includes(word("unavailable.public")), true);
@@ -393,14 +446,17 @@ test("R80 cs.checks takes its options as words by key or as record data {value, 
 
 test("R81 R88 more doors: request, matter, action and dash-project open their screens with shell.card.<kind>; theme opens theme with the item's own facts; published (in the public frame, no Authorization) and archive open with shell.card.published and shell.card.archive alone; docket-public is served in the public frame with no session; control: an unknown kind is refused", async () => {
   const KINDS = { request: "request", matter: "matter", action: "action", "dash-project": "dash-project", theme: "theme", published: "published", archive: "archive" };
-  for (const [k, id] of Object.entries(KINDS)) assert.equal(REF_SCREENS[k], id, k);
-  const target = (id) => stand(id, [], (cs) => cs.title());
+  /* KINDS' kinds, each by its written-out name, in KINDS' order */
+  const NAMES = /** @type {const} */ (["request", "matter", "action", "dash-project", "theme", "published", "archive"]);
+  const ids = NAMES.map((k) => KINDS[k]);
+  for (const k of NAMES) assert.equal(REF_SCREENS[k], KINDS[k], k);
+  const target = (/** @type {string} */ id) => stand(id, [], (cs) => cs.title());
   const src = { id: "home", reads: () => ({}), acts: [], render: (cs) => ["request", "matter", "action", "dash-project", "theme", "published", "archive"].map((k, i) => cs.ref(k, "X" + i, "label " + k, ["a fact " + k])).join("") + cs.ref("zzz-unknown", "U1", "label unknown", ["a fact unknown"]) };
-  const targets = Object.values(KINDS).map((id) => (id === "published" ? { ...PUBLISHED } : target(id)));
+  const targets = ids.map((id) => (id === "published" ? { ...PUBLISHED } : target(id)));
   const p = await boot({ screens: [src, ...targets] });
   const refs = p.root().querySelectorAll("#cs-main a.cs-ref");
-  assert.deepEqual(refs.map((a) => a.getAttribute("href")), Object.values(KINDS).map((id, i) => "/app/" + id + "/X" + i));
-  Object.keys(KINDS).forEach((k, i) => {
+  assert.deepEqual(refs.map((a) => a.getAttribute("href")), ids.map((id, i) => "/app/" + id + "/X" + i));
+  NAMES.forEach((k, i) => {
     const tip = refs[i].getAttribute("data-tip");
     if (k === "theme") { assert.ok(!tip.includes("<b>"), "no shell.card.theme word is held"); assert.ok(tip.includes("a fact theme"), "the item's own facts"); }
     else assert.ok(tip.includes(h(word("shell.card." + k))), k + ": its card");
@@ -412,7 +468,7 @@ test("R81 R88 more doors: request, matter, action and dash-project open their sc
   assert.equal(unknown.localName, "span", "an unknown kind opens nothing");
   assert.ok(!String(unknown.getAttribute("data-tip")).includes(h(word("shell.card.open"))));
   /* published opens in the public frame, no Authorization header */
-  const i = Object.keys(KINDS).indexOf("published");
+  const i = NAMES.indexOf("published");
   await p.click(refs[i]);
   assert.equal(p.location.pathname, "/app/published/X" + i);
   assert.equal(p.root().querySelector(".cs-frame").getAttribute("data-frame"), "published");
@@ -431,14 +487,18 @@ test("R81 R88 more doors: request, matter, action and dash-project open their sc
 test("R82 explanations read the design's keys: the To-do count by shell.queue.waiting then shell.queue.open, only when every fill is answered; the team's name by shell.group.open; a row's icon by shell.icon.<kind>; the path's earlier steps by shell.crumb.back; control: the queue read failing draws no count and no sentence", async () => {
   const p = await boot({ screens: ALL, plane: FRAME_ANSWERS });
   const todo = p.root().querySelector('.cs-mast [data-kind="todo"]');
-  const FEED = feedWithItem().items;
-  const kind = (c) => FEED.filter((x) => x.class === c).length;
+  const feed = feedWithItem();
+  assert.ok(feed.ok === true && "items" in feed, "queue's fixture answers the feed's list");
+  const FEED = feed.items;
+  const kind = (/** @type {string} */ c) => FEED.filter((x) => x.class === c).length;
   assert.equal(todo.getAttribute("data-tip"), h(word("shell.queue.waiting", { n: FEED.length, todo: kind("OBLIGATION"), noticed: kind("FINDING"), status: kind("CONDITION") })) + '<span class="more">' + h(word("shell.queue.open")) + "</span>");
   assert.ok(p.root().querySelector(".cs-mast .mk-grp").getAttribute("data-tip").includes(h(word("shell.group.open"))));
   const ICONS = stand("held", [], (cs) => ["capture", "group", "clock", "tension", "hold", "plan"].map((k) => cs.icon(k)).join(""));
   const q = await boot({ screens: [ICONS], path: "/app/held", plane: FRAME_ANSWERS });
   for (const [i, k] of ["capture", "group", "clock", "tension", "hold", "plan"].entries()) assert.equal(q.root().querySelectorAll("#cs-main .cs-card")[i].getAttribute("data-tip"), h(word("shell.icon." + k)), k);
-  const doc = { ...ALL.find((s) => s.id === "document") };
+  const found = ALL.find((s) => s.id === "document");
+  assert.ok(found, "the stand-ins hold document");
+  const doc = { ...found };
   const d = await boot({ screens: [doc], path: "/app/document/c1", plane: { image: ok({ title: "A lease", pages: 1, grade: "B", why: "w", project: { id: "P1", title: "Pothole repairs" }, passages: [] }) } });
   const back = d.root().querySelectorAll("#cs-main nav.cs-crumbs a");
   assert.ok(back.length >= 1);
@@ -455,7 +515,7 @@ test("R82 explanations read the design's keys: the To-do count by shell.queue.wa
 
 test("R83 a refusal is drawn in its own words and shell.unread is for no refusal: a coded refusal with no key and no translation is refusal.uncatalogued, its code and the reference; with a key its word alone; with a translation that alone; a 500 with no body draws shell.unread; control: the form keeps what was typed", async () => {
   assert.equal(hasWord("refusal.UNHELD_CODE"), false, "the code is one no row holds, so the uncatalogued path is proved");
-  const words = async (answer) => (await boot({ screens: [HELD], path: "/app/held", plane: { heldcaptures: answer } })).root().querySelector('#cs-main [data-state="failed"]').textContent;
+  const words = async (/** @type {PlaneAnswer} */ answer) => (await boot({ screens: [HELD], path: "/app/held", plane: { heldcaptures: answer } })).root().querySelector('#cs-main [data-state="failed"]').textContent;
   assert.equal(await words(refused("UNHELD_CODE", null, 400, { trace: "0123456789abcdef" })), word("refusal.uncatalogued") + " UNHELD_CODE " + word("refusal.reference", { ref: "01234567" }));
   assert.equal(await words(refused("UNHELD_CODE")), word("refusal.uncatalogued") + " UNHELD_CODE");
   assert.equal(await words(refused("NOT_AN_ADMIN", "ignored")), word("refusal.NOT_AN_ADMIN"));
@@ -504,14 +564,16 @@ test("R84 look: the tab's title is page.title ({screen}, {team}) and on a public
 /* ---------- R86 ---------- */
 
 test("R86 a first load settles quickly: the working frame is drawn before the first answer; the shell's independent requests are in flight together and with the screen's own reads, sent on whoami's answer (M-T50-6: before, the screen's first read left after two round trips; now after one); control: with the session record absent no read is sent", async () => {
-  const times = {};
+  /** @type {Map<string, number>} each op's time of sending on the page's clock, in the order sent */
+  const times = new Map();
+  /** @type {Page} */
   let p;
   const { world, me } = await inWorld();
   const door = doorAs(world, me).door;
   /* each op the page asks is held 500 ms on the page's fake clock, then answered by the world's door */
-  const slow = (op) => async (req) => { times[op] = p.clock.at(); await new Promise((r) => p.clock.setTimeout(r, 500)); return door(req); };
+  const slow = (/** @type {string} */ op) => async (/** @type {PageRequest} */ req) => { times.set(op, p.clock.at()); await after(p, 500); return door(req); };
   const ops = [...SHELL_OPS, "bootstrap", "projectdirectory"];
-  p = await bootAs(world, me, { screens: ALL, run: false, plane: Object.fromEntries(ops.map((op) => [op, slow(op)])) });
+  p = await bootAs(world, me, { screens: ALL, run: false, plane: Object.fromEntries(ops.map((op) => /** @type {const} */ ([op, slow(op)]))) });
   const base = world.now();
   const FakeDate = class extends Date { static now() { return base + p.clock.at(); } };
   new Function("window", "setTimeout", "clearTimeout", "Date", scriptOf(p.html, ALL))(p.win, p.clock.setTimeout, p.clock.clearTimeout, FakeDate);
@@ -520,15 +582,15 @@ test("R86 a first load settles quickly: the working frame is drawn before the fi
   assert.ok(frame && frame.getAttribute("data-frame") === "working", "the working frame is drawn before the first answer");
   assert.ok(frame.querySelector(".cs-mast") && frame.querySelector(".cs-rail") && frame.querySelector(".cs-tabs") && frame.querySelector(".cs-band"));
   /* G12b (R122): `bootstrap` is sent after the screen's first reads, never before them, so `whoami` goes alone and `bootstrap` with the rest on its answer */
-  assert.deepEqual(Object.keys(times).sort(), ["whoami"], "nothing else sent before whoami answers");
-  assert.equal(times.whoami, 0);
+  assert.deepEqual([...times.keys()].sort(), ["whoami"], "nothing else sent before whoami answers");
+  assert.equal(times.get("whoami"), 0);
   await p.clock.tick(500);
-  assert.equal(times.bootstrap, 500, "bootstrap goes with the screen's reads, after the first of them");
+  assert.equal(times.get("bootstrap"), 500, "bootstrap goes with the screen's reads, after the first of them");
   /* everything else sent: the frame's own reads (the module's SHELL_OPS) and the screen's, all in flight on whoami's answer */
-  const rest = Object.keys(times).filter((op) => op !== "whoami" && op !== "bootstrap");
+  const rest = [...times.keys()].filter((op) => op !== "whoami" && op !== "bootstrap");
   assert.equal(rest.filter((op) => SHELL_OPS.includes(op)).length, 8, "the frame's eight reads");
-  for (const op of rest) assert.equal(times[op], 500, op + ": in flight on whoami's answer, with the others and the screen's reads");
-  assert.ok(times.projectdirectory < 1000, "the screen's first read leaves after one round trip, not two");
+  for (const op of rest) assert.equal(times.get(op), 500, op + ": in flight on whoami's answer, with the others and the screen's reads");
+  assert.ok(Number(times.get("projectdirectory")) < 1000, "the screen's first read leaves after one round trip, not two");
   await p.clock.tick(500);
   assert.ok(p.root().querySelector("#cs-main section"), "the screen settles on its reads");
   /* control: with no session record, no read is sent (R3) */
@@ -548,7 +610,7 @@ test("R87 a Reasoned act asks its reason and is never sent without one: the shel
   assert.ok(p.root().querySelector("[data-reason-refusal]").textContent.includes(word("shell.reason.needed")));
   p.root().querySelector("textarea").value = "because";
   await p.click('[data-shell="reason-send"]');
-  assert.equal(p.byOp("release")[0].body.reason, "because");
+  assert.equal(p.byOp("release")[0]?.body.reason, "because");
   await p.click(btn(p, "cite"));
   assert.equal(p.byOp("cite").length, 1, "control: a Reversible act runs on press");
   /* a reasonField: the member's own words are the reason; empty, nothing is sent; no second reason is asked */
@@ -560,33 +622,36 @@ test("R87 a Reasoned act asks its reason and is never sent without one: the shel
   assert.ok(q.root().querySelector('[data-slot="m:0"] [data-gap="refused"]'));
   q.doc.getElementById("why").value = "my words";
   await q.click(btn(q, "heldsetaside"));
-  assert.equal(q.byOp("heldsetaside")[0].body.reason, "my words");
+  assert.equal(q.byOp("heldsetaside")[0]?.body.reason, "my words");
   assert.equal(q.root().querySelector('[data-shell="reason-send"]'), null, "no second reason asked");
   /* a reasonField that is no field's name: never served, naming the screen and the op */
   for (const bad of ["", 5, null, false]) assert.throws(() => interfacePage([{ ...own, acts: [{ op: "heldsetaside", reasonField: bad }] }]), /held.*heldsetaside/);
   /* every real act graded Reasoned: pressing it with its field empty sends nothing */
-  const reasoned = (op) => !(OPS[op] && OPS[op].mutating === false) && !IRREVERSIBLE_WEIGHT.includes(op)
+  const reasoned = (/** @type {string} */ op) => !(OPS[op] && OPS[op].mutating === false) && !IRREVERSIBLE_WEIGHT.includes(op)
     && (Object.hasOwn(RUNG_ABSENT, op) ? RUNG_ABSENT[op] && RUNG_ABSENT[op].ground === "undetermined" : !Object.hasOwn(RUNGS, op) || RUNGS[op] === "reasoned");
-  const mods = ["screens-entry", "screens-wizards", "screens-settings", "screens-intake", "screens-daily", "screens-inquiry", "screens-investigate", "screens-publish", "screens-action"];
   const caps = [...new Set(Object.values(NEEDS).filter(Boolean))];
   const everyone = [{ ...ADMIN, capabilities: caps }, { ...ADMIN, tokenClass: "admin", capabilities: caps }];
   let pressed = 0;
+  /** @type {{registry: number, absent: number, ex?: string[]}} */
   const skipped = { registry: 0, absent: 0 };
-  for (const m of mods) for (const screen of (await import(`../../../src/${m}/index.mjs`)).SCREENS) for (const act of screen.acts) {
+  for (const load of SCREEN_MODULES) for (const screen of (await load()).SCREENS) for (const act of screen.acts) {
     if (!reasoned(act.op) || !Object.hasOwn(OPS, act.op)) continue;
     assert.ok(act.reasonField === undefined || (typeof act.reasonField === "string" && act.reasonField), screen.id + " " + act.op);
-    const stand1 = { id: screen.id, reads: () => ({}), acts: [act], render: new Function("cs", "return cs.act(" + JSON.stringify(act.op) + ");"), ...(screen.parts ? { parts: screen.parts } : {}) };
+    /* the stand-in's render is text (`new Function`): the page runs it from its source, which names the act's op written out */
+    const stand1 = { id: screen.id, reads: () => ({}), acts: [act], render: /** @type {ScreenFn} */ (new Function("cs", "return cs.act(" + JSON.stringify(act.op) + ");")), ...(screen.parts ? { parts: screen.parts } : {}) };
     /* whether the registry admits the act is R73's test; here only an admitted act is pressed, as whichever session may draw it */
-    let r = null, b = null, blocked = false;
+    /** @type {Page | null} */
+    let r = null;
+    let b = null, blocked = false;
     for (const who of everyone) {
       r = await boot({ screens: [stand1], path: "/app/" + screen.id + (screen.id === "home" ? "" : "/x"), plane: { whoami: ok(who) } })
-        .catch((e) => { if (/not the registry's for it/.test(e.message)) { blocked = true; return null; } throw e; });
+        .catch((/** @type {unknown} */ e) => { if (e instanceof Error && /not the registry's for it/.test(e.message)) { blocked = true; return null; } throw e; });
       if (!r) break;
       b = btn(r, act.op);
       if (b) break;
     }
     if (blocked) { skipped.registry++; continue; }
-    if (!b) { skipped.absent++; (skipped.ex ||= []).length < 6 && skipped.ex.push(screen.id + ":" + act.op); continue; }
+    if (!r || !b) { skipped.absent++; (skipped.ex ||= []).length < 6 && skipped.ex.push(screen.id + ":" + act.op); continue; }
     await r.click(b);
     pressed++;
     assert.equal(r.byOp(act.op).length, 0, screen.id + " " + act.op + ": a Reasoned act sends nothing on press");
@@ -598,7 +663,9 @@ test("R87 a Reasoned act asks its reason and is never sent without one: the shel
 
 test("R89 the phone layout as drawn: the rules for a row (auto minmax(0, 1fr), cells under their words), a label list in one column, a choice's words one block beside its box, tabs wrapping whole live in the shell's own layout and apply at the phone width only; control: a 1280 px row keeps its cells side by side", async () => {
   const p = await boot({ screens: ALL, plane: FRAME_ANSWERS });
-  const style = /<style>([^]*?)<\/style>/.exec(p.html)[1];
+  const styled = /<style>([^]*?)<\/style>/.exec(p.html);
+  assert.ok(styled && styled[1] !== undefined, "the page holds its style");
+  const style = styled[1];
   const at = style.indexOf("@media (max-width:760px)");
   assert.ok(at >= 0, "a phone-width block");
   const phone = style.slice(at, style.indexOf("@media (prefers-reduced-motion"));
@@ -615,8 +682,9 @@ test("R89 the phone layout as drawn: the rules for a row (auto minmax(0, 1fr), c
 /* ---------- R31 (B3): the ring opens a closed fold ---------- */
 
 test("R31 cs.ring opens every closed details enclosing the control it rings, and focuses it; control: a control outside any fold rings as before", async () => {
-  const mk = (body) => ({ id: "document", reads: () => ({}), acts: [{ op: "cite" }],
-    render: new Function("cs", "if (window.__r === undefined) cs.later(10, function (c) { window.__r = c.ring('cite'); }); return " + body + ";") });
+  /* the stand-in's render is text (`new Function`): the page runs it from its source, `body` written into it */
+  const mk = (/** @type {string} */ body) => ({ id: "document", reads: () => ({}), acts: [{ op: "cite" }],
+    render: /** @type {ScreenFn} */ (new Function("cs", "if (window.__r === undefined) cs.later(10, function (c) { window.__r = c.ring('cite'); }); return " + body + ";")) });
   const folded = mk(`'<details id="f1"><summary>x</summary><details id="f2"><summary>y</summary>' + cs.act("cite") + '</details></details>'`);
   const p = await boot({ screens: [folded], path: "/app/document/x" });
   assert.ok(!p.doc.getElementById("f1").hasAttribute("open"));
