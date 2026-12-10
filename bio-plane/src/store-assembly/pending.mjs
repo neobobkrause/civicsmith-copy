@@ -732,7 +732,8 @@ export function pendingOf(ctx, deps = {}) {
     const elapsed = from === undefined ? 0 : Math.max(0, clock() - from);
     const written = c.written;
     const rate = (written ?? 0) > 0 && elapsed > 0 ? Math.round((((written ?? 0) * 1000) / elapsed) * 100) / 100 : null;   /* `written` is above zero here */
-    const version = r && typeof (r.reader_version ?? r.version) === "string" ? String(r.reader_version ?? r.version).slice(0, 80) : null;
+    const named = r ? (r.reader_version ?? r.version) : undefined;   /* no answer names no version: null, as before */
+    const version = typeof named === "string" ? named.slice(0, 80) : null;
     sql.exec(`UPDATE keeps_pending SET written=written+?, skipped=skipped+?, owed=CASE WHEN ? IS NULL THEN owed ELSE ? END,
                 last_progress_at=CASE WHEN ? THEN ? ELSE last_progress_at END, rate_per_s=CASE WHEN ? IS NULL THEN rate_per_s ELSE ? END,
                 reader_version=COALESCE(?, reader_version) WHERE sha=? AND kind=?`,
