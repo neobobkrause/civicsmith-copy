@@ -2,6 +2,9 @@
    with the contradictions added (`everyKind`), for the checks that range over every kind this module produces. */
 import { world, NOW, iso, MONITORING, DOCKET } from "./world.mjs";
 
+/** @import { World, StandInsOver } from "./world.mjs" */
+/** @import { JsonRecord } from "../../../src/queue-producers/index.mjs" */
+
 /* A world in which every producer has something to say, for the checks that range over all of them. */
 const DOCKET_DEPENDENTS = { ok: true, truncated: false, cursor: null, entries: [
   { dependent: "INQ-S", entry: "CASE-W#3", kind: "withdrawal", case: "CASE-W", since: iso(NOW - 2), withdrawn_editions: [1], legs: [] },
@@ -16,7 +19,11 @@ const WATCH_ITEMS = () => ({
   entries: [{ import: IMP, group: "g2", case: "CASE-I", set_by: "alice", seq: 3, kind: "response", edition: 2, date: "2026-08-22", key_listed: true, move: false, taken_back: null }],
   refused: [{ import: IMP, group: "g2", case: "CASE-I", set_by: "alice", seq: 4, failed: "C-130.15", detail: "d" }],
   unreadable: [{ import: IMP, group: "g2", case: "CASE-I", set_by: "alice", docket: "https://x.example/", reason: "not_json", at: iso(NOW - 2) }] });
+/** `busy`'s world, with `extra` laid over its stand-ins (a provider `extra` names replaces busy's own reads of it).
+ *  @param {StandInsOver} [extra] @returns {World} */
 export function busy(extra = {}) {
+  /** basis-versions' projects drawing on an inquiry: the list, its bound and whether it cut.
+   *  @param {JsonRecord[]} list @returns {JsonRecord[] & { bound: number, truncated: boolean }} */
   const drawing = (list) => Object.assign(list, { bound: 32, truncated: false });
   const w = world({
     bias: { uncleared: ({ limit }) => ({ limit, truncated: false,
@@ -65,6 +72,7 @@ export function busy(extra = {}) {
     ...extra,
   });
   /* R37: an edition waiting, one published, one stopped (publish-schedule R4, was publication R69); R39: a copy whose base moved (wizard-scripts R26) */
+  /** A scheduled edition of case `c` in `state`, with `over` laid over its fields. @param {string} c @param {string} state @param {JsonRecord} [over] */
   const ed = (c, state, over = {}) => ({ case: c, edition: 1, project: "PRJ-A", state, signer: "KEY-1", set_by: "alice", signed_at: iso(NOW - 9),
     at: { date: "2026-09-03", time: "09:30", zone: "UTC" }, publish_at: "2026-09-03T09:30:00Z", moves: [], outcome_at: null, reasons: null, ...over });
   w.fakes.publishSchedule.scheduledEditions = () => ({ ok: true, limit: 500, cursor: null, editions: [ed("CASE-SW", "waiting"),
@@ -88,6 +96,7 @@ export function busy(extra = {}) {
 
 /* Every kind this module produces, for R24 and R25's checks: `busy`'s world with the contradictions (R4–R7) added. */
 export function everyKind() {
+  /** A side of a contradiction: a claim of the inquiry. @param {string} inquiry */
   const side = (inquiry) => ({ kind: "claim", inquiry });
   const w = busy({
     contradiction: {
