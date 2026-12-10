@@ -137,7 +137,8 @@ async function founder() {
   const signed = await (await door("/api/?op=login", { method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify({ handle: "admin", password: PASSWORD, device: "own" }) })).json();
   assert.equal(at(signed, "ok"), true, JSON.stringify(signed).slice(0, 300));
-  return (AUTH = { authorization: `Bearer ${at(signed, "result", "token")}` });
+  AUTH = { authorization: `Bearer ${at(signed, "result", "token")}` };
+  return AUTH;
 }
 /** A request the screens' kit sends: its query and, for a POST, its body. @typedef {{query?: {[name: string]: string}, body?: unknown}} KitRequest */
 /** @param {Auth} auth */
