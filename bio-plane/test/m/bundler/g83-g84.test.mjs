@@ -10,24 +10,52 @@ import { readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { deriveStorePlace } from "../../../scripts/derive-bindings.mjs";
 import { makeRepo, run, rm, VERSION, ACCOUNT, PLANE } from "./repo.mjs";
+/** @import { StorePlaceFlags } from '../../../scripts/derive-bindings.mjs' */
 
 const SLUG = "grp";
 const CF = { CF_TOKEN: "cf-secret-token-value", CF_ACCT: ACCOUNT };
 const TEST_ACCOUNT = "20b533579290b9b93168345edd3b7f72";
 const TESTENV = { CF_TOKEN: "cf-secret-token-value", CF_ACCT: TEST_ACCOUNT, CIVICSMITH_TEST_INSTANCE: SLUG };
+/** The test deploy over the stubbed account. Its `stub` (the scenario) is left unstated: repo.mjs's `run` states none yet.
+ *  @param {string} root @param {string[]} [flags] */
 const testDeploy = (root, stub, flags = []) => run(root, "bio-plane", ["scripts/deploy.mjs", SLUG, VERSION, ASSET, "--test-instance", ...flags], { env: TESTENV, stub });
 const ASSET = "dist/bio-plane.bundled.mjs";
 const SERVICES = [{ binding: "SELF", service: "bio-plane" }, { binding: "AGENT", service: "alpha-worker" }];
 const repo = () => makeRepo({ plane: { config: { services: SERVICES } } });
+/** The deploy over the stubbed account, `stub` unstated as testDeploy's. @param {string} root @param {string[]} [flags] */
 const deploy = (root, stub, flags = []) => run(root, "bio-plane", ["scripts/deploy.mjs", SLUG, VERSION, ASSET, ...flags], { env: CF, stub });
 // fixtures-own: platform the Cloudflare API's own answers to the deploy's account calls, a scripted-network double of the platform; no module answers for them
+/** @param {object} [extra] */
 const okStub = (extra = {}) => ({ subdomain: "sub", put: "accept", scripts: { "alpha-worker": { settings: {} } }, ...extra });
-const uploads = (r) => r.calls.filter((c) => c.method === "PUT" && !c.url.endsWith("/schedules"));
-const plain = (put, name) => put.metadata.bindings.find((b) => b.name === name);
+/* The stub's log of the deploy's calls and the upload metadata it records (stubfetch.mjs, this module's own), each read
+   as the log wrote it: a member an entry does not hold reads as undefined, and bindings that are no list as none. */
+/** @param {unknown} c @returns {unknown} */
+const methodOf = (c) => (typeof c === "object" && c !== null && "method" in c ? c.method : undefined);
+/** @param {unknown} c @returns {string} */
+const urlOf = (c) => (typeof c === "object" && c !== null && "url" in c && typeof c.url === "string" ? c.url : "");
+/** @param {unknown} c @returns {unknown} */
+const metadataOf = (c) => (typeof c === "object" && c !== null && "metadata" in c ? c.metadata : undefined);
+/** @param {unknown} m @returns {unknown[]} */
+const bindingsOf = (m) => {
+  const b = typeof m === "object" && m !== null && "bindings" in m ? m.bindings : undefined;
+  return Array.isArray(b) ? b : [];
+};
+/** @param {unknown} b @returns {unknown} */
+const nameOf = (b) => (typeof b === "object" && b !== null && "name" in b ? b.name : undefined);
+/** @param {unknown} b @returns {unknown} */
+const textOf = (b) => (typeof b === "object" && b !== null && "text" in b ? b.text : undefined);
+/** @param {unknown} e a failure caught here @returns {unknown} its message */
+const messageOf = (e) => (typeof e === "object" && e !== null && "message" in e ? e.message : undefined);
+/** @param {{calls: unknown[]}} r @returns {unknown[]} */
+const uploads = (r) => r.calls.filter((c) => methodOf(c) === "PUT" && !urlOf(c).endsWith("/schedules"));
+/** @param {unknown} put @param {string} name @returns {unknown} */
+const plain = (put, name) => bindingsOf(metadataOf(put)).find((b) => nameOf(b) === name);
 const HAVE_HINTS = existsSync(join(PLANE, "src/store-place.mjs"));
 const hints = async () => (await import(join(PLANE, "src/store-place.mjs"))).STORE_HINTS;
+/** @param {{stderr: string}} r */
 const code = (r) => /REFUSED \[([A-Z_]+)\]/.exec(r.stderr)?.[1];
-/** An account whose script already holds `held` plain_text bindings (and nothing the deploy needs to change otherwise). */
+/** An account whose script already holds `held` plain_text bindings (and nothing the deploy needs to change otherwise).
+ *  @param {Array<[string, string]>} held */
 const withHeld = (held) => okStub({ scripts: { "alpha-worker": { settings: {} }, [SLUG]: { body: "old", settings: { bindings: held.map(([name, text]) => ({ type: "plain_text", name, text })) } } } });
 
 test("R41: runtime-limits' STORE_HINTS exists to validate against (red by name until that provider has merged)", () => {
@@ -40,7 +68,8 @@ test("R41: deriveStorePlace emits each flag as a plain_text binding, refuses a b
   assert.deepEqual(deriveStorePlace({ location: "wnam", generation: "2" }, H).bindings,
     [{ type: "plain_text", name: "STORE_LOCATION", text: "wnam" }, { type: "plain_text", name: "STORE_GENERATION", text: "2" }]);
   assert.deepEqual(deriveStorePlace({ generation: "1" }, H), { bindings: [], remove: ["STORE_GENERATION"] });
-  const refusal = (a) => { try { deriveStorePlace(a, H); } catch (e) { return /\[([A-Z_]+)\]/.exec(e.message)?.[1]; } return "no refusal"; };
+  /** @param {StorePlaceFlags} a */
+  const refusal = (a) => { try { deriveStorePlace(a, H); } catch (e) { return /\[([A-Z_]+)\]/.exec(String(messageOf(e)))?.[1]; } return "no refusal"; };
   for (const v of ["", "WNAM", " wnam", "wnam ", "mars", null, 5]) assert.equal(refusal({ location: v }), "BAD_STORE_LOCATION", String(v));
   for (const v of ["", "0", "02", "2.0", " 2", "-1", "+2", "1e3", "two", null, 2]) assert.equal(refusal({ generation: v }), "BAD_STORE_GENERATION", String(v));
   assert.equal(refusal({ generation: "10" }), "no refusal");
@@ -58,7 +87,7 @@ test("R41: --store-location and --store-generation are sent as plain_text bindin
     }
     const only = deploy(root, okStub(), ["--store-location", "apac-ne"]);
     assert.equal(only.status, 0, only.stdout + only.stderr);
-    assert.equal(plain(uploads(only)[0], "STORE_LOCATION").text, "apac-ne");
+    assert.equal(textOf(plain(uploads(only)[0], "STORE_LOCATION")), "apac-ne");
     assert.equal(plain(uploads(only)[0], "STORE_GENERATION"), undefined, "a flag not given sends nothing");
   } finally { rm(root); }
 });
@@ -94,7 +123,7 @@ test("R41: a generation that is not /^[1-9][0-9]*$/ is refused [BAD_STORE_GENERA
       assert.deepEqual(r.calls, [], `${JSON.stringify(bad)}: refused before any request`);
     }
     assert.equal(code(deploy(root, okStub(), ["--store-generation"])), "BAD_STORE_GENERATION", "no value");
-    for (const ok of ["2", "10"]) assert.equal(plain(uploads(deploy(root, okStub(), ["--store-generation", ok]))[0], "STORE_GENERATION").text, ok);
+    for (const ok of ["2", "10"]) assert.equal(textOf(plain(uploads(deploy(root, okStub(), ["--store-generation", ok]))[0], "STORE_GENERATION")), ok);
   } finally { rm(root); }
 });
 
@@ -104,9 +133,9 @@ test("R41: with no flag no store binding is sent, and a held STORE_LOCATION and 
     const r = deploy(root, withHeld([["STORE_LOCATION", "wnam"], ["STORE_GENERATION", "2"], ["OTHER", "kept"]]));
     assert.equal(r.status, 0, r.stdout + r.stderr);
     const [put] = uploads(r);
-    assert.equal(plain(put, "STORE_LOCATION").text, "wnam");
-    assert.equal(plain(put, "STORE_GENERATION").text, "2");
-    assert.equal(plain(put, "OTHER").text, "kept");
+    assert.equal(textOf(plain(put, "STORE_LOCATION")), "wnam");
+    assert.equal(textOf(plain(put, "STORE_GENERATION")), "2");
+    assert.equal(textOf(plain(put, "OTHER")), "kept");
     const none = deploy(root, okStub());
     assert.equal(plain(uploads(none)[0], "STORE_LOCATION"), undefined);
     assert.equal(plain(uploads(none)[0], "STORE_GENERATION"), undefined);
@@ -120,13 +149,13 @@ test("R41: --store-generation 1 sends no STORE_GENERATION and removes a held one
     assert.equal(r.status, 0, r.stdout + r.stderr);
     const [put] = uploads(r);
     assert.equal(plain(put, "STORE_GENERATION"), undefined, "the held generation is gone");
-    assert.equal(plain(put, "STORE_LOCATION").text, "wnam", "the location is kept");
+    assert.equal(textOf(plain(put, "STORE_LOCATION")), "wnam", "the location is kept");
     const change = deploy(root, withHeld([["STORE_GENERATION", "2"]]), ["--store-generation", "3"]);
-    assert.equal(plain(uploads(change)[0], "STORE_GENERATION").text, "3");
+    assert.equal(textOf(plain(uploads(change)[0], "STORE_GENERATION")), "3");
     const dry = deploy(root, withHeld([["STORE_GENERATION", "2"]]), ["--dry-run", "--store-generation", "1"]);
     assert.equal(dry.status, 0, dry.stdout + dry.stderr);
     assert.match(dry.stdout, /STORE_GENERATION removed/);
-    assert.deepEqual(dry.calls.filter((c) => c.method !== "GET"), []);
+    assert.deepEqual(dry.calls.filter((c) => methodOf(c) !== "GET"), []);
   } finally { rm(root); }
 });
 

@@ -49,7 +49,11 @@ import { resolveVersion } from "./resolve-version.mjs";
 
 /* G83 (R41): two flags take a value. A value is the next argument unless that is another flag or there is none, which is
    then no value at all (refused below, by name), so a flag's value is never taken for a positional argument. */
-const ARGS = process.argv.slice(2), FLAG_VALUES = {}, VALUE_AT = new Set();
+const ARGS = process.argv.slice(2);
+/** @type {{[flag: string]: string | null}} each flag given, with its value or null for none */
+const FLAG_VALUES = {};
+/** @type {Set<number>} the places in ARGS that hold a flag's value */
+const VALUE_AT = new Set();
 for (const flag of ["--store-location", "--store-generation"]) {
   const i = ARGS.indexOf(flag);
   if (i < 0) continue;
@@ -148,6 +152,7 @@ if (TEST) {
  * enumerated here. What CAN be enumerated is the workers in this project that
  * are known NOT to be planes, each with its own deploy path.
  */
+/** @type {{[slug: string]: string}} */
 const NOT_A_PLANE = {
   "pdf-worker": "a fleet member, not a plane. It reads R2 CAPTURES, holds no PUBLISHED " +
                 "binding and no Durable Object, and writes nothing — this script's metadata " +
@@ -183,16 +188,38 @@ if (Object.hasOwn(NOT_A_PLANE, slug)) {
  * non-answer is reported loudly rather than silently tolerated, because the
  * whole point is to stop the next person trusting a probe too early.
  */
+/* The Cloudflare API's JSON answers are read with this script's own guards (R2's case 5: what it fetches from outside the
+   product), and its own caught failures for their message (case 2). Each reader takes a member as reading it off the value
+   did: a value that is no object, or an object without the member, reads as undefined. */
+/** @param {unknown} v @returns {unknown} */
+const successOf = (v) => (typeof v === "object" && v !== null && "success" in v ? v.success : undefined);
+/** @param {unknown} v @returns {unknown} */
+const resultOf = (v) => (typeof v === "object" && v !== null && "result" in v ? v.result : undefined);
+/** @param {unknown} v @returns {unknown} */
+const errorsOf = (v) => (typeof v === "object" && v !== null && "errors" in v ? v.errors : undefined);
+/** @param {unknown} v @returns {unknown} */
+const nameOf = (v) => (typeof v === "object" && v !== null && "name" in v ? v.name : undefined);
+/** @param {unknown} v @returns {unknown} */
+const typeOf = (v) => (typeof v === "object" && v !== null && "type" in v ? v.type : undefined);
+/** @param {unknown} v @returns {unknown} */
+const textOf = (v) => (typeof v === "object" && v !== null && "text" in v ? v.text : undefined);
+/** @param {unknown} e a failure this script caught @returns {unknown} */
+const messageOf = (e) => ((typeof e === "object" || typeof e === "function") && e !== null && "message" in e ? e.message : undefined);
+/** @param {number} ms @returns {Promise<void>} */
+const pause = (ms) => new Promise((s) => setTimeout(s, ms));
+
 async function workersSubdomain() {
   try {
     const r = await fetch(`https://api.cloudflare.com/client/v4/accounts/${ACCT}/workers/subdomain`,
       { headers: { authorization: `Bearer ${TOKEN}` } });
     if (!r.ok) return null;
     const j = await r.json();
-    return j && j.success && j.result ? j.result.subdomain : null;
+    const result = resultOf(j);
+    return successOf(j) && result ? (typeof result === "object" && "subdomain" in result ? result.subdomain : undefined) : null;
   } catch { return null; }
 }
 
+/** @param {string} want the version the instance should serve */
 async function confirmServing(want) {
   const sub = await workersSubdomain();
   if (!sub) {
@@ -203,6 +230,7 @@ async function confirmServing(want) {
   const url = `https://${slug}.${sub}.workers.dev/version`;
   const t0 = Date.now();
   for (let attempt = 1; attempt <= 15; attempt++) {
+    /** @type {string | null} */
     let seen = null;
     try {
       const r = await fetch(url, { cache: "no-store" });
@@ -218,7 +246,7 @@ async function confirmServing(want) {
       return;
     }
     if (attempt === 1) console.log(`rollout: serving ${seen || "(no answer)"}, waiting for ${want}…`);
-    await new Promise((s) => setTimeout(s, 4000));
+    await pause(4000);
   }
   console.log("");
   console.log(`  !! ROLLOUT NOT CONFIRMED after 60s: /version still does not answer ${want}.`);
@@ -233,8 +261,10 @@ async function confirmServing(want) {
    https://developers.cloudflare.com/api/resources/workers/subresources/scripts/methods/update/): the answer is
    `{ success, result: { ..., startup_time_ms: number } }`; wrangler reads `result.startup_time_ms` from the same upload
    and prints "Worker Startup Time". An answer without a finite number there is "unreported". */
+/** @param {unknown} answer the upload's parsed answer, or null @returns {string} */
 function startupOf(answer) {
-  const ms = answer && answer.result && typeof answer.result === "object" ? answer.result.startup_time_ms : undefined;
+  const result = resultOf(answer);
+  const ms = answer && result && typeof result === "object" && "startup_time_ms" in result ? result.startup_time_ms : undefined;
   return typeof ms === "number" && Number.isFinite(ms) && ms >= 0 ? `${ms} ms` : "unreported";
 }
 
@@ -262,23 +292,30 @@ const api = `https://api.cloudflare.com/client/v4/accounts/${ACCT}/workers/scrip
    pre-flighted below so a missing worker is OUR refusal, not code 10143. */
 import { deriveStorePlace, deriveBindings, serviceTargets, deriveLimits, limitsReadBack, deriveCrons, schedulesReadBack, deriveObservability, observabilityReadBack } from "./derive-bindings.mjs";
 import { parseJsonc } from "./jsonc.mjs";   /* R11: the module's one reader */
-const wranglerCfg = parseJsonc(
+/** @import { JsonObject } from './jsonc.mjs' */
+/** @import { Binding, ReadBackVerdict } from './derive-bindings.mjs' */
+const wranglerRead = parseJsonc(
   readFileSync(new URL("../wrangler.jsonc", import.meta.url), "utf8"), "bio-plane/wrangler.jsonc");
+/* The config is read as a JSON object. One that is not an object (a list, a text, a number) reads as an object with no keys,
+   as reading its keys one by one always did: each is undefined, and deriveLimits refuses it [NO_SUBREQUEST_LIMIT]. A config
+   that is null fails below, where reading its first key always failed. */
+/** @type {JsonObject} */
+const wranglerCfg = wranglerRead !== null && typeof wranglerRead === "object" && !Array.isArray(wranglerRead) ? wranglerRead : {};
 /* G83 (R41): where the team's room runs, from the flags, validated before anything is requested. The hint list is
    runtime-limits' (`STORE_HINTS`), read only when a hint is given. */
 const storePlace = deriveStorePlace(
   { location: FLAG_VALUES["--store-location"], generation: FLAG_VALUES["--store-generation"] },
   "--store-location" in FLAG_VALUES ? (await import("../src/store-place.mjs")).STORE_HINTS : []);
+if (wranglerRead === null) throw new TypeError("Cannot read properties of null (reading 'compatibility_date')");
+const instanceAiToken = process.env.INSTANCE_AI_TOKEN || undefined;
 const meta = {
   main_module: "index.mjs",
   compatibility_date: wranglerCfg.compatibility_date,
   compatibility_flags: wranglerCfg.compatibility_flags || [],
   /* The organisation `ai` credential rides the environment, never printed; no
      Claude credential is ever derived (K1502). */
-  bindings: deriveBindings(wranglerCfg, {
-    slug, version,
-    instanceAiToken: process.env.INSTANCE_AI_TOKEN || undefined,
-  }),
+  bindings: deriveBindings(wranglerCfg,
+    instanceAiToken === undefined ? { slug, version } : { slug, version, instanceAiToken }),
   keep_bindings: ["secret_text", "durable_object_namespace", "service"],
   /* D-54: the subrequest ceiling the config states with its reason, never the
      platform's default of the month. deriveLimits REFUSES a config without it,
@@ -293,15 +330,19 @@ meta.bindings.push(...storePlace.bindings);
 /* G1: the cron schedule rides no metadata field, so it is set by its own call after the upload (below). An invalid list
    is refused here, before any request, as a config without a subrequest ceiling is. */
 const crons = deriveCrons(wranglerCfg);
+/** @param {string[]} l @returns {string} */
 const cronText = (l) => (l.length ? l.join(" | ") : "none");
 
-/* D-54's read-back: the deployed script's settings, asked of the account. */
+/* D-54's read-back: the deployed script's settings, asked of the account. A `result` that is no object is read as none,
+   which limitsReadBack reads the same way ("could not be read"). */
+/** @returns {Promise<object | null>} */
 async function settingsNow() {
   try {
     const r = await fetch(`${api}/settings`, { headers: { authorization: `Bearer ${TOKEN}` } });
     if (!r.ok) return null;
     const j = await r.json();
-    return j && j.success ? j.result : null;
+    const result = j && successOf(j) ? resultOf(j) : null;
+    return typeof result === "object" ? result : null;
   } catch { return null; }
 }
 
@@ -310,19 +351,37 @@ async function settingsNow() {
    schedules the script holds is unconfirmed (Cloudflare's text says wrangler replaces them). So after every upload the
    schedules endpoint is PUT with the crons of wrangler.jsonc and read back, and success is refused on a failure or any
    difference, never a note: the cron is the one clock outside the Durable Object that notices it has stalled. */
+/** What the script's schedules read as: the crons it holds, absent (no such script), or unreadable with why (a caught
+ *  failure's message as it said it, so of no stated kind but never nothing).
+ *  @typedef {{held: string[], absent?: undefined, unreadable?: undefined}
+ *    | {absent: true, held?: undefined, unreadable?: undefined}
+ *    | {unreadable: {}, held?: undefined, absent?: undefined}} SchedulesRead */
+/** @returns {Promise<SchedulesRead>} */
 async function schedulesNow() {
+  /** @type {Response} */
   let r;
   try { r = await fetch(`${api}/schedules`, { headers: { authorization: `Bearer ${TOKEN}` } }); }
-  catch (e) { return { unreadable: (e && e.message) || String(e) }; }
+  catch (e) { return { unreadable: messageOf(e) || String(e) }; }
   if (r.status === 404) return { absent: true };
   if (!r.ok) return { unreadable: `HTTP ${r.status}` };
+  /** @type {unknown} */
   let j = null;
   try { j = await r.json(); } catch { /* said below */ }
-  const list = j && j.success && j.result && Array.isArray(j.result.schedules) ? j.result.schedules : null;
-  if (!list || list.some((x) => !x || typeof x.cron !== "string")) return { unreadable: "an answer that is not the script's schedules" };
-  return { held: list.map((x) => x.cron) };
+  const result = resultOf(j);
+  const schedules = j && successOf(j) && result && typeof result === "object" && "schedules" in result ? result.schedules : undefined;
+  /** @type {unknown[] | null} */
+  const list = Array.isArray(schedules) ? schedules : null;
+  /** @type {string[]} */
+  const held = [];
+  for (const x of list || []) {
+    const cron = typeof x === "object" && x !== null && "cron" in x ? x.cron : undefined;
+    if (typeof cron === "string") held.push(cron);
+  }
+  if (!list || held.length !== list.length) return { unreadable: "an answer that is not the script's schedules" };
+  return { held };
 }
 
+/** @param {string} code @param {string} why @returns {never} */
 function refuseSchedules(code, why) {
   console.error(`REFUSING TO REPORT SUCCESS [${code}]: ${why}`);
   console.error("The bytes are deployed; the script's cron schedule is not the config's, so nothing outside the Durable Object");
@@ -332,70 +391,93 @@ function refuseSchedules(code, why) {
 
 async function setSchedules() {
   console.log(crons.length ? `schedules: setting ${cronText(crons)} …` : "schedules: wrangler.jsonc declares no cron; setting the script's schedules to none …");
+  /** @type {Response} */
   let r;
   try {
     r = await fetch(`${api}/schedules`, { method: "PUT", body: JSON.stringify(crons.map((cron) => ({ cron }))),
       headers: { authorization: `Bearer ${TOKEN}`, "content-type": "application/json" } });
-  } catch (e) { return refuseSchedules("SCHEDULES_NOT_SET", `the schedules request failed (${(e && e.message) || e}).`); }
+  } catch (e) { return refuseSchedules("SCHEDULES_NOT_SET", `the schedules request failed (${messageOf(e) || e}).`); }
+  /** @type {unknown} */
   let said = null;
   try { said = await r.json(); } catch { /* the status decides */ }
-  if (!r.ok || (said && said.success === false))
-    return refuseSchedules("SCHEDULES_NOT_SET", `HTTP ${r.status}${said && said.errors ? " " + JSON.stringify(said.errors).slice(0, 200) : ""}.`);
-  /* The answer is not evidence either way (the lesson of this file's header): the schedules are asked of the account. */
-  let last = null;
+  if (!r.ok || (said && successOf(said) === false))
+    return refuseSchedules("SCHEDULES_NOT_SET", `HTTP ${r.status}${said && errorsOf(said) ? " " + JSON.stringify(errorsOf(said)).slice(0, 200) : ""}.`);
+  /* The answer is not evidence either way (the lesson of this file's header): the schedules are asked of the account.
+     The third read that is not a match refuses. */
   for (let attempt = 1; attempt <= 3; attempt++) {
     const now = await schedulesNow();
-    last = now.held ? schedulesReadBack(now.held, crons) : { verdict: "UNREADABLE", why: now.absent ? "the script was not found" : `the script's schedules could not be read (${now.unreadable})` };
+    /** @type {ReadBackVerdict} */
+    const last = now.held ? schedulesReadBack(now.held, crons) : { verdict: "UNREADABLE", why: now.absent ? "the script was not found" : `the script's schedules could not be read (${now.unreadable})` };
     if (last.verdict === "MATCH") { console.log(`verified: ${last.why}`); return; }
-    if (attempt < 3) await new Promise((s) => setTimeout(s, 3000));
+    if (attempt < 3) await pause(3000);
+    else refuseSchedules(last.verdict === "MISMATCH" ? "SCHEDULES_MISMATCH" : "SCHEDULES_UNREADABLE", `${last.why}.`);
   }
-  refuseSchedules(last.verdict === "MISMATCH" ? "SCHEDULES_MISMATCH" : "SCHEDULES_UNREADABLE", `${last.why}.`);
 }
 
 /* R34: the same read, told apart: a script that does not exist yet (404) has no bindings to keep or compare, and one
    whose settings cannot be read has bindings this deploy cannot see, which a PUT could delete. */
+/** What the script's settings read as: the settings and their bindings (none, and no settings, for a script that does not
+ *  exist), or unreadable with why (as SchedulesRead's).
+ *  @typedef {{settings: object | null, bindings: unknown[], unreadable?: undefined}
+ *    | {unreadable: {}, settings?: undefined, bindings?: undefined}} BindingsRead */
+/** @returns {Promise<BindingsRead>} */
 async function bindingsNow() {
+  /** @type {Response} */
   let r;
   try { r = await fetch(`${api}/settings`, { headers: { authorization: `Bearer ${TOKEN}` } }); }
-  catch (e) { return { unreadable: (e && e.message) || String(e) }; }
+  catch (e) { return { unreadable: messageOf(e) || String(e) }; }
   if (r.status === 404) return { settings: null, bindings: [] };
   if (!r.ok) return { unreadable: `HTTP ${r.status}` };
+  /** @type {unknown} */
   let j = null;
   try { j = await r.json(); } catch { /* said below */ }
-  if (!j || !j.success || !j.result || typeof j.result !== "object") return { unreadable: "an answer that is not the script's settings" };
-  return { settings: j.result, bindings: Array.isArray(j.result.bindings) ? j.result.bindings : [] };
+  const result = resultOf(j);
+  if (!j || !successOf(j) || !result || typeof result !== "object") return { unreadable: "an answer that is not the script's settings" };
+  const bindings = "bindings" in result ? result.bindings : undefined;
+  return { settings: result, bindings: Array.isArray(bindings) ? bindings : [] };
 }
 
 /* G54: Workers Logs are asked of the account, never believed from the PUT's answer (the lesson of this file's header). The
    settings are read up to three times, because an answer can precede what it describes; success is refused when they do not
    report `observability.enabled` as sent, or cannot be read. */
 async function confirmObservability() {
-  let last = null;
   for (let attempt = 1; attempt <= 3; attempt++) {
     const now = await bindingsNow();
-    last = now.unreadable !== undefined
+    /** @type {ReadBackVerdict} */
+    const last = now.unreadable !== undefined
       ? { verdict: "UNREADABLE", why: `the script's settings could not be read (${now.unreadable})` }
       : now.settings === null ? { verdict: "UNREADABLE", why: "the script was not found" }
       : observabilityReadBack(now.settings, meta.observability);
     if (last.verdict === "MATCH") { console.log(`verified: ${last.why}`); return; }
-    if (attempt < 3) await new Promise((s) => setTimeout(s, 3000));
+    if (attempt < 3) { await pause(3000); continue; }
+    /* The third read that is not a match refuses. */
+    console.error(`REFUSING TO REPORT SUCCESS [${last.verdict === "MISMATCH" ? "OBSERVABILITY_MISMATCH" : "OBSERVABILITY_UNREADABLE"}]: ${last.why}.`);
+    console.error("The bytes are deployed; the script's Workers Logs are not what the config sent, so a failure on it would leave no line to name it (G54).");
+    console.error("Nothing is verified past this line.");
+    process.exit(1);
   }
-  console.error(`REFUSING TO REPORT SUCCESS [${last.verdict === "MISMATCH" ? "OBSERVABILITY_MISMATCH" : "OBSERVABILITY_UNREADABLE"}]: ${last.why}.`);
-  console.error("The bytes are deployed; the script's Workers Logs are not what the config sent, so a failure on it would leave no line to name it (G54).");
-  console.error("Nothing is verified past this line.");
-  process.exit(1);
 }
+
+/** A `plain_text` binding on the script that this deploy does not derive, sent again as it was read.
+ *  @typedef {{type: "plain_text", name: unknown, text: unknown}} HeldText */
+/** @param {unknown} v @returns {unknown} */
+const serviceOf = (v) => (typeof v === "object" && v !== null && "service" in v ? v.service : undefined);
+/** @param {unknown} v @returns {unknown} */
+const bucketNameOf = (v) => (typeof v === "object" && v !== null && "bucket_name" in v ? v.bucket_name : undefined);
 
 /* R34: where a derived binding is not on the deployed script as derived. A secret's value is never readable back, so
    a `secret_text` is not compared (the wake entry confirms it, as the header says). Each class is compared by what it
    points at: a `plain_text` by its text, a `service` by its target, an `r2_bucket` by its bucket, a `browser` by name. */
-const POINTS_AT = { plain_text: (b) => b.text, service: (b) => b.service, r2_bucket: (b) => b.bucket_name, browser: () => "" };
+/** @type {{[type: string]: (b: unknown) => unknown}} */
+const POINTS_AT = { plain_text: textOf, service: serviceOf, r2_bucket: bucketNameOf, browser: () => "" };
+/** @param {Array<Binding | HeldText>} derived @param {unknown[]} deployedBindings @returns {string[]} */
 function bindingDifferences(derived, deployedBindings) {
+  /** @type {string[]} */
   const out = [];
   for (const b of derived) {
     const at = POINTS_AT[b.type];
     if (!at) continue;
-    const has = deployedBindings.find((d) => d && d.name === b.name && d.type === b.type);
+    const has = deployedBindings.find((d) => d && nameOf(d) === b.name && typeOf(d) === b.type);
     if (!has) out.push(`${b.type} ${b.name} is missing`);
     else if (String(at(has) ?? "") !== String(at(b) ?? ""))
       out.push(`${b.type} ${b.name} points at ${JSON.stringify(at(has) ?? null)}, not ${JSON.stringify(at(b))}`);
@@ -406,6 +488,7 @@ function bindingDifferences(derived, deployedBindings) {
 /* Pre-flight every derived service target (except the self-reference, which
    this very PUT creates) so the refusal names the missing worker. */
 for (const target of serviceTargets(meta.bindings, slug)) {
+  /** @type {Response} */
   let r;
   try {
     r = await fetch(
@@ -413,7 +496,7 @@ for (const target of serviceTargets(meta.bindings, slug)) {
       { headers: { authorization: `Bearer ${TOKEN}` } });
   } catch (e) {
     /* A request that never answered establishes nothing either (R17). */
-    console.error(`REFUSED [PREFLIGHT_UNREADABLE]: could not establish whether service target "${target}" exists (${(e && e.message) || e}); an unverified target is not a verified one.`);
+    console.error(`REFUSED [PREFLIGHT_UNREADABLE]: could not establish whether service target "${target}" exists (${messageOf(e) || e}); an unverified target is not a verified one.`);
     process.exit(1);
   }
   if (r.status === 404) {
@@ -429,6 +512,7 @@ for (const target of serviceTargets(meta.bindings, slug)) {
 }
 
 async function deployed() {
+  /** @type {Response} */
   let r;
   try { r = await fetch(api, { headers: { authorization: `Bearer ${TOKEN}`, accept: "application/javascript+module" } }); }
   catch { return null; }   /* unreadable is not a match */
@@ -438,11 +522,12 @@ async function deployed() {
   let script = body;
   if (/multipart/i.test(ct)) {
     const m = /boundary=(.+)$/i.exec(ct);
-    if (!m) return null;
-    const parts = body.toString("binary").split("--" + m[1].replace(/"/g, "")).filter((p) => /index\.mjs/.test(p));
-    if (!parts.length) return null;
-    const at = parts[0].indexOf("\r\n\r\n");
-    script = Buffer.from(parts[0].slice(at + 4).replace(/\r\n$/, ""), "binary");
+    const boundary = m ? m[1] : undefined;   /* the group always takes part in a match */
+    if (boundary === undefined) return null;
+    const part = body.toString("binary").split("--" + boundary.replace(/"/g, "")).filter((p) => /index\.mjs/.test(p))[0];
+    if (part === undefined) return null;
+    const at = part.indexOf("\r\n\r\n");
+    script = Buffer.from(part.slice(at + 4).replace(/\r\n$/, ""), "binary");
   }
   return createHash("sha256").update(script).digest("hex");
 }
@@ -457,15 +542,22 @@ if (onScript.unreadable !== undefined) {
     + "a deploy that cannot see them could delete the plain_text bindings this one does not derive.");
   process.exit(1);
 }
-const derivedNames = new Set(meta.bindings.map((b) => b.name));
-const kept = onScript.bindings.filter((b) => b && b.type === "plain_text" && !derivedNames.has(b.name) && !storePlace.remove.includes(b.name))
-  .map((b) => ({ type: "plain_text", name: b.name, text: b.text }));
-meta.bindings.push(...kept);
+/** @type {Set<unknown>} the names this deploy derives */
+const derivedNames = new Set();
+for (const b of meta.bindings) derivedNames.add(b.name);
+/** A held name this deploy neither derives nor removes (the removed are text). @param {unknown} name */
+const notDerivedOrRemoved = (name) => !derivedNames.has(name) && !(typeof name === "string" && storePlace.remove.includes(name));
+/** @type {HeldText[]} */
+const kept = onScript.bindings.filter((b) => b && typeOf(b) === "plain_text" && notDerivedOrRemoved(nameOf(b)))
+  .map((b) => ({ type: "plain_text", name: nameOf(b), text: textOf(b) }));
+/** The bindings the upload sends: the derived ones, the store place's, and the kept ones after them.
+ *  @type {Array<Binding | HeldText>} */
+const sentBindings = [...meta.bindings, ...kept];
 if (kept.length) console.log(`kept: ${kept.length} plain_text binding(s) on the script that this deploy does not derive, sent unchanged — ${kept.map((b) => b.name).join(", ")}`);
-const differences = bindingDifferences(meta.bindings, onScript.bindings);
+const differences = bindingDifferences(sentBindings, onScript.bindings);
 /* R41: a held binding the flags remove (`--store-generation 1`, the rollback) is a difference until it is gone. */
 for (const name of storePlace.remove)
-  if (onScript.bindings.some((b) => b && b.type === "plain_text" && b.name === name)) differences.push(`plain_text ${name} is held and is removed`);
+  if (onScript.bindings.some((b) => b && typeOf(b) === "plain_text" && nameOf(b) === name)) differences.push(`plain_text ${name} is held and is removed`);
 if (storePlace.bindings.length || storePlace.remove.length)
   console.log(`store place: ${[...storePlace.bindings.map((b) => `${b.name}=${b.text}`), ...storePlace.remove.map((n) => `${n} removed`)].join(", ")}`);
 
@@ -493,6 +585,7 @@ if (before === want) {
      was never sent. Byte-identical + already SERVING the target version is
      "nothing to do"; byte-identical alone is a metadata deploy and proceeds. */
   const sub = await workersSubdomain();
+  /** @type {string | null} */
   let serving = null;
   if (sub) {
     try { serving = (await (await fetch(`https://${slug}.${sub}.workers.dev/version`)).text()).trim(); }
@@ -526,7 +619,7 @@ if (DRY) {
     ? `schedules: after the upload PUT .../schedules sets ${cronText(crons)} and reads it back; a failure or a difference refuses success`
     : "schedules: wrangler.jsonc declares no cron; after the upload PUT .../schedules sets none and reads it back; a failure or a difference refuses success");
   console.log(`observability: the upload carries ${JSON.stringify(meta.observability)} and reads it back; a difference or an unreadable answer refuses success`);
-  console.log(`observability now: ${!onScript.settings ? "the script is not deployed, so Workers Logs are off" : obsMatch ? "on" : "off (" + obsNow.why + ")"}`);
+  console.log(`observability now: ${obsNow === null ? "the script is not deployed, so Workers Logs are off" : obsMatch ? "on" : "off (" + obsNow.why + ")"}`);
   if (schedNow.unreadable !== undefined) {
     console.error(`REFUSED [SCHEDULES_UNREADABLE]: could not read the schedules now on "${slug}" (${schedNow.unreadable}); a deploy that cannot read them back cannot verify them.`);
     process.exit(1);
@@ -538,19 +631,24 @@ if (DRY) {
 
 for (let attempt = 1; attempt <= 4; attempt++) {
   const fd = new FormData();
-  fd.append("metadata", new Blob([JSON.stringify(meta)], { type: "application/json" }));
+  fd.append("metadata", new Blob([JSON.stringify({ ...meta, bindings: sentBindings })], { type: "application/json" }));
   fd.append("index.mjs", new Blob([source], { type: "application/javascript+module" }), "index.mjs");
-  let r = null, text = "", answer = null;
+  /** @type {Response | null} */
+  let r = null;
+  let text = "";
+  /** @type {unknown} */
+  let answer = null;
   try { r = await fetch(api, { method: "PUT", headers: { authorization: `Bearer ${TOKEN}` }, body: fd }); text = await r.text(); }
-  catch (e) { console.log(`attempt ${attempt}: the upload request failed (${(e && e.message) || e})`); }
+  catch (e) { console.log(`attempt ${attempt}: the upload request failed (${messageOf(e) || e})`); }
   const ct = r ? r.headers.get("content-type") || "" : "";
   /* Reported, never believed. Every branch falls through to the same check. */
   if (!r) { /* said above */ }
   else if (ct.includes("json")) {
+    /** @type {unknown} */
     let j = null; try { j = JSON.parse(text); } catch { /* claimed JSON, was not */ }
     answer = j;
-    console.log(`attempt ${attempt}: http ${r.status}, api says ${j ? j.success : "unparseable"}`
-      + (j && !j.success ? " " + JSON.stringify(j.errors).slice(0, 200) : ""));
+    console.log(`attempt ${attempt}: http ${r.status}, api says ${j ? successOf(j) : "unparseable"}`
+      + (j && !successOf(j) ? " " + JSON.stringify(errorsOf(j)).slice(0, 200) : ""));
   } else {
     console.log(`attempt ${attempt}: http ${r.status}, non-JSON (${ct || "no type"}), ${text.length} bytes`);
     console.log("  " + text.replace(/\s+/g, " ").slice(0, 180));
@@ -582,7 +680,7 @@ for (let attempt = 1; attempt <= 4; attempt++) {
     process.exit(0);
   }
   console.log(`  not yet: deployed ${now ? now.slice(0, 16) + "\u2026" : "(unreadable)"}`);
-  if (attempt < 4) await new Promise((s) => setTimeout(s, 6000 * attempt));
+  if (attempt < 4) await pause(6000 * attempt);
 }
 
 console.error("REFUSING TO REPORT SUCCESS: the deployed bytes never matched the signed asset.");

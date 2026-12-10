@@ -2,17 +2,21 @@
 import "../stdio.mjs";                 /* D-282: a suite's own exit must not discard the suite's own output */
 import "../sandbox.mjs"; /* D-186: owns $TMPDIR for this process and removes it on exit */
 import { Miniflare } from "miniflare";
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
+import { planeMember, buildMember } from "../../scripts/fleet-bundle.mjs";
 /* Resolved from this file, not from an absolute path. It was
    `/home/claude/work/bio-plane/dist/...`, a path that exists on one container and
    nowhere else, so this suite could not run on any other machine — and it had been
    dropped from the hand-maintained `npm test` chain rather than fixed, which is
    how it stopped being run by anything without anybody being told.
    Negative-control detail: disable the store CAS-on-base inside the SHIPPED artifact dist/bio-plane.bundled.mjs (guard `cur.bundle_sha !== base` with `false`), so the bundled build no longer refuses a stale write -> livefire against the bundle reports 14/19, ok:false, exit 1: 5 self-test assertions fail (STALE/garbage base refused, live/history state, lease base); restored the artifact via git. */
-const P = fileURLToPath(new URL("../../dist/bio-plane.bundled.mjs", import.meta.url));
+/* R46 (ARCH's decision "Committed built files"): the bundle booted is the plane's FRESH build from this checkout, made
+   in memory by bundler's recipe (nothing written); no committed `dist/` file is read. */
+const plane = planeMember();
+const P = join(plane.abs, plane.bundle.outfile);
+const built = await buildMember(plane, { write: false });
 const mf = new Miniflare({
-  modules: true, modulesRoot: "/", scriptPath: P, script: readFileSync(P, "utf8"),
+  modules: true, modulesRoot: "/", scriptPath: P, script: built.bytes.toString("utf8"),
   compatibilityDate: "2026-07-01", compatibilityFlags: ["nodejs_compat"],
   durableObjects: { STORE: { className: "Store", useSQLite: true } },
   r2Buckets: ["CAPTURES", "PUBLISHED"],
@@ -28,8 +32,9 @@ const mf = new Miniflare({
 });
 /* The probe token rides the Authorization header: the plane refuses a credential in the address (C-38.10,
    CREDENTIAL_IN_ADDRESS), which this suite met as a crash on `lf.assertions` while it still sent `&token=` (T37-3). */
-const AUTH = { headers: { authorization: "Bearer probe-local-fixture-2026" } };
-const j = async (p) => (await (await mf.dispatchFetch("http://x" + p, AUTH)).json());
+/** @param {string} p */
+const j = async (p) =>
+  (await (await mf.dispatchFetch("http://x" + p, { headers: { authorization: "Bearer probe-local-fixture-2026" } })).json());
 const st = await j("/?op=selftest");
 console.log("selftest bindings:", JSON.stringify(st.bindings));
 const lf = await j("/?op=livefire");
