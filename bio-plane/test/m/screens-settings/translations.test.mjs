@@ -8,11 +8,11 @@ import { translationDraftAnswer } from "../translations/fixtures.mjs";
 import { team, holdKey, onlyWords, draftOf, englishWas, SEAL } from "./seed-group.mjs";
 
 const ops = (n) => [...new Set(acts(n).map((b) => b.attrs["data-act"]))].sort();
-const named = (tags, lang = "en") => tags.map((t) => { const n = new Intl.DisplayNames([lang], { type: "language" }).of(t); return n.charAt(0).toUpperCase() + n.slice(1); });
+const named = (/** @type {string[]} */ tags, lang = "en") => tags.map((t) => { const n = new Intl.DisplayNames([lang], { type: "language" }).of(t); return n.charAt(0).toUpperCase() + n.slice(1); });
 const HOME = "rail.home.name", QUEUE = "rail.queue.name", PROTECTED = "weight.reversible.name", CHANGED = "ai.use.ask.name", NOTED = "state.failed";
-const fid = (k) => "tr-t-" + k.replace(/[^A-Za-z0-9_-]/g, "_");
+const fid = (/** @type {string} */ k) => "tr-t-" + k.replace(/[^A-Za-z0-9_-]/g, "_");
 const linksOf = (o) => all(o.tree, (e) => e.tag === "a" && /^\/app\/translations\//.test(e.attrs.href || ""));
-const wordOf = async (as, key, language = "es") => (await as.read("translations", { query: { language } })).words.find((x) => x.key === key);
+const wordOf = async (as, /** @type {string} */ key, language = "es") => (await as.read("translations", { query: { language } })).words.find((x) => x.key === key);
 
 /** A team that offers Spanish and Vietnamese, with the words the tests are about in the states they are in: Home kept by ana, the queue not kept and
  *  drafted for ana, a protected word awaiting its confirmation, a word whose English changed since it was kept, and one with a note, not kept.

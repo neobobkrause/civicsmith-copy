@@ -9,7 +9,7 @@ import { hasWord } from "../../../src/setup-words/index.mjs";
 import { team, unnamedTeam, handleOf, notesOf, shipped, deployed, holdsHosting, aDayLater, serving, gone, measured, ceiling } from "./seed-security.mjs";
 
 const ops = (o) => [...new Set(acts(o.tree).map((b) => b.attrs["data-act"]))].sort();
-const section = (o, key) => all(o.tree, (e) => e.tag === "section" && all(e, (h) => h.tag === "h2")[0] && textOf(all(e, (h) => h.tag === "h2")[0]) === said(key))[0];
+const section = (o, /** @type {string} */ key) => all(o.tree, (e) => { if (e.tag !== "section") return false; const h2 = all(e, (h) => h.tag === "h2")[0]; return h2 && textOf(h2) === said(key); })[0];
 const copyButtons = (o) => all(o.tree, (e) => e.tag === "button" && e.attrs["data-shell"] === "bind");
 
 const NOTES = notesOf("Searching the record now finds words inside scanned pages.", "New releases are checked for once a day.", "After it, open Translations once.");
@@ -39,16 +39,19 @@ test("R27 an administrator who holds the hosting account: what runs now, the rel
   assert.ok(a.p.requests.some((r) => r.op === "updatenotice"));
   // Running now: the version, when it was installed and who allowed it, the last check and its note
   const run = section(a, "updates.running.head");
+  assert.ok(run, "the running section is drawn");
   assert.ok(textOf(run).includes(said("updates.running.release", { version: n.running.version, date: day(n.running.installed_at), who })));
   assert.equal(n.running.version, "0.83.0");
   assert.ok(textOf(run).includes(said("updates.running.checked", { when: day(n.last_check.at) })) && textOf(run).includes(said("updates.running.checked_note")));
   // Ready to install
   const ready = section(a, "updates.ready.head");
+  assert.ok(ready, "the ready section is drawn");
   assert.ok(textOf(ready).includes(said("updates.ready.release", { version: n.ready.version, date: day(n.ready.date) })));
   const mark = all(ready, (e) => /cs-risk/.test(e.attrs.class || ""))[0];
   assert.ok(mark && textOf(mark) === said("updates.ready.security") && mark.attrs["data-tip"] === said("updates.ready.security_says"), "the security mark, explained by its sentence");
   assert.ok(textOf(ready).includes(said("updates.ready.signed")));
   const dl = all(ready, (e) => e.tag === "dl")[0];
+  assert.ok(dl, "the notes are drawn as a list");
   assert.deepEqual(all(dl, (e) => e.tag === "dt").map(textOf), ["updates.notes.members", "updates.notes.admins", "updates.notes.must"].map((k) => said(k)));
   assert.deepEqual(all(dl, (e) => e.tag === "dd").map(textOf), Object.values(n.ready.notes));
   assert.ok(textOf(ready).includes(said("updates.notes.plain")));
@@ -70,6 +73,7 @@ test("R27 an administrator who holds the hosting account: what runs now, the rel
   assert.equal(all(a.tree, (e) => e.attrs["data-shell"] === "bind").length, 0, "the holder is handed no hand-off");
   // Earlier releases: installed, skipped with its reason as data, and one installed with no member behind it
   const earlier = section(a, "updates.earlier.head");
+  assert.ok(earlier, "the earlier releases' section is drawn");
   const t = textOf(earlier);
   const skipped = n.earlier.find((e) => e.skipped_at), installed = n.earlier.find((e) => e.version === "0.83.0"), setup = n.earlier.find((e) => e.version === "0.82.0");
   assert.equal(skipped.reason, WE_WAIT, "the reason is the data the owner holds");
@@ -122,7 +126,9 @@ test("R27 an administrator who does not hold the hosting account: no Update but 
   assert.ok(address.startsWith("https://") && a.text.includes(address), "the address the owner answers");
   const copy1 = copyButtons(a);
   assert.equal(copy1.length, 1);
-  assert.equal(textOf(copy1[0]), said("updates.handoff.copy"));
+  const copyBtn = copy1[0];
+  assert.ok(copyBtn, "the copy control is drawn");
+  assert.equal(textOf(copyBtn), said("updates.handoff.copy"));
   assert.equal(all(a.tree, (e) => e.tag === "a" && e.attrs.target === "_blank").length, 0, "nothing is opened for a non-holder");
 });
 
@@ -162,7 +168,8 @@ test("R27 controls: a note carrying <script> is drawn as text, never markup; a m
   const { w, founder } = await copy({ ready: { version: "0.84.0", date: "2026-10-11", security: true, notes: notesOf(evil, evil, evil) } });
   const a = await open("updates", { world: w, as: founder });
   assert.equal(all(a.tree, (e) => e.tag === "script" || e.tag === "img").length, 0, "no element comes of a note");
-  assert.ok(textOf(all(a.tree, (e) => e.tag === "dd")[0]) === evil, "the note is its own text");
+  const note = all(a.tree, (e) => e.tag === "dd")[0];
+  assert.ok(note && textOf(note) === evil, "the note is its own text");
   const dev = await w.signIn("dev");
   const m = await open("updates", { world: w, as: dev });
   assert.ok(!m.p.requests.some((r) => r.op === "updatenotice"), "nothing of the screen's own is read");
@@ -184,9 +191,10 @@ test("R27 controls: a note carrying <script> is drawn as text, never markup; a m
 /** Two releases on two days (0.82.0 on the first, 0.83.0 running on the next), each chosen by `by`: "founder" is her real `updatestart`, `null`
  *  is none, any other is a decision the world's acts cannot make (WORLD GAP: a token, a machine class or a seed is refused `NOT_AN_ADMIN`),
  *  seeded as the owner's table holds it. Then 0.83.1 is skipped by the founder (a real `updateskip`). */
+/** @param {string | null} by who chose each release @param make how the team is made */
 async function history(by, make = team) {
   const { w, founder: first } = await make();
-  const decide = async (as, version) => {
+  const decide = async (as, /** @type {string} */ version) => {
     if (by === "founder") await as.act("updatestart", { body: { version } });
     else if (by) w.sql.exec("INSERT INTO update_decisions (version, kind, by_member, by_name, at) VALUES (?, 'start', ?, ?, ?)", version, by, by, new Date(w.now()).toISOString());
   };
@@ -239,7 +247,7 @@ test("R37 who allowed or skipped a release is a handle when a member did it; an 
 
 /* ---- T51 FR-25: C82 (R68), T-08 (R73) ---- */
 
-const part = (o, key) => all(o.tree, (e) => e.tag === "section" && all(e, (h) => h.tag === "h2")[0] && textOf(all(e, (h) => h.tag === "h2")[0]) === said(key))[0];
+const part = (o, /** @type {string} */ key) => all(o.tree, (e) => { if (e.tag !== "section") return false; const h2 = all(e, (h) => h.tag === "h2")[0]; return h2 && textOf(h2) === said(key); })[0];
 
 test("R81 (R73) the set-up release is updatenotice's setup, never bootstrap's installed_at: a copy set up on one release and running a later one says the running release with no member is noactor and the set-up date is the set-up release's day, said once; a release with a member is unchanged (control); no setup held claims nothing about setup (control)", async () => {
   // the copy was set up on its oldest running release (updatenotice's `setup`), and a later release has run since, a day after
@@ -277,7 +285,8 @@ test("R68 How your copy is doing: the check (selftest) draws what it found from 
   lacks(a, "screen.updates.health.store");
   const check = acts(sec).filter((b) => b.attrs["data-act"] === "selftest");
   assert.equal(check.length, 1);
-  assert.ok(textOf(check[0]).includes(said("screen.updates.health.check")));
+  const checkBtn = check[0];
+  assert.ok(checkBtn && textOf(checkBtn).includes(said("screen.updates.health.check")));
   const r = await a.press("selftest", {});
   assert.deepEqual(r.sent.map((x) => x.op), ["selftest"], "a read: nothing else changes");
   assert.deepEqual([r.sent[0].method, r.sent[0].body], ["GET", undefined]);
@@ -317,6 +326,7 @@ test("R68 What each part runs (bootstrap with members): each part named as the a
   const owner = (await founder.read("bootstrap", { query: { members: "1" } })).memberVersions;
   assert.deepEqual([owner["pdf-worker"].state, owner["ocr-worker"].state, owner["sheet-worker"].state, owner["agent-runner"].state, owner["file-scanner"].version], ["SERVING", "SILENT", "MISNAMED", "UNBOUND", "0.82.0"], "what the owner answers");
   const sheet = part(a, "screen.updates.health.head");
+  assert.ok(sheet, "the health section is drawn");
   const rows = all(sheet, (e) => /cs-row/.test(e.attrs.class || ""));
   /** The part's row whose text names `name`, asserted drawn. @param {string} name a part's drawn name */
   const rowOf2 = (name) => { const row = rows.find((x) => textOf(x).includes(name)); assert.ok(row, "a row naming " + name + " is drawn"); return row; };
@@ -352,7 +362,9 @@ test("R68 What running costs (runtime): the measured work as the answer gives it
   assert.deepEqual(r.sent.map((x) => x.op), ["runtime"]);
   const owner = await founder.read("runtime"), by = (m) => owner.measured.metrics.find((x) => x.metric === m);
   has(a, "screen.updates.health.runtime.limits", { ceiling: String(owner.subrequests.observed) }); has(a, "screen.updates.health.runtime.cpu"); has(a, "screen.updates.health.runtime.note");
-  const t = textOf(part(a, "screen.updates.health.head"));
+  const health = part(a, "screen.updates.health.head");
+  assert.ok(health, "the health section is drawn");
+  const t = textOf(health);
   const R = "screen.updates.health.runtime.";
   const ms = by("request_work"), bytes = by("capture_work_bytes");
   assert.ok(t.includes("request_work") && t.includes(said(R + "heaviest", { peak: String(ms.peak), unit: said(R + "unit.ms") })) && t.includes(said(R + "average", { mean: String(Math.round(ms.mean * 100) / 100), unit: said(R + "unit.ms") })) && t.includes(said(R + "samples", { samples: String(ms.samples) })), "a measurement in ms is drawn in ms");
@@ -373,7 +385,7 @@ test("R68 What running costs (runtime): the measured work as the answer gives it
 
 test("R68 units (DEC-389): a runtime figure is said with its unit by key (unit.ms, unit.bytes); a unit with no key is never drawn as its raw token", async () => {
   const R = "screen.updates.health.runtime.";
-  const metric = (unit) => ({ metric: "request_work", unit, peak: 1840, peak_at: "2026-10-12T00:00:00Z", last: 310, last_at: "2026-10-13T00:00:00Z", samples: 5200, total: 1612000 });
+  const metric = (/** @type {string} */ unit) => ({ metric: "request_work", unit, peak: 1840, peak_at: "2026-10-12T00:00:00Z", last: 310, last_at: "2026-10-13T00:00:00Z", samples: 5200, total: 1612000 });
   const { w, founder } = await team();
   measured(w, [metric("ms")]);
   const ms = await open("updates", { world: w, as: founder });

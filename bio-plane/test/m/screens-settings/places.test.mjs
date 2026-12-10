@@ -55,7 +55,9 @@ test("R19 places: the offices read page by page to the end, each marked by origi
   const reads = a.p.requests.filter((r) => r.op === "entitieskind" && r.query.kind === "office");
   assert.deepEqual(reads.map((r) => [r.query.kind, r.query.after || null]), [["office", null], ["office", first.next]]);
   for (const n of [held[0].label, held[held.length - 1].label]) assert.ok(a.text.includes(n), n);
-  const items = all(all(a.tree, (e) => e.attrs["data-list"] === "offices")[0], (e) => e.tag === "li").map((e) => e.children.map((c) => c.text || "").join(""));
+  const offices = all(a.tree, (e) => e.attrs["data-list"] === "offices")[0];
+  assert.ok(offices, "the offices are listed");
+  const items = all(offices, (e) => e.tag === "li").map((e) => e.children.map((c) => c.text || "").join(""));
   assert.equal(items.length, held.length);
   has(a, "screen.places.offices.bygroup");
   has(a, "screen.places.offices.seeded");
@@ -98,8 +100,10 @@ test("R25 places draws Where else to go: how many places are listed (from the po
   has(a, "places.elsewhere.says", { n });
   const l = link(a);
   assert.equal(l.length, 1);
-  assert.equal(l[0].attrs.href, "/app/elsewhere");
-  assert.equal(textOf(l[0]), said("places.elsewhere.open"));
+  const ref = l[0];
+  assert.ok(ref, "the reference to the list is drawn");
+  assert.equal(ref.attrs.href, "/app/elsewhere");
+  assert.equal(textOf(ref), said("places.elsewhere.open"));
   assert.ok(!ops(a).some((o) => /elsewhere|pointer/.test(o)), "the group neither chooses nor edits the list: no act for it");
 });
 
@@ -137,14 +141,18 @@ test("R46 the Courts section lists the forums of kind court by name, a seeded on
   assert.deepEqual(read.query, { kind: "body", forum_kind: "court", limit: "500" }, "the courts, read by kind and forum kind");
   const sec = courtsSection(a);
   assert.ok(sec, "the section is drawn to an administrator");
-  const items = all(all(sec, (e) => e.attrs["data-list"] === "courts")[0], (e) => e.tag === "li").map((e) => textOf(e));
+  const courts = all(sec, (e) => e.attrs["data-list"] === "courts")[0];
+  assert.ok(courts, "the courts are listed");
+  const items = all(courts, (e) => e.tag === "li").map((e) => textOf(e));
   assert.equal(items.length, held.length);
   assert.ok(items[0].includes(held[0].label) && items[0].includes(said("screen.places.court.seeded")), "a seeded court: where it came from");
   assert.ok(items[1].includes(held[1].label) && items[1].includes(said("screen.places.court.added", { name: await handleOf(founder, held[1].declared_by), date: day(held[1].at) })), "an added court: by the member's handle and the day");
   // control: a failed read is drawn failed, never as none
   const failed = await open("places", { world: w, as: founder, table: courtsFail(founder) });
-  assert.ok(all(courtsSection(failed), (e) => e.attrs["data-state"] === "failed").length >= 1, "drawn failed");
-  assert.equal(all(courtsSection(failed), (e) => e.attrs["data-list"] === "courts").length, 0);
+  const failedSec = courtsSection(failed);
+  assert.ok(failedSec, "the courts' section is drawn");
+  assert.ok(all(failedSec, (e) => e.attrs["data-state"] === "failed").length >= 1, "drawn failed");
+  assert.equal(all(failedSec, (e) => e.attrs["data-list"] === "courts").length, 0);
 });
 
 test("R46 Add a court sends entitycreate of kind body with forum_kind court and the name, says the court added, and reads the list again; an empty name sends nothing", async () => {
@@ -185,8 +193,10 @@ test("R60 a place named and no active profile: the six sentences and the field, 
   assert.deepEqual((await a.press("placewanted", { values: { "pl-want": " Reno, Nevada " } })).sent[0].body, { name: "Reno, Nevada" });
   assert.equal((await founder.read("placewantedstate")).name, "Reno, Nevada");
   assert.equal(rulesRef(a).length, 1, "the reference");
-  assert.equal(textOf(rulesRef(a)[0]), said("screen.grouprules.name"));
-  assert.equal(rulesRef(a)[0].attrs.href, "/app/grouprules");
+  const rules = rulesRef(a)[0];
+  assert.ok(rules, "the reference to the rules is drawn");
+  assert.equal(textOf(rules), said("screen.grouprules.name"));
+  assert.equal(rules.attrs.href, "/app/grouprules");
   has(a, "screen.places.rules.note");
   // none of R19's sections, and nothing filled from another profile
   for (const k of ["screen.places.profiles.heading", "screen.places.offices.heading", "screen.places.courts", "screen.places.add.heading", "places.elsewhere.head", "screen.places.wanted.heading"]) lacks(a, k);
@@ -239,7 +249,9 @@ test("R46 C94: a court a member added names that member by memberName: the handl
   const handle = await handleOf(founder, held[0].declared_by);
   assert.notEqual(handle, held[0].declared_by, "the founder's handle is not her id");
   const a = await open("places", { world: w, as: founder });
-  const items = all(all(a.tree, (e) => e.attrs["data-list"] === "courts")[0], (e) => e.tag === "li").map((e) => textOf(e));
+  const courts = all(a.tree, (e) => e.attrs["data-list"] === "courts")[0];
+  assert.ok(courts, "the courts are listed");
+  const items = all(courts, (e) => e.tag === "li").map((e) => textOf(e));
   assert.ok(items[0].includes(said("screen.places.court.added", { name: handle, date: day(held[0].at) })), items[0]);
   assert.ok(items[1].includes(said("screen.places.court.added", { name: said("shell.card.member"), date: day(held[1].at) })), items[1]);
   assert.ok(!a.text.includes(held[0].declared_by + " ") && !a.text.includes("m-9"));
@@ -256,7 +268,8 @@ async function withOffices() {
   const held = await officesOf(t.founder);
   return { ...t, NAMED: held.find((o) => o.entity_id === named.entity_id), OWN: held.find((o) => o.entity_id === own.entity_id) };
 }
-const officeLine = (o, id) => all(all(o.tree, (e) => e.attrs["data-list"] === "offices")[0], (e) => e.tag === "li").find((e) => e.attrs["data-office"] === id);
+/** The office's line in the offices' list (the list asserted drawn), else undefined. */
+const officeLine = (o, id) => { const list = all(o.tree, (e) => e.attrs["data-list"] === "offices")[0]; assert.ok(list, "the offices are listed"); return all(list, (e) => e.tag === "li").find((e) => e.attrs["data-office"] === id); };
 
 test("R19 C64: an office a member named is listed with the mark and the administrator's confirm, with the contact and law it states; an office not named by a member draws no mark, no confirm and no line it does not state (control)", async () => {
   const { w, founder, dev, NAMED, OWN } = await withOffices();
@@ -310,7 +323,7 @@ test("R19 C64: each refusal of the confirm is drawn beside it by its own words (
     assert.ok(line && textOf(line).includes(said("screen.request.nameoffice.mark")), code + ": the mark stays");
   };
   // a stale page's id, or the id of a subject of another kind, or of an office no member named: the page sends it and the owner refuses it
-  const stale = async (code, id) => {
+  const stale = async (/** @type {string} */ code, id) => {
     const a = await open("places", { world: w, as: founder });
     a.b.doc.querySelectorAll('button[data-act="officeconfirm"]')[0].setAttribute("data-office", id);
     await a.press("officeconfirm", { data: {} });

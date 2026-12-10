@@ -9,7 +9,7 @@ import { scannerTeam, burstTeam, handleOf } from "./seed-security.mjs";
 
 const ops = (o) => [...new Set(acts(o.tree).map((b) => b.attrs["data-act"]))].sort();
 const HOUR = 3600000;
-const iso = (t) => new Date(t).toISOString();
+const iso = (/** @type {number} */ t) => new Date(t).toISOString();
 /* the credentials the vendors' stub APIs accept, each value naming its field (file-scanner's test vendors) */
 const KEY = { region: "de", client_id: "SENTINEL-intelix-client_id", client_secret: "SENTINEL-intelix-client_secret" };
 const SOPHOS = { "sa-sophos-intelix-c-region": KEY.region, "sa-sophos-intelix-k-client_id": KEY.client_id, "sa-sophos-intelix-k-client_secret": KEY.client_secret, "sa-sophos-intelix-keep": true };
@@ -46,7 +46,7 @@ test("R15 the level for the period chosen, by kind against its usual, naming no 
   for (const c of level.countries) assert.ok(!a.text.includes(c.country), "no country drawn");
   assert.ok(!a.text.includes("founder"), "no member drawn");
   // a period chosen: the days named, the last included, read again
-  const days = (n) => iso(Date.now() - n * 86400000).slice(0, 10);
+  const days = (/** @type {number} */ n) => iso(Date.now() - n * 86400000).slice(0, 10);
   const [from, to] = [days(9), days(1)];
   const end = iso(Date.parse(to + "T00:00:00Z") + 86400000);
   const r = await a.press("securitymap", { values: { "se-from": from, "se-to": to } });
@@ -165,7 +165,8 @@ test("R43 an ordinary period leads with one sentence under its mark, the period 
   const counts = all(a.tree, (e) => e.tag === "details" && e.attrs["data-fold"] === "counts")[0];
   assert.ok(counts && textOf(counts).includes(said("screen.security.counts.fold")) && all(counts, (e) => e.tag === "table").length === 1);
   const byKind = all(a.tree, (e) => e.tag === "table" && textOf(e).includes(said("screen.security.col.kind")));
-  assert.ok(byKind.length === 1 && ancestor(byKind[0], (x) => x === counts), "the counts by kind only inside their fold");
+  const kindTable = byKind[0];
+  assert.ok(byKind.length === 1 && kindTable && ancestor(kindTable, (x) => x === counts), "the counts by kind only inside their fold");
   // the catalogue is drawn only inside the fold
   const vendor = (await catalogueOf(s.founder))[0].vendor;
   const add = all(a.tree, (e) => e.tag === "details" && e.attrs["data-fold"] === "add")[0];
@@ -185,7 +186,7 @@ test("R43 a raised or high period leads with what happened (a hard try at signin
   has(a, "screen.security.summary.signin", { when: day(m.levelAt) });
   // the detail is told from the owner's counts: the times the usual, from the first bucket above its usual to the last day
   const hard = m.buckets.filter((b) => b.counts.signin > b.usual.signin);
-  const sum = (k, key) => m.buckets.reduce((n, b) => n + b[key][k], 0);
+  const sum = (/** @type {string} */ k, /** @type {string} */ key) => m.buckets.reduce((n, b) => n + b[key][k], 0);
   assert.ok(hard.length && sum("signin", "usual") > 0, "the owner holds an unusual hour and a usual to compare it with");
   has(a, "screen.security.summary.detail", { times: Math.max(1, Math.round(sum("signin", "counts") / sum("signin", "usual"))), from: day(hard[0].start), to: day(lastDay(q)), highfrom: day(m.levelAt), highto: day(lastDay(q)) });
   lacks(a, "screen.security.ordinary.head");
@@ -228,7 +229,7 @@ test("R43 a start after the end sends nothing and draws the refusal in a fold, o
   const fold = all(a.tree, (e) => e.tag === "details" && e.attrs["data-state"] === "periodbad")[0];
   assert.ok(fold && "open" in fold.attrs && textOf(fold).includes(said("screen.security.period.bad.summary")) && textOf(fold).includes(said("screen.security.period.bad")));
   // a good period afterwards clears it
-  const days = (n) => iso(Date.now() - n * 86400000).slice(0, 10);
+  const days = (/** @type {number} */ n) => iso(Date.now() - n * 86400000).slice(0, 10);
   await a.press("securitymap", { values: { "se-from": days(3), "se-to": days(2) } });
   assert.equal(all(a.tree, (e) => e.attrs["data-state"] === "periodbad").length, 0);
   const dev = await w.signIn("dev");
@@ -256,7 +257,7 @@ test("R74 each credential field of a provider is labelled by its word (file-scan
   const s = await scannerTeam({ signatures: HOUR });
   const cat = (await catalogueOf(s.founder)).filter((e) => !e.template);
   const a = await open("security", { world: s.w, as: s.founder });
-  const label = (e, k) => textOf(all(a.tree, (x) => x.tag === "label" && x.attrs.for === `sa-${e.provider_id.replace(/[^A-Za-z0-9_-]/g, "_")}-k-${k}`)[0]);
+  const label = (e, k) => { const el = all(a.tree, (x) => x.tag === "label" && x.attrs.for === `sa-${e.provider_id.replace(/[^A-Za-z0-9_-]/g, "_")}-k-${k}`)[0]; assert.ok(el, `${e.provider_id}: ${k}'s label is drawn`); return textOf(el); };
   let outside = 0;
   for (const e of cat) for (const k of e.credentials) {
     if (FOUR.includes(k)) {
@@ -278,8 +279,10 @@ test("R74 each credential field of a provider is labelled by its word (file-scan
   assert.deepEqual(halo.credentials, ["api_token"]);
 });
 
-const stateLines = (o, re) => all(o.tree, (e) => re.test(e.attrs["data-state"] || ""));
-const refusedAt = (code) => (now) => ({ last_attempt: iso(now - 20 * HOUR), last_error: code });
+const stateLines = (o, /** @type {RegExp} */ re) => all(o.tree, (e) => re.test(e.attrs["data-state"] || ""));
+/** The first element whose `data-state` matches `re`, asserted drawn. */
+const stateLine = (o, /** @type {RegExp} */ re) => { const line = stateLines(o, re)[0]; assert.ok(line, "a line in state " + re + " is drawn"); return line; };
+const refusedAt = (/** @type {string} */ code) => (/** @type {number} */ now) => ({ last_attempt: iso(now - 20 * HOUR), last_error: code });
 
 test("R77 a scanner that holds no signatures is said so by the keys scanstatus answers, with the day and the reason; absent, nothing is drawn (control)", async () => {
   const lines = async (opts) => {
@@ -288,7 +291,7 @@ test("R77 a scanner that holds no signatures is said so by the keys scanstatus a
     return { s, o, ns: (await s.founder.read("scanstatus")).no_signatures };
   };
   const a = await lines({ state: refusedAt("REFUSED:main.cvd:403") });
-  const first = stateLines(a.o, /^nosignatures$/)[0], second = stateLines(a.o, /^nosignatures-reason$/)[0];
+  const first = stateLine(a.o, /^nosignatures$/), second = stateLine(a.o, /^nosignatures-reason$/);
   assert.equal(textOf(first), said(a.ns.key, { date: day(a.ns.since) }), "the key's word, its date filled");
   assert.equal(textOf(second), said(a.ns.reason_key, { status: "403" }), "its reason in words, the refusal's code filled");
   assert.equal(a.ns.reason_key, "file-safety.index.signatures_refused");
@@ -296,16 +299,16 @@ test("R77 a scanner that holds no signatures is said so by the keys scanstatus a
   // never signatures obtained, no date; an attempt that did not finish: the other keys
   const b = await lines({});
   assert.equal(b.ns.since, null);
-  assert.equal(textOf(stateLines(b.o, /^nosignatures$/)[0]), said(b.ns.key));
-  assert.equal(textOf(stateLines(b.o, /^nosignatures-reason$/)[0]), said(b.ns.reason_key));
+  assert.equal(textOf(stateLine(b.o, /^nosignatures$/)), said(b.ns.key));
+  assert.equal(textOf(stateLine(b.o, /^nosignatures-reason$/)), said(b.ns.reason_key));
   assert.equal(b.ns.reason_key, "file-safety.index.signatures_not_fetched");
   const c = await lines({ state: refusedAt("FAILED") });
-  assert.equal(textOf(stateLines(c.o, /^nosignatures-reason$/)[0]), said(c.ns.reason_key));
+  assert.equal(textOf(stateLine(c.o, /^nosignatures-reason$/)), said(c.ns.reason_key));
   assert.equal(c.ns.reason_key, "file-safety.index.signatures_failed");
   // a key the list does not hold yet is the answer's own words (WORLD GAP: the owner gives only keys the list holds)
   const st = await a.s.founder.read("scanstatus");
   const d = await open("security", { world: a.s.w, as: a.s.founder, table: { scanstatus: env({ ...st, no_signatures: { ...st.no_signatures, key: "file-safety.index.no_such_row", words: "the plane's own words" } }) } });
-  assert.equal(textOf(stateLines(d, /^nosignatures$/)[0]), "the plane's own words");
+  assert.equal(textOf(stateLine(d, /^nosignatures$/)), "the plane's own words");
   // control: signatures held (no_signatures absent): nothing drawn
   const none = await lines({ signatures: HOUR });
   assert.equal(none.ns, undefined);
@@ -320,8 +323,8 @@ test("R15, R77 C83: files are said to be checked only while signatures are held;
   const ns = (await s.founder.read("scanstatus")).no_signatures;
   lacks(none, "screen.security.files.on");
   assert.equal(stateLines(none, /^files$/).length, 0, "no checked sentence");
-  assert.equal(textOf(stateLines(none, /^nosignatures$/)[0]), said(ns.key, { date: day(ns.since) }), "since when");
-  assert.equal(textOf(stateLines(none, /^nosignatures-reason$/)[0]), said(ns.reason_key, { status: "403" }), "why, in words");
+  assert.equal(textOf(stateLine(none, /^nosignatures$/)), said(ns.key, { date: day(ns.since) }), "since when");
+  assert.equal(textOf(stateLine(none, /^nosignatures-reason$/)), said(ns.reason_key, { status: "403" }), "why, in words");
   assert.equal(stateLines(none, /^nosignatures-next$/).length, 0, "what an administrator can do is in the reason's own sentence, said once (C83, round 3)");
   // a scanner that did not answer, or none bound, claims nothing either
   for (const scanner of ["unreachable", "absent"]) {
@@ -355,7 +358,7 @@ test("R15, R77 C83: the administrator's step is said once in each state of a sca
   const { reason_key, reason_words, ...bareNs } = st.no_signatures;
   const bare = await open("security", { world: s.w, as: s.founder, table: { scanstatus: env({ ...st, no_signatures: bareNs }) } });
   assert.equal(stateLines(bare, /^nosignatures-reason$/).length, 0);
-  assert.equal(textOf(stateLines(bare, /^nosignatures-next$/)[0]), said("screen.security.nosignatures.next"));
+  assert.equal(textOf(stateLine(bare, /^nosignatures-next$/)), said("screen.security.nosignatures.next"));
   assert.equal(stateLines(bare, /^nosignatures-next$/).length, 1);
   // control: signatures held, an unreachable scanner and none bound say none of it
   for (const opts of [{ signatures: HOUR }, { scanner: "unreachable" }, { scanner: "absent" }]) {
@@ -379,7 +382,7 @@ test("R15 C84: Security draws a button that checks for new signatures now, sends
   assert.ok(reads() > before, "the scanner's state is read again");
   assert.notEqual((await s.sigs()).last_error, null, "the owner's scanner began the run");
   // a refused run is not drawn as started: a check was made a few minutes ago
-  const t = await scannerTeam({ state: (now) => ({ last_attempt: iso(now - 5 * 60000), last_error: "REFUSED:main.cvd:403" }) });
+  const t = await scannerTeam({ state: (/** @type {number} */ now) => ({ last_attempt: iso(now - 5 * 60000), last_error: "REFUSED:main.cvd:403" }) });
   const again = await open("security", { world: t.w, as: t.founder });
   const q = await again.press("scanmirror");
   assert.equal(q.sent.filter((x) => x.op === "scanmirror").length, 1);
@@ -387,7 +390,7 @@ test("R15 C84: Security draws a button that checks for new signatures now, sends
 });
 
 test("R15 C84: a run asked for inside the minimum gap, or with no scanner bound, is refused beside the button in file-safety's own words; no button where no scanner is built in, and none to a member who does not administer (control)", async () => {
-  const t = await scannerTeam({ state: (now) => ({ last_attempt: iso(now - 5 * 60000), last_error: "REFUSED:main.cvd:403" }) });
+  const t = await scannerTeam({ state: (/** @type {number} */ now) => ({ last_attempt: iso(now - 5 * 60000), last_error: "REFUSED:main.cvd:403" }) });
   const recent = await open("security", { world: t.w, as: t.founder });
   await recent.press("scanmirror");
   assert.ok(recent.refused, "refused beside the button");
