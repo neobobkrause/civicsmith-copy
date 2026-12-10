@@ -11,13 +11,16 @@ import { fileURLToPath } from "node:url";
 import { Miniflare } from "miniflare";
 /** @import { RequestInit } from "miniflare" */
 
+/** A value read by member: the plane's own entry's and door's answers, read by member (R2). @typedef {{readonly [member: string]: unknown}} Members */
+/** Any value but undefined and null is read by member, as the language reads one. @param {unknown} v @returns {v is Members} */
+const isThere = (v) => v !== undefined && v !== null;
 /** A member read off a value as the language reads it: of undefined or null it throws a `TypeError`, as reading a member
  *  of either did; of any other value it is that member, or undefined. @param {unknown} v @param {...string} path @returns {unknown} */
 const at = (v, ...path) => {
   let x = v;
   for (const k of path) {
     if (x === undefined || x === null) throw new TypeError(`Cannot read properties of ${x} (reading '${k}')`);
-    x = /** @type {{readonly [member: string]: unknown}} the plane's own entry's and door's answers, read by member (R2) */ (x)[k];
+    x = isThere(x) ? x[k] : undefined;   /* past the line above there is a value, so its member is read */
   }
   return x;
 };
@@ -61,7 +64,7 @@ after(() => mf.dispose());
 const stub = async () => { const ns = namespace(await mf.getDurableObjectNamespace("STORE"), "ns"); return ns.get(ns.idFromName("bio")); };
 /** @param {string} path @returns {Promise<unknown>} the entry's answer */
 const doAsk = async (path) => { const r = await (await stub()).fetch(`http://do/${path}`); const t = await r.text(); assert.equal(r.status, 200, t); return JSON.parse(t); };
-/** @param {string} path @param {RequestInit} [init] @returns {Promise<unknown>} the entry's answer */
+/** @param {string} path @param {RequestInit<{}>} [init] @returns {Promise<unknown>} the entry's answer */
 const workerAsk = async (path, init) => { const r = await mf.dispatchFetch(`http://plane/g54w/${path}`, init); const t = await r.text(); assert.equal(r.status, 200, t); return JSON.parse(t); };
 const FAR = () => Date.now() + 30 * 86_400_000;   /* the alarm's instant, after any backoff (the ledger stamps attempts with the object's clock) */
 const alarm = (at = FAR()) => doAsk(`g54p/alarm?at=${at}`);

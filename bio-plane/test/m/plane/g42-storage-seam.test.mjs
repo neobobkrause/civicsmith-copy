@@ -9,13 +9,16 @@ import assert from "node:assert/strict";
 /* The kit registers every owner's declared ops once, before the op tables are read (op-declarations R81); the plane's own start does the same
    (`src/store-assembly/register.mjs`), and a second registration is refused. Here the kit's registration is the one, so the plane's start-up import is answered
    by an empty module (the tables it would have registered are the kit's); everything else of the plane is loaded for real. */
+/** A value read by member: the plane's own door's answers and the resolver's context, read by member (R2). @typedef {{readonly [member: string]: unknown}} Members */
+/** Any value but undefined and null is read by member, as the language reads one. @param {unknown} v @returns {v is Members} */
+const isThere = (v) => v !== undefined && v !== null;
 /** A member read off a value as the language reads it: of undefined or null it throws a `TypeError`, as reading a member
  *  of either did; of any other value it is that member, or undefined. @param {unknown} v @param {...string} path @returns {unknown} */
 const at = (v, ...path) => {
   let x = v;
   for (const k of path) {
     if (x === undefined || x === null) throw new TypeError(`Cannot read properties of ${x} (reading '${k}')`);
-    x = /** @type {{readonly [member: string]: unknown}} the plane's own door's answers and the resolver's context, read by member (R2) */ (x)[k];
+    x = isThere(x) ? x[k] : undefined;   /* past the line above there is a value, so its member is read */
   }
   return x;
 };
@@ -47,7 +50,6 @@ const { all, has, lacks, open } = await import("../screens-settings/kit.mjs");
 const { env: envelope } = await import("../screens-settings/fixtures.mjs");
 const { store } = await import("./fixture.mjs");
 const worker = (await import("../../../src/plane/index.mjs")).default;
-const { randomBytes } = await import("node:crypto");
 
 /* the three callers as the shell's `whoami` states them (the sessions the door below is given) */
 const VOCAB = ["contribute", "publish", "create_projects"];
@@ -63,7 +65,7 @@ const drawn = (o, state) => all(unstated(at(o, "tree")), (e) => e.attrs["data-st
 /* the plane: the Worker the product deploys (the door and its hooks) over one real object, whose database size is the test's to set. Only the
    session lookup is scripted (a session's row, as the sign-in leaves it); every other route, `stats` included, is the object's own. */
 /** @returns {string} */
-const hex64 = () => randomBytes(32).toString("hex");
+const hex64 = () => [...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, "0")).join("");   /* 32 random bytes, as hex */
 /** A session's row, as the sign-in leaves it. @param {string} id @param {{readonly [field: string]: unknown}} [extra] */
 const SESSION = (id, extra = {}) => ({ role: `member:${id}`, capabilities: ["contribute"], administer: false, rootOfTrust: false, handle: id, ...extra });
 async function plane() {

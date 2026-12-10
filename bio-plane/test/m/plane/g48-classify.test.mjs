@@ -24,13 +24,16 @@ import { firstView as budgetView } from "../../../../budget-doctypes/test/helper
    them as its own `SuppliedPage[]` (a guard to docprofile's kind would be a hand check on its data; it waits on docprofile). */
 /** @param v */
 const unstated = (v) => v;
+/** A value read by member: a parsed value of the plane's own fixture, read by member (R2). @typedef {{readonly [member: string]: unknown}} Members */
+/** Any value but undefined and null is read by member, as the language reads one. @param {unknown} v @returns {v is Members} */
+const isThere = (v) => v !== undefined && v !== null;
 /** A member read off a value as the language reads it: of undefined or null it throws a `TypeError`, as reading a member
  *  of either did; of any other value it is that member, or undefined. @param {unknown} v @param {...string} path @returns {unknown} */
 const get = (v, ...path) => {
   let x = v;
   for (const k of path) {
     if (x === undefined || x === null) throw new TypeError(`Cannot read properties of ${x} (reading '${k}')`);
-    x = /** @type {{readonly [member: string]: unknown}} a parsed value of the plane's own fixture, read by member (R2) */ (x)[k];
+    x = isThere(x) ? x[k] : undefined;   /* past the line above there is a value, so its member is read */
   }
   return x;
 };
@@ -62,7 +65,7 @@ const recorded = get(JSON.parse(fs.readFileSync(new URL("./fixtures/g48-plane-an
  *  @type {Map<string, [unknown, DoctypeContext]>} */
 const CORPUS = new Map(corpus().map(([id, s, c]) => {
   /** @type {[string, [unknown, DoctypeContext]]} */
-  const entry = [String(id), [s, unstated(c)]];
+  const entry = [String(id), [s, c]];
   return entry;
 }));
 /** @param {unknown} supplied @param {DoctypeContext} ctx */

@@ -17,6 +17,26 @@ const present = (v, what) => { if (v === undefined || v === null) throw new Type
 /** A real pause of `ms` milliseconds. @param {number} ms @returns {Promise<void>} */
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/** A value read by member: a request's body to this entry (R2). @typedef {{readonly [member: string]: unknown}} Members */
+/** Any value but undefined and null is read by member, as the language reads one. @param {unknown} v @returns {v is Members} */
+const isThere = (v) => v !== undefined && v !== null;
+/** A member read off a value as the language reads it: of undefined or null it throws a `TypeError`, as reading a member
+ *  of either did; of any other value it is that member, or undefined. @param {unknown} v @param {string} k @returns {unknown} */
+const at = (v, k) => {
+  if (v === undefined || v === null) throw new TypeError(`Cannot read properties of ${v} (reading '${k}')`);
+  return isThere(v) ? v[k] : undefined;   /* past the line above there is a value, so its member is read */
+};
+/** A list a value holds, its elements read one by one. @typedef {readonly unknown[]} Listed */
+/** @param {unknown} v @returns {v is Listed} */
+const isList = (v) => Array.isArray(v);
+/** The keep a request's body names, as acquisition files one (`{sha, parts}`, what `l75.test.mjs` sends): the document's
+ *  digest and its parts' digests, each a text.
+ *  @param {unknown} body @returns {{sha: string | undefined, parts: string[]}} */
+const keepIn = (body) => {
+  const sha = at(body, "sha"), parts = at(body, "parts");
+  return { sha: typeof sha === "string" ? sha : undefined, parts: parts !== undefined && parts !== null && isList(parts) ? parts.map(String) : [] };
+};
+
 /** @param {ArrayBuffer} buf */
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
 /** @param {Uint8Array} bytes */
@@ -51,7 +71,9 @@ export class Held extends Store {
       const body = await req.json();
       // fixtures-own: synthetic the owner of the reading is a counter that answers at once: this probe measures when the alarm runs the ledger and how often it asks, and asserts nothing of what the reader answers
       extractionOf(ctx).readHeld = async (a) => { this.readHeldCalls.push({ ...a, at: Date.now() }); return { ok: true, read: true }; };
-      return json({ filed: await captureOf(ctx).keepLater(body), at: Date.now() });
+      const capture = captureOf(ctx);
+      if (!capture.keepLater) throw new TypeError("captureOf(...).keepLater is not a function");
+      return json({ filed: await capture.keepLater(keepIn(body)), at: Date.now() });
     }
     if (step === "state") {
       const d = url.searchParams.get("sha");

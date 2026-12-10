@@ -27,13 +27,16 @@ import { gatedOp } from "../../../src/plane/door.mjs";
    where the test hands only the op, its class and the room (filling the rest would change what the door is handed). */
 /** @param v */
 const unstated = (v) => v;
+/** A value read by member: a value this test's own stand-ins or the Worker's own answers hold, read by member (R2). @typedef {{readonly [member: string]: unknown}} Members */
+/** Any value but undefined and null is read by member, as the language reads one. @param {unknown} v @returns {v is Members} */
+const isThere = (v) => v !== undefined && v !== null;
 /** A member read off a value as the language reads it: of undefined or null it throws a `TypeError`, as reading a member
  *  of either did; of any other value it is that member, or undefined. @param {unknown} v @param {...string} path @returns {unknown} */
 const get = (v, ...path) => {
   let x = v;
   for (const k of path) {
     if (x === undefined || x === null) throw new TypeError(`Cannot read properties of ${x} (reading '${k}')`);
-    x = /** @type {{readonly [member: string]: unknown}} a value this test's own stand-ins or the Worker's own answers hold, read by member (R2) */ (x)[k];
+    x = isThere(x) ? x[k] : undefined;   /* past the line above there is a value, so its member is read */
   }
   return x;
 };
@@ -132,9 +135,10 @@ test("R95 (G83) G1: inside the room `scratch~g2` the object's own namespace is t
 
 test("R95, R111, R114 (G83) T-retired: a room of another generation (`bio`, generation 1, after the deploy sets generation 2) is inert: it builds no module, writes no table, deletes its alarm when it fires, refuses every request and RPC, and leaves its data", async () => {
   const x = await roomWorld("bio", "2", true);
+  const AT = 1_792_000_000_000;   /* an instant, written out: a retired room and the fixture's storage read no clock, so any instant serves */
   const tables = [...x.ctx.storage.sql.exec(`SELECT name FROM sqlite_master WHERE type='table'`)];
   assert.deepEqual(tables, [], "nothing was migrated: no table, no row written");
-  await x.ctx.storage.setAlarm(Date.now() + 1000);
+  await x.ctx.storage.setAlarm(AT + 1000);
   const res = await x.fetch("/whoami?viewer=class:admin");
   assert.equal(res.status, 410);
   assert.deepEqual(await res.json(), { ok: false, reason: "ROOM_RETIRED", code: "ROOM_RETIRED", retired: true });
@@ -146,11 +150,11 @@ test("R95, R111, R114 (G83) T-retired: a room of another generation (`bio`, gene
   assert.notEqual(await x.ctx.storage.getAlarm(), null);
   await x.s.alarm();
   assert.equal(await x.ctx.storage.getAlarm(), null, "its alarm is deleted when it fires");
-  await x.ctx.storage.setAlarm(Date.now() + 1000);
-  assert.equal((await x.s.onAlarm(Date.now())).reason, "ROOM_RETIRED");
+  await x.ctx.storage.setAlarm(AT + 1000);
+  assert.equal((await x.s.onAlarm(AT)).reason, "ROOM_RETIRED");
   assert.equal(await x.ctx.storage.getAlarm(), null);
-  await x.ctx.storage.setAlarm(Date.now() + 1000);
-  await x.s.watchdog(Date.now());
+  await x.ctx.storage.setAlarm(AT + 1000);
+  await x.s.watchdog(AT);
   assert.equal(await x.ctx.storage.getAlarm(), null, "the cron's call does not wake it either");
   assert.deepEqual([...x.ctx.storage.sql.exec(`SELECT name FROM sqlite_master WHERE type='table'`)], [], "still nothing written");
 });

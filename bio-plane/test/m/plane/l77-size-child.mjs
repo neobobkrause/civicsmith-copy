@@ -2,7 +2,7 @@
    `readHeld` over the real readers, in a process whose old space is the object's share (`--max-old-space-size`, set by the test). One PDF is promoted as the capture
    screen files one, its reading is owed to the ledger, and the alarm is fired until the ledger holds nothing; the answer is one JSON line. */
 import "../../../src/store-assembly/register.mjs";
-import { createHash, randomBytes } from "node:crypto";
+import { createHash } from "node:crypto";
 import { deflateSync } from "node:zlib";
 import { store } from "./fixture.mjs";
 import { multipartBucket } from "../record-core/storage.mjs";
