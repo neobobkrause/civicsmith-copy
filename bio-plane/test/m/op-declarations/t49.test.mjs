@@ -17,38 +17,76 @@ import { projectRosterOps } from "../../../src/project-roster/index.mjs";
 
 const { OPS, SESSION_OPS, NEEDS, OP_STAMPS, OP_FAMILIES, OP_KINDS, OP_ALIASES, GOVERNANCE_ACTIONS, IDENTITY_ACTIONS,
         UNATTENDED_BY_DECISION, ACT_GATE, ACT_HELP_ABSENT } = O;
+/** @import { OpSpec, OpFamily, OpKind } from "../../../src/op-declarations/index.mjs" */
+/** @import { NeedsRows } from "../../../src/op-declarations/compose.mjs" */
 const SESSION = ["admin", "member"];
+/** @param {unknown} s @returns {unknown} */
 const plain = (s) => JSON.parse(JSON.stringify(s));
-const stamps = (op) => (Object.hasOwn(OP_STAMPS, op) ? [...OP_STAMPS[op]].sort() : null);
+/** @param {string} op @returns {OpSpec} */
+const spec = (op) => { const s = OPS[op]; if (s === undefined) assert.fail(`${op}: no spec`); return s; };
+/** @param {string} op @returns {readonly string[]} */
+const classesOf = (op) => { const c = spec(op).classes; if (c === null) assert.fail(`${op}: public`); return c; };
+/** @param {string} owner @returns {OpFamily} */
+const family = (owner) => { const f = OP_FAMILIES[owner]; if (f === undefined) assert.fail(`${owner}: no family`); return f; };
+/** @param {string} k @returns {OpKind} */
+const kind = (k) => { const d = OP_KINDS[k]; if (d === undefined) assert.fail(`${k}: no kind`); return d; };
+/** @param {string} op @returns {string[] | null} */
+const stamps = (op) => {
+  if (!Object.hasOwn(OP_STAMPS, op)) return null;
+  const s = OP_STAMPS[op];
+  if (s === undefined) assert.fail(`${op}: no stamps`);
+  return [...s].sort();
+};
+/** @param {string} op @returns {string[]} */
 const familyOf = (op) => Object.values(OP_FAMILIES).filter((f) => Object.hasOwn(f.kinds, op)).map((f) => f.owner);
-const LISTS = Object.entries(O).filter(([, v]) => Array.isArray(v));
+/* a value's elements when it is a list (`Array.isArray`), else null */
+/** @param {unknown} v @returns {readonly unknown[] | null} */
+const listOf = (v) => (Array.isArray(v) ? v : null);
+/** @type {Array<[string, readonly unknown[]]>} */
+const LISTS = [];
+for (const [name, v] of Object.entries(O)) { const l = listOf(v); if (l !== null) LISTS.push([name, l]); }
+/** @param {string} op @returns {string[]} */
 const listsOf = (op) => LISTS.filter(([, l]) => l.includes(op)).map(([n]) => n)
   .filter((n) => !["FAMILY_OPS", "FAMILY_SESSION_OPS"].includes(n)).sort();
+/** @param {string} op @returns {string[]} */
 const ground = (op) => Object.entries(ACT_HELP_ABSENT).filter(([, g]) => g.ops.includes(op)).map(([k]) => k);
 /* a caller not arriving by a session is judged against machineClasses where given (admission R5) */
-const machineAdmits = (op) => ["admin", "member", "probe", "daemon", "ai"].filter((c) => (OPS[op].machineClasses ?? OPS[op].classes ?? []).includes(c));
+/** @param {string} op @returns {string[]} */
+const machineAdmits = (op) => ["admin", "member", "probe", "daemon", "ai"].filter((c) => (spec(op).machineClasses ?? spec(op).classes ?? []).includes(c));
 
+/**
+ * @typedef {(svc: never, url: URL, body: unknown, env: object) => {readonly [op: string]: () => unknown}} OwnerMap  an owner's
+ *   ops map over its service: `membershipOps`, `projectRosterOps`
+ */
+/** @typedef {{query?: {[k: string]: string}, body?: {[k: string]: string}}} Where  the query's and the body's fields a drive sends */
 /* An owner's map over a service that records each call and its arguments. */
+/** @param {OwnerMap} mapFn @param {string} op @param {Where} [where] @returns {Promise<string>} */
 const drive = async (mapFn, op, { query = {}, body = {} } = {}) => {
   const url = new URL("http://plane/");
   for (const [k, v] of Object.entries(query)) url.searchParams.set(k, v);
+  /** @type {Array<[string | symbol, unknown[]]>} */
   const calls = [];
-  const svc = new Proxy({}, { get: (_, k) => (k === "then" ? undefined : (...args) => { calls.push([k, args]); return { ok: true }; }) });
-  try { await mapFn(svc, url, body, svc, svc)[op](); } catch { /* recorded already */ }
+  /** @param {string | symbol} k @returns {(...args: unknown[]) => {ok: boolean}} */
+  const record = (k) => (...args) => { calls.push([k, args]); return { ok: true }; };
+  const svc = new Proxy({}, { get: (_, k) => (k === "then" ? undefined : record(k)) });
+  try { await mapFn(svc, url, body, svc)[op]?.(); } catch { /* recorded already */ }
   return JSON.stringify(calls);
 };
+/** @param {OwnerMap} mapFn @returns {string[]} */
 const keysOf = (mapFn) => {
   const svc = new Proxy({}, { get: (_, k) => (k === "then" ? undefined : () => ({ ok: true })) });
-  return Object.keys(mapFn(svc, new URL("http://plane/"), {}, svc, svc));
+  return Object.keys(mapFn(svc, new URL("http://plane/"), {}, svc));
 };
 const SENT = "member:sentinel-49";
+/** @param {OwnerMap} mapFn @param {string} op @param {Where} where @returns {Promise<boolean>} */
 const reaches = async (mapFn, op, where) => (await drive(mapFn, op, where)).includes(SENT);
 
 /* what an op of the shared conditions is: in neither bearer fence, off AI_GRANT_OPS, no `ai` class, never unattended,
    no alias, in no other list, frozen, a present `null` row */
+/** @param {string} op @returns {void} */
 const shared = (op) => {
   assert.ok(Object.hasOwn(OPS, op), `${op}: no spec`);
-  assert.ok(Object.isFrozen(OPS[op]) && Object.isFrozen(OPS[op].classes), op);
+  assert.ok(Object.isFrozen(OPS[op]) && Object.isFrozen(spec(op).classes), op);
   assert.ok(Object.hasOwn(NEEDS, op) && NEEDS[op] === null, `${op}: a present null NEEDS row`);
   assert.equal(ACT_GATE.needs(op), null, op);
   assert.ok(!GOVERNANCE_ACTIONS.includes(op) && !IDENTITY_ACTIONS.includes(op), `${op}: in a bearer fence`);
@@ -66,10 +104,10 @@ test("R71 (T49; N1072; K3265; membership R144): founderhandleset, in membership'
   const op = "founderhandleset";
   shared(op);
   assert.deepEqual(familyOf(op), ["membership"]);
-  assert.equal(OP_FAMILIES.membership.kinds[op], "founder");
+  assert.equal(family("membership").kinds[op], "founder");
   assert.deepEqual(plain(OPS[op]), { classes: ["admin"], machineClasses: [], mutating: true });
   assert.deepEqual(stamps(op), ["by", "viewer"]);
-  assert.ok(OP_FAMILIES.membership.acts.includes(op), "an act of the family, so `by` is stamped");
+  assert.ok(family("membership").acts.includes(op), "an act of the family, so `by` is stamped");
   /* the founder's set alone */
   assert.ok(SESSION_OPS.admin.has(op), "not in the founder's set");
   assert.ok(!SESSION_OPS.member.has(op), "in the member set");
@@ -83,10 +121,10 @@ test("R71 (T49; N1072; K3265; membership R144): founderhandleset, in membership'
   /* controls */
   assert.ok(!(await reaches(membershipOps, op, { body: { by: SENT } })), "a body `by` reached the owner");
   assert.ok(!(await reaches(membershipOps, op, { query: { handle: SENT } })), "a query `handle` reached the owner");
-  assert.equal(OPS[op].classes.includes("member"), false, "a member session is admitted by class");
-  assert.equal(OPS[op].classes.includes("ai"), false, "an ai credential is admitted");
+  assert.equal(classesOf(op).includes("member"), false, "a member session is admitted by class");
+  assert.equal(classesOf(op).includes("ai"), false, "an ai credential is admitted");
   assert.deepEqual(machineAdmits(op), [], "a binding token or an ai credential is admitted");
-  assert.deepEqual(OPS[op].machineClasses, []);
+  assert.deepEqual(spec(op).machineClasses, []);
   /* every other family op of a session kind is in both sets: this is the one the founder's set holds alone among the
      families' ops */
   for (const [o, k] of Object.entries(OP_KINDS)) if (k.founderOnly) assert.equal(o, "founder", "only the founder kind is founder-only");
@@ -117,10 +155,10 @@ test("R72 (T49; N1091; DEC-237 (3); project-roster R30): projectownervotes, in p
   const op = "projectownervotes";
   shared(op);
   assert.deepEqual(familyOf(op), ["project-roster"]);
-  assert.equal(OP_FAMILIES["project-roster"].kinds[op], "ownread");
+  assert.equal(family("project-roster").kinds[op], "ownread");
   assert.deepEqual(plain(OPS[op]), { classes: SESSION, machineClasses: [], mutating: false });
   assert.deepEqual(stamps(op), ["viewer"]);
-  assert.ok(OP_FAMILIES["project-roster"].reads.includes(op));
+  assert.ok(family("project-roster").reads.includes(op));
   assert.ok(SESSION_OPS.member.has(op) && SESSION_OPS.admin.has(op));
   assert.equal(ACT_GATE.mode(op), "session");
   assert.ok(O.FAMILY_SESSION_OPS.includes(op));
@@ -131,9 +169,9 @@ test("R72 (T49; N1091; DEC-237 (3); project-roster R30): projectownervotes, in p
   /* controls */
   assert.ok(!(await reaches(projectRosterOps, op, { body: { viewer: SENT } })), "a body viewer reached the owner");
   assert.ok(!(await reaches(projectRosterOps, op, { body: { projectId: SENT } })), "a body project reached the owner");
-  for (const cls of ["ai", "probe", "daemon"]) assert.equal(OPS[op].classes.includes(cls), false, `${cls} is admitted by class`);
+  for (const cls of ["ai", "probe", "daemon"]) assert.equal(classesOf(op).includes(cls), false, `${cls} is admitted by class`);
   assert.deepEqual(machineAdmits(op), [], "a binding token or an ai credential is admitted");
-  assert.equal(OPS[op].mutating, false);
+  assert.equal(spec(op).mutating, false);
 });
 
 test("R72, R34 (T49): projectownervotes is named in ACT_HELP_ABSENT under the read ground (a read a screen draws from) while affordances' ACT_HELP holds no text for it, and under none once it does — never both (negative control: an explained op is named under no ground)", () => {
@@ -147,8 +185,15 @@ test("R72, R34 (T49): projectownervotes is named in ACT_HELP_ABSENT under the re
 /* ---------- R3 ---------- */
 
 /* what the families' kinds give: a row for every family op whose kind has one (`needs: undefined` is no row) */
-const familyRows = () => Object.fromEntries(Object.values(OP_FAMILIES).flatMap((f) => Object.entries(f.kinds)
-  .filter(([, k]) => OP_KINDS[k].needs !== undefined).map(([op, k]) => [op, OP_KINDS[k].needs])));
+/** @returns {{[op: string]: string | null}} */
+const familyRows = () => {
+  /** @type {{[op: string]: string | null}} */
+  const rows = {};
+  for (const f of Object.values(OP_FAMILIES)) {
+    for (const [op, k] of Object.entries(f.kinds)) { const needs = kind(k).needs; if (needs !== undefined) rows[op] = needs; }
+  }
+  return rows;
+};
 
 test("R3 (T49; K3298, K3339): NEEDS is composed from op-capabilities.needsRows() (323 hand-written rows) and each family op's row from its kind (534 rows), the aliases applied over the whole — 882 keys, the 848 it held before the split, the two T49 family ops, the 15 T50 adds (R73) and the 16 T51 adds (R77 to R79, R22 `holdsplaced`) — every hand-written row and every family row answered as given, every alias row equal to its op's, the table frozen and the same on every read", () => {
   const hand = needsRows();
@@ -164,7 +209,9 @@ test("R3 (T49; K3298, K3339): NEEDS is composed from op-capabilities.needsRows()
   assert.equal(Object.keys(NEEDS).length, 848 + 2 + 15 + 16 + 1 + 1 + 1, "848 before the split, founderhandleset and projectownervotes (T49), R73's 15 (T50), T51's 16, export (R83), moneysets (T51 fix round 3) and moneyingestread (T51 fix round 6)");
   for (const [op, row] of Object.entries(hand)) assert.equal(NEEDS[op], row, `${op}: the hand-written row`);
   for (const [op, row] of Object.entries(fam)) assert.equal(NEEDS[op], row, `${op}: the family row`);
-  for (const al of aliasRows) assert.equal(NEEDS[al], NEEDS[OP_ALIASES[al]], `${al}: an alias row equals its op's`);
+  for (const [al, aliased] of Object.entries(OP_ALIASES)) {
+    if (aliasRows.includes(al)) assert.equal(NEEDS[al], NEEDS[aliased], `${al}: an alias row equals its op's`);
+  }
   /* nothing else is in the table */
   assert.deepEqual(Object.keys(NEEDS).filter((op) => !Object.hasOwn(hand, op) && !Object.hasOwn(fam, op) && !aliasRows.includes(op)), ["export"]);
   /* the new ops' rows come from their kinds: present nulls */
@@ -181,7 +228,10 @@ test("R3 (T49; K3298, K3339): NEEDS is composed from op-capabilities.needsRows()
 });
 
 test("R3 (T49; K3339): composeNeeds joins the hand-written rows and the families' and refuses a family row for an op the hand-written part holds, rather than letting the later key win; the result is a fresh table, the hand-written part untouched (negative control: a disjoint pair composes, an overlap throws by name)", () => {
-  const hand = Object.freeze({ promote: "contribute", ratify: "publish", credit: null });
+  /** @type {NeedsRows} */
+  const hand = { promote: "contribute", ratify: "publish", credit: null };
+  Object.freeze(hand);
+  /** @type {NeedsRows} */
   const fam = { eventcreate: "contribute", timeline: null };
   const out = composeNeeds(hand, fam);
   assert.deepEqual(out, { promote: "contribute", ratify: "publish", credit: null, eventcreate: "contribute", timeline: null });

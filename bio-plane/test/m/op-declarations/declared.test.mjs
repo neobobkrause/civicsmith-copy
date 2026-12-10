@@ -6,38 +6,77 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as O from "../../../src/op-declarations/index.mjs";
+/** @import { OpSpec } from "../../../src/op-declarations/index.mjs" */
+/** @import { DeclaredRows, DeclaredFields } from "../../../src/op-declarations/declared.mjs" */
+
+/** @typedef {{accepts: string[], requires: (string | string[])[]}} Fields  an owner's fields as a fixture writes them */
+/**
+ * @typedef {{classes: string[] | null, machineClasses?: string[], mutating: boolean, stamps?: string[], needs?: string | null,
+ *   weight: string, description: string, fields?: Fields}} OwnerRow  an owner's row as a fixture writes it, with op-grades' `weight` and `description`
+ */
+/** @typedef {{classes: string[], mutating: boolean, weight: string, description: string, fields: Fields}} ReadRow  a read row with its fields */
+/**
+ * @typedef {{classes?: string[] | null, machineClasses?: string[] | undefined, mutating?: boolean, stamps?: string[],
+ *   needs?: string | null}} Change  the fields of heldat's row a case changes
+ */
 
 let n = 0;
+/* a fresh, independent instance of the module: the query makes the specifier new on every call */
+/** @returns {Promise<typeof O>} */
 const fresh = () => import(`../../../src/op-declarations/index.mjs?declared=${++n}`);
 const MP = ["admin", "member", "probe"];
+/** @type {Fields} */
 const FIELDS = { accepts: ["q", "limit"], requires: ["q", ["id", "handle"]] };
+/** @type {ReadRow} */
 const READ = { classes: MP, mutating: false, weight: "read", description: "fixture.read", fields: FIELDS };
-const NEW = {
-  fixtureread: { ...READ },
-  fixtureact: { classes: ["admin", "member"], machineClasses: [], mutating: true, needs: "contribute", stamps: ["by", "viewer"],
-    weight: "act", description: "fixture.act", fields: { accepts: ["note"], requires: [] } },
-  fixturepublic: { classes: null, mutating: false, weight: "read", description: "fixture.public", fields: { accepts: ["id"], requires: ["id"] } },
-  fixturebare: { classes: MP, mutating: false, weight: "read", description: "fixture.bare" },
-};
+/** @type {ReadRow} */
+const FIXTUREREAD = { ...READ };
+/** @type {OwnerRow} */
+const FIXTUREACT = { classes: ["admin", "member"], machineClasses: [], mutating: true, needs: "contribute", stamps: ["by", "viewer"],
+  weight: "act", description: "fixture.act", fields: { accepts: ["note"], requires: [] } };
+/** @type {OwnerRow} */
+const FIXTUREPUBLIC = { classes: null, mutating: false, weight: "read", description: "fixture.public", fields: { accepts: ["id"], requires: ["id"] } };
+/** @type {OwnerRow} */
+const FIXTUREBARE = { classes: MP, mutating: false, weight: "read", description: "fixture.bare" };
+/** @type {DeclaredRows} */
+const NEW = { fixtureread: FIXTUREREAD, fixtureact: FIXTUREACT, fixturepublic: FIXTUREPUBLIC, fixturebare: FIXTUREBARE };
 /* heldat's hand row (R77): a read, classes admin/member/probe, machineClasses admin/probe, stamps viewer and by, a null row */
 const HELDAT = { classes: MP, machineClasses: ["admin", "probe"], mutating: false, stamps: ["viewer", "by"], needs: null,
   weight: "read", description: "fixture.heldat", fields: { accepts: ["address", "sha256", "check"], requires: [["address", "sha256"]] } };
+/** @param {unknown} v @returns {boolean} */
+const isList = (v) => Array.isArray(v);
+/** @param {typeof O} m @returns {Array<[string, unknown]>} */
+const listsOf = (m) => Object.entries(m).filter(([, v]) => isList(v));
+/** @param {typeof O} m @returns {string} */
 const view = (m) => JSON.stringify({ ops: m.OPS, needs: m.NEEDS, stamps: m.OP_STAMPS, member: [...m.SESSION_OPS.member],
-  admin: [...m.SESSION_OPS.admin], families: m.OP_FAMILIES, lists: Object.entries(m).filter(([, v]) => Array.isArray(v)) });
+  admin: [...m.SESSION_OPS.admin], families: m.OP_FAMILIES, lists: listsOf(m) });
+/** @param {typeof O} m @param {string[]} ops @returns {string} */
 const without = (m, ops) => {
-  const strip = (t) => Object.fromEntries(Object.entries(t).filter(([k]) => !ops.includes(k)));
+  /** @template T @param {{readonly [op: string]: T}} t @returns {{[op: string]: T}} */
+  const strip = (t) => {
+    /** @type {{[op: string]: T}} */
+    const kept = {};
+    for (const [k, v] of Object.entries(t)) if (!ops.includes(k)) kept[k] = v;
+    return kept;
+  };
   return JSON.stringify({ ops: strip(m.OPS), needs: strip(m.NEEDS), stamps: strip(m.OP_STAMPS),
     member: [...m.SESSION_OPS.member].filter((o) => !ops.includes(o)), admin: [...m.SESSION_OPS.admin].filter((o) => !ops.includes(o)),
-    families: m.OP_FAMILIES, lists: Object.entries(m).filter(([, v]) => Array.isArray(v)) });
+    families: m.OP_FAMILIES, lists: listsOf(m) });
 };
+/** @param {typeof O} m @param {string} op @returns {OpSpec} */
+const specIn = (m, op) => { const s = m.OPS[op]; if (s === undefined) assert.fail(`${op}: no spec`); return s; };
+/** @param {typeof O} m @param {string} op @returns {readonly string[]} */
+const stampsIn = (m, op) => { const s = m.OP_STAMPS[op]; if (s === undefined) assert.fail(`${op}: no stamps`); return s; };
+/** @param {typeof O} m @param {string} op @returns {DeclaredFields} */
+const fieldsIn = (m, op) => { const f = m.declaredFields(op); if (f === undefined) assert.fail(`${op}: no fields`); return f; };
 
 test("R80: an op with an owner row only is declared: in OPS, its stamps, its NEEDS row and both session sets, and its fields are read back", async () => {
   const m = await fresh();
   m.registerDeclaredOps({ owner1: NEW });
   assert.deepEqual({ ...m.OPS.fixtureread }, { classes: MP, mutating: false });
   assert.deepEqual({ ...m.OPS.fixtureact }, { classes: ["admin", "member"], machineClasses: [], mutating: true });
-  assert.deepEqual([...m.OP_STAMPS.fixtureread], ["viewer"]);
-  assert.deepEqual([...m.OP_STAMPS.fixtureact], ["by", "viewer"]);
+  assert.deepEqual([...stampsIn(m, "fixtureread")], ["viewer"]);
+  assert.deepEqual([...stampsIn(m, "fixtureact")], ["by", "viewer"]);
   assert.equal(m.NEEDS.fixtureread, null);
   assert.equal(Object.hasOwn(m.NEEDS, "fixtureread"), true);
   assert.equal(m.NEEDS.fixtureact, "contribute");
@@ -55,36 +94,39 @@ test("R80: a public owner row is declared with no credential, no stamp, no NEEDS
   const m = await fresh();
   m.registerDeclaredOps([["owner1", NEW]]);
   assert.deepEqual({ ...m.OPS.fixturepublic }, { classes: null, mutating: false });
-  assert.deepEqual([...m.OP_STAMPS.fixturepublic], []);
+  assert.deepEqual([...stampsIn(m, "fixturepublic")], []);
   assert.equal(Object.hasOwn(m.NEEDS, "fixturepublic"), false);
   assert.equal(m.SESSION_OPS.member.has("fixturepublic"), false);
   assert.equal(m.SESSION_OPS.admin.has("fixturepublic"), false);
   assert.equal(m.ACT_GATE.mode("fixturepublic"), "machine");
   /* control: the same op as a non-public row is in the sets */
   const o = await fresh();
-  o.registerDeclaredOps({ owner1: { fixturepublic: { ...NEW.fixturepublic, classes: MP } } });
+  o.registerDeclaredOps({ owner1: { fixturepublic: { ...FIXTUREPUBLIC, classes: MP } } });
   assert.equal(o.SESSION_OPS.member.has("fixturepublic"), true);
 });
 
 test("R80: an op with no fields answers undefined, as does an op nobody declared; the fields are frozen copies of the owner's", async () => {
   const m = await fresh();
-  const rows = structuredClone(NEW);
+  const read = structuredClone(FIXTUREREAD);
+  /** @type {DeclaredRows} */
+  const rows = { fixtureread: read, fixtureact: structuredClone(FIXTUREACT), fixturepublic: structuredClone(FIXTUREPUBLIC),
+    fixturebare: structuredClone(FIXTUREBARE) };
   m.registerDeclaredOps({ owner1: rows });
   assert.equal(m.declaredFields("fixturebare"), undefined);
   assert.equal(m.declaredFields("nosuchop"), undefined);
   assert.equal(m.declaredFields("promote"), undefined);
-  const f = m.declaredFields("fixtureread");
+  const f = fieldsIn(m, "fixtureread");
   assert.ok(Object.isFrozen(f) && Object.isFrozen(f.accepts) && Object.isFrozen(f.requires) && Object.isFrozen(f.requires[1]));
-  rows.fixtureread.fields.accepts.push("late");
-  assert.deepEqual(m.declaredFields("fixtureread").accepts, ["q", "limit"]);
+  read.fields.accepts.push("late");
+  assert.deepEqual(fieldsIn(m, "fixtureread").accepts, ["q", "limit"]);
   assert.throws(() => { f.accepts.push("x"); }, TypeError);
 });
 
 test("R80: the declared tables stay frozen to their leaves (R5)", async () => {
   const m = await fresh();
   m.registerDeclaredOps({ owner1: NEW });
-  assert.ok(Object.isFrozen(m.OPS) && Object.isFrozen(m.OPS.fixtureact) && Object.isFrozen(m.OPS.fixtureact.classes));
-  assert.ok(Object.isFrozen(m.OPS.fixtureact.machineClasses) && Object.isFrozen(m.OP_STAMPS.fixtureact));
+  assert.ok(Object.isFrozen(m.OPS) && Object.isFrozen(m.OPS.fixtureact) && Object.isFrozen(specIn(m, "fixtureact").classes));
+  assert.ok(Object.isFrozen(specIn(m, "fixtureact").machineClasses) && Object.isFrozen(m.OP_STAMPS.fixtureact));
   assert.throws(() => { m.OPS.fixtureact.mutating = false; }, TypeError);
   assert.throws(() => m.SESSION_OPS.member.add("fixtureact2"), TypeError);
   assert.throws(() => { m.NEEDS.fixtureact = null; }, TypeError);
@@ -115,6 +157,7 @@ test("R80: a registration builds no table (R69): nothing is read until the first
 });
 
 test("R80: a malformed row is refused naming the op, and nothing is registered", async () => {
+  /** @type {{[op: string]: unknown}} */
   const bad = {
     classnull: { classes: "member", mutating: false },
     classunknown: { classes: ["admin", "root"], mutating: false },
@@ -133,7 +176,7 @@ test("R80: a malformed row is refused naming the op, and nothing is registered",
   };
   for (const [op, row] of Object.entries(bad)) {
     const m = await fresh();
-    assert.throws(() => m.registerDeclaredOps({ owner1: { [op]: row } }), (e) => e instanceof TypeError && e.message.includes(op), op);
+    assert.throws(() => m.registerDeclaredOps({ owner1: { [op]: row } }), (/** @type {unknown} */ e) => e instanceof TypeError && e.message.includes(op), op);
     assert.equal(Object.hasOwn(m.OPS, op), false, op);
     assert.equal(m.declaredFields(op), undefined, op);
   }
@@ -158,6 +201,7 @@ test("R81: an owner row that agrees with the hand row of heldat is accepted and 
 });
 
 test("R81: an owner row that disagrees with the hand row of heldat on classes, machineClasses, mutating, stamps or needs is refused naming heldat and the field", async () => {
+  /** @type {{[what: string]: Change}} */
   const cases = {
     classes: { classes: ["admin", "member"] },
     classesNull: { classes: null },
@@ -171,11 +215,12 @@ test("R81: an owner row that disagrees with the hand row of heldat on classes, m
   };
   for (const [what, change] of Object.entries(cases)) {
     const m = await fresh();
+    /** @type {Change} */
     const row = { ...HELDAT, ...change };
     if (what === "machineAbsent") delete row.machineClasses;
     const field = what.replace(/Null|Absent|Empty|Extra$/, "");
-    assert.throws(() => m.registerDeclaredOps({ capture: { heldat: row, fixtureread: NEW.fixtureread } }),
-      (e) => e instanceof TypeError && e.message.includes("heldat") && e.message.includes(field), what);
+    assert.throws(() => m.registerDeclaredOps({ capture: { heldat: row, fixtureread: FIXTUREREAD } }),
+      (/** @type {unknown} */ e) => e instanceof TypeError && e.message.includes("heldat") && e.message.includes(field), what);
     /* nothing registered: the module is as it was, the op beside it too */
     assert.equal(view(m), view(O), what);
     assert.equal(m.declaredFields("heldat"), undefined, what);
@@ -188,18 +233,18 @@ test("R81: an owner row for an alias or a family op of the hand tables is judged
   m.registerDeclaredOps({ following: { followbody: { classes: ["admin", "member"], machineClasses: [], mutating: true, needs: "contribute" } } });
   const o = await fresh();
   assert.throws(() => o.registerDeclaredOps({ following: { followbody: { classes: ["admin", "member"], machineClasses: [], mutating: false } } }),
-    (e) => e.message.includes("followbody"));
+    (/** @type {unknown} */ e) => e instanceof Error && e.message.includes("followbody"));
   const a = await fresh();
-  assert.throws(() => a.registerDeclaredOps({ money: { recordfact: { classes: MP, mutating: false } } }), (e) => e.message.includes("recordfact"));
+  assert.throws(() => a.registerDeclaredOps({ money: { recordfact: { classes: MP, mutating: false } } }), (/** @type {unknown} */ e) => e instanceof Error && e.message.includes("recordfact"));
 });
 
 test("R81: an op in two owner rows is refused naming the op and both owners", async () => {
   const m = await fresh();
-  assert.throws(() => m.registerDeclaredOps({ one: { fixtureread: NEW.fixtureread }, two: { fixtureread: NEW.fixtureread, other: NEW.fixturebare } }),
-    (e) => e instanceof TypeError && e.message.includes("fixtureread") && e.message.includes("one") && e.message.includes("two"));
-  assert.throws(() => m.registerDeclaredOps([["one", { heldat: HELDAT }], ["two", { heldat: HELDAT }]]), (e) => e.message.includes("heldat"));
+  assert.throws(() => m.registerDeclaredOps({ one: { fixtureread: FIXTUREREAD }, two: { fixtureread: FIXTUREREAD, other: FIXTUREBARE } }),
+    (/** @type {unknown} */ e) => e instanceof TypeError && e.message.includes("fixtureread") && e.message.includes("one") && e.message.includes("two"));
+  assert.throws(() => m.registerDeclaredOps([["one", { heldat: HELDAT }], ["two", { heldat: HELDAT }]]), (/** @type {unknown} */ e) => e instanceof Error && e.message.includes("heldat"));
   /* control: two owners with different ops are accepted, after the refusals */
-  m.registerDeclaredOps([["one", { fixtureread: NEW.fixtureread }], ["two", { fixturebare: NEW.fixturebare }]]);
+  m.registerDeclaredOps([["one", { fixtureread: FIXTUREREAD }], ["two", { fixturebare: FIXTUREBARE }]]);
   assert.equal(Object.hasOwn(m.OPS, "fixturebare"), true);
   assert.equal(Object.hasOwn(m.OPS, "other"), false);
 });
@@ -208,19 +253,19 @@ test("R81: a registration after the first read throws naming the op and changes 
   const m = await fresh();
   const before = view(await fresh());
   assert.equal(Object.hasOwn(m.OPS, "promote"), true);
-  assert.throws(() => m.registerDeclaredOps({ owner1: NEW }), (e) => e instanceof TypeError && e.message.includes("fixtureread"));
+  assert.throws(() => m.registerDeclaredOps({ owner1: NEW }), (/** @type {unknown} */ e) => e instanceof TypeError && e.message.includes("fixtureread"));
   assert.equal(Object.hasOwn(m.OPS, "fixtureread"), false);
   assert.equal(m.declaredFields("fixtureread"), undefined);
   assert.equal(view(m), before);
 
   const twice = await fresh();
-  twice.registerDeclaredOps({ owner1: { fixtureread: NEW.fixtureread } });
-  assert.throws(() => twice.registerDeclaredOps({ owner2: { fixturebare: NEW.fixturebare } }), (e) => e.message.includes("fixturebare"));
+  twice.registerDeclaredOps({ owner1: { fixtureread: FIXTUREREAD } });
+  assert.throws(() => twice.registerDeclaredOps({ owner2: { fixturebare: FIXTUREBARE } }), (/** @type {unknown} */ e) => e instanceof Error && e.message.includes("fixturebare"));
   assert.equal(Object.hasOwn(twice.OPS, "fixturebare"), false);
   assert.equal(Object.hasOwn(twice.OPS, "fixtureread"), true);
 
   const refused = await fresh();
-  assert.throws(() => refused.registerDeclaredOps({ capture: { heldat: { ...HELDAT, mutating: true } } }), (e) => e.message.includes("heldat"));
-  refused.registerDeclaredOps({ owner1: { fixtureread: NEW.fixtureread } });
+  assert.throws(() => refused.registerDeclaredOps({ capture: { heldat: { ...HELDAT, mutating: true } } }), (/** @type {unknown} */ e) => e instanceof Error && e.message.includes("heldat"));
+  refused.registerDeclaredOps({ owner1: { fixtureread: FIXTUREREAD } });
   assert.equal(Object.hasOwn(refused.OPS, "fixtureread"), true);
 });
