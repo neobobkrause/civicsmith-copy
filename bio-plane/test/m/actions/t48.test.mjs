@@ -138,6 +138,7 @@ test("R101 actionCorrespond answers C-32.4, C-33.6, C-33.7, C-33.8 and C-33.9 ea
   assert.equal(atOf((cases[1] ?? assert.fail("no case 1"))[2]), "2026-02-31");
   assert.equal(artifactShaOf((cases[4] ?? assert.fail("no case 4"))[2]), registered);
   const dir = c({ direction: "sideways" });
+  if (!("legal" in dir) || !Array.isArray(dir.legal)) return assert.fail(`the refusal names no legal directions: ${JSON.stringify(dir)}`);
   assert.deepEqual([reasonOf(dir), dir.legal.includes("sent")], ["BAD_DIRECTION", true]);
   assert.equal((byCheck["C-33.5"] ?? assert.fail("no census row C-33.5")).where, "src/actions/index.mjs actionCorrespond > is-correspond-direction");
   assert.equal(c({}).ok, true, "control: a well-formed entry lands");

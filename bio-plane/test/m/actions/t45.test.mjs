@@ -181,6 +181,7 @@ test("R8 (T45) (e) a success record consequences reads superseded (live false, a
   const { w, cons } = grounded();
   const read = cons.successRecordRead({ id: cons.id, viewer: M });
   assert.equal(liveOf(successOf(read)), true, "control: the published record reads live, and lands");
+  if (!read.ok) return assert.fail(`the published record does not read: ${JSON.stringify(read)}`);
   assert.equal(w.promote(C, actionMd(C, [...CP, "action_kind: other", ...legs(cons.id)])).ok, true);
   /* consequences R20 answers a superseded record ok with `live` false and its successor named under `success` */
   cons.successRecordRead = () => ({ ok: true, success: { ...read.success, live: false, superseded_by: "SUC-2026-0002" } });
@@ -220,8 +221,9 @@ test("R74 the override is {ground, reason}: each ground lands; none, or another 
   assert.equal(w.record.head(C), null, "nothing was written");
   /* the read and the disclosure carry ground and reason */
   const r = w.a.actionRead({ id: B, viewer: M });
+  if (!r.ok) return assert.fail(`the action does not read: ${JSON.stringify(r)}`);
   assert.deepEqual(groundOf(r.premise_override), { kind: "irreversible_act", what: "the council votes to sell the land", when: "2026-10-14T19:00" });
-  assert.deepEqual(r.disclosures.map((/** @type {{kind: unknown, ground?: {kind?: unknown} | null, reason: unknown}} */ x) => [x.kind, x.ground && x.ground.kind, x.reason]), [["override", "irreversible_act", "the deadline falls first"]]);
+  assert.deepEqual(r.disclosures.map((x) => [x.kind, x.ground && (typeof x.ground === "object" && "kind" in x.ground ? x.ground.kind : undefined), x.reason]), [["override", "irreversible_act", "the deadline falls first"]]);
   /* an override written before T45 reads as written: ground null, the keyed sentence, never re-asked */
   w.promote(D, actionMd(D, [...CP, "action_kind: other", "breach: true", "premise_override:", '  reason: "old"']), { extra: { replay: true } });
   const old = w.a.actionRead({ id: D, viewer: M }).premise_override;
@@ -325,6 +327,7 @@ test("R79 press terms on a press action, stated by a member; each change appende
   w.clock.ms += 60000;
   assert.equal(w.promote(A, (w.text(A) ?? assert.fail(`${A} holds no text`)).replace("on_record: background", "on_record: on_record")).ok, true);
   const r = w.a.actionRead({ id: A, viewer: M });
+  if (!r.ok) return assert.fail(`the action does not read: ${JSON.stringify(r)}`);
   assert.deepEqual(r.press_terms, { on_record: "on_record", embargo_until: "2026-10-01T09:00" });
   assert.deepEqual(r.press_terms_history.map((/** @type {{seq: unknown, value: {on_record: unknown}, by: unknown, at: unknown}} */ h) => [h.seq, h.value.on_record, h.by, h.at]),
     [[1, "background", M, "2026-09-28T12:00:00Z"], [2, "on_record", M, "2026-09-28T12:01:00Z"]]);
@@ -332,7 +335,9 @@ test("R79 press terms on a press action, stated by a member; each change appende
   assert.equal(w.promote(B, actionMd(B, ["action_kind: other", ...press(), ...terms("background")]), { author: MACHINE }).reason,
     "MACHINE_CANNOT_SET_PRESS_TERMS");
   assert.equal(w.promote(A, (w.text(A) ?? assert.fail(`${A} holds no text`)).replace("An action.", "Revised.")).ok, true, "carried forward");
-  assert.equal(w.a.actionRead({ id: A, viewer: M }).press_terms_history.length, 2, "an unchanged revision appends nothing");
+  const after = w.a.actionRead({ id: A, viewer: M });
+  if (!after.ok) return assert.fail(`the action does not read: ${JSON.stringify(after)}`);
+  assert.equal(after.press_terms_history.length, 2, "an unchanged revision appends nothing");
 });
 
 test("R94 a sent entry may state its speaker, a member, stated by a member; several speakers on one action land; a non-member CONTACT_NOT_A_MEMBER; never in R66's items", async () => {
@@ -371,12 +376,15 @@ test("R25 the read answers the receipts action-records records (its R4, was R80)
   w.clock.ms += 60000;
   assert.equal(R({ kind: "service", party: "the Town Clerk", account: "", artifactSha: s }).ok, true);
   const read = w.a.actionRead({ id: A, viewer: M });
+  if (!read.ok) return assert.fail(`the action does not read: ${JSON.stringify(read)}`);
   assert.deepEqual(read.receipts, w.a.records.receiptsOf(A), "read through action-records, unchanged");
   assert.deepEqual(read.receipts.map((/** @type {{ord: unknown, seq: unknown, kind: unknown}} */ x) => [x.ord, x.seq, x.kind]), [[0, 1, "receipt"], [0, 2, "service"]]);
   assert.equal(w.text(A), text, "the entry is never rewritten");
   const op = (await import("../../../src/action-records/index.mjs")).actionRecordsOps(w.a.records, new URL(`https://x/?target=${A}&ord=0&at=2026-09-05&how=post&account=x&viewer=${M}&author=${M}`), null).actionreceipt();
   assert.equal(op.ok, true);
-  assert.equal(w.a.actionRead({ id: A, viewer: M }).receipts.length, 3);
+  const after = w.a.actionRead({ id: A, viewer: M });
+  if (!after.ok) return assert.fail(`the action does not read: ${JSON.stringify(after)}`);
+  assert.equal(after.receipts.length, 3);
 });
 
 test("R81 a received entry with an outcome may carry office_status, its status of the view's response statuses for the kind; OFFICE_STATUS_UNKNOWN, OFFICE_STATUS_WITHOUT_OUTCOME; the fixed outcome is never replaced", () => {
@@ -409,8 +417,10 @@ test("R82 reply_owed: false, set by a member with a reason, each change in its h
   assert.equal(w.promote(A, actionMd(A, [...CP, "action_kind: other", "reply_owed: false", 'reply_owed_reason: "a public statement"'])).ok, true);
   const refused = no(A);
   assert.deepEqual([reasonOf(refused), keyOf(refused)], ["NO_REPLY_OWED", "actions.reply.not_owed"]);
-  const r = w.a.actionRead({ id: A, viewer: M }).reply_owed;
-  assert.deepEqual([owedOf(r), keyOf(r), r.history.map((/** @type {{value: unknown, reason: unknown, by: unknown}} */ h) => [h.value, h.reason, h.by])], [false, "actions.reply.not_owed",
+  const read = w.a.actionRead({ id: A, viewer: M });
+  if (!read.ok) return assert.fail(`the action does not read: ${JSON.stringify(read)}`);
+  const r = read.reply_owed;
+  assert.deepEqual([owedOf(r), keyOf(r), r.history.map((/** @type {{value: unknown, reason?: unknown, by: unknown}} */ h) => [h.value, h.reason, h.by])], [false, "actions.reply.not_owed",
     [[false, "a public statement", M]]]);
   assert.equal(owedOf(w.a.actionRead({ id: B, viewer: M }).reply_owed), true);
 });
@@ -580,13 +590,22 @@ test("R97 at start actions registers once with consequences.registerOwnActReader
   assert.deepEqual((cons.readers[0] ?? assert.fail("no reader registered"))({ ids: [A, s, other, "INFO-2026-0001-d", "ACTN-2026-0404-x"], viewer: "nobody" }), [A, s],
     "whatever the viewer; a received capture and an id of no action are not answered");
   /* the real standards: actions holds its check */
-  assert.equal(w.a.standards.registerOwnSendingCheck("monitoring", () => false).reason, "LISTENER_DECLARED");
+  const std = w.a.standards;
+  if (!std) return assert.fail("actions reaches no standards");
+  if (typeof std.registerOwnSendingCheck !== "function") return assert.fail("standards states no registerOwnSendingCheck");
+  assert.equal(reasonOf(std.registerOwnSendingCheck("monitoring", () => false)), "LISTENER_DECLARED");
   assert.deepEqual([w.a.ownSending({ captureSha: s }), w.a.ownSending({ captureSha: other })], [true, false]);
   assert.equal(actions.actionsOf(w.host), w.a);
   assert.equal(cons.readers.length, 1, "a second actionsOf registers nothing");
   /* a host given neither, and no environment, registers with neither (its composer makes them) */
   const bare = world({ deps: { consequences: undefined } });
-  assert.equal(bare.a.standards.registerOwnSendingCheck("monitoring", () => false).ok, true);
+  const bareStd = bare.a.standards;
+  if (!bareStd) return assert.fail("the bare host's actions reaches no standards");
+  if (typeof bareStd.registerOwnSendingCheck !== "function") return assert.fail("the bare host's standards states no registerOwnSendingCheck");
+  const registered = bareStd.registerOwnSendingCheck("monitoring", () => false);
+  if (typeof registered !== "object" || registered === null || !("ok" in registered))
+    return assert.fail(`the registration answers no ok: ${JSON.stringify(registered)}`);
+  assert.equal(registered.ok, true);
 });
 
 test("R10 the kinds read the group's governing view (local-facts R12): with no group rule, byte-identical to combine's; with no profile, the product's alone", () => {
@@ -621,7 +640,9 @@ test("R66 (T45) the event source never answers a confidential act, a counsel mat
   roster.projectScope = () => ({ scope: "none", since: null, by: null });
   assert.ok(src().some((i) => i.ref.startsWith(C)));
   /* through the real events module, as case-authoring asks it */
-  const lane = w.a.events.timeline({ set: [office], viewer: M, audience: "public" }).ours.sources.find((/** @type {{source: unknown}} */ x) => x.source === "actions");
+  const events = w.a.events;
+  if (!events) return assert.fail("actions reaches no events module");
+  const lane = events.timeline({ set: [office], viewer: M, audience: "public" }).ours.sources.find((/** @type {{source: unknown}} */ x) => x.source === "actions");
   assert.ok(lane.items.length && lane.items.every((/** @type {{public: unknown}} */ i) => i.public === true), JSON.stringify(lane));
 });
 
