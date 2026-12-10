@@ -304,10 +304,10 @@ async function harnessPurity() {
   let second;
   try {
     /* the network, the clock and randomness are replaced through the runner's mock, and put back by it */
-    mock.method(globalThis, "fetch", () => { trapped.fetch += 1; throw new Error("the harness may not fetch"); });
+    mock.property(globalThis, "fetch", () => { trapped.fetch += 1; throw new Error("the harness may not fetch"); });
     mock.method(Date, "now", () => { trapped.clock += 1; return 0; });
     mock.property(globalThis, "Date", new Proxy(RealDate, { construct() { trapped.clock += 1; return new RealDate(0); } }));
-    mock.method(Math, "random", () => { trapped.random += 1; return 0.5; });
+    mock.property(Math, "random", () => { trapped.random += 1; return 0.5; });
     globalThis.process = new Proxy(saved.process, { get(t, k) { trapped.process += 1; return Reflect.get(t, k); } });
     first = pass();
     second = pass();
