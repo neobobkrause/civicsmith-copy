@@ -19,7 +19,7 @@ export const notes = {
 
   render(cs, view) {
     const W = cs.w, E = cs.esc, S = "screen.notes.";
-    const D = (iso) => String(cs.date(iso, { year: true })).replace(/<[^>]*>/g, "").replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => ({ amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" }[e]));
+    const D = (iso) => String(cs.date(iso, { year: true })).replace(/<[^>]*>/g, "").replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => (e === "amp" ? "&" : e === "lt" ? "<" : e === "gt" ? ">" : e === "quot" ? '"' : "'"));
     const ui = view.ui || {};
     const data = view.data || {};
     // a note's field, holding the assistant's draft when one was asked for it, labeled as the assistant's
