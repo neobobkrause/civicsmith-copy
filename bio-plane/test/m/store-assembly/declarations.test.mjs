@@ -13,7 +13,7 @@ import { declaredOpsOf } from "../../declared-ops.mjs";
 import { OWNERS, assembleDeclaredOps } from "../../../src/store-assembly/declarations.mjs";
 import { DECLARED_OPS as ASSEMBLY_DECLARED_OPS } from "../../../src/store-assembly/declared.mjs";
 import { OWNER_MAP_DECLARED_OPS } from "../../../src/store-assembly/owner-ops.mjs";
-/* the copy window (K5052 (4)): control-plane still exports the owner map's four rows as `DECLARED_OPS` (its Wave B deletes them) */
+/* the owner map's four rows, store-assembly's own beside its DECLARED_OPS (the K5052 (4) copy window closed with control-plane's Wave B) */
 import { declaredFields, OPS } from "../../../src/op-declarations/index.mjs";
 import { opsServedBy, servedThroughDoor } from "./maps.mjs";
 
@@ -31,8 +31,8 @@ test("R83 the assembly started over the real modules holds, for every module who
   assert.deepEqual(duplicates, [], "no op is declared by two modules");
   assert.ok(Object.keys(ops).length > 0);
   const missing = [...new Set(Object.values(owners))].filter((id) => !Object.hasOwn(OWNERS, id));
-  /* the copy window (K5052 (4)): control-plane still exports DECLARED_OPS (the owner map's four rows) beside store-assembly's copy of them, which is exported as OWNER_MAP_DECLARED_OPS until control-plane's Wave B; plane's are deleted (K5201) and store-assembly's own are DECLARED_OPS */
-  const COPIED_FROM = ["control-plane"];
+  /* the copy window (K5052 (4)) has closed: control-plane's Wave B deleted its DECLARED_OPS, so store-assembly holds the owner map's four rows (OWNER_MAP_DECLARED_OPS) beside its own DECLARED_OPS; plane's are deleted (K5201) */
+  const COPIED_FROM = [];   /* the copy window has closed (Wave B landed): control-plane exports no DECLARED_OPS */
   assert.deepEqual(missing.sort(), [...COPIED_FROM].sort(), "modules that export DECLARED_OPS and are not in the assembly (declarations.mjs): exactly control-plane, whose rows are the assembly's own under `store-assembly`");
   const stray = Object.keys(OWNERS).filter((id) => !Object.values(owners).includes(id));
   assert.deepEqual(stray, [], "every module in the assembly exports DECLARED_OPS, store-assembly's (declared.mjs) among them");
@@ -42,7 +42,7 @@ test("R83 the assembly started over the real modules holds, for every module who
     assert.ok(Object.hasOwn(OWNERS["store-assembly"], op), `${op}: store-assembly holds the row ${owners[op]} declares`);
     assert.deepEqual(bare(OWNERS["store-assembly"][op]), bare(ops[op]), `${op}: store-assembly's row is ${owners[op]}'s but for its description`);
   }
-  assert.deepEqual(Object.keys(OWNERS["store-assembly"]).sort(), Object.keys(ops).filter((o) => COPIED_FROM.includes(owners[o]) || owners[o] === "store-assembly").sort(), "and holds no other (its own DECLARED_OPS and control-plane's rows, as the collector finds them)");
+  assert.deepEqual(Object.keys(OWNERS["store-assembly"]).sort(), [...Object.keys(ops).filter((o) => COPIED_FROM.includes(owners[o]) || owners[o] === "store-assembly"), ...Object.keys(OWNER_MAP_DECLARED_OPS)].sort(), "and holds no other (its own DECLARED_OPS and control-plane's rows, as the collector finds them)");
   for (const [op, d] of Object.entries(ops)) {
     if (COPIED_FROM.includes(owners[op])) { assert.ok(Object.hasOwn(OPS, op), `${op} is in the assembled table`); if (d.fields) assert.deepEqual(declaredFields(op), d.fields, `${op}: the owner's fields are read back`); continue; }
     assert.equal(OWNERS[owners[op]][op], d, `${op}: the assembly holds the owner's own row`);
