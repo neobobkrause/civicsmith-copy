@@ -29,7 +29,7 @@ import { projectRosterOf } from "../../../src/project-roster/index.mjs";
 import { recordOf } from "../../../src/record-core/index.mjs";
 
 /** @import { AssemblyHost } from "../../../src/store-assembly/assemble.mjs" */
-/** @import { FixtureStore, FixtureArgs } from "./fixture.mjs" */
+/** @import { FixtureStore } from "./fixture.mjs" */
 /** An answer, read member by member. @typedef {{readonly [field: string]: unknown}} Answer */
 /** @param {unknown} v @returns {v is Answer} */
 const isAnswer = (v) => v !== null && typeof v === "object";
@@ -206,7 +206,7 @@ const SESSION = "s".repeat(64);
 /** An assembled store with the two doors' gate, the posts agent-worker was sent (`asks`), the grants minted (`grants`),
  *  and an ask and a draft as ann (`ask`, `draft`).
  *  @typedef {FixtureStore & {asks: Array<[string, unknown]>, grants: () => unknown,
- *    ask: () => Promise<{status: number, r: Response}>, draft: (a: FixtureArgs) => Promise<{status: number, body: unknown}>}} Doors */
+ *    ask: () => Promise<{status: number, r: Response}>, draft: (a: object) => Promise<{status: number, body: unknown}>}} Doors */
 /** @param {{readonly gate?: {readonly flags: object, readonly testSet: object} | null, readonly parts?: readonly string[]}} [options]
  *  @returns {Promise<Doors>} */
 async function doors({ gate = null, parts = [] } = {}) {
@@ -232,7 +232,7 @@ async function doors({ gate = null, parts = [] } = {}) {
                                                                  by: "member:ann" })).ok, true);
   const grants = () => at([...sql.exec(`SELECT count(*) c FROM ai_grants`)][0], "c");
   const ask = async () => { const r = response(await x.s.ask({ member: "member:ann", session: SESSION, question: "q" })); return { status: r.status, r }; };
-  /** @param {FixtureArgs} a */
+  /** @param {object} a the draft's own arguments, beside ann's */
   const draft = async (a) => { const r = response(await x.s.draft({ member: "ann", session: SESSION, pack: { layers: [] }, ...a })); return { status: r.status, body: await r.json() }; };
   return { ...x, asks, grants, ask, draft };
 }

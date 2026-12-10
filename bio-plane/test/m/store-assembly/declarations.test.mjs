@@ -30,8 +30,6 @@ const at = (v, k) => (isAnswer(v) ? v[k] : undefined);
 /** A list, its items still to be read as `unknown`. @typedef {readonly unknown[]} List */
 /** @param {unknown} v @returns {v is List} */
 const isList = (v) => Array.isArray(v);
-/** Each owner's rows, by module id then op, as the assembly holds them. */
-const ROWS = new Map(Object.entries(OWNERS).map(([id, rows]) => [id, new Map(Object.entries(rows))]));
 /** The assembly's own rows, by op. */
 const OWN_ROWS = new Map(Object.entries(OWNERS["store-assembly"]));
 
@@ -60,7 +58,7 @@ test("R83 the assembly started over the real modules holds, for every module who
   assert.deepEqual(Object.keys(OWNERS["store-assembly"]).sort(), [...Object.keys(ops).filter((o) => COPIED_FROM.includes(owners[o]) || owners[o] === "store-assembly"), ...Object.keys(OWNER_MAP_DECLARED_OPS)].sort(), "and holds no other (its own DECLARED_OPS and control-plane's rows, as the collector finds them)");
   for (const [op, d] of Object.entries(ops)) {
     if (COPIED_FROM.includes(owners[op])) { assert.ok(Object.hasOwn(OPS, op), `${op} is in the assembled table`); if (d.fields) assert.deepEqual(declaredFields(op), d.fields, `${op}: the owner's fields are read back`); continue; }
-    assert.equal(ROWS.get(owners[op] ?? "")?.get(op), d, `${op}: the assembly holds the owner's own row`);
+    assert.equal(OWNERS[owners[op]][op], d, `${op}: the assembly holds the owner's own row`);
     assert.ok(Object.hasOwn(OPS, op), `${op} is in the assembled table`);
     assert.deepEqual([OPS[op]?.classes ?? null, OPS[op]?.mutating], [at(d, "classes"), at(d, "mutating")], `${op}: the table agrees with the owner's row`);
     if (d.fields) assert.deepEqual(declaredFields(op), d.fields, `${op}: the owner's fields are read back`);
