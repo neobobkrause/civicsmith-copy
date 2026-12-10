@@ -57,6 +57,14 @@ import { boundOf, wholeReadRow } from "../../../src/read-bounds.mjs";
 /** @import { InnerRequestArgs } from '../../../src/store-request/index.mjs' */
 /** @import { AcquireAnswer, StoreStub as ExtractionStub } from '../../../src/extraction/ops.mjs' */
 
+/* Handed on as they are, their kinds left unstated where a provider's stated domain cannot yet take them (ARCH, "A conversion
+   leaves unstated what a provider cannot yet take"; ARCH #72 to store-request #5): answer-envelope's unstated `doAnswer` and
+   `storeSilent` at the door arms of public-read, queue, provenance, connections, host-governor, extraction, ratification and
+   publication; bias's `withBiasChecks` where ratification states `WithBiasChecks`; and `caseReader`'s answer where publication
+   states its reader's. The corrections are placed against those providers; each place stays listed until they state them. */
+const unstated = (v) => v;
+const answerHanded = unstated(doAnswer), silentHanded = unstated(storeSilent), biasChecksHanded = unstated(withBiasChecks);
+
 /* ---- the kinds of the world's door, its sign-ins and recipes (R16–R20), for this module's tests and every later one ---- */
 /**
  * R17: a JSON answer of the world's door, as the page receives it: its status and the answer's JSON (`json`: the envelope `{ok, result, ...}`,
@@ -194,7 +202,7 @@ let published = false;
 function bindPublished(world) {
   if (published) return;
   published = true;
-  bindPublishedPlane({ json, doAnswer, storeSilent, storeRefusal, requiredArgument, STORE_SILENT_REASON, STORE_SILENT_DETAIL,
+  bindPublishedPlane({ json, doAnswer: answerHanded, storeSilent: silentHanded, storeRefusal, requiredArgument, STORE_SILENT_REASON, STORE_SILENT_DETAIL,
                        PUBLISHED_STORE: world.store.namespace() });
 }
 
@@ -577,27 +585,27 @@ async function gatedArm({ req, url, env, op, cls, viaSession, sessMember, sessVi
   if (ACTION_DRAFT_OPS.includes(op)) return actionDraftOp({ req, url, env, op, viaSession, sessMember, sessViewer });
   if (op === "affordances")
     return affordancesOp(url, store(), { json, doAnswer, storeSilent, storeRefusal, gate: ACT_GATE, viewer, identity, author, by, storeName, cls });
-  if (QUEUE_DOOR_OPS.includes(op)) return queueOp(op, url, store, { json, doAnswer, storeRefusal, storeSilent, gate: ACT_GATE,
+  if (QUEUE_DOOR_OPS.includes(op)) return queueOp(op, url, store, { json, doAnswer, storeRefusal, storeSilent: silentHanded, gate: ACT_GATE,
     storeName, cls, viewer, member: viaSession ? sessMember : "" });
-  if (op === "registeraudit") return registerAuditOp(env, store(), { json, doAnswer, storeSilent, storeRefusal, captureKey, storeName, cls });
+  if (op === "registeraudit") return registerAuditOp(env, store(), { json, doAnswer, storeSilent: silentHanded, storeRefusal, captureKey, storeName, cls });
   if (INSTANCE_SETUP_OPS.includes(op)) return instanceSetupOp(op, url, env, storeName, { cls, scratch: SCRATCH, json, doAnswer,
     storeSilent, storeRefusal, viewer });
-  if (CONNECTIONS_OPS.includes(op)) return connectionsOp(op, url, store, { json, doAnswer, storeRefusal, storeSilent, viewer, identity });
-  if (GOVERNOR_OPS.includes(op)) return governorOpResponse(op, url, store, { json, doAnswer, storeRefusal, storeSilent });
+  if (CONNECTIONS_OPS.includes(op)) return connectionsOp(op, url, store, { json, doAnswer: answerHanded, storeRefusal, storeSilent: silentHanded, viewer, identity });
+  if (GOVERNOR_OPS.includes(op)) return governorOpResponse(op, url, store, { json, doAnswer, storeRefusal, storeSilent: silentHanded });
   {
     const c = await captureOp(op, req, url, env, store, { json, storeSilent, storeRefusal, doAnswer, storageAbsent, requiredArgument,
       cls, member: viaSession, sessMember, storeName, key: /** @param {string} s */ (s) => captureKey(storeName, s), viewer, timings: op === "acquire" ? {} : null, trace: null,
-      readAcquired: /** @param {AcquireAnswer} answer @param {ExtractionStub} st */ (answer, st) => acquireReadingOp(answer, st, { json, storeSilent, storeRefusal, doAnswer, storeName }) });
+      readAcquired: /** @param {AcquireAnswer} answer @param {ExtractionStub} st */ (answer, st) => acquireReadingOp(answer, st, { json, storeSilent: silentHanded, storeRefusal, doAnswer, storeName }) });
     if (c) return c;
   }
-  if (EXTRACTION_OPS.includes(op)) return extractionOp(op, url, env, store, { json, storeSilent, storeRefusal, doAnswer, storageAbsent,
+  if (EXTRACTION_OPS.includes(op)) return extractionOp(op, url, env, store, { json, storeSilent: silentHanded, storeRefusal, doAnswer, storageAbsent,
     requiredArgument, cls, session: viaSession, caps: sessCaps, viewer, author, storeName });
-  if (op === "pagetranscribe") return pageTranscribeOp(url, env, store(), { json, storeSilent, storeRefusal, doAnswer, storageAbsent,
+  if (op === "pagetranscribe") return pageTranscribeOp(url, env, store(), { json, storeSilent: silentHanded, storeRefusal, doAnswer, storageAbsent,
     requiredArgument, cls, session: viaSession, caps: sessCaps, viewer, author, storeName, trace: null, memberRef: null });
   if (op === "attest") return attestOp(req, env, store(), { json, doAnswer, storageAbsent, captureKey, storeName, cls });
   if (op === "monitor") return monitorOp(req, store(), { json, storeSilent, storeRefusal, requiredArgument, doAnswer, viaSession, sessViewer, storeName, cls });
-  return ratificationOp(op, req, stub, { env, json, doAnswer, storeSilent, storeRefusal, storeName, cls, aiCred, viaSession,
-    sessViewer, sessRights: {}, withBiasChecks, STORE_SILENT_REASON, STORE_SILENT_DETAIL });
+  return ratificationOp(op, req, stub, { env, json, doAnswer: answerHanded, storeSilent: silentHanded, storeRefusal, storeName, cls, aiCred, viaSession,
+    sessViewer, sessRights: {}, withBiasChecks: biasChecksHanded, STORE_SILENT_REASON, STORE_SILENT_DETAIL });
 }
 
 /* The unauthenticated ops: control-plane's relays re-made (the body fields the real door passes and nothing else), the public
@@ -636,11 +644,11 @@ async function publicAnswer({ world, stub, env, page, op, req, reqBody, credenti
   if (PUBLIC_DOOR_READS.includes(op)) {
     const clean = new URL(url);
     for (const k of ["grant", "session", ...(OP_STAMPS[op] || [])]) clean.searchParams.delete(k);
-    return publicReadDoorRead(op, clean, env, stub, { json, requiredArgument, storeSilent, storeRefusal, doAnswer });
+    return publicReadDoorRead(op, clean, env, stub, { json, requiredArgument, storeSilent: silentHanded, storeRefusal, doAnswer: answerHanded });
   }
-  { const pr = await publicReadDoorOp(op, url, env, stub, { json, requiredArgument, storeSilent, storeRefusal, doAnswer }); if (pr) return pr; }
-  { const pd = await publicationDoorOp(op, url, stub, { json, storeSilent, storeRefusal, doAnswer, sha256Hex, NS_RATIFY, caseRatifyStatement,
-      readerOf: () => caseReader(url, env, "bio", presentedAi.cred, credential), body: () => req.clone().json() }); if (pd) return pd; }
+  { const pr = await publicReadDoorOp(op, url, env, stub, { json, requiredArgument, storeSilent: silentHanded, storeRefusal, doAnswer: answerHanded }); if (pr) return pr; }
+  { const pd = await publicationDoorOp(op, url, stub, { json, storeSilent: silentHanded, storeRefusal, doAnswer, sha256Hex, NS_RATIFY, caseRatifyStatement,
+      readerOf: () => unstated(caseReader(url, env, "bio", presentedAi.cred, credential)), body: () => req.clone().json() }); if (pd) return pd; }
   { const knocked = await doorbellPublicOp(op, req, env, stub, { json, requiredArgument, storeSilent, storeRefusal, doAnswer, country }); if (knocked) return knocked; }
   if (op === "bootstrap") {
     let caller = null;

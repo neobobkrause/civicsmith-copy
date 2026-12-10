@@ -42,7 +42,8 @@ test("R23 (door): a member's `reviewcomment` and a list of `drafts` are read as 
   assert.equal(resultOf(comment).ok, true, JSON.stringify(comment.json).slice(0, 400));
   const refused = await w.door(post("reviewcomment", { draft }, { text: "I am no one here." }), other);
   assert.equal(resultOf(refused).reason, "NO_REVIEW_COPY");
-  const grant = await owner.act("reviewgrant", { body: { draft, recipient: "A neighbour", until: new Date(w.now() + 60 * 86_400_000).toISOString().replace(/\.\d{3}Z$/, "Z") } });
+  /* the end date from the clock review reads: the real one (store-assembly hands review no world clock; ARCH #72) */
+  const grant = await owner.act("reviewgrant", { body: { draft, recipient: "A neighbour", until: new Date(Date.now() + 60 * 86_400_000).toISOString().replace(/\.\d{3}Z$/, "Z") } });
   const viaSecret = await w.door({ url: `/api/?${new URLSearchParams({ op: "reviewcopy", draft })}`, init: { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ secret: grant.secret }) } }, null);
   assert.equal(resultOf(viaSecret).ok, true, JSON.stringify(viaSecret.json).slice(0, 400));
 });

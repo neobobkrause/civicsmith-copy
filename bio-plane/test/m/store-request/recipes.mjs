@@ -361,7 +361,8 @@ export async function draftOnly(world, as, { project: filed = null, days = 60, c
   const projectId = filed ?? await project(world, as, `Draft only ${n}`);
   const found = await finding(world, as, projectId, { title: `A finding awaiting its edition ${n}` });
   const draft = (await as.act("casedraft", { body: { project: projectId, newCase: true, targets: [found.id] } })).draftId;
-  const until = new Date(world.now() + days * 86_400_000).toISOString().replace(/\.\d{3}Z$/, "Z");
+  /* the end date from the clock review reads: the real one (store-assembly hands review no world clock; ARCH #72) */
+  const until = new Date(Date.now() + days * 86_400_000).toISOString().replace(/\.\d{3}Z$/, "Z");
   const grant = await as.act("reviewgrant", { body: { draft, recipient: "A reader", until } });
   let said = null;
   if (comment) said = resultOf(await world.door({ url: `/api/?${new URLSearchParams({ op: "reviewcomment", draft })}`, init: { method: "POST", headers: { "content-type": "application/json" },
