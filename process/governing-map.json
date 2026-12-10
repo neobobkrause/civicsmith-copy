@@ -1307,9 +1307,9 @@
       "path": "process/decisions/owner.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 2889,
+      "bytes": 2998,
       "header": null,
-      "lines": 31,
+      "lines": 32,
       "last_section": null,
       "homes": [
         {
@@ -1451,6 +1451,11 @@
           "subject": "Model and effort — owner/model-and-effort.md",
           "line": 31,
           "key": "process/decisions/owner.md§model and effort owner model and effort md"
+        },
+        {
+          "subject": "Plane and journey-check wait for the test move",
+          "line": 32,
+          "key": "process/decisions/owner.md§plane and journey check wait for the test"
         }
       ]
     },
@@ -1691,6 +1696,22 @@
           "subject": "Notice-only follow-up checks",
           "line": 1,
           "key": "Notice-only follow-up checks"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/owner/plane-and-journey-check-wait-for-the-test-move.md",
+      "group": "record-owner",
+      "kind": "subject",
+      "bytes": 1447,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "Plane and journey-check wait for the test move",
+          "line": 1,
+          "key": "Plane and journey-check wait for the test move"
         }
       ]
     },
