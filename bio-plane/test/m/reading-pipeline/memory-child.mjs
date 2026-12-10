@@ -2,7 +2,8 @@
  * Run by memory.test.mjs as `node [--expose-gc --max-old-space-size=N --max-semi-space-size=2] memory-child.mjs <idle|measure|digest> <file|synth>`.
  *   idle:    the heap this process holds before any reading (modules loaded, doctypes registered as the plane does), collected.
  *   measure: baseline after a collection with the capture stored, then `read` with the peak of heap + array buffers polled
- *            while it runs; prints {baseMB, peakMB, ms, units, pages}. A reading that outgrows the heap limit dies, and so does this.
+ *            while it runs, each sample taken straight after a collection so that it counts what the reading holds (R36) and
+ *            no garbage not yet collected; prints {baseMB, peakMB, ms, units, pages}. A reading that outgrows the heap limit dies, and so does this.
  *   digest:  the whole answer of `read` (reading, units, bound figures) as a SHA-256, with no limit set. */
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
@@ -41,11 +42,13 @@ if (mode === "idle") {
   gc();
   const base = used();
   let peak = 0;
-  const timer = setInterval(() => { const v = used() - base; if (v > peak) peak = v; }, 2);
+  /* a collection only lowers the figure, so a sample at or under the peak already held needs none: the peak is that of a collection before every sample */
+  const timer = setInterval(() => { if (used() - base <= peak) return; gc(); const v = used() - base; if (v > peak) peak = v; }, 2);
   const t0 = performance.now();
   const made = await world.read(document);
   const ms = performance.now() - t0;
   clearInterval(timer);
+  gc();
   peak = Math.max(peak, used() - base);
   if (mode === "measure")
     console.log(JSON.stringify({ baseMB: base / 1048576, peakMB: peak / 1048576, bytesMB: size / 1048576, ms, units: (made.text_units || []).length,
