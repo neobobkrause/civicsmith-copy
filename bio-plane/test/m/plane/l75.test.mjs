@@ -21,24 +21,52 @@ const mf = new Miniflare({
   durableObjectsPersist: mkdtempSync(join(tmpdir(), "plane-l75-")),
 });
 after(() => mf.dispose());
-const stub = async () => { const ns = await mf.getDurableObjectNamespace("STORE"); return ns.get(ns.idFromName("bio")); };
+/** A member read off a value as the language reads it: of undefined or null it throws a `TypeError`, as reading a member
+ *  of either did; of any other value it is that member, or undefined. @param {unknown} v @param {...string} path @returns {unknown} */
+const at = (v, ...path) => {
+  let x = v;
+  for (const k of path) {
+    if (x === undefined || x === null) throw new TypeError(`Cannot read properties of ${x} (reading '${k}')`);
+    x = /** @type {{readonly [member: string]: unknown}} the plane's own door's and its own entry's answers, read by member (R2) */ (x)[k];
+  }
+  return x;
+};
+/** A list a value holds, its elements read member by member. @typedef {readonly unknown[]} Listed */
+/** @param {unknown} v @returns {v is Listed} */
+const isList = (v) => Array.isArray(v);
+/** A list the code below calls `map` on; anything else throws a `TypeError`, as calling it did.
+ *  @param {unknown} v @param {string} what @returns {Listed} */
+const list = (v, what) => { if (!isList(v)) throw new TypeError(`${what}.map is not a function`); return v; };
+/** A real pause of `ms` milliseconds. @param {number} ms @returns {Promise<void>} */
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+/** A stub's answer, read as the members used. @typedef {{status: number, text(): Promise<string>, json(): Promise<unknown>}} StubAnswer */
+/** @typedef {{fetch(url: string, init?: {method: string, body: string}): Promise<StubAnswer>}} Stub */
+/** @typedef {{idFromName(name: string): unknown, get(id: unknown): Stub}} Namespace */
+/** @param {unknown} v @returns {v is Namespace} */
+const isNamespace = (v) => v !== null && typeof v === "object" && "get" in v && typeof v.get === "function" && "idFromName" in v && typeof v.idFromName === "function";
+/** Miniflare's namespace, read as the few members used; anything else throws the `TypeError` calling its `idFromName` threw.
+ *  @param {unknown} v @param {string} what @returns {Namespace} */
+const namespace = (v, what) => { if (!isNamespace(v)) throw new TypeError(`${what}.idFromName is not a function`); return v; };
+const stub = async () => { const ns = namespace(await mf.getDurableObjectNamespace("STORE"), "ns"); return ns.get(ns.idFromName("bio")); };
+/** @param {string} path @param {{method: string, body: string}} [init] @returns {Promise<unknown>} the entry's answer */
 const ask = async (path, init) => { const r = await (await stub()).fetch(`http://do/l75/${path}`, init); const t = await r.text(); assert.equal(r.status, 200, t); return JSON.parse(t); };
 
 test("R75 R4 (C5c) L: on workerd a 40 MiB capture left pending is made whole by the object's own alarm inside a minute, over R2's multipart upload, with no request after the keep; its reading is asked for once", { timeout: 120_000 }, async () => {
   const held = await ask("hold?n=3&mib=40");
-  assert.equal(held.parts.length, 3);
-  assert.equal((await ask(`state?sha=${held.sha}`)).whole, false, "the whole is not held before");
-  const filed = await ask("keep", { method: "POST", body: JSON.stringify({ sha: held.sha, parts: held.parts }) });
-  assert.deepEqual(filed.filed, { ok: true });
+  assert.equal(at(held, "parts", "length"), 3);
+  assert.equal(at(await ask(`state?sha=${at(held, "sha")}`), "whole"), false, "the whole is not held before");
+  const filed = await ask("keep", { method: "POST", body: JSON.stringify({ sha: at(held, "sha"), parts: at(held, "parts") }) });
+  assert.deepEqual(at(filed, "filed"), { ok: true });
   /* no request after the keep: the object's own alarm does the work (it fires at once when its instant is already due) */
-  let s = await ask(`state?sha=${held.sha}`);
-  while (s.pending.length > 0 && Date.now() - filed.at < 60_000) { await new Promise((r) => setTimeout(r, 100)); s = await ask(`state?sha=${held.sha}`); }
-  const took = Date.now() - filed.at;
-  const asked = s.readHeld.length ? s.readHeld[0].at - filed.at : null;
+  /* (`>`, `<` and `-` against a number read the entry's figures as Number does) */
+  let s = await ask(`state?sha=${at(held, "sha")}`);
+  while (Number(at(s, "pending", "length")) > 0 && Date.now() - Number(at(filed, "at")) < 60_000) { await pause(100); s = await ask(`state?sha=${at(held, "sha")}`); }
+  const took = Date.now() - Number(at(filed, "at"));
+  const asked = at(s, "readHeld", "length") ? Number(at(s, "readHeld", "0", "at")) - Number(at(filed, "at")) : null;
   console.log(`# L75: 40 MiB in 3 parts: the alarm finished the keep (R2 multipart) and removed the entry within ${took} ms of the registration; readHeld asked ${asked} ms after it`);
-  assert.equal(s.pending.length, 0, `the entry is removed once its work has ended (${took} ms)`);
-  assert.equal(s.whole, true, "the whole is held");
-  assert.deepEqual(s.readHeld.map((c) => c.sha), [held.sha], "readHeld asked once");
+  assert.equal(at(s, "pending", "length"), 0, `the entry is removed once its work has ended (${took} ms)`);
+  assert.equal(at(s, "whole"), true, "the whole is held");
+  assert.deepEqual(list(at(s, "readHeld"), "s.readHeld").map((c) => at(c, "sha")), [at(held, "sha")], "readHeld asked once");
   assert.ok(took < 60_000, `within a minute (${took} ms)`);
   assert.ok(asked !== null && asked >= 0, "the object asked for the reading itself, after the registration");
 });
@@ -46,17 +74,18 @@ test("R75 R4 (C5c) L: on workerd a 40 MiB capture left pending is made whole by 
 test("R75 R73 (C5a) L: on workerd the stage record is written to the object's storage and read from it; a running stage is named; another trace has none", async () => {
   await ask("stages?trace=T-l75");
   const a = await (await (await stub()).fetch("http://do/acquiretimings?trace=T-l75")).json();
-  assert.equal(a.ok, true);
-  assert.equal(a.result.stageTimes.running, "read");
-  assert.equal((await (await (await stub()).fetch("http://do/acquiretimings?trace=T-none")).json()).result.stageTimes, null);
+  assert.equal(at(a, "ok"), true);
+  assert.equal(at(a, "result", "stageTimes", "running"), "read");
+  assert.equal(at(await (await (await stub()).fetch("http://do/acquiretimings?trace=T-none")).json(), "result", "stageTimes"), null);
 });
 
 test("R77 L: on workerd the ledger of the earlier shape is carried over by `ALTER TABLE ... RENAME` and copy, re-armed, twice over changing nothing, and the new kinds register with their detail", async () => {
   const r = await ask("migrate-old");
-  assert.equal(r.rows.length, 1);
-  assert.deepEqual([r.rows[0].kind, r.rows[0].attempts, r.rows[0].final_why, r.rows[0].detail], ["reading", 0, null, "{}"]);
-  assert.ok(r.rows[0].due_at < Date.now() + 1000, "due now");
-  assert.equal(r.old, 0);
-  assert.deepEqual(r.owed, { ok: true });
-  assert.deepEqual(r.list.map((e) => [e.kind, e.state, e.detail]), [["reading", "owed", {}], ["ocr", "owed", { next_page: 25 }]]);
+  assert.equal(at(r, "rows", "length"), 1);
+  assert.deepEqual([at(r, "rows", "0", "kind"), at(r, "rows", "0", "attempts"), at(r, "rows", "0", "final_why"), at(r, "rows", "0", "detail")], ["reading", 0, null, "{}"]);
+  assert.ok(Number(at(r, "rows", "0", "due_at")) < Date.now() + 1000, "due now");   /* `<` against a number reads it as Number does */
+  assert.equal(at(r, "old"), 0);
+  assert.deepEqual(at(r, "owed"), { ok: true });
+  assert.deepEqual(list(at(r, "list"), "r.list").map((e) => [at(e, "kind"), at(e, "state"), at(e, "detail")]), [["reading", "owed", {}], ["ocr", "owed", { next_page: 25 }]]);
+
 });

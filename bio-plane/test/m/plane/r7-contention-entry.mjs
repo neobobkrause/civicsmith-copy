@@ -11,35 +11,73 @@ import { promotionOf } from "../../../src/promotion/index.mjs";
 import { extractionOf } from "../../../src/extraction/index.mjs";
 import { MEASURED_CSV_TEXT_BOUND_BYTES } from "../../../src/csv-reader/index.mjs";
 export { default } from "../../../src/plane/index.mjs";
+/** @import { ReadHeldCall, Fields } from "../../../src/extraction/index.mjs" */
 
+/** A member read off a value as the language reads it: of undefined or null it throws a `TypeError`, as reading a member
+ *  of either did; of any other value it is that member, or undefined. @param {unknown} v @param {...string} path @returns {unknown} */
+const at = (v, ...path) => {
+  let x = v;
+  for (const k of path) {
+    if (x === undefined || x === null) throw new TypeError(`Cannot read properties of ${x} (reading '${k}')`);
+    x = /** @type {{readonly [member: string]: unknown}} the bindings the reading owner is handed, read by member */ (x)[k];
+  }
+  return x;
+};
+/** A value the code below reads or destructures: null or absent, it throws the `TypeError` doing so threw.
+ *  @template T @param {T | null | undefined} v @param {string} what @returns {T} */
+const present = (v, what) => { if (v === undefined || v === null) throw new TypeError(`Cannot read properties of ${v} (${what})`); return v; };
+/** A service binding, read as the member used. @typedef {{fetch(url: string): Promise<{text(): Promise<string>}>}} ServiceBinding */
+/** @param {unknown} v @returns {v is ServiceBinding} */
+const isServiceBinding = (v) => v !== null && typeof v === "object" && "fetch" in v && typeof v.fetch === "function";
+/** The OCR member's binding: anything without a `fetch` throws the `TypeError` calling none threw.
+ *  @param {unknown} v @returns {ServiceBinding} */
+const serviceBinding = (v) => { if (!isServiceBinding(v)) throw new TypeError("env.OCR_WORKER.fetch is not a function"); return v; };
+
+/** A text the code hashes: record-core answers a counted prefix's id as a text (only an opaque prefix's can be its
+ *  exhaustion refusal); anything else throws the `TypeError` hashing it threw. @param {unknown} v @param {string} what @returns {string} */
+const text = (v, what) => { if (typeof v !== "string") throw new TypeError(`The "${what}" argument must be of type string`); return v; };
+/** @param {unknown} v @param {number} [status] */
 const json = (v, status = 200) => new Response(JSON.stringify(v), { status, headers: { "content-type": "application/json" } });
+/** @param {string | Uint8Array} b */
 const hex = (b) => createHash("sha256").update(b).digest("hex");
+/** @param {string} t */
 const len = (t) => new TextEncoder().encode(t).length;
 
 /* the bytes of each case (the shapes the walker's complaint and the earlier rounds' probes use) */
+/** @param {number} total @returns {Uint8Array} */
 function csv(total) {
-  const out = [Buffer.from("id,name,amount,note\n")]; let n = 20, i = 0, buf = [];
+  const out = [Buffer.from("id,name,amount,note\n")]; let n = 20, i = 0;
+  /** @type {string[]} */
+  let buf = [];
   for (; n < total; i++) { const r = `${i},"name ${i}",${(i * 37) % 9973}.${i % 100},"council note ${i} budget line"\n`; buf.push(r); n += r.length; if (buf.length === 2000) { out.push(Buffer.from(buf.join(""))); buf = []; } }
   buf.push(`LASTROWMARK,"last name",1.00,"the final row of the sheet"\n`); out.push(Buffer.from(buf.join("")));
   return new Uint8Array(Buffer.concat(out));
 }
-const CASES = {
-  csvmax: () => ({ bytes: csv(MEASURED_CSV_TEXT_BOUND_BYTES - 8192), file: "table.csv", type: "text/csv", format: "csv" }),
-  csv2: () => ({ bytes: csv(2 * 1048576), file: "small.csv", type: "text/csv", format: "csv" }),
-  csv12: () => ({ bytes: csv(12 * 1048576), file: "table.csv", type: "text/csv", format: "csv" }),
+/** One case's file: its bytes (a PDF's, the request's: none for a request without a body), name, type and format.
+ *  @typedef {{bytes: Uint8Array | null, file: string, type: string, format: string}} Case */
+/** Each case by its name, as the seed step reads `case=` (a Map: the name is the request's). @type {Map<string | null, (bytes: Uint8Array | null) => Case>} */
+const CASES = new Map([
+  ["csvmax", () => ({ bytes: csv(MEASURED_CSV_TEXT_BOUND_BYTES - 8192), file: "table.csv", type: "text/csv", format: "csv" })],
+  ["csv2", () => ({ bytes: csv(2 * 1048576), file: "small.csv", type: "text/csv", format: "csv" })],
+  ["csv12", () => ({ bytes: csv(12 * 1048576), file: "table.csv", type: "text/csv", format: "csv" })],
   /* a PDF is made by the test (`synthPdf` draws random padding, which workerd's getRandomValues bounds to 64 KiB) and handed in as the request's body */
-  pdf21: (bytes) => ({ bytes, file: "big.pdf", type: "application/pdf", format: "pdf" }),
-};
+  ["pdf21", (/** @type {Uint8Array | null} */ bytes) => ({ bytes, file: "big.pdf", type: "application/pdf", format: "pdf" })],
+]);
+/** The case a name names: none throws the `TypeError` calling none threw. @param {string | null} name */
+const caseOf = (name) => { const f = CASES.get(name); if (f === undefined) throw new TypeError(`CASES[${name}] is not a function`); return f; };
 
 export class Contended extends Store {
+  /** @type {((opts?: ReadHeldCall) => Promise<Fields>) | null} the real reading owner, while a double stands in */
   #real = null;
+  /** @param {Request} req @returns {Promise<Response>} */
   async fetch(req) {
     const url = new URL(req.url);
     if (!url.pathname.startsWith("/r7/")) return super.fetch(req);
-    const ctx = this.ctx, step = url.pathname.slice(4), q = (k) => url.searchParams.get(k);
+    const ctx = this.ctx, step = url.pathname.slice(4), q = (/** @type {string} */ k) => url.searchParams.get(k);
     if (step === "seed") {
-      const c = CASES[q("case")](req.method === "POST" ? new Uint8Array(await req.arrayBuffer()) : null);
-      const sha = hex(c.bytes), bytes = c.bytes.length;
+      const c = caseOf(q("case"))(req.method === "POST" ? new Uint8Array(await req.arrayBuffer()) : null);
+      const held = present(c.bytes, "c.bytes");
+      const sha = hex(held), bytes = held.length;
       await this.env.CAPTURES.put(`bio/captures/${sha}`, c.bytes);
       const now = "2026-10-22T00:00:00Z", title = c.file;
       const document = { file: c.file, locator: "https://example.org/" + c.file, retrieved: now, profile: { format: { format: c.format, confidence: "certain", signals: [] } },
@@ -51,7 +89,7 @@ export class Contended extends Store {
         "criticality: supporting", "source_status: unchanged", "content_hash: sha256:" + hex(title), "source:", "  locator: " + JSON.stringify(document.locator), "  authority: member-entered", "  retrieved: " + now,
         "monitoring:", "  enabled: false", "  frequency: none", "---", "", "## Summary", "", title, "", "## Provenance Notes", "", "## Session Log", "", "## Review Notes", ""].join("\n");
       const prov = JSON.stringify({ documents: [document] }, null, 1), dataset = JSON.stringify({ documents: [{ bytes, locator: document.locator, sha256: sha }] });
-      const pr = promotionOf(ctx).promote({ bundleId: id, base: null, snapKey: "20261022T000000_" + hex(id).slice(0, 8),
+      const pr = promotionOf(ctx).promote({ bundleId: id, base: null, snapKey: "20261022T000000_" + hex(text(id, "id")).slice(0, 8),
         meta: { object_type: "information", title, current_state: "collected", created: now, last_updated: now },
         files: [{ path: "bundle.md", text: md, bytes: len(md), sha256: hex(md) }, { path: "data/provenance.json", text: prov, bytes: len(prov), sha256: hex(prov) },
                 { path: "data/dataset.json", text: dataset, bytes: len(dataset), sha256: hex(dataset) }, { path: document.file, blobSha: sha, sha256: sha, bytes }],
@@ -64,14 +102,15 @@ export class Contended extends Store {
       let n = 0;
       this.#real ??= extractionOf(ctx).readHeld;
       // fixtures-own: synthetic the control's reading owner answers at once (five pieces, then read) so that what is measured is the plane's own consumer and the alarm; the content of the answers is not asserted
-      extractionOf(ctx).readHeld = async () => (++n < 6 ? { ok: true, more: true, read: true, detail: { piece: n } } : { ok: true, read: true });
+      extractionOf(ctx).readHeld = async () => { if (++n < 6) return { ok: true, more: true, read: true, detail: { piece: n } }; return { ok: true, read: true }; };
       return json({ stubbed: true });
     }
     if (step === "ocr") {
       /* an `ocr` row whose owner awaits the OCR member (a service binding): what R91's `wait_ms` meters on the real binding */
       this.#real ??= extractionOf(ctx).readHeld;
       // fixtures-own: synthetic the owner of an `ocr` row awaits the OCR member's real binding for one page: what is metered is the ledger's `wait_ms` on that binding, not what the reader answers
-      extractionOf(ctx).readHeld = async ({ env }) => { const r = await env.OCR_WORKER.fetch("http://ocr/page/1"); await r.text(); return { ok: true, read: true }; };
+      extractionOf(ctx).readHeld = async (opts) => { const { env } = present(opts, "the read's call"); const r = await serviceBinding(at(env, "OCR_WORKER")).fetch("http://ocr/page/1"); await r.text(); return { ok: true, read: true }; };
+
       await pendingOf(ctx).owe({ kind: "ocr", sha: q("sha") });
       return json({ at: Date.now() });
     }
