@@ -27,8 +27,8 @@ const day = (iso) => String(iso).slice(0, 10);
 const ahead = (w, n) => new Date(Math.max(Date.now(), w.now()) + n * 86_400_000).toISOString().replace(/\.\d{3}Z$/, "Z");
 
 /** A team: its founder, `rosa` (an administrator), `mai` (may start projects), named, by the real acts. `now: Date.now()` so the world's clock is the page's. */
-async function team({ name = "Lakeshore Tenants", env = {}, ago = 0 } = {}) {
-  const w = await storeWorld({ now: Date.now() - ago, env });
+async function team({ name = "Lakeshore Tenants", env = {}, ago = 0, now = Date.now() - ago } = {}) {
+  const w = await storeWorld({ now, env });
   const rosa = await w.signIn("rosa", { admin: true });
   const mai = await w.signIn("mai", { capabilities: ["contribute", "create_projects"] });
   if (name) await rosa.act("groupnameset", { body: { name } });
@@ -724,14 +724,18 @@ async function cases(w, as, project) {
  *  by failed sign-ins in an hour that is past, and two cases published with drafts shared for review (`cases`). Answers the administrator's fresh session (an hour on,
  *  the earlier ones have locked), the documents held before the cases (`held`) and `cases`' answer (`published`). */
 async function stretch() {
-  const { w, rosa, mai } = await team({ ago: 2 * 3_600_000 });   // two hours back: the sign-ins fail then, and the clock is brought up to the page's after them
+  const hour = 3_600_000;
+  // the world starts at the top of the hour four hours back (behind the wall's, as a record's stamps need): the sign-ins fail in the world's clock
+  // an hour or more before the last whole hour of any period read once it is brought up, so the hour they fail in is fixed by the test's own
+  // clock and never by the time of day it runs at
+  const { w, rosa, mai } = await team({ now: (Math.floor(Date.now() / hour) - 4) * hour });
   const founder = await w.signIn("founder");
   const dev = await w.signIn("dev");
   const coliseum = await projectWith(w, rosa, "The Coliseum lease", 0);
   await projectWith(w, rosa, "Pothole repairs", 0);
   for (const name of ["Lease", "Minutes", "Budget"]) await w.recipes.hold(rosa, name, `${name} of the Coliseum.`, coliseum);
   const held = (await rosa.read("browse", { query: { kinds: "document", limit: "1" } })).total;
-  const published = await cases(w, rosa, coliseum);   // (the world's clock is still two hours behind the wall's, as a record's stamps need: made before it is brought up)
+  const published = await cases(w, rosa, coliseum);   // (the world's clock is still hours behind the wall's, as a record's stamps need: made before it is brought up)
   for (const label of ["Jo Adams", "Mia Chen", "Sam Ortiz"]) await rosa.act("entitycreate", { body: { kind: "person", label, note: `${label} is named in the lease.` } });
   const id = (await rosa.read("allocid", { query: { prefix: "ACT", year: instant(w).slice(0, 4) } })).id, at = instant(w);
   const clock = [["a", "2026-10-23", "group"], ["b", "2026-10-14", "body"], ["c", "2026-10-20", "body"]];
@@ -747,7 +751,7 @@ async function stretch() {
   await founder.act("memberset", { body: { memberId: "dev", status: "revoked" } });
   for (let i = 0; i < 12; i++)
     await w.door({ url: "/api/?op=login", init: { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ handle: "mai", password: "not-her-password", device: "own" }) } });
-  w.tick(Math.max(0, Date.now() - w.now()));   // the failed sign-ins are in an hour that is past: the level is Raised, not High (a spike going on)
+  w.tick(Math.max(0, Date.now() - w.now()));   // the failed sign-ins are in an hour that is past and not the last whole one: the level is Raised, not High (a spike going on)
   return { w, rosa: await w.signIn("rosa"), mai: await w.signIn("mai"), coliseum, held, published };
 }
 
@@ -776,7 +780,7 @@ test("R64: a home whose fixtures answer each read draws each reading with the re
   assert.ok(members.includes(person("rosa", "CPA", "confirmed")) && members.includes(person("mai", "reporter", "declared")));
   assert.ok(!members.includes("nurse"), "control: a member no longer active has no expertise on hand");
   const adm = area("administration");
-  const level = (await rosa.read("securitymap", { query: { from: new Date(Date.now() - 86400000).toISOString(), to: new Date().toISOString() } })).level;
+  const level = (await rosa.read("securitymap", { query: { from: new Date(w.now() - 86400000).toISOString(), to: new Date(w.now()).toISOString() } })).level;
   assert.equal(level, "Raised", "the failed sign-ins of an hour past raise the level");
   assert.ok(adm.includes(`${word("screen.home.rd.level.raised")} ${word("screen.home.rd.security")}`), "security level, over the last 24 hours");
   const q = p.byOp("securitymap")[0].query;
