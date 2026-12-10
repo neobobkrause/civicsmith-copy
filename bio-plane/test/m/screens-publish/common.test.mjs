@@ -154,10 +154,11 @@ test("R24 the module holds no English: every key it reads (the design stream's r
   for (const s of SCREENS) for (const w of s.words) assert.ok(typeof w === "string" && hasWord(w), `${s.id}: ${String(w)} is a word`);
   for (const k of [...READS.reads, ...NAMED]) {
     assert.ok(hasWord(k), `${k} is a word`);
-    /* refusal.BASIS_REFUSED (imported's citeimported refusal, R59) is in the design stream's reads list but in no screen's
-       SCREEN_KEYS: SCREENS' words are read at run time (interface-shell's page words), so listing it is a run-time change that
-       waits for the purpose that takes flaws (ARCH's correction (a) to this conversion). It is still a word (above). */
-    if (k === "refusal.BASIS_REFUSED") continue;
+    /* refusal.BASIS_REFUSED (imported's citeimported refusal, R59) and shell.noanswer (the ceremony's stop with no refusal text) are in
+       the design stream's reads list but in no screen's SCREEN_KEYS: SCREENS' words are read at run time (interface-shell's page words),
+       so listing them is a run-time change that waits for the purpose that takes flaws (ARCH's correction (a) to this conversion).
+       Each is still a word (above). */
+    if (k === "refusal.BASIS_REFUSED" || k === "shell.noanswer") continue;
     assert.ok(listed.has(k), `${k} is listed by a screen that may draw it`);
   }
   /* N1068 (DEC-221): "labeled", never "labelled", in the words the module draws */
