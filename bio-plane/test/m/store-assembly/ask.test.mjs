@@ -23,6 +23,10 @@ const at = (v, ...path) => {
   for (const k of path) cur = isAnswer(cur) ? cur[k] : undefined;
   return cur;
 };
+/* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
+   file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). */
+/** @param v */
+const unstated = (v) => v;
 /** A list, its items still to be read as `unknown`. @typedef {readonly unknown[]} List */
 /** @param {unknown} v @returns {v is List} */
 const isList = (v) => Array.isArray(v);
@@ -169,8 +173,9 @@ test("B7 (K1690, K2162; N765: instance-setup R55, credentials R35, R51): while t
 test("B2 (control-plane R53; F1, admission R20): the door's arm asks the bio object only for a member's own session or a presented grant's member, reading the credential from the Authorization header, else the body's token, else (T35 only) the query; any other caller is refused", async () => {
   /** @type {Array<[unknown, unknown]>} */
   const seen = [];
-  const env = { STORE: { idFromName: (/** @type {string} */ n) => n,
-    get: (/** @type {unknown} */ id) => ({ ask: async (/** @type {unknown} */ a) => { seen.push([id, a]); return new Response("{}"); } }) } };
+  /* the door's STORE stand-in answers `ask` alone, not the whole `bio` stub (`draft`, `fetch`), so it is handed unstated */
+  const env = unstated({ STORE: { idFromName: (/** @type {string} */ n) => n,
+    get: (/** @type {unknown} */ id) => ({ ask: async (/** @type {unknown} */ a) => { seen.push([id, a]); return new Response("{}"); } }) } });
   const OTHER = "o".repeat(64);
   /** @param {{readonly [name: string]: string}} [headers] @param {{readonly [field: string]: unknown}} [extra] */
   const req = (headers = {}, extra = {}) => new Request("http://plane/ask", { method: "POST", headers,

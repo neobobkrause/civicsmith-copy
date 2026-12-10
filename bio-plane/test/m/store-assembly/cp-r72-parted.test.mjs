@@ -10,6 +10,7 @@ import { store } from "./fixture.mjs";
 import { pendingOf } from "../../../src/store-assembly/pending.mjs";
 import { ownerOps } from "../../../src/store-assembly/owner-ops.mjs";
 import { PARTED_PART_BYTES } from "../../../src/capture/index.mjs";
+/** @import { OwnerGetters } from "../../../src/store-assembly/owner-ops.mjs" */
 
 const MiB = 1024 * 1024;
 const OVER = 104857601;
@@ -26,6 +27,10 @@ const at = (v, ...path) => {
   for (const k of path) cur = isAnswer(cur) ? cur[k] : undefined;
   return cur;
 };
+/* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
+   file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). */
+/** @param v */
+const unstated = (v) => v;
 /** A request's address parameters, as the door sets them (an absent one left off).
  *  @typedef {{readonly [key: string]: unknown}} Query */
 /** An upload of the stand-in's multipart store: its key, its parts by number, and its state.
@@ -76,10 +81,11 @@ const setup = async () => {
     try { return real(() => x.ctx.storage.transactionSync(() => { const out = fn(); if (out && typeof out === "object" && at(out, "ok") === false) throw Object.assign(new Error("refused"), { refused: out }); return out; })); }
     catch (e) { const refused = e instanceof Error ? at(e, "refused") : undefined; if (refused) return refused; throw e; }
   };
-  return { ...w, b, j, of: { capture: () => w.c } };
+  /* the owner map's getters, capture's alone: no whole `OwnerGetters`, so handed unstated */
+  return { ...w, b, j, of: unstated({ capture: () => w.c }) };
 };
 /** The arm `op` of the owner map over `w`'s capture, run; its answer read member by member.
- *  @param {{readonly of: object}} w @param {string} op @param {Query} query @param {unknown} body @returns {unknown} */
+ *  @param {{readonly of: OwnerGetters}} w @param {string} op @param {Query} query @param {unknown} body @returns {unknown} */
 const arm = (w, op, query, body) => {
   const f = new Map(Object.entries(ownerOps(w.of, url(op, query), body))).get(op);
   assert.ok(f, `the owner map holds ${op}`);
@@ -110,7 +116,7 @@ test("R87 (the upload's declared length): an upload declaring 104,857,601 bytes 
 test("R87 (the upload's ledger): `uploadCapture` is handed a byte ledger per request, and the declared length arrives as a number only when it is a whole number", () => {
   /** @type {unknown[]} */
   const calls = [];
-  const of = { capture: () => ({ uploadCapture: (/** @type {unknown} */ a) => { calls.push(a); return { ok: true }; } }) };
+  const of = unstated({ capture: () => ({ uploadCapture: (/** @type {unknown} */ a) => { calls.push(a); return { ok: true }; } }) });
   const run = (/** @type {Query} */ query) => ownerOps(of, url("captureupload", query), new ReadableStream()).captureupload();
   run({ by: MEMBER, statement: "s", declared: "104857601" });
   run({ by: MEMBER, statement: "s" });
@@ -204,7 +210,7 @@ test("R87 (parted upload, the arms' hand to capture): each arm passes its fields
   /** @type {Array<[string, unknown]>} */
   const log = [];
   const rec = (/** @type {string} */ m) => (/** @type {unknown} */ a) => { log.push([m, a]); return { ok: true }; };
-  const of = { capture: () => ({ beginPartedUpload: rec("begin"), putUploadPart: rec("part"), completePartedUpload: rec("complete"), abortPartedUpload: rec("abort") }) };
+  const of = unstated({ capture: () => ({ beginPartedUpload: rec("begin"), putUploadPart: rec("part"), completePartedUpload: rec("complete"), abortPartedUpload: rec("abort") }) });
   const stream = new ReadableStream();
   /** @param {string} op @param {Query} query @param {unknown} body */
   const run = (op, query, body) => {
