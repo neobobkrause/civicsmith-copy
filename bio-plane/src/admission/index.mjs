@@ -1482,11 +1482,14 @@ async function liveSessionDigest({ req, env, doAnswer, credential, background })
    written) or `{ source }` (the fingerprint the store answered, for the door's stamps; `null` when it could not be
    read). A window that cannot be read or written ADMITS the request (it fails open, so a fault in it never refuses a
    caller) and is named in the log by its correlation id only. `credential` and `background`, the door's (R27). */
+/** The members of an op's row the door's window reads (R21, R27): only a public op (`classes: null`) is counted, and
+    one stated `mutating: false` by its session. @typedef {{readonly classes: readonly string[] | null, readonly mutating?: boolean}} WindowSpec */
 /**
  * @param {Object} [asked]
  * @param {RequestOrNot} [asked.req]
  * @param {AdmissionEnv | null} [asked.env]
- * @param {OpSpec | null} [asked.spec]
+ * @param {WindowSpec | null} [asked.spec] the op's row as the window reads it: its classes, and whether it writes;
+ *   op-declarations' `OpSpec` is one, and a row that leaves `mutating` out is counted as one that writes
  * @param {DoAnswer | null} [asked.doAnswer]
  * @param {unknown} [asked.now] the instant in milliseconds the window judges at, passed on to the store
  * @param {PresentedCredential | null} [asked.credential]
