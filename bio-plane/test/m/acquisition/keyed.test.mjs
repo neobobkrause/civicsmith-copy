@@ -7,7 +7,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, network, text } from "./fixture.mjs";
-/** @import { KeyedCredentials } from '../../../src/acquisition/keyed.mjs' */
+/** @import { KeyedCredentials } from '../../../src/acquisition/index.mjs' */
 import { word, localize } from "../../../src/setup-words/index.mjs";
 import { keyedFetch, citationLookup, KEYED_SERVICE_HOSTS, CITATION_LOOKUP_URL, CITATION_TEXT_MAX, CITATION_LOOKUP_LABEL,
          civicsmithUserAgent } from "../../../src/acquisition/index.mjs";

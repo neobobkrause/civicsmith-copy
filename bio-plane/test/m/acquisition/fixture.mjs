@@ -21,9 +21,9 @@ import { registeredHomes } from "../provenance/fixtures.mjs";
 /** @import { RecordCore, MultipartUpload, EvidenceBucket } from '../../../src/record-core/index.mjs' */
 /** @import { StoreContext, Membership } from '../../../src/membership/index.mjs' */
 /** @import { CaptureStore, CaptureEnv, CaptureProvenance, Reputation, SessionState, AnswerValue, AcquireBodyIn, AcquireOpts, AcquireAnswer, Answer, Acquisition, FiledLink, Attestation } from '../../../src/acquisition/index.mjs' */
-/** @import { UnpackProvenance, StoredPart } from '../../../src/acquisition/unpack.mjs' */
+/** @import { UnpackProvenance, StoredPart } from '../../../src/acquisition/index.mjs' */
 /** @import { Attestation as AttestationInstance, ProvenanceSeam } from '../../../src/attestation/index.mjs' */
-/** @import { HeldPart } from '../../../src/acquisition/range.mjs' */
+/** @import { HeldPart } from '../../../src/acquisition/index.mjs' */
 /** @import { SiteKnown, SiteObservation } from '../../../src/subresources.mjs' */
 
 /** A value node:sqlite stores or reads back. @typedef {string | number | bigint | Uint8Array | null} SqlCell */
@@ -383,6 +383,16 @@ export const pkcs8 = () => generateKeyPairSync("ed25519").privateKey.export({ ty
  * @property {StoreProvenance | null} provenance
  * @property {FixtureState} state
  * @property {number} staggerMs capture R19's stagger
+ * @property {unknown} [acquisition] a member a test sets on the store (its kind is capture's, `CaptureStore`'s)
+ * @property {unknown} [attestation] a member a test sets on the store (its kind is capture's, `CaptureStore`'s)
+ * @property {unknown} [credentials] a member a test sets on the store (its kind is capture's, `CaptureStore`'s)
+ * @property {unknown} [ownHosts] a member a test sets on the store (its kind is capture's, `CaptureStore`'s)
+ * @property {unknown} [reputation] a member a test sets on the store (its kind is capture's, `CaptureStore`'s)
+ * @property {unknown} [fileScanner] a member a test sets on the store (its kind is capture's, `CaptureStore`'s)
+ * @property {unknown} [registerJob] a member a test sets on the store (its kind is capture's, `CaptureStore`'s)
+ * @property {unknown} [armJobs] a member a test sets on the store (its kind is capture's, `CaptureStore`'s)
+ * @property {unknown} [owedLater] a member a test sets on the store (its kind is capture's, `CaptureStore`'s)
+ * @property {unknown} [keepLater] a member a test sets on the store (its kind is capture's, `CaptureStore`'s)
  * @property {(q: {readonly addressNorm: string, readonly outcome: string, readonly status?: number | null | undefined, readonly at?: string | null | undefined}) => Promise<{ok: true}>} recordSourceOutcome
  * @property {(q: {readonly addressNorm: string}) => FixtureReachability} sourceReachability
  * @property {(s: FixtureSessionSave) => {session: string, saved: true, ticks: number}} saveCaptureSession

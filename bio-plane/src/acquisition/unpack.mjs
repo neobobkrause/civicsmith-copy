@@ -30,159 +30,9 @@ import { word, localize } from "../setup-words/index.mjs";
 /** @import { Membership, StoreContext, SqlHandle, RecordServices } from '../membership/index.mjs' */
 /** @import { NotAnAdmin } from '../member-roster/index.mjs' */
 /** @import { Refusal } from '../record-core/index.mjs' */
-/** @import { ProfileViewOf, CaptureProfile, AnswerRecord } from './index.mjs' */
+/** @import { ProfileViewOf, CaptureProfile, AnswerRecord, AdminCheck, AcquisitionDeps } from './index.mjs' */
+/** @import { StoredPart, RangeAsk, HeldObject, PartsMade, UnpackEvidence, ThroughStore, PartsSource, StoredFile, EntryRow, HeaderRow, StoredRow, AcquisitionHost, CaptureHome, NamedParts, CaptureGrade, ArchiveReceipt, UnpackProvenance, OwedUnpack, UnpackStore, UnpackInternal, RowExtra, Rowed, RowRefusal, AcquisitionTable, AcquisitionParts, OpenFacts, Settlement, NotArchiveDecision, ArchiveMembership, CoArchiveState, Done, TransactRefusal, StoredCoArchive, UnpackArgs, UnpackMode, HeldParts, ArchiveDocument, UnpackOut, UnpackContext, UnpackAnswer, ProvenanceFile, ListedEntry, HeldBefore, EntryReading, EntryFacts, ScreenEntry, ArchiveListArgs, ArchiveListAnswer } from './index.mjs' */
 
-/**
- * A part of a stored file: its digest and its size (R38, R10's form).
- * @typedef {{readonly sha256: string, readonly bytes: number}} StoredPart
- */
-/** A range read the store is asked for (record-core R88). @typedef {{readonly range?: {readonly offset: number, readonly length: number} | null | undefined}} RangeAsk */
-/** An object the evidence store holds, as this file reads it. @typedef {{readonly arrayBuffer: () => Promise<ArrayBuffer>, readonly checksums?: unknown}} HeldObject */
-/** What the store answers when asked to make a whole from its parts (record-core R121). @typedef {{ok: true, size: number} | {ok: true, already: true} | Refusal} PartsMade */
-/**
- * The evidence store as this file asks it (record-core R38, R87, R88): `putFromParts` only where the store offers it.
- * @typedef {Object} UnpackEvidence
- * @property {(key: unknown) => Promise<unknown>} head
- * @property {(key: unknown, options?: RangeAsk | null) => Promise<HeldObject | null>} get
- * @property {(key: unknown, bytes: EvidenceBytes, options?: unknown) => Promise<unknown>} put
- * @property {((key: unknown, partDigests: unknown) => Promise<PartsMade>) | undefined} [putFromParts]
- */
-/**
- * What `readThrough` answers: the store's `head`, `get`, `put` and, where it offers one, `putFromParts`.
- * @typedef {Object} ThroughStore
- * @property {(key: unknown) => Promise<unknown>} head
- * @property {(key: unknown, options?: RangeAsk | null) => Promise<HeldObject | null>} get
- * @property {(key: unknown, bytes: EvidenceBytes, options?: unknown) => Promise<unknown>} put
- * @property {(key: unknown, partDigests: unknown) => Promise<PartsMade>} [putFromParts]
- */
-/**
- * The stored bytes as one range source (ooxml R27, R29).
- * @typedef {Object} PartsSource
- * @property {number} size
- * @property {(offset: number, length: number) => Promise<Uint8Array>} read
- */
-/** A file stored in parts (R38): its digest, its size and its parts. @typedef {{sha256: string, bytes: number, parts: StoredPart[]}} StoredFile */
-/**
- * A row of `archive_entries` for an entry of a listing (idx 0 up), as `SELECT *` reads it back (R38): this module's own table.
- * @typedef {Object} EntryRow
- * @property {string} archive_sha
- * @property {number} idx
- * @property {string | null} name
- * @property {string} name_raw
- * @property {string} name_encoding
- * @property {number} name_shared
- * @property {number} path_unsafe 1 or 0
- * @property {string} kind
- * @property {string | null} dos_time
- * @property {number} uncompressed
- * @property {string | null} verdict
- * @property {string} state
- * @property {string | null} code
- * @property {string | null} detail
- * @property {string | null} limit_name
- * @property {string | null} sha256
- * @property {string | null} target
- * @property {string | null} at
- * @property {number | null} offers
- */
-/**
- * The archive's own row of `archive_entries` (idx -1), as `SELECT *` reads it back (R38, R40): this module's own table.
- * @typedef {Object} HeaderRow
- * @property {string} archive_sha
- * @property {string} state
- * @property {string} at
- * @property {number} depth the outermost archive at 1
- * @property {string} root_sha
- * @property {string | null} address
- * @property {string | null} address_norm
- * @property {string} origin JSON
- * @property {string} parts JSON, the archive's parts
- * @property {number} entries
- * @property {number | null} declared_total
- * @property {number} bytes
- * @property {number} tree_entries
- * @property {number} tree_bytes
- */
-/** A row as the storage answers it, before it is read. @typedef {{readonly [column: string]: unknown}} StoredRow */
-/** The storage whose SQL holds this module's tables. @typedef {{sql: SqlHandle}} AcquisitionStorage */
-/** A host's storage, or the storage itself (membership's form of one). @typedef {StoreContext} AcquisitionHost */
-/** provenance R4: a capture's home. @typedef {{readonly bundleId: string}} CaptureHome */
-/**
- * provenance R5, R6: whether the register holds a digest, and the parts a bundle's register document names for it.
- * @typedef {Object} RegisterHeld
- * @property {unknown} [registered]
- * @property {unknown} [acquired]
- * @property {NamedParts} [parts]
- */
-/** provenance R6: the parts a bundle's register document names for a digest. @typedef {{readonly state: "named", readonly parts: readonly StoredPart[]} | {readonly state: "none" | "unreadable"} | null} NamedParts */
-/** provenance R59: a capture's grade, or the basis stated when it has none. @typedef {{readonly grade?: string | null, readonly basis?: unknown, readonly archive?: {readonly basis?: unknown} | null}} CaptureGrade */
-/** provenance R12: a capture a bundle holds, and when it first held it. @typedef {{readonly capture_sha?: unknown, readonly held_at?: string | null}} BundleCapture */
-/**
- * R39: the acquisition receipt of a file cut out of an archive, as provenance's register files it (its R13).
- * @typedef {Object} ArchiveReceipt
- * @property {string | null} address
- * @property {string | null} addressNorm
- * @property {string} captureSha
- * @property {string} retrieved
- * @property {string} via
- * @property {string} retrievalLocator
- */
-/**
- * The register, as this file asks it (provenance R2, R4–R6, R12, R13, R59; untyped there), each member checked before it is called.
- * @typedef {Object} UnpackProvenance
- * @property {((sha: unknown) => CaptureHome | null) | null | undefined} [homeOf]
- * @property {((q: {sha: string, bundle?: string}) => RegisterHeld | null | Promise<RegisterHeld | null>) | null | undefined} [registerHolds]
- * @property {((sha: unknown) => CaptureGrade | null | Promise<CaptureGrade | null>) | null | undefined} [captureGrade]
- * @property {((bundleId: string) => readonly BundleCapture[]) | null | undefined} [capturesOf]
- * @property {((r: ArchiveReceipt) => unknown) | null | undefined} [recordReceipt]
- */
-/**
- * R100: the plane's owed-work entry an automatic run leaves (`{kind: "unpack", sha}`).
- * @typedef {{kind: "unpack", sha: string}} OwedUnpack
- */
-/**
- * capture R15: the queue's `archive-unpack` task.
- * @typedef {{kind: "archive-unpack", captureSha: string, subject: string, at: string}} UnpackTask
- */
-/**
- * The members of the store handed in that this file reads, each optional where the code checks for it.
- * @typedef {Object} UnpackStore
- * @property {Acquisition | null} [acquisition] this module's instance (`acquisitionOf`'s)
- * @property {RecordCore | null} [core] the record, by which an instance made over it is found, and whose evidence store is read
- * @property {UnpackProvenance | null} [provenance] the register, else the instance's
- * @property {{readonly INSTANCE_NAME?: unknown, readonly VERSION?: unknown} | null} [env] the first hop's instance and version (R33)
- * @property {((e: OwedUnpack) => unknown) | null} [owedLater] R100: the plane's owed-work ledger
- * @property {((t: UnpackTask) => unknown) | null} [taskEnqueue] capture R15's queue
- */
-/**
- * What `acquire`'s own call hands `unpack` (R40's automatic run): the facts its capture established.
- * @typedef {Object} UnpackInternal
- * @property {boolean} [automatic]
- * @property {readonly StoredPart[] | null} [parts]
- * @property {string | null} [address]
- * @property {string | null} [addressNorm]
- * @property {JsonValue | null} [origin]
- * @property {((e: OwedUnpack) => unknown) | null} [owedLater]
- */
-/**
- * The members a row's refusal or a not-filed entry may carry beside its row (R29).
- * @typedef {Object} RowExtra
- * @property {string | null} [detail]
- * @property {string} [why]
- * @property {number | undefined} [limit]
- * @property {number | null} [declared_total]
- * @property {string} [archive]
- * @property {JsonValue} [cls]
- * @property {string | null} [on]
- * @property {string | null} [format]
- * @property {string} [part]
- */
-/**
- * A refusal or a not-filed entry with its row (R29): the code twice, the row's check and translation where the code has a row, and the
- * limit's figure where it names a limit.
- * @typedef {RowExtra & {reason: string, code: string, check?: string, translation?: string, limit?: number | undefined}} Rowed
- */
-/** @typedef {Rowed & {ok: false}} RowRefusal */
 
 /* R40: one call's share, and the day's for automatic opening, each exported by its name (K1940: BOB's, K1881). The
    per-call figures keep one call within the plane's subrequest and CPU limits: every part stored is a write. */
@@ -404,10 +254,6 @@ async function storeChunks(ev, chunks) {
 /* R21 (record-core): the classes of each table, declared once at start (Suggestions, T35-21). `archive_entries` is
    cleared by the whole-store purge only: its rows are keyed to an archive's digest, and the archive's home is the
    register's, so no bundle column is kept here (provenance's `captured_locators` is declared the same way). */
-/**
- * R21 (record-core): one of this module's tables, declared with its classes.
- * @typedef {Readonly<{name: string, keys?: readonly string[], purge: string, expunge: string, export: string, sight: string, derive: string, version_chain: boolean}>} AcquisitionTable
- */
 /** @type {readonly AcquisitionTable[]} */
 export const ACQUISITION_TABLES = Object.freeze([
   Object.freeze({ name: "archive_entries", keys: Object.freeze([]), purge: "clear", expunge: "none", export: "yes", sight: "source",
@@ -435,51 +281,12 @@ const instances = new WeakMap();   // host (or storage) → Acquisition
 /** @type {WeakMap<object, Acquisition>} */
 const byRecord = new WeakMap();    // record-core instance → Acquisition, so a store handed in finds it by its `core`
 
-/**
- * The instance's parts: the storage, the record, and the register and membership instances the composition holds.
- * @typedef {Object} AcquisitionParts
- * @property {AcquisitionStorage} storage
- * @property {RecordCore} record
- * @property {UnpackProvenance | null} [provenance]
- * @property {Membership | null} [membership]
- */
-/**
- * What R38 records when an archive is first opened.
- * @typedef {Object} OpenFacts
- * @property {ArchiveListing} listing
- * @property {number} depth
- * @property {string} root
- * @property {unknown} address as the archive's own receipt recorded it (provenance's `captured_locators`)
- * @property {unknown} addressNorm
- * @property {JsonValue | null | undefined} origin
- * @property {readonly StoredPart[]} parts
- * @property {number} bytes
- * @property {string} at
- */
-/**
- * One entry's outcome, and what it costs (R38, R40).
- * @typedef {Object} Settlement
- * @property {string} state
- * @property {string | null | undefined} [code]
- * @property {string | null | undefined} [detail]
- * @property {string | null} [sha256]
- * @property {string | null} [target]
- * @property {string} at
- * @property {{readonly bytes: number} | null} [cost]
- * @property {string | null} [root]
- * @property {string | null} [day]
- */
-/** R107: what was decided of a capture that is no archive. @typedef {{readonly format?: string | null, readonly part?: string | null}} NotArchiveDecision */
-/** R41: an archive a capture was filed from or found in. @typedef {{archiveSha: string, index: number}} ArchiveMembership */
-/** R43: the group's co-archive setting. @typedef {{on: boolean, set_by: string | null, set_at: string | null}} CoArchiveState */
-/** @typedef {{ok: true}} Done */
-/** A refusal record-core's transaction may answer in place of the work's. @typedef {{readonly ok: false, readonly reason: string}} TransactRefusal */
 
 export class Acquisition {
   /** @type {SqlHandle} */ #sql;
   /** @type {RecordCore} */ #record;
   /** @type {UnpackProvenance | null} */ #provenance;
-  /** @type {Membership | null} */ #membership;
+  /** @type {AdminCheck | null} */ #membership;
   /* R107: the captures this instance has decided are no archive, by digest, with what the decision answered (`notAnArchive`'s arguments).
      A digest names its bytes for ever, so the decision is never stale; it is held in this instance's memory and bounded, and
      it is not a table: R41's `archiveList` is a read that writes nothing. A restarted object asks again, once for each digest. */
@@ -732,8 +539,6 @@ export class Acquisition {
   archiveList(args) { return archiveList(this, args); }
 }
 
-/** R43: the setting as record-core hands it back (its R25): this module's own setting, as `coArchiveSet` stored it.
- *  @typedef {{readonly on?: unknown, readonly set_by?: unknown, readonly set_at?: unknown} | string | number | boolean | null | undefined} StoredCoArchive */
 /** R43: the group's setting read from record-core (its R25), never throwing.
  *  @param {{readonly getSetting?: ((name: string) => unknown) | null | undefined} | null | undefined} record
  *  @returns {CoArchiveState} */
@@ -747,17 +552,28 @@ export function coArchiveStateOf(record) {
 }
 
 /** The instance for a host's storage, made once: it migrates and declares its tables (record-core R21). `deps` may name
- *  the record, provenance and membership instances the composition already holds.
+ *  the record, provenance and membership instances the composition already holds. The membership is handed on to
+ *  provenance's own instance only when no provenance is named (`AcquisitionDeps`); this instance asks it only R43's question.
  *  @param {AcquisitionHost} host
- *  @param {{record?: RecordCore | null, membership?: Membership | null, provenance?: UnpackProvenance | null}} [deps]
+ *  @param {AcquisitionDeps} [deps]
  *  @returns {Acquisition} */
 export function acquisitionOf(host, deps = {}) {
   const storage = host && host.storage ? host.storage : host;
   let a = instances.get(storage);
   if (!a) {
     const record = deps.record || recordOf(host);
-    const membership = deps.membership || membershipOf(host, { record: /** @type {RecordServices} the record's services as membership reads them (its bundleInfo is asked a bundle's id) */ (record) });
-    const provenance = deps.provenance || provenanceOf(host, { record, membership });
+    /** @type {AdminCheck} */
+    let membership;
+    /** @type {UnpackProvenance} */
+    let provenance;
+    if (deps.provenance) {
+      membership = deps.membership || membershipOf(host, { record: /** @type {RecordServices} the record's services as membership reads them (its bundleInfo is asked a bundle's id) */ (record) });
+      provenance = deps.provenance;
+    } else {
+      const made = deps.membership || membershipOf(host, { record: /** @type {RecordServices} the record's services as membership reads them (its bundleInfo is asked a bundle's id) */ (record) });
+      membership = made;
+      provenance = provenanceOf(host, { record, membership: made });
+    }
     a = new Acquisition({ storage, record, provenance, membership });
     a.migrate();
     const d = record.declareTable("acquisition", ACQUISITION_TABLES.map((t) => ({ ...t, ...(t.keys ? { keys: [...t.keys] } : {}) })));
@@ -778,118 +594,6 @@ const instanceOf = (store) => (store && store.acquisition instanceof Acquisition
  * R38–R40: THE ACT
  * ======================================================================= */
 
-/**
- * What `unpack` is asked: the archive by its digest, and who asks (R38, R40).
- * @typedef {Object} UnpackArgs
- * @property {unknown} [archiveSha]
- * @property {unknown} [by]
- * @property {unknown} [cls]
- * @property {unknown} [member]
- */
-/** R40: how far an archive is opened. @typedef {"automatic" | "member"} UnpackMode */
-/** R38: the archive's parts, verified, or why they could not be had. @typedef {{parts: readonly StoredPart[], why?: undefined} | {why: string, parts?: undefined}} HeldParts */
-/** R38: an entry not filed, with its row. @typedef {Rowed & {index: number}} NotFiled */
-/** R122 (2): a filed entry stated final, its document having found no home. @typedef {{index: number, sha256: string | null, code: string, detail: string}} NotPromoted */
-/**
- * R33, R39: the first hop of a cut file's provenance chain.
- * @typedef {Object} CutHop
- * @property {string} who
- * @property {string} asserts
- * @property {string} evidence
- * @property {false} bound
- * @property {string} via
- * @property {string} archive_sha256
- */
-/**
- * R39: what a cut file's document states of its capture.
- * @typedef {Object} CutCapture
- * @property {string} method
- * @property {string} [grade]
- * @property {JsonValue} [grade_basis] provenance's basis, as it states it
- * @property {"member" | "session" | "daemon"} actor_class
- * @property {string | null} actor
- * @property {string} sha256
- * @property {"binary"} encoding
- * @property {number} bytes
- * @property {string} [content_type]
- */
-/**
- * R39: the archive's statement of the entry a file was cut from.
- * @typedef {Object} CutContainer
- * @property {string} archive_sha256
- * @property {number} index
- * @property {string | null} path
- * @property {string} name_raw
- * @property {number} method
- * @property {number} crc32
- * @property {number} compressed
- * @property {number} uncompressed
- * @property {number} local_offset
- * @property {string} member_sha256
- * @property {string | null} dos_time_stated
- * @property {number} name_shared
- * @property {boolean} path_unsafe
- */
-/**
- * R39: the provenance document of one file cut out of an archive, for the caller to promote.
- * @typedef {Object} ArchiveDocument
- * @property {string} file
- * @property {string | null} locator
- * @property {string} retrieved
- * @property {CaptureProfile} profile R17's profile of the file (`profileOf`'s answer)
- * @property {"undetermined"} authority_state
- * @property {string} authority_basis
- * @property {CutHop[]} provenance_chain
- * @property {CutCapture} capture
- * @property {CutContainer} container
- * @property {{file: string, sha256: string, bytes: number}[]} [parts]
- * @property {JsonValue} origin
- * @property {[]} attestation_attempts
- */
-/**
- * What one call has done so far (R38, R122).
- * @typedef {Object} UnpackOut
- * @property {ArchiveDocument[]} documents
- * @property {{index: number, sha256: string}[]} already_held
- * @property {NotFiled[]} not_filed
- * @property {string[]} nested
- * @property {NotPromoted[]} not_promoted
- */
-/**
- * What the cut of each entry reads: the call's store, instance, archive and outcome so far.
- * @typedef {Object} UnpackContext
- * @property {UnpackStore} st
- * @property {Acquisition} inst
- * @property {ThroughStore} ev
- * @property {string} sha
- * @property {HeaderRow} h
- * @property {string} at
- * @property {UnpackMode} mode
- * @property {unknown} by
- * @property {unknown} cls
- * @property {unknown} member
- * @property {UnpackOut} out
- * @property {PartsSource} source
- * @property {ProfileViewOf} pv
- */
-/** R38: the archive's facts an answer states. @typedef {{sha256: string, entries: number | undefined, declared_total: number | undefined}} ArchiveFacts */
-/**
- * R38, R40: what `unpack` answers when it opened the archive (or found it deeper than the published depth).
- * @typedef {Object} UnpackDone
- * @property {true} ok
- * @property {ArchiveFacts} archive
- * @property {ArchiveDocument[]} documents
- * @property {{index: number, sha256: string}[]} already_held
- * @property {NotFiled[]} not_filed
- * @property {string[]} nested
- * @property {NotPromoted[]} [not_promoted]
- * @property {number | undefined} waiting
- * @property {boolean} complete
- * @property {Rowed} [waiting_on]
- */
-/** A refusal of a request no row answers. @typedef {{ok: false, reason: string, code: string, detail: string}} PlainRefusal */
-/** capture R68: no evidence store is bound: `evidenceStorageAbsent`'s body (index.mjs). @typedef {AnswerRecord} StorageAbsent */
-/** @typedef {UnpackDone | RowRefusal | PlainRefusal | StorageAbsent | TransactRefusal} UnpackAnswer */
 
 /* R40: who may open an archive, and how far: `automatic` within every budget (the capture that brought it in, or the
    daemon continuing), `member` past the tree and daily budgets (a member session, `by` a member), else none. */
@@ -959,7 +663,6 @@ function listingRefusal(listing) {
 
 /* R39's `origin`: the archive document's, from the capture that brought it in, this module's record, or the document
    its home's `data/provenance.json` holds for it. */
-/** @typedef {{readonly documents?: unknown}} ProvenanceFile */
 /** @param {Acquisition} inst @param {string} archiveSha @param {unknown} given @returns {JsonValue} */
 function originOf(inst, archiveSha, given) {
   if (given && typeof given === "object") return /** @type {JsonValue} the origin as the capture handed it */ (given);
@@ -1301,89 +1004,6 @@ async function fileDocument(ctx, row, stored, receipt) {
  * R41: THE READ BEHIND `owed:archivelist`
  * ======================================================================= */
 
-/**
- * R41: an entry as R38 recorded it, or as its archive's listing reads now.
- * @typedef {Object} ListedEntry
- * @property {number} [idx]
- * @property {number} [index]
- * @property {string | null} [name]
- * @property {string | null} [name_raw]
- * @property {string | null} [name_encoding]
- * @property {number | null} [name_shared]
- * @property {number | boolean | null} [path_unsafe]
- * @property {string | null} [kind]
- * @property {string | null} [dos_time]
- * @property {number | null} [uncompressed]
- * @property {string | null} [verdict]
- * @property {string} [state]
- * @property {string | null} [code]
- * @property {string | null} [detail]
- * @property {string | null} [sha256]
- * @property {string | null} [target]
- * @property {string | null} [limit_name]
- */
-/** R41 (N1126): when, and under which title, the record first held the same bytes. @typedef {{held_at: string | null, held_name: string | null}} HeldBefore */
-/**
- * R41: what an entry is read with: the limit its archive waits on, the listing's refusal, and the viewer's sight.
- * @typedef {Object} EntryReading
- * @property {string | null} limit
- * @property {Rowed | null} refused
- * @property {(s: string | null | undefined) => string | null} sees
- * @property {(s: string | null | undefined, bundle: string | null) => HeldBefore} heldOf
- */
-/**
- * R41: what the screen shows of every entry, from the listing's facts.
- * @typedef {Object} EntryFacts
- * @property {number | undefined} index
- * @property {string | null} name
- * @property {string | null} name_raw
- * @property {string | null} name_encoding
- * @property {number} name_shared
- * @property {boolean} path_unsafe
- * @property {string | null} kind
- * @property {string | null} dos_time_stated
- * @property {number | null} uncompressed
- */
-/** R41: a folder, or an entry in any state with nothing more to state. @typedef {EntryFacts & {state: string}} PlainEntry */
-/** R41: a link, with the target the archive claims. @typedef {EntryFacts & {state: string, target: string | null}} LinkEntry */
-/** R41, R122: a filed entry, with the document the viewer may see, and why it found no home where it found none. @typedef {EntryFacts & {state: string, sha256: string | null | undefined, bundle: string | null, not_promoted?: {code: string, detail: string | null}}} FiledEntry */
-/** R41 (N1126): an entry already held, and when and under which title the record first held it. @typedef {EntryFacts & {state: string, sha256: string | null | undefined, bundle: string | null, held_at: string | null, held_name: string | null}} HeldEntry */
-/** R41: an entry not filed, with its row. @typedef {EntryFacts & {state: string} & Rowed} NotFiledEntry */
-/** R40, R41: an entry waiting, with the limit or budget it waits on. @typedef {EntryFacts & {state: "waiting", waiting_on: string | null, limit?: number | null}} WaitingEntry */
-/** R41: an entry as the screen shows it. @typedef {PlainEntry | LinkEntry | FiledEntry | HeldEntry | NotFiledEntry | WaitingEntry} ScreenEntry */
-/**
- * What `archiveList` is asked (R41).
- * @typedef {Object} ArchiveListArgs
- * @property {unknown} [archiveSha]
- * @property {unknown} [viewer]
- * @property {unknown} [state]
- * @property {unknown} [limit]
- * @property {unknown} [after]
- */
-/**
- * R41: the archive's facts the screen states.
- * @typedef {Object} ListedArchive
- * @property {string} sha256
- * @property {string | null} bundle
- * @property {string | null} grade
- * @property {number | null} bytes
- * @property {number | undefined} entries
- * @property {number | null | undefined} declared_total
- * @property {boolean} opened
- * @property {{code: string, check: string | undefined, translation: string | undefined, why?: string, detail?: string | null, limit?: number | undefined} | null} refused
- */
-/**
- * R41: an archive's entries, a page at a time.
- * @typedef {Object} ArchiveListDone
- * @property {true} ok
- * @property {ListedArchive} archive
- * @property {{filed: number, already_held: number, not_filed: number, folders: number, links: number, waiting: number, [state: string]: number}} summary
- * @property {ScreenEntry[]} entries
- * @property {number} limit
- * @property {boolean} truncated
- * @property {number | null | undefined} next
- */
-/** @typedef {ArchiveListDone | RowRefusal | PlainRefusal} ArchiveListAnswer */
 /* R41: an entry as the screen shows it, from the listing's facts and R38's outcome. */
 /** @param {ListedEntry} r @param {EntryReading} reading @returns {ScreenEntry} */
 function entryOf(r, { limit, refused, sees, heldOf }) {
