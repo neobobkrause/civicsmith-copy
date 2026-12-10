@@ -16,8 +16,15 @@
    the store object's memory, never in a table: bounded, lost when the object is evicted, and holding no token, secret or code. */
 import { SIGNIN_TRACE_MAX, TRACE_FIELDS, testInstanceOf } from "./index.mjs";
 /** @import { DoorEnv, TraceLine } from './index.mjs' */
-/** @import { MovedServices } from '../credentials/index.mjs' */
-/** @import { Refusal, TokenHeld } from '../ai-accounts/index.mjs' */
+/** @import { AiAccounts, Refusal, TokenHeld } from '../ai-accounts/index.mjs' */
+
+/**
+ * The services of `ai-accounts` the store half asks, as the store's `credentials` answers them (its R72 delegates).
+ * @typedef {Object} DoorServices
+ * @property {typeof AiAccounts.prototype.disclosureDue} disclosureDue
+ * @property {typeof AiAccounts.prototype.subscriptionTokenHold} subscriptionTokenHold
+ * @property {typeof AiAccounts.prototype.subscriptionTokenRefused} subscriptionTokenRefused
+ */
 
 /**
  * The store-internal routes of the door's store half, by name, each answering as `ai-accounts` or the trace answers.
@@ -30,14 +37,14 @@ import { SIGNIN_TRACE_MAX, TRACE_FIELDS, testInstanceOf } from "./index.mjs";
  */
 
 /* R5: one trace per store's `credentials` (one per store object), oldest first. */
-/** @type {WeakMap<MovedServices, TraceLine[]>} */
+/** @type {WeakMap<DoorServices, TraceLine[]>} */
 const TRACES = new WeakMap();
 /* R5: a kept field is a short scalar; anything longer or of another kind is not kept. */
 const FIELD_MAX = 200;
 /** @type {(v: unknown) => v is {[field: string]: unknown}} */
 const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 
-/** @param {MovedServices} c @returns {TraceLine[]} */
+/** @param {DoorServices} c @returns {TraceLine[]} */
 function traceOf(c) {
   let t = TRACES.get(c);
   if (!t) { t = []; TRACES.set(c, t); }
@@ -60,7 +67,7 @@ export function keptLine(line) {
 }
 
 /** The door's store half (R2, R4, R5): its routes for the store's one route map.
- *  @param {MovedServices} c the store's `credentials`
+ *  @param {DoorServices} c the store's `credentials`
  *  @param {URL} url the request's address, carrying the door's stamp `by`
  *  @param {unknown} body the request's parsed body
  *  @param {DoorEnv | null | undefined} env the store's environment

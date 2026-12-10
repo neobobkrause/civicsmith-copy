@@ -6,8 +6,7 @@ import { signinDoorOps, keptLine } from "../../../src/signin-door/ops.mjs";
 import { SIGNIN_TRACE_MAX, TRACE_FIELDS } from "../../../src/signin-door/index.mjs";
 
 /** @import { DoorEnv } from '../../../src/signin-door/index.mjs' */
-/** @import { SigninDoorOps } from '../../../src/signin-door/ops.mjs' */
-/** @import { MovedServices } from '../../../src/credentials/index.mjs' */
+/** @import { DoorServices, SigninDoorOps } from '../../../src/signin-door/ops.mjs' */
 /** @import { Refusal, TokenHeld } from '../../../src/ai-accounts/index.mjs' */
 
 /** What the stand-in answers each in-plane call it records; absent is its own answer (none due, nothing dropped).
@@ -15,15 +14,13 @@ import { SIGNIN_TRACE_MAX, TRACE_FIELDS } from "../../../src/signin-door/index.m
 /** An in-plane call the stand-in was asked: its name, and what it was handed.
  *  @typedef {["disclosureDue" | "subscriptionTokenRefused", {member?: unknown} | undefined]
  *    | ["subscriptionTokenHold", {member?: unknown, token?: unknown, validFor?: unknown} | undefined]} Asked */
-/** The stand-in `credentials`, with the calls it was asked. @typedef {MovedServices & {asked: Asked[]}} StandIn */
+/** The stand-in `credentials`, with the calls it was asked. @typedef {DoorServices & {asked: Asked[]}} StandIn */
 
 /** @type {DoorEnv} */
 const TEST_ENV = { CIVICSMITH_TEST_INSTANCE: "civ-test", INSTANCE_NAME: "civ-test" };
 /* what the stand-in hands back when the test gave it no answer for a token hold; no test reads it */
 /** @type {Refusal} */
 const NOT_ANSWERED = { ok: false, reason: "NOT_ANSWERED", code: "NOT_ANSWERED", check: "", translation: "", detail: "the stand-in was given no answer" };
-/* every service the door's store half never asks */
-const unasked = () => { throw new Error("signin-door's store half asks only disclosureDue, subscriptionTokenHold and subscriptionTokenRefused"); };
 /** @param {Answers} [answers] @returns {StandIn} */
 function credentials(answers = {}) {
   /** @type {Asked[]} */
@@ -31,15 +28,7 @@ function credentials(answers = {}) {
   return { asked,
            disclosureDue: (args) => { asked.push(["disclosureDue", args]); return answers.disclosureDue ?? null; },
            subscriptionTokenHold: async (args) => { asked.push(["subscriptionTokenHold", args]); return answers.subscriptionTokenHold ?? NOT_ANSWERED; },
-           subscriptionTokenRefused: (args) => { asked.push(["subscriptionTokenRefused", args]); return answers.subscriptionTokenRefused ?? { ok: true, dropped: false }; },
-           accountReferenceSet: unasked, accountReferenceRemove: unasked, accountReferenceState: unasked, accountReferenceFor: unasked,
-           accountFor: unasked, registerDisclosureRead: unasked, accountUsesSet: unasked, accountUses: unasked, accountUsesOf: unasked,
-           accountHistory: unasked, subscriptionConnected: unasked, subscriptionDisconnect: unasked, groupKeySet: unasked,
-           groupKeyRemove: unasked, groupKeySwitch: unasked, groupKeyState: unasked, groupKeySwitches: unasked, groupKeyNotice: unasked,
-           groupKeyNoticeSeen: unasked, aiKeepAwaySet: unasked, aiKeepAwayState: unasked, aiKeptAway: unasked, projectKeySet: unasked,
-           projectSigninSet: unasked, projectAccountRemove: unasked, projectAccountSwitch: unasked, projectAccountState: unasked,
-           projectKeyNotice: unasked, projectKeyNoticeSeen: unasked, projectAccountsSuspended: unasked, projectAiKeepAwaySet: unasked,
-           projectAiKeepAwayState: unasked, projectsKeptAway: unasked };
+           subscriptionTokenRefused: (args) => { asked.push(["subscriptionTokenRefused", args]); return answers.subscriptionTokenRefused ?? { ok: true, dropped: false }; } };
 }
 /** @param {string} path */
 const at = (path) => new URL(`http://do/${path}`);
