@@ -401,13 +401,15 @@ export function peopleOf(ctx, deps = {}) {
     const d = deps || {};
     const record = d.record ?? recordOf(ctx);
     const membership = d.membership ?? membershipOf(ctx, { record });
+    /* provenance, content and duties state a state as their host; a bare storage handed here reaches them as it always
+       has (reported to ARCH) */
     const real = {
       /** @type {() => Entities} */
       entities: () => entitiesOf(ctx, { record, membership }),
       /** @type {() => ProvenanceService} */
-      provenance: () => provenanceOf(ctx),
+      provenance: () => provenanceOf(/** @type {PeopleState} as provenance states its host */ (ctx)),
       /** @type {() => Content} */
-      content: () => contentOf(ctx, { record, membership }),
+      content: () => contentOf(/** @type {PeopleState} as content states its host */ (ctx), { record, membership }),
       /** @type {() => Sources} */
       sources: () => sourcesOf(ctx, { record, membership }),
       /** @type {() => Events} */
@@ -417,7 +419,7 @@ export function peopleOf(ctx, deps = {}) {
       /** @type {() => Money} */
       money: () => moneyOf(ctx, { record, membership }),
       /** @type {() => Duties} */
-      duties: () => dutiesOf(ctx, { record, membership }),
+      duties: () => dutiesOf(/** @type {PeopleState} as duties states its host */ (ctx), { record, membership }),
     };
     p = new People(storage, { ...d, record, membership,
                               entities: d.entities !== undefined && d.entities !== null ? d.entities : real.entities,
@@ -1561,9 +1563,11 @@ export class People {
     const dutiesUnsettled = [];
     let dutiesTruncated = false;
     const day = typeof at === "string" ? at : isObj(at) && typeof at.value === "string" ? at.value : null;
+    /* #readOpen refused every viewer membership denies, and it denies every one that is not a string */
+    const stamp = typeof viewer === "string" ? viewer : null;
     for (const m of members) {
       /** @type {unknown} */
-      const r = this.#duties ? this.#duties.dutiesOf({ entity: m, as: "obligor", at: day, limit: READ_LIST_MAX, viewer }) : null;
+      const r = this.#duties ? this.#duties.dutiesOf({ entity: m, as: "obligor", at: day, limit: READ_LIST_MAX, viewer: stamp }) : null;
       if (isObj(r) && r.truncated) dutiesTruncated = true;
       for (const x of listOf(r)) {
         if (x.withdrawn) continue;

@@ -318,7 +318,7 @@ test("R26 people registers as the owner of same_as, not_same_as and unsure; neig
   /* K1563 (1): the plane's registry holds people's entry from load; it reads the host the walk passes, and with no host
      and more than one instance in the isolate it refuses rather than guess */
   assert.ok(defaultRegistry.owners().some((o) => o.owner === "people"));
-  const host = { storage: w.st };
+  const host = { storage: w.store };
   const plane = peopleOf(host, { ...w.deps, registry: null });
   const viaHost = defaultRegistry.neighbours({ owner: "people", node, at: { value: "2021-01-01", precision: "day", zone: "UTC" }, viewer: ANN, scope: null, host });
   assert.ok("items" in viaHost);

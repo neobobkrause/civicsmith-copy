@@ -164,7 +164,7 @@ test("R40 a duty whose in-force answer is unsettled with no reason is answered p
   const w = world();
   /* the real duties and events, their dutiesOf and sequence mocked; their other reads are their own */
   const dutiesOf = w.duties.dutiesOf.bind(w.duties);
-  t.mock.method(w.duties, "dutiesOf", /** @param {{}} [a] */ (a) => { const r = dutiesOf(a); return { ...r, duties: (r.duties || r.items || []).map((/** @type {object} */ d) => ({ ...d, in_force: { state: "unsettled" } })) }; });
+  t.mock.method(w.duties, "dutiesOf", /** @param {{}} [a] */ (a) => { const r = dutiesOf(a); return { ...r, duties: ("duties" in r ? r.duties : []).map((d) => ({ ...d, in_force: { state: "unsettled" } })) }; });
   assert.ok(w.ev, "duties' world holds events");
   t.mock.method(w.ev, "sequence", () => (owner.why ? { ...seq.withoutWhy, why: owner.why } : seq.withoutWhy));
   /** @type {string} */

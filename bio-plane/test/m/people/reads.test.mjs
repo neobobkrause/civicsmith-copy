@@ -386,7 +386,7 @@ test("R14 peopleOf given no services reaches the real modules on the same host (
   const open = w.line("holds", p, post, span("2018-01-01", null));
   const c = w.capture("current through");
   assert.equal(w.lines.recordCurrentThrough({ lineId: open, day: "2022-12-31", basis: { captureSha: c.captureSha, extent: { kind: "pdf-page", page: 0 } }, by: ANN }).ok, true);
-  const plane = peopleOf(w.host, { record: w.record, membership: w.membership });
+  const plane = peopleOf(w.peopleHost, { record: w.record, membership: w.membership });
   assert.notEqual(plane, w.p, "the plane's own instance");
   const inside = plane.personAt({ entityId: p, at: "2020-06-01", viewer: ANN });
   assert.ok("posts" in inside);

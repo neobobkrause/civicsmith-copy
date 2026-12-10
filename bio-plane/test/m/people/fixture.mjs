@@ -9,7 +9,12 @@ import { world as dutiesWorld, E as DE } from "../duties/fixture.mjs";
 import { createRegistry } from "../../../src/connection-grammar/index.mjs";
 import { People } from "../../../src/people/index.mjs";
 import { provenanceOf } from "../../../src/provenance/index.mjs";
-/** @import { PeopleDeps, SqlRow } from '../../../src/people/index.mjs' */
+/** @import { PeopleDeps, PeopleStorage, PeopleState, SqlRow, Lazy } from '../../../src/people/index.mjs' */
+/** @import { Events } from '../../../src/events/index.mjs' */
+/** @import { Lines } from '../../../src/lines/index.mjs' */
+/** @import { Money } from '../../../src/money/index.mjs' */
+/** @import { Sources } from '../../../src/sources/index.mjs' */
+/** @import { FieldsIn } from '../../../src/duties/index.mjs' */
 /** @import { Entities } from '../../../src/entities/index.mjs' */
 
 /** A citation of a captured document's first page (content R2's extent).
@@ -19,7 +24,10 @@ import { provenanceOf } from "../../../src/provenance/index.mjs";
  *  bundle: string }} Captured */
 /** What `world` is given: active jurisdiction profiles (null keeps the test profile), services laid over the real ones
  *  people is handed, and the entities service people is handed in place of the real one.
- *  @typedef {{ profiles?: unknown, deps?: PeopleDeps, entitiesOver?: ((real: Entities) => Entities) | null }} WorldOpts */
+ *  @typedef {{ profiles?: unknown, deps?: DepsOver, entitiesOver?: ((real: Entities) => Entities) | null }} WorldOpts */
+/** Services laid over the real ones people is handed; the four it always reads are never laid as null.
+ *  @typedef {PeopleDeps & { readonly entities?: Lazy<Entities>, readonly events?: Lazy<Events>,
+ *    readonly lines?: Lazy<Lines>, readonly money?: Lazy<Money> }} DepsOver */
 
 /** @type {string} */
 export const ANN = "member:ann";        /* a participant of the fenced project */
@@ -48,6 +56,10 @@ export const doc = (c, date) => (date ? { captureSha: c.captureSha, extent: { ki
 export function world({ profiles = null, deps: over = {}, entitiesOver = null } = {}) {
   const dw = dutiesWorld();
   const { st, host, record, membership, content, ev, entities, lines, money, duties, clock } = dw;
+  /* the fixture's own database: the tables of this world hold no BLOB column, so node:sqlite hands their rows no
+     Uint8Array; read so here (own channel), the same storage and host */
+  const store = /** @type {PeopleStorage} the fixture's own rows, which hold no blob */ (/** @type {unknown} */ (st));
+  const peopleHost = /** @type {PeopleState} the fixture's own host, whose storage is `store` */ (/** @type {unknown} */ (host));
   for (const [m, role] of [["ann", "member"], ["out", "member"], ["boss", "admin"]]) dw.sw.member(m, { role });
   if (profiles !== null) record.setSetting("jurisdiction_profiles", profiles, "admin");
   /** @param {string} what @param {unknown} r @returns {never} */
@@ -60,28 +72,29 @@ export function world({ profiles = null, deps: over = {}, entitiesOver = null } 
   /* sources R9: a held source answers its rung; any other id NO_SUCH_SOURCE */
   /** @type {Set<string>} */
   const S = new Set();
-  const sources = { rungOf: /** @param {{ source: string }} args */ ({ source }) => (S.has(source) ? { ok: true, source, rung: "unknown" } : { ok: false, reason: "NO_SUCH_SOURCE" }) };
+  const standIn = { rungOf: /** @param {{ source: string }} args */ ({ source }) => (S.has(source) ? { ok: true, source, rung: "unknown" } : { ok: false, reason: "NO_SUCH_SOURCE" }) };
+  const sources = /** @type {Sources} the stand-in, answering rungOf, the one member people reads */ (/** @type {unknown} */ (standIn));
 
   const registry = createRegistry();
   let tick = 0;
   const now = () => new Date(Date.parse(clock.now) + 1000 * tick++).toISOString().replace(/\.\d{3}Z$/, "Z");
   const ents = entitiesOver ? entitiesOver(entities) : entities;
   const deps = { record, membership, entities: ents, provenance: prov, content, sources, events: ev, lines, money, duties, registry, now, ...over };
-  const p = new People(st, deps);
+  const p = new People(store, deps);
   p.migrate();
 
   /* The rows a statement reads, as the row kind the caller reads them as. */
   /** @template [T=SqlRow] @param {string} q @param {...unknown} a @returns {T[]} */
   const rowsOf = (q, ...a) => {
     /** @type {ReadonlyArray<unknown>} the rows as the store hands them back, before the caller's row kind is read off them */
-    const held = st.rows(q, ...a);
+    const held = [...store.sql.exec(q, ...a)];
     return /** @type {T[]} */ (held);
   };
   /** @type {string | null} */
   let project = null;
   let docs = 0;
   const w = {
-    st, host, record, membership, prov, content, entities, real: entities, ev, lines, money, duties, p, deps, registry, S, dw, clock,
+    st, host, store, peopleHost, record, membership, prov, content, entities, real: entities, ev, lines, money, duties, p, deps, registry, S, dw, clock,
     /** The rows a statement reads, as the row kind the caller reads them as (a test reads them column by column).
      *  @template [T=SqlRow] @param {string} q @param {...unknown} a @returns {T[]} */
     rows(q, ...a) { return rowsOf(q, ...a); },
@@ -182,12 +195,14 @@ export function world({ profiles = null, deps: over = {}, entitiesOver = null } 
       return r.fact_id;
     },
     /** A person's duty (duties R3), declared by bob under a held standard binding them. Its id.
-     *  @param {string} obligor @param {{ readonly [field: string]: unknown }} [over] fields laid over the declaration's
+     *  @param {string} obligor @param {FieldsIn} [over] fields laid over the declaration's
      *  @returns {string} */
     duty(obligor, over = {}) {
+      const held = dw.fields().source;
+      const source = typeof held === "object" && held !== null && !Array.isArray(held) ? held : {};
       const r = dw.declare({ obligor, obligee: DE.group, performance: { act: "file a statement of interests" },
-                             source: { ...dw.fields().source, binds: "every filer of a statement of interests" }, ...over });
-      if (!r.ok || typeof r.duty_id !== "string") fail("duty", r);
+                             source: { ...source, binds: "every filer of a statement of interests" }, ...over });
+      if (!("duty_id" in r) || r.ok !== true) return fail("duty", r);
       return r.duty_id;
     },
   };
