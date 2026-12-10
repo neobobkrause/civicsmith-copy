@@ -61,7 +61,7 @@ import { AiRuns } from "./ai-runs/index.mjs";
 /** @import { DoorAnswer } from "./public-read/door.mjs" */
 /** @import { TableEntry } from "./record-core/index.mjs" */
 /** @import { Profile } from "../../jurisdictions/types.mjs" */
-/** @import { StoreChannel } from "./livefire.mjs" */
+/** @import { StoreChannel, Bucket as BatteryBucket } from "./livefire.mjs" */
 
 /* R47, R83: the words on who controls the group's Civicsmith, held once in the leaf the installer imports, re-exported for
    the screens that show them (`screens-entry`). */
@@ -148,10 +148,11 @@ async function askMemberVersion(env, member, binding) {
    never `SERVING`. */
 const RUNNER_MEMBER = "agent-runner";
 const RUNNER_HOST = "agent-worker";
-/* `host` is agent-worker's `MemberAsk`, left unstated: `askParts` hands it one that is null when `FLEET_BINDINGS` names no
-   agent-worker, which only a run-time change could rule out. */
-/** @param host agent-worker's ask @returns {RunnerReport} */
+/* `host` is agent-worker's `MemberAsk`, or null where `askParts` found no agent-worker in `FLEET_BINDINGS` (it names one):
+   a null throws the TypeError the read of its `report` threw. */
+/** @param {MemberAsk | null} host agent-worker's ask @returns {RunnerReport} */
 function runnerReport(host) {
+  if (host === null) throw new TypeError("Cannot read properties of null (reading 'report')");
   const via = { binding: host.report.binding, via: RUNNER_HOST };
   if (host.report.state !== "SERVING") return { ...host.report, ...via };
   const runner = host.body ? host.body.runner : undefined;
@@ -215,8 +216,8 @@ export const PARTS_KEPT_MS = 60_000;
  * @property {"shared" | "asked" | null} how
  * @property {number} askMs */
 /** @typedef {{entry: PartsEntry, owner: boolean}} PartsClaim */
-/** The parts the object keeps, as its read answers them: the parts and their age by the object's clock.
- * @typedef {{parts: unknown, age_ms: number}} KeptParts */
+/** The parts the object keeps for every isolate, as its read answers them: the parts and their age by the object's own clock.
+ * @typedef {{parts: Parts, age_ms: number}} KeptParts */
 /** @type {WeakMap<FleetEnv, PartsEntry>} */
 const keptParts = new WeakMap();
 /** @type {readonly PartKey[]} */
@@ -959,9 +960,8 @@ const oneLine = (t) => !/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(t);
 /* A language tag in its canonical form, so `pt-br` and `pt-BR` are one language; the tag as given when it has none. */
 /** @param {string} t @returns {string} */
 const canonicalTag = (t) => { try { return Intl.getCanonicalLocales(t)[0] || t; } catch { return t; } };
-/* `bytes` (here and in `base64Of`) is a logo's `Uint8Array`, left unstated: `groupLogoSet` hands it `read.raw` after a
-   truthiness test of `read.why`, which the checker does not carry to `raw`. */
-/** @param bytes the bytes @returns {Promise<string>} the SHA-256, in hex */
+/* `bytes` (here and in `base64Of`) is a logo's bytes: `groupLogoSet` hands it `read.raw` once its read carries them. */
+/** @param {Uint8Array} bytes the bytes @returns {Promise<string>} the SHA-256, in hex */
 async function sha256OfBytes(bytes) {
   const d = await crypto.subtle.digest("SHA-256", bytes);
   return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -1021,7 +1021,7 @@ async function readLogo(raw, rawType) {
     return { why: word("setup.why.logo_picture_sent", { jpeg: String(kind.type === "image/png" ? "PNG" : "JPEG"), raw_type: String(String(rawType).slice(0, 40)) }) };
   return { raw: bytes, type: kind.type, bytes: bytes.length };
 }
-/** @param bytes the bytes @returns {string} */
+/** @param {Uint8Array} bytes the bytes @returns {string} */
 const base64Of = (bytes) => { let t = ""; for (let i = 0; i < bytes.length; i += 0x8000) t += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(t); };
 
 /* R54 (D311): the assistant's disclosure. Its words are the design stream's (NOTICE to UX-DESIGN) and are shown by the
@@ -1250,9 +1250,10 @@ function cmpVersion(a, b) {
  * What the module is built on (K61): a Durable Object's state, whose `storage` holds the SQL handle, as each provider the
  * module reaches on the same `ctx` states what it is handed (record-core, membership, credentials, ai-accounts,
  * host-governor, public-read, entities, lines and provenance; promotion takes any object, and scheduler, capture and
- * translations state none yet).
+ * translations state none yet). Where it carries a `sql` of its own beside `storage`, the module's constructor reads that
+ * one only when `storage` is absent, as its own `SqlHandle`.
  * @typedef {RecordContext & MembershipContext & CredentialsContext & AiAccountsContext & GovernorContext & PublicReadHost
- *           & EntitiesHost & LinesContext & {storage: ProvenanceStorage}} SetupContext
+ *           & EntitiesHost & LinesContext & {storage: ProvenanceStorage} & {readonly sql?: SqlHandle}} SetupContext
  */
 
 /**
@@ -1324,7 +1325,8 @@ export class InstanceSetup {
   /** @type {SetupContext} */ #ctx;
   /** @type {SetupEnv} */ #env;
   /** @type {SetupDeps} */ #deps;
-  /** @type {SqlHandle} */ #sql;
+  /* the store's SQL handle as the constructor read it from `ctx` (the stated context may carry none where it is the storage itself) */
+  /** @type {SqlHandle | undefined} */ #sql;
   #started = false;
   /* what translations' registration answered: translations states no kind yet */
   #languageRegistered = null;
@@ -1342,6 +1344,14 @@ export class InstanceSetup {
     this.#sql = (ctx && ctx.storage ? ctx.storage : ctx).sql;
   }
 
+  /** The store's SQL handle, read where `this.#sql.exec` read it: with none it throws the TypeError that read threw,
+   *  before the call's arguments are worked out, as before.
+   *  @returns {SqlHandle} */
+  #db() {
+    const s = this.#sql;
+    if (s === null || s === undefined) throw new TypeError(`Cannot read properties of ${s} (reading 'exec')`);
+    return s;
+  }
   /** @returns {RecordCore} */
   #record() { return this.#deps.record ?? recordOf(this.#ctx); }
   /** @returns {Membership} */
@@ -1387,7 +1397,7 @@ export class InstanceSetup {
   #iso() { return new Date(this.#instant()).toISOString(); }
 
   /** @param {string} q @param {...SqlBinding} a @returns {SqlRow[]} */
-  #rows(q, ...a) { return [...this.#sql.exec(q, ...a)]; }
+  #rows(q, ...a) { return [...this.#db().exec(q, ...a)]; }
   /** @param {string} q @param {...SqlBinding} a @returns {SqlRow | null} */
   #one(q, ...a) { const r = this.#rows(q, ...a); return r.length ? /** @type {SqlRow} */ (r[0]) : null; }
 
@@ -1414,14 +1424,14 @@ export class InstanceSetup {
    *  @returns {void} */
   migrate() {
     const bare = INSTANCE_SETUP_SCHEMA.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
-    for (const stmt of bare.split(";").map((x) => x.trim()).filter(Boolean)) this.#sql.exec(stmt);
+    for (const stmt of bare.split(";").map((x) => x.trim()).filter(Boolean)) this.#db().exec(stmt);
     /* R34: a store written before the unit column holds its rows unit-less; each takes its metric's unit. */
     const cols = this.#rows(`PRAGMA table_info(runtime_observations)`).map((r) => r.name);
-    if (!cols.includes("unit")) this.#sql.exec(`ALTER TABLE runtime_observations ADD COLUMN unit TEXT`);
+    if (!cols.includes("unit")) this.#db().exec(`ALTER TABLE runtime_observations ADD COLUMN unit TEXT`);
     for (const r of this.#rows(`SELECT metric FROM runtime_observations WHERE unit IS NULL`))
-      this.#sql.exec(`UPDATE runtime_observations SET unit = ? WHERE metric = ?`, unitOfMetric(r.metric), r.metric);
+      this.#db().exec(`UPDATE runtime_observations SET unit = ? WHERE metric = ?`, unitOfMetric(r.metric), r.metric);
     /* R50: a body seeded with its office before the body ledger existed is held there too, so R51 finds it. */
-    this.#sql.exec(`INSERT OR IGNORE INTO seed_bodies (profile, role, body, entry, body_entity, seeded_at)
+    this.#db().exec(`INSERT OR IGNORE INTO seed_bodies (profile, role, body, entry, body_entity, seeded_at)
                     SELECT profile, role, body, entry, body_entity, seeded_at FROM seed_offices`);
     /* R40: the trail that predates runs, keyed on the step alone, becomes one run of its own, and its table goes. */
     if (this.#rows(`PRAGMA table_info(cpu_probe)`).length) {
@@ -1429,13 +1439,13 @@ export class InstanceSetup {
       /* a row is an object, so the first row is there exactly when the trail holds one */
       const first = old[0];
       if (first && !this.#one(`SELECT run FROM cpu_probe_runs WHERE run = ?`, LEGACY_PROBE_RUN)) {
-        this.#sql.exec(`INSERT INTO cpu_probe_runs (run, started_at, iterations, reason) VALUES (?, ?, ?, 'unrecorded')`,
+        this.#db().exec(`INSERT INTO cpu_probe_runs (run, started_at, iterations, reason) VALUES (?, ?, ?, 'unrecorded')`,
                        LEGACY_PROBE_RUN, first.at, first.iterations);
         for (const r of old)
-          this.#sql.exec(`INSERT OR IGNORE INTO cpu_probe_steps (run, step, elapsed_ms, iterations, at) VALUES (?, ?, ?, ?, ?)`,
+          this.#db().exec(`INSERT OR IGNORE INTO cpu_probe_steps (run, step, elapsed_ms, iterations, at) VALUES (?, ?, ?, ?, ?)`,
                          LEGACY_PROBE_RUN, r.step, r.elapsed_ms, r.iterations, r.at);
       }
-      this.#sql.exec(`DROP TABLE cpu_probe`);
+      this.#db().exec(`DROP TABLE cpu_probe`);
     }
   }
 
@@ -1453,12 +1463,12 @@ export class InstanceSetup {
    * @property {unknown} [consumer]
    * @property {unknown} [updateCheck]
    * @property {{minute: SqlValue} | {drawn: false, detail: string}} [slot] the group's minute of the day (R88)
-   * @property {{recorded: boolean, version: string, first_seen_at?: string} | {recorded: false, detail: string}} [running] R88
+   * @property {RunningRecord | {recorded: false, detail: string}} [running] R88
    * @property {unknown} [compute]
    * @property {GroupAtBoot} [group] R2
    * @property {ProfilesAtBoot} [profiles] R13
    * @property {OfficesSeedResult | {ok: false, detail: string}} [offices] R50
-   * @property {{compared: boolean, arrived?: number, detail?: string}} [places] R62
+   * @property {PlacesCompared | {compared: false, detail: string}} [places] R62
    * @property {unknown} [arrivals]
    * @property {IdentityRegistration} [identity] R78
    * @property {unknown} [language]
@@ -1557,7 +1567,7 @@ export class InstanceSetup {
   #recordGroupAtFirstBoot() {
     const slug = String(this.#env.INSTANCE_NAME ?? "").trim();
     if (!GROUP_SLUG_RE.test(slug)) return { recorded: false };
-    this.#sql.exec(`INSERT INTO instance_group (id, slug, recorded_at, source, recorded_by)
+    this.#db().exec(`INSERT INTO instance_group (id, slug, recorded_at, source, recorded_by)
                     VALUES (1, ?, ?, 'bootstrap', NULL) ON CONFLICT(id) DO NOTHING`, slug, this.#iso());
     return { recorded: true, group: slug };
   }
@@ -1608,7 +1618,7 @@ export class InstanceSetup {
     /* END DEC-49 REGION is-instance-group-seed */
     const at = this.#iso();
     const who = typeof author === "string" && author.trim() ? author.trim() : null;
-    this.#sql.exec(`INSERT INTO instance_group (id, slug, recorded_at, source, recorded_by)
+    this.#db().exec(`INSERT INTO instance_group (id, slug, recorded_at, source, recorded_by)
                     VALUES (1, ?, ?, 'seed', ?) ON CONFLICT(id) DO NOTHING`, s, at, who);
     return { ok: true, group: s, recorded_at: at, source: "seed", recorded_by: who,
              note: word("setup.note.document_store_writes") };
@@ -1700,7 +1710,7 @@ export class InstanceSetup {
         : localize("instance-setup.setup.name_none_given", "The request names no display name. A display name is one line of 1 to {max} characters with no control characters. Nothing was set.", { max: GROUP_DISPLAY_NAME_MAX }));
     /* END DEC-49 REGION is-group-display-name */
     const at = this.#iso();
-    this.#sql.exec(`INSERT INTO group_identity_history (field, value, set_at, set_by) VALUES ('display_name', ?, ?, ?)`,
+    this.#db().exec(`INSERT INTO group_identity_history (field, value, set_at, set_by) VALUES ('display_name', ?, ?, ?)`,
                    s, at, by);
     return { ok: true, display_name: s, set_at: at, set_by: by, history: this.#identityHistory("display_name"),
              note: word("setup.note.presentation_signed_bytes") };
@@ -1727,7 +1737,7 @@ export class InstanceSetup {
     /* END DEC-49 REGION is-group-domain */
     const address = instanceAddress(origin);
     const at = this.#iso();
-    this.#sql.exec(`INSERT INTO group_identity_history (field, value, set_at, set_by, instance_address)
+    this.#db().exec(`INSERT INTO group_identity_history (field, value, set_at, set_by, instance_address)
                     VALUES ('domain', ?, ?, ?, ?)`, d, at, by, address);
     const check = await this.#checkGroupDomain("set");
     try { await this.#scheduler().arm(); } catch { /* the check above stands; the next arm reconciles */ }
@@ -1764,7 +1774,7 @@ export class InstanceSetup {
       ({ verdict, status, detail } = answer);
     }
     const at = this.#iso();
-    this.#sql.exec(`INSERT INTO group_domain_checks (domain, verdict, checked_at, trigger, status, detail)
+    this.#db().exec(`INSERT INTO group_domain_checks (domain, verdict, checked_at, trigger, status, detail)
                     VALUES (?, ?, ?, ?, ?, ?)`, domain, verdict, at, trigger, status, detail);
     return { domain, verdict, checked_at: at, trigger, status, detail };
   }
@@ -1952,7 +1962,7 @@ export class InstanceSetup {
     const set = this.#record().setSetting(DECLARED_STAKE_SETTING, value, who);
     if (!set || set.ok !== true) return set;
     const at = this.#iso();
-    this.#sql.exec(`INSERT INTO declared_stake_history (stake, set_by, set_at) VALUES (?, ?, ?)`, value, who, at);
+    this.#db().exec(`INSERT INTO declared_stake_history (stake, set_by, set_at) VALUES (?, ?, ?)`, value, who, at);
     return { ok: true, stake: value, set_by: who, set_at: at, history: this.#declaredStake().declared_stake_history,
              note: value === null
                ? word("setup.note.stake_declared_now")
@@ -2002,7 +2012,7 @@ export class InstanceSetup {
       logo = { ...read, data: base64Of(read.raw), sha256: await sha256OfBytes(read.raw) };
     }
     const at = this.#iso();
-    this.#sql.exec(`INSERT INTO group_logos (data, type, bytes, sha256, set_by, set_at) VALUES (?, ?, ?, ?, ?, ?)`,
+    this.#db().exec(`INSERT INTO group_logos (data, type, bytes, sha256, set_by, set_at) VALUES (?, ?, ?, ?, ?, ?)`,
                    logo ? logo.data : null, logo ? logo.type : null, logo ? logo.bytes : null, logo ? logo.sha256 : null, who, at);
     return { ok: true, logo: !!logo, ...(logo ? { type: logo.type, bytes: logo.bytes, sha256: logo.sha256 } : {}),
              set_by: who, set_at: at,
@@ -2243,7 +2253,9 @@ export class InstanceSetup {
         ? localize("instance-setup.setup.profiles_made_up_for_testing", "{tests} are profiles made up for testing. Nothing was changed.", { tests: tests.join(", ") })
         : localize("instance-setup.setup.profile_made_up_for_testing", "{tests} is a profile made up for testing. Nothing was changed.", { tests: tests.join(", ") }), { profiles: tests });
     /* END DEC-49 REGION is-profiles-list */
-    const unique = [...new Set(ids)];
+    /* with no unknown id every id is a held profile's id, a string, so this keeps each, in order */
+    const held = ids.filter((id) => typeof id === "string");
+    const unique = [...new Set(held)];
     const set = this.#record().setSetting("jurisdiction_profiles", unique, by);
     if (!set || set.ok !== true) return set;
     /* R62: an arrival leaves when an administrator makes that profile active. */
@@ -2364,7 +2376,7 @@ export class InstanceSetup {
   /** @param {JurisSchemeId} ident @param {string | undefined} entityId @param {string} kind @param {unknown} label
    *  @param {{readonly [field: string]: unknown}} source @returns {void} */
   #ledgerEntity(ident, entityId, kind, label, source) {
-    this.#sql.exec(`INSERT INTO seed_entities (scheme, id, entity_id, kind, label, source, seeded_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+    this.#db().exec(`INSERT INTO seed_entities (scheme, id, entity_id, kind, label, source, seeded_at) VALUES (?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT(scheme, id) DO NOTHING`, ident.scheme, ident.id, entityId, kind, label, JSON.stringify(source), this.#iso());
   }
 
@@ -2383,7 +2395,7 @@ export class InstanceSetup {
     /* lines states no answer of its own yet: each member is read only where it is (a read of one absent is undefined) */
     if (!r || !("ok" in r) || r.ok !== true)
       return { state: "unseeded", why: word("setup.why.lines_refused", { r: String(r && (("reason" in r ? r.reason : undefined) || ("detail" in r ? r.detail : undefined))) }) };
-    this.#sql.exec(`INSERT INTO seed_lines (key, kind, from_entity, to_entity, line_id, seeded_at) VALUES (?, ?, ?, ?, ?, ?)`,
+    this.#db().exec(`INSERT INTO seed_lines (key, kind, from_entity, to_entity, line_id, seeded_at) VALUES (?, ?, ?, ?, ?, ?)`,
                    key, kind, from, to, r.line_id, this.#iso());
     return { state: "seeded", line_id: r.line_id };
   }
@@ -2444,7 +2456,7 @@ export class InstanceSetup {
         put(b, { what: "body", ...where, ...(bodyId ? { ident: bodyId } : {}) });
         const bodyHeld = !!b.entity_id && b.state !== "unseeded";
         if (bodyHeld)
-          this.#sql.exec(`INSERT INTO seed_bodies (profile, role, body, entry, body_entity, seeded_at)
+          this.#db().exec(`INSERT INTO seed_bodies (profile, role, body, entry, body_entity, seeded_at)
                           VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(profile, role, body) DO NOTHING`,
                          profile, role, body, entry, b.entity_id, this.#iso());
         const o = officeId ? this.#seedEntity({ p, ident: officeId, kind: "office", label: `${role}, ${body}`, source,
@@ -2454,7 +2466,7 @@ export class InstanceSetup {
         const officeHeld = !!o.entity_id && o.state !== "unseeded";
         /* K1683: the office's row names its body's entity, or '' when the body is not held under an identifier. */
         if (officeHeld)
-          this.#sql.exec(`INSERT INTO seed_offices (profile, role, body, entry, office_entity, body_entity, seeded_at)
+          this.#db().exec(`INSERT INTO seed_offices (profile, role, body, entry, office_entity, body_entity, seeded_at)
                           VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(profile, role, body) DO NOTHING`,
                          profile, role, body, entry, o.entity_id, bodyHeld ? b.entity_id : "", this.#iso());
         const zone = zoneOf(p) ? { zone: zoneOf(p) } : null;
@@ -2961,7 +2973,7 @@ export class InstanceSetup {
       return refusal("DISCLOSURE_NOT_THE_MEMBERS", localize("instance-setup.setup.the_disclosure_is_recorded_by", "the disclosure is recorded by the member it was shown to, from their own signed-in session. Nothing was recorded."), { member: m, by: by ?? null });
     /* END DEC-49 REGION is-disclosure-shown */
     const at = this.#iso();
-    this.#sql.exec(`INSERT INTO assistant_disclosures (member, version, shown_by, shown_at) VALUES (?, ?, ?, ?)`,
+    this.#db().exec(`INSERT INTO assistant_disclosures (member, version, shown_by, shown_at) VALUES (?, ?, ?, ?)`,
                    m, v.slice(0, 80), by, at);
     return { ok: true, member: m, version: v.slice(0, 80), shown_at: at, shown: v.slice(0, 80) === ASSISTANT_DISCLOSURE.version };
   }
@@ -2973,8 +2985,8 @@ export class InstanceSetup {
    *  `ai-accounts` (its R23), which asks this read through the registration the composition root makes
    *  (`disclosureReadOf`), so its R1 and `control-plane` R65 refuse `DISCLOSURE_DUE` while it answers `shown: false`.
    *  Writes nothing and never throws.
-   *  @param {{member?: string | null, version?: unknown}} [args] `DisclosureRead`'s argument, and the version asked
-   *  (the current one when absent or blank)
+   *  @param {{member?: unknown, version?: unknown}} [args] `DisclosureRead`'s argument, and the version asked
+   *  (the current one when absent or blank); each judged here (a member not a string is none), as the route hands the body's on
    *  @returns {DisclosureState} */
   disclosureOf({ member = null, version = ASSISTANT_DISCLOSURE.version } = {}) {
     const m = typeof member === "string" ? member.trim() : "";
@@ -3029,7 +3041,7 @@ export class InstanceSetup {
   }
   /** @param {string} at @returns {void} */
   #seePlaces(at) {
-    this.#sql.exec(`INSERT INTO place_seen (id, profiles, seen_at) VALUES (1, ?, ?)
+    this.#db().exec(`INSERT INTO place_seen (id, profiles, seen_at) VALUES (1, ?, ?)
                     ON CONFLICT(id) DO UPDATE SET profiles = excluded.profiles, seen_at = excluded.seen_at`,
                    JSON.stringify(this.#heldPlaceIds()), at);
   }
@@ -3038,7 +3050,7 @@ export class InstanceSetup {
   #leaveArrivals(why, at, profiles = null) {
     for (const r of /** @type {{seq: number, profile: string}[]} rows of its own `place_arrivals` */ (this.#rows(`SELECT seq, profile FROM place_arrivals WHERE left_at IS NULL`)))
       if (!profiles || profiles.includes(r.profile))
-        this.#sql.exec(`UPDATE place_arrivals SET left_at = ?, left_why = ? WHERE seq = ?`, at, why, r.seq);
+        this.#db().exec(`UPDATE place_arrivals SET left_at = ?, left_why = ? WHERE seq = ?`, at, why, r.seq);
   }
   /* R62: a profile matches the named place when its name or one of its covers, folded as extraction's term fold, is
      exactly the name folded the same way. */
@@ -3071,7 +3083,7 @@ export class InstanceSetup {
     }
     const at = this.#iso();
     const before = this.#placeCurrent();
-    this.#sql.exec(`INSERT INTO place_wanted (name, set_by, set_at) VALUES (?, ?, ?)`, value, by, at);
+    this.#db().exec(`INSERT INTO place_wanted (name, set_by, set_at) VALUES (?, ?, ?)`, value, by, at);
     /* R62: the open arrivals leave when the name is cleared or changed; the profiles held now are what a later start
        compares against, so a profile already held when the name is set is not an arrival. */
     if (before && before.name !== null && before.name !== value)
@@ -3115,7 +3127,9 @@ export class InstanceSetup {
   /* R62, at each start with a place named: every held non-test profile matching the name, not held at the last compare
      (or at the set), and not active, is recorded once as an arrival; then the profiles held now are what the next start
      compares against. */
-  /** @returns {{compared: false, arrived?: undefined} | {compared: true, arrived: number}} */
+  /** What a compare answers: none made (no place named), or how many profiles arrived.
+   *  @typedef {{compared: false} | {compared: true, arrived: number}} PlacesCompared */
+  /** @returns {PlacesCompared} */
   #comparePlaces() {
     const cur = this.#placeCurrent();
     if (!cur || cur.name === null) return { compared: false };
@@ -3179,7 +3193,7 @@ export class InstanceSetup {
     }
     /* END DEC-49 REGION is-member-language */
     const at = this.#iso();
-    this.#sql.exec(`INSERT INTO member_languages (member, language, set_at) VALUES (?, ?, ?)`, who, tag, at);
+    this.#db().exec(`INSERT INTO member_languages (member, language, set_at) VALUES (?, ?, ?)`, who, tag, at);
     return { ok: true, member: who, language: tag, set_at: at,
              note: tag === null
                ? word("setup.note.language_chosen_screens")
@@ -3241,7 +3255,7 @@ export class InstanceSetup {
     const before = this.#infoLevelRow(who);
     const at = this.#iso();
     const askedAt = before && before.asked_at ? before.asked_at : asked === true ? at : null;
-    this.#sql.exec(`INSERT INTO member_info_levels (member, level, asked_at, set_at) VALUES (?, ?, ?, ?)`, who, level, askedAt, at);
+    this.#db().exec(`INSERT INTO member_info_levels (member, level, asked_at, set_at) VALUES (?, ?, ?, ?)`, who, level, askedAt, at);
     return { ok: true, member: who, level, set_at: at, asked_at: askedAt,
              note: level === "prompt" ? word("setup.note.explanations_open_promptly")
                : word("setup.note.explanations_open_longer") };
@@ -3515,7 +3529,7 @@ export class InstanceSetup {
     const buf = new Uint32Array(1);
     const limit = Math.floor(2 ** 32 / 1440) * 1440;
     while (minute === null) { crypto.getRandomValues(buf); const x = buf[0]; if (x !== undefined && x < limit) minute = x % 1440; }
-    this.#sql.exec(`INSERT INTO update_check_slot (id, minute, drawn_at) VALUES (1, ?, ?) ON CONFLICT(id) DO NOTHING`,
+    this.#db().exec(`INSERT INTO update_check_slot (id, minute, drawn_at) VALUES (1, ?, ?) ON CONFLICT(id) DO NOTHING`,
                    minute, this.#iso());
     return /** @type {{minute: number}} the row of its own `update_check_slot`, held or just written */ (this.#one(`SELECT minute FROM update_check_slot WHERE id = 1`)).minute;
   }
@@ -3547,7 +3561,7 @@ export class InstanceSetup {
     let got;
     try { got = await this.#askNotice(); }
     catch (e) { got = { outcome: "unreachable", detail: localize("instance-setup.setup.check_did_not_complete", "The check did not complete ({why}).", { why: String(e && /** @type {{message?: unknown}} the value caught */ (e).message || e).slice(0, 160) }) }; }
-    this.#sql.exec(`INSERT INTO update_checks (at, outcome, version, detail) VALUES (?, ?, ?, ?)`,
+    this.#db().exec(`INSERT INTO update_checks (at, outcome, version, detail) VALUES (?, ?, ?, ?)`,
                    at, got.outcome, got.version ?? null, got.detail ? String(got.detail).slice(0, 300) : null);
     return { at, outcome: got.outcome, ...(got.version ? { version: got.version } : {}), ...(got.detail ? { detail: got.detail } : {}) };
   }
@@ -3602,20 +3616,22 @@ export class InstanceSetup {
       if (c === 0) return { outcome: "none", version: n.version, detail: word("instance-setup.updates.detail.already_held") };
       if (c < 0) return { outcome: "NOT_NEWER", version: n.version, detail: word("instance-setup.updates.detail.older_than_held", { held: String(held.version) }) };
     }
-    this.#sql.exec(`INSERT INTO release_notices (version, date, manifest, security, notes, sig, found_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    this.#db().exec(`INSERT INTO release_notices (version, date, manifest, security, notes, sig, found_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
                    n.version, n.date, n.manifest, n.security ? 1 : 0, JSON.stringify(n.notes), f.sig, this.#iso());
     return { outcome: "found", version: n.version };
   }
 
   /* R88: at each start, when the version running differs from the last recorded, the release now running is recorded
      with the instant it was first seen. */
-  /** @returns {{recorded: false, version: string, first_seen_at?: undefined} | {recorded: true, version: string, first_seen_at: string}} */
+  /** The release running at a start: already the last recorded, or recorded now with the instant it was first seen.
+   *  @typedef {{recorded: false, version: string} | {recorded: true, version: string, first_seen_at: string}} RunningRecord */
+  /** @returns {RunningRecord} */
   #recordRunning() {
     const version = this.#runningVersion();
     const last = /** @type {{version: string} | null} the latest row of its own `running_releases` */ (this.#one(`SELECT version FROM running_releases ORDER BY seq DESC LIMIT 1`));
     if (last && last.version === version) return { recorded: false, version };
     const at = this.#iso();
-    this.#sql.exec(`INSERT INTO running_releases (version, first_seen_at) VALUES (?, ?)`, version, at);
+    this.#db().exec(`INSERT INTO running_releases (version, first_seen_at) VALUES (?, ?)`, version, at);
     return { recorded: true, version, first_seen_at: at };
   }
 
@@ -3878,7 +3894,7 @@ export class InstanceSetup {
    *  @returns {string} the instant recorded */
   #decide(version, kind, who, { until = null, reason = null } = {}) {
     const at = this.#iso();
-    this.#sql.exec(`INSERT INTO update_decisions (version, kind, by_member, by_name, at, until_at, reason) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    this.#db().exec(`INSERT INTO update_decisions (version, kind, by_member, by_name, at, until_at, reason) VALUES (?, ?, ?, ?, ?, ?, ?)`,
                    version, kind, who, this.#nameOf(who), at, until, reason);
     return at;
   }
@@ -4022,14 +4038,14 @@ export class InstanceSetup {
       const now = at || stampInstant("second", this.#now());
       const cur = /** @type {ObservationRow | null} a row of its own `runtime_observations` */ (this.#one(`SELECT * FROM runtime_observations WHERE metric = ?`, metric));
       if (!cur) {
-        this.#sql.exec(
+        this.#db().exec(
           `INSERT INTO runtime_observations (metric, peak_ms, peak_at, peak_detail, last_ms, last_at, samples, total_ms, unit)
            VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)`, metric, ms, now, detail, ms, now, ms,
           typeof unit === "string" && unit ? unit : unitOfMetric(metric));
         return { metric, peak_ms: ms, last_ms: ms, samples: 1, new_peak: true };
       }
       const isPeak = ms > cur.peak_ms;
-      this.#sql.exec(
+      this.#db().exec(
         `UPDATE runtime_observations SET last_ms = ?, last_at = ?, samples = samples + 1, total_ms = total_ms + ?
          ${isPeak ? ", peak_ms = ?, peak_at = ?, peak_detail = ?" : ""} WHERE metric = ?`,
         ...(isPeak ? [ms, now, ms, ms, now, detail, metric] : [ms, now, ms, metric]));
@@ -4058,7 +4074,7 @@ export class InstanceSetup {
    *  @returns {ProbeRunRecorded} */
   recordCpuProbeStart({ run, iterations = null, budgetMs = null, at = null } = {}) {
     if (typeof run !== "string" || !run) return { recorded: false };
-    this.#sql.exec(`INSERT INTO cpu_probe_runs (run, started_at, iterations, budget_ms) VALUES (?, ?, ?, ?)
+    this.#db().exec(`INSERT INTO cpu_probe_runs (run, started_at, iterations, budget_ms) VALUES (?, ?, ?, ?)
                     ON CONFLICT(run) DO NOTHING`, run, at || stampInstant("second", this.#now()), iterations, budgetMs);
     return { run, recorded: true };
   }
@@ -4071,9 +4087,9 @@ export class InstanceSetup {
     const now = at || stampInstant("second", this.#now());
     /* A step with no recorded start (a caller that names no run) belongs to a run whose end is not known either. */
     if (!this.#one(`SELECT run FROM cpu_probe_runs WHERE run = ?`, run))
-      this.#sql.exec(`INSERT INTO cpu_probe_runs (run, started_at, iterations, reason) VALUES (?, ?, ?, 'unrecorded')`,
+      this.#db().exec(`INSERT INTO cpu_probe_runs (run, started_at, iterations, reason) VALUES (?, ?, ?, 'unrecorded')`,
                      run, now, iterations);
-    this.#sql.exec(
+    this.#db().exec(
       `INSERT INTO cpu_probe_steps (run, step, elapsed_ms, iterations, at) VALUES (?, ?, ?, ?, ?)
        ON CONFLICT(run, step) DO UPDATE SET elapsed_ms = excluded.elapsed_ms, at = excluded.at`,
       run, step, elapsedMs, iterations, now);
@@ -4086,7 +4102,7 @@ export class InstanceSetup {
    *  @returns {ProbeRunRecorded} */
   recordCpuProbeEnd({ run, completed = null, elapsedMs = null, reason = null, at = null } = {}) {
     if (typeof run !== "string" || !run) return { recorded: false };
-    this.#sql.exec(`UPDATE cpu_probe_runs SET ended_at = ?, completed = ?, elapsed_ms = ?, reason = ? WHERE run = ?`,
+    this.#db().exec(`UPDATE cpu_probe_runs SET ended_at = ?, completed = ?, elapsed_ms = ?, reason = ? WHERE run = ?`,
                    at || stampInstant("second", this.#now()), completed, elapsedMs, reason, run);
     return { run, recorded: true };
   }
@@ -4396,8 +4412,10 @@ export const DECLARED_OPS = Object.freeze({
  *  @typedef {PlaceEnv & UnattendedEnv & {readonly PROBE_TOKEN?: unknown, readonly VERSION?: unknown,
  *            readonly CAPTURES?: ScratchBucket, readonly PUBLISHED?: ScratchBucket, readonly [binding: string]: unknown}} DeploymentEnv */
 /** The Worker's environment as these reports read it: the deployment's bindings and the record-object binding
- *  (runtime-limits' `StoreEnv`).
- *  @typedef {DeploymentEnv & StoreEnv<unknown, RoomStub>} ReportEnv */
+ *  (runtime-limits' `StoreEnv`); its two R2 buckets, each absent when not configured, are also the ones `livefire`'s
+ *  battery calls (its `Bucket`), the host binding serving both.
+ *  @typedef {DeploymentEnv & StoreEnv<unknown, RoomStub>
+ *            & {readonly CAPTURES?: BatteryBucket, readonly PUBLISHED?: BatteryBucket}} ReportEnv */
 /** The Worker's environment as `op=selftest` reads it: the record-object binding may be absent, which is what it reports.
  *  @typedef {DeploymentEnv & {readonly STORE?: StoreBinding<unknown, RoomStub> | null}} SelftestEnv */
 /** Who reads a group report, as the control plane resolved the caller: `viewer` set for a credentialed reader, `cls` its class.
@@ -4507,7 +4525,7 @@ export async function bootstrapReport(env, fp, { members = false, stub, json, st
   const factsHop = hop(() => bootstrapFactsOf(stub, doAnswer, { facts: credentialedCaller(caller), viewer: signedInViewer(caller), parts: owner && signedIn }));
   if (owner) runOwner(claim.entry, env, now, {
     readKept: async () => (signedIn ? (await factsHop).kept : null),
-    writeKept: async (/** @type {FleetParts} */ parts) => { if (signedIn) await hop(() => keepPartsOf(stub, doAnswer, parts)); },
+    writeKept: async (/** @type {Parts} */ parts) => { if (signedIn) await hop(() => keepPartsOf(stub, doAnswer, parts)); },
   });
   const out = await outHop;
   if (!out.answered) { await factsHop; tell("facts", storeMs); tellIsolate(); return notAnswered(out, "bootstrap", { json, storeSilent, storeRefusal }); }
@@ -4549,10 +4567,6 @@ export async function bootstrapReport(env, fp, { members = false, stub, json, st
  *  @property {BootstrapCaller | null} [caller]
  *  @property {TimingSink | null} [stateTiming]
  *  @property {() => number} [now] */
-/** The fleet's parts as the object keeps them: the three flat keys, each `true`, `false` or `null`.
- *  @typedef {{readonly [part: string]: boolean | null}} FleetParts */
-/** The parts the object keeps for every isolate, with their age by the object's own clock.
- *  @typedef {{parts: FleetParts, age_ms: number}} KeptParts */
 /** The facts a caller is told (`BOOTSTRAP_FACT_KEYS`, `BOOTSTRAP_VIEWER_KEYS`), each a value or `null`.
  *  @typedef {{[key: string]: string | number | null}} BootstrapFacts */
 
@@ -4581,7 +4595,7 @@ const signedInViewer = (caller) => {
    no hop. R104 (G118b): with `parts` the same visit also asks the fleet's parts the object keeps for every isolate, answered
    as `kept`: `{parts, age_ms}` (the three flat keys and the age by the object's own clock), or `null` when none is kept, they
    are past the minute, or the visit was not answered. `{out, kept}`: `out` is what the answer states, `kept` is read by the owner of the ask. */
-/** @param {RoomStub} stub @param {DoorRead} doAnswer
+/** @param {StoreChannel} stub the room, asked by a Request alone (a `RoomStub` is one) @param {DoorRead} doAnswer
  *  @param {{facts?: boolean, viewer?: string | null, parts?: boolean}} [asked]
  *  @returns {Promise<{out: BootstrapFacts, kept: KeptParts | null}>} */
 async function bootstrapFactsOf(stub, doAnswer, { facts = true, viewer = null, parts = false } = {}) {
@@ -4613,7 +4627,8 @@ async function bootstrapFactsOf(stub, doAnswer, { facts = true, viewer = null, p
   return { out, kept: flat && typeof age === "number" && Number.isFinite(age) ? { parts: flat, age_ms: age } : null };
 }
 /* R104 (G118b): the owner of an ask tells the object what the fleet answered, the three flat keys, so every other isolate reads it. */
-/** @param {RoomStub} stub @param {DoorRead} doAnswer @param {FleetParts} parts @returns {Promise<boolean>} whether the object answered */
+/** @param {StoreChannel} stub the room, asked by a Request alone @param {DoorRead} doAnswer @param {Parts} parts
+ *  @returns {Promise<boolean>} whether the object answered */
 async function keepPartsOf(stub, doAnswer, parts) {
   const a = await doAnswer(stub.fetch(new Request("http://do/bootstrapfacts", { method: "POST", body: JSON.stringify({ keep: parts }) })));
   return a.answered === true;
