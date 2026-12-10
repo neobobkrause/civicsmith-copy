@@ -326,8 +326,9 @@ export const QUEUE_SORTS = Object.freeze(["added", "due", "case", "kind"]);
 /** A list a caller hands in (`kinds`), its members read one by one. @param {unknown} v @returns {v is unknown[]} */
 const isList = (v) => Array.isArray(v);
 
-/** A subject's or a case's id as a caller hands it: a non-empty text. @param {unknown} x @returns {x is string} */
-const isId = (x) => typeof x === "string" && x !== "";
+/** The subjects' or cases' ids a caller hands in, each a non-empty text, in order; anything else is passed over.
+ *  @param {readonly unknown[]} xs @returns {string[]} */
+const idsOf = (xs) => xs.flatMap((x) => (typeof x === "string" && x ? [x] : []));
 
 /** A member of a JSON value a provider handed this module, read as a plain member read reads it: undefined where the
  *  value is no object or holds none. @param {JsonValue | undefined} v @param {string} k @returns {JsonValue | undefined} */
@@ -814,7 +815,7 @@ export class Queue {
     /* R91 (T51; L13): within one ask nothing is written, so a set of subjects has one answer: asked again (by another item of
        the same subject, or another producer) it is copied from the first, and the reads of a node's edges and of an
        ancestor's row are made once however many subjects reach it. */
-    const mk = memo ? JSON.stringify([...new Set((subjectIds || []).filter(isId))].sort()) : null;
+    const mk = memo ? JSON.stringify([...new Set(idsOf(subjectIds || []))].sort()) : null;
     if (memo && mk !== null && memo.homes.has(mk)) {
       const h = memo.homes.get(mk);
       if (h !== undefined) return { ...h, reasons: [...h.reasons], ancestors: h.ancestors.map((a) => ({ ...a })) };
@@ -831,7 +832,7 @@ export class Queue {
        reached here without an identity groups under nothing rather than
        under everything. */
     const gate = viewerPredicate(viewer);
-    const seen = new Set((subjectIds || []).filter(isId));
+    const seen = new Set(idsOf(subjectIds || []));
     /** @type {Map<string, HomeCase>} */
     const found = new Map([]);
     /** @type {Set<string>} */
@@ -1015,9 +1016,11 @@ export class Queue {
    *  (a task `taskresolve` put aside before anyone decided it; it carries no `resolved`), else null.
    *  @param {JsonValue | undefined} history the task's history, as `tasks` R6 hands it @returns {JsonRecord | null} */
   static resolvingEntry(history) {
-    return [...(Array.isArray(history) ? history : [])].reverse()
-      .find(/** @param {JsonValue} h @returns {h is JsonRecord} */ (h) => !!h && typeof h === "object" && !Array.isArray(h)
-        && (h.event === "resolved" || h.event === "resolved_undecided")) || null;
+    const hit = [...(Array.isArray(history) ? history : [])].reverse()
+      .find((h) => !!h && typeof h === "object" && !Array.isArray(h)
+        && (h.event === "resolved" || h.event === "resolved_undecided"));
+    /* the entry found is such an object; nothing found is null */
+    return hit && typeof hit === "object" && !Array.isArray(hit) ? hit : null;
   }
   /** R8: the task statuses an OBLIGATION is live in (N373). */
   static TASK_LIVE_STATUSES = Object.freeze(["open", "forwarded"]);
@@ -1061,8 +1064,8 @@ export class Queue {
    *  @param {JsonValue | undefined} door @returns {Door | null} */
   static declaredDoor(door) {
     if (typeof door === "string") return door.trim() ? door.trim() : null;
-    if (Array.isArray(door) && door.length > 0 && door.every(/** @param {JsonValue} d @returns {d is string} */ (d) => typeof d === "string" && d.trim() !== ""))
-      return door.map((d) => d.trim());
+    if (Array.isArray(door) && door.length > 0 && door.every((d) => typeof d === "string" && d.trim()))
+      return door.flatMap((d) => (typeof d === "string" ? [d.trim()] : []));   // every member is a name (above)
     return null;
   }
   /** The door R12 and R28 name for an OBLIGATION of `kind`: the door its producer declared on the item (`declared`, R12),
@@ -1347,10 +1350,10 @@ export class Queue {
     /** @type {JsonRecord} */
     const s = subj && typeof subj === "object" && !Array.isArray(subj) ? subj : {};
     const parties = Array.isArray(s.parties)
-      ? s.parties.filter(/** @param {JsonValue} p @returns {p is JsonRecord} */ (p) => !!p && typeof p === "object" && !Array.isArray(p) && typeof p.project === "string")
+      ? s.parties.filter((p) => !!p && typeof p === "object" && !Array.isArray(p) && typeof p.project === "string")
       : [];
-    const relay = [...(parties.some((p) => p.opted_in !== true) ? ["contradictionoptin"] : []),
-                   ...(parties.some((p) => p.opted_in === true) ? ["contradictionrespond"] : [])];
+    const relay = [...(parties.some((p) => fieldOf(p, "opted_in") !== true) ? ["contradictionoptin"] : []),
+                   ...(parties.some((p) => fieldOf(p, "opted_in") === true) ? ["contradictionrespond"] : [])];
     const candidate = typeof s.id === "string" && s.id.trim() ? s.id.trim() : null;
     /** @param {string} reason @param {{instead: Door, inquiry?: string}} extra @param {string} detail @returns {Disposition} */
     const closed = (reason, extra, detail) => ({ available: false, op: null, scope: null,
@@ -1474,7 +1477,7 @@ export class Queue {
     try { r = np.noticeItems(args); } catch { return { items: [], facts: {}, failed: ["noticeItems"] }; }
     /** @type {JsonRecord} */
     const facts = r && r.facts && typeof r.facts === "object" ? r.facts : {};
-    const failed = Array.isArray(facts.failed) ? facts.failed.filter(/** @param {JsonValue} x @returns {x is string} */ (x) => typeof x === "string") : [];
+    const failed = Array.isArray(facts.failed) ? facts.failed.filter((x) => typeof x === "string") : [];
     return { items: r && Array.isArray(r.items) ? r.items : [], facts, failed };
   }
 
@@ -2530,7 +2533,7 @@ export class Queue {
          opaque task id with none, so `tasks` is asked to NAME it — the refusal
          must say OBLIGATION rather than merely "unknown". */
       /** @type {string | null} */
-      let cls = itemClassOf(itemId);
+      let cls = itemClassOf(itemId) ?? null;   // a class segment when the id has one (never undefined)
       /* R26: an OBLIGATION published under its own class segment (`OBLIGATION::bias-debt::<run>`, R8) is named
          OBLIGATION too, so it is refused as one rather than as unknown. */
       if (cls === null && /^OBLIGATION::\S/.test(itemId)) cls = "OBLIGATION";
