@@ -25,22 +25,31 @@ test("R74 R51 C40 after reattest the document's sentence is read again: it says 
 
 /* ---------- C14: each screen's read set (R79): the frame's `bootstrap` and `queue` once, and no read of the screen's own repeated ---------- */
 import { C } from "./fixtures.mjs";
-const readsOf = (p) => { const c = {}; for (const r of p.requests) c[r.op] = (c[r.op] || 0) + 1; return c; };
-for (const [screen, path, own] of [
-  ["case-editor", `/app/case-editor/${P}/${DR}`, ["image", "casedrafts", "reviewcopy", "casecheck", "casedocument", "whatchangeddrafts", "accountdrafts", "casedetails"]],
-  ["review-copy", `/app/review-copy/${P}/${DR}`, ["image", "casedrafts", "reviewcopy"]],
-  ["ceremony", `/app/ceremony/${P}/${DR}`, ["image", "reviewcopy", "casedrafts", "publishpreflight", "publishtensions", "publishschedule", "casedetails", "casedocument", "photomarks"]],
-  ["published", `/app/published/${C}`, ["publishedcase", "casedetailspublic"]],
-]) {
-  test(`R79 C14 ${screen} loads with one bootstrap, one queue and each of its own reads once: no read repeated`, async () => {
-    const p = await open(path);
-    const c = readsOf(p);
-    if (screen !== "published") assert.deepEqual([c.bootstrap, c.queue], [1, 1], "the frame's reads, once");
-    else assert.equal(c.bootstrap, 1);
-    for (const op of own) assert.ok((c[op] || 0) <= 1, `${op} read ${c[op]} times`);
-    assert.ok(!c.casecheck || !c.queuelist, "the list of queue items is the Queue screen's alone");
-  });
+/** How many times the page asked each op. */
+const readsOf = (p) => {
+  /** @type {Record<string, number>} */
+  const c = {};
+  for (const r of p.requests) c[r.op] = (c[r.op] || 0) + 1;
+  return c;
+};
+/** R79 C14: `screen`, opened at `path`, loads with one bootstrap, one queue and each of its `own` reads once.
+ * @param {string} screen @param {string} path @param {string[]} own */
+async function eachReadOnce(screen, path, own) {
+  const p = await open(path);
+  const c = readsOf(p);
+  if (screen !== "published") assert.deepEqual([c.bootstrap, c.queue], [1, 1], "the frame's reads, once");
+  else assert.equal(c.bootstrap, 1);
+  for (const op of own) assert.ok((c[op] || 0) <= 1, `${op} read ${c[op]} times`);
+  assert.ok(!c.casecheck || !c.queuelist, "the list of queue items is the Queue screen's alone");
 }
+test("R79 C14 case-editor loads with one bootstrap, one queue and each of its own reads once: no read repeated", () =>
+  eachReadOnce("case-editor", `/app/case-editor/${P}/${DR}`, ["image", "casedrafts", "reviewcopy", "casecheck", "casedocument", "whatchangeddrafts", "accountdrafts", "casedetails"]));
+test("R79 C14 review-copy loads with one bootstrap, one queue and each of its own reads once: no read repeated", () =>
+  eachReadOnce("review-copy", `/app/review-copy/${P}/${DR}`, ["image", "casedrafts", "reviewcopy"]));
+test("R79 C14 ceremony loads with one bootstrap, one queue and each of its own reads once: no read repeated", () =>
+  eachReadOnce("ceremony", `/app/ceremony/${P}/${DR}`, ["image", "reviewcopy", "casedrafts", "publishpreflight", "publishtensions", "publishschedule", "casedetails", "casedocument", "photomarks"]));
+test("R79 C14 published loads with one bootstrap, one queue and each of its own reads once: no read repeated", () =>
+  eachReadOnce("published", `/app/published/${C}`, ["publishedcase", "casedetailspublic"]));
 
 /* ---------- C49: the chosen draft heads the page on the editor, the review copy and the ceremony (R73) ---------- */
 import { COPY, C as CASE, word, day, fill, text } from "./fixtures.mjs";
@@ -49,18 +58,21 @@ const TWO = { kind: "review-drafts", project: P, drafts: [
   { draft_id: OLD, case: null, created_by: "dev", updated_by: "dev", created_at: "2026-09-18T10:00:00Z" },
   { draft_id: DR, case: null, created_by: "dev", updated_by: "dev", created_at: "2026-10-12T10:00:00Z" }] };
 const copyOf = (req) => { const d = req.query.draft; return ok(COPY({ draft: d, case: { case_id: null }, title: "T-" + d, authored: { scope: d === OLD ? "A second scope" : "The newest scope" } })); };
-for (const screen of ["case-editor", "review-copy", "ceremony"]) {
-  test(`R73 C49 ${screen}: pressing the chooser for the earlier draft heads the page with that draft's scope and day, and its own title; the newest keeps its own (control)`, async () => {
-    const p = await open(`/app/${screen}/${P}`, { plane: { casedrafts: ok(TWO), reviewcopy: copyOf } });
-    const head = () => (main(p).querySelector("[data-draft-head]") || { textContent: "" }).textContent.replace(/\s+/g, " ").trim();
-    assert.ok(head().includes("The newest scope") && head().includes(day("2026-10-12")), "the newest at first");
-    fill(p, { [`drafts-${screen}`]: OLD });
-    await press(p, "casedrafts");
-    assert.ok(head().includes("A second scope") && head().includes(day("2026-09-18")), "the chosen draft's scope and day");
-    assert.ok(!head().includes("The newest scope"));
-    assert.equal(main(p).querySelector("h1").textContent.trim(), "T-" + OLD, "and its own heading");
-  });
+/** R73 C49 on `screen`: pressing the chooser for the earlier draft heads the page with that draft's scope, day and title.
+ * @param {string} screen */
+async function chosenDraftHeads(screen) {
+  const p = await open(`/app/${screen}/${P}`, { plane: { casedrafts: ok(TWO), reviewcopy: copyOf } });
+  const head = () => (main(p).querySelector("[data-draft-head]") || { textContent: "" }).textContent.replace(/\s+/g, " ").trim();
+  assert.ok(head().includes("The newest scope") && head().includes(day("2026-10-12")), "the newest at first");
+  fill(p, { [`drafts-${screen}`]: OLD });
+  await press(p, "casedrafts");
+  assert.ok(head().includes("A second scope") && head().includes(day("2026-09-18")), "the chosen draft's scope and day");
+  assert.ok(!head().includes("The newest scope"));
+  assert.equal(main(p).querySelector("h1").textContent.trim(), "T-" + OLD, "and its own heading");
 }
+test("R73 C49 case-editor: pressing the chooser for the earlier draft heads the page with that draft's scope and day, and its own title; the newest keeps its own (control)", () => chosenDraftHeads("case-editor"));
+test("R73 C49 review-copy: pressing the chooser for the earlier draft heads the page with that draft's scope and day, and its own title; the newest keeps its own (control)", () => chosenDraftHeads("review-copy"));
+test("R73 C49 ceremony: pressing the chooser for the earlier draft heads the page with that draft's scope and day, and its own title; the newest keeps its own (control)", () => chosenDraftHeads("ceremony"));
 test("R73 C49 control: a project with one draft draws no draft head", async () => {
   const p = await open(`/app/case-editor/${P}`, { plane: { casedrafts: ok({ ...TWO, drafts: TWO.drafts.slice(1) }), reviewcopy: copyOf } });
   assert.equal(main(p).querySelector("[data-draft-head]"), null);
@@ -107,11 +119,13 @@ import { gateRefusal } from "../case-disclosures/fixtures.mjs";
 const refsMd = ["---", `id: ${P}`, "title: \"The Coliseum lease\"", "references:", ...Array.from({ length: 12 }, (_, i) => [`  - target: INQ-2026-00${10 + i}-what-does-the-federal-freedom-of-information-act-require-agencies`, "    rel: cites", "    status: live"]).flat(), "---", ""].join("\n");
 const manyGrants = Array.from({ length: 6 }, (_, i) => ({ grant_id: "GRT-" + i, recipient: "Professor Reader Number " + i + " of the Housing Law Clinic · housing law and tenant organizing", until: GRANT_UNTIL, zone: "America/Los_Angeles" }));
 test("R79 C81 at 390 px the case editor's 'Remove a citation' and the review copy's 'Stop sharing' are each one line, over 200 px wide, inside the screen, with a live-sized number of rows", { timeout: 120000 }, async () => {
-  const body = (act) => `(W) => { const bs = [...document.querySelectorAll('#cs-main button[data-act="${act}"]')].map((b) => b.getBoundingClientRect());
-    return { n: bs.length, minW: Math.min(...bs.map((r) => r.width)), maxH: Math.max(...bs.map((r) => r.height)), right: Math.max(...bs.map((r) => r.right)), main: document.getElementById("cs-main").scrollWidth }; }`;
-  const one = (act) => new Function("return " + body(act))();
-  const ed = await measure(`/app/case-editor/${P}/${DR}`, 390, { answers: { image: ok({ "bundle.md": refsMd }) }, inspect: one("sever") });
-  const rc = await measure(`/app/review-copy/${P}/${DR}`, 390, { answers: { reviewcopy: ok(COPY({ grants: manyGrants })) }, inspect: one("reviewrevoke") });
+  /* run in the page, each for its own act's buttons (the page receives the function's text, so each names its act written out) */
+  const sever = () => { const bs = [...document.querySelectorAll('#cs-main button[data-act="sever"]')].map((b) => b.getBoundingClientRect());
+    return { n: bs.length, minW: Math.min(...bs.map((r) => r.width)), maxH: Math.max(...bs.map((r) => r.height)), right: Math.max(...bs.map((r) => r.right)), main: document.getElementById("cs-main").scrollWidth }; };
+  const reviewrevoke = () => { const bs = [...document.querySelectorAll('#cs-main button[data-act="reviewrevoke"]')].map((b) => b.getBoundingClientRect());
+    return { n: bs.length, minW: Math.min(...bs.map((r) => r.width)), maxH: Math.max(...bs.map((r) => r.height)), right: Math.max(...bs.map((r) => r.right)), main: document.getElementById("cs-main").scrollWidth }; };
+  const ed = await measure(`/app/case-editor/${P}/${DR}`, 390, { answers: { image: ok({ "bundle.md": refsMd }) }, inspect: sever });
+  const rc = await measure(`/app/review-copy/${P}/${DR}`, 390, { answers: { reviewcopy: ok(COPY({ grants: manyGrants })) }, inspect: reviewrevoke });
   for (const [who, m, n] of [["editor", ed, 12], ["review copy", rc, 6]]) {
     assert.equal(m.n, n, who + ": every row has its button");
     assert.ok(m.minW >= 200, who + ": the button is over 200 px wide (a squeezed one is 44): " + m.minW);

@@ -53,6 +53,11 @@ const SEMVER = /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/;
  *  which file is authority and what to change, because the person who trips
  *  this is mid-release and should not have to read the script to act on it.
  */
+/**
+ * @param {{packageJson: string, wranglerJsonc: string}} files the text of bio-plane's package.json and wrangler.jsonc
+ * @returns {string} the version to embed
+ * @throws {Error} naming the disagreement, or the file that does not say
+ */
 export function resolveVersion({ packageJson, wranglerJsonc }) {
   let pkg;
   try { pkg = JSON.parse(packageJson); }
@@ -85,8 +90,9 @@ export function resolveVersion({ packageJson, wranglerJsonc }) {
 }
 
 /** Every published token value that must not survive into the artifact. */
+/** @param {string} secretsTxt the text of dist/SECRETS.txt @returns {string[]} */
 export function publishedTokens(secretsTxt) {
-  return secretsTxt.trim().split("\n").map((l) => l.split("=")[1]).filter(Boolean);
+  return /** @type {string[]} the empty and missing values are filtered out */ (secretsTxt.trim().split("\n").map((l) => l.split("=")[1]).filter(Boolean));
 }
 
 /** Refuse unless `bytes` are the release RELEASE.json describes, for the
@@ -150,6 +156,7 @@ export async function releaseContainers({ manifest, readPart, signers = ARMED_SI
  *  is 10 MB as base64, and the installer expands it once, a few MB at a time, into the one Blob the act uploads (`index.mjs`,
  *  `builtInRelease`), checking the bytes it gets against the manifest's `sha256`. Deterministic: the same bytes always give the
  *  same literal (gzip level 9, no name or time in the header). */
+/** @param {Uint8Array} bytes the signed release @returns {string} */
 export function packedLiteral(bytes) {
   return '"' + gzipSync(bytes, { level: 9 }).toString("base64") + '"';
 }
@@ -157,6 +164,7 @@ export function packedLiteral(bytes) {
 /** The embed (R26): resolve the version, check the signed asset, refuse any published token value, and write
  *  `release.mjs` as generated. Takes its directories so the whole step runs against a fixture tree; `main` passes the
  *  real ones. Throws the reason in words; returns what it wrote. */
+/** @param {{planeDir: string, releaseDir: string, out: string, signers?: string[]}} dirs */
 export async function embedRelease({ planeDir, releaseDir, out, signers = ARMED_SIGNERS }) {
   const version = resolveVersion({
     packageJson: readFileSync(path.join(planeDir, "package.json"), "utf8"),
@@ -177,7 +185,7 @@ export async function embedRelease({ planeDir, releaseDir, out, signers = ARMED_
 
   /* R23 (T46): the container images the signed fleet names, for the pages. */
   const containers = await releaseContainers({ manifest, signers,
-    readPart: (member, p) => readFileSync(path.join(releaseDir, member, p)) });
+    readPart: (/** @type {string} */ member, /** @type {string} */ p) => readFileSync(path.join(releaseDir, member, p)) });
 
   mkdirSync(path.dirname(out), { recursive: true });
   writeFileSync(out,

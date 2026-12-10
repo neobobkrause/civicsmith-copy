@@ -4,9 +4,11 @@
    is empty: every sentence is `WORD_ROWS`'. A Civicsmith script's own words (`wizard.<id>.*`) and each act's label and
    explanation (`act.<op>.label.wizards`, `act.<op>.does`) are listed by `index.mjs` from `WORD_ROWS`. */
 
+/** @type {readonly never[]} interface-shell R5's own rows: this module holds none (R13) */
 export const SCREEN_WORDS = Object.freeze([]);
 
 /* the library screen's keys (R1, R8, R15, R16) */
+/** @type {readonly string[]} */
 export const LIBRARY_KEYS = Object.freeze([
   "refusal.uncatalogued",
   "screen.wizards.act.adopt", "screen.wizards.act.adoptbase", "screen.wizards.act.copy",
@@ -38,6 +40,7 @@ export const LIBRARY_KEYS = Object.freeze([
 ]);
 
 /* the dock's guide, its marks and its subject choice (R2-R7, R10-R12, R16, R17) */
+/** @type {readonly string[]} */
 export const GUIDE_KEYS = Object.freeze([
   "act.wizarddraft.does", "ai.label.untested", "screen.guide.absent", "screen.guide.back", "screen.guide.close",
   "screen.guide.draft.asking", "screen.guide.draft.machine", "screen.guide.draft.nofield",
@@ -55,6 +58,7 @@ export const GUIDE_KEYS = Object.freeze([
 ]);
 
 /* read by both parts, and the keys of the guide that are not `screen.guide.*` */
+/** @type {readonly string[]} */
 export const COMMON_KEYS = Object.freeze([
   "guide.draft", "guide.press", "guide.showwhere", "guide.sidetrip", "guide.step", "guide.stopping",
   "screen.elsewhere.name", "screen.elsewhere.purpose", "state.empty", "state.failed", "state.loading",

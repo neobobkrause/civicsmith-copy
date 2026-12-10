@@ -38,12 +38,13 @@ test("R18 with no project it draws wizard.subject.none.project in an open fold, 
   await g.start({ script: s.script });
   const html = g.render();
   assert.ok(/<details[^>]* open[ >]/.test(html));
-  assert.equal(unhtml(html.match(/<summary>(.*?)<\/summary>/)[1]), unhtml(word("wizard.subject.none.summary")));
+  const summary = html.match(/<summary>(.*?)<\/summary>/);
+  assert.equal(unhtml(summary?.[1] ?? ""), unhtml(word("wizard.subject.none.summary")));
   assert.ok(g.text().includes(unhtml(word("wizard.subject.none.project"))));
   assert.ok(html.includes('data-guide="next"') && !html.includes('id="wz-subject"'));
   assert.deepEqual(g.nav, []);
   await g.control("next");
-  assert.ok(g.nav.length === 0 || g.nav[0][0] !== "plan", "Next goes past the plan step");
+  assert.ok(g.nav.length === 0 || g.nav[0]?.[0] !== "plan", "Next goes past the plan step");
 });
 
 test("R18 a plan screen that draws a list, not the step's act, says so and offers Next; the step rings again once a plan is opened", async () => {
@@ -147,8 +148,12 @@ test("R3 audit C122 the recording's list draws each pair once, numbered once: no
   assert.ok(!/1\.\s*1\./.test(text), "the number is not doubled");
 });
 
-/** The list items of the opened chip, each with the script id its Start button names. */
-const itemsOf = (html) => [...html.matchAll(/<li>(.*?)<\/li>/gs)].map((m) => ({ id: (m[1].match(/data-script="([^"]*)"/) || [])[1], html: m[1] }));
+/**
+ * The list items of the opened chip, each with the script id its Start button names.
+ * @param {string} html
+ * @returns {{id: string | undefined, html: string}[]}
+ */
+const itemsOf = (html) => [...html.matchAll(/<li>(.*?)<\/li>/gs)].map((m) => { const li = m[1] ?? ""; return { id: (li.match(/data-script="([^"]*)"/) || [])[1], html: li }; });
 
 test("R7 R11 a script the row says is required is drawn Recommended on its screen, one it does not say so is not (wizardsat's `required`, never inferred)", async () => {
   const t = await team();
