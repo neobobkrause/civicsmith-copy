@@ -450,7 +450,9 @@ const UNDETERMINED_FOR = word("capture.basis.reader_questions_document");
 
 test("R83 (DEC-141): the captured-for reader is a third reader slot, registered once at start whoever registers it; a second or malformed registration is refused as the other slots' are; it is handed the document, the viewer and the document's captures", async () => {
   const { c } = heldWorld();
-  const notAFunction = c.registerReader("captured-for", "capture-requests", "not a function");
+  /** @type {*} deliberately not a reader, of the wrong kind, for the refusal under test */
+  const notAReader = "not a function";
+  const notAFunction = c.registerReader("captured-for", "capture-requests", notAReader);
   assert.ok(!notAFunction.ok);
   assert.equal(notAFunction.reason, "LISTENER_MALFORMED");
   const unnamed = c.registerReader("captured-for", "", () => ({ questions: [] }));

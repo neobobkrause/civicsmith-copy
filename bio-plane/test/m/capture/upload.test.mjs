@@ -343,7 +343,10 @@ test("R86 R77: an upload, once promoted at collected, is held for review as any 
 test("R86 R76 (provenance R63): over provenance itself, an upload grades received with route upload, keeps each uploader's statement on its receipt, answers no grade note and reads not fetched; a later public fetch of the same bytes then governs", async () => {
   const f = setup();
   f.s.db.exec("DROP TABLE captured_locators; DROP TABLE register;");
-  const p = provenanceOf({ storage: f.s }, { record: f.core });
+  /** @type {*} the host handed to provenance, left unstated until provenance's `Sql` takes record-core's `SqlHandle`
+      (whose rows end `void`, where provenance states `undefined`) */
+  const host = { storage: f.s };
+  const p = provenanceOf(host, { record: f.core });
   p.migrate();
   f.c.provenance = p;
   assert.equal(UPLOAD_VIA, "upload");

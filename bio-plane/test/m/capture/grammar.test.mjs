@@ -159,6 +159,7 @@ test("R89 (C-2.7; record-core R67, K766): another module's grammar may claim C-2
   const bare = { storage: storage() };
   /** @param {() => unknown} fn */
   const transact = (fn) => fn();
+  /** @type {*} the record stand-in, left unstated until record-core states its record as a kind a stand-in can take (`RecordCore` is a class with private members) */
   const stand = { declarePurge() {}, transact };
   assert.ok(captureOf(bare, { record: stand, governor: unreachedGovernor(), provenance: provenance(bare.storage) }));
 });

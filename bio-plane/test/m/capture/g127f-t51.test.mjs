@@ -768,7 +768,9 @@ test("R113 (the ops): the four ops are declared and routed with the stamps the d
   assert.equal(w.prov.receipts.length, 0);
   assert.equal(w.s.db.prepare(`SELECT by FROM parted_uploads`).get()?.by, "m1", "the stamp, not the body's `by`");
   for (let i = 0; i < 3; i++) {
-    const r = await ops({ by: "m1", upload: b.upload, index: String(i), sha256: sha(nth(ps, i)) }, nth(ps, i)).captureuploadpart();
+    /** @type {*} the part's raw bytes, the body `captureuploadpart` hands on unread (R113), left unstated until capture's `OpsFields` states them */
+    const part = nth(ps, i);
+    const r = await ops({ by: "m1", upload: b.upload, index: String(i), sha256: sha(nth(ps, i)) }, part).captureuploadpart();
     assert.equal(r.ok, true, JSON.stringify(r));
   }
   const gone = await ops({ by: "m1" }, { sha256: sha(varied(2500, 19)), bytes: 2500, statement: STATEMENT }).captureuploadbegin();
@@ -811,7 +813,10 @@ const callOp = (op, stamps) => /** @param {{[field: string]: unknown}} given */ 
   const w = setup();
   const fields = { ...given };
   const q = new URLSearchParams({ op, ...stamps, ...Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, typeof v === "string" ? v : JSON.stringify(v)])) });
-  return await captureOps(w.c, new URL("http://x/?" + q), op === "captureuploadpart" ? fields.__bytes ?? te.encode("x") : fields, w.c.env, {})[op]();
+  /** @type {*} the fields as test-support's declaredOpHolds hands them, or a part's raw bytes (R113), left unstated until test-support's `OpFields`
+      states JSON values (it states `unknown`) and capture's `OpsFields` states the bytes it hands on unread */
+  const body = op === "captureuploadpart" ? fields.__bytes ?? te.encode("x") : fields;
+  return await captureOps(w.c, new URL("http://x/?" + q), body, w.c.env, {})[op]();
 };
 const SUM = sha("a file"), PART = sha("a part");
 

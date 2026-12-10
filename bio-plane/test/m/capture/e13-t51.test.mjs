@@ -47,8 +47,14 @@ function world({ latency = 0 } = {}) {
   /** @type {string[]} */
   const registered = [];
   const prov = acquisitionProvenance({ sql: { exec: f.rows }, registered });
-  f.c.provenance = prov;
-  f.c.acquisition = acquisitionOf({ storage: f.s }, { record: f.core, provenance: prov, membership: { isAdministrator: () => false } });
+  /** @type {*} acquisition's provenance stand-in as this module's store takes it, left unstated until acquisition's fixture answers
+      provenance's `CaptureGrade` (its `why`) */
+  const register = prov;
+  f.c.provenance = register;
+  /** @type {*} the host handed to acquisition, left unstated until acquisition's storage takes record-core's `SqlHandle`
+      (its `AcquisitionStorage` states membership's, whose rows hold no bytes) */
+  const host = { storage: f.s };
+  f.c.acquisition = acquisitionOf(host, { record: f.core, provenance: prov, membership: { isAdministrator: () => false } });
   return { ...f, b, prov, registered, calls };
 }
 /* One document: its bytes (held whole in the store unless `inStore` is false), and the size its register row records (`size`: a number, or

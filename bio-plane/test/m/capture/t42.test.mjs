@@ -80,7 +80,9 @@ test("R87 (negative controls): a table of capture's another module holds is a wi
   assert.equal(core.declarePurge("other", [], { exempt: ["task_queue"] }).ok, true, "another module first, on a table still capture's");
   assert.throws(() => c.migrate(), /TABLE_DECLARED \(task_queue\)/);
   assert.equal(capturesOf(core).length, 0, "nothing of capture's declared");
-  const bare = new Capture(storage(), { record: { evidenceStore: () => null }, governor: unreachedGovernor(), provenance: null });
+  /** @type {*} the record stand-in, left unstated until record-core states its record as a kind a stand-in can take (`RecordCore` is a class with private members) */
+  const seamless = { evidenceStore: () => null };
+  const bare = new Capture(storage(), { record: seamless, governor: unreachedGovernor(), provenance: null });
   const none = { ok: false, module: "capture", declared: false, reason: "NO_DECLARATION_SEAM" };
   assert.deepEqual([bare.declareTables(), bare.declareTables()], [none, none]);
 });

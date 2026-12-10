@@ -286,8 +286,14 @@ function archiveWorld() {
   const f = fresh({ evidence: multipartBucket(), env: { INSTANCE_NAME: "inst", VERSION: "9.9.9" } });
   for (const t of PROVENANCE_SCHEMA.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n").split(";")) if (t.trim()) f.s.db.exec(t);
   const prov = acquisitionProvenance({ sql: { exec: f.rows } });
-  f.c.provenance = prov;
-  f.c.acquisition = acquisitionOf({ storage: f.s }, { record: f.core, provenance: prov, membership: { isAdministrator: () => false } });
+  /** @type {*} acquisition's provenance stand-in as this module's store takes it, left unstated until acquisition's fixture answers
+      provenance's `CaptureGrade` (its `why`) */
+  const register = prov;
+  f.c.provenance = register;
+  /** @type {*} the host handed to acquisition, left unstated until acquisition's storage takes record-core's `SqlHandle`
+      (its `AcquisitionStorage` states membership's, whose rows hold no bytes) */
+  const host = { storage: f.s };
+  f.c.acquisition = acquisitionOf(host, { record: f.core, provenance: prov, membership: { isAdministrator: () => false } });
   for (const m of ["m1", "m2"])
     f.s.sql.exec(`INSERT INTO members (member_id, cover, role, status, created, updated) VALUES (?, 'c', 'member', 'active', '2026-01-01', '2026-01-01')`, m);
   return { ...f, b: undefined, prov };

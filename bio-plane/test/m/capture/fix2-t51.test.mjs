@@ -71,7 +71,9 @@ test("R68 (C12; acquisition R20): an attestation that ended after its capture wa
   assert.deepEqual(c.lateAttestationsOf(SHA).late_attestations.map((x) => x.seq), [1, 2, 3]);
   /* controls: a bad digest, no attempts, and attempts that are not attempts record nothing, and never throw */
   const before = JSON.stringify(rows("SELECT * FROM late_attestations"));
-  for (const a of [{ captureSha: "nope", attempts: [timestamp] }, { captureSha: SHA, attempts: [] }, { captureSha: SHA, attempts: [null, 5, "x"] }, { captureSha: SHA }, undefined]) {
+  /** @type {*} attempts that are not attempts, deliberately of the wrong kind, for the control under test */
+  const notAttempts = [null, 5, "x"];
+  for (const a of [{ captureSha: "nope", attempts: [timestamp] }, { captureSha: SHA, attempts: [] }, { captureSha: SHA, attempts: notAttempts }, { captureSha: SHA }, undefined]) {
     const x = await c.recordLateAttestations(a);
     assert.equal(x.recorded, 0);
   }

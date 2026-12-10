@@ -43,7 +43,9 @@ const mk = (op, stamps = {}, setup = null, invoke = null, adapt = null) => /** @
   for (const [k, v] of Object.entries(stamps)) q.set(k, v);
   for (const [k, v] of Object.entries(fields)) q.set(k, typeof v === "string" ? v : JSON.stringify(v));
   const url = new URL("http://x/?" + q);
-  return invoke ? await invoke(url, fields, env, op) : await (captureOps(env.c, url, fields, env.c.env)[op]());
+  /** @type {*} the fields as test-support's declaredOpHolds hands them, left unstated until its `OpFields` states JSON values (it states `unknown`) */
+  const body = fields;
+  return invoke ? await invoke(url, fields, env, op) : await (captureOps(env.c, url, body, env.c.env)[op]());
 };
 
 test("R97 capture declares gradenote: its requires alone raise no refusal naming a field, each missing one is refused naming it, and a field outside accepts is dropped or refused", async () => {

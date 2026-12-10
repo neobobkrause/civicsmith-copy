@@ -50,8 +50,10 @@ test("R63: extra adds a caller's fields and never replaces the fixed ones", () =
 test("R63: it never throws and writes nothing, whatever it is handed", () => {
   const hostile = new Proxy({}, { ownKeys() { throw new Error("boom"); } });
   const getter = Object.defineProperty({}, "x", { enumerable: true, get() { throw new Error("boom"); } });
-  for (const [s, st, extra] of [[undefined, undefined, undefined], [null, null, null], [42, {}, []], ["", "", "str"],
-                                ["a".repeat(64), "bio", hostile], ["a".repeat(64), "bio", getter]]) {
+  /** @type {*} values of every kind, deliberately unstated: evidenceAbsent is held to answer whatever it is handed */
+  const handed = [[undefined, undefined, undefined], [null, null, null], [42, {}, []], ["", "", "str"],
+                  ["a".repeat(64), "bio", hostile], ["a".repeat(64), "bio", getter]];
+  for (const [s, st, extra] of handed) {
     const a = evidenceAbsent(s, st, extra);
     assert.equal(a.status, 404);
     assert.deepEqual([a.body.ok, a.body.reason, a.body.code, a.body.check, a.body.translation],

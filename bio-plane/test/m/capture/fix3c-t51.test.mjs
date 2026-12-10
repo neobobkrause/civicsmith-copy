@@ -152,7 +152,10 @@ test("R101 R97 (C9): `captureseenin` is declared, a member act that requires `ca
   assert.ok(typeof d.description === "string" && d.description.length > 0);
   const setup = async () => world();
   await declaredOpHolds({ op: "captureseenin", declaration: d,
-    call: async (given) => { const f = await setup(); return call(f, as("m1"), given); },
+    call: async (given) => {
+      /** @type {*} the fields as test-support's declaredOpHolds hands them, left unstated until its `OpFields` states JSON values (it states `unknown`) */
+      const body = given;
+      const f = await setup(); return call(f, as("m1"), body); },
     values: { captureSha: H("1"), project: "PROJ-B" },
     refusedNaming: (answer, field) => !!answer && typeof answer === "object" && "reason" in answer && answer.reason === "REQUIRED_ARGUMENT_MISSING" && "argument" in answer && answer.argument === field,
     same: (x, y) => typeof x === "object" && x !== null && typeof y === "object" && y !== null
